@@ -37,9 +37,6 @@ HighsLp model() {
 int main() {
   using hbs_test::check;
   using Result = HighsLambdaCleanup::Result;
-  check(lambdaCleanupFastLane(), "sparse gate is enabled for the direct fixture");
-  if (!lambdaCleanupFastLane()) return 1;
-
   HighsProfiling profiling;
   Highs owner;
   owner.setOptionValue("output_flag", false);

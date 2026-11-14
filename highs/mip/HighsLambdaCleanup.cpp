@@ -84,12 +84,6 @@ bool lambdaCleanupEnabled() {
   return on;
 }
 
-bool lambdaCleanupFastLane() {
-  static const bool on = highs::bilevel::util::hbs_env_on(
-      "HBS_LAMBDA_CLEANUP_FASTLANE", true);
-  return on;
-}
-
 // Preserve signed zeros too: sparse updates must not silently retain a
 // different zero representation than the full-vector update would install.
 // NaNs compare unequal (never "unchanged"), so they are sent through the
@@ -119,7 +113,7 @@ bool userSolutionDualRepairEnabled() {
 struct HighsLambdaCleanupWorker::Scratch {
   std::vector<HighsMipSolverData::ComplementarityPairValue> pv;
   std::vector<double> lb, ub;
-  std::vector<double> zeros, w, vals;
+  std::vector<double> w, vals;
   std::vector<LpIndex> idx;
   std::vector<double> v1, v2;
   // pv holds the pair values of the last run() call at pv_sol (see
@@ -778,7 +772,6 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
   if (worker.clamp && worker.tick_budget > 0.0)
     worker.stop_tick = worker.tick_budget;
   worker.elastic = elastic;
-  worker.cost_cols.clear();
   worker.elastic_lo.clear();
   worker.elastic_hi.clear();
   worker.applied_lb.clear();
@@ -917,14 +910,6 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
   return true;
 }
 
-static bool cleanupBackoff() {
-  static const bool on = [] {
-    const char* e = std::getenv("HBS_LAMBDA_CLEANUP_BACKOFF");
-    return !e || std::atoi(e) != 0;
-  }();
-  return on;
-}
-
 HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     const HighsMipSolverData& mipdata, const HighsDomain& localdom,
     const std::vector<double>& sol, HighsLambdaCleanupWorker& worker,
@@ -969,7 +954,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     worker.futile_streak = 0;
     worker.skip_left = 0;
   }
-  if (cleanupBackoff() && worker.skip_left > 0) {
+  if (worker.skip_left > 0) {
     --worker.skip_left;
     ++backoff_skips_;
     return Result::kFallback;
@@ -993,12 +978,11 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   }
   LpSolverInterface& lp = *worker.lp;
   const HighsInt n = (HighsInt)float_cols.size();
-  // HBS_LAMBDA_CLEANUP_FASTLANE: send only the entries that changed since
-  // the last call, through the interface's set-form edits (every backend).
-  const bool fast = lambdaCleanupFastLane();
+  // Send only the entries that changed since the last call, through the
+  // interface's set-form edits (every backend).
   const bool profile = stats_on;
   HighsLambdaCleanupWorker::Scratch& sc = *worker.scratch;
-  if (profile && fast) ++sparse_calls_;
+  if (profile) ++sparse_calls_;
   // Every solve is the backend's full solve with its final status checks
   // (Highs::run() on the HiGHS backend); only the edits before it differ.
   auto solve = [&](LpStart start, LpSolveResult& out) -> LpReturn {
@@ -1018,105 +1002,79 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   // prune verdict below must never be derived from that.
   bool lp_desc_ok = true;
   {
-    if (fast) {
-      sc.idx.clear();
-      sc.v1.clear();
-      sc.v2.clear();
-      // One pass: read the node's bound and compare it with the applied
-      // one (the gather into scratch arrays was a second pass).
-      const double* const dl = localdom.col_lower_.data();
-      const double* const du = localdom.col_upper_.data();
-      double* const al = worker.applied_lb.data();
-      double* const au = worker.applied_ub.data();
-      const HighsInt* const fc = float_cols.data();
-      auto boundCol = [&](HighsInt c) {
-        const double l = dl[fc[c]], u = du[fc[c]];
-        if (sameCleanupValue(l, al[c]) & sameCleanupValue(u, au[c])) return;
-        sc.idx.push_back((LpIndex)c);
-        sc.v1.push_back(l);
-        sc.v2.push_back(u);
-        al[c] = l;
-        au[c] = u;
-      };
-      // Runs of cleanup columns over consecutive model columns,
-      // compared two at a time (bitwise equal and not NaN, the scalar
-      // test); a pair with any difference goes through boundCol in
-      // ascending order, so the edit list is the scalar loop's.
-      if (sc.fc_runs_gen != generation) {
-        sc.fc_runs_gen = generation;
-        sc.fc_runs.clear();
-        for (HighsInt c = 0; c < n; ++c) {
-          if (c > 0 && fc[c] == fc[c - 1] + 1)
-            ++sc.fc_runs.back().second;
-          else
-            sc.fc_runs.emplace_back(c, 1);
-        }
-      }
-      for (const auto& run : sc.fc_runs) {
-        HighsInt c = run.first;
-        const HighsInt cend = c + run.second;
-#if defined(__SSE2__)
-        const double* const l0 = dl + fc[c];
-        const double* const u0 = du + fc[c];
-        for (HighsInt d = 0; c + 2 <= cend; c += 2, d += 2) {
-          const __m128d l = _mm_loadu_pd(l0 + d), u = _mm_loadu_pd(u0 + d);
-          const __m128i eq = _mm_and_si128(
-              _mm_cmpeq_epi32(_mm_castpd_si128(l),
-                              _mm_loadu_si128(reinterpret_cast<const __m128i*>(al + c))),
-              _mm_cmpeq_epi32(_mm_castpd_si128(u),
-                              _mm_loadu_si128(reinterpret_cast<const __m128i*>(au + c))));
-          const __m128d ord = _mm_and_pd(_mm_cmpord_pd(l, l), _mm_cmpord_pd(u, u));
-          if ((_mm_movemask_epi8(eq) == 0xFFFF) & (_mm_movemask_pd(ord) == 3))
-            continue;
-          boundCol(c);
-          boundCol(c + 1);
-        }
-#endif
-        for (; c < cend; ++c) boundCol(c);
-      }
-      if (profile) {
-        bounds_changed_ += (int64_t)sc.idx.size();
-        bounds_skipped_ += n - (int64_t)sc.idx.size();
-      }
-      if (!sc.idx.empty())
-        lp_desc_ok &= lp.changeColBounds((LpIndex)sc.idx.size(), sc.idx.data(),
-                                         sc.v1.data(), sc.v2.data()) !=
-                      LpReturn::kError;
-    } else {
-      std::vector<double>& lb = worker.scratch->lb;
-      std::vector<double>& ub = worker.scratch->ub;
-      lb.resize(n);
-      ub.resize(n);
+    sc.idx.clear();
+    sc.v1.clear();
+    sc.v2.clear();
+    // One pass: read the node's bound and compare it with the applied
+    // one (the gather into scratch arrays was a second pass).
+    const double* const dl = localdom.col_lower_.data();
+    const double* const du = localdom.col_upper_.data();
+    double* const al = worker.applied_lb.data();
+    double* const au = worker.applied_ub.data();
+    const HighsInt* const fc = float_cols.data();
+    auto boundCol = [&](HighsInt c) {
+      const double l = dl[fc[c]], u = du[fc[c]];
+      if (sameCleanupValue(l, al[c]) & sameCleanupValue(u, au[c])) return;
+      sc.idx.push_back((LpIndex)c);
+      sc.v1.push_back(l);
+      sc.v2.push_back(u);
+      al[c] = l;
+      au[c] = u;
+    };
+    // Runs of cleanup columns over consecutive model columns,
+    // compared two at a time (bitwise equal and not NaN, the scalar
+    // test); a pair with any difference goes through boundCol in
+    // ascending order, so the edit list is the scalar loop's.
+    if (sc.fc_runs_gen != generation) {
+      sc.fc_runs_gen = generation;
+      sc.fc_runs.clear();
       for (HighsInt c = 0; c < n; ++c) {
-        lb[c] = localdom.col_lower_[float_cols[c]];
-        ub[c] = localdom.col_upper_[float_cols[c]];
+        if (c > 0 && fc[c] == fc[c - 1] + 1)
+          ++sc.fc_runs.back().second;
+        else
+          sc.fc_runs.emplace_back(c, 1);
       }
-      lp_desc_ok &= lp.changeColBoundsRange(0, n - 1, lb.data(), ub.data()) !=
-                    LpReturn::kError;
     }
+    for (const auto& run : sc.fc_runs) {
+      HighsInt c = run.first;
+      const HighsInt cend = c + run.second;
+#if defined(__SSE2__)
+      const double* const l0 = dl + fc[c];
+      const double* const u0 = du + fc[c];
+      for (HighsInt d = 0; c + 2 <= cend; c += 2, d += 2) {
+        const __m128d l = _mm_loadu_pd(l0 + d), u = _mm_loadu_pd(u0 + d);
+        const __m128i eq = _mm_and_si128(
+            _mm_cmpeq_epi32(_mm_castpd_si128(l),
+                            _mm_loadu_si128(reinterpret_cast<const __m128i*>(al + c))),
+            _mm_cmpeq_epi32(_mm_castpd_si128(u),
+                            _mm_loadu_si128(reinterpret_cast<const __m128i*>(au + c))));
+        const __m128d ord = _mm_and_pd(_mm_cmpord_pd(l, l), _mm_cmpord_pd(u, u));
+        if ((_mm_movemask_epi8(eq) == 0xFFFF) & (_mm_movemask_pd(ord) == 3))
+          continue;
+        boundCol(c);
+        boundCol(c + 1);
+      }
+#endif
+      for (; c < cend; ++c) boundCol(c);
+    }
+    if (profile) {
+      bounds_changed_ += (int64_t)sc.idx.size();
+      bounds_skipped_ += n - (int64_t)sc.idx.size();
+    }
+    if (!sc.idx.empty())
+      lp_desc_ok &= lp.changeColBounds((LpIndex)sc.idx.size(), sc.idx.data(),
+                                       sc.v1.data(), sc.v2.data()) !=
+                    LpReturn::kError;
   }
 
-  // Sparse objective swap: zero last call's support, then install this node's
-  // weights.
+  // Sparse objective swap: send the weights that changed since the last call.
   //
-  // DEFAULT uniform: 1.0 per violated-partner pair.  HBS_LAMBDA_CLEANUP_W=gap
-  // restores w_i = |partner value|, the true complementarity gap.  Uniform
-  // gives up the exact-gap reading, but an optimum of 0 still means every
-  // violated pair's dual can be driven to zero -- the property the incumbent
-  // overlay and the load-bearing test actually use, so the contract survives.
+  // Uniform weights: 1.0 per violated-partner pair, not w_i = |partner
+  // value| (the true complementarity gap).  Uniform gives up the exact-gap
+  // reading, but an optimum of 0 still means every violated pair's dual can
+  // be driven to zero -- the property the incumbent overlay and the
+  // load-bearing test actually use, so the contract survives.
   // (why uniform measures better: docs/lambda_cleanup.md)
-  if (!fast && !worker.cost_cols.empty()) {
-    std::vector<double>& zeros = worker.scratch->zeros;
-    zeros.assign(worker.cost_cols.size(), 0.0);
-    lp_desc_ok &= lp.changeColCosts((LpIndex)worker.cost_cols.size(),
-                                    worker.cost_cols.data(), zeros.data()) !=
-                  LpReturn::kError;
-    worker.cost_cols.clear();
-  }
-  static const bool uniform_w = [] {
-    const char* p = std::getenv("HBS_LAMBDA_CLEANUP_W");
-    return p == nullptr || std::strcmp(p, "gap") != 0;
-  }();
   {
     std::vector<double>& w = worker.scratch->w;
     // Pairs the node solution does NOT violate (raw dual <= feastol, so
@@ -1133,14 +1091,13 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       const char* e = std::getenv("HBS_LAMBDA_CLEANUP_NONCAND_W");
       return e ? std::atof(e) : 1.1;
     }();
-    // Incremental weight pass (bitwise): with the fast lane and the
-    // incremental pair values, w and applied_cost hold the previous pass's
-    // weights, and only the columns of pairs re-evaluated since then can
-    // change.  Each such column is re-summed over its own pairs in
+    // Incremental weight pass (bitwise): with the incremental pair values,
+    // w and applied_cost hold the previous pass's weights, and only the
+    // columns of pairs re-evaluated since then can change.  Each such column is re-summed over its own pairs in
     // ascending order -- the additions the full pass makes to it, in the
     // same order -- and the changed ones are sent in ascending column
     // order, as the full compare sends them.
-    const bool w_inc = fast && lambdaCleanupPvIncr() && !sc.w_full &&
+    const bool w_inc = lambdaCleanupPvIncr() && !sc.w_full &&
                        w.size() == (size_t)n &&
                        worker.applied_cost.size() == (size_t)n;
     // Pair i's term of its dual column's weight; both passes add it, so
@@ -1152,8 +1109,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     auto weightTerm = [&](HighsInt i) {
       const double s = std::fabs(pv[i].primal);
       const double f = pv[i].violation > feastol ? 1.0 : noncand_w;
-      const double add = (uniform_w ? 1.0 : s) * f;
-      return s <= feastol ? 0.0 : add;
+      return s <= feastol ? 0.0 : f;
     };
     if (w_inc) {
       if (sc.colpairs_gen != generation) {
@@ -1194,47 +1150,33 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       w.assign(n, 0.0);
       for (HighsInt i : sc.wdirty_list) sc.wdirty[i] = 0;
       sc.wdirty_list.clear();
-      sc.w_full = !fast;
+      sc.w_full = false;
       double* const wd = w.data();
       for (HighsInt i = 0; i < numpairs; ++i) {
         if (!pv[i].valid || pair_dual_col[i] < 0) continue;
         wd[pair_dual_col[i]] += weightTerm(i);
       }
     }
-    if (fast) {
-      sc.idx.clear();
-      sc.v1.clear();
-      auto sendCost = [&](HighsInt c) {
-        if (sameCleanupValue(w[c], worker.applied_cost[c])) return;
-        sc.idx.push_back((LpIndex)c);
-        sc.v1.push_back(w[c]);
-        worker.applied_cost[c] = w[c];
-      };
-      if (w_inc) {
-        for (HighsInt c : sc.wcols) sendCost(c);
-      } else {
-        for (HighsInt c = 0; c < n; ++c) sendCost(c);
-      }
-      if (profile) {
-        costs_changed_ += (int64_t)sc.idx.size();
-        costs_skipped_ += n - (int64_t)sc.idx.size();
-      }
-      if (!sc.idx.empty())
-        lp_desc_ok &= lp.changeColCosts((LpIndex)sc.idx.size(), sc.idx.data(),
-                                        sc.v1.data()) != LpReturn::kError;
+    sc.idx.clear();
+    sc.v1.clear();
+    auto sendCost = [&](HighsInt c) {
+      if (sameCleanupValue(w[c], worker.applied_cost[c])) return;
+      sc.idx.push_back((LpIndex)c);
+      sc.v1.push_back(w[c]);
+      worker.applied_cost[c] = w[c];
+    };
+    if (w_inc) {
+      for (HighsInt c : sc.wcols) sendCost(c);
     } else {
-      std::vector<double>& vals = worker.scratch->vals;
-      vals.clear();
-      for (HighsInt c = 0; c < n; ++c) {
-        if (w[c] == 0.0) continue;
-        worker.cost_cols.push_back(c);
-        vals.push_back(w[c]);
-      }
-      if (!worker.cost_cols.empty())
-        lp_desc_ok &= lp.changeColCosts((LpIndex)worker.cost_cols.size(),
-                                        worker.cost_cols.data(), vals.data()) !=
-                      LpReturn::kError;
+      for (HighsInt c = 0; c < n; ++c) sendCost(c);
     }
+    if (profile) {
+      costs_changed_ += (int64_t)sc.idx.size();
+      costs_skipped_ += n - (int64_t)sc.idx.size();
+    }
+    if (!sc.idx.empty())
+      lp_desc_ok &= lp.changeColCosts((LpIndex)sc.idx.size(), sc.idx.data(),
+                                      sc.v1.data()) != LpReturn::kError;
   }
 
   // Rows with fixed support get the node solution folded into the RHS; rows
@@ -1251,7 +1193,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   // presolved units, as before issue #36, and also rewrites the constant
   // rows; `all_rows` rewrites the constant rows at their own widening (to
   // restore them after a full-widen solve).  Only the per-call update
-  // (neither flag) uses the fast lane's skip-unchanged path; the re-check
+  // (neither flag) uses the skip-unchanged path; the re-check
   // writes every row it touches and keeps the applied caches in step.
   // One row's per-call sides (bit for bit what every update path sends).
   auto rowSides = [&](size_t r, bool full_widen, double& rl, double& ru) {
@@ -1317,7 +1259,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     return c < (HighsInt)sol.size() ? sol[c] : 0.0;
   };
   auto setRowBounds = [&](bool full_widen, bool all_rows) {
-    const bool sparse = fast && !full_widen && !all_rows;
+    const bool sparse = !full_widen && !all_rows;
     if (sparse) {
       sc.idx.clear();
       sc.v1.clear();
@@ -1382,7 +1324,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
         sc.rows_valid = true;
       }
     } else {
-      // Full rewrites (non-fast lane, full-widening re-check, restore):
+      // Full rewrites (full-widening re-check, restore):
       // the next sparse update starts over.
       sc.rows_valid = false;
       for (size_t r = 0; r < rows.size(); ++r) {
@@ -1393,10 +1335,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
         rowSides(r, full_widen, rl, ru);
         const LpIndex ri = (LpIndex)r;
         desc_ok &= lp.changeRowBounds(1, &ri, &rl, &ru) != LpReturn::kError;
-        if (fast) {
-          worker.applied_rl[r] = rl;
-          worker.applied_ru[r] = ru;
-        }
+        worker.applied_rl[r] = rl;
+        worker.applied_ru[r] = ru;
       }
     }
     if (sparse) {
@@ -1427,7 +1367,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   solve(LpStart::kWarm, result);
   lp_iters_ += lastRunIters(result);
   LpReturn run_status = LpReturn::kOk;
-  if (cleanupBackoff() && !worker.clamp &&
+  if (!worker.clamp &&
       (result.status == LpStatus::kIterationLimit ||
        result.status == LpStatus::kTimeLimit)) {
     worker.futile_streak = std::min(worker.futile_streak + 1, 10);
@@ -1736,17 +1676,7 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
       LpReturn::kError;
 
   // The objective is the elastic columns' unit costs, installed at build time
-  // and never changed.  Only float columns a previous call gave a cost need
-  // clearing; on this worker that list is always empty (run() never touches
-  // it), but clearing it keeps the invariant local instead of assumed.
-  if (!worker.cost_cols.empty()) {
-    std::vector<double>& vals = worker.scratch->vals;
-    vals.assign(worker.cost_cols.size(), 0.0);
-    ok_desc &= lp.changeColCosts((LpIndex)worker.cost_cols.size(),
-                                 worker.cost_cols.data(),
-                                 vals.data()) != LpReturn::kError;
-    worker.cost_cols.clear();
-  }
+  // and never changed (run() edits costs only on its own non-elastic LP).
 
   // Fold the FIXED primal entries at this candidate into the row bounds --
   // the step that makes this "the KKT system at this (x, y)".  No feastol

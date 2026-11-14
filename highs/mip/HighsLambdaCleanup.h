@@ -58,10 +58,9 @@ class HighsRelaxedStat {
 // are pivot-order luck, and value-based pair branching scores pairs off that
 // arbitrary vertex.  The cleanup solves a small auxiliary LP that, holding
 // everything else fixed at the node solution, finds the minimum-gap lambda:
-// min sum_pairs w_i * lambda_i, w_i = 1 per violated-partner pair by default
-// (HBS_LAMBDA_CLEANUP_W=gap restores w_i = |partner value|, which makes the
-// objective the TRUE complementarity gap -- docs/lambda_cleanup.md for why
-// uniform measures better).  lambda_i > 0 at that optimum means
+// min sum_pairs w_i * lambda_i, w_i = 1 per violated-partner pair (uniform;
+// w_i = |partner value| would make the objective the TRUE complementarity
+// gap -- docs/lambda_cleanup.md for why uniform measures better).  lambda_i > 0 at that optimum means
 // stationarity plus the node's fixings FORCE the violation (a load-bearing
 // pair); optimum 0 means every violated pair's dual can be driven to zero, so
 // a fully complementary point exists at this (x, y) and the overlay is an
@@ -81,13 +80,6 @@ class HighsRelaxedStat {
 
 // True iff HBS_LAMBDA_CLEANUP is set (cached; one value per process).
 bool lambdaCleanupEnabled();
-
-// Apply only changed cleanup LP bounds/costs between calls, through the LP
-// interface's set-form edits (every backend).  DEFAULT ON;
-// HBS_LAMBDA_CLEANUP_FASTLANE=0 restores full updates.  Both routes keep the
-// backend's full solve with its final status validation (Highs::run() on
-// the HiGHS backend).
-bool lambdaCleanupFastLane();
 
 // HBS_USERSOL_DUAL_REPAIR -- re-derive a rejected user solution's duals at its
 // fixed primal point instead of discarding the candidate (DEFAULT ON;
@@ -118,7 +110,7 @@ struct HighsLambdaCleanupWorker {
   // retired count on top of the budget, exactly in the huge-cold-solve case
   // the clamp exists for.  Kept so the rebuild can re-derive stop_tick.
   double tick_budget = 0.0;
-  // Backoff (HBS_LAMBDA_CLEANUP_BACKOFF, default on; unclamped workers):
+  // Backoff (unclamped workers):
   // a warm solve that stops at its iteration or time limit is a futile
   // call; after k consecutive ones (k <= 10) the next 2^k - 1 calls skip the
   // LP and fall back to the raw values.  An Optimal solve resets the
@@ -148,9 +140,6 @@ struct HighsLambdaCleanupWorker {
   // >= 0 with cost 1, so the LP's optimal objective is the minimum achievable
   // total row violation and each column's value is that row's own violation.
   std::vector<LpIndex> elastic_lo, elastic_hi;
-  // Columns given a nonzero cost by the previous call, so the objective swap
-  // stays sparse (mirrors the deleted optimize_over in the bilevel wrapper).
-  std::vector<LpIndex> cost_cols;
   // Description applied to the branching LP.  Rebuilt with the LP and kept
   // in step with the mixed-row infeasibility probe, whose freed rows must be
   // restored by the next call's sparse updates.  Elastic repair LPs do not

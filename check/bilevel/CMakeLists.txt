@@ -951,7 +951,7 @@ if(BUILD_BILEVEL)
   set_target_properties(hbs-test-lambda-sparse PROPERTIES UNITY_BUILD OFF)
   add_test(NAME hbs_unit_lambda_sparse COMMAND hbs-test-lambda-sparse)
   set_tests_properties(hbs_unit_lambda_sparse PROPERTIES TIMEOUT 120
-    ENVIRONMENT "HBS_LAMBDA_CLEANUP_FASTLANE=true;HBS_LAMBDA_CLEANUP_STATS=1")
+    ENVIRONMENT "HBS_LAMBDA_CLEANUP_STATS=1")
   add_test(NAME hbs_lambda_sparse_identity
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_sparse.py"
       "$<TARGET_FILE:highs-bilevel-bin>"
