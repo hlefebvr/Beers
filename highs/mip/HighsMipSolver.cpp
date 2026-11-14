@@ -813,12 +813,11 @@ if (!submip && std::getenv("HBS_FACE_CANON_STATS")) {
                  "[face-canon] calls %lld ok %lld iters %lld fail_status %lld "
                  "fail_obj %lld seconds %.3f setup %.3f rebuilds %lld used "
                  "%lld resolved %lld incumbents %lld prunes %lld fallback "
-                 "%lld check %lld diff %lld maxdiff %.3g\n",
+                 "%lld\n",
                  fs.lp.calls, fs.lp.ok, fs.lp.iters, fs.lp.fail_status,
                  fs.lp.fail_obj, fs.lp.seconds, fs.lp.setup_seconds,
                  fs.lp.rebuilds, fs.used, fs.resolved, fs.incumbents,
-                 fs.prunes, fs.fallback, fs.lp.check_calls, fs.lp.check_diff,
-                 fs.lp.check_maxdiff);
+                 fs.prunes, fs.fallback);
 }
 // Gated like every other diagnostic in cleanupSolve(): now that the feature
 // is default-ON this would otherwise write to stdout on every solve of a

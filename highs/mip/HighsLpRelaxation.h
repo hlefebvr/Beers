@@ -324,19 +324,16 @@ class HighsLpRelaxation {
   // point keeps the node objective within tolerance.
   struct FaceCanonStats {
     long long calls = 0, ok = 0, iters = 0, fail_status = 0, fail_obj = 0;
-    long long check_calls = 0, check_diff = 0, rebuilds = 0;
-    double seconds = 0.0, check_maxdiff = 0.0, setup_seconds = 0.0;
+    long long rebuilds = 0;
+    double seconds = 0.0, setup_seconds = 0.0;
     void add(const FaceCanonStats& o) {
       calls += o.calls;
       ok += o.ok;
       iters += o.iters;
       fail_status += o.fail_status;
       fail_obj += o.fail_obj;
-      check_calls += o.check_calls;
-      check_diff += o.check_diff;
       rebuilds += o.rebuilds;
       seconds += o.seconds;
-      check_maxdiff = std::max(check_maxdiff, o.check_maxdiff);
       setup_seconds += o.setup_seconds;
     }
   };
