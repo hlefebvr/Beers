@@ -295,6 +295,19 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   }
   if (scan_open) worker.open_pairs.resize(nopen);
   worker.open_pairs_valid = true;
+  // Explored evaluation while the yield gate is closed: at most
+  // kGatedCandCap candidates, the window starting at the first candidate
+  // at or after the cursor (pair order, wrapping) -- successive explored
+  // evaluations cover the pairs in turn.
+  if (gated &&
+      cand.size() > (size_t)HighsLambdaProbeWorker::kGatedCandCap) {
+    size_t s0 = 0;
+    while (s0 < cand.size() && cand[s0].first < worker.gated_cursor) ++s0;
+    if (s0 == cand.size()) s0 = 0;
+    std::rotate(cand.begin(), cand.begin() + s0, cand.end());
+    cand.resize(HighsLambdaProbeWorker::kGatedCandCap);
+    worker.gated_cursor = cand.back().first + 1;
+  }
   localdom.watchStack();
   if (stats)
     stats->prefiltered.fetch_add(prefiltered, std::memory_order_relaxed);

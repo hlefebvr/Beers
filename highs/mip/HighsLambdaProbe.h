@@ -151,6 +151,20 @@ struct HighsLambdaProbeWorker {
   // unchanged bit for bit.
   static constexpr int64_t kExploreCap = 256;
   int64_t explore_every = kExplore;
+  // A gated (explored while the gate is closed) evaluation probes at most
+  // kGatedCandCap candidates: the window from the first candidate at or
+  // after gated_cursor in pair order, wrapping, and the cursor moves past
+  // it, so successive gated evaluations cover the pairs in turn.  R128: on
+  // h80x6320d each gated evaluation had ~1440 candidates (91-97 % of its
+  // probe wall) and its few refutations sit at positions 1024-4096, which
+  // a prefix cap would never reach; the OR cells' gated evaluations have
+  // 23-38 candidates, OR10x500 / pg5 100-140 (the cap never binds there).
+  // Seeds 0-4, paired against no cap: h80x B&B 0.940 under its 33000-node
+  // cap (5 / 5; refutations 808 -> 94, gap at the cap 0.914 -> 0.929 %),
+  // and at 300 s without the cap the probe drops 22 -> 7 s, nodes +6-7 %,
+  // the gap 0.648 -> 0.627 % (5 / 5); every other cell 0.99-1.01.
+  static constexpr int kGatedCandCap = 256;
+  HighsInt gated_cursor = 0;
   void recordYield(bool gated, HighsInt pins) {
     if (pins > 0)
       explore_every = kExplore;
