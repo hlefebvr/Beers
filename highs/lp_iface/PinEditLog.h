@@ -86,6 +86,20 @@ class DirtySet {
   std::vector<uint8_t> mark_[kMaxKinds];
 };
 
+// Wall calibration of an engine tick (R125, report R125-tick-rescale.md):
+// the engine's work units match the native solver's ticks per iteration
+// (0.5-1.2x), but the engine runs those iterations 1.3-2.1x faster, so the
+// clamped node-route charge ran 1.03-2.41x native's ticks per wall second on
+// the lambda-probe cells (seed 0, same binary engine on / off; median 1.70,
+// geomean 1.58; OR / general30 1.55-1.80, sento1 1.18, pb6 1.05,
+// interKP-500-100-4-1 1.03, lseu-0.9 2.41).  Every charge is multiplied by
+// 1 / 1.70, so one engine tick costs about the wall of one native tick on
+// the median tree (OR / general30 0.95-1.06x after the scale).  The
+// residual spread is the native clock's own: no deterministic engine
+// counter predicts native's per-tree rate (best leave-one-out 6.1x over 28
+// cells), hence one constant.
+constexpr double kPinTickScale = 0.59;
+
 // An engine's iteration solve work (BasisFactor::iterationWork, cumulative
 // per workspace) charged since the last charge; a smaller figure than the
 // last one is a new workspace.

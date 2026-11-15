@@ -379,7 +379,7 @@ m x iterations and (m + n) x solves is at best 6.1x leave-one-out over the
 28 cells. PRICE entries alone: 1.74x leave-one-out on the 13 probe cells.
 The probe-only best (flips + m x iterations, 1.20x) is fitted to native's
 quirks and fails off the panel. Shipped instead: one constant
-(`HBS_PIN_TICKS_SCALE` 0.59 = 1 / the probe-cell median), which leaves
+(`kPinTickScale` 0.59 = 1 / the probe-cell median), which leaves
 sento1 / pb6 / interKP-500-100-4-1 at 0.55-0.70x and lseu-0.9 at 1.41x.
 
 ### λ-probe deep gate re-calibrated to the node-LP engine (R117, 2026-11-14)

@@ -43,10 +43,6 @@ const PinAdapterConfig& PinAdapterConfig::get() {
       c.ticks_cap_min_iters = std::max(0.0, std::atof(e));
     if (const char* e = std::getenv("HBS_PIN_TICKS_FLOOR"))
       c.ticks_floor = std::max(0.0, std::atof(e));
-    if (const char* e = std::getenv("HBS_PIN_TICKS_SCALE")) {
-      const double v = std::atof(e);
-      if (v > 0) c.ticks_scale = v;
-    }
     if (const char* e = std::getenv("HBS_LP_SLOW_LOG")) {
       c.slow_log = std::atof(e);
       c.slow_bt = std::strstr(e, ",bt") != nullptr;
@@ -539,11 +535,9 @@ void HighsLpBackend::PinRoute::chargeEffort(LpCount iterations) {
     if (tick_floor > 0) ticks = std::max(ticks, tick_floor * unit);
     if (tick_cap > 0) ticks = std::min(ticks, tick_cap * unit);
   }
-  // Wall calibration (R125): the work units above are fitted to native
-  // ticks per record, but the engine runs those records 1.3-2.1x faster per
-  // iteration; scaled, a charged tick costs about the wall of a native tick
-  // on the median tree, so every tick budget sees the wall it was tuned for.
-  ticks *= tick_scale;
+  // Wall calibration (kPinTickScale, R125): every tick budget sees the
+  // wall it was tuned for on native.
+  ticks *= kPinTickScale;
   b.pin_effort_ += ticks;
   stats.ticks += ticks;
 }
