@@ -21,6 +21,50 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### The native solver's absolute infeasibility rule on node LPs (R127, 2026-11-15)
+
+The owner decided (2026-11-15) that the engine should claim a node LP infeasible by
+the native dual simplex's standard instead of the tolP-relaxed Farkas test (R94):
+after the artificial bounds are released and a fresh factor retried, a leaving row
+with no ratio-test candidate whose violation of its true bounds and whose ray gap
+-(M + errM) both exceed tolP (absolute, in the leaving variable's original and
+scaled units) proves infeasibility; the ray is exported either way. The lambda-
+cleanup lane kept the certified rule (its Infeasible answers are subtree prunes; 8
+base / 19 new unproven declines over the 5 enigma-0.9 runs, none elsewhere).
+Branch `feat/pin-node-lp-r127`, kept as a record.
+
+- **Soundness census** (8 cells x seeds 0-4, print-only): 46457 claims the old rule
+  declined. Warm native from the engine's basis (what every decline does today):
+  Infeasible 46309, Unknown 144, Optimal 4 (0.009 %). Cold native: Infeasible 46022,
+  Unknown 348, Optimal 87 (0.19 %, all below the cutoff). Every one of the 87 and the 4
+  is infeasible in exact arithmetic (at tolerance 1e-9) and feasible once every bound
+  is loosened by tolP -- the epsilon-ambiguous residue on which native's own verdict
+  depends on its starting basis. 90 % of all claims are tolP-loosened-feasible LPs.
+- **Panel** (12 cells, seeds 0-4, paired in one L3 group, 300 s, R113 caps): 0
+  stop-the-line. Declines over the 5 seeds: enigma-0.5 17582 -> 9, enigma-0.9
+  25457 -> 666, lseu 153 -> 0, sento1 105 -> 11; general30's 606 (other reasons)
+  unchanged. enigma-0.5 B&B per node 1.14-1.25x cheaper on every seed, but the tree
+  moves: base / new B&B 0.979, 0.946, 1.165, 1.087, 1.419 (nodes 29710 -> 35793,
+  30239 -> 37785, 23739 -> 25417, 26591 -> 30145, 34063 -> 27369); the ship rule
+  (>= 1.15 on 4 of 5) holds on 2. enigma-0.9 1.031 at equal nodes (cap); every other
+  cell 0.984-1.014 geomean (lseu-0.9 seed 3 0.908 on a tree change from one claim).
+- **Why the tree moves** (lseu-0.5 and enigma-0.5, same binary forced to the old
+  rule vs the new): not the dual proof. Conflict analysis returns early on pair
+  models and `generateConflict` produced 0 cuts in every arm; suppressing the
+  Infeasible dual proofs leaves every tree bit-identical; the Infeasible result's
+  objective value (native's stale finite value vs +inf) is not consumed. A solve-
+  sequence trace shows the first divergence on an Optimal LP with the same
+  objective (and on lseu-0.5 the same primal point) but a different iteration count
+  and final basis, about 50-120 solves after a claim: after an engine claim the next
+  solves start from a different engine state than after a decline (which drops the
+  live state and leaves the basis with native), so degenerate LPs land on another
+  optimal basis and the search diverges. The direction is not systematic (seed 4
+  shrinks 20 %), matching enigma-0.5's tree sensitivity seen in R126.
+
+Not tuned: a margin rho = gap / tolP-term > 0.2 would have separated the 87 in the
+census sample, but it is neither native's rule nor general. Data:
+`R127-absolute-infeasibility.md`.
+
 ### Auxiliary-LP clock leftovers: what R139 measured and did not ship (2026-11-16)
 
 Report: `R139-aux-clock-leftovers.md` (census: 32 cells + 190 root-only DVS
@@ -264,7 +308,10 @@ enigma-0.5's unproven declines, 93 % of enigma-0.9's, 41 / 41 on lseu-0.9,
 20 / 20 on lseu-0.5 and 18 / 20 on sento1. Their rays have row
 violations of 0.01-0.1 but a tolP term sum |z_j| tolP of the same size
 (ray norms around 1e6); native's own gate (gap > tolP, independent of the
-ray's norm) accepts them. The remaining decline cost is native's per-solve
+ray's norm) accepts them. R127 then adopted that gate in the engine (owner
+decision 2026-11-15) and measured it negative on enigma-0.5's tree (entry
+above). Its note "the engine's ray replaces native's as the stored dual
+proof" was a guess: R127 shows dual proofs do not move these trees. The remaining decline cost is native's per-solve
 fixed cost (90-150 us with no iteration) and the sync (30-50 us).
 Data: `R126-decline-path.md`.
 
