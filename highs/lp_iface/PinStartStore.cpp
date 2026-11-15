@@ -261,16 +261,12 @@ void PinStartStore::recount(size_t& cache_bytes, size_t& kept_bytes,
                             size_t& largest) {
   const auto t0 = std::chrono::steady_clock::now();
   ++stats_.mem_recounts;
-  // First the retired epochs the counted states pin go to sleep (bitwise:
-  // the tally counts the awake bytes either way), then the tally.
+  // The retired epochs the counted states pin go to sleep, each state's
+  // just before the tally counts it (one pass over the states; bitwise:
+  // the tally counts the awake bytes either way, and an epoch's resident
+  // bytes are read when it is first counted, after the sleep pass of the
+  // first state that pins it, as when all sleeps ran first).
   pinlp::PinSleepStats sleep;
-  for (const auto& item : cache_)
-    item.state->engine()->sleepRetiredEpochs(sleep);
-  for (const auto& kv : kept_)
-    kv.second.state->engine()->sleepRetiredEpochs(sleep);
-  if (live_) live_->engine()->sleepRetiredEpochs(sleep);
-  if (saved_) saved_->engine()->sleepRetiredEpochs(sleep);
-  if (ws_) sleep.sleepPool(*ws_);
   pinlp::PinMemoryTally& t = tally_;
   t.clear();
   // The cache bound scales with the largest entry: its own arrays and
@@ -278,15 +274,18 @@ void PinStartStore::recount(size_t& cache_bytes, size_t& kept_bytes,
   // entry shares with others are left out of the per-entry figure).
   largest = 0;
   for (const auto& item : cache_) {
+    pinlp::PinEngine& e = *item.state->engine();
+    e.sleepRetiredEpochs(sleep);
     const size_t b0 = t.bytes, e0 = t.epochBytes, l0 = t.tableBytes;
-    t.add(*item.state->engine());
+    t.add(e);
     largest = std::max(largest, pinlp::PinEngine::entryBytes(t, b0, e0, l0));
   }
   cache_bytes = t.bytes;
   const size_t cache_resident = t.resident();
   kept_lean_bytes_ = kept_lean_count_ = kept_heavy_count_ = 0;
   for (const auto& kv : kept_) {
-    const pinlp::PinEngine& e = *kv.second.state->engine();
+    pinlp::PinEngine& e = *kv.second.state->engine();
+    e.sleepRetiredEpochs(sleep);
     const size_t before = t.bytes;
     t.add(e);
     if (e.releasedForStart()) {
@@ -297,9 +296,15 @@ void PinStartStore::recount(size_t& cache_bytes, size_t& kept_bytes,
     }
   }
   kept_bytes = t.bytes - cache_bytes;  // what the kept states add
-  if (live_) t.add(*live_->engine());
-  if (saved_) t.add(*saved_->engine());
-  if (ws_) t.addPool(*ws_);
+  for (const State* st : {&live_, &saved_})
+    if (*st) {
+      (*st)->engine()->sleepRetiredEpochs(sleep);
+      t.add(*(*st)->engine());
+    }
+  if (ws_) {
+    sleep.sleepPool(*ws_);
+    t.addPool(*ws_);
+  }
   Stats& s = stats_;
   s.retained_bytes = t.bytes;
   s.resident_peak = std::max(s.resident_peak, t.resident());
