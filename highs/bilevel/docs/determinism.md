@@ -822,7 +822,7 @@ the solve ends on an iteration boundary.
 
 Unchanged: the clamp policy (node PADM clamps every solve only in
 deterministic mode, 1x with an incumbent and 5x without; root lanes 1x;
-serial root unclamped), the cumulative-clock `time_limit` offset, and wall
+serial root unclamped until R132, now 1x), the cumulative-clock `time_limit` offset, and wall
 mode (no tick clamp; the measure is still what `ticks_used()` reports and
 what the root lanes' tick budget reads). Still uncharged by the floor: a MIP
 1st block (its iterations run on internal LPs with other matrices, which the
