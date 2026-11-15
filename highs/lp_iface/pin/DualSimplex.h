@@ -560,6 +560,15 @@ class DualSimplex {
   // Farkas multipliers w = -ybar of the last Infeasible result (sparse,
   // original row space).
   bool farkasRay(LpSparseVector& ray) const;
+  // The same ray as its entries (distinct rows, ascending; value[a] is the
+  // ray's entry on row index[a], value may hold more entries): false
+  // without a ray.
+  bool farkasRayEntries(const std::vector<int32_t>*& index, const std::vector<double>*& value) const {
+    if (!hasRay_) return false;
+    index = &rayIndex_;
+    value = &rayValue_;
+    return true;
+  }
   // Primal ray of the last Unbounded result (dense, structurals, original
   // units), certified exactly: unblocked, A r towards infinite row bounds,
   // c^T r < 0 (exactRayCertificate).

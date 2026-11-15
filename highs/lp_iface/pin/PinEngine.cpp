@@ -359,11 +359,14 @@ PinResult PinEngine::solve(const PinEdits& edits, const PinRequest& request) {
     dualPlain_ = false;
   }
   if (res.status == PinStatus::kInfeasible && res.hasRay) {
-    LpSparseVector ray;
-    if (ws_->ds.farkasRay(ray)) {
-      rayIndex_.assign(ray.index.begin(), ray.index.begin() + ray.count);
-      rayValue_.resize(size_t(ray.count));
-      for (int a = 0; a < ray.count; ++a) rayValue_[size_t(a)] = ray.array[size_t(ray.index[size_t(a)])];
+    // The workspace's ray entries (distinct rows, ascending) copied
+    // straight, without a dense m-vector per infeasible solve.
+    const std::vector<int32_t>* index = nullptr;
+    const std::vector<double>* value = nullptr;
+    if (ws_->ds.farkasRayEntries(index, value)) {
+      rayIndex_.assign(index->begin(), index->end());
+      rayValue_.resize(index->size());
+      std::copy(value->begin(), value->begin() + std::ptrdiff_t(index->size()), rayValue_.begin());
       hasRay_ = true;
     }
   }
