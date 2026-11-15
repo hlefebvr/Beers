@@ -691,7 +691,21 @@ objectives identical. Unit test `testFarkasWithinTolerance`.
   the column, DSE and row solves; installs are not charged, as native's
   INVERT is not), clamped into [0.7, 1.5] x the adapter's native ticks per
   iteration once 2000 native iterations were sampled (`HBS_PIN_TICKS_FLOOR`,
-  `_CAP`, `_CAP_MIN_ITERS`).
+  `_CAP`, `_CAP_MIN_ITERS`), then scaled by 0.59 (`HBS_PIN_TICKS_SCALE`,
+  R125). The clamp rarely arms: never on the λ-probe's OR / sento / pb6 /
+  general30 / lseu / interKP trees (under 2000 native iterations sampled),
+  always on nursesched-medium, co-100, supportcase6 and h80x6320d (h80x's
+  floor binds on 99 % of its charges and doubles the charge).
+- The scale (R125): the work units match native's ticks per iteration
+  (0.5-1.2x), but the engine runs those iterations 1.3-2.1x faster, so the
+  unscaled charge ran 1.03-2.41x native's ticks per wall second on the
+  probe cells (median 1.70). Scaled, a charged tick costs about the wall of
+  a native tick on the OR / general30 trees (0.95-1.06x); sento1, pb6 and
+  interKP-500-100-4-1 sit at 0.55-0.70x, lseu-0.9 at 1.41x. No engine
+  counter predicts native's per-cell rate, hence one constant. Panel (21
+  cells x seeds 0-4, 300 s): B&B 0.961, no seed-robust loss, wins
+  interKP-500-100-4-1 0.50 (root probe decides more sides) and h80x6320d
+  0.96.
 - Engine / native ticks over the same records are 0.46-2.43 (M4f, 13
   replay traces); against wall at the policy rate the charge is 0.01-5.4x
   (R36). A wall-fitted model lost at seed-panel scale (R36, removed).
@@ -921,7 +935,7 @@ has a row for each. By kind:
 | route switches | `HBS_PIN_NODE_LP`, `_SEPA_ROUTE`, `_PROBE_ROUTE`, `_PROBE_COPIES`, `_CLEANUP`, `_FACE_LP` | select the native path per route (section 1.3); default on |
 | probe policy (engine route) | `HBS_PROBE_VALUE_GATE`, `HBS_PROBE_CAPOUT_MISSRUN`, `HBS_PIN_PROBE_GUARD` (+ `_RATIO`, `_ITERS`, `_FLOOR_US`), `HBS_PIN_PROBE_NATIVE_NNZ` / `_ROWS`, `HBS_PIN_PROBE_CHAIN_CAPPED_ROWS`, `HBS_PIN_PROBE_REBASE_CAP` | section 4.5 |
 | engine switches with a tested off arm | `HBS_PIN_PERTURB`, `_PRIMAL_PERTURB`, `_RAY_EXEMPT`, `_TIE_BREAK`, `_TIE_PINNED`, `_TIE_BREAK_LARGE`, `_PHASE1_FREE_BOX` | sections 2.2-2.4 |
-| adapter numbers (`PinAdapterConfig`) | `HBS_PIN_CACHE_ENTRIES` 128, `_CACHE_MB` scaled, `_CLEANUP_CAP` 3, `_CLEANUP_CAP_MIN` 1000, `_CLEANUP_PERTURB_ROWS` 1000, `_TICKS_CAP` 1.5, `_TICKS_FLOOR` 0.7, `_TICKS_CAP_MIN_ITERS` 2000 | sections 4.3, 4.8, 5.1 |
+| adapter numbers (`PinAdapterConfig`) | `HBS_PIN_CACHE_ENTRIES` 128, `_CACHE_MB` scaled, `_CLEANUP_CAP` 3, `_CLEANUP_CAP_MIN` 1000, `_CLEANUP_PERTURB_ROWS` 1000, `_TICKS_CAP` 1.5, `_TICKS_FLOOR` 0.7, `_TICKS_CAP_MIN_ITERS` 2000, `_TICKS_SCALE` 0.59 | sections 4.3, 4.8, 5.1 |
 | engine numbers (`PinConfig` and load-time overrides) | perturbation (`_PERTURB_MAX_ROWS` 5000, `_PERTURB_FREE_SHARE` 0.025, `_PERTURB_FREE_MIN` 100, `_SHIFT_MARGIN_SCALE` 0.1), tie ladder (`_TIE_SCALE` 100, `_TIE_SCALE_LARGE` 30, `_TIE_AFTER` 3, `_TIE_PERTURBED_MININF` 10, `_TIE_PINNED_ROWS` 20000, `_TIE_PINNED_MAX_FREE` 32), phase 1 (`_PHASE1_LARGE_ROWS` 10000, `_PHASE1_FREE_BOUND` 1e4), exit (`_POLISH` 0.01, `_UNBOXED_TOL` 0.01, `_UNBOXED_TOL_LARGE` 0.001, `_FRESH_OBJ_ERROR` 1e-8, `_NOISE_REFINES` 2), passes (`_ROWWISE_DUALS` 0.3, `_DENSE_RATIO` 32, `_ELIG_DIFF` 3), cutoff (`_CUTOFF_MARGIN` 1e-9, `_CUTOFF_BACKOFF` 32, `_CUTOFF_SCREEN_EVERY` 1), factor (`_MAX_UPDATES` 64, `_REFACTOR_EXTEND_MAX` 256, `_REFACTOR_EXTEND_MIN` 3e6, `_FT_LARGE` 15000, `_FT_MULT` 1e4, `_ETA_SHARE` 0.6), scaling (`_SCALE_DENSE` 0.3, `_MIN` 8, `_MINNZ` 200, `_MAXSHARE` 0.1, `_ROWMAX` 1) | sections 2-3; overrides of measured or documented defaults |
 | diagnostics | `HBS_PIN_NODE_LP_REPORT`, `_TIMERS`, `_SOLVE_LOG`, `_ITLOG`, `_ITLOG_VARS`, `_DRIFT_LOG`, `_PERTURB_LOG`, `_PROBE_LOG`, `HBS_LP_SLOW_LOG`, `HBS_LAMBDA_PROBE_TRACE`, `HBS_PADM_NODE_TRACE`, `HBS_NODE_LP_TRACE_PROBE`, `HBS_LAMBDA_CLEANUP_TRACE` | print or capture only; never change a result |
 

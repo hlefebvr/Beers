@@ -150,6 +150,10 @@ struct PinAdapterConfig {
   double ticks_cap_min_iters =
       2000;                  // HBS_PIN_TICKS_CAP_MIN_ITERS (at least 0)
   double ticks_floor = 0.7;  // HBS_PIN_TICKS_FLOOR (at least 0)
+  // Wall calibration of the charge (R125): the clamped charge ran 1.03-2.41x
+  // native ticks per wall second on the same tree over the lambda-probe
+  // cells (median 1.70); each charge is scaled by 1 / 1.70 after the clamp.
+  double ticks_scale = 0.59;  // HBS_PIN_TICKS_SCALE (above 0)
   double slow_log = -1.0;    // HBS_LP_SLOW_LOG=S[,bt]: S (-1: off)
   bool slow_bt = false;      // ... with ",bt"
   static const PinAdapterConfig& get();
@@ -286,11 +290,14 @@ class HighsLpBackend::PinRoute {
   // work (BasisFactor::iterationWork) since the last charge, capped at
   // tick_cap and floored at tick_floor times (iterations + 1) times the
   // native ticks per simplex iteration observed on this backend, once
-  // tick_cap_min_iters native iterations were seen.
+  // tick_cap_min_iters native iterations were seen; the result is scaled
+  // by tick_scale so that a charged tick costs about the wall of a native
+  // tick (R125).
   double native_tick_sum = 0, native_iteration_sum = 0;
   double tick_cap_min_iters = 0;  // PinAdapterConfig
   double tick_cap = 0;            // ... (0 = off)
   double tick_floor = 0;          // ... (0 = off)
+  double tick_scale = 1;          // ... wall calibration of the charge
   double charge_uncapped = 0;     // diagnostics
   WorkMeter work;
   bool post_decline = false;      // the last pair-tree solve was a decline

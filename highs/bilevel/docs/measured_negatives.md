@@ -364,6 +364,24 @@ refutations 24-67 % on the OR10x / OR5x 0.50 cells.
   deep refutations either (R38's finding holds for the shallow round).
 Data: `R121-probe-shallow-census.md`.
 
+### Per-family work measure for the engine's tick charge (R125, 2026-11-15)
+
+Report: `R125-tick-rescale.md`. Goal: an engine charge that runs at native's
+ticks per wall second on every tree (the R117 engine/native rate spread was
+1.0-1.9x). Census (seed 0, 28 cells, engine on vs `HBS_PIN_NODE_LP=0`, same
+binary): unscaled rate 0.70 (pg5_34_50_50) .. 3.86 (h80x6320d) .. 17.6
+(cap6000-0.9, native PRICE-bound at 1.1e7 ticks/s). **No deterministic
+engine counter predicts native's per-cell rate**: least squares over every
+subset of up to four of the work-unit parts (factor lines, etas, live eta
+entries, result entries), PRICE entries (the row entries an iteration
+touches), BFRT flip solves, refactor fill, solve calls, iterations, solves,
+m x iterations and (m + n) x solves is at best 6.1x leave-one-out over the
+28 cells. PRICE entries alone: 1.74x leave-one-out on the 13 probe cells.
+The probe-only best (flips + m x iterations, 1.20x) is fitted to native's
+quirks and fails off the panel. Shipped instead: one constant
+(`HBS_PIN_TICKS_SCALE` 0.59 = 1 / the probe-cell median), which leaves
+sento1 / pb6 / interKP-500-100-4-1 at 0.55-0.70x and lseu-0.9 at 1.41x.
+
 ### λ-probe deep gate re-calibrated to the node-LP engine (R117, 2026-11-14)
 
 Hypothesis (R113 lever 1): the deep gate prices a deep probe in node-LP

@@ -342,6 +342,7 @@ HighsLpBackend::HighsLpBackend(const HighsLpBackendConfig& config)
   pin_->tick_cap = env.ticks_cap;
   pin_->tick_cap_min_iters = env.ticks_cap_min_iters;
   pin_->tick_floor = env.ticks_floor;
+  pin_->tick_scale = env.ticks_scale;
 }
 
 HighsLpBackend::~HighsLpBackend() {
