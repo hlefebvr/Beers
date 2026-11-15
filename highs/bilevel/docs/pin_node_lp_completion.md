@@ -47,6 +47,16 @@ numbers quoted here are the record.
   peak falls by 300-1000 MB on the cells without parent triggers (R114)
   and rises by 450-750 MB on the trigger-heavy cells (R123), the largest
   process 1974 MB (neos-1337307) against 1595 MB before.
+- **Certificate contract** (R127, owner decision 2026-11-15). Node lanes
+  claim Infeasible by the native solver's absolute rule: a ray passing the
+  tolP-relaxed Farkas test claims at once; otherwise, after the artificial
+  bounds are released and a fresh factor retried, the leaving variable's
+  violation and the ray gap must both exceed tolP, in original and in
+  scaled units. The λ-cleanup lane keeps the relaxed (certified) test, its
+  Infeasible answers being subtree prunes. The ray is exported for every
+  claim; its consumer re-checks it (`storeDualInfProof` builds a valid
+  row for any multipliers). Cutoff claims are unchanged (L(y), every bound
+  relaxed by tolP). [pin_node_lp.md 4.7](pin_node_lp.md#47-the-infeasibility-rule).
 - **Bounds.** Kept-state budget of honest bytes, grown from 32 MiB with
   the parent triggers (R114) up to a cap of 512 MiB, opened to 1024 MiB
   (R123, confirmed by campaign `34249b18b`) by the first live eviction
@@ -134,6 +144,15 @@ starts without it; a skip only defers a cutoff. Tested on e226 with
 `simplex_update_limit=1` over fresh / warm / logical-basis restore / cost
 edit / bound edit / row add / row delete, every status against an unbounded
 reference.
+
+**The engine's rule matches the proof gate (R127).** The engine's node-lane
+Infeasible claim uses the same standard: a ray gap above tolP, absolute
+(not scaled by the ray's norm), from a fresh factor, plus the leaving
+variable's violation above tolP, in the engine's original and scaled units.
+R127's census (46457 claims the earlier relaxed rule declined) found native,
+started from the engine's basis as on every decline, disagreeing on 4
+(0.009 %), and a cold native solve on 87 (0.19 %); all are infeasible in
+exact arithmetic and tolP-loosened feasible.
 
 The pristine `highs-upstream` sources are untouched by either gate.
 

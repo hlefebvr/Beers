@@ -292,7 +292,8 @@ this section gives the choice behind each and the number that decided it.
 
 ### 2.7 Certificates
 
-- **Infeasible**: the relaxed Farkas test on every lane (section 4.7).
+- **Infeasible**: node lanes, the native solver's absolute rule; the
+  λ-cleanup lane, the tolP-relaxed Farkas test (section 4.7).
 - **Cutoff**: L(y) of the current duals, every bound relaxed by tolP. A
   check against a finite target takes L(y) of the BTRAN y unrefined and
   refines only when that y has no finite bound (`lagrangianBoundFrom`); a
@@ -492,7 +493,7 @@ Mechanisms: [pin_engine_design.md, sections 3-5](pin_engine_design.md#3-basis-re
   same statuses, a cached checkpoint by status hash, else a pending engine.
   A restore by tag keeps the incremental verification base.
 - **Results.** Optimal, ObjectiveCutoff (verified bound), Infeasible
-  (verified ray; `getFarkasRay` returns w = -ybar, the sign
+  (section 4.7, with its ray; `getFarkasRay` returns w = -ybar, the sign
   `storeDualInfProof` expects), IterationLimit and TimeLimit, all with a
   valid basis. Status mapping equals native's (a fixed nonbasic reports
   lower / upper by its dual sign), so bases from either side hash alike.
@@ -654,34 +655,86 @@ carries the cleanup hint and `kLpHintFaceLp`.
   infeasibility, pivot rejected, dual infeasible after shift removal,
   stall, no factor, no model, interrupted, unproven unbounded, bad edit.
 - Declines are rare: campaign `e27aef395` had 157 of 4.78 M node LPs
-  (espresso) and 161 of 8.23 M (lungo). The relaxed Farkas rule raised the
-  unproven-infeasibility declines (338 -> 297125 on R94's panel, 99.4 %
-  native Infeasible); the cost sits on enigma-0.5 (B&B 1.199).
-- On enigma-0.9 every rejected row a census offered to the Farkas check
-  verified (197 / 197), but declining is cheaper than a second path (R49).
-- After the relaxed rule (R126 census): the native start from the engine's
-  basis is what keeps the native proof at 0.08 iterations per decline on
-  enigma-0.5 (12.8 without it). 86-100 % of the unproven declines are LPs
-  feasible with every bound relaxed by tolP, so no ray can pass the rule;
-  re-testing earlier rejected rows at the final basis proved 1.3 % and was
-  reverted ([measured negatives](measured_negatives.md)).
+  (espresso) and 161 of 8.23 M (lungo). The relaxed Farkas rule (R94, node
+  lanes until R127) raised the unproven-infeasibility declines (338 ->
+  297125 on R94's panel, 99.4 % native Infeasible); the cost sat on
+  enigma-0.5 (B&B 1.199, the decline path 22 % of B&B in R126).
+- The native start from the engine's basis keeps the native solve at 0.08
+  iterations per decline on enigma-0.5 (12.8 without it; R126).
+- Since R127 the node lanes claim by the native solver's absolute rule
+  (section 4.7), so the unproven declines are gone where native would
+  prune anyway: over five seeds enigma-0.5 17582 -> 9, enigma-0.9 25457 ->
+  666 (the rays the absolute rule refuses, plus other reasons), lseu 153 ->
+  0, sento1 105 -> 11. The other reasons (pivot rejected, dual infeasible
+  after shift removal; general30's 606) are unchanged.
 
-### 4.7 The Farkas rule
+### 4.7 The infeasibility rule
 
-With multipliers ybar fixed first, z = ybar^T A in long double, and b_j the
-bound each z_j pairs with, a claim needs
+When the dual ratio test finds no candidate for leaving row r (basic
+variable p), the engine fixes the multipliers ybar first (one refinement
+step, tiny entries dropped), computes z = ybar^T A in long double and, with
+b_j the bound each z_j pairs with,
 
-    M + errM + tolP sum_j |z_j| / scale_j < 0,   M = sum_j z_j b_j,
+    M = sum_j z_j b_j,  errM = the rigorous rounding bound of M,
+    gap = -(M + errM)   (the violation left with every column at its best
+                         true bound).
 
-errM the rigorous rounding bound of M: every bound, structural and row, may
-move by tolP in original units, as in the cutoff bound. A ray that fails is
-not a claim: the row is rejected for the solve, and with no other row the
-solve ends `Unreliable(unproven_infeasible)`, which the adapter declines.
-The rule is the same on the node lane, the probe route, the cleanup lane,
-the cutoff proofs and native HiGHS. The exact-inequality form it replaced
-pruned nodes infeasible by 1e-8 but tolerance-feasible (32 on R94's panel,
-all enigma-0.9). R94 panel: B&B 1.013 over 150 pairs, statuses and
-objectives identical. Unit test `testFarkasWithinTolerance`.
+- **Certified** (every lane): M + errM + tolP sum_j |z_j| / scale_j < 0,
+  i.e. infeasible with every bound, structural and row, moved by tolP in
+  original units, as in the cutoff bound. Infeasible with this ray.
+- **Absolute** (node lanes; the native dual simplex's standard): if the
+  certified test fails, the artificial bounds are released and a fresh
+  factor is retried (x_B and d recomputed, no update since); then the
+  claim needs p's violation of its true bounds AND the gap to exceed tolP,
+  both in p's original units and in the engine's equilibrated scaled units
+  (where native applies its tolerance; a row of 1e6 coefficients off by
+  1e-6 is 1e-12 when scaled and not claimed). An absolute gap, not one
+  charged tolP times the ray's norm. A ray on an infinite side beyond
+  rounding never claims. Cost shifts and perturbations do not enter: the
+  no-candidate outcome depends on the pivotal row and the bounds only.
+- Neither: the row is rejected for the solve (`absolute_refused=` counts
+  the finite rays the absolute rule refused); with no row left the solve
+  ends `Unreliable(unproven_infeasible)` and the adapter declines to
+  native.
+- **λ-cleanup lane: certified only** (`PinConfig::certifiedInfeasible`, set
+  by `PinCleanupLane`). Its Infeasible answers are subtree prunes on
+  feastol-widened rows, not node-LP statuses, and its unproven declines are
+  rare (R127 panel: 8 base / 19 new over five enigma-0.9 runs, none on the
+  other 11 cells).
+- **The ray is exported for every claim.** Its only node-LP consumer,
+  `HighsLpRelaxation::storeDualInfProof`, aggregates rows by sign (w > 0
+  with the upper side, w < 0 with the lower, infinite sides skipped) and
+  folds columns against global bounds, which gives a valid inequality for
+  any w; conflict analysis re-checks the proof against the local domain
+  (and returns at once on pair models).
+
+Why (owner decision 2026-11-15, R127): the relaxed test declined node LPs
+that native then pruned anyway. R126: 86-93 % of enigma's declined LPs are
+feasible once every bound is loosened by tolP, so no ray could pass, while
+native's absolute gap prunes them; the decline path was 22 % of enigma-0.5's
+B&B. R127 census (8 cells x 5 seeds, 46457 claims the relaxed rule
+declined): native warm from the engine's basis (what every decline did)
+answers Infeasible on 46309, Unknown 144, Optimal 4 (0.009 %); a cold native
+solve answers Optimal on 87 (0.19 %). All 91 are infeasible in exact
+arithmetic (at 1e-9) and feasible with every bound loosened by tolP: the
+epsilon-ambiguous residue where native's own verdict depends on its start.
+R127 panel (12 cells x 5 seeds): 0 stop-the-line; enigma-0.5 B&B per node
+1.14-1.25x cheaper on every seed, base / new 0.979, 0.946, 1.165, 1.087,
+1.419 (geomean 1.107) with the tree moving both ways (nodes 29710 -> 35793,
+30239 -> 37785, 23739 -> 25417, 26591 -> 30145, 34063 -> 27369);
+enigma-0.9 1.031 at equal nodes (cap); the other ten cells 0.984-1.014.
+The trees move because the solves after a claim start from a different
+engine state than after a decline (degenerate LPs then end at another
+optimal basis); conflict cuts are not involved (none are generated on these
+pair models, and suppressing the Infeasible dual proofs leaves the trees
+bit-identical).
+
+The exact-inequality form R94 replaced pruned nodes infeasible by 1e-8 but
+tolerance-feasible (32 on R94's panel, all enigma-0.9); the absolute rule
+does not: both the violation and the gap must exceed tolP. Unit tests
+`testToleranceEdges`, `testFarkasWithinTolerance` (both rules on the same
+LPs, plus an enigma-shaped badly scaled LP), adapter test
+`sparseScaledInfeasible`.
 
 ### 4.8 Effort charge
 
@@ -913,7 +966,7 @@ identity panels of R106 / R107 compare every non-timing key of every line.
 | `PIN_NODE_ROWS_LAYOUT` | always | live row-layout `builds`, `ftran` / `btran` solves through it, `block_entries`, `compaction_refactors` |
 | `PIN_NODE_SPARSE` | always | `loads`, `seeds`, `seed_failed` (seed did not reproduce the native optimum), `native_starts`, `cold`, `warm`, `full_diffs`, `zero_pivot`, logged `edits`, `status` by engine status, `iters`, `declined_iters`, `log_replays` (restores served by the edit history) |
 | `PIN_NODE_SPARSE_CACHE` | always | lookups (`hit_self`, `hit_tag`, `hit_same`, `hit_hash`, `cold_restore`), `parent=starts/triggers/held/named`, `kept_peak`, `wrong_unfix`, `derives`, `snapshots` / `snapshot_mb`, `shared_snapshots` / `shared_mb`, `activations`, `activation_failed`; memory: `retained_mb` (last recount), `retained_peak_mb`, `cache_peak_mb`, `kept_peak_mb`, `kept_budget_mb` (the kept budget reached), `peak_epochs`, `peak_tables`, `kept_dead` (released, no holder), `kept_evicted` (live, by the bounds), `kept_released`, `cache_byte_evictions`, `mem_recounts`, `mem_s`; resident: `resident_peak_mb`, `cache_resident_peak_mb`, `epoch_sleeps`, `epoch_wakes`, `sleep_released_mb`, `sleep_gcycles` / `wake_gcycles` (timers only) |
-| `PIN_NODE_SPARSE_DECLINE` | always | decline-path seconds (`engine`, `sync`, `native`), `native_iters`, the solves after a decline (`next_solves`, `next_cold`, `next_activation_refactors`, `next_seconds`), `unproven_native` (native statuses of unproven-infeasibility declines), `unproven_probe` |
+| `PIN_NODE_SPARSE_DECLINE` | always | decline-path seconds (`engine`, `sync`, `native`), `native_iters`, the solves after a decline (`next_solves`, `next_cold`, `next_activation_refactors`, `next_seconds`), `unproven_native` (native statuses of unproven-infeasibility declines), `unproven_probe`, `strict_failed` (absolute-rule claims whose ray fails the relaxed test, i.e. the claims the relaxed rule declined), `absolute_refused` (finite failing rays the absolute rule refused too) |
 | `PIN_NODE_SPARSE_TICKS` | always | `charged`, `uncapped` (before the clamp), `native_iters`, `native_rate` (native ticks per iteration) |
 | `PIN_NODE_SPARSE_TIME` | always | seconds of `warm`, `cold`, `declined`, `native`, `seed`, `load`, `derive`, `snapshot`, `activation`, `sync`; `unreliable` by decline reason; `native_after_decline` by native status |
 | `PIN_NODE_SPARSE_KERNEL` | always | `refactors`, `bound_flips`, `shifts`, `primal_cleanups`, `stalls`, `accuracy`, `weight_seeds`, kernel `gcycles` (refactor, chuzr, btran, price, ratio, ftran, tau, verify, eta; `HBS_PIN_TIMERS=1`), `rejected_rows` |
@@ -1003,7 +1056,7 @@ contracts are in the documents named.
 |---|---|
 | repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`) | `hbs_unit_pin_node_lp` (`hbs-test-pin-node-lp`) |
 | minor LU, epochs, marks, restores, the epoch pool, hyper-sparse vs dense paths (backward difference <= 2e-14, forward <= 1e-13 max(1, kappa_est)) | `hbs_unit_pin_factor`, `hbs_unit_pin_factor_traces_{traces,compact,ft}` |
-| dual simplex contract: certificates (`testFarkasWithinTolerance`), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz | `hbs_unit_pin_dual_simplex`, `hbs_unit_pin_dual_simplex_workload` |
+| dual simplex contract: certificates (`testFarkasWithinTolerance`, `testToleranceEdges`: absolute and certified rule), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz | `hbs_unit_pin_dual_simplex`, `hbs_unit_pin_dual_simplex_workload` |
 | no incremental verification accepts what the full pass rejects (cross-check on synthetic sequences and the fixture trace) | `hbs_unit_pin_verify_cache`, `_fixture` |
 | no engine state shared across threads | `hbs_unit_pin_threads` |
 | reproducible real-data coverage: a native node-LP trace of `bmilplib_110_10` captured at test time, converted by `pin-trace-bases`, with its `.pinopt` sidecar; a missing fixture or zero tested bases fails | `hbs_pin_fixture_*` (`HBS_TEST_PIN_FIXTURE_REQUIRED=1`) |

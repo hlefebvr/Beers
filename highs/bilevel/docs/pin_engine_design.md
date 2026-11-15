@@ -23,8 +23,9 @@ A solve returns one of:
 
 - **Optimal**: primal and dual feasible within tolP / tolD in original
   units, verified (section 9.1) before it is returned.
-- **Infeasible**: with a Farkas ray that proves infeasibility with every
-  bound relaxed by tolP (section 9.2).
+- **Infeasible**: with a Farkas ray, by the native solver's absolute rule
+  on node LPs and by the tolP-relaxed test on the λ-cleanup lane
+  (section 9.2).
 - **Unbounded** (primal phase 2 only): with a ray whose cost and row
   activities are certified by exact signs (section 9.3).
 - **Cutoff**: the Lagrangian bound L(y) of the current duals exceeds the
@@ -213,9 +214,14 @@ original rows, z_j = ybar^T a_j and z_{n+i} = -ybar_i, and
 M = sum_j max(z_j l_j, z_j u_j) over all variables (an infinite side with
 z_j != 0 means no claim). Infeasible iff
 M + tolP (sum |z_j| + sum |ybar_i|) < 0 with compensated summation and a
-rigorous rounding margin, i.e. infeasible with every bound relaxed by tolP;
-otherwise the solve declines (unproven infeasibility). The ray is exported
-negated as row multipliers.
+rigorous rounding margin, i.e. infeasible with every bound relaxed by tolP
+(certified). Otherwise (node LPs, R127), after the artificial bounds are
+released and a fresh factor retried, the claim needs the leaving variable's
+violation and the gap -(M + errM) both above tolP, absolute, in original and
+scaled units (the native dual simplex's standard); the λ-cleanup lane
+(`certifiedInfeasible`) and every ray this refuses decline (unproven
+infeasibility). The ray is exported negated as row multipliers with every
+claim; see [pin_node_lp.md 4.7](pin_node_lp.md#47-the-infeasibility-rule).
 
 ### 9.3 Unbounded
 
