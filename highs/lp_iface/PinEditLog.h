@@ -97,7 +97,13 @@ class DirtySet {
 // the median tree (OR / general30 0.95-1.06x after the scale).  The
 // residual spread is the native clock's own: no deterministic engine
 // counter predicts native's per-tree rate (best leave-one-out 6.1x over 28
-// cells), hence one constant.
+// cells), hence one constant.  The node route applies it; the cleanup lane
+// (PinCleanupLane) does not: its unscaled charge already runs 0.72-1.01x
+// native's ticks per wall second on the lane's OR30x100 / sento1 / OR30x250
+// / nursesched trees and 1.27-1.70x on cmflsp50 / air05-0.5 / co-100
+// (geomean 1.03 over 10 cells, R125 lane census), because its work units
+// cover only 0.26-0.52 of native's ticks per iteration on the small cleanup
+// LPs, cancelling its 2.8-3.4x per-iteration speed.
 constexpr double kPinTickScale = 0.59;
 
 // An engine's iteration solve work (BasisFactor::iterationWork, cumulative

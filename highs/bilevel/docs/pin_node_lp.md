@@ -702,7 +702,10 @@ objectives identical. Unit test `testFarkasWithinTolerance`.
   probe cells (median 1.70). Scaled, a charged tick costs about the wall of
   a native tick on the OR / general30 trees (0.95-1.06x); sento1, pb6 and
   interKP-500-100-4-1 sit at 0.55-0.70x, lseu-0.9 at 1.41x. No engine
-  counter predicts native's per-cell rate, hence one constant. Panel (21
+  counter predicts native's per-cell rate, hence one constant. The
+  cleanup lane is not scaled: its charge runs 0.72-1.70x native's
+  (geomean 1.03, 10 lane cells), since its units cover only 0.26-0.52 of
+  native's ticks per iteration on the small cleanup LPs. Panel (21
   cells x seeds 0-4, 300 s): B&B 0.961, no seed-robust loss, wins
   interKP-500-100-4-1 0.50 (root probe decides more sides) and h80x6320d
   0.96.

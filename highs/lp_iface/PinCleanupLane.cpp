@@ -226,7 +226,9 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
   }
   need_cold_ = false;
   clearEditLog();
-  // Charge the engine's work to the deterministic effort clock.
+  // Charge the engine's work to the deterministic effort clock, unscaled:
+  // the lane's charge already runs at native's ticks per wall second on
+  // the median cleanup tree (kPinTickScale, PinEditLog.h; R125).
   const double ticks = work_.charge(ds.factor().iterationWork());
   effort += ticks;
   stats_.ticks += ticks;
