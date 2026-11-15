@@ -30,7 +30,7 @@ enum class PinDecline : int {
   kNone = 0,
   kAccuracy,                  // repeated alpha/pivot accuracy failure
   kDrift,                     // recompute drift too large
-  kUnprovenInfeasible,        // no ratio candidate, ray not verified
+  kUnprovenInfeasible,        // no ratio candidate, ray not verified (certifiedInfeasible only)
   kPivotRejected,             // too many rows rejected for small pivots
   kDualInfeasibleAfterShift,  // shifts removed, dual infeasibility remains
   kStall,                     // second stall after local perturbation

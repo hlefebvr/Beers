@@ -304,9 +304,12 @@ bool unboundedCheck(const LpModel& md, const DualSimplex& ds, std::string* why) 
   return true;
 }
 
+// relax: every bound loosened by relax (1e-7 = tolP: the certified rule;
+// 0: infeasible in exact arithmetic, what an absolute-rule claim's ray
+// must still prove).
 bool farkasCheck(const LpModel& md, const std::vector<double>& cl, const std::vector<double>& cu,
                  const std::vector<double>& rl, const std::vector<double>& ru,
-                 const DualSimplex& ds, std::string* why = nullptr) {
+                 const DualSimplex& ds, std::string* why = nullptr, double relax = 1e-7) {
   LpSparseVector ray;
   if (!ds.farkasRay(ray)) {
     if (why) *why = "no ray";
@@ -351,9 +354,9 @@ bool farkasCheck(const LpModel& md, const std::vector<double>& cl, const std::ve
     err += 2 * kU * std::fabs(wi * b);
     absSum += std::fabs(wi);
   }
-  const double margin = double(minAx - maxS) - err - 1e-7 * absSum;
+  const double margin = double(minAx - maxS) - err - relax * absSum;
   if (!(margin > 0)) {
-    if (why) *why = "margin " + fmt(margin) + " (minAx-maxS=" + fmt(double(minAx - maxS)) + " tolP*sum=" + fmt(1e-7 * absSum) + ")";
+    if (why) *why = "margin " + fmt(margin) + " (minAx-maxS=" + fmt(double(minAx - maxS)) + " relax*sum=" + fmt(relax * absSum) + ")";
     return false;
   }
   return true;
@@ -791,16 +794,21 @@ void testRatioGroup() {
 
 // Proposed test 2 (tolerance edges): min x1 + x2, a x1 + a x2 >= 2 a cu +
 // delta, x in [0, cu], at coefficient scale a in {1, 1e6, 1e-6}.  The
-// certificates are tolP-relaxed (R94: the only rule): every bound relaxed
-// by tolP = 1e-7 admits activity up to 2 a (cu + 1e-7) + 1e-7, so
-// Infeasible is certifiable only for delta > 2e-7 a + 1e-7.
-//  - delta = 1e-8 (infeasible within tolerance): never Infeasible;
-//  - delta = 1e-6: Infeasible allowed (must certify) when beyond the
-//    relaxation, never otherwise;
+// infeasibility rule is the native solver's absolute one (R127): a claim
+// needs a leaving variable violated by more than tolP = 1e-7 with no
+// ratio-test candidate, and a ray whose gap exceeds tolP, both in the
+// variable's original units and in the engine's scaled units (rows and
+// columns equilibrated, as the native solver applies its tolerance).  So
 //  - delta = -1e-8 (feasible by 1e-8): never Infeasible; Optimal must pass
-//    KKT at 1e-7.
-// A row-activity variant scales the row bound side instead (delta in row
-// units at a = 1e6 is far inside the relaxation).
+//    KKT at 1e-7;
+//  - delta = 1e-8: the row is violated by 1e-8 < tolP, but a structural
+//    basic in it is off by delta / a: never Infeasible at a = 1 and 1e6,
+//    allowed at a = 1e-6 (x off by 1e-2);
+//  - delta = 1e-6: Infeasible allowed (at a = 1e6 the scaled row is off
+//    by about 1e-12 only: native calls it feasible, the engine must not
+//    claim);
+// and every claim is infeasible in exact arithmetic (an exported ray with
+// a positive unrelaxed margin) and Infeasible for the native solver too.
 void testToleranceEdges() {
   int runs = 0, claimed = 0;
   for (double a : {1.0, 1e6, 1e-6}) {
@@ -817,19 +825,20 @@ void testToleranceEdges() {
         ++runs;
         const std::string tag = std::string("tolerance-edge a=") +
                                 fmt(a) + " delta=" + fmt(delta) + " cu=" + fmt(cu);
-        const double relax = 2e-7 * a + 1e-7;
         if (r.status == PinStatus::kInfeasible) {
           ++claimed;
-          check(delta > relax, tag + ": Infeasible within the tolerance relaxation");
+          check(delta > 0 && (delta > 1e-7 || delta / a > 1e-7), tag + ": Infeasible within tolP");
+          check(r.hasRay, tag + ": no ray exported");
           std::string why;
-          check(farkasCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds, &why),
-                tag + ": farkas " + why);
+          check(farkasCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds, &why, 0.0),
+                tag + ": farkas (exact) " + why);
+          check(referenceSolve(md).status == HighsModelStatus::kInfeasible, tag + ": native does not prune");
         }
         if (r.status == PinStatus::kOptimal) {
           const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
           check(k.ok(1e-7), tag + ": kkt " + k.str());
         }
-        if (delta <= 1e-8)
+        if (delta < 0 || (delta <= 1e-8 && a >= 1) || a > 1)
           check(r.status != PinStatus::kInfeasible, tag + ": claimed Infeasible");
       }
     }
@@ -837,62 +846,95 @@ void testToleranceEdges() {
   std::cout << "tolerance-edges: runs=" << runs << " infeasible claims=" << claimed << '\n';
 }
 
-// R94 regression: an LP infeasible in exact arithmetic but feasible with
-// every bound relaxed by tolP = 1e-7 is never claimed Infeasible (native's
-// tolerance-gap rule); the ray fails the relaxed test, the row is rejected
-// and the solve ends Unreliable(kUnprovenInfeasible), which the adapter
-// declines to the native route.  The controls are infeasible by more than
-// the relaxation and must still be claimed with a certified ray.
-//  - one-row: sum_{j<k} x_j >= k, x_j in [0, 1 - eps], k = 50: the vertex
-//    with every x_j at its upper bound violates the row by k eps (5e-7 at
-//    eps = 1e-8, above tolP, so the row is chosen and the ratio test finds
-//    no candidate), while the relaxed boxes reach k (1 - eps + 1e-7) >=
-//    k - 1e-7;
+// R94 / R127 rule contract.  The LPs are infeasible in exact arithmetic;
+// with every bound loosened by tolP = 1e-7 some of them become feasible,
+// so their rays fail the tolP-relaxed (certified) Farkas test.
+//  - one-row: sum_{j<k} x_j >= k, x_j in [0, 1 - eps]: the vertex with
+//    every x_j at its upper bound violates the row by k eps (5e-7 at
+//    k = 50, eps = 1e-8: above tolP, so the row is chosen and the ratio
+//    test finds no candidate), while the loosened boxes reach
+//    k (1 - eps + 1e-7) >= k - 1e-7;
 //  - one-column: x >= 1 (row), x in [0, 1 - eps]: eps = 1e-9 is below
-//    tolP (never Infeasible), eps = 1e-5 is a control.
+//    tolP (never Infeasible), eps = 1e-5 is a control;
+//  - scaled (enigma's shape): y - 1e6 x = 0, y in [1, 2], x in [0, 1e-6 -
+//    1e-8], max y: y tops out at 1 - 1e-2 (violated by 1e-2, about 1e-5
+//    in scaled units: beyond tolP in both), but the ray (1, -1e6) charges
+//    1e6 tolP = 0.1 > 1e-2 in the relaxed test.
+// Absolute rule (the default, node LPs): every LP whose violation exceeds
+// tolP is claimed Infeasible with an exported ray that proves it in exact
+// arithmetic (a positive unrelaxed margin), and the native solver agrees;
+// the ones within tolP are never claimed.  Certified rule
+// (certifiedInfeasible, the cleanup lane): only rays passing the relaxed
+// test claim; the others end Unreliable(kUnprovenInfeasible).
 void testFarkasWithinTolerance() {
   struct Case {
+    const char* name;
+    LpModel md;
+    bool beyondTolP;  // violated by more than tolP (absolute rule claims)
+    bool certified;   // a ray passes the tolP-relaxed test
+  };
+  std::vector<Case> cases;
+  struct Row {
     int k;
     double eps;
-    bool claim;  // expected Infeasible
   };
-  int unproven = 0, claimed = 0;
-  for (const Case& c : {Case{50, 1e-8, false}, Case{50, 1e-5, true}, Case{1, 1e-9, false},
-                        Case{1, 1e-5, true}, Case{10, 5e-8, false}, Case{10, 1e-6, true}}) {
+  for (const Row& c : {Row{50, 1e-8}, Row{50, 1e-5}, Row{1, 1e-9}, Row{1, 1e-5}, Row{10, 5e-8}, Row{10, 1e-6}}) {
     Dense A{1, c.k, std::vector<double>(size_t(c.k), 1.0)};
-    const std::vector<double> cost(size_t(c.k), 1.0), cl(size_t(c.k), 0.0),
-        cu(size_t(c.k), 1.0 - c.eps);
-    LpModel md = toModel(A, cost, cl, cu, {double(c.k)}, {inf});
-    DualSimplex ds;
-    check(ds.load(md), "farkas-within-tol load");
-    PinRequest req;
-    LpBasis none;
-    const PinResult r = ds.solveFromBasis(none, req);
-    const std::string tag = "farkas-within-tol k=" + std::to_string(c.k) + " eps=" + fmt(c.eps) +
-                            ": " + pinStatusName(r.status) + " (" + pinDeclineName(r.reason) + ")";
-    if (c.claim) {
-      check(r.status == PinStatus::kInfeasible && r.hasRay, tag + ": control not claimed");
+    const std::vector<double> cost(size_t(c.k), 1.0), cl(size_t(c.k), 0.0), cu(size_t(c.k), 1.0 - c.eps);
+    const double viol = c.k * c.eps;
+    cases.push_back({"one-row", toModel(A, cost, cl, cu, {double(c.k)}, {inf}), viol > 1e-7,
+                     viol > c.k * 1e-7 + 1e-7});
+  }
+  {
+    Dense A{1, 2, {1.0, -1e6}};
+    cases.push_back({"scaled", toModel(A, {-1, 0}, {1, 0}, {2, 1e-6 - 1e-8}, {0}, {0}), true, false});
+  }
+  int unproven = 0, claimed = 0, absolute = 0;
+  for (const Case& c : cases) {
+    for (bool certifiedRule : {false, true}) {
+      DualSimplex ds;
+      ds.config().certifiedInfeasible = certifiedRule;
+      check(ds.load(c.md), "farkas-within-tol load");
+      PinRequest req;
+      LpBasis none;
+      const PinResult r = ds.solveFromBasis(none, req);
+      const std::string tag = std::string("farkas-within-tol ") + c.name + " n=" + std::to_string(c.md.num_col) +
+                              " ub0=" + fmt(c.md.col_upper[0]) + (certifiedRule ? " [certified]" : " [absolute]") +
+                              ": " + pinStatusName(r.status) + " (" + pinDeclineName(r.reason) + ")";
+      const LpModel& md = c.md;
+      if (!c.beyondTolP) {
+        check(r.status != PinStatus::kInfeasible, tag + ": claimed Infeasible within tolP");
+        if (r.status == PinStatus::kOptimal) {
+          const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
+          check(k.ok(1e-7), tag + ": kkt " + k.str());
+        }
+        continue;
+      }
       std::string why;
-      if (r.status == PinStatus::kInfeasible)
-        check(farkasCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds, &why),
-              tag + ": farkas " + why);
-      ++claimed;
-      continue;
-    }
-    check(r.status != PinStatus::kInfeasible, tag + ": claimed Infeasible within tolP");
-    if (c.k * c.eps > 1e-7) {
-      // The row is violated beyond tolP at the final vertex: the ray is
-      // found and must end as an unproven infeasibility (adapter decline).
+      if (c.certified || !certifiedRule) {
+        check(r.status == PinStatus::kInfeasible && r.hasRay, tag + ": not claimed");
+        if (r.status == PinStatus::kInfeasible) {
+          // The certified rays pass the relaxed test, the others only the
+          // exact one.
+          check(farkasCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds, &why,
+                            c.certified ? 1e-7 : 0.0),
+                tag + ": farkas " + why);
+          check(referenceSolve(md).status == HighsModelStatus::kInfeasible, tag + ": native does not prune");
+        }
+        check(ds.counters().absoluteClaims == (c.certified ? 0 : 1), tag + ": absolute claims counted");
+        if (!c.certified) ++absolute;
+        ++claimed;
+        continue;
+      }
+      // Certified rule, ray failing the relaxed test: the adapter decline.
       check(r.status == PinStatus::kUnreliable && r.reason == PinDecline::kUnprovenInfeasible,
             tag + ": expected unproven_infeasible");
-      check(ds.counters().unprovenRows > 0, tag + ": no unproven row counted");
+      check(ds.counters().unprovenRows > 0 && ds.counters().absoluteClaims == 0, tag + ": unproven rows counted");
       ++unproven;
-    } else if (r.status == PinStatus::kOptimal) {
-      const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
-      check(k.ok(1e-7), tag + ": kkt " + k.str());
     }
   }
-  std::cout << "farkas-within-tolerance: unproven=" << unproven << " claimed=" << claimed << '\n';
+  std::cout << "farkas-within-tolerance: claimed=" << claimed << " absolute=" << absolute
+            << " unproven(certified rule)=" << unproven << '\n';
 }
 
 // Proposed test 3 (tight cutoff with cost shifts).  Part A: min -x0 + c z,

@@ -293,7 +293,13 @@ struct Counters {
   int64_t boxedScanHits = 0;     // scans that found an impact wrong sign
   int64_t boxedScanFlips = 0;    // flips made from those scans
   uint64_t boxedScanCycles = 0;  // scan cycles (excluding the flips)
-  int64_t unprovenRows = 0;      // rays failing the relaxed Farkas check
+  int64_t unprovenRows = 0;      // rows rejected with a failing ray (certified rule only)
+  // Infeasible claims by the absolute rule whose ray failed the
+  // tolP-relaxed Farkas test (the claims the certified rule declines), and
+  // finite failing rays the absolute rule refused too (violation or gap
+  // within tolP): those rows are rejected as unproven.
+  int64_t absoluteClaims = 0;
+  int64_t absoluteRefused = 0;
   int64_t primalCleanups = 0;    // primal phase-2 runs after shift removal
   int64_t primalIterations = 0;
   // Cost edits and primal phase 2: edited columns (basic ones move y:
@@ -878,6 +884,7 @@ class DualSimplex {
     double windowObj = 0;
     double windowInfeas = kLpInf;
     bool infeasRetried = false;
+    int absoluteRetries = 0;  // fresh-factor retries for the absolute rule after the first
     bool unprovenRejected = false;
     int pivotRejections = 0;
     // The previous pass ended with a shift removal that found no dual
@@ -996,7 +1003,17 @@ class DualSimplex {
   // Iterative refinement of a dense row-space solution y of y^T B = target
   // (target by basis position), steps rounds.
   void refineRowSolution(double* y, const double* target, int steps);
-  bool farkasProven(int r, double sign);
+  // Farkas test of the leaving row r: fixes the multiplier vector ybar,
+  // fills rayIndex_ / rayValue_ (kept unless kVoid) and sets hasRay_ for
+  // kProven only.  kProven: infeasible with every bound relaxed by tolP;
+  // kMargin: a finite ray failing that relaxed test; kVoid: the ray leans
+  // on an infinite side beyond rounding (no certificate of any kind).
+  enum class Farkas { kProven, kMargin, kVoid };
+  Farkas farkasTest(int r, double sign);
+  // -(M + errM) of the last finite farkasTest ray (scaled units of the
+  // leaving variable): the violation left with every column at its best
+  // true bound, rounding charged.
+  double farkasGap_ = 0;
   void finish(PinResult& result, PinStatus status, PinDecline reason);
   double scaledObjectiveToOriginal() const;
 

@@ -3659,7 +3659,7 @@ bool DualSimplex::cutoffProven(double cutoff) {
   return L > cutoff;
 }
 
-bool DualSimplex::farkasProven(int r, double sign) {
+DualSimplex::Farkas DualSimplex::farkasTest(int r, double sign) {
   flushPositionX();
   CycleScope scope_(counters_.extraCycles[kXFarkasProven]);
   ++counters_.infeasibleChecks;
@@ -3781,34 +3781,33 @@ bool DualSimplex::farkasProven(int r, double sign) {
     errM += 2 * kU * std::fabs(z * b);
     absSum.add(std::fabs(z) / scale_[size_t(v)]);
   }
-  // Infeasible even with every bound relaxed by tolP (the only rule, on
-  // every lane): relaxing bound b_j by tolP in original units
-  // (tolP_j = tolP / scale_j here) raises the certificate's maximum by
-  // |z_j| tolP_j, so the claim needs M + tolP sum |z_j| / scale_j < 0 with
-  // the rounding of M (errM) charged as well.  This is native's
-  // tolerance-gap test and the relaxation the cutoff proofs (L(y) with
-  // relaxedBound) use: a node LP infeasible in exact arithmetic but
-  // tolerance-feasible is never pruned.  A ray failing it is "unproven":
-  // the row is rejected for this solve and, when no other row resolves,
-  // the solve ends Unreliable(kUnprovenInfeasible), which the adapter
-  // declines to the native route.
+  // Certified: infeasible even with every bound relaxed by tolP.
+  // Relaxing bound b_j by tolP in original units (tolP_j = tolP / scale_j
+  // here) raises the certificate's maximum by |z_j| tolP_j, so it needs
+  // M + tolP sum |z_j| / scale_j < 0 with the rounding of M (errM) charged
+  // as well.  A finite ray failing it (kMargin) is kept: the absolute rule
+  // (chooseColumn) may still claim with it, and its consumers re-check
+  // the proof against their own tolerances.
+  const bool finite = claim;
   const double lhs = M.value() + errM + tol_.primal * absSum.value();
-  if (cfg_.debugObjective && claim && !(lhs < 0))
-    std::fprintf(stderr, "unproven: M=%.6g err=%.3g abs=%.6g delta=%.6g tolP_p=%.3g cands=%d flips=%zu\n", M.value(),
-                 errM, absSum.value(), s.x[size_t(p)] - (sign < 0 ? s.lower[size_t(p)] : s.upper[size_t(p)]),
-                 tolP_[size_t(p)], ratio_.candidates(), ratio_.flips().size());
-  claim = claim && lhs < 0;
-  if (claim) {
+  if (cfg_.debugObjective && finite && !(lhs < 0))
+    std::fprintf(stderr, "uncertified: M=%.6g err=%.3g abs=%.6g delta=%.6g tolP_p=%.3g cands=%d flips=%zu\n",
+                 M.value(), errM, absSum.value(),
+                 s.x[size_t(p)] - (sign < 0 ? s.lower[size_t(p)] : s.upper[size_t(p)]), tolP_[size_t(p)],
+                 ratio_.candidates(), ratio_.flips().size());
+  if (finite) {
     rayValue_.reserve(rayIndex_.size());
     for (int32_t i : rayIndex_) rayValue_.push_back(-yb[size_t(i)] / scale_[size_t(n_ + i)]);
-    hasRay_ = true;
   }
   for (int32_t i : rayIndex_) yb[size_t(i)] = 0;
-  if (!claim) {
+  if (!finite) {
     rayIndex_.clear();
     rayValue_.clear();
+    return Farkas::kVoid;
   }
-  return claim;
+  farkasGap_ = -(M.value() + errM);
+  hasRay_ = lhs < 0;
+  return hasRay_ ? Farkas::kProven : Farkas::kMargin;
 }
 
 double DualSimplex::scaledObjectiveToOriginal() const { return lp_.offset() + state_.objective; }
@@ -4705,12 +4704,50 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
     return LoopStep::kContinue;
   }
   if (rt == RatioTest::kNoCandidate) {
-    if (farkasProven(r, sign)) {
+    const Farkas ray = farkasTest(r, sign);
+    if (ray == Farkas::kProven) {
       finish(res, PinStatus::kInfeasible, PinDecline::kNone);
       return LoopStep::kReturn;
     }
     rho_.clear();
     alphaRow_.clear();
+    // The absolute rule (the native dual simplex's infeasibility proof
+    // after a fresh rebuild): once the
+    // artificial bounds are released and a fresh factor has been retried
+    // (below), the LP is infeasible when the leaving row has no ratio-test
+    // candidate (|ahat_j| <= the candidate tolerance on every column that
+    // could move it; the boxed ones flipped and the row still violated),
+    // its violation of its true bounds exceeds tolP, and the ray's gap
+    // -(M + errM) -- the violation left with every column at its best true
+    // bound, rounding charged -- exceeds tolP as well.  Both are measured
+    // in the leaving variable's original units (the engine's feasibility
+    // tolerance) and in the engine's scaled units (equilibrated like the
+    // native solver's, which applies its tolerance there): a row of 1e6
+    // coefficients violated by 1e-6 is 1e-12 off when scaled, feasible to
+    // the native solver, and not claimed.  An absolute gap, not one
+    // relaxed by tolP times the ray's norm: a badly scaled ray (|ybar| ~
+    // 1e6) no longer sends a node LP that the native solver prunes anyway
+    // down the decline path.  A ray on an infinite side (kVoid) never
+    // claims.
+    // Cost shifts and perturbations do not enter: kNoCandidate depends on
+    // the pivotal row and the bounds only, and no bound perturbation is
+    // live in the dual loop.  Fresh: the retry's refactor (with x_B and d
+    // recomputed) and no basis update since.
+    const bool absolute = !cfg_.certifiedInfeasible && ray == Farkas::kMargin;
+    const bool fresh = infeasRetried && factor_.numUpdates() == 0;
+    if (absolute && artCount_ == 0 && fresh) {
+      const double viol = sign < 0 ? trueLower(p) - s.x[size_t(p)] : s.x[size_t(p)] - trueUpper(p);
+      const double tol = std::max(tolP_[size_t(p)], tol_.primal);
+      if (viol > tol && farkasGap_ > tol) {
+        ++counters_.absoluteClaims;
+        hasRay_ = true;
+        finish(res, PinStatus::kInfeasible, PinDecline::kNone);
+        return LoopStep::kReturn;
+      }
+      ++counters_.absoluteRefused;
+    }
+    rayIndex_.clear();
+    rayValue_.clear();
     if (artCount_ != 0) {
       // The boxed LP is infeasible along this row but the ray leans on an
       // artificial bound (the true-bound check failed): release them all
@@ -4718,15 +4755,17 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
       releaseAllArtificial(true);
       return LoopStep::kContinue;
     }
-    if (!infeasRetried) {
-      // Recompute from a fresh factor once and retry.
+    if (!infeasRetried || (absolute && !fresh && L.absoluteRetries < 2)) {
+      // Recompute from a fresh factor and retry: once per solve, and for
+      // the absolute rule up to twice more (a later row after pivots).
+      if (infeasRetried) ++L.absoluteRetries;
       infeasRetried = true;
       factor_.flagAccuracyFailure();
       return LoopStep::kContinue;
     }
-    // The ray's margin does not survive the tolP relaxation: the row's
-    // violation is within what a feasible point could need.  Skip the
-    // row for this solve; other rows may still prove or resolve.
+    // Certified rule (or a row not violated beyond tolP): the ray's
+    // margin does not survive the tolP relaxation.  Skip the row for this
+    // solve; other rows may still prove or resolve.
     ++counters_.unprovenRows;
     unprovenRejected = true;
     rejected_[size_t(r)] = 1;

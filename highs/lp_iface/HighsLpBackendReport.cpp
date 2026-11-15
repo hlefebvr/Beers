@@ -291,6 +291,8 @@ void HighsLpBackend::reportPin() {
         .seconds("next_seconds", s.post_decline_seconds)
         .named("unproven_native", kNative, unproven, 4)
         .i("unproven_probe", s.unproven_probe)
+        .i("strict_failed", s.strict_failed)
+        .i("absolute_refused", s.absolute_refused)
         .emit();
     Line("PIN_NODE_SPARSE_TICKS")
         .f("charged", s.ticks, 0)

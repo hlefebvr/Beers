@@ -82,9 +82,11 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
     const HighsOptions& options = highs_.getOptions();
     ds->tolerances().primal = options.primal_feasibility_tolerance;
     ds->tolerances().dual = options.dual_feasibility_tolerance;
-    // Prune claims (kInfeasiblePrune) survive the tolP relaxation (the
-    // engine's only Farkas rule): the cleanup rows are already
+    // Prune claims (kInfeasiblePrune) survive the tolP relaxation: the
+    // lane keeps the certified infeasibility rule (the node LPs use the
+    // native solver's absolute rule); the cleanup rows are already
     // feastol-widened (the correctness contract).
+    ds->config().certifiedInfeasible = true;
     // A zero-cost perturbation would act on the unweighted lambdas, i.e.
     // change which point of the optimal face is returned.
     ds->config().entryPerturb = false;

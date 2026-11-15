@@ -181,6 +181,8 @@ void HighsLpBackend::PinRoute::accumulateWorkspace() {
   t.stalls += c.stalls;
   t.accuracy += c.accuracyFailures;
   t.rejected_rows += c.rejectedRows;
+  t.strict_failed += c.absoluteClaims;
+  t.absolute_refused += c.absoluteRefused;
   t.weight_seeds += c.weightSeeds;
   t.row_active_deletes += c.activeDeletes;
   t.row_block_refactors += c.blockRefactors;

@@ -284,8 +284,21 @@ struct PinConfig {
   // defect is an unboxed row logical wrong-signed inside 0.01 tolD, yet
   // above the optimum; 0.001 sends it to the primal cleanup.
   double unboxedCleanupTolLarge = 0.001;
+  // Infeasibility rule (no environment knob; set by the consumer).  false
+  // (node LPs): the native solver's absolute rule -- after the artificial
+  // bounds are released and a fresh factor retried, a leaving row with no
+  // ratio-test candidate whose violation of its true bounds and whose
+  // ray's gap both exceed tolP (absolute, not scaled by the ray's norm;
+  // in the leaving variable's original and scaled units)
+  // proves the LP infeasible; its ray is exported whether or not it passes
+  // the tolP-relaxed Farkas test, and the ray's consumers check it
+  // themselves (DualSimplex::chooseColumn).  true (the lambda-cleanup
+  // lane, whose infeasible answers prune subtrees): only a ray passing the
+  // tolP-relaxed test proves; a failing row is rejected and, with no other
+  // row resolving, the solve ends Unreliable(kUnprovenInfeasible).
+  bool certifiedInfeasible = false;
   // Farkas ray conditioning (the check itself is exact for the chosen
-  // vector, so these only affect how often a claim can be certified):
+  // vector, so these only affect how often a ray is certified):
   // one refinement step of ybar on the basic columns, and ray entries
   // below farkasDropRel * max|ybar| (scaled) set to zero.
   int farkasRefineSteps = 1;

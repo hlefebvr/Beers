@@ -429,6 +429,46 @@ void sparseScenarios() {
 
 // Random bounded LPs with many pin/release/restore steps: every engine
 // answer (Optimal, Cutoff, Infeasible) is checked against native.
+// R127 absolute infeasibility rule at the adapter: a node LP infeasible by
+// more than tolP on one row but feasible once every bound is loosened by
+// tolP (enigma's shape: the ray (1, -1e6) charges 1e6 tolP = 0.1 against a
+// violation of 1e-2) is answered Infeasible by the engine, not declined,
+// with a ray the tree's proof builder accepts and the native solver's
+// agreement; a node violated by less than tolP is not claimed.
+void sparseScaledInfeasible() {
+  // min -y, y - 1e6 x = 0, y + z <= 3, y in [1, 2], x in [0, 1e-5], z in [0, 1].
+  LpModel m;
+  m.num_col=3; m.num_row=2; m.sense=LpSense::kMinimize; m.offset=0;
+  m.col_cost={-1,0,0};
+  m.col_lower={1,0,0}; m.col_upper={2,1e-5,1};
+  m.row_lower={0,-kLpInf}; m.row_upper={0,3};
+  m.a_start={0,2,3,4}; m.a_index={0,1,0,1}; m.a_value={1,1,-1e6,1};
+  HighsLpBackend kernel,reference;
+  setup(kernel,m,true); setup(reference,m,false);
+  compareSparse(kernel,reference,"scaled bootstrap");
+  compareSparse(kernel,reference,"scaled warm");
+  const int col=1; const double lo=0;
+  {
+    const double up=1e-6-1e-8;  // y <= 1 - 1e-2
+    const auto declined=kernel.pinNodeStats().declined;
+    const auto infeasible=kernel.pinNodeStats().status[3];
+    kernel.changeColBounds(1,&col,&lo,&up); reference.changeColBounds(1,&col,&lo,&up);
+    compareSparse(kernel,reference,"scaled infeasible node");
+    check(kernel.lastResult().status==LpStatus::kInfeasible,"scaled infeasible status");
+    check(kernel.pinNodeStats().declined==declined && kernel.pinNodeStats().status[3]==infeasible+1,
+          "scaled infeasible node answered by the engine");
+    checkFarkas(kernel,"scaled infeasible node [kernel, exact]");
+  }
+  {
+    const double up=1e-6-1e-14;  // y <= 1 - 1e-8: within tolP
+    kernel.changeColBounds(1,&col,&lo,&up); reference.changeColBounds(1,&col,&lo,&up);
+    const auto a=solveWith(kernel,kLpInf);
+    check(a.status!=LpStatus::kInfeasible,"scaled within-tolerance node claimed Infeasible");
+  }
+  const double up=1e-5;
+  kernel.changeColBounds(1,&col,&lo,&up); reference.changeColBounds(1,&col,&lo,&up);
+  compareSparse(kernel,reference,"scaled recover after infeasible");
+}
 void sparseRandomSequences() {
   std::mt19937 rng(20261019);
   for (int instance=0;instance<12;++instance) {
@@ -1007,7 +1047,7 @@ int main(int argc,char** argv) {
     denseSequence(argc>2 ? std::stoi(argv[2]) : 80,argc>3 ? std::stoi(argv[3]) : 1000,true);
   } else {
     scenarios(); fixedRelease(); finiteIterations(); iterationOverride();
-    sparseScenarios(); sparseRandomSequences(); sparseSharedSnapshots(); sparseWorkCharge();
+    sparseScenarios(); sparseScaledInfeasible(); sparseRandomSequences(); sparseSharedSnapshots(); sparseWorkCharge();
     sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth();
     rawObjectiveEscape(); routingHints(); neutralRoutes(); cleanupStartVertex();
     denseSequence(12,80,false); denseSequence(13,80,false);
