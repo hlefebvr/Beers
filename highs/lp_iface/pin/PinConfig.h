@@ -293,9 +293,11 @@ struct PinConfig {
   // proves the LP infeasible; its ray is exported whether or not it passes
   // the tolP-relaxed Farkas test, and the ray's consumers check it
   // themselves (DualSimplex::chooseColumn).  true (the lambda-cleanup
-  // lane, whose infeasible answers prune subtrees): only a ray passing the
-  // tolP-relaxed test proves; a failing row is rejected and, with no other
-  // row resolving, the solve ends Unreliable(kUnprovenInfeasible).
+  // lane): only a ray passing the tolP-relaxed test proves; a failing row
+  // is rejected and, with no other row resolving, the solve ends
+  // Unreliable(kUnprovenInfeasible).  The lane's Infeasible answers are
+  // subtree prunes rather than node-LP statuses, and its unproven declines
+  // are rare, so it keeps the certified rule at no measurable cost.
   bool certifiedInfeasible = false;
   // Farkas ray conditioning (the check itself is exact for the chosen
   // vector, so these only affect how often a ray is certified):
