@@ -231,6 +231,52 @@ root PADM block solve at 1x the remaining budget (determinism.md,
   budget: node runs, lanes and the probe. With the clamp the overrun is 1.6-1.75x in wall and 1.0x in
   work.
 
+### Engine tick clock: no clamp, a native PRICE term, a charged cleanup lane (R130, 2026-11-15)
+
+Report: `R130-tick-clock-leftovers.md`. Census: seed 0, the same binary with
+the engine on and `HBS_PIN_NODE_LP=0` (28 cells) or `HBS_PIN_CLEANUP=0`
+(10 lane cells); rate = charged ticks per wall second of the node-LP (or
+cleanup) solves over native's on the same cell. What shipped: the node
+route's tick floor is deleted, its cap stays as a constant (`kPinTickCap`,
+pin_node_lp.md section 4.8). Three variants did not ship:
+
+- **No clamp at all** (floor and cap gone, the raw charge x 0.59). The cap
+  arms only on large-LP trees and clips 65-82 % of the raw charge on co-100
+  and supportcase6; without it they run 1.85x / 3.39x native's ticks per
+  wall second (0.64x / 0.61x capped), nursesched-medium 0.61x (0.49x capped,
+  no floor). Panel (nursesched-medium cap 1550, co-100 cap 150, supportcase6
+  cap 3, h80x6320d cap 33000; seeds 0-4, against the tip): B&B 0.997,
+  trees identical on the first three, h80x 0.990 as with the cap (the cap
+  never cuts there). Neutral in B&B because no tick budget binds on those
+  trees, so the more honest clock (the cap) decides.
+- **PRICE work on the native clock** (`cumulativeScanWork` x 0.25, PADM's
+  weight, added to the adapter's native effort and to the clamp's native
+  rate sample). Motive: cap6000-0.9's engine charge runs 12.2x native's
+  ticks per wall second. But cap6000's native node LPs average 1.41
+  iterations and 206 us per LP (engine 45 us): per-call overhead that no
+  tick counts. Native's scan entries there (10127 per iteration, 1.3e10 in
+  the run) cover about 16 s of its 194 s node-LP wall at PADM's 1.23 ns per
+  entry. With the term cap6000 comes only to 4.2x, while every other
+  cell's engine / native rate drops by 3-37 % (geomean 0.996 -> 0.868 over
+  28 cells; OR families 4-13 %, xuLarge900-10 37 %); the weight that would make cap6000 agree (about
+  1.5) puts the OR cells near 0.6x. Panel on cap6000 (cap 800000, seeds
+  0-4): engine on, trees identical 5 / 5 (B&B 0.995); engine off (300 s
+  limit), synthetic ticks 2.6x, λ-probe gate closes 3131 -> 11464 per run,
+  nodes 0.980-1.017, gaps equal to 0.01 %. Not neutral elsewhere by
+  construction (every native tick budget moves, plain MIP included), so the
+  native clock stays as it is.
+- **Charging the cleanup lane's uncounted solve classes** (flip solves,
+  `kOther`, installs). They add 0.17-0.36 of the lane's charge in units
+  (0.83 plus 0.72 installs on nursesched-medium) and take 6-14 % of its
+  wall; the uncounted rest (PRICE, ratio test, updates, edit application)
+  takes 35-59 % and the lane skips native's DSE tau FTRAN (approximate
+  weights), which is where its units fall short of native's ticks per
+  iteration. Counterfactual rates over the 10 lane cells (geomean, median):
+  tip 1.03 / 0.96; 0.59 x (iteration + flip + other) 0.81 / 0.73 (OR30x100
+  0.69-0.73, sento1 0.58); the same with installs 0.81; unscaled
+  iteration + flip + other 1.26 / 1.20. Each moves the lane away from 1, so
+  no panel was run and the lane's charge is unchanged.
+
 ### A cheaper unproven-infeasibility decline path (R126, 2026-11-15)
 
 The relaxed Farkas rule (R94) declines about 3500 enigma-0.5 node LPs per

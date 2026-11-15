@@ -88,6 +88,22 @@ weighted density prediction with hysteresis (`SolvePathModel`). Results
 are the same in either path up to operation order; the choice depends only
 on deterministic counts.
 
+Every solve also books deterministic work per class (factor line entries
+reached, etas in the file, live eta entries, result entries;
+`BasisFactor::solveWork`). `iterationWork()` sums the column, tau and row
+classes in native-tick units; it is the figure the adapter charges to the
+effort clock (`pin_node_lp.md`, section 4.8). Flip solves, the `kOther`
+class (fresh primal / dual values, weight checks, shift removal, cost
+edits, tableau queries) and solves inside a `WorkPause` (basis installs)
+are counted but not part of it. R130 measured what charging them would
+do on the λ-cleanup lane (10 cells): flips and `kOther` add 0.17-0.36 of
+the charge in units (0.83 on nursesched-medium, plus 0.72 in installs) and
+take 6-14 % of the lane's wall (33 % with installs on nursesched-medium),
+while the charged classes take 20-41 % and the uncounted rest (PRICE,
+ratio test, updates, edit application) 35-59 %; charged with
+`kPinTickScale` they would move the lane from 1.03x to 0.81x native's
+ticks per wall second (geomean over 10 cells), so they stay uncharged.
+
 ## 5. Updates, epochs and refactors
 
 An epoch is one factorization of B0 plus its updates. Three update
