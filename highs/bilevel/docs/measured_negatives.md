@@ -21,6 +21,38 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### λ-probe work unit: row entries without a pair weight, and gate-constant variants (R128, 2026-11-15)
+
+R128 replaced the probe's `getPropWork` unit by `HighsDomain::getScanWork`
+(shipped: row entries plus 7 entries per complementarity pair examined,
+`kWorkPerTick` 0.4). Measured on the way, 19 cells x seeds 0-4 (screens
+0-2), paired inside one L3 group, `-t 300`, R113 node caps, against the
+R125 base:
+- **Row entries alone** (no pair weight; `kWorkPerTick` 0.3 = that unit's
+  native median, survivor 750, explore 1.4): B&B 1.005 over all cells but two
+  seed-robust losses. h80x6320d 1.033 (5 / 5, same trees): its deep
+  cascades are mostly complementarity pair propagation (53 ns per pair
+  examined vs 7.9 per entry, R128's fit of the probe's phase wall on 12
+  cells), so the unit put them at a third of their wall weight, and the
+  deep gate's cheap clause -- on h80x a regulator: deep work sits AT
+  `kDeepShare` x `kWorkPerTick` x ticks -- admitted 63 % more deep probes
+  (0 deep refutations). OR10x500-0.50_2 1.076 (4 / 5): the converted
+  survivor threshold left it costly on ~50 % of the evaluations instead of
+  99 %. Wall per unit spread over 12 cells: getPropWork 3.2x, entries 3.2x,
+  entries + 7 x pair 2.1x.
+- **Entries with `kWorkPerTick` 0.2** (decision-preserving instead of the
+  measured rate), screen: h80x 1.007 (fixed), OR10x500 1.027, sento1 1.035.
+- **A survivor threshold matched by mean share** sits on OR30x100's mode in
+  either unit (getPropWork 128 = its mean; scan unit 940-1020 vs 980), so
+  the skip flips on and off 12-24k times per run there; the shipped 700 sits
+  in a gap of the per-run means (OR30x100 0.87-0.91).
+- **A prefix cap on gated evaluations** would drop all of h80x6320d's
+  gated refutations (positions 1024-4096 of ~1440 candidates); the shipped
+  cap rotates its window instead. Under h80x's 33000-node cap the rotating
+  cap still costs gap at the cap (0.914 -> 0.929 %, refutations 808 -> 94),
+  but at 300 s without the cap the gap is better (0.648 -> 0.627 %, 5 / 5).
+Data: `R128-probe-work-units.md`.
+
 ### λ-probe shallow round: survivor memo, candidate history, per-evaluation budget (R121, 2026-11-14)
 
 Census (seed 0, 18 cells, print-only instrument, trees identical to the
