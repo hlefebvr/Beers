@@ -8,9 +8,10 @@ Everything else, and every solve the engine declines, is answered by the
 native HiGHS solver inside the same adapter call. The engine is on by
 default (`HBS_PIN_NODE_LP=0` turns every route off).
 
-Whole-solver effect, last accepted campaign `f4b8597a8` (300 s, `-j 1`):
-engine off / on total 1.234 espresso (155 instances), 1.286 lungo (264);
-B&B 1.224 / 1.260; solved 139 / 155 and 243 / 264; 0 wrong results. The
+Whole-solver effect, last accepted campaign `b625180db` (300 s, `-j 1`;
+record in [pin_node_lp_completion.md, section 6](pin_node_lp_completion.md#6-campaign-record)):
+engine off / on total 1.219 espresso (155 instances), 1.280 lungo (264);
+B&B 1.204 / 1.255; solved 139 / 155 and 243 / 264; 0 wrong results. The
 later rounds kept every tree of their identity panels, except that R106's
 smaller tallied objects move memory-bound runs (ic97 seed 0); R107's
 restructuring is bitwise R106 on 60 cells and cost a measured 0.9 % B&B
@@ -1026,6 +1027,12 @@ build constants, not knobs (section 10).
 These changes are not engine code but ride in the same series; their
 contracts are in the documents named.
 
+  - campaign `b625180db` (2026-11-15, against `34249b18b`): the seven
+    cells that never evict return to 512 MiB (OR30x100 _5 / _6 / _7 / _9
+    1016-1062 -> 548-578 MB, sento1-50 1062 -> 555, pb6-50 799 -> 532;
+    about 3.3 GB less across the lungo run) with their B&B gains of the
+    same campaign untouched; the evicting cells keep the 1024 MiB cap;
+    pg5_34, R124's watch, unchanged (gap 2.95 -> 2.96 %, nodes -2 %).
 - **Node queue** (`HighsNodeQueue`): the per-column (bound value, node) keys
   are unordered vectors with a bound on the value at the prune end and the
   exact key at the other, and every domain-stack entry carries

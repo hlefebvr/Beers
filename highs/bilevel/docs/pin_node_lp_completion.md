@@ -26,7 +26,10 @@ numbers quoted here are the record.
   with the engine on and to the landing with the engine off. The engine
   follow-ups R114, R115, R120-A and R123 sit on that series as ordinary
   commits (tip `34249b18b`), with the record commits of the rejected
-  rounds R117, R119 and R121. R107's restructured series (tip `165d0df4d`) is
+  rounds R117, R119 and R121; the second batch R124 (eviction-gated cap),
+  R125 (tick scale), R127 (absolute infeasibility rule) and R128 (probe
+  work unit) follows, with the record commits of R122 and R126 (tip
+  `b625180db`). R107's restructured series (tip `165d0df4d`) is
   bitwise the R106 tree on a 60-cell identity panel (every non-timing
   counter of every `PIN_*` line); it cost 0.9 % B&B on a 36-cell-seed
   timing panel (geomean 1.0088, max 1.024), from layout and cross-unit call
@@ -37,16 +40,17 @@ numbers quoted here are the record.
 - **Default.** The engine answers the pair-tree node LPs with their
   separation re-solves, the root probe, and the λ-cleanup and face LPs
   (`HBS_PIN_NODE_LP`, on).
-- **Last accepted campaign** `34249b18b` (2026-11-15, the landing form
-  plus the engine follow-ups R114, R115, R120-A and R123, against
-  `21e4f061c`): engine off / on B&B 1.203 espresso, 1.248 lungo (total
-  1.217 / 1.278); solved 139 / 155 and 243 / 264, as before; 0
-  stop-the-line; previous ON / this ON B&B 1.000 / 0.998 (the follow-ups
-  are search-neutral at the geomean; OR5x100-0.25_5 1.102 from the 1024 MiB
-  cap, ic97 0.974 / 0.950 within its seed spread); the honest retained
-  peak falls by 300-1000 MB on the cells without parent triggers (R114)
-  and rises by 450-750 MB on the trigger-heavy cells (R123), the largest
-  process 1974 MB (neos-1337307) against 1595 MB before.
+- **Last accepted campaign** `b625180db` (2026-11-15, `34249b18b` plus
+  R124, R125, R127 and R128, against `34249b18b`): engine off / on B&B
+  1.204 espresso, 1.255 lungo (total 1.219 / 1.280); solved 139 / 155 and
+  243 / 264, as before; 0 stop-the-line; previous ON / this ON B&B 0.997 /
+  1.008 (neutral at the geomean; OR30x100 cells 1.16-1.25 and sento1-50
+  1.107 from R128, h80x gap 0.56 -> 0.53 %; ic97 0.794 / 0.895 and the
+  enigma-0.9 bound at 300 s are watches, attributed by a seed panel to
+  R128 and R127); the honest retained peak returns to 512 MiB on the seven
+  cells that never evict (about 3.3 GB less across the lungo run, R124),
+  the largest process still 1974 MB (neos-1337307). Engine declines fall
+  from 0.44 % to 0.006 % of the node LPs (R127).
 - **Certificate contract** (R127, owner decision 2026-11-15). Node lanes
   claim Infeasible by the native solver's absolute rule: a ray passing the
   tolP-relaxed Farkas test claims at once; otherwise, after the artificial
@@ -60,7 +64,8 @@ numbers quoted here are the record.
 - **Bounds.** Kept-state budget of honest bytes, grown from 32 MiB with
   the parent triggers (R114) up to a cap of 512 MiB, opened to 1024 MiB
   (R123, confirmed by campaign `34249b18b`) by the first live eviction
-  (R124); checkpoint cache
+  (R124; campaign `b625180db` returns the seven never-evicting cells to
+  512 MiB, about 3.3 GB less across the lungo run); checkpoint cache
   max(64 MiB, min(1 GiB, 256 x the largest entry)); both charged to
   `mip_max_tree_memory` through `retainedBytes()`.
 - **Knobs.** 78 environment names (R106: 68 deleted, 78 kept with a reason;
@@ -69,9 +74,10 @@ numbers quoted here are the record.
   off-arm tests, plus the five policy-gate tests of the landing cleanup,
   less the `legacy-search` preset test deleted with R112), all passing in
   each of the default, `HBS_PIN_NODE_LP=0` and `HBS_FACE_CANON=0` modes
-  (checked at `34249b18b`; `hbs_padm_work_wall` and
-  `hbs_dvs_nopoint_repro` are wall-clock tests that need a rerun alone
-  under a loaded box).
+  (178 / 178 in all three modes at `b625180db` under `-j6`;
+  `hbs_padm_work_wall`, `hbs_dvs_nopoint_repro` and
+  `hbs_pin_probe_keeps_idle_fixings_h80x6320d` are wall-clock tests that
+  may need a rerun alone under a loaded box).
 - **The R106 / R107 / R110 trees are confirmed at scale** by campaign
   `21e4f061c` (section 6): solved cells keep their node counts except the
   memory-bound ones that R106's object sizes move (ic97 seed 0 448709, the
@@ -241,6 +247,7 @@ previous campaign's ON arm against this one. Newest first:
 
 | campaign | date | what changed | OFF / ON B&B (esp / lungo) | old ON / new ON B&B | verdict |
 |---|---|---|---|---|---|
+| `b625180db` | 2026-11-15 | R124 eviction-gated kept cap, R125 engine tick scale 0.59, R127 absolute infeasibility rule on the node lanes, R128 λ-probe work unit in scanned row entries (survivor threshold 700, 256-candidate rotating cap) | 1.204 / 1.255 | 0.997 / 1.008 | accepted; watch ic97 (R128) and the enigma-0.9 bound at 300 s (R127) |
 | `34249b18b` | 2026-11-15 | engine follow-ups on the landing form: R114 kept budget growth, R115 holders-only liveness, R120-A driver pruning, R123 kept cap 1024 MiB | 1.203 / 1.248 | 1.000 / 0.998 | accepted |
 | `21e4f061c` | 2026-11-14 | landing form: R105-R111 (R106 deletions, R107 structure, R110 link flag, landing base `b7aa7b883`) | 1.204 / 1.249 | 1.032 / 1.020 | accepted |
 | `f4b8597a8` | 2026-11-12 | R99 epoch sleep, R100 knob deletions (bitwise) | 1.224 / 1.260 | 0.996 / 0.998 | accepted |
@@ -268,6 +275,93 @@ numbers inside them refer to this report's earlier layout: section 10 was
 the audit campaign, section 11 the post-audit candidates, section 12 the
 defaults table and this record; "the R*n* paragraph in pin_node_lp.md"
 refers to round sections since condensed into that document's design text.
+
+**Campaign `b625180db` (2026-11-15; `34249b18b` plus the accepted rounds
+of the second follow-up batch: R124 kept cap 1024 MiB opened only by the
+first live eviction, R125 engine tick charge x `kPinTickScale` 0.59, R127
+node lanes claim Infeasible by the native absolute rule, R128 λ-probe work
+unit = scanned row entries with 7 per complementarity pair examined,
+`kWorkPerTick` 0.4, survivor threshold 700, 256-candidate rotating cap on
+gated evaluations; `RESULTS-b625180db.md` in both campaign dirs; archive
+for comparison `results-300-34249b18b`).** ACCEPTED, with two watches.
+0 stop-the-line, no status change (solved 139 / 243 as before, engine off
+138 / 241), within-gap primal differences only (air04-0.1 ON 55646.72 vs
+55645.27 in the other three arms, 2.6e-5; lungo OR10x500-0.50_9 6.3e-6,
+OR5x500-0.50_3 2.8e-5, air05 9.6e-6, eilB101 7.3e-5, xuLarge1000-10 6.5e-5;
+all Optimal within the 1e-4 gap). The batch is neutral at the geomean and
+puts its gains where the rounds measured them; the two losses are tree
+moves on the memory-bound ic97 cells and the enigma-0.9 bound, both
+attributed by a five-arm seed panel (below).
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.219 | 1.204 | 1.280 | 1.255 |
+| previous ON / this ON | 0.996 | 0.997 | 1.004 | 1.008 |
+| previous ON / this ON, solved by all | 0.995 | 0.995 | 1.005 | 1.010 |
+| previous OFF / this OFF | 0.995 | 0.995 | 1.002 | 1.002 |
+
+Families (previous ON / this ON, B&B): espresso OR 0.995, interKP 1.015,
+xuLarge 1.001, general 0.998, bmilplib 1.000, enigma 0.994, neos 1.001,
+rndgraph 0.990, air 1.345, lseu 0.690, ic 0.794; lungo OR 1.026, interKP
+1.035, xuLarge 1.006, bmilplib 1.001, sento 1.137, pb 1.024, eilB 1.052,
+air 1.048, neos 0.999, general 1.004, enigma 0.994, lseu 0.833, ic 0.895.
+Cells: OR30x100-0.50_5 / _6 / _7 / _9 63.8 -> 55.0, 91.2 -> 73.0, 146.0 ->
+121.4, 103.7 -> 89.7 s (1.160 / 1.250 / 1.203 / 1.156; R128's survivor
+threshold, 5 of 5 seeds in its panel), sento1-50 65.1 -> 58.8 (1.107),
+sento1-0 1.183, pb6-0 1.079, eilB101 1.052, OR5x100-0.25_5 172.4 -> 169.5
+(1.017), _7 0.977, OR10x500-0.50_2 1.012, interKP-500-100-4-1 2.10 -> 0.98
+s (2.143; 3751 -> 1245 nodes, the root-probe lottery R125 saw the other
+way), air04-0.1 4.25 -> 3.16 (263 -> 170 nodes), enigma-0.5 0.985 / 0.994
+(29710 -> 35793 nodes, each cheaper), h80x6320d gap 0.56 -> 0.53 % with
+13 % more nodes (R128's cap, 5 of 5 seeds in its panel), pg5_34 gap 2.95 ->
+2.96 % with 1153169 -> 1125347 nodes (R124's watch: unchanged within
+noise), nw04 gap 0.54 / 0.54. Losses: ic97_potential_0_100 118.1 / 120.7
+-> 147.7 / 152.1 s (0.800 / 0.794; 451731 -> 566280 nodes at the same node
+rate), lseu-0.9 2.63 / 2.72 -> 3.87 / 3.94 (0.68 / 0.69; 22124 -> 36991
+nodes). Time-limited cells: node rate previous ON / this ON 0.988 espresso
+/ 1.017 lungo (medians 0.996 / 1.000); gaps previous better / worse /
+equal 4 / 2 / 10 and 5 / 3 / 13 (worse for this ON: enigma-0.9 dual bound 6
+-> 5, air03 incumbent 379306 -> 383375 at the same bound, l152lav-0.9 8.64
+-> 8.91 %, mod010 0.08 -> 0.09 %, OR30x250 28.88 -> 28.91 %; better: h80x,
+cmflsp 0.32 -> 0.30 %, l152lav-0.5 0.06 -> 0.04 %, cap6000). Engine
+declines (ON arm): espresso 481 of 7491797 attempts (0.006 %; 30926 =
+0.44 % before), lungo 187 of 9912517 (0.002 %; 3749 before): enigma-0.9
+27382 -> 462, enigma-0.5 3460 -> 2, lseu-0.9 41 -> 0, ic97_0_100 24 -> 1
+(R127).
+
+Seed panel after the campaign (`cmp-b625180db/table-p1.md`; five arms
+run at the same time inside one L3 group per seed, seeds 0-4, 300 s: the
+`34249b18b` build, R124+R125, R124+R125+R127, R124+R125+R128, this tip):
+lseu-0.9 this / previous 1.005 (3 better / 2 worse): the tree lottery, no
+loss. ic97_potential_0_100 1.090 (1 better / 3 worse: 1.23, 1.10, 1.25 and
+0.91; seed 1 time-limited in every arm with the gap 1.48 -> 1.45 %);
+ic97_potential_50_50 1.174 (0 / 3: seed 3 38.7 -> 59.2 s, seed 4 222 s ->
+time limit at gap 0.88 %, seed 2 1.08). The R124+R125+R128 arm reproduces
+both (1.094 and 1.118, the same seeds), the R127 arm is 0.993 / 0.988, the
+R125 arm 0.900 / 1.587 (its own seed-3 time limit on 50_50). ic97 is the
+memory-bound tree with the widest known seed spread (38 s to 300 s inside
+one arm), so by the ship rule (worse on 4 of 5) this is not a seed-robust
+loss; it is one-directional on 3 of 5 seeds on both cells and belongs to
+R128's probe constants -> open item (R129: which of the R128 constants
+moves ic97's probe decisions, and whether a choice keeps OR30x100's gain).
+enigma-0.9 at 300 s: dual bound 6 -> 5 on seed 0 (14.29 -> 28.57 %, the
+campaign's pair), 5.96 -> 5 on seed 2, equal on seeds 1, 3, 4 (3, 5, 5);
+the R127 arm alone reproduces it (its claims replace 25457 declines per
+run and the tree runs 9-11 % more nodes in 300 s; R127's panel at equal
+nodes was 1.031). Watch.
+
+Memory (honest retained peak, previous ON -> this ON, MB): the seven
+cells that never evicted at 512 MiB return there (OR30x100 _5 / _6 / _7 /
+_9 1016 / 1040 / 1062 / 1057 -> 549 / 548 / 578 / 569, sento1-50 1062 ->
+555, pb6-50 799 -> 532; about 3.3 GB less across the lungo run, the B&B
+gains above untouched), interKP-500-100-4-1 67 -> 48; the evicting cells
+keep the 1024 MiB cap (neos-1337307 1974, OR30x250 1906 -> 1880, nexp
+1546, h80x 1357 -> 1324, ic97_50_50 1227 -> 1293, pg5 1277 -> 1278,
+cap6000 1135 -> 1147, OR5x100 _5 / _7 1102 / 1070 -> 1097 / 1039, ic97_0_100
+1063 -> 1066); enigma-0.9 527 -> 1073 (its larger tree now crosses the
+trigger count for the next budget step and evicts live states, 15667
+evictions where it had 18827 at 512 MiB). No-trigger cells unchanged (nw04
+616, sp97ar 267, sp98ic 167). The largest process is still 1974 MB.
 
 **Campaign `34249b18b` (2026-11-15; the landing form `21e4f061c` on
 `29e33b0bf` plus the accepted engine follow-ups: R114 kept-state budget
