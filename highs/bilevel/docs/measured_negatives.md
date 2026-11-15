@@ -231,6 +231,43 @@ root PADM block solve at 1x the remaining budget (determinism.md,
   budget: node runs, lanes and the probe. With the clamp the overrun is 1.6-1.75x in wall and 1.0x in
   work.
 
+### A cheaper unproven-infeasibility decline path (R126, 2026-11-15)
+
+The relaxed Farkas rule (R94) declines about 3500 enigma-0.5 node LPs per
+run; native then answers Infeasible 99 % of the time, and the decline path
+(engine attempt, basis sync, native re-solve) is 22 % of enigma-0.5's B&B
+and about 1 % of enigma-0.9's at the R113 node cap. Two levers were
+named in R94:
+
+- **Native re-solve from the engine's basis**: already in the tree.
+  `PinRoute::abandon()` hands the engine's final statuses to the native
+  solver on every decline, and the native proof then takes 0.08 iterations
+  per decline on enigma-0.5 and 0.17 on enigma-0.9. Without the sync
+  (counterfactual, print-only) native needs 12.8 and 23.9 iterations and
+  1.9-2.1x the wall per decline (sento1 82 iterations, 5x). There is
+  nothing left to build.
+- **A second ray before declining**, i.e. the ray of every row rejected at
+  an earlier basis recomputed at the final one: sound and cheap, but it
+  proves 1.3 % of enigma-0.5's unproven declines and 0.7 % of
+  enigma-0.9's (0 on lseu-0.5 / -0.9 and sento1). More refinement steps on
+  the same ray (4 instead of 1) prove none. Same binary with the retest off
+  and on, seeds 0-4 paired inside one L3 group: enigma-0.5 1.003 / 1.000 /
+  1.011 on the three seeds whose tree stayed, 0.772 and 0.975 on the two
+  whose tree changed (the engine's ray replaces native's as the stored
+  dual proof); enigma-0.9 0.990-1.006. Reverted.
+
+Why nothing can work at the rule: by LP duality a ray passing the relaxed
+test exists exactly when the node LP stays infeasible with every bound,
+structural and row, relaxed by tolP. Solving that relaxed LP per decline
+(fresh HiGHS, tolerance 1e-10) finds it **feasible** for 86 % of
+enigma-0.5's unproven declines, 93 % of enigma-0.9's, 41 / 41 on lseu-0.9,
+20 / 20 on lseu-0.5 and 18 / 20 on sento1. Their rays have row
+violations of 0.01-0.1 but a tolP term sum |z_j| tolP of the same size
+(ray norms around 1e6); native's own gate (gap > tolP, independent of the
+ray's norm) accepts them. The remaining decline cost is native's per-solve
+fixed cost (90-150 us with no iteration) and the sync (30-50 us).
+Data: `R126-decline-path.md`.
+
 ### λ-probe work unit: row entries without a pair weight, and gate-constant variants (R128, 2026-11-15)
 
 R128 replaced the probe's `getPropWork` unit by `HighsDomain::getScanWork`

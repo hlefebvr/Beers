@@ -659,6 +659,12 @@ carries the cleanup hint and `kLpHintFaceLp`.
   native Infeasible); the cost sits on enigma-0.5 (B&B 1.199).
 - On enigma-0.9 every rejected row a census offered to the Farkas check
   verified (197 / 197), but declining is cheaper than a second path (R49).
+- After the relaxed rule (R126 census): the native start from the engine's
+  basis is what keeps the native proof at 0.08 iterations per decline on
+  enigma-0.5 (12.8 without it). 86-100 % of the unproven declines are LPs
+  feasible with every bound relaxed by tolP, so no ray can pass the rule;
+  re-testing earlier rejected rows at the final basis proved 1.3 % and was
+  reverted ([measured negatives](measured_negatives.md)).
 
 ### 4.7 The Farkas rule
 
