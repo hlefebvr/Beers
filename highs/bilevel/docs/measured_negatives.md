@@ -277,6 +277,63 @@ pin_node_lp.md section 4.8). Three variants did not ship:
   iteration + flip + other 1.26 / 1.20. Each moves the lane away from 1, so
   no panel was run and the lane's charge is unchanged.
 
+### λ-probe constants against ic97_potential's seed spread (R129, 2026-11-15)
+
+Campaign `b625180db` lost ic97_potential_0_100 (B&B 118 -> 148 s) and
+ic97_potential_50_50 (fewer nodes at 300 s), and the seed panel put both on
+R128's probe constants (tip / 34249b18b 1.090 and 1.174, worse on 3 of 5
+seeds). R129 asked which R128 constant moves ic97 and whether one restored
+constant removes the loss. Measured on the tip `b625180db`, seeds 0-4 (0-9
+for `kWorkPerTick` 0.3), both arms of a pair at the same time inside one L3
+group, `-r lp-lp -t 300 -j 1`:
+- **The probe is the whole effect, and only one of its decisions moves.**
+  With `HBS_LAMBDA_PROBE=0` the R128 arm and its base build identical
+  trees (10 of 10 runs, nodes and LP iterations). With the probe on, the
+  survivor skip never fires on ic97 (mean deep work per deep probe at most
+  304 scan units against 700; at most 54 getPropWork units against the old
+  128), the gated candidate cap never binds (18-30 candidates per gated
+  evaluation against 256), and `kSurvivorMinDeepWork` 980 or no cap build
+  trees identical to the tip (10 of 10). What moves is the deep gate's
+  cheap clause on the node-LP engine route: on ic97 the paying clause
+  almost never holds (refutations are 0.01-0.43 % of deep probes), so deep
+  work runs against `kDeepShare` x `kWorkPerTick` x ticks, and ic97's deep
+  cascades weigh 4.0-4.75x (median 4.5) their getPropWork in the scan unit
+  where `kWorkPerTick` grew 4x. The declined deep probes roughly double
+  (seed 0 2824 -> 6295; seed 3 2678 -> 5267 on an identical tree). On the
+  native route the cheap clause never closes on ic97 (95-315 declines per
+  run in both arms) and the trees stay identical or within time-limit
+  noise (B&B 1.005 / 1.000).
+- **The decision buys little and moves everything.** The probe costs 2-4 %
+  of ic97's B&B and makes 0.004-0.06 refutations per probed evaluation.
+  Against the tip with R128's three code commits undone (engine route),
+  the tip is 2.253 / 1.000 / 1.039 / 1.016 (identical tree) / 1.191 on
+  0_100 and 1.000 / 1.000 / 1.413 / 0.296 / 1.000 on 50_50 (faster than
+  its pre-R128 build; the 50_50 loss against the old tip arrives with
+  R125's tick scale, whose arm alone read 1.587). Probe off against probe
+  on: 0_100 0.766 (off faster on 3 seeds, 0.400-1.171), 50_50 1.406 (off
+  slower, up to 4.09x). Same-tree pairs on ic97 differ by up to 8 %
+  (memory-bound).
+- **No constant is one-directional on ic97.** Against the tip (candidate /
+  tip, < 1 = candidate faster):
+
+| candidate | ic97_0_100 gm (w / l > 2 %) | ic97_50_50 gm (w / l) | other 10 cells gm | 12 cells gm |
+|---|---|---|---|---|
+| `kWorkPerTick` 0.5 | 0.957 (2 / 1) | 1.254 (1 / 1; one seed 4.64x) | 0.992 | 1.009 |
+| `kWorkPerTick` 0.3, seeds 0-4 | 0.843 (2 / 2) | 0.804 (2 / 0) | 0.991 | 0.961 |
+| `kWorkPerTick` 0.3, seeds 5-9 | 0.947 (2 / 1) | 0.995 (2 / 1) | 0.991 | 0.988 |
+| `kDeepExploreLps` 1.0 | 1.018 (0 / 2) | 0.968 (1 / 0) | 1.004 (OR30x100 1.009-1.034) | 1.002 |
+| `kSurvivorMinDeepWork` 980, no cap | identical trees | identical trees | (R128: 700 vs 980 OR30x100 0.87-0.91, cap h80x 0.940) | |
+
+`kWorkPerTick` 0.3 is not a fix either: against the old campaign tip it
+still loses 0_100 on 3 of 5 seeds, and over ten seeds against the tip it
+wins 4 and loses 3 there; the other ten cells sit at 0.991 with mixed seeds
+(h80x 0.994). 0.4 stays the measured median rate. So ic97's probe decisions
+trade 700-38000 refutations per run (cheap: 2-4 % of B&B) for a different
+node order, and a seed's B&B time then moves 0.30-4.6x between arms under
+any constant, the probe switched off included. No probe constant can be
+judged on these two cells; the campaign watch stays a seed-spread watch.
+Data: `R129-ic97-probe-constants.md`.
+
 ### A cheaper unproven-infeasibility decline path (R126, 2026-11-15)
 
 The relaxed Farkas rule (R94) declines about 3500 enigma-0.5 node LPs per
