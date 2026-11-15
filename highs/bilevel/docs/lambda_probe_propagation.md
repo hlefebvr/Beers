@@ -3,8 +3,11 @@
 The lambda-side node probe (`HBS_LAMBDA_PROBE`, `mip/HighsLambdaProbe.cpp`)
 tentatively sets `lambda_i <= 0` for each candidate pair, propagates, and
 backtracks. Its gates (deep gate, yield gate, exploration backoff) count
-deterministic work: `HighsDomain::getPropWork` (rows propagated plus matrix
-entries of activity updates) and one unit per pair scanned. Any change to the
+deterministic work: `HighsDomain::getScanWork` (the matrix entries of
+activity updates plus the entries of every row and cut `propagate()`
+scans, each complementarity pair examined weighted as 7 entries;
+`getPropWork`, which counts a scanned row and a pair as one unit each,
+until R128) and one unit per pair scanned. Any change to the
 deductions, their order, the rows queued or the work counted can therefore
 move a gate decision, a pin and the whole tree. The three changes recorded
 here remove only work whose result is known in advance; deductions, domain
@@ -198,12 +201,14 @@ it in the identity arms of 2026-10 (pre-filter off against on).
 A candidate that survived a deep probe at an ancestor carries a mark (its age
 in generations, 1..250). **Contract:** in a descendant (its domain-change
 stack extends the stack the marks were set at), while deep probing is costly
-here (mean deep work per deep probe >= 128), a marked candidate is not probed
+here (mean deep work per deep probe >= 980 scan units, 128
+getPropWork units before R128), a marked candidate is not probed
 and keeps its mark, aged by one; in a node's re-evaluation after a pin round
 marked candidates are carried unchanged. A skipped candidate can only be a
 missed pin, never a wrong one: the skip changes the search, not its
 soundness. `[lambda-probe-stats]` counts the skips (`survivor-skips`), and
-ctest `hbs_policy_gate_survivor` requires them on general20-20-20-20-20-2.
+ctest `hbs_policy_gate_survivor` requires them on OR10x100-0.50_10.dat-50
+(general20-20-20-20-20-2 until the R128 unit change, where it no longer skips).
 
 ### Activity-free candidate pre-filter
 

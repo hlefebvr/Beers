@@ -831,7 +831,7 @@ if(BUILD_BILEVEL)
   # (OR10x100-0.50_10.dat-50), the root dense-cut rule refuses cuts
   # (bmilplib_410_8), anchored long-row lookups equal full scans
   # (nexp-150-20-8-5_0_100, HBS_PROP_ROW_ANCHOR_SHADOW), the probe survivor
-  # skip skips (general20-20-20-20-20-2), and root PADM finds the optimum of
+  # skip skips (OR10x100-0.50_10.dat-50), and root PADM finds the optimum of
   # nursesched-sprint02_0_100 on seed 0.
   foreach(_mode IN ITEMS face dense anchor survivor root-padm)
     add_test(NAME "hbs_policy_gate_${_mode}"

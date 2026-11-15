@@ -299,7 +299,7 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   if (stats)
     stats->prefiltered.fetch_add(prefiltered, std::memory_order_relaxed);
 
-  const int64_t w0 = localdom.getPropWork();
+  const int64_t w0 = localdom.getScanWork();
   double explore_work = 0.0;
   // A probe propagates one round; a survivor continues to the fixpoint
   // while the deep gate is open, or within the exploring allowance.
@@ -316,11 +316,11 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     if (!localdom.infeasible()) localdom.propagate();
     if (!localdom.infeasible() && deepNow()) {
       // continue the same propagation to its fixpoint
-      const int64_t wd = localdom.getPropWork();
+      const int64_t wd = localdom.getScanWork();
       localdom.setPropagateRoundLimit(-1);
       localdom.propagate();
       localdom.setPropagateRoundLimit(1);
-      const double dw = (double)(localdom.getPropWork() - wd);
+      const double dw = (double)(localdom.getScanWork() - wd);
       explore_work += dw;
       worker.recordDeep(dw, localdom.infeasible());
       if (stats) stats->deep.fetch_add(1, std::memory_order_relaxed);
@@ -407,15 +407,15 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   } else {
     worker.last_pos = -1;
   }
-  worker.work += (double)(localdom.getPropWork() - w0) + (double)np;
+  worker.work += (double)(localdom.getScanWork() - w0) + (double)np;
   if (stats) {
     stats->probed.fetch_add(1, std::memory_order_relaxed);
     stats->cand.fetch_add((int64_t)cand.size(), std::memory_order_relaxed);
     stats->pins.fetch_add(nfix, std::memory_order_relaxed);
-    stats->work.fetch_add(localdom.getPropWork() - w0 + np,
+    stats->work.fetch_add(localdom.getScanWork() - w0 + np,
                           std::memory_order_relaxed);
     stats->mix((uint64_t)cand.size());
-    stats->mix((uint64_t)(localdom.getPropWork() - w0));
+    stats->mix((uint64_t)(localdom.getScanWork() - w0));
     for (HighsInt i : topin) stats->mix((uint64_t)i);
     stats->mix((uint64_t)nfix);
   }

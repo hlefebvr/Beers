@@ -97,7 +97,10 @@ def anchor_mode():
 
 
 def survivor_mode():
-    inst = root / "benchmark-interdiction" / "general20-20-20-20-20-2"
+    # general20-20-20-20-20-2 skipped 45 candidates under the getPropWork
+    # unit and none in the scan unit (R128): its mean deep work per deep
+    # probe sits below kSurvivorMinDeepWork there.
+    inst = root / "benchmark-interdiction" / "OR10x100-0.50_10.dat-50"
     text = solve(inst, {"HBS_LAMBDA_PROBE_STATS": "1"},
                  ["--highs-option", "mip_max_nodes=2000"])
     skips = counter(text, r"^\[lambda-probe-stats\] .*survivor-skips (\d+)")
