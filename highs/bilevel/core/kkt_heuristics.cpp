@@ -2506,6 +2506,18 @@ namespace highs::bilevel
         spec.penalty_auto = penalty_auto;
         spec.rescue = !user_penalty;
         spec.threads = IntValue(r_.heur_.padm_opts_.threads);
+        // Deterministic mode: the budget binds INSIDE a block solve, as on
+        // the lanes and node PADM.  The terminator judges the tick budget
+        // only between solves, and the wall limit here is the -t deadline,
+        // so one block solve could run to the deadline.  neos-1337307_0_100
+        // seeds 1 and 2: after four penalty updates the 1st block (a primal
+        // re-solve on costs up to 2e10) stalled 451715 iterations, 298 s of
+        // the 300 s, charged 178 s against a 15 s pool.  Clamped at 1x the
+        // remaining budget it stops at 15.0 s of work (26 s of wall).  A
+        // solve that finishes inside the budget finishes exactly as before;
+        // only a solve that crosses it is cut, where the run was over
+        // budget anyway.  (docs/determinism.md, "Root-PADM work budget")
+        spec.clamp_every = det_effort();
 
         const auto padm_t0 = std::chrono::steady_clock::now();
 
@@ -2697,6 +2709,11 @@ namespace highs::bilevel
                     << " improvement_rounds=" << padm.improvement_rounds()
                     << " exit=" << PadmSolver::exit_msg(padm.status_code())
                     << " limit=" << PadmSolver::stop_limit_name(padm.stop_limit())
+                    << " ticks_used=" << padm.ticks_used()
+                    << " tick_limit=" << padm_options.tick_limit()
+                    << " clamp=" << (padm_options.clamp_every_solve()
+                                     ? padm_options.clamp_factor() : 0.0)
+                    << "x wall=" << since(t0)
                     << "\n";
 
         res.secs = since(t0);

@@ -680,7 +680,7 @@ namespace highs::bilevel
         const PadmBuildInputs* build = nullptr;   // rescue rebuild inputs
         const std::atomic<bool>* stop = nullptr;  // rescue rebuild stop flag
         bool quiet = false;                 // PADM progress lines off
-        bool clamp_every = false;           // Options::clamp_every_solve (lanes)
+        bool clamp_every = false;           // Options::clamp_every_solve
         std::string dbg = "padm-root-dbg";  // HBS_PADM_DEBUG line prefix
       };
       struct PadmRunResult
@@ -708,8 +708,8 @@ namespace highs::bilevel
       // Node PADM without an incumbent, deterministic mode: the per-block-
       // solve tick clamp is only a SAFETY clamp at this multiple of the
       // run's remaining work budget (Options::clamp_factor).  Normal block
-      // solves finish far below it, so they finish exactly as on the
-      // unclamped serial path; a runaway solve (neos-1337307_0_100: a
+      // solves finish far below it, so they finish exactly as without a
+      // clamp; a runaway solve (neos-1337307_0_100: a
       // primal 1st block refactorizing every ~3.4 iterations) is still
       // stopped.  With an incumbent the clamp is the budget itself (1x).
       // (measurements: docs/determinism.md, "Node-PADM work budget")

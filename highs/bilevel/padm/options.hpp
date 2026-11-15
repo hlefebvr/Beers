@@ -101,11 +101,12 @@ namespace highs::bilevel
       /// (tick_limit() minus the ticks used), not only the probe's first
       /// alternation, so the tick budget -- never the wall -- is what ends
       /// the run.  For the root PADM lanes and, under HBS_DETERMINISTIC,
-      /// node PADM (whose only wall stop there is the global deadline; see
-      /// clamp_factor() for how hard it bites there).  Off on the serial
-      /// root path: there it would cut a block solve mid-run that today
-      /// finishes and is only then judged against the budget, changing its
-      /// result.  A MIP
+      /// the serial root path and node PADM (whose only wall stop there is
+      /// the global deadline; see clamp_factor() for how hard it bites on
+      /// node PADM).  On the serial root path it used to be off, so that a
+      /// block solve crossing the budget would finish and only then be
+      /// judged; one such solve ran 298 s on a 15 s budget
+      /// (docs/determinism.md, "Root-PADM work budget").  A MIP
       /// 1st block cannot be tick-clamped (PadmReformulation::solve_1st)
       /// and keeps its wall time limit, so it is not bounded by it.
       bool          clamp_every_solve()            const { return clamp_every_solve_; }
@@ -115,7 +116,7 @@ namespace highs::bilevel
       /// 1 (default) makes the budget bind inside the solve.  A larger
       /// factor is a SAFETY clamp: a block solve that today finishes a
       /// little past the budget still finishes (and is judged by the
-      /// terminator afterwards, as on the serial path), while a runaway
+      /// terminator afterwards), while a runaway
       /// solve is still stopped.  Ignored unless clamp_every_solve().
       double        clamp_factor()                 const { return clamp_factor_; }
       //@}

@@ -825,6 +825,14 @@ if(BUILD_BILEVEL)
   add_test(NAME hbs_padm_work_wall
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
       wall "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+  # The serial root PADM tick-clamps every block solve at 1x the remaining
+  # budget under HBS_DETERMINISTIC (docs/determinism.md, "Root-PADM work
+  # budget"): on neos-1337307_0_100 seed 1 (Linux x86-64) a stalled 1st
+  # block re-solve ran to the -t deadline before; every root run must end
+  # within one block-solve step of its tick limit.
+  add_test(NAME hbs_padm_root_work_budget
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
+      root "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
 
   # Default search policies fire where they were measured to fire
   # (check_policy_gates.py): the "auto" face selector turns on once
