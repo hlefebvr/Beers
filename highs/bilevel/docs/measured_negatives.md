@@ -263,6 +263,39 @@ R125 base:
   but at 300 s without the cap the gap is better (0.648 -> 0.627 %, 5 / 5).
 Data: `R128-probe-work-units.md`.
 
+### Code-layout remedies in the Release build (R122, 2026-11-15)
+
+Same-code layout shifts (+16 / +32 / +48 / +64 bytes through an inert pad
+object linked first) against the reference binary, 12 cells x seeds 0-3,
+paired inside one L3 group of metalgearray: B&B moves by a median 1.3 % per
+cell (max 3.9 %, sp97ar), while the same binary against itself moves 0.6 %
+(max 4.2 %, again sp97ar). Every tree was identical. The large same-code
+swings reported by earlier rounds (R113's anat-vs-base -4.8 % on sp98ic,
+R118's sp98ic 0.853 on 3 / 3 seeds) were L3-group placement: the box's four
+L3 domains (CPUs 0-5, 6-11, 12-17, 18-23) move one binary by up to 25 %
+when one domain is loaded and another idle. Remedies, 4 layouts x seeds
+0-4 within-group: `-falign-functions=64` on the library mean 1.0015 and
+`.text` +2.2 %; `-falign-loops=32` on the pin sources and `HighsDomain.cpp`
+mean 1.0015 (it does fix the one confirmed mechanism, `IndexedVector::clear`'s
+20-byte loop straddling a cache line at 16 mod 64, worth 0.2 % of
+OR5x100). Section ordering needs gold or ld 2.43+ (the box has ld 2.34);
+`-fno-semantic-interposition` is already set and nothing internal goes
+through the PLT after `-Bsymbolic-functions`. Nothing shipped. Rule for
+bitwise levers under 1.5 % per cell: 4-5 seeds, both arms at the same time
+inside one L3 group, or in-situ cycle counters; sp97ar is not a timing
+cell. Data: `R122-layout-stability.md`.
+
+### Forrest-Tomlin U-solve kernel rework (R118, 2026-11-14)
+
+A bitwise rework of the FT-epoch U solves (`MinorUpdate::solveU`,
+`BasisFactor::solveColumnFt`) behind FTRAN and the DSE tau solve, lever 2
+of R113's list (15-25 % of samples on air05, mod010, neos-1337307). The
+kernel gain is real in isolation, but the B&B ceiling is about 1.01 and the
+panel could not resolve it: its sp98ic 0.853 (3 / 3 seeds) ran the base on
+CPUs 13 / 14 and the candidate on 9 / 10 and was L3 placement, not code
+(R122). Not shipped; the branch `feat/pin-node-lp-r118` keeps the kernels.
+Data: `R118-ft-usolve.md`.
+
 ### λ-probe shallow round: survivor memo, candidate history, per-evaluation budget (R121, 2026-11-14)
 
 Census (seed 0, 18 cells, print-only instrument, trees identical to the

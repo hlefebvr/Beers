@@ -23,7 +23,10 @@ numbers quoted here are the record.
   tests and tools, docs. Since R116 the series sits on `29e33b0bf`, the
   landing after R112 (seven off switches and the face-canon check deleted;
   the `legacy-search` preset went with them), identical to the R111 tree
-  with the engine on and to the landing with the engine off. R107's restructured series (tip `165d0df4d`) is
+  with the engine on and to the landing with the engine off. The engine
+  follow-ups R114, R115, R120-A and R123 sit on that series as ordinary
+  commits (tip `34249b18b`), with the record commits of the rejected
+  rounds R117, R119 and R121. R107's restructured series (tip `165d0df4d`) is
   bitwise the R106 tree on a 60-cell identity panel (every non-timing
   counter of every `PIN_*` line); it cost 0.9 % B&B on a 36-cell-seed
   timing panel (geomean 1.0088, max 1.024), from layout and cross-unit call
@@ -34,23 +37,30 @@ numbers quoted here are the record.
 - **Default.** The engine answers the pair-tree node LPs with their
   separation re-solves, the root probe, and the λ-cleanup and face LPs
   (`HBS_PIN_NODE_LP`, on).
-- **Last accepted campaign** `21e4f061c` (2026-11-14, the landing form,
-  against `f4b8597a8`): engine off / on B&B 1.204 espresso, 1.249 lungo
-  (total 1.221 / 1.279); solved 139 / 155 and 243 / 264; 0 stop-the-line;
-  previous ON / this ON B&B 1.032 / 1.020, previous OFF / this OFF 1.049 /
-  1.029 (the landing base and R110's link flag speed up both arms).
+- **Last accepted campaign** `34249b18b` (2026-11-15, the landing form
+  plus the engine follow-ups R114, R115, R120-A and R123, against
+  `21e4f061c`): engine off / on B&B 1.203 espresso, 1.248 lungo (total
+  1.217 / 1.278); solved 139 / 155 and 243 / 264, as before; 0
+  stop-the-line; previous ON / this ON B&B 1.000 / 0.998 (the follow-ups
+  are search-neutral at the geomean; OR5x100-0.25_5 1.102 from the 1024 MiB
+  cap, ic97 0.974 / 0.950 within its seed spread); the honest retained
+  peak falls by 300-1000 MB on the cells without parent triggers (R114)
+  and rises by 450-750 MB on the trigger-heavy cells (R123), the largest
+  process 1974 MB (neos-1337307) against 1595 MB before.
 - **Bounds.** Kept-state budget of honest bytes, grown from 32 MiB with
-  the parent triggers (R114) up to a cap of 1024 MiB (R123, not yet
-  through a campaign; 512 MiB in the accepted campaign); checkpoint cache
+  the parent triggers (R114) up to a cap of 1024 MiB (R123, confirmed by
+  campaign `34249b18b`); checkpoint cache
   max(64 MiB, min(1 GiB, 256 x the largest entry)); both charged to
   `mip_max_tree_memory` through `retainedBytes()`.
 - **Knobs.** 78 environment names (R106: 68 deleted, 78 kept with a reason;
   R107: none dead), listed in [pin_node_lp.md, section 7](pin_node_lp.md#7-knobs).
-- **Tests.** `ctest -R hbs`: 179 tests (R107's 176, less the two EKK
-  off-arm tests and plus the five policy-gate tests of the landing
-  cleanup), all passing in each of the default, `HBS_PIN_NODE_LP=0` and
-  `HBS_FACE_CANON=0` modes (R111; `hbs_padm_work_wall` needed a rerun
-  alone once, as before).
+- **Tests.** `ctest -R hbs`: 178 tests (R107's 176, less the two EKK
+  off-arm tests, plus the five policy-gate tests of the landing cleanup,
+  less the `legacy-search` preset test deleted with R112), all passing in
+  each of the default, `HBS_PIN_NODE_LP=0` and `HBS_FACE_CANON=0` modes
+  (checked at `34249b18b`; `hbs_padm_work_wall` and
+  `hbs_dvs_nopoint_repro` are wall-clock tests that need a rerun alone
+  under a loaded box).
 - **The R106 / R107 / R110 trees are confirmed at scale** by campaign
   `21e4f061c` (section 6): solved cells keep their node counts except the
   memory-bound ones that R106's object sizes move (ic97 seed 0 448709, the
@@ -207,6 +217,7 @@ previous campaign's ON arm against this one. Newest first:
 
 | campaign | date | what changed | OFF / ON B&B (esp / lungo) | old ON / new ON B&B | verdict |
 |---|---|---|---|---|---|
+| `34249b18b` | 2026-11-15 | engine follow-ups on the landing form: R114 kept budget growth, R115 holders-only liveness, R120-A driver pruning, R123 kept cap 1024 MiB | 1.203 / 1.248 | 1.000 / 0.998 | accepted |
 | `21e4f061c` | 2026-11-14 | landing form: R105-R111 (R106 deletions, R107 structure, R110 link flag, landing base `b7aa7b883`) | 1.204 / 1.249 | 1.032 / 1.020 | accepted |
 | `f4b8597a8` | 2026-11-12 | R99 epoch sleep, R100 knob deletions (bitwise) | 1.224 / 1.260 | 0.996 / 0.998 | accepted |
 | `1f54cae28` | 2026-11-11 | R97 lean kept starts | 1.227 / 1.260 | 1.001 / 1.002 | accepted |
@@ -233,6 +244,62 @@ numbers inside them refer to this report's earlier layout: section 10 was
 the audit campaign, section 11 the post-audit candidates, section 12 the
 defaults table and this record; "the R*n* paragraph in pin_node_lp.md"
 refers to round sections since condensed into that document's design text.
+
+**Campaign `34249b18b` (2026-11-15; the landing form `21e4f061c` on
+`29e33b0bf` plus the accepted engine follow-ups: R114 kept-state budget
+growing with the parent triggers, R115 holders-only liveness and the
+status hash moved to the adapter, R120-A `pruneInfeasibleNodes` from one
+node's stack with the scan resumed at the global bound, R123 kept cap
+512 -> 1024 MiB; `RESULTS-34249b18b.md` in both campaign dirs; archive for
+comparison `results-300-21e4f061c`).** ACCEPTED. 0 stop-the-line, no
+status change (solved 139 / 243 as before, engine off 138 / 241),
+within-gap primal differences only (OR5x100-0.25_7 ON 20581.52 vs previous
+ON 20580.54, 4.8e-5, the reverse of the previous campaign's pair; the rest
+between ON and OFF arms as before). The follow-ups are search-neutral at
+the geomean; the gains and the memory move sit where the rounds put them.
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.217 | 1.203 | 1.278 | 1.248 |
+| previous ON / this ON | 0.998 | 1.000 | 0.998 | 0.998 |
+| previous ON / this ON, solved by all | 0.998 | 1.000 | 0.997 | 0.997 |
+| previous OFF / this OFF | 1.001 | 1.001 | 1.001 | 0.999 |
+
+Families (previous ON / this ON, B&B): espresso OR 1.001, interKP 1.004,
+xuLarge 0.986, general 1.002, bmilplib 1.000, enigma 0.996, lseu 0.989,
+ic 0.974; lungo OR 0.995, interKP 1.003, xuLarge 0.992, bmilplib 0.996,
+sento 1.007, pb 1.009, neos 1.000, air 0.999, ic 0.975. Cells: OR5x100-
+0.25_5 190.2 -> 172.6 s (1.102; the 1024 MiB cap ends its 40603 live
+evictions, R123's 5-of-5 seed result at scale), OR5x100-0.25_7 129.0 ->
+125.3 s (1.029, evictions 4847 -> 0), OR30x100 cells 0.97-1.00 (they
+evicted nothing at 512 MiB and gain nothing), ic97_potential_0_100 112.4 ->
+118.4 s (0.950; 448709 -> 451731 nodes, the memory-bound tree moved again
+as in R106 and within R115's seed spread of 5-6 %), pg5_34_50_50 791603 ->
+1153169 nodes at the limit with the gap 3.01 -> 2.95 % (R120-A's 1.26x per
+node), h80x6320d gap 0.58 -> 0.56 %, nw04 gap 0.47 -> 0.56 % with 3 % more
+nodes (its kept budget fell to 32 MiB; parent starts were never served
+there, so the tree moved through the eviction order, not the LP work),
+ic97_potential_50_50 gap 0.53 -> 0.70 % with 10 % more nodes (the same
+kind of move). Time-limited cells: node rate previous ON / this ON 1.012
+espresso / 0.989 lungo geomean (medians 0.998 / 1.000), gaps 1 better /
+3 worse / 12 equal and 4 / 6 / 11.
+
+Memory (honest retained peak from the `PIN_NODE_SPARSE_CACHE` line,
+previous ON -> this ON, MB): the cells whose budget R114 holds at 32 MiB
+because they have few parent triggers drop sharply: nursesched-hint03
+1595 -> 1089, nw04 1183 -> 616, irp 996 -> 485, air05-0.5 955 -> 522,
+air04 930 -> 415, sp97ar 860 -> 267, l152lav-0.5 759 -> 142, air03 729 ->
+201, mod010 706 -> 137, sp98ic 703 -> 167 (their kept states were never
+served as parent starts; B&B unchanged). The trigger-heavy cells grow to
+the new cap: neos-1337307 1222 -> 1974, OR30x250-0.25_9 966 -> 1906, nexp
+947 -> 1546, h80x6320d 814 -> 1357, pg5 646 -> 1277, ic97_50_50 649 ->
+1227, cap6000 581 -> 1135, OR5x100-0.25_5 596 -> 1102, ic97_0_100 595 ->
+1063, OR30x100 cells 526-573 -> 663-1062, sento1-50 548 -> 1062, pb6-50
+532 -> 799. The largest process is 1974 MB (1595 before). Seven of these
+cells (the five OR30x100, sento1-50, pb6-50; about 2.5 GB together)
+evicted nothing at 512 MiB and gain no time from the larger cap: R123's
+untested refinement, growing past 512 MiB only after a live eviction,
+would spare them (open item).
 
 **Campaign `21e4f061c` (2026-11-14; the landing form of the series on
 `feat/bilevel-landing` `b7aa7b883`: R105 landing cleanup, R106 deletions,

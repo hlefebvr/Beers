@@ -790,6 +790,11 @@ objectives identical. Unit test `testFarkasWithinTolerance`.
   - 256 MiB evicts live parents on four of seven OR cells (B&B 4-10 % worse
     on 18 of 20 seeds) and worsens the h80x6320d gap on 5 / 5 seeds (R101,
     fixed budget).
+  - campaign `34249b18b` (2026-11-15, against `21e4f061c`): OR5x100-0.25_5
+    1.102 (live evictions 40603 -> 0), _7 1.029, OR30x100 cells 0.97-1.00,
+    sento1-50 and pb6-50 neutral; honest retained peak up to 1974 MB
+    (neos-1337307), the cells without parent triggers 300-1000 MB lower
+    than before the growth rule (`pin_node_lp_completion.md` section 6).
 - Over the byte bound the oldest kept states first give up their factor
   marks and export buffers (`PinEngine::releaseForStart`, cursor-ordered);
   a released start is claimed through `DualSimplex::activate`'s invalid-mark
