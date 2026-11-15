@@ -348,7 +348,11 @@ enigma-0.9 at 300 s: dual bound 6 -> 5 on seed 0 (14.29 -> 28.57 %, the
 campaign's pair), 5.96 -> 5 on seed 2, equal on seeds 1, 3, 4 (3, 5, 5);
 the R127 arm alone reproduces it (its claims replace 25457 declines per
 run and the tree runs 9-11 % more nodes in 300 s; R127's panel at equal
-nodes was 1.031). Watch.
+nodes was 1.031). At a 750000-node cap (R125 arm vs R127 arm, seeds 0-4,
+`cmp-b625180db/table-enig.md`) the dual bound is equal on 4 of 5 seeds
+(3, 2, 3, 3, 3; seed 0 3.45 vs 3) and B&B per node 0.980: the rule does
+not weaken the bound per node; the 300 s difference is where the bound's
+integer steps fall in a moved tree. Watch, no action.
 
 Memory (honest retained peak, previous ON -> this ON, MB): the seven
 cells that never evicted at 512 MiB return there (OR30x100 _5 / _6 / _7 /
