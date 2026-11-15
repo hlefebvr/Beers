@@ -5,8 +5,8 @@
 #include <algorithm>
 #include <chrono>
 
-size_t PinStartStore::keptBudget(int64_t triggers) {
-  const size_t cap = kKeptBytes;
+size_t PinStartStore::keptBudget(int64_t triggers, bool evicted) {
+  const size_t cap = evicted ? kKeptBytes : kKeptClosedBytes;
   size_t budget = kKeptFloorBytes;
   for (int64_t t = triggers; t > 0 && budget < cap; t >>= 1) budget *= 2;
   return std::min(budget, cap);
@@ -195,10 +195,11 @@ bool PinStartStore::evictOldestKept() {
       if (kept_order_.size() == 1) return false;
       continue;
     }
-    if (keptDead(victim->second, nullptr))
+    if (keptDead(victim->second, nullptr)) {
       ++stats_.kept_dead;
-    else
-      ++stats_.kept_evicted;
+    } else if (++stats_.kept_evicted == 1) {
+      refreshKeptBudget();  // the first live eviction opens the cap
+    }
     kept_.erase(victim);
     return true;
   }
@@ -246,9 +247,12 @@ void PinStartStore::trimKept() {
   // The count bound (every keep): no more states than the byte budget holds
   // released (PinEngine::startBytes, not a full checkpoint with full export
   // buffers); then the periodic honest check.
-  const size_t cap =
-      std::max<size_t>(1, kept_budget_ / pinlp::PinEngine::startBytes(*ws_));
-  while (kept_.size() > cap && evictOldestKept()) {
+  // The cap is read again after each eviction: the first live one opens it.
+  const auto cap = [this] {
+    return std::max<size_t>(1,
+                            kept_budget_ / pinlp::PinEngine::startBytes(*ws_));
+  };
+  while (kept_.size() > cap() && evictOldestKept()) {
   }
   memCheck(false);
 }
@@ -365,8 +369,10 @@ void PinStartStore::memCheck(bool force) {
   // in the same round, so a check under pressure costs one recount more
   // than its first.  Without released states to measure, the round evicts
   // at the average entry size.
-  const size_t budget = kept_budget_;
-  while (kept_bytes > budget && !kept_.empty()) {
+  // The budget is read again each round, and a round stops at the first
+  // live eviction (which opens the cap, refreshKeptBudget).
+  while (kept_bytes > kept_budget_ && !kept_.empty()) {
+    const size_t budget = kept_budget_;
     const size_t heavy = kept_heavy_count_, lean = kept_lean_count_;
     const size_t released = heavy ? releaseKept() : 0;
     size_t n = 0;
@@ -383,7 +389,7 @@ void PinStartStore::memCheck(bool force) {
       n = (kept_bytes - budget + per - 1) / per;
     }  // else the first releases: recount to measure a released state
     bool any = released > 0;
-    while (n-- > 0 && evictOldestKept()) any = true;
+    while (n-- > 0 && kept_budget_ == budget && evictOldestKept()) any = true;
     if (!any) break;
     recount(cache_bytes, kept_bytes, largest);
   }

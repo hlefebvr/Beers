@@ -27,8 +27,10 @@
 // stay short), keyed by serial with the holders of the nodes naming them; at
 // most budget / PinEngine::startBytes() of them and at most the budget in
 // honest bytes.  The budget (keptBudget) starts at kKeptFloorBytes and
-// grows to kKeptBytes with the parent triggers, the only solves a kept
-// state can serve.  Over the byte bound the oldest keeps first release
+// grows with the parent triggers, the only solves a kept state can serve,
+// to kKeptClosedBytes, and to kKeptBytes once a live kept state has been
+// evicted (a tree that loses no parent at the closed cap holds no more).
+// Over the byte bound the oldest keeps first release
 // their factor epochs and export buffers (releaseKept), then the oldest
 // keep is evicted.  Liveness is the holders alone: keep() sets the tag's
 // holder (every copy of the tag holds it), and an entry whose holders are
@@ -90,8 +92,7 @@ class PinStartStore {
   PinStartStore(const State& live, const State& saved,
                 const std::shared_ptr<pinlp::PinWorkspace>& ws)
       : live_(live), saved_(saved), ws_(ws) {
-    kept_budget_ = keptBudget(0);
-    stats_.kept_budget = kept_budget_;
+    refreshKeptBudget();
   }
   PinStartStore(const PinStartStore&) = delete;
   PinStartStore& operator=(const PinStartStore&) = delete;
@@ -136,14 +137,15 @@ class PinStartStore {
   // A parent trigger (PinRoute::parentStart: a node solve whose start would
   // leave wrong-signed unfixes); the kept budget grows with them.
   void noteTrigger() {
-    kept_budget_ = keptBudget(++triggers_);
-    stats_.kept_budget = std::max(stats_.kept_budget, kept_budget_);
+    ++triggers_;
+    refreshKeptBudget();
   }
   // The kept byte budget after `triggers` parent triggers: kKeptFloorBytes,
   // doubled each time the trigger count doubles (at 1, 2, 4, ... triggers),
-  // at most kKeptBytes.  Kept states serve nothing but parent starts, so a
-  // tree without triggers holds no more than the floor.
-  static size_t keptBudget(int64_t triggers);
+  // at most kKeptClosedBytes before the first live eviction (`evicted`
+  // false) and at most kKeptBytes after it.  Kept states serve nothing but
+  // parent starts, so a tree without triggers holds no more than the floor.
+  static size_t keptBudget(int64_t triggers, bool evicted);
   // The parent state the next pair-tree node solve may start from; a
   // previous one not taken up ends if dead (a hint, as release).
   void prefer(uint64_t serial);
@@ -203,11 +205,21 @@ class PinStartStore {
   // at 512 MiB OR5x100 and h80x6320d still evict live parent states
   // (B&B 0.93 / 0.97, gap better on 5 of 5 seeds at 1024, R123), at
   // 256 MiB the OR cells lose 4-10 % B&B (pin_node_lp.md, section 5.3).
+  // The closed cap, 512 MiB until a live kept state is evicted: the trees
+  // that lose no parent at 512 MiB (OR30x100-0.50, sento1, pb6) filled the
+  // 1024 cap for nothing (R123, R124).
   // The floor, before the first parent trigger: trees without triggers
   // (nw04, mod010, air05) filled the cap for nothing (R101), and the
   // trigger cells reach 512 MiB after 8 triggers (R114).
   static const size_t kKeptBytes = size_t(1024) << 20;
+  static const size_t kKeptClosedBytes = size_t(512) << 20;
   static const size_t kKeptFloorBytes = size_t(32) << 20;
+
+  // kept_budget_ = keptBudget(triggers_, a live kept state was evicted).
+  void refreshKeptBudget() {
+    kept_budget_ = keptBudget(triggers_, stats_.kept_evicted > 0);
+    stats_.kept_budget = std::max(stats_.kept_budget, kept_budget_);
+  }
 
   void insert();       // the live state as the most recent entry
   void hit(size_t i);  // entry i served a request
@@ -248,7 +260,7 @@ class PinStartStore {
   uint64_t kept_generation_ = 0, kept_stamp_ = 0;
   uint64_t parent_serial_ = 0;
   int64_t triggers_ = 0;  // parent triggers so far (noteTrigger)
-  size_t kept_budget_ = 0;  // keptBudget(triggers_)
+  size_t kept_budget_ = 0;  // refreshKeptBudget
 };
 
 #endif
