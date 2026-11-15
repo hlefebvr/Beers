@@ -339,9 +339,6 @@ HighsLpBackend::HighsLpBackend(const HighsLpBackendConfig& config)
   pin_->report = env.report;
   clean_->configure(env.lane);
   pin_->store.configure(env.cache_entries, env.cache_bytes);
-  pin_->tick_cap = env.ticks_cap;
-  pin_->tick_cap_min_iters = env.ticks_cap_min_iters;
-  pin_->tick_floor = env.ticks_floor;
 }
 
 HighsLpBackend::~HighsLpBackend() {

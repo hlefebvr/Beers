@@ -743,13 +743,27 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
   iteration work (`BasisFactor::iterationWork`: 2.5 per factor line entry
   reached, 7.5 per eta, 1.25 per live eta entry, 3.75 per result entry, over
   the column, DSE and row solves; installs are not charged, as native's
-  INVERT is not), clamped into [0.7, 1.5] x the adapter's native ticks per
-  iteration once 2000 native iterations were sampled (`HBS_PIN_TICKS_FLOOR`,
-  `_CAP`, `_CAP_MIN_ITERS`), then scaled by the constant 0.59 (`kPinTickScale`,
-  R125). The clamp rarely arms: never on the λ-probe's OR / sento / pb6 /
-  general30 / lseu / interKP trees (under 2000 native iterations sampled),
-  always on nursesched-medium, co-100, supportcase6 and h80x6320d (h80x's
-  floor binds on 99 % of its charges and doubles the charge).
+  INVERT is not), capped at 1.5 x (iterations + 1) x the adapter's native
+  ticks per iteration once 2000 native iterations were sampled
+  (`kPinTickCap`, `kPinTickCapMinIterations`), then scaled by the constant
+  0.59 (`kPinTickScale`, R125; all three in `lp_iface/PinEditLog.h`). The cap
+  rarely arms: never on the λ-probe's OR / sento / pb6 / general30 / lseu /
+  interKP trees (under 2000 native iterations sampled), always on
+  nursesched-medium, co-100, supportcase6 and h80x6320d (seed-0 census, R130).
+  It clips 65-82 % of the raw charge on co-100 / supportcase6, whose uncapped
+  charge would run 1.85x / 3.39x native's ticks per wall second (0.64x /
+  0.61x capped).
+- No floor (R130). The former floor at 0.7 x the same unit (M8b: the work
+  counter under-charged native's ticks per iteration 2-3x) aimed at native's
+  ticks per iteration, which is no wall measure once the engine runs those
+  iterations faster: on h80x6320d it bound on 99 % of the charges, doubled
+  them and held the clock at 2.29x native's ticks per wall second (1.14x
+  without it); on nursesched-medium it added 13 % (0.56x -> 0.49x without).
+  Panel without it (20 cells x seeds 0-4, node caps): B&B 0.999, trees
+  identical on every cell but h80x6320d, where the λ-probe gates see the
+  lower charge and pin less (89 -> 47 pins per run, probe 2.5 -> 1.3 % of
+  B&B, B&B 0.989; at 300 s without the node cap nodes +0.3-1.5 % and gap
+  0.625 -> 0.622 % on every seed).
 - The scale (R125): the work units match native's ticks per iteration
   (0.5-1.2x), but the engine runs those iterations 1.3-2.1x faster, so the
   unscaled charge ran 1.03-2.41x native's ticks per wall second on the
@@ -767,6 +781,17 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
   since R128, calibrated on native rates): the engine route's probe work
   per charged tick is 0.95-1.08x native's on the OR / general30 probe
   cells, with the four outliers above at 0.79-1.82x.
+- Measured and left as they are (R130, measured_negatives.md): the
+  cleanup lane's flip / `kOther` / install solves stay uncharged (charged
+  with the scale they would move the lane to 0.81x native's rate; they add
+  0.17-0.36 of its units but 6-14 % of its wall, and the lane's shortfall
+  in units is its skipped DSE tau FTRAN and the uncounted PRICE / ratio /
+  update work); cap6000-0.9 stays at 12x native's rate, because its native
+  node LPs cost 206 us per LP at 1.41 iterations per LP, per-call overhead
+  no tick sees, which native's PRICE entries (`cumulativeScanWork`) cover
+  only to about 9 %: a scan term at PADM's weight 0.25 on the native clock
+  would bring cap6000 to 4.2x and shift every other native tick budget by
+  3-37 %.
 - Engine / native ticks over the same records are 0.46-2.43 (M4f, 13
   replay traces); against wall at the policy rate the charge is 0.01-5.4x
   (R36). A wall-fitted model lost at seed-panel scale (R36, removed).
@@ -972,7 +997,7 @@ identity panels of R106 / R107 compare every non-timing key of every line.
 | `PIN_NODE_SPARSE` | always | `loads`, `seeds`, `seed_failed` (seed did not reproduce the native optimum), `native_starts`, `cold`, `warm`, `full_diffs`, `zero_pivot`, logged `edits`, `status` by engine status, `iters`, `declined_iters`, `log_replays` (restores served by the edit history) |
 | `PIN_NODE_SPARSE_CACHE` | always | lookups (`hit_self`, `hit_tag`, `hit_same`, `hit_hash`, `cold_restore`), `parent=starts/triggers/held/named`, `kept_peak`, `wrong_unfix`, `derives`, `snapshots` / `snapshot_mb`, `shared_snapshots` / `shared_mb`, `activations`, `activation_failed`; memory: `retained_mb` (last recount), `retained_peak_mb`, `cache_peak_mb`, `kept_peak_mb`, `kept_budget_mb` (the kept budget reached), `peak_epochs`, `peak_tables`, `kept_dead` (released, no holder), `kept_evicted` (live, by the bounds), `kept_released`, `cache_byte_evictions`, `mem_recounts`, `mem_s`; resident: `resident_peak_mb`, `cache_resident_peak_mb`, `epoch_sleeps`, `epoch_wakes`, `sleep_released_mb`, `sleep_gcycles` / `wake_gcycles` (timers only) |
 | `PIN_NODE_SPARSE_DECLINE` | always | decline-path seconds (`engine`, `sync`, `native`), `native_iters`, the solves after a decline (`next_solves`, `next_cold`, `next_activation_refactors`, `next_seconds`), `unproven_native` (native statuses of unproven-infeasibility declines), `unproven_probe`, `strict_failed` (absolute-rule claims whose ray fails the relaxed test, i.e. the claims the relaxed rule declined), `absolute_refused` (finite failing rays the absolute rule refused too) |
-| `PIN_NODE_SPARSE_TICKS` | always | `charged`, `uncapped` (before the clamp), `native_iters`, `native_rate` (native ticks per iteration) |
+| `PIN_NODE_SPARSE_TICKS` | always | `charged`, `uncapped` (before the cap), `native_iters`, `native_rate` (native ticks per iteration) |
 | `PIN_NODE_SPARSE_TIME` | always | seconds of `warm`, `cold`, `declined`, `native`, `seed`, `load`, `derive`, `snapshot`, `activation`, `sync`; `unreliable` by decline reason; `native_after_decline` by native status |
 | `PIN_NODE_SPARSE_KERNEL` | always | `refactors`, `bound_flips`, `shifts`, `primal_cleanups`, `stalls`, `accuracy`, `weight_seeds`, kernel `gcycles` (refactor, chuzr, btran, price, ratio, ftran, tau, verify, eta; `HBS_PIN_TIMERS=1`), `rejected_rows` |
 | `PIN_NODE_SPARSE_REFACTORS` | always | refactors by reason, `extra_gcycles`, `pass_gcycles` |
@@ -988,7 +1013,7 @@ ctests read `PIN_NODE_PROBE`, `PIN_NODE_PROBE_GUARD` and the
 
 ## 7. Knobs
 
-78 environment names exist; [solver_options.md](solver_options.md#node-lp-engine-hbs_pin_)
+75 environment names exist; [solver_options.md](solver_options.md#node-lp-engine-hbs_pin_)
 has a row for each. By kind:
 
 | kind | names | contract |
@@ -996,7 +1021,7 @@ has a row for each. By kind:
 | route switches | `HBS_PIN_NODE_LP`, `_SEPA_ROUTE`, `_PROBE_ROUTE`, `_PROBE_COPIES`, `_CLEANUP`, `_FACE_LP` | select the native path per route (section 1.3); default on |
 | probe policy (engine route) | `HBS_PROBE_VALUE_GATE`, `HBS_PROBE_CAPOUT_MISSRUN`, `HBS_PIN_PROBE_GUARD` (+ `_RATIO`, `_ITERS`, `_FLOOR_US`), `HBS_PIN_PROBE_NATIVE_NNZ` / `_ROWS`, `HBS_PIN_PROBE_CHAIN_CAPPED_ROWS`, `HBS_PIN_PROBE_REBASE_CAP` | section 4.5 |
 | engine switches with a tested off arm | `HBS_PIN_PERTURB`, `_PRIMAL_PERTURB`, `_RAY_EXEMPT`, `_TIE_BREAK`, `_TIE_PINNED`, `_TIE_BREAK_LARGE`, `_PHASE1_FREE_BOX` | sections 2.2-2.4 |
-| adapter numbers (`PinAdapterConfig`) | `HBS_PIN_CACHE_ENTRIES` 128, `_CACHE_MB` scaled, `_CLEANUP_CAP` 3, `_CLEANUP_CAP_MIN` 1000, `_CLEANUP_PERTURB_ROWS` 1000, `_TICKS_CAP` 1.5, `_TICKS_FLOOR` 0.7, `_TICKS_CAP_MIN_ITERS` 2000; constant `kPinTickScale` 0.59 | sections 4.3, 4.8, 5.1 |
+| adapter numbers (`PinAdapterConfig`) | `HBS_PIN_CACHE_ENTRIES` 128, `_CACHE_MB` scaled, `_CLEANUP_CAP` 3, `_CLEANUP_CAP_MIN` 1000, `_CLEANUP_PERTURB_ROWS` 1000; constants `kPinTickScale` 0.59, `kPinTickCap` 1.5, `kPinTickCapMinIterations` 2000 | sections 4.3, 4.8, 5.1 |
 | engine numbers (`PinConfig` and load-time overrides) | perturbation (`_PERTURB_MAX_ROWS` 5000, `_PERTURB_FREE_SHARE` 0.025, `_PERTURB_FREE_MIN` 100, `_SHIFT_MARGIN_SCALE` 0.1), tie ladder (`_TIE_SCALE` 100, `_TIE_SCALE_LARGE` 30, `_TIE_AFTER` 3, `_TIE_PERTURBED_MININF` 10, `_TIE_PINNED_ROWS` 20000, `_TIE_PINNED_MAX_FREE` 32), phase 1 (`_PHASE1_LARGE_ROWS` 10000, `_PHASE1_FREE_BOUND` 1e4), exit (`_POLISH` 0.01, `_UNBOXED_TOL` 0.01, `_UNBOXED_TOL_LARGE` 0.001, `_FRESH_OBJ_ERROR` 1e-8, `_NOISE_REFINES` 2), passes (`_ROWWISE_DUALS` 0.3, `_DENSE_RATIO` 32, `_ELIG_DIFF` 3), cutoff (`_CUTOFF_MARGIN` 1e-9, `_CUTOFF_BACKOFF` 32, `_CUTOFF_SCREEN_EVERY` 1), factor (`_MAX_UPDATES` 64, `_REFACTOR_EXTEND_MAX` 256, `_REFACTOR_EXTEND_MIN` 3e6, `_FT_LARGE` 15000, `_FT_MULT` 1e4, `_ETA_SHARE` 0.6), scaling (`_SCALE_DENSE` 0.3, `_MIN` 8, `_MINNZ` 200, `_MAXSHARE` 0.1, `_ROWMAX` 1) | sections 2-3; overrides of measured or documented defaults |
 | diagnostics | `HBS_PIN_NODE_LP_REPORT`, `_TIMERS`, `_SOLVE_LOG`, `_ITLOG`, `_ITLOG_VARS`, `_DRIFT_LOG`, `_PERTURB_LOG`, `_PROBE_LOG`, `HBS_LP_SLOW_LOG`, `HBS_LAMBDA_PROBE_TRACE`, `HBS_PADM_NODE_TRACE`, `HBS_NODE_LP_TRACE_PROBE`, `HBS_LAMBDA_CLEANUP_TRACE` | print or capture only; never change a result |
 

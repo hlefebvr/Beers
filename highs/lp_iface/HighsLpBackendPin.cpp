@@ -37,12 +37,6 @@ const PinAdapterConfig& PinAdapterConfig::get() {
       c.cache_entries = std::max<size_t>(1, size_t(std::atoll(e)));
     if (const char* e = std::getenv("HBS_PIN_CACHE_MB"))
       c.cache_bytes = size_t(std::max(1.0, std::atof(e)) * 1048576.0);
-    if (const char* e = std::getenv("HBS_PIN_TICKS_CAP"))
-      c.ticks_cap = std::max(0.0, std::atof(e));
-    if (const char* e = std::getenv("HBS_PIN_TICKS_CAP_MIN_ITERS"))
-      c.ticks_cap_min_iters = std::max(0.0, std::atof(e));
-    if (const char* e = std::getenv("HBS_PIN_TICKS_FLOOR"))
-      c.ticks_floor = std::max(0.0, std::atof(e));
     if (const char* e = std::getenv("HBS_LP_SLOW_LOG")) {
       c.slow_log = std::atof(e);
       c.slow_bt = std::strstr(e, ",bt") != nullptr;
@@ -526,16 +520,15 @@ void HighsLpBackend::PinRoute::chargeEffort(LpCount iterations) {
   // (work units of BasisFactor::iterationWork, calibrated to native
   // synthetic ticks).
   double ticks = work.charge(ws ? ws->ds.factor().iterationWork() : work.seen);
-  // Cap at tick_cap x the running native ticks-per-iteration mean (seed
-  // and native fallback solves on this backend); no estimate, no cap.
+  // Cap at kPinTickCap x the running native ticks-per-iteration mean (seed
+  // and native fallback solves on this backend) once kPinTickCapMinIterations
+  // native iterations were sampled; no estimate, no cap.  No floor (R130).
   charge_uncapped += ticks;
-  // Symmetric floor at tick_floor x the same rate (same sample rule):
-  // the work counter under-charges ~2-3x on some trees.
-  if (native_iteration_sum > 0 && native_iteration_sum >= tick_cap_min_iters) {
+  if (native_iteration_sum > 0 &&
+      native_iteration_sum >= kPinTickCapMinIterations) {
     const double unit =
         (native_tick_sum / native_iteration_sum) * double(iterations + 1);
-    if (tick_floor > 0) ticks = std::max(ticks, tick_floor * unit);
-    if (tick_cap > 0) ticks = std::min(ticks, tick_cap * unit);
+    ticks = std::min(ticks, kPinTickCap * unit);
   }
   // Wall calibration (kPinTickScale, R125): every tick budget sees the
   // wall it was tuned for on native.

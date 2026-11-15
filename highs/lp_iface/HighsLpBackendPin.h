@@ -139,7 +139,7 @@ struct PinNodeStats {
 };
 
 // The adapter's environment knobs (HBS_PIN_NODE_LP, HBS_PIN_CLEANUP*,
-// HBS_PIN_CACHE_*, HBS_PIN_TICKS_*, HBS_PIN_NODE_LP_REPORT, HBS_LP_SLOW_LOG),
+// HBS_PIN_CACHE_*, HBS_PIN_NODE_LP_REPORT, HBS_LP_SLOW_LOG),
 // parsed once per process (thread-safe static initialisation) and copied
 // into each backend at construction: a later setenv reaches no backend;
 // tests use enablePinNodeLp / enablePinCleanup.  Switches follow the shared
@@ -151,12 +151,8 @@ struct PinAdapterConfig {
   PinCleanupLane::Config lane;  // HBS_PIN_CLEANUP_CAP, _CAP_MIN, _PERTURB_ROWS
   size_t cache_entries = 128;   // HBS_PIN_CACHE_ENTRIES (at least 1)
   size_t cache_bytes = 0;  // HBS_PIN_CACHE_MB (at least 1 MB; 0: scaled bound)
-  double ticks_cap = 1.5;  // HBS_PIN_TICKS_CAP (at least 0)
-  double ticks_cap_min_iters =
-      2000;                  // HBS_PIN_TICKS_CAP_MIN_ITERS (at least 0)
-  double ticks_floor = 0.7;  // HBS_PIN_TICKS_FLOOR (at least 0)
-  double slow_log = -1.0;    // HBS_LP_SLOW_LOG=S[,bt]: S (-1: off)
-  bool slow_bt = false;      // ... with ",bt"
+  double slow_log = -1.0;  // HBS_LP_SLOW_LOG=S[,bt]: S (-1: off)
+  bool slow_bt = false;    // ... with ",bt"
   static const PinAdapterConfig& get();
 };
 
@@ -289,16 +285,13 @@ class HighsLpBackend::PinRoute {
   // ticks: heuristic warm-up and pools, tick budgets) would stand still
   // while the engine serves the tree.  Ticks = the engine's iteration solve
   // work (BasisFactor::iterationWork) since the last charge, capped at
-  // tick_cap and floored at tick_floor times (iterations + 1) times the
-  // native ticks per simplex iteration observed on this backend, once
-  // tick_cap_min_iters native iterations were seen; the result is scaled
-  // by kPinTickScale (PinEditLog.h) so that a charged tick costs about the
-  // wall of a native tick (R125).
+  // kPinTickCap times (iterations + 1) times the native ticks per simplex
+  // iteration observed on this backend, once kPinTickCapMinIterations
+  // native iterations were seen; the result is scaled by kPinTickScale
+  // (PinEditLog.h, all three) so that a charged tick costs about the wall
+  // of a native tick (R125, R130).
   double native_tick_sum = 0, native_iteration_sum = 0;
-  double tick_cap_min_iters = 0;  // PinAdapterConfig
-  double tick_cap = 0;            // ... (0 = off)
-  double tick_floor = 0;          // ... (0 = off)
-  double charge_uncapped = 0;     // diagnostics
+  double charge_uncapped = 0;  // diagnostics
   WorkMeter work;
   bool post_decline = false;      // the last pair-tree solve was a decline
   bool unproven_decline = false;  // last engine attempt: unproven_infeasible
