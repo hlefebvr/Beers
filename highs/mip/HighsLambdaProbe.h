@@ -224,11 +224,17 @@ struct HighsLambdaProbeWorker {
   // covers 30 % of the probe wall on OR30x100 and 0-15 % elsewhere; OR B&B
   // 0.992 (seeds 0-1), not kept.  In wall the probe is deep-bound (deep
   // continuation 55-70 %, undo 16-20 %, first round 11-26 %), not
-  // shallow-bound as the work units suggest.  R128: 980 scan units is the
-  // old 128 getPropWork units (the same mean share of probed evaluations
-  // is costly on R117's 13 probe cells over both routes, 29 % vs 33 %).
+  // shallow-bound as the work units suggest.  R128: 700 scan units, in the
+  // gap of the per-run means (seed 0, both routes: OR5x100 / general30 /
+  // pb6 / lseu below 610, OR30x100 / sento1 / h80x6320d above 790).  The
+  // unit conversion's 980 (the old 128 getPropWork units: the same mean
+  // costly share on R117's 13 probe cells) sat on OR30x100's mode
+  // (940-1020), as 128 did in the old unit, where the skip switched on and
+  // off every few evaluations (12-24k flips per run).  Against 980, seeds
+  // 0-4, paired: OR30x100 B&B 0.87-0.91 (all four cells, 4-5 / 5 seeds),
+  // sento1 0.915 (5 / 5), elsewhere 0.99-1.01.
   static constexpr int kSurvivorMaxAge = 250;
-  static constexpr double kSurvivorMinDeepWork = 980.0;
+  static constexpr double kSurvivorMinDeepWork = 700.0;
   std::vector<HighsDomainChange> surv_stack;
   std::vector<uint8_t> surv_mark;
   std::vector<HighsInt> surv_marked;

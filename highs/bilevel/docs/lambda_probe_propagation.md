@@ -201,7 +201,7 @@ it in the identity arms of 2026-10 (pre-filter off against on).
 A candidate that survived a deep probe at an ancestor carries a mark (its age
 in generations, 1..250). **Contract:** in a descendant (its domain-change
 stack extends the stack the marks were set at), while deep probing is costly
-here (mean deep work per deep probe >= 980 scan units, 128
+here (mean deep work per deep probe >= 700 scan units, 128
 getPropWork units before R128), a marked candidate is not probed
 and keeps its mark, aged by one; in a node's re-evaluation after a pin round
 marked candidates are carried unchanged. A skipped candidate can only be a

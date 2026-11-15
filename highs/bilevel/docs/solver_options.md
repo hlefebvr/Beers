@@ -306,8 +306,8 @@ All are cached on first read (one value per process).
 no robust effect of the raise alone, measured with the PR #49 node-LP engine
 only). The survivor skip (a candidate that survived its shallow probe at an
 ancestor is not probed again in the descendants while the mean deep work per
-deep probe is at least 980 work units (128 in the `getPropWork` unit
-before R128), for up to 250 generations; `kSurvivorMaxAge`,
+deep probe is at least 700 work units (R128; 128 in the `getPropWork`
+unit before), for up to 250 generations; `kSurvivorMaxAge`,
 `kSurvivorMinDeepWork`) is always on; `[lambda-probe-stats]` counts it as
 `survivor-skips`, and ctest `hbs_policy_gate_survivor` requires it to fire.
 
