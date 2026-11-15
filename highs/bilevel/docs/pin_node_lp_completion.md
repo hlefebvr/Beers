@@ -342,8 +342,17 @@ R125 arm 0.900 / 1.587 (its own seed-3 time limit on 50_50). ic97 is the
 memory-bound tree with the widest known seed spread (38 s to 300 s inside
 one arm), so by the ship rule (worse on 4 of 5) this is not a seed-robust
 loss; it is one-directional on 3 of 5 seeds on both cells and belongs to
-R128's probe constants -> open item (R129: which of the R128 constants
-moves ic97's probe decisions, and whether a choice keeps OR30x100's gain).
+R128's probe constants. R129 (same day) traced it: with the probe off the
+two arms build identical trees; the survivor skip, the explore clause and
+the 256 cap never act on ic97; only the deep gate's cheap clause moves, on
+the engine route, because ic97's deep work weighs 4.5x its old unit while
+`kWorkPerTick` grew 4x (declined deep probes double on an identical
+tree). No constant moves ic97 the same way on 4 of 5 seeds (`kWorkPerTick`
+0.3 / 0.5, `kDeepExploreLps` 1.0, survivor 980, cap off: single seeds move
+0.3-4.6x in both directions, identical trees differ by up to 8 % in time)
+and the probe itself costs 2-4 % of B&B there for 0.004-0.06 refutations
+per evaluation. The watch is closed as seed spread
+(`measured_negatives.md`, R129).
 enigma-0.9 at 300 s: dual bound 6 -> 5 on seed 0 (14.29 -> 28.57 %, the
 campaign's pair), 5.96 -> 5 on seed 2, equal on seeds 1, 3, 4 (3, 5, 5);
 the R127 arm alone reproduces it (its claims replace 25457 declines per
