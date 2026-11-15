@@ -203,7 +203,7 @@ the relative parts apply in wall mode only, see above):
 | DVS (`dvs_budget_mode`, `DualVertexSearch::run_lp`) | per call: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s) |
 | user dual completion (`user_complete_duals`) | per solve: min(`-t` deadline left, max(1, kHeurWallFactor x budget) + 0.05 s) |
 | user follower response | per call: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s) |
-| PADM (`padm_run_root`) | max(1, `-t` left): the `-t` deadline only, floored at 1 s, no factor x cap |
+| PADM (`padm_run_root`) | max(1, `-t` left): the `-t` deadline only, floored at 1 s, no factor x cap; every LP block solve is tick-clamped at 1x the remaining budget since R132 (see "Root-PADM work budget") |
 | node PADM (`padm_run_node`) | per run: min(`-t` left, max(1, kHeurWallFactor x F x budget) + 0.05 s), F = the block-solve clamp factor (1 with an incumbent, 5 without); see "Node-PADM work budget" |
 | PADM lane (`padm_run_lane`; default on at `-j` >= 2, `HBS_PADM_LANES=1`) | min(max(1, `-t` left), max(1, kLaneWallFactor x time_cap) - time spent since the lane's t0); kLaneWallFactor = 2 (`kkt_heuristics.h`) |
 | greedy follower LP (`BilevelGreedy::give_budget`) | the `-t` deadline only (no factor x cap) |
@@ -335,10 +335,8 @@ Three things together:
   - With an incumbent: factor 1. PADM's point is only an improvement
     candidate, so the budget binds inside the solve.
   - Without one: `kNodePadmSafetyClampFactor = 5`. PADM's point is worth
-    finishing, and normal block solves finish exactly as on the unclamped
-    serial root path (`options.hpp`: a clamp there "would cut a block solve
-    mid-run that today finishes and is only then judged against the
-    budget"). A PADM block LP is a penalty subproblem, not the node
+    finishing, and normal block solves finish exactly as they would
+    without a clamp. A PADM block LP is a penalty subproblem, not the node
     relaxation, so a hard PADM LP does not mean the tree's LPs are hard.
     On neos-1337307 the node LPs were normal while the PADM 1st block spent
     42 s of 86 s refactorizing in a possibly-singular-basis loop. The
@@ -352,7 +350,8 @@ Three things together:
   `bilevel`).
 - Wall mode (`HBS_DETERMINISTIC=0`) is unchanged: wall time limit = the run
   budget, no tick clamp. The root lanes keep factor 1. The serial root path
-  keeps no per-solve clamp.
+  kept no per-solve clamp until R132, which gave it factor 1 too (see
+  "Root-PADM work budget").
 
 The conversion 64 is measured. The eight node-PADM instances with measurable
 INVERT time (OR10x250-0.50_1, air03-0.1, h80x6320d, l152lav-0.5,
@@ -424,3 +423,80 @@ budget). Before the fix it ran to the deadline.
   tick-stopped auxiliary LPs still read `cumulativeSyntheticTick()` alone.
 - A MIP 1st block (`mip-lp` with certified integrality) still cannot be
   tick-clamped. In deterministic mode only the global deadline bounds it.
+
+# Root-PADM work budget inside block solves (2026-11-15, R132)
+
+## Symptom
+
+neos-1337307_0_100 at `-t 300 -j 1 -r lp-lp`, seeds 1 and 2 (metalgearray):
+root PADM ran 298 s of the 300 s and the log said `heuristic budget 15s
+spent (179.1s)`. The search never left the root. Seeds 0, 3 and 4 finish their
+block solves; seed 4 spends 7 s twice in the same loop. Archived round logs
+show the overrun in every build back to at least R97.
+
+## Cause
+
+The node-PADM fix above left the serial root path (padm-root, padm-alt)
+without a per-solve clamp. Its wall limit in deterministic mode is the `-t`
+deadline, and the terminator reads the tick budget only between block
+solves. After the fourth penalty update the 1st block's costs reach
+7e6-2e10. The primal re-solve then stays at objective
+2.0129192591e11 with 300-700 dual infeasibilities for the whole solve.
+
+Census counters in `HEkkPrimal` on seed 1 (`r132/tables/anatomy.md`):
+
+| phase | wall | counted work | work per wall second |
+|---|---|---|---|
+| INVERT, 188967 refactorizations | 180 s (60 %) | build/64 3.3e10 | 1.8e8 |
+| rest of rebuild | 61 s (21 %) | none | 0 |
+| iterate, 433221 pivots in 901090 calls | 56 s (19 %) | 0.25 x scan + update 3.2e9 | 5.7e7 |
+| whole solve | 297 s | 3.6e10 | 1.2e8 (0.58 x 2.1e8) |
+
+All but one of the 188968 rebuilds are `kRebuildReasonPossiblySingularBasis`,
+one refactorization per 2.3 pivots. This is the same loop that the
+node-PADM fix found on this instance.
+
+The work measure itself is not the problem. The solve was charged 178
+policy seconds, 12 times its budget. The INVERT term charges the
+refactorizations at about the policy rate. What is missed is the rebuild's
+other passes and the failed iterations: 0.58 of the wall overall. A clamp is
+enough. A per-rebuild charge would be a model of native overhead, which
+R36 / R54 measured negative as a wall-fitted clock.
+
+## Fix
+
+In deterministic mode `padm_run_root` sets `clamp_every_solve`. Every LP
+block solve of padm-root, padm-alt and their stall rescues is tick-clamped
+at 1x the run's remaining budget, as on the lanes. A solve that finishes
+inside the budget finishes exactly as before. Only a solve that crosses the
+budget is cut, and that run was over budget anyway. A safety factor (node
+PADM's 5x without an incumbent) is not used: the root budget is the soft
+pool's remainder, or the larger no-point cap, which is already the
+generosity for a run without a point. A 2x screen on the same seeds stopped
+at 28-29 s of work (47-50 s of wall) with the same incumbent and the same
+300 s gap as 1x. Wall mode is unchanged. A MIP 1st block still cannot be
+clamped.
+
+## Effect
+
+R132 panel, `-t 300 -j 1`, seeds 0-4, paired base `d4dfe1b55` vs fix, 14
+cells (neos-1337307, cap6000-0.9, nursesched-medium, h80x6320d, pg5_34,
+OR30x100-0.50_5, sento1-50, nw04-0.1, square47, s250r10, opm2-z10-s4,
+neos-933966, supportcase6, co-100; node caps as in the campaign panels):
+
+- The clamp binds on 2 of 70 runs, neos-1337307 seeds 1 and 2. There root
+  PADM spends 15.0 s of work in 23.9 / 23.1 s of wall instead of 298 s. B&B
+  then runs 47043 / 28532 nodes, and the 300 s gap goes from 0.92 % to
+  0.862 / 0.874 %, with the same incumbent -201272.
+- On the other 68 runs the root PADM debug lines are identical. On 65 runs
+  the tree is identical (nodes, LP iterations, ticks, bounds). The
+  differences on square47, s250r10 and opm2 are deadline truncation of
+  time-limited runs. Controls B&B geomean 0.999. h80x6320d (1.007 on 5 of
+  5 seeds) and cap6000 (1.008) have identical trees. Builds with
+  `-falign-functions=64 -falign-loops=32` put them at 1.003 / 1.006,
+  against a same-binary floor of 0.998 / 1.006 (cap6000 seeds
+  0.991-1.027): code layout, not work.
+- ctest `hbs_padm_root_work_budget` (`check_node_padm_budget.py root`):
+  neos-1337307 seed 1, `-t 120`, one node. The root run must end within one
+  block-solve step of its tick limit. With the fix it uses 1.2593e9 of
+  1.2592e9. Without the fix, root heuristics take 118.7 s of the 120 s.

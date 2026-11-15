@@ -243,8 +243,9 @@ Mechanism:
   rescue gets what the first attempt left of the ONE tick budget, gated
   on at least one effort-second of it (never on wall).  Every LP block
   solve of a lane is tick-clamped to the run's remaining budget (`Options::clamp_every_solve`; the serial
-  padm-root leaves it off, where it would cut a block solve that today
-  finishes and is only then judged against the budget; node PADM in
+  padm-root and padm-alt do the same in deterministic mode since R132,
+  after a stalled 1st-block re-solve ran 298 s on a 15 s pool, see
+  determinism.md, "Root-PADM work budget"; node PADM in
   deterministic mode clamps at 1x with an incumbent and only at the safety
   factor `kNodePadmSafetyClampFactor` = 5x without one, see
   `Options::clamp_factor` and determinism.md, "Node-PADM work budget"),

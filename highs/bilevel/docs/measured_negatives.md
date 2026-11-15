@@ -21,6 +21,26 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Root-PADM clamp: a 2x safety factor, a per-rebuild charge (R132, 2026-11-15)
+
+Report: `R132-padm-budget-overrun.md`. The fix tick-clamps every serial
+root PADM block solve at 1x the remaining budget (determinism.md,
+"Root-PADM work budget").
+
+- *2x safety factor instead of 1x* (node PADM uses 5x without an
+  incumbent): on neos-1337307_0_100 seeds 1 and 2 it stopped at 28-29
+  work-s against the 15 s pool, which is 47-50 s of wall instead of 24-26 s.
+  Incumbent (-201272) and 300 s gap (0.862 / 0.876 %) were the same as at
+  1x. It buys nothing and doubles the overrun.
+- *Charging the uncounted rebuild passes*: not built. On the runaway solve
+  INVERT is charged at about the policy rate (1.8e8 per wall s). The rest
+  of each rebuild (61 s, 21 % of the wall) and the failed iterations are
+  what the clock misses, 0.58 of the wall overall. A per-rebuild term is a
+  model of native overhead fitted to wall, which R36 / R54 measured
+  negative. Even kept inside PADM's measure it would move every PADM
+  budget: node runs, lanes and the probe. With the clamp the overrun is 1.6-1.75x in wall and 1.0x in
+  work.
+
 ### λ-probe work unit: row entries without a pair weight, and gate-constant variants (R128, 2026-11-15)
 
 R128 replaced the probe's `getPropWork` unit by `HighsDomain::getScanWork`
