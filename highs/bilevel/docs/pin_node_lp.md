@@ -753,8 +753,9 @@ objectives identical. Unit test `testFarkasWithinTolerance`.
 - **Budget growth** (`PinStartStore::keptBudget`): a kept state serves
   nothing but a parent trigger (section 5.2), so the budget starts at
   32 MiB and doubles each time the store's trigger count doubles (1, 2, 4,
-  8, 16 triggers: 64, 128, 256, 512, 1024 MiB); the cap is 1024 MiB
-  (R123; 512 MiB before). The count grows
+  8, 16 triggers: 64, 128, 256, 512, 1024 MiB); the cap is 512 MiB
+  until the store evicts a live kept state and 1024 MiB after that (R124
+  eviction gate; R123 1024 MiB always; 512 MiB before). The count grows
   on triggers, served or not: an unserved trigger is the demand the floor
   failed. It outlives a dropped workspace (`clear`). Before R114 trees
   without a single trigger (nw04, mod010, air05) filled the whole budget
@@ -801,6 +802,33 @@ objectives identical. Unit test `testFarkasWithinTolerance`.
     sento1-50 and pb6-50 neutral; honest retained peak up to 1974 MB
     (neos-1337307), the cells without parent triggers 300-1000 MB lower
     than before the growth rule (`pin_node_lp_completion.md` section 6).
+- **Eviction gate** (R124; arms 512 MiB cap / 1024 MiB cap / gate, run
+  together in one L3 group, seeds 0-4, 300 s, node caps on the
+  time-limited cells): the cap opens at the first live eviction
+  (`kept_evicted` > 0, from either bound); both bounds read the budget
+  again after each eviction, so only the opening eviction is spent at
+  512 MiB.
+  - cells that evict no live state at 512 MiB run bitwise as with the
+    512 MiB cap (38 of 42 runs: OR30x100-0.50 _5/_6/_7/_9/_10, sento1-50,
+    pb6-50 seeds 0-4, the no-trigger controls and small cells seed 0;
+    interKP-500-100-4-1 differs in `kept_budget_mb` only, its early live
+    evictions at 32-64 MiB open the gate at a 32 MB kept peak) and get
+    the 512 MiB memory back: retained peak 1035-1071 -> 538-582 MB, max
+    RSS -170 to -230 MB median on OR30x100-0.50 and sento1, -100 MB on
+    pb6; B&B against 1024 MiB 0.991-1.027 (their 512 MiB trees);
+  - the three seeds of those cells that do evict at 512 MiB (OR30x100-0.50
+    _5 seed 2, _7 and _9 seed 3) open after one eviction;
+  - cells that evict live before the budget reaches 512 MiB (OR30x250-0.25_9,
+    cap6000, nexp-150-20-8-5, neos-1337307) are bitwise the 1024 MiB form;
+  - the others evict one live state, then hold the 1024 MiB form's states:
+    OR5x100-0.25_5 B&B 1.061 against 512 MiB (better on 9 / 10 seeds) and
+    0.987 against 1024 MiB (worse on 2 / 10); OR5x100-0.25_7 1.002,
+    h80x6320d 1.000 (gap 0.906 -> 0.907 % at 33000 nodes), ic97 0_100
+    0.997 (10 seeds, 4 worse / 4 better), ic97 50_50 0.956 (lottery: its
+    solved seed 3 never evicts, so it runs its 512 MiB tree); pg5 at
+    380000 nodes 0.983 (worse on 4 / 10, better on none, same LP
+    iterations; the 512 MiB cap runs fastest there, 0.963 against the
+    gate), its 300 s gap 2.974 -> 2.968 % (512 MiB: 2.928).
 - Over the byte bound the oldest kept states first give up their factor
   marks and export buffers (`PinEngine::releaseForStart`, cursor-ordered);
   a released start is claimed through `DualSimplex::activate`'s invalid-mark

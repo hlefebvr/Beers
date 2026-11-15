@@ -48,8 +48,9 @@ numbers quoted here are the record.
   and rises by 450-750 MB on the trigger-heavy cells (R123), the largest
   process 1974 MB (neos-1337307) against 1595 MB before.
 - **Bounds.** Kept-state budget of honest bytes, grown from 32 MiB with
-  the parent triggers (R114) up to a cap of 1024 MiB (R123, confirmed by
-  campaign `34249b18b`); checkpoint cache
+  the parent triggers (R114) up to a cap of 512 MiB, opened to 1024 MiB
+  (R123, confirmed by campaign `34249b18b`) by the first live eviction
+  (R124); checkpoint cache
   max(64 MiB, min(1 GiB, 256 x the largest entry)); both charged to
   `mip_max_tree_memory` through `retainedBytes()`.
 - **Knobs.** 78 environment names (R106: 68 deleted, 78 kept with a reason;
@@ -156,9 +157,13 @@ The pristine `highs-upstream` sources are untouched by either gate.
   object sizes).
 - **Kept budget**: the cap is 1024 MiB since R123 (OR5x100 B&B 0.93 /
   0.97, h80x6320d gap better on 5 / 5 seeds; no-trigger cells unchanged
-  thanks to R114's growth rule, trigger cells +100-600 MB max RSS); the
-  next campaign's peak-RSS column makes the final call, and 512 MiB is the
-  fallback.
+  thanks to R114's growth rule, trigger cells +100-600 MB max RSS), and
+  since R124 only after a live eviction: the cells fully served at
+  512 MiB (OR30x100-0.50, sento1, pb6) run their 512 MiB trees bitwise
+  with 100-230 MB less max RSS, OR5x100-0.25_5 keeps its gain (1.061
+  against 512 MiB). Next campaign to confirm; watch pg5_34_50_50 (0.983
+  against 1024 MiB at fixed nodes, 300 s gap even) and OR5x100-0.25_5
+  (0.987 against 1024 MiB).
 - **Tree-memory estimate**: `HighsNodeQueue::estimatedBytes()` is a
   linked-content proxy (72 B per linked domain change plus
   `sizeof(OpenNode)` + 48 per node) that does not represent retained
@@ -299,7 +304,7 @@ the new cap: neos-1337307 1222 -> 1974, OR30x250-0.25_9 966 -> 1906, nexp
 cells (the five OR30x100, sento1-50, pb6-50; about 2.5 GB together)
 evicted nothing at 512 MiB and gain no time from the larger cap: R123's
 untested refinement, growing past 512 MiB only after a live eviction,
-would spare them (open item).
+would spare them (open item; R124 implements it).
 
 **Campaign `21e4f061c` (2026-11-14; the landing form of the series on
 `feat/bilevel-landing` `b7aa7b883`: R105 landing cleanup, R106 deletions,
