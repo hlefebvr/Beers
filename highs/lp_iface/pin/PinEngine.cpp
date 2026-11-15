@@ -159,8 +159,7 @@ PinEngine::PinEngine(std::shared_ptr<PinWorkspace> ws, PinEngine& source) : ws_(
 PinEngine::~PinEngine() {
   if (ws_ && ws_->owner == this) ws_->owner = nullptr;
   if (ws_)
-    for (std::vector<double>* v : {&colValue_, &rowValue_, &colDual_, &rowDual_})
-      if (v->capacity() && ws_->exportPool.size() < PinWorkspace::kExportPool) ws_->exportPool.push_back(std::move(*v));
+    for (std::vector<double>* v : {&colValue_, &rowValue_, &colDual_, &rowDual_}) returnBuffer(*v);
   base_.reset();
   if (ws_ && cp_ && cp_.use_count() == 1 && ws_->pool.size() < PinWorkspace::kCheckpointPool) {
     // The next checkpoint() sets a new mark; a pooled one would pin
@@ -176,7 +175,7 @@ bool PinEngine::releaseForStart() {
   invalidateExports();
   for (std::vector<double>* v : {&colValue_, &rowValue_, &colDual_, &rowDual_}) {
     if (!v->capacity()) continue;
-    if (ws_->exportPool.size() < PinWorkspace::kExportPool) ws_->exportPool.push_back(std::move(*v));
+    returnBuffer(*v);
     std::vector<double>().swap(*v);  // a moved-from vector need not be empty
   }
   return true;
@@ -260,6 +259,26 @@ bool PinEngine::claim() {
   return true;
 }
 
+bool PinWorkspace::exportFits(size_t capacity) const {
+  return capacity == size_t(ds.numCol()) || capacity == size_t(ds.numRow());
+}
+
+void PinEngine::returnBuffer(std::vector<double>& v) const {
+  if (!v.capacity() || !ws_->exportFits(v.capacity())) return;
+  std::vector<std::vector<double>>& pool = ws_->exportPool;
+  if (pool.size() < PinWorkspace::kExportPool) {
+    pool.push_back(std::move(v));
+    return;
+  }
+  // A full pool gives up a buffer of an earlier row set for this one (the
+  // caller frees what v holds afterwards).
+  for (std::vector<double>& b : pool)
+    if (!ws_->exportFits(b.capacity())) {
+      b.swap(v);
+      return;
+    }
+}
+
 void PinEngine::reuseBuffer(std::vector<double>& v, size_t size) const {
   if (v.capacity() || !size) return;
   std::vector<std::vector<double>>& pool = ws_->exportPool;
@@ -270,6 +289,10 @@ void PinEngine::reuseBuffer(std::vector<double>& v, size_t size) const {
       pool.pop_back();
       return;
     }
+  // Miss: buffers no export of the live row set can take go now.
+  pool.erase(std::remove_if(pool.begin(), pool.end(),
+                            [this](const std::vector<double>& b) { return !ws_->exportFits(b.capacity()); }),
+             pool.end());
 }
 
 PinResult PinEngine::solve(const PinEdits& edits, const PinRequest& request) {

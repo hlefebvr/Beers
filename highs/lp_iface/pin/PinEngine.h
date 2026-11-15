@@ -160,8 +160,13 @@ struct PinWorkspace {
   // Export buffers of destroyed engines, handed to new engines whose
   // buffer of the same capacity is still empty (no allocation and zero
   // fill per node; every export overwrites the whole buffer).
+  // Only buffers whose capacity is the live column or row count are
+  // pooled (exportFits): after a row event the row-sized ones of the
+  // earlier row set never match again, and kept in the pool they turned
+  // away every later buffer (R131).
   static constexpr size_t kExportPool = 32;
   std::vector<std::vector<double>> exportPool;
+  bool exportFits(size_t capacity) const;
   // Scratch of PinEngine::wrongSignedUnfixes (fixed-variable bits of the
   // live state), on the workspace's thread.
   std::vector<uint64_t> fixScratch;
@@ -317,6 +322,9 @@ class PinEngine {
   void evictOwner();  // the current owner (if live) detaches; no owner
   // An empty export buffer takes a pooled one of capacity `size`.
   void reuseBuffer(std::vector<double>& v, size_t size) const;
+  // An export buffer given up goes to the workspace pool if it fits the
+  // live row set (v may then hold a stale buffer the caller frees).
+  void returnBuffer(std::vector<double>& v) const;
   // state() with costs and bounds (a lean snapshot is expanded into the
   // workspace's export buffer).
   const DualState* fullState() const;
