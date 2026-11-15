@@ -290,8 +290,10 @@ changes no decision.
 checkpoint, factor epoch (L/U, eta file, maps, A21 copies) and LP table
 once, however many owners share it; a checkpoint's bytes are by capacity,
 stored at checkpoint time (`Checkpoint::heldBytes`). The tally is const: the
-epoch sleep of section 11 is its own pass (`PinEngine::sleepRetiredEpochs`,
-`PinSleepStats`) that runs before it. The figure a bound reads counts a
+epoch sleep of section 11 (`PinEngine::sleepRetiredEpochs`, `PinSleepStats`)
+runs on each state just before the tally counts it, in the same walk, so an
+epoch's resident bytes are read after its sleep as when all sleeps ran
+first (R131: one walk over the kept states instead of two). The figure a bound reads counts a
 sleeping epoch awake (`FactorEpoch::bytes()`); `residentBytes()` and
 `PinMemoryTally::resident()` are what is held. The tally includes `sizeof`
 of the engine, checkpoint, factor-epoch and eta-file objects, so a change of

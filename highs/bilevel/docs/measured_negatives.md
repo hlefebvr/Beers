@@ -334,6 +334,43 @@ any constant, the probe switched off included. No probe constant can be
 judged on these two cells; the campaign watch stays a seed-spread watch.
 Data: `R129-ic97-probe-constants.md`.
 
+### Forrest-Tomlin epoch gate: the det-range trigger and a fill-read extension (R131, 2026-11-15)
+
+Census (seed 0, R113 node caps, `-DPIN_R131_CENSUS` build): on
+neos-1337307_0_100 9019 of the node route's 16358 FT refactors are the
+FT stability limit, all of them the running |det(M_t) / det(M_0)| leaving
+[1e-12, 1e12] (`Tolerances::ftDetRange`), at a mean epoch length of 30.5
+updates; the multiplier, bordering and dead-entry limits fire 32 / 0 / 0
+times. OR10x500-0.50_2 has 1665 det refactors at 22.7 updates; air03,
+mod010, l152lav and neos-686190 end their FT epochs at the 64-update cap
+(builds B 1.6-3.3e5, cap overhead kappa (t S_t - P_t) at 1/4-1 of B, so
+R67's B / 16 gate keeps them there). Two candidates, each the same binary
+with a temporary switch against the tip, seeds 0-4 paired, targets =
+neos-1337307, interKP-500-100-3-1, air03-0.1, cmflsp50, mod010-0.5,
+neos-686190, OR10x500-0.50_2, l152lav-0.5; controls OR30x100-0.50_5,
+sento1.dat-50, cap6000-0.9, h80x6320d. Ship rule (c-mech): target B&B
+geomean < 0.95, no cell worse on 4 of 5 seeds, controls within 1.03.
+
+- **Det-range trigger off**: neos-1337307 node-route engine time 0.857
+  (0.785-0.985, lower on 5 / 5 seeds with trees), cycles per iteration
+  0.935, refactors 0.716; B&B 0.928 over seeds 0, 3, 4, 5, 6 (0.698 to
+  1.206: the tree decides), OR10x500 engine 1.065 (cycles per iteration
+  1.053: the trigger pays on its short FT epochs), cmflsp50 B&B 1.026
+  (1 / 2), the other targets and the controls bitwise or within 1 %.
+  Target geomean about 0.997.
+- **FT epochs past the cap while their appended U entries (spikes + row
+  etas) stay below 4 % of F + nnz(A[:,S])** (R61 open item 2's fill gate):
+  neos-1337307 0.898 on its three seeds with trees, neos-686190 0.925
+  (4 / 1), cmflsp50 0.988 (cycles per iteration 0.916, refactors 0.52),
+  air03 0.981 (0.782 to 1.139), mod010 / l152lav 0.987, cap6000 control
+  0.972; target geomean about 0.97 (0.962 counting neos-1337307's root-only
+  seeds as 1.0).
+
+Neither reaches 0.95; both stay unbuilt. neos-1337307 seeds 1 and 2 spend
+the whole 300 s in the root PADM heuristic in every arm (also at R118's
+base), so they carry no tree. Data: `R131-adapter-copies-ft-gate.md`,
+`r131/tables/p2*.md`, `s3*.md`, `ft-census.txt`.
+
 ### A cheaper unproven-infeasibility decline path (R126, 2026-11-15)
 
 The relaxed Farkas rule (R94) declines about 3500 enigma-0.5 node LPs per

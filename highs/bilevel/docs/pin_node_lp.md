@@ -429,6 +429,13 @@ Mechanisms: [pin_engine_design.md, sections 3-5](pin_engine_design.md#3-basis-re
   solve after a restore ran fresh values; sp98ic lost more than the saved
   builds, R67).
 - Drift measured at a refactor only asks for fresh values.
+- **FT stability limits** (`BasisFactor::refactorReason`): bordering growth,
+  dead base entries, a row-eta multiplier above 1e4, and the running
+  |det(M_t) / det(M_0)| outside [1e-12, 1e12]. The det range ends 55 % of
+  neos-1337307's node FT epochs (mean 30.5 updates) and 89 % of
+  OR10x500-0.50_2's; switched off it saves neos-1337307 14 % of its engine
+  time but costs OR10x500 6.5 %, and neither it nor a fill-read extension
+  past the cap clears the c-mech rule (R131, `measured_negatives.md`).
 
 ### 3.4 Checkpoints and epoch sleep
 
@@ -511,6 +518,16 @@ Mechanisms: [pin_engine_design.md, sections 3-5](pin_engine_design.md#3-basis-re
   export's fixed part held at least 4 m nonzeros (`exportFixedRowwise`;
   R63: sp98ic nodes at 300 s 1.180x, sp97ar 1.085x, bitwise). Mutable value
   and dual access hands out an export buffer; the engine's x and d stay.
+  Export buffers of destroyed or released engines return to a workspace
+  pool of 32, which hands them only to an export of exactly their capacity
+  (so the engine's counted bytes are those of a fresh buffer). Only buffers
+  of the live column or row count are pooled, a full pool trades a stale
+  one for a fitting one, and a miss drops the stale ones (R131: after row
+  events the row-sized buffers of the earlier row set never matched again
+  and filled the pool, so 75-95 % of the export allocations on cap6000,
+  pg5, ic97, lseu and sp97ar were fresh allocations with a zero
+  fill). An infeasible solve copies the workspace's ray entries straight
+  (`DualSimplex::farkasRayEntries`) instead of through a dense m-vector.
 - **Row events** (cuts, aging; M9): appended rows enter with basic slacks
   and exact DSE weight `1 + ||B^-T n_i||^2`, deleted rows with a nonbasic
   slack are exchanged into the basis first, and the factor keeps its epoch
@@ -961,7 +978,10 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
   it, then the live states and the workspace pool every max(64, entries / 4)
   records plus keeps (about 1 ms per 4000 entries); the count bounds act
   alone in between, so the byte bounds may be exceeded by the entries added
-  since. Epoch sleep runs in the same pass, before the const tally.
+  since. Epoch sleep runs in the same walk: each state's retired epochs
+  sleep just before the const tally counts that state (R131: one walk
+  over thousands of kept states instead of two; the figures are those of
+  the two-pass form).
 - The total is published as `retainedBytes()` (atomic, readable from any
   thread); `HighsMipSolverData::memoryStop` adds it over the workers' LPs to
   the open-node estimate it compares with `mip_max_tree_memory`.
