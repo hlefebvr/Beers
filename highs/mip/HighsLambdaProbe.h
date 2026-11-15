@@ -217,8 +217,9 @@ struct HighsLambdaProbeWorker {
   // on OR30x100 / OR5x100 but the dropped refutations come back as nodes
   // (up to 1.10-1.15x): OR B&B 1.009 / 1.005 / 1.009 (seeds 0-1, vs the
   // base build), 2 against the same binary over seeds 0-4 0.996 (OR30x100
-  // 0.96-0.99, none seed-robust).  The probe bucket's size on the engine is
-  // the shallow round and the scan, not the deep gate.
+  // 0.96-0.99, none seed-robust).  These R117 figures are in the getPropWork
+  // unit; in the scan unit (R128, seed 0, native) deep work is 53-72 % of
+  // the probe's on the 13 probe cells (wall 53-66 %; interKP 7 / 9 %).
   double deep_work = 0.0, deep_hits = 0.0, deep_spent = 0.0;
   static constexpr double kDeepDecay = 0.9998, kDeepLpsPerHit = 8.0,
                           kDeepShare = 0.1, kDeepExploreLps = 1.5;

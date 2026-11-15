@@ -761,7 +761,11 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
   native's ticks per iteration on the small cleanup LPs. Panel (21
   cells x seeds 0-4, 300 s): B&B 0.961, no seed-robust loss, wins
   interKP-500-100-4-1 0.50 (root probe decides more sides) and h80x6320d
-  0.96.
+  0.96. The λ-probe's yield and deep gates price node LPs in these ticks
+  (`HighsLambdaProbeWorker::kWorkPerTick`, 0.4 probe work units per tick
+  since R128, calibrated on native rates): the engine route's probe work
+  per charged tick is 0.95-1.08x native's on the OR / general30 probe
+  cells, with the four outliers above at 0.79-1.82x.
 - Engine / native ticks over the same records are 0.46-2.43 (M4f, 13
   replay traces); against wall at the policy rate the charge is 0.01-5.4x
   (R36). A wall-fitted model lost at seed-panel scale (R36, removed).
