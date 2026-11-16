@@ -381,6 +381,16 @@ namespace highs::bilevel
         bool               hpr_fallback_ = true;
         double             tick_budget_ = 0.0;
         mutable double     ticks_run_ = 0.0;
+        // Load work of the follower LP, built in the constructor before any
+        // run(): the first run() books it.
+        double             unbooked_build_ = 0.0;
+        // A freshly built LP's effort (its model load, the auxiliary-LP
+        // clock's load term) joins the run's ticks under a tick budget, as
+        // its solves do.
+        void charge_build(double ticks)
+        {
+          if (tick_budget_ > 0.0) ticks_run_ += ticks;
+        }
         // One solve of `m` with `time_limit` (seconds, this solve) under the
         // tick budget (as work_limit; none without one).  Returns the
         // hgs_status-style outcome; m.lastResult() holds the rest.
