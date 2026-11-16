@@ -154,6 +154,29 @@ rule applied to `greedy_compute_root`).
   7.56, supportcase6 0.11 / 1.21, nursesched-medium 0.39 / 0.61, opm2 0.50 /
   0.70, neos-933966 0.01-0.18 / 0.14-0.22.
 
+### PADM (alt) start states not shipped (R138, 2026-11-16)
+
+Report: `R138-padm-alt-decoupling.md`. What shipped: PADM (alt) starts
+from the main root run's bases after its first ADM iteration, and every
+stalled PADM run stops (heuristics.md, "PADM (alt) warm start"). Root
+census, 134 cells where PADM (alt) runs, against the inherited end state:
+
+- **The state at the main run's start** (cold on a fresh instance):
+  PADM (alt) wall 27.6 s against 12.2 s summed over the 134 cells (seed 0),
+  five cells move, OR30x250-0.25_9.dat-0 worse (49537 vs 49236).
+- **The state at the main run's last new point**: 9 of 670 cell-seeds
+  move. OR30x250 worse on 3 of seeds 0-4 (+0.06 / +0.2 / +0.8 %), but
+  better on 7 of 10 seeds; OR30x100-0.50_7.dat-50 worse on 2 and better on
+  2 of 5 (27204 / 28827 swap). The shipped first-iteration start never
+  loses OR30x100_7 (better on 4 of 10) and is neutral on OR30x250 over 10
+  seeds (mean 48759 vs 48760).
+- **The rule "PADM (alt) kept on 4 of 5 seeds on every cell" is not
+  reachable on OR30x250**: reinstalling the main run's own end basis (only
+  a fresh factorisation, no other change) already moves its point on 5 of
+  10 seeds, worse on 2 of seeds 0-4.
+- Stopping every stalled run without decoupling first is R134's
+  "unconditional stop" below.
+
 ### PADM penalty stall: cost scaling, a dual re-solve, an unconditional stop (R134, 2026-11-16)
 
 Report: `R134-padm-penalty-stall.md`. What shipped: a PADM run without a
@@ -184,7 +207,9 @@ pivots until the clamp on seeds 1 and 2:
   cap on all 326 cells, seed 0). Panel (12 cells, seeds 0-4): B&B geomean
   0.997 with neos, OR30x250 0.962 at the node cap but its PADM (alt) point
   worse on 3 of 5 seeds. Keeping the jump for runs with a point leaves
-  those runs bitwise and keeps the neos fix.
+  those runs bitwise and keeps the neos fix. Superseded by R138, which
+  decoupled PADM (alt) from the main run's end state and then shipped the
+  stop for every stalled run (entry above).
 
 ### Root-PADM clamp: a 2x safety factor, a per-rebuild charge (R132, 2026-11-15)
 

@@ -480,13 +480,14 @@ the returned time on search.
 
 ## PADM penalty stall (2026-11-16, R134)
 
-When the 1st-block iterate ignores `stalled_penalty_jump` (3) consecutive
+When the 1st-block iterate ignores `stalled_penalty_stop` (3) consecutive
 penalty updates, PADM used to jump the penalty straight to its maximum
-(1e6) and run one confirmation phase there. A run that holds no point of
-its own now stops at the stall instead (`PadmHeuristic::stalled_out`,
+(1e6) and run one confirmation phase there. Since R134 a run that holds
+no point of its own stops at the stall instead (`PadmHeuristic::stalled_out`,
 reported as `MAX_PENALTY_PARAM_REACHED`, so the low-open rescue still
-fires). A run with a point keeps the jump. Report:
-`R134-padm-penalty-stall.md`.
+fires); since R138 every stalled run stops, and the jump is gone (section
+"PADM (alt) warm start" below). Reports: `R134-padm-penalty-stall.md`,
+`R138-padm-alt-decoupling.md`.
 
 **Why the alternation stalls (a documented limitation).** The 1st block
 minimises F + mu x (strong-duality gap) with the 2nd-block duals fixed. When
@@ -535,12 +536,65 @@ neos root PADM 2.0-2.3 s instead of 17-26 s on seeds 1, 2 and 4 with the
 cheaper runs fit 10-20 node PADM runs into the pool instead of 5-9, with
 the same incumbents (B&B 0.977).
 
-**Why not stop with a point too.** Stopping every stalled run (also those
-holding a point) leaves the persistent instance on a different warm basis.
-The alternate-seed run starts from it, and on OR30x250-0.25_9.dat-0 its
-point was worse on 3 of 5 seeds (49280 vs 48486 on seed 1). Scaling the
-penalised costs and a dual re-solve after the jump are measured negatives
+**Why R134 kept the jump for runs with a point.** Stopping every stalled
+run left the persistent instance on a different warm basis. The
+alternate-seed run started from it, and on OR30x250-0.25_9.dat-0 its point
+was worse on 3 of 5 seeds (49280 vs 48486 on seed 1). R138 removed that
+coupling first and then the jump (next section). Scaling the penalised
+costs and a dual re-solve after the jump are measured negatives
 (measured_negatives.md, "PADM penalty stall").
+
+## PADM (alt) warm start (2026-11-16, R138)
+
+PADM (alt), the root run from the SD-free alternate root point, runs on
+the same persistent PADM instance as the main root run. Until R138 it
+inherited whatever that run left: both blocks' bases (and the MIP start
+of a MIP 1st block), the objective-cut row with its rhs, and the primal
+simplex setting. Nothing of the penalty state carries over (each run is a
+fresh `PadmSolver`), and the cut rhs moves only when a point is found. So
+the only part of the main run's tail that reached PADM (alt) was the
+bases. Now the main run records both bases after its first ADM iteration
+(`Options::record_warm_state`, `PadmReformulation::save_warm_state`) and
+PADM (alt) reinstalls that record before it starts (rows added since the
+record, the objective cut, enter basic). Where PADM (alt) never runs
+nothing changes; node PADM still inherits the instance as PADM (alt)
+leaves it.
+
+**Census** (root heuristics table, 134 campaign cells where PADM (alt)
+runs, seeds 0-4, 670 cell-seeds; start candidates against the inherited
+end state):
+
+| start | PADM (alt) objective changed | cells that move | OR30x250-0.25_9 worse / better (s0-4) | PADM (alt) wall |
+|---|---|---|---|---|
+| main run's state after its 1st ADM iteration (**shipped**) | 7 | 2 | 3 / 2 | 60.4 vs 56.4 s |
+| state at the main run's last new point | 9 | 2 | 3 / 2 | 60.0 s |
+| state at the main run's start (cold on a fresh instance) | 5 of 134 (seed 0) | 5 | 1 / 0 (seed 0) | 27.6 vs 12.2 s (seed 0) |
+| the end state reinstalled (refactor only, noise floor) | 5 of 20 (10 seeds, 2 cells) | 1 | 2 / 0 | - |
+
+Only OR30x250-0.25_9.dat-0 and OR30x100-0.50_7.dat-50 move at all. Both
+land on one of a few partial minima depending on the basis, and even
+reinstalling the identical end basis (a fresh factorisation) moves
+OR30x250's point on 5 of 10 seeds. Over 10 seeds the shipped start gives
+OR30x250 mean 48759 against 48760 (4 worse, 5 better) and OR30x100_7
+27204 on 9 seeds against 5 (4 better, 0 worse). No start kept OR30x250 on
+4 of 5 seeds; the shipped one is the start that reads nothing past the
+main run's first iteration.
+
+**Effect.** Panel base vs the start (10 cells, seeds 0-4, `-t 300`,
+campaign node caps): B&B geomean 0.996, non-alt controls (nw04, cap6000,
+air04) identical trees 15/15, neos-1337307 PADM (alt) -201272 on 5/5,
+OR30x250 node-0 incumbent worse on 3 and better on 2 seeds, final primal
+worse on 2 and better on 3.
+
+**Then the jump went.** With PADM (alt) decoupled, stopping every stalled
+run leaves every PADM (alt) row identical (670/670 cell-seeds of the
+census). Panel against the decoupled start (15 cells, seeds 0-4): B&B
+geomean 0.993, no PADM row and no node-0 incumbent worse in 75 pairs.
+nw04-0.100000's root PADM falls from 12.2-14.8 s to 3.9-4.8 s (work
+3.21e9 -> 1.45e9 ticks) with the same point. air05-0.500000 does 2
+iterations less per root run; its 300 s primal and gap move both ways
+(worse on 3 of 5 seeds). square47 and square41 never stall (their root
+PADM ticks are identical).
 
 ## PADM root-mode default sweeps (from app/RunHighsBilevel.cpp, option defaults)
 

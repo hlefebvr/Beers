@@ -566,6 +566,13 @@ block solve that crosses the budget; `hbs_padm_root_work_budget` now
 provokes it with a tiny policy rate (`HBS_TICKS_PER_SEC=1000000`, progress
 probe disarmed) and also checks the stall stop on seed 1.
 
+**Since R138 (2026-11-16) every stalled run stops**, with or without a
+point, and PADM (alt) starts from the main run's state after its first
+ADM iteration instead of its end state (heuristics.md, "PADM (alt) warm
+start"). Both are deterministic: the stop reads the iterate, the record is
+taken at a fixed iteration count. The test's trigger is unchanged: the
+neos-1337307 seed-1 root runs hold no point when they stall.
+
 # Auxiliary-LP clock: presolve, postsolve and scans (2026-11-16, R136)
 
 ## Symptom
