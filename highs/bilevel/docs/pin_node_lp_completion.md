@@ -34,7 +34,8 @@ numbers quoted here are the record.
   the R130 / R131 negatives (tip `47f689d1a`); then R134 (PADM stall
   rule), R135 (incremental tally) and R136 (auxiliary-LP clock) with the
   R133 record (its Completion clamp is parked on `feat/pin-node-lp-r133`,
-  owner decision) (tip `b840ff0ce`). R107's restructured series (tip `165d0df4d`) is
+  owner decision) (tip `b840ff0ce`); then R137 (polish cap under the
+  honest clock), the landing tip `9a374f605`. R107's restructured series (tip `165d0df4d`) is
   bitwise the R106 tree on a 60-cell identity panel (every non-timing
   counter of every `PIN_*` line); it cost 0.9 % B&B on a 36-cell-seed
   timing panel (geomean 1.0088, max 1.024), from layout and cross-unit call
@@ -45,19 +46,18 @@ numbers quoted here are the record.
 - **Default.** The engine answers the pair-tree node LPs with their
   separation re-solves, the root probe, and the λ-cleanup and face LPs
   (`HBS_PIN_NODE_LP`, on).
-- **Last accepted campaign** `b840ff0ce` (2026-11-16, `47f689d1a` plus
-  R134, R135 and R136, against `47f689d1a`, idle box): engine off / on B&B
-  1.205 espresso, 1.253 lungo (total 1.219 / 1.279); solved 139 / 155 and
-  243 / 264, as before; 0 stop-the-line; previous ON / this ON B&B 1.003 /
-  1.002 with the engine arm's solved trees identical on 219 of 220 cells;
-  nw04 gap 0.56 -> 0.47 % (R134), tally verification 0 mismatches (R135);
-  watch: three air cells end with a worse incumbent at the limit under the
-  honest auxiliary clock (R136; R137 sizes the pools). Before it,
-  `47f689d1a` (R130, R131, R132 against `b625180db`: 0.999 / 0.997,
-  trees identical 220 / 222, h80x gap 0.53 -> 0.52 %) and `b625180db`
-  (R124, R125, R127, R128 against `34249b18b`: 0.997 / 1.008, OR30x100
-  1.16-1.25 and sento1-50 1.107 from R128, engine declines 0.44 % ->
-  0.006 %, retained peak back to 512 MiB on the seven never-evicting cells).
+- **Last accepted campaign** `9a374f605` (2026-11-16, the landing tip:
+  `b840ff0ce` plus R137's polish cap, against `b840ff0ce`, idle box):
+  engine off / on B&B 1.207 espresso, 1.253 lungo (total 1.224 / 1.277);
+  solved 139 / 155 and 243 / 264; 0 stop-the-line; previous ON / this ON
+  1.000 / 1.000 with every solved tree identical in both arms. The
+  campaigns before it on this branch: `b840ff0ce` (R134, R135, R136:
+  1.003 / 1.002, trees identical 219 / 220, nw04 gap 0.56 -> 0.47 %),
+  `47f689d1a` (R130, R131, R132: 0.999 / 0.997, trees identical 220 /
+  222), `b625180db` (R124, R125, R127, R128: 0.997 / 1.008, OR30x100
+  1.16-1.25 and sento1-50 1.107, engine declines 0.44 % -> 0.006 %,
+  retained peak back to 512 MiB on the seven never-evicting cells), and
+  `34249b18b` (R114, R115, R120-A, R123: 1.000 / 0.998).
 - **Certificate contract** (R127, owner decision 2026-11-15). Node lanes
   claim Infeasible by the native solver's absolute rule: a ray passing the
   tolP-relaxed Farkas test claims at once; otherwise, after the artificial
@@ -82,7 +82,7 @@ numbers quoted here are the record.
   less the `legacy-search` preset test deleted with R112), all passing in
   each of the default, `HBS_PIN_NODE_LP=0` and `HBS_FACE_CANON=0` modes
   plus R132's `hbs_padm_root_work_budget` and R136's `hbs_aux_lp_work`:
-  180 tests, 180 / 180 in all three modes at `b840ff0ce` under `-j6` on
+  180 tests, 180 / 180 in all three modes at `9a374f605` under `-j6` on
   an idle box;
   `hbs_padm_work_wall`, `hbs_dvs_nopoint_repro` and
   `hbs_pin_probe_keeps_idle_fixings_h80x6320d` are wall-clock tests that
@@ -256,6 +256,7 @@ previous campaign's ON arm against this one. Newest first:
 
 | campaign | date | what changed | OFF / ON B&B (esp / lungo) | old ON / new ON B&B | verdict |
 |---|---|---|---|---|---|
+| `9a374f605` | 2026-11-16 | R137 root polish cap x 1.086 under the honest auxiliary clock | 1.207 / 1.253 | 1.000 / 1.000 | accepted; every solved tree identical, landing tip |
 | `b840ff0ce` | 2026-11-16 | R134 root PADM stall rule, R135 incremental kept tally (bitwise), R136 auxiliary-LP clock counts presolve / postsolve / scans | 1.205 / 1.253 | 1.003 / 1.002 | accepted; watch the air incumbents at the limit (R137) |
 | `47f689d1a` | 2026-11-16 | R130 engine tick floor deleted (cap a constant), R131 adapter copy bundle (bitwise), R132 root PADM block solves tick-clamped | 1.202 / 1.253 | 0.999 / 0.997 | accepted; search-neutral (trees identical on 220 of 222 solved cells) |
 | `b625180db` | 2026-11-15 | R124 eviction-gated kept cap, R125 engine tick scale 0.59, R127 absolute infeasibility rule on the node lanes, R128 λ-probe work unit in scanned row entries (survivor threshold 700, 256-candidate rotating cap) | 1.204 / 1.255 | 0.997 / 1.008 | accepted; watch ic97 (R128) and the enigma-0.9 bound at 300 s (R127) |
@@ -286,6 +287,31 @@ numbers inside them refer to this report's earlier layout: section 10 was
 the audit campaign, section 11 the post-audit candidates, section 12 the
 defaults table and this record; "the R*n* paragraph in pin_node_lp.md"
 refers to round sections since condensed into that document's design text.
+
+**Campaign `9a374f605` (2026-11-16; `b840ff0ce` plus R137, the root
+polish cap rescaled by 1.086, the polish's own median ratio of honest to
+old booked work; `RESULTS-9a374f605.md` in both campaign dirs; archive
+for comparison `results-300-b840ff0ce`; idle box).** ACCEPTED, the
+landing tip. 0 stop-the-line, no status change, the previous within-gap
+differences only. Every solved tree is identical to the previous
+campaign's in both arms (engine on 68 / 68 espresso and 152 / 152 lungo,
+engine off 73 / 73 and 155 / 155); on them previous / this is 0.998 /
+1.000 (engine on) and 0.997 / 1.001 (engine off), the same-binary floor.
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.224 | 1.207 | 1.277 | 1.253 |
+| previous ON / this ON | 1.001 | 1.000 | 0.999 | 1.000 |
+| previous OFF / this OFF | 0.998 | 0.997 | 1.000 | 1.001 |
+
+Where R137 acts: irp_0_100's root polish point returns (12271.6, the
+incumbent unchanged, as its 326-cell census predicted), air04_0_100's
+root polish stays cut on seed 0 (it needs 5.447 effort-s against the cap's
+5.43; seeds 1-4 recover it in R137's panel), time-limited gaps otherwise
+noise (mod010 0.08 -> 0.09 %, h80x 0.53 -> 0.52 %). The air watch of the
+previous campaign is closed: air05 and air03 were R134's node-PADM stall
+stop (identical with and without R136 on 10 / 10 runs), air04 was the
+polish cap.
 
 **Campaign `b840ff0ce` (2026-11-16; `47f689d1a` plus R134 root PADM
 runs without a point stop after three ignored penalty updates, R135
