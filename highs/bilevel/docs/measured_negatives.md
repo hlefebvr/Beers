@@ -21,6 +21,36 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Auxiliary-LP clock: what R136 measured and did not ship (2026-11-16)
+
+Report: `R136-auxiliary-clock.md`. The shipped part (presolve, postsolve
+and scan terms on `make_aux_lp`'s LPs) is in determinism.md, "Auxiliary-LP
+clock". Measured and left:
+
+- *Presolve priced by the entries its accessors hand out* (`rowsize` /
+  `colsize` per `getRowVector` / `getColumnVector` call): 0.05-96 ns per
+  entry over 27 LP presolves (square41's dual LP 3.1e10 "entries" in 1.4 s,
+  square41's follower LP 2.1e8 in 5.4 s). Loops leave the slices early, so
+  the count is no work measure. The link / unlink edit count gives 92-584 ns
+  per unit (with nonzeros and 4 per row and column) and is what shipped.
+- *The completion clamp on the honest clock* (R133's `b321782cb`, re-measured
+  on top of R136, P4: square47 / square41 / jarama / supportcase12 / cuanza,
+  seeds 0-4): the clamp now bounds square47 (its follower presolve stops at
+  the 15 work-s pool, 21-30 s of wall), and square47 then loses its only
+  incumbent (645.154) on 5 of 5 seeds, on top of jarama and supportcase12
+  (5 of 5 each, as in R133). square41's completion (10.3 work-s) fits the
+  pool and is untouched; cuanza has no point in either arm. Owner decision;
+  not on the branch.
+- *jarama's completion stays outside 2x*: 0.25-0.29 wall s per booked
+  work-s in both arms. Its follower LP (186616 iterations) books HEkk
+  update ticks at 3.5x the policy rate; the terms added here move it by
+  4 %. The simplex tick unit is shared with the node route and was not
+  touched (R130).
+- *PADM's own block presolves* (raw `Highs`, R95 measure) are still
+  uncounted: 0.44 s of a 0.93 s first block on nw04-0.1. PADM's measure is
+  priced at the policy rate, the auxiliary clock at the census median, so
+  one presolve constant would not serve both; left for a PADM round.
+
 ### Root completion: a pool clamp costs two only incumbents; the follower presolve is uncounted (R133, 2026-11-16)
 
 Report: `R133-completion-budget.md`. Panel `-t 300 -j 1 -r lp-lp`, seeds 0-4,
@@ -47,7 +77,7 @@ rule applied to `greedy_compute_root`).
 - *A larger no-point allowance* (PADM's `HBS_PADM_NOPOINT_CAP` 45 s): not
   built; jarama needs 99.7 and supportcase12 70.9 work-s, so 45 keeps
   neither. A budget that keeps both is a third of `-t 300`.
-- *Square47 is outside any tick clamp.* square47_0_100's (and
+- *Square47 is outside any tick clamp* (until R136, which counts the presolve and the scans; see the entry above). square47_0_100's (and
   square41_0_100's) completion is one follower LP that HiGHS presolve
   reduces to empty (61591 x 95030, 27.3M nonzeros; 18 s in the first
   presolve pass): 0 simplex iterations, 0 ticks booked, 17-33 s of wall.

@@ -81,7 +81,9 @@ round is already at the root bound or the wall deadline has passed.
 
 The cap is cooperative: the solver cannot preempt user code, so poll
 `ctx.should_stop()`. In deterministic mode, `ctx.time_left()` returns remaining
-backend work seconds, not elapsed wall seconds. Solver LP/certification services
+backend work seconds, not elapsed wall seconds (on the HiGHS backend an
+auxiliary LP's work includes its scans, presolve and postsolve since R136;
+docs/determinism.md, "Auxiliary-LP clock"). Solver LP/certification services
 debit this allowance, with a fixed admission charge for zero-pivot calls; the
 remaining separation/node pool is respected. `should_stop()` also checks the
 global hard wall deadline. Callbacks must use deterministic own iteration limits
@@ -1056,7 +1058,7 @@ measured against its real input.
 
 The root heuristics run as one consecutive chain -- greedy's completion (one follower LP), the candidate polish, PADM -- and share ONE soft budget (`HBS_HEUR_POOL_FRAC`, 5% of the B&B limit, floored at 2 s). Three properties, in order of importance:
 
-**An engine is never truncated mid-run.** The budget is checked between engines only. Truncating is what made the old design waste work: a partial follower LP yields nothing at all, and the trace on the zero-upper-level-row models is literally `follower status 8` followed by `greedy-root --` and a solve that ends with no incumbent. The completions are therefore UNCAPPED -- bounded only by the wall deadline and the effort left -- and their cost still accrues to `heur_spent_`, it just cannot cut them off. This is what makes `eilA101-2_0_100`, `tbfp-network_0_100` and `supportcase6_0_100` produce a point from greedy's own completion, and what lets `neos-5104907-jarama_0_100` find 54500.8814088 where the shipped code found nothing at all.
+**An engine is never truncated mid-run.** The budget is checked between engines only. Truncating is what made the old design waste work: a partial follower LP yields nothing at all, and the trace on the zero-upper-level-row models is literally `follower status 8` followed by `greedy-root --` and a solve that ends with no incumbent. The completions are therefore UNCAPPED -- bounded only by the wall deadline and the effort left -- and their cost still accrues to `heur_spent_` (since R136 including the follower LP's presolve, which booked nothing before: square47_0_100's completion 0 -> 15.6 work-s), it just cannot cut them off. This is what makes `eilA101-2_0_100`, `tbfp-network_0_100` and `supportcase6_0_100` produce a point from greedy's own completion, and what lets `neos-5104907-jarama_0_100` find 54500.8814088 where the shipped code found nothing at all.
 
 **The stop rule is a CONJUNCTION: over budget AND holding a point.** The old check was `heur_pool_left() <= 0` with no point condition, which is the wrong half -- it quit the chain empty-handed exactly where the remaining engines were the only thing that could still produce a primal. With no point in hand the chain keeps going and padm-root is handed the whole remaining effort instead of the pool leftovers: a point is worth far more than the budget.
 

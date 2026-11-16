@@ -29,7 +29,11 @@ Nominal budgets are independent of measured preparation time. Preparation
 reduces only the global hard wall allowance. Greedy, rounding, root/node pools,
 PADM rescue, DVS, CLNS, strategy closure and probe-pass admission use work
 rather than phase wall reads. Native work may omit parts of an LP solve; the
-capability contract distinguishes this from counting all work. Follower
+capability contract distinguishes this from counting all work. On the HiGHS
+backend the auxiliary LPs (`make_aux_lp`) also book their PRICE / CHUZC /
+CHUZR scans and their LP presolve and postsolve, and a work stop bounds the
+presolve too (R136, "Auxiliary-LP clock" below); the node-LP route and the
+λ-cleanup lane book the synthetic ticks only. Follower
 recession checking charges deterministic structural admission (1 + 8 times
 follower columns, rows, matrix/objective entries) and caps the remaining LP
 work; structural exhaustion is inconclusive, never a certificate. Its scans
@@ -208,6 +212,7 @@ the relative parts apply in wall mode only, see above):
 | PADM lane (`padm_run_lane`; default on at `-j` >= 2, `HBS_PADM_LANES=1`) | min(max(1, `-t` left), max(1, kLaneWallFactor x time_cap) - time spent since the lane's t0); kLaneWallFactor = 2 (`kkt_heuristics.h`) |
 | greedy follower LP (`BilevelGreedy::give_budget`) | the `-t` deadline only (no factor x cap) |
 | rounding polish (`BilevelRounding::run`, #27) | per FIRE: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s), shared by its solves |
+| LP presolve of an auxiliary LP (HiGHS backend, R136) | none needed: the presolve's work is counted and stops on the request's work stop (`Highs::setPresolveWorkLimit`); the site's net above still applies |
 
 `kHeurWallFactor` is 5 (`root_primal.hpp`).  The polish only joined this
 contract with #27: before, its LP stopped on a wall limit, and
@@ -293,11 +298,16 @@ A DVS call whose work model underestimates its LPs by more than
 5 x 30 + 0.05), and is load-dependent there by construction.
 
 Work an auxiliary LP's backend does not count runs outside every tick
-clamp. The HiGHS backend's effort is HEkk's synthetic ticks: LP presolve
-and the PRICE/CHUZC scans are not in it (PADM adds both build and scan
-terms of its own, R95). On square47_0_100 the root greedy completion is one
-follower LP that presolve reduces to empty: 0 iterations, 0 ticks, 17-33 s
-of wall at `-t 300` (R133 census, measured_negatives.md "Root completion").
+clamp. Until R136 the HiGHS backend's effort was HEkk's synthetic ticks
+only: on square47_0_100 the root greedy completion is one follower LP that
+presolve reduces to empty, 0 iterations, 0 ticks, 17-33 s of wall at
+`-t 300` (R133 census). R136 counts presolve, postsolve and scans on the
+auxiliary LPs ("Auxiliary-LP clock" below). Still uncounted: the model load
+into an auxiliary LP (0.55-0.77 s on square41 / square47 polish builds),
+PADM's own block presolves (raw `Highs`, its R95 measure: 0.44 s of a
+0.93 s first block on nw04-0.1), and the per-iteration simplex overhead the
+ticks miss on some LPs (neos-5049753-cuanza's follower LP books 1.1e8 work
+units per wall second with the scan term, a third of the census median).
 
 # Node-PADM work budget inside block solves (2026-10-19)
 
@@ -517,3 +527,85 @@ of root PADM, not 15 work-s. The clamp stays as the bound for any other
 block solve that crosses the budget; `hbs_padm_root_work_budget` now
 provokes it with a tiny policy rate (`HBS_TICKS_PER_SEC=1000000`, progress
 probe disarmed) and also checks the stall stop on seed 1.
+
+# Auxiliary-LP clock: presolve, postsolve and scans (2026-11-16, R136)
+
+## Symptom
+
+The auxiliary LPs (greedy completion, DVS, polish, strategy cuts, the user
+dual completion: everything `make_aux_lp` builds) are clamped and pooled in
+their backend's `effort()`, which on HiGHS was HEkk's synthetic ticks: the
+FTRAN / BTRAN / DSE update work only. Census (seed 0, `-t 300`, 3 jobs on
+one L3 group; `R136-auxiliary-clock.md`):
+
+| phase | booked before | wall where it mattered |
+|---|---|---|
+| LP presolve | 0 | square47 completion 17.8 s, square41 5.4 + 1.4 s, supportcase12 0.9 + 2.2 s, jarama 1.0 s |
+| postsolve | 0 | 0.02-0.15 s per solve |
+| PRICE / CHUZC / CHUZR | 0 | square47 / square41 follower LP without presolve: 7.6 / 10 s of 8.4 / 11 s |
+| simplex updates | ticks | 0.3-3.0 wall s per booked work-s over the census cells |
+| model load | 0 | 0.55-0.77 s (square41 / square47 polish) |
+
+## Fix
+
+- HiGHS counts presolve work (`Highs::cumulativePresolveWork`): per LP
+  presolve run the matrix edits (every link / unlink of an entry into
+  presolve's row and column structures, the loading included), the incoming
+  nonzeros and 4 per row and column. Postsolve
+  (`cumulativePostsolveWork`): the reductions undone, the 8-byte words of
+  reduction data read back and the nonzeros of the row-activity recompute.
+  Counted, never timed; no HiGHS decision reads them.
+- `HighsLpBackend::setAuxiliaryWork` (set by `make_aux_lp`): `effort()` adds
+  0.36 ticks per scan entry (`Highs::cumulativeScanWork`, R95's counter),
+  39 per presolve unit and 0.85 per postsolve unit
+  (`kAuxTicksPerScanEntry`, `kAuxTicksPerPresolveWork`,
+  `kAuxTicksPerPostsolveWork`). A request with a work stop hands the
+  presolve what is left of it (`Highs::setPresolveWorkLimit`); the
+  presolve stops at its next limit check past it, as the reduction limit
+  stops it, and the partially reduced LP then stops on work in the simplex.
+- Unmarked instances (the MIP's node-LP route, the λ-cleanup lane, the setup
+  LPs created elsewhere) keep the synthetic ticks: R130 rejected a PRICE
+  term on the node route because it moved every node budget.
+- ctest `hbs_aux_lp_work` (`TestAuxLpWork.cpp`): an LP that presolve
+  reduces to empty books its presolve and postsolve on a marked instance and
+  only its ticks on an unmarked one; a work limit inside the presolve stops
+  it (status work limit, a quarter of its edits done); without presolve the
+  scans are booked.
+
+## Calibration
+
+R125's method: each new term is priced at the rate the auxiliary simplex
+ticks already book, the median over the census cells, 3.6e8 ticks per wall
+second (8 cells, 0.74e8-6.9e8; the policy conversion `HBS_TICKS_PER_SEC`
+stays 2.1e8).
+
+- Presolve: 109 ns per unit, median of the 9 auxiliary presolves (0.71-1.97x
+  of it; 27 LP presolves of all kinds 0.38-1.79x). Without the 4 per row
+  and column the spread is 0.68-2.86x. The entries the row / column
+  accessors hand out were measured first and rejected: 0.05-96 ns per entry.
+  -> 3.6e8 x 109e-9 = 39.
+- Postsolve: 2.35 ns per unit (2.0-4.3 over 8 solves) -> 0.85.
+- Scans: square41 / square47's follower LP without presolve
+  (`HBS_GREEDY_FOLL_PRESOLVE=0`): 0.95 / 1.09 ns per entry after the booked
+  ticks at the median rate -> 0.34 / 0.39, geometric mean 0.36 (PADM's 0.25
+  is priced at the policy rate). On the default runs the term adds 2-40 %.
+
+## Effect
+
+R136 panel P1, `-t 300 -j 1`, seeds 0-4, paired base `817a93496` vs fix,
+18 cells (90 pairs; 6 jobs on one L3 group):
+
+- No decision moved: the root Heuristics tables are identical on 89 of 90
+  runs (supportcase12 seed 3: CLNS skipped at the root deadline) and the
+  primal bound is equal on 90 of 90. Trees identical on all 65 control runs
+  (the 13 cells that leave the root), B&B geomean 0.9995; the 25 runs on the
+  five root-bound cells are deadline-truncated.
+- The completion's booked work now tracks its wall: square47 0 -> 15.6
+  work-s (21.8-35.6 s of wall under the panel's load, 17.8 s in the census),
+  square41 0 -> 10.3 (8.3-12.6 s), cuanza 22-151 -> 37-193 work-s
+  (wall per work-s 1.42-3.20 -> 1.11-1.99), nursesched-medium 1.46-1.76 ->
+  0.69-0.76. jarama stays at 0.25-0.29 wall s per work-s: its follower LP's
+  simplex ticks run 3.5x the policy rate, which this change does not touch.
+- No pool needed a new constant: the chain's stop rule only reads the pool
+  between engines, and on these cells the completion either has no
+  good-enough point or is the last engine that matters.
