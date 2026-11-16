@@ -42,7 +42,9 @@ HighsPresolveStatus PresolveComponent::run() {
     return presolve_status_;
   }
 
+  presolve.setMatrixEditLimit(matrix_edit_limit);
   presolve.run(data_.postSolveStack);
+  matrix_edits = presolve.matrixEdits();
   data_.presolve_log_ = presolve.getPresolveLog();
   presolve_status_ = presolve.getPresolveStatus();
   return presolve_status_;

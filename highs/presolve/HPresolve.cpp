@@ -971,6 +971,7 @@ HPresolve::StatusResult HPresolve::convertImpliedInteger(HighsInt col,
 }
 
 void HPresolve::link(HighsInt pos) {
+  ++matrix_edits_;
   if (complTiming.enabled) ++complTiming.nLink;
   complC5TouchRow(Arow[pos]);
   complC5TouchCol(Acol[pos]);
@@ -999,6 +1000,7 @@ void HPresolve::link(HighsInt pos) {
 }
 
 void HPresolve::unlink(HighsInt pos) {
+  ++matrix_edits_;
   if (complTiming.enabled) ++complTiming.nUnlink;
   complC5TouchRow(Arow[pos]);
   complC5TouchCol(Acol[pos]);
@@ -9692,6 +9694,7 @@ HPresolve::Result HPresolve::checkLimits(HighsPostsolveStack& postsolve_stack) {
 
   if ((numreductions & 1023u) == 0) HPRESOLVE_CHECKED_CALL(checkTimeLimit());
 
+  if (matrix_edits_ > matrix_edit_limit_) return Result::kStopped;
   return numreductions >= reductionLimit ? Result::kStopped : Result::kOk;
 }
 

@@ -4125,7 +4125,23 @@ HighsPresolveStatus Highs::runPresolve(const bool force_lp_presolve,
                   time_init, left);
     }
 
+    // Work: every matrix entry inserted into or removed from presolve's
+    // row and column structures, plus one sweep of the incoming matrix
+    // (the copy into presolve and back) and kPresolveWorkPerRowCol per row
+    // and column (the per-round row and column scans).  A finite
+    // presolve_work_limit_ stops the run once its edits pass what is left
+    // of the limit after the fixed part.
+    const double fixed_work =
+        double(original_lp.a_matrix_.numNz()) +
+        kPresolveWorkPerRowCol *
+            double(original_lp.num_row_ + original_lp.num_col_);
+    presolve_.matrix_edit_limit =
+        presolve_work_limit_ < kHighsInf
+            ? std::max(0.0, presolve_work_limit_ - fixed_work)
+            : kHighsInf;
     presolve_return_status = presolve_.run();
+    presolve_.matrix_edit_limit = kHighsInf;
+    cumulative_presolve_work_ += fixed_work + presolve_.matrix_edits;
   }
 
   highsLogDev(options_.log_options, HighsLogType::kVerbose,
@@ -4180,6 +4196,11 @@ HighsPostsolveStatus Highs::runPostsolve() {
   // Compute the row activities
   assert(model_.lp_.a_matrix_.isColwise());
   calculateRowValuesQuad(model_.lp_, presolve_.data_.recovered_solution_);
+  cumulative_postsolve_work_ +=
+      double(presolve_.data_.postSolveStack.numReductions()) +
+      double(presolve_.data_.postSolveStack.storedDataBytes()) /
+          sizeof(double) +
+      double(model_.lp_.a_matrix_.numNz());
 
   if (have_dual_solution && model_.lp_.sense_ == ObjSense::kMaximize)
     presolve_.negateReducedLpColDuals();

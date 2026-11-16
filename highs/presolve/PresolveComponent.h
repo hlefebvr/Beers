@@ -71,6 +71,10 @@ class PresolveComponent : public HighsComponent {
   HighsStatus init(const HighsLp& lp, HighsTimer& timer, bool mip = false);
 
   HighsPresolveStatus run();
+  // Matrix edits of the last run() (HPresolve::matrixEdits) and the limit
+  // the next run() stops at (kHighsInf: none).
+  double matrix_edits = 0.0;
+  double matrix_edit_limit = kHighsInf;
 
   HighsLp& getReducedProblem() { return data_.reduced_lp_; }
   HighsPresolveLog& getPresolveLog() { return data_.presolve_log_; }

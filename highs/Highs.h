@@ -1498,6 +1498,16 @@ class Highs {
   double cumulativeScanWork() const {
     return ekk_instance_.cumulativeScanWork();
   }
+  // Cumulative LP presolve and postsolve work of this instance (see
+  // cumulative_presolve_work_); not part of any value above.
+  double cumulativePresolveWork() const { return cumulative_presolve_work_; }
+  double cumulativePostsolveWork() const { return cumulative_postsolve_work_; }
+  // Stop the next LP presolves once their work (cumulativePresolveWork
+  // units, per presolve run) passes `limit`; kHighsInf (the default)
+  // removes the limit.  A stopped presolve hands on its partial reduction.
+  void setPresolveWorkLimit(const double limit) {
+    presolve_work_limit_ = limit;
+  }
   const HighsSimplexStats& getSimplexStats() const {
     return ekk_instance_.getSimplexStats();
   }
@@ -1841,6 +1851,16 @@ class Highs {
                                const HighsBasis& basis);
 
   PresolveComponent presolve_;
+  // Deterministic LP presolve / postsolve work: per presolve run the
+  // matrix edits (HPresolve::matrixEdits), the incoming nonzeros and
+  // kPresolveWorkPerRowCol per row and column (Highs::runPresolve); per
+  // postsolve the reductions undone, the 8-byte words of reduction data
+  // read back and the nonzeros of the row-activity recompute.  Counted,
+  // never timed; only ever added to; read by no HiGHS decision.
+  static constexpr double kPresolveWorkPerRowCol = 4.0;
+  double cumulative_presolve_work_ = 0.0;
+  double cumulative_postsolve_work_ = 0.0;
+  double presolve_work_limit_ = kHighsInf;
   HighsPresolveStatus runPresolve(const bool force_lp_presolve,
                                   const bool force_presolve = false);
   HighsPostsolveStatus runPostsolve();
