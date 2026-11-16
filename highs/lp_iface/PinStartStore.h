@@ -87,6 +87,11 @@ class PinStartStore {
     int64_t retained_epochs = 0, retained_tables = 0;
     int64_t mem_recounts = 0;
     double mem_seconds = 0;
+    // Full walks of the kept states (verification or the order rule) and
+    // verifications that found the incremental tally wrong (must be 0).
+    int64_t tally_walks = 0, tally_verify_mismatch = 0;
+    // Most kept states a recount counted from the sealed sums.
+    int64_t tally_sealed_peak = 0;
   };
 
   PinStartStore(const State& live, const State& saved,
@@ -162,6 +167,9 @@ class PinStartStore {
   size_t retainedBytes() const {
     return retained_published_.load(std::memory_order_relaxed);
   }
+  // Recounts now and checks the figures against a full walk (tests; a
+  // disagreement also counts in Stats::tally_verify_mismatch).
+  bool checkTally();
   // The workspace was dropped: nothing is retained.
   void resetRetained() {
     stats_.retained_bytes = 0;
@@ -178,10 +186,42 @@ class PinStartStore {
     // again (a solve derives a unique copy first), so it stays.
     uint64_t serial() const { return state->engine()->serial(); }
   };
+  // Sealed kept states (the incremental tally).  A group is the kept
+  // snapshots sharing one checkpoint, sealed once every engine holding the
+  // checkpoint is one of them and each state is held by its entry alone:
+  // then nothing but the store reaches them, and a snapshot changes only
+  // through calls on it, so their tally figures stay as read when sealed
+  // (pinlp::PinSnapshotPart).  The store counts sealed groups from running
+  // sums and walks only the unsealed states.  A group is unsealed when a
+  // member is handed out (takeParent) or released for a start (its
+  // checkpoint changes); its members are walked again and reseal at a
+  // later recount.  An entry's figures (Seal): its group's checkpoint
+  // (null: unsealed), its engine's own bytes, the checkpoint's bytes, the
+  // epoch it pins (null: lean, released for a start) and its row-set
+  // table; `shared`: a group of several, whose members are in groups_.
+  struct Seal {
+    const pinlp::Checkpoint* cp;
+    size_t ownBytes, checkpointBytes;
+    pinlp::FactorEpoch* epoch;
+    const void* table;
+    bool shared;
+  };
   struct Kept {
     State state;
     uint64_t stamp;
     std::vector<std::weak_ptr<void>> holders;
+    Seal seal;
+  };
+  using Member = std::pair<uint64_t, Kept*>;  // (serial, entry)
+  struct SealedSums {
+    int64_t entries = 0, groups = 0;
+    size_t ownBytes = 0, checkpointBytes = 0;
+  };
+  // A row-set table reached by sealed groups (a copy of the handle) and
+  // the number of lean and heavy groups reaching it.
+  struct SealedTable {
+    pinlp::LpData lp;
+    int32_t lean, heavy;
   };
   static const size_t kRecent = 128, kFrequent = 16, kRoot = 2;
   static const size_t kPlunge = 4;
@@ -195,12 +235,20 @@ class PinStartStore {
   static const size_t kCacheMaxBytes = size_t(1) << 30;
   static const size_t kCacheScale = 256;
   // Memory check (memCheck): one honest tally (recount) of the cache
-  // entries, then of the kept states beyond them, then of the live states
-  // and the workspace pool, every max(kMemRecount, entries / 4) records +
-  // keeps (O(1) amortized: a pass per record is too dear with thousands of
-  // kept states); the count bounds act alone between checks, so the byte
-  // bounds may be exceeded by the entries added since.
+  // entries, then of the kept states beyond them (the unsealed ones walked,
+  // the sealed ones from their sums: Seal), then of the live states and the
+  // workspace pool, every max(kMemRecount, entries / 4) records + keeps
+  // (O(1) amortized); the count bounds act alone between checks, so the
+  // byte bounds may be exceeded by the entries added since.
   static const int64_t kMemRecount = 64;
+  // Every kVerifyEvery-th recount checks the incremental tally against a
+  // full walk (every recount in debug builds, with an assert); a mismatch
+  // takes the walk's figures and unseals every group.
+#ifdef NDEBUG
+  static const int64_t kVerifyEvery = 64;
+#else
+  static const int64_t kVerifyEvery = 1;
+#endif
   // Kept budget cap, 1024 MiB of honest bytes, reached after 16 triggers:
   // at 512 MiB OR5x100 and h80x6320d still evict live parent states
   // (B&B 0.93 / 0.97, gap better on 5 of 5 seeds at 1024, R123), at
@@ -226,6 +274,44 @@ class PinStartStore {
   void trim();
   size_t cacheByteLimit(size_t largest) const;
   void recount(size_t& cache_bytes, size_t& kept_bytes, size_t& largest);
+  // The lean bytes with the heavy kept states counted first (the lower end
+  // of the order range; recount counts the lean ones first).
+  size_t leanBytesHeavyFirst();
+  // A plain tally (no sleep) in the base order: cache, kept states in map
+  // order, live states, pool.  Fills the figures recount derives.
+  struct Walk {
+    size_t cacheBytes = 0, keptBytes = 0, bytes = 0, resident = 0;
+    size_t leanBytes = 0, leanCount = 0, heavyCount = 0;
+    int64_t epochs = 0, tables = 0;
+  };
+  void walkAll(Walk& w);
+  // The last recount's figures (Walk's, but the lean split).
+  struct Figures {
+    size_t cacheBytes, keptBytes, bytes, resident;
+    int64_t epochs, tables;
+  };
+  Figures last_{0, 0, 0, 0, 0, 0};
+  // The last recount agrees with a full walk now (the lean bytes only
+  // under kept pressure, where they are read); false: the walk's figures
+  // replace the last recount's and every group is unsealed.
+  bool verifyTally();
+  // Seals the groups of the walked states that qualify (see Seal); the
+  // first `walked` unsealed records are the walked ones.
+  void sealWalked(size_t walked);
+  // Adds (sign 1) or removes (-1) an entry's own figures / its group's
+  // (checkpoint, epoch, table: once per group) in the running sums.
+  void chargeEntry(const Seal& seal, int sign);
+  void chargeGroup(const Seal& seal, int sign);
+  void sealEntry(const Member& m, const pinlp::PinSnapshotPart& part, bool shared);
+  // k's group is unsealed: its members are walked from the next recount.
+  void unsealGroup(const Member& m);
+  void unsealAll();
+  // A kept entry is about to be erased: it leaves its sealed group.
+  void dropSealed(Kept& k);
+  std::unordered_map<uint64_t, Kept>::iterator eraseKept(std::unordered_map<uint64_t, Kept>::iterator it) {
+    dropSealed(it->second);
+    return kept_.erase(it);
+  }
   void memCheck(bool force);
   bool evictOldestKept();
   size_t releaseKept();
@@ -255,6 +341,18 @@ class PinStartStore {
   size_t kept_lean_bytes_ = 0, kept_lean_count_ = 0, kept_heavy_count_ = 0;
   uint64_t kept_release_stamp_ = 0;
   std::unordered_map<uint64_t, Kept> kept_;
+  // Incremental tally (Seal): the shared groups by checkpoint, their sums
+  // (lean: released for a start, heavy: pinning an epoch), the epochs and
+  // tables they reach, the unsealed entries (serial, stamp; stale records
+  // are skipped) and the walk's lean / heavy unsealed states.
+  std::unordered_map<const pinlp::Checkpoint*, std::vector<Member>> groups_;
+  SealedSums sealedLean_, sealedHeavy_;
+  std::unordered_map<pinlp::FactorEpoch*, int32_t> sealedEpochs_;
+  std::unordered_map<const void*, SealedTable> sealedTables_;
+  std::vector<std::pair<uint64_t, uint64_t>> unsealed_, unsealedNext_;
+  std::vector<Member> walkLean_, walkHeavy_;
+  // Walked states whose checkpoint other engines hold too (sealWalked).
+  std::vector<std::pair<Member, pinlp::PinSnapshotPart>> candidates_;
   std::deque<std::pair<uint64_t, uint64_t>>
       kept_order_;  // (serial, stamp), oldest first
   uint64_t kept_generation_ = 0, kept_stamp_ = 0;

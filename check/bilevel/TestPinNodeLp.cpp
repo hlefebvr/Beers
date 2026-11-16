@@ -757,6 +757,105 @@ void keptBudgetGrowth() {
   }
 }
 
+// R135 incremental kept-state tally (PinStartStore, Seal): a random tree
+// search on one workspace keeps, names, takes up and drops states while
+// the store recounts on its own schedule; every few steps checkTally()
+// recounts and compares the incremental figures with a full walk of the
+// cache, kept states, live states and pool.  The tree is large enough for
+// the 32 MiB kept floor to bind, so heavy states are released (unsealing
+// their groups) besides being handed out, named, dropped and swept;
+// zero-pivot children share their parent's checkpoint (shared groups).
+void keptTallyIncremental() {
+  using pinlp::PinEngine;
+  const int n=300, m=200;
+  std::mt19937 rng(135);
+  LpModel md; md.num_col=n; md.num_row=m; md.sense=LpSense::kMinimize;
+  md.col_lower.assign(n,0); md.col_upper.assign(n,10);
+  for (int j=0;j<n;++j) md.col_cost.push_back(-double(1+rng()%9));
+  std::vector<std::vector<std::pair<int,double>>> cols(n);
+  for (int i=0;i<m;++i) {
+    for (int k=0;k<6;++k) cols[rng()%n].push_back({i,double(1+rng()%5)});
+    md.row_lower.push_back(-kLpInf); md.row_upper.push_back(double(20+rng()%40));
+  }
+  md.a_start.push_back(0);
+  for (int j=0;j<n;++j) {
+    std::sort(cols[j].begin(),cols[j].end());
+    for (size_t k=0;k<cols[j].size();++k) {
+      if (k && cols[j][k].first==cols[j][k-1].first) { md.a_value.back()+=cols[j][k].second; continue; }
+      md.a_index.push_back(cols[j][k].first); md.a_value.push_back(cols[j][k].second);
+    }
+    md.a_start.push_back(LpIndex(md.a_index.size()));
+  }
+  auto ws=std::make_shared<pinlp::PinWorkspace>();
+  check(ws->ds.load(md),"tally: load");
+  PinStartStore::State live, saved;
+  PinStartStore store(live,saved,ws);
+  struct Node { uint64_t serial; std::vector<double> lo,up; LpStartTag tag; };
+  auto solveLive=[&](const std::vector<double>& lo,const std::vector<double>& up) {
+    pinlp::PinEdits ed; ed.full=true;
+    ed.colLower=lo.data(); ed.colUpper=up.data();
+    ed.rowLower=md.row_lower.data(); ed.rowUpper=md.row_upper.data();
+    pinlp::PinRequest req;
+    return live->engine()->solve(ed,req);
+  };
+  auto engineFrom=[&](PinEngine* source) {
+    return std::make_shared<PinNodeState>(std::unique_ptr<PinEngine>(
+        source ? new PinEngine(ws,*source) : new PinEngine(ws,LpBasis())));
+  };
+  std::vector<Node> open;
+  live=engineFrom(nullptr);
+  solveLive(md.col_lower,md.col_upper);
+  store.remember();
+  open.push_back(Node{live->engine()->serial(),md.col_lower,md.col_upper,{}});
+  store.keep(open.back().serial,open.back().tag);
+  int64_t solves=0;
+  for (int step=0;step<7000 && !open.empty();++step) {
+    // Mostly depth first (the newest node), sometimes a random one.
+    const size_t pick=rng()%4 ? open.size()-1 : rng()%open.size();
+    Node node=std::move(open[pick]);
+    open[pick]=std::move(open.back()); open.pop_back();
+    store.prefer(node.serial);
+    uint64_t named=0;
+    PinStartStore::State parent=store.takeParent(named);
+    live=engineFrom(parent ? parent->engine() : nullptr);
+    parent.reset();
+    if (rng()%2) store.release(node.serial,node.tag.holder.get());
+    node.tag=LpStartTag();
+    const pinlp::PinResult r=solveLive(node.lo,node.up);
+    ++solves;
+    if (rng()%3==0) live->engine()->colValues();
+    store.remember();
+    if (r.status==pinlp::PinStatus::kOptimal) {
+      const int j=int(rng()%uint32_t(n));
+      if (node.lo[j]<node.up[j]) {
+        const double mid=std::floor(0.5*(node.lo[j]+node.up[j]));
+        Node a{live->engine()->serial(),node.lo,node.up,{}};
+        store.keep(a.serial,a.tag);
+        Node b=a;
+        a.up[j]=mid; b.lo[j]=mid+1;
+        open.push_back(std::move(b)); open.push_back(std::move(a));
+      }
+    }
+    // Pruned nodes go without a hint (the sweep finds their keeps dead).
+    while (open.size()>7000 || (open.size()>1 && rng()%12==0)) {
+      const size_t drop=rng()%open.size();
+      open[drop]=std::move(open.back()); open.pop_back();
+    }
+    if (step%16==15) check(store.checkTally(),"tally: incremental figures equal the walk at step "+std::to_string(step));
+  }
+  check(store.checkTally(),"tally: final check");
+  const PinStartStore::Stats& st=store.stats();
+  check(st.tally_verify_mismatch==0,"tally: no verification mismatch");
+  check(st.tally_sealed_peak>100,"tally: kept states were sealed");
+  check(st.kept_released>0,"tally: the kept bound released heavy states");
+  check(st.kept_dead>0,"tally: dead keeps were swept");
+  check(st.kept_evicted>0,"tally: live kept states were evicted");
+  check(ws->sharedSnapshots>0,"tally: shared checkpoints");
+  std::cout<<"tally: "<<solves<<" solves, recounts "<<st.mem_recounts<<", walks "<<st.tally_walks
+           <<", sealed peak "<<st.tally_sealed_peak<<", kept peak "<<st.kept_peak<<", released "<<st.kept_released
+           <<", dead "<<st.kept_dead<<", evicted "<<st.kept_evicted<<", shared snapshots "<<ws->sharedSnapshots<<"\n";
+}
+
 LpModel denseModel(int rows) {
   std::mt19937 rng(41827);
   std::uniform_real_distribution<double> random(0.2,1.0);
@@ -1048,7 +1147,7 @@ int main(int argc,char** argv) {
   } else {
     scenarios(); fixedRelease(); finiteIterations(); iterationOverride();
     sparseScenarios(); sparseScaledInfeasible(); sparseRandomSequences(); sparseSharedSnapshots(); sparseWorkCharge();
-    sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth();
+    sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth(); keptTallyIncremental();
     rawObjectiveEscape(); routingHints(); neutralRoutes(); cleanupStartVertex();
     denseSequence(12,80,false); denseSequence(13,80,false);
     std::cout<<"Pin-node LP tests passed\n";

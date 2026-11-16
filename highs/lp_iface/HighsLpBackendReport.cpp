@@ -269,6 +269,9 @@ void HighsLpBackend::reportPin() {
       .f("sleep_released_mb", st.sleep_released_mb, 1)
       .f("sleep_gcycles", st.sleep_gcycles, 3)
       .f("wake_gcycles", s.wake_gcycles, 3)
+      .i("tally_walks", st.tally_walks)
+      .i("tally_verify_mismatch", st.tally_verify_mismatch)
+      .i("tally_sealed_peak", st.tally_sealed_peak)
       .emit();
   {
     static const char* const kNative[] = {"opt", "infeas", "cutoff", "other"};

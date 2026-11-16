@@ -3,6 +3,7 @@
 #include "lp_iface/PinStartStore.h"
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 
 size_t PinStartStore::keptBudget(int64_t triggers, bool evicted) {
@@ -111,8 +112,10 @@ PinStartStore::State PinStartStore::takeParent(uint64_t& serial) {
     // names it (its holders are gone), whether or not it is used.
     auto kept = kept_.find(serial);
     if (kept != kept_.end()) {
+      // Handed out: its group is no longer reached by the store alone.
+      unsealGroup(Member(serial, &kept->second));
       parentState = kept->second.state;
-      if (keptDead(kept->second, nullptr)) kept_.erase(kept);
+      if (keptDead(kept->second, nullptr)) eraseKept(kept);
     }
     for (size_t i = cache_.size(); !parentState && i > 0; --i)
       if (cache_[i - 1].serial() == serial) parentState = cache_[i - 1].state;
@@ -123,6 +126,11 @@ PinStartStore::State PinStartStore::takeParent(uint64_t& serial) {
 
 void PinStartStore::clearKept() {
   kept_.clear();
+  groups_.clear();
+  sealedLean_ = sealedHeavy_ = SealedSums{};
+  sealedEpochs_.clear();
+  sealedTables_.clear();
+  unsealed_.clear();
   kept_order_.clear();
   kept_release_stamp_ = 0;
   parent_serial_ = 0;
@@ -155,10 +163,11 @@ void PinStartStore::keep(uint64_t serial, LpStartTag& tag) {
   for (size_t i = cache_.size(); !state && i > 0; --i)
     if (cache_[i - 1].serial() == serial) state = cache_[i - 1].state;
   if (!state) return;
-  Kept kept{state, ++kept_stamp_, {}};
+  Kept kept{state, ++kept_stamp_, {}, Seal{}};
   kept.holders.push_back(tag.holder);
   kept_.emplace(serial, std::move(kept));
   kept_order_.emplace_back(serial, kept_stamp_);
+  unsealed_.emplace_back(serial, kept_stamp_);
   ++keeps_;
   trimKept();
   if (kept_order_.size() > 2 * kept_.size() + 64) {
@@ -176,7 +185,7 @@ void PinStartStore::keep(uint64_t serial, LpStartTag& tag) {
 
 void PinStartStore::release(uint64_t serial, const void* going) {
   auto it = kept_.find(serial);
-  if (it != kept_.end() && keptDead(it->second, going)) kept_.erase(it);
+  if (it != kept_.end() && keptDead(it->second, going)) eraseKept(it);
 }
 
 void PinStartStore::prefer(uint64_t serial) {
@@ -200,7 +209,7 @@ bool PinStartStore::evictOldestKept() {
     } else if (++stats_.kept_evicted == 1) {
       refreshKeptBudget();  // the first live eviction opens the cap
     }
-    kept_.erase(victim);
+    eraseKept(victim);
     return true;
   }
   return false;
@@ -220,6 +229,9 @@ size_t PinStartStore::releaseKept() {
     if (!done && rec.first != parent_serial_ &&
         k->second.state.use_count() == 1) {
       pinlp::PinEngine* e = k->second.state->engine();
+      // Releasing changes the group's checkpoint: walk it again.
+      if (k->second.seal.cp && !e->releasedForStart())
+        unsealGroup(Member(rec.first, &k->second));
       if (e->releaseForStart()) ++released;
       done = e->releasedForStart();
     }
@@ -236,7 +248,7 @@ void PinStartStore::sweepKept() {
   for (auto k = kept_.begin(); k != kept_.end();) {
     if (k->first != parent_serial_ && keptDead(k->second, nullptr)) {
       ++stats_.kept_dead;
-      k = kept_.erase(k);
+      k = eraseKept(k);
     } else {
       ++k;
     }
@@ -262,10 +274,9 @@ void PinStartStore::recount(size_t& cache_bytes, size_t& kept_bytes,
   const auto t0 = std::chrono::steady_clock::now();
   ++stats_.mem_recounts;
   // The retired epochs the counted states pin go to sleep, each state's
-  // just before the tally counts it (one pass over the states; bitwise:
-  // the tally counts the awake bytes either way, and an epoch's resident
-  // bytes are read when it is first counted, after the sleep pass of the
-  // first state that pins it, as when all sleeps ran first).
+  // just before the tally counts it (bitwise: the tally counts the awake
+  // bytes either way, and an epoch's resident bytes are read when it is
+  // first counted, after its sleep, as when all sleeps ran first).
   pinlp::PinSleepStats sleep;
   pinlp::PinMemoryTally& t = tally_;
   t.clear();
@@ -282,20 +293,60 @@ void PinStartStore::recount(size_t& cache_bytes, size_t& kept_bytes,
   }
   cache_bytes = t.bytes;
   const size_t cache_resident = t.resident();
-  kept_lean_bytes_ = kept_lean_count_ = kept_heavy_count_ = 0;
-  for (const auto& kv : kept_) {
-    pinlp::PinEngine& e = *kv.second.state->engine();
+  // The kept states beyond the cache: the unsealed ones walked, the sealed
+  // groups from their sums, lean (released) states first.  Every figure
+  // but the lean bytes is a property of the set of objects counted, not of
+  // the order; the lean bytes are when no object outside the cache is
+  // reached by a lean and a heavy state, which the order rule below checks.
+  walkLean_.clear();
+  walkHeavy_.clear();
+  {
+    size_t w = 0;
+    for (const auto& rec : unsealed_) {
+      auto k = kept_.find(rec.first);
+      if (k == kept_.end() || k->second.stamp != rec.second ||
+          k->second.seal.cp)
+        continue;
+      unsealed_[w++] = rec;
+      (k->second.state->engine()->releasedForStart() ? walkLean_ : walkHeavy_)
+          .emplace_back(rec.first, &k->second);
+    }
+    unsealed_.resize(w);
+  }
+  const size_t walked = unsealed_.size();
+  size_t lean_bytes = 0;
+  for (const auto& rec : walkLean_) {
+    pinlp::PinEngine& e = *rec.second->state->engine();
     e.sleepRetiredEpochs(sleep);
     const size_t before = t.bytes;
     t.add(e);
-    if (e.releasedForStart()) {
-      kept_lean_bytes_ += t.bytes - before;
-      ++kept_lean_count_;
-    } else {
-      ++kept_heavy_count_;
-    }
+    lean_bytes += t.bytes - before;
   }
+  {
+    const size_t before = t.bytes;
+    t.addUnique(sealedLean_.entries, sealedLean_.groups, sealedLean_.ownBytes,
+                sealedLean_.checkpointBytes);
+    for (const auto& tb : sealedTables_)
+      if (tb.second.lean) t.addTable(tb.second.lp);
+    lean_bytes += t.bytes - before;
+  }
+  for (const auto& rec : walkHeavy_) {
+    pinlp::PinEngine& e = *rec.second->state->engine();
+    e.sleepRetiredEpochs(sleep);
+    t.add(e);
+  }
+  t.addUnique(sealedHeavy_.entries, sealedHeavy_.groups,
+              sealedHeavy_.ownBytes, sealedHeavy_.checkpointBytes);
+  for (const auto& ep : sealedEpochs_) {
+    sleep.sleepEpoch(*ep.first);
+    t.addEpoch(*ep.first);
+  }
+  for (const auto& tb : sealedTables_)
+    if (tb.second.heavy) t.addTable(tb.second.lp);
   kept_bytes = t.bytes - cache_bytes;  // what the kept states add
+  kept_lean_bytes_ = lean_bytes;
+  kept_lean_count_ = walkLean_.size() + size_t(sealedLean_.entries);
+  kept_heavy_count_ = walkHeavy_.size() + size_t(sealedHeavy_.entries);
   for (const State* st : {&live_, &saved_})
     if (*st) {
       (*st)->engine()->sleepRetiredEpochs(sleep);
@@ -305,22 +356,269 @@ void PinStartStore::recount(size_t& cache_bytes, size_t& kept_bytes,
     sleep.sleepPool(*ws_);
     t.addPool(*ws_);
   }
+  // Order rule: the lean bytes are read only under kept pressure.  Counted
+  // lean first they are the most any order gives; when the heavy-first
+  // count agrees every order agrees, the map order (the walk's) included;
+  // otherwise a walk in map order decides.
+  if (kept_bytes > kept_budget_ && kept_lean_count_ &&
+      leanBytesHeavyFirst() != kept_lean_bytes_) {
+    Walk w;
+    walkAll(w);
+    ++stats_.tally_walks;
+    kept_lean_bytes_ = w.leanBytes;
+  }
+  Figures& f = last_;
+  f = Figures{cache_bytes, kept_bytes, t.bytes, t.resident(), t.epochs,
+              t.tables};
+  if (stats_.mem_recounts % kVerifyEvery == 0) {
+    verifyTally();
+    cache_bytes = f.cacheBytes;
+    kept_bytes = f.keptBytes;
+  }
+  sealWalked(walked);
+  stats_.tally_sealed_peak =
+      std::max(stats_.tally_sealed_peak,
+               sealedLean_.entries + sealedHeavy_.entries);
+  const size_t retained = f.bytes, resident = f.resident;
+  const int64_t epochs = f.epochs, tables = f.tables;
   Stats& s = stats_;
-  s.retained_bytes = t.bytes;
-  s.resident_peak = std::max(s.resident_peak, t.resident());
+  s.retained_bytes = retained;
+  s.resident_peak = std::max(s.resident_peak, resident);
   s.epoch_sleeps += sleep.sleeps;
   s.sleep_released_mb += double(sleep.sleptBytes) / 1048576.0;
   s.sleep_gcycles += double(sleep.sleepCycles) / 1e9;
   s.cache_resident_peak = std::max(s.cache_resident_peak, cache_resident);
-  if (t.bytes >= s.retained_peak) {
-    s.retained_peak = t.bytes;
-    s.retained_epochs = t.epochs;
-    s.retained_tables = t.tables;
+  if (retained >= s.retained_peak) {
+    s.retained_peak = retained;
+    s.retained_epochs = epochs;
+    s.retained_tables = tables;
   }
-  retained_published_.store(t.bytes, std::memory_order_relaxed);
+  retained_published_.store(retained, std::memory_order_relaxed);
   s.mem_seconds +=
       std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
           .count();
+}
+
+bool PinStartStore::verifyTally() {
+  Walk w;
+  walkAll(w);
+  ++stats_.tally_walks;
+  Figures& f = last_;
+  const bool pressure = f.keptBytes > kept_budget_;
+  if (w.cacheBytes == f.cacheBytes && w.keptBytes == f.keptBytes &&
+      w.bytes == f.bytes && w.resident == f.resident && w.epochs == f.epochs &&
+      w.tables == f.tables && w.leanCount == kept_lean_count_ &&
+      w.heavyCount == kept_heavy_count_ &&
+      (!pressure || w.leanBytes == kept_lean_bytes_))
+    return true;
+  ++stats_.tally_verify_mismatch;
+  assert(!"PinStartStore: incremental tally differs from the walk");
+  f = Figures{w.cacheBytes, w.keptBytes, w.bytes, w.resident, w.epochs,
+              w.tables};
+  kept_lean_bytes_ = w.leanBytes;
+  kept_lean_count_ = w.leanCount;
+  kept_heavy_count_ = w.heavyCount;
+  unsealAll();
+  return false;
+}
+
+bool PinStartStore::checkTally() {
+  size_t cache_bytes = 0, kept_bytes = 0, largest = 0;
+  recount(cache_bytes, kept_bytes, largest);
+  return verifyTally();
+}
+
+size_t PinStartStore::leanBytesHeavyFirst() {
+  pinlp::PinMemoryTally t;
+  t.clear();
+  for (const auto& item : cache_) t.add(*item.state->engine());
+  for (const auto& rec : walkHeavy_) t.add(*rec.second->state->engine());
+  for (const auto& ep : sealedEpochs_) t.addEpoch(*ep.first);
+  for (const auto& tb : sealedTables_)
+    if (tb.second.heavy) t.addTable(tb.second.lp);
+  const size_t before = t.bytes;
+  for (const auto& rec : walkLean_) t.add(*rec.second->state->engine());
+  t.addUnique(sealedLean_.entries, sealedLean_.groups, sealedLean_.ownBytes,
+              sealedLean_.checkpointBytes);
+  for (const auto& tb : sealedTables_)
+    if (tb.second.lean) t.addTable(tb.second.lp);
+  return t.bytes - before;
+}
+
+void PinStartStore::walkAll(Walk& w) {
+  pinlp::PinMemoryTally t;
+  t.clear();
+  for (const auto& item : cache_) t.add(*item.state->engine());
+  w.cacheBytes = t.bytes;
+  for (const auto& kv : kept_) {
+    const pinlp::PinEngine& e = *kv.second.state->engine();
+    const size_t before = t.bytes;
+    t.add(e);
+    if (e.releasedForStart()) {
+      w.leanBytes += t.bytes - before;
+      ++w.leanCount;
+    } else {
+      ++w.heavyCount;
+    }
+  }
+  w.keptBytes = t.bytes - w.cacheBytes;
+  for (const State* st : {&live_, &saved_})
+    if (*st) t.add(*(*st)->engine());
+  if (ws_) t.addPool(*ws_);
+  w.bytes = t.bytes;
+  w.resident = t.resident();
+  w.epochs = t.epochs;
+  w.tables = t.tables;
+}
+
+void PinStartStore::sealWalked(size_t walked) {
+  // A walked state qualifies when its entry alone holds it and it is a
+  // snapshot; its group seals when every engine holding its checkpoint is
+  // a qualifying walked state (a checkpoint held by one engine: at once).
+  // The rest stay unsealed, followed by the records unsealed since the
+  // walk.
+  unsealedNext_.clear();
+  candidates_.clear();
+  pinlp::PinSnapshotPart part;
+  for (const auto* list : {&walkLean_, &walkHeavy_})
+    for (const Member& m : *list) {
+      Kept& k = *m.second;
+      if (k.state.use_count() == 1 && k.state->engine()->snapshotPart(part)) {
+        if (part.holders == 1) {
+          sealEntry(m, part, false);
+          chargeGroup(k.seal, 1);
+          continue;
+        }
+        candidates_.emplace_back(m, part);
+        continue;
+      }
+      unsealedNext_.emplace_back(m.first, k.stamp);
+    }
+  std::sort(candidates_.begin(), candidates_.end(),
+            [](const std::pair<Member, pinlp::PinSnapshotPart>& a,
+               const std::pair<Member, pinlp::PinSnapshotPart>& b) {
+              return std::less<const pinlp::Checkpoint*>()(
+                         a.second.checkpoint, b.second.checkpoint) ||
+                     (a.second.checkpoint == b.second.checkpoint &&
+                      a.first.first < b.first.first);
+            });
+  for (size_t a = 0; a < candidates_.size();) {
+    size_t b = a;
+    while (b < candidates_.size() &&
+           candidates_[b].second.checkpoint == candidates_[a].second.checkpoint)
+      ++b;
+    if (long(b - a) == candidates_[a].second.holders) {
+      std::vector<Member>& members = groups_[candidates_[a].second.checkpoint];
+      for (size_t c = a; c < b; ++c) {
+        sealEntry(candidates_[c].first, candidates_[c].second, true);
+        members.push_back(candidates_[c].first);
+      }
+      chargeGroup(candidates_[a].first.second->seal, 1);
+    } else {
+      for (size_t c = a; c < b; ++c)
+        unsealedNext_.emplace_back(candidates_[c].first.first,
+                                   candidates_[c].first.second->stamp);
+    }
+    a = b;
+  }
+  unsealedNext_.insert(unsealedNext_.end(),
+                       unsealed_.begin() + std::ptrdiff_t(walked),
+                       unsealed_.end());
+  unsealed_.swap(unsealedNext_);
+}
+
+void PinStartStore::sealEntry(const Member& m,
+                              const pinlp::PinSnapshotPart& part,
+                              bool shared) {
+  Seal& seal = m.second->seal;
+  seal.cp = part.checkpoint;
+  seal.ownBytes = part.ownBytes;
+  seal.checkpointBytes = part.checkpointBytes;
+  seal.epoch = part.epoch;
+  seal.table = part.lp->tableId();
+  seal.shared = shared;
+  chargeEntry(seal, 1);
+  if (seal.table) {
+    // The table handle the sums count (a copy, kept while a group
+    // reaches the table).
+    auto tb = sealedTables_.find(seal.table);
+    if (tb == sealedTables_.end())
+      sealedTables_.emplace(seal.table, SealedTable{*part.lp, 0, 0});
+  }
+}
+
+void PinStartStore::chargeEntry(const Seal& seal, int sign) {
+  SealedSums& sums = seal.epoch ? sealedHeavy_ : sealedLean_;
+  sums.entries += sign;
+  sums.ownBytes += sign > 0 ? seal.ownBytes : size_t(0) - seal.ownBytes;
+}
+
+void PinStartStore::chargeGroup(const Seal& seal, int sign) {
+  SealedSums& sums = seal.epoch ? sealedHeavy_ : sealedLean_;
+  sums.groups += sign;
+  sums.checkpointBytes +=
+      sign > 0 ? seal.checkpointBytes : size_t(0) - seal.checkpointBytes;
+  if (seal.epoch) {
+    int32_t& refs = sealedEpochs_[seal.epoch];
+    refs += sign;
+    if (!refs) sealedEpochs_.erase(seal.epoch);
+  }
+  if (seal.table) {
+    auto tb = sealedTables_.find(seal.table);
+    assert(tb != sealedTables_.end());
+    (seal.epoch ? tb->second.heavy : tb->second.lean) += sign;
+    if (!tb->second.lean && !tb->second.heavy) sealedTables_.erase(tb);
+  }
+}
+
+void PinStartStore::unsealGroup(const Member& m) {
+  Kept& k = *m.second;
+  if (!k.seal.cp) return;
+  const Seal group = k.seal;
+  if (!group.shared) {
+    k.seal.cp = nullptr;
+    unsealed_.emplace_back(m.first, k.stamp);
+  } else {
+    auto g = groups_.find(group.cp);
+    assert(g != groups_.end());
+    for (const Member& o : g->second) {
+      chargeEntry(o.second->seal, -1);
+      o.second->seal.cp = nullptr;
+      unsealed_.emplace_back(o.first, o.second->stamp);
+    }
+    groups_.erase(g);
+  }
+  if (!group.shared) chargeEntry(group, -1);
+  chargeGroup(group, -1);
+}
+
+void PinStartStore::dropSealed(Kept& k) {
+  if (!k.seal.cp) return;
+  chargeEntry(k.seal, -1);
+  if (!k.seal.shared) {
+    chargeGroup(k.seal, -1);
+    k.seal.cp = nullptr;
+    return;
+  }
+  auto g = groups_.find(k.seal.cp);
+  assert(g != groups_.end());
+  std::vector<Member>& members = g->second;
+  for (size_t i = 0; i < members.size(); ++i)
+    if (members[i].second == &k) {
+      members[i] = members.back();
+      members.pop_back();
+      break;
+    }
+  if (members.empty()) {
+    chargeGroup(k.seal, -1);
+    groups_.erase(g);
+  }
+  k.seal.cp = nullptr;
+}
+
+void PinStartStore::unsealAll() {
+  for (auto& kv : kept_)
+    if (kv.second.seal.cp) unsealGroup(Member(kv.first, &kv.second));
 }
 
 void PinStartStore::memCheck(bool force) {
