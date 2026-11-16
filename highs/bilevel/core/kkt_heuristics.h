@@ -606,11 +606,15 @@ namespace highs::bilevel
       // lowers it to its own best on return.  Runs on the persistent
       // instance and owns the manager side effects (heur_spent_ charge,
       // heuristics-table row, the node-run penalty padm_penalty0_).
+      // The main run records the instance's warm state after its first ADM
+      // iteration; the alternate-seed run (`alt_seed`) starts from that
+      // record, never from the main run's end state.
       HeurCandidate
       padm_run_root(const HighsCallbackOutput* data_out, Real& pass_best,
                     Real min_cap = Real(0),
                     const char* tag = "[padm-root]",
-                    const char* row = "padm-root");
+                    const char* row = "padm-root",
+                    bool alt_seed = false);
 
       // What a PADM instance build reads off the KKT model: the certified
       // integer columns (apply_padm_integrality) and, under
@@ -681,6 +685,7 @@ namespace highs::bilevel
         const std::atomic<bool>* stop = nullptr;  // rescue rebuild stop flag
         bool quiet = false;                 // PADM progress lines off
         bool clamp_every = false;           // Options::clamp_every_solve
+        bool record_warm = false;           // Options::record_warm_state
         std::string dbg = "padm-root-dbg";  // HBS_PADM_DEBUG line prefix
       };
       struct PadmRunResult
@@ -947,9 +952,9 @@ namespace highs::bilevel
       // check and PADM.
       void run_dvs_lane();
       // One root PADM run from `seed`.  Two seeds, one method, as
-      // run_greedy.
+      // run_greedy; `alt_seed` marks the alternate-seed run (padm_run_root).
       void run_padm(const HighsCallbackOutput* seed, const char* tag,
-                    const char* row);
+                    const char* row, bool alt_seed = false);
       // The alternate-seed re-run of the two SEED-DEPENDENT producers,
       // on the primary pass's starting pool state.
       void run_alt_seed_pass();

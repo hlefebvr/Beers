@@ -110,6 +110,10 @@ namespace highs::bilevel
       /// 1st block cannot be tick-clamped (PadmReformulation::solve_1st)
       /// and keeps its wall time limit, so it is not bounded by it.
       bool          clamp_every_solve()            const { return clamp_every_solve_; }
+      /// Record the instance's warm state after the run's first ADM
+      /// iteration (PadmReformulation::save_warm_state), for a later run on
+      /// the same instance that must not depend on how this one ended.
+      bool          record_warm_state()            const { return record_warm_state_; }
       /// Multiplier on the remaining budget that clamp_every_solve() grants
       /// each block solve: a solve is interrupted once it has spent
       /// clamp_factor() x (tick_limit() minus the ticks used at its start).
@@ -199,6 +203,8 @@ namespace highs::bilevel
 
       Options& clamp_every_solve(bool v)
       { clamp_every_solve_ = v; return *this; }
+      Options& record_warm_state(bool v)
+      { record_warm_state_ = v; return *this; }
 
       /// See clamp_factor(); values below 1 are treated as 1.
       Options& clamp_factor(double v)
@@ -231,6 +237,7 @@ namespace highs::bilevel
 	compute_hpr_bound_            = true;
 	quiet_                        = false;
 	clamp_every_solve_            = false;
+	record_warm_state_            = false;
 	clamp_factor_                 = 1.0;
       } // reset_impl
 
@@ -297,6 +304,9 @@ namespace highs::bilevel
 
       /// Remaining-budget multiplier of that clamp (see clamp_factor()).
       double clamp_factor_;
+
+      /// See record_warm_state().
+      bool record_warm_state_;
 
     }; // class Options
 

@@ -1300,7 +1300,8 @@ namespace highs::bilevel
 
       void
       RootHeuristicPass::run_padm(const HighsCallbackOutput* seed,
-                                  const char* tag, const char* row)
+                                  const char* tag, const char* row,
+                                  bool alt_seed)
       {
         // The polish runs between greedy and here and can set
         // stopped_at_bound_ (its point may attain the root bound), so the
@@ -1315,7 +1316,7 @@ namespace highs::bilevel
         // spent the pool, but a run floored at 1 s is not an attempt.
         const bool had_point = have_point();
         HeurCandidate pc = h_.padm_run_root(
-          seed, padm_pass_best_, padm_min_cap(), tag, row);
+          seed, padm_pass_best_, padm_min_cap(), tag, row, alt_seed);
         padm_charge_nopoint(pc, had_point);
         cands_.push_back(std::move(pc));
       }
@@ -1484,7 +1485,7 @@ namespace highs::bilevel
             // first and drawn the pool down).
             run_greedy(&alt, "[greedy-alt]", "greedy-alt",
                        "[round-cand-alt]");
-            run_padm(&alt, "[padm-alt]", "padm-alt");
+            run_padm(&alt, "[padm-alt]", "padm-alt", true);
             m_.have_greedy_seed_  = save_have;
             m_.greedy_seed_obj_   = save_obj;
             m_.greedy_seed_xy_    = std::move(save_xy);
@@ -2458,7 +2459,8 @@ namespace highs::bilevel
       KktHeuristics::padm_run_root(const HighsCallbackOutput* data_out,
                     Real& pass_best, Real min_cap,
                     const char* tag,
-                    const char* row)
+                    const char* row,
+                    bool alt_seed)
       {
         HeuristicManager::HeurRunning live_mark(r_.heur_, "PADM");
         HeurCandidate cand;
@@ -2548,6 +2550,25 @@ namespace highs::bilevel
             r_.heur_.padm_problem_->add_or_update_objective_cut(greedy_cut_rhs);
             pass_best = std::min(pass_best, r_.heur_.greedy_seed_obj_);
           }
+        // PADM (alt) runs on the same persistent instance, which carries both
+        // blocks' bases.  Inheriting the main run's END state coupled the
+        // alternate seed to however the main run finished (R134: changing
+        // the main run's stall tail moved OR30x250-0.25_9's alt point on 3
+        // of 5 seeds).  The main run records its state after its first ADM
+        // iteration, and the alternate seed starts from that record: a fixed,
+        // deterministic point that nothing later in the main run reads into.
+        // Without a record (the main run did not complete an iteration) the
+        // instance keeps its own bases, as before.  The objective cut row
+        // and its rhs stay as the main run left them: the rhs moves only
+        // when a point is found.  (docs/heuristics.md, "PADM (alt) warm
+        // start")
+        if (alt_seed)
+          r_.heur_.padm_problem_->restore_warm_state();
+        else
+          {
+            r_.heur_.padm_problem_->drop_warm_state();
+            spec.record_warm = true;
+          }
         const bool seed_primal = r_.heur_.padm_opts_.seed_primal;
         spec.seed = seeded ? &r_.heur_.greedy_seed_xy_
                            : (seed_primal ? &root_primals : &root_duals);
@@ -2604,7 +2625,8 @@ namespace highs::bilevel
         };
         PadmSolver::Options padm_options =
           padm_root_options(spec.time_cap, spec.wall_cap, spec.penalty0);
-        padm_options.quiet(spec.quiet).clamp_every_solve(spec.clamp_every);
+        padm_options.quiet(spec.quiet).clamp_every_solve(spec.clamp_every)
+          .record_warm_state(spec.record_warm);
         const auto padm_attempt = [&](PadmSolver& p) {
           p.set_external_incumbent(pass_best);
           if (spec.seed_first)

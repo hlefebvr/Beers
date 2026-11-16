@@ -177,6 +177,8 @@ PadmHeuristic::resume(const Options& options)
 	    // increase iteration counter
 	    ++iteration_;
 	    ++inner_iteration_;
+	    if (options.record_warm_state() && iteration_ == Count(1))
+	      problem_.save_warm_state();
 
 	    // log this iteration
 	    solution_time_ = std::chrono::steady_clock::now() - time_resume_;

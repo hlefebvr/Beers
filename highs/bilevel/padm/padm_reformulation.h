@@ -432,6 +432,25 @@ namespace highs::bilevel
        *  which must not write the process-global std::cout.
        */
       void set_quiet(bool quiet) { quiet_ = quiet; }
+
+      /**
+       *  @brief  Record both blocks' current bases (and the MIP start of a
+       *          MIP 1st block) as this instance's warm state.
+       *
+       *  The instance is persistent, so a run on it otherwise starts from
+       *  whatever basis the previous run ended on.  restore_warm_state()
+       *  reinstalls the record instead: the alternate-seed root PADM run
+       *  starts from the main run's state after its first ADM iteration,
+       *  independent of how the main run ended (docs/heuristics.md,
+       *  "PADM (alt) warm start").
+       */
+      void save_warm_state();
+      /// Reinstall the recorded warm state.  Rows appended since the record
+      /// (the objective cut) enter basic.  False, with the instance's own
+      /// basis left in place, when nothing is recorded or the solver
+      /// rejects the basis.
+      bool restore_warm_state();
+      void drop_warm_state() { warm_state_ = WarmState(); }
       bool stop_requested() const
       { return stop_flag_ && stop_flag_->load(std::memory_order_relaxed); }
 
@@ -526,6 +545,13 @@ namespace highs::bilevel
       };
       TraceStart trace_start_;
       bool quiet_ = false;           //< see set_quiet
+      struct WarmState
+      {
+        bool set = false;
+        HighsBasis basis_1st, basis_2nd;
+        RealVector mip_start_1st;
+      };
+      WarmState warm_state_;         //< see save_warm_state
       //@}
 
       /** @name  Scalar algorithmic data. */

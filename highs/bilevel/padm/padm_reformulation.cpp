@@ -635,6 +635,35 @@ PadmReformulation::update_2nd()
       }
 
 void
+PadmReformulation::save_warm_state()
+      {
+	warm_state_.set = true;
+	warm_state_.basis_1st = model_1st_.getBasis();
+	warm_state_.basis_2nd = model_2nd_.getBasis();
+	warm_state_.mip_start_1st = mip_start_1st_;
+      }
+
+bool
+PadmReformulation::restore_warm_state()
+      {
+	if (!warm_state_.set) return false;
+	// a block that had no basis at the record keeps its own: recorded
+	// after a full ADM iteration, both blocks have one
+	const auto install = [](Highs& m, HighsBasis b) {
+	  const HighsInt nrow = m.getNumRow();
+	  if (!b.valid || HighsInt(b.col_status.size()) != m.getNumCol()
+	      || HighsInt(b.row_status.size()) > nrow)
+	    return false;
+	  b.row_status.resize(nrow, HighsBasisStatus::kBasic);
+	  return m.setBasis(b) == HighsStatus::kOk;
+	};
+	bool ok = install(model_1st_, warm_state_.basis_1st);
+	ok = install(model_2nd_, warm_state_.basis_2nd) && ok;
+	if (mip_1st_) mip_start_1st_ = warm_state_.mip_start_1st;
+	return ok;
+      }
+
+void
 PadmReformulation::use_primal_simplex()
       {
 	::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
