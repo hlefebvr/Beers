@@ -20,7 +20,8 @@ docs/determinism.md) and on the final tree.
 
 Mode `measure`: every PADM LP block solve (root and node, HBS_PADM_SUBSOLVE_TRACE)
 is charged ONE measure, update + build/64 + 0.25 x scan entries (PRICE,
-CHUZC and CHUZR work, HEkk::cumulativeScanWork), by the clamp callback and
+CHUZC and CHUZR work, HEkk::cumulativeScanWork) + 26 x presolve units +
+0.73 x postsolve units (R139), by the clamp callback and
 by synthetic_ticks() alike: build and scan work are never dropped, nothing
 is counted twice, the callback's last reading is at most the post-solve
 charge, synthetic_ticks() grows by exactly the charged work, and the
@@ -68,6 +69,10 @@ SAFETY_FACTOR = 5.0
 SLACK = 1.05
 # policy ticks per scan entry (kPolicyTicksPerScanEntry, padm_reformulation.cpp)
 SCAN_WEIGHT = 0.25
+# policy ticks per LP presolve / postsolve unit (kPolicyTicksPerPresolveWork,
+# kPolicyTicksPerPostsolveWork, padm_reformulation.cpp; R139)
+PRESOLVE_WEIGHT = 26.0
+POSTSOLVE_WEIGHT = 0.73
 
 solver = instance = None
 
@@ -127,6 +132,12 @@ def clamp_step(s):
             + SCAN_WEIGHT * 2 * (s['nz'] + s['m'] + s['n']))
 
 
+def presolve_step(subs):
+    # the largest LP presolve + postsolve charge of one block solve
+    return max([PRESOLVE_WEIGHT * s['presolve'] + POSTSOLVE_WEIGHT * s['postsolve']
+                for s in subs] + [0.0])
+
+
 def close(a, b, rel=1e-9, abs_=1e-6):
     return abs(a - b) <= max(abs_, rel * max(abs(a), abs(b)))
 
@@ -138,8 +149,10 @@ def check_measure(subs, label, per_solve_iterations=False):
     per_inst_its = {}
     for s in subs:
         factor = s['update'] + s['build']
-        charged = factor + SCAN_WEIGHT * s['scan']
-        assert close(s['work'], charged), (label, 'work is not factor + scan work', s)
+        charged = (factor + SCAN_WEIGHT * s['scan']
+                   + PRESOLVE_WEIGHT * s['presolve']
+                   + POSTSOLVE_WEIGHT * s['postsolve'])
+        assert close(s['work'], charged), (label, 'work is not factor + scan + presolve + postsolve work', s)
         if s['cb_it'] >= 0:
             # the callback's last reading is this solve's measure, at most
             # one iteration (or the final refactorization) short
@@ -192,7 +205,10 @@ def measure_mode():
 
 
 def factor(s):
-    return s['update'] + s['build']
+    # everything but the scan term: factor work plus the LP presolve and
+    # postsolve (R139)
+    return (s['update'] + s['build'] + PRESOLVE_WEIGHT * s['presolve']
+            + POSTSOLVE_WEIGHT * s['postsolve'])
 
 
 def scan_mode():
@@ -264,8 +280,12 @@ def root_runs(env):
     runs = [dict(iters=int(i), exit=ex, limit=lim, used=float(u), budget=float(b),
                  factor=float(c)) for i, ex, lim, u, b, c in ROOT_RE.findall(log)]
     assert runs, ('no root PADM run', log)
-    # the largest single block-solve step, for the overshoot bound
-    step = max(clamp_step(s) for s in subs if s['it'] > 0)
+    # the largest single block-solve step, for the overshoot bound; a
+    # block's LP presolve stops at its next limit check past the clamp, but
+    # its fixed part (one sweep of the matrix, 4 per row and column) is
+    # booked whole, so a presolving solve's presolve counts as one step
+    step = max([clamp_step(s) for s in subs if s['it'] > 0] +
+               [presolve_step(subs)])
     for r in runs:
         assert r['factor'] == 1.0 and r['budget'] > 0, ('root run not clamped', r)
         assert r['used'] <= r['budget'] + step, ('root run over budget', r, step)
@@ -293,21 +313,27 @@ def budget_mode():
     # With an incumbent (the default root heuristics find one): 1x the budget.
     trace = {'HBS_PADM_SUBSOLVE_TRACE': '1'}
     with_inc, log = solve(dict(trace, HBS_TICKS_PER_SEC='1000000'), [], 200)
-    check_measure(subsolves(log), 'budget, incumbent')
+    subs = subsolves(log)
+    check_measure(subs, 'budget, incumbent')
+    # a block's LP presolve is booked whole past the clamp up to its next
+    # limit check (its fixed sweep at least): one presolve of slack (R139)
+    pre = presolve_step(subs)
     for r in with_inc:
         assert r['inc'] and r['budget'] > 0, with_inc
-        assert r['used'] <= SLACK * r['budget'], ('incumbent run over budget', r)
+        assert r['used'] <= SLACK * r['budget'] + pre, ('incumbent run over budget', r, pre)
         assert r['factor'] == 1.0, with_inc
     # Without one: only the 5x safety clamp.
     no_inc, log = solve(dict(NO_INC_ENV, HBS_TICKS_PER_SEC='1000000', **trace),
                         NO_INC_ARGS, 200)
-    check_measure(subsolves(log), 'budget, no incumbent')
+    subs = subsolves(log)
+    check_measure(subs, 'budget, no incumbent')
+    pre = presolve_step(subs)
     first = [r for r in no_inc if not r['inc']]
     assert first, ('no node-PADM run without an incumbent', no_inc)
     for r in first:
         assert r['budget'] > 0, no_inc
-        assert r['used'] <= SLACK * SAFETY_FACTOR * r['budget'], \
-            ('no-incumbent run over the safety clamp', r)
+        assert r['used'] <= SLACK * SAFETY_FACTOR * r['budget'] + pre, \
+            ('no-incumbent run over the safety clamp', r, pre)
         assert r['factor'] == SAFETY_FACTOR, no_inc
     print('node PADM within budget: incumbent', with_inc, 'no incumbent', first)
 
