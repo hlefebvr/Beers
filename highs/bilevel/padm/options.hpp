@@ -90,7 +90,7 @@ namespace highs::bilevel
       Count         min_unimproved_obj_iteration() const { return min_unimproved_obj_iteration_; }
       bool          objective_cut()                const { return objective_cut_; }
       Real          objective_cut_rel_eps()        const { return objective_cut_rel_eps_; }
-      Count         stalled_penalty_jump()         const { return stalled_penalty_jump_; }
+      Count         stalled_penalty_stop()         const { return stalled_penalty_stop_; }
       bool          compute_hpr_bound()            const { return compute_hpr_bound_; }
       /// Suppress the run's std::cout progress lines.  The root heuristics
       /// normally swallow them through a CoutSilencer on the calling
@@ -191,8 +191,8 @@ namespace highs::bilevel
       Options& objective_cut_rel_eps(const Real& objective_cut_rel_eps)
       { objective_cut_rel_eps_ = objective_cut_rel_eps; return *this; }
 
-      Options& stalled_penalty_jump(const IntValue& stalled_penalty_jump)
-      { stalled_penalty_jump_ = stalled_penalty_jump; return *this; }
+      Options& stalled_penalty_stop(const IntValue& stalled_penalty_stop)
+      { stalled_penalty_stop_ = stalled_penalty_stop; return *this; }
 
       Options& compute_hpr_bound(bool compute_hpr_bound)
       { compute_hpr_bound_ = compute_hpr_bound; return *this; }
@@ -233,7 +233,7 @@ namespace highs::bilevel
 	min_unimproved_obj_iteration_ = IntValue(max_iteration_);
 	objective_cut_                = false;
 	objective_cut_rel_eps_        = Real(1e-2);
-	stalled_penalty_jump_         = IntValue(3);
+	stalled_penalty_stop_         = IntValue(3);
 	compute_hpr_bound_            = true;
 	quiet_                        = false;
 	clamp_every_solve_            = false;
@@ -286,11 +286,9 @@ namespace highs::bilevel
       /// cu^T x + du^T y <= best_ub - eps * max(1, |best_ub|)
       Real objective_cut_rel_eps_;
 
-      /// After this many consecutive penalty updates with unchanged iterates,
-      /// jump the penalty parameter straight to its maximum (one confirmation
-      /// phase, then termination); a run without a point of its own stops
-      /// instead (PadmHeuristic::stalled_out). 0 disables both.
-      Count stalled_penalty_jump_;
+      /// After this many consecutive penalty updates with unchanged iterates
+      /// the run stops (PadmHeuristic::stalled_out). 0 disables the stop.
+      Count stalled_penalty_stop_;
 
       /// Solve the HPR once for a valid lower bound before the ADM loop.
       /// Disable when a branch-and-bound host provides the bounding.

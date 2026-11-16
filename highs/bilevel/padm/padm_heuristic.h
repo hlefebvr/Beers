@@ -121,9 +121,9 @@ namespace highs::bilevel
       Real          best_upper_bound()          const { return best_upper_bound_; }
       Real          penalty_parameter()         const { return penalty_parameter_; }
       Count         penalty_updates()           const { return penalty_updates_; }
-      /// The iterate ignored Options::stalled_penalty_jump() consecutive
-      /// penalty updates while the run held no point; the terminator ends
-      /// the run as MAX_PENALTY_PARAM_REACHED.
+      /// The iterate ignored Options::stalled_penalty_stop() consecutive
+      /// penalty updates; the terminator ends the run as
+      /// MAX_PENALTY_PARAM_REACHED.
       bool          stalled_out()               const { return stalled_out_; }
       TimePoint    time_resume()               const { return time_resume_; }
       /// Deterministic work consumed since resume() -- the tick analogue
@@ -293,14 +293,12 @@ namespace highs::bilevel
        *  @brief  Update the penalty parameter.
        *
        *  If the iterate has not responded to several consecutive penalty
-       *  updates, jump the penalty parameter straight to its maximum: the loop
-       *  then runs one confirmation phase at the maximum and terminates
-       *  instead of ramping through the remaining doublings.  A run that
-       *  holds no point of its own stops at the stall instead
-       *  (stalled_out()): its confirmation phase never found one, and on
-       *  costs scaled by the maximum penalty its 1st-block re-solve can
-       *  stall for the whole budget (docs/heuristics.md, "PADM penalty
-       *  stall").
+       *  updates, the run stops (stalled_out()) instead of ramping through
+       *  the remaining doublings.  It used to jump to the maximum penalty
+       *  and run one confirmation phase there: that phase never found a
+       *  point, and on costs scaled by the maximum penalty its 1st-block
+       *  re-solve can stall for the whole budget (docs/heuristics.md,
+       *  "PADM penalty stall").
        */
       void
       update_penalty_parameter(const Options& options);
