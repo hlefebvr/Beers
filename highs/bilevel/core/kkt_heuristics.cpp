@@ -2241,7 +2241,18 @@ namespace highs::bilevel
         // in order to shorten the lane that cannot, and leaves the shipped
         // value one sample point from the cliff.  The producer gate removes
         // the futile work instead, so the cap no longer has to.
-        Real cap = Real(5);
+        //
+        // The 5 s are effort seconds of the clock the cap was sized on.
+        // Since R136 the polish LP (presolve off) also books its PRICE /
+        // CHUZC / CHUZR scans, so the same solve books more work: honest /
+        // old = 1.086, the median over the 189 root polish runs of R137's
+        // root census (326 cells, p10 1.038, p90 1.150).  The cap keeps its
+        // allowance at that one measured ratio.  At 5 x 1 the scan term cut
+        // air04_0_100's polish 5 of 5 seeds (old work 4.66-4.98 of 5.0) and
+        // its root incumbent with it (docs/determinism.md, "Size effort
+        // budgets from deterministic quantities only").
+        constexpr Real kPolishScanRatio = Real(1.086);
+        Real cap = Real(5) * kPolishScanRatio;
         if (const char* s = std::getenv("HBS_ROUND_SECS"))
           cap = Real(std::atof(s));
         cap = r_.heur_.heur_budget(cap, Real(1), data_out);
