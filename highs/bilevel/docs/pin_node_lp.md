@@ -814,6 +814,11 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
   (R36). A wall-fitted model lost at seed-panel scale (R36, removed).
   Requests with a finite work limit or deadline stay native: the engine's
   work unit is not the native tick.
+- The node route's clock is the synthetic ticks plus this charge only. The
+  auxiliary-LP terms (scans, presolve, postsolve; `setAuxiliaryWork`, R136,
+  determinism.md "Auxiliary-LP clock") are set by `make_aux_lp` on the
+  bilevel heuristics' LPs and are off on the node-LP backend and the
+  λ-cleanup lane's instance.
 - Wall time including initialisation, fallback and checkpoints is the
   performance criterion.
 
