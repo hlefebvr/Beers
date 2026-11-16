@@ -119,8 +119,10 @@ namespace highs::bilevel
        *  counts accumulated per simplex kernel call and refactorization, and
        *  the interrupt is evaluated in HEkk::bailout() once per iteration,
        *  so this stop is exactly reproducible.  A solve's work is
-       *  padm_work (update + build / 64 + scan entries x 0.25), the same
-       *  measure synthetic_ticks() books.  The resulting kInterrupt maps to
+       *  padm_work (update + build / 64 + scan entries x 0.25 + presolve
+       *  units x 26 + postsolve units x 0.73), the same measure
+       *  synthetic_ticks() books; the clamp also stops the block's LP
+       *  presolve at the clamp.  The resulting kInterrupt maps to
        *  TIME_LIMIT in hgs_status.
        */
       void
@@ -367,8 +369,9 @@ namespace highs::bilevel
       /**
        *  @brief  Cumulative deterministic simplex work across both ADM
        *          subproblem solvers: update ticks plus INVERT work (build
-       *          ticks) plus PRICE/CHUZC/CHUZR work (scan entries), both
-       *          converted -- see padm_work in the .cpp.  The tick clamp
+       *          ticks) plus PRICE/CHUZC/CHUZR work (scan entries) plus
+       *          LP presolve and postsolve work, all converted -- see
+       *          padm_work in the .cpp.  The tick clamp
        *          (arm_tick_clamp) measures the same quantity.
        *
        *  Used instead of the wall clock to bound a PADM run when

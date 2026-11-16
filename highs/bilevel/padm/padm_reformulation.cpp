@@ -52,12 +52,27 @@ constexpr double kBuildTicksPerPolicyTick = 64.0;
 // (measurement: docs/determinism.md)
 constexpr double kPolicyTicksPerScanEntry = 0.25;
 
+// Policy ticks per LP presolve / postsolve unit (Highs::cumulativePresolveWork,
+// cumulativePostsolveWork; the units R136 defined for the auxiliary LPs).  A
+// block's cold first solve presolves, and the factor and scan terms book
+// none of it: nw04-0.100000's 1st block (37 x 87482) spends 0.46 s of its
+// 0.96 s in presolve, square47_0_100's 2nd block 3.3 s of 7.3 s.  Timing the
+// 68 presolving PADM block solves of the R139 census (metalgearray, seed 0,
+// 32 cells): 126 ns per presolve unit (p10 85, p90 226), 3.5 ns per
+// postsolve unit (48 solves; p10 2.6, p90 5.4), i.e. 26 and 0.73 policy
+// ticks at det_ticks_per_sec() = 2.1e8, the rate the scan term is priced at.
+// (measurement: docs/determinism.md)
+constexpr double kPolicyTicksPerPresolveWork = 26.0;
+constexpr double kPolicyTicksPerPostsolveWork = 0.73;
+
 double
 padm_work(const Highs& m)
 {
   return m.cumulativeSyntheticTick()
     + m.cumulativeBuildSyntheticTick() / kBuildTicksPerPolicyTick
-    + m.cumulativeScanWork() * kPolicyTicksPerScanEntry;
+    + m.cumulativeScanWork() * kPolicyTicksPerScanEntry
+    + m.cumulativePresolveWork() * kPolicyTicksPerPresolveWork
+    + m.cumulativePostsolveWork() * kPolicyTicksPerPostsolveWork;
 }
 } // namespace
 
@@ -170,6 +185,10 @@ PadmReformulation::arm_tick_clamp(Highs& m, double tick_clamp)
 	// the last callback's iterations and work, for the trace line only
 	ClampObservation* seen = padm_subsolve_trace() ? &clamp_seen_ : nullptr;
 	clamp_seen_ = ClampObservation();
+	// The presolve is counted work, so the clamp bounds it too (it runs
+	// before the first callback): the whole clamp, in presolve units.
+	if (tick_clamp > 0.0)
+	  m.setPresolveWorkLimit(tick_clamp / kPolicyTicksPerPresolveWork);
 	m.setCallback(
 	  [mp, stop_tick, ticks0, flag, seen](int, const std::string&,
 				const HighsCallbackOutput* data_out,
@@ -232,6 +251,7 @@ PadmReformulation::disarm_tick_clamp(Highs& m)
 	// stop only; the (inert) callback stays installed so repeated
 	// arm/disarm cycles are cheap and never leave a dangling activation
 	m.stopCallback(kCallbackSimplexInterrupt);
+	m.setPresolveWorkLimit(kHighsInf);
       }
 
 MIPSolverExitCode
