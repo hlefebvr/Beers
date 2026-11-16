@@ -57,7 +57,14 @@ namespace highs::bilevel
       // (cold, time-capped start LPs are under-predicted) -- the ~3x
       // tolerance det_effort.hpp documents for ticks alone.  So on this
       // machine an effort second is ~ a wall second, as the caps were tuned.
-      const double kTick = 0.26;
+      // kTick was 0.26 against the synthetic ticks.  Since R136 the LP
+      // effort also carries the PRICE / CHUZC / CHUZR scans, which the
+      // per-solve and per-iteration terms had absorbed: over the 191 root
+      // DVS calls of the R139 census the honest booking ran a median 1.108x
+      // the tick-only one (p10 1.033, p90 1.150).  0.23 centres it back:
+      // all-call median honest / old 1.00 at 0.227, and on the calls over
+      // 50 ms the old median booked work per wall second (0.921) at 0.231.
+      const double kTick = 0.23;
       const double kSolve = 0.85;
       const double kIterRow = 0.2;
       const double kFtran = 0.65;
