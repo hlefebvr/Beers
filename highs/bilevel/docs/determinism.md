@@ -321,6 +321,11 @@ A DVS call whose work model underestimates its LPs by more than
 `DVS (no point)` 150.05 s on neos-5049753-cuanza_50_50, i.e. exactly
 5 x 30 + 0.05), and is load-dependent there by construction.
 
+The owner decided on 2026-11-16 (R133, re-measured under the honest clock
+in R136) to keep the root Completion uncapped as the documented exception
+to the pool: a pool clamp bounds it but costs square47, jarama and
+supportcase12 their only incumbent on every seed.
+
 Work an auxiliary LP's backend does not count runs outside every tick
 clamp. Until R136 the HiGHS backend's effort was HEkk's synthetic ticks
 only: on square47_0_100 the root greedy completion is one follower LP that
