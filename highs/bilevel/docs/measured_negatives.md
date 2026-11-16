@@ -21,6 +21,41 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Pools on the honest auxiliary-LP clock: what R137 measured and did not ship (2026-11-16)
+
+Report: `R137-pools-honest-clock.md`. Shipped: the polish cap rescaled by
+the polish's own median honest / old ratio, 5 x 1.086 (heuristics.md, "The
+polish cap on the honest clock"). Measured and left:
+
+- *One global factor on the auxiliary pools* (root chain pool, polish cap,
+  node PADM pool). The factor the brief named, the median honest / old
+  ratio over the root census runs whose auxiliary LPs presolve, is 8.1: it
+  is the uncapped greedy completion's presolve (0 ticks before R136), not
+  a pool's. Over every auxiliary run the median is 1.150, and that arm
+  (P2, 17 cells x seeds 0-4) recovers air04_0_100 on 5 of 5 seeds with no
+  incumbent worse, but it over-restores: the polish gets 15 % where its
+  own LPs lost 8.6 %, so nw04-0.1's polish now runs to an unused 38489 on
+  5 of 5 seeds (PADM's 18934 is the root point; root heuristics 15.0 ->
+  17.0 s), and the root chain and node pools move although the clock
+  moved none of their decisions (0 of 326 root census cells; node PADM is
+  charged in PADM's own measure). Rejected.
+- *Pricing instead of pools.* The presolve units on the air LPs are not
+  mis-priced: 104-233 ns per unit (air03 / air04 / air05 completions)
+  against the 113.5 ns median of 53 auxiliary presolves (p10 63, p90 206).
+  The term that cut the polishes is the scan term (the polish never
+  presolves), and on the polish LPs the ticks already run 4.1e8 per wall
+  second, above the 3.6e8 median the scans are priced at.
+- *What the campaign `b840ff0ce` attributed to R136 but is not.* air05-0.5
+  (node PADM runs 2 -> 1, final 27965 -> 28009) and air03-0.1 (node PADM
+  run 13 385324 -> 385334, final 383375 -> 384670): pre-R136 vs R136 on
+  the same tip, seeds 0-4, node PADM runs, their work and every incumbent
+  are identical (10 of 10 runs). Node PADM's block LPs are raw `Highs`
+  outside the auxiliary clock. The moves are R134's stall stop: `817a93496`
+  (before R134 / R135) vs the pre-R136 tip, seeds 0-1, reproduces both
+  campaign results on seed 0, and the first node PADM run that differs
+  closes 11 ADM iterations instead of 13 (air05) and 13 instead of 15
+  (air03) with the same budget.
+
 ### Auxiliary-LP clock: what R136 measured and did not ship (2026-11-16)
 
 Report: `R136-auxiliary-clock.md`. The shipped part (presolve, postsolve

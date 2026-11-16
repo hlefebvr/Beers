@@ -1054,6 +1054,37 @@ Expect `round-cand`'s `found` count to RISE in attribution without `survived`
 moving much. That is not the lane improving; it is the lane finally being
 measured against its real input.
 
+## The polish cap on the honest clock (2026-11-16, R137)
+
+The polish cap is 5 effort seconds of the clock it was sized on, now
+5 x 1.086 (`kPolishScanRatio` in `polish_candidate`). Since R136 the
+polish LP (presolve off) books its PRICE / CHUZC / CHUZR scans too, so the
+same solve books more work. 1.086 is the polish's median honest / old
+ratio over 189 root polish runs (R137 root census, 326 campaign cells,
+seed 0; p10 1.038, p90 1.150).
+
+Why it moved: air04_0_100's polish needed 4.66-4.98 old-measure work-s of
+its 5; with the scans (x1.080-1.084 on that LP) it stopped at 5.0 on 5 of
+5 seeds and lost the root incumbent (56628-56643 -> none), and with it the
+time-limit incumbent (gap 1.42-1.95 % -> 2.07-5.95 %). irp_0_100 lost its
+polish row too (no effect on its incumbent, PADM's point is better). The
+polish LP books 4.85e8 ticks per wall second (median, 19 runs over 0.2 s),
+so the 5 work-s cap is 1.7-2.5 s of wall on these LPs.
+
+With 5 x 1.086 (R137, `-t 300`, seeds 0-4; P2 17 cells with the factor
+as a screen knob, P3 the shipped build on 10 of them): air04's polish and
+root incumbent are back on seeds 1-4 (gap 1.42-1.95 % again); seed 0 needs
+5.447 honest work-s and still stops, 13 iterations short. No incumbent at
+the root or the limit is worse on any run; the control trees are identical
+(35 of 35, B&B 1.005, layout) and no polish runs longer than 2.1 s of wall
+outside the three cells whose polish already ran 4.4-14.3 s at its cap
+before (jarama, supportcase12, square41: 4.5-15.3 s now, the 8.6 % more
+work it is allowed). The other pools keep
+their constants: the root chain pool decided no root differently on any of
+the 326 cells, and node PADM is charged in PADM's own measure, which the
+auxiliary-LP clock does not touch (determinism.md, "Size effort budgets
+from deterministic quantities only").
+
 ## Root-heuristic chain budget: soft, and checked BETWEEN engines (2026-09-15) (from kkt_heuristics.cpp, RootHeuristicPass)
 
 The root heuristics run as one consecutive chain -- greedy's completion (one follower LP), the candidate polish, PADM -- and share ONE soft budget (`HBS_HEUR_POOL_FRAC`, 5% of the B&B limit, floored at 2 s). Three properties, in order of importance:

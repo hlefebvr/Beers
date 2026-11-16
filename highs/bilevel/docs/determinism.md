@@ -260,6 +260,30 @@ work):
 - the greedy completion's uncapped budget; `user_call_cap()`'s 0.05 default;
   the node-heuristic pools.
 
+A budget is sized against one clock. When the clock changes, a cap keeps
+its meaning only if it is rescaled by what the change does to the work it
+caps, measured once, as one constant: never per instance, never to rescue
+one cell. R137 did that for the auxiliary-LP clock (R136, "Auxiliary-LP
+clock" below). Census of the root heuristics, 326 campaign cells, seed 0,
+pre-R136 clock vs R136 (`R137-pools-honest-clock.md`):
+
+| what R136 adds | where it binds a decision | honest / old booked, median per run |
+|---|---|---|
+| scans on the polish LP (presolve off) | the polish cap: air04_0_100 and irp_0_100 cut at 5.0 work-s (old measure 4.61 / 4.64) | polish 1.086 (189 runs, p10 1.038, p90 1.150) |
+| presolve on the follower LP | nowhere: the completion is uncapped and the pool is read only between engines | completion 8.0 (171 runs) |
+| scans on DVS's LPs | bmilplib_360_3's DVS walk (DVS's own work model, see "Known remaining wall stops") | DVS 1.146 (190 runs) |
+
+So the polish cap is 5 x 1.086 effort seconds (`kPolishScanRatio`,
+`polish_candidate`), and nothing else moved: the root chain pool decided
+no root differently on any of the 326 cells, and node PADM is charged in
+PADM's own measure, which R136 did not touch (air05-0.5 and air03-0.1 node
+PADM runs identical on 10 of 10 paired runs). One global factor on all the
+pools (the median 1.150 over every auxiliary run, or 8.1 over the runs that
+presolve) was measured and rejected: it hands the polish more than it had
+before (nw04-0.1's polish now runs to an unused 38489 on 5 of 5 seeds, root
+heuristics 15.0 -> 17.0 s) and moves pools whose decisions the clock never
+moved.
+
 ## Expected behaviour change of the det polish clamp (#27)
 
 A polish that runs into its cap now stops after cap x `HBS_TICKS_PER_SEC`
@@ -308,6 +332,16 @@ PADM's own block presolves (raw `Highs`, its R95 measure: 0.44 s of a
 0.93 s first block on nw04-0.1), and the per-iteration simplex overhead the
 ticks miss on some LPs (neos-5049753-cuanza's follower LP books 1.1e8 work
 units per wall second with the scan term, a third of the census median).
+
+DVS prices its LPs with its own fitted model (`dual_vertex_search.cpp`:
+0.26 x the LP's effort + per-solve size + iterations x rows + presolved
+size), fitted when the effort was ticks only. Since R136 the effort term
+also carries the scans (DVS's LPs never presolve), which the fit's
+per-solve and per-iteration terms already absorbed: DVS's LP effort rose
+by a median 1.146 over 190 root DVS runs (R137 census), and one root
+decision moved, bmilplib_360_3's DVS (root LP) walk (-157.7303572 ->
+-157.4535631, same final optimum). Left as is: the fit is per call, one
+run of 326 moved, and refitting it is DVS's own round.
 
 # Node-PADM work budget inside block solves (2026-10-19)
 
@@ -606,6 +640,11 @@ R136 panel P1, `-t 300 -j 1`, seeds 0-4, paired base `817a93496` vs fix,
   (wall per work-s 1.42-3.20 -> 1.11-1.99), nursesched-medium 1.46-1.76 ->
   0.69-0.76. jarama stays at 0.25-0.29 wall s per work-s: its follower LP's
   simplex ticks run 3.5x the policy rate, which this change does not touch.
-- No pool needed a new constant: the chain's stop rule only reads the pool
-  between engines, and on these cells the completion either has no
-  good-enough point or is the last engine that matters.
+- No pool needed a new constant on these cells: the chain's stop rule only
+  reads the pool between engines, and on these cells the completion either
+  has no good-enough point or is the last engine that matters.
+- R137 found the cap that did: the polish's. Over the 326 campaign cells the
+  scan term cut two root polishes at the 5 work-s cap (air04_0_100, its
+  root incumbent on 5 of 5 seeds; irp_0_100), so the cap is now 5 x 1.086,
+  the polish's median honest / old ratio ("Size effort budgets from
+  deterministic quantities only" above).
