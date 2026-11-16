@@ -29,7 +29,9 @@ numbers quoted here are the record.
   rounds R117, R119 and R121; the second batch R124 (eviction-gated cap),
   R125 (tick scale), R127 (absolute infeasibility rule) and R128 (probe
   work unit) follows, with the record commits of R122 and R126 (tip
-  `b625180db`). R107's restructured series (tip `165d0df4d`) is
+  `b625180db`); then R130 (tick floor deleted), R131 (adapter copy
+  bundle) and R132 (root PADM clamp) with the record commits of R129 and
+  the R130 / R131 negatives (tip `47f689d1a`). R107's restructured series (tip `165d0df4d`) is
   bitwise the R106 tree on a 60-cell identity panel (every non-timing
   counter of every `PIN_*` line); it cost 0.9 % B&B on a 36-cell-seed
   timing panel (geomean 1.0088, max 1.024), from layout and cross-unit call
@@ -40,17 +42,18 @@ numbers quoted here are the record.
 - **Default.** The engine answers the pair-tree node LPs with their
   separation re-solves, the root probe, and the λ-cleanup and face LPs
   (`HBS_PIN_NODE_LP`, on).
-- **Last accepted campaign** `b625180db` (2026-11-15, `34249b18b` plus
-  R124, R125, R127 and R128, against `34249b18b`): engine off / on B&B
-  1.204 espresso, 1.255 lungo (total 1.219 / 1.280); solved 139 / 155 and
-  243 / 264, as before; 0 stop-the-line; previous ON / this ON B&B 0.997 /
-  1.008 (neutral at the geomean; OR30x100 cells 1.16-1.25 and sento1-50
-  1.107 from R128, h80x gap 0.56 -> 0.53 %; ic97 0.794 / 0.895 and the
-  enigma-0.9 bound at 300 s are watches, attributed by a seed panel to
-  R128 and R127); the honest retained peak returns to 512 MiB on the seven
-  cells that never evict (about 3.3 GB less across the lungo run, R124),
-  the largest process still 1974 MB (neos-1337307). Engine declines fall
-  from 0.44 % to 0.006 % of the node LPs (R127).
+- **Last accepted campaign** `47f689d1a` (2026-11-16, `b625180db` plus
+  R130, R131 and R132, against `b625180db`): engine off / on B&B 1.202
+  espresso, 1.253 lungo (total 1.218 / 1.278); solved 139 / 155 and
+  243 / 264, as before; 0 stop-the-line; previous ON / this ON B&B 0.999 /
+  0.997 with the engine arm's trees identical on 220 of 222 solved cells
+  (the batch is bitwise or tick-only); h80x gap 0.53 -> 0.52 % (R130);
+  memory unchanged. The campaign before it, `b625180db` (R124, R125,
+  R127, R128 against `34249b18b`): previous ON / this ON 0.997 / 1.008,
+  OR30x100 cells 1.16-1.25 and sento1-50 1.107 from R128, engine
+  declines 0.44 % -> 0.006 % (R127), retained peak back to 512 MiB on
+  the seven never-evicting cells (R124), ic97 and enigma-0.9 watches
+  closed as seed spread (R129, node-capped check).
 - **Certificate contract** (R127, owner decision 2026-11-15). Node lanes
   claim Infeasible by the native solver's absolute rule: a ray passing the
   tolP-relaxed Farkas test claims at once; otherwise, after the artificial
@@ -74,7 +77,8 @@ numbers quoted here are the record.
   off-arm tests, plus the five policy-gate tests of the landing cleanup,
   less the `legacy-search` preset test deleted with R112), all passing in
   each of the default, `HBS_PIN_NODE_LP=0` and `HBS_FACE_CANON=0` modes
-  (178 / 178 in all three modes at `b625180db` under `-j6`;
+  plus R132's `hbs_padm_root_work_budget`: 179 tests, 179 / 179 in all
+  three modes at `47f689d1a` under `-j6` on an idle box;
   `hbs_padm_work_wall`, `hbs_dvs_nopoint_repro` and
   `hbs_pin_probe_keeps_idle_fixings_h80x6320d` are wall-clock tests that
   may need a rerun alone under a loaded box).
@@ -247,6 +251,7 @@ previous campaign's ON arm against this one. Newest first:
 
 | campaign | date | what changed | OFF / ON B&B (esp / lungo) | old ON / new ON B&B | verdict |
 |---|---|---|---|---|---|
+| `47f689d1a` | 2026-11-16 | R130 engine tick floor deleted (cap a constant), R131 adapter copy bundle (bitwise), R132 root PADM block solves tick-clamped | 1.202 / 1.253 | 0.999 / 0.997 | accepted; search-neutral (trees identical on 220 of 222 solved cells) |
 | `b625180db` | 2026-11-15 | R124 eviction-gated kept cap, R125 engine tick scale 0.59, R127 absolute infeasibility rule on the node lanes, R128 λ-probe work unit in scanned row entries (survivor threshold 700, 256-candidate rotating cap) | 1.204 / 1.255 | 0.997 / 1.008 | accepted; watch ic97 (R128) and the enigma-0.9 bound at 300 s (R127) |
 | `34249b18b` | 2026-11-15 | engine follow-ups on the landing form: R114 kept budget growth, R115 holders-only liveness, R120-A driver pruning, R123 kept cap 1024 MiB | 1.203 / 1.248 | 1.000 / 0.998 | accepted |
 | `21e4f061c` | 2026-11-14 | landing form: R105-R111 (R106 deletions, R107 structure, R110 link flag, landing base `b7aa7b883`) | 1.204 / 1.249 | 1.032 / 1.020 | accepted |
@@ -275,6 +280,57 @@ numbers inside them refer to this report's earlier layout: section 10 was
 the audit campaign, section 11 the post-audit candidates, section 12 the
 defaults table and this record; "the R*n* paragraph in pin_node_lp.md"
 refers to round sections since condensed into that document's design text.
+
+**Campaign `47f689d1a` (2026-11-16; `b625180db` plus R130 tick floor
+deleted and the cap kept as constants, R131 adapter copy bundle (export
+pool keeps only live-row buffers, Farkas ray copied without a dense
+scratch, tally and epoch sleep in one walk), R132 root PADM block solves
+tick-clamped at the remaining budget; `RESULTS-47f689d1a.md` in both
+campaign dirs; archive for comparison `results-300-b625180db`).**
+ACCEPTED. 0 stop-the-line, no status change (solved 139 / 243, engine
+off 138 / 241), the within-gap primal differences of the previous
+campaign (air04, air05, eilB101, xuLarge1000-10, between the ON and OFF
+arms) and no new one. The batch is search-neutral at scale: the engine
+arm's trees are identical to the previous campaign's on 68 of 69 solved
+espresso cells and 152 of 153 lungo cells (moved: neos-686190 20688 ->
+20726 nodes, eilB101 1234 -> 1271, both through tick-reading gates the
+floor's removal touched), the engine-off arm's on 73 / 73 and 155 / 155;
+on the identical trees the time ratio previous / this is 1.000 espresso
+and 0.995 lungo (engine on) against 1.001 / 0.998 (engine off), the
+layout floor.
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.218 | 1.202 | 1.278 | 1.253 |
+| previous ON / this ON | 0.998 | 0.999 | 0.996 | 0.997 |
+| previous ON / this ON, solved by all | 0.997 | 0.999 | 0.996 | 0.996 |
+| previous OFF / this OFF | 0.998 | 1.001 | 0.998 | 0.998 |
+
+Where the rounds act: h80x6320d gap 0.53 -> 0.52 % with 106373 -> 107162
+nodes (R130: the floor had doubled its tick charge; the λ-probe gates
+there read the honest clock now), nursesched-medium 4374 -> 4333 nodes
+at the limit, same gap (the only other clamp cell that moves; co-100 and
+supportcase6 unchanged); neos-1337307 seed 0 unchanged (PADM 1.08 s in
+both arms: R132's clamp binds only on seeds 1-2, where it cuts a 298 s
+root PADM to 23 s, measured in its round); cap6000 2276141 -> 2294972
+nodes at the limit, pg5 1125347 -> 1118766, nw04 gap 0.54 -> 0.55 %,
+l152lav-0.5 0.04 -> 0.05 % (node-rate noise of time-limited cells:
+previous / this 0.972 espresso / 1.001 lungo geomean, medians 1.001 /
+1.004; gaps 2 / 0 / 14 and 3 / 2 / 16). R131's copy bundle shows as the
+identical-tree ratio on its cells (cap6000, OR5x100, lseu, sp9x, nw04,
+ic97: 0.99-1.01 each), consistent with its aligned-build panel (0.9895)
+sitting under the layout floor. Engine declines unchanged (493 of
+7573689 espresso, 187 of 9912220 lungo). Memory unchanged: retained
+peaks identical on every checked cell (OR30x100 549, sento1-50 555,
+pb6-50 532, pg5 1278, neos-1337307 1974, h80x 1324 -> 1337 MB).
+
+A first run of this campaign (archived as `results-300-47f689d1a`'s
+predecessor `results-300-d4dfe1b55-loaded`, tip `d4dfe1b55` = this batch
+without R132) ran while R132's panels occupied the sibling CPUs of the
+campaign's L3 groups: both arms were 1.5-2.5 % slower on identical
+trees (engine off 0.979 / 0.983), so it was discarded as a timing
+reference and rerun on an idle box. Rule recorded: no agent panels
+anywhere on CPUs 0-23 during a campaign.
 
 **Campaign `b625180db` (2026-11-15; `34249b18b` plus the accepted rounds
 of the second follow-up batch: R124 kept cap 1024 MiB opened only by the
