@@ -59,6 +59,38 @@ rule applied to `greedy_compute_root`).
   7.56, supportcase6 0.11 / 1.21, nursesched-medium 0.39 / 0.61, opm2 0.50 /
   0.70, neos-933966 0.01-0.18 / 0.14-0.22.
 
+### PADM penalty stall: cost scaling, a dual re-solve, an unconditional stop (R134, 2026-11-16)
+
+Report: `R134-padm-penalty-stall.md`. What shipped: a PADM run without a
+point of its own stops when its iterate ignores three penalty updates,
+instead of jumping to the maximum penalty (heuristics.md, "PADM penalty
+stall"). Three other levers were screened on neos-1337307_0_100 seeds 0-4,
+whose 1st-block re-solve at mu = 1e6 (costs 1.57e10) refactored every 2.3
+pivots until the clamp on seeds 1 and 2:
+
+- **Dual simplex for the 1st block after the jump** (temporary screen knob):
+  worse. Seeds 1 and 2 still spend the whole 15 s pool, and seed 3, which
+  finished its post-jump solve in 1.5 s under the primal simplex, now also
+  runs to the clamp (root PADM 3.5 -> 7.0 s, `limit=ticks`). The noise is in
+  the reduced costs of the unscaled LP, which the dual simplex sees too.
+- **Capping the cost ratio** max |c| / max(1, max |c_F|) at R = 16 or 1024 by
+  an exact power-of-2 division of the 1st-block objective (temporary screen
+  knob): fixes neos (root PADM 0.9-1.1 s on all five seeds, the
+  alternate-seed run then finds -201272, 300 s gap equal or better), but
+  changes every post-jump solve, including those of runs that hold a point.
+  The persistent instance then hands the alternate-seed run a different
+  warm basis: OR30x250-0.25_9.dat-0's PADM (alt) point is worse on seeds 1,
+  2 and 3 (49280 / 48827 / 49070 vs 48486 / 48486 / 48373). Fails the
+  rule that no cell's PADM incumbents are worse on more than one seed of
+  five. Root rows over 326 cells (seed 0) are identical to the
+  unconditional stop below.
+- **Stopping every stalled run** (with or without a point): the same
+  OR30x250 losses, for the same reason (root rows identical to the cost
+  cap on all 326 cells, seed 0). Panel (12 cells, seeds 0-4): B&B geomean
+  0.997 with neos, OR30x250 0.962 at the node cap but its PADM (alt) point
+  worse on 3 of 5 seeds. Keeping the jump for runs with a point leaves
+  those runs bitwise and keeps the neos fix.
+
 ### Root-PADM clamp: a 2x safety factor, a per-rebuild charge (R132, 2026-11-15)
 
 Report: `R132-padm-budget-overrun.md`. The fix tick-clamps every serial

@@ -507,3 +507,13 @@ neos-933966, supportcase6, co-100; node caps as in the campaign panels):
   neos-1337307 seed 1, `-t 120`, one node. The root run must end within one
   block-solve step of its tick limit. With the fix it uses 1.2593e9 of
   1.2592e9. Without the fix, root heuristics take 118.7 s of the 120 s.
+
+**Since R134 (2026-11-16) the stall itself is gone on this instance.** A
+PADM run without a point now stops when its iterate ignores three penalty
+updates instead of jumping to the maximum penalty (heuristics.md, "PADM
+penalty stall"), so the 1st-block re-solve at costs 1.6e10 that R132
+clamped no longer happens: neos-1337307_0_100 seeds 1 and 2 spend 1.1 s
+of root PADM, not 15 work-s. The clamp stays as the bound for any other
+block solve that crosses the budget; `hbs_padm_root_work_budget` now
+provokes it with a tiny policy rate (`HBS_TICKS_PER_SEC=1000000`, progress
+probe disarmed) and also checks the stall stop on seed 1.

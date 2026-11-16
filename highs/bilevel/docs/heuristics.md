@@ -475,6 +475,69 @@ behaviour change observed anywhere is `atlanta-ip_0_100`, which times out with
 no incumbent either way but now explores 1223 nodes instead of 1041, spending
 the returned time on search.
 
+## PADM penalty stall (2026-11-16, R134)
+
+When the 1st-block iterate ignores `stalled_penalty_jump` (3) consecutive
+penalty updates, PADM used to jump the penalty straight to its maximum
+(1e6) and run one confirmation phase there. A run that holds no point of
+its own now stops at the stall instead (`PadmHeuristic::stalled_out`,
+reported as `MAX_PENALTY_PARAM_REACHED`, so the low-open rescue still
+fires). A run with a point keeps the jump. Report:
+`R134-padm-penalty-stall.md`.
+
+**Why the alternation stalls (a documented limitation).** The 1st block
+minimises F + mu x (strong-duality gap) with the 2nd-block duals fixed. When
+those duals do not change between updates, the cost vector is
+c(mu) = c_F - mu x g for a fixed g, and once mu x g dominates, a larger mu
+only rescales a direction whose minimiser already stands. On
+neos-1337307_0_100 the leader objective is the follower's: at mu = 1 the 1st
+block's costs cancel to 1e-13, and for every mu > 1 they are exactly
+(1 - mu) times one vector (max |c| / max |c_F| = mu - 1 on every update).
+The iterate is a partial minimum at every penalty, the 2nd-block re-solve
+is 0 iterations, and the stall counter reaches 3 at mu = 8 on all five
+seeds (and at 1807 in the rescue from the scale-aware 225.9). No penalty
+schedule moves it, so PADM cannot find a point on this instance from the
+root seed; the alternate-seed run starts feasible and returns -201272 after
+2 iterations.
+
+**Why the post-jump solve could run away.** At mu = 1e6 the 1st block's
+costs reach 1.57e10 against HiGHS's absolute dual feasibility tolerance
+1e-7 (no cost scaling in the simplex). Rounding noise in the reduced costs
+is then above the tolerance: the solve ends optimal on the scaled LP, the
+unscaled check finds 5-366 dual infeasibilities, and the primal simplex
+cleanup on the unscaled LP (max cost 1.57e10) chases noise. Updated and
+recomputed duals disagree by up to 1e-2..1 (census print-only counters in
+`HEkkPrimal::useVariableIn`), every disagreement in sign forces a
+reinversion (`kRebuildReasonPossiblySingularBasis`): 14855 sign errors in
+34604 iterations on seed 1, one per 2.3 pivots, as R132 measured. The
+alpha cross-check (`updateVerify`) never fired. On seed 0 the basis from
+mu = 8 is still optimal after the rescale (0 iterations); seed 3 needs 9436
+iterations (1.5 s) and seed 4 11191 (7.1 s, in the attempt and again in the
+rescue); seeds 1 and 2 never finish (35862 and 30154 iterations when the
+clamp stops them). Since R132 the tick clamp ends that solve at the budget
+(15 work-s for nothing); before, it ran to the deadline.
+
+**Measured.** Root census over the 326 campaign cells at `-t 300`, one
+node, seeds 0-2 (`HBS_PADM_DEBUG` plus print-only counters): the jump fired
+in 1234 of 1374 root PADM run segments on 216 cells and was followed by a
+new point in none. 232 of the segments held no point (64 cells). With the
+stop, every root heuristic row and the root incumbent are identical on
+976 of 978 cell-seeds; the exceptions are neos-1337307 seeds 1 and 2, where
+root PADM ends in 1.1 s instead of the budget and the alternate-seed run,
+which the spent pool used to skip, finds -201272. Panel (12 PADM cells,
+seeds 0-4, paired; R134 report): B&B geomean 0.994 on the 11 node-capped
+or solved cells, no PADM row and no node-0 incumbent worse in 60 pairs,
+neos root PADM 2.0-2.3 s instead of 17-26 s on seeds 1, 2 and 4 with the
+300 s gap equal or better. Node PADM uses the same rule; on nw04-0.1 its
+saved pool buys 10-20 node incumbents instead of 5-9 (B&B 0.977).
+
+**Why not stop with a point too.** Stopping every stalled run (also those
+holding a point) leaves the persistent instance on a different warm basis.
+The alternate-seed run starts from it, and on OR30x250-0.25_9.dat-0 its
+point was worse on 3 of 5 seeds (49280 vs 48486 on seed 1). Scaling the
+penalised costs and a dual re-solve after the jump are measured negatives
+(measured_negatives.md, "PADM penalty stall").
+
 ## PADM root-mode default sweeps (from app/RunHighsBilevel.cpp, option defaults)
 
 padm_mode default 3 (objective-cut improvement rounds): mode-1 points are
@@ -870,7 +933,7 @@ The scale-aware penalty (several doublings above the standalone start, balanced 
 
 ## Low-open stall rescue: measurements (from kkt_reformulation.h, padm_run_root)
 
-At the low opening penalty the warm-seeded iterate can fail to move at all; the stall escalation then jumps to the max penalty and gives up after ~10 iterations without a point (measured: xuLarge1000-2/-10; MAX_PENALTY_PARAM_REACHED is the measured signature, but any no-incumbent exit gets the retry). The failed attempt poisons the persistent instance: re-solving on it at the scale-aware penalty reproduces the stall (warm simplex) or hits numerical trouble (barrier, or after clearSolver) -- all measured -- so the problem is rebuilt outright. The rescue gets the FULL original cap: rebuild + first cold MIP solve already exceed typical leftovers on the largest instances (measured: half-cap rescues finished 0 iterations). Only stall instances pay the overrun (~1.5x cap total), clamped against the remaining B&B budget.
+At the low opening penalty the warm-seeded iterate can fail to move at all; the stall escalation then gives up after ~8 iterations without a point (until R134 it first jumped to the max penalty for a confirmation phase, ~10 iterations; see "PADM penalty stall") (measured: xuLarge1000-2/-10; MAX_PENALTY_PARAM_REACHED is the measured signature, but any no-incumbent exit gets the retry). The failed attempt poisons the persistent instance: re-solving on it at the scale-aware penalty reproduces the stall (warm simplex) or hits numerical trouble (barrier, or after clearSolver) -- all measured -- so the problem is rebuilt outright. The rescue gets the FULL original cap: rebuild + first cold MIP solve already exceed typical leftovers on the largest instances (measured: half-cap rescues finished 0 iterations). Only stall instances pay the overrun (~1.5x cap total), clamped against the remaining B&B budget.
 
 ## Node-PADM localization removed 2026-08-10 (from kkt_reformulation.h, padm_run_node)
 
