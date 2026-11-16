@@ -37,11 +37,19 @@ it finish, the scan term must stop it, within one iteration of the clamp.
 docs/measured_negatives.md.)
 
 Mode `root`: the serial root PADM (padm-root, padm-alt) tick-clamps every
-LP block solve at 1x the remaining budget under HBS_DETERMINISTIC.  On
-neos-1337307_0_100 seed 1 (Linux x86-64) the 1st block re-solve after the
-fourth penalty update stalls in a possibly-singular-basis refactorization
-loop; unclamped it ran to the -t deadline (12x its 15 s pool in work).
-Every root run must end within one block-solve step of its tick limit.
+LP block solve at 1x the remaining budget under HBS_DETERMINISTIC, and a
+run without a point stops at the penalty stall instead of jumping to the
+maximum penalty.  On neos-1337307_0_100 seed 1 (Linux x86-64) the 1st
+block re-solve after that jump stalled in a possibly-singular-basis
+refactorization loop; unclamped it ran to the -t deadline (12x its 15 s
+pool in work), clamped it spent the whole budget for no point.  At the
+default rate every root run must end within one block-solve step of its
+tick limit, the attempt without a point must stop on the stall far below
+it, and the alternate-seed run must find its point.  The clamp arm sets a
+policy rate so low that the budget is smaller than the first block solve
+(progress probe disarmed): the clamp must stop a run on its ticks, within
+one block-solve step.
+(docs/heuristics.md, "PADM penalty stall")
 
 Mode `wall`: wall mode (HBS_DETERMINISTIC=0) node PADM with and without an
 incumbent: no tick clamp, the same charged measure, and every block solve's
@@ -244,24 +252,41 @@ def wall_mode():
         print('PADM wall mode (%s): %d runs, %d block solves' % (label, len(runs), len(subs)))
 
 
-ROOT_RE = re.compile(r'^\[padm-root-dbg\] iters=(\d+) .*? limit=(\w+) '
+ROOT_RE = re.compile(r'^\[padm-root-dbg\] iters=(\d+) .*? exit=(.+?) limit=(\w+) '
                      r'ticks_used=(\S+) tick_limit=(\S+) clamp=(\S+)x ', re.M)
+ALT_ROW_RE = re.compile(r'^\s+\*?\s*PADM \(alt\)\s+(-?[0-9][0-9.e+-]*)\s', re.M)
 
 
-def root_mode():
-    trace = {'HBS_PADM_SUBSOLVE_TRACE': '1'}
-    _, log = solve(trace, ['--seed', '1'], 1, 120, need_runs=False)
+def root_runs(env):
+    _, log = solve(env, ['--seed', '1'], 1, 120, need_runs=False)
     subs = subsolves(log)
     check_measure(subs, 'root')
-    runs = [dict(iters=int(i), limit=lim, used=float(u), budget=float(b),
-                 factor=float(c)) for i, lim, u, b, c in ROOT_RE.findall(log)]
+    runs = [dict(iters=int(i), exit=ex, limit=lim, used=float(u), budget=float(b),
+                 factor=float(c)) for i, ex, lim, u, b, c in ROOT_RE.findall(log)]
     assert runs, ('no root PADM run', log)
     # the largest single block-solve step, for the overshoot bound
     step = max(clamp_step(s) for s in subs if s['it'] > 0)
     for r in runs:
         assert r['factor'] == 1.0 and r['budget'] > 0, ('root run not clamped', r)
         assert r['used'] <= r['budget'] + step, ('root run over budget', r, step)
-    print('root PADM within budget:', runs)
+    return runs, log
+
+
+def root_mode():
+    trace = {'HBS_PADM_SUBSOLVE_TRACE': '1'}
+    runs, log = root_runs(trace)
+    stalled = [r for r in runs if r['exit'] == 'Max penalty param reached']
+    assert stalled, ('no stalled root PADM run on seed 1', runs)
+    for r in stalled:
+        assert r['used'] < 0.2 * r['budget'], ('stall did not stop the run early', r)
+    assert ALT_ROW_RE.search(log), ('alternate-seed PADM found no point', log)
+    print('root PADM within budget, stall stops early:', runs)
+    # the progress probe (0.4 x the budget) would stop the first
+    # alternation before the budget does: disarm it
+    clamped, _ = root_runs(dict(trace, HBS_TICKS_PER_SEC='1000000',
+                                HBS_PADM_PROBE='0'))
+    assert any(r['limit'] == 'ticks' for r in clamped), ('clamp never bound', clamped)
+    print('root PADM clamp at a tiny budget:', clamped)
 
 
 def budget_mode():

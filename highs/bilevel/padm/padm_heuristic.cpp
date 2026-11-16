@@ -55,6 +55,7 @@ PadmHeuristic::reset()
 	has_lower_bound_          = false;
 	last_cut_rhs_             = Real(-4.2 * 1e42);
 	stalled_penalty_updates_  = Count(0);
+	stalled_out_              = false;
 	solution_at_penalty_update_.clear();
       }
 
@@ -705,6 +706,27 @@ PadmHeuristic::update_penalty_parameter(const Options& options)
 	    stalled_penalty_updates_ = stalled ? stalled_penalty_updates_ + 1 : Count(0);
 	    solution_at_penalty_update_ = solution_1st;
 
+	    // Without a point of its own the run stops here.  Its iterate
+	    // ignored the last updates: a larger penalty only rescales an
+	    // objective whose minimiser already stands, and the confirmation
+	    // phase below found no point in any of 412 stalled runs (root
+	    // census, 326 cells).  On neos-1337307_0_100 the 1st-block
+	    // re-solve at the maximum penalty (costs 1.6e10, 17 orders above
+	    // the absolute dual tolerance) refactored every 2.3 pivots on
+	    // dual sign errors for the whole budget.  With a point in hand
+	    // the jump stays: it ends an improvement round, and its re-solve
+	    // leaves the warm basis the alternate-seed run starts from.
+	    // (docs/heuristics.md, "PADM penalty stall")
+	    if (stalled_penalty_updates_ >= options.stalled_penalty_jump()
+		&& incumbent_solution_.empty())
+	      {
+		out() << "\nIterate ignored " << stalled_penalty_updates_
+			  << " consecutive penalty updates without a point. Stop."
+			  << std::endl;
+		stalled_out_ = true;
+		++penalty_updates_;
+		return;
+	      }
 	    if (stalled_penalty_updates_ >= options.stalled_penalty_jump())
 	      {
 		out() << "\nIterate ignored " << stalled_penalty_updates_

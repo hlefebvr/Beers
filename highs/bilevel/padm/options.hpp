@@ -281,7 +281,8 @@ namespace highs::bilevel
 
       /// After this many consecutive penalty updates with unchanged iterates,
       /// jump the penalty parameter straight to its maximum (one confirmation
-      /// phase, then termination). 0 disables the jump.
+      /// phase, then termination); a run without a point of its own stops
+      /// instead (PadmHeuristic::stalled_out). 0 disables both.
       Count stalled_penalty_jump_;
 
       /// Solve the HPR once for a valid lower bound before the ADM loop.

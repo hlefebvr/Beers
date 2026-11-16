@@ -827,9 +827,13 @@ if(BUILD_BILEVEL)
       wall "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
   # The serial root PADM tick-clamps every block solve at 1x the remaining
   # budget under HBS_DETERMINISTIC (docs/determinism.md, "Root-PADM work
-  # budget"): on neos-1337307_0_100 seed 1 (Linux x86-64) a stalled 1st
-  # block re-solve ran to the -t deadline before; every root run must end
-  # within one block-solve step of its tick limit.
+  # budget"), and a run without a point stops at the penalty stall
+  # (docs/heuristics.md, "PADM penalty stall"): on neos-1337307_0_100 seed 1
+  # (Linux x86-64) the 1st block re-solve after the jump to the maximum
+  # penalty ran to the -t deadline before.  Every root run must end within
+  # one block-solve step of its tick limit, the stalled attempt far below
+  # it, the alternate-seed run must find its point, and at a tiny policy
+  # rate the clamp must stop a run on its ticks.
   add_test(NAME hbs_padm_root_work_budget
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
       root "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
