@@ -521,6 +521,7 @@ namespace highs::bilevel
       struct TraceStart
       {
         double update = 0.0, build = 0.0, scan = 0.0;
+        double presolve = 0.0, postsolve = 0.0;
         double run_time = 0.0, time_limit = 0.0;
       };
       TraceStart trace_start_;

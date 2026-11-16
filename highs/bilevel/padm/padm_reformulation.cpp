@@ -166,6 +166,8 @@ PadmReformulation::begin_trace(const Highs& m, double time_limit)
 	trace_start_.update = m.cumulativeSyntheticTick();
 	trace_start_.build = m.cumulativeBuildSyntheticTick();
 	trace_start_.scan = m.cumulativeScanWork();
+	trace_start_.presolve = m.cumulativePresolveWork();
+	trace_start_.postsolve = m.cumulativePostsolveWork();
 	trace_start_.run_time = m.getRunTime();
 	trace_start_.time_limit = time_limit;
       }
@@ -220,16 +222,18 @@ PadmReformulation::trace_solve(const Highs& m, double ticks0,
                                bool clamped, double tick_clamp) const
       {
 	// HBS_PADM_SUBSOLVE_TRACE: one line per LP block solve.  A solve's
-	// work is update ticks + build ticks / 64 + scan entries x 0.25
-	// (padm_work), the measure synthetic_ticks() and the clamp both use;
-	// update, build (already / 64) and scan (raw entries) are printed
+	// work is update ticks + build ticks / 64 + scan entries x 0.25 +
+	// presolve units x 26 + postsolve units x 0.73 (padm_work), the
+	// measure synthetic_ticks() and the clamp both use; update, build
+	// (already / 64), scan, presolve and postsolve (raw units) are printed
 	// apart.  (A per-iteration pricing floor in place of the scan term
 	// was measured and dropped: docs/measured_negatives.md.)
 	if (!padm_subsolve_trace()) return;
 	const double it = double(std::max<HighsInt>(0, m.getInfo().simplex_iteration_count));
 	std::fprintf(stderr,
 	    "[padm-sub] %s m=%d n=%d nz=%lld status=%d it=%.17g "
-	    "update=%.17g build=%.17g scan=%.17g work=%.17g clamp=%.17g "
+	    "update=%.17g build=%.17g scan=%.17g presolve=%.17g "
+	    "postsolve=%.17g work=%.17g clamp=%.17g "
 	    "cb_it=%.17g cb_work=%.17g cb_max_step=%.17g time_limit=%.17g "
 	    "run_time0=%.17g "
 	    "wall=%.17g inst=%p total=%.17g\n", block,
@@ -238,6 +242,8 @@ PadmReformulation::trace_solve(const Highs& m, double ticks0,
 	    m.cumulativeSyntheticTick() - trace_start_.update,
 	    (m.cumulativeBuildSyntheticTick() - trace_start_.build) / kBuildTicksPerPolicyTick,
 	    m.cumulativeScanWork() - trace_start_.scan,
+	    m.cumulativePresolveWork() - trace_start_.presolve,
+	    m.cumulativePostsolveWork() - trace_start_.postsolve,
 	    padm_work(m) - ticks0, clamped ? tick_clamp : 0.0,
 	    clamped ? clamp_seen_.iterations : -1.0,
 	    clamped ? clamp_seen_.work : -1.0,
