@@ -1,7 +1,8 @@
 // The auxiliary-LP clock (HighsLpBackend::setAuxiliaryWork, make_aux_lp):
 // an LP that presolve reduces to empty books its presolve and postsolve
 // work, an unmarked backend keeps the synthetic ticks only, a work limit
-// stops the presolve itself, and without presolve the scans are booked.
+// stops the presolve itself, without presolve the scans are booked, and
+// every model load, addRows and addCols books its entries and its call.
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -93,9 +94,19 @@ int main() {
         ha.cumulativeSyntheticTick() +
         HighsLpBackend::kAuxTicksPerScanEntry * ha.cumulativeScanWork() +
         HighsLpBackend::kAuxTicksPerPresolveWork * ha.cumulativePresolveWork() +
-        HighsLpBackend::kAuxTicksPerPostsolveWork * ha.cumulativePostsolveWork();
+        HighsLpBackend::kAuxTicksPerPostsolveWork * ha.cumulativePostsolveWork() +
+        HighsLpBackend::from(aux.get())->loadWork();
     check(std::fabs(aux->effort() - expect) <= 1e-6 * expect,
-          "aux effort is not ticks + scan + presolve + postsolve");
+          "aux effort is not ticks + scan + presolve + postsolve + load");
+    // the load: n / 2 rows, n columns, n nonzeros, one call
+    const double load_expect =
+        HighsLpBackend::kAuxTicksPerLoadEntry * (n / 2 + n + n) +
+        HighsLpBackend::kAuxTicksPerLoadCall;
+    check(std::fabs(HighsLpBackend::from(aux.get())->loadWork() - load_expect) <=
+              1e-9 * load_expect,
+          "the model load is not booked as entries + one call");
+    check(HighsLpBackend::from(plain.get())->loadWork() == 0,
+          "unmarked backend booked its load");
     check(aux->effort() >= plain->effort() +
               HighsLpBackend::kAuxTicksPerPresolveWork * 2.0 * n,
           "aux effort does not include the presolve");
@@ -145,6 +156,24 @@ int main() {
     std::cout << "presolve off: effort " << aux0->effort() << " ticks "
               << h0.cumulativeSyntheticTick() << " scan "
               << h0.cumulativeScanWork() << "\n";
+
+    // Row and column adds book their entries and one call each, and only
+    // between solves: a solve's own work is unchanged by them.
+    auto built = util::make_aux_lp(LpBackendKind::kHiGHS,
+                                   util::aux_lp_settings(1, true));
+    check(built != nullptr, "make_aux_lp failed");
+    const double e0 = built->effort();
+    check(e0 == 0, "a fresh auxiliary LP has effort");
+    util::aux_lp_add_vars(*built, 3, {0, 0, 0}, {1, 1, 1});
+    const int idx[3] = {0, 1, 2};
+    const double val[3] = {1, 1, 1};
+    util::aux_lp_add_constr(*built, 3, idx, val, '<', 2);
+    const double adds_expect =
+        HighsLpBackend::kAuxTicksPerLoadEntry * (3 + 1 + 3) +
+        2 * HighsLpBackend::kAuxTicksPerLoadCall;
+    check(std::fabs(built->effort() - adds_expect) <= 1e-9 * adds_expect,
+          "addCols + addRows are not booked as entries + calls");
+    std::cout << "adds: effort " << built->effort() << "\n";
   } catch (const std::exception& e) {
     std::cerr << "FAIL: " << e.what() << "\n";
     return 1;
