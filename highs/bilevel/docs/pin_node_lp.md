@@ -976,12 +976,51 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
   checkpoint time (`Checkpoint::heldBytes`).
 - `PinStartStore::memCheck` recounts the cache, then the kept states beyond
   it, then the live states and the workspace pool every max(64, entries / 4)
-  records plus keeps (about 1 ms per 4000 entries); the count bounds act
-  alone in between, so the byte bounds may be exceeded by the entries added
-  since. Epoch sleep runs in the same walk: each state's retired epochs
-  sleep just before the const tally counts that state (R131: one walk
-  over thousands of kept states instead of two; the figures are those of
-  the two-pass form).
+  records plus keeps; the count bounds act alone in between, so the byte
+  bounds may be exceeded by the entries added since. Epoch sleep runs in the
+  same pass: each state's retired epochs sleep just before the const tally
+  counts that state (R131), so an epoch's resident bytes are read after its
+  sleep, as when all sleeps ran first.
+- **Incremental kept tally (R135).** The recount walks the cache, the live
+  states and the pool, but not the kept states: a kept snapshot whose entry
+  alone holds it, and whose checkpoint is held only by such kept snapshots
+  (a group: zero-pivot children share their parent's checkpoint), is
+  *sealed*. Nothing but the store reaches a sealed state and a snapshot
+  changes only through calls on it, so its figures (`PinSnapshotPart`: own
+  bytes, checkpoint bytes, the epoch it pins, its row-set table) stay as
+  read when it was sealed. The store keeps running sums of the sealed
+  states (lean / heavy), reference counts of the epochs and tables they
+  reach, and walks only the unsealed states (new keeps since the last
+  recount, states shared with the cache or the live slot, and groups
+  unsealed since). A group is unsealed when a member is handed out
+  (`takeParent`) or released for a start (its checkpoint changes); an erase
+  (dead, evicted, released hint) takes the entry out of the sums. Sealed
+  states are 97-99.9 % of the kept-state visits the walk made (R135 census:
+  cap6000, pg5, OR5x100-0.25_5, lseu-0.5).
+  - Every figure the bounds read is a property of the set of objects
+    counted, except the lean bytes (the bytes the released states add,
+    counted in map order); they are read only under kept pressure. The
+    recount counts lean states first (the most any order gives) and, under
+    pressure, recounts them after the heavy ones; when both agree every
+    order does, otherwise a walk in map order decides (`tally_walks`; 3 of
+    1119 recounts on cap6000, none on the other three).
+  - Every 64th recount (every one in debug builds, with an assert) walks
+    every kept state as before and compares all figures; a mismatch
+    (`tally_verify_mismatch`, must be 0) takes the walk's figures and
+    unseals every group. `checkTally()` and the `keptTallyIncremental`
+    test in `TestPinNodeLp.cpp` recount and compare after random keeps,
+    names, take-ups, prunes, releases and evictions.
+  - Measured (R135, 12 cells x seeds 0-4, R113 node caps): every run
+    identical to the walk's base in status, bounds, nodes, LP iterations,
+    ticks and every non-timing `PIN_*` counter (120 / 120 pairs, default
+    and layout-aligned builds), `tally_verify_mismatch=0` everywhere.
+    Recount wall (`mem_s`, mean of 5 seeds) cap6000 2.24 -> 0.41 s,
+    OR5x100-0.25_5 2.69 -> 0.57, pg5 1.74 -> 0.74, lseu-0.5 0.19 -> 0.10;
+    B&B new / base on the four cells 0.981 (default builds) and 0.986
+    (both arms `-falign-functions=64 -falign-loops=32`), all 12 cells
+    0.988 / 0.994. The sweep of dead keeps (`sweepKept`) and the release
+    scan (`releaseKept`) still visit the kept states (0.04-0.85 s and
+    0-0.70 s per run on these cells).
 - The total is published as `retainedBytes()` (atomic, readable from any
   thread); `HighsMipSolverData::memoryStop` adds it over the workers' LPs to
   the open-node estimate it compares with `mip_max_tree_memory`.
@@ -1015,7 +1054,7 @@ identity panels of R106 / R107 compare every non-timing key of every line.
 | `PIN_NODE_ROWS` | always | append / delete batches and rows, `event_drops` (events that still dropped the engine), `active_deletes`, `block_refactors` (forced by a block slack leaving), reconciliations (`reconciles`, `_appends`, `_drops`, `_active`) |
 | `PIN_NODE_ROWS_LAYOUT` | always | live row-layout `builds`, `ftran` / `btran` solves through it, `block_entries`, `compaction_refactors` |
 | `PIN_NODE_SPARSE` | always | `loads`, `seeds`, `seed_failed` (seed did not reproduce the native optimum), `native_starts`, `cold`, `warm`, `full_diffs`, `zero_pivot`, logged `edits`, `status` by engine status, `iters`, `declined_iters`, `log_replays` (restores served by the edit history) |
-| `PIN_NODE_SPARSE_CACHE` | always | lookups (`hit_self`, `hit_tag`, `hit_same`, `hit_hash`, `cold_restore`), `parent=starts/triggers/held/named`, `kept_peak`, `wrong_unfix`, `derives`, `snapshots` / `snapshot_mb`, `shared_snapshots` / `shared_mb`, `activations`, `activation_failed`; memory: `retained_mb` (last recount), `retained_peak_mb`, `cache_peak_mb`, `kept_peak_mb`, `kept_budget_mb` (the kept budget reached), `peak_epochs`, `peak_tables`, `kept_dead` (released, no holder), `kept_evicted` (live, by the bounds), `kept_released`, `cache_byte_evictions`, `mem_recounts`, `mem_s`; resident: `resident_peak_mb`, `cache_resident_peak_mb`, `epoch_sleeps`, `epoch_wakes`, `sleep_released_mb`, `sleep_gcycles` / `wake_gcycles` (timers only) |
+| `PIN_NODE_SPARSE_CACHE` | always | lookups (`hit_self`, `hit_tag`, `hit_same`, `hit_hash`, `cold_restore`), `parent=starts/triggers/held/named`, `kept_peak`, `wrong_unfix`, `derives`, `snapshots` / `snapshot_mb`, `shared_snapshots` / `shared_mb`, `activations`, `activation_failed`; memory: `retained_mb` (last recount), `retained_peak_mb`, `cache_peak_mb`, `kept_peak_mb`, `kept_budget_mb` (the kept budget reached), `peak_epochs`, `peak_tables`, `kept_dead` (released, no holder), `kept_evicted` (live, by the bounds), `kept_released`, `cache_byte_evictions`, `mem_recounts`, `mem_s`; resident: `resident_peak_mb`, `cache_resident_peak_mb`, `epoch_sleeps`, `epoch_wakes`, `sleep_released_mb`, `sleep_gcycles` / `wake_gcycles` (timers only); incremental tally (section 5.4): `tally_walks` (full kept walks: verification and the lean order rule), `tally_verify_mismatch` (must be 0), `tally_sealed_peak` (most kept states counted from the sealed sums) |
 | `PIN_NODE_SPARSE_DECLINE` | always | decline-path seconds (`engine`, `sync`, `native`), `native_iters`, the solves after a decline (`next_solves`, `next_cold`, `next_activation_refactors`, `next_seconds`), `unproven_native` (native statuses of unproven-infeasibility declines), `unproven_probe`, `strict_failed` (absolute-rule claims whose ray fails the relaxed test, i.e. the claims the relaxed rule declined), `absolute_refused` (finite failing rays the absolute rule refused too) |
 | `PIN_NODE_SPARSE_TICKS` | always | `charged`, `uncapped` (before the cap), `native_iters`, `native_rate` (native ticks per iteration) |
 | `PIN_NODE_SPARSE_TIME` | always | seconds of `warm`, `cold`, `declined`, `native`, `seed`, `load`, `derive`, `snapshot`, `activation`, `sync`; `unreliable` by decline reason; `native_after_decline` by native status |

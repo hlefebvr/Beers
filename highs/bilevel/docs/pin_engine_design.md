@@ -293,7 +293,12 @@ stored at checkpoint time (`Checkpoint::heldBytes`). The tally is const: the
 epoch sleep of section 11 (`PinEngine::sleepRetiredEpochs`, `PinSleepStats`)
 runs on each state just before the tally counts it, in the same walk, so an
 epoch's resident bytes are read after its sleep as when all sleeps ran
-first (R131: one walk over the kept states instead of two). The figure a bound reads counts a
+first (R131: one walk over the kept states instead of two). An incremental
+tally can keep a snapshot's figures without walking it: `PinSnapshotPart`
+(`PinEngine::snapshotPart`: own bytes, checkpoint and its holder count and
+bytes, the epoch it pins, its row set) holds until a call on the snapshot
+changes it, and `PinMemoryTally::addUnique` / `addEpoch` / `addTable` count
+such figures in a tally (R135: the adapter's sealed kept states). The figure a bound reads counts a
 sleeping epoch awake (`FactorEpoch::bytes()`); `residentBytes()` and
 `PinMemoryTally::resident()` are what is held. The tally includes `sizeof`
 of the engine, checkpoint, factor-epoch and eta-file objects, so a change of

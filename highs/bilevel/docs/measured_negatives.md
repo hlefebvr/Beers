@@ -154,6 +154,37 @@ rule applied to `greedy_compute_root`).
   7.56, supportcase6 0.11 / 1.21, nursesched-medium 0.39 / 0.61, opm2 0.50 /
   0.70, neos-933966 0.01-0.18 / 0.14-0.22.
 
+### Incremental kept-state tally: what it does not reach (R135, 2026-11-16)
+
+Report: `R135-incremental-tally.md`. The sealed kept-state sums shipped
+(pin_node_lp.md, section 5.4, "Incremental kept tally"): bitwise on
+120 / 120 pairs, but below the class-a target, so it ships as a structural
+change that removes the per-recount walk, not as a speedup.
+
+- *Target speedup.* B&B new / base on cap6000-0.9, pg5_34, OR5x100-0.25_5
+  and lseu-0.5, seeds 0-4: 0.981 with default builds, 0.986 with
+  layout-aligned builds (target 0.980); cap6000 0.973 / 0.977 is the only
+  cell with a win on 4-5 of 5 seeds. The walk was 1.4-2.0 % of B&B
+  (`mem_s`; census: 240-450 ns per kept state); on cap6000, pg5 and OR5x100
+  B&B fell by 1.7-2.2x the recount wall saved (cache lines the walk no
+  longer evicts), on lseu by less than it, which still leaves the four
+  cells short of 2 %.
+- *Set-based lean bytes.* The bytes the released kept states add depend
+  on the map order when an object outside the cache (an old row-set table,
+  a live engine's base checkpoint) is reached by a released and an
+  unreleased state: lean-first and heavy-first counts differ on 3 of 1119
+  cap6000 recounts, 0 elsewhere. The order rule (agree, or walk in map
+  order) is required for bitwise trees.
+- *Seal at keep time.* A state is kept while the live slot or the cache
+  holds it, so it cannot be sealed before the next recount; every kept
+  state is walked once. A first draft that put every sealed group in a hash
+  map paid 1.4 us per seal on pg5 (recount wall 2.06 -> 2.01 s): groups of
+  one now live in the entry.
+- *Not attempted:* the sweep of dead keeps and the release scan, now the
+  larger part of `memCheck` (sweep 0.04-0.85 s, release 0-0.70 s per
+  run); an exact sweep needs holder-death notices from tags that may die on
+  another thread.
+
 ### PADM (alt) start states not shipped (R138, 2026-11-16)
 
 Report: `R138-padm-alt-decoupling.md`. What shipped: PADM (alt) starts
