@@ -290,6 +290,29 @@ the audit campaign, section 11 the post-audit candidates, section 12 the
 defaults table and this record; "the R*n* paragraph in pin_node_lp.md"
 refers to round sections since condensed into that document's design text.
 
+**Baseline against `origin/bilevel` 237ecd43d (2026-11-16; the bilevel
+tip built with the campaign flags and run twice through the campaign;
+compared with the landing tip `9a374f605`; `RESULTS-base-237ecd43d-vs-9a374f605.md`
+in both campaign dirs).** The landing campaigns compared each tip with
+its predecessor; this is the first direct measurement against `bilevel`.
+Shifted geomeans, bilevel / arm (above 1 = the arm is faster):
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| bilevel / engine | 1.294 | 1.293 | 1.434 | 1.450 |
+| bilevel / engine, solved by all | 1.362 | 1.501 | 1.504 | 1.603 |
+| bilevel / landing engine-off | 1.057 | 1.072 | 1.123 | 1.157 |
+| same binary twice | 1.001 | 1.000 | 1.000 | 1.000 |
+
+Solved: engine 139 / 243, landing 138 / 241, bilevel 138 / 239 (the
+engine adds neos-686190 and four lungo OR cells; 0 stop-the-line). The
+engine's gain sits on interKP (2.8-3.2x), OR (1.4-2.5x), general (1.6-1.8x),
+ns 1.6, xuLarge 1.2, bmilplib 1.2, neos 1.1-1.4, air 1.2; the landing
+alone gives interKP 1.5-1.6, OR 1.3-1.6, bmilplib 1.1, xuLarge 1.1. Cells
+the policy does not touch (rndgraph, tree, sp, fast, bab) sit at 1.0, the
+three tiny ex cells at 0.8. Time-limited cells: the engine runs 3.5x the
+nodes per second of bilevel, the landing 1.3-1.6x.
+
 **Campaign `9a374f605` (2026-11-16; `b840ff0ce` plus R137, the root
 polish cap rescaled by 1.086, the polish's own median ratio of honest to
 old booked work; `RESULTS-9a374f605.md` in both campaign dirs; archive
