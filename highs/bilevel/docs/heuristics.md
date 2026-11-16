@@ -529,7 +529,8 @@ seeds 0-4, paired; R134 report): B&B geomean 0.994 on the 11 node-capped
 or solved cells, no PADM row and no node-0 incumbent worse in 60 pairs,
 neos root PADM 2.0-2.3 s instead of 17-26 s on seeds 1, 2 and 4 with the
 300 s gap equal or better. Node PADM uses the same rule; on nw04-0.1 its
-saved pool buys 10-20 node incumbents instead of 5-9 (B&B 0.977).
+cheaper runs fit 10-20 node PADM runs into the pool instead of 5-9, with
+the same incumbents (B&B 0.977).
 
 **Why not stop with a point too.** Stopping every stalled run (also those
 holding a point) leaves the persistent instance on a different warm basis.
