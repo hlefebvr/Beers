@@ -41,6 +41,14 @@ if(BUILD_BILEVEL)
   set_tests_properties(hbs_heuristic_nominal_budget PROPERTIES
     ENVIRONMENT "HBS_DETERMINISTIC=1")
 
+  # The auxiliary-LP clock (HighsLpBackend::setAuxiliaryWork): presolve,
+  # postsolve and scans are booked on make_aux_lp's LPs only, and a work
+  # limit stops the presolve (docs/determinism.md, "Auxiliary-LP clock").
+  add_executable(hbs-test-aux-lp-work TestAuxLpWork.cpp)
+  target_link_libraries(hbs-test-aux-lp-work PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-aux-lp-work PRIVATE cxx_std_17)
+  add_test(NAME hbs_aux_lp_work COMMAND hbs-test-aux-lp-work)
+
   add_executable(hbs-test-rounding-budget TestRoundingBudget.cpp)
   target_link_libraries(hbs-test-rounding-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-rounding-budget PRIVATE cxx_std_17)
