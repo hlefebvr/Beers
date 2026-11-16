@@ -485,16 +485,29 @@ void PinMemoryTally::addCheckpoint(const Checkpoint& cp) {
   checkpointBytes += b;
   bytes += b;
   addTable(cp.lp);
-  if (const FactorEpoch* e = cp.mark.epoch.get()) {
-    if (first(e->tallyMark)) {
-      ++epochs;
-      const size_t eb = e->bytes();
-      epochBytes += eb;
-      bytes += eb;
-      epochResidentBytes += e->residentBytes();
-    }
-    addTable(e->lpv);
+  if (const FactorEpoch* e = cp.mark.epoch.get()) addEpoch(*e);
+}
+
+void PinMemoryTally::addEpoch(const FactorEpoch& e) {
+  if (first(e.tallyMark)) {
+    ++epochs;
+    const size_t eb = e.bytes();
+    epochBytes += eb;
+    bytes += eb;
+    epochResidentBytes += e.residentBytes();
   }
+  addTable(e.lpv);
+}
+
+bool PinEngine::snapshotPart(PinSnapshotPart& part) const {
+  if (kind_ != kSnapshot || !cp_) return false;
+  part.ownBytes = ownBytes();
+  part.checkpoint = cp_.get();
+  part.checkpointBytes = sizeof(Checkpoint) + cp_->heldBytes;
+  part.holders = cp_.use_count();
+  part.epoch = cp_->mark.epoch.get();
+  part.lp = &cp_->lp;
+  return true;
 }
 
 void PinMemoryTally::addPool(const PinWorkspace& ws) {
@@ -519,10 +532,13 @@ void PinEngine::sleepRetiredEpochs(PinSleepStats& stats) {
 }
 
 void PinSleepStats::sleepCheckpoint(Checkpoint& cp) {
-  FactorEpoch* e = cp.mark.epoch.get();
-  if (!e || !e->retired() || e->asleep()) return;
+  if (FactorEpoch* e = cp.mark.epoch.get()) sleepEpoch(*e);
+}
+
+void PinSleepStats::sleepEpoch(FactorEpoch& e) {
+  if (!e.retired() || e.asleep()) return;
   const uint64_t c0 = pinTsc();
-  if (const size_t g = e->trySleep()) {
+  if (const size_t g = e.trySleep()) {
     ++sleeps;
     sleptBytes += g;
     sleepCycles += pinTsc() - c0;

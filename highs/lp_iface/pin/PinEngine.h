@@ -68,6 +68,7 @@ struct PinSleepStats {
   size_t sleptBytes = 0;
   uint64_t sleepCycles = 0;
   void sleepCheckpoint(Checkpoint& cp);
+  void sleepEpoch(FactorEpoch& e);
   void sleepPool(PinWorkspace& ws);
 };
 
@@ -89,6 +90,17 @@ struct PinMemoryTally {
   void add(const PinEngine& engine);
   void addCheckpoint(const Checkpoint& cp);
   void addTable(const LpData& lp);
+  // A factor epoch and its LP version, each if not counted yet.
+  void addEpoch(const FactorEpoch& e);
+  // Engines and checkpoints known to be new to this tally: objects no other
+  // counted object reaches (an incremental tally's sealed snapshots, see
+  // PinSnapshotPart), given as counts and bytes.
+  void addUnique(int64_t engineCount, int64_t checkpointCount, size_t ownBytes, size_t cpBytes) {
+    engines += engineCount;
+    checkpoints += checkpointCount;
+    checkpointBytes += cpBytes;
+    bytes += ownBytes + cpBytes;
+  }
   // The workspace's recycled checkpoint storage (pool): a pooled
   // checkpoint keeps its arrays and its factor mark.
   void addPool(const PinWorkspace& ws);
@@ -170,6 +182,22 @@ struct PinWorkspace {
   // Scratch of PinEngine::wrongSignedUnfixes (fixed-variable bits of the
   // live state), on the workspace's thread.
   std::vector<uint64_t> fixScratch;
+};
+
+// What a snapshot holds for the memory tally, read without a tally: its
+// own bytes (PinEngine::ownBytes), its checkpoint with the number of
+// engines holding it and its bytes as the tally counts them, the factor
+// epoch it pins (null once released for a start) and its row set.  An
+// incremental tally keeps these for snapshots nothing else reaches and
+// counts them with PinMemoryTally::addUnique / addEpoch / addTable
+// (PinStartStore's sealed kept states); a snapshot is not changed by
+// anything but calls on it, so the figures hold until it is used.
+struct PinSnapshotPart {
+  size_t ownBytes = 0, checkpointBytes = 0;
+  const Checkpoint* checkpoint = nullptr;
+  long holders = 0;  // engines holding the checkpoint
+  FactorEpoch* epoch = nullptr;
+  const LpData* lp = nullptr;
 };
 
 class PinEngine {
@@ -268,6 +296,8 @@ class PinEngine {
   // snapshot, or released already).
   bool releaseForStart();
   bool releasedForStart() const { return kind_ == kSnapshot && cp_ && !cp_->mark.epoch; }
+  // A snapshot's tally figures (PinSnapshotPart); false: not a snapshot.
+  bool snapshotPart(PinSnapshotPart& part) const;
 
   // Last solve of this state.
   PinStatus lastStatus() const { return lastStatus_; }
