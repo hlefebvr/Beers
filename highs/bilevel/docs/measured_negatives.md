@@ -21,6 +21,35 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Auxiliary-LP clock leftovers: what R139 measured and did not ship (2026-11-16)
+
+Report: `R139-aux-clock-leftovers.md` (census: 32 cells + 190 root-only DVS
+cells, seed 0; panels P1-P4 `-t 300 -j 1`, seeds 0-4, metalgearray CPUs
+6-11).
+
+- *A load term priced on the backend's own load wall* (`passModel`,
+  `addRows`, `addCols`: 11-33 ns per entry on whole-model loads): the
+  backend calls are 0.48 of the build wall in total (median 0.44 per
+  build); the rest is the site's model copy and row assembly, which runs
+  as uncounted as the load. The shipped term is fitted on the whole build.
+- *An entries-only load term* (one constant, no per-call charge): 43.3 ns
+  per entry, but predicted / wall median 0.45, p10 0.03 (0.03-1.56). The
+  completion's follower LP is built one `addRows` / `addCols` per row and
+  column (jarama 836k calls), so the per-call cost dominates it. Shipped:
+  41.45 ns per entry + 2.715 us per call (median 1.01, p10 0.82, p90 1.09).
+- *DVS's and the user dual completion's builds stay unbooked.* DVS reads
+  only its solve windows and its model was a wall fit of whole calls
+  (builds included); the user dual completion's single build sits outside
+  its fixed 5000-unit admission. Neither was among the large builds
+  (207 DVS builds in the census: at most 0.076 s, xuLarge1000).
+- *DVS's presolve term double-counts on a presolved start* (kPresolve x
+  size plus, since R136, the presolve in the LP effort): one of 191 root
+  calls (satellites2-40, +5.7 % booked, 1.85 work-s for 0.36 s of wall
+  either way). Left as is.
+- *jarama's root PADM stays outside 2x* (1.6-4.0 wall s per work-s after
+  the presolve term): the rest is the block simplex's tick rate, R136's
+  open item 4.
+
 ### Pools on the honest auxiliary-LP clock: what R137 measured and did not ship (2026-11-16)
 
 Report: `R137-pools-honest-clock.md`. Shipped: the polish cap rescaled by
@@ -81,10 +110,11 @@ clock". Measured and left:
   update ticks at 3.5x the policy rate; the terms added here move it by
   4 %. The simplex tick unit is shared with the node route and was not
   touched (R130).
-- *PADM's own block presolves* (raw `Highs`, R95 measure) are still
+- *PADM's own block presolves* (raw `Highs`, R95 measure) were still
   uncounted: 0.44 s of a 0.93 s first block on nw04-0.1. PADM's measure is
   priced at the policy rate, the auxiliary clock at the census median, so
-  one presolve constant would not serve both; left for a PADM round.
+  one presolve constant would not serve both. Superseded by R139: PADM
+  books them with its own constant (26 policy ticks per presolve unit).
 
 ### Root completion: a pool clamp costs two only incumbents; the follower presolve is uncounted (R133, 2026-11-16)
 

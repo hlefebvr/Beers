@@ -82,7 +82,8 @@ round is already at the root bound or the wall deadline has passed.
 The cap is cooperative: the solver cannot preempt user code, so poll
 `ctx.should_stop()`. In deterministic mode, `ctx.time_left()` returns remaining
 backend work seconds, not elapsed wall seconds (on the HiGHS backend an
-auxiliary LP's work includes its scans, presolve and postsolve since R136;
+auxiliary LP's work includes its scans, presolve and postsolve since R136
+and its model loads since R139;
 docs/determinism.md, "Auxiliary-LP clock"). Solver LP/certification services
 debit this allowance, with a fixed admission charge for zero-pivot calls; the
 remaining separation/node pool is respected. `should_stop()` also checks the
@@ -1089,7 +1090,7 @@ from deterministic quantities only").
 
 The root heuristics run as one consecutive chain -- greedy's completion (one follower LP), the candidate polish, PADM -- and share ONE soft budget (`HBS_HEUR_POOL_FRAC`, 5% of the B&B limit, floored at 2 s). Three properties, in order of importance:
 
-**An engine is never truncated mid-run.** The budget is checked between engines only. Truncating is what made the old design waste work: a partial follower LP yields nothing at all, and the trace on the zero-upper-level-row models is literally `follower status 8` followed by `greedy-root --` and a solve that ends with no incumbent. The completions are therefore UNCAPPED -- bounded only by the wall deadline and the effort left -- and their cost still accrues to `heur_spent_` (since R136 including the follower LP's presolve, which booked nothing before: square47_0_100's completion 0 -> 15.6 work-s), it just cannot cut them off. This is what makes `eilA101-2_0_100`, `tbfp-network_0_100` and `supportcase6_0_100` produce a point from greedy's own completion, and what lets `neos-5104907-jarama_0_100` find 54500.8814088 where the shipped code found nothing at all.
+**An engine is never truncated mid-run.** The budget is checked between engines only. Truncating is what made the old design waste work: a partial follower LP yields nothing at all, and the trace on the zero-upper-level-row models is literally `follower status 8` followed by `greedy-root --` and a solve that ends with no incumbent. The completions are therefore UNCAPPED -- bounded only by the wall deadline and the effort left -- and their cost still accrues to `heur_spent_` (since R136 including the follower LP's presolve, which booked nothing before: square47_0_100's completion 0 -> 15.6 work-s; since R139 also the build of its LPs, booked on the first run: 15.6 -> 18.3 work-s), it just cannot cut them off. This is what makes `eilA101-2_0_100`, `tbfp-network_0_100` and `supportcase6_0_100` produce a point from greedy's own completion, and what lets `neos-5104907-jarama_0_100` find 54500.8814088 where the shipped code found nothing at all.
 
 **The stop rule is a CONJUNCTION: over budget AND holding a point.** The old check was `heur_pool_left() <= 0` with no point condition, which is the wrong half -- it quit the chain empty-handed exactly where the remaining engines were the only thing that could still produce a primal. With no point in hand the chain keeps going and padm-root is handed the whole remaining effort instead of the pool leftovers: a point is worth far more than the budget.
 
@@ -1259,6 +1260,10 @@ LPs tick-clamped; the no-point cap by PADM's ticks.  The work models were
 fitted to the per-call wall on the M2 (DVS: predicted/actual median 0.93,
 p10 0.40, p90 1.34; CLNS: rms log error 0.75, 0.8 on xuLarge where its
 budget binds), so the tuned caps keep their wall meaning on that machine.
+DVS's tick weight is 0.23 since R139 (0.26 before): R136's auxiliary-LP
+clock added the scans to the LP effort it weighs, which its per-solve and
+per-iteration terms had absorbed (determinism.md, "DVS tick weight"). PADM's
+ticks include its block presolves and postsolves since R139.
 Evidence: the recommended stack on 14 instances run alone, with 3 parallel
 jobs, and with 3 jobs plus 4 busy loops (wall up to 2x) gives identical
 nodes, LP iterations, heuristic LP iterations, root incumbents and primal
