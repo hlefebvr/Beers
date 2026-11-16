@@ -2965,6 +2965,29 @@ namespace highs::bilevel
           }
         r_.heur_.greedy_secs_ = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
+        if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+          {
+            // The completion's budget line: what it was given, what it
+            // booked, and where the work went (follower / HPR / dual LP).
+            const auto& g = *r_.heur_.greedy_;
+            std::cerr << "[greedy-budget] cap=" << cap
+                      << "s pool_left=" << r_.heur_.heur_pool_left()
+                      << "s tick_limit=" << (det_effort()
+                           ? double(cap) * det_ticks_per_sec() : 0.0)
+                      << " ticks_used=" << g.ticks_used()
+                      << " work=" << g.ticks_used() / det_ticks_per_sec()
+                      << "s wall=" << r_.heur_.greedy_secs_ << "s found="
+                      << (found ? 1 : 0);
+            static const char* const kName[3] = {"foll", "hpr", "dual"};
+            for (int k = 0; k < 3; ++k)
+              {
+                const auto& t = g.tally(k);
+                std::cerr << " " << kName[k] << "=" << t.solves << "/"
+                          << t.iters << "it/" << t.ticks << "t/" << t.secs
+                          << "s/ws" << t.work_stops;
+              }
+            std::cerr << "\n";
+          }
         return found;
       }
 

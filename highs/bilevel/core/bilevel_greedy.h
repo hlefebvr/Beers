@@ -391,6 +391,20 @@ namespace highs::bilevel
         mutable double foll_secs_ = 0.0, fc_hpr_secs_run_ = 0.0,
                        dual_lp_secs_ = 0.0;
         double& solve_secs(const LpSolverInterface& m) const;
+  public:
+        /// Per-run solve census (reset by run(); the HBS_PADM_DEBUG
+        /// `[greedy-budget]` line of greedy_compute_root): solves, simplex
+        /// iterations, LP work (ticks),
+        /// wall, and how many solves stopped on the work limit, per model
+        /// (0 follower, 1 HPR, 2 dual selection).
+        struct SolveTally
+        {
+          Count solves = 0, iters = 0, work_stops = 0;
+          double ticks = 0.0, secs = 0.0;
+        };
+        const SolveTally& tally(int k) const { return tally_[k]; }
+  private:
+        mutable SolveTally tally_[3];
         Count sel_checked_ = 0, sel_violated_ = 0, sel_ok_ = 0,
               sel_fallback_ = 0;
         std::unique_ptr<LpSolverInterface> foll_;

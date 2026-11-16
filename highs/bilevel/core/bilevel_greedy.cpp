@@ -316,6 +316,7 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
         {
           if (!ok_) return false;
           ticks_run_ = 0.0;
+          for (SolveTally& t : tally_) t = SolveTally();
           target_ = target;
           have_best_duals_ = false;
           have_pending_duals_ = false;
@@ -700,6 +701,13 @@ BilevelGreedy::optimize(LpSolverInterface& m, double time_limit,
           m.solve(request, result);
           solve_secs(m) += result.seconds;
           if (clamped) ticks_run_ += m.effort() - t0;
+          SolveTally& t = tally_[&m == foll_.get() ? 0
+                                 : (&m == fc_hpr_.get() ? 1 : 2)];
+          ++t.solves;
+          t.iters += std::max<LpCount>(0, result.simplex_iterations);
+          t.ticks += m.effort() - t0;
+          t.secs += result.seconds;
+          if (result.status == LpStatus::kWorkLimit) ++t.work_stops;
           return ::highs::bilevel::util::aux_lp_exit_code(m, result, "greedy");
         }
 
