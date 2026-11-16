@@ -773,7 +773,8 @@ other five are 2AP05-16, which finds -37 (its optimum) at the root on 5 of
 **Superseded by R95 (2026-11-10).** The pricing floor below was dropped
 (R89, measured_negatives.md) and replaced by the counted PRICE/CHUZC/CHUZR
 scan work, "PADM block solves: PRICE/CHUZC/CHUZR scan work" above: today
-every LP block solve is charged update + build / 64 + 0.25 x scan entries,
+every LP block solve is charged update + build / 64 + 0.25 x scan entries
+(+ 26 x presolve + 0.73 x postsolve units since R139),
 by the clamp callback and by `synthetic_ticks()` alike, `charge_solve` is
 the print-only `trace_solve`, and `HBS_PADM_TICKS_PER_NZ` no longer exists.
 The section is kept as the record of the floor's design.
