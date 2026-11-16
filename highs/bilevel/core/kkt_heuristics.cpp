@@ -3017,7 +3017,7 @@ namespace highs::bilevel
                 const auto& t = g.tally(k);
                 std::cerr << " " << kName[k] << "=" << t.solves << "/"
                           << t.iters << "it/" << t.ticks << "t/" << t.secs
-                          << "s/ws" << t.work_stops;
+                          << "s/ws" << t.work_stops << "/sp" << t.specialised;
               }
             std::cerr << "\n";
           }

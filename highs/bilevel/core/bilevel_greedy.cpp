@@ -714,6 +714,7 @@ BilevelGreedy::optimize(LpSolverInterface& m, double time_limit,
           t.ticks += m.effort() - t0;
           t.secs += result.seconds;
           if (result.status == LpStatus::kWorkLimit) ++t.work_stops;
+          if (result.route != LpSolveRoute::kStandard) ++t.specialised;
           return ::highs::bilevel::util::aux_lp_exit_code(m, result, "greedy");
         }
 

@@ -409,7 +409,7 @@ namespace highs::bilevel
         /// (0 follower, 1 HPR, 2 dual selection).
         struct SolveTally
         {
-          Count solves = 0, iters = 0, work_stops = 0;
+          Count solves = 0, iters = 0, work_stops = 0, specialised = 0;
           double ticks = 0.0, secs = 0.0;
         };
         const SolveTally& tally(int k) const { return tally_[k]; }
