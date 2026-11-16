@@ -39,9 +39,10 @@ docs/measured_negatives.md.)
 
 Mode `root`: the serial root PADM (padm-root, padm-alt) tick-clamps every
 LP block solve at 1x the remaining budget under HBS_DETERMINISTIC, and a
-run without a point stops at the penalty stall instead of jumping to the
-maximum penalty.  On neos-1337307_0_100 seed 1 (Linux x86-64) the 1st
-block re-solve after that jump stalled in a possibly-singular-basis
+stalled run stops at the penalty stall (until R134 it jumped to the
+maximum penalty; R138 extended the stop to runs holding a point, which
+this instance's root runs do not).  On neos-1337307_0_100 seed 1 (Linux
+x86-64) the 1st block re-solve after that jump stalled in a possibly-singular-basis
 refactorization loop; unclamped it ran to the -t deadline (12x its 15 s
 pool in work), clamped it spent the whole budget for no point.  At the
 default rate every root run must end within one block-solve step of its

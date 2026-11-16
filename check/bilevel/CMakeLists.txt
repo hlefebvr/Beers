@@ -835,7 +835,7 @@ if(BUILD_BILEVEL)
       wall "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
   # The serial root PADM tick-clamps every block solve at 1x the remaining
   # budget under HBS_DETERMINISTIC (docs/determinism.md, "Root-PADM work
-  # budget"), and a run without a point stops at the penalty stall
+  # budget"), and a stalled run stops at the penalty stall
   # (docs/heuristics.md, "PADM penalty stall"): on neos-1337307_0_100 seed 1
   # (Linux x86-64) the 1st block re-solve after the jump to the maximum
   # penalty ran to the -t deadline before.  Every root run must end within
