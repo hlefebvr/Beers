@@ -8,10 +8,10 @@ Everything else, and every solve the engine declines, is answered by the
 native HiGHS solver inside the same adapter call. The engine is on by
 default (`HBS_PIN_NODE_LP=0` turns every route off).
 
-Whole-solver effect, last accepted campaign `47f689d1a` (300 s, `-j 1`;
+Whole-solver effect, last accepted campaign `b840ff0ce` (300 s, `-j 1`;
 record in [pin_node_lp_completion.md, section 6](pin_node_lp_completion.md#6-campaign-record)):
-engine off / on total 1.218 espresso (155 instances), 1.278 lungo (264);
-B&B 1.202 / 1.253; solved 139 / 155 and 243 / 264; 0 wrong results. The
+engine off / on total 1.219 espresso (155 instances), 1.279 lungo (264);
+B&B 1.205 / 1.253; solved 139 / 155 and 243 / 264; 0 wrong results. The
 later rounds kept every tree of their identity panels, except that R106's
 smaller tallied objects move memory-bound runs (ic97 seed 0); R107's
 restructuring is bitwise R106 on 60 cells and cost a measured 0.9 % B&B
