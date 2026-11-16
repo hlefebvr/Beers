@@ -1186,6 +1186,20 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
   // After the options are in, so a refused request leaves the basis alone.
   if (request.start == LpStart::kCold) highs_.clearSolver();
   armCallback(request, native_work_stop);
+  // An auxiliary LP's presolve is counted work, so a work stop bounds it
+  // too: what is left of the stop, in presolve units.
+  struct PresolveLimitScope {
+    Highs* highs = nullptr;
+    ~PresolveLimitScope() {
+      if (highs) highs->setPresolveWorkLimit(kHighsInf);
+    }
+  } presolve_limit_scope;
+  if (config_.auxiliary_work && native_work_stop < kLpInf) {
+    highs_.setPresolveWorkLimit(
+        std::max(0.0, native_work_stop - nativeEffort()) /
+        kAuxTicksPerPresolveWork);
+    presolve_limit_scope.highs = &highs_;
+  }
 
   const std::chrono::steady_clock::time_point start =
       std::chrono::steady_clock::now();
