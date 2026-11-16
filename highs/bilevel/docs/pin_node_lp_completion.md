@@ -301,17 +301,21 @@ Shifted geomeans, bilevel / arm (above 1 = the arm is faster):
 |---|---|---|---|---|
 | bilevel / engine | 1.294 | 1.293 | 1.434 | 1.450 |
 | bilevel / engine, solved by all | 1.362 | 1.501 | 1.504 | 1.603 |
-| bilevel / landing engine-off | 1.057 | 1.072 | 1.123 | 1.157 |
+| bilevel / engine-off arm of the same binary | 1.057 | 1.072 | 1.123 | 1.157 |
 | same binary twice | 1.001 | 1.000 | 1.000 | 1.000 |
 
-Solved: engine 139 / 243, landing 138 / 241, bilevel 138 / 239 (the
+The engine-off arm is this tip with `HBS_PIN_NODE_LP=0`: the landing
+base `29e33b0bf` plus the heuristic and clock changes this branch
+carries for both arms (R132, R134, R136, R137), not a build of the
+landing branch itself (that campaign is scheduled).
+Solved: engine 139 / 243, engine-off 138 / 241, bilevel 138 / 239 (the
 engine adds neos-686190 and four lungo OR cells; 0 stop-the-line). The
 engine's gain sits on interKP (2.8-3.2x), OR (1.4-2.5x), general (1.6-1.8x),
-ns 1.6, xuLarge 1.2, bmilplib 1.2, neos 1.1-1.4, air 1.2; the landing
-alone gives interKP 1.5-1.6, OR 1.3-1.6, bmilplib 1.1, xuLarge 1.1. Cells
+ns 1.6, xuLarge 1.2, bmilplib 1.2, neos 1.1-1.4, air 1.2; the engine-off
+arm gives interKP 1.5-1.6, OR 1.3-1.6, bmilplib 1.1, xuLarge 1.1. Cells
 the policy does not touch (rndgraph, tree, sp, fast, bab) sit at 1.0, the
 three tiny ex cells at 0.8. Time-limited cells: the engine runs 3.5x the
-nodes per second of bilevel, the landing 1.3-1.6x.
+nodes per second of bilevel, the engine-off arm 1.3-1.6x.
 
 **Campaign `9a374f605` (2026-11-16; `b840ff0ce` plus R137, the root
 polish cap rescaled by 1.086, the polish's own median ratio of honest to
