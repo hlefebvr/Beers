@@ -33,9 +33,11 @@ numbers quoted here are the record.
   bundle) and R132 (root PADM clamp) with the record commits of R129 and
   the R130 / R131 negatives (tip `47f689d1a`); then R134 (PADM stall
   rule), R135 (incremental tally) and R136 (auxiliary-LP clock) with the
-  R133 record (its Completion clamp is parked on `feat/pin-node-lp-r133`,
-  owner decision) (tip `b840ff0ce`); then R137 (polish cap under the
-  honest clock), the landing tip `9a374f605`. R107's restructured series (tip `165d0df4d`) is
+  R133 record (its Completion clamp stays off the branch: the owner
+  decided on 2026-11-16 to keep the root Completion as the documented
+  exception to the pool, since the clamp costs square47, jarama and
+  supportcase12 their only incumbent) (tip `b840ff0ce`); then R137
+  (polish cap under the honest clock), the landing tip `9a374f605`. R107's restructured series (tip `165d0df4d`) is
   bitwise the R106 tree on a 60-cell identity panel (every non-timing
   counter of every `PIN_*` line); it cost 0.9 % B&B on a 36-cell-seed
   timing panel (geomean 1.0088, max 1.024), from layout and cross-unit call
