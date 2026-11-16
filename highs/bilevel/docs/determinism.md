@@ -292,6 +292,13 @@ A DVS call whose work model underestimates its LPs by more than
 `DVS (no point)` 150.05 s on neos-5049753-cuanza_50_50, i.e. exactly
 5 x 30 + 0.05), and is load-dependent there by construction.
 
+Work an auxiliary LP's backend does not count runs outside every tick
+clamp. The HiGHS backend's effort is HEkk's synthetic ticks: LP presolve
+and the PRICE/CHUZC scans are not in it (PADM adds both build and scan
+terms of its own, R95). On square47_0_100 the root greedy completion is one
+follower LP that presolve reduces to empty: 0 iterations, 0 ticks, 17-33 s
+of wall at `-t 300` (R133 census, measured_negatives.md "Root completion").
+
 # Node-PADM work budget inside block solves (2026-10-19)
 
 ## Symptom

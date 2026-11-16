@@ -21,6 +21,44 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Root completion: a pool clamp costs two only incumbents; the follower presolve is uncounted (R133, 2026-11-16)
+
+Report: `R133-completion-budget.md`. Panel `-t 300 -j 1 -r lp-lp`, seeds 0-4,
+paired (metalgearray, CPUs 0-5), base `a3fc440b8` against the greedy
+completion tick-clamped at what is left of the 15 s root pool (R132's PADM
+rule applied to `greedy_compute_root`).
+
+- *The pool clamp* binds on 3 of 15 cells, every seed, and costs the only
+  incumbent on two of them:
+  - neos-5104907-jarama_0_100: the follower LP needs 186616 iterations,
+    booked 99.7 work-s in 26-27 s of wall (the HEkk clock runs 3.75x the
+    policy rate there). Cut at 15 work-s (5 s of wall) it yields nothing;
+    the run ends without a primal on 5 of 5 seeds (base 54500.88-54725.36,
+    gap 98.83 %).
+  - supportcase12_0_100: the follower LP takes 1.4 s, the dual-selection
+    LP 69488 iterations (70.9 work-s, 85-139 s of wall). Cut, the
+    unselected duals violate 864-951 effective dual bounds and the point is
+    rejected; no primal on 5 of 5 seeds (base -2321.75 to -2365.84, gap
+    222-228 %).
+  - neos-5049753-cuanza_0_100: no point in either arm; the completion's
+    wall falls from 56-217 s to 49-53 s, then PADM and DVS (no point) spend
+    it, so the chain stays at 54-84 s.
+  - The 12 other cells take identical decisions; the clamp never binds.
+- *A larger no-point allowance* (PADM's `HBS_PADM_NOPOINT_CAP` 45 s): not
+  built; jarama needs 99.7 and supportcase12 70.9 work-s, so 45 keeps
+  neither. A budget that keeps both is a third of `-t 300`.
+- *Square47 is outside any tick clamp.* square47_0_100's (and
+  square41_0_100's) completion is one follower LP that HiGHS presolve
+  reduces to empty (61591 x 95030, 27.3M nonzeros; 18 s in the first
+  presolve pass): 0 simplex iterations, 0 ticks booked, 17-33 s of wall.
+  Without presolve (`HBS_GREEDY_FOLL_PRESOLVE=0`, seeds 0 and 2) the same
+  point costs 3562 / 5511 iterations, 1.4 / 3.1 work-s booked in 8.5 / 23 s
+  of wall: the aux-LP clock leaves PRICE out (PADM counts it since R95), so
+  that LP is undercounted 6-7x. The census over the other completion cells
+  (booked / wall s): bab2 0.18 / 1.09, co-100 0.0015 / 0.76, s250r10 1.25 /
+  7.56, supportcase6 0.11 / 1.21, nursesched-medium 0.39 / 0.61, opm2 0.50 /
+  0.70, neos-933966 0.01-0.18 / 0.14-0.22.
+
 ### Root-PADM clamp: a 2x safety factor, a per-rebuild charge (R132, 2026-11-15)
 
 Report: `R132-padm-budget-overrun.md`. The fix tick-clamps every serial
