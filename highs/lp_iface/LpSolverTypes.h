@@ -67,8 +67,11 @@ enum class LpSense { kMinimize = 0, kMaximize };
 
 // Which implementation sits behind an LpSolverInterface.  The enumerators
 // name the backends; nothing else in the neutral layer does.
-// kNone names no backend (an LpBasis without payload).
-enum class LpBackendKind { kNone = 0, kHiGHS, kCplex, kHiGHSUpstream };
+// kNone names no backend (an LpBasis without payload).  kPinlp is the
+// node-engine composite (PinlpBackend) over a standard backend: a kind for
+// identity and basis payloads, not a selectable backend (lpBackendFromString
+// does not accept it, createLpSolver does not build it).
+enum class LpBackendKind { kNone = 0, kHiGHS, kCplex, kHiGHSUpstream, kPinlp };
 
 // Outcome of one solve.  The mapping from each backend's native statuses is
 // in the design note (status mapping table) and in each backend.

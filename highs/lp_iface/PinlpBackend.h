@@ -56,7 +56,7 @@ class PinlpBackend : public LpSolverInterface {
   explicit PinlpBackend(std::unique_ptr<LpSolverInterface> standard);
   ~PinlpBackend() override;
 
-  // The composite behind `solver`, or nullptr.
+  // The composite behind `solver` (checks kind()), or nullptr.
   static PinlpBackend* from(LpSolverInterface* solver);
   static const PinlpBackend* from(const LpSolverInterface* solver);
 
@@ -221,8 +221,16 @@ class PinlpBackend : public LpSolverInterface {
   // abandon the live engine, drop the node route's states and workspace
   // and the cleanup lane (structural, option or external changes).
   void dropPinState();
-  // The payload kind this composite stamps on engine bases and accepts.
+  // The payload kind this composite stamps on engine bases (kPinlp).
   LpBackendKind payloadKind() const;
+  // Payload kinds whose tags it reads as its own: kPinlp, and the standard
+  // backend's kind (the tree stores bases in the standard layout and
+  // returns them under that kind).
+  bool ownsPayload(LpBackendKind kind) const;
+  // `basis` as the standard backend takes it: a kPinlp payload relabelled
+  // with the standard backend's kind (a copy in forward_scratch_), any
+  // other basis as it is.
+  const LpBasis& forStandard(const LpBasis& basis);
 
   std::unique_ptr<LpSolverInterface> standard_;
   // The node route and the cleanup lane; both always exist.
@@ -234,6 +242,7 @@ class PinlpBackend : public LpSolverInterface {
   LpCount native_pin_iterations_ = 0;
   // The `standard` row of the route tally for this LP (LpRouteTally.h).
   LpRouteStandardBuffer route_standard_;
+  LpBasis forward_scratch_;  // forStandard's copy
 };
 
 #endif  // LP_IFACE_PINLP_BACKEND_H_

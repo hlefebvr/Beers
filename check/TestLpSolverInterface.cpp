@@ -646,7 +646,11 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   std::unique_ptr<LpSolverInterface> highs =
       createLpSolver(LpBackendKind::kHiGHS);
   REQUIRE(highs != nullptr);
-  REQUIRE(highs->kind() == LpBackendKind::kHiGHS);
+  // The default build wraps the adapter in the node-engine composite
+  // (unless HBS_PIN_NODE_LP=0); its standard backend is the adapter.
+  REQUIRE((highs->kind() == LpBackendKind::kHiGHS ||
+           highs->kind() == LpBackendKind::kPinlp));
+  REQUIRE(highs->standardSolver()->kind() == LpBackendKind::kHiGHS);
   // Backend-specific access goes through kind() and the concrete class.
   REQUIRE(HighsLpBackend::from(highs.get()) != nullptr);
   REQUIRE(HighsLpBackend::from(static_cast<LpSolverInterface*>(nullptr)) ==
@@ -4279,7 +4283,8 @@ TEST_CASE("LpIfaceConformanceClone", "[lp_iface]") {
       REQUIRE(be->effort() == 0.0);
     std::unique_ptr<LpSolverInterface> copy = be->clone();
     REQUIRE(copy != nullptr);
-    REQUIRE(copy->kind() == kind);
+    REQUIRE(copy->kind() == be->kind());
+    REQUIRE(copy->standardSolver()->kind() == kind);
     REQUIRE(copy->effort() == 0.0);
     REQUIRE(copy->dualFeasibilityTolerance() == 1e-8);
     LpModel a, b;

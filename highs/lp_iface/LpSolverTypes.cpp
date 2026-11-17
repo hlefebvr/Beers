@@ -122,6 +122,8 @@ const char* lpBackendName(LpBackendKind kind) {
       return "cplex";
     case LpBackendKind::kHiGHSUpstream:
       return "highs-upstream";
+    case LpBackendKind::kPinlp:
+      return "pinlp";
   }
   return "unknown";
 }

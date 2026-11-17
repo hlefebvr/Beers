@@ -244,7 +244,7 @@ aux_lp_exit_code(const LpSolverInterface& lp, const LpSolveResult& result,
           }
           if (first)
             std::cerr << "[aux-lp] " << site << ": LP solve failed (backend "
-                      << lpBackendName(lp.kind()) << ", native status "
+                      << lpBackendName(lp.standardSolver()->kind()) << ", native status "
                       << result.native_status << "); treated as not optimal\n";
         }
       switch (result.status)

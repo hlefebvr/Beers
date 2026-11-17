@@ -2647,12 +2647,25 @@ engine's own contract in [pin_engine_design.md](pin_engine_design.md).
   the standard adapter first synchronises the native state through the
   delegate-owner hook (mutable access drops the specialised solver's state
   and checkpoints).
+- **Identity and payload.** The composite's `kind()` is `kPinlp`, a kind
+  for identity and payloads only (`lpBackendFromString` does not accept it,
+  `createLpSolver` does not build it; `PinlpBackend::from()` checks it).
+  Backend-specific set-up reaches the standard backend through
+  `standardSolver()`; the MIP's second instances of "the same backend"
+  (the IPM recovery LP, the root race lanes) and the race's lane list use
+  `standardSolver()->kind()`: the factory builds for that kind what it
+  builds for the relaxation (the composite again, by default, whose engine
+  never answers their unhinted solves), as before the composite had a kind
+  of its own.
 - **State.** The specialised solver's states, checkpoint cache and basis
-  tags (carried in the `LpBasis` payload slot under the composite's
-  `kind()`, which reports the standard backend's kind) are private to the
-  composite. A tag is `tags[0] <= -2`, which no standard backend's own
-  payload uses, so the standard backend keeps it in its basis and the
-  tree's stored bases bring it back. `clone()` clones the standard backend
+  tags (in the `LpBasis` payload under `kPinlp`, `tags[0] <= -2`, which no
+  standard backend's own payload uses) are private to the composite. A
+  basis forwarded to the standard backend is relabelled with that
+  backend's kind, so it keeps the tag in its basis; the MIP's
+  `HighsBasis` store keeps `kPinlp` tags in the same slots as HiGHS
+  payloads (`HighsLpBackend::toHighsBasis`) and returns them as `kHiGHS`;
+  the composite reads tags under `kPinlp` and under its standard
+  backend's kind. `clone()` clones the standard backend
   and copies the route switches, never engine state; concurrent instances
   share nothing.
 

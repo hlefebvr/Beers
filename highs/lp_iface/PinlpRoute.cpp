@@ -119,7 +119,7 @@ void PinlpBackend::PinRoute::makeUnique() {
 
 bool PinlpBackend::PinRoute::startSerial(const LpStartTag& tag,
                                            uint64_t& serial) {
-  if (!enabled || mip_lp || !ws || tag.backend != b.payloadKind() ||
+  if (!enabled || mip_lp || !ws || !b.ownsPayload(tag.backend) ||
       tag.tags[0] > -2 ||
       tag.tags[1] != static_cast<int64_t>(ws->ds.generation()))
     return false;
@@ -137,7 +137,11 @@ void PinlpBackend::PinRoute::abandon() {
   standard().getBasis(native_basis);
   // A prepared-but-unmodified tableau must not invalidate a native invert
   // or alter its warm-start trajectory merely because a caller reconfigures.
-  if (!live->sameBasis(native_basis)) standard().setBasis(basis);
+  if (!live->sameBasis(native_basis)) {
+    // The engine tag rides on under the standard backend's payload kind.
+    basis.payload_backend = standard().kind();
+    standard().setBasis(basis);
+  }
   live.reset();
   current = false;
   stats.synchronize_seconds +=
@@ -820,7 +824,7 @@ bool PinlpBackend::PinRoute::restore(const LpBasis& basis) {
   // reinstalling a plunge start; the next record starts the next plunge.
   store.setPlungeNext(false);
   const bool tagged =
-      basis.payload_backend == b.payloadKind() &&
+      b.ownsPayload(basis.payload_backend) &&
       basis.payload_tags[0] <= -2 &&
       basis.payload_tags[1] == static_cast<int64_t>(ws->ds.generation());
   const uint64_t serial =

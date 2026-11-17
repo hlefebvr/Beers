@@ -319,7 +319,12 @@ void HighsLpBackend::toHighsBasis(const LpBasis& from, HighsBasis& to) {
   to.row_status.resize(from.row_status.size());
   for (size_t i = 0; i < from.row_status.size(); i++)
     to.row_status[i] = static_cast<HighsBasisStatus>(from.row_status[i]);
-  if (from.payload_backend == LpBackendKind::kHiGHS) {
+  // HiGHS payloads, and the node-engine composite's (kPinlp: its checkpoint
+  // tags in the same two slots, no values), which the MIP's HighsBasis
+  // store must keep; fromHighsBasis returns both as kHiGHS, the standard
+  // kind the composite reads its tags under too.
+  if (from.payload_backend == LpBackendKind::kHiGHS ||
+      from.payload_backend == LpBackendKind::kPinlp) {
     to.scattered_dual_edge_weight = from.payload_values;
     to.dse_generation = static_cast<HighsInt>(from.payload_tags[0]);
     to.dse_num_col = static_cast<HighsInt>(from.payload_tags[1]);

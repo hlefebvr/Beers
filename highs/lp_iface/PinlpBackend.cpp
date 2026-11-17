@@ -60,16 +60,34 @@ PinlpBackend::~PinlpBackend() {
 }
 
 PinlpBackend* PinlpBackend::from(LpSolverInterface* solver) {
-  return dynamic_cast<PinlpBackend*>(solver);
+  return solver != nullptr && solver->kind() == LpBackendKind::kPinlp
+             ? static_cast<PinlpBackend*>(solver)
+             : nullptr;
 }
 
 const PinlpBackend* PinlpBackend::from(const LpSolverInterface* solver) {
-  return dynamic_cast<const PinlpBackend*>(solver);
+  return solver != nullptr && solver->kind() == LpBackendKind::kPinlp
+             ? static_cast<const PinlpBackend*>(solver)
+             : nullptr;
 }
 
-LpBackendKind PinlpBackend::kind() const { return standard_->kind(); }
+LpBackendKind PinlpBackend::kind() const { return LpBackendKind::kPinlp; }
 
-LpBackendKind PinlpBackend::payloadKind() const { return kind(); }
+LpBackendKind PinlpBackend::payloadKind() const { return LpBackendKind::kPinlp; }
+
+bool PinlpBackend::ownsPayload(LpBackendKind kind) const {
+  return kind == LpBackendKind::kPinlp || kind == standard_->kind();
+}
+
+const LpBasis& PinlpBackend::forStandard(const LpBasis& basis) {
+  if (basis.payload_backend != LpBackendKind::kPinlp) return basis;
+  // An engine tag rides on to the standard backend under its own payload
+  // kind (it keeps the tag in its basis, through which the tree's stored
+  // bases bring it back).  The scratch keeps its capacity.
+  forward_scratch_ = basis;
+  forward_scratch_.payload_backend = standard_->kind();
+  return forward_scratch_;
+}
 
 uint32_t PinlpBackend::capabilities() const {
   return standard_->capabilities();
@@ -90,7 +108,7 @@ std::unique_ptr<LpSolverInterface> PinlpBackend::clone() const {
                          pin_->live != nullptr;
   LpBasis cloned_basis;
   getBasis(cloned_basis);
-  if (own_state) copy->standard_->setBasis(cloned_basis);
+  if (own_state) copy->standard_->setBasis(copy->forStandard(cloned_basis));
   return std::unique_ptr<LpSolverInterface>(copy);
 }
 
@@ -453,7 +471,7 @@ LpReturn PinlpBackend::setBasis(const LpBasis& basis) {
   // engine keeps its checkpoint before the standard basis replaces it.
   if (pin_->enabled && basis.valid) pin_->store.remember();
   pin_->abandon();
-  return standard_->setBasis(basis);
+  return standard_->setBasis(forStandard(basis));
 }
 
 bool PinlpBackend::basisValid() const {

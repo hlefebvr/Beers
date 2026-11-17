@@ -1336,7 +1336,7 @@ void HighsLpRelaxation::loadModel() {
         highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kWarning,
                      "[node-lp-trace] disabled: requires the highs LP backend "
                      "(selected: %s)\n",
-                     lpBackendName(lpsolver->kind()));
+                     lpBackendName(lpsolver->standardSolver()->kind()));
       } else if (mipsolver.options_mip_->threads != 1 ||
           mipsolver.options_mip_->parallel == kHighsOnString) {
         highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kWarning,
@@ -2834,7 +2834,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         // of the same LP on a second instance of the same backend, then
         // re-solve from its basis.
         std::unique_ptr<LpSolverInterface> ipm =
-            createLpSolver(lpsolver->kind());
+            createLpSolver(lpsolver->standardSolver()->kind());
         assert(ipm);
         // check if only root presolve is allowed
         const bool use_presolve =
@@ -3090,7 +3090,7 @@ bool HighsLpRelaxation::rootRaceEligible(bool valid_basis, bool use_simplex,
   else if (this->solved_first_lp) why = "not the first root solve";
   else if (bl.pairs.empty() && bl.row_pairs.empty()) why = "no pairs (plain MIP)";
   else if (nthreads < 2) why = "threads < 2";
-  else if (rootRaceLaneNames(lpsolver->kind()).empty())
+  else if (rootRaceLaneNames(lpsolver->standardSolver()->kind()).empty())
     why = "no lanes configured";
   else if ((double)lpsolver->numNonzeros() > rootRaceMaxNnz())
     why = "LP above HBS_ROOT_RACE_MAX_NNZ";
@@ -3145,7 +3145,7 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
       mo.threads > 0 ? mo.threads : (HighsInt)highs::parallel::num_threads();
   const double race_t0 = mipsolver.timer_.read();
   const double grace = rootRaceGrace();
-  const LpBackendKind kind = lpsolver->kind();
+  const LpBackendKind kind = lpsolver->standardSolver()->kind();
   // Every lane is an LpSolverInterface of the relaxation's backend: no raw
   // solver access.  Dual simplex runs ONCE, start to finish, on this
   // thread; the lanes join it after the grace period if it is still going.
