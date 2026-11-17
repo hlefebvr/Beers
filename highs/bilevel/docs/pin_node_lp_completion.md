@@ -290,32 +290,40 @@ the audit campaign, section 11 the post-audit candidates, section 12 the
 defaults table and this record; "the R*n* paragraph in pin_node_lp.md"
 refers to round sections since condensed into that document's design text.
 
-**Baseline against `origin/bilevel` 237ecd43d (2026-11-16; the bilevel
-tip built with the campaign flags and run twice through the campaign;
-compared with the landing tip `9a374f605`; `RESULTS-base-237ecd43d-vs-9a374f605.md`
-in both campaign dirs).** The landing campaigns compared each tip with
-its predecessor; this is the first direct measurement against `bilevel`.
-Shifted geomeans, bilevel / arm (above 1 = the arm is faster):
+**Baseline against `origin/bilevel` 237ecd43d (2026-11-16/17; three
+builds through the campaign: the bilevel tip, the landing base
+`feat/bilevel-landing` 29e33b0bf (PR #54) and the engine tip `9a374f605`;
+`RESULTS-landing-29e33b0bf.md` in both campaign dirs).** The landing
+campaigns compared each tip with its predecessor; this is the direct
+measurement against `bilevel` with the landing base built on its own.
+Shifted geomeans, slower / faster (above 1 = the second build is faster):
 
 | contrast | espresso total | espresso B&B | lungo total | lungo B&B |
 |---|---|---|---|---|
+| bilevel / landing base | 1.051 | 1.066 | 1.108 | 1.143 |
+| bilevel / landing base, solved by all | 1.062 | 1.107 | 1.121 | 1.179 |
+| landing base / engine | 1.231 | 1.212 | 1.294 | 1.269 |
+| landing base / engine, solved by all | 1.282 | 1.357 | 1.342 | 1.361 |
 | bilevel / engine | 1.294 | 1.293 | 1.434 | 1.450 |
 | bilevel / engine, solved by all | 1.362 | 1.501 | 1.504 | 1.603 |
-| bilevel / engine-off arm of the same binary | 1.057 | 1.072 | 1.123 | 1.157 |
-| same binary twice | 1.001 | 1.000 | 1.000 | 1.000 |
+| landing base / engine-off arm of the engine tip | 1.006 | 1.005 | 1.013 | 1.013 |
+| same binary twice (bilevel, landing base) | 1.001, 0.999 | 1.000, 1.000 | 1.000, 1.001 | 1.000, 1.001 |
 
-The engine-off arm is this tip with `HBS_PIN_NODE_LP=0`: the landing
-base `29e33b0bf` plus the heuristic and clock changes this branch
-carries for both arms (R132, R134, R136, R137), not a build of the
-landing branch itself (that campaign is scheduled).
-Solved: engine 139 / 243, engine-off 138 / 241, bilevel 138 / 239 (the
-engine adds neos-686190 and four lungo OR cells; 0 stop-the-line). The
-engine's gain sits on interKP (2.8-3.2x), OR (1.4-2.5x), general (1.6-1.8x),
-ns 1.6, xuLarge 1.2, bmilplib 1.2, neos 1.1-1.4, air 1.2; the engine-off
-arm gives interKP 1.5-1.6, OR 1.3-1.6, bmilplib 1.1, xuLarge 1.1. Cells
-the policy does not touch (rndgraph, tree, sp, fast, bab) sit at 1.0, the
-three tiny ex cells at 0.8. Time-limited cells: the engine runs 3.5x the
-nodes per second of bilevel, the engine-off arm 1.3-1.6x.
+The engine-off arm (`HBS_PIN_NODE_LP=0`) is within 1.3 % of the landing
+base build, so the heuristic and clock changes this branch runs in both
+arms (R132, R134, R136, R137) are wall-neutral and the split is clean
+(1.051 x 1.231 = 1.294, 1.108 x 1.294 = 1.434). Solved: bilevel
+138 / 239, landing base 138 / 241 (OR10x500-0.50_10 and OR30x100-0.50_7),
+engine 139 / 243 (neos-686190, OR5x100-0.25_5, OR5x100-0.25_7; 0
+stop-the-line). The landing base's gain sits where its search-policy
+changes act, bilevel / landing B&B interKP 1.5, OR 1.3-1.6, air 1.1-1.3,
+xuLarge 1.1, bmilplib 1.1; the engine's on the pair-tree families,
+landing / engine B&B interKP 1.9-2.0, enigma 1.4-2.1, general 1.6-1.8,
+ns 1.6, sento 1.6, OR 1.1-1.6, air 1.1-1.4, neos 1.1-1.3, xuLarge 1.1,
+bmilplib 1.1, the three tiny ex cells 0.83. Cells neither touches
+(rndgraph, tree, sp, fast, n, bab) sit at 1.0. Time-limited cells: the
+landing base runs 1.3-1.6x the nodes per second of bilevel, the engine
+2.4-2.7x on top (3.5x bilevel).
 
 **Campaign `9a374f605` (2026-11-16; `b840ff0ce` plus R137, the root
 polish cap rescaled by 1.086, the polish's own median ratio of honest to
