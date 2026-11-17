@@ -37,7 +37,11 @@ numbers quoted here are the record.
   decided on 2026-11-16 to keep the root Completion as the documented
   exception to the pool, since the clamp costs square47, jarama and
   supportcase12 their only incumbent) (tip `b840ff0ce`); then R137
-  (polish cap under the honest clock), the landing tip `9a374f605`. R107's restructured series (tip `165d0df4d`) is
+  (polish cap under the honest clock), `9a374f605`; then R139 (the
+  auxiliary clock books model load and PADM's block presolve / postsolve,
+  the DVS tick weight 0.23) and R138 (PADM's alternate run starts from
+  the main run's first-iteration state, every stalled run stops, the
+  max-penalty jump deleted), the landing tip `f90c65149`. R107's restructured series (tip `165d0df4d`) is
   bitwise the R106 tree on a 60-cell identity panel (every non-timing
   counter of every `PIN_*` line); it cost 0.9 % B&B on a 36-cell-seed
   timing panel (geomean 1.0088, max 1.024), from layout and cross-unit call
@@ -48,12 +52,14 @@ numbers quoted here are the record.
 - **Default.** The engine answers the pair-tree node LPs with their
   separation re-solves, the root probe, and the λ-cleanup and face LPs
   (`HBS_PIN_NODE_LP`, on).
-- **Last accepted campaign** `9a374f605` (2026-11-16, the landing tip:
-  `b840ff0ce` plus R137's polish cap, against `b840ff0ce`, idle box):
-  engine off / on B&B 1.207 espresso, 1.253 lungo (total 1.224 / 1.277);
-  solved 139 / 155 and 243 / 264; 0 stop-the-line; previous ON / this ON
-  1.000 / 1.000 with every solved tree identical in both arms. The
-  campaigns before it on this branch: `b840ff0ce` (R134, R135, R136:
+- **Last accepted campaign** `f90c65149` (2026-11-17, the landing tip:
+  `9a374f605` plus R138 and R139, against `9a374f605`, idle box):
+  engine off / on B&B 1.202 espresso, 1.252 lungo (total 1.214 / 1.277);
+  solved 140 / 155 and 244 / 264 (l152lav-0.5 newly solved in both
+  families); 0 stop-the-line; previous ON / this ON 0.999 / 0.999 with
+  the solved trees identical on 138 / 140 and 238 / 244 cells. The
+  campaigns before it on this branch: `9a374f605` (R137: 1.000 / 1.000,
+  every solved tree identical), `b840ff0ce` (R134, R135, R136:
   1.003 / 1.002, trees identical 219 / 220, nw04 gap 0.56 -> 0.47 %),
   `47f689d1a` (R130, R131, R132: 0.999 / 0.997, trees identical 220 /
   222), `b625180db` (R124, R125, R127, R128: 0.997 / 1.008, OR30x100
@@ -84,8 +90,9 @@ numbers quoted here are the record.
   less the `legacy-search` preset test deleted with R112), all passing in
   each of the default, `HBS_PIN_NODE_LP=0` and `HBS_FACE_CANON=0` modes
   plus R132's `hbs_padm_root_work_budget` and R136's `hbs_aux_lp_work`:
-  180 tests, 180 / 180 in all three modes at `9a374f605` under `-j6` on
-  an idle box;
+  180 tests, 180 / 180 in the default and `HBS_PIN_NODE_LP=0` modes and
+  179 / 180 under `HBS_FACE_CANON=0` at `f90c65149` (the h80x wall-clock
+  test, passing alone) under `-j6` on an idle box;
   `hbs_padm_work_wall`, `hbs_dvs_nopoint_repro` and
   `hbs_pin_probe_keeps_idle_fixings_h80x6320d` are wall-clock tests that
   may need a rerun alone under a loaded box).
@@ -258,6 +265,7 @@ previous campaign's ON arm against this one. Newest first:
 
 | campaign | date | what changed | OFF / ON B&B (esp / lungo) | old ON / new ON B&B | verdict |
 |---|---|---|---|---|---|
+| `f90c65149` | 2026-11-17 | R138 PADM alternate start decoupled, every stalled run stops, max-penalty jump deleted; R139 auxiliary clock books model load and PADM block presolve / postsolve, DVS tick weight 0.23 | 1.202 / 1.252 | 0.999 / 0.999 | accepted; l152lav-0.5 newly solved in both families, landing tip |
 | `9a374f605` | 2026-11-16 | R137 root polish cap x 1.086 under the honest auxiliary clock | 1.207 / 1.253 | 1.000 / 1.000 | accepted; every solved tree identical, landing tip |
 | `b840ff0ce` | 2026-11-16 | R134 root PADM stall rule, R135 incremental kept tally (bitwise), R136 auxiliary-LP clock counts presolve / postsolve / scans | 1.205 / 1.253 | 1.003 / 1.002 | accepted; watch the air incumbents at the limit (R137) |
 | `47f689d1a` | 2026-11-16 | R130 engine tick floor deleted (cap a constant), R131 adapter copy bundle (bitwise), R132 root PADM block solves tick-clamped | 1.202 / 1.253 | 0.999 / 0.997 | accepted; search-neutral (trees identical on 220 of 222 solved cells) |
@@ -324,6 +332,43 @@ bmilplib 1.1, the three tiny ex cells 0.83. Cells neither touches
 (rndgraph, tree, sp, fast, n, bab) sit at 1.0. Time-limited cells: the
 landing base runs 1.3-1.6x the nodes per second of bilevel, the engine
 2.4-2.7x on top (3.5x bilevel).
+
+**Campaign `f90c65149` (2026-11-17; `9a374f605` plus R139, the auxiliary
+clock booking model load (15 ticks per entry plus 980 per call) and PADM's
+own measure booking block presolve / postsolve (26 / 0.73 ticks per unit),
+the DVS tick weight 0.26 -> 0.23; and R138, PADM's alternate run started
+from the main run's state after its first iteration, every stalled run
+stopped, the max-penalty jump deleted; `RESULTS-f90c65149.md` in both
+campaign dirs; archive for comparison `results-300-9a374f605`; idle
+box).** ACCEPTED, the landing tip. 0 stop-the-line; one status change in
+each family, both gains: l152lav-0.5 solves in 245 s (espresso) and 238 s
+(lungo) where the previous tip stopped at the limit with a 0.08 % gap
+(91806 nodes against 111927 / 115423). Solved 140 / 155 and 244 / 264.
+Solved trees identical to the previous campaign's: engine on 138 / 140
+espresso and 238 / 244 lungo, engine off 136 / 138 and 234 / 241 (the
+heuristic changes act in both arms). Movers: 2AP05-16, whose root DVS now
+returns the optimum (13534 -> 15253 nodes, B&B 0.79 -> 0.88 s, inside its
+0.55-1.13 s seed spread); OR30x100-0.50_7 (549958 -> 601862 nodes, 120.9
+-> 124.6 s, R138's alternate start; the engine-off arm 257.8 -> 253.5 s);
+OR30x100-0.50_10, OR30x100-0.50_6, OR10x500-0.50_9, pb6-50, sento1-0 and
+two interKP cells within 1 %.
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.214 | 1.202 | 1.277 | 1.252 |
+| previous ON / this ON | 0.996 | 0.999 | 0.999 | 0.999 |
+| previous OFF / this OFF | 1.004 | 1.003 | 0.999 | 1.000 |
+
+Where R138 acts: nw04's root heuristics leave the tree 3-4 % more nodes
+and the gap at the limit moves 0.47 -> 0.45 % (espresso) and 0.45 ->
+0.43 % (lungo); OR30x250-0.25_9 at the limit 28.92 -> 28.88 %; air05-0.5
+at the limit 7.12 -> 7.39 % (the alternate start's predicted lottery, worse
+on 3 of 5 seeds in R138's panel); neos-1337307_0_100 identical (0.85 %).
+Time-limited gaps, previous better / worse / equal 1 / 2 / 12 and
+3 / 3 / 14. Engine declines 491 of 7.67 M attempts (0.006 %) and 187 of
+9.99 M (0.002 %), the previous 499 and 187. Watch: neos-1337307_50_50
+spends 0.5 s more before B&B in both arms (5.15 -> 5.66 s, 4.85 -> 5.39
+s; B&B identical), the one root-time move of R139's booking.
 
 **Campaign `9a374f605` (2026-11-16; `b840ff0ce` plus R137, the root
 polish cap rescaled by 1.086, the polish's own median ratio of honest to
