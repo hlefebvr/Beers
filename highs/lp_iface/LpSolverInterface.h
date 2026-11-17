@@ -468,5 +468,16 @@ LpBackendKind defaultLpBackend();
 // the creator afterwards on the concrete class, never through this API.
 std::unique_ptr<LpSolverInterface> createLpSolver(LpBackendKind kind,
                                                   std::string* error = nullptr);
+// The same with the node engine named: kPinlp builds the pinlp composite
+// (PinlpBackend) over a fresh `kind` backend, kNone the backend alone.  The
+// composite is available over kHiGHS only (nullptr and *error otherwise).
+// The one-argument form takes defaultLpNodeEngine(kind).
+std::unique_ptr<LpSolverInterface> createLpSolver(LpBackendKind kind,
+                                                  LpNodeEngine engine,
+                                                  std::string* error = nullptr);
+// The node engine an unset ("choose") selection means over `kind`:
+// kPinlp over kHiGHS unless HBS_PIN_NODE_LP=0 (the study alias), kNone
+// over every other backend.
+LpNodeEngine defaultLpNodeEngine(LpBackendKind kind);
 
 #endif  // LP_IFACE_LP_SOLVER_INTERFACE_H_

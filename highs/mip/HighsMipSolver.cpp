@@ -356,9 +356,10 @@ void HighsMipSolver::run() {
   // null LP later and not a silent fallback to HiGHS.
   if (!submip) {
     const LpBackendKind lp_backend = lpBackendFromOptions(*options_mip_);
+    const LpNodeEngine lp_engine = lpNodeEngineFromOptions(*options_mip_);
     if (lp_backend != LpBackendKind::kHiGHS) {
       std::string error;
-      if (!createLpSolver(lp_backend, &error)) {
+      if (!createLpSolver(lp_backend, lp_engine, &error)) {
         highsLogUser(options_mip_->log_options, HighsLogType::kError,
                      "LP backend \"%s\" is not available: %s\n",
                      lpBackendName(lp_backend), error.c_str());

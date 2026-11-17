@@ -140,6 +140,8 @@ bool optionMipIpmSolverOk(const HighsLogOptions& report_log_options,
                           const string& value);
 bool optionLpBackendOk(const HighsLogOptions& report_log_options,
                        const string& value);
+bool optionLpNodeEngineOk(const HighsLogOptions& report_log_options,
+                          const string& value);
 bool optionHipoParallelTypeOk(const HighsLogOptions& report_log_options,
                               const string& value);
 bool optionHipoSystemOk(const HighsLogOptions& report_log_options,
@@ -324,6 +326,8 @@ const string kMipLpSolverString = "mip_lp_solver";
 const string kMipIpmSolverString = "mip_ipm_solver";
 // String for the LP backend option (fork: highs/lp_iface)
 const string kLpBackendString = "lp_backend";
+// String for the LP node-engine option (fork: highs/lp_iface)
+const string kLpNodeEngineString = "lp_node_engine";
 // Strings for HiPO parallel method
 const string kHipoParallelString = "hipo_parallel_type";
 const string kHipoTreeString = "tree";
@@ -522,6 +526,7 @@ struct HighsOptionsStruct {
   std::string mip_lp_solver;
   std::string mip_ipm_solver;
   std::string lp_backend;
+  std::string lp_node_engine;
 #ifdef HIGHS_DEBUGSOL
   std::string mip_debug_solution_file;
 #endif
@@ -705,6 +710,7 @@ struct HighsOptionsStruct {
         mip_lp_solver(""),
         mip_ipm_solver(""),
         lp_backend(""),
+        lp_node_engine(""),
 #ifdef HIGHS_DEBUGSOL
         mip_debug_solution_file(""),
 #endif
@@ -1458,6 +1464,18 @@ class HighsOptions : public HighsOptionsStruct {
         "\"cplex\" (CPLEX builds only), or \"highs-upstream\" "
         "(LP_IFACE_UPSTREAM builds only)",
         /*advanced=*/false, &lp_backend, "highs");
+    records.push_back(record_string);
+
+    // Fork (highs/lp_iface): the node engine over the LP backend (R142).
+    // "pinlp" wraps the backend's LPs that carry routed hints (node, probe,
+    // cleanup and face LPs) in the pinlp composite; "none" leaves them to
+    // the backend; "choose" is pinlp over "highs" (HBS_PIN_NODE_LP=0, an
+    // alias kept for the R142 study, makes it none) and none over every
+    // other backend.
+    record_string = new OptionRecordString(
+        kLpNodeEngineString,
+        "Node engine over the LP backend: \"choose\", \"pinlp\" or \"none\"",
+        /*advanced=*/false, &lp_node_engine, kHighsChooseString);
     records.push_back(record_string);
 
     record_double = new OptionRecordDouble(

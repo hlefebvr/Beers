@@ -37,17 +37,36 @@ bool lpBackendAvailable(LpBackendKind kind) {
 
 LpBackendKind defaultLpBackend() { return LpBackendKind::kHiGHS; }
 
+LpNodeEngine defaultLpNodeEngine(LpBackendKind kind) {
+  return kind == LpBackendKind::kHiGHS && PinAdapterConfig::get().node_lp
+             ? LpNodeEngine::kPinlp
+             : LpNodeEngine::kNone;
+}
+
 std::unique_ptr<LpSolverInterface> createLpSolver(LpBackendKind kind,
                                                   std::string* error) {
+  return createLpSolver(kind, defaultLpNodeEngine(kind), error);
+}
+
+std::unique_ptr<LpSolverInterface> createLpSolver(LpBackendKind kind,
+                                                  LpNodeEngine engine,
+                                                  std::string* error) {
+  if (engine == LpNodeEngine::kPinlp && kind != LpBackendKind::kHiGHS) {
+    if (error)
+      *error = std::string("LP node engine 'pinlp' over the '") +
+               lpBackendName(kind) +
+               "' backend is not available (pinlp runs over 'highs')";
+    return std::unique_ptr<LpSolverInterface>();
+  }
 #ifdef LP_IFACE_HAVE_UPSTREAM
   if (kind == LpBackendKind::kHiGHSUpstream)
     return std::unique_ptr<LpSolverInterface>(hbs_upstream_lp_create_v1());
 #endif
   if (kind == LpBackendKind::kHiGHS) {
-    // The default configuration: pinlp over the tuned HiGHS adapter
-    // (PinlpBackend); HBS_PIN_NODE_LP=0 gives the adapter alone.
+    // pinlp over the tuned HiGHS adapter (PinlpBackend), or the adapter
+    // alone.
     std::unique_ptr<LpSolverInterface> standard(new HighsLpBackend());
-    if (!PinAdapterConfig::get().node_lp) return standard;
+    if (engine != LpNodeEngine::kPinlp) return standard;
     return std::unique_ptr<LpSolverInterface>(
         new PinlpBackend(std::move(standard)));
   }

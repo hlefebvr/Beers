@@ -140,6 +140,18 @@ bool optionMipLpSolverOk(const HighsLogOptions& report_log_options,
   }
 }
 
+bool optionLpNodeEngineOk(const HighsLogOptions& report_log_options,
+                          const string& value) {
+  LpNodeEngine engine = LpNodeEngine::kNone;
+  if (value == kHighsChooseString || lpNodeEngineFromString(value, engine))
+    return true;
+  highsLogUser(report_log_options, HighsLogType::kError,
+               "Value \"%s\" for LP node-engine option (\"%s\") is not one of "
+               "\"choose\", \"pinlp\" or \"none\"\n",
+               value.c_str(), kLpNodeEngineString.c_str());
+  return false;
+}
+
 bool optionLpBackendOk(const HighsLogOptions& report_log_options,
                        const string& value) {
   LpBackendKind kind = LpBackendKind::kNone;
@@ -499,6 +511,9 @@ OptionStatus checkOptionValue(const HighsLogOptions& report_log_options,
       return OptionStatus::kIllegalValue;
   } else if (option.name == kLpBackendString) {
     if (!optionLpBackendOk(report_log_options, value))
+      return OptionStatus::kIllegalValue;
+  } else if (option.name == kLpNodeEngineString) {
+    if (!optionLpNodeEngineOk(report_log_options, value))
       return OptionStatus::kIllegalValue;
   } else if (option.name == kParallelString) {
     if (!optionOffChooseOnOk(report_log_options, option.name, value))

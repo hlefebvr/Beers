@@ -2603,8 +2603,12 @@ Related: [lp_groundwork.md](lp_groundwork.md),
 The default `highs` backend is a composite (R142): `PinlpBackend` owns the
 `pinlp` dual simplex, which answers certain hinted requests, and one
 standard backend, the tuned HiGHS adapter `HighsLpBackend`, which answers
-everything else (on by default; `HBS_PIN_NODE_LP=0` makes the factory build
-the standard backend alone). Selecting `highs-upstream` or `cplex` builds
+everything else. Selection: `createLpSolver(kind, LpNodeEngine)`, from the
+HiGHS options `lp_backend` and `lp_node_engine` (`lpNodeEngineFromOptions`;
+CLI `--lp-node-engine`); `choose` is `pinlp` over `highs` (`HBS_PIN_NODE_LP=0`,
+the study alias, makes it `none`) and `none` elsewhere; pinlp runs over
+`highs` only for now. The MIP builds the composite only for LPs that carry
+routed hints; its other interface LPs are built on the backend alone. Selecting `highs-upstream` or `cplex` builds
 those backends alone, so the specialised solver is off at every site, the
 face LP included. The composite reaches its standard backend only through
 `LpSolverInterface` (the composition surface above): bootstrap (a standard

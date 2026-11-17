@@ -772,7 +772,8 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
                           LpCount iteration_limit) {
   if (worker.lp) worker.ticks_retired += worker.lp->effort();
   worker.lp =
-      createLpSolver(lpBackendFromOptions(*mipdata.mipsolver.options_mip_));
+      createLpSolver(lpBackendFromOptions(*mipdata.mipsolver.options_mip_),
+                     lpNodeEngineFromOptions(*mipdata.mipsolver.options_mip_));
   worker.generation = -1;
   if (!worker.lp) return false;
   // the fresh LP's counter starts at 0, so the clamp's stop is the budget

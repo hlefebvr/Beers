@@ -74,8 +74,9 @@ Rules of the layering:
   charge with `addExternalEffort()`, and hears of the standard backend's
   own set-up changes and raw hand-outs through the delegate-owner hook
   (lp_solver_interface.md, composition surface). The factory builds it
-  over the tuned adapter for `lp_backend=highs` unless `HBS_PIN_NODE_LP=0`;
-  `highs-upstream` and `cplex` are built alone, as before.
+  over the tuned adapter where `lp_node_engine` resolves to `pinlp` (the
+  default over `lp_backend=highs`; `HBS_PIN_NODE_LP=0` is the study alias of
+  `none`); `highs-upstream` and `cplex` are built alone, as before.
 - The standard backend needs the engine for nothing; the engine needs the
   standard backend for its bootstrap (a standard optimum seeds it), its
   fallback and the queries it does not serve.
@@ -127,14 +128,17 @@ engine answers.
 
 | solve | hint | switch | default |
 |---|---|---|---|
-| pair-tree node LPs (continuous complementarity model, main tree) | `kLpHintBilevelPairTree` | `HBS_PIN_NODE_LP` | on |
+| pair-tree node LPs (continuous complementarity model, main tree) | `kLpHintBilevelPairTree` | `--lp-node-engine` (option `lp_node_engine`; alias `HBS_PIN_NODE_LP`) | pinlp over `highs` |
 | node separation and cut-aging re-solves under the tree route | tree hint | `HBS_PIN_SEPA_ROUTE` | on |
 | root complementarity probe, every solve of the probe LP after the pass's first | `kLpHintComplProbe` (+ pair-tree hint on a pure-pair model) | `HBS_PIN_PROBE_ROUTE` | on |
 | probe pre-sniff copy and parallel side workers | `kLpHintComplProbe` | `HBS_PIN_PROBE_COPIES` | on |
 | λ-cleanup LP | `kLpHintBilevelCleanup` | `HBS_PIN_CLEANUP` | on |
 | face LP of the `face` / `auto` branching-point strategy | `kLpHintBilevelCleanup` + `kLpHintFaceLp` | `HBS_PIN_FACE_LP` | on |
 
-- Every switch is inert when `HBS_PIN_NODE_LP` is off. Switches follow the
+- The composite exists only where the engine is selected
+  (`lp_node_engine`, solver_options.md): on the LPs that carry routed hints
+  (relaxation and its copies, face LP, λ-cleanup LPs). Every switch below
+  is inert when it resolves to `none`. Switches follow the
   repository's rule: unset gives the default, `0` / `off` / `false` / `no`
   is off, any other value on.
 - The probe-route rules read the selected backend first

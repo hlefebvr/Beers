@@ -183,12 +183,16 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
             option_probe.setOptionValue("threads", HighsInt{1});
             option_probe.setOptionValue("parallel", "off");
           }
+        const LpNodeEngine lp_engine =
+            lpNodeEngineFromOptions(option_probe.getOptions());
         if (lp_backend != LpBackendKind::kHiGHS)
           {
             std::string error;
-            if (!createLpSolver(lp_backend, &error))
+            if (!createLpSolver(lp_backend, lp_engine, &error))
               throw std::runtime_error(std::string("LP backend '") +
                                        lpBackendName(lp_backend) +
+                                       "' with node engine '" +
+                                       lpNodeEngineName(lp_engine) +
                                        "' is not available: " + error);
           }
         if (options.check_follower_unboundedness())

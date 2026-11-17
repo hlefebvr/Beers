@@ -1682,6 +1682,12 @@ void HighsLpBackend::setCallbackChain(HighsCallbackFunctionType chain,
 
 void HighsLpBackend::forceIndexConversionForTesting() { convert_index_ = true; }
 
+LpNodeEngine lpNodeEngineFromOptions(const HighsOptions& options) {
+  LpNodeEngine engine = LpNodeEngine::kNone;
+  if (lpNodeEngineFromString(options.lp_node_engine, engine)) return engine;
+  return defaultLpNodeEngine(lpBackendFromOptions(options));
+}
+
 LpBackendKind lpBackendFromOptions(const HighsOptions& options) {
   LpBackendKind kind = defaultLpBackend();
   if (!lpBackendFromString(options.lp_backend, kind))

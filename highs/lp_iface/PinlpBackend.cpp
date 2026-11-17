@@ -36,12 +36,14 @@ void prepareDense(LpIndex dim, LpSparseVector& v) {
 PinlpBackend::PinlpBackend(std::unique_ptr<LpSolverInterface> standard)
     : standard_(std::move(standard)) {
   standard_->setDelegateOwner(this);
-  // Both lanes are on by default.  HBS_PIN_NODE_LP=0 builds no composite
-  // (LpSolverFactory); HBS_PIN_CLEANUP=0 keeps the standard lambda-cleanup
-  // solver.
+  // Both lanes are on by default; HBS_PIN_CLEANUP=0 keeps the standard
+  // lambda-cleanup solver.
+  // A composite has its node route on (enablePinNodeLp overrides it for
+  // tests); HBS_PIN_NODE_LP, the study alias of lp_node_engine, decides
+  // whether the factory builds one.
   const PinAdapterConfig& env = PinAdapterConfig::get();
   pin_.reset(new PinRoute(*this));
-  pin_->enabled = env.node_lp;
+  pin_->enabled = true;
   clean_.reset(new PinCleanupLane(*standard_));
   clean_->setEnabled(pin_->enabled && env.cleanup);
   pin_->report = env.report;

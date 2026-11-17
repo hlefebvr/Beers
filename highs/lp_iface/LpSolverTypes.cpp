@@ -128,6 +128,22 @@ const char* lpBackendName(LpBackendKind kind) {
   return "unknown";
 }
 
+const char* lpNodeEngineName(LpNodeEngine engine) {
+  return engine == LpNodeEngine::kPinlp ? "pinlp" : "none";
+}
+
+bool lpNodeEngineFromString(const std::string& name, LpNodeEngine& engine) {
+  if (name == "pinlp") {
+    engine = LpNodeEngine::kPinlp;
+    return true;
+  }
+  if (name == "none") {
+    engine = LpNodeEngine::kNone;
+    return true;
+  }
+  return false;
+}
+
 bool lpBackendFromString(const std::string& name, LpBackendKind& kind) {
   if (name == "highs") {
     kind = LpBackendKind::kHiGHS;

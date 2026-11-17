@@ -4649,7 +4649,8 @@ static std::unique_ptr<LpSolverInterface> newRepairLp(
     const std::vector<double>& col_upper, const std::vector<double>& row_lower,
     const std::vector<double>& row_upper) {
   std::unique_ptr<LpSolverInterface> lp =
-      createLpSolver(lpBackendFromOptions(*mipsolver.options_mip_));
+      createLpSolver(lpBackendFromOptions(*mipsolver.options_mip_),
+                     LpNodeEngine::kNone);
   if (!lp) return lp;
   // HiGHS-only set-up: the MIP's minimal solve entry (optimizeLp) and the
   // profiling target it dereferences.

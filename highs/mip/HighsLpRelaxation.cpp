@@ -657,7 +657,8 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
   // starts the solve.
   if (!face_lp_) {
     std::unique_ptr<LpSolverInterface> lane =
-        createLpSolver(lpBackendFromOptions(*mipsolver.options_mip_));
+        createLpSolver(lpBackendFromOptions(*mipsolver.options_mip_),
+                       lpNodeEngineFromOptions(*mipsolver.options_mip_));
     if (!lane) {
       ++stats.fail_status;
       return false;
@@ -1219,7 +1220,8 @@ LpSettings HighsLpRelaxation::relaxationSettings(const HighsOptions& mo) {
 HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
     : mipsolver(mipsolver),
       lpsolver(
-          createLpSolver(lpBackendFromOptions(*mipsolver.options_mip_))),
+          createLpSolver(lpBackendFromOptions(*mipsolver.options_mip_),
+                         lpNodeEngineFromOptions(*mipsolver.options_mip_))),
       worker_(nullptr) {
   assert(lpsolver);
   // HiGHS-only set-up: the MIP's minimal solve entry (optimizeLp), the
@@ -2834,7 +2836,8 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         // of the same LP on a second instance of the same backend, then
         // re-solve from its basis.
         std::unique_ptr<LpSolverInterface> ipm =
-            createLpSolver(lpsolver->standardSolver()->kind());
+            createLpSolver(lpsolver->standardSolver()->kind(),
+                           LpNodeEngine::kNone);
         assert(ipm);
         // check if only root presolve is allowed
         const bool use_presolve =
@@ -3060,7 +3063,8 @@ bool rootRaceLaneAvailable(LpBackendKind kind, const std::string& name) {
     return false;
   }
   if (name != "barrier" && name != "primal") return false;
-  std::unique_ptr<LpSolverInterface> probe = createLpSolver(kind);
+  std::unique_ptr<LpSolverInterface> probe =
+      createLpSolver(kind, LpNodeEngine::kNone);
   if (!probe) return false;
   const uint32_t need = name == "barrier"
                             ? (kLpCapabilityBarrier | kLpCapabilityCrossover)
@@ -3192,7 +3196,7 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
       // single-thread lanes; every lane gets at least one.
       if (rootRaceLaneMultithreaded(name))
         lane.threads = std::max<HighsInt>(1, spare - std::min(singles, spare - 1));
-      lane.lp = createLpSolver(kind);
+      lane.lp = createLpSolver(kind, LpNodeEngine::kNone);
       if (!lane.lp) continue;
       // The lane solves in the relaxation's environment: its LpSettings
       // (tolerances, seed, LP presolve: the relaxation's first root solve

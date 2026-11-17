@@ -75,6 +75,7 @@ enum HighsBilevelLongOpt : int {
   kOptFollowerUnboundednessTimeLimit = 1008,
   kOptNoCheckFollowerUnboundedness = 1009,
   kOptLpBackend    = 1010,  // --lp-backend <highs|highs-upstream|cplex>
+  kOptLpNodeEngine = 1012,  // --lp-node-engine <pinlp|none>
   kOptMemoryLimit  = 1011   // --memory-limit <GB>
 };
 
@@ -133,6 +134,7 @@ main(int argc, char** argv)
     { "seed",                 required_argument, nullptr, kOptSeed },
     { "highs-option",         required_argument, nullptr, kOptHighsOption },
     { "lp-backend",           required_argument, nullptr, kOptLpBackend },
+    { "lp-node-engine",       required_argument, nullptr, kOptLpNodeEngine },
     { "preset",               required_argument, nullptr, kOptPreset },
     { "no-builtin-root-heur", no_argument,       nullptr, kOptNoBuiltinRootHeur },
     { "check-follower-unboundedness", no_argument, nullptr, kOptCheckFollowerUnboundedness },
@@ -230,6 +232,10 @@ main(int argc, char** argv)
       "      --lp-backend <name>   highs (specialized default) | highs-upstream\n"
       "                            (LP_IFACE_UPSTREAM) | cplex (CPLEX builds only):\n"
       "                            backend of the node LP and auxiliary LPs\n"
+      "      --lp-node-engine <e>  pinlp | none: the node engine over the LP\n"
+      "                            backend's node, probe, cleanup and face LPs\n"
+      "                            (default: pinlp over highs, none otherwise;\n"
+      "                            pinlp runs over highs only)\n"
       "      --highs-option k=v    raw HiGHS option for the KKT model, applied\n"
       "                            last; repeatable (measurement passthrough)\n"
       "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
@@ -352,6 +358,21 @@ main(int argc, char** argv)
                 return kExitError;
               }
             probe.getOptionValue("lp_backend", lp_backend);
+          }
+          break;
+        case kOptLpNodeEngine:
+          {
+            // The HiGHS option lp_node_engine, applied with the raw option
+            // list (and shown with it in the banner).
+            LpNodeEngine engine = LpNodeEngine::kNone;
+            if (!lpNodeEngineFromString(std::string(optarg), engine))
+              {
+                std::cerr << "Invalid --lp-node-engine '" << optarg
+                          << "': expected pinlp or none\n" << usage_string
+                          << std::endl;
+                return kExitError;
+              }
+            highs_options.emplace_back("lp_node_engine", std::string(optarg));
           }
           break;
         case kOptHighsOption:

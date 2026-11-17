@@ -421,6 +421,13 @@ enum LpExternalChange : uint32_t {
   kLpExternalChangeOptions = 1u << 4,
 };
 
+// The node engine over a standard backend (R142): kPinlp wraps it in the
+// pinlp composite (PinlpBackend), kNone builds it alone.
+enum class LpNodeEngine { kNone = 0, kPinlp };
+// "none" / "pinlp".
+const char* lpNodeEngineName(LpNodeEngine engine);
+bool lpNodeEngineFromString(const std::string& name, LpNodeEngine& engine);
+
 // The values a solve uses where a request sets none (the backend's
 // configuration as it stands, however it was set).  A negative tolerance
 // or drop threshold means unknown.

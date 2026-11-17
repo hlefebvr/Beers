@@ -300,7 +300,8 @@ FollowerUnboundednessResult check_follower_unboundedness(
   settings.method = LpMethod::kDualSimplex;
   settings.threads = LpThreads::kFixed;
   settings.num_threads = threads;
-  std::unique_ptr<LpSolverInterface> aux = createLpSolver(backend);
+  std::unique_ptr<LpSolverInterface> aux =
+      createLpSolver(backend, LpNodeEngine::kNone);
   if (!aux || threads < 0 || aux->configure(settings) == LpReturn::kError) {
     result.reason = "inconclusive: auxiliary options rejected";
     return result;
