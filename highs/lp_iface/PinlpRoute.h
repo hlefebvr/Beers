@@ -1,20 +1,21 @@
-// Adapter-private part of HighsLpBackend: the node-engine (pinlp) route.
+// Private part of PinlpBackend: the node-engine (pinlp) route.
 // MIT License.
 //
-// Not a neutral header: it names the engine and the HiGHS conventions the
-// engine is mapped to.  Included by the adapter's own translation units
-// and by tests of the route only; HighsLpBackend.h holds the route behind
-// one pointer (HighsLpBackend::pin_).
+// It names the engine and the conventions the engine is mapped to (the
+// standard backend's basis statuses and logical columns, as the neutral
+// interface defines them).  Included by the composite's own translation
+// units and by tests of the route only; PinlpBackend.h holds the route
+// behind one pointer (PinlpBackend::pin_).
 //
 // The route answers the pair-tree node LPs and the complementarity probe
 // re-solves (hints kLpHintBilevelPairTree / kLpHintComplProbe) with the
 // engine when a request is engine-shaped (warm, dual simplex, no presolve,
-// no work limit, no crossed bound): the live engine state (live), the
+// no work limit, nothing that needs the standard solver): the live engine state (live), the
 // state saved for restoreIterate (saved), the workspace the states share
 // (ws), the bound edit log since the last engine solve (dirty, with the
 // workspace's edit history for restored states), the checkpoint cache and
 // kept starts (store, PinStartStore.h) and the deterministic effort the
-// engine's solves charge.  Declines fall back to the native solver warm
+// engine's solves charge.  Declines fall back to the standard solver warm
 // from the engine's basis (abandon).
 #ifndef LP_IFACE_HIGHS_LP_BACKEND_PIN_H_
 #define LP_IFACE_HIGHS_LP_BACKEND_PIN_H_
@@ -24,13 +25,13 @@
 #include <memory>
 #include <vector>
 
-#include "lp_iface/HighsLpBackend.h"
+#include "lp_iface/PinlpBackend.h"
 #include "lp_iface/PinCleanupLane.h"
 #include "lp_iface/PinEditLog.h"
 #include "lp_iface/PinNodeState.h"
 #include "lp_iface/PinStartStore.h"
 
-// Counters of the node route (the PIN_NODE_* report lines, HighsLpBackend
+// Counters of the node route (the PIN_NODE_* report lines, PinlpBackend
 // ::reportPin).
 struct PinNodeStats {
   int64_t attempts = 0, accepted = 0, declined = 0;
@@ -138,8 +139,8 @@ struct PinNodeStats {
   int64_t probe_status[5] = {0, 0, 0, 0, 0};
 };
 
-// The adapter's environment knobs (HBS_PIN_NODE_LP, HBS_PIN_CLEANUP*,
-// HBS_PIN_CACHE_*, HBS_PIN_NODE_LP_REPORT, HBS_LP_SLOW_LOG),
+// The composite's environment knobs (HBS_PIN_NODE_LP, HBS_PIN_CLEANUP*,
+// HBS_PIN_CACHE_*, HBS_PIN_NODE_LP_REPORT),
 // parsed once per process (thread-safe static initialisation) and copied
 // into each backend at construction: a later setenv reaches no backend;
 // tests use enablePinNodeLp / enablePinCleanup.  Switches follow the shared
@@ -151,21 +152,22 @@ struct PinAdapterConfig {
   PinCleanupLane::Config lane;  // HBS_PIN_CLEANUP_CAP, _CAP_MIN, _PERTURB_ROWS
   size_t cache_entries = 128;   // HBS_PIN_CACHE_ENTRIES (at least 1)
   size_t cache_bytes = 0;  // HBS_PIN_CACHE_MB (at least 1 MB; 0: scaled bound)
-  double slow_log = -1.0;  // HBS_LP_SLOW_LOG=S[,bt]: S (-1: off)
-  bool slow_bt = false;    // ... with ",bt"
   static const PinAdapterConfig& get();
 };
 
-class HighsLpBackend::PinRoute {
+class PinlpBackend::PinRoute {
  public:
-  explicit PinRoute(HighsLpBackend& backend)
+  explicit PinRoute(PinlpBackend& backend)
       : b(backend), store(live, saved, ws) {}
   PinRoute(const PinRoute&) = delete;
   PinRoute& operator=(const PinRoute&) = delete;
 
+  // The composite's standard backend (bootstrap, fallback, model views).
+  LpSolverInterface& standard() const { return *b.standard_; }
+
   // ---- States ----
-  // Native statuses back to HiGHS from the live state (when they differ
-  // from HiGHS's own basis), live state dropped.
+  // The live state's statuses back to the standard backend (when they
+  // differ from its own basis), live state dropped.
   void abandon();
   // abandon, saved and cached states dropped, workspace dropped (its
   // counters accumulated); structural, cost, option or raw changes.
@@ -178,9 +180,11 @@ class HighsLpBackend::PinRoute {
   // Copy before mutate: a shared or snapshot live state becomes a live
   // engine of its own.
   void makeUnique();
-  // The raw Highs is handed out: native factors and statuses become
-  // truthful (a warm native solve when the engine answered last).
-  void synchronizeForRawAccess();
+  // The standard backend hands its native solver out (onDelegateEvent):
+  // its basis becomes the live state's; true when the engine answered the
+  // last solve (the standard backend then re-solves natively, so its
+  // factors and statuses are truthful).
+  bool synchronizeForRawAccess();
 
   // ---- Solves ----
   // One solveNative request on the route: whether it was engine-shaped and a
@@ -192,7 +196,7 @@ class HighsLpBackend::PinRoute {
   };
   // Before the native path of solveNative: true if the engine answered
   // `result` (route kSpecialised).  Otherwise the live engine is abandoned
-  // (its basis goes to HiGHS) and `attempt` says what the native solve
+  // (its basis goes to the standard backend) and `attempt` says what the standard solve
   // follows.
   bool trySolve(const LpSolveRequest& request, LpCount iteration_limit,
                 std::chrono::steady_clock::time_point whole_start,
@@ -213,7 +217,7 @@ class HighsLpBackend::PinRoute {
   // Seed from the native optimum just computed (eager, so getBasis tags it).
   void seed(const LpSolveResult& native, double seconds,
             const std::atomic<bool>* interrupt);
-  // See HighsLpBackend::saveIterateForHints: with no engine loaded, seed the
+  // See PinlpBackend::saveIterateForHints: with no engine loaded, seed the
   // engine from the last native Optimal solve (a zero-edit engine solve
   // from the native basis, kept only on the same objective); true when an
   // engine holds the current state afterwards.
@@ -242,7 +246,7 @@ class HighsLpBackend::PinRoute {
   // The workspace's model, the live owner's state (in place) and the edit
   // log follow the event; snapshots keep their row set and are reconciled
   // at activation; a pending engine (a basis to install) is abandoned
-  // first (its statuses go to the native basis, which HiGHS then extends /
+  // first (its statuses go to the standard basis, which that backend extends /
   // shrinks itself).
   bool rowEventReady() const;
   void prepareRowEvent();
@@ -255,7 +259,7 @@ class HighsLpBackend::PinRoute {
     if (ws) ++(stats.*counter);
   }
 
-  HighsLpBackend& b;
+  PinlpBackend& b;
   // HBS_PIN_NODE_LP (enablePinNodeLp overrides); HBS_PIN_NODE_LP_REPORT; the
   // owning MIP's sub-MIP level of the report lines (-1: not set).
   bool enabled = false;

@@ -1,5 +1,5 @@
-// Tests of the node-LP engine route inside the HiGHS LP backend: the
-// adapter's routes and fallbacks, the neutral route surface (hints, kept
+// Tests of the node-LP engine composite (PinlpBackend over the HiGHS LP
+// backend): the composite's routes and fallbacks, the neutral route surface (hints, kept
 // starts, retained bytes), the checkpoint cache and the cleanup lane, each
 // compared with the native solver on the same LPs.
 // Available under the MIT License; see LICENSE.
@@ -14,7 +14,8 @@
 #include <vector>
 
 #include "lp_iface/HighsLpBackend.h"
-#include "lp_iface/HighsLpBackendPin.h"
+#include "lp_iface/PinlpBackend.h"
+#include "lp_iface/PinlpRoute.h"
 #include "lp_iface/PinCleanupLane.h"
 #include "lp_iface/PinStartStore.h"
 #include "lp_iface/pin/PinTimers.h"
@@ -22,6 +23,24 @@
 #include "parallel/HighsParallel.h"
 
 namespace {
+// The default composite: pinlp over the tuned HiGHS adapter, with the
+// adapter's set-up reachable by name.
+class PinKernel : public PinlpBackend {
+ public:
+  PinKernel()
+      : PinlpBackend(std::unique_ptr<LpSolverInterface>(new HighsLpBackend())) {}
+  HighsLpBackend& native() { return *HighsLpBackend::from(this); }
+  const HighsLpBackend& native() const { return *HighsLpBackend::from(this); }
+  HighsStatus setHighsOptionValue(const std::string& name, double value) {
+    return native().setHighsOptionValue(name, value);
+  }
+  Highs& highs() { return native().highs(); }
+  const Highs& highs() const { return native().highs(); }
+  void setEntry(HighsLpEntry entry) { native().setEntry(entry); }
+  void initializeSingleThreadedProfiling(HighsProfiling* profiling) {
+    native().initializeSingleThreadedProfiling(profiling);
+  }
+};
 void check(bool condition,const std::string& message) {
   if (!condition) throw std::runtime_error(message);
 }
@@ -38,14 +57,14 @@ LpModel smallModel(LpSense sense=LpSense::kMinimize) {
   m.a_value={1,1,2,1,-1,1,1,1};
   return m;
 }
-void setup(HighsLpBackend& b, const LpModel& model, bool enabled) {
+void setup(PinlpBackend& b, const LpModel& model, bool enabled) {
   b.enablePinNodeLp(enabled);
   LpSettings settings; settings.method=LpMethod::kDualSimplex;
   settings.presolve=LpToggle::kOff; settings.threads=LpThreads::kSerial;
   check(b.configure(settings)!=LpReturn::kError,"configure");
   check(b.loadModel(model)!=LpReturn::kError,"load");
 }
-LpSolveResult solve(HighsLpBackend& b, bool hint=true) {
+LpSolveResult solve(PinlpBackend& b, bool hint=true) {
   LpSolveRequest r; r.method=LpMethod::kDualSimplex;
   r.presolve=LpToggle::kOff;
   if (hint) r.hints=kLpHintNodeResolve|kLpHintBilevelPairTree;
@@ -53,7 +72,7 @@ LpSolveResult solve(HighsLpBackend& b, bool hint=true) {
   check(b.solve(r,result)!=LpReturn::kError,"solve call");
   return result;
 }
-void compare(HighsLpBackend& kernel, HighsLpBackend& reference, const char* label) {
+void compare(PinlpBackend& kernel, PinlpBackend& reference, const char* label) {
   const auto accepted_before=kernel.pinNodeStats().accepted;
   auto a=solve(kernel), b=solve(reference);
   check(a.status==b.status,std::string(label)+": status");
@@ -83,7 +102,7 @@ void scenarios() {
   // Minimize only: the engine refuses maximize models (native answers them).
   {
     auto model=smallModel(LpSense::kMinimize);
-    HighsLpBackend kernel, reference;
+    PinKernel kernel, reference;
     setup(kernel,model,true); setup(reference,model,false);
     compare(kernel,reference,"bootstrap");
     compare(kernel,reference,"seed and zero pivot");
@@ -179,7 +198,7 @@ bool pruned(const LpSolveResult& r,double cutoff) {
   return r.status==LpStatus::kObjectiveCutoff || r.status==LpStatus::kInfeasible ||
       (r.status==LpStatus::kOptimal && r.objective>cutoff);
 }
-LpSolveResult solveWith(HighsLpBackend& b,double cutoff,LpCount iterations=kLpCountInf) {
+LpSolveResult solveWith(PinlpBackend& b,double cutoff,LpCount iterations=kLpCountInf) {
   LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff;
   r.hints=kLpHintNodeResolve|kLpHintBilevelPairTree;
   r.objective_cutoff=cutoff; r.iteration_limit=iterations;
@@ -190,7 +209,7 @@ LpSolveResult solveWith(HighsLpBackend& b,double cutoff,LpCount iterations=kLpCo
 // The tree's Farkas consumer (HighsLpRelaxation::storeDualInfProof): w > 0
 // pairs with row upper, w < 0 with row lower; the proof w^T A x <= rhs must
 // be violated by every x in the column box.
-void checkFarkas(HighsLpBackend& b,const char* label,bool strict=true) {
+void checkFarkas(PinlpBackend& b,const char* label,bool strict=true) {
   bool has_ray=false; LpSparseVector w;
   check(b.getFarkasRay(has_ray,w)==LpReturn::kOk && has_ray,std::string(label)+": ray exported");
   check(b.lastResult().basis_valid,std::string(label)+": basis valid with ray");
@@ -213,7 +232,7 @@ void checkFarkas(HighsLpBackend& b,const char* label,bool strict=true) {
   }
   check(minimum>rhs+1e-9,std::string(label)+": proof min_x w^T A x > rhs");
 }
-void compareSparse(HighsLpBackend& kernel,HighsLpBackend& reference,const char* label,
+void compareSparse(PinlpBackend& kernel,PinlpBackend& reference,const char* label,
                    double cutoff=kLpInf) {
   auto a=solveWith(kernel,cutoff), b=solveWith(reference,cutoff);
   const std::string l(label);
@@ -258,7 +277,7 @@ void compareSparse(HighsLpBackend& kernel,HighsLpBackend& reference,const char* 
   LpBasis basis; kernel.getBasis(basis); check(basis.valid && basis.exact,l+": valid basis");
 }
 // Basis-matrix exports of the sparse engine equal native's on the same basis.
-void compareExports(HighsLpBackend& kernel,HighsLpBackend& reference,const char* label) {
+void compareExports(PinlpBackend& kernel,PinlpBackend& reference,const char* label) {
   LpBasis basis; kernel.getBasis(basis);
   LpBasis plain=basis; plain.payload_backend=LpBackendKind::kNone;
   plain.payload_tags[0]=plain.payload_tags[1]=-1;
@@ -292,7 +311,7 @@ void compareExports(HighsLpBackend& kernel,HighsLpBackend& reference,const char*
 }
 void sparseScenarios() {
   auto model=smallModel();
-  HighsLpBackend kernel,reference;
+  PinKernel kernel,reference;
   setup(kernel,model,true); setup(reference,model,false);
   compareSparse(kernel,reference,"sparse bootstrap");
   check(kernel.pinNodeStats().seeds==1,"seed after the native optimum");
@@ -408,7 +427,7 @@ void sparseScenarios() {
   }
   // Raw access synchronizes; structural edits reload the workspace.
   {
-    const HighsLpBackend& readonly=kernel;
+    const PinKernel& readonly=kernel;
     check(std::abs(readonly.highs().getInfo().objective_function_value-kernel.objectiveValue())<1e-7,
           "raw access synchronizes");
     compareSparse(kernel,reference,"sparse after raw access");
@@ -420,7 +439,7 @@ void sparseScenarios() {
   }
   // Maximize: refused by the engine, every solve is native.
   {
-    HighsLpBackend kmax,rmax;
+    PinKernel kmax,rmax;
     setup(kmax,smallModel(LpSense::kMaximize),true); setup(rmax,smallModel(LpSense::kMaximize),false);
     compareSparse(kmax,rmax,"maximize bootstrap"); compareSparse(kmax,rmax,"maximize second");
     check(kmax.pinNodeStats().accepted==0 && kmax.pinNodeStats().seed_size_refusals>0,"maximize refused");
@@ -443,7 +462,7 @@ void sparseScaledInfeasible() {
   m.col_lower={1,0,0}; m.col_upper={2,1e-5,1};
   m.row_lower={0,-kLpInf}; m.row_upper={0,3};
   m.a_start={0,2,3,4}; m.a_index={0,1,0,1}; m.a_value={1,1,-1e6,1};
-  HighsLpBackend kernel,reference;
+  PinKernel kernel,reference;
   setup(kernel,m,true); setup(reference,m,false);
   compareSparse(kernel,reference,"scaled bootstrap");
   compareSparse(kernel,reference,"scaled warm");
@@ -486,7 +505,7 @@ void sparseRandomSequences() {
       }
       m.a_start.push_back(m.a_index.size());
     }
-    HighsLpBackend kernel,reference;
+    PinKernel kernel,reference;
     setup(kernel,m,true); setup(reference,m,false);
     compareSparse(kernel,reference,"random bootstrap");
     std::vector<LpBasis> stack;
@@ -534,7 +553,7 @@ void sparseSharedSnapshots() {
       }
       m.a_start.push_back(m.a_index.size());
     }
-    HighsLpBackend kernel,reference;
+    PinKernel kernel,reference;
     setup(kernel,m,true); setup(reference,m,false);
     compareSparse(kernel,reference,"shared bootstrap");
     std::vector<LpBasis> stack;
@@ -579,7 +598,7 @@ void sparseWorkCharge() {
     }
     m.a_start.push_back(m.a_index.size());
   }
-  HighsLpBackend kernel,reference;
+  PinKernel kernel,reference;
   setup(kernel,m,true); setup(reference,m,false);
   compareSparse(kernel,reference,"work bootstrap");
   const double kernel0=kernel.effort(), reference0=reference.effort();
@@ -602,7 +621,7 @@ void sparseWorkCharge() {
   check(native>0 && charged>0.05*native && charged<20*native,
         "engine work charge within 20x of native ticks on the same sequence");
   // Last: the raw accessor synchronizes the native solver.
-  const double nativeTicks=static_cast<const HighsLpBackend&>(kernel).highs().cumulativeSyntheticTick();
+  const double nativeTicks=static_cast<const PinKernel&>(kernel).highs().cumulativeSyntheticTick();
   check(std::fabs(kernel.pinNodeStats().ticks-(kernel.effort()-nativeTicks))<=
             1e-6*std::max(1.0,kernel.pinNodeStats().ticks),
         "sparse_ticks reports the charged engine work");
@@ -627,7 +646,7 @@ void sparseCacheTiers() {
     }
     m.a_start.push_back(m.a_index.size());
   }
-  HighsLpBackend kernel,reference;
+  PinKernel kernel,reference;
   setup(kernel,m,true); setup(reference,m,false);
   compareSparse(kernel,reference,"tiers bootstrap");
   LpBasis root, hot; kernel.getBasis(root);
@@ -668,7 +687,7 @@ void sparseCachePlunge() {
     }
     m.a_start.push_back(m.a_index.size());
   }
-  HighsLpBackend kernel,reference;
+  PinKernel kernel,reference;
   setup(kernel,m,true); setup(reference,m,false);
   compareSparse(kernel,reference,"plunge bootstrap");
   auto step=[&](const char* label) {
@@ -690,7 +709,7 @@ void sparseCachePlunge() {
   check(s.hit_tag==tag+1,"plunge start protected");
 }
 
-// R88 parent start (HighsLpBackend::PinRoute::parentStart), forced: the node is
+// R88 parent start (PinlpBackend::PinRoute::parentStart), forced: the node is
 // solved from a restored checkpoint (child A, x0 fixed at 0 with reduced
 // cost -1) at bounds where x0 is free above 0, so A's start leaves a
 // wrong-signed unfix of 1e7 tolD; the search named the root state
@@ -705,7 +724,7 @@ void parentStartWrongSign() {
   m.a_start={0,1,2}; m.a_index={0,0}; m.a_value={1,1};
   LpSolveResult results[2];
   for (int prefer=1;prefer>=0;--prefer) {
-    HighsLpBackend kernel,reference;
+    PinKernel kernel,reference;
     setup(kernel,m,true); setup(reference,m,false);
     const std::string arm=prefer ? "parent start" : "parent start control";
     compareSparse(kernel,reference,(arm+": root").c_str());
@@ -874,7 +893,7 @@ LpModel denseModel(int rows) {
 }
 void fixedRelease() {
   auto model=smallModel(); model.col_cost[3]=3;
-  HighsLpBackend kernel,reference;
+  PinKernel kernel,reference;
   setup(kernel,model,true); setup(reference,model,false);
   compare(kernel,reference,"fixed-cost bootstrap");
   compare(kernel,reference,"fixed-cost seed");
@@ -887,7 +906,7 @@ void fixedRelease() {
 }
 
 void finiteIterations() {
-  HighsLpBackend kernel,reference;
+  PinKernel kernel,reference;
   setup(kernel,smallModel(),true); setup(reference,smallModel(),false);
   compare(kernel,reference,"iteration-control bootstrap");
   compare(kernel,reference,"iteration-control seed");
@@ -913,7 +932,7 @@ void iterationOverride() {
   model.col_cost={1,2,1,2}; model.col_lower={0,0,0,0}; model.col_upper={10,10,10,10};
   model.row_lower={1,1}; model.row_upper={kLpInf,kLpInf};
   model.a_start={0,1,2,3,4}; model.a_index={0,0,1,1}; model.a_value={1,1,1,1};
-  HighsLpBackend kernel,reference;
+  PinKernel kernel,reference;
   setup(kernel,model,true); setup(reference,model,false);
   compare(kernel,reference,"override bootstrap"); compare(kernel,reference,"override seed");
   LpSettings sticky; sticky.iteration_limit=1; kernel.configure(sticky);
@@ -929,13 +948,13 @@ void iterationOverride() {
 
 void rawObjectiveEscape() {
   for (bool restore_saved:{false,true}) {
-    HighsLpBackend kernel,reference;
+    PinKernel kernel,reference;
     setup(kernel,smallModel(),true); setup(reference,smallModel(),false);
     compare(kernel,reference,"raw-objective bootstrap");
     compare(kernel,reference,"raw-objective seed");
     LpBasis parent; kernel.getBasis(parent);
     check(kernel.saveIterate()==LpReturn::kOk,"raw-objective save independent parent");
-    const HighsLpBackend& readonly=kernel;
+    const PinKernel& readonly=kernel;
     check(std::abs(readonly.highs().getInfo().objective_function_value-
                    reference.objectiveValue())<1e-7,"const raw access synchronizes objective");
     check(kernel.restoreIterate()==LpReturn::kOk,"const raw access retains independent snapshot");
@@ -957,7 +976,7 @@ void rawObjectiveEscape() {
 }
 
 void routingHints() {
-  HighsLpBackend kernel,reference;
+  PinKernel kernel,reference;
   setup(kernel,smallModel(),true); setup(reference,smallModel(),false);
   LpSolveRequest request; request.method=LpMethod::kDualSimplex;
   request.presolve=LpToggle::kOff;
@@ -992,15 +1011,15 @@ void routingHints() {
 void denseSequence(int rows,int repetitions,bool benchmark) {
   const auto model=denseModel(rows);
   HighsProfiling candidate_profile,reference_profile;
-  HighsLpBackend candidate,reference;
+  PinKernel candidate,reference;
   highs::parallel::initialize_scheduler();
   candidate.setEntry(HighsLpEntry::kOptimizeLp);
   reference.setEntry(HighsLpEntry::kOptimizeLp);
   candidate.initializeSingleThreadedProfiling(&candidate_profile);
   reference.initializeSingleThreadedProfiling(&reference_profile);
   HighsOptions options;
-  HighsLpRelaxation::applyRelaxationTuning(candidate,options);
-  HighsLpRelaxation::applyRelaxationTuning(reference,options);
+  HighsLpRelaxation::applyRelaxationTuning(candidate.native(),options);
+  HighsLpRelaxation::applyRelaxationTuning(reference.native(),options);
   setup(candidate,model,true); setup(reference,model,false);
   compare(candidate,reference,"dense bootstrap");
   compare(candidate,reference,"dense seed");
@@ -1035,7 +1054,7 @@ void denseSequence(int rows,int repetitions,bool benchmark) {
 // the lane answers it and keeps that vertex (the R6 minimum-mass second
 // stage that moved it to (1, 0, 0, 0) is in Removed options).
 void cleanupStartVertex() {
-  HighsLpBackend b;
+  PinKernel b;
   b.enablePinNodeLp(true);
   b.enablePinCleanup(true);
   LpSettings settings; settings.method=LpMethod::kDualSimplex;
@@ -1072,9 +1091,13 @@ void neutralRoutes() {
   const uint32_t probe = kLpHintComplProbe | kLpHintBilevelPairTree;
   std::unique_ptr<LpSolverInterface> lp = createLpSolver(LpBackendKind::kHiGHS);
   check(lp != nullptr, "routes: create");
-  HighsLpBackend* hb = HighsLpBackend::from(lp.get());  // set-up only
+  // HBS_PIN_NODE_LP=0 makes the factory build the adapter alone: wrap it,
+  // so the test still drives the composite (setup enables the route).
+  if (!PinlpBackend::from(lp.get()))
+    lp.reset(new PinlpBackend(std::move(lp)));
+  PinlpBackend* hb = PinlpBackend::from(lp.get());  // set-up only
   setup(*hb, smallModel(), true);
-  HighsLpBackend reference;
+  PinKernel reference;
   setup(reference, smallModel(), false);
   LpSolveRequest request; request.method = LpMethod::kDualSimplex;
   request.presolve = LpToggle::kOff;
@@ -1118,7 +1141,7 @@ void neutralRoutes() {
   check(copy->solve(request, res) != LpReturn::kError && res.status == LpStatus::kOptimal,
         "routes: clone solves hinted requests");
   // a backend whose engine is off answers everything with its standard solver
-  HighsLpBackend native;
+  PinKernel native;
   setup(native, smallModel(), false);
   check(native.solve(request, res) != LpReturn::kError && res.route == LpSolveRoute::kStandard,
         "routes: native backend is standard");

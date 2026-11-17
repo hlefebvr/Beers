@@ -1,7 +1,7 @@
-// Adapter-private (HighsLpBackend): one node-engine (pinlp) state.
-// Not a neutral header: it names the engine and the HiGHS conventions it is
-// mapped to.  Included by the adapter's own translation units and by tests
-// of the route only.  MIT License.
+// Private to PinlpBackend: one node-engine (pinlp) state.
+// It names the engine and the interface conventions it is mapped to.
+// Included by the composite's own translation units and by tests of the
+// route only.  MIT License.
 #ifndef LP_IFACE_PIN_NODE_STATE_H_
 #define LP_IFACE_PIN_NODE_STATE_H_
 
@@ -27,12 +27,13 @@ inline uint64_t lpBasisStatusHash(const LpBasis& basis) {
   return h.value;
 }
 
-// One engine state as the adapter holds it (live, saved, cached, kept).
+// One engine state as the composite holds it (live, saved, cached, kept).
 // The backend drives the engine through engine() (solve, derive, tags);
 // the generic accessors below forward to it.  Its status mapping matches
-// the native one (a fixed nonbasic reports kLower/kUpper by the sign of its
-// dual exactly as HEkk does, rows with the flipped row-dual sign), so bases
-// from either side hash alike.  Basis-matrix exports use the native logical
+// the standard solver's (a fixed nonbasic reports kLower/kUpper by the sign
+// of its dual, rows with the flipped row-dual sign, as a dual simplex that
+// reports row duals with the interface's sign does), so bases from either
+// side hash alike.  Basis-matrix exports use the native logical
 // column +e_i: rows and entries of logical positions are negated relative
 // to pinlp's -e_i.
 class PinNodeState {
@@ -42,7 +43,11 @@ class PinNodeState {
   PinNodeState(const PinNodeState&) = delete;
   PinNodeState& operator=(const PinNodeState&) = delete;
   pinlp::PinEngine* engine() const { return engine_.get(); }
-  void getBasis(LpBasis& basis) const { fillBasis(basis); }
+  // The basis, with this state's checkpoint tag in the payload under
+  // `payload_kind` (the composite's payload kind).
+  void getBasis(LpBasis& basis, LpBackendKind payload_kind) const {
+    fillBasis(basis, payload_kind);
+  }
   bool sameBasis(const LpBasis& basis) const {
     if (!basis.valid || basis.col_status.size() != size_t(numCols()) ||
         basis.row_status.size() != size_t(numRows()))
@@ -128,8 +133,8 @@ class PinNodeState {
       case pinlp::kVarFree:
         return LpBasisStatus::kZero;
       case pinlp::kVarFixed:
-        // HEkk::getHighsBasis: dual >= 0 -> kLower, with the row dual
-        // reported negated for rows.
+        // The standard convention: dual >= 0 -> kLower, with the row
+        // dual reported negated for rows.
         if (v < n)
           return engine_->colDual(v) >= 0 ? LpBasisStatus::kLower
                                           : LpBasisStatus::kUpper;
@@ -139,7 +144,7 @@ class PinNodeState {
         return LpBasisStatus::kLower;
     }
   }
-  void fillBasis(LpBasis& basis) const {
+  void fillBasis(LpBasis& basis, LpBackendKind payload_kind) const {
     basis.clear();
     const int n = numCols(), m = numRows();
     basis.col_status.resize(size_t(n));
@@ -191,11 +196,12 @@ class PinNodeState {
     basis.exact = engine_->kind() == pinlp::PinEngine::kPending
                       ? engine_->pendingBasis().exact
                       : engine_->hasState();
-    // Checkpoint tag: {serial, generation}.  The tag rides in the
-    // HiGHS payload slot (HighsBasis dse_generation / dse_num_col survive
-    // the tree's HighsBasis round trip); a negative dse_generation never
-    // matches a native matrix generation, so native ignores it.
-    basis.payload_backend = LpBackendKind::kHiGHS;
+    // Checkpoint tag: {serial, generation}, in the payload tags under the
+    // composite's payload kind.  tags[0] <= -2 never matches a standard
+    // backend's own payload tag, so a standard backend that is handed the
+    // basis ignores it (and keeps it in its basis, through which the tree's
+    // stored bases bring it back).
+    basis.payload_backend = payload_kind;
     basis.payload_tags[0] = -2 - static_cast<int64_t>(engine_->serial());
     basis.payload_tags[1] = static_cast<int64_t>(engine_->generation());
   }

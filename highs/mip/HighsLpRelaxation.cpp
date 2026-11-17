@@ -29,6 +29,7 @@
 #include "lp_data/HighsSolve.h"  // For useIpm()
 #include "simplex/SimplexConst.h"
 #include "lp_iface/HighsLpBackend.h"
+#include "lp_iface/PinlpBackend.h"
 #include "parallel/HighsParallel.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
@@ -1226,13 +1227,14 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
   // simplex tuning block.
   if (HighsLpBackend* backend = HighsLpBackend::from(lpsolver.get())) {
     backend->setEntry(HighsLpEntry::kOptimizeLp);
-    backend->setPinReportLevel(int(mipsolver.submip_level));
     backend->setBarrierSolver(mipsolver.options_mip_->mip_lp_solver ==
                                       kHipoString
                                   ? kHipoString
                                   : kIpxString);
     applyRelaxationTuning(*backend, *mipsolver.options_mip_);
   }
+  if (PinlpBackend* engine = PinlpBackend::from(lpsolver.get()))
+    engine->setPinReportLevel(int(mipsolver.submip_level));
   // Every backend: log output off, the MIP's seed, and the feasibility
   // tolerances the MIP derives from mip_feasibility_tolerance.
   lp_settings_ = relaxationSettings(*mipsolver.options_mip_);

@@ -74,7 +74,9 @@ document that covers a shared layer lives in this directory.
 | `LpSolverFactory.cpp` | The selection functions. The only neutral-API translation unit that knows the concrete backends |
 | `HighsLpBackend.h` | `HighsLpBackend` (the HiGHS adapter: forwarding, conversions, status mapping, HiGHS-only set-up), `HighsLpBackendConfig`, `HighsLpEntry` |
 | `HighsLpBackend.cpp` | The adapter's bodies: forwarding, callback, request apply/restore, conversions, `statusFromHighs`, layout `static_assert`s |
-| `HighsLpBackendPin.{h,cpp}`, `HighsLpBackendReport.cpp`, `PinNodeState.h`, `PinStartStore.{h,cpp}`, `PinCleanupLane.{h,cpp}`, `PinEditLog.h` | The adapter's private node-engine route and cleanup lane (map: [pin_node_lp.md, section 1.2](pin_node_lp.md#12-files-and-classes)); `HighsLpBackend.h` holds them behind pointers |
+| `PinlpBackend.{h,cpp}` | `PinlpBackend`, the node-engine composite: pinlp over one standard backend (section [Node engine composite](#node-engine-composite)) |
+| `PinlpRoute.{h,cpp}`, `PinlpBackendReport.cpp`, `PinNodeState.h`, `PinStartStore.{h,cpp}`, `PinCleanupLane.{h,cpp}`, `PinEditLog.h` | The composite's private node-engine route and cleanup lane (map: [pin_node_lp.md, section 1.2](pin_node_lp.md#12-files-and-classes)); `PinlpBackend.h` holds them behind pointers |
+| `LpRouteTally.{h,cpp}` | The process-wide tally of route decisions (diagnostics; the solving report's `LP routes` rows) |
 | `CplexLpBackend.h` | `CplexLpBackend` (stage 5a, optional): the CPLEX backend; forward-declares CPLEX's handle types, so it does not include `cplex.h` |
 | `CplexLpBackend.cpp` | Its bodies; empty unless `LP_IFACE_HAVE_CPLEX` is defined (CMake `LP_IFACE_CPLEX=ON`), so Bazel's `lp_iface/*.cpp` glob and every default build stay CPLEX-free |
 | `cmake/lp-iface-cplex.cmake` | The `LP_IFACE_CPLEX` / `CPLEX_ROOT` options, header and library lookup, `lp_iface_cplex_attach` |
@@ -2596,21 +2598,22 @@ Related: [lp_groundwork.md](lp_groundwork.md),
 [solver_options.md](solver_options.md),
 [measured_negatives.md](measured_negatives.md).
 
-## Independent node engine inside the HiGHS backend
+## Node engine composite
 
-The `highs` backend (`HighsLpBackend`) is a hybrid: besides its native HiGHS
-solver it holds a specialised solver of its own, the `pinlp` dual simplex,
-that answers certain hinted requests (on by default; `HBS_PIN_NODE_LP=0`
-turns it off). It is not a separate backend kind: the factory still creates
-one `HighsLpBackend` per instance, and selecting `highs-upstream` or `cplex`
-removes the specialised solver from every site, the face LP included. A
-distinct kind would have duplicated the adapter, because the engine depends
-on the native solver for its bootstrap (a native optimum seeds it), its
-fallback and the queries it does not serve. This section is the interface
-contract of that route; the adapter's mechanics (which requests the engine
-accepts, seeding, the edit log, kept starts, the effort charge, the report)
-are in [pin_node_lp.md](pin_node_lp.md), the engine's own contract in
-[pin_engine_design.md](pin_engine_design.md).
+The default `highs` backend is a composite (R142): `PinlpBackend` owns the
+`pinlp` dual simplex, which answers certain hinted requests, and one
+standard backend, the tuned HiGHS adapter `HighsLpBackend`, which answers
+everything else (on by default; `HBS_PIN_NODE_LP=0` makes the factory build
+the standard backend alone). Selecting `highs-upstream` or `cplex` builds
+those backends alone, so the specialised solver is off at every site, the
+face LP included. The composite reaches its standard backend only through
+`LpSolverInterface` (the composition surface above): bootstrap (a standard
+optimum seeds the engine), fallback, the queries the engine does not serve,
+and the model, which the engine reads through the zero-copy views. This
+section is the interface contract of the routes; the composite's mechanics
+(which requests the engine accepts, seeding, the edit log, kept starts, the
+effort charge, the report) are in [pin_node_lp.md](pin_node_lp.md), the
+engine's own contract in [pin_engine_design.md](pin_engine_design.md).
 
 **Contract for callers.**
 
@@ -2640,13 +2643,18 @@ are in [pin_node_lp.md](pin_node_lp.md), the engine's own contract in
 - **Capabilities** are the same with and without the route. Tableau and
   basis queries (`basicHeader`, `basisInverseRow`, `tableauRow`,
   `tableauColumn`) are served from the specialised solver's factor while
-  its state is current; it exports no edge weights; raw `Highs` access
-  first synchronises the native state (mutable access drops the
-  specialised solver's state and checkpoints).
+  its state is current; it exports no edge weights; raw `Highs` access on
+  the standard adapter first synchronises the native state through the
+  delegate-owner hook (mutable access drops the specialised solver's state
+  and checkpoints).
 - **State.** The specialised solver's states, checkpoint cache and basis
-  tags (carried in the `LpBasis` payload slot under
-  `payload_backend = kHiGHS`) are private to the adapter. `clone()` copies
-  the route switches, never state; concurrent instances share nothing.
+  tags (carried in the `LpBasis` payload slot under the composite's
+  `kind()`, which reports the standard backend's kind) are private to the
+  composite. A tag is `tags[0] <= -2`, which no standard backend's own
+  payload uses, so the standard backend keeps it in its basis and the
+  tree's stored bases bring it back. `clone()` clones the standard backend
+  and copies the route switches, never engine state; concurrent instances
+  share nothing.
 
 **Neutral surface** (`LpSolverInterface`; every entry has a default, so
 other backends behave as before):

@@ -385,8 +385,9 @@ set(highs_sources
     lp_iface/pin/PinEnv.cpp
     lp_iface/pin/RatioTest.cpp
     lp_iface/HighsLpBackend.cpp
-    lp_iface/HighsLpBackendPin.cpp
-    lp_iface/HighsLpBackendReport.cpp
+    lp_iface/PinlpBackend.cpp
+    lp_iface/PinlpBackendReport.cpp
+    lp_iface/PinlpRoute.cpp
     lp_iface/PinCleanupLane.cpp
     lp_iface/PinStartStore.cpp
     lp_iface/LpSolverFactory.cpp
@@ -585,7 +586,8 @@ set(highs_headers
     lp_iface/pin/SolvePathModel.h
     lp_iface/pin/Tolerances.h
     lp_iface/HighsLpBackend.h
-    lp_iface/HighsLpBackendPin.h
+    lp_iface/PinlpBackend.h
+    lp_iface/PinlpRoute.h
     lp_iface/LpSolverInterface.h
     lp_iface/LpSolverTypes.h
     lp_iface/LpRouteTally.h

@@ -1,4 +1,4 @@
-// Adapter-private (HighsLpBackend): the store of node-engine start states
+// Private to PinlpBackend: the store of node-engine start states
 // (see PinStartStore.h).  MIT License.
 #include "lp_iface/PinStartStore.h"
 

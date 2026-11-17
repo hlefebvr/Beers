@@ -5,7 +5,7 @@
 //   pin-cleanup-replay FILE.trace [--cpu C] [--arms native,pin] [--reps R]
 //                      [--tsv FILE] [--max-calls N]
 //
-// Each arm is one HighsLpBackend per traced worker LP, configured as
+// Each arm is one LP backend (the default composite) per traced worker LP, configured as
 // buildWorkerLp configures it (output off, presolve off, serial, the traced
 // iteration limit, carried densities / DSE weights); the pin arm enables
 // the cleanup lane (enablePinCleanup), the native arm does not.  Every call
@@ -45,6 +45,7 @@
 
 #include "Highs.h"
 #include "lp_iface/HighsLpBackend.h"
+#include "lp_iface/PinlpBackend.h"
 #include "lp_iface/PinCleanupLane.h"
 #include "lp_iface/LpSolverInterface.h"
 
@@ -304,9 +305,10 @@ bool buildArm(ArmLp& arm, const Model& model, bool pin) {
   h->setHighsOptionValue("simplex_carry_dse_weights", true);
   // Before the load (the backend's configuration) and after it (the lane
   // is dropped and re-armed by a model load).
-  h->enablePinCleanup(pin);
+  PinlpBackend* engine = PinlpBackend::from(arm.lp.get());
+  if (engine) engine->enablePinCleanup(pin);
   if (arm.lp->loadModel(model.lp) == LpReturn::kError) return false;
-  h->enablePinCleanup(pin);
+  if (engine) engine->enablePinCleanup(pin);
   arm.model = &model;
   arm.cl = model.lp.col_lower;
   arm.cu = model.lp.col_upper;
@@ -479,10 +481,10 @@ void runCall(ArmLp& arm, const Call& c, CallOut& out, bool measureOnly) {
   }
   // R31 per-call engine counters (pin arm)
   const pinlp::DualSimplex* eng = nullptr;
-  if (const HighsLpBackend* h = HighsLpBackend::from(arm.lp.get())) eng = h->pinCleanupEngine();
+  if (const PinlpBackend* h = PinlpBackend::from(arm.lp.get())) eng = h->pinCleanupEngine();
   long long c0It = 0, c0Prim = 0, c0Entry = 0, c0Cost = 0, l0It = 0;
   auto laneIts = [&]() -> long long {
-    const HighsLpBackend* h = HighsLpBackend::from(arm.lp.get());
+    const PinlpBackend* h = PinlpBackend::from(arm.lp.get());
     return h ? (long long)h->pinCleanupStats().iterations : 0;
   };
   if (eng) {
@@ -583,7 +585,7 @@ void runCall(ArmLp& arm, const Call& c, CallOut& out, bool measureOnly) {
       double cx = 0;
       for (size_t j = 0; j < x.size(); ++j) cx += arm.cost[j] * x[j];
       std::fprintf(stderr, "  reported obj %.12g  c^T x (mirror costs) %.12g\n", res.objective, cx);
-      if (const HighsLpBackend* h = HighsLpBackend::from(arm.lp.get()))
+      if (const PinlpBackend* h = PinlpBackend::from(arm.lp.get()))
         if (const pinlp::DualSimplex* ds = h->pinCleanupEngine())
           for (int j = 0; j < ds->numCol(); ++j)
             if (ds->colCost(j) != arm.cost[size_t(j)])
@@ -647,7 +649,8 @@ void runArm(ArmRun& arm, const std::vector<Model>& models, const std::vector<Cal
     };
     auto harvest = [&](ArmLp& a) {
       if (!a.lp || rep != 0) return;
-      const HighsLpBackend* h = HighsLpBackend::from(a.lp.get());
+      const PinlpBackend* h = PinlpBackend::from(a.lp.get());
+      if (!h) return;
       const auto& s = h->pinCleanupStats();
       arm.lane.solves += s.solves; arm.lane.warm += s.warm; arm.lane.cold += s.cold;
       arm.lane.answered += s.answered; arm.lane.fallbacks += s.fallbacks;

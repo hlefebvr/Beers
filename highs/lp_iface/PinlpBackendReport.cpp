@@ -5,8 +5,8 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file lp_iface/HighsLpBackendReport.cpp
- * @brief HighsLpBackend::reportPin: the engine lanes' report lines
+/**@file lp_iface/PinlpBackendReport.cpp
+ * @brief PinlpBackend::reportPin: the engine lanes' report lines
  * (HBS_PIN_NODE_LP_REPORT), one field list per line.
  *
  * Every line is "NAME key=value ...".  The keys are the ones the evaluation
@@ -18,11 +18,11 @@
 #include <cstdio>
 #include <string>
 
-#include "lp_iface/HighsLpBackendPin.h"
+#include "lp_iface/PinlpRoute.h"
 #include "lp_iface/PinCleanupLane.h"
 
 // Named, not anonymous: the library is built as a unity build.
-namespace lp_iface_highs_report {
+namespace lp_iface_pinlp_report {
 
 // One report line, built field by field and written with a newline.
 class Line {
@@ -106,10 +106,10 @@ inline long long otherStatuses(const int64_t* by_status, long long total) {
          by_status[int(LpStatus::kObjectiveCutoff)];
 }
 
-}  // namespace lp_iface_highs_report
+}  // namespace lp_iface_pinlp_report
 
-void HighsLpBackend::reportPin() {
-  using lp_iface_highs_report::Line;
+void PinlpBackend::reportPin() {
+  using lp_iface_pinlp_report::Line;
   if (pin_reported_) return;
   pin_reported_ = true;
   if (clean_->stats().solves > 0 && pin_->report) clean_->report();
@@ -281,7 +281,7 @@ void HighsLpBackend::reportPin() {
         s.unproven_native[int(LpStatus::kOptimal)],
         s.unproven_native[int(LpStatus::kInfeasible)],
         s.unproven_native[int(LpStatus::kObjectiveCutoff)],
-        lp_iface_highs_report::otherStatuses(s.unproven_native,
+        lp_iface_pinlp_report::otherStatuses(s.unproven_native,
                                              unproven_total)};
     Line("PIN_NODE_SPARSE_DECLINE")
         .seconds("engine", s.decline_seconds)
@@ -321,7 +321,7 @@ void HighsLpBackend::reportPin() {
         s.decline_native[int(LpStatus::kOptimal)],
         s.decline_native[int(LpStatus::kInfeasible)],
         s.decline_native[int(LpStatus::kObjectiveCutoff)],
-        lp_iface_highs_report::otherStatuses(s.decline_native,
+        lp_iface_pinlp_report::otherStatuses(s.decline_native,
                                              s.attempts - s.accepted)};
     Line("PIN_NODE_SPARSE_TIME")
         .seconds("warm", s.warm_seconds)

@@ -1,4 +1,4 @@
-// Adapter-private (HighsLpBackend): the cleanup lane (see PinCleanupLane.h).
+// Private to PinlpBackend: the cleanup lane (see PinCleanupLane.h).
 // MIT License.
 #include "lp_iface/PinCleanupLane.h"
 
@@ -7,8 +7,6 @@
 #include <cmath>
 #include <cstdio>
 
-#include "Highs.h"
-#include "lp_iface/HighsLpBackend.h"
 #include "lp_iface/LpRouteTally.h"
 
 void PinCleanupLane::accumulateKernel() {
@@ -36,8 +34,7 @@ void PinCleanupLane::noteEdits(int kind, LpIndex num, const LpIndex* set) {
   if (!enabled_) return;
   current_ = false;
   if (!ds_ || need_cold_ || dirty_.overflow() || !set) return;
-  const HighsLp& lp = highs_.getLp();
-  const LpIndex n = LpIndex(lp.num_col_), m = LpIndex(lp.num_row_);
+  const LpIndex n = lp_.numCols(), m = lp_.numRows();
   dirty_.note(kind, num, set, kind == 1 ? m : n, size_t(n + m));
 }
 
@@ -45,8 +42,7 @@ void PinCleanupLane::noteEditRange(int kind, LpIndex from, LpIndex to) {
   if (!enabled_) return;
   current_ = false;
   if (!ds_ || need_cold_ || dirty_.overflow()) return;
-  const HighsLp& lp = highs_.getLp();
-  const LpIndex n = LpIndex(lp.num_col_), m = LpIndex(lp.num_row_);
+  const LpIndex n = lp_.numCols(), m = lp_.numRows();
   dirty_.noteRange(kind, from, to, kind == 1 ? m : n, size_t(n + m));
 }
 
@@ -59,17 +55,17 @@ bool PinCleanupLane::shaped(const LpSolveRequest& request,
   // request stays native.
   if (method != LpMethod::kDualSimplex &&
       !(method == LpMethod::kPrimalSimplex && ds_ && need_cold_ &&
-        request.start != LpStart::kCold && highs_.getBasis().valid))
+        request.start != LpStart::kCold && lp_.basisValid()))
     return false;
   if (request.presolve == LpToggle::kOn || iteration_limit <= 0 ||
       request.time_limit <= 0)
     return false;
   if (request.interrupt && request.interrupt->load(std::memory_order_relaxed))
     return false;
-  const HighsLp& lp = highs_.getLp();
-  return lp.num_col_ > 0 && lp.num_row_ > 0 &&
-         lp.sense_ == ObjSense::kMinimize &&
-         lp.num_col_ + lp.num_row_ < (1 << 30);
+  const int64_t num_col = lp_.numCols(), num_row = lp_.numRows();
+  return num_col > 0 && num_row > 0 &&
+         lp_.objectiveSense() == LpSense::kMinimize &&
+         num_col + num_row < (1 << 30);
 }
 
 bool PinCleanupLane::solve(const LpSolveRequest& request,
@@ -77,10 +73,15 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
                            LpMethod method, LpSolveResult& result,
                            double& effort) {
   const auto start = std::chrono::steady_clock::now();
-  const HighsLp& lp = highs_.getLp();
+  const LpIndex num_row = lp_.numRows();
   if (!ds_) {
     std::unique_ptr<pinlp::DualSimplex> ds(new pinlp::DualSimplex);
-    const HighsOptions& options = highs_.getOptions();
+    const LpSolveDefaults options = lp_.solveDefaults();
+    if (options.primal_feasibility_tolerance < 0 ||
+        options.dual_feasibility_tolerance < 0) {
+      refused_ = true;
+      return false;
+    }
     ds->tolerances().primal = options.primal_feasibility_tolerance;
     ds->tolerances().dual = options.dual_feasibility_tolerance;
     // The lane keeps the certified infeasibility rule (the node LPs use the
@@ -108,16 +109,17 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
     // (default 1000) rows.  The large cleanup LPs (thousands of
     // near-equality rows, mostly zero-cost lambdas) are dual degenerate in
     // nearly every ratio test; unperturbed, the dual path crawls.
-    if (lp.num_row_ >= config_.perturb_rows) {
+    if (num_row >= config_.perturb_rows) {
       ds->config().entryPerturb = true;
       ds->config().perturbColdSolves = true;
       ds->config().perturbFreeAbort = 0;
     }
+    // One copy of the standard model per lane engine; solves read the
+    // bounds and costs through the views.  The engine's infinity is
+    // kLpInfiniteBound, the interface's bound contract.
     LpModel model;
-    HighsLpBackend::fromHighsLp(lp, model);
-    // As the node route's workspace: the engine's infinity is kLpInfiniteBound.
-    if (highs_.getOptions().infinite_bound != kLpInfiniteBound ||
-        !ds->load(model)) {
+    lp_.getModel(model);
+    if (!ds->load(model)) {
       refused_ = true;
       return false;
     }
@@ -171,19 +173,24 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
       req.iterationLimit = lane_cap;
     }
   }
+  const double* col_cost = lp_.colCostData();
+  const double* col_lower = lp_.colLowerData();
+  const double* col_upper = lp_.colUpperData();
+  const double* row_lower = lp_.rowLowerData();
+  const double* row_upper = lp_.rowUpperData();
   edits_.clear();
-  edits_.colLower = lp.col_lower_.data();
-  edits_.colUpper = lp.col_upper_.data();
-  edits_.rowLower = lp.row_lower_.data();
-  edits_.rowUpper = lp.row_upper_.data();
+  edits_.colLower = col_lower;
+  edits_.colUpper = col_upper;
+  edits_.rowLower = row_lower;
+  edits_.rowUpper = row_upper;
   const int64_t primal0 = ds.counters().primalPhase2Iterations;
   pinlp::PinResult res;
   if (cold) {
     edits_.full = true;
-    edits_.colCost = lp.col_cost_.data();
+    edits_.colCost = col_cost;
     LpBasis basis;  // invalid: slack basis
-    if (request.start != LpStart::kCold && highs_.getBasis().valid)
-      HighsLpBackend::fromHighsBasis(highs_.getBasis(), basis);
+    if (request.start != LpStart::kCold && lp_.basisValid())
+      lp_.getBasis(basis);
     const auto slack_start = std::chrono::steady_clock::now();
     // Cold primal start (shaped admitted it): primal phase 2 from the
     // given basis, DSE weights carried from the live state.
@@ -213,17 +220,15 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
   } else {
     if (dirty_.overflow()) {
       edits_.full = true;
-      edits_.colCost = lp.col_cost_.data();
+      edits_.colCost = col_cost;
       ++stats_.full_edits;
     } else {
       for (LpIndex j : dirty_.list(0))
-        edits_.cols.push_back(
-            {j, lp.col_lower_[size_t(j)], lp.col_upper_[size_t(j)]});
+        edits_.cols.push_back({j, col_lower[size_t(j)], col_upper[size_t(j)]});
       for (LpIndex i : dirty_.list(1))
-        edits_.rows.push_back(
-            {i, lp.row_lower_[size_t(i)], lp.row_upper_[size_t(i)]});
+        edits_.rows.push_back({i, row_lower[size_t(i)], row_upper[size_t(i)]});
       for (LpIndex j : dirty_.list(2))
-        edits_.costs.push_back({j, lp.col_cost_[size_t(j)]});
+        edits_.costs.push_back({j, col_cost[size_t(j)]});
       stats_.edits_col += LpCount(edits_.cols.size());
       stats_.edits_row += LpCount(edits_.rows.size());
       stats_.edits_cost += LpCount(edits_.costs.size());
@@ -261,7 +266,7 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
   switch (res.status) {
     case pinlp::PinStatus::kOptimal: {
       result.status = LpStatus::kOptimal;
-      result.native_status = static_cast<int>(HighsModelStatus::kOptimal);
+      result.native_status = lp_.nativeStatusCode(LpStatus::kOptimal);
       result.primal_status = LpSolutionStatus::kFeasible;
       result.dual_status = LpSolutionStatus::kFeasible;
       if (!(request.hints & kLpHintNoQualityMeasures))
@@ -274,19 +279,18 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
       // decline.
       answered = res.hasRay;
       result.status = LpStatus::kInfeasible;
-      result.native_status = static_cast<int>(HighsModelStatus::kInfeasible);
+      result.native_status = lp_.nativeStatusCode(LpStatus::kInfeasible);
       result.primal_status = LpSolutionStatus::kInfeasible;
       break;
     case pinlp::PinStatus::kUnbounded:
       result.status = LpStatus::kUnbounded;
-      result.native_status = static_cast<int>(HighsModelStatus::kUnbounded);
+      result.native_status = lp_.nativeStatusCode(LpStatus::kUnbounded);
       result.primal_status = LpSolutionStatus::kFeasible;
       result.dual_status = LpSolutionStatus::kInfeasible;
       break;
     case pinlp::PinStatus::kCutoff:
       result.status = LpStatus::kObjectiveCutoff;
-      result.native_status =
-          static_cast<int>(HighsModelStatus::kObjectiveBound);
+      result.native_status = lp_.nativeStatusCode(LpStatus::kObjectiveCutoff);
       result.dual_status = LpSolutionStatus::kFeasible;
       break;
     case pinlp::PinStatus::kIterationLimit:
@@ -298,12 +302,11 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
         break;
       }
       result.status = LpStatus::kIterationLimit;
-      result.native_status =
-          static_cast<int>(HighsModelStatus::kIterationLimit);
+      result.native_status = lp_.nativeStatusCode(LpStatus::kIterationLimit);
       break;
     case pinlp::PinStatus::kTimeLimit:
       result.status = LpStatus::kTimeLimit;
-      result.native_status = static_cast<int>(HighsModelStatus::kTimeLimit);
+      result.native_status = lp_.nativeStatusCode(LpStatus::kTimeLimit);
       break;
     default:
       answered = false;
@@ -324,9 +327,7 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
     if (ds.hasState()) {
       LpBasis basis;
       ds.getBasis(basis);
-      HighsBasis hb;
-      HighsLpBackend::toHighsBasis(basis, hb);
-      highs_.setBasis(hb);
+      lp_.setBasis(basis);
     }
     return false;
   }

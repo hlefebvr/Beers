@@ -332,5 +332,6 @@ direct. Both change the call path only (bitwise); together B&B 0.991
 against the out-of-line form (R110). The `primalPhase2()` and
 `MinorBuilder::run` steps stay out of line: they measured no cost.
 
-Adapter units (`highs/lp_iface/`, private to the adapter) and the MIP-side
+Composite units (`highs/lp_iface/`, private to `PinlpBackend`, the adapter
+that drives the engine) and the MIP-side
 units that drive the routes: [pin_node_lp.md, section 1.2](pin_node_lp.md#12-files-and-classes).

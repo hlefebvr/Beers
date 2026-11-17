@@ -11,6 +11,9 @@
  */
 #include "lp_iface/HighsLpBackend.h"
 #include "lp_iface/LpSolverInterface.h"
+#include "lp_iface/PinCleanupLane.h"
+#include "lp_iface/PinlpBackend.h"
+#include "lp_iface/PinlpRoute.h"
 #ifdef LP_IFACE_HAVE_CPLEX
 #include "lp_iface/CplexLpBackend.h"
 #endif
@@ -40,8 +43,14 @@ std::unique_ptr<LpSolverInterface> createLpSolver(LpBackendKind kind,
   if (kind == LpBackendKind::kHiGHSUpstream)
     return std::unique_ptr<LpSolverInterface>(hbs_upstream_lp_create_v1());
 #endif
-  if (kind == LpBackendKind::kHiGHS)
-    return std::unique_ptr<LpSolverInterface>(new HighsLpBackend());
+  if (kind == LpBackendKind::kHiGHS) {
+    // The default configuration: pinlp over the tuned HiGHS adapter
+    // (PinlpBackend); HBS_PIN_NODE_LP=0 gives the adapter alone.
+    std::unique_ptr<LpSolverInterface> standard(new HighsLpBackend());
+    if (!PinAdapterConfig::get().node_lp) return standard;
+    return std::unique_ptr<LpSolverInterface>(
+        new PinlpBackend(std::move(standard)));
+  }
 #ifdef LP_IFACE_HAVE_CPLEX
   if (kind == LpBackendKind::kCplex) {
     std::unique_ptr<CplexLpBackend> cplex = CplexLpBackend::create(error);

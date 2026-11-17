@@ -5,12 +5,12 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file lp_iface/HighsLpBackendPin.cpp
- * @brief The HiGHS adapter's node-engine route (HighsLpBackendPin.h): the
+/**@file lp_iface/PinlpRoute.cpp
+ * @brief The composite's node-engine route (PinlpRoute.h): the
  * engine states, the edit log, engine solves and seeds, the effort charge
  * and row events on the loaded workspace.
  */
-#include "lp_iface/HighsLpBackendPin.h"
+#include "lp_iface/PinlpRoute.h"
 
 #include <algorithm>
 #include <chrono>
@@ -38,16 +38,12 @@ const PinAdapterConfig& PinAdapterConfig::get() {
       c.cache_entries = std::max<size_t>(1, size_t(std::atoll(e)));
     if (const char* e = std::getenv("HBS_PIN_CACHE_MB"))
       c.cache_bytes = size_t(std::max(1.0, std::atof(e)) * 1048576.0);
-    if (const char* e = std::getenv("HBS_LP_SLOW_LOG")) {
-      c.slow_log = std::atof(e);
-      c.slow_bt = std::strstr(e, ",bt") != nullptr;
-    }
     return c;
   }();
   return config;
 }
 
-void HighsLpBackend::PinRoute::parentStart() {
+void PinlpBackend::PinRoute::parentStart() {
   // A solve that continues the edit log starts where the tree left the
   // state.  Any other one (a restored checkpoint, a cold restore, a state
   // older than the log) diffs its bounds against the node in full: on pair
@@ -69,15 +65,15 @@ void HighsLpBackend::PinRoute::parentStart() {
   if (!ws || (e0->kind() != pinlp::PinEngine::kPending &&
               live->logEpoch() == log_epoch && !dirty.overflow()))
     return;
-  const HighsLp& lp = b.highs_.getLp();
-  if (int(lp.num_col_) != ws->ds.numCol() ||
-      int(lp.num_row_) != ws->ds.numRow())
+  const LpSolverInterface& lp = standard();
+  if (int(lp.numCols()) != ws->ds.numCol() ||
+      int(lp.numRows()) != ws->ds.numRow())
     return;
   // A cold restore installs the basis the tree asked for at the node's own
   // bounds: it keeps it.
   int64_t wrong = 0;
-  if (!e0->wrongSignedUnfixes(lp.col_lower_.data(), lp.col_upper_.data(),
-                              lp.row_lower_.data(), lp.row_upper_.data(),
+  if (!e0->wrongSignedUnfixes(lp.colLowerData(), lp.colUpperData(),
+                              lp.rowLowerData(), lp.rowUpperData(),
                               wrong) ||
       wrong == 0)
     return;
@@ -90,7 +86,7 @@ void HighsLpBackend::PinRoute::parentStart() {
   switchStart(parentState);
 }
 
-void HighsLpBackend::PinRoute::switchStart(
+void PinlpBackend::PinRoute::switchStart(
     const std::shared_ptr<PinNodeState>& state) {
   // As a tag hit of setBasis: the next record starts a plunge when the state
   // is far back (or held outside the cache).
@@ -100,7 +96,7 @@ void HighsLpBackend::PinRoute::switchStart(
   store.switchTo(state);
 }
 
-void HighsLpBackend::PinRoute::makeUnique() {
+void PinlpBackend::PinRoute::makeUnique() {
   if (!live) return;
   // Copy before mutate: a shared or snapshot engine is replaced
   // by a live engine with its state; a live source that is still
@@ -121,9 +117,9 @@ void HighsLpBackend::PinRoute::makeUnique() {
           .count();
 }
 
-bool HighsLpBackend::PinRoute::startSerial(const LpStartTag& tag,
+bool PinlpBackend::PinRoute::startSerial(const LpStartTag& tag,
                                            uint64_t& serial) {
-  if (!enabled || mip_lp || !ws || tag.backend != LpBackendKind::kHiGHS ||
+  if (!enabled || mip_lp || !ws || tag.backend != b.payloadKind() ||
       tag.tags[0] > -2 ||
       tag.tags[1] != static_cast<int64_t>(ws->ds.generation()))
     return false;
@@ -132,19 +128,16 @@ bool HighsLpBackend::PinRoute::startSerial(const LpStartTag& tag,
   return true;
 }
 
-void HighsLpBackend::PinRoute::abandon() {
+void PinlpBackend::PinRoute::abandon() {
   if (!live) return;
   const auto start = std::chrono::steady_clock::now();
   LpBasis basis;
-  live->getBasis(basis);
+  live->getBasis(basis, b.payloadKind());
   LpBasis native_basis;
-  fromHighsBasis(b.highs_.getBasis(), native_basis);
+  standard().getBasis(native_basis);
   // A prepared-but-unmodified tableau must not invalidate a native invert
   // or alter its warm-start trajectory merely because a caller reconfigures.
-  if (!live->sameBasis(native_basis)) {
-    toHighsBasis(basis, b.basis_scratch_);
-    b.highs_.setBasis(b.basis_scratch_);
-  }
+  if (!live->sameBasis(native_basis)) standard().setBasis(basis);
   live.reset();
   current = false;
   stats.synchronize_seconds +=
@@ -152,7 +145,7 @@ void HighsLpBackend::PinRoute::abandon() {
           .count();
 }
 
-void HighsLpBackend::PinRoute::accumulateWorkspace() {
+void PinlpBackend::PinRoute::accumulateWorkspace() {
   if (!ws) return;
   PinNodeStats& t = stats;
   const pinlp::PinWorkspace& w = *ws;
@@ -217,7 +210,7 @@ void HighsLpBackend::PinRoute::accumulateWorkspace() {
   }
 }
 
-void HighsLpBackend::PinRoute::drop() {
+void PinlpBackend::PinRoute::drop() {
   if (ws) lpRouteTallyState(LpRouteStateEvent::kDrop);
   noteStructuralDrop(&PinNodeStats::drops_all);
   abandon();
@@ -230,21 +223,21 @@ void HighsLpBackend::PinRoute::drop() {
   clearEditLog();
 }
 
-void HighsLpBackend::PinRoute::noteEdits(bool cols, LpIndex num,
+void PinlpBackend::PinRoute::noteEdits(bool cols, LpIndex num,
                                          const LpIndex* set) {
   if (!enabled || !ws) return;
   dirty.note(cols ? 0 : 1, num, set, cols ? b.numCols() : b.numRows(),
              size_t(b.numCols() + b.numRows()));
 }
 
-void HighsLpBackend::PinRoute::noteEditRange(bool cols, LpIndex from,
+void PinlpBackend::PinRoute::noteEditRange(bool cols, LpIndex from,
                                              LpIndex to) {
   if (!enabled || !ws) return;
   dirty.noteRange(cols ? 0 : 1, from, to, cols ? b.numCols() : b.numRows(),
                   size_t(b.numCols() + b.numRows()));
 }
 
-void HighsLpBackend::PinRoute::clearEditLog(bool keepHistory) {
+void PinlpBackend::PinRoute::clearEditLog(bool keepHistory) {
   if (ws) {
     if (keepHistory)
       ws->editHistory.push(log_epoch, dirty.list(0), dirty.list(1),
@@ -257,26 +250,30 @@ void HighsLpBackend::PinRoute::clearEditLog(bool keepHistory) {
   ++log_epoch;
 }
 
-void HighsLpBackend::PinRoute::buildEdits(bool incremental) {
-  const HighsLp& lp = b.highs_.getLp();
+void PinlpBackend::PinRoute::buildEdits(bool incremental) {
+  // The standard backend's model views (no copy; valid until its next
+  // mutating call, which comes after the engine solve).
+  const LpSolverInterface& lp = standard();
+  const double* col_lower = lp.colLowerData();
+  const double* col_upper = lp.colUpperData();
+  const double* row_lower = lp.rowLowerData();
+  const double* row_upper = lp.rowUpperData();
   edits.clear();
-  edits.colLower = lp.col_lower_.data();
-  edits.colUpper = lp.col_upper_.data();
-  edits.rowLower = lp.row_lower_.data();
-  edits.rowUpper = lp.row_upper_.data();
+  edits.colLower = col_lower;
+  edits.colUpper = col_upper;
+  edits.rowLower = row_lower;
+  edits.rowUpper = row_upper;
   if (!incremental) {
     edits.full = true;
     return;
   }
   for (LpIndex j : dirty.list(0))
-    edits.cols.push_back(
-        {j, lp.col_lower_[size_t(j)], lp.col_upper_[size_t(j)]});
+    edits.cols.push_back({j, col_lower[size_t(j)], col_upper[size_t(j)]});
   for (LpIndex i : dirty.list(1))
-    edits.rows.push_back(
-        {i, lp.row_lower_[size_t(i)], lp.row_upper_[size_t(i)]});
+    edits.rows.push_back({i, row_lower[size_t(i)], row_upper[size_t(i)]});
 }
 
-bool HighsLpBackend::PinRoute::buildEditsSince(uint64_t epoch) {
+bool PinlpBackend::PinRoute::buildEditsSince(uint64_t epoch) {
   if (!ws || epoch == 0 || dirty.overflow()) return false;
   std::vector<LpIndex>& cols = since[0];
   std::vector<LpIndex>& rows = since[1];
@@ -284,46 +281,47 @@ bool HighsLpBackend::PinRoute::buildEditsSince(uint64_t epoch) {
           epoch, log_epoch, dirty.list(0), dirty.list(1), b.numCols(),
           b.numRows(), size_t(b.numCols() + b.numRows()) / 4, cols, rows))
     return false;
-  const HighsLp& lp = b.highs_.getLp();
   buildEdits(true);
   edits.cols.clear();
   edits.rows.clear();
   for (LpIndex j : cols)
-    edits.cols.push_back(
-        {j, lp.col_lower_[size_t(j)], lp.col_upper_[size_t(j)]});
+    edits.cols.push_back({j, edits.colLower[size_t(j)], edits.colUpper[size_t(j)]});
   for (LpIndex i : rows)
-    edits.rows.push_back(
-        {i, lp.row_lower_[size_t(i)], lp.row_upper_[size_t(i)]});
+    edits.rows.push_back({i, edits.rowLower[size_t(i)], edits.rowUpper[size_t(i)]});
   return true;
 }
 
-bool HighsLpBackend::PinRoute::workspace() {
+bool PinlpBackend::PinRoute::workspace() {
   if (ws) return true;
   if (ws_refused) return false;
   const auto start = std::chrono::steady_clock::now();
-  const HighsLp& lp = b.highs_.getLp();
-  if (lp.num_col_ <= 0 || lp.num_row_ <= 0 ||
-      lp.sense_ == ObjSense::kMaximize ||
-      lp.num_col_ + lp.num_row_ >= (1 << 30)) {
+  const LpSolverInterface& lp = standard();
+  const int64_t num_col = lp.numCols(), num_row = lp.numRows();
+  if (num_col <= 0 || num_row <= 0 ||
+      lp.objectiveSense() == LpSense::kMaximize ||
+      num_col + num_row >= (1 << 30)) {
     ws_refused = true;
     ++stats.seed_size_refusals;
     return false;
   }
-  const auto& options = b.highs_.getOptions();
-  // The engine reads |bound| >= kLpInfiniteBound as infinite (normBound);
-  // another infinite_bound would make it treat finite bounds as infinite or
-  // the reverse: no engine then.
-  if (options.infinite_bound != kLpInfiniteBound) {
+  // The engine reads |bound| >= kLpInfiniteBound as infinite (normBound),
+  // the interface's bound contract.  It needs the standard backend's
+  // feasibility tolerances; a backend that cannot tell gets no engine.
+  const LpSolveDefaults defaults = lp.solveDefaults();
+  if (defaults.primal_feasibility_tolerance < 0 ||
+      defaults.dual_feasibility_tolerance < 0) {
     ws_refused = true;
     ++stats.seed_size_refusals;
     return false;
   }
   std::shared_ptr<pinlp::PinWorkspace> fresh =
       std::make_shared<pinlp::PinWorkspace>();
-  fresh->ds.tolerances().primal = options.primal_feasibility_tolerance;
-  fresh->ds.tolerances().dual = options.dual_feasibility_tolerance;
+  fresh->ds.tolerances().primal = defaults.primal_feasibility_tolerance;
+  fresh->ds.tolerances().dual = defaults.dual_feasibility_tolerance;
+  // One copy of the standard model per workspace build (the engine keeps
+  // its own matrix); solves read bounds through the views.
   LpModel model;
-  fromHighsLp(lp, model);
+  lp.getModel(model);
   if (!fresh->ds.load(model)) {
     ws_refused = true;
     ++stats.load_refusals;
@@ -350,7 +348,7 @@ bool HighsLpBackend::PinRoute::workspace() {
   return true;
 }
 
-void HighsLpBackend::PinRoute::fillResult(const pinlp::PinResult& res,
+void PinlpBackend::PinRoute::fillResult(const pinlp::PinResult& res,
                                           LpSolveResult& result) const {
   const pinlp::PinEngine& engine = *live->engine();
   result.call_status = LpReturn::kOk;
@@ -366,28 +364,28 @@ void HighsLpBackend::PinRoute::fillResult(const pinlp::PinResult& res,
   switch (res.status) {
     case pinlp::PinStatus::kOptimal:
       result.status = LpStatus::kOptimal;
-      result.native_status = static_cast<int>(HighsModelStatus::kOptimal);
+      result.native_status = standard().nativeStatusCode(LpStatus::kOptimal);
       result.primal_status = LpSolutionStatus::kFeasible;
       result.max_primal_infeasibility = engine.maxPrimalInfeasibility();
       break;
     case pinlp::PinStatus::kCutoff:
       result.status = LpStatus::kObjectiveCutoff;
       result.native_status =
-          static_cast<int>(HighsModelStatus::kObjectiveBound);
+          standard().nativeStatusCode(LpStatus::kObjectiveCutoff);
       break;
     case pinlp::PinStatus::kInfeasible:
       result.status = LpStatus::kInfeasible;
-      result.native_status = static_cast<int>(HighsModelStatus::kInfeasible);
+      result.native_status = standard().nativeStatusCode(LpStatus::kInfeasible);
       result.primal_status = LpSolutionStatus::kInfeasible;
       break;
     case pinlp::PinStatus::kIterationLimit:
       result.status = LpStatus::kIterationLimit;
       result.native_status =
-          static_cast<int>(HighsModelStatus::kIterationLimit);
+          standard().nativeStatusCode(LpStatus::kIterationLimit);
       break;
     case pinlp::PinStatus::kTimeLimit:
       result.status = LpStatus::kTimeLimit;
-      result.native_status = static_cast<int>(HighsModelStatus::kTimeLimit);
+      result.native_status = standard().nativeStatusCode(LpStatus::kTimeLimit);
       break;
     default:
       result.status = LpStatus::kError;
@@ -401,7 +399,7 @@ void HighsLpBackend::PinRoute::fillResult(const pinlp::PinResult& res,
   if (!res.objectiveIsBound) result.objective = -kLpInf;
 }
 
-bool HighsLpBackend::PinRoute::solve(
+bool PinlpBackend::PinRoute::solve(
     const LpSolveRequest& request, LpCount iteration_limit,
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
     LpCount& attempted) {
@@ -426,16 +424,16 @@ bool HighsLpBackend::PinRoute::solve(
   return ok;
 }
 
-bool HighsLpBackend::PinRoute::solveOnce(
+bool PinlpBackend::PinRoute::solveOnce(
     const LpSolveRequest& request, LpCount iteration_limit,
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
     LpCount& attempted) {
   if (!live) {
     // No engine (first node, or after a decline / foreign native solve):
     // cold start from the native basis.
-    if (!workspace() || !b.highs_.getBasis().valid) return false;
+    if (!workspace() || !standard().basisValid()) return false;
     LpBasis basis;
-    fromHighsBasis(b.highs_.getBasis(), basis);
+    standard().getBasis(basis);
     live = std::make_shared<PinNodeState>(
         std::unique_ptr<pinlp::PinEngine>(new pinlp::PinEngine(ws, basis)));
     ++stats.native_starts;
@@ -519,7 +517,7 @@ bool HighsLpBackend::PinRoute::solveOnce(
   return true;
 }
 
-void HighsLpBackend::PinRoute::chargeEffort(LpCount iterations) {
+void PinlpBackend::PinRoute::chargeEffort(LpCount iterations) {
   // The engine's own iteration solve work since the last charge
   // (work units of BasisFactor::iterationWork, calibrated to native
   // synthetic ticks).
@@ -537,16 +535,16 @@ void HighsLpBackend::PinRoute::chargeEffort(LpCount iterations) {
   // Wall calibration (kPinTickScale, R125): every tick budget sees the
   // wall it was tuned for on native.
   ticks *= kPinTickScale;
-  b.pin_effort_ += ticks;
+  standard().addExternalEffort(ticks);
   stats.ticks += ticks;
 }
 
-void HighsLpBackend::PinRoute::seed(const LpSolveResult& native, double seconds,
+void PinlpBackend::PinRoute::seed(const LpSolveResult& native, double seconds,
                                     const std::atomic<bool>* interrupt) {
-  if (live || !b.highs_.getBasis().valid || !workspace()) return;
+  if (live || !standard().basisValid() || !workspace()) return;
   const auto start = std::chrono::steady_clock::now();
   LpBasis basis;
-  fromHighsBasis(b.highs_.getBasis(), basis);
+  standard().getBasis(basis);
   live = std::make_shared<PinNodeState>(
       std::unique_ptr<pinlp::PinEngine>(new pinlp::PinEngine(ws, basis)));
   buildEdits(false);
@@ -578,40 +576,37 @@ void HighsLpBackend::PinRoute::seed(const LpSolveResult& native, double seconds,
   last_result.max_dual_infeasibility = live->engine()->maxDualInfeasibility();
 }
 
-void HighsLpBackend::PinRoute::synchronizeForRawAccess() {
+bool PinlpBackend::PinRoute::synchronizeForRawAccess() {
   const bool solved = live && current;
   abandon();
   // Native factors and scalar statuses must be truthful on the raw escape
-  // hatch too. This uncommon path pays for a native warm solve.
-  if (solved) {
-    b.native_pin_iterations_ = 0;
-    if (b.config_.entry == HighsLpEntry::kRun)
-      b.highs_.run();
-    else
-      b.highs_.optimizeLp();
-  }
+  // hatch too: this uncommon path pays for a native warm solve, which the
+  // standard backend runs when it is told so (onDelegateEvent).
+  if (solved) b.native_pin_iterations_ = 0;
+  return solved;
 }
 
-bool HighsLpBackend::PinRoute::rowEventReady() const {
+bool PinlpBackend::PinRoute::rowEventReady() const {
   return enabled && ws && ws->ds.loaded() && ws->ds.numRow() == b.numRows() &&
          ws->ds.numCol() == b.numCols();
 }
 
-void HighsLpBackend::PinRoute::prepareRowEvent() {
+void PinlpBackend::PinRoute::prepareRowEvent() {
   invalidateResult();
   if (live && live->engine()->kind() == pinlp::PinEngine::kPending) abandon();
   // The cleanup lane runs on its own model (dropped as before).
   b.clean_->drop();
 }
 
-bool HighsLpBackend::PinRoute::appendRows(LpIndex num, const double* lower,
+bool PinlpBackend::PinRoute::appendRows(LpIndex num, const double* lower,
                                           const double* upper, LpIndex num_nz,
                                           const LpIndex* start,
                                           const LpIndex* index,
                                           const double* value) {
   pinlp::DualSimplex& ds = ws->ds;
-  // Row-wise with an end entry; entries HiGHS drops as small are dropped.
-  const double small = b.highs_.getOptions().small_matrix_value;
+  // Row-wise with an end entry; entries the standard backend drops as
+  // small are dropped.
+  const double small = standard().solveDefaults().small_matrix_value;
   std::vector<LpIndex> st(size_t(num) + 1, 0), idx;
   std::vector<double> val;
   idx.reserve(size_t(num_nz));
@@ -634,7 +629,7 @@ bool HighsLpBackend::PinRoute::appendRows(LpIndex num, const double* lower,
   return true;
 }
 
-bool HighsLpBackend::PinRoute::deleteRows(const std::vector<uint8_t>& del) {
+bool PinlpBackend::PinRoute::deleteRows(const std::vector<uint8_t>& del) {
   pinlp::DualSimplex& ds = ws->ds;
   const bool ok = ds.deleteRows(del.data());
   if (ds.numRow() != b.numRows() || !ok) return false;
@@ -655,8 +650,8 @@ bool HighsLpBackend::PinRoute::deleteRows(const std::vector<uint8_t>& del) {
   return true;
 }
 
-bool HighsLpBackend::PinRoute::seedProbe(bool mip_workspace) {
-  if (!enabled || b.node_lp_trace_ || b.num_crossed_ != 0) return false;
+bool PinlpBackend::PinRoute::seedProbe(bool mip_workspace) {
+  if (!enabled || standard().nativeSolveRequired()) return false;
   if (live) return current;
   if (b.lastResult().status != LpStatus::kOptimal) return false;
   if (mip_workspace && !mip_lp) {
@@ -667,20 +662,20 @@ bool HighsLpBackend::PinRoute::seedProbe(bool mip_workspace) {
   return live && current;
 }
 
-bool HighsLpBackend::PinRoute::trySolve(
+bool PinlpBackend::PinRoute::trySolve(
     const LpSolveRequest& request, LpCount iteration_limit,
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
     Attempt& attempt) {
   attempt.shape =
-      enabled && !b.node_lp_trace_ &&
+      enabled &&
       (request.hints & (kLpHintBilevelPairTree | kLpHintComplProbe)) &&
-      request.start == LpStart::kWarm && b.num_crossed_ == 0 &&
-      b.effectiveMethod(request.method) == LpMethod::kDualSimplex &&
-      request.presolve != LpToggle::kOn && !b.chain_ &&
+      request.start == LpStart::kWarm && !standard().nativeSolveRequired() &&
+      standard().resolvedMethod(request.method) == LpMethod::kDualSimplex &&
+      request.presolve != LpToggle::kOn &&
       request.work_limit == kLpInf && request.work_deadline == kLpInf &&
       iteration_limit > 0 &&
       (request.time_limit < kLpInf ||
-       b.highs_.getOptions().time_limit == kHighsInf) &&
+       standard().solveDefaults().time_limit == kLpInf) &&
       request.time_limit > 0 &&
       (!request.interrupt ||
        !request.interrupt->load(std::memory_order_relaxed));
@@ -771,7 +766,7 @@ bool HighsLpBackend::PinRoute::trySolve(
   return false;
 }
 
-void HighsLpBackend::PinRoute::afterNative(
+void PinlpBackend::PinRoute::afterNative(
     const Attempt& attempt, const LpSolveRequest& request,
     const LpSolveResult& result, double seconds, double native_ticks,
     std::chrono::steady_clock::time_point whole_start) {
@@ -815,7 +810,7 @@ void HighsLpBackend::PinRoute::afterNative(
          request.interrupt);
 }
 
-bool HighsLpBackend::PinRoute::restore(const LpBasis& basis) {
+bool PinlpBackend::PinRoute::restore(const LpBasis& basis) {
   if (!(enabled && ws && basis.valid &&
         basis.col_status.size() == size_t(b.numCols()) &&
         basis.row_status.size() == size_t(b.numRows())))
@@ -825,7 +820,7 @@ bool HighsLpBackend::PinRoute::restore(const LpBasis& basis) {
   // reinstalling a plunge start; the next record starts the next plunge.
   store.setPlungeNext(false);
   const bool tagged =
-      basis.payload_backend == LpBackendKind::kHiGHS &&
+      basis.payload_backend == b.payloadKind() &&
       basis.payload_tags[0] <= -2 &&
       basis.payload_tags[1] == static_cast<int64_t>(ws->ds.generation());
   const uint64_t serial =

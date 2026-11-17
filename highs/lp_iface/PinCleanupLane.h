@@ -1,9 +1,9 @@
-// Adapter-private (HighsLpBackend): the cleanup lane (HBS_PIN_CLEANUP).
+// Private to PinlpBackend: the cleanup lane (HBS_PIN_CLEANUP).
 // MIT License.
 //
 // Solves carrying kLpHintBilevelCleanup (the lambda-cleanup auxiliary LP)
 // are answered by a resident pinlp instance of the lane's own (a
-// DualSimplex loaded lazily from the incumbent LP) when HBS_PIN_NODE_LP and
+// DualSimplex loaded lazily from the standard backend's model) when HBS_PIN_NODE_LP and
 // HBS_PIN_CLEANUP are on: warm solves apply the column-bound, row-side and
 // cost edits since the previous lane solve (PinEdits, costs included) and
 // run kAuto (primal phase 2 after cost-only edits, else dual); cold
@@ -28,7 +28,6 @@
 #include "lp_iface/PinEditLog.h"
 #include "lp_iface/pin/DualSimplex.h"
 
-class Highs;
 
 // Counters of the lane (PIN_CLEANUP, PIN_CLEANUP_KERNEL).
 struct PinCleanupStats {
@@ -73,7 +72,9 @@ class PinCleanupLane {
     double cap_min = 1000;
     int perturb_rows = 1000;
   };
-  explicit PinCleanupLane(Highs& highs) : highs_(highs) {}
+  // `standard`: the composite's standard backend (model views, basis,
+  // fallback).
+  explicit PinCleanupLane(LpSolverInterface& standard) : lp_(standard) {}
   PinCleanupLane(const PinCleanupLane&) = delete;
   PinCleanupLane& operator=(const PinCleanupLane&) = delete;
   void configure(const Config& config) { config_ = config; }
@@ -117,7 +118,7 @@ class PinCleanupLane {
  private:
   void accumulateKernel();
 
-  Highs& highs_;
+  LpSolverInterface& lp_;
   Config config_;
   std::unique_ptr<pinlp::DualSimplex> ds_;
   // The floor for warm lambda-cleanup solves (cold starts and the face LP

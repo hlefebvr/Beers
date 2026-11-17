@@ -1,12 +1,13 @@
 # Node-LP engine: adapter design and contract
 
-The `highs` LP backend (`HighsLpBackend`) holds a sparse bounded dual
-simplex of its own, `pinlp`, that answers the warm LPs of the bilevel KKT
-workload: the pair tree's node LPs and their separation re-solves, the
-root complementarity probe, and the λ-cleanup and face auxiliary LPs.
-Everything else, and every solve the engine declines, is answered by the
-native HiGHS solver inside the same adapter call. The engine is on by
-default (`HBS_PIN_NODE_LP=0` turns every route off).
+The default `highs` LP backend is a composite, `PinlpBackend`: a sparse
+bounded dual simplex of our own, `pinlp`, over one standard backend, the
+tuned HiGHS adapter `HighsLpBackend`. The engine answers the warm LPs of
+the bilevel KKT workload: the pair tree's node LPs and their separation
+re-solves, the root complementarity probe, and the λ-cleanup and face
+auxiliary LPs. Everything else, and every solve the engine declines, is
+answered by the standard backend inside the same call. The engine is on by
+default (`HBS_PIN_NODE_LP=0` builds the standard backend alone).
 
 Whole-solver effect, last accepted campaign `f90c65149` (300 s, `-j 1`;
 record in [pin_node_lp_completion.md, section 6](pin_node_lp_completion.md#6-campaign-record)):
@@ -49,12 +50,14 @@ MIP / bilevel layer      HighsLpRelaxation, HighsLambdaCleanup, face lane, probe
         |  keepStart / releaseStart / preferStart, retainedBytes, deferDualExport
 LpSolverInterface        neutral surface, no-op defaults for other backends
         |
-HighsLpBackend           the HiGHS adapter: forwarding, conversions, solveNative
+PinlpBackend             the composite: routing, edit forwarding, solveNative
    |-- PinRoute          node route (pair tree, separation, probe)
    |     |-- PinStartStore   checkpoint cache, kept starts, memory tally
-   |     `-- PinNodeState    one engine state as the adapter holds it
+   |     `-- PinNodeState    one engine state as the composite holds it
    |-- PinCleanupLane    cleanup lane (λ-cleanup and face LPs)
-   `-- Highs             native solver: bootstrap, fallback, everything else
+   `-- standard backend  any LpSolverInterface (today HighsLpBackend, the
+                         tuned HiGHS adapter): bootstrap, fallback,
+                         everything else; reached only through the interface
         |
 pinlp (lp_iface/pin)     PinEngine / PinWorkspace, DualSimplex, BasisFactor, ...
 ```
@@ -64,31 +67,39 @@ Rules of the layering:
 - The engine (`highs/lp_iface/pin/`, namespace `pinlp`) reads and writes
   only the neutral types of `LpSolverTypes.h`. It carries no native-solver
   name in code, comments or its design document.
-- The engine is internal to the `highs` backend, not a backend kind of its
-  own: it needs the adapter's native solver for its bootstrap (a native
-  optimum seeds it), its fallback and the queries it does not serve.
-  Selecting `lp_backend=highs-upstream` or `cplex` removes it from every
-  site.
+- The composite (`lp_iface/PinlpBackend.{h,cpp}` and its private units)
+  names no HiGHS type, function or option: it reads the standard
+  backend's model through the zero-copy views, its tolerances, limits and
+  add-time drop threshold through `solveDefaults()`, books the engine's
+  charge with `addExternalEffort()`, and hears of the standard backend's
+  own set-up changes and raw hand-outs through the delegate-owner hook
+  (lp_solver_interface.md, composition surface). The factory builds it
+  over the tuned adapter for `lp_backend=highs` unless `HBS_PIN_NODE_LP=0`;
+  `highs-upstream` and `cplex` are built alone, as before.
+- The standard backend needs the engine for nothing; the engine needs the
+  standard backend for its bootstrap (a standard optimum seeds it), its
+  fallback and the queries it does not serve.
 - Callers reach it only through hints and the neutral route surface; no
   caller downcasts to seed, inspect or release it. The probe pass's
   checkpoint policy and the per-context hint selection live in
   `HighsLpRelaxation`, expressed on that surface, so on a backend without a
   route they reduce to the native warm chain.
-- `HighsLpBackend.h` holds the route and the lane behind
+- `PinlpBackend.h` holds the route and the lane behind
   `std::unique_ptr<PinRoute>` / `std::unique_ptr<PinCleanupLane>` and
-  includes no engine header (its ten includers in `mip/` and `bilevel/`
-  compile without the engine).
+  includes no engine header. `HighsLpBackend` knows nothing of the engine.
 
 ### 1.2 Files and classes
 
 Engine units: [pin_engine_design.md, section 13](pin_engine_design.md#13-files).
-Adapter units (`highs/lp_iface/`, private to `HighsLpBackend`):
+Composite units (`highs/lp_iface/`; all but `PinlpBackend.h` private to
+`PinlpBackend`):
 
 | file | contents |
 |---|---|
-| `HighsLpBackend.{h,cpp}` | the adapter: forwarding, conversions, status mapping, the three-lane `solveNative` skeleton (cleanup lane, node route, native) |
-| `HighsLpBackendPin.{h,cpp}` | `HighsLpBackend::PinRoute`: live and saved states, the workspace, edit log and edit history, `trySolve` / `afterNative` / `restore`, seeding, the parent start, the effort charge, row events; `PinNodeStats` (report counters); `PinAdapterConfig` (adapter knobs, parsed once per process) |
-| `HighsLpBackendReport.cpp` | `HighsLpBackend::reportPin()`: the `PIN_NODE_*` lines (section 6), table-driven, once per backend |
+| `PinlpBackend.{h,cpp}` | the composite: forwarding to the standard backend, the engine-state side of every query and edit, the three-lane `solveNative` skeleton (cleanup lane, node route, standard solver), the delegate-owner events |
+| `PinlpRoute.{h,cpp}` | `PinlpBackend::PinRoute`: live and saved states, the workspace, edit log and edit history, `trySolve` / `afterNative` / `restore`, seeding, the parent start, the effort charge, row events; `PinNodeStats` (report counters); `PinAdapterConfig` (the composite's knobs, parsed once per process) |
+| `PinlpBackendReport.cpp` | `PinlpBackend::reportPin()`: the `PIN_NODE_*` lines (section 6), table-driven, once per backend |
+| `LpRouteTally.{h,cpp}` | the process-wide route tally of the solving report (section 6) |
 | `PinNodeState.h` | `PinNodeState`: one engine state (status mapping, basis tags, exports, the cached status hash and the edit-log epoch; accessor `engine()`); `LpStatusHash`, `lpBasisStatusHash` (the one status hash) |
 | `PinStartStore.{h,cpp}` | `PinStartStore`: the checkpoint cache, the kept starts, the honest tally and the memory check, its `Stats` |
 | `PinCleanupLane.{h,cpp}` | `PinCleanupLane` and `PinCleanupStats` |
@@ -1131,7 +1142,7 @@ build constants, not knobs (section 10).
 
 ## 8. Threading
 
-- Each `HighsLpBackend` owns its route, lane, workspace and engines; engine
+- Each `PinlpBackend` owns its route, lane, workspace and engines; engine
   objects are never shared between backends, so concurrent backends (tree
   workers, probe copies, parallel probe side workers) share nothing.
   `clone()` copies the engine switches, never engine state.

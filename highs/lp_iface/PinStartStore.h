@@ -1,4 +1,4 @@
-// Adapter-private (HighsLpBackend): the store of node-engine start states.
+// Private to PinlpBackend: the store of node-engine start states.
 // MIT License.
 //
 // Two collections of PinNodeState handles, both bounded by the honest
