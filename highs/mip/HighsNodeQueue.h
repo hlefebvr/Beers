@@ -103,6 +103,11 @@ class HighsNodeQueue {
   std::vector<OpenNode> nodes;
   // Total length of the domchgstacks of the linked nodes (see estimatedBytes).
   int64_t numDomchgs = 0;
+  // Totals over the linked nodes for footprint(): branching positions and
+  // per-column keys; the largest footprint bytes seen (kept across clear()).
+  int64_t numBranchings = 0;
+  int64_t numKeys = 0;
+  double peakBytes = 0.0;
   std::priority_queue<int64_t, std::vector<int64_t>, std::greater<int64_t>>
       freeslots;
 
@@ -225,6 +230,33 @@ class HighsNodeQueue {
     return kBytesPerDomchg * double(numDomchgs) +
            kBytesPerNode * double(numNodes());
   }
+
+  // What the open nodes hold, for the solving report's "Open nodes" line:
+  // the stored domain changes with their links, the branching positions, the
+  // per-column keys and the node slots, by element size (not by vector
+  // capacity, so the figure depends only on the queue contents).
+  struct Footprint {
+    int64_t nodes = 0;
+    int64_t domchgs = 0;
+    int64_t branchings = 0;
+    int64_t keys = 0;
+    double bytes = 0.0;
+  };
+  Footprint footprint() const {
+    Footprint f;
+    f.nodes = numNodes();
+    f.domchgs = numDomchgs;
+    f.branchings = numBranchings;
+    f.keys = numKeys;
+    f.bytes = double(sizeof(HighsDomainChange) + sizeof(HighsInt)) *
+                  double(numDomchgs) +
+              double(sizeof(HighsInt)) * double(numBranchings) +
+              double(sizeof(BoundKey)) * double(numKeys) +
+              double(sizeof(OpenNode)) * double(f.nodes);
+    return f;
+  }
+  // The largest footprint().bytes since the queue was created.
+  double peakFootprintBytes() const { return peakBytes; }
 
   int64_t numActiveNodes() const {
     return nodes.size() - freeslots.size() - numSuboptimal;

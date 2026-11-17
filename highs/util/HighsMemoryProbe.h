@@ -26,6 +26,9 @@
 #if defined(__linux__)
 #include <unistd.h>
 #endif
+#if defined(__unix__) || defined(__APPLE__)
+#include <sys/resource.h>
+#endif
 
 namespace highs_memory_probe {
 
@@ -153,6 +156,37 @@ inline Reading read() {
 #else
 inline Reading read() { return Reading(); }
 #endif
+
+// The process's peak resident set in MB: VmHWM from /proc/self/status on
+// Linux, else getrusage's ru_maxrss (KiB on Linux, bytes on macOS); -1 when
+// neither is available.
+inline double peakRssMb() {
+#if defined(__linux__)
+  if (FILE* f = std::fopen("/proc/self/status", "r")) {
+    char buf[256];
+    double kb = -1.0;
+    while (std::fgets(buf, sizeof(buf), f)) {
+      if (std::strncmp(buf, "VmHWM:", 6) == 0) {
+        kb = std::strtod(buf + 6, nullptr);
+        break;
+      }
+    }
+    std::fclose(f);
+    if (kb >= 0.0) return kb / 1024.0;
+  }
+#endif
+#if defined(__unix__) || defined(__APPLE__)
+  struct rusage ru;
+  if (getrusage(RUSAGE_SELF, &ru) == 0) {
+#if defined(__APPLE__)
+    return double(ru.ru_maxrss) / kBytesPerMb;
+#else
+    return double(ru.ru_maxrss) / 1024.0;
+#endif
+  }
+#endif
+  return -1.0;
+}
 
 }  // namespace highs_memory_probe
 

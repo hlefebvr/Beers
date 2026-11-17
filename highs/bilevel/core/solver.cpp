@@ -13,6 +13,7 @@
 #include <bilevel/data/log_layout.hpp>
 #include "lp_iface/HighsLpBackend.h"
 #include "mip/HighsLpRelaxation.h"
+#include "util/HighsMemoryProbe.h"
 
 namespace highs::bilevel
 {
@@ -81,6 +82,18 @@ HiGHSBilevelSolver::prepare(const Options& options)
         return {PreparationOutcome::kReady, prep_total, {}, {}};
       }
 
+// The process's peak resident set as the MIP solving report prints it
+// ("Peak memory", see HighsMipSolver::solvingReport); empty when unknown.
+static std::string
+peak_memory_row()
+      {
+        const double mb = highs_memory_probe::peakRssMb();
+        if (mb < 0.0) return std::string();
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "%.0f MB", mb);
+        return ::highs::bilevel::util::log_row("Peak memory", buf);
+      }
+
 void
 HiGHSBilevelSolver::report_preparation_exit(const PreparationResult& preparation)
       {
@@ -106,7 +119,7 @@ HiGHSBilevelSolver::report_preparation_exit(const PreparationResult& preparation
             std::snprintf(seconds, sizeof(seconds), "%.3fs (", phase.second);
             std::cout << lg::log_row_cont(std::string(seconds) + phase.first + ")");
           }
-        std::cout << lg::log_row("Nodes", "0");
+        std::cout << lg::log_row("Nodes", "0") << peak_memory_row();
       }
 
 void
@@ -707,7 +720,8 @@ HiGHSBilevelSolver::run_native_bnb(const Options& options, Real prep_total)
                       << lg::log_row_cont(std::string(qbuf) +
                                           "s (preparation)")
                       << lg::log_row("Nodes",
-                                     std::to_string((long long)nodes_explored_));
+                                     std::to_string((long long)nodes_explored_))
+                      << peak_memory_row();
           }
       }
 

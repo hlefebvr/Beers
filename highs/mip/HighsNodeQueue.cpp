@@ -173,6 +173,7 @@ void HighsNodeQueue::linkKey(std::vector<BoundKey>& keys, double& pruneEnd,
   }
   if (upperSide ? val < pruneEnd : val > pruneEnd) pruneEnd = val;
   keys.push_back(BoundKey{val, node, link});
+  ++numKeys;
 }
 
 void HighsNodeQueue::unlinkKey(std::vector<BoundKey>& keys, double& pruneEnd,
@@ -185,6 +186,7 @@ void HighsNodeQueue::unlinkKey(std::vector<BoundKey>& keys, double& pruneEnd,
     nodes[keys[pos].node].domchglinks[keys[pos].link] = pos;
   }
   keys.pop_back();
+  --numKeys;
   if (keys.empty()) pruneEnd = upperSide ? kHighsInf : -kHighsInf;
 }
 
@@ -289,18 +291,20 @@ int64_t HighsNodeQueue::countBelow(const std::vector<BoundKey>& keys,
 
 double HighsNodeQueue::link(int64_t node) {
   numDomchgs += int64_t(nodes[node].domchgstack.size());
+  numBranchings += int64_t(nodes[node].branchings.size());
+  double treeweight = 0.0;
   if (nodes[node].lower_bound > optimality_limit) {
     assert(nodes[node].estimate != kHighsInf);
     nodes[node].estimate = kHighsInf;
     link_suboptimal(node);
-    link_domchgs(node);
-    return std::ldexp(1.0, 1 - nodes[node].depth);
+    treeweight = std::ldexp(1.0, 1 - nodes[node].depth);
+  } else {
+    link_estim(node);
+    link_lower(node);
   }
-
-  link_estim(node);
-  link_lower(node);
   link_domchgs(node);
-  return 0.0;
+  peakBytes = std::max(peakBytes, footprint().bytes);
+  return treeweight;
 }
 
 void HighsNodeQueue::unlink(int64_t node) {
@@ -312,6 +316,7 @@ void HighsNodeQueue::unlink(int64_t node) {
   }
   unlink_domchgs(node);
   numDomchgs -= int64_t(nodes[node].domchgstack.size());
+  numBranchings -= int64_t(nodes[node].branchings.size());
   freeslots.push(node);
 }
 
@@ -553,5 +558,7 @@ void HighsNodeQueue::clear() {
     (*this).optimality_limit = nodequeue.optimality_limit;
     (*this).numCol = nodequeue.numCol;
     (*this).numDomchgs = 0;
+    (*this).numBranchings = 0;
+    (*this).numKeys = 0;
   }
 }

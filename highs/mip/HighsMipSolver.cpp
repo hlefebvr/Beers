@@ -37,6 +37,7 @@
 #include "mip/HighsSeparation.h"
 #include "mip/HighsTreeSearchDriver.h"
 #include "mip/MipTimer.h"
+#include "util/HighsMemoryProbe.h"
 #include "presolve/HPresolve.h"
 #include "presolve/HighsPostsolveStack.h"
 #include "presolve/PresolveComponent.h"
@@ -1401,6 +1402,28 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
   }
   row("Max sub-MIP depth", std::to_string(int(max_submip_level)));
   row("Nodes", std::to_string((long long unsigned)mipdata_->num_nodes));
+  if (bl) {
+    // The open-node queue at the stop (the main queue; the async tree
+    // search's per-worker public queues are not counted) and the process's
+    // peak resident set.  Campaign parsers key on "Open nodes" and "Peak
+    // memory"; keep both labels and the leading numbers stable.
+    const HighsNodeQueue::Footprint fp = mipdata_->nodequeue.footprint();
+    char ob[200];
+    std::snprintf(ob, sizeof(ob),
+                  "%lld (%lld stored changes, %.1f per node; %lld keys; "
+                  "%.1f MB, peak %.1f MB)",
+                  (long long)fp.nodes, (long long)fp.domchgs,
+                  fp.nodes ? double(fp.domchgs) / double(fp.nodes) : 0.0,
+                  (long long)fp.keys, fp.bytes / 1048576.0,
+                  mipdata_->nodequeue.peakFootprintBytes() / 1048576.0);
+    row("Open nodes", ob);
+    const double peak_mb = highs_memory_probe::peakRssMb();
+    if (!timeless_log && peak_mb >= 0.0) {
+      char pb[64];
+      std::snprintf(pb, sizeof(pb), "%.0f MB", peak_mb);
+      row("Peak memory", pb);
+    }
+  }
   if (mipdata_->total_repair_lp)
     row("Repair LPs",
         std::to_string((long long unsigned)mipdata_->total_repair_lp) + " (" +
