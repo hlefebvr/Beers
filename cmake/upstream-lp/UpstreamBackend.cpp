@@ -265,6 +265,39 @@ UpstreamBackend::UpstreamBackend()
 
 UpstreamBackend::~UpstreamBackend() {}
 
+LpSolveDefaults UpstreamBackend::solveDefaults() const {
+  const HighsOptions& options = highs_.getOptions();
+  LpSolveDefaults defaults;
+  defaults.primal_feasibility_tolerance = options.primal_feasibility_tolerance;
+  defaults.dual_feasibility_tolerance = options.dual_feasibility_tolerance;
+  defaults.iteration_limit =
+      options.simplex_iteration_limit >= kHighsIInf
+          ? kLpCountInf
+          : static_cast<LpCount>(options.simplex_iteration_limit);
+  defaults.time_limit = options.time_limit;
+  defaults.small_matrix_value = options.small_matrix_value;
+  return defaults;
+}
+
+int UpstreamBackend::nativeStatusCode(LpStatus status) const {
+  switch (status) {
+    case LpStatus::kOptimal:
+      return static_cast<int>(HighsModelStatus::kOptimal);
+    case LpStatus::kInfeasible:
+      return static_cast<int>(HighsModelStatus::kInfeasible);
+    case LpStatus::kUnbounded:
+      return static_cast<int>(HighsModelStatus::kUnbounded);
+    case LpStatus::kObjectiveCutoff:
+      return static_cast<int>(HighsModelStatus::kObjectiveBound);
+    case LpStatus::kIterationLimit:
+      return static_cast<int>(HighsModelStatus::kIterationLimit);
+    case LpStatus::kTimeLimit:
+      return static_cast<int>(HighsModelStatus::kTimeLimit);
+    default:
+      return -1;
+  }
+}
+
 uint32_t UpstreamBackend::capabilities() const {
   return kLpCapabilityFarkasRay | kLpCapabilityTableau |
          kLpCapabilityPrimalSimplex | kLpCapabilityBarrier |
@@ -916,7 +949,7 @@ void UpstreamBackend::armCallback(const LpSolveRequest& request, double stop) {
             observeIpm(output->ipm_iteration_count);
           interrupt_fired_ =
               interrupt_ && interrupt_->load(std::memory_order_relaxed);
-          work_stop_fired_ = native_effort_ >= work_stop_;
+          work_stop_fired_ = nativeEffort() >= work_stop_;
           input->user_interrupt = interrupt_fired_ || work_stop_fired_;
         },
         nullptr);
@@ -1047,7 +1080,7 @@ LpReturn UpstreamBackend::solveNative(const LpSolveRequest& request,
   proxy_simplex_cap_ = proxy_ipm_cap_ = false;
   if (request.interrupt && request.interrupt->load(std::memory_order_relaxed))
     return stopBeforeSolve(LpStatus::kInterrupted, result);
-  const double remaining = native_work_stop - native_effort_;
+  const double remaining = native_work_stop - nativeEffort();
   if (remaining < lp_iface_upstream::kWorkQuantum) {
     // Consume a positive sub-quantum remainder without entering the solver.
     // This closes small outer budgets instead of repeatedly making no progress.
@@ -1076,7 +1109,7 @@ LpReturn UpstreamBackend::solveNative(const LpSolveRequest& request,
     return LpReturn::kError;
   }
   if (native_work_stop < kLpInf) {
-    const double left = std::max(0.0, native_work_stop - native_effort_) /
+    const double left = std::max(0.0, native_work_stop - nativeEffort()) /
                         lp_iface_upstream::kWorkQuantum;
     const HighsInt max_iter = std::numeric_limits<HighsInt>::max();
     const HighsInt simplex_cap =

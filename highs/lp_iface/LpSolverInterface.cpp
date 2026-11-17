@@ -165,6 +165,16 @@ LpReturn LpSolverInterface::restoreIterate() {
   return setBasis(emulated_iterate_);
 }
 
+LpSolveDefaults LpSolverInterface::solveDefaults() const {
+  LpSolveDefaults defaults;
+  defaults.dual_feasibility_tolerance = dualFeasibilityTolerance();
+  return defaults;
+}
+
+bool LpSolverInterface::addExternalEffort(double) { return false; }
+
+bool LpSolverInterface::onDelegateEvent(LpDelegateEvent) { return false; }
+
 void LpSolverInterface::notifyExternalChange(uint32_t changes) {
   if (changes & kLpExternalChangeStructure) dropEmulatedIterate();
 }

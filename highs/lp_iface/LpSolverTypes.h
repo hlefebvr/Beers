@@ -418,6 +418,30 @@ enum LpExternalChange : uint32_t {
   kLpExternalChangeOptions = 1u << 4,
 };
 
+// The values a solve uses where a request sets none (the backend's
+// configuration as it stands, however it was set).  A negative tolerance
+// or drop threshold means unknown.
+struct LpSolveDefaults {
+  double primal_feasibility_tolerance = -1.0;
+  double dual_feasibility_tolerance = -1.0;
+  // Simplex iteration limit; kLpCountInf: none.
+  LpCount iteration_limit = kLpCountInf;
+  // Wall seconds a solve without its own time limit may take; kLpInf: none.
+  double time_limit = kLpInf;
+  // Magnitude at or below which addRows / addCols drop a matrix entry.
+  double small_matrix_value = -1.0;
+};
+
+// What a backend that serves as another backend's standard (delegate)
+// solver tells its owner when it is changed or handed out outside the
+// owner's calls (LpSolverInterface::setDelegateOwner).
+enum class LpDelegateEvent {
+  kOptions = 0,  // backend-specific configuration changed
+  kModel,        // model replaced through a backend-specific load
+  kRawRead,      // the native solver is handed out read-only
+  kRawWrite      // the native solver is handed out mutable
+};
+
 const char* lpStatusToString(LpStatus status);
 const char* lpBackendName(LpBackendKind kind);
 // Accepts the names lpBackendName() returns for real backends (not

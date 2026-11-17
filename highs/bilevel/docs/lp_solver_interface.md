@@ -2664,6 +2664,20 @@ other backends behave as before):
 | `preferStart(tag)` | the next node solve may start from the named state if the backend still holds it and judges it the better start; that solve ends the keep | no-op |
 | `retainedBytes()` | bytes of solver state retained for later solves (checkpoint caches, kept starts), each shared object once; readable from another thread | `0` |
 
+**Composition surface** (R142; for a composite backend that answers some
+solves with a specialised solver over a standard backend it owns; every
+entry has a default):
+
+| surface | meaning | default |
+|---|---|---|
+| `solveDefaults()` | `LpSolveDefaults`: primal and dual tolerance, iteration limit, time limit and add-time drop threshold a solve uses where its request sets none | dual tolerance; the rest unknown / none |
+| `resolvedMethod(m)` | the method a solve with `m` runs (`kDefault` resolved) | `m` |
+| `nativeStatusCode(s)` | the backend's raw status code for outcome `s` | `-1` |
+| `standardSolver()` | the standard backend of a composite; `HighsLpBackend::from` and `CplexLpBackend::from` look through it | `this` |
+| `nativeSolveRequired()` | the next solve must be the backend's own (an armed trace or callback, crossed bounds) | `false` |
+| `addExternalEffort(w)` / `ownEffort()` | book a specialised solver's work into this backend's clock / the clock without it | refuse / `effort()` |
+| `setDelegateOwner(o)` / `onDelegateEvent(e)` | the composite owning this backend hears of backend-specific option changes, model loads and raw hand-outs of the native solver (`LpDelegateEvent`); for a raw hand-out it may ask for a native re-solve first | no owner / `false` |
+
 The start calls choose starts only: they never change what is optimal,
 though on a degenerate LP another start may end at another optimal basis.
 `HighsMipSolverData::memoryStop` adds `retainedBytes()` over the workers'

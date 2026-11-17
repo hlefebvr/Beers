@@ -28,6 +28,17 @@ class UpstreamBackend : public LpSolverInterface {
   double dualFeasibilityTolerance() const override {
     return highs_.getOptions().dual_feasibility_tolerance;
   }
+  LpSolveDefaults solveDefaults() const override;
+  LpMethod resolvedMethod(LpMethod method) const override {
+    return effectiveMethod(method);
+  }
+  int nativeStatusCode(LpStatus status) const override;
+  bool nativeSolveRequired() const override { return num_crossed_ != 0; }
+  bool addExternalEffort(double native_effort) override {
+    external_effort_ += native_effort;
+    return true;
+  }
+  double ownEffort() const override { return native_effort_; }
   bool honoursWorkLimit(LpMethod method,
                         LpToggle crossover = LpToggle::kDefault) const override;
   bool countsAllWork(LpMethod method,
@@ -132,7 +143,9 @@ class UpstreamBackend : public LpSolverInterface {
   // public-API proxy.
   LpReturn solveNative(const LpSolveRequest& request, double native_work_stop,
                        LpSolveResult& result) override;
-  double nativeEffort() const override { return native_effort_; }
+  double nativeEffort() const override {
+    return native_effort_ + external_effort_;
+  }
   // One public-API proxy quantum is 100000 policy work units, not HEkk ticks.
   double nativeEffortPerUnit() const override { return 1.0; }
 
@@ -177,6 +190,9 @@ class UpstreamBackend : public LpSolverInterface {
   bool callback_started_ = false;
   double work_stop_ = kLpInf;
   double native_effort_ = 0;
+  // Work booked by an owning composite's specialised solver
+  // (addExternalEffort).
+  double external_effort_ = 0;
   HighsInt seen_simplex_ = 0;
   HighsInt seen_ipm_ = 0;
   HighsInt proxy_simplex_limit_ = 0;

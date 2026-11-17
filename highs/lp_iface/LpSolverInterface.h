@@ -54,6 +54,46 @@ class LpSolverInterface {
   // The dual feasibility tolerance solves use (whatever set it: configure()
   // or the backend's own set-up).
   virtual double dualFeasibilityTolerance() const = 0;
+  // Tolerances, iteration and time limit, drop threshold a solve uses where
+  // its request sets none (LpSolveDefaults).  Default: the dual tolerance,
+  // everything else unknown or none.
+  virtual LpSolveDefaults solveDefaults() const;
+  // The method a solve with `method` runs: an explicit method as given (or
+  // what an overriding configuration makes of it), kDefault resolved to the
+  // configured one.  kDefault back: the backend cannot tell.
+  virtual LpMethod resolvedMethod(LpMethod method) const { return method; }
+  // The backend's raw status code (LpSolveResult::native_status) for an
+  // outcome its own solver would report as `status`; -1: none.  Lets a
+  // composite label its specialised solver's results in the standard
+  // solver's codes.  Default: -1.
+  virtual int nativeStatusCode(LpStatus) const { return -1; }
+
+  // ---- Composition --------------------------------------------------------
+  // A backend may answer some solves with a specialised solver of its own
+  // over a standard backend it owns (a composite).  standardSolver() is
+  // that standard backend, or this backend itself (the default).
+  // Backend-specific set-up (kind() and cast) goes through it.
+  virtual LpSolverInterface* standardSolver() { return this; }
+  virtual const LpSolverInterface* standardSolver() const { return this; }
+  // The next solve must be answered by this backend's own solver: an
+  // instrument or callback is armed on it, or its model has crossed
+  // bounds.  Default: false.
+  virtual bool nativeSolveRequired() const { return false; }
+  // Work another solver did for this instance (a composite's specialised
+  // solver), in this backend's native effort: part of effort() from now
+  // on.  false: the backend books no external work (the caller keeps it).
+  virtual bool addExternalEffort(double native_effort);
+  // effort() without the external work booked with addExternalEffort().
+  virtual double ownEffort() const { return effort(); }
+  // The composite that owns this backend as its standard solver (nullptr:
+  // none).  The backend reports changes made through its backend-specific
+  // set-up, and raw hand-outs of its native solver, to the owner
+  // (onDelegateEvent), which never forwards them back.
+  void setDelegateOwner(LpSolverInterface* owner) { delegate_owner_ = owner; }
+  // An owned backend's event.  For kRawRead / kRawWrite: true asks the
+  // backend to re-solve natively before it hands the native solver out (the
+  // owner's specialised solver answered the last solve).  Default: false.
+  virtual bool onDelegateEvent(LpDelegateEvent event);
 
   // ---- Model ------------------------------------------------------------
   // Replace the model.  kError (instance untouched) if !model.consistent().
@@ -383,6 +423,12 @@ class LpSolverInterface {
   // Forget the emulated snapshot (called by implementations on structural
   // edits and loadModel, where a stored basis no longer fits).
   void dropEmulatedIterate();
+  // Report `event` to the owning composite, if any (setDelegateOwner);
+  // its answer, false without an owner.
+  bool notifyDelegateOwner(LpDelegateEvent event) const {
+    return delegate_owner_ != nullptr &&
+           delegate_owner_->onDelegateEvent(event);
+  }
 
   // The `num` sparse vectors of an addRows/addCols call (start has num
   // entries, the last vector ends at num_nz): starts tiling [0, num_nz],
@@ -403,6 +449,7 @@ class LpSolverInterface {
   LpSolveResult last_result_;
   LpBasis emulated_iterate_;
   bool has_emulated_iterate_ = false;
+  LpSolverInterface* delegate_owner_ = nullptr;
   // validAddVectors' marks (-1 = unmarked), kept between calls.
   std::vector<LpIndex> add_vector_marks_;
 };

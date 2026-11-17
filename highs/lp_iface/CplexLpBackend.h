@@ -76,11 +76,13 @@ class CplexLpBackend : public LpSolverInterface {
   const std::string& constructionError() const { return construction_error_; }
 
   static CplexLpBackend* from(LpSolverInterface* solver) {
+    if (solver != nullptr) solver = solver->standardSolver();
     return solver != nullptr && solver->kind() == LpBackendKind::kCplex
                ? static_cast<CplexLpBackend*>(solver)
                : nullptr;
   }
   static const CplexLpBackend* from(const LpSolverInterface* solver) {
+    if (solver != nullptr) solver = solver->standardSolver();
     return solver != nullptr && solver->kind() == LpBackendKind::kCplex
                ? static_cast<const CplexLpBackend*>(solver)
                : nullptr;

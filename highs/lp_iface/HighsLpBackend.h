@@ -89,14 +89,16 @@ class HighsLpBackend : public LpSolverInterface {
       const HighsLpBackendConfig& config = HighsLpBackendConfig());
   ~HighsLpBackend() override;
 
-  // The concrete adapter behind `solver`, or nullptr if it is another
-  // backend (checks kind()).
+  // The concrete adapter behind `solver` (its standard solver, for a
+  // composite), or nullptr if that is another backend (checks kind()).
   static HighsLpBackend* from(LpSolverInterface* solver) {
+    if (solver != nullptr) solver = solver->standardSolver();
     return solver != nullptr && solver->kind() == LpBackendKind::kHiGHS
                ? static_cast<HighsLpBackend*>(solver)
                : nullptr;
   }
   static const HighsLpBackend* from(const LpSolverInterface* solver) {
+    if (solver != nullptr) solver = solver->standardSolver();
     return solver != nullptr && solver->kind() == LpBackendKind::kHiGHS
                ? static_cast<const HighsLpBackend*>(solver)
                : nullptr;
@@ -109,6 +111,30 @@ class HighsLpBackend : public LpSolverInterface {
   LpReturn configure(const LpSettings& settings) override;
   double dualFeasibilityTolerance() const override {
     return highs_.getOptions().dual_feasibility_tolerance;
+  }
+  // The HiGHS options: feasibility tolerances, simplex_iteration_limit,
+  // time_limit, small_matrix_value.
+  LpSolveDefaults solveDefaults() const override;
+  // effectiveMethod: `solver` / `simplex_strategy`, with icrash and
+  // run_centring overriding any method.
+  LpMethod resolvedMethod(LpMethod method) const override {
+    return effectiveMethod(method);
+  }
+  // The HighsModelStatus of an Optimal, Infeasible, Unbounded, cutoff
+  // (kObjectiveBound), iteration- or time-limit outcome; -1 otherwise.
+  int nativeStatusCode(LpStatus status) const override;
+  // A node-LP trace or a callback chain armed, or a crossed bound.
+  bool nativeSolveRequired() const override {
+    return node_lp_trace_ != nullptr || chain_ != nullptr || num_crossed_ != 0;
+  }
+  // Booked in the same term of nativeEffort() as the engine lanes' charge.
+  bool addExternalEffort(double native_effort) override {
+    pin_effort_ += native_effort;
+    return true;
+  }
+  double ownEffort() const override {
+    return highs_.cumulativeSyntheticTick() +
+           (config_.auxiliary_work ? auxiliaryExtraWork() : 0.0);
   }
   // Simplex (dual or primal) honours both; it is also what kDefault means
   // when `solver` is "simplex" or "choose" (HiGHS's LP path takes simplex

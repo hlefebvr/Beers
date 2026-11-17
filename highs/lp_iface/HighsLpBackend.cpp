@@ -515,6 +515,39 @@ LpReturn HighsLpBackend::configure(const LpSettings& settings) {
   return returnFromHighs(status);
 }
 
+LpSolveDefaults HighsLpBackend::solveDefaults() const {
+  const HighsOptions& options = highs_.getOptions();
+  LpSolveDefaults defaults;
+  defaults.primal_feasibility_tolerance = options.primal_feasibility_tolerance;
+  defaults.dual_feasibility_tolerance = options.dual_feasibility_tolerance;
+  defaults.iteration_limit =
+      options.simplex_iteration_limit >= kHighsIInf
+          ? kLpCountInf
+          : static_cast<LpCount>(options.simplex_iteration_limit);
+  defaults.time_limit = options.time_limit;
+  defaults.small_matrix_value = options.small_matrix_value;
+  return defaults;
+}
+
+int HighsLpBackend::nativeStatusCode(LpStatus status) const {
+  switch (status) {
+    case LpStatus::kOptimal:
+      return static_cast<int>(HighsModelStatus::kOptimal);
+    case LpStatus::kInfeasible:
+      return static_cast<int>(HighsModelStatus::kInfeasible);
+    case LpStatus::kUnbounded:
+      return static_cast<int>(HighsModelStatus::kUnbounded);
+    case LpStatus::kObjectiveCutoff:
+      return static_cast<int>(HighsModelStatus::kObjectiveBound);
+    case LpStatus::kIterationLimit:
+      return static_cast<int>(HighsModelStatus::kIterationLimit);
+    case LpStatus::kTimeLimit:
+      return static_cast<int>(HighsModelStatus::kTimeLimit);
+    default:
+      return -1;
+  }
+}
+
 LpMethod HighsLpBackend::effectiveMethod(LpMethod method) const {
   const HighsOptions& options = highs_.getOptions();
   // Options that override any method choice, explicit ones included (a
