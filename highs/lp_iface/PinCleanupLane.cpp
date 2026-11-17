@@ -9,6 +9,7 @@
 
 #include "Highs.h"
 #include "lp_iface/HighsLpBackend.h"
+#include "lp_iface/LpRouteTally.h"
 
 void PinCleanupLane::accumulateKernel() {
   if (!ds_) return;
@@ -121,6 +122,7 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
       return false;
     }
     ds_ = std::move(ds);
+    lpRouteTallyState(LpRouteStateEvent::kWorkspaceLoad);
     work_.seen = 0;
     need_cold_ = true;
     clearEditLog();

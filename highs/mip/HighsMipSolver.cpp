@@ -28,6 +28,7 @@
 #include "mip/HighsComplementarityBranching.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
+#include "lp_iface/LpRouteTally.h"
 #include "mip/HighsImplications.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
@@ -1499,6 +1500,56 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
          " (separation)");
     cont(std::to_string((long long unsigned)mipdata_->heuristic_lp_iterations) +
          " (heuristics)");
+  }
+  // Hinted LP routes (lp_iface/LpRouteTally.h), summed over every LP of the
+  // run (worker, probe and cleanup clones, sub-MIPs).  Printed on bilevel
+  // runs whose LPs carry a route only.
+  if (bl && !submip) {
+    LpRouteCounts rc;
+    lpRouteTallyRead(rc);
+    if (rc.any()) {
+      int64_t offered = 0, answered = 0, declined = 0;
+      for (const LpRouteClassCounts& c : rc.cls) {
+        offered += c.offered;
+        answered += c.answered;
+        declined += c.declined;
+      }
+      char line[320];
+      std::snprintf(line, sizeof(line),
+                    "%lld of %lld hinted solves answered by the engine, "
+                    "%lld declined",
+                    (long long)answered, (long long)offered,
+                    (long long)declined);
+      row("LP routes", line);
+      for (int k = 0; k < kLpRouteClassCount; ++k) {
+        const LpRouteClassCounts& c = rc.cls[k];
+        if (!c.offered) continue;
+        std::snprintf(
+            line, sizeof(line),
+            "%s: %lld offered, %lld answered, %lld declined, %lld unshaped, "
+            "%lld clamped; it %lld engine, %lld declined, %lld fallback; "
+            "%.2fs engine, %.2fs fallback",
+            lpRouteClassName(LpRouteClass(k)), (long long)c.offered,
+            (long long)c.answered, (long long)c.declined,
+            (long long)c.unshaped, (long long)c.clamped,
+            (long long)c.engine_iterations, (long long)c.declined_iterations,
+            (long long)c.fallback_iterations, c.engine_us * 1e-6,
+            c.fallback_us * 1e-6);
+        cont(line);
+      }
+      std::snprintf(line, sizeof(line),
+                    "bootstrap: %lld loads, %lld seeds (%lld refused), %lld "
+                    "cold starts, %lld cold restores, %lld drops",
+                    (long long)rc.workspace_loads, (long long)rc.seeds,
+                    (long long)rc.seed_failures, (long long)rc.cold_starts,
+                    (long long)rc.cold_restores, (long long)rc.drops);
+      cont(line);
+      std::snprintf(line, sizeof(line),
+                    "standard: %lld solves, %lld it, %.2fs",
+                    (long long)rc.standard_solves,
+                    (long long)rc.standard_iterations, rc.standard_us * 1e-6);
+      cont(line);
+    }
   }
   // Cuts added, per separator family (flushed from the workers in
   // cleanupSolve). Names carry a "Separation: " prefix that we strip here.

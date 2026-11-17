@@ -19,6 +19,7 @@
 #include <cstring>
 
 #include "bilevel/data/env_flag.hpp"
+#include "lp_iface/LpRouteTally.h"
 
 const PinAdapterConfig& PinAdapterConfig::get() {
   static const PinAdapterConfig config = [] {
@@ -217,6 +218,7 @@ void HighsLpBackend::PinRoute::accumulateWorkspace() {
 }
 
 void HighsLpBackend::PinRoute::drop() {
+  if (ws) lpRouteTallyState(LpRouteStateEvent::kDrop);
   noteStructuralDrop(&PinNodeStats::drops_all);
   abandon();
   saved.reset();
@@ -341,6 +343,7 @@ bool HighsLpBackend::PinRoute::workspace() {
   work.seen = 0;
   clearEditLog();
   ++stats.loads;
+  lpRouteTallyState(LpRouteStateEvent::kWorkspaceLoad);
   stats.load_seconds +=
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
           .count();
@@ -436,6 +439,7 @@ bool HighsLpBackend::PinRoute::solveOnce(
     live = std::make_shared<PinNodeState>(
         std::unique_ptr<pinlp::PinEngine>(new pinlp::PinEngine(ws, basis)));
     ++stats.native_starts;
+    lpRouteTallyState(LpRouteStateEvent::kColdStart);
   }
   if (!(request.hints & kLpHintComplProbe)) parentStart();
   makeUnique();
@@ -560,10 +564,12 @@ void HighsLpBackend::PinRoute::seed(const LpSolveResult& native, double seconds,
   if (res.status != pinlp::PinStatus::kOptimal ||
       !(std::fabs(res.objective - native.objective) <= tolerance)) {
     ++stats.seed_failures;
+    lpRouteTallyState(LpRouteStateEvent::kSeedFailure);
     live.reset();
     return;
   }
   ++stats.seeds;
+  lpRouteTallyState(LpRouteStateEvent::kSeed);
   current = true;
   last_result = native;
   last_result.objective = res.objective;
@@ -687,6 +693,17 @@ bool HighsLpBackend::PinRoute::trySolve(
     ++stats.probe_solves;
     if (attempt.shape) ++stats.probe_shaped;
   }
+  const LpRouteClass route_class =
+      attempt.probe ? LpRouteClass::kProbe : LpRouteClass::kTree;
+  if (enabled && (request.hints & (kLpHintBilevelPairTree | kLpHintComplProbe))) {
+    lpRouteTallyEvent(route_class, LpRouteEvent::kOffered);
+    if (!attempt.shape)
+      lpRouteTallyEvent(route_class,
+                        request.work_limit < kLpInf ||
+                                request.work_deadline < kLpInf
+                            ? LpRouteEvent::kClamped
+                            : LpRouteEvent::kUnshaped);
+  }
   if (mip_workspace) {
     // The routing of a backend does not change (a relaxation is either a
     // pair model or not); a workspace built before the first such request
@@ -701,8 +718,23 @@ bool HighsLpBackend::PinRoute::trySolve(
     if (iteration_limit < kLpCountInf) ++stats.finite_iteration_attempts;
     const int64_t native_starts_before = stats.native_starts;
     unproven_decline = false;
+    const auto engine_start = std::chrono::steady_clock::now();
     const bool ok =
         solve(request, iteration_limit, whole_start, result, attempt.attempted);
+    const double engine_seconds = std::chrono::duration<double>(
+                                      std::chrono::steady_clock::now() -
+                                      engine_start)
+                                      .count();
+    if (ok) {
+      lpRouteTallyEvent(route_class, LpRouteEvent::kAnswered);
+      lpRouteTallyIterations(route_class,
+                             std::max<LpCount>(0, result.simplex_iterations),
+                             0, 0);
+    } else {
+      lpRouteTallyEvent(route_class, LpRouteEvent::kDeclined);
+      lpRouteTallyIterations(route_class, 0, attempt.attempted, 0);
+    }
+    lpRouteTallySeconds(route_class, engine_seconds, 0);
     if (attempt.probe) {
       stats.probe_native_starts += stats.native_starts - native_starts_before;
       if (ok) {
@@ -759,6 +791,14 @@ void HighsLpBackend::PinRoute::afterNative(
   if (attempt.declined && unproven_decline) {
     ++stats.unproven_native[int(result.status)];
     if (attempt.probe) ++stats.unproven_probe;
+  }
+  if (attempt.declined) {
+    const LpRouteClass route_class =
+        attempt.probe ? LpRouteClass::kProbe : LpRouteClass::kTree;
+    lpRouteTallyIterations(
+        route_class, 0, 0,
+        std::max<LpCount>(0, result.simplex_iterations - attempt.attempted));
+    lpRouteTallySeconds(route_class, 0, seconds);
   }
   if (attempt.declined) {
     stats.decline_native_seconds += seconds;
@@ -824,6 +864,7 @@ bool HighsLpBackend::PinRoute::restore(const LpBasis& basis) {
   store.setPlungeNext(true);
   invalidateResult();
   ++stats.cold_restores;
+  lpRouteTallyState(LpRouteStateEvent::kColdRestore);
   ++stats.cache_misses;
   return true;
 }

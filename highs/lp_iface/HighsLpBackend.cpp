@@ -14,6 +14,7 @@
 
 #include "lp_iface/PinCleanupLane.h"
 #include "lp_iface/HighsLpBackendPin.h"
+#include "lp_iface/LpRouteTally.h"
 
 #include <algorithm>
 #include <cassert>
@@ -1423,23 +1424,53 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
       kLpCountInf : static_cast<LpCount>(highs_.getOptions().simplex_iteration_limit);
   const LpCount effective_iteration_limit=request.iteration_limit<kLpCountInf ?
       request.iteration_limit : configured_iteration_limit;
-  bool clean_declined = false;
+  bool clean_declined = false, clean_engine_declined = false;
+  const LpRouteClass clean_class = (request.hints & kLpHintFaceLp)
+                                       ? LpRouteClass::kFace
+                                       : LpRouteClass::kCleanup;
+  if ((clean_->enabled() && (request.hints & kLpHintBilevelCleanup)) ||
+      (pin_->enabled &&
+       (request.hints & (kLpHintBilevelPairTree | kLpHintComplProbe))))
+    route_standard_.routeOffered();
   if (clean_->enabled() && (request.hints & kLpHintBilevelCleanup)) {
     clean_->setCurrent(false);
     ++clean_->stats().solves;
+    lpRouteTallyEvent(clean_class, LpRouteEvent::kOffered);
     const LpMethod method = effectiveMethod(request.method);
+    const int64_t clamped_before = clean_->stats().clamp_native;
+    const int64_t iterations_before = clean_->stats().iterations;
     if (!clean_->shaped(request, effective_iteration_limit, method,
                         !node_lp_trace_ && !chain_ && num_crossed_ == 0)) {
       ++clean_->stats().not_shaped;
+      lpRouteTallyEvent(clean_class, LpRouteEvent::kUnshaped);
       clean_->markCold();
     } else if (clean_->solve(request, native_work_stop, effective_iteration_limit, method, result,
                              pin_effort_)) {
       result.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now()-whole_start).count();
       result.route = LpSolveRoute::kSpecialised;
+      lpRouteTallyEvent(clean_class, LpRouteEvent::kAnswered);
+      lpRouteTallyIterations(clean_class,
+                             std::max<LpCount>(0, result.simplex_iterations), 0, 0);
+      lpRouteTallySeconds(clean_class, result.seconds, 0);
       return LpReturn::kOk;
     } else {
       ++clean_->stats().fallbacks;
       clean_declined = true;
+      // A work-limited request (clamp) is left to the native solver
+      // before any engine work; the tally tells it from an engine decline.
+      clean_engine_declined = clean_->stats().clamp_native == clamped_before;
+    }
+    if (clean_declined && !clean_engine_declined) {
+      lpRouteTallyEvent(clean_class, LpRouteEvent::kClamped);
+    } else if (clean_engine_declined) {
+      lpRouteTallyEvent(clean_class, LpRouteEvent::kDeclined);
+      lpRouteTallyIterations(clean_class, 0,
+                             clean_->stats().iterations - iterations_before, 0);
+      lpRouteTallySeconds(clean_class,
+                          std::chrono::duration<double>(
+                              std::chrono::steady_clock::now() - whole_start)
+                              .count(),
+                          0);
     }
   }
   const bool clean_fallback = clean_->enabled() && (request.hints & kLpHintBilevelCleanup);
@@ -1542,6 +1573,13 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
   fillResult(call_status, result);
   if (attempt.declined || clean_declined)
     result.route = LpSolveRoute::kStandardAfterDecline;
+  if (clean_engine_declined) {
+    lpRouteTallyIterations(clean_class, 0, 0,
+                           std::max<LpCount>(0, result.simplex_iterations));
+    lpRouteTallySeconds(clean_class, 0, seconds);
+  } else if (pin_->enabled && !attempt.declined) {
+    route_standard_.standardSolve(result.simplex_iterations, seconds);
+  }
   if (clean_fallback) {
     // The lane restarts from this native basis with full bounds and costs.
     ++clean_->stats().fallback_status[int(result.status)];

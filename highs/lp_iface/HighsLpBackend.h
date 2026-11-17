@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "Highs.h"
+#include "lp_iface/LpRouteTally.h"
 #include "lp_iface/LpSolverInterface.h"
 #include "util/HVector.h"
 
@@ -507,6 +508,8 @@ class HighsLpBackend : public LpSolverInterface {
   // Effort charged by the engine lanes (native synthetic ticks), part of
   // nativeEffort().
   double pin_effort_ = 0;
+  // The `standard` row of the route tally for this LP (LpRouteTally.h).
+  LpRouteStandardBuffer route_standard_;
   // Auxiliary-LP model-load work, in ticks (noteLoad), part of
   // nativeEffort().
   double load_work_ = 0;

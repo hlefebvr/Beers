@@ -1070,6 +1070,41 @@ identity panels of R106 / R107 compare every non-timing key of every line.
 | `PIN_CLEANUP` | the lane solved | `solves`, `warm`, `cold`, `answered`, `not_shaped`, `fallbacks`, `status` by engine status, `full_edits`, `edits` by kind, `iters`, `primal_iters`, `seconds`, `fallback_seconds`, `ticks`, `unreliable` by reason, `fallback_status`; when non-zero `lane_cap`, `clamp_native`, `cold_slack*`, `primal_start*` |
 | `PIN_CLEANUP_KERNEL` | the lane solved | `refactors`, dual, primal and extra kernel giga-cycles (timers only) |
 
+**Solving-report rows (always on).** Independently of the `PIN_*` lines,
+every route decision also feeds a process-wide tally
+(`lp_iface/LpRouteTally.{h,cpp}`: relaxed atomics, reset when a bilevel
+solve starts), so the counts cover the main relaxation, its worker and probe
+clones, the λ-cleanup and face LPs and sub-MIPs together. The main MIP's
+solving report prints them after `Synthetic ticks` when any LP carried a
+route:
+
+```
+  LP routes          65223 of 65353 hinted solves answered by the engine, 0 declined
+                     tree: 46218 offered, 46218 answered, 0 declined, 0 unshaped, 0 clamped; it 151077 engine, 0 declined, 0 fallback; 1.80s engine, 0.00s fallback
+                     probe: 200 offered, 200 answered, 0 declined, 0 unshaped, 0 clamped; it 326 engine, 0 declined, 0 fallback; 0.00s engine, 0.00s fallback
+                     cleanup: 18935 offered, 18805 answered, 0 declined, 0 unshaped, 130 clamped; it 115526 engine, 0 declined, 0 fallback; 0.58s engine, 0.00s fallback
+                     bootstrap: 6 loads, 2 seeds (0 refused), 1 cold starts, 0 cold restores, 0 drops
+                     standard: 141 solves, 477 it, 0.01s
+```
+
+(lseu-0.900000, `-r lp-lp -j 1`.)
+
+Per class (`tree`, `probe`, `cleanup`, `face`): `offered` (hinted requests
+on an LP whose route is on) = `answered` (the engine's result returned) +
+`declined` (engine attempt, then the standard solver in the same call) +
+`unshaped` (not the route's shape) + `clamped` (a work limit the route does
+not take); iterations of answered solves, of declined attempts and of the
+fallback solves; wall seconds. `bootstrap`: engine workspaces built (model
+loads, both lanes), seeds from a standard optimum and refused seeds, engine
+cold starts from the standard basis, `setBasis` misses (cold restores),
+structural drops of a loaded workspace. `standard`: every other solve of
+the standard solver on a route-carrying LP, i.e. an LP that was offered at
+least one hinted request (unhinted requests, unshaped requests, the
+bootstrap solves before the first hint); an LP never offered one, such as
+a heuristic's check LP, contributes nothing. Counts and iterations are deterministic in
+serial runs; seconds are wall time. The tally is diagnostics only: nothing
+reads it to decide.
+
 The report parsers of the evaluation repository read `PIN_NODE_LP`
 (attempts / accepted / declined) and the `PIN_NODE_SPARSE` statuses; the
 ctests read `PIN_NODE_PROBE`, `PIN_NODE_PROBE_GUARD` and the

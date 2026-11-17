@@ -12,6 +12,7 @@
 
 #include <bilevel/data/log_layout.hpp>
 #include "lp_iface/HighsLpBackend.h"
+#include "lp_iface/LpRouteTally.h"
 #include "mip/HighsLpRelaxation.h"
 #include "util/HighsMemoryProbe.h"
 
@@ -23,6 +24,8 @@ void
 HiGHSBilevelSolver::solve(const Options& options)
       {
         time_start_ = std::chrono::steady_clock::now();
+        // The solving report's LP-route block counts this solve only.
+        lpRouteTallyReset();
         if (det_effort() && (!(det_ticks_per_sec() > 0) ||
                              !std::isfinite(det_ticks_per_sec())))
           throw std::invalid_argument("HBS_TICKS_PER_SEC must be finite and positive");
