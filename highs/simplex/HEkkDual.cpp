@@ -1606,6 +1606,8 @@ void HEkkDual::chooseColumn(HVector* row_ep) {
   // pivot, identifies possible unboundedness, or reduced the number
   // of nonzeros in dualRow.pack_value
   HighsInt chuzc_pass = 0;
+  // Set when the time limit stops a run of small-pivot passes (below).
+  bool chuzc_time_limit = false;
   for (;;) {
     //
     // Section 2: Determine the possible variables - candidates for CHUZC
@@ -1709,12 +1711,33 @@ void HEkkDual::chooseColumn(HVector* row_ep) {
     // then end CHUZC
     if (dualRow.workPivot >= 0 || dualRow.packCount <= 0) break;
     chuzc_pass++;
+    // Time limit inside the small-pivot loop.  Every further pass follows
+    // a rejected (too small) pivot, removes at most one entry from the
+    // pack and repeats the whole BFRT, so one iteration can run up to
+    // packCount passes; bailout() is only reached after the iteration.
+    // On core2536-691_0_100 (presolved root LP, 10101 rows) one such
+    // iteration ran 145 s against a 20 s limit (14526 pivots removed in
+    // the solve).  Only the time is read here: an iteration that is not
+    // stopped makes the same passes and choices as before.
+    if (ekk_instance_.options_->time_limit < kHighsInf &&
+        ekk_instance_.timer_->read() > ekk_instance_.options_->time_limit) {
+      chuzc_time_limit = true;
+      break;
+    }
   }
   //
   // Section 5: Reset the nonbasicMove values for free columns
   analysis->simplexTimerStart(Chuzc5Clock);
   dualRow.deleteFreemove();
   analysis->simplexTimerStop(Chuzc5Clock);
+  if (chuzc_time_limit) {
+    // No basis change.  Any rebuild reason makes the rest of iterate()
+    // skip; the caller's bailout() then reads the same passed time limit
+    // and stops the solve with kTimeLimit before the rebuild runs.
+    variable_in = -1;
+    rebuild_reason = kRebuildReasonForceRefactor;
+    return;
+  }
   // Record values for basis change, checking for numerical problems and update
   // of dual variables
   variable_in = dualRow.workPivot;  // Index of the column entering the basis
