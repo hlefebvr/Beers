@@ -148,7 +148,6 @@ are looking for the complementarity machinery itself, it is here:
 | **LP / simplex groundwork** | see [`docs/lp_groundwork.md`](docs/lp_groundwork.md) |
 | **Solver-neutral LP interface** (the MIP and bilevel LP sites; per-site exceptions in its stage 5b) | `highs/lp_iface/` — `LpSolverInterface.h` (contract, including the neutral route surface), `LpSolverTypes.h` (request hints), `LpSolverFactory.cpp`, `HighsLpBackend` (`highs`, the HiGHS adapter); see [`docs/lp_solver_interface.md`](docs/lp_solver_interface.md) |
 | **Independent node-LP engine** (the `highs` backend's composite) | `highs/lp_iface/PinlpBackend.{h,cpp}` (pinlp over one standard backend: routes, fallback, edit forwarding) with its private units `PinlpRoute` (node route, bootstrap, accounting), `PinlpBackendReport.cpp` (report lines), `LpRouteTally` (solving-report tally), `PinNodeState.h` (one engine state), `PinStartStore` (checkpoint cache, kept starts), `PinCleanupLane` (cleanup lane), `PinEditLog.h`, and `highs/lp_iface/pin/` for the engine: `PinConfig` (settings), `PinEngine` (workspace, checkpoints), `DualSimplex` (dual / primal simplex, certificates), `BasisFactor` (+ `Compact`, `Ft`, `Layout` units) + `MinorFactor` + `MinorUpdate` + `EtaFile` (LU, PFI and Forrest-Tomlin updates), `SolvePathModel.h` (the triangular-solve path model both factor files share), `RatioTest`, `LpData` (scaled model), `DualState`, `IndexedVector`, `Tolerances.h`, `ExactSign.h`, `PinDecline.h`, `PinTimers.h`; see [`docs/pin_node_lp.md`](docs/pin_node_lp.md) and the engine design [`docs/pin_engine_design.md`](docs/pin_engine_design.md) |
-| **Native-simplex proof and bound-check rules** | `highs/simplex/HEkk.cpp` (proof-noise verification), `HEkkDual.cpp` (same-state skip of the exact objective-bound check), both unconditional; see [`docs/lp_groundwork.md`](docs/lp_groundwork.md) section 9 |
 | **Driver presets** | `app/presets.{h,cpp}` (`--preset literature`; documented in [`docs/solver_options.md`](docs/solver_options.md)) |
 
 ---
@@ -249,14 +248,13 @@ Tests live in [`../../check/bilevel`](../../check/bilevel), every case named `hb
   against verified bilevel-feasible points, with a vacuity guard),
   `TestSdRootAggDelivery`, and `TestComplementarityBranching` (the branching-policy
   registry, the built-in rules, the engine's candidate contract and the branching-point
-  strategies), and `TestEkkGates` (the native-simplex proof-noise and same-state bound-check
-  gates, including proofs that must be refused).
+  strategies).
 - **Pin engine tests** — `TestPinNodeLp` (adapter routes, neutral route surface, fallback
-  accounting), `TestPinDualSimplex`, `TestPinFactor`, `TestPinThreads`; the fixture chain
-  `hbs_pin_fixture_*` captures a real node-LP trace at test time; the probe tests compare
-  against the same binary with the gate off (`check_probe_matched.py`). The bench tools
-  (`PinLpBench`, `PinCleanupReplay`, `PinTraceBases`) take CPU pinning and cycle counters from
-  `check/bilevel/pin_bench_platform.h` (Linux / x86-64 / AArch64 guards).
+  accounting), `TestPinDualSimplex`, `TestPinFactor`, `TestPinThreads`; the fixture cases
+  read a pre-captured fixture directory (CMake `HBS_PIN_FIXTURE_SOURCE`; not registered
+  without it); the probe tests compare against the same binary with the gate off
+  (`check_probe_matched.py`). The bench tool `PinCleanupReplay` takes CPU pinning and cycle
+  counters from `check/bilevel/pin_bench_platform.h` (Linux / x86-64 / AArch64 guards).
 - **End-to-end solves** against `reference_optima.txt` — 21 instances: 10 from four benchmark
   families (interdiction, network interdiction, pure-integer, mixed-integer) and 11 hand-built
   synthetic ones whose optima are *derived* in the test's own comments. Plus malformed `.aux`
