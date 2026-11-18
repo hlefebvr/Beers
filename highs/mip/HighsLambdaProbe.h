@@ -82,8 +82,9 @@ struct HighsLambdaProbe {
 // HighsSearch::evaluateNode).
 struct HighsLambdaProbeWorker {
   int64_t generation = -1;
-  // stack size and last stack entry when the last complete probe ended;
-  // last_pos = -1 when it pinned (the node is re-evaluated and re-probed)
+  // stack size and last stack entry when the last probe ended without a
+  // pin, a capped gated one included; last_pos = -1 when it pinned (the
+  // node is re-evaluated and re-probed)
   HighsInt last_pos = -1;
   HighsDomainChange last_chg;
   int64_t evals = 0;
@@ -99,16 +100,11 @@ struct HighsLambdaProbeWorker {
   // every row and cut propagate() scans) with each complementarity pair the
   // propagation examines weighted as 7 entries -- plus one unit per pair
   // scanned for candidates; a node LP's work is its simplex synthetic ticks
-  // (HEkk's cumulative tick count, the unit of HBS_DETERMINISTIC; on the
-  // node-LP engine route its charge, scaled by kPinTickScale 0.59
-  // (PinEditLog.h) since R125 so an engine tick costs native's wall) times
-  // kWorkPerTick.  kWorkPerTick = 0.4 is the median over R117's 13 probe
-  // cells of probe work per wall second over native node-LP ticks per wall
-  // second (R128, 2026-11, metalgearray, seed 0, HBS_PIN_NODE_LP=0: 0.41;
-  // per cell 0.22-0.88, OR 0.25-0.45).  The engine route reads 0.40, engine
-  // / native 0.95-1.08 on the OR and general30 cells; sento1 / pb6 /
-  // interKP-500-100-4-1 sit at 1.44-1.82 and lseu-0.9 at 0.79, R125's
-  // spread of native ticks per wall.  Until R128 the unit was
+  // (HEkk's cumulative tick count, the unit of HBS_DETERMINISTIC) times
+  // kWorkPerTick.  kWorkPerTick = 0.4 is the median over the deep-gate
+  // study's 13 probe cells of probe work per wall second over simplex
+  // node-LP ticks per wall second (2026-11-15, metalgearray, seed 0: 0.41;
+  // per cell 0.22-0.88, OR 0.25-0.45).  Until 2026-11-15 the unit was
   // HighsDomain::getPropWork, which books a propagated row as one unit
   // whatever its length and a pair examination as one entry: on OR30x100
   // it put 35 % of the probe in the first round, 25 % in the deep
@@ -159,15 +155,16 @@ struct HighsLambdaProbeWorker {
   // A gated (explored while the gate is closed) evaluation probes at most
   // kGatedCandCap candidates: the window from the first candidate at or
   // after gated_cursor in pair order, wrapping, and the cursor moves past
-  // it, so successive gated evaluations cover the pairs in turn.  R128: on
-  // h80x6320d each gated evaluation had ~1440 candidates (91-97 % of its
-  // probe wall) and its few refutations sit at positions 1024-4096, which
-  // a prefix cap would never reach; the OR cells' gated evaluations have
-  // 23-38 candidates, OR10x500 / pg5 100-140 (the cap never binds there).
-  // Seeds 0-4, paired against no cap: h80x B&B 0.940 under its 33000-node
-  // cap (5 / 5; refutations 808 -> 94, gap at the cap 0.914 -> 0.929 %),
-  // and at 300 s without the cap the probe drops 22 -> 7 s, nodes +6-7 %,
-  // the gap 0.648 -> 0.627 % (5 / 5); every other cell 0.99-1.01.
+  // it, so successive gated evaluations cover the pairs in turn.  Measured
+  // 2026-11-15: on h80x6320d each gated evaluation had ~1440 candidates
+  // (91-97 % of its probe wall) and its few refutations sit at positions
+  // 1024-4096, which a prefix cap would never reach; the OR cells' gated
+  // evaluations have 23-38 candidates, OR10x500 / pg5 100-140 (the cap
+  // never binds there).  Seeds 0-4, paired against no cap: h80x B&B 0.940
+  // under its 33000-node cap (5 / 5; refutations 808 -> 94, gap at the cap
+  // 0.914 -> 0.929 %), and at 300 s without the cap the probe drops
+  // 22 -> 7 s, nodes +6-7 %, the gap 0.648 -> 0.627 % (5 / 5); every other
+  // cell 0.99-1.01.
   static constexpr int kGatedCandCap = 256;
   HighsInt gated_cursor = 0;
   void recordYield(bool gated, HighsInt pins) {
@@ -186,14 +183,13 @@ struct HighsLambdaProbeWorker {
   //   most kDeepLpsPerHit mean node LPs (decay kDeepDecay per deep probe), or
   // - it is cheap: all deep work so far is below kDeepShare of the node
   //   LPs' work;
-  // an exploring evaluation may also spend kDeepExploreLps node LPs (1.5
-  // since R128: the scan unit counts deep work up to 8x getPropWork on OR,
-  // all probe work 2-4x, and 1.5 keeps the mean share of exploring
-  // decisions it allows on R117's 13 probe cells at the old 1.0's, 80 %
-  // over both routes).  With
-  // no node-LP work yet (a warm root re-solve takes 0 ticks) the gate is
-  // closed.  A deep refutation costs 0.4-1.5 node LPs on OR / general and
-  // is worth it (shallow only: OR nodes 1.87x); on interKP and
+  // an exploring evaluation may also spend kDeepExploreLps node LPs (1.5 since
+  // 2026-11-15: the scan unit counts deep work up to 8x getPropWork on OR, all
+  // probe work 2-4x, and 1.5 keeps the mean share of exploring decisions it
+  // allows on the deep-gate study's 13 probe cells at the old 1.0's, 80 % over
+  // both routes).  With no node-LP work yet (a warm root re-solve takes 0
+  // ticks) the gate is closed.  A deep refutation costs 0.4-1.5 node LPs on
+  // OR / general and is worth it (shallow only: OR nodes 1.87x); on interKP and
   // mushroom-best it costs ~40 (interKP refutes 1 in 19300 deep probes,
   // mushroom-best's ~7000-change cascades refute nothing in thousands).
   // The cheap clause replaces a fixed warmup: a warmup counted in node LPs
@@ -243,27 +239,27 @@ struct HighsLambdaProbeWorker {
   std::vector<HighsInt> open_pairs;
   bool open_pairs_valid = false;
   bool in_reeval = false;
-  // Survivor skip: a candidate that survived its shallow probe at an
-  // ancestor (mark = generations since, 1..kSurvivorMaxAge) is not probed
-  // again in the descendants while deep probing is costly here (mean deep
-  // work per deep probe >= kSurvivorMinDeepWork); it keeps its mark, aged by
-  // one.  surv_stack is the domain-change stack the marks were set at, and
-  // a node is a descendant iff its stack extends it.  Measured as one
-  // setting (age 250, work 128), a constant since 2026-11.  R121 (2026-11):
-  // an exact form (skip only while no stack entry since the ancestor touches
-  // a row of the recorded cascade, replaying its work into the gates)
-  // covers 30 % of the probe wall on OR30x100 and 0-15 % elsewhere; OR B&B
-  // 0.992 (seeds 0-1), not kept.  In wall the probe is deep-bound (deep
-  // continuation 55-70 %, undo 16-20 %, first round 11-26 %), not
-  // shallow-bound as the work units suggest.  R128: 700 scan units, in the
-  // gap of the per-run means (seed 0, both routes: OR5x100 / general30 /
-  // pb6 / lseu below 610, OR30x100 / sento1 / h80x6320d above 790).  The
-  // unit conversion's 980 (the old 128 getPropWork units: the same mean
-  // costly share on R117's 13 probe cells) sat on OR30x100's mode
-  // (940-1020), as 128 did in the old unit, where the skip switched on and
-  // off every few evaluations (12-24k flips per run).  Against 980, seeds
-  // 0-4, paired: OR30x100 B&B 0.87-0.91 (all four cells, 4-5 / 5 seeds),
-  // sento1 0.915 (5 / 5), elsewhere 0.99-1.01.
+  // Survivor skip: a candidate that survived its shallow probe at an ancestor
+  // (mark = generations since, 1..kSurvivorMaxAge) is not probed again in the
+  // descendants while deep probing is costly here (mean deep work per deep
+  // probe >= kSurvivorMinDeepWork); it keeps its mark, aged by one.  surv_stack
+  // is the domain-change stack the marks were set at, and a node is a
+  // descendant iff its stack extends it.  Measured as one setting (age 250,
+  // work 128), a constant since 2026-11.  A census of the shallow round
+  // (2026-11-14): an exact form (skip only while no stack entry since the
+  // ancestor touches a row of the recorded cascade, replaying its work into the
+  // gates) covers 30 % of the probe wall on OR30x100 and 0-15 % elsewhere; OR
+  // B&B 0.992 (seeds 0-1), not kept.  In wall the probe is deep-bound (deep
+  // continuation 55-70 %, undo 16-20 %, first round 11-26 %), not shallow-bound
+  // as the work units suggest.  Since 2026-11-15: 700 scan units, in the gap of
+  // the per-run means (seed 0, both routes: OR5x100 / general30 / pb6 / lseu
+  // below 610, OR30x100 / sento1 / h80x6320d above 790).  The unit conversion's
+  // 980 (the old 128 getPropWork units: the same mean costly share on the
+  // deep-gate study's 13 probe cells) sat on OR30x100's mode (940-1020), as 128
+  // did in the old unit, where the skip switched on and off every few
+  // evaluations (12-24k flips per run).  Against 980, seeds 0-4, paired:
+  // OR30x100 B&B 0.87-0.91 (all four cells, 4-5 / 5 seeds), sento1 0.915
+  // (5 / 5), elsewhere 0.99-1.01.
   static constexpr int kSurvivorMaxAge = 250;
   static constexpr double kSurvivorMinDeepWork = 700.0;
   std::vector<HighsDomainChange> surv_stack;

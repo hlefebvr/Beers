@@ -30,13 +30,18 @@ bool lambdaProbeEnabled() {
 // fingerprint hashes every probed evaluation's
 // candidate count, refutations and pins in call order (one value per process,
 // so it compares runs only at -j 1, where the tree is deterministic).
+// gated counts the evaluations probed while the yield gate is closed,
+// gated-capped those whose candidates kGatedCandCap cut, and gated-found-max
+// / gated-probed-max the largest candidate count of one gated evaluation
+// before and after the cap.
 namespace {
 struct LambdaProbeStats {
   std::atomic<int64_t> evals{0}, probed{0}, cand{0}, tier1{0}, shallow{0},
       deep{0}, refuted{0}, pins{0}, work{0}, nanos{0}, prefiltered{0},
       survivor_skips{0}, deep_refuted{0}, gate_closes{0}, gate_opens{0},
       closed_evals{0}, first_close_eval{-1}, first_deep_hit_eval{-1},
-      deep_work{0}, scan_work{0};
+      deep_work{0}, scan_work{0}, gated{0}, gated_capped{0},
+      gated_found_max{0}, gated_probed_max{0};
   // [lambda-probe-lp] line: the node LPs the gates are fed, per route the
   // backend answered with (0 native, 1 node-LP engine, 2 native after an
   // engine decline): first solves, re-solves after a pin round, charged
@@ -47,6 +52,12 @@ struct LambdaProbeStats {
                        lp_nanos[3] = {{0}, {0}, {0}};
   std::atomic<int64_t> lp_ticks_milli[3] = {{0}, {0}, {0}};
   std::atomic<uint64_t> fingerprint{1469598103934665603ull};
+  static void raise(std::atomic<int64_t>& max, int64_t v) {
+    int64_t cur = max.load(std::memory_order_relaxed);
+    while (v > cur &&
+           !max.compare_exchange_weak(cur, v, std::memory_order_relaxed)) {
+    }
+  }
   void mix(uint64_t v) {
     uint64_t h = fingerprint.load(std::memory_order_relaxed);
     h = (h ^ v) * 1099511628211ull;
@@ -57,16 +68,19 @@ struct LambdaProbeStats {
             "[lambda-probe-stats] evals %lld probed %lld candidates %lld "
             "tier1 %lld shallow %lld deep %lld refuted %lld pins %lld work "
             "%lld fingerprint %016llx time %.3f prefiltered %lld "
-            "survivor-skips %lld deep_refuted %lld gate_closes %lld "
-            "gate_opens %lld closed_evals %lld first_close_eval %lld "
-            "first_deep_hit_eval %lld\n",
+            "survivor-skips %lld gated %lld gated-capped %lld "
+            "gated-found-max %lld gated-probed-max %lld deep_refuted %lld "
+            "gate_closes %lld gate_opens %lld closed_evals %lld "
+            "first_close_eval %lld first_deep_hit_eval %lld\n",
             (long long)evals.load(), (long long)probed.load(),
             (long long)cand.load(), (long long)tier1.load(),
             (long long)shallow.load(), (long long)deep.load(),
             (long long)refuted.load(), (long long)pins.load(),
             (long long)work.load(), (unsigned long long)fingerprint.load(),
             1e-9 * (double)nanos.load(), (long long)prefiltered.load(),
-            (long long)survivor_skips.load(), (long long)deep_refuted.load(),
+            (long long)survivor_skips.load(), (long long)gated.load(),
+            (long long)gated_capped.load(), (long long)gated_found_max.load(),
+            (long long)gated_probed_max.load(), (long long)deep_refuted.load(),
             (long long)gate_closes.load(), (long long)gate_opens.load(),
             (long long)closed_evals.load(), (long long)first_close_eval.load(),
             (long long)first_deep_hit_eval.load());
@@ -256,8 +270,12 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     worker.generation = probe.generation;
   }
 
-  // Incremental skip: this node is a child of the last node probed in full
-  // (same stack up to the node's start) and no pair dual column changed.
+  // Incremental skip: this node is a child of the last node whose probe
+  // pinned nothing (same stack up to the node's start) and no pair dual
+  // column changed.  That node's probe may have been a capped gated
+  // evaluation, which probed only kGatedCandCap of its candidates: it sets
+  // last_pos too, so the skip also follows a partial probe (a performance
+  // matter only; pins are sound either way).
   const auto& stack = localdom.getDomainChangeStack();
   if (worker.last_pos == node_pos && node_pos > 0 &&
       node_pos <= (HighsInt)stack.size()) {
@@ -366,6 +384,10 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   // kGatedCandCap candidates, the window starting at the first candidate
   // at or after the cursor (pair order, wrapping) -- successive explored
   // evaluations cover the pairs in turn.
+  if (stats && gated) {
+    stats->gated.fetch_add(1, std::memory_order_relaxed);
+    LambdaProbeStats::raise(stats->gated_found_max, (int64_t)cand.size());
+  }
   if (gated &&
       cand.size() > (size_t)HighsLambdaProbeWorker::kGatedCandCap) {
     size_t s0 = 0;
@@ -374,7 +396,10 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     std::rotate(cand.begin(), cand.begin() + s0, cand.end());
     cand.resize(HighsLambdaProbeWorker::kGatedCandCap);
     worker.gated_cursor = cand.back().first + 1;
+    if (stats) stats->gated_capped.fetch_add(1, std::memory_order_relaxed);
   }
+  if (stats && gated)
+    LambdaProbeStats::raise(stats->gated_probed_max, (int64_t)cand.size());
   localdom.watchStack();
   if (stats)
     stats->prefiltered.fetch_add(prefiltered, std::memory_order_relaxed);

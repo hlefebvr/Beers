@@ -15,12 +15,15 @@ solver alone.
 |---|---|---|
 | (i) work counters the solver reads | `HEkk::cumulative_synthetic_tick_` (pristine's per-INVERT tick accounting summed without the reset), `cumulative_build_synthetic_tick_`, `cumulative_scan_work_` with `addScanWork` / `priceScanWork` at the pristine kernels' PRICE / CHUZC / CHUZR / update sites; the presolve / postsolve work counters and `setPresolveWorkLimit`; `HighsCallbackOutput::synthetic_ticks` | `HEkk.{h,cpp}`, `HEkkDual.cpp`, `HEkkPrimal.cpp`, `HEkkDualMulti.cpp`, `Highs.{h,cpp}`, `HighsCallback.h` |
 | (ii) correctness fixes | `callSolveMip` row activities by `calculateRowValuesQuad`; `HEkk::setBasis` asserts accepting `kNonbasic` (debug builds); the time limit inside `HEkkDual::chooseColumn`'s small-pivot retry loop (read only on a retry pass after a rejected pivot: pristine 1.15.1 runs one iteration of about 145 s against a 20 s limit on the presolved root LP of `core2536-691_0_100`, 14526 pivots removed from the pack; an iteration that is not stopped is unchanged) | `Highs.cpp`, `HEkk.cpp`, `HEkkDual.cpp` |
-| debug-level gate | `HSimplexNla::debugCheckData` runs only at `highs_debug_level >= cheap`: pristine deep-copies and compares the LP on every `HEkk::solve` (read-only, so solves are unchanged) | `HSimplexNla.cpp` |
+| debug-level gate | `HSimplexNla::debugCheckData` runs only at `highs_debug_level >= cheap`. Pristine 1.15.1 runs it on every `HEkk::solve`: it deep-copies the LP, compares it with the factor's copy, and when the comparison fails `HEkk::solve` logs "Error in simplex NLA data" and returns an error. With the gate, a solve at `highs_debug_level` 0 (`kHighsDebugLevelNone`, the default in every build type) skips the check and therefore also that error exit; a solve whose check would pass is unchanged | `HSimplexNla.cpp` |
+| scheduler default | `initialize_scheduler` computes its default thread count `(hardware_concurrency() + 1) / 2` once per process and reuses it (pristine calls `hardware_concurrency()` on every call); the header also adds `attached_num_threads()`, which `mip/HighsAuxiliarySolve.h` reads | `parallel/HighsParallel.h` |
 | (iii) bilevel / MIP functionality | `HighsLp::bilevel_` and its remap, the pair / SD / driver setters, `kMemoryStop`, `HighsMemoryProbe`, the callback additions, the fork options, log shaping for the bilevel driver, the withheld-candidate branch, the MPS reader speed-up, `HbsLayoutPad`, the `HighsHash` helper `HPresolve` needs | `lp_data/`, `util/`, `Highs.h` |
 
 **Agreement check.** `hbs_untuned_lp_agreement_{run,optimizelp}`
 compiles one LP solve sequence (`check/LpSequenceDriver.cpp`: cold solve,
-six bound tightenings, a cost edit, an appended cut, a re-installed basis,
+six bound tightenings, a batched bound edit (`changeColsBounds` by set), a
+warm solve under an objective bound just above the current objective and
+the same LP without it, a cost edit, an appended cut, a re-installed basis,
 a primal-simplex solve, a row deletion, a cold re-solve) against the
 in-tree HiGHS and against pristine 1.15.1, over 27 LPs and LP relaxations
 of `check/instances`, and requires identical output lines: status,
@@ -38,10 +41,19 @@ option the two tests are not registered.
 - `HighsLpBackend` uses `optimizeLp()` for every `kOptimizeLp` request and
   `setOptionValue` for options; `HighsBasis` carries no payload, so
   `fromHighsBasis` returns none and `toHighsBasis` drops any.
-- There are no simplex tuning options or environment knobs. The removed
+- There are no simplex tuning options or environment knobs: `highs/simplex`,
+  `highs/lp_data`, `highs/util` and `highs/lp_iface` read no environment
+  variable, and the node LP's HiGHS-only set-up writes only pristine HiGHS
+  options (`HighsLpRelaxation::applyRelaxationTuning` forwards five of the
+  MIP's; the feasibility pump zeroes
+  `primal_simplex_bound_perturbation_multiplier`). The removed
   ones with a measured verdict are listed in
   [solver_options.md, Removed options](solver_options.md#removed-options).
-  `HBS_NODE_PROFILE` prints MIP-side lines only.
+  `HBS_NODE_PROFILE` prints MIP-side lines only. Two compile flags of the
+  fork's build are not part of pristine 1.15.1's build (`highs/CMakeLists.txt`,
+  FAST_BUILD `highs` target): `-fno-semantic-interposition` on the library
+  (Unix, GCC or Clang) and `-falign-loops=32` on `util/HighsSparseMatrix.cpp`
+  (x86, when the compiler accepts it).
 - The engine-only pin fixture cases read a pre-captured fixture directory
   (CMake `HBS_PIN_FIXTURE_SOURCE`; not registered without it): the node-LP
   trace that captured them was a tuned-simplex instrument.

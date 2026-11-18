@@ -1161,30 +1161,22 @@ double HighsLpRelaxation::slackUpper(HighsInt row,
   return kHighsInf;
 }
 
-// The HiGHS simplex tuning every relaxation instance gets (and the SD root
+// The MIP's simplex options every relaxation instance gets (and the SD root
 // aggregate's plain probe); see the header.  The settings that have a
 // neutral meaning (log output, seed, feasibility tolerances) are not written
 // here: they reach every backend through LpSettings (relaxationSettings).
 void HighsLpRelaxation::applyRelaxationTuning(HighsLpBackend& lpsolver,
                                               const HighsOptions& mo) {
-  // (temporary A/B experiment) node LPs pay an O(nnz) scale/unscale
-  // round-trip on every solve; presolved MIP matrices are usually
-  // well-scaled already.
-  if (std::getenv("HIGHS_MIP_LP_NO_SCALING"))
-    lpsolver.setHighsOptionValue("simplex_scale_strategy", HighsInt{0});
-  // Forward the simplex tuning options to the node LP solver: they are
-  // set on the MIP-level Highs instance, which otherwise only passes
-  // logging, seed and tolerances through.
+  // Forward the simplex options to the node LP solver: they are set on the
+  // MIP-level Highs instance, which otherwise only passes logging, seed and
+  // tolerances through.
   lpsolver.setHighsOptionValue("simplex_dual_edge_weight_strategy",
                                mo.simplex_dual_edge_weight_strategy);
   lpsolver.setHighsOptionValue("dual_simplex_cost_perturbation_multiplier",
                                mo.dual_simplex_cost_perturbation_multiplier);
   lpsolver.setHighsOptionValue("simplex_price_strategy", mo.simplex_price_strategy);
   lpsolver.setHighsOptionValue("simplex_update_limit", mo.simplex_update_limit);
-  // Do NOT let the MIP-level scale strategy clobber the HIGHS_MIP_LP_NO_SCALING
-  // override applied above; only forward it when no-scaling wasn't requested.
-  if (!std::getenv("HIGHS_MIP_LP_NO_SCALING"))
-    lpsolver.setHighsOptionValue("simplex_scale_strategy", mo.simplex_scale_strategy);
+  lpsolver.setHighsOptionValue("simplex_scale_strategy", mo.simplex_scale_strategy);
 }
 
 LpSettings HighsLpRelaxation::relaxationSettings(const HighsOptions& mo) {
@@ -2311,7 +2303,7 @@ void HighsLpRelaxation::setObjectiveLimit(double objlim) {
                       std::abs(objlim) * kHighsTiny);
 
   // Sticky: every solve carries it as its cutoff (makeRequest; the HiGHS
-  // backend assigns it directly, setObjectiveBoundFast).
+  // backend writes it to objective_bound for that solve).
   objective_cutoff_ = objlim + offset;
 }
 
@@ -2617,25 +2609,12 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       mipsolver.profiling_->solveCall("LP2", mipsolver.submip);
     }
     static const bool _slvprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
-    // Node-LP fast lane: default ON (bit-identical + self-guarding);
-    // HBS_NODE_LP_FAST=0 opts out for A/B (was HBS_NO_RESIDENT_LP,
-    // renamed 2026-08-16; see docs/node_lp_fast_lanes.md).
-    static const bool _fast_lane =
-        ::highs::bilevel::util::hbs_env_on("HBS_NODE_LP_FAST", true);
     const double _ts = (_slvprof && node_resolve_active_) ? mipsolver.timer_.read() : 0.0;
-    // Fast lane only for genuine node re-solves (not root / heuristic /
-    // probe), where the LP is warm and unscaled.
-    // The root's first cold solve also arrives through resolveLp with the
-    // node-resolve flag armed, so the race check comes first.
     if (rootRaceEligible(valid_basis, use_simplex))
       callstatus = runRootRace(makeRequest(simplex_method)).call_status;
     else
       callstatus =
-          solveLpWith(simplex_method, _fast_lane && node_resolve_active_
-                                          ? kLpHintNodeResolve
-                                          : kLpHintNone,
-                      /*trace=*/true)
-              .call_status;
+          solveLpWith(simplex_method, kLpHintNone, /*trace=*/true).call_status;
     // Before any status warning below can print into a live Root row.
     if (root_lp_done_hook_) {
       root_lp_done_hook_();
@@ -3458,10 +3437,9 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
       if (_lpsubprof)
         mipsolver.mipdata_->node_lp_flush_time_ += mipsolver.timer_.read() - _tf;
     }
-    // Mark this as a genuine node re-solve for the duration of run() (drives
-    // the resident fast lane and the frozen-randvec guard).  RAII-scoped so a
-    // throw out of run() cannot leave the flag set and poison the next
-    // resolveLp() call.
+    // Mark this as a genuine node re-solve for the duration of run() (only
+    // the HBS_NODE_PROFILE timers read it).  RAII-scoped so a throw out of
+    // run() cannot leave the flag set and poison the next resolveLp() call.
     {
       struct NodeResolveScope {
         bool& flag;

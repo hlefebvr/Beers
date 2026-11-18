@@ -21,7 +21,7 @@ docs/determinism.md) and on the final tree.
 Mode `measure`: every PADM LP block solve (root and node, HBS_PADM_SUBSOLVE_TRACE)
 is charged ONE measure, update + build/64 + 0.25 x scan entries (PRICE,
 CHUZC and CHUZR work, HEkk::cumulativeScanWork) + 26 x presolve units +
-0.73 x postsolve units (R139), by the clamp callback and
+0.73 x postsolve units, by the clamp callback and
 by synthetic_ticks() alike: build and scan work are never dropped, nothing
 is counted twice, the callback's last reading is at most the post-solve
 charge, synthetic_ticks() grows by exactly the charged work, and the
@@ -39,18 +39,21 @@ docs/measured_negatives.md.)
 
 Mode `root`: the serial root PADM (padm-root, padm-alt) tick-clamps every
 LP block solve at 1x the remaining budget under HBS_DETERMINISTIC, and a
-stalled run stops at the penalty stall (until R134 it jumped to the
-maximum penalty; R138 extended the stop to runs holding a point, which
+stalled run stops at the penalty stall (until 2026-11-16 it jumped to
+the maximum penalty; the stop now also covers runs holding a point, which
 this instance's root runs do not).  On neos-1337307_0_100 seed 1 (Linux
 x86-64) the 1st block re-solve after that jump stalled in a possibly-singular-basis
 refactorization loop; unclamped it ran to the -t deadline (12x its 15 s
 pool in work), clamped it spent the whole budget for no point.  At the
 default rate every root run must end within one block-solve step of its
 tick limit, the attempt without a point must stop on the stall far below
-it, and the alternate-seed run must find its point.  The clamp arm sets a
+it, and the alternate-seed run must start from the main run's warm-state
+record ([padm-alt-warm] installed=1) and find its point.  The clamp arm sets a
 policy rate so low that the budget is smaller than the first block solve
-(progress probe disarmed): the clamp must stop a run on its ticks, within
-one block-solve step.
+(progress probe disarmed): the clamp must stop a run on its ticks.  A run
+over its limit must be over by exactly its interrupted last block solve's
+overshoot of that solve's clamp, and by at most that solve's own step (not
+the largest step of any solve).
 (docs/heuristics.md, "PADM penalty stall")
 
 Mode `wall`: wall mode (HBS_DETERMINISTIC=0) node PADM with and without an
@@ -71,7 +74,7 @@ SLACK = 1.05
 # policy ticks per scan entry (kPolicyTicksPerScanEntry, padm_reformulation.cpp)
 SCAN_WEIGHT = 0.25
 # policy ticks per LP presolve / postsolve unit (kPolicyTicksPerPresolveWork,
-# kPolicyTicksPerPostsolveWork, padm_reformulation.cpp; R139)
+# kPolicyTicksPerPostsolveWork, padm_reformulation.cpp)
 PRESOLVE_WEIGHT = 26.0
 POSTSOLVE_WEIGHT = 0.73
 
@@ -213,7 +216,7 @@ def measure_mode():
 
 def factor(s):
     # everything but the scan term: factor work plus the LP presolve and
-    # postsolve (R139)
+    # postsolve
     return (s['update'] + s['build'] + PRESOLVE_WEIGHT * s['presolve']
             + POSTSOLVE_WEIGHT * s['postsolve'])
 
@@ -277,6 +280,7 @@ def wall_mode():
 
 ROOT_RE = re.compile(r'^\[padm-root-dbg\] iters=(\d+) .*? exit=(.+?) limit=(\w+) '
                      r'ticks_used=(\S+) tick_limit=(\S+) clamp=(\S+)x ', re.M)
+ALT_WARM_RE = re.compile(r'^\[padm-alt-warm\] installed=(\d)$', re.M)
 ALT_ROW_RE = re.compile(r'^\s+\*?\s*PADM \(alt\)\s+(-?[0-9][0-9.e+-]*)\s', re.M)
 
 
@@ -287,16 +291,39 @@ def root_runs(env):
     runs = [dict(iters=int(i), exit=ex, limit=lim, used=float(u), budget=float(b),
                  factor=float(c)) for i, ex, lim, u, b, c in ROOT_RE.findall(log)]
     assert runs, ('no root PADM run', log)
-    # the largest single block-solve step, for the overshoot bound; a
-    # block's LP presolve stops at its next limit check past the clamp, but
-    # its fixed part (one sweep of the matrix, 4 per row and column) is
-    # booked whole, so a presolving solve's presolve counts as one step
-    step = max([clamp_step(s) for s in subs if s['it'] > 0] +
-               [presolve_step(subs)])
     for r in runs:
         assert r['factor'] == 1.0 and r['budget'] > 0, ('root run not clamped', r)
-        assert r['used'] <= r['budget'] + step, ('root run over budget', r, step)
+        assert root_overshoot_ok(r, subs), ('root run over budget', r)
     return runs, log
+
+
+def own_step(s):
+    # what one block solve may book past its clamp: one iteration and a
+    # rebuild (clamp_step), or for a solve stopped before its first
+    # iteration its build and two full PRICE passes; plus its LP presolve
+    # and postsolve, which stop at their next limit check past the clamp
+    # but book their fixed part (one sweep of the matrix, 4 per row and
+    # column) whole
+    base = (clamp_step(s) if s['it'] > 0 else
+            s['build'] + SCAN_WEIGHT * 2 * (s['nz'] + s['m'] + s['n']))
+    return (base + PRESOLVE_WEIGHT * s['presolve']
+            + POSTSOLVE_WEIGHT * s['postsolve'])
+
+
+def root_overshoot_ok(r, subs):
+    # A root run's work above its tick limit is its last block solve's work
+    # above that solve's clamp (the remaining budget): some interrupted
+    # traced solve must carry exactly this overshoot (up to the 6 digits
+    # the [padm-root-dbg] line prints), within that solve's own step.
+    tol = 1e-5 * max(r['used'], r['budget']) + 1e-6
+    over = r['used'] - r['budget']
+    if over <= tol:
+        return True
+    if r['limit'] != 'ticks':
+        return False
+    return any(s['clamp'] > 0 and s['status'] == K_INTERRUPT
+               and abs(s['work'] - s['clamp'] - over) <= tol
+               and over <= own_step(s) + tol for s in subs)
 
 
 def root_mode():
@@ -307,6 +334,11 @@ def root_mode():
     for r in stalled:
         assert r['used'] < 0.2 * r['budget'], ('stall did not stop the run early', r)
     assert ALT_ROW_RE.search(log), ('alternate-seed PADM found no point', log)
+    # the alternate seed starts from the main run's record after its first
+    # ADM iteration, not from the main run's end state
+    warm = ALT_WARM_RE.findall(log)
+    assert warm == ['1'], ('PADM (alt) did not install the warm-state record',
+                           warm, log)
     print('root PADM within budget, stall stops early:', runs)
     # the progress probe (0.4 x the budget) would stop the first
     # alternation before the budget does: disarm it
@@ -323,7 +355,7 @@ def budget_mode():
     subs = subsolves(log)
     check_measure(subs, 'budget, incumbent')
     # a block's LP presolve is booked whole past the clamp up to its next
-    # limit check (its fixed sweep at least): one presolve of slack (R139)
+    # limit check (its fixed sweep at least): one presolve of slack
     pre = presolve_step(subs)
     for r in with_inc:
         assert r['inc'] and r['budget'] > 0, with_inc

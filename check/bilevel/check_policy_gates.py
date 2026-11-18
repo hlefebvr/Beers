@@ -11,6 +11,10 @@ that silently disables one fails here instead of in a campaign:
              shadow leaves the solve unchanged.
   survivor   the probe's survivor skip skips candidates
              (HBS_LAMBDA_PROBE_STATS survivor-skips).
+  gated-cap  an evaluation explored while the probe's yield gate is closed
+             probes at most kGatedCandCap (256) of its candidates, on an
+             instance whose gated evaluations find far more
+             (HBS_LAMBDA_PROBE_STATS gated-*).
   root-padm  root PADM finds the optimum 1089.5 of nursesched-sprint02 on seed
              0 (a PADM work measure that overcharges its first block loses it).
 
@@ -79,7 +83,7 @@ def anchor_mode():
 
 def survivor_mode():
     # general20-20-20-20-20-2 skipped 45 candidates under the getPropWork
-    # unit and none in the scan unit (R128): its mean deep work per deep
+    # unit and none in the scan unit: its mean deep work per deep
     # probe sits below kSurvivorMinDeepWork there.
     inst = root / "benchmark-interdiction" / "OR10x100-0.50_10.dat-50"
     text = solve(inst, {"HBS_LAMBDA_PROBE_STATS": "1"},
@@ -87,6 +91,24 @@ def survivor_mode():
     skips = counter(text, r"^\[lambda-probe-stats\] .*survivor-skips (\d+)")
     assert skips > 0, text
     print(f"survivor: {skips} candidates skipped")
+
+
+def gated_cap_mode():
+    # h80x6320d_0_100's gated evaluations find ~2400 candidates; the cap
+    # binds from the first one (5 gated evaluations in 300 nodes)
+    inst = root / "benchmark-mixed-integer" / "h80x6320d_0_100"
+    text = solve(inst, {"HBS_LAMBDA_PROBE_STATS": "1"},
+                 ["--highs-option", "mip_max_nodes=300"])
+    stats = r"^\[lambda-probe-stats\] .*"
+    gated = counter(text, stats + r"\bgated (\d+)")
+    capped = counter(text, stats + r"\bgated-capped (\d+)")
+    found = counter(text, stats + r"\bgated-found-max (\d+)")
+    probed = counter(text, stats + r"\bgated-probed-max (\d+)")
+    assert gated > 0 and found > 256, ("the cap never had to bind", text)
+    assert probed <= 256, ("a gated evaluation probed past the cap", text)
+    assert 0 < capped <= gated, text
+    print(f"gated-cap: {capped} of {gated} gated evaluations capped, "
+          f"up to {found} candidates found, at most {probed} probed")
 
 
 def root_padm_mode():
@@ -103,4 +125,5 @@ def root_padm_mode():
 if __name__ == "__main__":
     mode, solver, root = sys.argv[1], sys.argv[2], Path(sys.argv[3])
     {"dense": dense_mode, "anchor": anchor_mode,
-     "survivor": survivor_mode, "root-padm": root_padm_mode}[mode]()
+     "survivor": survivor_mode, "gated-cap": gated_cap_mode,
+     "root-padm": root_padm_mode}[mode]()

@@ -291,8 +291,8 @@ class HighsLpBackend : public LpSolverInterface {
   // Highs::initializeSingleThreadedProfiling: a private profiling target
   // for an instance solved off the MIP's solve thread.
   void initializeSingleThreadedProfiling(HighsProfiling* profiling);
-  // HiGHS-only tuning that has no neutral meaning (scaling, pricing, edge
-  // weights, carries, intra-solve parallelism): Highs::setOptionValue,
+  // HiGHS-only options that have no neutral meaning (scaling, pricing,
+  // edge weights, perturbation, console logging): Highs::setOptionValue,
   // for set-up.  infinite_bound is refused (kError, nothing set); see
   // above.  The const char* overload keeps a string literal from binding
   // to bool.
@@ -353,11 +353,14 @@ class HighsLpBackend : public LpSolverInterface {
   // nonzeros, rows and columns every load, addRows and addCols hands over,
   // and the calls), each at a constant number of ticks per unit
   // calibrated against the ticks these LPs already book per wall second
-  // (kAux* below; measurement in docs/determinism.md).  A request with a
-  // work stop also stops its presolve on that stop.  Off (the default),
-  // effort() is the synthetic ticks only: the MIP's node-LP route and every
-  // other LP keep their clock.  Set before the first solve; clone() keeps
-  // it.
+  // (kAux* below; measurement in docs/determinism.md).  The PADM block
+  // clock prices the same presolve and postsolve units separately, against
+  // its own policy ticks (kPolicyTicksPerPresolveWork 26 and
+  // kPolicyTicksPerPostsolveWork 0.73, padm_reformulation.cpp).  A request
+  // with a work stop also stops its presolve on that stop.  Off (the
+  // default), effort() is the synthetic ticks only: the MIP's node-LP route
+  // and every other LP keep their clock.  Set before the first solve;
+  // clone() keeps it.
   void setAuxiliaryWork(bool on) { config_.auxiliary_work = on; }
   bool auxiliaryWork() const { return config_.auxiliary_work; }
   static constexpr double kAuxTicksPerScanEntry = 0.36;

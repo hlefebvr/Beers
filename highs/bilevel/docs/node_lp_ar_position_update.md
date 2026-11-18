@@ -1,5 +1,11 @@
 # Positioned row-matrix partition update
 
+> **Record of removed code.** The mechanism this note describes lived in the fork's
+> former simplex tuning and is gone: the in-tree LP solver is pristine HiGHS 1.15.1 plus
+> work counters, three correctness fixes and the bilevel/MIP functionality
+> ([untuned_lp_side.md](untuned_lp_side.md)). The tuning-specific symbols, options and
+> environment knobs it names no longer exist.
+
 Every simplex pivot calls `HEkk::updateMatrix`, which keeps the resident
 partitioned row-wise matrix (`ar_matrix_`) in step with the basis: in each row
 of the entering column the entry moves from the nonbasic prefix to the basic

@@ -1,8 +1,9 @@
 // The auxiliary-LP clock (HighsLpBackend::setAuxiliaryWork, make_aux_lp):
 // an LP that presolve reduces to empty books its presolve and postsolve
 // work, an unmarked backend keeps the synthetic ticks only, a work limit
-// stops the presolve itself, without presolve the scans are booked, and
-// every model load, addRows and addCols books its entries and its call.
+// stops the presolve itself (also when that leaves rows but no columns),
+// without presolve the scans are booked, and every model load, addRows and
+// addCols books its entries and its call.
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -138,6 +139,53 @@ int main() {
               << "presolve " << hl.cumulativePresolveWork() << " of "
               << ha.cumulativePresolveWork() << ", effort " << lim->effort()
               << "\n";
+
+    // A presolve stopped by its work limit right after its first reduction
+    // (the row singleton 2x = 0 fixes and removes the only column, four
+    // rows remain) is not a reduction to empty: the original LP is solved,
+    // with the unlimited solve's status and objective.
+    {
+      HighsLp one;
+      one.num_col_ = 1;
+      one.num_row_ = 5;
+      one.col_cost_ = {0};
+      one.col_lower_ = {0};
+      one.col_upper_ = {kHighsInf};
+      one.row_lower_ = {0, -kHighsInf, -kHighsInf, -kHighsInf, -kHighsInf};
+      one.row_upper_ = {0, 3, 5, 3, 4};
+      one.a_matrix_.format_ = MatrixFormat::kColwise;
+      one.a_matrix_.num_col_ = 1;
+      one.a_matrix_.num_row_ = 5;
+      one.a_matrix_.start_ = {0, 5};
+      one.a_matrix_.index_ = {0, 1, 2, 3, 4};
+      one.a_matrix_.value_ = {2, 3, 1, 3, 1};
+      Highs stopped, unlimited;
+      stopped.setOptionValue("output_flag", false);
+      unlimited.setOptionValue("output_flag", false);
+      stopped.passModel(one);
+      unlimited.passModel(one);
+      stopped.setPresolveWorkLimit(0);
+      stopped.run();
+      unlimited.run();
+      check(stopped.getModelPresolveStatus() ==
+                HighsPresolveStatus::kNotPresolved,
+            "the stop after the first reduction did not fall back to the "
+            "original LP");
+      check(unlimited.getModelPresolveStatus() !=
+                HighsPresolveStatus::kNotPresolved,
+            "the unlimited solve did not presolve");
+      check(stopped.getModelStatus() == unlimited.getModelStatus() &&
+                stopped.getModelStatus() == HighsModelStatus::kOptimal,
+            "the edit-limit stop changed the model status");
+      check(std::fabs(stopped.getInfo().objective_function_value -
+                      unlimited.getInfo().objective_function_value) <= 1e-9,
+            "the edit-limit stop changed the objective");
+      std::cout << "work limit 0, one column: status "
+                << stopped.modelStatusToString(stopped.getModelStatus())
+                << ", objective " << stopped.getInfo().objective_function_value
+                << " (unlimited "
+                << unlimited.getInfo().objective_function_value << ")\n";
+    }
 
     // Presolve off: the scans are booked on top of the ticks.
     LpSolveRequest off = request;
