@@ -3339,15 +3339,6 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   if ((mode & 4) && !complprobelp && rootlp) complementarityProbeSeedLp(*rootlp);
   const bool use_lp = (mode & 4) && complprobelp != nullptr;
   if (use_lp) complprobelp->setObjectiveLimit(upper_limit);
-  if (use_lp) {
-    // Trace the first probe LP's solves (off by default).
-    static bool probe_trace_opened = false;
-    const char* probe_trace = std::getenv("HBS_NODE_LP_TRACE_PROBE");
-    if (probe_trace && *probe_trace && !probe_trace_opened) {
-      probe_trace_opened = true;
-      complprobelp->openProbeTrace(probe_trace);
-    }
-  }
 
   const HighsInt num_col = mipsolver.numCol();
 

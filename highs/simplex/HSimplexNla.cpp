@@ -119,12 +119,6 @@ void HSimplexNla::ftranInScaledSpace(
   factor_.ftranCall(rhs, expected_density, factor_timer_clock_pointer);
 }
 
-bool HSimplexNla::ftranDseInScaledSpace(
-    HVector& rhs, const double expected_density,
-    HighsTimerClock* factor_timer_clock_pointer) const {
-  return factor_.ftranDseCall(rhs, expected_density, factor_timer_clock_pointer);
-}
-
 void HSimplexNla::update(HVector* aq, HVector* ep, HighsInt* iRow,
                          HighsInt* hint) {
   reportPackValue("  pack: aq Bf ", aq);
@@ -434,12 +428,8 @@ HighsDebugStatus HSimplexNla::debugCheckData(const std::string message) const {
   } else {
     scale_status = "non-NULL";
   }
-  // This check deep-copies the LP (O(nnz)) and compares the whole
-  // matrix against the factor's copy, so it must not run in normal
-  // operation: it is called on every HEkk::solve(), which for a MIP
-  // means every node LP re-solve.
-  if (options_->highs_debug_level < kHighsDebugLevelCheap)
-    return HighsDebugStatus::kOk;
+  //  if (options_->highs_debug_level < kHighsDebugLevelCheap) return
+  //  HighsDebugStatus::kOk;
   HighsLp check_lp = *lp_;
   bool error0_found = false;
   bool error1_found = false;

@@ -17,12 +17,6 @@ HighsStatus PresolveComponent::init(const HighsLp& lp, HighsTimer& timer,
                                     bool mip) {
   data_.postSolveStack.initializeIndexMaps(lp.num_row_, lp.num_col_);
   data_.reduced_lp_ = lp;
-  // The copied LP is about to have its matrix values rewritten in place by
-  // presolve; a scale-space value cache copied from the incumbent would then
-  // describe the PRE-reduction matrix, and an nnz-preserving reduction would
-  // let applyScale swap the stale array back in.  Invalidate it here.
-  data_.reduced_lp_.scale_space_value_cache_valid_ = false;
-  data_.reduced_lp_.scale_space_value_cache_.clear();
   this->timer = &timer;
   return HighsStatus::kOk;
 }

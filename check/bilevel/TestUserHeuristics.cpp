@@ -731,7 +731,12 @@ namespace
           [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink& sink) {
             note(std::string("pairs=") + std::to_string(ctx.column_pairs().size()
                                                         + ctx.row_pairs().size()));
-            const FollowerResponse fr = ctx.follower_response(ctx.lp_leader());
+            // The all-zero leader, not the LP leader: the rounded LP leader
+            // depends on the root LP vertex, and on the untuned LP side it
+            // breaks the interdiction budget row (no follower response).
+            // x = 0 always meets the budget.
+            const std::vector<double> x_all0(ctx.lp_leader().size(), 0.0);
+            const FollowerResponse fr = ctx.follower_response(x_all0);
             if (fr.status != FollowerResponse::Status::kOk) return;
             std::ostringstream os;
             os << std::setprecision(12) << "fr_obj=" << fr.leader_objective;
@@ -773,7 +778,12 @@ namespace
         hs.push_back(std::make_shared<Lambda>(
           "uh-primaldl", sched(kRootBit, RootSlot::kFirst, 1000.0),
           [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink& sink) {
-            const FollowerResponse fr = ctx.follower_response(ctx.lp_leader());
+            // The all-zero leader, not the LP leader: the rounded LP leader
+            // depends on the root LP vertex, and on the untuned LP side it
+            // breaks the interdiction budget row (no follower response).
+            // x = 0 always meets the budget.
+            const std::vector<double> x_all0(ctx.lp_leader().size(), 0.0);
+            const FollowerResponse fr = ctx.follower_response(x_all0);
             note(std::string("dl_fr=")
                  + (fr.status == FollowerResponse::Status::kOk ? "ok" : "fail"));
             if (fr.status != FollowerResponse::Status::kOk) return;

@@ -291,7 +291,8 @@ LpIndex basicColumnAboveLower(const LpSolverInterface& be) {
 
 HighsStatus solveRaw(Highs& h, HighsLpEntry entry, bool node_resolve = false) {
   if (entry == HighsLpEntry::kRun) return h.run();
-  return node_resolve ? h.optimizeLpNodeResolve() : h.optimizeLp();
+  (void)node_resolve;  // untuned LP side: no node-resolve fast lane
+  return h.optimizeLp();
 }
 
 // convert_indices: run the HIGHSINT64 index-conversion paths
@@ -356,10 +357,9 @@ void requireSameSolve(Highs& raw, HighsStatus raw_call, LpSolverInterface& be,
   for (size_t i = 0; i < basis.row_status.size(); i++)
     REQUIRE(static_cast<int>(basis.row_status[i]) ==
             static_cast<int>(raw_basis.row_status[i]));
-  REQUIRE(basis.payload_backend == LpBackendKind::kHiGHS);
-  REQUIRE(basis.payload_values == raw_basis.scattered_dual_edge_weight);
-  REQUIRE(basis.payload_tags[0] == raw_basis.dse_generation);
-  REQUIRE(basis.payload_tags[1] == raw_basis.dse_num_col);
+  // The untuned HighsBasis carries no payload.
+  REQUIRE(basis.payload_backend == LpBackendKind::kNone);
+  REQUIRE(basis.payload_values.empty());
   REQUIRE(be.effort() == raw.cumulativeSyntheticTick());
 }
 
@@ -1327,7 +1327,8 @@ TEST_CASE("LpIfaceBasisRoundTrip", "[lp_iface]") {
   REQUIRE(be->getBasis(first) == LpReturn::kOk);
   REQUIRE(first.valid);
   REQUIRE(first.exact);
-  REQUIRE(first.payload_backend == LpBackendKind::kHiGHS);
+  // The untuned HighsBasis carries no payload.
+  REQUIRE(first.payload_backend == LpBackendKind::kNone);
   REQUIRE(be->setBasis(first) == LpReturn::kOk);
   REQUIRE(be->getBasis(second) == LpReturn::kOk);
   REQUIRE(second.valid == first.valid);
@@ -1343,9 +1344,7 @@ TEST_CASE("LpIfaceBasisRoundTrip", "[lp_iface]") {
     foreign.payload_backend = LpBackendKind::kCplex;
     HighsBasis hb;
     HighsLpBackend::toHighsBasis(foreign, hb);
-    REQUIRE(hb.scattered_dual_edge_weight.empty());
-    REQUIRE(hb.dse_generation == -1);
-    REQUIRE(hb.dse_num_col == -1);
+    REQUIRE(hb.col_status.size() == foreign.col_status.size());
   }
   be->solve(LpSolveRequest(), result);
   REQUIRE(result.status == LpStatus::kOptimal);
@@ -2150,9 +2149,6 @@ TEST_CASE("LpIfaceSettingsIterationLimit", "[lp_iface]") {
 TEST_CASE("LpIfaceHighsSetup", "[lp_iface]") {
   HighsLpBackend be;
   const HighsOptions& options = be.highs().getOptions();
-  REQUIRE(be.setHighsOptionValue("simplex_carry_densities", true) ==
-          HighsStatus::kOk);
-  REQUIRE(options.simplex_carry_densities);
   REQUIRE(be.setHighsOptionValue("simplex_update_limit", HighsInt{123}) ==
           HighsStatus::kOk);
   REQUIRE(options.simplex_update_limit == 123);
@@ -2186,27 +2182,6 @@ TEST_CASE("LpIfaceHighsSetup", "[lp_iface]") {
   LpSolveResult result;
   REQUIRE(lp.solve(LpSolveRequest(), result) == LpReturn::kOk);
   REQUIRE(result.status == LpStatus::kOptimal);
-}
-
-TEST_CASE("LpIfaceFrozenRandvecGuard", "[lp_iface]") {
-  // Low iteration counts never trip the guard.
-  HighsLpBackend calm;
-  for (int k = 0; k < 100; k++) calm.sampleNodeResolveIterations(3);
-  REQUIRE(!calm.frozenRandvecLatchedOff());
-  // A high mean trips it at the 16th sample, not before.
-  HighsLpBackend be;
-  for (int k = 0; k < 15; k++) be.sampleNodeResolveIterations(1000);
-  REQUIRE(!be.frozenRandvecLatchedOff());
-  be.sampleNodeResolveIterations(1000);
-  REQUIRE(be.frozenRandvecLatchedOff());
-  // A clone starts with a fresh guard and a fresh latch.
-  std::unique_ptr<LpSolverInterface> copy = be.clone();
-  REQUIRE(!HighsLpBackend::from(copy.get())->frozenRandvecLatchedOff());
-  // Once freezing is off on a solver, its samples are ignored.
-  HighsLpBackend off;
-  off.disableFrozenRandvec();
-  for (int k = 0; k < 40; k++) off.sampleNodeResolveIterations(1000);
-  REQUIRE(off.frozenRandvecLatchedOff());
 }
 
 TEST_CASE("LpIfaceSettingsParallel", "[lp_iface]") {
@@ -2370,8 +2345,6 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
   // Before: the raw recipe.
   RawHighs raw;
   raw.setOptionValue("presolve", kHighsOffString);
-  raw.setOptionValue("simplex_carry_densities", true);
-  raw.setOptionValue("simplex_carry_dse_weights", true);
   raw.setOptionValue("simplex_iteration_limit", HighsInt{10000});
   double stop = 1e300;
   {
@@ -2398,10 +2371,6 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
   REQUIRE(be->configure(settings) == LpReturn::kOk);
   HighsLpBackend* hb = HighsLpBackend::from(be.get());
   REQUIRE(hb != nullptr);
-  REQUIRE(hb->setHighsOptionValue("simplex_carry_densities", true) ==
-          HighsStatus::kOk);
-  REQUIRE(hb->setHighsOptionValue("simplex_carry_dse_weights", true) ==
-          HighsStatus::kOk);
   REQUIRE(be->loadModel(toModel(lp)) == LpReturn::kOk);
 
   auto request = [&](LpStart start) {
@@ -2763,9 +2732,6 @@ TEST_CASE("LpIfaceDualVertexPattern", "[lp_iface]") {
     // Before: hgs_aux_lp's preamble plus the walk's scale strategy.
     RawHighs raw;
     raw.setOptionValue("presolve", kHighsOffString);
-    raw.setOptionValue("simplex_carry_densities", true);
-    raw.setOptionValue("simplex_carry_dse_weights", true);
-    raw.setOptionValue("simplex_freeze_random_vectors", true);
     raw.setOptionValue("simplex_scale_strategy", HighsInt{0});
     REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
 
@@ -2778,12 +2744,6 @@ TEST_CASE("LpIfaceDualVertexPattern", "[lp_iface]") {
     REQUIRE(be->configure(settings) == LpReturn::kOk);
     HighsLpBackend* hb = HighsLpBackend::from(be.get());
     REQUIRE(hb != nullptr);
-    REQUIRE(hb->setHighsOptionValue("simplex_carry_densities", true) ==
-            HighsStatus::kOk);
-    REQUIRE(hb->setHighsOptionValue("simplex_carry_dse_weights", true) ==
-            HighsStatus::kOk);
-    REQUIRE(hb->setHighsOptionValue("simplex_freeze_random_vectors", true) ==
-            HighsStatus::kOk);
     REQUIRE(hb->setHighsOptionValue("simplex_scale_strategy", HighsInt{0}) ==
             HighsStatus::kOk);
     REQUIRE(HighsLpBackend::loadHighsLpInto(*be, lp) == LpReturn::kOk);

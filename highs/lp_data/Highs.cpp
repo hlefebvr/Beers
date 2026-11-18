@@ -12,7 +12,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <chrono>
 #include <csignal>
 #include <functional>
 #include <iostream>
@@ -34,11 +33,9 @@
 #include "presolve/ICrashX.h"
 #include "qpsolver/a_quass.hpp"
 #include "qpsolver/runtime.hpp"
-#include "simplex/HApp.h"
 #include "simplex/HSimplex.h"
 #include "simplex/HSimplexDebug.h"
 #include "util/HighsMatrixPic.h"
-#include "util/HighsNodeProfile.h"
 #include "util/HighsSort.h"
 
 #define STRINGFY(s) STRINGFY0(s)
@@ -67,13 +64,11 @@ HighsStatus Highs::clear() {
 HighsStatus Highs::clearModel() {
   model_.clear();
   multi_linear_objective_.clear();
-  checked_matrix_large_value_ = -1;
   saved_objective_and_solution_.clear();
   return clearSolver();
 }
 
 HighsStatus Highs::clearSolver() {
-  if (node_lp_trace_tracking_) ++node_lp_trace_reset_revision_;
   HighsStatus return_status = HighsStatus::kOk;
   clearDerivedModelProperties();
   invalidateSolverData();
@@ -869,7 +864,6 @@ HighsStatus Highs::readBasis(const std::string& filename) {
   basis_ = read_basis;
   basis_.valid = true;
   basis_.useful = true;
-  if (node_lp_trace_tracking_) ++node_lp_trace_basis_revision_;
   // Follow implications of a new HiGHS basis
   newHighsBasis();
   // Can't use returnFromHighs since...
@@ -1121,16 +1115,11 @@ HighsStatus Highs::run() {
 
   // Determine coefficient ranges and possibly warn the user about
   // excessive values, obtaining suggested values for user_objective_scale
-  // and user_bound_scale.  The scan is O(nnz + num_col + num_row) and
-  // only produces log output here (the suggested scale values are not
-  // consumed at this call site), so skip it when logging is off --
-  // notably for B&B node LP re-solves, which run with output_flag off.
-  // Same for the "Coefficient ranges:" sub-table: the bilevel block already
-  // carries the four ranges on two rows.  The scan also produces the
-  // suggested user scale values, which nothing consumes at this call site.
-  if (this->options_.output_flag &&
-      (!model_.lp_.bilevel_.from_bilevel_driver() ||
-       highs::bilevel::util::hbs_verbose()))
+  // and user_bound_scale.  A bilevel model's "Coefficient ranges:"
+  // sub-table is skipped: the bilevel block already carries the four ranges
+  // on two rows.
+  if (!model_.lp_.bilevel_.from_bilevel_driver() ||
+      highs::bilevel::util::hbs_verbose())
     assessExcessiveObjectiveBoundScaling(this->options_.log_options,
                                          this->model_, user_scale_data);
 
@@ -1170,97 +1159,6 @@ HighsStatus Highs::optimizeLp() {
   assert(!this->model_.lp_.hasSemiVariables());
   assert(!this->multi_linear_objective_.size());
   return this->calledOptimizeModel();
-}
-
-bool Highs::nodeLpResolveApplicable() const {
-  // Preconditions for the node-LP fast lane (optimizeLpNodeResolve): a
-  // warm, unscaled node re-solve from a resident simplex basis, for which
-  // the calledOptimizeModel preamble is a no-op.
-  // (The leaner HBS_LEAN_RESOLVE lane on top was REMOVED 2026-08-16 after
-  // leanresolve-300 measured it as a wash -- it only skipped provably
-  // no-op wrapper work; see docs/node_lp_fast_lanes.md.)
-  // The basis-size checks guard the exactResizeModel skip: a row/column added
-  // without basis_ being extended defers to the full path.
-  // (warm-signal + scaling rationale: docs/node_lp_fast_lanes.md)
-  return basis_.valid && basis_.useful && !model_.lp_.is_scaled_ &&
-         !model_.lp_.has_infinite_cost_ && options_.use_warm_start &&
-         (options_.solver == kSimplexString ||
-          options_.solver == kHighsChooseString) &&
-         model_.lp_.num_col_ > 0 && model_.lp_.a_matrix_.isColwise() &&
-         !model_.isQp() && !model_.lp_.hasSemiVariables() &&
-         basis_.col_status.size() == static_cast<size_t>(model_.lp_.num_col_) &&
-         basis_.row_status.size() == static_cast<size_t>(model_.lp_.num_row_);
-}
-
-HighsStatus Highs::optimizeLpNodeResolve() {
-  // Fast lane for a warm, unscaled node re-solve from a resident simplex
-  // basis.  Preconditions guarantee the calledOptimizeModel preamble is a
-  // no-op for this case; if any is unmet, defer to the full path.
-  const bool can_fast = nodeLpResolveApplicable();
-  static const bool _wfprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
-  if (_wfprof) {
-    if (can_fast)
-      ++nodeProfile().node_resolve_taken;
-    else
-      ++nodeProfile().node_resolve_fallback;
-  }
-  if (!can_fast) return this->calledOptimizeModel();
-
-  // All preamble steps (handleInfCost, exactResizeModel, completeSolution...,
-  // infeasibleBoundsOk, large-value scan, presolve/basis decision) are no-ops
-  // here; retain only the per-call bookkeeping that returnFromOptimizeModel
-  // and the KKT check depend on.  (why: docs/node_lp_fast_lanes.md)
-  called_return_from_optimize_model = false;
-  model_status_ = HighsModelStatus::kNotset;
-  invalidateInfo();
-  invalidateRunData();
-  zeroIterationCounts();
-  timer_.start();
-  const double _t0 = _wfprof ? std::chrono::duration<double>(
-                                   std::chrono::steady_clock::now()
-                                       .time_since_epoch())
-                                   .count()
-                             : 0.0;
-  HighsStatus call_status =
-      callSolveLp(model_.lp_, "Solving LP without presolve (node resolve)");
-  HighsStatus return_status = interpretCallStatus(
-      options_.log_options, call_status, HighsStatus::kOk, "callSolveLp");
-  // The full path marks the HiGHS info valid once the INCUMBENT LP has been
-  // solved (calledOptimizeModel, "Unless the model status was determined
-  // using the strictly reduced LP...").  The fast lane solves the incumbent
-  // LP directly -- there is no reduced LP here, so that condition always
-  // holds -- but it skipped the flag, leaving info_.valid false under a model
-  // status that promises valid info: returnFromOptimizeModel then aborted on
-  // `assert(have_info == true)` at the first node re-solve, and in Release
-  // (assert compiled out) the object was left advertising invalid info.
-  //
-  // The flag is all that was missing.  solveLp has already filled the info
-  // this path's consumers read -- objective_function_value plus the
-  // num/max/sum primal and dual infeasibilities (HighsSolve.cpp, the
-  // per-column loop ending at `highs_info.objective_function_value =
-  // objective`), and max_dual_infeasibility is the only one the MIP reads off
-  // the node LP (HighsLpRelaxation.cpp:527, 748, 797).  The full path's
-  // companion callLpKktCheck only RE-DERIVES those from the solution and adds
-  // the relative, residual, semi-variable and complementarity measures, none
-  // of which is consumed here -- so running it would be an O(n+m) recompute
-  // per node LP on the very path this lane exists to keep cheap.  Skipped
-  // deliberately; the fields it alone would set keep the explicit
-  // kHighsIllegal* "not known" sentinels that HighsInfo::invalidateKkt left.
-  if (return_status != HighsStatus::kError) info_.valid = true;
-  const double _t1 = _wfprof ? std::chrono::duration<double>(
-                                   std::chrono::steady_clock::now()
-                                       .time_since_epoch())
-                                   .count()
-                             : 0.0;
-  HighsStatus rc = returnFromOptimizeModel(return_status, /*undo_mods=*/false);
-  if (_wfprof) {
-    const double _t2 = std::chrono::duration<double>(
-                           std::chrono::steady_clock::now().time_since_epoch())
-                           .count();
-    nodeProfile().node_resolve_callsolve_time += _t1 - _t0;
-    nodeProfile().node_resolve_return_time += _t2 - _t1;
-  }
-  return rc;
 }
 
 HighsStatus Highs::optimizeModel() {
@@ -1410,19 +1308,13 @@ HighsStatus Highs::calledOptimizeModel() {
   }
   // Ensure that the LP (and any simplex LP) has the matrix column-wise
   model_.lp_.ensureColwise();
-  // Ensure that the matrix has no large values.  The scan is O(nnz)
-  // and depends only on the matrix values and the threshold, so its
-  // outcome is cached until a matrix-modifying interface method
-  // resets the cache.
-  if (checked_matrix_large_value_ != options_.large_matrix_value) {
-    if (model_.lp_.a_matrix_.hasLargeValue(options_.large_matrix_value)) {
-      highsLogUser(options_.log_options, HighsLogType::kError,
-                   "Cannot solve a model with a |value| exceeding %g in "
-                   "constraint matrix\n",
-                   options_.large_matrix_value);
-      return returnFromOptimizeModel(HighsStatus::kError, undo_mods);
-    }
-    checked_matrix_large_value_ = options_.large_matrix_value;
+  // Ensure that the matrix has no large values
+  if (model_.lp_.a_matrix_.hasLargeValue(options_.large_matrix_value)) {
+    highsLogUser(options_.log_options, HighsLogType::kError,
+                 "Cannot solve a model with a |value| exceeding %g in "
+                 "constraint matrix\n",
+                 options_.large_matrix_value);
+    return returnFromOptimizeModel(HighsStatus::kError, undo_mods);
   }
   if (options_.highs_debug_level > min_highs_debug_level) {
     // Shouldn't have to check validity of the LP since this is done when it is
@@ -2922,7 +2814,6 @@ HighsStatus Highs::setBasis(const HighsBasis& basis,
         (int)basis_.debug_update_count, basis_.debug_origin_name.c_str());
   }
 
-  if (node_lp_trace_tracking_) ++node_lp_trace_basis_revision_;
   // Follow implications of a new HiGHS basis
   newHighsBasis();
   // Can't use returnFromHighs since...
@@ -2935,7 +2826,6 @@ HighsStatus Highs::setBasis() {
   // Don't set to logical basis since that causes presolve to be
   // skipped
   this->invalidateBasis();
-  if (node_lp_trace_tracking_) ++node_lp_trace_basis_revision_;
   // Follow implications of a new HiGHS basis
   newHighsBasis();
   // Can't use returnFromHighs since...
@@ -2962,7 +2852,6 @@ HighsStatus Highs::getIterate() {
   }
   HighsStatus call_status = ekk_instance_.getIterate();
   if (call_status != HighsStatus::kOk) return call_status;
-  if (node_lp_trace_tracking_) ++node_lp_trace_reset_revision_;
   // Get the corresponding HiGHS basis
   basis_ = ekk_instance_.getHighsBasis(model_.lp_);
   // Clear everything else

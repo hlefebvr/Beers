@@ -301,8 +301,6 @@ bool buildArm(ArmLp& arm, const Model& model, bool pin) {
   settings.iteration_limit = model.iterlimit < 0 ? kLpCountInf : LpCount(model.iterlimit);
   if (arm.lp->configure(settings) == LpReturn::kError) return false;
   HighsLpBackend* h = HighsLpBackend::from(arm.lp.get());
-  h->setHighsOptionValue("simplex_carry_densities", true);
-  h->setHighsOptionValue("simplex_carry_dse_weights", true);
   // Before the load (the backend's configuration) and after it (the lane
   // is dropped and re-armed by a model load).
   PinlpBackend* engine = PinlpBackend::from(arm.lp.get());

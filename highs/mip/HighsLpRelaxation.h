@@ -22,7 +22,6 @@
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsMipSolver.h"
 
-class HighsNodeLpTrace;
 class HighsDomain;
 class HighsLpBackend;
 struct HighsCutSet;
@@ -154,8 +153,6 @@ class HighsLpRelaxation {
   // itself and replaces the warm basis wholesale; "no valid bound" is the
   // correct probe semantics for a limit-out.
   bool allow_recovery_resolve_ = true;
-  std::unique_ptr<HighsNodeLpTrace> node_lp_trace_;
-  bool node_lp_trace_attempted_ = false;
   bool tree_lp_trace_context_ = false;
   bool pin_sepa_context_ = false;  // follow-up: node separation / aging re-solves
   // Solves of this LP since its last loadModel (the probe route starts
@@ -214,8 +211,8 @@ class HighsLpRelaxation {
   }
   void probeGuardRecord(bool engine, bool capped, double secs,
                         int64_t iters, double work);
-  // lpsolver->solve, recorded by HBS_NODE_LP_TRACE when a trace is open
-  // (HighsLpBackend::setNodeLpTrace arms it for this one call).
+  // lpsolver->solve (the node-LP trace that could record it was a
+  // tuned-HiGHS instrument, removed on the untuned arm).
   LpReturn solveTraced(const LpSolveRequest& request, LpSolveResult& result);
 
   bool node_resolve_active_ = false;  // true only inside resolveLp's run() call
@@ -272,10 +269,6 @@ class HighsLpRelaxation {
   // default 10000): a probe pass on an LP with at least that many nonzeros
   // and rows runs natively (probePass drops the copy's probe context).
   bool pinProbeSizeNative() const;
-  // diagnostic (HBS_NODE_LP_TRACE_PROBE=<path>): record this probe LP
-  // copy's solves as a node-LP trace (resident_auxiliary records), same
-  // restrictions as HBS_NODE_LP_TRACE.  Off unless the variable is set.
-  void openProbeTrace(const char* path);
   // Every forced side starts from the engine checkpoint of the pass base
   // (taken by pinProbeCheckpoint after the warm solve, seeding the engine
   // from that native optimum if none is loaded); pinProbeRestore reinstalls

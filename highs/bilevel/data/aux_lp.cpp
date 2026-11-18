@@ -65,18 +65,12 @@ make_aux_lp(LpBackendKind backend, const LpSettings& settings)
       if (!lp) return lp;
       if (HighsLpBackend* backend = HighsLpBackend::from(lp.get()))
         {
-          // hgs_init's opt-ins, written on every Highs the bilevel layer
-          // builds: console logging follows output_flag, and the three
-          // cross-solve carries (densities, DSE weights in the basis, frozen
-          // tie-break vectors) suit one object re-solved many times.
-          // Its effort() counts the scans, presolve and postsolve too, so
-          // the work budgets every auxiliary LP is clamped by see them.
+          // Console logging follows output_flag.  Its effort() counts the
+          // scans, presolve and postsolve too, so the work budgets every
+          // auxiliary LP is clamped by see them.
           backend->setAuxiliaryWork(true);
           backend->setHighsOptionValue("log_to_console",
                                        settings.output == LpToggle::kOn);
-          backend->setHighsOptionValue("simplex_carry_densities", true);
-          backend->setHighsOptionValue("simplex_carry_dse_weights", true);
-          backend->setHighsOptionValue("simplex_freeze_random_vectors", true);
         }
       if (lp->configure(settings) == LpReturn::kError) lp.reset();
       return lp;

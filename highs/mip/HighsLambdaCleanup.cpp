@@ -804,12 +804,6 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
     // Fresh Highs instances need the profiling pointer re-attached (solveLp
     // dereferences it unconditionally; see complementarityProbeSeedLp).
     highs_lp->setProfiling(mipdata.mipsolver.profiling_);
-    // Repeated warm re-solves of ONE LP with only cost/bound changes: the
-    // same pattern as the node LP, so carry the density estimates rather
-    // than re-learning them from zero on each call (see
-    // HEkk::initialiseControl).  Performance only.
-    highs_lp->setHighsOptionValue("simplex_carry_densities", true);
-    highs_lp->setHighsOptionValue("simplex_carry_dse_weights", true);
   }
 
   const HighsLp& full = *mipdata.mipsolver.model_;

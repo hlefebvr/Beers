@@ -461,15 +461,6 @@ class HighsLp {
   HighsScale scale_;
   bool is_scaled_;
   bool is_moved_;
-  // Cache of a_matrix_.value_ in the opposite scale space (scaled if
-  // !is_scaled_, unscaled if is_scaled_), so that repeated
-  // applyScale/unapplyScale round-trips -- one per warm re-solve --
-  // swap the arrays in O(1) instead of multiplying O(nnz) values.
-  // Valid only while the matrix values and scale factors are
-  // unchanged: reset by clear(), clearScale()/scaleLp, and the
-  // matrix-modifying Highs interface methods.
-  std::vector<double> scale_space_value_cache_;
-  bool scale_space_value_cache_valid_ = false;
   HighsInt cost_row_location_;
   bool has_infinite_cost_;
   HighsLpMods mods_;

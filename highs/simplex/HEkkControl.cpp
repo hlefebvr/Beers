@@ -19,38 +19,19 @@ void HEkk::initialiseControl() {
   info_.dual_steepest_edge_weight_log_error_threshold =
       options_->dual_steepest_edge_weight_log_error_threshold;
   info_.control_iteration_count0 = iteration_count_;
-  // Initialise the densities.  Under `simplex_carry_densities` this happens
-  // only once per HEkk life instead of once per solve: the densities estimate
-  // the factor/matrix sparsity, which bound changes don't alter, and they
-  // steer the hyper-sparse vs dense FTRAN/BTRAN/PRICE choices.  Resetting
-  // them to zero on every solve sends the first iterations of each warm B&B
-  // node re-solve down the hyper-sparse paths regardless of the data -- and at
-  // ~20 iterations per node solve the running averages never converge, so a
-  // MIP on a dense LP pays the sparse-path overhead on almost every iteration.
-  //
-  // OPT-IN, like `simplex_freeze_random_vectors` and for the same reason: it
-  // is a behaviour change on ANY re-solve of one Highs object, not just a warm
-  // node re-solve.  Left ungated, a user's second `run()` picked different
-  // kernels than the first for reasons invisible in their model.  Default OFF
-  // (= re-initialise per solve, upstream behaviour); the MIP node LP turns it
-  // on for itself in HighsLpRelaxation, which is the pattern it was measured
-  // on.  (Structural LP changes clear the flag anyway -- clearEkkDataInfo /
-  // clearEkkControlInfo -- so this only ever spans same-structure re-solves.)
-  if (!options_->simplex_carry_densities || !info_.densities_initialised) {
-    info_.col_aq_density = 0;
-    info_.row_ep_density = 0;
-    info_.row_ap_density = 0;
-    info_.row_DSE_density = 0;
-    info_.col_steepest_edge_density = 0;
-    info_.col_basic_feasibility_change_density = 0;
-    info_.row_basic_feasibility_change_density = 0;
-    info_.col_BFRT_density = 0;
-    info_.primal_col_density = 0;
-    // Set the row_dual_density to 1 since it's assumed all costs are at
-    // least perturbed from zero, if not initially nonzero
-    info_.dual_col_density = 1;
-    info_.densities_initialised = true;
-  }
+  // Initialise the densities
+  info_.col_aq_density = 0;
+  info_.row_ep_density = 0;
+  info_.row_ap_density = 0;
+  info_.row_DSE_density = 0;
+  info_.col_steepest_edge_density = 0;
+  info_.col_basic_feasibility_change_density = 0;
+  info_.row_basic_feasibility_change_density = 0;
+  info_.col_BFRT_density = 0;
+  info_.primal_col_density = 0;
+  // Set the row_dual_density to 1 since it's assumed all costs are at
+  // least perturbed from zero, if not initially nonzero
+  info_.dual_col_density = 1;
   // Initialise the data used to determine the switch from DSE to
   // Devex
   info_.costly_DSE_frequency = 0;

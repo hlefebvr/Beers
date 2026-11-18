@@ -406,7 +406,6 @@ set(highs_sources
     mip/HighsGFkSolve.cpp
     mip/HighsImplications.cpp
     mip/HighsLpAggregator.cpp
-    util/HighsNodeLpTrace.cpp
     mip/HighsLpRelaxation.cpp
     mip/HighsMipSolver.cpp
     mip/HighsMipSolverData.cpp
@@ -745,9 +744,6 @@ set(highs_headers
     util/HighsMatrixSlice.h
     util/HighsMatrixUtils.h
     util/HighsMemoryAllocation.h
-    util/HighsNodeLpTrace.h
-    util/HighsNodeLpTiming.h
-    util/HighsNodeProfile.h
     util/HighsRandom.h
     util/HighsRbTree.h
     util/HighsSort.h
