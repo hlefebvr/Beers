@@ -758,10 +758,8 @@ void HighsSearch::currentNodeToQueue(HighsNodeQueue& nodequeue) {
                                 pseudocost);
   }
   if (!prune) {
-    std::vector<HighsInt> branchPositions;
-    auto domchgStack = localdom.getReducedDomainChangeStack(branchPositions);
-    double tmpTreeWeight = nodequeue.emplaceNode(
-        std::move(domchgStack), std::move(branchPositions),
+    double tmpTreeWeight = queueLocalNode(
+        nodequeue,
         std::max(nodestack.back().lower_bound,
                  localdom.getObjectiveLowerBound()),
         nodestack.back().estimate, getCurrentDepth());
@@ -771,6 +769,14 @@ void HighsSearch::currentNodeToQueue(HighsNodeQueue& nodequeue) {
     if (countTreeWeight) treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
   }
   nodestack.back().opensubtrees = 0;
+}
+
+double HighsSearch::queueLocalNode(HighsNodeQueue& nodequeue,
+                                   double lower_bound, double estimate,
+                                   HighsInt depth) {
+  return nodequeue.emplaceLocalNode(localdom, queuePathCache_,
+                                    queueFrozenBranchings_, lower_bound,
+                                    estimate, depth);
 }
 
 double HighsSearch::openNodesToQueue(HighsNodeQueue& nodequeue,
@@ -808,10 +814,8 @@ double HighsSearch::openNodesToQueue(HighsNodeQueue& nodequeue,
                                   mipworker.getGlobalDomain(), pseudocost);
     }
     if (!prune) {
-      std::vector<HighsInt> branchPositions;
-      auto domchgStack = localdom.getReducedDomainChangeStack(branchPositions);
-      double tmpTreeWeight = nodequeue.emplaceNode(
-          std::move(domchgStack), std::move(branchPositions),
+      double tmpTreeWeight = queueLocalNode(
+          nodequeue,
           std::max(nodestack.back().lower_bound,
                    localdom.getObjectiveLowerBound()),
           nodestack.back().estimate, getCurrentDepth());
@@ -900,6 +904,7 @@ int64_t HighsSearch::getStrongBranchingLpIterations() const {
 void HighsSearch::resetLocalDomain() {
   this->lp->resetToGlobalDomain(getDomain());
   localdom = getDomain();
+  queueFrozenBranchings_ = 0;
 
 #ifndef NDEBUG
   for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
@@ -913,6 +918,7 @@ void HighsSearch::resetLocalDomain() {
 
 void HighsSearch::installNode(HighsNodeQueue::OpenNode&& node) {
   localdom.setDomainChangeStack(node.domchgstack, node.branchings);
+  queueFrozenBranchings_ = localdom.getBranchingPositions().size();
   bool globalSymmetriesValid = true;
   if (mipsolver.mipdata_->globalOrbits) {
     // if global orbits have been computed we check whether they are still valid
@@ -2143,11 +2149,8 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
 
     if (nodeToQueue) {
       // if (!mipsolver.submip) printf("node goes to queue\n");
-      std::vector<HighsInt> branchPositions;
-      auto domchgStack = localdom.getReducedDomainChangeStack(branchPositions);
-      double tmpTreeWeight = nodequeue.emplaceNode(
-          std::move(domchgStack), std::move(branchPositions), nodelb,
-          nodestack.back().estimate, getCurrentDepth() + 1);
+      double tmpTreeWeight = queueLocalNode(
+          nodequeue, nodelb, nodestack.back().estimate, getCurrentDepth() + 1);
       if (countTreeWeight) treeweight += tmpTreeWeight;
       localdom.backtrack();
       localdom.clearChangedCols(numChangedCols);

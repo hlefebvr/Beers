@@ -1212,6 +1212,8 @@ namespace
         if (line.find("User heuristics") != std::string::npos) continue;
         if (line.rfind("RESULT", 0) == 0) continue;
         if (line.find("P-D integral") != std::string::npos) continue;
+        // the process's peak resident set varies from run to run
+        if (line.find("Peak memory") != std::string::npos) continue;
         // the report's heuristic run count includes the user rows
         if (std::regex_match(line, std::regex(R"(^  Heuristics\s+[0-9]+$)")))
           continue;

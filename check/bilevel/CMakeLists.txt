@@ -239,6 +239,21 @@ if(BUILD_BILEVEL)
   set_tests_properties(hbs_memory_limit_stop PROPERTIES
     PASS_REGULAR_EXPRESSION "Status +Memory limit reached")
 
+  # The node queue's self-check on a 1,400-node tree: every queued stack
+  # against the domain's reduction, every pop against the stack queued, and
+  # the per-column index against the open nodes' stacks (it aborts with an
+  # "HBS_NODE_STACK_CHECK:" message on a mismatch).
+  add_test(
+    NAME hbs_node_queue_self_check
+    COMMAND $<TARGET_FILE:highs-bilevel-bin>
+            -i "${HBS_INSTANCE_ROOT}/benchmark-interdiction/OR10x100-0.50_10.dat-50"
+            -r lp-lp -t 60 -j 1
+  )
+  set_tests_properties(hbs_node_queue_self_check PROPERTIES
+    ENVIRONMENT "HBS_NODE_STACK_CHECK=1"
+    PASS_REGULAR_EXPRESSION "Status +Optimal"
+    FAIL_REGULAR_EXPRESSION "HBS_NODE_STACK_CHECK:")
+
   # Every knob a preset sets has a row in solver_options.md, so a renamed or
   # deleted knob fails here instead of silently measuring the defaults.
   add_test(

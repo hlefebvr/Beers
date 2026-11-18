@@ -277,6 +277,16 @@ class HighsSearch {
 
   void currentNodeToQueue(HighsNodeQueue& nodequeue);
 
+  // Queue the node the local domain describes: the local stack goes into
+  // the queue's path tree (queuePathCache_ remembers the segments of the
+  // current stack).
+  double queueLocalNode(HighsNodeQueue& nodequeue, double lower_bound,
+                        double estimate, HighsInt depth);
+  HighsNodeQueue::PathCache queuePathCache_;
+  // branchings of the local stack this search cannot backtrack: those of the
+  // node it installed (HighsNodeQueue::emplaceLocalNode's units)
+  HighsInt queueFrozenBranchings_ = 0;
+
   void flushStatistics(HighsMipSolver& mipsolver);
 
   void installNode(HighsNodeQueue::OpenNode&& node);
