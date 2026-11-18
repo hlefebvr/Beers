@@ -9986,10 +9986,13 @@ HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
       mipsolver->mipdata_->lower_bound = 0;
     } else {
       // An LP with no columns must have no rows, unless the reduction
-      // limit has been reached. As exposed when studying 2326
+      // limit has been reached. As exposed when studying 2326. The matrix
+      // edit limit (setPresolveWorkLimit) is a second early stop that can
+      // leave rows without columns: it takes the same fallback, so the
+      // original LP is solved
       const bool num_row_ok = model->num_row_ == 0 ||
                               postsolve_stack.numReductions() >= reductionLimit;
-      assert(num_row_ok);
+      assert(num_row_ok || matrix_edits_ > matrix_edit_limit_);
       if (!num_row_ok) {
         presolve_status_ = HighsPresolveStatus::kNotPresolved;
         return HighsModelStatus::kNotset;
