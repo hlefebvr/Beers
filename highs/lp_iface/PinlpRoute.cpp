@@ -529,7 +529,8 @@ void PinlpBackend::PinRoute::chargeEffort(LpCount iterations) {
   double ticks = work.charge(ws ? ws->ds.factor().iterationWork() : work.seen);
   // Cap at kPinTickCap x the running native ticks-per-iteration mean (seed
   // and native fallback solves on this backend) once kPinTickCapMinIterations
-  // native iterations were sampled; no estimate, no cap.  No floor (R130).
+  // native iterations were sampled; no estimate, no cap.  No floor (dropped
+  // 2026-11-15).
   charge_uncapped += ticks;
   if (native_iteration_sum > 0 &&
       native_iteration_sum >= kPinTickCapMinIterations) {
@@ -537,7 +538,7 @@ void PinlpBackend::PinRoute::chargeEffort(LpCount iterations) {
         (native_tick_sum / native_iteration_sum) * double(iterations + 1);
     ticks = std::min(ticks, kPinTickCap * unit);
   }
-  // Wall calibration (kPinTickScale, R125): every tick budget sees the
+  // Wall calibration (kPinTickScale): every tick budget sees the
   // wall it was tuned for on native.
   ticks *= kPinTickScale;
   standard().addExternalEffort(ticks);

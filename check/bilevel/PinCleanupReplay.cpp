@@ -85,7 +85,7 @@ struct Call {
   std::vector<Solve> solves;
   bool probe = false;
   int result = 0;
-  long long nodeIters = -1;  // N record (R31): node LP iterations, -1 unknown
+  long long nodeIters = -1;  // N record: node LP iterations, -1 unknown
   long long weighted = -1;   // N record: cleanup columns with w != 0
   int qChanged = -1;         // Q record: cleaned duals changed the pick
   long long qCand = -1;      // Q record: branching candidates
@@ -269,7 +269,7 @@ struct CallOut {
   double massAll = 0;             // --cand: sum |x_j| over all columns
   double massFree = 0;            // --cand: sum |x_j| over free columns
   int nzFree = 0, nzBounded = 0;  // --cand: nonzero free / bounded columns
-  // R31: engine counters of this call (pin arm): dual-loop iterations,
+  // Engine counters of this call (pin arm): dual-loop iterations,
   // primal phase-2 iterations, primal entries, cost-edit solve, lane
   // fallback (native) iterations
   long long dualIt = 0, primIt = 0, nativeIt = 0;
@@ -477,7 +477,7 @@ void runCall(ArmLp& arm, const Call& c, CallOut& out, bool measureOnly) {
     auto it = arm.bases.find(c.parent);
     if (it != arm.bases.end()) lp.setBasis(it->second);
   }
-  // R31 per-call engine counters (pin arm)
+  // Per-call engine counters (pin arm)
   const pinlp::DualSimplex* eng = nullptr;
   if (const PinlpBackend* h = PinlpBackend::from(arm.lp.get())) eng = h->pinCleanupEngine();
   long long c0It = 0, c0Prim = 0, c0Entry = 0, c0Cost = 0, l0It = 0;
@@ -711,7 +711,7 @@ double median(std::vector<double> v) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  // Kernel cycle counters on for the reports (R4: off by default in the
+  // Kernel cycle counters on for the reports (off by default in the
   // solver); HBS_PIN_TIMERS=0 measures without them.
   {
     const char* e = std::getenv("HBS_PIN_TIMERS");
@@ -893,7 +893,7 @@ int main(int argc, char** argv) {
   }
   if (!candPath.empty()) {
     // --cand: one line per (call, arm, candidate): raw primal/dual and the
-    // arm's cleaned value (R13 vertex study).
+    // arm's cleaned value (the 2026-10-20 air04 / ic97 node-count study).
     FILE* f = std::fopen(candPath.c_str(), "w");
     if (f) {
       std::fprintf(f, "call\tid\tdepth\tarm\tresult\tmass_all\tpick\tpair\tprimal\traw_dual\tcleaned\tmass_free\tnz_free\tnz_bounded\n");

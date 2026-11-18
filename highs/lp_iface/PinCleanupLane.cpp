@@ -85,12 +85,12 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
     ds->tolerances().primal = options.primal_feasibility_tolerance;
     ds->tolerances().dual = options.dual_feasibility_tolerance;
     // The lane keeps the certified infeasibility rule (the node LPs use the
-    // native solver's absolute rule, R127): an Infeasible answer here is
+    // native solver's absolute rule): an Infeasible answer here is
     // not a node-LP status but a subtree prune (kInfeasiblePrune, on the
     // feastol-widened rows of the correctness contract), so it must survive
-    // the tolP relaxation; and the lane's unproven declines are rare (R127
-    // panel: 8 / 19 per 5 enigma-0.9 runs, none elsewhere), so the certified
-    // rule costs nothing.
+    // the tolP relaxation; and the lane's unproven declines are rare
+    // (2026-11-15 panel: 8 / 19 per 5 enigma-0.9 runs, none elsewhere), so
+    // the certified rule costs nothing.
     ds->config().certifiedInfeasible = true;
     // A zero-cost perturbation would act on the unweighted lambdas, i.e.
     // change which point of the optimal face is returned.
@@ -240,7 +240,7 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
   clearEditLog();
   // Charge the engine's work to the deterministic effort clock, unscaled:
   // the lane's charge already runs at native's ticks per wall second on
-  // the median cleanup tree (kPinTickScale, PinEditLog.h; R125).
+  // the median cleanup tree (kPinTickScale, PinEditLog.h).
   const double ticks = work_.charge(ds.factor().iterationWork());
   effort += ticks;
   stats_.ticks += ticks;

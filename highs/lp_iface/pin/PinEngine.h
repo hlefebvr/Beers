@@ -175,7 +175,7 @@ struct PinWorkspace {
   // Only buffers whose capacity is the live column or row count are
   // pooled (exportFits): after a row event the row-sized ones of the
   // earlier row set never match again, and kept in the pool they turned
-  // away every later buffer (R131).
+  // away every later buffer (2026-11-15).
   static constexpr size_t kExportPool = 32;
   std::vector<std::vector<double>> exportPool;
   bool exportFits(size_t capacity) const;

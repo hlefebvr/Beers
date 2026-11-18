@@ -88,7 +88,7 @@ struct PinNodeStats {
   int64_t unproven_native[kLpStatusCount] = {};
   int64_t unproven_probe = 0;
   // Infeasible claims by the absolute rule whose ray fails the
-  // tolP-relaxed Farkas test (declined before R127), and failing rays the
+  // tolP-relaxed Farkas test (declined before 2026-11-15), and failing rays the
   // absolute rule refused as well (engine counters, all workspaces).
   int64_t strict_failed = 0, absolute_refused = 0;
   int64_t refactors = 0, bound_flips = 0, shifts = 0;
@@ -293,7 +293,7 @@ class PinlpBackend::PinRoute {
   // iteration observed on this backend, once kPinTickCapMinIterations
   // native iterations were seen; the result is scaled by kPinTickScale
   // (PinEditLog.h, all three) so that a charged tick costs about the wall
-  // of a native tick (R125, R130).
+  // of a native tick (2026-11-15).
   double native_tick_sum = 0, native_iteration_sum = 0;
   double charge_uncapped = 0;  // diagnostics
   WorkMeter work;

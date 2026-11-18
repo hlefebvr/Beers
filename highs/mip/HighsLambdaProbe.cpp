@@ -46,7 +46,7 @@ struct LambdaProbeStats {
   // backend answered with (0 native, 1 node-LP engine, 2 native after an
   // engine decline): first solves, re-solves after a pin round, charged
   // ticks and wall; with deep_work / scan_work it gives the gates'
-  // work-per-tick calibration of a run (R117)
+  // work-per-tick calibration of a run
   std::atomic<int64_t> lp_calls[3] = {{0}, {0}, {0}},
                        lp_resolves[3] = {{0}, {0}, {0}},
                        lp_nanos[3] = {{0}, {0}, {0}};

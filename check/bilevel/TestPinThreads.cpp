@@ -11,7 +11,7 @@
 // identical to its serial reference.  Built with -fsanitize=thread it is the
 // race detector for pin/.
 //
-// R97: a second workload releases the factor and exports of random snapshots
+// A second workload releases the factor and exports of random snapshots
 // (PinEngine::releaseForStart, the adapter's lean kept starts); its solves
 // must reach the plain workload's status and objective at every step whose
 // solve ran without an iteration limit, and its concurrent traces must also
@@ -234,7 +234,7 @@ int main(int argc, char** argv) {
       }
     }
   }
-  // R97: released starts reach the same solves.
+  // Released starts reach the same solves.
   for (size_t k = 0; k < models.size(); ++k) {
     std::vector<StepResult> plain, lean;
     WorkloadStats ls;

@@ -917,7 +917,7 @@ class DualSimplex {
   };
   // The steps are inlined into iterate() (PIN_LOOP_STEP): as separate
   // functions each iteration passed its state through IterLoop / Pivot in
-  // memory, +0.6-0.9 % of a run on ic97 / sento1 (R110).  Defined, and
+  // memory, +0.6-0.9 % of a run on ic97 / sento1 (2026-11-13).  Defined, and
   // called only, in DualSimplex.cpp.
   PIN_LOOP_STEP void iterateEntry();
   PIN_LOOP_STEP LoopStep passChecks(IterLoop& L);

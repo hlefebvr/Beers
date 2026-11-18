@@ -448,7 +448,7 @@ void sparseScenarios() {
 
 // Random bounded LPs with many pin/release/restore steps: every engine
 // answer (Optimal, Cutoff, Infeasible) is checked against native.
-// R127 absolute infeasibility rule at the adapter: a node LP infeasible by
+// The absolute infeasibility rule at the adapter: a node LP infeasible by
 // more than tolP on one row but feasible once every bound is loosened by
 // tolP (enigma's shape: the ray (1, -1e6) charges 1e6 tolP = 0.1 against a
 // violation of 1e-2) is answered Infeasible by the engine, not declined,
@@ -709,7 +709,7 @@ void sparseCachePlunge() {
   check(s.hit_tag==tag+1,"plunge start protected");
 }
 
-// R88 parent start (PinlpBackend::PinRoute::parentStart), forced: the node is
+// Parent start (PinlpBackend::PinRoute::parentStart), forced: the node is
 // solved from a restored checkpoint (child A, x0 fixed at 0 with reduced
 // cost -1) at bounds where x0 is free above 0, so A's start leaves a
 // wrong-signed unfix of 1e7 tolD; the search named the root state
@@ -757,10 +757,10 @@ void parentStartWrongSign() {
         "parent start: same status and objective as the no-parent-start run");
 }
 
-// R114 kept budget (PinStartStore::keptBudget): 32 MiB before the first
-// parent trigger, doubled each time the trigger count doubles, capped at
-// 512 MiB until a live kept state has been evicted (R124) and at 1024 MiB
-// (R123) after it, from the sixteenth trigger on.
+// Kept budget (PinStartStore::keptBudget): 32 MiB before the first parent
+// trigger, doubled each time the trigger count doubles, capped at 512 MiB
+// until a live kept state has been evicted and at 1024 MiB after it, from
+// the sixteenth trigger on.
 void keptBudgetGrowth() {
   const size_t mib=size_t(1)<<20;
   const int64_t triggers[]={0,1,2,3,4,7,8,15,16,31,1000000};
@@ -776,7 +776,7 @@ void keptBudgetGrowth() {
   }
 }
 
-// R135 incremental kept-state tally (PinStartStore, Seal): a random tree
+// Incremental kept-state tally (PinStartStore, Seal): a random tree
 // search on one workspace keeps, names, takes up and drops states while
 // the store recounts on its own schedule; every few steps checkTally()
 // recounts and compares the incremental figures with a full walk of the
@@ -1048,7 +1048,7 @@ void denseSequence(int rows,int repetitions,bool benchmark) {
 // l1 + l2 - l3 = 1, l2 - l4 = 0 (feastol-widened, as the cleanup builds
 // them), l >= 0, l3 <= 5.  The start basis (l2, l4 basic) is min-gap optimal
 // at the lambda-heavy vertex (0, 1, 0, 1) of the face l1 + l2 = 1, l3 = 0;
-// the lane answers it and keeps that vertex (the R6 minimum-mass second
+// the lane answers it and keeps that vertex (the minimum-mass second
 // stage that moved it to (1, 0, 0, 0) is in Removed options).
 void cleanupStartVertex() {
   PinKernel b;
@@ -1159,7 +1159,7 @@ void neutralRoutes() {
 }
 
 int main(int argc,char** argv) {
-  // Kernel cycle counters on for the reports (R4: off by default in the
+  // Kernel cycle counters on for the reports (off by default in the
   // solver); HBS_PIN_TIMERS=0 measures without them.
   {
     const char* e = std::getenv("HBS_PIN_TIMERS");

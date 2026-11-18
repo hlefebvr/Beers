@@ -220,7 +220,7 @@ Kkt kktCheck(const LpModel& md, const std::vector<double>& cl, const std::vector
 // Rigorous Farkas certificate check in original units, independent of the
 // engine's code path: w = exported ray proves min_x w^T A x > max_s w^T s
 // over the boxes RELAXED by tolP = 1e-7 (C5, the engine's only Farkas
-// rule since R94; w_i > 0 pairs with ru).  z = w^T A in
+// rule since 2026-11-10; w_i > 0 pairs with ru).  z = w^T A in
 // long double; an entry on an infinite side is tolerated only below
 // 2 (nnz_j + 1) 2^-53 sum_i |w_i a_ij| (the agreed rounding bound, no
 // relative skip); the rounding of the sums is charged to the margin.
@@ -262,7 +262,7 @@ int exactDotSign(const std::vector<std::pair<double, double>>& prods) {
   return 2;
 }
 
-// Unbounded certificate (R14), checked exactly on the original data: the
+// Unbounded certificate, checked exactly on the original data: the
 // exported point is feasible within 1e-7 (KKT primal part), the exported
 // ray r moves every structural towards an infinite bound, every row
 // activity (A r)_i towards an infinite row bound, and c^T r < 0.
@@ -694,7 +694,7 @@ void testPhase1Release() {
   }
 }
 
-// R2 free-column rule (perturbFreeAbort 0, 4, 5): the entry perturbation of the basic zero-cost
+// Free-column rule (perturbFreeAbort 0, 4, 5): the entry perturbation of the basic zero-cost
 // column x1 moves y_0 and turns the nonbasic free column x0 dual
 // infeasible; with the knob the perturbation is dropped for the solve (the
 // reference solver's found-free -> phase-1-unbounded -> cleanup outcome),
@@ -794,8 +794,8 @@ void testRatioGroup() {
 
 // Proposed test 2 (tolerance edges): min x1 + x2, a x1 + a x2 >= 2 a cu +
 // delta, x in [0, cu], at coefficient scale a in {1, 1e6, 1e-6}.  The
-// infeasibility rule is the native solver's absolute one (R127): a claim
-// needs a leaving variable violated by more than tolP = 1e-7 with no
+// infeasibility rule is the native solver's absolute one (since 2026-11-15):
+// a claim needs a leaving variable violated by more than tolP = 1e-7 with no
 // ratio-test candidate, and a ray whose gap exceeds tolP, both in the
 // variable's original units and in the engine's scaled units (rows and
 // columns equilibrated, as the native solver applies its tolerance).  So
@@ -846,9 +846,10 @@ void testToleranceEdges() {
   std::cout << "tolerance-edges: runs=" << runs << " infeasible claims=" << claimed << '\n';
 }
 
-// R94 / R127 rule contract.  The LPs are infeasible in exact arithmetic;
-// with every bound loosened by tolP = 1e-7 some of them become feasible,
-// so their rays fail the tolP-relaxed (certified) Farkas test.
+// Strict Farkas and absolute infeasibility rule contract.  The LPs are
+// infeasible in exact arithmetic; with every bound loosened by tolP = 1e-7
+// some of them become feasible, so their rays fail the tolP-relaxed
+// (certified) Farkas test.
 //  - one-row: sum_{j<k} x_j >= k, x_j in [0, 1 - eps]: the vertex with
 //    every x_j at its upper bound violates the row by k eps (5e-7 at
 //    k = 50, eps = 1e-8: above tolP, so the row is chosen and the ratio
@@ -1226,7 +1227,7 @@ void checkResult(const std::string& tag, const LpModel& md, const DualSimplex& d
     }
     case PinStatus::kUnbounded: {
       ++st.unbounded;
-      // R14: the claim is certified exactly (unboundedCheck); native's
+      // The claim is certified exactly (unboundedCheck); native's
       // Optimal / Unknown on such an LP is its dual-tolerance artefact (e.g.
       // a ray improving by 4e-8 per unit of its largest component), counted
       // as nativeContradicted.
@@ -1453,7 +1454,7 @@ void testRandomSeed(uint32_t seed, int trials, RandomStats& st) {
 // checked independently against the true bounds.
 void testPhase1Restores() {
   std::uniform_real_distribution<double> U(0, 1);
-  // Modes 4 / 5 (R21): the auxiliary phase 1 with every free column boxed
+  // Modes 4 / 5: the auxiliary phase 1 with every free column boxed
   // (4: mode 2 + phase1FreeBox on every LP; 5: the large-LP rule forced on
   // every LP: mode 3 with phase1LargeRows = 1 and phase1FreeBox = 2), on
   // LPs with free columns.
@@ -1631,7 +1632,7 @@ void testSeedAndExchange() {
   std::cout << "seed/exchange: exchange restores " << exchanged << '\n';
 }
 
-// R5: PRICE in the column regime (rho >= 10% dense) taken row-wise over the
+// PRICE in the column regime (rho >= 10% dense) taken row-wise over the
 // ascending rho rows must give bitwise the column pass's alphaRow, hence
 // identical pivots: two engines, row pass forced vs off, run the same cold
 // solve and warm edit rounds (incl. fixings, whose columns may still sit in
@@ -1689,7 +1690,7 @@ void testPriceRowsBitwise() {
   std::cout << "price-rows: lps=" << compared << " rowPasses=" << rowPasses << '\n';
 }
 
-// R63: the column-dual export sums the fixed columns row-wise over the rows
+// The column-dual export sums the fixed columns row-wise over the rows
 // with y_i != 0 (forced here: fixedRowwiseShare = 0) and the dual exports
 // multiply by the exact inverse scales.  Every entry must equal the
 // column-wise sum c_j - sum_e y_{r_e} a_e divided by the scale, bit for bit;
@@ -1770,7 +1771,7 @@ void testExportRowwiseBitwise() {
             << " fixedEntries=" << fixedEntries << " negZeroFixed=" << negZeroFixed << '\n';
 }
 
-// R16: the tie-ladder gate (tiePerturbedMinInfeas).  Engine a gates every
+// The tie-ladder gate (tiePerturbedMinInfeas).  Engine a gates every
 // entry-perturbed solve (threshold 1), engine b never (0, the old ladder);
 // same LPs, same edits.  The gate must fire on a and never on b, and the
 // two must agree on every outcome (status; objectives when both Optimal).
@@ -1825,7 +1826,7 @@ void testTieLadderGate() {
             << '\n';
 }
 
-// R19: the pinned-step ladder gate (tiePinnedGate) with the sparse-column
+// The pinned-step ladder gate (tiePinnedGate) with the sparse-column
 // tie-break (tieBreakLarge 2 on every LP: tiePinnedMinRows 0).  Engine a
 // runs both, engine b neither; same LPs
 // (cost-free columns and free columns, so the ratio test meets zero-ratio
@@ -1853,7 +1854,7 @@ void testTiePinnedGate() {
     b.config().tiePinnedGate = false;
     a.config().perturbAfterDegenerate = 0;
     b.config().perturbAfterDegenerate = 0;
-    // c (R21): the gate with the many-free refinement.
+    // c: the gate with the many-free refinement.
     c.config().tiePinnedGate = true;
     c.config().tiePinnedMinRows = 0;
     c.config().perturbAfterDegenerate = 0;
@@ -1983,7 +1984,7 @@ void testCostEditSeed(uint32_t seed, int trials, RandomStats& st, CostStats& cs)
     RandomLp R = makeRandom(rng, m, n, 0.05 + U(rng) * 0.3, bad);
     LpModel md = R.md;
     DualSimplex ds;
-    // HBS_TEST_PIN_FUZZ_LANE=1: the lambda-cleanup lane's configuration (R4):
+    // HBS_TEST_PIN_FUZZ_LANE=1: the lambda-cleanup lane's configuration:
     // approximate DSE update (primal weights follow it), tolP 1e-9.
     static const bool lane = std::getenv("HBS_TEST_PIN_FUZZ_LANE") && std::atoi(std::getenv("HBS_TEST_PIN_FUZZ_LANE")) != 0;
     if (lane) {
@@ -2002,8 +2003,8 @@ void testCostEditSeed(uint32_t seed, int trials, RandomStats& st, CostStats& cs)
     ds.config().primalPerturb = U(rng) < 0.8;
     if (U(rng) < 0.3) ds.config().primalPerturbAfter = 0;
     ds.config().entryPerturb = U(rng) < 0.5;
-    // R6 lane (HBS_PIN_CLEANUP_PERTURB=2 on cleanup LPs >= 1000 rows): the
-    // perturbation also on cold solves and with free structurals.
+    // Lane perturbation (HBS_PIN_CLEANUP_PERTURB=2 on cleanup LPs >= 1000
+    // rows): the perturbation also on cold solves and with free structurals.
     if (lane && ds.config().entryPerturb) {
       ds.config().perturbColdSolves = true;
       ds.config().perturbFreeAbort = 0;
@@ -2121,7 +2122,7 @@ void testCostEditSeed(uint32_t seed, int trials, RandomStats& st, CostStats& cs)
       checkResult(rtag, md, ds, wr, ref, inf, st);
       if (wr.status == PinStatus::kUnreliable) break;  // state invalid
       {
-        // R69: every round's checkpoint (incremental bound / cost lists
+        // Every round's checkpoint (incremental bound / cost lists
         // after cost and bound edits) expands to the live state.
         Checkpoint cpRound;
         ds.checkpoint(cpRound);
@@ -2223,7 +2224,7 @@ void testCostEditHand() {
 }
 
 
-// R4: zero-cost recession rays.  min x2 s.t. x0 - x1 = 0, x0 + x2 >= 1,
+// Zero-cost recession rays.  min x2 s.t. x0 - x1 = 0, x0 + x2 >= 1,
 // x0, x1 >= 0 unbounded above, 0 <= x2 <= 10.  x0 = x1 = t grows without
 // bound at cost c0 t.  A cost edit c0 = -5e-9 (-0.05 tolD) leaves an
 // unboxed wrong sign beyond the 0.01 tolD cleanup threshold whose primal
@@ -2287,8 +2288,9 @@ void testZeroCostRay() {
 // row 7 y = -3.3e-8, range 4.9e4).  Primal phase 2 prices boxed variables at
 // tolD and the verification hands only structurals to the flip cleanup, so
 // nothing flipped the logical.  Fixed by the Optimal-exit boxed scan
-// (every Optimal exit since R96; before it, modes 0 and 1 were both
-// checked here and the scan-off mode was printed for information).
+// (every Optimal exit since the PR #49 review fixes; before them, modes 0
+// and 1 were both checked here and the scan-off mode was printed for
+// information).
 struct CostRegression {
   const char* name;
   int primalPricing, primalExactWeights, primalPerturb, primalPerturbAfter, entryPerturb, method, m;
@@ -2335,7 +2337,7 @@ const std::vector<CostRegression>& costRegressions() {
   return cases;
 }
 
-// R14: cost-edit rounds whose primal phase 2 ended on an unblocked
+// Cost-edit rounds whose primal phase 2 ended on an unblocked
 // improving ray.  seed 11: an empty column with cost -1.8 (native: Unknown);
 // the ray e_j is exact, the claim stands.  seed 15: native Optimal -188.24,
 // but the exact ray (rational arithmetic) is unblocked with c^T r = -2.2e-3
@@ -2877,7 +2879,7 @@ void testCostWorkloads() {
     A.config().entryPerturb = false;
     B.config().entryPerturb = false;
     // HBS_TEST_PIN_COSTWL_LANE=1: the lambda-cleanup lane's configuration
-    // (approximate DSE update, tolP 1e-9; R4).
+    // (approximate DSE update, tolP 1e-9).
     if (const char* e = std::getenv("HBS_TEST_PIN_COSTWL_LANE"))
       if (std::atoi(e) != 0)
         for (DualSimplex* x : {&A, &B, &C}) {
@@ -3168,7 +3170,7 @@ bool subTolUnboundedWrongSign(const LpModel& md, const DualSimplex& ds) {
   return false;
 }
 
-// Weak-duality attribution (R14): for the fresh seed's duals (y, d), exact
+// Weak-duality attribution: for the fresh seed's duals (y, d), exact
 // and complementary at its optimum x_f, c^T x >= c^T x_f - sum_i |y_i|
 // viol_i(A x) - sum_j |d_j| viol_j(x) for any x.  The return value is that
 // price of ours' (within-tolerance) bound violations: ours below the fresh
@@ -3258,7 +3260,7 @@ void compareFresh(const std::string& tag, const RowModel& M, DualSimplex& ds, co
     const double diff = std::fabs(r.objective - f.objective), scale = std::max(1.0, std::fabs(f.objective));
     const bool oursNative = ref.status == HighsModelStatus::kOptimal &&
                             std::fabs(r.objective - ref.objective) <= 1e-7 * std::max(1.0, std::fabs(ref.objective));
-    // R14: ours below the fresh seed beyond that, with the fresh seed's
+    // Ours below the fresh seed beyond that, with the fresh seed's
     // dual wrong-signed within tolerance on an unbounded side (the
     // subTolUnboundedWrongSign case on the fresh side; seed 13 trial 451:
     // y = 3.4e-10 on a row free to fall, 1.3e-6 relative): the fresh seed's
@@ -3566,7 +3568,7 @@ void rowEventFuzzTrial(std::mt19937& rng, const EtaConfig& cfg, const std::strin
     } else if (e < 0.55) {
       saved.emplace_back(new Saved);
       ds.checkpoint(saved.back()->cp);
-      // R69: the checkpoint's bound / cost lists are kept incrementally
+      // The checkpoint's bound / cost lists are kept incrementally
       // across row events; the expansion must be the live state.
       if (ds.state().valid)
         check(statesEqual(ds.state(), expanded(ds, saved.back()->cp)), stag + " checkpoint round trip");
@@ -3704,7 +3706,7 @@ void testRowEvents() {
 
 
 int main(int argc, char** argv) {
-  // Kernel cycle counters on for the reports (R4: off by default in the
+  // Kernel cycle counters on for the reports (off by default in the
   // solver); HBS_PIN_TIMERS=0 measures without them.
   {
     const char* e = std::getenv("HBS_PIN_TIMERS");
@@ -3712,10 +3714,10 @@ int main(int argc, char** argv) {
   }
   (void)argc;
   (void)argv;
-  // R96 (R91 S9): HBS_TEST_PIN_VERIFY_CROSSCHECK=1 re-runs every answering
-  // incremental verification as a full pass (pinlp::setVerifyCrossCheck)
-  // and fails on an incremental accept the full pass rejects, or when no
-  // comparison ran.
+  // From the PR #49 review fixes (review item S9):
+  // HBS_TEST_PIN_VERIFY_CROSSCHECK=1 re-runs every answering incremental
+  // verification as a full pass (pinlp::setVerifyCrossCheck) and fails on an
+  // incremental accept the full pass rejects, or when no comparison ran.
   const bool crossCheck = std::getenv("HBS_TEST_PIN_VERIFY_CROSSCHECK") != nullptr;
   pinlp::setVerifyCrossCheck(crossCheck);
   const char* parts = std::getenv("HBS_TEST_PIN_PARTS");

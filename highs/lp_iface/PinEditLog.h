@@ -86,7 +86,7 @@ class DirtySet {
   std::vector<uint8_t> mark_[kMaxKinds];
 };
 
-// Wall calibration of an engine tick (R125, report R125-tick-rescale.md):
+// Wall calibration of an engine tick (2026-11-15 tick rescale report):
 // the engine's work units match the native solver's ticks per iteration
 // (0.5-1.2x), but the engine runs those iterations 1.3-2.1x faster, so the
 // clamped node-route charge ran 1.03-2.41x native's ticks per wall second on
@@ -101,13 +101,13 @@ class DirtySet {
 // (PinCleanupLane) does not: its unscaled charge already runs 0.72-1.01x
 // native's ticks per wall second on the lane's OR30x100 / sento1 / OR30x250
 // / nursesched trees and 1.27-1.70x on cmflsp50 / air05-0.5 / co-100
-// (geomean 1.03 over 10 cells, R125 lane census), because its work units
-// cover only 0.26-0.52 of native's ticks per iteration on the small cleanup
-// LPs, cancelling its 2.8-3.4x per-iteration speed.
+// (geomean 1.03 over 10 cells, 2026-11-15 lane census), because its work
+// units cover only 0.26-0.52 of native's ticks per iteration on the small
+// cleanup LPs, cancelling its 2.8-3.4x per-iteration speed.
 constexpr double kPinTickScale = 0.59;
 
-// The node route's cap on the raw charge (R130, report
-// R130-tick-clock-leftovers.md): at most kPinTickCap x (iterations + 1) x
+// The node route's cap on the raw charge (2026-11-15 tick-clock follow-up
+// report): at most kPinTickCap x (iterations + 1) x
 // the backend's native ticks per iteration (its seed and fallback solves),
 // once kPinTickCapMinIterations native iterations were sampled; applied
 // before kPinTickScale.  It arms only on large-LP trees (seed-0 census, 28

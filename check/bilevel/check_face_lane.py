@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Face-canonical LP lane (R39): print-only statistics and the start rule.
+"""Face-canonical LP lane: print-only statistics and the start rule.
 
 1. HBS_FACE_CANON_STATS is print-only: a face run
    (mip_complementarity_branching_point=face) with and without it must

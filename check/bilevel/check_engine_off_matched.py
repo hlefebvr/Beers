@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-CTest helper (R96, R91 S9): the same instance solved with the node-LP engine
-on (default) and off (HBS_PIN_NODE_LP=0) must end with the same status and
-objective, and the ON arm must have answered node LPs on the engine
-(HBS_PIN_NODE_LP_REPORT=1, PIN_NODE_SPARSE status=opt:<k> with k > 0).  When
+CTest helper (PR #49 review fixes, review item S9): the same instance solved
+with the node-LP engine on (default) and off (HBS_PIN_NODE_LP=0) must end with
+the same status and objective, and the ON arm must have answered node LPs on
+the engine (HBS_PIN_NODE_LP_REPORT=1, PIN_NODE_SPARSE status=opt:<k> with
+k > 0).  When
 reference_optima.txt knows the instance, both arms must match it.
 
 Usage:

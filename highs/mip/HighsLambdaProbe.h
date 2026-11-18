@@ -204,18 +204,19 @@ struct HighsLambdaProbeWorker {
   // no robust effect of the raise alone on any probe-on instance; measured
   // with the PR #49 node-LP engine only.  Earlier, 0.02 instead of 0.05
   // moved OR / general / interKP nodes by under 3 % on the dev set.
-  // R117 (node-LP engine, 2026-11): on the OR 0.50 / sento / pb6 /
-  // general30 cells a deep refutation still costs 0.1-1.0 mean node LPs of
-  // work (OR5x100 2.5; 0.1-1.6 in wall), so the paying clause holds far
-  // below 8 and the gate stays open under any calibration; deep work is
-  // 23-47 % of the probe's work, refutations 1-11 % of deep probes (OR5x250
-  // 28 %).  kDeepLpsPerHit 4 / 2 / 1 cut the probe's wall by up to 20-30 %
-  // on OR30x100 / OR5x100 but the dropped refutations come back as nodes
-  // (up to 1.10-1.15x): OR B&B 1.009 / 1.005 / 1.009 (seeds 0-1, vs the
-  // base build), 2 against the same binary over seeds 0-4 0.996 (OR30x100
-  // 0.96-0.99, none seed-robust).  These R117 figures are in the getPropWork
-  // unit; in the scan unit (R128, seed 0, native) deep work is 53-72 % of
-  // the probe's on the 13 probe cells (wall 53-66 %; interKP 7 / 9 %).
+  // The deep-gate study (node-LP engine, 2026-11-14): on the OR 0.50 /
+  // sento / pb6 / general30 cells a deep refutation still costs 0.1-1.0 mean
+  // node LPs of work (OR5x100 2.5; 0.1-1.6 in wall), so the paying clause
+  // holds far below 8 and the gate stays open under any calibration; deep
+  // work is 23-47 % of the probe's work, refutations 1-11 % of deep probes
+  // (OR5x250 28 %).  kDeepLpsPerHit 4 / 2 / 1 cut the probe's wall by up to
+  // 20-30 % on OR30x100 / OR5x100 but the dropped refutations come back as
+  // nodes (up to 1.10-1.15x): OR B&B 1.009 / 1.005 / 1.009 (seeds 0-1, vs
+  // the base build), 2 against the same binary over seeds 0-4 0.996
+  // (OR30x100 0.96-0.99, none seed-robust).  These deep-gate study figures
+  // are in the getPropWork unit; in the scan unit (2026-11-15, seed 0,
+  // native) deep work is 53-72 % of the probe's on the 13 probe cells (wall
+  // 53-66 %; interKP 7 / 9 %).
   double deep_work = 0.0, deep_hits = 0.0, deep_spent = 0.0;
   static constexpr double kDeepDecay = 0.9998, kDeepLpsPerHit = 8.0,
                           kDeepShare = 0.1, kDeepExploreLps = 1.5;

@@ -61,12 +61,12 @@ if(BUILD_BILEVEL)
     TIMEOUT 600
     ENVIRONMENT "HBS_TEST_PIN_PARTS=workload;HBS_TEST_PIN_WORKLOADS=bmilplib_110_10;HBS_TEST_PIN_WORKLOAD_DIR=${_hbs_pin_fixture_dir}/workloads;HBS_TEST_PIN_FIXTURE_REQUIRED=1")
   endif()
-  # R96 (R91 S9): the incremental verification (verifyIncremental, the
-  # verify cache) cross-checked against the full pass on the same state
-  # (pinlp::setVerifyCrossCheck; state and counters restored, so the
-  # trajectory is the unchecked one): no incremental accept the full pass
-  # rejects, at least one comparison.  Synthetic sequences, and the
-  # bmilplib_110_10 node-LP trace captured at test time.
+  # From the PR #49 review fixes (review item S9): the incremental
+  # verification (verifyIncremental, the verify cache) cross-checked against
+  # the full pass on the same state (pinlp::setVerifyCrossCheck; state and
+  # counters restored, so the trajectory is the unchecked one): no incremental
+  # accept the full pass rejects, at least one comparison.  Synthetic
+  # sequences, and the bmilplib_110_10 node-LP trace captured at test time.
   add_test(NAME hbs_unit_pin_verify_cache COMMAND hbs-test-pin-dual-simplex)
   set_tests_properties(hbs_unit_pin_verify_cache PROPERTIES TIMEOUT 120
     ENVIRONMENT "HBS_TEST_PIN_PARTS=hand,random,cost,rows;HBS_TEST_PIN_VERIFY_CROSSCHECK=1")
@@ -629,7 +629,7 @@ if(BUILD_BILEVEL)
       ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PIN_PROBE_ROUTE=1;HBS_PIN_NODE_LP_REPORT=1")
   endforeach()
 
-  # R9: the probe route's wall-rate guard (HBS_PIN_PROBE_GUARD, default on
+  # The probe route's wall-rate guard (HBS_PIN_PROBE_GUARD, default on
   # only in wall mode).  A 5-iteration probe cap makes capped solves; floor 0
   # and a 5-iteration sample force the native sample; ratio 0 forces the
   # native verdict (the engine is released mid-pass, the native solver
@@ -686,7 +686,7 @@ if(BUILD_BILEVEL)
   set_tests_properties(hbs_pin_probe_value_gate_interKP-400-100-4-3_highs_bnb PROPERTIES
     ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PIN_PROBE_ROUTE=1;HBS_PROBE_VALUE_GATE=5;HBS_PROBE_TRACE=1")
 
-  # R24: the default value gate (HBS_PROBE_VALUE_GATE=5) stops a pass whose
+  # The default value gate (HBS_PROBE_VALUE_GATE=5) stops a pass whose
   # decisions are idle in every sense -- base re-solves without a pivot, no
   # propagation cascade, LP refutations only.  ns1688347: the route decided
   # 30 such sides over all 1376 evals (3.4 s; native 7 sides, 0.9 s).  The
@@ -707,7 +707,7 @@ if(BUILD_BILEVEL)
             --expect "decided<control" --expect "scanned<control")
   set_tests_properties(hbs_pin_probe_value_gate_ns1688347_highs_bnb PROPERTIES TIMEOUT 300)
 
-  # R24: the route's cap-out run counts misses (HBS_PROBE_CAPOUT_MISSRUN=1):
+  # The route's cap-out run counts misses (HBS_PROBE_CAPOUT_MISSRUN=1):
   # a forced side that converges without refuting re-pauses the LP instead
   # of lifting the pause.  neos-1337307_50_50 (all decisions from
   # propagation): the fallback scan must re-pause after converged misses,
@@ -1173,7 +1173,7 @@ if(BUILD_BILEVEL)
   endif()
 
 
-  # Face-canonical LP lane (R39): HBS_FACE_CANON_STATS keeps forced-face
+  # Face-canonical LP lane: HBS_FACE_CANON_STATS keeps forced-face
   # solves bit-identical; the node-basis start rule fires on the cleanup
   # lane and natively and keeps the optimum.
   add_test(NAME hbs_face_lane_start
@@ -1183,12 +1183,13 @@ if(BUILD_BILEVEL)
       "${CMAKE_CURRENT_SOURCE_DIR}/reference_optima.txt")
   set_tests_properties(hbs_face_lane_start PROPERTIES TIMEOUT 600)
 
-  # R96 (R91 S9): an engine-off arm.  The same instance with the node-LP
-  # engine on (default) and off (HBS_PIN_NODE_LP=0, the native pair-tree
-  # path) must prove the same status and objective (and the reference
-  # optimum where known); the ON arm must have answered node LPs on the
-  # engine.  The R88 parent start is covered by parentStartWrongSign in
-  # hbs_unit_pin_node_lp (none of these small instances triggers it).
+  # From the PR #49 review fixes (review item S9): an engine-off arm.  The
+  # same instance with the node-LP engine on (default) and off
+  # (HBS_PIN_NODE_LP=0, the native pair-tree path) must prove the same
+  # status and objective (and the reference optimum where known); the ON
+  # arm must have answered node LPs on the engine.  The parent start is
+  # covered by parentStartWrongSign in hbs_unit_pin_node_lp (none of these
+  # small instances triggers it).
   foreach(_case "benchmark-interdiction/interKP-400-100-4-3"
                 "benchmark-interdiction/general20-20-20-20-20-2")
     get_filename_component(_name "${_case}" NAME)

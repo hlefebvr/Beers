@@ -11,7 +11,7 @@
 //           dense-dot BTRAN.
 //  triggers refactor triggers of spec 5.4.
 //  deferred Addendum B row tags: non-deferred components stay exact.
-//  etarows  row-index BTRAN of the eta file (R57 flat pool): random appends
+//  etarows  row-index BTRAN of the eta file (flat pool): random appends
 //           and truncations; a file whose generation counter wraps (row
 //           lists rebuilt) gives bitwise the results and work counts of
 //           one that does not; row path vs dot path agree to rounding.
@@ -611,7 +611,7 @@ bool bitwiseEqual(const Snapshot& a, const Snapshot& b) {
   return a.ftran == b.ftran && a.btran == b.btran;
 }
 
-// ---- R71: released epochs are reused -------------------------------------------
+// ---- released epochs are reused ------------------------------------------------
 
 // Epochs held only by marks come back to the factor's pool when the marks
 // go: a long run of refactors with checkpoints dropped behind it allocates
@@ -656,7 +656,7 @@ void testEpochPool() {
               (long long)f.epochAllocations());
 }
 
-// ---- R99: retired epochs pinned by marks sleep ---------------------------------
+// ---- retired epochs pinned by marks sleep --------------------------------------
 
 // A retired epoch held by a mark whose eta files hold more than twice their
 // live entries sleeps when asked (the adapter's memory check asks): its
@@ -1139,10 +1139,11 @@ void testEtaRows() {
 }
 
 // The cost rule kappa (t S_t - P_t) >= R (Addendum E1; costDue): it ends
-// the R11 / R67 epochs extended past the update cap.  Sections 1-3 check
-// the rule itself (costDue()) and its slot arithmetic; section 4 the
-// extension through refactorReason().  (Before R96 sections 1-3 ran under
-// the removed cost policy, where the rule drove every epoch.)
+// the epochs that the build gate and the relative extension run past the
+// update cap.  Sections 1-3 check the rule itself (costDue()) and its slot
+// arithmetic; section 4 the extension through refactorReason().  (Before
+// the PR #49 review fixes sections 1-3 ran under the removed cost policy,
+// where the rule drove every epoch.)
 void testRefactorRule() {
   std::mt19937 rng(23);
   RandomBasis rb = makeRandom(200, 100, 0.05, Plant::kNone, rng);
@@ -1311,7 +1312,7 @@ void testRefactorRule() {
     q0.update(pos[0], eta);
     check(q0.costDue(), "R 0, min 1: the rule is due after every update");
   }
-  // 4. R67 relative extension (nohalve policy): below the R11 build gate an
+  // 4. Relative extension (nohalve policy): below the build gate an
   //    epoch runs past the cap while kappa (t S_t - P_t) < min(1, q (t /
   //    cap)^2) B, B = the build part; at or below the floor it ends at the
   //    cap.  Constant eta size s: t S_t - P_t = (s + 1) t (t - 1) / 2.
@@ -1320,7 +1321,7 @@ void testRefactorRule() {
     Tolerances x = tol;
     x.maxUpdates = cap;
     x.extendMaxUpdates = 1000;
-    x.extendMinBuild = 1e30;  // R11 gate off
+    x.extendMinBuild = 1e30;  // build gate off
     x.extendRelative = 1.0 / 16;
     x.workTrigger = 1e30;
     auto firstDue = [&](const Tolerances& tl, double kap, double& B) {
@@ -2578,7 +2579,7 @@ void testFt() {
 }  // namespace
 
 int main(int argc, char** argv) {
-  // Kernel cycle counters on for the reports (R4: off by default in the
+  // Kernel cycle counters on for the reports (off by default in the
   // solver); HBS_PIN_TIMERS=0 measures without them.
   {
     const char* e = std::getenv("HBS_PIN_TIMERS");
