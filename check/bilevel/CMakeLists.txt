@@ -40,9 +40,8 @@ if(BUILD_BILEVEL)
   set_target_properties(hbs-test-pin-dual-simplex PROPERTIES UNITY_BUILD OFF)
   add_test(NAME hbs_unit_pin_dual_simplex COMMAND hbs-test-pin-dual-simplex)
   set_tests_properties(hbs_unit_pin_dual_simplex PROPERTIES TIMEOUT 3000)
-  # Real-trace fixtures (audit item 8d).  On the untuned LP side (R142
-  # stage 3) the node-LP trace that captured them at test time is gone (a
-  # tuned-HiGHS instrument), so the fixture directory is supplied pre-captured:
+  # Real-trace fixtures (audit item 8d).  The node-LP trace that captured
+  # them at test time is gone with the tuned HiGHS simplex, so the fixture directory is supplied pre-captured:
   # HBS_PIN_FIXTURE_SOURCE names a directory holding bmilplib_110_10.trace
   # and workloads/bmilplib_110_10.{pinwl,pinopt} (as the tuned build's fixture
   # chain wrote them).  Without it these engine-only cases are not registered.

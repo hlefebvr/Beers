@@ -153,7 +153,7 @@ class HEkk {
                            const vector<double>& rowUpper);
 
   const HighsSimplexStats& getSimplexStats() const { return simplex_stats_; }
-  // Fork (R142 group (i), the work counters the solver reads): cumulative
+  // Fork (work counters the solver reads): cumulative
   // FTRAN/BTRAN/update ticks (pristine's total_synthetic_tick_ without its
   // reset at every INVERT), INVERT ticks, and PRICE/CHUZC/CHUZR scan work.
   double cumulativeSyntheticTick() const { return cumulative_synthetic_tick_; }

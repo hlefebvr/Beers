@@ -1217,7 +1217,7 @@ HighsStatus HEkk::setBasis(const HighsBasis& highs_basis) {
       } else if (highs_basis.col_status[iCol] == HighsBasisStatus::kUpper) {
         basis_.nonbasicMove_[iVar] = kNonbasicMoveDn;
       } else {
-        // Fork (R142 group (ii)): kNonbasic -- "side not resolved" --
+        // Fork (correctness fix): kNonbasic -- "side not resolved" --
         // reaches here as well as kZero: Highs extends a basis for newly
         // added columns by resizing col_status with kNonbasic, and the fork
         // appends columns and rows at the root, so a warm node re-solve can

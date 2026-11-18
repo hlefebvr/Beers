@@ -28,7 +28,7 @@ Where the rest lives:
 | topic | document |
 |---|---|
 | engine contract: result statuses, LP form, minor LU, epochs, the dual iteration, shifts, phase 1, certificates, edits, checkpoints, engine files | [pin_engine_design.md](pin_engine_design.md) (cited from the code by section number) |
-| neutral interface surface the routes use (hints, route tag, hinted checkpoints, start tags, retained bytes) | [lp_solver_interface.md](lp_solver_interface.md#independent-node-engine-inside-the-highs-backend) |
+| neutral interface surface the routes use (hints, route tag, hinted checkpoints, start tags, retained bytes) | [lp_solver_interface.md](lp_solver_interface.md#node-engine-composite) |
 | every knob with its default, its contract and its evidence | [solver_options.md](solver_options.md#node-lp-engine-hbs_pin_) |
 | every rejected idea with its numbers | [measured_negatives.md](measured_negatives.md) |
 | the audit plan's status and the campaign record | [pin_node_lp_completion.md](pin_node_lp_completion.md) |

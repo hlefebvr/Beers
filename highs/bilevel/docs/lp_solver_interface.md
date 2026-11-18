@@ -1830,7 +1830,7 @@ and the relaxation's remaining work deadline on every solve.
 ## Pristine reference
 
 The in-tree HiGHS LP solver is pristine HiGHS 1.15.1 plus work counters,
-two correctness fixes and the bilevel/MIP functionality
+three correctness fixes and the bilevel/MIP functionality
 ([untuned_lp_side.md](untuned_lp_side.md)). Pristine 1.15.1 itself is not a
 backend; it is built only as the test fixture of the LP agreement tests
 (CMake `HBS_PRISTINE_LP_REFERENCE`).

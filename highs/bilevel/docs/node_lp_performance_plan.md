@@ -6,7 +6,7 @@ speedup or a commitment to replace HiGHS's simplex implementation.
 
 Everything this plan built sat inside the tuned `highs` LP backend (the
 fork's `HEkk`/`Highs`) and is gone: the in-tree LP solver is pristine HiGHS
-1.15.1 plus work counters, two correctness fixes and the bilevel/MIP
+1.15.1 plus work counters, three correctness fixes and the bilevel/MIP
 functionality ([untuned_lp_side.md](untuned_lp_side.md)).
 
 ## First milestone: capture, replay, and scoped measurement

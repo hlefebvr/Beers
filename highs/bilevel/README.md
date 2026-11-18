@@ -183,11 +183,12 @@ Reference material — read these before changing the corresponding subsystem.
 | [`propagation_hardening.md`](docs/propagation_hardening.md) | Propagation soundness work (the longest doc here) |
 | [`lp_groundwork.md`](docs/lp_groundwork.md) | LP relaxation, simplex, and node-throughput changes |
 | [`lp_solver_interface.md`](docs/lp_solver_interface.md) | Solver-neutral LP interface: contract, capabilities, effort units, stage plan |
-| [`pin_node_lp.md`](docs/pin_node_lp.md) | Node-LP engine inside the `highs` backend (default on; `HBS_PIN_NODE_LP=0` disables every route): architecture and file map, design choices with their evidence, adapter routes, kept starts and memory bounds, report lines, knobs, threading, invariants and tests |
+| [`untuned_lp_side.md`](docs/untuned_lp_side.md) | The in-tree HiGHS LP solver: pristine 1.15.1 plus work counters, correctness fixes and bilevel code; the pristine agreement check |
+| [`pin_node_lp.md`](docs/pin_node_lp.md) | Node-LP engine over the HiGHS backend (default on; `--lp-node-engine none` or `HBS_PIN_NODE_LP=0` disables every route): architecture and file map, design choices with their evidence, adapter routes, kept starts and memory bounds, report lines, knobs, threading, invariants and tests |
 | [`pin_engine_design.md`](docs/pin_engine_design.md) | Contract of the pinlp sparse dual simplex: result statuses, LP form, minor LU, updates and epochs, dual iteration, shifts, phase 1, certificates, edits, checkpoints, memory accounting, engine files |
 | [`pin_node_lp_completion.md`](docs/pin_node_lp_completion.md) | Status of the 2026-10-22 audit of `feat/pin-node-lp` (done / open per item, open limitations) and the record of every whole-solver campaign |
 | [`node_lp_performance_plan.md`](docs/node_lp_performance_plan.md) | Capture/replay measurements, incremental node-LP specialization, and the decision about a separate backend |
-| [`node_lp_trace.md`](docs/node_lp_trace.md) | Serial resident-LP capture/replay, timing scopes, validation, and format limits |
+| [`node_lp_trace.md`](docs/node_lp_trace.md) | Record of the former tuned-simplex capture/replay instrument (removed with the tuning) |
 | [`node_lp_reconstruction.md`](docs/node_lp_reconstruction.md) | Native reconstruction attribution and guarded cutoff/proof shortcuts |
 | [`node_lp_dual_row_price.md`](docs/node_lp_dual_row_price.md) | Bitwise-identical ordered row PRICE in `computeDual` and its density switch |
 | [`node_lp_ar_position_update.md`](docs/node_lp_ar_position_update.md) | Bitwise-identical per-pivot row-matrix partition update through entry-to-slot maps |

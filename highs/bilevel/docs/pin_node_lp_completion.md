@@ -108,7 +108,7 @@ numbers quoted here are the record.
 |---|---|---|---|
 | 1 reconcile with the integration branch | done | `e7708faf7` (merge of `237ecd43d`: PR #25's tail and #32-#47; 3 intentional deviations) | this section |
 | 2 face canonicalization as a branching strategy | done | `e360dcef2` | [branching_policies.md](branching_policies.md#7-branching-point-strategies) |
-| 3 LP-interface boundary | done | `65bd26339` | [lp_solver_interface.md](lp_solver_interface.md#independent-node-engine-inside-the-highs-backend) |
+| 3 LP-interface boundary | done | `65bd26339` | [lp_solver_interface.md](lp_solver_interface.md#node-engine-composite) |
 | 4 provenance | done | `e27aef395` | [pin_node_lp.md, section 2.9](pin_node_lp.md#29-sources) |
 | 5 PADM accounting | superseded | `632b2bdf4` (pricing floor), replaced on the landing branch by the scan-work measure (R95, root probe fraction 0.4) | [determinism.md](determinism.md) |
 | 6 native certificate gates | done | `744f0fefa` | section 3 |
