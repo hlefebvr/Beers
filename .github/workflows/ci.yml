@@ -47,6 +47,9 @@ concurrency:
 jobs:
   build-test-linux:
     runs-on: ubuntu-latest
+    # A hung job must not bill until GitHub's default limit of six hours.  A
+    # cold build is ~25 min and the tests ~6 min.
+    timeout-minutes: 60
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 500M
@@ -88,8 +91,23 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
+      # The Catch suite runs on its own, under a step limit.  Its ctest entry
+      # unit_tests_all carries TIMEOUT 10000, which --timeout does not
+      # override, and a hang there once billed two hours without naming the
+      # case.  One line per finished case, in name order and line buffered:
+      # in the log of a killed step the case that hung is the one after the
+      # last line.
+      - name: Unit tests
+        timeout-minutes: 10
+        working-directory: build/check
+        run: stdbuf -oL -eL ../bin/unit_tests --durations yes --order lex
+
       - name: Test
-        run: ctest --test-dir build --parallel --timeout 300 --output-on-failure
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: >
+          ctest --test-dir build --parallel --timeout 300 --output-on-failure
+          -E '^unit_tests_all$'
 
       # Hit rate is the number that says whether the cache is earning its keep.
       # If it sits near zero, the key or CCACHE_DIR is wrong and the budget fix
