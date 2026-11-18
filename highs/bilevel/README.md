@@ -180,8 +180,9 @@ Reference material — read these before changing the corresponding subsystem.
 | [`propagation_hardening.md`](docs/propagation_hardening.md) | Propagation soundness work (the longest doc here) |
 | [`lp_groundwork.md`](docs/lp_groundwork.md) | LP relaxation, simplex, and node-throughput changes |
 | [`lp_solver_interface.md`](docs/lp_solver_interface.md) | Solver-neutral LP interface: contract, capabilities, effort units, stage plan |
+| [`untuned_lp_side.md`](docs/untuned_lp_side.md) | The in-tree HiGHS LP solver: pristine 1.15.1 plus work counters, correctness fixes and bilevel code; the pristine agreement check |
 | [`node_lp_performance_plan.md`](docs/node_lp_performance_plan.md) | Capture/replay measurements, incremental node-LP specialization, and the decision about a separate backend |
-| [`node_lp_trace.md`](docs/node_lp_trace.md) | Serial resident-LP capture/replay, timing scopes, validation, and format limits |
+| [`node_lp_trace.md`](docs/node_lp_trace.md) | Record of the former tuned-simplex capture/replay instrument (removed with the tuning) |
 | [`node_lp_reconstruction.md`](docs/node_lp_reconstruction.md) | Native reconstruction attribution and guarded cutoff/proof shortcuts |
 | [`node_lp_dual_row_price.md`](docs/node_lp_dual_row_price.md) | Bitwise-identical ordered row PRICE in `computeDual` and its density switch |
 | [`node_lp_ar_position_update.md`](docs/node_lp_ar_position_update.md) | Bitwise-identical per-pivot row-matrix partition update through entry-to-slot maps |

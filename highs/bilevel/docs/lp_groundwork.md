@@ -15,7 +15,7 @@ the default `highs` LP backend. The node-LP reoptimization stack recorded in
 the `node_lp_*.md` notes (exact cutoff pricing, reconstruction, persistence,
 dual row PRICE, position maps, trace capture) was part of that backend and
 is gone: the in-tree LP solver is pristine HiGHS 1.15.1 plus work counters,
-two correctness fixes and the bilevel/MIP functionality
+three correctness fixes and the bilevel/MIP functionality
 ([untuned_lp_side.md](untuned_lp_side.md)).
 
 ---

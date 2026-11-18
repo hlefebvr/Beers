@@ -1,82 +1,55 @@
-# Untuned LP side
+# In-tree LP side
 
-The in-tree HiGHS LP solver carries none of the fork's former simplex
-tuning: every LP of the solver runs on pristine HiGHS 1.15.1 plus the work
-counters, two correctness fixes and the bilevel code listed below.
+The in-tree HiGHS LP solver (`highs/simplex`, `highs/lp_data`, `highs/util`
+and `highs/Highs.h`) is pristine HiGHS 1.15.1 (`04024d701f`) plus exactly the
+fork code below. It carries none of the fork's former simplex tuning. Every
+LP of the solver runs on it through the HiGHS adapter `HighsLpBackend`.
 
-## What the in-tree LP side is here
-
-`highs/simplex`, `highs/lp_data`, `highs/util` and `highs/Highs.h` are
-pristine HiGHS 1.15.1 (`04024d701f`) plus exactly three groups of fork code:
+## What the fork adds to 1.15.1
 
 | group | kept | where |
 |---|---|---|
 | (i) work counters the solver reads | `HEkk::cumulative_synthetic_tick_` (pristine's per-INVERT tick accounting summed without the reset), `cumulative_build_synthetic_tick_`, `cumulative_scan_work_` with `addScanWork` / `priceScanWork` at the pristine kernels' PRICE / CHUZC / CHUZR / update sites; the presolve / postsolve work counters and `setPresolveWorkLimit`; `HighsCallbackOutput::synthetic_ticks` | `HEkk.{h,cpp}`, `HEkkDual.cpp`, `HEkkPrimal.cpp`, `HEkkDualMulti.cpp`, `Highs.{h,cpp}`, `HighsCallback.h` |
-| (ii) correctness fixes | `callSolveMip` row activities by `calculateRowValuesQuad`; `HEkk::setBasis` asserts accepting `kNonbasic` (debug builds) | `Highs.cpp`, `HEkk.cpp` |
+| (ii) correctness fixes | `callSolveMip` row activities by `calculateRowValuesQuad`; `HEkk::setBasis` asserts accepting `kNonbasic` (debug builds); the time limit inside `HEkkDual::chooseColumn`'s small-pivot retry loop (read only on a retry pass after a rejected pivot: pristine 1.15.1 runs one iteration of about 145 s against a 20 s limit on the presolved root LP of `core2536-691_0_100`, 14526 pivots removed from the pack; an iteration that is not stopped is unchanged) | `Highs.cpp`, `HEkk.cpp`, `HEkkDual.cpp` |
 | debug-level gate | `HSimplexNla::debugCheckData` runs only at `highs_debug_level >= cheap`: pristine deep-copies and compares the LP on every `HEkk::solve` (read-only, so solves are unchanged) | `HSimplexNla.cpp` |
-| (v) bilevel / MIP functionality | `HighsLp::bilevel_` and its remap, the pair / SD / driver setters, `kMemoryStop`, `HighsMemoryProbe`, the callback additions, the fork options, log shaping for the bilevel driver, the withheld-candidate branch, the MPS reader speed-up, `HbsLayoutPad`, the `HighsHash` helper `HPresolve` needs | `lp_data/`, `util/`, `Highs.h` |
+| (iii) bilevel / MIP functionality | `HighsLp::bilevel_` and its remap, the pair / SD / driver setters, `kMemoryStop`, `HighsMemoryProbe`, the callback additions, the fork options, log shaping for the bilevel driver, the withheld-candidate branch, the MPS reader speed-up, `HbsLayoutPad`, the `HighsHash` helper `HPresolve` needs | `lp_data/`, `util/`, `Highs.h` |
 
-Everything else of the fork's LP side is gone: the warm re-solve reuse and
-caches, row-wise dual PRICE, cutoff-price reuse, position maps, frozen random
-vectors and their guard, density and DSE carries (and the `HighsBasis`
-payload fields), the exact-objective changes, the infeasibility-proof noise
-gate, the scale-space and large-value caches, the
-KKT-check and debug-gate skips, the node-resolve fast lane, the `set*Fast`
-setters, the node-LP trace and timing scopes and `HighsNodeProfile`.
-
-**Completeness check.** `hbs_untuned_lp_agreement_{run,optimizelp}`
+**Agreement check.** `hbs_untuned_lp_agreement_{run,optimizelp}`
 compiles one LP solve sequence (`check/LpSequenceDriver.cpp`: cold solve,
 six bound tightenings, a cost edit, an appended cut, a re-installed basis,
 a primal-simplex solve, a row deletion, a cold re-solve) against the
 in-tree HiGHS and against pristine 1.15.1, over 27 LPs and LP relaxations
 of `check/instances`, and requires identical output lines: status,
 objective to 17 digits, iterations, basis and value hashes. The tuned fork
-fails it (control). The pristine side is a test fixture only: CMake
+failed it (control). The driver sets no time limit, so the time-limit fix
+cannot act in it. The pristine side is a test fixture only: CMake
 `HBS_PRISTINE_LP_REFERENCE=ON` fetches the 1.15.1 archive by its SHA-256
 (or reads `HBS_PRISTINE_LP_REFERENCE_ARCHIVE`) and builds it as a separate
 CMake project with nothing but the driver linked against it
 (`cmake/pristine-lp-reference.cmake`); CI configures with it. Without the
 option the two tests are not registered.
 
-## What changed outside the LP side
+## What this means outside the LP side
 
-- `HighsLpBackend`: `optimizeLp()` for every `kOptimizeLp` request (no
-  node-resolve lane), options set by `setOptionValue` (no `set*Fast`), no
-  frozen-randvec guard, no node-LP trace; `HighsBasis` carries no payload, so
+- `HighsLpBackend` uses `optimizeLp()` for every `kOptimizeLp` request and
+  `setOptionValue` for options; `HighsBasis` carries no payload, so
   `fromHighsBasis` returns none and `toHighsBasis` drops any.
-- The three option names `simplex_freeze_random_vectors`,
-  `simplex_carry_densities`, `simplex_carry_dse_weights` do not exist; their
-  call sites (`applyRelaxationTuning`, `make_aux_lp`, the λ-cleanup worker
-  LP, `hgs_init`) are deleted.
-- Removed environment knobs (the code they switched is gone):
-  `HBS_DSE_CARRY`, `HBS_EKK_*` (`AR_POSITION_UPDATE`, `AR_REPARTITION`,
-  `CUTOFF_PRICE_REUSE`, `CUTOFF_PRICE_SHADOW`, `CUTOFF_ROW_PRICE`,
-  `DUAL_PERTURBED_REUSE`, `DUAL_REUSE`, `DUAL_ROW_PRICE`,
-  `DUAL_ROW_PRICE_SHADOW`, `INFEAS_ROWMAX`, `OBJBOUND_FIRSTCHECK`,
-  `PERSIST_CHECK`, `PERSIST_CHECK_CORRUPT`, `PRIMAL_DELTA`, `PRIMAL_REUSE`,
-  `SOLVE_ERROR_CACHE`), `HBS_FREEZE_GUARD_TREE`, `HBS_NODE_LP_TRACE`,
-  `HBS_NODE_LP_TRACE_PROBE`, `HBS_NO_FROZEN_RANDVEC`. `HBS_NODE_PROFILE`
-  keeps the MIP-side lines; its HEkk and node-resolve lines are gone.
-- Tools and tests removed with the code they exercised:
-  `highs-node-lp-replay`, `hbs_unit_node_lp_trace`,
-  `hbs_node_lp_trace_integration`, `hbs_node_lp_trace_refusal_*`,
-  `hbs_ekk_persist_integration`, `hbs_ekk_ar_position_integration`,
-  `hbs_unit_ekk_gates`.
-- Unit tests of the removed kernels go back to their 1.15.1 form
-  (`TestLpSolvers.cpp`, `TestFactor.cpp`, `TestSort.cpp`,
-  `TestAlienBasis.cpp`); `TestLpSolverInterface.cpp` loses the
-  frozen-randvec guard case and the DSE payload checks (the basis carries no
-  payload here).
-- Tests that pinned a tuned trajectory: `hbs_user_heur_primal{,deadline}`
-  query the follower at the all-zero leader (the rounded root-LP leader breaks the
-  interdiction budget row on this side's root vertex); the PADM clamp tests
-  bound the last step by the largest callback step as well as the mean; the
-  `hbs_policy_gate_face` case is gone (the auto face selector stays off on
-  its instance here: 34 violated pairs at first branching and at the
-  canonical point, against 30 and 34 tuned, and on no other shipped
-  instance does it turn on).
+- There are no simplex tuning options or environment knobs. The removed
+  ones with a measured verdict are listed in
+  [solver_options.md, Removed options](solver_options.md#removed-options).
+  `HBS_NODE_PROFILE` prints MIP-side lines only.
+- Tests that store a trajectory store this side's:
+  `hbs_user_heur_primal{,deadline}` query the follower at the all-zero
+  leader (the rounded root-LP leader breaks the interdiction budget row on
+  this side's root vertex); the PADM clamp tests bound the last step by the
+  largest callback step as well as the mean, since per-iteration work is
+  lumpier than the tuned kernels'. The auto face selector does not turn on
+  on any shipped instance here, so there is no policy-gate case for it.
 
-## Calibrations fitted on tuned trajectories (watch, do not retune here)
+## Calibrations fitted on the former tuned trajectories
+
+These constants were fitted while the simplex was tuned and are kept as
+they are; a refit is a measured change of its own.
 
 | constant | value | read at | fitted on |
 |---|---|---|---|

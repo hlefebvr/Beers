@@ -131,7 +131,7 @@ def clamp_step(s):
     # twice for the rebuild after the interrupt.  The iteration is the
     # larger of the solve's mean and the largest step the interrupt
     # callback saw: the untuned simplex's per-iteration work is lumpier
-    # than the tuned kernels', so the last step before the
+    # than the former tuned kernels', so the last step before the
     # interrupt can exceed the mean.
     step = (s['update'] + SCAN_WEIGHT * s['scan']) / s['it']
     step = max(step, s.get('cb_max_step', 0.0))
