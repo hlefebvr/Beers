@@ -1,5 +1,11 @@
 # Persistent HEkk state across warm node re-solves
 
+> **Record of removed code.** The mechanism this note describes lived in the fork's
+> former simplex tuning and is gone: the in-tree LP solver is pristine HiGHS 1.15.1 plus
+> work counters, three correctness fixes and the bilevel/MIP functionality
+> ([untuned_lp_side.md](untuned_lp_side.md)). The tuning-specific symbols, options and
+> environment knobs it names no longer exist.
+
 This is the "specialize incrementally inside HiGHS" step of the
 [node-LP performance plan](node_lp_performance_plan.md): fixed per-solve work
 in `HEkk` that a bounds-only warm re-solve of the resident node LP repeats

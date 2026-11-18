@@ -25,7 +25,8 @@ does not restate it — a prose copy of a diff goes stale at every merge, and th
 | What the fork is, and how to build and run it | [`README.md`](README.md) — the repository's own README; upstream's is preserved at [`README_HiGHS.md`](README_HiGHS.md) |
 | The flow through the solver, each step tagged custom / vanilla / extended | [`highs/bilevel/docs/architecture_flow.html`](highs/bilevel/docs/architecture_flow.html) |
 | Module map, conventions, and the documentation index | [`highs/bilevel/README.md`](highs/bilevel/README.md) |
-| Changes below the MIP layer, which affect *every* model | [`highs/bilevel/docs/lp_groundwork.md`](highs/bilevel/docs/lp_groundwork.md) |
+| The in-tree LP solver against pristine 1.15.1 | [`highs/bilevel/docs/untuned_lp_side.md`](highs/bilevel/docs/untuned_lp_side.md) |
+| Other changes below the MIP layer, which affect *every* model | [`highs/bilevel/docs/lp_groundwork.md`](highs/bilevel/docs/lp_groundwork.md) |
 | How bilevel structure reaches the solver | `highs/lp_data/HighsLp.h` — `HighsBilevelAnnotations` |
 
 ---
@@ -49,16 +50,16 @@ though it cannot change a plain solve.
 |---|---|
 | Free-format MPS reader speedups | Pure win, no behaviour change |
 | `-fno-semantic-interposition` (`highs/CMakeLists.txt`) | Bit-identical results, 15–25% faster node LPs |
-| DSE weight carrying, row-wise matrix reuse | Generation-stamped; correctness argued in-source |
-| `optimizeLpNodeResolve` fast lane | Precondition-guarded, falls back to the full path |
+| LP solver: work counters, three correctness fixes, the NLA debug-level gate | Listed in `untuned_lp_side.md`; checked against pristine 1.15.1 by the LP agreement tests |
 | `HighsCutPool` deferred retraction | Fixes a real cut-lifetime bug |
 | `HighsCutSense` | Fixes a class of silent wrong-answer bugs |
 | `HighsDebugSol` / `HighsImplications` hardening | Catches unsound global facts |
 | Postsolve column-transform tracking | Generic mechanism, bilevel-motivated |
 
-The simplex and node-LP changes are the ones to scrutinize if this fork ever diverges from
-upstream on non-bilevel models. They are argued result-preserving in-source; no CI check covers
-that claim (see below).
+The LP solver differs from pristine 1.15.1 only as `untuned_lp_side.md` lists, and the LP
+agreement tests `hbs_untuned_lp_agreement_{run,optimizelp}` compare it with pristine 1.15.1 on
+a sequence of LP solves. The MIP-layer changes in this table are argued result-preserving
+in-source; no CI check compares them with upstream on non-bilevel models (see below).
 
 ---
 
@@ -136,8 +137,9 @@ that claim (see below).
    `highs/bilevel/docs/measured_negatives.md`, dateless and without severities, and the
    bilevel README now points proposers there. What remains of this item: several design docs
    still interleave normative contracts with dated measurement logs.
-7. **No CI coverage for the non-bilevel changes.** A regression job against upstream on a MIPLIB
-   subset would turn the result-preserving argument into a check.
+7. **No CI coverage for the non-bilevel MIP changes.** The LP agreement tests cover the LP
+   solver; a regression job against upstream on a MIPLIB subset would turn the MIP layer's
+   result-preserving argument into a check.
 8. **Meson cannot build the bilevel target** and the Bazel target is self-documented as
    unexercised. Either fix them or state that CMake is the supported build.
 

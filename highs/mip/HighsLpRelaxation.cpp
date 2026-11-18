@@ -1727,7 +1727,7 @@ void HighsLpRelaxation::setObjectiveLimit(double objlim) {
                       std::abs(objlim) * kHighsTiny);
 
   // Sticky: every solve carries it as its cutoff (makeRequest; the HiGHS
-  // backend assigns it directly, setObjectiveBoundFast).
+  // backend writes it to objective_bound for that solve).
   objective_cutoff_ = objlim + offset;
 }
 

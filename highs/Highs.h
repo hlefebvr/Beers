@@ -1503,8 +1503,6 @@ class Highs {
   const HighsSimplexStats& getSimplexStats() const {
     return ekk_instance_.getSimplexStats();
   }
-  // Adaptive frozen-randvec guard: latch off frozen tie-break reuse on this
-  // instance's resident simplex solver (see HighsLpRelaxation::run).
   void reportSimplexStats(FILE* file) const {
     ekk_instance_.reportSimplexStats(file);
   }

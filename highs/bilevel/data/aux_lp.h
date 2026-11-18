@@ -52,11 +52,9 @@ namespace highs::bilevel
 
     // A configured factory instance (createLpSolver), or
     // nullptr when the factory or configure() fails.  On the HiGHS backend it also
-    // gets the tuning every bilevel Highs had through hgs_init:
-    // log_to_console = output, the two cross-solve simplex carries and
-    // frozen random vectors (performance only; no neutral meaning), and
-    // the auxiliary-LP work accounting (HighsLpBackend::setAuxiliaryWork:
-    // effort() also counts scans, presolve and postsolve).
+    // gets log_to_console = output and the auxiliary-LP work accounting
+    // (HighsLpBackend::setAuxiliaryWork: effort() also counts scans,
+    // presolve and postsolve).
     std::unique_ptr<LpSolverInterface> make_aux_lp(const LpSettings& settings);
 
     // Load a HighsLp into any backend (HighsLpBackend::loadHighsLpInto).

@@ -716,8 +716,10 @@ class HighsLpRelaxation {
   // The neutral part (output off, seed, feasibility tolerances), for any
   // backend.
   static LpSettings relaxationSettings(const HighsOptions& mip_options);
-  // The HiGHS-only part (scaling, pricing, edge weights, perturbation,
-  // carries, frozen tie-break vectors), through the backend's set-up.
+  // The HiGHS-only part, through the backend's set-up: it forwards the
+  // MIP's simplex_dual_edge_weight_strategy,
+  // dual_simplex_cost_perturbation_multiplier, simplex_price_strategy,
+  // simplex_update_limit and simplex_scale_strategy to the LP.
   static void applyRelaxationTuning(HighsLpBackend& backend,
                                     const HighsOptions& mip_options);
 

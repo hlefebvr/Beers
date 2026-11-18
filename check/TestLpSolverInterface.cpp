@@ -2207,8 +2207,7 @@ TEST_CASE("LpIfaceConformanceViews", "[lp_iface]") {
 }
 
 // The lambda-cleanup LP's pattern (stage 3): one persistent LP configured
-// once (log off, presolve off, carried densities and DSE weights, a sticky
-// iteration limit), edited and re-solved warm, with a cumulative work
+// once (log off, presolve off, a sticky iteration limit), edited and re-solved warm, with a cumulative work
 // deadline on every solve and a cold retry.  Before stage 3 it was a raw
 // Highs solved through runAuxiliary() (rawSerialRun() here) with a
 // tick-clamp callback installed once; the factory instance with
@@ -2252,7 +2251,7 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
   }
   REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
 
-  // After: the factory instance, neutral settings plus HiGHS-only tuning.
+  // After: the factory instance with neutral settings.
   std::unique_ptr<LpSolverInterface> be = createLpSolver();
   REQUIRE(be != nullptr);
   LpSettings settings;

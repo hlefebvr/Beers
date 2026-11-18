@@ -263,8 +263,8 @@ class HighsLpBackend : public LpSolverInterface {
   // Highs::initializeSingleThreadedProfiling: a private profiling target
   // for an instance solved off the MIP's solve thread.
   void initializeSingleThreadedProfiling(HighsProfiling* profiling);
-  // HiGHS-only tuning that has no neutral meaning (scaling, pricing, edge
-  // weights, carries, intra-solve parallelism): Highs::setOptionValue,
+  // HiGHS-only options that have no neutral meaning (scaling, pricing,
+  // edge weights, perturbation, console logging): Highs::setOptionValue,
   // for set-up.  infinite_bound is refused (kError, nothing set); see
   // above.  The const char* overload keeps a string literal from binding
   // to bool.
