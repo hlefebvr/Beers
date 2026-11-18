@@ -11,17 +11,9 @@
  */
 #include "lp_iface/HighsLpBackend.h"
 #include "lp_iface/LpSolverInterface.h"
-#ifdef LP_IFACE_HAVE_CPLEX
-#include "lp_iface/CplexLpBackend.h"
-#endif
 
 bool lpBackendAvailable(LpBackendKind kind) {
   if (kind == LpBackendKind::kHiGHS) return true;
-#ifdef LP_IFACE_HAVE_CPLEX
-  // Compiled in (CMake LP_IFACE_CPLEX=ON).  createLpSolver can still fail
-  // if the CPLEX environment does not open (licence).
-  if (kind == LpBackendKind::kCplex) return true;
-#endif
   return false;
 }
 
@@ -31,12 +23,6 @@ std::unique_ptr<LpSolverInterface> createLpSolver(LpBackendKind kind,
                                                   std::string* error) {
   if (kind == LpBackendKind::kHiGHS)
     return std::unique_ptr<LpSolverInterface>(new HighsLpBackend());
-#ifdef LP_IFACE_HAVE_CPLEX
-  if (kind == LpBackendKind::kCplex) {
-    std::unique_ptr<CplexLpBackend> cplex = CplexLpBackend::create(error);
-    return std::unique_ptr<LpSolverInterface>(cplex.release());
-  }
-#endif
   if (error)
     *error = std::string("LP backend '") + lpBackendName(kind) +
              "' is not compiled into this build";

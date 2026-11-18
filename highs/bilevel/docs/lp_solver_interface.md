@@ -1,25 +1,24 @@
 # Solver-neutral LP interface
 
 Status: **stage 5b (2026-10-17).** Headers, `.cpp` bodies of the HiGHS
-backend, the optional CPLEX backend (a local, non-distributable build:
-[Stage 5a](#stage-5a-cplex-backend)), selectable with the `lp_backend`
-option / `--lp-backend` and calibrated
-([Stage 5b](#stage-5b-selecting-the-backend)), and `[lp_iface]` unit tests in
-[`highs/lp_iface/`](../../lp_iface/). The MIP layer's node LP
+backend (the only standard backend), the `lp_backend` option /
+`--lp-backend` ([Stage 5b](#stage-5b-selecting-the-backend)), and
+`[lp_iface]` unit tests in [`highs/lp_iface/`](../../lp_iface/). The MIP layer's node LP
 (`HighsLpRelaxation`: M1 and the M2-M7 LPs built from it), the
 λ-cleanup LP (M11), the certification repair LP (M10) and the SD root
 aggregate's probe and EF LPs (M12, M13) run on the interface; every MIP-layer
-LP solve does except the out-of-scope M9 (M8, the root race, joined in the
-[CPLEX tuning](#root-race-on-the-interface) follow-up). So do the bilevel
+LP solve does except the out-of-scope M9 (M8, the root race, joined with the
+[neutral race](#root-race-on-the-interface)). So do the bilevel
 auxiliary LPs (B2-B14 and the follower recession check); the KKT MIP (B1) and
 PADM (B15/B16) stay on `Highs`. Where the implementation departs from the
 briefs below, see [Stage 1 deviations](#stage-1-deviations),
 [Stage 2](#stage-2-node-lp-on-the-interface),
 [Stage 3](#stage-3-λ-cleanup-lp-on-the-interface),
 [Stage 4a](#stage-4a-repair-and-sd-root-lps-on-the-interface),
-[Stage 4b](#stage-4b-bilevel-auxiliary-lps-on-the-interface),
-[Stage 5a](#stage-5a-cplex-backend) and
-[Stage 5b](#stage-5b-selecting-the-backend). This note
+[Stage 4b](#stage-4b-bilevel-auxiliary-lps-on-the-interface) and
+[Stage 5b](#stage-5b-selecting-the-backend); the contract details found by
+the conformance tests are in
+[Conformance and contract details](#conformance-and-contract-details). This note
 replaces the earlier draft "Node-LP engine seam and a bilevel-owned dual
 simplex". That draft was a node-LP-only seam whose contract was HiGHS-coupled
 (`accepts(const Highs&)`, `solve(Highs&)`, ticks in HEkk units). From it this
@@ -31,7 +30,7 @@ discipline.
 
 | Driver | What the interface buys |
 |---|---|
-| A second LP solver | The CPLEX callable library is the reference second backend. Every LP solve in scope can be pointed at it without touching the caller. |
+| Backend independence | Every LP solve in scope goes through one neutral class, so a backend can be added or swapped without touching the caller. |
 | Upstream isolation | Callers stop reaching into `Highs` internals (about 105 `getLpSolver()` calls outside `HighsLpRelaxation`, in 11 files of `highs/mip`). Fork-only simplex fast paths stay behind one class. |
 | Boilerplate | The same three blocks are written out at every site: the tick clamp (a `kCallbackSimplexInterrupt` lambda comparing `cumulativeSyntheticTick()`, 14 sites), the cumulative time limit (`time_limit = getRunTime() + remaining`, about 22), and the thread swap (`runAuxiliary` / the `hgs_optimize` swap, about 20). Each becomes one field of a per-solve request. |
 
@@ -74,9 +73,6 @@ document that covers a shared layer lives in this directory.
 | `LpSolverFactory.cpp` | The selection functions. The only neutral-API translation unit that knows the concrete backends |
 | `HighsLpBackend.h` | `HighsLpBackend` (the HiGHS adapter: forwarding, conversions, status mapping, HiGHS-only set-up), `HighsLpBackendConfig`, `HighsLpEntry` |
 | `HighsLpBackend.cpp` | The adapter's bodies: forwarding, callback, request apply/restore, conversions, `statusFromHighs`, layout `static_assert`s |
-| `CplexLpBackend.h` | `CplexLpBackend` (stage 5a, optional): the CPLEX backend; forward-declares CPLEX's handle types, so it does not include `cplex.h` |
-| `CplexLpBackend.cpp` | Its bodies; empty unless `LP_IFACE_HAVE_CPLEX` is defined (CMake `LP_IFACE_CPLEX=ON`), so Bazel's `lp_iface/*.cpp` glob and every default build stay CPLEX-free |
-| `cmake/lp-iface-cplex.cmake` | The `LP_IFACE_CPLEX` / `CPLEX_ROOT` options, header and library lookup, `lp_iface_cplex_attach` |
 
 ## Contract
 
@@ -84,7 +80,7 @@ document that covers a shared layer lives in this directory.
 |---|---|
 | Object | One resident LP, edited incrementally and re-solved warm. |
 | Vocabulary | Only neutral types: models are `LpModel`, the index type is `LpIndex`, the sentinels are `kLpInf` / `kLpCountInf` and `LpReturn` is the call outcome. Nothing in the neutral API names a solver, a solver type or a solver option. |
-| Model access | No model *object* is returned. Callers query `numCols`, `numRows`, `numNonzeros`, `objectiveSense`, `objectiveOffset`, `getColCosts`, `getColBounds`, `getRowBounds`, `getColumn`, `getRow`, `getModel`, or read the zero-copy views `colCostData`, `colLowerData`, `colUpperData`, `rowLowerData`, `rowUpperData` and `colwiseMatrixData` (stage 2: the node LP's hot reads). A backend without native arrays keeps a cache for the views (CPLEX: `CPXget*` into it, refreshed after its own edits). |
+| Model access | No model *object* is returned. Callers query `numCols`, `numRows`, `numNonzeros`, `objectiveSense`, `objectiveOffset`, `getColCosts`, `getColBounds`, `getRowBounds`, `getColumn`, `getRow`, `getModel`, or read the zero-copy views `colCostData`, `colLowerData`, `colUpperData`, `rowLowerData`, `rowUpperData` and `colwiseMatrixData` (stage 2: the node LP's hot reads). A backend without native arrays keeps a cache for the views, refreshed after its own edits. |
 | LP only | `LpModel` has continuous variables only, so there is nothing to refuse; `loadModel` refuses an inconsistent `LpModel` (`kError`, instance untouched). The HiGHS adapter's `loadHighsLp` and `fromHighsLp` refuse a non-continuous `integrality_`. Annotation channels (`bilevel_`, ...) are outside the contract: `loadHighsLp` forwards them unchanged, `fromHighsLp` drops them. |
 | Settings vs request | `configure(LpSettings)` is sticky. `LpSolveRequest` is one solve: its limits and method/presolve/crossover overrides are applied, then **restored** after the solve. |
 | "Leave alone" defaults | Every settings or request field has a default that changes nothing (negative tolerance, `kDefault`, `kLpInf`, `kLpCountInf`, `kInherit`). A HiGHS backend wrapped around an already-configured LP therefore behaves bit for bit like that LP. This is the migration lever. |
@@ -100,7 +96,7 @@ document that covers a shared layer lives in this directory.
 | `LpIndex` (`int`) | Row/column index and count | `HighsInt`. Same type in a default build: index arrays are passed through, no copy. The adapter alone would also work in a `HIGHSINT64` build, converting through scratch buffers (one copy per indexed edit, `basicHeader`, `tableauRow` index list, masks, the matrix view); `sizeof(LpIndex) <= sizeof(HighsInt)` is asserted. The library as a whole does not build that way: the bilevel layer static_asserts `HighsInt == int` (`highs_model_ops.h`), and since stage 2 the MIP layer does too (`HighsLpRelaxation.cpp` asserts `LpIndex == HighsInt`, because it hands its `HighsInt` index arrays to the interface unconverted; since stage 4a so does `HighsSdRootAggregate.cpp`, for the EF's block rows). Supporting `HIGHSINT64` would mean converting at those sites as well |
 | `LpCount` (`int64_t`), `kLpCountInf` | Iteration limits and counts | Limits clamp to `kHighsIInf`; counts widen exactly |
 | `kLpInf` | Infinite bound, "no limit"; the value backends report | Both are `numeric_limits<double>::infinity()`; equality is asserted at construction (not a constant expression in C++11) |
-| `kLpInfiniteBound` (`1e20`) | Input threshold: every bound with \|v\| ≥ 1e20 is infinite | HiGHS's `infinite_bound` default and CPLEX's `CPX_INFBOUND` are both 1e20. The HiGHS adapter resets any other `infinite_bound` to 1e20 after passing options (constructor, `passHighsOptions`) and reports `kWarning` (`constructionStatus()` for the constructor) |
+| `kLpInfiniteBound` (`1e20`) | Input threshold: every bound with \|v\| ≥ 1e20 is infinite | HiGHS's `infinite_bound` default is 1e20. The HiGHS adapter resets any other `infinite_bound` to 1e20 after passing options (constructor, `passHighsOptions`) and reports `kWarning` (`constructionStatus()` for the constructor) |
 | `LpReturn` (`kOk`, `kWarning`, `kError`) | Call outcome | `returnFromHighs(HighsStatus)` |
 | `LpSense` | Objective sense | `ObjSense` (`kMinimize = 1`, `kMaximize = -1` there), mapped explicitly |
 | `LpBasisStatus` | Basis status | `HighsBasisStatus`: same numbering and size, `static_assert`ed in `HighsLpBackend.cpp`; converted by cast |
@@ -109,37 +105,35 @@ document that covers a shared layer lives in this directory.
 | `LpBasis` | Statuses plus an opaque payload (`payload_backend`, default `kNone`; `payload_values`; `payload_tags[2]`) whose layout the owning backend defines | `toHighsBasis` / `fromHighsBasis`. HiGHS layout: `payload_values` = `HighsBasis::scattered_dual_edge_weight`, `payload_tags` = {`dse_generation`, `dse_num_col`}. Another backend's payload is ignored |
 | `LpStatus` | Solve outcome | `statusFromHighs(HighsModelStatus)`, the table below |
 
-The only solver names in the neutral layer are the `LpBackendKind`
-enumerators (`kHiGHS`, `kCplex`) and their strings (`"highs"`,
-`"cplex"`): they identify the backends. A check that runs with the stage
-validation, case-insensitive since stage 2 and covering CPLEX since stage
-5a: `grep -niE 'highs|ekk|synthetic|cplex|cpx'
-highs/lp_iface/LpSolverTypes.* highs/lp_iface/LpSolverInterface.*` prints
-only the allowed exceptions listed under [Stage 2 validation](#validation)
-and [Stage 5a](#stage-5a-cplex-backend).
+The only solver name in the neutral layer is the `LpBackendKind`
+enumerator `kHiGHS` and its string `"highs"`: it identifies the backend. A
+check that runs with the stage validation, case-insensitive since stage 2:
+`grep -niE 'highs|ekk|synthetic' highs/lp_iface/LpSolverTypes.*
+highs/lp_iface/LpSolverInterface.*` prints only the allowed exceptions
+listed under [Stage 2 validation](#validation).
 
 The HiGHS adapter class may use HiGHS names and types in its own public
 methods (`passHighsOptions`, `toHighsBasis`, `loadHighsLp`, `highs()`).
 
 ### Status mapping
 
-The mapping lives in each backend (`HighsLpBackend::statusFromHighs`,
-`CplexLpBackend::statusFromCplex`), not in the neutral layer.
+The mapping lives in the backend (`HighsLpBackend::statusFromHighs`), not
+in the neutral layer.
 
-| `LpStatus` | `HighsModelStatus` | CPLEX `CPXgetstat` |
-|---|---|---|
-| `kNotSolved` | `kNotset` | 0 (no solution) |
-| `kOptimal` | `kOptimal`; `kModelEmpty` whose rows all admit 0 | `CPX_STAT_OPTIMAL` |
-| `kInfeasible` | `kInfeasible`; `kModelEmpty` with a row that excludes 0 | `CPX_STAT_INFEASIBLE` |
-| `kUnbounded` | `kUnbounded` | `CPX_STAT_UNBOUNDED` |
-| `kUnboundedOrInfeasible` | `kUnboundedOrInfeasible` | `CPX_STAT_INForUNBD` (after presolve the backend first re-solves without it, as HiGHS does: stage 5a) |
-| `kObjectiveCutoff` | `kObjectiveBound` | `CPX_STAT_ABORT_OBJ_LIM`, `CPX_STAT_ABORT_DUAL_OBJ_LIM`, only when the request set a cutoff and a simplex method stopped (stage 5b); otherwise `kUnknown` |
-| `kIterationLimit` | `kIterationLimit` | `CPX_STAT_ABORT_IT_LIM` |
-| `kTimeLimit` | `kTimeLimit` | `CPX_STAT_ABORT_TIME_LIM` |
-| `kWorkLimit` | `kInterrupt` when the backend's own work stop fired | `CPX_STAT_ABORT_DETTIME_LIM` |
-| `kInterrupted` | `kInterrupt` (caller flag or chained callback), `kHighsInterrupt` | `CPX_STAT_ABORT_USER` |
-| `kUnknown` | `kUnknown`, `kObjectiveTarget` | `CPX_STAT_OPTIMAL_INFEAS`, `CPX_STAT_NUM_BEST`, `CPX_STAT_FEASIBLE`, `CPX_STAT_ABORT_PRIM_OBJ_LIM`, `CPX_STAT_OPTIMAL_FACE_UNBOUNDED` |
-| `kError` | `kLoadError`, `kModelError`, `kPresolveError`, `kSolveError`, `kPostsolveError`, `kMemoryLimit`, `kSolutionLimit` | anything else, or a nonzero return code |
+| `LpStatus` | `HighsModelStatus` |
+|---|---|
+| `kNotSolved` | `kNotset` |
+| `kOptimal` | `kOptimal`; `kModelEmpty` whose rows all admit 0 |
+| `kInfeasible` | `kInfeasible`; `kModelEmpty` with a row that excludes 0 |
+| `kUnbounded` | `kUnbounded` |
+| `kUnboundedOrInfeasible` | `kUnboundedOrInfeasible` |
+| `kObjectiveCutoff` | `kObjectiveBound` |
+| `kIterationLimit` | `kIterationLimit` |
+| `kTimeLimit` | `kTimeLimit` |
+| `kWorkLimit` | `kInterrupt` when the backend's own work stop fired |
+| `kInterrupted` | `kInterrupt` (caller flag or chained callback), `kHighsInterrupt` |
+| `kUnknown` | `kUnknown`, `kObjectiveTarget` |
+| `kError` | `kLoadError`, `kModelError`, `kPresolveError`, `kSolveError`, `kPostsolveError`, `kMemoryLimit`, `kSolutionLimit` |
 
 `kUnknown` means the solve finished without a clean certificate. The caller
 decides from `basis_valid` and the infeasibility maxima, as
@@ -148,23 +142,23 @@ migrated `switch` that separates statuses this table merges
 (`kModelEmpty`, `kObjectiveTarget`) must either prove the merged case
 unreachable or switch on `native_status`.
 
-### Conventions: HiGHS vs CPLEX
+### Conventions
 
-| Topic | Neutral (= HiGHS public) | CPLEX, and what its backend does |
-|---|---|---|
-| Infinity | `kLpInf` (= `kHighsInf`) | `CPX_INFBOUND = 1e20`; values with \|v\| ≥ 1e20 map to ±inf both ways |
-| Row value | activity `a_i x` | `CPXgetslack` gives `rhs - a_i x` for `'L'`, `'G'`, `'E'` and `a_i x - rhs` for `'R'` (verified); activity = `rhs - slack` resp. `rhs + slack`; a free row's activity is computed as `a_i x` (its `rhs` is `1e20`) |
-| Duals | `c - A^T y = d` in the model's sense | same (`CPXgetpi`, `CPXgetdj`) |
-| Row bounds | `[row_lower, row_upper]` | sense, rhs and rngval. The backend always writes `'R'` with `rhs = lower` and `rngval = upper - lower > 0` (moved by up to a few ulps so that `rhs + rngval == upper` exactly when a double allows it); one-sided rows use `'L'`/`'G'`, equalities `'E'`, free rows `'L'` with `rhs = CPX_INFBOUND`. A bound edit can change the sense (`CPXchgsense` + `CPXchgrhs` + `CPXchgrngval`, each only for the rows where it changes; [CPLEX tuning](#cplex-tuning)). `lower > upper` has no CPLEX form: CPLEX holds an `'E'` row at the snap value (an integer end, else the midpoint), the mirror the true bounds (crossed bounds, below) |
-| Row basis status | describes the activity: `kLower` = at `row_lower` | describes the slack (`CPXgetbase` rstat). Fixed map (verified): `'L'`: `CPX_AT_LOWER` ↔ `kUpper`. `'G'`/`'E'`: `CPX_AT_LOWER` ↔ `kLower`. `'R'`: `CPX_AT_LOWER` ↔ `kLower`, `CPX_AT_UPPER` ↔ `kUpper`. A free row (`'L'`, `rhs = 1e20`) nonbasic ↔ `kZero` |
-| Column basis status | `kLower`/`kBasic`/`kUpper`/`kZero` | `CPX_AT_LOWER`/`CPX_BASIC`/`CPX_AT_UPPER`/`CPX_FREE_SUPER` |
-| Basic header | variable index: `j` for column `j`, `num_col + i` for row `i` (HiGHS `getBasicVariablesArray`) | `CPXgetbhead` returns `-(i+1)` for rows; the backend translates |
-| Logical column in `B` | `+e_i`. HEkk's logical carries bounds `[-upper, -lower]`, so its value is `-a_i x` | `+e_i` for `'L'` and `'E'` rows, `-e_i` for `'G'` and `'R'` rows (verified: `CPXbinvrow` against `B`). The backend negates the `B^{-1}` row, the tableau row and the tableau-column entry at every position whose basic variable is a `'G'` or `'R'` logical, so its outputs use `+e_i`. Callers use row activities, never logical values |
-| Farkas ray | multipliers `w`: `(w^T A) x ≤ Σ w_i·(w_i>0 ? upper_i : lower_i)` has no solution in the column box. HiGHS: `w = -getDualRaySparse`, entry order kept | `CPXdualfarkas` (`y`: `y^T A x ≥ y^T b` on the rows); `w = -y` (verified on `'G'`/`'L'`, `'R'`/`'G'`, `'R'`/`'E'` pairs), nonzeros in index order |
-| Basis payload | opaque `LpBasis` payload; HiGHS: scattered DSE weights plus {`dse_generation`, `dse_num_col`} | `CPXgetdnorms` scattered by variable index (`num_col + num_row` values, 0 for nonbasic) plus {`num_col`, `num_row`}; `setBasis` hands it to `CPXcopydnorms` |
+The neutral conventions are HiGHS's public ones; every backend converts to
+them.
 
-Stage 5a verified every CPLEX entry of this table by fixture tests
-(open question 1, resolved).
+| Topic | Contract |
+|---|---|
+| Infinity | `kLpInf` (= `kHighsInf`); input values with \|v\| ≥ `kLpInfiniteBound` are infinite |
+| Row value | activity `a_i x` |
+| Duals | `c - A^T y = d` in the model's sense |
+| Row bounds | `[row_lower, row_upper]` |
+| Row basis status | describes the activity: `kLower` = at `row_lower` |
+| Column basis status | `kLower`/`kBasic`/`kUpper`/`kZero` |
+| Basic header | variable index: `j` for column `j`, `num_col + i` for row `i` (HiGHS `getBasicVariablesArray`) |
+| Logical column in `B` | `+e_i`. HEkk's logical carries bounds `[-upper, -lower]`, so its value is `-a_i x`. Callers use row activities, never logical values |
+| Farkas ray | multipliers `w`: `(w^T A) x ≤ Σ w_i·(w_i>0 ? upper_i : lower_i)` has no solution in the column box. HiGHS: `w = -getDualRaySparse`, entry order kept |
+| Basis payload | opaque `LpBasis` payload; HiGHS: scattered DSE weights plus {`dse_generation`, `dse_num_col`} |
 
 ## Capability model and fallback rule
 
@@ -201,27 +195,21 @@ General rule: fall back to HiGHS only for queries that are pure functions of
 - **Partly counted methods.** A backend may count only part of a
   method's work: a HiGHS barrier solve without crossover adds 0 (tested);
   a crossover's simplex clean-up adds its ticks, and a work limit stops it
-  (tested bitwise against the raw tick clamp on gas11, stage 4b). CPLEX's
-  dettime counts everything, which is stricter.
-- **CPLEX.** Native effort is the accumulated `CPXgetdettime` delta around
-  each call. The per-solve limit is `CPX_PARAM_DETTILIM = stop - now`.
-  `nativeEffortPerUnit()` is a calibration constant: CPLEX deterministic
-  ticks per HEkk tick, fitted on matched LP solves. Stage 5b set it to
-  **3.2e-6** (`CplexLpBackend::dettimePerWorkUnit()`), one constant for
-  every method; the data, the spread and CPLEX's uncounted-by-HiGHS
-  start-up work are in [Stage 5b](#calibration-of-the-work-unit). Re-tuning
-  budgets is a separate, later task.
+  (tested bitwise against the raw tick clamp on gas11, stage 4b).
+- **Other backends.** A backend with its own effort measure sets
+  `nativeEffortPerUnit()` to its native effort per HEkk tick, fitted on
+  matched LP solves.
 - **Seconds.** The `det_effort.hpp` conversion from units to seconds stays
   with the consumers, on top of units.
 
 ## Termination hook
 
-| Source | Neutral | HiGHS backend | CPLEX backend |
-|---|---|---|---|
-| Work | `work_limit`, `work_deadline` | One `kCallbackSimplexInterrupt` callback that the backend owns: `user_interrupt = cumulativeSyntheticTick() > stop`. This is today's clamp predicate, so the stop iteration is the same | `CPX_PARAM_DETTILIM` |
-| Wall | `time_limit` | `setTimeLimitFast(getRunTime() + limit)`, restored afterwards | `CPX_PARAM_TILIM` (already per call) |
-| External | `interrupt` (`const std::atomic<bool>*`) | polled in the same callback; `kCallbackIpmInterrupt` started too when a flag or a callback chain is set (the work stop is simplex-only) | `CPXsetterminate` on a backend-owned `volatile int`; a preset flag is copied in before the call, a later one by an LP callback that polls the atomic (stage 5a, open question 2) |
-| HiGHS-only chain | `HighsLpBackend::setCallbackChain` | called after the backend's checks with the original arguments. Root racing chains here instead of calling `Highs::setCallback` | n/a |
+| Source | Neutral | HiGHS backend |
+|---|---|---|
+| Work | `work_limit`, `work_deadline` | One `kCallbackSimplexInterrupt` callback that the backend owns: `user_interrupt = cumulativeSyntheticTick() > stop`. This is today's clamp predicate, so the stop iteration is the same |
+| Wall | `time_limit` | `setTimeLimitFast(getRunTime() + limit)`, restored afterwards |
+| External | `interrupt` (`const std::atomic<bool>*`) | polled in the same callback; `kCallbackIpmInterrupt` started too when a flag or a callback chain is set (the work stop is simplex-only) |
+| HiGHS-only chain | `HighsLpBackend::setCallbackChain` | called after the backend's checks with the original arguments. Root racing chains here instead of calling `Highs::setCallback` |
 
 The backend owns the `Highs` callback slot. Nobody else may call
 `setCallback` on a wrapped `Highs`.
@@ -231,17 +219,16 @@ The backend owns the `Highs` callback slot. Nobody else may call
 `LpSettings::threads` is applied at solve time, because an instance can be
 built on one thread and solved on another.
 
-| Policy | HiGHS | CPLEX |
-|---|---|---|
-| `kInherit` | touch nothing (the node LP keeps its configured options) | the instance's own setting: one thread from construction (stage 5b; CPLEX's default 0 would be its automatic count), whatever `LpSettings::parallel` says (`LpIfaceCplexThreadPolicy`) |
-| `kSerial` | `threads = auxiliarySolveThreads()` (`mip/HighsAuxiliarySolve.h`), `parallel = off`: the former `runAuxiliary`, deleted in stage 4a | `CPX_PARAM_THREADS = 1` |
-| `kFixed` | `threads = num_threads`. Invalid on a scheduler thread of another size | `CPX_PARAM_THREADS = num_threads` |
+| Policy | HiGHS |
+|---|---|
+| `kInherit` | touch nothing (the node LP keeps its configured options) |
+| `kSerial` | `threads = auxiliarySolveThreads()` (`mip/HighsAuxiliarySolve.h`), `parallel = off`: the former `runAuxiliary`, deleted in stage 4a |
+| `kFixed` | `threads = num_threads`. Invalid on a scheduler thread of another size |
 
-Neither CPLEX nor the upstream plugin can see the fork's scheduler, so
-`kInherit` there never means the backend's automatic count: an LP owner
-on a `-j N` worker (the node LP) then runs one thread per worker, as the
-tuned backend's serial node simplex does. An owner that wants more threads
-names them with `kFixed`.
+A backend that cannot see the fork's scheduler must not read `kInherit` as
+its automatic thread count: an LP owner on a `-j N` worker (the node LP)
+then runs one thread per worker. An owner that wants more threads names
+them with `kFixed`.
 
 `hgs_optimize`'s conditional swap-and-restore has the same effect as
 `kSerial` for every serial auxiliary model: the solve is serial on the
@@ -262,7 +249,7 @@ adapter or `nullptr` for any other backend.
 |---|---|---|
 | Hints (`LpSolveRequest::hints`) | Neutral performance hints. `kLpHintNodeResolve` maps to `optimizeLpNodeResolve` | Never change the result contract; unknown hints are ignored |
 | HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, the frozen-randvec guard (`sampleNodeResolveIterations`), the node-LP trace hook (`setNodeLpTrace`), `loadHighsLp`; the static load helper `loadHighsLpInto` (stage 4a: `loadHighsLp` on this adapter, `fromHighsLp` + `loadModel` on any other backend); the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, for performance-only latches, or as performance-only tuning toggled around a single solve (stage 4b: the dual-vertex search's `simplex_scale_strategy` for its presolved dual start), restored afterwards. Must never change what a solve means. Fast setters (`setObjectiveBoundFast`, `setTimeLimitFast`, `setSolverFast`) and the carry options are *implementation* of request fields or config, not API |
-| Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M9; M8 until the [neutral race](#root-race-on-the-interface)) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall: a newly migrated feature with a neutral meaning gets a neutral form (as the primal start did in stage 4b), never a new hatch. Since stage 4b the count was 1 (M8); since the [CPLEX tuning](#cplex-tuning) branch's neutral root race it is 0 |
+| Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M9; M8 until the [neutral race](#root-race-on-the-interface)) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall: a newly migrated feature with a neutral meaning gets a neutral form (as the primal start did in stage 4b), never a new hatch. Since stage 4b the count was 1 (M8); since the [neutral root race](#root-race-on-the-interface) it is 0 |
 
 ## Ownership and lifetime
 
@@ -277,60 +264,57 @@ adapter or `nullptr` for any other backend.
 - An instance is never used by two threads at once. It may move between
   threads; that is why the thread policy is applied at solve time.
 - Epochs, from the old draft: a backend may keep private resident state
-  (a copied HEkk engine, a CPLEX shadow). It drops that state at
+  (for example a copied HEkk engine). It drops that state at
   structure, basis or option changes. `notifyExternalChange` is how code
   that used the raw solver reports those changes.
 
 ## Call mapping
 
-| Interface | HiGHS (`HighsLpBackend`) | CPLEX |
-|---|---|---|
-| construct / `clone` | `Highs`; `output_flag=false`, `passOptions`, `passModel`, `setBasis` | `CPXopenCPLEX` + `CPXcreateprob`; `clone`: a new environment, the changed parameters (`CPXgetchgparam`), `getModel` + `loadModel`, `getBasis` + `setBasis` |
-| `configure` | `setOptionValue` (tolerances, `random_seed`, `output_flag`, `presolve`, `solver`/`simplex_strategy`, `simplex_iteration_limit`, `parallel` on/off; `LpThreads::kSerial` sets `parallel = off` at each solve regardless) | `CPXsetdblparam`/`CPXsetintparam`/`CPXsetlongparam`: `EPRHS`, `EPOPT`, `RANDOMSEED`, `SCRIND`, `PREIND`, `ITLIM`; `parallel = kOff` -> `CPX_PARAM_THREADS = 1` unless a `kSerial`/`kFixed` policy sets the threads. The method is not written to `LPMETHOD`: it is stored and dispatched per solve (`solve` row) |
-| `loadModel` | `toHighsLp` + `passModel(HighsLp)` | `CPXcopylp` (+ `CPXchgobjoffset`) |
-| model queries | `getLp()` fields; `getColumn` / `getRow` from the stored matrix in either orientation | sizes, sense, offset, costs and bounds from the backend's mirror (stage 5a); `CPXgetcols` / `CPXgetrows`, `CPXgetnumnz`; `notifyExternalChange` re-reads the mirror with `CPXgetobj`, `CPXgetlb` / `CPXgetub`, `CPXgetrhs` + `CPXgetsense` + `CPXgetrngval` |
-| `changeObjectiveSense` / `Offset` | `changeObjectiveSense` / `changeObjectiveOffset` | `CPXchgobjsen` / `CPXchgobjoffset` |
-| `changeColCosts[Range]` | `changeColsCost(set)` / `(from,to)` | `CPXchgobj` |
-| `changeColBounds[Range]` | `changeColsBounds(set)` / `(from,to)` | `CPXchgbds` (`'L'`,`'U'`) |
-| `changeRowBounds[Range]` | `changeRowsBounds(set)` / `(from,to)` | `CPXchgsense` + `CPXchgrhs` + `CPXchgrngval`, each on the rows where that part changes |
-| `changeCoefficient` | `changeCoeff` | `CPXchgcoef` |
-| `addRows` / `addCols` | `addRows` / `addCols` | `CPXaddrows` / `CPXaddcols` |
-| `deleteRowsRange` / `Mask` | `deleteRows(from,to)` / `deleteRows(mask)` | `CPXdelrows` / `CPXdelsetrows` (same in/out mask contract) |
-| `deleteColsRange` / `Mask` | `deleteCols(from,to)` / `deleteCols(mask)` | `CPXdelcols` / `CPXdelsetcols` |
-| `getBasis` / `setBasis` | `getBasis` / `setBasis` with `alien = !exact`, payload ↔ DSE fields | `CPXgetbase` / `CPXcopybase` (+ `CPXgetdnorms` / `CPXcopydnorms`) |
-| `basisValid` | `getBasis().valid` | `CPXgetbase` succeeds (CPLEX keeps its basis across edits; `CPXsolninfo` reports none after one) and no `clearSolverState` / `setPrimalStart` since |
-| `clearSolverState`, `kCold` | `clearSolver` | `CPX_PARAM_ADVIND = 0` for the next solve |
-| `solve` | `run` or `optimizeLp` / `optimizeLpNodeResolve` per `HighsLpEntry` and hint | `CPXlpopt` (`kDefault`), `CPXdualopt`, `CPXprimopt`, `CPXhybbaropt` (barrier; its argument is the crossover: `CPXbaropt` never crosses over) |
-| limits | `setTimeLimitFast`, `setObjectiveBoundFast`, `simplex_iteration_limit`, `ipm_iteration_limit`, callback | `TILIM`, `DETTILIM`, `ITLIM`, `BARITLIM`, `OBJULIM` (minimisation only, as on HiGHS), `CPXsetterminate` + LP callback |
-| status, objective | `getModelStatus`, `getInfo()` | `CPXgetstat`, `CPXgetobjval`, `CPXsolninfo` |
-| infeasibility maxima | `info.max_primal/dual_infeasibility` | optimal basic solution: computed from the vectors and the basis; otherwise `CPXgetdblquality` (`CPX_MAX_PRIMAL_INFEAS`, `CPX_MAX_DUAL_INFEAS`) |
-| iterations | `info.simplex/ipm/crossover_iteration_count` | `CPXgetitcnt`, `CPXgetbaritcnt`, `CPXgetcrossp*cnt` + `CPXgetcrossd*cnt` |
-| vectors | `getSolution()` fields | `CPXgetx`, `CPXgetdj`, `CPXgetslack` (activity derived), `CPXgetpi` |
-| `effort` | `cumulativeSyntheticTick()` / 1.0 | Σ `CPXgetdettime` deltas / calibration |
-| `getFarkasRay` | `getDualRaySparse`, negated | `CPXdualfarkas` |
-| `hasFactorization` | `hasInvert` | `CPXgetbhead` succeeds (lost on row-bound, basic-coefficient and structural edits and `setBasis`) |
-| `basicHeader` | `getBasicVariablesArray` | `CPXgetbhead`, translated |
-| `basisInverseRow` | `getBasisInverseRowSparse` | `CPXbinvrow` |
-| `tableauRow` / `tableauColumn` | `getReducedRow` / `getReducedColumn` | `CPXbinvarow` / `CPXbinvacol` |
-| `dualEdgeWeights` | `getDualEdgeWeights` | `CPXgetdnorms` |
-| `setPrimalStart` | `setSolution` (column values only; `basisForSolution` crashes the next solve's basis) | `CPXcopystart` (primal values, no basis) |
-| `saveIterate` / `restoreIterate` | `putIterate` / `getIterate` | not declared: the base emulation, whose `LpBasis` carries the `CPXgetdnorms` payload |
-| concrete-class access | `HighsLpBackend::from()`, `highs()` | the CPLEX backend's own class |
+| Interface | HiGHS (`HighsLpBackend`) |
+|---|---|
+| construct / `clone` | `Highs`; `output_flag=false`, `passOptions`, `passModel`, `setBasis` |
+| `configure` | `setOptionValue` (tolerances, `random_seed`, `output_flag`, `presolve`, `solver`/`simplex_strategy`, `simplex_iteration_limit`, `parallel` on/off; `LpThreads::kSerial` sets `parallel = off` at each solve regardless) |
+| `loadModel` | `toHighsLp` + `passModel(HighsLp)` |
+| model queries | `getLp()` fields; `getColumn` / `getRow` from the stored matrix in either orientation |
+| `changeObjectiveSense` / `Offset` | `changeObjectiveSense` / `changeObjectiveOffset` |
+| `changeColCosts[Range]` | `changeColsCost(set)` / `(from,to)` |
+| `changeColBounds[Range]` | `changeColsBounds(set)` / `(from,to)` |
+| `changeRowBounds[Range]` | `changeRowsBounds(set)` / `(from,to)` |
+| `changeCoefficient` | `changeCoeff` |
+| `addRows` / `addCols` | `addRows` / `addCols` |
+| `deleteRowsRange` / `Mask` | `deleteRows(from,to)` / `deleteRows(mask)` |
+| `deleteColsRange` / `Mask` | `deleteCols(from,to)` / `deleteCols(mask)` |
+| `getBasis` / `setBasis` | `getBasis` / `setBasis` with `alien = !exact`, payload ↔ DSE fields |
+| `basisValid` | `getBasis().valid` |
+| `clearSolverState`, `kCold` | `clearSolver` |
+| `solve` | `run` or `optimizeLp` / `optimizeLpNodeResolve` per `HighsLpEntry` and hint |
+| limits | `setTimeLimitFast`, `setObjectiveBoundFast`, `simplex_iteration_limit`, `ipm_iteration_limit`, callback |
+| status, objective | `getModelStatus`, `getInfo()` |
+| infeasibility maxima | `info.max_primal/dual_infeasibility` |
+| iterations | `info.simplex/ipm/crossover_iteration_count` |
+| vectors | `getSolution()` fields |
+| `effort` | `cumulativeSyntheticTick()` / 1.0 |
+| `getFarkasRay` | `getDualRaySparse`, negated |
+| `hasFactorization` | `hasInvert` |
+| `basicHeader` | `getBasicVariablesArray` |
+| `basisInverseRow` | `getBasisInverseRowSparse` |
+| `tableauRow` / `tableauColumn` | `getReducedRow` / `getReducedColumn` |
+| `dualEdgeWeights` | `getDualEdgeWeights` |
+| `setPrimalStart` | `setSolution` (column values only; `basisForSolution` crashes the next solve's basis) |
+| `saveIterate` / `restoreIterate` | `putIterate` / `getIterate` |
+| concrete-class access | `HighsLpBackend::from()`, `highs()` |
 
 ## Selection
 
 `createLpSolver(kind)` returns a fresh, empty instance, or `nullptr` when
-the backend is not compiled in (or, for CPLEX, its environment does not
-open). `lpBackendAvailable(kCplex)` is true only with the optional target.
-`defaultLpBackend()` returns `kHiGHS`. Since stage 5b the HiGHS option
-`lp_backend` (`highs` | `cplex`, default `highs`) selects the backend:
-`lpBackendFromOptions(const HighsOptions&)` (`HighsLpBackend.h`) reads it
-from the options of the model a site serves, so the choice is per solver
-instance, not a process-wide setting. The option is validated when set (an
-unknown name, or a backend not compiled in, is refused), the bilevel CLI
+the backend is not available. `defaultLpBackend()` returns `kHiGHS`. Since
+stage 5b the HiGHS option `lp_backend` selects the backend; it has the
+single value `highs`. `lpBackendFromOptions(const HighsOptions&)`
+(`HighsLpBackend.h`) reads it from the options of the model a site serves,
+so the choice is per solver instance, not a process-wide setting. The
+option is validated when set (an unknown name is refused), the bilevel CLI
 exposes it as `--lp-backend`, and every site, including the per-site
-exceptions, is listed in
-[Stage 5b](#stage-5b-selecting-the-backend).
+exceptions, is listed in [Stage 5b](#stage-5b-selecting-the-backend).
 
 ## Stage plan
 
@@ -342,8 +326,7 @@ exceptions, is listed in
 | 3 (done: [Stage 3](#stage-3-λ-cleanup-lp-on-the-interface)) | λ-cleanup LP (M11) | Bitwise neutral on cleanup-active instances at `-j 1` and `-j 2` (the threads policy replaces `runAuxiliary`); `hbs_*` suite; a gate-fired check that the cleanup ran |
 | 4a (done: [Stage 4a](#stage-4a-repair-and-sd-root-lps-on-the-interface)) | The remaining MIP-layer auxiliary LPs: repair LP (M10), SD root probe (M12) and EF (M13); `runAuxiliary` deleted | Bitwise neutral where they fire at `-j 1`; at `-j 2` where the baseline reproduces itself; `[lp_iface]` pattern tests |
 | 4b (done: [Stage 4b](#stage-4b-bilevel-auxiliary-lps-on-the-interface); B17-B19 exist only on the packing branches) | Bilevel auxiliary LPs (B2-B14, B17-B19). Port `hgs_aux_lp` / `hgs_optimize` into an `LpSettings` preset; delete the per-site clamp, time-limit and thread code | Per helper: bitwise neutral on an instance where it fires (`--require` its log line); `hbs_*` suite; `mip-lp` A/B. B12's hand pivot also needs a tableau-column regression |
-| 5a (done: [Stage 5a](#stage-5a-cplex-backend)) | CPLEX backend as an optional CMake build (`-DLP_IFACE_CPLEX=ON`, `CPLEX_ROOT`); default builds stay CPLEX-free | Conformance: the backend-neutral tests run over every available backend, in a runtime loop. Fixture tests for row-sense, ranged-row, free-row and basis-status round trips, Farkas validity, `B^{-1}B = I` |
-| 5b (done: [Stage 5b](#stage-5b-selecting-the-backend)) | `lp_backend` option and `--lp-backend`. `LpHighsShadow` not built (CPLEX has the tableau). Calibration of `nativeEffortPerUnit` (3.2e-6), CPLEX's start-up overshoot under a work limit | Local: status/optimum agreement on the stage 4 control and site sets at `-j 1` and `-j 2`, determinism, replay calibration. Open: a matched-run sweep under the evaluation repo's methodology |
+| 5 (done: [Conformance](#conformance-and-contract-details), [Stage 5b](#stage-5b-selecting-the-backend)) | Conformance tests that run over every available backend, in a runtime loop; the contract details they settled. `lp_backend` option and `--lp-backend`; every site reads the backend from the options it serves | Conformance cases green; the default `-j 1` control identical to the previous head |
 
 ## Stage 1 implementation brief
 
@@ -351,8 +334,8 @@ exceptions, is listed in
 
 | File | Content |
 |---|---|
-| `highs/lp_iface/LpSolverTypes.cpp` | `LpBasis::clear`; `LpSparseVector::setup` (resize `array` to `dim`, zero-filled; `index` to `dim`; `count = 0`) and `clear` (zero `array[index[k]]` for `k < count`, `count = 0`); `lpStatusToString`; `lpBackendName` / `lpBackendFromString` (`"highs"`, `"cplex"`) |
-| `highs/lp_iface/LpSolverInterface.cpp` | Constructor and destructor. `solve()`: `stop = min(work_limit < inf ? effort_native_now + work_limit * perUnit : inf, work_deadline < inf ? work_deadline * perUnit : inf)`; `before = nativeEffort()`; `solveNative`; `result.work = (nativeEffort() - before) / perUnit`; store `last_result_`. Default optional methods refuse (`kWarning`, `has_ray = false`, `nullptr`, `false`). Emulated `saveIterate` / `restoreIterate` via `getBasis` / `setBasis`; `dropEmulatedIterate`. Default `notifyExternalChange` drops the emulated iterate on `kLpExternalChangeStructure`. `lpBackendAvailable`, `defaultLpBackend`, `createLpSolver` (`kHiGHS`: `new HighsLpBackend()`; `kCplex`: `nullptr` plus an error string) live in `LpSolverFactory.cpp` |
+| `highs/lp_iface/LpSolverTypes.cpp` | `LpBasis::clear`; `LpSparseVector::setup` (resize `array` to `dim`, zero-filled; `index` to `dim`; `count = 0`) and `clear` (zero `array[index[k]]` for `k < count`, `count = 0`); `lpStatusToString`; `lpBackendName` / `lpBackendFromString` (`"highs"`) |
+| `highs/lp_iface/LpSolverInterface.cpp` | Constructor and destructor. `solve()`: `stop = min(work_limit < inf ? effort_native_now + work_limit * perUnit : inf, work_deadline < inf ? work_deadline * perUnit : inf)`; `before = nativeEffort()`; `solveNative`; `result.work = (nativeEffort() - before) / perUnit`; store `last_result_`. Default optional methods refuse (`kWarning`, `has_ray = false`, `nullptr`, `false`). Emulated `saveIterate` / `restoreIterate` via `getBasis` / `setBasis`; `dropEmulatedIterate`. Default `notifyExternalChange` drops the emulated iterate on `kLpExternalChangeStructure`. `lpBackendAvailable`, `defaultLpBackend`, `createLpSolver` (`kHiGHS`: `new HighsLpBackend()`; any other kind: `nullptr` plus an error string) live in `LpSolverFactory.cpp` |
 | `highs/lp_iface/HighsLpBackend.cpp` | See the forwarding table; also `statusFromHighs` per the status table (`kInterrupt` → `kInterrupted`), the type conversions and the layout `static_assert`s |
 | `check/TestLpSolverInterface.cpp` | Catch tests tagged `[lp_iface]` |
 
@@ -402,7 +385,7 @@ an infeasible LP; an unbounded LP; an LP with ranged, equality and free rows;
 | Test | Asserts |
 |---|---|
 | `LpIfaceStatusMap` | every `HighsModelStatus` from `kMin` to `kMax` maps through `HighsLpBackend::statusFromHighs` as in the table; names are distinct |
-| `LpIfaceSelection` | name round trip; unknown name rejected; `kHiGHS` available, `kCplex` not; `createLpSolver(kCplex) == nullptr` with an error; `kind()`; `HighsLpBackend::from()` finds the adapter and maps `nullptr` to `nullptr` |
+| `LpIfaceSelection` | name round trip; unknown name rejected; `kHiGHS` available, `kNone` not; `createLpSolver(kNone) == nullptr` with an error; `kind()`; `HighsLpBackend::from()` finds the adapter and maps `nullptr` to `nullptr` |
 | `LpIfaceForwardingBitwise` | the same scripted sequence (load, solve, set and range bound edits, cost edits, `addRows`, `deleteRowsMask`, warm re-solve, cold solve, basis round trip) on a raw `Highs` and on `HighsLpBackend`, for each fixture, both entries and three load paths (`LpModel` rvalue, `LpModel` lvalue, `loadHighsLp`): the model queries equal the raw `getLp()`, and `==` on statuses, objective, all four vectors, iteration counts, basis statuses, and `effort() == cumulativeSyntheticTick()` |
 | `LpIfaceRequestRestores` | after a solve with every override set, every touched option equals its pre-solve value |
 | `LpIfaceLimits` | `iteration_limit = 1` → `kIterationLimit`. A cutoff below the optimum → `kObjectiveCutoff`. A finite cutoff on a maximisation model → `kError` with effort unchanged |
@@ -550,13 +533,14 @@ default changed, so `solver_options.md` is untouched.
    statuses are read one at a time (one virtual call each; no basis
    copy). `getModel()` (one O(nnz) copy) serves only the cold full copies:
    the sub-MIP models, the restart model and M7's IPM LP, which copied the
-   `HighsLp` before as well. A CPLEX backend keeps caches behind the views.
+   `HighsLp` before as well. A backend without native arrays keeps caches
+   behind the views.
 2. **Live state next to the snapshot.** Code outside `run()` read
    `getInfo()` / `getModelStatus()` after edits, when HiGHS had already
    invalidated them (an aged-out cut then skips aging, a probe re-solves).
    `currentSolveState()` reports the backend's live state, so those reads
    keep their meaning; `lastResult()` stays the snapshot.
-3. **Node bases are `LpBasis` (open question 5).** Measured on the control
+3. **Node bases are `LpBasis` (open question 1).** Measured on the control
    set (instrumented build): 0.45-1.3 stores and 0.4-0.7 installs per node
    on the bilevel instances (2AP05-1: 8,938 and 9,694 over 19,446 nodes;
    enigma: 17,559 and 17,982 over 35,866). Conversions per operation:
@@ -579,7 +563,7 @@ default changed, so `solver_options.md` is untouched.
    HiGHS's index space. The relaxation converts them where they meet the
    LP, through the adapter's static conversions, which also work for any
    other backend (a `kHiGHS` payload is ignored there).
-4. **M7 runs through the interface (open question 6).** The
+4. **M7 runs through the interface (open question 2).** The
    iteration-limit recovery is an ordinary barrier solve of the same LP:
    a second instance from the same factory, `LpSettings::method =
    kBarrier`, root-only presolve as `kOff` (else the backend default,
@@ -612,7 +596,7 @@ default changed, so `solver_options.md` is untouched.
 
 The views (`colCostData`, `colLowerData`, `colUpperData`, `rowLowerData`,
 `rowUpperData`, `colwiseMatrixData`) are zero-copy on HiGHS because they
-are `Highs`'s own arrays. A backend without native arrays (CPLEX) serves
+are `Highs`'s own arrays. A backend without native arrays serves
 them from caches it owns. The contract every backend keeps:
 
 | Topic | Rule |
@@ -620,7 +604,7 @@ them from caches it owns. The contract every backend keeps:
 | Availability | All six are required core: the node LP reads bounds, costs and A only through them and has no fallback. `colwiseMatrixData` returns false only on a backend failure (HiGHS serves a converted copy should its matrix ever be row-wise). |
 | Lifetime | A pointer is valid until the next mutating call on the same instance: any edit, `addRows`/`addCols`/`delete*`, `loadModel`, `setBasis`, `clearSolverState`, `configure`, `restoreIterate`, and `solve()`. A solve counts because HiGHS may rewrite bounds in it (`infeasibleBoundsOk`) and a backend may refresh its caches there. Callers re-read after any of these (the relaxation takes its views per use and never across an edit). |
 | Content | The model as the backend holds it now, including any change the backend made itself during a solve; equal, value for value, to `getColCosts`, `getColBounds`, `getRowBounds` and `getColumn` (`LpIfaceConformanceViews`). |
-| Infinity | An infinite bound reads `+-kLpInf`, never `+-1e20` or the backend's own sentinel (CPLEX's `+-CPX_INFBOUND` maps to `+-kLpInf`). Input bounds with \|v\| >= `kLpInfiniteBound` are infinite. |
+| Infinity | An infinite bound reads `+-kLpInf`, never `+-1e20` or the backend's own sentinel. Input bounds with \|v\| >= `kLpInfiniteBound` are infinite. |
 | Entry order in a column | Unspecified, but the same as `getColumn` reports. HiGHS keeps load order with added rows appended; callers must not infer a row from its position (stage 2 removed the one place that did). |
 | Cache maintenance (cost) | Bound and cost caches: updated element-wise by the backend's own bound/cost edits, O(edited) per edit, plus one refresh (O(n + m)) after a solve if the solver may move bounds. Matrix cache: dropped on any structural edit (`addRows`, `addCols`, `delete*`, `changeCoefficient`, `loadModel`) and rebuilt lazily on the next `colwiseMatrixData` call, O(nnz) once per structural change, not per read. A node LP reads A at most a few times per structural change (cuts change between separation rounds, not between node re-solves). |
 | Mutable solution | `mutableColValues` / `mutableColDuals` return the backend's solution storage; an edit lasts until the next mutating call and may be read by the backend's next solve (HiGHS: a basis built from the solution when none is valid). |
@@ -753,7 +737,7 @@ as `std::unique_ptr<LpSolverInterface>`, made by
 `run()` (pair-branching cleanup, on the tree search's, the root overlay's
 and the CLNS search's workers) and `repairAtFixedPrimal()` (the
 user-solution dual repair, on its own worker). The cleanup code names no
-HiGHS option, status or call; a CPLEX backend would serve it unchanged.
+HiGHS option, status or call; another backend would serve it unchanged.
 No flag, environment knob or default changed, so `solver_options.md` is
 untouched.
 
@@ -887,7 +871,7 @@ the fresh LP of `HBS_REPAIR_PERSIST=0`, `mip/HighsMipSolverData.cpp`) and
 the SD root aggregate's plain-LP probe (M12) and extended-formulation LP
 (M13, `mip/HighsSdRootAggregate.cpp`). Each is a
 `createLpSolver(defaultLpBackend())` instance; the site code names no HiGHS
-option, status or call, so a CPLEX backend would serve all three unchanged.
+option, status or call, so another backend would serve all three unchanged.
 `runAuxiliary` lost its last caller and is gone. No flag, environment knob
 or default changed; `solver_options.md` changed only where it named the
 deleted mechanism (the `-j` row).
@@ -989,9 +973,9 @@ HiGHS set-up with no neutral meaning), and the static `loadHighsLpInto`
    rather than pinned to HiGHS's values, which would encode one backend's
    defaults as if they were the MIP's settings. The probe did inherit the
    MIP's (through `applyRelaxationSolverOptions`); those now reach every
-   backend through `relaxationSettings`. Whether a second backend needs
-   pinned tolerances here is a stage 5 calibration question
-   ([open question 8](#open-questions)).
+   backend through `relaxationSettings`. Whether another backend needs
+   pinned tolerances here is a calibration question
+   ([open question 4](#open-questions)).
 4. **"choose" is the backend's choice.** The repair LP wrote `presolve =
    choose`, which is HiGHS's default: `kDefault`. `mip_root_presolve_only`
    still turns it off. The EF's explicit `on` is `kOn`.
@@ -1111,7 +1095,7 @@ rounding polish LP (B10), the dual-vertex search's three LPs (B11-B13), the
 user-solution dual completion LP (B14) and the follower recession check's
 direction LP (new since the inventory; `follower_unboundedness.cpp`). The
 site code names no HiGHS option, status or call, except the documented
-HiGHS-only set-up below; a CPLEX backend would serve
+HiGHS-only set-up below; another backend would serve
 every one of them unchanged. B17-B19 (packing price search) and
 `kkt_packing_price.cpp` exist only on the packing branches, not here. No flag,
 environment knob or default changed; `solver_options.md` changed only where
@@ -1184,7 +1168,7 @@ DVS and the dual completion are always launched that way.
 | B14 dual completion | No: the completed vector is offered to the gate and certified | defaults |
 | recession check | No: only `kImprovingDirection` is consumed (`ll_presolve.cpp`), and it rests on `certificate()` / `rational_direction()`, an exact check of the direction; "no direction found" concludes nothing | defaults |
 
-Open question 8's argument covers the "defaults" rows: a second backend's
+Open question 4's argument covers the "defaults" rows: another backend's
 defaults change strength or the chance of a find, never soundness.
 
 ### Decisions
@@ -1207,8 +1191,7 @@ defaults change strength or the chance of a find, never soundness.
      scheduler has already been initialized"). `kFixed(T)` writes exactly
      the old `threads = T` (including `T = 0`, HiGHS's automatic count,
      which a raw `--highs-option threads=0` can produce; the neutral header
-     now documents `num_threads = 0` as the backend's automatic count, which
-     CPLEX's `CPX_PARAM_THREADS = 0` also means). With `T == 1` the old swap
+     now documents `num_threads = 0` as the backend's automatic count). With `T == 1` the old swap
      applied, so `kSerial`. The recession check used raw `run()` without
      the swap; `kFixed` for every `T` is that.
 2. **Lifetime budgets.** Slater (`time_budget` per LP), the rounding polish
@@ -1225,7 +1208,7 @@ defaults change strength or the chance of a find, never soundness.
    For the polish this preserves a latent bug (known issue 1 below).
 3. **Model builders stay on `Highs`.** `ModelBuilder::hpr` writes a `Highs&`
    (B2, B3). Rather than duplicate it, the HPR is built on a `Highs` used as
-   a model only and loaded with `aux_lp_load`; a CPLEX backend takes it
+   a model only and loaded with `aux_lp_load`; another backend would take it
    through `fromHighsLp`. The simple models (CC, screen, certificate,
    `foll_`, `fc_hpr_`) are built directly on the interface with the same
    edit sequence as before, so HiGHS holds the identical model.
@@ -1252,10 +1235,9 @@ defaults change strength or the chance of a find, never soundness.
    through `from()->setHighsOptionValue`; another backend ignores it. Unlike
    the other set-up it is toggled around one solve, not only at build,
    which the access rule allows for performance-only tuning (it was
-   amended for this). Scaling does have neutral analogues -- CPLEX
-   `CPX_PARAM_SCAIND`, Gurobi `ScaleFlag` -- so a coarse `LpSettings` (or
-   request) scaling toggle is a candidate for stage 5, once a second
-   backend shows what the common ground is.
+   amended for this). Scaling does have analogues in other LP solvers, so a
+   coarse `LpSettings` (or request) scaling toggle is a candidate once a
+   second backend shows what the common ground is.
 6. **Statuses and errors.** `hgs_optimize` threw on a `kError` return
    unless the model status was `kSolveError`, and `hgs_status` threw on
    statuses it did not list (`kModelEmpty`, `kLoadError`, ...). The
@@ -1275,7 +1257,7 @@ defaults change strength or the chance of a find, never soundness.
    (`changeObjectiveSense`), objective replacement (`changeColCosts`,
    `changeColCostsRange`), the tableau and the basis calls were all there.
    The greedy follower's opt-in warm start needed a primal start, which has
-   a neutral meaning (a crash hint; CPLEX `CPXcopystart`), so it became
+   a neutral meaning (a crash hint), so it became
    `kLpCapabilityPrimalStart` + `setPrimalStart(num, values)` rather than a
    hatch (review follow-up): without the capability the call is a
    `kWarning` no-op. `LpIfacePrimalStart` pins it bitwise against
@@ -1343,8 +1325,7 @@ The opt-in follower warm start (`HBS_GREEDY_FOLL_WARMSTART`, off by default,
 measured negative, removed in R56; the capability stays in the interface
 and its tests without a solver caller), which first went through a tagged
 `Highs::setSolution` cast, used the optional capability `kLpCapabilityPrimalStart` /
-`setPrimalStart` (decision 7; on HiGHS exactly that `setSolution`, on CPLEX
-`CPXcopystart`). Other `HighsLpBackend` uses in `highs/bilevel`, none with a neutral
+`setPrimalStart` (decision 7; on HiGHS exactly that `setSolution`). Other `HighsLpBackend` uses in `highs/bilevel`, none with a neutral
 meaning: `make_aux_lp`'s tuning (`log_to_console`, two carries, frozen
 random vectors), DVS's `simplex_scale_strategy`, and the static
 `loadHighsLpInto`.
@@ -1420,174 +1401,18 @@ and the median DVS wall (the `[dvs-*]` lines' `time=`), deterministic fields
 No per-solve overhead is visible: a DVS pinned LP is about 0.1 ms here, and
 the interface adds a request apply/restore and a virtual call per solve.
 
-## Stage 5a: CPLEX backend
+## Conformance and contract details
 
-`CplexLpBackend` (`lp_iface/CplexLpBackend.{h,cpp}`) implements the
-interface on the IBM ILOG CPLEX callable C library (no Concert). It was
-written and tested against CPLEX Studio 22.1.2 on arm64 macOS.
-`createLpSolver(LpBackendKind::kCplex)` returns it when the build has it;
-in stage 5a nothing in the solver selected it (stage 5b added the
-`lp_backend` option). The neutral layer did not change in
-this stage: no header, type or contract edit was needed (findings at the
-end).
-
-### Build and licensing
-
-```bash
-cmake -S . -B build-cplex -DCMAKE_BUILD_TYPE=Release -DBUILD_BILEVEL=ON \
-  -DBUILD_TESTING=ON -DALL_TESTS=ON \
-  -DLP_IFACE_CPLEX=ON -DCPLEX_ROOT=/path/to/CPLEX_Studio2212
-cmake --build build-cplex -j 4
-./build-cplex/bin/unit_tests "[lp_iface]"
-```
-
-| Item | Rule |
-|---|---|
-| Options | `LP_IFACE_CPLEX` (default `OFF`) and `CPLEX_ROOT` (the Studio root or its `cplex/` directory; both accepted; also read from the `CPLEX_ROOT` environment variable). Defined in `cmake/lp-iface-cplex.cmake`, included by the top-level `CMakeLists.txt` |
-| Lookup | `ilcplex/cplex.h` under `<root>/include` or `<root>/cplex/include`; `libcplex.a` under `.../lib/<platform>/static_pic`, platform `arm64_osx`, `x86-64_osx` or `x86-64_linux` (anything else is a configure error). Linked with `pthread`, `m` and `dl`. A `CPLEX_ROOT` (or platform) that differs from the previous configure's drops the cached `CPLEX_INCLUDE_DIR` / `CPLEX_LIBRARY` and looks again; on the first configure, paths passed with `-DCPLEX_INCLUDE_DIR` / `-DCPLEX_LIBRARY` are kept |
-| Exported symbols | The shared `libhighs` of an ON build exports CPLEX's C symbols (`CPX*`) besides `CplexLpBackend`; the tests call a few of them through it. A program linking that `libhighs` must not link a second CPLEX copy |
-| Targets | `lp_iface_cplex_attach(highs)` adds `CplexLpBackend.cpp` (outside the unity batches), the include path, the library and the private define `LP_IFACE_HAVE_CPLEX`. `unit_tests` gets the define and the include path, not the library (CPLEX lives in `libhighs` once; a second static copy in the test binary would split CPLEX's global state) |
-| Default build | No CPLEX code: the `.cpp` is not added, and it compiles to nothing without the define anyway. `nm -g` on the default `libhighs` shows no `CPX`/`Cplex` symbol |
-| Meson, Bazel | Untouched and effectively `OFF`: Meson lists its sources explicitly; Bazel's `highs/lp_iface/*.cpp` glob picks the file up, which is empty without the define. Only CMake with `FAST_BUILD=ON` builds the backend (`FAST_BUILD=OFF` is a configure error) |
-| Licensing | CPLEX is proprietary. A build with `LP_IFACE_CPLEX=ON` links CPLEX statically into `libhighs`: such binaries are for local use and **must not be distributed**. The option is for local builds only; CI and releases stay `OFF`. A solve needs a valid licence: without one the environment does not open, and `createLpSolver(kCplex)` returns `nullptr` with CPLEX's message (`lpBackendAvailable` reflects only the build) |
-
-`solver_options.md` is unchanged: it owns run-time flags and environment
-knobs, and this stage adds neither.
-
-### Mapping
-
-The call-mapping and conventions tables above carry the CPLEX column as
-implemented. What the backend adds around them:
-
-| Topic | Implementation |
-|---|---|
-| Environment | One `CPXENVptr` and one problem per instance, opened in the constructor (`SCRIND` off) and closed in the destructor. `clone()` opens a new environment, copies every non-default parameter (`CPXgetchgparam` + typed get/set), the model (`getModel` + `loadModel`) and the basis with its norms (`getBasis` + `setBasis`); effort starts at 0 |
-| Model mirror and views | Costs, column and row bounds (neutral form, `±kLpInf`), sense, offset and each row's CPLEX sense and `rhs`, updated by the backend's own edits after CPLEX accepted them; CPLEX never changes them in a solve. The views and the cost/bound queries read the mirror. `colwiseMatrixData` is a cache filled by one `CPXgetcols` over all columns, dropped on every structural edit and rebuilt on the next call; `getColumn` / `getRow` call `CPXgetcols` / `CPXgetrows` directly (CPLEX's entry order in both). A failed CPLEX edit re-reads the mirror from CPLEX; `notifyExternalChange` does the same for changes made through `env()` / `problem()` |
-| Infinity | Input `\|v\| >= 1e20` is infinite and written as `±CPX_INFBOUND`; the mirror holds `±kLpInf` |
-| Edits | `CPXchgobj`, `CPXchgbds` (`'L'` and `'U'` per column), `CPXchgsense` + `CPXchgrhs` + `CPXchgrngval` for rows (only the parts that change), `CPXchgcoef`, `CPXaddrows` (+ `CPXchgrngval` for new ranged rows), `CPXaddcols`, `CPXdelrows` / `CPXdelsetrows`, `CPXdelcols` / `CPXdelsetcols` (the mask contract is CPLEX's own), `CPXchgobjsen`, `CPXchgobjoffset`; `loadModel` is `CPXcopylp` + `CPXchgobjoffset` |
-| Basis | `CPXgetbase` / `CPXcopybase`, statuses per the conventions table; read lazily into a cache that every mutating call drops, so `colBasisStatus` / `rowBasisStatus` cost O(1) after the first. CPLEX keeps its basis across bound, cost and structural edits (`CPXgetbase` succeeds; new rows' logicals basic), as HiGHS does. `setBasis` maps `kNonbasic`/`kZero` to the finite bound (or `CPX_FREE_SUPER` for a free column), an infinite `kLower`/`kUpper` likewise, and repairs the number of basic variables (logicals in, last basic columns out); CPLEX repairs singularity at the solve |
-| `clearSolverState`, `kCold` | CPLEX has no call that drops its basis: the next solve runs with `CPX_PARAM_ADVIND = 0`, and `basisValid()` is false until then |
-| Solve | Refusals first (finite cutoff on a maximisation model, a method or crossover without its capability). Thread policy: `kSerial` sets `CPX_PARAM_THREADS = 1`, `kFixed` sets `num_threads` (0 = CPLEX's automatic count), not restored. Per-request parameters are saved and restored around the call: `TILIM = max(limit, 0)`, `DETTILIM = stop - effort`, `ITLIM`, `BARITLIM`, `OBJULIM` (the cutoff, minimisation), `PREIND`, `ADVIND = 0` for `kCold` or after `clearSolverState`. Method: `kDualSimplex` `CPXdualopt`, `kPrimalSimplex` `CPXprimopt`, `kBarrier` `CPXhybbaropt` with the crossover as its argument (`kOn` automatic, `kOff` none, `kDefault` from `CPX_PARAM_BARCROSSALG`: `-1` none, else that algorithm; CPLEX's default crosses over, like HiGHS's), `kDefault` `CPXlpopt` |
-| Presolve's `INForUNBD` | When presolve was on and the result is `CPX_STAT_INForUNBD`, the original LP is re-solved by primal simplex without presolve under the remaining limits (time, work and iterations: the iteration limit in force less the first call's), as HiGHS does; iterations and effort cover both calls |
-| Results | Fetched once per solve: `CPXgetx`, `CPXgetslack` (activities per the conventions table), `CPXgetpi`, `CPXgetdj`, `CPXgetobjval` (includes the offset), `CPXsolninfo` (solution statuses; `basis_valid` = `CPX_BASIC_SOLN`), the infeasibility maxima (computed from the vectors and the basis for an optimal basic solution, else `CPXgetdblquality` `CPX_MAX_PRIMAL_INFEAS` / `CPX_MAX_DUAL_INFEAS`, unscaled), `CPXgetitcnt`, `CPXgetbaritcnt`, the four crossover counts. Edits clear `primalValuesValid` / `dualValuesValid`; the vectors stay |
-| Call outcome | As HiGHS: `kWarning` for a stop short of a verdict (time, iteration or work limit, interrupt, `kUnknown`, `kUnboundedOrInfeasible`), `kOk` for optimal, infeasible, unbounded and cutoff |
-| `currentSolveState` | `CPXgetstat` live; CPLEX discards its solution on any edit, so after one it reports `kNotSolved` with `kWarning` |
-| Tableau | `CPXgetbhead` (cached; `-(i+1)` becomes `num_col + i`), `CPXbinvrow`, `CPXbinvarow`, `CPXbinvacol`, each sign-corrected per position; nonzeros listed in index order. A given `binv_row` is checked for its dimension and not used |
-| Configure | Tolerances `EPRHS` / `EPOPT`, clamped to CPLEX's `[1e-9, 1e-1]` (`kWarning` when clamped); `RANDOMSEED`; `SCRIND`; `PREIND`; sticky `ITLIM`; `parallel` off sets `THREADS` to 1, on leaves it (CPLEX's automatic count 0 would be every core: more threads only through `kFixed`); a `kSerial`/`kFixed` policy sets it at every solve. Every instance starts at `THREADS = 1`, and clones copy it (`LpIfaceCplexThreadPolicy`); the method is applied per solve; `kFirstOrder` is `kError` |
-
-### Verified conventions
-
-Each was first probed against CPLEX directly, then pinned by a test that
-runs in the CPLEX build:
-
-| Convention | Result | Test |
-|---|---|---|
-| `'R'` row basis status | `CPX_AT_LOWER` = activity at `rhs` = `row_lower` (`kLower`); `CPX_AT_UPPER` = `row_upper` (`kUpper`) | `LpIfaceCplexBasisConventions` (raw `CPXgetbase`), `LpIfaceConformanceDualSigns` |
-| `'L'` / `'G'` / `'E'` nonbasic | `CPX_AT_LOWER` is `kUpper` / `kLower` / `kLower` | `LpIfaceCplexBasisConventions`, `LpIfaceConformanceBasisRoundTrip` (cross-backend) |
-| Free row | `'L'` with `rhs = 1e20`; nonbasic reads `kZero`; activity `a_i x` | `LpIfaceCplexBasisConventions`, `LpIfaceConformanceSolve` |
-| Slack value | `rhs - a_i x` (`'L'`, `'G'`, `'E'`), `a_i x - rhs` (`'R'`) | `LpIfaceConformanceDualSigns` (row values equal HiGHS's to 1e-9) |
-| Logical in `B` | `+e_i` for `'L'`, `'E'` (also a free `'L'`); `-e_i` for `'G'`, `'R'`; outputs sign-corrected | `LpIfaceConformanceTableau` (`B^{-1}B = I` with basic `'G'`, free and `'R'` logicals) |
-| Duals | `c - A^T y = d` in the model's sense for both senses, same values as HiGHS | `LpIfaceConformanceDualSigns` |
-| Farkas | `w = -y` of `CPXdualfarkas` | `LpIfaceConformanceFarkas` (`'G'`/`'L'`, `'R'`/`'G'`, `'R'`/`'E'`, ranged fixture) |
-| Dual norms | `CPXgetdnorms` lists them in `CPXgetbhead` order | `dualEdgeWeights` refuses any other order; `LpIfaceConformanceTableau` |
-| Ranged row upper | `rhs + rngval == upper` exactly when a double allows it, else within an ulp (for example `[-5.3, -0.7]`) | `LpIfaceCplexRowForm` |
-
-### Status mapping
-
-The status table above (CPLEX column) is `CplexLpBackend::statusFromCplex`;
-`LpIfaceCplexStatusMap` pins it, including MIP and feasopt codes as
-`kError`. Since stage 5b `solve` narrows the objective-limit codes: without
-a requested cutoff (the backend then sets `OBJULIM` / `OBJLLIM` to CPLEX's
-"no limit" ±1e75 for the solve) or when barrier stopped, they are
-`kUnknown`, because barrier also ends with `CPX_STAT_ABORT_DUAL_OBJ_LIM` when
-its objective leaves `CPX_PARAM_BAROBJRNG` (1e20), a divergence sign on an
-infeasible LP, not a cutoff (`LpIfaceConformanceBarrierNoSpuriousCutoff`).
-`CPX_STAT_ABORT_USER` is always `kInterrupted` (only the request's
-flag terminates), `CPX_STAT_ABORT_DETTIME_LIM` always `kWorkLimit` (only the
-request's work limit sets `DETTILIM`).
-
-### Capabilities
-
-| Capability | CPLEX | Note |
-|---|---|---|
-| `kLpCapabilityFarkasRay` | yes | `CPXdualfarkas`; none after a presolve proof or a primal-simplex verdict (`has_ray = false`, `kOk`) |
-| `kLpCapabilityTableau` | yes | Native: the HiGHS shadow (`LpHighsShadow`) is not needed for CPLEX |
-| `kLpCapabilityDualEdgeWeights` | yes | `CPXgetdnorms`: CPLEX's dual pricing norms in its own (scaled) space, not `\|\|e_p^T B^{-1}\|\|^2` of the unscaled LP. HiGHS's DSE weights are scaled-space too; both are scoring aids |
-| `kLpCapabilityBasisEdgeWeights` | yes | Payload (conventions table); a warm re-solve after `setBasis` with it takes 0 iterations |
-| `kLpCapabilityIterateSnapshot` | no | CPLEX cannot store a factorization; the base emulation keeps an `LpBasis` (with the norms) |
-| `kLpCapabilityPrimalSimplex`, `Barrier`, `Crossover` | yes | |
-| `kLpCapabilityFirstOrder` | no | CPLEX 22.1 has no first-order LP method; refused before any work |
-| `kLpCapabilityPrimalStart` | yes | `CPXcopystart` with column values only; drops the basis (`basisValid` false until the solve). CPLEX uses the start in primal simplex and crossover only: dual simplex and `CPXlpopt`'s automatic choice ignore it (25fv47 from its optimum: 1889 iterations by dual simplex, 68 by primal, review probe). So a `kDefault` solve with a pending start runs `CPXprimopt` while `CPX_PARAM_LPMETHOD` is automatic; an explicit `kDualSimplex` keeps its method and ignores the start. The header says a backend may use the start only in some methods |
-
-### Effort, limits and the interrupt
-
-- **Effort.** `nativeEffort()` is the sum of `CPXgetdettime` deltas around
-  this instance's optimizer calls (both calls of an `INForUNBD` re-solve).
-  `nativeEffortPerUnit()` is `CplexLpBackend::dettimePerWorkUnit()`, 1.0
-  provisionally in stage 5a, **3.2e-6 since stage 5b**
-  ([calibration](#calibration-of-the-work-unit)). Measured (open question 4): one HEkk tick is about
-  1.25e-6 CPLEX deterministic ticks, so **every budget expressed in LP work
-  units is about 10^6 times too loose on CPLEX until stage 5b calibrates
-  the constant**. No caller can reach CPLEX before then.
-- **Work limit.** `DETTILIM` covers dual and primal simplex, barrier and
-  crossover: a limit between barrier-only and barrier-plus-crossover work
-  stops inside crossover (status 25, no basic solution). With presolve
-  off it is tight on simplex (25fv47: limits 1, 10, 80 stop at 1.29,
-  10.34, 80.62). With presolve on, CPLEX checks `DETTILIM` only after a
-  start-up phase that cannot be interrupted: greenbea and 80bau3b stop at
-  about 96 work for limits of 0, 1 and 3 (presolve alone measures 9.6 and
-  8.6), 25fv47 at the limit (review probe). `honoursWorkLimit` and
-  `countsAllWork` are true for every method the backend offers,
-  `honoursInterrupt` too; for CPLEX "counts all work" means the limit
-  bounds the whole solve up to that non-interruptible start-up phase.
-  **Stage 5b calibration item:** measure the start-up overshoot (in units,
-  after calibration) per family and decide whether presolve-on solves
-  under a tight work limit need a correction.
-- **Interrupt** (open question 2). `CPXsetterminate` registers the
-  instance's `volatile int terminate_` once. A solve with a flag copies a
-  preset flag into it before the call (CPLEX stops before its first
-  iteration, status 13 with 0 iterations, for simplex and barrier alike) and
-  installs a legacy LP callback (`CPXsetlpcallbackfunc`, per environment,
-  removed after the solve) that polls the atomic once per iteration of every
-  algorithm and stops the solve when it is up. No watcher thread, nothing
-  installed for solves without a flag. Measured latency from raising the
-  flag on another thread to the solve returning, dual simplex without
-  presolve, 5 runs each: greenbea mean 0.72 ms (max 0.90), 80bau3b mean 0.57
-  ms (max 0.71); barrier one run each: 3.8 ms and 1.0 ms. HiGHS on the same
-  runs: 0.51 / 0.66 ms simplex, 1.0 / 0.5 ms barrier. The LP callback is
-  CPLEX's legacy callback API, still in 22.1.2; should it go, a watcher
-  thread mirroring the flag into `terminate_` is the fallback.
-
-### Environments (open question 3)
-
-One environment per instance, so instances share no mutable state and each
-worker owns its own; parameters never leak (`LpIfaceCplexEnvironments`).
-Measured on the Mac: the process's first `CplexLpBackend` 0.73 ms (CPLEX
-initialisation), each further one 0.032 ms with 200 open at once, destroying
-0.013 ms; `clone()` of a solved adlittle 0.069 ms (HiGHS: 0.124 ms). The
-licence accepted 200 simultaneous environments (no token per environment
-seen). A `CPXcloneprob` across environments also works, but the clone uses
-the documented model and basis calls instead.
-
-### Other open questions
-
-- **Open question 8** (backend defaults on the repair LP and EF). CPLEX's
-  default `EPOPT` and `EPRHS` are both 1e-6 (HiGHS 1e-7) and are what those
-  two sites would get on CPLEX; stage 5b's matched runs decide whether to
-  pin them. A tolerance below CPLEX's 1e-9 floor is clamped with
-  `kWarning` (the relaxation's settings are within range).
-
-### Tests
-
-The bitwise cases stay HiGHS-only. The conformance cases loop over every
-compiled backend (`conformanceBackends()`); `LpIfaceConformanceViews` and
-`LpIfaceConformancePrimalStart` (earlier stages) already did:
+The bitwise cases of `check/TestLpSolverInterface.cpp` are HiGHS-only. The
+conformance cases loop over every compiled backend
+(`conformanceBackends()`; in this build the HiGHS adapter), so a new
+backend is tested against the contract without new tests:
 
 | Case | Asserts on every backend |
 |---|---|
 | `LpIfaceConformanceSolve` | 2x1, avgas, adlittle, 25fv47, the row-kinds LP, a ranged LP (both senses), infeasible, unbounded; presolve default/off/on: status; objective within 1e-7 of raw HiGHS; primal and dual feasibility, `c - A^T y = d`, activities, objective with offset, dual signs and complementarity against the basis statuses; live state equals the snapshot |
 | `LpIfaceConformanceDualSigns` | the ranged LP's unique primal and dual solution equals HiGHS's to 1e-9 in both senses; the ranged rows' statuses |
-| `LpIfaceConformanceBasisRoundTrip` | get -> set -> get; 0-iteration warm re-solve on the same instance, a fresh one, and every other backend (statuses equal up to `kLower`/`kUpper` on equality rows and fixed columns); `clearSolverState` drops the basis |
+| `LpIfaceConformanceBasisRoundTrip` | get -> set -> get; 0-iteration warm re-solve on the same instance, a fresh one, and every other available backend (statuses equal up to `kLower`/`kUpper` on equality rows and fixed columns); `clearSolverState` drops the basis |
 | `LpIfaceConformanceEdits` | column bound, cost, row bound (kind changes ranged -> one-sided -> equality -> free -> ranged), infinite inputs, coefficient, sense and offset edits: the held model is exactly the edited one, and the warm re-solve matches a from-scratch solve |
 | `LpIfaceConformanceAddDelete` | `addRows` (all row kinds, an empty row), `addCols` (with and without entries), `deleteRowsRange` / `Mask`, `deleteColsRange` / `Mask` (mask output): held model and warm re-solve against scratch |
 | `LpIfaceConformanceFarkas` | warm dual simplex after an edit to infeasibility: a ray, and the proof inequality holds; cold with presolve: no ray or a valid one |
@@ -1596,546 +1421,156 @@ compiled backend (`conformanceBackends()`); `LpIfaceConformanceViews` and
 | `LpIfaceConformanceMethods` | primal simplex, barrier with default/on/off crossover reach the optimum; crossover on gives a basis; a missing method is refused before any work |
 | `LpIfaceConformanceClone` | configured tolerance, model, views, basis copied; effort 0; 0-iteration warm solve; independence; destruction order |
 | `LpIfaceConformanceThreads` | `kSerial` and `kFixed(1)` solves on a fresh thread |
+| `LpIfaceConformanceViews` | the zero-copy views equal the query methods ([Views and caches on other backends](#views-and-caches-on-other-backends)) |
+| `LpIfaceConformancePrimalStart` | a primal start changes no optimum (stage 4b, decision 7) |
 | `LpIfaceConformanceCrossedBounds` | crossed row and column bounds (edits in a batch, loads, added rows) are accepted and reported as given; the next solve is `kInfeasible` with 0 iterations, 0 work and no ray, while any stays crossed; uncrossing matches a from-scratch solve; a 1e-10 crossing solves |
-| `LpIfaceConformanceCrossedBoundsHint` | a `kLpHintNodeResolve` solve with a crossed column or row is `kInfeasible` (0 iterations, 0 work, no ray) on both backends and on the HiGHS `optimizeLp` entry; crossings carried by an added row and removed by deletions |
+| `LpIfaceConformanceCrossedBoundsHint` | a `kLpHintNodeResolve` solve with a crossed column or row is `kInfeasible` (0 iterations, 0 work, no ray) on every backend and on the HiGHS `optimizeLp` entry; crossings carried by an added row and removed by deletions |
 | `LpIfaceConformanceInvalidBounds` | `[+inf, ...]` / `[..., -inf]` refused by loads (previous model kept), bound edits and adds |
 | `LpIfaceConformanceIndexRange` | out-of-range indices on every indexed call and duplicate entries in added rows/columns refused, nothing changed |
 | `LpIfaceConformanceEmptyModel` | column-less LPs (optimal / infeasible from the row bounds), the empty model |
+| `LpIfaceConformanceRowwiseHighsLp` | a row-wise `HighsLp` whose matrix leaves its own `num_col_` / `num_row_` at 0 (as the follower recession check builds its direction LP) loads into every backend: `fromHighsLp` takes the dimensions from the LP, as `Highs::passModel` does |
+| `LpIfaceConformanceBarrierNoSpuriousCutoff` | a barrier solve of an infeasible LP whose iterates diverge, with no cutoff in the request, never reports `kObjectiveCutoff` |
 
-CPLEX-only (`LP_IFACE_HAVE_CPLEX`): `LpIfaceCplexStatusMap`,
-`LpIfaceCplexRowForm` (row forms, mirror against CPLEX's own arrays,
-the crossed-row placeholder per row of a batch), `LpIfaceCplexBasisConventions` (raw `CPXgetbase`
-against the neutral statuses, a nonbasic free row),
-`LpIfaceCplexEnvironments`, `LpIfaceCplexCrossedRefresh`,
-`LpIfaceCplexPresolveUnboundedOrInfeasible`
-(also the re-solve's remaining iterations) and `LpIfaceCplexPrimalStartMethod`
-(a start pays under `kDefault`).
-`LpIfaceSelection` checks availability per build.
+The contract details below were settled by these cases; each holds for
+every backend.
 
-### Validation
+### Crossed bounds
 
-| Build | Result |
-|---|---|
-| Default (`LP_IFACE_CPLEX=OFF`, `ALL_TESTS=ON`) | full `ctest` 280/280, `ctest -R hbs --no-tests=error` 112/112, every `[lp_iface]` case on its own (54 after the re-review fixes) |
-| `LP_IFACE_CPLEX=ON`, `CPLEX_ROOT` the Studio root | full `ctest` 280/280, `ctest -R hbs` 112/112 (the solver still uses HiGHS), every `[lp_iface]` case on its own (61, the conformance cases running on both backends) |
-| Review follow-ups, `-j 1`, OFF build against the stage 4 head 54564fd52d | interdiction40-7, 2AP05-1, enigma-0.500000: identical except wall-clock fields (the offset change for column-less LPs is unreachable from the solver) |
-| Re-review fixes, `-j 1`, OFF build against 54564fd52d | the same three: identical except wall-clock fields, heuristic rows included; median wall over 7 alternating runs 1.000x (2AP05-1) and 0.995x (enigma-0.5) with the crossed tracker and the add-vector check |
-| Solver, OFF vs ON binary, `-j 1` | interdiction40-7 and general20-20-10-20-20-4: identical reports except the heuristics table's wall-time column |
-| Configure | `CPLEX_ROOT` as the Studio root and as its `cplex/` directory both resolve; a missing root or a wrong one stops the configure with a message |
-
-Neutrality: `grep -niE 'highs|ekk|synthetic|cplex|cpx'
-highs/lp_iface/LpSolverTypes.* highs/lp_iface/LpSolverInterface.*` prints
-the stage 2 exceptions plus the enumerator `LpBackendKind::kCplex`
-(`LpSolverTypes.h`, `LpSolverTypes.cpp`) and its name string `"cplex"`
-(`LpSolverTypes.cpp`).
-
-### Narrow crossings and the tolerance (re-review)
+Every load and edit accepts `lower > upper`, and the views report it.
+While a row or column crosses by at least the primal feasibility tolerance,
+the next solve returns `kInfeasible` with no ray, no iterations and 0 work,
+and may drop the basis; a narrower crossing may be solved with consistent
+bounds, for every request, hints included. HiGHS does this in
+`calledOptimizeModel` (`infeasibleBoundsOk`; its load returns `kWarning`,
+which the header allows), but its node-resolve fast lane
+`optimizeLpNodeResolve` skips the check: with a column crossed by 1.0 a
+`kLpHintNodeResolve` solve returned `kOptimal` after 4 iterations. The MIP
+never reaches that (domains snap crossings below the feasibility
+tolerance, wider ones mark the domain infeasible, and every `resolveLp`
+caller checks `infeasible()` first), but the interface enforces it: the
+HiGHS backend keeps a crossed tracker. `num_crossed_` counts entries with
+`lower > upper`; bound edits update it for the entries they touch (O(k)),
+loads, clones, external changes, deletions while it is nonzero and solves
+while it is nonzero recount (HiGHS snaps narrow crossings in place), and
+added rows/columns are checked on their own. A hinted solve takes the fast
+lane only while it is 0, else the full `optimizeLp`, so nothing changes
+when nothing crosses (`-j 1` control identical; median wall over 7
+alternating runs 1.005x on 2AP05-1 and 0.993x on enigma-0.5, noise).
+`LpIfaceConformanceCrossedBoundsHint` fails without the tracker: the fast
+lane iterates.
 
 - **What the views show.** A crossing below the primal feasibility
   tolerance is solved, not answered: HiGHS snaps the bounds in its model
   (`infeasibleBoundsOk`: to the lower end if it is an integer, else the
   upper end if it is, else the midpoint), so its views show the snapped
-  bounds after the solve. Round 3 found that CPLEX re-judged the crossing
-  at every solve instead: it solved a midpoint placeholder, its views kept
-  the bounds as given, a later tighter tolerance could turn the verdict
-  into `kInfeasible` where HiGHS (snapped for good) stays optimal, and the
-  crossing kept the count above 0, so every solve paid an O(n + m) scan.
-  The contract allows "the views may show what the backend solved", so the
-  CPLEX backend now does what HiGHS does: its placeholder is HiGHS's snap
-  value, and a solve with only narrow crossings snaps them in the mirror
-  too (the count returns to 0). Both backends now show `[4, 4]` after
-  solving a row given as `[4 + 1e-10, 4]`, and keep it under a later
-  1e-9 tolerance (`LpIfaceConformanceCrossedBounds`).
+  bounds after the solve. The contract allows this ("the views may show
+  what the backend solved"): a row given as `[4 + 1e-10, 4]` shows
+  `[4, 4]` after the solve and keeps it under a later 1e-9 tolerance
+  (`LpIfaceConformanceCrossedBounds`).
 - **Which tolerance.** The verdict compares the crossing with the
-  backend's primal feasibility tolerance, and the defaults differ: HiGHS
-  1e-7, CPLEX `EPRHS` 1e-6. A crossing of 5e-7 is therefore `kInfeasible`
-  on HiGHS and solved on CPLEX unless `LpSettings::primal_feasibility_tolerance`
-  is configured. The MIP always configures it (`relaxationSettings`: the
-  MIP feasibility tolerance), so the node LP, the probe and the repair LP
-  get the same verdict on both backends; an auxiliary LP left at the
-  backend default does not (stage 5b's matched runs, open question 8).
+  backend's primal feasibility tolerance, so backends with different
+  defaults can judge the same crossing differently unless
+  `LpSettings::primal_feasibility_tolerance` is configured. The MIP always
+  configures it (`relaxationSettings`: the MIP feasibility tolerance), so
+  the node LP, the probe and the repair LP get the same verdict on every
+  backend; an auxiliary LP left at the backend default does not.
 
-### Invalid bounds (re-review)
+### Invalid bounds
 
 A lower bound of `+inf` or an upper bound of `-inf` (`[+inf, +inf]`,
 `[+inf, -inf]`, `[+inf, 5]`, `[5, -inf]`; `|v| >= 1e20` counts as
-infinite) has no feasible point, and the backends disagreed: CPLEX
-accepted every such load and edit (solving `[+inf, +inf]` on a column to
-`kOptimal`), HiGHS refused every edit and add but kept the model of a
-refused `passModel`. Contract (`lpBoundsValid` in `LpSolverTypes.h`, the
-edit section of `LpSolverInterface.h`): such a bound is invalid, and a
-load, bound edit or add refuses it with `kError` and the model unchanged,
-on every backend. The HiGHS backend checks loads (`loadModel`,
-`loadHighsLp`; O(n + m), loads only) and relies on HiGHS for edits; the
-CPLEX backend checks loads, bound edits and adds.
+infinite) has no feasible point. Contract (`lpBoundsValid` in
+`LpSolverTypes.h`, the edit section of `LpSolverInterface.h`): such a bound
+is invalid, and a load, bound edit or add refuses it with `kError` and the
+model unchanged. HiGHS refuses every such edit and add but keeps the model
+of a refused `passModel`, so the HiGHS backend checks loads (`loadModel`,
+`loadHighsLp`; O(n + m), loads only) and relies on HiGHS for edits.
 `LpIfaceConformanceInvalidBounds` covers the four pairs on loads (the
-previous model kept), set and range bound edits and adds, on both
-backends.
+previous model kept), set and range bound edits and adds.
 
-### Index validation (re-review)
+### Index and value validation
 
-CPLEX checks no index unless its data check is on: `addRows` / `addCols`
-accepted out-of-range indices (column 99 of a 2-column LP was stored as
-column 0) and duplicate entries in one row or column (the solve then
-failed). HiGHS refuses all of them, but a refused `addCols` could leave its
-cost appended to `col_cost_` (so `getModel` returned a 5-cost model with 4
-columns). Both backends now check the add vectors first through the
-base class's `validAddVectors` (starts tiling `[0, num_nz]`, indices in
-range, no index twice in one vector; O(num + num_nz) amortised, marks kept
-between calls) and refuse with `kError` before touching their solver. Every
-other indexed entry point (the `change*` set and range forms,
-`changeCoefficient`, `delete*Range`, `getColumn`, `getRow`, the tableau
-positions and columns) already refused out-of-range indices on both
-backends; `LpIfaceConformanceIndexRange` checks all of them, and that
-nothing changed (counts after each call, the held model, the warm optimum).
-
-Round 3 added the values: HiGHS also appends an `addCols`' cost and
-bounds (an `addRows`' row bounds) before it refuses a coefficient with
-`|a| >=` its `large_matrix_value`, leaving `num_col_` and `col_cost_` out
-of step, while CPLEX accepted such a coefficient. `validAddVectors` now
-also refuses a value that is not finite or has `|a| >= kLpLargeMatrixValue`
-(`LpSolverTypes.h`, 1e15: HiGHS's default `large_matrix_value`), so both
-backends refuse with nothing changed. A HiGHS run with a raised
-`large_matrix_value` still gets the neutral 1e15 limit on adds. Only
-error paths change: the MIP's cut rows never reach 1e15 (HiGHS refused
+A refused HiGHS `addCols` could leave its cost appended to `col_cost_` (so
+`getModel` returned a 5-cost model with 4 columns), and HiGHS also appends
+an `addCols`' cost and bounds (an `addRows`' row bounds) before it refuses
+a coefficient with `|a| >=` its `large_matrix_value`. Every backend
+therefore checks the add vectors first through the base class's
+`validAddVectors` (starts tiling `[0, num_nz]`, indices in range, no index
+twice in one vector, every value finite with `|a| < kLpLargeMatrixValue`,
+1e15 in `LpSolverTypes.h`: HiGHS's default `large_matrix_value`;
+O(num + num_nz) amortised, marks kept between calls) and refuses with
+`kError` before touching its solver. A HiGHS run with a raised
+`large_matrix_value` still gets the neutral 1e15 limit on adds. Only error
+paths are affected: the MIP's cut rows never reach 1e15 (HiGHS refused
 them before), and the `-j 1` control is identical.
 
-Also round 3: a set-form edit (`changeColCosts`, `changeColBounds`,
-`changeRowBounds`) listing an index twice breaks the header's "no
-duplicates". HiGHS refuses it with nothing changed; CPLEX let the last
-value win. The CPLEX backend now checks the set with the base class's
-`validIndexSet` (range and duplicates, O(k), no allocation once its marks
-have grown) and refuses it the same way. The HiGHS backend keeps relying
-on HiGHS's own check, so its hot path (the node LP's bound flushes) is
-unchanged; any duplicate from the MIP would already have been an error
-there, and the `-j 1` control is identical. `LpIfaceConformanceIndexRange`
-covers the three edits on both backends.
+Every other indexed entry point (the `change*` set and range forms,
+`changeCoefficient`, `delete*Range`, `getColumn`, `getRow`, the tableau
+positions and columns) refuses out-of-range indices. A set-form edit
+(`changeColCosts`, `changeColBounds`, `changeRowBounds`) that lists an
+index twice breaks the header's "no duplicates" and is refused with
+nothing changed: HiGHS checks it itself, so the HiGHS backend's hot path
+(the node LP's bound flushes) adds no check; a backend whose solver does
+not check uses the base class's `validIndexSet` (range and duplicates,
+O(k), no allocation once its marks have grown).
+`LpIfaceConformanceIndexRange` checks all of them, and that nothing
+changed (counts after each call, the held model, the warm optimum).
 
-### Limitations and findings against the contract
+### Equality rows, column-less LPs, factorization
 
-None needed a contract change. To decide in stage 5b or later:
-
-1. **Crossed bounds** (decided in the stage 5a review). Contract: every
-   load and edit accepts `lower > upper` and the views report it; while a
-   row or column crosses by at least the primal feasibility tolerance the
-   next solve returns `kInfeasible` with no ray, no iterations and 0 work,
-   and may drop the basis; a narrower crossing may be solved with
-   consistent bounds, for every request, hints included. HiGHS does this
-   in `calledOptimizeModel` (`infeasibleBoundsOk`; its load returns
-   `kWarning`, which the header allows), but its node-resolve fast lane
-   `optimizeLpNodeResolve` skips the check: with a column crossed by 1.0 a
-   `kLpHintNodeResolve` solve returned `kOptimal` after 4 iterations
-   (re-review probe). The MIP never reaches that (domains snap crossings
-   below the feasibility tolerance, wider ones mark the domain infeasible,
-   and every `resolveLp` caller checks `infeasible()` first), but the
-   interface did not enforce it. The HiGHS backend now keeps a crossed
-   tracker: `num_crossed_` counts entries with `lower > upper`; bound
-   edits update it for the entries they touch (O(k)), loads, clones,
-   external changes, deletions while it is nonzero and solves while it is
-   nonzero recount (HiGHS snaps narrow crossings in place), and added
-   rows/columns are checked on their own. A hinted solve takes the fast
-   lane only while it is 0, else the full `optimizeLp`, so nothing changes
-   when nothing crosses: `-j 1` against the stage 4 head 54564fd52d is
-   identical on interdiction40-7, 2AP05-1 and enigma-0.500000 (wall-clock
-   lines aside), and the median wall over 7 alternating runs is 1.005x on
-   2AP05-1 (19,446 nodes) and 0.993x on enigma-0.5 (35,866 nodes), noise.
-   `LpIfaceConformanceCrossedBoundsHint` checks a hinted solve with a
-   crossed column and a crossed row on both backends and on the HiGHS
-   `optimizeLp` entry (it fails without the tracker: the fast lane
-   iterates). A row with `lower > upper` has no CPLEX form (a negative
-   `rngval` means `[rhs + rngval, rhs]`, a different nonempty row), so the
-   CPLEX backend writes an `'E'` row at a snap value per crossed row (a
-   batch no longer fails as a whole, which left the node LP's
-   `flushDomain` with stale rows), crossed columns likewise at the snap
-   value (both HiGHS's rule since round 3), keeps the true bounds in the mirror and answers the solve
-   itself (`CPX_PARAM_EPRHS` as the tolerance); uncrossing writes the real
-   row back. A crossed tracker (`num_crossed_`, maintained like HiGHS's:
-   O(k) per bound edit, recounts on loads, refreshes and deletions while
-   nonzero) makes the solve's crossed check O(1) while nothing crosses. A
-   mirror refresh (`notifyExternalChange`, or the backend's own recovery
-   after a failed CPLEX call) keeps the true bounds of every crossed entry
-   whose placeholder CPLEX still holds; before the re-review it re-read
-   the placeholders, so a failed call elsewhere turned crossed entries into
-   midpoints and the next solve could be optimal for an infeasible LP.
-   `LpIfaceCplexCrossedRefresh` forces a CPLEX-side failure with a crossed
-   row and column present: with `DATACHECK` on, an `addCols` whose cost is
-   NaN passes the backend's own checks (bounds and matrix values are
-   checked, costs are not) and CPLEX refuses it, which takes the refresh
-   path; then a refresh after `notifyExternalChange`. With the
-   preservation disabled the case fails right after the failed add. (A NaN
-   bound, used before, is now refused by `lpBoundsValid` before CPLEX.)
-2. **Equality rows' status** (decided in the review). The header said
-   equality rows use `kLower`, but HiGHS reports `kUpper` for the
-   row-kinds LP's equality row, and CPLEX reads `kLower`. Contract now
-   (`LpBasisStatus`): on an equality row or a fixed column a nonbasic
-   `kLower` and `kUpper` are equivalent, a backend may report either and
-   `setBasis` accepts either. `LpIfaceConformanceBasisRoundTrip` installs
-   the swapped statuses into every backend (0-iteration re-solve).
-3. **A column-less LP's objective** (decided in the review). HiGHS
-   reported 0 for its `kModelEmpty`, CPLEX the offset. Contract
-   (`LpStatus::kOptimal`): the objective is the offset. The HiGHS backend
-   now reports the offset in `fillResult` and `objectiveValue()` for
-   `kModelEmpty` only. Bitwise neutral for the solver:
-   `HighsLpRelaxation::run` sends a column-less LP to its error branch
-   before reading an objective, the stage 4b audit found no column-less
-   aux LP, and the `-j 1` control (interdiction40-7, 2AP05-1,
-   enigma-0.500000) is identical to the stage 4 head (54564fd52d).
-4. **Work units.** The provisional `nativeEffortPerUnit` of 1.0 was about six
-   orders of magnitude off (above); stage 5b calibrated it (3.2e-6) before
-   any site could run on CPLEX.
-5. **HiGHS-only set-up.** The relaxation's HiGHS tuning, solve entry and
-   profiling, the frozen-randvec guard and the root race (M8) go through
-   `HighsLpBackend::from()` and are skipped on CPLEX by construction; M8
-   refuses itself. A coarse neutral scaling toggle (stage 4b decision 5)
-   would map to `CPX_PARAM_SCAIND`.
-6. **Factorization after edits** (decided in the review). Contract
-   (`hasFactorization`): it may be false after `setBasis` or after any edit
-   until the next solve; when true it describes the current basis and
-   matrix. Measured on the ranged fixture: CPLEX keeps it across column
-   bound, cost, objective sense/offset and nonbasic-coefficient edits and
-   drops it on row-bound edits that change the row's sense (before the
-   [CPLEX tuning](#cplex-tuning) on every row-bound edit), a
-   basic coefficient, `setBasis` and structural edits; HiGHS keeps it
-   across bound (row and column) and cost edits and drops it on any
-   coefficient change, `setBasis` and structural edits.
-   `LpIfaceConformanceTableau` checks `B^{-1}B = I` against the current
-   matrix after each edit whenever a factorization survives. Every current
-   tableau caller solves first; the DVS walk (B12) sets its pivoted basis
-   and re-solves before reading.
+1. **Equality rows' status.** On an equality row or a fixed column a
+   nonbasic `kLower` and `kUpper` are equivalent (`LpBasisStatus`): a
+   backend may report either (HiGHS reports `kUpper` for the row-kinds
+   LP's equality row) and `setBasis` accepts either.
+   `LpIfaceConformanceBasisRoundTrip` installs the swapped statuses
+   (0-iteration re-solve).
+2. **A column-less LP's objective** (`LpStatus::kOptimal`) is the offset.
+   HiGHS reports 0 for its `kModelEmpty`, so the HiGHS backend reports the
+   offset in `fillResult` and `objectiveValue()` for `kModelEmpty` only.
+   Bitwise neutral for the solver: `HighsLpRelaxation::run` sends a
+   column-less LP to its error branch before reading an objective, and the
+   stage 4b audit found no column-less auxiliary LP.
+3. **Factorization after edits** (`hasFactorization`): it may be false
+   after `setBasis` or after any edit until the next solve; when true it
+   describes the current basis and matrix. HiGHS keeps it across bound (row
+   and column) and cost edits and drops it on any coefficient change,
+   `setBasis` and structural edits. `LpIfaceConformanceTableau` checks
+   `B^{-1}B = I` against the current matrix after each edit whenever a
+   factorization survives. Every current tableau caller solves first; the
+   DVS walk (B12) sets its pivoted basis and re-solves before reading.
 
 ## Stage 5b: selecting the backend
 
-Stage 5b makes the CPLEX backend selectable, calibrates its work unit and
-validates every interface site on it end to end. With the default (`highs`)
-nothing changes: the `-j 1` control is identical to the stage 5a head.
+Stage 5b makes the backend a per-instance choice that every interface site
+reads from the options of the model it serves. The HiGHS option
+`lp_backend` has the single value `highs`; with it nothing changes: the
+`-j 1` control is identical to the previous head.
 
 ### Selection
 
 | Piece | Form | Why |
 |---|---|---|
-| HiGHS option `lp_backend` | `highs` (default) \| `cplex`; `HighsOptions::lp_backend`, a non-advanced (user-facing) string option, like `solver` | Every MIP-layer site already holds the `HighsOptions` of the MIP it serves (`options_mip_`), and sub-MIPs copy them, so a HiGHS option reaches the node LP, its copies and every MIP auxiliary LP with no new plumbing, and it is per solver instance: two `Highs` objects in one process can differ, threads cannot race on it, and a test can flip it locally. No process-wide global |
-| Validation | `optionLpBackendOk` in `checkOptionValue`: a name `lpBackendFromString` knows and `lpBackendAvailable` reports compiled in | `cplex` in a build without `LP_IFACE_CPLEX` is refused when it is set (`kError`, the value kept), the same path as `solver=hipo` without HiPO. Never a silent fallback |
+| HiGHS option `lp_backend` | `highs` (the single value); `HighsOptions::lp_backend`, a non-advanced (user-facing) string option, like `solver` | Every MIP-layer site already holds the `HighsOptions` of the MIP it serves (`options_mip_`), and sub-MIPs copy them, so a HiGHS option reaches the node LP, its copies and every MIP auxiliary LP with no new plumbing, and it is per solver instance: two `Highs` objects in one process can differ, threads cannot race on it, and a test can flip it locally. No process-wide global |
+| Validation | `optionLpBackendOk` in `checkOptionValue`: a name `lpBackendFromString` knows and `lpBackendAvailable` reports compiled in | An unknown name is refused when it is set (`kError`, the value kept), the same path as `solver=hipo` without HiPO. Never a silent fallback |
 | Reading it | `lpBackendFromOptions(const HighsOptions&)` (`HighsLpBackend.h`) | The neutral layer names no HiGHS type; the HiGHS adapter header already holds the HiGHS-side helpers. `defaultLpBackend()` stays the build default (`kHiGHS`) and is now only the fallback of an unparsable value, which the validation makes unreachable |
-| Licence | `HighsMipSolver::run` (top level) creates one instance of the selected backend before building any LP; failure ends the solve with `kSolveError` and the backend's message | A compiled-in backend can still fail to open (CPLEX without a licence); the node LP's constructor cannot report that |
-| Bilevel CLI | `--lp-backend <name>` -> `Options::lp_backend` -> `KktReformulation::configure` writes the option on the KKT model before the `--highs-option` list (which can override it: `--highs-option lp_backend=cplex` is the same switch) | The pattern of `--seed` / `random_seed`. A HiGHS option alone would be reachable through `--highs-option`, but a flag gets the usage-time check and the banner row |
-| CLI check | `--lp-backend` is validated through a probe `Highs` at parse time (exit 1 before the instance loads: `Invalid --lp-backend 'cplex': expected highs (cplex is not compiled into this build)`); `build_reformulation` resolves the effective value once (flag, then the raw options) and opens the backend before presolve | A licence failure is an exception before any work, not a numerical failure later |
-| Bilevel auxiliary LPs | `make_aux_lp(LpBackendKind, LpSettings)`; `aux_lp_backend(const Highs&)` reads the option of the KKT model an engine is built from (greedy, rounding and DVS store it at construction; Slater, strategy cuts and the dual completion read it from the KKT model they receive); the recession check gets it through `LLPresolveOptions::lp_backend` | Per instance again. The kind is a required argument of `make_aux_lp`, so no site can stay on HiGHS by omission |
-| Banner | `LP backend` names the resolved backend (flag, then the raw options, as `configure()` applies them), printed when the flag is given or the result is not HiGHS; the `Root LP` row lists the selected backend's race lanes (since the [neutral race](#root-race-on-the-interface); before, `Dual simplex` on a non-HiGHS backend). Fixed after the stage 5b review: it first showed the raw flag, so `--highs-option lp_backend=cplex` alone printed no row and a racing `Root LP` line | A default banner is unchanged |
+| Bilevel CLI | `--lp-backend <name>` -> `Options::lp_backend` -> `KktReformulation::configure` writes the option on the KKT model before the `--highs-option` list (which can override it: `--highs-option lp_backend=highs` is the same switch) | The pattern of `--seed` / `random_seed`. A HiGHS option alone would be reachable through `--highs-option`, but a flag gets the usage-time check and the banner row |
+| CLI check | `--lp-backend` is validated through a probe `Highs` at parse time (exit 1 before the instance loads); `build_reformulation` resolves the effective value once (flag, then the raw options) | An invalid name is an error before any work, not a failure later |
+| Bilevel auxiliary LPs | `make_aux_lp(LpBackendKind, LpSettings)`; `aux_lp_backend(const Highs&)` reads the option of the KKT model an engine is built from (greedy, rounding and DVS store it at construction; Slater, strategy cuts and the dual completion read it from the KKT model they receive); the recession check gets it through `LLPresolveOptions::lp_backend` | Per instance again. The kind is a required argument of `make_aux_lp`, so no site can stay on a default by omission |
+| Banner | `LP backend` names the resolved backend (flag, then the raw options, as `configure()` applies them), printed when the flag is given or the result is not HiGHS; the `Root LP` row lists the selected backend's race lanes | A default banner is unchanged |
 
 ### Site coverage
 
-Every row was checked in `--lp-backend cplex` runs with an instrumented copy
-of the solver that tags each `LpSolverInterface::solve` with its caller and
-backend (scratch only, not committed): the only HiGHS-backend interface
-solves left in a CPLEX run are PADM's (below).
-
-| Site | Backend with `cplex` | How it was checked |
-|---|---|---|
-| M1 node LP, M2 dive, M5 complementarity LNS, M6 root probing, sub-MIP node LPs | CPLEX (`HighsLpRelaxation` constructor; copies through `clone()`; sub-MIPs copy the options) | instrument; `Synthetic ticks` in the report now counts CPLEX work |
-| M7 barrier recovery | CPLEX (`createLpSolver(lpsolver->kind())`) | not reached on the control set (no node-LP iteration limit hit). The stage 5b review forced it in a scratch copy (node-LP iteration limit 5): 56 recoveries on eil33-2_0_100 and 469 on general20-20-10-20-20-4 on CPLEX, both optima correct; it exposed the spurious `kObjectiveCutoff` fixed in fe0b4e8fae |
-| M10 repair LP | CPLEX | instrument (`transformNewIntegerFeasibleSolution`); `[repair]` lines |
-| M11 λ-cleanup LP | CPLEX | instrument; `[lambda-cleanup] ... fallbacks=0 (... error=0)` |
-| M12 SD probe, M13 EF | CPLEX | instrument; `[sd-root-agg]` lines, `SD root block` row |
-| B2 Kelley, B3-B6 Slater, B7-B9 greedy, B10 polish, B11-B13 DVS, recession check | CPLEX | instrument; their `-V` lines; no `[aux-lp]` failure line |
-| B14 dual completion | CPLEX (`aux_lp_backend` of the KKT model) | not reached by the control set (it serves user heuristics). The stage 5b review drove it with a user-heuristic driver (`primal` submissions): completed, certified and injected on tree-50, tree-80 and rndgraph-50, as on HiGHS |
-| B1 KKT MIP (the branch and bound) | HiGHS: it is the MIP solver; only its LPs move | -- |
-| B15/B16 PADM | HiGHS. PADM builds its own `Highs` blocks (`hgs_init`, no `passOptions`), so they never see `lp_backend`; in `mip-lp` and wherever a block is a MIP, that MIP's node LPs stay on HiGHS too | instrument: tree-50's 17 HiGHS-backend node-LP solves all come from `PadmReformulation::solve_1st` |
-| M8 root LP race | CPLEX lanes (barrier with crossover, primal simplex) since the [neutral race](#root-race-on-the-interface); before, `rootRaceEligible` refused a non-HiGHS backend | `-j 2` / `-j 4` runs, `-V` race lines |
-| M9 analytic centre | HiGHS: its own `Highs` IPM with `run_centring`, not an interface site; it reads the MIP's model, not the LP backend | code path |
-| A plain LP through `Highs::run` | HiGHS (not an interface site) | -- |
-
-### Calibration of the work unit
-
-Open question 4. Method: an instrumented scratch copy of the solver (never
-committed) dumped the model and start basis of sampled
-`LpSolverInterface::solve` calls of 16 HiGHS-backend bilevel runs (the stage 4
-control and site-firing instances, `-j 1`; every site class except M7 and the
-dual completion, which did not fire), 2,447 LPs in all. A replay program
-loaded each into a fresh HiGHS and a fresh CPLEX instance with the site's
-tolerances, presolve and method, installed the same start basis (no
-payload, so both recompute their pricing weights), solved without limits and
-recorded HEkk ticks against CPLEX deterministic ticks. Both backends agreed
-on status and objective (1e-6 relative) on all 2,447. 1,091 replays took 0
-HEkk ticks (warm 0-iteration solves, see start-up below), leaving 1,356 for
-the ratio:
-
-| Site | Method | LPs | CPLEX ticks per HEkk tick: geomean | p10 | p50 | p90 | Σ CPLEX / Σ HEkk |
-|---|---|---|---|---|---|---|---|
-| node LP (M1-M6) | dual | 343 | 1.2e-5 | 2.1e-6 | 8.4e-6 | 1.2e-4 | 2.4e-6 |
-| λ-cleanup | default | 563 | 9.5e-6 | 1.1e-6 | 7.6e-6 | 1.3e-4 | 1.2e-6 |
-| DVS | default | 332 | 1.6e-4 | 4.8e-6 | 8.9e-5 | 1.6e-2 | 6.5e-6 |
-| repair | dual | 16 | 9.4e-6 | 4.0e-6 | 1.1e-5 | 3.3e-5 | 2.2e-6 |
-| SD probe / EF | default | 16 | 5.6e-6 | 2.0e-6 | 3.7e-6 | 2.5e-5 | 3.8e-6 |
-| Slater HPR / CC | primal | 51 | 8.5e-6 | 5.8e-6 | 8.2e-6 | 1.1e-5 | 7.9e-6 |
-| greedy, polish, strategy cuts, Slater screen | default | 35 | 1.2e-6 .. 3.7e-5 | | | | 1e-6 .. 1.9e-5 |
-| **all** | | 1,356 | 2.0e-5 | 1.3e-6 | 1.2e-5 | 6.7e-4 | 1.9e-6 |
-
-The ratio is not a constant: it falls with the size of the solve, because
-CPLEX counts a per-solve start-up that HEkk ticks do not.
-
-| HEkk ticks of the solve | LPs | geomean ratio | p10 | p90 |
-|---|---|---|---|---|
-| ≤ 1e3 | 244 | 1.0e-3 | 8.0e-5 | 1.8e-2 |
-| 1e3 .. 1e4 | 299 | 4.4e-5 | 1.2e-5 | 2.6e-4 |
-| 1e4 .. 1e5 | 282 | 7.9e-6 | 1.9e-6 | 3.1e-5 |
-| 1e5 .. 1e6 | 240 | 3.9e-6 | 9.0e-7 | 2.1e-5 |
-| 1e6 .. 1e7 | 217 | 4.0e-6 | 6.6e-7 | 1.2e-5 |
-| > 1e7 | 74 | 1.2e-6 | 2.3e-7 | 3.8e-6 |
-
-Fits over the 1,356: affine `dettime = 0.158 + 3.16e-6 · ticks` (log-space
-least squares, rms log error 1.31); proportional over the solves above 1e5
-ticks `3.35e-6` (rms 1.20, p10..p90 7.4e-7..1.5e-5); a proportional fit over
-all of them is pulled to 2e-5 by the start-up (rms 2.51). On this machine
-CPLEX ran 2.06e3 deterministic ticks per second and HiGHS 5.9e8 HEkk ticks
-per second over the same replays, an equal-wall-time ratio of 3.5e-6.
-Matched runs (the same 16 instances on each backend, every solve tagged)
-agree in the large: node-LP work per LP iteration in units is 0.61x
-HiGHS's, DVS 1.0x, Slater 0.58x, repair 0.65x, while the small-LP sites sit
-at the ends (λ-cleanup 0.24x, greedy 16x: its few, small, presolved solves
-are start-up dominated).
-
-**Chosen: one constant, 3.2e-6** (`CplexLpBackend::dettimePerWorkUnit()`):
-the affine slope, the large-solve fit and the wall equivalent agree within
-10 %, and budgets that matter (the λ-cleanup floor 2e6 units, DVS and greedy
-budgets in seconds × `det_ticks_per_sec` = 2.1e8) live in the range those
-fits describe. Not per method: HEkk ticks count no barrier work (a HiGHS
-barrier solve without crossover is 0 units), so there is nothing to fit a
-barrier constant against, and no interface site with a work limit runs
-barrier except the DVS dual start, where CPLEX's limit now bounds the whole
-solve instead of only the clean-up (stricter, never looser). No barrier solve
-fired in the dumped runs. The HiGHS factor stays exactly 1.0. The spread
-means a budget denominated in units is honoured on CPLEX only within about
-an order of magnitude per solve, and somewhat less over a site's many solves.
-
-### CPLEX start-up and small budgets
-
-CPLEX counts work before its first iteration that HEkk ticks do not
-(presolve, the initial factorization and pricing norms after `setBasis`), and
-it checks `CPX_PARAM_DETTILIM` only after that phase. Measured on the
-replayed LPs (1,083: all auxiliary ones plus 12 node and 12 λ-cleanup LPs per
-run), cold, CPLEX only, at limits of 0, 1e-3, 1e-2 and 1e-1 deterministic
-ticks; in units at 3.2e-6:
-
-| Start-up before the limit is checked | nnz < 1e3 | 1e3 .. 1e4 | 1e4 .. 1e5 | 1e5 .. 1e6 |
-|---|---|---|---|---|
-| presolve on, p50 / max | 4.2e3 / 9.6e3 | 3.7e4 / 8.0e4 | 3.5e5 / 1.1e6 | 2.3e6 / 3.5e6 |
-| presolve off, p50 / max | 1.6e4 / 6.0e4 | 1.5e5 / 4.2e5 | 4.7e5 / 2.2e6 | 1.2e6 / 1.0e7 |
-| warm 0-iteration re-solve after `setBasis`, by site (p50 / max) | λ-cleanup 8.7e4 / 3.0e5; DVS 1.0e4 / 5.1e5; node LP 1.7e5 / 2.0e6; repair 2.7e4 / 8.8e4 | | | |
-
-So the overshoot grows with the model, about 3-20 units per nonzero, and
-presolve off is not cheaper cold (the crash and first factorization of the
-full model replace presolve). In practice:
-
-- **λ-cleanup** (root-primal floor `max(2e6, 0.02 · root-LP ticks)`): its
-  LPs have p50 1.9e3 nonzeros; a warm re-solve's start-up is 4-15 % of the
-  2e6 floor. A cold rebuild on a large closure system (5e4 nonzeros) can
-  spend a few hundred thousand units before the first check. In the matched
-  runs no CPLEX λ-cleanup solve stopped at its limit (HiGHS: 113 of 49,312),
-  because CPLEX's λ-cleanup LPs cost 0.24x HiGHS's units per iteration.
-- **DVS**: a call's budget is seconds × 2.1e8 (2e7 units for 0.1 s), well
-  above its LPs' start-up (p50 1e4 units) while it is fresh; no DVS solve
-  stopped at a limit in the matched runs.
-- **Remaining-budget limits drain to a 1-unit floor.** Several sites pass
-  what is left of a budget as the next solve's limit, floored at 1 unit:
-  the DVS walk (`dual_vertex_search.cpp`, `max(1, left · tps / kTick)`),
-  greedy (`bilevel_greedy.cpp`, `max(1, tick_budget_ - ticks_run_)`), the
-  root-primal dive and CLNS (`HighsRootPrimal.cpp`,
-  `max(1, (time_budget - effort) · tps / k_tick)`), the dual completion B14
-  (`kkt_heuristics.cpp`, `max(1, budget · det_ticks_per_sec)`) and the cold
-  repair re-solve's remainder (`HighsMipSolverData.cpp`,
-  `repair_tick_cap - result.work`). User determinism caps are small too
-  (`TestUserHeuristics`' flood cap 0.002 effort-s ≈ 4.2e5 units). As such a
-  budget drains, its last limits do sit below the start-up of the LP they
-  bound, and on CPLEX each such solve can overshoot by one start-up: up to
-  1e6-1e7 units on the KKT-sized LPs (table above), where HiGHS stops after
-  its first iteration (2.4e4-2.5e5 units). The node LP's work deadline did
-  exactly that in the matched runs (three CPLEX solves, 0.8-1.5e6 units
-  past it).
-
-No correction was added. The overshoot is deterministic (CPLEX's start-up
-is counted in deterministic ticks, so a run reproduces) and bounded per
-solve by one start-up of that LP, so a draining budget overspends by at
-most one start-up per solve it still admits, and sites that loop on a
-remaining budget stop once it is spent. Budgets therefore keep their
-order of magnitude on CPLEX, not their exact value at the tail; the
-start-up is real work that HiGHS's ticks do not see.
-
-### Tolerances on CPLEX (open question 8)
-
-`configure` writes a tolerance to `CPX_PARAM_EPRHS` (primal) and
-`CPX_PARAM_EPOPT` (dual) only when the site sets one (the seed likewise: the node LP passes the MIP's `random_seed`, the other sites keep CPLEX's); otherwise CPLEX keeps
-its defaults, 1e-6 for both (HiGHS: 1e-7 for both). Read back from CPLEX
-inside `--lp-backend cplex` runs by the instrumented copy, per site:
-
-| Site | Settings source | CPLEX EPRHS / EPOPT seen | Verdict |
-|---|---|---|---|
-| Node LP (M1-M6) and clones | `relaxationSettings`: MIP feasibility tolerance and a tenth of it | 1e-6 / 1e-7 | as on HiGHS |
-| SD root probe (M12) | `relaxationSettings` | 1e-6 / 1e-7 | as on HiGHS |
-| Slater HPR, CC, certificate (B3, B4, B6) | pinned 1e-7 / 1e-7 | 1e-7 / 1e-7 | as on HiGHS |
-| Repair LP (M10) | primal pinned: the MIP feasibility tolerance, `min(·, 1e-7)` with row pairs; dual default | 1e-6 or 1e-7 / 1e-6 | default dual acceptable: the point is re-certified |
-| EF (M13) | defaults | 1e-6 / 1e-6 | acceptable: any multipliers give a valid row |
-| λ-cleanup (M11) | defaults | 1e-6 / 1e-6 | acceptable (below) |
-| M7 barrier recovery | defaults | not reached | acceptable: its basis is re-solved by the node LP |
-| B2, B5, B7-B14, recession check | defaults | 1e-6 / 1e-6 | acceptable: stage 4b verdicts "defaults" |
-
-The node LP's tolerances reach CPLEX through `relaxationSettings` (the
-MIP feasibility tolerance and a tenth of it, plus the MIP's random seed),
-and clones copy them (`CPXgetchgparam`); the Slater LPs' pinned 1e-7 reaches
-CPLEX unchanged (within CPLEX's [1e-9, 1e-1] range, no clamp warning). The
-rows left at CPLEX's defaults are the ones the stage 4a/4b audits already
-classed as strength, not soundness, and the CPLEX defaults are *looser*
-than HiGHS's on both sides, which moves each of them in the safe direction:
-
-- **λ-cleanup** (primal and dual at default): its LP is already
-  feastol-widened row by row, and a prune needs a cold `kInfeasible`. A
-  looser primal tolerance can only make that verdict rarer; the dual
-  tolerance only changes which dual point is picked.
-- **Repair LP** (dual at default; primal pinned to `min(mip_feas, 1e-7)`):
-  its point is re-certified by `solutionFeasible`.
-- **EF** (both at default): any multipliers give a valid aggregate, and the
-  z-cancellation check is an absolute 1e-9 of its own.
-- **M7 barrier recovery** (both at default): it only produces a basis that
-  the node LP then re-solves at its own tolerances.
-- **Bilevel auxiliary LPs other than Slater** (both at default): every
-  output is a candidate the user-solution gate certifies, a cut valid by
-  construction (Kelley), or a direction checked exactly (recession).
-
-So no site needs a pin for soundness, and none was added; whether pinning
-them to HiGHS's 1e-7 would *help* on CPLEX (fewer lost repairs, different
-λ picks) is a tuning question for a matched sweep, not this stage.
-
-`presolve = kDefault` means CPLEX's default (`PREIND` on), as it means
-HiGHS's `choose`; the MIP toggles the node LP's presolve explicitly
-(`setPresolve`), and the instrumented runs saw the same on/off pattern on
-both backends (on only in the root probe pass's fresh relaxations).
-
-### Correctness (`-j 1`)
-
-The stage 4 control set (bilevel instances including both `mip-lp` cases,
-and plain MIPs through `highs` with `lp_backend` in an options file) and the
-site-firing set, `--lp-backend highs` vs `--lp-backend cplex`, the same
-`build-cplex` binary. Status and optimum agree everywhere; node and
-iteration counts differ, as they must. "node limit" is HiGHS's `Solution
-limit reached` under `mip_max_nodes` (exit 4 on both, as before).
-
-| Instance | Status | Objective (highs / cplex if different) | Nodes highs / cplex | LP iterations highs / cplex | `-j 2` cplex |
-|---|---|---|---|---|---|
-| 2AP05-1 | Optimal | -38.85714286 | 19446 / 26458 | 107362 / 168899 | Optimal, -38.85714286 |
-| 2AP05-2 | Optimal | -47.375 | 19791 / 25478 | 78479 / 125335 | Optimal, -47.375 |
-| OR5x500-25_7 | Optimal | 113934.8856 | 476 / 575 | 35291 / 69124 | Optimal, 113934.8856 |
-| air05-0.1 | Optimal | 25964.27629 / 25964.52658 | 403 / 377 | 26212 / 18559 | Optimal, 25964.52658 |
-| bmilplib_410_10-miplp | node limit | -145 | 600 / 600 | 44770 / 10735 | node limit, -137.25 |
-| bmilplib_410_10 | Optimal | -195.9685264 | 85 / 87 | 5732 / 4953 | Optimal, -195.9685264 |
-| eil33-2_0_100 | Optimal | 811.7822998 | 17 / 17 | 5654 / 6742 | Optimal, 811.7822998 |
-| enigma-0.5 | Optimal | 3 | 35866 / 53617 | 264578 / 373340 | Optimal, 3 |
-| general20-4 | Optimal | -201.5135135 | 421 / 451 | 5715 / 5295 | Optimal, -201.5135135 |
-| general30-10-2-miplp | node limit | 399856.914 / 399908.914 | 30000 / 30000 | 253661 / 241519 | node limit, 299805.914 |
-| general30-10-2 | Optimal | 571.2773601 | 5740 / 6897 | 72901 / 91121 | Optimal, 571.2773601 |
-| interKP-100-1-1 | Optimal | 880.601409 | 59 / 61 | 1468 / 1498 | Optimal, 880.601409 |
-| interKP-400-3-1 | Optimal | 2669.596639 | 635 / 625 | 94046 / 84467 | Optimal, 2669.596639 |
-| interdiction40-7 | Optimal | 148.3939394 | 1 / 1 | 79 / 79 | Optimal, 148.3939394 |
-| mip-bell5 | Optimal | 8966406.492 | 316 / 226 | 1936 / 2592 | Optimal, 8966406.492 |
-| mip-dcmulti | Optimal | 188182 | 5 / 5 | 6878 / 13480 | Optimal, 188182 |
-| mip-enigma-0.1 | Optimal | 0 | 311 / 1 | 7103 / 259 | Optimal, 0 |
-| mip-flugpl | Optimal | 1201500 | 89 / 89 | 866 / 912 | Optimal, 1201500 |
-| mip-gesa2 | Optimal | 25779856.37 | 1 / 1 | 1672 / 2043 | Optimal, 25779856.37 |
-| mip-infeasible-mip0 | Infeasible | inf | 7 / 5 | 382 / 226 | Infeasible, inf |
-| mip-lseu | Optimal | 1120 | 66 / 7 | 7193 / 2406 | Optimal, 1120 |
-| nexp-150_0_100-n1500 | node limit | 7817 | 1500 / 1500 | 16382 / 17812 | node limit, 7817 |
-| plusBCPIns_10_7_1 | Optimal | 3.666666667 | 1 / 1 | 98 / 72 | Optimal, 3.666666667 |
-| xuLarge500-1 | Optimal | -138.4643391 | 81 / 75 | 3927 / 4417 | Optimal, -138.4643391 |
-| 2AP05-15 | Optimal | -49.6 | 15154 / 15787 | 74692 / 90115 | Optimal, -49.6 |
-| T1-6-3 | Optimal | -107.5972222 | 1 / 1 | 20 / 22 | Optimal, -107.5972222 |
-| air04-0.1 | Optimal | 55645.27094 | 172 / 285 | 18619 / 17715 | Optimal, 55645.76637 |
-| general20-30-8 | Optimal | 446.7439695 | 2642 / 4758 | 25074 / 40842 | Optimal, 446.7439695 |
-| lseu-0.9 | Optimal | 5891.1 | 28415 / 60289 | 100443 / 173150 | Optimal, 5891.1 |
-| mine-90-10_50_50 | Infeasible | inf | 1 / 1 | 1322 / 1905 | Infeasible, inf |
-| momentum1_0_100 | Optimal | 531439.9979 | 1 / 1 | 3103 / 5461 | Optimal, 531439.9979 |
-| neos-933966_50_50-hpr | node limit | 484405 | 1 / 1 | 22289 / 8108 | node limit, 484405 |
-| rndgraph-50_002 | Optimal | 9 | 394 / 319 | 70369 / 91394 | Optimal, 9 |
-| satellites2-40_50_50 | Optimal | -20.99949494 / -21 | 1 / 1 | 23797 / 29115 | Optimal, -21 |
-| slater-bmilplib_410_10 | Optimal | -195.9685264 | 87 / 85 | 5505 / 4387 | Optimal, -195.9685264 |
-| slater-xuLarge500-1 | Optimal | -138.4643391 | 81 / 73 | 3496 / 2978 | Optimal, -138.4643391 |
-| tree-25 | Optimal | 13 | 137 / 71 | 10111 / 9963 | Optimal, 13 |
-| tree-50 | Optimal | 30 | 1 / 1 | 1209 / 1460 | Optimal, 30 |
-| tree-80 | Optimal | 48 | 5 / 3 | 13519 / 13465 | Optimal, 48 |
-| xuLarge1000-3 | Optimal | -144.8470753 | 113 / 118 | 4676 / 7067 | Optimal, -144.8470753 |
-
-- **air05-0.1, air04-0.1 (`-j 2`), satellites2:** the objectives differ in
-  the fifth or sixth digit, inside the MIP gap (0.01 %): air05 HiGHS 25964.276
-  with dual bound 25961.682, CPLEX 25964.527 with dual bound 25962.334;
-  each primal is above both dual bounds.
-- **Node-limited runs** (the two `mip-lp` cases, nexp, neos-933966): the
-  incumbents may differ and the dual bounds are consistent with both.
-- **Site activity on CPLEX:** every site line of the HiGHS run appears in
-  the CPLEX run with the same count or a path-dependent one: `[repair]`
-  9/8, `SD root block` 28/28, `[sd-root-agg] EF` 6/8, λ-cleanup active on
-  24/24 runs with `error=0` everywhere, `[dvs-*]` 19/18, `[greedy*]` 36/36,
-  `[strat-cuts]` 8/8, `[slater]` 2/2, `[round*]` 17/17, recession check
-  `no improving direction` 13/13. No `[aux-lp]` line, exception or `ERROR` line in
-  any run, `-j 1` or `-j 2`.
-
-**Defect found and fixed:** before 44a492b31b the follower recession check
-reported `inconclusive: auxiliary model rejected` on every instance it
-reached on CPLEX (6 of the 16 calibration runs). Root cause: an interface
-contract gap in the HiGHS-side conversion, not CPLEX. The check builds a
-row-wise `HighsLp` by hand and leaves the matrix's own `num_col_` /
-`num_row_` at 0; `Highs::passModel` takes the dimensions from the LP, but
-`HighsLpBackend::fromHighsLp` (the load path of every non-HiGHS backend)
-transposed with the matrix's, dropped every entry and produced an
-inconsistent `LpModel`, which `loadModel` refused. It now takes the
-dimensions from the LP; `LpIfaceConformanceRowwiseHighsLp` loads such an LP
-into every backend (it fails without the fix). The HiGHS backend loads
-through `passModel` and is unaffected. Since the verdict is used only when it
-finds a direction, the defect cost a presolve rule, never correctness.
-
-### `-j 2`
-
-The same sets with `--lp-backend cplex -j 2` (parallel tree, root probe):
-status and optimum agree with `-j 1` on every instance (table above); no
-`[aux-lp]` line, no λ-cleanup `refused` or `error`, no exception. Each tree
-worker's relaxation is a `clone()` with its own CPLEX environment; the root
-race reports `not racing: LP backend is not HiGHS`. The CPLEX thread count is
-1 per instance unless asked (stage 5b commit e1bf8f33eb: CPLEX's own default
-0 is its automatic count, which would have let the node LP and the M7 barrier
-take every core): CPU time over wall time on 2AP05-1 is 0.99 at `-j 1` and
-1.92 at `-j 2` on CPLEX (HiGHS 0.98 and 1.84), so there is no
-oversubscription.
-
-### Determinism
-
-`--lp-backend cplex -j 1` run twice over both sets: the deterministic report
-fields (`extract_det.sh`: status, bounds, nodes, LP iterations, ticks, site
-lines, heuristic rows without their time column) are identical on all 41
-runs, and the perf repetitions below gave one result tuple per backend and
-instance. CPLEX at one thread is deterministic, and its effort is
-deterministic ticks, so the work budgets keep runs reproducible as on HiGHS.
-
-### Performance (informational)
-
-Same binary, `-j 1`, sequential, alternating order, 3 repetitions, median
-wall; the Mac was shared (load average 13-16 from other jobs), so read
-ratios to about ±20 %. λ-cleanup seconds from `HBS_LAMBDA_CLEANUP_STATS`,
-DVS seconds from the `[dvs-*]` lines.
-
-| Instance | highs | cplex | ratio | λ-cleanup s highs / cplex | DVS s highs / cplex | nodes highs / cplex |
-|---|---|---|---|---|---|---|
-| 2AP05-1 | 1.78 | 2.98 | 1.67 | 0.51 / 0.78 | 0.06 / 0.05 | 19446 / 26458 |
-| enigma-0.5 | 4.10 | 6.21 | 1.51 | 1.46 / 1.91 | 0.03 / 0.03 | 35866 / 53617 |
-| general30-10-2 | 1.90 | 2.44 | 1.28 | 0.30 / 0.46 | 0.10 / 0.12 | 5740 / 6897 |
-| OR5x500-25_7 | 2.47 | 2.26 | 0.91 | 0.10 / 0.11 | 0.03 / 0.01 | 476 / 575 |
-| bmilplib_410_10 | 2.40 | 1.38 | 0.58 | 0.15 / 0.09 | 0.11 / 0.08 | 85 / 87 |
-| interKP-400-3-1 | 8.81 | 2.67 | 0.30 | 0.11 / 0.10 | 0.09 / 0.02 | 635 / 625 |
-| xuLarge500-1 | 3.43 | 1.94 | 0.57 | 0.13 / 0.07 | 0.19 / 0.14 | 81 / 75 |
-| eil33-2_0_100 | 3.49 | 2.14 | 0.61 | 0.69 / 0.43 | 0.00 / 0.00 | 17 / 17 |
-
-CPLEX wins where single LPs are large (interKP, xuLarge, eil33, bmilplib:
-root LP and SD/EF work) and loses on the pure-pair trees of many tiny warm
-re-solves (2AP05, enigma), where its per-solve overhead and the HiGHS-only
-node-LP fast lanes (`optimizeLpNodeResolve`, frozen random vectors, carried
-densities) decide, and where the trees also grow (1.2-1.5x nodes: a
-different vertex on degenerate faces, the documented seed sensitivity). Not
-a gate.
+| Site | Backend |
+|---|---|
+| M1 node LP, M2 dive, M5 complementarity LNS, M6 root probing, sub-MIP node LPs | the selected backend (`HighsLpRelaxation` constructor; copies through `clone()`; sub-MIPs copy the options) |
+| M7 barrier recovery | the relaxation's backend kind |
+| M10 repair LP, M11 λ-cleanup LP, M12 SD probe, M13 EF | the selected backend |
+| B2 Kelley, B3-B6 Slater, B7-B9 greedy, B10 polish, B11-B13 DVS, B14 dual completion, recession check | the selected backend (`aux_lp_backend` of the KKT model) |
+| B1 KKT MIP (the branch and bound) | HiGHS: it is the MIP solver; only its LPs move |
+| B15/B16 PADM | HiGHS. PADM builds its own `Highs` blocks (`hgs_init`, no `passOptions`), so they never see `lp_backend`; in `mip-lp` and wherever a block is a MIP, that MIP's node LPs stay on the default backend too |
+| M8 root LP race | lanes of the relaxation's backend kind since the [neutral race](#root-race-on-the-interface) |
+| M9 analytic centre | HiGHS: its own `Highs` IPM with `run_centring`, not an interface site; it reads the MIP's model, not the LP backend |
+| A plain LP through `Highs::run` | HiGHS (not an interface site) |
 
 ### Wall-time parity with the default build (metalgearray)
 
@@ -2194,172 +1629,14 @@ lone, iteration-identical LP slowdown as a layout suspect first.
 
 ### Tests
 
-| Build | Result |
-|---|---|
-| Default (`LP_IFACE_CPLEX=OFF`) | full `ctest` 281/281; `ctest -R hbs --no-tests=error` 113/113, including `hbs_lp_backend_cplex_refused`; each `[lp_iface]` case on its own (56; 57 after the review follow-ups) |
-| `LP_IFACE_CPLEX=ON` | full `ctest` 286/286; `ctest -R hbs` 118/118, including the six `hbs_*_lp_backend_cplex*` cases (one at `-j 2`); each `[lp_iface]` case on its own (63, the conformance cases on both backends; 64 after the review follow-ups) |
-| Every stage 5b commit | builds `highs-bilevel-bin`, `highs-bin` and `unit_tests` in both configurations |
-| Default behaviour | `-j 1`, OFF build against 1a49a15b7f: 2AP05-1, enigma-0.500000, interdiction40-7 identical (deterministic fields and full logs except wall-clock lines) |
-
-New cases: `LpIfaceBackendOption` (default, refusals, lower-casing, a MIP on
-each available backend with the same optimum, per-instance choice, one
-CPLEX thread by default and in a clone), `LpIfaceConformanceRowwiseHighsLp`,
-and (review follow-up) `LpIfaceConformanceBarrierNoSpuriousCutoff`.
-
-After the review follow-ups (fe0b4e8fae .. 658eacd73f) the suites were
-re-run with the same counts (full `ctest` 281 / 286, `-R hbs` 113 / 118),
-`--lp-backend highs` vs `cplex` at `-j 1` on 2AP05-1 and eil33-2_0_100
-agree (and the CPLEX runs are identical to the ones before the cutoff fix:
-no node LP stops on an objective limit there), and the OFF build at `-j 1`
-is still identical to 1a49a15b7f on 2AP05-1.
-Neutrality grep: unchanged from stage 5a.
-
-### CPLEX tuning
-
-Branch `perf/cplex-lp-tuning`, four backend-local commits on top of the
-stage 5b head with the HiGHS layout fix (0b47637236; first measured on
-1241fc4cff); no header outside `CplexLpBackend`, no neutral
-type and no HiGHS code changed.
-
-**Profile.** `sample` on the Mac (2AP05-1, enigma-0.5) plus a scratch copy
-of the backend that timed every CPLEX call (never committed). Before
-tuning, 2AP05-1 spent 75 % of its run inside `solveNative`; a 0-iteration
-warm dual re-solve cost about 30 us of a node LP with 70 rows. A
-stand-alone loop of `CPXdualopt` on an unchanged 46-row LP took 24 us
-per call, and half of every call was one binary search: CPLEX walks its
-whole parameter table (426 entries, a binary search each) to list the
-changed parameters at the start of every optimization, output channel or
-not. The other measured per-solve costs, in decreasing order:
-`CPXgetdblquality` (263,000 calls on 2AP05-1, about 10 % of the run: four
-per solve, because the node LP asks `currentSolveState` right after the
-solve and that queried CPLEX again), `CPXchgsense` on every row-bound
-edit (it drops the factorization even with the same sense; a rhs or range
-change keeps it), then the per-request parameter scope, `CPXgetdettime`,
-basis get/set and `CPXchgbds` (each well under 1 %). The interrupt callback
-is installed only for solves with a flag, which no node or λ-cleanup solve
-passes; presolve is already off for node LPs; `ADVIND` is untouched.
-
-**Changes** (each kept the `[lp_iface]` cases green in both builds, every
-case run on its own, and `ctest -R hbs` 113 OFF / 118 ON):
-
-| Commit | Change | Effect |
-|---|---|---|
-| 0184898906 | `CPX_PARAM_PARAMDISPLAY = 0` in the constructor (clones copy it) | The 46-row loop: 24 us -> 1.7 us per re-solve. Display only: deterministic time and the whole search path are unchanged (same nodes, iterations and ticks on all 8 instances below). 0.87x wall geomean on its own |
-| 9464261851 | Row-bound edits write the sense only for rows whose sense changes, the rhs only where it changes, the range only for rows that are or were ranged | An edit that keeps the sense keeps the factorization (`LpIfaceCplexRowEditFactorization`); `hasFactorization` doc updated. Path-changing (different pivots after a kept factorization). The sense changes left are real: on 2AP05-1 and general30 all of them are `'L'` <-> `'E'` (row-active pair branching pins a row to equality), 19,000 on 2AP05-1 |
-| 11024cbf23 | `currentSolveState` returns the scalars kept from the solve's `fillResult` until the next mutating call | Removes two thirds of the quality queries; `LpIfaceCplexLiveSolveState` checks kept = re-queried on optimal, infeasible and unbounded LPs |
-| 298ae7c6db | For an **optimal** basic solution the maximum primal and dual infeasibility are computed from the fetched vectors and the basis (reduced cost against basis status; a row's logical is `+e_i` or `-e_i` by sense); other stops keep `CPXgetdblquality` | About 7 % of a pure-pair run. On 170,000 optimal solves of six instances the dual values were identical to CPLEX's and the primal ones within 4e-9 (CPLEX recomputes `A x`, the slacks come from its basic solution). Not used for other stops: after an objective-limit stop CPLEX's primal measure is not the plain violation of the returned point (0 where the point violates a bound by 0.66) |
-
-Review follow-ups (after the measurements below; each checked by the
-CPLEX tests and a before/after run on 2AP05-1 and enigma-0.5):
-
-| Commit | Change |
-|---|---|
-| 2d4cde5937 | `setBasis` of the basis CPLEX already holds (the converted statuses equal `CPXgetbase`'s) copies nothing, so the factorization and CPLEX's own pricing norms survive (464 of 13,378 `setBasis` calls on 2AP05-1, 2,931 of 27,790 on enigma-0.5 were such reinstalls); a payload is not copied over CPLEX's current norms (`LpIfaceCplexSameBasisReinstall`) |
-| 40aedfc85a | The dual infeasibility maximum is computed from the vectors at every stop with a basic solution, not only optimal ones: bit-identical to `CPXgetdblquality` on 166,000 solves of seven instances, 40,000 of them non-optimal; the primal maximum of a non-optimal stop stays CPLEX's |
-| d5b1241f13 | The root race is exception safe: lane work and thread starts are guarded (an error result instead of `std::terminate`), an RAII joiner stops and joins every thread on every exit |
-
-**Tuning gain** (motherbase, i7-11700K, pinned binaries, `-r lp-lp -j 1
--t 300`, three jobs at a time on separate physical cores, arms alternating
-per instance, three repetitions, median wall; every run optimal with the
-same objective). `pd only` is 0184898906 alone (search path identical to
-untuned); `highs` is `--lp-backend highs` from the tuned binary:
-
-| Instance | highs | untuned | pd only | tuned | tuned / untuned | tuned / highs | nodes highs / untuned / tuned |
-|---|---|---|---|---|---|---|---|
-| 2AP05-1 | 2.64 | 4.04 | 2.67 | 2.77 | 0.69 | 1.05 | 19853 / 23578 / 28549 |
-| enigma-0.5 | 6.89 | 8.26 | 5.62 | 5.00 | 0.61 | 0.73 | 40141 / 47267 / 47267 |
-| general30-10-2 | 2.52 | 3.22 | 2.68 | 2.30 | 0.71 | 0.91 | 5617 / 6772 / 6665 |
-| OR5x500-25_7 | 2.90 | 2.49 | 2.38 | 2.17 | 0.87 | 0.75 | 477 / 569 / 569 |
-| bmilplib_410_10 | 2.52 | 1.75 | 1.70 | 1.65 | 0.94 | 0.65 | 85 / 87 / 87 |
-| interKP-400-3-1 | 4.78 | 3.00 | 2.88 | 2.70 | 0.90 | 0.56 | 623 / 591 / 635 |
-| xuLarge500-1 | 3.64 | 2.59 | 2.55 | 2.54 | 0.98 | 0.70 | 81 / 75 / 75 |
-| eil33-2_0_100 | 4.43 | 2.30 | 2.29 | 2.22 | 0.97 | 0.50 | 17 / 17 / 17 |
-| geomean | | | 0.87x | 0.82x | | 0.71x | |
-
-Untuned CPLEX was 0.87x HiGHS on these eight (1.53x on 2AP05-1, 1.20x on
-enigma-0.5, 1.28x on general30); tuned it is 0.71x and loses only
-2AP05-1, by 5 %, with 44 % more nodes than HiGHS.
-
-**Larger LPs** (same box and protocol, one repetition, `-t 300`, the
-tuned binary with `--lp-backend highs` and `cplex`). 30 instances picked
-by presolved model size (2e4 to 5e6 nonzeros) and root-LP share from the
-curated 434 plus interKP-400 from the full collection: miplib-based
-general bilevel (n3seq24, bab, ex9/ex10, sing, satellites2,
-supportcase19, air04, eil33/eilA101, s250r10, neos-631710, co-100, nw04),
-xuLarge500-1000, bmilplib_460_1, interKP-400 and OR5/OR30.
-
-| | HiGHS | CPLEX |
-|---|---|---|
-| Solved (optimal + infeasible) | 24 | 23 |
-| Lost / gained | | ex10_50_50 lost (root LP not finished in 300 s) / none |
-| Status or objective disagreements | | none (23 common; satellites2 -29.99949 vs -30 is inside the 0.01 % gap, as in stage 5b) |
-| Shifted geomean, shift 1, 23 common | 13.21 s | 8.99 s (0.68x) |
-| Shifted geomean, shift 10 | 15.82 s | 11.26 s (0.71x) |
-
-| Instance | HiGHS s | CPLEX s | ratio | root s HiGHS / CPLEX | nodes |
-|---|---|---|---|---|---|
-| n3seq24_0_100 | 235.2 | 19.1 | 0.08 | 223.9 / 9.6 | 1 / 1 |
-| ex9_0_100 | 24.1 | 6.3 | 0.26 | 21.4 / 3.7 | 1 / 1 |
-| n3seq24_50_50 | 32.8 | 8.7 | 0.27 | 25.5 / 1.4 | 1 / 1 |
-| ex10_0_100 | 83.9 | 28.9 | 0.34 | 79.6 / 22.5 | 1 / 1 |
-| satellites2-40_50_50 | 9.7 | 4.2 | 0.43 | 8.9 / 3.4 | 1 / 1 |
-| eil33-2_0_100 | 4.5 | 2.2 | 0.50 | 2.4 / 1.3 | 17 / 17 |
-| sing44_0_100 | 10.1 | 5.7 | 0.56 | 7.1 / 2.7 | 1 / 1 |
-| interKP-400-100-3-1 | 4.8 | 2.8 | 0.58 | 1.7 / 1.0 | 623 / 635 |
-| bab6_0_100 | 18.7 | 11.3 | 0.60 | 15.0 / 7.6 | 1 / 1 |
-| interKP-400-100-5-1 | 4.3 | 2.8 | 0.65 | 1.3 / 0.9 | 670 / 555 |
-| sing326_0_100 | 9.0 | 5.8 | 0.65 | 6.2 / 3.1 | 1 / 1 |
-| xuLarge500-1 | 3.9 | 2.7 | 0.69 | 1.7 / 1.5 | 81 / 75 |
-| xuLarge700-9 | 7.5 | 5.6 | 0.74 | 3.0 / 3.1 | 65 / 49 |
-| xuLarge900-9 | 11.8 | 8.9 | 0.75 | 5.4 / 4.9 | 41 / 42 |
-| OR5x500-0.25_7.dat-100 | 2.9 | 2.2 | 0.77 | 1.1 / 0.7 | 477 / 569 |
-| bmilplib_460_1 | 2.4 | 1.9 | 0.78 | 1.4 / 1.2 | 11 / 9 |
-| xuLarge1000-3 | 15.1 | 12.8 | 0.85 | 7.1 / 6.2 | 113 / 118 |
-| satellites2-40_0_100 | 4.9 | 4.5 | 0.91 | 3.8 / 3.4 | 1 / 1 |
-| bab2_0_100 | 26.4 | 24.9 | 0.94 | 20.1 / 18.1 | 1 / 1 |
-| xuLarge1000-1 | 15.0 | 16.1 | 1.08 | 7.5 / 10.4 | 72 / 71 |
-| supportcase19_50_50 (infeasible) | 62.8 | 70.0 | 1.12 | 43.0 / 51.0 | 1 / 1 |
-| air04-0.100000 | 11.1 | 17.2 | 1.55 | 7.1 / 5.0 | 261 / 1073 |
-| ex9_50_50 | 20.1 | 177.3 | 8.84 | 18.4 / 175.6 | 1 / 1 |
-| ex10_50_50 | 85.2 | time limit | | 80.9 / 296.2 | 1 / 0 |
-
-Time limit on both (root s HiGHS / CPLEX; nodes): OR30x500-0.25_2.dat-50
-(2.6 / 1.6; 81,493 / 120,127), co-100_0_100 (85 / 58; 11 / 645),
-eilA101-2_0_100 (59 / 106; 6 / 282), neos-631710_0_100 (221 / 41; 2 /
-849), nw04-0.500000 (21 / 18; 20 / 1,688), s250r10_0_100 (90 / 31; root
-LP done, no node). On CPLEX the root LP finishes sooner on 4 of the 6 and
-the search gets far deeper in the same 300 s.
-
-The gain comes from the root LP: on most single-node instances it is the
-whole difference. The exceptions are two cold root LPs, ex9_50_50 and
-ex10_50_50 (dually degenerate KKT models; LP presolve is on for both
-backends, see the follow-up below): CPLEX's default dual pricing takes
-136 s on ex9_50_50 on the Mac against HiGHS's 15 s. Full steepest edge
-(`CPX_PARAM_DPRIIND = 2`) brings it to 47 s and ex10_50_50 to 199 s.
-The root race (M8) runs on CPLEX since the
-[neutral race](#root-race-on-the-interface); its `-j 2` / `-j 4` results
-are in the follow-up.
-
-**Measured and not adopted:**
-
-- `kDefault` warm re-solves by `CPXdualopt` instead of `CPXlpopt` (the
-  λ-cleanup and the auxiliary LPs). `CPXlpopt`'s automatic choice is not
-  plain dual simplex on these warm starts (different iteration counts;
-  after cost-only changes primal is the natural choice): λ-cleanup time
-  per call -5 to -17 % on 2AP05-1, enigma, eil33 and xuLarge500, +3 % on
-  general30. Mixed, small and path-changing.
-- Global pricing, scaling and perturbation (`DPRIIND` 1, 2, 3, 5;
-  `SCAIND` -1, 1; `PERIND` 1) over six instances: none consistently
-  better. Devex (5) halved interKP-400's dual simplex time and matched
-  elsewhere except 2AP05-1 (more nodes); no scaling (-1) and aggressive
-  scaling (1) were worse on most. Path-changing on pure-pair trees whose
-  node counts swing tens of percent by seed alone, so eight instances
-  cannot decide them.
-- Steepest edge for cold dual solves only (the ex9/ex10 root LPs above):
-  promising, not validated over a set; it also changes the root vertex.
-- Skipping the per-request parameter scope (`TILIM`, `OBJULIM`, `OBJLLIM`
-  get/set/restore): about 0.2 us per solve; not restoring would leak them
-  into `clone()`'s copied parameters.
+Stage 5b's cases: `LpIfaceBackendOption` (default value, refusal of
+unknown names, lower-casing, a MIP solved through the option),
+`LpIfaceConformanceRowwiseHighsLp` and
+`LpIfaceConformanceBarrierNoSpuriousCutoff`
+([conformance table](#conformance-and-contract-details)). Default
+behaviour: `-j 1` against 1a49a15b7f, 2AP05-1, enigma-0.500000 and
+interdiction40-7 are identical (deterministic fields and full logs except
+wall-clock lines).
 
 ### Root race on the interface
 
@@ -2369,203 +1646,42 @@ The M8 root race (`HighsLpRelaxation::runRootRace`, design and history in
 | Piece | Form |
 |---|---|
 | Lanes | `createLpSolver(lpsolver->kind())`, configured with the relaxation's `lp_settings_` (output off, `kFixed` threads); on HiGHS also `setEntry(kRun)`, `setBarrierSolver(ipx / hipo)`, `applyRelaxationTuning` and an IPM-phase clock through `setCallbackChain` |
-| Lane sets | HiGHS `ipx,hipo`, other backends `barrier,primal` (`HBS_ROOT_RACE_LANES` overrides); availability by capability (`HighsLpBackend::barrierSolverAvailable` for HiPO) |
+| Lane sets | `ipx,hipo` on HiGHS (`HBS_ROOT_RACE_LANES` overrides; the generic lane names `barrier` and `primal` serve a backend other than HiGHS, by capability); HiPO only when `HighsLpBackend::barrierSolverAvailable` reports it |
 | Model | `getModel` before the dual starts; each lane `loadModel`s it on its own thread after the grace |
-| Lane solve | `kCold`, `kBarrier` + `crossover = kOn` or `kPrimalSimplex`, the dual's cutoff, the remaining wall clock, `interrupt` = the lanes' stop flag |
+| Lane solve | `kCold`, `kBarrier` + `crossover = kOn` (a `primal` lane: `kPrimalSimplex`), the dual's cutoff, the remaining wall clock, `interrupt` = the lanes' stop flag |
 | Dual | the relaxation's own solve with `interrupt` = the dual's stop flag (raised by a winning lane) |
 | Deadline | the launcher thread raises the lanes' flag when the MIP clock passes its limit |
 | Verdict, log | `LpSolveResult` statuses and counts (`lpStatusToString`) |
 | Winner | `getBasis` from the lane, `setBasis` on the relaxation, warm re-solve |
-| Threads | the dual keeps its thread; the multithreaded lane (HiPO / CPLEX barrier) takes the spare threads left after the single-thread lanes |
+| Threads | the dual keeps its thread; the multithreaded lane (HiPO) takes the spare threads left after the single-thread lanes |
+| Errors | lane work and thread starts are guarded (an error result instead of `std::terminate`); an RAII joiner stops and joins every thread on every exit |
 
 `-j 1` never enters the race: the HiGHS `-j 1` path is bitwise unchanged
 (deterministic report fields identical to the previous head on 2AP05-1,
-enigma-0.5, interdiction40-7, eil33-2_0_100 and general30-10-2, OFF build).
+enigma-0.5, interdiction40-7, eil33-2_0_100 and general30-10-2).
 
-### Threads, the ex9/ex10 root LPs and the race (follow-up)
-
-Measured on motherbase after rebasing onto 0b47637236 (the HiGHS layout
-fix); pins `base2-0b4763723` (untuned) and `head-72b4d6774`.
-
-**Threads at `-j 1`.** Every CPLEX instance starts at `THREADS = 1`;
-`kSerial` / `kFixed` set it per solve; `parallel = on` no longer writes
-CPLEX's automatic 0 (ce49a3f33c -> b3ac640fae, `LpIfaceCplexThreadPolicy`).
-CPLEX's barrier and `CPXlpopt` (concurrent when `THREADS > 1`) at 1 thread:
-user+sys CPU / wall 1.00 on the ex9 root LPs. Without `taskset`, sampling
-`/proc/<pid>/task` every 0.2 s:
-
-| Instance | backend | CPU / wall | threads seen / running at once |
-|---|---|---|---|
-| ex9_50_50 | HiGHS | 1.000 | 1 / 1 |
-| ex9_50_50 | CPLEX | 0.999 | 1 / 1 |
-| 2AP05-1 | HiGHS | 0.996 | 1 / 1 |
-| 2AP05-1 | CPLEX | 0.989 | 1 / 1 |
-| xuLarge1000-1 | HiGHS | 1.000 | 2 / 1 |
-| xuLarge1000-1 | CPLEX | 0.998 | 2 / 1 |
-
-All 330 `-j 1` runs of the campaigns below: CPU / wall 0.97-1.00.
-
-**ex9_50_50 and ex10_50_50: the root cause.** At `-j 1` both backends
-solve the root LP once, cold, by dual simplex, with LP presolve on (the
-relaxation's configured `presolve`; HiGHS `calledOptimizeModel` and CPLEX
-`PREIND = 1` alike) and the same presolved size (ex9: CPLEX 33,679 x
-8,480, HiGHS 33,674 x 8,476). There are no cut-round re-solves in the
-gap: the root bound is attained by the first LP (`(root bound 81
-attained)`), and the trace shows one root solve per backend (the other
-CPLEX solves above 0.02 s are 11-18 s auxiliary LPs on the unpresolved
-model, stopped by their work limits). The difference is the dual simplex
-itself on a dually degenerate LP:
-
-| Root LP (dumped, solved alone, 1 thread) | iterations | s |
-|---|---|---|
-| ex9_50_50 HiGHS dual (presolve on / off) | 12,451 / 15,301 | 17.4 / 23.7 |
-| ex9_50_50 CPLEX dual, automatic pricing (= devex, identical run) | 347,028 | 186 |
-| ex9_50_50 CPLEX dual, presolve off | 136,339 | 369 |
-| ex9_50_50 CPLEX dual, steepest edge (`DPRIIND` 2 / 3 / 4) | 75,265 / 76,049 / 530,099 | 57 / 100 / 276 |
-| ex9_50_50 CPLEX dual, forced perturbation (`PERIND` 1, `EPPER` 1e-4) | 329,945 | 154 |
-| ex9_50_50 CPLEX primal / barrier+crossover | 29,783 / 12 IPM | 22 / 39 |
-| ex10_50_50 HiGHS dual | 26,009 | 55 |
-| ex10_50_50 CPLEX dual automatic / steepest edge | > 600 s / 183,392 | > 600 / 321 |
-| ex10_50_50 CPLEX primal / barrier+crossover | 117,532 / 8 IPM | 458 / 175 |
-
-CPLEX's iteration log shows the mechanism: ex9's dual objective is 77
-(the LP optimum) after 1,571 iterations, ex10's 100 after 984; CPLEX then
-reports "Perturbation started" and spends the remaining 345,000 (ex9) and
-more than 220,000 (ex10) iterations on degenerate pivots, the dual
-objective creeping by about 1e-9 per pivot. HiGHS perturbs costs from
-the start and prices by dual steepest edge, and finishes in 12-26 k
-iterations. No setting mismatch: same presolve, same request, no basis,
-no hints at the cold root. ex10 is the same case at twice the size.
-
-**Cold steepest edge, measured and rejected.** A backend rule "dual
-simplex without a basis prices by steepest edge unless `DPRIIND` was
-set" (`exp2` pin, A/B in one binary): ex9_50_50 167 -> 64 s, but ex9_0_100
-6.8 -> 10.0 s, supportcase19_50_50 68 -> 199 s, ex10_0_100 28 -> 32 s, and
-ex10_50_50 still at the time limit. Large-LP set: 23 / 23 solved,
-shifted geomean 1.03x (worse) at shifts 1 and 10; the 8 tuning instances
-0.99x. Not committed. At `-j 1` CPLEX keeps losing these two instances;
-at `-j >= 2` the race below covers them.
-
-**Tables after the rebase** (`-j 1`, same protocol as above):
-
-| Instance | untuned | tuned | HiGHS | tuned / untuned | tuned / HiGHS |
-|---|---|---|---|---|---|
-| 2AP05-1 | 3.99 | 2.74 | 2.57 | 0.69 | 1.07 |
-| enigma-0.5 | 8.21 | 5.01 | 6.72 | 0.61 | 0.75 |
-| general30-10-2 | 3.23 | 2.30 | 2.48 | 0.71 | 0.93 |
-| OR5x500-25_7 | 2.49 | 2.19 | 2.83 | 0.88 | 0.77 |
-| bmilplib_410_10 | 1.73 | 1.70 | 2.53 | 0.98 | 0.67 |
-| interKP-400-3-1 | 3.04 | 2.69 | 4.73 | 0.88 | 0.57 |
-| xuLarge500-1 | 2.58 | 2.50 | 3.72 | 0.97 | 0.67 |
-| eil33-2_0_100 | 2.29 | 2.18 | 4.50 | 0.95 | 0.48 |
-| geomean | | | | 0.82x | 0.72x |
-
-Large-LP set, HiGHS vs tuned CPLEX: 24 vs 23 solved (ex10_50_50 lost),
-no status or objective disagreement, shifted geomean on the 23 common
-0.68x (shift 1) and 0.72x (shift 10).
-
-**Race at `-j 2` and `-j 4`** (one job at a time, `taskset` on 2 / 4
-physical cores, `-t 300`, `-V`). The neutral HiGHS race against the old
-raw-`Highs` race (`base2` pin) on 12 root-heavy instances: the same
-statuses, objectives, winners (IPX on ex9/ex10/neos-631710/s250r10, dual
-elsewhere) and wall times within 2 % (shifted geomean 1.004x, 9 common
-solved). HiGHS vs CPLEX, both racing:
-
-| Instance | j | HiGHS s | CPLEX s | root LP winner (s) HiGHS / CPLEX | CPU / wall HiGHS / CPLEX |
-|---|---|---|---|---|---|
-| ex9_50_50 | 2 | 24.9 | 38.6 | IPX (8.4) / barrier (37.5) | 1.50 / 1.94 |
-| ex10_50_50 | 2 | 33.9 | time limit | IPX (31.3) / barrier (158.6) | 1.89 / 1.55 |
-| ex9_0_100 | 2 | 11.9 | 5.3 | IPX (8.5) / dual (2.4) | 1.75 / 1.45 |
-| ex10_0_100 | 2 | 33.8 | 20.9 | IPX (30.4) / barrier (10.0) | 1.86 / 1.71 |
-| n3seq24_0_100 | 2 | 68.6 | 20.6 | | 1.85 / 1.29 |
-| n3seq24_50_50 | 2 | 29.3 | 7.7 | | 1.73 / 1.02 |
-| bab2_0_100 | 2 | 23.7 | 14.9 | dual (16.7) / barrier (8.9) | 1.68 / 1.52 |
-| sing326_0_100 | 2 | 7.1 | 4.7 | dual / dual | 1.52 / 1.28 |
-| supportcase19_50_50 (infeasible) | 2 | 55.0 | 21.6 | | 1.37 / 1.09 |
-| s250r10_0_100, neos-631710_0_100, co-100_0_100 | 2 | time limit | time limit | | 1.17-1.63 / 1.16-1.67 |
-| ex9_50_50 | 4 | 24.9 | 22.2 | IPX (8.4) / barrier (21.1) | 1.61 / 3.67 |
-| ex10_50_50 | 4 | 33.9 | 284.2 | IPX (31.1) / barrier (97.4) | 1.88 / 2.05 |
-| ex10_0_100 | 4 | 33.8 | 26.7 | IPX / dual | 1.87 / 2.56 |
-| n3seq24_0_100 / _50_50 | 4 | 68.6 / 29.3 | 18.8 / 7.7 | | 1.85 / 2.05, 1.74 / 1.06 |
-
-`-j 2`: 9 vs 8 solved (ex10_50_50: CPLEX's barrier wins its root at 158 s,
-then the limit), shifted geomean on the 8 common 0.53x (shift 1) and
-0.54x (shift 10). `-j 4`: 5 vs 5 of 6, 0.86x / 0.96x. CPU / wall never
-exceeds the `-j` count (at most 1.94 at `-j 2`, 3.67 at `-j 4`). The race
-turns CPLEX's two `-j 1` losses into a 1.5x loss (ex9_50_50, `-j 2`) and
-a win (`-j 4`), and ex10_50_50 into a solve at `-j 4`; its barrier with
-crossover stays 3-5x slower than IPX on these two roots. A CPLEX lane's
-wall cannot be split into IPM and crossover (no IPM-phase callback), so
-its `-V` line shows the whole wall as IPM.
-
-### Limitations and open questions
-
-1. **The unit is approximate on CPLEX.** One constant, an order-of-magnitude
-   per-solve spread, size-dependent; CPLEX also counts a start-up HiGHS does
-   not. Budgets keep their order of magnitude, not their value. Re-tuning
-   budgets per backend (or an affine charge) is a separate task, best done
-   with a matched sweep on the benchmark machine.
-2. **Barrier has no calibration.** HEkk ticks count no barrier work; on CPLEX
-   a barrier solve's units are its whole cost.
-3. **Defaults on CPLEX are looser** (1e-6 against HiGHS's 1e-7) on the
-   unpinned sites; sound by the arguments above, but whether pinning helps
-   strength is untested.
-4. **HiGHS-only fast lanes** (node-resolve entry, frozen random vectors,
-   carried densities/DSE weights) have no CPLEX counterpart; CPLEX's own
-   concurrent optimizer is not used. The root race runs on CPLEX since the
-   [neutral race](#root-race-on-the-interface) (barrier and primal lanes).
-5. **M7 and the dual completion (B14)** do not fire on the control set;
-   both were exercised on CPLEX only by the review's forced runs (site
-   coverage table), not by a registered test.
-6. **The follower response depends on the optimal vertex chosen.** Where
-   the follower has alternative optima, the two backends can return
-   different optimal vertices. The user-heuristic `follower_response` on
-   tree-25_1-3-3_001 returns a vertex with F = 16 on CPLEX against F = 21
-   on HiGHS; the CPLEX vertex violates an upper-level row, greedy refuses
-   it, and the review driver's `primal` / `primaldeadline` heuristics find
-   nothing on that instance with `cplex`. Both answers are follower
-   optima, so this is a legitimate semantic difference, not a defect: any
-   heuristic or user code built on one follower response inherits the
-   vertex choice of the backend.
-7. **Not measured on the benchmark machine** or under the evaluation repo's
-   methodology: the stage plan's matched sweep remains open. CPLEX builds
-   are local only (licensing).
+At `-j 2` and `-j 4` (motherbase, one job at a time, `taskset` on 2 / 4
+physical cores, `-t 300`, `-V`) the neutral HiGHS race was compared with
+the earlier raw-`Highs` race on 12 root-heavy instances: the same statuses,
+objectives, winners (IPX on ex9/ex10/neos-631710/s250r10, dual elsewhere)
+and wall times within 2 % (shifted geomean 1.004x, 9 common solved).
 
 ## Open questions
 
-1. **CPLEX ranged rows and slack sign.** Resolved in stage 5a (fixture
-   tests): `'R'` `CPX_AT_LOWER` / `CPX_AT_UPPER` are `kLower` / `kUpper`;
-   the logical is `-e_i` in CPLEX's `B` for `'G'` and `'R'` rows and `+e_i`
-   for `'L'` and `'E'`, and the backend corrects the sign
-   ([Stage 5a](#stage-5a-cplex-backend), "Verified conventions").
-2. **CPLEX interrupt.** Resolved in stage 5a: `CPXsetterminate` on a
-   backend-owned `volatile int`, set before the call for a preset flag, plus
-   a legacy LP callback that polls the atomic once per iteration. No
-   watcher thread. Latency about 0.5-1 ms (simplex), 1-4 ms (barrier).
-3. **CPLEX environment per instance.** Resolved in stage 5a: one
-   environment per instance (0.7 ms for the process's first, 0.03 ms after;
-   200 at once accepted by the licence); `clone()` opens its own.
-4. **Work-unit calibration.** Resolved in stage 5b: one constant, 3.2e-6
-   CPLEX deterministic ticks per unit, from 1,356 replayed node and
-   auxiliary LPs; per-solve spread about 20x (p10..p90), size-dependent, and
-   CPLEX counts a start-up HiGHS does not
-   ([Stage 5b](#calibration-of-the-work-unit)). Stage 5a's first measurement:
-   about 1.25e-6 CPLEX deterministic ticks per HEkk tick (geometric mean over
-   9 cold check LPs), with an 8x spread (0.49e-6 to 4.1e-6).
-5. **`LpBasis` conversion cost.** Resolved in stage 2: node bases are
+1. **`LpBasis` conversion cost.** Resolved in stage 2: node bases are
    stored as `LpBasis` ([Stage 2](#stage-2-node-lp-on-the-interface),
    decision 3).
-6. **M7 IPM recovery.** Resolved in stage 2: migrated as a second
+2. **M7 IPM recovery.** Resolved in stage 2: migrated as a second
    instance ([Stage 2](#stage-2-node-lp-on-the-interface), decision 4).
-7. **Interaction with PR #23 and the copied-HEkk engine.** A bilevel-owned
-   dual simplex becomes a third backend (`kHighsEngine`) behind the same
+3. **Interaction with PR #23 and the copied-HEkk engine.** A bilevel-owned
+   dual simplex becomes another backend (`kHighsEngine`) behind the same
    interface, with the old draft's epoch and handoff rules. It is not
    scheduled; the hunk audit of the existing simplex divergence remains its
    prerequisite.
-8. **Backend defaults on the repair LP and the EF.** Both run with the
-   backend's default dual feasibility tolerance (HiGHS 1e-7; CPLEX's
-   `EPOPT` default is 1e-6) and seed (Stage 4a, decision 3). This is a
-   strength calibration, not a correctness question (stage 4a review):
+4. **Backend defaults on the repair LP and the EF.** Both run with the
+   backend's default dual feasibility tolerance (HiGHS 1e-7) and seed
+   (Stage 4a, decision 3). This is a strength calibration, not a
+   correctness question (stage 4a review):
    - Repair LP: its point is re-certified by `solutionFeasible` before it
      can become an incumbent, and the primal tolerance is already pinned;
      the dual tolerance can only change the repair's quality or whether it
@@ -2579,10 +1695,9 @@ its `-V` line shows the whole wall as IPM.
    - Probe: its tolerances already reach every backend through
      `relaxationSettings`.
 
-   Resolved for soundness in stage 5b: the CPLEX defaults (1e-6 / 1e-6) are
-   looser than HiGHS's, which moves these sites in the safe direction, and
-   no pin was added ([Stage 5b](#tolerances-on-cplex-open-question-8));
-   whether a pin pays in strength is left to a matched sweep.
+   A backend whose defaults are looser than HiGHS's moves these sites in
+   the safe direction; whether a pin pays in strength on such a backend is
+   left to a matched sweep.
 
 Related: [lp_groundwork.md](lp_groundwork.md),
 [node_lp_fast_lanes.md](node_lp_fast_lanes.md),

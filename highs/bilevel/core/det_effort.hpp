@@ -5,10 +5,9 @@
  *  Deterministic mode denominates bilevel phase and pool allowances in
  *  backend work, independently of elapsed preparation or phase wall time.
  *  The policy conversion below retains historical nominal budget constants.
- *  HiGHS uses HEkk ticks, CPLEX its existing deterministic-time
- *  conversion.  Units are backend-local; cross-backend calibration is deferred. The
- *  bilevel driver serializes scheduling; only the global wall deadline can
- *  truncate work. See docs/determinism.md for the precise repeatability scope.
+ *  The work unit is the HiGHS backend's HEkk tick.  The bilevel driver
+ *  serializes scheduling; only the global wall deadline can truncate
+ *  work. See docs/determinism.md for the precise repeatability scope.
  */
 #ifndef HIGHS_BILEVEL_CORE_DET_EFFORT_HPP_
 #define HIGHS_BILEVEL_CORE_DET_EFFORT_HPP_

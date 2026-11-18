@@ -159,8 +159,8 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // Resolve the run's last-wins HiGHS settings exactly as configure()
         // will apply them (--lp-backend, then the raw --highs-option list):
         // the thread count and the LP backend.  No optimization starts here.
-        // Done before any LP is built, so a rejected backend or one that
-        // cannot open (CPLEX without a licence) is a clean error up front.
+        // Done before any LP is built, so a rejected backend is a clean
+        // error up front.
         Highs option_probe;
         option_probe.setOptionValue("output_flag", false);
         if (option_probe.setOptionValue("threads", options.threads()) != HighsStatus::kOk)

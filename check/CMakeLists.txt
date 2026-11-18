@@ -128,11 +128,6 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
 
   if (FAST_BUILD)
     target_link_libraries(unit_tests highs Catch)
-    if (LP_IFACE_CPLEX)
-      # The CPLEX conformance cases; CPLEX itself is linked into highs.
-      target_compile_definitions(unit_tests PRIVATE LP_IFACE_HAVE_CPLEX)
-      target_include_directories(unit_tests PRIVATE ${CPLEX_INCLUDE_DIR})
-    endif()
 
     if (CUPDLP_GPU)
         # Link unit tests to cuda too!

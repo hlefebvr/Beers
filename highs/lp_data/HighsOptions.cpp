@@ -146,7 +146,7 @@ bool optionLpBackendOk(const HighsLogOptions& report_log_options,
   if (!lpBackendFromString(value, kind)) {
     highsLogUser(report_log_options, HighsLogType::kError,
                  "Value \"%s\" for LP backend option (\"%s\") is not one of "
-                 "\"highs\" or \"cplex\"\n",
+                 "\"highs\"\n",
                  value.c_str(), kLpBackendString.c_str());
     return false;
   }

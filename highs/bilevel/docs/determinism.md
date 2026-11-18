@@ -19,8 +19,7 @@ callbacks must themselves be deterministic and cooperate with the supplied
 budget/deadline services; arbitrary wall-dependent user code is outside this
 contract.
 
-The HiGHS backend keeps its existing HEkk work units; CPLEX keeps its
-existing deterministic-time conversion.
+The HiGHS backend's work unit is the HEkk tick.
 `HBS_TICKS_PER_SEC` remains the policy conversion from a nominal budget to work
 units.
 
@@ -169,7 +168,7 @@ so ticks track wall time about 13x better. The residual 3x is a documented toler
 written against the raw `Highs` polish of the bilevel branch (PR #31).  In
 this tree the polish is an auxiliary LP behind the solver-neutral
 `LpSolverInterface`, so they now apply through the interface on every
-backend (`highs`, `cplex`):
+backend:
 
 - every `LpSolveRequest` limit is relative to that solve (the HiGHS backends
   offset `time_limit` by the instance's run clock and restore it), so the

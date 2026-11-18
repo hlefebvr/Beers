@@ -87,8 +87,8 @@ namespace highs::bilevel
       /// (HiGHSBilevelSolver::add_heuristic) are unaffected.  CLI:
       /// --no-builtin-root-heur.
       Options& builtin_root_heuristics(bool v)    { builtin_root_heuristics_ = v;     return *this; }
-      /// LP backend of every LP on the solver-neutral LP interface: "highs"
-      /// or "cplex" (a CPLEX build only); "" leaves the HiGHS option
+      /// LP backend of every LP on the solver-neutral LP interface: "highs";
+      /// "" leaves the HiGHS option
       /// lp_backend at its default ("highs").  CLI: --lp-backend.
       Options& lp_backend(const std::string& v)   { lp_backend_ = v;                  return *this; }
       Options& add_highs_option(const std::string& name, const std::string& value)

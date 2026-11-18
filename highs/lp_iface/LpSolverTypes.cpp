@@ -118,8 +118,6 @@ const char* lpBackendName(LpBackendKind kind) {
       return "none";
     case LpBackendKind::kHiGHS:
       return "highs";
-    case LpBackendKind::kCplex:
-      return "cplex";
   }
   return "unknown";
 }
@@ -127,10 +125,6 @@ const char* lpBackendName(LpBackendKind kind) {
 bool lpBackendFromString(const std::string& name, LpBackendKind& kind) {
   if (name == "highs") {
     kind = LpBackendKind::kHiGHS;
-    return true;
-  }
-  if (name == "cplex") {
-    kind = LpBackendKind::kCplex;
     return true;
   }
   return false;
