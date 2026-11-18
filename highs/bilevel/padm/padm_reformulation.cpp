@@ -53,17 +53,17 @@ constexpr double kBuildTicksPerPolicyTick = 64.0;
 constexpr double kPolicyTicksPerScanEntry = 0.25;
 
 // Policy ticks per LP presolve / postsolve unit (Highs::cumulativePresolveWork,
-// cumulativePostsolveWork; the units R136 defined for the auxiliary LPs).  A
-// block's cold first solve presolves, and the factor and scan terms book
-// none of it: nw04-0.100000's 1st block (37 x 87482) spends 0.46 s of its
-// 0.96 s in presolve, square47_0_100's 2nd block 3.3 s of 7.3 s.  Timing the
-// 68 presolving PADM block solves of the R139 census (metalgearray, seed 0,
-// 32 cells): 126 ns per presolve unit (p10 85, p90 226), 3.5 ns per
-// postsolve unit (48 solves; p10 2.6, p90 5.4), i.e. 26 and 0.73 policy
-// ticks at det_ticks_per_sec() = 2.1e8, the rate the scan term is priced at.
-// The auxiliary-LP clock prices the same units separately, in synthetic
-// ticks (HighsLpBackend::kAuxTicksPerPresolveWork 39,
-// kAuxTicksPerPostsolveWork 0.85).  (measurement: docs/determinism.md)
+// cumulativePostsolveWork; the units the auxiliary-LP clock defined).  A
+// block's cold first solve presolves, and the factor and scan terms book none
+// of it: nw04-0.100000's 1st block (37 x 87482) spends 0.46 s of its 0.96 s in
+// presolve, square47_0_100's 2nd block 3.3 s of 7.3 s.  Timing the 68
+// presolving PADM block solves of the 2026-11-16 census (metalgearray, seed 0,
+// 32 cells): 126 ns per presolve unit (p10 85, p90 226), 3.5 ns per postsolve
+// unit (48 solves; p10 2.6, p90 5.4), i.e. 26 and 0.73 policy ticks at
+// det_ticks_per_sec() = 2.1e8, the rate the scan term is priced at.  The
+// auxiliary-LP clock prices the same units separately, in synthetic ticks
+// (HighsLpBackend::kAuxTicksPerPresolveWork 39, kAuxTicksPerPostsolveWork
+// 0.85).  (measurement: docs/determinism.md)
 constexpr double kPolicyTicksPerPresolveWork = 26.0;
 constexpr double kPolicyTicksPerPostsolveWork = 0.73;
 

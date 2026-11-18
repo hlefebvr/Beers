@@ -21,7 +21,7 @@ docs/determinism.md) and on the final tree.
 Mode `measure`: every PADM LP block solve (root and node, HBS_PADM_SUBSOLVE_TRACE)
 is charged ONE measure, update + build/64 + 0.25 x scan entries (PRICE,
 CHUZC and CHUZR work, HEkk::cumulativeScanWork) + 26 x presolve units +
-0.73 x postsolve units (R139), by the clamp callback and
+0.73 x postsolve units, by the clamp callback and
 by synthetic_ticks() alike: build and scan work are never dropped, nothing
 is counted twice, the callback's last reading is at most the post-solve
 charge, synthetic_ticks() grows by exactly the charged work, and the
@@ -39,8 +39,8 @@ docs/measured_negatives.md.)
 
 Mode `root`: the serial root PADM (padm-root, padm-alt) tick-clamps every
 LP block solve at 1x the remaining budget under HBS_DETERMINISTIC, and a
-stalled run stops at the penalty stall (until R134 it jumped to the
-maximum penalty; R138 extended the stop to runs holding a point, which
+stalled run stops at the penalty stall (until 2026-11-16 it jumped to
+the maximum penalty; the stop now also covers runs holding a point, which
 this instance's root runs do not).  On neos-1337307_0_100 seed 1 (Linux
 x86-64) the 1st block re-solve after that jump stalled in a possibly-singular-basis
 refactorization loop; unclamped it ran to the -t deadline (12x its 15 s
@@ -74,7 +74,7 @@ SLACK = 1.05
 # policy ticks per scan entry (kPolicyTicksPerScanEntry, padm_reformulation.cpp)
 SCAN_WEIGHT = 0.25
 # policy ticks per LP presolve / postsolve unit (kPolicyTicksPerPresolveWork,
-# kPolicyTicksPerPostsolveWork, padm_reformulation.cpp; R139)
+# kPolicyTicksPerPostsolveWork, padm_reformulation.cpp)
 PRESOLVE_WEIGHT = 26.0
 POSTSOLVE_WEIGHT = 0.73
 
@@ -210,7 +210,7 @@ def measure_mode():
 
 def factor(s):
     # everything but the scan term: factor work plus the LP presolve and
-    # postsolve (R139)
+    # postsolve
     return (s['update'] + s['build'] + PRESOLVE_WEIGHT * s['presolve']
             + POSTSOLVE_WEIGHT * s['postsolve'])
 
@@ -349,7 +349,7 @@ def budget_mode():
     subs = subsolves(log)
     check_measure(subs, 'budget, incumbent')
     # a block's LP presolve is booked whole past the clamp up to its next
-    # limit check (its fixed sweep at least): one presolve of slack (R139)
+    # limit check (its fixed sweep at least): one presolve of slack
     pre = presolve_step(subs)
     for r in with_inc:
         assert r['inc'] and r['budget'] > 0, with_inc

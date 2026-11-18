@@ -1025,8 +1025,8 @@ class HighsDomain {
   // model row and cut propagate() has scanned (getPropWork books a scanned
   // row as one unit whatever its length), with every complementarity pair
   // examined weighted as kScanWorkPerPair entries (a pair examination costs
-  // ~7 entry scans: R128's fit of the probe's phase wall on 12 cells, 53 vs
-  // 7.9 ns).  The lambda-probe's gates count it.
+  // ~7 entry scans: a fit of the probe's phase wall on 12 cells, 2026-11-15,
+  // 53 vs 7.9 ns).  The lambda-probe's gates count it.
   static constexpr int64_t kScanWorkPerPair = 7;
   int64_t getScanWork() const {
     return prop_work_ + prop_row_entries_ +
