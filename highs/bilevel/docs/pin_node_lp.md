@@ -1,8 +1,8 @@
 # Node-LP engine: adapter design and contract
 
-The default `highs` LP backend is a composite, `PinlpBackend`: a sparse
+The default LP solver is a composite, `PinlpBackend`: a sparse
 bounded dual simplex of our own, `pinlp`, over one standard backend, the
-tuned HiGHS adapter `HighsLpBackend`. The engine answers the warm LPs of
+HiGHS adapter `HighsLpBackend`. The engine answers the warm LPs of
 the bilevel KKT workload: the pair tree's node LPs and their separation
 re-solves, the root complementarity probe, and the λ-cleanup and face
 auxiliary LPs. Everything else, and every solve the engine declines, is
@@ -56,7 +56,7 @@ PinlpBackend             the composite: routing, edit forwarding, solveNative
    |     `-- PinNodeState    one engine state as the composite holds it
    |-- PinCleanupLane    cleanup lane (λ-cleanup and face LPs)
    `-- standard backend  any LpSolverInterface (today HighsLpBackend, the
-                         tuned HiGHS adapter): bootstrap, fallback,
+                         HiGHS adapter): bootstrap, fallback,
                          everything else; reached only through the interface
         |
 pinlp (lp_iface/pin)     PinEngine / PinWorkspace, DualSimplex, BasisFactor, ...

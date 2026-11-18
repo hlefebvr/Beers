@@ -23,7 +23,7 @@
 #include "parallel/HighsParallel.h"
 
 namespace {
-// The default composite: pinlp over the tuned HiGHS adapter, with the
+// The default composite: pinlp over the HiGHS adapter, with the
 // adapter's set-up reachable by name.
 class PinKernel : public PinlpBackend {
  public:
