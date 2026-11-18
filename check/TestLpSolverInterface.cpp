@@ -2988,8 +2988,7 @@ TEST_CASE("LpIfaceConformancePrimalStart", "[lp_iface]") {
 
 std::vector<LpBackendKind> conformanceBackends() {
   std::vector<LpBackendKind> kinds;
-  const LpBackendKind all[] = {LpBackendKind::kHiGHS, LpBackendKind::kCplex,
-                               LpBackendKind::kHiGHSUpstream};
+  const LpBackendKind all[] = {LpBackendKind::kHiGHS, LpBackendKind::kCplex};
   for (LpBackendKind kind : all)
     if (lpBackendAvailable(kind)) kinds.push_back(kind);
   return kinds;
@@ -3000,12 +2999,6 @@ std::unique_ptr<LpSolverInterface> conformanceSolver(LpBackendKind kind) {
   std::unique_ptr<LpSolverInterface> be = createLpSolver(kind, &error);
   INFO("createLpSolver: " << error);
   REQUIRE(be != nullptr);
-  if (kind == LpBackendKind::kHiGHSUpstream) {
-    LpSettings settings;
-    settings.threads = LpThreads::kFixed;
-    settings.num_threads = 1;
-    REQUIRE(be->configure(settings) == LpReturn::kOk);
-  }
   return be;
 }
 
@@ -4022,10 +4015,7 @@ TEST_CASE("LpIfaceConformanceLimits", "[lp_iface]") {
     {
       std::unique_ptr<LpSolverInterface> be = conformanceSolver(kind);
       if (be->honoursWorkLimit(LpMethod::kDualSimplex)) {
-        // The pristine public-API proxy counts deterministic admissions and
-        // iterations, but deliberately does not claim to count presolve.
-        REQUIRE(be->countsAllWork(LpMethod::kDualSimplex) ==
-                (kind != LpBackendKind::kHiGHSUpstream));
+        REQUIRE(be->countsAllWork(LpMethod::kDualSimplex));
         REQUIRE(be->loadModel(big) == LpReturn::kOk);
         LpSolveResult full;
         REQUIRE(be->solve(cold, full) == LpReturn::kOk);
@@ -4343,8 +4333,7 @@ TEST_CASE("LpIfaceConformanceCrossedBounds", "[lp_iface]") {
       REQUIRE(result.status == LpStatus::kInfeasible);
       REQUIRE(result.simplex_iterations == 0);
       REQUIRE(result.ipm_iterations == 0);
-      REQUIRE(result.work ==
-              (be.kind() == LpBackendKind::kHiGHSUpstream ? 1e5 : 0.0));
+      REQUIRE(result.work == 0.0);
       REQUIRE(be.effort() == effort + result.work);
       bool has_ray = true;
       LpSparseVector w;
@@ -4609,8 +4598,7 @@ void requireHintedCrossedVerdict(LpSolverInterface& be, int what) {
   REQUIRE(be.solve(request, result) != LpReturn::kError);
   REQUIRE(result.status == LpStatus::kInfeasible);
   REQUIRE(result.simplex_iterations == 0);
-  REQUIRE(result.work ==
-          (be.kind() == LpBackendKind::kHiGHSUpstream ? 1e5 : 0.0));
+  REQUIRE(result.work == 0.0);
   REQUIRE(be.effort() == effort + result.work);
   bool has_ray = true;
   LpSparseVector w;

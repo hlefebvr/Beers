@@ -74,10 +74,14 @@ jobs:
       # ...) constantly, and without this flag upstream's unit tests for
       # exactly those files never run anywhere.  Compile cost is ~46 extra
       # test TUs, absorbed by ccache after the first build.
+      # HBS_PRISTINE_LP_REFERENCE=ON fetches pristine HiGHS 1.15.1 and
+      # builds the reference LP driver of hbs_untuned_lp_agreement_*, the
+      # check that the in-tree LP side is 1.15.1 plus counters, fixes and
+      # bilevel code (cmake/pristine-lp-reference.cmake).
       - name: Configure
         run: >
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DALL_TESTS=ON
-          -DLP_IFACE_UPSTREAM=ON
+          -DHBS_PRISTINE_LP_REFERENCE=ON
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 

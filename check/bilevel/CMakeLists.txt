@@ -46,9 +46,6 @@ if(BUILD_BILEVEL)
   target_link_libraries(hbs-test-rounding-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-rounding-budget PRIVATE cxx_std_17)
   set(_budget_backends highs)
-  if(LP_IFACE_UPSTREAM)
-    list(APPEND _budget_backends highs-upstream)
-  endif()
   if(LP_IFACE_CPLEX)
     list(APPEND _budget_backends cplex)
   endif()
@@ -999,12 +996,6 @@ if(BUILD_BILEVEL)
     COMMAND hbs-test-compl-branching "[.face_iteration_fallback]")
   set_tests_properties(hbs_face_iteration_fallback PROPERTIES
     ENVIRONMENT "HBS_FACE_CANON_ITERS=0" TIMEOUT 120)
-  if(LP_IFACE_UPSTREAM)
-    add_test(NAME hbs_face_upstream_backend
-      COMMAND hbs-test-compl-branching "compl-branching-point-end-to-end")
-    set_tests_properties(hbs_face_upstream_backend PROPERTIES
-      ENVIRONMENT "HBS_TEST_LP_BACKEND=highs-upstream" TIMEOUT 120)
-  endif()
   # Engine-side leverage promotion: needs the per-process latched
   # HBS_BRANCH_LEVERAGE_FRAC gate at 0, hence its own process.  A dropped
   # promoted-pair guard shows up as an endless no-op dive, hence the timeout.

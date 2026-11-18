@@ -3,10 +3,11 @@
 // of the basis statuses and of the primal and dual values (bitwise).
 //
 // The same source is compiled against the fork's in-tree HiGHS (target
-// hbs-lp-sequence-driver) and against pristine upstream 1.15.1 inside the
-// pristine-plugin sub-build (hbs_upstream_sequence_driver).  On the untuned
-// LP side the two outputs must be identical: that is the
-// completeness check of the revert (check/bilevel/check_untuned_agreement.py).
+// hbs-lp-sequence-driver) and against pristine HiGHS 1.15.1 in the
+// reference sub-build (hbs_pristine_sequence_driver,
+// cmake/pristine-lp-reference.cmake).  The two outputs must be identical:
+// that is the check that the in-tree LP side is 1.15.1 plus counters, fixes
+// and bilevel code (check/bilevel/check_untuned_agreement.py).
 //
 // Usage: driver run|optimizelp <model.mps>...
 // Available under the MIT License.

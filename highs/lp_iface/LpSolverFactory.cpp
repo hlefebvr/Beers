@@ -15,15 +15,8 @@
 #include "lp_iface/CplexLpBackend.h"
 #endif
 
-#ifdef LP_IFACE_HAVE_UPSTREAM
-extern "C" LpSolverInterface* hbs_upstream_lp_create_v1();
-#endif
-
 bool lpBackendAvailable(LpBackendKind kind) {
   if (kind == LpBackendKind::kHiGHS) return true;
-#ifdef LP_IFACE_HAVE_UPSTREAM
-  if (kind == LpBackendKind::kHiGHSUpstream) return true;
-#endif
 #ifdef LP_IFACE_HAVE_CPLEX
   // Compiled in (CMake LP_IFACE_CPLEX=ON).  createLpSolver can still fail
   // if the CPLEX environment does not open (licence).
@@ -36,10 +29,6 @@ LpBackendKind defaultLpBackend() { return LpBackendKind::kHiGHS; }
 
 std::unique_ptr<LpSolverInterface> createLpSolver(LpBackendKind kind,
                                                   std::string* error) {
-#ifdef LP_IFACE_HAVE_UPSTREAM
-  if (kind == LpBackendKind::kHiGHSUpstream)
-    return std::unique_ptr<LpSolverInterface>(hbs_upstream_lp_create_v1());
-#endif
   if (kind == LpBackendKind::kHiGHS)
     return std::unique_ptr<LpSolverInterface>(new HighsLpBackend());
 #ifdef LP_IFACE_HAVE_CPLEX

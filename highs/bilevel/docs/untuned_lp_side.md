@@ -28,10 +28,15 @@ setters, the node-LP trace and timing scopes and `HighsNodeProfile`.
 compiles one LP solve sequence (`check/LpSequenceDriver.cpp`: cold solve,
 six bound tightenings, a cost edit, an appended cut, a re-installed basis,
 a primal-simplex solve, a row deletion, a cold re-solve) against the
-in-tree HiGHS and against pristine 1.15.1 (the plugin's sub-build), over
-27 LPs and LP relaxations of `check/instances`, and requires identical
-output lines: status, objective to 17 digits, iterations, basis and value
-hashes. The tuned fork fails it (control).
+in-tree HiGHS and against pristine 1.15.1, over 27 LPs and LP relaxations
+of `check/instances`, and requires identical output lines: status,
+objective to 17 digits, iterations, basis and value hashes. The tuned fork
+fails it (control). The pristine side is a test fixture only: CMake
+`HBS_PRISTINE_LP_REFERENCE=ON` fetches the 1.15.1 archive by its SHA-256
+(or reads `HBS_PRISTINE_LP_REFERENCE_ARCHIVE`) and builds it as a separate
+CMake project with nothing but the driver linked against it
+(`cmake/pristine-lp-reference.cmake`); CI configures with it. Without the
+option the two tests are not registered.
 
 ## What changed outside the LP side
 

@@ -231,11 +231,11 @@ The backend owns the `Highs` callback slot. Nobody else may call
 `LpSettings::threads` is applied at solve time, because an instance can be
 built on one thread and solved on another.
 
-| Policy | HiGHS | CPLEX | HiGHS upstream |
-|---|---|---|---|
-| `kInherit` | touch nothing (the node LP keeps its configured options) | the instance's own setting: one thread from construction (stage 5b; CPLEX's default 0 would be its automatic count), whatever `LpSettings::parallel` says (`LpIfaceCplexThreadPolicy`) | `threads` = the size of the pristine scheduler already on the calling thread, else 1; `parallel` as configured. Upstream's default `threads = 0` would start an automatic-width scheduler on each thread's first solve and refuse every later `threads = 1` LP there |
-| `kSerial` | `threads = auxiliarySolveThreads()` (`mip/HighsAuxiliarySolve.h`), `parallel = off`: the former `runAuxiliary`, deleted in stage 4a | `CPX_PARAM_THREADS = 1` | as `kInherit`, plus `parallel = off` |
-| `kFixed` | `threads = num_threads`. Invalid on a scheduler thread of another size | `CPX_PARAM_THREADS = num_threads` | `threads = num_threads`. Invalid on a thread whose pristine scheduler has another size |
+| Policy | HiGHS | CPLEX |
+|---|---|---|
+| `kInherit` | touch nothing (the node LP keeps its configured options) | the instance's own setting: one thread from construction (stage 5b; CPLEX's default 0 would be its automatic count), whatever `LpSettings::parallel` says (`LpIfaceCplexThreadPolicy`) |
+| `kSerial` | `threads = auxiliarySolveThreads()` (`mip/HighsAuxiliarySolve.h`), `parallel = off`: the former `runAuxiliary`, deleted in stage 4a | `CPX_PARAM_THREADS = 1` |
+| `kFixed` | `threads = num_threads`. Invalid on a scheduler thread of another size | `CPX_PARAM_THREADS = num_threads` |
 
 Neither CPLEX nor the upstream plugin can see the fork's scheduler, so
 `kInherit` there never means the backend's automatic count: an LP owner
@@ -2592,33 +2592,10 @@ Related: [lp_groundwork.md](lp_groundwork.md),
 [solver_options.md](solver_options.md),
 [measured_negatives.md](measured_negatives.md).
 
-## Pristine upstream backend
+## Pristine reference
 
-The separate opt-in `highs-upstream` backend is documented in
-[upstream_highs_backend.md](upstream_highs_backend.md). It preserves the
-`highs` specialized default. Its finite work limits use a deterministic,
-backend-local public-API proxy (solve admissions, simplex/IPM iterations and
-IPM inner polls). This is not calibrated to HEkk ticks or CPLEX units;
-`countsAllWork` is false. Cross-backend budget comparability is deferred.
-
-## Tuned-backend node-LP features
-
-The node-LP reoptimization stack (PR #23: capture/replay, exact cutoff
-pricing, reconstruction, HEkk persistence, dual row PRICE, row-matrix
-position maps) is code inside the fork's `HEkk` and `Highs`, i.e. inside
-the `highs` backend. It reaches the MIP layer through this interface as
-follows; no new hatch was added.
-
-| Feature | MIP-side form | `highs` | `highs-upstream` | `cplex` |
-|---|---|---|---|---|
-| `HBS_EKK_PERSIST_CHECK` (and its `_CORRUPT` control) | none: internal to `HEkk` | active (defaults as in [solver_options.md](solver_options.md)) | no effect: pristine source, the instrument does not exist | no effect |
-| `HBS_NODE_LP_TRACE` capture | `HighsLpRelaxation::solveTraced` arms `HighsLpBackend::setNodeLpTrace` around the recorded solves; `solveNative` records the native `Highs` call after the request's per-solve options are applied | records; `highs-node-lp-replay` replays on a raw fork `Highs` | refused at load with a warning, no file | refused at load with a warning, no file |
-| λ-cleanup changed-entries updates | neutral set-form edits of only the changed bounds, costs and row sides | active; solves through `Highs::run` | active | active |
-| `HBS_PROP_*`, `HBS_LAMBDA_PROBE_*` | MIP domain code, no LP call | active | active | active |
-
-The trace records per-solve options as the backend applied them (time
-limit, objective bound, simplex strategy, solver). The relaxation records
-the IPM root solve, the simplex solve of `run()` and the root race's dual,
-fallback and winner solves; the cut-deletion re-solve stays unrecorded, as
-before. The tree marker (`setTreeLpTraceContext`) and the warm-tree
-classification stay in the relaxation, which is backend-neutral.
+The in-tree HiGHS LP solver is pristine HiGHS 1.15.1 plus work counters,
+two correctness fixes and the bilevel/MIP functionality
+([untuned_lp_side.md](untuned_lp_side.md)). Pristine 1.15.1 itself is not a
+backend; it is built only as the test fixture of the LP agreement tests
+(CMake `HBS_PRISTINE_LP_REFERENCE`).

@@ -6,7 +6,7 @@ pricing, cutoff or recovery policy. It is off unless `HBS_NODE_LP_TRACE` names
 an output file. Capture requires a serial tree (`threads=1`, `parallel` off,
 which `HBS_DETERMINISTIC=1`, the default, also gives a `-j 2` request); a
 parallel request prints a refusal and creates no trace. Capture is a feature
-of the tuned `highs` LP backend: with `--lp-backend highs-upstream` or `cplex`
+of the tuned `highs` LP backend: with `--lp-backend cplex`
 the request is refused with `[node-lp-trace] disabled: requires the highs LP
 backend` and no file is written. On `highs` the relaxation arms
 `HighsLpBackend::setNodeLpTrace` for each recorded solve and the backend
