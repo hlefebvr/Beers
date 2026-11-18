@@ -142,8 +142,7 @@ namespace highs::bilevel
                                        int n_dual,
                                        const std::vector<double>* col_lb,
                                        const std::vector<double>* col_ub)
-      : first_dual_(first_dual), n_dual_(n_dual),
-        backend_(::highs::bilevel::util::aux_lp_backend(src))
+      : first_dual_(first_dual), n_dual_(n_dual)
     {
       ok_ = build(src, col_lb, col_ub);
     }
@@ -268,7 +267,7 @@ namespace highs::bilevel
       // Auxiliary LPs (aux_lp): silent, one thread, presolve off.
       const LpSettings aux =
         ::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true);
-      dlp_ = ::highs::bilevel::util::make_aux_lp(backend_, aux);
+      dlp_ = ::highs::bilevel::util::make_aux_lp(aux);
       if (!dlp_) return false;
       set_simplex_scaling(*dlp_, 0);
       if (::highs::bilevel::util::aux_lp_load(*dlp_, std::move(dl))
@@ -279,7 +278,7 @@ namespace highs::bilevel
       lp.integrality_.clear();
       lp.bilevel_.pairs.clear();
       lp.bilevel_.row_pairs.clear();
-      plp_ = ::highs::bilevel::util::make_aux_lp(backend_, aux);
+      plp_ = ::highs::bilevel::util::make_aux_lp(aux);
       if (!plp_ ||
           ::highs::bilevel::util::aux_lp_load(*plp_, std::move(lp))
             != LpReturn::kOk)
@@ -462,9 +461,7 @@ namespace highs::bilevel
           lp.row_upper = row_hi_;
           lp.col_cost.assign(n_col_, 0.0);
           lp.offset = 0.0;
-          elp_ = ::highs::bilevel::util::make_aux_lp(
-            backend_,
-            ::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true));
+          elp_ = ::highs::bilevel::util::make_aux_lp(::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true));
           if (!elp_ || elp_->loadModel(std::move(lp)) != LpReturn::kOk)
             {
               elp_.reset();

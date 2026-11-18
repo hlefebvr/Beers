@@ -74,7 +74,6 @@ enum HighsBilevelLongOpt : int {
   kOptCheckFollowerUnboundedness = 1007,
   kOptFollowerUnboundednessTimeLimit = 1008,
   kOptNoCheckFollowerUnboundedness = 1009,
-  kOptLpBackend    = 1010,  // --lp-backend <highs>
   kOptLpNodeEngine = 1012,  // --lp-node-engine <pinlp|none>
   kOptMemoryLimit  = 1011   // --memory-limit <GB>
 };
@@ -133,7 +132,6 @@ main(int argc, char** argv)
     { "serial-tree",          no_argument,       nullptr, kOptSerialTree },
     { "seed",                 required_argument, nullptr, kOptSeed },
     { "highs-option",         required_argument, nullptr, kOptHighsOption },
-    { "lp-backend",           required_argument, nullptr, kOptLpBackend },
     { "lp-node-engine",       required_argument, nullptr, kOptLpNodeEngine },
     { "preset",               required_argument, nullptr, kOptPreset },
     { "no-builtin-root-heur", no_argument,       nullptr, kOptNoBuiltinRootHeur },
@@ -173,8 +171,6 @@ main(int argc, char** argv)
   // env knob beats the preset's value.
   std::string preset_name;
   bool        cut_mode_given = false;
-  // --lp-backend <name>: LP backend of the LP interface ("" = default).
-  std::string lp_backend;
   // --highs-option name=value, repeatable; applied to the KKT model last.
   std::vector<std::pair<std::string, std::string>> highs_options;
   bool        verbose = false;
@@ -229,12 +225,9 @@ main(int argc, char** argv)
       "      --parallel-tree       force parallel tree on (default at -j >= 2)\n"
       "      --serial-tree         force the tree SERIAL even at -j >= 2\n"
       "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
-      "      --lp-backend <name>   highs (the only backend):\n"
-      "                            backend of the node LP and auxiliary LPs\n"
-      "      --lp-node-engine <e>  pinlp | none: the node engine over the LP\n"
-      "                            backend's node, probe, cleanup and face LPs\n"
-      "                            (default: pinlp over highs, none otherwise;\n"
-      "                            pinlp runs over highs only)\n"
+      "      --lp-node-engine <e>  pinlp (default) | none: the node engine over\n"
+      "                            the node, probe, cleanup and face LPs; none\n"
+      "                            leaves them to the HiGHS LP solver\n"
       "      --highs-option k=v    raw HiGHS option for the KKT model, applied\n"
       "                            last; repeatable (measurement passthrough)\n"
       "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
@@ -337,23 +330,6 @@ main(int argc, char** argv)
           if (memory_limit_gb < 0.0) { std::cerr << "--memory-limit must be >= 0\n" << usage_string << std::endl; return kExitError; }
           break;
         case kOptSeed: random_seed = parse_int(optarg, "random seed (--seed)"); break;
-        case kOptLpBackend:
-          {
-            // Validated by HiGHS's own option check (a known name, compiled
-            // into this build): a usage error here, before the instance load.
-            Highs probe;
-            probe.setOptionValue("output_flag", false);
-            if (probe.setOptionValue("lp_backend", std::string(optarg)) !=
-                HighsStatus::kOk)
-              {
-                std::cerr << "Invalid --lp-backend '" << optarg
-                          << "': expected highs"
-                          << "\n" << usage_string << std::endl;
-                return kExitError;
-              }
-            probe.getOptionValue("lp_backend", lp_backend);
-          }
-          break;
         case kOptLpNodeEngine:
           {
             // The HiGHS option lp_node_engine, applied with the raw option
@@ -543,7 +519,6 @@ main(int argc, char** argv)
         .threads(threads)
         .parallel_tree(parallel_tree)
         .random_seed(random_seed)
-        .lp_backend(lp_backend)
         .preset(preset_banner)
         .builtin_root_heuristics(builtin_root_heuristics);
       for (const auto& kv : highs_options)

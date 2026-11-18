@@ -39,8 +39,8 @@ PinlpBackend::PinlpBackend(std::unique_ptr<LpSolverInterface> standard)
   // Both lanes are on by default; HBS_PIN_CLEANUP=0 keeps the standard
   // lambda-cleanup solver.
   // A composite has its node route on (enablePinNodeLp overrides it for
-  // tests); HBS_PIN_NODE_LP, the study alias of lp_node_engine, decides
-  // whether the factory builds one.
+  // tests); lp_node_engine (HBS_PIN_NODE_LP=0 is an alias of none)
+  // decides whether the factory builds one.
   const PinAdapterConfig& env = PinAdapterConfig::get();
   pin_.reset(new PinRoute(*this));
   pin_->enabled = true;

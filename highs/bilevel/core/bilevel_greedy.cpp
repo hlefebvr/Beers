@@ -24,8 +24,7 @@ namespace highs::bilevel
 BilevelGreedy::BilevelGreedy(const Highs& src,
                        const highs::bilevel::util::InstanceData& data,
                        const std::vector<DomShift>& dom_shift)
-          : data_(data),
-            backend_(::highs::bilevel::util::aux_lp_backend(src))
+          : data_(data)
         {
           if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DOMBOUND_SHIFT",
                                                  true))
@@ -432,9 +431,7 @@ BilevelGreedy::build_follower(const Highs& src)
           // its own async thread, so keep its LP off the shared
           // work-stealing pool).  Presolve: off as configured; THIS site
           // decides it per solve with the mode logic right below.
-          foll_ = ::highs::bilevel::util::make_aux_lp(
-            backend_,
-            ::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true));
+          foll_ = ::highs::bilevel::util::make_aux_lp(::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true));
           if (!foll_)
             {
               ok_ = false;
@@ -615,9 +612,7 @@ BilevelGreedy::ensure_hpr_model()
           const Index n_prim = data_.num_primal_vars;
           {
               // silent, one thread, presolve at the backend's default
-              fc_hpr_ = ::highs::bilevel::util::make_aux_lp(
-                backend_,
-                ::highs::bilevel::util::aux_lp_settings(
+              fc_hpr_ = ::highs::bilevel::util::make_aux_lp(::highs::bilevel::util::aux_lp_settings(
                   1, /*presolve_off=*/false));
               if (!fc_hpr_) return false;
               std::vector<double> lbs(n_prim), ubs(n_prim);
@@ -1083,9 +1078,7 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
                     HighsInt(lp.a_matrix_.index_.size()));
                 }
               // silent, one thread, presolve at the backend's default
-              dual_lp_ = ::highs::bilevel::util::make_aux_lp(
-                backend_,
-                ::highs::bilevel::util::aux_lp_settings(
+              dual_lp_ = ::highs::bilevel::util::make_aux_lp(::highs::bilevel::util::aux_lp_settings(
                   1, /*presolve_off=*/false));
               if (!dual_lp_ || ::highs::bilevel::util::aux_lp_load(
                                  *dual_lp_, std::move(lp)) != LpReturn::kOk)

@@ -62,7 +62,7 @@ struct AuxOutcome {
 AuxOutcome solveSerialAux() {
   AuxOutcome out;
   out.attached = highs::parallel::attached_num_threads();
-  std::unique_ptr<LpSolverInterface> aux = createLpSolver(defaultLpBackend());
+  std::unique_ptr<LpSolverInterface> aux = createLpSolver();
   const HighsLpBackend* backend = HighsLpBackend::from(aux.get());
   if (!backend) return out;
   LpSettings settings;

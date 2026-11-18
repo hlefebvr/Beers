@@ -138,8 +138,6 @@ bool optionMipLpSolverOk(const HighsLogOptions& report_log_options,
                          const string& value);
 bool optionMipIpmSolverOk(const HighsLogOptions& report_log_options,
                           const string& value);
-bool optionLpBackendOk(const HighsLogOptions& report_log_options,
-                       const string& value);
 bool optionLpNodeEngineOk(const HighsLogOptions& report_log_options,
                           const string& value);
 bool optionHipoParallelTypeOk(const HighsLogOptions& report_log_options,
@@ -325,7 +323,6 @@ const string kHipoNormalEqString = "normaleq";
 const string kMipLpSolverString = "mip_lp_solver";
 const string kMipIpmSolverString = "mip_ipm_solver";
 // String for the LP backend option (fork: highs/lp_iface)
-const string kLpBackendString = "lp_backend";
 // String for the LP node-engine option (fork: highs/lp_iface)
 const string kLpNodeEngineString = "lp_node_engine";
 // Strings for HiPO parallel method
@@ -522,7 +519,6 @@ struct HighsOptionsStruct {
   double mip_min_logging_interval;
   std::string mip_lp_solver;
   std::string mip_ipm_solver;
-  std::string lp_backend;
   std::string lp_node_engine;
 #ifdef HIGHS_DEBUGSOL
   std::string mip_debug_solution_file;
@@ -703,7 +699,6 @@ struct HighsOptionsStruct {
         mip_min_logging_interval(0.0),
         mip_lp_solver(""),
         mip_ipm_solver(""),
-        lp_backend(""),
         lp_node_engine(""),
 #ifdef HIGHS_DEBUGSOL
         mip_debug_solution_file(""),
@@ -1447,22 +1442,11 @@ class HighsOptions : public HighsOptionsStruct {
         advanced, &mip_ipm_solver, kHighsChooseString);
     records.push_back(record_string);
 
-    // Fork (highs/lp_iface): the backend of every LP solve on the
-    // solver-neutral LP interface -- the MIP's node LP and its auxiliary LPs
-    // and the bilevel layer's auxiliary LPs.  Not advanced: it is a
-    // user-facing choice of solver, like `solver`.
-    record_string = new OptionRecordString(
-        kLpBackendString,
-        "LP backend of the solver-neutral LP interface: \"highs\"",
-        /*advanced=*/false, &lp_backend, "highs");
-    records.push_back(record_string);
-
-    // Fork (highs/lp_iface): the node engine over the LP backend (R142).
+    // Fork (highs/lp_iface): the node engine over the LP backend.
     // "pinlp" wraps the backend's LPs that carry routed hints (node, probe,
     // cleanup and face LPs) in the pinlp composite; "none" leaves them to
-    // the backend; "choose" is pinlp over "highs" (HBS_PIN_NODE_LP=0, an
-    // alias kept for the R142 study, makes it none) and none over every
-    // other backend.
+    // the backend; "choose" is pinlp (HBS_PIN_NODE_LP=0, an alias of none,
+    // makes it none).
     record_string = new OptionRecordString(
         kLpNodeEngineString,
         "Node engine over the LP backend: \"choose\", \"pinlp\" or \"none\"",

@@ -140,10 +140,4 @@ bool lpNodeEngineFromString(const std::string& name, LpNodeEngine& engine) {
   return false;
 }
 
-bool lpBackendFromString(const std::string& name, LpBackendKind& kind) {
-  if (name == "highs") {
-    kind = LpBackendKind::kHiGHS;
-    return true;
-  }
-  return false;
-}
+

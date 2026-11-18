@@ -273,9 +273,7 @@ add_root_cuts(Highs& target, Highs& hpr,
         // rows are appended between solves: keep the basis warm (presolve
         // off)
         std::unique_ptr<LpSolverInterface> kel =
-          ::highs::bilevel::util::make_aux_lp(
-            ::highs::bilevel::util::aux_lp_backend(target),
-            ::highs::bilevel::util::aux_lp_settings(threads,
+          ::highs::bilevel::util::make_aux_lp(::highs::bilevel::util::aux_lp_settings(threads,
                                                     /*presolve_off=*/true));
         if (!kel || ::highs::bilevel::util::aux_lp_load(*kel, hpr.getLp())
                       != LpReturn::kOk)

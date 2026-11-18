@@ -292,7 +292,7 @@ uint64_t basisHash(LpSolverInterface& lp) {
 }
 
 bool buildArm(ArmLp& arm, const Model& model, bool pin) {
-  arm.lp = createLpSolver(LpBackendKind::kHiGHS);
+  arm.lp = createLpSolver();
   if (!arm.lp) return false;
   LpSettings settings;
   settings.output = LpToggle::kOff;
@@ -422,7 +422,7 @@ double refereeObjective(const ArmLp& arm) {
   model.row_lower = arm.rl;
   model.row_upper = arm.ru;
   model.col_cost = arm.cost;
-  std::unique_ptr<LpSolverInterface> lp = createLpSolver(LpBackendKind::kHiGHS);
+  std::unique_ptr<LpSolverInterface> lp = createLpSolver();
   LpSettings settings;
   settings.output = LpToggle::kOff;
   settings.presolve = LpToggle::kOff;

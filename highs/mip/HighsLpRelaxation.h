@@ -523,8 +523,8 @@ class HighsLpRelaxation {
                          std::chrono::steady_clock::time_point t0,
                          HighsInt depth);
   // faceCanonicalPoint's own LP (a copy of the node LP with face bounds) and
-  // its warm-start state: an LpSolverInterface of the MIP's selected backend
-  // (lp_backend), created on first use and kept across nodes.  Solved under
+  // its warm-start state: an LpSolverInterface (with the MIP's
+  // lp_node_engine), created on first use and kept across nodes.  Solved under
   // kLpHintBilevelCleanup (HBS_PIN_FACE_LP, default on), so the HiGHS
   // backend's resident pinlp cleanup lane answers it when that lane is on
   // (HBS_PIN_NODE_LP, HBS_PIN_CLEANUP); every other backend and route
@@ -948,8 +948,7 @@ class HighsLpRelaxation {
   bool rootRaceWillArm() const;
   // Root LP methods at `threads`, in display order, "Dual simplex" first;
   // one entry means no race.  HiPO is listed only when it is available.
-  static std::vector<std::string> rootLpMethods(
-      HighsInt threads, LpBackendKind kind = LpBackendKind::kHiGHS);
+  static std::vector<std::string> rootLpMethods(HighsInt threads);
   // What solved the root LP, for the Root block's Relaxation row: the race
   // winner, else dual simplex (or the IPM mip_lp_solver asks for).
   // rootLpMethodIters() < 0 means the caller's own LP-iteration count is

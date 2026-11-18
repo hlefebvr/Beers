@@ -75,8 +75,7 @@ Rules of the layering:
   own set-up changes and raw hand-outs through the delegate-owner hook
   (lp_solver_interface.md, composition surface). The factory builds it
   over the HiGHS adapter where `lp_node_engine` resolves to `pinlp` (the
-  default over `lp_backend=highs`; `HBS_PIN_NODE_LP=0` is an alias of
-  `none`).
+  default; `HBS_PIN_NODE_LP=0` is an alias of `none`).
 - The standard backend needs the engine for nothing; the engine needs the
   standard backend for its bootstrap (a standard optimum seeds it), its
   fallback and the queries it does not serve.
@@ -141,9 +140,9 @@ engine answers.
   is inert when it resolves to `none`. Switches follow the
   repository's rule: unset gives the default, `0` / `off` / `false` / `no`
   is off, any other value on.
-- The probe-route rules read the selected backend first
-  (`lpBackendFromOptions`): on another backend the route and its
-  mechanics are off without any environment setting.
+- The probe-route rules ask the LP's backend first (`routesHints`):
+  without the composite the route and its mechanics are off without any
+  environment setting.
 - Integer-branching trees, sub-MIP trees, strong branching, heuristic dives
   and the main MIP's root re-solves stay native. Their routes were measured
   neutral at campaign scale (campaign `64a9de5ec`: within 1 % on both

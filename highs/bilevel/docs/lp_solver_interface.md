@@ -1,8 +1,8 @@
 # Solver-neutral LP interface
 
 Status: **stage 5b (2026-10-17).** Headers, `.cpp` bodies of the HiGHS
-backend (the only standard backend), the `lp_backend` option /
-`--lp-backend` ([Stage 5b](#stage-5b-selecting-the-backend)), and
+backend (the only standard backend), the factory every site builds its LPs
+with ([Stage 5b](#stage-5b-one-factory-for-every-site)), and
 `[lp_iface]` unit tests in [`highs/lp_iface/`](../../lp_iface/). The MIP layer's node LP
 (`HighsLpRelaxation`: M1 and the M2-M7 LPs built from it), the
 λ-cleanup LP (M11), the certification repair LP (M10) and the SD root
@@ -16,7 +16,7 @@ briefs below, see [Stage 1 deviations](#stage-1-deviations),
 [Stage 3](#stage-3-λ-cleanup-lp-on-the-interface),
 [Stage 4a](#stage-4a-repair-and-sd-root-lps-on-the-interface),
 [Stage 4b](#stage-4b-bilevel-auxiliary-lps-on-the-interface) and
-[Stage 5b](#stage-5b-selecting-the-backend); the contract details found by
+[Stage 5b](#stage-5b-one-factory-for-every-site); the contract details found by
 the conformance tests are in
 [Conformance and contract details](#conformance-and-contract-details). This note
 replaces the earlier draft "Node-LP engine seam and a bilevel-owned dual
@@ -68,7 +68,7 @@ document that covers a shared layer lives in this directory.
 |---|---|
 | `LpSolverTypes.h` | `LpIndex`, `LpCount`, `kLpInf`, `kLpInfiniteBound`, `kLpCountInf`; `LpReturn`, `LpSense`, `LpBackendKind`, status, method, toggle, start, threads, basis-status enums; `LpModel`, `LpBasis`, `LpSparseVector`, `LpSettings`, `LpSolveRequest`, `LpSolveResult`; capability and hint bits; name helpers |
 | `LpSolverTypes.cpp` | `lpWorseReturn`, `LpModel::consistent` / `clear`, `LpBasis::clear`, `LpSparseVector::setup` / `clear`, the name helpers |
-| `LpSolverInterface.h` | Abstract `LpSolverInterface`; declarations of `lpBackendAvailable`, `defaultLpBackend`, `createLpSolver` |
+| `LpSolverInterface.h` | Abstract `LpSolverInterface`; declarations of `createLpSolver` and `defaultLpNodeEngine` |
 | `LpSolverInterface.cpp` | The non-virtual `solve()` (work-unit conversion, method-limit refusals), the default optional methods, the emulated iterate |
 | `LpSolverFactory.cpp` | The selection functions. The only neutral-API translation unit that knows the concrete backends |
 | `HighsLpBackend.h` | `HighsLpBackend` (the HiGHS adapter: forwarding, conversions, status mapping, HiGHS-only set-up), `HighsLpBackendConfig`, `HighsLpEntry` |
@@ -310,15 +310,12 @@ adapter or `nullptr` for any other backend.
 
 ## Selection
 
-`createLpSolver(kind)` returns a fresh, empty instance, or `nullptr` when
-the backend is not available. `defaultLpBackend()` returns `kHiGHS`. Since
-stage 5b the HiGHS option `lp_backend` selects the backend; it has the
-single value `highs`. `lpBackendFromOptions(const HighsOptions&)`
-(`HighsLpBackend.h`) reads it from the options of the model a site serves,
-so the choice is per solver instance, not a process-wide setting. The
-option is validated when set (an unknown name is refused), the bilevel CLI
-exposes it as `--lp-backend`, and every site, including the per-site
-exceptions, is listed in [Stage 5b](#stage-5b-selecting-the-backend). The
+`createLpSolver(engine)` returns a fresh, empty instance of the HiGHS
+backend, wrapped in the node-engine composite for `LpNodeEngine::kPinlp`;
+`createLpSolver()` takes `defaultLpNodeEngine()`. There is one standard
+backend, so nothing selects it: every site, including the per-site
+exceptions listed in [Stage 5b](#stage-5b-one-factory-for-every-site),
+builds on it. The only choice is the
 node engine is a separate choice (`lp_node_engine`,
 [Node engine composite](#node-engine-composite)).
 
@@ -332,7 +329,7 @@ node engine is a separate choice (`lp_node_engine`,
 | 3 (done: [Stage 3](#stage-3-λ-cleanup-lp-on-the-interface)) | λ-cleanup LP (M11) | Bitwise neutral on cleanup-active instances at `-j 1` and `-j 2` (the threads policy replaces `runAuxiliary`); `hbs_*` suite; a gate-fired check that the cleanup ran |
 | 4a (done: [Stage 4a](#stage-4a-repair-and-sd-root-lps-on-the-interface)) | The remaining MIP-layer auxiliary LPs: repair LP (M10), SD root probe (M12) and EF (M13); `runAuxiliary` deleted | Bitwise neutral where they fire at `-j 1`; at `-j 2` where the baseline reproduces itself; `[lp_iface]` pattern tests |
 | 4b (done: [Stage 4b](#stage-4b-bilevel-auxiliary-lps-on-the-interface); B17-B19 exist only on the packing branches) | Bilevel auxiliary LPs (B2-B14, B17-B19). Port `hgs_aux_lp` / `hgs_optimize` into an `LpSettings` preset; delete the per-site clamp, time-limit and thread code | Per helper: bitwise neutral on an instance where it fires (`--require` its log line); `hbs_*` suite; `mip-lp` A/B. B12's hand pivot also needs a tableau-column regression |
-| 5 (done: [Conformance](#conformance-and-contract-details), [Stage 5b](#stage-5b-selecting-the-backend)) | Conformance tests that run over every available backend, in a runtime loop; the contract details they settled. `lp_backend` option and `--lp-backend`; every site reads the backend from the options it serves | Conformance cases green; the default `-j 1` control identical to the previous head |
+| 5 (done: [Conformance](#conformance-and-contract-details), [Stage 5b](#stage-5b-one-factory-for-every-site)) | Conformance tests that run over every available backend, in a runtime loop; the contract details they settled. `lp_backend` option and `--lp-backend`; every site reads the backend from the options it serves | Conformance cases green; the default `-j 1` control identical to the previous head |
 
 ## Stage 1 implementation brief
 
@@ -481,7 +478,7 @@ Test notes:
 ## Stage 2: node LP on the interface
 
 `HighsLpRelaxation` owns its LP as `std::unique_ptr<LpSolverInterface>`,
-made by `createLpSolver(defaultLpBackend())`. Every MIP-layer caller reaches
+made by `createLpSolver()`. Every MIP-layer caller reaches
 that LP through relaxation accessors; `getLpSolver()` is gone. The copies
 built from a relaxation (M2 dive LPs, M5 CLNS, M6 probe LPs and their
 parallel workers, the per-worker tree LPs) are `clone()`s. The fresh LPs of
@@ -730,8 +727,8 @@ The only allowed hits are:
 | Hit | Where |
 |---|---|
 | the design-note path `highs/bilevel/docs/lp_solver_interface.md` | file headers of `LpSolverTypes.h` and `LpSolverInterface.h` |
-| the enumerator `LpBackendKind::kHiGHS` | `LpSolverTypes.h` (declaration), `LpSolverTypes.cpp` (`lpBackendName`, `lpBackendFromString`) |
-| its name string `"highs"` | `LpSolverTypes.cpp` (`lpBackendName`, `lpBackendFromString`) |
+| the enumerator `LpBackendKind::kHiGHS` | `LpSolverTypes.h` (declaration), `LpSolverTypes.cpp` (`lpBackendName`) |
+| its name string `"highs"` | `LpSolverTypes.cpp` (`lpBackendName`) |
 
 Anything else is a defect: backend examples belong in `HighsLpBackend.h`.
 
@@ -739,7 +736,7 @@ Anything else is a defect: backend examples belong in `HighsLpBackend.h`.
 
 `HighsLambdaCleanupWorker` (`mip/HighsLambdaCleanup.{h,cpp}`) owns its LP
 as `std::unique_ptr<LpSolverInterface>`, made by
-`createLpSolver(defaultLpBackend())`. Both of its programs go through it:
+`createLpSolver()`. Both of its programs go through it:
 `run()` (pair-branching cleanup, on the tree search's, the root overlay's
 and the CLNS search's workers) and `repairAtFixedPrimal()` (the
 user-solution dual repair, on its own worker). The cleanup code names no
@@ -753,7 +750,7 @@ Every write the cleanup made on its raw `Highs`, and where it went:
 
 | Before (raw `Highs`) | Now | Why |
 |---|---|---|
-| `new Highs()` | `createLpSolver(defaultLpBackend())` | factory |
+| `new Highs()` | `createLpSolver()` | factory |
 | `output_flag = false` | `LpSettings::output = kOff` (the backend's silent construction already sets it) | neutral meaning |
 | `presolve = off` | `LpSettings::presolve = kOff` | neutral meaning |
 | `simplex_iteration_limit = 10000` (`run()`) | `LpSettings::iteration_limit = 10000`, sticky via `configure()` | neutral meaning; every solve uses it |
@@ -876,7 +873,7 @@ The last three MIP-layer LP solves moved: the certification repair LP of
 the fresh LP of `HBS_REPAIR_PERSIST=0`, `mip/HighsMipSolverData.cpp`) and
 the SD root aggregate's plain-LP probe (M12) and extended-formulation LP
 (M13, `mip/HighsSdRootAggregate.cpp`). Each is a
-`createLpSolver(defaultLpBackend())` instance; the site code names no HiGHS
+`createLpSolver()` instance; the site code names no HiGHS
 option, status or call, so another backend would serve all three unchanged.
 `runAuxiliary` lost its last caller and is gone. No flag, environment knob
 or default changed; `solver_options.md` changed only where it named the
@@ -894,7 +891,7 @@ M10, the repair LP:
 
 | Before (raw `Highs`) | Now | Why |
 |---|---|---|
-| `new Highs()` | `createLpSolver(defaultLpBackend())` | factory |
+| `new Highs()` | `createLpSolver()` | factory |
 | `setProfiling(mipsolver.profiling_)` | `HighsLpBackend::from()->setProfiling` | HiGHS set-up (`optimizeLp` dereferences the target) |
 | `optimizeLp()` | `setEntry(HighsLpEntry::kOptimizeLp)` at set-up, then `solve()` | HiGHS set-up: the MIP's minimal solve entry |
 | `output_flag = false`; dead `debug_report` branch (`log_dev_level`, `highs_analysis_level`) | `LpSettings::output = kOff`; branch removed | neutral meaning |
@@ -1094,7 +1091,7 @@ per solve. No timing comparison was made.
 ## Stage 4b: bilevel auxiliary LPs on the interface
 
 Every LP the bilevel layer solves outside the KKT MIP and PADM now runs on a
-`createLpSolver(defaultLpBackend())` instance: the strategy-cut Kelley LP
+`createLpSolver()` instance: the strategy-cut Kelley LP
 (B2), the four Slater LPs (B3-B6), greedy's follower, HPR-seed and dual LPs
 (B7-B9, both `BilevelGreedy` instances: `greedy_` and `user_greedy_`), the
 rounding polish LP (B10), the dual-vertex search's three LPs (B11-B13), the
@@ -1545,36 +1542,29 @@ changed (counts after each call, the held model, the warm optimum).
    factorization survives. Every current tableau caller solves first; the
    DVS walk (B12) sets its pivoted basis and re-solves before reading.
 
-## Stage 5b: selecting the backend
+## Stage 5b: one factory for every site
 
-Stage 5b makes the backend a per-instance choice that every interface site
-reads from the options of the model it serves. The HiGHS option
-`lp_backend` has the single value `highs`; with it nothing changes: the
-`-j 1` control is identical to the previous head.
-
-### Selection
-
-| Piece | Form | Why |
-|---|---|---|
-| HiGHS option `lp_backend` | `highs` (the single value); `HighsOptions::lp_backend`, a non-advanced (user-facing) string option, like `solver` | Every MIP-layer site already holds the `HighsOptions` of the MIP it serves (`options_mip_`), and sub-MIPs copy them, so a HiGHS option reaches the node LP, its copies and every MIP auxiliary LP with no new plumbing, and it is per solver instance: two `Highs` objects in one process can differ, threads cannot race on it, and a test can flip it locally. No process-wide global |
-| Validation | `optionLpBackendOk` in `checkOptionValue`: a name `lpBackendFromString` knows and `lpBackendAvailable` reports compiled in | An unknown name is refused when it is set (`kError`, the value kept), the same path as `solver=hipo` without HiPO. Never a silent fallback |
-| Reading it | `lpBackendFromOptions(const HighsOptions&)` (`HighsLpBackend.h`) | The neutral layer names no HiGHS type; the HiGHS adapter header already holds the HiGHS-side helpers. `defaultLpBackend()` stays the build default (`kHiGHS`) and is now only the fallback of an unparsable value, which the validation makes unreachable |
-| Bilevel CLI | `--lp-backend <name>` -> `Options::lp_backend` -> `KktReformulation::configure` writes the option on the KKT model before the `--highs-option` list (which can override it: `--highs-option lp_backend=highs` is the same switch) | The pattern of `--seed` / `random_seed`. A HiGHS option alone would be reachable through `--highs-option`, but a flag gets the usage-time check and the banner row |
-| CLI check | `--lp-backend` is validated through a probe `Highs` at parse time (exit 1 before the instance loads); `build_reformulation` resolves the effective value once (flag, then the raw options) | An invalid name is an error before any work, not a failure later |
-| Bilevel auxiliary LPs | `make_aux_lp(LpBackendKind, LpSettings)`; `aux_lp_backend(const Highs&)` reads the option of the KKT model an engine is built from (greedy, rounding and DVS store it at construction; Slater, strategy cuts and the dual completion read it from the KKT model they receive); the recession check gets it through `LLPresolveOptions::lp_backend` | Per instance again. The kind is a required argument of `make_aux_lp`, so no site can stay on a default by omission |
-| Banner | `LP backend` names the resolved backend (flag, then the raw options, as `configure()` applies them), printed when the flag is given or the result is not HiGHS; the `Root LP` row lists the selected backend's race lanes | A default banner is unchanged |
+Stage 5b put every interface site on one factory call that reads nothing
+but the node-engine choice: MIP-layer sites build with
+`createLpSolver(lpNodeEngineFromOptions(options))` where the LP carries
+routed hints and `createLpSolver(LpNodeEngine::kNone)` elsewhere; the
+bilevel auxiliary LPs with `make_aux_lp(LpSettings)`, which builds with
+`kNone`. There is no backend option (`--highs-option lp_backend=...` is
+refused like any unknown option). The `Root LP` banner row lists the race lanes at the run's thread
+count.
 
 ### Site coverage
 
 | Site | Backend |
 |---|---|
-| M1 node LP, M2 dive, M5 complementarity LNS, M6 root probing, sub-MIP node LPs | the selected backend (`HighsLpRelaxation` constructor; copies through `clone()`; sub-MIPs copy the options) |
-| M7 barrier recovery | the relaxation's backend kind |
-| M10 repair LP, M11 λ-cleanup LP, M12 SD probe, M13 EF | the selected backend |
-| B2 Kelley, B3-B6 Slater, B7-B9 greedy, B10 polish, B11-B13 DVS, B14 dual completion, recession check | the selected backend (`aux_lp_backend` of the KKT model) |
+| M1 node LP, M2 dive, M5 complementarity LNS, M6 root probing, sub-MIP node LPs | the interface, with the MIP's `lp_node_engine` (`HighsLpRelaxation` constructor; copies through `clone()`; sub-MIPs copy the options) |
+| M7 barrier recovery | the interface, no engine |
+| M10 repair LP, M12 SD probe, M13 EF | the interface, no engine |
+| M11 λ-cleanup LP | the interface, with the MIP's `lp_node_engine` |
+| B2 Kelley, B3-B6 Slater, B7-B9 greedy, B10 polish, B11-B13 DVS, B14 dual completion, recession check | the interface, no engine (`make_aux_lp`) |
 | B1 KKT MIP (the branch and bound) | HiGHS: it is the MIP solver; only its LPs move |
-| B15/B16 PADM | HiGHS. PADM builds its own `Highs` blocks (`hgs_init`, no `passOptions`), so they never see `lp_backend`; in `mip-lp` and wherever a block is a MIP, that MIP's node LPs stay on the default backend too |
-| M8 root LP race | lanes of the relaxation's backend kind since the [neutral race](#root-race-on-the-interface) |
+| B15/B16 PADM | HiGHS. PADM builds its own `Highs` blocks (`hgs_init`, no `passOptions`), so they never see the run's raw options; in `mip-lp` and wherever a block is a MIP, that MIP's node LPs take the default engine |
+| M8 root LP race | interface lanes since the [neutral race](#root-race-on-the-interface) |
 | M9 analytic centre | HiGHS: its own `Highs` IPM with `run_centring`, not an interface site; it reads the MIP's model, not the LP backend |
 | A plain LP through `Highs::run` | HiGHS (not an interface site) |
 
@@ -1715,14 +1705,13 @@ Related: [lp_groundwork.md](lp_groundwork.md),
 
 ## Node engine composite
 
-The default `highs` backend is a composite (R142): `PinlpBackend` owns the
+By default the LPs that carry routed hints are a composite: `PinlpBackend` owns the
 `pinlp` dual simplex, which answers certain hinted requests, and one
 standard backend, the HiGHS adapter `HighsLpBackend`, which answers
-everything else. Selection: `createLpSolver(kind, LpNodeEngine)`, from the
-HiGHS options `lp_backend` and `lp_node_engine` (`lpNodeEngineFromOptions`;
-CLI `--lp-node-engine`); `choose` is `pinlp` over `highs` (`HBS_PIN_NODE_LP=0`,
-the study alias, makes it `none`) and `none` elsewhere; pinlp runs over
-`highs`. The MIP builds the composite only for LPs that carry routed hints;
+everything else. Selection: `createLpSolver(LpNodeEngine)`, from the
+HiGHS option `lp_node_engine` (`lpNodeEngineFromOptions`; CLI
+`--lp-node-engine`); `choose` is `pinlp` (`HBS_PIN_NODE_LP=0`, an alias of
+`none`, makes it `none`). The MIP builds the composite only for LPs that carry routed hints;
 its other interface LPs are built on the backend alone. The composite reaches its standard backend only through
 `LpSolverInterface` (the composition surface above): bootstrap (a standard
 optimum seeds the engine), fallback, the queries the engine does not serve,
@@ -1765,8 +1754,7 @@ engine's own contract in [pin_engine_design.md](pin_engine_design.md).
   delegate-owner hook (mutable access drops the specialised solver's state
   and checkpoints).
 - **Identity and payload.** The composite's `kind()` is `kPinlp`, a kind
-  for identity and payloads only (`lpBackendFromString` does not accept it,
-  `createLpSolver` does not build it; `PinlpBackend::from()` checks it).
+  for identity and payloads only (`PinlpBackend::from()` checks it).
   Backend-specific set-up reaches the standard backend through
   `standardSolver()`; the MIP's second instances of "the same backend"
   (the IPM recovery LP, the root race lanes) and the race's lane list use
@@ -1802,7 +1790,7 @@ other backends behave as before):
 | `preferStart(tag)` | the next node solve may start from the named state if the backend still holds it and judges it the better start; that solve ends the keep | no-op |
 | `retainedBytes()` | bytes of solver state retained for later solves (checkpoint caches, kept starts), each shared object once; readable from another thread | `0` |
 
-**Composition surface** (R142; for a composite backend that answers some
+**Composition surface** (for a composite backend that answers some
 solves with a specialised solver over a standard backend it owns; every
 entry has a default):
 
@@ -1826,18 +1814,17 @@ pass base, `route` for its engine-side bookkeeping and `leaveHintedRoute`
 for the wall-mode route guard (`HighsLpRelaxation::pinProbe*`,
 `ProbeRouteGuard`): probing policy expressed on the neutral surface, which
 on a backend without a route reduces to the native warm chain.
-`HighsLpRelaxation::pinProbeEnabled` reads the selected backend
-(`lpBackendFromOptions`) before the environment switches, so on a backend
-without the composite the probe route and its mechanics are off without
-any environment setting
+`HighsLpRelaxation::pinProbeEnabled` asks the LP's backend
+(`routesHints`) before the environment switches, so without the composite
+the probe route and its mechanics are off without any environment setting
 ([inventory](solver_options.md#engine-choice-vs-search-policy-audit-item-7-2026-10-23)).
 The search keeps an `LpStartTag` per open node (`HighsNodeQueue`) and calls
 the start functions at branching, queueing, pruning and take-up. No caller
 downcasts to control the specialised solver; the remaining
 `HighsLpBackend::from()` uses in the MIP layer are the set-up calls listed
 above.
-The face LP of the branching-point strategy is an `LpSolverInterface` of the
-selected backend with no raw-`Highs` path; it gets the MIP's remaining time
+The face LP of the branching-point strategy is an `LpSolverInterface` with
+no raw-`Highs` path; it gets the MIP's remaining time
 and the relaxation's remaining work deadline on every solve.
 
 ## Pristine reference

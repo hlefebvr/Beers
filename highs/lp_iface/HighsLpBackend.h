@@ -488,16 +488,10 @@ class HighsLpBackend : public LpSolverInterface {
 };
 
 // ---- Selection from HiGHS options ------------------------------------------
-// The backend the HiGHS option `lp_backend` selects.  The option is
-// validated when set (optionLpBackendOk: a known name, compiled into this
-// build), so this never falls back; an unparsable value (impossible through
-// the option setters) is defaultLpBackend().  Every LP the solver builds on
-// the interface takes its backend from the options of the model it serves,
-// so the choice is per solver instance, not process-wide.
-LpBackendKind lpBackendFromOptions(const HighsOptions& options);
-// The node engine the HiGHS option `lp_node_engine` selects over that
-// backend: "pinlp" or "none" as given, "choose" (the default)
-// defaultLpNodeEngine(lpBackendFromOptions(options)).
+// The node engine the HiGHS option `lp_node_engine` selects: "pinlp" or
+// "none" as given, "choose" (the default) defaultLpNodeEngine().  Every LP
+// that carries routed hints takes it from the options of the model it
+// serves, so the choice is per solver instance, not process-wide.
 LpNodeEngine lpNodeEngineFromOptions(const HighsOptions& options);
 
 #endif  // LP_IFACE_HIGHS_LP_BACKEND_H_

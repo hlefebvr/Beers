@@ -1089,7 +1089,7 @@ void cleanupStartVertex() {
 // carrying the engine switches and a native backend answering nothing.
 void neutralRoutes() {
   const uint32_t probe = kLpHintComplProbe | kLpHintBilevelPairTree;
-  std::unique_ptr<LpSolverInterface> lp = createLpSolver(LpBackendKind::kHiGHS);
+  std::unique_ptr<LpSolverInterface> lp = createLpSolver();
   check(lp != nullptr, "routes: create");
   // HBS_PIN_NODE_LP=0 makes the factory build the adapter alone: wrap it,
   // so the test still drives the composite (setup enables the route).
@@ -1151,7 +1151,7 @@ void neutralRoutes() {
   {
     // the backend without the engine composite routes nothing
     std::unique_ptr<LpSolverInterface> plain =
-        createLpSolver(LpBackendKind::kHiGHS, LpNodeEngine::kNone);
+        createLpSolver(LpNodeEngine::kNone);
     check(plain != nullptr && plain->loadModel(smallModel()) != LpReturn::kError,
           "routes: engine-less backend load");
     check(plain->solve(request, res) != LpReturn::kError && res.route == LpSolveRoute::kStandard,

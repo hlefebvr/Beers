@@ -6,8 +6,8 @@
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /**@file lp_iface/LpSolverFactory.cpp
- * @brief Backend selection.  The one neutral-API translation unit that
- * knows the concrete backends, so the neutral layer itself names none.
+ * @brief Backend construction.  The one neutral-API translation unit that
+ * knows the concrete backend, so the neutral layer itself names none.
  */
 #include "lp_iface/HighsLpBackend.h"
 #include "lp_iface/LpSolverInterface.h"
@@ -15,44 +15,19 @@
 #include "lp_iface/PinlpBackend.h"
 #include "lp_iface/PinlpRoute.h"
 
-bool lpBackendAvailable(LpBackendKind kind) {
-  if (kind == LpBackendKind::kHiGHS) return true;
-  return false;
+LpNodeEngine defaultLpNodeEngine() {
+  return PinAdapterConfig::get().node_lp ? LpNodeEngine::kPinlp
+                                         : LpNodeEngine::kNone;
 }
 
-LpBackendKind defaultLpBackend() { return LpBackendKind::kHiGHS; }
-
-LpNodeEngine defaultLpNodeEngine(LpBackendKind kind) {
-  return kind == LpBackendKind::kHiGHS && PinAdapterConfig::get().node_lp
-             ? LpNodeEngine::kPinlp
-             : LpNodeEngine::kNone;
+std::unique_ptr<LpSolverInterface> createLpSolver() {
+  return createLpSolver(defaultLpNodeEngine());
 }
 
-std::unique_ptr<LpSolverInterface> createLpSolver(LpBackendKind kind,
-                                                  std::string* error) {
-  return createLpSolver(kind, defaultLpNodeEngine(kind), error);
-}
-
-std::unique_ptr<LpSolverInterface> createLpSolver(LpBackendKind kind,
-                                                  LpNodeEngine engine,
-                                                  std::string* error) {
-  if (engine == LpNodeEngine::kPinlp && kind != LpBackendKind::kHiGHS) {
-    if (error)
-      *error = std::string("LP node engine 'pinlp' over the '") +
-               lpBackendName(kind) +
-               "' backend is not available (pinlp runs over 'highs')";
-    return std::unique_ptr<LpSolverInterface>();
-  }
-  if (kind == LpBackendKind::kHiGHS) {
-    // pinlp over the tuned HiGHS adapter (PinlpBackend), or the adapter
-    // alone.
-    std::unique_ptr<LpSolverInterface> standard(new HighsLpBackend());
-    if (engine != LpNodeEngine::kPinlp) return standard;
-    return std::unique_ptr<LpSolverInterface>(
-        new PinlpBackend(std::move(standard)));
-  }
-  if (error)
-    *error = std::string("LP backend '") + lpBackendName(kind) +
-             "' is not compiled into this build";
-  return std::unique_ptr<LpSolverInterface>();
+std::unique_ptr<LpSolverInterface> createLpSolver(LpNodeEngine engine) {
+  // pinlp over the HiGHS adapter (PinlpBackend), or the adapter alone.
+  std::unique_ptr<LpSolverInterface> standard(new HighsLpBackend());
+  if (engine != LpNodeEngine::kPinlp) return standard;
+  return std::unique_ptr<LpSolverInterface>(
+      new PinlpBackend(std::move(standard)));
 }

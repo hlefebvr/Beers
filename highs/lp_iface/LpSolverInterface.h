@@ -454,30 +454,18 @@ class LpSolverInterface {
   std::vector<LpIndex> add_vector_marks_;
 };
 
-// ---- Selection --------------------------------------------------------------
-// Defined with the backends (LpSolverFactory.cpp), not in the neutral layer.
+// ---- Construction -----------------------------------------------------------
+// Defined with the backend (LpSolverFactory.cpp), not in the neutral layer.
 //
-// Whether `kind` is compiled into this build.
-bool lpBackendAvailable(LpBackendKind kind);
-// The build's default backend.  A solver selects the backend per instance
-// from its own options (design note, stage 5b); this is what an unset
-// selection means.
-LpBackendKind defaultLpBackend();
-// A fresh, empty instance, or nullptr (with *error set if given) when the
-// backend is not available.  Backend-specific configuration is applied by
-// the creator afterwards on the concrete class, never through this API.
-std::unique_ptr<LpSolverInterface> createLpSolver(LpBackendKind kind,
-                                                  std::string* error = nullptr);
-// The same with the node engine named: kPinlp builds the pinlp composite
-// (PinlpBackend) over a fresh `kind` backend, kNone the backend alone.  The
-// composite is available over kHiGHS only (nullptr and *error otherwise).
-// The one-argument form takes defaultLpNodeEngine(kind).
-std::unique_ptr<LpSolverInterface> createLpSolver(LpBackendKind kind,
-                                                  LpNodeEngine engine,
-                                                  std::string* error = nullptr);
-// The node engine an unset ("choose") selection means over `kind`:
-// kPinlp over kHiGHS unless HBS_PIN_NODE_LP=0 (the study alias), kNone
-// over every other backend.
-LpNodeEngine defaultLpNodeEngine(LpBackendKind kind);
+// A fresh, empty instance of the standard backend: with engine kPinlp
+// wrapped in the pinlp composite (PinlpBackend), with kNone alone.
+// Backend-specific configuration is applied by the creator afterwards on
+// the concrete class, never through this API.
+std::unique_ptr<LpSolverInterface> createLpSolver(LpNodeEngine engine);
+// The same with defaultLpNodeEngine().
+std::unique_ptr<LpSolverInterface> createLpSolver();
+// The node engine an unset ("choose") selection means: kPinlp unless
+// HBS_PIN_NODE_LP=0 (an alias of "none").
+LpNodeEngine defaultLpNodeEngine();
 
 #endif  // LP_IFACE_LP_SOLVER_INTERFACE_H_

@@ -169,13 +169,11 @@ TEST_CASE("complementarity-doubleton-retains-integer",
   lp.a_matrix_.index_ = {0, 3, 1, 4, 2, 5, 0, 1, 2};
   lp.a_matrix_.value_ = {1, 1, 1, 1, 1, 1, 2, 3, 4};
 
-  std::vector<std::string> backends = {"highs"};
-  for (const std::string& backend : backends) {
+  {
     for (const std::string& presolve : {"off", "on"}) {
-      INFO("backend=" << backend << ", presolve=" << presolve);
+      INFO("presolve=" << presolve);
       Highs h;
       REQUIRE(h.setOptionValue("output_flag", false) == HighsStatus::kOk);
-      REQUIRE(h.setOptionValue("lp_backend", backend) == HighsStatus::kOk);
       REQUIRE(h.setOptionValue("presolve", presolve) == HighsStatus::kOk);
       REQUIRE(h.passModel(lp) == HighsStatus::kOk);
       for (HighsInt j = 0; j < 3; ++j)

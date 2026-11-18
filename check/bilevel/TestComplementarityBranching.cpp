@@ -1078,12 +1078,9 @@ ComplModel buildFaceModel(HighsInt n) {
 
 double solveWithPoint(const ComplModel& m, const std::string& policy,
                       const std::string& point,
-                      std::vector<double>* solution = nullptr,
-                      const std::string& lp_backend = "") {
+                      std::vector<double>* solution = nullptr) {
   Highs h;
   h.setOptionValue("output_flag", false);
-  if (!lp_backend.empty())
-    REQUIRE(h.setOptionValue("lp_backend", lp_backend) == HighsStatus::kOk);
   h.setOptionValue("presolve", "off");
   REQUIRE(h.setOptionValue("mip_complementarity_branching_policy", policy) ==
           HighsStatus::kOk);
@@ -1252,23 +1249,17 @@ TEST_CASE("compl-branching-point-fallback", "[compl_branching]") {
   REQUIRE(pointPolicyStats().strategy_calls == 0);
 }
 
-TEST_CASE("compl-branching-point-selected-backend", "[compl_branching]") {
-  // The face LP runs on the MIP's selected LP backend: there is no other
-  // route, so the strategy proposes points there and the solve keeps its
-  // optimum.
+TEST_CASE("compl-branching-point-face-lp", "[compl_branching]") {
+  // The face LP runs on the LP interface: there is no other route, so the
+  // strategy proposes points there and the solve keeps its optimum.
   registerTestStrategies();
   const ComplModel m = buildFaceModel(3);
   const double expected = enumerateOptimum(m);
   const double tol = 1e-6 * (1.0 + std::fabs(expected));
-  for (const char* backend : {"highs"}) {
-    LpBackendKind kind;
-    REQUIRE(lpBackendFromString(backend, kind));
-    if (!lpBackendAvailable(kind)) continue;
-    INFO("backend " << backend);
+  {
     pointStats() = PointStats();
     std::vector<double> x;
-    REQUIRE(std::fabs(solveWithPoint(m, "max-product", "test-wrap-face", &x,
-                                     backend) -
+    REQUIRE(std::fabs(solveWithPoint(m, "max-product", "test-wrap-face", &x) -
                       expected) <= tol);
     REQUIRE(pointStats().points > 0);
     REQUIRE(pointStats().differs > 0);
