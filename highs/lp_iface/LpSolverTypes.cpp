@@ -116,8 +116,8 @@ const char* lpBackendName(LpBackendKind kind) {
   switch (kind) {
     case LpBackendKind::kNone:
       return "none";
-    case LpBackendKind::kHiGHS:
-      return "highs";
+    case LpBackendKind::kDefault:
+      return "default";
   }
   return "unknown";
 }

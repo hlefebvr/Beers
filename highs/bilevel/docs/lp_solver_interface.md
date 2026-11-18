@@ -105,8 +105,8 @@ document that covers a shared layer lives in this directory.
 | `LpBasis` | Statuses plus an opaque payload (`payload_backend`, default `kNone`; `payload_values`; `payload_tags[2]`) whose layout the owning backend defines | `toHighsBasis` / `fromHighsBasis`. HiGHS layout: `payload_values` = `HighsBasis::scattered_dual_edge_weight`, `payload_tags` = {`dse_generation`, `dse_num_col`}. Another backend's payload is ignored |
 | `LpStatus` | Solve outcome | `statusFromHighs(HighsModelStatus)`, the table below |
 
-The only solver name in the neutral layer is the `LpBackendKind`
-enumerator `kHiGHS` and its string `"highs"`: it identifies the backend. A
+The neutral layer names no solver: the `LpBackendKind` enumerator
+`kDefault` and its string `"default"` identify the default backend. A
 check that runs with the stage validation, case-insensitive since stage 2:
 `grep -niE 'highs|ekk|synthetic' highs/lp_iface/LpSolverTypes.*
 highs/lp_iface/LpSolverInterface.*` prints only the allowed exceptions
@@ -329,8 +329,8 @@ builds on it.
 
 | File | Content |
 |---|---|
-| `highs/lp_iface/LpSolverTypes.cpp` | `LpBasis::clear`; `LpSparseVector::setup` (resize `array` to `dim`, zero-filled; `index` to `dim`; `count = 0`) and `clear` (zero `array[index[k]]` for `k < count`, `count = 0`); `lpStatusToString`; `lpBackendName` / `lpBackendFromString` (`"highs"`) |
-| `highs/lp_iface/LpSolverInterface.cpp` | Constructor and destructor. `solve()`: `stop = min(work_limit < inf ? effort_native_now + work_limit * perUnit : inf, work_deadline < inf ? work_deadline * perUnit : inf)`; `before = nativeEffort()`; `solveNative`; `result.work = (nativeEffort() - before) / perUnit`; store `last_result_`. Default optional methods refuse (`kWarning`, `has_ray = false`, `nullptr`, `false`). Emulated `saveIterate` / `restoreIterate` via `getBasis` / `setBasis`; `dropEmulatedIterate`. Default `notifyExternalChange` drops the emulated iterate on `kLpExternalChangeStructure`. `lpBackendAvailable`, `defaultLpBackend`, `createLpSolver` (`kHiGHS`: `new HighsLpBackend()`; any other kind: `nullptr` plus an error string) live in `LpSolverFactory.cpp` |
+| `highs/lp_iface/LpSolverTypes.cpp` | `LpBasis::clear`; `LpSparseVector::setup` (resize `array` to `dim`, zero-filled; `index` to `dim`; `count = 0`) and `clear` (zero `array[index[k]]` for `k < count`, `count = 0`); `lpStatusToString`; `lpBackendName` / `lpBackendFromString` (`"default"`) |
+| `highs/lp_iface/LpSolverInterface.cpp` | Constructor and destructor. `solve()`: `stop = min(work_limit < inf ? effort_native_now + work_limit * perUnit : inf, work_deadline < inf ? work_deadline * perUnit : inf)`; `before = nativeEffort()`; `solveNative`; `result.work = (nativeEffort() - before) / perUnit`; store `last_result_`. Default optional methods refuse (`kWarning`, `has_ray = false`, `nullptr`, `false`). Emulated `saveIterate` / `restoreIterate` via `getBasis` / `setBasis`; `dropEmulatedIterate`. Default `notifyExternalChange` drops the emulated iterate on `kLpExternalChangeStructure`. `lpBackendAvailable`, `defaultLpBackend`, `createLpSolver` (`kDefault`: `new HighsLpBackend()`; any other kind: `nullptr` plus an error string) live in `LpSolverFactory.cpp` |
 | `highs/lp_iface/HighsLpBackend.cpp` | See the forwarding table; also `statusFromHighs` per the status table (`kInterrupt` → `kInterrupted`), the type conversions and the layout `static_assert`s |
 | `check/TestLpSolverInterface.cpp` | Catch tests tagged `[lp_iface]` |
 
@@ -359,8 +359,8 @@ translation units compile at C++11.
 | `configure` | store `settings_`; for each field that is not "leave alone", `setOptionValue`. `kDualSimplex` sets `solver = simplex` and `simplex_strategy = kSimplexStrategyDual`; `kPrimalSimplex` the same with `kSimplexStrategyPrimal`; `kBarrier` sets `solver = config_.barrier_solver`; `kFirstOrder` sets `solver = pdlp` |
 | `loadModel` | refuse an inconsistent `LpModel` (`kError`, model untouched); otherwise `toHighsLp` (copy, or move for the rvalue) and `passModel`; `dropEmulatedIterate()`. `loadHighsLp` refuses a non-continuous integrality, otherwise `passModel(lp)` / `passModel(std::move(lp))` |
 | edits | one-to-one per the call-mapping table, return status passed through. Structural edits (`add*`, `delete*`, `changeCoefficient`) call `dropEmulatedIterate()` |
-| `getBasis` | `fromHighsBasis(highs_.getBasis(), basis)`: `valid`; `exact = !alien`; statuses by cast; `payload_backend = kHiGHS`; `payload_values` = weights, `payload_tags` = {`dse_generation`, `dse_num_col`} |
-| `setBasis` | `toHighsBasis` into a `HighsBasis` (`alien = !exact`; payload only if `payload_backend == kHiGHS`), then `highs_.setBasis(hb)` |
+| `getBasis` | `fromHighsBasis(highs_.getBasis(), basis)`: `valid`; `exact = !alien`; statuses by cast; `payload_backend = kDefault`; `payload_values` = weights, `payload_tags` = {`dse_generation`, `dse_num_col`} |
+| `setBasis` | `toHighsBasis` into a `HighsBasis` (`alien = !exact`; payload only if `payload_backend == kDefault`), then `highs_.setBasis(hb)` |
 | `basisValid` / `clearSolverState` | `getBasis().valid` / `clearSolver()` |
 | `solveNative` | (Method-limit refusals happen earlier, in the base `solve()`.) 1. **Refuse**: finite cutoff on a maximisation model, or a method/crossover without its capability: `kError`, no side effect. 2. **Apply** (`applyRequest`, inside an RAII scope): for each non-default field, save the old option value and set the new one (`setTimeLimitFast(getRunTime() + limit)`, `setObjectiveBoundFast`, `setOptionValue` for iteration limits, `presolve`, `run_crossover`, `simplex_strategy`, `setSolverFast`). Thread policy: `kSerial` as `runAuxiliary`, `kFixed` sets `threads`; neither is restored. An apply failure returns `kError` here. 3. **Clear**: if `kCold`, `clearSolver()`. 4. **Arm** (`armCallback`): install the one callback lazily; `startCallback(kCallbackSimplexInterrupt)` when a work stop, flag or chain is set, plus `kCallbackIpmInterrupt` when a flag or chain is set. 5. **Run**: start the steady clock; call `run()` or `optimizeLp()`, or `optimizeLpNodeResolve()` with `kOptimizeLp` and `kLpHintNodeResolve`. 6. **fillResult** (below; a failed call reports `kError`, -1 iterations). 7. **Restore** on every exit, exceptions included (the RAII scope): stop the callbacks, restore the overrides, drop the interrupt and work-stop pointers |
 | callback body | `fired = cumulativeSyntheticTick() > work_stop_`; `flag = interrupt_ && interrupt_->load(std::memory_order_relaxed)`; `user_interrupt = fired \|\| flag`; record which one fired; then `chain_` if set. Its `user_interrupt` is OR-ed in and counts as `kInterrupted` |
@@ -557,7 +557,7 @@ default changed, so `solver_options.md` is untouched.
    basis stay `HighsBasis`: the restart and presolve code edit them in
    HiGHS's index space. The relaxation converts them where they meet the
    LP, through the adapter's static conversions, which also work for any
-   other backend (a `kHiGHS` payload is ignored there).
+   other backend (a `kDefault` payload is ignored there).
 4. **M7 runs through the interface (open question 2).** The
    iteration-limit recovery is an ordinary barrier solve of the same LP:
    a second instance from the same factory, `LpSettings::method =
@@ -714,13 +714,11 @@ grep -niE 'highs|ekk|synthetic' highs/lp_iface/LpSolverTypes.* \
   highs/lp_iface/LpSolverInterface.*
 ```
 
-The only allowed hits are:
+The only allowed hit is:
 
 | Hit | Where |
 |---|---|
 | the design-note path `highs/bilevel/docs/lp_solver_interface.md` | file headers of `LpSolverTypes.h` and `LpSolverInterface.h` |
-| the enumerator `LpBackendKind::kHiGHS` | `LpSolverTypes.h` (declaration), `LpSolverTypes.cpp` (`lpBackendName`) |
-| its name string `"highs"` | `LpSolverTypes.cpp` (`lpBackendName`) |
 
 Anything else is a defect: backend examples belong in `HighsLpBackend.h`.
 

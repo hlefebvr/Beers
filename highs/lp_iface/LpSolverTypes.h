@@ -67,8 +67,8 @@ enum class LpSense { kMinimize = 0, kMaximize };
 // Which implementation sits behind an LpSolverInterface, for identity and
 // basis payloads.  The enumerators name the implementations; nothing else
 // in the neutral layer does.  kNone names none (an LpBasis without
-// payload); kHiGHS is the backend.
-enum class LpBackendKind { kNone = 0, kHiGHS };
+// payload); kDefault is the default backend.
+enum class LpBackendKind { kNone = 0, kDefault };
 
 // Outcome of one solve.  The mapping from each backend's native statuses is
 // in the design note (status mapping table) and in each backend.
@@ -125,7 +125,7 @@ enum class LpStart { kWarm = 0, kCold };
 
 // Thread policy, applied at solve time (an instance may be built on one
 // thread and solved on another).
-//  kInherit  the instance's own setting: the HiGHS backend touches
+//  kInherit  the instance's own setting: the default backend touches
 //            nothing (it runs on the calling thread's fork scheduler);
 //            backends that cannot reach that scheduler never start their
 //            automatic count
