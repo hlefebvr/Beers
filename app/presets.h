@@ -33,8 +33,9 @@ namespace highs::bilevel::app
     const char* description;
     /// -C value the preset implies ("" = leave the cut mode alone).
     const char* cut_mode;
-    /// --lp-backend value the preset implies ("" = leave the backend alone).
-    const char* lp_backend;
+    /// --lp-node-engine value the preset implies ("" = leave the engine
+    /// alone).
+    const char* lp_node_engine;
     std::vector<PresetKnob> knobs;
   };
 

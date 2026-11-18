@@ -26,9 +26,10 @@ namespace highs::bilevel::app
         // Complementarity intersection cuts off (measured faster than root
         // cuts in this setup: litbase-cnone-300 vs litbase-300).
         "none",
-        // Pristine upstream HiGHS for every interface LP, so the literature
-        // arm measures none of the fork's LP engine work either.
-        "highs-upstream",
+        // No node engine: every interface LP is solved by the in-tree
+        // HiGHS LP solver alone, so the literature arm measures none of the
+        // fork's pinlp engine work.
+        "none",
         {
           // Primal heuristics: root PADM and node PADM only.
           {"HBS_GREEDY",               "0"},

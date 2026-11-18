@@ -169,8 +169,8 @@ main(int argc, char** argv)
   int         parallel_tree_mode = -1;
   int         random_seed = 0;     // HiGHS random_seed for the KKT model (0 = default)
   // --preset <name>: a knob bundle from app/presets.cpp.  An explicit -C,
-  // --lp-backend (or --highs-option lp_backend=) or an already-set env knob
-  // beats the preset's value.
+  // --lp-node-engine (or --highs-option lp_node_engine=) or an already-set
+  // env knob beats the preset's value.
   std::string preset_name;
   bool        cut_mode_given = false;
   // --lp-backend <name>: LP backend of the LP interface ("" = default).
@@ -240,7 +240,7 @@ main(int argc, char** argv)
       "                            last; repeatable (measurement passthrough)\n"
       "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
       "      --preset <name>       named configuration (app/presets.cpp); an\n"
-      "                            explicit -C, --lp-backend or env knob\n"
+      "                            explicit -C, --lp-node-engine or env knob\n"
       "                            overrides it\n"
       "  -P, --padm <mode>         off | first | stationary | improve (default)\n"
       "  -Q, --padm-penalty <x>    0 = scale-aware default\n"
@@ -468,29 +468,19 @@ main(int argc, char** argv)
       std::vector<std::string> overridden = kept;
       if (cut_mode_given && preset->cut_mode[0] != '\0')
         overridden.insert(overridden.begin(), "-C");
-      if (preset->lp_backend[0] != '\0')
+      if (preset->lp_node_engine[0] != '\0')
         {
-          bool lp_backend_given = !lp_backend.empty();
+          // The preset's engine goes through the raw option list, the same
+          // route as --lp-node-engine; an explicit value (either flag or
+          // --highs-option lp_node_engine=) beats it.
+          bool engine_given = false;
           for (const auto& kv : highs_options)
-            if (kv.first == "lp_backend") lp_backend_given = true;
-          LpBackendKind kind;
-          if (lp_backend_given)
-            overridden.insert(overridden.begin(), "--lp-backend");
-          else if (!lpBackendFromString(preset->lp_backend, kind) ||
-                   !lpBackendAvailable(kind))
-            {
-              // Refused rather than run on another backend: a preset arm
-              // must measure what its name says.
-              std::cerr << "--preset " << preset_name << " runs on the "
-                        << preset->lp_backend << " LP backend, which is not "
-                        << "compiled into this build; rebuild with "
-                        << "-DLP_IFACE_UPSTREAM=ON or pass --lp-backend "
-                        << "highs to run it on the specialized backend\n"
-                        << usage_string << std::endl;
-              return kExitError;
-            }
+            if (kv.first == "lp_node_engine") engine_given = true;
+          if (engine_given)
+            overridden.insert(overridden.begin(), "--lp-node-engine");
           else
-            lp_backend = preset->lp_backend;
+            highs_options.emplace_back("lp_node_engine",
+                                       preset->lp_node_engine);
         }
       if (!overridden.empty())
         {

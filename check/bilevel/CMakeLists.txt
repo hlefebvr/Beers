@@ -234,35 +234,24 @@ if(BUILD_BILEVEL)
   # --preset literature (app/presets.cpp): the reference optimum, the banner
   # rows, and a root heuristics table holding PADM alone.  On this instance
   # the defaults also run DVS (root LP), PADM (alt) and CLNS, so the --forbid
-  # is not vacuous.  The preset runs on pristine upstream HiGHS
-  # (highs-upstream); a build without it refuses the bare preset, so there
-  # the cases pass --lp-backend highs and the banner names the override.
-  if(LP_IFACE_UPSTREAM)
-    set(_hbs_preset_lit --solver-arg=--preset --solver-arg=literature)
-    set(_hbs_preset_lit_banner "^  Preset +literature$")
-    set(_hbs_preset_lit_backend "^  LP backend +highs-upstream$")
-  else()
-    set(_hbs_preset_lit --solver-arg=--preset --solver-arg=literature
-                        --solver-arg=--lp-backend --solver-arg=highs)
-    set(_hbs_preset_lit_banner "^  Preset +literature [(]overridden: --lp-backend[)]$")
-    set(_hbs_preset_lit_backend "^  LP backend +highs$")
-    add_test(
-      NAME hbs_preset_literature_upstream_refused
-      COMMAND $<TARGET_FILE:highs-bilevel-bin>
-              -i "${HBS_INSTANCE_ROOT}/synthetic/synth_optimistic"
-              --preset literature
-    )
-    set_tests_properties(hbs_preset_literature_upstream_refused PROPERTIES
-      PASS_REGULAR_EXPRESSION "--preset literature runs on the highs-upstream LP backend, which is not compiled into this build")
-  endif()
+  # is not vacuous.  The preset runs the in-tree HiGHS LP solver with no node
+  # engine (lp_node_engine=none in the raw option rows).
   _hbs_test(hbs_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
             "_preset_literature"
-            ${_hbs_preset_lit}
-            --require "${_hbs_preset_lit_banner}"
-            --require "${_hbs_preset_lit_backend}"
+            --solver-arg=--preset --solver-arg=literature
+            --require "^  Preset +literature$"
+            --require "^  HiGHS option +lp_node_engine=none$"
             --require "^  Compl[.] cuts +off$"
             --require "^ +[*] PADM +-?[0-9]"
             --forbid  "^ +[*]? +(DVS|CLNS|Greedy|Round|PADM [(])")
+  # An explicit engine beats the preset's and the banner names the override.
+  _hbs_test(hbs_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
+            "_preset_literature_engine_override"
+            --solver-arg=--preset --solver-arg=literature
+            --solver-arg=--lp-node-engine --solver-arg=pinlp
+            --require "^  Preset +literature [(]overridden: --lp-node-engine[)]$"
+            --require "^  HiGHS option +lp_node_engine=pinlp$"
+            --forbid  "lp_node_engine=none")
   # --lp-backend (stage 5b).  In a CPLEX build (LP_IFACE_CPLEX=ON) these
   # cases run every LP-interface site on CPLEX: node LP, the MIP's and the
   # bilevel layer's auxiliary LPs.  They check the reference optimum, the
