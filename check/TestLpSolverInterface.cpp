@@ -598,29 +598,29 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   // A default basis carries no payload.
   LpBasis empty;
   REQUIRE(empty.payload_backend == LpBackendKind::kNone);
-  REQUIRE(std::string(lpBackendName(LpBackendKind::kHiGHS)) == "highs");
+  REQUIRE(std::string(lpBackendName(LpBackendKind::kDefault)) == "default");
   REQUIRE(std::string(lpBackendName(LpBackendKind::kPinlp)) == "pinlp");
 
   // The engine-less instance is the HiGHS adapter itself.
   std::unique_ptr<LpSolverInterface> plain = createLpSolver(LpNodeEngine::kNone);
   REQUIRE(plain != nullptr);
-  REQUIRE(plain->kind() == LpBackendKind::kHiGHS);
+  REQUIRE(plain->kind() == LpBackendKind::kDefault);
   REQUIRE(plain->standardSolver() == plain.get());
   // The engine composite reports its own kind over the adapter.
   std::unique_ptr<LpSolverInterface> composite =
       createLpSolver(LpNodeEngine::kPinlp);
   REQUIRE(composite != nullptr);
   REQUIRE(composite->kind() == LpBackendKind::kPinlp);
-  REQUIRE(composite->standardSolver()->kind() == LpBackendKind::kHiGHS);
+  REQUIRE(composite->standardSolver()->kind() == LpBackendKind::kDefault);
 
   std::unique_ptr<LpSolverInterface> highs =
       createLpSolver();
   REQUIRE(highs != nullptr);
   // The default wraps the adapter in the node-engine composite
   // (unless HBS_PIN_NODE_LP=0); its standard backend is the adapter.
-  REQUIRE((highs->kind() == LpBackendKind::kHiGHS ||
+  REQUIRE((highs->kind() == LpBackendKind::kDefault ||
            highs->kind() == LpBackendKind::kPinlp));
-  REQUIRE(highs->standardSolver()->kind() == LpBackendKind::kHiGHS);
+  REQUIRE(highs->standardSolver()->kind() == LpBackendKind::kDefault);
   // Backend-specific access goes through kind() and the concrete class.
   REQUIRE(HighsLpBackend::from(highs.get()) != nullptr);
   REQUIRE(HighsLpBackend::from(static_cast<LpSolverInterface*>(nullptr)) ==
@@ -2193,7 +2193,7 @@ void requireViewsMatchQueries(const LpSolverInterface& be) {
 }
 
 TEST_CASE("LpIfaceConformanceViews", "[lp_iface]") {
-  const LpBackendKind kinds[] = {LpBackendKind::kHiGHS};
+  const LpBackendKind kinds[] = {LpBackendKind::kDefault};
   for (LpBackendKind kind : kinds) {
     INFO("backend " << lpBackendName(kind));
     std::unique_ptr<LpSolverInterface> be = createLpSolver();
@@ -2876,7 +2876,7 @@ TEST_CASE("LpIfacePrimalStart", "[lp_iface]") {
 // kWarning no-op.
 TEST_CASE("LpIfaceConformancePrimalStart", "[lp_iface]") {
   ensureScheduler();
-  const LpBackendKind kinds[] = {LpBackendKind::kHiGHS};
+  const LpBackendKind kinds[] = {LpBackendKind::kDefault};
   for (LpBackendKind kind : kinds) {
     INFO("backend " << lpBackendName(kind));
     const LpModel model = toModel(ifaceAdlittle());
@@ -2915,7 +2915,7 @@ TEST_CASE("LpIfaceConformancePrimalStart", "[lp_iface]") {
 // (the bitwise cases above stay HiGHS-only).
 
 std::vector<LpBackendKind> conformanceBackends() {
-  return {LpBackendKind::kHiGHS};
+  return {LpBackendKind::kDefault};
 }
 
 std::unique_ptr<LpSolverInterface> conformanceSolver(LpBackendKind) {

@@ -25,7 +25,7 @@ std::unique_ptr<LpSolverInterface> createLpSolver() {
 }
 
 std::unique_ptr<LpSolverInterface> createLpSolver(LpNodeEngine engine) {
-  // pinlp over the HiGHS adapter (PinlpBackend), or the adapter alone.
+  // pinlp over the default backend (PinlpBackend), or the adapter alone.
   std::unique_ptr<LpSolverInterface> standard(new HighsLpBackend());
   if (engine != LpNodeEngine::kPinlp) return standard;
   return std::unique_ptr<LpSolverInterface>(

@@ -84,19 +84,19 @@ class HighsLpBackend : public LpSolverInterface {
   // composite), or nullptr if that is another backend (checks kind()).
   static HighsLpBackend* from(LpSolverInterface* solver) {
     if (solver != nullptr) solver = solver->standardSolver();
-    return solver != nullptr && solver->kind() == LpBackendKind::kHiGHS
+    return solver != nullptr && solver->kind() == LpBackendKind::kDefault
                ? static_cast<HighsLpBackend*>(solver)
                : nullptr;
   }
   static const HighsLpBackend* from(const LpSolverInterface* solver) {
     if (solver != nullptr) solver = solver->standardSolver();
-    return solver != nullptr && solver->kind() == LpBackendKind::kHiGHS
+    return solver != nullptr && solver->kind() == LpBackendKind::kDefault
                ? static_cast<const HighsLpBackend*>(solver)
                : nullptr;
   }
 
   // ---- LpSolverInterface ---------------------------------------------------
-  LpBackendKind kind() const override { return LpBackendKind::kHiGHS; }
+  LpBackendKind kind() const override { return LpBackendKind::kDefault; }
   uint32_t capabilities() const override;
   std::unique_ptr<LpSolverInterface> clone() const override;
   LpReturn configure(const LpSettings& settings) override;
