@@ -2563,7 +2563,12 @@ namespace highs::bilevel
         // when a point is found.  (docs/heuristics.md, "PADM (alt) warm
         // start")
         if (alt_seed)
-          r_.heur_.padm_problem_->restore_warm_state();
+          {
+            const bool installed =
+              r_.heur_.padm_problem_->restore_warm_state();
+            if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+              std::cerr << "[padm-alt-warm] installed=" << installed << "\n";
+          }
         else
           {
             r_.heur_.padm_problem_->drop_warm_state();

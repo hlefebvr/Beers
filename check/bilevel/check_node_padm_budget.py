@@ -47,7 +47,8 @@ refactorization loop; unclamped it ran to the -t deadline (12x its 15 s
 pool in work), clamped it spent the whole budget for no point.  At the
 default rate every root run must end within one block-solve step of its
 tick limit, the attempt without a point must stop on the stall far below
-it, and the alternate-seed run must find its point.  The clamp arm sets a
+it, and the alternate-seed run must start from the main run's warm-state
+record ([padm-alt-warm] installed=1) and find its point.  The clamp arm sets a
 policy rate so low that the budget is smaller than the first block solve
 (progress probe disarmed): the clamp must stop a run on its ticks, within
 one block-solve step.
@@ -271,6 +272,7 @@ def wall_mode():
 
 ROOT_RE = re.compile(r'^\[padm-root-dbg\] iters=(\d+) .*? exit=(.+?) limit=(\w+) '
                      r'ticks_used=(\S+) tick_limit=(\S+) clamp=(\S+)x ', re.M)
+ALT_WARM_RE = re.compile(r'^\[padm-alt-warm\] installed=(\d)$', re.M)
 ALT_ROW_RE = re.compile(r'^\s+\*?\s*PADM \(alt\)\s+(-?[0-9][0-9.e+-]*)\s', re.M)
 
 
@@ -301,6 +303,11 @@ def root_mode():
     for r in stalled:
         assert r['used'] < 0.2 * r['budget'], ('stall did not stop the run early', r)
     assert ALT_ROW_RE.search(log), ('alternate-seed PADM found no point', log)
+    # the alternate seed starts from the main run's record after its first
+    # ADM iteration, not from the main run's end state
+    warm = ALT_WARM_RE.findall(log)
+    assert warm == ['1'], ('PADM (alt) did not install the warm-state record',
+                           warm, log)
     print('root PADM within budget, stall stops early:', runs)
     # the progress probe (0.4 x the budget) would stop the first
     # alternation before the budget does: disarm it
