@@ -213,11 +213,11 @@ On supportcase19_0_100 the direct bound-aware pair encoding is 714,549 columns A
 
 The predicate is only called when HBS_LAMBDA_DERIVED is off, but NOT for the reason one might assume. consensus() memoizes a scan of model_, so calling it earlier looks like it would move the snapshot the fingerprint is taken from -- it does not: gated_network::detect() reads only PRIMAL column bounds (leader/node/gate columns), while derive_and_apply_lambda_bounds() writes only DUAL columns (first_dual_var_idx_ + r). The fingerprint is invariant to the derivation either way. The gate is kept because it is cheap and avoids perturbing a memoized scan for no benefit on the default path; consensus()'s real first site is enable_sd_exact_mode().
 
-## Slater cap headroom incident (from kkt_reformulation.h, compute_slater_dual_bounds; pipeline removed in R56)
+## Slater cap headroom incident (from kkt_reformulation.h, compute_slater_dual_bounds; pipeline removed 2026-10-25)
 
 An EXACTLY tight Slater cap can sit at a value the stationarity rows force. Observed on general20-20-20-20-20-5: dl_j = 1e5 forces lambda_r = 1e5 + mu >= cap, so propagation fixes pair duals at positive values and a latent B&B bug then prunes the optimum (spurious global Infeasible). Hence the small relative headroom (relax factor clamped >= 1 so a typo or atof parse failure cannot tighten below the certified value).
 
-## Slater aux-LP cost profile (from kkt_reformulation.h, compute_slater_dual_bounds; pipeline removed in R56)
+## Slater aux-LP cost profile (from kkt_reformulation.h, compute_slater_dual_bounds; pipeline removed 2026-10-25)
 
 - Building the aux HPR with the dual block attached made each alpha LP re-solve the large model: 17 s of 19 s on bmilplib_410_8. The (x, y)-projection of HPR + duals equals the plain HPR, so the dual block is omitted.
 - Dense objective flips made the alpha phase dominate: 12.6 s of 14.9 s on bmilplib_410_8 -- hence sparse flips.

@@ -784,9 +784,10 @@ if(BUILD_BILEVEL)
   # (check_policy_gates.py): the root dense-cut rule refuses cuts
   # (bmilplib_410_8), anchored long-row lookups equal full scans
   # (nexp-150-20-8-5_0_100, HBS_PROP_ROW_ANCHOR_SHADOW), the probe survivor
-  # skip skips (OR10x100-0.50_10.dat-50), and root PADM finds the optimum of
+  # skip skips (OR10x100-0.50_10.dat-50), a gated probe evaluation probes at
+  # most 256 candidates (h80x6320d_0_100), and root PADM finds the optimum of
   # nursesched-sprint02_0_100 on seed 0.
-  foreach(_mode IN ITEMS dense anchor survivor root-padm)
+  foreach(_mode IN ITEMS dense anchor survivor gated-cap root-padm)
     add_test(NAME "hbs_policy_gate_${_mode}"
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_policy_gates.py"
         ${_mode} "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
@@ -902,6 +903,12 @@ if(BUILD_BILEVEL)
   # rule, a recording rule asserting the engine's candidate contract (row
   # pairs, upper-side pairs, the pin flip), and abstaining / out-of-range
   # rules the engine's safety net must absorb.  Catch2, like check/'s suite.
+  # The lambda-probe gates' work unit (HighsDomain::getScanWork)
+  add_executable(hbs-test-scan-work TestScanWork.cpp)
+  target_link_libraries(hbs-test-scan-work PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-scan-work PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-scan-work PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME hbs_unit_scan_work COMMAND hbs-test-scan-work)
   add_executable(hbs-test-lambda-sparse TestLambdaCleanupSparse.cpp)
   target_link_libraries(hbs-test-lambda-sparse PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-lambda-sparse PRIVATE cxx_std_17)

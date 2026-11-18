@@ -2244,14 +2244,14 @@ namespace highs::bilevel
         // the futile work instead, so the cap no longer has to.
         //
         // The 5 s are effort seconds of the clock the cap was sized on.
-        // Since R136 the polish LP (presolve off) also books its PRICE /
-        // CHUZC / CHUZR scans, so the same solve books more work: honest /
-        // old = 1.086, the median over the 189 root polish runs of R137's
-        // root census (326 cells, p10 1.038, p90 1.150).  The cap keeps its
-        // allowance at that one measured ratio.  At 5 x 1 the scan term cut
-        // air04_0_100's polish 5 of 5 seeds (old work 4.66-4.98 of 5.0) and
-        // its root incumbent with it (docs/determinism.md, "Size effort
-        // budgets from deterministic quantities only").
+        // Since 2026-11-16 the polish LP (presolve off) also books its PRICE /
+        // CHUZC / CHUZR scans, so the same solve books more work:
+        // honest / old = 1.086, the median over the 189 root polish runs of
+        // the 2026-11-16 root census (326 cells, p10 1.038, p90 1.150).  The
+        // cap keeps its allowance at that one measured ratio.  At 5 x 1 the
+        // scan term cut air04_0_100's polish 5 of 5 seeds (old work 4.66-4.98
+        // of 5.0) and its root incumbent with it (docs/determinism.md, "Size
+        // effort budgets from deterministic quantities only").
         constexpr Real kPolishScanRatio = Real(1.086);
         Real cap = Real(5) * kPolishScanRatio;
         if (const char* s = std::getenv("HBS_ROUND_SECS"))
@@ -2552,7 +2552,7 @@ namespace highs::bilevel
           }
         // PADM (alt) runs on the same persistent instance, which carries both
         // blocks' bases.  Inheriting the main run's END state coupled the
-        // alternate seed to however the main run finished (R134: changing
+        // alternate seed to however the main run finished (changing
         // the main run's stall tail moved OR30x250-0.25_9's alt point on 3
         // of 5 seeds).  The main run records its state after its first ADM
         // iteration, and the alternate seed starts from that record: a fixed,
@@ -2563,7 +2563,12 @@ namespace highs::bilevel
         // when a point is found.  (docs/heuristics.md, "PADM (alt) warm
         // start")
         if (alt_seed)
-          r_.heur_.padm_problem_->restore_warm_state();
+          {
+            const bool installed =
+              r_.heur_.padm_problem_->restore_warm_state();
+            if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+              std::cerr << "[padm-alt-warm] installed=" << installed << "\n";
+          }
         else
           {
             r_.heur_.padm_problem_->drop_warm_state();

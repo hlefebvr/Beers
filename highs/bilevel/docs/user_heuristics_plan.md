@@ -172,7 +172,7 @@ New option `Options::builtin_root_heuristics(bool)`, default `true`; CLI `--no-b
 | CLNS (complementarity RINS) and the root λ-overlay | `highs/mip/HighsRootPrimal.cpp` |
 
 Untouched: vanilla HiGHS heuristics (RINS, RENS, ziRound, shifting, FJ, …), node PADM (own knob:
-`padm_node_freq(0)`), and user heuristics (node rounding, `HBS_ROUND_NODES`, was removed in R56).
+`padm_node_freq(0)`), and user heuristics (node rounding, `HBS_ROUND_NODES`, was removed 2026-10-25).
 
 Plumbing: CLNS and the overlay read the static `root_primal_config()` (env-only). The option
 must reach them without env mutation → a HiGHS option record (`mip_bilevel_root_heuristics`,
