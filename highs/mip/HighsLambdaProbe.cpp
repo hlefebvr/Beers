@@ -220,8 +220,12 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     worker.generation = probe.generation;
   }
 
-  // Incremental skip: this node is a child of the last node probed in full
-  // (same stack up to the node's start) and no pair dual column changed.
+  // Incremental skip: this node is a child of the last node whose probe
+  // pinned nothing (same stack up to the node's start) and no pair dual
+  // column changed.  That node's probe may have been a capped gated
+  // evaluation, which probed only kGatedCandCap of its candidates: it sets
+  // last_pos too, so the skip also follows a partial probe (a performance
+  // matter only; pins are sound either way).
   const auto& stack = localdom.getDomainChangeStack();
   if (worker.last_pos == node_pos && node_pos > 0 &&
       node_pos <= (HighsInt)stack.size()) {

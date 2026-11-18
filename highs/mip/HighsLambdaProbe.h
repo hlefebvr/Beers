@@ -77,8 +77,9 @@ struct HighsLambdaProbe {
 // HighsSearch::evaluateNode).
 struct HighsLambdaProbeWorker {
   int64_t generation = -1;
-  // stack size and last stack entry when the last complete probe ended;
-  // last_pos = -1 when it pinned (the node is re-evaluated and re-probed)
+  // stack size and last stack entry when the last probe ended without a
+  // pin, a capped gated one included; last_pos = -1 when it pinned (the
+  // node is re-evaluated and re-probed)
   HighsInt last_pos = -1;
   HighsDomainChange last_chg;
   int64_t evals = 0;
