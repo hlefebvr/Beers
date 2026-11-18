@@ -331,6 +331,9 @@ class HighsDomain {
   static constexpr uint8_t kDomchgSuperseded = 1;
   static constexpr uint8_t kDomchgBranchChain = 2;
   std::vector<uint8_t> domchgflags_;
+  // The smallest stack length since the last takeStackFloor (never copied):
+  // the entries below it are the ones present then.
+  HighsInt stackFloor_ = 0;
   void pushDomchgFlags(HighsInt prevPos, bool branching) {
     uint8_t flags = branching ? kDomchgBranchChain : 0;
     if (prevPos != -1) {
@@ -410,6 +413,16 @@ class HighsDomain {
     return c.boundtype == HighsBoundType::kLower ? lowerPosRef(c)
                                                  : upperPosRef(c);
   }
+
+ public:
+  // The stack position of the change's side's current bound (-1: global).
+  HighsInt currentPosition(const HighsDomainChange& c) const {
+    if (c.boundtype == HighsBoundType::kLower)
+      return c.isRow ? rowLowerPos_[c.column] : colLowerPos_[c.column];
+    return c.isRow ? rowUpperPos_[c.column] : colUpperPos_[c.column];
+  }
+
+ private:
   // True if any row-active branching change is on the domain-change stack.
   // Row literals cannot be represented in the column-literal conflict
   // machinery, so conflict analysis is skipped when one is present.
@@ -694,6 +707,8 @@ class HighsDomain {
   }
 
   HighsDomain& operator=(const HighsDomain& other) {
+    // a copied stack is a new one for the floor (takeStackFloor)
+    stackFloor_ = 0;
     changedcolsflags_ = other.changedcolsflags_;
     changedcols_ = other.changedcols_;
     changedrowsflags_ = other.changedrowsflags_;
@@ -956,6 +971,21 @@ class HighsDomain {
 
   const std::vector<std::pair<double, HighsInt>>& getPreviousBounds() const {
     return prevboundval_;
+  }
+
+  // whether stack entry pos or an earlier change of its side on the stack
+  // is a branching (getReducedDomainChangeStack's branching positions)
+  bool onBranchChain(HighsInt pos) const {
+    return domchgflags_[pos] & kDomchgBranchChain;
+  }
+  // The smallest stack length since the previous call (0 the first time
+  // and after the stack was replaced or copied): the stack below it is
+  // unchanged since then.  Restarts the count at the current length.
+  HighsInt takeStackFloor() {
+    const HighsInt size = domchgstack_.size();
+    const HighsInt floor = std::min(stackFloor_, size);
+    stackFloor_ = size;
+    return floor;
   }
 
   const std::vector<HighsDomainChange>& getDomainChangeStack() const {
