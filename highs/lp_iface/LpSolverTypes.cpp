@@ -120,8 +120,6 @@ const char* lpBackendName(LpBackendKind kind) {
       return "highs";
     case LpBackendKind::kCplex:
       return "cplex";
-    case LpBackendKind::kHiGHSUpstream:
-      return "highs-upstream";
     case LpBackendKind::kPinlp:
       return "pinlp";
   }
@@ -147,10 +145,6 @@ bool lpNodeEngineFromString(const std::string& name, LpNodeEngine& engine) {
 bool lpBackendFromString(const std::string& name, LpBackendKind& kind) {
   if (name == "highs") {
     kind = LpBackendKind::kHiGHS;
-    return true;
-  }
-  if (name == "highs-upstream") {
-    kind = LpBackendKind::kHiGHSUpstream;
     return true;
   }
   if (name == "cplex") {

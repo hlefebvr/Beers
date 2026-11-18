@@ -1254,13 +1254,13 @@ TEST_CASE("compl-branching-point-fallback", "[compl_branching]") {
 
 TEST_CASE("compl-branching-point-selected-backend", "[compl_branching]") {
   // The face LP runs on the MIP's selected LP backend: there is no other
-  // route, so on pristine upstream HiGHS (or CPLEX) the strategy still
+  // route, so on CPLEX too the strategy still
   // proposes points, and the solve keeps its optimum.
   registerTestStrategies();
   const ComplModel m = buildFaceModel(3);
   const double expected = enumerateOptimum(m);
   const double tol = 1e-6 * (1.0 + std::fabs(expected));
-  for (const char* backend : {"highs", "highs-upstream", "cplex"}) {
+  for (const char* backend : {"highs", "cplex"}) {
     LpBackendKind kind;
     REQUIRE(lpBackendFromString(backend, kind));
     if (!lpBackendAvailable(kind)) continue;

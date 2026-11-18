@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""R142 stage 3: the in-tree (untuned) HiGHS and pristine 1.15.1 run the same
+"""The in-tree (untuned) HiGHS and pristine 1.15.1 run the same
 LP solve sequence (check/LpSequenceDriver.cpp, raw Highs, identical calls) and
 must print identical lines: status, objective to 17 digits, simplex
 iterations, basis and primal/dual value hashes.  Functional only."""

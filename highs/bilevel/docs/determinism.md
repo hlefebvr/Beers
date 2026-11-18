@@ -19,11 +19,10 @@ callbacks must themselves be deterministic and cooperate with the supplied
 budget/deadline services; arbitrary wall-dependent user code is outside this
 contract.
 
-The specialized backend keeps its existing HEkk work units; CPLEX keeps its
-existing deterministic-time conversion. Pristine upstream uses the explicitly
-uncalibrated public-API proxy described in [upstream_highs_backend.md](upstream_highs_backend.md).
+The HiGHS backend keeps its existing HEkk work units; CPLEX keeps its
+existing deterministic-time conversion.
 `HBS_TICKS_PER_SEC` remains the policy conversion from a nominal budget to work
-units; its historical calibration does not apply to the new upstream proxy.
+units.
 
 Nominal budgets are independent of measured preparation time. Preparation
 reduces only the global hard wall allowance. Greedy, rounding, root/node pools,
@@ -178,7 +177,7 @@ A wall-calibrated engine model (R36, `HBS_PIN_TICKS_MODEL`) and a separate gate 
 written against the raw `Highs` polish of the bilevel branch (PR #31).  In
 this tree the polish is an auxiliary LP behind the solver-neutral
 `LpSolverInterface`, so they now apply through the interface on every
-backend (`highs`, `highs-upstream`, `cplex`):
+backend (`highs`, `cplex`):
 
 - every `LpSolveRequest` limit is relative to that solve (the HiGHS backends
   offset `time_limit` by the instance's run clock and restore it), so the

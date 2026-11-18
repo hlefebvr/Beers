@@ -178,8 +178,6 @@ started from the engine's basis as on every decline, disagreeing on 4
 (0.009 %), and a cold native solve on 87 (0.19 %); all are infeasible in
 exact arithmetic and tolP-loosened feasible.
 
-The pristine `highs-upstream` sources are untouched by either gate.
-
 ## 4. Open items
 
 - **Probe policy location** (item 7): the probe checkpoint policy, the

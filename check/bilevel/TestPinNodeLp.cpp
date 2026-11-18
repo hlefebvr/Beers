@@ -1148,13 +1148,16 @@ void neutralRoutes() {
   check(native.saveIterateForHints(probe) == LpReturn::kWarning && !native.hintedIterateSaved(),
         "routes: native backend saves no hinted checkpoint");
   native.leaveHintedRoute();  // no-op
-  if (lpBackendAvailable(LpBackendKind::kHiGHSUpstream)) {
-    std::unique_ptr<LpSolverInterface> up = createLpSolver(LpBackendKind::kHiGHSUpstream);
-    check(up != nullptr && up->loadModel(smallModel()) != LpReturn::kError, "routes: upstream load");
-    check(up->solve(request, res) != LpReturn::kError && res.route == LpSolveRoute::kStandard,
-          "routes: upstream is standard");
-    check(up->saveIterateForHints(probe) == LpReturn::kWarning && !up->hintedIterateSaved(),
-          "routes: upstream has no hinted route");
+  {
+    // the backend without the engine composite routes nothing
+    std::unique_ptr<LpSolverInterface> plain =
+        createLpSolver(LpBackendKind::kHiGHS, LpNodeEngine::kNone);
+    check(plain != nullptr && plain->loadModel(smallModel()) != LpReturn::kError,
+          "routes: engine-less backend load");
+    check(plain->solve(request, res) != LpReturn::kError && res.route == LpSolveRoute::kStandard,
+          "routes: engine-less backend is standard");
+    check(plain->saveIterateForHints(probe) == LpReturn::kWarning && !plain->hintedIterateSaved(),
+          "routes: engine-less backend has no hinted route");
   }
 }
 

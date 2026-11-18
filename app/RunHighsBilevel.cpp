@@ -74,7 +74,7 @@ enum HighsBilevelLongOpt : int {
   kOptCheckFollowerUnboundedness = 1007,
   kOptFollowerUnboundednessTimeLimit = 1008,
   kOptNoCheckFollowerUnboundedness = 1009,
-  kOptLpBackend    = 1010,  // --lp-backend <highs|highs-upstream|cplex>
+  kOptLpBackend    = 1010,  // --lp-backend <highs|cplex>
   kOptLpNodeEngine = 1012,  // --lp-node-engine <pinlp|none>
   kOptMemoryLimit  = 1011   // --memory-limit <GB>
 };
@@ -229,8 +229,7 @@ main(int argc, char** argv)
       "      --parallel-tree       force parallel tree on (default at -j >= 2)\n"
       "      --serial-tree         force the tree SERIAL even at -j >= 2\n"
       "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
-      "      --lp-backend <name>   highs (specialized default) | highs-upstream\n"
-      "                            (LP_IFACE_UPSTREAM) | cplex (CPLEX builds only):\n"
+      "      --lp-backend <name>   highs (default) | cplex (CPLEX builds only):\n"
       "                            backend of the node LP and auxiliary LPs\n"
       "      --lp-node-engine <e>  pinlp | none: the node engine over the LP\n"
       "                            backend's node, probe, cleanup and face LPs\n"
@@ -349,8 +348,6 @@ main(int argc, char** argv)
               {
                 std::cerr << "Invalid --lp-backend '" << optarg
                           << "': expected highs"
-                          << (lpBackendAvailable(LpBackendKind::kHiGHSUpstream)
-                                  ? " or highs-upstream" : "")
                           << (lpBackendAvailable(LpBackendKind::kCplex)
                                   ? " or cplex" : " (cplex is not compiled "
                                                   "into this build)")

@@ -1455,8 +1455,7 @@ class HighsOptions : public HighsOptionsStruct {
     record_string = new OptionRecordString(
         kLpBackendString,
         "LP backend of the solver-neutral LP interface: \"highs\" or "
-        "\"cplex\" (CPLEX builds only), or \"highs-upstream\" "
-        "(LP_IFACE_UPSTREAM builds only)",
+        "\"cplex\" (CPLEX builds only)",
         /*advanced=*/false, &lp_backend, "highs");
     records.push_back(record_string);
 

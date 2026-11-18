@@ -71,7 +71,7 @@ enum class LpSense { kMinimize = 0, kMaximize };
 // node-engine composite (PinlpBackend) over a standard backend: a kind for
 // identity and basis payloads, not a selectable backend (lpBackendFromString
 // does not accept it, createLpSolver does not build it).
-enum class LpBackendKind { kNone = 0, kHiGHS, kCplex, kHiGHSUpstream, kPinlp };
+enum class LpBackendKind { kNone = 0, kHiGHS, kCplex, kPinlp };
 
 // Outcome of one solve.  The mapping from each backend's native statuses is
 // in the design note (status mapping table) and in each backend.
@@ -131,8 +131,7 @@ enum class LpStart { kWarm = 0, kCold };
 //  kInherit  the instance's own setting: the tuned HiGHS backend touches
 //            nothing (it runs on the calling thread's fork scheduler);
 //            backends that cannot reach that scheduler never start their
-//            automatic count: CPLEX runs one thread, highs-upstream the
-//            pristine scheduler already on the thread, else one thread
+//            automatic count: CPLEX runs one thread
 //  kSerial   one thread, on the calling thread
 //  kFixed    LpSettings::num_threads threads
 enum class LpThreads { kInherit = 0, kSerial, kFixed };

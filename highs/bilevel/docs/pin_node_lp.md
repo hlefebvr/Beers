@@ -74,9 +74,9 @@ Rules of the layering:
   charge with `addExternalEffort()`, and hears of the standard backend's
   own set-up changes and raw hand-outs through the delegate-owner hook
   (lp_solver_interface.md, composition surface). The factory builds it
-  over the tuned adapter where `lp_node_engine` resolves to `pinlp` (the
-  default over `lp_backend=highs`; `HBS_PIN_NODE_LP=0` is the study alias of
-  `none`); `highs-upstream` and `cplex` are built alone, as before.
+  over the HiGHS adapter where `lp_node_engine` resolves to `pinlp` (the
+  default over `lp_backend=highs`; `HBS_PIN_NODE_LP=0` is an alias of
+  `none`); `cplex` is built alone.
 - The standard backend needs the engine for nothing; the engine needs the
   standard backend for its bootstrap (a standard optimum seeds it), its
   fallback and the queries it does not serve.
@@ -142,7 +142,7 @@ engine answers.
   repository's rule: unset gives the default, `0` / `off` / `false` / `no`
   is off, any other value on.
 - The probe-route rules read the selected backend first
-  (`lpBackendFromOptions`): on `highs-upstream` or `cplex` the route and its
+  (`lpBackendFromOptions`): on `cplex` the route and its
   mechanics are off without any environment setting.
 - Integer-branching trees, sub-MIP trees, strong branching, heuristic dives
   and the main MIP's root re-solves stay native. Their routes were measured

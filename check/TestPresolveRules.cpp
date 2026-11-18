@@ -170,8 +170,6 @@ TEST_CASE("complementarity-doubleton-retains-integer",
   lp.a_matrix_.value_ = {1, 1, 1, 1, 1, 1, 2, 3, 4};
 
   std::vector<std::string> backends = {"highs"};
-  if (lpBackendAvailable(LpBackendKind::kHiGHSUpstream))
-    backends.push_back("highs-upstream");
   for (const std::string& backend : backends) {
     for (const std::string& presolve : {"off", "on"}) {
       INFO("backend=" << backend << ", presolve=" << presolve);

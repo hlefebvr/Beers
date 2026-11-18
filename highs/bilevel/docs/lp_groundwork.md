@@ -13,9 +13,10 @@ for a model carrying no complementarity pairs.
 Since the LP interface (`lp_solver_interface.md`), all of this lives behind
 the default `highs` LP backend. The node-LP reoptimization stack recorded in
 the `node_lp_*.md` notes (exact cutoff pricing, reconstruction, persistence,
-dual row PRICE, position maps, trace capture) is part of that backend too:
-`highs-upstream` executes pristine HiGHS without it and `cplex` has its own
-engine. See [the feature table](lp_solver_interface.md#tuned-backend-node-lp-features).
+dual row PRICE, position maps, trace capture) was part of that backend and
+is gone: the in-tree LP solver is pristine HiGHS 1.15.1 plus work counters,
+two correctness fixes and the bilevel/MIP functionality
+([untuned_lp_side.md](untuned_lp_side.md)).
 
 ---
 
