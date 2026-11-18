@@ -596,30 +596,22 @@ double HighsLpRelaxation::slackUpper(HighsInt row,
   return kHighsInf;
 }
 
-// The HiGHS simplex tuning every relaxation instance gets (and the SD root
+// The MIP's simplex options every relaxation instance gets (and the SD root
 // aggregate's plain probe); see the header.  The settings that have a
 // neutral meaning (log output, seed, feasibility tolerances) are not written
 // here: they reach every backend through LpSettings (relaxationSettings).
 void HighsLpRelaxation::applyRelaxationTuning(HighsLpBackend& lpsolver,
                                               const HighsOptions& mo) {
-  // (temporary A/B experiment) node LPs pay an O(nnz) scale/unscale
-  // round-trip on every solve; presolved MIP matrices are usually
-  // well-scaled already.
-  if (std::getenv("HIGHS_MIP_LP_NO_SCALING"))
-    lpsolver.setHighsOptionValue("simplex_scale_strategy", HighsInt{0});
-  // Forward the simplex tuning options to the node LP solver: they are
-  // set on the MIP-level Highs instance, which otherwise only passes
-  // logging, seed and tolerances through.
+  // Forward the simplex options to the node LP solver: they are set on the
+  // MIP-level Highs instance, which otherwise only passes logging, seed and
+  // tolerances through.
   lpsolver.setHighsOptionValue("simplex_dual_edge_weight_strategy",
                                mo.simplex_dual_edge_weight_strategy);
   lpsolver.setHighsOptionValue("dual_simplex_cost_perturbation_multiplier",
                                mo.dual_simplex_cost_perturbation_multiplier);
   lpsolver.setHighsOptionValue("simplex_price_strategy", mo.simplex_price_strategy);
   lpsolver.setHighsOptionValue("simplex_update_limit", mo.simplex_update_limit);
-  // Do NOT let the MIP-level scale strategy clobber the HIGHS_MIP_LP_NO_SCALING
-  // override applied above; only forward it when no-scaling wasn't requested.
-  if (!std::getenv("HIGHS_MIP_LP_NO_SCALING"))
-    lpsolver.setHighsOptionValue("simplex_scale_strategy", mo.simplex_scale_strategy);
+  lpsolver.setHighsOptionValue("simplex_scale_strategy", mo.simplex_scale_strategy);
 }
 
 LpSettings HighsLpRelaxation::relaxationSettings(const HighsOptions& mo) {

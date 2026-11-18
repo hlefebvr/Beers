@@ -34,7 +34,12 @@ option the two tests are not registered.
 - `HighsLpBackend` uses `optimizeLp()` for every `kOptimizeLp` request and
   `setOptionValue` for options; `HighsBasis` carries no payload, so
   `fromHighsBasis` returns none and `toHighsBasis` drops any.
-- There are no simplex tuning options or environment knobs. The removed
+- There are no simplex tuning options or environment knobs: `highs/simplex`,
+  `highs/lp_data`, `highs/util` and `highs/lp_iface` read no environment
+  variable, and the node LP's HiGHS-only set-up writes only pristine HiGHS
+  options (`HighsLpRelaxation::applyRelaxationTuning` forwards five of the
+  MIP's; the feasibility pump zeroes
+  `primal_simplex_bound_perturbation_multiplier`). The removed
   ones with a measured verdict are listed in
   [solver_options.md, Removed options](solver_options.md#removed-options).
   `HBS_NODE_PROFILE` prints MIP-side lines only. Two compile flags of the
