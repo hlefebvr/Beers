@@ -1046,7 +1046,7 @@ void HighsLpBackend::armCallback(const LpSolveRequest& request,
                HighsCallbackInput* data_in, void* user_data) {
           const bool fired =
               callback_type == kCallbackSimplexInterrupt &&
-              self->highs_.cumulativeSyntheticTick() > self->work_stop_;
+              self->nativeEffort() > self->work_stop_;
           const bool flag =
               self->interrupt_ != nullptr &&
               self->interrupt_->load(std::memory_order_relaxed);
