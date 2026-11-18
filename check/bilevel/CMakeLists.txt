@@ -410,7 +410,7 @@ if(BUILD_BILEVEL)
             --require "Empty-D rows +1$"
             --require "Dominated bnds +2 ")
   _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_preset_literature"
-            ${_hbs_preset_lit})
+            --solver-arg=--preset --solver-arg=literature)
   _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_llbcoff")
   _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_alloff"
             --solver-arg=-p --solver-arg=off)
