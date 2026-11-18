@@ -20,7 +20,6 @@
 
 #include "mip/HighsAuxiliarySolve.h"
 #include "simplex/SimplexConst.h"
-#include "util/HighsNodeLpTrace.h"
 
 // ---- Layout compatibility of the neutral types ------------------------------
 static_assert(sizeof(LpBasisStatus) == sizeof(HighsBasisStatus),
@@ -270,12 +269,10 @@ void HighsLpBackend::fromHighsBasis(const HighsBasis& from, LpBasis& to) {
   to.row_status.resize(from.row_status.size());
   for (size_t i = 0; i < from.row_status.size(); i++)
     to.row_status[i] = static_cast<LpBasisStatus>(from.row_status[i]);
-  // HiGHS payload layout: payload_values = HighsBasis's scattered dual
-  // edge weights, payload_tags = {dse_generation, dse_num_col}.
-  to.payload_backend = LpBackendKind::kHiGHS;
-  to.payload_values = from.scattered_dual_edge_weight;
-  to.payload_tags[0] = from.dse_generation;
-  to.payload_tags[1] = from.dse_num_col;
+  // The untuned HighsBasis carries no payload (no DSE carry).
+  to.payload_backend = LpBackendKind::kNone;
+  to.payload_values.clear();
+  to.payload_tags[0] = to.payload_tags[1] = -1;
 }
 
 void HighsLpBackend::toHighsBasis(const LpBasis& from, HighsBasis& to) {
@@ -290,15 +287,7 @@ void HighsLpBackend::toHighsBasis(const LpBasis& from, HighsBasis& to) {
   to.row_status.resize(from.row_status.size());
   for (size_t i = 0; i < from.row_status.size(); i++)
     to.row_status[i] = static_cast<HighsBasisStatus>(from.row_status[i]);
-  if (from.payload_backend == LpBackendKind::kHiGHS) {
-    to.scattered_dual_edge_weight = from.payload_values;
-    to.dse_generation = static_cast<HighsInt>(from.payload_tags[0]);
-    to.dse_num_col = static_cast<HighsInt>(from.payload_tags[1]);
-  } else {
-    to.scattered_dual_edge_weight.clear();
-    to.dse_generation = -1;
-    to.dse_num_col = -1;
-  }
+  // The untuned HighsBasis has no payload slots: any payload is dropped.
 }
 
 // ---- Lifecycle ------------------------------------------------------------------
@@ -928,13 +917,16 @@ LpReturn HighsLpBackend::applyRequest(const LpSolveRequest& request,
     saved.time_limit = options.time_limit;
     saved.time_limit_set = true;
     // Never negative: IPX and HiPO read a negative limit as "none".
-    highs_.setTimeLimitFast(
-        std::max(highs_.getRunTime() + request.time_limit, 0.0));
+    status = worseStatus(
+        status,
+        highs_.setOptionValue(
+            "time_limit", std::max(highs_.getRunTime() + request.time_limit, 0.0)));
   }
   if (request.objective_cutoff < kLpInf) {
     saved.objective_bound = options.objective_bound;
     saved.objective_bound_set = true;
-    highs_.setObjectiveBoundFast(request.objective_cutoff);
+    status = worseStatus(status, highs_.setOptionValue(
+                                     "objective_bound", request.objective_cutoff));
   }
   if (request.iteration_limit < kLpCountInf) {
     saved.simplex_iteration_limit = options.simplex_iteration_limit;
@@ -973,7 +965,7 @@ LpReturn HighsLpBackend::applyRequest(const LpSolveRequest& request,
         break;
       case LpMethod::kDualSimplex:
       case LpMethod::kPrimalSimplex: {
-        highs_.setSolverFast(kSimplexString);
+        status = worseStatus(status, highs_.setOptionValue("solver", kSimplexString));
         const HighsInt strategy = request.method == LpMethod::kDualSimplex
                                       ? kSimplexStrategyDual
                                       : kSimplexStrategyPrimal;
@@ -989,10 +981,11 @@ LpReturn HighsLpBackend::applyRequest(const LpSolveRequest& request,
         break;
       }
       case LpMethod::kBarrier:
-        highs_.setSolverFast(config_.barrier_solver);
+        status = worseStatus(status,
+                             highs_.setOptionValue("solver", config_.barrier_solver));
         break;
       case LpMethod::kFirstOrder:
-        highs_.setSolverFast(kPdlpString);
+        status = worseStatus(status, highs_.setOptionValue("solver", kPdlpString));
         break;
     }
   }
@@ -1018,9 +1011,10 @@ LpReturn HighsLpBackend::applyRequest(const LpSolveRequest& request,
 }
 
 void HighsLpBackend::restoreRequest(const SavedOptions& saved) {
-  if (saved.time_limit_set) highs_.setTimeLimitFast(saved.time_limit);
+  if (saved.time_limit_set)
+    highs_.setOptionValue("time_limit", saved.time_limit);
   if (saved.objective_bound_set)
-    highs_.setObjectiveBoundFast(saved.objective_bound);
+    highs_.setOptionValue("objective_bound", saved.objective_bound);
   if (saved.simplex_iteration_limit_set)
     highs_.setOptionValue("simplex_iteration_limit",
                           saved.simplex_iteration_limit);
@@ -1031,7 +1025,7 @@ void HighsLpBackend::restoreRequest(const SavedOptions& saved) {
     highs_.setOptionValue("run_crossover", saved.run_crossover);
   if (saved.simplex_strategy_set)
     highs_.setOptionValue("simplex_strategy", saved.simplex_strategy);
-  if (saved.solver_set) highs_.setSolverFast(saved.solver);
+  if (saved.solver_set) highs_.setOptionValue("solver", saved.solver);
 }
 
 void HighsLpBackend::armCallback(const LpSolveRequest& request,
@@ -1211,32 +1205,9 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
 
   const std::chrono::steady_clock::time_point start =
       std::chrono::steady_clock::now();
-  // The fast lane skips calledOptimizeModel's crossed-bound check
-  // (infeasibleBoundsOk); with any crossing the full path answers it.
-  const bool node_resolve = config_.entry != HighsLpEntry::kRun &&
-                            (request.hints & kLpHintNodeResolve) &&
-                            num_crossed_ == 0;
-  auto native_call = [&]() {
-    if (config_.entry == HighsLpEntry::kRun) return highs_.run();
-    return node_resolve ? highs_.optimizeLpNodeResolve()
-                        : highs_.optimizeLp();
-  };
-  HighsStatus call_status;
-  if (!node_lp_trace_) {
-    call_status = native_call();
-  } else {
-    // HBS_NODE_LP_TRACE: record the native call with this request's
-    // options already applied (they are what a replay must reproduce).
-    const bool capture =
-        node_lp_trace_->begin(highs_, node_lp_trace_tree_, node_resolve);
-    {
-      HighsNodeLpTimingScope timing(capture ? &node_lp_trace_->timing()
-                                            : nullptr);
-      HighsNodeLpTimer timer(&HighsNodeLpTiming::solve_wall);
-      call_status = native_call();
-    }
-    if (capture) node_lp_trace_->end(highs_, call_status);
-  }
+  const HighsStatus call_status = config_.entry == HighsLpEntry::kRun
+                                      ? highs_.run()
+                                      : highs_.optimizeLp();
   const double seconds = std::chrono::duration<double>(
                              std::chrono::steady_clock::now() - start)
                              .count();
@@ -1502,21 +1473,6 @@ HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
 HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
                                                 const char* value) {
   return setHighsOptionValue(name, std::string(value));
-}
-
-void HighsLpBackend::sampleNodeResolveIterations(HighsInt iterations) {
-  if (freeze_guard_latched_ || highs_.frozenRandvecLatchedOff()) return;
-  freeze_guard_sum_ -= freeze_guard_iters_[freeze_guard_pos_];
-  freeze_guard_iters_[freeze_guard_pos_] = iterations;
-  freeze_guard_sum_ += iterations;
-  freeze_guard_pos_ = (freeze_guard_pos_ + 1) % kFreezeGuardWindow;
-  if (freeze_guard_count_ < kFreezeGuardWindow) ++freeze_guard_count_;
-  if (freeze_guard_count_ >= kFreezeGuardMinSamples &&
-      freeze_guard_sum_ >
-          static_cast<int64_t>(kFreezeGuardIterMean) * freeze_guard_count_) {
-    freeze_guard_latched_ = true;
-    highs_.disableFrozenRandvec();
-  }
 }
 
 bool HighsLpBackend::barrierSolverAvailable(const std::string& solver) {

@@ -472,33 +472,6 @@ void HFactor::ftranCall(HVector& vector, const double expected_density,
   factor_timer.stop(FactorFtran, factor_timer_clock_pointer);
 }
 
-bool HFactor::ftranDseCall(
-    HVector& vector, const double expected_density,
-    HighsTimerClock* factor_timer_clock_pointer) const {
-#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
-    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
-  ftranCall(vector, expected_density, factor_timer_clock_pointer);
-  return false;
-#else
-  // Unknown-index input already bypasses reIndex in the ordinary caller.
-  if (update_method != kUpdateMethodFt || vector.count < 0) {
-    ftranCall(vector, expected_density, factor_timer_clock_pointer);
-    return false;
-  }
-  FactorTimer factor_timer;
-  factor_timer.start(FactorFtran, factor_timer_clock_pointer);
-  ftranL(vector, expected_density, factor_timer_clock_pointer);
-  const bool exact_indices = ftranUInternal<true>(
-      vector, expected_density, factor_timer_clock_pointer);
-  // reIndex does nothing at <=10% density. Preserve that original behavior,
-  // including its count, and only claim a hit for an actual avoided scan.
-  const bool skipped_scan = exact_indices && vector.count > vector.size * 0.1;
-  if (!skipped_scan) vector.reIndex();
-  factor_timer.stop(FactorFtran, factor_timer_clock_pointer);
-  return skipped_scan;
-#endif
-}
-
 void HFactor::ftranCall(std::vector<double>& vector,
                         HighsTimerClock* factor_timer_clock_pointer) {
   FactorTimer factor_timer;
@@ -1669,16 +1642,7 @@ void HFactor::btranL(HVector& rhs, const double expected_density,
 
 void HFactor::ftranU(HVector& rhs, const double expected_density,
                      HighsTimerClock* factor_timer_clock_pointer) const {
-  ftranUInternal<false>(rhs, expected_density, factor_timer_clock_pointer);
-}
-
-template <bool AllowUnorderedDseIndices>
-bool HFactor::ftranUInternal(
-    HVector& rhs, const double expected_density,
-    HighsTimerClock* factor_timer_clock_pointer) const {
   assert(rhs.count >= 0);
-  assert(!AllowUnorderedDseIndices || update_method == kUpdateMethodFt);
-  bool exact_indices = false;
   FactorTimer factor_timer;
   factor_timer.start(FactorFtranUpper, factor_timer_clock_pointer);
   // The update part
@@ -1726,7 +1690,6 @@ bool HFactor::ftranUInternal(
     const double* u_value = this->u_value.data();
     // Local accumulation of RHS count
     HighsInt rhs_count = 0;
-    bool zero_after_division = false;
     // Transform
     HighsInt u_pivot_count = u_pivot_index.size();
     for (HighsInt i_logic = u_pivot_count - 1; i_logic >= 0; i_logic--) {
@@ -1737,12 +1700,6 @@ bool HFactor::ftranUInternal(
       double pivot_multiplier = rhs_array[pivotRow];
       if (fabs(pivot_multiplier) > kHighsTiny) {
         pivot_multiplier /= u_pivot_value[i_logic];
-        // Each active pivot row is finalized once by the full U scan. Its
-        // existing index set is exact unless division produced a zero;
-        // reIndex would remove that entry. The ordinary specialization
-        // compiles out this check entirely. Do not change value arithmetic.
-        if (AllowUnorderedDseIndices)
-          zero_after_division |= pivot_multiplier == 0.0;
         rhs_index[rhs_count++] = pivotRow;
         rhs_array[pivotRow] = pivot_multiplier;
         const HighsInt start = u_start[i_logic];
@@ -1757,7 +1714,6 @@ bool HFactor::ftranUInternal(
     }
     // Save the count
     rhs.count = rhs_count;
-    if (AllowUnorderedDseIndices) exact_indices = !zero_after_division;
     rhs.synthetic_tick +=
         rhs_synthetic_tick * 15 + (u_pivot_count - num_row) * 10;
     factor_timer.stop(use_clock, factor_timer_clock_pointer);
@@ -1799,7 +1755,6 @@ bool HFactor::ftranUInternal(
     factor_timer.stop(FactorFtranUpperPF, factor_timer_clock_pointer);
   }
   factor_timer.stop(FactorFtranUpper, factor_timer_clock_pointer);
-  return exact_indices;
 }
 
 void HFactor::btranU(HVector& rhs, const double expected_density,

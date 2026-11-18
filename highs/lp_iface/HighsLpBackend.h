@@ -39,13 +39,11 @@
 #include "lp_iface/LpSolverInterface.h"
 #include "util/HVector.h"
 
-class HighsNodeLpTrace;
 
 // Which Highs entry point solve() calls.
 //  kRun         Highs::run(), what the auxiliary LPs use (hgs_optimize, the
 //               lambda-cleanup LP, the SD root probe and EF)
-//  kOptimizeLp  Highs::optimizeLp(), the MIP layer's minimal LP solve; with
-//               kLpHintNodeResolve, Highs::optimizeLpNodeResolve()
+//  kOptimizeLp  Highs::optimizeLp(), the MIP layer's minimal LP solve
 enum class HighsLpEntry { kRun = 0, kOptimizeLp };
 
 struct HighsLpBackendConfig {
@@ -290,34 +288,6 @@ class HighsLpBackend : public LpSolverInterface {
   // interrupt points are active during every solve.  The root-LP race's
   // HiGHS lanes chain their IPM-phase clock here.
   void setCallbackChain(HighsCallbackFunctionType chain, void* chain_data);
-  // Adaptive frozen-randvec guard (docs/node_lp_fast_lanes.md).  Freezing
-  // the simplex tie-break vectors across warm node re-solves saves the
-  // per-call regeneration but is not bit-identical; on some instances the
-  // frozen sequence makes warm node re-solves degenerate (iteration count
-  // up ~100x).  The owner reports the simplex iteration count of every warm
-  // node re-solve here (a performance-only latch); once a window of samples
-  // shows a high mean, freezing is latched OFF for the rest of this
-  // instance's life (== the safe regenerate-every-call baseline).  A false
-  // trip only costs regeneration; a missed blow-up costs ~13x, so the trip
-  // is deliberately biased aggressive.  Samples are ignored while freezing
-  // is already off on this solver: they would measure regenerated, not
-  // frozen, vectors.  A clone starts with a fresh guard.
-  void sampleNodeResolveIterations(HighsInt iterations);
-  // HBS_NODE_LP_TRACE (docs/node_lp_trace.md): while `trace` is set, every
-  // solve records its native Highs call -- the model, basis and per-solve
-  // options in place just before it, the outcome and the HEkk timing scopes
-  // -- into `trace`, as a tree record if `tree`.  The owner arms it around
-  // the solves it wants recorded and disarms it with nullptr; the backend
-  // does not own the trace.  A tuned-backend diagnostic: no other backend
-  // has it.
-  void setNodeLpTrace(HighsNodeLpTrace* trace, bool tree) {
-    node_lp_trace_ = trace;
-    node_lp_trace_tree_ = tree;
-  }
-  void disableFrozenRandvec() { highs_.disableFrozenRandvec(); }
-  bool frozenRandvecLatchedOff() const {
-    return highs_.frozenRandvecLatchedOff();
-  }
   // Load a HighsLp directly (no LpModel copy), for owners that already hold
   // one.  Refuses a non-continuous integrality_ (kError, model untouched).
   // Annotation channels (bilevel_, ...) are forwarded unchanged.
@@ -460,24 +430,9 @@ class HighsLpBackend : public LpSolverInterface {
   bool work_stop_fired_ = false;
   bool interrupt_fired_ = false;
 
-  // Columns and rows with lower > upper.  While nonzero, a
-  // kLpHintNodeResolve solve takes optimizeLp instead of the fast lane,
-  // which skips the crossed-bound check (contract: crossed bounds).
+  // Columns and rows with lower > upper (contract: crossed bounds).
   HighsInt num_crossed_ = 0;
 
-  // setNodeLpTrace: the armed capture, if any.
-  HighsNodeLpTrace* node_lp_trace_ = nullptr;
-  bool node_lp_trace_tree_ = false;
-
-  // Frozen-randvec guard state (sampleNodeResolveIterations).
-  static const HighsInt kFreezeGuardWindow = 32;
-  static const HighsInt kFreezeGuardMinSamples = 16;
-  static const HighsInt kFreezeGuardIterMean = 24;
-  bool freeze_guard_latched_ = false;
-  HighsInt freeze_guard_iters_[kFreezeGuardWindow] = {0};
-  HighsInt freeze_guard_pos_ = 0;
-  HighsInt freeze_guard_count_ = 0;
-  int64_t freeze_guard_sum_ = 0;
 
   // setBasis's HighsBasis (every field toHighsBasis writes is overwritten).
   HighsBasis basis_scratch_;

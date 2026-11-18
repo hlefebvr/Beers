@@ -72,11 +72,6 @@ class HSimplexNla {
   void ftranInScaledSpace(
       HVector& rhs, const double expected_density,
       HighsTimerClock* factor_timer_clock_pointer = NULL) const;
-  // DSE-only variant: indices need not be sorted, but retain exact membership.
-  // Returns true only when the final full-array index scan was avoided.
-  bool ftranDseInScaledSpace(
-      HVector& rhs, const double expected_density,
-      HighsTimerClock* factor_timer_clock_pointer = NULL) const;
   void update(HVector* aq, HVector* ep, HighsInt* iRow, HighsInt* hint);
 
   void putInvert();

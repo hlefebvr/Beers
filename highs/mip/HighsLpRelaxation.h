@@ -21,7 +21,6 @@
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsMipSolver.h"
 
-class HighsNodeLpTrace;
 class HighsDomain;
 class HighsLpBackend;
 struct HighsCutSet;
@@ -151,11 +150,9 @@ class HighsLpRelaxation {
   // itself and replaces the warm basis wholesale; "no valid bound" is the
   // correct probe semantics for a limit-out.
   bool allow_recovery_resolve_ = true;
-  std::unique_ptr<HighsNodeLpTrace> node_lp_trace_;
-  bool node_lp_trace_attempted_ = false;
   bool tree_lp_trace_context_ = false;
-  // lpsolver->solve, recorded by HBS_NODE_LP_TRACE when a trace is open
-  // (HighsLpBackend::setNodeLpTrace arms it for this one call).
+  // lpsolver->solve (the node-LP trace that could record it was a
+  // tuned-HiGHS instrument, removed on the untuned arm).
   LpReturn solveTraced(const LpSolveRequest& request, LpSolveResult& result);
 
   bool node_resolve_active_ = false;  // true only inside resolveLp's run() call

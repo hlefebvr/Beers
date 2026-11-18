@@ -59,3 +59,12 @@ target_include_directories(hbs_upstream_control PRIVATE
 target_link_libraries(hbs_upstream_control PRIVATE highs)
 set_target_properties(hbs_upstream_control PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${PLUGIN_OUTPUT}")
+# The LP sequence driver of check/LpSequenceDriver.cpp against
+# pristine upstream (compared with the in-tree build by
+# check/bilevel/check_untuned_agreement.py).
+add_executable(hbs_upstream_sequence_driver "${FORK_SOURCE}/check/LpSequenceDriver.cpp")
+target_include_directories(hbs_upstream_sequence_driver PRIVATE
+  "${UPSTREAM_SOURCE}/highs" "${CMAKE_CURRENT_BINARY_DIR}/upstream")
+target_link_libraries(hbs_upstream_sequence_driver PRIVATE highs)
+set_target_properties(hbs_upstream_sequence_driver PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${PLUGIN_OUTPUT}")

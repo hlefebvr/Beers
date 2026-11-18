@@ -1474,14 +1474,6 @@ class Highs {
   HighsStatus calledOptimizeModel();
   // Used in MIP solver as minimal LP solve
   HighsStatus optimizeLp();
-  // Shared precondition check for the node-LP fast lanes below: warm,
-  // unscaled re-solve from a resident simplex basis.
-  bool nodeLpResolveApplicable() const;
-  // Resident node-LP fast lane (bilevel MIP): warm, unscaled re-solve from a
-  // resident simplex basis, skipping calledOptimizeModel's per-call preamble.
-  // Falls back to calledOptimizeModel() whenever any precondition is unmet,
-  // so it is always safe to call.  (rationale: docs/node_lp_fast_lanes.md)
-  HighsStatus optimizeLpNodeResolve();
 
   // Cumulative deterministic simplex work (see HEkk::cumulative_synthetic_tick_).
   // A machine-independent stand-in for elapsed solve time.
@@ -1513,21 +1505,6 @@ class Highs {
   }
   // Adaptive frozen-randvec guard: latch off frozen tie-break reuse on this
   // instance's resident simplex solver (see HighsLpRelaxation::run).
-  void disableFrozenRandvec() { ekk_instance_.disableFrozenRandvec(); }
-  // Same-state objective-bound skip counter of the simplex instance
-  // (lifetime; tests and diagnostics).
-  HighsInt objectiveBoundSameStateSkips() const {
-    return ekk_instance_.objbound_samestate_skips_;
-  }
-  bool frozenRandvecLatchedOff() const {
-    return ekk_instance_.frozenRandvecLatchedOff();
-  }
-  // Opt-in diagnostics only: distinguish external basis installs and solver /
-  // iterate resets from pivots or bound-status normalization.
-  void enableNodeLpTraceTracking() { node_lp_trace_tracking_ = true; }
-  uint64_t nodeLpTraceBasisRevision() const { return node_lp_trace_basis_revision_; }
-  uint64_t nodeLpTraceResetRevision() const { return node_lp_trace_reset_revision_; }
-
   void reportSimplexStats(FILE* file) const {
     ekk_instance_.reportSimplexStats(file);
   }
@@ -1545,22 +1522,6 @@ class Highs {
    * solver
    */
   HighsStatus getIterate();
-
-  /**
-   * @brief Hot-loop setters for options set on every MIP LP re-solve
-   * (setOptionValue does a linear name scan over all option records --
-   * measurable against re-solves of a handful of pivots). Values are
-   * assigned directly; callers must pass legal values (time limit
-   * clamped nonnegative here; solver must be a legal solver string).
-   * Advanced methods: for HighsLpRelaxation::run.
-   */
-  void setTimeLimitFast(const double time_limit) {
-    options_.time_limit = std::max(time_limit, 0.0);
-  }
-  void setSolverFast(const std::string& solver) { options_.solver = solver; }
-  void setObjectiveBoundFast(const double objective_bound) {
-    options_.objective_bound = objective_bound;
-  }
 
   /**
    * @brief Get the dual edge weights (steepest/devex) in the order of
@@ -1780,9 +1741,6 @@ class Highs {
 
   // End of deprecated methods
  private:
-  bool node_lp_trace_tracking_ = false;
-  uint64_t node_lp_trace_basis_revision_ = 0;
-  uint64_t node_lp_trace_reset_revision_ = 0;
   HighsSolution solution_;
   HighsBasis basis_;
   ICrashInfo icrash_info_;
@@ -1826,14 +1784,6 @@ class Highs {
   HighsInt debug_optimize_call_num_ = 0;
 
   bool written_log_header_ = false;
-
-  // Caches the large-matrix-value guard in optimizeModel(): the
-  // O(nnz) scan only depends on the constraint matrix values and the
-  // threshold, so it is redundant on re-solves where only bounds or
-  // costs changed (the dominant case for B&B node LPs).  Holds the
-  // threshold the matrix passed against; negative means unchecked.
-  // Reset by every interface method that modifies matrix values.
-  double checked_matrix_large_value_ = -1;
 
   void reportModelStats() const;
 

@@ -126,10 +126,16 @@ def subsolves(log):
 
 
 def clamp_step(s):
-    # One iteration's work (the solve's mean), its whole INVERT work and a
-    # rebuild's scans: the full PRICE of computeDual (every entry and
-    # column) and computePrimal, twice for the rebuild after the interrupt.
-    return (s['build'] + (s['update'] + SCAN_WEIGHT * s['scan']) / s['it']
+    # One iteration's work, its whole INVERT work and a rebuild's scans: the
+    # full PRICE of computeDual (every entry and column) and computePrimal,
+    # twice for the rebuild after the interrupt.  The iteration is the
+    # larger of the solve's mean and the largest step the interrupt
+    # callback saw: the untuned simplex's per-iteration work is lumpier
+    # than the tuned kernels', so the last step before the
+    # interrupt can exceed the mean.
+    step = (s['update'] + SCAN_WEIGHT * s['scan']) / s['it']
+    step = max(step, s.get('cb_max_step', 0.0))
+    return (s['build'] + step
             + SCAN_WEIGHT * 2 * (s['nz'] + s['m'] + s['n']))
 
 

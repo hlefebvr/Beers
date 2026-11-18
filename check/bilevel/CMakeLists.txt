@@ -21,13 +21,6 @@ if(BUILD_BILEVEL)
   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
 
-  # Native dual-simplex rules (HEkk proof noise, HEkkDual same-state skip).
-  add_executable(hbs-test-ekk-gates TestEkkGates.cpp)
-  target_link_libraries(hbs-test-ekk-gates PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-ekk-gates PRIVATE cxx_std_17)
-  target_compile_definitions(hbs-test-ekk-gates PRIVATE
-    HBS_E226_MPS="${PROJECT_SOURCE_DIR}/check/instances/e226.mps")
-  add_test(NAME hbs_unit_ekk_gates COMMAND hbs-test-ekk-gates)
   add_executable(hbs-test-recovery-budget TestRecoveryBudget.cpp)
   target_link_libraries(hbs-test-recovery-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-recovery-budget PRIVATE cxx_std_17)
@@ -847,13 +840,12 @@ if(BUILD_BILEVEL)
       root "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
 
   # Default search policies fire where they were measured to fire
-  # (check_policy_gates.py): the "auto" face selector turns on once
-  # (OR10x100-0.50_10.dat-50), the root dense-cut rule refuses cuts
+  # (check_policy_gates.py): the root dense-cut rule refuses cuts
   # (bmilplib_410_8), anchored long-row lookups equal full scans
   # (nexp-150-20-8-5_0_100, HBS_PROP_ROW_ANCHOR_SHADOW), the probe survivor
   # skip skips (OR10x100-0.50_10.dat-50), and root PADM finds the optimum of
   # nursesched-sprint02_0_100 on seed 0.
-  foreach(_mode IN ITEMS face dense anchor survivor root-padm)
+  foreach(_mode IN ITEMS dense anchor survivor root-padm)
     add_test(NAME "hbs_policy_gate_${_mode}"
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_policy_gates.py"
         ${_mode} "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
@@ -969,17 +961,6 @@ if(BUILD_BILEVEL)
   # rule, a recording rule asserting the engine's candidate contract (row
   # pairs, upper-side pairs, the pin flip), and abstaining / out-of-range
   # rules the engine's safety net must absorb.  Catch2, like check/'s suite.
-  add_executable(hbs-test-node-lp-trace TestNodeLpTrace.cpp)
-  target_link_libraries(hbs-test-node-lp-trace PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_include_directories(hbs-test-node-lp-trace PRIVATE "${PROJECT_SOURCE_DIR}/extern/catch")
-  target_compile_features(hbs-test-node-lp-trace PRIVATE cxx_std_17)
-  set_target_properties(hbs-test-node-lp-trace PROPERTIES UNITY_BUILD OFF)
-  add_test(NAME hbs_unit_node_lp_trace COMMAND hbs-test-node-lp-trace)
-  add_test(NAME hbs_node_lp_trace_integration
-    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_lp_trace.py"
-      "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
-      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
-  set_tests_properties(hbs_node_lp_trace_integration PROPERTIES TIMEOUT 240)
   add_executable(hbs-test-lambda-sparse TestLambdaCleanupSparse.cpp)
   target_link_libraries(hbs-test-lambda-sparse PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-lambda-sparse PRIVATE cxx_std_17)
@@ -997,42 +978,19 @@ if(BUILD_BILEVEL)
       "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10" --parallel)
   set_tests_properties(hbs_lambda_sparse_identity hbs_lambda_sparse_parallel
     PROPERTIES TIMEOUT 240)
-  # Backend coverage: the trace is a tuned-`highs` feature and must refuse
-  # elsewhere; the sparse cleanup route is neutral and must keep each
+  # Backend coverage: the sparse cleanup route is neutral and must keep each
   # backend's own ON/OFF identity.
   foreach(_backend IN LISTS _budget_backends)
     if(NOT _backend STREQUAL "highs")
-      add_test(NAME "hbs_node_lp_trace_refusal_${_backend}"
-        COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_lp_trace.py"
-          "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
-          "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10" "${_backend}")
       add_test(NAME "hbs_lambda_sparse_identity_${_backend}"
         COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_sparse.py"
           "$<TARGET_FILE:highs-bilevel-bin>"
           "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
           --backend "${_backend}")
-      set_tests_properties("hbs_node_lp_trace_refusal_${_backend}"
-        "hbs_lambda_sparse_identity_${_backend}" PROPERTIES TIMEOUT 240)
+      set_tests_properties("hbs_lambda_sparse_identity_${_backend}"
+        PROPERTIES TIMEOUT 240)
     endif()
   endforeach()
-  # Warm re-solve persistence reuses: they fire, the persistence check passes
-  # (and fails under corruption) with a stable replay digest, and a full
-  # solve keeps the optimum.
-  add_test(NAME hbs_ekk_persist_integration
-    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_ekk_persist.py"
-      "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
-      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
-      "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4")
-  set_tests_properties(hbs_ekk_persist_integration PROPERTIES TIMEOUT 600)
-  # A captured solve replays with zero mismatches and the row-wise position
-  # update counts or positions; the [highs_lp_solver] unit cases (run by
-  # unit_tests_all) compare positioned updates with a scanning oracle.
-  add_test(NAME hbs_ekk_ar_position_integration
-    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_ar_position.py"
-      "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
-      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
-  set_tests_properties(hbs_ekk_ar_position_integration PROPERTIES TIMEOUT 600)
-
   # The probe-propagation speedups (row range pre-test and its relative
   # clause, two-sided row scan, fused capacity threshold, lambda-probe
   # dual-first scan) keep full solves bit-identical,

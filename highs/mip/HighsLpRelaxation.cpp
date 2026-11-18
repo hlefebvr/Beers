@@ -6,7 +6,6 @@
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsLpRelaxation.h"
-#include "util/HighsNodeLpTrace.h"
 
 #include <algorithm>
 #include <atomic>
@@ -615,22 +614,6 @@ void HighsLpRelaxation::applyRelaxationTuning(HighsLpBackend& lpsolver,
                                mo.simplex_dual_edge_weight_strategy);
   lpsolver.setHighsOptionValue("dual_simplex_cost_perturbation_multiplier",
                                mo.dual_simplex_cost_perturbation_multiplier);
-  // The node LP is the warm, same-dimension re-solve pattern the frozen
-  // random-vector reuse was measured on, so enable it HERE rather than
-  // globally: on a plain Highs object the option stays off and the simplex
-  // reproduces upstream exactly (see HEkk::initialiseSimplexLpRandomVectors).
-  lpsolver.setHighsOptionValue("simplex_freeze_random_vectors", true);
-  // Same argument for carrying the FTRAN/BTRAN/PRICE density estimates across
-  // re-solves: the node LP is the ~20-iteration warm re-solve where a
-  // zero-start running average never converges, so it never reaches the dense
-  // kernels on a dense LP.  Enabled HERE, not globally, so a plain Highs
-  // object re-initialises per solve exactly as upstream does
-  // (see HEkk::initialiseControl).
-  lpsolver.setHighsOptionValue("simplex_carry_densities", true);
-  // The node LP is the only re-installer of a stored basis (backtracks,
-  // firstrootbasis), so it is the only place the carried DSE weights are ever
-  // read back -- and the only place worth paying the scatter for.
-  lpsolver.setHighsOptionValue("simplex_carry_dse_weights", true);
   lpsolver.setHighsOptionValue("simplex_price_strategy", mo.simplex_price_strategy);
   lpsolver.setHighsOptionValue("simplex_update_limit", mo.simplex_update_limit);
   // Do NOT let the MIP-level scale strategy clobber the HIGHS_MIP_LP_NO_SCALING
@@ -747,29 +730,6 @@ void HighsLpRelaxation::loadModel() {
   HighsLpBackend::loadHighsLpInto(*lpsolver, std::move(lpmodel));
   colLbBuffer.resize(num_col);
   colUbBuffer.resize(num_col);
-  // Only the resident main relaxation owns the stream. The vector's fill
-  // constructor and heuristic/probe copies must never create trace files.
-  if (!node_lp_trace_attempted_ && !mipsolver.submip && mipsolver.mipdata_ &&
-      &mipsolver.mipdata_->getLp() == this) {
-    node_lp_trace_attempted_ = true;
-    const char* trace_path = std::getenv("HBS_NODE_LP_TRACE");
-    if (trace_path && *trace_path) {
-      // Capture records HEkk state, counters and timing scopes: a feature of
-      // the tuned HiGHS backend only.  Other backends refuse it loudly.
-      if (!HighsLpBackend::from(lpsolver.get())) {
-        highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kWarning,
-                     "[node-lp-trace] disabled: requires the highs LP backend "
-                     "(selected: %s)\n",
-                     lpBackendName(lpsolver->kind()));
-      } else if (mipsolver.options_mip_->threads != 1 ||
-          mipsolver.options_mip_->parallel == kHighsOnString) {
-        highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kWarning,
-                     "[node-lp-trace] disabled: requires threads=1 and parallel off\n");
-      } else {
-        node_lp_trace_.reset(new HighsNodeLpTrace(trace_path, *mipsolver.model_));
-      }
-    }
-  }
 }
 
 void HighsLpRelaxation::resetToGlobalDomain(const HighsDomain& globaldom) {
@@ -1952,18 +1912,6 @@ HighsLpRelaxation::~HighsLpRelaxation() = default;
 
 LpReturn HighsLpRelaxation::solveTraced(const LpSolveRequest& request,
                                         LpSolveResult& result) {
-  // The disabled path does no allocation, scans, clocks or environment reads.
-  if (!node_lp_trace_) return lpsolver->solve(request, result);
-  // A trace exists only on the tuned HiGHS backend (loadModel); the backend
-  // records the native call it makes, with its per-solve options in place.
-  HighsLpBackend* backend = HighsLpBackend::from(lpsolver.get());
-  assert(backend);
-  node_lp_trace_->setTreeModel(*mipsolver.model_);
-  struct ArmScope {
-    HighsLpBackend* backend;
-    ~ArmScope() { backend->setNodeLpTrace(nullptr, false); }
-  } arm{backend};
-  backend->setNodeLpTrace(node_lp_trace_.get(), tree_lp_trace_context_);
   return lpsolver->solve(request, result);
 }
 
@@ -2131,13 +2079,6 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     root_work_credit_iters_ = 0;
     numlpiters += itercount;
 
-    // Adaptive frozen-randvec guard (HighsLpBackend): it watches the warm
-    // node re-solve itercounts and latches freezing OFF once they blow up.
-    // A performance-only latch of the HiGHS backend.
-    // (rationale + knobs: docs/node_lp_fast_lanes.md)
-    if (node_resolve_active_)
-      if (HighsLpBackend* backend = HighsLpBackend::from(lpsolver.get()))
-        backend->sampleNodeResolveIterations(itercount);
   }
 
   if (callstatus == LpReturn::kError) {

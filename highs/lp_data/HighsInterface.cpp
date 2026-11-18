@@ -403,8 +403,6 @@ HighsStatus Highs::addColsInterface(
     const double* ext_col_lower, const double* ext_col_upper,
     HighsInt ext_num_new_nz, const HighsInt* ext_a_start,
     const HighsInt* ext_a_index, const double* ext_a_value) {
-  checked_matrix_large_value_ = -1;
-  model_.lp_.scale_space_value_cache_valid_ = false;
   HighsStatus return_status = HighsStatus::kOk;
   HighsOptions& options = options_;
   if (ext_num_new_col < 0) return HighsStatus::kError;
@@ -538,8 +536,6 @@ HighsStatus Highs::addRowsInterface(HighsInt ext_num_new_row,
                                     const HighsInt* ext_ar_start,
                                     const HighsInt* ext_ar_index,
                                     const double* ext_ar_value) {
-  checked_matrix_large_value_ = -1;
-  model_.lp_.scale_space_value_cache_valid_ = false;
   // addRows is fundamentally different from addCols, since the new
   // matrix data are held row-wise, so we have to insert data into the
   // column-wise matrix of the LP.
@@ -862,8 +858,6 @@ static void deleteBilevelAnnotations(HighsLp& lp,
 }
 
 void Highs::deleteColsInterface(HighsIndexCollection& index_collection) {
-  checked_matrix_large_value_ = -1;
-  model_.lp_.scale_space_value_cache_valid_ = false;
   HighsLp& lp = model_.lp_;
   HighsBasis& basis = basis_;
   lp.ensureColwise();
@@ -931,8 +925,6 @@ void Highs::deleteColsInterface(HighsIndexCollection& index_collection) {
 }
 
 void Highs::deleteRowsInterface(HighsIndexCollection& index_collection) {
-  checked_matrix_large_value_ = -1;
-  model_.lp_.scale_space_value_cache_valid_ = false;
   HighsLp& lp = model_.lp_;
   HighsBasis& basis = basis_;
   lp.ensureColwise();
@@ -1235,8 +1227,6 @@ HighsStatus Highs::changeRowBoundsInterface(
 void Highs::changeCoefficientInterface(const HighsInt ext_row,
                                        const HighsInt ext_col,
                                        const double ext_new_value) {
-  checked_matrix_large_value_ = -1;
-  model_.lp_.scale_space_value_cache_valid_ = false;
   HighsLp& lp = model_.lp_;
   // Ensure that the LP is column-wise
   lp.ensureColwise();
@@ -1264,18 +1254,12 @@ void Highs::changeCoefficientInterface(const HighsInt ext_row,
     this->basis_.alien = true;
   }
 
-  // Determine any implications for simplex data.  kChangedCoefficient, not
-  // kNewRows: the two are handled identically downstream, but only kNewRows
-  // is exempt from bumping the matrix generation, and that exemption is an
-  // APPEND argument (appended rows leave every existing basic variable's dual
-  // steepest-edge weight unchanged).  Changing an entry of B invalidates them.
-  ekk_instance_.updateStatus(LpAction::kChangedCoefficient);
+  // Determine any implications for simplex data
+  ekk_instance_.updateStatus(LpAction::kNewRows);
 }
 
 HighsStatus Highs::scaleColInterface(const HighsInt col,
                                      const double scale_value) {
-  checked_matrix_large_value_ = -1;
-  model_.lp_.scale_space_value_cache_valid_ = false;
   HighsStatus return_status = HighsStatus::kOk;
   HighsLp& lp = model_.lp_;
   HighsBasis& basis = basis_;
@@ -1321,8 +1305,6 @@ HighsStatus Highs::scaleColInterface(const HighsInt col,
 
 HighsStatus Highs::scaleRowInterface(const HighsInt row,
                                      const double scale_value) {
-  checked_matrix_large_value_ = -1;
-  model_.lp_.scale_space_value_cache_valid_ = false;
   HighsStatus return_status = HighsStatus::kOk;
   HighsLp& lp = model_.lp_;
   HighsBasis& basis = basis_;

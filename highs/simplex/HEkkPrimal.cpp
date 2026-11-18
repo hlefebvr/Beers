@@ -1810,8 +1810,6 @@ void HEkkPrimal::updateDual() {
 }
 
 void HEkkPrimal::phase1ComputeDual() {
-  // workDual_ diverges from the computeDual snapshot here
-  ekk_instance_.fresh_dual_basic_index_.clear();
   HighsSimplexInfo& info = ekk_instance_.info_;
   const vector<int8_t>& nonbasicFlag = ekk_instance_.basis_.nonbasicFlag_;
 
@@ -1867,8 +1865,6 @@ void HEkkPrimal::phase1ComputeDual() {
 }
 
 void HEkkPrimal::phase1UpdatePrimal() {
-  // workDual_ diverges from the computeDual snapshot here
-  ekk_instance_.fresh_dual_basic_index_.clear();
   analysis->simplexTimerStart(UpdatePrimalClock);
   HighsSimplexInfo& info = ekk_instance_.info_;
   col_basic_feasibility_change.clear();
@@ -2165,8 +2161,6 @@ bool HEkkPrimal::correctPrimal(const bool initialise) {
 }
 
 void HEkkPrimal::basicFeasibilityChangeUpdateDual() {
-  // workDual_ diverges from the computeDual snapshot here
-  ekk_instance_.fresh_dual_basic_index_.clear();
   analysis->simplexTimerStart(UpdateDualBasicFeasibilityChangeClock);
   HighsSimplexInfo& info = ekk_instance_.info_;
   // For basic logicals, the change in the basic cost will be a
