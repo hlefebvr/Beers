@@ -150,8 +150,7 @@ engine answers.
 - Two prototype engines (a dense tableau and a LAPACK-anchored revised
   simplex) were measured slower than this engine and removed (solver_options'
   Removed options).
-- `kLpHintNodeResolve` keeps its native fast-lane meaning.
-  `kLpHintNoQualityMeasures` lets a lane skip its O(n + m) infeasibility
+- `kLpHintNoQualityMeasures` lets a lane skip its O(n + m) infeasibility
   measures (bitwise).
 
 **Engine versus search policy.** Relative to `feat/bilevel-landing` the

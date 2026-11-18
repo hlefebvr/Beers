@@ -495,8 +495,8 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
                                                     bool trace) {
   LpSolveRequest request = makeRequest(method);
   request.hints = hints;
-  // The native warm fast lane also serves roots, probes and auxiliaries.
-  // Independent node engines need the narrower actual pure-pair tree route.
+  // Only solves of the actual pure-pair tree carry the node engine's tree
+  // hint; roots, probes and auxiliary solves do not.
   const bool pair_model = mipsolver.mipdata_->integral_cols.empty() &&
                           mipsolver.mipdata_->numComplementarityPairs() > 0;
   if (tree_lp_trace_context_ && !side_thread_mode_ && pair_model)

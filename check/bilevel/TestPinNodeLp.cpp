@@ -67,7 +67,7 @@ void setup(PinlpBackend& b, const LpModel& model, bool enabled) {
 LpSolveResult solve(PinlpBackend& b, bool hint=true) {
   LpSolveRequest r; r.method=LpMethod::kDualSimplex;
   r.presolve=LpToggle::kOff;
-  if (hint) r.hints=kLpHintNodeResolve|kLpHintBilevelPairTree;
+  if (hint) r.hints=kLpHintBilevelPairTree;
   LpSolveResult result;
   check(b.solve(r,result)!=LpReturn::kError,"solve call");
   return result;
@@ -174,7 +174,7 @@ void scenarios() {
     kernel.changeCoefficient(0,0,1.1); reference.changeCoefficient(0,0,1.1);
     compare(kernel,reference,"structural edit invalidates tableau");
     compare(kernel,reference,"reseed after structural edit");
-    LpSolveRequest limited; limited.hints=kLpHintNodeResolve|kLpHintBilevelPairTree;
+    LpSolveRequest limited; limited.hints=kLpHintBilevelPairTree;
     limited.method=LpMethod::kDualSimplex; limited.work_limit=0;
     LpSolveResult limited_result;
     const auto accepted=kernel.pinNodeStats().accepted;
@@ -185,7 +185,7 @@ void scenarios() {
     check(kernel.pinNodeStats().accepted==accepted,"finite iteration bypasses kernel");
     // Invalid bootstrap factors must be refused rather than published.
     kernel.setHighsOptionValue("time_limit",0.0);
-    LpSolveRequest sticky; sticky.hints=kLpHintNodeResolve|kLpHintBilevelPairTree;
+    LpSolveRequest sticky; sticky.hints=kLpHintBilevelPairTree;
     kernel.solve(sticky,limited_result);
     check(kernel.pinNodeStats().accepted==accepted,"sticky time limit bypasses kernel");
     kernel.setHighsOptionValue("time_limit",kHighsInf);
@@ -200,7 +200,7 @@ bool pruned(const LpSolveResult& r,double cutoff) {
 }
 LpSolveResult solveWith(PinlpBackend& b,double cutoff,LpCount iterations=kLpCountInf) {
   LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff;
-  r.hints=kLpHintNodeResolve|kLpHintBilevelPairTree;
+  r.hints=kLpHintBilevelPairTree;
   r.objective_cutoff=cutoff; r.iteration_limit=iterations;
   LpSolveResult result;
   check(b.solve(r,result)!=LpReturn::kError,"solve call");
@@ -921,7 +921,7 @@ void finiteIterations() {
   int cols[2]={0,1}; double lo[2]={0,0},up[2]={0,0};
   kernel.changeColBounds(2,cols,lo,up);
   LpSolveRequest request; request.method=LpMethod::kDualSimplex;
-  request.hints=kLpHintNodeResolve|kLpHintBilevelPairTree;
+  request.hints=kLpHintBilevelPairTree;
   kernel.solve(request,result);
   check(result.simplex_iterations>=0 && result.simplex_iterations<=1,
         "independent plus native fallback pivots respect sticky cap");
@@ -939,7 +939,7 @@ void iterationOverride() {
   int cols[2]={0,2}; double lower[2]={0,0},upper[2]={0,0};
   kernel.changeColBounds(2,cols,lower,upper);
   LpSolveRequest request; request.method=LpMethod::kDualSimplex;
-  request.hints=kLpHintNodeResolve|kLpHintBilevelPairTree; request.iteration_limit=10;
+  request.hints=kLpHintBilevelPairTree; request.iteration_limit=10;
   LpSolveResult result; kernel.solve(request,result);
   check(result.status==LpStatus::kOptimal && result.simplex_iterations==2,
         "finite request overrides smaller sticky cap for two independent repairs");
@@ -987,23 +987,20 @@ void routingHints() {
     check(actual.status==LpStatus::kOptimal && expected.status==LpStatus::kOptimal &&
           std::abs(actual.objective-expected.objective)<1e-7,"routing native comparison");
   };
-  for (uint32_t hint:{uint32_t(kLpHintNone),uint32_t(kLpHintNodeResolve)}) {
-    request.hints=hint; run(); run();
-    check(kernel.pinNodeStats().attempts==0 && (kernel.pinNodeStats().seeds+kernel.pinNodeStats().native_starts)==0 &&
-          kernel.pinNodeStats().accepted==0,"ordinary/native warm hints cannot prepare or repair independently");
-  }
-  // The pure-pair tree bit is sufficient on its own. The old native fast
-  // lane can be disabled without changing the independent engine's scope.
+  request.hints=kLpHintNone; run(); run();
+  check(kernel.pinNodeStats().attempts==0 && (kernel.pinNodeStats().seeds+kernel.pinNodeStats().native_starts)==0 &&
+        kernel.pinNodeStats().accepted==0,"unhinted warm re-solves cannot prepare or repair independently");
+  // The pure-pair tree bit is sufficient on its own.
   request.hints=kLpHintBilevelPairTree; run();
   check(kernel.pinNodeStats().accepted>0 && (kernel.pinNodeStats().seeds+kernel.pinNodeStats().native_starts)>0,
         "actual pair-tree hint activates independent preparation and repair");
   const auto attempts=kernel.pinNodeStats().attempts,seeds=(kernel.pinNodeStats().seeds+kernel.pinNodeStats().native_starts);
   const auto accepted=kernel.pinNodeStats().accepted;
-  request.hints=kLpHintNodeResolve; run();
+  request.hints=kLpHintNone; run();
   check(kernel.pinNodeStats().attempts==attempts && (kernel.pinNodeStats().seeds+kernel.pinNodeStats().native_starts)==seeds &&
-        kernel.pinNodeStats().accepted==accepted,"native-only request cannot reseed after an independent episode");
-  request.hints=kLpHintNodeResolve|kLpHintBilevelPairTree; run();
-  check(kernel.pinNodeStats().accepted>accepted,"both routing hints remain compatible");
+        kernel.pinNodeStats().accepted==accepted,"unhinted request cannot reseed after an independent episode");
+  request.hints=kLpHintBilevelPairTree; run();
+  check(kernel.pinNodeStats().accepted>accepted,"pair-tree hint routes again after an unhinted solve");
 }
 
 

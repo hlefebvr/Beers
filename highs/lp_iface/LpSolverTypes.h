@@ -267,19 +267,16 @@ enum LpCapability : uint32_t {
 // contract; a backend that does not know one ignores it.
 enum LpHint : uint32_t {
   kLpHintNone = 0,
-  // A warm re-solve after bound edits only; the backend may take a faster
-  // path that skips its per-solve set-up.
-  kLpHintNodeResolve = 1u << 0,
   // Actual main-tree node of a continuous complementarity model, with no
-  // integer branching. Distinct from the native warm fast-lane hint above:
-  // root, probe, heuristic, sub-MIP and side-worker solves do not set it.
+  // integer branching: root, probe, heuristic, sub-MIP and side-worker
+  // solves do not set it.
   kLpHintBilevelPairTree = 1u << 1,
   // A persistent auxiliary LP of pair branching re-solved after sparse
   // cost, column-bound and row-side edits: the lambda-cleanup LP and the
   // face LP of the face-canonical branching point.  A backend may answer it
   // with a specialised solver of its own.
   kLpHintBilevelCleanup = 1u << 2,
-  // Bits 3 to 6 are unused (retired hints).
+  // Bits 0 and 3 to 6 are unused (retired hints).
   // A warm re-solve of the complementarity probe's private LP copy after
   // its first solve: one forced pair side (column or row bound edits, plus
   // the release of the previous side and any decided sides), the probe's
