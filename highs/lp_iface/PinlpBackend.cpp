@@ -81,6 +81,32 @@ bool PinlpBackend::ownsPayload(LpBackendKind kind) const {
   return kind == LpBackendKind::kPinlp || kind == standard_->kind();
 }
 
+void PinlpBackend::rememberHanded(const LpBasis& basis) {
+  if (!basis.valid || basis.payload_tags[0] > -2 ||
+      !ownsPayload(basis.payload_backend)) {
+    handed_.valid = false;
+    return;
+  }
+  // The scratch keeps its capacity; only statuses and tags are kept.
+  handed_.valid = true;
+  handed_.col_status = basis.col_status;
+  handed_.row_status = basis.row_status;
+  handed_.payload_tags[0] = basis.payload_tags[0];
+  handed_.payload_tags[1] = basis.payload_tags[1];
+}
+
+void PinlpBackend::restampHanded(LpBasis& basis) const {
+  if (!handed_.valid || !basis.valid ||
+      basis.payload_backend != LpBackendKind::kNone ||
+      basis.col_status != handed_.col_status ||
+      basis.row_status != handed_.row_status)
+    return;
+  basis.payload_backend = standard_->kind();
+  basis.payload_values.clear();
+  basis.payload_tags[0] = handed_.payload_tags[0];
+  basis.payload_tags[1] = handed_.payload_tags[1];
+}
+
 const LpBasis& PinlpBackend::forStandard(const LpBasis& basis) {
   if (basis.payload_backend != LpBackendKind::kPinlp) return basis;
   // An engine tag rides on to the standard backend under its own payload
@@ -110,7 +136,10 @@ std::unique_ptr<LpSolverInterface> PinlpBackend::clone() const {
                          pin_->live != nullptr;
   LpBasis cloned_basis;
   getBasis(cloned_basis);
-  if (own_state) copy->standard_->setBasis(copy->forStandard(cloned_basis));
+  if (own_state) {
+    copy->rememberHanded(cloned_basis);
+    copy->standard_->setBasis(copy->forStandard(cloned_basis));
+  }
   return std::unique_ptr<LpSolverInterface>(copy);
 }
 
@@ -197,6 +226,7 @@ bool PinlpBackend::honoursInterrupt(LpMethod method) const {
 void PinlpBackend::dropPinState() {
   pin_->drop();
   clean_->drop();
+  handed_.valid = false;
 }
 
 // ---- Model ----------------------------------------------------------------------
@@ -458,7 +488,9 @@ LpReturn PinlpBackend::getBasis(LpBasis& basis) const {
     pin_->store.remember();
     return LpReturn::kOk;
   }
-  return standard_->getBasis(basis);
+  const LpReturn status = standard_->getBasis(basis);
+  restampHanded(basis);
+  return status;
 }
 
 LpReturn PinlpBackend::setBasis(const LpBasis& basis) {
@@ -473,6 +505,7 @@ LpReturn PinlpBackend::setBasis(const LpBasis& basis) {
   // engine keeps its checkpoint before the standard basis replaces it.
   if (pin_->enabled && basis.valid) pin_->store.remember();
   pin_->abandon();
+  rememberHanded(basis);
   return standard_->setBasis(forStandard(basis));
 }
 

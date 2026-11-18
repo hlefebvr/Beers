@@ -140,6 +140,7 @@ void PinlpBackend::PinRoute::abandon() {
   if (!live->sameBasis(native_basis)) {
     // The engine tag rides on under the standard backend's payload kind.
     basis.payload_backend = standard().kind();
+    b.rememberHanded(basis);
     standard().setBasis(basis);
   }
   live.reset();

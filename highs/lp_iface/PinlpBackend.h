@@ -231,6 +231,15 @@ class PinlpBackend : public LpSolverInterface {
   // with the standard backend's kind (a copy in forward_scratch_), any
   // other basis as it is.
   const LpBasis& forStandard(const LpBasis& basis);
+  // Start tags across the standard backend (R142 stage 3).  A standard
+  // backend whose basis carries no payload (the untuned HiGHS, the pristine
+  // plugin) drops the engine tag of a basis handed to it.  The composite
+  // remembers the tag of the last tagged basis it handed over and, while the
+  // standard backend's basis still has exactly those statuses, stamps it
+  // back on what getBasis returns.  A standard backend that keeps payloads
+  // returns its own and is left alone.
+  void rememberHanded(const LpBasis& basis);
+  void restampHanded(LpBasis& basis) const;
 
   std::unique_ptr<LpSolverInterface> standard_;
   // The node route and the cleanup lane; both always exist.
@@ -243,6 +252,9 @@ class PinlpBackend : public LpSolverInterface {
   // The `standard` row of the route tally for this LP (LpRouteTally.h).
   LpRouteStandardBuffer route_standard_;
   LpBasis forward_scratch_;  // forStandard's copy
+  // rememberHanded: the statuses and tag of the last tagged basis handed to
+  // the standard backend (handed_.valid false: none).
+  LpBasis handed_;
 };
 
 #endif  // LP_IFACE_PINLP_BACKEND_H_

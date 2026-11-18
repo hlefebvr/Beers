@@ -77,6 +77,21 @@ hashes. The tuned fork fails it (control).
   canonical point, against 30 and 34 tuned, and on no other shipped
   instance does it turn on).
 
+## Start tags without a HighsBasis payload
+
+The tuned `HighsBasis` carried the engine's checkpoint tags in its DSE
+slots, both in the MIP's `HighsBasis` store and across the standard
+backend's own basis (abandon hands the engine basis to the standard
+backend; a later `getBasis` returns it). Here `HighsBasis` has no payload,
+so `PinlpBackend` keeps the tag itself (`rememberHanded` /
+`restampHanded`): it remembers the statuses and tag of the last tagged basis
+it handed to the standard backend and stamps the tag back on what
+`getBasis` returns while the standard basis still has exactly those
+statuses. No field is added to `HighsBasis`; the tag of a basis stored in the
+MIP's `HighsBasis` store (`firstrootbasis` and the other `HighsBasis`
+copies) is still lost there, and those restores go by status hash. A
+standard backend that keeps payloads returns its own and is left alone.
+
 ## Calibrations fitted on tuned trajectories (watch, do not retune here)
 
 | constant | value | read at | fitted on |
