@@ -66,7 +66,8 @@ if(BUILD_BILEVEL)
   # the full pass on the same state (pinlp::setVerifyCrossCheck; state and
   # counters restored, so the trajectory is the unchecked one): no incremental
   # accept the full pass rejects, at least one comparison.  Synthetic
-  # sequences, and the bmilplib_110_10 node-LP trace captured at test time.
+  # sequences, and (with HBS_PIN_FIXTURE_SOURCE) the pre-captured
+  # bmilplib_110_10 workload.
   add_test(NAME hbs_unit_pin_verify_cache COMMAND hbs-test-pin-dual-simplex)
   set_tests_properties(hbs_unit_pin_verify_cache PROPERTIES TIMEOUT 120
     ENVIRONMENT "HBS_TEST_PIN_PARTS=hand,random,cost,rows;HBS_TEST_PIN_VERIFY_CROSSCHECK=1")
