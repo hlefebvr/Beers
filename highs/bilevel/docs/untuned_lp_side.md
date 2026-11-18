@@ -17,7 +17,9 @@ LP of the solver runs on it through the HiGHS adapter `HighsLpBackend`.
 
 **Agreement check.** `hbs_untuned_lp_agreement_{run,optimizelp}`
 compiles one LP solve sequence (`check/LpSequenceDriver.cpp`: cold solve,
-six bound tightenings, a cost edit, an appended cut, a re-installed basis,
+six bound tightenings, a batched bound edit (`changeColsBounds` by set), a
+warm solve under an objective bound just above the current objective and
+the same LP without it, a cost edit, an appended cut, a re-installed basis,
 a primal-simplex solve, a row deletion, a cold re-solve) against the
 in-tree HiGHS and against pristine 1.15.1, over 27 LPs and LP relaxations
 of `check/instances`, and requires identical output lines: status,

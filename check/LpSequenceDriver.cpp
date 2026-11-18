@@ -11,6 +11,7 @@
 //
 // Usage: driver run|optimizelp <model.mps>...
 // Available under the MIT License.
+#include <algorithm>
 #include <cinttypes>
 #include <cmath>
 #include <cstdio>
@@ -71,6 +72,24 @@ void solveAndPrint(Highs& h, const char* label) {
               hashValues(sol.row_dual), hashValues(sol.col_dual));
 }
 
+// Halve column j's range towards its current value, or fix it when the
+// value sits at a bound (the node-LP branching pattern).
+void tightened(const Highs& h, HighsInt j, double& new_lo, double& new_up) {
+  const double lo = h.getLp().col_lower_[j];
+  const double up = h.getLp().col_upper_[j];
+  const double x =
+      h.getSolution().value_valid ? h.getSolution().col_value[j] : 0.0;
+  new_lo = lo;
+  new_up = up;
+  if (std::isfinite(lo) && x > lo + 1e-6)
+    new_up = lo + 0.5 * (x - lo);
+  else if (std::isfinite(up) && x < up - 1e-6)
+    new_lo = up - 0.5 * (up - x);
+  else
+    new_up = std::isfinite(lo) ? lo : (std::isfinite(up) ? up : 0.0),
+    new_lo = new_up;
+}
+
 void sequence(const char* path) {
   Highs h;
   h.setOptionValue("output_flag", false);
@@ -92,22 +111,55 @@ void sequence(const char* path) {
   // Warm re-solves after bound tightenings (the node-LP pattern).
   for (int k = 1; k <= 6; ++k) {
     const HighsInt j = HighsInt((37 * k) % n);
-    const double lo = h.getLp().col_lower_[j];
-    const double up = h.getLp().col_upper_[j];
-    const double x = h.getSolution().value_valid ? h.getSolution().col_value[j]
-                                                 : 0.0;
-    double new_lo = lo, new_up = up;
-    if (std::isfinite(lo) && x > lo + 1e-6)
-      new_up = lo + 0.5 * (x - lo);
-    else if (std::isfinite(up) && x < up - 1e-6)
-      new_lo = up - 0.5 * (up - x);
-    else
-      new_up = std::isfinite(lo) ? lo : (std::isfinite(up) ? up : 0.0),
-      new_lo = new_up;
+    double new_lo, new_up;
+    tightened(h, j, new_lo, new_up);
     h.changeColBounds(j, new_lo, new_up);
     char label[16];
     std::snprintf(label, sizeof(label), "bound%d", k);
     solveAndPrint(h, label);
+  }
+  // A batched bound edit of up to three columns (changeColsBounds by set).
+  {
+    std::vector<HighsInt> set;
+    for (int k = 1; k <= 3; ++k) set.push_back(HighsInt((53 * k + 7) % n));
+    std::sort(set.begin(), set.end());
+    set.erase(std::unique(set.begin(), set.end()), set.end());
+    std::vector<double> lower(set.size()), upper(set.size());
+    for (size_t k = 0; k < set.size(); ++k)
+      tightened(h, set[k], lower[k], upper[k]);
+    h.changeColsBounds(HighsInt(set.size()), set.data(), lower.data(),
+                       upper.data());
+    solveAndPrint(h, "batch");
+  }
+  // A warm re-solve after a bound tightening under an objective bound just
+  // above the current objective (the cutoff every node LP solves under;
+  // dual simplex checks it in phase 2 of a minimisation), then the same LP
+  // without it.
+  {
+    const double obj = h.getInfo().objective_function_value;
+    // The first column from (29 n / 31) on whose value lies strictly
+    // inside its bounds, so the tightening cuts the current vertex off and
+    // dual simplex has to climb towards the bound.
+    HighsInt j = HighsInt((29 * n) / 31 % n);
+    if (h.getSolution().value_valid) {
+      for (HighsInt k = 0; k < n; ++k) {
+        const HighsInt c = (j + k) % n;
+        const double x = h.getSolution().col_value[c];
+        if (x > h.getLp().col_lower_[c] + 1e-6 &&
+            x < h.getLp().col_upper_[c] - 1e-6) {
+          j = c;
+          break;
+        }
+      }
+    }
+    double new_lo, new_up;
+    tightened(h, j, new_lo, new_up);
+    h.changeColBounds(j, new_lo, new_up);
+    h.setOptionValue("objective_bound",
+                     obj + 1e-7 * std::max(1.0, std::fabs(obj)));
+    solveAndPrint(h, "cutoff");
+    h.setOptionValue("objective_bound", kHighsInf);
+    solveAndPrint(h, "uncut");
   }
   // A cost edit.
   h.changeColCost(0, h.getLp().col_cost_[0] + 1.0);
