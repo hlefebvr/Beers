@@ -164,7 +164,7 @@ bool rational_direction(const std::vector<double>& direction,
 
 FollowerUnboundednessResult check_follower_unboundedness(
     const util::InstanceData& data, int threads, Clock::time_point deadline,
-    LpBackendKind backend, double work_limit) {
+    double work_limit) {
   FollowerUnboundednessResult result;
 #if defined(__FAST_MATH__) || \
     (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
@@ -300,7 +300,7 @@ FollowerUnboundednessResult check_follower_unboundedness(
   settings.method = LpMethod::kDualSimplex;
   settings.threads = LpThreads::kFixed;
   settings.num_threads = threads;
-  std::unique_ptr<LpSolverInterface> aux = createLpSolver(backend);
+  std::unique_ptr<LpSolverInterface> aux = createLpSolver();
   if (!aux || threads < 0 || aux->configure(settings) == LpReturn::kError) {
     result.reason = "inconclusive: auxiliary options rejected";
     return result;

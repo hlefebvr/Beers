@@ -1081,8 +1081,6 @@ double solveWithPoint(const ComplModel& m, const std::string& policy,
   Highs h;
   h.setOptionValue("output_flag", false);
   h.setOptionValue("presolve", "off");
-  if (const char* backend = std::getenv("HBS_TEST_LP_BACKEND"))
-    REQUIRE(h.setOptionValue("lp_backend", std::string(backend)) == HighsStatus::kOk);
   REQUIRE(h.setOptionValue("mip_complementarity_branching_policy", policy) ==
           HighsStatus::kOk);
   REQUIRE(h.setOptionValue("mip_complementarity_branching_point", point) ==

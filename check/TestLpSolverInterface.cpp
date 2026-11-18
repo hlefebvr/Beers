@@ -595,29 +595,12 @@ TEST_CASE("LpIfaceStatusMap", "[lp_iface]") {
 }
 
 TEST_CASE("LpIfaceSelection", "[lp_iface]") {
-  {
-    LpBackendKind parsed = LpBackendKind::kNone;
-    REQUIRE(lpBackendFromString(lpBackendName(LpBackendKind::kHiGHS), parsed));
-    REQUIRE(parsed == LpBackendKind::kHiGHS);
-  }
-  LpBackendKind untouched = LpBackendKind::kNone;
-  REQUIRE(!lpBackendFromString("gurobi", untouched));
-  REQUIRE(!lpBackendFromString("cplex", untouched));
-  REQUIRE(!lpBackendFromString("HiGHS", untouched));
-  REQUIRE(!lpBackendFromString(lpBackendName(LpBackendKind::kNone), untouched));
-  REQUIRE(untouched == LpBackendKind::kNone);
-  REQUIRE(!lpBackendAvailable(LpBackendKind::kNone));
-  std::string none_error;
-  REQUIRE(createLpSolver(LpBackendKind::kNone, &none_error) == nullptr);
-  REQUIRE(!none_error.empty());
   // A default basis carries no payload.
   LpBasis empty;
   REQUIRE(empty.payload_backend == LpBackendKind::kNone);
+  REQUIRE(std::string(lpBackendName(LpBackendKind::kHiGHS)) == "highs");
 
-  REQUIRE(lpBackendAvailable(LpBackendKind::kHiGHS));
-  REQUIRE(defaultLpBackend() == LpBackendKind::kHiGHS);
-  std::unique_ptr<LpSolverInterface> highs =
-      createLpSolver(LpBackendKind::kHiGHS);
+  std::unique_ptr<LpSolverInterface> highs = createLpSolver();
   REQUIRE(highs != nullptr);
   REQUIRE(highs->kind() == LpBackendKind::kHiGHS);
   // Backend-specific access goes through kind() and the concrete class.
@@ -627,31 +610,11 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   REQUIRE(highs->numCols() == 0);
 }
 
-// Stage 5b: the HiGHS option lp_backend selects the backend of every LP the
-// MIP builds on the interface; it is validated when set (a known name,
-// compiled into this build) and read per Highs instance.
+// There is no LP-backend option: lp_backend is refused as unknown.
 TEST_CASE("LpIfaceBackendOption", "[lp_iface]") {
   Highs highs;
   highs.setOptionValue("output_flag", false);
-  REQUIRE(highs.getOptions().lp_backend == "highs");
-  REQUIRE(lpBackendFromOptions(highs.getOptions()) == LpBackendKind::kHiGHS);
-  // Unknown names are refused and leave the value alone; HiGHS lower-cases
-  // string option values before checking them.
-  REQUIRE(highs.setOptionValue("lp_backend", "gurobi") == HighsStatus::kError);
-  REQUIRE(highs.setOptionValue("lp_backend", "none") == HighsStatus::kError);
-  REQUIRE(highs.getOptions().lp_backend == "highs");
-  REQUIRE(highs.setOptionValue("lp_backend", "HiGHS") == HighsStatus::kOk);
-  REQUIRE(highs.getOptions().lp_backend == "highs");
-
-  // A small MIP solved on each available backend reaches the same optimum.
-  const std::string model =
-      std::string(HIGHS_DIR) + "/check/instances/flugpl.mps";
-  REQUIRE(highs.readModel(model) == HighsStatus::kOk);
-  REQUIRE(highs.run() == HighsStatus::kOk);
-  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
-  const double highs_objective = highs.getInfo().objective_function_value;
-  REQUIRE(highs.setOptionValue("lp_backend", "cplex") == HighsStatus::kError);
-  REQUIRE(highs.getOptions().lp_backend == "highs");
+  REQUIRE(highs.setOptionValue("lp_backend", "highs") == HighsStatus::kError);
 }
 
 TEST_CASE("LpIfaceForwardingBitwise", "[lp_iface]") {
@@ -2204,9 +2167,8 @@ void requireViewsMatchQueries(const LpSolverInterface& be) {
 TEST_CASE("LpIfaceConformanceViews", "[lp_iface]") {
   const LpBackendKind kinds[] = {LpBackendKind::kHiGHS};
   for (LpBackendKind kind : kinds) {
-    if (!lpBackendAvailable(kind)) continue;
     INFO("backend " << lpBackendName(kind));
-    std::unique_ptr<LpSolverInterface> be = createLpSolver(kind);
+    std::unique_ptr<LpSolverInterface> be = createLpSolver();
     REQUIRE(be != nullptr);
     LpModel model = toModel(ifaceAvgasLp());
     // Bounds at or beyond the infinite threshold load as infinite.
@@ -2296,7 +2258,7 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
   REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
 
   // After: the factory instance, neutral settings plus HiGHS-only tuning.
-  std::unique_ptr<LpSolverInterface> be = createLpSolver(defaultLpBackend());
+  std::unique_ptr<LpSolverInterface> be = createLpSolver();
   REQUIRE(be != nullptr);
   LpSettings settings;
   settings.output = LpToggle::kOff;
@@ -2396,7 +2358,7 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
     raw_rw.setOptionValue("presolve", kHighsOffString);
     REQUIRE(raw_rw.passModel(rowwise) == HighsStatus::kOk);
     std::unique_ptr<LpSolverInterface> be_rw =
-        createLpSolver(defaultLpBackend());
+        createLpSolver();
     REQUIRE(be_rw->configure(settings) == LpReturn::kOk);
     REQUIRE(be_rw->loadModel(std::move(model)) == LpReturn::kOk);
 
@@ -2433,7 +2395,7 @@ class ForeignKindBackend : public HighsLpBackend {
 // non-continuous integrality is refused by both, the instance untouched.
 TEST_CASE("LpIfaceLoadHighsLpInto", "[lp_iface]") {
   const HighsLp lp = ifaceAvgasLp();
-  std::unique_ptr<LpSolverInterface> native = createLpSolver(LpBackendKind::kHiGHS);
+  std::unique_ptr<LpSolverInterface> native = createLpSolver();
   ForeignKindBackend foreign_backend;
   LpSolverInterface& foreign = foreign_backend;
   REQUIRE(HighsLpBackend::from(native.get()) != nullptr);
@@ -2477,7 +2439,7 @@ TEST_CASE("LpIfaceLoadHighsLpInto", "[lp_iface]") {
   HighsLp annotated = lp;
   annotated.bilevel_.pairs.emplace_back(0, 1);
   std::unique_ptr<LpSolverInterface> copied =
-      createLpSolver(LpBackendKind::kHiGHS);
+      createLpSolver();
   REQUIRE(HighsLpBackend::loadHighsLpInto(*copied, annotated) ==
           LpReturn::kOk);
   REQUIRE(annotated.col_cost_.size() == (size_t)lp.num_col_);
@@ -2486,7 +2448,7 @@ TEST_CASE("LpIfaceLoadHighsLpInto", "[lp_iface]") {
   REQUIRE(held.bilevel_.pairs[0].first == 0);
   REQUIRE(held.bilevel_.pairs[0].second == 1);
   std::unique_ptr<LpSolverInterface> moved_in =
-      createLpSolver(LpBackendKind::kHiGHS);
+      createLpSolver();
   REQUIRE(HighsLpBackend::loadHighsLpInto(*moved_in, std::move(annotated)) ==
           LpReturn::kOk);
   REQUIRE(annotated.col_cost_.empty());
@@ -2626,7 +2588,7 @@ TEST_CASE("LpIfaceExtendedFormulationPattern", "[lp_iface]") {
                        r.value.data()) == HighsStatus::kOk);
   const HighsStatus raw_call = rawSerialRun(raw);
 
-  std::unique_ptr<LpSolverInterface> be = createLpSolver(defaultLpBackend());
+  std::unique_ptr<LpSolverInterface> be = createLpSolver();
   LpSettings settings;
   settings.output = LpToggle::kOff;
   settings.presolve = LpToggle::kOn;
@@ -2671,7 +2633,7 @@ TEST_CASE("LpIfaceDualVertexPattern", "[lp_iface]") {
     REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
 
     // After: the factory instance.
-    std::unique_ptr<LpSolverInterface> be = createLpSolver(defaultLpBackend());
+    std::unique_ptr<LpSolverInterface> be = createLpSolver();
     LpSettings settings;
     settings.output = LpToggle::kOff;
     settings.presolve = LpToggle::kOff;
@@ -2888,10 +2850,9 @@ TEST_CASE("LpIfaceConformancePrimalStart", "[lp_iface]") {
   ensureScheduler();
   const LpBackendKind kinds[] = {LpBackendKind::kHiGHS};
   for (LpBackendKind kind : kinds) {
-    if (!lpBackendAvailable(kind)) continue;
     INFO("backend " << lpBackendName(kind));
     const LpModel model = toModel(ifaceAdlittle());
-    std::unique_ptr<LpSolverInterface> ref = createLpSolver(kind);
+    std::unique_ptr<LpSolverInterface> ref = createLpSolver();
     REQUIRE(ref->loadModel(model) == LpReturn::kOk);
     LpSolveResult ref_result;
     REQUIRE(ref->solve(LpSolveRequest(), ref_result) == LpReturn::kOk);
@@ -2901,7 +2862,7 @@ TEST_CASE("LpIfaceConformancePrimalStart", "[lp_iface]") {
       std::vector<double> point(opt);
       if (perturb)
         for (size_t j = 0; j < point.size(); j++) point[j] *= 0.5;
-      std::unique_ptr<LpSolverInterface> be = createLpSolver(kind);
+      std::unique_ptr<LpSolverInterface> be = createLpSolver();
       REQUIRE(be->loadModel(model) == LpReturn::kOk);
       const LpReturn set = be->setPrimalStart(be->numCols(), point.data());
       if (!be->hasCapability(kLpCapabilityPrimalStart)) {
@@ -2926,17 +2887,11 @@ TEST_CASE("LpIfaceConformancePrimalStart", "[lp_iface]") {
 // (the bitwise cases above stay HiGHS-only).
 
 std::vector<LpBackendKind> conformanceBackends() {
-  std::vector<LpBackendKind> kinds;
-  const LpBackendKind all[] = {LpBackendKind::kHiGHS};
-  for (LpBackendKind kind : all)
-    if (lpBackendAvailable(kind)) kinds.push_back(kind);
-  return kinds;
+  return {LpBackendKind::kHiGHS};
 }
 
-std::unique_ptr<LpSolverInterface> conformanceSolver(LpBackendKind kind) {
-  std::string error;
-  std::unique_ptr<LpSolverInterface> be = createLpSolver(kind, &error);
-  INFO("createLpSolver: " << error);
+std::unique_ptr<LpSolverInterface> conformanceSolver(LpBackendKind) {
+  std::unique_ptr<LpSolverInterface> be = createLpSolver();
   REQUIRE(be != nullptr);
   return be;
 }

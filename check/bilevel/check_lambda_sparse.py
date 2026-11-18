@@ -41,12 +41,11 @@ def solver_env(deterministic, incremental, check, noncand_w):
     return env
 
 
-def expect_check_abort(binary, instance, backend="highs"):
+def expect_check_abort(binary, instance):
     """PV_CHECK=2 must make a live check abort: the check is not vacuous."""
     env = solver_env(None, "1", "2", None)
     proc = subprocess.run(
-        [binary, "-i", instance, "-r", "lp-lp", "-j", "1", "-t", "60",
-         "--lp-backend", backend],
+        [binary, "-i", instance, "-r", "lp-lp", "-j", "1", "-t", "60"],
         env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         timeout=100,
     )
@@ -55,12 +54,11 @@ def expect_check_abort(binary, instance, backend="highs"):
     print("PV_CHECK=2 failing control aborted as required")
 
 
-def run(binary, instance, threads, deterministic=None, backend="highs",
+def run(binary, instance, threads, deterministic=None,
         incremental="1", check="1", noncand_w=None):
     env = solver_env(deterministic, incremental, check, noncand_w)
     proc = subprocess.run(
-        [binary, "-i", instance, "-r", "lp-lp", "-j", str(threads), "-t", "60",
-         "--lp-backend", backend],
+        [binary, "-i", instance, "-r", "lp-lp", "-j", str(threads), "-t", "60"],
         env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         timeout=100,
     )
@@ -102,28 +100,21 @@ def main():
     parser.add_argument("solver")
     parser.add_argument("instance")
     parser.add_argument("--parallel", action="store_true")
-    # The sparse route uses neutral LP-interface edits, so it applies to
-    # every compiled backend.
-    parser.add_argument("--backend", default="highs")
     args = parser.parse_args()
     if args.parallel:
         # HBS_DETERMINISTIC=1 (the default) schedules -j 2 serially; the
         # parallel worker schedule is its =0 arm.
-        run(args.solver, args.instance, 2, deterministic="0",
-            backend=args.backend)
+        run(args.solver, args.instance, 2, deterministic="0")
     else:
-        sparse = run(args.solver, args.instance, 1, backend=args.backend)
-        full_pass = run(args.solver, args.instance, 1,
-                        backend=args.backend, incremental="0", check="0")
+        sparse = run(args.solver, args.instance, 1)
+        full_pass = run(args.solver, args.instance, 1, incremental="0", check="0")
         assert sparse == full_pass, (sparse, full_pass)
         # the two weight passes at a non-default candidate weight
-        weighted = run(args.solver, args.instance, 1,
-                       backend=args.backend, noncand_w="1.3")
-        weighted_full = run(args.solver, args.instance, 1,
-                            backend=args.backend, incremental="0", check="0",
+        weighted = run(args.solver, args.instance, 1, noncand_w="1.3")
+        weighted_full = run(args.solver, args.instance, 1, incremental="0", check="0",
                             noncand_w="1.3")
         assert weighted == weighted_full, (weighted, weighted_full)
-        expect_check_abort(args.solver, args.instance, backend=args.backend)
+        expect_check_abort(args.solver, args.instance)
     print("PASS: lambda sparse updates retain validated outcomes")
 
 

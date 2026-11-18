@@ -44,16 +44,13 @@ static HighsLp model(int cols, int rows) {
 
 int main(int argc, char** argv) {
   try {
-    check(argc == 3, "expected test mode and backend");
+    check(argc == 2, "expected test mode");
     const std::string mode = argv[1];
     const std::vector<Rounding::Pair> empty_pairs;
     const std::vector<char> at_upper;
     const std::vector<double> bound;
     Highs source;
     source.setOptionValue("output_flag", false);
-    check(source.setOptionValue("lp_backend", std::string(argv[2])) ==
-              HighsStatus::kOk,
-          "backend selection rejected");
     const bool wall = mode == "persistent-wall";
     HighsLp lp = model(wall ? 200 : 50, wall ? 100 : 30);
     if (mode == "integer") {

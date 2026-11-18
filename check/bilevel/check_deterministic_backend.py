@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 
-solver, instances, backend = sys.argv[1:4]
+solver, instances = sys.argv[1:3]
 root = pathlib.Path(instances)
 
 def execute(instance, mode, threads, active_budget=False, sequential_lanes=False):
@@ -17,7 +17,7 @@ def execute(instance, mode, threads, active_budget=False, sequential_lanes=False
         env.update(HBS_TICKS_PER_SEC='1', HBS_PADM_DEBUG='1',
                    HBS_HEUR_COMPLETION_UNCAPPED='0', HBS_HEUR_POOL_FRAC='0.0001')
     args = [solver, '-i', str(root / instance), '-r', mode, '-t', '60',
-            '-j', str(threads), '--lp-backend', backend, '--parallel-tree',
+            '-j', str(threads), '--parallel-tree',
             '--highs-option', f'threads={threads}',
             '--highs-option', 'parallel=on',
             '--highs-option', f'mip_max_nodes={25 if active_budget else 50}', '-V']
@@ -49,8 +49,8 @@ for instance, mode, binding in (
     reference = execute(instance, mode, 1, binding)
     for threads in (2, 1, 2):
         actual = execute(instance, mode, threads, binding)
-        assert actual == reference, (backend, mode, reference, actual)
-    print(backend, mode, 'binding budget' if binding else 'node budget', reference)
+        assert actual == reference, (mode, reference, actual)
+    print(mode, 'binding budget' if binding else 'node budget', reference)
 
 # The opt-in sequential PADM twin lane is reachable even at effective j1.
 # It must use the same work policy, without a relative phase-wall stop.

@@ -199,9 +199,7 @@ BilevelRounding::build_polish()
           // thread, keep it off the shared work-stealing pool.  A failed load
           // was ignored before (the restore originals below then read past
           // an empty model); now it leaves no polish LP, and run() fails.
-          polish_ = ::highs::bilevel::util::make_aux_lp(
-            ::highs::bilevel::util::aux_lp_backend(src_),
-            ::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true,
+          polish_ = ::highs::bilevel::util::make_aux_lp(::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true,
                                                     /*output=*/debug_));
           polish_secs_ = 0.0;
           if (polish_ &&

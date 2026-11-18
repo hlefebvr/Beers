@@ -320,8 +320,6 @@ namespace
 
     if (which == "detservice")
       {
-        if (const char* backend = std::getenv("HBS_TEST_LP_BACKEND"))
-          options.lp_backend(backend);
         options.builtin_root_heuristics(false);
         hs.push_back(std::make_shared<Lambda>(
           "uh-service", sched(kRootBit, RootSlot::kFirst, 0.02),

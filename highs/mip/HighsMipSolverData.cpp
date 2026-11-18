@@ -4190,8 +4190,7 @@ static std::unique_ptr<LpSolverInterface> newRepairLp(
     const HighsMipSolver& mipsolver, const std::vector<double>& col_lower,
     const std::vector<double>& col_upper, const std::vector<double>& row_lower,
     const std::vector<double>& row_upper) {
-  std::unique_ptr<LpSolverInterface> lp =
-      createLpSolver(lpBackendFromOptions(*mipsolver.options_mip_));
+  std::unique_ptr<LpSolverInterface> lp = createLpSolver();
   if (!lp) return lp;
   // HiGHS-only set-up: the MIP's minimal solve entry (optimizeLp) and the
   // profiling target it dereferences.
@@ -6257,8 +6256,7 @@ restart:
       if (getLp().rootRaceWillArm()) {
         const std::vector<std::string> all = HighsLpRelaxation::rootLpMethods(
             mo.threads > 0 ? mo.threads
-                           : (HighsInt)highs::parallel::num_threads(),
-            lpBackendFromOptions(mo));
+                           : (HighsInt)highs::parallel::num_threads());
         ms.insert(ms.end(), all.begin() + 1, all.end());
       } else if (getLp().rootLpMethod() != "dual simplex") {
         ms[0] = getLp().rootLpMethod();

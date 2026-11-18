@@ -45,41 +45,40 @@ if(BUILD_BILEVEL)
   add_executable(hbs-test-rounding-budget TestRoundingBudget.cpp)
   target_link_libraries(hbs-test-rounding-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-rounding-budget PRIVATE cxx_std_17)
-  set(_budget_backends highs)
-  foreach(_backend IN LISTS _budget_backends)
-    add_test(NAME "hbs_user_service_budget_${_backend}"
-      COMMAND "$<TARGET_FILE:hbs-test-user-heur>" detservice
-        "${HBS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
-        "$<TARGET_FILE:highs-bilevel-bin>")
-    set_tests_properties("hbs_user_service_budget_${_backend}" PROPERTIES
-      ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=210000000;HBS_TEST_LP_BACKEND=${_backend}")
-    add_test(NAME "hbs_deterministic_backend_${_backend}"
-      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_deterministic_backend.py"
-        "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}" "${_backend}")
-    foreach(_case effort retry-budget zero deadline integer invalid-rate
-                  invalid-rate-inf persistent-wall)
-      set(_test "hbs_rounding_budget_${_backend}_${_case}")
-      set(_mode "${_case}")
-      if(_case STREQUAL "invalid-rate-inf")
-        set(_mode "invalid-rate")
-      endif()
-      add_test(NAME "${_test}" COMMAND hbs-test-rounding-budget "${_mode}" "${_backend}")
-      if(_case STREQUAL "persistent-wall")
-        set_tests_properties("${_test}" PROPERTIES ENVIRONMENT "HBS_DETERMINISTIC=0")
-      elseif(_case STREQUAL "invalid-rate")
-        set_tests_properties("${_test}" PROPERTIES
-          ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=nan")
-      elseif(_case STREQUAL "invalid-rate-inf")
-        set_tests_properties("${_test}" PROPERTIES
-          ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=inf")
-      elseif(_case STREQUAL "retry-budget")
-        set_tests_properties("${_test}" PROPERTIES
-          ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=210000000")
-      else()
-        set_tests_properties("${_test}" PROPERTIES
-          ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=1")
-      endif()
-    endforeach()
+  # The names keep the "_highs" infix they had when more LP backends ran
+  # these cases.
+  add_test(NAME "hbs_user_service_budget_highs"
+    COMMAND "$<TARGET_FILE:hbs-test-user-heur>" detservice
+      "${HBS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
+      "$<TARGET_FILE:highs-bilevel-bin>")
+  set_tests_properties("hbs_user_service_budget_highs" PROPERTIES
+    ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=210000000")
+  add_test(NAME "hbs_deterministic_backend_highs"
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_deterministic_backend.py"
+      "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+  foreach(_case effort retry-budget zero deadline integer invalid-rate
+                invalid-rate-inf persistent-wall)
+    set(_test "hbs_rounding_budget_highs_${_case}")
+    set(_mode "${_case}")
+    if(_case STREQUAL "invalid-rate-inf")
+      set(_mode "invalid-rate")
+    endif()
+    add_test(NAME "${_test}" COMMAND hbs-test-rounding-budget "${_mode}")
+    if(_case STREQUAL "persistent-wall")
+      set_tests_properties("${_test}" PROPERTIES ENVIRONMENT "HBS_DETERMINISTIC=0")
+    elseif(_case STREQUAL "invalid-rate")
+      set_tests_properties("${_test}" PROPERTIES
+        ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=nan")
+    elseif(_case STREQUAL "invalid-rate-inf")
+      set_tests_properties("${_test}" PROPERTIES
+        ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=inf")
+    elseif(_case STREQUAL "retry-budget")
+      set_tests_properties("${_test}" PROPERTIES
+        ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=210000000")
+    else()
+      set_tests_properties("${_test}" PROPERTIES
+        ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=1")
+    endif()
   endforeach()
 
   add_executable(hbs-test-follower-unboundedness TestFollowerUnboundedness.cpp)
@@ -159,14 +158,12 @@ if(BUILD_BILEVEL)
   # --preset literature (app/presets.cpp): the reference optimum, the banner
   # rows, and a root heuristics table holding PADM alone.  On this instance
   # the defaults also run DVS (root LP), PADM (alt) and CLNS, so the --forbid
-  # is not vacuous.  The preset runs on the in-tree HiGHS LP solver (no
-  # `LP backend` banner row: the default backend).
+  # is not vacuous.  The preset runs on the in-tree HiGHS LP solver.
   set(_hbs_preset_lit --solver-arg=--preset --solver-arg=literature)
   _hbs_test(hbs_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
             "_preset_literature"
             ${_hbs_preset_lit}
             --require "^  Preset +literature$"
-            --forbid  "^  LP backend"
             --require "^  Compl[.] cuts +off$"
             --require "^ +[*] PADM +-?[0-9]"
             --forbid  "^ +[*]? +(DVS|CLNS|Greedy|Round|PADM [(])")
@@ -922,19 +919,6 @@ if(BUILD_BILEVEL)
       "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10" --parallel)
   set_tests_properties(hbs_lambda_sparse_identity hbs_lambda_sparse_parallel
     PROPERTIES TIMEOUT 240)
-  # Backend coverage: the sparse cleanup route is neutral and must keep each
-  # backend's own ON/OFF identity.
-  foreach(_backend IN LISTS _budget_backends)
-    if(NOT _backend STREQUAL "highs")
-      add_test(NAME "hbs_lambda_sparse_identity_${_backend}"
-        COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_sparse.py"
-          "$<TARGET_FILE:highs-bilevel-bin>"
-          "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
-          --backend "${_backend}")
-      set_tests_properties("hbs_lambda_sparse_identity_${_backend}"
-        PROPERTIES TIMEOUT 240)
-    endif()
-  endforeach()
   # The probe-propagation speedups (row range pre-test and its relative
   # clause, two-sided row scan, fused capacity threshold, lambda-probe
   # dual-first scan) keep full solves bit-identical,

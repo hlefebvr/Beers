@@ -64,9 +64,10 @@ bool lpBoundsValid(LpIndex num, const double* lower, const double* upper);
 // Objective sense.
 enum class LpSense { kMinimize = 0, kMaximize };
 
-// Which implementation sits behind an LpSolverInterface.  The enumerators
-// name the backends; nothing else in the neutral layer does.
-// kNone names no backend (an LpBasis without payload).
+// Which implementation sits behind an LpSolverInterface, for identity and
+// basis payloads.  The enumerators name the implementations; nothing else
+// in the neutral layer does.  kNone names none (an LpBasis without
+// payload); kHiGHS is the backend.
 enum class LpBackendKind { kNone = 0, kHiGHS };
 
 // Outcome of one solve.  The mapping from each backend's native statuses is
@@ -360,8 +361,5 @@ enum LpExternalChange : uint32_t {
 
 const char* lpStatusToString(LpStatus status);
 const char* lpBackendName(LpBackendKind kind);
-// Accepts the names lpBackendName() returns for real backends (not
-// "none"); false (kind untouched) otherwise.
-bool lpBackendFromString(const std::string& name, LpBackendKind& kind);
 
 #endif  // LP_IFACE_LP_SOLVER_TYPES_H_

@@ -876,8 +876,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // calling thread: a pinned threads=1 made this probe fail on every
     // -j >= 2 run -- no EF row, a weaker root bound (interKP-500-100-4-3:
     // 2415 vs 4212) and a 5x larger tree.
-    std::unique_ptr<LpSolverInterface> probe =
-        createLpSolver(lpBackendFromOptions(*mipsolver.options_mip_));
+    std::unique_ptr<LpSolverInterface> probe = createLpSolver();
     LpSettings probe_settings =
         HighsLpRelaxation::relaxationSettings(*mipsolver.options_mip_);
     probe_settings.threads = LpThreads::kSerial;
@@ -971,8 +970,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       const double ta = mipsolver.timer_.read();
       // The extended formulation: solved cold with its own presolve, serial
       // on the calling thread; every other setting is the backend's default.
-      std::unique_ptr<LpSolverInterface> ef =
-          createLpSolver(lpBackendFromOptions(*mipsolver.options_mip_));
+      std::unique_ptr<LpSolverInterface> ef = createLpSolver();
       LpSettings ef_settings;
       ef_settings.output = LpToggle::kOff;
       ef_settings.presolve = LpToggle::kOn;

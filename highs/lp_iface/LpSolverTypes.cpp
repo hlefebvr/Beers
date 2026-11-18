@@ -121,11 +121,3 @@ const char* lpBackendName(LpBackendKind kind) {
   }
   return "unknown";
 }
-
-bool lpBackendFromString(const std::string& name, LpBackendKind& kind) {
-  if (name == "highs") {
-    kind = LpBackendKind::kHiGHS;
-    return true;
-  }
-  return false;
-}

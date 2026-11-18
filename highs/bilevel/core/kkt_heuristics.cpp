@@ -3981,9 +3981,7 @@ namespace highs::bilevel
             m.user_dual_ub0_ = lp.col_upper_;
             // silent, one thread (it is solved on its own thread below),
             // presolve off
-            m.user_dual_lp_ = ::highs::bilevel::util::make_aux_lp(
-              ::highs::bilevel::util::aux_lp_backend(r_.model_),
-              ::highs::bilevel::util::aux_lp_settings(1,
+            m.user_dual_lp_ = ::highs::bilevel::util::make_aux_lp(::highs::bilevel::util::aux_lp_settings(1,
                                                       /*presolve_off=*/true));
             if (!m.user_dual_lp_ ||
                 ::highs::bilevel::util::aux_lp_load(*m.user_dual_lp_,
