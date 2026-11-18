@@ -284,9 +284,8 @@ LpIndex basicColumnAboveLower(const LpSolverInterface& be) {
   return -1;
 }
 
-HighsStatus solveRaw(Highs& h, HighsLpEntry entry, bool node_resolve = false) {
+HighsStatus solveRaw(Highs& h, HighsLpEntry entry) {
   if (entry == HighsLpEntry::kRun) return h.run();
-  (void)node_resolve;  // untuned LP side: no node-resolve fast lane
   return h.optimizeLp();
 }
 
@@ -452,14 +451,10 @@ void runForwardingScript(const HighsLp& lp, HighsLpEntry entry,
             be->deleteRowsMask(be_mask.data()));
     for (HighsInt i = 0; i < m; i++) REQUIRE(raw_mask[i] == be_mask[i]);
   }
-  // Warm re-solve (with the node-resolve hint on the kOptimizeLp entry).
-  {
-    LpSolveRequest request;
-    request.hints = kLpHintNodeResolve;
-    raw_call = solveRaw(raw, entry, true);
-    be_call = be->solve(request, result);
-    requireSameSolve(raw, raw_call, *be, be_call, result);
-  }
+  // Warm re-solve after the deletion.
+  raw_call = solveRaw(raw, entry);
+  be_call = be->solve(LpSolveRequest(), result);
+  requireSameSolve(raw, raw_call, *be, be_call, result);
   // Cold solve.
   {
     LpSolveRequest request;
@@ -4468,18 +4463,16 @@ TEST_CASE("LpIfaceConformanceIndexRange", "[lp_iface]") {
   }
 }
 
-// The node-resolve hint never changes the crossed-bound verdict: a warm
-// hinted re-solve after crossing a column or a row is kInfeasible with no
+// A warm re-solve after crossing a column or a row is kInfeasible with no
 // iterations, on factory instances of every backend and on the HiGHS
-// optimizeLp entry, whose fast lane the hint selects.
-void requireHintedCrossedVerdict(LpSolverInterface& be, int what) {
+// optimizeLp entry.
+void requireWarmCrossedVerdict(LpSolverInterface& be, int what) {
   LpSolveRequest request;
   request.presolve = LpToggle::kOff;
   LpSolveResult result;
   REQUIRE(be.solve(request, result) != LpReturn::kError);
   REQUIRE(result.status == LpStatus::kOptimal);
-  request.hints = kLpHintNodeResolve;
-  // Every hinted re-solve of the uncrossed LP stays optimal.
+  // Every warm re-solve of the uncrossed LP stays optimal.
   REQUIRE(be.solve(request, result) != LpReturn::kError);
   REQUIRE(result.status == LpStatus::kOptimal);
   const LpIndex index = 0;
@@ -4498,7 +4491,7 @@ void requireHintedCrossedVerdict(LpSolverInterface& be, int what) {
   LpSparseVector w;
   REQUIRE(be.getFarkasRay(has_ray, w) == LpReturn::kOk);
   REQUIRE(!has_ray);
-  // Uncrossed again: hinted solves are optimal.
+  // Uncrossed again: warm solves are optimal.
   const double ok_lo = 0.0, ok_up = 3.0;
   if (what == 0)
     REQUIRE(be.changeColBounds(1, &index, &ok_lo, &ok_up) == LpReturn::kOk);
@@ -4508,23 +4501,23 @@ void requireHintedCrossedVerdict(LpSolverInterface& be, int what) {
   REQUIRE(result.status == LpStatus::kOptimal);
 }
 
-TEST_CASE("LpIfaceConformanceCrossedBoundsHint", "[lp_iface]") {
+TEST_CASE("LpIfaceConformanceCrossedBoundsWarm", "[lp_iface]") {
   const LpModel model = toModel(ifaceRangedLp());
   for (LpBackendKind kind : conformanceBackends()) {
     for (int what = 0; what < 2; what++) {
       INFO("backend " << lpBackendName(kind) << (what ? " row" : " column"));
       std::unique_ptr<LpSolverInterface> be = conformanceSolver(kind);
       REQUIRE(be->loadModel(model) == LpReturn::kOk);
-      requireHintedCrossedVerdict(*be, what);
+      requireWarmCrossedVerdict(*be, what);
     }
   }
-  // The HiGHS fast lane itself (optimizeLpNodeResolve on the optimizeLp
-  // entry), plus a crossing that a deletion and an addition carry.
+  // The HiGHS optimizeLp entry, plus a crossing that a deletion and an
+  // addition carry.
   for (int what = 0; what < 2; what++) {
     INFO("HiGHS optimizeLp entry" << (what ? " row" : " column"));
     std::unique_ptr<HighsLpBackend> be = makeBackend(HighsLpEntry::kOptimizeLp);
     REQUIRE(be->loadModel(model) == LpReturn::kOk);
-    requireHintedCrossedVerdict(*be, what);
+    requireWarmCrossedVerdict(*be, what);
   }
   {
     std::unique_ptr<HighsLpBackend> be = makeBackend(HighsLpEntry::kOptimizeLp);
@@ -4533,7 +4526,6 @@ TEST_CASE("LpIfaceConformanceCrossedBoundsHint", "[lp_iface]") {
     request.presolve = LpToggle::kOff;
     LpSolveResult result;
     REQUIRE(be->solve(request, result) == LpReturn::kOk);
-    request.hints = kLpHintNodeResolve;
     // A crossed added row, then rows deleted around it, then the crossed
     // row deleted.
     const double lo = 2.0, up = 1.0;

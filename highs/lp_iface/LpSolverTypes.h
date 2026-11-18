@@ -249,9 +249,6 @@ enum LpCapability : uint32_t {
 // contract; a backend that does not know one ignores it.
 enum LpHint : uint32_t {
   kLpHintNone = 0,
-  // A warm re-solve after bound edits only; the backend may take a faster
-  // path that skips its per-solve set-up.
-  kLpHintNodeResolve = 1u << 0,
 };
 
 // Sticky configuration, applied by configure().  Every field has a "leave

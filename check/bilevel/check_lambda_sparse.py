@@ -30,7 +30,6 @@ def solver_env(deterministic, incremental, check, noncand_w):
     env = dict(os.environ)
     if deterministic is not None:
         env["HBS_DETERMINISTIC"] = deterministic
-    env.pop("HBS_NODE_LP_TRACE", None)
     env["HBS_LAMBDA_CLEANUP_STATS"] = "1"
     env["HBS_LAMBDA_CLEANUP_PV_INCR"] = incremental
     env["HBS_LAMBDA_CLEANUP_PV_CHECK"] = check

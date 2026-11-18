@@ -247,7 +247,7 @@ adapter or `nullptr` for any other backend.
 
 | Mechanism | Purpose | Rule |
 |---|---|---|
-| Hints (`LpSolveRequest::hints`) | Neutral performance hints. `kLpHintNodeResolve` maps to `optimizeLpNodeResolve` | Never change the result contract; unknown hints are ignored |
+| Hints (`LpSolveRequest::hints`) | Neutral performance hints. `LpSolverTypes.h` defines only `kLpHintNone`; the HiGHS backend reads no hint | Never change the result contract; unknown hints are ignored |
 | HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, the frozen-randvec guard (`sampleNodeResolveIterations`), the node-LP trace hook (`setNodeLpTrace`), `loadHighsLp`; the static load helper `loadHighsLpInto` (stage 4a: `loadHighsLp` on this adapter, `fromHighsLp` + `loadModel` on any other backend); the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, for performance-only latches, or as performance-only tuning toggled around a single solve (stage 4b: the dual-vertex search's `simplex_scale_strategy` for its presolved dual start), restored afterwards. Must never change what a solve means. Fast setters (`setObjectiveBoundFast`, `setTimeLimitFast`, `setSolverFast`) and the carry options are *implementation* of request fields or config, not API |
 | Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M9; M8 until the [neutral race](#root-race-on-the-interface)) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall: a newly migrated feature with a neutral meaning gets a neutral form (as the primal start did in stage 4b), never a new hatch. Since stage 4b the count was 1 (M8); since the [neutral root race](#root-race-on-the-interface) it is 0 |
 
@@ -287,7 +287,7 @@ adapter or `nullptr` for any other backend.
 | `getBasis` / `setBasis` | `getBasis` / `setBasis` with `alien = !exact`, payload ↔ DSE fields |
 | `basisValid` | `getBasis().valid` |
 | `clearSolverState`, `kCold` | `clearSolver` |
-| `solve` | `run` or `optimizeLp` / `optimizeLpNodeResolve` per `HighsLpEntry` and hint |
+| `solve` | `run` or `optimizeLp` per `HighsLpEntry` |
 | limits | `setTimeLimitFast`, `setObjectiveBoundFast`, `simplex_iteration_limit`, `ipm_iteration_limit`, callback |
 | status, objective | `getModelStatus`, `getInfo()` |
 | infeasibility maxima | `info.max_primal/dual_infeasibility` |
@@ -362,7 +362,7 @@ translation units compile at C++11.
 | `getBasis` | `fromHighsBasis(highs_.getBasis(), basis)`: `valid`; `exact = !alien`; statuses by cast; `payload_backend = kDefault`; `payload_values` = weights, `payload_tags` = {`dse_generation`, `dse_num_col`} |
 | `setBasis` | `toHighsBasis` into a `HighsBasis` (`alien = !exact`; payload only if `payload_backend == kDefault`), then `highs_.setBasis(hb)` |
 | `basisValid` / `clearSolverState` | `getBasis().valid` / `clearSolver()` |
-| `solveNative` | (Method-limit refusals happen earlier, in the base `solve()`.) 1. **Refuse**: finite cutoff on a maximisation model, or a method/crossover without its capability: `kError`, no side effect. 2. **Apply** (`applyRequest`, inside an RAII scope): for each non-default field, save the old option value and set the new one (`setTimeLimitFast(getRunTime() + limit)`, `setObjectiveBoundFast`, `setOptionValue` for iteration limits, `presolve`, `run_crossover`, `simplex_strategy`, `setSolverFast`). Thread policy: `kSerial` as `runAuxiliary`, `kFixed` sets `threads`; neither is restored. An apply failure returns `kError` here. 3. **Clear**: if `kCold`, `clearSolver()`. 4. **Arm** (`armCallback`): install the one callback lazily; `startCallback(kCallbackSimplexInterrupt)` when a work stop, flag or chain is set, plus `kCallbackIpmInterrupt` when a flag or chain is set. 5. **Run**: start the steady clock; call `run()` or `optimizeLp()`, or `optimizeLpNodeResolve()` with `kOptimizeLp` and `kLpHintNodeResolve`. 6. **fillResult** (below; a failed call reports `kError`, -1 iterations). 7. **Restore** on every exit, exceptions included (the RAII scope): stop the callbacks, restore the overrides, drop the interrupt and work-stop pointers |
+| `solveNative` | (Method-limit refusals happen earlier, in the base `solve()`.) 1. **Refuse**: finite cutoff on a maximisation model, or a method/crossover without its capability: `kError`, no side effect. 2. **Apply** (`applyRequest`, inside an RAII scope): for each non-default field, save the old option value and set the new one (`setTimeLimitFast(getRunTime() + limit)`, `setObjectiveBoundFast`, `setOptionValue` for iteration limits, `presolve`, `run_crossover`, `simplex_strategy`, `setSolverFast`). Thread policy: `kSerial` as `runAuxiliary`, `kFixed` sets `threads`; neither is restored. An apply failure returns `kError` here. 3. **Clear**: if `kCold`, `clearSolver()`. 4. **Arm** (`armCallback`): install the one callback lazily; `startCallback(kCallbackSimplexInterrupt)` when a work stop, flag or chain is set, plus `kCallbackIpmInterrupt` when a flag or chain is set. 5. **Run**: start the steady clock; call `run()` or `optimizeLp()` per `HighsLpEntry`. 6. **fillResult** (below; a failed call reports `kError`, -1 iterations). 7. **Restore** on every exit, exceptions included (the RAII scope): stop the callbacks, restore the overrides, drop the interrupt and work-stop pointers |
 | callback body | `fired = cumulativeSyntheticTick() > work_stop_`; `flag = interrupt_ && interrupt_->load(std::memory_order_relaxed)`; `user_interrupt = fired \|\| flag`; record which one fired; then `chain_` if set. Its `user_interrupt` is OR-ed in and counts as `kInterrupted` |
 | `fillResult` | status = `statusFromHighs(getModelStatus())`, with `kInterrupt` → `kWorkLimit` if the work stop fired; `native_status`; `objective = info.objective_function_value`; primal/dual status from `info.primal/dual_solution_status`; `basis_valid = info.basis_validity == kBasisValidityValid`; infeasibility maxima; the three iteration counts; seconds |
 | vectors, objective | `getSolution()` fields; `getInfo().objective_function_value` |
@@ -493,7 +493,7 @@ default changed, so `solver_options.md` is untouched.
 | `presolve`, `output_flag` (sticky) | `LpSettings::presolve` / `output` via `configure()` |
 | `simplex_strategy` (pump, M4, recovery) | `LpSettings::method` (sticky) and the variant in every simplex request; the cold zero-cost root primal is per request |
 | `setSolverFast(simplex/ipx/hipo)` per solve | the request's method (`kDualSimplex` / `kPrimalSimplex` / `kBarrier`) |
-| `optimizeLp` / `optimizeLpNodeResolve` | `solve()`; `kLpHintNodeResolve` on fast-lane node re-solves |
+| `optimizeLp` | `solve()` |
 | CLNS tick clamp (`setCallback` + `stop_tick`) | `setWorkDeadline()`: `work_deadline` of every simplex request (`kWorkLimit`) |
 | `parallel = off` after the root | `setSerialNodeLps()`: `LpSettings::parallel = kOff` via `configure()` |
 | pump's `primal_simplex_bound_perturbation_multiplier = 0` | `disablePrimalBoundPerturbation()`: HiGHS-only, path and performance only |
@@ -1417,7 +1417,7 @@ backend is tested against the contract without new tests:
 | `LpIfaceConformanceViews` | the zero-copy views equal the query methods ([Views and caches on other backends](#views-and-caches-on-other-backends)) |
 | `LpIfaceConformancePrimalStart` | a primal start changes no optimum (stage 4b, decision 7) |
 | `LpIfaceConformanceCrossedBounds` | crossed row and column bounds (edits in a batch, loads, added rows) are accepted and reported as given; the next solve is `kInfeasible` with 0 iterations, 0 work and no ray, while any stays crossed; uncrossing matches a from-scratch solve; a 1e-10 crossing solves |
-| `LpIfaceConformanceCrossedBoundsHint` | a `kLpHintNodeResolve` solve with a crossed column or row is `kInfeasible` (0 iterations, 0 work, no ray) on every backend and on the HiGHS `optimizeLp` entry; crossings carried by an added row and removed by deletions |
+| `LpIfaceConformanceCrossedBoundsWarm` | a warm re-solve with a crossed column or row is `kInfeasible` (0 iterations, 0 work, no ray) on every backend and on the HiGHS `optimizeLp` entry; crossings carried by an added row and removed by deletions |
 | `LpIfaceConformanceInvalidBounds` | `[+inf, ...]` / `[..., -inf]` refused by loads (previous model kept), bound edits and adds |
 | `LpIfaceConformanceIndexRange` | out-of-range indices on every indexed call and duplicate entries in added rows/columns refused, nothing changed |
 | `LpIfaceConformanceEmptyModel` | column-less LPs (optimal / infeasible from the row bounds), the empty model |
@@ -1435,22 +1435,15 @@ the next solve returns `kInfeasible` with no ray, no iterations and 0 work,
 and may drop the basis; a narrower crossing may be solved with consistent
 bounds, for every request, hints included. HiGHS does this in
 `calledOptimizeModel` (`infeasibleBoundsOk`; its load returns `kWarning`,
-which the header allows), but its node-resolve fast lane
-`optimizeLpNodeResolve` skips the check: with a column crossed by 1.0 a
-`kLpHintNodeResolve` solve returned `kOptimal` after 4 iterations. The MIP
-never reaches that (domains snap crossings below the feasibility
-tolerance, wider ones mark the domain infeasible, and every `resolveLp`
-caller checks `infeasible()` first), but the interface enforces it: the
-HiGHS backend keeps a crossed tracker. `num_crossed_` counts entries with
-`lower > upper`; bound edits update it for the entries they touch (O(k)),
-loads, clones, external changes, deletions while it is nonzero and solves
-while it is nonzero recount (HiGHS snaps narrow crossings in place), and
-added rows/columns are checked on their own. A hinted solve takes the fast
-lane only while it is 0, else the full `optimizeLp`, so nothing changes
-when nothing crosses (`-j 1` control identical; median wall over 7
-alternating runs 1.005x on 2AP05-1 and 0.993x on enigma-0.5, noise).
-`LpIfaceConformanceCrossedBoundsHint` fails without the tracker: the fast
-lane iterates.
+which the header allows), which both entries, `run` and `optimizeLp`,
+reach. The MIP never reaches a crossed solve (domains snap crossings below
+the feasibility tolerance, wider ones mark the domain infeasible, and every
+`resolveLp` caller checks `infeasible()` first). The HiGHS backend keeps a
+crossed count, `num_crossed_`: bound edits update it for the entries they
+touch (O(k)); loads, clones, external changes, deletions while it is
+nonzero and solves while it is nonzero recount (HiGHS snaps narrow
+crossings in place), and added rows/columns are checked on their own. No
+solve path of the HiGHS backend reads the count.
 
 - **What the views show.** A crossing below the primal feasibility
   tolerance is solved, not answered: HiGHS snaps the bounds in its model
