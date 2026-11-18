@@ -61,7 +61,9 @@ constexpr double kPolicyTicksPerScanEntry = 0.25;
 // 32 cells): 126 ns per presolve unit (p10 85, p90 226), 3.5 ns per
 // postsolve unit (48 solves; p10 2.6, p90 5.4), i.e. 26 and 0.73 policy
 // ticks at det_ticks_per_sec() = 2.1e8, the rate the scan term is priced at.
-// (measurement: docs/determinism.md)
+// The auxiliary-LP clock prices the same units separately, in synthetic
+// ticks (HighsLpBackend::kAuxTicksPerPresolveWork 39,
+// kAuxTicksPerPostsolveWork 0.85).  (measurement: docs/determinism.md)
 constexpr double kPolicyTicksPerPresolveWork = 26.0;
 constexpr double kPolicyTicksPerPostsolveWork = 0.73;
 
