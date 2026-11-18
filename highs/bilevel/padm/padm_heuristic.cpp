@@ -88,12 +88,6 @@ PadmHeuristic::resume(const Options& options)
 	ticks_resume_ = problem_.synthetic_ticks();
 
 	// generate a feasible start solution for the 2nd problem
-	if (options.ipm_init())
-	  {
-	    // barrier for each model's first (cold) solve; crossover leaves
-	    // the basis the primal-simplex re-solves warm-start from
-	    problem_.use_ipm_init();
-	  }
 	if (!warmstart_1st_.empty())
 	  {
 	    // externally provided primal warm start: seed the 1st-block

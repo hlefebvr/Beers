@@ -1493,12 +1493,22 @@ class Highs {
   double cumulativeBuildSyntheticTick() const {
     return ekk_instance_.cumulativeBuildSyntheticTick();
   }
+  // Cumulative PRICE/CHUZC/CHUZR work in entries visited (see
+  // HEkk::cumulative_scan_work_); not part of either value above.
+  double cumulativeScanWork() const {
+    return ekk_instance_.cumulativeScanWork();
+  }
   const HighsSimplexStats& getSimplexStats() const {
     return ekk_instance_.getSimplexStats();
   }
   // Adaptive frozen-randvec guard: latch off frozen tie-break reuse on this
   // instance's resident simplex solver (see HighsLpRelaxation::run).
   void disableFrozenRandvec() { ekk_instance_.disableFrozenRandvec(); }
+  // Same-state objective-bound skip counter of the simplex instance
+  // (lifetime; tests and diagnostics).
+  HighsInt objectiveBoundSameStateSkips() const {
+    return ekk_instance_.objbound_samestate_skips_;
+  }
   bool frozenRandvecLatchedOff() const {
     return ekk_instance_.frozenRandvecLatchedOff();
   }

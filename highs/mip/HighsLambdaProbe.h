@@ -163,18 +163,24 @@ struct HighsLambdaProbeWorker {
   // LP work actually done it spends 2 per run.  kDeepLpsPerHit = 8 and the
   // 0.9998 decay (window ~5000 deep probes) carry over from the time gate's
   // dev-set tuning (with 4 and 0.999 a refutation-free stretch switched
-  // OR5x250 off: nodes 1.14x).  kDeepShare = 0.02 instead of 0.05 moved
-  // OR / general / interKP nodes by under 3 % on the dev set.
+  // OR5x250 off: nodes 1.14x).  kDeepShare = 0.1 since 2026-11 (raised
+  // from 0.05 with the cleanup-weight / backoff / survivor bundle, a
+  // constant since, no knob): the eight-seed bisect of that bundle showed
+  // no robust effect of the raise alone on any probe-on instance; measured
+  // with the PR #49 node-LP engine only.  Earlier, 0.02 instead of 0.05
+  // moved OR / general / interKP nodes by under 3 % on the dev set.
   double deep_work = 0.0, deep_hits = 0.0, deep_spent = 0.0;
   static constexpr double kDeepDecay = 0.9998, kDeepLpsPerHit = 8.0,
-                          kDeepShare = 0.05, kDeepExploreLps = 1.0;
+                          kDeepShare = 0.1, kDeepExploreLps = 1.0;
   bool deepWanted() const {
     const double lp = meanLpWork();
     if (lp <= 0.0) return false;
     return deep_spent < kDeepShare * kWorkPerTick * lp_ticks_all ||
            deep_hits * kDeepLpsPerHit * lp >= deep_work;
   }
+  int64_t deep_n = 0;
   void recordDeep(double w, bool refuted) {
+    ++deep_n;
     deep_work = kDeepDecay * deep_work + w;
     deep_hits = kDeepDecay * deep_hits + (refuted ? 1.0 : 0.0);
     deep_spent += w;
@@ -183,6 +189,21 @@ struct HighsLambdaProbeWorker {
   // set by a pin round: the next evaluateNode call is the node's
   // re-evaluation
   bool reeval_pending = false;
+  std::vector<HighsInt> open_pairs;
+  bool open_pairs_valid = false;
+  bool in_reeval = false;
+  // Survivor skip: a candidate that survived its shallow probe at an
+  // ancestor (mark = generations since, 1..kSurvivorMaxAge) is not probed
+  // again in the descendants while deep probing is costly here (mean deep
+  // work per deep probe >= kSurvivorMinDeepWork); it keeps its mark, aged by
+  // one.  surv_stack is the domain-change stack the marks were set at, and
+  // a node is a descendant iff its stack extends it.  Measured as one
+  // setting (age 250, work 128), a constant since 2026-11.
+  static constexpr int kSurvivorMaxAge = 250;
+  static constexpr double kSurvivorMinDeepWork = 128.0;
+  std::vector<HighsDomainChange> surv_stack;
+  std::vector<uint8_t> surv_mark;
+  std::vector<HighsInt> surv_marked;
 };
 
 // Probe the node in `localdom` (LP point `sol`, node start position

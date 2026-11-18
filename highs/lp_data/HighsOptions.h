@@ -503,6 +503,7 @@ struct HighsOptionsStruct {
   HighsInt mip_best_bound_node_interval;
   HighsInt mip_complementarity_branching_rule;
   std::string mip_complementarity_branching_policy;
+  std::string mip_complementarity_branching_point;
   HighsInt mip_min_cliquetable_entries_for_parallelism;
   HighsInt mip_report_level;
   double mip_feasibility_tolerance;
@@ -685,6 +686,7 @@ struct HighsOptionsStruct {
         mip_best_bound_node_interval(0),
         mip_complementarity_branching_rule(0),
         mip_complementarity_branching_policy(""),
+        mip_complementarity_branching_point(""),
         mip_min_cliquetable_entries_for_parallelism(0),
         mip_report_level(0),
         mip_feasibility_tolerance(0.0),
@@ -1267,6 +1269,18 @@ class HighsOptions : public HighsOptionsStruct {
         "any policy registered by the application. Empty (default) = use "
         "mip_complementarity_branching_rule",
         advanced, &mip_complementarity_branching_policy, "");
+    records.push_back(record_string);
+
+    record_string = new OptionRecordString(
+        "mip_complementarity_branching_point",
+        "Complementarity branching-point strategy (see "
+        "mip/HighsComplementarityBranching.h): the point pair-branching "
+        "candidates are built from, before the policy scores them. "
+        "\"node\" (the node LP point), \"face\" (the canonical point of the "
+        "node LP's optimal face), \"auto\" (decides once per solve) or any "
+        "strategy registered by the application. Empty (default) = the "
+        "environment switch HBS_FACE_CANON, unset meaning \"auto\"",
+        advanced, &mip_complementarity_branching_point, "");
     records.push_back(record_string);
 
     record_int = new OptionRecordInt(

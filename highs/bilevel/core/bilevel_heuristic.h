@@ -142,9 +142,8 @@ namespace highs::bilevel
     /// node_freq-th one.  Otherwise the user heuristics own the cadence: K
     /// is the smallest node_freq over the registered kNode heuristics, and
     /// node_freq counts evaluated open nodes -- each heuristic fires once at
-    /// least node_freq nodes have passed since its last fire.  Either way
-    /// the publisher also applies HIGHS_USERSOL_MIN_DEPTH (set by
-    /// padm_node_min_depth) and, under the parallel tree, publishes only
+    /// least node_freq nodes have passed since its last fire.  Either way,
+    /// under the parallel tree the publisher publishes only
     /// from the main thread's dives (worker dives never publish), so there
     /// node_freq effectively counts publications.
     int node_freq = 1;

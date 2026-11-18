@@ -266,7 +266,7 @@ namespace
       highs::bilevel::util::DualColumnFacts::sign_constraints(data);
     pre.apply_dual_side(facts, data);
     if (run_apply_dominated)
-      pre.apply_dominated(facts, data, /*witness_ubs_final=*/true);
+      pre.apply_dominated(facts, data);
     hgs::hgs_init(model);
     ModelBuilderT::hpr(model, data);
     const int first_dual = hgs::hgs_num_vars(model);

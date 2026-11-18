@@ -92,6 +92,11 @@ class HighsLpRelaxation {
   std::vector<std::pair<HighsInt, double>> fractionalints;
   std::vector<double> dualproofvals;
   std::vector<HighsInt> dualproofinds;
+  // resolveLp's objective sum: the columns with a nonzero cost and
+  // the costs they were taken from (rebuilt when the costs change).
+  std::vector<HighsInt> objNonzeroCols_;
+  std::vector<double> objCostCopy_;
+  HighsCDouble lpObjectiveSum(const std::vector<double>& col_value);
   std::vector<double> dualproofbuffer;
   std::vector<double> colLbBuffer;
   std::vector<double> colUbBuffer;
@@ -307,6 +312,55 @@ class HighsLpRelaxation {
     const double* row_upper;
   };
   ModelView getModelView() const;
+  // Face canonicalisation (branching-point strategy "face" / "auto"): the
+  // optimum of `cost` over the node LP's optimal face, warm from the current
+  // basis.  The face is
+  // {z in P : z_j at its bound where |d_j| > dtol, row r active where
+  // |y_r| > dtol} -- complementary slackness with ANY optimal dual, so the
+  // face (and, for a generic cost, its unique optimum) does not depend on
+  // which optimal vertex the node solve returned.  Integer columns stay
+  // fixed at their node values.  Never touches the node LP or its basis.
+  // Returns false (out untouched) unless the face LP solves Optimal and its
+  // point keeps the node objective within tolerance.
+  struct FaceCanonStats {
+    long long calls = 0, ok = 0, iters = 0, fail_status = 0, fail_obj = 0;
+    long long rebuilds = 0;
+    double seconds = 0.0, setup_seconds = 0.0;
+    void add(const FaceCanonStats& o) {
+      calls += o.calls;
+      ok += o.ok;
+      iters += o.iters;
+      fail_status += o.fail_status;
+      fail_obj += o.fail_obj;
+      rebuilds += o.rebuilds;
+      seconds += o.seconds;
+      setup_seconds += o.setup_seconds;
+    }
+  };
+  bool faceCanonicalPoint(const std::vector<double>& cost, double dtol,
+                          std::vector<double>& out, FaceCanonStats& stats,
+                           HighsInt depth);
+
+ private:
+  // faceCanonicalPoint's own LP (a copy of the node LP with face bounds) and
+  // its warm-start state.
+  HighsInt face_prev_depth_ = -1;
+  bool face_start_off_ = false;
+  std::unique_ptr<LpSolverInterface> face_lp_;
+  std::vector<LpIndex> face_edit_index_, face_redit_index_;
+  std::vector<double> face_edit_lower_, face_edit_upper_;
+  std::vector<double> face_redit_lower_, face_redit_upper_;
+  // Rebuild signature of the face LP: each row's origin and cut-pool slot,
+  // the slot's occupancy generation (a recycled slot holds another cut), the
+  // restart count (model rows change) and the total nonzero count.
+  std::vector<std::pair<HighsInt, HighsInt>> face_sig_rows_;
+  std::vector<uint32_t> face_sig_gen_;
+  HighsInt face_sig_restarts_ = -1;
+  int64_t face_sig_nnz_ = -1;
+  std::vector<double> face_col_lower_, face_col_upper_, face_row_lower_,
+      face_row_upper_;
+
+ public:
   // Zero-copy view of A, column-wise (model rows, then cut rows, in each
   // column), with the same validity as ModelView.
   struct MatrixView {

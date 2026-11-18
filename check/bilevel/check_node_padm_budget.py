@@ -17,6 +17,30 @@ INVERT work makes the tick budget end it.  Two runs, one with every core
 busy, must agree on every node-PADM run's work (budget digits excepted:
 the node pools are sized from -t minus the wall preparation time,
 docs/determinism.md) and on the final tree.
+
+Mode `measure`: every PADM LP block solve (root and node, HBS_PADM_SUBSOLVE_TRACE)
+is charged ONE measure, update + build/64 + 0.25 x scan entries (PRICE,
+CHUZC and CHUZR work, HEkk::cumulativeScanWork), by the clamp callback and
+by synthetic_ticks() alike: build and scan work are never dropped, nothing
+is counted twice, the callback's last reading is at most the post-solve
+charge, synthetic_ticks() grows by exactly the charged work, and the
+iteration count is per solve, not cumulative over the persistent model.
+An INVERT-dominated solve (build/64 above the update ticks) must occur.
+
+Mode `scan`: on mod010-0.500000, whose 1st PADM block is wide (147 x 2655),
+a pricing-dominated block solve (scan term above the factor work) must
+occur and be charged.  The control arm then sets the policy rate so that
+the root PADM's first-alternation probe clamp falls between that 1st block
+solve's factor work and its full work: the factor-only measure would let
+it finish, the scan term must stop it, within one iteration of the clamp.
+(This replaced a per-iteration pricing floor, measured and dropped:
+docs/measured_negatives.md.)
+
+Mode `wall`: wall mode (HBS_DETERMINISTIC=0) node PADM with and without an
+incumbent: no tick clamp, the same charged measure, and every block solve's
+wall limit is relative to its own start on the persistent model (Highs
+reads time_limit against its cumulative run clock): no solve stops on its
+time limit before that limit has elapsed in its own wall time.
 """
 import multiprocessing
 import os
@@ -27,6 +51,8 @@ import sys
 
 SAFETY_FACTOR = 5.0
 SLACK = 1.05
+# policy ticks per scan entry (kPolicyTicksPerScanEntry, padm_reformulation.cpp)
+SCAN_WEIGHT = 0.25
 
 solver = instance = None
 
@@ -40,37 +66,190 @@ NO_INC_ARGS = ['--no-builtin-root-heur',
                '--highs-option', 'mip_heuristic_effort=0',
                '--highs-option', 'mip_heuristic_run_feasibility_jump=false']
 
+SUB_RE = re.compile(r'^\[padm-sub\] (\w+) (.*)$', re.M)
+K_TIME_LIMIT = 13
+K_INTERRUPT = 17
+
 RUN_RE = re.compile(r'^\[padm-node-dbg\] run=(\d+) incumbent=(\d) clamp=(\S+)x '
                     r'clamp_hits=(\d+) budget_ticks=(\S+) ticks_used=(\S+) '
                     r'iters=(\d+) limit=(\w+) ', re.M)
 
 
-def solve(extra_env, extra_args, nodes, time_limit=120):
-    env = dict(os.environ, HBS_DETERMINISTIC='1', HBS_PADM_DEBUG='1', **extra_env)
-    run = subprocess.run([solver, '-i', str(instance), '-r', 'lp-lp',
+def solve(extra_env, extra_args, nodes, time_limit=120, inst=None, need_runs=True):
+    env = dict(os.environ, HBS_DETERMINISTIC='1', HBS_PADM_DEBUG='1')
+    env.update(extra_env)
+    run = subprocess.run([solver, '-i', str(inst or instance), '-r', 'lp-lp',
                           '-t', str(time_limit), '-j', '1',
                           '--highs-option', f'mip_max_nodes={nodes}', '-V']
                          + extra_args, env=env, text=True, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, timeout=600)
     # 0 optimal, 3 time limit, 4 other limit (the node limit).
     assert run.returncode in (0, 3, 4), run.stdout
-    assert 'backend work budgets, serial scheduling' in run.stdout, run.stdout
+    if env['HBS_DETERMINISTIC'] == '1':
+        assert 'backend work budgets, serial scheduling' in run.stdout, run.stdout
     runs = [dict(run=int(n), inc=inc == '1', factor=float(c), hits=int(h),
                  budget=float(b), used=float(u), iters=int(it), limit=lim)
             for n, inc, c, h, b, u, it, lim in RUN_RE.findall(run.stdout)]
-    assert runs, ('no node-PADM run', run.stdout)
+    assert runs or not need_runs, ('no node-PADM run', run.stdout)
     return runs, run.stdout
+
+
+def subsolves(log):
+    out = []
+    for block, rest in SUB_RE.findall(log):
+        d = dict(kv.split('=', 1) for kv in rest.split())
+        r = {k: (v if k == 'inst' else float(v)) for k, v in d.items()}
+        r['block'] = block
+        out.append(r)
+    return out
+
+
+def clamp_step(s):
+    # One iteration's work (the solve's mean), its whole INVERT work and a
+    # rebuild's scans: the full PRICE of computeDual (every entry and
+    # column) and computePrimal, twice for the rebuild after the interrupt.
+    return (s['build'] + (s['update'] + SCAN_WEIGHT * s['scan']) / s['it']
+            + SCAN_WEIGHT * 2 * (s['nz'] + s['m'] + s['n']))
+
+
+def close(a, b, rel=1e-9, abs_=1e-6):
+    return abs(a - b) <= max(abs_, rel * max(abs(a), abs(b)))
+
+
+def check_measure(subs, label, per_solve_iterations=False):
+    """The one-measure contract on every traced block solve."""
+    assert subs, (label, 'no traced PADM block solve')
+    last_total = {}
+    per_inst_its = {}
+    for s in subs:
+        factor = s['update'] + s['build']
+        charged = factor + SCAN_WEIGHT * s['scan']
+        assert close(s['work'], charged), (label, 'work is not factor + scan work', s)
+        if s['cb_it'] >= 0:
+            # the callback's last reading is this solve's measure, at most
+            # one iteration (or the final refactorization) short
+            assert s['cb_it'] <= s['it'] <= s['cb_it'] + 1, (label, 'iterations', s)
+            assert s['cb_work'] <= s['work'] * (1 + 1e-12) + 1e-6, (label, 'cb work', s)
+            assert s['cb_max_step'] >= 0, (label, 'cb max step', s)
+        if s['clamp'] > 0 and s['status'] == K_INTERRUPT and s['it'] > 0:
+            # stopped by the clamp: overshoot of at most the last iteration
+            # plus a rebuild (bounded generously by the solve's mean
+            # iteration, its whole build work and two full PRICE passes)
+            step = clamp_step(s)
+            assert s['work'] <= s['clamp'] + step + 1e-6, (label, 'clamp overshoot', s)
+            # tight part: the reading before the interrupting one was at
+            # most the clamp, so the interrupting reading exceeds it by at
+            # most the largest single-callback increment
+            if s['cb_it'] >= 0:
+                assert s['cb_work'] <= s['clamp'] + s['cb_max_step'] + 1e-6, \
+                    (label, 'callback overshoot above one step', s)
+        prev = last_total.get(s['inst'])
+        if prev is not None and s['total'] + 1e-6 >= prev:
+            # same live instance: synthetic_ticks() grew by exactly the
+            # charged work (an untraced MIP 1st block solve in between adds
+            # its factor work, so allow growth, never a shortfall)
+            assert s['total'] - prev >= s['work'] * (1 - 1e-9) - 1e-6, \
+                (label, 'charged work missing from synthetic_ticks', prev, s)
+        else:
+            assert s['total'] >= s['work'] * (1 - 1e-9) - 1e-6, (label, s)
+        last_total[s['inst']] = s['total']
+        per_inst_its.setdefault((s['inst'], s['block']), []).append(s['it'])
+    # per-solve iteration counts on a persistent model: a cumulative counter
+    # would never decrease
+    assert not per_solve_iterations or any(any(b < a for a, b in zip(v, v[1:]))
+               for v in per_inst_its.values() if len(v) > 1), \
+        (label, 'iteration counts look cumulative', per_inst_its)
+
+
+# Node PADM at every published node from the start, so that 300 nodes see
+# enough node runs (the default cadence first fires after ~400 nodes here).
+EVERY_NODE_ENV = {'HBS_PADM_NODE': '1', 'HBS_NODE_HEUR_START': '0',
+                  'HBS_PADM_SUBSOLVE_TRACE': '1'}
+
+
+def measure_mode():
+    _, log = solve(EVERY_NODE_ENV, [], 300, 60)
+    subs = subsolves(log)
+    check_measure(subs, 'default', per_solve_iterations=True)
+    inv = [s for s in subs if s['build'] > s['update']]
+    assert inv, ('no INVERT-dominated block solve', subs)
+    print('PADM measure: %d solves, %d INVERT-dominated' % (len(subs), len(inv)))
+
+
+def factor(s):
+    return s['update'] + s['build']
+
+
+def scan_mode():
+    wide = instance.parent / 'mod010-0.500000'
+    rate = 1e8
+    trace = dict(EVERY_NODE_ENV, HBS_TICKS_PER_SEC=str(int(rate)))
+    _, log = solve(trace, [], 300, 60, inst=wide)
+    subs = subsolves(log)
+    check_measure(subs, 'scan')
+    priced = [s for s in subs if s['it'] > 0 and SCAN_WEIGHT * s['scan'] > factor(s)]
+    assert priced, ('no pricing-dominated block solve', subs)
+    # Root PADM: the 2nd block first, then the 1st block under the probe
+    # clamp (the probe's remainder).  Neither binds at this rate.
+    r2, r1 = subs[0], subs[1]
+    assert r2['block'] == '2nd' and r1['block'] == '1st', subs[:2]
+    assert r2['status'] != K_INTERRUPT and r1['status'] != K_INTERRUPT, subs[:2]
+    assert r1['clamp'] > 0 and r1['scan'] > 0, r1
+    probe = r1['clamp'] + r2['work']  # proportional to the rate
+    # Control: put the 1st block's clamp midway between its factor work and
+    # its full work.  Everything before that solve is rate-independent.
+    target = r2['work'] + 0.5 * (factor(r1) + r1['work'])
+    ctl_rate = rate * target / probe
+    _, log = solve(dict(trace, HBS_TICKS_PER_SEC=str(int(ctl_rate))), [], 1, 60,
+                   inst=wide, need_runs=False)
+    ctl = subsolves(log)
+    check_measure(ctl, 'scan control')
+    c2, c1 = ctl[0], ctl[1]
+    assert c2['block'] == '2nd' and c1['block'] == '1st', ctl[:2]
+    assert close(c2['work'], r2['work']) and c2['it'] == r2['it'], (c2, r2)
+    # the factor-only measure would have let the whole solve finish ...
+    assert c1['clamp'] > factor(r1), ('clamp not above the factor work', c1, r1)
+    # ... the scan term stopped it, within one iteration of the clamp
+    assert c1['status'] == K_INTERRUPT and c1['it'] < r1['it'], (c1, r1)
+    assert c1['clamp'] <= c1['work'] <= c1['clamp'] + clamp_step(c1) + 1e-6, \
+        ('overshoot', c1)
+    print('PADM scan work: %d solves, %d pricing-dominated; control rate %.4g '
+          'stopped the 1st block at %d of %d iterations (work %.6g, clamp %.6g, '
+          'factor-only full solve %.6g)' % (len(subs), len(priced), ctl_rate,
+          c1['it'], r1['it'], c1['work'], c1['clamp'], factor(r1)))
+
+
+def wall_mode():
+    env = {'HBS_DETERMINISTIC': '0', 'HBS_PADM_SUBSOLVE_TRACE': '1'}
+    for label, extra_env, args in (('incumbent', {}, []),
+                                   ('no incumbent', NO_INC_ENV, NO_INC_ARGS)):
+        runs, log = solve(dict(env, **extra_env), args, 200, 60)
+        subs = subsolves(log)
+        check_measure(subs, 'wall ' + label)
+        for r in runs:
+            assert r['factor'] == 0.0 and r['budget'] == 0.0, (label, r)
+        for s in subs:
+            assert s['time_limit'] > 0, (label, s)
+            if s['status'] == K_TIME_LIMIT:
+                assert s['wall'] >= 0.9 * s['time_limit'], \
+                    (label, 'stopped before its own wall limit', s)
+        assert any(s['run_time0'] > 0 for s in subs), (label, 'no repeated solve')
+        print('PADM wall mode (%s): %d runs, %d block solves' % (label, len(runs), len(subs)))
 
 
 def budget_mode():
     # With an incumbent (the default root heuristics find one): 1x the budget.
-    with_inc, _ = solve({'HBS_TICKS_PER_SEC': '1000000'}, [], 200)
+    trace = {'HBS_PADM_SUBSOLVE_TRACE': '1'}
+    with_inc, log = solve(dict(trace, HBS_TICKS_PER_SEC='1000000'), [], 200)
+    check_measure(subsolves(log), 'budget, incumbent')
     for r in with_inc:
         assert r['inc'] and r['budget'] > 0, with_inc
         assert r['used'] <= SLACK * r['budget'], ('incumbent run over budget', r)
         assert r['factor'] == 1.0, with_inc
     # Without one: only the 5x safety clamp.
-    no_inc, _ = solve(dict(NO_INC_ENV, HBS_TICKS_PER_SEC='1000000'), NO_INC_ARGS, 200)
+    no_inc, log = solve(dict(NO_INC_ENV, HBS_TICKS_PER_SEC='1000000', **trace),
+                        NO_INC_ARGS, 200)
+    check_measure(subsolves(log), 'budget, no incumbent')
     first = [r for r in no_inc if not r['inc']]
     assert first, ('no node-PADM run without an incumbent', no_inc)
     for r in first:
@@ -149,4 +328,5 @@ if __name__ == '__main__':
     # the burners are spawned processes (macOS): nothing may run on import
     mode, solver, instances = sys.argv[1:4]
     instance = pathlib.Path(instances) / 'benchmark-pure-integer' / 'neos-1337307_0_100'
-    {'budget': budget_mode, 'load': load_mode}[mode]()
+    {'budget': budget_mode, 'load': load_mode, 'measure': measure_mode,
+     'scan': scan_mode, 'wall': wall_mode}[mode]()

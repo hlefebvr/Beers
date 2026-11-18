@@ -21,6 +21,19 @@ if(BUILD_BILEVEL)
   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
 
+  # Native dual-simplex rules (HEkk proof noise, HEkkDual same-state skip).
+  add_executable(hbs-test-ekk-gates TestEkkGates.cpp)
+  target_link_libraries(hbs-test-ekk-gates PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-ekk-gates PRIVATE cxx_std_17)
+  target_compile_definitions(hbs-test-ekk-gates PRIVATE
+    HBS_E226_MPS="${PROJECT_SOURCE_DIR}/check/instances/e226.mps")
+  add_test(NAME hbs_unit_ekk_gates COMMAND hbs-test-ekk-gates)
+  add_executable(hbs-test-recovery-budget TestRecoveryBudget.cpp)
+  target_link_libraries(hbs-test-recovery-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-recovery-budget PRIVATE cxx_std_17)
+  target_compile_definitions(hbs-test-recovery-budget PRIVATE
+    HBS_E226_MPS="${PROJECT_SOURCE_DIR}/check/instances/e226.mps")
+  add_test(NAME hbs_unit_recovery_budget COMMAND hbs-test-recovery-budget)
   add_executable(hbs-test-heuristic-budget TestHeuristicBudget.cpp)
   target_link_libraries(hbs-test-heuristic-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-heuristic-budget PRIVATE cxx_std_17)
@@ -785,6 +798,32 @@ if(BUILD_BILEVEL)
   add_test(NAME hbs_node_padm_load_independent
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
       load "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+  add_test(NAME hbs_padm_work_measure
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
+      measure "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+  # mod010-0.500000's wide 1st PADM block: pricing-dominated solves are
+  # charged their PRICE/CHUZC/CHUZR work, and a clamp between the factor
+  # work and the full work stops the root 1st block.
+  add_test(NAME hbs_padm_scan_work
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
+      scan "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+  add_test(NAME hbs_padm_work_wall
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
+      wall "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+
+  # Default search policies fire where they were measured to fire
+  # (check_policy_gates.py): the "auto" face selector turns on once
+  # (OR10x100-0.50_10.dat-50), the root dense-cut rule refuses cuts
+  # (bmilplib_410_8), anchored long-row lookups equal full scans
+  # (nexp-150-20-8-5_0_100, HBS_PROP_ROW_ANCHOR_SHADOW), the probe survivor
+  # skip skips (general20-20-20-20-20-2), and root PADM finds the optimum of
+  # nursesched-sprint02_0_100 on seed 0.
+  foreach(_mode IN ITEMS face dense anchor survivor root-padm)
+    add_test(NAME "hbs_policy_gate_${_mode}"
+      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_policy_gates.py"
+        ${_mode} "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+    set_tests_properties("hbs_policy_gate_${_mode}" PROPERTIES TIMEOUT 300)
+  endforeach()
 
   # ---------------------------------------------------------------------------
   # User-defined bilevel heuristics (highs/bilevel/core/bilevel_heuristic.h,
@@ -825,12 +864,6 @@ if(BUILD_BILEVEL)
            COMMAND hbs-test-user-heur respopt "${HBS_UH_HP1}"
                    "$<TARGET_FILE:highs-bilevel-bin>")
   add_hbs_user_heur(response "${HBS_INSTANCE_ROOT}/synthetic/synth_uh_response") # constant + seed
-  add_test(NAME hbs_user_heur_response_corner
-           COMMAND hbs-test-user-heur response
-                   "${HBS_INSTANCE_ROOT}/synthetic/synth_uh_response"
-                   "$<TARGET_FILE:highs-bilevel-bin>")
-  set_tests_properties(hbs_user_heur_response_corner PROPERTIES
-    ENVIRONMENT "HBS_GREEDY_COMPLETION_CORNER=1")
   add_hbs_user_heur(nodebudget "${HBS_UH_MIBLP}") # node certifications charged
   add_hbs_user_heur(flood   "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8") # bounded certification
   add_hbs_user_heur(nodepub "${HBS_UH_GEN}")   # user-owned node cadence
@@ -918,7 +951,7 @@ if(BUILD_BILEVEL)
   set_target_properties(hbs-test-lambda-sparse PROPERTIES UNITY_BUILD OFF)
   add_test(NAME hbs_unit_lambda_sparse COMMAND hbs-test-lambda-sparse)
   set_tests_properties(hbs_unit_lambda_sparse PROPERTIES TIMEOUT 120
-    ENVIRONMENT "HBS_LAMBDA_CLEANUP_FASTLANE=true;HBS_LAMBDA_CLEANUP_STATS=1")
+    ENVIRONMENT "HBS_LAMBDA_CLEANUP_STATS=1")
   add_test(NAME hbs_lambda_sparse_identity
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_sparse.py"
       "$<TARGET_FILE:highs-bilevel-bin>"
@@ -965,8 +998,9 @@ if(BUILD_BILEVEL)
       "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
   set_tests_properties(hbs_ekk_ar_position_integration PROPERTIES TIMEOUT 600)
 
-  # The probe-propagation speedups (row range pre-test, fused capacity
-  # threshold, lambda-probe dual-first scan) keep full solves bit-identical,
+  # The probe-propagation speedups (row range pre-test and its relative
+  # clause, two-sided row scan, fused capacity threshold, lambda-probe
+  # dual-first scan) keep full solves bit-identical,
   # in lp-lp, mip-lp and a plain MIP, and their shadows find no mismatch.
   if(TARGET highs-bin)
     add_test(NAME hbs_lambda_probe_propagation_identity
@@ -986,6 +1020,16 @@ if(BUILD_BILEVEL)
   target_compile_features(hbs-test-compl-branching PRIVATE cxx_std_17)
   set_target_properties(hbs-test-compl-branching PROPERTIES UNITY_BUILD OFF)
   add_test(NAME hbs_unit_compl_branching COMMAND hbs-test-compl-branching)
+  add_test(NAME hbs_face_iteration_fallback
+    COMMAND hbs-test-compl-branching "[.face_iteration_fallback]")
+  set_tests_properties(hbs_face_iteration_fallback PROPERTIES
+    ENVIRONMENT "HBS_FACE_CANON_ITERS=0" TIMEOUT 120)
+  if(LP_IFACE_UPSTREAM)
+    add_test(NAME hbs_face_upstream_backend
+      COMMAND hbs-test-compl-branching "compl-branching-point-end-to-end")
+    set_tests_properties(hbs_face_upstream_backend PROPERTIES
+      ENVIRONMENT "HBS_TEST_LP_BACKEND=highs-upstream" TIMEOUT 120)
+  endif()
   # Engine-side leverage promotion: needs the per-process latched
   # HBS_BRANCH_LEVERAGE_FRAC gate at 0, hence its own process.  A dropped
   # promoted-pair guard shows up as an endless no-op dive, hence the timeout.

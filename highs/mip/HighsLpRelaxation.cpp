@@ -18,6 +18,7 @@
 
 #include "bilevel/data/env_flag.hpp"
 #include <cstdint>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -25,6 +26,7 @@
 #include <set>
 
 #include "lp_data/HighsSolve.h"  // For useIpm()
+#include "simplex/SimplexConst.h"
 #include "lp_iface/HighsLpBackend.h"
 #include "parallel/HighsParallel.h"
 #include "mip/HighsCutPool.h"
@@ -211,6 +213,220 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
   return lpsolver->lastResult();
 }
 
+// Face-LP iteration limit (HBS_FACE_CANON_ITERS overrides it: a test hook
+// that makes every face LP fail).
+constexpr LpCount kFaceCanonIterationLimit = 20000;
+
+bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
+                                           double dtol,
+                                           std::vector<double>& out,
+                                           FaceCanonStats& stats, HighsInt depth) {
+  ++stats.calls;
+  const LpSolveResult& r = lpsolver->lastResult();
+  if (r.status != LpStatus::kOptimal || !lpsolver->primalValuesValid() ||
+      !lpsolver->dualValuesValid() || !lpsolver->basisValid()) {
+    ++stats.fail_status;
+    return false;
+  }
+  const auto t0 = std::chrono::steady_clock::now();
+  const HighsInt ncol = lpsolver->numCols(), nrow = lpsolver->numRows();
+  if ((HighsInt)cost.size() != ncol) return false;
+  const std::vector<double>& x = lpsolver->colValues();
+  const std::vector<double>& cd = lpsolver->colDuals();
+  const std::vector<double>& rv = lpsolver->rowValues();
+  const std::vector<double>& rd = lpsolver->rowDuals();
+  const HighsInt nmodelcol = mipsolver.numCol();
+  const ModelView m = getModelView();
+
+  // Face bounds: the node LP's bounds, with every column of nonzero reduced
+  // cost (and every integer column) fixed at its value and every row of
+  // nonzero dual fixed at its activity.
+  std::vector<double>& cl = face_col_lower_;
+  std::vector<double>& cu = face_col_upper_;
+  std::vector<double>& rl = face_row_lower_;
+  std::vector<double>& ru = face_row_upper_;
+  cl.assign(m.col_lower, m.col_lower + ncol);
+  cu.assign(m.col_upper, m.col_upper + ncol);
+  rl.assign(m.row_lower, m.row_lower + nrow);
+  ru.assign(m.row_upper, m.row_upper + nrow);
+  double obj0 = 0.0;
+  for (HighsInt j = 0; j < ncol; ++j) {
+    obj0 += m.col_cost[j] * x[j];
+    const bool fix = std::fabs(cd[j]) > dtol ||
+                     (j < nmodelcol && mipsolver.isColIntegral(j));
+    if (fix && cl[j] < cu[j]) {
+      const double v = std::max(cl[j], std::min(cu[j], x[j]));
+      cl[j] = v;
+      cu[j] = v;
+    }
+  }
+  for (HighsInt i = 0; i < nrow; ++i) {
+    if (!(std::fabs(rd[i]) > dtol)) continue;
+    const double v = std::max(rl[i], std::min(ru[i], rv[i]));
+    rl[i] = v;
+    ru[i] = v;
+  }
+
+  // Keep the face LP on the same configured backend as the node relaxation.
+  // It owns its own model and basis, so edits never change the node LP.
+  if (!face_lp_) {
+    face_lp_ = createLpSolver(lpBackendFromOptions(*mipsolver.options_mip_));
+    if (!face_lp_) { ++stats.fail_status; return false; }
+    LpSettings settings;
+    settings.output = LpToggle::kOff;
+    settings.presolve = LpToggle::kOff;
+    settings.threads = LpThreads::kSerial;
+    settings.iteration_limit = kFaceCanonIterationLimit;
+    settings.random_seed = 0;
+    if (face_lp_->configure(settings) == LpReturn::kError) {
+      face_lp_.reset(); ++stats.fail_status; return false;
+    }
+  }
+  LpSolverInterface& face = *face_lp_;
+  auto slotGeneration = [&](const LpRow& lr) -> uint32_t {
+    return lr.origin == LpRow::Origin::kCutPool
+               ? mipsolver.mipdata_->cutpools[lr.cutpoolindex].getSlotGeneration(lr.index)
+               : 0;
+  };
+  bool rebuild = face.numCols() != ncol || face.numRows() != nrow ||
+                 face_sig_rows_.size() != (size_t)nrow ||
+                 face_sig_gen_.size() != (size_t)nrow ||
+                 face_sig_restarts_ != mipsolver.mipdata_->numRestarts ||
+                 face_sig_nnz_ != (int64_t)lpsolver->numNonzeros() ||
+                 face.lastResult().status != LpStatus::kOptimal;
+  if (!rebuild)
+    for (HighsInt i = 0; i < nrow; ++i) {
+      const LpRow& lr = lprows[i];
+      const auto& sg = face_sig_rows_[i];
+      if (sg.first != (lr.origin == LpRow::Origin::kModel ? lr.index : -1 - lr.index) ||
+          sg.second != lr.cutpoolindex || face_sig_gen_[i] != slotGeneration(lr)) {
+        rebuild = true;
+        break;
+      }
+    }
+  const bool first = face_prev_depth_ < 0 && rebuild;
+  const bool jump = depth >= 0 && face_prev_depth_ >= 0 && depth != face_prev_depth_ + 1;
+  face_prev_depth_ = depth;
+  bool ready = false;
+  HighsInt edits = 0;
+  LpBasis previous_basis;
+  bool node_start = false;
+  if (rebuild) {
+    ++stats.rebuilds;
+    HighsLp hlp;
+    exportLp(hlp);
+    hlp.col_cost_ = cost;
+    hlp.offset_ = 0.0;
+    hlp.col_lower_ = cl;
+    hlp.col_upper_ = cu;
+    hlp.row_lower_ = rl;
+    hlp.row_upper_ = ru;
+    face_sig_rows_.resize(nrow);
+    face_sig_gen_.resize(nrow);
+    for (HighsInt i = 0; i < nrow; ++i) {
+      face_sig_rows_[i] = {lprows[i].origin == LpRow::Origin::kModel
+                               ? lprows[i].index : -1 - lprows[i].index,
+                           lprows[i].cutpoolindex};
+      face_sig_gen_[i] = slotGeneration(lprows[i]);
+    }
+    face_sig_restarts_ = mipsolver.mipdata_->numRestarts;
+    face_sig_nnz_ = (int64_t)lpsolver->numNonzeros();
+    if (HighsLpBackend::loadHighsLpInto(face, std::move(hlp)) != LpReturn::kError) {
+      if (first) {
+        ready = face.clearSolverState() != LpReturn::kError;
+      } else {
+        LpBasis basis;
+        ready = lpsolver->getBasis(basis) != LpReturn::kError &&
+                face.setBasis(basis) != LpReturn::kError;
+      }
+    }
+  } else {
+    // Collect sparse bound edits before changing the LP so the start rule
+    // can compare their count with the face size and save the old basis.
+    for (int pass = 0; pass < 2; ++pass) {
+      const HighsInt dim = pass == 0 ? ncol : nrow;
+      const double* lo0 = pass == 0 ? face.colLowerData() : face.rowLowerData();
+      const double* up0 = pass == 0 ? face.colUpperData() : face.rowUpperData();
+      const auto& lo = pass == 0 ? cl : rl;
+      const auto& up = pass == 0 ? cu : ru;
+      auto& ix = pass == 0 ? face_edit_index_ : face_redit_index_;
+      auto& el = pass == 0 ? face_edit_lower_ : face_redit_lower_;
+      auto& eu = pass == 0 ? face_edit_upper_ : face_redit_upper_;
+      ix.clear(); el.clear(); eu.clear();
+      for (HighsInt k = 0; k < dim; ++k)
+        if (lo[k] != lo0[k] || up[k] != up0[k]) {
+          ix.push_back((LpIndex)k); el.push_back(lo[k]); eu.push_back(up[k]);
+        }
+    }
+    edits = (HighsInt)(face_edit_index_.size() + face_redit_index_.size());
+    node_start = !face_start_off_ && lpsolver->basisValid() &&
+                 (jump || 4 * (int64_t)edits > (int64_t)ncol + nrow);
+    if (node_start) face.getBasis(previous_basis);
+    ready = (face_edit_index_.empty() ||
+             face.changeColBounds((LpIndex)face_edit_index_.size(), face_edit_index_.data(),
+                                  face_edit_lower_.data(), face_edit_upper_.data()) != LpReturn::kError) &&
+            (face_redit_index_.empty() ||
+             face.changeRowBounds((LpIndex)face_redit_index_.size(), face_redit_index_.data(),
+                                  face_redit_lower_.data(), face_redit_upper_.data()) != LpReturn::kError);
+    // The caller's cost changes when its cache re-keys (restart, pair or
+    // row counts): the warm LP must solve the current objective.
+    if (ready && ncol > 0 &&
+        !std::equal(cost.begin(), cost.end(), face.colCostData()))
+      ready = face.changeColCostsRange(0, (LpIndex)ncol - 1, cost.data()) != LpReturn::kError;
+  }
+  bool ok = false;
+  if (ready) {
+    stats.setup_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    static const LpCount iteration_limit = [] {
+      const char* e = std::getenv("HBS_FACE_CANON_ITERS");
+      return e ? (LpCount)std::max(0, std::atoi(e)) : kFaceCanonIterationLimit;
+    }();
+    LpSolveRequest request;
+    request.start = first ? LpStart::kCold : LpStart::kWarm;
+    request.method = LpMethod::kDualSimplex;
+    request.iteration_limit = iteration_limit;
+    request.time_limit = std::max(mipsolver.options_mip_->time_limit - mipsolver.timer_.read(), 0.0);
+    if (work_deadline_ < kHighsInf)
+      request.work_deadline = face.effort() + std::max(0.0, work_deadline_ - lpsolver->effort());
+    if (node_start) {
+      LpBasis basis;
+      basis.valid = true;
+      basis.exact = true;
+      basis.col_status.resize(ncol);
+      basis.row_status.resize(nrow);
+      for (HighsInt j = 0; j < ncol; ++j) basis.col_status[j] = lpsolver->colBasisStatus(j);
+      for (HighsInt i = 0; i < nrow; ++i) basis.row_status[i] = lpsolver->rowBasisStatus(i);
+      if (face.setBasis(basis) != LpReturn::kError) {
+        request.method = LpMethod::kPrimalSimplex;
+        request.iteration_limit = std::min<LpCount>(iteration_limit, 1000);
+      } else node_start = false;
+    }
+    LpSolveResult result;
+    LpReturn status = face.solve(request, result);
+    stats.iters += std::max<LpCount>(0, result.simplex_iterations);
+    if (node_start && (status == LpReturn::kError || result.status != LpStatus::kOptimal)) {
+      face_start_off_ = true;
+      if (previous_basis.valid && face.setBasis(previous_basis) != LpReturn::kError) {
+        request.method = LpMethod::kDualSimplex;
+        request.iteration_limit = iteration_limit;
+        request.time_limit = std::max(mipsolver.options_mip_->time_limit - mipsolver.timer_.read(), 0.0);
+        status = face.solve(request, result);
+        stats.iters += std::max<LpCount>(0, result.simplex_iterations);
+      }
+    }
+    if (status != LpReturn::kError && result.status == LpStatus::kOptimal && face.primalValuesValid()) {
+      const std::vector<double>& z = face.colValues();
+      double obj1 = 0.0;
+      for (HighsInt j = 0; j < ncol; ++j) obj1 += m.col_cost[j] * z[j];
+      if (obj1 <= obj0 + 1e-6 * (1.0 + std::fabs(obj0))) {
+        out = z; ok = true; ++stats.ok;
+      } else ++stats.fail_obj;
+    } else ++stats.fail_status;
+  }
+  stats.seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  return ok;
+}
+
 void HighsLpRelaxation::getCutPool(HighsInt& num_col, HighsInt& num_cut,
                                    std::vector<double>& cut_lower,
                                    std::vector<double>& cut_upper,
@@ -395,27 +611,10 @@ void HighsLpRelaxation::applyRelaxationTuning(HighsLpBackend& lpsolver,
   // Forward the simplex tuning options to the node LP solver: they are
   // set on the MIP-level Highs instance, which otherwise only passes
   // logging, seed and tolerances through.
-  // EXPERIMENT: HBS_NODE_EDGEWT overrides the node-LP dual edge-weight strategy
-  // (-1 Choose / 0 Dantzig / 1 Devex / 2 Steepest).  Steepest-edge weight
-  // maintenance is costly on tiny warm re-solves; Devex/Dantzig may be cheaper.
-  {
-    lpsolver.setHighsOptionValue(
-        "simplex_dual_edge_weight_strategy",
-        (HighsInt)highs::bilevel::util::hbs_env_int(
-            "HBS_NODE_EDGEWT",
-            (int)mo.simplex_dual_edge_weight_strategy));
-  }
-  // EXPERIMENT: warm B&B node re-solves start from a near-optimal parent basis;
-  // cost perturbation then costs extra cleanup pivots.  HBS_NODE_NO_PERTURB=1
-  // disables it for the node LP to measure the iterations/node effect.
-  {
-    const char* np = std::getenv("HBS_NODE_NO_PERTURB");
-    lpsolver.setHighsOptionValue(
-        "dual_simplex_cost_perturbation_multiplier",
-        (np && std::atoi(np) != 0)
-            ? 0.0
-            : mo.dual_simplex_cost_perturbation_multiplier);
-  }
+  lpsolver.setHighsOptionValue("simplex_dual_edge_weight_strategy",
+                               mo.simplex_dual_edge_weight_strategy);
+  lpsolver.setHighsOptionValue("dual_simplex_cost_perturbation_multiplier",
+                               mo.dual_simplex_cost_perturbation_multiplier);
   // The node LP is the warm, same-dimension re-solve pattern the frozen
   // random-vector reuse was measured on, so enable it HERE rather than
   // globally: on a plain Highs object the option stays off and the simplex
@@ -2088,6 +2287,16 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         }
         LpSolveRequest ipm_request;
         ipm_request.ipm_iteration_limit = 200;
+        // Each recovery solve gets the time the MIP has left, as every other
+        // solve of the relaxation (makeRequest); false when none is left.
+        // Without it, an iteration limit hit late in the run started an
+        // unlimited IPX + crossover: supportcase6 (m 65.8k) ran 44-79 s per
+        // recovery and finished at 372 s against -t 300.
+        auto setRecoveryTimeLimit = [&]() {
+          ipm_request.time_limit = makeRequest(LpMethod::kBarrier).time_limit;
+          return ipm_request.time_limit > 0;
+        };
+        if (!setRecoveryTimeLimit()) return Status::kError;
         LpSolveResult ipm_result;
         mipsolver.profiling_->solveCall("LP3", mipsolver.submip);
         ipm->solve(ipm_request, ipm_result);
@@ -2100,8 +2309,12 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
           if (ipm_backend) ipm_backend->setBarrierSolver(kIpxString);
           ipm->configure(ipm_settings);
           mipsolver.profiling_->solveCall("LP4", mipsolver.submip);
+          if (!setRecoveryTimeLimit()) return Status::kError;
           ipm->solve(ipm_request, ipm_result);
         }
+        // Stopped by the time limit: no recovery (the re-solve would start
+        // from whatever basis IPX left, with no time to run).
+        if (ipm_result.status == LpStatus::kTimeLimit) return Status::kError;
         LpBasis ipm_basis;
         ipm->getBasis(ipm_basis);
         lpsolver->setBasis(ipm_basis);
@@ -2693,6 +2906,40 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
   return lpsolver->lastResult();
 }
 
+// sum_i x_i c_i as resolveLp always took it (a HighsCDouble from 0 over
+// the columns in order), over the nonzero-cost columns only (on the
+// KKT models most columns are dual columns without cost, and the sum is
+// a serial dependency chain).  Skipping a term x_i * 0 = +-0 (x_i finite)
+// leaves the sum unchanged bit for bit while its high part is finite:
+// two_sum(+-0, hi) returns hi (never -0: it starts at +0, and +0 + -0 is
+// +0) with error +0, and lo + (+0) == lo (lo is never -0 either).  A non-
+// finite value, or a non-finite result (an overflow is absorbing), takes
+// the full sum instead.
+HighsCDouble HighsLpRelaxation::lpObjectiveSum(
+    const std::vector<double>& col_value) {
+  const HighsInt num_col = mipsolver.numCol();
+  const double* cost = mipsolver.colCost();
+  if (objCostCopy_.size() != size_t(num_col) ||
+      (num_col > 0 && std::memcmp(objCostCopy_.data(), cost,
+                                  sizeof(double) * size_t(num_col)) != 0)) {
+    objCostCopy_.assign(cost, cost + num_col);
+    objNonzeroCols_.clear();
+    for (HighsInt i = 0; i != num_col; ++i)
+      if (!(cost[i] == 0.0)) objNonzeroCols_.push_back(i);
+  }
+  const double* x = col_value.data();
+  bool finite = true;
+  for (HighsInt i = 0; i != num_col; ++i) finite &= (x[i] - x[i] == 0.0);
+  HighsCDouble sum = 0;
+  if (finite) {
+    for (HighsInt i : objNonzeroCols_) sum += x[i] * cost[i];
+    if (std::isfinite(double(sum))) return sum;
+    sum = 0;
+  }
+  for (HighsInt i = 0; i != num_col; ++i) sum += x[i] * cost[i];
+  return sum;
+}
+
 HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
   fractionalints.clear();
 
@@ -2724,8 +2971,17 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
       case Status::kUnscaledDualFeasible:
       case Status::kUnscaledPrimalFeasible:
       case Status::kOptimal: {
-        HighsHashTable<HighsInt, std::pair<double, int>> fracints(
-            maxNumFractional);
+        // Built at the first fractional column (a continuous model
+        // never needs it); the same capacity, so the same iteration order.
+        std::unique_ptr<HighsHashTable<HighsInt, std::pair<double, int>>>
+            fracints_table;
+        auto fracints = [&]() -> HighsHashTable<HighsInt, std::pair<double, int>>& {
+          if (!fracints_table)
+            fracints_table.reset(
+                new HighsHashTable<HighsInt, std::pair<double, int>>(
+                    maxNumFractional));
+          return *fracints_table;
+        };
         const Solution sol = getSolution();
         ModelView lp = getModelView();
         const MatrixView matrix = getMatrixView();
@@ -2745,6 +3001,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
         static const std::vector<HighsInt> kNoScanCols;
         const std::vector<HighsInt>& scan_cols =
             side_thread_mode_ ? kNoScanCols : mipsolver.mipdata_->integral_cols;
+        const bool lp_has_cuts = lp.num_row > mipsolver.numRow();
         for (HighsInt i : scan_cols) {
           // for the fractionality we assume that LP bounds are not violated
           // bounds that are violated by the unscaled LP are indicated by the
@@ -2800,18 +3057,24 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
               col = mipsolver.mipdata_->symmetries.getBranchingColumn(
                   lp.col_lower, lp.col_upper, col);
 
-            auto& pair = fracints[col];
+            auto& pair = fracints()[col];
             pair.first += val;
             pair.second += 1;
           } else {
-            if (lpsolver->colBasisStatus(i) == LpBasisStatus::kBasic)
-              continue;
+            // Resets the age of tight cut rows only: nothing to do on an
+            // LP without cuts.  The three skip tests below have no side
+            // effect, so the cheap ones go first (the basis status
+            // is a call into the backend per integral column per node).
+            if (!lp_has_cuts) continue;
 
             const double glb = globaldom.col_lower_[i];
             const double gub = globaldom.col_upper_[i];
 
             if (std::min(gub - sol.col_value[i], sol.col_value[i] - glb) <=
                 mipsolver.mipdata_->feastol)
+              continue;
+
+            if (lpsolver->colBasisStatus(i) == LpBasisStatus::kBasic)
               continue;
 
             const HighsInt colStart = matrix.start[i];
@@ -2842,8 +3105,9 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
           }
         }
 
-        maxNumFractional =
-            std::max((HighsInt)fracints.size(), maxNumFractional);
+        maxNumFractional = std::max(
+            fracints_table ? (HighsInt)fracints_table->size() : HighsInt{0},
+            maxNumFractional);
 
         if (domain && !domain->getChangedCols().empty()) {
           // printf("resolving due to fixings of substituted columns\n");
@@ -2851,10 +3115,11 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
           continue;
         }
 
-        for (const auto& it : fracints) {
-          fractionalints.emplace_back(
-              it.key(), it.value().first / (double)it.value().second);
-        }
+        if (fracints_table)
+          for (const auto& it : *fracints_table) {
+            fractionalints.emplace_back(
+                it.key(), it.value().first / (double)it.value().second);
+          }
 
         if (roundable && !fractionalints.empty() && !side_thread_mode_) {
           std::vector<double> roundsol = sol.col_value;
@@ -2908,8 +3173,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
           objsum = 0;
         }
 
-        for (HighsInt i = 0; i != mipsolver.numCol(); ++i)
-          objsum += sol.col_value[i] * mipsolver.colCost(i);
+        objsum = lpObjectiveSum(sol.col_value);
 
         // Repair: the unscaled point misses primal feasibility, but nothing is
         // left to branch on, so try clamping it back inside the bounds and

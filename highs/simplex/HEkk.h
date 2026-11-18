@@ -207,6 +207,16 @@ class HEkk {
   double cumulativeBuildSyntheticTick() const {
     return cumulative_build_synthetic_tick_;
   }
+  double cumulativeScanWork() const { return cumulative_scan_work_; }
+  // Charge PRICE/CHUZC/CHUZR work (entries visited) to cumulative_scan_work_.
+  void addScanWork(const double entries) { cumulative_scan_work_ += entries; }
+  // Entries a PRICE of column into result visits: column-wise, every entry
+  // of matrix plus the passes over its columns; row-wise, the (partition
+  // prefix of the) rows in column's support plus the result.  O(count of
+  // column) for a row-wise PRICE, O(1) for a column-wise one.
+  static double priceScanWork(const bool col_price,
+                              const HighsSparseMatrix& matrix,
+                              const HVector& column, const HVector& result);
   void initialiseSimplexStats() { simplex_stats_.initialise(iteration_count_); }
   void reportSimplexStats(FILE* file, const std::string message = "") const {
     simplex_stats_.report(file, message);
@@ -597,6 +607,17 @@ class HEkk {
   // Data to be retained after proving primal infeasibility
   vector<HighsInt> proof_index_;
   vector<double> proof_value_;
+  // Basic-column noise rule (proofOfPrimalInfeasibility): proofs refuted by the reference criterion
+  // only through noise on basic columns, then re-assessed from a refined
+  // ray: accepted (the refined ray passes the reference criterion) or
+  // refused.  Lifetime counters of this instance (diagnostics and tests).
+  HighsInt proof_noise_verified_ = 0;
+  HighsInt proof_noise_refused_ = 0;
+  // Same-state skip (HEkkDual::reachedExactObjectiveBound): exact
+  // objective-bound checks skipped because
+  // the dual simplex had not moved since the last refuted one (lifetime
+  // counter of this instance; diagnostics and tests).
+  HighsInt objbound_samestate_skips_ = 0;
 
   // Data to be retained after computing primal or dual ray
   HighsRayRecord dual_ray_record_;
@@ -646,6 +667,18 @@ class HEkk {
   // only FTRAN/BTRAN/DSE updates, so adding it changes no existing budget;
   // callers that must bound refactorization-heavy solves add it themselves.
   double cumulative_build_synthetic_tick_ = 0.0;
+  // PRICE, CHUZC and CHUZR work: the matrix and vector entries those
+  // kernels visit, which the synthetic ticks above do not see (they count
+  // FTRAN/BTRAN/update and INVERT only).  On a short, wide LP that is
+  // nearly all the work: nw04's first PADM block (37 x 87482, 724k
+  // nonzeros) does 2950 update ticks of factor work per primal iteration
+  // against ~8e5 entries priced and scanned.  Charged once per kernel call
+  // with a count the call knows (never per entry, never a timer), only
+  // ever added to, and kept apart from both tick counters so that no
+  // reinversion decision and no existing tick budget changes; callers that
+  // must bound pricing-heavy solves add it themselves (the bilevel PADM
+  // clamp, bilevel/padm/padm_reformulation.cpp).
+  double cumulative_scan_work_ = 0.0;
   HighsInt debug_solve_call_num_;
   HighsInt debug_basis_id_;
   bool time_report_;

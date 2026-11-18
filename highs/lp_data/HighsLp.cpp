@@ -587,4 +587,9 @@ void HighsNameHash::update(int index, const std::string& old_name,
   }
 }
 
-void HighsNameHash::clear() { this->name2index.clear(); }
+void HighsNameHash::clear() {
+  // unordered_map::clear() zeroes the whole bucket array even when the map is
+  // empty; a cleared model keeps the bucket count of its last formed hash, and
+  // every Highs modifier clears the presolved model through here
+  if (!this->name2index.empty()) this->name2index.clear();
+}

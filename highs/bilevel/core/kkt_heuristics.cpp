@@ -979,12 +979,6 @@ namespace highs::bilevel
             stop_ = true;   // the time is up; a point cannot buy more
             return;
           }
-        // Attribution mode (HBS_HEUR_ALL): the WALL still stops the chain
-        // -- that branch is above and deliberately ahead of this one --
-        // but the soft pool no longer does, so every engine below runs and
-        // HBS_HEUR_ATTR can say what each of them was worth.
-        if (m_.heur_all_)
-          return;
         if (!(m_.heur_pool_ > Real(0)))
           return;                      // no pool: no stop
         if (m_.heur_spent_ < m_.heur_pool_)
@@ -1960,8 +1954,8 @@ namespace highs::bilevel
           std::cout << "[padm-node-debug] node query, published size="
                     << data_out->mip_solution.size() << "\n";
         stratcut_diag("node", data_out);
-        // Warm-up gate for ALL node heuristics (PADM re-solve / rounding
-        // polish): hold off until the search has run past
+        // Warm-up gate for the node heuristics (PADM re-solve, user kNode
+        // heuristics): hold off until the search has run past
         // HBS_NODE_HEUR_START (default 5s). Easy instances finish inside
         // the warm-up and never pay; only genuinely hard instances, still
         // running after it, get node-level heuristic effort.
@@ -1973,7 +1967,6 @@ namespace highs::bilevel
             r_.heur_.node_heur_ran_this_call_ = false;
             r_.heur_.node_heur_improved_this_call_ = false;
             padm_run_node(data_out, data_in);
-            round_run_node(data_out, data_in);
             // Hard-stop bookkeeping: only genuine RUNS (past each
             // heuristic's budget/backoff/dedup guards) count toward the
             // dry streak; a callback where both were skipped is not a
@@ -2069,68 +2062,6 @@ namespace highs::bilevel
           }
         // outcome < 0: engine aborted; pool already charged by invoke, no
         // cadence bookkeeping.
-      }
-
-      void
-      KktHeuristics::round_run_node(const HighsCallbackOutput* data_out,
-                     HighsCallbackInput* data_in)
-      {
-        node_heur_scaffold(
-          r_.heur_.rounding_enabled_ && r_.heur_.round_nodes_enabled_, data_out,
-          "[round-node]", r_.heur_.round_node_secs_, r_.heur_.round_node_runs_,
-          r_.heur_.round_node_seen_, r_.heur_.round_node_backoff_, r_.heur_.round_node_nonimp_,
-          [&] {
-            ensure_rounding();
-            // sigma dedup BEFORE paying the LP (decode-only, engine thread ok)
-            const std::string key =
-              r_.heur_.rounding_->decode_key(data_out->mip_solution);
-            return r_.heur_.round_node_sigmas_.insert(key).second;
-          },
-          [&](Real pool, Real& injected_obj) -> int {
-            Real cap = Real(1);
-            if (const char* s = std::getenv("HBS_ROUND_NODE_SECS"))
-              cap = Real(std::atof(s));
-            cap = std::max(Real(0.1),
-              std::min(cap, std::min(pool - r_.heur_.round_node_secs_,
-                r_.heur_.bnb_time_left(data_out))));
-
-            const auto t0 = std::chrono::steady_clock::now();
-            // fresh thread: aux solves must not run on the engine thread
-            // (thread-local scheduler mismatch; see polish_candidate)
-            auto fut = std::async(std::launch::async,
-              [this, data_out, cap, wall_left = r_.heur_.wall_left(data_out)]
-              { return r_.heur_.rounding_->run(data_out->mip_solution, cap,
-                                      /*kkt_consistent=*/true, wall_left); });
-            bool found = false;
-            try { found = fut.get(); }
-            catch (const std::exception&) {}
-            const Real secs = det_effort()
-              ? Real(r_.heur_.rounding_->effort_used() / det_ticks_per_sec())
-              : std::chrono::duration<Real>(
-                  std::chrono::steady_clock::now() - t0).count();
-            r_.heur_.round_node_secs_ += secs;
-            ++r_.heur_.round_node_runs_;
-
-            const Real ub = data_out->mip_primal_bound;
-            const bool have_ub = std::fabs(ub) < Real(1e30);
-            const bool improved = found
-              && (!have_ub
-                  || r_.heur_.rounding_->best_obj()
-                       < ub - Real(1e-6) * std::max(Real(1), std::fabs(ub)));
-            bool injected = false;
-            if (improved)
-              {
-                const RealVector& full = r_.heur_.rounding_->best_full();
-                // the real verdict, not "recorded": a point the gate turns
-                // down must not be counted as an injection (it drives the
-                // dry-run backoff below)
-                data_in->user_solution_source = kSolutionSourceBilevelPolish;
-                injected = data_in->trySolution(HighsInt(full.size()),
-                                                full.data());
-              }
-            injected_obj = r_.heur_.rounding_->best_obj();
-            return injected ? 1 : 0;
-          });
       }
 
       bool
@@ -2447,8 +2378,24 @@ namespace highs::bilevel
           : 0.0;
 
         // Progress probe: abort a run that has closed ZERO ADM alternations.
-        // A quarter of what PADM is about to be given, AND an absolute
-        // ceiling -- the fraction alone is the wrong shape.
+        // 0.4 of what PADM is about to be given, AND an absolute ceiling --
+        // the fraction alone is the wrong shape.
+        //
+        // The fraction was 0.25 while PADM work counted only factor ticks.
+        // Since 2026-11 the measure also charges PRICE/CHUZC/CHUZR scan work
+        // (padm_reformulation.cpp), so a policy second is a wall second on
+        // scan-heavy blocks too, and 0.25 no longer bought the wall the
+        // probe was sized for: nursesched-sprint02_0_100's first
+        // alternation (a 3523 x 10250 1st block, 15450 iterations) was cut
+        // and root PADM lost 1089.5 / 1090.5 (B&B 5.2x).  A panel
+        // (-t 300, seeds 0-4, both orders, fractions 0.25/0.33/0.4/0.5):
+        // 0.33 restores 3 of 4 sprint02 seeds, 0.4 all of them (nodes
+        // 1/1/286/1/176, the branch before), and on every espresso
+        // instance whose root probe fires (air04-0.1, co-100, irp,
+        // mushroom-best, neos-950242, nexp-150-20-8-5,
+        // nursesched-medium-hint03, supportcase6, plus jarama) 0.4 changes
+        // no incumbent (B&B 0.98-1.01, nodes 0.97-1.01); the dead runs pay
+        // 1.0-2.0 s more wall.  (docs/determinism.md)
         //
         // The question the probe asks is "has the first alternation closed",
         // i.e. have two block LPs been solved.  That is a property of the
@@ -2466,7 +2413,7 @@ namespace highs::bilevel
         // it, so on every instance whose old probe was under 10 s this is
         // bit-identical.  HBS_PADM_PROBE=0 disarms the probe;
         // HBS_PADM_PROBE_MAX=0 drops the ceiling.
-        Real probe_frac = Real(0.25);
+        Real probe_frac = Real(0.4);
         if (const char* pf = std::getenv("HBS_PADM_PROBE"))
           probe_frac = Real(std::atof(pf));
         Real probe_max = Real(10);
@@ -2487,7 +2434,6 @@ namespace highs::bilevel
           .initial_penalty_param(penalty0)
           .terminate_first_feasible(r_.heur_.padm_opts_.mode == 1)
           .objective_cut(r_.heur_.padm_opts_.mode == 3)
-          .ipm_init(r_.heur_.padm_opts_.ipm_init)
           // bounding is the B&B host's job
           .compute_hpr_bound(false)
           .probe_tick_limit(probe_ticks)
@@ -2926,15 +2872,6 @@ namespace highs::bilevel
         std::vector<Real> leader(r_.data_.ul_num_primal_vars, Real(0));
         for (Index v = 0; v < r_.data_.ul_num_primal_vars; ++v)
           leader[v] = data_out->mip_solution[v];
-        // The published point carries the FOLLOWER coordinates too, and they
-        // satisfy the lower-level rows at this very leader -- so they are a
-        // feasible starting point for the follower LP, not a guess.  Hand
-        // them over for the (cold) first follower solve; the engine ignores
-        // them afterwards (see BilevelGreedy::set_warm_point).
-        r_.heur_.greedy_->set_warm_point(std::vector<Real>(
-          data_out->mip_solution.begin(),
-          data_out->mip_solution.begin() + r_.data_.num_primal_vars));
-
         // BUDGET.  The COMPLETION is UNCAPPED: bounded by the wall deadline
         // (and the effort left) and by nothing else.  It is one follower LP
         // at one seed, so it cannot expand to fill a budget -- and a follower
@@ -3282,7 +3219,7 @@ namespace highs::bilevel
             const Index n_duals = r_.data_.num_ll_duals();
             // split the misses by cause: a column LL presolve PINNED to 0 vs
             // any other dual-block tightening (the closed form,
-            // the SD-exact/capacity M_v, Slater).  Both are adopted by
+            // the SD-exact M_v).  Both are adopted by
             // apply_padm_dual_bounds; the split says which source was biting.
             std::vector<char> is_pin(n_duals, 0);
             for (Index k : r_.ll_presolve_.pinned_dual_ids())
@@ -3542,8 +3479,6 @@ namespace highs::bilevel
           rows.push_back({h.name, 1});
         if (r_.heur_.padm_node_runs_)
           rows.push_back({"padm-node", (long long)r_.heur_.padm_node_runs_});
-        if (r_.heur_.round_node_runs_)
-          rows.push_back({"round-node", (long long)r_.heur_.round_node_runs_});
         for (const HeuristicManager::UserHeuristic& u : r_.heur_.user_heuristics_)
           if (u.node_runs)
             rows.push_back({u.name + " (nodes)", (long long)u.node_runs});
@@ -4112,8 +4047,6 @@ namespace highs::bilevel
             m.user_greedy_.reset(
               new GreedyHeuristic(r_.model_, r_.data_, r_.greedy_dom_shift()));
             m.user_greedy_->set_hpr_fallback(false);
-            // and never the corner seed: the response must be at x
-            m.user_greedy_->set_single_seed(true);
             // and never the EFFECTIVE bounds (adopt_effective_bounds): they
             // are consequences of the whole KKT model, leader rows included,
             // valid only where a bilevel-feasible point exists.  At another
@@ -4505,7 +4438,7 @@ namespace highs::bilevel
               ? Real(u.sched.node_start) : builtin_start;
             if (clock < start)
               continue;   // warm-up
-            // shallower nodes neither fire nor count (as padm_node_min_depth)
+            // shallower nodes neither fire nor count
             if (data_out->mip_node_depth < u.sched.node_min_depth)
               continue;
             const long long freq = std::max(1, u.sched.node_freq);

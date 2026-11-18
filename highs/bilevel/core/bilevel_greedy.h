@@ -122,11 +122,6 @@ namespace highs::bilevel
         /// respond to exactly the leader it is handed (the user heuristics'
         /// follower_response), which turns it off.  Default on.
         void set_hpr_fallback(bool on) { hpr_fallback_ = on; }
-        /// Only the supplied leader is ever completed: the all-lower-bound
-        /// corner seed (HBS_GREEDY_COMPLETION_CORNER) is never tried, so the
-        /// answer is always the response at THAT leader.  For the user
-        /// heuristics' follower_response.  Default off.
-        void set_single_seed(bool on) { single_seed_ = on; }
         /// DETERMINISTIC budget of the next run(), in simplex ticks summed
         /// over every LP it solves (0 = none, the default): each solve is
         /// interrupted once the run's ticks reach it (a simplex-interrupt
@@ -139,15 +134,6 @@ namespace highs::bilevel
         Count sel_ok() const { return sel_ok_; }
         Count sel_fallback() const { return sel_fallback_; }
 
-        /// A full primal point (x AND y, in the KKT model's column order) to
-        /// warm-start the FIRST follower solve from.  The caller has one: the
-        /// root LP point the hook publishes carries the follower coordinates
-        /// as well as the leader ones, and it satisfies the lower-level rows
-        /// at its own x, so at seed_relax it is a feasible point of the
-        /// follower LP rather than a guess.  Ignored once the first solve has
-        /// happened -- from then on the model's own basis is strictly better,
-        /// and setSolution would destroy it.
-        void set_warm_point(const std::vector<Real>& xy);
 
         // From a leader point `leader0` (values over the UL columns -- e.g. the
         // relaxation/node point, or all zero at the root): complete it to the
@@ -238,12 +224,12 @@ namespace highs::bilevel
 
         // run()'s phases.  Each carries the measured rationale for its own
         // gates.  The two seed phases are separate because their seeds differ
-        // in KIND, not count: try_ready_seeds consumes seeds already in hand,
-        // try_hpr_fallback solves an LP to produce one and only runs if those
+        // in KIND: try_ready_seed consumes the seed already in hand,
+        // try_hpr_fallback solves an LP to produce one and only runs if that
         // failed.
         void
-        try_ready_seeds(const std::vector<Real>* const* seeds, int n_seeds,
-                  TimePoint t0, Real time_cap, bool dbg, Attempt& a);
+        try_ready_seed(const std::vector<Real>& seed, TimePoint t0,
+                       Real time_cap, bool dbg, Attempt& a);
 
         void
         try_hpr_fallback(Real incumbent, Real time_cap, TimePoint t0, bool dbg,
@@ -393,7 +379,6 @@ namespace highs::bilevel
         std::vector<Real>  sel_cost_;           // its TRUE objective (see there)
         Real               gate_tol_ = Real(1e-6);
         bool               hpr_fallback_ = true;
-        bool               single_seed_ = false;
         double             tick_budget_ = 0.0;
         mutable double     ticks_run_ = 0.0;
         // One solve of `m` with `time_limit` (seconds, this solve) under the
@@ -416,10 +401,6 @@ namespace highs::bilevel
         IntValue foll_presolve_mode_ = IntValue(1);
         /// what the option is actually set to right now on foll_
         bool foll_presolve_on_ = false;
-        /// HBS_GREEDY_FOLL_WARMSTART
-        bool warm_enabled_ = false;   // matches the ctor and the doc
-        /// full primal point for the first solve (see set_warm_point)
-        std::vector<Real> warm_xy_;
         /// C1.d commits, as handed over (see DomShift).  extract_duals
         /// aggregates the duals; the LP itself is left alone.
         std::vector<DomShift> dom_shift_;

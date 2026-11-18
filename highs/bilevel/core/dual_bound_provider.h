@@ -71,64 +71,6 @@ namespace highs::bilevel
     };
 
     // -------------------------------------------------------------------
-    // Capacity-based bound, derived from the follower dual's FLOW structure
-    // rather than from reachability. For every fixed leader assignment y
-    // there is an optimal follower dual with
-    //
-    //     h_v <= w_v + phi(y) * max( outdeg(v) / Lambda , 1 )
-    //
-    // Derivation (four steps, each a one-line LP-duality fact):
-    //   (i)   h_v and the a_v lower-bound dual occur only in a_v's
-    //         stationarity row with opposite signs, so WLOG one of them is
-    //         zero; when h_v > 0 that row gives h_v <= w_v + out_v (w_v is
-    //         the FOLLOWER OBJECTIVE WEIGHT and the row's rhs -- hardcoding
-    //         1 here under-estimates M_v whenever some w_v > 1, which cuts
-    //         off bilevel-feasible points), where
-    //         out_v is the total dual weight on arcs LEAVING v;
-    //   (ii)  each leaving arc's dual q_vw is at most in_w, the dual weight
-    //         entering w;
-    //   (iii) w's own gate-column stationarity gives in_w <= p + t_w, with
-    //         p the follower-budget-row dual and t_w the x_w <= 1 bound dual;
-    //   (iv)  at optimality Lambda*p + sum_j t_j <= phi(y), and maximising
-    //         outdeg(v)*p + sum over the out-neighbourhood of t under that
-    //         budget yields phi(y)*max(outdeg(v)/Lambda, 1).
-    //
-    // The point: with M_v = W(R(v)) the SD block can be VACUOUS
-    // (sum_v 1/M_v <= Phi); the capacity bound makes the root row bite.
-    // (vacuity criterion + measurements: docs/sd_capacity_bound.md)
-    //
-    // OPTIMALITY-VALID, NOT GLOBALLY VALID. phi(y) is not known while the
-    // model is being built, so an incumbent objective Z is substituted. The
-    // bound then holds at every y with phi(y) <= Z -- in particular at every
-    // optimal y, since phi(y*) = OPT <= Z -- so at least one optimum is
-    // retained, which is what the SD row needs. Assignments with phi(y) > Z
-    // may be cut, and that is exactly the intent (they are worse than the
-    // incumbent). Consequences the caller MUST respect:
-    //   * pass a VALID upper bound on the optimum (a real incumbent value),
-    //     never a heuristic guess that might undershoot;
-    //   * when the incumbent improves, ADD a further, stronger McCormick row
-    //     -- never mutate the row already installed, whose validity is tied
-    //     to the Z it was built with.
-    // Validated in check/bilevel/TestSdBound.cpp (HBS_SDTEST_CAPBOUND=1),
-    // which asserts the cutoff-free per-sample form using each sample's own
-    // phi; mutation-checked via HBS_SDTEST_CAPSCALE (0.9x already fails).
-    // -------------------------------------------------------------------
-    class CapacityBoundProvider : public DualBoundProvider
-    {
-    public:
-      CapacityBoundProvider(const gated_network::Consensus& consensus,
-                            double incumbent_Z);
-
-      bool certified() const override { return ok_; }
-
-      double M(int linking_row_v) const override;
-
-    private:
-      bool ok_;
-      std::vector<double> M_by_row_;
-    };
-
-    // -------------------------------------------------------------------
     // Uncertified fallback for any instance not matching a recognized
     // structural fingerprint. certified() is always false; M() is never
     // meant to be called (callers gate on certified() first) and returns
@@ -152,14 +94,9 @@ namespace highs::bilevel
     std::unique_ptr<DualBoundProvider>
     select_reachability_provider(const gated_network::Consensus& consensus);
 
-    // Same selector, but preferring the capacity bound when a valid
-    // incumbent objective is available (HBS_SD_CAPBOUND). Falls back to the
-    // globally-valid reachability bound when no incumbent is known, so the
-    // caller never has to special-case "no primal yet".
-    std::unique_ptr<DualBoundProvider>
-    select_capacity_provider(const gated_network::Consensus& consensus,
-                             double incumbent_Z);
-
+    // The capacity bound h_v <= w_v + phi(y) max(outdeg(v) / Lambda, 1) is
+    // OPTIMALITY-valid only; it is applied lazily from the real incumbent by
+    // HighsSdCapBoundCuts (docs/sd_capacity_bound.md).
   }  // namespace core
 }  // namespace highs::bilevel
 

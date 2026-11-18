@@ -279,6 +279,10 @@ class HighsDomain {
 
     bool isActive() const { return domain != nullptr; }
 
+    // Both activity updates below are no-ops for a column without objective
+    // coefficient; the domain's updates skip the call for those.
+    bool hasCost(HighsInt col) const { return cost[col] != 0.0; }
+
     void updateActivityLbChange(HighsInt col, double oldbound, double newbound);
 
     void updateActivityUbChange(HighsInt col, double oldbound, double newbound);
@@ -317,6 +321,24 @@ class HighsDomain {
   std::vector<HighsDomainChange> domchgstack_;
   std::vector<Reason> domchgreason_;
   std::vector<std::pair<double, HighsInt>> prevboundval_;
+  // Per stack entry: kDomchgSuperseded once a later entry changes the same
+  // column (row) side, i.e. the entry is no longer its side's current
+  // position; kDomchgBranchChain when the entry or an earlier change of its
+  // side on the stack is a branching.  Set on push, the superseded bit
+  // cleared again when the later entry is backtracked; they answer
+  // getReducedDomainChangeStack's two questions per entry without the
+  // per-side positions and the walks along prevboundval_.
+  static constexpr uint8_t kDomchgSuperseded = 1;
+  static constexpr uint8_t kDomchgBranchChain = 2;
+  std::vector<uint8_t> domchgflags_;
+  void pushDomchgFlags(HighsInt prevPos, bool branching) {
+    uint8_t flags = branching ? kDomchgBranchChain : 0;
+    if (prevPos != -1) {
+      flags |= domchgflags_[prevPos] & kDomchgBranchChain;
+      domchgflags_[prevPos] |= kDomchgSuperseded;
+    }
+    domchgflags_.push_back(flags);
+  }
 
   std::vector<HighsCDouble> activitymin_;
   std::vector<HighsCDouble> activitymax_;
@@ -338,6 +360,11 @@ class HighsDomain {
   Reason infeasible_reason;
   HighsInt infeasible_pos;
 
+  // markPropagate for a row whose queue flag is known to be clear; defined
+  // (forced inline) in HighsDomain.cpp for the activity updates' loops.
+  template <bool kMinActivityMoved>
+  void markPropagateUnqueued(HighsInt row);
+
   void updateActivityLbChange(HighsInt col, double oldbound, double newbound);
 
   void updateActivityUbChange(HighsInt col, double oldbound, double newbound);
@@ -352,9 +379,13 @@ class HighsDomain {
 
   void updateRedundantRows(HighsInt row);
 
-  double doChangeBound(const HighsDomainChange& boundchg);
+  // complmarks = false skips the complementarity dirty marks (backtrack()
+  // for an entry whose marks are known to be set, see complMarksLivePos_)
+  double doChangeBound(const HighsDomainChange& boundchg,
+                       bool complmarks = true);
   // Row-active branching helpers (mirror the column path for row bounds).
-  double doChangeRowBound(const HighsDomainChange& boundchg);
+  double doChangeRowBound(const HighsDomainChange& boundchg,
+                          bool complmarks = true);
   void changeRowBound(HighsDomainChange boundchg, Reason reason);
   // Current node-local bound / stack position for a domain change that may
   // target a row (isRow) or a column.
@@ -446,6 +477,12 @@ class HighsDomain {
     std::vector<HighsInt> rowStart, rowEntry;  // model row -> row-pair indices
     std::vector<HighsInt> lamStart, lamEntry;  // col -> row pairs where it is lam
     std::vector<uint8_t> colTouchesRowPair;    // col appears in a row with a pair
+    // col -> the row pairs complMarkRowPairsForCol marks, in its order: the
+    // pairs where col is lam, then the pairs of each row of col's column
+    // (matrix order).  Built from the same matrix as colTouchesRowPair; a
+    // row pair has one row, so the list has no repeats (the walk over
+    // the column's rows was up to 16 % of the probe's apply + undo).
+    std::vector<HighsInt> markStart, markEntry;
   };
   std::shared_ptr<const ComplPairAdjacency> complAdj_;
   std::vector<uint8_t> complPairDirty_;
@@ -467,6 +504,89 @@ class HighsDomain {
   std::vector<HighsInt> complRowInpassHeap_;
   HighsInt complRowCursor_ = -1;
   bool complRowFullScan_ = true;
+  HighsInt stackWatchPos_ = -1;
+  // Every stack entry at a position >= this was pushed after the last call
+  // that could clear dirty flags (propagateComplementarity, an adjacency
+  // rebuild): the marks its bound change made are all still set, so undoing
+  // it would mark nothing new and backtrack() skips its marks.  Set to
+  // the stack size when such a call returns; lowered with the stack when it
+  // shrinks (whatever is pushed above the new top comes after that call).
+  HighsInt complMarksLivePos_ = 0;
+
+  // Anchored scans of long model rows.  A model row of at least
+  // kAnchoredRowMinLen entries whose scanned sides each have exactly one
+  // infinite contribution deduces only on those entries, yet propagate()
+  // walked the whole row for them and for its capacity threshold (on
+  // sp98ic_0_100 one 11405-entry row took 96 % of the lambda-probe's scanned
+  // entries and never deduced anything).  For such a row the domain keeps,
+  // per anchor state (stack size q, taken just below the last branching),
+  // the row's capacity threshold, a witness column (an unfixed entry
+  // attaining it), and its infinite contributions per side.  A later scan
+  // at stack size T, with the stack never below q in between, differs from
+  // the anchor state only in the columns of stack[q, T): the threshold is
+  // the anchor's maximum extended by those entries (a maximum, so exact and
+  // order-free, while the witness is not among them), and the single
+  // infinite entry of each scanned side is found among the anchor's and
+  // those entries and handed to propagateRowUpper / propagateRowLower as a
+  // one-entry row, which runs that entry's code of the full scan.  Anything
+  // else (no valid anchor, the witness changed, more than two infinite
+  // entries at the anchor, a candidate count other than one, a delta walk
+  // over a quarter of the row) scans the row in full and re-anchors it.
+  struct AnchoredRow {
+    HighsInt q = -1;        // anchor stack size; -1: no valid anchor
+    double cap = 0.0;       // capacity threshold at the anchor state
+    HighsInt witness = -1;  // column keeping cap exact; -1: no unfixed entry
+    HighsInt ninfmin = 0;   // infinite contributions at q (3: more than 2)
+    HighsInt ninfmax = 0;
+    HighsInt infmincol[2] = {-1, -1};
+    HighsInt infmaxcol[2] = {-1, -1};
+    double infminval[2] = {0.0, 0.0};
+    double infmaxval[2] = {0.0, 0.0};
+  };
+  static constexpr HighsInt kAnchoredRowMinLen = 1024;
+  // per model row: index into anchoredRows_ or -1; built lazily, never
+  // copied (a copy re-anchors)
+  std::vector<HighsInt> anchoredRowId_;
+  std::vector<AnchoredRow> anchoredRows_;
+  // largest anchor among the valid ones (-1: none), for backtrack()
+  HighsInt anchoredMaxQ_ = -1;
+  // re-anchoring scratch: column -> slot in anchoredOv_ (or -1)
+  std::vector<HighsInt> anchoredColSlot_;
+  struct AnchoredOverride {
+    HighsInt col;
+    double lb, ub;
+    bool lbset, ubset;
+  };
+  std::vector<AnchoredOverride> anchoredOv_;
+  void anchoredRowsClear() {
+    anchoredRowId_.clear();
+    anchoredRows_.clear();
+    anchoredMaxQ_ = -1;
+  }
+  // the stack was rewritten without restoring bounds: every anchor is void
+  void anchoredRowsInvalidate() {
+    for (AnchoredRow& a : anchoredRows_) a.q = -1;
+    anchoredMaxQ_ = -1;
+  }
+  // the stack shrank to newsize: anchors above it are void
+  void anchoredRowsBacktracked(HighsInt newsize) {
+    if (anchoredMaxQ_ <= newsize) return;
+    anchoredMaxQ_ = -1;
+    for (AnchoredRow& a : anchoredRows_) {
+      if (a.q > newsize) a.q = -1;
+      anchoredMaxQ_ = std::max(anchoredMaxQ_, a.q);
+    }
+  }
+  bool anchoredRowScan(HighsInt row, bool propRowBoth,
+                       HighsDomainChange* boundchgs, HighsInt& nup,
+                       HighsInt& nlo);
+  // HBS_PROP_ROW_ANCHOR_SHADOW: the lookup against a full scan of the row
+  void anchoredRowShadowCheck(HighsInt row, bool upscan, bool loscan,
+                              double cap, HighsInt ucol, HighsInt lcol) const;
+  bool anchoredRowLookup(HighsInt row, const AnchoredRow& a, bool upscan,
+                         bool loscan, double& cap, HighsInt& ucol,
+                         double& uval, HighsInt& lcol, double& lval) const;
+  void anchoredRowRebuild(HighsInt row, AnchoredRow& a);
 
   void complMarkRowPair(HighsInt p) {
     if (complRowPairDirty_[p]) return;
@@ -530,6 +650,7 @@ class HighsDomain {
         domchgstack_(other.domchgstack_),
         domchgreason_(other.domchgreason_),
         prevboundval_(other.prevboundval_),
+        domchgflags_(other.domchgflags_),
         activitymin_(other.activitymin_),
         activitymax_(other.activitymax_),
         activitymininf_(other.activitymininf_),
@@ -560,6 +681,7 @@ class HighsDomain {
         complRowInpassHeap_(other.complRowInpassHeap_),
         complRowCursor_(other.complRowCursor_),
         complRowFullScan_(other.complRowFullScan_),
+        complMarksLivePos_(other.complMarksLivePos_),
         col_lower_(other.col_lower_),
         col_upper_(other.col_upper_),
         row_lower_(other.row_lower_),
@@ -579,6 +701,7 @@ class HighsDomain {
     domchgstack_ = other.domchgstack_;
     domchgreason_ = other.domchgreason_;
     prevboundval_ = other.prevboundval_;
+    domchgflags_ = other.domchgflags_;
     activitymin_ = other.activitymin_;
     activitymax_ = other.activitymax_;
     activitymininf_ = other.activitymininf_;
@@ -608,6 +731,9 @@ class HighsDomain {
     complRowInpassHeap_ = other.complRowInpassHeap_;
     complRowCursor_ = other.complRowCursor_;
     complRowFullScan_ = other.complRowFullScan_;
+    stackWatchPos_ = -1;
+    complMarksLivePos_ = other.complMarksLivePos_;
+    anchoredRowsClear();
     col_lower_ = other.col_lower_;
     col_upper_ = other.col_upper_;
     row_lower_ = other.row_lower_;
@@ -644,7 +770,26 @@ class HighsDomain {
                              HighsDomainChange* boundchgs,
                              double* capacity = nullptr) const;
 
+  // propagateRowUpper and propagateRowLower of one row in
+  // a single pass over its entries (ninfmin <= 1, ninfmax <= 1).  Writes the
+  // upper side's deductions to boundchgs[0, nup) and the lower side's to
+  // boundchgs[nup, nup + nlo), exactly what the two calls write; boundchgs
+  // must hold 2 * Rlen entries.  capacity as for propagateRowUpper.
+  void propagateRowBoth(const HighsInt* Rindex, const double* Rvalue,
+                        HighsInt Rlen, double Rupper,
+                        const HighsCDouble& minactivity, HighsInt ninfmin,
+                        double Rlower, const HighsCDouble& maxactivity,
+                        HighsInt ninfmax, HighsDomainChange* boundchgs,
+                        HighsInt& nup, HighsInt& nlo, double* capacity) const;
+
   const std::vector<HighsInt>& getChangedCols() const { return changedcols_; }
+
+  // Watch the current stack size: stackWatchIntact() stays true while
+  // the stack never shrinks below it and is not rewritten, i.e. while the
+  // domain is the watched state plus later stack entries, each of which
+  // only tightens a bound.  One watch per domain (the lambda probe's).
+  void watchStack() { stackWatchPos_ = domchgstack_.size(); }
+  bool stackWatchIntact() const { return stackWatchPos_ >= 0; }
 
   // Rows whose node-local bounds changed since the last flush to the LP.
   const std::vector<HighsInt>& getChangedRows() const { return changedrows_; }
@@ -851,46 +996,31 @@ class HighsDomain {
 
   std::vector<HighsDomainChange> getReducedDomainChangeStack(
       std::vector<HighsInt>& branchingPositions) const {
+    // sized exactly up front (the stack can be hundreds of times longer
+    // than its reduction on wide models)
+    const HighsInt stacksize = domchgstack_.size();
+    HighsInt numkept = 0;
+    for (HighsInt i = 0; i < stacksize; ++i)
+      numkept += !(domchgflags_[i] & kDomchgSuperseded);
     std::vector<HighsDomainChange> reducedstack;
-    reducedstack.reserve(domchgstack_.size());
+    reducedstack.reserve(numkept);
     branchingPositions.reserve(branchPos_.size());
-    for (HighsInt i = 0; i < (HighsInt)domchgstack_.size(); ++i) {
-      // keep only the tightest bound change for each variable/row. A
-      // row-active branching change (isRow) stores a ROW index in
-      // .column, so it must be looked up in rowLowerPos_/rowUpperPos_,
-      // not the numCol-sized colLowerPos_/colUpperPos_ -- indexing the
-      // column-sized arrays with a row index was an out-of-bounds read,
-      // and one that fed directly into which literal this function keeps
-      // vs. drops, not just a memory-safety hazard.
-      const HighsInt lowerPos = domchgstack_[i].isRow
-                                     ? rowLowerPos_[domchgstack_[i].column]
-                                     : colLowerPos_[domchgstack_[i].column];
-      const HighsInt upperPos = domchgstack_[i].isRow
-                                     ? rowUpperPos_[domchgstack_[i].column]
-                                     : colUpperPos_[domchgstack_[i].column];
-      if ((domchgstack_[i].boundtype == HighsBoundType::kLower &&
-           lowerPos != i) ||
-          (domchgstack_[i].boundtype == HighsBoundType::kUpper &&
-           upperPos != i))
-        continue;
+    for (HighsInt i = 0; i < stacksize; ++i) {
+      // keep only the tightest bound change for each variable/row: the entry
+      // that is still its column (row) side's current position (rows are
+      // tracked in rowLowerPos_/rowUpperPos_, columns in
+      // colLowerPos_/colUpperPos_; see domchgflags_)
+      const uint8_t flags = domchgflags_[i];
+      if (flags & kDomchgSuperseded) continue;
 
-      if (domchgreason_[i].type == Reason::kBranching)
+      // a branching on this side anywhere down the entry's chain of earlier
+      // changes makes it a branching position
+      if (flags & kDomchgBranchChain)
         branchingPositions.push_back(reducedstack.size());
-      else {
-        HighsInt k = i;
-        while (prevboundval_[k].second != -1) {
-          k = prevboundval_[k].second;
-          if (domchgreason_[k].type == Reason::kBranching) {
-            branchingPositions.push_back(reducedstack.size());
-            break;
-          }
-        }
-      }
 
       reducedstack.push_back(domchgstack_[i]);
     }
 
-    reducedstack.shrink_to_fit();
     return reducedstack;
   }
 

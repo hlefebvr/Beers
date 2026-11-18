@@ -20,6 +20,7 @@
 class LpSolverInterface;
 class HighsDomain;
 struct HighsMipSolverData;
+struct HighsComplementarityPairValue;
 
 // A statistics counter the parallel tree's workers bump concurrently (they
 // share one HighsLambdaCleanup through mipdata): relaxed atomic adds, read
@@ -57,10 +58,9 @@ class HighsRelaxedStat {
 // are pivot-order luck, and value-based pair branching scores pairs off that
 // arbitrary vertex.  The cleanup solves a small auxiliary LP that, holding
 // everything else fixed at the node solution, finds the minimum-gap lambda:
-// min sum_pairs w_i * lambda_i, w_i = 1 per violated-partner pair by default
-// (HBS_LAMBDA_CLEANUP_W=gap restores w_i = |partner value|, which makes the
-// objective the TRUE complementarity gap -- docs/lambda_cleanup.md for why
-// uniform measures better).  lambda_i > 0 at that optimum means
+// min sum_pairs w_i * lambda_i, w_i = 1 per violated-partner pair (uniform;
+// w_i = |partner value| would make the objective the TRUE complementarity
+// gap -- docs/lambda_cleanup.md for why uniform measures better).  lambda_i > 0 at that optimum means
 // stationarity plus the node's fixings FORCE the violation (a load-bearing
 // pair); optimum 0 means every violated pair's dual can be driven to zero, so
 // a fully complementary point exists at this (x, y) and the overlay is an
@@ -80,13 +80,6 @@ class HighsRelaxedStat {
 
 // True iff HBS_LAMBDA_CLEANUP is set (cached; one value per process).
 bool lambdaCleanupEnabled();
-
-// Apply only changed cleanup LP bounds/costs between calls, through the LP
-// interface's set-form edits (every backend).  DEFAULT ON;
-// HBS_LAMBDA_CLEANUP_FASTLANE=0 restores full updates.  Both routes keep the
-// backend's full solve with its final status validation (Highs::run() on
-// the HiGHS backend).
-bool lambdaCleanupFastLane();
 
 // HBS_USERSOL_DUAL_REPAIR -- re-derive a rejected user solution's duals at its
 // fixed primal point instead of discarding the candidate (DEFAULT ON;
@@ -117,6 +110,14 @@ struct HighsLambdaCleanupWorker {
   // retired count on top of the budget, exactly in the huge-cold-solve case
   // the clamp exists for.  Kept so the rebuild can re-derive stop_tick.
   double tick_budget = 0.0;
+  // Backoff (unclamped workers):
+  // a warm solve that stops at its iteration or time limit is a futile
+  // call; after k consecutive ones (k <= 10) the next 2^k - 1 calls skip the
+  // LP and fall back to the raw values.  An Optimal solve resets the
+  // streak, and a new LP structure generation (restart) resets both.
+  int futile_streak = 0;
+  int64_t skip_left = 0;
+  int64_t backoff_generation = -1;
   // Work of LPs this worker has already discarded (rebuilds).
   double ticks_retired = 0.0;
   // Work of every cleanup LP this worker has solved.
@@ -139,9 +140,6 @@ struct HighsLambdaCleanupWorker {
   // >= 0 with cost 1, so the LP's optimal objective is the minimum achievable
   // total row violation and each column's value is that row's own violation.
   std::vector<LpIndex> elastic_lo, elastic_hi;
-  // Columns given a nonzero cost by the previous call, so the objective swap
-  // stays sparse (mirrors the deleted optimize_over in the bilevel wrapper).
-  std::vector<LpIndex> cost_cols;
   // Description applied to the branching LP.  Rebuilt with the LP and kept
   // in step with the mixed-row infeasibility probe, whose freed rows must be
   // restored by the next call's sparse updates.  Elastic repair LPs do not
@@ -246,6 +244,11 @@ struct HighsLambdaCleanup {
   // Their sum excludes construction, scoring, and result extraction.
   HighsRelaxedStat<double> update_time_ = 0.0;
   HighsRelaxedStat<double> solve_time_ = 0.0;
+  // The pair-value pass of the calls that reach the LP (neither all pairs
+  // satisfied nor skipped by the backoff), and the result extraction after
+  // an Optimal solve (cleaned_float / cleaned_dual).
+  HighsRelaxedStat<double> pass_time_ = 0.0;
+  HighsRelaxedStat<double> extract_time_ = 0.0;
   HighsRelaxedStat<int64_t> solve_calls_ = 0;
   HighsRelaxedStat<int64_t> sparse_calls_ = 0;
   // Entries submitted / left unchanged by the sparse main-call updates.
@@ -258,6 +261,10 @@ struct HighsLambdaCleanup {
   HighsRelaxedStat<int64_t> fallbacks_ = 0;
   HighsRelaxedStat<int64_t> fallback_infeasible_ = 0;
   HighsRelaxedStat<int64_t> fallback_iterlimit_ = 0;
+  HighsRelaxedStat<int64_t> fallback_timelimit_ = 0;
+  // Calls the backoff skipped (see HighsLambdaCleanupWorker::futile_streak);
+  // not in calls_ or fallbacks_.
+  HighsRelaxedStat<int64_t> backoff_skips_ = 0;
   // run() refused or failed outright (kError): the LP could not be set up,
   // or a solve failed -- never expected.
   HighsRelaxedStat<int64_t> fallback_error_ = 0;
@@ -413,5 +420,18 @@ struct HighsLambdaCleanup {
     return "the duals were re-derived";
   }
 };
+
+// The clamped pair values the last HighsLambdaCleanup::run call on `worker`
+// computed at the node solution `sol` (same vector object) and its local
+// domain, or nullptr.  The caller guarantees the local domain did not change
+// since that call.
+const std::vector<HighsComplementarityPairValue>* lambdaCleanupPairValues(
+    const HighsLambdaCleanupWorker& worker, const std::vector<double>& sol);
+// For the pair values lambdaCleanupPairValues returns, one byte per pair,
+// nonzero exactly when the pair passes the branching loop's candidate test
+// (valid and !(violation <= feastol), feastol = mipdata.feastol), or nullptr
+// when the last run() did not maintain the flags.
+const uint8_t* lambdaCleanupCandidateFlags(
+    const HighsLambdaCleanupWorker& worker, const std::vector<double>& sol);
 
 #endif

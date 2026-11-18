@@ -200,6 +200,47 @@ Free-format MPS parsing, unrelated to bilevel except that large instances made i
   files seen so far is under a millisecond.
 - A character-membership table for whitespace scanning (`stringutil.cpp`).
 
+## 9. Dual phase 2 on refuted infeasibility proofs — `HEkk.cpp`, `HEkkDual.{h,cpp}`
+
+Two changes motivated by repeated work on a degenerate LP family (eil33-2
+complementarity-RINS search LPs, report R8, 2026-10-20). The proof rule changes numerical
+acceptance; the objective-bound change skips only a previously refuted check:
+
+- **Basic-column noise rule** (unconditional; its environment kill switch was deleted
+  on 2026-11-12, before the landing). A possibly-dual-unbounded step is accepted
+  only with a proof of primal infeasibility, y^T A x >= y^T b with y = e_p^T B^-1. Every
+  basic column other than the leaving one has an exactly zero proof coefficient; the
+  product left 1e-10..3e-8 there, and on a basic column with an infinite bound that alone
+  exceeded `small_matrix_value` and refuted proofs with gaps of 1e3..1e6. Each refutation
+  makes the row taboo and rebuilds, so one infeasible LP ran thousands of rounds. A proof
+  refuted only through such noise-sized entries (`small_matrix_value * max(1, max |proof
+  entry|)`, infinite bound in the entry's direction; finite-bound entries always count) is
+  re-assessed from a once-refined ray: it must then meet the reference criterion.
+  Remaining basic noise still refutes the proof. This deliberately differs from donor
+  `1cec87538`, whose relative noise-mass/gap allowance accepted an exactly feasible
+  LP with a free basic variable equal to 2^31. That rule only excluded points of
+  bounded magnitude, which does not establish infeasibility for unbounded columns.
+  `hbs_unit_ekk_gates` retains the large-basic feasible control and cases where genuine
+  refinement succeeds; the residual-noise case is refused.
+  **Evidence, and which rule it measured.** Report R8 (2026-10-20) measured the trigger:
+  eil33-2_0_100's CLNS rung 2 had up to ~8000 refuted proofs (sumInf 1e-9..3e-8, all on
+  basic infinite-bound columns), B&B 7.19 -> 2.59 s; at today's tip that trigger is gone
+  and the eil33-2 / eilB101 trees do not depend on the rule. Report A4 (2026-10-23)
+  counted firings with the **donor** rule (its relative noise-mass bound): enigma-0.5
+  native 196 of 24234 proofs (128 accepted only through that bound), general30-30-20 33 of
+  3048, eil33-2 1 per arm, nowhere else; those numbers are not the shipped rule's. The
+  shipped rule visibly changes the enigma-0.500000 tree (review R90, `-t 300`, seeds 0-7):
+  7 of 8 seeds need more nodes (geomean 1.066x; seed 0 55,091 vs 37,719 nodes, 11.07 vs
+  7.26 s), the same optimum 3 on every seed, and attribution runs put the whole change on
+  this rule. The counters (`HEkk::proof_noise_verified_` / `_refused_`) give the shipped
+  rule's firing counts.
+- **Same-state objective-bound skip** (unconditional; its kill switch was deleted on
+  2026-11-12). After a refuted exact objective-bound check, a recheck at the same
+  iteration count and the same (exactly equal) updated dual objective is skipped: its
+  result is known. Those rounds re-entered the check up to 61 times per iteration (R8:
+  8049 checks on the eil33-2 rung, 405 with the skip, rung 5.9 -> 4.7 s; A4: no tree
+  change on any of 18 instances). `Highs::objectiveBoundSameStateSkips()` counts it.
+
 ---
 
 ## Auditing this layer

@@ -42,7 +42,7 @@ solver.solve(options);
 | `kRoot` | inside the root heuristic pass (`RootHeuristicPass::run`) on the first root LP point, once per solve. `RootSlot::kFirst` runs **before every built-in engine** (ahead of the completion); `kLast` runs **after the alternate-seed pass and its budget check, before the PADM lanes join** (and so before DVS seeded). Several heuristics in one slot run in **registration order**. | on |
 | `kRootDone` | inside the end-of-root **second** pass, which only runs when root separation moved the root point and no incumbent exists (same slots). If the first-LP call point never fired, the late first pass takes both bits. | off |
 | `kRootSepaRound` | after a root separation round, while no incumbent exists, sharing the round's ONE candidate vector and ONE `inject_best` with the built-in completion lane (so neither can overwrite or disarm the other's point); skipped once the shared root pool is spent (read, never charged). Each heuristic has a cumulative sepa pool of one call cap (`time_cap`) over all rounds. | off |
-| `kNode` | at published node LP points, after node PADM and node rounding, on the heuristic's **own** node budget (see below): `node_freq`, `node_min_depth`, optional exponential `backoff` after two dry runs, its own warm-up `node_start`. | off |
+| `kNode` | at published node LP points, after node PADM, on the heuristic's **own** node budget (see below): `node_freq`, `node_min_depth`, optional exponential `backoff` after two dry runs, its own warm-up `node_start`. | off |
 
 **Node cadence.** The MIP publishes a node LP point every K-th evaluated open node
 (`HIGHS_USERSOL_NODE_FREQ`). *Built-in cadence:* when the built-in node engines are on
@@ -51,8 +51,7 @@ counts those publications -- the heuristic fires on every `node_freq`-th one. *U
 otherwise the kNode user heuristics own it: K = the smallest `node_freq` among them, and
 `node_freq` counts evaluated open nodes -- each heuristic fires once at least `node_freq`
 nodes have passed since its last fire (so `node_freq` 3 and 6 fire every 3rd and 6th node).
-Either way the publisher also applies `HIGHS_USERSOL_MIN_DEPTH` (set by `padm_node_min_depth`),
-and under the parallel tree only the main thread's dives publish, so there `node_freq`
+Either way, under the parallel tree only the main thread's dives publish, so there `node_freq`
 effectively counts publications. The user-owned cadence's `HIGHS_USERSOL_NODE_FREQ` is
 restored to its previous value (or unset) when the solve returns.
 
@@ -236,7 +235,7 @@ Mechanism:
   lane's completion.  **A lane's result is a function of its tick budget
   only; the wall cap is a safety net at 2x the budget and a lane it cuts
   contributes nothing.**  MIP 1st blocks (certified integer leader
-  columns) and IPM init (`HBS_PADM_IPM` / `PADM_IPM_INIT`) count no ticks;
+  columns) count no ticks;
   such a lane is bounded by the wall safety net only; if it completes on
   its own its point is kept (deterministic), if the net cuts it the point
   is dropped (rndgraph-80_1-3-3_007, a binary SD-exact leader: the lane
@@ -532,8 +531,7 @@ heuristics run:
   C1.d dominated bounds, BOTH sides (`apply_dominated`);
 * FINITE upper bounds: `derive_and_apply_lambda_bounds` (closed form),
   `add_exact_sd_row`'s
-  oracle/capacity `M_v` column bound, `compute_slater_dual_bounds` under
-  `HBS_SLATER=apply`.
+  oracle `M_v` column bound.
 
 Each says the model keeps ONE dual representative and drops the others. Left
 free, the alternation converges to whichever one its own LP lands on, and the

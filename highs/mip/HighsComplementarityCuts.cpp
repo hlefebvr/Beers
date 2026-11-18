@@ -246,8 +246,7 @@ static constexpr HighsInt kGlobalizeMinAttempts = 50;
 // Bound-product cuts (s/s_ub + l/l_ub <= 1 from finite globally valid
 // bounds on BOTH pair sides): 0 disables.  The bounds appear dynamically --
 // cutoff-driven redcost tightening flips l bounds from inf to finite on
-// incumbent improvements (Slater bounds, when applied, provide them
-// statically) -- so the cuts are emitted from the separator whenever a
+// incumbent improvements -- so the cuts are emitted from the separator whenever a
 // violated pair has both bounds, and re-emitted when a bound improves.
 static bool bpcEnabled() {
   static bool v = [] {
@@ -365,15 +364,7 @@ struct CandStat {
 static CandStat cstat;
 
 // ---------------------------------------------------------------------------
-// Node-cut DEPTH gate + per-depth accounting.
-//
-// Node complementarity cuts had no notion of search depth anywhere in the
-// stack before this.  Two shapes are exposed, both read once from the
-// environment (so a run is a single fixed policy, deterministic):
-//
-//   HBS_CUT_DEPTH=D    hard cutoff: no node cuts at depth > D (0/unset=off).
-//   HBS_CUT_DEPTH_STEP=k  decaying budget: the per-node accepted-cut cap
-//                      becomes max(1, cut_limit - depth/k) (0/unset=off).
+// Node-cut per-depth accounting.
 //
 // HBS_DEPTHSTAT=1 prints, per log2 depth bucket, how many node separation
 // calls happened and how many cuts they accepted.
@@ -387,27 +378,10 @@ static int cutDepthBucket(HighsInt d) {
 static const char* const kCutDepthName[13] = {
     "0",      "1",       "2-3",     "4-7",    "8-15", "16-31", "32-63",
     "64-127", "128-255", "256-511", "512-1k", "1k-2k", "2k+"};
-// Hard depth cutoff for node cuts; 0 = disabled.
-static HighsInt cutDepthMax() {
-  static const HighsInt v = [] {
-    const char* p = std::getenv("HBS_CUT_DEPTH");
-    return p ? (HighsInt)std::atoi(p) : (HighsInt)0;
-  }();
-  return v;
-}
-// Depth step for the decaying budget; 0 = disabled (flat budget).
-static HighsInt cutDepthStep() {
-  static const HighsInt v = [] {
-    const char* p = std::getenv("HBS_CUT_DEPTH_STEP");
-    return p ? (HighsInt)std::atoi(p) : (HighsInt)0;
-  }();
-  return v;
-}
 struct CutDepthStat {
   const bool enabled = std::getenv("HBS_DEPTHSTAT") != nullptr;
   std::atomic<long> calls[13];
   std::atomic<long> cuts[13];
-  std::atomic<long> gated{0};
   CutDepthStat() {
     for (int i = 0; i < 13; ++i) {
       calls[i].store(0);
@@ -423,8 +397,8 @@ struct CutDepthStat {
     }
     std::fprintf(stderr,
                  "[depthstat-cut] main-node sepa calls %ld, cuts accepted %ld "
-                 "(%.2f/call), depth-gated calls %ld\n",
-                 tc, tk, tc ? (double)tk / tc : 0.0, gated.load());
+                 "(%.2f/call)\n",
+                 tc, tk, tc ? (double)tk / tc : 0.0);
     for (int i = 0; i < 13; ++i) {
       const long c = calls[i].load();
       if (!c) continue;
@@ -846,7 +820,8 @@ HighsComplementarityCuts::cutBreakdown() const {
   return {{"intersection (root, pooled)", ic_root_pooled_},
           {"intersection (global companion, pooled)", ic_global_},
           {"bound-product (emitted)", bpc_emitted_},
-          {"bound-product (pooled)", bpc_pooled_}};
+          {"bound-product (pooled)", bpc_pooled_},
+          {"intersection (dense, refused)", dense_refused_}};
 }
 
 // --- Bound-product cuts --------------------------------------------
@@ -2082,6 +2057,29 @@ bool HighsComplementarityCuts::buildGlobalApexVariant(SepCtx& ctx, size_t vi,
   return have_gcut;
 }
 
+// Dense intersection cuts.  A cut's support is the union of its column
+// rays and of the rows of every nonbasic row ray (expanded through A), so a
+// ray through a long row (the strong-duality aggregate and corner rows of
+// the pair models, 500-1500 entries) or through an earlier dense cut makes
+// the cut dense, and each dense cut in the LP makes the next round's cuts
+// dense in turn.  On interKP-500-100-3-1 (probe-route root) 27 cuts of 1380
+// entries enter in one round, the LP grows from 6.7k to ~95k entries, and
+// the tree takes 1.4x the nodes at twice the cost per node, in both node-LP
+// solvers.  The dense cuts have the HIGHER efficacy (0.58 vs 0.27 for the
+// sparse ones) and lift the root bound, so no efficacy test separates them.
+// Rule: at the root, a cut with more than max(0.3 x columns, 200) entries
+// is not pooled.  A budget of dense entries (1 or 2 x the model rows'
+// entries, 4-9 dense cuts on interKP) kept most of the node increase, so the
+// rule admits none.  Measured on the 137 of 326 espresso+lungo instances
+// where it fires (-t 60, 2026-10): solved counts unchanged, shifted geomean
+// 0.92 and 0.91 with the two node-LP solvers; interKP-500-100-{2-2,4-2,3-1}
+// 0.19-0.43.  Scope: root cuts only.  The globally valid companions of node
+// cuts (poolGlobalCut) are built only off the root (`globalize` requires
+// !atRoot), so they are outside the rule, as they were when it was measured.
+static double denseCutLength(HighsInt numCol) {
+  return std::max(0.3 * double(numCol), 200.0);
+}
+
 void HighsComplementarityCuts::buildCutCandidates(
     SepCtx& ctx, bool globalize, std::vector<Candidate>& candidates,
     HighsInt& cutsAdded) {
@@ -2089,7 +2087,6 @@ void HighsComplementarityCuts::buildCutCandidates(
   const HighsMipSolver& mip = ctx.mip;
   const HighsInt numCol = ctx.numCol;
   const HighsInt numRow = ctx.numRow;
-  const HighsInt numModelRow = ctx.numModelRow;
   const double feastol = ctx.feastol;
   const HighsDomain& gdom = ctx.gdom;
   const std::vector<double>& growLower = ctx.growLower;
@@ -2132,10 +2129,7 @@ void HighsComplementarityCuts::buildCutCandidates(
     // tableau_row = e_col, bi_row = 0 with no BTRAN at all (see
     // ViolatedPair::s_unit_row).  Reuse of the B^{-T}e_p vector between
     // getBasisInverseRow and getReducedRow halves the BTRANs per basic side;
-    // the cut coefficients are bit-identical.  HBS_CCUT_NO_BTRAN_REUSE=1
-    // restores the recompute path (A/B check).
-    static const bool _no_reuse =
-        std::getenv("HBS_CCUT_NO_BTRAN_REUSE") != nullptr;
+    // the cut coefficients are bit-identical.
     if (vp.s_unit_row) {
       std::fill(bi_row_s_.begin(), bi_row_s_.end(), 0.0);
       std::fill(tableau_row_s_.begin(), tableau_row_s_.end(), 0.0);
@@ -2148,8 +2142,7 @@ void HighsComplementarityCuts::buildCutCandidates(
     } else {
       if (lp.basisInverseRowDense(p_s, bi_row_s_.data()) != LpReturn::kOk)
         continue;
-      const double* reuse_s = _no_reuse ? nullptr : bi_row_s_.data();
-      if (lp.tableauRowDense(p_s, tableau_row_s_.data(), reuse_s) !=
+      if (lp.tableauRowDense(p_s, tableau_row_s_.data(), bi_row_s_.data()) !=
           LpReturn::kOk)
         continue;
     }
@@ -2161,8 +2154,7 @@ void HighsComplementarityCuts::buildCutCandidates(
     } else {
       if (lp.basisInverseRowDense(p_l, bi_row_l_.data()) != LpReturn::kOk)
         continue;
-      const double* reuse_l = _no_reuse ? nullptr : bi_row_l_.data();
-      if (lp.tableauRowDense(p_l, tableau_row_l_.data(), reuse_l) !=
+      if (lp.tableauRowDense(p_l, tableau_row_l_.data(), bi_row_l_.data()) !=
           LpReturn::kOk)
         continue;
     }
@@ -2228,6 +2220,13 @@ void HighsComplementarityCuts::buildCutCandidates(
     const BuiltCut& win = *winp;
 
     debugCheckCut(ctx, vi, win, atRoot ? "root" : "local");
+
+    // Dense-cut rule (see denseCutLength): at the root, a cut longer than
+    // the dense length is not pooled.
+    if (atRoot && double(win.inds.size()) > denseCutLength(numCol)) {
+      ++dense_refused_;
+      continue;
+    }
 
     if (cdiag.enabled) {
       const double minmarg = std::min(s_val, l_val);
@@ -2300,8 +2299,9 @@ void HighsComplementarityCuts::buildCutCandidates(
       if (cutGen.finalizeAndAddCut(ctx.gdom, cut_inds, cut_vals, le_rhs,
                                    /*skipTinyDrop=*/true,
                                    /*propagate=*/true,
-                                   /*extractCliques=*/false))
+                                   /*extractCliques=*/false)) {
         ++ic_root_pooled_;
+      }
       ++cutsAdded;
     } else {
       // Keep as a candidate; scoring and selection happen after the loop.
@@ -2371,13 +2371,9 @@ void HighsComplementarityCuts::separateLpSolution(
       mip.mipdata_->cutuse_phase_.load(std::memory_order_relaxed) == 2)
     return;
 
-  // Depth gate (node cuts only).  nodeDepth() is the search depth of the node
-  // being separated, refreshed once per HighsSeparation::separate() call.
+  // nodeDepth() is the search depth of the node being separated, refreshed
+  // once per HighsSeparation::separate() call.
   const HighsInt node_depth = atRoot ? HighsInt{0} : nodeDepth();
-  if (!atRoot && cutDepthMax() > 0 && node_depth > cutDepthMax()) {
-    if (cdepth.enabled && !mip.submip) ++cdepth.gated;
-    return;
-  }
 
   const HighsInt freq = mip.options_mip_->mip_complementarity_cut_frequency;
   if (freq <= 0) return;
@@ -2443,27 +2439,9 @@ void HighsComplementarityCuts::separateLpSolution(
 
   if (violated.empty()) return;
 
-  // TEMPORARY (HBS_CUT_LIMIT=n): override the node cut cap from the
-  // environment so a A/B can hold the accepted-cut budget fixed while
-  // widening the candidate pool (HIGHS_COMPL_CAND_MULT).  There is no CLI
-  // or env for mip_complementarity_cut_limit otherwise.
-  static const HighsInt env_cut_limit = [] {
-    const char* p = std::getenv("HBS_CUT_LIMIT");
-    return p ? (HighsInt)std::atoi(p) : (HighsInt)0;
-  }();
-  const HighsInt base_cut_limit =
-      env_cut_limit > 0
-          ? env_cut_limit
-          : (mip.options_mip_->mip_complementarity_cut_limit > 0
-                 ? mip.options_mip_->mip_complementarity_cut_limit
-                 : kDefaultCutLimit);
-  // Decaying budget: at node depth d the accepted-cut cap shrinks by one per
-  // HBS_CUT_DEPTH_STEP levels, floored at 1.  Root cuts are unaffected (they
-  // use the fixed cap 100 below).
-  const HighsInt cut_limit =
-      (!atRoot && cutDepthStep() > 0)
-          ? std::max(HighsInt{1}, base_cut_limit - node_depth / cutDepthStep())
-          : base_cut_limit;
+  const HighsInt cut_limit = mip.options_mip_->mip_complementarity_cut_limit > 0
+                                 ? mip.options_mip_->mip_complementarity_cut_limit
+                                 : kDefaultCutLimit;
 
   // Process most-violated pairs first.
   // At the root node (atRoot above -- root_eval_active_, NOT num_nodes == 0)

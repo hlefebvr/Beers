@@ -113,6 +113,73 @@ enum MipSolutionSource : int {
   kSolutionSourceCount
 };
 
+// One complementarity pair evaluated at a column solution.  The primal side
+// is the column's RESIDUAL from the pair's reference bound (column pairs --
+// value - bound_val for a lower-side pair, bound_val - value for an
+// upper-side one; every historic pair has bound_val == 0 and lower side, so
+// this is the plain column value there) or the residual of the inequality
+// row to its active bound (row pairs); the dual side is always a column
+// value.  The violation is min(|primal|, |dual|) -- a PER-PART test,
+// deliberately not the product s*lambda, which is scale-sensitive: a tiny
+// residual times a large dual falsely trips it and wrongly rejects the
+// optimum.  Magnitudes are compared because LP tolerance can make either
+// part slightly negative, which would otherwise dominate the min and hide
+// a real violation.
+struct HighsComplementarityPairValue {
+  // false when an index does not address the given solution (out of range);
+  // such a pair is skipped, not treated as feasible or violated.
+  bool valid = false;
+  bool is_row = false;
+  HighsInt primal_col = -1;  // column pairs only
+  HighsInt row = -1;         // row pairs only
+  HighsInt dual_col = -1;
+  double primal = 0.0;
+  double dual = 0.0;
+  double violation = 0.0;
+  // Column pairs: the bound change the primal-tight child imposes to pin
+  // primal_col AT the pair's reference bound (mirror of row_* below).  For
+  // a lower-side pair that is {kUpper, bound_val} -- historically
+  // {kUpper, 0} -- and for an upper-side pair {kLower, bound_val}.
+  double col_boundval = 0.0;
+  HighsBoundType col_boundtype = HighsBoundType::kUpper;
+  // Column pairs: the (clamped) column VALUE of the primal member --
+  // distinct from `primal`, which is its residual from the reference
+  // bound.  Branching points and pseudocost deltas need the value (delta =
+  // boundval - value is then automatically signed by side); violation
+  // tests need the residual.  They coincided historically (bound_val 0).
+  double col_value = 0.0;
+  // Row pairs only: the row activity, and the bound that the primal-tight
+  // child imposes to force the row to equality.
+  double row_activity = 0.0;
+  double row_boundval = 0.0;
+  HighsBoundType row_boundtype = HighsBoundType::kLower;
+};
+
+// Per-solve state of the complementarity branching-point strategy
+// (mip/HighsComplementarityBranching.h, ComplementarityBranchingPointStrategy).
+// Written only by the strategy; shared by every search (worker, dive) of one
+// solve and kept across restarts, so a decision taken once holds for the
+// whole solve.  The searches of the parallel tree (the default at -j >= 2)
+// run concurrently: a strategy reads and writes this state only while
+// holding `mutex`.
+struct HighsComplBranchPointSolveState {
+  std::mutex mutex;
+  // Strategy-defined decision, -1 undecided.  The built-in "auto" strategy:
+  // 0 node point, 1 face-canonical point.
+  int decision = -1;
+};
+
+// Engine-side statistics of the branching-point strategies of one solve:
+// the face LPs (HighsLpRelaxation::faceCanonicalPoint) and what the engine
+// did with the strategy points.  Each search tallies a node locally and
+// adds it here under `mutex`; printed at the end of the solve when
+// HBS_FACE_CANON_STATS is set.
+struct HighsComplBranchPointStats {
+  std::mutex mutex;
+  HighsLpRelaxation::FaceCanonStats lp;
+  long long used = 0, fallback = 0, incumbents = 0, prunes = 0, resolved = 0;
+};
+
 struct HighsMipSolverData {
   HighsMipSolver& mipsolver;
 
@@ -248,11 +315,8 @@ struct HighsMipSolverData {
   std::vector<double> firstlpsol;
   std::vector<double> rootlpsol;
   // node cadence for publishing LP points to the user-solution callback
-  // (HIGHS_USERSOL_NODE_FREQ, read in runSetup; 0 = off).  Nodes shallower
-  // than HIGHS_USERSOL_MIN_DEPTH neither publish nor advance the cadence:
-  // their LP points sit close to the root point and make poor re-seeds.
+  // (HIGHS_USERSOL_NODE_FREQ, read in runSetup; 0 = off).
   int64_t usersol_node_freq_ = 0;
-  int64_t usersol_min_depth_ = 0;
   // Depth of the node whose LP point the Dive-origin query publishes
   // (possiblyQueryExternalSolutionAtNode), -1 at every other origin; copied
   // into HighsCallbackOutput::mip_node_depth.
@@ -622,6 +686,11 @@ struct HighsMipSolverData {
   // Rebuilt by complementarityRootProbe (per restart, in the CURRENT index
   // space); empty when the probe did not run.
   std::vector<HighsInt> compl_leverage_pairs_;
+  // The complementarity branching-point strategy's per-solve state (the
+  // "auto" face-canonical decision; see HighsComplementarityBranching.h)
+  // and the engine's statistics of the strategy points.
+  HighsComplBranchPointSolveState compl_branch_point_;
+  HighsComplBranchPointStats compl_branch_point_stats_;
 
   // HBS_NODE_PROFILE diagnostic: cumulative wall time in the per-node entry
   // FBBT propagation (localdom.propagate() at evaluateNode entry -- the dense
@@ -987,47 +1056,9 @@ struct HighsMipSolverData {
   bool pairIncumbentRestartDue(double ref_ub, double ref_lb) const;
   void performRestart();
   bool checkSolution(const std::vector<double>& solution) const;
-  // One complementarity pair evaluated at a column solution.  The primal side
-  // is the column's RESIDUAL from the pair's reference bound (column pairs --
-  // value - bound_val for a lower-side pair, bound_val - value for an
-  // upper-side one; every historic pair has bound_val == 0 and lower side, so
-  // this is the plain column value there) or the residual of the inequality
-  // row to its active bound (row pairs); the dual side is always a column
-  // value.  The violation is min(|primal|, |dual|) -- a PER-PART test,
-  // deliberately not the product s*lambda, which is scale-sensitive: a tiny
-  // residual times a large dual falsely trips it and wrongly rejects the
-  // optimum.  Magnitudes are compared because LP tolerance can make either
-  // part slightly negative, which would otherwise dominate the min and hide
-  // a real violation.
-  struct ComplementarityPairValue {
-    // false when an index does not address the given solution (out of range);
-    // such a pair is skipped, not treated as feasible or violated.
-    bool valid = false;
-    bool is_row = false;
-    HighsInt primal_col = -1;  // column pairs only
-    HighsInt row = -1;         // row pairs only
-    HighsInt dual_col = -1;
-    double primal = 0.0;
-    double dual = 0.0;
-    double violation = 0.0;
-    // Column pairs: the bound change the primal-tight child imposes to pin
-    // primal_col AT the pair's reference bound (mirror of row_* below).  For
-    // a lower-side pair that is {kUpper, bound_val} -- historically
-    // {kUpper, 0} -- and for an upper-side pair {kLower, bound_val}.
-    double col_boundval = 0.0;
-    HighsBoundType col_boundtype = HighsBoundType::kUpper;
-    // Column pairs: the (clamped) column VALUE of the primal member --
-    // distinct from `primal`, which is its residual from the reference
-    // bound.  Branching points and pseudocost deltas need the value (delta =
-    // boundval - value is then automatically signed by side); violation
-    // tests need the residual.  They coincided historically (bound_val 0).
-    double col_value = 0.0;
-    // Row pairs only: the row activity, and the bound that the primal-tight
-    // child imposes to force the row to equality.
-    double row_activity = 0.0;
-    double row_boundval = 0.0;
-    HighsBoundType row_boundtype = HighsBoundType::kLower;
-  };
+  // One complementarity pair evaluated at a column solution (see
+  // HighsComplementarityPairValue above).
+  using ComplementarityPairValue = HighsComplementarityPairValue;
   // Flat index space over the complementarity pairs: [0, pairs.size()) are the
   // column pairs, the rest are the row pairs.  Callers that need to score or
   // branch on individual pairs iterate this; callers that only need a verdict
@@ -1058,7 +1089,16 @@ struct HighsMipSolverData {
   // the same argument that makes integer branching safe on a bad point.
   ComplementarityPairValue complementarityPairValue(
       HighsInt index, const std::vector<double>& colvalue,
-      const HighsDomain* clampdom = nullptr) const;
+      const HighsDomain* clampdom = nullptr,
+      const double* row_activity = nullptr) const;
+  // The row-pair activity sum of complementarityPairValue (before the row
+  // clamp): sum_k a_k * colVal(col_k) in row order.  `row_activity` above
+  // passes a value computed by this function for the same (row, colvalue,
+  // clampdom), e.g. cached because no input of the sum changed
+  // (HBS_LAMBDA_CLEANUP_PV_INCR); the result is then bitwise the same.
+  double complementarityRowActivity(HighsInt row,
+                                    const std::vector<double>& colvalue,
+                                    const HighsDomain* clampdom) const;
   // True when no pair is violated by more than feastol.  Optionally reports
   // the number of violated pairs and the largest violation over all pairs (the
   // display line's #Viol / MaxViol); requesting either forces a full sweep,
@@ -1066,6 +1106,10 @@ struct HighsMipSolverData {
   bool complementarityFeasible(const std::vector<double>& colvalue,
                                HighsInt* num_violated = nullptr,
                                double* max_violation = nullptr) const;
+  // complementarityFeasible's verdict when no count is requested:
+  // the same pair tests, with a row pair's activity sum skipped when its
+  // dual alone already rules out a violation.
+  bool complementarityVerdict(const std::vector<double>& colvalue) const;
   // Separation-gate variant of the violated-pair test, canonical for the
   // "should we cut on this LP solution" question (HighsSeparation::separate
   // and the root-separation loop): a pair is violated when BOTH members

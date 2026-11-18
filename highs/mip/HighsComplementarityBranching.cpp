@@ -32,10 +32,9 @@
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsSearch.h"
 
-// ===========================================================================
+// ====================================================================
 // Policy side: scorers, stages, built-in rules.
-// ===========================================================================
-
+// ====================================================================
 double complBranchScoreProduct(const HighsComplBranchContext&,
                                const HighsComplBranchCandidate& c) {
   return std::fabs(c.value.primal) * std::fabs(c.value.dual);
@@ -192,10 +191,9 @@ HighsComplBranchSelection HighsComplBranchingScoredPolicy::select(
   return sel;
 }
 
-// ===========================================================================
+// ====================================================================
 // Registry.
-// ===========================================================================
-
+// ====================================================================
 namespace {
 
 struct RegistryEntry {
@@ -362,13 +360,21 @@ std::string complementarityBranchingCheckOptions(const HighsOptions& options) {
                  "using mip_complementarity_branching_rule = %d (%s)\n",
                  options.mip_complementarity_branching_policy.c_str(),
                  (int)options.mip_complementarity_branching_rule, name.c_str());
+  bool unknown_point = false;
+  const std::string point =
+      complementarityBranchingPointName(options, &unknown_point);
+  if (unknown_point)
+    highsLogUser(options.log_options, HighsLogType::kWarning,
+                 "Unknown mip_complementarity_branching_point \"%s\"; using "
+                 "\"%s\"\n",
+                 options.mip_complementarity_branching_point.c_str(),
+                 point.c_str());
   return name;
 }
 
-// ===========================================================================
+// ====================================================================
 // Engine side (HighsSearch members; see HighsComplementarityBranching.h).
-// ===========================================================================
-
+// ====================================================================
 namespace {
 
 // Policy instance for a search: the configured one, or the int rule's
@@ -429,6 +435,510 @@ HighsComplBranchCandidate makeCandidate(
   return c;
 }
 
+// Candidate construction for one pair (both candidate loops of
+// complementarityBranch): appends pair i's candidate to `out` when it fails
+// the leaf test and its children strictly tighten the local domain.
+void tryAddCandidate(const HighsDomain& localdom, HighsInt i,
+                     HighsMipSolverData::ComplementarityPairValue pairval,
+                     double feastol,
+                     std::vector<HighsComplBranchCandidate>& out) {
+  // A pair is a branching candidate only if it fails the same per-part
+  // test the leaf check uses; the product is used only for scoring.
+  if (!pairval.valid || pairval.violation <= feastol) return;
+  // ... and only if its primal-tight child would actually tighten the
+  // local domain.  CONTRACT: without this guard a non-tightening child
+  // still lands on the domain stack (changeBound accepts it for reason
+  // kBranching) and dive() reads it as progress -- an infinite no-op
+  // dive.  Also covers the one case the clamp of the pair value does not:
+  // a column pair whose primal side has a NEGATIVE lower bound.
+  // (hang history + measurements: docs/propagation_hardening.md)
+  //
+  // Indexing localdom directly is safe: a `valid` pair value has already
+  // established `primal_col < colvalue.size()` and `row + 1 <
+  // ARstart_.size()`, and HighsDomain's bound arrays are copies of the
+  // model's, so they are exactly numCol / numRow.
+  bool pin_flipped = false;
+  if (pairval.is_row) {
+    assert(pairval.row < (HighsInt)localdom.row_lower_.size());
+    assert(pairval.row < (HighsInt)localdom.row_upper_.size());
+    if (!primalChildTightens(localdom, pairval)) return;
+  } else {
+    assert(pairval.primal_col < (HighsInt)localdom.col_upper_.size());
+    // No-op guard, side-aware: the primal-tight child pins the column
+    // AT the pair's reference bound (col_boundval/col_boundtype), so
+    // it only tightens when the local domain is not already there.
+    if (!primalChildTightens(localdom, pairval)) {
+      // Backlog 2.4, the REAL fix.  This guard's own scenario is a
+      // primal side that can sit BELOW its reference bound (the pair
+      // is violated with the pin side already at the reference), and
+      // there the standard one-sided pin never enforced s == 0 in the
+      // first place: with the pin side at the reference, s = 0 means
+      // the column is FIXED there, i.e. the OTHER side must rise to
+      // the reference.  So flip the pin to the side that tightens.
+      // The dichotomy is unchanged -- {column fixed at the reference}
+      // union {lambda = 0} still covers every pair-feasible point --
+      // and both children strictly tighten, so this candidate goes
+      // through the ordinary pair-branch machinery (the reverted
+      // repair's mistake was inventing a NEW exit instead).  If the
+      // flipped side is ALSO at the reference the column is fixed
+      // there, the clamped residual is 0 and the pair was never a
+      // candidate, so this branch is complete.
+      const bool flipped_tightens =
+          pairval.col_boundtype == HighsBoundType::kUpper
+              ? localdom.col_lower_[pairval.primal_col] < pairval.col_boundval
+              : localdom.col_upper_[pairval.primal_col] >
+                    pairval.col_boundval;
+      if (!flipped_tightens) return;
+      pairval.col_boundtype = pairval.col_boundtype == HighsBoundType::kUpper
+                                  ? HighsBoundType::kLower
+                                  : HighsBoundType::kUpper;
+      pin_flipped = true;
+    }
+  }
+  out.push_back(makeCandidate(localdom, i, pairval, pin_flipped));
+}
+
+// ---- Branching-point strategies (HighsComplementarityBranching.h) ---------
+// Face canonicalisation: the minimiser of a hashed generic dual-side
+// objective over the node LP's optimal face, used for branching only.
+// Face objective constants (measured as one setting; no knob):
+// generic column weight and the dual tolerance that identifies the face.
+constexpr double kFaceCanonEps = 1e-3;
+constexpr double kFaceCanonDualTol = 1e-7;
+// Deterministic weight in [1, 2) from an index and a purpose.
+double faceCanonHash(uint64_t a, uint64_t b) {
+  uint64_t h = a * 0x9E3779B97F4A7C15ull ^ (b + 0x632BE59BD9B4E019ull);
+  h ^= h >> 31;
+  h *= 0xBF58476D1CE4E5B9ull;
+  h ^= h >> 29;
+  return 1.0 + (double)(h >> 11) * (1.0 / 9007199254740992.0);
+}
+// Generic dual-side pair-gap objective: sum over pairs of w_l * dual, plus
+// an eps-generic term on every column pushing it towards its finite bound,
+// minimised over the node LP's optimal face.  The generic weights make ties
+// on the face unlikely; they do not guarantee a unique minimiser (face
+// identification from approximate duals and the LP tolerances decide the
+// rest; docs: branching_policies.md).
+struct FaceCostCache {
+  const void* mipdata = nullptr;
+  HighsInt restarts = -1, ncol = -1;
+  size_t pairs = 0, row_pairs = 0, ar = 0;
+  std::vector<double> cost;
+  bool matches(const HighsMipSolver& ms, HighsInt n) const {
+    const HighsMipSolverData& d = *ms.mipdata_;
+    return mipdata == &d && restarts == d.numRestarts && ncol == n &&
+           pairs == ms.model_->bilevel_.pairs.size() &&
+           row_pairs == ms.model_->bilevel_.row_pairs.size() &&
+           ar == d.ARindex_.size() && cost.size() == (size_t)n;
+  }
+  void key(const HighsMipSolver& ms, HighsInt n) {
+    const HighsMipSolverData& d = *ms.mipdata_;
+    mipdata = &d;
+    restarts = d.numRestarts;
+    ncol = n;
+    pairs = ms.model_->bilevel_.pairs.size();
+    row_pairs = ms.model_->bilevel_.row_pairs.size();
+    ar = d.ARindex_.size();
+  }
+};
+bool faceCanonPoint(const HighsMipSolver& mipsolver, HighsComplBranchPointLp& lp,
+                    HighsInt ncol, std::vector<double>& out,
+                    FaceCostCache& cache) {
+  const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
+  if (cache.matches(mipsolver, ncol))
+    return lp.faceOptimum(cache.cost, kFaceCanonDualTol, out);
+  const auto& glb = mipsolver.model_->col_lower_;
+  const auto& gub = mipsolver.model_->col_upper_;
+  auto dir = [&](HighsInt j) {
+    if (j >= (HighsInt)glb.size() || glb[j] > -kHighsInf) return 1.0;
+    if (gub[j] < kHighsInf) return -1.0;
+    return 0.0;
+  };
+  std::vector<double> cost(ncol, 0.0);
+  for (HighsInt j = 0; j < ncol; ++j)
+    cost[j] = kFaceCanonEps * dir(j) * faceCanonHash(j, 0);
+  const auto& pairs = mipsolver.model_->bilevel_.pairs;
+  const auto& row_pairs = mipsolver.model_->bilevel_.row_pairs;
+  for (size_t k = 0; k < pairs.size(); ++k) {
+    const auto& p = pairs[k];
+    if (p.first < 0 || p.second < 0 || p.first >= ncol || p.second >= ncol)
+      continue;
+    cost[p.second] += dir(p.second) * faceCanonHash(k, 2);
+  }
+  for (size_t k = 0; k < row_pairs.size(); ++k) {
+    const auto& p = row_pairs[k];
+    const HighsInt r = p.first;
+    if (r < 0 || p.second < 0 || p.second >= ncol ||
+        r + 1 >= (HighsInt)mipdata.ARstart_.size())
+      continue;
+    cost[p.second] += dir(p.second) * faceCanonHash(k, 4);
+  }
+  cache.key(mipsolver, ncol);
+  cache.cost = std::move(cost);
+  return lp.faceOptimum(cache.cost, kFaceCanonDualTol, out);
+}
+
+HighsInt countViolatedPairs(const HighsMipSolverData& mipdata,
+                            const std::vector<double>& x,
+                            const HighsDomain& localdom) {
+  HighsInt n = 0;
+  for (HighsInt i = 0; i < mipdata.numComplementarityPairs(); ++i) {
+    const auto pv = mipdata.complementarityPairValue(i, x, &localdom);
+    n += pv.valid && pv.violation > mipdata.feastol;
+  }
+  return n;
+}
+
+// "node": the node LP point, no auxiliary LP.
+class NodePointStrategy : public ComplementarityBranchingPointStrategy {
+ public:
+  const char* name() const override { return "node"; }
+  HighsComplBranchPoint prepare(const HighsComplBranchPointContext&) override {
+    return HighsComplBranchPoint();
+  }
+};
+
+// "face" and "auto".
+//
+// "face": the face-canonical point at every pair-branching node with an
+// Optimal node LP outside heuristic dives, dual-side objective, cleanup
+// skipped while the point is used (what "auto" does once it is on).
+//
+// "auto": decided once per solve at the first tree branching (the selector
+// below); on: as "face"; off: as "node".  The decision is taken under the
+// solve state's mutex by the first search that reaches an eligible
+// branching node: at -j 1 and in the parallel tree's serial pre-phase that
+// node is fixed; when worker searches race for it, which node decides
+// depends on timing, as does the async tree itself.
+class FaceCanonicalStrategy : public ComplementarityBranchingPointStrategy {
+ public:
+  explicit FaceCanonicalStrategy(bool auto_select)
+      : auto_select_(auto_select) {}
+  const char* name() const override { return auto_select_ ? "auto" : "face"; }
+  HighsComplBranchPoint prepare(const HighsComplBranchPointContext& ctx) override;
+
+ private:
+  // Called with ctx.solve_state.mutex held.
+  void decide(const HighsComplBranchPointContext& ctx);
+  bool auto_select_;
+  std::vector<double> point_;
+  FaceCostCache cost_cache_;
+  bool decided_point_ = false;
+};
+
+// The "auto" selector (measured as one rule; no knobs): on when
+// the model has inequality lower-level rows (row pairs), no free columns
+// (no equality-row duals), at least kAutoMinCandidates violated pairs at the
+// first tree branching, at least kAutoMinCoupledRows coupled follower rows,
+// and a canonical point of that node with at least kAutoFaceRatio x the node
+// point's violated pairs; off otherwise.
+constexpr HighsInt kAutoMinCandidates = 30;
+// Coupled follower rows: lower-level inequality rows (row pairs) with at
+// least 3 nonzeros, i.e. not a single-item linking row.  With one such row
+// (knapsack interdiction: one follower knapsack) the face rule loses.
+constexpr HighsInt kAutoMinCoupledRows = 2;
+// Face-excess test: the canonical point of the first branching node against
+// the node point.  Where the face objective (minimum generic dual mass)
+// RESOLVES pairs of the vertex, the face rule ranks a near-complementary
+// point and loses (interKP); where it exposes more violated pairs than the
+// vertex (OR) it wins.
+constexpr double kAutoFaceRatio = 1.05;
+void FaceCanonicalStrategy::decide(const HighsComplBranchPointContext& ctx) {
+  const HighsMipSolver& mipsolver = ctx.mipsolver;
+  const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
+  HighsComplBranchPointSolveState& ss = ctx.solve_state;
+  const auto& glb = mipsolver.model_->col_lower_;
+  const auto& gub = mipsolver.model_->col_upper_;
+  HighsInt nfree = 0;
+  for (size_t j = 0; j < glb.size(); ++j)
+    nfree += glb[j] == -kHighsInf && gub[j] == kHighsInf;
+  const HighsInt nviol = countViolatedPairs(mipdata, ctx.node_point, ctx.localdom);
+  bool on = !mipsolver.model_->bilevel_.row_pairs.empty() && nfree == 0 &&
+            nviol >= kAutoMinCandidates;
+  HighsInt ndense = 0;
+  for (const auto& rp : mipsolver.model_->bilevel_.row_pairs) {
+    const HighsInt r = rp.first;
+    if (r >= 0 && r + 1 < (HighsInt)mipdata.ARstart_.size() &&
+        mipdata.ARstart_[r + 1] - mipdata.ARstart_[r] >= 3)
+      ++ndense;
+  }
+  if (ndense < kAutoMinCoupledRows) on = false;
+  HighsInt nviol_face = -1;
+  decided_point_ = false;
+  if (on) {
+    if (faceCanonPoint(mipsolver, *ctx.lp, (HighsInt)ctx.node_point.size(),
+                       point_, cost_cache_)) {
+      nviol_face = countViolatedPairs(mipdata, point_, ctx.localdom);
+      decided_point_ = true;
+    }
+    // nviol >= kAutoMinCandidates > 0 here.
+    const double rr = nviol_face >= 0 ? (double)nviol_face / nviol : 0.0;
+    if (rr < kAutoFaceRatio) on = false;
+  }
+  ss.decision = on ? 1 : 0;
+  highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+               "Face-canonical branching (auto): %s (row pairs %d, free "
+               "columns %d, coupled follower rows %d, violated pairs at "
+               "first branching %d, at its canonical point %d)\n",
+               on ? "on" : "off",
+               (int)mipsolver.model_->bilevel_.row_pairs.size(), (int)nfree,
+               (int)ndense, (int)nviol, (int)nviol_face);
+}
+
+HighsComplBranchPoint FaceCanonicalStrategy::prepare(
+    const HighsComplBranchPointContext& ctx) {
+  HighsComplBranchPoint bp;
+  if (ctx.lp == nullptr) return bp;
+  const HighsMipSolver& mipsolver = ctx.mipsolver;
+  const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
+  HighsComplBranchPointSolveState& ss = ctx.solve_state;
+  const bool lp_optimal = ctx.lp->optimal();
+  bool decided_here = false;
+  if (auto_select_) {
+    int decision;
+    {
+      std::lock_guard<std::mutex> lock(ss.mutex);
+      if (ss.decision < 0 && !ctx.in_heuristic && lp_optimal) {
+        decide(ctx);
+        decided_here = decided_point_;
+      }
+      decision = ss.decision;
+    }
+    if (decision <= 0) return bp;
+  }
+  if (ctx.in_heuristic || !lp_optimal) return bp;
+  if (!decided_here &&
+      !faceCanonPoint(mipsolver, *ctx.lp, (HighsInt)ctx.node_point.size(),
+                      point_, cost_cache_))
+    return bp;
+  // Early exit: only "is any pair violated" decides.  This repeats part of
+  // the engine's candidate scan, one extra O(pairs) pass per node.
+  bool any_violated = false;
+  for (HighsInt i = 0; i < mipdata.numComplementarityPairs(); ++i) {
+    const auto pv = mipdata.complementarityPairValue(i, point_, &ctx.localdom);
+    if (pv.valid && pv.violation > mipdata.feastol) {
+      any_violated = true;
+      break;
+    }
+  }
+  bp.point = &point_;
+  bp.cleanup = HighsComplBranchPoint::Cleanup::kSkip;
+  bp.resolves_all = !any_violated;
+  return bp;
+}
+
+// The environment off switch HBS_FACE_CANON (consulted when
+// mip_complementarity_branching_point is empty): "0" selects "node"; unset
+// or any other value leaves the default "auto".
+bool faceCanonEnvOff() {
+  static const bool off = [] {
+    const char* e = std::getenv("HBS_FACE_CANON");
+    return e != nullptr && std::strcmp(e, "0") == 0;
+  }();
+  return off;
+}
+
+std::unique_ptr<ComplementarityBranchingPointStrategy> makeFaceStrategy() {
+  return std::unique_ptr<ComplementarityBranchingPointStrategy>(
+      new FaceCanonicalStrategy(false));
+}
+
+}  // namespace
+
+// ===========================================================================
+// Branching-point strategy registry.
+// ===========================================================================
+
+namespace {
+
+struct PointRegistryEntry {
+  std::string description;
+  ComplementarityBranchingPointRegistry::Factory factory;
+};
+
+struct PointRegistry {
+  std::mutex mutex;
+  std::map<std::string, PointRegistryEntry> entries;
+};
+
+PointRegistry& pointRegistry() {
+  static PointRegistry* reg = [] {
+    PointRegistry* r = new PointRegistry();
+    r->entries["node"] = {"the node LP point (no auxiliary LP)", [] {
+      return std::unique_ptr<ComplementarityBranchingPointStrategy>(
+          new NodePointStrategy());
+    }};
+    r->entries["face"] = {
+        "the face-canonical point of the node LP's optimal face at every "
+        "pair-branching node (lambda-cleanup skipped while it is used)",
+        makeFaceStrategy};
+    r->entries["auto"] = {
+        "decides once per solve between node and face (the selector rules "
+        "in branching_policies.md)",
+        [] {
+          return std::unique_ptr<ComplementarityBranchingPointStrategy>(
+              new FaceCanonicalStrategy(true));
+        }};
+    return r;
+  }();
+  return *reg;
+}
+
+}  // namespace
+
+bool ComplementarityBranchingPointRegistry::registerStrategy(
+    const std::string& name, const std::string& description, Factory factory) {
+  const std::string key = registryKey(name);
+  if (key.empty() || !factory) return false;
+  PointRegistry& reg = pointRegistry();
+  std::lock_guard<std::mutex> lock(reg.mutex);
+  if (reg.entries.count(key)) return false;
+  PointRegistryEntry entry;
+  entry.description = description;
+  entry.factory = std::move(factory);
+  reg.entries[key] = std::move(entry);
+  return true;
+}
+
+bool ComplementarityBranchingPointRegistry::contains(const std::string& name) {
+  PointRegistry& reg = pointRegistry();
+  std::lock_guard<std::mutex> lock(reg.mutex);
+  return reg.entries.count(registryKey(name)) != 0;
+}
+
+std::unique_ptr<ComplementarityBranchingPointStrategy>
+ComplementarityBranchingPointRegistry::create(const std::string& name) {
+  Factory factory;
+  {
+    PointRegistry& reg = pointRegistry();
+    std::lock_guard<std::mutex> lock(reg.mutex);
+    auto it = reg.entries.find(registryKey(name));
+    if (it == reg.entries.end()) return nullptr;
+    factory = it->second.factory;
+  }
+  return factory();
+}
+
+std::vector<std::string> ComplementarityBranchingPointRegistry::names() {
+  PointRegistry& reg = pointRegistry();
+  std::lock_guard<std::mutex> lock(reg.mutex);
+  std::vector<std::string> out;
+  for (const auto& e : reg.entries) out.push_back(e.first);
+  return out;
+}
+
+std::string ComplementarityBranchingPointRegistry::description(
+    const std::string& name) {
+  PointRegistry& reg = pointRegistry();
+  std::lock_guard<std::mutex> lock(reg.mutex);
+  auto it = reg.entries.find(registryKey(name));
+  return it == reg.entries.end() ? std::string() : it->second.description;
+}
+
+std::string complementarityBranchingPointName(const HighsOptions& options,
+                                              bool* unknown) {
+  if (unknown) *unknown = false;
+  const std::string& name = options.mip_complementarity_branching_point;
+  if (!name.empty()) {
+    if (ComplementarityBranchingPointRegistry::contains(name))
+      return registryKey(name);
+    if (unknown) *unknown = true;
+  }
+  return faceCanonEnvOff() ? "node" : "auto";
+}
+
+namespace {
+
+std::unique_ptr<ComplementarityBranchingPointStrategy> createConfiguredStrategy(
+    const HighsOptions& options) {
+  const std::string name = complementarityBranchingPointName(options);
+  std::unique_ptr<ComplementarityBranchingPointStrategy> strategy =
+      ComplementarityBranchingPointRegistry::create(name);
+  if (!strategy) {
+    static std::once_flag warned;
+    std::call_once(warned, [&] {
+      highsLogUser(options.log_options, HighsLogType::kWarning,
+                   "Complementarity branching point strategy \"%s\": factory "
+                   "returned no strategy; using \"node\"\n",
+                   name.c_str());
+    });
+    strategy = ComplementarityBranchingPointRegistry::create("node");
+  }
+  assert(strategy);
+  return strategy;
+}
+
+// The engine's LP service for the strategy: the node relaxation.  The
+// face-LP statistics go to `stats` (the node's tally, below).
+class NodeRelaxationPointLp : public HighsComplBranchPointLp {
+ public:
+  NodeRelaxationPointLp(HighsLpRelaxation& lp, HighsInt depth,
+                        HighsLpRelaxation::FaceCanonStats& stats)
+      : lp_(lp), depth_(depth), stats_(stats) {}
+  bool optimal() const override {
+    return lp_.getStatus() == HighsLpRelaxation::Status::kOptimal;
+  }
+  double effort() const override { return lp_.effort(); }
+  bool faceOptimum(const std::vector<double>& cost, double dual_tolerance,
+                   std::vector<double>& out) override {
+    return lp_.faceCanonicalPoint(cost, dual_tolerance, out, stats_, depth_);
+  }
+
+ private:
+  HighsLpRelaxation& lp_;
+  HighsInt depth_;
+  HighsLpRelaxation::FaceCanonStats& stats_;
+};
+
+// One node's branching-point statistics, added to the solve's
+// (HighsMipSolverData::compl_branch_point_stats_) once, under its mutex,
+// when the node leaves complementarityBranch; outcome() also forwards each
+// outcome to the strategy.
+class BranchPointTally {
+ public:
+  BranchPointTally(HighsComplBranchPointStats& sink,
+                   ComplementarityBranchingPointStrategy& strategy)
+      : sink_(sink), strategy_(strategy) {}
+  ~BranchPointTally() {
+    if (lp.calls == 0 && used_ + fallback_ + incumbents_ + prunes_ +
+                                 resolved_ ==
+                             0)
+      return;
+    std::lock_guard<std::mutex> lock(sink_.mutex);
+    sink_.lp.add(lp);
+    sink_.used += used_;
+    sink_.fallback += fallback_;
+    sink_.incumbents += incumbents_;
+    sink_.prunes += prunes_;
+    sink_.resolved += resolved_;
+  }
+  void outcome(HighsComplBranchPointOutcome o) {
+    switch (o) {
+      case HighsComplBranchPointOutcome::kUsed: ++used_; break;
+      case HighsComplBranchPointOutcome::kFallback: ++fallback_; break;
+      case HighsComplBranchPointOutcome::kIncumbent: ++incumbents_; break;
+      case HighsComplBranchPointOutcome::kPruned: ++prunes_; break;
+    }
+    strategy_.outcome(o);
+  }
+  void resolved() { ++resolved_; }
+  HighsLpRelaxation::FaceCanonStats lp;
+
+ private:
+  HighsComplBranchPointStats& sink_;
+  ComplementarityBranchingPointStrategy& strategy_;
+  long long used_ = 0, fallback_ = 0, incumbents_ = 0, prunes_ = 0,
+            resolved_ = 0;
+};
+
+// An engine-usable strategy point: one finite value per column.
+bool usableBranchPoint(const std::vector<double>* point, size_t ncol) {
+  if (point == nullptr || point->size() != ncol) return false;
+  for (double v : *point)
+    if (!std::isfinite(v)) return false;
+  return true;
+}
+
 }  // namespace
 
 namespace {
@@ -466,9 +976,69 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   if (mipsolver.model_->bilevel_.pairs.empty() &&
       mipsolver.model_->bilevel_.row_pairs.empty())
     return false;
-  const auto& sol = lp->colValues();
-  if (sol.empty()) return false;
+  const auto& rawsol = lp->colValues();
+  if (rawsol.empty()) return false;
   HighsMipSolverData& mipdata = *mipsolver.mipdata_;
+
+  if (!complBranching_)
+    complBranching_ = std::make_shared<HighsComplBranchingState>();
+  HighsComplBranchingState& state = *complBranching_;
+
+  // ---- Branching-point strategy (HighsComplementarityBranching.h) --------
+  // The strategy proposes the point the candidates are built from: the node
+  // LP point (strategy "node", or nothing proposed) or another point of the
+  // node LP's optimal face ("face", "auto": the minimiser of a generic
+  // pair-gap objective over the face, a function of the face rather than of
+  // the vertex the LP engine returned).  The engine owns everything else: a
+  // point that resolves every pair is a gap-zero incumbent candidate at the
+  // node bound (addIncumbent re-certifies it in the original space) and may
+  // prune the node by bound; otherwise the node point is used.
+  if (!state.point_strategy)
+    state.point_strategy = createConfiguredStrategy(*mipsolver.options_mip_);
+  BranchPointTally point_tally(mipdata.compl_branch_point_stats_,
+                               *state.point_strategy);
+  HighsComplBranchPoint bpoint;
+  {
+    NodeRelaxationPointLp point_lp(*lp, getCurrentDepth(), point_tally.lp);
+    const HighsComplBranchPointContext pctx{
+        mipsolver, rawsol,       localdom, (HighsInt)getCurrentDepth(),
+        inheuristic, &point_lp, mipdata.compl_branch_point_};
+    bpoint = state.point_strategy->prepare(pctx);
+  }
+  const std::vector<double>* solp = &rawsol;
+  if (usableBranchPoint(bpoint.point, rawsol.size())) {
+    const std::vector<double>& facesol = *bpoint.point;
+    if (bpoint.resolves_all) {
+      point_tally.resolved();
+      if (lp->getFractionalIntegers().empty() &&
+          mipdata.complementarityFeasible(facesol)) {
+        double cutoffbnd = getCutoffBound();
+        if (addIncumbent(facesol, lp->getObjective(),
+                         kSolutionSourceBilevelLambdaOverlay))
+          point_tally.outcome(
+              HighsComplBranchPointOutcome::kIncumbent);
+        if (getUpperLimit() < cutoffbnd) lp->setObjectiveLimit(getUpperLimit());
+        if (lp->unscaledDualFeasible(lp->getStatus()) &&
+            lp->getObjective() >= getUpperLimit()) {
+          point_tally.outcome(HighsComplBranchPointOutcome::kPruned);
+          addBoundExceedingConflict();
+          mipdata.debugSolution.nodePruned(localdom);
+          treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
+          currnode.opensubtrees = 0;
+          result = NodeResult::kBoundExceeding;
+          return true;
+        }
+      }
+      // Not prunable: branch on the node point.
+    } else {
+      solp = &facesol;
+    }
+  }
+  // The cleanup behaviour the strategy chose for its point; the node point
+  // always gets the ordinary cleanup.
+  const HighsComplBranchPoint::Cleanup point_cleanup =
+      solp != &rawsol ? bpoint.cleanup : HighsComplBranchPoint::Cleanup::kRun;
+  const auto& sol = *solp;
 
   // ---- Engine pre-selection step: lambda-cleanup ------------------------
   // λ-cleanup (HBS_LAMBDA_CLEANUP): the node LP's dual-block values are
@@ -481,7 +1051,9 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   HighsLambdaCleanup& lc = mipdata.lambda_cleanup_;
   std::vector<double> lc_dual, lc_float;
   bool lc_ok = false;
-  if (lambdaCleanupEnabled() && lc.built) {
+  const std::vector<HighsMipSolverData::ComplementarityPairValue>* lc_pv = nullptr;
+  if (lambdaCleanupEnabled() && lc.built &&
+      point_cleanup != HighsComplBranchPoint::Cleanup::kSkip) {
     const HighsLambdaCleanup::Result lc_res =
         lc.run(mipdata, localdom, sol, lambdaCleanupWorker_, lc_dual, lc_float);
     if (lc_res == HighsLambdaCleanup::Result::kInfeasiblePrune) {
@@ -505,6 +1077,10 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
       return true;
     }
     lc_ok = lc_res == HighsLambdaCleanup::Result::kCleaned;
+    // The candidate loop reads the pair values run() computed at the same
+    // point and domain instead of evaluating every pair again (bitwise the
+    // same values).
+    lc_pv = lambdaCleanupPairValues(lambdaCleanupWorker_, sol);
     if (lc_ok && lp->getFractionalIntegers().empty() &&
         lp->unscaledPrimalFeasible(lp->getStatus())) {
       // Gap-zero incumbent hunt: if the cleaned duals resolve every pair,
@@ -519,6 +1095,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
           overlay[mc] = lc_float[c];
       }
       if (mipdata.complementarityFeasible(overlay)) {
+        lc_pv = nullptr;
         ++lc.gapzero_nodes_;
         ++lc.incumbent_attempts_;
         double cutoffbnd = getCutoffBound();
@@ -549,9 +1126,6 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     }
   }
 
-  if (!complBranching_)
-    complBranching_ = std::make_shared<HighsComplBranchingState>();
-  HighsComplBranchingState& state = *complBranching_;
   if (!state.policy)
     state.policy = createConfiguredPolicy(*mipsolver.options_mip_);
   std::vector<HighsComplBranchCandidate>& candidates = state.candidates;
@@ -566,67 +1140,36 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   // branch() and a feasible subtree is lost.
   const double feastol = mipdata.feastol;
   const HighsInt numpairs = mipdata.numComplementarityPairs();
+  // With the cleanup's pair values, its per-pair flags of the test below
+  // skip the pairs that cannot become candidates without reading them.
+  const uint8_t* const lc_cand =
+      lc_pv ? lambdaCleanupCandidateFlags(lambdaCleanupWorker_, sol) : nullptr;
   for (HighsInt i = 0; i < numpairs; ++i) {
+    if (lc_cand && !lc_cand[i]) continue;
     // Clamped against the local domain: this is a branching decision, so
     // the question is what is still open in THIS node.  Without it a node
     // LP that is only scaled-optimal reports violations of pairs the node
-    // has already resolved -- see the comment on the no-op guard below.
-    auto pairval = mipdata.complementarityPairValue(i, sol, &localdom);
-    // A pair is a branching candidate only if it fails the same per-part
-    // test the leaf check uses; the product is used only for scoring.
-    if (!pairval.valid || pairval.violation <= feastol) continue;
-    // ... and only if its primal-tight child would actually tighten the
-    // local domain.  CONTRACT: without this guard a non-tightening child
-    // still lands on the domain stack (changeBound accepts it for reason
-    // kBranching) and dive() reads it as progress -- an infinite no-op
-    // dive.  Also covers the one case the clamp above does not: a column
-    // pair whose primal side has a NEGATIVE lower bound.
-    // (hang history + measurements: docs/propagation_hardening.md)
-    //
-    // Indexing localdom directly is safe: a `valid` pair value has already
-    // established `primal_col < colvalue.size()` and `row + 1 <
-    // ARstart_.size()`, and HighsDomain's bound arrays are copies of the
-    // model's, so they are exactly numCol / numRow.
-    bool pin_flipped = false;
-    if (pairval.is_row) {
-      assert(pairval.row < (HighsInt)localdom.row_lower_.size());
-      assert(pairval.row < (HighsInt)localdom.row_upper_.size());
-      if (!primalChildTightens(localdom, pairval)) continue;
-    } else {
-      assert(pairval.primal_col < (HighsInt)localdom.col_upper_.size());
-      // No-op guard, side-aware: the primal-tight child pins the column
-      // AT the pair's reference bound (col_boundval/col_boundtype), so
-      // it only tightens when the local domain is not already there.
-      if (!primalChildTightens(localdom, pairval)) {
-        // Backlog 2.4, the REAL fix.  This guard's own scenario is a
-        // primal side that can sit BELOW its reference bound (the pair
-        // is violated with the pin side already at the reference), and
-        // there the standard one-sided pin never enforced s == 0 in the
-        // first place: with the pin side at the reference, s = 0 means
-        // the column is FIXED there, i.e. the OTHER side must rise to
-        // the reference.  So flip the pin to the side that tightens.
-        // The dichotomy is unchanged -- {column fixed at the reference}
-        // union {lambda = 0} still covers every pair-feasible point --
-        // and both children strictly tighten, so this candidate goes
-        // through the ordinary pair-branch machinery (the reverted
-        // repair's mistake was inventing a NEW exit instead).  If the
-        // flipped side is ALSO at the reference the column is fixed
-        // there, the clamped residual is 0 and the pair was never a
-        // candidate, so this branch is complete.
-        const bool flipped_tightens =
-            pairval.col_boundtype == HighsBoundType::kUpper
-                ? localdom.col_lower_[pairval.primal_col] < pairval.col_boundval
-                : localdom.col_upper_[pairval.primal_col] >
-                      pairval.col_boundval;
-        if (!flipped_tightens) continue;
-        pairval.col_boundtype = pairval.col_boundtype == HighsBoundType::kUpper
-                                    ? HighsBoundType::kLower
-                                    : HighsBoundType::kUpper;
-        pin_flipped = true;
-      }
-    }
-    candidates.push_back(makeCandidate(localdom, i, pairval, pin_flipped));
+    // has already resolved -- see the no-op guard in tryAddCandidate.
+    tryAddCandidate(localdom, i,
+                    lc_pv ? (*lc_pv)[i]
+                          : mipdata.complementarityPairValue(i, sol, &localdom),
+                    feastol, candidates);
   }
+
+  // A canonical point whose violated pairs are all already resolved in this
+  // node (no tightening child) must not turn a branching node into an
+  // all-fixed prune: fall back to the raw vertex's candidates.
+  if (candidates.empty() && solp != &rawsol) {
+    point_tally.outcome(HighsComplBranchPointOutcome::kFallback);
+    lc_ok = false;
+    solp = &rawsol;
+    for (HighsInt i = 0; i < numpairs; ++i)
+      tryAddCandidate(localdom, i,
+                      mipdata.complementarityPairValue(i, rawsol, &localdom),
+                      feastol, candidates);
+  }
+  if (solp != &rawsol)
+    point_tally.outcome(HighsComplBranchPointOutcome::kUsed);
 
   // ---- Rejected leaf: pairs violated in the original space --------------
   // evaluateNode kept this node open because its LP point passed the
@@ -637,7 +1180,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   if (candidates.empty() && !rejectedLeafPairs_.empty()) {
     for (HighsInt i : rejectedLeafPairs_) {
       if (i < 0 || i >= numpairs) continue;
-      const auto pairval = mipdata.complementarityPairValue(i, sol, &localdom);
+      const auto pairval = mipdata.complementarityPairValue(i, rawsol, &localdom);
       if (!rejectedPairBranchable(localdom, pairval)) continue;
       candidates.push_back(makeCandidate(localdom, i, pairval, false));
       candidates.back().no_pseudocost = true;
@@ -655,7 +1198,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   if (!candidates.empty()) {
     for (HighsInt pi : mipdata.compl_leverage_pairs_) {
       if (pi < 0 || pi >= numpairs) continue;
-      const auto pv = mipdata.complementarityPairValue(pi, sol, &localdom);
+      const auto pv = mipdata.complementarityPairValue(pi, *solp, &localdom);
       if (!pv.valid) continue;
       // Already resolved in this node: nothing left to branch on.
       if (pv.dual_col < 0 || localdom.col_upper_[pv.dual_col] <= feastol)
@@ -673,6 +1216,8 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     ctx.pseudocost = &pseudocost;
     ctx.localdom = &localdom;
     ctx.depth = localdom.getBranchDepth();
+    ctx.point = solp;
+    ctx.strategy_point = solp != &rawsol;
     sel = state.policy->select(ctx);
     if (sel.cleanup_changed_pick) ++lc.picks_changed_;
     const bool sel_ok =

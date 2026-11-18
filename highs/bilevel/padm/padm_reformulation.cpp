@@ -9,6 +9,10 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <bilevel/padm/padm_reformulation.h>
 
 #include <limits>
@@ -31,11 +35,29 @@ namespace
 // are about equal.  (measurement: docs/determinism.md)
 constexpr double kBuildTicksPerPolicyTick = 64.0;
 
+// Policy ticks per PRICE/CHUZC/CHUZR entry visited (HEkk::cumulativeScanWork).
+// The factor ticks leave PRICE and CHUZC free, which on a short, wide block
+// is nearly all the work: nw04-0.100000's 1st block (37 x 87482, 724k
+// nonzeros) charged 1.4e6 factor ticks per second of wall, so a node-PADM
+// solve ran 109618 iterations (165 s) on a 14.5 s budget.  Charging the
+// entries the kernels visit measures that work instead of guessing it per
+// iteration: timing every PADM block solve on seven instances
+// (metalgearray, -t 120, 2026-11), the purely scan-bound nw04 block costs
+// 1.23 ns per entry, i.e. 0.26 policy ticks at det_ticks_per_sec() = 2.1e8, and
+// 0.25 puts that block at 2.05e8 work per wall second, the policy rate.
+// Over all blocks the work/wall spread is flat for 0.25-0.5 (log-sd 0.91
+// against 1.71 without the term).  Ordinary blocks get +2-50 % (scan/factor
+// 0.1-1.9 x 0.25); the sprint02 root 1st block is charged 2.3e8 per wall
+// second, about its measured Mac wall equivalent, below its probe clamp.
+// (measurement: docs/determinism.md)
+constexpr double kPolicyTicksPerScanEntry = 0.25;
+
 double
 padm_work(const Highs& m)
 {
   return m.cumulativeSyntheticTick()
-    + m.cumulativeBuildSyntheticTick() / kBuildTicksPerPolicyTick;
+    + m.cumulativeBuildSyntheticTick() / kBuildTicksPerPolicyTick
+    + m.cumulativeScanWork() * kPolicyTicksPerScanEntry;
 }
 } // namespace
 
@@ -79,23 +101,6 @@ PadmReformulation::build_models()
 
 	build_2nd();
 
-	// experiment: barrier for the cold initial solves (PADM_IPM_INIT=1);
-	// use_primal_simplex() switches back to simplex for the warm re-solves.
-	//
-	// IPM-init knob semantics (single-sourced here and in use_ipm_init):
-	// PADM_IPM_INIT is the PERMANENT build-time switch (both models start
-	// on barrier); options.ipm_init()/HBS_PADM_IPM instead routes through
-	// use_ipm_init(), whose first-solve-only ipm_pending flags WIN from
-	// the first solve onward (solve_1st/solve_2nd force LP_METHOD back to
-	// primal simplex after that first barrier solve).  Both env gates are
-	// parsed by hbs_env_on, so "=0"/"off" DISABLES them (a bare presence
-	// test used to treat "=0" as enabled).
-	if (::highs::bilevel::util::hbs_env_on("PADM_IPM_INIT", false))
-	  {
-	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
-	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
-	  }
-
 	// diagnostics: enable solver logging via environment variable --
 	// never on a quiet instance (set_quiet), whose output stays off
 	if (quiet_)
@@ -131,26 +136,94 @@ PadmReformulation::build_models()
 	  }
       }
 
+// HBS_PADM_SUBSOLVE_TRACE, read once per process.
+static bool
+padm_subsolve_trace()
+      {
+	static const bool on = std::getenv("HBS_PADM_SUBSOLVE_TRACE") != nullptr;
+	return on;
+      }
+
+void
+PadmReformulation::begin_trace(const Highs& m, double time_limit)
+      {
+	if (!padm_subsolve_trace()) return;
+	trace_start_.update = m.cumulativeSyntheticTick();
+	trace_start_.build = m.cumulativeBuildSyntheticTick();
+	trace_start_.scan = m.cumulativeScanWork();
+	trace_start_.run_time = m.getRunTime();
+	trace_start_.time_limit = time_limit;
+      }
+
 void
 PadmReformulation::arm_tick_clamp(Highs& m, double tick_clamp)
       {
-	// tick_clamp <= 0: no tick cap, only the stop flag (set_stop_flag)
+	// tick_clamp <= 0: no tick cap, only the stop flag (set_stop_flag).
+	// THIS solve's work is its factor and scan work since the arm
+	// (padm_work), as trace_solve reports it.
+	const double ticks0 = padm_work(m);
 	const double stop_tick = tick_clamp > 0.0
-	  ? padm_work(m) + tick_clamp
+	  ? ticks0 + tick_clamp
 	  : std::numeric_limits<double>::infinity();
 	Highs* mp = &m;
 	const std::atomic<bool>* flag = stop_flag_;
+	// the last callback's iterations and work, for the trace line only
+	ClampObservation* seen = padm_subsolve_trace() ? &clamp_seen_ : nullptr;
+	clamp_seen_ = ClampObservation();
 	m.setCallback(
-	  [mp, stop_tick, flag](int, const std::string&,
-				const HighsCallbackOutput*,
+	  [mp, stop_tick, ticks0, flag, seen](int, const std::string&,
+				const HighsCallbackOutput* data_out,
 				HighsCallbackInput* data_in, void*)
 	  {
-	    if (padm_work(*mp) > stop_tick
+	    const double work = padm_work(*mp);
+	    if (seen)
+	      {
+		seen->iterations = data_out
+		  ? double(std::max<HighsInt>(0, data_out->simplex_iteration_count))
+		  : 0.0;
+		// largest increment between two readings (the first from 0)
+		const double w = work - ticks0;
+		seen->max_step = std::max(seen->max_step,
+					  w - std::max(seen->work, 0.0));
+		seen->work = w;
+	      }
+	    if (work > stop_tick
 		|| (flag && flag->load(std::memory_order_relaxed)))
 	      data_in->user_interrupt = true;
 	  },
 	  nullptr);
 	m.startCallback(kCallbackSimplexInterrupt);
+      }
+
+void
+PadmReformulation::trace_solve(const Highs& m, double ticks0,
+                               const char* block, double wall_secs,
+                               bool clamped, double tick_clamp) const
+      {
+	// HBS_PADM_SUBSOLVE_TRACE: one line per LP block solve.  A solve's
+	// work is update ticks + build ticks / 64 + scan entries x 0.25
+	// (padm_work), the measure synthetic_ticks() and the clamp both use;
+	// update, build (already / 64) and scan (raw entries) are printed
+	// apart.  (A per-iteration pricing floor in place of the scan term
+	// was measured and dropped: docs/measured_negatives.md.)
+	if (!padm_subsolve_trace()) return;
+	const double it = double(std::max<HighsInt>(0, m.getInfo().simplex_iteration_count));
+	std::fprintf(stderr,
+	    "[padm-sub] %s m=%d n=%d nz=%lld status=%d it=%.17g "
+	    "update=%.17g build=%.17g scan=%.17g work=%.17g clamp=%.17g "
+	    "cb_it=%.17g cb_work=%.17g cb_max_step=%.17g time_limit=%.17g "
+	    "run_time0=%.17g "
+	    "wall=%.17g inst=%p total=%.17g\n", block,
+	    int(m.getLp().num_row_), int(m.getLp().num_col_),
+	    (long long)m.getLp().a_matrix_.numNz(), int(m.getModelStatus()), it,
+	    m.cumulativeSyntheticTick() - trace_start_.update,
+	    (m.cumulativeBuildSyntheticTick() - trace_start_.build) / kBuildTicksPerPolicyTick,
+	    m.cumulativeScanWork() - trace_start_.scan,
+	    padm_work(m) - ticks0, clamped ? tick_clamp : 0.0,
+	    clamped ? clamp_seen_.iterations : -1.0,
+	    clamped ? clamp_seen_.work : -1.0,
+	    clamped ? clamp_seen_.max_step : -1.0, trace_start_.time_limit, trace_start_.run_time,
+	    wall_secs, static_cast<const void*>(this), synthetic_ticks());
       }
 
 void
@@ -174,12 +247,6 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	if (time_limit <= kMinSolveSecs) return MIPSolverExitCode::TIME_LIMIT;
 	// a real solve supersedes an externally seeded 1st-block solution
 	seeded_1st_.clear();
-	if (ipm_pending_1st_)
-	  {
-	    // cold first solve by barrier (crossover yields the basis the
-	    // primal-simplex re-solves warm-start from)
-	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
-	  }
 	// Highs reads time_limit against the model's CUMULATIVE run clock
 	// (determinism.md, #27), and this model persists across solves and
 	// node-PADM runs: a bare per-solve limit refuses every solve once
@@ -195,6 +262,9 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	// re-solve warm from, so seed the previous iterate as a MIP start --
 	// see impose_integrality.  An infeasible seed (e.g. cut off by a new
 	// objective cut) is silently discarded by HiGHS, never accepted.
+	begin_trace(model_1st_, time_limit);
+	const double ticks0 = padm_work(model_1st_);
+	const auto wall0 = std::chrono::steady_clock::now();
 	try
 	  {
 	    ::highs::bilevel::util::hgs_optimize(model_1st_,
@@ -210,15 +280,16 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	if (clamp_1st && tick_clamp > 0.0 && !stop_requested()
 	    && model_1st_.getModelStatus() == HighsModelStatus::kInterrupt)
 	  ++clamp_hits_;
+	// LP only: a MIP block's work is invisible here (see clamp_1st)
+	if (!mip_1st_)
+	  trace_solve(model_1st_, ticks0, "1st",
+		       std::chrono::duration<double>(
+			 std::chrono::steady_clock::now() - wall0).count(),
+		       clamp_1st, tick_clamp);
 	if (mip_1st_
 	    && ::highs::bilevel::util::hgs_status_or(model_1st_, MIPSolverExitCode::NUMERIC)
 		 == MIPSolverExitCode::OPTIMAL)
 	  mip_start_1st_ = model_1st_.getSolution().col_value;
-	if (ipm_pending_1st_)
-	  {
-	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
-	    ipm_pending_1st_ = false;
-	  }
 
 	// NUMERIC, not a throw: an unmappable sub-solve status must not
 	// unwind past padm_root_giveup and take a standing incumbent with
@@ -236,15 +307,14 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	if (time_limit <= kMinSolveSecs) return MIPSolverExitCode::TIME_LIMIT;
 	// a real solve supersedes an externally seeded 2nd-block solution
 	seeded_2nd_.clear();
-	if (ipm_pending_2nd_)
-	  {
-	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
-	  }
 	// see solve_1st: the limit is offset by the cumulative run clock
 	::highs::bilevel::util::hgs_param(model_2nd_, util::SolverRealParam::TIME_LIMIT,
 					  Real(model_2nd_.getRunTime()) + Real(time_limit), false);
 	const bool clamp_2nd = tick_clamp > 0.0 || stop_flag_;
 	if (clamp_2nd) arm_tick_clamp(model_2nd_, tick_clamp);
+	begin_trace(model_2nd_, time_limit);
+	const double ticks0 = padm_work(model_2nd_);
+	const auto wall0 = std::chrono::steady_clock::now();
 	try
 	  {
 	    ::highs::bilevel::util::hgs_optimize(model_2nd_);
@@ -258,11 +328,10 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	if (tick_clamp > 0.0 && !stop_requested()
 	    && model_2nd_.getModelStatus() == HighsModelStatus::kInterrupt)
 	  ++clamp_hits_;
-	if (ipm_pending_2nd_)
-	  {
-	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
-	    ipm_pending_2nd_ = false;
-	  }
+	trace_solve(model_2nd_, ticks0, "2nd",
+		     std::chrono::duration<double>(
+		       std::chrono::steady_clock::now() - wall0).count(),
+		     clamp_2nd, tick_clamp);
 
 	// NUMERIC, not a throw: an unmappable sub-solve status must not
 	// unwind past padm_root_giveup and take a standing incumbent with
@@ -271,13 +340,6 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	// See backlog 3.11.
 	return ::highs::bilevel::util::hgs_status_or(
 	  model_2nd_, MIPSolverExitCode::NUMERIC);
-      }
-
-void
-PadmReformulation::use_ipm_init()
-      {
-	ipm_pending_1st_ = true;
-	ipm_pending_2nd_ = true;
       }
 
 void

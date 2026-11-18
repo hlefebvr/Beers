@@ -101,11 +101,12 @@ def main():
         assert 'auxiliary optimum zero' in out and 'Bilevel Presolve\n' in out, out
 
         # y <= 1 bounds the follower through a row, while its variable upper
-        # bound stays infinite. The recession LP must run, find optimum zero,
-        # then continue to Slater's LPs. The bilevel optimum is x=0, y=1.
-        slater = instance('slater_threads', 'MAXIMIZE', 1, row_sense='L',
-                          shared_bound=False, row_x=0, row_rhs=1,
-                          integer_leader=True)
+        # bound stays infinite. The recession LP must run and find optimum
+        # zero under every thread setting. The bilevel optimum is x=0, y=1.
+        row_bounded = instance('row_bounded_threads', 'MAXIMIZE', 1,
+                               row_sense='L',
+                               shared_bound=False, row_x=0, row_rhs=1,
+                               integer_leader=True)
         thread_args = [(['-j', '2', '--highs-option', 'threads=1'], '1'),
                        (['-j', '1', '--highs-option', 'threads=2'], '2'),
                        (['-j', '2', '--highs-option', 'threads=0'], '0'),
@@ -114,12 +115,11 @@ def main():
         for mode in ('lp-lp', 'mip-lp'):
             for enabled in (False, True):
                 for args, threads in thread_args:
-                    out = run(slater, ([] if enabled else [disable]) +
-                              ['-r', mode, *args], extra_env={'HBS_SLATER': '1'})
+                    out = run(row_bounded, ([] if enabled else [disable]) +
+                              ['-r', mode, *args])
                     assert re.search(r'^  Status +Optimal$', out, re.M), out
                     bound = re.search(r'^  Primal bound +([^\s]+)', out, re.M)
                     assert bound and abs(float(bound[1]) - 1) < 1e-9, out
-                    assert '[slater] phi_max=1 ' in out, out
                     if enabled:
                         assert 'auxiliary optimum zero' in out, out
                         assert re.search(r'^    LP threads +' + threads + '$', out, re.M), out

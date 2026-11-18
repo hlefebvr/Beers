@@ -114,18 +114,30 @@ namespace highs::bilevel
        *  machine speed: on a machine slower than the reference rate the
        *  clamp under-allocates and the whole PADM run lives or dies on
        *  scheduler noise (measured: xuLarge1000-1 flips 119 <-> 557 B&B
-       *  nodes under load / MALLOC_PERTURB_ / binary relink).  Ticks (update
-       *  plus INVERT work, as synthetic_ticks()) are accumulated per simplex
-       *  iteration and refactorization, and the interrupt is evaluated
-       *  in HEkk::bailout() once per iteration, so this stop is exactly
-       *  reproducible.  The resulting kInterrupt maps to TIME_LIMIT in
-       *  hgs_status.
+       *  nodes under load / MALLOC_PERTURB_ / binary relink).  Ticks (update,
+       *  INVERT and PRICE/CHUZC/CHUZR scan work, as synthetic_ticks()) are
+       *  counts accumulated per simplex kernel call and refactorization, and
+       *  the interrupt is evaluated in HEkk::bailout() once per iteration,
+       *  so this stop is exactly reproducible.  A solve's work is
+       *  padm_work (update + build / 64 + scan entries x 0.25), the same
+       *  measure synthetic_ticks() books.  The resulting kInterrupt maps to
+       *  TIME_LIMIT in hgs_status.
        */
       void
       arm_tick_clamp(Highs& m, double tick_clamp);
 
       void
       disarm_tick_clamp(Highs& m);
+
+      /// Record the counters of @p m before a traced sub-solve.
+      void
+      begin_trace(const Highs& m, double time_limit);
+
+      /// HBS_PADM_SUBSOLVE_TRACE line for a finished LP sub-solve of @p m
+      /// (work since @p ticks0, clamp, wall); print-only.
+      void
+      trace_solve(const Highs& m, double ticks0, const char* block,
+		  double wall_secs, bool clamped, double tick_clamp) const;
 
       /**
        *  @brief  Solve the 1st model.
@@ -146,14 +158,6 @@ namespace highs::bilevel
        */
       MIPSolverExitCode
       solve_2nd(Real time_limit, double tick_clamp = 0.0);
-
-      /**
-       *  @brief  Solve each model's FIRST solve by barrier, later ones by
-       *          the method set elsewhere (primal simplex for the ADM loop).
-       *          Must be called before the first solve_1st()/solve_2nd().
-       */
-      void
-      use_ipm_init();
 
       /**
        *  @brief  Seed the 2nd-block (dual) solution for a warm start.
@@ -183,8 +187,8 @@ namespace highs::bilevel
        *      bounds, duality-fixed opposite sides, elastic lambda 0-pins,
        *      C1.d dominated ubs (LLPresolve::apply_dual_side/apply_dominated);
        *    * FINITE upper bounds -- the closed-form singleton bounds
-       *      (derive_and_apply_lambda_bounds), the SD-exact/capacity-bound
-       *      M_v column bounds, the optional Slater bounds.
+       *      (derive_and_apply_lambda_bounds) and the SD-exact M_v column
+       *      bounds.
        *  Each of them says the host keeps ONE dual representative and drops
        *  the others.  Left free, the alternation converges to whichever
        *  representative its own LP lands on, and a candidate carrying a
@@ -363,8 +367,9 @@ namespace highs::bilevel
       /**
        *  @brief  Cumulative deterministic simplex work across both ADM
        *          subproblem solvers: update ticks plus INVERT work (build
-       *          ticks, converted -- see padm_work in the .cpp).  The tick
-       *          clamp (arm_tick_clamp) measures the same quantity.
+       *          ticks) plus PRICE/CHUZC/CHUZR work (scan entries), both
+       *          converted -- see padm_work in the .cpp.  The tick clamp
+       *          (arm_tick_clamp) measures the same quantity.
        *
        *  Used instead of the wall clock to bound a PADM run when
        *  HBS_DETERMINISTIC is set: stopping on elapsed time makes the number
@@ -499,10 +504,23 @@ namespace highs::bilevel
       RealVector seeded_2nd_;      //< Warm-start 2nd-block solution (until first solve_2nd)
       RealVector seeded_1st_;      //< Warm-start 1st-block solution (until first solve_1st)
       bool models_built_ = false;    //< build_models() already ran (persistent reuse)
-      bool ipm_pending_1st_ = false; //< Solve the 1st model's first solve by barrier
-      bool ipm_pending_2nd_ = false; //< Solve the 2nd model's first solve by barrier
       const std::atomic<bool>* stop_flag_ = nullptr; //< see set_stop_flag
       long long clamp_hits_ = 0;                     //< see clamp_hits
+      struct ClampObservation
+      {
+        double iterations = -1.0;
+        double work = -1.0;
+        double max_step = 0.0;  //< largest work increment between readings
+      };
+      ClampObservation clamp_seen_;  //< written only while tracing
+      /// Counters at the start of the traced solve (filled only while
+      /// HBS_PADM_SUBSOLVE_TRACE is set; see begin_trace).
+      struct TraceStart
+      {
+        double update = 0.0, build = 0.0, scan = 0.0;
+        double run_time = 0.0, time_limit = 0.0;
+      };
+      TraceStart trace_start_;
       bool quiet_ = false;           //< see set_quiet
       //@}
 

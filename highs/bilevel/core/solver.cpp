@@ -278,37 +278,10 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // block's title closes it.
         problem_.print_kkt_model_rows(kkt_build_secs_);
 
-        // Slater-type dual bounds (HBS_SLATER=1 report only, =apply
-        // tightens the dual column upper bounds, =row additionally adds the
-        // aggregate certificate row for node-local propagation tightening).
-        // Must run after configure() so the aux LP solves use the main
-        // model's effective thread setting, including raw overrides.
-        const char* sl = std::getenv("HBS_SLATER");
-        // off-words are "unset", not "arm report-only mode" -- with the old
-        // presence test HBS_SLATER=0/off ENABLED the reporting pipeline
-        // (solver_options.md Appendix A).
-        if (sl && !highs::bilevel::util::hbs_env_is_off_word(sl))
-          {
-            if (det_effort())
-              throw std::invalid_argument(
-                "HBS_SLATER requires HBS_DETERMINISTIC=0 "
-                "(its auxiliary phase currently uses wall budgets)");
-            const std::string s(sl);
-            // 10% of the solve budget, capped at 30s, as the per-LP wall
-            // limit -- the pipeline previously had no deadline at all and
-            // could SIGKILL setup before the B&B started.
-            const Real slater_cap =
-              std::min(Real(30.0), Real(0.1) * options.time_limit());
-            problem_.compute_slater_dual_bounds(s == "apply" || s == "row",
-                                                 s == "row",
-                                                 configured_threads(),
-                                                 slater_cap);
-          }
-
         // The SD root-aggregation template: model content, but installed
         // here rather than in build_model because prepare_sd_corners
-        // snapshots the dual column bounds and the Slater pipeline above is
-        // their last writer (see the note at build_model's tail).
+        // snapshots the dual column bounds, which must be final by then
+        // (see the note at build_model's tail).
         //
         // Skipped when HBS_SD_EXACT fired: the exact persistent row already
         // supersedes the root aggregation, and combining them produced a
@@ -342,7 +315,7 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
             problem_.setup_sd_aggregate_root_template();
           }
 
-        // Slater dual bounds + the SD root-aggregation template.
+        // The SD root-aggregation template.
         stamp_phase(prep_phases, "cut setup");
         return PreparationOutcome::kReady;
       }
@@ -387,10 +360,8 @@ HiGHSBilevelSolver::setup_heuristics(const Options& options,
           padm_opts.bnb_time_limit  = options.time_limit();
           padm_opts.nominal_time_limit = options.time_limit();
           padm_opts.threads         = configured_threads();
-          padm_opts.ipm_init        = options.padm_ipm_init();
           padm_opts.seed_primal     = options.padm_seed_primal();
           padm_opts.node_freq       = options.padm_node_freq();
-          padm_opts.node_min_depth  = options.padm_node_min_depth();
           problem_.set_builtin_root_heuristics(
             options.builtin_root_heuristics());
           problem_.setup_root_heuristics(padm_opts);
@@ -570,9 +541,7 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
             std::cout << lg::log_row_cont(
               options.padm_node_freq() == 0
                   ? std::string("root only")
-                  : ("nodes every " + std::to_string(options.padm_node_freq())
-                     + ", min depth "
-                     + std::to_string(options.padm_node_min_depth())));
+                  : ("nodes every " + std::to_string(options.padm_node_freq())));
           }
 
         // Overrides: HBS_*/HIGHS_*/PADM_* knobs set for this run (HBS_VERBOSE

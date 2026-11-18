@@ -97,9 +97,6 @@ namespace highs::bilevel
       int refused    = 0;  //< pins refused, all causes
       int no_room    = 0;  //< of those: the witness ub is not certified to
                            //  leave room for the shift
-      int late_bound = 0;  //< of those: a LATER dual-bound writer can commit an
-                           //  only-representative-valid witness ub, so C1.d
-                           //  stands down wholesale (see apply_dominated)
       int gv_witness = 0;  //< pins KEPT on a FINITE witness ub that needs no
                            //  absorption argument because it is globally valid
       bool any() const { return found || refused; }
@@ -344,11 +341,10 @@ namespace highs::bilevel
       // The two rules are disjoint on the lb side; the refusal above exists so
       // that stays true if the closed form is ever extended to a < 0.
       //
-      // WHAT MAY STILL RUN AFTER THIS (`witness_ubs_final`).  C1.d is NOT the
+      // WHAT MAY STILL RUN AFTER THIS.  C1.d is NOT the
       // last dual-bound mutation, and does not need to be.  add_exact_sd_row
-      // commits h_r <= M_col on LL rows of the BUILT model, and the opt-in
-      // Slater/CC caps write later still -- writers the facts table never
-      // sees, so their bounds carry no class there.  The invariant
+      // commits h_r <= M_col on LL rows of the BUILT model -- a writer the
+      // facts table never sees, so its bounds carry no class there.  The invariant
       // that is actually required is narrower:
       //   every LATER ub committed on a C1.d WITNESS lambda must be certified
       //   by an argument that survives C1.d's own reduction.
@@ -369,38 +365,28 @@ namespace highs::bilevel
       // itself only a SOME-optimal-dual statement; it is the re-derivation on
       // P', not global validity, that licenses composing it with C1.d.)
       //
-      // HBS_SD_CAPBOUND=<Z> is the one live configuration with no such
-      // re-derivation.  The capacity bound is OPTIMALITY-valid: it constrains
-      // the LEADER space (it holds where phi(y) <= Z), so it is not an
-      // argument over the follower's feasible set at all, and composing it
-      // with C1.d would combine two independent "SOME optimal ..." claims into
-      // one that neither certificate makes.  The caller passes
-      // witness_ubs_final = false there and C1.d stands down wholesale.
+      // The former eager static capacity bound was the one writer with no
+      // such re-derivation (it is OPTIMALITY-valid, a statement over the
+      // LEADER space), and C1.d stood down wholesale
+      // under it.  A new writer of that class must bring such a stand-down
+      // back: the sharper test below only recognises the CLOSED FORM as
+      // representative-valid, so re-running it after the write would
+      // silently pass.
       //
-      // Deliberately NOT handled by re-checking after the fact: the sharper
-      // test below only recognises the CLOSED FORM as representative-valid, so
-      // re-running it after a capacity-bound write would silently pass.  A
-      // real re-check would need every later writer to declare its validity
-      // class -- machinery for one experiment knob.  The stand-down is
-      // conservative (it does not ask whether the capacity provider is
-      // certified, nor whether it reaches a witness row) and costs nothing on
-      // defaults, where the variable is unset.
-      //
-      // ASYMMETRY, ON PURPOSE.  HBS_SD_CAPBOUND_LAZY is default ON and emits
-      // the SAME optimality-valid capacity bound as node cuts, and C1.d is
-      // NOT stood down there.  That is a decision, not an oversight: the
+      // THE LAZY CAPACITY BOUND.  HBS_SD_CAPBOUND_LAZY is default ON and emits
+      // the optimality-valid capacity bound as node cuts, and C1.d is NOT
+      // stood down there.  That is a decision, not an oversight: the
       // composition is argued (C1.d leaves the follower feasible set and hence
       // phi(y) untouched, and the capacity derivation never uses the a_v
       // upper-bound dual) but NOT PROVED, and standing C1.d down on the lazy
       // path would forfeit its pairs_removed on every interdiction instance.
-      // Do not "restore symmetry" in either direction without reading
+      // Do not stand C1.d down on the lazy path without reading
       // docs/sd_capacity_bound.md, "OPEN (2026-08-26): does the capacity bound
       // compose with LL presolve's C1.d?", which states exactly what would
       // have to be shown to close it.
       // --------------------------------------------------------------------
       void
-      apply_dominated(DualColumnFacts& facts, const InstanceData& data,
-                      bool witness_ubs_final);
+      apply_dominated(DualColumnFacts& facts, const InstanceData& data);
 
       // --------------------------------------------------------------------
       // queries for add_complementarity_pairs (a presolve-fixed variable's

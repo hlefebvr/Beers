@@ -140,6 +140,7 @@ void HighsMipSolver::reportRunBanner() {
             << " branch-rule="
             << options_mip_->mip_complementarity_branching_rule
             << " policy=" << complementarityBranchingPolicyName(*options_mip_)
+            << " point=" << complementarityBranchingPointName(*options_mip_)
             << " freq=" << options_mip_->mip_complementarity_cut_frequency
             << " globalize=" << ev("HIGHS_COMPL_GLOBALIZE", "2")
             << " redcost=" << ev("HIGHS_COMPL_REDCOST", "3") << "\n";
@@ -802,6 +803,22 @@ if (!submip && std::getenv("HBS_NODE_PROFILE") && mipdata_->node_eval_count_) {
               << "  infeas-prune=" << mipdata_->compl_prop_infeas_
               << " calls\n";
 }
+// HBS_FACE_CANON_STATS: the branching-point strategies' face LPs and what
+// the engine did with their points, summed over the searches of this solve.
+if (!submip && std::getenv("HBS_FACE_CANON_STATS")) {
+  HighsComplBranchPointStats& fs = mipdata_->compl_branch_point_stats_;
+  std::lock_guard<std::mutex> lock(fs.mutex);
+  if (fs.lp.calls > 0)
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "[face-canon] calls %lld ok %lld iters %lld fail_status %lld "
+                 "fail_obj %lld seconds %.3f setup %.3f rebuilds %lld used "
+                 "%lld resolved %lld incumbents %lld prunes %lld fallback "
+                 "%lld\n",
+                 fs.lp.calls, fs.lp.ok, fs.lp.iters, fs.lp.fail_status,
+                 fs.lp.fail_obj, fs.lp.seconds, fs.lp.setup_seconds,
+                 fs.lp.rebuilds, fs.used, fs.resolved, fs.incumbents,
+                 fs.prunes, fs.fallback);
+}
 // Gated like every other diagnostic in cleanupSolve(): now that the feature
 // is default-ON this would otherwise write to stdout on every solve of a
 // pair-carrying model, ignoring output_flag/log_options -- a behaviour
@@ -817,6 +834,8 @@ if (!submip && lambdaCleanupEnabled() &&
               << " lp-iters=" << lc.lp_iters_ << " time=" << lc.time_
               << "s update-time=" << lc.update_time_
               << "s solve-time=" << lc.solve_time_
+              << "s pass-time=" << lc.pass_time_
+              << "s extract-time=" << lc.extract_time_
               << "s solve-calls=" << lc.solve_calls_
               << " sparse-calls=" << lc.sparse_calls_
               << " bounds-changed/skipped=" << lc.bounds_changed_ << "/" << lc.bounds_skipped_
@@ -826,7 +845,9 @@ if (!submip && lambdaCleanupEnabled() &&
               << " fallbacks=" << lc.fallbacks_ << " (infeas="
               << lc.fallback_infeasible_
               << " iterlim=" << lc.fallback_iterlimit_
+              << " timelim=" << lc.fallback_timelimit_
               << " error=" << lc.fallback_error_ << ")"
+              << " backoff-skips=" << lc.backoff_skips_
               << " refused=" << lc.refused_
               << " infeas-prunes=" << lc.infeas_prunes_
               << " prune-rechecks=" << lc.prune_rechecks_

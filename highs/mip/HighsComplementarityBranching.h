@@ -16,6 +16,13 @@
  * HighsSearch::complementarityBranch (defined in HighsComplementarityBranching
  * .cpp).  That ENGINE function owns everything with a correctness contract:
  *
+ *   0. The BRANCHING-POINT STRATEGY (ComplementarityBranchingPointStrategy,
+ *      below) is asked first which point the candidates are built from: the
+ *      node LP point (strategy "node") or another point of the node LP's
+ *      optimal face ("face", and "auto", the default selector), and how
+ *      lambda-cleanup treats that point.  The strategy only proposes a point;
+ *      the engine checks it is usable, certifies and publishes any incumbent
+ *      it yields, prunes, and falls back to the node point.
  *   1. lambda-cleanup (HBS_LAMBDA_CLEANUP): may PRUNE the node
  *      (kBoundExceeding) or publish a gap-zero overlay incumbent.  Its
  *      cleaned duals reach the policy read-only and nowhere else.
@@ -40,7 +47,11 @@
  *
  * A POLICY only picks: it receives the engine-validated candidate lists in a
  * read-only context and returns an index into one of them.  It can never
- * supply a bound change of its own.
+ * supply a bound change of its own.  The strategy and the policy are chosen
+ * independently (mip_complementarity_branching_point and
+ * mip_complementarity_branching_policy), so any strategy composes with any
+ * policy; with strategy "node" a policy sees exactly the inputs it saw
+ * before strategies existed.
  *
  * WRITING AND REGISTERING A POLICY
  * --------------------------------
@@ -183,6 +194,11 @@ struct HighsComplBranchContext {
   HighsInt depth;
   // The MIP feasibility tolerance the candidate filter used.
   double feastol;
+  // The column values the candidates (and the promoted list) were built
+  // from: the node LP point, or the branching-point strategy's point when
+  // strategy_point is set.  nullptr in unit tests.
+  const std::vector<double>* point;
+  bool strategy_point;
 
   HighsComplBranchContext(
       const std::vector<HighsComplBranchCandidate>& candidates_,
@@ -193,7 +209,9 @@ struct HighsComplBranchContext {
         pseudocost(nullptr),
         localdom(nullptr),
         depth(0),
-        feastol(feastol_) {}
+        feastol(feastol_),
+        point(nullptr),
+        strategy_point(false) {}
 };
 
 // What a policy returns: an index into one of the context's lists.
@@ -323,6 +341,135 @@ class ComplementarityBranchingPolicyRegistrar {
   bool ok_;
 };
 
+// ---------------------------------------------------------------------------
+// Branching-point strategy: WHICH POINT the candidates are built from.
+// ---------------------------------------------------------------------------
+// The node LP point is one vertex of the node LP's optimal face, and which
+// one is pivot-order luck.  A branching-point strategy may replace it, for
+// branching only, by another point of that face.  The engine asks it once per
+// pair-branching node, before lambda-cleanup and candidate construction:
+//
+//   - The strategy returns a point (or none: the node point) and the cleanup
+//     behaviour for that point.  It never changes the LP, the domain, the
+//     incumbent or the node result.
+//   - The engine ignores an unusable point (wrong size, non-finite entries)
+//     and uses the node point.  A point the strategy reports as resolving
+//     every pair is offered as an incumbent (complementarityFeasible, then
+//     addIncumbent, which certifies it in the original space) and may let
+//     the engine prune the node by bound; otherwise the node point is used.
+//   - Candidates built from a strategy point pass the same leaf test and
+//     strict-tightening guards as node-point candidates, so every child pair
+//     is still the original disjunction {primal side pinned} | {dual := 0}.
+//     If none is branchable there, the engine rebuilds the candidates from
+//     the node point (and drops the cleanup ranking).
+//   - Rejected-leaf branching (issue #36) always evaluates its pairs at the
+//     node point: they are the pairs the original-space check rejected
+//     there.
+//
+// LP work a strategy needs goes through HighsComplBranchPointLp, a service
+// the engine implements over the node relaxation (the face LP runs on the
+// MIP's selected LP backend; HighsLpRelaxation::faceCanonicalPoint).
+
+// The LP service of a branching-point strategy.
+class HighsComplBranchPointLp {
+ public:
+  virtual ~HighsComplBranchPointLp() {}
+  // The node LP's last solve ended Optimal.
+  virtual bool optimal() const = 0;
+  // The node LP's cumulative work (LP work units), for work gates.
+  virtual double effort() const = 0;
+  // The minimiser of `cost` over the node LP's optimal face (see
+  // HighsLpRelaxation::faceCanonicalPoint): false, `out` untouched, unless
+  // the face LP solved Optimal and kept the node objective within tolerance.
+  // The engine keeps the face-LP statistics.
+  virtual bool faceOptimum(const std::vector<double>& cost,
+                           double dual_tolerance,
+                           std::vector<double>& out) = 0;
+};
+
+// What a strategy sees.  Model data is read through mipsolver (pairs,
+// bounds, rows), read-only; solve_state is the strategy's own per-solve
+// record (HighsMipSolverData::compl_branch_point_), shared by the concurrent
+// searches of the parallel tree: hold solve_state.mutex while reading or
+// writing it.
+struct HighsComplBranchPointContext {
+  const HighsMipSolver& mipsolver;
+  // The node LP's column values.
+  const std::vector<double>& node_point;
+  const HighsDomain& localdom;
+  // Tree depth of the node (HighsSearch::getCurrentDepth).
+  HighsInt depth;
+  // The search is a heuristic dive.
+  bool in_heuristic;
+  // nullptr when no LP service is available (unit tests).
+  HighsComplBranchPointLp* lp;
+  HighsComplBranchPointSolveState& solve_state;
+};
+
+// A strategy's answer.
+struct HighsComplBranchPoint {
+  // lambda-cleanup for a strategy point: kRun as for the node point; kSkip
+  // no cleanup LP at all (no overlay incumbent, no infeasibility prune, no
+  // cleaned duals).  Applies only while the strategy point is used; the
+  // node point always runs the ordinary cleanup.
+  enum class Cleanup { kRun, kSkip };
+  // nullptr: the node point.  Else numCol entries owned by the strategy,
+  // valid until its next prepare().
+  const std::vector<double>* point = nullptr;
+  // The strategy found no violated pair at `point` (the engine then tries it
+  // as an incumbent and branches from the node point).
+  bool resolves_all = false;
+  Cleanup cleanup = Cleanup::kRun;
+};
+
+// What the engine did with a strategy point (statistics only).
+enum class HighsComplBranchPointOutcome {
+  kUsed,        // candidates were built from it
+  kFallback,    // no branchable candidate there: node point used
+  kIncumbent,   // a resolving point was accepted as incumbent
+  kPruned,      // ... and the node was pruned by bound
+};
+
+class ComplementarityBranchingPointStrategy {
+ public:
+  virtual ~ComplementarityBranchingPointStrategy() {}
+  virtual const char* name() const = 0;
+  virtual HighsComplBranchPoint prepare(
+      const HighsComplBranchPointContext& ctx) = 0;
+  virtual void outcome(HighsComplBranchPointOutcome) {}
+};
+
+// Registry: name -> factory, the same rules as the policy registry (case-
+// insensitive names, duplicates and the built-ins refused).  Built-ins:
+//   "node"  the node LP point (the ordinary path; no auxiliary LP);
+//   "face"  the face-canonical point at every pair-branching node outside
+//           heuristic dives, lambda-cleanup skipped while it is used;
+//   "auto"  decides once per solve, at the first tree branching, between
+//           "node" and "face" (the selector rules are in the .cpp and in
+//           branching_policies.md).
+// One instance per HighsSearch, created with the policy's lifetime.
+class ComplementarityBranchingPointRegistry {
+ public:
+  typedef std::function<
+      std::unique_ptr<ComplementarityBranchingPointStrategy>()>
+      Factory;
+  static bool registerStrategy(const std::string& name,
+                               const std::string& description,
+                               Factory factory);
+  static bool contains(const std::string& name);
+  static std::unique_ptr<ComplementarityBranchingPointStrategy> create(
+      const std::string& name);
+  static std::vector<std::string> names();
+  static std::string description(const std::string& name);
+};
+
+// The strategy the options select: mip_complementarity_branching_point when
+// it names a registered strategy; when it is empty, "auto", or "node" when
+// the environment off switch HBS_FACE_CANON=0 is set; an unknown name
+// resolves the same way as empty, with `unknown` set.
+std::string complementarityBranchingPointName(const HighsOptions& options,
+                                              bool* unknown = nullptr);
+
 // Built-in name of an int rule (0..3); "max-product" for anything else.
 const char* complementarityBranchingRuleName(HighsInt rule);
 // The policy the options select (see SELECTION OF THE ACTIVE POLICY).  An
@@ -333,14 +480,16 @@ std::string complementarityBranchingPolicyName(const HighsOptions& options,
 // Whether the root probe should seed pseudocosts for the selected policy.
 bool complementarityBranchingSeedsPseudocost(const HighsOptions& options);
 // Resolve the configured policy once at solve set-up: logs a warning for an
-// unknown mip_complementarity_branching_policy and returns the name that
-// will be used.
+// unknown mip_complementarity_branching_policy or
+// mip_complementarity_branching_point and returns the policy name that will
+// be used.
 std::string complementarityBranchingCheckOptions(const HighsOptions& options);
 
 // Engine-side state a HighsSearch keeps for complementarity branching: the
-// policy instance and reusable candidate buffers.  Not part of the policy
-// interface.
+// strategy and policy instances and reusable candidate buffers.  Not part of
+// the policy interface.
 struct HighsComplBranchingState {
+  std::unique_ptr<ComplementarityBranchingPointStrategy> point_strategy;
   std::unique_ptr<ComplementarityBranchingPolicy> policy;
   std::vector<HighsComplBranchCandidate> candidates;
   std::vector<HighsComplBranchCandidate> promoted;
