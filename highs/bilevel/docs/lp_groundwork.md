@@ -229,7 +229,7 @@ acceptance; the objective-bound change skips only a previously refuted check:
   counted firings with the **donor** rule (its relative noise-mass bound): enigma-0.5
   native 196 of 24234 proofs (128 accepted only through that bound), general30-30-20 33 of
   3048, eil33-2 1 per arm, nowhere else; those numbers are not the shipped rule's. The
-  shipped rule visibly changes the enigma-0.500000 tree (review R90, `-t 300`, seeds 0-7):
+  shipped rule visibly changes the enigma-0.500000 tree (PR #50 review, 2026-11-10, `-t 300`, seeds 0-7):
   7 of 8 seeds need more nodes (geomean 1.066x; seed 0 55,091 vs 37,719 nodes, 11.07 vs
   7.26 s), the same optimum 3 on every seed, and attribution runs put the whole change on
   this rule. The counters (`HEkk::proof_noise_verified_` / `_refused_`) give the shipped
