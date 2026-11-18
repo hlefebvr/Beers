@@ -173,7 +173,6 @@ the request limits; results; effort. Everything else is a bit in
 | `kLpCapabilityTableau` | **HiGHS shadow** (stage 5 helper `LpHighsShadow`): load the model (read through the query methods into an `LpModel`) + `getBasis()` into a private `HighsLpBackend`, `setBasis` (factorises, no iterations), answer from it. The shadow lives for one epoch and is dropped on any edit, solve or basis change | Tableau rows are a pure function of (A, basis). Header and rows must come from the same object |
 | `kLpCapabilityIterateSnapshot` | **Emulate** in the base class: save an `LpBasis`, restore with `setBasis` (same vertex, refactorised) | Correct; only performance and the trajectory change |
 | `kLpCapabilityDualEdgeWeights` | `dualEdgeWeights()` returns `nullptr`; callers already handle that (`HighsTableauSeparator` falls back to fractionality order) | Scoring aid only |
-| `kLpCapabilityBasisEdgeWeights` | Payload ignored; weights recomputed after `setBasis` | Performance only |
 | `kLpCapabilityPrimalStart` (stage 4b) | `setPrimalStart` returns `kWarning` and does nothing; the solve starts as it would | A start hint changes the path, never the result contract |
 | Methods (`kLpCapabilityPrimalSimplex`, `Barrier`, `Crossover`, `FirstOrder`) | **Refuse** before any work: `kError`, `native_status = -1`; the caller retries with `kDefault` | Never substitute silently, or a measurement would be confounded |
 

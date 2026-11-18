@@ -313,7 +313,7 @@ HighsLpBackend::~HighsLpBackend() {}
 uint32_t HighsLpBackend::capabilities() const {
   return kLpCapabilityFarkasRay | kLpCapabilityTableau |
          kLpCapabilityIterateSnapshot | kLpCapabilityDualEdgeWeights |
-         kLpCapabilityBasisEdgeWeights | kLpCapabilityPrimalSimplex |
+         kLpCapabilityPrimalSimplex |
          kLpCapabilityBarrier | kLpCapabilityCrossover |
          kLpCapabilityFirstOrder | kLpCapabilityPrimalStart;
 }

@@ -299,7 +299,7 @@ class LpSolverInterface {
   // ---- Iterate snapshot (kLpCapabilityIterateSnapshot) -------------------
   // With the capability: basis + factorization + edge weights.  Without it
   // the base class keeps an LpBasis and restores it with setBasis(): same
-  // vertex, refactorised, edge weights only if kLpCapabilityBasisEdgeWeights.
+  // vertex, refactorised, edge weights as setBasis() leaves them.
   virtual LpReturn saveIterate();
   virtual LpReturn restoreIterate();
 

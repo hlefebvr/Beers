@@ -233,9 +233,7 @@ enum LpCapability : uint32_t {
   kLpCapabilityIterateSnapshot = 1u << 2,
   // dualEdgeWeights() returns weights in basis-position order.
   kLpCapabilityDualEdgeWeights = 1u << 3,
-  // The LpBasis payload round-trips edge weights through
-  // getBasis()/setBasis().
-  kLpCapabilityBasisEdgeWeights = 1u << 4,
+  // 1u << 4 is unused.
   // Methods beyond dual simplex (which is core).
   kLpCapabilityPrimalSimplex = 1u << 5,
   kLpCapabilityBarrier = 1u << 6,
