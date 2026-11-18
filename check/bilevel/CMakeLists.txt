@@ -851,9 +851,10 @@ if(BUILD_BILEVEL)
   # (OR10x100-0.50_10.dat-50), the root dense-cut rule refuses cuts
   # (bmilplib_410_8), anchored long-row lookups equal full scans
   # (nexp-150-20-8-5_0_100, HBS_PROP_ROW_ANCHOR_SHADOW), the probe survivor
-  # skip skips (OR10x100-0.50_10.dat-50), and root PADM finds the optimum of
+  # skip skips (OR10x100-0.50_10.dat-50), a gated probe evaluation probes at
+  # most 256 candidates (h80x6320d_0_100), and root PADM finds the optimum of
   # nursesched-sprint02_0_100 on seed 0.
-  foreach(_mode IN ITEMS face dense anchor survivor root-padm)
+  foreach(_mode IN ITEMS face dense anchor survivor gated-cap root-padm)
     add_test(NAME "hbs_policy_gate_${_mode}"
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_policy_gates.py"
         ${_mode} "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
