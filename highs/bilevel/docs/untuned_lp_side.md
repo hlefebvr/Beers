@@ -16,13 +16,15 @@ pristine HiGHS 1.15.1 (`04024d701f`) plus exactly three groups of fork code
 |---|---|---|
 | (i) work counters the solver reads | `HEkk::cumulative_synthetic_tick_` (pristine's per-INVERT tick accounting summed without the reset), `cumulative_build_synthetic_tick_`, `cumulative_scan_work_` with `addScanWork` / `priceScanWork` at the pristine kernels' PRICE / CHUZC / CHUZR / update sites; the presolve / postsolve work counters and `setPresolveWorkLimit`; `HighsCallbackOutput::synthetic_ticks` | `HEkk.{h,cpp}`, `HEkkDual.cpp`, `HEkkPrimal.cpp`, `HEkkDualMulti.cpp`, `Highs.{h,cpp}`, `HighsCallback.h` |
 | (ii) correctness fixes | `callSolveMip` row activities by `calculateRowValuesQuad`; `HEkk::setBasis` asserts accepting `kNonbasic` (debug builds) | `Highs.cpp`, `HEkk.cpp` |
+| borderline one (commit 3) | the `debugCheckData` debug-level gate: upstream deep-copies and compares the LP on every `HEkk::solve` | `HSimplexNla.cpp` |
 | (v) bilevel / MIP functionality | `HighsLp::bilevel_` and its remap, the pair / SD / driver setters, `kMemoryStop`, `HighsMemoryProbe`, the callback additions, the fork options, log shaping for the bilevel driver, the withheld-candidate branch, the MPS reader speed-up, `HbsLayoutPad`, the `HighsHash` helper `HPresolve` needs | `lp_data/`, `util/`, `Highs.h` |
 
 Everything else of the fork's LP side is gone: the warm re-solve reuse and
 caches, row-wise dual PRICE, cutoff-price reuse, position maps, frozen random
 vectors and their guard, density and DSE carries (and the `HighsBasis`
 payload fields), the exact-objective changes, the infeasibility-proof noise
-gate, the `debugCheckData` gate, the scale-space and large-value caches, the
+gate (borderline hunk two: it does not apply to the pristine proof, see the
+R142 report), the scale-space and large-value caches, the
 KKT-check and debug-gate skips, the node-resolve fast lane, the `set*Fast`
 setters, the node-LP trace and timing scopes and `HighsNodeProfile`.
 
