@@ -245,8 +245,6 @@ int main() {
   // phase caps. Exhaustion stays inconclusive; a generous cap keeps the exact
   // known recession certificate. Exercise each compiled engine explicitly.
   std::vector<LpBackendKind> backends{LpBackendKind::kHiGHS};
-  if (lpBackendAvailable(LpBackendKind::kCplex))
-    backends.push_back(LpBackendKind::kCplex);
   const auto ray_data = instance({0}, {inf}, {1});
   for (const auto backend : backends) {
     const auto deadline = Clock::now() + std::chrono::seconds(10);

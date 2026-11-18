@@ -199,7 +199,7 @@ bool HighsLpRelaxation::pinSepaEnabled() {
 // solver_options.md, Removed options.
 bool HighsLpRelaxation::pinProbeEnabled() const {
   // Only a backend that routes probe solves carries the route: on any
-  // other one (cplex, the engine switched off) the route's
+  // other one (the engine switched off) the route's
   // mechanics -- the pre-sniff copy's extra warm solve, the probe hints --
   // must not change the native probe pass.
   static const bool on =

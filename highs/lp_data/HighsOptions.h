@@ -1449,13 +1449,11 @@ class HighsOptions : public HighsOptionsStruct {
 
     // Fork (highs/lp_iface): the backend of every LP solve on the
     // solver-neutral LP interface -- the MIP's node LP and its auxiliary LPs
-    // and the bilevel layer's auxiliary LPs.  "cplex" needs a build with
-    // LP_IFACE_CPLEX=ON; other builds refuse it here.  Not advanced: it is
-    // a user-facing choice of solver, like `solver`.
+    // and the bilevel layer's auxiliary LPs.  Not advanced: it is a
+    // user-facing choice of solver, like `solver`.
     record_string = new OptionRecordString(
         kLpBackendString,
-        "LP backend of the solver-neutral LP interface: \"highs\" or "
-        "\"cplex\" (CPLEX builds only)",
+        "LP backend of the solver-neutral LP interface: \"highs\"",
         /*advanced=*/false, &lp_backend, "highs");
     records.push_back(record_string);
 

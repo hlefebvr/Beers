@@ -258,7 +258,7 @@ class HighsLpRelaxation {
   // (complprobelp past its first solve, main thread) on the node engine,
   // kLpHintComplProbe.
   // Both ask this LP's backend (routesHints): a backend that routes no
-  // probe solves (cplex, the engine off) keeps the route and
+  // probe solves (the engine off) keeps the route and
   // its mechanics (pre-sniff warm solve, cap-out miss run) off.
   bool pinProbeEnabled() const;
   // The pre-sniff copy and the parallel side workers route too.

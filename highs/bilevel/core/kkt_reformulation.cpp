@@ -1326,8 +1326,7 @@ KktReformulation::configure(Count threads, bool output,
         // The LP backend of every LP the run builds on the LP interface
         // (node LP, the MIP's and the bilevel layer's auxiliary LPs; each
         // reads it from this model's options).  "" leaves HiGHS's default.
-        // HiGHS validates it: an unknown name, or "cplex" in a build
-        // without CPLEX, is refused here.
+        // HiGHS validates it: an unknown name is refused here.
         if (!lp_backend.empty() &&
             model_.setOptionValue("lp_backend", lp_backend) != HighsStatus::kOk)
           throw std::runtime_error("--lp-backend: HiGHS rejected '" +

@@ -350,8 +350,7 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
 void HighsMipSolver::run() {
   modelstatus_ = HighsModelStatus::kNotset;
   // The LP backend (option lp_backend) must open before the first LP is
-  // built (HighsMipSolverData's relaxation): a compiled-in backend can still
-  // fail at run time (CPLEX without a licence).  A clean error here, not a
+  // built (HighsMipSolverData's relaxation).  A clean error here, not a
   // null LP later and not a silent fallback to HiGHS.
   if (!submip) {
     const LpBackendKind lp_backend = lpBackendFromOptions(*options_mip_);

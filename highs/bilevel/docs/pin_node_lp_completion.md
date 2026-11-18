@@ -185,7 +185,7 @@ exact arithmetic and tolP-loosened feasible.
   `HighsLpRelaxation`, on the neutral surface; their separation from the
   engine's checkpoint mechanics is not complete.
 - **Unverified configurations**: macOS ARM64 (the FMA-contraction build on
-  x86-64 is the only evidence), the CPLEX backend, HiPO builds, Meson,
+  x86-64 is the only evidence), HiPO builds, Meson,
   Bazel and MSVC builds of the series, and per-commit builds of commits 1
   and 5 (R107 built commits 2-4 alone).
 - **Layout**: R107's 0.9 % B&B is recovered (R110); not built: aligning
