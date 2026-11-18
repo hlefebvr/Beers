@@ -1593,11 +1593,12 @@ void testEligibleRows() {
 
 // ---- traces -----------------------------------------------------------------
 
-// Real-basis cases read node-LP traces (HighsNodeLpTrace format) from
-// HBS_TEST_PIN_TRACE_DIR, else from the campaign's machine-local directory.  They
-// are OPTIONAL in the default unit run: absent traces print an explicit
-// "OPTIONAL ... skipped" line.  The registered fixture test
-// hbs_unit_pin_factor_traces captures a small trace at test time and sets
+// Real-basis cases read node-LP traces (the format of the former tuned-simplex
+// node-LP trace) from HBS_TEST_PIN_TRACE_DIR, else from the campaign's
+// machine-local directory.  They are OPTIONAL in the default unit run: absent
+// traces print an explicit "OPTIONAL ... skipped" line.  The fixture tests
+// hbs_unit_pin_factor_traces_* (registered only with HBS_PIN_FIXTURE_SOURCE)
+// read a pre-captured fixture directory and set
 // HBS_TEST_PIN_FIXTURE_REQUIRED=1, which turns "no trace" or "no basis tested"
 // into a failure.
 bool fixtureRequired() {
