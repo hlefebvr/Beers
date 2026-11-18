@@ -17,8 +17,8 @@
 // kept starts (store, PinStartStore.h) and the deterministic effort the
 // engine's solves charge.  Declines fall back to the standard solver warm
 // from the engine's basis (abandon).
-#ifndef LP_IFACE_HIGHS_LP_BACKEND_PIN_H_
-#define LP_IFACE_HIGHS_LP_BACKEND_PIN_H_
+#ifndef LP_IFACE_PINLP_ROUTE_H_
+#define LP_IFACE_PINLP_ROUTE_H_
 
 #include <chrono>
 #include <cstdint>
