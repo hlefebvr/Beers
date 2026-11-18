@@ -151,8 +151,8 @@ class HighsLpRelaxation {
   // correct probe semantics for a limit-out.
   bool allow_recovery_resolve_ = true;
   bool tree_lp_trace_context_ = false;
-  // lpsolver->solve (the node-LP trace that could record it was a
-  // tuned-HiGHS instrument, removed on the untuned arm).
+  // lpsolver->solve.  Nothing records the solve here: the node-LP trace
+  // that did was removed with the fork's simplex tuning.
   LpReturn solveTraced(const LpSolveRequest& request, LpSolveResult& result);
 
   bool node_resolve_active_ = false;  // true only inside resolveLp's run() call
