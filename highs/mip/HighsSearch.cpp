@@ -218,66 +218,17 @@ void HighsSearch::branchUpwards(HighsInt col, double newlb,
 }
 
 void HighsSearch::addBoundExceedingConflict() {
-  if (getUpperLimit() != kHighsInf) {
-    double rhs;
-    if (lp->computeDualProof(getDomain(), getUpperLimit(), inds, vals, rhs)) {
-      if (getDomain().infeasible()) return;
-      localdom.conflictAnalysis(inds.data(), vals.data(), inds.size(), rhs,
-                                getConflictPool(), mipworker.getGlobalDomain(),
-                                pseudocost);
-
-      HighsCutGeneration cutGen(*lp, getCutPool());
-      mipsolver.mipdata_->debugSolution.checkCut(inds.data(), vals.data(),
-                                                 inds.size(), rhs);
-      cutGen.generateConflict(localdom, mipworker.getGlobalDomain(), inds, vals,
-                              rhs);
-    }
-  }
+  relaxation_->boundConflict(conflictContext());
 }
 
 void HighsSearch::addInfeasibleConflict() {
-  double rhs;
-  if (lp->currentLpStatus() == LpStatus::kObjectiveCutoff) lp->performAging();
+  relaxation_->infeasibilityConflict(conflictContext());
+}
 
-  if (lp->computeDualInfProof(getDomain(), inds, vals, rhs)) {
-    if (getDomain().infeasible()) return;
-    // double minactlocal = 0.0;
-    // double minactglobal = 0.0;
-    // for (HighsInt i = 0; i < int(inds.size()); ++i) {
-    //  if (vals[i] > 0.0) {
-    //    minactlocal += localdom.col_lower_[inds[i]] * vals[i];
-    //    minactglobal += globaldom.col_lower_[inds[i]] * vals[i];
-    //  } else {
-    //    minactlocal += localdom.col_upper_[inds[i]] * vals[i];
-    //    minactglobal += globaldom.col_upper_[inds[i]] * vals[i];
-    //  }
-    //}
-    // HighsInt oldnumcuts = cutpool.getNumCuts();
-    localdom.conflictAnalysis(inds.data(), vals.data(), inds.size(), rhs,
-                              getConflictPool(), mipworker.getGlobalDomain(),
-                              pseudocost);
-
-    HighsCutGeneration cutGen(*lp, getCutPool());
-    mipsolver.mipdata_->debugSolution.checkCut(inds.data(), vals.data(),
-                                               inds.size(), rhs);
-    cutGen.generateConflict(localdom, mipworker.getGlobalDomain(), inds, vals,
-                            rhs);
-
-    // if (cutpool.getNumCuts() > oldnumcuts) {
-    //  printf(
-    //      "added cut from infeasibility proof with local min activity %g, "
-    //      "global min activity %g, and rhs %g\n",
-    //      minactlocal, minactglobal, rhs);
-    //} else {
-    //  printf(
-    //      "no cut found for infeasibility proof with local min activity %g, "
-    //      "global min "
-    //      " activity %g, and rhs % g\n ",
-    //      minactlocal, minactglobal, rhs);
-    //}
-    // HighsInt cutind = cutpool.addCut(inds.data(), vals.data(), inds.size(),
-    // rhs); localdom.cutAdded(cutind);
-  }
+beers::ConflictContext HighsSearch::conflictContext() {
+  return beers::ConflictContext{localdom,          mipworker.getGlobalDomain(),
+                                getConflictPool(), pseudocost,
+                                getCutPool(),      getUpperLimit()};
 }
 
 HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
@@ -423,7 +374,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
     return best;
   };
 
-  HighsLpRelaxation::Playground playground = lp->playground();
+  std::unique_ptr<beers::TrialSession> trials = relaxation_->openTrials();
 
   while (true) {
     bool mustStop =
@@ -613,21 +564,19 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
 
       pseudocost.addInferenceObservation(col, inferences, upbranch);
 
-      int64_t numiters = lp->getNumLpIterations();
-      HighsLpRelaxation::Status status = playground.solveLp(localdom);
-      numiters = lp->getNumLpIterations() - numiters;
-      lpiterations += numiters;
-      sblpiterations += numiters;
+      const beers::NodeSolveOutcome& trial = trials->solve(localdom);
+      const beers::NodeSolveStatus status = trial.status;
+      lpiterations += trial.iterations;
+      sblpiterations += trial.iterations;
 
-      if (lp->scaledOptimal(status)) {
-        lp->performAging();
-
+      if (beers::solved(status)) {
         double delta = upbranch ? upval - fracval : downval - fracval;
         bool integerfeasible;
-        const std::vector<double>& sol = lp->getSolution().col_value;
+        const std::vector<double>& sol = *trial.point;
         double solobj = checkSol(sol, integerfeasible);
 
-        double objdelta = std::max(solobj - lp->getObjective(), 0.0);
+        double objdelta =
+            std::max(solobj - relaxation_->lastOutcome().objective, 0.0);
         if (objdelta <= getEpsilon()) objdelta = 0.0;
 
         if (upbranch) {
@@ -642,9 +591,9 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
         pseudocost.addObservation(col, delta, objdelta);
         analyzeSolution(objdelta, sol);
 
-        if (lp->unscaledPrimalFeasible(status) && integerfeasible) {
+        if (beers::primalFeasible(status) && integerfeasible) {
           double cutoffbnd = getCutoffBound();
-          addIncumbent(lp->colValues(), solobj,
+          addIncumbent(sol, solobj,
                        inheuristic ? heuristic_source
                                    : kSolutionSourceBranching);
 
@@ -652,7 +601,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
             relaxation_->setCutoff(getUpperLimit());
         }
 
-        if (lp->unscaledDualFeasible(status)) {
+        if (beers::dualFeasible(status)) {
           if (upbranch) {
             upbound[candidate] = solobj;
           } else {
@@ -699,7 +648,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
             return true;
           }
         }
-      } else if (status == HighsLpRelaxation::Status::kInfeasible) {
+      } else if (status == beers::NodeSolveStatus::kInfeasible) {
         mipsolver.mipdata_->debugSolution.nodePruned(localdom);
         addInfeasibleConflict();
         pseudocost.addCutoffObservation(col, upbranch);
@@ -1239,17 +1188,9 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
           } else if (getUpperLimit() != kHighsInf) {
             const double _rc_t0 = _prof_eval ? mipsolver.timer_.read() : 0.0;
             const size_t _rc_nchg0 = domchgstack.size();
-            if (!inheuristic) {
-              double gap = getUpperLimit() - lp->getObjective();
-              lp->computeBasicDegenerateDuals(
-                  gap + std::max(10 * getFeasTol(), getEpsilon() * gap),
-                  localdom, getDomain(), getConflictPool(),
-                  mipworker.getPseudocost(), true);
-            }
-            HighsRedcostFixing::propagateRedCost(
-                mipsolver, localdom, mipworker.getGlobalDomain(), *lp,
-                getConflictPool(), mipworker.getPseudocost(), getUpperLimit());
-            mipsolver.mipdata_->complementarityRedcostTighten(*lp, localdom);
+            relaxation_->reduceDomainWithDuals(beers::DualReductionContext{
+                localdom, getDomain(), getConflictPool(),
+                mipworker.getPseudocost(), getUpperLimit(), inheuristic});
             localdom.propagate();
             if (_prof_eval) {
               mipsolver.mipdata_->node_redcost_time_ +=
@@ -1279,9 +1220,9 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
             }
           } else {
             if (!inheuristic) {
-              lp->computeBasicDegenerateDuals(kHighsInf, localdom, getDomain(),
-                                              getConflictPool(),
-                                              mipworker.getPseudocost(), true);
+              relaxation_->reduceDomainWithDuals(beers::DualReductionContext{
+                  localdom, getDomain(), getConflictPool(),
+                  mipworker.getPseudocost(), kHighsInf, inheuristic});
               localdom.propagate();
               if (localdom.infeasible()) {
                 result = NodeResult::kDomainInfeasible;
@@ -1396,7 +1337,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
       }
     }
 
-    double degeneracyFac = lp->computeLPDegneracy(localdom);
+    double degeneracyFac = relaxation_->degeneracyFactor(localdom);
     pseudocost.setDegeneracyFactor(degeneracyFac);
     if (degeneracyFac >= 10.0) pseudocost.setMinReliable(0);
     // if (!mipsolver.submip)
@@ -1620,6 +1561,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
     // on in case we have a different solution status could happen due to a
     // fail in the LP solution process
     pseudocost.setDegeneracyFactor(1e6);
+    const std::vector<double>* reducedCosts = relaxation_->reducedCosts();
 
     for (HighsInt i : getIntegralCols()) {
       if (localdom.col_upper_[i] - localdom.col_lower_[i] < 0.5) continue;
@@ -1643,9 +1585,8 @@ HighsSearch::NodeResult HighsSearch::branch() {
       if (score > bestscore) {
         bestscore = score;
         bool branchUpwards;
-        double cost = lp->unscaledDualFeasible(lp->getStatus())
-                          ? lp->getSolution().col_dual[i]
-                          : mipsolver.colCost(i);
+        double cost =
+            reducedCosts ? (*reducedCosts)[i] : mipsolver.colCost(i);
         if (std::fabs(cost) > getFeasTol() && getCutoffBound() < kHighsInf) {
           // branch in direction of worsening cost first in case the column has
           // cost and we do have an upper bound
@@ -1731,7 +1672,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
       result = NodeResult::kLpInfeasible;
       return result;
     }
-    lp->setIterationLimit();
+    relaxation_->setIterationLimit(kHighsIInf);
 
     // create a fresh LP only with model rows since all integer columns are
     // fixed, the cutting planes are not required and the LP could not be solved

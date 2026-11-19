@@ -736,7 +736,7 @@ void HighsTreeSearchDriver::processNodes(const std::vector<HighsInt>& indices,
       HighsInt iterlimit = 10 * std::max(avgiter, mipdata_->avgrootlpiters);
       iterlimit = std::max({HighsInt{10000}, iterlimit,
                             HighsInt((3 * mipdata_->firstrootlpiters) / 2)});
-      worker.getLpRelaxation().setIterationLimit(iterlimit);
+      worker.search_ptr_->relaxation().setIterationLimit(iterlimit);
       bool considerHeuristics = true;
       while (true) {
         if (considerHeuristics && (skip_separation || nodeLim == kHighsIInf) &&
@@ -900,7 +900,8 @@ bool HighsTreeSearchDriver::run() {
     else
       plunge_limit = 100;
     processNodes(search_indices, workerRestartVotes, root_node, nodeLim,
-                 plunge_limit, mipdata_->getLp().getAvgSolveIters());
+                 plunge_limit,
+                 master_worker.search_ptr_->relaxation().averageSolveIterations());
 
     root_node = false;
 
@@ -1282,11 +1283,12 @@ bool HighsTreeSearchDriver::run() {
           !separateAndStoreBasis(i)) {
         worker.getConflictPool().performAging();
         HighsInt iterlimit =
-            10 * std::max(worker.getLpRelaxation().getAvgSolveIters(),
-                          mipdata_->avgrootlpiters);
+            10 * std::max(
+                     worker.search_ptr_->relaxation().averageSolveIterations(),
+                     mipdata_->avgrootlpiters);
         iterlimit = std::max({HighsInt{10000}, iterlimit,
                               HighsInt((3 * mipdata_->firstrootlpiters) / 2)});
-        worker.getLpRelaxation().setIterationLimit(iterlimit);
+        worker.search_ptr_->relaxation().setIterationLimit(iterlimit);
         bool considerHeuristics = true;
         while (true) {
           if (considerHeuristics && worker.getAllowHeuristics() &&

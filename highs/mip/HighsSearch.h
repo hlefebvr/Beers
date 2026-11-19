@@ -52,8 +52,6 @@ class HighsSearch {
   int64_t sblpiterations;
   double upper_limit;
   HighsCDouble treeweight;
-  std::vector<HighsInt> inds;
-  std::vector<double> vals;
   HighsInt depthoffset;
   bool inbranching;
   bool inheuristic;
@@ -251,6 +249,9 @@ class HighsSearch {
   int getHeuristicSource() const { return heuristic_source; }
 
   void addBoundExceedingConflict();
+
+  // The node's domain, pools and limit for a conflict of the relaxation.
+  beers::ConflictContext conflictContext();
 
   void resetLocalDomain();
 

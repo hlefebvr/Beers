@@ -22,8 +22,11 @@
 
 #include "util/HighsInt.h"
 
+class HighsConflictPool;
+class HighsCutPool;
 class HighsDomain;
 class HighsLpRelaxation;
+class HighsPseudocost;
 
 namespace beers {
 
@@ -87,6 +90,40 @@ struct NodeSolveOutcome {
   double work = 0.0;
 };
 
+// Strong branching: trial solves of the node under tentative bound changes.
+// The destructor restores the node's own state; the node's last outcome is
+// never changed by a trial.
+class TrialSession {
+ public:
+  virtual ~TrialSession() = default;
+  // Solve the relaxation of the node under `localdom` (the node's domain
+  // with one trial bound change).  The outcome's objective is not set (the
+  // search prices the point itself).
+  virtual const NodeSolveOutcome& solve(HighsDomain& localdom) = 0;
+};
+
+// The node's domain and pools for the reductions that read the relaxation's
+// duals (reduced-cost fixing and tightening).
+struct DualReductionContext {
+  HighsDomain& localdom;
+  HighsDomain& globaldom;
+  HighsConflictPool& conflictpool;
+  HighsPseudocost& pseudocost;
+  // kHighsInf: no incumbent yet.
+  double upper_limit;
+  bool in_heuristic;
+};
+
+// The node's domain and pools for a conflict from a proof of the last solve.
+struct ConflictContext {
+  HighsDomain& localdom;
+  HighsDomain& globaldom;
+  HighsConflictPool& conflictpool;
+  HighsPseudocost& pseudocost;
+  HighsCutPool& cutpool;
+  double upper_limit;
+};
+
 // The warm start a node keeps for its subtree, opaque to the search.
 // `kind` is the address of a tag of the implementation that made it; an
 // instance ignores a handle of another kind.
@@ -128,9 +165,34 @@ class NodeRelaxation {
   // After node separation: keep a start that fits the separated relaxation.
   virtual void refreshStartAfterSeparation() {}
 
+  // ---- optional; the defaults do nothing ----
+  // Stop node solves after `limit` simplex iterations (kHighsIInf: none).
+  virtual void setIterationLimit(HighsInt limit) {}
+  // Reduced costs that certify the last outcome's bound, or nullptr.
+  virtual const std::vector<double>* reducedCosts() const { return nullptr; }
+  // How degenerate the last solve was (1 = not; >= 10 turns strong branching
+  // off at the node).
+  virtual double degeneracyFactor(const HighsDomain& localdom) const {
+    return 1.0;
+  }
+  // Tighten the node's domain from the duals of the last solve.  May add
+  // only bound changes valid for every point of the node better than the
+  // upper limit.
+  virtual void reduceDomainWithDuals(const DualReductionContext& context) {}
+  // A conflict from the proof that the last solve's bound exceeds the upper
+  // limit, and one from the proof of its infeasibility.  Only globally
+  // valid cuts and conflicts may enter the pools.
+  virtual void boundConflict(const ConflictContext& context) {}
+  virtual void infeasibilityConflict(const ConflictContext& context) {}
+  // Trial solves for strong branching, or nullptr: the search then branches
+  // on pseudocosts alone at the node.
+  virtual std::unique_ptr<TrialSession> openTrials() { return nullptr; }
+
   // ---- clocks ----
   // Monotone LP work units of every node solve of this instance.
   virtual double cumulativeWork() const = 0;
+  // Average simplex iterations per solve (sizes the iteration limit).
+  virtual double averageSolveIterations() const { return 0.0; }
 
   // The joint LP over (x, y, lambda, slacks) and the cut rows when the
   // implementation solves it at every node, else nullptr.

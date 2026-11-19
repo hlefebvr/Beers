@@ -9,10 +9,12 @@
 
 #include <cassert>
 
+#include "mip/HighsCutGeneration.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
+#include "mip/HighsRedcostFixing.h"
 
 namespace beers {
 
@@ -41,6 +43,32 @@ NodeSolveStatus nodeSolveStatus(HighsLpRelaxation::Status status) {
   }
   return NodeSolveStatus::kNotSolved;
 }
+
+// Strong branching on the joint LP: a Playground keeps the node's iterate,
+// which the destructor restores (and re-solves).
+class DefaultTrialSession : public TrialSession {
+ public:
+  explicit DefaultTrialSession(HighsLpRelaxation& lp)
+      : lp_(lp), playground_(lp.playground()) {}
+
+  const NodeSolveOutcome& solve(HighsDomain& localdom) override {
+    const int64_t iterations0 = lp_.getNumLpIterations();
+    const double work0 = lp_.effort();
+    const HighsLpRelaxation::Status status = playground_.solveLp(localdom);
+    outcome_.iterations = lp_.getNumLpIterations() - iterations0;
+    if (HighsLpRelaxation::scaledOptimal(status)) lp_.performAging();
+    outcome_.work = lp_.effort() - work0;
+    outcome_.status = nodeSolveStatus(status);
+    outcome_.point = &lp_.colValues();
+    outcome_.fractional = &lp_.getFractionalIntegers();
+    return outcome_;
+  }
+
+ private:
+  HighsLpRelaxation& lp_;
+  HighsLpRelaxation::Playground playground_;
+  NodeSolveOutcome outcome_;
+};
 
 }  // namespace
 
@@ -157,6 +185,91 @@ void DefaultNodeRelaxation::refreshStartAfterSeparation() {
   }
 }
 
+void DefaultNodeRelaxation::setIterationLimit(HighsInt limit) {
+  lp_->setIterationLimit(limit);
+}
+
+const std::vector<double>* DefaultNodeRelaxation::reducedCosts() const {
+  if (!HighsLpRelaxation::unscaledDualFeasible(lp_->getStatus()))
+    return nullptr;
+  return &lp_->colDuals();
+}
+
+double DefaultNodeRelaxation::degeneracyFactor(
+    const HighsDomain& localdom) const {
+  return lp_->computeLPDegneracy(localdom);
+}
+
+void DefaultNodeRelaxation::reduceDomainWithDuals(
+    const DualReductionContext& context) {
+  const HighsMipSolver& mipsolver = lp_->getMipSolver();
+  const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
+  if (context.upper_limit == kHighsInf) {
+    lp_->computeBasicDegenerateDuals(kHighsInf, context.localdom,
+                                     context.globaldom, context.conflictpool,
+                                     context.pseudocost, true);
+    return;
+  }
+  if (!context.in_heuristic) {
+    double gap = context.upper_limit - lp_->getObjective();
+    lp_->computeBasicDegenerateDuals(
+        gap + std::max(10 * mipdata.feastol, mipdata.epsilon * gap),
+        context.localdom, context.globaldom, context.conflictpool,
+        context.pseudocost, true);
+  }
+  HighsRedcostFixing::propagateRedCost(
+      mipsolver, context.localdom, context.globaldom, *lp_,
+      context.conflictpool, context.pseudocost, context.upper_limit);
+  mipsolver.mipdata_->complementarityRedcostTighten(*lp_, context.localdom);
+}
+
+void DefaultNodeRelaxation::boundConflict(const ConflictContext& context) {
+  if (context.upper_limit != kHighsInf) {
+    double rhs;
+    if (lp_->computeDualProof(context.globaldom, context.upper_limit, inds_,
+                              vals_, rhs)) {
+      if (context.globaldom.infeasible()) return;
+      context.localdom.conflictAnalysis(inds_.data(), vals_.data(),
+                                        inds_.size(), rhs, context.conflictpool,
+                                        context.globaldom, context.pseudocost);
+
+      HighsCutGeneration cutGen(*lp_, context.cutpool);
+      lp_->getMipSolver().mipdata_->debugSolution.checkCut(
+          inds_.data(), vals_.data(), inds_.size(), rhs);
+      cutGen.generateConflict(context.localdom, context.globaldom, inds_, vals_,
+                              rhs);
+    }
+  }
+}
+
+void DefaultNodeRelaxation::infeasibilityConflict(
+    const ConflictContext& context) {
+  double rhs;
+  if (lp_->currentLpStatus() == LpStatus::kObjectiveCutoff)
+    lp_->performAging();
+
+  if (lp_->computeDualInfProof(context.globaldom, inds_, vals_, rhs)) {
+    if (context.globaldom.infeasible()) return;
+    context.localdom.conflictAnalysis(inds_.data(), vals_.data(), inds_.size(),
+                                      rhs, context.conflictpool,
+                                      context.globaldom, context.pseudocost);
+
+    HighsCutGeneration cutGen(*lp_, context.cutpool);
+    lp_->getMipSolver().mipdata_->debugSolution.checkCut(
+        inds_.data(), vals_.data(), inds_.size(), rhs);
+    cutGen.generateConflict(context.localdom, context.globaldom, inds_, vals_,
+                            rhs);
+  }
+}
+
+std::unique_ptr<TrialSession> DefaultNodeRelaxation::openTrials() {
+  return std::unique_ptr<TrialSession>(new DefaultTrialSession(*lp_));
+}
+
 double DefaultNodeRelaxation::cumulativeWork() const { return lp_->effort(); }
+
+double DefaultNodeRelaxation::averageSolveIterations() const {
+  return lp_->getAvgSolveIters();
+}
 
 }  // namespace beers

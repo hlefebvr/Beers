@@ -38,7 +38,16 @@ class DefaultNodeRelaxation : public NodeRelaxation {
   void restoreStart() override;
   void refreshStartAfterSeparation() override;
 
+  void setIterationLimit(HighsInt limit) override;
+  const std::vector<double>* reducedCosts() const override;
+  double degeneracyFactor(const HighsDomain& localdom) const override;
+  void reduceDomainWithDuals(const DualReductionContext& context) override;
+  void boundConflict(const ConflictContext& context) override;
+  void infeasibilityConflict(const ConflictContext& context) override;
+  std::unique_ptr<TrialSession> openTrials() override;
+
   double cumulativeWork() const override;
+  double averageSolveIterations() const override;
 
   HighsLpRelaxation* jointLp() override { return lp_; }
 
@@ -47,6 +56,9 @@ class DefaultNodeRelaxation : public NodeRelaxation {
  private:
   HighsLpRelaxation* lp_;
   NodeSolveOutcome outcome_;
+  // Proof buffers of the conflicts.
+  std::vector<HighsInt> inds_;
+  std::vector<double> vals_;
 };
 
 }  // namespace beers
