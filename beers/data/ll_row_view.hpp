@@ -17,15 +17,15 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_LL_ROW_VIEW_CCT
-#define HIGHS_BILEVEL_LL_ROW_VIEW_CCT 1
+#ifndef BEERS_LL_ROW_VIEW_CCT
+#define BEERS_LL_ROW_VIEW_CCT 1
 
 #include <utility>
 #include <vector>
 
-#include <bilevel/data/instance_data.h>
+#include <beers/data/instance_data.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -76,9 +76,9 @@ namespace highs::bilevel
     }
 
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers
 
-#endif // HIGHS_BILEVEL_LL_ROW_VIEW_CCT
+#endif // BEERS_LL_ROW_VIEW_CCT
 
 // Local Variables:
 // mode:C++

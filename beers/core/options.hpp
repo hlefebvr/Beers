@@ -5,8 +5,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_OPTIONS_CCT
-#define HIGHS_BILEVEL_OPTIONS_CCT 1
+#ifndef BEERS_OPTIONS_CCT
+#define BEERS_OPTIONS_CCT 1
 
 #include <chrono>
 #include <cstddef>
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -75,7 +75,7 @@ namespace highs::bilevel
       /// completion lane, the end-of-root re-run, DVS no-point, and the
       /// MIP side's complementarity RINS and root lambda overlay.  Node
       /// PADM / node rounding, upstream HiGHS heuristics and user heuristics
-      /// (HiGHSBilevelSolver::add_heuristic) are unaffected.  Shorthand for
+      /// (Solver::add_heuristic) are unaffected.  Shorthand for
       /// the option bilevel_root_heuristics (appended to the option list);
       /// CLI: --no-builtin-root-heur.
       Options& builtin_root_heuristics(bool v)
@@ -138,7 +138,7 @@ namespace highs::bilevel
                                    //  switch is the option bilevel_padm_node)
       /// HiGHS presolve string for the MAIN KKT model ("choose" = HiGHS
       /// default). "off" is the supported route to original-column-space
-      /// debugging (HIGHS_COMPL_CUT_CHECK_SOL, presolve A/B) -- it replaces
+      /// debugging (BEERS_COMPL_CUT_CHECK_SOL, presolve A/B) -- it replaces
       /// an environment switch removed 2026-09-11.
       std::string presolve_;
       /// HiGHS `random_seed` for the main KKT model (0 = HiGHS default).
@@ -163,6 +163,6 @@ namespace highs::bilevel
     };
 
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers
 
-#endif // HIGHS_BILEVEL_OPTIONS_CCT
+#endif // BEERS_OPTIONS_CCT

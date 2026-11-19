@@ -11,7 +11,7 @@
  * and the policy side (built-in rules, stages, registry).  Overview and the
  * how-to for new policies: HighsComplementarityBranching.h.
  */
-#include "mip/HighsComplementarityBranching.h"
+#include "beers/mip/HighsComplementarityBranching.h"
 
 #include <algorithm>
 #include <cassert>
@@ -26,7 +26,7 @@
 #include "io/HighsIO.h"
 #include "lp_data/HighsOptions.h"
 #include "mip/HighsDomain.h"
-#include "mip/HighsLambdaCleanup.h"
+#include "beers/mip/HighsLambdaCleanup.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsPseudocost.h"
@@ -1225,10 +1225,10 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
           ? &candidates[sel.index]
           : &promoted[sel.index];
 
-  // DIAGNOSTIC ONLY (HBS_BRANCH_TRACE): one line per complementarity
+  // DIAGNOSTIC ONLY (BEERS_BRANCH_TRACE): one line per complementarity
   // branching decision -- which dual column was picked and at what depth.
   {
-    static const bool btrace = std::getenv("HBS_BRANCH_TRACE") != nullptr;
+    static const bool btrace = std::getenv("BEERS_BRANCH_TRACE") != nullptr;
     if (btrace)
       fprintf(
           stderr, "[btrace] depth=%d lam=%d s=%d row=%d score=%g\n",

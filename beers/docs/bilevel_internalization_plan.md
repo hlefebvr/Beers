@@ -1,10 +1,10 @@
 # Migration Plan: Internalizing the HiGHS Bilevel Solver into the Fork
 
-Status: **implemented 2026-07-13**. Standalone `highs-bilevel` in the fork; 16/16
+Status: **implemented 2026-07-13**. Standalone `beers` in the fork; 16/16
 CTest green; full detemplation done (BilevelModel + Policy/Problem templates removed,
-reformulation targets Highs/HighsLp directly via `bilevel/data/highs_model_ops.h`).
+reformulation targets Highs/HighsLp directly via `beers/data/highs_model_ops.h`).
 Build systems: CMake is canonical (verified). Bazel has a best-effort
-`highs-bilevel` cc_binary (unverified — no bazel toolchain in dev env). meson is
+`beers` cc_binary (unverified — no bazel toolchain in dev env). meson is
 library+tests only (it builds no app target, not even `highs`), so no bilevel
 meson target applies. Remaining: full benchmark sweep.
 
@@ -50,7 +50,7 @@ solver. The wrapper repo stays intact as a multi-solver harness for the
 ## Target layout inside the fork
 
 ```
-highs/bilevel/
+beers/
   core/   BilevelSolverData.{h,cpp}, bilevel_reformulation, bilevel_solver,
           strategy_cuts, bilevel_greedy, bilevel_options.h, status_codes.h
   padm/   padm_reformulation, padm_heuristic, ...
@@ -58,16 +58,16 @@ highs/bilevel/
           variable_vector, model_builder, mps_aux_data_factory, model_sanity_checker,
           solution_handler, solution_checker, solver_parameters, pbc, file_handling,
           default_exception
-app/RunHighsBilevel.cpp   (+ highs-bilevel-bin target, guarded by BUILD_BILEVEL)
+beers/app/RunBeers.cpp   (+ beers target, guarded by BUILD_BEERS)
 ```
 
-Includes rewritten `<util/...>` → `"bilevel/data/..."` to avoid clashing with the fork's
-own `highs/util/`. Namespace `highs::bilevel`.
+Includes rewritten `<util/...>` → `"beers/data/..."` to avoid clashing with the fork's
+own `highs/util/`. Namespace `beers`.
 
 ## Checkpoints (fork must compile+link at each)
 
-- **A — scaffold (serial, first):** create dirs + empty `RunHighsBilevel.cpp` main + CMake
-  `highs-bilevel-bin` target behind `BUILD_BILEVEL`. Green: lib + `highs-bin` + empty bilevel bin.
+- **A — scaffold (serial, first):** create dirs + empty `RunBeers.cpp` main + CMake
+  `beers` target behind `BUILD_BEERS`. Green: lib + `highs-bin` + empty bilevel bin.
 - **B — leaf data layer (parallel after A):** copy pure-scalar leaves (sparse_*, instance_data,
   aux_*, pbc, file_handling, solver_parameters, default_exception); rewrite includes.
 - **C — parse layer detemplated (serial keystone):** detemplate `mps_aux_data_factory` +
@@ -100,12 +100,12 @@ Never enters the MIP engine's per-node structures.
 ## Build integration
 
 - **CMake (primary):** append bilevel sources to the `highs` library in `cmake/sources.cmake`;
-  add `highs/bilevel` to include dirs; add `highs-bilevel-bin` in `app/CMakeLists.txt` mirroring
-  `highs-bin` (`OUTPUT_NAME highs-bilevel`, `UNITY_BUILD OFF`), guarded by `BUILD_BILEVEL`. Wire
+  add `beers` to include dirs; add `beers` in `app/CMakeLists.txt` mirroring
+  `highs-bin` (`OUTPUT_NAME beers`, `UNITY_BUILD OFF`), guarded by `BUILD_BEERS`. Wire
   `FAST_BUILD` path first. Existing targets untouched beyond appended sources.
 - **Bazel:** add `cc_binary` + fold sources into `:highs`; stub if not in CI, don't delete.
 - **meson:** skip the app for now (library + `highs` app unchanged); TODO note.
-- CTest: port `add_hbs_test*` macros into fork `check/`. The vanilla-vs-fork libhighs
+- CTest: port `add_beers_test*` macros into fork `check/`. The vanilla-vs-fork libhighs
   `LD_LIBRARY_PATH` hazard disappears (fork bin links fork lib directly) — a migration win.
 
 ## Verification
@@ -124,7 +124,7 @@ verifier from `highs_bilevel_solver.cc:216-247`.
 
 ## Risks
 
-1. `highs/util/` vs bilevel util include clash → rename prefix to `bilevel/data/` during copy.
+1. `highs/util/` vs bilevel util include clash → rename prefix to `beers/data/` during copy.
 2. Factory double-uses the interface (build + parse) → parse detemplation is the deep step.
 3. Reformulation registers via the same native API the fork's mip patches consume → one repo,
    no ABI boundary; keep the post-solve verifier.
@@ -132,6 +132,6 @@ verifier from `highs_bilevel_solver.cc:216-247`.
    the existing presolve/restart-disable guard when `product_triples`/`sd_template` installed.
 5. Tier-1 copy/restart threading → keep call ordering build→slacks→configure→cuts→run_mip.
 6. Callback captures `this` → ensure the `Highs` owner outlives `run()`; don't move it post-setCallback.
-7. `OUTPUT_NAME` collision → binary named `highs-bilevel`, gated by `BUILD_BILEVEL`.
+7. `OUTPUT_NAME` collision → binary named `beers`, gated by `BUILD_BEERS`.
 8. `UNITY_BUILD OFF` for bilevel TUs (ODR/name collisions).
 9. Vestigial `M_gurobi_*` names → rename during T2 copy.

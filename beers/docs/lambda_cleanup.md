@@ -238,7 +238,7 @@ limit.  That is reported as "the auxiliary LP reached no verdict", never as a
 claim that no completion exists.
 
 `neos-4722843-widden_50_50` and `cmflsp50-24-8-8_0_100` were both A/B'd
-deterministically on one binary (`HBS_DETERMINISTIC=1`,
+deterministically on one binary (`BEERS_DETERMINISTIC=1`,
 `bilevel_user_solution_dual_repair` off and on), because the wall-clock heuristic budgets make
 raw log-to-log comparison unreliable (see docs/determinism.md):
 
@@ -257,7 +257,7 @@ raw log-to-log comparison unreliable (see docs/determinism.md):
   anything hands them an earlier incumbent; the lever is the probe's budget
   share (docs/compl_probe.md), not this path.
 
-## Candidate-preferring weights (`HBS_LAMBDA_CLEANUP_NONCAND_W`, 2026-10-20)
+## Candidate-preferring weights (`BEERS_LAMBDA_CLEANUP_NONCAND_W`, 2026-10-20)
 
 Uniform weights give every pair with a nonzero partner weight 1, whether or
 not the node LP violates it.  The min-gap face is rarely a point: its

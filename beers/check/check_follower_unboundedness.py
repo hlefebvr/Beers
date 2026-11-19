@@ -11,11 +11,11 @@ import tempfile
 def main():
     solver = sys.argv[1]
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith(('HBS_', 'HIGHS_COMPL_'))}
+           if not k.startswith(('BEERS_', 'BEERS_COMPL_'))}
     # These controls assert phase-wall caps and raw scheduler overrides.
     # Deterministic admission/certificates have separate focused controls.
-    env['HBS_DETERMINISTIC'] = '0'
-    with tempfile.TemporaryDirectory(prefix='hbs-recession-') as tmp:
+    env['BEERS_DETERMINISTIC'] = '0'
+    with tempfile.TemporaryDirectory(prefix='beers-recession-') as tmp:
         root = Path(tmp)
 
         def instance(name, sense, cost, bound='LO BND Y 0', row_sense='G',

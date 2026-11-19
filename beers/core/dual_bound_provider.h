@@ -19,16 +19,16 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_DUAL_BOUND_PROVIDER_H
-#define HIGHS_BILEVEL_DUAL_BOUND_PROVIDER_H 1
+#ifndef BEERS_DUAL_BOUND_PROVIDER_H
+#define BEERS_DUAL_BOUND_PROVIDER_H 1
 
 #include <memory>
 #include <vector>
 
-#include <bilevel/core/gated_network_structure.h>
-#include <bilevel/data/instance_data.h>
+#include <beers/core/gated_network_structure.h>
+#include <beers/data/instance_data.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -98,6 +98,6 @@ namespace highs::bilevel
     // OPTIMALITY-valid only; it is applied lazily from the real incumbent by
     // HighsSdCapBoundCuts (docs/sd_capacity_bound.md).
   }  // namespace core
-}  // namespace highs::bilevel
+}  // namespace beers
 
-#endif  // HIGHS_BILEVEL_DUAL_BOUND_PROVIDER_H
+#endif  // BEERS_DUAL_BOUND_PROVIDER_H

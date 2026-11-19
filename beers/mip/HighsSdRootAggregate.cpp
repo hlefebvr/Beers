@@ -3,12 +3,12 @@
 /*                                                                       */
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
-#include "mip/HighsSdRootAggregate.h"
+#include "beers/mip/HighsSdRootAggregate.h"
 
-#include "bilevel/data/env_flag.hpp"
-#include "bilevel/data/log_layout.hpp"
-#include "lp_iface/HighsLpBackend.h"
-#include "lp_iface/LpSolverInterface.h"
+#include "beers/data/env_flag.hpp"
+#include "beers/data/log_layout.hpp"
+#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/LpSolverInterface.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,9 +20,9 @@
 #include <vector>
 
 #include "Highs.h"
-#include "mip/HighsCutSafety.h"
+#include "beers/mip/HighsCutSafety.h"
 #include "mip/HighsLpRelaxation.h"
-#include "mip/HighsCutSense.h"
+#include "beers/mip/HighsCutSense.h"
 #include "mip/HighsMipSolverData.h"
 
 // The EF's block rows (BlockRow::index, HighsInt) go to the LP interface's
@@ -32,14 +32,14 @@ static_assert(std::is_same<LpIndex, HighsInt>::value,
 
 namespace {
 
-// REPORTING.  Everything tagged [sd-root-agg] that is NOT behind an HBS_*
+// REPORTING.  Everything tagged [sd-root-agg] that is NOT behind an BEERS_*
 // environment gate fires on the DEFAULT path -- the SD root block is
 // unconditional -- so it must go through highsLogUser, not std::printf.  A
 // printf from inside libhighs reaches stdout whatever the embedder set
 // output_flag / log_to_console / log_stream / the user log callback to, and
 // this is a library.  HighsLogType::kInfo carries no prefix, so the bytes on
 // stdout are unchanged for the default output_flag=true runs that the
-// benchmark tooling greps.  The HBS_*-gated debug dumps deliberately stay on
+// benchmark tooling greps.  The BEERS_*-gated debug dumps deliberately stay on
 // std::printf: they are opt-in and are wanted regardless of log settings.
 //
 // A block row in local storage:  for the lin_sd row  coeffs >= lo
@@ -110,13 +110,13 @@ void intersectBox(double live_lo, double live_hi, double stored_lo,
 // keeps ONE row out of this whole mechanism -- what the extended formulation
 // cost, what it yielded and what the solved model gained -- because that is
 // the only part with a wall-clock price and a model consequence.
-bool sdVerbose() { return highs::bilevel::util::hbs_verbose(); }
+bool sdVerbose() { return beers::util::beers_verbose(); }
 
 double envFrac(const char* name, double dflt) {
   // Shared parser: off-words mean 0.0 (the raw strtod fallback used to make
-  // "HBS_X=off" return the default, which for default-ON gates meant ON),
+  // "BEERS_X=off" return the default, which for default-ON gates meant ON),
   // and a non-numeric typo warns and keeps the default.
-  return highs::bilevel::util::hbs_env_double(name, dflt);
+  return beers::util::beers_env_double(name, dflt);
 }
 
 // The closed-form vacuity gate at a point x of the base space: the block
@@ -382,11 +382,11 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
   // have already lost every constant-factor term (foldConstantSdLinks), so a
   // link whose factor is known exactly can no longer veto the block.  The
   // build-time gate that used to pre-screen this on ORIGINAL-space boxes is
-  // deleted: it saw strictly less than this one.  HBS_SD_GATE_MIX=0 reverts
+  // deleted: it saw strictly less than this one.  BEERS_SD_GATE_MIX=0 reverts
   // to the classic-only coverage rule (an ablation; C1/C2 facets are still
   // emitted for the links the classic rule covers).
   const bool gate_mix =
-      highs::bilevel::util::hbs_env_on("HBS_SD_GATE_MIX", true);
+      beers::util::beers_env_on("BEERS_SD_GATE_MIX", true);
   for (HighsInt p = 0; p < nl; ++p) {
     const HighsLp::HighsSdLink& lk = tmpl.links[p];
     const bool have1 = e_hi[p] < kHighsInf && u_lo[p] > -kHighsInf;
@@ -539,7 +539,7 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
                                            base.col_upper_, 1e-11,
                                            max_drop_shift);
       if (cr.inds.empty()) continue;
-      const double dbg_level = envFrac("HBS_SD_ROOT_AGG_DEBUG", 0.0);
+      const double dbg_level = envFrac("BEERS_SD_ROOT_AGG_DEBUG", 0.0);
       if (dbg_level != 0.0) {
         const size_t cap = dbg_level >= 2.0 ? cr.inds.size() : 12;
         std::printf("[sd-root-agg] debug: corner fam %d rhs %.12g nnz %d:",
@@ -606,7 +606,7 @@ bool sdRootAggIndicesDeliverable(const HighsLogOptions& log_options,
 
 bool sdTemplateCoveredOnStoredBoxes(const HighsLp::HighsSdTemplate& tmpl) {
   const bool gate_mix =
-      highs::bilevel::util::hbs_env_on("HBS_SD_GATE_MIX", true);
+      beers::util::beers_env_on("BEERS_SD_GATE_MIX", true);
   for (const HighsLp::HighsSdLink& lk : tmpl.links) {
     const double ul = lk.u_lb, uh = lk.u_ub;
     const double el = lk.expr_lb, eh = lk.expr_ub;
@@ -695,7 +695,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     v += cost;
     v += "]";
     highsLogUser(log_options, HighsLogType::kInfo, "%s",
-                 highs::bilevel::util::log_row("SD root block", v).c_str());
+                 beers::util::log_row("SD root block", v).c_str());
   };
 
   // DEGENERATE-LINEAR case: every link vanished under presolve (lambda

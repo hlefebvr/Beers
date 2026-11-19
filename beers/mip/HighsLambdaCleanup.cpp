@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-#include "mip/HighsLambdaCleanup.h"
+#include "beers/mip/HighsLambdaCleanup.h"
 
 #include <algorithm>
 #include <cassert>
@@ -18,9 +18,9 @@
 #include <emmintrin.h>
 #endif
 
-#include "bilevel/data/env_flag.hpp"
-#include "lp_iface/HighsLpBackend.h"
-#include "lp_iface/LpSolverInterface.h"
+#include "beers/data/env_flag.hpp"
+#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/LpSolverInterface.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
@@ -99,7 +99,7 @@ struct HighsLambdaCleanupWorker::Scratch {
   // lambdaCleanupPairValues)
   bool pv_filled = false;
   const std::vector<double>* pv_sol = nullptr;
-  // HBS_LAMBDA_CLEANUP_PV_INCR: pv persists across calls and only
+  // BEERS_LAMBDA_CLEANUP_PV_INCR: pv persists across calls and only
   // the pairs with a changed input are re-evaluated.  The inputs of a pair
   // value are the clamped values of its columns (and of its row's support
   // for a row pair) and, for a row pair, its row's local bounds; a pair
@@ -183,12 +183,12 @@ struct HighsLambdaCleanupWorker::Scratch {
 };
 
 // Incremental pair values in run()'s pair pass (see Scratch), default on.
-// HBS_LAMBDA_CLEANUP_PV_INCR=0 is the full-pass reference of the ctest
-// check_lambda_sparse.py and stays only for it; HBS_LAMBDA_CLEANUP_PV_CHECK=1
+// BEERS_LAMBDA_CLEANUP_PV_INCR=0 is the full-pass reference of the ctest
+// check_lambda_sparse.py and stays only for it; BEERS_LAMBDA_CLEANUP_PV_CHECK=1
 // (diagnostic) recomputes every pair in full and aborts on any bit difference.
 static bool lambdaCleanupPvIncr() {
-  static const bool on = highs::bilevel::util::hbs_env_on(
-      "HBS_LAMBDA_CLEANUP_PV_INCR", true);
+  static const bool on = beers::util::beers_env_on(
+      "BEERS_LAMBDA_CLEANUP_PV_INCR", true);
   return on;
 }
 
@@ -483,7 +483,7 @@ static void pairValuesIncremental(
   // PV_CHECK=2: the failing control -- perturb one cached value by one ulp
   // first, so a live check must abort.
   static const int check =
-      highs::bilevel::util::hbs_env_integer("HBS_LAMBDA_CLEANUP_PV_CHECK", 0);
+      beers::util::beers_env_integer("BEERS_LAMBDA_CLEANUP_PV_CHECK", 0);
   if (check == 0) return;
   if (check == 2 && numpairs > 0)
     sc.pv[0].violation = std::nextafter(sc.pv[0].violation, kHighsInf);
@@ -500,7 +500,7 @@ static void pairValuesIncremental(
         !sameBits(ref.row_activity, v.row_activity) ||
         !sameBits(ref.row_boundval, v.row_boundval) ||
         ref.row_boundtype != v.row_boundtype) {
-      std::fprintf(stderr, "HBS_LAMBDA_CLEANUP_PV_CHECK mismatch pair %d\n", (int)i);
+      std::fprintf(stderr, "BEERS_LAMBDA_CLEANUP_PV_CHECK mismatch pair %d\n", (int)i);
       std::abort();
     }
   }
@@ -704,7 +704,7 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
 
   built = true;
   build_status = BuildStatus::kOk;
-  if (std::getenv("HBS_LAMBDA_CLEANUP_DIAG")) {
+  if (std::getenv("BEERS_LAMBDA_CLEANUP_DIAG")) {
     size_t fixed_rows = 0, fixed_nnz = 0;
     for (const auto& r : rows) {
       if (!r.fixed_entries.empty()) ++fixed_rows;
@@ -891,7 +891,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   const double feastol = mipdata.feastol;
   const HighsInt numpairs = mipdata.numComplementarityPairs();
   const double t0 = mipdata.mipsolver.timer_.read();
-  static const bool stats_on = std::getenv("HBS_LAMBDA_CLEANUP_STATS") != nullptr;
+  static const bool stats_on = std::getenv("BEERS_LAMBDA_CLEANUP_STATS") != nullptr;
 
   // Pair values with the same local-domain clamp the branching loop uses, so
   // the weights describe what is still open in THIS node.
@@ -1049,7 +1049,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   {
     std::vector<double>& w = worker.scratch->w;
     // Pairs the node solution does NOT violate (raw dual <= feastol, so
-    // not branching candidates) weigh HBS_LAMBDA_CLEANUP_NONCAND_W
+    // not branching candidates) weigh BEERS_LAMBDA_CLEANUP_NONCAND_W
     // (default 1.1; 1 = the old uniform objective): the min-gap face is
     // usually not a point, and with equal weights its residual gap could
     // sit on candidates or on satisfied pairs at no cost difference.  The
@@ -1059,8 +1059,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     // decision 2026-11-10: 1.1 kept, pg5 the recorded cost;
     // docs/lambda_cleanup.md).
     static const double noncand_w = [] {
-      return highs::bilevel::util::hbs_env_number(
-          "HBS_LAMBDA_CLEANUP_NONCAND_W", 1.1);
+      return beers::util::beers_env_number(
+          "BEERS_LAMBDA_CLEANUP_NONCAND_W", 1.1);
     }();
     // Incremental weight pass (bitwise): with the incremental pair values,
     // w and applied_cost hold the previous pass's weights, and only the

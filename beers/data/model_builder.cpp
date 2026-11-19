@@ -7,9 +7,9 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/data/model_builder.h>
+#include <beers/data/model_builder.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -24,9 +24,9 @@ ModelBuilder::hpr(Highs& model, const InstanceData& data)
         constraints(model, data.A, data.B, data.a, data.constraint_sense, "upper_");
 
         // some sanity checks
-        ::highs::bilevel::util::hgs_update(model);
-        require(::highs::bilevel::util::hgs_num_vars(model) == data.num_primal_vars);
-        require(::highs::bilevel::util::hgs_num_constrs(model) == data.ul_num_primal_constraints);
+        ::beers::util::hgs_update(model);
+        require(::beers::util::hgs_num_vars(model) == data.num_primal_vars);
+        require(::beers::util::hgs_num_constrs(model) == data.ul_num_primal_constraints);
 
         /// Cx_I + Dy <= b
         constraints(model, data.C, data.D, data.b, data.constraint_sense, "lower_");
@@ -37,7 +37,7 @@ ModelBuilder::hpr(Highs& model, const InstanceData& data)
         // Carry the leader objective constant onto the built model so the
         // reported optimum matches the original .mps.
         if (data.ul_obj_const != Real(0))
-          ::highs::bilevel::util::hgs_obj_offset(model, data.ul_obj_const);
+          ::beers::util::hgs_obj_offset(model, data.ul_obj_const);
 
         /// 0.5 * x^T H_u x + 0.5 * y^T G_u y
 	if (data.Hu.num_nonzeros()>0 || data.Gu.num_nonzeros()>0)
@@ -45,11 +45,11 @@ ModelBuilder::hpr(Highs& model, const InstanceData& data)
 	    quadratic_objective(model, data.Hu, data.Gu);
 	  }
 
-	::highs::bilevel::util::hgs_update(model);
+	::beers::util::hgs_update(model);
 
         // some more sanity checks
-        require(::highs::bilevel::util::hgs_num_constrs(model) - data.ul_num_primal_constraints == data.ll_num_primal_constraints);
-        require(::highs::bilevel::util::hgs_num_constrs(model) == data.num_primal_constraints);
+        require(::beers::util::hgs_num_constrs(model) - data.ul_num_primal_constraints == data.ll_num_primal_constraints);
+        require(::beers::util::hgs_num_constrs(model) == data.num_primal_constraints);
 
       }
 
@@ -77,10 +77,10 @@ ModelBuilder::lower_level(Highs& lower_level_model, const InstanceData& data)
 	  }
 
         // set lower level to maximization
-        ::highs::bilevel::util::hgs_model_sense(lower_level_model, ::highs::bilevel::util::hgs_maximize());
+        ::beers::util::hgs_model_sense(lower_level_model, ::beers::util::hgs_maximize());
 
-        ::highs::bilevel::util::hgs_update(lower_level_model);
-        require(::highs::bilevel::util::hgs_num_constrs(lower_level_model) == data.ll_num_primal_constraints);
+        ::beers::util::hgs_update(lower_level_model);
+        require(::beers::util::hgs_num_constrs(lower_level_model) == data.ll_num_primal_constraints);
 
       }
 
@@ -112,7 +112,7 @@ ModelBuilder::dual_lower_level(Highs& model,
         // this avoids using additional dual variables mu
         ll_stationarity_constraints(model, data, first_dual_var_idx);
 
-        ::highs::bilevel::util::hgs_update(model);
+        ::beers::util::hgs_update(model);
 
       }
 
@@ -136,7 +136,7 @@ ModelBuilder::dual_lower_level_native(Highs& model,
 	// Gl mu + D^T lambda = dl
 	ll_dual_constraints(model, data, first_dual_var_idx);
 
-        ::highs::bilevel::util::hgs_update(model);
+        ::beers::util::hgs_update(model);
 
       }
 
@@ -144,8 +144,8 @@ void
 ModelBuilder::variables(Highs& model,
                   const VariableVector& vars)
       {
-        ::highs::bilevel::util::hgs_add_vars(model, vars.size(), vars.lbs(), vars.ubs(), vars.types(), vars.names());
-        ::highs::bilevel::util::hgs_update(model);
+        ::beers::util::hgs_add_vars(model, vars.size(), vars.lbs(), vars.ubs(), vars.types(), vars.names());
+        ::beers::util::hgs_update(model);
       }
 
 void
@@ -161,7 +161,7 @@ ModelBuilder::constraints(Highs& model,
 	// init the global constraint index here once and
 	// then count it manually since I do not update
 	// the model after every added constraint
-	Index global_constr_idx = ::highs::bilevel::util::hgs_num_constrs(model);
+	Index global_constr_idx = ::beers::util::hgs_num_constrs(model);
 
 	// get all unique row idxs
 	IndexVector x_mat_rows = x_mat.rows();
@@ -236,7 +236,7 @@ ModelBuilder::constraints(Highs& model,
 	  }
 	ensure(xy_senses.size() == xy_rhs.size());
 	ensure(xy_senses.size() == xy_row_begin.size());
-	::highs::bilevel::util::hgs_add_constrs(model, xy_senses.size(), total_size, xy_row_begin, xy_cols,
+	::beers::util::hgs_add_constrs(model, xy_senses.size(), total_size, xy_row_begin, xy_cols,
 			 xy_coeffs, xy_senses, xy_rhs, names);
 
       }
@@ -246,7 +246,7 @@ ModelBuilder::linear_objective(Highs& model,
                          const SparseVector& x_coeffs,
                          const SparseVector& y_coeffs)
       {
-        Dimension num_vars = ::highs::bilevel::util::hgs_num_vars(model);
+        Dimension num_vars = ::beers::util::hgs_num_vars(model);
         RealVector coeffs(num_vars, 0);
         for (Count pos = 0; pos < x_coeffs.num_nonzeros(); pos++)
           {
@@ -260,7 +260,7 @@ ModelBuilder::linear_objective(Highs& model,
             Real coeff    = y_coeffs.value(pos);
             coeffs[var_idx] = coeff;
           }
-        ::highs::bilevel::util::hgs_obj_coeffs(model, coeffs);
+        ::beers::util::hgs_obj_coeffs(model, coeffs);
       }
 
 void
@@ -273,7 +273,7 @@ ModelBuilder::quadratic_objective(Highs& model,
 	// see, e.g. CPXXcopyquad documentation
 
         // first, delete quadratic objective
-        ::highs::bilevel::util::hgs_remove_qobj(model);
+        ::beers::util::hgs_remove_qobj(model);
         // build 0.5 * Matrix
         RealVector x_values = x_mat.values();
         std::transform(x_values.begin(), x_values.end(), x_values.begin(),
@@ -283,8 +283,8 @@ ModelBuilder::quadratic_objective(Highs& model,
                        std::bind(std::multiplies<Real>(),std::placeholders::_1, 0.5));
 
         // add terms
-        ::highs::bilevel::util::hgs_add_qobj_coeffs(model, x_mat.rows(), x_mat.cols(), x_values);
-        ::highs::bilevel::util::hgs_add_qobj_coeffs(model, y_mat.rows(), y_mat.cols(), y_values);
+        ::beers::util::hgs_add_qobj_coeffs(model, x_mat.rows(), x_mat.cols(), x_values);
+        ::beers::util::hgs_add_qobj_coeffs(model, y_mat.rows(), y_mat.cols(), y_values);
       }
 
 // The dual SIGN (lambda >= 0 for '<=', free for '=') is no longer decided
@@ -299,7 +299,7 @@ ModelBuilder::ll_dual_variables_for_primal_constraints(Highs& model,
           {
             const Dimension row_idx = data.ul_num_primal_constraints + r;
             std::string var_name = std::string("lambda_") + std::to_string(row_idx);
-            ::highs::bilevel::util::hgs_add_var(model, facts.lb[r], facts.ub[r], 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
+            ::beers::util::hgs_add_var(model, facts.lb[r], facts.ub[r], 0.0, ::beers::util::hgs_continuous(), var_name);
           }
       }
 
@@ -314,7 +314,7 @@ ModelBuilder::ll_dual_variables_for_primal_var_bounds(Highs& model,
             const Index k = (Index) data.lb_dual_pos(pos++);
             std::string primal_var_name = data.primal_vars.name(var_idx);
             std::string var_name = std::string("lambda_lb_") + primal_var_name;
-            ::highs::bilevel::util::hgs_add_var(model, facts.lb[k], facts.ub[k], 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
+            ::beers::util::hgs_add_var(model, facts.lb[k], facts.ub[k], 0.0, ::beers::util::hgs_continuous(), var_name);
           }
         pos = 0;
         for (Index var_idx : data.ll_var_with_ub_idxs)
@@ -322,7 +322,7 @@ ModelBuilder::ll_dual_variables_for_primal_var_bounds(Highs& model,
             const Index k = (Index) data.ub_dual_pos(pos++);
             std::string primal_var_name = data.primal_vars.name(var_idx);
             std::string var_name = std::string("lambda_ub_") + primal_var_name;
-            ::highs::bilevel::util::hgs_add_var(model, facts.lb[k], facts.ub[k], 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
+            ::beers::util::hgs_add_var(model, facts.lb[k], facts.ub[k], 0.0, ::beers::util::hgs_continuous(), var_name);
           }
       }
 
@@ -335,7 +335,7 @@ ModelBuilder::ll_dual_variables_for_quadratic_terms(Highs& model,
             std::string var_name = std::string("mu_for_") + std::to_string(ll_primal_var_idx);
             Real lb = -data.primal_vars.ub(ll_primal_var_idx);
             Real ub = -data.primal_vars.lb(ll_primal_var_idx);
-            ::highs::bilevel::util::hgs_add_var(model, lb, ub, 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
+            ::beers::util::hgs_add_var(model, lb, ub, 0.0, ::beers::util::hgs_continuous(), var_name);
           }
       }
 
@@ -416,7 +416,7 @@ ModelBuilder::ll_dual_constraints(Highs& model,
 	    Count numnz = coeffs.size();
 	    Real rhs = rhs_vector[ll_primal_var_idx - data.ul_num_primal_vars];
 	    std::string name = "stationarity_constr_for_var_" + std::to_string(ll_primal_var_idx);
-	    ::highs::bilevel::util::hgs_add_constr(model, numnz, vars, coeffs, ::highs::bilevel::util::hgs_equal(), rhs, name);
+	    ::beers::util::hgs_add_constr(model, numnz, vars, coeffs, ::beers::util::hgs_equal(), rhs, name);
 	  }
 
       }
@@ -487,10 +487,10 @@ ModelBuilder::ll_stationarity_constraints(Highs& model,
 	    Count numnz = coeffs.size();
 	    Real rhs = rhs_vector[ll_primal_var_idx - data.ul_num_primal_vars];
 	    std::string name = "stationarity_constr_for_var_" + std::to_string(ll_primal_var_idx);
-	    ::highs::bilevel::util::hgs_add_constr(model, numnz, vars, coeffs, ::highs::bilevel::util::hgs_equal(), rhs, name);
+	    ::beers::util::hgs_add_constr(model, numnz, vars, coeffs, ::beers::util::hgs_equal(), rhs, name);
 	  }
 
       }
 
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers

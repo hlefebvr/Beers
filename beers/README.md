@@ -1,15 +1,15 @@
-# `highs/bilevel` — the bilevel solver
+# `beers` — the bilevel solver
 
 This directory is the LP-LP bilevel solver built on top of this HiGHS fork. Its bodies
 compile into `libhighs` (so a change here can break a plain `highs` build, even though it
-cannot change a plain LP or MIP *solve*), and the driver is `app/RunHighsBilevel.cpp`. The
+cannot change a plain LP or MIP *solve*), and the driver is `beers/app/RunBeers.cpp`. The
 complementarity machinery it depends on lives in the fork's own MIP layer — see
 [Where the rest of the solver lives](#where-the-rest-of-the-solver-lives).
 
 New here? Open [`docs/architecture_flow.html`](docs/architecture_flow.html) first — the flow
 through the solver, every step tagged custom / vanilla HiGHS / extended, details a click away.
-[`../../README.md`](../../README.md) is the repository's README: what the solver does, how to
-build and run it. [`../../UPSTREAM_DIFF.md`](../../UPSTREAM_DIFF.md) states this fork's
+[`../README.md`](../README.md) is the repository's README: what the solver does, how to
+build and run it. [`../UPSTREAM_DIFF.md`](../UPSTREAM_DIFF.md) states this fork's
 relationship to upstream. This file is the map of *this* directory: one line per module, so you
 can find the code that owns a given concern.
 
@@ -51,7 +51,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
      pair registration, SD block)
         │
         ▼
-  HiGHSBilevelSolver::solve               core/solver.h
+  Solver::solve               core/solver.h
         │
         ▼
   Highs::run()  ──►  the fork's MIP stack
@@ -68,7 +68,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | Module | What it owns |
 |---|---|
 | **`kkt_reformulation.h`** | The centre of the solver. Builds the KKT LP relaxation from the instance, derives the dual-column facts the dual block is created with, registers the complementarity pairs, owns the SD template, and owns the solve: `run_mip()` is what reaches `Highs::run()`. Start here. |
-| `solver.h` | Thin driver (`HiGHSBilevelSolver::solve`): sequences the phases, owns option plumbing and phase timing, and calls `kkt_reformulation`'s `run_mip()`. Holds no model state of its own. |
+| `solver.h` | Thin driver (`Solver::solve`): sequences the phases, owns option plumbing and phase timing, and calls `kkt_reformulation`'s `run_mip()`. Holds no model state of its own. |
 | `options.hpp` | Solver options struct (CLI-facing). |
 | `status_codes.hpp` | Exit statuses. |
 | `time_traits.hpp` | Clock traits used by the time budgets. |
@@ -88,10 +88,10 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | `bilevel_rounding.h` | LP-point rounding: decode a side per pair, round integers, re-solve. A feasible polish is an *exact* bilevel point. |
 | `dual_vertex_search.h` | Dual-vertex search (`bilevel_dvs_seeded`): walks the vertices of the follower's dual polyhedron, each giving a pinned KKT LP whose optimum is bilevel feasible, so a simplex pivot there is the coordinated two-pair move single flips cannot make. |
 | `heuristic_manager.h` | Owns every piece of root/node heuristic state, so the reformulation keeps none. |
-| `bilevel_heuristic.h` | **Public interface for user-defined heuristics**: derive from `BilevelHeuristic`, register with `HiGHSBilevelSolver::add_heuristic` before `solve()`. A read-only call-scoped context (instance with minimize-convention helpers, KKT layout, LP seeds, search state, budget, `follower_response`) and a sink whose every submission goes through the solver's certification gate. Root slots `kFirst`/`kLast`, node dispatch, own per-call cap. `Options::builtin_root_heuristics(false)` (`--no-builtin-root-heur`) leaves only user and HiGHS heuristics at the root. Guide: [`docs/heuristics.md`](docs/heuristics.md#user-defined-heuristics-issue-3-2026-10); example: [`examples/bilevel_user_heuristic.cpp`](../../examples/bilevel_user_heuristic.cpp). |
+| `bilevel_heuristic.h` | **Public interface for user-defined heuristics**: derive from `BilevelHeuristic`, register with `Solver::add_heuristic` before `solve()`. A read-only call-scoped context (instance with minimize-convention helpers, KKT layout, LP seeds, search state, budget, `follower_response`) and a sink whose every submission goes through the solver's certification gate. Root slots `kFirst`/`kLast`, node dispatch, own per-call cap. `Options::builtin_root_heuristics(false)` (`--no-builtin-root-heur`) leaves only user and HiGHS heuristics at the root. Guide: [`docs/heuristics.md`](docs/heuristics.md#user-defined-heuristics-issue-3-2026-10); example: [`examples/bilevel_user_heuristic.cpp`](examples/bilevel_user_heuristic.cpp). |
 | `sd_exact_row.h` | The pure leaves of the SD-exact machinery (implied-binary leader ⇒ exact strong-duality row, no pairs). |
 | `root_primal.hpp` | Configuration of the root primal stack that DVS and complementarity RINS run under. |
-| `det_effort.hpp` | Deterministic effort accounting (`HBS_DETERMINISTIC`, default on): budgets denominated in simplex ticks rather than wall clock. Also included by the MIP layer. |
+| `det_effort.hpp` | Deterministic effort accounting (`BEERS_DETERMINISTIC`, default on): budgets denominated in simplex ticks rather than wall clock. Also included by the MIP layer. |
 
 ## `data/` — instance representation and model construction
 
@@ -102,7 +102,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | `instance_data.h` | The bilevel instance struct. Note `dl` (follower objective) is stored in **maximize** convention. |
 | `model_builder.h` | Builds the HPR and the lower-level dual/KKT blocks. |
 | `highs_model_ops.h` | Free functions over a fork-native `Highs`/`HighsLp` — the layer that replaced the old wrapper facade. |
-| `aux_lp.h` | The auxiliary LPs on the solver-neutral LP interface (`highs/lp_iface/`): the preset (`aux_lp_settings`, `make_aux_lp`), the `hgs_*` edit mirrors and the LP outcome mapping; see [lp_solver_interface.md](docs/lp_solver_interface.md), stage 4b. |
+| `aux_lp.h` | The auxiliary LPs on the solver-neutral LP interface (`beers/lp_iface/`): the preset (`aux_lp_settings`, `make_aux_lp`), the `hgs_*` edit mirrors and the LP outcome mapping; see [lp_solver_interface.md](docs/lp_solver_interface.md), stage 4b. |
 | `ll_row_view.hpp` | Shared per-follower-row view of the `C` (leader) and `D` (follower) blocks. |
 | `solution_handler.h` | Solution extraction, reporting, and writing. |
 | `model_sanity_checker.hpp` | Structural checks on the built model. |
@@ -110,7 +110,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | `hgs_options.hpp` · `solver_parameters.hpp` | Option structs and parameter names. |
 | `dual_column_facts.hpp` | The per-dual-column facts table (bounds, each upper bound's validity class and source) that the bilevel presolve fills and the dual block is created from. |
 | `log_layout.hpp` | The report block/row layout shared by every phase's output; also used by the MIP layer's reports. |
-| `env_flag.hpp` | The one parser for boolean `HBS_*` environment gates. **Included from `highs/mip/`, `highs/presolve/` and `highs/lp_data/`** — moving or renaming it breaks the plain `highs` build. |
+| `env_flag.hpp` | The one parser for boolean `BEERS_*` environment gates. **Included from `highs/mip/`, `highs/presolve/` and `highs/lp_data/`** — moving or renaming it breaks the plain `highs` build. |
 | `file_handling.hpp` · `default_exception.hpp` · `pbc.hpp` · `mip_solver_exit_codes.hpp` | Paths, exceptions, contract macros, normalized exit codes. |
 
 ## `padm/` — the penalty alternating direction heuristic
@@ -141,12 +141,12 @@ are looking for the complementarity machinery itself, it is here:
 | **The annotations** that carry bilevel structure into the solver | `highs/lp_data/HighsLp.h` — `HighsBilevelAnnotations` |
 | **Complementarity presolve** | `highs/presolve/HPresolve.cpp` — the `compl*` routines |
 | **Propagation and row-active branching** | `highs/mip/HighsDomain.{h,cpp}`, `HighsDomainChange.h` |
-| **Pair branching** | `highs/mip/HighsComplementarityBranching.{h,cpp}` — the engine step and the `ComplementarityBranchingPolicy` registry (how to add a rule: [`docs/branching_policies.md`](docs/branching_policies.md)); `HighsSearch.cpp` only calls it |
-| **Cuts** | `highs/mip/HighsComplementarityCuts`, `HighsSdCapBoundCuts`, `HighsSdRootAggregate`, `HighsCutSafety`, `HighsCutSense` |
-| **Dual degeneracy** | `highs/mip/HighsLambdaCleanup.{h,cpp}` |
+| **Pair branching** | `beers/mip/HighsComplementarityBranching.{h,cpp}` — the engine step and the `ComplementarityBranchingPolicy` registry (how to add a rule: [`docs/branching_policies.md`](docs/branching_policies.md)); `HighsSearch.cpp` only calls it |
+| **Cuts** | `beers/mip/HighsComplementarityCuts`, `HighsSdCapBoundCuts`, `HighsSdRootAggregate`, `HighsCutSafety`, `HighsCutSense` |
+| **Dual degeneracy** | `beers/mip/HighsLambdaCleanup.{h,cpp}` |
 | **Pair remapping across presolve** | `highs/mip/HighsMipSolverData.cpp` — `remap*` |
 | **LP / simplex groundwork** | see [`docs/lp_groundwork.md`](docs/lp_groundwork.md) |
-| **Solver-neutral LP interface** (stage 2: the MIP node LP uses it) | `highs/lp_iface/` — see [`docs/lp_solver_interface.md`](docs/lp_solver_interface.md) |
+| **Solver-neutral LP interface** (stage 2: the MIP node LP uses it) | `beers/lp_iface/` — see [`docs/lp_solver_interface.md`](docs/lp_solver_interface.md) |
 
 ---
 
@@ -216,9 +216,9 @@ Reference material — read these before changing the corresponding subsystem.
 ## Building and running
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release   # BUILD_BILEVEL defaults ON
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release   # BUILD_BEERS defaults ON
 cmake --build build -j
-./build/bin/highs-bilevel -i path/to/instance -t 300
+./build/bin/beers -i path/to/instance -t 300
 ```
 
 The instance path is given **without** file extension; the solver reads
@@ -228,14 +228,14 @@ CMake is the canonical build. The Bazel target is best-effort and unverified; Me
 build the bilevel target.
 
 ```bash
-ctest --test-dir build -R hbs        # the bilevel test cases
+ctest --test-dir build -R beers        # the bilevel test cases
 ```
 
-Tests live in [`../../check/bilevel`](../../check/bilevel), every case named `hbs_*`:
+Tests live in [`check`](check), every case named `beers_*`:
 
 - **Eight unit-test binaries** — `TestUserHeuristics` (user-defined heuristics: registration
   order and slots, node dispatch, the per-call cap, exception isolation, accepted / rejected /
-  invalid candidates, an unchanged built-in log with no-op registrations; `hbs_user_heur_*`),
+  invalid candidates, an unchanged built-in log with no-op registrations; `beers_user_heur_*`),
   `TestLLPresolve` (the presolve sign conventions and rules C1.b
   through C1.e, plus `ULPresolve`), `TestSdBound` (strong duality and M-validity on two real
   gated-network instances), `TestSdCertRefusal` (five near-miss variants that must make the
@@ -258,7 +258,7 @@ Tests live in [`../../check/bilevel`](../../check/bilevel), every case named `hb
   from the literature must be flipped accordingly.
 - **The follower objective `dl` is stored in maximize convention.** Duality-fixing signs are
   the mirror of the paper's minimize-convention statements. Pinned by
-  `check/bilevel/TestLLPresolve.cpp`.
+  `beers/check/TestLLPresolve.cpp`.
 - **Bilevel presolve never shrinks the instance.** Reductions pin bounds and skip pair
   registration only, so every downstream index formula stays valid and no bilevel postsolve
   exists.

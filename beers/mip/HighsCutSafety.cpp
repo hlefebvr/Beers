@@ -7,7 +7,7 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /**@file mip/HighsCutSafety.cpp */
 
-#include "mip/HighsCutSafety.h"
+#include "beers/mip/HighsCutSafety.h"
 
 #include <cmath>
 

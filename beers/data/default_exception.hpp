@@ -21,7 +21,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -64,7 +64,7 @@ namespace highs::bilevel
 
     };
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers
 
 #endif // UTIL_DEFAULT_EXCEPTION_CCT
 

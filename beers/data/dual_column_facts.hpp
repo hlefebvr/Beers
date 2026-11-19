@@ -32,16 +32,16 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_DUAL_COLUMN_FACTS_HPP
-#define HIGHS_BILEVEL_DUAL_COLUMN_FACTS_HPP 1
+#ifndef BEERS_DUAL_COLUMN_FACTS_HPP
+#define BEERS_DUAL_COLUMN_FACTS_HPP 1
 
 #include <vector>
 
-#include <bilevel/data/pbc.hpp>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.h>
+#include <beers/data/pbc.hpp>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/instance_data.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -147,6 +147,6 @@ namespace highs::bilevel
     };
 
   }  // namespace util
-}  // namespace highs::bilevel
+}  // namespace beers
 
-#endif  // HIGHS_BILEVEL_DUAL_COLUMN_FACTS_HPP
+#endif  // BEERS_DUAL_COLUMN_FACTS_HPP

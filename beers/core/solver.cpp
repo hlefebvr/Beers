@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  Out-of-line bodies for HiGHSBilevelSolver (see solver.h): the
+/// @brief  Out-of-line bodies for Solver (see solver.h): the
 ///         end-to-end driver -- model setup, cut/heuristic configuration, the
 ///         config banner, and the native complementarity branch-and-bound run.
 ///         Trivial result accessors stay inline in the header.
@@ -8,20 +8,20 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/core/solver.h>
+#include <beers/core/solver.h>
 
-#include <bilevel/core/feature_controls.h>
-#include <bilevel/data/log_layout.hpp>
-#include "lp_iface/HighsLpBackend.h"
+#include <beers/core/feature_controls.h>
+#include <beers/data/log_layout.hpp>
+#include "beers/lp_iface/HighsLpBackend.h"
 #include "mip/HighsLpRelaxation.h"
-#include "util/HighsMemoryProbe.h"
+#include "beers/util/HighsMemoryProbe.h"
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
 void
-HiGHSBilevelSolver::solve(const Options& options)
+Solver::solve(const Options& options)
       {
         time_start_ = std::chrono::steady_clock::now();
         // The app checks this before parsing its arguments; a library caller
@@ -34,7 +34,7 @@ HiGHSBilevelSolver::solve(const Options& options)
           throw std::invalid_argument(usage);
         if (det_effort() && (!(det_ticks_per_sec() > 0) ||
                              !std::isfinite(det_ticks_per_sec())))
-          throw std::invalid_argument("HBS_TICKS_PER_SEC must be finite and positive");
+          throw std::invalid_argument("BEERS_TICKS_PER_SEC must be finite and positive");
         const auto preparation = prepare(options);
         if (preparation.outcome == PreparationOutcome::kReady)
           run_native_bnb(options, preparation.total);
@@ -48,11 +48,11 @@ HiGHSBilevelSolver::solve(const Options& options)
 // public two-phase API would buy an invalid intermediate state, a second
 // `options` to keep consistent and an ordering rule for the caller to get
 // wrong, and nothing needs the seam (the one use for it, inspecting the
-// built model, is HBS_WRITE_MODEL inside run_mip).
+// built model, is BEERS_WRITE_MODEL inside run_mip).
 //
 // Returns an explicit outcome; only kReady may enter run_native_bnb.
-HiGHSBilevelSolver::PreparationResult
-HiGHSBilevelSolver::prepare(const Options& options)
+Solver::PreparationResult
+Solver::prepare(const Options& options)
       {
         // Named phase durations.  None of this would appear in the solving
         // report's Timing block on its own; cleanupSolve folds the total
@@ -100,13 +100,13 @@ peak_memory_row()
         if (mb < 0.0) return std::string();
         char buf[64];
         std::snprintf(buf, sizeof(buf), "%.0f MB", mb);
-        return ::highs::bilevel::util::log_row("Peak memory", buf);
+        return ::beers::util::log_row("Peak memory", buf);
       }
 
 void
-HiGHSBilevelSolver::report_preparation_exit(const PreparationResult& preparation)
+Solver::report_preparation_exit(const PreparationResult& preparation)
       {
-        namespace lg = ::highs::bilevel::util;
+        namespace lg = ::beers::util;
         status_ = preparation.outcome == PreparationOutcome::kInfeasible
                     ? StatusCode::INFEASIBLE : StatusCode::TIME_LIMIT;
         incumbent_ = std::numeric_limits<Real>::infinity();
@@ -132,7 +132,7 @@ HiGHSBilevelSolver::report_preparation_exit(const PreparationResult& preparation
       }
 
 void
-HiGHSBilevelSolver::stamp_phase(std::vector<std::pair<std::string, Real>>& prep_phases,
+Solver::stamp_phase(std::vector<std::pair<std::string, Real>>& prep_phases,
                   const char* label)
       {
         const auto now = std::chrono::steady_clock::now();
@@ -142,11 +142,11 @@ HiGHSBilevelSolver::stamp_phase(std::vector<std::pair<std::string, Real>>& prep_
         phase_start_ = now;
       }
 
-HiGHSBilevelSolver::PreparationOutcome
-HiGHSBilevelSolver::build_reformulation(const Options& options,
+Solver::PreparationOutcome
+Solver::build_reformulation(const Options& options,
                   std::vector<std::pair<std::string, Real>>& prep_phases)
       {
-        namespace lg = ::highs::bilevel::util;
+        namespace lg = ::beers::util;
         // Each phase announces itself BEFORE it works: a title carrying the
         // phase's wall time could only be printed once the phase was over, so
         // a slow presolve or a big reformulation sat behind a silent
@@ -314,7 +314,7 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
           {
             // Detail behind the "implied-binary leader" line the SD-exact
             // path already printed: -V material.
-            if (::highs::bilevel::util::hbs_verbose())
+            if (::beers::util::beers_verbose())
               std::cout << "[sd-root-agg] skipped: the exact SD row already "
                            "supersedes it, and combining the two produced a "
                            "wrong Infeasible verdict when tried.\n";
@@ -344,7 +344,7 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
       }
 
 void
-HiGHSBilevelSolver::add_root_cuts(const Options& options,
+Solver::add_root_cuts(const Options& options,
                      std::vector<std::pair<std::string, Real>>& prep_phases)
       {
         // Strategy-value root cuts: strict structural detection (consensus
@@ -367,7 +367,7 @@ HiGHSBilevelSolver::add_root_cuts(const Options& options,
       }
 
 void
-HiGHSBilevelSolver::setup_heuristics(const Options& options,
+Solver::setup_heuristics(const Options& options,
                        std::vector<std::pair<std::string, Real>>& prep_phases)
       {
         // Root heuristics (PADM, greedy, LP-point rounding): run after
@@ -406,14 +406,14 @@ HiGHSBilevelSolver::setup_heuristics(const Options& options,
             std::string names;
             for (const std::string& n : problem_.user_heuristic_names())
               names += (names.empty() ? "" : ", ") + n;
-            std::cout << ::highs::bilevel::util::log_row("User heuristics",
+            std::cout << ::beers::util::log_row("User heuristics",
                                                          names);
           }
         stamp_phase(prep_phases, "heuristic setup");
       }
 
 std::string
-HiGHSBilevelSolver::exit_msg(StatusCode code)
+Solver::exit_msg(StatusCode code)
       {
         switch (code)
           {
@@ -428,10 +428,10 @@ HiGHSBilevelSolver::exit_msg(StatusCode code)
       }
 
 std::string
-HiGHSBilevelSolver::algorithm_info()
+Solver::algorithm_info()
       {
         return "HiGHS Bilevel Solver " + version()
-          + " using " + ::highs::bilevel::util::hgs_version() + ".";
+          + " using " + ::beers::util::hgs_version() + ".";
       }
 
 // The run's options as configure() will apply them: the thread count and
@@ -477,7 +477,7 @@ set_explicitly(const std::string& name, const void* ctx)
       {
         const Options& options = *static_cast<const Options*>(ctx);
         if (name == "bilevel_padm_lanes" &&
-            ::highs::bilevel::util::hbs_env_on("HBS_TEST_PADM_LANES_SEQUENTIAL",
+            ::beers::util::beers_env_on("BEERS_TEST_PADM_LANES_SEQUENTIAL",
                                                false))
           return false;
         bool set = false;
@@ -487,7 +487,7 @@ set_explicitly(const std::string& name, const void* ctx)
       }
 
 std::string
-HiGHSBilevelSolver::usage_error(const Options& options)
+Solver::usage_error(const Options& options)
       {
         const HighsOptions resolved = resolved_options(options);
         return feature_control_usage_error(resolved,
@@ -496,14 +496,14 @@ HiGHSBilevelSolver::usage_error(const Options& options)
       }
 
 void
-HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode relaxation)
+Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
       {
         // The Configuration block -- first phase block of the run log (shape:
-        // bilevel/data/log_layout.hpp).  ONE block, not the former five
+        // beers/data/log_layout.hpp).  ONE block, not the former five
         // sub-headings (Model / Search / Cuts / Heuristics / Overrides):
         // every row is a knob, and five headings for eight rows was the worst
         // offender in a log that mixed four indent levels.
-        namespace lg = ::highs::bilevel::util;
+        namespace lg = ::beers::util;
         std::cout << "\n" << lg::log_brand(algorithm_info()) << "\n"
                   << copyright() << "\n\n";
 
@@ -632,9 +632,9 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
                                  : lg::log_row_cont(rows[i]));
         }
 
-        // Env knobs: the HBS_*/HIGHS_*/PADM_* variables set for this run --
+        // Env knobs: the BEERS_*/HIGHS_*/PADM_* variables set for this run --
         // diagnostics, test hooks and the run mode -- with their values
-        // (HBS_VERBOSE excluded -- it is the -V flag).
+        // (BEERS_VERBOSE excluded -- it is the -V flag).
         std::vector<std::string> knobs;
 #if defined(_WIN32)
         for (char** e = _environ; e && *e; ++e)
@@ -646,8 +646,8 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
           {
             const std::string kv(*e);
             const std::string name = kv.substr(0, kv.find('='));
-            if (name == "HBS_VERBOSE") continue;
-            if (name.rfind("HBS_", 0) == 0 || name.rfind("HIGHS_", 0) == 0 ||
+            if (name == "BEERS_VERBOSE") continue;
+            if (name.rfind("BEERS_", 0) == 0 || name.rfind("HIGHS_", 0) == 0 ||
                 name.rfind("PADM_", 0) == 0)
               knobs.push_back(kv);
           }
@@ -665,7 +665,7 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
       }
 
 void
-HiGHSBilevelSolver::run_native_bnb(const Options& options, Real prep_total)
+Solver::run_native_bnb(const Options& options, Real prep_total)
       {
         const Real inf = std::numeric_limits<Real>::infinity();
 
@@ -706,7 +706,7 @@ HiGHSBilevelSolver::run_native_bnb(const Options& options, Real prep_total)
         // Reformulation block the driver opened.  Closing it here is exact:
         // everything that block reports is already done.
         if (!solves_as_mip)
-          std::cout << ::highs::bilevel::util::log_phase_close() << "\n";
+          std::cout << ::beers::util::log_phase_close() << "\n";
 
         // The user-owned node cadence's env value is the solve's, not the
         // process's: restored however run_mip leaves (no-op unless a kNode
@@ -779,7 +779,7 @@ HiGHSBilevelSolver::run_native_bnb(const Options& options, Real prep_total)
                           have_obj ? double(best_bound_) : double(inf));
             std::snprintf(tbuf, sizeof(tbuf), "%.2f", double(wall_now()));
             std::snprintf(qbuf, sizeof(qbuf), "%.2f", double(prep_total));
-            namespace lg = ::highs::bilevel::util;
+            namespace lg = ::beers::util;
             std::cout << "\nLower level fully resolved by presolve -> KKT model "
                          "is a plain LP (no complementarity pairs).\n\n"
                       << lg::log_bold("Solving report") << "\n"
@@ -798,4 +798,4 @@ HiGHSBilevelSolver::run_native_bnb(const Options& options, Real prep_total)
       }
 
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers

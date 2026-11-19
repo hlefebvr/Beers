@@ -8,9 +8,9 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/core/gated_network_structure.h>
+#include <beers/core/gated_network_structure.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -36,8 +36,8 @@ detect(Highs& model, const InstanceData& data)
             dl[data.dl.index(p)] = data.dl.value(p);
 
         // Per-LL-row D and C entries and rhs (shared LL row view).
-        const ::highs::bilevel::util::LLRowView view =
-          ::highs::bilevel::util::build_ll_row_view(data);
+        const ::beers::util::LLRowView view =
+          ::beers::util::build_ll_row_view(data);
         const auto& Dr  = view.D;
         const auto& Cr  = view.C;
         const auto& rhs = view.rhs;
@@ -51,7 +51,7 @@ detect(Highs& model, const InstanceData& data)
         for (Index r = 0; r < n_ll; ++r)
           {
             if (!Cr[r].empty() || Dr[r].size() != 3) continue;
-            if (::highs::bilevel::util::hgs_constr_sense(model, ul_row + r) != ::highs::bilevel::util::hgs_less_equal()) continue;
+            if (::beers::util::hgs_constr_sense(model, ul_row + r) != ::beers::util::hgs_less_equal()) continue;
             if (std::abs(rhs[r]) > eps) continue;
             Index head = Index(-1), tail = Index(-1), gate = Index(-1);
             bool shape = true;
@@ -106,8 +106,8 @@ detect(Highs& model, const InstanceData& data)
             {
               if (node_id.count(c) || is_gate[c]) continue;
               if (dl[c] <= eps) continue;
-              if (::highs::bilevel::util::hgs_lb(model, c) < -eps || ::highs::bilevel::util::hgs_lb(model, c) > eps ||
-                  std::abs(::highs::bilevel::util::hgs_ub(model, c) - Real(1)) > eps)
+              if (::beers::util::hgs_lb(model, c) < -eps || ::beers::util::hgs_lb(model, c) > eps ||
+                  std::abs(::beers::util::hgs_ub(model, c) - Real(1)) > eps)
                 continue;
               bool caps_only = true;
               for (Index r : col_rows[c])
@@ -117,7 +117,7 @@ detect(Highs& model, const InstanceData& data)
                       std::abs(Dr[r][0].second - Real(1)) > eps ||
                       std::abs(Cr[r][0].second - Real(1)) > eps ||
                       std::abs(rhs[r] - Real(1)) > eps ||
-                      ::highs::bilevel::util::hgs_constr_sense(model, ul_row + r) != ::highs::bilevel::util::hgs_less_equal())
+                      ::beers::util::hgs_constr_sense(model, ul_row + r) != ::beers::util::hgs_less_equal())
                     {
                       caps_only = false;
                       break;
@@ -136,9 +136,9 @@ detect(Highs& model, const InstanceData& data)
         for (const auto& kv : node_id)
           {
             // a_v in [0,1] with positive LL weight
-            if (::highs::bilevel::util::hgs_lb(model, kv.first) < -eps ||
-                ::highs::bilevel::util::hgs_lb(model, kv.first) > eps ||
-                std::abs(::highs::bilevel::util::hgs_ub(model, kv.first) - Real(1)) > eps)
+            if (::beers::util::hgs_lb(model, kv.first) < -eps ||
+                ::beers::util::hgs_lb(model, kv.first) > eps ||
+                std::abs(::beers::util::hgs_ub(model, kv.first) - Real(1)) > eps)
               return S;
             S.node_col[kv.second] = kv.first;
             S.node_w[kv.second]   = dl[kv.first];
@@ -147,8 +147,8 @@ detect(Highs& model, const InstanceData& data)
           if (is_gate[c])
             {
               // gates in [0, >= 1], no LL objective weight (checked above)
-              if (::highs::bilevel::util::hgs_lb(model, c) < -eps || ::highs::bilevel::util::hgs_lb(model, c) > eps ||
-                  ::highs::bilevel::util::hgs_ub(model, c) < Real(1) - eps)
+              if (::beers::util::hgs_lb(model, c) < -eps || ::beers::util::hgs_lb(model, c) > eps ||
+                  ::beers::util::hgs_ub(model, c) < Real(1) - eps)
                 return S;
             }
 
@@ -163,7 +163,7 @@ detect(Highs& model, const InstanceData& data)
               if (node_id.count(e.first) || is_gate[e.first])
                 touches = true;
             if (!touches) continue;  // unrelated LL row: harmless
-            if (::highs::bilevel::util::hgs_constr_sense(model, ul_row + r) != ::highs::bilevel::util::hgs_less_equal())
+            if (::beers::util::hgs_constr_sense(model, ul_row + r) != ::beers::util::hgs_less_equal())
               return S;
             // cap row  a_v + y_p <= 1 ?
             if (Dr[r].size() == 1 && Cr[r].size() == 1 &&
@@ -173,7 +173,7 @@ detect(Highs& model, const InstanceData& data)
                 node_id.count(Dr[r][0].first))
               {
                 const Index y = Cr[r][0].first;
-                if (::highs::bilevel::util::hgs_lb(model, y) < -eps || ::highs::bilevel::util::hgs_ub(model, y) > Real(1) + eps)
+                if (::beers::util::hgs_lb(model, y) < -eps || ::beers::util::hgs_ub(model, y) > Real(1) + eps)
                   return S;
                 const int v = node_id[Dr[r][0].first];
                 if (S.node_y[v] != Index(-1)) return S;  // two caps
@@ -337,7 +337,7 @@ find_leader_budget_row(const InstanceData& data, const std::set<int>& want)
         for (Index r = 0; r < data.ul_num_primal_constraints; ++r)
           {
             if (A_rows[r].empty()) continue;
-            if (data.constraint_sense[r] != ::highs::bilevel::util::hgs_greater_equal())
+            if (data.constraint_sense[r] != ::beers::util::hgs_greater_equal())
               continue;
             if (A_rows[r].size() != want.size()) continue;
             std::set<Index> cols;
@@ -364,4 +364,4 @@ find_leader_budget_row(const InstanceData& data, const Consensus& S)
 
     } // namespace gated_network
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers

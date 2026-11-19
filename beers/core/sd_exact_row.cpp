@@ -8,9 +8,9 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/core/sd_exact_row.h>
+#include <beers/core/sd_exact_row.h>
 
-namespace highs::bilevel::core::sd_exact
+namespace beers::core::sd_exact
 {
 bool
 leader_binarization_certified(const Highs& model,
@@ -45,9 +45,9 @@ leader_binarization_certified(const Highs& model,
         // exactly. Read from model, the snapshot detect() fingerprinted.
         for (Index y : linking)
           {
-            if (std::abs(::highs::bilevel::util::hgs_lb(model, y)) > eps)
+            if (std::abs(::beers::util::hgs_lb(model, y)) > eps)
               return false;
-            if (std::abs(::highs::bilevel::util::hgs_ub(model, y) - Real(1)) > eps)
+            if (std::abs(::beers::util::hgs_ub(model, y) - Real(1)) > eps)
               return false;
           }
 
@@ -192,4 +192,4 @@ build_sd_row_spec(const InstanceData& data,
         return spec;
       }
 
-}  // namespace highs::bilevel::core::sd_exact
+}  // namespace beers::core::sd_exact

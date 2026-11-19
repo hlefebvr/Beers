@@ -11,9 +11,9 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/core/bilevel_heuristic.h>
+#include <beers/core/bilevel_heuristic.h>
 
-namespace highs::bilevel
+namespace beers
 {
   std::vector<double>
   BilevelHeuristicContext::follower_objective_min() const
@@ -76,7 +76,7 @@ namespace highs::bilevel
     const InstanceData& d = instance();
     const int r0 = d.ul_num_primal_constraints;
     std::vector<double> act(d.ll_num_primal_constraints, 0.0);
-    auto add = [&](const ::highs::bilevel::util::SparseMatrix& M) {
+    auto add = [&](const ::beers::util::SparseMatrix& M) {
       for (int p = 0; p < M.num_nonzeros(); ++p)
         {
           const int r = M.row(p) - r0;
@@ -144,4 +144,4 @@ namespace highs::bilevel
       return {};
     return std::vector<double>(z.begin() + a, z.begin() + b);
   }
-}  // namespace highs::bilevel
+}  // namespace beers

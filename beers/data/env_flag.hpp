@@ -1,11 +1,11 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  One shared parser for boolean HBS_* environment gates.
+/// @brief  One shared parser for boolean BEERS_* environment gates.
 ///
 ///         Three incompatible conventions used to coexist (atoi, a
 ///         lower-cased word list, and a case-sensitive "0"/"off" check), so
 ///         the same syntax could ENABLE one feature and DISABLE another.
-///         Every boolean env gate should go through hbs_env_on/hbs_env_off.
+///         Every boolean env gate should go through beers_env_on/beers_env_off.
 // -----------------------------------------------------------------------------
 
 #ifndef BILEVEL_DATA_ENV_FLAG_HPP
@@ -17,13 +17,13 @@
 #include <iostream>
 #include <string>
 
-namespace highs::bilevel::util
+namespace beers::util
 {
   // True when the variable is set to a recognized OFF word/number.
   // Recognized (case-insensitive): off/false/no/0.  ON words: on/true/yes,
   // or any nonzero integer.  Unrecognized values warn once and count as ON
   // (matching the historic "anything else enables" convention).
-  inline bool hbs_env_value_off(const char* name, const char* v)
+  inline bool beers_env_value_off(const char* name, const char* v)
   {
     std::string s(v);
     std::transform(s.begin(), s.end(), s.begin(),
@@ -39,26 +39,26 @@ namespace highs::bilevel::util
   }
 
   /// Boolean gate with a default for the unset case.
-  inline bool hbs_env_on(const char* name, bool default_on)
+  inline bool beers_env_on(const char* name, bool default_on)
   {
     const char* v = std::getenv(name);
     if (!v) return default_on;
-    return !hbs_env_value_off(name, v);
+    return !beers_env_value_off(name, v);
   }
 
-  /// The -V gate (the app sets/unsets HBS_VERBOSE from the flag).  ONE
+  /// The -V gate (the app sets/unsets BEERS_VERBOSE from the flag).  ONE
   /// predicate for every bracket-tagged `[tag] ...` diagnostic line: the
   /// default log shows the phase summaries only (read instance / presolve /
   /// KKT model / extended formulation / root / tree / report), and -V adds
   /// the per-mechanism detail behind them.
-  inline bool hbs_verbose() { return hbs_env_on("HBS_VERBOSE", false); }
+  inline bool beers_verbose() { return beers_env_on("BEERS_VERBOSE", false); }
 
   /// Double knob (fractions, seconds, penalties).  Same word handling as
-  /// hbs_env_int: off-words mean 0.0, on-words mean the default, and a
+  /// beers_env_int: off-words mean 0.0, on-words mean the default, and a
   /// non-numeric value warns and keeps the default rather than silently
   /// parsing to 0.0 (which for a gate-like fraction would disable the
   /// feature on a typo).
-  inline double hbs_env_double(const char* name, double default_value)
+  inline double beers_env_double(const char* name, double default_value)
   {
     const char* v = std::getenv(name);
     if (!v || !*v) return default_value;
@@ -79,12 +79,12 @@ namespace highs::bilevel::util
   }
 
   /// Integer knob (modes etc.).  Off-words (off/false/no) mean 0 -- scripts
-  /// that used "HBS_X=off" under the old atoi parsing keep disabling the
+  /// that used "BEERS_X=off" under the old atoi parsing keep disabling the
   /// feature.  On-words mean the default (mode) value.  Any other
   /// non-numeric value warns and keeps the default rather than silently
   /// becoming 0, which for a default-on mode knob would DISABLE the feature
-  /// on "HBS_X=on".
-  inline int hbs_env_int(const char* name, int default_value)
+  /// on "BEERS_X=on".
+  inline int beers_env_int(const char* name, int default_value)
   {
     const char* v = std::getenv(name);
     if (!v) return default_value;
@@ -107,10 +107,10 @@ namespace highs::bilevel::util
   /// Numeric diagnostic or test parameter, parsed strictly: unset means the
   /// default, a number (strtod, so "inf" and "nan" too) is taken as given,
   /// and anything else -- an off/on word included -- warns and keeps the
-  /// default.  Unlike hbs_env_double no word has a meaning of its own, so a
-  /// parameter whose 0 selects a different code path (HBS_HEUR_POOL_FRAC)
+  /// default.  Unlike beers_env_double no word has a meaning of its own, so a
+  /// parameter whose 0 selects a different code path (BEERS_HEUR_POOL_FRAC)
   /// cannot be reached by "off".
-  inline double hbs_env_number(const char* name, double default_value)
+  inline double beers_env_number(const char* name, double default_value)
   {
     const char* v = std::getenv(name);
     if (!v) return default_value;
@@ -126,7 +126,7 @@ namespace highs::bilevel::util
   }
 
   /// The same for an integer parameter (strtol, base 10).
-  inline int hbs_env_integer(const char* name, int default_value)
+  inline int beers_env_integer(const char* name, int default_value)
   {
     const char* v = std::getenv(name);
     if (!v) return default_value;
@@ -141,6 +141,6 @@ namespace highs::bilevel::util
     return (int)n;
   }
 
-}  // namespace highs::bilevel::util
+}  // namespace beers::util
 
 #endif  // BILEVEL_DATA_ENV_FLAG_HPP

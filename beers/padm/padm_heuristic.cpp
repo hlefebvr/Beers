@@ -9,9 +9,9 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/padm/padm_heuristic.h>
+#include <beers/padm/padm_heuristic.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace padm_heuristic
   {
@@ -124,8 +124,8 @@ PadmHeuristic::resume(const Options& options)
 	// from here on only objective coefficients change between solves, so
 	// the primal simplex re-optimizes from the warm basis without a dual
 	// phase 1 (PADM_DUAL_RESOLVE=1 keeps the solver default instead;
-	// "=0"/"off" now disables, via hbs_env_on)
-	if (!::highs::bilevel::util::hbs_env_on("PADM_DUAL_RESOLVE", false))
+	// "=0"/"off" now disables, via beers_env_on)
+	if (!::beers::util::beers_env_on("PADM_DUAL_RESOLVE", false))
 	  {
 	    problem_.use_primal_simplex();
 	  }
@@ -748,18 +748,18 @@ PadmHeuristic::remaining_time(const Options& options)
 	// cap).  Clamping here is what turns the probe from a post-hoc
 	// verdict into a budget that actually bites.
 	//
-	// Under HBS_DETERMINISTIC the clamp is enforced in TICKS instead
+	// Under BEERS_DETERMINISTIC the clamp is enforced in TICKS instead
 	// (solve_tick_clamp -> PadmReformulation::arm_tick_clamp): converting
 	// probe ticks to seconds at the reference rate makes the truncation
 	// point a race against machine speed, and on xuLarge1000-1 that race
 	// alone flipped the whole B&B tree between 119 and 557 nodes
 	// depending on binary layout / machine load.
-	if (!highs::bilevel::core::det_effort()
+	if (!beers::core::det_effort()
 	    && options.probe_tick_limit() > 0.0 && iteration_ == Count(0))
 	  {
 	    const Real probe_left =
 	      (options.probe_tick_limit() - ticks_used())
-	      / highs::bilevel::core::det_ticks_per_sec();
+	      / beers::core::det_ticks_per_sec();
 	    secs = std::min(secs, std::max(Real(0), probe_left));
 	  }
 	return secs;
@@ -768,7 +768,7 @@ PadmHeuristic::remaining_time(const Options& options)
 double
 PadmHeuristic::solve_tick_clamp(const Options& options) const
       {
-	if (!highs::bilevel::core::det_effort()) return 0.0;
+	if (!beers::core::det_effort()) return 0.0;
 	double clamp = 0.0;
 	if (options.probe_tick_limit() > 0.0 && iteration_ == Count(0))
 	  clamp = std::max(1.0, options.probe_tick_limit() - ticks_used());
@@ -786,4 +786,4 @@ PadmHeuristic::solve_tick_clamp(const Options& options) const
       }
 
   } // namespace padm_heuristic
-} // namespace highs::bilevel
+} // namespace beers

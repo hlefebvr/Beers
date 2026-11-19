@@ -12,7 +12,7 @@
  * Highs.  Stage 1 contract: every neutral call is a direct forward to the
  * Highs method the call sites use today, with no extra arithmetic, so
  * migrating a site through this class is bitwise neutral.  The per-method
- * forwarding table is in highs/bilevel/docs/lp_solver_interface.md.
+ * forwarding table is in beers/docs/lp_solver_interface.md.
  *
  * Neutral -> native conversions done here: LpReturn <-> HighsStatus,
  * LpSense <-> ObjSense, LpBasisStatus <-> HighsBasisStatus (same
@@ -36,7 +36,7 @@
 #include <vector>
 
 #include "Highs.h"
-#include "lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpSolverInterface.h"
 #include "util/HVector.h"
 
 

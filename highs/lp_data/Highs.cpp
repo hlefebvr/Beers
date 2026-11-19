@@ -22,7 +22,7 @@
 #include "io/Filereader.h"
 #include "io/LoadOptions.h"
 #include "ipm/IpxWrapper.h"
-#include "bilevel/data/env_flag.hpp"
+#include "beers/data/env_flag.hpp"
 #include "lp_data/HighsCallbackStruct.h"
 #include "lp_data/HighsInfoDebug.h"
 #include "lp_data/HighsLpSolverObject.h"
@@ -1105,7 +1105,7 @@ HighsStatus Highs::run() {
   // log's one geometry and once rather than twice; a vanilla MIP gets the
   // stock sentence here.
   if (!model_.lp_.bilevel_.from_bilevel_driver() ||
-      highs::bilevel::util::hbs_verbose())
+      beers::util::beers_verbose())
     this->reportModelStats();
 
   // Apply any user objective and bound scaling
@@ -1119,7 +1119,7 @@ HighsStatus Highs::run() {
   // sub-table is skipped: the bilevel block already carries the four ranges
   // on two rows.
   if (!model_.lp_.bilevel_.from_bilevel_driver() ||
-      highs::bilevel::util::hbs_verbose())
+      beers::util::beers_verbose())
     assessExcessiveObjectiveBoundScaling(this->options_.log_options,
                                          this->model_, user_scale_data);
 

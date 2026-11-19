@@ -15,14 +15,14 @@
 
 #include <iostream>
 
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.h>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/instance_data.h>
 
 // ----------------------------------------------------------------------------
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -40,7 +40,7 @@ namespace highs::bilevel
 
       using IndexVector = std::vector<int>;
 
-      using InstanceData = highs::bilevel::util::InstanceData;
+      using InstanceData = beers::util::InstanceData;
       //@}
 
       /**
@@ -56,8 +56,8 @@ namespace highs::bilevel
       sizes_are_sane(const Highs& model,
 		     const InstanceData& data)
       {
-	return (data.num_primal_vars == ::highs::bilevel::util::hgs_num_vars(model))
-	  && (data.num_primal_constraints == ::highs::bilevel::util::hgs_num_constrs(model));
+	return (data.num_primal_vars == ::beers::util::hgs_num_vars(model))
+	  && (data.num_primal_constraints == ::beers::util::hgs_num_constrs(model));
       }
 
       /**
@@ -67,7 +67,7 @@ namespace highs::bilevel
       bool
       constraints_all_linear(const Highs& model)
       {
-	const bool is_qcp = ::highs::bilevel::util::hgs_is_qcp(model);
+	const bool is_qcp = ::beers::util::hgs_is_qcp(model);
 	if (is_qcp)
 	  {
 	    std::cout << "Model has quadratic constraints.\n";
@@ -87,7 +87,7 @@ namespace highs::bilevel
       {
 	for (Index constr_idx = 0; constr_idx < Index(ul_num_primal_constraints); ++constr_idx)
 	  {
-	    if (::highs::bilevel::util::hgs_constr_sense(model, constr_idx) == ::highs::bilevel::util::hgs_less_equal())
+	    if (::beers::util::hgs_constr_sense(model, constr_idx) == ::beers::util::hgs_less_equal())
 	      {
 		std::cout << "Upper level constraint has wrong sense: <" << std::endl;
 		return false;
@@ -97,7 +97,7 @@ namespace highs::bilevel
 	     constr_idx < Index(ul_num_primal_constraints + ll_num_primal_constraints);
 	     ++constr_idx)
 	  {
-	    if (::highs::bilevel::util::hgs_constr_sense(model, constr_idx) == ::highs::bilevel::util::hgs_greater_equal())
+	    if (::beers::util::hgs_constr_sense(model, constr_idx) == ::beers::util::hgs_greater_equal())
 	      {
 		std::cout << "Lower level constraint has wrong sense: >" << std::endl;
 		return false;
@@ -119,8 +119,8 @@ namespace highs::bilevel
 	     var_idx < Index(ul_num_primal_vars + ll_num_primal_vars);
 	     ++var_idx)
 	  {
-	    const char var_type = ::highs::bilevel::util::hgs_vtype(model, var_idx);
-	    if (var_type != ::highs::bilevel::util::hgs_continuous() ) // || var_type == ::highs::bilevel::util::hgs_binary())
+	    const char var_type = ::beers::util::hgs_vtype(model, var_idx);
+	    if (var_type != ::beers::util::hgs_continuous() ) // || var_type == ::beers::util::hgs_binary())
 	      {
 		std::cout << var_idx << " has type " << var_type << std::endl;
 		std::cout << "Lower level variables are not continuous.\n";
@@ -133,7 +133,7 @@ namespace highs::bilevel
     }; // struct ModelSanityChecker
 
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers
 #endif // UTIL_MODEL_SANITY_CHECKER_CCT
 
 // Local Variables:

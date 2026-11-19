@@ -70,7 +70,7 @@
  * within the margin-relative eps, or (range unbounded) the rate is zero up
  * to floating-point noise (kUnboundedZeroTol).  A rate failing all three is
  * honored at its true step v/te no matter how small te is; if that step
- * exceeds kMaxStep the whole cut for this pair is abandoned (HBS_CUT_DIAG's
+ * exceeds kMaxStep the whole cut for this pair is abandoned (BEERS_CUT_DIAG's
  * f_widerisk counter) rather than published with a coefficient that cannot
  * be justified.  The margin-scaled eps_s/eps_l floors alone are NOT such a
  * certificate, and the rule applies to EVERY rayed entity of EVERY build --
@@ -86,7 +86,7 @@
  * it anywhere in the tree.  It is the ONLY sink for a node candidate.
  */
 
-#include "mip/HighsComplementarityCuts.h"
+#include "beers/mip/HighsComplementarityCuts.h"
 
 #include <algorithm>
 #include <cassert>
@@ -100,12 +100,12 @@
 #include <vector>
 
 #include "Highs.h"
-#include "bilevel/data/env_flag.hpp"
+#include "beers/data/env_flag.hpp"
 #include "lp_data/HConst.h"
 #include "lp_data/HighsLp.h"
 #include "mip/HighsCutGeneration.h"
 #include "mip/HighsCutPool.h"
-#include "mip/HighsCutSafety.h"
+#include "beers/mip/HighsCutSafety.h"
 #include "util/HighsCDouble.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
@@ -202,9 +202,9 @@ static constexpr HighsInt kGlobalizeMinAttempts = 50;
 // (measurements + the lambda-bound false-suspect story:
 // docs/intersection_cuts.md)
 
-// Diagnostics (HBS_CUT_DIAG=1): exit-time summary of where the cut depth goes.
+// Diagnostics (BEERS_CUT_DIAG=1): exit-time summary of where the cut depth goes.
 struct CutDiag {
-  const bool enabled = std::getenv("HBS_CUT_DIAG") != nullptr;
+  const bool enabled = std::getenv("BEERS_CUT_DIAG") != nullptr;
   // apex-shift composition
   long shift_cols = 0, shift_rows = 0;
   double shift_col_abs = 0.0, shift_row_abs = 0.0;
@@ -264,13 +264,13 @@ struct CutDiag {
 };
 static CutDiag cdiag;
 
-// TEMPORARY INSTRUMENTATION (HBS_CANDSTAT=1): node-cut candidate accounting.
+// TEMPORARY INSTRUMENTATION (BEERS_CANDSTAT=1): node-cut candidate accounting.
 // Counts, per non-root separation call in the MAIN solve only (sub-MIPs are
 // excluded), how many violated pairs existed, how many candidates were
 // actually built, how many the greedy selection accepted, and why the rest
 // were dropped.
 struct CandStat {
-  const bool enabled = std::getenv("HBS_CANDSTAT") != nullptr;
+  const bool enabled = std::getenv("BEERS_CANDSTAT") != nullptr;
   std::atomic<long> calls{0}, viol{0}, cand_limit{0}, built{0}, accepted{0},
       rej_par{0}, hit_limit{0}, viol_gt_limit{0}, sub_calls{0}, sub_built{0},
       sub_accepted{0};
@@ -296,7 +296,7 @@ static CandStat cstat;
 // ---------------------------------------------------------------------------
 // Node-cut per-depth accounting.
 //
-// HBS_DEPTHSTAT=1 prints, per log2 depth bucket, how many node separation
+// BEERS_DEPTHSTAT=1 prints, per log2 depth bucket, how many node separation
 // calls happened and how many cuts they accepted.
 // ---------------------------------------------------------------------------
 static int cutDepthBucket(HighsInt d) {
@@ -309,7 +309,7 @@ static const char* const kCutDepthName[13] = {
     "0",      "1",       "2-3",     "4-7",    "8-15", "16-31", "32-63",
     "64-127", "128-255", "256-511", "512-1k", "1k-2k", "2k+"};
 struct CutDepthStat {
-  const bool enabled = std::getenv("HBS_DEPTHSTAT") != nullptr;
+  const bool enabled = std::getenv("BEERS_DEPTHSTAT") != nullptr;
   std::atomic<long> calls[13];
   std::atomic<long> cuts[13];
   CutDepthStat() {
@@ -370,7 +370,7 @@ static constexpr double kNodeCutMinScoreFactor = 0.5;
 // it while still filtering the deep churn.
 static constexpr HighsInt kNodeCutMinScoreDepth = 8;
 struct FloorStat {
-  const bool enabled = std::getenv("HBS_FLOORSTAT") != nullptr;
+  const bool enabled = std::getenv("BEERS_FLOORSTAT") != nullptr;
   std::atomic<long> rounds{0}, cand{0}, passed{0}, tightened{0};
   ~FloorStat() {
     if (!enabled) return;
@@ -385,7 +385,7 @@ struct FloorStat {
 };
 static FloorStat fstat;
 
-// Exit-time one-liner under HIGHS_COMPL_GLOBAL_STATS=1: outcome counts of
+// Exit-time one-liner under BEERS_COMPL_GLOBAL_STATS=1: outcome counts of
 // node-cut globalization attempts.  Atomic: the increments run
 // unconditionally (only the print is env-gated) and separation runs in
 // parallel MIP workers.
@@ -403,7 +403,7 @@ struct GlobalizeStats {
       bpc_not_viol{0},                    // finite both sides, but not cut off
       bpc_throttled{0},                   // same bound level as last emission
       bpc_dynamism{0};                    // rejected by the dynamism screen
-  const bool enabled = std::getenv("HIGHS_COMPL_GLOBAL_STATS") != nullptr;
+  const bool enabled = std::getenv("BEERS_COMPL_GLOBAL_STATS") != nullptr;
   ~GlobalizeStats() {
     if (enabled && (attempts.load() || bpc.load() || bpc_seen.load()))
       std::fprintf(stderr,
@@ -422,7 +422,7 @@ struct GlobalizeStats {
 };
 static GlobalizeStats gstats;
 
-// Debug: when HIGHS_COMPL_CUT_CHECK_SOL names a file with one column value
+// Debug: when BEERS_COMPL_CUT_CHECK_SOL names a file with one column value
 // per line (a known complementarity-feasible solution in the LP's column
 // space, so only usable with presolve off), every generated cut is evaluated
 // at that point and violations are reported.  Diagnostic only.
@@ -431,7 +431,7 @@ static std::atomic<long> debugCheckCount{0};
 static const std::vector<double>& debugCheckSolution() {
   static std::vector<double> sol = [] {
     std::vector<double> s;
-    if (const char* p = std::getenv("HIGHS_COMPL_CUT_CHECK_SOL")) {
+    if (const char* p = std::getenv("BEERS_COMPL_CUT_CHECK_SOL")) {
       std::ifstream in(p);
       double v;
       while (in >> v) s.push_back(v);
@@ -439,7 +439,7 @@ static const std::vector<double>& debugCheckSolution() {
                    s.size(), p);
       // Final tally so a validity test can assert it actually checked
       // something -- a run where no separator fired must not read as a
-      // pass (see check/bilevel/TestCutValidity.cpp).
+      // pass (see beers/check/TestCutValidity.cpp).
       if (!s.empty())
         std::atexit([] {
           std::fprintf(stderr, "[compl-cut-check] total cuts checked: %ld\n",
@@ -843,7 +843,7 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
       }
 
       // Same reference-point validity check the intersection cuts get
-      // (HIGHS_COMPL_CUT_CHECK_SOL): BPC cuts are pooled globally, so an
+      // (BEERS_COMPL_CUT_CHECK_SOL): BPC cuts are pooled globally, so an
       // invalid one is a model-corrupting bug worth reporting directly.
       {
 #ifdef HIGHS_DEBUGSOL
@@ -1474,7 +1474,7 @@ bool debugNodeContainsReference(const HighsMipSolver& mip,
     // hold at it.  A violated cut row here is a validity bug no matter which
     // separator produced it, so report it (once per row, per node).
     static const bool dbg_lpscan =
-        highs::bilevel::util::hbs_env_on("HBS_DBGSOL_LPSCAN", false);
+        beers::util::beers_env_on("BEERS_DBGSOL_LPSCAN", false);
     if (dbg_node_contains && dbg_lpscan) {
       std::vector<double> ract(numRow, 0.0);
       for (HighsInt j = 0; j < numCol; ++j) {
@@ -1501,14 +1501,14 @@ bool debugNodeContainsReference(const HighsMipSolver& mip,
 }  // namespace
 #endif
 
-// One-shot analytics (HIGHS_COMPL_ANALYTICS=1): how many pair sides carry
+// One-shot analytics (BEERS_COMPL_ANALYTICS=1): how many pair sides carry
 // finite upper bounds -- i.e. how much tilt-strengthening potential exists
 // on the λ side and the s side -- and how large the λ bounds are.  Bounds
 // are read from the LP at the first separation call (root bounds unless
 // node cuts fire first).
 void HighsComplementarityCuts::reportComplAnalytics(const SepCtx& ctx) const {
   static bool analytics_done = false;
-  if (analytics_done || !std::getenv("HIGHS_COMPL_ANALYTICS")) return;
+  if (analytics_done || !std::getenv("BEERS_COMPL_ANALYTICS")) return;
   analytics_done = true;
   const auto& pairs = ctx.mip.model_->bilevel_.pairs;
   const auto& row_pairs = ctx.mip.model_->bilevel_.row_pairs;
@@ -2100,7 +2100,7 @@ void HighsComplementarityCuts::buildCutCandidates(
       // Latched once: the per-built-cut getenv would rescan the environment
       // on every winning cut.
       static const bool cutrow_diag = [] {
-        const char* p = std::getenv("HBS_CUT_DIAG");
+        const char* p = std::getenv("BEERS_CUT_DIAG");
         return p && p[0] == '2';
       }();
       if (cutrow_diag)
@@ -2199,12 +2199,12 @@ void HighsComplementarityCuts::separateLpSolution(
   static std::mutex diag_mu;
   std::unique_lock<std::mutex> diag_lock;
   static const bool analytics_on =
-      std::getenv("HIGHS_COMPL_ANALYTICS") != nullptr;
+      std::getenv("BEERS_COMPL_ANALYTICS") != nullptr;
   if (cdiag.enabled || gstats.enabled || analytics_on)
     diag_lock = std::unique_lock<std::mutex>(diag_mu);
 
   // Respect the enable/disable flag and frequency setting.
-  if (!highs::bilevel::core::compl_cuts_enabled(*mip.options_mip_)) return;
+  if (!beers::core::compl_cuts_enabled(*mip.options_mip_)) return;
 
   // Root-vs-node via the explicit root-eval window, NOT num_nodes == 0:
   // num_nodes is only flushed after a plunge completes, so it reads 0 for
@@ -2216,10 +2216,10 @@ void HighsComplementarityCuts::separateLpSolution(
   // applied to the SD projected-cut separator before it was deleted.)
   const bool atRoot = mip.mipdata_->root_eval_active_;
   if (atRoot &&
-      !highs::bilevel::core::compl_root_cuts_lane(*mip.options_mip_))
+      !beers::core::compl_root_cuts_lane(*mip.options_mip_))
     return;
   if (!atRoot &&
-      !highs::bilevel::core::compl_node_cuts_lane(*mip.options_mip_))
+      !beers::core::compl_node_cuts_lane(*mip.options_mip_))
     return;
   // Cut-usefulness kill-switch (node cuts only): if the detector found these cuts
   // are bound-neutral churn on this instance (general* family), stop generating
@@ -2288,7 +2288,7 @@ void HighsComplementarityCuts::separateLpSolution(
   ctx.dbg_node_contains = dbg_node_contains;
 #endif
 
-  // One-shot HIGHS_COMPL_ANALYTICS report (see reportComplAnalytics).
+  // One-shot BEERS_COMPL_ANALYTICS report (see reportComplAnalytics).
   reportComplAnalytics(ctx);
 
   // Evaluate phase: the violated-pair list every later phase works from.
@@ -2352,7 +2352,7 @@ void HighsComplementarityCuts::separateLpSolution(
   // DEFAULT was certified with (boundstall2-rootcap30-300).
   constexpr HighsInt kRootCutLimit = 30;
   const HighsInt effective_limit =
-      (atRoot && highs::bilevel::core::compl_root_cuts_lane(*mip.options_mip_))
+      (atRoot && beers::core::compl_root_cuts_lane(*mip.options_mip_))
           ? kRootCutLimit
           : cut_limit;
   const HighsInt candidate_limit =

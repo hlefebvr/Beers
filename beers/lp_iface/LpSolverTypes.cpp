@@ -8,7 +8,7 @@
 /**@file lp_iface/LpSolverTypes.cpp
  * @brief Value-type helpers of the solver-neutral LP interface.
  */
-#include "lp_iface/LpSolverTypes.h"
+#include "beers/lp_iface/LpSolverTypes.h"
 
 bool lpBoundsValid(double lower, double upper) {
   return lower < kLpInfiniteBound && upper > -kLpInfiniteBound;

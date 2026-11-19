@@ -16,17 +16,17 @@
 #include <iostream>
 #include <cmath> // std::fabs
 
-#include <bilevel/data/default_exception.hpp>
-#include <bilevel/data/solver_parameters.hpp>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.h>
+#include <beers/data/default_exception.hpp>
+#include <beers/data/solver_parameters.hpp>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/instance_data.h>
 
 // ----------------------------------------------------------------------------
 // class definitions
 // ----------------------------------------------------------------------------
 
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -49,7 +49,7 @@ namespace highs::bilevel
       using IndexVector = std::vector<int>;
       using CharVector  = std::vector<char>;
 
-      using InstanceData = highs::bilevel::util::InstanceData;
+      using InstanceData = beers::util::InstanceData;
       //@}
 
       /**
@@ -100,7 +100,7 @@ namespace highs::bilevel
     }; // struct SolutionHandler
 
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers
 
 #endif // UTIL_SOLUTION_HANDLER_H
 

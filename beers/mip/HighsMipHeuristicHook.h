@@ -54,7 +54,7 @@ enum class HighsMipHeuristicCallPoint {
   // End of root processing, on the cut-strengthened root point
   // (rootlpsol, plus the alternate seed).  The legacy origin-4 timing.
   kRootDone,
-  // Node LP point, every HIGHS_USERSOL_NODE_FREQ-th evaluated open node
+  // Node LP point, every BEERS_USERSOL_NODE_FREQ-th evaluated open node
   // (the legacy Dive-origin timing).
   kNode,
 };

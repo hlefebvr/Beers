@@ -127,7 +127,7 @@ Replay, five alternating ON/OFF pairs of one capture each, medians
 | drayage-25-23 restore (78) | 12.546 / 12.560 (-0.1%) | 0.0774 / 0.0820 (-5.7%) | 44.6M / 52.2M |
 
 xuLarge1000's five ON warm times (0.195–0.207 s) do not overlap the OFF
-times (0.294–0.301 s). Native solves with `HBS_NODE_PROFILE=1`, alternating
+times (0.294–0.301 s). Native solves with `BEERS_NODE_PROFILE=1`, alternating
 pairs, median node-LP time: xuLarge1000-1 0.529 s vs 0.759 s (3 pairs, -30%;
 wall 10.03 vs 11.48 s); drayage-25-23 16.45 vs 16.21 s (3 pairs, within the
 observed spread); OR30x250 0.318 vs 0.311 s (8 pairs, +2.2%, spreads

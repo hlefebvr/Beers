@@ -7,7 +7,7 @@
 ///         KKT model) -- a claim no test exercised before this one.  The
 ///         test constructs a set of provably bilevel-feasible points and
 ///         asserts that a full solver run, with the per-cut checker
-///         (HIGHS_COMPL_CUT_CHECK_SOL) armed on each point, generates at
+///         (BEERS_COMPL_CUT_CHECK_SOL) armed on each point, generates at
 ///         least one cut and never reports a violation.
 ///
 ///         Point construction, per sampled leader assignment:
@@ -38,8 +38,8 @@
 ///            cut defect.  (Found while mutation-testing this very test: a
 ///            corrupted cut reshapes the domain and thereby suppresses its
 ///            own violation report at suboptimal points.)
-///          - the OPTIMUM (from a clean first run, HBS_WRITE_SOL), anchored
-///            against check/bilevel/reference_optima.txt: a corruption that
+///          - the OPTIMUM (from a clean first run, BEERS_WRITE_SOL), anchored
+///            against beers/check/reference_optima.txt: a corruption that
 ///            moves the optimum fails the anchor comparison outright (a
 ///            +1e3 rhs mutation drove the solve to -245.5 and was caught
 ///            exactly there), and a VIOLATED report at the optimum fails
@@ -61,24 +61,24 @@
 #include <string>
 #include <vector>
 
-#include <bilevel/core/kkt_reformulation.h>
-#include <bilevel/data/file_handling.hpp>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/model_builder.h>
+#include <beers/core/kkt_reformulation.h>
+#include <beers/data/file_handling.hpp>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_builder.h>
 
 #include "TestUtil.hpp"
 
 namespace
 {
-  using hbs_test::check;
-  using hbs_test::failures;
-  using hbs_test::run_capture;
+  using beers_test::check;
+  using beers_test::failures;
+  using beers_test::run_capture;
 
 
-  using Problem      = highs::bilevel::core::KktReformulation;
-  using InstanceData = highs::bilevel::util::InstanceData;
-  using ModelBuilder = highs::bilevel::util::ModelBuilder;
-  namespace hgs      = highs::bilevel::util;
+  using Problem      = beers::core::KktReformulation;
+  using InstanceData = beers::util::InstanceData;
+  using ModelBuilder = beers::util::ModelBuilder;
+  namespace hgs      = beers::util;
 
   constexpr double kTol = 1e-6;
 
@@ -171,7 +171,7 @@ main(int argc, char** argv)
   if (argc < 4)
     {
       std::fprintf(stderr,
-                   "usage: %s <instance-stem> <highs-bilevel-bin> "
+                   "usage: %s <instance-stem> <beers> "
                    "<reference_optima.txt>\n",
                    argv[0]);
       return 2;
@@ -201,7 +201,7 @@ main(int argc, char** argv)
   check(std::isfinite(ref_opt),
         "instance has a reference optimum in reference_optima.txt");
 
-  using FileHandling = highs::bilevel::util::FileHandling;
+  using FileHandling = beers::util::FileHandling;
   const std::string mps = FileHandling::get_mps_filename(stem);
   const std::string aux = FileHandling::get_aux_filename(stem);
 
@@ -238,9 +238,9 @@ main(int argc, char** argv)
   {
     const std::string opt_file = "cutcheck_opt.txt";
     const std::string out0 = run_capture(
-        "HBS_WRITE_SOL='" + opt_file + "' '" + bnb_bin + "' -i '" + stem +
+        "BEERS_WRITE_SOL='" + opt_file + "' '" + bnb_bin + "' -i '" + stem +
         "' -r lp-lp -t 60 -p off 2>&1");
-    check(hbs_test::report_says(out0, "Status", "Optimal"),
+    check(beers_test::report_says(out0, "Status", "Optimal"),
           "clean run reaches Optimal (optimum-reference lane)");
     {
       const std::string tag = "Primal bound";
@@ -253,12 +253,12 @@ main(int argc, char** argv)
                 std::to_string(pb) + " vs " + std::to_string(ref_opt) + ")");
     }
     std::ifstream in(opt_file);
-    check(in.good(), "HBS_WRITE_SOL produced the solution dump");
+    check(in.good(), "BEERS_WRITE_SOL produced the solution dump");
     for (const std::string cmode :
          {std::string("root"), std::string("both")})
       {
         const std::string out = run_capture(
-            "HIGHS_COMPL_CUT_CHECK_SOL='" + opt_file + "' '" + bnb_bin +
+            "BEERS_COMPL_CUT_CHECK_SOL='" + opt_file + "' '" + bnb_bin +
             "' -i '" + stem + "' -r lp-lp -t 60 -p off -C " + cmode +
             " 2>&1");
         size_t nviol = 0, nexcl = 0, pos = 0;
@@ -403,7 +403,7 @@ main(int argc, char** argv)
       for (const std::string cmode : {std::string("root"), std::string("both")})
         {
           const std::string out = run_capture(
-              "HIGHS_COMPL_CUT_CHECK_SOL='" + ref_file + "' '" + bnb_bin +
+              "BEERS_COMPL_CUT_CHECK_SOL='" + ref_file + "' '" + bnb_bin +
               "' -i '" + stem + "' -r lp-lp -t 60 -p off -C " + cmode +
               " 2>&1");
           // Any VIOLATED line is a soundness failure.
@@ -440,7 +440,7 @@ main(int argc, char** argv)
     {
       // DELIBERATE: the cutcheck_point_*.txt / cutcheck_opt.txt reference
       // files are kept on failure -- they are exactly what reproducing a
-      // reported violation needs (feed one to HIGHS_COMPL_CUT_CHECK_SOL by
+      // reported violation needs (feed one to BEERS_COMPL_CUT_CHECK_SOL by
       // hand).  They are removed on the success path only.
       std::fprintf(stderr, "%d failure(s)\n", failures);
       return 1;

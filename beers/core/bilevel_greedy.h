@@ -23,8 +23,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_BILEVEL_GREEDY_H
-#define HIGHS_BILEVEL_BILEVEL_GREEDY_H 1
+#ifndef BEERS_BILEVEL_GREEDY_H
+#define BEERS_BILEVEL_GREEDY_H 1
 
 #include <algorithm>
 #include <chrono>
@@ -38,15 +38,15 @@
 
 #include <Highs.h>
 
-#include <bilevel/data/env_flag.hpp>
-#include <bilevel/data/mip_solver_exit_codes.hpp>
-#include <bilevel/data/solver_parameters.hpp>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/ll_row_view.hpp>
+#include <beers/data/env_flag.hpp>
+#include <beers/data/mip_solver_exit_codes.hpp>
+#include <beers/data/solver_parameters.hpp>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/ll_row_view.hpp>
 
-#include "lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpSolverInterface.h"
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -83,7 +83,7 @@ namespace highs::bilevel
         // sign of its coefficient decides which side it can serve.
         //
         BilevelGreedy(const Highs& src,
-                       const highs::bilevel::util::InstanceData& data,
+                       const beers::util::InstanceData& data,
                        const std::vector<DomShift>& dom_shift
                          = std::vector<DomShift>());
 
@@ -361,7 +361,7 @@ namespace highs::bilevel
           std::vector<std::pair<Index, Real>> terms;   // global col, coeff
         };
 
-        const highs::bilevel::util::InstanceData& data_;
+        const beers::util::InstanceData& data_;
         bool ok_ = false;
         std::vector<bool>  is_integer_;         // per UL column (declared)
         std::vector<Real>  lb_, ub_;           // UL column bounds
@@ -391,7 +391,7 @@ namespace highs::bilevel
                                    LpToggle presolve = LpToggle::kDefault,
                                    Real effort_cap = std::numeric_limits<Real>::infinity()) const;
   public:
-        /// Per-run solve census (reset by run(); the HBS_PADM_DEBUG
+        /// Per-run solve census (reset by run(); the BEERS_PADM_DEBUG
         /// `[greedy-budget]` line of greedy_compute_root): solves, simplex
         /// iterations, LP work (ticks),
         /// wall, and how many solves stopped on the work limit, per model
@@ -463,6 +463,6 @@ namespace highs::bilevel
 
     } // namespace greedy
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers
 
-#endif // HIGHS_BILEVEL_BILEVEL_GREEDY_H
+#endif // BEERS_BILEVEL_GREEDY_H

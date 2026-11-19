@@ -1,4 +1,4 @@
-// The feature controls as HiGHS options (bilevel/core/feature_controls.h):
+// The feature controls as HiGHS options (beers/core/feature_controls.h):
 //
 //   options  every control is an option record bound to its own object's
 //            field: setOptionValue reaches the field, a copy (the form the
@@ -20,9 +20,9 @@
 #include <string>
 
 #include "Highs.h"
-#include "bilevel/core/feature_controls.h"
+#include "beers/core/feature_controls.h"
 
-namespace core = highs::bilevel::core;
+namespace core = beers::core;
 
 static void check(bool ok, const std::string& message) {
   if (!ok) throw std::runtime_error(message);

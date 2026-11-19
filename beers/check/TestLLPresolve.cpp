@@ -35,7 +35,7 @@
 ///
 ///         --- --emptyd arm: C1.e, LL rows with no follower variable ---
 ///
-///         Loads synth_emptyd (derivation in check/bilevel/CMakeLists.txt),
+///         Loads synth_emptyd (derivation in beers/check/CMakeLists.txt),
 ///         builds the KKT dual block exactly as KktReformulation::build_model
 ///         does (facts table, then the block created from it), and asserts
 ///         that apply_dual_side commits lambda_p := [0, 0]
@@ -58,30 +58,30 @@
 #include <string>
 #include <vector>
 
-#include <bilevel/core/ll_presolve.h>
-#include <bilevel/core/ul_presolve.h>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.h>
-#include <bilevel/data/instance_loader.h>
-#include <bilevel/data/ll_row_view.hpp>
-#include <bilevel/data/model_builder.h>
+#include <beers/core/ll_presolve.h>
+#include <beers/core/ul_presolve.h>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/instance_data.h>
+#include <beers/data/instance_loader.h>
+#include <beers/data/ll_row_view.hpp>
+#include <beers/data/model_builder.h>
 
 #include "TestUtil.hpp"
 
 namespace
 {
-  using hbs_test::check;
-  using hbs_test::failures;
-  // Deliberately NOT hbs_test::near -- exact-arithmetic expectations here
+  using beers_test::check;
+  using beers_test::failures;
+  // Deliberately NOT beers_test::near -- exact-arithmetic expectations here
   // (1e-12, no tolerance parameter): these are unit checks on presolve
   // decisions, not solver outputs.
   bool near(double a, double b) { return std::fabs(a - b) <= 1e-12; }
 
-  using InstanceLoader = highs::bilevel::util::InstanceLoader;
-  using InstanceData   = highs::bilevel::util::InstanceData;
-  using LLPresolve     = highs::bilevel::core::LLPresolve;
-  using ModelBuilder   = highs::bilevel::util::ModelBuilder;
-  namespace hgs = highs::bilevel::util;
+  using InstanceLoader = beers::util::InstanceLoader;
+  using InstanceData   = beers::util::InstanceData;
+  using LLPresolve     = beers::core::LLPresolve;
+  using ModelBuilder   = beers::util::ModelBuilder;
+  namespace hgs = beers::util;
 }
 
 // ---------------------------------------------------------------------------
@@ -105,8 +105,8 @@ run_empty_d_checks(const std::string& stem)
   // Ground truth straight from the shared row view -- the same source the
   // rule reads, but recomputed here so the test pins the OUTCOME and not
   // merely the fact that a flag vector was copied.
-  const highs::bilevel::util::LLRowView view =
-    highs::bilevel::util::build_ll_row_view(data);
+  const beers::util::LLRowView view =
+    beers::util::build_ll_row_view(data);
   int n_empty_d = 0;
   for (int r = 0; r < data.ll_num_primal_constraints; ++r)
     if (view.D[r].empty()) ++n_empty_d;
@@ -125,8 +125,8 @@ run_empty_d_checks(const std::string& stem)
   // The pre-commit state is what makes the equality case a trap: record it
   // before apply_dual_side runs, so the assertion below is about a column
   // that really was free.
-  highs::bilevel::util::DualColumnFacts facts =
-    highs::bilevel::util::DualColumnFacts::sign_constraints(data);
+  beers::util::DualColumnFacts facts =
+    beers::util::DualColumnFacts::sign_constraints(data);
   std::vector<double> lb_before(facts.lb.begin(),
                                 facts.lb.begin() + data.ll_num_primal_constraints);
 
@@ -182,7 +182,7 @@ run_empty_d_checks(const std::string& stem)
 
   // The gate, on the same instance: with C1.e off nothing is detected and
   // nothing is committed.
-  highs::bilevel::core::LLPresolveOptions empty_d_off;
+  beers::core::LLPresolveOptions empty_d_off;
   empty_d_off.features.bilevel_ll_empty_d_rows = false;
   // A FRESH loader: get_instance_data() re-parses into the loader's own
   // accumulating result_, so calling it twice on one loader would not hand
@@ -245,12 +245,12 @@ run_sign_checks(const std::string& stem)
 
 namespace
 {
-  using InstanceLoaderT = highs::bilevel::util::InstanceLoader;
-  using InstanceDataT   = highs::bilevel::util::InstanceData;
-  using LLPresolveT     = highs::bilevel::core::LLPresolve;
-  using ULPresolveT     = highs::bilevel::core::ULPresolve;
-  using ModelBuilderT   = highs::bilevel::util::ModelBuilder;
-  namespace hgs         = highs::bilevel::util;
+  using InstanceLoaderT = beers::util::InstanceLoader;
+  using InstanceDataT   = beers::util::InstanceData;
+  using LLPresolveT     = beers::core::LLPresolve;
+  using ULPresolveT     = beers::core::ULPresolve;
+  using ModelBuilderT   = beers::util::ModelBuilder;
+  namespace hgs         = beers::util;
 
   const double kInf = 1e30;  // compare against hgs_infinity() magnitudes
 
@@ -262,8 +262,8 @@ namespace
   int build_kkt(Highs& model, InstanceDataT& data, LLPresolveT& pre,
                 bool run_apply_dominated)
   {
-    highs::bilevel::util::DualColumnFacts facts =
-      highs::bilevel::util::DualColumnFacts::sign_constraints(data);
+    beers::util::DualColumnFacts facts =
+      beers::util::DualColumnFacts::sign_constraints(data);
     pre.apply_dual_side(facts, data);
     if (run_apply_dominated)
       pre.apply_dominated(facts, data);
@@ -410,7 +410,7 @@ namespace
   //     [l_R1 l_R2 mu_lb(YB) mu_ub(YB)] = fd+0..3.
   int run_c3(const std::string& stem)
   {
-    highs::bilevel::core::LLPresolveOptions elastic_off;
+    beers::core::LLPresolveOptions elastic_off;
     elastic_off.features.bilevel_ll_elastic_chain = false;
     InstanceLoaderT loader(stem + ".mps", stem + ".aux");
     InstanceDataT data = loader.get_instance_data();
@@ -444,7 +444,7 @@ namespace
   // Layout: XP=0, XC=1 (leaders, [0,5]); Y1=2 (follower).  UL row U1:
   // XP + XC <= 1 -> leader FBBT tightens BOTH ubs 5 -> 1.  The front end
   // fixes nothing else: XP's dominated-column fixing is HPresolve's
-  // (bilevel_presolve_compl_dual_fixing, ctest hbs_synth_ulfix_dualfix).
+  // (bilevel_presolve_compl_dual_fixing, ctest beers_synth_ulfix_dualfix).
   int run_ulpre(const std::string& stem)
   {
     InstanceLoaderT loader(stem + ".mps", stem + ".aux");
@@ -529,7 +529,7 @@ namespace
 
     // Gate, same instance: with C1.b/FBBT off nothing is released and the
     // mu_ub column is left free.
-    highs::bilevel::core::LLPresolveOptions dead_rows_off;
+    beers::core::LLPresolveOptions dead_rows_off;
     dead_rows_off.features.bilevel_ll_dead_rows = false;
     InstanceLoaderT loader_off(stem + ".mps", stem + ".aux");
     InstanceDataT data_off = loader_off.get_instance_data();
@@ -613,7 +613,7 @@ namespace
 
     // Gate, same instance: with the elastic chain off RF1 is not flipped and
     // no pin is recorded.
-    highs::bilevel::core::LLPresolveOptions elastic_off;
+    beers::core::LLPresolveOptions elastic_off;
     elastic_off.features.bilevel_ll_elastic_chain = false;
     InstanceLoaderT loader_off(stem + ".mps", stem + ".aux");
     InstanceDataT data_off = loader_off.get_instance_data();
@@ -689,8 +689,8 @@ namespace
     // state is the sign-constraint block built without any facts.
     InstanceDataT data_c = InstanceLoaderT(stem + ".mps",
                                            stem + ".aux").get_instance_data();
-    highs::bilevel::util::DualColumnFacts facts_c =
-      highs::bilevel::util::DualColumnFacts::sign_constraints(data_c);
+    beers::util::DualColumnFacts facts_c =
+      beers::util::DualColumnFacts::sign_constraints(data_c);
     pre_g.apply_dual_side(facts_c, data_c);   // !enabled_ -> no-op
     Highs model_c;
     hgs::hgs_init(model_c);

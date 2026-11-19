@@ -20,7 +20,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
 
   namespace util
@@ -81,7 +81,7 @@ namespace highs::bilevel
 
   } // namespace util
 
-} // namespace highs::bilevel
+} // namespace beers
 
 #endif // FILE_HANDLING_CCT
 

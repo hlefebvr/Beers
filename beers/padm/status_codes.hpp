@@ -13,7 +13,7 @@
 // class definitions
 // ------------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
   namespace padm_heuristic
   {
@@ -32,7 +32,7 @@ namespace highs::bilevel
       INPROGRESS
     }; // Exit_Code
   } // namespace padm_heuristic
-} // namespace highs::bilevel
+} // namespace beers
 
 #endif // HEURISTICS_EXIT_CODES_CCT
 

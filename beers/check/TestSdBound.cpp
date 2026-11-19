@@ -35,28 +35,28 @@
 #include <string>
 #include <vector>
 
-#include <bilevel/core/strategy_cuts.h>
-#include <bilevel/data/file_handling.hpp>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.h>
-#include <bilevel/data/instance_loader.h>
-#include <bilevel/data/model_builder.h>
+#include <beers/core/strategy_cuts.h>
+#include <beers/data/file_handling.hpp>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/instance_data.h>
+#include <beers/data/instance_loader.h>
+#include <beers/data/model_builder.h>
 
 #include "TestUtil.hpp"
 
 namespace
 {
-  using hbs_test::check;
-  using hbs_test::failures;
-  using hbs_test::near;
+  using beers_test::check;
+  using beers_test::failures;
+  using beers_test::near;
 
 
   using Real         = double;
   using Index        = int;
-  using InstanceData = highs::bilevel::util::InstanceData;
-  using ModelBuilder  = highs::bilevel::util::ModelBuilder;
-  using Consensus     = highs::bilevel::core::gated_network::Consensus;
-  namespace hgs = highs::bilevel::util;
+  using InstanceData = beers::util::InstanceData;
+  using ModelBuilder  = beers::util::ModelBuilder;
+  using Consensus     = beers::core::gated_network::Consensus;
+  namespace hgs = beers::util;
 
   // Follower primal LP value with the leader columns in y_col_of fixed to
   // the given 0/1 assignment (in the SAME order as y_col_of's iteration).
@@ -89,7 +89,7 @@ namespace
         hgs::hgs_ub(m, leader_cols[k], assignment[k]);
       }
     hgs::hgs_optimize(m);
-    if (std::getenv("HBS_SDTEST_DEBUG"))
+    if (std::getenv("BEERS_SDTEST_DEBUG"))
       std::fprintf(stderr, "[sdtest-debug] primal status=%d obj=%.10f\n",
                    (int) hgs::hgs_status(m), hgs::hgs_obj_val(m));
     return hgs::hgs_obj_val(m);
@@ -146,7 +146,7 @@ namespace
 
     hgs::hgs_obj_coeffs(m, obj);
     hgs::hgs_optimize(m);
-    if (std::getenv("HBS_SDTEST_DEBUG"))
+    if (std::getenv("BEERS_SDTEST_DEBUG"))
       std::fprintf(stderr, "[sdtest-debug] dual(applyM=%d) status=%d obj=%.10f\n",
                    (int) apply_M, (int) hgs::hgs_status(m), hgs::hgs_obj_val(m));
     return hgs::hgs_obj_val(m);
@@ -168,19 +168,19 @@ main(int argc, char** argv)
   Consensus S;
   try
     {
-      using FileHandling = highs::bilevel::util::FileHandling;
+      using FileHandling = beers::util::FileHandling;
       const std::string mps = FileHandling::get_mps_filename(stem);
       const std::string aux = FileHandling::get_aux_filename(stem);
-      highs::bilevel::util::InstanceLoader loader(mps, aux);
+      beers::util::InstanceLoader loader(mps, aux);
       data = loader.get_instance_data();
 
       Highs hpr;
       hgs::hgs_init(hpr);
       hgs::hgs_param(hpr, hgs::SolverIntParam::OUTPUT_FLAG, 0, false);
       ModelBuilder::hpr(hpr, data);
-      S = highs::bilevel::core::gated_network::detect(hpr, data);
+      S = beers::core::gated_network::detect(hpr, data);
     }
-  catch (const highs::bilevel::util::DefaultException& e)
+  catch (const beers::util::DefaultException& e)
     {
       std::fprintf(stderr, "EXCEPTION IN %s: %s\n", e.where().c_str(), e.message().c_str());
       return 2;
@@ -188,18 +188,18 @@ main(int argc, char** argv)
   check(S.ok, "instance matches the strict inter-fire structural fingerprint");
   if (!S.ok) return failures ? 1 : 0;
 
-  std::vector<double> M = highs::bilevel::core::gated_network::reachability_bounds(S);
-  // TIGHTNESS PROBE (HBS_SDTEST_MCAP=<int>): clamp every M_v to a uniform
+  std::vector<double> M = beers::core::gated_network::reachability_bounds(S);
+  // TIGHTNESS PROBE (BEERS_SDTEST_MCAP=<int>): clamp every M_v to a uniform
   // cap and re-run the validity samples; binary-searching the smallest cap
   // that still passes measures how loose M_v = |R(v)| really is.
   // (headroom rationale: docs/sd_capacity_bound.md)
-  if (const char* mc = std::getenv("HBS_SDTEST_MCAP"))
+  if (const char* mc = std::getenv("BEERS_SDTEST_MCAP"))
     {
       const int cap = std::atoi(mc);
       for (double& m : M) m = std::min(m, (double) cap);
       std::printf("[mcap] all M_v clamped to <= %d\n", cap);
     }
-  const Real Phi = highs::bilevel::core::gated_network::find_leader_budget_row(data, S);
+  const Real Phi = beers::core::gated_network::find_leader_budget_row(data, S);
   check(Phi >= 0, "leader budget row (sum y <= Phi) located");
   if (Phi < 0) return failures ? 1 : 0;
 
@@ -209,11 +209,11 @@ main(int argc, char** argv)
         std::find(leader_cols.begin(), leader_cols.end(), S.node_y[v]) == leader_cols.end())
       leader_cols.push_back(S.node_y[v]);
 
-  // PAYOFF PROBE (HBS_SDTEST_ZPAYOFF=<incumbent Z>): print sum_v 1/M_v
+  // PAYOFF PROBE (BEERS_SDTEST_ZPAYOFF=<incumbent Z>): print sum_v 1/M_v
   // (the SD block is vacuous iff sum_v 1/M_v <= Phi) for M_v = |R(v)|
   // against the capacity bound at Z.
   // (vacuity criterion: docs/sd_capacity_bound.md)
-  if (const char* zs = std::getenv("HBS_SDTEST_ZPAYOFF"))
+  if (const char* zs = std::getenv("BEERS_SDTEST_ZPAYOFF"))
     {
       const Real Z = std::atof(zs);
       const Index ul_row = data.ul_num_primal_constraints;
@@ -262,7 +262,7 @@ main(int argc, char** argv)
       std::vector<double> assignment(leader_cols.size(), 0.0);
       for (int i = 0; i < k; ++i) assignment[idx[i]] = 1.0;
 
-      if (std::getenv("HBS_SDTEST_DEBUG"))
+      if (std::getenv("BEERS_SDTEST_DEBUG"))
         {
           std::fprintf(stderr, "[sdtest-debug] sample %d k=%d cols-set:", s, k);
           for (std::size_t i = 0; i < leader_cols.size(); ++i)
@@ -272,14 +272,14 @@ main(int argc, char** argv)
 
       const Real primal_val = solve_primal(data, leader_cols, assignment);
 
-      // CAPACITY-BOUND PROBE (HBS_SDTEST_CAPBOUND=1): assert the
+      // CAPACITY-BOUND PROBE (BEERS_SDTEST_CAPBOUND=1): assert the
       // PER-SAMPLE, cutoff-free form
       //     h_v <= 1 + phi(y) * max(deg+(v)/Lambda, 1)
       // with phi(y) the sample's own primal value -- directly falsifiable
       // here, unlike the incumbent-cutoff version, which is only
       // optimality-valid.  (derivation: docs/sd_capacity_bound.md)
       std::vector<double> M_sample = M;
-      if (std::getenv("HBS_SDTEST_CAPBOUND"))
+      if (std::getenv("BEERS_SDTEST_CAPBOUND"))
         {
           // Read Lambda through the SAME quantity production uses --
           // Consensus::budget (floor of the rhs, capped) -- not the raw rhs,
@@ -297,11 +297,11 @@ main(int argc, char** argv)
                   const bool arc_into_w = (w == e.u) ? e.into_u : e.into_v;
                   if (arc_into_w) ++outdeg;
                 }
-              // HBS_SDTEST_CAPSCALE scales the bound for the mutation check:
+              // BEERS_SDTEST_CAPSCALE scales the bound for the mutation check:
               // a deliberately-too-tight bound MUST produce failures, else
               // this probe is not binding and a "pass" means nothing.
               static const Real scale = [] {
-                const char* s = std::getenv("HBS_SDTEST_CAPSCALE");
+                const char* s = std::getenv("BEERS_SDTEST_CAPSCALE");
                 return s ? std::atof(s) : 1.0;
               }();
               // Constant is the node's follower weight w_v, matching the

@@ -24,20 +24,20 @@
 #include <cstdlib>
 #include <algorithm> // for std::find
 
-#include <bilevel/data/aux_file_parser.h>
-#include <bilevel/data/default_exception.hpp>
-#include <bilevel/data/env_flag.hpp>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.h>
-#include <bilevel/data/sparse_matrix.hpp>
-#include <bilevel/data/sparse_vector.hpp>
-#include <bilevel/data/variable_vector.hpp>
+#include <beers/data/aux_file_parser.h>
+#include <beers/data/default_exception.hpp>
+#include <beers/data/env_flag.hpp>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/instance_data.h>
+#include <beers/data/sparse_matrix.hpp>
+#include <beers/data/sparse_vector.hpp>
+#include <beers/data/variable_vector.hpp>
 
 // ----------------------------------------------------------------------------
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -63,11 +63,11 @@ namespace highs::bilevel
       using CharVector   = std::vector<char>;
       using StringVector = std::vector<std::string>;
 
-      using SparseVector   = highs::bilevel::util::SparseVector;
-      using SparseMatrix   = highs::bilevel::util::SparseMatrix;
-      using VariableVector = highs::bilevel::util::VariableVector;
+      using SparseVector   = beers::util::SparseVector;
+      using SparseMatrix   = beers::util::SparseMatrix;
+      using VariableVector = beers::util::VariableVector;
 
-      using InstanceData = highs::bilevel::util::InstanceData;
+      using InstanceData = beers::util::InstanceData;
       //@}
 
       InstanceLoader() {};
@@ -91,7 +91,7 @@ namespace highs::bilevel
 	  ll_obj_coeffs_(),
 	  ll_obj_sense_(0)
       {
-	::highs::bilevel::util::hgs_init(mps_model_);
+	::beers::util::hgs_init(mps_model_);
 	aux_filename_ = aux_filename;
 	mps_filename_ = mps_filename;
       }
@@ -115,7 +115,7 @@ namespace highs::bilevel
 
       /**
        *  @brief  Resolve lower-level variable and constraint names to MPS model indices.
-       *          Must be called after ::highs::bilevel::util::hgs_read(mps_model_, ). Fills ll_orig_vars_idxs_ and
+       *          Must be called after ::beers::util::hgs_read(mps_model_, ). Fills ll_orig_vars_idxs_ and
        *          ll_orig_constrs_idxs_ (sorted) and reorders ll_obj_coeffs_ to match.
        */
       void
@@ -127,7 +127,7 @@ namespace highs::bilevel
       void
       get_mps_data();
 
-      // Print one "  [load] <label> <secs>" line under HBS_LOAD_TIMING and
+      // Print one "  [load] <label> <secs>" line under BEERS_LOAD_TIMING and
       // return the new reference point; a no-op returning `from` otherwise.
       std::chrono::steady_clock::time_point
       stamp_load(std::chrono::steady_clock::time_point from, const char* label);
@@ -149,7 +149,7 @@ namespace highs::bilevel
        *  @brief Construct and return a map that orders constraint (first upper, then lower level)
        */
       IndexVector
-      get_constraint_index_conversion_map(const ::highs::bilevel::util::HgsAllConstrsLhs& all_constrs_lhs); // get constraint index conversion map
+      get_constraint_index_conversion_map(const ::beers::util::HgsAllConstrsLhs& all_constrs_lhs); // get constraint index conversion map
 
 
       /**
@@ -162,7 +162,7 @@ namespace highs::bilevel
        *  @brief Store all matrices and right hand sides.
        */
       void
-      constraints(const ::highs::bilevel::util::HgsAllConstrsLhs& all_constrs_lhs); // get all constraints
+      constraints(const ::beers::util::HgsAllConstrsLhs& all_constrs_lhs); // get all constraints
 
       void
       HuGu();
@@ -223,7 +223,7 @@ namespace highs::bilevel
       RealVector ll_obj_coeffs_;
       IntValue ll_obj_sense_;
 
-      // HBS_LOAD_TIMING: per-step wall times of the load phase
+      // BEERS_LOAD_TIMING: per-step wall times of the load phase
       bool load_timing_ = false;
 
       // vectors for ll variable bounds
@@ -261,7 +261,7 @@ namespace highs::bilevel
     }; // class InstanceLoader
 
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers
 #endif // UTIL_INSTANCE_LOADER_H
 
 // Local Variables:

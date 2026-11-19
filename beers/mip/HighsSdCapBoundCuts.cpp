@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-#include "mip/HighsSdCapBoundCuts.h"
+#include "beers/mip/HighsSdCapBoundCuts.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,7 +14,7 @@
 
 #include <atomic>
 
-#include "bilevel/data/env_flag.hpp"
+#include "beers/data/env_flag.hpp"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
@@ -28,7 +28,7 @@ namespace {
 void reportCapBoundRefusal(HighsInt model_num_col, HighsInt published_num_col) {
   // Env check FIRST: consuming the once-flag before knowing whether we are
   // allowed to print would burn the single report on a run that stays silent.
-  if (!std::getenv("HBS_SD_CAPBOUND_DEBUG")) return;
+  if (!std::getenv("BEERS_SD_CAPBOUND_DEBUG")) return;
   static std::atomic<bool> reported{false};
   if (reported.exchange(true)) return;
   std::fprintf(stderr,
@@ -122,7 +122,7 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
     last_Z_ = kHighsInf;
   }
 
-  static const bool dbg = std::getenv("HBS_SD_CAPBOUND_DEBUG") != nullptr;
+  static const bool dbg = std::getenv("BEERS_SD_CAPBOUND_DEBUG") != nullptr;
 
   HighsInt added = 0;
   for (size_t i = 0; i < data.links.size(); ++i) {
@@ -131,16 +131,16 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
     if (lk.h_col < 0 || lk.h_col >= ncol) continue;
     if (lk.y_col < 0 || lk.y_col >= ncol) continue;
 
-    // HBS_SD_CAPBOUND_MUT=<scale> scales the bound for mutation testing.
+    // BEERS_SD_CAPBOUND_MUT=<scale> scales the bound for mutation testing.
     // A deliberately-too-tight bound (e.g. 0.9) MUST produce a wrong
     // optimum; if the corpus still agrees, the presolve remap is not
     // actually exercised and a passing run proves nothing.
     static const double mut = [] {
       const double v =
-          highs::bilevel::util::hbs_env_number("HBS_SD_CAPBOUND_MUT", 1.0);
+          beers::util::beers_env_number("BEERS_SD_CAPBOUND_MUT", 1.0);
       if (v != 1.0)
         std::fprintf(stderr,
-                     "[sd-capbound] WARNING: HBS_SD_CAPBOUND_MUT=%g scales the "
+                     "[sd-capbound] WARNING: BEERS_SD_CAPBOUND_MUT=%g scales the "
                      "dual bound; values below 1 are DELIBERATELY UNSOUND and "
                      "will report wrong optima. Testing only.\n",
                      v);

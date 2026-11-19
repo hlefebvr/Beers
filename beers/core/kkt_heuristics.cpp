@@ -12,10 +12,10 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/core/kkt_heuristics.h>
+#include <beers/core/kkt_heuristics.h>
 
-#include <bilevel/data/aux_lp.h>
-#include <bilevel/data/log_layout.hpp>
+#include <beers/data/aux_lp.h>
+#include <beers/data/log_layout.hpp>
 
 // kSolutionSource* -- the lane letters an injected candidate reports with.
 #include "mip/HighsMipSolverData.h"
@@ -38,17 +38,17 @@
 #include <utility>
 #include <vector>
 
-#include <bilevel/data/env_flag.hpp>
-#include <bilevel/data/instance_data.h>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/core/bilevel_greedy.h>
-#include <bilevel/core/bilevel_rounding.h>
-#include <bilevel/padm/padm_reformulation.h>
-#include <bilevel/padm/padm_heuristic.h>
-#include "bilevel/core/det_effort.hpp"
-#include "bilevel/core/root_primal.hpp"
+#include <beers/data/env_flag.hpp>
+#include <beers/data/instance_data.h>
+#include <beers/data/highs_model_ops.h>
+#include <beers/core/bilevel_greedy.h>
+#include <beers/core/bilevel_rounding.h>
+#include <beers/padm/padm_reformulation.h>
+#include <beers/padm/padm_heuristic.h>
+#include "beers/core/det_effort.hpp"
+#include "beers/core/root_primal.hpp"
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -103,7 +103,7 @@ namespace highs::bilevel
       KktHeuristics::eff_lb(Index col) const
       {
         return r_.heur_.eff_lb_.empty()
-                 ? ::highs::bilevel::util::hgs_lb(r_.model_, col)
+                 ? ::beers::util::hgs_lb(r_.model_, col)
                  : r_.heur_.eff_lb_[col];
       }
 
@@ -111,7 +111,7 @@ namespace highs::bilevel
       KktHeuristics::eff_ub(Index col) const
       {
         return r_.heur_.eff_ub_.empty()
-                 ? ::highs::bilevel::util::hgs_ub(r_.model_, col)
+                 ? ::beers::util::hgs_ub(r_.model_, col)
                  : r_.heur_.eff_ub_[col];
       }
 
@@ -148,8 +148,8 @@ namespace highs::bilevel
         r_.heur_.eff_lb_ = std::move(lb);
         r_.heur_.eff_ub_ = std::move(ub);
         const bool log =
-          ::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false) ||
-          ::highs::bilevel::util::hbs_verbose();
+          ::beers::util::beers_env_on("BEERS_PADM_DEBUG", false) ||
+          ::beers::util::beers_verbose();
         if (log)
           std::cerr << "[padm-dbg] effective KKT bounds: " << primal
                     << " primal + " << dual << " dual + " << other
@@ -198,7 +198,7 @@ namespace highs::bilevel
         const Count n = p.restrict_dual_columns(lb, ub);
         // stderr: the root heuristics build their PADM instances inside a
         // CoutSilencer, which would swallow a std::cout line here.
-        if (n > 0 && ::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+        if (n > 0 && ::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
           std::cerr << "[padm-dbg] adopted " << n << " of " << lb.size()
                     << " KKT dual column bound(s) in the 2nd block ("
                     << num_pinned
@@ -406,7 +406,7 @@ namespace highs::bilevel
         // minus the wall preparation time in every mode, so 0.1 of it moved
         // with machine load, and a fallback that runs to its cap
         // (mine-90-10_50_50: result=time-nofeas) stopped its last LP at a
-        // load-dependent iteration under HBS_DETERMINISTIC.  Deterministic
+        // load-dependent iteration under BEERS_DETERMINISTIC.  Deterministic
         // mode now keeps bnb_time_limit nominal anyway
         // (set_budget_after_preparation); nominal_time_limit makes this cap
         // the same in wall mode.  heur_budget still clamps the cap to the
@@ -446,7 +446,7 @@ namespace highs::bilevel
         r_.heur_.clear_heur_results();
         // up to 30 s: the Heuristics row is live meanwhile on a terminal,
         // as in the root portfolio pass (stopped before the injection)
-        ::highs::bilevel::util::LiveRow live_row(
+        ::beers::util::LiveRow live_row(
           "Heuristics", [this] { return r_.heur_.heur_progress_text(); });
         dvs_from_rootlp(cands, data_out, dvs_nopoint_cap(), true, true,
                    "dvs-nopoint");
@@ -480,7 +480,7 @@ namespace highs::bilevel
       KktHeuristics::round2_diff_on()
       {
         static const bool v =
-          ::highs::bilevel::util::hbs_env_on("HBS_ROUND2_DIFF", false);
+          ::beers::util::beers_env_on("BEERS_ROUND2_DIFF", false);
         return v;
       }
 
@@ -532,7 +532,7 @@ namespace highs::bilevel
         if (!r_.heur_.greedy_enabled_)
           return false;
         if (Dimension(data_out->mip_solution.size())
-            != ::highs::bilevel::util::hgs_num_vars(r_.model_))
+            != ::beers::util::hgs_num_vars(r_.model_))
           return false;   // no point published
         // Same sizing as the portfolio pass, via the one shared formula: this
         // lane used to re-grow the pool with the root-work multiplier of its
@@ -595,7 +595,7 @@ namespace highs::bilevel
           rpc_(root_primal_config()),
           entry_primal_bound_(data_out->mip_primal_bound),
           round_budgeted_(
-            ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ROUND_BUDGETED",
+            ::beers::util::beers_env_on("BEERS_HEUR_ROUND_BUDGETED",
                                                false)),
           padm_nopoint_cap_(rpc_.padm_nopoint_cap),
           user_bits_(user_bits),
@@ -617,7 +617,7 @@ namespace highs::bilevel
         // engines running, rows in, best objective so far.  Stopped before
         // the injection, whose incumbent can start a probe with a row of its
         // own.
-        ::highs::bilevel::util::LiveRow live_row(
+        ::beers::util::LiveRow live_row(
           "Heuristics", [this] { return m_.heur_progress_text(); });
         note_entry_state();
         // Options::builtin_root_heuristics(false): no built-in engine runs
@@ -731,7 +731,7 @@ namespace highs::bilevel
               continue;
             if (stopped_at_bound_ || wall_left_now() <= Real(0))
               {
-                if (::highs::bilevel::util::hbs_verbose())
+                if (::beers::util::beers_verbose())
                   std::cerr << "[user-heur] " << u.name << " skipped: "
                             << (stopped_at_bound_ ? "root bound attained"
                                                   : "no wall time left")
@@ -995,17 +995,17 @@ namespace highs::bilevel
       // lane's `heur_pool_left() <= 0` gate reads it.
       //
       // bilevel_padm_lanes (default on) runs them on spare threads only.
-      // The test hook HBS_TEST_PADM_LANES_SEQUENTIAL=1 runs the same two
+      // The test hook BEERS_TEST_PADM_LANES_SEQUENTIAL=1 runs the same two
       // runs with the same budgets one after the other on the pass's
       // timeline after the alternate pass, at any -j (ctest
-      // hbs_deterministic_backend_highs); it is no feature control.
+      // beers_deterministic_backend_highs); it is no feature control.
       // (design record: docs/heuristics.md, "PADM twin lanes (2026-09-29)")
       void
       RootHeuristicPass::start_padm_lanes()
       {
         const bool lanes_on = m_.features_.bilevel_padm_lanes;
-        lanes_seq_ = lanes_on && ::highs::bilevel::util::hbs_env_on(
-                                     "HBS_TEST_PADM_LANES_SEQUENTIAL", false);
+        lanes_seq_ = lanes_on && ::beers::util::beers_env_on(
+                                     "BEERS_TEST_PADM_LANES_SEQUENTIAL", false);
         const int host_threads = int(m_.padm_opts_.threads);
         n_lanes_ = 0;
         if (lanes_seq_)
@@ -1024,7 +1024,7 @@ namespace highs::bilevel
             else if (stopped_at_bound_)
               skip = "incumbent at the root bound";
             else if (Dimension(data_out_->mip_solution.size())
-                     != ::highs::bilevel::util::hgs_num_vars(model_))
+                     != ::beers::util::hgs_num_vars(model_))
               skip = "no root point";
             else if (nnz > max_nnz)
               {
@@ -1038,7 +1038,7 @@ namespace highs::bilevel
             if (!skip.empty())
               {
                 n_lanes_ = 0;
-                if (::highs::bilevel::util::hbs_verbose())
+                if (::beers::util::beers_verbose())
                   std::cerr << "[padm-lanes] skipped: " << skip << "\n";
               }
           }
@@ -1131,7 +1131,7 @@ namespace highs::bilevel
       //   stopped_at_bound stopped suppressing it, so a candidate already
       //     sitting ON the root bound -- ex9_0_100's 81, greedy's own win
       //     case -- got a full-cap polish it cannot improve;
-      //   budget_check() was never called, so HBS_HEUR_ROUND_BUDGETED
+      //   budget_check() was never called, so BEERS_HEUR_ROUND_BUDGETED
       //     lost its suppression arm while its row still documented one;
       //   and the cost accrual moved under `if (pol.found)`, so a polish
       //     that burned its whole cap and found NOTHING charged zero --
@@ -1270,7 +1270,7 @@ namespace highs::bilevel
                                              bool had_point)
       {
         // budget units: deterministic PADM work under
-        // HBS_DETERMINISTIC, so the cap does not depend on load
+        // BEERS_DETERMINISTIC, so the cap does not depend on load
         if (!had_point)
           padm_nopoint_spent_ += pc.effort;
       }
@@ -1306,7 +1306,7 @@ namespace highs::bilevel
       // what the walk starts from.
       //
       // bilevel_dvs_root_lp (default ON, feature_controls.h): root-LP DVS as a regular lane AHEAD
-      // of PADM, with the short cap (HBS_DVS_TIME, default 1 s, no start
+      // of PADM, with the short cap (BEERS_DVS_TIME, default 1 s, no start
       // presolve), only where the completion
       // does not open the chain (coupling-heavy models, coupling > 0.10,
       // or bilevel_greedy=off) -- there PADM is otherwise the only
@@ -1475,7 +1475,7 @@ namespace highs::bilevel
       }
 
       // Join the PADM lanes, in fixed lane order whatever their finish
-      // order (the table rows and HBS_HEUR_ATTR list them that way),
+      // order (the table rows and BEERS_HEUR_ATTR list them that way),
       // inside the silencer, after the chain's own seeded DVS.
       void
       RootHeuristicPass::join_padm_lanes()
@@ -1515,7 +1515,7 @@ namespace highs::bilevel
                 const bool keep = c.found && !dropped;
                 m_.record_heur_result(
                   {lane_defs_[k].row, keep, keep ? c.obj : Real(0), c.secs});
-                if (::highs::bilevel::util::hbs_verbose())
+                if (::beers::util::beers_verbose())
                   {
                     std::ostringstream os;
                     os << "[padm-lanes] " << lane_defs_[k].row
@@ -1594,7 +1594,7 @@ namespace highs::bilevel
       {
         h_.inject_best(cands_, data_in_, entry_primal_bound_);
         h_.print_heuristics_table();
-        // Per-engine attribution (HBS_HEUR_ATTR), after the injection so
+        // Per-engine attribution (BEERS_HEUR_ATTR), after the injection so
         // the two channels agree about who won.  heur_results_ was cleared
         // at the top of this pass, so the whole vector is this pass's.
         h_.emit_attribution("root", entry_primal_bound_, 0);
@@ -1637,7 +1637,7 @@ namespace highs::bilevel
         pass.run();
       }
 
-      // Budget denomination of a DVS call.  Under HBS_DETERMINISTIC
+      // Budget denomination of a DVS call.  Under BEERS_DETERMINISTIC
       // (default on) the caps are EFFORT seconds -- deterministic work at
       // the calibrated tick rate, every LP stopped by a tick clamp -- so the
       // walk, and every point it hands the tree, is independent of machine
@@ -1889,7 +1889,7 @@ namespace highs::bilevel
         if (r_.sd_exact_mode())
           return;
         const RealVector& seed = r_.heur_.heur_root_seed_;
-        if (Dimension(seed.size()) != ::highs::bilevel::util::hgs_num_vars(r_.model_))
+        if (Dimension(seed.size()) != ::beers::util::hgs_num_vars(r_.model_))
           return;
         const RootPrimalConfig& rpc = root_primal_config();
         const bool rootlp = std::strcmp(row, "dvs-rootlp") == 0;
@@ -1926,17 +1926,17 @@ namespace highs::bilevel
       KktHeuristics::node_heuristics(const HighsCallbackOutput* data_out,
                       HighsCallbackInput* data_in)
       {
-        if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+        if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
           std::cout << "[padm-node-debug] node query, published size="
                     << data_out->mip_solution.size() << "\n";
         stratcut_diag("node", data_out);
         // Warm-up gate for the node heuristics (PADM re-solve, user kNode
         // heuristics): hold off until the search has run past
-        // HBS_NODE_HEUR_START (default 5s). Easy instances finish inside
+        // BEERS_NODE_HEUR_START (default 5s). Easy instances finish inside
         // the warm-up and never pay; only genuinely hard instances, still
         // running after it, get node-level heuristic effort.
         const Real node_heur_start =
-          Real(::highs::bilevel::util::hbs_env_number("HBS_NODE_HEUR_START", 5));
+          Real(::beers::util::beers_env_number("BEERS_NODE_HEUR_START", 5));
         if (!r_.heur_.node_heur_off_ && r_.heur_.heur_clock(data_out) >= node_heur_start)
           {
             r_.heur_.node_heur_ran_this_call_ = false;
@@ -2006,7 +2006,7 @@ namespace highs::bilevel
         if (!enabled)
           return;
         if (Dimension(data_out->mip_solution.size())
-            != ::highs::bilevel::util::hgs_num_vars(r_.model_))
+            != ::beers::util::hgs_num_vars(r_.model_))
           return;  // no point published for this dive
         const Real pool = Real(0.05) * r_.heur_.padm_opts_.bnb_time_limit;
         if (secs_acc >= pool || r_.heur_.node_heur_pool_exhausted())
@@ -2112,7 +2112,7 @@ namespace highs::bilevel
                   HighsCallbackInput* data_in,
                   Real entry_bound)
       {
-        // HBS_HEUR_INJECT_DEBUG: who won the injection, and whether the win
+        // BEERS_HEUR_INJECT_DEBUG: who won the injection, and whether the win
         // CREATED the first feasible point or IMPROVED one that already
         // existed.  The distinction is not cosmetic -- both complementarity
         // probes are hard-gated on an incumbent existing, and `upper_limit`
@@ -2121,7 +2121,7 @@ namespace highs::bilevel
         // skips a producer therefore has to know which of the two it is
         // skipping.  stderr: CoutSilencer swallows cout on this path.
         const bool inj_dbg =
-          ::highs::bilevel::util::hbs_env_on("HBS_HEUR_INJECT_DEBUG", false);
+          ::beers::util::beers_env_on("BEERS_HEUR_INJECT_DEBUG", false);
         const bool had_point = std::fabs(entry_bound) < Real(1e30);
         // STABLE: on an exact tie the earlier producer is offered first, so
         // the "used" star is a fact about the run rather than about the sort
@@ -2302,7 +2302,7 @@ namespace highs::bilevel
       void
       KktHeuristics::stratcut_diag(const char* where, const HighsCallbackOutput* data_out)
       {
-        if (!::highs::bilevel::util::hbs_env_on("HBS_STRATCUT_DIAG", false))
+        if (!::beers::util::beers_env_on("BEERS_STRATCUT_DIAG", false))
           return;
         if (Dimension(data_out->mip_solution.size()) < r_.data_.num_primal_vars)
           return;
@@ -2346,7 +2346,7 @@ namespace highs::bilevel
       KktHeuristics::padm_root_options(Real time_cap, Real wall_cap,
                                        Real penalty0) const
       {
-        // Deterministic budget denomination (HBS_DETERMINISTIC, default on):
+        // Deterministic budget denomination (BEERS_DETERMINISTIC, default on):
         // the BUDGET is time_cap converted to synthetic ticks, and the
         // wall-clock limit is only the truncate-only OUTER deadline of the
         // solve (remaining -t budget), exactly like the node-level PADM run.
@@ -2393,9 +2393,9 @@ namespace highs::bilevel
         //
         // The ceiling only ever binds where the fraction was going to exceed
         // it, so on every instance whose old probe was under 10 s this is
-        // bit-identical.  HBS_PADM_PROBE=0 disarms the probe.
+        // bit-identical.  BEERS_PADM_PROBE=0 disarms the probe.
         const Real probe_frac =
-          Real(::highs::bilevel::util::hbs_env_number("HBS_PADM_PROBE", 0.4));
+          Real(::beers::util::beers_env_number("BEERS_PADM_PROBE", 0.4));
         constexpr Real probe_max = Real(10);
         const Real probe_secs = std::min(probe_frac * time_cap, probe_max);
         const double probe_ticks = probe_frac > Real(0)
@@ -2430,7 +2430,7 @@ namespace highs::bilevel
         HeurCandidate cand;
         cand.tag = tag;
         cand.producer = HeurCandidate::Producer::kPadm;
-        if (Dimension(data_out->mip_solution.size()) != ::highs::bilevel::util::hgs_num_vars(r_.model_))
+        if (Dimension(data_out->mip_solution.size()) != ::beers::util::hgs_num_vars(r_.model_))
           return cand;  // no root point available
 
         RealVector root_primals(r_.data_.num_primal_vars);
@@ -2526,7 +2526,7 @@ namespace highs::bilevel
           {
             const bool installed =
               r_.heur_.padm_problem_->restore_warm_state();
-            if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+            if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
               std::cerr << "[padm-alt-warm] installed=" << installed << "\n";
           }
         else
@@ -2626,7 +2626,7 @@ namespace highs::bilevel
             // (measurements: docs/heuristics.md)
             if (spec.rescue && padm_up->best_upper_bound() >= Real(1e40) &&
                 padm_up->status_code() ==
-                  ::highs::bilevel::padm_heuristic::StatusCode::
+                  ::beers::padm_heuristic::StatusCode::
                     MAX_PENALTY_PARAM_REACHED)
               {
                 // The failed attempt poisoned the instance (re-solving on it
@@ -2642,12 +2642,12 @@ namespace highs::bilevel
                 const Real rescue_cap = (spec.clamp_every || det_effort())
                   ? spec.time_cap - padm_effort(elapsed)
                   : std::min(spec.time_cap, spec.effort_left - elapsed);
-                if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG",
+                if (::beers::util::beers_env_on("BEERS_PADM_DEBUG",
                                                        false))
                   std::cerr << "[" << spec.dbg << "] stall give-up detected after "
                             << elapsed << "s, rescue at penalty="
                             << spec.penalty_auto << " cap=" << rescue_cap << "s\n";
-                // The gate is in effort (ticks under HBS_DETERMINISTIC),
+                // The gate is in effort (ticks under BEERS_DETERMINISTIC),
                 // never in wall: a lane's wall safety net covers the rescue
                 // too, and a rescue it cuts is dropped with the lane.
                 if (rescue_cap >= Real(1))
@@ -2691,7 +2691,7 @@ namespace highs::bilevel
                   }
               }
           }
-        catch (const highs::bilevel::util::DefaultException&)
+        catch (const beers::util::DefaultException&)
           {
             return padm_giveup();
           }
@@ -2701,7 +2701,7 @@ namespace highs::bilevel
           }
         note_pass_best();
         PadmSolver& padm = *padm_up;
-        if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+        if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
           std::cerr << "[" << spec.dbg << "] iters=" << padm.iteration()
                     << " penalty_updates=" << padm.penalty_updates()
                     << " improvement_rounds=" << padm.improvement_rounds()
@@ -2835,7 +2835,7 @@ namespace highs::bilevel
                 // "[padm-dual-first]" -> "padm-dual-first-dbg"
                 const std::string tag(L.tag);
                 spec.dbg = tag.substr(1, tag.size() - 2) + "-dbg";
-                if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+                if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
                   std::cerr << "[" << spec.dbg << "] mip_1st="
                             << (problem->first_block_is_mip() ? 1 : 0)
                             << " budget=" << L.time_cap
@@ -2897,9 +2897,9 @@ namespace highs::bilevel
         // on the MAIN thread at the join (greedy_candidate), not here: this
         // function runs on the async lane, and heur_spent_ is main-writer
         // only (see the field's note in heuristic_manager.h).
-        // HBS_HEUR_COMPLETION_UNCAPPED=0 restores the pool draw.
+        // BEERS_HEUR_COMPLETION_UNCAPPED=0 restores the pool draw.
         const bool uncapped_completion =
-          ::highs::bilevel::util::hbs_env_on("HBS_HEUR_COMPLETION_UNCAPPED",
+          ::beers::util::beers_env_on("BEERS_HEUR_COMPLETION_UNCAPPED",
                                              true);
         const Real cap = uncapped_completion
           ? r_.heur_.heur_budget(r_.heur_.padm_opts_.bnb_time_limit, Real(1), data_out)
@@ -2963,7 +2963,7 @@ namespace highs::bilevel
           }
         r_.heur_.greedy_secs_ = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
-        if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+        if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
           {
             // The completion's budget line: what it was given, what it
             // booked, and where the work went (follower / HPR / dual LP).
@@ -3011,14 +3011,14 @@ namespace highs::bilevel
         r_.heur_.record_heur_result({row, found, obj, r_.heur_.greedy_secs_});
         // The completion's own accounting, on stderr: CoutSilencer swallows
         // cout on this path.
-        if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false) ||
-            ::highs::bilevel::util::hbs_verbose())
+        if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false) ||
+            ::beers::util::beers_verbose())
           std::cerr << "[greedy-sel] totals: checked "
                     << r_.heur_.greedy_->sel_checked() << ", violated "
                     << r_.heur_.greedy_->sel_violated() << ", selected "
                     << r_.heur_.greedy_->sel_ok() << ", fallback "
                     << r_.heur_.greedy_->sel_fallback() << "\n";
-        if (::highs::bilevel::util::hbs_env_on("HBS_FC_DEBUG", false))
+        if (::beers::util::beers_env_on("BEERS_FC_DEBUG", false))
           std::cerr << "[greedy-root] seed=" << r_.heur_.greedy_->completion_seed()
                     << " coupling_rows=" << r_.heur_.greedy_->fc_num_elastic()
                     << " hpr=" << r_.heur_.greedy_->hpr_secs()
@@ -3183,7 +3183,7 @@ namespace highs::bilevel
                                                     padm_t0));
             r_.heur_.padm_node_secs_ += padm_secs;
             ++r_.heur_.padm_node_runs_;
-            if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+            if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
               std::cout << "[padm-node-dbg] run=" << r_.heur_.padm_node_runs_
                         << " incumbent=" << (have_ub ? 1 : 0)
                         << " clamp=" << (det_effort() ? padm_clamp_factor : 0.0)
@@ -3233,12 +3233,12 @@ namespace highs::bilevel
 
         RealVector sol = assemble_kkt_solution(xy, duals);
 
-        // Diagnostic (HBS_PADM_DEBUG): how far the candidate's DUAL block
+        // Diagnostic (BEERS_PADM_DEBUG): how far the candidate's DUAL block
         // falls outside the KKT model's dual column bounds.  A nonzero count
         // here is the user-solution gate's "bound = ..." violation before it
         // happens, attributed to PADM -- the measurement that says whether
         // apply_padm_dual_bounds is doing anything on this instance.
-        if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+        if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
           {
             const Index n_duals = r_.data_.num_ll_duals();
             // split the misses by cause: a column LL presolve PINNED to 0 vs
@@ -3254,8 +3254,8 @@ namespace highs::bilevel
               {
                 const Index col = r_.first_dual_var_idx_ + k;
                 const Real v = std::max(
-                  ::highs::bilevel::util::hgs_lb(r_.model_, col) - sol[col],
-                  sol[col] - ::highs::bilevel::util::hgs_ub(r_.model_, col));
+                  ::beers::util::hgs_lb(r_.model_, col) - sol[col],
+                  sol[col] - ::beers::util::hgs_ub(r_.model_, col));
                 if (v > Real(1e-9))
                   {
                     ++n_viol;
@@ -3297,7 +3297,7 @@ namespace highs::bilevel
       KktHeuristics::RealVector
       KktHeuristics::assemble_kkt_solution(const RealVector& xy, const RealVector& duals)
       {
-        RealVector sol(::highs::bilevel::util::hgs_num_vars(r_.model_), Real(0));
+        RealVector sol(::beers::util::hgs_num_vars(r_.model_), Real(0));
         for (Index v = 0; v < r_.data_.num_primal_vars; ++v)
           sol[v] = xy[v];
         const Index n_duals = r_.data_.num_ll_duals();
@@ -3328,8 +3328,8 @@ namespace highs::bilevel
       KktHeuristics::attr_on()
       {
         static const bool v =
-          ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ATTR", false)
-          || ::highs::bilevel::util::hbs_env_on("HBS_HEUR_INJECT_DEBUG",
+          ::beers::util::beers_env_on("BEERS_HEUR_ATTR", false)
+          || ::beers::util::beers_env_on("BEERS_HEUR_INJECT_DEBUG",
                                                 false);
         return v;
       }
@@ -3455,12 +3455,12 @@ namespace highs::bilevel
         const std::ios_base::fmtflags f = std::cout.flags();
         const std::streamsize p = std::cout.precision();
         // A row of the Root block whose value is a small table (shape:
-        // bilevel/data/log_layout.hpp): the label sits in the block's label
+        // beers/data/log_layout.hpp): the label sits in the block's label
         // column, the per-heuristic rows one level deeper, and the injection
         // marker takes the two columns before them -- it belongs to the row it
         // marks, and as a trailing "used" column it was a header-width of
         // mostly-empty space.
-        namespace lg = ::highs::bilevel::util;
+        namespace lg = ::beers::util;
         std::cout << lg::log_row(
           "Heuristics",
           lg::log_dim(std::string(7, ' ') + "objective   time(s)"));
@@ -3509,7 +3509,7 @@ namespace highs::bilevel
         if (rows.empty()) return;
         long long total = 0;
         for (const auto& r : rows) total += r.second;
-        namespace lg = ::highs::bilevel::util;
+        namespace lg = ::beers::util;
         std::cout << lg::log_row("Heuristics", std::to_string(total));
         // Name first, count second.  "1 (Completion (alt))" nested the pass
         // inside the count's own parentheses and read as one garbled label.
@@ -3559,7 +3559,7 @@ namespace highs::bilevel
           std::function<FollowerResponse(const std::vector<double>&, double,
                                          bool, double*)>
             fr;
-          // HBS_DETERMINISTIC: the call's DETERMINISTIC account, in effort
+          // BEERS_DETERMINISTIC: the call's DETERMINISTIC account, in effort
           // seconds -- the cap, drawn down by the solver's own work for this
           // call (follower_response LPs, certification LPs), never by the
           // user's wall time.  Mutable: the services charge it.
@@ -3827,7 +3827,7 @@ namespace highs::bilevel
               return reject("does not improve the incumbent");
             // The same limits as the root's slot-end certification: the
             // per-call count, and the call's budget -- under
-            // HBS_DETERMINISTIC its effort account, charged below with the
+            // BEERS_DETERMINISTIC its effort account, charged below with the
             // certification's work (repair LP ticks + the per-certification
             // floor, re-arming included).
             if (certified_ >= KktHeuristics::kUserMaxCertifications)
@@ -3932,10 +3932,10 @@ namespace highs::bilevel
             m.user_dual_ub0_ = lp.col_upper_;
             // silent, one thread (it is solved on its own thread below),
             // presolve off
-            m.user_dual_lp_ = ::highs::bilevel::util::make_aux_lp(::highs::bilevel::util::aux_lp_settings(1,
+            m.user_dual_lp_ = ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(1,
                                                       /*presolve_off=*/true));
             if (!m.user_dual_lp_ ||
-                ::highs::bilevel::util::aux_lp_load(*m.user_dual_lp_,
+                ::beers::util::aux_lp_load(*m.user_dual_lp_,
                                                     std::move(lp))
                   == LpReturn::kError)
               {
@@ -4028,7 +4028,7 @@ namespace highs::bilevel
       KktHeuristics::Index
       KktHeuristics::num_kkt_cols() const
       {
-        return ::highs::bilevel::util::hgs_num_vars(r_.model_);
+        return ::beers::util::hgs_num_vars(r_.model_);
       }
 
       KktHeuristics::Real
@@ -4085,7 +4085,7 @@ namespace highs::bilevel
         if (!m.user_greedy_->ok())
           return fr;
         // the time actually left -- no floor: below a usable minimum the
-        // LP is not started at all.  TICK mode (HBS_DETERMINISTIC):
+        // LP is not started at all.  TICK mode (BEERS_DETERMINISTIC):
         // `wall_cap` is the call's remaining EFFORT budget, enforced in
         // simplex ticks on every LP the response solves; the wall limit is
         // only the safety net the built-ins use (the -t deadline, and
@@ -4313,7 +4313,7 @@ namespace highs::bilevel
             std::stable_sort(idx.begin(), idx.end(),
                              [buffer](std::size_t a, std::size_t b)
                              { return (*buffer)[a].obj < (*buffer)[b].obj; });
-            // HBS_DETERMINISTIC: the stop is the certification's own WORK
+            // BEERS_DETERMINISTIC: the stop is the certification's own WORK
             // (the repair LP's ticks, HighsCallbackInput::
             // user_solution_cert_ticks) against the call's deterministic
             // account, so which points get certified does not depend on
@@ -4368,7 +4368,7 @@ namespace highs::bilevel
                     break;   // the best accepted point; the rest: kUnknown
                   }
               }
-            if (dropped && ::highs::bilevel::util::hbs_verbose())
+            if (dropped && ::beers::util::beers_verbose())
               std::cerr << "[user-heur] " << u.name << ": " << dropped
                         << " queued point(s) dropped uncertified (cap or "
                            "deadline passed)\n";
@@ -4383,7 +4383,7 @@ namespace highs::bilevel
           // in the time)
           m.record_heur_result(
             {u.name, res.found, res.found ? res.best_obj : Real(0), res.secs});
-        if (::highs::bilevel::util::hbs_verbose() && ctx.time_left() <= 0.0
+        if (::beers::util::beers_verbose() && ctx.time_left() <= 0.0
             && res.secs > ctx.cap + 1.0)
           std::cerr << "[user-heur] " << u.name << " overran its cap ("
                     << res.secs << "s against " << ctx.cap
@@ -4446,7 +4446,7 @@ namespace highs::bilevel
         if (Dimension(data_out->mip_solution.size()) != num_kkt_cols())
           return;   // no point published
         const Real builtin_start =
-          Real(::highs::bilevel::util::hbs_env_number("HBS_NODE_HEUR_START", 5));
+          Real(::beers::util::beers_env_number("BEERS_NODE_HEUR_START", 5));
         const Real clock = m.heur_clock(data_out);
         const Real pool = Real(0.05) * m.padm_opts_.bnb_time_limit;
         for (UserHeuristic& u : m.user_heuristics_)
@@ -4559,4 +4559,4 @@ namespace highs::bilevel
       }
 
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers

@@ -1,5 +1,5 @@
 // Dual-vertex search (bilevel_dvs_seeded) -- see dual_vertex_search.h for the idea.
-#include "bilevel/core/dual_vertex_search.h"
+#include "beers/core/dual_vertex_search.h"
 
 #include <algorithm>
 #include <chrono>
@@ -8,12 +8,12 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include <bilevel/data/aux_lp.h>
-#include <bilevel/data/highs_model_ops.h>
+#include <beers/data/aux_lp.h>
+#include <beers/data/highs_model_ops.h>
 
-#include "lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/HighsLpBackend.h"
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -266,11 +266,11 @@ namespace highs::bilevel
         }
       // Auxiliary LPs (aux_lp): silent, one thread, presolve off.
       const LpSettings aux =
-        ::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true);
-      dlp_ = ::highs::bilevel::util::make_aux_lp(aux);
+        ::beers::util::aux_lp_settings(1, /*presolve_off=*/true);
+      dlp_ = ::beers::util::make_aux_lp(aux);
       if (!dlp_) return false;
       set_simplex_scaling(*dlp_, 0);
-      if (::highs::bilevel::util::aux_lp_load(*dlp_, std::move(dl))
+      if (::beers::util::aux_lp_load(*dlp_, std::move(dl))
             != LpReturn::kOk)
         return false;
       d_size_ = lp_size(*dlp_);
@@ -278,9 +278,9 @@ namespace highs::bilevel
       lp.integrality_.clear();
       lp.bilevel_.pairs.clear();
       lp.bilevel_.row_pairs.clear();
-      plp_ = ::highs::bilevel::util::make_aux_lp(aux);
+      plp_ = ::beers::util::make_aux_lp(aux);
       if (!plp_ ||
-          ::highs::bilevel::util::aux_lp_load(*plp_, std::move(lp))
+          ::beers::util::aux_lp_load(*plp_, std::move(lp))
             != LpReturn::kOk)
         return false;
       applied_.assign(n_dual_, 2);
@@ -461,7 +461,7 @@ namespace highs::bilevel
           lp.row_upper = row_hi_;
           lp.col_cost.assign(n_col_, 0.0);
           lp.offset = 0.0;
-          elp_ = ::highs::bilevel::util::make_aux_lp(::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true));
+          elp_ = ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(1, /*presolve_off=*/true));
           if (!elp_ || elp_->loadModel(std::move(lp)) != LpReturn::kOk)
             {
               elp_.reset();
@@ -984,4 +984,4 @@ namespace highs::bilevel
       return finish(res);
     }
   }  // namespace core
-}  // namespace highs::bilevel
+}  // namespace beers

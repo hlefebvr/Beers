@@ -13,10 +13,10 @@ LP of the solver runs on it through the HiGHS adapter `HighsLpBackend`.
 | (ii) correctness fixes | `callSolveMip` row activities by `calculateRowValuesQuad`; `HEkk::setBasis` asserts accepting `kNonbasic` (debug builds); the time limit inside `HEkkDual::chooseColumn`'s small-pivot retry loop (read only on a retry pass after a rejected pivot: pristine 1.15.1 runs one iteration of about 145 s against a 20 s limit on the presolved root LP of `core2536-691_0_100`, 14526 pivots removed from the pack; an iteration that is not stopped is unchanged) | `Highs.cpp`, `HEkk.cpp`, `HEkkDual.cpp` |
 | debug-level gate | `HSimplexNla::debugCheckData` runs only at `highs_debug_level >= cheap`. Pristine 1.15.1 runs it on every `HEkk::solve`: it deep-copies the LP, compares it with the factor's copy, and when the comparison fails `HEkk::solve` logs "Error in simplex NLA data" and returns an error. With the gate, a solve at `highs_debug_level` 0 (`kHighsDebugLevelNone`, the default in every build type) skips the check and therefore also that error exit; a solve whose check would pass is unchanged | `HSimplexNla.cpp` |
 | scheduler default | `initialize_scheduler` computes its default thread count `(hardware_concurrency() + 1) / 2` once per process and reuses it (pristine calls `hardware_concurrency()` on every call); the header also adds `attached_num_threads()`, which `mip/HighsAuxiliarySolve.h` reads | `parallel/HighsParallel.h` |
-| (iii) bilevel / MIP functionality | `HighsLp::bilevel_` and its remap, the pair / SD / driver setters, `kMemoryStop`, `HighsMemoryProbe`, the callback additions, the fork options, log shaping for the bilevel driver, the withheld-candidate branch, the MPS reader speed-up, `HbsLayoutPad`, the `HighsHash` helper `HPresolve` needs | `lp_data/`, `util/`, `Highs.h` |
+| (iii) bilevel / MIP functionality | `HighsLp::bilevel_` and its remap, the pair / SD / driver setters, `kMemoryStop`, `HighsMemoryProbe`, the callback additions, the fork options, log shaping for the bilevel driver, the withheld-candidate branch, the MPS reader speed-up, `BeersLayoutPad`, the `HighsHash` helper `HPresolve` needs | `lp_data/`, `util/`, `Highs.h` |
 
-**Agreement check.** `hbs_untuned_lp_agreement_{run,optimizelp}`
-compiles one LP solve sequence (`check/LpSequenceDriver.cpp`: cold solve,
+**Agreement check.** `beers_untuned_lp_agreement_{run,optimizelp}`
+compiles one LP solve sequence (`beers/check/LpSequenceDriver.cpp`: cold solve,
 six bound tightenings, a batched bound edit (`changeColsBounds` by set), a
 warm solve under an objective bound just above the current objective and
 the same LP without it, a cost edit, an appended cut, a re-installed basis,
@@ -26,10 +26,10 @@ of `check/instances`, and requires identical output lines: status,
 objective to 17 digits, iterations, basis and value hashes. The tuned fork
 failed it (control). The driver sets no time limit, so the time-limit fix
 cannot act in it. The pristine side is a test fixture only: CMake
-`HBS_PRISTINE_LP_REFERENCE=ON` fetches the 1.15.1 archive by its SHA-256
-(or reads `HBS_PRISTINE_LP_REFERENCE_ARCHIVE`) and builds it as a separate
+`BEERS_PRISTINE_LP_REFERENCE=ON` fetches the 1.15.1 archive by its SHA-256
+(or reads `BEERS_PRISTINE_LP_REFERENCE_ARCHIVE`) and builds it as a separate
 CMake project with nothing but the driver linked against it
-(`cmake/pristine-lp-reference.cmake`); CI configures with it. Without the
+(`beers/cmake/pristine-lp-reference.cmake`); CI configures with it. Without the
 option the two tests are not registered.
 
 ## What this means outside the LP side
@@ -38,14 +38,14 @@ option the two tests are not registered.
   `setOptionValue` for options; `HighsBasis` carries no payload, so
   `fromHighsBasis` returns none and `toHighsBasis` drops any.
 - There are no simplex tuning options or environment knobs: `highs/simplex`,
-  `highs/lp_data`, `highs/util` and `highs/lp_iface` read no environment
+  `highs/lp_data`, `highs/util` and `beers/lp_iface` read no environment
   variable, and the node LP's HiGHS-only set-up writes only pristine HiGHS
   options (`HighsLpRelaxation::applyRelaxationTuning` forwards five of the
   MIP's; the feasibility pump zeroes
   `primal_simplex_bound_perturbation_multiplier`). The removed
   ones with a measured verdict are listed in
   [solver_options.md, Removed options](solver_options.md#removed-options).
-  `HBS_NODE_PROFILE` prints MIP-side lines only.
+  `BEERS_NODE_PROFILE` prints MIP-side lines only.
 - One compile flag of the fork's build is not part of pristine 1.15.1's
   build: `-fno-semantic-interposition` on the shared library
   (`highs/CMakeLists.txt`, FAST_BUILD `highs` target, Unix, GCC or Clang).
@@ -58,7 +58,7 @@ option the two tests are not registered.
   by 0.5 % and 0.3 % on the same set, inside the run-to-run noise, and no
   tree.
 - Tests that store a trajectory store this side's:
-  `hbs_user_heur_primal{,deadline}` query the follower at the all-zero
+  `beers_user_heur_primal{,deadline}` query the follower at the all-zero
   leader (the rounded root-LP leader breaks the interdiction budget row on
   this side's root vertex); the PADM clamp tests bound the last step by the
   largest callback step as well as the mean, since per-iteration work is
@@ -73,6 +73,6 @@ they are; a refit is a measured change of its own.
 | constant | value | read at | fitted on |
 |---|---|---|---|
 | `kAuxTicksPerScanEntry`, `kAuxTicksPerPresolveWork`, `kAuxTicksPerPostsolveWork`, `kAuxTicksPerLoadEntry`, `kAuxTicksPerLoadCall` | 0.36, 39, 0.85, 15, 980 | `HighsLpBackend.h` (`auxiliaryExtraWork`, `noteLoad`) | tuned ticks the auxiliary LPs book per wall second |
-| PADM policy weights (`kBuildTicksPerPolicyTick`, `kPolicyTicksPerScanEntry`, `kPolicyTicksPerPresolveWork`, `kPolicyTicksPerPostsolveWork`) | 64, 0.25, 26, 0.73 | `bilevel/padm/padm_reformulation.cpp` (`padm_work`) | tuned PADM block-solve wall |
-| `det_ticks_per_sec()` (`HBS_TICKS_PER_SEC`) | 2.1e8 | `bilevel/core/det_effort.hpp`: every deterministic budget | historical HEkk calibration |
-| DVS tick weight and the λ-probe work units | 0.23, see source | `bilevel/core/dual_vertex_search.cpp`, `mip/HighsLambdaProbe.cpp` | tuned trajectories |
+| PADM policy weights (`kBuildTicksPerPolicyTick`, `kPolicyTicksPerScanEntry`, `kPolicyTicksPerPresolveWork`, `kPolicyTicksPerPostsolveWork`) | 64, 0.25, 26, 0.73 | `beers/padm/padm_reformulation.cpp` (`padm_work`) | tuned PADM block-solve wall |
+| `det_ticks_per_sec()` (`BEERS_TICKS_PER_SEC`) | 2.1e8 | `beers/core/det_effort.hpp`: every deterministic budget | historical HEkk calibration |
+| DVS tick weight and the λ-probe work units | 0.23, see source | `beers/core/dual_vertex_search.cpp`, `mip/HighsLambdaProbe.cpp` | tuned trajectories |

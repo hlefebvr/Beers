@@ -15,7 +15,7 @@ stack contents, capacity thresholds, queues and every work counter stay bit
 for bit those of the original code. None of them has an off switch (the
 switches of 2026-10 were retired on 2026-11-14 with their off arms never
 exercised by a campaign); the two shadows below remain as the identity
-oracle of ctest `hbs_lambda_probe_propagation_identity`.
+oracle of ctest `beers_lambda_probe_propagation_identity`.
 
 ## Where the probe's time went (2026-10-15, Mac, `-j 1 -r lp-lp`, 300-node cap)
 
@@ -81,7 +81,7 @@ output array is identical in content and order. `prop_work_` counts rows,
 not entries, and is unchanged. The function is shared by model rows and cut
 rows, inside and outside the probe, and by plain MIPs.
 
-`HBS_PROP_ROW_SKIP_SHADOW=1` evaluates the test without skipping and counts
+`BEERS_PROP_ROW_SKIP_SHADOW=1` evaluates the test without skipping and counts
 entries it would have skipped that the full computation accepted.
 
 ### The relative-improvement clause of the pre-test (2026-10, no switch since 2026-11)
@@ -117,7 +117,7 @@ the margin of `1e-12` times `(|side| + |activity|) / |a_j|`, `|c|`, the bound
 and 1 is orders of magnitude above the rounding of that evaluation, of the
 HighsCDouble candidate and of the comparisons in `adjustedUb/Lb`. The sole
 deduction such a side can make is therefore emitted exactly when it was
-before. `HBS_PROP_ROW_SKIP_SHADOW` shadows it with the range pre-test
+before. `BEERS_PROP_ROW_SKIP_SHADOW` shadows it with the range pre-test
 (`[prop-row-inf-skip-shadow]`; skips 89-100 % of tested candidates, 0
 mismatches on six pair-tree instances).
 
@@ -133,7 +133,7 @@ value is bitwise the recomputed one. Rows where both sides have more than one
 infinite contribution are not scanned and keep the separate pass. Cut rows
 are unchanged.
 
-`HBS_PROP_FUSED_CAPACITY_SHADOW=1` recomputes after every fused scan, keeps
+`BEERS_PROP_FUSED_CAPACITY_SHADOW=1` recomputes after every fused scan, keeps
 the recomputed value and counts bitwise differences.
 
 ### Both sides of a row in one scan (`propagateRowBoth`, no switch since 2026-11)
@@ -152,7 +152,7 @@ same expression over the same entries in the same order.  The activity
 renormalizations and side conditions are evaluated in the original order.
 Rows with more than one infinite contribution on a side, and every row while
 a shadow runs, keep the separate calls; the shadows therefore check the
-one-scan path against the per-side scans (`hbs_lambda_probe_propagation_identity`
+one-scan path against the per-side scans (`beers_lambda_probe_propagation_identity`
 compares the shadow arms with the default arm).
 
 ### Anchored scans of long rows (2026-10)
@@ -177,9 +177,9 @@ anchor, a candidate count other than one, a delta walk over a quarter of the
 row) scans the row in full and re-anchors it. The contract holds only while
 every bound write goes through the domain-change stack (`doChangeBound`),
 which is also what lets an anchor survive `backtrack()` to an empty stack.
-`HBS_PROP_ROW_ANCHOR_SHADOW=1` compares every anchored lookup with a full scan
+`BEERS_PROP_ROW_ANCHOR_SHADOW=1` compares every anchored lookup with a full scan
 (`[prop-row-anchor-shadow] lookups / mismatches`; assert-enabled builds always
-check); ctest `hbs_policy_gate_anchor` runs it on nexp-150-20-8-5_0_100
+check); ctest `beers_policy_gate_anchor` runs it on nexp-150-20-8-5_0_100
 (300 nodes, every lookup equal, solve unchanged). sp98ic_0_100 at 300 nodes:
 8553 lookups, 0 mismatches.
 
@@ -193,7 +193,7 @@ a pair the scan ruled out by a tightness rule (dual at zero, primal side
 closed) is ruled out again; the next scan visits only the recorded open
 pairs, and the candidates and their order are those of a full scan. The
 watch is void once the stack shrinks below its position or is rewritten. The
-probe counters and fingerprint of `HBS_LAMBDA_PROBE_STATS` were unchanged by
+probe counters and fingerprint of `BEERS_LAMBDA_PROBE_STATS` were unchanged by
 it in the identity arms of 2026-10 (pre-filter off against on).
 
 ### Survivor skip (2026-11, constants)
@@ -207,7 +207,7 @@ and keeps its mark, aged by one; in a node's re-evaluation after a pin round
 marked candidates are carried unchanged. A skipped candidate can only be a
 missed pin, never a wrong one: the skip changes the search, not its
 soundness. `[lambda-probe-stats]` counts the skips (`survivor-skips`), and
-ctest `hbs_policy_gate_survivor` requires them on OR10x100-0.50_10.dat-50
+ctest `beers_policy_gate_survivor` requires them on OR10x100-0.50_10.dat-50
 (general20-20-20-20-20-2 until the 2026-11-15 unit change, where it no longer skips).
 
 ### Activity-free candidate pre-filter
@@ -229,7 +229,7 @@ runs), so the timings below are local diagnostics, not a benchmark claim.
 
 **Identity.** Arms (2026-10-15/16, when the gates were switches): all gates
 on (default), all three off, row-skip shadow, fused-capacity shadow. Compared: status, primal and dual bound, nodes, LP
-iterations, synthetic ticks and every `HBS_LAMBDA_PROBE_STATS` counter
+iterations, synthetic ticks and every `BEERS_LAMBDA_PROBE_STATS` counter
 including the order-sensitive probe fingerprint.
 
 | instance | outcome (on) | probe candidates / pins | row-skip shadow: tests / would-skip / mismatches | fused shadow: checks / mismatches | arms |
@@ -254,7 +254,7 @@ drifts under heavy load (its root heuristics and complementarity probe have
 deadlines; one all-off run at load ~80 ended with 76 nodes, two reruns with
 72), so identity comparisons on it need matched load or a same-arm control.
 The plain MIP `bell5` (`highs` binary) is identical in all arms (316 nodes,
-1936 LP iterations). The registered test `hbs_lambda_probe_propagation_identity`
+1936 LP iterations). The registered test `beers_lambda_probe_propagation_identity`
 repeats the comparison on general20-20-10-20-20-4, bmilplib_110_10, T1-6-2
 (`mip-lp`) and bell5; since the switches were retired (2026-11-14) its arms
 are the default and the two shadows, which must find no mismatch. It failed
@@ -267,7 +267,7 @@ both; OR30x250 reaches the 300 s limit in both with the same incumbent and
 dual bounds 34666.8 (on) / 34668.6 (off), node counts load-dominated.
 
 **Timing.** Five alternating pairs per instance (order flipped each round),
-wall time inside `lambdaProbeNode` (`HBS_LAMBDA_PROBE_STATS`) and the
+wall time inside `lambdaProbeNode` (`BEERS_LAMBDA_PROBE_STATS`) and the
 reported branch-and-bound time; median [range]. Every run of an instance had
 the same outcome and probe counters.
 

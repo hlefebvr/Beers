@@ -1,12 +1,12 @@
 #!/bin/bash
 # Bit-identity A/B for complementarity branching (mip/HighsComplementarityBranching).
 #
-# Runs one highs-bilevel binary over the vendored benchmark instances for every
+# Runs one beers binary over the vendored benchmark instances for every
 # branching rule (-b max-product|pseudocost|probe|maxminviolation) and three
 # configs (defaults; -C none -P off;
-# the same with HBS_BRANCH_LEVERAGE_FRAC=0 so leverage promotion fires), all
+# the same with BEERS_BRANCH_LEVERAGE_FRAC=0 so leverage promotion fires), all
 # at -j 1 --seed 0 with a node cap.  One summary line per run: status, primal
-# and dual bound, nodes, number of HBS_BRANCH_TRACE decisions and a hash of
+# and dual bound, nodes, number of BEERS_BRANCH_TRACE decisions and a hash of
 # them, lambda-cleanup picks-changed, and whether leverage pairs were
 # published.  Run it for two builds and diff the summaries: a selection
 # refactor must leave them identical.  With EXTRA_POLICY=1 every rule also
@@ -16,7 +16,7 @@
 # The trace hash ignores the s= field of row-pair picks: before the refactor
 # it printed a stale column index there.
 #
-# usage: compl_branching_ab.sh <highs-bilevel binary> <outdir>
+# usage: compl_branching_ab.sh <beers binary> <outdir>
 BIN=$1; OUT=$2
 [ -n "$BIN" ] && [ -n "$OUT" ] || { sed -n 2,19p "$0"; exit 1; }
 mkdir -p "$OUT"
@@ -26,7 +26,7 @@ run() { # tag inst extra...
   local tag=$1 inst=$2; shift 2
   local b=$(basename $inst)
   local f=$OUT/$b.$CFG.$tag
-  HBS_LAMBDA_CLEANUP_STATS=1 HBS_PROBE_TRACE=1 HBS_BRANCH_TRACE=1 timeout 900 $BIN -i $I/$inst -j 1 --seed 0 -t 600 --highs-option mip_max_nodes=3000 $CFGARGS "$@" > $f.out 2> $f.err
+  BEERS_LAMBDA_CLEANUP_STATS=1 BEERS_PROBE_TRACE=1 BEERS_BRANCH_TRACE=1 timeout 900 $BIN -i $I/$inst -j 1 --seed 0 -t 600 --highs-option mip_max_nodes=3000 $CFGARGS "$@" > $f.out 2> $f.err
   local st=$(grep -m1 -E '^\s*Status\s' $f.out | sed 's/^ *Status *//')
   local pb=$(grep -m1 -E '^\s*Primal bound\s' $f.out | awk '{print $3}')
   local db=$(grep -m1 -E '^\s*Dual bound\s' $f.out | awk '{print $3}')
@@ -42,7 +42,7 @@ run() { # tag inst extra...
 declare -A CONFIGS=( [def]="" [bare]="-C none -P off" [lev]="-C none -P off" )
 for CFG in def bare lev; do
   CFGARGS=${CONFIGS[$CFG]}
-  if [ $CFG = lev ]; then export HBS_BRANCH_LEVERAGE_FRAC=0.0; else unset HBS_BRANCH_LEVERAGE_FRAC; fi
+  if [ $CFG = lev ]; then export BEERS_BRANCH_LEVERAGE_FRAC=0.0; else unset BEERS_BRANCH_LEVERAGE_FRAC; fi
   for inst in $INST; do
     for r in max-product pseudocost probe maxminviolation; do run $r $inst -b $r; done
     if [ -n "$EXTRA_POLICY" ]; then

@@ -29,8 +29,8 @@
 ///         Every candidate is a plain LP optimum of the full KKT model with
 ///         pins, handed to the solver's acceptance gate like any polish.
 // -----------------------------------------------------------------------------
-#ifndef HIGHS_BILEVEL_DUAL_VERTEX_SEARCH_H
-#define HIGHS_BILEVEL_DUAL_VERTEX_SEARCH_H 1
+#ifndef BEERS_DUAL_VERTEX_SEARCH_H
+#define BEERS_DUAL_VERTEX_SEARCH_H 1
 
 #include <chrono>
 #include <cstdlib>
@@ -40,9 +40,9 @@
 
 #include <Highs.h>
 
-#include "lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpSolverInterface.h"
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -216,6 +216,6 @@ namespace highs::bilevel
       Stats stats_;
     };
   }  // namespace core
-}  // namespace highs::bilevel
+}  // namespace beers
 
 #endif

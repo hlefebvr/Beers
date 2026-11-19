@@ -9,8 +9,8 @@
  * @brief Backend construction.  The one neutral-API translation unit that
  * knows the concrete backend, so the neutral layer itself names none.
  */
-#include "lp_iface/HighsLpBackend.h"
-#include "lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/LpSolverInterface.h"
 
 std::unique_ptr<LpSolverInterface> createLpSolver() {
   return std::unique_ptr<LpSolverInterface>(new HighsLpBackend());

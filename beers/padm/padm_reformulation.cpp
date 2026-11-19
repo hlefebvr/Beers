@@ -13,11 +13,11 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <bilevel/padm/padm_reformulation.h>
+#include <beers/padm/padm_reformulation.h>
 
 #include <limits>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace padm_heuristic
   {
@@ -90,8 +90,8 @@ PadmReformulation::PadmReformulation(const InstanceData& instance_data,
 	  ul_p_objective_value_(0),
 	  ll_objective_value_(0)
       {
-	::highs::bilevel::util::hgs_init(model_1st_);
-	::highs::bilevel::util::hgs_init(model_2nd_);
+	::beers::util::hgs_init(model_1st_);
+	::beers::util::hgs_init(model_2nd_);
 	data_ = instance_data;
       }
 
@@ -122,13 +122,13 @@ PadmReformulation::build_models()
 	// never on a quiet instance (set_quiet), whose output stays off
 	if (quiet_)
 	  {
-	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
-	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
+	    ::beers::util::hgs_param(model_1st_, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
+	    ::beers::util::hgs_param(model_2nd_, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
 	  }
-	else if (::highs::bilevel::util::hbs_env_on("PADM_SOLVER_LOG", false))
+	else if (::beers::util::beers_env_on("PADM_SOLVER_LOG", false))
 	  {
-	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::OUTPUT_FLAG, IntValue(1), false);
-	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::OUTPUT_FLAG, IntValue(1), false);
+	    ::beers::util::hgs_param(model_1st_, util::SolverIntParam::OUTPUT_FLAG, IntValue(1), false);
+	    ::beers::util::hgs_param(model_2nd_, util::SolverIntParam::OUTPUT_FLAG, IntValue(1), false);
 	    auto unique_pairs = [](const SparseMatrix& m) {
 	      std::set<std::pair<Index, Index>> s;
 	      for (Count pos = 0; pos < m.num_nonzeros(); ++pos)
@@ -147,17 +147,17 @@ PadmReformulation::build_models()
 		      << ", dl " << data_.dl.num_nonzeros()
 		      << ", ll_lb " << data_.ll_num_var_with_lb
 		      << ", ll_ub " << data_.ll_num_var_with_ub
-		      << " | model1 " << ::highs::bilevel::util::hgs_num_vars(model_1st_) << "x" << ::highs::bilevel::util::hgs_num_constrs(model_1st_)
-		      << ", model2 " << ::highs::bilevel::util::hgs_num_vars(model_2nd_) << "x" << ::highs::bilevel::util::hgs_num_constrs(model_2nd_)
+		      << " | model1 " << ::beers::util::hgs_num_vars(model_1st_) << "x" << ::beers::util::hgs_num_constrs(model_1st_)
+		      << ", model2 " << ::beers::util::hgs_num_vars(model_2nd_) << "x" << ::beers::util::hgs_num_constrs(model_2nd_)
 		      << std::endl;
 	  }
       }
 
-// HBS_PADM_SUBSOLVE_TRACE, read once per process.
+// BEERS_PADM_SUBSOLVE_TRACE, read once per process.
 static bool
 padm_subsolve_trace()
       {
-	static const bool on = std::getenv("HBS_PADM_SUBSOLVE_TRACE") != nullptr;
+	static const bool on = std::getenv("BEERS_PADM_SUBSOLVE_TRACE") != nullptr;
 	return on;
       }
 
@@ -223,7 +223,7 @@ PadmReformulation::trace_solve(const Highs& m, double ticks0,
                                const char* block, double wall_secs,
                                bool clamped, double tick_clamp) const
       {
-	// HBS_PADM_SUBSOLVE_TRACE: one line per LP block solve.  A solve's
+	// BEERS_PADM_SUBSOLVE_TRACE: one line per LP block solve.  A solve's
 	// work is update ticks + build ticks / 64 + scan entries x 0.25 +
 	// presolve units x 26 + postsolve units x 0.73 (padm_work), the
 	// measure synthetic_ticks() and the clamp both use; update, build
@@ -279,7 +279,7 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	// (determinism.md, #27), and this model persists across solves and
 	// node-PADM runs: a bare per-solve limit refuses every solve once
 	// the solves so far add up to it.  Offset it to mean this solve.
-	::highs::bilevel::util::hgs_param(model_1st_, util::SolverRealParam::TIME_LIMIT,
+	::beers::util::hgs_param(model_1st_, util::SolverRealParam::TIME_LIMIT,
 					  Real(model_1st_.getRunTime()) + Real(time_limit), false);
 	// tick clamp: LP solves only -- a MIP 1st block solves its node LPs
 	// on internal Highs instances whose ticks the outer counter never
@@ -295,7 +295,7 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	const auto wall0 = std::chrono::steady_clock::now();
 	try
 	  {
-	    ::highs::bilevel::util::hgs_optimize(model_1st_,
+	    ::beers::util::hgs_optimize(model_1st_,
 						 mip_1st_ ? mip_start_1st_
 							  : RealVector());
 	  }
@@ -315,7 +315,7 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 			 std::chrono::steady_clock::now() - wall0).count(),
 		       clamp_1st, tick_clamp);
 	if (mip_1st_
-	    && ::highs::bilevel::util::hgs_status_or(model_1st_, MIPSolverExitCode::NUMERIC)
+	    && ::beers::util::hgs_status_or(model_1st_, MIPSolverExitCode::NUMERIC)
 		 == MIPSolverExitCode::OPTIMAL)
 	  mip_start_1st_ = model_1st_.getSolution().col_value;
 
@@ -324,7 +324,7 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	// it.  NUMERIC both stops the ADM loop (DefaultTerminator) and
 	// keeps the incumbent-restoring tail, which backlog 3.6 put there.
 	// See backlog 3.11.
-	return ::highs::bilevel::util::hgs_status_or(
+	return ::beers::util::hgs_status_or(
 	  model_1st_, MIPSolverExitCode::NUMERIC);
       }
 
@@ -336,7 +336,7 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	// a real solve supersedes an externally seeded 2nd-block solution
 	seeded_2nd_.clear();
 	// see solve_1st: the limit is offset by the cumulative run clock
-	::highs::bilevel::util::hgs_param(model_2nd_, util::SolverRealParam::TIME_LIMIT,
+	::beers::util::hgs_param(model_2nd_, util::SolverRealParam::TIME_LIMIT,
 					  Real(model_2nd_.getRunTime()) + Real(time_limit), false);
 	const bool clamp_2nd = tick_clamp > 0.0 || stop_flag_;
 	if (clamp_2nd) arm_tick_clamp(model_2nd_, tick_clamp);
@@ -345,7 +345,7 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	const auto wall0 = std::chrono::steady_clock::now();
 	try
 	  {
-	    ::highs::bilevel::util::hgs_optimize(model_2nd_);
+	    ::beers::util::hgs_optimize(model_2nd_);
 	  }
 	catch (...)
 	  {
@@ -366,14 +366,14 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	// it.  NUMERIC both stops the ADM loop (DefaultTerminator) and
 	// keeps the incumbent-restoring tail, which backlog 3.6 put there.
 	// See backlog 3.11.
-	return ::highs::bilevel::util::hgs_status_or(
+	return ::beers::util::hgs_status_or(
 	  model_2nd_, MIPSolverExitCode::NUMERIC);
       }
 
 void
 PadmReformulation::seed_2nd_solution(const RealVector& duals)
       {
-	require(Dimension(duals.size()) == ::highs::bilevel::util::hgs_num_vars(model_2nd_));
+	require(Dimension(duals.size()) == ::beers::util::hgs_num_vars(model_2nd_));
 	seeded_2nd_ = duals;
       }
 
@@ -382,20 +382,20 @@ PadmReformulation::restrict_dual_columns(const RealVector& lb, const RealVector&
       {
 	require(models_built_);
 	require(lb.size() == ub.size());
-	const Index n_cols = ::highs::bilevel::util::hgs_num_vars(model_2nd_);
+	const Index n_cols = ::beers::util::hgs_num_vars(model_2nd_);
 	const Index n = std::min(Index(lb.size()), n_cols);
 	Count n_tightened = Count(0);
 	for (Index k = Index(0); k < n; ++k)
 	  {
 	    bool changed = false;
-	    if (lb[k] > ::highs::bilevel::util::hgs_lb(model_2nd_, k))
+	    if (lb[k] > ::beers::util::hgs_lb(model_2nd_, k))
 	      {
-		::highs::bilevel::util::hgs_lb(model_2nd_, k, lb[k]);
+		::beers::util::hgs_lb(model_2nd_, k, lb[k]);
 		changed = true;
 	      }
-	    if (ub[k] < ::highs::bilevel::util::hgs_ub(model_2nd_, k))
+	    if (ub[k] < ::beers::util::hgs_ub(model_2nd_, k))
 	      {
-		::highs::bilevel::util::hgs_ub(model_2nd_, k, ub[k]);
+		::beers::util::hgs_ub(model_2nd_, k, ub[k]);
 		changed = true;
 	      }
 	    if (changed) ++n_tightened;
@@ -408,19 +408,19 @@ PadmReformulation::restrict_primal_columns(const RealVector& lb, const RealVecto
       {
 	require(models_built_);
 	require(lb.size() == ub.size());
-	const Index n_cols = ::highs::bilevel::util::hgs_num_vars(model_1st_);
+	const Index n_cols = ::beers::util::hgs_num_vars(model_1st_);
 	const Index n = std::min(Index(lb.size()), n_cols);
 	Count n_tightened = Count(0);
 	for (Index k = Index(0); k < n; ++k)
 	  {
-	    const Real cl = ::highs::bilevel::util::hgs_lb(model_1st_, k);
-	    const Real cu = ::highs::bilevel::util::hgs_ub(model_1st_, k);
+	    const Real cl = ::beers::util::hgs_lb(model_1st_, k);
+	    const Real cu = ::beers::util::hgs_ub(model_1st_, k);
 	    const Real nl = std::max(cl, lb[k]);
 	    const Real nu = std::min(cu, ub[k]);
 	    if (nl > nu) continue;   // never cross a box (numerical dust)
 	    if (nl > cl || nu < cu)
 	      {
-		::highs::bilevel::util::hgs_check(model_1st_.changeColBounds(HighsInt(k), nl, nu),
+		::beers::util::hgs_check(model_1st_.changeColBounds(HighsInt(k), nl, nu),
 			  "restrict_primal_columns");
 		++n_tightened;
 	      }
@@ -431,18 +431,18 @@ PadmReformulation::restrict_primal_columns(const RealVector& lb, const RealVecto
 void
 PadmReformulation::seed_1st_solution(const RealVector& primals)
       {
-	require(Dimension(primals.size()) == ::highs::bilevel::util::hgs_num_vars(model_1st_));
+	require(Dimension(primals.size()) == ::beers::util::hgs_num_vars(model_1st_));
 	seeded_1st_ = primals;
       }
 
 void
 PadmReformulation::configure_models(IntValue threads, bool output)
       {
-	::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::NUM_THREADS, threads, false);
-	::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::OUTPUT_FLAG,
+	::beers::util::hgs_param(model_1st_, util::SolverIntParam::NUM_THREADS, threads, false);
+	::beers::util::hgs_param(model_1st_, util::SolverIntParam::OUTPUT_FLAG,
 			  IntValue(output ? 1 : 0), false);
-	::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::NUM_THREADS, threads, false);
-	::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::OUTPUT_FLAG,
+	::beers::util::hgs_param(model_2nd_, util::SolverIntParam::NUM_THREADS, threads, false);
+	::beers::util::hgs_param(model_2nd_, util::SolverIntParam::OUTPUT_FLAG,
 			  IntValue(output ? 1 : 0), false);
       }
 
@@ -453,7 +453,7 @@ PadmReformulation::update_1st(Real penalty_param)
 	// cu^T x + du^T y (cached on first call)
 	if (base_coeffs_1st_.empty())
 	  {
-	    base_coeffs_1st_.assign(::highs::bilevel::util::hgs_num_vars(model_1st_), 0);
+	    base_coeffs_1st_.assign(::beers::util::hgs_num_vars(model_1st_), 0);
 
 	    /// c_u ^T x
 	    for (Count pos=0; pos<data_.cu.num_nonzeros(); ++pos)
@@ -497,7 +497,7 @@ PadmReformulation::update_1st(Real penalty_param)
 	  }
 
 	// set linear objective coefficents
-	::highs::bilevel::util::hgs_obj_coeffs(model_1st_, coeffs);
+	::beers::util::hgs_obj_coeffs(model_1st_, coeffs);
 
 	// 2. update the quadratic coeffs
 	///   this depends whether or not the lower level is quadratic!
@@ -539,10 +539,10 @@ PadmReformulation::update_1st(Real penalty_param)
 		hess[{r, c}] += ((r == c) ? 2.0 : 1.0)
 		  * (-0.5 * penalty_param) * data_.Gl.value(pos);
 	      }
-	    ::highs::bilevel::util::hgs_pass_hessian_from_map(model_1st_, hess);
+	    ::beers::util::hgs_pass_hessian_from_map(model_1st_, hess);
 	  }
 
-	::highs::bilevel::util::hgs_update(model_1st_);
+	::beers::util::hgs_update(model_1st_);
       }
 
 void
@@ -553,7 +553,7 @@ PadmReformulation::update_2nd()
 	// first call; the model bounds never change during the iteration)
 	if (base_coeffs_2nd_.empty())
 	  {
-	    base_coeffs_2nd_.assign(::highs::bilevel::util::hgs_num_vars(model_2nd_), 0);
+	    base_coeffs_2nd_.assign(::beers::util::hgs_num_vars(model_2nd_), 0);
 
 	    /// b^T * \lambda
 	    for (Count pos = 0; pos < data_.b.num_nonzeros(); ++pos)
@@ -567,14 +567,14 @@ PadmReformulation::update_2nd()
 	    for (Index pos = 0; pos < data_.ll_num_var_with_lb; ++pos)
 	      {
 		const Index primal_var_idx = data_.ll_var_with_lb_idxs[pos];
-		const Real coeff = ::highs::bilevel::util::hgs_lb(model_1st_, primal_var_idx);
+		const Real coeff = ::beers::util::hgs_lb(model_1st_, primal_var_idx);
 		const Index dual_var_idx = data_.lb_dual_pos(pos);
 		base_coeffs_2nd_[dual_var_idx] -= coeff;
 	      }
 	    for (Index pos = 0; pos < data_.ll_num_var_with_ub; ++pos)
 	      {
 		const Index primal_var_idx = data_.ll_var_with_ub_idxs[pos];
-		const Real coeff = ::highs::bilevel::util::hgs_ub(model_1st_, primal_var_idx);
+		const Real coeff = ::beers::util::hgs_ub(model_1st_, primal_var_idx);
 		const Index dual_var_idx = data_.ub_dual_pos(pos);
 		base_coeffs_2nd_[dual_var_idx] += coeff;
 	      }
@@ -596,7 +596,7 @@ PadmReformulation::update_2nd()
 	  }
 
 	/// set linear objective of the 2nd padm problem
-	::highs::bilevel::util::hgs_obj_coeffs(model_2nd_, coeffs);
+	::beers::util::hgs_obj_coeffs(model_2nd_, coeffs);
 
 	// 2. update/set the quadratic objective.  NOTE: must happen after the
 	// initial feasible point for the 2nd PADM exists, else the model with
@@ -613,7 +613,7 @@ PadmReformulation::update_2nd()
 		// index shift to arrive at the dual variables mu for the
 		// primal variables
 		const Index idx_shift = data_.num_ll_duals();
-		const Index n2 = ::highs::bilevel::util::hgs_num_vars(model_2nd_);
+		const Index n2 = ::beers::util::hgs_num_vars(model_2nd_);
 		for (Count pos = 0; pos < data_.Gl.num_nonzeros(); ++pos)
 		  {
 		    const Index col =
@@ -631,9 +631,9 @@ PadmReformulation::update_2nd()
 		  }
 		hess_2nd_built_ = true;
 	      }
-	    ::highs::bilevel::util::hgs_pass_hessian_from_map(model_2nd_, hess_2nd_);
+	    ::beers::util::hgs_pass_hessian_from_map(model_2nd_, hess_2nd_);
 	  }
-	::highs::bilevel::util::hgs_update(model_2nd_);
+	::beers::util::hgs_update(model_2nd_);
       }
 
 void
@@ -668,8 +668,8 @@ PadmReformulation::restore_warm_state()
 void
 PadmReformulation::use_primal_simplex()
       {
-	::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
-	::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
+	::beers::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
+	::beers::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
       }
 
 bool
@@ -684,7 +684,7 @@ PadmReformulation::add_or_update_objective_cut(Real rhs)
 	if (!has_objective_cut_)
 	  {
 	    // accumulate cu^T x + du^T y into dense coefficients
-	    RealVector dense_coeffs(::highs::bilevel::util::hgs_num_vars(model_1st_), 0);
+	    RealVector dense_coeffs(::beers::util::hgs_num_vars(model_1st_), 0);
 	    for (Count pos = 0; pos < data_.cu.num_nonzeros(); ++pos)
 	      {
 		dense_coeffs[data_.cu.index(pos)] += data_.cu.value(pos);
@@ -704,16 +704,16 @@ PadmReformulation::add_or_update_objective_cut(Real rhs)
 		    cut_coeffs.push_back(dense_coeffs[var_idx]);
 		  }
 	      }
-	    objective_cut_row_ = ::highs::bilevel::util::hgs_num_constrs(model_1st_);
-	    ::highs::bilevel::util::hgs_add_constr(model_1st_, cut_coeffs.size(), cut_idxs, cut_coeffs,
-				  ::highs::bilevel::util::hgs_less_equal(), rhs, "ul_objective_cut");
+	    objective_cut_row_ = ::beers::util::hgs_num_constrs(model_1st_);
+	    ::beers::util::hgs_add_constr(model_1st_, cut_coeffs.size(), cut_idxs, cut_coeffs,
+				  ::beers::util::hgs_less_equal(), rhs, "ul_objective_cut");
 	    has_objective_cut_ = true;
 	  }
 	else
 	  {
-	    ::highs::bilevel::util::hgs_rhs(model_1st_, objective_cut_row_, rhs);
+	    ::beers::util::hgs_rhs(model_1st_, objective_cut_row_, rhs);
 	  }
-	::highs::bilevel::util::hgs_update(model_1st_);
+	::beers::util::hgs_update(model_1st_);
       }
 
 PadmReformulation::Real
@@ -721,7 +721,7 @@ PadmReformulation::eval_strong_duality_error()
       {
 	strong_duality_error_ = 0;
 	// -0.5 mu * Gl * mu + (b-Cx)^T \lambda + bounds_stuff
-	strong_duality_error_ += ::highs::bilevel::util::hgs_obj_val(model_2nd_);
+	strong_duality_error_ += ::beers::util::hgs_obj_val(model_2nd_);
 
 	/// fetch the 1st solution once instead of one X() call per nonzero
 	const RealVector& xy = solution_1st();
@@ -814,7 +814,7 @@ PadmReformulation::solution_1st()
 	// a ref to a short col_value would instead hand callers silent OOB.
 	// Keep the loud failure mode.
 	require((Index)model_1st_.getSolution().col_value.size() >=
-		::highs::bilevel::util::hgs_num_vars(model_1st_));
+		::beers::util::hgs_num_vars(model_1st_));
 	return model_1st_.getSolution().col_value;
       }
 
@@ -826,7 +826,7 @@ PadmReformulation::solution_2nd()
 	    return seeded_2nd_;
 	  }
 	require((Index)model_2nd_.getSolution().col_value.size() >=
-		::highs::bilevel::util::hgs_num_vars(model_2nd_));
+		::beers::util::hgs_num_vars(model_2nd_));
 	return model_2nd_.getSolution().col_value;
       }
 
@@ -837,8 +837,8 @@ PadmReformulation::impose_integrality(const std::vector<Index>& cols)
 	// runs right after the (batched) relax_integer_vars above -- leaving
 	// it per-column would put the O(num_col^2) build back on the default
 	// PADM path, once per portfolio member.
-	::highs::bilevel::util::hgs_vtype_set(
-	    model_1st_, cols, ::highs::bilevel::util::hgs_integer());
+	::beers::util::hgs_vtype_set(
+	    model_1st_, cols, ::beers::util::hgs_integer());
 	mip_1st_ = mip_1st_ || !cols.empty();
       }
 
@@ -880,8 +880,8 @@ PadmReformulation::relax_integer_vars()
 	Index start = (relaxation_mode_ == RelaxationMode::LP_LP) ? Index(0) : ul;
 	const Index end = ul + ll;
 	// batched: the per-column setter is O(num_col) inside HiGHS
-	::highs::bilevel::util::hgs_vtype_range(
-	    model_1st_, start, end - 1, ::highs::bilevel::util::hgs_continuous());
+	::beers::util::hgs_vtype_range(
+	    model_1st_, start, end - 1, ::beers::util::hgs_continuous());
       }
 
 void
@@ -889,11 +889,11 @@ PadmReformulation::build_2nd()
       {
 	ModelBuilder::dual_lower_level_native(model_2nd_, data_, Index(0));
 	/// delete objective of the 2nd padm problem
-	RealVector coeffs(::highs::bilevel::util::hgs_num_vars(model_2nd_), 0);
-	::highs::bilevel::util::hgs_obj_coeffs(model_2nd_, coeffs);
+	RealVector coeffs(::beers::util::hgs_num_vars(model_2nd_), 0);
+	::beers::util::hgs_obj_coeffs(model_2nd_, coeffs);
 	if (data_.Gl.num_nonzeros() > 0)
 	  {
-	    ::highs::bilevel::util::hgs_remove_qobj(model_2nd_);
+	    ::beers::util::hgs_remove_qobj(model_2nd_);
 	  }
 	// The linearity check must run AFTER this model exists (build_1st runs
 	// first and would only see an empty model).  NB currently vacuous:
@@ -904,4 +904,4 @@ PadmReformulation::build_2nd()
       }
 
   } // namespace padm_heuristic
-} // namespace highs::bilevel
+} // namespace beers

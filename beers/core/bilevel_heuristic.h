@@ -22,7 +22,7 @@
 ///         never make the solver accept a point that is not bilevel
 ///         feasible.  Design record: docs/user_heuristics_plan.md.
 ///
-///         CONVENTIONS (the ones that bite; see highs/bilevel/README.md):
+///         CONVENTIONS (the ones that bite; see beers/README.md):
 ///           * Variables: the instance's primal vector is [x | y], leader
 ///             columns first (instance().ul_num_primal_vars of them), then
 ///             the follower's (instance().ll_num_primal_vars).  These are
@@ -59,7 +59,7 @@
 ///         and every submit_* included -- only from the thread run() was
 ///         called on, never from a thread the heuristic started.
 ///
-///         DETERMINISM.  In deterministic mode (HBS_DETERMINISTIC, the
+///         DETERMINISM.  In deterministic mode (BEERS_DETERMINISTIC, the
 ///         default) the solver's own work for your heuristic --
 ///         follower_response and the certification of your submissions --
 ///         is tick-budgeted, against an account of the call's cap in effort
@@ -73,17 +73,17 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_BILEVEL_HEURISTIC_H
-#define HIGHS_BILEVEL_BILEVEL_HEURISTIC_H 1
+#ifndef BEERS_BILEVEL_HEURISTIC_H
+#define BEERS_BILEVEL_HEURISTIC_H 1
 
 #include <limits>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include <bilevel/data/instance_data.h>
+#include <beers/data/instance_data.h>
 
-namespace highs::bilevel
+namespace beers
 {
   /// Where a user heuristic runs (a bitmask: combine with |).
   enum class HeuristicCallPoint : unsigned
@@ -152,8 +152,8 @@ namespace highs::bilevel
     /// dry node runs in a row; an accepted point resets it.
     bool backoff = true;
     /// Seconds of search (the solver's budget clock: effort seconds under
-    /// HBS_DETERMINISTIC) before the first node fire; < 0 => the built-in
-    /// warm-up, HBS_NODE_HEUR_START (default 5 s).
+    /// BEERS_DETERMINISTIC) before the first node fire; < 0 => the built-in
+    /// warm-up, BEERS_NODE_HEUR_START (default 5 s).
     double node_start = -1.0;
   };
 
@@ -164,7 +164,7 @@ namespace highs::bilevel
                 ///< (best first, stopping at the first acceptance; at most 64
                 ///< certifications per call, within an allowance of one cap
                 ///< -- wall seconds measured from the end of run(), or the
-                ///< call's effort account under HBS_DETERMINISTIC); only
+                ///< call's effort account under BEERS_DETERMINISTIC); only
                 ///< accepted points count in the round's decisions
     kAccepted,  ///< node: certified AND better than the incumbent; armed
     kRejected,  ///< certification refused it (or it did not improve)
@@ -193,7 +193,7 @@ namespace highs::bilevel
   class BilevelHeuristicContext
   {
   public:
-    using InstanceData = ::highs::bilevel::util::InstanceData;
+    using InstanceData = ::beers::util::InstanceData;
     using Pair = std::pair<int, int>;
 
     virtual ~BilevelHeuristicContext() = default;
@@ -284,7 +284,7 @@ namespace highs::bilevel
     /// presolve-derived effective bounds, which can follow from leader rows).
     /// Integer leader columns are rounded and x is clamped to its box.
     /// Counts against this call's budget: under
-    /// HBS_DETERMINISTIC its LPs are limited in simplex ticks by the call's
+    /// BEERS_DETERMINISTIC its LPs are limited in simplex ticks by the call's
     /// remaining effort account (the cap in effort seconds, drawn down by
     /// earlier responses and certifications), otherwise by time_left();
     /// kFailed at once when that is spent.  Not thread-safe (see the file
@@ -333,15 +333,15 @@ namespace highs::bilevel
 
   namespace core
   {
-    using ::highs::bilevel::BilevelCandidateSink;
-    using ::highs::bilevel::BilevelHeuristic;
-    using ::highs::bilevel::BilevelHeuristicContext;
-    using ::highs::bilevel::FollowerResponse;
-    using ::highs::bilevel::HeuristicCallPoint;
-    using ::highs::bilevel::HeuristicSchedule;
-    using ::highs::bilevel::RootSlot;
-    using ::highs::bilevel::SubmitStatus;
+    using ::beers::BilevelCandidateSink;
+    using ::beers::BilevelHeuristic;
+    using ::beers::BilevelHeuristicContext;
+    using ::beers::FollowerResponse;
+    using ::beers::HeuristicCallPoint;
+    using ::beers::HeuristicSchedule;
+    using ::beers::RootSlot;
+    using ::beers::SubmitStatus;
   }  // namespace core
-}  // namespace highs::bilevel
+}  // namespace beers
 
-#endif  // HIGHS_BILEVEL_BILEVEL_HEURISTIC_H
+#endif  // BEERS_BILEVEL_HEURISTIC_H

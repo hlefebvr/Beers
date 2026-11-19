@@ -1,122 +1,122 @@
 # ---------------------------------------------------------------------------
-# CTest cases for the standalone HiGHS bilevel solver (highs-bilevel).
+# CTest cases for the standalone HiGHS bilevel solver (beers).
 #
 # Drives the binary through check_kkt_bounds.py, which asserts the returned
 # objective equals the reference optimum in reference_optima.txt (and that the
 # solver does NOT report Infeasible) for every listed instance. Instances are
 # vendored under instances/ so the fork is self-testing without the wrapper.
 #
-# Unlike the wrapper, no LD_LIBRARY_PATH juggling is needed: highs-bilevel-bin
+# Unlike the wrapper, no LD_LIBRARY_PATH juggling is needed: beers
 # links the fork's libhighs directly (RPATH), so the fork-only complementarity
 # symbols always resolve.
 # ---------------------------------------------------------------------------
 
-if(BUILD_BILEVEL)
+if(BUILD_BEERS)
   find_package(Python3 COMPONENTS Interpreter QUIET)
   if(NOT Python3_Interpreter_FOUND)
     message(STATUS "Bilevel CTest: python3 not found; skipping bilevel tests")
     return()
   endif()
 
-  set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
-  set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
+  set(BEERS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
+  set(BEERS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
 
-  add_executable(hbs-test-recovery-budget TestRecoveryBudget.cpp)
-  target_link_libraries(hbs-test-recovery-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-recovery-budget PRIVATE cxx_std_17)
-  target_compile_definitions(hbs-test-recovery-budget PRIVATE
-    HBS_E226_MPS="${PROJECT_SOURCE_DIR}/check/instances/e226.mps")
-  add_test(NAME hbs_unit_recovery_budget COMMAND hbs-test-recovery-budget)
-  add_executable(hbs-test-heuristic-budget TestHeuristicBudget.cpp)
-  target_link_libraries(hbs-test-heuristic-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-heuristic-budget PRIVATE cxx_std_17)
-  add_test(NAME hbs_heuristic_nominal_budget COMMAND hbs-test-heuristic-budget)
-  set_tests_properties(hbs_heuristic_nominal_budget PROPERTIES
-    ENVIRONMENT "HBS_DETERMINISTIC=1")
+  add_executable(beers-test-recovery-budget TestRecoveryBudget.cpp)
+  target_link_libraries(beers-test-recovery-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-recovery-budget PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-recovery-budget PRIVATE
+    BEERS_E226_MPS="${PROJECT_SOURCE_DIR}/check/instances/e226.mps")
+  add_test(NAME beers_unit_recovery_budget COMMAND beers-test-recovery-budget)
+  add_executable(beers-test-heuristic-budget TestHeuristicBudget.cpp)
+  target_link_libraries(beers-test-heuristic-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-heuristic-budget PRIVATE cxx_std_17)
+  add_test(NAME beers_heuristic_nominal_budget COMMAND beers-test-heuristic-budget)
+  set_tests_properties(beers_heuristic_nominal_budget PROPERTIES
+    ENVIRONMENT "BEERS_DETERMINISTIC=1")
 
   # The auxiliary-LP clock (HighsLpBackend::setAuxiliaryWork): presolve,
   # postsolve and scans are booked on make_aux_lp's LPs only, and a work
   # limit stops the presolve (docs/determinism.md, "Auxiliary-LP clock").
-  add_executable(hbs-test-aux-lp-work TestAuxLpWork.cpp)
-  target_link_libraries(hbs-test-aux-lp-work PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-aux-lp-work PRIVATE cxx_std_17)
-  add_test(NAME hbs_aux_lp_work COMMAND hbs-test-aux-lp-work)
+  add_executable(beers-test-aux-lp-work TestAuxLpWork.cpp)
+  target_link_libraries(beers-test-aux-lp-work PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-aux-lp-work PRIVATE cxx_std_17)
+  add_test(NAME beers_aux_lp_work COMMAND beers-test-aux-lp-work)
 
-  add_executable(hbs-test-rounding-budget TestRoundingBudget.cpp)
-  target_link_libraries(hbs-test-rounding-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-rounding-budget PRIVATE cxx_std_17)
+  add_executable(beers-test-rounding-budget TestRoundingBudget.cpp)
+  target_link_libraries(beers-test-rounding-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-rounding-budget PRIVATE cxx_std_17)
   # The names keep the "_highs" infix they had when more LP backends ran
   # these cases.
-  add_test(NAME "hbs_user_service_budget_highs"
-    COMMAND "$<TARGET_FILE:hbs-test-user-heur>" detservice
-      "${HBS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
-      "$<TARGET_FILE:highs-bilevel-bin>")
-  set_tests_properties("hbs_user_service_budget_highs" PROPERTIES
-    ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=210000000")
-  add_test(NAME "hbs_deterministic_backend_highs"
+  add_test(NAME "beers_user_service_budget_highs"
+    COMMAND "$<TARGET_FILE:beers-test-user-heur>" detservice
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
+      "$<TARGET_FILE:beers>")
+  set_tests_properties("beers_user_service_budget_highs" PROPERTIES
+    ENVIRONMENT "BEERS_DETERMINISTIC=1;BEERS_TICKS_PER_SEC=210000000")
+  add_test(NAME "beers_deterministic_backend_highs"
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_deterministic_backend.py"
-      "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+      "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
   foreach(_case effort retry-budget zero deadline integer invalid-rate
                 invalid-rate-inf persistent-wall)
-    set(_test "hbs_rounding_budget_highs_${_case}")
+    set(_test "beers_rounding_budget_highs_${_case}")
     set(_mode "${_case}")
     if(_case STREQUAL "invalid-rate-inf")
       set(_mode "invalid-rate")
     endif()
-    add_test(NAME "${_test}" COMMAND hbs-test-rounding-budget "${_mode}")
+    add_test(NAME "${_test}" COMMAND beers-test-rounding-budget "${_mode}")
     if(_case STREQUAL "persistent-wall")
-      set_tests_properties("${_test}" PROPERTIES ENVIRONMENT "HBS_DETERMINISTIC=0")
+      set_tests_properties("${_test}" PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0")
     elseif(_case STREQUAL "invalid-rate")
       set_tests_properties("${_test}" PROPERTIES
-        ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=nan")
+        ENVIRONMENT "BEERS_DETERMINISTIC=1;BEERS_TICKS_PER_SEC=nan")
     elseif(_case STREQUAL "invalid-rate-inf")
       set_tests_properties("${_test}" PROPERTIES
-        ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=inf")
+        ENVIRONMENT "BEERS_DETERMINISTIC=1;BEERS_TICKS_PER_SEC=inf")
     elseif(_case STREQUAL "retry-budget")
       set_tests_properties("${_test}" PROPERTIES
-        ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=210000000")
+        ENVIRONMENT "BEERS_DETERMINISTIC=1;BEERS_TICKS_PER_SEC=210000000")
     else()
       set_tests_properties("${_test}" PROPERTIES
-        ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=1")
+        ENVIRONMENT "BEERS_DETERMINISTIC=1;BEERS_TICKS_PER_SEC=1")
     endif()
   endforeach()
 
-  add_executable(hbs-test-follower-unboundedness TestFollowerUnboundedness.cpp)
-  target_link_libraries(hbs-test-follower-unboundedness PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-follower-unboundedness PRIVATE cxx_std_17)
-  set_target_properties(hbs-test-follower-unboundedness PROPERTIES UNITY_BUILD OFF)
-  add_test(NAME hbs_unit_follower_unboundedness COMMAND hbs-test-follower-unboundedness)
-  add_test(NAME hbs_follower_unboundedness_cli
+  add_executable(beers-test-follower-unboundedness TestFollowerUnboundedness.cpp)
+  target_link_libraries(beers-test-follower-unboundedness PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-follower-unboundedness PRIVATE cxx_std_17)
+  set_target_properties(beers-test-follower-unboundedness PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_follower_unboundedness COMMAND beers-test-follower-unboundedness)
+  add_test(NAME beers_follower_unboundedness_cli
            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_follower_unboundedness.py"
-                   "$<TARGET_FILE:highs-bilevel-bin>")
+                   "$<TARGET_FILE:beers>")
 
   # Compile the actual certificate routine with unsafe arithmetic flags.
   # Rename its public symbol so these binaries cannot use the safe library copy.
   if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     foreach(_mode fast finite)
-      set(_target "hbs-test-follower-unboundedness-${_mode}")
+      set(_target "beers-test-follower-unboundedness-${_mode}")
       add_executable(${_target} TestFollowerUnboundednessArithmetic.cpp
-        "${PROJECT_SOURCE_DIR}/highs/bilevel/core/follower_unboundedness.cpp")
+        "${PROJECT_SOURCE_DIR}/beers/core/follower_unboundedness.cpp")
       target_link_libraries(${_target} PRIVATE ${PROJECT_NAMESPACE}::highs)
       target_compile_features(${_target} PRIVATE cxx_std_17)
       target_compile_definitions(${_target} PRIVATE
-        check_follower_unboundedness=hbs_unsafe_follower_unboundedness_check)
+        check_follower_unboundedness=beers_unsafe_follower_unboundedness_check)
       set_target_properties(${_target} PROPERTIES UNITY_BUILD OFF)
       if(_mode STREQUAL "fast")
         target_compile_options(${_target} PRIVATE -ffast-math)
       else()
         target_compile_options(${_target} PRIVATE -ffinite-math-only)
       endif()
-      add_test(NAME "hbs_follower_unboundedness_${_mode}_arithmetic" COMMAND ${_target})
+      add_test(NAME "beers_follower_unboundedness_${_mode}_arithmetic" COMMAND ${_target})
     endforeach()
   endif()
 
-  macro(_hbs_test TEST_NAME INSTANCE_RELPATH TIME_LIMIT SUFFIX)
+  macro(_beers_test TEST_NAME INSTANCE_RELPATH TIME_LIMIT SUFFIX)
     add_test(
       NAME "${TEST_NAME}${SUFFIX}_highs_bnb"
-      COMMAND ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
-              --kkt-solver     "$<TARGET_FILE:highs-bilevel-bin>"
-              --instance       "${HBS_INSTANCE_ROOT}/${INSTANCE_RELPATH}"
+      COMMAND ${Python3_EXECUTABLE} "${BEERS_SCRIPT}"
+              --kkt-solver     "$<TARGET_FILE:beers>"
+              --instance       "${BEERS_INSTANCE_ROOT}/${INSTANCE_RELPATH}"
               --solver-backend highs
               --time-limit     ${TIME_LIMIT}
               --relaxation     lp-lp
@@ -124,45 +124,45 @@ if(BUILD_BILEVEL)
     )
   endmacro()
 
-  macro(add_hbs_test TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
-    _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "")
+  macro(add_beers_test TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
+    _beers_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "")
   endmacro()
 
-  macro(add_hbs_test_pscost TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
-    _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "_pscost" --branching-rule pseudocost)
+  macro(add_beers_test_pscost TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
+    _beers_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "_pscost" --branching-rule pseudocost)
   endmacro()
 
   # Easy instances — solve to optimality within 60 s
-  add_hbs_test(hbs_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
-  add_hbs_test(hbs_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"      60)
-  add_hbs_test(hbs_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
+  add_beers_test(beers_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
+  add_beers_test(beers_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"      60)
+  add_beers_test(beers_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
 
   # Harder instances — 15 s time limit
-  add_hbs_test(hbs_bmilplib_110_10_tl "benchmark-mixed-integer/bmilplib_110_10" 15)
-  add_hbs_test(hbs_bmilplib_410_8_tl  "benchmark-mixed-integer/bmilplib_410_8"  15)
+  add_beers_test(beers_bmilplib_110_10_tl "benchmark-mixed-integer/bmilplib_110_10" 15)
+  add_beers_test(beers_bmilplib_410_8_tl  "benchmark-mixed-integer/bmilplib_410_8"  15)
 
   # Regression net for the complementarity-aware presolve + B&B completeness
   # fixes: instances that were silently wrong before the guards.
-  add_hbs_test(hbs_miblp_20_20_50_0110_15_5 "benchmark-pure-integer/miblp_20_20_50_0110_15_5" 30)
-  add_hbs_test(hbs_general20-20-20-20-20-2  "benchmark-interdiction/general20-20-20-20-20-2"  30)
-  add_hbs_test(hbs_general20-20-10-20-20-4  "benchmark-interdiction/general20-20-10-20-20-4"  60)
+  add_beers_test(beers_miblp_20_20_50_0110_15_5 "benchmark-pure-integer/miblp_20_20_50_0110_15_5" 30)
+  add_beers_test(beers_general20-20-20-20-20-2  "benchmark-interdiction/general20-20-20-20-20-2"  30)
+  add_beers_test(beers_general20-20-10-20-20-4  "benchmark-interdiction/general20-20-10-20-20-4"  60)
 
   # Pseudocost branching rule — verifies correct bounds when pseudocost scoring
   # selects complementarity pairs.
-  add_hbs_test_pscost(hbs_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
-  add_hbs_test_pscost(hbs_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"      60)
-  add_hbs_test_pscost(hbs_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
-  add_hbs_test_pscost(hbs_bmilplib_110_10_tl "benchmark-mixed-integer/bmilplib_110_10" 15)
-  add_hbs_test_pscost(hbs_bmilplib_410_8_tl  "benchmark-mixed-integer/bmilplib_410_8"  15)
+  add_beers_test_pscost(beers_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
+  add_beers_test_pscost(beers_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"      60)
+  add_beers_test_pscost(beers_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
+  add_beers_test_pscost(beers_bmilplib_110_10_tl "benchmark-mixed-integer/bmilplib_110_10" 15)
+  add_beers_test_pscost(beers_bmilplib_410_8_tl  "benchmark-mixed-integer/bmilplib_410_8"  15)
 
-  # --preset literature (app/presets.cpp): the reference optimum, the banner
+  # --preset literature (beers/app/presets.cpp): the reference optimum, the banner
   # rows, and a root heuristics table holding PADM alone.  On this instance
   # the defaults also run DVS (root LP), PADM (alt) and CLNS, so the --forbid
   # is not vacuous.  The preset runs on the in-tree HiGHS LP solver.
-  set(_hbs_preset_lit --solver-arg=--preset --solver-arg=literature)
-  _hbs_test(hbs_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
+  set(_beers_preset_lit --solver-arg=--preset --solver-arg=literature)
+  _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
             "_preset_literature"
-            ${_hbs_preset_lit}
+            ${_beers_preset_lit}
             --require "^  Preset +literature$"
             --require "^  Compl[.] cuts +off$"
             --require "^ +[*] PADM +-?[0-9]"
@@ -173,57 +173,57 @@ if(BUILD_BILEVEL)
   # instead of being killed.  The live available-memory check is not exercised
   # here: it only fires for a process holding >= 1 GB.
   add_test(
-    NAME hbs_memory_limit_stop
-    COMMAND $<TARGET_FILE:highs-bilevel-bin>
-            -i "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8"
+    NAME beers_memory_limit_stop
+    COMMAND $<TARGET_FILE:beers>
+            -i "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8"
             -t 30 --memory-limit 1e-9
   )
-  set_tests_properties(hbs_memory_limit_stop PROPERTIES
+  set_tests_properties(beers_memory_limit_stop PROPERTIES
     PASS_REGULAR_EXPRESSION "Status +Memory limit reached")
 
   # The node queue's self-check on a 1,400-node tree: every queued stack
   # against the domain's reduction, every pop against the stack queued, and
   # the per-column index against the open nodes' stacks (it aborts with an
-  # "HBS_NODE_STACK_CHECK:" message on a mismatch).
+  # "BEERS_NODE_STACK_CHECK:" message on a mismatch).
   add_test(
-    NAME hbs_node_queue_self_check
-    COMMAND $<TARGET_FILE:highs-bilevel-bin>
-            -i "${HBS_INSTANCE_ROOT}/benchmark-interdiction/OR10x100-0.50_10.dat-50"
+    NAME beers_node_queue_self_check
+    COMMAND $<TARGET_FILE:beers>
+            -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x100-0.50_10.dat-50"
             -r lp-lp -t 60 -j 1
   )
-  set_tests_properties(hbs_node_queue_self_check PROPERTIES
-    ENVIRONMENT "HBS_NODE_STACK_CHECK=1"
+  set_tests_properties(beers_node_queue_self_check PROPERTIES
+    ENVIRONMENT "BEERS_NODE_STACK_CHECK=1"
     PASS_REGULAR_EXPRESSION "Status +Optimal"
-    FAIL_REGULAR_EXPRESSION "HBS_NODE_STACK_CHECK:")
+    FAIL_REGULAR_EXPRESSION "BEERS_NODE_STACK_CHECK:")
 
-  # The feature controls (bilevel/core/feature_controls.h): option records
+  # The feature controls (beers/core/feature_controls.h): option records
   # bound to their own object's fields, the retired-environment errors, the
   # documentation table checked against the registry, and the command line
   # (sources in the banner, preset order, options files, usage errors).
-  add_executable(hbs-test-feature-controls TestFeatureControls.cpp)
-  target_link_libraries(hbs-test-feature-controls PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-feature-controls PRIVATE cxx_std_17)
-  add_test(NAME hbs_unit_feature_controls_options
-           COMMAND hbs-test-feature-controls options)
-  add_test(NAME hbs_unit_feature_controls_retired
-           COMMAND hbs-test-feature-controls retired)
-  add_test(NAME hbs_unit_feature_controls_docs
-           COMMAND hbs-test-feature-controls docs
-                   "${PROJECT_SOURCE_DIR}/highs/bilevel/docs/solver_options.md")
-  add_test(NAME hbs_feature_controls_cli
+  add_executable(beers-test-feature-controls TestFeatureControls.cpp)
+  target_link_libraries(beers-test-feature-controls PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-feature-controls PRIVATE cxx_std_17)
+  add_test(NAME beers_unit_feature_controls_options
+           COMMAND beers-test-feature-controls options)
+  add_test(NAME beers_unit_feature_controls_retired
+           COMMAND beers-test-feature-controls retired)
+  add_test(NAME beers_unit_feature_controls_docs
+           COMMAND beers-test-feature-controls docs
+                   "${PROJECT_SOURCE_DIR}/beers/docs/solver_options.md")
+  add_test(NAME beers_feature_controls_cli
            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_feature_controls.py"
-                   "$<TARGET_FILE:highs-bilevel-bin>"
-                   "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2"
+                   "$<TARGET_FILE:beers>"
+                   "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2"
                    "${CMAKE_CURRENT_BINARY_DIR}/feature_controls")
 
   # Every option a preset sets has a row in the feature-control table of
   # solver_options.md with the preset's value, so a renamed or deleted
   # option fails here instead of silently measuring the defaults.
   add_test(
-    NAME hbs_presets_documented
+    NAME beers_presets_documented
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_presets.py"
-            --presets     "${PROJECT_SOURCE_DIR}/app/presets.cpp"
-            --options-doc "${PROJECT_SOURCE_DIR}/highs/bilevel/docs/solver_options.md"
+            --presets     "${PROJECT_SOURCE_DIR}/beers/app/presets.cpp"
+            --options-doc "${PROJECT_SOURCE_DIR}/beers/docs/solver_options.md"
   )
 
   # ---------------------------------------------------------------------------
@@ -239,23 +239,23 @@ if(BUILD_BILEVEL)
   #
   # PASS_REGULAR_EXPRESSION, so the test asserts the diagnostic itself rather
   # than merely a non-zero exit.
-  macro(add_hbs_aux_reject NAME PATTERN)
+  macro(add_beers_aux_reject NAME PATTERN)
     add_test(
-      NAME hbs_aux_reject_${NAME}
-      COMMAND $<TARGET_FILE:highs-bilevel-bin>
-              -i "${HBS_INSTANCE_ROOT}/malformed/${NAME}" -t 5
+      NAME beers_aux_reject_${NAME}
+      COMMAND $<TARGET_FILE:beers>
+              -i "${BEERS_INSTANCE_ROOT}/malformed/${NAME}" -t 5
     )
-    set_tests_properties(hbs_aux_reject_${NAME} PROPERTIES
+    set_tests_properties(beers_aux_reject_${NAME} PROPERTIES
       PASS_REGULAR_EXPRESSION "${PATTERN}")
   endmacro()
-  add_hbs_aux_reject(aux_bad_count
+  add_beers_aux_reject(aux_bad_count
                      "AUX_FILE_PARSER: Trailing characters after the @NUMVARS")
-  add_hbs_aux_reject(aux_bad_coeff
+  add_beers_aux_reject(aux_bad_coeff
                      "AUX_FILE_PARSER: Trailing characters in objective coefficient")
 
   # ---------------------------------------------------------------------------
-  # Lower-level presolve (highs/bilevel/core/ll_presolve.hpp, spec in
-  # highs/bilevel/docs/ll_presolve_spec.md).  Hand-built synthetic instances
+  # Lower-level presolve (beers/core/ll_presolve.hpp, spec in
+  # beers/docs/ll_presolve_spec.md).  Hand-built synthetic instances
   # with exactly known optimistic optima (listed in reference_optima.txt), so
   # a presolve reduction that changes the optimum fails hard.  Each instance
   # runs twice: with the gates at their defaults (LL presolve ON) and with
@@ -296,45 +296,45 @@ if(BUILD_BILEVEL)
   #    RF3's link; under _llpoff all 3 links are installed and the root
   #    decides coverage on them.
   # ---------------------------------------------------------------------------
-  add_hbs_test(hbs_synth_dualfix "synthetic/synth_dualfix" 30)
+  add_beers_test(beers_synth_dualfix "synthetic/synth_dualfix" 30)
   # Pins the MPS objective CONSTANT: identical to synth_dualfix but with an
   # objective-row RHS entry, so its optimum is 7.0 rather than 0.0.  A loader
   # that ignores HighsLp::offset_ returns 0.0 here.
-  add_hbs_test(hbs_synth_objconst "synthetic/synth_objconst" 30)
+  add_beers_test(beers_synth_objconst "synthetic/synth_objconst" 30)
   # synth_uh_response (TestUserHeuristics' follower_response regressions):
   # UL min Y - Z + 2W - 100, X, Z in [0,1]; LL max Y + W s.t. RF1: Y <= X,
   # RF3: Y + X/2 <= 1.5, RF2: W <= Z, RF4: W + Z/2 <= 1.5, Y, W >= 0.  On
   # [0,1] X <= 1.5 - X/2, so the follower answers Y = X, W = Z, and the
   # leader objective is X + Z - 100: optimum X = Z = 0, -100.
-  add_hbs_test(hbs_synth_uh_response "synthetic/synth_uh_response" 30)
-  add_hbs_test(hbs_synth_deadrow "synthetic/synth_deadrow" 30)
-  add_hbs_test(hbs_synth_elastic "synthetic/synth_elastic" 30)
-  add_hbs_test(hbs_synth_emptyd "synthetic/synth_emptyd" 30)
-  set(_hbs_llpoff --solver-arg=-o --solver-arg=bilevel_presolve_lower_level=off)
-  _hbs_test(hbs_synth_dualfix "synthetic/synth_dualfix" 30 "_llpoff" ${_hbs_llpoff})
-  _hbs_test(hbs_synth_deadrow "synthetic/synth_deadrow" 30 "_llpoff" ${_hbs_llpoff})
-  _hbs_test(hbs_synth_elastic "synthetic/synth_elastic" 30 "_llpoff" ${_hbs_llpoff})
-  _hbs_test(hbs_synth_emptyd "synthetic/synth_emptyd" 30 "_llpoff" ${_hbs_llpoff})
+  add_beers_test(beers_synth_uh_response "synthetic/synth_uh_response" 30)
+  add_beers_test(beers_synth_deadrow "synthetic/synth_deadrow" 30)
+  add_beers_test(beers_synth_elastic "synthetic/synth_elastic" 30)
+  add_beers_test(beers_synth_emptyd "synthetic/synth_emptyd" 30)
+  set(_beers_llpoff --solver-arg=-o --solver-arg=bilevel_presolve_lower_level=off)
+  _beers_test(beers_synth_dualfix "synthetic/synth_dualfix" 30 "_llpoff" ${_beers_llpoff})
+  _beers_test(beers_synth_deadrow "synthetic/synth_deadrow" 30 "_llpoff" ${_beers_llpoff})
+  _beers_test(beers_synth_elastic "synthetic/synth_elastic" 30 "_llpoff" ${_beers_llpoff})
+  _beers_test(beers_synth_emptyd "synthetic/synth_emptyd" 30 "_llpoff" ${_beers_llpoff})
   # End-to-end optima for the three LL-presolve corners pinned by the unit
   # binary above (C1.b ub release, C1.c elastic flip, Gl/Hl stand-down).
   # Derivations in reference_optima.txt; each also runs an _llpoff arm so the
   # reduction is proven to change no optimum.
-  add_hbs_test(hbs_synth_release "synthetic/synth_release" 30)
-  add_hbs_test(hbs_synth_c1c     "synthetic/synth_c1c"     30)
-  add_hbs_test(hbs_synth_glstand "synthetic/synth_glstand" 30)
-  _hbs_test(hbs_synth_release "synthetic/synth_release" 30 "_llpoff" ${_hbs_llpoff})
-  _hbs_test(hbs_synth_c1c     "synthetic/synth_c1c"     30 "_llpoff" ${_hbs_llpoff})
-  _hbs_test(hbs_synth_glstand "synthetic/synth_glstand" 30 "_llpoff" ${_hbs_llpoff})
+  add_beers_test(beers_synth_release "synthetic/synth_release" 30)
+  add_beers_test(beers_synth_c1c     "synthetic/synth_c1c"     30)
+  add_beers_test(beers_synth_glstand "synthetic/synth_glstand" 30)
+  _beers_test(beers_synth_release "synthetic/synth_release" 30 "_llpoff" ${_beers_llpoff})
+  _beers_test(beers_synth_c1c     "synthetic/synth_c1c"     30 "_llpoff" ${_beers_llpoff})
+  _beers_test(beers_synth_glstand "synthetic/synth_glstand" 30 "_llpoff" ${_beers_llpoff})
   set_tests_properties(
-    hbs_synth_dualfix_llpoff_highs_bnb
-    hbs_synth_deadrow_llpoff_highs_bnb
-    hbs_synth_elastic_llpoff_highs_bnb
-    hbs_synth_emptyd_llpoff_highs_bnb
-    hbs_synth_release_llpoff_highs_bnb
-    hbs_synth_c1c_llpoff_highs_bnb
-    hbs_synth_glstand_llpoff_highs_bnb
+    beers_synth_dualfix_llpoff_highs_bnb
+    beers_synth_deadrow_llpoff_highs_bnb
+    beers_synth_elastic_llpoff_highs_bnb
+    beers_synth_emptyd_llpoff_highs_bnb
+    beers_synth_release_llpoff_highs_bnb
+    beers_synth_c1c_llpoff_highs_bnb
+    beers_synth_glstand_llpoff_highs_bnb
     PROPERTIES ENVIRONMENT
-      "HIGHS_COMPL_FBBT_ROUNDS=0")
+      "BEERS_COMPL_FBBT_ROUNDS=0")
 
   # Optimistic ties (synth_optimistic, derivation in reference_optima.txt):
   # seven independent blocks, five with a follower TIE the optimistic leader
@@ -349,17 +349,17 @@ if(BUILD_BILEVEL)
   # rules fired; the other arms run the same instance through the
   # literature preset, with the front-end C1.b/C1.c off (so HPresolve's
   # pair rules alone must keep the optimistic optimum), and everything off.
-  _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 ""
+  _beers_test(beers_synth_optimistic "synthetic/synth_optimistic" 30 ""
             --require "Duality fixings +1 "
             --require "Dead rows +1$"
             --require "Empty-D rows +1$"
             --require "Dominated bnds +2 ")
-  _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_preset_literature"
-            ${_hbs_preset_lit})
-  _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_llbcoff"
+  _beers_test(beers_synth_optimistic "synthetic/synth_optimistic" 30 "_preset_literature"
+            ${_beers_preset_lit})
+  _beers_test(beers_synth_optimistic "synthetic/synth_optimistic" 30 "_llbcoff"
             --solver-arg=-o --solver-arg=bilevel_ll_dead_rows=off
             --solver-arg=-o --solver-arg=bilevel_ll_elastic_chain=off)
-  _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_alloff"
+  _beers_test(beers_synth_optimistic "synthetic/synth_optimistic" 30 "_alloff"
             --solver-arg=-p --solver-arg=off
             --solver-arg=-o --solver-arg=bilevel_presolve_lower_level=off
             --solver-arg=-o --solver-arg=bilevel_presolve_upper_level=off
@@ -371,33 +371,33 @@ if(BUILD_BILEVEL)
   # single-row column would go through the singleton path instead).  The
   # [compl-dualfix] counter proves it fired; the optimum is from
   # reference_optima.txt.
-  _hbs_test(hbs_synth_ulfix "synthetic/synth_ulfix" 30 "_dualfix"
+  _beers_test(beers_synth_ulfix "synthetic/synth_ulfix" 30 "_dualfix"
             --require "non-member columns fixed by locks: 2$")
-  set_tests_properties(hbs_synth_ulfix_dualfix_highs_bnb PROPERTIES ENVIRONMENT
-    "HBS_PRESOLVE_TIMING=1")
+  set_tests_properties(beers_synth_ulfix_dualfix_highs_bnb PROPERTIES ENVIRONMENT
+    "BEERS_PRESOLVE_TIMING=1")
   # The exemption's finite-bound guard: XF is decoupled and lock-free UPWARD
   # but has no upper bound, so it must NOT be fixed (fixing it at +inf made
   # neos-2746589-doon_0_100 "Primal infeasible or unbounded").  Only XP is.
   # Mutation check: without the guard this instance reports exactly that.
-  _hbs_test(hbs_synth_dualfix_inf "synthetic/synth_dualfix_inf" 30 ""
+  _beers_test(beers_synth_dualfix_inf "synthetic/synth_dualfix_inf" 30 ""
             --require "non-member columns fixed by locks: 1$")
-  set_tests_properties(hbs_synth_dualfix_inf_highs_bnb PROPERTIES ENVIRONMENT
-    "HBS_PRESOLVE_TIMING=1")
+  set_tests_properties(beers_synth_dualfix_inf_highs_bnb PROPERTIES ENVIRONMENT
+    "BEERS_PRESOLVE_TIMING=1")
 
   # SD link-gate C1/C2 coverage: the one link is covered ONLY by the compl-
   # substituted family C1 (open C_p x box, closed D_p y box, finite lambda
   # corner), so the classic-only gate discards the whole -R block while the
   # default gate keeps it.  The gate is the ROOT one (HighsSdRootAggregate;
   # the build-time gate is deleted).  The default arm exercises it AND the
-  # builder's C1 emission; the _classicgate arm (HBS_SD_GATE_MIX=0) exercises
+  # builder's C1 emission; the _classicgate arm (BEERS_SD_GATE_MIX=0) exercises
   # the root's "skipped: link N has no overestimator" path.  BOTH must return
   # 2.0 -- i.e. the C1 acceptance changes no optimum.  (Derivation:
   # reference_optima.txt.)
-  add_hbs_test(hbs_synth_gatemix "synthetic/synth_gatemix" 30)
-  _hbs_test(hbs_synth_gatemix "synthetic/synth_gatemix" 30 "_classicgate")
+  add_beers_test(beers_synth_gatemix "synthetic/synth_gatemix" 30)
+  _beers_test(beers_synth_gatemix "synthetic/synth_gatemix" 30 "_classicgate")
   set_tests_properties(
-    hbs_synth_gatemix_classicgate_highs_bnb
-    PROPERTIES ENVIRONMENT "HBS_SD_GATE_MIX=0")
+    beers_synth_gatemix_classicgate_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_SD_GATE_MIX=0")
 
   # Auxiliary solves at -j >= 2 (mip/HighsAuxiliarySolve.h).  Every case
   # above runs at -j 1, where a private Highs with threads=1 matches the
@@ -407,7 +407,7 @@ if(BUILD_BILEVEL)
   # instance must still derive the EF row and run lambda-cleanup without a
   # single errored solve.  The --require patterns keep the check from
   # passing vacuously if either feature stops running here for any reason.
-  _hbs_test(hbs_general20-20-20-20-20-2
+  _beers_test(beers_general20-20-20-20-20-2
             "benchmark-interdiction/general20-20-20-20-20-2" 30 "_j2"
             --threads 2
             --require "SD root block +.*EF: aggregated row derived"
@@ -415,25 +415,25 @@ if(BUILD_BILEVEL)
             --forbid  "SD root block +.*plain probe solve failed"
             --forbid  "error=[1-9]")
   set_tests_properties(
-    hbs_general20-20-20-20-20-2_j2_highs_bnb
-    PROPERTIES ENVIRONMENT "HBS_LAMBDA_CLEANUP_STATS=1;HBS_DETERMINISTIC=0")
+    beers_general20-20-20-20-20-2_j2_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_LAMBDA_CLEANUP_STATS=1;BEERS_DETERMINISTIC=0")
 
   # The three feature controls that have no former variable, each switched
   # off, must keep the reference optimum: the complementarity tightening in
   # presolve (the pair release still runs), the parallel root probe (wall
   # mode, -j 2, so the pass would fan out) and the cut-usefulness detector
   # (with node cuts, where it acts).
-  _hbs_test(hbs_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
+  _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
             "_compl_tightening_off"
             --solver-arg=-o --solver-arg=bilevel_presolve_compl_tightening=off)
-  _hbs_test(hbs_general20-20-20-20-20-2 "benchmark-interdiction/general20-20-20-20-20-2" 30
+  _beers_test(beers_general20-20-20-20-20-2 "benchmark-interdiction/general20-20-20-20-20-2" 30
             "_j2_parallel_probe_off"
             --threads 2
             --solver-arg=-o --solver-arg=bilevel_parallel_root_probe=off)
   set_tests_properties(
-    hbs_general20-20-20-20-20-2_j2_parallel_probe_off_highs_bnb
-    PROPERTIES ENVIRONMENT "HBS_DETERMINISTIC=0")
-  _hbs_test(hbs_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
+    beers_general20-20-20-20-20-2_j2_parallel_probe_off_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0")
+  _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
             "_cut_use_detector_off"
             --solver-arg=-C --solver-arg=both
             --solver-arg=-o --solver-arg=bilevel_cut_use_detector=off)
@@ -441,51 +441,51 @@ if(BUILD_BILEVEL)
   # Unit test pinning the duality-fixing SIGN CONVENTION (the spec's #1 trap:
   # the fork stores the follower objective dl in MAXIMIZE convention).  Plain
   # assert-style binary; see TestLLPresolve.cpp for the case table.
-  add_executable(hbs-test-ll-presolve TestLLPresolve.cpp)
-  target_link_libraries(hbs-test-ll-presolve PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-ll-presolve PRIVATE cxx_std_17)
-  set_target_properties(hbs-test-ll-presolve PROPERTIES UNITY_BUILD OFF)
+  add_executable(beers-test-ll-presolve TestLLPresolve.cpp)
+  target_link_libraries(beers-test-ll-presolve PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-ll-presolve PRIVATE cxx_std_17)
+  set_target_properties(beers-test-ll-presolve PROPERTIES UNITY_BUILD OFF)
   add_test(
-    NAME hbs_unit_ll_presolve_signs
-    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_signs"
+    NAME beers_unit_ll_presolve_signs
+    COMMAND beers-test-ll-presolve "${BEERS_INSTANCE_ROOT}/synthetic/synth_signs"
   )
   # Same binary, second case table: C1.e (LL rows with D_p == 0).  Separate
   # ctest case so a failure names the RULE, not just the file -- and because
   # this arm builds the KKT dual block, which the sign arm has no need for.
   add_test(
-    NAME hbs_unit_ll_presolve_emptyd
-    COMMAND hbs-test-ll-presolve --emptyd
-            "${HBS_INSTANCE_ROOT}/synthetic/synth_emptyd"
+    NAME beers_unit_ll_presolve_emptyd
+    COMMAND beers-test-ll-presolve --emptyd
+            "${BEERS_INSTANCE_ROOT}/synthetic/synth_emptyd"
   )
   # C1.d dominated bounds: ub side, lb side, the slack / non-singleton /
   # fixed-side controls, apply_dominated commits + dual-column arithmetic.
   add_test(
-    NAME hbs_unit_ll_presolve_domb
-    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_domb"
+    NAME beers_unit_ll_presolve_domb
+    COMMAND beers-test-ll-presolve "${BEERS_INSTANCE_ROOT}/synthetic/synth_domb"
   )
   # C1.b forced-row '=' flip beside a dead row, incl. their model lambdas.
   add_test(
-    NAME hbs_unit_ll_presolve_forced
-    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_forced"
+    NAME beers_unit_ll_presolve_forced
+    COMMAND beers-test-ll-presolve "${BEERS_INSTANCE_ROOT}/synthetic/synth_forced"
   )
   # The dual block C3 used to tighten in the front end: no front-end writer
   # commits lambda_R1's ub (the FBBT is HPresolve's now) or clamps the
   # fixed-side mu (fast0507 wrong-infeasible bug class); elastic gated off.
   add_test(
-    NAME hbs_unit_ll_presolve_c3
-    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_c3"
+    NAME beers_unit_ll_presolve_c3
+    COMMAND beers-test-ll-presolve "${BEERS_INSTANCE_ROOT}/synthetic/synth_c3"
   )
   # ULPresolve: leader-row FBBT + pure-leader dominated-column fixing.
   add_test(
-    NAME hbs_unit_ul_presolve
-    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_ulpre"
+    NAME beers_unit_ul_presolve
+    COMMAND beers-test-ll-presolve "${BEERS_INSTANCE_ROOT}/synthetic/synth_ulpre"
   )
   # C1.b ub-side bound RELEASE: FBBT tightens Y1's ub below its declared
   # bound (release + mu_ub pin), Y2's ub stays attainable (control); the
   # bilevel_ll_dead_rows=off arm is the mutation check.
   add_test(
-    NAME hbs_unit_ll_presolve_release
-    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_release"
+    NAME beers_unit_ll_presolve_release
+    COMMAND beers-test-ll-presolve "${BEERS_INSTANCE_ROOT}/synthetic/synth_release"
   )
   # C1.c elastic-chain flip + its relax-and-reverify loop: RF1 pins positive
   # (mu_lb_S released) and flips to '=', control row RC is untouched; the
@@ -493,8 +493,8 @@ if(BUILD_BILEVEL)
   # drop branch is documented non-constructible through the loader; see the
   # run_c1c header in TestLLPresolve.cpp.)
   add_test(
-    NAME hbs_unit_ll_presolve_c1c
-    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_c1c"
+    NAME beers_unit_ll_presolve_c1c
+    COMMAND beers-test-ll-presolve "${BEERS_INSTANCE_ROOT}/synthetic/synth_c1c"
   )
   # Gl/Hl (quadratic follower) stand-down: unit-level, because the .aux
   # loader cannot express nonzero Gl/Hl.  Loads a firing instance, injects a
@@ -502,8 +502,8 @@ if(BUILD_BILEVEL)
   # fires, the primal box is untouched and the dual-side appliers no-op; the
   # un-mutated run is the mutation contrast.
   add_test(
-    NAME hbs_unit_ll_presolve_glstand
-    COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_glstand"
+    NAME beers_unit_ll_presolve_glstand
+    COMMAND beers-test-ll-presolve "${BEERS_INSTANCE_ROOT}/synthetic/synth_glstand"
   )
 
   # ---------------------------------------------------------------------------
@@ -511,10 +511,10 @@ if(BUILD_BILEVEL)
   # (the lazy SD separator and its switch were deleted 2026-09.  NOTE: these
   # _sdoff arms only switch off bilevel_sd_exact_row; the -R root aggregation
   # is controlled separately by bilevel_sd_root_block.)
-  # (highs/bilevel/core/dual_bound_provider.hpp's DualBoundProvider
-  # interface, wired into highs/bilevel/core/kkt_reformulation.hpp's
+  # (beers/core/dual_bound_provider.hpp's DualBoundProvider
+  # interface, wired into beers/core/kkt_reformulation.hpp's
   # setup_lazy_sd_projected / add_exact_sd_row). Both flags run through the
-  # single highs-bilevel binary -- no separate reference solver.
+  # single beers binary -- no separate reference solver.
   # ---------------------------------------------------------------------------
 
   # Unit test: strong duality (primal==dual) + M-validity, on two real
@@ -522,20 +522,20 @@ if(BUILD_BILEVEL)
   # reference_optima.txt) so the regression net is unconditional -- an
   # external-checkout dependency silently skipped them before.
   # (history: docs/sd_capacity_bound.md)
-  set(HBS_INTERFIRE_DIR "${HBS_INSTANCE_ROOT}/benchmark-network-interdiction")
+  set(BEERS_INTERFIRE_DIR "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction")
 
-  add_executable(hbs-test-sd-bound TestSdBound.cpp)
-  target_link_libraries(hbs-test-sd-bound PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-sd-bound PRIVATE cxx_std_17)
-  set_target_properties(hbs-test-sd-bound PROPERTIES UNITY_BUILD OFF)
+  add_executable(beers-test-sd-bound TestSdBound.cpp)
+  target_link_libraries(beers-test-sd-bound PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-sd-bound PRIVATE cxx_std_17)
+  set_target_properties(beers-test-sd-bound PROPERTIES UNITY_BUILD OFF)
 
   add_test(
-    NAME hbs_unit_sd_bound_tree25
-    COMMAND hbs-test-sd-bound "${HBS_INTERFIRE_DIR}/tree-25_1-3-3_001" 100
+    NAME beers_unit_sd_bound_tree25
+    COMMAND beers-test-sd-bound "${BEERS_INTERFIRE_DIR}/tree-25_1-3-3_001" 100
   )
   add_test(
-    NAME hbs_unit_sd_bound_rndgraph25
-    COMMAND hbs-test-sd-bound "${HBS_INTERFIRE_DIR}/rndgraph-25_1-3-3_002" 100
+    NAME beers_unit_sd_bound_rndgraph25
+    COMMAND beers-test-sd-bound "${BEERS_INTERFIRE_DIR}/rndgraph-25_1-3-3_002" 100
   )
 
   # End-to-end regression for the exact SD row (bilevel_sd_exact_row, on by
@@ -545,10 +545,10 @@ if(BUILD_BILEVEL)
   # close the gap within 30 s (dual 7.97 vs 13, and 7.0 vs 15), so without it a
   # regression to baseline behaviour would still pass the reference-optimum
   # check. With the exact row both prove optimality in well under a second.
-  _hbs_test(hbs_sd_exact_tree25
+  _beers_test(beers_sd_exact_tree25
             "benchmark-network-interdiction/tree-25_1-3-3_001" 30 ""
             --require-optimal)
-  _hbs_test(hbs_sd_exact_rndgraph25
+  _beers_test(beers_sd_exact_rndgraph25
             "benchmark-network-interdiction/rndgraph-25_1-3-3_002" 30 ""
             --require-optimal)
 
@@ -561,51 +561,51 @@ if(BUILD_BILEVEL)
   # instance derivation.
   # Cut-validity acceptance test (review backlog par.8's top item): construct
   # verified bilevel-feasible points of the KKT model, run the solver with
-  # the per-cut checker (HIGHS_COMPL_CUT_CHECK_SOL) armed on each, assert
+  # the per-cut checker (BEERS_COMPL_CUT_CHECK_SOL) armed on each, assert
   # cuts were generated (vacuity guard via the checker's own tally) and none
   # violated.  miblp_20_20_50_0110_15_5: complementarity cuts fire reliably
   # at the root there under -p off, and the instance is seconds-fast.
-  add_executable(hbs-test-cut-validity TestCutValidity.cpp)
-  target_link_libraries(hbs-test-cut-validity PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-cut-validity PRIVATE cxx_std_17)
-  set_target_properties(hbs-test-cut-validity PROPERTIES UNITY_BUILD OFF)
+  add_executable(beers-test-cut-validity TestCutValidity.cpp)
+  target_link_libraries(beers-test-cut-validity PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-cut-validity PRIVATE cxx_std_17)
+  set_target_properties(beers-test-cut-validity PROPERTIES UNITY_BUILD OFF)
   add_test(
-    NAME hbs_unit_cut_validity
-    COMMAND hbs-test-cut-validity
-            "${HBS_INSTANCE_ROOT}/benchmark-pure-integer/miblp_20_20_50_0110_15_5"
-            "$<TARGET_FILE:highs-bilevel-bin>"
+    NAME beers_unit_cut_validity
+    COMMAND beers-test-cut-validity
+            "${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/miblp_20_20_50_0110_15_5"
+            "$<TARGET_FILE:beers>"
             "${CMAKE_CURRENT_SOURCE_DIR}/reference_optima.txt"
   )
   # Second arm on a row-pair-heavy mixed-integer instance, so the row-pair
   # cut lanes get their own vacuity-guarded run (miblp above is the
   # column-pair-dominated shape).
   add_test(
-    NAME hbs_unit_cut_validity_rowpair
-    COMMAND hbs-test-cut-validity
-            "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
-            "$<TARGET_FILE:highs-bilevel-bin>"
+    NAME beers_unit_cut_validity_rowpair
+    COMMAND beers-test-cut-validity
+            "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+            "$<TARGET_FILE:beers>"
             "${CMAKE_CURRENT_SOURCE_DIR}/reference_optima.txt"
   )
 
-  add_executable(hbs-test-sd-bruteforce TestSdBruteForce.cpp)
-  target_link_libraries(hbs-test-sd-bruteforce PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-sd-bruteforce PRIVATE cxx_std_17)
-  set_target_properties(hbs-test-sd-bruteforce PROPERTIES UNITY_BUILD OFF)
+  add_executable(beers-test-sd-bruteforce TestSdBruteForce.cpp)
+  target_link_libraries(beers-test-sd-bruteforce PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-sd-bruteforce PRIVATE cxx_std_17)
+  set_target_properties(beers-test-sd-bruteforce PROPERTIES UNITY_BUILD OFF)
   add_test(
-    NAME hbs_unit_sd_bruteforce
-    COMMAND hbs-test-sd-bruteforce
-            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdbrute"
-            "$<TARGET_FILE:highs-bilevel-bin>"
+    NAME beers_unit_sd_bruteforce
+    COMMAND beers-test-sd-bruteforce
+            "${BEERS_INSTANCE_ROOT}/synthetic/synth_sdbrute"
+            "$<TARGET_FILE:beers>"
   )
   # Same instance with the leader declared CONTINUOUS in the MPS: the
   # certificate gating bilevel_sd_exact_row is purely structural (declared types in
   # data_ are meaningless under -r lp-lp), so it must fire here too -- this
   # guards against reintroducing a declared-type check.
   add_test(
-    NAME hbs_unit_sd_bruteforce_cont
-    COMMAND hbs-test-sd-bruteforce
-            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdbrute_cont"
-            "$<TARGET_FILE:highs-bilevel-bin>"
+    NAME beers_unit_sd_bruteforce_cont
+    COMMAND beers-test-sd-bruteforce
+            "${BEERS_INSTANCE_ROOT}/synthetic/synth_sdbrute_cont"
+            "$<TARGET_FILE:beers>"
   )
   # Continuous leader + a SECOND, nested integer budget row (sum y <= 2
   # beside sum y <= 1): laminar unit rows with integral rhs keep the
@@ -613,10 +613,10 @@ if(BUILD_BILEVEL)
   # pins the laminar generalization against regressing to a blunt
   # "exactly one UL row" refusal.
   add_test(
-    NAME hbs_unit_sd_bruteforce_twobud
-    COMMAND hbs-test-sd-bruteforce
-            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdbrute_twobud"
-            "$<TARGET_FILE:highs-bilevel-bin>"
+    NAME beers_unit_sd_bruteforce_twobud
+    COMMAND beers-test-sd-bruteforce
+            "${BEERS_INSTANCE_ROOT}/synthetic/synth_sdbrute_twobud"
+            "$<TARGET_FILE:beers>"
   )
 
   # Negative twins (TestSdCertRefusal.cpp): three near-miss variants of
@@ -625,26 +625,26 @@ if(BUILD_BILEVEL)
   # the solver reproduce the true (fractional-leader) LP-LP optimum. Each
   # variant produced a wrong proven-"Optimal" or a false "Infeasible" when
   # the certificate lacked its guard.
-  add_executable(hbs-test-sd-cert-refusal TestSdCertRefusal.cpp)
-  target_compile_features(hbs-test-sd-cert-refusal PRIVATE cxx_std_17)
-  set_target_properties(hbs-test-sd-cert-refusal PROPERTIES UNITY_BUILD OFF)
+  add_executable(beers-test-sd-cert-refusal TestSdCertRefusal.cpp)
+  target_compile_features(beers-test-sd-cert-refusal PRIVATE cxx_std_17)
+  set_target_properties(beers-test-sd-cert-refusal PROPERTIES UNITY_BUILD OFF)
   add_test(
-    NAME hbs_unit_sd_cert_refusal_ulrow
-    COMMAND hbs-test-sd-cert-refusal
-            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_ulrow"
-            "$<TARGET_FILE:highs-bilevel-bin>" "2.5"
+    NAME beers_unit_sd_cert_refusal_ulrow
+    COMMAND beers-test-sd-cert-refusal
+            "${BEERS_INSTANCE_ROOT}/synthetic/synth_sdcert_ulrow"
+            "$<TARGET_FILE:beers>" "2.5"
   )
   add_test(
-    NAME hbs_unit_sd_cert_refusal_fracphi
-    COMMAND hbs-test-sd-cert-refusal
-            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_fracphi"
-            "$<TARGET_FILE:highs-bilevel-bin>" "2.5"
+    NAME beers_unit_sd_cert_refusal_fracphi
+    COMMAND beers-test-sd-cert-refusal
+            "${BEERS_INSTANCE_ROOT}/synthetic/synth_sdcert_fracphi"
+            "$<TARGET_FILE:beers>" "2.5"
   )
   add_test(
-    NAME hbs_unit_sd_cert_refusal_lbbox
-    COMMAND hbs-test-sd-cert-refusal
-            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_lbbox"
-            "$<TARGET_FILE:highs-bilevel-bin>" "2.0"
+    NAME beers_unit_sd_cert_refusal_lbbox
+    COMMAND beers-test-sd-cert-refusal
+            "${BEERS_INSTANCE_ROOT}/synthetic/synth_sdcert_lbbox"
+            "$<TARGET_FILE:beers>" "2.0"
   )
   # mixrow / nonlam pin the two f18d506ec refusal legs no other test
   # exercises: a UL row mixing a pure-leader column with a linking var
@@ -653,16 +653,16 @@ if(BUILD_BILEVEL)
   # structure that happens to be TU, so refusal is conservative and both
   # arms agree on the same optimum of 1).
   add_test(
-    NAME hbs_unit_sd_cert_refusal_mixrow
-    COMMAND hbs-test-sd-cert-refusal
-            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_mixrow"
-            "$<TARGET_FILE:highs-bilevel-bin>" "1.0"
+    NAME beers_unit_sd_cert_refusal_mixrow
+    COMMAND beers-test-sd-cert-refusal
+            "${BEERS_INSTANCE_ROOT}/synthetic/synth_sdcert_mixrow"
+            "$<TARGET_FILE:beers>" "1.0"
   )
   add_test(
-    NAME hbs_unit_sd_cert_refusal_nonlam
-    COMMAND hbs-test-sd-cert-refusal
-            "${HBS_INSTANCE_ROOT}/synthetic/synth_sdcert_nonlam"
-            "$<TARGET_FILE:highs-bilevel-bin>" "1.0"
+    NAME beers_unit_sd_cert_refusal_nonlam
+    COMMAND beers-test-sd-cert-refusal
+            "${BEERS_INSTANCE_ROOT}/synthetic/synth_sdcert_nonlam"
+            "$<TARGET_FILE:beers>" "1.0"
   )
 
   # ---------------------------------------------------------------------------
@@ -676,19 +676,19 @@ if(BUILD_BILEVEL)
   # an UNMAPPED (original-KKT-space) template, because remapSdTemplate was
   # gated on the template having links.  The test asserts the claim matches
   # the model: rows(append on) == rows(append off) + rows claimed.
-  add_executable(hbs-test-sd-rootagg-delivery TestSdRootAggDelivery.cpp)
-  target_compile_features(hbs-test-sd-rootagg-delivery PRIVATE cxx_std_17)
-  set_target_properties(hbs-test-sd-rootagg-delivery PROPERTIES UNITY_BUILD OFF)
+  add_executable(beers-test-sd-rootagg-delivery TestSdRootAggDelivery.cpp)
+  target_compile_features(beers-test-sd-rootagg-delivery PRIVATE cxx_std_17)
+  set_target_properties(beers-test-sd-rootagg-delivery PROPERTIES UNITY_BUILD OFF)
   add_test(
-    NAME hbs_unit_sd_rootagg_delivery
-    COMMAND hbs-test-sd-rootagg-delivery
-            "${HBS_INSTANCE_ROOT}/synthetic/synth_nolink"
-            "$<TARGET_FILE:highs-bilevel-bin>" "-1.0"
+    NAME beers_unit_sd_rootagg_delivery
+    COMMAND beers-test-sd-rootagg-delivery
+            "${BEERS_INSTANCE_ROOT}/synthetic/synth_nolink"
+            "$<TARGET_FILE:beers>" "-1.0"
   )
   # End-to-end twin: the same instance through the ordinary reference-optimum
   # driver.  Catches a wrong optimum / false Infeasible from a row delivered
   # onto the wrong columns, which is the in-range variant of the same defect.
-  add_hbs_test(hbs_synth_nolink "synthetic/synth_nolink" 30)
+  add_beers_test(beers_synth_nolink "synthetic/synth_nolink" 30)
 
   # ---------------------------------------------------------------------------
   # Regression: SD-bounding flags pinned OFF => the pre-SD behavior stays
@@ -697,13 +697,13 @@ if(BUILD_BILEVEL)
   # guards the =0 escape hatch, so a change to the flag-off path cannot
   # slip through while attention is on the flag-on path.
   # ---------------------------------------------------------------------------
-  macro(add_hbs_test_sdoff TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
-    _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "_sdoff"
+  macro(add_beers_test_sdoff TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
+    _beers_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "_sdoff"
               --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off)
   endmacro()
-  add_hbs_test_sdoff(hbs_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
-  add_hbs_test_sdoff(hbs_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"      60)
-  add_hbs_test_sdoff(hbs_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
+  add_beers_test_sdoff(beers_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
+  add_beers_test_sdoff(beers_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"      60)
+  add_beers_test_sdoff(beers_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
 
 
   # ---------------------------------------------------------------------------
@@ -711,7 +711,7 @@ if(BUILD_BILEVEL)
   # overlay; docs/heuristics.md).
   #  * _rootprimal: the reference optimum with the whole stack on.
   #  * rootprimal_alive: the DVS lane and CLNS actually run (cost lines,
-  #    HBS_ROOT_PRIMAL_LOG=1), the optimum is held on the first B&B row, and
+  #    BEERS_ROOT_PRIMAL_LOG=1), the optimum is held on the first B&B row, and
   #    two runs give the same deterministic fingerprint (the stack is
   #    budgeted by deterministic effort).  general20-20-10-20-20-4: the lane
   #    finds the optimum at the root, CLNS searches an exhausted
@@ -721,29 +721,29 @@ if(BUILD_BILEVEL)
   #    The stack is default ON, so this arm names each knob explicitly --
   #    there is no umbrella switch to leave unset.
   # ---------------------------------------------------------------------------
-  add_hbs_test(hbs_general20-20-10-20-20-4_rootprimal
+  add_beers_test(beers_general20-20-10-20-20-4_rootprimal
                "benchmark-interdiction/general20-20-10-20-20-4" 60)
   add_test(
-    NAME hbs_rootprimal_alive
+    NAME beers_rootprimal_alive
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_primal.py"
-            --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
-            --instance "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
+            --kkt-solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
             --expect-tag "[dvs-rootlp]" --expect-tag "[clns]"
             --root-opt -201.5135135 --repeat 2
   )
-  set_tests_properties(hbs_rootprimal_alive
-    PROPERTIES ENVIRONMENT "HBS_ROOT_PRIMAL_LOG=1")
+  set_tests_properties(beers_rootprimal_alive
+    PROPERTIES ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1")
   add_test(
-    NAME hbs_rootprimal_off
-    COMMAND $<TARGET_FILE:highs-bilevel-bin>
-            -i "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
+    NAME beers_rootprimal_off
+    COMMAND $<TARGET_FILE:beers>
+            -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
             -r lp-lp -j 1 -t 30
             -o bilevel_dvs_seeded=off -o bilevel_dvs_root_lp=off
             -o bilevel_dvs_no_point=off -o bilevel_clns=off
             -o bilevel_root_dual_overlay=off
   )
-  set_tests_properties(hbs_rootprimal_off PROPERTIES
-    ENVIRONMENT "HBS_ROOT_PRIMAL_LOG=1"
+  set_tests_properties(beers_rootprimal_off PROPERTIES
+    ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1"
     FAIL_REGULAR_EXPRESSION "\\[(dvs|clns|root-overlay|root-stack)"
     PASS_REGULAR_EXPRESSION "Status +Optimal")
   #  * dvs_nopoint_repro: mine-90-10_50_50 is bilevel infeasible (exit 2), so
@@ -752,7 +752,7 @@ if(BUILD_BILEVEL)
   #    work.  Four runs must give the same fingerprint (lp_iters, ticks,
   #    effort): the cap used to be sized from -t minus the WALL preparation
   #    time, which moved that last LP's stop with machine load (#27).
-  #    HBS_DVS_TIME=0.02 makes the root LP (~0.1 effort s) "too expensive"
+  #    BEERS_DVS_TIME=0.02 makes the root LP (~0.1 effort s) "too expensive"
   #    for the root-LP DVS lane (> 4 x its cap), so the lane is skipped and
   #    the EARLY no-point fallback runs on every platform.  Without it the
   #    fallback ran only where the lane ended on gap-lp-fail (macOS arm64);
@@ -764,20 +764,20 @@ if(BUILD_BILEVEL)
   #    on macOS arm64, 11,310-11,312 on Linux x86-64); at other limits it
   #    can end between LPs and reproduce by luck.
   add_test(
-    NAME hbs_dvs_nopoint_repro
+    NAME beers_dvs_nopoint_repro
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_primal.py"
-            --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
-            --instance "${HBS_INSTANCE_ROOT}/benchmark-pure-integer/mine-90-10_50_50"
+            --kkt-solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/mine-90-10_50_50"
             --time-limit 12 --expect-exit 2 --expect-tag "[dvs-nopoint]"
             --repeat 4
   )
-  set_tests_properties(hbs_dvs_nopoint_repro
-    PROPERTIES ENVIRONMENT "HBS_ROOT_PRIMAL_LOG=1;HBS_DVS_TIME=0.02")
-  # Node PADM stops on its WORK budget under HBS_DETERMINISTIC
+  set_tests_properties(beers_dvs_nopoint_repro
+    PROPERTIES ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1;BEERS_DVS_TIME=0.02")
+  # Node PADM stops on its WORK budget under BEERS_DETERMINISTIC
   # (check_node_padm_budget.py; docs/determinism.md, "Node-PADM work
   # budget").  neos-1337307_0_100's node-PADM 1st block refactorizes every
   # few iterations, so update ticks alone miss most of its work.
-  #  * work_budget: with HBS_TICKS_PER_SEC=1e6 the clamp binds inside the
+  #  * work_budget: with BEERS_TICKS_PER_SEC=1e6 the clamp binds inside the
   #    first block solve, at 1x the budget with an incumbent and at the 5x
   #    safety clamp without one (both overshot 17-40x before).
   #  * load: at the default rate, two runs, one with every core busy, give
@@ -786,26 +786,26 @@ if(BUILD_BILEVEL)
   #    INVERT-heavy run, and its work and the run count moved with load).
   #    Linux x86-64 does not reach that solve in these 100 nodes, so there
   #    it is a plain reproducibility check.
-  add_test(NAME hbs_node_padm_work_budget
+  add_test(NAME beers_node_padm_work_budget
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
-      budget "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
-  add_test(NAME hbs_node_padm_load_independent
+      budget "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+  add_test(NAME beers_node_padm_load_independent
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
-      load "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
-  add_test(NAME hbs_padm_work_measure
+      load "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+  add_test(NAME beers_padm_work_measure
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
-      measure "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+      measure "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
   # mod010-0.500000's wide 1st PADM block: pricing-dominated solves are
   # charged their PRICE/CHUZC/CHUZR work, and a clamp between the factor
   # work and the full work stops the root 1st block.
-  add_test(NAME hbs_padm_scan_work
+  add_test(NAME beers_padm_scan_work
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
-      scan "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
-  add_test(NAME hbs_padm_work_wall
+      scan "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+  add_test(NAME beers_padm_work_wall
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
-      wall "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+      wall "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
   # The serial root PADM tick-clamps every block solve at 1x the remaining
-  # budget under HBS_DETERMINISTIC (docs/determinism.md, "Root-PADM work
+  # budget under BEERS_DETERMINISTIC (docs/determinism.md, "Root-PADM work
   # budget"), and a stalled run stops at the penalty stall
   # (docs/heuristics.md, "PADM penalty stall"): on neos-1337307_0_100 seed 1
   # (Linux x86-64) the 1st block re-solve after the jump to the maximum
@@ -813,122 +813,122 @@ if(BUILD_BILEVEL)
   # one block-solve step of its tick limit, the stalled attempt far below
   # it, the alternate-seed run must find its point, and at a tiny policy
   # rate the clamp must stop a run on its ticks.
-  add_test(NAME hbs_padm_root_work_budget
+  add_test(NAME beers_padm_root_work_budget
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
-      root "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+      root "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
 
   # Default search policies fire where they were measured to fire
   # (check_policy_gates.py): the root dense-cut rule refuses cuts
   # (bmilplib_410_8), anchored long-row lookups equal full scans
-  # (nexp-150-20-8-5_0_100, HBS_PROP_ROW_ANCHOR_SHADOW), the probe survivor
+  # (nexp-150-20-8-5_0_100, BEERS_PROP_ROW_ANCHOR_SHADOW), the probe survivor
   # skip skips (OR10x100-0.50_10.dat-50), a gated probe evaluation probes at
   # most 256 candidates (h80x6320d_0_100), and root PADM finds the optimum of
   # nursesched-sprint02_0_100 on seed 0.
   foreach(_mode IN ITEMS dense anchor survivor gated-cap root-padm)
-    add_test(NAME "hbs_policy_gate_${_mode}"
+    add_test(NAME "beers_policy_gate_${_mode}"
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_policy_gates.py"
-        ${_mode} "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
-    set_tests_properties("hbs_policy_gate_${_mode}" PROPERTIES TIMEOUT 300)
+        ${_mode} "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+    set_tests_properties("beers_policy_gate_${_mode}" PROPERTIES TIMEOUT 300)
   endforeach()
 
   # ---------------------------------------------------------------------------
-  # User-defined bilevel heuristics (highs/bilevel/core/bilevel_heuristic.h,
-  # HiGHSBilevelSolver::add_heuristic; design record
-  # highs/bilevel/docs/user_heuristics_plan.md).  TestUserHeuristics.cpp runs
+  # User-defined bilevel heuristics (beers/core/bilevel_heuristic.h,
+  # Solver::add_heuristic; design record
+  # beers/docs/user_heuristics_plan.md).  TestUserHeuristics.cpp runs
   # each case's solve in a child process and asserts on what its heuristics
   # observed AND on the log (table row order, injection star, Src letter).
   # ---------------------------------------------------------------------------
-  add_executable(hbs-test-user-heur TestUserHeuristics.cpp)
-  target_compile_features(hbs-test-user-heur PRIVATE cxx_std_17)
-  set_target_properties(hbs-test-user-heur PROPERTIES UNITY_BUILD OFF)
+  add_executable(beers-test-user-heur TestUserHeuristics.cpp)
+  target_compile_features(beers-test-user-heur PRIVATE cxx_std_17)
+  set_target_properties(beers-test-user-heur PROPERTIES UNITY_BUILD OFF)
   # The test starts std::threads itself; see unit_tests in ../CMakeLists.txt.
   find_package(Threads REQUIRED)
-  target_link_libraries(hbs-test-user-heur PRIVATE ${PROJECT_NAMESPACE}::highs
+  target_link_libraries(beers-test-user-heur PRIVATE ${PROJECT_NAMESPACE}::highs
     Threads::Threads)
-  set(HBS_UH_GEN "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4")
-  set(HBS_UH_HP1 "${HBS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100")
+  set(BEERS_UH_GEN "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4")
+  set(BEERS_UH_HP1 "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100")
   # the completion is bilevel feasible at the root LP leader here, and the
   # root incumbent survives to the first tree-table row (its Src letter)
-  set(HBS_UH_MIBLP "${HBS_INSTANCE_ROOT}/benchmark-pure-integer/miblp_20_20_50_0110_15_5")
-  macro(add_hbs_user_heur CASE INSTANCE)
-    add_test(NAME hbs_user_heur_${CASE}
-             COMMAND hbs-test-user-heur ${CASE} "${INSTANCE}"
-                     "$<TARGET_FILE:highs-bilevel-bin>")
+  set(BEERS_UH_MIBLP "${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/miblp_20_20_50_0110_15_5")
+  macro(add_beers_user_heur CASE INSTANCE)
+    add_test(NAME beers_user_heur_${CASE}
+             COMMAND beers-test-user-heur ${CASE} "${INSTANCE}"
+                     "$<TARGET_FILE:beers>")
   endmacro()
-  add_hbs_user_heur(order   "${HBS_UH_GEN}")   # registrations, kFirst vs kLast
-  add_hbs_user_heur(node    "${HBS_UH_GEN}")   # kNode dispatch, freq, depth
-  add_hbs_user_heur(sepa    "${HBS_UH_GEN}")   # kRootSepaRound + its pool
-  add_hbs_user_heur(rootdone "${HBS_UH_GEN}")  # kRootDone second pass
-  add_hbs_user_heur(nodeaccept "${HBS_UH_MIBLP}") # node kAccepted + re-arm
-  add_hbs_user_heur(bogus   "${HBS_UH_GEN}")   # rejected point moves nothing
-  add_hbs_user_heur(det     "${HBS_UH_MIBLP}") # tick-budgeted services: load-independent
-  add_hbs_user_heur(flooddet "${HBS_UH_HP1}")  # det mode: per-call certification limit
-  add_hbs_user_heur(primal  "${HBS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001") # dual completion w/o pairs (SD-exact)
-  add_hbs_user_heur(primaldeadline "${HBS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001") # completion refused past -t
-  add_hbs_user_heur(respopt "${HBS_UH_GEN}")  # kOk responses = follower optimum (independent LP)
-  add_test(NAME hbs_user_heur_respopt_hp1
-           COMMAND hbs-test-user-heur respopt "${HBS_UH_HP1}"
-                   "$<TARGET_FILE:highs-bilevel-bin>")
-  add_hbs_user_heur(response "${HBS_INSTANCE_ROOT}/synthetic/synth_uh_response") # constant + seed
-  add_hbs_user_heur(nodebudget "${HBS_UH_MIBLP}") # node certifications charged
-  add_hbs_user_heur(flood   "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8") # bounded certification
-  add_hbs_user_heur(nodepub "${HBS_UH_GEN}")   # user-owned node cadence
-  add_hbs_user_heur(nodeindep "${HBS_UH_GEN}") # own budget past the kill switch
-  set_tests_properties(hbs_user_heur_nodeindep PROPERTIES
-    ENVIRONMENT "HBS_NODE_HEUR_DRY_MAX=1")
-  add_hbs_user_heur(cap     "${HBS_UH_GEN}")   # per-call cap, should_stop
-  add_hbs_user_heur(throw   "${HBS_UH_GEN}")   # isolation + disable
-  add_hbs_user_heur(accept  "${HBS_UH_MIBLP}") # injected point, Src letter
-  add_hbs_user_heur(reject  "${HBS_UH_GEN}")   # not follower-optimal -> refused
-  add_hbs_user_heur(invalid "${HBS_UH_GEN}")   # sizes / NaN -> kInvalid
-  # The det case and hbs_node_padm_load_independent load every core with
+  add_beers_user_heur(order   "${BEERS_UH_GEN}")   # registrations, kFirst vs kLast
+  add_beers_user_heur(node    "${BEERS_UH_GEN}")   # kNode dispatch, freq, depth
+  add_beers_user_heur(sepa    "${BEERS_UH_GEN}")   # kRootSepaRound + its pool
+  add_beers_user_heur(rootdone "${BEERS_UH_GEN}")  # kRootDone second pass
+  add_beers_user_heur(nodeaccept "${BEERS_UH_MIBLP}") # node kAccepted + re-arm
+  add_beers_user_heur(bogus   "${BEERS_UH_GEN}")   # rejected point moves nothing
+  add_beers_user_heur(det     "${BEERS_UH_MIBLP}") # tick-budgeted services: load-independent
+  add_beers_user_heur(flooddet "${BEERS_UH_HP1}")  # det mode: per-call certification limit
+  add_beers_user_heur(primal  "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001") # dual completion w/o pairs (SD-exact)
+  add_beers_user_heur(primaldeadline "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001") # completion refused past -t
+  add_beers_user_heur(respopt "${BEERS_UH_GEN}")  # kOk responses = follower optimum (independent LP)
+  add_test(NAME beers_user_heur_respopt_hp1
+           COMMAND beers-test-user-heur respopt "${BEERS_UH_HP1}"
+                   "$<TARGET_FILE:beers>")
+  add_beers_user_heur(response "${BEERS_INSTANCE_ROOT}/synthetic/synth_uh_response") # constant + seed
+  add_beers_user_heur(nodebudget "${BEERS_UH_MIBLP}") # node certifications charged
+  add_beers_user_heur(flood   "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8") # bounded certification
+  add_beers_user_heur(nodepub "${BEERS_UH_GEN}")   # user-owned node cadence
+  add_beers_user_heur(nodeindep "${BEERS_UH_GEN}") # own budget past the kill switch
+  set_tests_properties(beers_user_heur_nodeindep PROPERTIES
+    ENVIRONMENT "BEERS_NODE_HEUR_DRY_MAX=1")
+  add_beers_user_heur(cap     "${BEERS_UH_GEN}")   # per-call cap, should_stop
+  add_beers_user_heur(throw   "${BEERS_UH_GEN}")   # isolation + disable
+  add_beers_user_heur(accept  "${BEERS_UH_MIBLP}") # injected point, Src letter
+  add_beers_user_heur(reject  "${BEERS_UH_GEN}")   # not follower-optimal -> refused
+  add_beers_user_heur(invalid "${BEERS_UH_GEN}")   # sizes / NaN -> kInvalid
+  # The det case and beers_node_padm_load_independent load every core with
   # busy threads; the cases that assert wall-clock budgets must not run
   # beside them.
-  set_tests_properties(hbs_user_heur_det hbs_user_heur_cap hbs_user_heur_flood
-    hbs_user_heur_flooddet hbs_user_heur_nodepub hbs_user_heur_sepa
-    hbs_user_heur_throw hbs_node_padm_load_independent
-    PROPERTIES RESOURCE_LOCK hbs_user_heur_cpu)
+  set_tests_properties(beers_user_heur_det beers_user_heur_cap beers_user_heur_flood
+    beers_user_heur_flooddet beers_user_heur_nodepub beers_user_heur_sepa
+    beers_user_heur_throw beers_node_padm_load_independent
+    PROPERTIES RESOURCE_LOCK beers_user_heur_cpu)
   # Default portfolio unchanged: no-op registrations leave the built-in log
-  # (everything but timings and the user rows) identical to highs-bilevel's.
-  add_test(NAME hbs_user_heur_portfolio_general20
-           COMMAND hbs-test-user-heur portfolio "${HBS_UH_GEN}"
-                   "$<TARGET_FILE:highs-bilevel-bin>")
-  add_test(NAME hbs_user_heur_portfolio_hp1
-           COMMAND hbs-test-user-heur portfolio "${HBS_UH_HP1}"
-                   "$<TARGET_FILE:highs-bilevel-bin>")
+  # (everything but timings and the user rows) identical to beers's.
+  add_test(NAME beers_user_heur_portfolio_general20
+           COMMAND beers-test-user-heur portfolio "${BEERS_UH_GEN}"
+                   "$<TARGET_FILE:beers>")
+  add_test(NAME beers_user_heur_portfolio_hp1
+           COMMAND beers-test-user-heur portfolio "${BEERS_UH_HP1}"
+                   "$<TARGET_FILE:beers>")
   # Options::builtin_root_heuristics(false) (--no-builtin-root-heur): the
   # reference optima still, with no built-in root engine in the table.
-  macro(add_hbs_test_nobuiltin TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
-    _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "_nobuiltin"
+  macro(add_beers_test_nobuiltin TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
+    _beers_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "_nobuiltin"
               --solver-arg=--no-builtin-root-heur
               --require "^  Root heuristics +built-in off"
               --forbid  "^  [ *] (Completion|Polish|PADM|DVS|CLNS)(?! [(]nodes[)])")
   endmacro()
-  add_hbs_test_nobuiltin(hbs_user_heur_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
-  add_hbs_test_nobuiltin(hbs_user_heur_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"       60)
-  add_hbs_test_nobuiltin(hbs_user_heur_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
+  add_beers_test_nobuiltin(beers_user_heur_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
+  add_beers_test_nobuiltin(beers_user_heur_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"       60)
+  add_beers_test_nobuiltin(beers_user_heur_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
   # here also: node PADM is NOT a root heuristic and must still run (it
   # builds its instance lazily); warm-up 0 so it fires on this short solve
-  _hbs_test(hbs_user_heur_general20-20-10-20-20-4
+  _beers_test(beers_user_heur_general20-20-10-20-20-4
             "benchmark-interdiction/general20-20-10-20-20-4" 60 "_nobuiltin"
             --solver-arg=--no-builtin-root-heur
             --require "^  Root heuristics +built-in off"
             --require "^ +PADM [(]nodes[)] +[1-9]"
             --forbid  "^  [ *] (Completion|Polish|PADM|DVS|CLNS)(?! [(]nodes[)])")
-  set_tests_properties(hbs_user_heur_general20-20-10-20-20-4_nobuiltin_highs_bnb
-    PROPERTIES ENVIRONMENT "HBS_NODE_HEUR_START=0")
-  add_hbs_test_nobuiltin(hbs_user_heur_bmilplib_110_10   "benchmark-mixed-integer/bmilplib_110_10"  30)
-  add_hbs_test_nobuiltin(hbs_user_heur_miblp_20_20_50_0110_15_5
+  set_tests_properties(beers_user_heur_general20-20-10-20-20-4_nobuiltin_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_NODE_HEUR_START=0")
+  add_beers_test_nobuiltin(beers_user_heur_bmilplib_110_10   "benchmark-mixed-integer/bmilplib_110_10"  30)
+  add_beers_test_nobuiltin(beers_user_heur_miblp_20_20_50_0110_15_5
                          "benchmark-pure-integer/miblp_20_20_50_0110_15_5" 60)
-  # The standalone example (examples/bilevel_user_heuristic.cpp), when built.
+  # The standalone example (beers/examples/bilevel_user_heuristic.cpp), when built.
   if(TARGET bilevel_user_heuristic)
-    add_test(NAME hbs_user_heur_example
-             COMMAND bilevel_user_heuristic "${HBS_UH_HP1}" 60)
-    set_tests_properties(hbs_user_heur_example PROPERTIES
+    add_test(NAME beers_user_heur_example
+             COMMAND bilevel_user_heuristic "${BEERS_UH_HP1}" 60)
+    set_tests_properties(beers_user_heur_example PROPERTIES
       PASS_REGULAR_EXPRESSION "leader-bound-walk: [1-9][0-9]* call")
-    add_test(NAME hbs_user_heur_example_nobuiltin
-             COMMAND bilevel_user_heuristic "${HBS_UH_GEN}" 60 --no-builtin)
-    set_tests_properties(hbs_user_heur_example_nobuiltin PROPERTIES
+    add_test(NAME beers_user_heur_example_nobuiltin
+             COMMAND bilevel_user_heuristic "${BEERS_UH_GEN}" 60 --no-builtin)
+    set_tests_properties(beers_user_heur_example_nobuiltin PROPERTIES
       PASS_REGULAR_EXPRESSION "status Optimal, objective -201[.]51")
   endif()
 
@@ -941,71 +941,71 @@ if(BUILD_BILEVEL)
   # pairs, upper-side pairs, the pin flip), and abstaining / out-of-range
   # rules the engine's safety net must absorb.  Catch2, like check/'s suite.
   # The lambda-probe gates' work unit (HighsDomain::getScanWork)
-  add_executable(hbs-test-scan-work TestScanWork.cpp)
-  target_link_libraries(hbs-test-scan-work PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-scan-work PRIVATE cxx_std_17)
-  set_target_properties(hbs-test-scan-work PROPERTIES UNITY_BUILD OFF)
-  add_test(NAME hbs_unit_scan_work COMMAND hbs-test-scan-work)
-  add_executable(hbs-test-lambda-sparse TestLambdaCleanupSparse.cpp)
-  target_link_libraries(hbs-test-lambda-sparse PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-lambda-sparse PRIVATE cxx_std_17)
-  set_target_properties(hbs-test-lambda-sparse PROPERTIES UNITY_BUILD OFF)
-  add_test(NAME hbs_unit_lambda_sparse COMMAND hbs-test-lambda-sparse)
-  set_tests_properties(hbs_unit_lambda_sparse PROPERTIES TIMEOUT 120
-    ENVIRONMENT "HBS_LAMBDA_CLEANUP_STATS=1")
-  add_test(NAME hbs_lambda_sparse_identity
+  add_executable(beers-test-scan-work TestScanWork.cpp)
+  target_link_libraries(beers-test-scan-work PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-scan-work PRIVATE cxx_std_17)
+  set_target_properties(beers-test-scan-work PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_scan_work COMMAND beers-test-scan-work)
+  add_executable(beers-test-lambda-sparse TestLambdaCleanupSparse.cpp)
+  target_link_libraries(beers-test-lambda-sparse PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-lambda-sparse PRIVATE cxx_std_17)
+  set_target_properties(beers-test-lambda-sparse PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_lambda_sparse COMMAND beers-test-lambda-sparse)
+  set_tests_properties(beers_unit_lambda_sparse PROPERTIES TIMEOUT 120
+    ENVIRONMENT "BEERS_LAMBDA_CLEANUP_STATS=1")
+  add_test(NAME beers_lambda_sparse_identity
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_sparse.py"
-      "$<TARGET_FILE:highs-bilevel-bin>"
-      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
-  add_test(NAME hbs_lambda_sparse_parallel
+      "$<TARGET_FILE:beers>"
+      "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+  add_test(NAME beers_lambda_sparse_parallel
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_sparse.py"
-      "$<TARGET_FILE:highs-bilevel-bin>"
-      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10" --parallel)
-  set_tests_properties(hbs_lambda_sparse_identity hbs_lambda_sparse_parallel
+      "$<TARGET_FILE:beers>"
+      "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10" --parallel)
+  set_tests_properties(beers_lambda_sparse_identity beers_lambda_sparse_parallel
     PROPERTIES TIMEOUT 240)
   # The probe-propagation speedups (row range pre-test and its relative
   # clause, two-sided row scan, fused capacity threshold, lambda-probe
   # dual-first scan) keep full solves bit-identical,
   # in lp-lp, mip-lp and a plain MIP, and their shadows find no mismatch.
   if(TARGET highs-bin)
-    add_test(NAME hbs_lambda_probe_propagation_identity
+    add_test(NAME beers_lambda_probe_propagation_identity
       COMMAND ${Python3_EXECUTABLE}
         "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_probe_propagation.py"
-        "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-bin>"
-        "${HBS_INSTANCE_ROOT}" "${PROJECT_SOURCE_DIR}/check/instances/bell5.mps")
-    set_tests_properties(hbs_lambda_probe_propagation_identity PROPERTIES
+        "$<TARGET_FILE:beers>" "$<TARGET_FILE:highs-bin>"
+        "${BEERS_INSTANCE_ROOT}" "${PROJECT_SOURCE_DIR}/check/instances/bell5.mps")
+    set_tests_properties(beers_lambda_probe_propagation_identity PROPERTIES
       TIMEOUT 900)
   endif()
 
 
-  add_executable(hbs-test-compl-branching TestComplementarityBranching.cpp)
-  target_link_libraries(hbs-test-compl-branching PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_include_directories(hbs-test-compl-branching PRIVATE
+  add_executable(beers-test-compl-branching TestComplementarityBranching.cpp)
+  target_link_libraries(beers-test-compl-branching PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_include_directories(beers-test-compl-branching PRIVATE
     "${PROJECT_SOURCE_DIR}/extern/catch")
-  target_compile_features(hbs-test-compl-branching PRIVATE cxx_std_17)
-  set_target_properties(hbs-test-compl-branching PROPERTIES UNITY_BUILD OFF)
-  add_test(NAME hbs_unit_compl_branching COMMAND hbs-test-compl-branching)
-  add_test(NAME hbs_face_iteration_fallback
-    COMMAND hbs-test-compl-branching "[.face_iteration_fallback]")
-  set_tests_properties(hbs_face_iteration_fallback PROPERTIES
-    ENVIRONMENT "HBS_FACE_CANON_ITERS=0" TIMEOUT 120)
+  target_compile_features(beers-test-compl-branching PRIVATE cxx_std_17)
+  set_target_properties(beers-test-compl-branching PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_compl_branching COMMAND beers-test-compl-branching)
+  add_test(NAME beers_face_iteration_fallback
+    COMMAND beers-test-compl-branching "[.face_iteration_fallback]")
+  set_tests_properties(beers_face_iteration_fallback PROPERTIES
+    ENVIRONMENT "BEERS_FACE_CANON_ITERS=0" TIMEOUT 120)
   # Engine-side leverage promotion: needs the per-process latched
-  # HBS_BRANCH_LEVERAGE_FRAC gate at 0, hence its own process.  A dropped
+  # BEERS_BRANCH_LEVERAGE_FRAC gate at 0, hence its own process.  A dropped
   # promoted-pair guard shows up as an endless no-op dive, hence the timeout.
-  add_test(NAME hbs_unit_compl_branching_promotion
-    COMMAND hbs-test-compl-branching "[.compl_branching_promotion]")
-  set_tests_properties(hbs_unit_compl_branching_promotion PROPERTIES
-    ENVIRONMENT "HBS_BRANCH_LEVERAGE_FRAC=0" TIMEOUT 120)
+  add_test(NAME beers_unit_compl_branching_promotion
+    COMMAND beers-test-compl-branching "[.compl_branching_promotion]")
+  set_tests_properties(beers_unit_compl_branching_promotion PROPERTIES
+    ENVIRONMENT "BEERS_BRANCH_LEVERAGE_FRAC=0" TIMEOUT 120)
 
   # Original-space check consistency (issue #38): solutionFeasible and
   # verifyComplementarityInOriginalSpace judge a trento1-type row (b = 1e10,
   # activity 0, 1 and 2 ulps from b) on the same activities, and the row-bound
   # and row-/column-pair tests round alike (TestComplCheckConsistency.cpp).
-  add_executable(hbs-test-compl-check-consistency TestComplCheckConsistency.cpp)
-  target_link_libraries(hbs-test-compl-check-consistency PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-compl-check-consistency PRIVATE cxx_std_17)
-  set_target_properties(hbs-test-compl-check-consistency PROPERTIES UNITY_BUILD OFF)
-  add_test(NAME hbs_unit_compl_check_consistency
-           COMMAND hbs-test-compl-check-consistency)
+  add_executable(beers-test-compl-check-consistency TestComplCheckConsistency.cpp)
+  target_link_libraries(beers-test-compl-check-consistency PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-compl-check-consistency PRIVATE cxx_std_17)
+  set_target_properties(beers-test-compl-check-consistency PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_compl_check_consistency
+           COMMAND beers-test-compl-check-consistency)
 
 endif()

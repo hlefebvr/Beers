@@ -15,13 +15,13 @@
 
 #include <vector>
 
-#include <bilevel/data/pbc.hpp>
+#include <beers/data/pbc.hpp>
 
 // ----------------------------------------------------------------------------
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -111,7 +111,7 @@ namespace highs::bilevel
     }; // class SparseVector
 
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers
 #endif // UTIL_SPARSE_VECTOR_CCT
 
 // Local Variables:

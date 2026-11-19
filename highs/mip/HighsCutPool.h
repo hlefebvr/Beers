@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "lp_data/HConst.h"
-#include "mip/HighsCutSense.h"
+#include "beers/mip/HighsCutSense.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsDynamicRowMatrix.h"
 

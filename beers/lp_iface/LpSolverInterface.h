@@ -10,7 +10,7 @@
  *
  * Contract, capability model, effort normalisation, ownership, the access
  * rule for backend-specific configuration, and the per-backend mapping of
- * every call: highs/bilevel/docs/lp_solver_interface.md.
+ * every call: beers/docs/lp_solver_interface.md.
  *
  * Ownership.  One instance per LP per worker.  An instance is not
  * thread-safe and shares no mutable state with any other instance; it may be
@@ -28,7 +28,7 @@
 #include <string>
 #include <vector>
 
-#include "lp_iface/LpSolverTypes.h"
+#include "beers/lp_iface/LpSolverTypes.h"
 
 class LpSolverInterface {
  public:

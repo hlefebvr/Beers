@@ -12,7 +12,7 @@
 ///            certificate that the leader polytope projected to the linking
 ///            vars is integral (box + laminar unit-cardinality rows).  Every
 ///            leg has a wrong-answer counterexample in
-///            check/bilevel/TestSdCertRefusal.cpp.
+///            beers/check/TestSdCertRefusal.cpp.
 ///          - SdRowSpec + build_sd_row_spec(data, S): the family-shaped
 ///            description of the exact strong-duality row.
 ///
@@ -22,27 +22,27 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_SD_EXACT_ROW_H
-#define HIGHS_BILEVEL_SD_EXACT_ROW_H 1
+#ifndef BEERS_SD_EXACT_ROW_H
+#define BEERS_SD_EXACT_ROW_H 1
 
 #include <cmath>
 #include <vector>
 
 #include "Highs.h"
 
-#include <bilevel/core/gated_network_structure.h>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.h>
-#include <bilevel/data/sparse_vector.hpp>
+#include <beers/core/gated_network_structure.h>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/instance_data.h>
+#include <beers/data/sparse_vector.hpp>
 
-namespace highs::bilevel::core::sd_exact
+namespace beers::core::sd_exact
 {
   using Real         = double;
   using Index        = int;
   using Count        = int;
   using RealVector   = std::vector<Real>;
   using IndexVector  = std::vector<Index>;
-  using InstanceData = highs::bilevel::util::InstanceData;
+  using InstanceData = beers::util::InstanceData;
 
       // Certificate that binarizing the linking leader vars is sound
       // (bilevel_sd_exact_row gates on this; the structure report reuses it as its
@@ -56,7 +56,7 @@ namespace highs::bilevel::core::sd_exact
       // var, and Phi integral with Phi <= n.  PURELY STRUCTURAL, by design:
       // declared variable types in data are never consulted.
       // Each guard has a concrete counterexample: see
-      // check/bilevel/TestSdCertRefusal.cpp and docs/sd_capacity_bound.md.
+      // beers/check/TestSdCertRefusal.cpp and docs/sd_capacity_bound.md.
       bool
       leader_binarization_certified(const Highs& model,
                                     const InstanceData& data,
@@ -101,6 +101,6 @@ namespace highs::bilevel::core::sd_exact
       SdRowSpec
       build_sd_row_spec(const InstanceData& data,
                         const gated_network::Consensus& S);
-}  // namespace highs::bilevel::core::sd_exact
+}  // namespace beers::core::sd_exact
 
-#endif  // HIGHS_BILEVEL_SD_EXACT_ROW_H
+#endif  // BEERS_SD_EXACT_ROW_H

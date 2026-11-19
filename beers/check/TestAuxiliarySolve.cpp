@@ -20,9 +20,9 @@
 #include "HCheckConfig.h"
 #include "Highs.h"
 #include "catch.hpp"
-#include "lp_iface/HighsLpBackend.h"
-#include "lp_iface/LpSolverInterface.h"
-#include "mip/HighsAuxiliarySolve.h"
+#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/mip/HighsAuxiliarySolve.h"
 #include "parallel/HighsParallel.h"
 
 const bool dev_run = false;

@@ -10,7 +10,7 @@
 
 #include <string>
 
-#include <bilevel/data/default_exception.hpp>
+#include <beers/data/default_exception.hpp>
 
 // require/ensure guard USER INPUT and cross-object consistency (aux-file
 // contents, model-size cross-checks) and are therefore ALWAYS ON: they throw
@@ -19,21 +19,21 @@
 // be expensive; it compiles to assert and is active only when DEBUG_INVAR (or
 // plain assert) is enabled.
 
-namespace highs::bilevel::util {
+namespace beers::util {
 inline void pbc_fail(const char* kind, const char* expr, const char* file,
                      long line) {
   throw DefaultException(
       std::string(file) + ":" + std::to_string(line),
       std::string(kind) + " violated: " + expr);
 }
-}  // namespace highs::bilevel::util
+}  // namespace beers::util
 
 // Preconditions
 
 #undef require
 #define require(EX)                                                        \
   ((EX) ? (void)0                                                          \
-        : ::highs::bilevel::util::pbc_fail("precondition", #EX, __FILE__,  \
+        : ::beers::util::pbc_fail("precondition", #EX, __FILE__,  \
                                            __LINE__))
 
 // Postconditions
@@ -41,7 +41,7 @@ inline void pbc_fail(const char* kind, const char* expr, const char* file,
 #undef ensure
 #define ensure(EX)                                                         \
   ((EX) ? (void)0                                                          \
-        : ::highs::bilevel::util::pbc_fail("postcondition", #EX, __FILE__, \
+        : ::beers::util::pbc_fail("postcondition", #EX, __FILE__, \
                                            __LINE__))
 
 // Invariants (potentially expensive; debug builds only)

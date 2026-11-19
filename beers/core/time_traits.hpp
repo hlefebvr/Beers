@@ -19,7 +19,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
 
   /**
@@ -42,7 +42,7 @@ namespace highs::bilevel
 
   }; // struct TimeTraits
 
-} // namespace highs::bilevel
+} // namespace beers
 
 #endif // TIME_TRAITS_CCT
 

@@ -28,8 +28,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_KKT_HEURISTICS_H
-#define HIGHS_BILEVEL_KKT_HEURISTICS_H 1
+#ifndef BEERS_KKT_HEURISTICS_H
+#define BEERS_KKT_HEURISTICS_H 1
 
 #include <atomic>
 #include <chrono>
@@ -47,7 +47,7 @@
 #include "Highs.h"
 #pragma clang diagnostic pop
 
-#include "mip/HighsMipHeuristicHook.h"
+#include "beers/mip/HighsMipHeuristicHook.h"
 
 // The complete KktReformulation: KktHeuristics names its (private, friend-
 // accessible) nested types -- HeurCandidate, SdExactLink, ComplKind,
@@ -56,16 +56,16 @@
 // longer includes this header (it forward-declares KktHeuristics for the friend
 // and its two forwarder bodies live in kkt_heuristics.cpp), so the include
 // cycle the old class template existed to break is gone.
-#include <bilevel/core/bilevel_heuristic.h>
-#include <bilevel/core/kkt_reformulation.h>
-#include <bilevel/core/root_primal.hpp>
-#include <bilevel/padm/padm_heuristic.h>
+#include <beers/core/bilevel_heuristic.h>
+#include <beers/core/kkt_reformulation.h>
+#include <beers/core/root_primal.hpp>
+#include <beers/padm/padm_heuristic.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
-    using RelaxationMode = highs::bilevel::padm_heuristic::RelaxationMode;
+    using RelaxationMode = beers::padm_heuristic::RelaxationMode;
 
     // The component works through the owner's members (friendship): all
     // heuristic state (padm_opts_, heur_results_, the node budgets and
@@ -194,7 +194,7 @@ namespace highs::bilevel
       Real eff_lb(Index col) const;
       Real eff_ub(Index col) const;
 
-      // restrict_dual_columns plus its HBS_PADM_DEBUG line.
+      // restrict_dual_columns plus its BEERS_PADM_DEBUG line.
       static void
       restrict_padm_duals(PadmProblem& p, const RealVector& lb,
                           const RealVector& ub, std::size_t num_pinned);
@@ -256,7 +256,7 @@ namespace highs::bilevel
       static unsigned long long
       vec_fingerprint(const RealVector& v);
 
-      // HBS_ROUND2_DIFF: one line per rounding FIRE with the fingerprints of
+      // BEERS_ROUND2_DIFF: one line per rounding FIRE with the fingerprints of
       // its input and output, so fires can be compared without a debugger.
       // This is the diagnostic that produced the producer-attribution the
       // rounding-lane decisions were made on.  stderr: a CoutSilencer
@@ -317,7 +317,7 @@ namespace highs::bilevel
       // heuristic buys at its end (both modes), and on the unexamined user
       // candidates one inject_best certifies.
       static constexpr int kUserMaxCertifications = 64;
-      // HBS_DETERMINISTIC charge per certification beyond its repair LP:
+      // BEERS_DETERMINISTIC charge per certification beyond its repair LP:
       // this fixed term + (nnz + cols + rows) of the KKT model.
       static constexpr double kUserCertFixedTicks = 5.0e3;
       struct UserRunResult
@@ -372,7 +372,7 @@ namespace highs::bilevel
       // The context's follower_response service: the follower's response
       // at leader `x` through a private BilevelGreedy (HPR fallback off),
       // within `wall_cap` wall seconds -- or, with `tick_mode`
-      // (HBS_DETERMINISTIC), within `wall_cap` EFFORT seconds enforced in
+      // (BEERS_DETERMINISTIC), within `wall_cap` EFFORT seconds enforced in
       // simplex ticks (the wall then only a safety net); `effort_used`
       // receives the effort spent.
       FollowerResponse
@@ -387,7 +387,7 @@ namespace highs::bilevel
       // written to `full`.  False when there is none (y is not a follower
       // optimum at x, or the point violates a row or bound), or when the
       // budget runs out: `budget` seconds of wall, or with `tick_mode`
-      // (HBS_DETERMINISTIC) effort seconds enforced in simplex ticks;
+      // (BEERS_DETERMINISTIC) effort seconds enforced in simplex ticks;
       // `effort_used` receives the effort spent.  Independent of the
       // certifier's pair-based dual repair, which does not run when the
       // model carries no complementarity pairs (the SD-exact path).
@@ -414,7 +414,7 @@ namespace highs::bilevel
       // Dual-vertex search (bilevel_dvs_seeded, default on): pivot walk on the
       // follower's dual polyhedron from the best integral candidate among
       // cands[first..] whose objective is strictly below `beat`
-      // (bilevel/core/dual_vertex_search.h).  Pushes a `tag` candidate and
+      // (beers/core/dual_vertex_search.h).  Pushes a `tag` candidate and
       // a `row` table row ("[dvs-seeded]" / "dvs-seeded" from the chain,
       // "[dvs-lane]" / "dvs-lane" from a PADM lane point).
       void
@@ -470,7 +470,7 @@ namespace highs::bilevel
                  double cap, bool presolve, bool ipm, const char* row);
 
       // kNode: the node-level re-fires (PADM re-solve / rounding polish)
-      // on the published node LP point, HIGHS_USERSOL_NODE_FREQ
+      // on the published node LP point, BEERS_USERSOL_NODE_FREQ
       // cadence -- the legacy Dive-origin body, unchanged.
       void
       node_heuristics(const HighsCallbackOutput* data_out,
@@ -588,7 +588,7 @@ namespace highs::bilevel
                        const HighsCallbackOutput* data_out,
                        const char* tag = "[round-cand]");
 
-      // Diagnostic (HBS_STRATCUT_DIAG): report the strategy-value family cut
+      // Diagnostic (BEERS_STRATCUT_DIAG): report the strategy-value family cut
       // violation at the LP solution the fork publishes (KKT root LP, then a
       // capped number of node LPs).  violation > 0 at a point means a family
       // cut is violated there -- i.e. re-separating the family at that point
@@ -646,8 +646,8 @@ namespace highs::bilevel
       padm_penalty_auto() const;
 
       // Root PADM options for an effort budget `time_cap` (ticks under
-      // HBS_DETERMINISTIC), the wall stop `wall_cap` and the opening
-      // penalty, plus the zero-alternation progress probe (HBS_PADM_PROBE,
+      // BEERS_DETERMINISTIC), the wall stop `wall_cap` and the opening
+      // penalty, plus the zero-alternation progress probe (BEERS_PADM_PROBE,
       // at most 10 s).  Shared by padm_run_root and padm_run_lane.
       PadmSolver::Options
       padm_root_options(Real time_cap, Real wall_cap, Real penalty0) const;
@@ -682,7 +682,7 @@ namespace highs::bilevel
         bool quiet = false;                 // PADM progress lines off
         bool clamp_every = false;           // Options::clamp_every_solve
         bool record_warm = false;           // Options::record_warm_state
-        std::string dbg = "padm-root-dbg";  // HBS_PADM_DEBUG line prefix
+        std::string dbg = "padm-root-dbg";  // BEERS_PADM_DEBUG line prefix
       };
       struct PadmRunResult
       {
@@ -809,14 +809,14 @@ namespace highs::bilevel
       RealVector
       assemble_kkt_solution(const RealVector& xy, const RealVector& duals);
 
-      // ---- per-engine attribution (HBS_HEUR_ATTR) -------------------------
+      // ---- per-engine attribution (BEERS_HEUR_ATTR) -------------------------
       //
-      // HBS_HEUR_INJECT_DEBUG answers "who won the injection".  That is one
+      // BEERS_HEUR_INJECT_DEBUG answers "who won the injection".  That is one
       // line per PASS, and it cannot say what the engines that did NOT win
       // were worth -- which is exactly the question a diminishing-returns
       // rule has to answer before it can be written.  This is the same
       // channel widened to one line per ENGINE, so the two turn on together
-      // (HBS_HEUR_INJECT_DEBUG implies this) rather than becoming two knobs
+      // (BEERS_HEUR_INJECT_DEBUG implies this) rather than becoming two knobs
       // for one measurement.
       //
       // Latched once per process: the chain re-reads nothing per fire.
@@ -1048,7 +1048,7 @@ namespace highs::bilevel
       // The incumbent as this round STARTS -- what a winning candidate is
       // measured against (see inject_best).
       const Real entry_primal_bound_;
-      // HBS_HEUR_ROUND_BUDGETED: the polish's suppression arm.
+      // BEERS_HEUR_ROUND_BUDGETED: the polish's suppression arm.
       const bool round_budgeted_;
       // padm_nopoint_cap, in TOTAL over padm-root + padm-alt.
       const double padm_nopoint_cap_;
@@ -1090,6 +1090,6 @@ namespace highs::bilevel
       PadmLanes lanes_;
     }; // class RootHeuristicPass
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers
 
 #endif

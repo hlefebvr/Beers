@@ -8,11 +8,11 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/core/ul_presolve.h>
+#include <beers/core/ul_presolve.h>
 
-#include <bilevel/data/log_layout.hpp>
+#include <beers/data/log_layout.hpp>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -36,10 +36,10 @@ void
 ULPresolve::print_report() const
       {
         // The "Upper level" part of the Bilevel Presolve block; the caller owns
-        // the block title and its wall time (shape: bilevel/data/log_layout.hpp).
+        // the block title and its wall time (shape: beers/data/log_layout.hpp).
         // A level that reduced nothing says so on its own row instead of
         // opening a sub-block, and a rule that fired nothing prints nothing.
-        namespace lg = ::highs::bilevel::util;
+        namespace lg = ::beers::util;
         if (!enabled_)
           {
             std::cout << lg::log_row("Upper level",
@@ -97,7 +97,7 @@ ULPresolve::fbbt_leader_boxes(InstanceData& data)
           // the lever could never do the one thing run()'s own comment gives
           // as its purpose: "make an infinite bound finite" to enable a
           // dual-fix below.
-          const Real hgs_inf = ::highs::bilevel::util::hgs_infinity();
+          const Real hgs_inf = ::beers::util::hgs_infinity();
           if (!(std::fabs(cur) < hgs_inf)) return std::fabs(cand) < hgs_inf;
           return std::fabs(cand - cur) >
                  std::max(Real(1e-7), Real(1e-9) * std::fabs(cur));
@@ -118,9 +118,9 @@ ULPresolve::fbbt_leader_boxes(InstanceData& data)
                 //   '<' : sum <= a  -> L = -inf, U = a
                 //   '=' : sum  = a  -> L = U = a
                 Real L, U;
-                if (sense == ::highs::bilevel::util::hgs_greater_equal())
+                if (sense == ::beers::util::hgs_greater_equal())
                   { L = rhs[r]; U = inf; }
-                else if (sense == ::highs::bilevel::util::hgs_equal())
+                else if (sense == ::beers::util::hgs_equal())
                   { L = rhs[r]; U = rhs[r]; }
                 else // '<'
                   { L = -inf; U = rhs[r]; }
@@ -200,4 +200,4 @@ ULPresolve::fbbt_leader_boxes(InstanceData& data)
       }
 
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers

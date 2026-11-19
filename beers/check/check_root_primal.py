@@ -2,10 +2,10 @@
 """
 CTest helper for the root primal stack (docs/heuristics.md).
 
-Runs highs-bilevel on one instance (the stack is configured by the caller's
+Runs beers on one instance (the stack is configured by the caller's
 environment, e.g. ctest's ENVIRONMENT property) and asserts:
   * every --expect-tag appears at the start of some log line (the mechanism
-    actually ran; needs HBS_ROOT_PRIMAL_LOG=1 or -V for the cost lines),
+    actually ran; needs BEERS_ROOT_PRIMAL_LOG=1 or -V for the cost lines),
   * with --root-opt: the incumbent on the FIRST branch-and-bound row (the
     tree view's root row, or HiGHS's node-0 row under -V) equals that value (the stack holds the optimum at the root),
   * with --repeat N: N runs produce the same deterministic fingerprint --

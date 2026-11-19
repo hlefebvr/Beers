@@ -22,8 +22,8 @@
 #include "mip/HighsDebugSol.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsImplications.h"
-#include "mip/HighsLambdaCleanup.h"
-#include "mip/HighsLambdaProbe.h"
+#include "beers/mip/HighsLambdaCleanup.h"
+#include "beers/mip/HighsLambdaProbe.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipWorker.h"
 #include "mip/HighsNodeQueue.h"
@@ -88,7 +88,7 @@ enum MipSolutionSource : int {
   // instances and improves on the root by a median 6.3%, with no way to say
   // how much of that is ours.  "D" because lambda are the duals it repairs.
   kSolutionSourceBilevelLambdaOverlay,  // D
-  // Dual-vertex search (bilevel_dvs_seeded, bilevel/core/dual_vertex_search): walks
+  // Dual-vertex search (bilevel_dvs_seeded, beers/core/dual_vertex_search): walks
   // pivots of the follower's dual polyhedron from a root point.
   kSolutionSourceBilevelVertex,  // W
   // Complementarity RINS (bilevel_clns, HighsRootPrimal.cpp): pins the pairs the
@@ -102,7 +102,7 @@ enum MipSolutionSource : int {
   // (G/O/A/W/D) and this was the only one left sharing.
   kSolutionSourceBilevelComplRins,  // N
   kSolutionSourceCleanup,
-  // A user-registered bilevel heuristic (highs/bilevel/core/
+  // A user-registered bilevel heuristic (beers/core/
   // bilevel_heuristic.h).  Its letter is chosen per heuristic
   // (HeuristicSchedule::source_letter, default "E" for external) and travels with the
   // armed point (HighsCallbackInput::user_solution_letter), so the code is
@@ -173,7 +173,7 @@ struct HighsComplBranchPointSolveState {
 // the face LPs (HighsLpRelaxation::faceCanonicalPoint) and what the engine
 // did with the strategy points.  Each search tallies a node locally and
 // adds it here under `mutex`; printed at the end of the solve when
-// HBS_FACE_CANON_STATS is set.
+// BEERS_FACE_CANON_STATS is set.
 struct HighsComplBranchPointStats {
   std::mutex mutex;
   HighsLpRelaxation::FaceCanonStats lp;
@@ -315,7 +315,7 @@ struct HighsMipSolverData {
   std::vector<double> firstlpsol;
   std::vector<double> rootlpsol;
   // node cadence for publishing LP points to the user-solution callback
-  // (HIGHS_USERSOL_NODE_FREQ, read in runSetup; 0 = off).
+  // (BEERS_USERSOL_NODE_FREQ, read in runSetup; 0 = off).
   int64_t usersol_node_freq_ = 0;
   // Depth of the node whose LP point the Dive-origin query publishes
   // (possiblyQueryExternalSolutionAtNode), -1 at every other origin; copied
@@ -512,7 +512,7 @@ struct HighsMipSolverData {
   // goes stale; each repair sets its bounds and re-solves warm from the
   // held basis.
   // On the solver-neutral LP interface (lp_iface/; design note
-  // highs/bilevel/docs/lp_solver_interface.md, stage 4a).
+  // beers/docs/lp_solver_interface.md, stage 4a).
   std::unique_ptr<LpSolverInterface> repair_lp_;
   // ticks of repair_lp_'s last optimal cold solve, the yardstick of its warm
   // solves
@@ -692,20 +692,20 @@ struct HighsMipSolverData {
   HighsComplBranchPointSolveState compl_branch_point_;
   HighsComplBranchPointStats compl_branch_point_stats_;
 
-  // HBS_NODE_PROFILE diagnostic: cumulative wall time in the per-node entry
+  // BEERS_NODE_PROFILE diagnostic: cumulative wall time in the per-node entry
   // FBBT propagation (localdom.propagate() at evaluateNode entry -- the dense
   // KKT-row propagation) vs the node LP resolve, and the node count. Reported
   // once at cleanup. Serial only (the solver runs single-threaded).
   double node_prop_time_ = 0.0;
   double node_lp_time_ = 0.0;
   int64_t node_eval_count_ = 0;
-  // Residual decomposition (HBS_NODE_PROFILE): whole-evaluateNode() wall and
+  // Residual decomposition (BEERS_NODE_PROFILE): whole-evaluateNode() wall and
   // whole-branch() wall. in-eval bookkeeping = eval_total - lp - prop; the
   // branch wall covers branching-candidate selection + child-node open; the
   // remainder of tree time is pure search-loop overhead (stack/backtrack).
   double node_eval_total_time_ = 0.0;
   double node_branch_time_ = 0.0;
-  // Driver-loop segments (serial, HBS_NODE_PROFILE): where the ~search-loop
+  // Driver-loop segments (serial, BEERS_NODE_PROFILE): where the ~search-loop
   // wall outside evaluateNode()/branch() goes.
   double drv_queue_time_ = 0.0;    // installNode: popBestNode/popBestBound + push
   double drv_sepa_time_ = 0.0;     // separate + storeBasis + isBasisConsistent
@@ -715,7 +715,7 @@ struct HighsMipSolverData {
   double drv_sepa_basis_time_ = 0.0;     // storeBasis + isBasisConsistent
   // separating-node counter (freq gate); atomic because every parallel
   // worker increments it on each separating node
-  // In-eval bookkeeping sub-split (HBS_NODE_PROFILE): non-LP, non-prop work
+  // In-eval bookkeeping sub-split (BEERS_NODE_PROFILE): non-LP, non-prop work
   // inside evaluateNode(). flush = lp->flushDomain + setObjectiveLimit; prelp =
   // symmetry + pseudocost inference before the LP; post = derived remainder
   // (storeBasis, computeBestEstimate, performAging, compl-feasibility check).
@@ -729,12 +729,12 @@ struct HighsMipSolverData {
   double node_redcost_time_ = 0.0;
   int64_t node_redcost_boundchg_ = 0;
   int64_t node_redcost_infeas_ = 0;
-  // Direct per-LP-call profiling (HBS_NODE_PROFILE): number of node LP resolves
+  // Direct per-LP-call profiling (BEERS_NODE_PROFILE): number of node LP resolves
   // and the LP iterations they consumed, to report ms/call, iters/call, ms/iter.
   int64_t node_lp_calls_ = 0;
   int64_t node_lp_iters_ = 0;
   int64_t node_lp_iter_hist_[8] = {0, 0, 0, 0, 0, 0, 0, 0};  // 0,1,2,3,4-7,8-15,16-31,32+
-  // Sub-split of resolveLp wall (HBS_NODE_PROFILE): flushDomain, the raw
+  // Sub-split of resolveLp wall (BEERS_NODE_PROFILE): flushDomain, the raw
   // optimizeLp solve, and (by subtraction) post-solve extraction.
   double node_lp_flush_time_ = 0.0;
   double node_lp_solve_time_ = 0.0;
@@ -746,7 +746,7 @@ struct HighsMipSolverData {
   // Same yield split for the complementarity propagator alone (called inside
   // propagate()): its time, the bound changes it derives, how often it prunes,
   // and its call count. Lets us separate the compl-propagate yield from the
-  // generic KKT FBBT yield. HBS_NODE_PROFILE only.
+  // generic KKT FBBT yield. BEERS_NODE_PROFILE only.
   double compl_prop_time_ = 0.0;
   int64_t compl_prop_changes_ = 0;
   int64_t compl_prop_infeas_ = 0;
@@ -1095,7 +1095,7 @@ struct HighsMipSolverData {
   // clamp): sum_k a_k * colVal(col_k) in row order.  `row_activity` above
   // passes a value computed by this function for the same (row, colvalue,
   // clampdom), e.g. cached because no input of the sum changed
-  // (HBS_LAMBDA_CLEANUP_PV_INCR); the result is then bitwise the same.
+  // (BEERS_LAMBDA_CLEANUP_PV_INCR); the result is then bitwise the same.
   double complementarityRowActivity(HighsInt row,
                                     const std::vector<double>& colvalue,
                                     const HighsDomain* clampdom) const;

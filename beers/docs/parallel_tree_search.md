@@ -8,7 +8,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 Engaged at `-j N >= 2` (option `bilevel_parallel_tree`, on by default) on any model with complementarity pairs;
 plain MIPs keep upstream's barrier loop, and
 `--highs-option mip_search_simulate_concurrency=true` selects it for pair
-models too.  Code: `HighsTreeSearchDriver::run` (`highs/mip/HighsTreeSearchDriver.cpp`;
+models too.  Code: `HighsTreeSearchDriver::run` (`beers/mip/HighsTreeSearchDriver.cpp`;
 since 2026-09-22 the whole tree search -- workers, per-node steps, sync
 primitives, restart vote, barrier loop and async loop -- lives there and
 `HighsMipSolver::run` only constructs the driver), plus `async_upper_limit_` / `publishAsyncLimits` in
@@ -94,7 +94,7 @@ per-queue best-bound cadence was tried first: same node rate, or30x250 dual
   (`HighsMipSolver::getMaxNumWorkers()`), which nothing in the bilevel
   driver set after the environment passthrough for raw HiGHS options was
   culled on 2026-09-11 (`af3c2e732`).  `-j N` alone sets `threads` only.  From
-  2026-09-21 `highs-bilevel --parallel-tree -j N` sets it; `--seed <n>` and
+  2026-09-21 `beers --parallel-tree -j N` sets it; `--seed <n>` and
   `--highs-option k=v` were added alongside (e.g.
   `--highs-option mip_search_simulate_concurrency=true` runs the parallel
   round structure serially, for a deterministic tree-growth measurement).
@@ -126,7 +126,7 @@ The sticky subtree mode and its plunge length (sticky per-worker queues, steal
 from the global pool when idle, per-worker best-bound cadence,
 `aggregateLowerBound()`, `anyWorkRemaining()`) is gone.  Record:
 
-* The mode was unreachable from `highs-bilevel` from 2026-09-11 until the
+* The mode was unreachable from `beers` from 2026-09-11 until the
   `--parallel-tree` flag (2026-09-21), so its "+5-16% nodes/s, ~2x scaling on
   2 workers" claim was never reproduced through a live route.
 * Re-measured 2026-09-22 with the flag (`-j 4 --parallel-tree`, seeds 1-2):

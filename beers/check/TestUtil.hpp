@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  Shared micro-harness for the hbs-test-* binaries: the pass/fail
+/// @brief  Shared micro-harness for the beers-test-* binaries: the pass/fail
 ///         counter, the tolerance compare and the popen capture.  Every test
 ///         binary used to carry byte-identical private copies of these.
 ///         Test-side only -- never include from the library.
@@ -8,14 +8,14 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HBS_CHECK_BILEVEL_TEST_UTIL_HPP
-#define HBS_CHECK_BILEVEL_TEST_UTIL_HPP 1
+#ifndef BEERS_CHECK_BILEVEL_TEST_UTIL_HPP
+#define BEERS_CHECK_BILEVEL_TEST_UTIL_HPP 1
 
 #include <cmath>
 #include <cstdio>
 #include <string>
 
-namespace hbs_test
+namespace beers_test
 {
   inline int failures = 0;
 
@@ -39,7 +39,7 @@ namespace hbs_test
 
   // Does the report carry `label` with `value`?  Whitespace-insensitive by
   // construction: the label column's width is a layout decision
-  // (bilevel/data/log_layout.hpp) that has changed and may change again, and
+  // (beers/data/log_layout.hpp) that has changed and may change again, and
   // a test asserting the SOLVER's verdict must not fail over a column width.
   inline bool report_says(const std::string& out, const std::string& label,
                           const std::string& value)
@@ -67,6 +67,6 @@ namespace hbs_test
     return out;
   }
 
-}  // namespace hbs_test
+}  // namespace beers_test
 
-#endif  // HBS_CHECK_BILEVEL_TEST_UTIL_HPP
+#endif  // BEERS_CHECK_BILEVEL_TEST_UTIL_HPP

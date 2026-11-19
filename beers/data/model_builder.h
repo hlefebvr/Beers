@@ -21,19 +21,19 @@
 #include <set>
 #include <vector>
 
-#include <bilevel/data/pbc.hpp>
-#include <bilevel/data/dual_column_facts.hpp>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.h>
-#include <bilevel/data/sparse_matrix.hpp>
-#include <bilevel/data/sparse_vector.hpp>
-#include <bilevel/data/variable_vector.hpp>
+#include <beers/data/pbc.hpp>
+#include <beers/data/dual_column_facts.hpp>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/instance_data.h>
+#include <beers/data/sparse_matrix.hpp>
+#include <beers/data/sparse_vector.hpp>
+#include <beers/data/variable_vector.hpp>
 
 // ----------------------------------------------------------------------------
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -61,10 +61,10 @@ namespace highs::bilevel
       using CharVector   = std::vector<char>;
       using StringVector = std::vector<std::string>;
 
-      using InstanceData   = highs::bilevel::util::InstanceData;
-      using VariableVector = highs::bilevel::util::VariableVector;
-      using SparseMatrix   = highs::bilevel::util::SparseMatrix;
-      using SparseVector   = highs::bilevel::util::SparseVector;
+      using InstanceData   = beers::util::InstanceData;
+      using VariableVector = beers::util::VariableVector;
+      using SparseMatrix   = beers::util::SparseMatrix;
+      using SparseVector   = beers::util::SparseVector;
       //@}
 
       /**
@@ -258,7 +258,7 @@ namespace highs::bilevel
     }; // class ModelBuilder
 
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers
 #endif // UTIL_MODEL_BUILDER_H
 
 // Local Variables:

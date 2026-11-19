@@ -2,7 +2,7 @@
 /// @file
 /// @brief  Free-function operations on a fork-native Highs / HighsLp.
 ///
-///         These replace the (now deleted) highs::bilevel::util::BilevelModel
+///         These replace the (now deleted) beers::util::BilevelModel
 ///         facade.  Each hgs_* free function is the exact native Highs/HighsLp
 ///         operation the old wrapper method performed; overloads are keyed by
 ///         arity so a uniform `recv.Method(...)` -> `hgs_method(recv, ...)`
@@ -16,13 +16,13 @@
 ///         cached senses/RHS without any per-model cache.
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_DATA_HIGHS_MODEL_OPS_H
-#define HIGHS_BILEVEL_DATA_HIGHS_MODEL_OPS_H 1
+#ifndef BEERS_DATA_HIGHS_MODEL_OPS_H
+#define BEERS_DATA_HIGHS_MODEL_OPS_H 1
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
 #include "Highs.h"
-#include "mip/HighsAuxiliarySolve.h"
+#include "beers/mip/HighsAuxiliarySolve.h"
 #pragma clang diagnostic pop
 
 #include <vector>
@@ -34,12 +34,12 @@
 #include <cstdlib>
 #include <unistd.h>
 
-#include <bilevel/data/default_exception.hpp>
-#include <bilevel/data/hgs_options.hpp>
-#include <bilevel/data/solver_parameters.hpp>
-#include <bilevel/data/mip_solver_exit_codes.hpp>
+#include <beers/data/default_exception.hpp>
+#include <beers/data/hgs_options.hpp>
+#include <beers/data/solver_parameters.hpp>
+#include <beers/data/mip_solver_exit_codes.hpp>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -71,7 +71,7 @@ namespace highs::bilevel
     inline void hgs_check(HighsStatus status, const char* where)
     {
       if (status == HighsStatus::kError)
-        throw highs::bilevel::util::DefaultException(
+        throw beers::util::DefaultException(
           std::string("HGS_MODEL_OPS::") + where,
           "HiGHS returned an error status");
     }
@@ -124,7 +124,7 @@ namespace highs::bilevel
       // current producer creates free rows (HMpsFF drops non-objective N
       // rows), so fail loudly if one ever appears.
       if (lo_inf && hi_inf)
-        throw highs::bilevel::util::DefaultException(
+        throw beers::util::DefaultException(
           "HGS_MODEL_OPS::constr_sense",
           "free row " + std::to_string(idx) +
             " has no sense/rhs representation");
@@ -157,7 +157,7 @@ namespace highs::bilevel
       const bool lo_inf = lo <= -kHighsInf / 2;
       const bool hi_inf = hi >=  kHighsInf / 2;
       if (lo_inf && hi_inf)
-        throw highs::bilevel::util::DefaultException(
+        throw beers::util::DefaultException(
           "HGS_MODEL_OPS::constr_rhs",
           "free row " + std::to_string(idx) +
             " has no sense/rhs representation");
@@ -183,7 +183,7 @@ namespace highs::bilevel
     {
       const HighsSolution& sol = m.getSolution();
       if (idx >= int(sol.col_value.size()))
-        throw highs::bilevel::util::DefaultException("HGS_MODEL_OPS", "X: index out of range");
+        throw beers::util::DefaultException("HGS_MODEL_OPS", "X: index out of range");
       return sol.col_value[idx];
     }
 
@@ -775,7 +775,7 @@ namespace highs::bilevel
         case HighsModelStatus::kSolveError:            return MIPSolverExitCode::NUMERIC;
         case HighsModelStatus::kUnknown:               return MIPSolverExitCode::SUBOPTIMAL;
         default:
-          throw highs::bilevel::util::DefaultException(
+          throw beers::util::DefaultException(
             "HGS_MODEL_OPS",
             std::string("Unknown HiGHS model status = ")
               + std::to_string(static_cast<int>(status)));
@@ -859,6 +859,6 @@ namespace highs::bilevel
     }
 
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers
 
-#endif // HIGHS_BILEVEL_DATA_HIGHS_MODEL_OPS_H
+#endif // BEERS_DATA_HIGHS_MODEL_OPS_H

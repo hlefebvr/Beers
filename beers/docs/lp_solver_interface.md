@@ -3,7 +3,7 @@
 Status: **stage 5b (2026-10-17).** Headers, `.cpp` bodies of the HiGHS
 backend (the only standard backend), the factory every site builds its LPs
 with ([Stage 5b](#stage-5b-one-factory-for-every-site)), and
-`[lp_iface]` unit tests in [`highs/lp_iface/`](../../lp_iface/). The MIP layer's node LP
+`[lp_iface]` unit tests in [`highs/lp_iface/`](../lp_iface/). The MIP layer's node LP
 (`HighsLpRelaxation`: M1 and the M2-M7 LPs built from it), the
 λ-cleanup LP (M11), the certification repair LP (M10) and the SD root
 aggregate's probe and EF LPs (M12, M13) run on the interface; every MIP-layer
@@ -45,10 +45,10 @@ the packing branches.
 
 ## Location
 
-`highs/lp_iface/`, included as `"lp_iface/..."` from the existing
+`beers/lp_iface/`, included as `"lp_iface/..."` from the existing
 `highs/` include root.
 
-- **Not `highs/bilevel/`.** That tree compiles at C++17 (`highs/CMakeLists.txt`),
+- **Not `beers/`.** That tree compiles at C++17 (`highs/CMakeLists.txt`),
   but `highs/mip` builds at C++11 and must include the headers.
 - **Not `highs/lp_data/`.** That is upstream's directory. A fork-owned
   directory keeps the upstream diff legible.
@@ -59,7 +59,7 @@ neutral layer (`LpSolverTypes`, `LpSolverInterface`) includes only the
 standard library and names no HiGHS type, function or option (see
 [Neutral types](#neutral-types-and-the-backend-boundary)). CMake, Meson and
 Bazel registration is a stage 1 task. Bazel already globs `**/*.h` but
-needs `highs/lp_iface/*.cpp`.
+needs `beers/lp_iface/*.cpp`.
 
 The design note sits here, beside [`lp_groundwork.md`](lp_groundwork.md), because every fork
 document that covers a shared layer lives in this directory.
@@ -108,8 +108,8 @@ document that covers a shared layer lives in this directory.
 The neutral layer names no solver: the `LpBackendKind` enumerator
 `kDefault` and its string `"default"` identify the default backend. A
 check that runs with the stage validation, case-insensitive since stage 2:
-`grep -niE 'highs|ekk|synthetic' highs/lp_iface/LpSolverTypes.*
-highs/lp_iface/LpSolverInterface.*` prints only the allowed exceptions
+`grep -niE 'highs|ekk|synthetic' beers/lp_iface/LpSolverTypes.*
+beers/lp_iface/LpSolverInterface.*` prints only the allowed exceptions
 listed under [Stage 2 validation](#validation).
 
 The HiGHS adapter class may use HiGHS names and types in its own public
@@ -317,9 +317,9 @@ builds on it.
 | 0 | This note and the headers | Headers compile at `-std=c++11` and `-std=c++17` with `-fsyntax-only`; links checked |
 | 1 | `.cpp` bodies, HiGHS backend, unit tests, build registration. **No call site changes** | Unit tests (brief below); full `ctest`. A diff check proves nothing outside the new files and build lists changed, so behaviour is bitwise neutral by construction |
 | 2 (done: [Stage 2](#stage-2-node-lp-on-the-interface)) | `HighsLpRelaxation` holds `std::unique_ptr<LpSolverInterface>` (M1, M2, M5, M6). Close the 105 `getLpSolver()` leaks with neutral accessors on the relaxation (bounds, costs, basis, solution reads, effort, tableau). Move the frozen-randvec guard into the backend. M8/M9 use the raw solver through a tagged cast. Sites keep their `HighsLp`: they load it with `HighsLpBackend::loadHighsLp` (no copy) or convert with `fromHighsLp`; any `HighsLp`-building helper lives in the adapter or a separate adapter file, never in the neutral layer. Code that reads `getLp()` today switches to the query methods | **Bitwise neutral.** Full CI suite. Node-LP replay digests identical, where the trace tooling (#14) has landed. Default-behaviour control (the eight-instance set used for PR #23, including a `mip-lp` case): identical status, primal/dual bounds, nodes, LP iterations and ticks, at `-j 1` and `-j 2`. Plain-HiGHS `unit_tests` (shared layer). Any difference is a routing bug, not noise |
-| 3 (done: [Stage 3](#stage-3-λ-cleanup-lp-on-the-interface)) | λ-cleanup LP (M11) | Bitwise neutral on cleanup-active instances at `-j 1` and `-j 2` (the threads policy replaces `runAuxiliary`); `hbs_*` suite; a gate-fired check that the cleanup ran |
+| 3 (done: [Stage 3](#stage-3-λ-cleanup-lp-on-the-interface)) | λ-cleanup LP (M11) | Bitwise neutral on cleanup-active instances at `-j 1` and `-j 2` (the threads policy replaces `runAuxiliary`); `beers_*` suite; a gate-fired check that the cleanup ran |
 | 4a (done: [Stage 4a](#stage-4a-repair-and-sd-root-lps-on-the-interface)) | The remaining MIP-layer auxiliary LPs: repair LP (M10), SD root probe (M12) and EF (M13); `runAuxiliary` deleted | Bitwise neutral where they fire at `-j 1`; at `-j 2` where the baseline reproduces itself; `[lp_iface]` pattern tests |
-| 4b (done: [Stage 4b](#stage-4b-bilevel-auxiliary-lps-on-the-interface); B17-B19 exist only on the packing branches) | Bilevel auxiliary LPs (B2-B14, B17-B19). Port `hgs_aux_lp` / `hgs_optimize` into an `LpSettings` preset; delete the per-site clamp, time-limit and thread code | Per helper: bitwise neutral on an instance where it fires (`--require` its log line); `hbs_*` suite; `mip-lp` A/B. B12's hand pivot also needs a tableau-column regression |
+| 4b (done: [Stage 4b](#stage-4b-bilevel-auxiliary-lps-on-the-interface); B17-B19 exist only on the packing branches) | Bilevel auxiliary LPs (B2-B14, B17-B19). Port `hgs_aux_lp` / `hgs_optimize` into an `LpSettings` preset; delete the per-site clamp, time-limit and thread code | Per helper: bitwise neutral on an instance where it fires (`--require` its log line); `beers_*` suite; `mip-lp` A/B. B12's hand pivot also needs a tableau-column regression |
 | 5 (done: [Conformance](#conformance-and-contract-details), [Stage 5b](#stage-5b-one-factory-for-every-site)) | Conformance tests that run over every available backend, in a runtime loop; the contract details they settled. `lp_backend` option and `--lp-backend`; every site reads the backend from the options it serves | Conformance cases green; the default `-j 1` control identical to the previous head |
 
 ## Stage 1 implementation brief
@@ -328,10 +328,10 @@ builds on it.
 
 | File | Content |
 |---|---|
-| `highs/lp_iface/LpSolverTypes.cpp` | `LpBasis::clear`; `LpSparseVector::setup` (resize `array` to `dim`, zero-filled; `index` to `dim`; `count = 0`) and `clear` (zero `array[index[k]]` for `k < count`, `count = 0`); `lpStatusToString`; `lpBackendName` / `lpBackendFromString` (`"default"`) |
-| `highs/lp_iface/LpSolverInterface.cpp` | Constructor and destructor. `solve()`: `stop = min(work_limit < inf ? effort_native_now + work_limit * perUnit : inf, work_deadline < inf ? work_deadline * perUnit : inf)`; `before = nativeEffort()`; `solveNative`; `result.work = (nativeEffort() - before) / perUnit`; store `last_result_`. Default optional methods refuse (`kWarning`, `has_ray = false`, `nullptr`, `false`). Emulated `saveIterate` / `restoreIterate` via `getBasis` / `setBasis`; `dropEmulatedIterate`. Default `notifyExternalChange` drops the emulated iterate on `kLpExternalChangeStructure`. `lpBackendAvailable`, `defaultLpBackend`, `createLpSolver` (`kDefault`: `new HighsLpBackend()`; any other kind: `nullptr` plus an error string) live in `LpSolverFactory.cpp` |
-| `highs/lp_iface/HighsLpBackend.cpp` | See the forwarding table; also `statusFromHighs` per the status table (`kInterrupt` → `kInterrupted`), the type conversions and the layout `static_assert`s |
-| `check/TestLpSolverInterface.cpp` | Catch tests tagged `[lp_iface]` |
+| `beers/lp_iface/LpSolverTypes.cpp` | `LpBasis::clear`; `LpSparseVector::setup` (resize `array` to `dim`, zero-filled; `index` to `dim`; `count = 0`) and `clear` (zero `array[index[k]]` for `k < count`, `count = 0`); `lpStatusToString`; `lpBackendName` / `lpBackendFromString` (`"default"`) |
+| `beers/lp_iface/LpSolverInterface.cpp` | Constructor and destructor. `solve()`: `stop = min(work_limit < inf ? effort_native_now + work_limit * perUnit : inf, work_deadline < inf ? work_deadline * perUnit : inf)`; `before = nativeEffort()`; `solveNative`; `result.work = (nativeEffort() - before) / perUnit`; store `last_result_`. Default optional methods refuse (`kWarning`, `has_ray = false`, `nullptr`, `false`). Emulated `saveIterate` / `restoreIterate` via `getBasis` / `setBasis`; `dropEmulatedIterate`. Default `notifyExternalChange` drops the emulated iterate on `kLpExternalChangeStructure`. `lpBackendAvailable`, `defaultLpBackend`, `createLpSolver` (`kDefault`: `new HighsLpBackend()`; any other kind: `nullptr` plus an error string) live in `LpSolverFactory.cpp` |
+| `beers/lp_iface/HighsLpBackend.cpp` | See the forwarding table; also `statusFromHighs` per the status table (`kInterrupt` → `kInterrupted`), the type conversions and the layout `static_assert`s |
+| `beers/check/TestLpSolverInterface.cpp` | Catch tests tagged `[lp_iface]` |
 
 `effort_native_now` must be read inside `solve()` immediately before
 `solveNative`, so a relative limit means "from this solve's start".
@@ -345,7 +345,7 @@ translation units compile at C++11.
 |---|---|
 | `cmake/sources.cmake` | add the four `.cpp` files (with `LpSolverFactory.cpp`) to `highs_sources` and the three `.h` files to `highs_headers` |
 | `highs/meson.build` | add the four `.cpp` files to the source list |
-| `BUILD.bazel` | add `"highs/lp_iface/*.cpp"` to the `:highs` `srcs` glob (headers are already covered by `**/*.h`) |
+| `BUILD.bazel` | add `"beers/lp_iface/*.cpp"` to the `:highs` `srcs` glob (headers are already covered by `**/*.h`) |
 | `check/CMakeLists.txt` | add `TestLpSolverInterface.cpp` to `TEST_SOURCES` (CMake only, like `TestAuxiliarySolve.cpp`) |
 
 ### HiGHS backend forwarding
@@ -370,7 +370,7 @@ translation units compile at C++11.
 | weights, iterate | `getDualEdgeWeights`; `putIterate` / `getIterate` |
 | `notifyExternalChange` | base behaviour (the `Highs` holds all state) |
 
-### Unit tests (`check/TestLpSolverInterface.cpp`, `[lp_iface]`)
+### Unit tests (`beers/check/TestLpSolverInterface.cpp`, `[lp_iface]`)
 
 Fixtures: the 2×1 LP from `TestAuxiliarySolve.cpp`; `avgas` (`check/Avgas.h`);
 an infeasible LP; an unbounded LP; an LP with ranged, equality and free rows;
@@ -397,19 +397,19 @@ an infeasible LP; an unbounded LP; an LP with ranged, equality and free rows;
 ### Validation commands
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_BILEVEL=ON -DBUILD_TESTING=ON -DALL_TESTS=ON
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_BEERS=ON -DBUILD_TESTING=ON -DALL_TESTS=ON
 cmake --build build -j 3
 ./build/bin/unit_tests "[lp_iface]"   # unit_tests exists only with ALL_TESTS=ON (FAST_BUILD is the default)
 # each case alone too: a case must not depend on state an earlier case left
 for t in $(./build/bin/unit_tests "[lp_iface]" --list-test-names-only | grep LpIface); do
   ./build/bin/unit_tests "$t" || echo "FAILED: $t"; done
-grep -nE 'Highs|HEkk|Ekk|kHighs|HighsInt' highs/lp_iface/LpSolverTypes.* \
-  highs/lp_iface/LpSolverInterface.*   # must print nothing
+grep -nE 'Highs|HEkk|Ekk|kHighs|HighsInt' beers/lp_iface/LpSolverTypes.* \
+  beers/lp_iface/LpSolverInterface.*   # must print nothing
 ctest --test-dir build --output-on-failure
-ctest --test-dir build -R hbs --output-on-failure --no-tests=error
-git diff --stat origin/bilevel -- . ':!highs/lp_iface' ':!check/TestLpSolverInterface.cpp' \
+ctest --test-dir build -R beers --output-on-failure --no-tests=error
+git diff --stat origin/bilevel -- . ':!beers/lp_iface' ':!beers/check/TestLpSolverInterface.cpp' \
   ':!cmake/sources.cmake' ':!highs/meson.build' ':!BUILD.bazel' ':!check/CMakeLists.txt' \
-  ':!highs/bilevel/docs' ':!highs/bilevel/README.md'   # must be empty
+  ':!beers/docs' ':!beers/README.md'   # must be empty
 ```
 
 Also confirm that no existing translation unit references the new symbols,
@@ -418,7 +418,7 @@ test.
 
 ### Must not change in stage 1
 
-No existing `.h` or `.cpp` outside `highs/lp_iface/`; no call site; no
+No existing `.h` or `.cpp` outside `beers/lp_iface/`; no call site; no
 `Highs.h` edit; no `HighsOptions` entry; no environment variable; no
 `solver_options.md` row (there is no knob); no change to the bilevel tree
 beyond docs. The commit subject is `lp: implement HiGHS LP backend` (one
@@ -435,7 +435,7 @@ What the implementation does differently from the brief above, and why.
 | `kInterrupt` → `kWorkLimit` "if the work stop fired" | `kWorkLimit` only if the work stop fired and neither the flag nor the chain interrupted | A preset flag with an exhausted work limit reports `kInterrupted` (tested) |
 | `tableauColumn` via `getReducedColumn(..., &count, index)` | `getReducedColumn(col, array, nullptr, nullptr)`, then the nonzeros listed in position order | Upstream bug: `Highs::basisSolveInterface`'s dense-result branch with an index buffer assigns `solution_num_nz = 0` (the pointer) and then dereferences it. The array is bitwise the raw dense result; the index order is position order, not HVector order. **Superseded in stage 4b** (decision 4): the indexed call, HVector order; the branch is unreachable after `HFactor::ftranCall`'s `reIndex()` |
 | `kOptimizeLp` entry needs nothing extra | Requires a profiling target (`HighsLpBackendConfig::profiling`, `setProfiling`, or `initializeSingleThreadedProfiling` on `highs()`) and a task scheduler on the calling thread | `Highs::optimizeLp` sets up neither (`run()` does both): `returnFromSolveLpSimplex` dereferences the profiling target and `HEkk::chooseSimplexStrategyThreads` the scheduler, so a raw `Highs` segfaults the same way. MIP-owned LPs have both. The tests give each instance its own target and call `highs::parallel::initialize_scheduler()` |
-| HIGHSINT64 build of the tests | The library cannot be built with `HIGHSINT64`: `highs/bilevel/data/highs_model_ops.h` static_asserts `HighsInt == int` (pre-existing, outside stage 1). `HighsLpBackend::forceIndexConversionForTesting()` runs the conversion branches in a default build instead; the forwarding and tableau tests run both ways. The backend and test sources also pass `-DHIGHSINT64` syntax checks | The conversion code must not stay unexecuted |
+| HIGHSINT64 build of the tests | The library cannot be built with `HIGHSINT64`: `beers/data/highs_model_ops.h` static_asserts `HighsInt == int` (pre-existing, outside stage 1). `HighsLpBackend::forceIndexConversionForTesting()` runs the conversion branches in a default build instead; the forwarding and tableau tests run both ways. The backend and test sources also pass `-DHIGHSINT64` syntax checks | The conversion code must not stay unexecuted |
 | `tableauRow` reset `count` only | Clears the output first | A failed call left stale nonzeros behind a zero count |
 | `toHighsBasis`: `alien = !exact` | Also `was_alien = !exact`; debug fields keep their defaults | `was_alien` only feeds a debug assertion in `HEkk::setBasis`; an exact basis read after a solve has `was_alien = false` |
 | `HighsLpBackendConfig::options` kept | Used in the constructor, then reset to `nullptr` | The backend must not hold a pointer its owner may free; `clone()` passes `nullptr` anyway |
@@ -703,21 +703,21 @@ and their basis installs with a 0-iteration warm re-solve as on the
 baseline; statuses and objectives agree with the baseline within its own
 -j 2 variation.
 
-Tests: full `ctest` (280, including `unit_tests_all`), `ctest -R hbs`
+Tests: full `ctest` (280, including `unit_tests_all`), `ctest -R beers`
 (112), and each `[lp_iface]` case on its own (31).
 
 Neutrality check (case-insensitive since stage 2):
 
 ```bash
-grep -niE 'highs|ekk|synthetic' highs/lp_iface/LpSolverTypes.* \
-  highs/lp_iface/LpSolverInterface.*
+grep -niE 'highs|ekk|synthetic' beers/lp_iface/LpSolverTypes.* \
+  beers/lp_iface/LpSolverInterface.*
 ```
 
 The only allowed hit is:
 
 | Hit | Where |
 |---|---|
-| the design-note path `highs/bilevel/docs/lp_solver_interface.md` | file headers of `LpSolverTypes.h` and `LpSolverInterface.h` |
+| the design-note path `beers/docs/lp_solver_interface.md` | file headers of `LpSolverTypes.h` and `LpSolverInterface.h` |
 
 Anything else is a defect: backend examples belong in `HighsLpBackend.h`.
 
@@ -817,21 +817,21 @@ Baseline: the stage 2 head (763f3f6589) exported and built with the same
 flags. Control set: stage 2's 18 runs plus six cleanup-heavy runs
 (2AP05-2, general20-20-10-20-20-4, xuLarge500-1, interKP-100-100-1-1,
 plusBCPIns_10_7_1, nexp-150-20-8-5_0_100 at 1,500 nodes), all with
-`HBS_LAMBDA_CLEANUP_STATS=1`. The deterministic fields are stage 2's plus
+`BEERS_LAMBDA_CLEANUP_STATS=1`. The deterministic fields are stage 2's plus
 the `[lambda-cleanup]` counters (all but its wall times). The default `-t`
 (3600) is finite, so every cleanup solve carries a time limit.
 
 | Check | Result |
 |---|---|
 | -j 1, 24 runs | identical (status, bounds, nodes, LP iterations, ticks, cleanup counters). Cleanup fired on 16 of the 17 bilevel runs (interdiction40-7 has none): 18,165 calls on enigma-0.5, 9,856 on 2AP05-1, 8,079 on general30 `mip-lp`; cold retries, infeasibility prunes (180 on enigma) and fallbacks included |
-| Work clamp binds | eil33-2_0_100: 17 of 42 cleanups stop at the CLNS work deadline, xuLarge500-1: 7 of 140 (both counts drop to 0 with `HBS_DETERMINISTIC=0`, which turns the CLNS clamp off). Identical at -j 1 |
-| Repair path | `hbs-test-user-heur child` cases `det` (60 repairs), `flooddet` (64), `flood` (32), `nodebudget` (13), `bogus`, `nodeaccept`: identical repair counters and reports |
+| Work clamp binds | eil33-2_0_100: 17 of 42 cleanups stop at the CLNS work deadline, xuLarge500-1: 7 of 140 (both counts drop to 0 with `BEERS_DETERMINISTIC=0`, which turns the CLNS clamp off). Identical at -j 1 |
+| Repair path | `beers-test-user-heur child` cases `det` (60 repairs), `flooddet` (64), `flood` (32), `nodebudget` (13), `bogus`, `nodeaccept`: identical repair counters and reports |
 | -j 2, two runs per arm | Cleanup runs in both arms on every run where it ran at -j 1 except plusBCPIns (closes at the root at -j 2 in both arms); `error` = 0 throughout. Statuses and objectives agree, except general30 `mip-lp`, a node-limited run whose incumbent varies the same way in the baseline (below) |
 | -j 2, self-reproducible baseline | bmilplib_410_10, eil33-2_0_100, general20-4, interKP-100-1-1, interdiction40-7, nexp, plusBCPIns, xuLarge500-1 and the 7 plain MIPs: identical to the candidate, both runs |
 | -j 2, bmilplib_410_10 `mip-lp`, 6 runs per arm | both arms vary (the baseline 5 + 1, the candidate 4 + 1 + 1); the modal report is bitwise the same in both |
 | -j 2, general30 `mip-lp`, 16 runs per arm (6 here plus the reviewer's 10 + 10, interleaved) | node-limited (30,000 nodes), varies in both arms: the baseline's own -j 2 variation. Primal 300039.914 is the most common value in both arms, and 399808.914 occurs in both (baseline 3 of 16, candidate 4 of 16); cleanup error fallbacks 0 in every run |
 
-Tests: full `ctest` (280), `ctest -R hbs` (112), each `[lp_iface]` case
+Tests: full `ctest` (280), `ctest -R beers` (112), each `[lp_iface]` case
 on its own (32). The new `LpIfaceAuxiliaryPattern` pins the cleanup's
 pattern against the raw recipe on a thread of a -j 2 scheduler: a
 factory instance with `kSerial`, `presolve` and `output` off and a sticky
@@ -1037,7 +1037,7 @@ removed it; it is 0 now. The raw `Highs` objects left in `highs/mip`:
 ### Validation
 
 Baseline: the stage 3 head (72809d1273) exported and built with the same
-flags (Release, `BUILD_BILEVEL`, `ALL_TESTS`). Candidate: the stage 4a head.
+flags (Release, `BUILD_BEERS`, `ALL_TESTS`). Candidate: the stage 4a head.
 The deterministic fields are stage 3's plus the default-view `SD root
 block` row and, in the `-V` runs, every `[repair]` line and the
 `[sd-root-agg]` gate, EF and seed lines (wall times stripped). Where each
@@ -1061,7 +1061,7 @@ site fires in the control set (`-j 1`):
 | -j 2, `-V` site set, two runs per arm | per run 9 probe gates, 7 EF solves, 2 vacuous gates and 135-172 `[repair]` lines in both arms; none failed |
 | -j 2, general30 `mip-lp`, 10 runs per arm | node-limited (30,000 nodes) and not reproducible in either arm: 8 distinct primal values in the baseline's 10 runs, 9 in the candidate's; 300076.914 and 399808.914 occur in both. The baseline's own -j 2 variation, as in stage 3 |
 
-Tests: full `ctest` (280), `ctest -R hbs` (112), each `[lp_iface]` case on
+Tests: full `ctest` (280), `ctest -R beers` (112), each `[lp_iface]` case on
 its own (35), `AuxiliarySolveThreads` retargeted as above. The new
 `LpIfaceLoadHighsLpInto` covers both load paths (a backend that does not
 identify as HiGHS takes `fromHighsLp` + `loadModel`) and their refusal;
@@ -1093,7 +1093,7 @@ every one of them unchanged. B17-B19 (packing price search) and
 environment knob or default changed; `solver_options.md` changed only where
 it named a deleted function (the row of greedy's lifetime-clock switch, since removed).
 
-### The shared preset (`bilevel/data/aux_lp.{h,cpp}`)
+### The shared preset (`beers/data/aux_lp.{h,cpp}`)
 
 `hgs_aux_lp` (deleted) was hgs_init plus `threads`, output, optional
 presolve off and an optional absolute `time_limit`; `hgs_optimize` added a
@@ -1133,7 +1133,7 @@ where the tolerance verdict below pins them.
 | B7 greedy follower `foll_`, own async thread | `hgs_aux_lp(1, presolve choose)` then `presolve` on/off per the first-solve mode (sticky); `give_budget`: `time_limit = getRunTime() + budget` (or `budget` with the lifetime-clock switch, since removed); optional tick clamp; `setSolution` warm start (opt-in) | `presolve = kOff` configured, the mode's choice as `LpSolveRequest::presolve` per solve; `solve_time_limit()` returns the per-solve limit (`=0`: lifetime reading); `work_limit`; the warm start through `setPrimalStart` when the backend has `kLpCapabilityPrimalStart` (review follow-up; it was a tagged hatch) |
 | B8 greedy HPR seed `fc_hpr_` | `hgs_init` + output off + `threads = 1` (no `hgs_aux_lp`, presolve `choose`); `hgs_add_vars` / `hgs_add_constrs` | `aux_lp_settings(1, presolve default)`; `aux_lp_add_vars` / `aux_lp_add_constrs` |
 | B9 greedy dual LP `dual_lp_` | `hgs_aux_lp(1, presolve choose)` + `passModel(HighsLp)`; `changeColsBounds(0, n-1)` | loaded; `changeColBoundsRange` |
-| B10 rounding polish `polish_`, async | `hgs_aux_lp(1, presolve off, output = HBS_ROUND_DEBUG)` + `passModel`; `time_limit = time_cap` (absolute) per solve | loaded; per-solve `time_cap - polish_secs_` (lifetime reading); `effort()` for `polish_ticks_used()` |
+| B10 rounding polish `polish_`, async | `hgs_aux_lp(1, presolve off, output = BEERS_ROUND_DEBUG)` + `passModel`; `time_limit = time_cap` (absolute) per solve | loaded; per-solve `time_cap - polish_secs_` (lifetime reading); `effort()` for `polish_ticks_used()` |
 | B11 DVS `plp_`, async | `hgs_aux_lp(1, presolve off)`; `presolve = on` around the first pinned LP of a call; `run_lp`: `time_limit = getRunTime() + ...`, clamp `stop_tick_` (callbacks started under det) | `LpSolveRequest::presolve = kOn` on that solve; `time_limit`, `work_limit` per solve |
 | B12 DVS `dlp_` (hand pivot) | `simplex_scale_strategy = 0` at build; `getBasis` statuses, `getBasicVariables`, `getReducedColumn(j, w, &nnz, idx)`; fresh `HighsBasis` (alien) + `setBasis` + `run`; dual start: `presolve = on`, `simplex_scale_strategy = 1`, `solver = ipm`, `ipm_iteration_limit`, restored afterwards | scale strategy through `from()` at build and around the presolved dual start (decision 5); `colBasisStatus` / `rowBasisStatus`, `basicHeader` translated to the walk's `j` / `-(i+1)` encoding, `tableauColumn` (decision 4), an `LpBasis` with `exact = false` + `setBasis`; dual start as request fields `presolve = kOn`, `method = kBarrier`, `ipm_iteration_limit` (restored by the backend), and under det the same `work_limit` as every walk LP, which on HiGHS bounds the clean-up after crossover exactly as the started clamp callback did |
 | B13 DVS `elp_` | `HighsLp` copy of `plp_->getLp()` with original boxes, zero cost, offset 0, `passModel` | `plp_->getModel(LpModel)`, the same edits, `loadModel` (names and annotation residue dropped: neither reaches an LP solve; `from_bilevel_driver` only selects a log line) |
@@ -1244,7 +1244,7 @@ defaults change strength or the chance of a find, never soundness.
    `[aux-lp] <site>: LP solve failed (backend ..., native status N)` on
    stderr. Before, the exception was fatal at setup (Kelley, Slater) and
    swallowed by the heuristics' `std::async` catch (greedy) or printed under
-   `HBS_ROUND_DEBUG` only (polish). `kModelEmpty` cannot occur (every aux
+   `BEERS_ROUND_DEBUG` only (polish). `kModelEmpty` cannot occur (every aux
    LP has columns) and is decided from the row bounds anyway.
 7. **One new optional capability.** Maximize sense
    (`changeObjectiveSense`), objective replacement (`changeColCosts`,
@@ -1285,7 +1285,7 @@ defaults change strength or the chance of a find, never soundness.
 | `parallel` left at `choose` on single-thread aux LPs | `kSerial` writes `parallel = off` | HiPO builds only (the DVS IPM dual start's `solver = ipm` can pick HiPO, which reads `parallel`); simplex and IPX ignore it |
 | DVS `basicHeader()` needs a factorization; `getBasicVariables` would have built one | `read_dual_state` fails (`dual-start-fail` / `pivot-fail`) without one | HiGHS keeps the factorization after every optimal simplex solve, including the presolved and IPM dual starts (postsolve ends in a simplex clean-up); not reached |
 | Work charged for a failed DVS solve read HiGHS's iteration counts | `LpSolveResult` reports -1 on `kError`, charged as 0 | never reached |
-| A failed polish `passModel` was ignored (the restore originals then read an empty model) | no polish LP; `run()` returns false, and no later fire retries (as before, the build happens once); the `[round] polish LP not built` line prints under `-V` / `HBS_ROUND_DEBUG` only | not reached |
+| A failed polish `passModel` was ignored (the restore originals then read an empty model) | no polish LP; `run()` returns false, and no later fire retries (as before, the build happens once); the `[round] polish LP not built` line prints under `-V` / `BEERS_ROUND_DEBUG` only | not reached |
 | The recession check's "auxiliary deadline rejected" branch | removed: the limit is a request field, and `remaining > 0` is finite | `setOptionValue` never rejected it |
 | Slater/strategy-cut row and column names | not passed | no numeric effect |
 
@@ -1318,12 +1318,12 @@ The opt-in follower warm start (off by default,
 measured negative, removed 2026-10-25; the capability stays in the interface
 and its tests without a solver caller), which first went through a tagged
 `Highs::setSolution` cast, used the optional capability `kLpCapabilityPrimalStart` /
-`setPrimalStart` (decision 7; on HiGHS exactly that `setSolution`). Other `HighsLpBackend` uses in `highs/bilevel`, none with a neutral
+`setPrimalStart` (decision 7; on HiGHS exactly that `setSolution`). Other `HighsLpBackend` uses in `beers`, none with a neutral
 meaning: `make_aux_lp`'s set-up (`log_to_console` and
 `setAuxiliaryWork`), DVS's `simplex_scale_strategy`, and the static
 `loadHighsLpInto`.
 
-Raw `Highs` left in `highs/bilevel`, none of which solves an LP:
+Raw `Highs` left in `beers`, none of which solves an LP:
 
 | Where | Why it stays |
 |---|---|
@@ -1337,11 +1337,11 @@ Raw `Highs` left in `highs/bilevel`, none of which solves an LP:
 ### Validation
 
 Baseline: the stage 4a head (68bb542474) exported and built with the same
-flags (Release, `BUILD_BILEVEL`, `ALL_TESTS`). Candidate: the stage 4b head.
+flags (Release, `BUILD_BEERS`, `ALL_TESTS`). Candidate: the stage 4b head.
 Deterministic fields: stage 4a's plus, in `-V` runs, every DVS line
 (`[dvs-seeded]`, `[dvs-rootlp]`, `[dvs-nopoint]`: LPs, LP iterations, FTRANs,
 moves, ticks, effort; wall fields stripped), `[greedy-sel]`, `[greedy-root]`
-(`HBS_FC_DEBUG=1`: seed and whether the HPR LP ran), `[strat-cuts]`,
+(`BEERS_FC_DEBUG=1`: seed and whether the HPR LP ran), `[strat-cuts]`,
 `[slater]` (counts, bounds and LP counts; times stripped), the `Unboundedness`
 row, and the root heuristics table rows without their time column.
 
@@ -1358,14 +1358,14 @@ Where each site fires (`-j 1`, both arms; the counts are identical):
 | B11/B12 walk (seeded, root-LP lanes) | 2AP05-2: 1,217 pinned LPs, 316 pivots, 13,575 tableau columns; 2AP05-15: 974 / 150 / 6,201; 2AP05-1: 764 / 330 / 14,438; enigma-0.5: 282 / 249 / 16,486; plusBCPIns_10_7_1: 138 / 134 / 14,969; lseu-0.9: 130 / 112 / 13,152; interKP-100-1-1: 368 / 111 / 10,894; general20-30-20-20-20-8: 1,553 / 85 / 3,725 |
 | B12 presolved IPM dual start (`dvs-nopoint`) | satellites2-40_50_50 (reproducible); mine-90-10_50_50 (not: known issue 3) |
 | B13 elastic gap LP | mine-90-10_50_50: its `dvs-rootlp` lane runs 490 gap LPs (17 pivots) and is identical in every run of both arms; its `dvs-nopoint` fallback (1,503 more) is not reproducible (known issue 3). No other instance found reaches the feasibility phase (espresso at `-t 15`, the site and control sets), so B13's bitwise claim rests on that lane plus the code argument: `elp_` is `plp_`'s model through `getModel` with the same bound, cost and offset edits, names and annotation residue dropped, and neither reaches an LP solve |
-| B14 dual completion | `hbs-test-user-heur` `primal` (completed, certified, injected) and `primaldeadline` on tree-25_1-3-3_001; `user_greedy_` (B7-B9) in `response`, `respopt` (general20-20-10-20-20-4, hp1.dat-100) and `accept` |
-| recession check | the direction LP runs ("no improving direction found") on 8 of the 17 control-set bilevel runs (bmilplib_410_10 both modes, general20-4, general30 both modes, interKP-100-1-1, interKP-400-3-1, xuLarge500-1) and on T1-6-3, general20-30-8, xuLarge1000-3; the improving-direction path is `hbs_unit_follower_unboundedness` and `hbs_follower_unboundedness_*` |
+| B14 dual completion | `beers-test-user-heur` `primal` (completed, certified, injected) and `primaldeadline` on tree-25_1-3-3_001; `user_greedy_` (B7-B9) in `response`, `respopt` (general20-20-10-20-20-4, hp1.dat-100) and `accept` |
+| recession check | the direction LP runs ("no improving direction found") on 8 of the 17 control-set bilevel runs (bmilplib_410_10 both modes, general20-4, general30 both modes, interKP-100-1-1, interKP-400-3-1, xuLarge500-1) and on T1-6-3, general20-30-8, xuLarge1000-3; the improving-direction path is `beers_unit_follower_unboundedness` and `beers_follower_unboundedness_*` |
 
 | Check | Result |
 |---|---|
 | -j 1, stage 4a's control set (24 runs, enigma-0.1 as a plain MIP for the pump, two `mip-lp` runs) | identical |
 | -j 1, the 17 control-set bilevel runs again with `-V` | identical, every site line included |
-| -j 1, 17 site-firing runs (`-V`, `HBS_FC_DEBUG=1`, the knobs above) | identical except mine-90-10_50_50, which varies in both arms (known issue 3; its `dvs-rootlp` line is identical): Kelley rounds and bounds, Slater counts and bounds, greedy selection and seed lines, every DVS line (LPs, LP iterations, FTRANs, moves, ticks, effort), heuristics table rows, reports |
+| -j 1, 17 site-firing runs (`-V`, `BEERS_FC_DEBUG=1`, the knobs above) | identical except mine-90-10_50_50, which varies in both arms (known issue 3; its `dvs-rootlp` line is identical): Kelley rounds and bounds, Slater counts and bounds, greedy selection and seed lines, every DVS line (LPs, LP iterations, FTRANs, moves, ticks, effort), heuristics table rows, reports |
 | Slater tolerance pin (separate commit) | the two Slater runs identical again |
 | Review follow-ups, -j 1 again on the follow-up head: the 17 site runs plus 4 with the follower warm start on (2AP05-2, lseu-0.9, momentum1, T1-6-3; the start changes the run on lseu and momentum1, so it is live), the 24-run control set, the 12 user-heuristic child cases | identical except mine-90-10_50_50 (known issue 3: only the `dvs-nopoint` iteration count, 82,075 vs 82,073) |
 | User-heuristic child cases `det`, `flooddet`, `flood`, `nodebudget`, `bogus`, `nodeaccept`, `primal`, `primaldeadline`, `response`, `respopt` (2), `accept` | same verdicts in both arms (wall-time lines aside), all exit 0 |
@@ -1373,7 +1373,7 @@ Where each site fires (`-j 1`, both arms; the counts are identical):
 | -j 2, site and control sets, two runs per arm | every site fires in every run with the same counts as at -j 1 where the run reproduces (Kelley cuts, Slater LP counts, selection, HPR seed, DVS LPs and pivots, polish rows, recession verdicts); no failed or refused solve. Statuses and objectives agree on every run except general30 `mip-lp` (node-limited, varies in both arms as in stages 3/4a) and air04-0.1 (Optimal in all four, primal bounds within the gap tolerance, varies in both arms) |
 | -j 2, self-reproducible baseline | 9 of 17 site runs (T1-6-3, momentum1, rndgraph, both Slater runs, tree-*, xuLarge1000-3) and 15 of 24 control runs (stage 4a's eight bilevel runs plus the 7 plain MIPs): identical to the candidate. The other runs differ between the baseline's own two runs, and between the candidate's |
 
-Tests: full `ctest` (280), `ctest -R hbs --no-tests=error` (112), each
+Tests: full `ctest` (280), `ctest -R beers --no-tests=error` (112), each
 `[lp_iface]` case on its own (38 after the review follow-ups; `LpIfaceTableau` now also compares the
 tableau column with the raw indexed call). The neutrality grep prints only
 the allowed hits.
@@ -1396,7 +1396,7 @@ the interface adds a request apply/restore and a virtual call per solve.
 
 ## Conformance and contract details
 
-The bitwise cases of `check/TestLpSolverInterface.cpp` are HiGHS-only. The
+The bitwise cases of `beers/check/TestLpSolverInterface.cpp` are HiGHS-only. The
 conformance cases loop over every compiled backend
 (`conformanceBackends()`; in this build the HiGHS adapter), so a new
 backend is tested against the contract without new tests:
@@ -1562,8 +1562,8 @@ identical, but the backend was +0.54 % SGM1 slower. `bab2_0_100` and
   is byte-identical in both builds. Only its address moved, so the
   18-byte row-search loop (`while (index_[iFind] != var_in)`, aligned to
   8 by GCC) now straddles a 64-byte boundary, where Zen 3 runs it about
-  1.85x slower. The default build with `-DHBS_PAD=32` reproduces 21.3 s.
-  The PR build with `-DHBS_PAD=16` gives 18.5 s.
+  1.85x slower. The default build with `-DBEERS_PAD=32` reproduces 21.3 s.
+  The PR build with `-DBEERS_PAD=16` gives 18.5 s.
 - **Fix at the time, since removed.** `highs/CMakeLists.txt` compiled
   `util/HighsSparseMatrix.cpp` with `-falign-loops=32` on x86, so that the
   loop started on a 32-byte boundary and could not straddle a 64-byte one
@@ -1687,4 +1687,4 @@ The in-tree HiGHS LP solver is pristine HiGHS 1.15.1 plus work counters,
 three correctness fixes and the bilevel/MIP functionality
 ([untuned_lp_side.md](untuned_lp_side.md)). Pristine 1.15.1 itself is not a
 backend; it is built only as the test fixture of the LP agreement tests
-(CMake `HBS_PRISTINE_LP_REFERENCE`).
+(CMake `BEERS_PRISTINE_LP_REFERENCE`).

@@ -16,13 +16,13 @@
 #include <set>
 #include <unordered_set>
 #include <vector>
-#include <bilevel/data/pbc.hpp>
+#include <beers/data/pbc.hpp>
 
 // ----------------------------------------------------------------------------
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -159,7 +159,7 @@ namespace highs::bilevel
     }; // class SparseMatrix
 
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers
 #endif // UTIL_SPARSE_MATRIX_CCT
 
 // Local Variables:

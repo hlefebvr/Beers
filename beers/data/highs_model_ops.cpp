@@ -9,9 +9,9 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/data/highs_model_ops.h>
+#include <beers/data/highs_model_ops.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -41,7 +41,7 @@ hgs_read(Highs& m, std::string filename)
           char tmp_base[] = "/tmp/highs_mps_XXXXXX";
           int fd = mkstemp(tmp_base);
           if (fd == -1)
-            throw highs::bilevel::util::DefaultException("HGS_MODEL_OPS::read", "mkstemp failed");
+            throw beers::util::DefaultException("HGS_MODEL_OPS::read", "mkstemp failed");
           ::close(fd);
           std::string tmp_file = std::string(tmp_base) + ".mps";
           std::string cmd = "gunzip -c " + hgs_shell_quote(filename) + " > " +
@@ -50,7 +50,7 @@ hgs_read(Highs& m, std::string filename)
           if (rc != 0)
             {
               std::remove(tmp_base);
-              throw highs::bilevel::util::DefaultException(
+              throw beers::util::DefaultException(
                 "HGS_MODEL_OPS::read", "gunzip failed for " + filename);
             }
           HighsStatus status = m.readModel(tmp_file);
@@ -65,4 +65,4 @@ hgs_read(Highs& m, std::string filename)
     }
 
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers

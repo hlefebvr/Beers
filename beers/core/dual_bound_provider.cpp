@@ -8,9 +8,9 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/core/dual_bound_provider.h>
+#include <beers/core/dual_bound_provider.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -53,4 +53,4 @@ select_reachability_provider(const gated_network::Consensus& consensus)
     }
 
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers

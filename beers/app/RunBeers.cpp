@@ -5,7 +5,7 @@
 ///
 ///         Internalized into the fork from the wrapper repo. The reformulation
 ///         targets the fork-internal Highs directly (no model-interface template,
-///         no wrapper facade) via the hgs_* helpers in bilevel/data/highs_model_ops.h.
+///         no wrapper facade) via the hgs_* helpers in beers/data/highs_model_ops.h.
 ///         See docs/bilevel_internalization_plan.md.
 ///
 /// @author  Thomas Kleinert
@@ -23,16 +23,16 @@
 #include <utility>
 #include <vector>
 
-#include <bilevel/core/feature_controls.h>
-#include <bilevel/core/kkt_reformulation.h>
-#include <bilevel/core/solver.h>
-#include <bilevel/core/status_codes.hpp>
-#include <bilevel/data/env_flag.hpp>
-#include <bilevel/data/log_layout.hpp>
-#include <bilevel/data/file_handling.hpp>
-#include <bilevel/data/default_exception.hpp>
+#include <beers/core/feature_controls.h>
+#include <beers/core/kkt_reformulation.h>
+#include <beers/core/solver.h>
+#include <beers/core/status_codes.hpp>
+#include <beers/data/env_flag.hpp>
+#include <beers/data/log_layout.hpp>
+#include <beers/data/file_handling.hpp>
+#include <beers/data/default_exception.hpp>
 
-#include "lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpSolverInterface.h"
 #include "presets.h"
 
 // Process exit status.  Every non-throwing path used to return 0, so a
@@ -52,7 +52,7 @@
 // run_native_bnb never assigns SUBOPTIMAL, and INPROGRESS is the constructor
 // value, always overwritten before solve() returns.  Seeing either in a
 // harness means that changed.
-enum HighsBilevelExitCode : int {
+enum BeersExitCode : int {
   kExitOptimal    = 0,  // proven optimal
   kExitError      = 1,  // usage / unreadable instance / exception
   kExitInfeasible = 2,  // proven infeasible (a valid result, not a failure)
@@ -66,11 +66,11 @@ enum HighsBilevelExitCode : int {
 // getopt_long values for the long-only options (no short letter): any
 // value outside the char range works; these just have to be distinct from
 // every character in short_opts_ext.
-enum HighsBilevelLongOpt : int {
+enum BeersLongOpt : int {
   kOptSeed         = 1002,  // --seed <n>
   kOptHighsOption  = 1003,  // --highs-option name=value (repeatable)
   kOptSerialTree   = 1004,  // --serial-tree (force serial tree at j >= 2)
-  kOptPreset       = 1005,  // --preset <name> (app/presets.cpp)
+  kOptPreset       = 1005,  // --preset <name> (beers/app/presets.cpp)
   kOptNoBuiltinRootHeur = 1006, // --no-builtin-root-heur
   kOptCheckFollowerUnboundedness = 1007,
   kOptFollowerUnboundednessTimeLimit = 1008,
@@ -80,9 +80,9 @@ enum HighsBilevelLongOpt : int {
 };
 
 static int
-exit_code_of(highs::bilevel::core::StatusCode status)
+exit_code_of(beers::core::StatusCode status)
 {
-  using SC = highs::bilevel::core::StatusCode;
+  using SC = beers::core::StatusCode;
   switch (status)
     {
     case SC::OPTIMAL:     return kExitOptimal;
@@ -116,7 +116,7 @@ main(int argc, char** argv)
   // the defaults (feature_controls.h).
   {
     const std::string retired =
-        highs::bilevel::core::retired_environment_error();
+        beers::core::retired_environment_error();
     if (!retired.empty())
       {
         std::cerr << retired;
@@ -125,10 +125,10 @@ main(int argc, char** argv)
   }
 
   using Real            = double;
-  using Problem         = highs::bilevel::core::KktReformulation;
-  using Solver          = highs::bilevel::core::HiGHSBilevelSolver;
-  using FileHandling   = highs::bilevel::util::FileHandling;
-  using RelaxationMode  = highs::bilevel::core::RelaxationMode;
+  using Problem         = beers::core::KktReformulation;
+  using Solver          = beers::core::Solver;
+  using FileHandling   = beers::util::FileHandling;
+  using RelaxationMode  = beers::core::RelaxationMode;
 
   const option long_opts[] = {
     { "instance",             required_argument, nullptr, 'i' },
@@ -175,7 +175,7 @@ main(int argc, char** argv)
   int         branching_rule = 0;  // 0=max-product, 1=pseudocost
   int         threads = 1;         // >1 enables parallel heuristics + probing
   int         random_seed = 0;     // HiGHS random_seed for the KKT model (0 = default)
-  // --preset <name>: a list of option settings from app/presets.cpp.  An
+  // --preset <name>: a list of option settings from beers/app/presets.cpp.  An
   // explicit setting of the same option (-o, -C, ...) beats the preset's.
   std::string preset_name;
   // -o / --option / --highs-option name=value and --options-file, in command
@@ -192,7 +192,7 @@ main(int argc, char** argv)
   int         padm_node_freq = 50;     // node-level PADM every K-th open node
   RelaxationMode relaxation = RelaxationMode::LP_LP;
   // HiGHS presolve for the main KKT model; "off" restores the
-  // original-column-space debugging route (HIGHS_COMPL_CUT_CHECK_SOL,
+  // original-column-space debugging route (BEERS_COMPL_CUT_CHECK_SOL,
   // presolve A/B), which used to need a separate environment switch.
   std::string presolve = "choose";
 
@@ -226,7 +226,7 @@ main(int argc, char** argv)
       "      --options-file <path> option settings, one 'name = value' per line\n"
       "                            ('#' starts a comment line), read in place\n"
       "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
-      "      --preset <name>       named configuration (app/presets.cpp); an\n"
+      "      --preset <name>       named configuration (beers/app/presets.cpp); an\n"
       "                            explicit setting of an option overrides it\n"
       "  -P, --padm <mode>         off | first | stationary | improve (default)\n"
       "  -Q, --padm-penalty <x>    0 = scale-aware default\n"
@@ -297,7 +297,7 @@ main(int argc, char** argv)
 
   // Anchors the phase clock (log_layout.hpp): every block's close line
   // reports elapsed since here.
-  highs::bilevel::util::log_clock_start();
+  beers::util::log_clock_start();
 
   std::cout << "\n";
   while (true)
@@ -465,12 +465,12 @@ main(int argc, char** argv)
   std::vector<std::pair<std::string, std::string>> preset_options;
   if (!preset_name.empty())
     {
-      const highs::bilevel::app::Preset* preset =
-          highs::bilevel::app::find_preset(preset_name);
+      const beers::app::Preset* preset =
+          beers::app::find_preset(preset_name);
       if (!preset)
         {
           std::cerr << "Unknown preset '" << preset_name << "'; known:";
-          for (const auto& p : highs::bilevel::app::presets())
+          for (const auto& p : beers::app::presets())
             std::cerr << " " << p.name;
           std::cerr << "\n" << usage_string << std::endl;
           return kExitError;
@@ -498,16 +498,16 @@ main(int argc, char** argv)
         }
     }
 
-  // Test hook (ctest hbs_padm_work_*): node PADM every K-th evaluated
+  // Test hook (ctest beers_padm_work_*): node PADM every K-th evaluated
   // open node instead of every 50th.  Node PADM itself is the option
   // bilevel_padm_node.
-  if (const char* k = std::getenv("HBS_TEST_PADM_NODE_FREQ"))
+  if (const char* k = std::getenv("BEERS_TEST_PADM_NODE_FREQ"))
     {
       padm_node_freq =
-        highs::bilevel::util::hbs_env_int("HBS_TEST_PADM_NODE_FREQ", 0);
+        beers::util::beers_env_int("BEERS_TEST_PADM_NODE_FREQ", 0);
       if (padm_node_freq < 1)
         {
-          std::cerr << "HBS_TEST_PADM_NODE_FREQ='" << k
+          std::cerr << "BEERS_TEST_PADM_NODE_FREQ='" << k
                     << "' is not a positive integer\n";
           return kExitError;
         }
@@ -517,9 +517,9 @@ main(int argc, char** argv)
   // Options object -- currently the "Src:" legend gate. Unset otherwise so a
   // stale environment value cannot leak in.
   if (verbose)
-    setenv("HBS_VERBOSE", "1", 1);
+    setenv("BEERS_VERBOSE", "1", 1);
   else
-    unsetenv("HBS_VERBOSE");
+    unsetenv("BEERS_VERBOSE");
   // The parallel tree (option bilevel_parallel_tree, on by default) runs
   // at -j >= 2; --serial-tree switches it off.  It parallelises the TREE.  The parallel root probe and the
   // root LP race are on at -j >= 2.  The root heuristic chain is the same
@@ -567,9 +567,9 @@ main(int argc, char** argv)
       // Title and source BEFORE the parse: on a large .mps.gz this is the
       // only output for as long as the parse takes, and a reader needs to
       // see WHICH phase is running, not learn afterwards that it ran.
-      std::cout << highs::bilevel::util::log_title("Instance")
-                << highs::bilevel::util::log_row("File", mps) << std::flush;
-      highs::bilevel::util::log_phase_begin();
+      std::cout << beers::util::log_title("Instance")
+                << beers::util::log_row("File", mps) << std::flush;
+      beers::util::log_phase_begin();
       Problem problem(mps, aux, relaxation);
 
       // Read time + per-level dimensions as one block, right after the load,
@@ -582,7 +582,7 @@ main(int argc, char** argv)
       problem.instance_data().report_dimensions(
           /*ul_relaxed=*/relaxation == RelaxationMode::LP_LP,
           /*ll_relaxed=*/true);
-      std::cout << highs::bilevel::util::log_phase_close() << "\n"
+      std::cout << beers::util::log_phase_close() << "\n"
                 << std::flush;
 
       Solver solver(problem);
@@ -593,7 +593,7 @@ main(int argc, char** argv)
       // (history: docs/misc.md)
       return exit_code_of(solver.status());
     }
-  catch (const highs::bilevel::util::DefaultException& e)
+  catch (const beers::util::DefaultException& e)
     {
       std::cerr << "\nEXCEPTION IN " << e.where() << ": " << e.message()
                 << "\n\n";

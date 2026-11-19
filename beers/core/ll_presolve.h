@@ -3,7 +3,7 @@
 /// @brief  Lower-level (follower) presolve for the KKT reformulation.
 ///
 ///         Model-level presolve of the bilevel instance BEFORE the KKT
-///         reformulation (spec: highs/bilevel/docs/ll_presolve_spec.md,
+///         reformulation (spec: beers/docs/ll_presolve_spec.md,
 ///         component C1; C3 now lives in HPresolve).  Reductions are
 ///         applied by bound PINNING and pair-registration SKIPPING only --
 ///         InstanceData is never shrunk structurally, so every downstream
@@ -34,13 +34,13 @@
 ///         normalizes '>=' LL rows by negating coefficients and rhs.)
 ///         All duality-fixing signs below are therefore the MAX-convention
 ///         mirror of the paper's min-convention Theorem 2, and the sign
-///         convention is pinned by check/bilevel/TestLLPresolve.cpp.
+///         convention is pinned by beers/check/TestLLPresolve.cpp.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_LL_PRESOLVE_H
-#define HIGHS_BILEVEL_LL_PRESOLVE_H 1
+#ifndef BEERS_LL_PRESOLVE_H
+#define BEERS_LL_PRESOLVE_H 1
 
 #include <algorithm>
 #include <cctype>
@@ -55,15 +55,15 @@
 #include <string>
 #include <vector>
 
-#include <bilevel/core/feature_controls.h>
-#include <bilevel/data/dual_column_facts.hpp>
-#include <bilevel/data/env_flag.hpp>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.h>
-#include <bilevel/data/ll_row_view.hpp>
-#include <bilevel/core/follower_unboundedness.h>
+#include <beers/core/feature_controls.h>
+#include <beers/data/dual_column_facts.hpp>
+#include <beers/data/env_flag.hpp>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/instance_data.h>
+#include <beers/data/ll_row_view.hpp>
+#include <beers/core/follower_unboundedness.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -182,8 +182,8 @@ namespace highs::bilevel
       using Real         = double;
       using Index        = int;
       using Count        = int;
-      using InstanceData = highs::bilevel::util::InstanceData;
-      using DualColumnFacts = highs::bilevel::util::DualColumnFacts;
+      using InstanceData = beers::util::InstanceData;
+      using DualColumnFacts = beers::util::DualColumnFacts;
 
       // --------------------------------------------------------------------
       // C1 -- data-level presolve.  Must run BEFORE ModelBuilder::hpr.
@@ -310,7 +310,7 @@ namespace highs::bilevel
       // dual too, so gating on finiteness alone refused pins for nothing.
       // (measurements + the closed form's own exposure to the same free-dual
       //  configuration: kkt_reformulation::report_c1d_absorption,
-      //  HBS_C1D_ABSORB_STATS=1)
+      //  BEERS_C1D_ABSORB_STATS=1)
       //
       // THE LB SIDE DOES NOT REUSE absorption_certified(), AND MUST NOT.  That
       // predicate is not the mirror of itself: run the same algebra for the nu
@@ -566,7 +566,7 @@ namespace highs::bilevel
       // replaced PadmReformulation::pin_dual_columns with a wholesale copy of
       // the KKT model's dual column bounds (restrict_dual_columns), which
       // subsumes the pins.  The accessor stays live, but its only remaining
-      // consumers are two HBS_PADM_DEBUG diagnostics in kkt_heuristics.hpp.
+      // consumers are two BEERS_PADM_DEBUG diagnostics in kkt_heuristics.hpp.
       // --------------------------------------------------------------------
       // Replaying the record writes column bounds only -- no statistics, no
       // C1.d re-decision -- so it is safe for any number of models in any
@@ -897,9 +897,9 @@ namespace highs::bilevel
     }; // class LLPresolve
 
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers
 
-#endif // HIGHS_BILEVEL_LL_PRESOLVE_H
+#endif // BEERS_LL_PRESOLVE_H
 
 // Local Variables:
 // mode:C++

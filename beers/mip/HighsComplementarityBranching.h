@@ -56,7 +56,7 @@
  * WRITING AND REGISTERING A POLICY
  * --------------------------------
  * Walkthrough with a worked example ("smallest index first"):
- * highs/bilevel/docs/branching_policies.md.
+ * beers/docs/branching_policies.md.
  *
  *   class MyPolicy : public ComplementarityBranchingPolicy {
  *    public:
@@ -84,12 +84,12 @@
  *   // (or a namespace-scope ComplementarityBranchingPolicyRegistrar object)
  *
  *   highs.setOptionValue("mip_complementarity_branching_policy", "my-rule");
- *   // highs-bilevel: --highs-option
+ *   // beers: --highs-option
  * mip_complementarity_branching_policy=my-rule
  *
  * The stages the built-in rules are composed from (complBranchArgmax with a
  * scorer, complBranchCleanupRerank, complBranchPromote) are public so a new
- * rule can reuse them.  check/bilevel/TestComplementarityBranching.cpp
+ * rule can reuse them.  beers/check/TestComplementarityBranching.cpp
  * registers an example rule exactly this way.
  *
  * SELECTION OF THE ACTIVE POLICY
@@ -219,7 +219,7 @@ struct HighsComplBranchSelection {
   enum class Source { kNone, kViolated, kPromoted };
   Source source = Source::kNone;
   HighsInt index = -1;
-  // Diagnostic only (printed by HBS_BRANCH_TRACE).
+  // Diagnostic only (printed by BEERS_BRANCH_TRACE).
   double score = -kHighsInf;
   // Statistics only: the cleanup re-rank replaced the raw pick
   // (lambda-cleanup's picks-changed counter).

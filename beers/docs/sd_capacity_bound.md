@@ -64,7 +64,7 @@ connected-only enumeration would miss). Only SMALL regions (|R| <= 3) or
 NEAR-WHOLE regions (exclude <= 3) can have entering-cut <= budget
 (measured: mid-size needs a large multi-edge cut).
 
-## TestSdBruteForce scope discussion (from check/bilevel/TestSdBruteForce.cpp, file header)
+## TestSdBruteForce scope discussion (from beers/check/TestSdBruteForce.cpp, file header)
 
 SCOPE -- what this test does and does not prove. The synthetic instance is
 trivially easy: baseline (all flags OFF) already solves it to the correct
@@ -84,7 +84,7 @@ structural -- declared types in data_ are meaningless under -r lp-lp,
 which relaxes only model_ -- and the continuous twin guards against ever
 reintroducing a declared-type check.
 
-## TestSdCertRefusal variant details + review history (from check/bilevel/TestSdCertRefusal.cpp, file header)
+## TestSdCertRefusal variant details + review history (from beers/check/TestSdCertRefusal.cpp, file header)
 
 - synth_sdcert_ulrow: a second UL row Y1+Y2+Y3 <= 0.5 beside LEADBUD <= 1
   -- a fractional touching row cuts the box+cardinality polytope; contrast
@@ -103,30 +103,30 @@ structure-only certificate, 2026-08-04). Two of the variants have a
 fractional-leader LP-LP optimum, so a wrongly-fired binarization visibly
 moves the proven bounds.
 
-## TestSdBound probe rationales (from check/bilevel/TestSdBound.cpp)
+## TestSdBound probe rationales (from beers/check/TestSdBound.cpp)
 
-TIGHTNESS PROBE (HBS_SDTEST_MCAP): the certified bound M_v = |R(v)| is only
+TIGHTNESS PROBE (BEERS_SDTEST_MCAP): the certified bound M_v = |R(v)| is only
 known to be VALID; nobody has measured how loose it is. The LP floor of
 the SD block behaves like n - Phi*M, so the gap between the true dual
 requirement (smallest passing cap) and |R(v)| is exactly the headroom
 available to the whole M avenue.
 
-PAYOFF PROBE (HBS_SDTEST_ZPAYOFF): printing sum_v 1/M_v for |R(v)| against
+PAYOFF PROBE (BEERS_SDTEST_ZPAYOFF): printing sum_v 1/M_v for |R(v)| against
 the capacity bound at incumbent Z is the whole case for switching bounds.
 
-CAPACITY-BOUND PROBE (HBS_SDTEST_CAPBOUND): |R(v)| is the connected-
+CAPACITY-BOUND PROBE (BEERS_SDTEST_CAPBOUND): |R(v)| is the connected-
 component size, which on these (symmetric) graphs is the whole component --
 large enough that the McCormick block is neutralisable at the root. The
 per-sample flow-structure form h_v <= 1 + phi(y) * max(deg+(v)/Lambda, 1)
 comes from: h_v <= 1 + out_v; each out-arc q_vw <= in_w <= p + t_w; and
 Lambda*p + sum_j t_j <= phi(y) at optimality.
 
-## SD-bound test vendoring history (from check/bilevel/CMakeLists.txt)
+## SD-bound test vendoring history (from beers/check/CMakeLists.txt)
 
 The two real gated-network instances used to be read from a sibling
 BOBILib checkout named by a CMake/environment path, which meant that on any machine
 without that checkout these tests silently vanished and the only remaining
-bilevel_sd_exact_row coverage was hbs_unit_sd_bruteforce -- an instance baseline
+bilevel_sd_exact_row coverage was beers_unit_sd_bruteforce -- an instance baseline
 already solves at 0 nodes, i.e. no real coverage at all. Vendoring costs
 ~6 KB and makes the regression net unconditional.
 # Staged from source comments: SD capacity-bound lazy tightening
@@ -154,7 +154,7 @@ saying so; that silence is the exact failure mode the old
 `model_ != orig_model_` guard produced, and it cost real debugging time
 precisely because nothing announced it -- indistinguishable from "the
 feature simply never helped".  Hence the once-per-process report under
-HBS_SD_CAPBOUND_DEBUG (the same pattern existed in the since-deleted
+BEERS_SD_CAPBOUND_DEBUG (the same pattern existed in the since-deleted
 HighsProductMcCormickCuts).
 
 ## Cache keyed on mapping generation (from HighsSdCapBoundCuts.cpp, separateLpSolution)
@@ -179,7 +179,7 @@ options). The eager knob was not how the feature is meant to be used: no incumbe
 
 ## Binarization certificate: adversarial review 2026-08-04 (from kkt_reformulation.h, leader_binarization_certified)
 
-Each guard has a concrete counterexample (adversarial review, 2026-08-04; regression tests in check/bilevel/TestSdCertRefusal.cpp): a second UL row `sum y <= 0.5`, a fractional Phi = 0.5, and a linking box [0.4, 1] each let the old check fire and produce a wrong proven-"Optimal" or a false "Infeasible" on the default path.
+Each guard has a concrete counterexample (adversarial review, 2026-08-04; regression tests in beers/check/TestSdCertRefusal.cpp): a second UL row `sum y <= 0.5`, a fractional Phi = 0.5, and a linking box [0.4, 1] each let the old check fire and produce a wrong proven-"Optimal" or a false "Infeasible" on the default path.
 
 A related latent bug in the Phi guard: Phi (the leader's cardinality budget, via find_leader_budget_row) was once conflated with Consensus::budget = floor(gate budget rhs), which is the FOLLOWER's resource budget (Lambda). Unrelated quantities that happen to look similar; the bug was masked in every tested instance because Lambda is always small relative to num_linking_variables, so the guard trivially passed either way.
 
@@ -191,7 +191,7 @@ Why the coefficient/rhs comparisons are exact (==), not eps-tolerant: data_.A/da
 
 ## Exact-SD-row validity essay (from kkt_reformulation.h, add_exact_sd_row)
 
-This is the brief's Stage A, implemented as an actual persistent row. Validity: at binary x_r, u_r = max(0, h_r - M_r*x_r) equals the true bilinear term h_r*(1-x_r) EXACTLY for any dual-feasible h_r <= M_r (not just the optimal one) -- brief Section 0. The leader objective (unchanged by the method) is proportional to sum w_v*a_v at the true follower optimum (zero-sum certificate); the row provides the floor that keeps the LP relaxation from reporting an artificially small sum, which is the "~HPR, nearly vacuous" weakness the whole effort targets. Never add a McCormick term for a row the provider left uncertified: an invalid M would cut off bilevel-feasible points silently ("never prune with an uncertified M"). Row direction/signs were verified empirically by random binary-x sampling against the brute-force/strong-duality tests (check/bilevel/TestSdBound.cpp, TestSdBruteForce.cpp).
+This is the brief's Stage A, implemented as an actual persistent row. Validity: at binary x_r, u_r = max(0, h_r - M_r*x_r) equals the true bilinear term h_r*(1-x_r) EXACTLY for any dual-feasible h_r <= M_r (not just the optimal one) -- brief Section 0. The leader objective (unchanged by the method) is proportional to sum w_v*a_v at the true follower optimum (zero-sum certificate); the row provides the floor that keeps the LP relaxation from reporting an artificially small sum, which is the "~HPR, nearly vacuous" weakness the whole effort targets. Never add a McCormick term for a row the provider left uncertified: an invalid M would cut off bilevel-feasible points silently ("never prune with an uncertified M"). Row direction/signs were verified empirically by random binary-x sampling against the brute-force/strong-duality tests (beers/check/TestSdBound.cpp, TestSdBruteForce.cpp).
 
 Two more retained observations:
 
@@ -273,7 +273,7 @@ move is still available there. To close this, show either
 
 A counterexample would equally settle it. None has been found; the
 `bilevel_sd_capacity_bounds` path is mutation-checked end to end
-(`HBS_SD_CAPBOUND_MUT`, bites at 0.7/0.5), and no objective disagreement has
+(`BEERS_SD_CAPBOUND_MUT`, bites at 0.7/0.5), and no objective disagreement has
 ever been observed on the family.
 
 ### The decision, and why the two knobs are treated differently

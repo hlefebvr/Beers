@@ -8,7 +8,7 @@
 /**@file lp_iface/LpSolverInterface.cpp
  * @brief Non-virtual solve() and the default optional methods.
  */
-#include "lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpSolverInterface.h"
 
 #include <algorithm>
 #include <cmath>

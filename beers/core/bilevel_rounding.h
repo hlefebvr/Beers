@@ -23,8 +23,8 @@
 ///         (bug history + LPCC framing: docs/heuristics.md)
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_BILEVEL_ROUNDING_H
-#define HIGHS_BILEVEL_BILEVEL_ROUNDING_H 1
+#ifndef BEERS_BILEVEL_ROUNDING_H
+#define BEERS_BILEVEL_ROUNDING_H 1
 
 #include <algorithm>
 #include <chrono>
@@ -39,14 +39,14 @@
 
 #include <Highs.h>
 
-#include <bilevel/data/env_flag.hpp>
-#include <bilevel/data/mip_solver_exit_codes.hpp>
-#include <bilevel/data/pbc.hpp>
-#include <bilevel/data/highs_model_ops.h>
-#include "bilevel/core/det_effort.hpp"
-#include "lp_iface/LpSolverInterface.h"
+#include <beers/data/env_flag.hpp>
+#include <beers/data/mip_solver_exit_codes.hpp>
+#include <beers/data/pbc.hpp>
+#include <beers/data/highs_model_ops.h>
+#include "beers/core/det_effort.hpp"
+#include "beers/lp_iface/LpSolverInterface.h"
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -215,7 +215,7 @@ namespace highs::bilevel
         // row-activity scratch for decode(); member so the buffer's
         // allocation is reused across per-node fires
         std::vector<Real> act_;
-        // HBS_ROUND_DEBUG, latched ONCE per process.  Previously run()
+        // BEERS_ROUND_DEBUG, latched ONCE per process.  Previously run()
         // re-read getenv on every fire while build_polish() -- which can
         // also be reached first through decode_key() -- consumed a stale
         // default-false debug_, so the env var only half-controlled the
@@ -225,6 +225,6 @@ namespace highs::bilevel
       };
     } // namespace rounding
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers
 
-#endif // HIGHS_BILEVEL_BILEVEL_ROUNDING_H
+#endif // BEERS_BILEVEL_ROUNDING_H

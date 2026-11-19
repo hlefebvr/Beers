@@ -1,7 +1,7 @@
-// Stage 1 of the solver-neutral LP interface (highs/lp_iface/): the HiGHS
+// Stage 1 of the solver-neutral LP interface (beers/lp_iface/): the HiGHS
 // backend must forward every call bitwise, convert work units at exactly one
 // point, restore per-solve overrides, and refuse what it cannot do.
-// Design and brief: highs/bilevel/docs/lp_solver_interface.md.
+// Design and brief: beers/docs/lp_solver_interface.md.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -12,13 +12,13 @@
 #include <utility>
 #include <vector>
 
-#include "Avgas.h"
+#include "check/Avgas.h"
 #include "HCheckConfig.h"
 #include "Highs.h"
 #include "catch.hpp"
-#include "lp_iface/HighsLpBackend.h"
-#include "lp_iface/LpSolverInterface.h"
-#include "mip/HighsAuxiliarySolve.h"
+#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/mip/HighsAuxiliarySolve.h"
 #include "parallel/HighsParallel.h"
 
 namespace {
@@ -2606,7 +2606,7 @@ TEST_CASE("LpIfaceExtendedFormulationPattern", "[lp_iface]") {
 }
 
 // Stage 4b, B12: the dual-vertex search's hand pivot on its dual polyhedron
-// LP (bilevel/core/dual_vertex_search.cpp).  The walk reads the basis
+// LP (beers/core/dual_vertex_search.cpp).  The walk reads the basis
 // statuses and the basic header, takes tableau columns for its own ratio
 // test, installs the pivoted basis it builds (an alien basis: a fresh
 // HighsBasis before) and re-solves.  The interface sequence must be bitwise

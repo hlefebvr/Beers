@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-#include "lp_iface/LpSolverTypes.h"
+#include "beers/lp_iface/LpSolverTypes.h"
 #include "util/HighsInt.h"
 
 class LpSolverInterface;
@@ -89,13 +89,13 @@ class HighsRelaxedStat {
 // HighsLambdaCleanup::repairAtFixedPrimal.
 
 // Per-HighsSearch solver state: a persistent LP (lp_iface, design note
-// highs/bilevel/docs/lp_solver_interface.md) so the warm basis survives
+// beers/docs/lp_solver_interface.md) so the warm basis survives
 // across nodes (per call only costs and bounds change).  Owned by the search,
 // not the shared mipdata, so concurrent workers never share an LP.
 struct HighsLambdaCleanupWorker {
   std::unique_ptr<LpSolverInterface> lp;
   // Effort clamp for a search that owns this worker (the root overlay;
-  // complementarityLns under HBS_DETERMINISTIC): while `clamp` is set, every
+  // complementarityLns under BEERS_DETERMINISTIC): while `clamp` is set, every
   // solve carries `stop_tick` as its work deadline and stops once the LP's
   // cumulative work (LpSolverInterface::effort(), simplex ticks on HiGHS)
   // passes it (a stopped solve falls back to the raw values, as an
@@ -238,7 +238,7 @@ struct HighsLambdaCleanup {
   HighsRelaxedStat<int64_t> calls_ = 0;
   HighsRelaxedStat<int64_t> lp_iters_ = 0;
   HighsRelaxedStat<double> time_ = 0.0;
-  // Collected only when HBS_LAMBDA_CLEANUP_STATS is set.  Disjoint from
+  // Collected only when BEERS_LAMBDA_CLEANUP_STATS is set.  Disjoint from
   // main-node LP timing: update_time_ is description/options
   // work after worker construction; solve_time_ includes the backend's
   // full solve and final validation for warm/cold/probe solves.
@@ -332,7 +332,7 @@ struct HighsLambdaCleanup {
   // lambda pins, C1.d dominated bounds -- each of which pins a dual column
   // to zero.  A violating vector is discarded whole at the user-solution
   // gate, losing a candidate that was often the optimum.  See
-  // highs/bilevel/docs (heuristic dual injection) for how that lost an
+  // beers/docs (heuristic dual injection) for how that lost an
   // instance.
   //
   // Rather than repair per rule, discard the candidate's duals and solve for

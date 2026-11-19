@@ -143,7 +143,7 @@ group and overlap.
 | Domain backtrack and bookkeeping | 17.3% | 0.5% | 1.6% |
 
 enigma-0.500000's tree (0.04 s) is too short to sample: node LP 17 ms and
-λ-cleanup 16 ms by `HBS_NODE_PROFILE`; its node LPs have unordered columns.
+λ-cleanup 16 ms by `BEERS_NODE_PROFILE`; its node LPs have unordered columns.
 
 The two candidates named before the profile had little removable time:
 
@@ -226,9 +226,9 @@ repartition. In release builds a deliberately corrupted map produces a
 layout disagreement that the test-local comparison detects. The production
 library carries no copy/compare fallback for this development instrument.
 
-`hbs_ekk_ar_position_lp_unit_maps` and `hbs_ekk_ar_position_lp_unit_off` run
+`beers_ekk_ar_position_lp_unit_maps` and `beers_ekk_ar_position_lp_unit_off` run
 all LP-solver unit cases with the map gate explicitly on and off.
-`hbs_ekk_ar_position_integration` requires full-solve ON/OFF/capture agreement
+`beers_ekk_ar_position_integration` requires full-solve ON/OFF/capture agreement
 on status, bounds, nodes, LP iterations and ticks, counting or positioned work
 in capture/replay, strict zero replay mismatches, and the independent gate
 refusal. The small `bmilplib_110_10` resident LP uses counting, while the

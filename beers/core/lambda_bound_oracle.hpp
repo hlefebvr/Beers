@@ -18,17 +18,17 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_LAMBDA_BOUND_ORACLE_CCT
-#define HIGHS_BILEVEL_LAMBDA_BOUND_ORACLE_CCT 1
+#ifndef BEERS_LAMBDA_BOUND_ORACLE_CCT
+#define BEERS_LAMBDA_BOUND_ORACLE_CCT 1
 
 #include <memory>
 #include <utility>
 #include <vector>
 
-#include <bilevel/core/dual_bound_provider.h>
-#include <bilevel/core/lambda_bound_derivation.h>
+#include <beers/core/dual_bound_provider.h>
+#include <beers/core/lambda_bound_derivation.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -110,6 +110,6 @@ namespace highs::bilevel
     };
 
   }  // namespace core
-}  // namespace highs::bilevel
+}  // namespace beers
 
-#endif  // HIGHS_BILEVEL_LAMBDA_BOUND_ORACLE_CCT
+#endif  // BEERS_LAMBDA_BOUND_ORACLE_CCT

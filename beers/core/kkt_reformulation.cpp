@@ -12,13 +12,13 @@
 #include <cassert>
 #include <stdexcept>
 
-#include <bilevel/core/kkt_reformulation.h>
+#include <beers/core/kkt_reformulation.h>
 
-#include <bilevel/data/log_layout.hpp>
+#include <beers/data/log_layout.hpp>
 
-#include "mip/HighsSdRootAggregate.h"
+#include "beers/mip/HighsSdRootAggregate.h"
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -32,7 +32,7 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
         // the solver's own clock starts; record it so solve() can charge it
         // to the "instance load" preparation phase.
         const auto t0 = std::chrono::steady_clock::now();
-        ::highs::bilevel::util::hgs_init(model_);
+        ::beers::util::hgs_init(model_);
         InstanceLoader loader(mps_filename, aux_filename);
         data_ = loader.get_instance_data();
         construction_time_ = std::chrono::duration<double>(
@@ -59,7 +59,7 @@ KktReformulation::run_bilevel_presolve(const LLPresolveOptions& options)
 void
 KktReformulation::derive_dual_facts()
       {
-        dual_facts_ = ::highs::bilevel::util::DualColumnFacts::sign_constraints(data_);
+        dual_facts_ = ::beers::util::DualColumnFacts::sign_constraints(data_);
         // C1 dual-side application: zero the duals of dead rows, released
         // bounds and fixed vars' opposite-side bounds, so
         // add_complementarity_pairs' existing "ub <= 1e-8" guard skips the
@@ -96,9 +96,9 @@ KktReformulation::derive_dual_facts()
         // means "no representative-valid ub exists".
         ll_presolve_.apply_dominated(dual_facts_, data_);
         // Audit only, off by default and OUTSIDE apply_dominated's loop:
-        // HBS_C1D_ABSORB_STATS=1 reports whether any C1.d pin sits on a
+        // BEERS_C1D_ABSORB_STATS=1 reports whether any C1.d pin sits on a
         // witness lambda whose committed ub is only REPRESENTATIVE-valid.
-        if (std::getenv("HBS_C1D_ABSORB_STATS")) report_c1d_absorption();
+        if (std::getenv("BEERS_C1D_ABSORB_STATS")) report_c1d_absorption();
       }
 
 // The size and the coefficient ranges are printed HERE, in block shape,
@@ -111,7 +111,7 @@ KktReformulation::derive_dual_facts()
 void
 KktReformulation::print_kkt_model_rows(Real build_secs) const
       {
-        namespace lg = ::highs::bilevel::util;
+        namespace lg = ::beers::util;
         const HighsLp& lp = model_.getLp();
         const long long nnz = (long long)lp.a_matrix_.value_.size();
         const long long pairs =
@@ -161,7 +161,7 @@ void
 KktReformulation::build_model()
       {
         // Lower-level presolve (C1, see ll_presolve.hpp / the spec in
-        // highs/bilevel/docs/ll_presolve_spec.md): duality fixing + LL-row
+        // beers/docs/ll_presolve_spec.md): duality fixing + LL-row
         // FBBT (dead/forced rows, bound releases) + elastic lambda pinning.
         // Must run BEFORE hpr: it applies its reductions by pinning bounds
         // in data_.primal_vars and flipping LL row senses in
@@ -190,7 +190,7 @@ KktReformulation::build_model()
         derive_dual_facts();
         // Add dual lower-level variables -- WITH the final boxes from the
         // facts table -- and stationarity constraints
-        first_dual_var_idx_ = ::highs::bilevel::util::hgs_num_vars(model_);
+        first_dual_var_idx_ = ::beers::util::hgs_num_vars(model_);
         ModelBuilder::dual_lower_level(model_, data_, first_dual_var_idx_,
                                        dual_facts_);
         publish_follower_free_duals();
@@ -233,9 +233,9 @@ KktReformulation::derived_lambda_ub(Index r) const
         const double o = lambda_oracle_.ub((int) r);
         if (o < 0.0) return Real(-1);
         const Index col = first_dual_var_idx_ + r;
-        if (col < 0 || col >= (Index) ::highs::bilevel::util::hgs_num_vars(model_))
+        if (col < 0 || col >= (Index) ::beers::util::hgs_num_vars(model_))
           return Real(o);
-        return std::min(Real(o), ::highs::bilevel::util::hgs_ub(model_, col));
+        return std::min(Real(o), ::beers::util::hgs_ub(model_, col));
       }
 
 bool
@@ -268,7 +268,7 @@ KktReformulation::derive_and_apply_lambda_bounds()
         lambda_oracle_.add(closed_form);
         const auto& res = closed_form->result();
         Count applied = 0;
-        Real tightest = ::highs::bilevel::util::hgs_infinity();
+        Real tightest = ::beers::util::hgs_infinity();
         for (Index r = 0; r < (Index) res.bound.size(); ++r)
           {
             // Single entry point: the tightest bound ANY certified source
@@ -278,7 +278,7 @@ KktReformulation::derive_and_apply_lambda_bounds()
             // add_exact_sd_row's own oracle query.
             const double Mv = lambda_oracle_.ub((int) r);
             if (Mv < 0.0) continue;
-            using Facts = ::highs::bilevel::util::DualColumnFacts;
+            using Facts = ::beers::util::DualColumnFacts;
             if (dual_facts_.tighten_ub(r, Real(Mv), Facts::Source::kClosedForm,
                                        Facts::Validity::kRepresentative))
               {
@@ -302,7 +302,7 @@ KktReformulation::derive_and_apply_lambda_bounds()
         // Kept for the C1.d absorption audit's closed-form census only.
         closed_form_bound_ = res.bound;
         if ((res.derived > 0 || applied > 0 || res.declined_free_dual > 0) &&
-            ::highs::bilevel::util::hbs_verbose())
+            ::beers::util::beers_verbose())
           std::cout << "[lambda-derived] coupled rows " << res.coupled_rows
                     << ", singleton " << res.singleton_rows
                     << ", derived " << res.derived
@@ -315,11 +315,11 @@ KktReformulation::derive_and_apply_lambda_bounds()
 void
 KktReformulation::report_c1d_absorption()
       {
-        const Real  inf  = ::highs::bilevel::util::hgs_infinity();
+        const Real  inf  = ::beers::util::hgs_infinity();
         const Index n_ll = data_.ll_num_primal_constraints;
         const Index n_pv = data_.num_primal_vars;
-        const ::highs::bilevel::util::LLRowView view =
-          ::highs::bilevel::util::build_ll_row_view(data_);
+        const ::beers::util::LLRowView view =
+          ::beers::util::build_ll_row_view(data_);
 
         // in_eq_row[j] = 1: some LL '=' row touches j and that row was '=' in
         // the INSTANCE (genuinely free dual).  = 2: only presolve-FLIPPED '='
@@ -402,12 +402,12 @@ KktReformulation::publish_follower_free_duals()
         HighsLp::HighsBilevelAnnotations::HighsFollowerFreeDuals fd;
         const Index n_ll = data_.ll_num_primal_constraints;
         for (Index k = 0; k < n_ll; ++k)
-          if (dual_facts_.lb[k] <= -::highs::bilevel::util::hgs_infinity())
+          if (dual_facts_.lb[k] <= -::beers::util::hgs_infinity())
             fd.cols.push_back(HighsInt(first_dual_var_idx_ + k));
         if (fd.cols.empty()) return;
         fd.published_num_col =
-            HighsInt(::highs::bilevel::util::hgs_num_vars(model_));
-        ::highs::bilevel::util::hgs_check(model_.setFollowerFreeDuals(fd),
+            HighsInt(::beers::util::hgs_num_vars(model_));
+        ::beers::util::hgs_check(model_.setFollowerFreeDuals(fd),
                                           "setFollowerFreeDuals");
       }
 
@@ -418,9 +418,9 @@ KktReformulation::enable_sd_exact_mode()
         // The STATIC McCormick rows use the reachability bound; the capacity
         // bound tightens them lazily (HighsSdCapBoundCuts, from the real
         // incumbent; docs/sd_capacity_bound.md).
-        std::shared_ptr<const ::highs::bilevel::core::DualBoundProvider>
+        std::shared_ptr<const ::beers::core::DualBoundProvider>
           provider =
-            ::highs::bilevel::core::select_reachability_provider(consensus());
+            ::beers::core::select_reachability_provider(consensus());
         if (!provider->certified()) return;
         // Register the structural source with the single oracle, so the
         // column bounds add_exact_sd_row commits are the min over BOTH
@@ -468,7 +468,7 @@ KktReformulation::publish_capbound_links(const gated_network::Consensus& S)
         if (!zs.ok || !(zs.ratio > Real(0))) return;
         if (data_.cu.num_nonzeros() != 0)
           {
-            if (::highs::bilevel::util::hbs_verbose())
+            if (::beers::util::beers_verbose())
               std::cout << "[sd-capbound-lazy] declined: leader objective has "
                            "own (cu) terms, so the MIP objective is not a pure "
                            "multiple of phi\n";
@@ -517,9 +517,9 @@ KktReformulation::publish_capbound_links(const gated_network::Consensus& S)
         capbound.lambda = (S.budget > 0) ? double(S.budget) : 1.0;
         capbound.obj_ratio = double(zs.ratio);
         capbound.published_num_col =
-          HighsInt(::highs::bilevel::util::hgs_num_vars(model_));
+          HighsInt(::beers::util::hgs_num_vars(model_));
         model_.setSdCapBound(capbound);
-        if (::highs::bilevel::util::hbs_verbose())
+        if (::beers::util::beers_verbose())
           std::cout << "[sd-capbound-lazy] published " << links.size()
                     << " links (Lambda=" << capbound.lambda << ")\n";
       }
@@ -529,9 +529,9 @@ KktReformulation::binarize_linking_vars()
       {
         // batched: the per-column setter is O(num_col) inside HiGHS, and
         // linking_vars_idxs scales with the leader block
-        ::highs::bilevel::util::hgs_vtype_set(
+        ::beers::util::hgs_vtype_set(
             model_, data_.linking_vars_idxs,
-            ::highs::bilevel::util::hgs_binary());
+            ::beers::util::hgs_binary());
       }
 
 void
@@ -592,22 +592,22 @@ KktReformulation::add_exact_sd_row(const sd_exact::SdRowSpec& spec, const core::
               const double o = lambda_oracle_.ub((int) rt.row);
               return (o >= 0.0 && o < Mv) ? o : Mv;
             }();
-            if (::highs::bilevel::util::hgs_ub(model_, h_col) > Real(Mcol))
-              ::highs::bilevel::util::hgs_ub(model_, h_col, Real(Mcol));
+            if (::beers::util::hgs_ub(model_, h_col) > Real(Mcol))
+              ::beers::util::hgs_ub(model_, h_col, Real(Mcol));
 
             // u_r column
-            ::highs::bilevel::util::hgs_add_var(
-                model_, 0.0, ::highs::bilevel::util::hgs_infinity(), 0.0,
-                ::highs::bilevel::util::hgs_continuous(), "u_sd_" + std::to_string(rt.row));
-            const Index u_col = ::highs::bilevel::util::hgs_num_vars(model_) - 1;
+            ::beers::util::hgs_add_var(
+                model_, 0.0, ::beers::util::hgs_infinity(), 0.0,
+                ::beers::util::hgs_continuous(), "u_sd_" + std::to_string(rt.row));
+            const Index u_col = ::beers::util::hgs_num_vars(model_) - 1;
             sd_exact_links_by_row_[rt.row] = SdExactLink{u_col, Real(Mv), rt.linking_var};
 
             // McCormick: u_r - h_r + M_r*x_r >= 0
             {
               IndexVector idx = {u_col, h_col, rt.linking_var};
               RealVector val = {Real(1), Real(-1), Real(Mv)};
-              ::highs::bilevel::util::hgs_add_constr(
-                  model_, 3, idx, val, ::highs::bilevel::util::hgs_greater_equal(),
+              ::beers::util::hgs_add_constr(
+                  model_, 3, idx, val, ::beers::util::hgs_greater_equal(),
                   Real(0), "mccormick_sd_" + std::to_string(rt.row));
             }
 
@@ -618,7 +618,7 @@ KktReformulation::add_exact_sd_row(const sd_exact::SdRowSpec& spec, const core::
         // bound-dual terms: + sum lb_k*lambda_lb_k - sum ub_k*lambda_ub_k.
         // Load-bearing, not cosmetic: omitting them lets the LP satisfy
         // stationarity "for free" through an untaxed slack, making the floor
-        // too weak to certify anything (see check/bilevel/TestSdBound.cpp).
+        // too weak to certify anything (see beers/check/TestSdBound.cpp).
         //
         // The bounds are read off model_ (hgs_lb/hgs_ub), NOT off
         // data_.primal_vars, so that this row and build_sd_base_form() -- the
@@ -633,7 +633,7 @@ KktReformulation::add_exact_sd_row(const sd_exact::SdRowSpec& spec, const core::
         const Index n_ll = data_.ll_num_primal_constraints;
         for (Index k = 0; k < data_.ll_num_var_with_lb; ++k)
           {
-            const Real lbv = ::highs::bilevel::util::hgs_lb(
+            const Real lbv = ::beers::util::hgs_lb(
               model_, data_.ll_var_with_lb_idxs[k]);
             if (lbv == Real(0)) continue;
             sd_idx.push_back(first_dual_var_idx_ + n_ll + k);
@@ -641,16 +641,16 @@ KktReformulation::add_exact_sd_row(const sd_exact::SdRowSpec& spec, const core::
           }
         for (Index k = 0; k < data_.ll_num_var_with_ub; ++k)
           {
-            const Real ubv = ::highs::bilevel::util::hgs_ub(
+            const Real ubv = ::beers::util::hgs_ub(
               model_, data_.ll_var_with_ub_idxs[k]);
             if (ubv == Real(0)) continue;
             sd_idx.push_back(first_dual_var_idx_ + n_ll + data_.ll_num_var_with_lb + k);
             sd_val.push_back(-ubv);
           }
 
-        ::highs::bilevel::util::hgs_add_constr(
+        ::beers::util::hgs_add_constr(
             model_, (int) sd_idx.size(), sd_idx, sd_val,
-            ::highs::bilevel::util::hgs_greater_equal(), Real(0), "sd_exact_row");
+            ::beers::util::hgs_greater_equal(), Real(0), "sd_exact_row");
       }
 
 void
@@ -672,7 +672,7 @@ KktReformulation::add_complementarity_pairs()
         for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
           {
             Index cstr_idx = data_.ul_num_primal_constraints + pos;
-            if (::highs::bilevel::util::hgs_constr_sense(model_, cstr_idx) != ::highs::bilevel::util::hgs_equal())
+            if (::beers::util::hgs_constr_sense(model_, cstr_idx) != ::beers::util::hgs_equal())
               {
                 Index dual_var_idx = first_dual_var_idx_ + pos;
                 compl_row_pairs_.push_back({cstr_idx, dual_var_idx});
@@ -694,7 +694,7 @@ KktReformulation::add_complementarity_pairs()
             Index dual_var_idx = first_dual_var_idx_
               + data_.ll_num_primal_constraints
               + pos;
-            Real lb = ::highs::bilevel::util::hgs_lb(model_, var_idx);
+            Real lb = ::beers::util::hgs_lb(model_, var_idx);
 
             compl_pairs_.push_back({var_idx, dual_var_idx});
             compl_kind_.push_back(ComplKind::VAR_LB);
@@ -717,11 +717,11 @@ KktReformulation::add_complementarity_pairs()
             compl_kind_.push_back(ComplKind::VAR_UB);
             compl_at_upper_.push_back(1);
             compl_bound_val_.push_back(
-                ::highs::bilevel::util::hgs_ub(model_, var_idx));
+                ::beers::util::hgs_ub(model_, var_idx));
             ++pos;
           }
 
-        ::highs::bilevel::util::hgs_update(model_);
+        ::beers::util::hgs_update(model_);
 
         // Register column- and row-based complementarity pairs with HiGHS.
         // Skip trivially satisfied pairs: dual side fixed at 0, or primal
@@ -735,13 +735,13 @@ KktReformulation::add_complementarity_pairs()
         for (Count k = 0; k < (Count)compl_pairs_.size(); ++k)
           {
             const auto& p = compl_pairs_[k];
-            if (::highs::bilevel::util::hgs_ub(model_, p.second) <= eps_fixed)
+            if (::beers::util::hgs_ub(model_, p.second) <= eps_fixed)
               continue;  // dual side fixed at 0
             const bool up = compl_at_upper_[k] != 0;
             const Real bv = compl_bound_val_[k];
             const Real resid_range =
-                up ? bv - ::highs::bilevel::util::hgs_lb(model_, p.first)
-                   : ::highs::bilevel::util::hgs_ub(model_, p.first) - bv;
+                up ? bv - ::beers::util::hgs_lb(model_, p.first)
+                   : ::beers::util::hgs_ub(model_, p.first) - bv;
             if (resid_range <= eps_fixed) continue;  // primal side pinned
             if (compl_kind_[k] == ComplKind::VAR_UB &&
                 ll_presolve_.fixed_at_ub(p.first))
@@ -749,49 +749,49 @@ KktReformulation::add_complementarity_pairs()
             if (compl_kind_[k] == ComplKind::VAR_LB &&
                 ll_presolve_.fixed_at_lb(p.first))
               continue;
-            ::highs::bilevel::util::hgs_add_compl_pair(model_, p.first,
+            ::beers::util::hgs_add_compl_pair(model_, p.first,
                                                        p.second, up);
           }
         for (const auto& p : compl_row_pairs_)
-          if (::highs::bilevel::util::hgs_ub(model_, p.second) > eps_fixed)
-            ::highs::bilevel::util::hgs_add_compl_row_pair(model_, p.first, p.second);
+          if (::beers::util::hgs_ub(model_, p.second) > eps_fixed)
+            ::beers::util::hgs_add_compl_row_pair(model_, p.first, p.second);
 
       }
 
 MIPSolverExitCode
 KktReformulation::run_mip(Real time_limit)
       {
-        ::highs::bilevel::util::hgs_param(model_, util::SolverRealParam::TIME_LIMIT, time_limit, false);
+        ::beers::util::hgs_param(model_, util::SolverRealParam::TIME_LIMIT, time_limit, false);
         // NOTE: nothing forces presolve or restarts off. Every published
         // piece of side-data (sd_capbound,
         // bilevel_.sd_template) is remapped through the postsolve map each
         // presolve round; consumers refuse on a published_num_col mismatch.
         // CONTRACT: any NEW publisher must arrive with its own remap and
-        // stamp -- see highs/bilevel/docs/presolve_raw_index_contract.md.
-        if (const char* wp = std::getenv("HBS_WRITE_MODEL"))
+        // stamp -- see beers/docs/presolve_raw_index_contract.md.
+        if (const char* wp = std::getenv("BEERS_WRITE_MODEL"))
           {
-            ::highs::bilevel::util::hgs_write(model_, wp);
+            ::beers::util::hgs_write(model_, wp);
             std::cout << "[write-model] KKT model written to " << wp << "\n";
           }
-        ::highs::bilevel::util::hgs_optimize(model_);
+        ::beers::util::hgs_optimize(model_);
         // Append the heuristics fire-count section to the solving report just
         // emitted by the HiGHS solve above.
         print_heuristics_summary();
         // Diagnostic: dump the full KKT-space solution (all columns) so it
         // can serve as a reference point for cut-validity checks
-        // (HIGHS_COMPL_CUT_CHECK_SOL in HighsComplementarityCuts).
-        if (const char* sp = std::getenv("HBS_WRITE_SOL"))
+        // (BEERS_COMPL_CUT_CHECK_SOL in HighsComplementarityCuts).
+        if (const char* sp = std::getenv("BEERS_WRITE_SOL"))
           {
             std::ofstream out(sp);
             // Full precision: default 6 digits leaves ~1e-5 residuals
             // that get the solution rejected when re-loaded as a MIP
             // start.
             out.precision(17);
-            for (Index i = 0; i < ::highs::bilevel::util::hgs_num_vars(model_); ++i)
-              out << ::highs::bilevel::util::hgs_x(model_, i) << "\n";
+            for (Index i = 0; i < ::beers::util::hgs_num_vars(model_); ++i)
+              out << ::beers::util::hgs_x(model_, i) << "\n";
             std::cout << "[write-sol] solution written to " << sp << "\n";
           }
-        return ::highs::bilevel::util::hgs_status(model_);
+        return ::beers::util::hgs_status(model_);
       }
 
 void
@@ -845,13 +845,13 @@ KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count thread
         // The HPR, integrality relaxed: a model only (no solve here); the
         // Kelley closure loads it into its LP once the structure matches.
         Highs hpr;
-        ::highs::bilevel::util::hgs_init(hpr);
+        ::beers::util::hgs_init(hpr);
         ModelBuilder::hpr(hpr, data_);
         // batched: the per-column setter is O(num_col) inside HiGHS
-        ::highs::bilevel::util::hgs_vtype_range(
+        ::beers::util::hgs_vtype_range(
             hpr, Index(0), data_.num_primal_vars - 1,
-            ::highs::bilevel::util::hgs_continuous());
-        ::highs::bilevel::util::hgs_update(hpr);
+            ::beers::util::hgs_continuous());
+        ::beers::util::hgs_update(hpr);
         const Real time_cap =
           std::min(Real(30), std::max(Real(5), Real(0.1) * bnb_time_limit));
         return strategy_cuts::add_root_cuts(model_, hpr, data_, time_cap,
@@ -904,14 +904,14 @@ KktReformulation::install_greedy(const PadmRootOptions& opts)
               new GreedyHeuristic(model_, data_, greedy_dom_shift()));
             if (!heur_.greedy_->ok())
               {
-                if (::highs::bilevel::util::hbs_verbose())
+                if (::beers::util::beers_verbose())
                   std::cout << "[greedy-root] no lower level detected; "
                                "disabled\n";
                 heur_.greedy_.reset();
                 heur_.greedy_enabled_ = false;
               }
             else if (opts.root && heur_.greedy_->fc_num_elastic() > 0 &&
-                     ::highs::bilevel::util::hbs_verbose())
+                     ::beers::util::beers_verbose())
               std::cout << "[greedy-root] completion tie-break armed ("
                         << heur_.greedy_->fc_num_elastic()
                         << " coupling upper-level rows)\n";
@@ -933,9 +933,9 @@ KktReformulation::restore_user_node_env()
         if (!heur_.user_env_set_)
           return;
         if (heur_.user_env_had_prev_)
-          setenv("HIGHS_USERSOL_NODE_FREQ", heur_.user_env_prev_.c_str(), 1);
+          setenv("BEERS_USERSOL_NODE_FREQ", heur_.user_env_prev_.c_str(), 1);
         else
-          unsetenv("HIGHS_USERSOL_NODE_FREQ");
+          unsetenv("BEERS_USERSOL_NODE_FREQ");
         heur_.user_env_set_ = false;
       }
 
@@ -960,7 +960,7 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
           return;
         if (relaxation_mode_ != RelaxationMode::LP_LP)
           {
-            const bool verbose = ::highs::bilevel::util::hbs_verbose();
+            const bool verbose = ::beers::util::beers_verbose();
             if (opts.root && verbose)
               std::cout << "[padm-root] disabled (requires lp-lp relaxation)\n";
             if (heur_.greedy_enabled_ && verbose)
@@ -988,7 +988,7 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
         // Node PADM (bilevel_padm_node) does not depend on root PADM: with
         // the root run off it builds its instance at its first node run.
         if (opts.node_freq > 0)
-          setenv("HIGHS_USERSOL_NODE_FREQ",
+          setenv("BEERS_USERSOL_NODE_FREQ",
                  std::to_string(opts.node_freq).c_str(), 1);
         else if (heur_.has_user(unsigned(HeuristicCallPoint::kNode)))
           {
@@ -1005,11 +1005,11 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
                 }
             heur_.user_node_pub_freq_ = std::max(1LL, k);
             // remembered so the solve leaves the process as it found it
-            const char* prev = std::getenv("HIGHS_USERSOL_NODE_FREQ");
+            const char* prev = std::getenv("BEERS_USERSOL_NODE_FREQ");
             heur_.user_env_set_ = true;
             heur_.user_env_had_prev_ = prev != nullptr;
             heur_.user_env_prev_ = prev ? prev : "";
-            setenv("HIGHS_USERSOL_NODE_FREQ",
+            setenv("BEERS_USERSOL_NODE_FREQ",
                    std::to_string(heur_.user_node_pub_freq_).c_str(), 1);
           }
         // First-class invocation: the MIP core drives the heuristics
@@ -1046,10 +1046,10 @@ KktReformulation::build_sd_base_form(IndexVector& base_idx, RealVector& base_val
           }
         for (Index p = 0; p < data_.ll_num_var_with_lb; ++p)
           push(data_.num_primal_vars + data_.lb_dual_pos(p),
-               ::highs::bilevel::util::hgs_lb(model_, data_.ll_var_with_lb_idxs[p]));
+               ::beers::util::hgs_lb(model_, data_.ll_var_with_lb_idxs[p]));
         for (Index p = 0; p < data_.ll_num_var_with_ub; ++p)
           push(data_.num_primal_vars + data_.ub_dual_pos(p),
-               -::highs::bilevel::util::hgs_ub(model_, data_.ll_var_with_ub_idxs[p]));
+               -::beers::util::hgs_ub(model_, data_.ll_var_with_ub_idxs[p]));
       }
 
 void
@@ -1073,7 +1073,7 @@ KktReformulation::setup_sd_aggregate_root_template()
         const std::vector<SparseVector> D_rows = build_d_rows();
         const RealVector b_of = b_of_vector();
 
-        const Real inf = ::highs::bilevel::util::hgs_infinity();
+        const Real inf = ::beers::util::hgs_infinity();
         auto is_point = [inf](Real lo, Real hi) {
           return lo == hi && lo > -inf && lo < inf;
         };
@@ -1146,7 +1146,7 @@ KktReformulation::setup_sd_aggregate_root_template()
               }
           }
 
-        ::highs::bilevel::util::hgs_check(model_.setSdTemplate(t),
+        ::beers::util::hgs_check(model_.setSdTemplate(t),
                                           "setSdTemplate(aggregate-root)");
         // A row of the Single-level Reformulation block, which is still
         // open: the template is the build-time half of the SD machinery --
@@ -1154,7 +1154,7 @@ KktReformulation::setup_sd_aggregate_root_template()
         // bounds.  No rows enter the KKT model here; the aggregate and the
         // corner rows are appended post-presolve (HighsSdRootAggregate),
         // which the SD root block row of the same block reports.
-        std::cout << ::highs::bilevel::util::log_row(
+        std::cout << ::beers::util::log_row(
           "SD template",
           std::to_string((long long)links) + " link" +
             (links == 1 ? "" : "s") +
@@ -1201,7 +1201,7 @@ KktReformulation::ensure_c_rows()
 void
 KktReformulation::cix_box_bounds(const SparseVector& C_i, Real& lo, Real& hi) const
       {
-        const Real inf = ::highs::bilevel::util::hgs_infinity();
+        const Real inf = ::beers::util::hgs_infinity();
         lo = Real(0.0);
         hi = Real(0.0);
         for (Count e = 0; e < C_i.num_nonzeros(); ++e)
@@ -1209,8 +1209,8 @@ KktReformulation::cix_box_bounds(const SparseVector& C_i, Real& lo, Real& hi) co
             const Real a = C_i.value(e);
             if (a == Real(0.0)) continue;   // 0 * inf would be NaN
             const Index c  = C_i.index(e);
-            const Real  cl = ::highs::bilevel::util::hgs_lb(model_, c);
-            const Real  cu = ::highs::bilevel::util::hgs_ub(model_, c);
+            const Real  cl = ::beers::util::hgs_lb(model_, c);
+            const Real  cu = ::beers::util::hgs_ub(model_, c);
             const Real lo_t = a > Real(0.0) ? a * cl : a * cu;
             const Real hi_t = a > Real(0.0) ? a * cu : a * cl;
             lo = (lo <= -inf || lo_t <= -inf) ? -inf : lo + lo_t;
@@ -1222,7 +1222,7 @@ void
 KktReformulation::prepare_sd_corners()
       {
         ensure_c_rows();
-        const Real inf = ::highs::bilevel::util::hgs_infinity();
+        const Real inf = ::beers::util::hgs_infinity();
         const Index n_ll = data_.ll_num_primal_constraints;
         vi_cix_plus_.assign(n_ll, Real(0.0));
         vi_lam_lo_.assign(n_ll, Real(0.0));
@@ -1249,11 +1249,11 @@ KktReformulation::prepare_sd_corners()
             // which an original '=' LL row (free dual) can perfectly well
             // have, and OE1 plus the C1 family are invalid wherever that
             // lambda_p goes negative.
-            vi_lam_lo_[p] = Real(::highs::bilevel::util::hgs_lb(model_, dual_idx));
+            vi_lam_lo_[p] = Real(::beers::util::hgs_lb(model_, dual_idx));
 
             Real lami_plus = derived_lambda_ub(p);
             if (lami_plus < Real(0))
-              lami_plus = Real(::highs::bilevel::util::hgs_ub(model_, dual_idx));
+              lami_plus = Real(::beers::util::hgs_ub(model_, dual_idx));
             vi_lam_hi_[p] = lami_plus;
 
             Real cix_hi = Real(0.0);
@@ -1277,9 +1277,9 @@ KktReformulation::configure(Count threads, bool output,
         // fully resolved lower level.  The log shape follows the RUN, not the
         // residue (HighsLp::bilevel_.from_driver).
         model_.setBilevelDriverModel(true);
-        ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
-        ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::OUTPUT_FLAG, IntValue(output ? 1 : 0), false);
-        ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", presolve);
+        ::beers::util::hgs_param(model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
+        ::beers::util::hgs_param(model_, util::SolverIntParam::OUTPUT_FLAG, IntValue(output ? 1 : 0), false);
+        ::beers::util::hgs_set_string_option(model_, "presolve", presolve);
         // Parallel tree search is a SEPARATE switch from the thread count:
         // HighsMipSolver::getMaxNumWorkers() returns 1 unless the HiGHS
         // option `parallel` is "on" (its default is "choose", which the MIP
@@ -1287,9 +1287,9 @@ KktReformulation::configure(Count threads, bool output,
         // machinery; the option bilevel_parallel_tree (default on) does.
         // Meaningless at one thread.
         if (features_.bilevel_parallel_tree && threads >= 2)
-          ::highs::bilevel::util::hgs_set_string_option(model_, "parallel", "on");
+          ::beers::util::hgs_set_string_option(model_, "parallel", "on");
         if (random_seed != 0)
-          ::highs::bilevel::util::hgs_set_int_option(model_, "random_seed",
+          ::beers::util::hgs_set_int_option(model_, "random_seed",
                                                      HighsInt(random_seed));
         // Raw passthrough LAST, so it overrides the values set above.  HiGHS
         // parses the string into the option's own type; a bad name or value
@@ -1392,9 +1392,9 @@ KktReformulation::relax_all_vars()
         // continuous is a no-op): the per-column setter is O(num_col)
         // inside HiGHS, and this loop was one of the O(num_col^2) walls on
         // supportcase19_0_100 (1.43M columns).
-        ::highs::bilevel::util::hgs_vtype_range(
-            model_, start, end - 1, ::highs::bilevel::util::hgs_continuous());
+        ::beers::util::hgs_vtype_range(
+            model_, start, end - 1, ::beers::util::hgs_continuous());
       }
 
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers

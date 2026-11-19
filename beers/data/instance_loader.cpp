@@ -8,20 +8,20 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/data/instance_loader.h>
+#include <beers/data/instance_loader.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
 InstanceLoader::InstanceData
 InstanceLoader::get_instance_data()
       {
-	// Per-step wall times of the load phase (HBS_LOAD_TIMING=1), the
+	// Per-step wall times of the load phase (BEERS_LOAD_TIMING=1), the
 	// same idiom as the deleted value-iteration timing switch: the
 	// "instance load" figure hides whether a slow load is the MPS parse, the aux parse or our own
 	// post-processing.
-	load_timing_ = ::highs::bilevel::util::hbs_env_on("HBS_LOAD_TIMING", false);
+	load_timing_ = ::beers::util::beers_env_on("BEERS_LOAD_TIMING", false);
 
 	const auto t0 = std::chrono::steady_clock::now();
 	get_aux_data();
@@ -60,11 +60,11 @@ void
 InstanceLoader::resolve_aux_names_to_indices()
       {
 	std::map<std::string, Index> var_name_to_idx;
-	for (Index j = 0; j < ::highs::bilevel::util::hgs_num_vars(mps_model_); ++j)
-	  var_name_to_idx[::highs::bilevel::util::hgs_var_name(mps_model_, j)] = j;
+	for (Index j = 0; j < ::beers::util::hgs_num_vars(mps_model_); ++j)
+	  var_name_to_idx[::beers::util::hgs_var_name(mps_model_, j)] = j;
 	std::map<std::string, Index> constr_name_to_idx;
-	for (Index i = 0; i < ::highs::bilevel::util::hgs_num_constrs(mps_model_); ++i)
-	  constr_name_to_idx[::highs::bilevel::util::hgs_constr_name(mps_model_, i)] = i;
+	for (Index i = 0; i < ::beers::util::hgs_num_constrs(mps_model_); ++i)
+	  constr_name_to_idx[::beers::util::hgs_constr_name(mps_model_, i)] = i;
 
 	std::vector<std::pair<Index, Real>> var_idx_coeff;
 	var_idx_coeff.reserve(ll_var_names_.size());
@@ -76,7 +76,7 @@ InstanceLoader::resolve_aux_names_to_indices()
 	      {
 		std::string e_where("InstanceLoader");
 		std::string e_msg = std::string("Lower-level variable name not found in instance: ") + name;
-		throw highs::bilevel::util::DefaultException(e_where, e_msg);
+		throw beers::util::DefaultException(e_where, e_msg);
 	      }
 	    var_idx_coeff.push_back(std::make_pair(it->second, ll_obj_coeffs_[pos]));
 	  }
@@ -103,7 +103,7 @@ InstanceLoader::resolve_aux_names_to_indices()
 	      {
 		std::string e_where("InstanceLoader");
 		std::string e_msg = std::string("Lower-level constraint name not found in instance: ") + name;
-		throw highs::bilevel::util::DefaultException(e_where, e_msg);
+		throw beers::util::DefaultException(e_where, e_msg);
 	      }
 	    ll_orig_constrs_idxs_.push_back(it->second);
 	  }
@@ -116,7 +116,7 @@ InstanceLoader::get_mps_data()
 	auto t = std::chrono::steady_clock::now();
 
 	// 1. read mps-file
-	::highs::bilevel::util::hgs_read(mps_model_, mps_filename_);
+	::beers::util::hgs_read(mps_model_, mps_filename_);
 	t = stamp_load(t, "MPS read");
 
 	// 2. resolve aux variable/constraint names to model indices (sorted)
@@ -124,15 +124,15 @@ InstanceLoader::get_mps_data()
 	t = stamp_load(t, "name resolution");
 
 	// 3. get missing basic model sizes
-	num_vars_ = ::highs::bilevel::util::hgs_num_vars(mps_model_);
+	num_vars_ = ::beers::util::hgs_num_vars(mps_model_);
 	ul_num_vars_ = num_vars_ - ll_num_vars_;
-	num_constrs_ = ::highs::bilevel::util::hgs_num_constrs(mps_model_);
+	num_constrs_ = ::beers::util::hgs_num_constrs(mps_model_);
 	orig_num_constrs_ = num_constrs_;
 	ul_num_constrs_ = num_constrs_ - ll_num_constrs_;
 
 	// 4. init some more stuff
 	/// some resizing
-	constraint_sense_.resize(num_constrs_, ::highs::bilevel::util::hgs_equal());
+	constraint_sense_.resize(num_constrs_, ::beers::util::hgs_equal());
 	/// get map to convert original variable indicies to ordered variable indices
 	orig_var_idx_to_ordered_var_idx_ = get_variable_index_conversion_map();
 	/// Fetch every row's sparsity pattern in one bulk call (not one
@@ -140,8 +140,8 @@ InstanceLoader::get_mps_data()
 	/// is never mutated after this point (get_constraint_index_conversion_map
 	/// no longer removes rows), so a single fetch here is valid for both
 	/// that function and constraints() below.
-	const ::highs::bilevel::util::HgsAllConstrsLhs all_constrs_lhs =
-	  ::highs::bilevel::util::hgs_all_constrs_lhs(mps_model_);
+	const ::beers::util::HgsAllConstrsLhs all_constrs_lhs =
+	  ::beers::util::hgs_all_constrs_lhs(mps_model_);
 	/// generate maps to reorder constraints
 	orig_constraint_idx_to_ordered_constraint_idx_ = get_constraint_index_conversion_map(all_constrs_lhs);
 	t = stamp_load(t, "index maps + row fetch");
@@ -177,14 +177,14 @@ InstanceLoader::vars()
 	for (Index orig_var_idx = 0; orig_var_idx < num_vars_; ++orig_var_idx)
 	  {
 	    // 0. get some variable data
-	    Real lb = ::highs::bilevel::util::hgs_lb(mps_model_, orig_var_idx);
-	    Real ub = ::highs::bilevel::util::hgs_ub(mps_model_, orig_var_idx);
-	    char type = ::highs::bilevel::util::hgs_vtype(mps_model_, orig_var_idx);
-	    std::string name = ::highs::bilevel::util::hgs_var_name(mps_model_, orig_var_idx);
+	    Real lb = ::beers::util::hgs_lb(mps_model_, orig_var_idx);
+	    Real ub = ::beers::util::hgs_ub(mps_model_, orig_var_idx);
+	    char type = ::beers::util::hgs_vtype(mps_model_, orig_var_idx);
+	    std::string name = ::beers::util::hgs_var_name(mps_model_, orig_var_idx);
 	    // 1. Integer to Binary conversion
-	    if (type == ::highs::bilevel::util::hgs_integer() && lb == 0 && ub == 1) type = ::highs::bilevel::util::hgs_binary();
-	    if (type == ::highs::bilevel::util::hgs_integer() && lb == 0 && ub == 0) type = ::highs::bilevel::util::hgs_binary();
-	    if (type == ::highs::bilevel::util::hgs_integer() && lb == 1 && ub == 1) type = ::highs::bilevel::util::hgs_binary();
+	    if (type == ::beers::util::hgs_integer() && lb == 0 && ub == 1) type = ::beers::util::hgs_binary();
+	    if (type == ::beers::util::hgs_integer() && lb == 0 && ub == 0) type = ::beers::util::hgs_binary();
+	    if (type == ::beers::util::hgs_integer() && lb == 1 && ub == 1) type = ::beers::util::hgs_binary();
 
 	    // 2. store variables in variable vector
 	    Index ordered_var_idx = orig_var_idx_to_ordered_var_idx_[orig_var_idx];
@@ -192,7 +192,7 @@ InstanceLoader::vars()
 
 	    // 3. also store variables with bounds separately
 	    const Real soft_bound = 1e6;
-	    if (lb > -::highs::bilevel::util::hgs_infinity())
+	    if (lb > -::beers::util::hgs_infinity())
 	      {
 		// ensure that we have a reasonably scaled bound
 		if (lb < -soft_bound)
@@ -204,7 +204,7 @@ InstanceLoader::vars()
 		if (ordered_var_idx >= ul_num_vars_)
 		  ll_var_with_lb_idxs_.push_back(ordered_var_idx);
 	      }
-	    if (ub < ::highs::bilevel::util::hgs_infinity())
+	    if (ub < ::beers::util::hgs_infinity())
 	      {
 		// ensure that we have a reasonably scaled bound
 		if (ub > soft_bound)
@@ -218,10 +218,10 @@ InstanceLoader::vars()
 	      }
 
 	    // 4. count variable types
-	    if (type == ::highs::bilevel::util::hgs_integer() && ordered_var_idx < ul_num_vars_) ul_num_integer_vars_  += 1;
-	    if (type == ::highs::bilevel::util::hgs_integer() && ordered_var_idx >= ul_num_vars_) ll_num_integer_vars_  += 1;
-	    if (type == ::highs::bilevel::util::hgs_binary() && ordered_var_idx < ul_num_vars_) ul_num_binary_vars_  += 1;
-	    if (type == ::highs::bilevel::util::hgs_binary() && ordered_var_idx >= ul_num_vars_) ll_num_binary_vars_  += 1;
+	    if (type == ::beers::util::hgs_integer() && ordered_var_idx < ul_num_vars_) ul_num_integer_vars_  += 1;
+	    if (type == ::beers::util::hgs_integer() && ordered_var_idx >= ul_num_vars_) ll_num_integer_vars_  += 1;
+	    if (type == ::beers::util::hgs_binary() && ordered_var_idx < ul_num_vars_) ul_num_binary_vars_  += 1;
+	    if (type == ::beers::util::hgs_binary() && ordered_var_idx >= ul_num_vars_) ll_num_binary_vars_  += 1;
 	  }
       }
 
@@ -267,7 +267,7 @@ InstanceLoader::get_variable_index_conversion_map()
       }
 
 InstanceLoader::IndexVector
-InstanceLoader::get_constraint_index_conversion_map(const ::highs::bilevel::util::HgsAllConstrsLhs& all_constrs_lhs)
+InstanceLoader::get_constraint_index_conversion_map(const ::beers::util::HgsAllConstrsLhs& all_constrs_lhs)
       {
 	// NOTE: this only READS mps_model_ and never removes rows from it --
 	// deleting rows desyncs both this function's later num_nz lookups and
@@ -350,7 +350,7 @@ InstanceLoader::objectives()
       }
 
 void
-InstanceLoader::constraints(const ::highs::bilevel::util::HgsAllConstrsLhs& all_constrs_lhs)
+InstanceLoader::constraints(const ::beers::util::HgsAllConstrsLhs& all_constrs_lhs)
       {
 	// NOTE: iterates orig_num_constrs_ (the ORIGINAL row count), not
 	// num_constrs_ (already reduced by get_constraint_index_conversion_map)
@@ -375,7 +375,7 @@ InstanceLoader::constraints(const ::highs::bilevel::util::HgsAllConstrsLhs& all_
 	       ++ orig_constraint_idx)
 	  {
 	    // get constraint sense
-	    const char sense = ::highs::bilevel::util::hgs_constr_sense(mps_model_, orig_constraint_idx);
+	    const char sense = ::beers::util::hgs_constr_sense(mps_model_, orig_constraint_idx);
 
 	    // get number of non-zeros to know array sizes
 	    const Count num_nz = all_constrs_lhs.num_nz(orig_constraint_idx);
@@ -394,15 +394,15 @@ InstanceLoader::constraints(const ::highs::bilevel::util::HgsAllConstrsLhs& all_
 	    const Index ordered_constraint_idx = orig_constraint_idx_to_ordered_constraint_idx_[orig_constraint_idx];
 
 	    // Ranged-row bookkeeping, split by level (see the note above).
-	    if (::highs::bilevel::util::hgs_constr_is_ranged(mps_model_, orig_constraint_idx))
+	    if (::beers::util::hgs_constr_is_ranged(mps_model_, orig_constraint_idx))
 	      {
 		if (num_ranged_rows == 0)
-		  first_ranged_row_name = ::highs::bilevel::util::hgs_constr_name(mps_model_, orig_constraint_idx);
+		  first_ranged_row_name = ::beers::util::hgs_constr_name(mps_model_, orig_constraint_idx);
 		++num_ranged_rows;
 		if (ordered_constraint_idx >= ul_num_constrs_)
 		  {
 		    if (num_ranged_ll_rows == 0)
-		      first_ranged_ll_row_name = ::highs::bilevel::util::hgs_constr_name(mps_model_, orig_constraint_idx);
+		      first_ranged_ll_row_name = ::beers::util::hgs_constr_name(mps_model_, orig_constraint_idx);
 		    ++num_ranged_ll_rows;
 		  }
 	      }
@@ -429,7 +429,7 @@ InstanceLoader::constraints(const ::highs::bilevel::util::HgsAllConstrsLhs& all_
 		// upper level constraint...
 		if (ordered_constraint_idx < ul_num_constrs_)
 		  {
-		    const int sign = (sense == ::highs::bilevel::util::hgs_less_equal()) ? -1 : 1;
+		    const int sign = (sense == ::beers::util::hgs_less_equal()) ? -1 : 1;
 		    const Real signed_coeff = sign * coeff;
 		    //  ...and upper level var: A
 		    if (ordered_var_idx < ul_num_vars_)
@@ -445,7 +445,7 @@ InstanceLoader::constraints(const ::highs::bilevel::util::HgsAllConstrsLhs& all_
 		// lower level constraint...
 		else
 		  {
-		    const int sign = (sense == ::highs::bilevel::util::hgs_greater_equal()) ? -1 : 1;
+		    const int sign = (sense == ::beers::util::hgs_greater_equal()) ? -1 : 1;
 		    const Real signed_coeff = sign * coeff;
 		    // ...and upper level var: C
 		    if (ordered_var_idx < ul_num_vars_)
@@ -461,17 +461,17 @@ InstanceLoader::constraints(const ::highs::bilevel::util::HgsAllConstrsLhs& all_
 	      } // run through specific constraint
 
 	    // store RHS vectors
-	    const Real rhs = ::highs::bilevel::util::hgs_rhs(mps_model_, orig_constraint_idx);
+	    const Real rhs = ::beers::util::hgs_rhs(mps_model_, orig_constraint_idx);
 	    // upper level constraint: a
 	    if ((rhs != 0) && (ordered_constraint_idx < ul_num_constrs_))
 	      {
-		const int sign = (sense == ::highs::bilevel::util::hgs_less_equal()) ? -1 : 1;
+		const int sign = (sense == ::beers::util::hgs_less_equal()) ? -1 : 1;
 		a_.add_entry(ordered_constraint_idx, sign * rhs);
 	      }
 	    // lower level constraint: b
 	    else if ((rhs != 0) && (ordered_constraint_idx >= ul_num_constrs_))
 	      {
-		const int sign = (sense == ::highs::bilevel::util::hgs_greater_equal()) ? -1 : 1;
+		const int sign = (sense == ::beers::util::hgs_greater_equal()) ? -1 : 1;
 		b_.add_entry(ordered_constraint_idx, sign * rhs);
 	      }
 
@@ -479,13 +479,13 @@ InstanceLoader::constraints(const ::highs::bilevel::util::HgsAllConstrsLhs& all_
 	    // upper level
 	    if (ordered_constraint_idx < ul_num_constrs_)
 	      {
-		constraint_sense_[ordered_constraint_idx] = (sense != ::highs::bilevel::util::hgs_equal()) ? ::highs::bilevel::util::hgs_greater_equal() : ::highs::bilevel::util::hgs_equal();
+		constraint_sense_[ordered_constraint_idx] = (sense != ::beers::util::hgs_equal()) ? ::beers::util::hgs_greater_equal() : ::beers::util::hgs_equal();
 	      }
 	    // lower level
 	    else
 	      {
 		ensure(ordered_constraint_idx >= ul_num_constrs_);
-		constraint_sense_[ordered_constraint_idx] = (sense != ::highs::bilevel::util::hgs_equal()) ? ::highs::bilevel::util::hgs_less_equal() : ::highs::bilevel::util::hgs_equal();
+		constraint_sense_[ordered_constraint_idx] = (sense != ::beers::util::hgs_equal()) ? ::beers::util::hgs_less_equal() : ::beers::util::hgs_equal();
 	      }
 
 	  } // run through all constraints
@@ -498,7 +498,7 @@ InstanceLoader::constraints(const ::highs::bilevel::util::HgsAllConstrsLhs& all_
 	// direction, with nothing downstream able to detect it.  Refuse the
 	// instance instead of solving the wrong one.
 	if (num_ranged_ll_rows > 0)
-	  throw ::highs::bilevel::util::DefaultException(
+	  throw ::beers::util::DefaultException(
 	    "INSTANCE_LOADER::constraints",
 	    std::to_string(num_ranged_ll_rows)
 	    + " RANGED lower-level row(s) (e.g. row '" + first_ranged_ll_row_name
@@ -526,17 +526,17 @@ void
 InstanceLoader::HuGu()
       {
 	// get number of quadratic non-zeros in objective
-	Count num_qnzs = ::highs::bilevel::util::hgs_num_qnzs(mps_model_);
+	Count num_qnzs = ::beers::util::hgs_num_qnzs(mps_model_);
 
 	// build vectors of appropriate size
 	IndexVector col_var_idxs(num_qnzs);
 	IndexVector row_var_idxs(num_qnzs);
 
 	// fill vectors, i.e., get coeffs
-	RealVector coeffs = ::highs::bilevel::util::hgs_qobj_coeffs(mps_model_, num_qnzs, col_var_idxs, row_var_idxs);
+	RealVector coeffs = ::beers::util::hgs_qobj_coeffs(mps_model_, num_qnzs, col_var_idxs, row_var_idxs);
 
 	// get optimization sense
-	int model_sense = ::highs::bilevel::util::hgs_model_sense(mps_model_);
+	int model_sense = ::beers::util::hgs_model_sense(mps_model_);
 
 	// convert original variable indices to ordered variable indices
 	Count col_pos = 0;
@@ -559,14 +559,14 @@ InstanceLoader::HuGu()
 void
 InstanceLoader::cu_du()
       {
-	IntValue ul_obj_sense = ::highs::bilevel::util::hgs_model_sense(mps_model_);
-	RealVector coeffs = ::highs::bilevel::util::hgs_obj_coeffs(mps_model_, num_vars_);
+	IntValue ul_obj_sense = ::beers::util::hgs_model_sense(mps_model_);
+	RealVector coeffs = ::beers::util::hgs_obj_coeffs(mps_model_, num_vars_);
 	// The objective CONSTANT gets the same sense treatment as the
 	// coefficients below.  It was previously never read, so any instance
 	// whose .mps puts an RHS entry on the objective row had its optimum
 	// reported off by exactly this amount.
 	ul_obj_const_ = ul_obj_sense
-	  * ::highs::bilevel::util::hgs_obj_offset(mps_model_);
+	  * ::beers::util::hgs_obj_offset(mps_model_);
 	for (Index orig_var_idx = 0; orig_var_idx < num_vars_; ++orig_var_idx)
 	  {
 	    Index ordered_var_idx = orig_var_idx_to_ordered_var_idx_[orig_var_idx];
@@ -658,4 +658,4 @@ InstanceLoader::quadratic_expression_to_matrices(SparseMatrix& x_mat,
       }
 
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers

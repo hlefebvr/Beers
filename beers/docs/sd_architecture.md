@@ -1,7 +1,7 @@
 # SD root machinery: architecture and why it is what it is
 
 The design distilled to its load-bearing, measured facts.  Code:
-`highs/mip/HighsSdRootAggregate.cpp/.h` (derivation + delivery), the
+`beers/mip/HighsSdRootAggregate.cpp/.h` (derivation + delivery), the
 `finalizeRootModel()` phase, which `HighsMipSolver::run` invokes right
 after it prints the presolve wall-clock line (moved out of the tail of
 `HighsMipSolverData::runMipPresolve` on 2026-09-20 so the log reads

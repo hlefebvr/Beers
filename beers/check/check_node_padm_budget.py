@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Node PADM stops on its WORK budget under HBS_DETERMINISTIC.
+"""Node PADM stops on its WORK budget under BEERS_DETERMINISTIC.
 
 Mode `budget`: the work budget binds inside an LP block solve, not only
 between solves: at 1x the remaining budget once the search holds an
 incumbent, and only as a safety clamp at kNodePadmSafetyClampFactor (5) x
-before that.  A tiny policy rate (HBS_TICKS_PER_SEC) makes every node-PADM
+before that.  A tiny policy rate (BEERS_TICKS_PER_SEC) makes every node-PADM
 budget far smaller than the first block solve on neos-1337307_0_100:
 unclamped, that solve overshoots it 17-40x; the clamp stops it within one
 simplex iteration or refactorization of the cap.
@@ -18,7 +18,7 @@ busy, must agree on every node-PADM run's work (budget digits excepted:
 the node pools are sized from -t minus the wall preparation time,
 docs/determinism.md) and on the final tree.
 
-Mode `measure`: every PADM LP block solve (root and node, HBS_PADM_SUBSOLVE_TRACE)
+Mode `measure`: every PADM LP block solve (root and node, BEERS_PADM_SUBSOLVE_TRACE)
 is charged ONE measure, update + build/64 + 0.25 x scan entries (PRICE,
 CHUZC and CHUZR work, HEkk::cumulativeScanWork) + 26 x presolve units +
 0.73 x postsolve units, by the clamp callback and
@@ -38,7 +38,7 @@ it finish, the scan term must stop it, within one iteration of the clamp.
 docs/measured_negatives.md.)
 
 Mode `root`: the serial root PADM (padm-root, padm-alt) tick-clamps every
-LP block solve at 1x the remaining budget under HBS_DETERMINISTIC, and a
+LP block solve at 1x the remaining budget under BEERS_DETERMINISTIC, and a
 stalled run stops at the penalty stall (until 2026-11-16 it jumped to
 the maximum penalty; the stop now also covers runs holding a point, which
 this instance's root runs do not).  On neos-1337307_0_100 seed 1 (Linux
@@ -56,7 +56,7 @@ overshoot of that solve's clamp, and by at most that solve's own step (not
 the largest step of any solve).
 (docs/heuristics.md, "PADM penalty stall")
 
-Mode `wall`: wall mode (HBS_DETERMINISTIC=0) node PADM with and without an
+Mode `wall`: wall mode (BEERS_DETERMINISTIC=0) node PADM with and without an
 incumbent: no tick clamp, the same charged measure, and every block solve's
 wall limit is relative to its own start on the persistent model (Highs
 reads time_limit against its cumulative run clock): no solve stops on its
@@ -84,7 +84,7 @@ solver = instance = None
 # lambda overlay off, and node PADM at every published node from the start
 # (no warm-up), so it runs before the tree's first feasible leaf (Linux CI
 # found an incumbent first at the default cadence).
-NO_INC_ENV = {'HBS_TEST_PADM_NODE_FREQ': '1', 'HBS_NODE_HEUR_START': '0'}
+NO_INC_ENV = {'BEERS_TEST_PADM_NODE_FREQ': '1', 'BEERS_NODE_HEUR_START': '0'}
 NO_INC_ARGS = ['--no-builtin-root-heur', '-o', 'bilevel_dual_cleanup=off',
                '--highs-option', 'mip_heuristic_effort=0',
                '--highs-option', 'mip_heuristic_run_feasibility_jump=false']
@@ -99,7 +99,7 @@ RUN_RE = re.compile(r'^\[padm-node-dbg\] run=(\d+) incumbent=(\d) clamp=(\S+)x '
 
 
 def solve(extra_env, extra_args, nodes, time_limit=120, inst=None, need_runs=True):
-    env = dict(os.environ, HBS_DETERMINISTIC='1', HBS_PADM_DEBUG='1')
+    env = dict(os.environ, BEERS_DETERMINISTIC='1', BEERS_PADM_DEBUG='1')
     env.update(extra_env)
     run = subprocess.run([solver, '-i', str(inst or instance), '-r', 'lp-lp',
                           '-t', str(time_limit), '-j', '1',
@@ -108,7 +108,7 @@ def solve(extra_env, extra_args, nodes, time_limit=120, inst=None, need_runs=Tru
                          stderr=subprocess.STDOUT, timeout=600)
     # 0 optimal, 3 time limit, 4 other limit (the node limit).
     assert run.returncode in (0, 3, 4), run.stdout
-    if env['HBS_DETERMINISTIC'] == '1':
+    if env['BEERS_DETERMINISTIC'] == '1':
         assert 'backend work budgets, serial scheduling' in run.stdout, run.stdout
     runs = [dict(run=int(n), inc=inc == '1', factor=float(c), hits=int(h),
                  budget=float(b), used=float(u), iters=int(it), limit=lim)
@@ -200,8 +200,8 @@ def check_measure(subs, label, per_solve_iterations=False):
 
 # Node PADM at every published node from the start, so that 300 nodes see
 # enough node runs (the default cadence first fires after ~400 nodes here).
-EVERY_NODE_ENV = {'HBS_TEST_PADM_NODE_FREQ': '1', 'HBS_NODE_HEUR_START': '0',
-                  'HBS_PADM_SUBSOLVE_TRACE': '1'}
+EVERY_NODE_ENV = {'BEERS_TEST_PADM_NODE_FREQ': '1', 'BEERS_NODE_HEUR_START': '0',
+                  'BEERS_PADM_SUBSOLVE_TRACE': '1'}
 
 
 def measure_mode():
@@ -223,7 +223,7 @@ def factor(s):
 def scan_mode():
     wide = instance.parent / 'mod010-0.500000'
     rate = 1e8
-    trace = dict(EVERY_NODE_ENV, HBS_TICKS_PER_SEC=str(int(rate)))
+    trace = dict(EVERY_NODE_ENV, BEERS_TICKS_PER_SEC=str(int(rate)))
     _, log = solve(trace, [], 300, 60, inst=wide)
     subs = subsolves(log)
     check_measure(subs, 'scan')
@@ -240,7 +240,7 @@ def scan_mode():
     # its full work.  Everything before that solve is rate-independent.
     target = r2['work'] + 0.5 * (factor(r1) + r1['work'])
     ctl_rate = rate * target / probe
-    _, log = solve(dict(trace, HBS_TICKS_PER_SEC=str(int(ctl_rate))), [], 1, 60,
+    _, log = solve(dict(trace, BEERS_TICKS_PER_SEC=str(int(ctl_rate))), [], 1, 60,
                    inst=wide, need_runs=False)
     ctl = subsolves(log)
     check_measure(ctl, 'scan control')
@@ -260,7 +260,7 @@ def scan_mode():
 
 
 def wall_mode():
-    env = {'HBS_DETERMINISTIC': '0', 'HBS_PADM_SUBSOLVE_TRACE': '1'}
+    env = {'BEERS_DETERMINISTIC': '0', 'BEERS_PADM_SUBSOLVE_TRACE': '1'}
     for label, extra_env, args in (('incumbent', {}, []),
                                    ('no incumbent', NO_INC_ENV, NO_INC_ARGS)):
         runs, log = solve(dict(env, **extra_env), args, 200, 60)
@@ -326,7 +326,7 @@ def root_overshoot_ok(r, subs):
 
 
 def root_mode():
-    trace = {'HBS_PADM_SUBSOLVE_TRACE': '1'}
+    trace = {'BEERS_PADM_SUBSOLVE_TRACE': '1'}
     runs, log = root_runs(trace)
     stalled = [r for r in runs if r['exit'] == 'Max penalty param reached']
     assert stalled, ('no stalled root PADM run on seed 1', runs)
@@ -341,16 +341,16 @@ def root_mode():
     print('root PADM within budget, stall stops early:', runs)
     # the progress probe (0.4 x the budget) would stop the first
     # alternation before the budget does: disarm it
-    clamped, _ = root_runs(dict(trace, HBS_TICKS_PER_SEC='1000000',
-                                HBS_PADM_PROBE='0'))
+    clamped, _ = root_runs(dict(trace, BEERS_TICKS_PER_SEC='1000000',
+                                BEERS_PADM_PROBE='0'))
     assert any(r['limit'] == 'ticks' for r in clamped), ('clamp never bound', clamped)
     print('root PADM clamp at a tiny budget:', clamped)
 
 
 def budget_mode():
     # With an incumbent (the default root heuristics find one): 1x the budget.
-    trace = {'HBS_PADM_SUBSOLVE_TRACE': '1'}
-    with_inc, log = solve(dict(trace, HBS_TICKS_PER_SEC='1000000'), [], 200)
+    trace = {'BEERS_PADM_SUBSOLVE_TRACE': '1'}
+    with_inc, log = solve(dict(trace, BEERS_TICKS_PER_SEC='1000000'), [], 200)
     subs = subsolves(log)
     check_measure(subs, 'budget, incumbent')
     # a block's LP presolve is booked whole past the clamp up to its next
@@ -361,7 +361,7 @@ def budget_mode():
         assert r['used'] <= SLACK * r['budget'] + pre, ('incumbent run over budget', r, pre)
         assert r['factor'] == 1.0, with_inc
     # Without one: only the 5x safety clamp.
-    no_inc, log = solve(dict(NO_INC_ENV, HBS_TICKS_PER_SEC='1000000', **trace),
+    no_inc, log = solve(dict(NO_INC_ENV, BEERS_TICKS_PER_SEC='1000000', **trace),
                         NO_INC_ARGS, 200)
     subs = subsolves(log)
     check_measure(subs, 'budget, no incumbent')
@@ -434,7 +434,7 @@ def load_mode():
     # (clamp_hits=1, limit=ticks; before: limit=wall and a load-dependent
     # run count).  On Linux x86-64 (CI) these 100 nodes give only cheap
     # runs that end on their own, so there the case is a plain
-    # reproducibility check; hbs_node_padm_work_budget covers the clamp.
+    # reproducibility check; beers_node_padm_work_budget covers the clamp.
     assert all(r['limit'] != 'wall' for r in idle_runs + busy_runs), \
         ('wall stop', idle_runs, busy_runs)
     print('node PADM load-independent:', fingerprint(idle_runs), tree(idle_log))

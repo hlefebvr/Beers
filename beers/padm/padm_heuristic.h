@@ -21,22 +21,22 @@
 #include <limits>
 #include <cstdlib>
 
-#include <bilevel/core/det_effort.hpp>
-#include <bilevel/core/time_traits.hpp>
-#include <bilevel/data/env_flag.hpp>
-#include <bilevel/data/mip_solver_exit_codes.hpp>
-#include <bilevel/data/pbc.hpp>
-#include <bilevel/data/default_exception.hpp>
-#include <bilevel/padm/padm_reformulation.h>
-#include <bilevel/padm/options.hpp>
-#include <bilevel/padm/default_terminator.hpp>
-#include <bilevel/padm/status_codes.hpp>
+#include <beers/core/det_effort.hpp>
+#include <beers/core/time_traits.hpp>
+#include <beers/data/env_flag.hpp>
+#include <beers/data/mip_solver_exit_codes.hpp>
+#include <beers/data/pbc.hpp>
+#include <beers/data/default_exception.hpp>
+#include <beers/padm/padm_reformulation.h>
+#include <beers/padm/options.hpp>
+#include <beers/padm/default_terminator.hpp>
+#include <beers/padm/status_codes.hpp>
 
 // ----------------------------------------------------------------------------
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
   namespace padm_heuristic
   {
@@ -64,12 +64,12 @@ namespace highs::bilevel
       using Count          = typename Problem::Count;
       using SolverOptions = typename Problem::SolverOptions;
 
-      using Options = highs::bilevel::padm_heuristic::Options;
+      using Options = beers::padm_heuristic::Options;
 
       using RealVector  = typename Problem::RealVector;
       using IndexVector = typename Problem::IndexVector;
 
-      using TimeTraits   = highs::bilevel::TimeTraits;
+      using TimeTraits   = beers::TimeTraits;
       using TimePoint    = typename TimeTraits::TimePoint;
       using TimeDuration = typename TimeTraits::TimeDuration;
       //@}
@@ -554,7 +554,7 @@ namespace highs::bilevel
 
   } // namespace padm_heuristic
 
-} // namespace highs::bilevel
+} // namespace beers
 
 #endif // PADM_HEURISTIC_HEURISTIC_CCT
 

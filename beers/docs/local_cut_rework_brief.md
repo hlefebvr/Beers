@@ -36,9 +36,9 @@ Establish the current behaviour yourself rather than trusting this list.
 ## Constraints
 
 * **Soundness.** A locally derived cut must never be applied outside its
-  validity region.  `HIGHS_COMPL_CUT_CHECK_SOL=<file>` makes the separator
+  validity region.  `BEERS_COMPL_CUT_CHECK_SOL=<file>` makes the separator
   evaluate every generated cut against a reference point and report
-  violations; `HBS_WRITE_SOL=<file>` dumps a KKT-space solution to use as one.
+  violations; `BEERS_WRITE_SOL=<file>` dumps a KKT-space solution to use as one.
 * **Determinism.** No wall-clock quantity may enter any decision.
 * **No objective changes.** Check every objective against the baseline run;
   treat any difference as a stop-and-report, not a rounding detail.
@@ -52,7 +52,7 @@ working tree carries another session's uncommitted changes:
 
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBILEVEL=ON
-cd build && gmake -j8 highs-bilevel-bin
+cd build && gmake -j8 beers
 ctest
 ```
 
@@ -61,7 +61,7 @@ executable does **not** pin it — `DT_RUNPATH` still points at the build tree.
 Use a wrapper exporting `LD_LIBRARY_PATH` and verify:
 
 ```
-LD_LIBRARY_PATH=$PIN ldd $PIN/highs-bilevel | grep highs   # must show $PIN
+LD_LIBRARY_PATH=$PIN ldd $PIN/beers | grep highs   # must show $PIN
 ```
 
 Benchmarks (`~/repositories/bilevel-benchmarks`):

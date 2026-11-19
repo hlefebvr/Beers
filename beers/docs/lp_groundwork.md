@@ -96,11 +96,11 @@ surfaces here, in rough order of risk:
 | MPS reader (§5) | Low | Parsing only; no numerical path |
 | Work counters (§1) | None for the LP | Counted only; the MIP's deterministic budgets read them |
 
-The LP agreement tests `hbs_untuned_lp_agreement_{run,optimizelp}` compare the in-tree LP
+The LP agreement tests `beers_untuned_lp_agreement_{run,optimizelp}` compare the in-tree LP
 solver with pristine 1.15.1 on a sequence of LP solves (CI configures with
-`HBS_PRISTINE_LP_REFERENCE=ON`). No automated check compares the fork's MIP solver with
+`BEERS_PRISTINE_LP_REFERENCE=ON`). No automated check compares the fork's MIP solver with
 upstream HiGHS on a non-bilevel MIP benchmark — see "Before this is published" in
-[`../../../UPSTREAM_DIFF.md`](../../../UPSTREAM_DIFF.md), item 7.
+[`../../UPSTREAM_DIFF.md`](../../UPSTREAM_DIFF.md), item 7.
 
 ## Related
 

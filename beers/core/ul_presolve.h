@@ -3,7 +3,7 @@
 /// @brief  Upper-level (leader) presolve for the KKT reformulation.
 ///
 ///         Model-level presolve of the leader block BEFORE the KKT
-///         reformulation, symmetric to ll_presolve (highs/bilevel/core/
+///         reformulation, symmetric to ll_presolve (beers/core/
 ///         ll_presolve.hpp) but on the leader side. Reductions are applied by
 ///         bound PINNING in data_.primal_vars only -- InstanceData is never
 ///         shrunk structurally, so every downstream index formula stays valid
@@ -21,8 +21,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_UL_PRESOLVE_H
-#define HIGHS_BILEVEL_UL_PRESOLVE_H 1
+#ifndef BEERS_UL_PRESOLVE_H
+#define BEERS_UL_PRESOLVE_H 1
 
 #include <chrono>
 #include <cmath>
@@ -35,12 +35,12 @@
 #include <string>
 #include <vector>
 
-#include <bilevel/core/feature_controls.h>
-#include <bilevel/data/env_flag.hpp>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.h>
+#include <beers/core/feature_controls.h>
+#include <beers/data/env_flag.hpp>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/instance_data.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -51,7 +51,7 @@ namespace highs::bilevel
       using Real         = double;
       using Index        = int;
       using Count        = int;
-      using InstanceData = highs::bilevel::util::InstanceData;
+      using InstanceData = beers::util::InstanceData;
 
       struct UL_Presolve_Stats
       {
@@ -97,6 +97,6 @@ namespace highs::bilevel
     };
 
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers
 
-#endif // HIGHS_BILEVEL_UL_PRESOLVE_H
+#endif // BEERS_UL_PRESOLVE_H

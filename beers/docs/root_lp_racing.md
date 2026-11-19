@@ -120,7 +120,7 @@ prints between the title and the row:
 [root-race] winner hipo installed: warm re-solve Optimal, 0 iterations; race total 45.07s
 ```
 
-The same live row (`util::LiveRow`, `bilevel/data/log_layout.hpp`) covers
+The same live row (`util::LiveRow`, `beers/data/log_layout.hpp`) covers
 the other long silent stretches of the Root block, each with the row's own
 label; one row draws at a time, a nested one stays silent:
 

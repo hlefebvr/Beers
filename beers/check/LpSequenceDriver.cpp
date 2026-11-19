@@ -3,11 +3,11 @@
 // of the basis statuses and of the primal and dual values (bitwise).
 //
 // The same source is compiled against the fork's in-tree HiGHS (target
-// hbs-lp-sequence-driver) and against pristine HiGHS 1.15.1 in the
-// reference sub-build (hbs_pristine_sequence_driver,
-// cmake/pristine-lp-reference.cmake).  The two outputs must be identical:
+// beers-lp-sequence-driver) and against pristine HiGHS 1.15.1 in the
+// reference sub-build (beers_pristine_sequence_driver,
+// beers/cmake/pristine-lp-reference.cmake).  The two outputs must be identical:
 // that is the check that the in-tree LP side is 1.15.1 plus counters, fixes
-// and bilevel code (check/bilevel/check_untuned_agreement.py).
+// and bilevel code (beers/check/check_untuned_agreement.py).
 //
 // Usage: driver run|optimizelp <model.mps>...
 // Available under the MIT License.

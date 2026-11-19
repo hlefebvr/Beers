@@ -24,8 +24,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_HEURISTIC_MANAGER_H
-#define HIGHS_BILEVEL_HEURISTIC_MANAGER_H 1
+#ifndef BEERS_HEURISTIC_MANAGER_H
+#define BEERS_HEURISTIC_MANAGER_H 1
 
 #include <algorithm>
 #include <chrono>
@@ -41,19 +41,19 @@
 #include <vector>
 
 #include "Highs.h"
-#include "lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpSolverInterface.h"
 
-#include <bilevel/core/bilevel_greedy.h>
-#include <bilevel/core/bilevel_heuristic.h>
-#include <bilevel/core/bilevel_rounding.h>
-#include <bilevel/core/dual_vertex_search.h>
-#include <bilevel/core/det_effort.hpp>
-#include <bilevel/data/env_flag.hpp>
-#include <bilevel/data/instance_data.h>
-#include <bilevel/padm/padm_heuristic.h>
-#include <bilevel/padm/padm_reformulation.h>
+#include <beers/core/bilevel_greedy.h>
+#include <beers/core/bilevel_heuristic.h>
+#include <beers/core/bilevel_rounding.h>
+#include <beers/core/dual_vertex_search.h>
+#include <beers/core/det_effort.hpp>
+#include <beers/data/env_flag.hpp>
+#include <beers/data/instance_data.h>
+#include <beers/padm/padm_heuristic.h>
+#include <beers/padm/padm_reformulation.h>
 
-namespace highs::bilevel::core
+namespace beers::core
 {
   struct HeuristicManager
   {
@@ -62,9 +62,9 @@ namespace highs::bilevel::core
     using Count       = int;
     using RealVector  = std::vector<Real>;
     using InstanceData =
-      highs::bilevel::util::InstanceData;
+      beers::util::InstanceData;
     using PadmProblem =
-      highs::bilevel::padm_heuristic::PadmReformulation;
+      beers::padm_heuristic::PadmReformulation;
     using GreedyHeuristic = greedy::BilevelGreedy;
 
       // ---------------------------------------------------------------------
@@ -87,7 +87,7 @@ namespace highs::bilevel::core
         Real  time_limit      = Real(0);  //< seconds; 0 => 10% of the B&B time limit
         Count max_iteration   = Count(200);
         Real  bnb_time_limit  = Real(3600);
-        //< -t as given, in every mode.  In wall mode (HBS_DETERMINISTIC=0)
+        //< -t as given, in every mode.  In wall mode (BEERS_DETERMINISTIC=0)
         //< bnb_time_limit is re-based to -t minus the WALL preparation time
         //< (set_budget_after_preparation), so a budget sized from it varies
         //< with machine load; in deterministic mode the two are equal.
@@ -165,7 +165,7 @@ namespace highs::bilevel::core
       // attains it is optimal, so the remaining root heuristics are skipped.
       Real root_dual_bound_ = Real(1e300);
 
-      // ---- Root-heuristic budget (HBS_HEUR_POOL_FRAC) ---------------------
+      // ---- Root-heuristic budget (BEERS_HEUR_POOL_FRAC) ---------------------
       // ONE pool for the whole root-heuristic phase, drawn down in run order,
       // sized from the work the solve has ALREADY done rather than from a
       // fraction of the user's time limit.
@@ -180,7 +180,7 @@ namespace highs::bilevel::core
       // heur_clock() at the root callback measures presolve + root LP +
       // separation -- the only instance-intrinsic cost available at that
       // moment, in the same units the heuristics will spend, and (under the
-      // default HBS_DETERMINISTIC) denominated in synthetic ticks rather than
+      // default BEERS_DETERMINISTIC) denominated in synthetic ticks rather than
       // wall clock.  So the pool is deterministic and scales with instance
       // hardness by construction.
       // 2026-09-15 REDESIGN.  The pool is now a SOFT budget for the whole
@@ -197,7 +197,7 @@ namespace highs::bilevel::core
       //     heuristic spend is over the budget, the chain stops.  With NO
       //     point we keep going: a point is worth more than the budget.
       //
-      // SIZING (HBS_HEUR_POOL_FRAC, default 0.05 -> 15 s at -t 300), and the
+      // SIZING (BEERS_HEUR_POOL_FRAC, default 0.05 -> 15 s at -t 300), and the
       // value was MEASURED, not assumed.  The old formula's two tails pull
       // in opposite directions and only one of them is visible from the
       // instances that motivated this:
@@ -233,7 +233,7 @@ namespace highs::bilevel::core
       //
       // Second, and this is the part a later reader would otherwise get
       // wrong: rounding is NOT in the budget at the shipped default.
-      // HBS_HEUR_ROUND_BUDGETED ships OFF, because round-cand is an
+      // BEERS_HEUR_ROUND_BUDGETED ships OFF, because round-cand is an
       // IMPROVER and a blanket stop suppresses it.  So this raise does not
       // yet buy the
       // slack it was asked for; it makes the room ahead of the rule, and
@@ -242,7 +242,7 @@ namespace highs::bilevel::core
       //
       // 15 s at -t 300, with the cheap end of the set still bounded below
       // by the same 2 s floor.
-      // HBS_HEUR_POOL_FRAC=0 restores the old root-work formula.
+      // BEERS_HEUR_POOL_FRAC=0 restores the old root-work formula.
       // Wall-clock anchor for wall_left(); see note_callback_entry.
       // Hard wall allowance after preparation; distinct from nominal work caps.
       Real wall_budget_ = Real(-1);
@@ -289,21 +289,21 @@ namespace highs::bilevel::core
       // node_heur_dry_max_ CONSECUTIVE Dive callbacks in which at least one
       // node heuristic actually ran but NONE improved the incumbent, latch
       // them all off for the rest of the solve.  Conservative: never fires
-      // before a run has had its chance.  HBS_NODE_HEUR_DRY_MAX=0 opts out.
+      // before a run has had its chance.  BEERS_NODE_HEUR_DRY_MAX=0 opts out.
       // (motivating measurement: docs/heuristics.md)
       bool  node_heur_off_ = false;             // latched off for the solve
       Count node_heur_dry_streak_ = Count(0);   // consecutive dry Dive passes
       bool  node_heur_ran_this_call_ = false;   // any heuristic ran this call
       bool  node_heur_improved_this_call_ = false;  // any injected this call
       Count node_heur_dry_max_ = Count(std::max(
-          0, ::highs::bilevel::util::hbs_env_int("HBS_NODE_HEUR_DRY_MAX", 8)));
+          0, ::beers::util::beers_env_int("BEERS_NODE_HEUR_DRY_MAX", 8)));
       // COMBINED wall-budget cap across all three node heuristics: a single
       // shared pool (fraction of the B&B time limit) as the hard bound on
       // node-heuristic overhead; the per-heuristic 5% pools remain as a
       // secondary guard.  0.05 recovered 1 of 5 seeds, so it stays at 2 %.
       // (sizing rationale: docs/heuristics.md)
       static constexpr Real kNodeHeurPoolFrac = Real(0.02);
-      // --- Deterministic effort accounting (HBS_DETERMINISTIC=1) ---------
+      // --- Deterministic effort accounting (BEERS_DETERMINISTIC=1) ---------
       // In deterministic mode the wall-clock heuristic budgets are driven by
       // cumulative simplex WORK instead (synthetic_ticks, converted to
       // second-equivalents so every existing constant keeps its meaning).
@@ -313,7 +313,7 @@ namespace highs::bilevel::core
       static Real heur_clock(const HighsCallbackOutput* d);
       // Effort left in the whole B&B budget, in the same seconds every
       // heuristic cap is written in.  ALWAYS via heur_clock, never via
-      // d->running_time: under HBS_DETERMINISTIC (default on) the caps are
+      // d->running_time: under BEERS_DETERMINISTIC (default on) the caps are
       // tick-denominated, and a wall read here lets machine speed decide
       // whether a heuristic fires and thus reshapes the tree.  That is not
       // hypothetical -- backlog 3.3 is a wall-clock quantity clamping a tick
@@ -462,7 +462,7 @@ namespace highs::bilevel::core
 
       // ---- user-defined heuristics (bilevel_heuristic.h) -----------------
       //
-      // Registered through HiGHSBilevelSolver::add_heuristic before solve();
+      // Registered through Solver::add_heuristic before solve();
       // run by KktHeuristics at the call points each schedule names.  EMPTY
       // unless the caller registered one, and every code path that reads it
       // is guarded on that, so a solve without registrations is
@@ -520,12 +520,12 @@ namespace highs::bilevel::core
       // Any enabled entry whose schedule has this call-point bit.
       bool has_user(unsigned call_point_bits) const;
       // Node publication cadence the user heuristics asked for: 0 when the
-      // built-in node engines set HIGHS_USERSOL_NODE_FREQ (then node_freq
+      // built-in node engines set BEERS_USERSOL_NODE_FREQ (then node_freq
       // counts kNode dispatches), else the min node_freq over the enabled
       // kNode entries (then node_freq counts evaluated open nodes, in steps
       // of this cadence).  Set by setup_root_heuristics.
       long long user_node_pub_freq_ = 0;
-      // The HIGHS_USERSOL_NODE_FREQ value the user-owned cadence replaced,
+      // The BEERS_USERSOL_NODE_FREQ value the user-owned cadence replaced,
       // restored after the solve (restore_user_node_env).
       bool user_env_set_ = false;
       bool user_env_had_prev_ = false;
@@ -545,6 +545,6 @@ namespace highs::bilevel::core
       Count padm_node_nonimp_ = Count(0);   // consecutive non-improving runs
   };
 
-}  // namespace highs::bilevel::core
+}  // namespace beers::core
 
-#endif  // HIGHS_BILEVEL_HEURISTIC_MANAGER_H
+#endif  // BEERS_HEURISTIC_MANAGER_H

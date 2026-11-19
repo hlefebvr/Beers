@@ -4,8 +4,8 @@
 #include <stdexcept>
 
 #include "Highs.h"
-#include "bilevel/core/heuristic_manager.h"
-using highs::bilevel::core::HeuristicManager;
+#include "beers/core/heuristic_manager.h"
+using beers::core::HeuristicManager;
 int main() {
   try {
     HeuristicManager a, b;

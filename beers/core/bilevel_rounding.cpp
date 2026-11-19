@@ -8,11 +8,11 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/core/bilevel_rounding.h>
+#include <beers/core/bilevel_rounding.h>
 
-#include <bilevel/data/aux_lp.h>
+#include <beers/data/aux_lp.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -24,7 +24,7 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
         {
           // One wall deadline for the whole FIRE, counted from t0, so it also covers a lazy
           // build_polish() (the first fire pays the model copy): the -t wall
-          // the caller has left.  Under HBS_DETERMINISTIC that is the only
+          // the caller has left.  Under BEERS_DETERMINISTIC that is the only
           // wall stop -- no relative kHeurWallFactor x cap net, as for DVS
           // and the other auxiliary LPs (determinism.md, "Current
           // contract") -- and each solve stops on work at the fire's
@@ -149,11 +149,11 @@ BilevelRounding::build_polish()
           // thread, keep it off the shared work-stealing pool.  A failed load
           // was ignored before (the restore originals below then read past
           // an empty model); now it leaves no polish LP, and run() fails.
-          polish_ = ::highs::bilevel::util::make_aux_lp(::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true,
+          polish_ = ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(1, /*presolve_off=*/true,
                                                     /*output=*/debug_));
           polish_secs_ = 0.0;
           if (polish_ &&
-              ::highs::bilevel::util::aux_lp_load(*polish_, std::move(lp))
+              ::beers::util::aux_lp_load(*polish_, std::move(lp))
                 != LpReturn::kOk)
             polish_.reset();
           if (!polish_)
@@ -161,7 +161,7 @@ BilevelRounding::build_polish()
               // Latched: the old code kept its (empty) polish model and
               // never rebuilt it, so neither do later fires.
               polish_failed_ = true;
-              if (debug_ || ::highs::bilevel::util::hbs_verbose())
+              if (debug_ || ::beers::util::beers_verbose())
                 std::cerr << "[round] polish LP not built\n";
               return;
             }
@@ -247,9 +247,9 @@ BilevelRounding::decode(const std::vector<Real>& point, bool apply)
                       // fix certifying a point that violates the
                       // overwritten pair.
                       if (up)
-                        ::highs::bilevel::util::aux_lp_set_lb(*polish_, fix, bv);
+                        ::beers::util::aux_lp_set_lb(*polish_, fix, bv);
                       else
-                        ::highs::bilevel::util::aux_lp_set_ub(*polish_, fix, bv);
+                        ::beers::util::aux_lp_set_ub(*polish_, fix, bv);
                     }
                   else
                     {
@@ -386,7 +386,7 @@ BilevelRounding::polish_solve(Real effort_left, Real wall_left)
                       << " iters = " << result.simplex_iterations
                       << " work = " << result.work
                       << " wall_limit = " << request.time_limit << "\n";
-          if (::highs::bilevel::util::aux_lp_exit_code(*polish_, result, "round polish")
+          if (::beers::util::aux_lp_exit_code(*polish_, result, "round polish")
               != MIPSolverExitCode::OPTIMAL)
             return false;
           best_full_ = polish_->colValues();
@@ -398,10 +398,10 @@ bool
 BilevelRounding::debug_env()
         {
           static const bool v =
-            ::highs::bilevel::util::hbs_env_on("HBS_ROUND_DEBUG", false);
+            ::beers::util::beers_env_on("BEERS_ROUND_DEBUG", false);
           return v;
         }
 
     } // namespace rounding
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers

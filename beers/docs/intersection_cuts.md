@@ -204,7 +204,7 @@ needed. The rules:
   bound and fall under the must-not-affect rule.
 - If either adjusted margin $\tilde v_s, \tilde v_\lambda$ is nonpositive,
   the shifted apex has left $\operatorname{int} Q$ and this basis yields no
-  global cut (`margin-dead` in `HIGHS_COMPL_GLOBAL_STATS`).
+  global cut (`margin-dead` in `BEERS_COMPL_GLOBAL_STATS`).
 - The $\alpha$ tilt is re-anchored on globally valid bounds relative to the
   shifted margins; the $\beta$ tilt is skipped for the global variant.
 
@@ -215,7 +215,7 @@ it at any later node. The local cut is still added to the node LP as before
 (it is deeper at the current vertex). Note the pool cuts are
 *optimality-valid*: they inherit the incumbent-driven tightenings already in
 the global domain (redcost fixing, depth-0 promotions), the same validity
-class as dual proofs — the `HIGHS_COMPL_CUT_CHECK_SOL` harness therefore
+class as dual proofs — the `BEERS_COMPL_CUT_CHECK_SOL` harness therefore
 reports a reference optimum already excluded by the global domain as
 `excluded-by-domain` rather than `VIOLATED`.
 
@@ -426,7 +426,7 @@ is **0.5** (`HighsComplementarityCuts.cpp`), with a far-bound guard
 `kTiltFarBound`.  The s̄-side
 (α) tilt is best-of-two since 2026-07-31,
 not unconditionally on.  Both claims read "off by default" / "remains on"
-here until 2026-09. `HIGHS_COMPL_ANALYTICS=1` prints, once, how
+here until 2026-09. `BEERS_COMPL_ANALYTICS=1` prints, once, how
 many pair sides carry finite bounds and the λ-bound magnitudes.
 
 Program status (2026-07-03): the certificate row is implemented
@@ -475,8 +475,8 @@ stay HiGHS options.  (Until 2026-11-19 these were the HiGHS options
 `mip_complementarity_node_cuts`, whose HiGHS-side defaults -- root off,
 node on -- the driver overwrote.)
 
-Diagnostics: `HBS_WRITE_SOL=<file>` dumps the KKT-space solution;
-`HIGHS_COMPL_CUT_CHECK_SOL=<file>` makes the separator evaluate every
+Diagnostics: `BEERS_WRITE_SOL=<file>` dumps the KKT-space solution;
+`BEERS_COMPL_CUT_CHECK_SOL=<file>` makes the separator evaluate every
 generated cut at that reference point (presolve off) and report violations.
 
 #### Measured effect of root cuts (2026-09-06, 161 instances x 3 arms)

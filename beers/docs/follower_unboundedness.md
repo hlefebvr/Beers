@@ -3,7 +3,7 @@
 The check runs by default:
 
 ```sh
-highs-bilevel -i INSTANCE
+beers -i INSTANCE
 ```
 
 Disable it with `--no-check-follower-unboundedness`. The explicit
@@ -123,7 +123,7 @@ on some instances, so it can be disabled for comparisons or tuning.
 
 ## Regression checks
 
-`hbs_unit_follower_unboundedness` covers direction intervals, global index
+`beers_unit_follower_unboundedness` covers direction intervals, global index
 offsets, homogeneous inequality/equality rows, ignored upper rows and
 leader-dependent RHS, cheap bypasses, tiny costs, dropped coefficients,
 near-dependent equalities, arithmetic guards, expired budgets and large or
@@ -131,7 +131,7 @@ unlimited API time limits, including the solver API default, explicit opt-out
 and ordinary continuation after a bypass.
 Separate compiler-mode checks compile the actual routine with `-ffast-math`
 and `-ffinite-math-only` and require an inconclusive result without an LP.
-`hbs_follower_unboundedness_cli` checks both objective senses and relaxation
+`beers_follower_unboundedness_cli` checks both objective senses and relaxation
 modes, default-enabled behavior, explicit opt-out and last-wins flags,
 early reports, timeouts, option validation
 and thread overrides, including continuation after an auxiliary solve and

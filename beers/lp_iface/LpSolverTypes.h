@@ -9,7 +9,7 @@
  * @brief Value types of the solver-neutral LP interface.
  *
  * Design, conventions and the per-backend mappings:
- * highs/bilevel/docs/lp_solver_interface.md.
+ * beers/docs/lp_solver_interface.md.
  *
  * This header depends on the standard library only.
  *

@@ -8,11 +8,11 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/data/instance_data.h>
+#include <beers/data/instance_data.h>
 
-#include <bilevel/data/log_layout.hpp>
+#include <beers/data/log_layout.hpp>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -85,13 +85,13 @@ InstanceData::zero_sum_interdiction_certificate() const
       }
 
 // The per-level dimensions, as the rows of the Instance block (shape:
-// bilevel/data/log_layout.hpp).  The app prints these right after the parse,
+// beers/data/log_layout.hpp).  The app prints these right after the parse,
 // so a long KKT build cannot delay the load confirmation; the block title and
 // the source file are already on screen by then.
 void
 InstanceData::report_dimensions(bool ul_relaxed, bool ll_relaxed) const
       {
-        namespace lg = ::highs::bilevel::util;
+        namespace lg = ::beers::util;
         auto types = [](Dimension total, Dimension nint, Dimension nbin,
                         bool relaxed) {
           const Dimension i = relaxed ? Dimension(0) : nint;
@@ -127,7 +127,7 @@ InstanceData::report_structure(bool ul_relaxed, bool ll_relaxed,
         // this whole method is now -V material.
         (void)ul_relaxed;
         (void)ll_relaxed;
-        if (!hbs_verbose()) return;
+        if (!beers_verbose()) return;
 
         std::set<Index> leadvars, folvars, B_llvars, B_ulrows, C_ulvars, C_llrows;
         for (Count p = 0; p < A.num_nonzeros(); ++p) leadvars.insert(A.col(p));
@@ -178,4 +178,4 @@ InstanceData::report_structure(bool ul_relaxed, bool ll_relaxed,
       }
 
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers

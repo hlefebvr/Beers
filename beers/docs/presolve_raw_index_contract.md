@@ -2,7 +2,7 @@
 
 > HISTORICAL NOTE (2026-09): the `bilevel_.product` channel and everything
 > that consumed it (`remapProductTriples`, `propagateProductTriples`,
-> `HighsProductMcCormickCuts`, the `hbs_remap_live_product` mutation oracle)
+> `HighsProductMcCormickCuts`, the `beers_remap_live_product` mutation oracle)
 > was DELETED with the model-resident z machinery. The contract itself, and
 > the lessons below, still govern every surviving publisher.
 
@@ -173,7 +173,7 @@ worse incumbent, and the plain default solver proves optimality at exactly the
 mutated values (84.6206428248, 524.806826689). Always compare against a *proven*
 optimum, never against a timed-out incumbent.
 
-Contrast the capacity bound, where `HBS_SD_CAPBOUND_MUT=<scale>` *did* yield
+Contrast the capacity bound, where `BEERS_SD_CAPBOUND_MUT=<scale>` *did* yield
 wrong optima, but only once calibrated: at 0.9 the corpus still agreed (the
 deployed bound carries real slack), and it only bit at 0.7 and 0.5.
 
@@ -227,14 +227,14 @@ Commit `1dbcac2b3` closed the immediate exposure while the branch still existed:
 
 ## Where to look
 
-* `highs/bilevel/core/kkt_reformulation.h` — `run_mip()` (the branch is gone),
+* `beers/core/kkt_reformulation.h` — `run_mip()` (the branch is gone),
   `publish_capbound_links()`, `register_product_triples()`.
 * `highs/mip/HighsMipSolverData.cpp` — `remapCapBoundLinks()`,
   `remapProductTriples()`, `remapSdTemplate()`, `remapComplementarityPairs()`,
   `seedCutPool()`, and the `runMipPresolve()` call site.
 * `highs/presolve/HighsPostsolveStack.h` — `getOrigColsIndex()`,
   `origColTransformed()`, `buildAffinePrimalMap()`.
-* `highs/mip/HighsSdCapBoundCuts.cpp`, `highs/mip/HighsProductMcCormickCuts.cpp`,
+* `beers/mip/HighsSdCapBoundCuts.cpp`, `highs/mip/HighsProductMcCormickCuts.cpp`,
   `highs/mip/HighsDomain.cpp` — consumer-side guards.
 * `highs/lp_data/HighsLp.h` — `HighsBilevelAnnotations` and its index-space
   contract comment.

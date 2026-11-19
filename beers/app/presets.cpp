@@ -1,11 +1,11 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  The preset tables for `highs-bilevel --preset <name>` (presets.h).
+/// @brief  The preset tables for `beers --preset <name>` (presets.h).
 ///
 ///         Format: one {"option", "value"} entry per line.  The options are
 ///         documented in the feature-control table of
-///         highs/bilevel/docs/solver_options.md, whose `literature` column
-///         must match the literature preset (ctest hbs_presets_documented).
+///         beers/docs/solver_options.md, whose `literature` column
+///         must match the literature preset (ctest beers_presets_documented).
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -13,7 +13,7 @@
 #include "presets.h"
 
 
-namespace highs::bilevel::app
+namespace beers::app
 {
   const std::vector<Preset>&
   presets()
@@ -69,4 +69,4 @@ namespace highs::bilevel::app
       if (name == p.name) return &p;
     return nullptr;
   }
-} // namespace highs::bilevel::app
+} // namespace beers::app

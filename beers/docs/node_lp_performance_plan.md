@@ -48,7 +48,7 @@ therefore a controlled workload, not a promise of identical pivots or exact
 source timings. Anchor costs, restoration frequency, deviations, and failures
 belong in its report.
 
-The existing `HBS_NODE_PROFILE` counters are useful, but the low-level
+The existing `BEERS_NODE_PROFILE` counters are useful, but the low-level
 accumulators are process-wide. Subtracting all HEkk time from a tree-only
 total does not give a valid overhead estimate. New measurements must keep
 compatible solve scopes and distinguish setup, reconstruction/rebuild,

@@ -38,7 +38,7 @@ HighsLp model(bool pair) {
 }
 
 void propagateOnce(bool pair) {
-  using hbs_test::check;
+  using beers_test::check;
   HighsCallback callback(nullptr);
   HighsOptions options;
   options.output_flag = false;
@@ -76,5 +76,5 @@ void propagateOnce(bool pair) {
 int main() {
   propagateOnce(false);
   propagateOnce(true);
-  return hbs_test::failures ? 1 : 0;
+  return beers_test::failures ? 1 : 0;
 }

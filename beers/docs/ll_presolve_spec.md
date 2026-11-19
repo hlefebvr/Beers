@@ -61,7 +61,7 @@ checker, pair indexing) derives offsets from `data_` sizes and the
 all of them plus a re-expansion pass. Bound pinning delivers the same Δk
 (pairs not registered = branching dimensions removed) at ~zero risk.
 
-## 2. Component C1 — `LLPresolve` (new: `highs/bilevel/core/ll_presolve.h`)
+## 2. Component C1 — `LLPresolve` (new: `beers/core/ll_presolve.h`)
 
 Runs at the top of `KktReformulation::build_model()` on `data_` +
 `primal_vars`, before `hpr`. Env gate `bilevel_presolve_lower_level` (default **on**;
@@ -224,7 +224,7 @@ bound_releases, lambda_pinned, pairs_removed, fbbt_rounds, secs }`.
 `HPresolve.cpp`: upgrade `freshImpliedBounds` from one-level residuals over
 committed hard bounds to a bounded **scratch fixpoint FBBT** (local lb/ub
 arrays over all columns, members included, seeded from hard bounds; K
-rounds, default 2, env `HIGHS_COMPL_FBBT_ROUNDS`, 0 = old behaviour).
+rounds, default 2, env `BEERS_COMPL_FBBT_ROUNDS`, 0 = old behaviour).
 Nothing is committed to the model except what the *existing* pair rules
 already commit (λ fixings, side fixings, row pinning) — those rules simply
 read stronger certificates. This gives the in-solver presolve the
@@ -281,7 +281,7 @@ pass fires on 8 instances (159 bounds).  (presolve_ownership_brief.md)
    `--expect-obj`): `synth_dualfix`, `synth_deadrow`, new `synth_elastic`
    (elastic row whose λ pins positive → row must flip to equality and the
    optimum must be preserved).
-3. Full existing `hbs_` ctest suite green, gates on AND off.
+3. Full existing `beers_` ctest suite green, gates on AND off.
 4. Trigger checks (vendored instances): `general20-*` must report dead rows
    / releases / λ pins consistent with the sweep CSV; optimum identical to
    gate-off run on every vendored instance.
@@ -308,7 +308,7 @@ pass fires on 8 instances (159 bounds).  (presolve_ownership_brief.md)
 ## Component overview as run by the solver (from solver.h, class header)
 
 Before the KKT reformulation is built, a follower-only presolve (LLPresolve,
-highs/bilevel/core/ll_presolve.h) reduces the bilevel instance:
+beers/core/ll_presolve.h) reduces the bilevel instance:
 
 - C1.a duality fixing: a follower variable whose (maximize-convention)
   objective coefficient strictly prefers one bound while all of its '<='-form
@@ -453,7 +453,7 @@ the deductions COMMITTED are exactly the pre-existing ones.
 
 # Component C5 — vacuous-dual redundancy release (bilevel_presolve_compl_redundancy)
 
-Env gate `bilevel_presolve_compl_redundancy` (default **ON** -- `hbs_env_on(..., true)`
+Env gate `bilevel_presolve_compl_redundancy` (default **ON** -- `beers_env_on(..., true)`
 at `HPresolve.cpp`; set `0`/`off` to disable).  This was documented as an
 off-by-default experiment arm until 2026-09, which understated the risk
 surface of a soundness-critical release rule.  Implemented in

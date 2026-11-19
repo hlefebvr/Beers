@@ -13,8 +13,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_STRATEGY_CUTS_H
-#define HIGHS_BILEVEL_STRATEGY_CUTS_H 1
+#ifndef BEERS_STRATEGY_CUTS_H
+#define BEERS_STRATEGY_CUTS_H 1
 
 #include <algorithm>
 #include <chrono>
@@ -24,23 +24,23 @@
 #include <utility>
 #include <vector>
 
-#include <bilevel/data/mip_solver_exit_codes.hpp>
-#include <bilevel/data/sparse_vector.hpp>
-#include <bilevel/data/instance_data.h>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/core/gated_network_structure.h>
+#include <beers/data/mip_solver_exit_codes.hpp>
+#include <beers/data/sparse_vector.hpp>
+#include <beers/data/instance_data.h>
+#include <beers/data/highs_model_ops.h>
+#include <beers/core/gated_network_structure.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
     namespace strategy_cuts
     {
-      using InstanceData = highs::bilevel::util::InstanceData;
-      using Consensus = ::highs::bilevel::core::gated_network::Consensus;
-      using ::highs::bilevel::core::gated_network::detect;
-      using ::highs::bilevel::core::gated_network::reachability_bounds;
-      using ::highs::bilevel::core::gated_network::find_leader_budget_row;
+      using InstanceData = beers::util::InstanceData;
+      using Consensus = ::beers::core::gated_network::Consensus;
+      using ::beers::core::gated_network::detect;
+      using ::beers::core::gated_network::reachability_bounds;
+      using ::beers::core::gated_network::find_leader_budget_row;
 
       // -----------------------------------------------------------------
       // Exact separation: best disjoint region packing within the gate
@@ -103,6 +103,6 @@ namespace highs::bilevel
 
     } // namespace strategy_cuts
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers
 
-#endif // HIGHS_BILEVEL_STRATEGY_CUTS_H
+#endif // BEERS_STRATEGY_CUTS_H

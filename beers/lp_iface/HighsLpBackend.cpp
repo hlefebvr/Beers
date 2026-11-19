@@ -10,7 +10,7 @@
  * call sites use today (forwarding table: lp_solver_interface.md), plus the
  * neutral <-> HiGHS conversions and the status mapping.
  */
-#include "lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/HighsLpBackend.h"
 
 #include <algorithm>
 #include <cassert>
@@ -18,7 +18,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "mip/HighsAuxiliarySolve.h"
+#include "beers/mip/HighsAuxiliarySolve.h"
 #include "simplex/SimplexConst.h"
 
 // ---- Layout compatibility of the neutral types ------------------------------

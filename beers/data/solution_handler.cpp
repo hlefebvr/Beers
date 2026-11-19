@@ -7,9 +7,9 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/data/solution_handler.h>
+#include <beers/data/solution_handler.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -32,8 +32,8 @@ SolutionHandler::solution(RealVector& solution,
 	               "of solution " << solution_number << "\n";
 
 	// query solution from the Highs model
-	for (Index idx = 0; idx < ::highs::bilevel::util::hgs_num_vars(model); ++idx)
-	  solution[idx] = ::highs::bilevel::util::hgs_x(model, idx);
+	for (Index idx = 0; idx < ::beers::util::hgs_num_vars(model); ++idx)
+	  solution[idx] = ::beers::util::hgs_x(model, idx);
 
 	// polish the solution
 	if (!polish) return;
@@ -41,8 +41,8 @@ SolutionHandler::solution(RealVector& solution,
 	// polish integer linking variables
 	for (Index linking_var_idx : data.linking_vars_idxs)
 	  {
-	    char varType = ::highs::bilevel::util::hgs_vtype(model, linking_var_idx);
-	    if (varType == ::highs::bilevel::util::hgs_integer() || varType == ::highs::bilevel::util::hgs_binary())
+	    char varType = ::beers::util::hgs_vtype(model, linking_var_idx);
+	    if (varType == ::beers::util::hgs_integer() || varType == ::beers::util::hgs_binary())
 	      {
 		Real solution_value = solution[linking_var_idx];
 		Real integer_diff = std::fabs(solution_value - std::round(solution_value));
@@ -60,7 +60,7 @@ SolutionHandler::solution(RealVector& solution,
 	for (Index var_idx : data.ll_var_with_lb_idxs)
 	  {
 	    Real solution_value = solution[var_idx];
-	    Real lb_diff = solution_value - ::highs::bilevel::util::hgs_lb(model, var_idx);
+	    Real lb_diff = solution_value - ::beers::util::hgs_lb(model, var_idx);
 	    // polish to lower bound
 	    if (lb_diff < -feasibility_tol)
 	      {
@@ -70,13 +70,13 @@ SolutionHandler::solution(RealVector& solution,
 	      }
 	    else if (std::fabs(lb_diff) <= bound_polishing_tol)
 	      {
-		solution[var_idx] = ::highs::bilevel::util::hgs_lb(model, var_idx);
+		solution[var_idx] = ::beers::util::hgs_lb(model, var_idx);
 	      }
 	  }
 	for (Index var_idx : data.ll_var_with_ub_idxs)
 	  {
 	    Real solution_value = solution[var_idx];
-	    Real ub_diff = ::highs::bilevel::util::hgs_ub(model, var_idx) - solution_value;
+	    Real ub_diff = ::beers::util::hgs_ub(model, var_idx) - solution_value;
 	    if (ub_diff < -feasibility_tol)
 	      {
 		std::cout << "WARNING! Lower level variable " << var_idx
@@ -85,7 +85,7 @@ SolutionHandler::solution(RealVector& solution,
 	      }
 	    else if (std::fabs(ub_diff) <= bound_polishing_tol)
 	      {
-		solution[var_idx] = ::highs::bilevel::util::hgs_ub(model, var_idx);
+		solution[var_idx] = ::beers::util::hgs_ub(model, var_idx);
 	      }
 	  }
       }
@@ -189,4 +189,4 @@ SolutionHandler::lower_level_objective_value(const InstanceData& data,
       }
 
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers

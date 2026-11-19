@@ -36,7 +36,7 @@
 #include <unistd.h>
 #endif
 
-namespace highs::bilevel::util
+namespace beers::util
 {
   // --------------------------------------------------------------------
   // Styling.  ONLY when stdout is a terminal.  Every benchmark log in this
@@ -177,7 +177,7 @@ namespace highs::bilevel::util
   // --------------------------------------------------------------------
   // Defined ONCE, in libhighs (log_layout.cpp), with the phase state below.
   // As header inlines, each binary kept its own copy of the statics: the
-  // highs-bilevel executable's clock started in main, the library's at its
+  // beers executable's clock started in main, the library's at its
   // own first call, so a block closed by the library printed a "total"
   // smaller than the one before it (0.97s, then 0.93s).
   double log_now();
@@ -290,7 +290,7 @@ namespace highs::bilevel::util
   /// per strict improvement and one for the final state.  On a terminal it
   /// is pinned above the footer and live while the tree runs; piped, it is
   /// printed once, final, at the end of the Branch-and-bound block (the
-  /// dashboard's log_stats.py reads it there).  HBS_BNB_PLOT=1 adds a chart
+  /// dashboard's log_stats.py reads it there).  BEERS_BNB_PLOT=1 adds a chart
   /// under it on a terminal: incumbent and bound against time.
   /// log_plot_begin() when the tree starts (or the root ends the solve);
   /// log_plot_point() with the current bounds (original sense) as often as
@@ -326,6 +326,6 @@ namespace highs::bilevel::util
     std::unique_ptr<State> st_;
   };
 
-}  // namespace highs::bilevel::util
+}  // namespace beers::util
 
 #endif  // BILEVEL_DATA_LOG_LAYOUT_HPP

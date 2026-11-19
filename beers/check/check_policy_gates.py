@@ -7,18 +7,18 @@ that silently disables one fails here instead of in a campaign:
 
   dense      the root dense intersection-cut rule refuses cuts.
   anchor     anchored scans of long rows answer lookups, and every lookup
-             equals a full scan of its row (HBS_PROP_ROW_ANCHOR_SHADOW); the
+             equals a full scan of its row (BEERS_PROP_ROW_ANCHOR_SHADOW); the
              shadow leaves the solve unchanged.
   survivor   the probe's survivor skip skips candidates
-             (HBS_LAMBDA_PROBE_STATS survivor-skips).
+             (BEERS_LAMBDA_PROBE_STATS survivor-skips).
   gated-cap  an evaluation explored while the probe's yield gate is closed
              probes at most kGatedCandCap (256) of its candidates, on an
              instance whose gated evaluations find far more
-             (HBS_LAMBDA_PROBE_STATS gated-*).
+             (BEERS_LAMBDA_PROBE_STATS gated-*).
   root-padm  root PADM finds the optimum 1089.5 of nursesched-sprint02 on seed
              0 (a PADM work measure that overcharges its first block loses it).
 
-usage: check_policy_gates.py <mode> <highs-bilevel> <instance-root>
+usage: check_policy_gates.py <mode> <beers> <instance-root>
 """
 import os
 import re
@@ -32,7 +32,7 @@ FIELDS = ("Status", "Primal bound", "Dual bound", "Nodes", "LP iterations",
 
 def solve(instance, env=None, args=(), time_limit=60):
     full_env = {k: v for k, v in os.environ.items()
-                if not k.startswith(("HBS_FACE_CANON", "HBS_PROP_",
+                if not k.startswith(("HBS_FACE_CANON", "BEERS_PROP_",
                                      "HBS_LAMBDA_PROBE"))}
     full_env.update(env or {})
     proc = subprocess.run([solver, "-i", str(instance), "-r", "lp-lp", "-j", "1",
@@ -73,7 +73,7 @@ def anchor_mode():
     inst = root / "benchmark-mixed-integer" / "nexp-150-20-8-5_0_100"
     args = ["--highs-option", "mip_max_nodes=300"]
     plain = solve(inst, args=args)
-    shadow = solve(inst, {"HBS_PROP_ROW_ANCHOR_SHADOW": "1"}, args)
+    shadow = solve(inst, {"BEERS_PROP_ROW_ANCHOR_SHADOW": "1"}, args)
     assert outcome(shadow) == outcome(plain), (outcome(shadow), outcome(plain))
     lookups = counter(shadow, r"^\[prop-row-anchor-shadow\] lookups (\d+)")
     mismatches = counter(shadow, r"^\[prop-row-anchor-shadow\] .*mismatches (\d+)")
@@ -86,7 +86,7 @@ def survivor_mode():
     # unit and none in the scan unit: its mean deep work per deep
     # probe sits below kSurvivorMinDeepWork there.
     inst = root / "benchmark-interdiction" / "OR10x100-0.50_10.dat-50"
-    text = solve(inst, {"HBS_LAMBDA_PROBE_STATS": "1"},
+    text = solve(inst, {"BEERS_LAMBDA_PROBE_STATS": "1"},
                  ["--highs-option", "mip_max_nodes=2000"])
     skips = counter(text, r"^\[lambda-probe-stats\] .*survivor-skips (\d+)")
     assert skips > 0, text
@@ -97,7 +97,7 @@ def gated_cap_mode():
     # h80x6320d_0_100's gated evaluations find ~2400 candidates; the cap
     # binds from the first one (5 gated evaluations in 300 nodes)
     inst = root / "benchmark-mixed-integer" / "h80x6320d_0_100"
-    text = solve(inst, {"HBS_LAMBDA_PROBE_STATS": "1"},
+    text = solve(inst, {"BEERS_LAMBDA_PROBE_STATS": "1"},
                  ["--highs-option", "mip_max_nodes=300"])
     stats = r"^\[lambda-probe-stats\] .*"
     gated = counter(text, stats + r"\bgated (\d+)")

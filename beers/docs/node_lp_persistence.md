@@ -212,7 +212,7 @@ cost there because restore solves dominate that tree.
   incremental update was 9.4e-7 absolute (mitre-0.1, within 1e-9 relative).
 - Bilevel CTest suite green with gates off and with every gate on; the HiGHS
   `[highs_lp_solver]` unit cases with every gate on (then the registered
-  `hbs_ekk_persist_lp_unit`, now part of `unit_tests_all`) caught a retained
+  `beers_ekk_persist_lp_unit`, now part of `unit_tests_all`) caught a retained
   row-wise matrix reused after a direct `invalidateBasisArtifacts()` during
   development.
 

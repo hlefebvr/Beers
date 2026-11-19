@@ -155,7 +155,7 @@ main(int argc, char** argv)
   if (argc < 3)
     {
       std::fprintf(stderr,
-                   "usage: %s <instance-base> <highs-bilevel-bin> "
+                   "usage: %s <instance-base> <beers> "
                    "[reference-optimum]\n",
                    argv[0]);
       return 2;

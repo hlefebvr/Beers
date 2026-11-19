@@ -5,8 +5,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_SOLVER_H
-#define HIGHS_BILEVEL_SOLVER_H 1
+#ifndef BEERS_SOLVER_H
+#define BEERS_SOLVER_H 1
 
 #include <algorithm>
 #include <chrono>
@@ -21,26 +21,26 @@
 #include <unistd.h>   // environ, for the env-knob report in solve()
 #endif
 
-#include <bilevel/data/env_flag.hpp>
-#include <bilevel/data/mip_solver_exit_codes.hpp>
-#include <bilevel/core/status_codes.hpp>
-#include <bilevel/data/pbc.hpp>
-#include <bilevel/core/bilevel_heuristic.h>
-#include <bilevel/core/kkt_reformulation.h>
-#include <bilevel/core/options.hpp>
+#include <beers/data/env_flag.hpp>
+#include <beers/data/mip_solver_exit_codes.hpp>
+#include <beers/core/status_codes.hpp>
+#include <beers/data/pbc.hpp>
+#include <beers/core/bilevel_heuristic.h>
+#include <beers/core/kkt_reformulation.h>
+#include <beers/core/options.hpp>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
     /**
-     * @class HiGHSBilevelSolver
+     * @class Solver
      * @brief Delegates complementarity B&B entirely to HiGHS's MIP engine.
      *
      * Lower-level presolve
      * --------------------
      * Before the KKT reformulation is built, a follower-only presolve
-     * (LLPresolve, highs/bilevel/core/ll_presolve.hpp) applies C1.a duality
+     * (LLPresolve, beers/core/ll_presolve.hpp) applies C1.a duality
      * fixing, C1.b interval-FBBT dead/forced rows + bound releases, C1.c
      * elastic-chain lambda pins.  (C3, the lambda-ub FBBT on the dual
      * columns, runs in HPresolve's complementarity tighten.)
@@ -53,7 +53,7 @@ namespace highs::bilevel
      * shrunk, so no bilevel postsolve exists or is needed.
      * (full spec, env gates + rationale: docs/ll_presolve_spec.md)
      */
-    class HiGHSBilevelSolver
+    class Solver
     {
     public:
       using Problem = KktReformulation;
@@ -65,7 +65,7 @@ namespace highs::bilevel
 
       using TimePoint = std::chrono::time_point<std::chrono::steady_clock>;
 
-      explicit HiGHSBilevelSolver(Problem& problem)
+      explicit Solver(Problem& problem)
         : problem_(problem)
         , status_(StatusCode::INPROGRESS)
         , incumbent_(std::numeric_limits<Real>::infinity())
@@ -73,8 +73,8 @@ namespace highs::bilevel
         , nodes_explored_(0)
       {}
 
-      HiGHSBilevelSolver() = delete;
-      HiGHSBilevelSolver(const HiGHSBilevelSolver&) = delete;
+      Solver() = delete;
+      Solver(const Solver&) = delete;
 
       void
       solve(const Options& options);
@@ -191,9 +191,9 @@ namespace highs::bilevel
       TimePoint    phase_start_;  //< rolling start of the current prep phase
       Real          kkt_build_secs_ = Real(0);  //< the "reformulation" phase
 
-    }; // class HiGHSBilevelSolver
+    }; // class Solver
 
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers
 
-#endif // HIGHS_BILEVEL_SOLVER_H
+#endif // BEERS_SOLVER_H

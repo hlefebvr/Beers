@@ -1,5 +1,5 @@
 // Optional preprocessing on the original follower recession cone.
-#include "bilevel/core/follower_unboundedness.h"
+#include "beers/core/follower_unboundedness.h"
 
 #include <algorithm>
 #include <cfenv>
@@ -10,10 +10,10 @@
 #include <vector>
 
 #include "Highs.h"
-#include "bilevel/data/aux_lp.h"
-#include "lp_iface/LpSolverInterface.h"
+#include "beers/data/aux_lp.h"
+#include "beers/lp_iface/LpSolverInterface.h"
 
-namespace highs::bilevel::core {
+namespace beers::core {
 namespace {
 using Clock = std::chrono::steady_clock;
 
@@ -341,4 +341,4 @@ FollowerUnboundednessResult check_follower_unboundedness(
   }
   return result;
 }
-}  // namespace highs::bilevel::core
+}  // namespace beers::core

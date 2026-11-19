@@ -42,28 +42,28 @@
 #include <string>
 #include <vector>
 
-#include <bilevel/data/file_handling.hpp>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.h>
-#include <bilevel/data/instance_loader.h>
-#include <bilevel/data/mip_solver_exit_codes.hpp>
-#include <bilevel/data/model_builder.h>
+#include <beers/data/file_handling.hpp>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/instance_data.h>
+#include <beers/data/instance_loader.h>
+#include <beers/data/mip_solver_exit_codes.hpp>
+#include <beers/data/model_builder.h>
 
 #include "TestUtil.hpp"
 
 namespace
 {
-  using hbs_test::check;
-  using hbs_test::failures;
-  using hbs_test::near;
-  using hbs_test::run_capture;
+  using beers_test::check;
+  using beers_test::failures;
+  using beers_test::near;
+  using beers_test::run_capture;
 
 
   using Real         = double;
   using Index        = int;
-  using InstanceData = highs::bilevel::util::InstanceData;
-  using ModelBuilder  = highs::bilevel::util::ModelBuilder;
-  namespace hgs = highs::bilevel::util;
+  using InstanceData = beers::util::InstanceData;
+  using ModelBuilder  = beers::util::ModelBuilder;
+  namespace hgs = beers::util;
 
   Real
   phi(const InstanceData& data, const std::vector<Index>& leader_cols,
@@ -141,7 +141,7 @@ namespace
             label + ": dual bound matches brute force: " +
                 std::to_string(dual_bound) + " vs " + std::to_string(brute_opt));
     if (require_optimal)
-      check(hbs_test::report_says(out, "Status", "Optimal"),
+      check(beers_test::report_says(out, "Status", "Optimal"),
             label + ": reached Status Optimal");
     if (failures != before)
       std::fprintf(stderr, "--- %s output ---\n%s\n", label.c_str(), out.c_str());
@@ -153,16 +153,16 @@ main(int argc, char** argv)
 {
   if (argc < 3)
     {
-      std::fprintf(stderr, "usage: %s <instance-stem> <highs-bilevel-bin>\n", argv[0]);
+      std::fprintf(stderr, "usage: %s <instance-stem> <beers>\n", argv[0]);
       return 2;
     }
   const std::string stem(argv[1]);
   const std::string bnb_bin(argv[2]);
 
-  using FileHandling = highs::bilevel::util::FileHandling;
+  using FileHandling = beers::util::FileHandling;
   const std::string mps = FileHandling::get_mps_filename(stem);
   const std::string aux = FileHandling::get_aux_filename(stem);
-  highs::bilevel::util::InstanceLoader loader(mps, aux);
+  beers::util::InstanceLoader loader(mps, aux);
   InstanceData data = loader.get_instance_data();
 
   check(data.num_linking_variables > 0 && data.num_linking_variables <= 15,
@@ -203,7 +203,7 @@ main(int argc, char** argv)
             hgs::hgs_vtype(feas, v, hgs::hgs_continuous());
         }
       hgs::hgs_optimize(feas);
-      if (hgs::hgs_status(feas) != highs::bilevel::MIPSolverExitCode::OPTIMAL) continue;
+      if (hgs::hgs_status(feas) != beers::MIPSolverExitCode::OPTIMAL) continue;
       ++feasible_count;
 
       const Real v = phi(data, leader_cols, assignment);

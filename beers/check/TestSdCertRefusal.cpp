@@ -36,11 +36,11 @@
 
 namespace
 {
-  using hbs_test::check;
-  using hbs_test::failures;
-  using hbs_test::run_capture;
+  using beers_test::check;
+  using beers_test::failures;
+  using beers_test::run_capture;
 
-  // Deliberately NOT hbs_test::near -- looser default than the shared 1e-6:
+  // Deliberately NOT beers_test::near -- looser default than the shared 1e-6:
   // these bounds come out of a full B&B run at its gap tolerance (measured:
   // 2.499999 for a true 2.5), not out of a single LP.
   bool near(double a, double b, double tol = 1e-4) { return std::fabs(a - b) <= tol; }
@@ -64,7 +64,7 @@ main(int argc, char** argv)
 {
   if (argc < 4)
     {
-      std::fprintf(stderr, "usage: %s <instance-stem> <highs-bilevel-bin> <true-optimum>\n",
+      std::fprintf(stderr, "usage: %s <instance-stem> <beers> <true-optimum>\n",
                    argv[0]);
       return 2;
     }
@@ -94,7 +94,7 @@ main(int argc, char** argv)
     check(near(dual_bound, true_opt),
           "dual bound matches true optimum: " + std::to_string(dual_bound) +
               " vs " + std::to_string(true_opt));
-  check(hbs_test::report_says(out, "Status", "Optimal"),
+  check(beers_test::report_says(out, "Status", "Optimal"),
         "reached Status Optimal");
 
   if (failures)

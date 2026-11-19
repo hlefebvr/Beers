@@ -20,7 +20,7 @@
 #include <vector>
 
 #include "lp_data/HConst.h"
-#include "mip/HighsCutSense.h"
+#include "beers/mip/HighsCutSense.h"
 #include "util/HighsCDouble.h"
 #include "util/HighsInt.h"
 

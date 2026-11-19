@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  User-defined bilevel heuristics (highs/bilevel/core/
-///         bilevel_heuristic.h, HiGHSBilevelSolver::add_heuristic).
+/// @brief  User-defined bilevel heuristics (beers/core/
+///         bilevel_heuristic.h, Solver::add_heuristic).
 ///
 ///         Every case runs its solve in a CHILD process (this binary,
 ///         `child <case> ...`): the bilevel driver is a one-solve-per-process
@@ -12,7 +12,7 @@
 ///         lines with what its heuristics observed; the parent asserts on
 ///         both.
 ///
-///         Cases (ctest hbs_user_heur_<case>):
+///         Cases (ctest beers_user_heur_<case>):
 ///           order      four registrations, kFirst/kLast, registration order
 ///                      within a slot, and their rows around the built-ins'
 ///           node       kNode dispatch, node_freq and node_min_depth
@@ -42,7 +42,7 @@
 ///                      optimal is refused by the certification gate
 ///           invalid    wrong sizes / NaN never reach the MIP (kInvalid)
 ///           portfolio  two no-op registrations leave the built-in log
-///                      unchanged against highs-bilevel with none
+///                      unchanged against beers with none
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -65,14 +65,14 @@
 #include <atomic>
 #include <vector>
 
-#include <bilevel/core/bilevel_heuristic.h>
-#include <bilevel/core/kkt_reformulation.h>
-#include <bilevel/core/solver.h>
-#include <bilevel/data/file_handling.hpp>
+#include <beers/core/bilevel_heuristic.h>
+#include <beers/core/kkt_reformulation.h>
+#include <beers/core/solver.h>
+#include <beers/data/file_handling.hpp>
 
 #include "TestUtil.hpp"
 
-namespace hb = highs::bilevel;
+namespace hb = beers;
 using hb::BilevelCandidateSink;
 using hb::BilevelHeuristicContext;
 using hb::FollowerResponse;
@@ -80,7 +80,7 @@ using hb::HeuristicCallPoint;
 using hb::HeuristicSchedule;
 using hb::RootSlot;
 using hb::SubmitStatus;
-using hbs_test::check;
+using beers_test::check;
 
 namespace
 {
@@ -275,9 +275,9 @@ namespace
     // These two controls intentionally test wall-cap polling. Deterministic
     // service/pool exhaustion has separate work-based controls.
     if (which == "cap" || which == "sepa")
-      setenv("HBS_DETERMINISTIC", "0", 1);
+      setenv("BEERS_DETERMINISTIC", "0", 1);
     using Problem = hb::core::KktReformulation;
-    using Solver = hb::core::HiGHSBilevelSolver;
+    using Solver = hb::core::Solver;
     Solver::Options options;
     options.time_limit(60);
     std::vector<std::shared_ptr<Lambda>> hs;
@@ -604,7 +604,7 @@ namespace
       {
         // a kFirst point that is integral, far below the root bound and
         // INFEASIBLE: rejected by the gate, it must not move any built-in
-        // decision (the parent compares the log with highs-bilevel's)
+        // decision (the parent compares the log with beers's)
         hs.push_back(std::make_shared<Lambda>(
           "uh-bogus", sched(kRootBit, RootSlot::kFirst),
           [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink& sink) {
@@ -632,12 +632,12 @@ namespace
         //    depends on how many fit the budget.
         //  uh-det-flood: 100 BETTER infeasible points on the same budget:
         //    certification stops on its account, the rest are dropped.
-        setenv("HBS_VERBOSE", "1", 1);   // the "[user-heur] ... dropped" lines
+        setenv("BEERS_VERBOSE", "1", 1);   // the "[user-heur] ... dropped" lines
         options.builtin_root_heuristics(false);
         // On miblp_20_20_50_0110_15_5: ~500 of the 1000 leaders have a
         // response; the 0.02 effort-s account fits ~215 of them, so it
         // binds.  The flood heuristic's 0.002 account stops the
-        // certification of its 1000 queued points part-way.  (With HBS_DETERMINISTIC=0 the
+        // certification of its 1000 queued points part-way.  (With BEERS_DETERMINISTIC=0 the
         // same caps are wall budgets, and the pair's verdicts then vary
         // with load -- the manual discrimination check.)
         double cap = 0.02, flood_cap = 0.002;
@@ -766,7 +766,7 @@ namespace
       }
     else if (which == "primaldeadline")
       {
-        // submit_primal past the -t deadline: under HBS_DETERMINISTIC the
+        // submit_primal past the -t deadline: under BEERS_DETERMINISTIC the
         // call's tick account is untouched (the heuristic only waited), so
         // only the wall clamp can stop the dual completion.  It must be
         // refused without starting it.  Cap far above the time limit, so
@@ -974,10 +974,10 @@ namespace
       }
     else if (which == "flooddet")
       {
-        // HBS_DETERMINISTIC (the default): N infeasible, better-objective
+        // BEERS_DETERMINISTIC (the default): N infeasible, better-objective
         // points with a broken complementarity pair on a 0.05 s cap.  The certifications one call buys are bounded by
         // the per-call count limit (64) whatever the model size.
-        setenv("HBS_VERBOSE", "1", 1);   // the "dropped" line
+        setenv("BEERS_VERBOSE", "1", 1);   // the "dropped" line
         options.builtin_root_heuristics(false);
         int n = 5000;
         if (const char* c = std::getenv("UH_FLOOD_N")) n = std::atoi(c);
@@ -1017,7 +1017,7 @@ namespace
         // infeasible ones -- certification stops at the cap.  Built-ins off
         // so the star is decided between these two.
         options.builtin_root_heuristics(false);
-        setenv("HBS_VERBOSE", "1", 1);   // the "[user-heur] ... dropped" line
+        setenv("BEERS_VERBOSE", "1", 1);   // the "[user-heur] ... dropped" line
         // (a cap its own follower LP fits under load; the 0.05 s bound is
         // asserted on uh-flood-bad)
         HeuristicSchedule sg = sched(kRootBit, RootSlot::kFirst, 2.0);
@@ -1071,9 +1071,9 @@ namespace
     else if (which == "nodeindep")
       {
         // the built-in node heuristics latch off after ONE dry pass
-        // (HBS_NODE_HEUR_DRY_MAX=1, set by ctest); the user one, on its own
+        // (BEERS_NODE_HEUR_DRY_MAX=1, set by ctest); the user one, on its own
         // budget, must keep running after that
-        setenv("HBS_NODE_HEUR_START", "0", 1);
+        setenv("BEERS_NODE_HEUR_START", "0", 1);
         options.padm_node_freq(1);
         HeuristicSchedule s = sched(kNodeBit);
         s.node_start = 0.0;
@@ -1239,7 +1239,7 @@ namespace
          const std::string& inst, const std::string& binary)
   {
     const std::string out =
-      hbs_test::run_capture("\"" + self + "\" child " + which + " \"" + inst
+      beers_test::run_capture("\"" + self + "\" child " + which + " \"" + inst
                             + "\" 2>&1");
     const std::string status = result(out, "status");
     // primaldeadline runs into its time limit on purpose
@@ -1259,7 +1259,7 @@ namespace
         check(result(out, "service_progress") == "1" &&
               result(out, "service_stopped") == "1",
               "service: time_left decreases and should_stop sees spent work");
-        const std::string again = hbs_test::run_capture(
+        const std::string again = beers_test::run_capture(
           "\"" + self + "\" child detservice \"" + inst + "\" 2>&1");
         check(result(out, "service_calls") == result(again, "service_calls") &&
               result(out, "service_found") == result(again, "service_found"),
@@ -1403,7 +1403,7 @@ namespace
       {
         check(result(out, "below_bound") == "1", "bogus: the point beats the root bound");
         check(result(out, "bogus") == "Queued", "bogus: queued at the root");
-        const std::string ref = hbs_test::run_capture(
+        const std::string ref = beers_test::run_capture(
           "\"" + binary + "\" -i \"" + inst + "\" -t 60 2>&1");
         const std::vector<std::string> a = normalized(ref, true);
         const std::vector<std::string> b = normalized(out, true);
@@ -1419,7 +1419,7 @@ namespace
       }
     else if (which == "det")
       {
-        const std::string loaded = hbs_test::run_capture(
+        const std::string loaded = beers_test::run_capture(
           "UH_LOAD=1 \"" + self + "\" child det \"" + inst + "\" 2>&1");
         auto lines = [](const std::string& o, const std::string& tag) {
           std::string r;
@@ -1606,7 +1606,7 @@ namespace
       }
     else if (which == "portfolio")
       {
-        const std::string ref = hbs_test::run_capture(
+        const std::string ref = beers_test::run_capture(
           "\"" + binary + "\" -i \"" + inst + "\" -t 60 2>&1");
         const std::vector<std::string> a = normalized(ref, true);
         const std::vector<std::string> b = normalized(out, true);
@@ -1623,9 +1623,9 @@ namespace
         check(index_of(rows, "uh-noop-first") == 0,
               "portfolio: kFirst row opens the table");
       }
-    if (hbs_test::failures)
+    if (beers_test::failures)
       std::fprintf(stderr, "---- child output ----\n%s\n", out.c_str());
-    return hbs_test::failures ? 1 : 0;
+    return beers_test::failures ? 1 : 0;
   }
 }  // namespace
 
@@ -1637,7 +1637,7 @@ main(int argc, char** argv)
   if (argc < 3)
     {
       std::fprintf(stderr,
-                   "usage: %s <case> <instance> [highs-bilevel binary]\n",
+                   "usage: %s <case> <instance> [beers binary]\n",
                    argv[0]);
       return 2;
     }

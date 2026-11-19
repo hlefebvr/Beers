@@ -22,7 +22,7 @@
 ///         Usage:  bilevel_user_heuristic <instance-without-extension> [secs]
 ///                 [--no-builtin]
 ///         e.g.    bilevel_user_heuristic \
-///                   check/bilevel/instances/benchmark-interdiction/general20-20-10-20-20-4
+///                   beers/check/instances/benchmark-interdiction/general20-20-10-20-20-4
 ///
 ///         --no-builtin switches the built-in ROOT heuristics off
 ///         (Options::builtin_root_heuristics(false)), so the root pass runs
@@ -40,12 +40,12 @@
 #include <string>
 #include <vector>
 
-#include <bilevel/core/bilevel_heuristic.h>
-#include <bilevel/core/kkt_reformulation.h>
-#include <bilevel/core/solver.h>
-#include <bilevel/data/file_handling.hpp>
+#include <beers/core/bilevel_heuristic.h>
+#include <beers/core/kkt_reformulation.h>
+#include <beers/core/solver.h>
+#include <beers/data/file_handling.hpp>
 
-namespace hb = highs::bilevel;
+namespace hb = beers;
 
 class LeaderBoundWalk final : public hb::BilevelHeuristic
 {
@@ -153,7 +153,7 @@ main(int argc, char** argv)
     }
 
   using Problem = hb::core::KktReformulation;
-  using Solver = hb::core::HiGHSBilevelSolver;
+  using Solver = hb::core::Solver;
   using hb::util::FileHandling;
 
   Solver::Options options;

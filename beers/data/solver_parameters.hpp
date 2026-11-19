@@ -13,7 +13,7 @@
 // ------------------------------------------------------------------------------
 // class definitions
 // ------------------------------------------------------------------------------
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -31,7 +31,7 @@ namespace highs::bilevel
        TIME_LIMIT,
       }; // SolverRealParam
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers
 
 #endif // UTIL_SOLVER_PARAMETERS_CCT
 

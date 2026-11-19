@@ -32,7 +32,7 @@ rows). Rejected:
 
 - Warm **dual simplex already** leaves the untouched block's basis alone, so it
   reclaims most of the benefit; a decomposition coordinator adds overhead on top.
-- Coupling anti-correlates with tree hardness. Measured with `HBS_COUPLING_STATS`
+- Coupling anti-correlates with tree hardness. Measured with `BEERS_COUPLING_STATS`
   (per node LP, counts cut rows whose support hits both a `λ` and a primal
   column; present and active/binding): tree-50/-80 **86–97 % coupled** (binding
   border up to 29–32), general20-30 ~76 %, while the near-decoupled cases
@@ -173,4 +173,4 @@ skip, its switch and the block-split statistic have since been deleted, and
 
 | flag | effect |
 |---|---|
-| `HBS_COUPLING_STATS` | per node-LP count of coupling cut rows (present + binding), histogram at exit |
+| `BEERS_COUPLING_STATS` | per node-LP count of coupling cut rows (present + binding), histogram at exit |

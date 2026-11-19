@@ -10,12 +10,12 @@ solver, instances = sys.argv[1:3]
 root = pathlib.Path(instances)
 
 def execute(instance, mode, threads, active_budget=False, sequential_lanes=False):
-    env = dict(os.environ, HBS_DETERMINISTIC='1')
+    env = dict(os.environ, BEERS_DETERMINISTIC='1')
     if sequential_lanes:
-        env['HBS_TEST_PADM_LANES_SEQUENTIAL'] = '1'
+        env['BEERS_TEST_PADM_LANES_SEQUENTIAL'] = '1'
     if active_budget:
-        env.update(HBS_TICKS_PER_SEC='1', HBS_PADM_DEBUG='1',
-                   HBS_HEUR_COMPLETION_UNCAPPED='0', HBS_HEUR_POOL_FRAC='0.0001')
+        env.update(BEERS_TICKS_PER_SEC='1', BEERS_PADM_DEBUG='1',
+                   BEERS_HEUR_COMPLETION_UNCAPPED='0', BEERS_HEUR_POOL_FRAC='0.0001')
     args = [solver, '-i', str(root / instance), '-r', mode, '-t', '60',
             '-j', str(threads),
             '--highs-option', f'threads={threads}',

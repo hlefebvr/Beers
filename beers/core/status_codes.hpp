@@ -5,10 +5,10 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_STATUS_CODES_CCT
-#define HIGHS_BILEVEL_STATUS_CODES_CCT 1
+#ifndef BEERS_STATUS_CODES_CCT
+#define BEERS_STATUS_CODES_CCT 1
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -23,6 +23,6 @@ namespace highs::bilevel
       MEMORY_LIMIT         = 8
     };
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers
 
-#endif // HIGHS_BILEVEL_STATUS_CODES_CCT
+#endif // BEERS_STATUS_CODES_CCT

@@ -11,12 +11,12 @@
 
 namespace {
 void recovery(bool expire) {
-  using hbs_test::check;
+  using beers_test::check;
   Highs owner;
   owner.setOptionValue("output_flag", false);
   owner.setOptionValue("threads", 1);
   check(owner.initializeMultiThreading() == HighsStatus::kOk, "scheduler");
-  check(owner.readModel(HBS_E226_MPS) == HighsStatus::kOk, "read e226");
+  check(owner.readModel(BEERS_E226_MPS) == HighsStatus::kOk, "read e226");
   HighsOptions options = owner.getOptions();
   options.presolve = "off";
   options.mip_root_presolve_only = true;
@@ -71,5 +71,5 @@ void recovery(bool expire) {
 int main() {
   recovery(false);
   recovery(true);
-  return hbs_test::failures ? 1 : 0;
+  return beers_test::failures ? 1 : 0;
 }

@@ -15,11 +15,11 @@
 
 #include <vector>
 
-#include <bilevel/data/env_flag.hpp>
-#include <bilevel/data/sparse_matrix.hpp>
-#include <bilevel/data/sparse_vector.hpp>
-#include <bilevel/data/variable_vector.hpp>
-#include "bilevel/data/default_exception.hpp"
+#include <beers/data/env_flag.hpp>
+#include <beers/data/sparse_matrix.hpp>
+#include <beers/data/sparse_vector.hpp>
+#include <beers/data/variable_vector.hpp>
+#include "beers/data/default_exception.hpp"
 
 #include <string>
 #include <sstream>
@@ -33,7 +33,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -60,9 +60,9 @@ namespace highs::bilevel
       using RealVector  = std::vector<Real>;
       using CharVector  = std::vector<char>;
 
-      using SparseMatrix   = highs::bilevel::util::SparseMatrix;
-      using SparseVector   = highs::bilevel::util::SparseVector;
-      using VariableVector = highs::bilevel::util::VariableVector;
+      using SparseMatrix   = beers::util::SparseMatrix;
+      using SparseVector   = beers::util::SparseVector;
+      using VariableVector = beers::util::VariableVector;
       //@}
 
     public:
@@ -224,7 +224,7 @@ namespace highs::bilevel
     }; // class InstanceData
 
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers
 #endif // UTIL_INSTANCE_DATA_H
 
 // Local Variables:

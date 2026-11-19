@@ -2,7 +2,7 @@
 
 ## Target
 
-`KktHeuristics::root_portfolio_pass` (`highs/bilevel/core/kkt_heuristics.cpp`) is **892 lines
+`KktHeuristics::root_portfolio_pass` (`beers/core/kkt_heuristics.cpp`) is **892 lines
 with 15 capture-all lambdas** over **10 mutable locals**. The concepts are clear and already
 documented — a sequence of engines run under one soft wall budget, ordered by the coupling
 gate, each able to end the rest — but the code expresses them as nested closures sharing
@@ -59,7 +59,7 @@ enforceable, instead of warning the next reader about a wiring trap three hundre
   it. A refactor that "improves" the order is a different piece of work with a different
   measurement.
 * **Determinism.** No wall-clock quantity may enter a decision that is not already keyed on one.
-  Note the pass legitimately mixes both: budgets are tick-denominated (`HBS_DETERMINISTIC`,
+  Note the pass legitimately mixes both: budgets are tick-denominated (`BEERS_DETERMINISTIC`,
   default on) while the chain's safety clamp is wall. Keep each where it is.
 * **The stop conditions are the risk.** Today `chain_stop`, `stopped_at_bound` and the budget
   check interact through shared flags, and at least one past bug came from exactly that: a
@@ -77,7 +77,7 @@ Behaviour-identical is the bar, and it is checkable:
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release    # do NOT suppress configure output
 cmake --build build -j8
-ctest --test-dir build -R hbs                     # 64 tests, all must pass
+ctest --test-dir build -R beers                     # 64 tests, all must pass
 ```
 
 Then diff full solver output before/after on a handful of instances from different families and
@@ -96,18 +96,18 @@ flip on timing alone, and you need to be able to tell that apart from a wiring e
 
 ## Where things are
 
-* `highs/bilevel/core/kkt_heuristics.cpp` — `root_portfolio_pass` at ~534–1425; the engine
+* `beers/core/kkt_heuristics.cpp` — `root_portfolio_pass` at ~534–1425; the engine
   bodies it calls (`greedy_compute_root`, `padm_run_root`, `dvs_from_rootlp`, `dvs_root`,
   `polish_candidate`, `inject_best`) are already separate and stay as they are.
-* `highs/bilevel/core/heuristic_manager.h` — `HeuristicManager` owns the state that outlives a
+* `beers/core/heuristic_manager.h` — `HeuristicManager` owns the state that outlives a
   single pass (seeds, dry streaks, spend counters, `configure_root_engines`'s flags). Decide
   deliberately for each member whether it belongs to the pass or to the manager; the pass should
   own only what dies with it.
-* `highs/mip/HighsMipHeuristicHook.h` — the call points the pass is invoked from, and the
+* `beers/mip/HighsMipHeuristicHook.h` — the call points the pass is invoked from, and the
   reason there are several.
-* `highs/bilevel/docs/heuristics.md` — the engines, the gates, and the measured verdicts behind
+* `beers/docs/heuristics.md` — the engines, the gates, and the measured verdicts behind
   each default. Read the budget-redesign section before touching a budget.
-* `highs/bilevel/docs/architecture_flow.html` — the flow as documented, including the engine
+* `beers/docs/architecture_flow.html` — the flow as documented, including the engine
   order this refactor must preserve. Update it if a name changes.
 
 Establish the current behaviour yourself rather than trusting this list.

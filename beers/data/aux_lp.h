@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  The bilevel layer's auxiliary LPs on the solver-neutral LP
-///         interface (highs/lp_iface/): the preset every auxiliary LP is
+///         interface (beers/lp_iface/): the preset every auxiliary LP is
 ///         built with, and the few model edits and result reads the sites
 ///         share.  Replaces hgs_aux_lp and, for the auxiliary LPs, the
 ///         thread swap and status mapping of hgs_optimize / hgs_status.
@@ -12,24 +12,24 @@
 ///         (on the HiGHS backend they reach the very same Highs calls), which
 ///         keeps a migrated site bitwise neutral.
 ///
-///         Design and per-site audit: highs/bilevel/docs/lp_solver_interface.md,
+///         Design and per-site audit: beers/docs/lp_solver_interface.md,
 ///         "Stage 4b".
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_DATA_AUX_LP_H
-#define HIGHS_BILEVEL_DATA_AUX_LP_H 1
+#ifndef BEERS_DATA_AUX_LP_H
+#define BEERS_DATA_AUX_LP_H 1
 
 #include <memory>
 #include <vector>
 
-#include "lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpSolverInterface.h"
 
-#include <bilevel/data/mip_solver_exit_codes.hpp>
+#include <beers/data/mip_solver_exit_codes.hpp>
 
 class Highs;
 class HighsLp;
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -128,6 +128,6 @@ namespace highs::bilevel
       double used_ = 0.0;
     };
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers
 
-#endif // HIGHS_BILEVEL_DATA_AUX_LP_H
+#endif // BEERS_DATA_AUX_LP_H

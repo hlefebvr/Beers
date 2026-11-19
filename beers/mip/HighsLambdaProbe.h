@@ -91,7 +91,7 @@ struct HighsLambdaProbeWorker {
   // every row and cut propagate() scans) with each complementarity pair the
   // propagation examines weighted as 7 entries -- plus one unit per pair
   // scanned for candidates; a node LP's work is its simplex synthetic ticks
-  // (HEkk's cumulative tick count, the unit of HBS_DETERMINISTIC) times
+  // (HEkk's cumulative tick count, the unit of BEERS_DETERMINISTIC) times
   // kWorkPerTick.  kWorkPerTick = 0.4 is the median over the deep-gate
   // study's 13 probe cells of probe work per wall second over simplex
   // node-LP ticks per wall second (2026-11-15, metalgearray, seed 0: 0.41;

@@ -16,8 +16,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_GATED_NETWORK_STRUCTURE_H
-#define HIGHS_BILEVEL_GATED_NETWORK_STRUCTURE_H 1
+#ifndef BEERS_GATED_NETWORK_STRUCTURE_H
+#define BEERS_GATED_NETWORK_STRUCTURE_H 1
 
 #include <cmath>
 #include <map>
@@ -25,17 +25,17 @@
 #include <utility>
 #include <vector>
 
-#include <bilevel/data/instance_data.h>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/ll_row_view.hpp>
+#include <beers/data/instance_data.h>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/ll_row_view.hpp>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
     namespace gated_network
     {
-      using InstanceData = highs::bilevel::util::InstanceData;
+      using InstanceData = beers::util::InstanceData;
       // -----------------------------------------------------------------
       // Detected structure.  The lower level owns "influence" columns a_v
       // (weight w_v > 0 in the MAX-convention LL objective) and "gate"
@@ -130,12 +130,12 @@ namespace highs::bilevel
       // delegates. Used by KktReformulation::leader_binarization_certified()
       // for the "Phi <= n" guard (Consensus::budget is NOT Phi -- that is
       // the FOLLOWER's own budget row, an unrelated quantity) and by
-      // check/bilevel/TestSdBound.cpp's brute-force-adjacent sampling.
+      // beers/check/TestSdBound.cpp's brute-force-adjacent sampling.
       double
       find_leader_budget_row(const InstanceData& data, const Consensus& S);
 
     }  // namespace gated_network
   }  // namespace core
-}  // namespace highs::bilevel
+}  // namespace beers
 
-#endif  // HIGHS_BILEVEL_GATED_NETWORK_STRUCTURE_H
+#endif  // BEERS_GATED_NETWORK_STRUCTURE_H

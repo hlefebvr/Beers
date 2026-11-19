@@ -11,22 +11,22 @@
  *  docs/heuristics.md ("Root primal stack").
  *
  *  Budgets (`*_time`, `*_dry*`, the PADM cap) are budget seconds: EFFORT
- *  seconds under HBS_DETERMINISTIC (the default), wall seconds otherwise.
+ *  seconds under BEERS_DETERMINISTIC (the default), wall seconds otherwise.
  */
-#ifndef HIGHS_BILEVEL_CORE_ROOT_PRIMAL_HPP_
-#define HIGHS_BILEVEL_CORE_ROOT_PRIMAL_HPP_
+#ifndef BEERS_CORE_ROOT_PRIMAL_HPP_
+#define BEERS_CORE_ROOT_PRIMAL_HPP_
 
 #include <cstdint>
 #include <cstdlib>
 #include <string>
 #include <vector>
 
-#include <bilevel/data/env_flag.hpp>
+#include <beers/data/env_flag.hpp>
 
-namespace highs { namespace bilevel { namespace core {
+namespace beers { namespace core {
 
 /// Last-resort wall clamp of every DVS call and CLNS ladder under
-/// HBS_DETERMINISTIC: at most max(1, factor x cap) + 0.05 s of wall (DVS),
+/// BEERS_DETERMINISTIC: at most max(1, factor x cap) + 0.05 s of wall (DVS),
 /// max(1, factor x budget) + 0.05 s (CLNS ladder).  A safety net against work
 /// models that mis-rate a huge cold solve; within it the search stays
 /// deterministic.  At 2-3 it fired in normal operation and made root hits
@@ -35,7 +35,7 @@ constexpr double kHeurWallFactor = 5.0;
 
 struct RootPrimalConfig
 {
-  // DEFAULT ON.  HBS_DVS_TIME is a test hook; the other fields are fixed
+  // DEFAULT ON.  BEERS_DVS_TIME is a test hook; the other fields are fixed
   // (the switches are feature controls).  The values here are
   // the shipped configuration, certified on the 434-instance curated set
   // (run rpv2-300: 352 = 352 solved, 0 objective disagreements, -1.28% wall,
@@ -43,7 +43,7 @@ struct RootPrimalConfig
   // 219; clns_time 1.0 by run repairwarm-clns1-300: 352 = 352, root
   // optimum 272 -> 277 of 299, sgeo(1) 1.37 v 1.36).  There is no umbrella
   // switch: it existed only while the stack was opt-in.
-  double dvs_time = 1.0;            // HBS_DVS_TIME: seeded and root-LP cap
+  double dvs_time = 1.0;            // BEERS_DVS_TIME: seeded and root-LP cap
   double dvs_dry = 0.3;             // root-LP / no-point dry window
   double dvs_seeded_dry = 0.03;     // seeded dry window
   double dvs_rootlp_dry_min = 0.1;  // relative-window floor
@@ -58,7 +58,7 @@ struct RootPrimalConfig
   // Unpin fractions of the ladder.
   std::vector<double> clns_ladder{0.0, 0.1, 0.25, 0.5};
   // Per-call cost lines ([dvs*], [clns], [root-overlay], [root-stack]):
-  // with -V (HBS_VERBOSE) or HBS_ROOT_PRIMAL_LOG=1, like every other
+  // with -V (BEERS_VERBOSE) or BEERS_ROOT_PRIMAL_LOG=1, like every other
   // bracket-tagged diagnostic.
   bool log = false;
 };
@@ -67,19 +67,19 @@ inline const RootPrimalConfig&
 root_primal_config()
 {
   static const RootPrimalConfig cfg = [] {
-    using ::highs::bilevel::util::hbs_env_on;
-    using ::highs::bilevel::util::hbs_env_double;
+    using ::beers::util::beers_env_on;
+    using ::beers::util::beers_env_double;
     RootPrimalConfig c;
     // Each knob reads its own default out of the struct: unset means the
     // shipped value, "0"/"off"/"no"/"false" disables that one part.
-    c.dvs_time = hbs_env_double("HBS_DVS_TIME", c.dvs_time);
-    c.log = ::highs::bilevel::util::hbs_verbose()
-            || hbs_env_on("HBS_ROOT_PRIMAL_LOG", false);
+    c.dvs_time = beers_env_double("BEERS_DVS_TIME", c.dvs_time);
+    c.log = ::beers::util::beers_verbose()
+            || beers_env_on("BEERS_ROOT_PRIMAL_LOG", false);
     return c;
   }();
   return cfg;
 }
 
-}}}  // namespace highs::bilevel::core
+}}  // namespace beers::core
 
-#endif  // HIGHS_BILEVEL_CORE_ROOT_PRIMAL_HPP_
+#endif  // BEERS_CORE_ROOT_PRIMAL_HPP_

@@ -2,10 +2,10 @@
 /// @file
 /// @brief  The process-global state behind log_layout.hpp: the log clock, the
 ///         open phase and the terminal footer.  Defined once, in the library,
-///         so the highs-bilevel executable and libhighs share it (see
+///         so the beers executable and libhighs share it (see
 ///         log_now()).
 // -----------------------------------------------------------------------------
-#include "bilevel/data/log_layout.hpp"
+#include "beers/data/log_layout.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -22,9 +22,9 @@
 #include <unistd.h>
 #endif
 
-#include "bilevel/data/env_flag.hpp"
+#include "beers/data/env_flag.hpp"
 
-namespace highs::bilevel::util
+namespace beers::util
 {
   double log_now()
   {
@@ -157,10 +157,10 @@ namespace highs::bilevel::util
       std::function<std::string()> live_status;  // ... and status
       double live_t0 = 0.0;             // ... and when it started
       int reserved = 0;                 // pinned rows: footer (+ chart)
-      // The HBS_BNB_PLOT chart: pinned above the footer once the tree
+      // The BEERS_BNB_PLOT chart: pinned above the footer once the tree
       // starts, fed by log_plot_point().
       bool plot = false;                // the tree view's table is on
-      bool chart = false;               // ... with the chart (HBS_BNB_PLOT)
+      bool chart = false;               // ... with the chart (BEERS_BNB_PLOT)
       struct Point
       {
         double t, dual, primal;
@@ -724,7 +724,7 @@ namespace highs::bilevel::util
 
   bool live_rows_enabled()
   {
-    static const bool on = log_styled() && !hbs_verbose();
+    static const bool on = log_styled() && !beers_verbose();
     return on;
   }
 
@@ -752,14 +752,14 @@ namespace highs::bilevel::util
   // terminal, and as the final table in a piped log.
   bool log_tree_view()
   {
-    static const bool on = !hbs_verbose();
+    static const bool on = !beers_verbose();
     return on;
   }
 
   bool log_tree_chart()
   {
     static const bool on =
-        live_rows_enabled() && hbs_env_on("HBS_BNB_PLOT", false);
+        live_rows_enabled() && beers_env_on("BEERS_BNB_PLOT", false);
     return on;
   }
 
@@ -919,4 +919,4 @@ namespace highs::bilevel::util
 
   LiveRow::~LiveRow() { stop(); }
 
-}  // namespace highs::bilevel::util
+}  // namespace beers::util

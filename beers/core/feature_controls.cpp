@@ -6,13 +6,13 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/core/feature_controls.h>
+#include <beers/core/feature_controls.h>
 
 #include <cstdlib>
 
 #include "lp_data/HighsOptions.h"
 
-namespace highs::bilevel::core
+namespace beers::core
 {
   namespace
   {
@@ -433,7 +433,7 @@ namespace highs::bilevel::core
       if (c.parallel && control_on(fields, c) && explicitly_on(c.name, ctx))
         msg += std::string("Error: ") + c.name +
                "=on has no effect in a run with one thread; it needs -j >= 2 "
-               "and HBS_DETERMINISTIC=0 (or leave it at its default).\n";
+               "and BEERS_DETERMINISTIC=0 (or leave it at its default).\n";
     return msg;
   }
 
@@ -466,4 +466,4 @@ namespace highs::bilevel::core
                " was removed and its value is fixed in the code; unset it.\n";
     return msg;
   }
-} // namespace highs::bilevel::core
+} // namespace beers::core

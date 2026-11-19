@@ -8,19 +8,19 @@
 ///         and a read site uses the stock form `options_mip_->bilevel_x`.
 ///         The table in feature_controls.cpp lists every control once: its
 ///         option record, the banner rows, the retired-environment check and
-///         the documentation check (ctest hbs_unit_feature_controls_docs)
+///         the documentation check (ctest beers_unit_feature_controls_docs)
 ///         are all derived from it.  The default of a control is the member
 ///         initializer below and nothing else.
 ///
 ///         Adding a control: one field here, one row in the table, one row
 ///         in the feature-control table of
-///         highs/bilevel/docs/solver_options.md.
+///         beers/docs/solver_options.md.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_CORE_FEATURE_CONTROLS_H
-#define HIGHS_BILEVEL_CORE_FEATURE_CONTROLS_H 1
+#ifndef BEERS_CORE_FEATURE_CONTROLS_H
+#define BEERS_CORE_FEATURE_CONTROLS_H 1
 
 #include <string>
 #include <utility>
@@ -30,7 +30,7 @@
 
 class OptionRecord;
 
-namespace highs::bilevel::core
+namespace beers::core
 {
   /// One field per control, named as its option.  Defaults are the member
   /// initializers.
@@ -177,6 +177,6 @@ namespace highs::bilevel::core
   /// The run must stop: an old script that sets one would otherwise measure
   /// the defaults without noticing.
   std::string retired_environment_error();
-} // namespace highs::bilevel::core
+} // namespace beers::core
 
-#endif // HIGHS_BILEVEL_CORE_FEATURE_CONTROLS_H
+#endif // BEERS_CORE_FEATURE_CONTROLS_H

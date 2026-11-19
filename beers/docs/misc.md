@@ -71,7 +71,7 @@ upper-level total over the whole original range (upper-level rows appear
 both before and after a given lower-level row: interleaved gaps plus the
 trailing block) before any lower-level index is assigned.
 
-## Remap-live mutation-oracle measurements (HISTORICAL -- the product-triple remap and its `hbs_remap_live_product` test were DELETED 2026-09 with the z machinery; the mutation-oracle METHOD is the durable lesson)
+## Remap-live mutation-oracle measurements (HISTORICAL -- the product-triple remap and its `beers_remap_live_product` test were DELETED 2026-09 with the z machinery; the mutation-oracle METHOD is the durable lesson)
 
 The correctness tests cannot cover the product-triple presolve remap. A
 wrong remap is silent (a stale index is still IN RANGE and addresses a
@@ -84,7 +84,7 @@ silent-disable regression, the failure mode the old
 `model_ != orig_model_` guard actually produced; verified to fail when
 that bug is reintroduced.
 
-## Wrapper guardrail removal (from app/RunHighsBilevel.cpp, main)
+## Wrapper guardrail removal (from beers/app/RunBeers.cpp, main)
 
 Correctness verification (min-based, column- AND row-based pairs, plus a
 product-based cross-check) now happens inside the native MIP solver --

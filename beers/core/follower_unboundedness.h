@@ -1,13 +1,13 @@
-#ifndef HIGHS_BILEVEL_FOLLOWER_UNBOUNDEDNESS_H
-#define HIGHS_BILEVEL_FOLLOWER_UNBOUNDEDNESS_H
+#ifndef BEERS_FOLLOWER_UNBOUNDEDNESS_H
+#define BEERS_FOLLOWER_UNBOUNDEDNESS_H
 
 #include <chrono>
 #include <string>
 
-#include "bilevel/data/instance_data.h"
-#include "lp_iface/LpSolverTypes.h"
+#include "beers/data/instance_data.h"
+#include "beers/lp_iface/LpSolverTypes.h"
 
-namespace highs::bilevel::core {
+namespace beers::core {
 
 enum class FollowerUnboundednessOutcome {
   kBoxed,
@@ -35,5 +35,5 @@ FollowerUnboundednessResult check_follower_unboundedness(
     std::chrono::steady_clock::time_point deadline,
     double work_limit = kLpInf);
 
-}  // namespace highs::bilevel::core
+}  // namespace beers::core
 #endif

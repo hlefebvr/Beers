@@ -11,10 +11,10 @@
 #include <string>
 
 #include "Highs.h"
-#include "bilevel/data/aux_lp.h"
-#include "lp_iface/HighsLpBackend.h"
+#include "beers/data/aux_lp.h"
+#include "beers/lp_iface/HighsLpBackend.h"
 
-namespace util = highs::bilevel::util;
+namespace util = beers::util;
 
 static void check(bool ok, const std::string& message) {
   if (!ok) throw std::runtime_error(message);

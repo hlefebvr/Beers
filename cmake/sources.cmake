@@ -1,5 +1,6 @@
 set(include_dirs
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/extern>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/interfaces>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/io>
@@ -369,15 +370,15 @@ set(highs_sources
     lp_data/HighsSolutionDebug.cpp
     lp_data/HighsSolve.cpp
     lp_data/HighsStatus.cpp
-    lp_iface/HighsLpBackend.cpp
-    lp_iface/LpSolverFactory.cpp
-    lp_iface/LpSolverInterface.cpp
-    lp_iface/LpSolverTypes.cpp
+    ../beers/lp_iface/HighsLpBackend.cpp
+    ../beers/lp_iface/LpSolverFactory.cpp
+    ../beers/lp_iface/LpSolverInterface.cpp
+    ../beers/lp_iface/LpSolverTypes.cpp
     mip/HighsCliqueTable.cpp
     mip/HighsConflictPool.cpp
     mip/HighsCutGeneration.cpp
     mip/HighsCutPool.cpp
-    mip/HighsCutSafety.cpp
+    ../beers/mip/HighsCutSafety.cpp
     mip/HighsDebugSol.cpp
     mip/HighsDomain.cpp
     mip/HighsDynamicRowMatrix.cpp
@@ -389,53 +390,53 @@ set(highs_sources
     mip/HighsMipSolver.cpp
     mip/HighsMipSolverData.cpp
     mip/HighsMipWorker.cpp
-    mip/HighsTreeSearchDriver.cpp
+    ../beers/mip/HighsTreeSearchDriver.cpp
     mip/HighsModkSeparator.cpp
     mip/HighsNodeQueue.cpp
     mip/HighsObjectiveFunction.cpp
     mip/HighsPathSeparator.cpp
     mip/HighsPrimalHeuristics.cpp
-    mip/HighsRootPrimal.cpp
+    ../beers/mip/HighsRootPrimal.cpp
     mip/HighsPseudocost.cpp
     mip/HighsRedcostFixing.cpp
     mip/HighsSearch.cpp
     mip/HighsSeparation.cpp
     mip/HighsSeparator.cpp
     mip/HighsTableauSeparator.cpp
-    mip/HighsComplementarityBranching.cpp
-    mip/HighsComplementarityCuts.cpp
-    mip/HighsLambdaCleanup.cpp
-    mip/HighsLambdaProbe.cpp
-    mip/HighsSdRootAggregate.cpp
-    mip/HighsSdCapBoundCuts.cpp
+    ../beers/mip/HighsComplementarityBranching.cpp
+    ../beers/mip/HighsComplementarityCuts.cpp
+    ../beers/mip/HighsLambdaCleanup.cpp
+    ../beers/mip/HighsLambdaProbe.cpp
+    ../beers/mip/HighsSdRootAggregate.cpp
+    ../beers/mip/HighsSdCapBoundCuts.cpp
     mip/HighsTransformedLp.cpp
-    bilevel/core/bilevel_greedy.cpp
-    bilevel/core/bilevel_heuristic.cpp
-    bilevel/core/bilevel_rounding.cpp
-    bilevel/core/dual_vertex_search.cpp
-    bilevel/core/dual_bound_provider.cpp
-    bilevel/core/feature_controls.cpp
-    bilevel/core/gated_network_structure.cpp
-    bilevel/core/heuristic_manager.cpp
-    bilevel/core/kkt_heuristics.cpp
-    bilevel/core/sd_exact_row.cpp
-    bilevel/core/kkt_reformulation.cpp
-    bilevel/core/lambda_bound_derivation.cpp
-    bilevel/core/ll_presolve.cpp
-    bilevel/core/follower_unboundedness.cpp
-    bilevel/core/solver.cpp
-    bilevel/core/strategy_cuts.cpp
-    bilevel/core/ul_presolve.cpp
-    bilevel/data/aux_file_parser.cpp
-    bilevel/data/aux_lp.cpp
-    bilevel/data/highs_model_ops.cpp
-    bilevel/data/instance_data.cpp
-    bilevel/data/instance_loader.cpp
-    bilevel/data/log_layout.cpp
-    bilevel/data/model_builder.cpp
-    bilevel/data/solution_handler.cpp
-    bilevel/padm/padm_heuristic.cpp
-    bilevel/padm/padm_reformulation.cpp
+    ../beers/core/bilevel_greedy.cpp
+    ../beers/core/bilevel_heuristic.cpp
+    ../beers/core/bilevel_rounding.cpp
+    ../beers/core/dual_vertex_search.cpp
+    ../beers/core/dual_bound_provider.cpp
+    ../beers/core/feature_controls.cpp
+    ../beers/core/gated_network_structure.cpp
+    ../beers/core/heuristic_manager.cpp
+    ../beers/core/kkt_heuristics.cpp
+    ../beers/core/sd_exact_row.cpp
+    ../beers/core/kkt_reformulation.cpp
+    ../beers/core/lambda_bound_derivation.cpp
+    ../beers/core/ll_presolve.cpp
+    ../beers/core/follower_unboundedness.cpp
+    ../beers/core/solver.cpp
+    ../beers/core/strategy_cuts.cpp
+    ../beers/core/ul_presolve.cpp
+    ../beers/data/aux_file_parser.cpp
+    ../beers/data/aux_lp.cpp
+    ../beers/data/highs_model_ops.cpp
+    ../beers/data/instance_data.cpp
+    ../beers/data/instance_loader.cpp
+    ../beers/data/log_layout.cpp
+    ../beers/data/model_builder.cpp
+    ../beers/data/solution_handler.cpp
+    ../beers/padm/padm_heuristic.cpp
+    ../beers/padm/padm_reformulation.cpp
     model/HighsHessian.cpp
     model/HighsHessianUtils.cpp
     model/HighsModel.cpp
@@ -540,16 +541,16 @@ set(highs_headers
     lp_data/HighsSolve.h
     lp_data/HighsStatus.h
     lp_data/HStruct.h
-    lp_iface/HighsLpBackend.h
-    lp_iface/LpSolverInterface.h
-    lp_iface/LpSolverTypes.h
+    ../beers/lp_iface/HighsLpBackend.h
+    ../beers/lp_iface/LpSolverInterface.h
+    ../beers/lp_iface/LpSolverTypes.h
     mip/feasibilityjump.hh
     mip/HighsCliqueTable.h
     mip/HighsConflictPool.h
     mip/HighsCutGeneration.h
     mip/HighsCutPool.h
-    mip/HighsCutSafety.h
-    mip/HighsCutSense.h
+    ../beers/mip/HighsCutSafety.h
+    ../beers/mip/HighsCutSense.h
     mip/HighsDebugSol.h
     mip/HighsDomain.h
     mip/HighsDomainChange.h
@@ -561,7 +562,7 @@ set(highs_headers
     mip/HighsMipSolver.h
     mip/HighsMipSolverData.h
     mip/HighsMipWorker.h
-    mip/HighsTreeSearchDriver.h
+    ../beers/mip/HighsTreeSearchDriver.h
     mip/HighsModkSeparator.h
     mip/HighsNodeQueue.h
     mip/HighsObjectiveFunction.h
@@ -573,40 +574,40 @@ set(highs_headers
     mip/HighsSeparation.h
     mip/HighsSeparator.h
     mip/HighsTableauSeparator.h
-    mip/HighsComplementarityBranching.h
-    mip/HighsComplementarityCuts.h
-    mip/HighsAuxiliarySolve.h
-    mip/HighsLambdaCleanup.h
-    mip/HighsLambdaProbe.h
-    mip/HighsSdRootAggregate.h
+    ../beers/mip/HighsComplementarityBranching.h
+    ../beers/mip/HighsComplementarityCuts.h
+    ../beers/mip/HighsAuxiliarySolve.h
+    ../beers/mip/HighsLambdaCleanup.h
+    ../beers/mip/HighsLambdaProbe.h
+    ../beers/mip/HighsSdRootAggregate.h
     mip/HighsTransformedLp.h
     mip/MipTimer.h
-    bilevel/core/bilevel_greedy.h
-    bilevel/core/bilevel_heuristic.h
-    bilevel/core/bilevel_rounding.h
-    bilevel/core/dual_vertex_search.h
-    bilevel/core/dual_bound_provider.h
-    bilevel/core/feature_controls.h
-    bilevel/core/gated_network_structure.h
-    bilevel/core/heuristic_manager.h
-    bilevel/core/kkt_heuristics.h
-    bilevel/core/sd_exact_row.h
-    bilevel/core/kkt_reformulation.h
-    bilevel/core/lambda_bound_derivation.h
-    bilevel/core/ll_presolve.h
-    bilevel/core/follower_unboundedness.h
-    bilevel/core/solver.h
-    bilevel/core/strategy_cuts.h
-    bilevel/core/ul_presolve.h
-    bilevel/data/aux_file_parser.h
-    bilevel/data/aux_lp.h
-    bilevel/data/highs_model_ops.h
-    bilevel/data/instance_data.h
-    bilevel/data/instance_loader.h
-    bilevel/data/model_builder.h
-    bilevel/data/solution_handler.h
-    bilevel/padm/padm_heuristic.h
-    bilevel/padm/padm_reformulation.h
+    ../beers/core/bilevel_greedy.h
+    ../beers/core/bilevel_heuristic.h
+    ../beers/core/bilevel_rounding.h
+    ../beers/core/dual_vertex_search.h
+    ../beers/core/dual_bound_provider.h
+    ../beers/core/feature_controls.h
+    ../beers/core/gated_network_structure.h
+    ../beers/core/heuristic_manager.h
+    ../beers/core/kkt_heuristics.h
+    ../beers/core/sd_exact_row.h
+    ../beers/core/kkt_reformulation.h
+    ../beers/core/lambda_bound_derivation.h
+    ../beers/core/ll_presolve.h
+    ../beers/core/follower_unboundedness.h
+    ../beers/core/solver.h
+    ../beers/core/strategy_cuts.h
+    ../beers/core/ul_presolve.h
+    ../beers/data/aux_file_parser.h
+    ../beers/data/aux_lp.h
+    ../beers/data/highs_model_ops.h
+    ../beers/data/instance_data.h
+    ../beers/data/instance_loader.h
+    ../beers/data/model_builder.h
+    ../beers/data/solution_handler.h
+    ../beers/padm/padm_heuristic.h
+    ../beers/padm/padm_reformulation.h
     model/HighsHessian.h
     model/HighsHessianUtils.h
     model/HighsModel.h
@@ -703,7 +704,7 @@ set(highs_headers
     util/HighsSparseMatrix.h
     util/HighsSparseVectorSum.h
     util/HighsSplay.h
-    util/HighsMemoryProbe.h
+    ../beers/util/HighsMemoryProbe.h
     util/HighsTimer.h
     util/HighsUtils.h
     util/HSet.h

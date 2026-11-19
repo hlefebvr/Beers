@@ -8,7 +8,7 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/data/aux_lp.h>
+#include <beers/data/aux_lp.h>
 
 #include <algorithm>
 #include <iostream>
@@ -17,11 +17,11 @@
 #include <string>
 #include <utility>
 
-#include "lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/HighsLpBackend.h"
 
-#include <bilevel/data/default_exception.hpp>
+#include <beers/data/default_exception.hpp>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -262,4 +262,4 @@ AuxLpLifetimeBudget::limit() const
       return std::max(0.0, budget_ - used_);
     }
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers

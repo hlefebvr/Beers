@@ -20,7 +20,7 @@
  * interface (lp_iface/) with LpSettings::threads = LpThreads::kSerial; the
  * HiGHS backend applies it at each solve as `threads` =
  * auxiliarySolveThreads() and parallel=off (the former runAuxiliary(), gone
- * since stage 4a of highs/bilevel/docs/lp_solver_interface.md).  `threads`
+ * since stage 4a of beers/docs/lp_solver_interface.md).  `threads`
  * matches whatever scheduler the calling thread belongs to at the moment of
  * the solve, and parallel=off keeps the solve itself serial -- what the
  * threads=1 was for.  On a thread with no scheduler (a fresh std::thread)

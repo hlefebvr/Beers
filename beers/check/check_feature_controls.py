@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CTest helper: the feature controls on the highs-bilevel command line.
+CTest helper: the feature controls on the beers command line.
 
   * a retired environment variable stops the run (exit 1) with an error that
     names its replacement option; a removed one says it was removed;
@@ -17,7 +17,7 @@ CTest helper: the feature controls on the highs-bilevel command line.
   * the option reaches the MIP solver: lambda probing evaluates nodes by
     default and none with bilevel_lambda_probing=off.
 
-usage: check_feature_controls.py <highs-bilevel> <instance-stem> <scratch-dir>
+usage: check_feature_controls.py <beers> <instance-stem> <scratch-dir>
 """
 import os
 import re
@@ -28,8 +28,8 @@ from pathlib import Path
 solver, instance, scratch = sys.argv[1], sys.argv[2], Path(sys.argv[3])
 scratch.mkdir(parents=True, exist_ok=True)
 BASE_ENV = {k: v for k, v in os.environ.items()
-            if not k.startswith(("HBS_", "HIGHS_", "PADM_"))}
-BASE_ENV["HBS_DETERMINISTIC"] = "1"
+            if not k.startswith(("BEERS_", "HIGHS_", "PADM_"))}
+BASE_ENV["BEERS_DETERMINISTIC"] = "1"
 
 
 def run(args, env=None, code=0):
@@ -122,7 +122,7 @@ for name in ("bilevel_parallel_tree", "bilevel_root_lp_race",
              "bilevel_parallel_root_probe", "bilevel_padm_lanes"):
     out = run(["-o", name + "=on"], code=1)
     assert name + "=on has no effect in a run with one thread" in out, out
-    assert "-j >= 2 and HBS_DETERMINISTIC=0" in out, out
+    assert "-j >= 2 and BEERS_DETERMINISTIC=0" in out, out
     run(["-o", name + "=off"])
 out = run(["-j", "2", "-o", "bilevel_parallel_tree=on"], code=1)  # deterministic
 assert "bilevel_parallel_tree=on has no effect" in out, out
@@ -144,7 +144,7 @@ def probe_evals(out):
     return int(m.group(1)) if m else 0
 
 
-stats = {"HBS_LAMBDA_PROBE_STATS": "1"}
+stats = {"BEERS_LAMBDA_PROBE_STATS": "1"}
 assert probe_evals(run([], env=stats)) > 0
 assert probe_evals(run(["-o", "bilevel_lambda_probing=off"], env=stats)) == 0
 

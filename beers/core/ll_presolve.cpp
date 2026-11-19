@@ -8,12 +8,12 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/core/ll_presolve.h>
-#include <bilevel/core/det_effort.hpp>
+#include <beers/core/ll_presolve.h>
+#include <beers/core/det_effort.hpp>
 
-#include <bilevel/data/log_layout.hpp>
+#include <beers/data/log_layout.hpp>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -228,7 +228,7 @@ LLPresolve::apply_dominated(DualColumnFacts& facts, const InstanceData& data)
       {
         if (!enabled_) return;
         const auto t0 = std::chrono::steady_clock::now();
-        const Real  inf = ::highs::bilevel::util::hgs_infinity();
+        const Real  inf = ::beers::util::hgs_infinity();
         using Source = DualColumnFacts::Source;
 
         // ---- mu_lb (nu) block: local dual ids [n_ll_rows, ...) -------------
@@ -384,12 +384,12 @@ LLPresolve::eq_row_column_marks(const InstanceData& data) const
         eq_col_mark_.assign(n_pv > 0 ? n_pv : 0, 0);
         const Index n_ll = data.ll_num_primal_constraints;
         const Index ul   = data.ul_num_primal_constraints;
-        const ::highs::bilevel::util::LLRowView view =
-          ::highs::bilevel::util::build_ll_row_view(data);
+        const ::beers::util::LLRowView view =
+          ::beers::util::build_ll_row_view(data);
         for (Index r = 0; r < n_ll && r < (Index) view.D.size(); ++r)
           {
             if (data.constraint_sense[ul + r] !=
-                ::highs::bilevel::util::hgs_equal())
+                ::beers::util::hgs_equal())
               continue;
             const char mark = row_sense_flipped(r) ? 2 : 1;
             for (const auto& e : view.D[r])
@@ -410,7 +410,7 @@ bool
 LLPresolve::witness_ub_representative_valid(const std::vector<double>& closed_form_ub,
                                       Index r, Real wub)
       {
-        if (!(wub < ::highs::bilevel::util::hgs_infinity())) return false;
+        if (!(wub < ::beers::util::hgs_infinity())) return false;
         const double cf = (r >= 0 && r < (Index)closed_form_ub.size())
                             ? closed_form_ub[r] : -1.0;
         return cf >= 0.0 && wub >= Real(cf) * Real(1.0 - 1e-9);
@@ -457,10 +457,10 @@ LLPresolve::print_report() const
       {
         // The "Lower level" part of the Bilevel Presolve block; the caller
         // owns the block title and its wall time (shape:
-        // bilevel/data/log_layout.hpp).
-        namespace lg = ::highs::bilevel::util;
+        // beers/data/log_layout.hpp).
+        namespace lg = ::beers::util;
         auto row = [](const std::string& label, const std::string& value) {
-          std::cout << ::highs::bilevel::util::log_subrow(label, value);
+          std::cout << ::beers::util::log_subrow(label, value);
         };
         if (!presolve_on_ && !stats_.recession_checked)
           {
@@ -618,7 +618,7 @@ LLPresolve::fbbt_fixpoint(const std::vector<FbbtRow>& rows, std::vector<Real>& l
 LLPresolve::Real
 LLPresolve::fbbt_seed(Real v)
       {
-        const Real hgs_inf = ::highs::bilevel::util::hgs_infinity();
+        const Real hgs_inf = ::beers::util::hgs_infinity();
         if (v >= hgs_inf) return std::numeric_limits<Real>::infinity();
         if (v <= -hgs_inf) return -std::numeric_limits<Real>::infinity();
         return v;
@@ -670,8 +670,8 @@ LLPresolve::build_ll_structure(const InstanceData& data)
             dl_[data.dl.index(p)] += data.dl.value(p);
 
         // per-row C/D entries + dense LL rhs via the shared LL row view
-        const ::highs::bilevel::util::LLRowView view =
-          ::highs::bilevel::util::build_ll_row_view(data);
+        const ::beers::util::LLRowView view =
+          ::beers::util::build_ll_row_view(data);
         ll_rhs_ = view.rhs;
 
         // LL primal rows (C block: leader vars, D block: follower vars) as
@@ -686,7 +686,7 @@ LLPresolve::build_ll_structure(const InstanceData& data)
           {
             ll_rows_[r].rhs = ll_rhs_[r];
             ll_rows_[r].eq =
-              data.constraint_sense[ul_rows + r] == ::highs::bilevel::util::hgs_equal();
+              data.constraint_sense[ul_rows + r] == ::beers::util::hgs_equal();
             for (const auto& e : view.C[r])
               {
                 ll_rows_[r].idx.push_back(e.first);
@@ -761,7 +761,7 @@ LLPresolve::duality_fixing(InstanceData& data)
         // true for it.  The variable would then be "fixed" at lb = -1e30 and
         // fixed_side_ set, driving apply_dual_side's mu zeroing and pair
         // removal for a variable that has no bound-dual column at all.
-        const Real inf = ::highs::bilevel::util::hgs_infinity();
+        const Real inf = ::beers::util::hgs_infinity();
         const Index ul_rows = data.ul_num_primal_constraints;
         for (Index j = data.ul_num_primal_vars; j < data.num_primal_vars; ++j)
           {
@@ -775,7 +775,7 @@ LLPresolve::duality_fixing(InstanceData& data)
               {
                 const Index r = dcol_idx_[j][t];
                 if (data.constraint_sense[ul_rows + r] ==
-                    ::highs::bilevel::util::hgs_equal())
+                    ::beers::util::hgs_equal())
                   {
                     touches_eq = true;
                     break;
@@ -843,7 +843,7 @@ LLPresolve::fbbt_rows_and_bounds(InstanceData& data)
                 // optimality over a strict subset.  Hence the tighter,
                 // fp-dust-only margin here (review finding 1).
                 data.constraint_sense[ul_rows + r] =
-                  ::highs::bilevel::util::hgs_equal();
+                  ::beers::util::hgs_equal();
                 ll_rows_[r].eq = true;  // keep the cached system in sync
                 flipped_row_[r] = 1;
                 ++stats_.forced_rows;
@@ -879,7 +879,7 @@ LLPresolve::dominated_bounds(const InstanceData& data)
       {
         const Index n_ll_rows = data.ll_num_primal_constraints;
         const Index n_ul_vars = data.ul_num_primal_vars;
-        const Real  inf = ::highs::bilevel::util::hgs_infinity();
+        const Real  inf = ::beers::util::hgs_infinity();
 
         // Materialise the shared '='-row column marks now, while the flip
         // state is final (elastic_chain ran) and before absorption_certified()
@@ -987,7 +987,7 @@ LLPresolve::elastic_chain(InstanceData& data)
           for (Index r = 0; r < n_ll_rows; ++r)
             {
               const bool eq = data.constraint_sense[ul_rows + r] ==
-                              ::highs::bilevel::util::hgs_equal();
+                              ::beers::util::hgs_equal();
               if (eq || lam_free[r]) lo[r] = -inf;
               if (dead_row_[r]) { lo[r] = 0.0; hi[r] = 0.0; }
               // C1.e's [0, 0] pin is deliberately NOT seeded here.  An
@@ -1059,7 +1059,7 @@ LLPresolve::elastic_chain(InstanceData& data)
             if (cand[r])
               {
                 data.constraint_sense[ul_rows + r] =
-                  ::highs::bilevel::util::hgs_equal();
+                  ::beers::util::hgs_equal();
                 ll_rows_[r].eq = true;
                 flipped_row_[r] = 1;
                 pin_values_.push_back(lo[r]);
@@ -1104,4 +1104,4 @@ LLPresolve::record_pin(Index local_dual_id)
       }
 
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers

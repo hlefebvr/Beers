@@ -25,25 +25,25 @@
 #include <algorithm>
 #include <utility>
 
-#include <bilevel/data/env_flag.hpp>
-#include <bilevel/data/mip_solver_exit_codes.hpp>
-#include <bilevel/data/pbc.hpp>
-#include <bilevel/data/model_builder.h>
-#include <bilevel/data/model_sanity_checker.hpp>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/hgs_options.hpp>
-#include <bilevel/data/solver_parameters.hpp>
+#include <beers/data/env_flag.hpp>
+#include <beers/data/mip_solver_exit_codes.hpp>
+#include <beers/data/pbc.hpp>
+#include <beers/data/model_builder.h>
+#include <beers/data/model_sanity_checker.hpp>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/hgs_options.hpp>
+#include <beers/data/solver_parameters.hpp>
 
-#include <bilevel/data/instance_data.h>
-#include <bilevel/data/sparse_matrix.hpp>
-#include <bilevel/data/sparse_vector.hpp>
-#include <bilevel/data/variable_vector.hpp>
+#include <beers/data/instance_data.h>
+#include <beers/data/sparse_matrix.hpp>
+#include <beers/data/sparse_vector.hpp>
+#include <beers/data/variable_vector.hpp>
 
 // ----------------------------------------------------------------------------
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
   namespace padm_heuristic
   {
@@ -74,16 +74,16 @@ namespace highs::bilevel
       /// HighsStatus::kError and throws out of hgs_check.  See solve_1st.
       static constexpr Real kMinSolveSecs = 1e-4;
 
-      using SolverOptions = highs::bilevel::util::HGSOptions;
+      using SolverOptions = beers::util::HGSOptions;
 
       using RealVector   = std::vector<Real>;
       using IndexVector  = std::vector<Index>;
 
-      using SparseMatrix   = highs::bilevel::util::SparseMatrix;
+      using SparseMatrix   = beers::util::SparseMatrix;
 
-      using InstanceData        = highs::bilevel::util::InstanceData;
-      using ModelBuilder        = highs::bilevel::util::ModelBuilder;
-      using ModelSanityChecker = highs::bilevel::util::ModelSanityChecker;
+      using InstanceData        = beers::util::InstanceData;
+      using ModelBuilder        = beers::util::ModelBuilder;
+      using ModelSanityChecker = beers::util::ModelSanityChecker;
       //@}
 
       /**
@@ -135,7 +135,7 @@ namespace highs::bilevel
       void
       begin_trace(const Highs& m, double time_limit);
 
-      /// HBS_PADM_SUBSOLVE_TRACE line for a finished LP sub-solve of @p m
+      /// BEERS_PADM_SUBSOLVE_TRACE line for a finished LP sub-solve of @p m
       /// (work since @p ticks0, clamp, wall); print-only.
       void
       trace_solve(const Highs& m, double ticks0, const char* block,
@@ -322,7 +322,7 @@ namespace highs::bilevel
       Real ul_objective_value()            const { return ul_objective_value_; }
       Real ul_p_objective_value()          const { return ul_p_objective_value_; }
       Real ll_objective_value()            const { return ll_objective_value_; }
-      std::string solver_name()            const { return ::highs::bilevel::util::hgs_version(model_1st_); }
+      std::string solver_name()            const { return ::beers::util::hgs_version(model_1st_); }
       //@}
 
 
@@ -375,7 +375,7 @@ namespace highs::bilevel
        *          (arm_tick_clamp) measures the same quantity.
        *
        *  Used instead of the wall clock to bound a PADM run when
-       *  HBS_DETERMINISTIC is set: stopping on elapsed time makes the number
+       *  BEERS_DETERMINISTIC is set: stopping on elapsed time makes the number
        *  of ADM alternations depend on machine speed, which changes the point
        *  PADM returns and hence the whole B&B tree.
        */
@@ -536,7 +536,7 @@ namespace highs::bilevel
       };
       ClampObservation clamp_seen_;  //< written only while tracing
       /// Counters at the start of the traced solve (filled only while
-      /// HBS_PADM_SUBSOLVE_TRACE is set; see begin_trace).
+      /// BEERS_PADM_SUBSOLVE_TRACE is set; see begin_trace).
       struct TraceStart
       {
         double update = 0.0, build = 0.0, scan = 0.0;
@@ -564,7 +564,7 @@ namespace highs::bilevel
 
     }; // class MPSAUXPADMProblem
   } // namespace padm_heuristics
-} // namespace highs::bilevel
+} // namespace beers
 
 #endif // PADM_HEURISTIC_PADM_REFORMULATION_H
 

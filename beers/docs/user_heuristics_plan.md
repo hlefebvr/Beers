@@ -5,7 +5,7 @@ sections 1-4 are kept as agreed, and section 5 records how the implementation re
 where it had to decide something the plan left open, and how it was verified. The user-facing
 guide is [`heuristics.md`, "User-defined heuristics"](heuristics.md#user-defined-heuristics-issue-3-2026-10);
 the interface is `core/bilevel_heuristic.h`; the example is
-[`examples/bilevel_user_heuristic.cpp`](../../../examples/bilevel_user_heuristic.cpp).
+[`examples/bilevel_user_heuristic.cpp`](../examples/bilevel_user_heuristic.cpp).
 
 ## 1. Where we are
 
@@ -14,7 +14,7 @@ a hard-wired switch over four call points:
 
 | Call point | Built-in flow today | Budget |
 |---|---|---|
-| `kFirstRootLp` | `RootHeuristicPass::run()`: greedy → *check* → DVS-rootlp → PADM → *check* → alt-seed pass → *check* → join PADM lanes → DVS-seeded → `inject_best` | ONE soft pool (`HBS_HEUR_POOL_FRAC`=5 % of `-t`), checked **between** engines; latch = over pool **and** good point in hand, or wall deadline; `stopped_at_bound_` short-circuit. Once per solve. |
+| `kFirstRootLp` | `RootHeuristicPass::run()`: greedy → *check* → DVS-rootlp → PADM → *check* → alt-seed pass → *check* → join PADM lanes → DVS-seeded → `inject_best` | ONE soft pool (`BEERS_HEUR_POOL_FRAC`=5 % of `-t`), checked **between** engines; latch = over pool **and** good point in hand, or wall deadline; `stopped_at_bound_` short-circuit. Once per solve. |
 | `kRootSepaRound` | greedy only, while no incumbent | same pool, face dedup |
 | `kRootDone` | second pass iff seed moved and no incumbent; DVS-nopoint | same pool |
 | `kNode` | warm-up 5 s → `padm_run_node` via `node_heur_scaffold` | per-engine wall pool (5 %), shared node pool (2 %), exponential backoff on dry runs, global dry-streak kill switch |
@@ -26,10 +26,10 @@ KKT completion → rejected. User heuristics must go through this path and nothi
 
 ## 2. Design
 
-### 2.1 Public interface (`highs/bilevel/core/bilevel_heuristic.h`, new)
+### 2.1 Public interface (`beers/core/bilevel_heuristic.h`, new)
 
 ```cpp
-namespace highs::bilevel {
+namespace beers {
 
 enum class HeuristicCallPoint : unsigned { kRoot = 1, kRootSepaRound = 2, kRootDone = 4, kNode = 8 };
 
@@ -59,7 +59,7 @@ class BilevelHeuristic {
 }
 ```
 
-Registration: `HiGHSBilevelSolver::add_heuristic(std::shared_ptr<BilevelHeuristic>)` before
+Registration: `Solver::add_heuristic(std::shared_ptr<BilevelHeuristic>)` before
 `solve()` (forwards into `HeuristicManager`). Shared ownership: the solver keeps the object alive
 for the solve; the user may keep a handle to read its own stats afterwards.
 
@@ -169,14 +169,14 @@ New option `Options::builtin_root_heuristics(bool)`, default `true`; CLI `--no-b
 |---|---|
 | root pass engines: greedy completion + polish (`round-cand`), DVS-rootlp, PADM root, alt-seed pass, PADM lanes, DVS-seeded | `RootHeuristicPass` |
 | sepa-round greedy lane, `kRootDone` re-run, DVS-nopoint | `KktHeuristics` |
-| CLNS (complementarity RINS) and the root λ-overlay | `highs/mip/HighsRootPrimal.cpp` |
+| CLNS (complementarity RINS) and the root λ-overlay | `beers/mip/HighsRootPrimal.cpp` |
 
 Untouched: vanilla HiGHS heuristics (RINS, RENS, ziRound, shifting, FJ, …), node PADM (own option:
 `bilevel_padm_node`), and user heuristics (node rounding was removed 2026-10-25).
 
 Plumbing: CLNS and the overlay read the static `root_primal_config()` (env-only). The option
 must reach them without env mutation → a HiGHS option record (`bilevel_root_heuristics`,
-bool, default true) set by `HiGHSBilevelSolver` on the KKT model and checked in
+bool, default true) set by `Solver` on the KKT model and checked in
 `HighsRootPrimal.cpp` next to `rpc.clns` / `rpc.root_overlay`. The bilevel side checks the
 `Options` value directly. Default `true` ⇒ byte-identical. Env knobs keep working (AND).
 Lazy PADM/greedy/rounding instances are never built when off. Banner row shows it.
@@ -187,19 +187,19 @@ Lazy PADM/greedy/rounding instances are never built when off. Banner row shows i
 2. `HeuristicManager`: registry, per-method node state, failure counters.
 3. `KktHeuristics`/`RootHeuristicPass`: `run_user_heuristics(slot)`, sepa/node dispatch,
    sink → `HeurCandidate` conversion, `follower_response` over `BilevelGreedy`.
-4. `HiGHSBilevelSolver::add_heuristic`, `on_solve_start` call; `builtin_root_heuristics`
+4. `Solver::add_heuristic`, `on_solve_start` call; `builtin_root_heuristics`
    option + CLI flag + HiGHS option record (2.7).
 5. Reporting: table rows, attribution, source letter.
-6. Example `examples/bilevel_user_heuristic.cpp` (standalone, registers a tailored heuristic
+6. Example `beers/examples/bilevel_user_heuristic.cpp` (standalone, registers a tailored heuristic
    next to PADM; no edits to `KktHeuristics`/MIP search).
-7. Tests `check/bilevel/TestUserHeuristics.cpp` (`hbs_user_heur_*`):
+7. Tests `beers/check/TestUserHeuristics.cpp` (`beers_user_heur_*`):
    multiple registrations + order; root and node dispatch; `kFirst` vs `kLast`; budget cap and
    `should_stop`; throwing heuristic doesn't stop others; accepted point; rejected
    **linearly-feasible-but-not-follower-optimal** point; invalid size; lifetime (context not
    retained — ASan run); `builtin_root_heuristics(false)` runs only user + vanilla heuristics
    and still solves the reference instances to their optima; default portfolio unchanged (reference optima + log diff of
    heuristics table with zero registrations).
-8. Docs: section in `heuristics.md`, entry in `highs/bilevel/README.md`; this plan → design doc.
+8. Docs: section in `heuristics.md`, entry in `beers/README.md`; this plan → design doc.
 
 ## 4. Decisions
 
@@ -210,7 +210,7 @@ Lazy PADM/greedy/rounding instances are never built when off. Banner row shows i
   reach the built-ins through the stop rules and the shared `inject_best`. Zero registrations
   ⇒ byte-identical.
 - Source letter: user-chosen, default `U`.
-- API home: `HiGHSBilevelSolver::add_heuristic`.
+- API home: `Solver::add_heuristic`.
 - C++ library only for v1.
 
 ## 5. Implementation record
@@ -223,10 +223,10 @@ Lazy PADM/greedy/rounding instances are never built when off. Banner row shows i
 | Registry (`UserHeuristic`: snapshot of `name()` / `schedule()`, validated letter, node scaffold counters, throw counter), `builtin_root_` | `core/heuristic_manager.{h,cpp}` |
 | Context / sink implementations, `run_user_heuristic`, root slots (`RootHeuristicPass::run_user_slot`), `sepa_round_user`, `user_run_node`, `user_follower_response` | `core/kkt_heuristics.{h,cpp}` |
 | `add_user_heuristic`, `set_builtin_root_heuristics`, node publication for kNode entries | `core/kkt_reformulation.{h,cpp}` |
-| `HiGHSBilevelSolver::add_heuristic`, `Options::builtin_root_heuristics`, banner row, `User heuristics` row | `core/solver.{h,cpp}`, `core/options.hpp` |
-| CLI `--no-builtin-root-heur` | `app/RunHighsBilevel.cpp` |
+| `Solver::add_heuristic`, `Options::builtin_root_heuristics`, banner row, `User heuristics` row | `core/solver.{h,cpp}`, `core/options.hpp` |
+| CLI `--no-builtin-root-heur` | `beers/app/RunBeers.cpp` |
 | `kSolutionSourceBilevelUser` + per-point letter, `HighsCallbackOutput::mip_node_depth`, option `bilevel_root_heuristics` | `mip/HighsMipSolverData.{h,cpp}`, `mip/HighsRootPrimal.cpp`, `lp_data/HighsCallback.{h,cpp}`, `lp_data/HighsOptions.h` |
-| Tests | `check/bilevel/TestUserHeuristics.cpp` (ctest `hbs_user_heur_*`) |
+| Tests | `beers/check/TestUserHeuristics.cpp` (ctest `beers_user_heur_*`) |
 
 ### Decisions the plan left open
 
@@ -253,7 +253,7 @@ Lazy PADM/greedy/rounding instances are never built when off. Banner row shows i
   best armed point after every rejection.
 - **Node publication (review round 1).** With the built-in node engines on, the cadence is
   theirs (`padm_node_freq`) and `node_freq` counts publications. Otherwise the kNode user
-  heuristics own it: `HIGHS_USERSOL_NODE_FREQ` = the smallest `node_freq` among them, and
+  heuristics own it: `BEERS_USERSOL_NODE_FREQ` = the smallest `node_freq` among them, and
   `node_freq` counts evaluated open nodes (each fires once `node_freq` nodes have passed since
   its last fire). Same `setenv` route the built-in node engines use; the "no env mutation" rule
   of 2.7 is about the built-in switch, which uses the HiGHS option.
@@ -261,7 +261,7 @@ Lazy PADM/greedy/rounding instances are never built when off. Banner row shows i
   pool and the dry-streak").** Applying the root rule -- only its own budget -- at nodes too:
   user node runs have their own scaffold (`user_run_node`, not `node_heur_scaffold`) with an own
   cumulative pool (5 % of the B&B budget), own backoff and own warm-up
-  (`HeuristicSchedule::node_start`, default the built-in `HBS_NODE_HEUR_START`); they are not
+  (`HeuristicSchedule::node_start`, default the built-in `BEERS_NODE_HEUR_START`); they are not
   charged to or gated by the shared node pool, never touch the dry-streak bookkeeping and keep
   running after `node_heur_off_` latches. The built-in node path is unchanged, with or without
   registrations.
@@ -297,8 +297,8 @@ Lazy PADM/greedy/rounding instances are never built when off. Banner row shows i
   point is always tried unless the deadline is gone; the rest are dropped). The armed point is
   then the call's best accepted one, and the round's single `inject_best` (root and sepa)
   re-offers candidates best-first, so the point left armed when the callback returns is the
-  best accepted candidate of the round. ctest `hbs_user_heur_flood` holds this.
-- **Deterministic services (round 4, owner-approved).** In deterministic mode (`HBS_DETERMINISTIC`, the default) the solver's own
+  best accepted candidate of the round. ctest `beers_user_heur_flood` holds this.
+- **Deterministic services (round 4, owner-approved).** In deterministic mode (`BEERS_DETERMINISTIC`, the default) the solver's own
 work for your heuristic -- `follower_response` and the certification of your submissions -- is
 tick-budgeted: both draw on an account of the call's cap in effort seconds, the follower LPs
 are interrupted in simplex ticks, and the slot-end certification stops on the repair LPs'
@@ -306,7 +306,7 @@ ticks (`HighsCallbackInput::user_solution_cert_ticks`) plus one tick per KKT non
 non-simplex part of each certification (postsolve, feasibility check), with the `-t` deadline
 as the only wall stop. Your `run()` is measured in wall time: a run is reproducible as long as no wall cap
 (per-call cap, node / sepa pool, `-t`) binds. For reproducible runs, bound your own work by
-iteration counts and treat the cap as a safety net. (`ctest hbs_user_heur_det` runs such a
+iteration counts and treat the cap as a safety net. (`ctest beers_user_heur_det` runs such a
 heuristic with the machine loaded and requires identical verdicts, objective and nodes.)
   Implementation: `BilevelGreedy::set_tick_budget` interrupts each of the response's LPs with a
   simplex-interrupt callback once the run's ticks reach the budget (as
@@ -339,12 +339,12 @@ heuristic with the machine loaded and requires identical verdicts, objective and
   `infinite_bound` as `kInvalid` (HiGHS would refuse it as a bound and keep the completion LP
   at the previous request, which then came back as this submission), and a refused LP update
   rejects instead of solving. The dual completion never starts at or past the `-t` deadline,
-  and its wall stop is clamped to it also in deterministic mode (`hbs_user_heur_primal`,
-  `hbs_user_heur_primaldeadline`).
+  and its wall stop is clamped to it also in deterministic mode (`beers_user_heur_primal`,
+  `beers_user_heur_primaldeadline`).
 - **PR review (#9), third pass.** `follower_response` no longer adopts the effective
   (presolve-derived) bounds: they follow from the whole KKT model, leader rows included, and
   can cut off the follower's optimum at a leader with no bilevel-feasible point, where the
-  service returned a non-optimal `y` as `kOk`. `hbs_user_heur_respopt` compares every `kOk`
+  service returned a non-optimal `y` as `kOk`. `beers_user_heur_respopt` compares every `kOk`
   response against an independently solved follower LP (201 leaders on general20, the box
   corners on hp1). It passes before the fix too: no vendored instance hits the case (only
   general20-20-10 publishes a tighter follower bound at all), and the reviewer's 4-variable
@@ -354,7 +354,7 @@ heuristic with the machine loaded and requires identical verdicts, objective and
 - **Late first pass call point (review round 2).** Each entry is told the bit it registered
   for (`kRoot` when it has both), not `kRoot` blindly.
 - **Environment hygiene (review round 2).** The user-owned cadence restores
-  `HIGHS_USERSOL_NODE_FREQ` after `run_mip` (previous value or unset); the built-in branch is
+  `BEERS_USERSOL_NODE_FREQ` after `run_mip` (previous value or unset); the built-in branch is
   unchanged.
 - **Lazy node-PADM build** failures are latched (not retried every fire).
 - **`-r mip-lp`**: like the built-ins, user heuristics need the LP-LP KKT layout; they are
@@ -368,15 +368,15 @@ heuristic with the machine loaded and requires identical verdicts, objective and
 ### Verification
 
 - Byte identity, zero registrations, default options: the pre-feature commit (`a4e2923`) and
-  this branch were built side by side and `highs-bilevel -t 60` run on all 36 vendored
-  instances (`check/bilevel/instances`, all but `malformed/`); the logs compared after masking
+  this branch were built side by side and `beers -t 60` run on all 36 vendored
+  instances (`beers/check/instances`, all but `malformed/`); the logs compared after masking
   timing figures only (`*s`, `(x.xx)`, the table's time column, `P-D integral`): **0
   differences** in objective, nodes, heuristics table or any other line, with and without `-V`.
   At `-j 2` the comparison is not meaningful -- two runs of the *same* pre-feature binary
   already differ there (parallel tree).
-- ctest `hbs_user_heur_*` (23 cases) and the whole `-R hbs` suite pass; the round-1 cases also
+- ctest `beers_user_heur_*` (23 cases) and the whole `-R beers` suite pass; the round-1 cases also
   passed under an AddressSanitizer build (the plan's lifetime check).
-- `hbs_user_heur_bogus` (a rejected integral point below the root bound leaves the built-in log
+- `beers_user_heur_bogus` (a rejected integral point below the root bound leaves the built-in log
   unchanged) is a no-regression check: reverting the "accepted only" rule did not change any
   vendored instance's log, because their built-in decisions are not sensitive to `have_point`.
 

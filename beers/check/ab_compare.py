@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-A/B two highs-bilevel builds over a list of instances, without lying about it.
+A/B two beers builds over a list of instances, without lying about it.
 
 WHY THIS EXISTS
 ---------------
@@ -83,7 +83,7 @@ def run(binary, stem, time_limit, extra):
     # no-verdict bucket -- the harness would report a segfaulting build as
     # nothing to see.
     #
-    # The exit status now CARRIES the outcome (RunHighsBilevel.cpp:
+    # The exit status now CARRIES the outcome (RunBeers.cpp:
     # 0 optimal, 2 infeasible, 3 time limit, 4 numeric, 5 suboptimal), so a
     # bare `!= 0` would relabel every legitimate time-limit run as "EXIT-3"
     # and wipe out the comparison. Only a code outside that set -- 1 (usage /

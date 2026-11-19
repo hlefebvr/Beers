@@ -7,13 +7,13 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/core/strategy_cuts.h>
-#include <bilevel/core/det_effort.hpp>
+#include <beers/core/strategy_cuts.h>
+#include <beers/core/det_effort.hpp>
 
-#include <bilevel/data/aux_lp.h>
-#include <bilevel/data/log_layout.hpp>
+#include <beers/data/aux_lp.h>
+#include <beers/data/log_layout.hpp>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -255,7 +255,7 @@ add_root_cuts(Highs& target, Highs& hpr,
         using Real  = double;
         using Index = int;
         using Count = int;
-        using SparseVector = highs::bilevel::util::SparseVector;
+        using SparseVector = beers::util::SparseVector;
 
         const auto t0 = std::chrono::steady_clock::now();
         auto S = detect(hpr, data);
@@ -263,9 +263,9 @@ add_root_cuts(Highs& target, Highs& hpr,
         // The closure is an LP.  A quadratic leader objective would make
         // the HPR a QP, which the LP interface does not take (the family's
         // minorants are linear anyway): no closure then.
-        if (::highs::bilevel::util::hgs_num_qnzs(hpr) > 0)
+        if (::beers::util::hgs_num_qnzs(hpr) > 0)
           {
-            if (::highs::bilevel::util::hbs_verbose())
+            if (::beers::util::beers_verbose())
               std::cout << "[strat-cuts] quadratic leader objective: "
                            "no LP closure\n";
             return Count(0);
@@ -273,12 +273,12 @@ add_root_cuts(Highs& target, Highs& hpr,
         // rows are appended between solves: keep the basis warm (presolve
         // off)
         std::unique_ptr<LpSolverInterface> kel =
-          ::highs::bilevel::util::make_aux_lp(::highs::bilevel::util::aux_lp_settings(threads,
+          ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(threads,
                                                     /*presolve_off=*/true));
-        if (!kel || ::highs::bilevel::util::aux_lp_load(*kel, hpr.getLp())
+        if (!kel || ::beers::util::aux_lp_load(*kel, hpr.getLp())
                       != LpReturn::kOk)
           {
-            if (::highs::bilevel::util::hbs_verbose())
+            if (::beers::util::beers_verbose())
               std::cout << "[strat-cuts] kelley LP not built; stop\n";
             return Count(0);
           }
@@ -286,7 +286,7 @@ add_root_cuts(Highs& target, Highs& hpr,
         int n_tree = 0;
         for (int c = 0; c < S.num_comps; ++c)
           if (S.comp_is_tree[c]) ++n_tree;
-        if (::highs::bilevel::util::hbs_verbose())
+        if (::beers::util::beers_verbose())
           std::cout << "[strat-cuts] consensus structure: " << n << " nodes, "
                   << S.edges.size() << " edges, " << S.num_comps
                   << " components (" << n_tree << " trees), gate budget "
@@ -316,10 +316,10 @@ add_root_cuts(Highs& target, Highs& hpr,
             if (det) request.work_deadline = stop_work;
             LpSolveResult kel_result;
             kel->solve(request, kel_result);
-            if (::highs::bilevel::util::aux_lp_exit_code(*kel, kel_result, "strat-cuts kelley")
+            if (::beers::util::aux_lp_exit_code(*kel, kel_result, "strat-cuts kelley")
                   != MIPSolverExitCode::OPTIMAL)
               {
-                if (::highs::bilevel::util::hbs_verbose())
+                if (::beers::util::beers_verbose())
                   std::cout << "[strat-cuts] kelley LP not optimal; stop\n";
                 break;
               }
@@ -330,8 +330,8 @@ add_root_cuts(Highs& target, Highs& hpr,
             for (int v = 0; v < n; ++v)
               {
                 if (S.node_y[v] != Index(-1))
-                  yhat[v] = ::highs::bilevel::util::aux_lp_x(*kel, S.node_y[v]);
-                cur += S.node_w[v] * ::highs::bilevel::util::aux_lp_x(*kel, S.node_col[v]);
+                  yhat[v] = ::beers::util::aux_lp_x(*kel, S.node_y[v]);
+                cur += S.node_w[v] * ::beers::util::aux_lp_x(*kel, S.node_col[v]);
               }
             const auto sep = separate(S, yhat);
 
@@ -356,10 +356,10 @@ add_root_cuts(Highs& target, Highs& hpr,
               for (const auto& kv : coef)
                 row.add_entry(kv.first, kv.second);
               const std::string cname = "strat_cut_" + std::to_string(n_cuts);
-              ::highs::bilevel::util::aux_lp_add_constr(*kel, row.num_nonzeros(), row.indices().data(), row.values().data(),
-                            ::highs::bilevel::util::hgs_greater_equal(), cut_rhs);
-              ::highs::bilevel::util::hgs_add_constr(target, row.num_nonzeros(), row.indices(), row.values(),
-                               ::highs::bilevel::util::hgs_greater_equal(), cut_rhs, cname);
+              ::beers::util::aux_lp_add_constr(*kel, row.num_nonzeros(), row.indices().data(), row.values().data(),
+                            ::beers::util::hgs_greater_equal(), cut_rhs);
+              ::beers::util::hgs_add_constr(target, row.num_nonzeros(), row.indices(), row.values(),
+                               ::beers::util::hgs_greater_equal(), cut_rhs, cname);
               ++n_cuts;
             };
 
@@ -384,15 +384,15 @@ add_root_cuts(Highs& target, Highs& hpr,
               std::chrono::steady_clock::now() - t0).count();
             if (!det && elapsed > time_cap)
               {
-                if (::highs::bilevel::util::hbs_verbose())
+                if (::beers::util::beers_verbose())
                   std::cout << "[strat-cuts] time cap hit\n";
                 break;
               }
           }
-        if (n_cuts > 0) ::highs::bilevel::util::hgs_update(target);
+        if (n_cuts > 0) ::beers::util::hgs_update(target);
         const Real elapsed = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
-        if (::highs::bilevel::util::hbs_verbose())
+        if (::beers::util::beers_verbose())
           std::cout << "[strat-cuts] root bound " << bound0 << " -> " << bound
                   << " with " << n_cuts << " cuts (" << elapsed << "s)\n";
         return n_cuts;
@@ -400,4 +400,4 @@ add_root_cuts(Highs& target, Highs& hpr,
 
     } // namespace strategy_cuts
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers

@@ -7,10 +7,10 @@
 #include <vector>
 
 #include "Highs.h"
-#include "bilevel/core/bilevel_rounding.h"
-#include "bilevel/data/highs_model_ops.h"
+#include "beers/core/bilevel_rounding.h"
+#include "beers/data/highs_model_ops.h"
 
-using Rounding = highs::bilevel::core::rounding::BilevelRounding;
+using Rounding = beers::core::rounding::BilevelRounding;
 
 static void check(bool ok, const char* message) {
   if (!ok) throw std::runtime_error(message);
@@ -78,7 +78,7 @@ int main(int argc, char** argv) {
     Rounding rounding(source, empty_pairs, empty_pairs, at_upper, bound);
     std::vector<double> point(50, 0);
     if (mode == "effort") {
-      // HBS_TICKS_PER_SEC=1: even one effort second is just one tick.
+      // BEERS_TICKS_PER_SEC=1: even one effort second is just one tick.
       // Neither the first fire nor a second one (whose partial predecessor
       // left work on the persistent LP) may solve this cold nontrivial LP
       // under that allowance. Each new run gets its own baseline and cleans
@@ -138,7 +138,7 @@ int main(int argc, char** argv) {
             "setup time escaped wall deadline");
       check(rounding.run(point, 1e9, 10), "later wall allowance refused");
     } else if (mode == "invalid-rate") {
-      // HBS_TICKS_PER_SEC=nan or inf.  inf is the discriminating one: an
+      // BEERS_TICKS_PER_SEC=nan or inf.  inf is the discriminating one: an
       // unchecked infinite rate gives an infinite work stop, so the generous
       // cap would solve.
       check(!rounding.run(point, 1), "invalid tick calibration accepted");

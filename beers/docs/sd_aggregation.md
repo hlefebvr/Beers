@@ -64,7 +64,7 @@ box; the compl-substituted C1/C2 (always carried by the template) need a
 finite `D_p y` box instead. The gate used to demand a classic OE1/OE2 of every
 link, so it discarded the whole block whenever a link's `C_p x` box was open but
 its `D_p y` box closed — even though the template already carries and the
-builder already emits C1/C2 for exactly that link. `HBS_SD_GATE_MIX` (default
+builder already emits C1/C2 for exactly that link. `BEERS_SD_GATE_MIX` (default
 on) accepts C1/C2 coverage; `=0` restores the classic-only gate. The fix lives
 on both sides so they agree term for term — the build-time
 `first_uncovered_sd_link` and the presolved-space gate in
@@ -73,7 +73,7 @@ and no term is silently dropped. It is inert on the curated 434 (without a
 lambda range the newly-acceptable links have free duals, which C1/C2 decline
 too); it bites only where a link has an open `C_p x` box, a closed `D_p y` box
 and a finite lambda corner. The coverage census was taken with a gate-screen
-diagnostic since removed; `check/bilevel/instances/synthetic/synth_gatemix`
+diagnostic since removed; `beers/check/instances/synthetic/synth_gatemix`
 is a worked one-link case.
 
 ## Why the corners are needed, and why these
@@ -119,7 +119,7 @@ corners supply both regimes as standing rows.
   aging exemptions in `HighsCutPool::performAging` /
   `HighsLpRelaxation::performAging` / `removeObsoleteRows`, and the
   force-selection pre-loop in `HighsCutPool::separate`) was removed with it.
-  See `highs/mip/HighsSdRootAggregate.cpp`.
+  See `beers/mip/HighsSdRootAggregate.cpp`.
 - The root-block LP deliberately has NO time cap: it is solved warm
   from the root basis on the presolved model, where the mode-1 budget
   pathology (below) does not arise.
@@ -293,7 +293,7 @@ second reason: `nnew` is what `appendCutsToModel` is told, and it used to
 count append *attempts*, so a rejected `addRow` would desynchronise
 `origRowIndex` for every subsequent row.
 
-Regression: `check/bilevel/TestSdRootAggDelivery.cpp` on `synth_nolink`,
+Regression: `beers/check/TestSdRootAggDelivery.cpp` on `synth_nolink`,
 which asserts `rows(append on) == rows(append off) + rows claimed`.  No
 curated instance installs a zero-link template, so this is behaviour-neutral
 on the test set.

@@ -5,7 +5,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 ## Current contract (2026-10-17)
 
-`HBS_DETERMINISTIC=1` (default) makes the bilevel driver use a serial algorithm
+`BEERS_DETERMINISTIC=1` (default) makes the bilevel driver use a serial algorithm
 schedule, including when `-j`, `bilevel_parallel_tree` or raw thread/parallel options
 request parallel work. The banner reports the effective single thread. Wall
 mode (`=0`) retains the existing parallel paths. Ordinary HiGHS outside the
@@ -20,7 +20,7 @@ budget/deadline services; arbitrary wall-dependent user code is outside this
 contract.
 
 The HiGHS backend's work unit is the HEkk tick.
-`HBS_TICKS_PER_SEC` remains the policy conversion from a nominal budget to work
+`BEERS_TICKS_PER_SEC` remains the policy conversion from a nominal budget to work
 units.
 
 Nominal budgets are independent of measured preparation time. Preparation
@@ -76,7 +76,7 @@ a 1800-row LP grinds through iterations ~35x slower than a 100-row one. The
 residual 3x spread is a documented tolerance: a budget calibrated to T
 seconds lands within roughly that factor of T.
 
-## HBS_DETERMINISTIC default-flip measurement (from det_effort.hpp, det_effort())
+## BEERS_DETERMINISTIC default-flip measurement (from det_effort.hpp, det_effort())
 
 Flipped to default ON after measuring it on the full curated set (434
 instances, TL 300, -j 1, four images on a per-instance barrier): the same
@@ -131,7 +131,7 @@ Native ticks count factor solves only; PRICE and CHUZC are free, so a wide PADM 
 
 The counter feeds no reinversion decision and no existing budget: `cumulativeSyntheticTick()` and the build ticks are unchanged, so plain HiGHS and every other tick consumer (MIP effort measures, LP backend work stops, lambda probe, DVS, polish, greedy, cleanup, the CPLEX conversion) behave bitwise as before (9 MIPLIB/netlib models, `threads=1`: identical status, objective, nodes, LP iterations and synthetic ticks). Only PADM reads it: `padm_work = update + build / 64 + 0.25 x scan` (since 2026-11-16 plus 26 x presolve units + 0.73 x postsolve units, "PADM block presolve and postsolve" below), in `synthetic_ticks()` and in the per-solve clamp alike.
 
-**Calibration (0.25 policy ticks per entry).** Every PADM block solve of seven instances (nw04-0.1, nursesched-sprint02, mod010-0.5, cap6000-0.9, OR10x500-0.50_2-50, interKP-300-100-2-2, neos-1337307; metalgearray, `-t 120`, `HBS_PADM_SUBSOLVE_TRACE`):
+**Calibration (0.25 policy ticks per entry).** Every PADM block solve of seven instances (nw04-0.1, nursesched-sprint02, mod010-0.5, cap6000-0.9, OR10x500-0.50_2-50, interKP-300-100-2-2, neos-1337307; metalgearray, `-t 120`, `BEERS_PADM_SUBSOLVE_TRACE`):
 
 | block | m x n | scan / factor | ns per entry | work/wall, factor only | work/wall, w = 0.25 |
 |---|---|---|---|---|---|
@@ -143,7 +143,7 @@ The counter feeds no reinversion decision and no existing budget: `cumulativeSyn
 
 At the policy rate (`det_ticks_per_sec()` = 2.1e8) the scan-bound nw04 block costs 0.26 ticks per entry; the Mac figures in T1 and the PR #53 policy bisect give 0.28 (nw04) and 0.31 (sprint02). Over all blocks the work/wall log-sd falls from 1.71 (factor only) to 0.91 and is flat for 0.25-0.5. One constant, 0.25, is used.
 
-**Effect** (pin-node-lp report on the honest PADM tick measure, 2026-11-10; seeds 0-4, both launch orders, same L3 group, `-t 300`). The clamp now stops the wide nw04 block (largest single node-PADM solve 15 s instead of 28 s; PADM block wall per 300 s run 18-28 s instead of 20-71 s, against a 6 s node pool), and the honest charge moves the two instances whose PADM success relied on uncharged work: nursesched-sprint02's root first-alternation probe clamp (0.25 x cap, 7.85e8) now interrupts the 1st block (15450 iterations here, 4.1 s with the 2nd block; base passes with 11 % to spare only because the factor measure counts 4.9e8 of its 8.3e8), so B&B is 5.2x the branch before (8 of 10 runs worse), and nw04's 300 s gap is 1.13x (2 of 5 seeds lose the 16595.3 incumbent that the over-budget node runs found). mod010, cap6000, OR10x500 and interKP are unchanged (nodes 1.000-1.002, same primal on 10/10). Diagnostics with the existing knobs (same binary): `HBS_PADM_PROBE=0.4` restores the branch-before result on sprint02 exactly (nodes 1/1/286/1/176 on seeds 0-4, B&B 0.195x of the honest default) and leaves OR10x500 and interKP identical; the node heuristic pool raised from 2 % to 5 % of the B&B time limit recovers nw04 only partly (gap 0.95x, 1 of 5 seeds). nw04's honest-default gap also varies across panels for the same binary and seed (seed 2: 1.42 vs 1.93), so its cost is 1.13-1.5x. **Probe resized (second round, 2026-11-11).** The root probe fraction was 0.25 of the PADM cap while scan work was free; with the scan-charged measure it is **0.4** (`padm_root_options`). Panel (`-t 300`, seeds 0-4, both launch orders, same binary, `HBS_PADM_PROBE` 0.25/0.33/0.4/0.5): sprint02 nodes per seed 767/45/632/1/289 at 0.25, 1/45/286/1/176 at 0.33, 1/1/286/1/176 at 0.4 and 0.5 (= the branch before). On every espresso instance whose root probe fires (`-t 60` trace screen: air04-0.1, co-100, irp, mushroom-best, neos-950242, nexp-150-20-8-5, nursesched-medium-hint03, supportcase6; plus neos-5104907-jarama) 0.4 keeps every incumbent; B&B 0.98-1.01, nodes 0.97-1.01. The dead runs pay more root-PADM wall: air04 2.3 -> 3.8 s, co-100 2.0 -> 3.0 s, nursesched-medium 2.5 -> 3.8 s, supportcase6 3.5 -> 5.5 s; jarama, mushroom and neos-950242 are unchanged (their probe binds below the fraction or the ceiling). The 10 s ceiling stays. The node pool stays at 2 %: nw04's gap cost is accepted (measured_negatives.md).
+**Effect** (pin-node-lp report on the honest PADM tick measure, 2026-11-10; seeds 0-4, both launch orders, same L3 group, `-t 300`). The clamp now stops the wide nw04 block (largest single node-PADM solve 15 s instead of 28 s; PADM block wall per 300 s run 18-28 s instead of 20-71 s, against a 6 s node pool), and the honest charge moves the two instances whose PADM success relied on uncharged work: nursesched-sprint02's root first-alternation probe clamp (0.25 x cap, 7.85e8) now interrupts the 1st block (15450 iterations here, 4.1 s with the 2nd block; base passes with 11 % to spare only because the factor measure counts 4.9e8 of its 8.3e8), so B&B is 5.2x the branch before (8 of 10 runs worse), and nw04's 300 s gap is 1.13x (2 of 5 seeds lose the 16595.3 incumbent that the over-budget node runs found). mod010, cap6000, OR10x500 and interKP are unchanged (nodes 1.000-1.002, same primal on 10/10). Diagnostics with the existing knobs (same binary): `BEERS_PADM_PROBE=0.4` restores the branch-before result on sprint02 exactly (nodes 1/1/286/1/176 on seeds 0-4, B&B 0.195x of the honest default) and leaves OR10x500 and interKP identical; the node heuristic pool raised from 2 % to 5 % of the B&B time limit recovers nw04 only partly (gap 0.95x, 1 of 5 seeds). nw04's honest-default gap also varies across panels for the same binary and seed (seed 2: 1.42 vs 1.93), so its cost is 1.13-1.5x. **Probe resized (second round, 2026-11-11).** The root probe fraction was 0.25 of the PADM cap while scan work was free; with the scan-charged measure it is **0.4** (`padm_root_options`). Panel (`-t 300`, seeds 0-4, both launch orders, same binary, `BEERS_PADM_PROBE` 0.25/0.33/0.4/0.5): sprint02 nodes per seed 767/45/632/1/289 at 0.25, 1/45/286/1/176 at 0.33, 1/1/286/1/176 at 0.4 and 0.5 (= the branch before). On every espresso instance whose root probe fires (`-t 60` trace screen: air04-0.1, co-100, irp, mushroom-best, neos-950242, nexp-150-20-8-5, nursesched-medium-hint03, supportcase6; plus neos-5104907-jarama) 0.4 keeps every incumbent; B&B 0.98-1.01, nodes 0.97-1.01. The dead runs pay more root-PADM wall: air04 2.3 -> 3.8 s, co-100 2.0 -> 3.0 s, nursesched-medium 2.5 -> 3.8 s, supportcase6 3.5 -> 5.5 s; jarama, mushroom and neos-950242 are unchanged (their probe binds below the fraction or the ceiling). The 10 s ceiling stays. The node pool stays at 2 %: nw04's gap cost is accepted (measured_negatives.md).
 
 The T1 per-iteration floor (2026-10-19, max(factor work, iterations x 0.5 x nnz(A))) that preceded this was dropped by the PR #53 policy bisect (2026-11-10) because a fixed per-nonzero charge overcharged ordinary blocks (sprint02's 211k-nonzero 1st block: 5.75e8 charged against 3.4e8 wall-equivalent); see measured_negatives.md.
 
@@ -173,9 +173,9 @@ backend:
 - every `LpSolveRequest` limit is relative to that solve (the HiGHS backends
   offset `time_limit` by the instance's run clock and restore it), so the
   lifetime-budget bug cannot recur on any persistent auxiliary LP;
-- under `HBS_DETERMINISTIC` each polish solve stops on the backend's work
+- under `BEERS_DETERMINISTIC` each polish solve stops on the backend's work
   units (`work_deadline` = the polish LP's current `effort()` + max(1, the
-  fire's remaining effort x `HBS_TICKS_PER_SEC`)), not on a callback on a
+  fire's remaining effort x `BEERS_TICKS_PER_SEC`)), not on a callback on a
   concrete `Highs`;
 - one wall deadline per FIRE (`BilevelRounding::run`'s `wall_left`, from
   `HeuristicManager::wall_left`) is shared by all its solves; in deterministic
@@ -191,18 +191,18 @@ backend:
 The subsections below are #31's record as written for the raw-`Highs`
 branch.  Where they describe a deterministic-mode wall net or a budget sized
 from the wall-reduced `bnb_time_limit`, they hold in this tree only for wall
-mode (`HBS_DETERMINISTIC=0`).
+mode (`BEERS_DETERMINISTIC=0`).
 
 ## Contract (as of #31, raw-`Highs` polish)
 
-Under `HBS_DETERMINISTIC` an auxiliary LP that can run into its budget stops
+Under `BEERS_DETERMINISTIC` an auxiliary LP that can run into its budget stops
 on WORK: a `kCallbackSimplexInterrupt` callback compares the model's
 `cumulativeSyntheticTick()` with a per-solve stop tick.  Its `time_limit` is
 only a wall safety net, and every site clamps that net to the `-t` wall left
 (`HeuristicManager::wall_left`).  The nets are NOT uniform (in this tree:
 the relative parts apply in wall mode only, see above):
 
-| Site | Wall net under `HBS_DETERMINISTIC` |
+| Site | Wall net under `BEERS_DETERMINISTIC` |
 |---|---|
 | DVS (`dvs_budget_mode`, `DualVertexSearch::run_lp`) | per call: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s) |
 | user dual completion (`user_complete_duals`) | per solve: min(`-t` deadline left, max(1, kHeurWallFactor x budget) + 0.05 s) |
@@ -235,7 +235,7 @@ cap: then the stop tick of its last LP moves with it.  mine-90-10_50_50 at
 `-j 1 -t 60` showed exactly that in the no-point DVS fallback (lp_iters
 82,068-82,084, `result=time-nofeas`); the wall safety net never bound.
 `dvs_nopoint_cap()` now reads `padm_opts_.nominal_time_limit`, the `-t` as
-given, and `hbs_dvs_nopoint_repro` repeats that run three times.
+given, and `beers_dvs_nopoint_repro` repeats that run three times.
 
 Still sized from `bnb_time_limit` (effort budgets that can carry load-dependent
 digits when they bind exactly; in this tree wall mode only, since
@@ -250,12 +250,12 @@ work):
   cost of the 2026-09-19 decision recorded at `charge_heur_spent` in
   `kkt_heuristics.cpp`;
 - the PADM lane cap, `heur_pool_` = max(2, 0.05 x `bnb_time_limit`)
-  (`HBS_HEUR_POOL_FRAC`; the lane launch): the pass-entry pool, never drawn
+  (`BEERS_HEUR_POOL_FRAC`; the lane launch): the pass-entry pool, never drawn
   down, whose load-dependent digits come from the wall-reduced
   `bnb_time_limit` itself;
 - the same two caps' `0.1 x bnb_time_limit` fallback, reached only when
   `heur_pool_` is 0, i.e. before `heur_pool_size` has sized it (it returns
-  at least 2 s; with `HBS_HEUR_POOL_FRAC <= 0` the legacy root-work pool
+  at least 2 s; with `BEERS_HEUR_POOL_FRAC <= 0` the legacy root-work pool
   applies);
 - the greedy completion's uncapped budget; `user_call_cap()`'s 0.05 default;
   the node-heuristic pools.
@@ -286,10 +286,10 @@ moved.
 
 ## Expected behaviour change of the det polish clamp (#27)
 
-A polish that runs into its cap now stops after cap x `HBS_TICKS_PER_SEC`
+A polish that runs into its cap now stops after cap x `BEERS_TICKS_PER_SEC`
 ticks (5 effort seconds = 1.05e9 ticks at the defaults) instead of 5 wall
 seconds.  Ticks match wall seconds only on the machine that calibrated
-`HBS_TICKS_PER_SEC`, and per model class only within the ~3x tolerance
+`BEERS_TICKS_PER_SEC`, and per model class only within the ~3x tolerance
 above, so the polish's wall time and iteration count change wherever it
 reaches its cap.  Measured on the Mac (loaded; `-t 120`, root polish):
 
@@ -401,7 +401,7 @@ Three things together:
   to the per-call budget, every later solve was refused near iteration 0
   (#34 measured node-PADM runs ending `limit=wall` after 0.03-0.08 s on
   `bilevel`).
-- Wall mode (`HBS_DETERMINISTIC=0`) is unchanged: wall time limit = the run
+- Wall mode (`BEERS_DETERMINISTIC=0`) is unchanged: wall time limit = the run
   budget, no tick clamp. The root lanes keep factor 1. The serial root path
   kept no per-solve clamp until 2026-11-15, which gave it factor 1 too (see
   "Root-PADM work budget").
@@ -430,8 +430,8 @@ budget). Before the fix it ran to the deadline.
   charged 6.3 s of work in 8.9 s of wall, with no clamp hit. The counted
   INVERT work exhausted the 2% node-heuristic pool, so the pathological
   second run never started. B&B reached 18354 nodes (202 before).
-- **ctest `hbs_node_padm_work_budget`** (`check_node_padm_budget.py`) runs
-  neos-1337307_0_100 with `HBS_TICKS_PER_SEC=1e6` in two configurations:
+- **ctest `beers_node_padm_work_budget`** (`check_node_padm_budget.py`) runs
+  neos-1337307_0_100 with `BEERS_TICKS_PER_SEC=1e6` in two configurations:
   - Default, with an incumbent. Before the fix the first run used 4.0e7
     ticks of a 1e6 budget; after it, 1.0006e6.
   - No incumbent: root heuristics, HiGHS heuristics and λ-cleanup off.
@@ -449,9 +449,9 @@ budget). Before the fix it ran to the deadline.
   - Root PADM on neos-1337307 now ends at its tick limit. Trees that reach
     INVERT-heavy PADM LPs change by design.
 
-- **ctest `hbs_node_padm_load_independent`** (from #34) runs
+- **ctest `beers_node_padm_load_independent`** (from #34) runs
   neos-1337307_0_100 with forced node PADM (`bilevel_dual_cleanup=off
-  bilevel_padm_node=on HBS_NODE_HEUR_START=0`, root and HiGHS heuristics off) at
+  bilevel_padm_node=on BEERS_NODE_HEUR_START=0`, root and HiGHS heuristics off) at
   the default rate twice, once with every core busy: the node-PADM runs, their
   work and the tree must agree. Linux x86-64 does not reach the INVERT-heavy
   solve in those 100 nodes, so there it is a plain reproducibility check.
@@ -550,7 +550,7 @@ neos-933966, supportcase6, co-100; node caps as in the campaign panels):
   `-falign-functions=64 -falign-loops=32` put them at 1.003 / 1.006,
   against a same-binary floor of 0.998 / 1.006 (cap6000 seeds
   0.991-1.027): code layout, not work.
-- ctest `hbs_padm_root_work_budget` (`check_node_padm_budget.py root`):
+- ctest `beers_padm_root_work_budget` (`check_node_padm_budget.py root`):
   neos-1337307 seed 1, `-t 120`, one node. The root run must end within one
   block-solve step of its tick limit. With the fix it uses 1.2593e9 of
   1.2592e9. Without the fix, root heuristics take 118.7 s of the 120 s.
@@ -561,8 +561,8 @@ updates instead of jumping to the maximum penalty (heuristics.md, "PADM
 penalty stall"), so the 1st-block re-solve at costs 1.6e10 that the 2026-11-15 fix
 clamped no longer happens: neos-1337307_0_100 seeds 1 and 2 spend 1.1 s
 of root PADM, not 15 work-s. The clamp stays as the bound for any other
-block solve that crosses the budget; `hbs_padm_root_work_budget` now
-provokes it with a tiny policy rate (`HBS_TICKS_PER_SEC=1000000`, progress
+block solve that crosses the budget; `beers_padm_root_work_budget` now
+provokes it with a tiny policy rate (`BEERS_TICKS_PER_SEC=1000000`, progress
 probe disarmed) and also checks the stall stop on seed 1.
 
 **Since the PADM (alt) decoupling (2026-11-16) every stalled run stops**, with or without a
@@ -610,7 +610,7 @@ one L3 group; pin-node-lp report on the auxiliary-LP clock):
 - Unmarked instances (the MIP's node-LP route, the λ-cleanup lane, the setup
   LPs created elsewhere) keep the synthetic ticks: the 2026-11-15 tick-clock follow-up rejected a PRICE
   term on the node route because it moved every node budget.
-- ctest `hbs_aux_lp_work` (`TestAuxLpWork.cpp`): an LP that presolve
+- ctest `beers_aux_lp_work` (`TestAuxLpWork.cpp`): an LP that presolve
   reduces to empty books its presolve and postsolve on a marked instance and
   only its ticks on an unmarked one; a work limit inside the presolve stops
   it (status work limit, a quarter of its edits done); without presolve the
@@ -620,7 +620,7 @@ one L3 group; pin-node-lp report on the auxiliary-LP clock):
 
 The method of the 2026-11-15 tick rescale: each new term is priced at the rate the auxiliary simplex
 ticks already book, the median over the census cells, 3.6e8 ticks per wall
-second (8 cells, 0.74e8-6.9e8; the policy conversion `HBS_TICKS_PER_SEC`
+second (8 cells, 0.74e8-6.9e8; the policy conversion `BEERS_TICKS_PER_SEC`
 stays 2.1e8).
 
 - Presolve: 109 ns per unit, median of the 9 auxiliary presolves (0.71-1.97x

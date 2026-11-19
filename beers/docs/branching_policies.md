@@ -4,7 +4,7 @@ How to add a new rule for choosing **which complementarity pair to branch on**, 
 through on one example: *branch on the violated pair with the smallest index*.
 
 The interface and registry live in
-[`highs/mip/HighsComplementarityBranching.h`](../../mip/HighsComplementarityBranching.h);
+[`highs/mip/HighsComplementarityBranching.h`](../mip/HighsComplementarityBranching.h);
 its header comment is the reference, and this page is the walkthrough. Integer branching
 is not affected: it is upstream HiGHS code, and pair branching only runs at a node where
 no integer column was selected.
@@ -87,7 +87,7 @@ class SmallestIndexPolicy : public ComplementarityBranchingPolicy {
       if (sel.empty() || pair < ctx.candidates[(size_t)sel.index].pair_index) {
         sel.source = HighsComplBranchSelection::Source::kViolated;
         sel.index = (HighsInt)k;
-        sel.score = -(double)pair;  // diagnostic only (HBS_BRANCH_TRACE)
+        sel.score = -(double)pair;  // diagnostic only (BEERS_BRANCH_TRACE)
       }
     }
     return sel;
@@ -102,12 +102,12 @@ const ComplementarityBranchingPolicyRegistrar kSmallestIndexRegistrar(
     });
 ```
 
-This exact code is compiled and run by `check/bilevel/TestComplementarityBranching.cpp`
+This exact code is compiled and run by `beers/check/TestComplementarityBranching.cpp`
 (between the `[doc-example-begin]` / `[doc-example-end]` markers, test case
 `compl-branching-doc-example-smallest-index`). If you change one, change the other.
 
 Notes on the example:
-- **`score`** is only printed by `HBS_BRANCH_TRACE`; the engine never reads it.
+- **`score`** is only printed by `BEERS_BRANCH_TRACE`; the engine never reads it.
 - **No promotion.** The built-in rules end with `complBranchPromote(ctx, sel)`, which
   swaps a non-empty selection for the first promoted pair. A custom rule only promotes if
   it calls that stage itself. Add `complBranchPromote(ctx, sel);` before `return sel;` to
@@ -146,10 +146,10 @@ lowercases string option values, so the registry normalises names the same way.
 or a name already taken (in any case). The four built-ins can't be replaced. A factory must not return
 `nullptr`; if it does, the engine warns and uses the int rule's built-in.
 
-### b) As a built-in of the library (in tree, so `highs-bilevel` can use it)
+### b) As a built-in of the library (in tree, so `beers` can use it)
 
-The stock `highs-bilevel` binary only knows the rules compiled into it. To ship the rule,
-add the class to `highs/mip/HighsComplementarityBranching.{h,cpp}` and one entry next to
+The stock `beers` binary only knows the rules compiled into it. To ship the rule,
+add the class to `beers/mip/HighsComplementarityBranching.{h,cpp}` and one entry next to
 the four existing ones in `registry()` in the .cpp:
 
 ```cpp
@@ -173,7 +173,7 @@ highs.setOptionValue("mip_complementarity_branching_policy", "smallest-index");
 ```
 
 ```bash
-highs-bilevel -i model --highs-option mip_complementarity_branching_policy=smallest-index
+beers -i model --highs-option mip_complementarity_branching_policy=smallest-index
 ```
 
 - **Empty value (the default):** `mip_complementarity_branching_rule` (0–3) decides, as
@@ -194,12 +194,12 @@ a rule that reads `ctx.pseudocost`.
 - **End to end.** Solve a small pair model with the rule selected and compare against an
   optimum enumerated over all pair sides (`enumerateOptimum` in the same file). A rule
   can change the tree, never the optimum.
-- **Effect on the tree.** `check/bilevel/compl_branching_ab.sh <binary> <outdir>` runs
+- **Effect on the tree.** `beers/check/compl_branching_ab.sh <binary> <outdir>` runs
   the vendored benchmark instances for every built-in rule and writes one summary line
   per run (nodes, bounds, a hash of the decision trace). With `EXTRA_POLICY=1` it also
   runs each rule by name through `mip_complementarity_branching_policy`; add your rule's
   name to that loop (the `-b` flag only knows the four built-ins) to compare it against
-  them. Run with `HBS_BRANCH_TRACE=1` to see every pair decision.
+  them. Run with `BEERS_BRANCH_TRACE=1` to see every pair decision.
 
 ## 7. Branching-point strategies
 
@@ -209,7 +209,7 @@ in the same header) may replace it, for branching only, by another point. Strate
 policy are selected independently, so any strategy composes with any policy:
 
 ```bash
-highs-bilevel -i model --highs-option mip_complementarity_branching_point=face \
+beers -i model --highs-option mip_complementarity_branching_point=face \
                        --highs-option mip_complementarity_branching_policy=smallest-index
 ```
 
@@ -257,7 +257,7 @@ every column; both constants) over those bounds. Its point is accepted only if i
 node objective is at most `obj0 + 1e-6 (1 + |obj0|)`. Generic weights make ties on the face
 unlikely but do not guarantee a unique minimiser. The point is unique only up to the face
 identification (a reduced cost near the tolerance may put a column in or out of the face) and up to
-the LP tolerances. `HBS_FACE_CANON_STATS=1` prints the `[face-canon]` end-of-solve line
+the LP tolerances. `BEERS_FACE_CANON_STATS=1` prints the `[face-canon]` end-of-solve line
 (face LPs, points used, fallbacks; through the solver log, summed over every search).
 
 **Writing one.** Register a factory with `ComplementarityBranchingPointRegistry::
@@ -270,7 +270,7 @@ concurrently, so a strategy reads and writes that state only while holding
 reach an eligible branching node decides (at `-j 1` and in the async tree's serial pre-phase
 that node is fixed; between racing workers it depends on timing, like the async tree itself).
 Statistics are the engine's: `outcome()` is informative only, and the face-LP counters are
-tallied per node and summed per solve (`HighsMipSolverData::compl_branch_point_stats_`). `check/bilevel/TestComplementarityBranching.cpp` (`compl-branching-point-*`)
+tallied per node and summed per solve (`HighsMipSolverData::compl_branch_point_stats_`). `beers/check/TestComplementarityBranching.cpp` (`compl-branching-point-*`)
 wraps the built-ins to check activation, the point the policy sees, and the fallbacks: a
 wrong-size point, a non-finite point, a false "resolves every pair" claim and a failing
 (unbounded) face LP.

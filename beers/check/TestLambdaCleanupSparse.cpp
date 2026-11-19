@@ -5,9 +5,9 @@
 
 #include "Highs.h"
 #include "TestUtil.hpp"
-#include "lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/HighsLpBackend.h"
 #include "mip/HighsDomain.h"
-#include "mip/HighsLambdaCleanup.h"
+#include "beers/mip/HighsLambdaCleanup.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
 
@@ -35,7 +35,7 @@ HighsLp model() {
 }  // namespace
 
 int main() {
-  using hbs_test::check;
+  using beers_test::check;
   using Result = HighsLambdaCleanup::Result;
   HighsProfiling profiling;
   Highs owner;
@@ -140,5 +140,5 @@ int main() {
             worker.applied_rl[mixed] == worker.lp->rowLowerData()[mixed],
         "generation rebuild resets the description and mirrors together");
   check(cleanup.fallback_error_ == 0, "no auxiliary API or scheduler errors");
-  return hbs_test::failures ? 1 : 0;
+  return beers_test::failures ? 1 : 0;
 }

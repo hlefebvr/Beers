@@ -334,7 +334,7 @@
 
 <div class="wrap">
 <header>
-  <p class="eyebrow">highs-bilevel · fork of HiGHS v1.15.1</p>
+  <p class="eyebrow">beers · fork of HiGHS v1.15.1</p>
   <h1>HiGHS Bilevel Solver Flow</h1>
   <p class="thesis">The leader minimizes <code>c'x + d'y</code> subject to <code>Ax + By ≥ a</code>, where <code>y</code> must be optimal for the follower's LP <code>min&nbsp;{&nbsp;f'y&nbsp;:&nbsp;Cx + Dy ≤ b,&nbsp;l ≤ y ≤ u&nbsp;}</code>. The solver replaces follower optimality by its <strong>KKT conditions</strong> — follower feasibility, dual feasibility (stationarity rows in duals <code>λ, µ</code>), and complementarity. Everything is linear except complementarity, and that is <strong>not</strong> linearized: no binaries, no big-M, <strong>no slack variables</strong>. Each condition is registered as a <strong>pair on the model</strong>, in exactly two shapes, and branch &amp; bound enforces the disjunction:</p>
   <div class="setup">
@@ -369,7 +369,7 @@
   <div class="phase-head">
     <span class="phase-num">1</span>
     <h2>Front end</h2>
-    <span class="where">highs/bilevel/</span>
+    <span class="where">beers/</span>
   </div>
   <div class="steps">
 
@@ -664,7 +664,7 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
   <div class="phase-head">
     <span class="phase-num">5</span>
     <h2>Finish</h2>
-    <span class="where">highs/bilevel/data/</span>
+    <span class="where">beers/data/</span>
   </div>
   <div class="steps">
     <div class="step c">
@@ -675,7 +675,7 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
 </section>
 
 <footer>
-  Sources: <code>highs/bilevel/README.md</code>, <code>UPSTREAM_DIFF.md</code>, <code>docs/sd_architecture.md</code>, <code>docs/heuristics.md</code>, <code>docs/ll_presolve_spec.md</code>. Fork tip <code>10faeebbc</code>, branch <code>bilevel</code>.
+  Sources: <code>beers/README.md</code>, <code>UPSTREAM_DIFF.md</code>, <code>docs/sd_architecture.md</code>, <code>docs/heuristics.md</code>, <code>docs/ll_presolve_spec.md</code>. Fork tip <code>10faeebbc</code>, branch <code>bilevel</code>.
 </footer>
 </div>
 

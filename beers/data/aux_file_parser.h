@@ -25,13 +25,13 @@
 #include <limits>
 #include <cstddef>
 
-#include "bilevel/data/default_exception.hpp"
+#include "beers/data/default_exception.hpp"
 
 // ----------------------------------------------------------------------------
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -94,7 +94,7 @@ namespace highs::bilevel
     };
 
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers
 #endif // UTIL_AUX_FILE_PARSER_H
 
 // Local Variables:

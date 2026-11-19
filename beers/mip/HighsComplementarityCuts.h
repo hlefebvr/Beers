@@ -30,7 +30,7 @@
 #include <utility>
 #include <vector>
 
-#include "mip/HighsCutSense.h"
+#include "beers/mip/HighsCutSense.h"
 #include "mip/HighsSeparator.h"
 
 class HighsComplementarityCuts : public HighsSeparator {
@@ -109,7 +109,7 @@ class HighsComplementarityCuts : public HighsSeparator {
                      bool is_bpc);
   void drainGlobalBuffer(bool pool, SepCtx& ctx);
   void decideGlobalizePhase(SepCtx& ctx);
-  // One-shot HIGHS_COMPL_ANALYTICS report on the tilt-strengthening potential
+  // One-shot BEERS_COMPL_ANALYTICS report on the tilt-strengthening potential
   // of the registered pairs (no effect on the cuts produced).
   void reportComplAnalytics(const SepCtx& ctx) const;
   // Evaluate phase: fill ctx.violated from the column and row pairs whose

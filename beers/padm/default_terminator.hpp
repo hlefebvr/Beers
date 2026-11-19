@@ -15,14 +15,14 @@
 
 #include <algorithm>
 #include <chrono>
-#include <bilevel/padm/status_codes.hpp>
+#include <beers/padm/status_codes.hpp>
 
 
 // ----------------------------------------------------------------------------
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
   namespace padm_heuristic
   {

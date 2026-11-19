@@ -1,6 +1,6 @@
 /**
  *  @file   det_effort.hpp
- *  @brief  Deterministic effort accounting (HBS_DETERMINISTIC).
+ *  @brief  Deterministic effort accounting (BEERS_DETERMINISTIC).
  *
  *  Deterministic mode denominates bilevel phase and pool allowances in
  *  backend work, independently of elapsed preparation or phase wall time.
@@ -9,25 +9,25 @@
  *  serializes scheduling; only the global wall deadline can truncate
  *  work. See docs/determinism.md for the precise repeatability scope.
  */
-#ifndef HIGHS_BILEVEL_CORE_DET_EFFORT_HPP_
-#define HIGHS_BILEVEL_CORE_DET_EFFORT_HPP_
+#ifndef BEERS_CORE_DET_EFFORT_HPP_
+#define BEERS_CORE_DET_EFFORT_HPP_
 
 #include <chrono>
 #include <cstdlib>
 
-#include <bilevel/data/env_flag.hpp>
+#include <beers/data/env_flag.hpp>
 
-namespace highs { namespace bilevel { namespace core {
+namespace beers { namespace core {
 
 /// DEFAULT ON.  Every heuristic budget is denominated in work rather than wall
-/// clock; HBS_DETERMINISTIC=0 restores the old wall-clock behaviour.
+/// clock; BEERS_DETERMINISTIC=0 restores the old wall-clock behaviour.
 /// (default-flip measurement + known calibration limitation:
 /// docs/determinism.md)
 inline bool
 det_effort()
 {
   static const bool v =
-    ::highs::bilevel::util::hbs_env_on("HBS_DETERMINISTIC", true);
+    ::beers::util::beers_env_on("BEERS_DETERMINISTIC", true);
   return v;
 }
 
@@ -36,7 +36,7 @@ inline double
 det_ticks_per_sec()
 {
   static const double v = []() {
-    const char* e = std::getenv("HBS_TICKS_PER_SEC");
+    const char* e = std::getenv("BEERS_TICKS_PER_SEC");
     return e ? std::atof(e) : 2.1e8;
   }();
   return v;
@@ -58,6 +58,6 @@ effort_secs(double ticks_since_start,
         std::chrono::steady_clock::now() - wall_start).count();
 }
 
-}}}  // namespace highs::bilevel::core
+}}  // namespace beers::core
 
 #endif

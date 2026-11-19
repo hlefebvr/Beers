@@ -14,7 +14,7 @@
 #include <cstring>  // For strlen
 #include <vector>
 
-#include "bilevel/core/feature_controls.h"
+#include "beers/core/feature_controls.h"
 #include "io/HighsIO.h"
 #include "lp_data/HConst.h"
 #include "lp_data/HighsStatus.h"
@@ -333,7 +333,7 @@ const string kHipoMetisString = "metis";
 const string kHipoAmdString = "amd";
 const string kHipoRcmString = "rcm";
 
-struct HighsOptionsStruct : public highs::bilevel::core::FeatureControlFields {
+struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   // Run-time options read from the command line
   std::string presolve;
   std::string solver;
@@ -1525,7 +1525,7 @@ class HighsOptions : public HighsOptionsStruct {
         &blend_multi_objectives, true);
     records.push_back(record_bool);
 
-    highs::bilevel::core::register_feature_control_records(records, *this);
+    beers::core::register_feature_control_records(records, *this);
 
     // Fix the number of user settable options
     num_user_settable_options_ = static_cast<HighsInt>(records.size());

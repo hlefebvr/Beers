@@ -55,7 +55,7 @@ by `val`. The "do not fix class 1" rule does not cover that code; see item 1.
 
 ## THE HANG: FIXED 2026-08-03 (`870a4ec0a`)
 
-**Resolved. ctest is 34/34 again** -- `hbs_remap_live_product` is green, and
+**Resolved. ctest is 34/34 again** -- `beers_remap_live_product` is green, and
 the suite runs in 3.3s instead of 133s (that test no longer burns two 60s time
 limits). The repro below finishes in 0.4s of B&B, 1570 nodes, at the reference
 optimum -201.513513514. Two related issues are written up below: issue A
@@ -476,7 +476,7 @@ worked on their own merits.
    test at `:6558` used bare `eps` where the node-level twin uses
    `feastol * max(1, 10*||a_i||_inf)`. Worse than the node-level version
    because the fixings are committed into the model and cannot be backtracked.
-   NOT implicated in the known wrong answers (sweeping `HIGHS_COMPL_FBBT_ROUNDS`
+   NOT implicated in the known wrong answers (sweeping `BEERS_COMPL_FBBT_ROUNDS`
    0/1/2/3 changed nothing), but it is the same bug class in the least
    recoverable place.
    **Fixed:** a live (recomputed per call, not read from a stale per-model
@@ -907,7 +907,7 @@ and one merged-blocked bad fix in a single session.
 * **Do not fix numerics by disabling presolve, disabling restarts, or widening
   global tolerances.** A margin-widening attempt fixed one instance and
   introduced a wrong answer on another at pure defaults.
-* **Validation:** `check/bilevel/ab_compare.py`; NO-VERDICT (both runs
+* **Validation:** `beers/check/ab_compare.py`; NO-VERDICT (both runs
   time-limited) is NOT agreement; build baselines in a separate worktree and
   `ldd`-verify each binary resolves its own `libhighs.so.1`; ground truth is the
   CPLEX SOS1-KKT validator, because a 197-instance sweep against it found a
@@ -1256,7 +1256,7 @@ above 1/8, otherwise an ascending-index heap sweep with the cursor rule, so
 visitation order equals the historic loop and `domchgstack_` is
 bit-identical.
 
-Knob: `HBS_COMPL_ROWDIRTY_CHECK=1` re-runs the full scan after the filtered pass and prints `[rowdirty-check]
+Knob: `BEERS_COMPL_ROWDIRTY_CHECK=1` re-runs the full scan after the filtered pass and prints `[rowdirty-check]
 MISSED n` for any firing the filter skipped.
 
 Verification: 0 missed firings under the check mode on widden, xuLarge800-2,

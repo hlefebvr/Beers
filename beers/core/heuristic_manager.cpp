@@ -10,9 +10,9 @@
 
 #include <set>
 
-#include <bilevel/core/heuristic_manager.h>
+#include <beers/core/heuristic_manager.h>
 
-namespace highs::bilevel::core
+namespace beers::core
 {
 HeuristicManager::Real
 HeuristicManager::heur_pool_left() const
@@ -26,11 +26,11 @@ HeuristicManager::heur_pool_size(const HighsCallbackOutput* d) const
         // Strict parse: a word (off, ...) keeps 0.05 instead of selecting
         // the legacy pool below, which only a number <= 0 does.
         const Real frac =
-          Real(::highs::bilevel::util::hbs_env_number("HBS_HEUR_POOL_FRAC",
+          Real(::beers::util::beers_env_number("BEERS_HEUR_POOL_FRAC",
                                                       0.05));
         if (frac > Real(0))
           return std::max(Real(2), frac * padm_opts_.bnb_time_limit);
-        // --- legacy (HBS_HEUR_POOL_FRAC <= 0): pool sized from the root work
+        // --- legacy (BEERS_HEUR_POOL_FRAC <= 0): pool sized from the root work
         // already spent, kHeurPoolRootWorkMult times it -------------------
         constexpr Real kHeurPoolRootWorkMult = Real(1.5);
         const Real root_work = heur_clock(d);
@@ -258,7 +258,7 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
           const Index total_rows = ul_rows + ll_rows;
           coupling_frac_ = total_rows > 0
             ? Real(coupling_rows.size()) / Real(total_rows) : Real(0);
-          if (::highs::bilevel::util::hbs_env_on("HBS_COUPLING_DIAG", false))
+          if (::beers::util::beers_env_on("BEERS_COUPLING_DIAG", false))
             std::cout << "[coupling] ul_rows=" << ul_rows
                       << " ul_rows_with_ll_vars=" << coupling_rows.size()
                       << " ll_rows=" << ll_rows
@@ -313,7 +313,7 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
           const bool completion_gated = coupling_gated && greedy_enabled_;
           if (completion_gated)
             {
-              if (opts.root && ::highs::bilevel::util::hbs_verbose())
+              if (opts.root && ::beers::util::beers_verbose())
                 std::cout << "[greedy-root] disabled: " << coupling_frac_
                           << " of all rows are upper-level rows containing "
                              "lower-level variables (> " << coupling_max
@@ -343,4 +343,4 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
         // 2026-07-30 node-heuristic sweep.
       }
 
-} // namespace highs::bilevel::core
+} // namespace beers::core

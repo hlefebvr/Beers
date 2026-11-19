@@ -2,10 +2,10 @@
 """Require cleanup sparse updates to fire on every call of a finished search.
 
 Every cleanup call must take the sparse update route and both skip and send
-entries.  The incremental pair values (HBS_LAMBDA_CLEANUP_PV_INCR, default on) must equal
+entries.  The incremental pair values (BEERS_LAMBDA_CLEANUP_PV_INCR, default on) must equal
 the full pass at the default and at a non-default candidate weight
-(HBS_LAMBDA_CLEANUP_NONCAND_W=1.3, which both weight passes read), and the
-check that compares them (HBS_LAMBDA_CLEANUP_PV_CHECK=1) must abort on its
+(BEERS_LAMBDA_CLEANUP_NONCAND_W=1.3, which both weight passes read), and the
+check that compares them (BEERS_LAMBDA_CLEANUP_PV_CHECK=1) must abort on its
 failing control (PV_CHECK=2 perturbs one cached value by one ulp).
 The optional parallel control checks a known optimum and auxiliary errors rather
 than demanding deterministic node counts between worker schedules.
@@ -29,14 +29,14 @@ def field(output, pattern):
 def solver_env(deterministic, incremental, check, noncand_w):
     env = dict(os.environ)
     if deterministic is not None:
-        env["HBS_DETERMINISTIC"] = deterministic
-    env["HBS_LAMBDA_CLEANUP_STATS"] = "1"
-    env["HBS_LAMBDA_CLEANUP_PV_INCR"] = incremental
-    env["HBS_LAMBDA_CLEANUP_PV_CHECK"] = check
+        env["BEERS_DETERMINISTIC"] = deterministic
+    env["BEERS_LAMBDA_CLEANUP_STATS"] = "1"
+    env["BEERS_LAMBDA_CLEANUP_PV_INCR"] = incremental
+    env["BEERS_LAMBDA_CLEANUP_PV_CHECK"] = check
     if noncand_w is None:
-        env.pop("HBS_LAMBDA_CLEANUP_NONCAND_W", None)
+        env.pop("BEERS_LAMBDA_CLEANUP_NONCAND_W", None)
     else:
-        env["HBS_LAMBDA_CLEANUP_NONCAND_W"] = noncand_w
+        env["BEERS_LAMBDA_CLEANUP_NONCAND_W"] = noncand_w
     return env
 
 
@@ -49,7 +49,7 @@ def expect_check_abort(binary, instance):
         timeout=100,
     )
     assert proc.returncode != 0, f"PV_CHECK=2 did not abort\n{proc.stdout}"
-    assert "HBS_LAMBDA_CLEANUP_PV_CHECK mismatch" in proc.stdout, proc.stdout
+    assert "BEERS_LAMBDA_CLEANUP_PV_CHECK mismatch" in proc.stdout, proc.stdout
     print("PV_CHECK=2 failing control aborted as required")
 
 
@@ -101,7 +101,7 @@ def main():
     parser.add_argument("--parallel", action="store_true")
     args = parser.parse_args()
     if args.parallel:
-        # HBS_DETERMINISTIC=1 (the default) schedules -j 2 serially; the
+        # BEERS_DETERMINISTIC=1 (the default) schedules -j 2 serially; the
         # parallel worker schedule is its =0 arm.
         run(args.solver, args.instance, 2, deterministic="0")
     else:

@@ -7,8 +7,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_KKT_REFORMULATION_H
-#define HIGHS_BILEVEL_KKT_REFORMULATION_H 1
+#ifndef BEERS_KKT_REFORMULATION_H
+#define BEERS_KKT_REFORMULATION_H 1
 
 #include <algorithm>
 #include <map>
@@ -37,44 +37,44 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
 #include "Highs.h"
-#include "mip/HighsMipHeuristicHook.h"
+#include "beers/mip/HighsMipHeuristicHook.h"
 #pragma clang diagnostic pop
 
-#include <bilevel/data/env_flag.hpp>
-#include <bilevel/data/mip_solver_exit_codes.hpp>
-#include <bilevel/data/pbc.hpp>
-#include <bilevel/data/instance_data.h>
-#include <bilevel/data/instance_loader.h>
-#include <bilevel/data/ll_row_view.hpp>
-#include <bilevel/data/model_builder.h>
-#include <bilevel/data/model_sanity_checker.hpp>
-#include <bilevel/data/solution_handler.h>
-#include <bilevel/data/solver_parameters.hpp>
-#include <bilevel/data/default_exception.hpp>
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/hgs_options.hpp>
-#include <bilevel/data/sparse_matrix.hpp>
-#include <bilevel/data/sparse_vector.hpp>
-#include <bilevel/data/variable_vector.hpp>
-#include <bilevel/core/ll_presolve.h>
-#include <bilevel/core/ul_presolve.h>
-#include <bilevel/core/heuristic_manager.h>
-#include <bilevel/core/sd_exact_row.h>
-#include <bilevel/core/strategy_cuts.h>
-#include <bilevel/core/dual_bound_provider.h>
-#include <bilevel/core/lambda_bound_derivation.h>
-#include <bilevel/core/lambda_bound_oracle.hpp>
-#include <bilevel/core/bilevel_greedy.h>
-#include <bilevel/core/bilevel_rounding.h>
-#include <bilevel/padm/padm_reformulation.h>
-#include <bilevel/padm/padm_heuristic.h>
-#include "bilevel/core/det_effort.hpp"
+#include <beers/data/env_flag.hpp>
+#include <beers/data/mip_solver_exit_codes.hpp>
+#include <beers/data/pbc.hpp>
+#include <beers/data/instance_data.h>
+#include <beers/data/instance_loader.h>
+#include <beers/data/ll_row_view.hpp>
+#include <beers/data/model_builder.h>
+#include <beers/data/model_sanity_checker.hpp>
+#include <beers/data/solution_handler.h>
+#include <beers/data/solver_parameters.hpp>
+#include <beers/data/default_exception.hpp>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/hgs_options.hpp>
+#include <beers/data/sparse_matrix.hpp>
+#include <beers/data/sparse_vector.hpp>
+#include <beers/data/variable_vector.hpp>
+#include <beers/core/ll_presolve.h>
+#include <beers/core/ul_presolve.h>
+#include <beers/core/heuristic_manager.h>
+#include <beers/core/sd_exact_row.h>
+#include <beers/core/strategy_cuts.h>
+#include <beers/core/dual_bound_provider.h>
+#include <beers/core/lambda_bound_derivation.h>
+#include <beers/core/lambda_bound_oracle.hpp>
+#include <beers/core/bilevel_greedy.h>
+#include <beers/core/bilevel_rounding.h>
+#include <beers/padm/padm_reformulation.h>
+#include <beers/padm/padm_heuristic.h>
+#include "beers/core/det_effort.hpp"
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
-    using RelaxationMode = highs::bilevel::padm_heuristic::RelaxationMode;
+    using RelaxationMode = beers::padm_heuristic::RelaxationMode;
 
     // heuristics component (kkt_heuristics.h): a plain class that holds a
     // reference to this object and works on its members through the
@@ -105,14 +105,14 @@ namespace highs::bilevel
       using IndexVector    = std::vector<int>;
       using CountVector    = std::vector<int>;
 
-      using SparseMatrix   = highs::bilevel::util::SparseMatrix;
-      using SparseVector   = highs::bilevel::util::SparseVector;
-      using VariableVector = highs::bilevel::util::VariableVector;
+      using SparseMatrix   = beers::util::SparseMatrix;
+      using SparseVector   = beers::util::SparseVector;
+      using VariableVector = beers::util::VariableVector;
 
-      using InstanceLoader      = highs::bilevel::util::InstanceLoader;
-      using InstanceData        = highs::bilevel::util::InstanceData;
-      using ModelBuilder        = highs::bilevel::util::ModelBuilder;
-      using ModelSanityChecker = highs::bilevel::util::ModelSanityChecker;
+      using InstanceLoader      = beers::util::InstanceLoader;
+      using InstanceData        = beers::util::InstanceData;
+      using ModelBuilder        = beers::util::ModelBuilder;
+      using ModelSanityChecker = beers::util::ModelSanityChecker;
 
       // A complementarity pair: (primal_col, dual_var_idx).  For constraint and
       // (lb!=0 / ub) complementarities primal_col is an explicit slack column;
@@ -199,7 +199,7 @@ namespace highs::bilevel
       derive_and_apply_lambda_bounds();
 
       // ---------------------------------------------------------------------
-      // C1.d ABSORPTION AUDIT (HBS_C1D_ABSORB_STATS=1; off by default, and
+      // C1.d ABSORPTION AUDIT (BEERS_C1D_ABSORB_STATS=1; off by default, and
       // deliberately a separate sweep rather than a test inside
       // apply_dominated's per-bound loop).
       //
@@ -225,7 +225,7 @@ namespace highs::bilevel
       // ---------------------------------------------------------------------
       // bilevel_sd_exact_row (default on, strict certificate gate): add the exact
       // strong-duality row directly to the existing KKT model (validity
-      // check: check/bilevel/TestSdBound.cpp). Requires, in order:
+      // check: beers/check/TestSdBound.cpp). Requires, in order:
       //   - leader_binarization_certified(): STRUCTURE proves the linking
       //     vars are implied binary (declared types are deliberately not
       //     consulted -- structure is the only sound certificate),
@@ -275,7 +275,7 @@ namespace highs::bilevel
       // never add a McCormick term for a row the provider left uncertified
       // -- an invalid M cuts off bilevel-feasible points silently.
       // (validity essay + sign verification: docs/sd_capacity_bound.md,
-      //  check/bilevel/TestSdBound.cpp, TestSdBruteForce.cpp)
+      //  beers/check/TestSdBound.cpp, TestSdBruteForce.cpp)
       // ---------------------------------------------------------------------
       void
       add_exact_sd_row(const sd_exact::SdRowSpec& spec, const core::DualBoundProvider& provider);
@@ -291,9 +291,9 @@ namespace highs::bilevel
       MIPSolverExitCode
       run_mip(Real time_limit);
 
-      Real         mip_obj_val()    const { return ::highs::bilevel::util::hgs_obj_val(model_); }
-      Real         mip_dual_bound() const { return ::highs::bilevel::util::hgs_mip_dual_bound(model_); }
-      int64_t      mip_node_count() const { return ::highs::bilevel::util::hgs_mip_node_count(model_); }
+      Real         mip_obj_val()    const { return ::beers::util::hgs_obj_val(model_); }
+      Real         mip_dual_bound() const { return ::beers::util::hgs_mip_dual_bound(model_); }
+      int64_t      mip_node_count() const { return ::beers::util::hgs_mip_node_count(model_); }
 
       Real construction_time() const { return Real(construction_time_); }
 
@@ -366,7 +366,7 @@ namespace highs::bilevel
         for (const auto& u : heur_.user_heuristics_) n.push_back(u.name);
         return n;
       }
-      // Undo the HIGHS_USERSOL_NODE_FREQ the user-owned node cadence set
+      // Undo the BEERS_USERSOL_NODE_FREQ the user-owned node cadence set
       // (no-op otherwise).  Called by the solver once run_mip returns.
       void
       restore_user_node_env();
@@ -459,7 +459,7 @@ namespace highs::bilevel
       bool leader_binarization_certified();
       RelaxationMode        relaxation_mode() const { return relaxation_mode_; }
       // Read-only view of the built KKT model (columns, rows, bilevel_
-      // pair annotations).  Test-facing: check/bilevel/TestCutValidity.cpp
+      // pair annotations).  Test-facing: beers/check/TestCutValidity.cpp
       // samples bilevel-feasible points in exactly this column space.
       const Highs& kkt_model() const { return model_; }
       // True iff the KKT model still carries complementarity structure (column
@@ -498,7 +498,7 @@ namespace highs::bilevel
 
       // ---------------------------------------------------------------------
       // The DUAL-SIDE FACTS of the bilevel presolve, derived onto the facts
-      // table dual_facts_ (bilevel/data/dual_column_facts.hpp) BEFORE the
+      // table dual_facts_ (beers/data/dual_column_facts.hpp) BEFORE the
       // dual block exists; ModelBuilder::dual_lower_level then creates the
       // dual columns WITH those boxes.  C1, the closed form and C1.d are
       // facts about the BILEVEL INSTANCE (follower-LP structure), so they
@@ -575,9 +575,9 @@ namespace highs::bilevel
       // ---------------------------------------------------------------------
 
       using PadmProblem =
-        highs::bilevel::padm_heuristic::PadmReformulation;
+        beers::padm_heuristic::PadmReformulation;
       using PadmSolver =
-        highs::bilevel::padm_heuristic::PadmHeuristic;
+        beers::padm_heuristic::PadmHeuristic;
 
       using GreedyHeuristic =
         greedy::BilevelGreedy;
@@ -629,7 +629,7 @@ namespace highs::bilevel
         bool found = false;
         Real obj = Real(1e300);
         Real secs = Real(0);
-        /// Budget units the engine spent: under HBS_DETERMINISTIC its
+        /// Budget units the engine spent: under BEERS_DETERMINISTIC its
         /// deterministic work (simplex ticks at det_ticks_per_sec), wall
         /// seconds otherwise.  Set by padm_run_root only (the
         /// padm_nopoint_cap charge); 0 elsewhere.
@@ -715,7 +715,7 @@ namespace highs::bilevel
       // block from it; NOT updated by later writers on the built model
       // (enable_sd_exact_mode), so read the model, not this,
       // for a column's live box.
-      ::highs::bilevel::util::DualColumnFacts dual_facts_;
+      ::beers::util::DualColumnFacts dual_facts_;
       // The single place that answers "tightest certified ub on lambda_r"
       // (lambda_bound_oracle.hpp).  Sources register as they certify.
       core::LambdaBoundOracle lambda_oracle_;
@@ -747,6 +747,6 @@ namespace highs::bilevel
 
     }; // class KktReformulation
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers
 
-#endif // HIGHS_BILEVEL_KKT_REFORMULATION_H
+#endif // BEERS_KKT_REFORMULATION_H

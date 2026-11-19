@@ -23,10 +23,10 @@ does not restate it — a prose copy of a diff goes stale at every merge, and th
 | | |
 |---|---|
 | What the fork is, and how to build and run it | [`README.md`](README.md) — the repository's own README; upstream's is preserved at [`README_HiGHS.md`](README_HiGHS.md) |
-| The flow through the solver, each step tagged custom / vanilla / extended | [`highs/bilevel/docs/architecture_flow.html`](highs/bilevel/docs/architecture_flow.html) |
-| Module map, conventions, and the documentation index | [`highs/bilevel/README.md`](highs/bilevel/README.md) |
-| The in-tree LP solver against pristine 1.15.1 | [`highs/bilevel/docs/untuned_lp_side.md`](highs/bilevel/docs/untuned_lp_side.md) |
-| Other changes below the MIP layer, which affect *every* model | [`highs/bilevel/docs/lp_groundwork.md`](highs/bilevel/docs/lp_groundwork.md) |
+| The flow through the solver, each step tagged custom / vanilla / extended | [`beers/docs/architecture_flow.html`](beers/docs/architecture_flow.html) |
+| Module map, conventions, and the documentation index | [`beers/README.md`](beers/README.md) |
+| The in-tree LP solver against pristine 1.15.1 | [`beers/docs/untuned_lp_side.md`](beers/docs/untuned_lp_side.md) |
+| Other changes below the MIP layer, which affect *every* model | [`beers/docs/lp_groundwork.md`](beers/docs/lp_groundwork.md) |
 | How bilevel structure reaches the solver | `highs/lp_data/HighsLp.h` — `HighsBilevelAnnotations` |
 
 ---
@@ -36,11 +36,11 @@ does not restate it — a prose copy of a diff goes stale at every merge, and th
 Useful for reviewers, and for deciding what could go upstream.
 
 **Bilevel-gated** — inert unless `HighsLp::bilevel_` is non-empty: everything the
-`highs/bilevel/` tree implements, the complementarity cut separators, λ-cleanup,
+`beers/` tree implements, the complementarity cut separators, λ-cleanup,
 complementarity propagation and branching, the complementarity presolve routines, and the pair
 remapping. Plain LP and MIP solving is unaffected at run time.
 
-Note the *compilation* is not separate: the bodies under `highs/bilevel/` link into `libhighs`,
+Note the *compilation* is not separate: the bodies under `beers/` link into `libhighs`,
 so they are built into the `highs` binary too — a change there can break a plain build even
 though it cannot change a plain solve.
 
@@ -57,7 +57,7 @@ though it cannot change a plain solve.
 | Postsolve column-transform tracking | Generic mechanism, bilevel-motivated |
 
 The LP solver differs from pristine 1.15.1 only as `untuned_lp_side.md` lists, and the LP
-agreement tests `hbs_untuned_lp_agreement_{run,optimizelp}` compare it with pristine 1.15.1 on
+agreement tests `beers_untuned_lp_agreement_{run,optimizelp}` compare it with pristine 1.15.1 on
 a sequence of LP solves. The MIP-layer changes in this table are argued result-preserving
 in-source; no CI check compares them with upstream on non-bilevel models (see below).
 
@@ -67,7 +67,7 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
 
 **Blocking**
 
-1. **Licensing and attribution.** One of the 46 `highs/bilevel/` headers
+1. **Licensing and attribution.** One of the 46 `beers/` headers
    (`data/env_flag.hpp`) carries neither the HiGHS MIT header nor an `@author` line. The
    substantive item is that **22 files credit Martin Schmidt** as `@author` — all of `padm/`
    and much of `data/`, including `instance_loader`, `model_builder`, `solution_handler` and
@@ -91,8 +91,8 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
    What a published repo still needs, written fresh: whether outside contributions to the
    bilevel solver are wanted at all, a position on AI-generated PRs, which branch a PR targets
    (`bilevel`; there is no `latest` or `master`), what CI runs (push builds only on `bilevel`,
-   PRs from any branch), and the fork-specific entry conditions — that `highs/bilevel/` bodies
-   link into `libhighs`, that `ctest -R hbs` is the suite, that
+   PRs from any branch), and the fork-specific entry conditions — that `beers/` bodies
+   link into `libhighs`, that `ctest -R beers` is the suite, that
    `docs/presolve_raw_index_contract.md` is required reading before `HPresolve.cpp`, that
    `docs/measured_negatives.md` and the documented negatives in `solver_options.md` must be
    read first, and that a performance claim needs a measurement.
@@ -103,17 +103,17 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
 **Important**
 
 4. **The environment-variable configuration surface was the main barrier to contribution.**
-   Around 207 distinct `HBS_*` / `HIGHS_*` names used to be read from the environment, not
+   Around 207 distinct `BEERS_*` / `HIGHS_*` names used to be read from the environment, not
    discoverable, not validated and not settable by a library user. Since 2026-11-19 every
    feature switch is a `HighsOptions` record named `bilevel_<feature>` (`-o`, options files,
    the C++ API), and a retired variable stops the run with an error. About eighty variables
    remain, all diagnostics, test hooks or determinism controls, documented in
-   `highs/bilevel/docs/solver_options.md`; a misspelled one is still silently ignored.
+   `beers/docs/solver_options.md`; a misspelled one is still silently ignored.
 5. **Some docs reference a layout that no longer exists.** The bulk case is fixed: 189
    mentions across 20 docs named a bilevel module as `*.hpp` when the header-only tree became
    `.h`/`.cpp` pairs, and those are now corrected. The same staleness remains in **source
    comments** — roughly 200 further `*.hpp` mentions under `highs/`, `check/` and `app/`,
-   including `check/bilevel/CMakeLists.txt`'s case commentary — and is a mechanical fix
+   including `beers/check/CMakeLists.txt`'s case commentary — and is a mechanical fix
    whenever it is wanted.
 
    What is left in the docs needs decisions, not a rename. Three cite the pre-internalization
@@ -124,7 +124,7 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
    `solver_options.md`). Both groups are historically accurate where they describe past work,
    so the choice is to mark them as history or to vendor what they name. Three further
    references are simply dead: `docs/perf_benchmarking_playbook.md` (never in this
-   repository), `highs/bilevel/docs/env_knob_audit.md` and `highs/bilevel/core/bilevel_fj.hpp`
+   repository), `beers/docs/env_knob_audit.md` and `beers/core/bilevel_fj.hpp`
    (both deleted), plus `highs/mip/HighsProductMcCormickCuts.cpp` (deleted, cited by
    `presolve_raw_index_contract.md` and `propagation_hardening.md`).
 6. **The lab-notebook docs are gone, and their evidence was kept.** The publication roadmap,
@@ -134,7 +134,7 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
    nothing outside the original sessions. Their durable content — what was tried and measured
    worse, inert or unsound, the reductions that must not be re-enabled, the premises that were
    measured false, and the measurement methodology — is consolidated in
-   `highs/bilevel/docs/measured_negatives.md`, dateless and without severities, and the
+   `beers/docs/measured_negatives.md`, dateless and without severities, and the
    bilevel README now points proposers there. What remains of this item: several design docs
    still interleave normative contracts with dated measurement logs.
 7. **No CI coverage for the non-bilevel MIP changes.** The LP agreement tests cover the LP

@@ -9,20 +9,20 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/core/bilevel_greedy.h>
-#include <bilevel/core/det_effort.hpp>
+#include <beers/core/bilevel_greedy.h>
+#include <beers/core/det_effort.hpp>
 
-#include <bilevel/data/aux_lp.h>
+#include <beers/data/aux_lp.h>
 
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
     namespace greedy
     {
 BilevelGreedy::BilevelGreedy(const Highs& src,
-                       const highs::bilevel::util::InstanceData& data,
+                       const beers::util::InstanceData& data,
                        const std::vector<DomShift>& dom_shift)
           : data_(data)
         {
@@ -320,7 +320,7 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
           have_pending_duals_ = false;
           completion_seed_ = "root-lp";
           const auto t0 = std::chrono::steady_clock::now();
-          const bool dbg = ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false);
+          const bool dbg = ::beers::util::beers_env_on("BEERS_GREEDY_DEBUG", false);
 
           // One seed: the supplied leader point (relaxation/node completion
           // -- the general primitive), clamped and rounded.  It comes from a
@@ -352,10 +352,10 @@ BilevelGreedy::detect(const Highs& src)
           ub_.assign(data_.ul_num_primal_vars, Real(0));
           for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
             {
-              lb_[v] = ::highs::bilevel::util::hgs_lb(src, v);
-              ub_[v] = ::highs::bilevel::util::hgs_ub(src, v);
-              const char t = ::highs::bilevel::util::hgs_vtype(src, v);
-              is_integer_[v] = (t == ::highs::bilevel::util::hgs_binary()) || (t == ::highs::bilevel::util::hgs_integer());
+              lb_[v] = ::beers::util::hgs_lb(src, v);
+              ub_[v] = ::beers::util::hgs_ub(src, v);
+              const char t = ::beers::util::hgs_vtype(src, v);
+              is_integer_[v] = (t == ::beers::util::hgs_binary()) || (t == ::beers::util::hgs_integer());
             }
           return true;
         }
@@ -425,7 +425,7 @@ BilevelGreedy::build_follower(const Highs& src)
           // its own async thread, so keep its LP off the shared
           // work-stealing pool).  Presolve: off as configured; THIS site
           // decides it per solve with the mode logic right below.
-          foll_ = ::highs::bilevel::util::make_aux_lp(::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true));
+          foll_ = ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(1, /*presolve_off=*/true));
           if (!foll_)
             {
               ok_ = false;
@@ -456,12 +456,12 @@ BilevelGreedy::build_follower(const Highs& src)
           // moves the DUALS onto the representative the model kept.  See the
           // derivation there, and the note on the released variant it replaced.
           for (Index v = 0; v < data_.num_primal_vars; ++v)
-            ::highs::bilevel::util::aux_lp_add_var(*foll_, ::highs::bilevel::util::hgs_lb(src, v), ::highs::bilevel::util::hgs_ub(src, v), obj[v]);
+            ::beers::util::aux_lp_add_var(*foll_, ::beers::util::hgs_lb(src, v), ::beers::util::hgs_ub(src, v), obj[v]);
 
           const Index ul_rows = data_.ul_num_primal_constraints;
           // per-row D/C entries + dense rhs via the shared LL row view
-          const ::highs::bilevel::util::LLRowView view =
-            ::highs::bilevel::util::build_ll_row_view(data_);
+          const ::beers::util::LLRowView view =
+            ::beers::util::build_ll_row_view(data_);
           for (Index r = 0; r < data_.ll_num_primal_constraints; ++r)
             {
               std::vector<int> idxs;
@@ -476,8 +476,8 @@ BilevelGreedy::build_follower(const Highs& src)
                   idxs.push_back(e.first);
                   vals.push_back(e.second);
                 }
-              ::highs::bilevel::util::aux_lp_add_constr(*foll_, Count(idxs.size()), idxs.data(), vals.data(),
-                                ::highs::bilevel::util::hgs_constr_sense(src, ul_rows + r), view.rhs[r]);
+              ::beers::util::aux_lp_add_constr(*foll_, Count(idxs.size()), idxs.data(), vals.data(),
+                                ::beers::util::hgs_constr_sense(src, ul_rows + r), view.rhs[r]);
             }
 
           // Resolve the C1.d shifts against the same row view the LP was built
@@ -517,7 +517,7 @@ BilevelGreedy::build_follower(const Highs& src)
             dom_shift_resolved_.swap(resolved);
           }
           if (!dom_shift_.empty() &&
-              ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false))
+              ::beers::util::beers_env_on("BEERS_GREEDY_DEBUG", false))
             std::cout << "[greedy-dbg] C1.d: " << dom_shift_resolved_.size()
                       << " of " << dom_shift_.size()
                       << " dual aggregation(s) armed\n";
@@ -526,7 +526,7 @@ BilevelGreedy::build_follower(const Highs& src)
           // feasibility test of a completed point
           ul_rows_.resize(ul_rows);
           for (Index r = 0; r < ul_rows; ++r)
-            ul_rows_[r].sense = ::highs::bilevel::util::hgs_constr_sense(src, r);
+            ul_rows_[r].sense = ::beers::util::hgs_constr_sense(src, r);
           for (Count p = 0; p < data_.a.num_nonzeros(); ++p)
             if (data_.a.index(p) < ul_rows)
               ul_rows_[data_.a.index(p)].rhs = data_.a.value(p);
@@ -573,12 +573,12 @@ BilevelGreedy::build_follower(const Highs& src)
               src_ub_.resize(data_.num_primal_vars);
               for (Index v = 0; v < data_.num_primal_vars; ++v)
                 {
-                  src_lb_[v] = ::highs::bilevel::util::hgs_lb(src, v);
-                  src_ub_[v] = ::highs::bilevel::util::hgs_ub(src, v);
+                  src_lb_[v] = ::beers::util::hgs_lb(src, v);
+                  src_ub_[v] = ::beers::util::hgs_ub(src, v);
                 }
               ll_sense_.resize(data_.ll_num_primal_constraints);
               for (Index r = 0; r < data_.ll_num_primal_constraints; ++r)
-                ll_sense_[r] = ::highs::bilevel::util::hgs_constr_sense(
+                ll_sense_[r] = ::beers::util::hgs_constr_sense(
                   src, data_.ul_num_primal_constraints + r);
             }
         }
@@ -596,13 +596,13 @@ BilevelGreedy::ensure_hpr_model()
         {
           if (fc_hpr_) return true;
           if (Index(src_lb_.size()) != data_.num_primal_vars) return false;
-          const ::highs::bilevel::util::LLRowView view =
-            ::highs::bilevel::util::build_ll_row_view(data_);
+          const ::beers::util::LLRowView view =
+            ::beers::util::build_ll_row_view(data_);
           const Index n_ll   = data_.ll_num_primal_constraints;
           const Index n_prim = data_.num_primal_vars;
           {
               // silent, one thread, presolve at the backend's default
-              fc_hpr_ = ::highs::bilevel::util::make_aux_lp(::highs::bilevel::util::aux_lp_settings(
+              fc_hpr_ = ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(
                   1, /*presolve_off=*/false));
               if (!fc_hpr_) return false;
               std::vector<double> lbs(n_prim), ubs(n_prim);
@@ -611,7 +611,7 @@ BilevelGreedy::ensure_hpr_model()
                   lbs[v] = src_lb_[v];
                   ubs[v] = src_ub_[v];
                 }
-              ::highs::bilevel::util::aux_lp_add_vars(*fc_hpr_, n_prim, lbs,
+              ::beers::util::aux_lp_add_vars(*fc_hpr_, n_prim, lbs,
                                                       ubs);
               // objective stays 0: we want a FEASIBLE point of the HPR, not
               // an optimal one -- optimising is what puts the root LP on the
@@ -637,7 +637,7 @@ BilevelGreedy::ensure_hpr_model()
                   hs.push_back(ll_sense_[r]);
                   hr.push_back(view.rhs[r]);
                 }
-              ::highs::bilevel::util::aux_lp_add_constrs(
+              ::beers::util::aux_lp_add_constrs(
                 *fc_hpr_, Index(hs.size()), int(hc.size()), hb, hc, hv, hs,
                 hr);
               charge_build(fc_hpr_->effort());
@@ -670,7 +670,7 @@ BilevelGreedy::hpr_leader(Real time_limit, std::vector<Real>& out)
             return false;
           fc_hpr_leader_.assign(data_.ul_num_primal_vars, Real(0));
           for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
-            fc_hpr_leader_[v] = ::highs::bilevel::util::aux_lp_x(*fc_hpr_, v);
+            fc_hpr_leader_[v] = ::beers::util::aux_lp_x(*fc_hpr_, v);
           out = fc_hpr_leader_;
           return true;
         }
@@ -698,7 +698,7 @@ BilevelGreedy::optimize(LpSolverInterface& m, double time_limit,
           t.ticks += m.effort() - t0;
           t.secs += result.seconds;
           if (result.status == LpStatus::kWorkLimit) ++t.work_stops;
-          return ::highs::bilevel::util::aux_lp_exit_code(m, result, "greedy");
+          return ::beers::util::aux_lp_exit_code(m, result, "greedy");
         }
 
 double
@@ -749,7 +749,7 @@ BilevelGreedy::solve_follower_on(LpSolverInterface& m, const std::vector<Real>& 
                 const Real tol = Real(1e-6) * (Real(1) + std::fabs(leader[v]));
                 if (leader[v] < lb_[v] - tol || leader[v] > ub_[v] + tol)
                   {
-                    if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG",
+                    if (::beers::util::beers_env_on("BEERS_GREEDY_DEBUG",
                                                            false))
                       std::cerr << "[greedy-dbg] leader outside its effective "
                                    "box: rejected\n";
@@ -758,8 +758,8 @@ BilevelGreedy::solve_follower_on(LpSolverInterface& m, const std::vector<Real>& 
               }
           for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
             {
-              ::highs::bilevel::util::aux_lp_set_lb(m, v, leader[v]);
-              ::highs::bilevel::util::aux_lp_set_ub(m, v, leader[v]);
+              ::beers::util::aux_lp_set_lb(m, v, leader[v]);
+              ::beers::util::aux_lp_set_ub(m, v, leader[v]);
             }
           // THE TIME LIMIT ON A PERSISTENT MODEL IS CUMULATIVE, NOT PER-SOLVE.
           // HiGHS compares options_.time_limit against timer_.read() -- the
@@ -808,14 +808,14 @@ BilevelGreedy::solve_follower_on(LpSolverInterface& m, const std::vector<Real>& 
           const auto t_solve = std::chrono::steady_clock::now();
           const MIPSolverExitCode st = optimize(m, solve_limit, presolve, time_limit);
           if (&m == foll_.get()) ++foll_solves_;
-          if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false))
+          if (::beers::util::beers_env_on("BEERS_GREEDY_DEBUG", false))
             std::cerr << "[greedy-dbg] follower solve limit=" << time_limit
                       << " took " << std::chrono::duration<Real>(
                            std::chrono::steady_clock::now() - t_solve).count()
                       << "s\n";
           if (st != MIPSolverExitCode::OPTIMAL)
             {
-              if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false))
+              if (::beers::util::beers_env_on("BEERS_GREEDY_DEBUG", false))
                 std::cerr << "[greedy-dbg] follower status "
                           << unsigned(st) << " at this leader\n";
               // An INFEASIBLE or UNBOUNDED follower is a statement about
@@ -842,7 +842,7 @@ BilevelGreedy::solve_follower_on(LpSolverInterface& m, const std::vector<Real>& 
 
           foll_out.assign(data_.ll_num_primal_vars, Real(0));
           for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
-            foll_out[j] = ::highs::bilevel::util::aux_lp_x(m, data_.ul_num_primal_vars + j);
+            foll_out[j] = ::beers::util::aux_lp_x(m, data_.ul_num_primal_vars + j);
 
           feas = evaluate_point(leader, foll_out, F_out);
           return FollowerStatus::OK;
@@ -902,8 +902,8 @@ BilevelGreedy::finish_duals(const std::vector<Real>& leader, Real time_limit,
           ++sel_checked_;
           if (!dual_violates_box(out)) return;
           ++sel_violated_;
-          if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false) ||
-              ::highs::bilevel::util::hbs_verbose())
+          if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false) ||
+              ::beers::util::beers_verbose())
             {
               // magnitude: max absolute excess over the effective box, and
               // the same relative to 1 + |bound|
@@ -995,10 +995,10 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
           const Index ul = data_.ul_num_primal_vars;
           const Index n_ll_vars = data_.ll_num_primal_vars;
           const bool dbg =
-            ::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false) ||
-            ::highs::bilevel::util::hbs_verbose();
-          const ::highs::bilevel::util::LLRowView view =
-            ::highs::bilevel::util::build_ll_row_view(data_);
+            ::beers::util::beers_env_on("BEERS_PADM_DEBUG", false) ||
+            ::beers::util::beers_verbose();
+          const ::beers::util::LLRowView view =
+            ::beers::util::build_ll_row_view(data_);
           if (!dual_lp_)
             {
               sel_cost_.assign(n_duals, Real(0));
@@ -1052,9 +1052,9 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
                     HighsInt(lp.a_matrix_.index_.size()));
                 }
               // silent, one thread, presolve at the backend's default
-              dual_lp_ = ::highs::bilevel::util::make_aux_lp(::highs::bilevel::util::aux_lp_settings(
+              dual_lp_ = ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(
                   1, /*presolve_off=*/false));
-              if (!dual_lp_ || ::highs::bilevel::util::aux_lp_load(
+              if (!dual_lp_ || ::beers::util::aux_lp_load(
                                  *dual_lp_, std::move(lp)) != LpReturn::kOk)
                 {
                   dual_lp_.reset();
@@ -1287,4 +1287,4 @@ BilevelGreedy::apply_dom_shift(std::vector<Real>& out) const
 
     } // namespace greedy
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers

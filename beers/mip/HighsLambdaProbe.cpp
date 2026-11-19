@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-#include "mip/HighsLambdaProbe.h"
+#include "beers/mip/HighsLambdaProbe.h"
 
 #include <algorithm>
 #include <atomic>
@@ -14,11 +14,11 @@
 #include <cstdio>
 #include <utility>
 
-#include "bilevel/data/env_flag.hpp"
+#include "beers/data/env_flag.hpp"
 #include "mip/HighsDomain.h"
 #include "mip/HighsMipSolverData.h"
 
-// HBS_LAMBDA_PROBE_STATS: process totals of the probe's decisions, printed
+// BEERS_LAMBDA_PROBE_STATS: process totals of the probe's decisions, printed
 // at exit, with the wall time spent in lambdaProbeNode after the incremental
 // skip (diagnostic only; no decision reads a clock).  Print-only; the
 // fingerprint hashes every probed evaluation's
@@ -66,7 +66,7 @@ struct LambdaProbeStats {
 };
 LambdaProbeStats* lambdaProbeStats() {
   static const bool on =
-      highs::bilevel::util::hbs_env_on("HBS_LAMBDA_PROBE_STATS", false);
+      beers::util::beers_env_on("BEERS_LAMBDA_PROBE_STATS", false);
   if (!on) return nullptr;
   static LambdaProbeStats stats;
   return &stats;

@@ -5,8 +5,8 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-// Root primal stack, MIP side (bilevel/core/root_primal.hpp,
-// bilevel/docs/heuristics.md "Root primal stack"): complementarity RINS
+// Root primal stack, MIP side (beers/core/root_primal.hpp,
+// beers/docs/heuristics.md "Root primal stack"): complementarity RINS
 // (bilevel_clns) and the lambda overlay on the root LP point (bilevel_root_dual_overlay).
 // Kept out of the stock HighsMipSolverData / HighsPrimalHeuristics
 // translation units, which only carry the call sites.
@@ -18,10 +18,10 @@
 #include <sstream>
 #include <vector>
 
-#include "bilevel/core/det_effort.hpp"
-#include "bilevel/core/root_primal.hpp"
-#include "bilevel/data/log_layout.hpp"
-#include "mip/HighsLambdaCleanup.h"
+#include "beers/core/det_effort.hpp"
+#include "beers/core/root_primal.hpp"
+#include "beers/data/log_layout.hpp"
+#include "beers/mip/HighsLambdaCleanup.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsPrimalHeuristics.h"
@@ -35,8 +35,8 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
   // neighbourhood searched EXHAUSTIVELY is retried with the least confident
   // pins dropped; a run that hits its node/effort cap ends the ladder.  One
   // budget (clns_time, budget seconds: effort seconds under
-  // HBS_DETERMINISTIC, see complementarityLns) over the whole ladder.
-  const auto& rpc = highs::bilevel::core::root_primal_config();
+  // BEERS_DETERMINISTIC, see complementarityLns) over the whole ladder.
+  const auto& rpc = beers::core::root_primal_config();
   // The umbrella bilevel_root_heuristics=off switches it off too.
   if (!mipsolver.options_mip_->bilevel_clns ||
       !mipsolver.options_mip_->bilevel_root_heuristics ||
@@ -97,7 +97,7 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
 void HighsMipSolverData::printComplementarityLnsRow(double ub_before,
                                                     double secs) const {
   if (!mipsolver.options_mip_->output_flag) return;
-  namespace lg = ::highs::bilevel::util;
+  namespace lg = ::beers::util;
   const bool improved = upper_bound < ub_before;
   std::ostringstream obj;
   // upper_bound is internal: minimization sense, model offset excluded.
@@ -141,7 +141,7 @@ void HighsMipSolverData::rootLambdaOverlayAtHook(
   // after postsolve).
   if (origin == kExternalMipSolutionQueryOriginRootFirstLp &&
       firstlpsol.size() == n && firstlp_solved_ &&
-      firstlp_ticks_ >= min_root * highs::bilevel::core::det_ticks_per_sec())
+      firstlp_ticks_ >= min_root * beers::core::det_ticks_per_sec())
     rootLambdaOverlay(firstlpsol, "first");
   else if (origin == kExternalMipSolutionQueryOriginEvaluateRootNode4 &&
            upper_bound == kHighsInf && rootlpsol.size() == n &&
@@ -220,7 +220,7 @@ void HighsMipSolverData::rootLambdaOverlay(const std::vector<double>& sol,
                                       ? "overlay-rejected"
                                       : "lp-point-rejected";
   }
-  if (highs::bilevel::core::root_primal_config().log)
+  if (beers::core::root_primal_config().log)
     printf("[root-overlay] origin=%s result=%s ub_before=%.10g "
          "ub_after=%.10g lb=%.10g closed=%d ticks=%.4g rticks=%.4g "
          "root_ticks=%.4g time=%.3f\n",
@@ -345,7 +345,7 @@ int HighsPrimalHeuristics::complementarityLns(
   heur.createNewNode();
   heur.setMinReliable(0);
 
-  // BUDGET.  Under HBS_DETERMINISTIC (default on) time_budget is in EFFORT
+  // BUDGET.  Under BEERS_DETERMINISTIC (default on) time_budget is in EFFORT
   // seconds: deterministic work -- the search LP's simplex ticks, the
   // certification repair LPs' ticks, and a per-node and per-publish charge
   // scaled by the LP size -- at the calibrated tick rate, so the search (and
@@ -371,8 +371,8 @@ int HighsPrimalHeuristics::complementarityLns(
   // mode, where only the between-dive check exists, one 9-node dive on
   // sing326_50_50 spent 86-90 s (almost all in lambda-cleanup LPs) against
   // a 0.5 s budget.
-  const bool det = ::highs::bilevel::core::det_effort();
-  const double tps = ::highs::bilevel::core::det_ticks_per_sec();
+  const bool det = ::beers::core::det_effort();
+  const double tps = ::beers::core::det_ticks_per_sec();
   const double k_tick = 0.77, k_rtick = 0.38, k_node = 825.0, k_publish = 38.0;
   const double lp_size = double(heurlp.numNonzeros() + heurlp.numRows() +
                                 heurlp.numCols());
@@ -500,7 +500,7 @@ int HighsPrimalHeuristics::complementarityLns(
   if (improved && ub_before < kHighsInf)
     md.complprobeupperlimit = md.upper_limit;
   // one line per call with the heuristic's own cost
-  if (::highs::bilevel::core::root_primal_config().log)
+  if (::beers::core::root_primal_config().log)
     printf(
       "[clns] lane=rins result=%s end=%s unpin=%.2f ub_before=%.10g "
       "ub_after=%.10g pairs=%d pinned=%d skipped=%d free=%d nodes=%lld "

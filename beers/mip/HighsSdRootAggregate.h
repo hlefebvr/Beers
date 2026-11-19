@@ -24,7 +24,7 @@
  *
  * Against mode 1 this pays presolve and the root-scale LP once instead of
  * twice; the certificate differs (derived on the presolved model), which
- * is the measured trade.  Design + measurements: bilevel/docs/sd_aggregation.md.
+ * is the measured trade.  Design + measurements: beers/docs/sd_aggregation.md.
  */
 #ifndef MIP_HIGHS_SD_ROOT_AGGREGATE_H_
 #define MIP_HIGHS_SD_ROOT_AGGREGATE_H_
@@ -36,7 +36,7 @@ struct HighsMipSolverData;
 
 /// Is every link of `tmpl` covered on its STORED (original-space) boxes
 /// alone -- a constant factor, or a box admitting one of the four facet
-/// families: the root coverage gate's rule (HBS_SD_GATE_MIX included)
+/// families: the root coverage gate's rule (BEERS_SD_GATE_MIX included)
 /// evaluated before presolve has tightened anything?
 ///
 /// A PROTECTION POLICY, not a gate: the template is always installed and

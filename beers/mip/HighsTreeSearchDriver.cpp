@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-#include "mip/HighsTreeSearchDriver.h"
+#include "beers/mip/HighsTreeSearchDriver.h"
 
 #include <atomic>
 #include <chrono>
@@ -17,8 +17,8 @@
 #include <numeric>
 #include <thread>
 
-#include "bilevel/core/det_effort.hpp"
-#include "bilevel/data/env_flag.hpp"
+#include "beers/core/det_effort.hpp"
+#include "beers/data/env_flag.hpp"
 #include "mip/HighsCliqueTable.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
@@ -98,8 +98,8 @@ bool HighsTreeSearchDriver::diveWorker(HighsInt i, HighsInt nodeLim) {
   return nodeLim != kHighsIInf && worker.search_ptr_->nnodes >= diveNodeLim;
 }
 
-// HBS_NODE_PROFILE driver-segment timing (serial): RAII accumulator.
-static const bool _drv_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+// BEERS_NODE_PROFILE driver-segment timing (serial): RAII accumulator.
+static const bool _drv_prof = std::getenv("BEERS_NODE_PROFILE") != nullptr;
 struct DrvTimer {
   bool on;
   HighsTimer& t;
@@ -814,10 +814,10 @@ bool HighsTreeSearchDriver::parallelArmed() {
     // denominated in synthetic simplex ticks (wall clock would make worker
     // spawn timing -- and hence the tree -- machine/load-dependent).
     const bool time_armed =
-        highs::bilevel::core::det_effort()
+        beers::core::det_effort()
             ? mipdata_->getLp().effort() >=
                   kParallelStartSecs *
-                      highs::bilevel::core::det_ticks_per_sec()
+                      beers::core::det_ticks_per_sec()
             : timer_.read() >= kParallelStartSecs;
     if (mipdata_->num_nodes >= kParallelStartNodes || time_armed)
       parallel_armed = true;
@@ -1561,7 +1561,7 @@ bool HighsTreeSearchDriver::run() {
         {mipdata_->upper_bound, mipdata_->nodequeue.getBestLowerBound(), lb_pub}));
     mipdata_->checkLimits();
     mipdata_->printDisplayLine();
-    if (!submip && highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false))
+    if (!submip && beers::util::beers_env_on("BEERS_VERBOSE", false))
       std::cout << "[async-tree] workers=" << k << " steals=" << st.steals.load()
                 << " pauses=" << st.pauses.load()
                 << " armed-at-node=" << async_armed_at_node

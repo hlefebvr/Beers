@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "Highs.h"
-#include "lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpSolverInterface.h"
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsMipSolver.h"
 
@@ -246,7 +246,7 @@ class HighsLpRelaxation {
 
   void loadModel();
 
-  // Bilevel diagnostic (HBS_COUPLING_STATS): after each solved node LP, count
+  // Bilevel diagnostic (BEERS_COUPLING_STATS): after each solved node LP, count
   // the cut rows whose support spans BOTH a dual-block column (lambda) and a
   // non-lambda column -- i.e. rows that break the primal/dual block-diagonal
   // structure of the KKT relaxation.  Aggregated into a per-process histogram

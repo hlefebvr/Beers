@@ -404,7 +404,7 @@ R(error_j)         :  lam_8577 + mu_lb(e_j) - mu_ub(e_j)              = -1
 [prop-r2] rule then pins `error_j = 1` for all 3305 pos-side errors (the neg
 analogue gives the other 925; 3305+925 = 4230). Both cascades are *healthy* on
 tip -- the INFINITY-REMOVAL MARK in `HighsDomain::updateActivityLbChange` is
-what made them fire; `HIGHS_COMPL_PROP_VERBOSE` shows `calls=3 changes=925` and
+what made them fire; `BEERS_COMPL_PROP_VERBOSE` shows `calls=3 changes=925` and
 `calls=7 changes=5159` inside the probe's own domain.
 
 What was missing was the *branch*. At depth 0 the two aggregate pairs measure
@@ -416,7 +416,7 @@ while the solver branched on `error_j` pairs of residual 1, one per node, for
 **The fix.** `probePass` already evaluates BOTH sides of every pair (that is
 how `improving_lb` is built), so the two-sided value `min(zA, zB)` is free.
 `complementarityRootProbe` keeps the pairs whose `min(zA, zB)` reaches
-`complrootlpobj + HBS_BRANCH_LEVERAGE_FRAC * root_gap` (default 0.3), best
+`complrootlpobj + BEERS_BRANCH_LEVERAGE_FRAC * root_gap` (default 0.3), best
 first, capped at `bilevel_leverage_branching` (default 8), in
 `compl_leverage_pairs_`. `selectBranchingCandidate` branches on the first one
 still open in the node.
@@ -465,7 +465,7 @@ the same binary took mushroom-best_50_50 from 5 nodes/16.4s to a **300s TIMEOUT
 at 47793 nodes**. Project notes predating that fix describe mushroom as timing
 out -- they are stale.
 
-## Where a probe pass's time goes (2026-09-11 pass, `HBS_PROBE_TRACE`)
+## Where a probe pass's time goes (2026-09-11 pass, `BEERS_PROBE_TRACE`)
 
 Every pass measured is 98-100 % forced-LP solves; propagation, changeBound,
 backtrack+flush and decision cascades are together <= 2 % (the pre-2026-07
@@ -605,7 +605,7 @@ solve the pivots dominate.
 
 ## Yield curves and scan order (2026-09-14, `[probe-yield]`)
 
-`[probe-yield]` (under `HBS_PROBE_TRACE`) records one point per decision:
+`[probe-yield]` (under `BEERS_PROBE_TRACE`) records one point per decision:
 evals, deterministic effort and LP wall so far.  Over 20 instances that run
 a pass (`-t 120 -j 1`, this machine) the curves split into two populations:
 
@@ -915,7 +915,7 @@ geomean probe-time ratio over 17 instances with probe>0.5s: 0.932
 **Mushroom and the root cut loop.**  In the first sweep version the sweep's
 extra decisions cascaded into 400 fixings that lifted the root LP bound from
 0 to 3305 of 4230; root cut separation then ran to its cap of 2*sqrt(pairs)
-= 221 rounds (73 s) where the 5-node tree needs 0.5 s.  `HBS_SEP_TRACE`
+= 221 rounds (73 s) where the 5-node tree needs 0.5 s.  `BEERS_SEP_TRACE`
 (new, diagnostic) shows why no stall fires: the bound creeps by about 1 per
 round every round, so neither the direction stall nor the bound stall (k
 rounds WITHOUT improvement) triggers.  A relative-progress exit (rounds
@@ -1313,7 +1313,7 @@ seven above 5 s are 3-5 rounds on giant LPs (neos-5049753-cuanza_50_50
 columns; co-100 32 s), all time-limited instances, identical between the
 two arms.  That is per-round LP re-solve cost, not creep.  A
 relative-progress exit is therefore not built; the per-round trace
-`HBS_SEP_TRACE` stays for the day it is.
+`BEERS_SEP_TRACE` stays for the day it is.
 
 ### Root cuts: the branch's fixings change what the ROOT separator finds
 

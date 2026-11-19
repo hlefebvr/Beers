@@ -13,13 +13,13 @@
 // includes
 // ----------------------------------------------------------------------------
 
-#include <bilevel/data/solver_parameters.hpp>
+#include <beers/data/solver_parameters.hpp>
 
 // ----------------------------------------------------------------------------
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -105,7 +105,7 @@ namespace highs::bilevel
 
   } // namespace util
 
-} // namespace highs::bilevel
+} // namespace beers
 
 #endif // UTIL_HGS_OPTIONS_CCT
 

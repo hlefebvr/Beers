@@ -10,7 +10,7 @@ Both solvers prove the same optimum on `sorrell3_0_100` (lp-lp, 1024 vars,
 169,162 LL constraints, 170,186 complementarities). The difference is entirely
 what presolve is allowed to do to the pairs:
 
-| | CPLEX 22.1.2 (SOS1-KKT, reform off) | highs-bilevel (defaults) |
+| | CPLEX 22.1.2 (SOS1-KKT, reform off) | beers (defaults) |
 |---|---|---|
 | complementarities eliminated | **170,186 / 170,186** (512 + 42,990 redundant-SOS + 126,684 by aggregation) | 43,502 (LL presolve; = CPLEX's redundant-SOS count exactly) |
 | aggregator substitutions | **209,732** (3 passes) | 0 on pair members |

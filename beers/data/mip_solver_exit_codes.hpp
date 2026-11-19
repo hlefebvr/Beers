@@ -15,7 +15,7 @@
 // class definitions
 // ------------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
   /// Exit codes
   enum class MIPSolverExitCode : unsigned int
@@ -40,7 +40,7 @@ namespace highs::bilevel
 
   }; // MIPSolverExitCode
 
-} // namespace highs::bilevel
+} // namespace beers
 
 #endif // MIP_SOLVER_EXIT_CODES_CCT
 

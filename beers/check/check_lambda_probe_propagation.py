@@ -6,10 +6,10 @@ relative-improvement clause and the pre-test of a one-infinity side's
 infinite entry), the fused capacity threshold (computed in the propagation
 scan) and the lambda-side probe's activity-free candidate pre-filter only
 skip work whose result is known.  Default solves and the two shadows
-(HBS_PROP_ROW_SKIP_SHADOW evaluates the pre-tests without skipping,
-HBS_PROP_FUSED_CAPACITY_SHADOW recomputes every fused threshold) must agree
+(BEERS_PROP_ROW_SKIP_SHADOW evaluates the pre-tests without skipping,
+BEERS_PROP_FUSED_CAPACITY_SHADOW recomputes every fused threshold) must agree
 on status, bounds, nodes, LP iterations, synthetic ticks and every
-HBS_LAMBDA_PROBE_STATS decision counter including the probe fingerprint.
+BEERS_LAMBDA_PROBE_STATS decision counter including the probe fingerprint.
 The shadows scan the two sides of a row separately, so they also check that
 the one-scan propagateRowBoth gives the same deductions.  The shadows must
 report checks and no mismatch, the pre-tests must skip entries, the
@@ -17,7 +17,7 @@ pre-filter must rule out pairs, and the probe must have pinned on the first
 instance.  A plain MIP solved with the `highs` binary checks the shared
 propagation path outside the bilevel layer.
 
-usage: check_lambda_probe_propagation.py <highs-bilevel> <highs> \
+usage: check_lambda_probe_propagation.py <beers> <highs> \
            <instance-root> <plain-mip.mps>
 """
 import os
@@ -28,13 +28,13 @@ from pathlib import Path
 
 solver, highs, root, plain_mip = sys.argv[1:5]
 base_env = {k: v for k, v in os.environ.items()
-            if not k.startswith("HBS_PROP_") and not k.startswith("HBS_LAMBDA_PROBE")}
-base_env["HBS_LAMBDA_PROBE_STATS"] = "1"
+            if not k.startswith("BEERS_PROP_") and not k.startswith("HBS_LAMBDA_PROBE")}
+base_env["BEERS_LAMBDA_PROBE_STATS"] = "1"
 
 ARMS = {
     "on": {},
-    "row-skip-shadow": {"HBS_PROP_ROW_SKIP_SHADOW": "1"},
-    "fused-capacity-shadow": {"HBS_PROP_FUSED_CAPACITY_SHADOW": "1"},
+    "row-skip-shadow": {"BEERS_PROP_ROW_SKIP_SHADOW": "1"},
+    "fused-capacity-shadow": {"BEERS_PROP_FUSED_CAPACITY_SHADOW": "1"},
 }
 
 

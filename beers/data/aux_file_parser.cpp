@@ -7,9 +7,9 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/data/aux_file_parser.h>
+#include <beers/data/aux_file_parser.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace util
   {
@@ -25,20 +25,20 @@ AUXFileParser::parse_dimension(const std::string& text, const char* what)
 	  }
 	catch (...)
 	  {
-	    throw highs::bilevel::util::DefaultException(
+	    throw beers::util::DefaultException(
 	      e_where, std::string("Invalid number after ") + what + ": '"
 	                 + text + "'.");
 	  }
 	if (consumed != text.size())
-	  throw highs::bilevel::util::DefaultException(
+	  throw beers::util::DefaultException(
 	    e_where, std::string("Trailing characters after the ") + what
 	               + " value: '" + text + "'.");
 	if (value < 0)
-	  throw highs::bilevel::util::DefaultException(
+	  throw beers::util::DefaultException(
 	    e_where, std::string("Negative ") + what + " value: '" + text
 	               + "'.");
 	if (value > static_cast<long long>(std::numeric_limits<Dimension>::max()))
-	  throw highs::bilevel::util::DefaultException(
+	  throw beers::util::DefaultException(
 	    e_where, std::string("Value after ") + what
 	               + " does not fit the index type: '" + text + "'.");
 	return static_cast<Dimension>(value);
@@ -56,11 +56,11 @@ AUXFileParser::parse_real(const std::string& text, const char* what)
 	  }
 	catch (...)
 	  {
-	    throw highs::bilevel::util::DefaultException(
+	    throw beers::util::DefaultException(
 	      e_where, std::string("Invalid ") + what + ": '" + text + "'.");
 	  }
 	if (consumed != text.size())
-	  throw highs::bilevel::util::DefaultException(
+	  throw beers::util::DefaultException(
 	    e_where, std::string("Trailing characters in ") + what + ": '"
 	               + text + "'.");
 	return static_cast<Real>(value);
@@ -89,7 +89,7 @@ AUXFileParser::parse_aux_file(const std::string& filename,
 	  {
 	    std::string e_where("AUX_FILE_PARSER");
 	    std::string e_msg("Couldn't open .aux file.");
-	    throw highs::bilevel::util::DefaultException(e_where, e_msg);
+	    throw beers::util::DefaultException(e_where, e_msg);
 	  }
 
 	std::string line;
@@ -131,7 +131,7 @@ AUXFileParser::parse_aux_file(const std::string& filename,
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg("Variable line must contain name and objective coefficient.");
-		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
+		    throw beers::util::DefaultException(e_where, e_msg);
 		  }
 		const Real coeff =
 		  parse_real(tokens.back(), "objective coefficient in variable line");
@@ -172,7 +172,7 @@ AUXFileParser::parse_aux_file(const std::string& filename,
 		      {
 			std::string e_where("AUX_FILE_PARSER");
 			std::string e_msg("Missing value after @NUMVARS.");
-			throw highs::bilevel::util::DefaultException(e_where, e_msg);
+			throw beers::util::DefaultException(e_where, e_msg);
 		      }
 		    while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
 		    start = 0;
@@ -184,7 +184,7 @@ AUXFileParser::parse_aux_file(const std::string& filename,
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg("Duplicate @NUMVARS.");
-		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
+		    throw beers::util::DefaultException(e_where, e_msg);
 		  }
 		N_seen = true;
 		continue;
@@ -204,7 +204,7 @@ AUXFileParser::parse_aux_file(const std::string& filename,
 		      {
 			std::string e_where("AUX_FILE_PARSER");
 			std::string e_msg("Missing value after @NUMCONSTRS.");
-			throw highs::bilevel::util::DefaultException(e_where, e_msg);
+			throw beers::util::DefaultException(e_where, e_msg);
 		      }
 		    while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
 		    start = 0;
@@ -216,7 +216,7 @@ AUXFileParser::parse_aux_file(const std::string& filename,
 		  {
 		    std::string e_where("AUX_FILE_PARSER");
 		    std::string e_msg("Duplicate @NUMCONSTRS.");
-		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
+		    throw beers::util::DefaultException(e_where, e_msg);
 		  }
 		seen_ = true;
 		continue;
@@ -230,7 +230,7 @@ AUXFileParser::parse_aux_file(const std::string& filename,
 		    std::string e_msg = std::string("@NUMVARS and @NUMCONSTRS must appear before @VARSBEGIN. Missing: ");
 		    if (!N_seen) e_msg += "@NUMVARS ";
 		    if (!seen_) e_msg += "@NUMCONSTRS";
-		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
+		    throw beers::util::DefaultException(e_where, e_msg);
 		  }
 		in_vars = true;
 		continue;
@@ -243,7 +243,7 @@ AUXFileParser::parse_aux_file(const std::string& filename,
 		    std::string e_msg = std::string("@NUMVARS and @NUMCONSTRS must appear before @CONSTRSBEGIN. Missing: ");
 		    if (!N_seen) e_msg += "@NUMVARS ";
 		    if (!seen_) e_msg += "@NUMCONSTRS";
-		    throw highs::bilevel::util::DefaultException(e_where, e_msg);
+		    throw beers::util::DefaultException(e_where, e_msg);
 		  }
 		in_constr = true;
 		continue;
@@ -280,22 +280,22 @@ AUXFileParser::parse_aux_file(const std::string& filename,
 	  {
 	    std::string e_where("AUX_FILE_PARSER");
 	    std::string e_msg("Aux file must specify @NUMVARS and @NUMCONSTRS before variable and constraint sections.");
-	    throw highs::bilevel::util::DefaultException(e_where, e_msg);
+	    throw beers::util::DefaultException(e_where, e_msg);
 	  }
 	if (Dimension(ll_var_names.size()) != N)
 	  {
 	    std::string e_where("AUX_FILE_PARSER");
 	    std::string e_msg("Number of variable names in @VARSBEGIN..@VARSEND does not match @NUMVARS.");
-	    throw highs::bilevel::util::DefaultException(e_where, e_msg);
+	    throw beers::util::DefaultException(e_where, e_msg);
 	  }
 	if (Dimension(ll_constr_names.size()) != M)
 	  {
 	    std::string e_where("AUX_FILE_PARSER");
 	    std::string e_msg("Number of constraint names in @CONSTRSBEGIN..@CONSTRSEND does not match @NUMCONSTRS.");
-	    throw highs::bilevel::util::DefaultException(e_where, e_msg);
+	    throw beers::util::DefaultException(e_where, e_msg);
 	  }
 
       }
 
   } // namespace util
-} // namespace highs::bilevel
+} // namespace beers

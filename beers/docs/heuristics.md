@@ -7,27 +7,27 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 A caller can add its own primal heuristic to the bilevel solver without touching
 `KktHeuristics` or the MIP search: derive from `BilevelHeuristic`
-(`core/bilevel_heuristic.h`), register it with `HiGHSBilevelSolver::add_heuristic` before
+(`core/bilevel_heuristic.h`), register it with `Solver::add_heuristic` before
 `solve()`, and the solver runs it at the call points its schedule names, next to the built-in
 portfolio. C++ library only. A complete program is
-[`examples/bilevel_user_heuristic.cpp`](../../../examples/bilevel_user_heuristic.cpp); the design
+[`examples/bilevel_user_heuristic.cpp`](../examples/bilevel_user_heuristic.cpp); the design
 record (with every decision and why) is [`user_heuristics_plan.md`](user_heuristics_plan.md).
 
 ```cpp
-class MyHeuristic : public highs::bilevel::BilevelHeuristic {
+class MyHeuristic : public beers::BilevelHeuristic {
  public:
   std::string name() const override { return "my-heur"; }        // table row
-  highs::bilevel::HeuristicSchedule schedule() const override {
-    highs::bilevel::HeuristicSchedule s;
-    s.call_points = highs::bilevel::HeuristicCallPoint::kRoot
-                    | highs::bilevel::HeuristicCallPoint::kNode;
-    s.root_slot = highs::bilevel::RootSlot::kLast;                 // or kFirst
+  beers::HeuristicSchedule schedule() const override {
+    beers::HeuristicSchedule s;
+    s.call_points = beers::HeuristicCallPoint::kRoot
+                    | beers::HeuristicCallPoint::kNode;
+    s.root_slot = beers::RootSlot::kLast;                 // or kFirst
     s.time_cap = 2.0;            // wall s per call; 0 = 5 % of the time limit
     s.source_letter = 'K';       // tree-table Src letter (default 'E')
     return s;
   }
-  void run(const highs::bilevel::BilevelHeuristicContext& ctx,
-           highs::bilevel::BilevelCandidateSink& sink) override {
+  void run(const beers::BilevelHeuristicContext& ctx,
+           beers::BilevelCandidateSink& sink) override {
     while (!ctx.should_stop()) { /* ... */ sink.submit_leader(x); }
   }
 };
@@ -45,23 +45,23 @@ solver.solve(options);
 | `kNode` | at published node LP points, after node PADM, on the heuristic's **own** node budget (see below): `node_freq`, `node_min_depth`, optional exponential `backoff` after two dry runs, its own warm-up `node_start`. | off |
 
 **Node cadence.** The MIP publishes a node LP point every K-th evaluated open node
-(`HIGHS_USERSOL_NODE_FREQ`). *Built-in cadence:* when the built-in node engines are on
+(`BEERS_USERSOL_NODE_FREQ`). *Built-in cadence:* when the built-in node engines are on
 (`padm_node_freq` > 0 with PADM or node rounding on), K = `padm_node_freq` and `node_freq`
 counts those publications -- the heuristic fires on every `node_freq`-th one. *User cadence:*
 otherwise the kNode user heuristics own it: K = the smallest `node_freq` among them, and
 `node_freq` counts evaluated open nodes -- each heuristic fires once at least `node_freq`
 nodes have passed since its last fire (so `node_freq` 3 and 6 fire every 3rd and 6th node).
 Either way, under the parallel tree only the main thread's dives publish, so there `node_freq`
-effectively counts publications. The user-owned cadence's `HIGHS_USERSOL_NODE_FREQ` is
+effectively counts publications. The user-owned cadence's `BEERS_USERSOL_NODE_FREQ` is
 restored to its previous value (or unset) when the solve returns.
 
 **Node budget.** A user heuristic's node runs have their own cumulative pool (5 % of the B&B
 budget, as node PADM) and their own backoff. They are **not** charged to or gated by the
 built-ins' shared node pool (`kNodeHeurPoolFrac`, 2 %), do **not** count toward the dry-streak
-kill switch (`HBS_NODE_HEUR_DRY_MAX`), and keep running after that switch has latched the
+kill switch (`BEERS_NODE_HEUR_DRY_MAX`), and keep running after that switch has latched the
 built-in node heuristics off. Warm-up: `schedule().node_start` seconds of the solver's budget
-clock (effort seconds under `HBS_DETERMINISTIC`) before the first node fire; the default `-1`
-uses the built-in warm-up `HBS_NODE_HEUR_START` (5 s). The built-in node path is exactly as
+clock (effort seconds under `BEERS_DETERMINISTIC`) before the first node fire; the default `-1`
+uses the built-in warm-up `BEERS_NODE_HEUR_START` (5 s). The built-in node path is exactly as
 without registrations.
 
 `run()` is always called **serially on the MIP main thread** (also under the parallel tree,
@@ -92,7 +92,7 @@ global hard wall deadline. Callbacks must use deterministic own iteration limits
 for computation outside those services. Fixed-backend reproducibility assumes
 the callback itself is deterministic and the global deadline does not bind.
 
-`HBS_DETERMINISTIC=1` serializes the bilevel algorithm even if multiple threads
+`BEERS_DETERMINISTIC=1` serializes the bilevel algorithm even if multiple threads
 are requested. `=0` retains the parallel tree/root probe/root race/PADM lanes and
 wall budgets. See [determinism.md](determinism.md) for backend-local work units,
 limits and the superseded historical wall-pool compromise.
@@ -119,7 +119,7 @@ ones are left to `inject_best`, which re-offers the accepted one first, and cert
 64 unexamined user points per injection), after **64 certifications** (a hard per-call
 limit, both modes), and once the certification's own allowance is spent -- one cap of wall
 time measured from the end of `run()` (so a call takes at most ~2x its cap), or the call's
-effort account under `HBS_DETERMINISTIC` -- or the `-t` deadline has passed (the best point
+effort account under `BEERS_DETERMINISTIC` -- or the `-t` deadline has passed (the best point
 is always tried unless the deadline is gone; points not reached are dropped). The certification time is the heuristic's own (row
 time, sepa pool). Verdicts are memoised. Only ACCEPTED user points count in the round's decisions
 -- the stop rules (`have_point`, the at-bound short-circuit, the budget latch, the PADM
@@ -158,7 +158,7 @@ effective column bounds when the MIP published them (`has_valid_bounds()`).
 ## Reporting
 
 A root call leaves a row named `name()` in the Heuristics table (star = the injected point)
-and a `[heur-attr]` line under `HBS_HEUR_ATTR`; node runs appear as `name (nodes)` in the
+and a `[heur-attr]` line under `BEERS_HEUR_ATTR`; node runs appear as `name (nodes)` in the
 report's Heuristics summary. Incumbents a heuristic produces carry `schedule().source_letter`
 in the tree table's Src column -- default `E` (external). It must be an ASCII letter or digit
 that no built-in source prints; `A B C D F G H I J L N O P R S T U W X Y Z l p u z` are taken
@@ -194,9 +194,9 @@ they are dropped with a warning.
 ## Zero registrations change nothing
 
 Every new path is guarded on a registration (or on the option being off). Checked when this
-landed: `highs-bilevel` output with default options -- objective, nodes, the heuristics table,
+landed: `beers` output with default options -- objective, nodes, the heuristics table,
 the whole log up to timing figures -- is identical to the pre-feature build on all 36 vendored
-instances, with and without `-V`; ctest `hbs_user_heur_portfolio_*` re-checks that two no-op
+instances, with and without `-V`; ctest `beers_user_heur_portfolio_*` re-checks that two no-op
 registrations leave the built-in log unchanged.
 
 # Staged: root/node heuristics (from source comments)
@@ -287,7 +287,7 @@ Mechanism:
   from run to run -- while the chain already holds a point within the gap.
 * Join: after the chain's own seeded DVS and inside the silencer, the lane candidates are appended
   after the chain's in the fixed order dual-first, scale-aware, whatever the
-  finish order -- the table rows and `HBS_HEUR_ATTR` list them that way.
+  finish order -- the table rows and `BEERS_HEUR_ATTR` list them that way.
   inject_best keeps the best objective; its sort is stable, so a tie goes to
   the chain, then to the first lane.
 * DVS from both sources: the seeded walk runs FIRST from the chain's own
@@ -302,7 +302,7 @@ Mechanism:
   reaches -46.27.
 * Memory gate (5e6 KKT nnz, a constant): each lane instance is a
   full InstanceData copy plus two HiGHS models.
-* The test hook `HBS_TEST_PADM_LANES_SEQUENTIAL=1` is the measurement arm:
+* The test hook `BEERS_TEST_PADM_LANES_SEQUENTIAL=1` is the measurement arm:
   the same two runs with the same budgets, one after the other after the
   alternate pass, at any `-j`.
 
@@ -467,7 +467,7 @@ attempt can produce nothing:
 
 The trigger now also requires `MAX_PENALTY_PARAM_REACHED`.
 
-Measured on `bab2_0_100` (`HBS_PADM_DEBUG`): `attempt1 iters=0 exit=Time limit
+Measured on `bab2_0_100` (`BEERS_PADM_DEBUG`): `attempt1 iters=0 exit=Time limit
 reached`, then the rescue runs 29.7 s and also completes **zero** ADM
 iterations. 59.5 s of root heuristics for nothing. Same on `bab6_0_100`
 (59.0 s) and `atlanta-ip_0_100` (58.4 s). The failure is structural rather than
@@ -525,7 +525,7 @@ clamp stops them). Since 2026-11-15 the tick clamp ends that solve at the budget
 (15 work-s for nothing); before, it ran to the deadline.
 
 **Measured.** Root census over the 326 campaign cells at `-t 300`, one
-node, seeds 0-2 (`HBS_PADM_DEBUG` plus print-only counters): the jump fired
+node, seeds 0-2 (`BEERS_PADM_DEBUG` plus print-only counters): the jump fired
 in 1234 of 1374 root PADM run segments on 216 cells and was followed by a
 new point in none. 232 of the segments held no point (64 cells). With the
 stop, every root heuristic row and the root incumbent are identical on
@@ -599,7 +599,7 @@ iterations less per root run; its 300 s primal and gap move both ways
 (worse on 3 of 5 seeds). square47 and square41 never stall (their root
 PADM ticks are identical).
 
-## PADM root-mode default sweeps (from app/RunHighsBilevel.cpp, option defaults)
+## PADM root-mode default sweeps (from beers/app/RunBeers.cpp, option defaults)
 
 padm_mode default 3 (objective-cut improvement rounds): mode-1 points are
 barely feasible and rarely prune; mode 2 lands within a few percent of the
@@ -682,7 +682,7 @@ globally valid -- it retains an optimum, not every KKT point. Acceptable here
 ONLY because PADM's output is a candidate `addIncumbent` re-certifies. Do not
 reuse this copy where the duals must be valid at every KKT point.
 
-Measured (`HBS_DETERMINISTIC=1`, sequential, pinned binary + .so, TL 300):
+Measured (`BEERS_DETERMINISTIC=1`, sequential, pinned binary + .so, TL 300):
 
 * `OR30x250-0.25_9.dat-0`: 7 injections carried a pin violation and each one
   had to be rescued by the repair LP; now 0 violations and `usersol-repair`
@@ -836,7 +836,7 @@ injection, so the user-solution repair LP never fires:
 | ub RELEASE (old) | 0 | 0 | 10.96s | 0 | 81.2482 accepted |
 | ub AGGREGATION | 0 | 0 | 10.96s | 0 | 81.2482 accepted |
 
-(`HBS_LAMBDA_CLEANUP_STATS=1`, pinned binary + `.so`. The two OFF arms agree to
+(`BEERS_LAMBDA_CLEANUP_STATS=1`, pinned binary + `.so`. The two OFF arms agree to
 the iteration, which is what shows the mechanism is the thing being measured.)
 
 122-instance check against `lb-shift-300` (`--jobs 3`, `-t 300`, same setting as
@@ -864,7 +864,7 @@ lb-only, 10 non-firing controls:
   ROOT LP at identical node counts, i.e. entirely inside it.
 
 Structural check of the unified loop on all 26 both-sides-fire instances
-(`HBS_GREEDY_DEBUG=1`): on the 19 where greedy is enabled, the armed count
+(`BEERS_GREEDY_DEBUG=1`): on the 19 where greedy is enabled, the armed count
 equals the committed pin count EXACTLY -- 43k entries in total across both dual
 blocks, `neos-4722843-widden_0_100` alone contributing 36955 (2743 lb + 34212
 ub) -- so the per-entry sign check never dropped anything. The derived
@@ -874,7 +874,7 @@ UL-rows-containing-LL-variables gate, so greedy never runs there at all.
 
 ### The lb side, when it landed (2026-08-26)
 
-MEASURED (`HBS_DETERMINISTIC=1`, sequential, pinned binary + `.so`, TL 300,
+MEASURED (`BEERS_DETERMINISTIC=1`, sequential, pinned binary + `.so`, TL 300,
 `-r lp-lp -j 1`), the case this exists for:
 
 | `sing326_0_100` | greedy-root | time | nodes |
@@ -970,7 +970,7 @@ respect this model's dual-side pins, and is accepted after re-derivation.
 The two gates that ARE applied up front -- integrality and the `lin_sd`
 exactness check -- are primal, out of any repair's reach.
 
-Measured (`HBS_DETERMINISTIC=1`, sequential, pinned binary + .so):
+Measured (`BEERS_DETERMINISTIC=1`, sequential, pinned binary + .so):
 
 * `biella1_0_100`: baseline skipped padm/greedy-sweep/round-cand and starred
   a `greedy-root` point it then rejected. Now the rejection is seen first, the
@@ -1146,7 +1146,7 @@ from deterministic quantities only").
 
 ## Root-heuristic chain budget: soft, and checked BETWEEN engines (2026-09-15) (from kkt_heuristics.cpp, RootHeuristicPass)
 
-The root heuristics run as one consecutive chain -- greedy's completion (one follower LP), the candidate polish, PADM -- and share ONE soft budget (`HBS_HEUR_POOL_FRAC`, 5% of the B&B limit, floored at 2 s). Three properties, in order of importance:
+The root heuristics run as one consecutive chain -- greedy's completion (one follower LP), the candidate polish, PADM -- and share ONE soft budget (`BEERS_HEUR_POOL_FRAC`, 5% of the B&B limit, floored at 2 s). Three properties, in order of importance:
 
 **An engine is never truncated mid-run.** The budget is checked between engines only. Truncating is what made the old design waste work: a partial follower LP yields nothing at all, and the trace on the zero-upper-level-row models is literally `follower status 8` followed by `greedy-root --` and a solve that ends with no incumbent. The completions are therefore UNCAPPED -- bounded only by the wall deadline and the effort left -- and their cost still accrues to `heur_spent_` (since 2026-11-16 including the follower LP's presolve, which booked nothing before: square47_0_100's completion 0 -> 15.6 work-s; since the auxiliary-LP clock follow-up (also 2026-11-16) the build of its LPs, booked on the first run: 15.6 -> 18.3 work-s), it just cannot cut them off. This is what makes `eilA101-2_0_100`, `tbfp-network_0_100` and `supportcase6_0_100` produce a point from greedy's own completion, and what lets `neos-5104907-jarama_0_100` find 54500.8814088 where the shipped code found nothing at all.
 
@@ -1170,7 +1170,7 @@ pattern: 73-87% of single pair flips make the pinned LP infeasible.  64 of
 the 99 optima are found in the tree by the lambda overlay at an integral
 node LP with degenerate duals.  Two ways around the 1-opt wall:
 
-* **Dual-vertex search (DVS, `bilevel/core/dual_vertex_search`).** The
+* **Dual-vertex search (DVS, `beers/core/dual_vertex_search`).** The
   follower's dual polyhedron D does not depend on the leader.  Each vertex
   support S of D gives a pinned KKT LP V(S) whose optimum is bilevel
   feasible, so the optimum is min over vertices of V, and a simplex pivot
@@ -1307,7 +1307,7 @@ fallback (neos-934278_50_50, sing326_50_50, supportcase6_50_50) and the lane
 
 **Determinism.**  The stack as first built stopped on WALL time (DVS caps
 and LP time limits, CLNS budget and ladder deadline, PADM no-point charge),
-so identical runs diverged under load.  Under `HBS_DETERMINISTIC` all of it
+so identical runs diverged under load.  Under `BEERS_DETERMINISTIC` all of it
 is now budgeted by deterministic work: DVS by simplex ticks plus per-solve,
 per-iteration-row, per-FTRAN, per-presolve and per-IPM-iteration charges
 scaled by the model size (a warm pinned LP is ~10 iterations; its cost is
@@ -1325,7 +1325,7 @@ ticks include its block presolves and postsolves since 2026-11-16.
 Evidence: the recommended stack on 14 instances run alone, with 3 parallel
 jobs, and with 3 jobs plus 4 busy loops (wall up to 2x) gives identical
 nodes, LP iterations, heuristic LP iterations, root incumbents and primal
-bounds (14/14); the same binary with `HBS_DETERMINISTIC=0` diverges on 5 of
+bounds (14/14); the same binary with `BEERS_DETERMINISTIC=0` diverges on 5 of
 14 between the idle and the 3-job run (air04's root incumbent and node
 count among them).  Side effect of the clamp: CLNS on sing326_50_50 spent
 86-90 s in ONE dive in wall mode (lambda-cleanup LPs of 700k-nonzero node
@@ -1419,7 +1419,7 @@ lane).  The other arms share the root dual overlay and a seeded dry window
 of 0.03; LEAN (the recommended configuration) runs a CLNS ladder budget of
 0.3 with the default lane dry floor 0.05, MID a CLNS budget of 0.4 and a
 root-LP dry-window floor of 0.1, FULL a CLNS budget of 0.5 and the same
-floor.  These parameters are fixed in `bilevel/core/root_primal.hpp` now
+floor.  These parameters are fixed in `beers/core/root_primal.hpp` now
 (seeded dry window 0.03, root-LP dry floor 0.1, CLNS budget 1.0,
 `kHeurWallFactor` 5).  Wall ratios are
 common-solved sgeo(1) against a knobs-off run of the same binary,
@@ -1480,7 +1480,7 @@ regression (x1.028; the 1-10 s bin is x1.004).
 
 **Review pass (2026-09-26, branch rev2-design).**  One umbrella
 switch replaced the 13-knob configuration (values: the MID
-arm above; `bilevel/core/root_primal.hpp`), settled A/B knobs became
+arm above; `beers/core/root_primal.hpp`), settled A/B knobs became
 constants, and CLNS / the root overlay moved into `mip/HighsRootPrimal.cpp`
 (knob table: `solver_options.md`).  Measured changes (M2, `-j 1`, 2 jobs,
 MID config, primal-lab `runs/rv-*`):

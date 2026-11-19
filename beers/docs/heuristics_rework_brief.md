@@ -34,7 +34,7 @@ a bolt-on: the call-point problem is the reason (1) exists.
 ### What the bilevel side does today
 
 The bilevel heuristics (PADM, greedy, rounding, FJ) live in
-`highs/bilevel/core/kkt_heuristics.h` and are reached ONLY through
+`beers/core/kkt_heuristics.h` and are reached ONLY through
 `kCallbackMipUserSolution`.  `heuristics_callback` dispatches on
 `data_out->external_solution_query_origin` and handles exactly two origins:
 `kExternalMipSolutionQueryOriginEvaluateRootNode4` and
@@ -56,8 +56,8 @@ deliberately whether "once" should mean once per solve or once per seed.
 
 ### Why it is outside the solver at all
 
-`highs/mip/` includes exactly two leaf headers from `highs/bilevel/`
-(`det_effort.hpp`, `env_flag.hpp`) and `highs/bilevel/` includes nothing from
+`highs/mip/` includes exactly two leaf headers from `beers/`
+(`det_effort.hpp`, `env_flag.hpp`) and `beers/` includes nothing from
 `highs/mip/`.  The bilevel layer is a consumer of HiGHS through its public API,
 and the callback is the only inversion point.  On top of that, PADM needs the
 BILEVEL decomposition -- leader/follower split and the follower LP to alternate
@@ -66,7 +66,7 @@ MIP plus the annotations on `HighsLp::bilevel_`.
 
 So "move PADM into `highs/mip/`" is a port of the problem representation, not a
 file move.  The shape worth building is: keep the implementation in
-`highs/bilevel/`, but own the INVOCATION in the core -- a small abstract
+`beers/`, but own the INVOCATION in the core -- a small abstract
 interface declared in `highs/mip/`, implemented by the bilevel layer, called at
 the same timings the native heuristics use.  The callback then becomes one
 implementation detail rather than the mechanism.

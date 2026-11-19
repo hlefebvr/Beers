@@ -13,14 +13,14 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-#include <bilevel/core/time_traits.hpp>
-#include <bilevel/data/hgs_options.hpp>
+#include <beers/core/time_traits.hpp>
+#include <beers/data/hgs_options.hpp>
 
 // ----------------------------------------------------------------------------
 // class definitions
 // ----------------------------------------------------------------------------
 
-namespace highs::bilevel
+namespace beers
 {
   namespace padm_heuristic
   {
@@ -36,9 +36,9 @@ namespace highs::bilevel
       using Real     	   = double;
       using IntValue       = int;
       using Count    	   = int;
-      using SolverOptions = highs::bilevel::util::HGSOptions;
+      using SolverOptions = beers::util::HGSOptions;
 
-      using TimeTraits   = highs::bilevel::TimeTraits;
+      using TimeTraits   = beers::TimeTraits;
       using TimeDuration = typename TimeTraits::TimeDuration;
       //@}
 
@@ -100,7 +100,7 @@ namespace highs::bilevel
       /// Tick-clamp EVERY LP block solve to the run's remaining tick budget
       /// (tick_limit() minus the ticks used), not only the probe's first
       /// alternation, so the tick budget -- never the wall -- is what ends
-      /// the run.  For the root PADM lanes and, under HBS_DETERMINISTIC,
+      /// the run.  For the root PADM lanes and, under BEERS_DETERMINISTIC,
       /// the serial root path and node PADM (whose only wall stop there is
       /// the global deadline; see clamp_factor() for how hard it bites on
       /// node PADM).  On the serial root path it used to be off, so that a
@@ -310,7 +310,7 @@ namespace highs::bilevel
 
   } // namespace padm_heuristic
 
-} // namespace highs::bilevel
+} // namespace beers
 
 #endif // OPTIONS_CCT
 

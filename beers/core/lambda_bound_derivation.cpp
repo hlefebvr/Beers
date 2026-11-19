@@ -7,9 +7,9 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <bilevel/core/lambda_bound_derivation.h>
+#include <beers/core/lambda_bound_derivation.h>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
@@ -38,8 +38,8 @@ derive(const InstanceData& data,
             dl[data.dl.index(p)] = data.dl.value(p);
 
         // Per-row D/C entries + dense rhs via the shared LL row view.
-        const ::highs::bilevel::util::LLRowView view =
-          ::highs::bilevel::util::build_ll_row_view(data);
+        const ::beers::util::LLRowView view =
+          ::beers::util::build_ll_row_view(data);
         const std::vector<Real>& rhs = view.rhs;
 
         // Per-row follower entries, and per-column the number of rows in which
@@ -74,7 +74,7 @@ derive(const InstanceData& data,
             for (Index r = 0; r < n; ++r)
               {
                 if (data.constraint_sense[ul + r] !=
-                    ::highs::bilevel::util::hgs_equal())
+                    ::beers::util::hgs_equal())
                   continue;
                 for (const auto& e : view.D[r])
                   if (e.first >= 0 && e.first < data.num_primal_vars)
@@ -101,7 +101,7 @@ derive(const InstanceData& data,
               const Real  lo = data.primal_vars.lb(c);
               const Real  hi = data.primal_vars.ub(c);
               const Real  contrib = std::max(v * lo, v * hi);
-              if (!(contrib < ::highs::bilevel::util::hgs_infinity()))
+              if (!(contrib < ::beers::util::hgs_infinity()))
                 { cx_unbounded[r] = 1; continue; }
               cx_max[r] += contrib;
             }
@@ -124,7 +124,7 @@ derive(const InstanceData& data,
             // '<=' only: an equality row's dual is free, so there is no
             // "lower it" direction to argue about.
             if (data.constraint_sense[ul + r] !=
-                ::highs::bilevel::util::hgs_less_equal())
+                ::beers::util::hgs_less_equal())
               continue;
 
             const Index j = row_col[r];
@@ -154,4 +154,4 @@ derive(const InstanceData& data,
 
     } // namespace lambda_bounds
   } // namespace core
-} // namespace highs::bilevel
+} // namespace beers

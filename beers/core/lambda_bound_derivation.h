@@ -41,23 +41,23 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_LAMBDA_BOUND_DERIVATION_H
-#define HIGHS_BILEVEL_LAMBDA_BOUND_DERIVATION_H 1
+#ifndef BEERS_LAMBDA_BOUND_DERIVATION_H
+#define BEERS_LAMBDA_BOUND_DERIVATION_H 1
 
 #include <cmath>
 #include <vector>
 
-#include <bilevel/data/highs_model_ops.h>
-#include <bilevel/data/instance_data.h>
-#include <bilevel/data/ll_row_view.hpp>
+#include <beers/data/highs_model_ops.h>
+#include <beers/data/instance_data.h>
+#include <beers/data/ll_row_view.hpp>
 
-namespace highs::bilevel
+namespace beers
 {
   namespace core
   {
     namespace lambda_bounds
     {
-      using InstanceData = highs::bilevel::util::InstanceData;
+      using InstanceData = beers::util::InstanceData;
 
       struct Result
       {
@@ -90,6 +90,6 @@ namespace highs::bilevel
 
     }  // namespace lambda_bounds
   }  // namespace core
-}  // namespace highs::bilevel
+}  // namespace beers
 
-#endif  // HIGHS_BILEVEL_LAMBDA_BOUND_DERIVATION_H
+#endif  // BEERS_LAMBDA_BOUND_DERIVATION_H

@@ -36,7 +36,7 @@
 
 #include "Highs.h"
 #include "catch.hpp"
-#include "mip/HighsComplementarityBranching.h"
+#include "beers/mip/HighsComplementarityBranching.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsPseudocost.h"
 
@@ -79,7 +79,7 @@ const ComplementarityBranchingPolicyRegistrar kExampleRegistrar(
     });
 
 // ---------------------------------------------------------------------------
-// The worked example of highs/bilevel/docs/branching_policies.md: branch on
+// The worked example of beers/docs/branching_policies.md: branch on
 // the violated pair with the smallest pair index.  Kept here, compiled and
 // solved, so the documented code cannot rot -- edit both together.
 // ---------------------------------------------------------------------------
@@ -96,7 +96,7 @@ class SmallestIndexPolicy : public ComplementarityBranchingPolicy {
       if (sel.empty() || pair < ctx.candidates[(size_t)sel.index].pair_index) {
         sel.source = HighsComplBranchSelection::Source::kViolated;
         sel.index = (HighsInt)k;
-        sel.score = -(double)pair;  // diagnostic only (HBS_BRANCH_TRACE)
+        sel.score = -(double)pair;  // diagnostic only (BEERS_BRANCH_TRACE)
       }
     }
     return sel;
@@ -798,9 +798,9 @@ TEST_CASE("compl-branching-doc-example-smallest-index", "[compl_branching]") {
 // ---------------------------------------------------------------------------
 // Engine-side leverage promotion.  Hidden ([.]): compl_leverage_pairs_ is
 // only published when the root probe's two-sided value clears
-// HBS_BRANCH_LEVERAGE_FRAC of the root gap, and that knob is latched per
+// BEERS_BRANCH_LEVERAGE_FRAC of the root gap, and that knob is latched per
 // process, so ctest runs this case in its own process with the gate at 0
-// (hbs_unit_compl_branching_promotion in CMakeLists.txt).
+// (beers_unit_compl_branching_promotion in CMakeLists.txt).
 // ---------------------------------------------------------------------------
 namespace {
 struct PromoteStats {

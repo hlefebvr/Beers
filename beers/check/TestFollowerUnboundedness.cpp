@@ -1,10 +1,10 @@
-#include "bilevel/core/follower_unboundedness.h"
-#include "bilevel/core/ll_presolve.h"
-#include "bilevel/core/ul_presolve.h"
-#include "bilevel/core/solver.h"
+#include "beers/core/follower_unboundedness.h"
+#include "beers/core/ll_presolve.h"
+#include "beers/core/ul_presolve.h"
+#include "beers/core/solver.h"
 #include "Highs.h"
 #include "TestUtil.hpp"
-#include "lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpSolverInterface.h"
 
 #include <cfenv>
 #include <chrono>
@@ -15,11 +15,11 @@
 #include <vector>
 
 namespace {
-using Data = highs::bilevel::util::InstanceData;
-using Outcome = highs::bilevel::core::FollowerUnboundednessOutcome;
-using Result = highs::bilevel::core::FollowerUnboundednessResult;
+using Data = beers::util::InstanceData;
+using Outcome = beers::core::FollowerUnboundednessOutcome;
+using Result = beers::core::FollowerUnboundednessResult;
 using Clock = std::chrono::steady_clock;
-using hbs_test::check;
+using beers_test::check;
 
 Data instance(const std::vector<double>& lower,
               const std::vector<double>& upper,
@@ -51,7 +51,7 @@ void entry(Data& d, int row, int col, double value) {
 }
 
 Result run(const Data& d) {
-  return highs::bilevel::core::check_follower_unboundedness(
+  return beers::core::check_follower_unboundedness(
       d, 1, Clock::now() + std::chrono::seconds(5));
 }
 
@@ -65,7 +65,7 @@ void expect(const Data& d, Outcome outcome, bool solved, const char* message) {
 
 void unlimited_api_budget() {
   const auto directory = std::filesystem::temp_directory_path() /
-      ("hbs-recession-api-" + std::to_string(Clock::now().time_since_epoch().count()));
+      ("beers-recession-api-" + std::to_string(Clock::now().time_since_epoch().count()));
   std::filesystem::create_directory(directory);
   struct Cleanup {
     std::filesystem::path directory;
@@ -82,17 +82,17 @@ void unlimited_api_budget() {
         "@VARSBEGIN\nY 1\n@VARSEND\n@CONSTRSBEGIN\nRF\n@CONSTRSEND\n";
     for (const double limit : {1e30, std::numeric_limits<double>::infinity()}) {
       for (const bool enabled : {true, false}) {
-        highs::bilevel::core::KktReformulation problem(stem.string() + ".mps", stem.string() + ".aux");
-        highs::bilevel::core::HiGHSBilevelSolver solver(problem);
-        highs::bilevel::core::Options options;
+        beers::core::KktReformulation problem(stem.string() + ".mps", stem.string() + ".aux");
+        beers::core::Solver solver(problem);
+        beers::core::Options options;
         check(HighsOptions().bilevel_follower_unboundedness_check &&
               options.follower_unboundedness_time_limit() == 1.0,
               "API defaults enable the check with a one-second cap");
         options.time_limit(limit);
         if (!enabled) options.check_follower_unboundedness(false);
         solver.solve(options);
-        check(solver.status() == (unbounded ? highs::bilevel::core::StatusCode::INFEASIBLE
-                                           : highs::bilevel::core::StatusCode::OPTIMAL),
+        check(solver.status() == (unbounded ? beers::core::StatusCode::INFEASIBLE
+                                           : beers::core::StatusCode::OPTIMAL),
               std::string(std::isfinite(limit) ? "large finite" : "unlimited") +
                   " API budget supports " + (unbounded ? "infeasibility detection" : "ordinary continuation"));
         check(problem.ll_presolve().stats().recession_checked == enabled,
@@ -158,39 +158,39 @@ int main() {
   expect(shared, Outcome::kImprovingDirection, true,
          "upper rows and leader-dependent follower RHS cannot restrict the cone");
   auto integrated = shared;
-  highs::bilevel::core::ULPresolve upper_presolve;
+  beers::core::ULPresolve upper_presolve;
   upper_presolve.run(integrated);
   check(integrated.primal_vars.lb(2) == shared.primal_vars.lb(2) &&
         integrated.primal_vars.ub(2) == shared.primal_vars.ub(2),
         "upper presolve preserves original follower bound finiteness");
-  highs::bilevel::core::LLPresolve lower_presolve;
-  highs::bilevel::core::LLPresolveOptions presolve_options;
+  beers::core::LLPresolve lower_presolve;
+  beers::core::LLPresolveOptions presolve_options;
   presolve_options.check_follower_unboundedness = true;
   presolve_options.deadline = Clock::now() + std::chrono::seconds(5);
   const auto presolve_outcome = lower_presolve.run(integrated, presolve_options);
-  check(presolve_outcome == highs::bilevel::core::BilevelPresolveOutcome::kInfeasible,
+  check(presolve_outcome == beers::core::BilevelPresolveOutcome::kInfeasible,
         "follower presolve owns the recession infeasibility outcome");
   check(lower_presolve.stats().recession_checked &&
         lower_presolve.stats().recession.outcome == Outcome::kImprovingDirection &&
         lower_presolve.stats().secs >= lower_presolve.stats().recession_secs,
         "follower statistics report the recession result and include its time");
   auto boxed_before_fixing = instance({0}, {7}, {1});
-  highs::bilevel::core::LLPresolve fixing_presolve;
+  beers::core::LLPresolve fixing_presolve;
   presolve_options.deadline = Clock::now() + std::chrono::seconds(5);
   check(fixing_presolve.run(boxed_before_fixing, presolve_options) ==
-            highs::bilevel::core::BilevelPresolveOutcome::kReady &&
+            beers::core::BilevelPresolveOutcome::kReady &&
         fixing_presolve.stats().recession.outcome == Outcome::kBoxed,
         "cheap bypass sees original bounds before follower duality fixing");
   check(boxed_before_fixing.primal_vars.lb(2) == 7 &&
         boxed_before_fixing.primal_vars.ub(2) == 7,
         "ordinary follower presolve continues after the recession bypass");
   auto large_budget_data = shared;
-  highs::bilevel::core::LLPresolve large_budget_presolve;
+  beers::core::LLPresolve large_budget_presolve;
   auto large_budget_options = presolve_options;
   large_budget_options.deadline = Clock::time_point::max();
   large_budget_options.follower_unboundedness_time_limit = 1e30;
   check(large_budget_presolve.run(large_budget_data, large_budget_options) ==
-            highs::bilevel::core::BilevelPresolveOutcome::kInfeasible,
+            beers::core::BilevelPresolveOutcome::kInfeasible,
         "a large finite presolve cap cannot overflow the absolute deadline");
   auto empty_d = instance({0}, {inf}, {1}, {'=', '<'});
   empty_d.C.add_entry(0, empty_d.ul_num_primal_constraints, 1);
@@ -226,11 +226,11 @@ int main() {
   expect(invalid, Outcome::kInconclusive, false,
          "nonfinite original matrix entries are inconclusive");
 
-  const auto expired = highs::bilevel::core::check_follower_unboundedness(
+  const auto expired = beers::core::check_follower_unboundedness(
       lower_row, 1, Clock::now() - std::chrono::seconds(1));
   check(expired.outcome == Outcome::kInconclusive && !expired.lp_solved,
         "expired check budget never starts an unlimited auxiliary solve");
-  const auto bad_threads = highs::bilevel::core::check_follower_unboundedness(
+  const auto bad_threads = beers::core::check_follower_unboundedness(
       lower_row, -1, Clock::now() + std::chrono::seconds(5));
   check(bad_threads.outcome == Outcome::kInconclusive && !bad_threads.lp_solved,
         "invalid auxiliary thread settings cannot silently use defaults");
@@ -247,15 +247,15 @@ int main() {
   const auto ray_data = instance({0}, {inf}, {1});
   {
     const auto deadline = Clock::now() + std::chrono::seconds(10);
-    const auto tiny = highs::bilevel::core::check_follower_unboundedness(
+    const auto tiny = beers::core::check_follower_unboundedness(
         ray_data, 1, deadline, .5);
     check(tiny.outcome == Outcome::kInconclusive && !tiny.lp_solved && tiny.work == .5,
           "tiny deterministic structural budget cannot certify a ray");
-    const auto generous = highs::bilevel::core::check_follower_unboundedness(
+    const auto generous = beers::core::check_follower_unboundedness(
         ray_data, 1, deadline, 1e10);
     check(generous.outcome == Outcome::kImprovingDirection && generous.lp_solved,
           "generous deterministic budget preserves exact recession certificate");
   }
   unlimited_api_budget();
-  return hbs_test::failures ? 1 : 0;
+  return beers_test::failures ? 1 : 0;
 }
