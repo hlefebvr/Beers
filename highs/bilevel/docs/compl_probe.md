@@ -382,7 +382,7 @@ interdiction40-9 48->35, both reproducible).
 
 ## Leverage-promoted branching candidates (from HighsMipSolverData.cpp, complementarityRootProbe / HighsComplementarityBranching.cpp, complBranchPromote)
 
-**The gap.** `HighsSearch::selectBranchingCandidate` only considers pairs the
+**The gap.** `HighsSearch::complementarityBranch` only considers pairs the
 node LP *violates* (`pairval.violation <= feastol` -> `continue`). On a KKT
 model the highest-leverage dichotomy is routinely one the LP *satisfies*: its
 dual sits at 0 in the LP optimum, so the pair scores zero violation, yet

@@ -86,8 +86,7 @@ namespace highs::bilevel::core
                "improve, and -P off switches root and node PADM off";
       if (name == "HBS_PADM_NODE")
         return "; on runs node PADM at every 50th evaluated open node, and "
-               "another frequency is the C++ API's Options::padm_node_freq "
-               "(HBS_TEST_PADM_NODE_FREQ in tests)";
+               "another frequency is the C++ API's Options::padm_node_freq";
       return "";
     }
   } // namespace

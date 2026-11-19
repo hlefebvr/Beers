@@ -677,8 +677,8 @@ struct HighsMipSolverData {
   // large fraction of the root gap, best first.  These are exactly the pairs
   // whose dual-zero child unlocks a mass FBBT cascade -- and, because the node
   // LP typically SATISFIES such a pair (its dual sits at 0 in the LP), the
-  // ordinary violation filter in HighsSearch::selectBranchingCandidate never
-  // admits them as candidates.  The list lets selectBranchingCandidate branch
+  // ordinary violation filter in HighsSearch::complementarityBranch never
+  // admits them as candidates.  The list lets complementarityBranch branch
   // on them anyway.  PRIORITY ONLY: a complementarity pair is a valid
   // dichotomy whether or not the node LP violates it, and both children are
   // still required to strictly tighten the local domain, so this can never
