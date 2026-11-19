@@ -10,6 +10,7 @@
 #include <cstring>
 #include <numeric>
 
+#include "beers/node/default_node_relaxation.h"
 #include "lp_data/HConst.h"
 #include "mip/HighsCutGeneration.h"
 #include "mip/HighsDomainChange.h"
@@ -57,6 +58,17 @@ HighsSearch::HighsSearch(HighsMipWorker& mipworker, HighsPseudocost& pseudocost)
   const bool global_domain_infeasible = this->localdom.infeasible();
   this->localdom.setDomainChangeStack(std::vector<HighsDomainChange>());
   if (global_domain_infeasible) this->localdom.markInfeasible();
+}
+
+void HighsSearch::setRelaxation(
+    std::unique_ptr<beers::NodeRelaxation> relaxation) {
+  relaxation_ = std::move(relaxation);
+  lp = relaxation_ ? relaxation_->jointLp() : nullptr;
+}
+
+void HighsSearch::setLpRelaxation(HighsLpRelaxation* lp) {
+  setRelaxation(std::unique_ptr<beers::NodeRelaxation>(
+      new beers::DefaultNodeRelaxation(*lp)));
 }
 
 double HighsSearch::checkSol(const std::vector<double>& sol,
@@ -1784,8 +1796,9 @@ HighsSearch::NodeResult HighsSearch::branch() {
                                   localdom.row_lower_.data(),
                                   localdom.row_upper_.data());
     // temporarily use the fresh LP for the HighsSearch class
-    HighsLpRelaxation* tmpLp = &lpCopy;
-    std::swap(tmpLp, lp);
+    std::unique_ptr<beers::NodeRelaxation> outerRelaxation =
+        std::move(relaxation_);
+    setLpRelaxation(&lpCopy);
 
     // reevaluate the node with LP presolve enabled
     lp->setPresolve(true);
@@ -1819,7 +1832,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
     }
 
     // restore old lp relaxation
-    std::swap(tmpLp, lp);
+    setRelaxation(std::move(outerRelaxation));
 
     return result;
   }

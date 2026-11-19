@@ -9,6 +9,7 @@
 #define HIGHS_SEARCH_H_
 
 #include <cstdint>
+#include <memory>
 #include <queue>
 #include <vector>
 
@@ -17,6 +18,7 @@
 #include "mip/HighsDomain.h"
 #include "beers/mip/HighsLambdaCleanup.h"
 #include "beers/mip/HighsLambdaProbe.h"
+#include "beers/node/node_relaxation.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipWorker.h"
@@ -37,6 +39,8 @@ class HighsSearch {
   HighsMipWorker& mipworker;
 
   const HighsMipSolver& mipsolver;
+  // The joint LP of the node relaxation (relaxation_->jointLp()), kept in
+  // step with relaxation_ by setRelaxation.
   HighsLpRelaxation* lp;
   HighsDomain localdom;
   HighsPseudocost& pseudocost;
@@ -136,6 +140,9 @@ class HighsSearch {
 
   std::vector<double> subrootsol;
   std::vector<NodeData> nodestack;
+  // What computes the relaxation of this search's nodes
+  // (beers/node/node_relaxation.h).
+  std::unique_ptr<beers::NodeRelaxation> relaxation_;
   // λ-cleanup (bilevel_dual_cleanup): this search's persistent cleanup LP.
   // Per-search so concurrent workers never share a solver instance.
   HighsLambdaCleanupWorker lambdaCleanupWorker_;
@@ -210,7 +217,13 @@ class HighsSearch {
 
   double getCutoffBound() const;
 
-  void setLpRelaxation(HighsLpRelaxation* lp) { this->lp = lp; }
+  // Installs the node relaxation; `lp` follows its joint LP.
+  void setRelaxation(std::unique_ptr<beers::NodeRelaxation> relaxation);
+
+  // Installs the default node relaxation over `lp` (not owned).
+  void setLpRelaxation(HighsLpRelaxation* lp);
+
+  beers::NodeRelaxation& relaxation() { return *relaxation_; }
 
   double checkSol(const std::vector<double>& sol, bool& integerfeasible) const;
 
