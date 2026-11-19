@@ -258,18 +258,22 @@ its own fresh LP. Only then does the search run the rules of section 3 for you.
 
 ctest `beers_node_relaxation_seam_{transparency,correctness,parallel,restart}` runs the
 test-only `test-handicapped` relaxation (the default with handicaps taken away by a bit
-mask: a weaker bound, no joint LP, scrambled lambda, primal cut rows only, no branching
-lambda, no starts):
+mask: a weaker bound, a much weaker bound, no joint LP, scrambled lambda, primal cut rows
+only, no branching lambda, no starts, trials whose point does not attain their bound):
 
 - **transparency**: without handicaps, the default's status, objective, nodes and LP
   iterations on small pair models and on a KKT instance;
 - **correctness**: every handicap alone and all together reach the enumerated optimum of
   the pair models and the reference optimum of a KKT instance, and each handicap's rule ran
-  (recoveries, lambda completions, pool separations, refused rows);
-- **parallel**: all handicaps under the parallel tree at four threads give the default's
-  optimum, and the workers' instances are clones;
-- **restart**: all handicaps through tree restarts give the default's optimum, instances
-  come from at least two root generations, and none is called after its generation ended.
+  (recoveries, lambda completions, pool separations, refused rows); under `-r mip-lp`,
+  trials with unattained bounds and a much weaker bound reach the default's optimum; and an
+  accepted leaf whose point does not attain its valid bound is recovered at once, never
+  branched on an unfixed integer column (a knapsack model and a mip-lp instance);
+- **parallel**: all handicaps, with and without trial solves, under the parallel tree at
+  four threads give the default's optimum, and the workers' instances are clones;
+- **restart**: the same two handicap sets through tree restarts give the default's optimum,
+  instances come from at least two root generations, and none is called after its
+  generation ended.
 
 ## 9. What does not go through the interface
 

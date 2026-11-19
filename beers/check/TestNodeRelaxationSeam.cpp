@@ -6,8 +6,9 @@
 ///         The product registers one implementation; the search rules for
 ///         any other one (lambda completion before a leaf claim, no closure
 ///         without attainment, recovery with a temporary default relaxation,
-///         node separation through the pools alone, pseudocost branching
-///         without trial solves) never run under it.  This binary registers
+///         child bounds from a trial's certified bound only, node separation
+///         through the pools alone, pseudocost branching without trial
+///         solves) never run under it.  This binary registers
 ///         `test-handicapped`: the default relaxation with the handicaps of
 ///         a bit mask taken away, and solves with it.
 ///
@@ -22,14 +23,20 @@
 ///           correctness   every handicap alone and all together reach the
 ///                         enumerated optimum of the pair model and the
 ///                         reference optimum of a KKT instance, and each
-///                         handicap's search rule fired
-///           parallel      all handicaps under the parallel tree (four
-///                         threads): the default's objective, and the
-///                         workers' relaxations are clones
-///           restart       all handicaps through tree restarts: the
-///                         default's objective, instances built from every
-///                         root generation, none called after its
-///                         generation ended
+///                         handicap's search rule fired; trials with
+///                         unattained bounds and a very weak bound reach the
+///                         default's optimum under -r mip-lp, and an
+///                         accepted leaf with an unattained bound is
+///                         recovered, never branched on an integer column
+///                         (a knapsack model and a mip-lp instance)
+///           parallel      all handicaps, with and without trial solves,
+///                         under the parallel tree (four threads): the
+///                         default's objective, and the workers' relaxations
+///                         are clones
+///           restart       the same two handicap sets through tree
+///                         restarts: the default's objective, instances
+///                         built from every root generation, none called
+///                         after its generation ended
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -82,6 +89,16 @@ enum Handicap : unsigned {
   // empty start handles
   kNoStarts = 32,
   kAllHandicaps = 63,
+  // strong-branching trials report their true bound (kDualFeasible,
+  // bound_valid) with a point that does not attain it: the point's costed
+  // columns pushed to their worse local bound
+  kWorseTrialPoint = 64,
+  // bound = objective - (1 + |objective| / 2), not attained by the point
+  kVeryWeakBound = 128,
+  // every handicap that keeps the trial solves (without kHideJoint, which
+  // turns them off, and kPrimalCutsOnly, which needs it)
+  kAllWithTrials = (kAllHandicaps & ~(kHideJoint | kPrimalCutsOnly)) |
+                   kWorseTrialPoint | kVeryWeakBound,
 };
 
 unsigned g_handicaps = 0;
@@ -92,10 +109,57 @@ struct Counters {
   std::atomic<long long> clones{0};
   std::atomic<long long> stale_calls{0};
   std::atomic<long long> rows_kept{0};
+  // Trials whose point was made worse than their bound.
+  std::atomic<long long> worse_trials{0};
+  // Accepted leaves with a valid, unattained bound and an unfixed integer
+  // column, and how often the search then branched such a leaf on an
+  // integer column instead of recovering it.
+  std::atomic<long long> open_leaves{0};
+  std::atomic<long long> leaf_integer_branches{0};
   std::mutex mutex;
   std::set<long long> generations;
 };
 Counters g_counters;
+
+// Trial solves of the inner session; under kWorseTrialPoint a dual feasible
+// trial reports its LP objective as a valid bound together with a worse
+// point that does not attain it.
+class WorseTrialSession : public beers::TrialSession {
+ public:
+  WorseTrialSession(std::unique_ptr<beers::TrialSession> inner,
+                    const HighsMipSolver& mipsolver)
+      : inner_(std::move(inner)), mipsolver_(mipsolver) {}
+  const NodeSolveOutcome& solve(HighsDomain& localdom) override {
+    outcome_ = inner_->solve(localdom);
+    if (!beers::dualFeasible(outcome_.status) || !outcome_.point)
+      return outcome_;
+    const std::vector<double>& x = *outcome_.point;
+    double bound = 0.0;
+    for (HighsInt i = 0; i < mipsolver_.numCol(); ++i)
+      bound += mipsolver_.colCost(i) * x[i];
+    worse_ = x;
+    for (HighsInt i = 0; i < mipsolver_.numCol(); ++i) {
+      const double c = mipsolver_.colCost(i);
+      if (c > 0 && localdom.col_upper_[i] < kHighsInf)
+        worse_[i] = localdom.col_upper_[i];
+      if (c < 0 && localdom.col_lower_[i] > -kHighsInf)
+        worse_[i] = localdom.col_lower_[i];
+    }
+    outcome_.status = beers::NodeSolveStatus::kDualFeasible;
+    outcome_.bound_valid = true;
+    outcome_.bound = bound;
+    outcome_.point_attains_bound = false;
+    outcome_.point = &worse_;
+    ++g_counters.worse_trials;
+    return outcome_;
+  }
+
+ private:
+  std::unique_ptr<beers::TrialSession> inner_;
+  const HighsMipSolver& mipsolver_;
+  NodeSolveOutcome outcome_;
+  std::vector<double> worse_;
+};
 
 class HandicappedNodeRelaxation : public NodeRelaxation {
  public:
@@ -124,6 +188,7 @@ class HandicappedNodeRelaxation : public NodeRelaxation {
       const beers::NodeSolveRequest& request) override {
     noteCall();
     ++g_counters.evaluations;
+    noteLeafBranching(request.localdom);
     outcome_ = inner_->evaluate(request);
     const HighsMipSolver& mipsolver = worker_->getMipSolver();
     if ((g_handicaps & kScrambleDuals) && outcome_.point) {
@@ -150,6 +215,11 @@ class HandicappedNodeRelaxation : public NodeRelaxation {
       outcome_.bound -= 1e-3 * (1.0 + std::fabs(outcome_.bound));
       outcome_.point_attains_bound = false;
     }
+    if ((g_handicaps & kVeryWeakBound) && outcome_.bound_valid) {
+      outcome_.bound -= 1.0 + 0.5 * std::fabs(outcome_.bound);
+      outcome_.point_attains_bound = false;
+    }
+    noteOpenLeaf(request.localdom);
     return outcome_;
   }
   const NodeSolveOutcome& lastOutcome() const override { return outcome_; }
@@ -202,7 +272,12 @@ class HandicappedNodeRelaxation : public NodeRelaxation {
     if (!hidden()) inner_->infeasibilityConflict(context);
   }
   std::unique_ptr<beers::TrialSession> openTrials() override {
-    return hidden() ? nullptr : inner_->openTrials();
+    if (hidden()) return nullptr;
+    std::unique_ptr<beers::TrialSession> trials = inner_->openTrials();
+    if (trials && (g_handicaps & kWorseTrialPoint))
+      trials.reset(
+          new WorseTrialSession(std::move(trials), worker_->getMipSolver()));
+    return trials;
   }
   HighsLpRelaxation* jointLp() override {
     return hidden() ? nullptr : inner_->jointLp();
@@ -235,6 +310,47 @@ class HandicappedNodeRelaxation : public NodeRelaxation {
 
  private:
   bool hidden() const { return (g_handicaps & kHideJoint) != 0; }
+
+  static std::vector<HighsDomainChange> branchings(const HighsDomain& dom) {
+    std::vector<HighsDomainChange> b;
+    for (HighsInt pos : dom.getBranchingPositions())
+      b.push_back(dom.getDomainChangeStack()[pos]);
+    return b;
+  }
+  // An accepted leaf (primal feasible, integral, every pair satisfied, a
+  // joint-feasible lambda) whose valid bound its point does not attain,
+  // with an integer column left unfixed.
+  void noteOpenLeaf(const HighsDomain& localdom) {
+    open_leaf_ = false;
+    const HighsMipSolver& mipsolver = worker_->getMipSolver();
+    if (!beers::primalFeasible(outcome_.status) || !outcome_.bound_valid ||
+        outcome_.point_attains_bound || !outcome_.fractional ||
+        !outcome_.fractional->empty() ||
+        outcome_.duals != beers::DualMeaning::kJointFeasible ||
+        !mipsolver.mipdata_->complementarityFeasible(*outcome_.point))
+      return;
+    bool unfixed = false;
+    for (HighsInt i = 0; i < mipsolver.numCol() && !unfixed; ++i)
+      unfixed = mipsolver.isColIntegral(i) &&
+                localdom.col_upper_[i] - localdom.col_lower_[i] >= 0.5;
+    if (!unfixed) return;
+    ++g_counters.open_leaves;
+    open_leaf_ = true;
+    open_leaf_branchings_ = branchings(localdom);
+  }
+  // The node after such a leaf is its child by one integer-column
+  // branching: the search branched the leaf instead of recovering it.
+  void noteLeafBranching(const HighsDomain& localdom) {
+    if (!open_leaf_) return;
+    open_leaf_ = false;
+    const std::vector<HighsDomainChange> b = branchings(localdom);
+    if (b.size() != open_leaf_branchings_.size() + 1) return;
+    for (size_t i = 0; i < open_leaf_branchings_.size(); ++i)
+      if (!(b[i] == open_leaf_branchings_[i])) return;
+    const HighsDomainChange& last = b.back();
+    if (!last.isRow && worker_->getMipSolver().isColIntegral(last.column))
+      ++g_counters.leaf_integer_branches;
+  }
   // An instance is never called once its root generation has ended.
   void noteCall() {
     if (worker_->getMipSolver().mipdata_->numRestarts != generation_)
@@ -246,6 +362,8 @@ class HandicappedNodeRelaxation : public NodeRelaxation {
   std::unique_ptr<NodeRelaxation> inner_;
   NodeSolveOutcome outcome_;
   std::vector<double> scrambled_;
+  bool open_leaf_ = false;
+  std::vector<HighsDomainChange> open_leaf_branchings_;
 };
 
 std::unique_ptr<NodeRelaxation> createHandicapped(
@@ -262,7 +380,11 @@ void printCounters() {
             << "RESULT clones=" << g_counters.clones << "\n"
             << "RESULT stale_calls=" << g_counters.stale_calls << "\n"
             << "RESULT rows_kept=" << g_counters.rows_kept << "\n"
-            << "RESULT generations=" << g_counters.generations.size() << "\n";
+            << "RESULT generations=" << g_counters.generations.size() << "\n"
+            << "RESULT worse_trials=" << g_counters.worse_trials << "\n"
+            << "RESULT open_leaves=" << g_counters.open_leaves << "\n"
+            << "RESULT leaf_integer_branches="
+            << g_counters.leaf_integer_branches << "\n";
 }
 
 // ---- the children ---------------------------------------------------------
@@ -295,6 +417,80 @@ int childApi(const std::string& mask, int n) {
             << "\n";
   std::cout << "RESULT nodes=" << h.getInfo().mip_node_count << "\n";
   std::cout << "RESULT enumerated=" << enumerateOptimum(m) << "\n";
+  printCounters();
+  return 0;
+}
+
+// `child leaf <mask|default> <items>`: a knapsack over binaries with one
+// complementarity pair and an integer column z in [0, 10] that no row and
+// no cost touches.  The node LPs are pair feasible, so every integral node
+// point is a leaf, and z is never fixed by branching on the knapsack.
+int childLeaf(const std::string& mask, int items) {
+  HighsLp lp;
+  const HighsInt n = items;
+  // columns: x (n binaries), s, lam (the pair), z
+  const HighsInt s_col = n, lam_col = n + 1, z_col = n + 2;
+  lp.num_col_ = n + 3;
+  lp.sense_ = ObjSense::kMinimize;
+  lp.col_cost_.assign(lp.num_col_, 0.0);
+  lp.col_lower_.assign(lp.num_col_, 0.0);
+  lp.col_upper_.assign(lp.num_col_, 1.0);
+  lp.col_upper_[z_col] = 10.0;
+  lp.integrality_.assign(lp.num_col_, HighsVarType::kContinuous);
+  // rows: 0: knapsack sum w_i x_i <= cap; 1: s + lam <= 1
+  std::vector<double> w(n);
+  double total = 0.0;
+  for (HighsInt i = 0; i < n; ++i) {
+    w[i] = 3.0 + (7 * i % 11) + 0.5 * (i % 3);
+    lp.col_cost_[i] = -(w[i] + 1.0 + (5 * i % 7));
+    lp.integrality_[i] = HighsVarType::kInteger;
+    total += w[i];
+  }
+  lp.col_cost_[s_col] = -0.25;
+  lp.col_cost_[lam_col] = -0.5;
+  lp.integrality_[z_col] = HighsVarType::kInteger;
+  lp.num_row_ = 3;
+  lp.row_lower_ = {-kHighsInf, -kHighsInf, 2.0};
+  lp.row_upper_ = {0.45 * total, 1.0, kHighsInf};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.start_.assign(1, 0);
+  for (HighsInt c = 0; c < lp.num_col_; ++c) {
+    if (c < n) {
+      lp.a_matrix_.index_.push_back(0);
+      lp.a_matrix_.value_.push_back(w[c]);
+      lp.a_matrix_.index_.push_back(2);
+      lp.a_matrix_.value_.push_back(1.0);
+    } else if (c == s_col || c == lam_col) {
+      lp.a_matrix_.index_.push_back(1);
+      lp.a_matrix_.value_.push_back(1.0);
+    }
+    lp.a_matrix_.start_.push_back((HighsInt)lp.a_matrix_.index_.size());
+  }
+  Highs h;
+  h.setOptionValue("bilevel_compl_root_cuts", false);
+  h.setOptionValue("presolve", "off");
+  h.setOptionValue("threads", 1);
+  // Incumbents come from tree leaves only.
+  h.setOptionValue("mip_heuristic_effort", 0.0);
+  for (const char* o :
+       {"mip_heuristic_run_feasibility_jump", "mip_heuristic_run_rens",
+        "mip_heuristic_run_rins", "mip_heuristic_run_root_reduced_cost",
+        "mip_heuristic_run_shifting", "mip_heuristic_run_zi_round",
+        "bilevel_root_heuristics", "bilevel_clns", "bilevel_padm_node"})
+    h.setOptionValue(o, false);
+  if (mask != "default") {
+    g_handicaps = (unsigned)std::stoul(mask);
+    h.setOptionValue("bilevel_node_relaxation", "test-handicapped");
+  }
+  h.passModel(lp);
+  h.addComplementarityPair(s_col, lam_col, false);
+  h.run();
+  std::cout << "RESULT status=" << h.modelStatusToString(h.getModelStatus())
+            << "\n";
+  std::cout.precision(12);
+  std::cout << "RESULT objective=" << h.getInfo().objective_function_value
+            << "\n";
+  std::cout << "RESULT nodes=" << h.getInfo().mip_node_count << "\n";
   printCounters();
   return 0;
 }
@@ -425,18 +621,37 @@ void caseTransparency() {
   dumpOnFailure(h);
 }
 
+// Accepted leaves with a valid, unattained bound and an unfixed integer
+// column occurred, were recovered, and none was branched on an integer
+// column.
+void checkLeafRecovery(const Run& r, const std::string& what) {
+  beers_test::check(r.count("open_leaves") > 0 &&
+                        r.nodeRelaxation("recoveries") > 0,
+                    what + ": unattained leaves with an unfixed integer (" +
+                        r.result["open_leaves"] + ") and recoveries (" +
+                        std::to_string(r.nodeRelaxation("recoveries")) +
+                        ") occurred");
+  beers_test::check(r.count("leaf_integer_branches") == 0,
+                    what + ": no such leaf was branched on an integer "
+                           "column (" +
+                        r.result["leaf_integer_branches"] + ")");
+}
+
 void caseCorrectness() {
   struct Case {
     unsigned mask;
     const char* name;
   };
   const Case cases[] = {{kWeakBound, "weak bound"},
+                        {kVeryWeakBound, "very weak bound"},
                         {kHideJoint, "hidden joint LP"},
                         {kScrambleDuals, "scrambled lambda"},
                         {kHideJoint | kPrimalCutsOnly, "primal cut rows only"},
                         {kNoBranchingDuals, "no branching lambda"},
                         {kNoStarts, "no starts"},
-                        {kAllHandicaps, "all handicaps"}};
+                        {kWorseTrialPoint, "unattained trial bounds"},
+                        {kAllHandicaps, "all handicaps"},
+                        {kAllWithTrials, "all handicaps with trial solves"}};
   for (const Case& c : cases) {
     const std::string mask = std::to_string(c.mask);
     for (int n : {4, 5}) {
@@ -457,7 +672,7 @@ void caseCorrectness() {
                       what + ": the reference optimum, got " +
                           k.result["status"] + " " + k.result["objective"]);
     // The rule each handicap stands for must have run.
-    if (c.mask & kWeakBound)
+    if (c.mask & (kWeakBound | kVeryWeakBound))
       beers_test::check(k.nodeRelaxation("recoveries") > 0,
                         what + ": recoveries with the joint LP ran (" +
                             std::to_string(k.nodeRelaxation("recoveries")) +
@@ -479,60 +694,124 @@ void caseCorrectness() {
       std::smatch m;
       const long long refused =
           std::regex_search(k.out, m, re) ? std::stoll(m[1]) : 0;
-      beers_test::check(refused > 0 && k.count("rows_kept") >= 0,
+      beers_test::check(refused > 0,
                         what + ": rows with a dual entry were refused (" +
-                            std::to_string(refused) + ", " +
+                            std::to_string(refused) + " refused, " +
                             k.result["rows_kept"] + " kept)");
     }
     dumpOnFailure(k);
+  }
+
+  // An accepted leaf whose valid bound its point does not attain is
+  // recovered at once, never branched on an unfixed integer column: the
+  // knapsack model, whose integral node points are leaves with z unfixed.
+  {
+    const Run d = runChild("leaf default 12");
+    const Run h = runChild("leaf " + std::to_string(kVeryWeakBound) + " 12");
+    const std::string what = "very weak bound, leaf model";
+    beers_test::check(d.result["status"] == "Optimal" &&
+                          h.result["status"] == "Optimal" &&
+                          sameObjective(h.value("objective"),
+                                        d.value("objective")),
+                      what + ": the default's optimum " +
+                          d.result["objective"] + ", got " +
+                          h.result["status"] + " " + h.result["objective"]);
+    checkLeafRecovery(h, what);
+    dumpOnFailure(h);
+  }
+
+  // -r mip-lp, integer leader columns: the default's optimum in this run.
+  {
+    const Run d = runChild("kkt default \"" + kktRestart + "\" mip-lp 1");
+    const Run h = runChild("kkt " + std::to_string(kWorseTrialPoint) + " \"" +
+                           kktRestart + "\" mip-lp 1");
+    const std::string what = "unattained trial bounds, mip-lp";
+    beers_test::check(d.result["status"] == "Optimal" &&
+                          h.result["status"] == "Optimal" &&
+                          sameObjective(h.value("objective"),
+                                        d.value("objective")),
+                      what + ": the default's optimum " +
+                          d.result["objective"] + ", got " +
+                          h.result["status"] + " " + h.result["objective"]);
+    beers_test::check(h.count("worse_trials") > 0,
+                      what + ": trials with an unattained bound ran (" +
+                          h.result["worse_trials"] + ")");
+    dumpOnFailure(h);
+  }
+  {
+    const unsigned mask = kVeryWeakBound | kHideJoint | kNoBranchingDuals |
+                          kNoStarts;
+    const Run d = runChild("kkt default \"" + kktParallel + "\" mip-lp 1");
+    const Run h = runChild("kkt " + std::to_string(mask) + " \"" +
+                           kktParallel + "\" mip-lp 1");
+    const std::string what = "very weak bound without a joint LP, mip-lp";
+    beers_test::check(d.result["status"] == "Optimal" &&
+                          h.result["status"] == "Optimal" &&
+                          sameObjective(h.value("objective"),
+                                        d.value("objective")),
+                      what + ": the default's optimum " +
+                          d.result["objective"] + ", got " +
+                          h.result["status"] + " " + h.result["objective"]);
+    checkLeafRecovery(h, what);
+    dumpOnFailure(h);
   }
 }
 
 void caseParallel() {
   const std::string env = "BEERS_DETERMINISTIC=0";
   const Run d = runChild("kkt default \"" + kktParallel + "\" mip-lp 4", env);
-  const Run h = runChild("kkt " + std::to_string(kAllHandicaps) + " \"" +
-                             kktParallel + "\" mip-lp 4",
-                         env);
-  beers_test::check(d.result["status"] == "Optimal" &&
-                        h.result["status"] == "Optimal" &&
-                        sameObjective(h.value("objective"),
-                                      d.value("objective")),
-                    "parallel tree: the default's optimum " +
-                        d.result["objective"] + ", got " +
-                        h.result["status"] + " " + h.result["objective"]);
-  // Clones are made only when the tree goes parallel: for the new workers
-  // and for the master's recreated search.
-  beers_test::check(h.count("clones") > 0,
-                    "parallel tree: the tree went parallel and the workers' "
-                    "relaxations are clones (" +
-                        h.result["clones"] + ")");
-  beers_test::check(h.count("stale_calls") == 0,
-                    "parallel tree: no call after a generation ended");
-  dumpOnFailure(h);
+  for (unsigned mask : {(unsigned)kAllHandicaps, (unsigned)kAllWithTrials}) {
+    const std::string what =
+        "parallel tree, handicaps " + std::to_string(mask);
+    const Run h = runChild("kkt " + std::to_string(mask) + " \"" +
+                               kktParallel + "\" mip-lp 4",
+                           env);
+    beers_test::check(d.result["status"] == "Optimal" &&
+                          h.result["status"] == "Optimal" &&
+                          sameObjective(h.value("objective"),
+                                        d.value("objective")),
+                      what + ": the default's optimum " +
+                          d.result["objective"] + ", got " +
+                          h.result["status"] + " " + h.result["objective"]);
+    // Clones are made only when the tree goes parallel: for the new workers
+    // and for the master's recreated search.  The asynchronous tree arms on
+    // its frontier (eight open nodes per thread), not on the clock.
+    beers_test::check(h.count("clones") > 0,
+                      what + ": the tree went parallel and the workers' "
+                             "relaxations are clones (" +
+                          h.result["clones"] + ")");
+    beers_test::check(h.count("stale_calls") == 0,
+                      what + ": no call after a generation ended");
+    dumpOnFailure(h);
+  }
 }
 
 void caseRestart() {
   const Run d = runChild("kkt default \"" + kktRestart + "\" mip-lp 1");
-  const Run h = runChild("kkt " + std::to_string(kAllHandicaps) + " \"" +
-                         kktRestart + "\" mip-lp 1");
-  beers_test::check(d.result["status"] == "Optimal" &&
-                        h.result["status"] == "Optimal" &&
-                        sameObjective(h.value("objective"),
-                                      d.value("objective")),
-                    "restart: the default's optimum " + d.result["objective"] +
-                        ", got " + h.result["status"] + " " +
-                        h.result["objective"]);
-  const bool restarted =
-      h.out.find("Restarting search from the root node") != std::string::npos;
-  beers_test::check(restarted, "restart: the tree restarted");
-  beers_test::check(h.count("generations") >= 2,
-                    "restart: instances built from " + h.result["generations"] +
-                        " root generations");
-  beers_test::check(h.count("stale_calls") == 0,
-                    "restart: no instance called after its generation ended (" +
-                        h.result["stale_calls"] + ")");
-  dumpOnFailure(h);
+  for (unsigned mask : {(unsigned)kAllHandicaps, (unsigned)kAllWithTrials}) {
+    const std::string what = "restart, handicaps " + std::to_string(mask);
+    const Run h = runChild("kkt " + std::to_string(mask) + " \"" +
+                           kktRestart + "\" mip-lp 1");
+    beers_test::check(d.result["status"] == "Optimal" &&
+                          h.result["status"] == "Optimal" &&
+                          sameObjective(h.value("objective"),
+                                        d.value("objective")),
+                      what + ": the default's optimum " +
+                          d.result["objective"] + ", got " +
+                          h.result["status"] + " " + h.result["objective"]);
+    const bool restarted =
+        h.out.find("Restarting search from the root node") !=
+        std::string::npos;
+    beers_test::check(restarted, what + ": the tree restarted");
+    beers_test::check(h.count("generations") >= 2,
+                      what + ": instances built from " +
+                          h.result["generations"] + " root generations");
+    beers_test::check(h.count("stale_calls") == 0,
+                      what + ": no instance called after its generation "
+                             "ended (" +
+                          h.result["stale_calls"] + ")");
+    dumpOnFailure(h);
+  }
 }
 
 }  // namespace
@@ -545,6 +824,8 @@ int main(int argc, char** argv) {
   if (argc >= 4 && std::string(argv[1]) == "child") {
     if (std::string(argv[2]) == "api")
       return childApi(argv[3], argc > 4 ? std::atoi(argv[4]) : 4);
+    if (std::string(argv[2]) == "leaf")
+      return childLeaf(argv[3], argc > 4 ? std::atoi(argv[4]) : 12);
     if (std::string(argv[2]) == "kkt" && argc >= 7)
       return childKkt(argv[3], argv[4], argv[5], std::atoi(argv[6]));
     return 2;
