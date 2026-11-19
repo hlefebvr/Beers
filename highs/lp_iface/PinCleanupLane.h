@@ -12,8 +12,8 @@
 // costs.  Contract: Optimal (verified), Infeasible only with a Farkas ray
 // verified with every bound relaxed by tolP (as on the node lane), Unbounded
 // only verified; Unreliable / NotSolved fall back to ONE native solve warm
-// from the engine's basis.  No entry perturbation below
-// HBS_PIN_CLEANUP_PERTURB_ROWS rows.  The native model is always kept
+// from the engine's basis.  No entry perturbation below 1000 rows
+// (kLanePerturbRows).  The native model is always kept
 // current (the fallback), its solution is not.  Work deadlines are honoured
 // through a deterministic iteration cap derived from the engine's charged
 // work per iteration.
@@ -65,19 +65,11 @@ struct PinCleanupStats {
 
 class PinCleanupLane {
  public:
-  // HBS_PIN_CLEANUP_CAP (x the recent Optimal iterations, 0 = off),
-  // HBS_PIN_CLEANUP_CAP_MIN, HBS_PIN_CLEANUP_PERTURB_ROWS.
-  struct Config {
-    double cap_mult = 3;
-    double cap_min = 1000;
-    int perturb_rows = 1000;
-  };
   // `standard`: the composite's standard backend (model views, basis,
   // fallback).
   explicit PinCleanupLane(LpSolverInterface& standard) : lp_(standard) {}
   PinCleanupLane(const PinCleanupLane&) = delete;
   PinCleanupLane& operator=(const PinCleanupLane&) = delete;
-  void configure(const Config& config) { config_ = config; }
 
   bool enabled() const { return enabled_; }
   void setEnabled(bool on) { enabled_ = on; }
@@ -119,10 +111,9 @@ class PinCleanupLane {
   void accumulateKernel();
 
   LpSolverInterface& lp_;
-  Config config_;
   std::unique_ptr<pinlp::DualSimplex> ds_;
   // The floor for warm lambda-cleanup solves (cold starts and the face LP
-  // keep config_.cap_min); see solve.
+  // keep kLaneCapMin); see solve.
   double cap_min_warm_ = 5000;
   double it_ewma_ = 0;  // iterations of Optimal lane solves
   bool enabled_ = false, current_ = false, refused_ = false;

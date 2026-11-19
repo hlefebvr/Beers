@@ -725,7 +725,7 @@ void PinStartStore::trim() {
         ++count[cache_[i].tier];
       }
   // Count bound: tier 0 only (every insert).
-  while (count[0] > recent_) {
+  while (count[0] > kRecent) {
     size_t victim = cache_.size();
     for (size_t i = 0; i < cache_.size(); ++i)
       if (cache_[i].tier == 0) {

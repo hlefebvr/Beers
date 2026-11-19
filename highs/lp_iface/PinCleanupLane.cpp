@@ -9,6 +9,16 @@
 
 #include "lp_iface/LpRouteTally.h"
 
+namespace {
+// Lane cap (see solve): kLaneCapMult x the iterations of the lane's recent
+// Optimal solves, at least kLaneCapMin.
+constexpr double kLaneCapMult = 3;
+constexpr double kLaneCapMin = 1000;
+// The lane's entry perturbation applies on cleanup LPs with at least this
+// many rows.
+constexpr int kLanePerturbRows = 1000;
+}  // namespace
+
 void PinCleanupLane::accumulateKernel() {
   if (!ds_) return;
   const auto& c = ds_->counters();
@@ -105,11 +115,11 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
         std::min(options.primal_feasibility_tolerance, 1e-9);
     ds->config().weightUpdate = 2;
     // Entry perturbation: on warm and cold solves and with free
-    // structurals, on cleanup LPs with >= HBS_PIN_CLEANUP_PERTURB_ROWS
-    // (default 1000) rows.  The large cleanup LPs (thousands of
-    // near-equality rows, mostly zero-cost lambdas) are dual degenerate in
-    // nearly every ratio test; unperturbed, the dual path crawls.
-    if (num_row >= config_.perturb_rows) {
+    // structurals, on cleanup LPs with >= kLanePerturbRows (1000) rows.
+    // The large cleanup LPs (thousands of near-equality rows, mostly
+    // zero-cost lambdas) are dual degenerate in nearly every ratio test;
+    // unperturbed, the dual path crawls.
+    if (num_row >= kLanePerturbRows) {
       ds->config().entryPerturb = true;
       ds->config().perturbColdSolves = true;
       ds->config().perturbFreeAbort = 0;
@@ -146,8 +156,8 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
     need_cold_ = true;
     return false;
   }
-  // Lane cap: a solve that runs past cap_mult x the iterations of the
-  // lane's recent Optimal solves (at least cap_min) is handed to the native
+  // Lane cap: a solve that runs past kLaneCapMult x the iterations of the
+  // lane's recent Optimal solves (at least kLaneCapMin) is handed to the native
   // solver warm from the engine's basis.  Without it one hard call on a
   // large, dual-degenerate cleanup LP leaves the engine at a far,
   // half-repaired state, the next warm solves inherit it and run to the
@@ -163,11 +173,11 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
   LpCount lane_cap = kLpCountInf;
   const bool cold =
       need_cold_ || request.start == LpStart::kCold || !ds.hasState();
-  if (config_.cap_mult > 0) {
+  {
     const double floor = !cold && !(request.hints & kLpHintFaceLp)
-                             ? std::max(config_.cap_min, cap_min_warm_)
-                             : config_.cap_min;
-    const double cap = std::max(floor, config_.cap_mult * it_ewma_);
+                             ? std::max(kLaneCapMin, cap_min_warm_)
+                             : kLaneCapMin;
+    const double cap = std::max(floor, kLaneCapMult * it_ewma_);
     if (cap < double(req.iterationLimit)) {
       lane_cap = LpCount(std::ceil(cap));
       req.iterationLimit = lane_cap;

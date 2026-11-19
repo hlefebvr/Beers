@@ -47,8 +47,7 @@ PinlpBackend::PinlpBackend(std::unique_ptr<LpSolverInterface> standard)
   clean_.reset(new PinCleanupLane(*standard_));
   clean_->setEnabled(pin_->enabled && env.cleanup);
   pin_->report = env.report;
-  clean_->configure(env.lane);
-  pin_->store.configure(env.cache_entries, env.cache_bytes);
+  pin_->store.configure(env.cache_bytes);
 }
 
 PinlpBackend::~PinlpBackend() {

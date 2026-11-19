@@ -28,14 +28,6 @@ const PinAdapterConfig& PinAdapterConfig::get() {
     c.node_lp = hbs_env_on("HBS_PIN_NODE_LP", true);
     c.cleanup = hbs_env_on("HBS_PIN_CLEANUP", true);
     c.report = std::getenv("HBS_PIN_NODE_LP_REPORT") != nullptr;
-    if (const char* e = std::getenv("HBS_PIN_CLEANUP_CAP"))
-      c.lane.cap_mult = std::atof(e);
-    if (const char* e = std::getenv("HBS_PIN_CLEANUP_CAP_MIN"))
-      c.lane.cap_min = std::atof(e);
-    if (const char* e = std::getenv("HBS_PIN_CLEANUP_PERTURB_ROWS"))
-      c.lane.perturb_rows = std::atoi(e);
-    if (const char* e = std::getenv("HBS_PIN_CACHE_ENTRIES"))
-      c.cache_entries = std::max<size_t>(1, size_t(std::atoll(e)));
     if (const char* e = std::getenv("HBS_PIN_CACHE_MB"))
       c.cache_bytes = size_t(std::max(1.0, std::atof(e)) * 1048576.0);
     return c;

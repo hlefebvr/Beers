@@ -7,7 +7,7 @@
 //
 // Checkpoint cache (pin_node_lp.md, section 5.1).  The entries are in
 // LRU order (front = least recently used).  Tiers: 0 recent (LRU,
-// kRecent entries, HBS_PIN_CACHE_ENTRIES); 1 frequent: a checkpoint the
+// kRecent entries); 1 frequent: a checkpoint the
 // tree requested twice, kFrequent entries; 2 root: the first checkpoint of
 // a workspace generation, kRoot entries; 3 plunge: the first record after
 // a far restore (a cold start, or a hit on a checkpoint more than kFar
@@ -103,12 +103,9 @@ class PinStartStore {
   PinStartStore& operator=(const PinStartStore&) = delete;
 
   const Stats& stats() const { return stats_; }
-  // HBS_PIN_CACHE_ENTRIES (tier-0 count bound) and HBS_PIN_CACHE_MB (a
-  // fixed byte bound instead of the scaled one; 0 = scaled).
-  void configure(size_t recent, size_t fixed_bytes) {
-    recent_ = recent;
-    bytes_fixed_ = fixed_bytes;
-  }
+  // HBS_PIN_CACHE_MB (a fixed byte bound instead of the scaled one; 0 =
+  // scaled).
+  void configure(size_t fixed_bytes) { bytes_fixed_ = fixed_bytes; }
 
   // ---- Cache ----
   // Drops every cache entry and kept state.
@@ -330,7 +327,6 @@ class PinStartStore {
   int64_t records_ = 0;            // insertions so far
   bool plunge_next_ = false;       // the next record starts a plunge
   uint64_t cache_generation_ = 0;  // generation of the last root entry
-  size_t recent_ = kRecent;
   size_t bytes_fixed_ = 0;
   int64_t mem_next_ = 0, keeps_ = 0;
   pinlp::PinMemoryTally tally_;

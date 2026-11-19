@@ -139,8 +139,8 @@ struct PinNodeStats {
   int64_t probe_status[5] = {0, 0, 0, 0, 0};
 };
 
-// The composite's environment knobs (HBS_PIN_NODE_LP, HBS_PIN_CLEANUP*,
-// HBS_PIN_CACHE_*, HBS_PIN_NODE_LP_REPORT),
+// The composite's environment knobs (HBS_PIN_NODE_LP, HBS_PIN_CLEANUP,
+// HBS_PIN_CACHE_MB, HBS_PIN_NODE_LP_REPORT),
 // parsed once per process (thread-safe static initialisation) and copied
 // into each backend at construction: a later setenv reaches no backend;
 // tests use enablePinNodeLp / enablePinCleanup.  Switches follow the shared
@@ -148,9 +148,7 @@ struct PinNodeStats {
 // no: off; anything else: on).
 struct PinAdapterConfig {
   bool node_lp = true, cleanup = true;
-  bool report = false;          // HBS_PIN_NODE_LP_REPORT set
-  PinCleanupLane::Config lane;  // HBS_PIN_CLEANUP_CAP, _CAP_MIN, _PERTURB_ROWS
-  size_t cache_entries = 128;   // HBS_PIN_CACHE_ENTRIES (at least 1)
+  bool report = false;     // HBS_PIN_NODE_LP_REPORT set
   size_t cache_bytes = 0;  // HBS_PIN_CACHE_MB (at least 1 MB; 0: scaled bound)
   static const PinAdapterConfig& get();
 };
