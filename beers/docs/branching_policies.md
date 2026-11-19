@@ -19,7 +19,8 @@ engine:
 
 0. asks the **branching-point strategy** which point to build the candidates from: the
    node LP point, or another point of the node LP's optimal face (section 7);
-1. runs λ-cleanup, which may prune the node or find an incumbent;
+1. asks the node relaxation for the ranking lambda (`branchingDuals`; the default
+   relaxation runs λ-cleanup), which may prune the node or find an incumbent;
 2. builds the list of **candidates** at that point: every pair that fails the leaf test
    `min(|s|, |λ|) > feastol` *and* whose primal-side child would strictly tighten the
    local domain (flipping the pin side where only the other side tightens);
@@ -246,7 +247,10 @@ rest:
   failed), the strategy proposes no point and the node takes the ordinary path.
 
 The strategy reaches the LP only through `HighsComplBranchPointLp`, which the engine
-implements over the node relaxation (`HighsLpRelaxation::faceCanonicalPoint`).
+implements over the node relaxation's joint LP (`JointLpPointService`,
+`HighsLpRelaxation::faceCanonicalPoint`). A node relaxation without a joint LP
+([node_relaxation.md](node_relaxation.md)) gives the strategy no LP service, and the strategy
+proposes the node point.
 
 **The face-canonical point and its tolerances.** The face is identified from the node LP's
 approximate duals: every column whose reduced cost exceeds the dual tolerance 1e-7 in

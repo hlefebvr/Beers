@@ -1,0 +1,245 @@
+# Node relaxations
+
+How to write your own **relaxation of a tree node**, register it and select it, and what
+the tree search guarantees when your relaxation offers less than the default.
+
+The interface lives in [`beers/node/node_relaxation.h`](../node/node_relaxation.h); its
+comments are the reference, and this page is the walkthrough. The default implementation is
+[`beers/node/default_node_relaxation.{h,cpp}`](../node/default_node_relaxation.h), the
+registry [`beers/node/node_relaxation_registry.{h,cpp}`](../node/node_relaxation_registry.h).
+
+---
+
+## 1. What a node relaxation is
+
+Every tree search (`HighsSearch`) owns one `beers::NodeRelaxation`. It is the object the
+search asks for the relaxation of the node it is at: solve it, give me the bound and the
+point, give me the lambda to rank the pair branching candidates with, take these cut rows.
+The search never touches an LP of its own any more.
+
+`DefaultNodeRelaxation` is the joint LP: one `HighsLpRelaxation` over (x, y, lambda,
+slacks) plus the cut rows, the worker's LP (`mipdata->lps[k]`), which it wraps without
+owning, and the lambda clean-up worker (`bilevel_dual_cleanup`), which it owns. It is the
+solver as it was before the interface existed: every tree is identical.
+
+**Scope.** Tree nodes only. The root node (root LP, root cuts, root probing, root
+heuristics) and the restart's rebuild still work on the root LP `lps[0]` directly. The
+first tree node, solved by the first dive, is a tree node.
+
+**Selecting one.** The option `bilevel_node_relaxation` names the implementation:
+`default` (the default) or a name registered with `beers::registerNodeRelaxation`. Sub-MIPs
+and models without complementarity pairs always use `default`; a name nobody registered
+warns once and uses `default`.
+
+```
+beers -i <instance> -o bilevel_node_relaxation=hello
+```
+
+## 2. The contract of a solve
+
+`evaluate(NodeSolveRequest)` solves the node. The request carries the node's domain
+(column **and** row bounds: row-active pair branching pins model rows), the cutoff, a
+primal tolerance for a re-solve (0: your own) and a tree-trace flag (instrumentation). The
+outcome (`NodeSolveOutcome`) says:
+
+| field | meaning |
+|---|---|
+| `status` | `kOptimal`, `kPrimalFeasible`, `kDualFeasible`, `kNeither` (all four: "solved", the search may branch on the point), `kInfeasible` (or the bound passed the cutoff: `cutoff_reached`), `kUnbounded`, `kNotSolved` |
+| `bound`, `bound_valid` | a lower bound on every point of the node's subproblem with an objective below the cutoff. It may come from **any** relaxation and may be weaker than the joint LP's. Validity is entirely your responsibility: the search prunes with it and reports it in the dual bound |
+| `objective`, `point` | the point and its objective; the objective feeds the pseudocosts and the node estimate |
+| `point_attains_bound` | no point of your relaxation is better than `point` |
+| `duals` | what the point's lambda entries mean: `kAbsent`, `kPartial` (your own lambda system), `kJointFeasible` (the whole point satisfies every model row and every cut row you hold) |
+| `fractional` | the integral columns fractional at the point, as `HighsLpRelaxation::getFractionalIntegers` reports them |
+| `iterations`, `work` | simplex iterations and LP work units of this solve |
+
+The pointers stay valid until your next non-const call. `syncDomain` and `evaluate` must
+clear the domain's changed-column and changed-row lists: the search reads a non-empty list
+as "the domain changed, evaluate again".
+
+`commitSolve()` is called when the search accepts the solve as the node's evaluation; it
+returns the start (`NodeStartHandle`) the node keeps for its children. `setStart` and
+`restoreStart` bring it back on a backtrack. A handle is opaque: a shared pointer to your
+state plus the address of a tag of yours (`kind`); ignore handles of another kind.
+
+## 3. What the search guarantees with a weaker relaxation
+
+The default reports a bound exactly when its LP is dual feasible, a point that attains it
+and a joint-feasible lambda, so none of the rules below ever runs for it. For any other
+implementation the search stays correct through these rules:
+
+- **Lambda completion before a leaf claim.** A leaf point (primal feasible, integral, every
+  pair satisfied) whose lambda is not `kJointFeasible` is not claimed as it is: the search
+  re-derives its lambda at the point's fixed primal part
+  (`HighsLambdaCleanup::repairAtFixedPrimal`, model bounds, minimal violation) and offers
+  the completed point as incumbent. Without a completion the node stays open.
+- **No closure without attainment.** After an accepted leaf, the node is closed only if
+  `bound_valid` and `point_attains_bound`. Otherwise the subtree may still hold a better
+  point.
+- **Recovery with a temporary default relaxation.** Where the search would close a node
+  because nothing is left to branch on (every integer fixed, no violated pair), an outcome
+  that is not joint feasible or does not attain its bound sends the node to a fresh joint LP
+  of the node (model rows, local column and row bounds), which evaluates it and, if it
+  stays open, branches it. The cost of a recovery lands on the implementation that needs
+  one.
+- **Cutoff-conditional verdicts.** `BranchingDuals::kPruneBoundExceeding` closes the node as
+  bound-exceeding, never as infeasible and never with a conflict. Return it only when your
+  lambda system is the exact dual-completion system of the subtree under the local bounds
+  (the local bounds include cutoff-conditional tightenings).
+- **Proof scope.** `boundConflict` and `infeasibilityConflict` may add only globally valid
+  cuts and conflicts. A proof over rows that depend on node-local bounds must not enter a
+  pool; leave the two methods empty or derive the proof over global rows only.
+- **Tolerance retry.** A request with `primal_tolerance > 0` asks for a tighter re-solve of a
+  leaf whose point the original-space check rejected. You may ignore it; the rules above
+  keep the search correct either way.
+
+And without the optional parts:
+
+| you do not provide | the search |
+|---|---|
+| `jointLp()` | separates node cuts at your point from the pools alone (section 5); skips the stock tree heuristics (they read the worker's LP point); gives the branching-point strategy no LP service (it proposes the node point) |
+| `reduceDomainWithDuals` | no reduced-cost fixing or tightening at the node |
+| `boundConflict` / `infeasibilityConflict` | no conflicts from proofs |
+| `reducedCosts` | branches the all-fixed fallback in the direction of the model costs |
+| `openTrials` | branches on pseudocosts alone (no strong branching) |
+| starts | handles are empty; backtracks restore nothing |
+| `branchingDuals` | ranks the pair branching candidates on the point alone |
+| lambda in the point (`kAbsent`) | does not run the lambda probe (the point's lambda is its witness) |
+
+A weaker bound biases the pseudocosts (they learn from your objectives) and the reported
+dual bound describes your relaxation: honest, possibly weaker. Recovery evaluations use the
+joint LP's objective for their pseudocost observations.
+
+The solving report prints a `Node relaxation` row with the counts of lambda completions,
+recoveries, pool separations and refused rows when any happened; the default never prints
+it.
+
+## 4. Clocks
+
+`outcome.work` is the work of every LP the solve ran for the node's bound and point, in LP
+work units (`LpSolverInterface::effort()`; on the HiGHS backend the synthetic tick,
+[determinism.md](determinism.md)). The lambda probe's gates read it. Work spent in
+`branchingDuals` is not part of it. `cumulativeWork()` is monotone over the instance's life;
+the barrier loop's deterministic ramp-up gate reads the master's. Iterations go to the
+search's LP iteration counts. The "Synthetic ticks" report row still reads the root LP.
+
+## 5. Cut rows
+
+Cuts on the lambda side cannot be ruled out, so rows reach you through one call:
+`acceptCuts(HighsCutSet&)`. With a joint LP (`jointLp() != nullptr`) the driver separates
+that LP as before and never calls it. Without one, the driver separates the worker's and
+the global cut pool at your last point (`beers/node/cut_handover.cpp`) and hands over
+the rows `cutRowSupport()` allows: `kNone` (no separation for you at all), `kWithoutDualColumns`
+(rows with an entry on a lower-level dual column are refused: the pair duals and the
+clean-up's float set) or `kAll`.
+
+Every pool row is globally valid. Each row arrives with one in-LP reference of its pool:
+release it with `mipdata.cutpools[cuts.cutpools[i]].lpCutRemoved(cuts.cutindices[i],
+mipdata.parallelLockActive())` when you drop a kept row, as `HighsLpRelaxation::performAging` does. Refused rows are released by the
+seam at once. A refused row stays in its pool: it keeps propagating on the domains, ages by
+the pool's own rule and is offered again at the next separation, so refusing rows can only
+weaken your bound.
+
+## 6. Lifetime and threads
+
+- **One instance per search.** The worker constructor creates the master's instance from
+  the options (`createNodeRelaxation`) and **clones** the master's for every new worker of
+  the parallel tree. When the tree goes parallel, the master's search is recreated and its
+  instance cloned from the old one. Heuristic dives (CLNS, RENS, RINS) and the recovery
+  install a `DefaultNodeRelaxation` of their own.
+- **Restarts.** The tree driver's constructor, at the first tree after the root and after
+  every restart, builds the master's instance from the new root with your factory.
+  `NodeRelaxationSetup::root_generation` is the restart count at creation. Once a restart
+  begins, an instance of the old generation is never called again; only its destructor
+  runs, and the destructor must not read the model (its dimensions change).
+- **Setup.** `NodeRelaxationSetup` gives you the worker (the MIP solver, the pools, the
+  worker's global domain and pseudocosts) and the worker's joint LP. The worker is not
+  complete while it is being constructed: read nothing from it before your first call.
+  Keep construction cheap: the master's instance of the worker constructor is replaced at
+  the first tree.
+- **Threads.** An instance is used only by the thread that runs its search. Creation and
+  cloning run on the main thread while no worker runs. You may share immutable root data
+  between clones; never mutable state. The pools are shared, through their thread-safe
+  calls.
+
+## 7. Writing your own: a forwarding start
+
+Work on a branch from the commit that adds the selector (`node: select the node relaxation
+and give it the search's lifetime`). Your files go to `beers/node/` and into the build lists
+(`cmake/sources.cmake`, sources and headers; `highs/meson.build`).
+
+**Stage A, forwarding.** Hold a `DefaultNodeRelaxation` built from `setup.joint_lp` and
+forward every method; `clone` wraps the inner clone. With `-o bilevel_node_relaxation=hello`
+the run must give the default's tree: status, objective, nodes, LP iterations and ticks.
+That is a free check of your plumbing.
+
+```cpp
+// beers/node/hello_node_relaxation.cpp
+class HelloNodeRelaxation : public beers::NodeRelaxation {
+ public:
+  explicit HelloNodeRelaxation(std::unique_ptr<beers::NodeRelaxation> inner)
+      : inner_(std::move(inner)) {}
+  const char* name() const override { return "hello"; }
+  void syncDomain(HighsDomain& d) override { inner_->syncDomain(d); }
+  // ... every other method forwards the same way ...
+  std::unique_ptr<beers::NodeRelaxation> clone(
+      const beers::NodeRelaxationSetup& setup) const override {
+    return std::unique_ptr<beers::NodeRelaxation>(
+        new HelloNodeRelaxation(inner_->clone(setup)));
+  }
+ private:
+  std::unique_ptr<beers::NodeRelaxation> inner_;
+};
+
+std::unique_ptr<beers::NodeRelaxation> createHello(
+    const beers::NodeRelaxationSetup& setup) {
+  return std::unique_ptr<beers::NodeRelaxation>(new HelloNodeRelaxation(
+      std::unique_ptr<beers::NodeRelaxation>(
+          new beers::DefaultNodeRelaxation(*setup.joint_lp))));
+}
+```
+
+Register it before the solve. A program that links the library calls
+`beers::registerNodeRelaxation("hello", "forwarding test", &createHello)` itself; for the
+`beers` binary add that call at the top of `main` in `beers/app/RunBeers.cpp`. The test
+`beers/check/TestNodeRelaxationSeam.cpp` is a complete forwarding implementation with
+handicaps, registered the same way.
+
+**Stage B, your own branching lambda.** Replace `branchingDuals` with your own lambda solve
+(an LP from `createLpSolver()`, the neutral layer in `beers/lp_iface/`) and return `kRanked`.
+This changes only the choice of pairs: the tree changes but stays correct.
+
+**Stage C, your own point lambda.** After the inner `evaluate`, copy the point, overwrite
+its lambda entries with yours, and declare `kPartial` (or `kJointFeasible` once you check
+the joint rows). The lambda completion before a leaf claim then completes lambda at leaves.
+
+**Stage D, a split relaxation.** Replace the inner `evaluate` with your own solves, report
+your bound as `bound_valid`, return `nullptr` from `jointLp()`, leave the joint-only methods
+empty and choose a `cutRowSupport()`. Leave `setup.joint_lp` untouched: the recovery builds
+its own fresh LP. Only then does the search run the rules of section 3 for you.
+
+## 8. Tests
+
+ctest `beers_node_relaxation_seam_{transparency,correctness,parallel,restart}` runs the
+test-only `test-handicapped` relaxation (the default with handicaps taken away by a bit
+mask: a weaker bound, no joint LP, scrambled lambda, primal cut rows only, no branching
+lambda, no starts):
+
+- **transparency**: without handicaps, the default's status, objective, nodes and LP
+  iterations on small pair models and on a KKT instance;
+- **correctness**: every handicap alone and all together reach the enumerated optimum of
+  the pair models and the reference optimum of a KKT instance, and each handicap's rule ran
+  (recoveries, lambda completions, pool separations, refused rows);
+- **parallel**: all handicaps under the parallel tree at four threads give the default's
+  optimum, and the workers' instances are clones;
+- **restart**: all handicaps through tree restarts give the default's optimum, instances
+  come from at least two root generations, and none is called after its generation ended.
+
+## 9. What does not go through the interface
+
+- The root node (section 1) and the restart's export of the root LP with its cut rows.
+- The per-worker LP copies (`mipdata->lps`) stay: the driver's node separation with a joint
+  LP, the stock heuristics, the recovery and the restart need them.
+- The display line's complementarity column and the "Synthetic ticks" report row read the
+  root LP `lps[0]`, which for an implementation without a joint LP is not the tree's point.
+- Root-side users of the lambda clean-up (the root overlay, the user-solution repair) use it
+  as a library, outside any relaxation.
