@@ -95,6 +95,9 @@ enum Handicap : unsigned {
   kWorseTrialPoint = 64,
   // bound = objective - (1 + |objective| / 2), not attained by the point
   kVeryWeakBound = 128,
+  // evaluate leaves every column and row on the domain's changed lists
+  // (a relaxation that reads the full bounds and never clears them)
+  kKeepChangedLists = 256,
   // every handicap that keeps the trial solves (without kHideJoint, which
   // turns them off, and kPrimalCutsOnly, which needs it)
   kAllWithTrials = (kAllHandicaps & ~(kHideJoint | kPrimalCutsOnly)) |
@@ -220,6 +223,7 @@ class HandicappedNodeRelaxation : public NodeRelaxation {
       outcome_.point_attains_bound = false;
     }
     noteOpenLeaf(request.localdom);
+    if (g_handicaps & kKeepChangedLists) request.localdom.markAllChanged();
     return outcome_;
   }
   const NodeSolveOutcome& lastOutcome() const override { return outcome_; }
@@ -650,6 +654,7 @@ void caseCorrectness() {
                         {kNoBranchingDuals, "no branching lambda"},
                         {kNoStarts, "no starts"},
                         {kWorseTrialPoint, "unattained trial bounds"},
+                        {kKeepChangedLists, "changed lists left set"},
                         {kAllHandicaps, "all handicaps"},
                         {kAllWithTrials, "all handicaps with trial solves"}};
   for (const Case& c : cases) {

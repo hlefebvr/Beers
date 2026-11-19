@@ -329,7 +329,8 @@ its own fresh LP. Only then does the search run the rules of section 3 for you.
 ctest `beers_node_relaxation_seam_{transparency,correctness,parallel,restart}` runs the
 test-only `test-handicapped` relaxation (the default with handicaps taken away by a bit
 mask: a weaker bound, a much weaker bound, no joint LP, scrambled lambda, primal cut rows
-only, no branching lambda, no starts, trials whose point does not attain their bound):
+only, no branching lambda, no starts, trials whose point does not attain their bound,
+changed lists left set after a solve):
 
 - **transparency**: without handicaps, the default's status, objective, nodes and LP
   iterations on small pair models and on a KKT instance;
