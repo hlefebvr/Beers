@@ -265,7 +265,9 @@ table and that list are the only places in this documentation that name
 retired variables.
 
 ctest `hbs_unit_feature_controls_docs` checks this table against the
-registered options (name, type, default); `hbs_presets_documented` checks
+registered options (name, type, default and the Replaces column) and the
+list of removed variables after it against the registry's list, with its
+count; `hbs_presets_documented` checks
 the presets' settings against it; `hbs_unit_feature_controls_options`,
 `_retired`, `_highs` and `hbs_feature_controls_cli` test the mechanism.
 

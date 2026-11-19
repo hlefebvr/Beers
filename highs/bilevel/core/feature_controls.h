@@ -177,6 +177,11 @@ namespace highs::bilevel::core
   /// The run must stop: an old script that sets one would otherwise measure
   /// the defaults without noticing.
   std::string retired_environment_error();
+
+  /// The environment variables removed without a replacement option (their
+  /// value is fixed in the code), which retired_environment_error() refuses
+  /// besides the ones in the controls' `replaces` lists.
+  const std::vector<std::string>& removed_environment_names();
 } // namespace highs::bilevel::core
 
 #endif // HIGHS_BILEVEL_CORE_FEATURE_CONTROLS_H

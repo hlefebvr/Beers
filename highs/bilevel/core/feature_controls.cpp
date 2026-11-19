@@ -9,6 +9,7 @@
 #include <bilevel/core/feature_controls.h>
 
 #include <cstdlib>
+#include <iterator>
 
 #include "lp_data/HighsOptions.h"
 
@@ -484,10 +485,18 @@ namespace highs::bilevel::core
                      retired_hint(name) + ".\n";
           }
       }
-    for (const char* name : kRemovedEnvironment)
-      if (std::getenv(name))
-        msg += std::string("Error: the environment variable ") + name +
+    for (const std::string& name : removed_environment_names())
+      if (std::getenv(name.c_str()))
+        msg += "Error: the environment variable " + name +
                " was removed and its value is fixed in the code; unset it.\n";
     return msg;
+  }
+
+  const std::vector<std::string>&
+  removed_environment_names()
+  {
+    static const std::vector<std::string> kNames(
+        std::begin(kRemovedEnvironment), std::end(kRemovedEnvironment));
+    return kNames;
   }
 } // namespace highs::bilevel::core
