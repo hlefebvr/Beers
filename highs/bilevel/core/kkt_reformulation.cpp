@@ -910,7 +910,7 @@ KktReformulation::install_greedy(const PadmRootOptions& opts)
                 heur_.greedy_.reset();
                 heur_.greedy_enabled_ = false;
               }
-            else if (opts.mode != 0 && heur_.greedy_->fc_num_elastic() > 0 &&
+            else if (opts.root && heur_.greedy_->fc_num_elastic() > 0 &&
                      ::highs::bilevel::util::hbs_verbose())
               std::cout << "[greedy-root] completion tie-break armed ("
                         << heur_.greedy_->fc_num_elastic()
@@ -954,13 +954,14 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
           heur_.greedy_enabled_ = false;
         const bool user_heurs = !heur_.user_heuristics_.empty();
 
-        if (opts.mode == 0 && !heur_.greedy_enabled_ && !heur_.rounding_enabled_
+        if (!opts.root && opts.node_freq == 0 && !heur_.greedy_enabled_ &&
+            !heur_.rounding_enabled_
             && !user_heurs)
           return;
         if (relaxation_mode_ != RelaxationMode::LP_LP)
           {
             const bool verbose = ::highs::bilevel::util::hbs_verbose();
-            if (opts.mode != 0 && verbose)
+            if (opts.root && verbose)
               std::cout << "[padm-root] disabled (requires lp-lp relaxation)\n";
             if (heur_.greedy_enabled_ && verbose)
               std::cout << "[greedy-root] disabled (requires lp-lp "
@@ -984,7 +985,9 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
 
         // the fork publishes the node LP point at every K-th evaluated open
         // node when this is set (read in the fork's runSetup)
-        if (opts.mode != 0 && opts.node_freq > 0)
+        // Node PADM (bilevel_padm_node) does not depend on root PADM: with
+        // the root run off it builds its instance at its first node run.
+        if (opts.node_freq > 0)
           setenv("HIGHS_USERSOL_NODE_FREQ",
                  std::to_string(opts.node_freq).c_str(), 1);
         else if (heur_.has_user(unsigned(HeuristicCallPoint::kNode)))

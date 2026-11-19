@@ -366,8 +366,8 @@ HiGHSBilevelSolver::setup_heuristics(const Options& options,
         // warm-started from the root LP point; the manager injects the best
         // candidate as a first incumbent for the B&B.
         {
-          // bilevel_padm_root=off and bilevel_padm_node=off are mode 0 and
-          // node frequency 0 of the PADM options.
+          // bilevel_padm_root and bilevel_padm_node are independent: node
+          // PADM builds its own instance when no root run did.
           const FeatureControlFields& features = problem_.feature_controls();
           if (options.padm_mode() < 1 || options.padm_mode() > 3)
             throw std::invalid_argument(
@@ -378,7 +378,8 @@ HiGHSBilevelSolver::setup_heuristics(const Options& options,
                 "padm_node_freq must be at least 1; switch node PADM off "
                 "with the option bilevel_padm_node=off");
           typename Problem::PadmRootOptions padm_opts;
-          padm_opts.mode = features.bilevel_padm_root ? options.padm_mode() : 0;
+          padm_opts.root = features.bilevel_padm_root;
+          padm_opts.mode = options.padm_mode();
           padm_opts.initial_penalty = options.padm_penalty();
           padm_opts.time_limit      = options.padm_time_limit();
           padm_opts.max_iteration   = options.padm_max_iteration();
@@ -542,8 +543,12 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
         if (!resolved.bilevel_root_heuristics)
           std::cout << lg::log_row("Root heuristics",
                                    "built-in off (user + HiGHS only)");
-        if (!resolved.bilevel_padm_root)
+        if (!resolved.bilevel_padm_root && !resolved.bilevel_padm_node)
           std::cout << lg::log_row("PADM", "off");
+        else if (!resolved.bilevel_padm_root)
+          std::cout << lg::log_row(
+            "PADM", "root off, nodes every " +
+                        std::to_string(options.padm_node_freq()));
         else
           {
             std::string p(padm);

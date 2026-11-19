@@ -1019,7 +1019,7 @@ namespace highs::bilevel
             constexpr double max_nnz = 5e6;
             const double nnz = double(model_.getLp().a_matrix_.numNz());
             std::string skip;
-            if (m_.padm_opts_.mode == 0)
+            if (!m_.padm_opts_.root)
               skip = "PADM off";
             else if (stopped_at_bound_)
               skip = "incumbent at the root bound";
@@ -1285,7 +1285,7 @@ namespace highs::bilevel
         // guard is re-taken on BOTH seeds.  It used to be duplicated into
         // two twins, and the second one had to be told about the first's
         // guard by hand.
-        if (m_.padm_opts_.mode == 0 || stopped_at_bound_ || stop_)
+        if (!m_.padm_opts_.root || stopped_at_bound_ || stop_)
           return;
         // PADM runs UNCONDITIONALLY when the chain reaches it.  With no
         // point in hand it is also handed the whole remaining effort
@@ -3067,11 +3067,12 @@ namespace highs::bilevel
       KktHeuristics::padm_run_node(const HighsCallbackOutput* data_out,
                       HighsCallbackInput* data_in)
       {
-        // With the built-in ROOT heuristics off no root PADM run built the
-        // persistent instance; node PADM is not a root heuristic, so it
-        // builds the instance at its first run instead (prepare below).
-        const bool lazy_build = !r_.heur_.builtin_root_
-          && r_.heur_.padm_opts_.mode != 0 && !r_.heur_.padm_problem_
+        // With the built-in ROOT heuristics or root PADM off no root PADM run
+        // built the persistent instance; node PADM is not a root heuristic,
+        // so it builds the instance at its first run instead (prepare below).
+        const bool lazy_build =
+          (!r_.heur_.builtin_root_ || !r_.heur_.padm_opts_.root)
+          && !r_.heur_.padm_problem_
           && !r_.heur_.padm_lazy_failed_;
         node_heur_scaffold(
           r_.heur_.padm_opts_.node_freq > 0

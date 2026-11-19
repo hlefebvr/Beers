@@ -311,7 +311,7 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
           const bool completion_gated = coupling_gated && greedy_enabled_;
           if (completion_gated)
             {
-              if (opts.mode != 0 && ::highs::bilevel::util::hbs_verbose())
+              if (opts.root && ::highs::bilevel::util::hbs_verbose())
                 std::cout << "[greedy-root] disabled: " << coupling_frac_
                           << " of all rows are upper-level rows containing "
                              "lower-level variables (> " << coupling_max

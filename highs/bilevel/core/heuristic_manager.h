@@ -81,7 +81,8 @@ namespace highs::bilevel::core
 
       struct PadmRootOptions
       {
-        int   mode            = 1;        //< 0=off, 1=first feasible, 2=partial minimum, 3=objective-cut rounds
+        bool  root            = true;     //< root PADM runs (bilevel_padm_root)
+        int   mode            = 1;        //< stopping mode: 1=first feasible, 2=partial minimum, 3=objective-cut rounds
         Real  initial_penalty = Real(0);  //< 0 => scale-aware default
         Real  time_limit      = Real(0);  //< seconds; 0 => 10% of the B&B time limit
         Count max_iteration   = Count(200);
@@ -93,7 +94,7 @@ namespace highs::bilevel::core
         Real  nominal_time_limit = Real(3600);
         Count threads         = Count(1);
         bool  seed_primal     = false;    //< seed root (x,y), open with the 2nd problem
-        int   node_freq       = 0;        //< re-run PADM every K-th open node (0 = root only)
+        int   node_freq       = 0;        //< re-run PADM every K-th open node (0 = no node PADM)
       };
 
       bool heur_root_done_ = false;             // root portfolio ran AND returned
