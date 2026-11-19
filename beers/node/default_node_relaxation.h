@@ -32,7 +32,11 @@ class DefaultNodeRelaxation : public NodeRelaxation {
 
   const NodeSolveOutcome& evaluate(const NodeSolveRequest& request) override;
   const NodeSolveOutcome& lastOutcome() const override { return outcome_; }
-  void commitSolve() override;
+  NodeStartHandle commitSolve() override;
+
+  void setStart(const NodeStartHandle& start, bool only_if_consistent) override;
+  void restoreStart() override;
+  void refreshStartAfterSeparation() override;
 
   double cumulativeWork() const override;
 

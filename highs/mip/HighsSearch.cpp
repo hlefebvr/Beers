@@ -189,7 +189,7 @@ void HighsSearch::branchDownwards(HighsInt col, double newub,
       orbitsValidInChildNode(currnode.branchingdecision);
   localdom.changeBound(currnode.branchingdecision);
   nodestack.emplace_back(
-      currnode.lower_bound, currnode.estimate, currnode.nodeBasis,
+      currnode.lower_bound, currnode.estimate, currnode.nodeStart,
       passStabilizerToChildNode ? currnode.stabilizerOrbits : nullptr);
   nodestack.back().domgchgStackPos = domchgPos;
 }
@@ -212,7 +212,7 @@ void HighsSearch::branchUpwards(HighsInt col, double newlb,
       orbitsValidInChildNode(currnode.branchingdecision);
   localdom.changeBound(currnode.branchingdecision);
   nodestack.emplace_back(
-      currnode.lower_bound, currnode.estimate, currnode.nodeBasis,
+      currnode.lower_bound, currnode.estimate, currnode.nodeStart,
       passStabilizerToChildNode ? currnode.stabilizerOrbits : nullptr);
   nodestack.back().domgchgStackPos = domchgPos;
 }
@@ -796,11 +796,11 @@ double HighsSearch::openNodesToQueue(HighsNodeQueue& nodequeue,
   if (abandoned) *abandoned = 0;
   if (nodestack.empty()) return kHighsInf;
 
-  // get the basis of the node highest up in the tree
-  std::shared_ptr<const LpBasis> basis;
+  // get the start of the node highest up in the tree
+  beers::NodeStartHandle start;
   for (NodeData& nodeData : nodestack) {
-    if (nodeData.nodeBasis) {
-      basis = std::move(nodeData.nodeBasis);
+    if (nodeData.nodeStart) {
+      start = std::move(nodeData.nodeStart);
       break;
     }
   }
@@ -841,10 +841,9 @@ double HighsSearch::openNodesToQueue(HighsNodeQueue& nodequeue,
   }
 
   relaxation_->syncDomain(localdom);
-  if (basis) {
-    if ((HighsInt)basis->row_status.size() == lp->numRows())
-      lp->setStoredBasis(std::move(basis));
-    lp->recoverBasis();
+  if (start) {
+    relaxation_->setStart(start, true);
+    relaxation_->restoreStart();
   }
   return abandoned_lb;
 }
@@ -943,7 +942,7 @@ void HighsSearch::installNode(HighsNodeQueue::OpenNode&& node) {
     }
   }
   nodestack.emplace_back(
-      node.lower_bound, node.estimate, nullptr,
+      node.lower_bound, node.estimate, beers::NodeStartHandle(),
       globalSymmetriesValid ? mipsolver.mipdata_->globalOrbits : nullptr);
   subrootsol.clear();
   depthoffset = node.depth - 1;
@@ -1143,7 +1142,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
       relaxation_->commitSolve();
       const double _sb_t1 = _prof_eval ? mipsolver.timer_.read() : 0.0;
 
-      currnode.nodeBasis = lp->getStoredBasis();
+      currnode.nodeStart = relaxation_->commitSolve();
       currnode.estimate = HighsLpRelaxation::bestEstimate(
           mipsolver, pseudocost, outcome.objective, *outcome.fractional);
       currnode.lp_objective = outcome.objective;
@@ -1811,7 +1810,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
   currnode.opensubtrees = 1;
   nodestack.emplace_back(
       std::max(childLb, currnode.lower_bound), currnode.estimate,
-      currnode.nodeBasis,
+      currnode.nodeStart,
       passStabilizerToChildNode ? currnode.stabilizerOrbits : nullptr);
   nodestack.back().domgchgStackPos = domchgPos;
 
@@ -1827,12 +1826,12 @@ bool HighsSearch::backtrack(bool recoverBasis) {
       countTreeWeight = true;
       depthoffset += nodestack.back().skipDepthCount;
       if (nodestack.size() == 1) {
-        if (recoverBasis && nodestack.back().nodeBasis)
-          lp->setStoredBasis(std::move(nodestack.back().nodeBasis));
+        if (recoverBasis && nodestack.back().nodeStart)
+          relaxation_->setStart(nodestack.back().nodeStart, false);
         nodestack.pop_back();
         localdom.backtrackToGlobal();
         relaxation_->syncDomain(localdom);
-        if (recoverBasis) lp->recoverBasis();
+        if (recoverBasis) relaxation_->restoreStart();
         return false;
       }
 
@@ -1937,7 +1936,7 @@ bool HighsSearch::backtrack(bool recoverBasis) {
       continue;
     }
     nodestack.emplace_back(
-        nodelb, currnode.estimate, currnode.nodeBasis,
+        nodelb, currnode.estimate, currnode.nodeStart,
         passStabilizerToChildNode ? currnode.stabilizerOrbits : nullptr);
 
     relaxation_->syncDomain(localdom);
@@ -1945,9 +1944,9 @@ bool HighsSearch::backtrack(bool recoverBasis) {
     break;
   }
 
-  if (recoverBasis && nodestack.back().nodeBasis) {
-    lp->setStoredBasis(nodestack.back().nodeBasis);
-    lp->recoverBasis();
+  if (recoverBasis && nodestack.back().nodeStart) {
+    relaxation_->setStart(nodestack.back().nodeStart, false);
+    relaxation_->restoreStart();
   }
 
   return true;
@@ -1967,12 +1966,12 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
       depthoffset += nodestack.back().skipDepthCount;
 
       if (nodestack.size() == 1) {
-        if (nodestack.back().nodeBasis)
-          lp->setStoredBasis(std::move(nodestack.back().nodeBasis));
+        if (nodestack.back().nodeStart)
+          relaxation_->setStart(nodestack.back().nodeStart, false);
         nodestack.pop_back();
         localdom.backtrackToGlobal();
         relaxation_->syncDomain(localdom);
-        lp->recoverBasis();
+        relaxation_->restoreStart();
         return false;
       }
 
@@ -2135,7 +2134,7 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
       continue;
     }
     nodestack.emplace_back(
-        nodelb, currnode.estimate, currnode.nodeBasis,
+        nodelb, currnode.estimate, currnode.nodeStart,
         passStabilizerToChildNode ? currnode.stabilizerOrbits : nullptr);
 
     relaxation_->syncDomain(localdom);
@@ -2143,9 +2142,9 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
     break;
   }
 
-  if (nodestack.back().nodeBasis) {
-    lp->setStoredBasis(nodestack.back().nodeBasis);
-    lp->recoverBasis();
+  if (nodestack.back().nodeStart) {
+    relaxation_->setStart(nodestack.back().nodeStart, false);
+    relaxation_->restoreStart();
   }
 
   return true;
@@ -2215,16 +2214,14 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
       orbitsValidInChildNode(currnode.branchingdecision);
   localdom.changeBound(currnode.branchingdecision);
   nodestack.emplace_back(
-      currnode.lower_bound, currnode.estimate, currnode.nodeBasis,
+      currnode.lower_bound, currnode.estimate, currnode.nodeStart,
       passStabilizerToChildNode ? currnode.stabilizerOrbits : nullptr);
 
   relaxation_->syncDomain(localdom);
   nodestack.back().domgchgStackPos = domchgPos;
-  if (nodestack.back().nodeBasis &&
-      (HighsInt)nodestack.back().nodeBasis->row_status.size() ==
-          lp->numRows())
-    lp->setStoredBasis(nodestack.back().nodeBasis);
-  lp->recoverBasis();
+  if (nodestack.back().nodeStart)
+    relaxation_->setStart(nodestack.back().nodeStart, true);
+  relaxation_->restoreStart();
 
   return true;
 }

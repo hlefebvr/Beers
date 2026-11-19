@@ -16,6 +16,7 @@
 #define BEERS_NODE_NODE_RELAXATION_H_
 
 #include <cstdint>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -86,6 +87,15 @@ struct NodeSolveOutcome {
   double work = 0.0;
 };
 
+// The warm start a node keeps for its subtree, opaque to the search.
+// `kind` is the address of a tag of the implementation that made it; an
+// instance ignores a handle of another kind.
+struct NodeStartHandle {
+  std::shared_ptr<const void> state;
+  const void* kind = nullptr;
+  explicit operator bool() const { return state != nullptr; }
+};
+
 class NodeRelaxation {
  public:
   virtual ~NodeRelaxation() = default;
@@ -105,8 +115,18 @@ class NodeRelaxation {
   // non-const call.
   virtual const NodeSolveOutcome& evaluate(const NodeSolveRequest& request) = 0;
   virtual const NodeSolveOutcome& lastOutcome() const = 0;
-  // The search accepted the last solved outcome as the node's evaluation.
-  virtual void commitSolve() = 0;
+  // The search accepted the last solved outcome as the node's evaluation:
+  // the implementation's housekeeping, and the start the node keeps.
+  virtual NodeStartHandle commitSolve() = 0;
+
+  // ---- starts ----
+  // Use `start` for the next solve; with `only_if_consistent`, only if it
+  // still fits the current relaxation.
+  virtual void setStart(const NodeStartHandle& start, bool only_if_consistent) {}
+  // Restore the start set last.
+  virtual void restoreStart() {}
+  // After node separation: keep a start that fits the separated relaxation.
+  virtual void refreshStartAfterSeparation() {}
 
   // ---- clocks ----
   // Monotone LP work units of every node solve of this instance.

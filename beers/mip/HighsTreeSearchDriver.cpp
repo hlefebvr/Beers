@@ -618,22 +618,7 @@ bool HighsTreeSearchDriver::separateAndStoreBasis(HighsInt i) {
       return true;
     }
 
-    if (worker.getLpRelaxation().getStatus() !=
-            HighsLpRelaxation::Status::kError &&
-        worker.getLpRelaxation().getStatus() !=
-            HighsLpRelaxation::Status::kNotSet)
-      worker.getLpRelaxation().storeBasis();
-
-    std::shared_ptr<const LpBasis> basis =
-        worker.getLpRelaxation().getStoredBasis();
-    if (!basis || !worker.getLpRelaxation().basisConsistent(*basis)) {
-      std::shared_ptr<LpBasis> b = std::make_shared<LpBasis>();
-      HighsLpRelaxation::toLpBasis(mipdata_->firstrootbasis, *b);
-      b->row_status.resize(worker.getLpRelaxation().numRows(),
-                           LpBasisStatus::kBasic);
-      basis = std::move(b);
-      worker.getLpRelaxation().setStoredBasis(basis);
-    }
+    worker.search_ptr_->relaxation().refreshStartAfterSeparation();
 
     if (_drv_prof)
       mipdata_->drv_sepa_basis_time_ += timer_.read() - _basis_t0;

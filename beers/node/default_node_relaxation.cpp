@@ -12,10 +12,14 @@
 #include "mip/HighsDomain.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolver.h"
+#include "mip/HighsMipSolverData.h"
 
 namespace beers {
 
 namespace {
+
+// The kind tag of the default's start handles (an LpBasis).
+const char kStartKind = 0;
 
 NodeSolveStatus nodeSolveStatus(HighsLpRelaxation::Status status) {
   switch (status) {
@@ -115,9 +119,42 @@ const NodeSolveOutcome& DefaultNodeRelaxation::evaluate(
   return outcome_;
 }
 
-void DefaultNodeRelaxation::commitSolve() {
+NodeStartHandle DefaultNodeRelaxation::commitSolve() {
   lp_->storeBasis();
   lp_->performAging();
+  NodeStartHandle start;
+  start.state = lp_->getStoredBasis();
+  start.kind = &kStartKind;
+  return start;
+}
+
+void DefaultNodeRelaxation::setStart(const NodeStartHandle& start,
+                                     bool only_if_consistent) {
+  if (start.kind != &kStartKind || !start.state) return;
+  std::shared_ptr<const LpBasis> basis =
+      std::static_pointer_cast<const LpBasis>(start.state);
+  if (only_if_consistent &&
+      (HighsInt)basis->row_status.size() != lp_->numRows())
+    return;
+  lp_->setStoredBasis(std::move(basis));
+}
+
+void DefaultNodeRelaxation::restoreStart() { lp_->recoverBasis(); }
+
+void DefaultNodeRelaxation::refreshStartAfterSeparation() {
+  if (lp_->getStatus() != HighsLpRelaxation::Status::kError &&
+      lp_->getStatus() != HighsLpRelaxation::Status::kNotSet)
+    lp_->storeBasis();
+
+  std::shared_ptr<const LpBasis> basis = lp_->getStoredBasis();
+  if (!basis || !lp_->basisConsistent(*basis)) {
+    std::shared_ptr<LpBasis> b = std::make_shared<LpBasis>();
+    HighsLpRelaxation::toLpBasis(lp_->getMipSolver().mipdata_->firstrootbasis,
+                                 *b);
+    b->row_status.resize(lp_->numRows(), LpBasisStatus::kBasic);
+    basis = std::move(b);
+    lp_->setStoredBasis(basis);
+  }
 }
 
 double DefaultNodeRelaxation::cumulativeWork() const { return lp_->effort(); }
