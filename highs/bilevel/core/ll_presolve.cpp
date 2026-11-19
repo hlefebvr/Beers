@@ -29,7 +29,10 @@ LLPresolve::run(InstanceData& data, const LLPresolveOptions& options)
         const FeatureControlFields& features = options.features;
         presolve_on_ = features.bilevel_presolve_lower_level;
         enabled_ = presolve_on_;
-        if (enabled_ && options.check_follower_unboundedness)
+        // The recession check reads only the original follower data and
+        // uses none of the presolve's structures: it runs whether or not
+        // the reductions below do (bilevel_follower_unboundedness_check).
+        if (options.check_follower_unboundedness)
           {
             // Upper-level presolve changes leader boxes only. The original
             // follower D/dl, row senses and bounds still reach this point.
@@ -459,7 +462,7 @@ LLPresolve::print_report() const
         auto row = [](const std::string& label, const std::string& value) {
           std::cout << ::highs::bilevel::util::log_subrow(label, value);
         };
-        if (!presolve_on_)
+        if (!presolve_on_ && !stats_.recession_checked)
           {
             std::cout << lg::log_row(
               "Lower level",
@@ -484,6 +487,11 @@ LLPresolve::print_report() const
                 row("Improvement", improvement.str());
               }
             row("Check time", lg::log_secs(stats_.recession_secs));
+          }
+        if (!presolve_on_)
+          {
+            row("Reductions", "off (bilevel_presolve_lower_level)");
+            return;
           }
         // Reduction rows that fired nothing remain hidden. The optional
         // recession rule reports its bypass or inconclusive result too.

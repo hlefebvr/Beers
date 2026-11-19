@@ -68,9 +68,18 @@ def main():
             out = run(max_stem, args, 2)
             assert 'Check time' not in out and improving not in out, out
             assert 'Single-level Reformulation\n' in out, out
+        # The check is independent of the lower-level presolve: with the
+        # reductions off it still runs, and only its own option stops it.
         out = run(max_stem, ['-o', 'bilevel_presolve_lower_level=off'], 2)
+        assert re.search(r'^    Reductions +off \(bilevel_presolve_lower_level\)$',
+                         out, re.M), out
+        assert improving in out and 'Check time' in out, out
+        out = run(max_stem, ['-o', 'bilevel_presolve_lower_level=off',
+                             '-o', 'bilevel_follower_unboundedness_check=off'], 2)
         assert 'off (bilevel_presolve_lower_level)' in out and improving not in out, out
         assert 'Check time' not in out, out
+        out = run(max_stem, ['-o', 'bilevel_follower_unboundedness_check=off'], 2)
+        assert improving not in out and 'Check time' not in out, out
 
         for args, threads in [(['-j', '2'], '2'),
                               (['-j', '2', '--highs-option', 'threads=1'], '1'),
