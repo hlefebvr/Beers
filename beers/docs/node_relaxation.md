@@ -103,13 +103,15 @@ implementation the search stays correct through these rules:
   the completed point as incumbent. Without a completion the node stays open.
 - **No closure without attainment.** After an accepted leaf, the node is closed only if
   `bound_valid` and `point_attains_bound`. Otherwise the subtree may still hold a better
-  point.
-- **Recovery with a temporary default relaxation.** Where the search would close a node
-  because nothing is left to branch on (every integer fixed, no violated pair), an outcome
-  that is not joint feasible or does not attain its bound sends the node to a fresh joint LP
-  of the node (model rows, local column and row bounds), which evaluates it and, if it
-  stays open, branches it. The cost of a recovery lands on the implementation that needs
-  one.
+  point. With `bound_valid`, the node goes straight to the recovery below (it is not branched
+  on its unfixed integer columns); without it, the node is branched as the default branches a
+  primal feasible node whose LP is not dual feasible.
+- **Recovery with a temporary default relaxation.** At an accepted leaf that does not attain
+  its valid bound, and where the search would close a node because nothing is left to
+  branch on (every integer fixed, no violated pair) with an outcome that is not joint
+  feasible or does not attain its bound, the node goes to a fresh joint LP of the node
+  (model rows, local column and row bounds), which evaluates it and, if it stays open,
+  branches it. The cost of a recovery lands on the implementation that needs one.
 - **Cutoff-conditional verdicts.** `BranchingDuals::kPruneBoundExceeding` closes the node as
   bound-exceeding, never as infeasible and never with a conflict. Return it only when your
   lambda system is the exact dual-completion system of the subtree under the local bounds

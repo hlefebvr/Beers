@@ -918,6 +918,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
   const auto& domchgstack = localdom.getDomainChangeStack();
 
   rejectedLeafPairs_.clear();
+  leafNeedsRecovery_ = false;
   // A re-evaluation requested by a rejected leaf (see below); consumed here
   // so that any further recursion solves at the ordinary tolerance.
   const bool tight_retry = tightLeafRetry_;
@@ -1192,8 +1193,11 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
             }
             // No closure without attainment: the leaf closes its node only
             // if no point of the relaxation is better than the one just
-            // offered as incumbent; otherwise the subtree may still hold a
-            // better one, and branch() recovers the node.
+            // offered as incumbent.  Otherwise the subtree may still hold a
+            // better one: with a valid bound that the point does not
+            // attain, branch() recovers the node with the joint LP
+            // (recoverWithJointRelaxation) instead of branching on its
+            // integer columns.
             const bool closable =
                 rejectedLeafPairs_.empty() && outcome.bound_valid &&
                 outcome.point_attains_bound &&
@@ -1206,6 +1210,8 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
             if (closable) {
               addBoundExceedingConflict();
               result = NodeResult::kBoundExceeding;
+            } else if (rejectedLeafPairs_.empty() && outcome.bound_valid) {
+              leafNeedsRecovery_ = true;
             }
           }
           // If !compl_feasible: result stays kOpen so branch() handles it.
@@ -1589,6 +1595,11 @@ HighsSearch::NodeResult HighsSearch::branch() {
 
   if (currnode.opensubtrees != 2 || result == NodeResult::kSubOptimal)
     return result;
+
+  // An accepted leaf whose point does not attain the node's bound: nothing
+  // is left to branch on at the point, so the joint LP decides the node.
+  if (currnode.branchingdecision.column == -1 && leafNeedsRecovery_)
+    return recoverWithJointRelaxation();
 
   if (currnode.branchingdecision.column == -1) {
     double bestscore = -1.0;
