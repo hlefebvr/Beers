@@ -5,11 +5,11 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 > **STATUS 2026-09: `HighsSdProjectedCuts` -- the separator every section
 > below attributed to `HighsSdProjectedCuts.cpp` -- has been DELETED,
-> along with `HIGHS_SD_PROJ_CUTS`, `HIGHS_SD_PROJ_DYN`, `HIGHS_SD_DRYOUT`,
-> `HIGHS_SD_PROVISIONAL`, `HIGHS_SD_PROJ_OVER`, `HIGHS_SD_COL_CHANNEL`,
-> `HIGHS_SD_PAIR_CHANNEL`, `HIGHS_SD_OBBT_PUSH`, `HIGHS_SD_LOCAL_OBBT`,
-> `HIGHS_SD_REFINE_BG(_MAX)`, `HIGHS_SD_REFINE_MAX_LPS`,
-> `HIGHS_SD_REFINE_BUDGET_MS` and `HIGHS_SD_COMPL_CANDS`.  It was armed
+> along with every environment variable that switched or tuned it (the
+> separator itself, its dynamism threshold, dry-out, provisional root cuts,
+> the overestimator variant, the column and pair channels, OBBT push and
+> local OBBT, the background refinement and its refinement latch, and the
+> compl-substituted candidates).  It was armed
 > only under `-X` (a non-`aggregate_root` template), never under the `-R`
 > default.  Everything below is a historical record of a mechanism that
 > no longer exists; the SD template itself and the `-R` root aggregation
@@ -17,10 +17,9 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 >
 > **STATUS 2026-09 (second pass): the PRODUCERS are gone too.**
 > `KktReformulation::setup_lazy_sd_projected` (all modes) and
-> `add_root_sd_cuts_kelley` (mode 2) are deleted, with them `HBS_LAZY_SD`,
-> `HBS_LAZY_SD_ROOTCUTS`, `HBS_LAZY_SD_BOXBOUNDS`, `HBS_LAZY_SD_SWEEP`,
-> `HIGHS_SD_PROJ_STATS`, the `-X` / `--no-initial-vis` CLI flag and
-> `solver.h`'s mode dispatch.  Inertness was MEASURED before removal, not
+> `add_root_sd_cuts_kelley` (mode 2) are deleted, with them the lazy-SD
+> mode switch and its root-cut, box-bound, sweep and statistics variables,
+> the `-X` / `--no-initial-vis` CLI flag and `solver.h`'s mode dispatch.  Inertness was MEASURED before removal, not
 > assumed: temporary entry counters showed zero entries into
 > `setup_lazy_sd_projected`, `add_root_sd_cuts_kelley`,
 > `setup_separation_model`, `optimize_over` and the `SdExprBoundRefiner`
@@ -32,15 +31,16 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 > general20-20-10-20-20-4 498->595 and general20-30-20-20-20-8 2912->3058
 > at identical objectives -- but it separated nothing: even under `-X`,
 > `optimize_over` was never entered -- but by TWO independent default-off
-> gates, not one: its four call sites on the lazy path were gated by
-> `HBS_LAZY_SD_SWEEP` (default off), and only the four in
-> `prepare_sd_corners` / `first_oes_cix_plus_pass` by `HBS_R_BOXBOUNDS`
-> (default ON).  The one thing `-X` still built was an
+> gates, not one: its four call sites on the lazy path were gated by the
+> lazy-SD sweep switch (default off), and only the four in
+> `prepare_sd_corners` / `first_oes_cix_plus_pass` by the `-R` box-bound
+> switch (default ON).  The one thing `-X` still built was an
 > `SdExprBoundRefiner` whose methods only `add_root_sd_cuts_kelley` ever
 > called.  The sections below that name `setup_lazy_sd_projected`,
 > `add_root_sd_cuts_kelley` or the mode catalog are therefore records of
-> deleted code; the `-R` sections (`HBS_R_COMPL_OES`, the coverage gate,
-> the box-bound decision) still describe live behaviour.**
+> deleted code; the `-R` sections (the compl-substituted overestimators,
+> the coverage gate, the box-bound decision) still describe live
+> behaviour.**
 
 # Staged: lazy-SD modes (from source comments)
 
@@ -49,21 +49,23 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 The SD root aggregation (formerly -R / add_initial_vis; the option is
 deleted and the block unconditional) is skipped when bilevel_sd_exact_row fired: the SD block (in its
 historical static-z form, add_linearized_sd -- deleted 2026-09) was
-found (empirically, the same way as the HBS_LAZY_SD interaction) to produce a
+found (empirically, the same way as the lazy-SD interaction) to produce a
 wrong "Infeasible" verdict on a real inter-fire instance with a known true
 optimum when combined with the exact SD row + dropped complementarity. The
 exact row already supersedes what -R would add.
 
-## HBS_R_COMPL_OES rationale (from solver.h, solve())
+## Compl-substituted overestimators in -R: rationale (from solver.h, solve())
 
-HBS_R_COMPL_OES=1 (default ON since 383a4f08c, a constant since 2026-11-19): the complementarity-substituted
+The complementarity-substituted overestimators (default ON since
+383a4f08c; always on since 2026-11-19, when the switch was removed) are
 overestimators of the SAME z_p. Estimators of one term, not a rival partition,
 so they stack with the classic first/second overestimators rather than needing
 their own lin_sd row. The identical substitution in the LAZY separator stays
 gated on an open soundness question (see add_compl_oes_to).
 
-=2 adds only the facets that cut the root LP point (Kelley loop on a plain-LP
-side copy), which is the direct answer to what made =1 lose: there, all 2*m_C
+The violation-only variant (deleted) added only the facets that cut the root
+LP point (Kelley loop on a plain-LP side copy), which is the direct answer to
+what made the static form lose: there, all 2*m_C
 facets ride in every node LP and the measurements said they are dominated at
 the points actually visited.
 
@@ -114,7 +116,7 @@ after N calls with the TRUE bilinear gap non-violated), not a root gate.
 ## Mode 6 (z-persistent scaffold) post-mortem (HISTORICAL -- code deleted 2026-09)
 
 Everything this section names -- setup_lazy_sd, lin_sd + z_p columns,
-registered product links (HBS_PRODUCT_PROP), HighsProductMcCormickCuts,
+registered product links and their propagation, HighsProductMcCormickCuts,
 remapProductTriples, propagateProductTriples -- was deleted from the tree;
 the verdict below is why nothing of value was lost.
 
@@ -149,17 +151,17 @@ McCormick facet reads as violated. Raising the per-call cut limit from 10 to
 5000 changed nothing (still 41 facets) -- it is not a separation-throughput
 problem. Covering all m_C links up front is exactly what -R already does.
 
-So HIGHS_PRODUCT_CUT_DYN could not be gated on measurement here: with presolve
-on, zero facets are emitted at 1e4, 1e5, 1e6 and 1e8 alike, so the threshold
-is unobservable. Its 1e5 default remains justified only by the -R +
-HBS_PRODUCT_PROP=1 hang it was tuned on. Kept as a labelled negative result,
-not a tuning knob.
+So the product-cut dynamism threshold could not be gated on measurement
+here: with presolve on, zero facets are emitted at 1e4, 1e5, 1e6 and 1e8
+alike, so the threshold is unobservable. Its 1e5 default was justified only
+by the -R + product-propagation hang it was tuned on. Kept as a labelled
+negative result.
 
-## Root intersection cuts default-off with lazy SD (HISTORICAL -- HBS_LAZY_SD_ROOTCUTS deleted 2026-09)
+## Root intersection cuts default-off with lazy SD (HISTORICAL -- the lazy-SD root-cut switch deleted 2026-09)
 
 Root intersection cuts synergize with SD in principle, but they also fill the
-pool and dominate the runtime on this family -- kept OFF by default so the SD
-separator is measured in isolation; HBS_LAZY_SD_ROOTCUTS=1 re-enables.
+pool and dominate the runtime on this family -- they were kept OFF by default
+under lazy SD so the SD separator was measured in isolation.
 # Staged from source comments: SD projected (z-free lazy) separation
 
 ## Provisional-root acceptance: why (from HighsSdProjectedCuts.cpp, separateLpSolution)
@@ -167,7 +169,7 @@ separator is measured in isolation; HBS_LAZY_SD_ROOTCUTS=1 re-enables.
 Root SD cuts are optimality cuts whose worth shows in the BOUND -- a
 violated cut that fails to lift the root LP objective is bound-neutral
 vertex churn.  Measured: ONE such cut inflates the tree ~4x on assignment
-interdiction.  Hence HIGHS_SD_PROVISIONAL (default on): the round loop
+interdiction.  Hence provisional root cuts (default on): the round loop
 resolves the LP between calls, so the cuts recorded last call are judged --
 lifted -> accepted; not lifted -> RETRACTED from pool and LP before any tree
 is built, and a strike is recorded.  Two strikes latch root SD separation
@@ -192,7 +194,7 @@ node) and the default was root-only pooling with the pool re-selecting/aging.
 Node separation was then found to be wanted: with fixed root bounds the cut
 is not re-violated at children, but as redcost fixing tightens u and node
 domains tighten x, the re-derived (stronger) cut can cut the node point.
-Current state: the separator is ROOT-ONLY again, and HIGHS_SD_PROJ_NODE is
+Current state: the separator is ROOT-ONLY again, and its node switch is
 gone.  A node re-derivation is only valid in its subtree, and its only
 delivery -- HighsLpRelaxation's node-local cut rows -- was removed (measured
 free: 351 = 351 solved on 434 instances, 0 objective disagreements).  Node
@@ -202,7 +204,7 @@ The provisional-strike and dry-out mechanisms still guard the root cuts.
 ## Dry-out limit (from HighsSdProjectedCuts.cpp, dryout_limit)
 
 SD cuts are optimality cuts against the DUAL bound; if the bound has not
-improved over the last HIGHS_SD_DRYOUT (default 12) added cuts, the
+improved over the last 12 added cuts (the dry-out default), the
 remaining gap is not SD-linearizable at the points being visited (xuLarge:
 needs branching; rndgraph: structural) and further separation is churn --
 stop for the rest of the solve.  Any bound improvement re-arms the counter,
@@ -211,18 +213,19 @@ so productive phases (clique root, hp1/K5030 node cuts) are unaffected.
 ## Overestimator vs underestimator variant (from HighsSdProjectedCuts.cpp, `over`)
 
 The root-bound measurement (BOBILib clique/normalClique40-70-1, lp-lp)
-decided HIGHS_SD_PROJ_OVER's default: the OVERestimator variant matches
+decided the variant's default: the OVERestimator variant matches
 static -R and closes the root gap with a single cut, while the
 underestimator LHS satisfies base + sum UE <= base + sum u*(Cx) <= 0 at
 EVERY relaxation point by weak duality, so that cut can never be violated
 (measured: 118/118 separation calls "already-satisfied", bound frozen).
-OVER=0 is provably inert for this base form and kept for A/B only.
+The underestimator variant is provably inert for this base form and was
+kept for A/B only.
 
 ## Refinement latch: two-threshold design and measurements (from HighsSdProjectedCuts.cpp, refine latch + refine loop + background prefetch)
 
-The latch fires only once BOTH a wall-TIME floor
-(HIGHS_SD_REFINE_BUDGET_MS, default 1000) AND a non-firing-LP-COUNT ceiling
-(HIGHS_SD_REFINE_MAX_LPS, default 16) have been passed without a win.  The
+The latch fires only once BOTH a wall-TIME floor (default 1000 ms) AND a
+non-firing-LP-COUNT ceiling (default 16 LPs) have been passed without a
+win.  The
 two dimensions cover different regimes:
 
 - the time floor protects CHEAP refinement -- interdiction does 64 OBBT LPs
@@ -265,11 +268,11 @@ used for evaluation (chooseCand), so value and assembly cannot drift.
 
 ## One z per link that enters lin_sd (HISTORICAL -- add_linearized_sd_to deleted 2026-09)
 
-A row with an empty C_i contributes no bilinear term, so its z would appear in no row at all: presolve strips it, but only after it has been built, shipped and remapped, and with HBS_PRESOLVE=off it simply stays. Measured on air04-0.100000: 823 z columns created for the 39 that matter. z_index_of_link_ replaces the old implicit "first_aux + p" identity mapping.
+A row with an empty C_i contributes no bilinear term, so its z would appear in no row at all: presolve strips it, but only after it has been built, shipped and remapped, and with presolve off it simply stays. Measured on air04-0.100000: 823 z columns created for the 39 that matter. z_index_of_link_ replaces the old implicit "first_aux + p" identity mapping.
 
 ## Lazy-SD scaffold design (HISTORICAL -- setup_lazy_sd deleted 2026-09)
 
-HBS_LAZY_SD=6 (also auto-SD probe mode 3) installs the lin_sd row + z columns + product links but NO static McCormick overestimator rows -- the HighsProductMcCormickCuts separator adds only the violated facets, with the box taken live from the domain, so they sharpen as redcost fixing tightens lambda and node domains tighten x. This is the "one generic scaffold, cuts added along the way only when they cut" design; contrast add_linearized_sd + add_initial_*_overestimators, which freezes 2*m_C dense rows into every node LP.
+Lazy-SD mode 6 (also auto-SD probe mode 3) installed the lin_sd row + z columns + product links but NO static McCormick overestimator rows -- the HighsProductMcCormickCuts separator adds only the violated facets, with the box taken live from the domain, so they sharpen as redcost fixing tightens lambda and node domains tighten x. This is the "one generic scaffold, cuts added along the way only when they cut" design; contrast add_linearized_sd + add_initial_*_overestimators, which freezes 2*m_C dense rows into every node LP.
 
 ## Bound-mode default: box bounds (HISTORICAL -- setup_lazy_sd_projected deleted 2026-09)
 
@@ -283,29 +286,29 @@ In row-carried mode (sd_mode=3) presolve protects the carrier rows (rowComplMemb
 
 Measured 2026-07-15, xuLarge1000-1 lp-lp: the template mode's entire regression vs default (95 s / 95 nodes -> 141 s / 214 nodes with the separator OFF) is its presolve+restarts-off requirement; the cuts themselves cost ~6 s. Adding the cuts as ordinary original-space model rows keeps presolve/restarts fully on (rows are first-class citizens of presolve). This is the paper's cut-and-branch done in the bilevel layer. What the mode gives up is node-level re-derivation; the follow-up for that is the compositional seeded-cut transform through the postsolve stack (push an original-space cut row through the affine substitutions instead of seeded_cuts_'s conservative drop).
 
-## HBS_R_BOXBOUNDS motivation (HISTORICAL -- knob deleted 2026-09, box bounds are now unconditional)
+## -R box-bound motivation (HISTORICAL -- switch deleted 2026-09, box bounds are now unconditional)
 
-On normalClique60-90-1 the OBBT sweep is 6.56 s of a 7.21 s -R run while the tree itself takes 0.65 s -- the sweep, not the block, is what makes -R look expensive. The box bounds are only ever LOOSER than OBBT's (interval arithmetic cannot see the LL constraints, notably a leader cardinality budget), so every facet built from them stays valid; the open question the knob answers is whether they are as TIGHT, which shows up as the node count.
+On normalClique60-90-1 the OBBT sweep is 6.56 s of a 7.21 s -R run while the tree itself takes 0.65 s -- the sweep, not the block, is what makes -R look expensive. The box bounds are only ever LOOSER than OBBT's (interval arithmetic cannot see the LL constraints, notably a leader cardinality budget), so every facet built from them stays valid; the open question the switch answered was whether they are as TIGHT, which shows up as the node count.
 
 ## SD block coverage gate measurement (HISTORICAL -- first_uncovered_sd_link deleted; coverage is now decided only at the root, sd_architecture.md)
 
 Measured before the gate existed: -R builds ZERO overestimators on 48 of 434 curated instances yet still paid for the block on all of them (columns, rows, and a perturbed search) -- partial coverage is worth exactly as much as no coverage because a single uncovered z_p makes the whole lin_sd row vacuous.
 
-## Compl-substituted overestimators: why C1 pays, default-on evidence (HISTORICAL as row builders -- add_compl_oes_to deleted 2026-09; the compl-substituted FORMS live on in the root-aggregation template, gated by HBS_R_COMPL_OES)
+## Compl-substituted overestimators: why C1 pays, default-on evidence (HISTORICAL as row builders -- add_compl_oes_to deleted 2026-09; the compl-substituted FORMS live on in the root-aggregation template, always on since 2026-11-19)
 
 Why this is worth it on exactly the families -R helps: C1 needs only a lambda LOWER bound, and lambda >= 0 always supplies one. With ulo = 0 it collapses to z_i <= (b_i - vlo)*lambda_i -- a facet available where the classic OE1 is NOT, since that one needs a finite lambda UPPER bound and the max-lambda LP returns +inf on clique, xuLarge and general20 alike (measured: 0 second overestimators on every one). Its coefficient b_i - vlo is a row-derived bound on max C_i x, which can be far tighter than the box bound Cix_plus the classic facet uses.
 
 The classic and compl facets estimate the SAME term z_i (unlike the column/pair SLICINGS, which partition lambda'Cx differently and would each need their own lin_sd row), so adding both is monotone -- the LP takes the binding one.
 
-DEFAULT ON since 383a4f08c (2026-08-08: 434-instance sweep, box+compl +3 solved over plain box, reproduced across four independent sweeps). NB the SAME substitution in the lazy separator (HIGHS_SD_COMPL_CANDS) remains gated off: candidate c1 there cut off the known optimum on miblp_20_20_50_0110_15_5 (-245.5 vs -285.8 true), suspected mismatch between the assumed lambda_i*s_i = 0 and the pair/dual semantics of that row-pair reformulation. The static facets went through the full sweep with no objective mismatch, which is the evidence the default rests on; the lazy-candidate root cause stays open.
+DEFAULT ON since 383a4f08c (2026-08-08: 434-instance sweep, box+compl +3 solved over plain box, reproduced across four independent sweeps). NB the SAME substitution in the lazy separator (its compl-substituted candidates) stayed gated off: candidate c1 there cut off the known optimum on miblp_20_20_50_0110_15_5 (-245.5 vs -285.8 true), suspected mismatch between the assumed lambda_i*s_i = 0 and the pair/dual semantics of that row-pair reformulation. The static facets went through the full sweep with no objective mismatch, which is the evidence the default rests on; the lazy-candidate root cause stays open.
 
 ## Dominance merge measurement (HISTORICAL -- add_compl_oes_to deleted 2026-09)
 
 Presolve does not remove the dominated C1 rows: the rows are not proportional, so parallel/duplicate-row detection does not match them, and z has no a-priori upper bound, so activity-based redundancy cannot prove either one redundant -- the implication needs the sign of lambda. Measured: on xuLarge500-1 (lambda_ub infinite, so A2 and C1 are the only facets) adding the 200 dominated C1 rows still moved the search, 83 -> 87 nodes.
 
-## Violation-only compl facets (=2): design + harness-kill incident (HISTORICAL -- add_compl_oes_lazy deleted 2026-09; the knob HBS_R_COMPL_OES that later only dropped the compl forms from the root-aggregation template was removed 2026-11-19)
+## Violation-only compl facets: design + harness-kill incident (HISTORICAL -- add_compl_oes_lazy deleted 2026-09; the switch that later only dropped the compl forms from the root-aggregation template was removed 2026-11-19)
 
-The static form (=1) measured slightly negative on some sweeps: facets dominated by the classic ones at the points actually visited sit in every node LP earning nothing; the =2 variant pays only for the ones that bite (root Kelley loop). Why a ROOT loop rather than in-tree separation: rows added to model_ before the MIP are ordinary model rows and nothing has to survive a presolve remap; in-tree separation would need per-link metadata to stay index-stable, which is exactly what kills the product-triple path (remapProductTriples admits only a pure renaming and drops 100% of links; see the HBS_LAZY_SD=6 notes in solver.h).
+The static form measured slightly negative on some sweeps: facets dominated by the classic ones at the points actually visited sit in every node LP earning nothing; the violation-only variant pays only for the ones that bite (root Kelley loop). Why a ROOT loop rather than in-tree separation: rows added to model_ before the MIP are ordinary model rows and nothing has to survive a presolve remap; in-tree separation would need per-link metadata to stay index-stable, which is exactly what kills the product-triple path (remapProductTriples admits only a pure renaming and drops 100% of links; see the lazy-SD mode 6 notes above).
 
 The time budget is load-bearing, not defensive: the loop runs BEFORE the MIP and is outside the -t accounting entirely, so without a cap it is pure additional wall clock. Measured on the curated sweep before the cap existed: 20 runs were hard-killed by the harness against 3 for plain -R box, and on 17 of those -R box finished normally -- the loop had eaten the slack on its own. It also made the arm look BETTER on timeouts (73 vs 90) purely because killed runs never got to report one.
 # SD lazy modes — narratives moved from highs/mip (staging)
@@ -326,7 +329,7 @@ phase-2 OBBT refinement burns its full LP budget every separation round to
 no effect (measured: xuLarge800-2 root separation 11.3s / 115 refine LPs /
 0 wins).
 
-The latch (HIGHS_SD_REFINE_BUDGET_MS) budgets refinement by WALL TIME, not
+The latch's time floor budgets refinement by WALL TIME, not
 LP count: a refine LP is ~66ms on xuLarge's 1600-col KKT relaxation but
 ~0.3ms on interdiction55-10 (166 cols), and an LP-count cap that stops
 xuLarge fast also starves interdiction, whose cheap refinement tightens OBBT
