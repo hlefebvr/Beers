@@ -7213,6 +7213,8 @@ static bool complPrescanLog() {
 // selects which ones to keep.
 HPresolve::Result HPresolve::complFreeDualUbPass(
     HighsPostsolveStack& postsolve_stack) {
+  // Part of the complementarity tightening (bilevel_presolve_compl_tightening).
+  if (!options->bilevel_presolve_compl_tightening) return Result::kOk;
   if (complFreeDualOrig_.empty()) return Result::kOk;
   if (model->bilevel_.pairs.empty() && model->bilevel_.row_pairs.empty())
     return Result::kOk;
@@ -7351,6 +7353,8 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
               .count();
     }
   } _compl_time_guard;
+  if (!options->bilevel_presolve_compl_tightening)
+    return complementarityReleaseTail(postsolve_stack);
   const double eps = primal_feastol;
 
   // Complementarity bound tightening over the registered pairs, iterated to a
@@ -7748,6 +7752,11 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
 
   if (complTiming.enabled) complTiming.tighten += complTiming.now() - timeStart;
 
+  return complementarityReleaseTail(postsolve_stack);
+}
+
+HPresolve::Result HPresolve::complementarityReleaseTail(
+    HighsPostsolveStack& postsolve_stack) {
   // bilevel_presolve_compl_redundancy (default ON): vacuous-dual redundancy release.
   // Runs after the resolution fixpoint (its certificates only get stronger
   // as bounds commit) and before the release sweep, which then drops the

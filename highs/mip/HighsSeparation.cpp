@@ -228,9 +228,13 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
 
   // Cut-usefulness detector (node separation, complementarity mode): remember the
   // node's LP bound before the cut round so we can tell at the end whether the
-  // round actually lifted it. See recordCutRound() at the return below.
+  // round actually lifted it. See recordCutRound() at the return below.  The
+  // option bilevel_cut_use_detector=off never measures, so the phase stays
+  // undecided (0): node cuts are never stopped and the parallel plunge keeps
+  // its default length.
   const bool cutuse_measure =
-      compl_mode && mipdata.num_nodes != 0 && lp->scaledOptimal(lp->getStatus());
+      mipdata.mipsolver.options_mip_->bilevel_cut_use_detector && compl_mode &&
+      mipdata.num_nodes != 0 && lp->scaledOptimal(lp->getStatus());
   const double cutuse_obj_before =
       cutuse_measure ? lp->getObjective() : -kHighsInf;
   auto recordCutRound = [&](bool forceImproved) {

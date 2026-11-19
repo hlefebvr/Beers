@@ -503,7 +503,13 @@ class HPresolve {
   // can be proved from row activity bounds, fix ub(λ) = 0.  Written via
   // changeColUpper so affected rows are automatically queued for the next
   // presolveChangedRows pass.
+  // The option bilevel_presolve_compl_tightening=off skips the tightening
+  // (the C2 scratch pass, the C3 member upper bounds and the pair-rule
+  // fixpoint) and runs only the tail below.
   Result complementarityBoundTighten(HighsPostsolveStack& postsolve_stack);
+  // Its tail: the C5 redundancy release, then the release of the resolved
+  // pairs (bookkeeping, always run; see releaseResolvedComplementarityPairs).
+  Result complementarityReleaseTail(HighsPostsolveStack& postsolve_stack);
 
   // Up-front complementarity infeasibility prescan (bilevel_presolve_compl_prescan,
   // default ON).  Read-only: it commits nothing and returns either kOk or

@@ -179,6 +179,12 @@ namespace highs::bilevel::core
              "primal part and certify it again",
              "HBS_USERSOL_DUAL_REPAIR"),
       // Complementarity rules inside HiGHS presolve.
+      on_off("bilevel_presolve_compl_tightening",
+             &F::bilevel_presolve_compl_tightening,
+             "Presolve: complementarity bound tightening (the scratch FBBT "
+             "pass, the finite member upper bounds, the pair-rule fixpoint "
+             "and the free-dual upper bounds); the pair release always runs",
+             ""),
       on_off("bilevel_presolve_compl_redundancy",
              &F::bilevel_presolve_compl_redundancy,
              "Presolve: release a pair whose dual is vacuous (C5)",
@@ -206,6 +212,9 @@ namespace highs::bilevel::core
              "Leverage-promoted branching: pairs the root probe found with a "
              "large gap on both sides are offered to branching first",
              "HBS_BRANCH_LEVERAGE_MAX"),
+      on_off("bilevel_parallel_root_probe", &F::bilevel_parallel_root_probe,
+             "The root probe's pass fanned out over the spare threads",
+             ""),
       on_off("bilevel_lambda_probing", &F::bilevel_lambda_probing,
              "Lambda-side node probing: at each node, probe the dual member "
              "of the most promising complementarity pairs and pin the side "
@@ -247,6 +256,10 @@ namespace highs::bilevel::core
              "Complementarity intersection cuts at the tree nodes (locally "
              "valid)",
              "-C"),
+      on_off("bilevel_cut_use_detector", &F::bilevel_cut_use_detector,
+             "Cut-usefulness detector: stops node cuts (and shortens the "
+             "parallel plunge) once node cut rounds stop lifting the bound",
+             ""),
       on_off("bilevel_node_cut_globalization",
              &F::bilevel_node_cut_globalization,
              "Shifted-apex globally valid variants of the accepted node cuts "

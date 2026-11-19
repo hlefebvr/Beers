@@ -417,6 +417,26 @@ if(BUILD_BILEVEL)
     hbs_general20-20-20-20-20-2_j2_highs_bnb
     PROPERTIES ENVIRONMENT "HBS_LAMBDA_CLEANUP_STATS=1;HBS_DETERMINISTIC=0")
 
+  # The three feature controls that have no former variable, each switched
+  # off, must keep the reference optimum: the complementarity tightening in
+  # presolve (the pair release still runs), the parallel root probe (wall
+  # mode, -j 2, so the pass would fan out) and the cut-usefulness detector
+  # (with node cuts, where it acts).
+  _hbs_test(hbs_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
+            "_compl_tightening_off"
+            --solver-arg=-o --solver-arg=bilevel_presolve_compl_tightening=off)
+  _hbs_test(hbs_general20-20-20-20-20-2 "benchmark-interdiction/general20-20-20-20-20-2" 30
+            "_j2_parallel_probe_off"
+            --threads 2
+            --solver-arg=-o --solver-arg=bilevel_parallel_root_probe=off)
+  set_tests_properties(
+    hbs_general20-20-20-20-20-2_j2_parallel_probe_off_highs_bnb
+    PROPERTIES ENVIRONMENT "HBS_DETERMINISTIC=0")
+  _hbs_test(hbs_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
+            "_cut_use_detector_off"
+            --solver-arg=-C --solver-arg=both
+            --solver-arg=-o --solver-arg=bilevel_cut_use_detector=off)
+
   # Unit test pinning the duality-fixing SIGN CONVENTION (the spec's #1 trap:
   # the fork stores the follower objective dl in MAXIMIZE convention).  Plain
   # assert-style binary; see TestLLPresolve.cpp for the case table.

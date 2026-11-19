@@ -2886,7 +2886,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // across all j threads (private detached domains + hardened LP copies,
   // coupled through the decision bus).  (measurements: docs/compl_probe.md)
   int num_workers = 1;
-  if (!seed_pseudocost && use_lp && pairs.size() >= 64)
+  if (mipsolver.options_mip_->bilevel_parallel_root_probe &&
+      !seed_pseudocost && use_lp && pairs.size() >= 64)
     num_workers = std::max(1, (int)highs::parallel::num_threads());
   bool proved_no_improvement = false;
   if (num_workers > 1) {
