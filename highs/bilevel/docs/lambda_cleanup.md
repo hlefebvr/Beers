@@ -287,12 +287,13 @@ Seeds 0-4, `-t 120` (ic97 `-t 600`), medians (nodes, B&B s):
 
 Neutral within seed noise on enigma-0.5, 2AP05-1, general30-30-10-20-20-2,
 xuLarge1000-1, OR5x250-0.25_2.dat-50 and ex9_0_100.  Rejected on the way:
-lane perturbation variants of the PR #49 engine (the R6 form on all sizes,
-`HBS_PIN_PERTURB_ZEROCOST=0`, dual method; their knobs
-`HBS_PIN_CLEANUP_PERTURB` and `HBS_PIN_CLEANUP_METHOD` were removed in R96), the min-mass secondary
-(`HBS_PIN_CLEANUP_SECONDARY=1/3`, removed in R56), a native-like (1+r_j)-weighted face
-objective and handing every engine optimum to the native solver: air04
-801-1270 median nodes, none near native.
+lane perturbation variants of the PR #49 engine (the form of the cleanup-lane
+study of the air05 / eilB101 pathology (2026-10-20) on all sizes,
+`HBS_PIN_PERTURB_ZEROCOST=0`, dual method; their knobs `HBS_PIN_CLEANUP_PERTURB`
+and `HBS_PIN_CLEANUP_METHOD` were removed in the PR #49 review fixes), the
+min-mass secondary (`HBS_PIN_CLEANUP_SECONDARY=1/3`, removed 2026-10-25), a
+native-like (1+r_j)-weighted face objective and handing every engine optimum to
+the native solver: air04 801-1270 median nodes, none near native.
 
 ### Bisect and review of the PR #53 bundle: the weight is a trade; 1.1 kept
 
@@ -334,9 +335,9 @@ lungo numbers), and pg5's gap is the one seed-robust cost, recorded in
 the pin-node-lp reports on the PR #53 policy bisect and on the PR #53
 review (2026-11-10).
 
-## Per-call cost on small-LP trees (R42, 2026-10-25)
+## Per-call cost on small-LP trees (2026-10-25)
 
-Report: `R42-cleanup-lane-small-lp.md`.
+Report: pin-node-lp report on the lambda-cleanup lane on small-LP trees.
 On the small-LP trees (cleanup LPs of 26-365 rows) a solved call costs
 31-114 us, 60-90 % of it the warm engine solve; what the lane deduces is
 the pick change (23-92 % of calls), with 0-1 gap-zero overlays and no
@@ -349,13 +350,15 @@ the W1 instances no donor basis exists (the root overlay worker is
 work-clamped and never optimal on co-100, and a restart changes the
 structure).  Skipping the solve when one pair is violated
 (`HBS_LAMBDA_CLEANUP_SKIP_SINGLE`) changed trees through the warm-start
-chain and was not seed-robust (lseu 0.91, enigma-0.5 1.10); removed in R54.
+chain and was not seed-robust (lseu 0.91, enigma-0.5 1.10); removed in the
+first pruning pass (2026-10-25).
 
-## Vertex tie-break (`HBS_LAMBDA_CLEANUP_TIEBREAK`, R52 2026-10-25; removed in R53)
+## Vertex tie-break (`HBS_LAMBDA_CLEANUP_TIEBREAK`, 2026-10-25; removed the same day)
 
-Report: `R52-cleanup-vertex-determinism.md`.
-The knob and the dense lane factor were removed after R53 (next section);
-this section keeps what R52 measured.
+Report: pin-node-lp report on cleanup-lane vertex determinism.
+The knob and the dense lane factor were removed after the tree-neutral
+tie-break study (next section); this section keeps what the cleanup-lane
+vertex determinism study measured.
 
 **What the rerank reads, and what is not unique.**  `run()` hands the
 caller the status (unique: it decides the infeasibility prune), the
@@ -365,7 +368,8 @@ The pair branching reads those values at the candidates' dual columns
 no cleaned dual exceeds feastol; veto: the cleaned-dual filter); the
 gap-zero overlay reads all float columns, but only when every weighted
 column is zero, so its acceptance does not depend on the point.  The
-min-gap optimum is a face: on the R42 seed-0 traces the dense lane factor
+min-gap optimum is a face: on the cleanup-lane small-LP study's
+seed-0 traces the dense lane factor
 (`HBS_PIN_CLEANUP_DENSE=200`) picks differently from the sparse one on
 0-4.2 % of the calls (cap6000-0.9 782 of 18546, plusBCP 3.1 %, 2AP05
 1.9 %), the native lane on 0-16 %, and never with a different min-gap
@@ -427,10 +431,10 @@ trees by itself, B&B 1.038 (nodes 1.036, 15 / 22 beyond 2 %): eilB101
 0.821, OR30x100 0.977, 2AP05 0.978, but ic97 1.324 (nodes 1.38),
 plusBCP 1.240, enigma-0.5 1.147, cap6000-0.9 / enigma-0.9 1.05 (other
 trees to the same node cap, plus the lane's extra iterations).  With the knob the dense factor is the pure speed gain
-R50 measured, same trees: B&B 0.975, 30 / 0 wins (enigma-0.9 0.900,
-enigma-0.5 0.933, 2AP05 0.955, general30 0.956); against knobs off the
-pair is 1.012.  The components split (5 losing / winning instances x 5
-seeds): weights alone 1.070 (ic97 1.31, eilB101 0.82), the tolerance rerank
+the small-LP engine iteration round measured, same trees: B&B 0.975, 30 / 0 wins
+(enigma-0.9 0.900, enigma-0.5 0.933, 2AP05 0.955, general30 0.956); against
+knobs off the pair is 1.012.  The components split (5 losing / winning instances
+x 5 seeds): weights alone 1.070 (ic97 1.31, eilB101 0.82), the tolerance rerank
 alone 1.034 (enigma-0.5 1.13, plusBCP 1.13, ic97 0.99).  Which face point
 the weights select is a lottery per instance -- two other hash salts give
 ic97 0.957 / 1.016 and eilB101 0.900 / 1.079 -- but enigma-0.5 (1.09-1.24),
@@ -438,16 +442,18 @@ plusBCP (1.17-1.28) and lseu (1.05-1.19) lose under every salt and under
 data-dependent factors (residual mass steered to large or to small
 |primal| pairs: 1.141 / 1.006 on the same five), so on these small trees
 the pivot-history point the warm lane returns is systematically a little
-better than any fixed choice tried.  R52 left it opt-in; R53 removed it.
+better than any fixed choice tried.  The vertex determinism study left it
+opt-in; the tree-neutral tie-break study removed it.
 
-## No tree-neutral tie-break (R53 2026-10-25)
+## No tree-neutral tie-break (2026-10-25)
 
-Report: `R53-tree-neutral-tiebreak.md`.
+Report: pin-node-lp report on a tree-neutral tie-break for the λ-cleanup
+lane's pick.
 
-**Noise first.**  R52's 12 x 5 panel ratio 1.038 had a bootstrap 95 % CI
-of [0.98, 1.10]; whether a tie-break is tree-neutral was decided on five
-small-LP instances (2AP05-25, enigma-0.5, general30, lseu-0.9, plusBCP;
-cleanup LPs of 26-75 rows) x seeds 0-19, paired with knobs off.
+**Noise first.**  The vertex determinism study's 12 x 5 panel ratio 1.038 had a
+bootstrap 95 % CI of [0.98, 1.10]; whether a tie-break is tree-neutral was
+decided on five small-LP instances (2AP05-25, enigma-0.5, general30, lseu-0.9,
+plusBCP; cleanup LPs of 26-75 rows) x seeds 0-19, paired with knobs off.
 
 **Variants.**  (a) Preferring the parent's pick in the rerank is vacuous:
 the parent branched on that pair, so it is never a candidate in the
@@ -459,11 +465,12 @@ face; reading all columns left 0.01-0.35 % replay disagreements) above
 23.6 feastol (at 1.618 feastol a 2-feastol sliver residue flipped an
 anchor on enigma-0.9).  (c) A smaller eps does not change which face point
 is selected (the generic optimum is the same for every eps above the
-engine tolerance), only its robustness; R52's 1e-4 divergence was such a
+engine tolerance), only its robustness; the vertex determinism study's 1e-4
+divergence was such a
 case.  (d) The rerank tolerance alone changes the pick on 0.1-4.2 % of the
 calls (window first in pair order) but fixes almost none of the dense /
 sparse disagreements, which are vertex choices (2AP05 160 -> 159, cap6000
-782 -> 782 offline on R52's replay values).
+782 -> 782 offline on the vertex determinism study's replay values).
 
 **Agreement.**  (b) at K = 32: replay dense vs sparse 0 pick differences
 on 10 / 10 traces; closed loop 59 / 60 node-capped trees at tolerance
@@ -484,9 +491,9 @@ the previous point's support, so no tie-break is tree-neutral; the knob
 and the dense lane factor (whose only path to a default was that
 tie-break) were removed.
 
-## The lane cap on warm solves (R64, 2026-10-31)
+## The lane cap on warm solves (2026-10-31)
 
-Report: `R64-cleanup-lane-cap.md`.
+Report: pin-node-lp report on the λ-cleanup lane after its 1000-iteration cap.
 The resident lane (pinlp) hands a solve past its cap -- max(1000, 3 x the
 EWMA of its Optimal iterations) -- to the native solver warm from its
 basis, and the next call restarts the lane cold from the native basis.
@@ -500,7 +507,8 @@ cmflsp50 nodes 1.33, co-100's overlay incumbent kept on 5 / 5 seeds.
 
 On the huge LPs (nursesched-medium, s250r10, supportcase6) every capped
 call is a cold start whose native finish runs into the 10000-iteration
-limit and is counted futile (the back-off of R31 then skips calls);
+limit and is counted futile (the back-off of the cleanup-lane time-limit
+study then skips calls);
 nursesched spends ~67 s of 284 s B&B on 11 such calls.  Cutting them
 short (counting a capped call futile, always or after one or two futile
 calls in a row, or letting the lane run them alone) gains nodes there but
@@ -510,9 +518,10 @@ iterations, sometimes right after two or three futile ones, and no
 per-call signal separated them.  Those calls stay as they are
 ([measured negatives](measured_negatives.md)).
 
-## Lane bookkeeping outside the engine and the verdict (R78, 2026-10-31)
+## Lane bookkeeping outside the engine and the verdict (2026-10-31)
 
-Report: `R78-lane-bookkeeping.md`.
+Report: pin-node-lp report on lane bookkeeping outside the engine and branch
+selection.
 Four bitwise changes, no knob.  On the KKT models with many row pairs
 (sp98ic: 11405 pairs, row sums of ~2000 entries with ~66 nonzero terms)
 the pair pass, the leaf verdict and the candidate loop were a third of

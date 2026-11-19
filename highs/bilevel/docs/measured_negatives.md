@@ -154,9 +154,10 @@ rule applied to `greedy_compute_root`).
   7.56, supportcase6 0.11 / 1.21, nursesched-medium 0.39 / 0.61, opm2 0.50 /
   0.70, neos-933966 0.01-0.18 / 0.14-0.22.
 
-### Incremental kept-state tally: what it does not reach (R135, 2026-11-16)
+### Incremental kept-state tally: what it does not reach (2026-11-16)
 
-Report: `R135-incremental-tally.md`. The sealed kept-state sums shipped
+Report: pin-node-lp report on the incremental memory tally. The sealed
+kept-state sums shipped
 (pin_node_lp.md, section 5.4, "Incremental kept tally"): bitwise on
 120 / 120 pairs, but below the class-a target, so it ships as a structural
 change that removes the per-recount walk, not as a speedup.
@@ -262,9 +263,10 @@ root PADM block solve at 1x the remaining budget (determinism.md,
   budget: node runs, lanes and the probe. With the clamp the overrun is 1.6-1.75x in wall and 1.0x in
   work.
 
-### Engine tick clock: no clamp, a native PRICE term, a charged cleanup lane (R130, 2026-11-15)
+### Engine tick clock: no clamp, a native PRICE term, a charged cleanup lane (2026-11-15)
 
-Report: `R130-tick-clock-leftovers.md`. Census: seed 0, the same binary with
+Report: pin-node-lp report on the tick-clock follow-up. Census: seed 0, the
+same binary with
 the engine on and `HBS_PIN_NODE_LP=0` (28 cells) or `HBS_PIN_CLEANUP=0`
 (10 lane cells); rate = charged ticks per wall second of the node-LP (or
 cleanup) solves over native's on the same cell. What shipped: the node
@@ -308,17 +310,18 @@ pin_node_lp.md section 4.8). Three variants did not ship:
   iteration + flip + other 1.26 / 1.20. Each moves the lane away from 1, so
   no panel was run and the lane's charge is unchanged.
 
-### λ-probe constants against ic97_potential's seed spread (R129, 2026-11-15)
+### λ-probe constants against ic97_potential's seed spread (2026-11-15)
 
 Campaign `b625180db` lost ic97_potential_0_100 (B&B 118 -> 148 s) and
 ic97_potential_50_50 (fewer nodes at 300 s), and the seed panel put both on
-R128's probe constants (tip / 34249b18b 1.090 and 1.174, worse on 3 of 5
-seeds). R129 asked which R128 constant moves ic97 and whether one restored
+the λ-probe work unit's probe constants (tip / 34249b18b 1.090 and 1.174,
+worse on 3 of 5 seeds). The ic97 probe-constant study asked which of those
+constants moves ic97 and whether one restored
 constant removes the loss. Measured on the tip `b625180db`, seeds 0-4 (0-9
 for `kWorkPerTick` 0.3), both arms of a pair at the same time inside one L3
 group, `-r lp-lp -t 300 -j 1`:
 - **The probe is the whole effect, and only one of its decisions moves.**
-  With `HBS_LAMBDA_PROBE=0` the R128 arm and its base build identical
+  With `HBS_LAMBDA_PROBE=0` the λ-probe work unit's arm and its base build identical
   trees (10 of 10 runs, nodes and LP iterations). With the probe on, the
   survivor skip never fires on ic97 (mean deep work per deep probe at most
   304 scan units against 700; at most 54 getPropWork units against the old
@@ -336,11 +339,11 @@ group, `-r lp-lp -t 300 -j 1`:
   noise (B&B 1.005 / 1.000).
 - **The decision buys little and moves everything.** The probe costs 2-4 %
   of ic97's B&B and makes 0.004-0.06 refutations per probed evaluation.
-  Against the tip with R128's three code commits undone (engine route),
+  Against the tip with the λ-probe work unit's three code commits undone (engine route),
   the tip is 2.253 / 1.000 / 1.039 / 1.016 (identical tree) / 1.191 on
   0_100 and 1.000 / 1.000 / 1.413 / 0.296 / 1.000 on 50_50 (faster than
-  its pre-R128 build; the 50_50 loss against the old tip arrives with
-  R125's tick scale, whose arm alone read 1.587). Probe off against probe
+  its build before the λ-probe work unit; the 50_50 loss against the old tip arrives with
+  the tick rescale, whose arm alone read 1.587). Probe off against probe
   on: 0_100 0.766 (off faster on 3 seeds, 0.400-1.171), 50_50 1.406 (off
   slower, up to 4.09x). Same-tree pairs on ic97 differ by up to 8 %
   (memory-bound).
@@ -353,7 +356,7 @@ group, `-r lp-lp -t 300 -j 1`:
 | `kWorkPerTick` 0.3, seeds 0-4 | 0.843 (2 / 2) | 0.804 (2 / 0) | 0.991 | 0.961 |
 | `kWorkPerTick` 0.3, seeds 5-9 | 0.947 (2 / 1) | 0.995 (2 / 1) | 0.991 | 0.988 |
 | `kDeepExploreLps` 1.0 | 1.018 (0 / 2) | 0.968 (1 / 0) | 1.004 (OR30x100 1.009-1.034) | 1.002 |
-| `kSurvivorMinDeepWork` 980, no cap | identical trees | identical trees | (R128: 700 vs 980 OR30x100 0.87-0.91, cap h80x 0.940) | |
+| `kSurvivorMinDeepWork` 980, no cap | identical trees | identical trees | (λ-probe work unit, 2026-11-15: 700 vs 980 OR30x100 0.87-0.91, cap h80x 0.940) | |
 
 `kWorkPerTick` 0.3 is not a fix either: against the old campaign tip it
 still loses 0_100 on 3 of 5 seeds, and over ten seeds against the tip it
@@ -363,11 +366,12 @@ trade 700-38000 refutations per run (cheap: 2-4 % of B&B) for a different
 node order, and a seed's B&B time then moves 0.30-4.6x between arms under
 any constant, the probe switched off included. No probe constant can be
 judged on these two cells; the campaign watch stays a seed-spread watch.
-Data: `R129-ic97-probe-constants.md`.
+Data: pin-node-lp report on ic97_potential under the λ-probe work-unit constants.
 
-### Forrest-Tomlin epoch gate: the det-range trigger and a fill-read extension (R131, 2026-11-15)
+### Forrest-Tomlin epoch gate: the det-range trigger and a fill-read extension (2026-11-15)
 
-Census (seed 0, R113 node caps, `-DPIN_R131_CENSUS` build): on
+Census (seed 0, the node caps of the 2026-11-14 B&B anatomy of the landing
+tip, `-DPIN_R131_CENSUS` build): on
 neos-1337307_0_100 9019 of the node route's 16358 FT refactors are the
 FT stability limit, all of them the running |det(M_t) / det(M_0)| leaving
 [1e-12, 1e12] (`Tolerances::ftDetRange`), at a mean epoch length of 30.5
@@ -375,7 +379,8 @@ updates; the multiplier, bordering and dead-entry limits fire 32 / 0 / 0
 times. OR10x500-0.50_2 has 1665 det refactors at 22.7 updates; air03,
 mod010, l152lav and neos-686190 end their FT epochs at the 64-update cap
 (builds B 1.6-3.3e5, cap overhead kappa (t S_t - P_t) at 1/4-1 of B, so
-R67's B / 16 gate keeps them there). Two candidates, each the same binary
+the refactorisation-trigger study's B / 16 gate keeps them there). Two
+candidates, each the same binary
 with a temporary switch against the tip, seeds 0-4 paired, targets =
 neos-1337307, interKP-500-100-3-1, air03-0.1, cmflsp50, mod010-0.5,
 neos-686190, OR10x500-0.50_2, l152lav-0.5; controls OR30x100-0.50_5,
@@ -390,7 +395,8 @@ geomean < 0.95, no cell worse on 4 of 5 seeds, controls within 1.03.
   (1 / 2), the other targets and the controls bitwise or within 1 %.
   Target geomean about 0.997.
 - **FT epochs past the cap while their appended U entries (spikes + row
-  etas) stay below 4 % of F + nnz(A[:,S])** (R61 open item 2's fill gate):
+  etas) stay below 4 % of F + nnz(A[:,S])** (open item 2 of the engine mode
+  choice study, its fill gate):
   neos-1337307 0.898 on its three seeds with trees, neos-686190 0.925
   (4 / 1), cmflsp50 0.988 (cycles per iteration 0.916, refactors 0.52),
   air03 0.981 (0.782 to 1.139), mod010 / l152lav 0.987, cap6000 control
@@ -398,17 +404,19 @@ geomean < 0.95, no cell worse on 4 of 5 seeds, controls within 1.03.
   seeds as 1.0).
 
 Neither reaches 0.95; both stay unbuilt. neos-1337307 seeds 1 and 2 spend
-the whole 300 s in the root PADM heuristic in every arm (also at R118's
-base), so they carry no tree. Data: `R131-adapter-copies-ft-gate.md`,
+the whole 300 s in the root PADM heuristic in every arm (also at the
+Forrest-Tomlin U-solve round's base), so they carry no tree. Data: pin-node-lp
+report on adapter copies and the FT epoch gate,
 `r131/tables/p2*.md`, `s3*.md`, `ft-census.txt`.
 
-### A cheaper unproven-infeasibility decline path (R126, 2026-11-15)
+### A cheaper unproven-infeasibility decline path (2026-11-15)
 
-The relaxed Farkas rule (R94) declines about 3500 enigma-0.5 node LPs per
+The relaxed Farkas rule (the strict Farkas study, 2026-11-10) declines about
+3500 enigma-0.5 node LPs per
 run; native then answers Infeasible 99 % of the time, and the decline path
 (engine attempt, basis sync, native re-solve) is 22 % of enigma-0.5's B&B
-and about 1 % of enigma-0.9's at the R113 node cap. Two levers were
-named in R94:
+and about 1 % of enigma-0.9's at the node cap of the 2026-11-14 B&B anatomy.
+Two levers were named in the strict Farkas study:
 
 - **Native re-solve from the engine's basis**: already in the tree.
   `PinRoute::abandon()` hands the engine's final statuses to the native
@@ -437,7 +445,8 @@ violations of 0.01-0.1 but a tolP term sum |z_j| tolP of the same size
 (ray norms around 1e6); native's own gate (gap > tolP, independent of the
 ray's norm) accepts them.
 
-**Note (2026-11-15, R127): the owner reversed the relaxed rule on the node
+**Note (2026-11-15, the absolute infeasibility rule): the owner reversed the
+relaxed rule on the node
 lanes.** The engine now claims by native's standard: an absolute violation
 and ray gap above tolP, in original and scaled units, after the artificial
 bounds are released and a fresh factor retried
@@ -457,7 +466,7 @@ proof as guessed above: no conflict cuts are generated on these pair
 models, and suppressing the Infeasible proofs leaves the trees
 bit-identical. The remaining decline cost is native's per-solve
 fixed cost (90-150 us with no iteration) and the sync (30-50 us).
-Data: `R126-decline-path.md`.
+Data: pin-node-lp report on a cheaper unproven-infeasibility decline path.
 
 ### λ-probe work unit: row entries without a pair weight, and gate-constant variants (2026-11-15)
 
@@ -491,15 +500,16 @@ base after the 2026-11-15 tick rescale:
   but at 300 s without the cap the gap is better (0.648 -> 0.627 %, 5 / 5).
 Data: pin-node-lp report on the λ-probe's work unit (2026-11-15).
 
-### Code-layout remedies in the Release build (R122, 2026-11-15)
+### Code-layout remedies in the Release build (2026-11-15)
 
 Same-code layout shifts (+16 / +32 / +48 / +64 bytes through an inert pad
 object linked first) against the reference binary, 12 cells x seeds 0-3,
 paired inside one L3 group of metalgearray: B&B moves by a median 1.3 % per
 cell (max 3.9 %, sp97ar), while the same binary against itself moves 0.6 %
 (max 4.2 %, again sp97ar). Every tree was identical. The large same-code
-swings reported by earlier rounds (R113's anat-vs-base -4.8 % on sp98ic,
-R118's sp98ic 0.853 on 3 / 3 seeds) were L3-group placement: the box's four
+swings reported by earlier rounds (the 2026-11-14 B&B anatomy's anat-vs-base
+-4.8 % on sp98ic, the Forrest-Tomlin U-solve round's sp98ic 0.853 on 3 / 3
+seeds) were L3-group placement: the box's four
 L3 domains (CPUs 0-5, 6-11, 12-17, 18-23) move one binary by up to 25 %
 when one domain is loaded and another idle. Remedies, 4 layouts x seeds
 0-4 within-group: `-falign-functions=64` on the library mean 1.0015 and
@@ -511,18 +521,20 @@ OR5x100). Section ordering needs gold or ld 2.43+ (the box has ld 2.34);
 through the PLT after `-Bsymbolic-functions`. Nothing shipped. Rule for
 bitwise levers under 1.5 % per cell: 4-5 seeds, both arms at the same time
 inside one L3 group, or in-situ cycle counters; sp97ar is not a timing
-cell. Data: `R122-layout-stability.md`.
+cell. Data: pin-node-lp report on code-layout noise in the Release build.
 
-### Forrest-Tomlin U-solve kernel rework (R118, 2026-11-14)
+### Forrest-Tomlin U-solve kernel rework (2026-11-14)
 
 A bitwise rework of the FT-epoch U solves (`MinorUpdate::solveU`,
 `BasisFactor::solveColumnFt`) behind FTRAN and the DSE tau solve, lever 2
-of R113's list (15-25 % of samples on air05, mod010, neos-1337307). The
+of the list of the 2026-11-14 B&B anatomy (15-25 % of samples on air05,
+mod010, neos-1337307). The
 kernel gain is real in isolation, but the B&B ceiling is about 1.01 and the
 panel could not resolve it: its sp98ic 0.853 (3 / 3 seeds) ran the base on
 CPUs 13 / 14 and the candidate on 9 / 10 and was L3 placement, not code
-(R122). Not shipped; the branch `feat/pin-node-lp-r118` keeps the kernels.
-Data: `R118-ft-usolve.md`.
+(the code-layout noise study). Not shipped; the branch `feat/pin-node-lp-r118`
+keeps the kernels. Data: pin-node-lp report on the Forrest-Tomlin-epoch U
+solve.
 
 ### λ-probe shallow round: survivor memo, candidate history, per-evaluation budget (2026-11-14)
 
@@ -555,10 +567,11 @@ refutations 24-67 % on the OR10x / OR5x 0.50 cells.
   deep refutations either (the 2026-10-24 finding holds for the shallow round).
 Data: pin-node-lp report on the λ-probe shallow round census (2026-11-14).
 
-### Per-family work measure for the engine's tick charge (R125, 2026-11-15)
+### Per-family work measure for the engine's tick charge (2026-11-15)
 
-Report: `R125-tick-rescale.md`. Goal: an engine charge that runs at native's
-ticks per wall second on every tree (the R117 engine/native rate spread was
+Report: pin-node-lp report on the tick rescale. Goal: an engine charge that
+runs at native's ticks per wall second on every tree (the deep-gate study's
+engine/native rate spread was
 1.0-1.9x). Census (seed 0, 28 cells, engine on vs `HBS_PIN_NODE_LP=0`, same
 binary): unscaled rate 0.70 (pg5_34_50_50) .. 3.86 (h80x6320d) .. 17.6
 (cap6000-0.9, native PRICE-bound at 1.1e7 ticks/s). **No deterministic
@@ -573,10 +586,11 @@ quirks and fails off the panel. Shipped instead: one constant
 (`kPinTickScale` 0.59 = 1 / the probe-cell median), which leaves
 sento1 / pb6 / interKP-500-100-4-1 at 0.55-0.70x and lseu-0.9 at 1.41x.
 
-### λ-probe deep gate re-calibrated to the node-LP engine (R117, 2026-11-14)
+### λ-probe deep gate re-calibrated to the node-LP engine (2026-11-14)
 
-Hypothesis (R113 lever 1): the deep gate prices a deep probe in node-LP
-ticks with `kWorkPerTick = 0.1` from native rates, R79 / R88 made the
+Hypothesis (lever 1 of the 2026-11-14 B&B anatomy): the deep gate prices a
+deep probe in node-LP ticks with `kWorkPerTick = 0.1` from native rates, the
+OR phase-1 nearer-start study / the h80x parent-start repair made the
 engine's OR node LPs 2-4x cheaper per node while the probe did not move,
 so the gate would be 2-4x too generous. Census (seed 0, 22 cells, engine on
 and off, `HBS_LAMBDA_PROBE_STATS` with the new `[lambda-probe-lp]` line):
@@ -595,15 +609,18 @@ seeds 0-4: OR 0.996, all 22 cells 0.995, OR30x100 0.96-0.99 (none
 seed-robust), lseu-0.9 0.909 (tree lottery, range 0.62-1.11); the probe's
 wall drops 20-30 % on OR5x100 / OR30x100 and the dropped refutations come
 back as nodes (OR30x100 up to 1.10-1.15x at 1). Ship rule (OR < 0.95) not
-reached; constants unchanged. Data: `R117-probe-deep-gate.md`.
+reached; constants unchanged. Data: pin-node-lp report on the λ-probe deep
+gate against the node-LP engine's cost.
 
-### Call-path cost of the R107 engine split (R110, 2026-11-13)
+### Call-path cost of the engine split (2026-11-13)
 
-R107's restructuring (bitwise) cost 0.9 % B&B. Recovered bitwise in R110
-(report `R110-timing-recovery.md`):
+The adapter and engine structure refactor (bitwise) cost 0.9 % B&B. Recovered
+bitwise in the timing recovery round (pin-node-lp report on recovering the
+engine split's B&B cost):
 - *Splitting a hot loop into out-of-line steps is not free.* `DualSimplex::iterate`
   as 13 functions passing the iteration's state through `IterLoop` / `Pivot` in memory
-  cost +0.6-0.9 % of a run (PC sampler, ic97 and sento1); R107's 3-cell quickpairs
+  cost +0.6-0.9 % of a run (PC sampler, ic97 and sento1); the structure
+  refactor's 3-cell quickpairs
   could not resolve it. The steps are now forced inline (`PIN_LOOP_STEP`). The same
   split of `primalPhase2` and `MinorBuilder::run` measured nothing (cold enough).
 - *Protected visibility does not link here.* `-fvisibility=protected` on the pin and
@@ -617,13 +634,14 @@ R107's restructuring (bitwise) cost 0.9 % B&B. Recovered bitwise in R110
   block now straddles a 64-byte line), about +0.8 % of that run. Nothing was changed
   for it: any edit that moves `.text` can move it back or elsewhere.
 
-### Epoch overcapacity: what did not ship (R99, 2026-11-12)
+### Epoch overcapacity: what did not ship (2026-11-12)
 
 Shipped: retired factor epochs pinned by checkpoints sleep at the memory
 check, bitwise (see [pin_node_lp.md](pin_node_lp.md#34-checkpoints-and-epoch-sleep);
-report `R99-epoch-shrink.md`). Not kept:
+pin-node-lp report on retired factor epochs). Not kept:
 - *The honest smaller tally for the bounds.* The kept-state byte bound binds on 9 of
-  the 10 R99 panel instances (all but air05; sento1 5 checks over 512 MB, pg5 314) and the
+  the 10 panel instances of the epoch sleep round (all but air05; sento1 5
+  checks over 512 MB, pg5 314) and the
   cache byte bound on air05 (40 byte evictions) and mod010 (520), so a tally that shrinks
   with the sleeps moves trees. Measured as a note (bounds on the resident bytes, seed 0):
   sento1.dat-50 / pb6.dat-50 / OR30x100-0.50_9 nodes 152652 / 85737 / 362440 against
@@ -638,7 +656,8 @@ report `R99-epoch-shrink.md`). Not kept:
   the build resets the file, so the copy is wasted and the fill touches every page of the
   capacity again; B&B 1.011 / 1.012 sento1 seeds 0-1, 1.012 / 1.002 pb6 (now 0.994 / 1.006,
   1.004 / 0.995).
-- *Premise measured false:* R97 read h80x6320d's 263 MB of cache as mostly eta-file
+- *Premise measured false:* the kept-state budget study read h80x6320d's 263
+  MB of cache as mostly eta-file
   overcapacity (347 KB capacity per epoch for 54 KB live). At its retained peak (seed 0) the
   78 epochs hold 158 MB, of which eta and row pools 10.7 MB (3.0 MB live); the rest is the
   minor LU (54 MB, 46 live), the m-sized row-list heads (11 MB) and the epoch maps. Sleeping
@@ -647,11 +666,12 @@ report `R99-epoch-shrink.md`). Not kept:
   peak, h80x 54 / 46) and the m-sized row-list heads of the row index; both are rebuilt or
   needed by every build, so shrinking them costs a reallocation per reuse.
 
-### Nearer-start repair on h80x6320d: what did not ship (R88, 2026-11-10)
+### Nearer-start repair on h80x6320d: what did not ship (2026-11-10)
 
-Shipped: the parent start for queued pair-tree nodes, replacing R79's
+Shipped: the parent start for queued pair-tree nodes, replacing the OR phase-1
+nearer-start study's
 scored nearer start (see [pin_node_lp.md](pin_node_lp.md#52-parent-start-for-queued-nodes);
-report `R88-h80x-repair.md`).
+pin-node-lp report on the h80x6320d nearer-start repair).
 Screens: h80x6320d_0_100 at 300 s, seeds 0-2, gap % (old binary
 0.70 / 0.69 / 0.70, tip with the nearer start 0.85 / 0.89 / 0.85), and
 the 11 OR 0.50 cells at seed 0, B&B against the tip (the nearer start
@@ -660,7 +680,8 @@ checkpoint halves the wrong-signed unfixes**: 0.76 / 0.72 / 0.74, OR
 1.021 -- most h80x moves came from the fixings-to-add term (225 -> 81
 per move at 5.6 -> 4.1 wrong signs), but the halving ones still move the
 basis on a degenerate face.  **Only when it reduces them**: 0.81 / 0.87
-/ 0.82, OR 1.000.  **R85's parent start** (switch to a held parent also
+/ 0.82, OR 1.000.  **The parent start of the h80x repair attempt of
+2026-11-01** (switch to a held parent also
 when the start has no wrong sign and the parent is nearer, else the
 nearer start): 0.74 / 0.74 / 0.79, OR 0.893; the same without the
 scored fallback 0.68 / 0.68 / 0.67, OR 0.954 -- switching without a
@@ -691,8 +712,9 @@ means were 1.0314/1.0198 (shifts 1/10). The separate threshold-8 four-cell
 pilot lost 32 of 40 common-optimal pairs, with B&B 1.0625/1.0385. Five seeds
 and both orders were used; threshold 16 used CPUs 3/4/5 and threshold 8 used
 3/9/15, so their absolute wall times are not directly comparable. Historical
-reference pins carry binary hashes and loader records, but the retained R87
-`base` metadata does not fully specify its dirty diff: these are matched
+reference pins carry binary hashes and loader records, but the retained
+`base` metadata of the code-layout stability round of 2026-11-01 does not
+fully specify its dirty diff: these are matched
 binary comparisons, not proof of an exact clean-source reference. Do not
 infer acceptance from the threshold-16 h80x component or repeat a count-only
 sweep as if the OR loss were unmeasured. Evidence paths here are local
@@ -710,7 +732,8 @@ candidate/current B&B shift-1 ratio 0.8542, while ten cap6000 pairs at
 matched on seeds 0–3 and improved slightly on seed 4, while candidate LP
 iterations rose by 567,182 over the ten pairs. The selected OR gain does not
 remove the repeated equal-final-quality cap losses or prove the full OR
-family and pre-R79 gain are preserved.
+family and the gain from before the OR phase-1 nearer-start study are preserved.
+
 
 A 12-run same-binary diagnostic on cap seeds 0 and 3, CPU 3, both orders,
 separated off, retained-state-only and full parent-start modes. Retain minus
@@ -767,7 +790,7 @@ do not generalize here.
 
 **λ-cleanup share is the noise floor.** Varying it gives 10 better / 11 worse — not a lever.
 
-**Face-canonical point selectors that look at picks or children (R22, 2026-10-21; code
+**Face-canonical point selectors that look at picks or children (2026-10-21; code
 removed 2026-10-23).** Deciding per solve between the LP vertex and the face-canonical point
 (`branching_policies.md` section 7) by comparing the two points' picks failed. A one-level
 LP lookahead (solve both children of each pick on a private LP copy, product of capped
@@ -779,7 +802,7 @@ did not separate winners (OR5x500 0.94-1.05) from losers (interKP 1.00). Keeping
 λ-cleanup ranking with the face candidate set (`HBS_FACE_CANON=2`) cost interKP 1.47-1.52x
 nodes. The shipped `auto` selector uses structural gates instead (coupled follower rows,
 violated-pair ratio at the first branching). Report:
-`R22-face-canon-selector.md`.
+pin-node-lp report on the face-canonical selector.
 
 **A cleanup weight of 1.1 on satisfied pairs is a trade, not a tie-break (PR #53 bisect and review; 1.1
 kept, pg5 is its accepted cost).** The 2026-10-20 air04 / ic97 study weighted the pairs the node LP already satisfies 1.1
@@ -862,7 +885,7 @@ derives dual bounds the gate never imports.
 and certificate-row forms (the row form inert, identical on every common instance). The
 measurement predates both a deadline fix and a later default change, so it is no longer a
 measurement of current code — but it is the reason the mechanism was opt-in; the code was
-removed in R56 (section below).
+removed in the third pruning pass (section below).
 
 ### Heuristics
 
@@ -994,10 +1017,10 @@ default guards are unchanged, and the node-LP trace keeps the knob's header
 slot as reserved. Do not re-propose without a per-instance mechanism that
 predicts where a frozen tree stays healthy.
 
-### Pin node-LP degeneracy handling (R2, 2026-10-19)
+### Pin node-LP degeneracy handling (2026-10-19)
 
 Same-basis record comparison against the reference dual simplex
-(`pin-iter-cmp`, `R2-iterations.md`)
+(`pin-iter-cmp`, pin-node-lp report on the remaining node-LP iteration excess)
 closed four candidate rules for the remaining iteration excess. **A
 band-limited large-alpha fallback** (fall back only to flipped groups within
 a fraction of the long step) and **a BFRT slope reserve** are neutral
@@ -1050,9 +1073,9 @@ magnitude (`lp_groundwork.md` section 9). The rule before it (8ac723ae0, drop ev
 small basic entry and judge the rest) accepted invalid certificates in two hand-made cases
 (a wrong ray on a feasible LP; noise on a large finite bound) and was replaced.
 
-### Pin dual phase 1 on large LPs and the pinned gate (R21, 2026-10-21)
+### Pin dual phase 1 on large LPs and the pinned gate (2026-10-21)
 
-(`R21-phase1-and-leftovers.md`.)
+(pin-node-lp report on dual phase 1 on large LPs and leftovers.)
 Measured and not shipped: **the auxiliary phase 1 forced on large LPs
 without the free box** (`HBS_PIN_PHASE1_FREE_BOX=0`: ptr-mushroom 0.25 s
 like the shipped rule, but ptr-square47 unchanged: the d = 0 free columns
@@ -1073,9 +1096,9 @@ the reference's 4.4k / 414) is not an engine gap: the reference ran that
 record with presolve on; with presolve off it needs 87.0k / 37.0k
 iterations, ours 70.0k / 32.3k.
 
-### Pin dense pivot path on large LPs (R19, 2026-10-21)
+### Pin dense pivot path on large LPs (2026-10-21)
 
-(`R19-dense-pivot-path.md`.)
+(pin-node-lp report on the dense pivot path on large LPs.)
 Measured and not shipped: **the tie ladder off on every LP with m >= 10k**
 (ptr-supportcase6 halves, but mushroom root 1.6k -> 5.7k, neos-950242
 30.1k -> 43.5k, drayage 68k -> 83k replay iterations); **the pinned gate on
@@ -1090,9 +1113,9 @@ also all-structural and on cold solves** (27.9-33.3k, no density gain);
 dual phase 1 on square47** (BTRAN rows 1090 -> 1653-1713 nonzeros: the
 reference's phase-1 path leaves on sparse rows, ours does not follow it).
 
-### Pin tie ladder and the probe route on ns1688347 (R16, 2026-10-21)
+### Pin tie ladder and the probe route on ns1688347 (2026-10-21)
 
-(`R16-interKP14-ns1688347.md`.)
+(pin-node-lp report on interKP-500-100-1-4 and ns1688347.)
 The shipped rule turns the tie ladder off only in entry-perturbed solves
 with at least 10 entry infeasibilities (`HBS_PIN_TIE_PERTURBED_MININF`).
 **Off in every entry-perturbed solve** fixes interKP-500-100-1-4 too but
@@ -1109,12 +1132,12 @@ to OFF). **Floor the probe copy's tick charge from its parent's native
 sample**, **probe restore modes chain / base / optimal**: no change to the
 pass length.
 
-### Adapter per-node costs (R47, 2026-10-25)
+### Adapter per-node costs (2026-10-25)
 
 Shipped (bitwise, no knob): fixed statuses from the fresh dual export,
 the nonzero-cost objective sum, recycled export buffers and the SSE2
 activation flags (see [pin_node_lp.md](pin_node_lp.md#41-node-lane-pair-tree)).
-Measured and dropped (`R47-adapter-per-node-costs.md`;
+Measured and dropped (pin-node-lp report on the adapter's per-node costs;
 seed 0, rdtsc scopes on whole functions, two interleaved pairs per arm):
 **Full checkpoints** (`HBS_PIN_LEAN_CHECKPOINT=0`, no expansion at
 activation, no diff at snapshot): identical trees, B&B 0.996 on five
@@ -1131,7 +1154,7 @@ them needs basis lifetimes the backend does not see, and is not bitwise
 anyway (an untagged `setBasis` can hit any cached entry by status hash);
 not built.
 
-### Adapter exports, checkpoint cache and enigma declines (R49, 2026-10-25)
+### Adapter exports, checkpoint cache and enigma declines (2026-10-25)
 
 Shipped (bitwise, no knob): the node resolve's deferred dual export and
 the unshared-engine skip of the cache record scan (see
@@ -1145,8 +1168,9 @@ of 300 s), and every rejected row a census offered to the check verified
 (197 / 197). The rule cuts declines enigma-0.9 203 -> 7 and general30
 125 -> 44 over five seeds at B&B 1.000 over 35 seed pairs (general20 0.972,
 general30 0.984, enigma-0.5 1.022, enigma-0.9 1.007), statuses and primal
-bounds identical: a robustness arm with nothing to win; code removed in R54.
-Measured and dropped (`R49-export-cache-enigma.md`;
+bounds identical: a robustness arm with nothing to win; code removed in the
+first pruning pass. Measured and dropped (pin-node-lp report on adapter
+exports, cache and enigma-0.9;
 seed 0 rdtsc scopes keyed by caller, two interleaved pairs per arm):
 **`std::deque` for the checkpoint cache's LRU order** (front erases move
 the shorter side): bitwise; per 300k nodes on cap6000-0.9 the eviction
@@ -1158,7 +1182,8 @@ loss.  Most of the eviction is destroying the evicted engines
 reduced costs from a once-per-export y = d_logical - cost_logical when
 their nonzeros outnumber the rows: one load per nonzero instead of two):
 bitwise, export time cap6000-0.9 1.289 -> 1.286 s, ic97 0.488 -> 0.481,
-enigma-0.9 0.471 -> 0.496; B&B 1.000-1.008 on five instances (the R47
+enigma-0.9 0.471 -> 0.496; B&B 1.000-1.008 on five instances (the adapter
+per-node cost round's
 inlined variant measured the same way).  **Row duals alone for an owed
 export** (`performAging` reads only the cut rows' duals): bitwise, B&B
 0.995-1.013 on six instances -- the same nodes' `getBasis` and reduced-cost
@@ -1167,8 +1192,9 @@ lambda-cleanup lane** (enigma-0.9, 33 % of B&B, 5.2 us per iteration on
 an 89 x 199 LP): `HBS_PIN_MAX_UPDATES=32` / `16`,
 `HBS_PIN_ROW_POOL_TRIGGER=4` give 5.1-5.4 us per iteration on two seeds
 (trees change): the eta file length is not the lane's cost.
-**Avoiding the copy-before-mutate snapshots no node restores** (R47 open
-item, 0.4-1.0 % of B&B): no bitwise form exists.  At every copy (the
+**Avoiding the copy-before-mutate snapshots no node restores** (open item of
+the adapter per-node cost round, 0.4-1.0 % of B&B): no bitwise form exists.
+At every copy (the
 child's solve overwrites the workspace) the parent's basis is still held by
 the open sibling, so a lifetime token on `LpBasis` would still be alive;
 whether the copy is ever restored depends on whether that sibling is
@@ -1179,12 +1205,12 @@ cap6000-0.9): only the bounds, costs and positions would be saved (about
 bit-pattern flags (the verification flags compare values: +-0 differ in
 bits only), a second compare pass; net ceiling about 0.3 %.  Not built.
 
-### Applying and undoing probe deductions; node-queue bookkeeping (R46, 2026-10-25)
+### Applying and undoing probe deductions; node-queue bookkeeping (2026-10-25)
 
 Shipped (bitwise, no knob): the empty-name-hash guard, the node queue's
 per-value buckets and the degenerate-dual candidates before mutable duals
 (see [pin_node_lp.md](pin_node_lp.md#9-mip-side-changes-shipped-with-the-engine)).
-Measured and dropped (`R46-probe-apply-undo-node-queue.md`;
+Measured and dropped (pin-node-lp report on probe apply / undo and the node queue;
 seed 0, anatomy buckets in two pairs per arm, PC-sampling profiles split by
 anatomy bucket): **Two-pass activity update for long columns** (all entries'
 HighsCDouble products and sums first, then the checks and marks in entry
@@ -1199,7 +1225,8 @@ updates `activity = double(activity) + double(base) * a`: apply 10.3 -> 9.3 s
 and undo 5.3 -> 4.5 s on OR10x500-0.50_10 (1.8 % of B&B), 0.66 s of 55 s on
 OR30x100-0.50_10 (1.2 %), and the trees already move (probe fingerprints
 change) -- not worth a soundness argument for propagation that decides
-probe refutations.  This also corrects the R41 premise that the activity
+probe refutations.  This also corrects the premise of the OR row-propagation
+census of the λ-probe that the activity
 updates are bound by their HighsCDouble arithmetic: the arithmetic is 10-15 %
 of the update time; neither the instruction count (two-pass) nor the
 branches (index select) move the rest, which leaves the per-entry loads and
@@ -1212,15 +1239,16 @@ every update -- and its ceiling is bounded by the plain-double one above plus
 the per-entry bookkeeping a lazy scheme would replace by its own.  **Batching
 a probe pass's apply / undo**: same argument (the sequence of HighsCDouble
 operations per row is the result).  **A struct-of-row-state layout** (one
-cache line per row for activities, counts, capacity, flags): measured in R65
+cache line per row for activities, counts, capacity, flags): measured in the
+probe row-layout study
 (below) -- 3.0-9.8 % of apply + undo, not built.
 
-### Node-queue bound keys and the reduced domain stack (R62, 2026-10-30)
+### Node-queue bound keys and the reduced domain stack (2026-10-30)
 
 Shipped (bitwise, no knob): unordered per-column key sides and per-entry
 domain-stack flags for the reduced stack (see
 [pin_node_lp.md](pin_node_lp.md#9-mip-side-changes-shipped-with-the-engine)).
-Measured and dropped (`R62-node-queue-keys.md`;
+Measured and dropped (pin-node-lp report on the node queue's bound keys;
 patches under `r62/scripts/`):
 **One struct per column side** (keys, prune-end bound and extreme key in one
 48-byte record instead of four parallel arrays, `l3-aos.patch`): bitwise;
@@ -1239,7 +1267,8 @@ columns' calls were already a load of two cached bounds.  Dropped.
 Not built, ceilings measured: **caching `numNodesUp/Down(col, val)` per
 driver round** -- the two-argument overloads have no callers, and the
 one-argument ones are sizes (O(1)); **the clique table's sorted copies** --
-0 calls on the ten instances (R46: its range scan is empty for every
+0 calls on the ten instances (the probe apply/undo and node-queue round: its
+range scan is empty for every
 value); **a value-to-bucket hash for the discrete case** -- superseded: the
 flat sides need no per-value lookup; **the queue's best-bound / estimate /
 suboptimal trees** -- the only order-dependent structures (node selection),
@@ -1280,11 +1309,12 @@ deduction's fallback when a stack holds two changes of one side): about
 construction (0 repeated sides in 19 census runs, 12 cells plus the trees of the 2026-10-31 B&B anatomy), so it
 is a debug assert.
 
-### Row-state layout for the probe's activity updates (R65, 2026-10-31)
+### Row-state layout for the probe's activity updates (2026-10-31)
 
-Measured, not built (`R65-probe-row-layout.md`;
+Measured, not built (pin-node-lp report on the λ-probe's row-state layout;
 recorder `rec.patch`, replay `replay.cpp` under `r65/scripts/`).
-R46 / R60 left one candidate for the λ-probe's apply / undo: keep a row's
+The probe apply/undo and node-queue round / the 2026-10-30 B&B anatomy left
+one candidate for the λ-probe's apply / undo: keep a row's
 activity state (both HighsCDouble activities, both infinity counts, capacity
 threshold, queue flag, model and node row bounds) in one record instead of
 eight arrays, so that an entry of a long stationarity dual column touches one
@@ -1309,29 +1339,30 @@ own B&B overhead) apply + undo is 15-28 % of B&B and the replayed entry loop
 53-63 % of it (the rest: objective propagation, `changeBound`,
 `doChangeBound`, `backtrack`, complementarity marks), so the best record
 saves 5.5-9.8 % of apply + undo (0.8-2.5 % of B&B) in the most favourable
-build and 3.0-4.6 % with the non-inline update -- against the 25 % threshold set in R60.  Not built: a
+build and 3.0-4.6 % with the non-inline update -- against the 25 % threshold set in the 2026-10-30 B&B anatomy.  Not built: a
 change to every activity accessor in `HighsDomain` for a gain under the
-panel noise.  This closes R46's premise that the per-entry cost is the
+panel noise.  This closes the probe apply/undo and node-queue round's premise
+that the per-entry cost is the
 multi-array row state: at 19-33 cycles per forward entry and 15-18 per undo
 entry on L1 / L2-resident data, the loop is bound by its dependent
 HighsCDouble updates, comparisons and the `markPropagate` call, not by where
 the fields live.
 
-### Per-call bookkeeping of the probe's apply / undo (R66, 2026-10-31)
+### Per-call bookkeeping of the probe's apply / undo (2026-10-31)
 
 Shipped (bitwise, no knob): the queue predicate inline in the activity
 updates and evaluated moved side first, the per-call diet of the updates,
 the per-column row-pair mark list and the skip of undo re-marks that are
 still set (see
-[lambda_probe_propagation.md](lambda_probe_propagation.md#per-call-bookkeeping-of-apply--undo-r66-bitwise-no-knob)).
-Measured, not built (`R66-probe-call-bookkeeping.md`;
+[lambda_probe_propagation.md](lambda_probe_propagation.md#per-call-bookkeeping-of-apply--undo-2026-10-31-bitwise-no-knob)).
+Measured, not built (pin-node-lp report on the λ-probe's per-call bookkeeping;
 census by a PC sampler on a `-g` build, components by inline chain; seed 0,
 % of B&B on OR10x500-0.50_10 / OR5x250-0.25_2): **folding `doChangeBound`'s
 column path into `changeBound` and `backtrack`** -- the component is
 0.9 / 1.0 %, its function entry and exit 19-31 % of that (about 0.25 %);
 **`changeBound` itself** (1.2 / 1.6 %) is the first load of the column's
 bounds (the two bound tests hold about half of its samples, entry 13 %):
-nothing to remove; **a probe-local skip of R62's stack flags** (the
+nothing to remove; **a probe-local skip of the node-queue key study's stack flags** (the
 superseded bit set on the previous entry at push and cleared at pop, net
 zero within a pass, read only when nodes are queued): 0.3 % on OR5x250;
 **skipping `backtrack`'s `markPropagateCut` loop when the domain has no cut
@@ -1348,12 +1379,12 @@ mod010-0.5's +3.9 % in the C step is drift (whole-run samples of the two
 codes: 121.1 vs 121.7 s, the domain's symbols differ by < 0.25 s, the rest
 is unchanged `pinlp` code).
 
-### Row scans and candidate scan of the lambda probe (R68, 2026-10-31)
+### Row scans and candidate scan of the lambda probe (2026-10-31)
 
 Shipped (bitwise, no knob): anchored scans of long one-infinity rows and
 the open-pair candidate scan (see
-[lambda_probe_propagation.md](lambda_probe_propagation.md#row-scans-of-the-large-kkt-models-and-the-candidate-scan-r68-bitwise-no-knob)).
-Measured, not built (`R68-probe-row-scans.md`;
+[lambda_probe_propagation.md](lambda_probe_propagation.md#row-scans-of-the-large-kkt-models-and-the-candidate-scan-2026-10-31-bitwise-no-knob)).
+Measured, not built (pin-node-lp report on the λ-probe's row scans;
 counters `mkcnt68.py`, shadows `mkshadow68.py` / `mkshadow68b.py`, census
 `mkcand68.py` / `mkopen68.py` under `r68/scripts/`):
 **anchored scans of short rows** (the same path with the length threshold
@@ -1380,17 +1411,19 @@ necessary condition only) are 8.2 % (sp98ic), 19 % (sp97ar), 8.6 %
 of B&B (sp97ar); **skipping stale-capacity scans** (every scanned side's
 slack above the fresh threshold: 27 % of OR10x500's scans, 28 % of its
 entries) changes the stored threshold and with it later queue decisions
-(R43's `HBS_PROP_ROW_STALE_CAP`, negative at campaign scale);
+(the λ-probe propagation lever round's `HBS_PROP_ROW_STALE_CAP`, negative at
+campaign scale);
 **the tier-1 test** (`upperBoundChangeInfeasible`): 0.1-0.3 % of B&B.
 The probe's redundant-row bookkeeping does not run (no samples).
 Panels on this box: four arms launched together and rotated over seven
 CPUs showed an arm-position effect of 3-6 % (the same binary in arm 0 vs
 arm 2: 1.026 overall, sp97ar 1.10-1.17), which the per-CPU fit does not
-remove; R68 judged on same-L3 pairs (both launch orders, `panel68pair.py`).
+remove; the probe row-scan round judged on same-L3 pairs (both launch orders,
+`panel68pair.py`).
 
-### Node-route primal cleanup after shift removal (R75, 2026-10-31)
+### Node-route primal cleanup after shift removal (2026-10-31)
 
-Report: `R75-node-primal-cleanup.md`.
+Report: pin-node-lp report on the node route's primal cleanup.
 Cause of the cleanups (census, OR5x500-0.50_3 seed 0: 350 of 3407 node
 solves, 190 primal iterations each, 27 % of B&B): about 13 % of the warm
 node solves enter the dual loop with a dual phase 1 pending (the adaptive
@@ -1422,7 +1455,8 @@ OR10x250-0.50_2), cleanup iterations -25 %; Dantzig over the candidate set
 and no bound perturbation the same within noise; not panelled (a 0.75x cut
 of a 12-28 % bucket, below the ship rule).  Entry perturbation off on
 OR5x500-0.50_3 seed 0: 23 cleanups, B&B 0.77 at the same node count (one
-seed; the perturbation's node gains elsewhere are M4b's, R28 / A3 / R56
+seed; the perturbation's node gains elsewhere are M4b's, the small-LP
+fixed-cost study / A3 / the third pruning pass
 rejected its forms).  **CHUZC over a maintained violation list** in
 `primalCleanup` (class a, `8e7457c87`, branch `feat/pin-node-lp-r75-c2`):
 bitwise (57 / 57 paired runs seeds 0-2 both orders identical, 25 shadow
@@ -1431,12 +1465,13 @@ runs with a full-scan compare at every CHUZC: 1.69M calls, 0 mismatches,
 controls 0.994-0.999): the cleanup's CHUZC was 15-17 % of the cleanup, and
 noting the dense pivot row's columns costs what the scan did.
 
-### Nearer start and the phase-1 side on pair-tree node LPs (R79, 2026-11-01)
+### Nearer start and the phase-1 side on pair-tree node LPs (2026-11-01)
 
-(R88 replaced the nearer start by the parent start; see the R88 entry
+(The h80x parent-start repair replaced the nearer start by the parent start;
+see the entry of the h80x parent-start repair
 above.)  Shipped: the nearer start and the artificial box as the node workspace's
 adaptive phase-1 side (see [pin_node_lp.md](pin_node_lp.md#52-parent-start-for-queued-nodes);
-report `R79-or-phase1.md`).
+pin-node-lp report on the OR phase-1 solves).
 Measured and dropped (seed-0 single runs on 13 OR cells + 8 controls
 against `d44dba5d1` unless stated): **start choice by the fixedness
 Hamming distance** (variables fixed in one of start and node only):
@@ -1455,7 +1490,8 @@ the node's own bounds).  A first prototype scanned every candidate on
 every solve off the edit log at O(n + m) each: 4-6 G cycles on cap6000 /
 enigma / h80x (55-60k such solves) for almost no moved starts; the
 shipped form counts the start's wrong-signed unfixes first and scans only
-then.  **R75's L3 without the nearer start** (re-censused): the phase-1
+then.  **The node-route primal cleanup study's L3 without the nearer start**
+(re-censused): the phase-1
 solves keep their cycles (OR10x500-0.50_8 53.7 vs 53.3 G: 254 iterations
 at 114k cycles vs 372 at 75k; the box's ~119 artificial bounds per solve
 make rho and the alpha rows 2.5x denser), its cold restores take 2x the
@@ -1473,11 +1509,11 @@ denser bases that need an activation refactor: OR5x500-0.50_9 refactor
 cycles 0.33 -> 1.06 G, rho 140 -> 280 per iteration); with the artificial
 box both reach 0.91 / 0.93.
 
-### Lean checkpoint copies on large KKT node LPs (R69, 2026-10-31)
+### Lean checkpoint copies on large KKT node LPs (2026-10-31)
 
 Shipped (bitwise, no knob): incremental difference lists and streamed large
 copies (see [pin_node_lp.md](pin_node_lp.md#34-checkpoints-and-epoch-sleep)).
-Measured and dropped (`R69-node-lp-checkpoints.md`;
+Measured and dropped (pin-node-lp report on node-LP checkpoint copies;
 checkpoint cycles from `HBS_PIN_TIMERS`, seed 0, node caps):
 **a candidate set instead of kept lists** (the dirty variables plus the
 last lists' indices, every candidate re-compared against the model and the
@@ -1505,13 +1541,14 @@ materialisation at activations and snapshot exports; **dropping components
 the restore never reads**: none -- activation reads head, status, x, d, w,
 the lists and the bound / cost diffs.
 
-### Fixed per-solve costs on large KKT node LPs (R63, 2026-10-30)
+### Fixed per-solve costs on large KKT node LPs (2026-10-30)
 
 Shipped (bitwise, no knob): the column-dual export's fixed columns summed
 row-wise over the rows with y_i != 0, its branch-free scatter and try gate,
 and the dual exports' multiplication by exact inverse scales (see
 [pin_node_lp.md](pin_node_lp.md#41-node-lane-pair-tree)).
-Measured and dropped (`R63-large-kkt-fixed-costs.md`;
+Measured and dropped (pin-node-lp report on fixed per-solve costs on the large
+KKT node LPs;
 patches under `r63/scripts/`):
 **Running sums of the fixed columns' reduced costs kept per CSC entry**
 (`l1-memo-rejected.patch`: y compared by bit pattern with the last export,
@@ -1538,7 +1575,8 @@ statuses** (an error bound from the last fresh value and the changed rows'
 stay complete); **status reads (`colBasisStatus`, `sameBasis`,
 `basisHash`) from the plain export buffer** -- their single fresh sums are
 0.5 % of sp97ar's B&B, <= 0.2 % elsewhere; **skipping the Optimal
-verification after one pivot** -- R45 / R48: the pass is the pivot's own y
+verification after one pivot** -- the large-KKT per-solve cost round / the
+large-KKT verification and exit-scan round: the pass is the pivot's own y
 move (285 us per call on sp97ar, 173 us on sp98ic, 8-9 % of B&B), and its
 delta updates write the exported reduced costs, so no bitwise skip exists;
 **incremental instead of full verification after fresh recomputes**
@@ -1549,12 +1587,12 @@ would differ; **restore-driven refactors on h80x6320d** -- 0 activation
 refactors, 4 installs, 5097 of 5101 refactors are the 64-update trigger
 (15.6 % of B&B; a trigger change is c-mechanics, open).
 
-### Lambda-cleanup lane after its iteration cap (R64, 2026-10-31)
+### Lambda-cleanup lane after its iteration cap (2026-10-31)
 
 Shipped (behaviour, seed panel, no knob): warm lambda-cleanup solves get
 a 5000-iteration lane floor (see
 [pin_node_lp.md](pin_node_lp.md#43-cleanup-lane)).
-Measured and dropped (`R64-cleanup-lane-cap.md`;
+Measured and dropped (pin-node-lp report on the λ-cleanup lane cap;
 screen patch `r64/scripts/rej-r64-capfut-futk-capmin-screen.patch`).
 Census (seed 0, 300 s): the capped calls split into W1, huge LPs whose
 native finish runs into the 10000-iteration limit (nursesched-medium 11
@@ -1584,7 +1622,8 @@ the cap** -- the lane stops in the dual phase on 60-100 % of the capped
 calls (air05 at most 99 / 246, cmflsp 7 / 455, OR30x250 2 / 491 had
 reached primal phase 2), so there is no stationarity-feasible point to
 read; **bounding the native finish by the node LP's work** -- already
-measured negative as R31's `ITER_CAP` and R34's `ROW_ITERS` /
+measured negative as the cleanup-lane time-limit study's `ITER_CAP` and the
+λ-cleanup residuals round's `ROW_ITERS` /
 `LIMIT_TOTAL` (co-100 needs 5-7k native iterations against node LPs of
 ~300-1200); **a W1 lever that keeps co-100** -- no per-call signal found
 that separates co-100's successful long native finishes from nursesched's
@@ -1594,16 +1633,17 @@ The lane's primal phase 2 (43 % of the lane's iterations on air05-0.5,
 of it after a dual phase (cost-edit shifts removed), mod010 62 % (mostly
 tree jumps), nw04 99 % primal entries on child calls (bound edits keep
 the basis primal feasible); no cold primal starts.  Every lever on it
-moves the returned vertex (R52 / R53), so none was built.
+moves the returned vertex (the cleanup-lane vertex determinism study / the
+tree-neutral tie-break study), so none was built.
 
-### Refactor trigger on large LPs (R67, 2026-10-31)
+### Refactor trigger on large LPs (2026-10-31)
 
 Shipped (behaviour, no knob): FT / full PFI epochs whose build part B is
 >= 2.5e5 units run past the 64-update cap while the cost rule's overhead
 stays below min(1, (t / 64)^2 / 16) B, and an activation past the cap
 keeps the checkpoint's own count of iterations since fresh values (see
 [pin_node_lp.md](pin_node_lp.md#33-refactor-triggers)).
-Measured and dropped (`R67-refactor-trigger.md`;
+Measured and dropped (pin-node-lp report on the refactorisation trigger;
 screen patches `r67/scripts/s1.patch` .. `s4-full.patch`).
 **A 256-update cap everywhere** (`HBS_PIN_MAX_UPDATES=256`, seed-0
 census at 300 s): h80x6320d nodes 54568 -> 64360, but sp97ar 105927 ->
@@ -1630,7 +1670,8 @@ per-solve growth on sp9x was the fresh values above, not eta passes.
 0-2): h80x nodes 1.013 / 1.012, cmflsp50 0.992 / 0.996 -- past 256 the
 fresh values every 64 iterations dominate; 256 kept.  **Longer epochs on mid-size LPs**
 (mod010, neos-686190, OR10x500, interKP: measured break-even epochs of
-77-115 updates, i.e. at most 1-3 % of an iteration to gain; R61's FT
+77-115 updates, i.e. at most 1-3 % of an iteration to gain; the engine mode
+choice study's FT
 extension lost mod010's gap on 5 / 5 seeds): left on the cap by the
 floor and the B / 16 gate.  **The floor at 1e5 build units** (first
 candidate, five-seed panel): the gate also passed on interKP-500-100-2-2 (12 % of its
@@ -1639,12 +1680,12 @@ their trees for no gain (interKP B&B 1.004, OR10x500 0.998, mod010 TL
 nodes 0.988 over ten seeds with the gap worse on 5 / better on 1);
 raised to 2.5e5.
 
-### Refactor cost per build (R71, 2026-10-31)
+### Refactor cost per build (2026-10-31)
 
 Shipped (bitwise, no knob): reuse of factor epochs released by their last
 checkpoint mark, and a prefetch of the basic columns in the minor's input
 pass (see [pin_node_lp.md](pin_node_lp.md#31-minor-lu)).
-Measured and dropped (`R71-refactor-cost.md`;
+Measured and dropped (pin-node-lp report on the refactorisation cost;
 patches `r71/scripts/l1.patch`,
 `l1-with-shadow.patch`).  **The singleton phase in label space over a
 row file kept between builds** (columns = basis positions read straight
@@ -1670,7 +1711,7 @@ not provably bitwise: 91-99 % of the pivot pairs recur but the identical
 pivot prefix is 2-15 % of k; the row file alone kept between builds
 (the column copy stays) about 0.7 % on mod010.
 
-### Refactor build (R86, 2026-11-01)
+### Refactor build (2026-11-01)
 
 Shipped (bitwise, no knob): grow-only L / U entry files, the Schur
 update by vector search for long columns, and the Markowitz row scan's
@@ -1679,7 +1720,7 @@ merit cap and threshold-failure memory (see
 and dropped on 2261 replayed builds of eight instances (lab
 `r86/lab/`, base and candidate builders
 side by side, bitwise compared, kcycles per build; report
-`R86-refactor-build.md`).
+pin-node-lp report on the refactorisation build).
 **Branch-free singleton-phase loops** (the U row of a column singleton
 and the L column of a row singleton write every entry at the next slot
 and keep it by its state; the queue push likewise): phase A h80x6320d
@@ -1705,15 +1746,15 @@ the same builder in one binary differ by up to +-10 % per phase from
 code placement alone (interKP search 50 vs 69 kcycles); the lab compares
 were made with `-falign-loops=64` and confirmed in situ (census, panel).
 
-### Remaining probe scan and candidate-scan costs (R74, 2026-10-31)
+### Remaining probe scan and candidate-scan costs (2026-10-31)
 
 Shipped (bitwise, no knob): the 1000-feastol acceptance window in the range
 pre-test (see
-[lambda_probe_propagation.md](lambda_probe_propagation.md#the-acceptance-window-in-the-range-pre-test-r74-bitwise-measured-neutral-not-merged)).
+[lambda_probe_propagation.md](lambda_probe_propagation.md#the-acceptance-window-in-the-range-pre-test-2026-10-31-bitwise-measured-neutral-not-merged)).
 Measured, not built -- every item below 1 % of B&B on sp98ic_0_100 and
 sp97ar_0_100, the round's threshold
-(`R74-probe-scan-arithmetic.md`;
-sampler census seed 0 with R68's phase tags, node caps 80k / 60k, B&B
+(pin-node-lp report on the λ-probe's remaining row-scan cost;
+sampler census seed 0 with the probe row-scan round's phase tags, node caps 80k / 60k, B&B
 121.7 / 145.5 s; counters `mkcnt74.py` under
 `r74/scripts/`):
 **the HighsCDouble arithmetic that is left** (accepted candidates and
@@ -1725,10 +1766,12 @@ that size; **the one-infinity side's entry tests** (the contribution test
 of every finite entry, 286M per run on sp98ic): 0.10 / 0.08 s; **the
 fused capacity threshold** (`boundRange`, `variableType`, `max`): ~0.11 /
 0.09 s plus the bound loads every scan needs anyway; the stored value
-feeds the queue predicate, so skipping it needs R68's change tracking,
+feeds the queue predicate, so skipping it needs the probe row-scan round's
+change tracking,
 which loses on short rows; **the column-bound loads of the entry loop**
 (the largest remaining line of the scans, 0.3 s each): no layout lever
-(R65); **a coefficient map for the anchored long row** (R68's lookup walks
+(the probe row-layout study); **a coefficient map for the anchored long row**
+(the probe row-scan round's lookup walks
 each changed column to find the row): the walk is 0.35 s of the lookup's
 0.84 s plus 0.21 s of re-anchors (full scans) on sp98ic, at most 0.3 %;
 **compact open-pair records** (pair fields next to the open list): the
@@ -1740,20 +1783,22 @@ first** (one load fewer for pairs with a zero dual) keeps tight pairs in
 the open list and moves work, not removes it; **the complementarity
 propagation heap** (ascending sweep with in-pass marks; a sort-and-merge
 would give the same order): 0.29 / 0.38 s (0.2-0.3 %); **the queue
-predicate `markPropagate`** (R66's open item): 0.08 / 0.14 s on these
+predicate `markPropagate`** (the probe call-bookkeeping round's open item):
+0.08 / 0.14 s on these
 models (it is an OR item); **the tier-1 test**: 0.12 / 0.34 s.
 The shipped window lever removed 72M HighsCDouble evaluations per run on
 sp98ic (1.0 % of B&B in sampler samples) and left B&B unchanged on 20
-paired seeds (1.000; sp97ar 1.005 on 10): after R68 the scans are bound
+paired seeds (1.000; sp97ar 1.005 on 10): after the probe row-scan round the
+scans are bound
 by the loads of the entries they visit, so every arithmetic-only item
 above is worth less than its sample share.
 
-### Cutoff-proof passes (R77, 2026-10-31)
+### Cutoff-proof passes (2026-10-31)
 
 Shipped (tree-changing, no knob): the unrefined bound first and the
 failure estimate before the full check (see
 [pin_node_lp.md](pin_node_lp.md#27-certificates)).
-Measured and not kept (`R77-node-cutoff-proofs.md`;
+Measured and not kept (pin-node-lp report on node-route cutoff proofs;
 rdtsc census per proof pass, seed 0, 14 instances, `r77/scripts/mkcen77.py`;
 2-seed paired both-orders panels on CPU pairs 13:14 / 19:20):
 - **Row-wise d~ for L(y) on sparse A** (the M7b row-wise pass, allowed
@@ -1780,11 +1825,11 @@ rdtsc census per proof pass, seed 0, 14 instances, `r77/scripts/mkcen77.py`;
   371 skipped checks would have claimed; general30 64 / 239 without the
   wrong-sign gate).
 
-### Lane primal phase 2 kernels (R76, 2026-10-31)
+### Lane primal phase 2 kernels (2026-10-31)
 
 Shipped (bitwise, no knob): see
 [pin_node_lp.md](pin_node_lp.md#23-entry-perturbation-cost-shifts-and-primal-cleanup).
-Measured and dropped (`R76-lane-primal-kernels.md`;
+Measured and dropped (pin-node-lp report on the lane's primal phase 2 kernels;
 patches `r76/scripts/l1.patch` .. `l7.patch`, census `mkq76*.py`).
 **The branch-free ratio scan on every column** (l1 / l3, closed-loop
 census, one run each): ratio test 0.63 on OR30x250, 0.79-0.89 on eilB101,
@@ -1807,18 +1852,21 @@ on 9 of 12 lane LPs (the dense path is right), and the hyper-sparse and
 dense triangular paths accumulate in different orders, so a path change
 is not bitwise; **one division per candidate** (t and the exact ratio
 from 1 / rate) -- not bitwise; **position-indexed basic arrays in the
-primal phase** (R17's posX_ / posLower_ ...): the remaining gathers of
+primal phase** (the position-indexed dense FTRAN round's posX_ / posLower_
+...): the remaining gathers of
 the fused loop and pass A are ~6 of 11 loads per entry (estimated
 ceiling < 1.5 % of B&B on air05 / nw04), and x would need the dual loop's lazy flush
 discipline across the phase boundary.
 
-### Lane primal phase 2 pricing (R119, 2026-11-14)
+### Lane primal phase 2 pricing (2026-11-14)
 
-Census only, nothing built (`R119-lane-primal-pricing.md`; instrument
-`r119/scripts/r119-census.patch`, never committed; seed 0, R113's node
+Census only, nothing built (pin-node-lp report on lane primal phase 2 pricing;
+instrument `r119/scripts/r119-census.patch`, never committed; seed 0, the
+2026-11-14 B&B anatomy's node
 caps, 8 lane instances).  **The pricing scan over `pCand_` is 0.02-0.77 %
 of B&B** (air05 0.77, mod010 0.22, OR30x250 0.21, eilB101 0.15, air03 /
-l152lav 0.14, cmflsp50 0.08, nw04 0.02): R113's 10.3 % for air05 was the
+l152lav 0.14, cmflsp50 0.08, nw04 0.02): the 2026-11-14 B&B anatomy's 10.3 %
+for air05 was the
 FTRAN a_q column of its table D read one column early (its "FTRAN 8.1"
 is the ratio test).  Even a free scan cannot reach a 1.02 paired
 geomean.  **`pCand_` already is a maintained violation list**: the dual
@@ -1831,14 +1879,14 @@ loads saves at most the stale share of an already sub-1 % bucket.
 unchanged factor happens 0-438 times in 51k-797k calls (< 0.06 %);
 a_q is 57-99 % dense on 7 of 8 instances.  The phase's weight is
 FTRAN a_q (2.2-10.2 % of B&B), the ratio test (1.0-7.8) and the
-updates (1.3-9.2), whose kernels R76 already passed; the FTRAN side is
-the FT U solve (R113 lever 2).
+updates (1.3-9.2), whose kernels the lane primal-kernel round already passed;
+the FTRAN side is the FT U solve (lever 2 of the 2026-11-14 B&B anatomy).
 
-### Lane bookkeeping outside the engine and branch selection (R78, 2026-10-31)
+### Lane bookkeeping outside the engine and branch selection (2026-10-31)
 
 Shipped (bitwise, no knob): see
-[lambda_cleanup.md](lambda_cleanup.md#lane-bookkeeping-outside-the-engine-and-the-verdict-r78-2026-10-31).
-Measured and not built (`R78-lane-bookkeeping.md`;
+[lambda_cleanup.md](lambda_cleanup.md#lane-bookkeeping-outside-the-engine-and-the-verdict-2026-10-31).
+Measured and not built (pin-node-lp report on lane bookkeeping outside the engine;
 census `r78/scripts/mkq78.py`, `tbl-census-c1.md`).  **Sorting the
 referenced columns alone** (2-seed paired panel): 1.000 -- the scan's
 gathers were already in address order (one run of all 22299 columns on
@@ -1856,15 +1904,17 @@ of the lane's edits** (`Highs::changeColsBounds` / `changeColsCost` behind
 `setNonbasicStatusInterface`, `HighsLp::clear`) is visible in the cleanup
 bucket (~1 % of B&B on 2AP05, 0.2-0.3 % h80x / cap6000): an adapter item
 (a lazy native sync), outside this round.  **The probe's pair values**
-already skip ruled-out duals first (R68's `dualSideRulesOut`).  Layout:
+already skip ruled-out duals first (the probe row-scan round's
+`dualSideRulesOut`).  Layout:
 the paired pass build moved `HEkkPrimal::chooseColumn` (h80x node PADM:
 +21 % of its samples, B&B 1.013 on 2 seeds against the anchored build)
 and the OR10x500 control (no lane bookkeeping) reads 1.011 on 5 / 5 seeds;
 no code of these rounds runs there.
 
-### Lambda-probe propagation: behaviour levers (R43, 2026-10-25)
+### Lambda-probe propagation: behaviour levers (2026-10-25)
 
-Shipped opt-in, **code removed in R54**: `HBS_PROP_ROW_FIXPOINT` (`1`: skip
+Shipped opt-in, **code removed in the first pruning pass**:
+`HBS_PROP_ROW_FIXPOINT` (`1`: skip
 a model-row side at its propagation fixpoint -- no bound feeding its
 activity changed since its last scan and no bound was loosened, so every
 candidate is rejected again; `2`: also a one-infinity side whose cached
@@ -1888,7 +1938,7 @@ family under 0.95) -- NEGATIVE at scale, both knobs stay off
 (`RESULTS-a6138a399.md`);
 lungo 264 (same pin): total 0.990, TL nodes 1.028, gap 5 better / 1 worse --
 mixed, not a default.
-Measured and dropped (`R43-probe-propagation-levers.md`;
+Measured and dropped (pin-node-lp report on the λ-probe's propagation levers;
 metalgearray, seed 0 anatomy pairs or 5-seed panels as stated):
 **Fixpoint by own deductions only** (a side's record stays valid while every
 change since its scan was one of its own applied deductions; exact without
@@ -1908,7 +1958,8 @@ apply +0.36 s on OR30x100-0.50_10 against +0.14-0.17 s for 16-bit flags (an
 for the fixpoint path** (`HBS_PROP_ROW_FIXPOINT_MINLEN=8`, panel 2): no
 change on the short-row instances (OR5x500-0.50_2 1.019, interKP 1.009 vs
 the frozen tip), whose cost is the flag stores every row pays; not kept.
-**Snapshot undo of the probe (R41 lever 2)**, ceiling only: doubling the
+**Snapshot undo of the probe (lever 2 of the OR row-propagation census of the
+λ-probe)**, ceiling only: doubling the
 undo's activity arithmetic (a second HighsCDouble product and sum per entry)
 moved the probe's undo bucket by +0.25-0.45 s on OR30x100-0.50_10 (of
 53-55 s B&B), +0.03 s OR10x250-0.50_2, +0.015 s OR5x500-0.50_2, +0.004 s
@@ -1920,15 +1971,16 @@ keeps.  Not built.  **Deep-gate share 0.15** (probe budget re-tune, panel 1,
 1.055 against OR30x100-0.50_10 0.956 and OR5x100-0.25_7 0.971: noise; the
 probe's work-unit rate on the box (40-53 M units/s on OR, 24 M general30)
 sits inside `kWorkPerTick`'s calibration, so the gate's budget in seconds has
-not moved enough to re-tune.  **Memoising identical rescans** (the R41
-census's 0.07-2.6 %) is subsumed by the fixpoint record: identical inputs
+not moved enough to re-tune.  **Memoising identical rescans** (the 0.07-2.6 %
+of the OR row-propagation census of the λ-probe) is subsumed by the fixpoint
+record: identical inputs
 are the special case of an unchanged contributing side.
 
-### Lambda-probe propagation: per-entry costs (R41, 2026-10-25)
+### Lambda-probe propagation: per-entry costs (2026-10-25)
 
 Shipped: `HBS_PROP_ROW_INF_SKIP` (a constant since the landing cleanup; see solver_options and
 [lambda_probe_propagation.md](lambda_probe_propagation.md)).  Measured and
-dropped (`R41-dual-block-propagation.md`;
+dropped (pin-node-lp report on the λ-probe's row propagation on OR;
 seed 0, anatomy buckets in 2 alternating runs per arm, PC-sampling profiles):
 all were bitwise and did not move the probe's row-scan time beyond noise, or
 made it slower.  **Two-phase scan of the stationarity rows** (one-infinity
@@ -1955,12 +2007,12 @@ of the scans, and those deduced nothing; **an exact incremental capacity**
 would move an O(row) maximum into every activity update (480M entries on
 OR30x100 against 80M row scans).
 
-### Lambda-probe propagation: what else was measured (R38, 2026-10-24)
+### Lambda-probe propagation: what else was measured (2026-10-24)
 
-Shipped: `HBS_BNB_ANATOMY` (diagnostic, removed in R54), `HBS_PROP_ROW_SKIP_REL`, `HBS_PROP_ROW_BOTH`
+Shipped: `HBS_BNB_ANATOMY` (diagnostic, removed in the first pruning pass), `HBS_PROP_ROW_SKIP_REL`, `HBS_PROP_ROW_BOTH`
 (both constants since the landing cleanup) and the hoisted activity updates (see solver_options and
 [lambda_probe_propagation.md](lambda_probe_propagation.md)). Measured and
-dropped (`R38-bnb-outside-lp.md`,
+dropped (pin-node-lp report on B&B outside the node LP,
 seed 0 traces of every deep probe):
 **A deep gate on the shallow round's yield**: deep probes whose first round
 deduces nothing cost nothing (OR10x250-0.50_2: 64k of 85k deep probes, 0 %
@@ -1970,7 +2022,8 @@ deductions or shallow work separates refuting from surviving probes.
 **Skipping a column's deep probe after k consecutive survivals** (across all
 nodes, reset on a refutation): OR10x250 k=8 saves 22 % of the deep work and
 loses 18 % of the deep refutations, OR30x100 k=32 saves 34 % and loses 24 %
--- the R26 survivor carry-over across non-descendant nodes measured worse
+-- the survivor of the λ-probe pass and lanes report carry-over across
+non-descendant nodes measured worse
 for the same reason. **Deduplicating a round's deductions per column**:
 nothing to remove, applied bound changes equal distinct columns per round
 (OR5x500 3.02M / 3.02M, OR10x250 5.63M / 5.63M). **Undo by restoring saved
@@ -1987,9 +2040,9 @@ decisions. **An LP-point witness filter for candidates**: the child excludes
 the parent's point (it branched on a pair the point violates), so earlier
 LP points do not witness the child's dual side.
 
-### Cleanup-lane vertex determinism (R52, 2026-10-25)
+### Cleanup-lane vertex determinism (2026-10-25)
 
-Report: `R52-cleanup-vertex-determinism.md`.
+Report: pin-node-lp report on cleanup-lane vertex determinism.
 **A lexicographic second stage with generic costs inside the lane**
 (prototype `HBS_PIN_CLEANUP_SECONDARY=4/5` in `cleanSecondary`, not
 committed: fix the nonbasics with nonzero reduced cost, minimise a hashed
@@ -2013,36 +2066,40 @@ large / small |primal| pairs; 5 instances x 5 seeds): 1.057 / 1.089 /
 1.006 / 1.141 -- the per-instance effect is a lottery, but enigma-0.5,
 plusBCP and lseu lose under every fixed choice.
 
-### Tree-neutral cleanup tie-break (R53, 2026-10-25)
+### Tree-neutral cleanup tie-break (2026-10-25)
 
-Report: `R53-tree-neutral-tiebreak.md`.
+Report: pin-node-lp report on a tree-neutral tie-break.
 Judged on five small-LP instances (2AP05-25, enigma-0.5, general30,
 lseu-0.9, plusBCP) x seeds 0-19 against knobs off (5 seeds were too few:
-R52's 12 x 5 panel ratio 1.038 had a 95 % CI of [0.98, 1.10]).
+the cleanup-lane vertex determinism study's 12 x 5 panel ratio 1.038 had a 95
+% CI of [0.98, 1.10]).
 **Anchoring the generic factors to the previous cleaned point**
 (`HBS_LAMBDA_CLEANUP_TIEBREAK=2`, prototype: spread x K on columns that
 were zero there; weighted coordinates only, cut-off 23.6 feastol): lanes
 agree (replay 0 / 10 traces differ, closed loop 59 / 60), but nodes / B&B
 1.053 / 1.039 at K = 4, 1.050 / 1.037 at K = 32 (1.060 / 1.038 with the
-final cut-off).  **R52's hashed factors** on the same set: 1.054 / 1.040.
+final cut-off).  **The cleanup-lane vertex determinism study's hashed
+factors** on the same set: 1.054 / 1.040.
 **Rerank tolerance 3.7** (closes the last closed-loop divergence: 20 / 20
 enigma-0.9 + cap6000 seeds 0-9): 1.083 / 1.052; **with max-|primal|
 order in the window** 1.069 / 1.040.  **The tolerance rerank alone** fixes
-no vertex disagreement (offline on R52's replay values: 2AP05 160 -> 159,
+no vertex disagreement (offline on the cleanup-lane vertex determinism study's
+replay values: 2AP05 160 -> 159,
 plusBCP 30 -> 24, cap6000 782 -> 782 differing picks).  **Parent-pick
 anchor in the rerank**: vacuous (the parent's pick is branched, never a
 candidate in the child).  **Smaller eps**: selects the same generic point,
 only less robustly.  Every 95 % CI above 1: the warm lane's pivot-history
 point is systematically better on small trees, so no generic tie-break is
 tree-neutral.  **The dense lane inverse** (`HBS_PIN_CLEANUP_DENSE=200`,
-R50) without a tie-break: nodes 1.017, B&B 0.979 (CI [0.957, 1.001]);
-with the anchored tie-break 1.060 / 1.005.  Both knobs, R52's replay
+the small-LP engine iteration round) without a tie-break: nodes 1.017, B&B
+0.979 (CI [0.957, 1.001]); with the anchored tie-break 1.060 / 1.005.  Both
+knobs, the cleanup-lane vertex determinism study's replay
 mirror and agreement ctest were removed (no opt-in path without a default
 use).
 
-### Engine iteration cost on small LPs (R50, 2026-10-25)
+### Engine iteration cost on small LPs (2026-10-25)
 
-Report: `R50-engine-iteration-small-lp.md`.
+Report: pin-node-lp report on the engine's per-iteration cost on small LPs.
 **Dense inverse cache on the node route** (`HBS_PIN_NODE_DENSE`, patch
 `r50/scripts/wip-node-dense.patch`, not committed): B0^{-1} per epoch, etas
 kept, the cache rebuilt by a copy of B0^{-1} and a replay of the etas after
@@ -2059,9 +2116,9 @@ built by m FTRANs of unit vectors** instead of row blocks: 2x the build
 default** (13 x 5 panel): B&B 0.997 with enigma-0.5 1.034, lseu 1.027,
 cap6000-0.9 1.039 against enigma-0.9 0.927 -- tree changes, not seed-robust.
 
-### Engine iteration leftovers (R57, 2026-10-25)
+### Engine iteration leftovers (2026-10-25)
 
-Report: `R57-engine-iteration-leftovers.md`
+Report: pin-node-lp report on engine iteration leftovers
 (patches under `r57/scripts/rej-*.patch`).  All bitwise by construction;
 timing by the lane replay (deterministic, identical iterations) and node
 panels with the arms run concurrently.  **A nonzero bit mask in the
@@ -2085,9 +2142,9 @@ built row index** (catch up at the first row-path BTRAN): probe counts
 show 67-92 % of the pushes are needed anyway (8-33 % saved of a ~2 %
 item); not built.
 
-### Engine mode choice (R61, 2026-10-30)
+### Engine mode choice (2026-10-30)
 
-Report: `R61-engine-mode-choice.md`
+Report: pin-node-lp report on the engine mode choice
 (patches under `r61/scripts/rej-*.patch`).  Forced-mode anatomy at seed 0
 (15 instances, `HBS_PIN_ETA` / `HBS_PIN_FT` engine-wide) and seed-paired
 panels (22 instances x seeds 0-4, arms concurrent, 300 s; same-binary
@@ -2113,9 +2170,9 @@ panel against the shipped rule): B&B 0.997 (19 / 12), neos-686190 0.933
 worse on 5 / 5 seeds, nodes 0.945, solved 2 -> 0 -- the FT U pass grows
 with the epoch on mod010's dense spikes.
 
-### Engine solve paths outside full mode (R59, 2026-10-25)
+### Engine solve paths outside full mode (2026-10-25)
 
-Report: `R59-engine-epoch-paths.md`
+Report: pin-node-lp report on engine solve paths outside full mode
 (patches under `r59/scripts/rej-*.patch`).  Bitwise by construction;
 timed by `pin-lp-bench` arm-B replays of the recorded node-LP workloads
 (deterministic, identical iterations, arms rotated per round, medians of
@@ -2129,7 +2186,8 @@ expansion and the full-mode eta pass / FTRAN expansion neutral
 longer.  **A nonzero bit mask driving the FT dense U pass** (the block's
 nonzeros visited from the top bit, the mask recomputed below an entry
 whose column reaches into the block): replays drayage 1.043, nw04
-1.080, neos-950242 / neos-1337307 1.001-1.008 -- as R57's mask in the
+1.080, neos-950242 / neos-1337307 1.001-1.008 -- as the engine iteration
+leftovers round's mask in the
 full-mode triangular loop, the per-entry zero test is not the cost.
 **A21 terms of the dense FT expansion added to every target** (no
 per-term pivot test; the positions holding appended pivots, the only
@@ -2142,9 +2200,9 @@ version): 0-2.7 % of the refactors (OR30x100 182 / 6634, lseu 76 / 3171,
 enigma-0.9 64 / 29871), about 0.1 % of a run, and the F5 mode
 bookkeeping runs at each refactor; not built.
 
-### Verification and exit scans on large KKT node LPs (R48, 2026-10-25)
+### Verification and exit scans on large KKT node LPs (2026-10-25)
 
-Report: `R48-large-kkt-verification-exit-scan.md`.
+Report: pin-node-lp report on verification and exit scans on the large KKT node LPs.
 Paired anatomy, three rotated rounds, against the shipped prefilter and
 delta-pointer commits.  **Locals for the objective sums, counters and
 array pointers in the entry shift loop** (bitwise): shift loop sp98ic 58 ->
@@ -2173,10 +2231,11 @@ certificate charges); **a column-major delta pass** (not bitwise: the
 per-column summation order follows the dirty-row order, which is BTRAN
 order, not row order).
 
-### Per-solve costs on large KKT node LPs (R45, 2026-10-25)
+### Per-solve costs on large KKT node LPs (2026-10-25)
 
-Report: `R45-large-kkt-solve-costs.md`.
-**Premise measured false (R44)**: that the sp9x Optimal verification is
+Report: pin-node-lp report on per-solve costs on the large KKT node LPs.
+**Premise measured false (the engine per-solve fixed-cost round)**: that the
+sp9x Optimal verification is
 expensive because the entry perturbation's and the removal's BTRANs mark
 its rows.  86 % of those rows (sp98ic 4542 of 5283 per pass) come back
 with dy = 0 exactly (BTRAN of xi and of -xi on the same factor) and are
@@ -2201,9 +2260,9 @@ verification from the pivot's PRICE** (alphaRow times the step is not the
 y difference the certificate charges; a coarser error bound would refresh
 more columns fresh).
 
-### Engine per-solve fixed costs (R44, 2026-10-25)
+### Engine per-solve fixed costs (2026-10-25)
 
-Report: `R44-engine-solve-fixed-costs.md`.
+Report: pin-node-lp report on engine per-solve fixed costs.
 **The exit scan as branch-free 64-blocks with a filtered dual measure**
 (divide only where the quotient can reach the running maximum, an exact
 filter): bitwise (34 / 34 seed pairs), but the scan was 1.3-1.8x slower
@@ -2217,13 +2276,15 @@ measure on the cleanup lane** (which reads none): lane zero-pivot scans
 instances B&B 0.993 / 0.995 but enigma-0.5 1.10 (nodes 1.14, 4 of 5 seeds
 worse), lseu 1.06 / 1.03 (nodes 1.11) against general30 0.96, ic97 0.93,
 sp98ic 0.96; the fresh values at the exits change the trees where the mark
-was set, so the saving is not seed-robust (code removed in R54).  Not retried: R28's
+was set, so the saving is not seed-robust (code removed in the first pruning
+pass).  Not retried: the small-LP fixed-cost study (entry perturbation,
+eilB101 cleanup)'s
 perturbation forms (the entry perturbation and its removal are the
 largest per-solve fixed cost on sp9x, 190-300 us each).
 
-### Lambda-cleanup lane on small-LP trees (R42, 2026-10-25)
+### Lambda-cleanup lane on small-LP trees (2026-10-25)
 
-Report: `R42-cleanup-lane-small-lp.md`.
+Report: pin-node-lp report on the λ-cleanup lane on small-LP trees.
 Replay of seed-0 traces (`pin-cleanup-replay --arms pin`, 8 small-LP
 trees, us per call relative to the default lane): **bound edits before
 cost edits** (dual simplex under the old costs, then primal phase 2 under
@@ -2239,19 +2300,20 @@ costs more than it saves on these LPs: time 1.01-1.60x except enigma-0.9
 written into the HiGHS model directly, 3 seeds x 8 trees): B&B
 0.975-1.006, lane 0.90-1.00 -- not worth a deferred-edit layer over every
 backend entry point.  **`HBS_LAMBDA_CLEANUP_SKIP_SINGLE`** (skip the solve
-with one violated pair; R42 replay, seed 0: 16 % of enigma-0.9's calls
+with one violated pair; the replay of the cleanup-lane small-LP study, seed 0:
+16 % of enigma-0.9's calls
 and 24 % of its lane time, lseu 13 % / 9 %): seed panel (seeds 0-4, 16
 instances) B&B 0.995 over 80 runs, 24 wins / 14 losses beyond 2 %, lseu
 0.909 (nodes 0.932), 2AP05 0.968, but enigma-0.5 1.100 (nodes 1.105),
 plusBCP 1.010, cap6000-0.9 1.019; the next call starts from an older basis,
 so trees change on every small-LP instance.  Not seed-robust; code removed
-in R54.
+in the first pruning pass.
 
-### Small-LP per-node overhead (R40, 2026-10-25)
+### Small-LP per-node overhead (2026-10-25)
 
 Shipped: the bitwise per-node changes listed in
 [pin_node_lp.md](pin_node_lp.md#9-mip-side-changes-shipped-with-the-engine).
-Measured and dropped (`R40-small-lp-node-overhead.md`):
+Measured and dropped (pin-node-lp report on per-node overhead on small-LP trees):
 **A branch-free `DualSimplex::infeasibilities`** (primal side by the
 violation bit masks, dual side as 64-variable blocks flagged branch-free
 and rescanned with the division): bitwise, but ic97_potential B&B 40.8 ->
@@ -2271,12 +2333,12 @@ step); **linking queued nodes' bound sets lazily** (cap6000-0.9 still spends
 several % of B&B inserting into them after the end hint; numNodesUp/Down and the prune check
 read them, so a lazy form must flush before every query).
 
-### Face-canonical LP: start bases and skips (R39, 2026-10-24)
+### Face-canonical LP: start bases and skips (2026-10-24)
 
 Shipped: the face strategy's objective cache and lean pair scan, and
 `HBS_PIN_FACE_START` (its rule a constant since the landing cleanup; see
 solver_options' Removed options).  Measured and dropped
-(`R39-face-lane.md`, seed 0):
+(pin-node-lp report on the face-canonical LP lane, seed 0):
 **Primal simplex from the node basis for every face solve**: native,
 OR10x250-0.50_2 49 iterations per solve against 11 warm dual (dives 33-49
 vs 3-5); only after jumps does it win. **Dual simplex from the node basis**
@@ -2298,20 +2360,21 @@ optimal faces with ~27k dual-degenerate nonbasics; the first primal start
 ran into the 20000-iteration limit, hence the 1000-iteration cap and the
 sticky switch-off.
 
-### Face-canonical LP: starts, routes and skips (R58, 2026-10-25)
+### Face-canonical LP: starts, routes and skips (2026-10-25)
 
 Shipped: the selector's face point reused by the strategy, node starts for
 dives whose face moved like a jump, restore after a failed node start,
 the native face lane after repeated cap declines, a cold first face solve,
 no quality measures
 (see [pin_node_lp.md](pin_node_lp.md#44-face-lane)).
-Measured and dropped (`R58-face-lane-2.md`,
+Measured and dropped (pin-node-lp report on the face-canonical LP lane, part 2,
 seed 0, shadow lanes that re-solve every face LP without touching the
 tree): **Primal simplex from the node basis for every dive**: OR30x100-0.50_10
 33.5 iterations per dive against 3.2 warm, OR10x500-0.50_9 154 against 3.9;
 only dives with more than about (n+m)/4 bound edits gain (shipped as the
 `face_moved` rule).  **Dual simplex from the previous face optimum after a
-jump** (the pre-R39 rule) re-confirmed worse: 81 vs 33 (OR30x100), 242 vs 33
+jump** (the rule before the first face-LP lane round) re-confirmed worse: 81
+vs 33 (OR30x100), 242 vs 33
 (OR10x500-0.50_10).  **Primal start on lane rebuilds** (row-set changes):
 212 vs 279 iterations (OR10x500-0.50_10, 22 rebuilds), 195 vs 257
 (OR10x500-0.50_9, 46); ceiling 0.1 s of 45-95 s B&B, not done.
@@ -2320,7 +2383,7 @@ neos-933966_0_100: the first face solve ran the engine into the
 20000-iteration limit, the selector got no point and turned the face rule
 off.  **The face LP native everywhere** (`HBS_PIN_FACE_LP=0`): faster only on
 neos-933966 (30-node cap: face 37.6 vs 45.3 s); on the OR cells the lane is
-2-3x faster (R23), hence the decline-driven switch instead.  **Other starts for the first face solve** (the selector's, seed 0 on
+2-3x faster (the 2026-10-22 B&B anatomy), hence the decline-driven switch instead.  **Other starts for the first face solve** (the selector's, seed 0 on
 neos-933966_0_100: 17350 dual iterations from the node basis, 14.4 s):
 native primal from the node basis hit 20000 iterations (13.9 s), barrier +
 crossover 15.7 s; native cold dual simplex (11917 iterations, 6.9 s) was
@@ -2334,13 +2397,13 @@ optimum" by a pricing pass (the returned point equals the node point on
 solves with no bound edit (none exist apart from the selector duplicate),
 a direct bound path into the lane (~5 us of 36 us per dive, <= 0.6 %).
 
-### Probe policy on the engine route (R35, 2026-10-24)
+### Probe policy on the engine route (2026-10-24)
 
-Report: `R35-probe-policy.md`;
+Report: pin-node-lp report on probe policy on the engine route;
 prototype patch `r35/g1-prototype.patch`, never committed.
 **Decision-yield floor** (`HBS_PROBE_YIELD_GATE` / `_WINDOW`: stop an LP
 loop of an engine pass once its decisions over the trailing W effort-s fall
-below theta x W). Exact prefix simulation over 96 pass censuses (R33 seed panel + R35): no (W,
+below theta x W). Exact prefix simulation over 96 pass censuses (the seed panel of the large-LP probe-route study + the engine-route probe policy round): no (W,
 theta) cuts nursesched-sprint02's good-start row loop (420 LP refutations,
 15.6 effort-s, 18-27 per effort-s) without cutting OR10x500-0.50_2's
 (88 refutations, 6-8 per effort-s); the gainers' LP loops are too short to
@@ -2365,16 +2428,17 @@ to the time limit at 3.5 / 3.1 % gap. The two-capout stop
 **mushroom-best per-iteration gap**: not a phase / leaving-row lever. The
 engine's sides cost 241-282 us per iteration whether chained from a capped
 state or restored from the base, and native's converged sides cost 249-374;
-only native's capped chained sides are cheap (68-127 us, dual phase 1, R21),
+only native's capped chained sides are cheap (68-127 us, dual phase 1, the
+dual phase 1 and leftovers round),
 and those decide nothing in either arm. Both passes end at the dead-tail
 gate after 2 effort-s with the same single (propagation) decision; the
 engine charges 75-92k ticks per iteration against native's 155-173k, so
 its tail lasts longer in wall. The tick clamp (`HBS_PIN_TICKS_FLOOR`) never
 arms on the probe copy (no native iterations sampled there).
 
-### Tick calibration: engine work model and PADM floor (R36, 2026-10-24)
+### Tick calibration: engine work model and PADM floor (2026-10-24)
 
-Report: `R36-tick-calibration.md`.
+Report: pin-node-lp report on the tick calibration.
 **"Dense LPs over-charge 2x relative to sparse ones" is not a density
 effect.** Against wall at 2.1e8/s the M4f engine units over-charge sparse
 mid-size LPs as much as dense ones (OR10x250 3.2, interKP 2.9, eilB101 5.4
@@ -2391,39 +2455,42 @@ nnz per solve or per iteration (no gain); a minimax refit reaches 1.8-2.0,
 not 1.5, and leave-one-instance-out fails on the large-m few-iteration
 family (h80x node 0.37, neos-950242 node 0.51, sp98ic node 2.91 of the
 centre): their per-solve cost has no counted proxy yet. **The model as
-the charge (`HBS_PIN_TICKS_MODEL=1`)**, R36 seed panel (31 instances x 5
+the charge (`HBS_PIN_TICKS_MODEL=1`)**, the seed panel of the tick calibration
+(31 instances x 5
 seeds, `-t 300`): total 1.018, seed-robust losses air04-0.1 1.124 (0 / 5),
 mushroom-best 1.057, OR30x500-0.50_5 1.025, eilB101 1.162, nursesched-sprint02
 1.168, no robust win: the probe's effort-second gates were tuned on the
-over-charging M4f units and its cap-outs double. With R37's split (below)
+over-charging M4f units and its cap-outs double. With the tick split's split (below)
 the model, the gate clock, the `PIN_TICK` trace and the work tallies were
-removed in R54. **PADM:** a
+removed in the first pruning pass. **PADM:** a
 per-solve nnz term without the cold-start flag (fit 21 ticks per nonzero per
 solve) would charge every warm 0-iteration re-solve; only solves that start
 without a basis pay it. The nnz floor's over-charge is not its only error:
 HEkk's update ticks alone run 2-7x the wall on factor-bound blocks (OR,
-eil33, l152lav, mod010, air03 2nd blocks), outside any floor. **R30's
+eil33, l152lav, mod010, air03 2nd blocks), outside any floor. **The
+pure-integer policy-cost study's
 nursesched-sprint02 knife edge is not a floor artefact:** with a floor
 that tracks wall (0.8x on that block) the root PADM 1st block still stops at
 93% of the 15.4k iterations it needs on seeds 0 and 1 (completes on 2, 4);
 its first alternation overruns the 3.74 s probe in wall time too.
 **The floor model as a knob (`HBS_PADM_FLOOR_MODEL=1`)** tracks wall
-better (charge/wall 0.24-1.61 against 0.00-5.0) but the R36 seed panel
+better (charge/wall 0.24-1.61 against 0.00-5.0) but the seed panel of the tick calibration
 (31 instances x 5 seeds, `-t 300`) is 1.008 total with no seed-robust win
 or loss; its decision changes are nursesched-sprint02 seeds 2 and 4 (root
 PADM completes, total 15.0 -> 25.8 s and 15.7 -> 43.4 s) and sp97ar's root
-clamp stops 5 -> 0 (no wall change). Code removed in R54, with the HEkk
+clamp stops 5 -> 0 (no wall change). Code removed in the first pruning pass, with the HEkk
 PRICE / sweep / auxiliary-solve counters that fed it.
 
-### Lambda-cleanup residuals: W1 first calls, refactor interval (R34, 2026-10-24)
+### Lambda-cleanup residuals: W1 first calls, refactor interval (2026-10-24)
 
-Report: `R34-cleanup-residuals.md`.
+Report: pin-node-lp report on λ-cleanup residuals.
 **A size-relative per-call iteration limit** (`HBS_LAMBDA_CLEANUP_ROW_ITERS`,
 limit = 1e8 / cleanup rows): s250r10 cleanup 137.7 -> 6.4 s, but co-100
 never reaches its first optimal cleanup basis (it needs 2 x 10000 + 8767
 iterations, then answers 109+ calls, some of 5000-9555 iterations) and
 loses the gap-zero overlay incumbent (gap 0.0645 % -> 0.208 %, seed 0). A
-node-relative budget fails the same way (R31: W2 Optimal calls reach
+node-relative budget fails the same way (the cleanup-lane time-limit study: W2
+Optimal calls reach
 1394-8136x the node LP's iterations). **Counting the lane's iterations
 against the native continuation's limit** (`HBS_PIN_CLEANUP_LIMIT_TOTAL`):
 saves 9 % of a futile call but moves where long progress calls stop
@@ -2435,17 +2502,18 @@ nodes on nursesched-medium / s250r10 on every seed but no gap or time gain, and 
 seed 2 the worker gave up before its first optimum and lost the overlay incumbent (gap
 0.0558 -> 0.208 %); seed 0 it cut cleanup time on nursesched-medium 71.7 -> 18.6 s
 and s250r10 137.7 -> 64.0 s with identical final gaps.  No time or gap gain on the
-panel; code removed in R54. **The lane extension floor as a default**
+panel; code removed in the first pruning pass. **The lane extension floor as a default**
 (`HBS_PIN_CLEANUP_EXTEND_MIN=0`): pooled gap 0.927 but air04-0.1 B&B 1.15x (4 of 5 seeds
-slower); stayed opt-in until R67, whose relative extension rule (every
+slower); stayed opt-in until the refactorisation-trigger study, whose relative
+extension rule (every
 engine) takes the h80x lane gain by default and leaves air04-0.1 on the
 cap, so the knob was removed.  Kept opt-in: `HBS_PIN_ROW_POOL_TRIGGER`; proposed default
 `HBS_LAMBDA_CLEANUP_PV_INCR=1` (see solver_options).
 
-### Wall-calibrated work clock for the heuristics (R37, 2026-10-24)
+### Wall-calibrated work clock for the heuristics (2026-10-24)
 
-Report: `R37-tick-split.md`.
-**Moving the heuristics' clock to the R36 engine model loses search.** With
+Report: pin-node-lp report on the tick split. **Moving the heuristics' clock
+to the engine model of the tick calibration loses search.** With
 the probe's gates held on the default clock (`HBS_PIN_TICKS_SPLIT=1`), the
 callbacks' `synthetic_ticks` read the main LP's model charge, which is
 0.2-0.6x the default on mid-size engine node LPs, and that clock sees no
@@ -2463,7 +2531,8 @@ alternation (charged 3.59-3.74 s under the floor model) stops again on all
 seeds; it keeps nw04 (needs 6.6 of 9.0 s) and stops mushroom-best's dead
 first alternation at 9.0 of 9.09 s, both by margin of the same order as
 the seed spread, so it stays an opt-in pairing.
-**The floor model carries no win of its own (R37 seed panel).** The pairing
+**The floor model carries no win of its own (the seed panel of the tick
+split).** The pairing
 (`HBS_PIN_TICKS_SPLIT=2` + `HBS_PADM_FLOOR_MODEL=1` + `HBS_PADM_PROBE=0.2`,
 31 instances x 5 seeds) is 0.988 overall, but both seed-robust wins (air04
 0.955, mushroom-best 0.689: dead first alternations cut shorter) come from
@@ -2473,7 +2542,7 @@ about twice as long in wall time (1.03-1.06x on identical trees, against
 0.97x for `HBS_PADM_PROBE=0.2` alone). **`HBS_PIN_TICKS_SPLIT=2` is pure
 neutral** (1.001, identical decisions on every solved instance-seed): moving
 the deadline-like budgets to the calibrated model changes nothing measurable.
-Code removed in R54 (the split, the model, `gateEffort()`).
+Code removed in the first pruning pass (the split, the model, `gateEffort()`).
 **A smaller root-PADM progress probe (`HBS_PADM_PROBE=0.2`) is not a free
 win.** 39 instances x 5 seeds: 0.980 overall from cutting dead first
 alternations (mushroom-best x2 0.69, air04 0.97), but air05-0.5's useful
@@ -2482,12 +2551,13 @@ root incumbent is lost and the time-limited gap doubles (7.3-8.7 ->
 15.1-15.3 %). Dead and useful first alternations share the 0.8-1.0 band of
 the probe, so the fraction alone cannot separate them.
 
-### Lambda-cleanup lane on the time-limited set (R31, 2026-10-24)
+### Lambda-cleanup lane on the time-limited set (2026-10-24)
 
-Report: `R31-cleanup-lane-tl.md`.
+Report: pin-node-lp report on the λ-cleanup lane on the time-limited set.
 **Node-basis start after a tree jump** (`HBS_LAMBDA_CLEANUP_NODE_START`,
 never committed): jump-call iterations 2.2-10.8x on 7 of 8 instances
-(0.88x eilB101); the pool (`HBS_LAMBDA_CLEANUP_BASIS_POOL`, removed in R55) is the better
+(0.88x eilB101); the pool (`HBS_LAMBDA_CLEANUP_BASIS_POOL`, removed in the
+second pruning pass) is the better
 jump start. **Removing the candidacy weight flips** (1 <-> 1.1 of
 `HBS_LAMBDA_CLEANUP_NONCAND_W`, which are the bulk of the cost edits on
 air05/air03/h80x): replay iterations 0.92-1.06x on 14 traces, so the
@@ -2498,11 +2568,12 @@ after the seed panel): seeds 0-4, total time air04-0.1 1.73x (5/5 slower),
 air05-0.1 1.24x (4/5), final gap l152lav-0.5 0.45 -> 1.75 % (4/5 worse),
 mod010-0.5 0.069 -> 0.185 % (3/4); the picks it gives up cost more than the
 iterations it saves. Kept: the back-off (then `HBS_LAMBDA_CLEANUP_BACKOFF`, a
-former knob, a constant since R112; W1 gain on all seeds, no seed-robust loss).
+former knob, a constant since the landing knob deletions; W1 gain on all
+seeds, no seed-robust loss).
 
-### Small-LP entry perturbation cost and the eilB101 cleanup (R28, 2026-10-23)
+### Small-LP entry perturbation cost and the eilB101 cleanup (2026-10-23)
 
-Report: `R28-small-lp-fixed-cost.md`.
+Report: pin-node-lp report on the small-LP fixed cost.
 **Cheaper entry perturbation** (ic97: perturbation + shift removal are 40 %
 of the engine's warm-solve time, 77 of 191 us per solve): Koberstein's
 section 6.3.1 stall rule instead of the entry perturbation
@@ -2512,7 +2583,7 @@ and only solves entering with >= 5 infeasibilities
 grow: 12-instance panel B&B 1.36x / 1.10x / 1.15x, general30 1.34-1.56x,
 lseu 1.22-1.89x, ic97 nodes 1.9-5x. The perturbation's tree value is the
 optimal-face vertex it selects, which needs the basic columns perturbed. Code
-removed in R56 (section below).
+removed in the third pruning pass (section below).
 **Bitwise loop tightening** (perturbable-column list, fused removal,
 branch-free block prefilters for the repair and removal scans): 0 of
 243,098 replay records differ, wall 0.999-1.001 -- the blocks almost
@@ -2528,13 +2599,13 @@ predict the sustained iteration counts (eilB101 trial 121 vs 137
 iterations in favour of approximate, sustained 127 vs 104 for exact);
 removed. Kept opt-in then: `HBS_PIN_CLEANUP_EXACT_ROWS`,
 `HBS_LAMBDA_CLEANUP_BASIS_POOL`; both neutral in the 2026-10-24 campaign,
-code removed in R55 (section below).
+code removed in the second pruning pass (section below).
 
-### Lambda-probe and lambda-cleanup lanes (R26, 2026-10-22)
+### Lambda-probe and lambda-cleanup lanes (2026-10-22)
 
 Shipped: `HBS_LAMBDA_PROBE_SURVIVOR_SKIP` and `HBS_LAMBDA_CLEANUP_SHARE_PV`
 (constants since the landing cleanup; see solver_options' Removed options). Measured and dropped
-(`R26-lambda-lanes.md`):
+(pin-node-lp report on the λ-probe pass and lanes):
 **implied refutations** (stop a deep probe once its cascade sets the dual of
 an already refuted candidate to <= 0): OR10x250 seed 0, 145764 deep probes,
 not one cascade reaches another candidate's dual bound -- the cascades
@@ -2558,7 +2629,7 @@ columns): bitwise but no measurable time on ic97 / 2AP05 / lseu.
 candidate): 0.1-6 % of calls except lseu (13 %), and the skipped solve
 changes the next call's warm start, so it is not trajectory-neutral.
 
-### Probe decision-value gate refinement (R24, 2026-10-22)
+### Probe decision-value gate refinement (2026-10-22)
 
 Shipped: `HBS_PROBE_VALUE_GATE=5` (bit 4: propagation refutations and
 decision cascades make a batch informative). Tried and rejected on the way:
@@ -2578,9 +2649,9 @@ engine/native tick ratio spans 0.01-2.7 on the same panel. **Ratio-test
 knobs on mushroom-best's probe sides** (`HBS_PIN_PERTURB_TIES=0`: 7.2k ->
 35.6k iterations; `HBS_PIN_TIE_BREAK=2`, `HBS_PIN_TIE_PINNED_ROWS=10000`:
 iterations and per-iteration cost unchanged).
-(`R24-probe-root-losses.md`.)
+(pin-node-lp report on out-of-tree losses of the engine route.)
 
-### Probe decision-value gate (R18, 2026-10-21) -- default withdrawn
+### Probe decision-value gate (2026-10-21) -- default withdrawn
 
 **Withdrawn as default (2026-10-21, lungo campaign on b2a2a57c7):** with the
 gate on, the probe decided far fewer sides on 10 lungo instances whose
@@ -2590,10 +2661,11 @@ base re-solves were idle but whose fixings still mattered: h80x6320d 4294
 OR10x250-0.50_1/_2 46/40 -> 12/15, sp97ar 3189 -> 2840. An idle base
 re-solve only says the LP optimum already satisfies the decided side; the
 fixing still feeds propagation, separation and the final root bound. The
-R18 panel had no such instance. `HBS_PROBE_VALUE_GATE=1` stays as an opt-in.
+panel of the probe decision-value gate study had no such instance.
+`HBS_PROBE_VALUE_GATE=1` stays as an opt-in.
 
 
-(`R18-probe-decision-value-gate.md`.)
+(pin-node-lp report on the probe decision-value gate.)
 Shipped: `HBS_PROBE_VALUE_GATE=1` (idle refutations do not revive the
 yield stall). **The dead-tail clock alone (bit 2)** stops ns1688347 at
 eval 1190 of 1376 instead of ~730: with no moving decision the allowance is
@@ -2664,7 +2736,8 @@ reports and scripts: evaluation `scratchpad/overnight-node-lp-20261017/`
 
 `HBS_PIN_PERTURB_MAX_ROWS=5000` (`PERT5K`, no entry perturbation on the
 large KKT LPs) and `HBS_PIN_PERTURB_SHADOW=1 HBS_PIN_PERTURB_REUSE=32`
-(`SR`, R45) against the ON arm of the same binary, 300 s, single runs:
+(`SR`, the large-KKT per-solve cost round) against the ON arm of the same
+binary, 300 s, single runs:
 
 | arm | espresso total / B&B | espresso TL nodes | lungo total / B&B | lungo TL nodes |
 |---|---|---|---|---|
@@ -2675,11 +2748,11 @@ large KKT LPs) and `HBS_PIN_PERTURB_SHADOW=1 HBS_PIN_PERTURB_REUSE=32`
 MIXED: 2-3 % gains on lungo (sp97ar, sp98ic, h80x6320d, nw04 reach
 6-15 % more nodes) against 2 % losses on espresso (`SR` also slows
 root-only runs via the probe route: sorrell3 4.6 -> 5.9 s). Neither is
-a default; a size / route gate is R51's question. Reports
+a default; a size / route gate is the perturbation-gate study's question. Reports
 `RESULTS-{a6138a399,b7cc39aef}.md` in the campaign dirs.
 
-**R51 correction (2026-10-25,
-`R51-perturbation-gates.md`):
+**Correction by the perturbation-gate study (2026-10-25,
+pin-node-lp report on the perturbation gates):
 the espresso "losses" are environment drift between the sequentially run
 arms, not the knobs.**  The pin-free phases moved with the arms
 (Preparation / Presolve espresso PERT5K 1.008 / 1.016, SR 1.008 / 1.019;
@@ -2692,18 +2765,24 @@ sing326 have no engine LP at all (the SR slowdown is Preparation 1.21 ->
 1.61 s and Presolve 3.06 -> 3.67 s at load 44 vs 17); nursesched-medium's
 node LP (m = 24428) is unperturbed in every arm; neos-686190 was faster
 under PERT5K (Optimal 115 vs 184 s).  `HBS_PIN_PERTURB_MAX_ROWS=5000` is
-R51's recommended default (solver_options); `SR` is removed (below).
+the perturbation-gate study's recommended default (solver_options); `SR` is
+removed (below).
 
-### Shadow duals, response reuse and their gates (R51, 2026-10-25; code removed)
+### Shadow duals, response reuse and their gates (2026-10-25; code removed)
 
-R45's `HBS_PIN_PERTURB_SHADOW=1` (a copy of d carried through the dual
+The large-KKT per-solve cost round's `HBS_PIN_PERTURB_SHADOW=1` (a copy of d
+carried through the dual
 pivots replaces the shift removal's BTRAN + PRICE) and
 `HBS_PIN_PERTURB_REUSE=32` (the perturbation's response d(xi) carried and
-re-applied at the next entry) were removed from `DualSimplex` after R51;
-R45's two bitwise commits (perturbation over the perturbable columns only,
-polish check on changed basics) and R48's scans stay.  Same exact-arithmetic
+re-applied at the next entry) were removed from `DualSimplex` after the
+perturbation-gate study;
+
+The large-KKT per-solve cost round's two bitwise commits (perturbation over
+the perturbable columns only, polish check on changed basics) and the
+large-KKT verification and exit-scan round's scans stay.  Same
+exact-arithmetic
 duals, different rounding, so the trees change.  Measured (report
-`R51-perturbation-gates.md`,
+pin-node-lp report on the perturbation gates,
 seed-paired concurrent panels, seeds 0-4, 300 s, 0 disagreements):
 
 - ungated `SR` against off, 15 campaign-moved instances: B&B 0.991, solved
@@ -2733,7 +2812,7 @@ seed-paired concurrent panels, seeds 0-4, 300 s, 0 disagreements):
   carry on unperturbed pivots (l152lav 446k of 805k pivots) costs less than
   the removal saves.
 
-### Size gate variants for `HBS_PIN_PERTURB_MAX_ROWS=5000` (R51, 2026-10-25)
+### Size gate variants for `HBS_PIN_PERTURB_MAX_ROWS=5000` (2026-10-25)
 
 Node-capped, seeds 0-1, same node count, against `5000` alone (build CPUs,
 B&B indicative, iterations exact):
@@ -2752,19 +2831,20 @@ need more iterations (node-capped 1.85x, lane 3.3x); at 300 s it reaches
 1.10x the nodes with gap 0.863 -> 0.886 % (seed 0; seed 1's root PADM runs
 past the budget in every arm, an unrelated open item).
 
-### Opt-in paths removed in R55 (2026-10-25)
+### Opt-in paths removed in the second pruning pass (2026-10-25)
 
 Second pruning pass under the owner's rule (an opt-in path without measured
 value is deleted); defaults bitwise unchanged against `fc78ff64e` (report
-`R55-pruning-2.md`). The numbers:
+pin-node-lp report on the second pruning pass). The numbers:
 
 - **`HBS_PIN_PERTURB_COLD`** (M4b; entry perturbation on cold restores):
   OR30 replay of 3000 records, 134.8 vs 64.8 iterations per cold restore
   (native 48.8), tree wall -15 % (general30 -3 %) without it; node counts
   identical with and without it on general30, enigma, interKP (seeds 0-3);
-  R15 (`reports/R15-or-trees.md`): `=1` stays inside ON's band on
+  the OR tree study (pin-node-lp report on the OR trees): `=1` stays inside ON's band on
   OR10x500_2 / OR30x100. Negative on time, neutral on trees.
-- **`HBS_PIN_CLEANUP_EXACT_ROWS`** (R28; exact DSE weights on cleanup LPs
+- **`HBS_PIN_CLEANUP_EXACT_ROWS`** (the small-LP fixed-cost study; exact DSE
+  weights on cleanup LPs
   with >= m rows): replay us/call approximate -> exact eilB101 (m=1409)
   8701 -> 7521, air05-0.1 3933 -> 2481, air04_0_100 830k -> 700k, but
   air03-0.1 (1060) 2356 -> 2818, nw04 (8748) 11823 -> 13793 and every
@@ -2773,7 +2853,8 @@ value is deleted); defaults bitwise unchanged against `fc78ff64e` (report
   pin_node_lp_completion.md) total 1.006 espresso / 0.995 lungo, B&B
   1.005 / 0.998. No family moves beyond 1 %; no size gate separates
   air03 / nw04 from eilB101 / air05.
-- **`HBS_LAMBDA_CLEANUP_BASIS_POOL`** (R28; pooled optimal bases for cleanup
+- **`HBS_LAMBDA_CLEANUP_BASIS_POOL`** (the small-LP fixed-cost study; pooled
+  optimal bases for cleanup
   calls after a tree jump, gated on 16 edits and an iteration EWMA of 20):
   on eilB101 the 14 % of calls after a jump take 49 % of the cleanup time;
   seeds 0-9, `=32`: per call eilB101 9.6 -> 8.7 ms, air05-0.1 4.1 -> 3.1 ms,
@@ -2781,23 +2862,29 @@ value is deleted); defaults bitwise unchanged against `fc78ff64e` (report
   change; campaign `64a9de5ec` arm EXACT-POOL (with `EXACT_ROWS=500`) total
   1.008 espresso / 0.992 lungo, B&B 1.002 / 0.994. The jump calls are too
   small a share of whole runs to move a family.
-- **`HBS_PIN_DIVE` (`=1`, `=2`) with `HBS_PIN_WORK_CAP`** (M8b, R27;
+- **`HBS_PIN_DIVE` (`=1`, `=2`) with `HBS_PIN_WORK_CAP`** (M8b, the
+  general-bilevel coverage study;
   heuristic dive node solves and the root-evaluation CLNS rungs on the
   engine, the remaining deterministic work as an iteration cap): M8b `=1`
-  no gain; R27 CLNS wall 20-35 % lower on xuLarge / bmilplib, and on 18
+  no gain; the general-bilevel coverage study: CLNS wall 20-35 % lower on
+  xuLarge / bmilplib, and on 18
   general-bilevel instances x seeds 0-4 total 0.965, B&B 0.941, nodes 0.947
   (78 vs 77 solved); campaign `64a9de5ec` arm ON-DIVE total 1.008 espresso
   / 0.994 lungo, B&B 1.011 / 0.998, clique interdiction 1.17 / 1.08 (each
   CLNS LP copy pays a workspace load that sub-second instances never earn
-  back), mixed-integer general bilevel 1.008 / 0.989. The R27 panel's gain
+  back), mixed-integer general bilevel 1.008 / 0.989. The gain of the
+  general-bilevel coverage study's panel
+
   did not survive the families.
 - **`HBS_PIN_MIP_NODES`** with `HBS_PIN_STRONG`, `HBS_PIN_MIP_PERTURB`,
-  `HBS_PIN_SB_SHADOW` (M8, M8b, R5; integer-branching and sub-MIP tree
+  `HBS_PIN_SB_SHADOW` (M8, M8b, the MIP-node LP kernel round;
+  integer-branching and sub-MIP tree
   nodes, their strong-branching trials on the engine): M8 panel B&B 1.13x
   native (8 instances x 2 seeds; every native trial or dive between nodes
   evicted the engine); with `STRONG` (M8b) the route's B&B 0.835x of itself
-  without it; R5 without the entry perturbation (B&B 1.23 -> 1.10); R23 25
-  network instances x 3 seeds B&B 0.978, R27 10 x 5 seeds total 0.972, B&B
+  without it; the MIP-node LP kernel round without the entry perturbation (B&B
+  1.23 -> 1.10); the 2026-10-22 B&B anatomy: 25 network instances x 3 seeds
+  B&B 0.978; the general-bilevel coverage study: 10 x 5 seeds total 0.972, B&B
   0.959, nodes 1.003 (the trees differ on every run, node-ratio spread equal
   to native's seed spread: a reseed). Campaign `64a9de5ec` arm ON-MIPNODES
   total 0.999 espresso / 0.997 lungo, B&B 0.995 / 1.000; network
@@ -2805,7 +2892,7 @@ value is deleted); defaults bitwise unchanged against `fc78ff64e` (report
   per-instance trees reseeding both ways. At `-r lp-lp` the route reaches
   only the binarized-leader network-interdiction models; the strong-branching
   route was reached only through it (default runs: `sb_shaped=0` on every
-  mip-lp run of the R55 bitwise set).
+  mip-lp run of the second pruning pass's bitwise set).
 - **`HBS_PIN_ROOT_ROUTE`** (M10; warm re-solves of the main root LP on the
   engine): 10 instances x 2 seeds root seconds geo 1.002, total of solved
   runs 1.020, 0 declines, objectives identical; the main LP's root
@@ -2818,44 +2905,48 @@ value is deleted); defaults bitwise unchanged against `fc78ff64e` (report
   plunge starts) like the default plunge tier, but keeps up to 256
   unrequested dive states: cap6000 node rate -4 %, up to 33 MB. Dominated
   by the plunge tier.
-- **`HBS_PIN_CLEANUP_CLAMP=1`** (R6; the M6b behaviour: work-deadline
+- **`HBS_PIN_CLEANUP_CLAMP=1`** (the cleanup-lane study of the air05 / eilB101
+  pathology; the M6b behaviour: work-deadline
   cleanup requests on the lane engine under a derived iteration cap): on
   eilB101 the engine ran 2.9x native's iterations per clamped call and
   stopped short of Optimal on 174 of 191 solves (11.3 s vs native 2.1 s);
   B&B 21.5 s vs 12.2 s geo (4 seeds) with native routing, the default
-  since R6.
+  since the cleanup-lane study of the air05 / eilB101 pathology (2026-10-20).
 - **`HBS_LAMBDA_PROBE_EXPLORE_ROTATE`, `_DEEP_EXPLORE_GROW`,
-  `_DEEP_UNTIL_HIT`** (R15 variants of the λ-probe deep gate,
-  `reports/R15-or-trees.md`): against the then default deep share 0.05,
+  `_DEEP_UNTIL_HIT`** (the OR tree study's variants of the λ-probe deep gate,
+  pin-node-lp report on the OR trees): against the then default deep share 0.05,
   ROTATE and GROW=8 took OR10x500-0.50_6.dat-0 from 365 to 131 / 129
   median nodes (OR panel nodes 0.89 / 0.88, controls bit-identical), but
-  the deep share 0.1 that R15 made the default reaches 92 on the same case;
+  the deep share 0.1 that the OR tree study made the default reaches 92 on the same case;
   UNTIL_HIT=0.2 reproduced `DEEP_SHARE=0.2` (OR10x500_6 92 nodes both).
   None was measured on top of the 0.1 default or campaigned.
 
-### Opt-in paths removed in R56 (2026-10-25)
+### Opt-in paths removed in the third pruning pass (2026-10-25)
 
 Third pruning pass under the owner's rule (an opt-in path without measured
 value is deleted); defaults bitwise unchanged against `6cfe10732` (report
-`R56-pruning-3.md`). The numbers:
+pin-node-lp report on the third pruning pass). The numbers:
 
-- **`HBS_PIN_PERTURB_ADAPT`** (`_SHARE`, `_MIN`, `_MULT`; R2: entry
+- **`HBS_PIN_PERTURB_ADAPT`** (`_SHARE`, `_MIN`, `_MULT`; the second node-LP
+  iteration comparison: entry
   perturbation applied mid-solve, or at entry from an EWMA, on the LPs the
   size gate leaves unperturbed): neos-933966 same-basis iterations 1.4x
   (in-solve trigger, share 0.2 after 100 iterations) and 1.65x (EWMA entry
   form) of the unperturbed default; the all-structural form neutral.
 - **`HBS_PIN_PERTURB_BASIC=0`, `HBS_PIN_PERTURB_MININF=<k>`,
-  `HBS_PIN_PERTURB_LAZY=1`** (R28; cheaper forms of the entry perturbation
+  `HBS_PIN_PERTURB_LAZY=1`** (the small-LP fixed-cost study; cheaper forms of
+  the entry perturbation
   on small node LPs): fewer replay iterations (ic97 0.91-0.94x, `MININF=5`
   ic97 replay wall 0.82x), but the trees grow: 12-instance panel B&B
   1.10x / 1.15x / 1.36x, general30 1.34-1.56x, lseu 1.22-1.89x, ic97 nodes
   1.8-4.3x in every arm, one extra ic97 time limit with `LAZY=1`. See the
-  R28 section above.
+  small-LP fixed-cost section above.
 - **`HBS_PIN_TIE_AVOID_ZEROCOST`** (S2; Harris-group entering choice that
   avoids zero-cost structurals): general30 7704-8615 nodes, against
   6909-7581 unperturbed and 5068-5424 with the entry perturbation (S2
   vertex study, 8 seeds).
-- **`HBS_PIN_FLIP_KEEP`, `HBS_PIN_HARRIS_FIXED`** (R2; BFRT slope reserve,
+- **`HBS_PIN_FLIP_KEEP`, `HBS_PIN_HARRIS_FIXED`** (the second node-LP
+  iteration comparison; BFRT slope reserve,
   fixed Harris factor): same-basis iterations with reserve 0.1 / 0.01
   enigma 1.01 / 1.00, OR10x500_10 0.97 / 1.03, interKP-500 1.00; a fixed
   full-tolD Harris factor air04 1.00 / 0.98, ns1688347 within noise.
@@ -2864,18 +2955,24 @@ value is deleted); defaults bitwise unchanged against `6cfe10732` (report
   the analogue of frozen random vectors): 4 seeds, node-limited, no tree
   effect beyond seed noise (OR30x100 gap at 100k nodes 4.0-6.8 % vs
   4.8-6.8 %, ic97 and the panel unchanged).
-- **`HBS_PIN_PERTURB_AGAIN`** (R10 switch for an M4 member: the tie ladder
-  re-shifts columns whose cost is already shifted): replay only. R10, 447
+- **`HBS_PIN_PERTURB_AGAIN`** (the cutoff-iteration study's switch for an M4
+  member: the tie ladder re-shifts columns whose cost is already shifted):
+  replay only. The cutoff-iteration study, 447
   interKP cutoff records from identical starts, 54.6k -> 47.9k iterations
-  (at most 12 %, against 2x from the scaling fix R10 shipped instead); R16
+  (at most 12 %, against 2x from the scaling fix the cutoff-iteration study
+  shipped instead); the interKP-500-100-1-4 / ns1688347 loser study:
   restores 61-70k against native 44k, rejected. Never run as a tree arm.
-- **`HBS_PIN_FREE_HARRIS`** (R1; Harris slack for free ratio-test
-  candidates): measured neutral in R1's air04 / air05 degenerate-pivot
-  study; R7's interKP cutoff replay inside the 1.75-2.14 band (default
+- **`HBS_PIN_FREE_HARRIS`** (the first node-LP iteration comparison against
+  the tuned dual simplex; Harris slack for free ratio-test candidates):
+  measured neutral in the first node-LP iteration comparison against the tuned
+  dual simplex's air04 / air05 degenerate-pivot study; the interKP-500
+  per-iteration cost study's interKP cutoff replay inside the 1.75-2.14 band
+  (default
   2.06) of all ratio-test variants. Never a tree arm.
 - **`HBS_PIN_PARTIAL_SEED_ROWS`** (M4e; exact DSE weights only for the
   rows infeasible after a cold install on large LPs): neos-1337307 -17 %,
-  drayage 1.8x and neos-950242 2.3x slower (M4e); R5 replay 1.08 / 0.99 /
+  drayage 1.8x and neos-950242 2.3x slower (M4e); the replay of the MIP-node
+  LP kernel round (binarized-leader rndgraph/tree) 1.08 / 0.99 /
   1.00, with 268 live exact seeds per run (checkpoint hits serve the
   restores).
 - **`HBS_PIN_CLEANUP_PHASE2`** (M6a; primal phase 2 for the shift-removal
@@ -2884,14 +2981,16 @@ value is deleted); defaults bitwise unchanged against `6cfe10732` (report
   cleanup lane keep primal phase 2.
 - **`HBS_PIN_NODE_LP_STRICT_FARKAS`, `HBS_PIN_CUTOFF_EXACT`** (M2-M4b;
   stricter Infeasible certificate on node LPs, exact-LP cutoff bound):
-  never run as arms; only the environment switches went at first.  R94
+  never run as arms; only the environment switches went at first.  The strict Farkas study
   (2026-11-10) made the tolP-relaxed Farkas test the only rule on every
   lane and removed the `strictFarkas` member. The owner reversed that rule
-  on the node lanes on 2026-11-15 (R127): they claim by the native
+  on the node lanes on 2026-11-15 (the absolute infeasibility rule): they
+  claim by the native
   solver's absolute standard; the λ-cleanup lane keeps the relaxed test
   (see [pin_node_lp.md](pin_node_lp.md#47-the-infeasibility-rule) and the
-  R126 entry's note).
-- **`HBS_PIN_CLEANUP_SECONDARY`** (`_TOL`, `_EPS`; R6: minimum lambda-mass
+  note in the decline-path study's entry).
+- **`HBS_PIN_CLEANUP_SECONDARY`** (`_TOL`, `_EPS`; the cleanup-lane study of
+  the air05 / eilB101 pathology: minimum lambda-mass
   vertex of the min-gap face after each Optimal cleanup solve, mode 3 as a
   static cost term): pick agreement with the native cleanup up to 96-100 %
   on 2AP05 / lseu / air05 / eilB101, but B&B geo vs off 1.08 over the
@@ -2899,20 +2998,26 @@ value is deleted); defaults bitwise unchanged against `6cfe10732` (report
   call 1.4-2.8x; mode 3 inexact (eilB101 objective 430 vs 0, 24 % of
   enigma objectives off by up to 0.9 %).
 - **`HBS_PIN_CLEANUP_WEIGHTS=exact`** (M6b; exact DSE weights on every
-  cleanup LP): the all-LP form of `HBS_PIN_CLEANUP_EXACT_ROWS` (R55 above,
+  cleanup LP): the all-LP form of `HBS_PIN_CLEANUP_EXACT_ROWS` (the second
+  pruning pass above,
   campaign-neutral at m >= 500) without the row gate, so it also pays the
-  +2-17 % us/call R28 measured on every cleanup LP below 500 rows (and
+  +2-17 % us/call the small-LP fixed-cost study measured on every cleanup LP
+  below 500 rows (and
   air03 / nw04 1.20x / 1.17x). M6b chose the approximate update for -5..-10 %
   us/call on all six replay traces.
 - **`HBS_PIN_NODE_LP_SPARSE_OPTIMAL_ONLY`** (M3; native re-solve of every
   non-Optimal engine outcome): an A/B of the result contract whose
   question is answered: returned Cutoff / Infeasible claims do not drive
   the tree differences (M3 interKP, STOP-air04 267 nodes as the default,
-  R15 inside ON's band on OR10x500_2 / OR30x100).
-- **`HBS_PIN_SCALE=0`** (R7; unscaled engine LP): declines on general30 /
-  enigma and one enigma disagreement in R7's 31-trace replay; its interKP
-  advantage (cutoff iterations 1.02x native vs 2.06x) was R10's scaling
-  defect, fixed in the scaling, after which `SCALE=0` gave no gain (R16).
+  the OR tree study inside ON's band on OR10x500_2 / OR30x100).
+- **`HBS_PIN_SCALE=0`** (the interKP-500 per-iteration cost study; unscaled
+  engine LP): declines on general30 / enigma and one enigma disagreement in
+  the interKP-500 per-iteration cost study's 31-trace replay; its interKP
+  advantage (cutoff iterations 1.02x native vs 2.06x) was the cutoff-iteration
+  study's scaling
+
+  defect, fixed in the scaling, after which `SCALE=0` gave no gain (the
+  interKP-500-100-1-4 / ns1688347 loser study).
 - **`HBS_PIN_PERTURB=2`, `=4`** (M4 lazy candidacy form, S2 post-solve
   face walk): general30 7812-8849 nodes with `=2` (native 4895-5617); with
   `=4` general30 5971 / 6149 / 6822 and enigma 39337 / 57080 / 88409 nodes
@@ -2921,7 +3026,7 @@ value is deleted); defaults bitwise unchanged against `6cfe10732` (report
 - **`HBS_PIN_TICKS=rate`** (the M4 per-iteration native-rate charge of the
   engine): 0.03-1.30 of native's ticks on the M4f replay records against
   0.46-2.43 for the work model; it under-charged neos-1337307 so that node
-  PADM kept its full budget; trees inside ON's band in R15.
+  PADM kept its full budget; trees inside ON's band in the OR tree study.
 - **`HBS_CCUT_NO_BTRAN_REUSE`** (complementarity cuts: no reuse of the
   basis-inverse row for the tableau row): bit-identical coefficients by
   construction; never set in a recorded run.
@@ -2977,11 +3082,11 @@ value is deleted); defaults bitwise unchanged against `6cfe10732` (report
 - **`HBS_PADM_PENALTY`** (environment alias of `-Q`): never set in a
   recorded run; `-Q` stays.
 
-### Engine refactor policies and cutoff-trigger modes removed in R96 (2026-11-10)
+### Engine refactor policies and cutoff-trigger modes removed in the PR #49 review fixes (2026-11-10)
 
-R91 review S4: the engine's opt-in alternatives were deleted (owner rule:
+The PR #49 review, item S4: the engine's opt-in alternatives were deleted (owner rule:
 levers end as default or deleted); defaults bitwise unchanged against
-`ee4f68a48` (report `R96-pr49-fixes.md`;
+`ee4f68a48` (pin-node-lp report on the PR #49 review fixes;
 the removed knobs are rows of [Removed options](solver_options.md#removed-options)).
 The numbers that decided them:
 
@@ -3000,8 +3105,8 @@ The numbers that decided them:
   OR10x500-0.50_10 0.942, OR30x250 0.963, air / drayage / bmilplib / cap6000
   / xu identical pivot paths, 11-trace panel <= 1.027 (ns1688347 1.71 is
   path chaos, 0.75-1.52 across every variant). `nohalve` has been the
-  default since; the cost rule itself stays as the end of the R11 / R67
-  extended epochs.
+  default since; the cost rule itself stays as the end of the epochs that the
+  large-base kernel cost study / the refactorisation-trigger study extended.
 - **`HBS_PIN_CUTOFF_SCREEN`** modes (M7b, `reports/M7b-kernel-log.md`
   item 1): the default screen (c^T x as an upper estimate of L(y0), full
   C5 check only when it clears the cutoff) took xu checks 49 -> 16 (all
@@ -3073,11 +3178,11 @@ they are not re-reported.
   unscaled cleanup solve of 34-56 iterations with about 1 ms of setup; removing it would
   change results, not just speed.)
 - **"Undoing a probe deduction re-marks only complementarity pairs that are still dirty"**
-  (R66's starting assumption): false while `propagateComplementarity` runs inside deep probe
+  (the probe call-bookkeeping round's starting assumption): false while `propagateComplementarity` runs inside deep probe
   passes -- 34-91 % of the undone entries set a new mark (OR10x500-0.50_10 52 %, OR5x250-0.25_2
   34 %, sento1 91 %, pb6 85 %); only entries pushed after the last such call can skip them.
 - **"The λ-probe's apply / undo is bound by the per-entry row state spread over separate
-  arrays"** (R46 / R60). R65 replayed recorded OR probe passes against struct-of-row layouts:
+  arrays"** (the probe apply/undo and node-queue round / the 2026-10-30 B&B anatomy). The probe row-layout study replayed recorded OR probe passes against struct-of-row layouts:
   the row state is cache-resident (40-82 KB) and the best record cuts the entry loop's cycles
   by 5-15 %, i.e. 3-10 % of apply + undo. The loop is bound by its own dependent arithmetic
   and checks, not by the layout.
@@ -3149,8 +3254,8 @@ Real in the source, with a stated reason for leaving them.
   Parked because it could not be demonstrated to bite: greedy does not fire on the instances
   tried, and repeated runs were bit-identical.
 
-**Making ic97_potential's trees start-independent, and a degeneracy gate for the parent start (R98, 2026-11-12).**
-The ic97 pair lost to R97 (seed 0 `_0_100` 320215 -> 423741 nodes; clean 5efb511aa vs f62aad5a1, seeds 0-9: B&B 1.10
+**Making ic97_potential's trees start-independent, and a degeneracy gate for the parent start (2026-11-12).**
+The ic97 pair lost to the kept-state budget study's change (seed 0 `_0_100` 320215 -> 423741 nodes; clean 5efb511aa vs f62aad5a1, seeds 0-9: B&B 1.10
 over 9 solved `_0_100` seeds, two `_50_50` seeds Optimal -> time limit). The node LPs are 81-90 % dual degenerate (share
 of nonbasic finite-range variables at |d| < 1e-9): cold solves from the parent's and from the stay start's basis reach the
 same objective and a different vertex at 100 % of 11813 parent starts. Seed 0 diverges once by noise (`_0_100`: a lean
@@ -3163,17 +3268,17 @@ other basis). Measured and not kept:
 - *A tolerance tie-break in the rerank*: not built; it closes only the noise path (2 % / 12.5 % of `_0_100` / `_50_50`
   branchings are exact ties), the vertex path remains.
 - *No parent start at all*: ic97 seeds 0-9 `_0_100` 0.699 (7 better / 2 worse), `_50_50` s0 / s4 time limit -> 28 / 60 s
-  but s3 / s5 / s6 1.22-1.68; elsewhere the parent start is R88's large gain (OR 0.50 cells 0.640).
+  but s3 / s5 / s6 1.22-1.68; elsewhere the parent start is the h80x parent-start repair's large gain (OR 0.50 cells 0.640).
 - *Parent only at >= 2 / >= 4 wrong-signed unfixes*: `_0_100` 0.800 / 0.757, `_50_50` 1.09 / 1.03; the panel cells have
   6-97 % of their triggers at <= 3.
 - *Keep the start when the sampled dual degeneracy is >= 0.78* (branch feat/pin-node-lp-r98, prototype commit): census
   of 191 instances (seed 0, 30 s) puts only ic97, enigma-0.9, neos-950242 and ns1688347 above (next neos-1337307
-  0.743-0.750, OR cells 0.60-0.65); ic97 seeds 0-5 as the no-parent screen (`_0_100` 0.673), R97 panel seeds 0-2 bitwise
+  0.743-0.750, OR cells 0.60-0.65); ic97 seeds 0-5 as the no-parent screen (`_0_100` 0.673), the panel of the kept-state budget study seeds 0-2 bitwise
   where Optimal (geomean 1.000), but enigma-0.9 loses a unit of dual bound at 300 s on 2 of 3 seeds (6 -> 5, gap
   14.3 -> 28.6 %, reproduced). Not seed-robust on `_50_50`, a loss on enigma-0.9: not shipped.
-(`R98-ic97-parent-start.md`)
+(pin-node-lp report on ic97_potential and the parent start)
 
-**Kept parent states: what was measured and not kept (R97, 2026-11-11).**
+**Kept parent states: what was measured and not kept (2026-11-11).**
 The honest 512 MB held 2336 sento1.dat-50 states (228 KiB each, 91 % factor epoch); the fix
 (release the epoch and the exports, `releaseForStart`) shipped, these did not:
 - *A tally bug or overcount* (checked first): none. Every engine, checkpoint, epoch and table
@@ -3181,11 +3286,13 @@ The honest 512 MB held 2336 sento1.dat-50 states (228 KiB each, 91 % factor epoc
   cache), and RSS tracks the tally (sento1 600 MB RSS at a 556 MB retained peak, pb6 592 / 541).
   The tally counts capacities, and those are resident: a recycled epoch keeps the largest eta
   file it ever had (425 KB of capacity per epoch against ~132 KB of live entries on sento1,
-  347 vs 54 KB on h80x6320d). Shrinking retired epochs was not built in R97; with the
-  release the kept states no longer hold epochs under pressure. (R99 built the bitwise
-  form, retired epochs that sleep; see the R99 entry.)
+  347 vs 54 KB on h80x6320d). Shrinking retired epochs was not built in the
+  kept-state budget study; with the release the kept states no longer hold
+  epochs under pressure. (The epoch sleep round built the bitwise form,
+  retired epochs that sleep; see the entry of the epoch sleep round.)
 - *A count floor* (do not evict below N states when they are small): not needed. The bound
-  that held pg5_34_50_50 at 4700 states was the R88 count bound (512 MB / `bytesBound()`,
+  that held pg5_34_50_50 at 4700 states was the count bound of the h80x
+  parent-start repair (512 MB / `bytesBound()`,
   a full checkpoint and full exports per state), not the bytes; it is now 512 MB /
   `startBytes()` and pg5 holds 10.4k.
 - *Releasing the 2n+16 oldest kept states per round, then recounting* (the first version,
@@ -3197,10 +3304,11 @@ The honest 512 MB held 2336 sento1.dat-50 states (228 KiB each, 91 % factor epoc
   with the same gap, reproduced: a tree move, the no-release control is at 1.00 there).
 - *Releasing every keep at once* (no epoch on any kept state): not built; trees whose kept
   bytes stay under the bound would pay a refactor per parent start for nothing.
-(`R97-kept-budget.md`)
+(pin-node-lp report on the kept parent state budget)
 
-**Honest kept-state bytes at 256 MB cost h80x6320d 3 % of its gap; the budget is 512 MB (R96).**
-R91 S1: the kept parent states (R88) were capped by count at 256 MB / `bytesBound()`, which
+**Honest kept-state bytes at 256 MB cost h80x6320d 3 % of its gap; the budget is 512 MB (the PR #49 review fixes).**
+The PR #49 review, item S1: the kept parent states (the h80x parent-start
+repair) were capped by count at 256 MB / `bytesBound()`, which
 charges neither the factor epoch a state keeps alive nor its LP table. Counted honestly
 (`PinMemoryTally`, each epoch and table once) the same 256 MB holds about 194 h80x6320d parents
 instead of 230, parent starts fall 1308 -> 450 and the 300 s gap goes 0.650 -> 0.671 % on 5 of 5
@@ -3209,5 +3317,5 @@ holds what the accepted campaign `19e130bd7` held (parent starts 1410, RSS at 60
 against 1.36 GB before, gap 0.662: +0.5-1.5 % on four seeds, +4 % on seed 2 where the tree
 moved). The constant is 512 MB; the alternative, keeping states without their factor epoch,
 would cost a refactor on every parent start and was not built.
-(`R96-pr49-fixes.md`)
+(pin-node-lp report on the PR #49 review fixes)
 

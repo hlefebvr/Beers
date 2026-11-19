@@ -95,7 +95,8 @@ classes in native-tick units; it is the figure the adapter charges to the
 effort clock (`pin_node_lp.md`, section 4.8). Flip solves, the `kOther`
 class (fresh primal / dual values, weight checks, shift removal, cost
 edits, tableau queries) and solves inside a `WorkPause` (basis installs)
-are counted but not part of it. R130 measured what charging them would
+are counted but not part of it. The tick-clock follow-up (2026-11-15)
+measured what charging them would
 do on the λ-cleanup lane (10 cells): flips and `kOther` add 0.17-0.36 of
 the charge in units (0.83 on nursesched-medium, plus 0.72 in installs) and
 take 6-14 % of the lane's wall (33 % with installs on nursesched-medium),
@@ -231,7 +232,7 @@ M = sum_j max(z_j l_j, z_j u_j) over all variables (an infinite side with
 z_j != 0 means no claim). Infeasible iff
 M + tolP (sum |z_j| + sum |ybar_i|) < 0 with compensated summation and a
 rigorous rounding margin, i.e. infeasible with every bound relaxed by tolP
-(certified). Otherwise (node LPs, R127), after the artificial bounds are
+(certified). Otherwise (node LPs, since 2026-11-15), after the artificial bounds are
 released and a fresh factor retried, the claim needs the leaving variable's
 violation and the gap -(M + errM) both above tolP, absolute, in original and
 scaled units (the native dual simplex's standard); the λ-cleanup lane
@@ -293,12 +294,13 @@ stored at checkpoint time (`Checkpoint::heldBytes`). The tally is const: the
 epoch sleep of section 11 (`PinEngine::sleepRetiredEpochs`, `PinSleepStats`)
 runs on each state just before the tally counts it, in the same walk, so an
 epoch's resident bytes are read after its sleep as when all sleeps ran
-first (R131: one walk over the kept states instead of two). An incremental
+first (2026-11-15: one walk over the kept states instead of two). An incremental
 tally can keep a snapshot's figures without walking it: `PinSnapshotPart`
 (`PinEngine::snapshotPart`: own bytes, checkpoint and its holder count and
 bytes, the epoch it pins, its row set) holds until a call on the snapshot
 changes it, and `PinMemoryTally::addUnique` / `addEpoch` / `addTable` count
-such figures in a tally (R135: the adapter's sealed kept states). The figure a bound reads counts a
+such figures in a tally (the incremental memory tally: the adapter's sealed
+kept states). The figure a bound reads counts a
 sleeping epoch awake (`FactorEpoch::bytes()`); `residentBytes()` and
 `PinMemoryTally::resident()` are what is held. The tally includes `sizeof`
 of the engine, checkpoint, factor-epoch and eta-file objects, so a change of
@@ -314,7 +316,7 @@ Engine (`highs/lp_iface/pin/`, no native-solver names):
 |---|---|
 | `PinConfig.{h,cpp}` | `PinConfig`: every `DualSimplex` setting with its default; `PinConfig::defaults()` parses the `HBS_PIN_*` environment once per process, each engine copies it (`DualSimplex::config()`) |
 | `PinEnv.{h,cpp}` | the process-wide snapshot of the `HBS_PIN_*` variables |
-| `DualSimplex.{h,cpp}` | the dual simplex (sections 6-10): `iterate()` runs a pass as `passChecks`, `chooseRow` (CHUZR), `optimalityExit`, `prepareRow` (BTRAN, PRICE), `tieLadder`, `chooseColumn` (CHUZC), `ftranColumn`, `prepareUpdate`, `flipBounds` (BFRT), `updateIterate`, `changeBasis`, `checkStall` (forced inline into `iterate()`, `PIN_LOOP_STEP`: out of line they cost 0.6-0.9 % of a run, R110); `primalPhase2()` as `primalChecks`, `primalPrice`, `primalRatio`, `primalFlipOrRay`, `primalPivotRow`, `primalUpdate`, `primalEndIteration`, `primalExit`; `Counters` with enum-indexed arrays |
+| `DualSimplex.{h,cpp}` | the dual simplex (sections 6-10): `iterate()` runs a pass as `passChecks`, `chooseRow` (CHUZR), `optimalityExit`, `prepareRow` (BTRAN, PRICE), `tieLadder`, `chooseColumn` (CHUZC), `ftranColumn`, `prepareUpdate`, `flipBounds` (BFRT), `updateIterate`, `changeBasis`, `checkStall` (forced inline into `iterate()`, `PIN_LOOP_STEP`: out of line they cost 0.6-0.9 % of a run, 2026-11-13); `primalPhase2()` as `primalChecks`, `primalPrice`, `primalRatio`, `primalFlipOrRay`, `primalPivotRow`, `primalUpdate`, `primalEndIteration`, `primalExit`; `Counters` with enum-indexed arrays |
 | `BasisFactor.{h,cpp}` | the basis factor (sections 3-5): epochs, refactor, PFI solves and updates, exchange, marks, the cost rule, the solve dispatch |
 | `BasisFactorCompact.cpp`, `BasisFactorFt.cpp`, `BasisFactorLayout.cpp` | compact eta epochs; Forrest-Tomlin epochs and the mode rule; the live row layout over an older epoch (same class) |
 | `BasisFactorImpl.h` | bounds-check macros and timer helpers of the four factor units |
@@ -329,7 +331,7 @@ Build: the loop steps of `iterate()` are declared `PIN_LOOP_STEP`
 compiles to one function as before the split; the shared library is linked
 with `-Bsymbolic-functions` on Linux so the engine's cross-unit calls are
 direct. Both change the call path only (bitwise); together B&B 0.991
-against the out-of-line form (R110). The `primalPhase2()` and
+against the out-of-line form (2026-11-13). The `primalPhase2()` and
 `MinorBuilder::run` steps stay out of line: they measured no cost.
 
 Composite units (`highs/lp_iface/`, private to `PinlpBackend`, the adapter
