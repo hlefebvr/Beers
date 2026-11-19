@@ -451,7 +451,7 @@ namespace highs::bilevel
       void
       configure(Count threads, bool output,
                 const std::string& presolve = "choose",
-                bool parallel_tree = false, int random_seed = 0,
+                int random_seed = 0,
                 const std::vector<std::pair<std::string, std::string>>&
                   highs_options = {});
 

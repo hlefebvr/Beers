@@ -505,7 +505,7 @@ class HPresolve {
   // presolveChangedRows pass.
   Result complementarityBoundTighten(HighsPostsolveStack& postsolve_stack);
 
-  // Up-front complementarity infeasibility prescan (HBS_COMPL_PRESCAN,
+  // Up-front complementarity infeasibility prescan (bilevel_presolve_compl_prescan,
   // default ON).  Read-only: it commits nothing and returns either kOk or
   // kPrimalInfeasible, so the reduction order of a feasible run is
   // bit-identical to a run without it.  See the definition for the proof.
@@ -623,7 +623,7 @@ class HPresolve {
                                double& lb, double& ub, double& lbHard,
                                double& ubHard);
 
-  // HBS_COMPL_REDUNDANCY (experiment arm, default OFF): "vacuous-dual"
+  // bilevel_presolve_compl_redundancy (experiment arm, default OFF): "vacuous-dual"
   // pair-redundancy release.  A pair (s, lambda) -- column- or row-based --
   // is released by fixing lambda := 0 when a per-column mapping certificate
   // shows that EVERY feasible point of the current pair-constrained model
@@ -694,7 +694,7 @@ class HPresolve {
   }
 
   // dualFixing may fix `col` by locks even under complementarity
-  // (HBS_COMPL_DUALFIX): no pair member, in no pair row.
+  // (bilevel_presolve_compl_dual_fixing): no pair member, in no pair row.
   bool complDualFixExempt(HighsInt col) const;
 
   // True when DELETING `row` would relax the model: it is the primal side of

@@ -740,7 +740,8 @@ class HighsLpRelaxation {
   bool rootRaceWillArm() const;
   // Root LP methods at `threads`, in display order, "Dual simplex" first;
   // one entry means no race.  HiPO is listed only when it is available.
-  static std::vector<std::string> rootLpMethods(HighsInt threads);
+  static std::vector<std::string> rootLpMethods(const HighsOptions& options,
+                                                HighsInt threads);
   // What solved the root LP, for the Root block's Relaxation row: the race
   // winner, else dual simplex (or the IPM mip_lp_solver asks for).
   // rootLpMethodIters() < 0 means the caller's own LP-iteration count is

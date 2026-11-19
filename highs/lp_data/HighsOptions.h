@@ -1241,7 +1241,7 @@ class HighsOptions : public HighsOptionsStruct {
         "2 = probe-seeded pseudocost (same as 1, but the pseudocosts are warm "
         "-started from LP-backed root probing: each probe's per-side objective "
         "degradation is injected as a down-branch observation; needs "
-        "HIGHS_COMPL_PROBE bit 2), "
+        "bilevel_root_probing), "
         "3 = maxminviolation (branch on argmax over pairs of "
         "min(|s|,|lambda|), i.e. the most two-sided-infeasible pair; "
         "scale-robust vs the product, which a large side can inflate)",

@@ -364,7 +364,7 @@ if(BUILD_BILEVEL)
             --solver-arg=-o --solver-arg=bilevel_presolve_upper_level=off
             --solver-arg=-o --solver-arg=bilevel_derived_dual_bounds=off)
 
-  # HBS_COMPL_DUALFIX (HPresolve dualFixing for columns outside every pair):
+  # bilevel_presolve_compl_dual_fixing (HPresolve dualFixing for columns outside every pair):
   # synth_ulfix's leader columns XP, XQ sit in two leader rows each and in no
   # follower row, so only the lock-based dual fixing can remove them (a
   # single-row column would go through the singleton path instead).  The

@@ -137,7 +137,8 @@ void HighsMipSolver::reportRunBanner() {
             << " freq=" << options_mip_->mip_complementarity_cut_frequency
             << " globalize="
             << options_mip_->bilevel_node_cut_globalization
-            << " redcost=" << ev("HIGHS_COMPL_REDCOST", "3") << "\n";
+            << " redcost="
+            << options_mip_->bilevel_reduced_cost_tightening << "\n";
 }
 
 namespace {

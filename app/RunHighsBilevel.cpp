@@ -67,7 +67,6 @@ enum HighsBilevelExitCode : int {
 // value outside the char range works; these just have to be distinct from
 // every character in short_opts_ext.
 enum HighsBilevelLongOpt : int {
-  kOptParallelTree = 1001,  // --parallel-tree
   kOptSeed         = 1002,  // --seed <n>
   kOptHighsOption  = 1003,  // --highs-option name=value (repeatable)
   kOptSerialTree   = 1004,  // --serial-tree (force serial tree at j >= 2)
@@ -143,7 +142,6 @@ main(int argc, char** argv)
     { "padm-penalty",         required_argument, nullptr, 'Q' },
     { "presolve",             required_argument, nullptr, 'p' },
     // long-only options (no short letter): values above the char range
-    { "parallel-tree",        no_argument,       nullptr, kOptParallelTree },
     { "serial-tree",          no_argument,       nullptr, kOptSerialTree },
     { "seed",                 required_argument, nullptr, kOptSeed },
     { "option",               required_argument, nullptr, 'o' },
@@ -176,10 +174,6 @@ main(int argc, char** argv)
   // alive.  (history: docs/solver_options.md)
   int         branching_rule = 0;  // 0=max-product, 1=pseudocost
   int         threads = 1;         // >1 enables parallel heuristics + probing
-  // Parallel TREE search. Tri-state: -1 = auto (DEFAULT ON at -j >= 2),
-  // 1 = forced on (--parallel-tree), 0 = forced off (--serial-tree). The
-  // effective bool is resolved from this and the thread count below.
-  int         parallel_tree_mode = -1;
   int         random_seed = 0;     // HiGHS random_seed for the KKT model (0 = default)
   // --preset <name>: a bundle of option settings and knobs from
   // app/presets.cpp.  An explicit setting of the same option, an explicit -C
@@ -235,8 +229,8 @@ main(int argc, char** argv)
       "  -b, --branching-rule <r>  max-product (default) | pseudocost\n"
       "  -j, --threads <n>         thread count (default 1). At -j >= 2 the\n"
       "                            root probe and tree run in parallel BY DEFAULT.\n"
-      "      --parallel-tree       force parallel tree on (default at -j >= 2)\n"
       "      --serial-tree         force the tree SERIAL even at -j >= 2\n"
+      "                            (-o bilevel_parallel_tree=off)\n"
       "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
       "  -o, --option k=v          solver option for the KKT model: a feature\n"
       "                            control (bilevel_*, solver_options.md) or any\n"
@@ -337,8 +331,9 @@ main(int argc, char** argv)
             }
           break;
         case 'j': threads       = std::max(1, parse_int(optarg, "thread count (-j)")); break;
-        case kOptParallelTree: parallel_tree_mode = 1; break;
-        case kOptSerialTree:   parallel_tree_mode = 0; break;
+        case kOptSerialTree:
+          highs_options.emplace_back("bilevel_parallel_tree", "off");
+          break;
         case kOptMemoryLimit:
           memory_limit_gb = parse_double(optarg, "memory limit in GB (--memory-limit)");
           if (memory_limit_gb < 0.0) { std::cerr << "--memory-limit must be >= 0\n" << usage_string << std::endl; return kExitError; }
@@ -537,16 +532,8 @@ main(int argc, char** argv)
     setenv("HBS_VERBOSE", "1", 1);
   else
     unsetenv("HBS_VERBOSE");
-  // Resolve the parallel-tree tri-state: auto (-1) turns it ON at -j >= 2.
-  // --serial-tree (mode 0) forces it off; --parallel-tree (mode 1) forces on
-  // (and warns if -j < 2, where the tree stays serial regardless).
-  const bool parallel_tree =
-      (parallel_tree_mode == 1) ||
-      (parallel_tree_mode == -1 && threads >= 2);
-  if (parallel_tree_mode == 1 && threads < 2)
-    std::cerr << "Warning: --parallel-tree needs -j >= 2; ignored at -j "
-              << threads << "\n";
-  // Parallel tree parallelises the TREE.  The parallel root probe and the
+  // The parallel tree (option bilevel_parallel_tree, on by default) runs
+  // at -j >= 2; --serial-tree switches it off.  It parallelises the TREE.  The parallel root probe and the
   // root LP race are on at -j >= 2.  The root heuristic chain is the same
   // at every thread count.
 
@@ -574,7 +561,6 @@ main(int argc, char** argv)
         .padm_node_freq(padm_node_freq)
         .presolve(presolve)
         .threads(threads)
-        .parallel_tree(parallel_tree)
         .random_seed(random_seed)
         .preset(preset_banner);
       for (const auto& kv : preset_options)

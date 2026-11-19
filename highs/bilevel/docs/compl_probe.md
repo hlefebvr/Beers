@@ -369,7 +369,7 @@ run, so default-on at `-j >= 2` is a 434-sweep away, not a correctness
 question; the wall gain is bounded by the probe's share of the solve,
 which is largest exactly on the xu class where it does not scale.
 
-## Mid-search probe passes: instance-dependent sign (from HighsMipSolverData.cpp, HIGHS_COMPL_PROBE bitmask)
+## Mid-search probe passes: instance-dependent sign (from HighsMipSolverData.cpp, bilevel_root_probing bitmask)
 
 (Bits 3/4 removed 2026-09-29 together with the background side-probe; see
 `solver_options.md`, "Removed options".)
@@ -415,7 +415,7 @@ while the solver branched on `error_j` pairs of residual 1, one per node, for
 how `improving_lb` is built), so the two-sided value `min(zA, zB)` is free.
 `complementarityRootProbe` keeps the pairs whose `min(zA, zB)` reaches
 `complrootlpobj + HBS_BRANCH_LEVERAGE_FRAC * root_gap` (default 0.3), best
-first, capped at `HBS_BRANCH_LEVERAGE_MAX` (default 8), in
+first, capped at `bilevel_leverage_branching` (default 8), in
 `compl_leverage_pairs_`. `selectBranchingCandidate` branches on the first one
 still open in the node.
 
@@ -1242,7 +1242,7 @@ and env_knob_audit.md; the measurements stay in this file):
   `REDCOST` (the levers and the two parameters that were swept), and the
   `-j >= 2` family (`STREAM`, `ZORDER`, `HIGHS_COMPL_PROBE_BACKGROUND` /
   `_SERIAL` / `_PAR`), which is reviewed separately with the parallel work.
-* `HIGHS_COMPL_PROBE` bit 0 (review backlog 3.12) now gates the column
+* `bilevel_root_probing` bit 0 (review backlog 3.12) now gates the column
   loop, its pre-sniff, its fallback and its share of the propagation sweep,
   so `=2` is row pins only, as documented.
 

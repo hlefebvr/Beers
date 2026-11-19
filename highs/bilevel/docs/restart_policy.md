@@ -7,7 +7,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 Pure-pair models (no integer columns, complementarity pairs present) never
 take the stock restart triggers (`restartAllowed()` returns false); their one
-restart path is `pairIncumbentRestartDue` (`HBS_PAIR_RESTART`, default on;
+restart path is `pairIncumbentRestartDue` (`bilevel_pair_restarts`, default on;
 gap share 0.25, at most 2 restarts, tree weight 0.5, all constants; see
 `solver_options.md`).
 

@@ -17,7 +17,7 @@ def execute(instance, mode, threads, active_budget=False, sequential_lanes=False
         env.update(HBS_TICKS_PER_SEC='1', HBS_PADM_DEBUG='1',
                    HBS_HEUR_COMPLETION_UNCAPPED='0', HBS_HEUR_POOL_FRAC='0.0001')
     args = [solver, '-i', str(root / instance), '-r', mode, '-t', '60',
-            '-j', str(threads), '--parallel-tree',
+            '-j', str(threads),
             '--highs-option', f'threads={threads}',
             '--highs-option', 'parallel=on',
             '--highs-option', f'mip_max_nodes={25 if active_budget else 50}', '-V']

@@ -1208,7 +1208,7 @@ feastol-sized steps, which is its own (separate, measured) hang.
 
 ## Complementarity propagation mask history (from HighsDomain.cpp, propagateComplementarity)
 
-Deduction classes (HIGHS_COMPL_PROP): 1 = column pairs, 2 = row residual
+Deduction classes (bilevel_compl_propagation): 1 = column pairs, 2 = row residual
 nonbinding -> dual zero, 4 = dual positive -> pin row active. Default 5
 (1+4). With the scale-aware trigger margins, every PAIRWISE combination
 (masks 3, 5, 6) is sound: the margins dominate the tolerance amplification

@@ -26,6 +26,14 @@ namespace highs::bilevel::core
               description, replaces};
     }
 
+    FeatureControl
+    mask(const char* name, HighsInt F::*field, HighsInt max,
+         const char* description, const char* replaces)
+    {
+      return {name, FeatureControlType::kMask, nullptr, field, max,
+              description, replaces};
+    }
+
     // Environment variables removed earlier without a replacement option:
     // their value is fixed in the code now.  They stay here so that a
     // script that still sets one stops instead of measuring the defaults.
@@ -43,7 +51,7 @@ namespace highs::bilevel::core
       "HIGHS_COMPL_PROBE_STALL_FRAC", "HIGHS_COMPL_PROBE_STALL_MIN",
       "HIGHS_COMPL_PROBE_STALL_MAX", "HBS_PROBE_TAIL_MIN", "HBS_PROBE_CAPOUT",
       "HBS_PROBE_ITERLIMIT", "HBS_PROBE_PROPSWEEP", "HBS_PROBE_PROPSWEEP_WORK",
-      "HIGHS_COMPL_PROP_DYN", "HBS_PROBE_REDCOST",
+      "HIGHS_COMPL_PROP_DYN",
       "HBS_USERSOL_REPAIR_ITERS", "HBS_CUT_ROOT_LIMIT",
       "HBS_SEP_BOUND_STALL_K", "HIGHS_COMPL_DYN", "HIGHS_COMPL_TILT",
       "HIGHS_COMPL_TILT_L", "HBS_CUT_TILT_BESTOF", "HBS_CUT_MINSCORE",
@@ -170,16 +178,66 @@ namespace highs::bilevel::core
              "Re-derive the duals of a rejected heuristic point at its fixed "
              "primal part and certify it again",
              "HBS_USERSOL_DUAL_REPAIR"),
+      // Complementarity rules inside HiGHS presolve.
+      on_off("bilevel_presolve_compl_redundancy",
+             &F::bilevel_presolve_compl_redundancy,
+             "Presolve: release a pair whose dual is vacuous (C5)",
+             "HBS_COMPL_REDUNDANCY"),
+      on_off("bilevel_presolve_compl_prescan",
+             &F::bilevel_presolve_compl_prescan,
+             "Presolve: up-front complementarity infeasibility prescan (C6)",
+             "HBS_COMPL_PRESCAN"),
+      on_off("bilevel_presolve_compl_dual_fixing",
+             &F::bilevel_presolve_compl_dual_fixing,
+             "Presolve: dual fixing of columns outside every pair and pair "
+             "row",
+             "HBS_COMPL_DUALFIX"),
+      on_off("bilevel_presolve_compl_probing",
+             &F::bilevel_presolve_compl_probing,
+             "Presolve: complementarity probing (both sides tentatively "
+             "zero, common bounds committed)",
+             "HBS_PRESOLVE_COMPL_PROBING"),
       // MIP solver.
+      on_off("bilevel_root_probing", &F::bilevel_root_probing,
+             "Cutoff-driven pair probing at the root (column pairs and row "
+             "pins, LP-backed) while the tree is empty",
+             "HIGHS_COMPL_PROBE"),
+      on_off("bilevel_leverage_branching", &F::bilevel_leverage_branching,
+             "Leverage-promoted branching: pairs the root probe found with a "
+             "large gap on both sides are offered to branching first",
+             "HBS_BRANCH_LEVERAGE_MAX"),
       on_off("bilevel_lambda_probing", &F::bilevel_lambda_probing,
              "Lambda-side node probing: at each node, probe the dual member "
              "of the most promising complementarity pairs and pin the side "
              "the probe refutes",
              "HBS_LAMBDA_PROBE"),
+      mask("bilevel_compl_propagation", &F::bilevel_compl_propagation, 7,
+           "Complementarity propagation in the domain, bit mask: 1 = a "
+           "positive primal member zeroes its dual, 2 = a nonbinding row "
+           "residual zeroes its dual, 4 = a positive dual pins its row "
+           "active; 0 = off",
+           "HIGHS_COMPL_PROP"),
+      mask("bilevel_reduced_cost_tightening",
+           &F::bilevel_reduced_cost_tightening, 3,
+           "Cutoff-driven reduced-cost tightening of pair members, bit "
+           "mask: 1 = at the root (the root replay and the root probe's "
+           "fixing), 2 = at the nodes; 0 = off",
+           "HIGHS_COMPL_REDCOST HBS_PROBE_REDCOST"),
       on_off("bilevel_dual_cleanup", &F::bilevel_dual_cleanup,
              "Dual clean-up: canonical (min-gap) duals for pair branching at "
              "every branching node",
              "HBS_LAMBDA_CLEANUP"),
+      on_off("bilevel_pair_restarts", &F::bilevel_pair_restarts,
+             "Restart on a large tree improvement of the incumbent "
+             "(pure-pair models; needs mip_allow_restart and presolve)",
+             "HBS_PAIR_RESTART"),
+      on_off("bilevel_root_lp_race", &F::bilevel_root_lp_race,
+             "Race the first root LP's dual simplex against IPX / HiPO lanes "
+             "on spare threads",
+             "HBS_ROOT_RACE"),
+      on_off("bilevel_parallel_tree", &F::bilevel_parallel_tree,
+             "Parallel tree search on spare threads",
+             "--serial-tree --parallel-tree"),
       // Cuts.
       on_off("bilevel_node_cut_globalization",
              &F::bilevel_node_cut_globalization,

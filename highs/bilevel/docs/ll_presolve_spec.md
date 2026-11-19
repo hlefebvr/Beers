@@ -451,9 +451,9 @@ the deductions COMMITTED are exactly the pre-existing ones.
 
 ---
 
-# Component C5 — vacuous-dual redundancy release (HBS_COMPL_REDUNDANCY)
+# Component C5 — vacuous-dual redundancy release (bilevel_presolve_compl_redundancy)
 
-Env gate `HBS_COMPL_REDUNDANCY` (default **ON** -- `hbs_env_on(..., true)`
+Env gate `bilevel_presolve_compl_redundancy` (default **ON** -- `hbs_env_on(..., true)`
 at `HPresolve.cpp`; set `0`/`off` to disable).  This was documented as an
 off-by-default experiment arm until 2026-09, which understated the risk
 surface of a soundness-critical release rule.  Implemented in
@@ -592,9 +592,9 @@ incumbent 12320).
 
 ---
 
-# Component C6 — up-front complementarity infeasibility prescan (HBS_COMPL_PRESCAN)
+# Component C6 — up-front complementarity infeasibility prescan (bilevel_presolve_compl_prescan)
 
-Default **ON**; `HBS_COMPL_PRESCAN=0` restores the pre-C6 behaviour exactly.
+Default **ON**; `bilevel_presolve_compl_prescan=off` restores the pre-C6 behaviour exactly.
 Implemented in `HPresolve::complInfeasiblePrescan`, called from
 `HPresolve::presolve` immediately **before** `initialRowAndColPresolve`.
 
@@ -662,7 +662,7 @@ one column scan instead of two.
    postsolve record, no deletion; the only mutable state it touches is a
    function-local `rowScaleCache`.  A run in which the prescan does not fire
    is therefore bit-identical to a run without it, which is what makes
-   `HBS_COMPL_PRESCAN=0` an exact A/B and confines the entire risk surface
+   `bilevel_presolve_compl_prescan=off` an exact A/B and confines the entire risk surface
    to the instances on which it fires.
 
 ## Placement note (why not earlier still)

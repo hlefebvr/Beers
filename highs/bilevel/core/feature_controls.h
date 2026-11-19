@@ -63,9 +63,21 @@ namespace highs::bilevel::core
     bool bilevel_root_dual_overlay = true;
     bool bilevel_plain_optimum_seed = true;
     bool bilevel_user_solution_dual_repair = true;
+    // Complementarity rules inside HiGHS presolve.
+    bool bilevel_presolve_compl_redundancy = true;
+    bool bilevel_presolve_compl_prescan = true;
+    bool bilevel_presolve_compl_dual_fixing = true;
+    bool bilevel_presolve_compl_probing = true;
     // MIP solver.
+    bool bilevel_root_probing = true;
+    bool bilevel_leverage_branching = true;
     bool bilevel_lambda_probing = true;
+    HighsInt bilevel_compl_propagation = 5;
+    HighsInt bilevel_reduced_cost_tightening = 3;
     bool bilevel_dual_cleanup = true;
+    bool bilevel_pair_restarts = true;
+    bool bilevel_root_lp_race = true;
+    bool bilevel_parallel_tree = true;
     // Cuts.
     bool bilevel_node_cut_globalization = true;
     bool bilevel_bound_product_cuts = true;

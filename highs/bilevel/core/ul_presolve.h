@@ -16,7 +16,7 @@
 ///         reduction is a single-level one and belongs to HPresolve on the KKT
 ///         model -- including the dominated-column fixing of leader columns
 ///         decoupled from the follower, which used to live here and is now
-///         HPresolve::complDualFixExempt (HBS_COMPL_DUALFIX).
+///         HPresolve::complDualFixExempt (bilevel_presolve_compl_dual_fixing).
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------

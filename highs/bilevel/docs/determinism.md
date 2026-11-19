@@ -6,7 +6,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 ## Current contract (2026-10-17)
 
 `HBS_DETERMINISTIC=1` (default) makes the bilevel driver use a serial algorithm
-schedule, including when `-j`, `--parallel-tree` or raw thread/parallel options
+schedule, including when `-j`, `bilevel_parallel_tree` or raw thread/parallel options
 request parallel work. The banner reports the effective single thread. Wall
 mode (`=0`) retains the existing parallel paths. Ordinary HiGHS outside the
 bilevel driver keeps its existing options and behavior.

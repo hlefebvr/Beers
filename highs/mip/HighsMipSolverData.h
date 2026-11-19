@@ -1049,7 +1049,7 @@ struct HighsMipSolverData {
   bool restartAllowed() const;
   // Restart a pure-pair model once the tree has improved the incumbent by a
   // large share of the gap since this tree started, so presolve and the
-  // cutoff-driven root probe re-run under the new cutoff (HBS_PAIR_RESTART,
+  // cutoff-driven root probe re-run under the new cutoff (bilevel_pair_restarts,
   // default on; serial tree only).
   // `ref_ub` / `ref_lb` = upper_bound / lower_bound when this tree started
   // (both frozen, so the yardstick does not shrink as the dual bound rises).

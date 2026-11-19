@@ -42,7 +42,6 @@ namespace highs::bilevel
         , padm_seed_primal_(true)
         , padm_node_freq_(50)
         , presolve_("choose")
-        , parallel_tree_(false)
         , random_seed_(0)
         , preset_()
         , memory_limit_gb_(0.0)
@@ -76,7 +75,6 @@ namespace highs::bilevel
       Options& padm_seed_primal(bool v)           { padm_seed_primal_ = v;            return *this; }
       Options& padm_node_freq(int v)              { padm_node_freq_ = v;              return *this; }
       Options& presolve(const std::string& v)     { presolve_ = v;                    return *this; }
-      Options& parallel_tree(bool v)              { parallel_tree_ = v;               return *this; }
       Options& random_seed(int v)                 { random_seed_ = v;                 return *this; }
       Options& preset(const std::string& v)       { preset_ = v;                      return *this; }
       /// false switches every BUILT-IN bilevel ROOT heuristic off: the root
@@ -120,7 +118,6 @@ namespace highs::bilevel
       bool  padm_seed_primal()             const { return padm_seed_primal_; }
       int   padm_node_freq()               const { return padm_node_freq_; }
       const std::string& presolve()        const { return presolve_; }
-      bool  parallel_tree()                const { return parallel_tree_; }
       int   random_seed()                  const { return random_seed_; }
       const std::string& preset()          const { return preset_; }
       const std::vector<std::pair<std::string, std::string>>& highs_options() const
@@ -162,13 +159,6 @@ namespace highs::bilevel
       /// debugging (HIGHS_COMPL_CUT_CHECK_SOL, presolve A/B) -- the
       /// HBS_PRESOLVE env knob this replaces was culled 2026-09-11.
       std::string presolve_;
-      /// Parallel TREE search (HiGHS option `parallel=on`).  OFF by default:
-      /// -j alone parallelises only the root heuristics and the root probe.
-      /// The HiGHS worker machinery needs `parallel == "on"` in addition to
-      /// `threads >= 2` (HighsMipSolver::getMaxNumWorkers), and nothing in
-      /// the driver set that after the HBS_HIGHS_OPTS passthrough was culled
-      /// (af3c2e732, 2026-09-11) -- so the tree code was unreachable.
-      bool  parallel_tree_;
       /// HiGHS `random_seed` for the main KKT model (0 = HiGHS default).
       /// Seeds the simplex tie-breaking, i.e. which vertex of the degenerate
       /// optimal face the node LP lands on; that is the whole seed-to-seed

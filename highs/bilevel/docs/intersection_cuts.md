@@ -276,7 +276,7 @@ Pre-fixed pairs should **not** be registered with HiGHS for complementarity bran
 propagation queues drain (so every `HighsDomain::propagate()` reaches a joint
 fixpoint of row propagation and complementarity deductions), using the
 domain's node-local bounds and incrementally maintained row activities as
-certificates. Deduction classes (bitmask `HIGHS_COMPL_PROP`, default 5):
+certificates. Deduction classes (bitmask `bilevel_compl_propagation`, default 5):
 
 1. **Column pairs** (bit 1, on): a side provably positive
    ($\text{lb} > \varepsilon$) fixes the partner's upper bound to zero; both

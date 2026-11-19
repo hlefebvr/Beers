@@ -40,18 +40,11 @@
 #include "util/HighsIntegers.h"
 
 namespace {
-// LEVERAGE-PROMOTED BRANCHING knobs (see the promotion block at the end of
-// complementarityRootProbe).  HBS_BRANCH_LEVERAGE_MAX=0 turns the feature off
-// entirely (and with it the per-pair min(zA,zB) harvest).
-size_t complLeverageMax() {
-  static const size_t v = [] {
-    const char* p = std::getenv("HBS_BRANCH_LEVERAGE_MAX");
-    if (!p) return size_t{8};
-    const long x = std::atol(p);
-    return x <= 0 ? size_t{0} : (size_t)x;
-  }();
-  return v;
-}
+// LEVERAGE-PROMOTED BRANCHING (see the promotion block at the end of
+// complementarityRootProbe): at most this many pairs are promoted.  The
+// option bilevel_leverage_branching=off turns the feature off entirely (and
+// with it the per-pair min(zA,zB) harvest).
+constexpr size_t kLeverageMax = 8;
 double complLeverageFrac() {
   static const double v = [] {
     const char* p = std::getenv("HBS_BRANCH_LEVERAGE_FRAC");
@@ -125,7 +118,7 @@ constexpr int kProbeIterLimit = 200;           // was HBS_PROBE_ITERLIMIT
 constexpr double kPropsweepWork = 5e8;         // was HBS_PROBE_PROPSWEEP_WORK
 // Every pass sweeps (was HBS_PROBE_PROPSWEEP) and runs reduced-cost fixing
 // from the duals of every new base optimum (the decided side's own solve),
-// not only the root's (was HBS_PROBE_REDCOST); both are part of the measured
+// not only the root's (was bilevel_reduced_cost_tightening); both are part of the measured
 // probe configuration.
 struct ProbeEnvConfig {
   bool trace;          // HBS_PROBE_TRACE: probe tracing/time-split diagnostics
@@ -1200,18 +1193,10 @@ bool HighsMipSolverData::moreHeuristicsAllowed() const {
   return false;
 }
 
-// (temporary env overrides for A/B experiments, matching the
-// HIGHS_COMPL_* hooks in HighsComplementarityCuts.cpp)
-// HIGHS_COMPL_REDCOST is a bitmask: bit 0 = root replay (global bound
-// changes), bit 1 = node-level tightening (local domain).  Default 3;
-// 0 turns the feature off.
-static int complRedcostMode() {
-  static const int v = [] {
-    const char* p = std::getenv("HIGHS_COMPL_REDCOST");
-    return p ? std::atoi(p) : 3;
-  }();
-  return v;
-}
+// The option bilevel_reduced_cost_tightening is a bit mask: 1 = at the root
+// (the root replay of global bound changes and the root probe's reduced-cost
+// fixing), 2 = node-level tightening (local domain).  Default 3; 0 turns the
+// feature off.
 static bool complRedcostLog() {
   static const bool v = [] {
     const char* p = std::getenv("HIGHS_COMPL_REDCOST_LOG");
@@ -1303,7 +1288,8 @@ HighsInt HighsMipSolverData::complementarityRedcostTighten(
 
 HighsInt HighsMipSolverData::complementarityRedcostTighten(
     HighsLpRelaxation& lprelax, HighsDomain& dom) {
-  if (!(complRedcostMode() & 2)) return 0;
+  if (!(mipsolver.options_mip_->bilevel_reduced_cost_tightening & 2))
+    return 0;
   if (!lprelax.unscaledDualFeasible(lprelax.getStatus())) return 0;
   const HighsLpRelaxation::Solution sol = lprelax.getSolution();
   if (!sol.dual_valid || !sol.value_valid) return 0;
@@ -1347,24 +1333,17 @@ void HighsMipSolverData::complementarityAddRootRedcost(
   }
 }
 
-// HIGHS_COMPL_PROBE bitmask: bit 0 = column-pair probing (the column loop,
-// its pre-sniff, its fallback and its share of the propagation sweep), bit 1
-// = row-pin probing, bit 2 = LP-backed probes; 0 disables.  Default 7.
+// The root probe (option bilevel_root_probing) probes the column pairs (the
+// column loop, its pre-sniff, its fallback and its share of the propagation
+// sweep) and the row pins, LP-backed.  Its former bit mask selected subsets
+// of these; they were parameterizations of the one feature and are gone.
 // Passes run only while the tree is empty (the mid-search bits 3/4 and the
 // background side-probe were removed 2026-09-29, measured neutral).
-// (Until 2026-09-17 bit 0 had no consumer and =2 still probed the
-// column pairs -- review backlog 3.12.)  (measurements: docs/compl_probe.md)
-static int complProbeMode() {
-  static const int v = [] {
-    const char* p = std::getenv("HIGHS_COMPL_PROBE");
-    return p ? std::atoi(p) : 7;
-  }();
-  return v;
-}
+// (measurements: docs/compl_probe.md)
 
 void HighsMipSolverData::complementarityProbeSeedLp(
     HighsLpRelaxation& lprelax) {
-  if (!(complProbeMode() & 4) || !(complProbeMode() & 3)) return;
+  if (!mipsolver.options_mip_->bilevel_root_probing) return;
   const HighsLp* model = mipsolver.model_;
   if (model->bilevel_.pairs.empty() &&
       model->bilevel_.row_pairs.empty())
@@ -1589,7 +1568,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // Cap on harvested dual proofs per pass (memory bound for the bg queue;
   // each proof is one FBBT row on the main thread, so the cap is generous).
   constexpr size_t kProbeProofCap = 256;
-  const int mode = complProbeMode();
   const HighsLp* model = mipsolver.model_;
   const auto& pairs = model->bilevel_.pairs;
   const auto& row_pairs = model->bilevel_.row_pairs;
@@ -1688,7 +1666,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   bool last_ran_lp = false;              // the last evalSide actually solved the LP
   bool force_eval_prop = false;          // pre-sniff / prop sweep: propagate every eval
   bool in_presniff = false;              // pre-sniff in progress
-  const bool redcost_on = use_lp;
+  const bool redcost_on =
+      use_lp && (mipsolver.options_mip_->bilevel_reduced_cost_tightening & 1);
   size_t redcost_fixes = 0, sweep_decisions = 0, sweep_evals = 0;
   int64_t last_lp_iters = 0;             // simplex iterations of that solve (0 if none)
   bool last_lp_genuine = false;          // see lpGenuineOptimal
@@ -2170,7 +2149,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // Valid for any restriction of the LP the duals came from -- the forced
   // LPs are restrictions of it.
   const bool allow_row_pins_rc =
-      do_row_pairs && (mode & 2) && num_nodes == num_nodes_before_run;
+      do_row_pairs && num_nodes == num_nodes_before_run;
   auto redcostFix = [&](const std::vector<LpBasisStatus>& cst,
                         const std::vector<double>& cval,
                         const std::vector<double>& cdual,
@@ -2473,7 +2452,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // the live domain, so they are only made while the tree is empty (every
   // probe pass runs then; the guard states the invariant).
   const bool allow_row_pins =
-      do_row_pairs && (mode & 2) && num_nodes == num_nodes_before_run;
+      do_row_pairs && num_nodes == num_nodes_before_run;
   size_t missA_r = 0, missB_r = 0;      // row-loop per-side consecutive misses
   bool abortA_r = false, abortB_r = false;
   const size_t num_row_iter = row_order ? row_order->size() : row_pairs.size();
@@ -2567,7 +2546,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       sweep_t0 = mipsolver.timer_.read();
       sweep_work0 = dom.getPropWork();
       const size_t dec0 = out.size();
-      if (mode & 1) columnLoop();
+      columnLoop();
       if (!proved) rowLoop();
       force_eval_prop = false;
       sweep_decisions = out.size() - dec0;
@@ -2596,7 +2575,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       }
       redcostFixFromLp();
     }
-    if (use_lp && !proved && (mode & 1)) {
+    if (use_lp && !proved) {
       // Pre-sniff: the top pairs with propagation forced, solved on a
       // private COPY so the main LP's warm-start state is untouched; the
       // main LP's column bounds are then re-synced from the domain (the
@@ -2641,14 +2620,14 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         fprintf(stderr, "[probe-order] pre-sniff of the top %zu pairs decided %zu\n",
                 kPresniffLen, presniff_decisions);
     }
-    if (mode & 1) columnLoop();
+    columnLoop();
     rowLoop();
     // Gated on THIS pass's own yield, not on peer decisions: the fallback
     // answers an instance-level scan-order failure (the refuting pairs sit
     // at the large end), and every slice of a parallel pass inherits it.
     // Gated on peers, the workers of a 4-way air04 pass all skipped it and
     // lost the 59 of 69 decisions the serial fallback finds.
-    if ((mode & 1) && !proved && scan_phase == 1 &&
+    if (!proved && scan_phase == 1 &&
         seq_ii < order.size() &&
         (double)(out.size() - presniff_decisions) <
             fallback_frac * (double)phase1_pairs) {
@@ -2784,7 +2763,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // CLNS publishes through addIncumbent, whose improved-incumbent branch
   // re-enters here; that nested pass must be a no-op (see clns_active_).
   if (clns_active_) return 0;
-  const int mode = complProbeMode();
+  const bool probe_on = mipsolver.options_mip_->bilevel_root_probing;
   const bool det_budget = ::highs::bilevel::core::det_effort() &&
                          mipsolver.model_->bilevel_.from_bilevel_driver();
   const double pass_spent = det_budget ? complprobeeffort_ : complprobetime;
@@ -2807,7 +2786,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     const double prior = std::max(0.0, total_spent - pass_spent);
     pass_budget = std::max(budget - prior, min_followup);
   }
-  if (!(mode & 3) || pass_spent >= pass_budget) return 0;
+  if (!probe_on || pass_spent >= pass_budget) return 0;
   if (upper_limit == kHighsInf || getDomain().infeasible()) return 0;
   // Probe passes run only while the tree is empty (initial root
   // processing, post-restart).
@@ -2819,7 +2798,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // With LP-backed probing requested but no root LP seen yet (incumbent
   // loaded before root processing), wait: evaluateRootLp probes moments
   // later with the LP available.
-  if ((mode & 4) && !complprobelp && !rootlp) return 0;
+  if (!complprobelp && !rootlp) return 0;
   // one probing pass per incumbent improvement
   if (upper_limit >= complprobeupperlimit) return 0;
   complprobeupperlimit = upper_limit;
@@ -2867,15 +2846,15 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // run: later global bound changes reach it only through the probe
   // domain's changed columns, so its remaining bounds can be stale ==
   // looser -- which only weakens probes, never their validity.
-  if ((mode & 4) && !complprobelp && rootlp) complementarityProbeSeedLp(*rootlp);
-  const bool use_lp = (mode & 4) && complprobelp != nullptr;
+  if (!complprobelp && rootlp) complementarityProbeSeedLp(*rootlp);
+  const bool use_lp = complprobelp != nullptr;
   if (use_lp) complprobelp->setObjectiveLimit(upper_limit);
 
   const HighsInt num_col = mipsolver.numCol();
 
   // Only harvest per-side bounds for pseudocost seeding when the probe-seeded
   // pseudocost branching rule is selected; otherwise the store is never built.
-  const bool leverage_on = complLeverageMax() > 0;
+  const bool leverage_on = mipsolver.options_mip_->bilevel_leverage_branching;
   const bool seed_pseudocost =
       complementarityBranchingSeedsPseudocost(*mipsolver.options_mip_);
   compl_leverage_pairs_.clear();
@@ -3057,7 +3036,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // guarantees.
   //
   // The gate is deliberately narrow: at least `complLeverageFrac()` of the
-  // root gap the probe measured against, and at most `complLeverageMax()`
+  // root gap the probe measured against, and at most `kLeverageMax`
   // pairs.  PRIORITY only, never a correctness input.
   // (mechanism + measurements: docs/compl_probe.md)
   if (leverage_on && upper_limit < kHighsInf && complrootlpobj > -kHighsInf) {
@@ -3072,7 +3051,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
                    const std::pair<double, HighsInt>& b) {
                   return a.first > b.first;
                 });
-      const size_t keep = std::min<size_t>(cand.size(), complLeverageMax());
+      const size_t keep = std::min<size_t>(cand.size(), kLeverageMax);
       compl_leverage_pairs_.reserve(keep);
       for (size_t k = 0; k < keep; ++k)
         compl_leverage_pairs_.push_back(cand[k].second);
@@ -3153,7 +3132,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
 }
 
 HighsInt HighsMipSolverData::complementarityPropagateRootRedcost() {
-  if (!(complRedcostMode() & 1)) return 0;
+  if (!(mipsolver.options_mip_->bilevel_reduced_cost_tightening & 1))
+    return 0;
   if (complrootredcost.empty()) return 0;
   HighsInt num_changes = complementarityRedcostTighten(
       complrootredcost, complrootvalue, complrootlower, complrootlpobj,
@@ -4520,13 +4500,13 @@ bool HighsMipSolverData::isPurePairModel() const {
 // their one restart path is this incumbent trigger.  We usually find the
 // optimum at the root, so a ROOT restart has nothing new to work with; a
 // large improvement found in the TREE gives presolve and the cutoff-driven
-// root probe a new cutoff.  HBS_PAIR_RESTART=0 turns it off.
+// root probe a new cutoff.  bilevel_pair_restarts=off turns it off.
 // (measurements: docs/restart_policy.md)
 bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
                                                  double ref_lb) const {
-  static const bool enabled =
-      highs::bilevel::util::hbs_env_on("HBS_PAIR_RESTART", true);
-  if (!enabled || mipsolver.submip || !isPurePairModel()) return false;
+  if (!mipsolver.options_mip_->bilevel_pair_restarts || mipsolver.submip ||
+      !isPurePairModel())
+    return false;
   if (!mipsolver.options_mip_->mip_allow_restart || restart_sig_stalled_)
     return false;
   if (mipsolver.options_mip_->presolve == kHighsOffString) return false;
@@ -6173,7 +6153,7 @@ restart:
       std::vector<std::string> ms{"Dual Simplex"};
       if (getLp().rootRaceWillArm()) {
         const std::vector<std::string> all = HighsLpRelaxation::rootLpMethods(
-            mo.threads > 0 ? mo.threads
+            mo, mo.threads > 0 ? mo.threads
                            : (HighsInt)highs::parallel::num_threads());
         ms.insert(ms.end(), all.begin() + 1, all.end());
       } else if (getLp().rootLpMethod() != "dual simplex") {

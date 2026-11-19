@@ -444,7 +444,7 @@ namespace
   // Layout: XP=0, XC=1 (leaders, [0,5]); Y1=2 (follower).  UL row U1:
   // XP + XC <= 1 -> leader FBBT tightens BOTH ubs 5 -> 1.  The front end
   // fixes nothing else: XP's dominated-column fixing is HPresolve's
-  // (HBS_COMPL_DUALFIX, ctest hbs_synth_ulfix_dualfix).
+  // (bilevel_presolve_compl_dual_fixing, ctest hbs_synth_ulfix_dualfix).
   int run_ulpre(const std::string& stem)
   {
     InstanceLoaderT loader(stem + ".mps", stem + ".aux");

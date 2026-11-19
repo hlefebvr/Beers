@@ -1272,8 +1272,7 @@ KktReformulation::prepare_sd_corners()
 
 void
 KktReformulation::configure(Count threads, bool output,
-                const std::string& presolve, bool parallel_tree,
-                int random_seed,
+                const std::string& presolve, int random_seed,
                 const std::vector<std::pair<std::string, std::string>>&
                   highs_options)
       {
@@ -1293,8 +1292,9 @@ KktReformulation::configure(Count threads, bool output,
         // HighsMipSolver::getMaxNumWorkers() returns 1 unless the HiGHS
         // option `parallel` is "on" (its default is "choose", which the MIP
         // side reads as off).  -j alone therefore never reaches the worker
-        // machinery; --parallel-tree does.  Meaningless at one thread.
-        if (parallel_tree && threads >= 2)
+        // machinery; the option bilevel_parallel_tree (default on) does.
+        // Meaningless at one thread.
+        if (features_.bilevel_parallel_tree && threads >= 2)
           ::highs::bilevel::util::hgs_set_string_option(model_, "parallel", "on");
         if (random_seed != 0)
           ::highs::bilevel::util::hgs_set_int_option(model_, "random_seed",

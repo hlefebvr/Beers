@@ -244,7 +244,7 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
             "mip_max_tree_memory",
             std::to_string(options.memory_limit_gb() * 1024.0));
         problem_.configure(options.threads(), /*main model output=*/true,
-                           options.presolve(), options.parallel_tree(),
+                           options.presolve(),
                            options.random_seed(), highs_options);
 
         // KKT build + UL/LL presolve + complementarity registration +
@@ -479,19 +479,19 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
           std::cout << lg::log_row("Determinism",
             "backend work budgets, serial scheduling (requested " +
             std::to_string((long long)options.threads()) + " threads)");
-        // Tree parallelism is its own switch (see Options::parallel_tree_);
+        // Tree parallelism is its own switch (bilevel_parallel_tree);
         // say so whenever there is more than one thread, so a -j run
         // without it cannot be misread as a parallel tree search.
         if (effective_threads > 1)
           std::cout << lg::log_row("Tree search",
-                                   options.parallel_tree() ? "parallel"
+                                   resolved.bilevel_parallel_tree ? "parallel"
                                                            : "serial");
         // The root LP methods that race at this thread count (one entry:
         // no race); the Relaxation row in the Root block names the winner.
         {
           std::string methods;
           for (const std::string& m :
-               HighsLpRelaxation::rootLpMethods(effective_threads))
+               HighsLpRelaxation::rootLpMethods(resolved, effective_threads))
             methods += (methods.empty() ? "" : ", ") + m;
           std::cout << lg::log_row("Root LP", methods);
         }
@@ -512,7 +512,7 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
         }
         std::cout << lg::log_row("Branching", branching);
         // Restarts are NOT a CLI option: pure-pair models restart only on a
-        // large tree improvement of the incumbent (HBS_PAIR_RESTART, logged
+        // large tree improvement of the incumbent (bilevel_pair_restarts, logged
         // as "[pair-restart] incumbent trigger"), and they run stock only
         // when the SD-exact certificate binarizes the leader -- which
         // announces itself with its own line.  (docs/restart_policy.md)

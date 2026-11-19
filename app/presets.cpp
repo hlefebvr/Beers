@@ -27,15 +27,7 @@ namespace highs::bilevel::app
         // Complementarity intersection cuts off (measured faster than root
         // cuts in this setup: litbase-cnone-300 vs litbase-300).
         "none",
-        {
-          // Root probing (with it the probe's own reduced-cost fixing),
-          // pair propagation, reduced-cost tightening.
-          {"HIGHS_COMPL_PROBE",        "0"},
-          {"HIGHS_COMPL_PROP",         "0"},
-          {"HIGHS_COMPL_REDCOST",      "0"},
-          // Restarts.
-          {"HBS_PAIR_RESTART",         "0"},
-        },
+        {},
         {
           // Primal heuristics: root PADM and node PADM only.
           {"bilevel_greedy",                  "off"},
@@ -46,6 +38,11 @@ namespace highs::bilevel::app
           {"bilevel_clns",                    "off"},
           {"bilevel_root_dual_overlay",       "off"},
           {"bilevel_padm_lanes",              "off"},
+          // Root probing, pair propagation, reduced-cost tightening (at
+          // the root, which includes the probe's own fixing, and at nodes).
+          {"bilevel_root_probing",            "off"},
+          {"bilevel_compl_propagation",       "0"},
+          {"bilevel_reduced_cost_tightening", "0"},
           // Lambda machinery in the tree.
           {"bilevel_lambda_probing",          "off"},
           {"bilevel_dual_cleanup",            "off"},
@@ -54,6 +51,8 @@ namespace highs::bilevel::app
           {"bilevel_sd_exact_row",            "off"},
           // Family-specific cuts.
           {"bilevel_strategy_value_cuts",     "off"},
+          // Restarts.
+          {"bilevel_pair_restarts",           "off"},
         },
       },
     };

@@ -5,7 +5,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 ## The asynchronous loop (2026-09-22, pair models)
 
-Engaged by `--parallel-tree -j N` on any model with complementarity pairs;
+Engaged at `-j N >= 2` (option `bilevel_parallel_tree`, on by default) on any model with complementarity pairs;
 plain MIPs keep upstream's barrier loop, and
 `--highs-option mip_search_simulate_concurrency=true` selects it for pair
 models too.  Code: `HighsTreeSearchDriver::run` (`highs/mip/HighsTreeSearchDriver.cpp`;
@@ -65,7 +65,7 @@ worker).  A stop request (time limit, infeasible domain) makes workers leave
 at their next plunge end; the pause waits for `parked >= running`.
 
 **Not in this mode:** tree restarts (pure-pair models restart only via the
-serial-tree incumbent trigger `HBS_PAIR_RESTART`, which the async tree skips,
+serial-tree incumbent trigger `bilevel_pair_restarts`, which the async tree skips,
 its single-worker pre-phase included; the stock huge-tree estimator would
 need aggregated per-worker statistics),
 determinism (who steals what depends on timing -- measure with several

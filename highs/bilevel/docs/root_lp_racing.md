@@ -25,7 +25,7 @@ The check sits ahead of the node-resolve fast lane, because the root's
 first solve also arrives through `resolveLp` with that flag armed.
 
 1. **Gate** (`rootRaceEligible`): pair model, main MIP (no sub-MIP, no side
-   thread), first root solve, no basis, `threads >= 2`, `HBS_ROOT_RACE` on,
+   thread), first root solve, no basis, `threads >= 2`, `bilevel_root_lp_race` on,
    LP within 50e6 nonzeros.  j = 1 and plain MIPs never enter the
    race.  (j = 1 is still not byte-identical to the pre-branch solver: the
    two root changes below apply at every thread count.)  `-V` prints the reason
@@ -68,7 +68,7 @@ first solve also arrives through `resolveLp` with that flag armed.
    trusted; an unavailable HiPO (no extras library) or a failing one just
    drops out.
 
-Switch: `HBS_ROOT_RACE` (default on at j >= 2).  Constants: the grace
+Switch: `bilevel_root_lp_race` (default on at j >= 2).  Constants: the grace
 (1.0 s), the lanes (`ipx,hipo`; the primal-simplex lane was removed, see
 below) and the size limit (50e6 nonzeros, so no copies of a 1.4M-row
 model on a 16 GB box).
