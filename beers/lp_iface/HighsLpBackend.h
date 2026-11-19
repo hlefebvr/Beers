@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file lp_iface/HighsLpBackend.h
+/**@file beers/lp_iface/HighsLpBackend.h
  * @brief The HiGHS adapter behind LpSolverInterface: forwards to Highs.
  *
  * This class and its .cpp are the only code of the interface that touches
@@ -125,7 +125,7 @@ class HighsLpBackend : public LpSolverInterface {
   //
   // Thread policy (applied at each solve, not restored): kSerial sets
   // threads = auxiliarySolveThreads() and parallel = off
-  // (mip/HighsAuxiliarySolve.h).
+  // (beers/mip/HighsAuxiliarySolve.h).
   // kFixed sets threads = num_threads; Highs::run() then refuses the solve
   // (kError before any work) unless num_threads equals the size of the
   // scheduler the calling thread belongs to.  On a thread with no

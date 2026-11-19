@@ -1481,7 +1481,7 @@ regression (x1.028; the 1-10 s bin is x1.004).
 **Review pass (2026-09-26, branch rev2-design).**  One umbrella
 switch replaced the 13-knob configuration (values: the MID
 arm above; `beers/core/root_primal.hpp`), settled A/B knobs became
-constants, and CLNS / the root overlay moved into `mip/HighsRootPrimal.cpp`
+constants, and CLNS / the root overlay moved into `beers/mip/HighsRootPrimal.cpp`
 (knob table: `solver_options.md`).  Measured changes (M2, `-j 1`, 2 jobs,
 MID config, primal-lab `runs/rv-*`):
 

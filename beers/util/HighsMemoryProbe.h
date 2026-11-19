@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file util/HighsMemoryProbe.h
+/**@file beers/util/HighsMemoryProbe.h
  * @brief Live memory readings for the MIP memory stop.
  *
  * Linux only; everywhere else the probe reports "unknown" (infinite

@@ -156,7 +156,8 @@ struct HighsComplementarityPairValue {
 };
 
 // Per-solve state of the complementarity branching-point strategy
-// (mip/HighsComplementarityBranching.h, ComplementarityBranchingPointStrategy).
+// (beers/mip/HighsComplementarityBranching.h,
+// ComplementarityBranchingPointStrategy).
 // Written only by the strategy; shared by every search (worker, dive) of one
 // solve and kept across restarts, so a decision taken once holds for the
 // whole solve.  The searches of the parallel tree (the default at -j >= 2)

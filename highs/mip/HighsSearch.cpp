@@ -1114,11 +1114,12 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     currnode.lower_bound =
         std::max(localdom.getObjectiveLowerBound(), currnode.lower_bound);
 
-    // bilevel_lambda_probing: probe the dual-side child of every open dichotomy by
-    // propagation (mip/HighsLambdaProbe.h); an infeasible one pins the pair's
-    // primal side node-locally and the node is re-evaluated.  A domain left
-    // infeasible by the pins is pruned as bound-exceeding: the pins are
-    // cutoff-conditional like the bounds they were derived from.
+    // bilevel_lambda_probing: probe the dual-side child of every open
+    // dichotomy by propagation (beers/mip/HighsLambdaProbe.h); an infeasible
+    // one pins the pair's primal side node-locally and the node is
+    // re-evaluated.  A domain left infeasible by the pins is pruned as
+    // bound-exceeding: the pins are cutoff-conditional like the bounds they
+    // were derived from.
     if (lprobe && lp->scaledOptimal(status) && !localdom.infeasible()) {
       const bool clean_before = localdom.getChangedCols().empty();
       const HighsInt npin = lambdaProbeNode(
@@ -1715,7 +1716,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
 
   // Complementarity branching: if no integer column was selected but
   // complementarity pairs are present, branch on the pair the configured
-  // policy picks (mip/HighsComplementarityBranching.h).
+  // policy picks (beers/mip/HighsComplementarityBranching.h).
   if (currnode.branchingdecision.column == -1 &&
       complementarityBranch(currnode, childLb, result))
     return result;

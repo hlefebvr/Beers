@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file lp_iface/HighsLpBackend.cpp
+/**@file beers/lp_iface/HighsLpBackend.cpp
  * @brief HiGHS adapter: every neutral call forwards to the Highs method the
  * call sites use today (forwarding table: lp_solver_interface.md), plus the
  * neutral <-> HiGHS conversions and the status mapping.
@@ -990,9 +990,9 @@ LpReturn HighsLpBackend::applyRequest(const LpSolveRequest& request,
     }
   }
   // Thread policy: applied at solve time, not restored (the next solve sets
-  // it again; mip/HighsAuxiliarySolve.h).  Only an actual change is written:
-  // setOptionValue is a linear option-name scan, and the λ-cleanup and DVS
-  // LPs pass this policy on every one of their many tiny re-solves.
+  // it again; beers/mip/HighsAuxiliarySolve.h).  Only an actual change is
+  // written: setOptionValue is a linear option-name scan, and the λ-cleanup
+  // and DVS LPs pass this policy on every one of their many tiny re-solves.
   if (settings_.threads == LpThreads::kSerial) {
     const HighsInt threads = auxiliarySolveThreads();
     if (options.threads != threads)

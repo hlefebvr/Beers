@@ -7788,7 +7788,7 @@ void HighsMipSolverData::queryExternalSolution(
   assert(!mipsolver.submip);
   HighsCallback* callback = mipsolver.callback_;
   // Two consumers share this dispatcher.  The solver-driven heuristic hook
-  // (mip/HighsMipHeuristicHook.h) is invoked at the four seed-publishing
+  // (beers/mip/HighsMipHeuristicHook.h) is invoked at the four seed-publishing
   // origins -- mapped onto its call points below -- and takes precedence;
   // the kCallbackMipUserSolution user callback remains the external-API
   // channel and fires at every origin when no hook is installed.

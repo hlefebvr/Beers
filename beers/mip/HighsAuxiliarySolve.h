@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file mip/HighsAuxiliarySolve.h
+/**@file beers/mip/HighsAuxiliarySolve.h
  * @brief The `threads` value of a serial auxiliary Highs solve.
  *
  * The task scheduler is per thread: the thread that ran the outer solve and

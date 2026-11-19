@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file lp_iface/LpSolverInterface.cpp
+/**@file beers/lp_iface/LpSolverInterface.cpp
  * @brief Non-virtual solve() and the default optional methods.
  */
 #include "beers/lp_iface/LpSolverInterface.h"
