@@ -11,6 +11,7 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
+#include <fstream>
 #include <iostream>
 #include <iomanip>
 #include <getopt.h>
@@ -22,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include <bilevel/core/feature_controls.h>
 #include <bilevel/core/kkt_reformulation.h>
 #include <bilevel/core/solver.h>
 #include <bilevel/core/status_codes.hpp>
@@ -74,7 +76,8 @@ enum HighsBilevelLongOpt : int {
   kOptCheckFollowerUnboundedness = 1007,
   kOptFollowerUnboundednessTimeLimit = 1008,
   kOptNoCheckFollowerUnboundedness = 1009,
-  kOptMemoryLimit  = 1011   // --memory-limit <GB>
+  kOptMemoryLimit  = 1011,  // --memory-limit <GB>
+  kOptOptionsFile  = 1012   // --options-file <path>
 };
 
 static int
@@ -109,6 +112,19 @@ main(int argc, char** argv)
   // wins.  Nothing else in the solver uses OpenMP.
   setenv("OMP_NUM_THREADS", "1", 0);
 
+  // An environment variable the solver no longer reads stops the run before
+  // anything else: a script that still exports one would otherwise measure
+  // the defaults (feature_controls.h).
+  {
+    const std::string retired =
+        highs::bilevel::core::retired_environment_error();
+    if (!retired.empty())
+      {
+        std::cerr << retired;
+        return kExitError;
+      }
+  }
+
   using Real            = double;
   using Problem         = highs::bilevel::core::KktReformulation;
   using Solver          = highs::bilevel::core::HiGHSBilevelSolver;
@@ -130,7 +146,9 @@ main(int argc, char** argv)
     { "parallel-tree",        no_argument,       nullptr, kOptParallelTree },
     { "serial-tree",          no_argument,       nullptr, kOptSerialTree },
     { "seed",                 required_argument, nullptr, kOptSeed },
+    { "option",               required_argument, nullptr, 'o' },
     { "highs-option",         required_argument, nullptr, kOptHighsOption },
+    { "options-file",         required_argument, nullptr, kOptOptionsFile },
     { "preset",               required_argument, nullptr, kOptPreset },
     { "no-builtin-root-heur", no_argument,       nullptr, kOptNoBuiltinRootHeur },
     { "check-follower-unboundedness", no_argument, nullptr, kOptCheckFollowerUnboundedness },
@@ -142,7 +160,7 @@ main(int argc, char** argv)
     { nullptr, no_argument, nullptr, 0 }
   };
   // add -s to short opts for test-script compatibility
-  const char* const short_opts_ext = "i:t:r:b:j:VC:P:Q:p:h";
+  const char* const short_opts_ext = "i:t:r:b:j:VC:P:Q:p:o:h";
 
   std::string instance_path = "";
   int         time_limit    = 3600;
@@ -164,11 +182,13 @@ main(int argc, char** argv)
   // effective bool is resolved from this and the thread count below.
   int         parallel_tree_mode = -1;
   int         random_seed = 0;     // HiGHS random_seed for the KKT model (0 = default)
-  // --preset <name>: a knob bundle from app/presets.cpp.  An explicit -C or
-  // an already-set env knob beats the preset's value.
+  // --preset <name>: a bundle of option settings and knobs from
+  // app/presets.cpp.  An explicit setting of the same option, an explicit -C
+  // or an already-set env knob beats the preset's value.
   std::string preset_name;
   bool        cut_mode_given = false;
-  // --highs-option name=value, repeatable; applied to the KKT model last.
+  // -o / --option / --highs-option name=value and --options-file, in command
+  // line order; applied to the KKT model last, after the preset's settings.
   std::vector<std::pair<std::string, std::string>> highs_options;
   bool        verbose = false;
   // Complementarity bound tightening happens entirely inside HiGHS presolve
@@ -222,11 +242,15 @@ main(int argc, char** argv)
       "      --parallel-tree       force parallel tree on (default at -j >= 2)\n"
       "      --serial-tree         force the tree SERIAL even at -j >= 2\n"
       "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
-      "      --highs-option k=v    raw HiGHS option for the KKT model, applied\n"
-      "                            last; repeatable (measurement passthrough)\n"
+      "  -o, --option k=v          solver option for the KKT model: a feature\n"
+      "                            control (bilevel_*, solver_options.md) or any\n"
+      "                            HiGHS option; repeatable, the last setting of\n"
+      "                            a name wins. --highs-option is the same flag\n"
+      "      --options-file <path> option settings, one 'name = value' per line\n"
+      "                            ('#' starts a comment line), read in place\n"
       "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
       "      --preset <name>       named configuration (app/presets.cpp); an\n"
-      "                            explicit -C or env knob overrides it\n"
+      "                            explicit option, -C or env knob overrides it\n"
       "  -P, --padm <mode>         off | first | stationary | improve (default)\n"
       "  -Q, --padm-penalty <x>    0 = scale-aware default\n"
       "      --no-builtin-root-heur  switch the built-in bilevel ROOT\n"
@@ -323,18 +347,62 @@ main(int argc, char** argv)
           if (memory_limit_gb < 0.0) { std::cerr << "--memory-limit must be >= 0\n" << usage_string << std::endl; return kExitError; }
           break;
         case kOptSeed: random_seed = parse_int(optarg, "random seed (--seed)"); break;
+        case 'o':
         case kOptHighsOption:
           {
             const std::string kv(optarg);
             const auto eq = kv.find('=');
             if (eq == std::string::npos || eq == 0 || eq + 1 == kv.size())
               {
-                std::cerr << "Invalid --highs-option '" << kv
+                std::cerr << "Invalid -o / --option '" << kv
                           << "': expected name=value\n" << usage_string
                           << std::endl;
                 return kExitError;
               }
             highs_options.emplace_back(kv.substr(0, eq), kv.substr(eq + 1));
+          }
+          break;
+        case kOptOptionsFile:
+          {
+            // HiGHS options-file format (io/LoadOptions.cpp): one
+            // `name = value` per line; empty lines and lines starting with
+            // '#' are skipped.  The settings take the file's place in the
+            // command line order.
+            std::ifstream in(optarg);
+            if (!in)
+              {
+                std::cerr << "Cannot read the options file '" << optarg
+                          << "'\n";
+                return kExitError;
+              }
+            const std::string blank = "\t\n\v\f\r\"\' ";
+            auto trim = [&blank](const std::string& t) {
+              const auto b = t.find_first_not_of(blank);
+              if (b == std::string::npos) return std::string();
+              return t.substr(b, t.find_last_not_of(blank) - b + 1);
+            };
+            std::string line;
+            int line_no = 0;
+            while (std::getline(in, line))
+              {
+                ++line_no;
+                if (line.empty() || line[0] == '#' ||
+                    line.find_first_not_of(" ") == std::string::npos)
+                  continue;
+                const auto eq = line.find('=');
+                const std::string name =
+                    eq == std::string::npos ? "" : trim(line.substr(0, eq));
+                const std::string value =
+                    eq == std::string::npos ? "" : trim(line.substr(eq + 1));
+                if (name.empty() || value.empty())
+                  {
+                    std::cerr << "Invalid line " << line_no
+                              << " of the options file '" << optarg
+                              << "': expected name = value\n";
+                    return kExitError;
+                  }
+                highs_options.emplace_back(name, value);
+              }
           }
           break;
         case 'b':
@@ -396,6 +464,7 @@ main(int argc, char** argv)
 
   // --preset: export its knobs BEFORE anything below reads the environment.
   std::string preset_banner;
+  std::vector<std::pair<std::string, std::string>> preset_options;
   if (!preset_name.empty())
     {
       const highs::bilevel::app::Preset* preset =
@@ -416,6 +485,19 @@ main(int argc, char** argv)
       std::vector<std::string> overridden = kept;
       if (cut_mode_given && preset->cut_mode[0] != '\0')
         overridden.insert(overridden.begin(), "-C");
+      // The preset's option settings go in front of the command line's; one
+      // the command line also sets is dropped here and named as an
+      // override (the later setting would win anyway).
+      for (const auto& o : preset->options)
+        {
+          bool set_explicitly = false;
+          for (const auto& kv : highs_options)
+            set_explicitly = set_explicitly || kv.first == o.name;
+          if (set_explicitly)
+            overridden.push_back(o.name);
+          else
+            preset_options.emplace_back(o.name, o.value);
+        }
       if (!overridden.empty())
         {
           preset_banner += " (overridden:";
@@ -479,6 +561,8 @@ main(int argc, char** argv)
         .random_seed(random_seed)
         .preset(preset_banner)
         .builtin_root_heuristics(builtin_root_heuristics);
+      for (const auto& kv : preset_options)
+        options.add_preset_option(kv.first, kv.second);
       for (const auto& kv : highs_options)
         options.add_highs_option(kv.first, kv.second);
 

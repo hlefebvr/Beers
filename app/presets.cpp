@@ -2,9 +2,10 @@
 /// @file
 /// @brief  The preset tables for `highs-bilevel --preset <name>` (presets.h).
 ///
-///         Format: one {"KNOB", "value"} entry per line.  Knob semantics are
-///         documented in highs/bilevel/docs/solver_options.md, which must
-///         list every name used here (ctest hbs_presets_documented).
+///         Format: one {"NAME", "value"} entry per line, environment knobs
+///         first, then solver options.  Their semantics are documented in
+///         highs/bilevel/docs/solver_options.md, which must list every name
+///         used here (ctest hbs_presets_documented).
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -41,9 +42,8 @@ namespace highs::bilevel::app
           {"HIGHS_COMPL_PROBE",        "0"},
           {"HIGHS_COMPL_PROP",         "0"},
           {"HIGHS_COMPL_REDCOST",      "0"},
-          // Lambda machinery in the tree.
+          // Lambda machinery in the tree (lambda probing: option below).
           {"HBS_LAMBDA_CLEANUP",       "0"},
-          {"HBS_LAMBDA_PROBE",         "0"},
           // Strong duality: corner rows only (no EF row, no exact SD row).
           {"HBS_SD_EXACT",             "0"},
           {"HBS_SD_AGGREGATE_EF",      "0"},
@@ -51,6 +51,9 @@ namespace highs::bilevel::app
           {"HBS_STRATEGY_CUTS",        "0"},
           // Restarts.
           {"HBS_PAIR_RESTART",         "0"},
+        },
+        {
+          {"bilevel_lambda_probing",          "off"},
         },
       },
     };

@@ -1,0 +1,93 @@
+// -----------------------------------------------------------------------------
+/// @file
+/// @brief  The solver's feature controls: one on/off option (or bit mask)
+///         per feature, registered as ordinary HiGHS options.
+///
+///         FeatureControlFields is a base of HighsOptionsStruct, so every
+///         HighsOptions copy (sub-MIPs, saved options) carries the fields,
+///         and a read site uses the stock form `options_mip_->bilevel_x`.
+///         The table in feature_controls.cpp lists every control once: its
+///         option record, the banner rows, the retired-environment check and
+///         the documentation check (ctest hbs_unit_feature_controls_docs)
+///         are all derived from it.  The default of a control is the member
+///         initializer below and nothing else.
+///
+///         Adding a control: one field here, one row in the table, one row
+///         in the feature-control table of
+///         highs/bilevel/docs/solver_options.md.
+///
+/// @author  Thomas Kleinert
+// -----------------------------------------------------------------------------
+
+#ifndef HIGHS_BILEVEL_CORE_FEATURE_CONTROLS_H
+#define HIGHS_BILEVEL_CORE_FEATURE_CONTROLS_H 1
+
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "util/HighsInt.h"
+
+class OptionRecord;
+
+namespace highs::bilevel::core
+{
+  /// One field per control, named as its option.  Defaults are the member
+  /// initializers.
+  struct FeatureControlFields
+  {
+    bool bilevel_lambda_probing = true;
+  };
+
+  enum class FeatureControlType
+  {
+    kBool,
+    kMask  //< HighsInt bit mask, 0 = off
+  };
+
+  struct FeatureControl
+  {
+    const char* name;
+    FeatureControlType type;
+    bool FeatureControlFields::*bool_field;
+    HighsInt FeatureControlFields::*mask_field;
+    HighsInt mask_max;        //< kMask only: the largest valid value
+    const char* description;  //< option record text
+    /// The environment variable(s) or flag(s) this control replaces,
+    /// space-separated.  An environment name listed here is retired: setting
+    /// it is an error that names this control (retired_environment_error).
+    const char* replaces;
+  };
+
+  /// Every control, in the order the options list them.
+  const std::vector<FeatureControl>& feature_controls();
+
+  /// The control called `name`, or nullptr.
+  const FeatureControl* find_feature_control(const std::string& name);
+
+  /// Pushes one option record per control onto `records`, bound to the
+  /// fields of `fields` (HighsOptions::initRecords).
+  void register_feature_control_records(std::vector<OptionRecord*>& records,
+                                        FeatureControlFields& fields);
+
+  /// The value of `control` in `fields`, as an option string ("on", "off",
+  /// or the mask in decimal).
+  std::string feature_control_value(const FeatureControlFields& fields,
+                                    const FeatureControl& control);
+
+  /// The default value of `control`, in the same form.
+  std::string feature_control_default(const FeatureControl& control);
+
+  /// True iff every control has the same value in `a` and `b`.
+  bool feature_controls_equal(const FeatureControlFields& a,
+                              const FeatureControlFields& b);
+
+  /// Environment variables that the solver no longer reads.  Empty when none
+  /// is set; otherwise one line per variable that is set, naming its
+  /// replacement option, or saying that it was removed and its value fixed.
+  /// The run must stop: an old script that sets one would otherwise measure
+  /// the defaults without noticing.
+  std::string retired_environment_error();
+} // namespace highs::bilevel::core
+
+#endif // HIGHS_BILEVEL_CORE_FEATURE_CONTROLS_H

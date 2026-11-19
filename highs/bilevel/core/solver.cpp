@@ -10,6 +10,7 @@
 
 #include <bilevel/core/solver.h>
 
+#include <bilevel/core/feature_controls.h>
 #include <bilevel/data/log_layout.hpp>
 #include "lp_iface/HighsLpBackend.h"
 #include "mip/HighsLpRelaxation.h"
@@ -23,6 +24,11 @@ void
 HiGHSBilevelSolver::solve(const Options& options)
       {
         time_start_ = std::chrono::steady_clock::now();
+        // The app checks this before parsing its arguments; a library caller
+        // reaches it here.
+        const std::string retired = retired_environment_error();
+        if (!retired.empty())
+          throw std::invalid_argument(retired);
         if (det_effort() && (!(det_ticks_per_sec() > 0) ||
                              !std::isfinite(det_ticks_per_sec())))
           throw std::invalid_argument("HBS_TICKS_PER_SEC must be finite and positive");
@@ -463,7 +469,8 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
           std::cout << lg::log_row(
             "Random seed", std::to_string((long long)options.random_seed()));
         for (const auto& kv : options.highs_options())
-          std::cout << lg::log_row("HiGHS option", kv.first + "=" + kv.second);
+          if (!find_feature_control(kv.first))
+            std::cout << lg::log_row("HiGHS option", kv.first + "=" + kv.second);
         {
           char mbuf[96];
           if (options.memory_limit_gb() > 0.0)
@@ -519,6 +526,37 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
                   ? std::string("root only")
                   : ("nodes every " + std::to_string(options.padm_node_freq())));
           }
+
+        // Features: every feature control whose value differs from its
+        // default, resolved from the option list the way configure() will
+        // apply it, and whether the preset or the command line set it.  A
+        // setting HiGHS rejects is reported (and stops the run) when the
+        // reformulation applies the list.
+        {
+          Highs probe;
+          probe.setOptionValue("output_flag", false);
+          const auto& list = options.highs_options();
+          for (const auto& kv : list)
+            probe.setOptionValue(kv.first, kv.second);
+          std::vector<std::string> rows;
+          for (const FeatureControl& c : feature_controls())
+            {
+              const std::string value =
+                  feature_control_value(probe.getOptions(), c);
+              if (value == feature_control_default(c)) continue;
+              bool from_preset = false;
+              for (std::size_t i = 0; i < list.size(); ++i)
+                if (list[i].first == c.name)
+                  from_preset = options.highs_option_from_preset(i);
+              rows.push_back(std::string(c.name) + "=" + value +
+                             (from_preset ? " (preset)" : " (explicit)"));
+            }
+          if (rows.empty())
+            std::cout << lg::log_row("Features", "all defaults");
+          for (std::size_t i = 0; i < rows.size(); ++i)
+            std::cout << (i == 0 ? lg::log_row("Features", rows[i])
+                                 : lg::log_row_cont(rows[i]));
+        }
 
         // Overrides: HBS_*/HIGHS_*/PADM_* knobs set for this run (HBS_VERBOSE
         // excluded -- it is the -V flag, not a tuning knob).

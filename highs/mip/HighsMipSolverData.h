@@ -479,7 +479,7 @@ struct HighsMipSolverData {
   // (re)presolve; each HighsSearch owns its persistent cleanup LP (see
   // HighsLambdaCleanupWorker), keyed to this structure's generation.
   HighsLambdaCleanup lambda_cleanup_;
-  // lambda-side node probing (HBS_LAMBDA_PROBE): the pair dual-column map,
+  // lambda-side node probing (bilevel_lambda_probing): the pair dual-column map,
   // rebuilt by runSetup after every (re)presolve.
   HighsLambdaProbe lambda_probe_;
   // HBS_ROOT_OVERLAY (default on, root primal stack): the lambda overlay of

@@ -196,6 +196,26 @@ if(BUILD_BILEVEL)
     PASS_REGULAR_EXPRESSION "Status +Optimal"
     FAIL_REGULAR_EXPRESSION "HBS_NODE_STACK_CHECK:")
 
+  # The feature controls (bilevel/core/feature_controls.h): option records
+  # bound to their own object's fields, the retired-environment errors, the
+  # documentation table checked against the registry, and the command line
+  # (sources in the banner, preset order, options files, usage errors).
+  add_executable(hbs-test-feature-controls TestFeatureControls.cpp)
+  target_link_libraries(hbs-test-feature-controls PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-feature-controls PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_feature_controls_options
+           COMMAND hbs-test-feature-controls options)
+  add_test(NAME hbs_unit_feature_controls_retired
+           COMMAND hbs-test-feature-controls retired)
+  add_test(NAME hbs_unit_feature_controls_docs
+           COMMAND hbs-test-feature-controls docs
+                   "${PROJECT_SOURCE_DIR}/highs/bilevel/docs/solver_options.md")
+  add_test(NAME hbs_feature_controls_cli
+           COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_feature_controls.py"
+                   "$<TARGET_FILE:highs-bilevel-bin>"
+                   "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2"
+                   "${CMAKE_CURRENT_BINARY_DIR}/feature_controls")
+
   # Every knob a preset sets has a row in solver_options.md, so a renamed or
   # deleted knob fails here instead of silently measuring the defaults.
   add_test(

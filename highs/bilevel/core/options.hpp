@@ -9,6 +9,7 @@
 #define HIGHS_BILEVEL_OPTIONS_CCT 1
 
 #include <chrono>
+#include <cstddef>
 #include <string>
 #include <iostream>
 #include <iomanip>
@@ -86,8 +87,18 @@ namespace highs::bilevel
       /// (HiGHSBilevelSolver::add_heuristic) are unaffected.  CLI:
       /// --no-builtin-root-heur.
       Options& builtin_root_heuristics(bool v)    { builtin_root_heuristics_ = v;     return *this; }
+      /// One `name=value` HiGHS option setting (a feature control such as
+      /// bilevel_lambda_probing, or any stock option), appended to the
+      /// ordered list: a later setting of the same name wins.
       Options& add_highs_option(const std::string& name, const std::string& value)
-      { highs_options_.emplace_back(name, value);                             return *this; }
+      { highs_options_.emplace_back(name, value);
+        highs_option_from_preset_.push_back(0);                               return *this; }
+      /// The same, for a setting that comes from the --preset (the banner
+      /// names its source).  The app places these in front of the explicit
+      /// settings.
+      Options& add_preset_option(const std::string& name, const std::string& value)
+      { highs_options_.emplace_back(name, value);
+        highs_option_from_preset_.push_back(1);                               return *this; }
 
       // getters
       bool check_follower_unboundedness() const { return check_follower_unboundedness_; }
@@ -113,6 +124,9 @@ namespace highs::bilevel
       bool  builtin_root_heuristics()      const { return builtin_root_heuristics_; }
       const std::vector<std::pair<std::string, std::string>>& highs_options() const
       { return highs_options_; }
+      /// Whether entry `i` of highs_options() came from the preset.
+      bool highs_option_from_preset(std::size_t i) const
+      { return highs_option_from_preset_[i] != 0; }
 
       // (The run configuration is now printed by the solver's grouped
       // print_config_banner(); the old flat print_options() dump is gone.)
@@ -158,20 +172,23 @@ namespace highs::bilevel
       /// optimal face the node LP lands on; that is the whole seed-to-seed
       /// tree variance on pair models (docs: pair-branching noise floor).
       int   random_seed_;
-      /// Name of the --preset the run was started with ("" = none).  The
-      /// preset's knobs reach the solver through the environment; this is
-      /// carried only so the banner can name it.
+      /// Name of the --preset the run was started with ("" = none), with
+      /// the names it overrode.  The preset's option settings are entries
+      /// of highs_options_ and its remaining knobs reach the solver through
+      /// the environment; this is carried only so the banner can name it.
       std::string preset_;
       /// See builtin_root_heuristics(bool).
       bool  builtin_root_heuristics_;
       Real  memory_limit_gb_;     //< GB cap on open-node storage estimate (0 = none)
-      /// Raw HiGHS options for the main KKT model (--highs-option name=value,
-      /// repeatable), applied LAST in configure() so they override every
-      /// driver-set value.  A measurement/experiment passthrough, not a
-      /// tuning surface: it replaces the culled HBS_HIGHS_OPTS env hook with
-      /// a documented CLI route (e.g. mip_search_simulate_concurrency=true
-      /// runs the parallel round structure serially).
+      /// HiGHS options for the main KKT model, in order (-o / --option /
+      /// --highs-option name=value, --options-file, the preset's settings in
+      /// front), applied LAST in configure() so they override every
+      /// driver-set value.  The feature controls (feature_controls.h) are
+      /// set here; any other option is a measurement passthrough, not a
+      /// tuning surface (e.g. mip_search_simulate_concurrency=true runs the
+      /// parallel round structure serially).
       std::vector<std::pair<std::string, std::string>> highs_options_;
+      std::vector<char> highs_option_from_preset_;  //< parallel to highs_options_
     };
 
   } // namespace core

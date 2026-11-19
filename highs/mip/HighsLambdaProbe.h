@@ -17,8 +17,8 @@
 class HighsDomain;
 struct HighsMipSolverData;
 
-// HBS_LAMBDA_PROBE -- lambda-side node probing with pins.  DEFAULT ON
-// (HBS_LAMBDA_PROBE=0 disables it).  Bilevel models only: it runs where the
+// Lambda-side node probing with pins.  DEFAULT ON (the option
+// bilevel_lambda_probing=off disables it).  Bilevel models only: it runs where the
 // model has complementarity pairs, in tree-node evaluations of the main
 // search; plain MIPs, sub-MIPs and heuristic searches never reach it.
 //
@@ -59,10 +59,6 @@ struct HighsMipSolverData;
 // The pins of a pass are applied after its last probe.  A re-evaluation pass
 // after a pin round does not observe the parent's branching inferences again
 // (HighsSearch::evaluateNode), so the pseudocosts see each node once.
-
-// False iff HBS_LAMBDA_PROBE is set to an off value (cached; one value per
-// process).
-bool lambdaProbeEnabled();
 
 // Shared structure (mipdata), rebuilt by runSetup after every (re)presolve.
 struct HighsLambdaProbe {
