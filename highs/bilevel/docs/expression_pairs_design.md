@@ -304,7 +304,7 @@ propagation loop at `:2716`/`:2723`) is the node-level analogue of
   contracts that must carry over verbatim to any new rule: the scale-aware
   certificate margin (10× row inf-norm × feastol, reusing precomputed
   `maxAbsRowCoef`, `:3106-3136`) and the dynamism refusal
-  (`HIGHS_COMPL_PROP_DYN`, default 1e8, `:3120-3134`). Mask 7 (all three
+  (dynamism above 1e8, `:3120-3134`). Mask 7 (all three
   rules) measurably churns and is not recommended (`:2931-2937`,
   `docs/propagation_hardening.md`).
 

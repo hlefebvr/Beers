@@ -204,7 +204,7 @@ complementarity facets are not sparser.**
 Two findings, both from reading the code:
 
 1. **The complementarity-substituted overestimator IS the C1/C2 family**, on
-   by default (`HBS_R_COMPL_OES=1`).  `HighsSdLink` states it: from row `i`
+   always (the template carries the compl forms).  `HighsSdLink` states it: from row `i`
    and `lambda_i s_i = 0` at every bilevel-feasible point,
    `z_i = lambda_i(C_i x) = b_i lambda_i - lambda_i(D_i y)` *there*, and
    overestimating `z_i` means UNDER-estimating `lambda_i(D_i y)`, giving two

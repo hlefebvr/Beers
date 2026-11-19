@@ -88,8 +88,11 @@ jobs:
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
+      # A bare --parallel is make -j without a limit.  With most of the tree
+      # missing from the cache that starts every compiler at once, and a
+      # runner has lost its connection in this step that way.
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build build --parallel "$(nproc)"
 
       # The Catch suite runs on its own, under a step limit.  Its ctest entry
       # unit_tests_all carries TIMEOUT 10000, which --timeout does not

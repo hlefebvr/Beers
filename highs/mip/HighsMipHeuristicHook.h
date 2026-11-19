@@ -45,8 +45,7 @@ enum class HighsMipHeuristicCallPoint {
   // The plain root LP optimum (firstlpsol), BEFORE any root cut
   // separation -- the timing at which the native ziRound / randomized
   // rounding / shifting run.  Seed: firstlpsol, plus the alternate
-  // SD-free root point in mip_solution_alt when one exists
-  // (HBS_SD_DUAL_SEED).
+  // SD-free root point in mip_solution_alt when one exists.
   kFirstRootLp = 0,
   // After a root separation round's LP re-solve, on the current
   // (cut-moved) LP point.  Fired ONLY while no incumbent exists -- the

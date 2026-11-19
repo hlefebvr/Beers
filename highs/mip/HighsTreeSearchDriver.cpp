@@ -125,8 +125,8 @@ HighsTreeSearchDriver::HighsTreeSearchDriver(HighsMipSolver& mipsolver,
       solution_objective_(mipsolver.solution_objective_),
       submip(mipsolver.submip),
       master_worker(master_worker_) {
-  // Worker count (incl. the complementarity nthreads+1 cap and the
-  // HBS_TREE_WORKERS override) is decided in mip_.getMaxNumWorkers().
+  // Worker count (incl. the complementarity nthreads+1 cap) is decided in
+  // mip_.getMaxNumWorkers().
   max_num_workers = mip_.getMaxNumWorkers();
   num_workers = 1;
   // Asynchronous tree search for pair models (the second half of run()).
@@ -137,8 +137,7 @@ HighsTreeSearchDriver::HighsTreeSearchDriver(HighsMipSolver& mipsolver,
   async_tree =
       !submip && max_num_workers > 1 &&
       !options_mip_->mip_search_simulate_concurrency &&
-      (!model_->bilevel_.pairs.empty() || !model_->bilevel_.row_pairs.empty()) &&
-      highs::bilevel::util::hbs_env_on("HBS_TREE_ASYNC", true);
+      (!model_->bilevel_.pairs.empty() || !model_->bilevel_.row_pairs.empty());
   mipdata_->async_limits_live_ = async_tree;
   async_started = false;
   // Per-worker busy-time accounting (idleness diagnostic). resize preserves any
@@ -792,14 +791,10 @@ void HighsTreeSearchDriver::syncSepaStats(HighsMipWorker& worker) {
     worker.resetSepaStats();
 }
 bool HighsTreeSearchDriver::parallelArmed() {
-  static const double par_start_secs = [] {
-    const char* p = std::getenv("HBS_PARALLEL_START_SECS");
-    return p ? std::atof(p) : 2.0;
-  }();
-  static const int64_t par_start_nodes = [] {
-    const char* p = std::getenv("HBS_PARALLEL_START_NODES");
-    return p ? std::atoll(p) : (int64_t)5000;
-  }();
+  // Ramp-up thresholds of the barrier loop on pair models (the deferral
+  // below): whichever is reached first arms the parallel ramp.
+  constexpr double kParallelStartSecs = 2.0;
+  constexpr int64_t kParallelStartNodes = 5000;
     if (parallel_armed) return true;
     if (max_num_workers <= 1 || submip) return false;
     if (async_tree) {
@@ -821,9 +816,10 @@ bool HighsTreeSearchDriver::parallelArmed() {
     const bool time_armed =
         highs::bilevel::core::det_effort()
             ? mipdata_->getLp().effort() >=
-                  par_start_secs * highs::bilevel::core::det_ticks_per_sec()
-            : timer_.read() >= par_start_secs;
-    if (mipdata_->num_nodes >= par_start_nodes || time_armed)
+                  kParallelStartSecs *
+                      highs::bilevel::core::det_ticks_per_sec()
+            : timer_.read() >= kParallelStartSecs;
+    if (mipdata_->num_nodes >= kParallelStartNodes || time_armed)
       parallel_armed = true;
     return parallel_armed;
 }
@@ -840,8 +836,7 @@ bool HighsTreeSearchDriver::run() {
                                               RestartVote::kNoCheck);
   bool root_node = true;  // Don't separate the root node again
   // Deferred parallelization: stay serial (one worker, full plunges) until
-  // either threshold arms the ramp. Tunable/disable via
-  // HBS_PARALLEL_START_SECS, HBS_PARALLEL_START_NODES (0,0 = ramp immediately).
+  // either threshold of parallelArmed() arms the ramp.
   // (rationale: docs/parallel_tree_search.md)
   // Deferral is a PAIR-model tuning (short bilevel instances lose on worker
   // setup); plain MIPs keep the upstream behaviour of ramping immediately.
@@ -853,8 +848,8 @@ bool HighsTreeSearchDriver::run() {
                                !model_->bilevel_.row_pairs.empty());
   parallel_armed = false;
   // Frontier gate for the asynchronous loop: ramp only once the serial
-  // search has opened at least async_min_open nodes (default 8 per thread,
-  // HBS_TREE_ASYNC_MIN_OPEN).  Until then the loop below IS the -j 1 search
+  // search has opened at least async_min_open nodes (8 per thread).  Until
+  // then the loop below IS the -j 1 search
   // (one worker, full plunges).  Measured 2026-09-22 without the gate: trees
   // the serial search closes in 100-400 nodes by finding one incumbent early
   // (xuLarge1000-1, air04-0.1) grew 1.6-2.7x under four workers diving in
@@ -864,12 +859,11 @@ bool HighsTreeSearchDriver::run() {
   // 64 arms air04 later and cost it on one seed (1233 nodes, 17.9 s).  Wide
   // trees are untouched by any of these: kp500 (peak 81 open) arms at node
   // 223 of 9800 and enigma at node 307 of 35k at either 16 or 64.
+  constexpr HighsInt kAsyncMinOpenPerThread = 8;
   async_min_open = std::max(
       HighsInt{2},
-      (HighsInt)highs::bilevel::util::hbs_env_int(
-          "HBS_TREE_ASYNC_MIN_OPEN",
-          8 * (int)std::min(max_num_workers,
-                            (HighsInt)highs::parallel::num_threads())));
+      kAsyncMinOpenPerThread *
+          std::min(max_num_workers, (HighsInt)highs::parallel::num_threads()));
   async_armed_at_node = -1;
 
   // Serial until armed (nodeLim = inf); the parallel ramp (nodeLim 1->inf) begins
@@ -910,19 +904,9 @@ bool HighsTreeSearchDriver::run() {
     // Process nodes (separation / heuristics / dives). Plunge length = barrier
     // interval: short plunges (15) only when the cut-usefulness detector
     // confirms cuts help (cutuse_phase_ == 1) and we are in parallel; serial
-    // keeps 100.
-    // HBS_PLUNGE forces a value; 0/off means "no override" (adaptive), the
-    // same as unset -- it used to mean a forced plunge length of 1, i.e. an
-    // aggressive best-first search, exactly what "off" does not say
-    // (review backlog 3.13). (rationale: docs/parallel_tree_search.md)
-    static const HighsInt env_plunge_val = (HighsInt)std::max(
-        0, highs::bilevel::util::hbs_env_int("HBS_PLUNGE", 0));
-    static const bool env_plunge_set = env_plunge_val > 0;
-    static const HighsInt env_plunge = env_plunge_val;
+    // keeps 100. (rationale: docs/parallel_tree_search.md)
     HighsInt plunge_limit;
-    if (env_plunge_set)
-      plunge_limit = env_plunge;
-    else if ((async_tree ? search_indices.size() > 1 : max_num_workers > 1) &&
+    if ((async_tree ? search_indices.size() > 1 : max_num_workers > 1) &&
              mipdata_->cutuse_phase_.load(std::memory_order_relaxed) == 1)
       // The async tree's serial pre-phase (one worker, before the frontier
       // gate arms) must stay the -j 1 search, full plunges included; the
@@ -1040,7 +1024,8 @@ bool HighsTreeSearchDriver::run() {
 
     // Pure-pair incumbent restart: serial tree only (certified at -j 1).  The
     // async tree's single-worker pre-phase and the multi-worker barrier loop
-    // (HBS_TREE_ASYNC=0) run this same loop and are excluded explicitly.
+    // (mip_search_simulate_concurrency) run this same loop and are excluded
+    // explicitly.
     if (!async_tree && max_num_workers == 1 &&
         mipdata_->pairIncumbentRestartDue(pair_restart_ref_ub,
                                           pair_restart_ref_lb)) {
@@ -1089,8 +1074,9 @@ bool HighsTreeSearchDriver::run() {
   }
 
   // =========================================================================
-  // Asynchronous tree search (pair models, --parallel-tree; HBS_TREE_ASYNC=0
-  // keeps the barrier loop above).  Rationale and measurements:
+  // Asynchronous tree search (pair models, --parallel-tree;
+  // mip_search_simulate_concurrency keeps the barrier loop above).
+  // Rationale and measurements:
   // docs/parallel_tree_search.md.
   //
   // Why not the barrier loop: on 4 cores it reaches 1.2-1.65x of the serial
@@ -1186,17 +1172,10 @@ bool HighsTreeSearchDriver::run() {
         options_mip_->mip_best_bound_node_interval > 0
             ? options_mip_->mip_best_bound_node_interval
             : 10;
-    // HBS_PLUNGE means what it means in the barrier loop: a positive value
-    // forces the plunge length, and 0 / off / unset (hbs_env_int maps the
-    // off-words to 0) are "no override" -- here the async default of 100,
-    // not a forced 1-node best-first search (review backlog 3.13).
-    const HighsInt async_plunge_env = (HighsInt)std::max(
-        0, highs::bilevel::util::hbs_env_int("HBS_PLUNGE", 0));
-    const HighsInt async_plunge =
-        async_plunge_env > 0 ? async_plunge_env : HighsInt{100};
-    const double heartbeat_secs =
-        std::max(0.5, highs::bilevel::util::hbs_env_double(
-                          "HBS_TREE_ASYNC_HEARTBEAT", 5.0));
+    // Plunge length of an asynchronous worker's dive.
+    constexpr HighsInt async_plunge = 100;
+    // Interval of the unconditional pause.
+    constexpr double heartbeat_secs = 5.0;
     double last_pause_time = timer_.read();
 
     auto setHeuristicWorkers = [&]() {

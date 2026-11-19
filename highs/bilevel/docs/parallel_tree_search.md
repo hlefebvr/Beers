@@ -3,11 +3,12 @@
 Design rationale, experiment results, and decision records migrated from
 source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
-## The asynchronous loop (2026-09-22, `HBS_TREE_ASYNC`, pair models)
+## The asynchronous loop (2026-09-22, pair models)
 
 Engaged by `--parallel-tree -j N` on any model with complementarity pairs;
-plain MIPs keep upstream's barrier loop, and `HBS_TREE_ASYNC=0` forces it
-for pair models too.  Code: `HighsTreeSearchDriver::run` (`highs/mip/HighsTreeSearchDriver.cpp`;
+plain MIPs keep upstream's barrier loop, and
+`--highs-option mip_search_simulate_concurrency=true` selects it for pair
+models too.  Code: `HighsTreeSearchDriver::run` (`highs/mip/HighsTreeSearchDriver.cpp`;
 since 2026-09-22 the whole tree search -- workers, per-node steps, sync
 primitives, restart vote, barrier loop and async loop -- lives there and
 `HighsMipSolver::run` only constructs the driver), plus `async_upper_limit_` / `publishAsyncLimits` in
@@ -20,7 +21,7 @@ primitives, restart vote, barrier loop and async loop -- lives there and
 |---|---|---|
 | every node, lock-free | the incumbent OBJECTIVE (upper limit, optimality limit) | the accepting worker CAS-mins two atomics the moment its `addIncumbent` accepts a point that `complementarityFeasible` (the serial acceptance's test) also passes; every worker's `getUpperLimit()` returns the min of its own copy and the atomic. At every sync the atomics and all worker copies are re-based from mipdata's accepted limits (`rebaseWorkerLimits`), which also covers the restart offset re-basing |
 | on demand | open nodes | each worker has a LIVE queue (`worker.nodequeue`, written by `HighsSearch` during a plunge, owner-only) and a PUBLIC queue it drains into at every plunge end; refill from the own public queue by estimate, every `mip_best_bound_node_interval` refills the node with the smallest lower bound over ALL public queues, idle workers steal the best-bound node of the fullest public queue.  ONE mutex for all public-queue traffic and the idle count -- a few operations per 100-node plunge |
-| at a pause (rare) | the solutions themselves (serial `addIncumbent`: broadcast, root reduced-cost tightenings), cut pools, pseudocosts, worker global-domain copies (`syncGlobalDomain` up, `resetGlobalDomain` down), bounding of every public queue against the new cutoff, display, limits, the bilevel node-heuristic hook | triggered by a buffered solution or a heartbeat (`HBS_TREE_ASYNC_HEARTBEAT`, 5 s); workers park at their next plunge end, the main thread (worker 0) does the serial work with the parallel lock off, then releases them |
+| at a pause (rare) | the solutions themselves (serial `addIncumbent`: broadcast, root reduced-cost tightenings), cut pools, pseudocosts, worker global-domain copies (`syncGlobalDomain` up, `resetGlobalDomain` down), bounding of every public queue against the new cutoff, display, limits, the bilevel node-heuristic hook | triggered by a buffered solution or a 5 s heartbeat; workers park at their next plunge end, the main thread (worker 0) does the serial work with the parallel lock off, then releases them |
 | never | conflict clauses (analysis is disabled on pair models, the pool is empty), λ-cleanup state, node estimates, reliability counters, subroot solution, dual proofs under row-active pins (subtree-valid), any private tightening of a worker's global-domain copy | -- |
 
 **Soundness invariant.** Every fact in a worker's global-domain copy is
@@ -32,7 +33,7 @@ by a region containing no improving solution -- wasted work at worst, never
 a lost optimum.  Pauses re-equalise the copies.
 
 **Frontier gate.** The workers spawn only once the serial search has
-opened `HBS_TREE_ASYNC_MIN_OPEN` nodes (default 8 per thread); until then the
+opened 8 nodes per thread; until then the
 run IS the `-j 1` run.  Without it, trees the serial search closes in
 100-400 nodes by finding one incumbent early grew 1.6-2.7x under four
 workers diving elsewhere (xuLarge1000-1: 4.6 s -> 6.1 s).  With it xu1000

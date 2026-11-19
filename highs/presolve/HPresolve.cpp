@@ -268,13 +268,7 @@ HighsInt complFbbtRounds() {
 // K tighten passes, one final activity pass).  Above the budget the pass is
 // skipped and the pair rules fall back to the one-level certificates, so
 // huge models never pay for it.
-double complFbbtBudget() {
-  static double v = [] {
-    const char* p = std::getenv("HIGHS_COMPL_FBBT_BUDGET");
-    return p ? std::atof(p) : 1e8;
-  }();
-  return v;
-}
+constexpr double kComplFbbtBudget = 1e8;
 
 // Commit hygiene for the finite member upper bounds the scratch pass hands
 // over as HARD bounds (complementarityBoundTighten) -- the policy of the
@@ -3486,14 +3480,9 @@ void HPresolve::reinsertEquation(HighsInt row) {
     // Outside a reader, only remember that this row's key is stale: the same
     // dense row is re-keyed thousands of times while a column batch is being
     // removed, and only the last state is ever observed.  See the comment on
-    // pendingEqReinsert in HPresolve.h.
-    // HBS_EQ_DEFER=0 restores the eager re-key (an exact A/B switch for the
-    // batching; it must never change the presolved model).
-    static const bool deferEnabled = [] {
-      const char* p = std::getenv("HBS_EQ_DEFER");
-      return !(p && std::atoi(p) == 0);
-    }();
-    if (deferEnabled && eqDeferActive) {
+    // pendingEqReinsert in HPresolve.h.  The batching must never change the
+    // presolved model.
+    if (eqDeferActive) {
       // Last write wins, exactly as the eager path's last erase+insert would.
       pendingEqKey[row] = rowsize[row];
       if (!eqReinsertPending[row]) {
@@ -6852,7 +6841,7 @@ void HPresolve::complScratchFbbt(ComplScratchBounds& scratch) {
     // pass (K + 1 of them) and once per tighten round (K), so huge models
     // skip it and keep the cheap one-level certificates.
     const double estWork = (2.0 * fbbtRounds + 1.0) * (double)numNonzeros();
-    if (estWork > complFbbtBudget()) {
+    if (estWork > kComplFbbtBudget) {
       ++complTiming.fbbtSkipped;
     } else {
       const double fbbtStart = complTiming.enabled ? complTiming.now() : 0.0;
@@ -7262,7 +7251,7 @@ HPresolve::Result HPresolve::complFreeDualUbPass(
       rows.push_back(row);
       scopedNnz += rowsize[row];
     }
-  if ((2.0 * rounds + 1.0) * scopedNnz > complFbbtBudget()) {
+  if ((2.0 * rounds + 1.0) * scopedNnz > kComplFbbtBudget) {
     ++complTiming.freeDualBudgetSkips;
     complTiming.freeDualPassT += complTiming.now() - t0;
     return Result::kOk;
@@ -8511,23 +8500,13 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   // this way can be catastrophic for the search; declining a valid tightening
   // is always sound, so the guard is safe by construction.
   //
-  // HBS_COMPL_PROBE_PAIRSAFE: 3 (default, mechanism-based -- see below);
-  // 2 decline only on RESTART presolve rounds; 1 decline always; 0 off.
-  // (OR30/weish10 measurements + mode history: docs/presolve_paper_analysis.md)
-  const int pairSafeMode = [] {
-    const char* e = std::getenv("HBS_COMPL_PROBE_PAIRSAFE");
-    return e ? std::atoi(e) : 3;
-  }();
-  const bool pairSafe =
-      pairSafeMode == 1 ||
-      (pairSafeMode == 2 && mipsolver && mipsolver->mipdata_ &&
-       mipsolver->mipdata_->numRestarts > 0);
-  // Mode 3 (mechanism-based, round-independent): decline a zero pin on a
-  // member whose CURRENT upper bound is already FINITE -- what hurts is not
-  // the pin's strength but that ub=0 KILLS the pair (never branched on, never
-  // yields a complementarity cut again).  A member still carrying +inf is
-  // exempt: pinning it is a genuine strengthening.
-  const bool pairSafeFinite = pairSafeMode == 3;
+  // The guard is mechanism-based and round-independent: decline a zero pin
+  // on a member whose CURRENT upper bound is already FINITE -- what hurts is
+  // not the pin's strength but that ub=0 KILLS the pair (never branched on,
+  // never yields a complementarity cut again).  A member still carrying +inf
+  // is exempt: pinning it is a genuine strengthening.  Declining always
+  // costs weish10 2.4x the nodes (OR30/weish10 measurements and the history
+  // of the rejected modes: docs/presolve_paper_analysis.md).
   HighsInt numPairSafeSkips = 0;
   // Resolving-pin levels per member column, for the pair-safe guard below:
   // committing col_upper down to ubPinLevel[c] (dual members and lower-side
@@ -9019,7 +8998,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
         // members with bound_val 0, the reference bound in general (see the
         // note at the top of this function).
         auto pin = ubPinLevel.find(c);
-        if ((pairSafe || (pairSafeFinite && oldUb != kHighsInf)) &&
+        if (oldUb != kHighsInf &&
             pin != ubPinLevel.end() && newUb <= pin->second + eps &&
             model->col_lower_[c] >= pin->second - eps) {
           ++numPairSafeSkips;
@@ -9035,7 +9014,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
         // lower bound onto its reference bound resolves that pair the same
         // way (unreachable before bound-aware pairs existed).
         auto pin = lbPinLevel.find(c);
-        if ((pairSafe || (pairSafeFinite && oldLb != -kHighsInf)) &&
+        if (oldLb != -kHighsInf &&
             pin != lbPinLevel.end() && newLb >= pin->second - eps &&
             model->col_upper_[c] <= pin->second + eps) {
           ++numPairSafeSkips;
@@ -9054,8 +9033,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   // is always sound -- it only forgoes optional tightenings -- and productive
   // instances reset the streak on every commit, so they are never truncated.
   // (rationale + measurements: docs/misc.md)
-  const char* mf = std::getenv("HBS_COMPL_PROBE_MAXFRUITLESS");
-  const int64_t kMaxFruitlessPairs = mf ? std::atoll(mf) : 2000;
+  constexpr int64_t kMaxFruitlessPairs = 2000;
 
   // Shared two-sided probe skeleton of the column-pair and row-pair loops
   // below.  Side A (dual = 0) and the side-B-infeasible commit are identical

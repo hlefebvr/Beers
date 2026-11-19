@@ -809,7 +809,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // Neither can change the delivered projection, so both are skipped.
   // 103 of the 243 curated derivations land here.
   //
-  // SIZE GUARD (HBS_SD_ONEFACET_MIN_NNZ, presolved nonzeros).  The row
+  // SIZE GUARD (kOneFacetMinNnz presolved nonzeros).  The row
   // CONTENT is redundant on every one-facet instance, but on the 55 where
   // the aux LP does return a row we deliver that positive multiple as a
   // SECOND model row, and a duplicated halfspace is not behaviourally
@@ -827,10 +827,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       d.corners.size() == 1;
   const HighsInt presolved_nnz =
       (HighsInt)mipdata.presolvedModel.a_matrix_.value_.size();
+  constexpr HighsInt kOneFacetMinNnz = 10000;
   const bool closed_form_projection =
-      one_facet_per_link &&
-      presolved_nnz >= (HighsInt)envFrac("HBS_SD_ONEFACET_MIN_NNZ", 10000.0) &&
-      envFrac("HBS_SD_ONEFACET_SHORTCUT", 1.0) != 0.0;
+      one_facet_per_link && presolved_nnz >= kOneFacetMinNnz;
   if (one_facet_per_link && sdVerbose())
     highsLogUser(
         log_options, HighsLogType::kInfo,
@@ -853,7 +852,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   bool have_agg_row = false;
   // HBS_SD_AGGREGATE_EF=0: corners only.  Neither the plain probe nor the
   // EF is solved, so there is no aggregated row, no vacuity verdict, no
-  // probe-basis seed and no plain-optimum heuristic seed (HBS_SD_DUAL_SEED).
+  // probe-basis seed and no plain-optimum heuristic seed.
   const bool ef_enabled = envFrac("HBS_SD_AGGREGATE_EF", 1.0) != 0.0;
   // The verdict, reported as the block row once the appended-row count is
   // known (ef_solved / ef_secs / probe_secs are declared with reportRoot).
@@ -910,9 +909,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       double scale = 1.0;
       margin = sdGateMargin(d.block, d.ncol0, d.nl, probe->colValues(), scale);
       gate_violated = margin < -1e-6 * scale;
-      // Keep the plain optimum as a SECOND root-heuristic seed
-      // (HBS_SD_DUAL_SEED, default on; =0 opts out).  The rows appended
-      // below move the root LP to a different vertex, and greedy's
+      // Keep the plain optimum as a SECOND root-heuristic seed.  The rows
+      // appended below move the root LP to a different vertex, and greedy's
       // completion and the PADM warm start both read whatever vertex the
       // root LP lands on -- measured to cost the root incumbent on 21 of
       // 26 interKP instances (padm-root = the optimum with the old static
@@ -920,8 +918,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       // is solved for the vacuity gate regardless, and the point is only
       // ever an ADDITIONAL candidate seed -- delivery of the rows, the
       // root bound and the tree are untouched.
-      if (envFrac("HBS_SD_DUAL_SEED", 1.0) != 0.0)
-        mipdata.sd_plain_rootlpsol = probe->colValues();
+      mipdata.sd_plain_rootlpsol = probe->colValues();
       // Vacuous gate: keep the probe's basis to seed the first root LP
       // (HighsMipSolverData::seedRootLpFromVacuousProbe).  The MIP keeps it
       // as a HighsBasis (the restart code edits it in HiGHS's index space);
@@ -1061,13 +1058,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
         h.addRow(agg_rhs, kHighsInf, (HighsInt)agg_inds.size(),
                  agg_inds.data(), agg_vals.data()) == HighsStatus::kOk)
       appended_agg = 1;
-    // HBS_SD_ROOT_AGG_ONLY_FAM: 0 (default) all families; 12 = classic
-    // McCormick corners only; f = that family alone (isolation).
-    const int only_fam = (int)envFrac("HBS_SD_ROOT_AGG_ONLY_FAM", 0.0);
     HighsInt appended_corners = 0;
     for (const auto& cr : d.corners) {
-      if (only_fam == 12 && cr.family > 2) continue;
-      if (only_fam != 0 && only_fam != 12 && cr.family != only_fam) continue;
       if (!sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel,
                                        cr.inds, "an SD corner row"))
         continue;

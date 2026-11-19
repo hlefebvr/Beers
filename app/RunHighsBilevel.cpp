@@ -188,7 +188,7 @@ main(int argc, char** argv)
   double      padm_penalty = 0.0;  // 0 = scale-aware default
   // primal seed (root x,y first, exact LL duals second) matches how the
   // standalone PADM opens its alternation
-  bool        padm_seed_primal = true;
+  const bool  padm_seed_primal = true;
   int         padm_node_freq = 50;     // node-level PADM every K-th open node (0=off)
   RelaxationMode relaxation = RelaxationMode::LP_LP;
   // HiGHS presolve for the main KKT model; "off" restores the
@@ -424,15 +424,9 @@ main(int argc, char** argv)
         }
     }
 
-  // Experiment hooks: override the PADM root heuristic without new CLI
-  // plumbing in benchmark scripts.
-  if (const char* pm = std::getenv("HBS_PADM"))
-    padm_mode = parse_padm_mode(pm, padm_mode);
   // boolean/integer knobs go through hbs_env_on/hbs_env_int so "off"/"on"
   // words and "=0" behave consistently (defaulting to the CLI value when
   // the variable is unset)
-  if (const char* ps = std::getenv("HBS_PADM_SEED"))
-    padm_seed_primal = std::string(ps) != "dual";
   padm_node_freq =
     highs::bilevel::util::hbs_env_int("HBS_PADM_NODE", padm_node_freq);
 

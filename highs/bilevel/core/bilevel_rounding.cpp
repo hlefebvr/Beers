@@ -20,10 +20,9 @@ namespace highs::bilevel
     {
 bool
 BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
-            bool kkt_consistent, Real wall_left)
+            Real wall_left)
         {
-          // One wall deadline for the whole FIRE, shared by every attempt
-          // below and counted from t0, so it also covers a lazy
+          // One wall deadline for the whole FIRE, counted from t0, so it also covers a lazy
           // build_polish() (the first fire pays the model copy): the -t wall
           // the caller has left.  Under HBS_DETERMINISTIC that is the only
           // wall stop -- no relative kHeurWallFactor x cap net, as for DVS
@@ -70,7 +69,7 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
               return false;
             }
 
-          const auto solve = [&](bool record) {
+          const auto solve = [&]() {
             const Real wall_used = std::chrono::duration<Real>(
               std::chrono::steady_clock::now() - t0).count();
             const Real effort_left = remaining(t0, time_cap);
@@ -82,59 +81,10 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
             if (polish_)
               polish_stop_tick_ = polish_->effort()
                 + std::max(1.0, double(effort_left) * rate);
-            return polish_solve(effort_left, wall_left - wall_used, record);
+            return polish_solve(effort_left, wall_left - wall_used);
           };
-          if (kkt_consistent)
-            {
-              decode(point, Mode::kArgmin);
-              const bool found =
-                solve(/*record=*/true);
-              restore_bounds();
-              return found;
-            }
-
-          const int tries = ::highs::bilevel::util::hbs_env_int("HBS_ROUND_TRIES", 3);
-
-          // Attempt 1 (primal trust): the point's active set decides.  A
-          // pair's primal side (slack / y / row residual) is fixed to zero
-          // only where the point says it is zero; everywhere else the dual
-          // side is fixed.  Comparing raw primal vs dual magnitudes instead
-          // is units-incommensurate (lambda scales are unrelated to slack
-          // scales) and over-forces rows active.
-          decode(point, Mode::kPrimalTrust);
-          bool found = solve(/*record=*/true);
-          // a failed restore invalidates every LATER attempt in this fire:
-          // attempt 2/3 would decode on top of attempt 1's leftover fixings
-          if (!restore_bounds())
-            return found;
-          if (found || tries < 2 || remaining(t0, time_cap) <= 0)
-            return found;
-
-          // Attempt 2 (progressive): fix only the clearly decided pairs,
-          // re-decode the undecided ones from the partial polish point, then
-          // fix everything and solve again.  The partial solve is NOT a
-          // valid incumbent (free pairs may violate complementarity); it
-          // only refines the assignment, so it is never recorded.
-          decode(point, Mode::kClearOnly);
-          const bool partial =
-            solve(/*record=*/false);
-          if (!restore_bounds())
-            return found;
-          if (partial)
-            {
-              const std::vector<Real> refined = polish_->colValues();
-              decode(refined, Mode::kPrimalTrust);
-              found = solve(/*record=*/true);
-              if (!restore_bounds())
-                return found;
-              if (found || tries < 3 || remaining(t0, time_cap) <= 0)
-                return found;
-            }
-
-          // Attempt 3 (magnitude argmin): the raw min-side assignment.
-          if (remaining(t0, time_cap) <= 0) return found;
-          decode(point, Mode::kArgmin);
-          found = solve(/*record=*/true);
+          decode(point);
+          const bool found = solve();
           restore_bounds();
           return found;
         }
@@ -144,7 +94,7 @@ BilevelRounding::decode_key(const std::vector<Real>& point)
         {
           if (!polish_ && !polish_failed_)
             build_polish();
-          decode(point, Mode::kArgmin, /*apply=*/false);
+          decode(point, /*apply=*/false);
           return last_key_;
         }
 
@@ -261,7 +211,7 @@ BilevelRounding::restore_bounds()
         }
 
 void
-BilevelRounding::decode(const std::vector<Real>& point, Mode mode, bool apply)
+BilevelRounding::decode(const std::vector<Real>& point, bool apply)
         {
           const Real eps = Real(1e-9);
           Count n_col_fix = 0, n_lam_fix = 0, n_row_active = 0;
@@ -280,22 +230,9 @@ BilevelRounding::decode(const std::vector<Real>& point, Mode mode, bool apply)
               const Real a = std::fabs(up ? bv - point[p.first]
                                           : point[p.first] - bv);
               const Real b = std::fabs(point[p.second]);
-              Index fix;
-              if (mode == Mode::kClearOnly)
-                {
-                  if (std::min(a, b) > Real(1e-7) * std::max(Real(1),
-                                                             std::max(a, b)))
-                    { last_key_.push_back('-'); continue; }
-                  fix = (a < b - eps) ? p.first : p.second;
-                }
-              else if (mode == Mode::kPrimalTrust)
-                // primal side at its bound -> pin it; else zero the dual side
-                fix = (a <= Real(1e-6) * std::max(Real(1), b)) ? p.first
-                                                               : p.second;
-              else
-                // zero the smaller side; on a 0-0 tie prefer the dual side
-                // (keeps the primal free to satisfy the follower rows)
-                fix = (a < b - eps) ? p.first : p.second;
+              // zero the smaller side; on a 0-0 tie prefer the dual side
+              // (keeps the primal free to satisfy the follower rows)
+              const Index fix = (a < b - eps) ? p.first : p.second;
               last_key_.push_back(fix == p.first ? 'a' : 'b');
               if (apply)
                 {
@@ -355,30 +292,15 @@ BilevelRounding::decode(const std::vector<Real>& point, Mode mode, bool apply)
               // else has no well-defined "active side" here -- leave free
               // (an unfixed pair can only make the polish point violate the
               // engine's pair certificate, never accept an unsound one)
-              Real slack, bnd;
+              Real slack;
               if (hi < kHighsInf && lo <= -kHighsInf)
-                { slack = hi - act_[p.first]; bnd = hi; }
+                slack = hi - act_[p.first];
               else if (lo > -kHighsInf && hi >= kHighsInf)
-                { slack = act_[p.first] - lo; bnd = lo; }
+                slack = act_[p.first] - lo;
               else
                 { last_key_.push_back('-'); continue; }
               const Real lam = std::fabs(point[p.second]);
-              bool fix_lam;
-              if (mode == Mode::kClearOnly)
-                {
-                  if (std::min(lam, std::fabs(slack)) >
-                        Real(1e-7) * std::max(Real(1),
-                                              std::max(lam,
-                                                       std::fabs(slack))))
-                    { last_key_.push_back('-'); continue; }
-                  fix_lam = lam <= slack + eps;
-                }
-              else if (mode == Mode::kPrimalTrust)
-                // row active only where the point has it active
-                fix_lam = slack > Real(1e-6) * std::max(Real(1),
-                                                        std::fabs(bnd));
-              else
-                fix_lam = lam <= slack + eps;
+              const bool fix_lam = lam <= slack + eps;
               last_key_.push_back(fix_lam ? 'l' : 'r');
               if (!apply)
                 continue;
@@ -400,8 +322,7 @@ BilevelRounding::decode(const std::vector<Real>& point, Mode mode, bool apply)
                 }
             }
           // Integer columns: round to the nearest in-bounds integer and fix.
-          // Same treatment in every mode -- the attempt structure varies the
-          // pair assignment, not the rounding.  Part of the canonical key:
+          // Part of the canonical key:
           // with integer columns present, sigma alone no longer determines
           // the polish point, so dedup across fires must see the values too.
           Count n_int_fix = 0;
@@ -421,7 +342,7 @@ BilevelRounding::decode(const std::vector<Real>& point, Mode mode, bool apply)
                 }
             }
           if (debug_)
-            std::cerr << "[round-dbg] decode mode=" << int(mode)
+            std::cerr << "[round-dbg] decode"
                       << " col_fix=" << n_col_fix << "/" << col_pairs_.size()
                       << " lam_fix=" << n_lam_fix
                       << " row_active=" << n_row_active
@@ -431,7 +352,7 @@ BilevelRounding::decode(const std::vector<Real>& point, Mode mode, bool apply)
         }
 
 bool
-BilevelRounding::polish_solve(Real effort_left, Real wall_left, bool record)
+BilevelRounding::polish_solve(Real effort_left, Real wall_left)
         {
           if (!(effort_left > 0)) return false;
           if (!(wall_left > 0))
@@ -468,11 +389,8 @@ BilevelRounding::polish_solve(Real effort_left, Real wall_left, bool record)
           if (::highs::bilevel::util::aux_lp_exit_code(*polish_, result, "round polish")
               != MIPSolverExitCode::OPTIMAL)
             return false;
-          if (record)
-            {
-              best_full_ = polish_->colValues();
-              best_obj_  = polish_->objectiveValue();
-            }
+          best_full_ = polish_->colValues();
+          best_obj_  = polish_->objectiveValue();
           return true;
         }
 

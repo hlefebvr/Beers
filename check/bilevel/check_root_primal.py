@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CTest helper for the root primal stack (HBS_ROOT_PRIMAL, docs/heuristics.md).
+CTest helper for the root primal stack (docs/heuristics.md).
 
 Runs highs-bilevel on one instance (the stack is configured by the caller's
 environment, e.g. ctest's ENVIRONMENT property) and asserts:

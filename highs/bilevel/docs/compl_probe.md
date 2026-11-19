@@ -457,9 +457,9 @@ unchanged 5.9s, `general30-30-30-20-20-4` 168->219 at 0.1s) against wins on
 variants.
 
 **Do not confuse this with the FBBT fix that preceded it.** The INFINITY-REMOVAL
-MARK in `HighsDomain::updateActivityLbChange` (`kFbbtInfMark`, default on, in
-since 2026-09-06) is what makes the cascade fire at all: `HBS_FBBT_INFMARK=0` on
-the same binary takes mushroom-best_50_50 from 5 nodes/16.4s to a **300s TIMEOUT
+MARK in `HighsDomain::updateActivityLbChange` (in since 2026-09-06) is what
+makes the cascade fire at all: its former off switch `HBS_FBBT_INFMARK=0` on
+the same binary took mushroom-best_50_50 from 5 nodes/16.4s to a **300s TIMEOUT
 at 47793 nodes**. Project notes predating that fix describe mushroom as timing
 out -- they are stale.
 

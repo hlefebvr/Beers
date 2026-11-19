@@ -28,14 +28,11 @@ HeuristicManager::heur_pool_size(const HighsCallbackOutput* d) const
           frac = Real(std::atof(f));
         if (frac > Real(0))
           return std::max(Real(2), frac * padm_opts_.bnb_time_limit);
-        // --- legacy: pool sized from the root work already spent ---------
-        Real pool_k = Real(1.5);
-        if (const char* k = std::getenv("HBS_HEUR_POOL_K"))
-          pool_k = Real(std::atof(k));
-        if (pool_k <= Real(0))
-          return Real(0);   // per-heuristic fractions, no pool at all
+        // --- legacy (HBS_HEUR_POOL_FRAC <= 0): pool sized from the root work
+        // already spent, kHeurPoolRootWorkMult times it -------------------
+        constexpr Real kHeurPoolRootWorkMult = Real(1.5);
         const Real root_work = heur_clock(d);
-        const Real ceiling = std::min(pool_k * root_work,
+        const Real ceiling = std::min(kHeurPoolRootWorkMult * root_work,
                                       padm_opts_.bnb_time_limit - root_work);
         return std::max(Real(2), ceiling);
       }
@@ -78,8 +75,7 @@ HeuristicManager::heur_budget(Real cap, Real floor,
         // Wall mode retains its optional phase-cap clamp.
         const Real tick_left = bnb_time_left(d);
         Real left = tick_left;
-        if (!det_effort() &&
-            ::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_CLAMP", true))
+        if (!det_effort())
           {
             left = std::min(left, std::max(Real(0), wall_left(d)));
           }
@@ -145,9 +141,8 @@ HeuristicManager::validate_source_letter(char c, const std::string& name)
 bool
 HeuristicManager::node_heur_pool_exhausted() const
       {
-        return node_heur_pool_frac_ > Real(0) &&
-               node_heur_wall() >=
-                   node_heur_pool_frac_ * padm_opts_.bnb_time_limit;
+        return node_heur_wall() >=
+               kNodeHeurPoolFrac * padm_opts_.bnb_time_limit;
       }
 
 
@@ -200,7 +195,7 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
         // leader-only), so greedy's design case is kept.
         //
         // SCOPE, 2026-09-18: ONE gate off this fraction.
-        // HBS_GREEDY_COUPLING_MAX (0.10) disables greedy-root ENTIRELY above
+        // coupling_max (0.10) disables greedy-root ENTIRELY above
         // the threshold.  Two other users of the fraction have been deleted:
         // the bound-move SWEEP it used to gate (measured worthless on 434),
         // and a second ORDER threshold at 0.15 that put the completion after
@@ -239,7 +234,7 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
         // matters: greedy's PRIMARY pass still produces its point before
         // padm-alt is reached, so have_point() is already true there and
         // padm-alt's cap still collapses to 0.  The budget comes back from
-        // the QUALITY gate (HBS_HEUR_SKIP_GAP, kkt_heuristics.hpp), which
+        // the QUALITY gate (have_point, kkt_heuristics.cpp), which
         // stops a 99.93%-gap point from counting as a point.  The two are
         // one change in two commits.
         //
@@ -269,8 +264,7 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
           // The SWEEP threshold: unchanged at 0.10, where the hit table put
           // it.  Raising it would hand the sweep back to instances whose
           // fraction lies in (0.10, 0.15], which no measurement asked for.
-          const Real coupling_max = Real(::highs::bilevel::util::hbs_env_double(
-            "HBS_GREEDY_COUPLING_MAX", 0.10));
+          constexpr Real coupling_max = Real(0.10);
           // The threshold above is where the bound-move SWEEP's hit table put
           // it.  The sweep itself is GONE -- measured on the full curated set
           // at 33 fires and 248.9 s, 95% of it on fires that improved
@@ -313,14 +307,7 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
           // after PADM above 0.15 if it is off above 0.10 -- and that path
           // has since been DELETED.  The chain has one order: completion,
           // then PADM.
-          // HBS_GREEDY_COUPLING_GATES_COMPLETION=0 makes the coupling gate
-          // inert: with the sweep deleted the completion is all greedy has,
-          // so a gate that does not stop it stops nothing.
-          const bool gate_completion =
-            ::highs::bilevel::util::hbs_env_on(
-              "HBS_GREEDY_COUPLING_GATES_COMPLETION", true);
-          const bool completion_gated =
-            gate_completion && coupling_gated && greedy_enabled_;
+          const bool completion_gated = coupling_gated && greedy_enabled_;
           if (completion_gated)
             {
               if (opts.mode != 0 && ::highs::bilevel::util::hbs_verbose())

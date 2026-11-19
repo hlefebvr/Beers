@@ -97,16 +97,6 @@ static inline bool sameCleanupValue(const double a, const double b) {
   return (x == y) & (a == a);
 }
 
-// DEFAULT ON.  HBS_USERSOL_DUAL_REPAIR=0 restores the plain discard of a
-// user solution whose duals do not certify (see the header).
-bool userSolutionDualRepairEnabled() {
-  static const bool on = [] {
-    const char* e = std::getenv("HBS_USERSOL_DUAL_REPAIR");
-    return !e || std::atoi(e) != 0;
-  }();
-  return on;
-}
-
 // Per-call scratch of HighsLambdaCleanup::run (see the header comment).
 // Every buffer is assigned/resized at the start of the code that uses it;
 // no state is carried between calls, only capacity.
@@ -1590,7 +1580,7 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
   // verdict") instead of a verdict we can act on.  That is what made the
   // repair unavailable on sing44_0_100 (89373 pairs) while succeeding on
   // atlanta-ip_0_100 (60439).  Scale the cap with the LP, floored at the
-  // original value.  HBS_USERSOL_REPAIR_ITERS overrides; 0 = unlimited.
+  // original value.
   // n is fixed per structure generation, so the cap is set when the LP is
   // built for it.
   //
@@ -1598,14 +1588,9 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
   // repair_lp_failed_) never shows more failures than attempts.
   ++repair_attempts_;
   if (!worker.lp || worker.generation != generation || !worker.elastic) {
-    static const HighsInt cap_env = [] {
-      const char* e = std::getenv("HBS_USERSOL_REPAIR_ITERS");
-      return e ? (HighsInt)std::atoi(e) : (HighsInt)-1;
-    }();
-    HighsInt cap = cap_env;
-    if (cap < 0) cap = std::max((HighsInt)10000, (HighsInt)(20 * n));
+    const HighsInt cap = std::max((HighsInt)10000, (HighsInt)(20 * n));
     if (!buildWorkerLp(*this, mipdata, worker, /*elastic=*/true,
-                       cap == 0 ? kLpCountInf : LpCount(cap))) {
+                       LpCount(cap))) {
       ++repair_lp_failed_;
       repair_time_ += mipdata.mipsolver.timer_.read() - t0;
       return false;

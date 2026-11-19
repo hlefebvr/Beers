@@ -36,11 +36,11 @@ namespace highs::bilevel::app
           {"HBS_CLNS",                 "0"},
           {"HBS_ROOT_OVERLAY",         "0"},
           {"HBS_PADM_LANES",           "0"},
-          // Root probing, pair propagation, reduced-cost tightening.
+          // Root probing (with it the probe's own reduced-cost fixing),
+          // pair propagation, reduced-cost tightening.
           {"HIGHS_COMPL_PROBE",        "0"},
           {"HIGHS_COMPL_PROP",         "0"},
           {"HIGHS_COMPL_REDCOST",      "0"},
-          {"HBS_PROBE_REDCOST",        "0"},
           // Lambda machinery in the tree.
           {"HBS_LAMBDA_CLEANUP",       "0"},
           {"HBS_LAMBDA_PROBE",         "0"},

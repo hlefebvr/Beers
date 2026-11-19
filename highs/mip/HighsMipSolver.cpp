@@ -112,8 +112,7 @@ void HighsMipSolver::reportRunBanner() {
                          !model_->bilevel_.row_pairs.empty();
   const bool tree_on = getMaxNumWorkers() > 1;
   const bool tree_async =
-      tree_on && has_pairs &&
-      highs::bilevel::util::hbs_env_on("HBS_TREE_ASYNC", true);
+      tree_on && has_pairs;
   std::cout << "[parallel] threads=" << nthreads
             << "  tree-search=" << (tree_on ? "on" : "off");
   if (tree_on) std::cout << (tree_async ? " (async)" : " (barrier)");
@@ -125,13 +124,7 @@ void HighsMipSolver::reportRunBanner() {
     const char* v = std::getenv(n);
     return v ? std::string(v) + "*" : std::string(def);
   };
-  std::cout << "[config] max-workers=" << getMaxNumWorkers()
-            << " (HBS_TREE_WORKERS=" << ev("HBS_TREE_WORKERS", "j+1")
-            << ")\n";
-  std::cout << "[config] defer-secs=" << ev("HBS_PARALLEL_START_SECS", "2.0")
-            << " defer-nodes=" << ev("HBS_PARALLEL_START_NODES", "5000")
-            << "  plunge=" << ev("HBS_PLUNGE", "adaptive")
-            << "\n";
+  std::cout << "[config] max-workers=" << getMaxNumWorkers() << "\n";
   std::cout << "[config] cut-detector window=" << ev("HBS_CUTUSE_WINDOW", "50")
             << " minfrac=" << ev("HBS_CUTUSE_MINFRAC", "0.15") << "\n";
   std::cout << "[config] cuts compl=" << options_mip_->mip_complementarity_cuts

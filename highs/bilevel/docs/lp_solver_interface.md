@@ -1351,7 +1351,7 @@ Where each site fires (`-j 1`, both arms; the counts are identical):
 | B2 Kelley | tree-25_1-3-3_001 (19 cuts), tree-50_3-3-1_003 (12), tree-80_3-3-1_004 (14), rndgraph-50_1-3-3_002 (120) |
 | B3-B6 Slater (`HBS_SLATER=row HBS_SLATER_ALPHA_LP=1`) | bmilplib_410_10: 2 screen + 278 aux LPs, 112 of 574 duals covered and tightened, certificate row 112 nonzeros; xuLarge500-1: 2 + 353, 151 of 700, 151 |
 | B7 follower LP | every greedy completion row: 2AP05-1/-2/-15, lseu-0.9, T1-6-3, air04-0.1, rndgraph, tree-*, momentum1_0_100, enigma-0.5, interKP-*, ... |
-| B8 HPR seed | neos-933966_50_50 with `HBS_GREEDY_COUPLING_GATES_COMPLETION=0` (documented knob; the default gates this coupling-0.3 instance out), `mip_max_nodes=1`: the HPR LP runs twice and wins (`seed=hpr`) |
+| B8 HPR seed | neos-933966_50_50 with `HBS_GREEDY_COUPLING_GATES_COMPLETION=0` (a knob removed 2026-11-19; the default gates this coupling-0.3 instance out), `mip_max_nodes=1`: the HPR LP runs twice and wins (`seed=hpr`) |
 | B9 dual LP | momentum1_0_100: 1 candidate violates the effective dual box, 1 selected |
 | B10 polish | the Polish rows of the same runs (1-2 per run) |
 | B11/B12 walk (seeded, root-LP lanes) | 2AP05-2: 1,217 pinned LPs, 316 pivots, 13,575 tableau columns; 2AP05-15: 974 / 150 / 6,201; 2AP05-1: 764 / 330 / 14,438; enigma-0.5: 282 / 249 / 16,486; plusBCPIns_10_7_1: 138 / 134 / 14,969; lseu-0.9: 130 / 112 / 13,152; interKP-100-1-1: 368 / 111 / 10,894; general20-30-20-20-20-8: 1,553 / 85 / 3,725 |
@@ -1619,7 +1619,7 @@ The M8 root race (`HighsLpRelaxation::runRootRace`, design and history in
 | Piece | Form |
 |---|---|
 | Lanes | `createLpSolver(lpsolver->kind())`, configured with the relaxation's `lp_settings_` (output off, `kFixed` threads); on HiGHS also `setEntry(kRun)`, `setBarrierSolver(ipx / hipo)`, `applyRelaxationTuning` and an IPM-phase clock through `setCallbackChain` |
-| Lane sets | `ipx,hipo` on HiGHS (`HBS_ROOT_RACE_LANES` overrides; the generic lane names `barrier` and `primal` serve a backend other than HiGHS, by capability); HiPO only when `HighsLpBackend::barrierSolverAvailable` reports it |
+| Lane sets | `ipx,hipo` on HiGHS (the generic lane names `barrier` and `primal` serve a backend other than HiGHS, by capability); HiPO only when `HighsLpBackend::barrierSolverAvailable` reports it |
 | Model | `getModel` before the dual starts; each lane `loadModel`s it on its own thread after the grace |
 | Lane solve | `kCold`, `kBarrier` + `crossover = kOn` (a `primal` lane: `kPrimalSimplex`), the dual's cutoff, the remaining wall clock, `interrupt` = the lanes' stop flag |
 | Dual | the relaxation's own solve with `interrupt` = the dual's stop flag (raised by a winning lane) |
