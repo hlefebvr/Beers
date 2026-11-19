@@ -42,6 +42,13 @@ class HighsRelaxedStat {
     return *this;
   }
   HighsRelaxedStat& operator++() { return *this += T(1); }
+  // Raise the value to at least x (an atomic maximum).
+  void storeMax(T x) {
+    T cur = v_.load(std::memory_order_relaxed);
+    while (cur < x &&
+           !v_.compare_exchange_weak(cur, x, std::memory_order_relaxed))
+      ;
+  }
   T get() const { return v_.load(std::memory_order_relaxed); }
   operator T() const { return get(); }
 
