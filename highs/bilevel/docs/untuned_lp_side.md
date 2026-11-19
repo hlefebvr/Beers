@@ -50,9 +50,13 @@ option the two tests are not registered.
   build: `-fno-semantic-interposition` on the shared library
   (`highs/CMakeLists.txt`, FAST_BUILD `highs` target, Unix, GCC or Clang).
   It is a setting of the library build as a whole and names no HiGHS source
-  file. The loop alignment the fork once set on
+  file. Building without it costs 2.0 % of total time at default settings
+  and 2.5 % under the literature preset (434 instances, 300 s, one thread,
+  2026-11-19; identical trees). The loop alignment the fork once set on
   `util/HighsSparseMatrix.cpp` (`-falign-loops=32`) is removed: it tuned
-  the code layout of one HiGHS source file.
+  the code layout of one HiGHS source file. Its removal changed total time
+  by 0.5 % and 0.3 % on the same set, inside the run-to-run noise, and no
+  tree.
 - Tests that store a trajectory store this side's:
   `hbs_user_heur_primal{,deadline}` query the follower at the all-zero
   leader (the rounded root-LP leader breaks the interdiction budget row on

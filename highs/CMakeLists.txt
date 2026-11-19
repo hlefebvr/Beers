@@ -239,10 +239,11 @@ else()
   # (HVector/HFactor method calls across TUs), so allowing intra-library inlining
   # is the right-shaped win -- FP-safe (inlining, not fast-math; no FMA
   # contraction without -march) => BIT-IDENTICAL results, unlike -march=native.
-  # Measured ~15-25% faster node-LP on interdiction55-10 (exact same Nodes
-  # Explored + objective), 18/18 ctests. GCC-specific; Clang accepts it as a
-  # no-op (no default interposition). Applied to the FAST_BUILD `highs` target,
-  # which is the one that compiles the sources.
+  # Measured on the 434-instance set (300 s, one thread, 2026-11-19): building
+  # without it costs 2.0 % of total time at default settings and 2.5 % under
+  # the literature preset, with identical trees. GCC-specific; Clang accepts
+  # it as a no-op (no default interposition). Applied to the FAST_BUILD `highs`
+  # target, which is the one that compiles the sources.
   if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(highs PRIVATE "-fno-semantic-interposition")
   endif()
