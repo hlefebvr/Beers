@@ -33,6 +33,7 @@
 #include <beers/data/default_exception.hpp>
 
 #include "beers/lp_iface/LpSolverInterface.h"
+#include "beers_version.h"
 #include "presets.h"
 
 // Process exit status.  Every non-throwing path used to return 0, so a
@@ -76,7 +77,8 @@ enum BeersLongOpt : int {
   kOptFollowerUnboundednessTimeLimit = 1008,
   kOptNoCheckFollowerUnboundedness = 1009,
   kOptMemoryLimit  = 1011,  // --memory-limit <GB>
-  kOptOptionsFile  = 1012   // --options-file <path>
+  kOptOptionsFile  = 1012,  // --options-file <path>
+  kOptVersion      = 1013   // --version
 };
 
 static int
@@ -130,6 +132,11 @@ main(int argc, char** argv)
   using FileHandling   = beers::util::FileHandling;
   using RelaxationMode  = beers::core::RelaxationMode;
 
+  // The version is the application's (beers_version.h is written at build
+  // time from the git tags, beers/cmake/beers-version.cmake); the library
+  // prints it in the log header.
+  Solver::set_version(BEERS_VERSION);
+
   const option long_opts[] = {
     { "instance",             required_argument, nullptr, 'i' },
     { "time-limit",           required_argument, nullptr, 't' },
@@ -154,6 +161,7 @@ main(int argc, char** argv)
     { "follower-unboundedness-time-limit", required_argument, nullptr, kOptFollowerUnboundednessTimeLimit },
     { "memory-limit",         required_argument, nullptr, kOptMemoryLimit },
     { "help",                 no_argument,       nullptr, 'h' },
+    { "version",              no_argument,       nullptr, kOptVersion },
     // Accept and ignore -s (solver backend) for compatibility with test script
     { nullptr, no_argument, nullptr, 0 }
   };
@@ -244,6 +252,7 @@ main(int argc, char** argv)
       "                            whole-check cap (default 1; 0 = no budget)\n"
       "  -V, --verbose             verbose output\n"
       "  -h, --help                this message\n"
+      "      --version             print the version and exit\n"
       "\n  The root-aggregated SD block is ON unconditionally.\n"
       "\nExit status: 0 optimal, 1 error (usage/instance/exception),\n"
       "  2 infeasible, 3 time limit, 4 numerical trouble, 5 suboptimal,\n"
@@ -453,6 +462,9 @@ main(int argc, char** argv)
         case 'h':
           std::cout << usage_string << std::endl;
           return 0;  // asking for help is not an error
+        case kOptVersion:
+          std::cout << Solver::algorithm_info() << std::endl;
+          return 0;
         case '?':
         default:
           std::cout << usage_string << std::endl;

@@ -100,16 +100,28 @@ if(FAST_BUILD)
     endif()
 
     # ----------------------------------------------------------------------
-    # Standalone HiGHS bilevel solver (beers).
-    # Internalized from the wrapper repo; mirrors the highs-bin wiring.
-    # See docs/bilevel_internalization_plan.md.
+    # Beers, the bilevel solver (sources in beers/app); mirrors the highs-bin
+    # wiring.  See beers/docs/bilevel_internalization_plan.md.
     # ----------------------------------------------------------------------
     if(BUILD_BEERS)
       add_executable(beers)
       target_sources(beers PRIVATE ../beers/app/RunBeers.cpp ../beers/app/presets.cpp)
 
+      # beers_version.h is written at BUILD time from the beers-v* git tags
+      # (fallback beers/VERSION), so a rebuild after a new commit shows the
+      # new version without re-running cmake.  The header is rewritten only
+      # when the version changes.
+      set(_beers_version_h "${CMAKE_CURRENT_BINARY_DIR}/beers_version/beers_version.h")
+      add_custom_target(beers-version
+        COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+                -DOUTPUT=${_beers_version_h}
+                -P ${PROJECT_SOURCE_DIR}/beers/cmake/beers-version.cmake
+        BYPRODUCTS ${_beers_version_h}
+        COMMENT "Beers version"
+        VERBATIM)
+      add_dependencies(beers beers-version)
       target_include_directories(beers PRIVATE
-        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/app>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/beers_version>
       )
 
       set_target_properties(beers PROPERTIES POSITION_INDEPENDENT_CODE ON)
