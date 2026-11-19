@@ -60,7 +60,8 @@ evidence in [`beers/docs/solver_options.md`](beers/docs/solver_options.md).
 The environment variables that remain — `BEERS_*` in the bilevel tree, `BEERS_COMPL_*` in the
 MIP layer, about eighty — are diagnostics, test hooks and the determinism controls. A retired
 variable stops the run with an error that names its replacement option or says it was removed,
-and so does any variable with an old prefix (`HBS_*`, `HIGHS_COMPL_*`), naming its `BEERS_` <!-- rename-to-beers: keep -->
+and so does any variable under an old name (`HBS_*`, `HIGHS_COMPL_*`, <!-- rename-to-beers: keep -->
+`HIGHS_USERSOL_NODE_FREQ`, `PADM_DUAL_RESOLVE`, `PADM_SOLVER_LOG`), naming its `BEERS_` <!-- rename-to-beers: keep -->
 spelling; any other misspelled name is silently ignored, so check spelling against that
 document when a variable appears to do nothing.
 
@@ -95,9 +96,11 @@ no optimum rather than merely not to crash.
 
 ## Repository layout
 
-Every file the fork adds is under `beers/`. The files under `highs/`, `app/`, `check/` and
-`cmake/` are HiGHS's own; about seventy of them carry the fork's patches, because
-complementarity has to be understood by the MIP layer itself ([`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md)).
+Every file the fork adds is under `beers/`, apart from the repository's meta files and one
+test fixture, `check/instances/general20-20-20-20-20-2.kkt.mps`, next to the upstream test
+that reads it. The other files under `highs/`, `app/`, `check/` and `cmake/` are HiGHS's own;
+about eighty of them carry the fork's patches, because complementarity has to be understood
+by the MIP layer itself ([`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md)).
 
 | Path | Contents |
 |---|---|

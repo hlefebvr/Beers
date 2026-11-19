@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file lp_iface/LpSolverTypes.h
+/**@file beers/lp_iface/LpSolverTypes.h
  * @brief Value types of the solver-neutral LP interface.
  *
  * Design, conventions and the per-backend mappings:

@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file mip/HighsCutSafety.h
+/**@file beers/mip/HighsCutSafety.h
  * @brief Shared numerical-hygiene helpers for cut coefficient lists.
  *
  * Extracted from HighsCutGeneration::postprocessCut so that both the native

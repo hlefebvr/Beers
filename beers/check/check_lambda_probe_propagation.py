@@ -27,8 +27,11 @@ import sys
 from pathlib import Path
 
 solver, highs, root, plain_mip = sys.argv[1:5]
+# Only the arms' own variables: none of the caller's solver variables
+# (diagnostic knobs, old names that would stop the run) reaches a run.
 base_env = {k: v for k, v in os.environ.items()
-            if not k.startswith("BEERS_PROP_") and not k.startswith("HBS_LAMBDA_PROBE")}
+            if not k.startswith(("BEERS_", "HIGHS_", "PADM_",
+                                 "HBS_"))}  # rename-to-beers: keep
 base_env["BEERS_LAMBDA_PROBE_STATS"] = "1"
 
 ARMS = {

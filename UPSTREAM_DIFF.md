@@ -9,8 +9,9 @@ Every file the fork adds lives under `beers/` (plus the repository's own `README
 `AGENTS.md`, `CLAUDE.md`, `UPSTREAM_DIFF.md`, `README_HiGHS.md`, `.agents/`, `.claude/`,
 `.github/workflows/ci.yml`, and one test fixture, `check/instances/general20-20-20-20-20-2.kkt.mps`,
 next to the upstream test that reads it). Every other path is upstream's, and the ones that
-differ from the baseline are the fork's patches; `git diff 04024d701 HEAD -- highs app check
-cmake examples` lists exactly those.
+differ from the baseline are the fork's patches; `git diff --diff-filter=M 04024d701 HEAD --
+highs app check cmake examples` lists exactly those (without `--diff-filter=M` the list also
+shows the added fixture).
 
 | | |
 |---|---|

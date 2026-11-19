@@ -708,8 +708,8 @@ namespace beers
         }
       // A serial model (threads=1) solved on a thread whose scheduler has
       // more threads would make run() refuse the solve -- silently for a
-      // silent model (see mip/HighsAuxiliarySolve.h).  The callers left are
-      // the KKT MIP and the PADM blocks (the auxiliary LPs run on the LP
+      // silent model (see beers/mip/HighsAuxiliarySolve.h).  The callers left
+      // are the KKT MIP and the PADM blocks (the auxiliary LPs run on the LP
       // interface, whose LpThreads::kSerial does the same per solve);
       // should a serial one be solved on a scheduler thread, run it
       // serially rather than not at all, for this call only.

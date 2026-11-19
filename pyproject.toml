@@ -73,6 +73,8 @@ sdist.exclude = [
   "build",
   "check",
   "docs",
+  "beers/check",
+  "beers/docs",
   "subprojects",
   ".coin-or",
   "build_webdemo.sh",

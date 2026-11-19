@@ -229,7 +229,7 @@ Mechanism:
   only by rebuilding.  `padm_run_lane` touches no manager state -- no
   `padm_problem_`, no pool draw, no table row, no injection; the MIP thread
   records the rows at the join.  Lane instances are quiet (PADM's progress
-  lines and `PADM_SOLVER_LOG` both off), so nothing writes the
+  lines and `BEERS_PADM_SOLVER_LOG` both off), so nothing writes the
   process-global `std::cout` the MIP thread has swapped for a
   `CoutSilencer`; every exception (bad_alloc on a giant included) becomes
   an empty candidate.
@@ -1481,7 +1481,7 @@ regression (x1.028; the 1-10 s bin is x1.004).
 **Review pass (2026-09-26, branch rev2-design).**  One umbrella
 switch replaced the 13-knob configuration (values: the MID
 arm above; `beers/core/root_primal.hpp`), settled A/B knobs became
-constants, and CLNS / the root overlay moved into `mip/HighsRootPrimal.cpp`
+constants, and CLNS / the root overlay moved into `beers/mip/HighsRootPrimal.cpp`
 (knob table: `solver_options.md`).  Measured changes (M2, `-j 1`, 2 jobs,
 MID config, primal-lab `runs/rv-*`):
 

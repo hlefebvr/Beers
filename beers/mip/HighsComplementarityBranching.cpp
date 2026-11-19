@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file mip/HighsComplementarityBranching.cpp
+/**@file beers/mip/HighsComplementarityBranching.cpp
  * @brief Complementarity pair branching: the engine side
  * (HighsSearch::complementarityBranch, HighsSearch::openComplementaritySibling)
  * and the policy side (built-in rules, stages, registry).  Overview and the

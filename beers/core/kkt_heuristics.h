@@ -205,11 +205,11 @@ namespace beers
       // ---- Solver-driven heuristic entry (HighsMipHeuristicHook) ----------
       //
       // The MIP core invokes run_heuristics at its native heuristic call
-      // points (mip/HighsMipHeuristicHook.h), publishing the postsolved LP
-      // point for each in data_out->mip_solution.  The user-solution
-      // callback is no longer the mechanism -- KktReformulation installs an
-      // adapter (heur_hook_) through Highs::setMipHeuristicHook -- but the
-      // injection channel is unchanged: candidates go through
+      // points (beers/mip/HighsMipHeuristicHook.h), publishing the
+      // postsolved LP point for each in data_out->mip_solution.  The
+      // user-solution callback is no longer the mechanism -- KktReformulation
+      // installs an adapter (heur_hook_) through Highs::setMipHeuristicHook --
+      // but the injection channel is unchanged: candidates go through
       // data_in->trySolution / setSolution with the solver's certifier
       // installed for the duration of the call.
       void
@@ -633,7 +633,7 @@ namespace beers
       // off.  `in` == nullptr reads the KKT model directly
       // (apply_padm_integrality / apply_padm_dual_bounds, calling thread
       // only); otherwise the prepared inputs are applied, which is safe on
-      // any thread.  `quiet` also overrides PADM_SOLVER_LOG
+      // any thread.  `quiet` also overrides BEERS_PADM_SOLVER_LOG
       // (PadmReformulation::set_quiet).
       std::unique_ptr<PadmProblem>
       build_padm_instance(IntValue threads, const PadmBuildInputs* in,

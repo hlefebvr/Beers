@@ -186,8 +186,14 @@ namespace beers::core
   /// one would otherwise measure the defaults without noticing.
   std::string retired_environment_error();
 
-  /// The BEERS_ spelling of a name with an old prefix of the solver's
-  /// environment variables, "" for any other name.
+  /// The environment variables removed without a replacement option (their
+  /// value is fixed in the code), which retired_environment_error() refuses
+  /// besides the ones in the controls' `replaces` lists.
+  const std::vector<std::string>& removed_environment_names();
+
+  /// The BEERS_ spelling of an old name of the solver's environment
+  /// variables (one with an old prefix, or one of PADM's two old names),
+  /// "" for any other name.
   std::string renamed_environment_name(const std::string& name);
 } // namespace beers::core
 

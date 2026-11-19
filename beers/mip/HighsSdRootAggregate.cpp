@@ -32,7 +32,7 @@ static_assert(std::is_same<LpIndex, HighsInt>::value,
 
 namespace {
 
-// REPORTING.  Everything tagged [sd-root-agg] that is NOT behind an BEERS_*
+// REPORTING.  Everything tagged [sd-root-agg] that is NOT behind a BEERS_*
 // environment gate fires on the DEFAULT path -- the SD root block is
 // unconditional -- so it must go through highsLogUser, not std::printf.  A
 // printf from inside libhighs reaches stdout whatever the embedder set

@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file mip/HighsComplementarityCuts.h
+/**@file beers/mip/HighsComplementarityCuts.h
  * @brief Balas (1971) intersection cuts for complementarity pairs.
  *
  * For LP-LP bilevel problems solved via KKT reformulation, the model has

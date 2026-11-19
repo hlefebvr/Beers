@@ -1,6 +1,6 @@
 ---
 name: bilevel-development
-description: Implement or validate changes to the HiGHS bilevel solver, including shared MIP and presolve contracts. Use for solver code changes and diagnostics; benchmark launch and publishing belong to the evaluation repository.
+description: Implement or validate changes to Beers, the bilevel solver built on HiGHS, including shared MIP and presolve contracts. Use for solver code changes and diagnostics; benchmark launch and publishing belong to the evaluation repository.
 ---
 
 # Bilevel development

@@ -9,8 +9,9 @@ CTest helper: the feature controls on the beers command line.
     wins, and the preset's settings sit in front of the command line's,
     whatever the argument order (an explicit setting is named as an
     override in the Preset row);
-  * an options file with a malformed line, a missing file and an unknown
-    option name are usage errors (exit 1);
+  * an options file with a malformed line, a missing file, an unknown
+    option name and a value HiGHS refuses are usage errors (exit 1),
+    reported before the banner; an indented '#' line is a comment;
   * an explicit `on` of a parallel control in a one-thread run is a usage
     error, `off` is accepted, and the banner lists the controls that have
     no effect in the run, with the reason;
@@ -116,10 +117,19 @@ bad.write_text("bilevel_lambda_probing off\n")
 out = run(["--options-file", str(bad)], code=1)
 assert "Invalid line 1 of the options file" in out, out
 run(["--options-file", str(scratch / "missing.opt")], code=1)
-out = run(["-o", "bilevel_no_such_control=off"], code=1)
-assert "HiGHS rejected 'bilevel_no_such_control=off'" in out, out
-out = run(["-o", "bilevel_lambda_probing=maybe"], code=1)
-assert "HiGHS rejected 'bilevel_lambda_probing=maybe'" in out, out
+# An indented comment line is a comment.
+commented = scratch / "commented.opt"
+commented.write_text("  # an indented comment\n\t# a tab\n"
+                     "bilevel_lambda_probing = off\n")
+assert settings(run(["--options-file", str(commented)])) == \
+    ["bilevel_lambda_probing=off (explicit)"]
+# A setting HiGHS rejects stops the run before the banner and the load.
+for bad_setting in ("bilevel_no_such_control=off",
+                    "bilevel_lambda_probing=maybe",
+                    "bilevel_compl_propagation=8"):
+    out = run(["-o", bad_setting], code=1)
+    assert "HiGHS rejected '" + bad_setting + "'" in out, out
+    assert "Configuration" not in out and "Instance" not in out, out
 
 
 # Parallel controls: an explicit on in a one-thread run is a usage error
@@ -137,8 +147,13 @@ rows = features(run([]))
 assert rows[0] == "all defaults", rows
 assert any(r.startswith("no effect (one thread): ") and
            "bilevel_parallel_tree" in r for r in rows), rows
-assert any(r.startswith("no effect (needs bilevel_compl_node_cuts): ")
-           for r in rows), rows
+# The cut-use detector acts without node cuts at more than one worker, so it
+# is never listed; globalization and bound-product cuts are.
+needs_node_cuts = [r for r in rows
+                   if r.startswith("no effect (needs bilevel_compl_node_cuts): ")]
+assert len(needs_node_cuts) == 1, rows
+assert "bilevel_node_cut_globalization" in needs_node_cuts[0], rows
+assert "bilevel_cut_use_detector" not in needs_node_cuts[0], rows
 rows = features(run(["-C", "both"]))
 assert not any("needs bilevel_compl_node_cuts" in r for r in rows), rows
 rows = features(run(["--preset", "literature"]))

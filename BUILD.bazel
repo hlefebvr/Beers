@@ -54,6 +54,8 @@ cc_library(
         "highs/interfaces/highs_c_api.cpp",
         "highs/HighsExternalApi.cpp",
         "highs/HighsExternalDeps.cpp",
+        # included by beers/core/version.cpp only
+        ":beers-version",
     ] + glob([
         "highs/io/*.cpp",
         "highs/io/filereaderlp/*.cpp",
@@ -181,7 +183,8 @@ cc_binary(
 # "." include dir exported by :highs resolves the beers/ prefix.
 #
 # Bazel builds outside git, so the version is beers/VERSION verbatim (CMake
-# derives it from the beers-v* tags, beers/cmake/beers-version.cmake).
+# derives it from the beers-v* tags, beers/cmake/beers-version.cmake).  The
+# header is compiled into :highs (beers/core/version.cpp).
 genrule(
     name = "beers-version",
     srcs = ["beers/VERSION"],
@@ -195,7 +198,6 @@ cc_binary(
         "beers/app/RunBeers.cpp",
         "beers/app/presets.cpp",
         "beers/app/presets.h",
-        ":beers-version",
     ] + glob(["beers/**/*.hpp"]),
     visibility = ["//visibility:public"],
     deps = [

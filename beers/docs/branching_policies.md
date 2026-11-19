@@ -4,7 +4,7 @@ How to add a new rule for choosing **which complementarity pair to branch on**, 
 through on one example: *branch on the violated pair with the smallest index*.
 
 The interface and registry live in
-[`highs/mip/HighsComplementarityBranching.h`](../mip/HighsComplementarityBranching.h);
+[`beers/mip/HighsComplementarityBranching.h`](../mip/HighsComplementarityBranching.h);
 its header comment is the reference, and this page is the walkthrough. Integer branching
 is not affected: it is upstream HiGHS code, and pair branching only runs at a node where
 no integer column was selected.

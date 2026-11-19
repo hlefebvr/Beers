@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  ComplementarityBranchingPolicy: registry, built-in rules, engine
-///         contracts (mip/HighsComplementarityBranching.h).
+///         contracts (beers/mip/HighsComplementarityBranching.h).
 ///
 ///         Two layers:
 ///          - CONTROLLED unit tests of the policy side: hand-built candidate

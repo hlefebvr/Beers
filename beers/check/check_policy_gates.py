@@ -31,9 +31,11 @@ FIELDS = ("Status", "Primal bound", "Dual bound", "Nodes", "LP iterations",
 
 
 def solve(instance, env=None, args=(), time_limit=60):
+    # Only the arms' own variables: none of the caller's solver variables
+    # (diagnostic knobs, old names that would stop the run) reaches a run.
     full_env = {k: v for k, v in os.environ.items()
-                if not k.startswith(("HBS_FACE_CANON", "BEERS_PROP_",
-                                     "HBS_LAMBDA_PROBE"))}
+                if not k.startswith(("BEERS_", "HIGHS_", "PADM_",
+                                     "HBS_"))}  # rename-to-beers: keep
     full_env.update(env or {})
     proc = subprocess.run([solver, "-i", str(instance), "-r", "lp-lp", "-j", "1",
                            "-t", str(time_limit), *args],
