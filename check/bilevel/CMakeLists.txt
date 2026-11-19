@@ -631,23 +631,25 @@ if(BUILD_BILEVEL)
   endforeach()
 
   # The probe route's wall-rate guard (HBS_PIN_PROBE_GUARD, default on
-  # only in wall mode).  A 5-iteration probe cap makes capped solves; floor 0
-  # and a 5-iteration sample force the native sample; ratio 0 forces the
-  # native verdict (the engine is released mid-pass, the native solver
-  # continues from its own iterate, no rebase), ratio 1e9 the engine verdict
-  # (the engine resumes from its checkpoint).  Proven optimum both ways.
+  # only in wall mode).  The guard samples capped probe solves only; on
+  # interKP-400-100-4-3 sides cap out at the probe's 200-iteration cap
+  # (kProbeIterLimit).  Floor 0 and a 5-iteration sample force the native
+  # sample; ratio 0 forces the native verdict (the engine is released
+  # mid-pass, the native solver continues from its own iterate, no
+  # rebase), ratio 1e9 the engine verdict (the engine resumes from its
+  # checkpoint).  Proven optimum both ways.
   foreach(_v native engine)
     if(_v STREQUAL "native")
       set(_ratio 0)
     else()
       set(_ratio 1e9)
     endif()
-    _hbs_test(hbs_pin_probe_guard_${_v}_bmilplib_110_10
-              "benchmark-mixed-integer/bmilplib_110_10" 30 ""
+    _hbs_test(hbs_pin_probe_guard_${_v}_interKP-400-100-4-3
+              "benchmark-interdiction/interKP-400-100-4-3" 60 ""
               --require-optimal
               --require "PIN_NODE_PROBE_GUARD verdict=${_v} ")
-    set_tests_properties(hbs_pin_probe_guard_${_v}_bmilplib_110_10_highs_bnb PROPERTIES
-      ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PIN_NODE_LP_REPORT=1;HBS_PIN_PROBE_GUARD=1;HBS_PROBE_ITERLIMIT=5;HBS_PIN_PROBE_GUARD_ITERS=5;HBS_PIN_PROBE_GUARD_FLOOR_US=0;HBS_PIN_PROBE_GUARD_RATIO=${_ratio}")
+    set_tests_properties(hbs_pin_probe_guard_${_v}_interKP-400-100-4-3_highs_bnb PROPERTIES
+      ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PIN_NODE_LP_REPORT=1;HBS_PIN_PROBE_GUARD=1;HBS_PIN_PROBE_GUARD_ITERS=5;HBS_PIN_PROBE_GUARD_FLOOR_US=0;HBS_PIN_PROBE_GUARD_RATIO=${_ratio}")
   endforeach()
 
   # M11c: the route's base re-solve (rebase) keeps its progress across a
