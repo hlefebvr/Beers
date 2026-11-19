@@ -1242,9 +1242,10 @@ contracts are in the documents named.
 | parallel tree with engines on every worker | `hbs_general20-20-20-20-20-2_j3_engine` |
 | face lane start rule and iteration fallback | `hbs_face_lane_start`, `hbs_face_iteration_fallback` |
 
-Every ctest mode is run three ways: default, `HBS_PIN_NODE_LP=0` and
-`HBS_FACE_CANON=0` (179 tests, all passing in each mode at the landing form
-of PR #49, 2026-11-13).
+At the landing form of PR #49 (2026-11-13) every ctest mode was run three
+ways: default, `HBS_PIN_NODE_LP=0` and the node branching point (179 tests,
+all passing in each mode).  The third mode's environment switch is gone; the
+node point is `--highs-option mip_complementarity_branching_point=node`.
 
 Platform notes:
 
