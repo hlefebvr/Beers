@@ -7620,6 +7620,8 @@ void HighsMipSolverData::setCallbackDataOut(
   double mip_rel_gap;
   limitsToBounds(dual_bound, primal_bound, mip_rel_gap);
   mipsolver.callback_->data_out.running_time = mipsolver.timer_.read();
+  // The work of the master's joint LP: a node relaxation without one counts
+  // its node work in its own cumulativeWork(), which is not included.
   mipsolver.callback_->data_out.synthetic_ticks =
       mipsolver.mipdata_->getLp().effort();
   mipsolver.callback_->data_out.objective_function_value =

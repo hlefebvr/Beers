@@ -15,15 +15,18 @@ registry [`beers/node/node_relaxation_registry.{h,cpp}`](../node/node_relaxation
 Every tree search (`HighsSearch`) owns one `beers::NodeRelaxation`. It is the object the
 search asks for the relaxation of the node it is at: solve it, give me the bound and the
 point, give me the lambda to rank the pair branching candidates with, take these cut rows.
-The search never touches an LP of its own any more.
+The search solves no node LP of its own; the one exception is the fresh LP it builds for a
+node whose relaxation could not decide it (the recovery and the all-fixed path, section 3),
+and that LP is wrapped in a temporary `DefaultNodeRelaxation` too.
 
 `DefaultNodeRelaxation` is the joint LP: one `HighsLpRelaxation` over (x, y, lambda,
 slacks) plus the cut rows, the worker's LP (`mipdata->lps[k]`), which it wraps without
 owning, and the lambda clean-up worker (`bilevel_dual_cleanup`), which it owns. It is the
-solver as it was before the interface existed: every tree is identical.
+reference: a relaxation that forwards every call to it gives the default's tree exactly
+(section 7).
 
 **Scope.** Tree nodes only. The root node (root LP, root cuts, root probing, root
-heuristics) and the restart's rebuild still work on the root LP `lps[0]` directly. The
+heuristics) and the restart's rebuild work on the root LP `lps[0]` directly. The
 first tree node, solved by the first dive, is a tree node.
 
 **Selecting one.** The option `bilevel_node_relaxation` names the implementation:
@@ -157,7 +160,9 @@ work units (`LpSolverInterface::effort()`; on the HiGHS backend the synthetic ti
 [determinism.md](determinism.md)). The lambda probe's gates read it. Work spent in
 `branchingDuals` is not part of it. `cumulativeWork()` is monotone over the instance's life;
 the barrier loop's deterministic ramp-up gate reads the master's. Iterations go to the
-search's LP iteration counts. The "Synthetic ticks" report row still reads the root LP.
+search's LP iteration counts. The "Synthetic ticks" report row and the `synthetic_ticks`
+value of the user callback (`HighsCallbackOutput`) read the work of the master's joint LP
+`lps[0]`: without a joint LP they do not include your node work (`cumulativeWork()`).
 
 ## 5. Cut rows
 
@@ -200,14 +205,23 @@ weaken your bound.
 
 ## 7. Writing your own: a forwarding start
 
-Work on a branch from the commit that adds the selector (`node: select the node relaxation
-and give it the search's lifetime`). Your files go to `beers/node/` and into the build lists
-(`cmake/sources.cmake`, sources and headers; `highs/meson.build`).
+Work on a branch that contains `beers/node/node_relaxation_registry.h`. Your files go to
+`beers/node/` and into the build lists (`cmake/sources.cmake`, sources and headers;
+`highs/meson.build`).
 
 **Stage A, forwarding.** Hold a `DefaultNodeRelaxation` built from `setup.joint_lp` and
 forward every method; `clone` wraps the inner clone. With `-o bilevel_node_relaxation=hello`
 the run must give the default's tree: status, objective, nodes, LP iterations and ticks.
 That is a free check of your plumbing.
+
+Forward the methods with a default body as well as the pure virtual ones: the compiler does
+not ask for them, and each one you leave out silently changes the tree. `jointLp()` (without
+it: pool-only separation and no stock heuristics), `cutRowSupport()` and `acceptCuts()`,
+`openTrials()` (no strong branching), `reducedCosts()`, `degeneracyFactor()`,
+`reduceDomainWithDuals()`, `boundConflict()`, `infeasibilityConflict()`, `setIterationLimit()`,
+`averageSolveIterations()`, the three start calls (`setStart`, `restoreStart`,
+`refreshStartAfterSeparation`) and the three branching-lambda calls (`branchingDuals`,
+`overlayBranchingDuals`, `noteBranchingSelection`) all have one. The complete wrapper:
 
 ```cpp
 // beers/node/hello_node_relaxation.cpp
@@ -217,7 +231,63 @@ class HelloNodeRelaxation : public beers::NodeRelaxation {
       : inner_(std::move(inner)) {}
   const char* name() const override { return "hello"; }
   void syncDomain(HighsDomain& d) override { inner_->syncDomain(d); }
-  // ... every other method forwards the same way ...
+  void resetToGlobalDomain(const HighsDomain& d) override {
+    inner_->resetToGlobalDomain(d);
+  }
+  void setCutoff(double c) override { inner_->setCutoff(c); }
+  const beers::NodeSolveOutcome& evaluate(
+      const beers::NodeSolveRequest& r) override {
+    return inner_->evaluate(r);
+  }
+  const beers::NodeSolveOutcome& lastOutcome() const override {
+    return inner_->lastOutcome();
+  }
+  beers::NodeStartHandle commitSolve() override { return inner_->commitSolve(); }
+  void setStart(const beers::NodeStartHandle& s, bool c) override {
+    inner_->setStart(s, c);
+  }
+  void restoreStart() override { inner_->restoreStart(); }
+  void refreshStartAfterSeparation() override {
+    inner_->refreshStartAfterSeparation();
+  }
+  beers::CutRowSupport cutRowSupport() const override {
+    return inner_->cutRowSupport();
+  }
+  void acceptCuts(HighsCutSet& c) override { inner_->acceptCuts(c); }
+  void setIterationLimit(HighsInt l) override { inner_->setIterationLimit(l); }
+  const std::vector<double>* reducedCosts() const override {
+    return inner_->reducedCosts();
+  }
+  double degeneracyFactor(const HighsDomain& d) const override {
+    return inner_->degeneracyFactor(d);
+  }
+  void reduceDomainWithDuals(const beers::DualReductionContext& c) override {
+    inner_->reduceDomainWithDuals(c);
+  }
+  void boundConflict(const beers::ConflictContext& c) override {
+    inner_->boundConflict(c);
+  }
+  void infeasibilityConflict(const beers::ConflictContext& c) override {
+    inner_->infeasibilityConflict(c);
+  }
+  std::unique_ptr<beers::TrialSession> openTrials() override {
+    return inner_->openTrials();
+  }
+  beers::BranchingDuals branchingDuals(
+      const beers::BranchingDualRequest& r) override {
+    return inner_->branchingDuals(r);
+  }
+  bool overlayBranchingDuals(std::vector<double>& p) override {
+    return inner_->overlayBranchingDuals(p);
+  }
+  void noteBranchingSelection(bool b) override {
+    inner_->noteBranchingSelection(b);
+  }
+  double cumulativeWork() const override { return inner_->cumulativeWork(); }
+  double averageSolveIterations() const override {
+    return inner_->averageSolveIterations();
+  }
+  HighsLpRelaxation* jointLp() override { return inner_->jointLp(); }
   std::unique_ptr<beers::NodeRelaxation> clone(
       const beers::NodeRelaxationSetup& setup) const override {
     return std::unique_ptr<beers::NodeRelaxation>(
@@ -278,9 +348,10 @@ only, no branching lambda, no starts, trials whose point does not attain their b
 ## 9. What does not go through the interface
 
 - The root node (section 1) and the restart's export of the root LP with its cut rows.
-- The per-worker LP copies (`mipdata->lps`) stay: the driver's node separation with a joint
-  LP, the stock heuristics, the recovery and the restart need them.
-- The display line's complementarity column and the "Synthetic ticks" report row read the
-  root LP `lps[0]`, which for an implementation without a joint LP is not the tree's point.
+- The per-worker LP copies (`mipdata->lps`): the driver's node separation with a joint LP,
+  the stock heuristics, the recovery and the restart use them.
+- The display line's complementarity column, the "Synthetic ticks" report row and the user
+  callback's `synthetic_ticks` read the root LP `lps[0]`, which for an implementation without
+  a joint LP is not the tree's point and does not count its work.
 - Root-side users of the lambda clean-up (the root overlay, the user-solution repair) use it
   as a library, outside any relaxation.
