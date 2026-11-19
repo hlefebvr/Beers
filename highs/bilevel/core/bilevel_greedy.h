@@ -288,15 +288,13 @@ namespace highs::bilevel
         bool
         hpr_leader(Real time_limit, std::vector<Real>& out);
 
-        /// The time limit of `m`'s next solve when it is given `budget`
+        /// The time limit of a model's next solve when it is given `budget`
         /// seconds OF ITS OWN, on a model that is solved repeatedly.  See
         /// the long note in solve_follower_on: HiGHS read options_.time_limit
         /// against the object's CUMULATIVE run clock, so a bare per-solve
         /// budget was a countdown that had already expired.  The LP
-        /// interface's limit is per solve, which is that reading;
-        /// HBS_GREEDY_CUMULATIVE_CLOCK=0 restores the old one (the budget
-        /// less the seconds `m` has already solved for).
-        double solve_time_limit(const LpSolverInterface& m, Real budget) const;
+        /// interface's limit is per solve, which is that reading.
+        double solve_time_limit(Real budget) const;
 
         // The duals shipped with the follower solve foll_ is holding right
         // now, at leader `leader`: package_duals, then -- when they leave
@@ -365,9 +363,6 @@ namespace highs::bilevel
 
         const highs::bilevel::util::InstanceData& data_;
         bool ok_ = false;
-        /// HBS_GREEDY_CUMULATIVE_CLOCK: read HiGHS's time_limit as the
-        /// cumulative run clock it actually is (see give_budget)
-        bool cumulative_clock_ = true;
         std::vector<bool>  is_integer_;         // per UL column (declared)
         std::vector<Real>  lb_, ub_;           // UL column bounds
         bool               eff_bounds_ = false; // apply_column_bounds ran
@@ -395,10 +390,6 @@ namespace highs::bilevel
         MIPSolverExitCode optimize(LpSolverInterface& m, double time_limit,
                                    LpToggle presolve = LpToggle::kDefault,
                                    Real effort_cap = std::numeric_limits<Real>::infinity()) const;
-        // Seconds each LP has solved for (HBS_GREEDY_CUMULATIVE_CLOCK=0).
-        mutable double foll_secs_ = 0.0, fc_hpr_secs_run_ = 0.0,
-                       dual_lp_secs_ = 0.0;
-        double& solve_secs(const LpSolverInterface& m) const;
   public:
         /// Per-run solve census (reset by run(); the HBS_PADM_DEBUG
         /// `[greedy-budget]` line of greedy_compute_root): solves, simplex

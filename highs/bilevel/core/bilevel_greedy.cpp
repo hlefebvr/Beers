@@ -26,12 +26,7 @@ BilevelGreedy::BilevelGreedy(const Highs& src,
                        const std::vector<DomShift>& dom_shift)
           : data_(data)
         {
-          if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DOMBOUND_SHIFT",
-                                                 true))
-            dom_shift_ = dom_shift;
-          cumulative_clock_ =
-            ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_CUMULATIVE_CLOCK",
-                                               true);
+          dom_shift_ = dom_shift;
           ok_ = detect(src);
           if (ok_)
             build_follower(src);
@@ -663,7 +658,7 @@ BilevelGreedy::hpr_leader(Real time_limit, std::vector<Real>& out)
           if (!ensure_hpr_model()) return false;
           const auto t0 = std::chrono::steady_clock::now();
           const MIPSolverExitCode hpr_status =
-            optimize(*fc_hpr_, solve_time_limit(*fc_hpr_, time_limit),
+            optimize(*fc_hpr_, solve_time_limit(time_limit),
                      LpToggle::kDefault, time_limit);
           fc_hpr_secs_ = std::chrono::duration<Real>(
             std::chrono::steady_clock::now() - t0).count();
@@ -700,7 +695,6 @@ BilevelGreedy::optimize(LpSolverInterface& m, double time_limit,
           const double t0 = m.effort();
           LpSolveResult result;
           m.solve(request, result);
-          solve_secs(m) += result.seconds;
           if (clamped) ticks_run_ += m.effort() - t0;
           SolveTally& t = tally_[&m == foll_.get() ? 0
                                  : (&m == fc_hpr_.get() ? 1 : 2)];
@@ -712,16 +706,8 @@ BilevelGreedy::optimize(LpSolverInterface& m, double time_limit,
           return ::highs::bilevel::util::aux_lp_exit_code(m, result, "greedy");
         }
 
-double&
-BilevelGreedy::solve_secs(const LpSolverInterface& m) const
-        {
-          if (&m == foll_.get()) return foll_secs_;
-          if (&m == fc_hpr_.get()) return fc_hpr_secs_run_;
-          return dual_lp_secs_;
-        }
-
 double
-BilevelGreedy::solve_time_limit(const LpSolverInterface& m, Real budget) const
+BilevelGreedy::solve_time_limit(Real budget) const
         {
           // under a tick budget the work is bounded in ticks (optimize); the
           // wall limit is then only the deadline safety net
@@ -734,10 +720,7 @@ BilevelGreedy::solve_time_limit(const LpSolverInterface& m, Real budget) const
               // call is refused there rather than being handed a silly limit.
               eff = std::min(eff, std::max(Real(0), wall_left));
             }
-          // HBS_GREEDY_CUMULATIVE_CLOCK=0: the old absolute reading, a budget
-          // over every solve `m` has made
-          return cumulative_clock_
-            ? double(eff) : std::max(0.0, double(eff) - solve_secs(m));
+          return double(eff);
         }
 
 BilevelGreedy::FollowerStatus
@@ -806,8 +789,7 @@ BilevelGreedy::solve_follower_on(LpSolverInterface& m, const std::vector<Real>& 
           //
           // Pass the budget in the units HiGHS actually reads it in (the LP
           // interface's per-solve limit, solve_time_limit).
-          // HBS_GREEDY_CUMULATIVE_CLOCK=0 restores the old reading.
-          const double solve_limit = solve_time_limit(m, time_limit);
+          const double solve_limit = solve_time_limit(time_limit);
           // ---- the FIRST solve is the cold one; treat it as such ---------
           // Everything about this model is tuned for the warm path: it is
           // persistent, only the leader bounds move, so HiGHS keeps the basis
@@ -1155,7 +1137,7 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
                                            hi.data());
           }
           const auto t_sel = std::chrono::steady_clock::now();
-          optimize(*dual_lp_, solve_time_limit(*dual_lp_, time_limit),
+          optimize(*dual_lp_, solve_time_limit(time_limit),
                    LpToggle::kDefault, time_limit);
           const double sel_secs = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - t_sel).count();

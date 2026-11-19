@@ -706,7 +706,7 @@ but the mechanism is real.
 
 NOT covered: `cmflsp50-24-8-8_0_100`'s violation is a `[greedy-root]`
 candidate against a finite lambda ub (max 2829.8), i.e. the same bug class on
-the GREEDY side. `HBS_GREEDY_DOMBOUND_SHIFT` aggregates the C1.d dominated
+the GREEDY side. Greedy's dual shift aggregates the C1.d dominated
 multipliers onto their witness lambdas but nothing tells greedy about the
 finite bounds. Open.
 
@@ -728,13 +728,13 @@ Each consumer meets that aggregation wherever its own structure allows:
 
 * **KKT model** -- owns the dual columns, so it aggregates at construction
   (the pin). Nothing else to do.
-* **PADM** -- its 2nd block IS the dual model, so `HBS_PADM_DUAL_BOUNDS` adopts
+* **PADM** -- its 2nd block IS the dual model, so it adopts
   the model's dual column bounds wholesale and it solves the AGGREGATED dual
   from the start. Needs nothing side-specific (verified: 2497 of 2497 lb pins
   adopted on `neos-934278_0_100`).
 * **greedy** -- solves a PRIMAL follower LP and reads duals off reduced costs,
   so it solves the DISAGGREGATED dual and must be aggregated afterwards. That
-  is what `HBS_GREEDY_DOMBOUND_SHIFT` does, in `extract_duals`, in ONE loop
+  is what greedy's dual shift does, in `extract_duals`, in ONE loop
   over both sides.
 
 ### The single form is derived, not assumed
@@ -976,8 +976,8 @@ Measured (`HBS_DETERMINISTIC=1`, sequential, pinned binary + .so):
   short-circuit does not fire, all five lanes run, and no lane is starred --
   because none was taken. Same optimum, same 489 nodes, 7.3 s -> 8.1 s (the
   cost of the work that used to be skipped for nothing).
-* `tree-50_1-5-5_007` with `HBS_PADM_DUAL_BOUNDS=0` (a supported knob that
-  restores the free-ranged 2nd block, so PADM's duals violate the model and
+* `tree-50_1-5-5_007` with `HBS_PADM_DUAL_BOUNDS=0` (a knob, removed
+  2026-11-19, that restored the free-ranged 2nd block, so PADM's duals violate the model and
   the closure guard refuses the repair): baseline starred the rejected
   `padm-root` 30.0 and stopped. Now `padm-root` is rejected and `round-relax`
   49.0 is offered and certified -- the second candidate gets the turn the

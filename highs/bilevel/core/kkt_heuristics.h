@@ -166,8 +166,6 @@ namespace highs::bilevel
       // every KKT point.  That is fine here because PADM's output is only
       // ever a CANDIDATE which addIncumbent re-certifies; see the fuller
       // note on PadmReformulation::restrict_dual_columns.
-      //
-      // Gate HBS_PADM_DUAL_BOUNDS, default on.
       void
       apply_padm_dual_bounds(PadmProblem& p) const;
 
@@ -276,7 +274,7 @@ namespace highs::bilevel
       // portfolio passes.  A pair-side face dedup keeps a stalling
       // separation loop from paying twice for the same answer, and the
       // shared root pool -- re-grown with the separation work done so far,
-      // same HBS_HEUR_POOL_K sizing -- bounds the lane's total spend.
+      // same heur_pool_size sizing -- bounds the lane's total spend.
       void
       sepa_round_heuristics(const HighsCallbackOutput* data_out,
                             HighsCallbackInput* data_in);
@@ -617,14 +615,12 @@ namespace highs::bilevel
                     bool alt_seed = false);
 
       // What a PADM instance build reads off the KKT model: the certified
-      // integer columns (apply_padm_integrality) and, under
-      // HBS_PADM_DUAL_BOUNDS, the dual column bounds
+      // integer columns (apply_padm_integrality) and the dual column bounds
       // (apply_padm_dual_bounds).  Taken on the calling (MIP) thread, so a
       // build on another thread never reads model_.
       struct PadmBuildInputs
       {
         std::vector<Index> int_cols;
-        bool dual_bounds = false;
         RealVector dual_lb, dual_ub;
         std::size_t num_pinned = 0;   // LL-presolve zero pins (debug line)
         // Effective primal boxes for the 1st block; empty = none published.

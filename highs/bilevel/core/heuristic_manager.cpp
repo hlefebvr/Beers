@@ -28,14 +28,11 @@ HeuristicManager::heur_pool_size(const HighsCallbackOutput* d) const
           frac = Real(std::atof(f));
         if (frac > Real(0))
           return std::max(Real(2), frac * padm_opts_.bnb_time_limit);
-        // --- legacy: pool sized from the root work already spent ---------
-        Real pool_k = Real(1.5);
-        if (const char* k = std::getenv("HBS_HEUR_POOL_K"))
-          pool_k = Real(std::atof(k));
-        if (pool_k <= Real(0))
-          return Real(0);   // per-heuristic fractions, no pool at all
+        // --- legacy (HBS_HEUR_POOL_FRAC <= 0): pool sized from the root work
+        // already spent, kHeurPoolRootWorkMult times it -------------------
+        constexpr Real kHeurPoolRootWorkMult = Real(1.5);
         const Real root_work = heur_clock(d);
-        const Real ceiling = std::min(pool_k * root_work,
+        const Real ceiling = std::min(kHeurPoolRootWorkMult * root_work,
                                       padm_opts_.bnb_time_limit - root_work);
         return std::max(Real(2), ceiling);
       }
@@ -313,14 +310,7 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
           // after PADM above 0.15 if it is off above 0.10 -- and that path
           // has since been DELETED.  The chain has one order: completion,
           // then PADM.
-          // HBS_GREEDY_COUPLING_GATES_COMPLETION=0 makes the coupling gate
-          // inert: with the sweep deleted the completion is all greedy has,
-          // so a gate that does not stop it stops nothing.
-          const bool gate_completion =
-            ::highs::bilevel::util::hbs_env_on(
-              "HBS_GREEDY_COUPLING_GATES_COMPLETION", true);
-          const bool completion_gated =
-            gate_completion && coupling_gated && greedy_enabled_;
+          const bool completion_gated = coupling_gated && greedy_enabled_;
           if (completion_gated)
             {
               if (opts.mode != 0 && ::highs::bilevel::util::hbs_verbose())

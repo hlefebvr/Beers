@@ -1351,7 +1351,7 @@ Where each site fires (`-j 1`, both arms; the counts are identical):
 | B2 Kelley | tree-25_1-3-3_001 (19 cuts), tree-50_3-3-1_003 (12), tree-80_3-3-1_004 (14), rndgraph-50_1-3-3_002 (120) |
 | B3-B6 Slater (`HBS_SLATER=row HBS_SLATER_ALPHA_LP=1`) | bmilplib_410_10: 2 screen + 278 aux LPs, 112 of 574 duals covered and tightened, certificate row 112 nonzeros; xuLarge500-1: 2 + 353, 151 of 700, 151 |
 | B7 follower LP | every greedy completion row: 2AP05-1/-2/-15, lseu-0.9, T1-6-3, air04-0.1, rndgraph, tree-*, momentum1_0_100, enigma-0.5, interKP-*, ... |
-| B8 HPR seed | neos-933966_50_50 with `HBS_GREEDY_COUPLING_GATES_COMPLETION=0` (documented knob; the default gates this coupling-0.3 instance out), `mip_max_nodes=1`: the HPR LP runs twice and wins (`seed=hpr`) |
+| B8 HPR seed | neos-933966_50_50 with `HBS_GREEDY_COUPLING_GATES_COMPLETION=0` (a knob removed 2026-11-19; the default gates this coupling-0.3 instance out), `mip_max_nodes=1`: the HPR LP runs twice and wins (`seed=hpr`) |
 | B9 dual LP | momentum1_0_100: 1 candidate violates the effective dual box, 1 selected |
 | B10 polish | the Polish rows of the same runs (1-2 per run) |
 | B11/B12 walk (seeded, root-LP lanes) | 2AP05-2: 1,217 pinned LPs, 316 pivots, 13,575 tableau columns; 2AP05-15: 974 / 150 / 6,201; 2AP05-1: 764 / 330 / 14,438; enigma-0.5: 282 / 249 / 16,486; plusBCPIns_10_7_1: 138 / 134 / 14,969; lseu-0.9: 130 / 112 / 13,152; interKP-100-1-1: 368 / 111 / 10,894; general20-30-20-20-20-8: 1,553 / 85 / 3,725 |

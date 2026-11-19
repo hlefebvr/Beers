@@ -410,10 +410,10 @@ namespace highs::bilevel
       // (a witness is a singleton in y and the sign of its coefficient picks
       // the side, so one row can never serve both).
       //
-      // The consumer is HBS_GREEDY_DOMBOUND_SHIFT, which replays this same
-      // aggregation on the duals greedy read off its PRIVATE follower LP, so
-      // HiGHS cannot hand back a discarded representative.  Both sides need it
-      // for the same reason: greedy assembles mu_lb and mu_ub from the same
+      // The consumer is greedy's dual shift (BilevelGreedy's dom_shift_),
+      // which replays this same aggregation on the duals greedy read off its
+      // PRIVATE follower LP, so HiGHS cannot hand back a discarded
+      // representative.  Both sides need it for the same reason: greedy assembles mu_lb and mu_ub from the same
       // reduced costs (BilevelGreedy::extract_duals, max(0, +-rc)), and a
       // multiplier is nonzero exactly when its bound is tight.  The lb side
       // needs it MORE, because a follower variable sitting at its LOWER bound

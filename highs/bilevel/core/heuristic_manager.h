@@ -162,7 +162,7 @@ namespace highs::bilevel::core
       // attains it is optimal, so the remaining root heuristics are skipped.
       Real root_dual_bound_ = Real(1e300);
 
-      // ---- Root-heuristic budget (HBS_HEUR_POOL_K, 0 disables) ------------
+      // ---- Root-heuristic budget (HBS_HEUR_POOL_FRAC) ---------------------
       // ONE pool for the whole root-heuristic phase, drawn down in run order,
       // sized from the work the solve has ALREADY done rather than from a
       // fraction of the user's time limit.

@@ -208,8 +208,6 @@ namespace highs::bilevel
       void
       KktHeuristics::apply_padm_dual_bounds(PadmProblem& p) const
       {
-        if (!::highs::bilevel::util::hbs_env_on("HBS_PADM_DUAL_BOUNDS", true))
-          return;
         RealVector lb, ub;
         padm_dual_bound_snapshot(lb, ub);
         restrict_padm_duals(p, lb, ub, r_.ll_presolve_.pinned_dual_ids().size());
@@ -220,13 +218,8 @@ namespace highs::bilevel
       {
         PadmBuildInputs in;
         in.int_cols = certified_integer_primal_cols();
-        in.dual_bounds =
-          ::highs::bilevel::util::hbs_env_on("HBS_PADM_DUAL_BOUNDS", true);
-        if (in.dual_bounds)
-          {
-            padm_dual_bound_snapshot(in.dual_lb, in.dual_ub);
-            in.num_pinned = r_.ll_presolve_.pinned_dual_ids().size();
-          }
+        padm_dual_bound_snapshot(in.dual_lb, in.dual_ub);
+        in.num_pinned = r_.ll_presolve_.pinned_dual_ids().size();
         padm_primal_bound_snapshot(in.primal_lb, in.primal_ub);
         return in;
       }
@@ -263,8 +256,7 @@ namespace highs::bilevel
           }
         if (!in->int_cols.empty())
           p->impose_integrality(in->int_cols);
-        if (in->dual_bounds)
-          restrict_padm_duals(*p, in->dual_lb, in->dual_ub, in->num_pinned);
+        restrict_padm_duals(*p, in->dual_lb, in->dual_ub, in->num_pinned);
         if (!in->primal_lb.empty())
           p->restrict_primal_columns(in->primal_lb, in->primal_ub);
         return p;
@@ -690,8 +682,7 @@ namespace highs::bilevel
               // WALL half of it (only): PADM must not start once the lane has
               // spent the -t deadline.  The pool half is deliberately not
               // re-evaluated here -- a lane point must not newly stop PADM.
-              if (dvs_rootlp_ran_ && !stop_ && wall_left_now() <= Real(0)
-                  && ::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_STOP", true))
+              if (dvs_rootlp_ran_ && !stop_ && wall_left_now() <= Real(0))
                 stop_ = true;
               run_padm(data_out_, "[padm-root]", "padm-root");
               // SECOND between-engine check: PADM is through.
@@ -956,7 +947,7 @@ namespace highs::bilevel
       // and the solve reports 318.65 s.  Not starting an engine whose whole
       // allowance is already spent is not truncation -- it is the same
       // between-engine decision, made against the deadline instead of
-      // against the soft pool.  HBS_HEUR_WALL_STOP=0 opts out.
+      // against the soft pool.
       // Forwards to the ONE definition (HeuristicManager::wall_left,
       // anchored at note_callback_entry).  This used to be the only live
       // wall read in the chain; the other three sites read the stale
@@ -972,9 +963,7 @@ namespace highs::bilevel
       {
         if (stop_)
           return;
-        if (wall_left_now() <= Real(0)
-            && ::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_STOP",
-                                                  true))
+        if (wall_left_now() <= Real(0))
           {
             stop_ = true;   // the time is up; a point cannot buy more
             return;
@@ -1420,7 +1409,7 @@ namespace highs::bilevel
                 // used to be set only where dvs-rootlp itself ran, so on the
                 // skip-root-cost path the re-take never fired and PADM could
                 // start on a deadline this call had already spent -- the
-                // failure mode the HBS_HEUR_WALL_STOP record exists for.
+                // failure mode the wall stop in budget_check exists for.
                 // Set HERE, next to the spend, rather than on entry to the
                 // branch: the fallback is also gated on have_point() and
                 // dvs_nopoint_done_, so an earlier set would claim a spend
