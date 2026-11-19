@@ -205,8 +205,8 @@ bool HighsLpRelaxation::pinProbeEnabled() const {
 // HBS_PIN_PROBE_GUARD: the probe route's wall-rate guard
 // (ProbeRouteGuard).  Default on in wall mode (HBS_DETERMINISTIC=0) only: its
 // verdict reads the wall clock, which the deterministic contract excludes
-// (docs/determinism.md); =1 forces it on, =0 off.  Its unit of comparison is
-// the CAPPED solve: a probe solve that hits its iteration cap has done
+// (docs/determinism.md); set, it forces the guard on or off (env_flag.hpp
+// rule).  Its unit of comparison is the CAPPED solve: a probe solve that hits its iteration cap has done
 // exactly the cap's iterations from a probe start on either solver, so its
 // wall per iteration compares the two solvers on the same work.  Converged
 // solves are not compared: there the engine's checkpoint restore changes the
@@ -239,10 +239,10 @@ const ProbeGuardConfig& probeGuardConfig() {
     ProbeGuardConfig c;
     // Wall-clock verdicts are outside the deterministic contract
     // (docs/determinism.md): on by default only in wall mode
-    // (HBS_DETERMINISTIC=0); HBS_PIN_PROBE_GUARD=1 forces it on, =0 off.
-    c.on = !::highs::bilevel::core::det_effort();
-    if (const char* v = std::getenv("HBS_PIN_PROBE_GUARD"))
-      c.on = std::string(v) != "0";
+    // (HBS_DETERMINISTIC=0); HBS_PIN_PROBE_GUARD forces it on or off by the
+    // shared switch rule (0 / off / false / no: off; any other value: on).
+    c.on = ::highs::bilevel::util::hbs_env_on(
+        "HBS_PIN_PROBE_GUARD", !::highs::bilevel::core::det_effort());
     if (const char* v = std::getenv("HBS_PIN_PROBE_GUARD_RATIO"))
       c.ratio = std::max(0.0, std::atof(v));
     if (const char* v = std::getenv("HBS_PIN_PROBE_GUARD_ITERS"))
