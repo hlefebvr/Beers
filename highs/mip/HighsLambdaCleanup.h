@@ -80,13 +80,10 @@ class HighsRelaxedStat {
 // True iff HBS_LAMBDA_CLEANUP is set (cached; one value per process).
 bool lambdaCleanupEnabled();
 
-// HBS_USERSOL_DUAL_REPAIR -- re-derive a rejected user solution's duals at its
-// fixed primal point instead of discarding the candidate (DEFAULT ON;
-// HBS_USERSOL_DUAL_REPAIR=0 restores the plain discard).  A separate switch
-// from HBS_LAMBDA_CLEANUP on purpose: turning the cleanup off also changes
-// pair branching, so it cannot isolate this path's effect on a solve.
-// See HighsLambdaCleanup::repairAtFixedPrimal.
-bool userSolutionDualRepairEnabled();
+// A rejected user solution's duals are re-derived at its fixed primal point
+// instead of discarding the candidate, whenever the cleanup structure is
+// built (so HBS_LAMBDA_CLEANUP=0 also turns the repair off).  See
+// HighsLambdaCleanup::repairAtFixedPrimal.
 
 // Per-HighsSearch solver state: a persistent LP (lp_iface, design note
 // highs/bilevel/docs/lp_solver_interface.md) so the warm basis survives

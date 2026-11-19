@@ -1201,8 +1201,8 @@ node LP with degenerate duals.  Two ways around the 1-opt wall:
   was the original-space repair LP of each publish (fresh Highs + presolve
   per publish); see "Persistent certification repair LP" below.
 
-**Persistent certification repair LP** (`HBS_REPAIR_PERSIST`, default on;
-`transformNewIntegerFeasibleSolution`).  A publish that fails
+**Persistent certification repair LP**
+(`transformNewIntegerFeasibleSolution`).  A publish that fails
 `solutionFeasible` on the raw point (heuristic points meet rows only to
 feastol, so nearly every heuristic publish) gets a repair LP: `orig_model_`
 as a pure LP, one side of every complementarity pair pinned, integers fixed

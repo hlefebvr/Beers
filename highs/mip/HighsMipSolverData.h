@@ -504,7 +504,7 @@ struct HighsMipSolverData {
   // top of the next transformNewIntegerFeasibleSolution
   double repair_tick_cap_ = kHighsInf;
   // The certification repair LP of transformNewIntegerFeasibleSolution, kept
-  // across repairs (HBS_REPAIR_PERSIST, default on): orig_model_ with
+  // across repairs: orig_model_ with
   // integrality and bilevel_.pairs / row_pairs cleared, created on the first
   // repair and rebuilt when it holds no basis, a warm solve is lost, or a
   // bound change fails.  orig_model_ is fixed over this object's lifetime

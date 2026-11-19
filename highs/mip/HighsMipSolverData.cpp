@@ -4082,9 +4082,8 @@ void HighsMipSolverData::runSetup() {
                  "\n");
 }
 
-// HBS_REPAIR_PERSIST (default on): one persistent certification repair LP
-// per HighsMipSolverData, re-solved warm; off = a fresh LP per repair.
-// Either way a cold solve presolves unless mip_root_presolve_only: HiGHS
+// One persistent certification repair LP per HighsMipSolverData, re-solved
+// warm (the CLNS budget relies on it).  A cold solve presolves unless mip_root_presolve_only: HiGHS
 // skips presolve whenever the LP holds a basis, so the warm re-solves of the
 // persistent LP never presolve.  An unpresolved cold solve is cheaper on
 // xuLarge1000-1 (0.14 vs 0.77 s) but fails supportcase12_0_100's repair
@@ -4095,12 +4094,6 @@ void HighsMipSolverData::runSetup() {
 // transformNewIntegerFeasibleSolution).
 static const double kRepairWarmTickFactor = 2.0;
 static const double kRepairWarmTickFloor = 1e6;
-
-static bool repairPersist() {
-  static const bool on =
-      highs::bilevel::util::hbs_env_on("HBS_REPAIR_PERSIST", true);
-  return on;
-}
 
 // The repair LP's settings.  Every setting has a neutral meaning; the
 // limits (wall time, work cap) are per solve (transformNewIntegerFeasible-
@@ -4313,89 +4306,79 @@ try_again:
       repair_iters += (HighsInt)std::max<LpCount>(0, result.simplex_iterations);
       return result;
     };
-    // HBS_REPAIR_PERSIST=0: a fresh LP per repair, solved cold
-    std::unique_ptr<LpSolverInterface> tmp_lp;
-    LpSolverInterface* repair = nullptr;
     bool warm_lost = false;
-    if (!repairPersist()) {
-      tmp_lp = newRepairLp(mipsolver, col_lower, col_upper, row_lower,
-                           row_upper);
-      repair = tmp_lp.get();
-      if (repair) solve_repair(*repair, repair_tick_cap);
-    } else {
-      double cold_tick_cap = repair_tick_cap;
-      // A held LP without a basis (a presolved solve that ends infeasible,
-      // interrupted or at the time limit clears it) would only presolve
-      // again under the warm cap: rebuild it for a cold solve.
-      if (repair_lp_ && !repair_lp_->basisValid()) {
-        repair_lp_.reset();
-        ++repair_no_basis_;
-      }
-      if (repair_lp_) {
-        assert(repair_lp_->numCols() == orig_lp.num_col_ &&
-               repair_lp_->numRows() == orig_lp.num_row_);
-        const bool bounds_ok =
-            repair_lp_->changeColBoundsRange(0, orig_lp.num_col_ - 1,
-                                             col_lower.data(),
-                                             col_upper.data()) ==
-                LpReturn::kOk &&
-            (orig_lp.num_row_ == 0 ||
-             repair_lp_->changeRowBoundsRange(0, orig_lp.num_row_ - 1,
-                                              row_lower.data(),
-                                              row_upper.data()) ==
-                 LpReturn::kOk);
-        if (!bounds_ok) repair_lp_.reset();
-      }
-      if (repair_lp_) {
-        // The warm solve may spend kRepairWarmTickFactor x the last optimal
-        // cold solve's ticks (floor kRepairWarmTickFloor).  Beyond that the
-        // new point is far from the held basis and the unpresolved warm
-        // solve loses to a presolved cold one: neos-4722843-widden_0_100's
-        // warm repairs ran 40-84x the cold solve's ticks (3.1 s against
-        // 1.4 s cold), while every other warm repair over xu6 / real28 /
-        // hitdvs stayed within 0.64x of its cold solve or under 1.1e5
-        // ticks.  A lost warm solve (capped, or an outcome other than
-        // optimal / infeasible / time limit) is redone cold on a rebuilt
-        // LP, which becomes the next warm start -- unless the caller's tick
-        // cap is used up, in which case the warm result stands and goes
-        // through the same check as any repair result.
-        const double warm_tick_cap =
-            std::min(repair_tick_cap,
-                     std::max(kRepairWarmTickFloor,
-                              kRepairWarmTickFactor * repair_cold_ticks_));
-        const LpSolveResult result = solve_repair(*repair_lp_, warm_tick_cap);
-        const LpStatus st = result.status;
-        // Stopped by the work cap (nothing else can interrupt this LP):
-        // lost only when the warm cap, not the caller's, was the binding one.
-        warm_lost = st == LpStatus::kWorkLimit || st == LpStatus::kInterrupted
-                        ? warm_tick_cap < repair_tick_cap
-                        : st != LpStatus::kOptimal &&
-                              st != LpStatus::kInfeasible &&
-                              st != LpStatus::kTimeLimit;
-        if (warm_lost && repair_tick_cap - result.work > 0.0) {
-          repair_lp_.reset();
-          ++repair_cold_redo_;
-          cold_tick_cap = repair_tick_cap - result.work;
-        }
-      }
-      if (!repair_lp_) {
-        repair_lp_ = newRepairLp(mipsolver, col_lower, col_upper, row_lower,
-                                 row_upper);
-        if (repair_lp_) {
-          const LpSolveResult result = solve_repair(*repair_lp_, cold_tick_cap);
-          if (result.status == LpStatus::kOptimal)
-            repair_cold_ticks_ = result.work;
-        }
-      }
-      repair = repair_lp_.get();
+    double cold_tick_cap = repair_tick_cap;
+    // A held LP without a basis (a presolved solve that ends infeasible,
+    // interrupted or at the time limit clears it) would only presolve
+    // again under the warm cap: rebuild it for a cold solve.
+    if (repair_lp_ && !repair_lp_->basisValid()) {
+      repair_lp_.reset();
+      ++repair_no_basis_;
     }
+    if (repair_lp_) {
+      assert(repair_lp_->numCols() == orig_lp.num_col_ &&
+             repair_lp_->numRows() == orig_lp.num_row_);
+      const bool bounds_ok =
+          repair_lp_->changeColBoundsRange(0, orig_lp.num_col_ - 1,
+                                           col_lower.data(),
+                                           col_upper.data()) ==
+              LpReturn::kOk &&
+          (orig_lp.num_row_ == 0 ||
+           repair_lp_->changeRowBoundsRange(0, orig_lp.num_row_ - 1,
+                                            row_lower.data(),
+                                            row_upper.data()) ==
+               LpReturn::kOk);
+      if (!bounds_ok) repair_lp_.reset();
+    }
+    if (repair_lp_) {
+      // The warm solve may spend kRepairWarmTickFactor x the last optimal
+      // cold solve's ticks (floor kRepairWarmTickFloor).  Beyond that the
+      // new point is far from the held basis and the unpresolved warm
+      // solve loses to a presolved cold one: neos-4722843-widden_0_100's
+      // warm repairs ran 40-84x the cold solve's ticks (3.1 s against
+      // 1.4 s cold), while every other warm repair over xu6 / real28 /
+      // hitdvs stayed within 0.64x of its cold solve or under 1.1e5
+      // ticks.  A lost warm solve (capped, or an outcome other than
+      // optimal / infeasible / time limit) is redone cold on a rebuilt
+      // LP, which becomes the next warm start -- unless the caller's tick
+      // cap is used up, in which case the warm result stands and goes
+      // through the same check as any repair result.
+      const double warm_tick_cap =
+          std::min(repair_tick_cap,
+                   std::max(kRepairWarmTickFloor,
+                            kRepairWarmTickFactor * repair_cold_ticks_));
+      const LpSolveResult result = solve_repair(*repair_lp_, warm_tick_cap);
+      const LpStatus st = result.status;
+      // Stopped by the work cap (nothing else can interrupt this LP):
+      // lost only when the warm cap, not the caller's, was the binding one.
+      warm_lost = st == LpStatus::kWorkLimit || st == LpStatus::kInterrupted
+                      ? warm_tick_cap < repair_tick_cap
+                      : st != LpStatus::kOptimal &&
+                            st != LpStatus::kInfeasible &&
+                            st != LpStatus::kTimeLimit;
+      if (warm_lost && repair_tick_cap - result.work > 0.0) {
+        repair_lp_.reset();
+        ++repair_cold_redo_;
+        cold_tick_cap = repair_tick_cap - result.work;
+      }
+    }
+    if (!repair_lp_) {
+      repair_lp_ = newRepairLp(mipsolver, col_lower, col_upper, row_lower,
+                               row_upper);
+      if (repair_lp_) {
+        const LpSolveResult result = solve_repair(*repair_lp_, cold_tick_cap);
+        if (result.status == LpStatus::kOptimal)
+          repair_cold_ticks_ = result.work;
+      }
+    }
+    LpSolverInterface* repair = repair_lp_.get();
     repair_ticks_ += repair_ticks;
     this->total_repair_lp_iterations += repair_iters;
     if (highs::bilevel::util::hbs_verbose())
       snprintf(repair_trace, sizeof(repair_trace),
-               "[repair] n=%d persist=%d warm_lost=%d no_basis=%lld "
+               "[repair] n=%d warm_lost=%d no_basis=%lld "
                "cold_redo=%lld status=%s iters=%d ticks=%.4g time=%.3f",
-               int(total_repair_lp), int(repairPersist()), int(warm_lost),
+               int(total_repair_lp), int(warm_lost),
                (long long)repair_no_basis_, (long long)repair_cold_redo_,
                repair ? lpStatusToString(repair->lastResult().status)
                       : "no-lp",
@@ -8172,14 +8155,12 @@ bool HighsMipSolverData::certifyUserSolution(
     // Provisional: the reasons it could not even be attempted.  If it does
     // run, the note is replaced by what the LP actually said, so an
     // iteration-limit-out is never reported as a proof about the point.
-    repair_note = !userSolutionDualRepairEnabled() ? "disabled"
-                  : !lambda_cleanup_.built
+    repair_note = !lambda_cleanup_.built
                       ? lambda_cleanup_.notBuiltReason()
                   : integrality_violation_ > certtol
                       ? "integrality violation is out of its reach"
                       : "not attempted";
-    if (userSolutionDualRepairEnabled() && lambda_cleanup_.built &&
-        integrality_violation_ <= certtol) {
+    if (lambda_cleanup_.built && integrality_violation_ <= certtol) {
       // A separate vector: repairAtFixedPrimal reads `sol` while it
       // builds the LP and writes the result at the end, so the two must
       // not alias, and a failed repair must leave the candidate's own
