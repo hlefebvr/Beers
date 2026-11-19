@@ -38,7 +38,6 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
-#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -247,9 +246,6 @@ struct ArmLp {
   std::unique_ptr<LpSolverInterface> lp;
   const Model* model = nullptr;
   std::vector<double> cl, cu, rl, ru, cost;
-  // PCR_PARENT_BASIS: optimal bases by call id, the previous call's id
-  std::map<long long, LpBasis> bases;
-  long long lastId = -1;
 };
 
 struct CallOut {
@@ -470,14 +466,6 @@ void runCall(ArmLp& arm, const Call& c, CallOut& out, bool measureOnly) {
   int solves = 0;
   long long iters = 0;
   req.start = LpStart::kWarm;
-  // PCR_PARENT_BASIS=1: a call whose parent is not the previous call warm
-  // starts from the parent's optimal basis (what a per-node basis store
-  // would give); =2 also when the parent is the previous call (no-op).
-  static const int parentBasis = std::getenv("PCR_PARENT_BASIS") ? std::atoi(std::getenv("PCR_PARENT_BASIS")) : 0;
-  if (parentBasis > 0 && c.parent >= 0 && c.parent != arm.lastId) {
-    auto it = arm.bases.find(c.parent);
-    if (it != arm.bases.end()) lp.setBasis(it->second);
-  }
   // Per-call engine counters (pin arm)
   const pinlp::DualSimplex* eng = nullptr;
   if (const PinlpBackend* h = PinlpBackend::from(arm.lp.get())) eng = h->pinCleanupEngine();
@@ -512,13 +500,6 @@ void runCall(ArmLp& arm, const Call& c, CallOut& out, bool measureOnly) {
       out.costEdit = int(cc1.costEditSolves - c0Cost);
     }
     out.nativeIt = iters - (laneIts() - l0It);
-  }
-  if (parentBasis > 0) {
-    arm.lastId = c.id;
-    if (stReal == LpStatus::kOptimal) {
-      LpBasis b;
-      if (lp.getBasis(b) != LpReturn::kError && b.valid) arm.bases[c.id] = b;
-    }
   }
   int result = 0;
   bool probed = false;
