@@ -7,8 +7,8 @@
 ///         compute the true bilevel optimum by brute force, and assert the
 ///         real B&C solver reproduces that exact optimum both with
 ///           (a) the DEFAULT config (root-aggregated SD block,
-///               complementarity kept) -- this arm used to set HBS_SD_CUT=1,
-///               a knob deleted in 2026-09 with the lazy SD path it fed, and
+///               complementarity kept) -- this arm used to switch on the
+///               lazy SD separator, deleted in 2026-09, and
 ///           (b) bilevel_sd_exact_row=on (persistent exact SD row, leader binarized,
 ///               complementarity dropped).
 ///
@@ -215,13 +215,15 @@ main(int argc, char** argv)
 
   // (a) default config: root-aggregated SD block -- bound-consistent, not
   // necessarily proven optimal on every run.  The env string is empty because
-  // the knob this arm used to set (HBS_SD_CUT) was deleted in 2026-09.
+  // the switch this arm used to set was deleted with the lazy SD separator
+  // in 2026-09.
   //
   // NOT distinct coverage from (b): bilevel_sd_exact_row defaults to on and (b)
   // asserts it fires on these same stems, so (a) takes the identical
   // SD-exact path, binarizing the leader and dropping complementarity.  It
-  // was equally redundant before the deletion (HBS_SD_CUT=1 did not suppress
-  // SD-exact either).  Arm (c) is the genuine complementarity-KEPT case.
+  // was equally redundant before the deletion (switching the separator on
+  // did not suppress SD-exact either).  Arm (c) is the genuine
+  // complementarity-KEPT case.
   check_bnb_config(bnb_bin, stem, "",
                     "default", brute_opt, /*require_optimal=*/false);
 

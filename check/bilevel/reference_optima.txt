@@ -2,7 +2,7 @@
 #
 # Ground truth from the independent CPLEX SOS1-KKT solver (sos1_kkt_solver) and
 # cross-checked against HiGHS with presolve OFF (`-p off` since 2026-09-20;
-# the earlier `HBS_PRESOLVE=off` knob was deleted 2026-09-11). Consumed by
+# before that an environment switch). Consumed by
 # check_kkt_bounds.py: for any instance listed here it asserts the returned
 # objective equals this value (and that the solver does NOT report Infeasible),
 # turning the bound-consistency test into a real correctness/regression test.

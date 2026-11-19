@@ -17,9 +17,9 @@ namespace highs::bilevel
 InstanceLoader::InstanceData
 InstanceLoader::get_instance_data()
       {
-	// Per-step wall times of the load phase (HBS_LOAD_TIMING=1), same
-	// idiom as the deleted HBS_VI_TIMING: the "instance load" figure hides
-	// whether a slow load is the MPS parse, the aux parse or our own
+	// Per-step wall times of the load phase (HBS_LOAD_TIMING=1), the
+	// same idiom as the deleted value-iteration timing switch: the
+	// "instance load" figure hides whether a slow load is the MPS parse, the aux parse or our own
 	// post-processing.
 	load_timing_ = ::highs::bilevel::util::hbs_env_on("HBS_LOAD_TIMING", false);
 

@@ -138,8 +138,8 @@ namespace highs::bilevel
                                    //  switch is the option bilevel_padm_node)
       /// HiGHS presolve string for the MAIN KKT model ("choose" = HiGHS
       /// default). "off" is the supported route to original-column-space
-      /// debugging (HIGHS_COMPL_CUT_CHECK_SOL, presolve A/B) -- the
-      /// HBS_PRESOLVE env knob this replaces was culled 2026-09-11.
+      /// debugging (HIGHS_COMPL_CUT_CHECK_SOL, presolve A/B) -- it replaces
+      /// an environment switch removed 2026-09-11.
       std::string presolve_;
       /// HiGHS `random_seed` for the main KKT model (0 = HiGHS default).
       /// Seeds the simplex tie-breaking, i.e. which vertex of the degenerate

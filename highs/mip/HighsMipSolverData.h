@@ -439,8 +439,8 @@ struct HighsMipSolverData {
   double clns_time_ = 0.0;  // cumulative wall in complementarityLns
   double clns_effort_ = 0.0;  // cumulative budget units (see complementarityLns)
   // The running ladder's whole budget and wall start: the hard wall clamp
-  // (HBS_HEUR_WALL_FACTOR) is taken against the ladder, not against one
-  // rung's leftover (a small leftover made the clamp fire under load).
+  // (kHeurWallFactor times the cap) is taken against the ladder, not against
+  // one rung's leftover (a small leftover made the clamp fire under load).
   double clns_ladder_budget_ = 0.0;
   double clns_ladder_t0_ = 0.0;
   // Simplex ticks of the original-space repair LPs (transform), so a
@@ -607,7 +607,7 @@ struct HighsMipSolverData {
   // owns the nodes (they live in per-worker queues, not in `nodequeue`);
   // -1 = show nodequeue.numActiveNodes() as usual.
   int64_t display_open_nodes_override_ = -1;
-  // --- Probe by-products beyond fixings (HBS_PROBE_ROOTLB / _DUALPROOF) ---
+  // --- Probe by-products beyond fixings (root bound, dual proofs) ---
   // A dual proof harvested from a refuted probe LP: sum vals*x <= rhs, valid
   // for every improving solution (cutoff-conditional, the same class as the
   // probe fixings). Globalized by computeDualProof against a PRISTINE
@@ -947,7 +947,7 @@ struct HighsMipSolverData {
   // aggressiveness knob, not a validity one.
   std::vector<size_t> complementarityProbeOrder() const;
   // Yield-stall limit of ONE probe pass (consecutive decision-free probes that
-  // end it): max(_STALL_MIN, min(_STALL_MAX, _STALL_FRAC * total_pairs)).
+  // end it): max(kStallMin, min(kStallMax, kStallFrac * total_pairs)).
   // See the .cpp for why the limit needs an upper bound as well as a floor.
   static size_t complProbeStallLimit(size_t total_pairs);
   // Seed (or refresh, until first consumed) the private probing LP from a

@@ -254,7 +254,7 @@ ComplPresolveTiming complTiming;
 // of scratch interval-tightening (FBBT) rounds run over local copies of the
 // hard bounds before the pair rules of each tighten call.  0 restores the
 // pre-C2 one-level residual certificates exactly (and skips the scratch pass
-// entirely).  Read-once env override, like the other HIGHS_COMPL_* knobs.
+// entirely).  Read-once env override.
 HighsInt complFbbtRounds() {
   static HighsInt v = [] {
     return (HighsInt)highs::bilevel::util::hbs_env_integer(

@@ -59,19 +59,12 @@ double complLeverageFrac() {
   }();
   return v;
 }
-// One-shot snapshot of the HBS_PROBE_* experiment-knob family for the
-// complementarity probe (probePass and its drivers). Latched per process on
-// first use -- the same per-process latching the former per-knob function-local
-// statics gave -- so every consumer reads one consistent set of values.
-// Each field preserves its knob's exact historical parse and default; the
-// per-knob semantics are documented at the use sites.
-// depth-2 diagnostic re-reads per call (its zero-cost-when-unset gate), and
-// the non-probe HIGHS_COMPL_PROBE_* family.
 // Backstop on the propagation sweep's eval count.  Not a knob: the work and
 // stall budgets always fire first, so this has never bound in practice.
 constexpr int kPropsweepEvals = 50000;
 // Pre-sniff length: the top (largest-value) pairs evaluated on a copy before
-// the main ascending scan.  Was HBS_PROBE_SNIFF; only the default was used.
+// the main ascending scan.  Formerly an environment setting; only the
+// default was used.
 constexpr size_t kPresniffLen = 4;
 // Per-solve iteration cap of the pre-sniff copy (see its use site).
 constexpr HighsInt kPresniffIterLimit = 1000;
@@ -79,33 +72,33 @@ constexpr HighsInt kPresniffIterLimit = 1000;
 // recorded run (2026-09-17 cleanup; each keeps its measurement in
 // docs/compl_probe.md).  Per-eval propagation is the adaptive policy (warm-up
 // of 50 evals, kept only if it refuted something) and the decision cascade
-// propagates every 8th decision -- both were HBS_PROBE_EVALPROP / _DECPROP,
-// whose non-default modes measured worse or never ran.  Cost perturbation
+// propagates every 8th decision -- both were environment settings, whose
+// non-default modes measured worse or never ran.  Cost perturbation
 // stays ON for probe LPs: it is load-bearing for the objective-bound bailout
-// (was HBS_PROBE_PERTURB).  The per-side explore-then-commit stall is
-// unconditional (was HBS_PROBE_ADAPT); the improving-solution bound and the
-// dual proofs are always harvested (were HBS_PROBE_ROOTLB / _DUALPROOF).
-constexpr double kProbeFutilitySecs = 30.0;    // was HBS_PROBE_FUTILITY
-constexpr int kProbeDecPropBatch = 8;          // was HBS_PROBE_DECPROP
-constexpr double kProbeTailFrac = 1.0;         // was HBS_PROBE_TAIL_FRAC
-constexpr double kProbeCapoutSecs = 2.0;       // was HBS_PROBE_CAPOUT_SECS
-constexpr int kPropsweepStall = 400;           // was HBS_PROBE_PROPSWEEP_STALL
-constexpr double kFallbackFrac = 0.02;         // was HBS_PROBE_ORDER_FALLBACK_FRAC
-constexpr double kFallbackMinSecs = 5.0;       // was HBS_PROBE_FALLBACK_MIN
-constexpr double kFallbackEffortFrac = 1.0;    // was HBS_PROBE_FALLBACK_FRAC
-constexpr double kFallbackFutileSecs = 2.0;    // was HBS_PROBE_FALLBACK_FUTILE
+// (formerly switchable).  The per-side explore-then-commit stall is
+// unconditional (formerly switchable); the improving-solution bound and the
+// dual proofs are always harvested (formerly switchable).
+constexpr double kProbeFutilitySecs = 30.0;
+constexpr int kProbeDecPropBatch = 8;
+constexpr double kProbeTailFrac = 1.0;
+constexpr double kProbeCapoutSecs = 2.0;
+constexpr int kPropsweepStall = 400;
+constexpr double kFallbackFrac = 0.02;
+constexpr double kFallbackMinSecs = 5.0;
+constexpr double kFallbackEffortFrac = 1.0;
+constexpr double kFallbackFutileSecs = 2.0;
 // Abort a pass once the effort since its last decision exceeds
 // max(kProbeTailMin, kProbeTailFrac x effort spent up to that decision)
 // (effort-secs).
-constexpr double kProbeTailMin = 2.0;          // was HBS_PROBE_TAIL_MIN
+constexpr double kProbeTailMin = 2.0;
 // After this many CONSECUTIVE forced solves that hit the per-solve iteration
 // cap (and have burnt at least kProbeCapoutSecs effort-secs), PAUSE the LP
 // (propagation-only evals) for 8 evals; a retry that caps again doubles the
 // pause, a converging retry resets it.  Probe time -39 %, outcomes unchanged.
-constexpr int kProbeCapout = 3;                // was HBS_PROBE_CAPOUT
+constexpr int kProbeCapout = 3;
 // Per-solve simplex iteration cap of EVERY probe LP (serial, parallel
 // workers); the best of five measured values.
-constexpr int kProbeIterLimit = 200;           // was HBS_PROBE_ITERLIMIT
+constexpr int kProbeIterLimit = 200;
 // Work budget of the propagation-only sweep over ALL pairs that runs before
 // any LP work (classic probing), in HighsDomain::getPropWork units,
 // deterministic (~2-7 s of sweep at the 70-240 M units/s calibrated
@@ -115,11 +108,12 @@ constexpr int kProbeIterLimit = 200;           // was HBS_PROBE_ITERLIMIT
 // sweep's decision set load-dependent and was withdrawn.)  The sweep is also
 // bounded by kPropsweepEvals (never binds) and the kPropsweepStall yield
 // stall.
-constexpr double kPropsweepWork = 5e8;         // was HBS_PROBE_PROPSWEEP_WORK
-// Every pass sweeps (was HBS_PROBE_PROPSWEEP) and runs reduced-cost fixing
+constexpr double kPropsweepWork = 5e8;
+// Every pass sweeps (formerly switchable) and runs reduced-cost fixing
 // from the duals of every new base optimum (the decided side's own solve),
-// not only the root's (was bilevel_reduced_cost_tightening); both are part of the measured
-// probe configuration.
+// not only the root's; both are part of the measured probe configuration.
+// Snapshot of the probe's remaining environment setting (diagnostics only),
+// latched per process on first use.
 struct ProbeEnvConfig {
   bool trace;          // HBS_PROBE_TRACE: probe tracing/time-split diagnostics
 };
@@ -1373,7 +1367,8 @@ void HighsMipSolverData::complementarityProbeSeedLp(
   // Cost perturbation stays ON for probe LPs -- it is LOAD-BEARING, not just
   // anti-cycling: the PERTURBED dual objective crossing the cutoff triggers
   // the objective-bound bailout (confirmed by the exact Lagrangian check).
-  // (measurements: docs/compl_probe.md; the =0 switch was HBS_PROBE_PERTURB)
+  // (measurements: docs/compl_probe.md; the perturbation used to have an
+  // off switch)
   if (probeEnv().trace)
     fprintf(stderr,
             "[probe] seed complprobelp: lp_rows=%d model_rows=%d cuts_in_pool=%d "
@@ -1735,11 +1730,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   auto evalSide = [&](const HighsDomainChange& force,
                       bool lp_allowed = true) -> double {
     ++dbg_scanned;
-    // Per-eval propagation of the force (HBS_PROBE_EVALPROP: 2 = adaptive,
-    // the default; 1 = always; 0 = never).  Skipping is VALID: the LP solves
-    // a weaker relaxation, so z can only be weaker -- fewer decisions at
-    // worst, never a wrong one.  Adaptive propagates for a warm-up window and
-    // drops it if it refuted nothing. (measurements: docs/compl_probe.md)
+    // Per-eval propagation of the force is adaptive (the former always/never
+    // settings are gone).  Skipping is VALID: the LP solves a weaker
+    // relaxation, so z can only be weaker -- fewer decisions at worst, never
+    // a wrong one.  Adaptive propagates for a warm-up window and drops it if
+    // it refuted nothing. (measurements: docs/compl_probe.md)
     const bool eval_prop =
         force_eval_prop || dbg_scanned <= 50 || dbg_prop > 0;
     const size_t stack0 = dom.getDomainChangeStack().size();
@@ -1901,8 +1896,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   };
   // Apply a decided side globally (record it + cascade its propagation). Sets
   // `proved` if the decision makes the domain infeasible (root closure).
-  // Decision-cascade propagation policy (HBS_PROBE_DECPROP): 1 = propagate
-  // every decision, N>1 = batch every N-th, 0 = never.  Skipping is VALID
+  // Decision-cascade propagation runs every kProbeDecPropBatch-th decision
+  // (8).  Skipping is VALID
   // (the LP still gets the fixing itself via flushDomain; a weaker domain
   // only weakens later z bounds -- fewer decisions at worst, never wrong
   // ones), it only risks thinning the cascade.
@@ -2001,7 +1996,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       share->proved.store(true, std::memory_order_relaxed);
     }
   };
-  // Per-side explore-then-commit (was HBS_PROBE_ADAPT, always on): each
+  // Per-side explore-then-commit (always on): each
   // forced side -- A (dual lambda=0) and B (primal s=0/row active) -- runs an
   // INDEPENDENT yield-stall armed from the FIRST probe; stall_limit
   // consecutive misses aborts that side (fall back to propagation-only), a
@@ -2014,13 +2009,13 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (refuted) { miss = 0; aborted = false; }
     else if (did_lp && ++miss >= stall_limit) aborted = true;
   };
-  // Futility gate (HBS_PROBE_FUTILITY = effort-seconds, default 30, 0
-  // disables): abort a pass that has produced NO decision anywhere -- own,
-  // peer, or closure -- after this much effort; once a pass finds any fixing
-  // the gate is off (dry-up after productivity is the per-side stall's job).  Like
-  // the per-side stall aborts above, stopping only ever forgoes potential
-  // fixings, never emits a wrong one.  WALL-based on purpose:
-  // objective-quality signals are family-dependent dead ends.
+  // Futility gate (kProbeFutilitySecs = 30 effort-seconds): abort a pass
+  // that has produced NO decision anywhere -- own, peer, or closure -- after
+  // this much effort; once a pass finds any fixing the gate is off (dry-up
+  // after productivity is the per-side stall's job).  Like the per-side
+  // stall aborts above, stopping only ever forgoes potential fixings, never
+  // emits a wrong one.  WALL-based on purpose: objective-quality signals are
+  // family-dependent dead ends.
   // (dead-end catalog + measurements: docs/compl_probe.md)
   auto futileAbort = [&](bool report) -> bool {
     if (futility_secs <= 0.0 || !use_lp || !config.effort_gates) return false;
@@ -2251,7 +2246,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // scan mode 12).  Its one failure mode (eil33, nursesched: the refuting
   // pairs are the large-value ones and the ascending scan stalls with
   // nothing) is detected AT the stall: if the ascending phase decided fewer
-  // than HBS_PROBE_ORDER_FALLBACK_FRAC (default 0.02) of the pairs it
+  // than kFallbackFrac (0.02) of the pairs it
   // scanned, the unscanned remainder is rescanned from the large end with
   // fresh counters.
   size_t presniff_decisions = 0;
@@ -7462,7 +7457,7 @@ void SdTemplateRemapper::report(const HighsLogOptions& log_options,
                  (int)links_zero, (int)links_folded, (int)links_expr_folded);
   // PARTIAL collapse was previously invisible: the line above fires only
   // when EVERY link vanishes (and the [sd-remap] stderr breakdown that once
-  // showed it went with its HBS_SEEDED_CUTS_LOG knob in the knob cull).
+  // showed it went with its log switch in the knob cull).
   // That is why a whole class of foldable links went unnoticed.  Report it
   // whenever anything collapsed.
   else if (src.aggregate_root && links_kept > 0 &&

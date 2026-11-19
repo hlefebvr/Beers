@@ -412,8 +412,8 @@ namespace highs::bilevel
       //
       // This used to be an OBBT sweep -- one bound LP per lower-level row
       // over a dedicated presolved HPR separation model, thread-chunked.
-      // HBS_R_BOXBOUNDS=1 replaced it with the box reading in 2026-08 and
-      // became the default; the sweep lost on every axis measured (nodes,
+      // The box reading replaced it in 2026-08 (first opt-in, then the
+      // default); the sweep lost on every axis measured (nodes,
       // tree time with setup excluded, wall time, completion rate --
       // hard-killed on 140/434 vs 9) and on SOUNDNESS, proving an invalid
       // optimum on general30-30-30-20-20-9.  The sweep and its separation
@@ -614,9 +614,9 @@ namespace highs::bilevel
         /// but silent: a new or renamed tag changed which candidates get
         /// polished with no compile-time signal, and the failure mode is a
         /// lane quietly losing its polish.  That happened twice -- the
-        /// since-removed parallel greedy lanes, and the OFF arm of
-        /// HBS_ROUND_CAND_GREEDY_ONLY.  A typed field makes the next one a
-        /// compile error.
+        /// since-removed parallel greedy lanes, and the off arm of
+        /// the former greedy-only rounding-candidate switch.  A typed field
+        /// makes the next one a compile error.
         /// kUser: a user-registered heuristic (bilevel_heuristic.h).  Its
         /// points take part in the stop rules and the injection but NEVER
         /// seed a built-in engine (seed_improves, the polish bar and the DVS

@@ -193,7 +193,7 @@ main(int argc, char** argv)
   RelaxationMode relaxation = RelaxationMode::LP_LP;
   // HiGHS presolve for the main KKT model; "off" restores the
   // original-column-space debugging route (HIGHS_COMPL_CUT_CHECK_SOL,
-  // presolve A/B) that the HBS_PRESOLVE knob cull removed.
+  // presolve A/B), which used to need a separate environment switch.
   std::string presolve = "choose";
 
   auto parse_padm_mode = [](const std::string& m, int fallback) {

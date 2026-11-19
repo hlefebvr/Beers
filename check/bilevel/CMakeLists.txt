@@ -508,9 +508,9 @@ if(BUILD_BILEVEL)
 
   # ---------------------------------------------------------------------------
   # Strong-duality (SD) bounding work: bilevel_sd_exact_row
-  # (HBS_SD_CUT was deleted 2026-09 with the lazy SD separator.  NOTE: these
-  # _sdoff arms no longer disable the SURVIVING mechanism -- the -R root
-  # aggregation has no off switch, so they now only suppress SD-exact.)
+  # (the lazy SD separator and its switch were deleted 2026-09.  NOTE: these
+  # _sdoff arms only switch off bilevel_sd_exact_row; the -R root aggregation
+  # is controlled separately by bilevel_sd_root_block.)
   # (highs/bilevel/core/dual_bound_provider.hpp's DualBoundProvider
   # interface, wired into highs/bilevel/core/kkt_reformulation.hpp's
   # setup_lazy_sd_projected / add_exact_sd_row). Both flags run through the
