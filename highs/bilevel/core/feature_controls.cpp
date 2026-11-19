@@ -141,8 +141,9 @@ namespace highs::bilevel::core
              "Greedy follower-response completion of the root point",
              "HBS_GREEDY", "bilevel_root_heuristics"),
       on_off("bilevel_rounding", &F::bilevel_rounding,
-             "LP-point rounding: side-fix and polish of the root point",
-             "HBS_ROUND"),
+             "LP-point rounding: side-fix and polish of the greedy root "
+             "candidates",
+             "HBS_ROUND", "bilevel_root_heuristics bilevel_greedy"),
       on_off("bilevel_padm_root", &F::bilevel_padm_root,
              "PADM at the root (its stopping mode is -P)",
              "-P HBS_PADM", "bilevel_root_heuristics"),
