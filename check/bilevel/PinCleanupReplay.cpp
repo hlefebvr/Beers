@@ -25,6 +25,7 @@
 // prune claims with a verified Farkas ray) and the agreement of the product
 // pick argmax |primal| * |cleaned dual| over the raw-violated pairs (the
 // tree-impact proxy).
+#include "lp_iface/pin/PinEnv.h"
 #include "lp_iface/pin/PinTimers.h"
 #include "pin_bench_platform.h"
 
@@ -711,12 +712,10 @@ double median(std::vector<double> v) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  // Kernel cycle counters on for the reports (off by default in the
-  // solver); HBS_PIN_TIMERS=0 measures without them.
-  {
-    const char* e = std::getenv("HBS_PIN_TIMERS");
-    pinlp::setPinTimers(e == nullptr || std::atoi(e) != 0);
-  }
+  // Kernel cycle counters on by default here, for the reports (off by
+  // default in the solver); HBS_PIN_TIMERS follows the solver's switch
+  // rule, so 0 / off / false / no measure without them.
+  pinlp::setPinTimers(pinlp::pinEnvOn("HBS_PIN_TIMERS", true));
   if (argc < 2) {
     std::fprintf(stderr, "usage: %s FILE.trace [--cpu C] [--arms native,pin] [--reps R] [--tsv FILE] [--max-calls N]\n", argv[0]);
     return 1;

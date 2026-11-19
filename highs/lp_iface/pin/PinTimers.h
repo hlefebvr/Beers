@@ -3,9 +3,11 @@
 //
 // The rdtsc reads behind Counters::cycles / extraCycles / primalCycles and
 // the BasisFactor profiles cost a few percent of the LP wall, and no
-// decision reads them.  They are off unless the environment sets
-// HBS_PIN_TIMERS at startup or a tool calls
-// setPinTimers(true) (the replay benches and the unit tests do).  The
+// decision reads them.  They are off unless HBS_PIN_TIMERS is on at
+// startup (the switch rule of PinEnv) or a tool calls setPinTimers: the
+// engine unit tests and the cleanup replay bench turn them on by default
+// and read the same variable with the same rule, so HBS_PIN_TIMERS=0
+// measures without them there too.  The
 // factor's bench-only statistics (BasisFactor FtStats, CompactStats,
 // EtaProfile) follow the same switch.
 // -DPINLP_TIMERS=0 still compiles them out.

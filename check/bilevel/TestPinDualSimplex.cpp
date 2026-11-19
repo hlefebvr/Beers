@@ -52,6 +52,7 @@
 #include <vector>
 
 #include "Highs.h"
+#include "lp_iface/pin/PinEnv.h"
 #include "lp_iface/pin/PinTimers.h"
 #include "lp_iface/pin/DualSimplex.h"
 #include "pin_record_options.h"
@@ -3706,12 +3707,10 @@ void testRowEvents() {
 
 
 int main(int argc, char** argv) {
-  // Kernel cycle counters on for the reports (off by default in the
-  // solver); HBS_PIN_TIMERS=0 measures without them.
-  {
-    const char* e = std::getenv("HBS_PIN_TIMERS");
-    pinlp::setPinTimers(e == nullptr || std::atoi(e) != 0);
-  }
+  // Kernel cycle counters on by default here, for the reports (off by
+  // default in the solver); HBS_PIN_TIMERS follows the solver's switch
+  // rule, so 0 / off / false / no measure without them.
+  pinlp::setPinTimers(pinlp::pinEnvOn("HBS_PIN_TIMERS", true));
   (void)argc;
   (void)argv;
   // From the PR #49 review fixes (review item S9):

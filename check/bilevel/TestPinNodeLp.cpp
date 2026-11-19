@@ -18,6 +18,7 @@
 #include "lp_iface/PinlpRoute.h"
 #include "lp_iface/PinCleanupLane.h"
 #include "lp_iface/PinStartStore.h"
+#include "lp_iface/pin/PinEnv.h"
 #include "lp_iface/pin/PinTimers.h"
 #include "mip/HighsLpRelaxation.h"
 #include "parallel/HighsParallel.h"
@@ -1159,12 +1160,10 @@ void neutralRoutes() {
 }
 
 int main(int argc,char** argv) {
-  // Kernel cycle counters on for the reports (off by default in the
-  // solver); HBS_PIN_TIMERS=0 measures without them.
-  {
-    const char* e = std::getenv("HBS_PIN_TIMERS");
-    pinlp::setPinTimers(e == nullptr || std::atoi(e) != 0);
-  }
+  // Kernel cycle counters on by default here, for the reports (off by
+  // default in the solver); HBS_PIN_TIMERS follows the solver's switch
+  // rule, so 0 / off / false / no measure without them.
+  pinlp::setPinTimers(pinlp::pinEnvOn("HBS_PIN_TIMERS", true));
   if (argc>1 && std::string(argv[1])=="--benchmark") {
     denseSequence(argc>2 ? std::stoi(argv[2]) : 80,argc>3 ? std::stoi(argv[3]) : 1000,true);
   } else {
