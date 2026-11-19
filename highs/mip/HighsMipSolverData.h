@@ -395,7 +395,7 @@ struct HighsMipSolverData {
   // keep stock behavior. (rationale + measurements: docs/restart_policy.md)
   bool restart_sig_stalled_ = false;
   // Incumbent-triggered pure-pair restarts this solve (pairIncumbentRestartDue
-  // caps them at HBS_PAIR_RESTART_MAX); reset in init(), not per restart.
+  // caps them at 2); reset in init(), not per restart.
   HighsInt pair_inc_restarts_ = 0;
   // Cumulative wall time spent in root reduced-cost tightening
   // (complementarityAddRootRedcost + complementarityPropagateRootRedcost),

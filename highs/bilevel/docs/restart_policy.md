@@ -7,8 +7,9 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 Pure-pair models (no integer columns, complementarity pairs present) never
 take the stock restart triggers (`restartAllowed()` returns false); their one
-restart path is `pairIncumbentRestartDue` (`HBS_PAIR_RESTART`, default on,
-`_GAPFRAC` 0.25, `_MAX` 2, `_TREEWT` 0.5; see `solver_options.md`).
+restart path is `pairIncumbentRestartDue` (`HBS_PAIR_RESTART`, default on;
+gap share 0.25, at most 2 restarts, tree weight 0.5, all constants; see
+`solver_options.md`).
 
 Why, measured on the current code (branch `pair-restart-eval`, `-j 1`,
 `-t 300`; wall times were taken on a loaded box, node counts are
@@ -64,7 +65,7 @@ run stock even though the relaxation was LP-LP.  That path prints
 ## (History) Tree-restart yield gate for pure pair models (from HighsMipSolver.cpp, restart vote / huge-tree check)
 
 (The gate was unreachable behind the pure-pair ban and was removed
-2026-10-01; the incumbent trigger has its own cap, `HBS_PAIR_RESTART_MAX`.)
+2026-10-01; the incumbent trigger has its own cap of 2.)
 
 A huge-tree verdict answers "is continuing hopeless?", but a restart is only
 the right response when re-presolving will bake something in. For integer

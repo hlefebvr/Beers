@@ -4529,18 +4529,15 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
   if (!mipsolver.options_mip_->mip_allow_restart || restart_sig_stalled_)
     return false;
   if (mipsolver.options_mip_->presolve == kHighsOffString) return false;
-  // HBS_PAIR_RESTART_GAPFRAC (default 0.25): share of the gap at tree start,
-  // ref_ub - ref_lb, the incumbent must have closed since then (a primal-only
-  // test against a fixed yardstick); HBS_PAIR_RESTART_MAX (default 2): cap on
-  // incumbent-triggered restarts per solve; HBS_PAIR_RESTART_TREEWT (default
-  // 0.5): skip once this much tree weight is pruned (the tree is nearly done
-  // and a rebuild would throw it away).
-  static const double gapfrac =
-      highs::bilevel::util::hbs_env_double("HBS_PAIR_RESTART_GAPFRAC", 0.25);
-  static const HighsInt max_restarts = (HighsInt)highs::bilevel::util::
-      hbs_env_int("HBS_PAIR_RESTART_MAX", 2);
-  static const double max_treewt =
-      highs::bilevel::util::hbs_env_double("HBS_PAIR_RESTART_TREEWT", 0.5);
+  // gapfrac: share of the gap at tree start, ref_ub - ref_lb, the incumbent
+  // must have closed since then (a primal-only test against a fixed
+  // yardstick; 0.10 fires on 13 instances and hurts); max_restarts: cap on
+  // incumbent-triggered restarts per solve; max_treewt: skip once this much
+  // tree weight is pruned (the tree is nearly done and a rebuild would throw
+  // it away).
+  constexpr double gapfrac = 0.25;
+  constexpr HighsInt max_restarts = 2;
+  constexpr double max_treewt = 0.5;
   if (pair_inc_restarts_ >= max_restarts) return false;
   if (ref_ub == kHighsInf || !(upper_bound < ref_ub)) return false;
   if (double(pruned_treeweight) >= max_treewt) return false;

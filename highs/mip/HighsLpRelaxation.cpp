@@ -2269,8 +2269,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
 // this code, so -j 1 behaviour is today's.
 //
 // Static grace period (user decision 2026-09-23): the extra lanes start only
-// after dual simplex has run HBS_ROOT_RACE_GRACE seconds (default 1.0)
-// without finishing.  On the curated set ~400 of 434 root LPs finish inside
+// after dual simplex has run kRootRaceGraceSecs (1.0) without finishing.  On the curated set ~400 of 434 root LPs finish inside
 // it and pay nothing; the heavy ones lose at most the grace.  Wall-clock
 // based, hence nondeterministic; to be moved to ticks later.
 namespace {
@@ -2308,22 +2307,9 @@ struct RootRaceLane {
   double wall = 0.0;
   std::thread thread;
 };
-double rootRaceGrace() {
-  static const double v = [] {
-    const char* p = std::getenv("HBS_ROOT_RACE_GRACE");
-    const double g = p ? std::atof(p) : 1.0;
-    return g >= 0.0 ? g : 1.0;
-  }();
-  return v;
-}
-double rootRaceMaxNnz() {
-  static const double v = [] {
-    const char* p = std::getenv("HBS_ROOT_RACE_MAX_NNZ");
-    const double g = p ? std::atof(p) : 50e6;
-    return g > 0.0 ? g : 50e6;
-  }();
-  return v;
-}
+constexpr double kRootRaceGraceSecs = 1.0;
+// Largest LP that is raced (memory gate: every lane holds a copy).
+constexpr double kRootRaceMaxNnz = 50e6;
 // The per-lane trace is -V output; the default log carries the method list
 // (Configuration), the "Start ... root relaxation" line and the winner in
 // the Relaxation row.
@@ -2349,23 +2335,13 @@ std::string rootLpMethodLabel(const std::string& name) {
   if (name == "primal") return "primal simplex";
   return "dual simplex";
 }
-// Lane set: HBS_ROOT_RACE_LANES overrides (comma list; dual is implicit and
-// always runs on lpsolver).  Default "ipx,hipo" (a primal-simplex lane was
-// measured out, docs/root_lp_racing.md).  A name the backend does not offer
-// is skipped.
-std::vector<std::string> rootRaceLaneNames() {
-  const char* p = std::getenv("HBS_ROOT_RACE_LANES");
-  const std::string spec = p ? p : "ipx,hipo";
-  std::vector<std::string> out;
-  size_t start = 0;
-  while (start <= spec.size()) {
-    size_t comma = spec.find(',', start);
-    if (comma == std::string::npos) comma = spec.size();
-    const std::string tok = spec.substr(start, comma - start);
-    if (!tok.empty() && tok != "dual") out.push_back(tok);
-    start = comma + 1;
-  }
-  return out;
+// Lane set beside the dual simplex, which is implicit and always runs on
+// lpsolver: IPX and HiPO (a primal-simplex lane was measured out, and more
+// lanes are not better, docs/root_lp_racing.md).  A name the backend does
+// not offer is skipped.
+const std::vector<std::string>& rootRaceLaneNames() {
+  static const std::vector<std::string> names{"ipx", "hipo"};
+  return names;
 }
 // Whether lane `name` can run: ipx always, hipo when the HiPO solver is
 // built in.
@@ -2399,10 +2375,8 @@ bool HighsLpRelaxation::rootRaceEligible(bool valid_basis, bool use_simplex,
   else if (this->solved_first_lp) why = "not the first root solve";
   else if (bl.pairs.empty() && bl.row_pairs.empty()) why = "no pairs (plain MIP)";
   else if (nthreads < 2) why = "threads < 2";
-  else if (rootRaceLaneNames().empty())
-    why = "no lanes configured";
-  else if ((double)lpsolver->numNonzeros() > rootRaceMaxNnz())
-    why = "LP above HBS_ROOT_RACE_MAX_NNZ";
+  else if ((double)lpsolver->numNonzeros() > kRootRaceMaxNnz)
+    why = "LP above the race size limit";
   if (why && log_reason && rootRaceLog() && !mipsolver.submip &&
       !side_thread_mode_ &&
       !this->solved_first_lp)
@@ -2450,7 +2424,7 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
   const HighsInt nthreads =
       mo.threads > 0 ? mo.threads : (HighsInt)highs::parallel::num_threads();
   const double race_t0 = mipsolver.timer_.read();
-  const double grace = rootRaceGrace();
+  const double grace = kRootRaceGraceSecs;
   // Every lane is an LpSolverInterface of the relaxation's backend: no raw
   // solver access.  Dual simplex runs ONCE, start to finish, on this
   // thread; the lanes join it after the grace period if it is still going.

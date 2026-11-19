@@ -1619,7 +1619,7 @@ The M8 root race (`HighsLpRelaxation::runRootRace`, design and history in
 | Piece | Form |
 |---|---|
 | Lanes | `createLpSolver(lpsolver->kind())`, configured with the relaxation's `lp_settings_` (output off, `kFixed` threads); on HiGHS also `setEntry(kRun)`, `setBarrierSolver(ipx / hipo)`, `applyRelaxationTuning` and an IPM-phase clock through `setCallbackChain` |
-| Lane sets | `ipx,hipo` on HiGHS (`HBS_ROOT_RACE_LANES` overrides; the generic lane names `barrier` and `primal` serve a backend other than HiGHS, by capability); HiPO only when `HighsLpBackend::barrierSolverAvailable` reports it |
+| Lane sets | `ipx,hipo` on HiGHS (the generic lane names `barrier` and `primal` serve a backend other than HiGHS, by capability); HiPO only when `HighsLpBackend::barrierSolverAvailable` reports it |
 | Model | `getModel` before the dual starts; each lane `loadModel`s it on its own thread after the grace |
 | Lane solve | `kCold`, `kBarrier` + `crossover = kOn` (a `primal` lane: `kPrimalSimplex`), the dual's cutoff, the remaining wall clock, `interrupt` = the lanes' stop flag |
 | Dual | the relaxation's own solve with `interrupt` = the dual's stop flag (raised by a winning lane) |
