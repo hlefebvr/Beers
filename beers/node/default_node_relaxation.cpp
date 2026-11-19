@@ -16,6 +16,7 @@
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsRedcostFixing.h"
+#include "util/HighsCDouble.h"
 
 namespace beers {
 
@@ -60,8 +61,21 @@ class DefaultTrialSession : public TrialSession {
     if (HighsLpRelaxation::scaledOptimal(status)) lp_.performAging();
     outcome_.work = lp_.effort() - work0;
     outcome_.status = nodeSolveStatus(status);
+    // As for a node: the trial LP's point attains its objective, which
+    // bounds the child exactly when the LP is dual feasible.
+    const HighsMipSolver& mipsolver = lp_.getMipSolver();
+    const std::vector<double>& x = lp_.colValues();
+    HighsCDouble objective = 0.0;
+    for (HighsInt i = 0; i != mipsolver.numCol(); ++i)
+      objective += x[i] * mipsolver.colCost(i);
+    outcome_.objective = double(objective);
+    outcome_.bound_valid = dualFeasible(outcome_.status);
+    outcome_.bound = outcome_.objective;
+    outcome_.point_attains_bound = true;
+    outcome_.duals = DualMeaning::kJointFeasible;
     outcome_.point = &lp_.colValues();
-    outcome_.fractional = &lp_.getFractionalIntegers();
+    // A trial solve does not rebuild the LP's fractional list.
+    outcome_.fractional = nullptr;
     return outcome_;
   }
 

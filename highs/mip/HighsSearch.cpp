@@ -603,16 +603,21 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
             relaxation_->setCutoff(getUpperLimit());
         }
 
-        if (beers::dualFeasible(status)) {
+        // The child's bound is the trial's certified bound.  The point's
+        // objective stands for it only where the trial says the point
+        // attains it; otherwise the point feeds the scores alone.
+        if (trial.bound_valid) {
+          const double childbound =
+              trial.point_attains_bound ? solobj : trial.bound;
           if (upbranch) {
-            upbound[candidate] = solobj;
+            upbound[candidate] = childbound;
           } else {
-            downbound[candidate] = solobj;
+            downbound[candidate] = childbound;
           }
-          if (solobj > getOptimalityLimit()) {
+          if (childbound > getOptimalityLimit()) {
             addBoundExceedingConflict();
 
-            bool pruned = solobj > getCutoffBound();
+            bool pruned = childbound > getCutoffBound();
             if (pruned) mipsolver.mipdata_->debugSolution.nodePruned(localdom);
 
             localdom.backtrack();
@@ -624,7 +629,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
               branchUpwards(col, upval, fracval);
             }
             nodestack[nodestack.size() - 2].opensubtrees = pruned ? 0 : 1;
-            nodestack[nodestack.size() - 2].other_child_lb = solobj;
+            nodestack[nodestack.size() - 2].other_child_lb = childbound;
             nodestack[nodestack.size() - 2].skipDepthCount = 1;
             depthoffset -= 1;
 

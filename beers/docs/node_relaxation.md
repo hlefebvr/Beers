@@ -61,6 +61,24 @@ returns the start (`NodeStartHandle`) the node keeps for its children. `setStart
 `restoreStart` bring it back on a backtrack. A handle is opaque: a shared pointer to your
 state plus the address of a tag of yours (`kind`); ignore handles of another kind.
 
+**Trial solves.** `openTrials()` returns a `TrialSession` for strong branching (or `nullptr`:
+pseudocost branching alone). Each `solve(localdom)` evaluates the node under one trial bound
+change. The search reads only these fields of a trial's outcome:
+
+| field | what the search does with it |
+|---|---|
+| `status` | "solved": reads the point; `kInfeasible`: prunes the child as infeasible (with `infeasibilityConflict`); anything else: no information |
+| `point` | prices it with the model costs; that objective scores the candidate (pseudocosts, strong-branching scores) and nothing else. A primal feasible integral point is offered as an incumbent, which the search certifies |
+| `bound_valid`, `bound` | a valid lower bound on the child: it bounds the child and prunes it once it passes the optimality limit (with `boundConflict`). Without `bound_valid`, a point priced above the cutoff only asks for `boundConflict`, and the child is pruned only if that conflict makes its domain infeasible |
+| `point_attains_bound` | with `bound_valid`: the point's priced objective is the child's bound (`bound` is not read) |
+| `iterations` | strong-branching iterations |
+
+`objective`, `cutoff_reached`, `interrupted`, `duals`, `fractional` (may be `nullptr`) and
+`work` are not read. A point that does not attain its trial's bound never bounds or prunes a
+child. While a session is open the node outcome's `point` may show a trial's values (the
+session's destructor restores it), and `boundConflict` / `infeasibilityConflict` refer to the
+session's last trial solve.
+
 ## 3. What the search guarantees with a weaker relaxation
 
 The default reports a bound exactly when its LP is dual feasible, a point that attains it

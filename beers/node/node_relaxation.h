@@ -119,14 +119,41 @@ struct NodeSolveOutcome {
 };
 
 // Strong branching: trial solves of the node under tentative bound changes.
-// The destructor restores the node's own state; the node's last outcome is
-// never changed by a trial.
+// The destructor restores the node's own state.  A trial never changes the
+// node's outcome, except that its `point` may show a trial's values while
+// the session is open (the destructor restores it).  boundConflict and
+// infeasibilityConflict called while the session is open refer to its last
+// trial solve.
+//
+// What the search reads from a trial's outcome, and what each field
+// licenses:
+//   status          solved(): the point is read (below).  kInfeasible: the
+//                   child has no point better than the cutoff; it is
+//                   pruned, with infeasibilityConflict.  Any other status:
+//                   no information about the child.
+//   point           when solved(): priced by the search with the model
+//                   costs; that objective scores the candidate (pseudocosts,
+//                   strong-branching scores) and nothing else.  When also
+//                   primalFeasible() and integral, the point is offered as
+//                   an incumbent, which the search certifies itself.
+//   bound_valid,    a valid lower bound on the child (as
+//   bound           NodeSolveOutcome::bound): it bounds the child and prunes
+//                   it once it passes the optimality limit, with
+//                   boundConflict.  Without bound_valid a point priced
+//                   above the cutoff only asks for boundConflict; the child
+//                   is pruned only if that conflict makes its domain
+//                   infeasible.
+//   point_attains_  with bound_valid: the point's objective as the search
+//   bound           prices it is the child's bound (bound is not read).
+//   iterations      strong-branching iterations of the search.
+// Not read: objective, cutoff_reached, interrupted, duals, fractional
+// (may be nullptr), work.
 class TrialSession {
  public:
   virtual ~TrialSession() = default;
   // Solve the relaxation of the node under `localdom` (the node's domain
-  // with one trial bound change).  The outcome's objective is not set (the
-  // search prices the point itself).
+  // with one trial bound change).  The outcome stays valid until the next
+  // solve or the session's destruction.
   virtual const NodeSolveOutcome& solve(HighsDomain& localdom) = 0;
 };
 
