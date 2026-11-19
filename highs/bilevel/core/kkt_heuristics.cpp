@@ -1014,9 +1014,8 @@ namespace highs::bilevel
         if (n_lanes_ > 0)
           {
             // Each lane instance is a full InstanceData copy plus two HiGHS
-            // models, so a model above the nnz gate gets none.
-            const double max_nnz = ::highs::bilevel::util::hbs_env_double(
-              "HBS_PADM_LANES_MAX_NNZ", 5e6);
+            // models, so a model above the nnz gate gets none (memory gate).
+            constexpr double max_nnz = 5e6;
             const double nnz = double(model_.getLp().a_matrix_.numNz());
             std::string skip;
             if (m_.padm_opts_.mode == 0)
@@ -1026,11 +1025,11 @@ namespace highs::bilevel
             else if (Dimension(data_out_->mip_solution.size())
                      != ::highs::bilevel::util::hgs_num_vars(model_))
               skip = "no root point";
-            else if (max_nnz > 0.0 && nnz > max_nnz)
+            else if (nnz > max_nnz)
               {
                 std::ostringstream os;
                 os << "KKT model nnz " << std::setprecision(10) << nnz
-                   << " > HBS_PADM_LANES_MAX_NNZ " << max_nnz;
+                   << " > lane limit " << max_nnz;
                 skip = os.str();
               }
             else if (wall_left_now() <= Real(0))
@@ -1260,11 +1259,9 @@ namespace highs::bilevel
       {
         if (have_point())
           return Real(0);
-        Real m = m_.bnb_time_left(data_out_);
-        if (padm_nopoint_cap_ >= 0.0)
-          m = std::min(m, std::max(Real(0), Real(padm_nopoint_cap_)
-                                              - padm_nopoint_spent_));
-        return m;
+        const Real m = m_.bnb_time_left(data_out_);
+        return std::min(m, std::max(Real(0), Real(padm_nopoint_cap_)
+                                               - padm_nopoint_spent_));
       }
 
       void
@@ -1823,18 +1820,17 @@ namespace highs::bilevel
         // 0.15% move that owns no win.  The largest IMPROVING seeded call
         // sits at 4 174 nonzeros, so the threshold keeps 2.4x margin.  The
         // seeded lane's analogue of the lane's expensive-root-LP skip.
-        if (rpc.dvs_max_nnz > 0)
-          {
-            const HighsInt nnz = r_.model_.getLp().a_matrix_.value_.size();
-            if (int64_t(nnz) > rpc.dvs_max_nnz)
-              {
-                if (rpc.log)
-                  std::fprintf(stderr, "%s result=skip-max-nnz nnz=%d "
-                               "limit=%lld time=0.000\n", tag, int(nnz),
-                               (long long)rpc.dvs_max_nnz);
-                return;
-              }
-          }
+        {
+          const HighsInt nnz = r_.model_.getLp().a_matrix_.value_.size();
+          if (int64_t(nnz) > rpc.dvs_max_nnz)
+            {
+              if (rpc.log)
+                std::fprintf(stderr, "%s result=skip-max-nnz nnz=%d "
+                             "limit=%lld time=0.000\n", tag, int(nnz),
+                             (long long)rpc.dvs_max_nnz);
+              return;
+            }
+        }
         const HeurCandidate* src = nullptr;
         for (std::size_t i = first; i < cands.size(); ++i)
           {
@@ -2396,17 +2392,12 @@ namespace highs::bilevel
         //
         // The ceiling only ever binds where the fraction was going to exceed
         // it, so on every instance whose old probe was under 10 s this is
-        // bit-identical.  HBS_PADM_PROBE=0 disarms the probe;
-        // HBS_PADM_PROBE_MAX=0 drops the ceiling.
+        // bit-identical.  HBS_PADM_PROBE=0 disarms the probe.
         Real probe_frac = Real(0.4);
         if (const char* pf = std::getenv("HBS_PADM_PROBE"))
           probe_frac = Real(std::atof(pf));
-        Real probe_max = Real(10);
-        if (const char* pm = std::getenv("HBS_PADM_PROBE_MAX"))
-          probe_max = Real(std::atof(pm));
-        Real probe_secs = probe_frac * time_cap;
-        if (probe_max > Real(0))
-          probe_secs = std::min(probe_secs, probe_max);
+        constexpr Real probe_max = Real(10);
+        const Real probe_secs = std::min(probe_frac * time_cap, probe_max);
         const double probe_ticks = probe_frac > Real(0)
           ? double(probe_secs) * det_ticks_per_sec()
           : 0.0;

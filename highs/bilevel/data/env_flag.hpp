@@ -19,18 +19,6 @@
 
 namespace highs::bilevel::util
 {
-  // Pure OFF-word test, NO warning: for knobs that take an off word next
-  // to their own values (HBS_PADM_NOPOINT_CAP), where anything else is a
-  // value for the caller to interpret, not a typo to warn about.
-  inline bool hbs_env_is_off_word(const char* v)
-  {
-    std::string s(v);
-    std::transform(s.begin(), s.end(), s.begin(),
-                   [](unsigned char c) { return (char)std::tolower(c); });
-    if (s == "off" || s == "false" || s == "no" || s == "0") return true;
-    return false;
-  }
-
   // True when the variable is set to a recognized OFF word/number.
   // Recognized (case-insensitive): off/false/no/0.  ON words: on/true/yes,
   // or any nonzero integer.  Unrecognized values warn once and count as ON

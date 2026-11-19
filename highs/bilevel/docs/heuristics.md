@@ -300,7 +300,7 @@ Mechanism:
   while padm-root's -25.75 walks to the optimum -47.375 (the `-j 1` path);
   on 2AP05-15 the lane's -46.4 walks to -49.6 where the chain's source
   reaches -46.27.
-* Memory gate `HBS_PADM_LANES_MAX_NNZ` (5e6 KKT nnz): each lane instance is a
+* Memory gate (5e6 KKT nnz, a constant): each lane instance is a
   full InstanceData copy plus two HiGHS models.
 * `HBS_PADM_LANES=2` is the measurement arm: the same two runs with the same
   budgets, one after the other after the alternate pass, at any `-j`.

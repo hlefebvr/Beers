@@ -648,7 +648,7 @@ namespace highs::bilevel
       // Root PADM options for an effort budget `time_cap` (ticks under
       // HBS_DETERMINISTIC), the wall stop `wall_cap` and the opening
       // penalty, plus the zero-alternation progress probe (HBS_PADM_PROBE,
-      // HBS_PADM_PROBE_MAX).  Shared by padm_run_root and padm_run_lane.
+      // at most 10 s).  Shared by padm_run_root and padm_run_lane.
       PadmSolver::Options
       padm_root_options(Real time_cap, Real wall_cap, Real penalty0) const;
 
