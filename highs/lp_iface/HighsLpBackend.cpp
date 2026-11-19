@@ -342,6 +342,8 @@ std::unique_ptr<LpSolverInterface> HighsLpBackend::clone() const {
   copy->settings_ = settings_;
   copy->convert_index_ = convert_index_;
   copy->recountCrossed();
+  copy->noteLoad(double(copy->numNonzeros()) + double(copy->numRows()) +
+                 double(copy->numCols()));
   return std::unique_ptr<LpSolverInterface>(copy);
 }
 
@@ -469,6 +471,7 @@ LpReturn HighsLpBackend::loadModel(const LpModel& model) {
   dropEmulatedIterate();
   const LpReturn status = returnFromHighs(highs_.passModel(std::move(lp)));
   recountCrossed();
+  noteLoad(double(numNonzeros()) + double(numRows()) + double(numCols()));
   return status;
 }
 
@@ -491,6 +494,7 @@ LpReturn HighsLpBackend::loadModel(LpModel&& model) {
   dropEmulatedIterate();
   const LpReturn status = returnFromHighs(highs_.passModel(std::move(lp)));
   recountCrossed();
+  noteLoad(double(numNonzeros()) + double(numRows()) + double(numCols()));
   return status;
 }
 
@@ -500,6 +504,7 @@ LpReturn HighsLpBackend::loadHighsLp(const HighsLp& lp) {
   dropEmulatedIterate();
   const LpReturn status = returnFromHighs(highs_.passModel(lp));
   recountCrossed();
+  noteLoad(double(numNonzeros()) + double(numRows()) + double(numCols()));
   return status;
 }
 
@@ -509,6 +514,7 @@ LpReturn HighsLpBackend::loadHighsLp(HighsLp&& lp) {
   dropEmulatedIterate();
   const LpReturn status = returnFromHighs(highs_.passModel(std::move(lp)));
   recountCrossed();
+  noteLoad(double(numNonzeros()) + double(numRows()) + double(numCols()));
   return status;
 }
 
@@ -801,6 +807,7 @@ LpReturn HighsLpBackend::addRows(LpIndex num, const double* lower,
       num, lower, upper, num_nz, highsIndex(start, num, index_scratch_),
       highsIndex(index, num_nz, index_scratch2_), value));
   num_crossed_ += crossedInRange(false, m0, numRows() - 1);
+  noteLoad(double(num) + double(num_nz));
   return status;
 }
 
@@ -816,6 +823,7 @@ LpReturn HighsLpBackend::addCols(LpIndex num, const double* cost,
       num, cost, lower, upper, num_nz, highsIndex(start, num, index_scratch_),
       highsIndex(index, num_nz, index_scratch2_), value));
   num_crossed_ += crossedInRange(true, n0, numCols() - 1);
+  noteLoad(double(num) + double(num_nz));
   return status;
 }
 
@@ -1046,7 +1054,7 @@ void HighsLpBackend::armCallback(const LpSolveRequest& request,
                HighsCallbackInput* data_in, void* user_data) {
           const bool fired =
               callback_type == kCallbackSimplexInterrupt &&
-              self->highs_.cumulativeSyntheticTick() > self->work_stop_;
+              self->nativeEffort() > self->work_stop_;
           const bool flag =
               self->interrupt_ != nullptr &&
               self->interrupt_->load(std::memory_order_relaxed);
@@ -1186,6 +1194,20 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
   // After the options are in, so a refused request leaves the basis alone.
   if (request.start == LpStart::kCold) highs_.clearSolver();
   armCallback(request, native_work_stop);
+  // An auxiliary LP's presolve is counted work, so a work stop bounds it
+  // too: what is left of the stop, in presolve units.
+  struct PresolveLimitScope {
+    Highs* highs = nullptr;
+    ~PresolveLimitScope() {
+      if (highs) highs->setPresolveWorkLimit(kHighsInf);
+    }
+  } presolve_limit_scope;
+  if (config_.auxiliary_work && native_work_stop < kLpInf) {
+    highs_.setPresolveWorkLimit(
+        std::max(0.0, native_work_stop - nativeEffort()) /
+        kAuxTicksPerPresolveWork);
+    presolve_limit_scope.highs = &highs_;
+  }
 
   const std::chrono::steady_clock::time_point start =
       std::chrono::steady_clock::now();

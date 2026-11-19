@@ -121,6 +121,10 @@ namespace highs::bilevel
       Real          best_upper_bound()          const { return best_upper_bound_; }
       Real          penalty_parameter()         const { return penalty_parameter_; }
       Count         penalty_updates()           const { return penalty_updates_; }
+      /// The iterate ignored Options::stalled_penalty_stop() consecutive
+      /// penalty updates; the terminator ends the run as
+      /// MAX_PENALTY_PARAM_REACHED.
+      bool          stalled_out()               const { return stalled_out_; }
       TimePoint    time_resume()               const { return time_resume_; }
       /// Deterministic work consumed since resume() -- the tick analogue
       /// of (now - time_resume()).
@@ -289,9 +293,12 @@ namespace highs::bilevel
        *  @brief  Update the penalty parameter.
        *
        *  If the iterate has not responded to several consecutive penalty
-       *  updates, jump the penalty parameter straight to its maximum: the loop
-       *  then runs one confirmation phase at the maximum and terminates
-       *  instead of ramping through the remaining doublings.
+       *  updates, the run stops (stalled_out()) instead of ramping through
+       *  the remaining doublings.  It used to jump to the maximum penalty
+       *  and run one confirmation phase there: that phase never found a
+       *  point, and on costs scaled by the maximum penalty its 1st-block
+       *  re-solve can stall for the whole budget (docs/heuristics.md,
+       *  "PADM penalty stall").
        */
       void
       update_penalty_parameter(const Options& options);
@@ -375,6 +382,7 @@ namespace highs::bilevel
       bool        has_lower_bound_;     //< Whether a valid lower bound is available
       Real        last_cut_rhs_;        //< Rhs of the most recent objective cut
       Count       stalled_penalty_updates_; //< Consecutive penalty updates without movement
+      bool        stalled_out_ = false;     //< See stalled_out()
       bool        compute_hpr_bound_enabled_; //< Solve the HPR for a lower bound before the loop
       //@}
 
@@ -449,7 +457,10 @@ namespace highs::bilevel
 	    return true;
 	  }
 
-	if (heuristic.penalty_parameter() > options.max_penalty_parameter())
+	// A stalled-out run (update_penalty_parameter) ends exactly as one
+	// whose penalty passed the maximum.
+	if (heuristic.penalty_parameter() > options.max_penalty_parameter()
+	    || heuristic.stalled_out())
 	  {
 	    status_code = StatusCode::MAX_PENALTY_PARAM_REACHED;
 	    return true;

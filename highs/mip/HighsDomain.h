@@ -351,6 +351,10 @@ class HighsDomain {
   std::vector<uint8_t> propagateflags_;
   std::vector<HighsInt> propagateinds_;
   int64_t prop_work_ = 0;
+  // entries of the model rows and cuts propagate() has scanned, and the
+  // complementarity pairs it has examined (see getScanWork)
+  int64_t prop_row_entries_ = 0;
+  int64_t prop_pair_work_ = 0;
   ObjectivePropagation objProp_;
 
   HighsMipSolver* mipsolver;
@@ -1017,6 +1021,17 @@ class HighsDomain {
   // load-dependent; rows alone missed the per-change activity work that
   // dominates on wide models).
   int64_t getPropWork() const { return prop_work_; }
+  // Propagation work in row entries: getPropWork plus the entries of every
+  // model row and cut propagate() has scanned (getPropWork books a scanned
+  // row as one unit whatever its length), with every complementarity pair
+  // examined weighted as kScanWorkPerPair entries (a pair examination costs
+  // ~7 entry scans: a fit of the probe's phase wall on 12 cells, 2026-11-15,
+  // 53 vs 7.9 ns).  The lambda-probe's gates count it.
+  static constexpr int64_t kScanWorkPerPair = 7;
+  int64_t getScanWork() const {
+    return prop_work_ + prop_row_entries_ +
+           (kScanWorkPerPair - 1) * prop_pair_work_;
+  }
 
   bool colBoundsAreGlobal(HighsInt col) const {
     return colLowerPos_[col] == -1 && colUpperPos_[col] == -1;

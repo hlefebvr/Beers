@@ -52,12 +52,29 @@ constexpr double kBuildTicksPerPolicyTick = 64.0;
 // (measurement: docs/determinism.md)
 constexpr double kPolicyTicksPerScanEntry = 0.25;
 
+// Policy ticks per LP presolve / postsolve unit (Highs::cumulativePresolveWork,
+// cumulativePostsolveWork; the units the auxiliary-LP clock defined).  A
+// block's cold first solve presolves, and the factor and scan terms book none
+// of it: nw04-0.100000's 1st block (37 x 87482) spends 0.46 s of its 0.96 s in
+// presolve, square47_0_100's 2nd block 3.3 s of 7.3 s.  Timing the 68
+// presolving PADM block solves of the 2026-11-16 census (metalgearray, seed 0,
+// 32 cells): 126 ns per presolve unit (p10 85, p90 226), 3.5 ns per postsolve
+// unit (48 solves; p10 2.6, p90 5.4), i.e. 26 and 0.73 policy ticks at
+// det_ticks_per_sec() = 2.1e8, the rate the scan term is priced at.  The
+// auxiliary-LP clock prices the same units separately, in synthetic ticks
+// (HighsLpBackend::kAuxTicksPerPresolveWork 39, kAuxTicksPerPostsolveWork
+// 0.85).  (measurement: docs/determinism.md)
+constexpr double kPolicyTicksPerPresolveWork = 26.0;
+constexpr double kPolicyTicksPerPostsolveWork = 0.73;
+
 double
 padm_work(const Highs& m)
 {
   return m.cumulativeSyntheticTick()
     + m.cumulativeBuildSyntheticTick() / kBuildTicksPerPolicyTick
-    + m.cumulativeScanWork() * kPolicyTicksPerScanEntry;
+    + m.cumulativeScanWork() * kPolicyTicksPerScanEntry
+    + m.cumulativePresolveWork() * kPolicyTicksPerPresolveWork
+    + m.cumulativePostsolveWork() * kPolicyTicksPerPostsolveWork;
 }
 } // namespace
 
@@ -151,6 +168,8 @@ PadmReformulation::begin_trace(const Highs& m, double time_limit)
 	trace_start_.update = m.cumulativeSyntheticTick();
 	trace_start_.build = m.cumulativeBuildSyntheticTick();
 	trace_start_.scan = m.cumulativeScanWork();
+	trace_start_.presolve = m.cumulativePresolveWork();
+	trace_start_.postsolve = m.cumulativePostsolveWork();
 	trace_start_.run_time = m.getRunTime();
 	trace_start_.time_limit = time_limit;
       }
@@ -170,6 +189,10 @@ PadmReformulation::arm_tick_clamp(Highs& m, double tick_clamp)
 	// the last callback's iterations and work, for the trace line only
 	ClampObservation* seen = padm_subsolve_trace() ? &clamp_seen_ : nullptr;
 	clamp_seen_ = ClampObservation();
+	// The presolve is counted work, so the clamp bounds it too (it runs
+	// before the first callback): the whole clamp, in presolve units.
+	if (tick_clamp > 0.0)
+	  m.setPresolveWorkLimit(tick_clamp / kPolicyTicksPerPresolveWork);
 	m.setCallback(
 	  [mp, stop_tick, ticks0, flag, seen](int, const std::string&,
 				const HighsCallbackOutput* data_out,
@@ -201,16 +224,18 @@ PadmReformulation::trace_solve(const Highs& m, double ticks0,
                                bool clamped, double tick_clamp) const
       {
 	// HBS_PADM_SUBSOLVE_TRACE: one line per LP block solve.  A solve's
-	// work is update ticks + build ticks / 64 + scan entries x 0.25
-	// (padm_work), the measure synthetic_ticks() and the clamp both use;
-	// update, build (already / 64) and scan (raw entries) are printed
+	// work is update ticks + build ticks / 64 + scan entries x 0.25 +
+	// presolve units x 26 + postsolve units x 0.73 (padm_work), the
+	// measure synthetic_ticks() and the clamp both use; update, build
+	// (already / 64), scan, presolve and postsolve (raw units) are printed
 	// apart.  (A per-iteration pricing floor in place of the scan term
 	// was measured and dropped: docs/measured_negatives.md.)
 	if (!padm_subsolve_trace()) return;
 	const double it = double(std::max<HighsInt>(0, m.getInfo().simplex_iteration_count));
 	std::fprintf(stderr,
 	    "[padm-sub] %s m=%d n=%d nz=%lld status=%d it=%.17g "
-	    "update=%.17g build=%.17g scan=%.17g work=%.17g clamp=%.17g "
+	    "update=%.17g build=%.17g scan=%.17g presolve=%.17g "
+	    "postsolve=%.17g work=%.17g clamp=%.17g "
 	    "cb_it=%.17g cb_work=%.17g cb_max_step=%.17g time_limit=%.17g "
 	    "run_time0=%.17g "
 	    "wall=%.17g inst=%p total=%.17g\n", block,
@@ -219,6 +244,8 @@ PadmReformulation::trace_solve(const Highs& m, double ticks0,
 	    m.cumulativeSyntheticTick() - trace_start_.update,
 	    (m.cumulativeBuildSyntheticTick() - trace_start_.build) / kBuildTicksPerPolicyTick,
 	    m.cumulativeScanWork() - trace_start_.scan,
+	    m.cumulativePresolveWork() - trace_start_.presolve,
+	    m.cumulativePostsolveWork() - trace_start_.postsolve,
 	    padm_work(m) - ticks0, clamped ? tick_clamp : 0.0,
 	    clamped ? clamp_seen_.iterations : -1.0,
 	    clamped ? clamp_seen_.work : -1.0,
@@ -232,6 +259,7 @@ PadmReformulation::disarm_tick_clamp(Highs& m)
 	// stop only; the (inert) callback stays installed so repeated
 	// arm/disarm cycles are cheap and never leave a dangling activation
 	m.stopCallback(kCallbackSimplexInterrupt);
+	m.setPresolveWorkLimit(kHighsInf);
       }
 
 MIPSolverExitCode
@@ -606,6 +634,35 @@ PadmReformulation::update_2nd()
 	    ::highs::bilevel::util::hgs_pass_hessian_from_map(model_2nd_, hess_2nd_);
 	  }
 	::highs::bilevel::util::hgs_update(model_2nd_);
+      }
+
+void
+PadmReformulation::save_warm_state()
+      {
+	warm_state_.set = true;
+	warm_state_.basis_1st = model_1st_.getBasis();
+	warm_state_.basis_2nd = model_2nd_.getBasis();
+	warm_state_.mip_start_1st = mip_start_1st_;
+      }
+
+bool
+PadmReformulation::restore_warm_state()
+      {
+	if (!warm_state_.set) return false;
+	// a block that had no basis at the record keeps its own: recorded
+	// after a full ADM iteration, both blocks have one
+	const auto install = [](Highs& m, HighsBasis b) {
+	  const HighsInt nrow = m.getNumRow();
+	  if (!b.valid || HighsInt(b.col_status.size()) != m.getNumCol()
+	      || HighsInt(b.row_status.size()) > nrow)
+	    return false;
+	  b.row_status.resize(nrow, HighsBasisStatus::kBasic);
+	  return m.setBasis(b) == HighsStatus::kOk;
+	};
+	bool ok = install(model_1st_, warm_state_.basis_1st);
+	ok = install(model_2nd_, warm_state_.basis_2nd) && ok;
+	if (mip_1st_) mip_start_1st_ = warm_state_.mip_start_1st;
+	return ok;
       }
 
 void

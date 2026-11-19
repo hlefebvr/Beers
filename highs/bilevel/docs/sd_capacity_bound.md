@@ -174,7 +174,7 @@ m_new is always recomputed from the current link, so no wrong row is emitted
 
 ## HBS_SD_CAPBOUND eager knob vs the lazy separator (from kkt_reformulation.h, enable_sd_exact_mode)
 
-The eager knob was removed in R56 (2026-10-25; solver_options, Removed
+The eager knob was removed on 2026-10-25 (solver_options, Removed
 options). The eager knob was not how the feature is meant to be used: no incumbent exists at BUILD time, and rather than stand up a second heuristic just to invent one, the tightening is done by HighsSdCapBoundCuts during the search -- it reads mipdata.upper_bound, exactly the incumbent the existing heuristic stack (PADM, greedy, rounding) already produces, and re-emits a stronger row on every improvement. Measured: the lazy path alone closes 23 of 24 rndgraph-50/80 stems at 60 s, versus 21 for the eager knob fed a hand-supplied Z.
 
 ## Binarization certificate: adversarial review 2026-08-04 (from kkt_reformulation.h, leader_binarization_certified)
@@ -218,7 +218,7 @@ bound is active the witness row `r` is tight, so `lambda_r' = lambda_r + mu/|a|`
 with the multiplier at 0 is an equally optimal dual. That is an "there EXISTS an
 optimal dual with property P" claim. Everything below applies to both sides: the
 stand-down under the eager `HBS_SD_CAPBOUND` was `witness_ubs_final`, which
-gated the whole of `apply_dominated` (both removed in R56).
+gated the whole of `apply_dominated` (both removed 2026-10-25).
 
 The capacity bound is also an existential claim, of a
 different shape: for every `y` with `phi(y) <= Z` there is an optimal follower
@@ -278,7 +278,7 @@ ever been observed on the family.
 
 ### The decision, and why the two knobs are treated differently
 
-* **`HBS_SD_CAPBOUND` (eager, default OFF; removed in R56): C1.d STOOD DOWN.**
+* **`HBS_SD_CAPBOUND` (eager, default OFF; removed 2026-10-25): C1.d STOOD DOWN.**
   Wholesale, and deliberately over-conservative -- it does not ask whether the capacity
   provider is certified or whether it reaches a witness row. The knob is an
   experiment knob whose real deployment is the lazy path, so the cost is only

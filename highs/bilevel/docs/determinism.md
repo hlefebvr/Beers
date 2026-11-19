@@ -29,7 +29,13 @@ Nominal budgets are independent of measured preparation time. Preparation
 reduces only the global hard wall allowance. Greedy, rounding, root/node pools,
 PADM rescue, DVS, CLNS, strategy closure and probe-pass admission use work
 rather than phase wall reads. Native work may omit parts of an LP solve; the
-capability contract distinguishes this from counting all work. Follower
+capability contract distinguishes this from counting all work. On the HiGHS
+backend the auxiliary LPs (`make_aux_lp`) also book their PRICE / CHUZC /
+CHUZR scans, their LP presolve and postsolve, and their model loads, and a
+work stop bounds the presolve too (2026-11-16, "Auxiliary-LP clock" below);
+PADM's block solves book their presolve and postsolve in PADM's own measure
+(2026-11-16); the node-LP route and the λ-cleanup lane book the synthetic ticks
+only. Follower
 recession checking charges deterministic structural admission (1 + 8 times
 follower columns, rows, matrix/objective entries) and caps the remaining LP
 work; structural exhaustion is inconclusive, never a certificate. Its scans
@@ -37,8 +43,8 @@ and exact verification also retain the global deadline. User service and
 callback admissions charge a fixed 5000 policy work units so zero-pivot calls
 still advance their accounts.
 
-The optional Slater pipeline, which refused deterministic mode, was removed in
-R56. The historical wall-pool compromise and relative wall safety caps
+The optional Slater pipeline, which refused deterministic mode, was removed on
+2026-10-25. The historical wall-pool compromise and relative wall safety caps
 below have been superseded by this user-requested repeatability policy.
 They remain measurement history, not current exceptions to the contract.
 
@@ -115,7 +121,7 @@ caller's time limit.
 
 max_iteration(20) bounds the alternations, but the time limit is frequently the binding stop: simply removing it cost interdiction45-3 +24% time and +72% nodes. Deterministic mode therefore replaces it with an equivalent budget -- the same seconds converted to synthetic ticks, which is what PADM then stops on.
 
-## PADM block solves: PRICE/CHUZC/CHUZR scan work (R95, 2026-11-10)
+## PADM block solves: PRICE/CHUZC/CHUZR scan work (2026-11-10)
 
 Native ticks count factor solves only; PRICE and CHUZC are free, so a wide PADM block was almost uncharged: nw04-0.100000's 1st block (37 rows, 87482 columns, 724k nonzeros) charged 2950 ticks per primal iteration against 1.65 ms of wall (Mac), and with the node-LP engine of PR #49 (`HBS_PIN_NODE_LP=1`, PR #49 only) one node-PADM run let a block LP run 109618 iterations (165 s wall, charged 0.33 s).
 
@@ -125,7 +131,7 @@ Native ticks count factor solves only; PRICE and CHUZC are free, so a wide PADM 
 - Dual simplex: CHUZR (the infeasibility list, or every row), CHUZC pack/possible/final (pack and work counts), the dual update (pack count), the primal and edge-weight update (2 x column count).
 - Primal simplex: the full CHUZC scan (nonbasic free set plus every variable; it also runs as the check of hyper-sparse CHUZC), CHUZR (2 x column count), the update (column count + 3 x (row_ap + row_ep counts)), computePrimal (one pass over the variables).
 
-The counter feeds no reinversion decision and no existing budget: `cumulativeSyntheticTick()` and the build ticks are unchanged, so plain HiGHS and every other tick consumer (MIP effort measures, LP backend work stops, lambda probe, DVS, polish, greedy, cleanup, the CPLEX conversion) behave bitwise as before (9 MIPLIB/netlib models, `threads=1`: identical status, objective, nodes, LP iterations and synthetic ticks). Only PADM reads it: `padm_work = update + build / 64 + 0.25 x scan`, in `synthetic_ticks()` and in the per-solve clamp alike.
+The counter feeds no reinversion decision and no existing budget: `cumulativeSyntheticTick()` and the build ticks are unchanged, so plain HiGHS and every other tick consumer (MIP effort measures, LP backend work stops, lambda probe, DVS, polish, greedy, cleanup, the CPLEX conversion) behave bitwise as before (9 MIPLIB/netlib models, `threads=1`: identical status, objective, nodes, LP iterations and synthetic ticks). Only PADM reads it: `padm_work = update + build / 64 + 0.25 x scan` (since 2026-11-16 plus 26 x presolve units + 0.73 x postsolve units, "PADM block presolve and postsolve" below), in `synthetic_ticks()` and in the per-solve clamp alike.
 
 **Calibration (0.25 policy ticks per entry).** Every PADM block solve of seven instances (nw04-0.1, nursesched-sprint02, mod010-0.5, cap6000-0.9, OR10x500-0.50_2-50, interKP-300-100-2-2, neos-1337307; metalgearray, `-t 120`, `HBS_PADM_SUBSOLVE_TRACE`):
 
@@ -137,11 +143,11 @@ The counter feeds no reinversion decision and no existing budget: `cumulativeSyn
 | OR10x500 1st | 511 x 1000 | 1.1 | ~1.3 | 3.8e8 | 4.5e8 |
 | typical 2nd blocks | | 0.08-0.5 | | 3.3e7-5.6e8 | +2-13 % |
 
-At the policy rate (`det_ticks_per_sec()` = 2.1e8) the scan-bound nw04 block costs 0.26 ticks per entry; the Mac figures in T1/R89 give 0.28 (nw04) and 0.31 (sprint02). Over all blocks the work/wall log-sd falls from 1.71 (factor only) to 0.91 and is flat for 0.25-0.5. One constant, 0.25, is used.
+At the policy rate (`det_ticks_per_sec()` = 2.1e8) the scan-bound nw04 block costs 0.26 ticks per entry; the Mac figures in T1 and the PR #53 policy bisect give 0.28 (nw04) and 0.31 (sprint02). Over all blocks the work/wall log-sd falls from 1.71 (factor only) to 0.91 and is flat for 0.25-0.5. One constant, 0.25, is used.
 
-**Effect** (pin-node-lp report `R95-padm-ticks`, 2026-11-10; seeds 0-4, both launch orders, same L3 group, `-t 300`). The clamp now stops the wide nw04 block (largest single node-PADM solve 15 s instead of 28 s; PADM block wall per 300 s run 18-28 s instead of 20-71 s, against a 6 s node pool), and the honest charge moves the two instances whose PADM success relied on uncharged work: nursesched-sprint02's root first-alternation probe clamp (0.25 x cap, 7.85e8) now interrupts the 1st block (15450 iterations here, 4.1 s with the 2nd block; base passes with 11 % to spare only because the factor measure counts 4.9e8 of its 8.3e8), so B&B is 5.2x the branch before (8 of 10 runs worse), and nw04's 300 s gap is 1.13x (2 of 5 seeds lose the 16595.3 incumbent that the over-budget node runs found). mod010, cap6000, OR10x500 and interKP are unchanged (nodes 1.000-1.002, same primal on 10/10). Diagnostics with the existing knobs (same binary): `HBS_PADM_PROBE=0.4` restores the branch-before result on sprint02 exactly (nodes 1/1/286/1/176 on seeds 0-4, B&B 0.195x of the honest default) and leaves OR10x500 and interKP identical; `HBS_NODE_HEUR_POOL_FRAC=0.05` recovers nw04 only partly (gap 0.95x, 1 of 5 seeds). nw04's honest-default gap also varies across panels for the same binary and seed (seed 2: 1.42 vs 1.93), so its cost is 1.13-1.5x. **Probe resized (R95 round 2).** The root probe fraction was 0.25 of the PADM cap while scan work was free; with the scan-charged measure it is **0.4** (`padm_root_options`). Panel (`-t 300`, seeds 0-4, both launch orders, same binary, `HBS_PADM_PROBE` 0.25/0.33/0.4/0.5): sprint02 nodes per seed 767/45/632/1/289 at 0.25, 1/45/286/1/176 at 0.33, 1/1/286/1/176 at 0.4 and 0.5 (= the branch before). On every espresso instance whose root probe fires (`-t 60` trace screen: air04-0.1, co-100, irp, mushroom-best, neos-950242, nexp-150-20-8-5, nursesched-medium-hint03, supportcase6; plus neos-5104907-jarama) 0.4 keeps every incumbent; B&B 0.98-1.01, nodes 0.97-1.01. The dead runs pay more root-PADM wall: air04 2.3 -> 3.8 s, co-100 2.0 -> 3.0 s, nursesched-medium 2.5 -> 3.8 s, supportcase6 3.5 -> 5.5 s; jarama, mushroom and neos-950242 are unchanged (their probe binds below the fraction or the ceiling). The 10 s ceiling stays. The node pool stays at 2 %: nw04's gap cost is accepted (measured_negatives.md).
+**Effect** (pin-node-lp report on the honest PADM tick measure, 2026-11-10; seeds 0-4, both launch orders, same L3 group, `-t 300`). The clamp now stops the wide nw04 block (largest single node-PADM solve 15 s instead of 28 s; PADM block wall per 300 s run 18-28 s instead of 20-71 s, against a 6 s node pool), and the honest charge moves the two instances whose PADM success relied on uncharged work: nursesched-sprint02's root first-alternation probe clamp (0.25 x cap, 7.85e8) now interrupts the 1st block (15450 iterations here, 4.1 s with the 2nd block; base passes with 11 % to spare only because the factor measure counts 4.9e8 of its 8.3e8), so B&B is 5.2x the branch before (8 of 10 runs worse), and nw04's 300 s gap is 1.13x (2 of 5 seeds lose the 16595.3 incumbent that the over-budget node runs found). mod010, cap6000, OR10x500 and interKP are unchanged (nodes 1.000-1.002, same primal on 10/10). Diagnostics with the existing knobs (same binary): `HBS_PADM_PROBE=0.4` restores the branch-before result on sprint02 exactly (nodes 1/1/286/1/176 on seeds 0-4, B&B 0.195x of the honest default) and leaves OR10x500 and interKP identical; `HBS_NODE_HEUR_POOL_FRAC=0.05` recovers nw04 only partly (gap 0.95x, 1 of 5 seeds). nw04's honest-default gap also varies across panels for the same binary and seed (seed 2: 1.42 vs 1.93), so its cost is 1.13-1.5x. **Probe resized (second round, 2026-11-11).** The root probe fraction was 0.25 of the PADM cap while scan work was free; with the scan-charged measure it is **0.4** (`padm_root_options`). Panel (`-t 300`, seeds 0-4, both launch orders, same binary, `HBS_PADM_PROBE` 0.25/0.33/0.4/0.5): sprint02 nodes per seed 767/45/632/1/289 at 0.25, 1/45/286/1/176 at 0.33, 1/1/286/1/176 at 0.4 and 0.5 (= the branch before). On every espresso instance whose root probe fires (`-t 60` trace screen: air04-0.1, co-100, irp, mushroom-best, neos-950242, nexp-150-20-8-5, nursesched-medium-hint03, supportcase6; plus neos-5104907-jarama) 0.4 keeps every incumbent; B&B 0.98-1.01, nodes 0.97-1.01. The dead runs pay more root-PADM wall: air04 2.3 -> 3.8 s, co-100 2.0 -> 3.0 s, nursesched-medium 2.5 -> 3.8 s, supportcase6 3.5 -> 5.5 s; jarama, mushroom and neos-950242 are unchanged (their probe binds below the fraction or the ceiling). The 10 s ceiling stays. The node pool stays at 2 %: nw04's gap cost is accepted (measured_negatives.md).
 
-The T1 per-iteration floor (2026-10-19, max(factor work, iterations x 0.5 x nnz(A))) that preceded this was dropped by R89 because a fixed per-nonzero charge overcharged ordinary blocks (sprint02's 211k-nonzero 1st block: 5.75e8 charged against 3.4e8 wall-equivalent); see measured_negatives.md.
+The T1 per-iteration floor (2026-10-19, max(factor work, iterations x 0.5 x nnz(A))) that preceded this was dropped by the PR #53 policy bisect (2026-11-10) because a fixed per-nonzero charge overcharged ordinary blocks (sprint02's 211k-nonzero 1st block: 5.75e8 charged against 3.4e8 wall-equivalent); see measured_negatives.md.
 
 ## Flat nominal pool charge: dead end (from kkt_reformulation.h, padm_run_node)
 
@@ -203,11 +209,12 @@ the relative parts apply in wall mode only, see above):
 | DVS (`dvs_budget_mode`, `DualVertexSearch::run_lp`) | per call: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s) |
 | user dual completion (`user_complete_duals`) | per solve: min(`-t` deadline left, max(1, kHeurWallFactor x budget) + 0.05 s) |
 | user follower response | per call: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s) |
-| PADM (`padm_run_root`) | max(1, `-t` left): the `-t` deadline only, floored at 1 s, no factor x cap |
+| PADM (`padm_run_root`) | max(1, `-t` left): the `-t` deadline only, floored at 1 s, no factor x cap; every LP block solve is tick-clamped at 1x the remaining budget since 2026-11-15 (see "Root-PADM work budget") |
 | node PADM (`padm_run_node`) | per run: min(`-t` left, max(1, kHeurWallFactor x F x budget) + 0.05 s), F = the block-solve clamp factor (1 with an incumbent, 5 without); see "Node-PADM work budget" |
 | PADM lane (`padm_run_lane`; default on at `-j` >= 2, `HBS_PADM_LANES=1`) | min(max(1, `-t` left), max(1, kLaneWallFactor x time_cap) - time spent since the lane's t0); kLaneWallFactor = 2 (`kkt_heuristics.h`) |
 | greedy follower LP (`BilevelGreedy::give_budget`) | the `-t` deadline only (no factor x cap) |
 | rounding polish (`BilevelRounding::run`, #27) | per FIRE: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s), shared by its solves |
+| LP presolve of an auxiliary LP (HiGHS backend, since 2026-11-16) | none needed: the presolve's work is counted and stops on the request's work stop (`Highs::setPresolveWorkLimit`); the site's net above still applies |
 
 `kHeurWallFactor` is 5 (`root_primal.hpp`).  The polish only joined this
 contract with #27: before, its LP stopped on a wall limit, and
@@ -255,6 +262,30 @@ work):
 - the greedy completion's uncapped budget; `user_call_cap()`'s 0.05 default;
   the node-heuristic pools.
 
+A budget is sized against one clock. When the clock changes, a cap keeps
+its meaning only if it is rescaled by what the change does to the work it
+caps, measured once, as one constant: never per instance, never to rescue
+one cell. The 2026-11-16 pool study did that for the auxiliary-LP clock
+("Auxiliary-LP clock" below). Census of the root heuristics, 326 campaign cells, seed 0,
+clock without vs with the auxiliary-LP clock (pin-node-lp report on the heuristic pools on the honest clock):
+
+| what the auxiliary-LP clock adds | where it binds a decision | honest / old booked, median per run |
+|---|---|---|
+| scans on the polish LP (presolve off) | the polish cap: air04_0_100 and irp_0_100 cut at 5.0 work-s (old measure 4.61 / 4.64) | polish 1.086 (189 runs, p10 1.038, p90 1.150) |
+| presolve on the follower LP | nowhere: the completion is uncapped and the pool is read only between engines | completion 8.0 (171 runs) |
+| scans on DVS's LPs | bmilplib_360_3's DVS walk (DVS's own work model, see "Known remaining wall stops") | DVS 1.146 (190 runs) |
+
+So the polish cap is 5 x 1.086 effort seconds (`kPolishScanRatio`,
+`polish_candidate`), and nothing else moved: the root chain pool decided
+no root differently on any of the 326 cells, and node PADM is charged in
+PADM's own measure, which the auxiliary-LP clock did not touch (air05-0.5 and air03-0.1 node
+PADM runs identical on 10 of 10 paired runs). One global factor on all the
+pools (the median 1.150 over every auxiliary run, or 8.1 over the runs that
+presolve) was measured and rejected: it hands the polish more than it had
+before (nw04-0.1's polish now runs to an unused 38489 on 5 of 5 seeds, root
+heuristics 15.0 -> 17.0 s) and moves pools whose decisions the clock never
+moved.
+
 ## Expected behaviour change of the det polish clamp (#27)
 
 A polish that runs into its cap now stops after cap x `HBS_TICKS_PER_SEC`
@@ -291,6 +322,30 @@ A DVS call whose work model underestimates its LPs by more than
 `kHeurWallFactor` still ends on the wall net (archived `-t 300` logs:
 `DVS (no point)` 150.05 s on neos-5049753-cuanza_50_50, i.e. exactly
 5 x 30 + 0.05), and is load-dependent there by construction.
+
+The owner decided on 2026-11-16 (root greedy completion study, re-measured
+under the honest auxiliary-LP clock) to keep the root Completion uncapped as the documented exception
+to the pool: a pool clamp bounds it but costs square47, jarama and
+supportcase12 their only incumbent on every seed.
+
+Work an auxiliary LP's backend does not count runs outside every tick
+clamp. Until 2026-11-16 the HiGHS backend's effort was HEkk's synthetic ticks
+only: on square47_0_100 the root greedy completion is one follower LP that
+presolve reduces to empty, 0 iterations, 0 ticks, 17-33 s of wall at
+`-t 300` (completion-budget census). The auxiliary-LP clock counts presolve, postsolve and scans on the
+auxiliary LPs ("Auxiliary-LP clock" below), and its follow-up their model loads and
+PADM's block presolves. Still uncounted: the per-iteration simplex overhead
+the ticks miss on some LPs (neos-5049753-cuanza's follower LP books 1.1e8 work
+units per wall second with the scan term, a third of the census median).
+
+DVS prices its LPs with its own fitted model (`dual_vertex_search.cpp`:
+kTick x the LP's effort + per-solve size + iterations x rows + presolved
+size), fitted when the effort was ticks only. Since 2026-11-16 the effort also
+carries the scans, which the fit's per-solve and per-iteration terms had
+absorbed: DVS booked a median 1.108x the tick-only work per call (191 root
+DVS calls, 2026-11-16 census). The auxiliary-LP clock follow-up refitted kTick 0.26 -> 0.23 ("Auxiliary-LP
+clock", "DVS tick weight"). DVS's own model loads stay outside its work
+model (its fit was a wall fit of whole calls, builds included).
 
 # Node-PADM work budget inside block solves (2026-10-19)
 
@@ -335,10 +390,8 @@ Three things together:
   - With an incumbent: factor 1. PADM's point is only an improvement
     candidate, so the budget binds inside the solve.
   - Without one: `kNodePadmSafetyClampFactor = 5`. PADM's point is worth
-    finishing, and normal block solves finish exactly as on the unclamped
-    serial root path (`options.hpp`: a clamp there "would cut a block solve
-    mid-run that today finishes and is only then judged against the
-    budget"). A PADM block LP is a penalty subproblem, not the node
+    finishing, and normal block solves finish exactly as they would
+    without a clamp. A PADM block LP is a penalty subproblem, not the node
     relaxation, so a hard PADM LP does not mean the tree's LPs are hard.
     On neos-1337307 the node LPs were normal while the PADM 1st block spent
     42 s of 86 s refactorizing in a possibly-singular-basis loop. The
@@ -352,7 +405,8 @@ Three things together:
   `bilevel`).
 - Wall mode (`HBS_DETERMINISTIC=0`) is unchanged: wall time limit = the run
   budget, no tick clamp. The root lanes keep factor 1. The serial root path
-  keeps no per-solve clamp.
+  kept no per-solve clamp until 2026-11-15, which gave it factor 1 too (see
+  "Root-PADM work budget").
 
 The conversion 64 is measured. The eight node-PADM instances with measurable
 INVERT time (OR10x250-0.50_1, air03-0.1, h80x6320d, l152lav-0.5,
@@ -419,8 +473,290 @@ budget). Before the fix it ran to the deadline.
   The tree LP's share is 1.4-4.3% (ic97_potential 11%). Only PADM's 1st
   block on neos-1337307_0_100 is heavy: 8 of 24 solves, up to 327x.
 - PRICE/CHUZC work was not counted either (nw04-0.100000, 87k columns: 24 s
-  of node-PADM wall for 1 s charged at `-t 120`). PADM counts it since R95
+  of node-PADM wall for 1 s charged at `-t 120`). PADM counts it since 2026-11-10
   ("PADM block solves: PRICE/CHUZC/CHUZR scan work" above); the other
   tick-stopped auxiliary LPs still read `cumulativeSyntheticTick()` alone.
 - A MIP 1st block (`mip-lp` with certified integrality) still cannot be
   tick-clamped. In deterministic mode only the global deadline bounds it.
+
+# Root-PADM work budget inside block solves (2026-11-15)
+
+## Symptom
+
+neos-1337307_0_100 at `-t 300 -j 1 -r lp-lp`, seeds 1 and 2 (metalgearray):
+root PADM ran 298 s of the 300 s and the log said `heuristic budget 15s
+spent (179.1s)`. The search never left the root. Seeds 0, 3 and 4 finish their
+block solves; seed 4 spends 7 s twice in the same loop. Archived round logs
+show the overrun in every build back to at least 2026-11-11.
+
+## Cause
+
+The node-PADM fix above left the serial root path (padm-root, padm-alt)
+without a per-solve clamp. Its wall limit in deterministic mode is the `-t`
+deadline, and the terminator reads the tick budget only between block
+solves. After the fourth penalty update the 1st block's costs reach
+7e6-2e10. The primal re-solve then stays at objective
+2.0129192591e11 with 300-700 dual infeasibilities for the whole solve.
+
+Census counters in `HEkkPrimal` on seed 1 (`r132/tables/anatomy.md`):
+
+| phase | wall | counted work | work per wall second |
+|---|---|---|---|
+| INVERT, 188967 refactorizations | 180 s (60 %) | build/64 3.3e10 | 1.8e8 |
+| rest of rebuild | 61 s (21 %) | none | 0 |
+| iterate, 433221 pivots in 901090 calls | 56 s (19 %) | 0.25 x scan + update 3.2e9 | 5.7e7 |
+| whole solve | 297 s | 3.6e10 | 1.2e8 (0.58 x 2.1e8) |
+
+All but one of the 188968 rebuilds are `kRebuildReasonPossiblySingularBasis`,
+one refactorization per 2.3 pivots. This is the same loop that the
+node-PADM fix found on this instance.
+
+The work measure itself is not the problem. The solve was charged 178
+policy seconds, 12 times its budget. The INVERT term charges the
+refactorizations at about the policy rate. What is missed is the rebuild's
+other passes and the failed iterations: 0.58 of the wall overall. A clamp is
+enough. A per-rebuild charge would be a model of native overhead, which
+the 2026-10-24 tick calibration and the 2026-10-25 pruning pass measured
+negative as a wall-fitted clock.
+
+## Fix
+
+In deterministic mode `padm_run_root` sets `clamp_every_solve`. Every LP
+block solve of padm-root, padm-alt and their stall rescues is tick-clamped
+at 1x the run's remaining budget, as on the lanes. A solve that finishes
+inside the budget finishes exactly as before. Only a solve that crosses the
+budget is cut, and that run was over budget anyway. A safety factor (node
+PADM's 5x without an incumbent) is not used: the root budget is the soft
+pool's remainder, or the larger no-point cap, which is already the
+generosity for a run without a point. A 2x screen on the same seeds stopped
+at 28-29 s of work (47-50 s of wall) with the same incumbent and the same
+300 s gap as 1x. Wall mode is unchanged. A MIP 1st block still cannot be
+clamped.
+
+## Effect
+
+Panel of 2026-11-15, `-t 300 -j 1`, seeds 0-4, paired base `d4dfe1b55` vs fix, 14
+cells (neos-1337307, cap6000-0.9, nursesched-medium, h80x6320d, pg5_34,
+OR30x100-0.50_5, sento1-50, nw04-0.1, square47, s250r10, opm2-z10-s4,
+neos-933966, supportcase6, co-100; node caps as in the campaign panels):
+
+- The clamp binds on 2 of 70 runs, neos-1337307 seeds 1 and 2. There root
+  PADM spends 15.0 s of work in 23.9 / 23.1 s of wall instead of 298 s. B&B
+  then runs 47043 / 28532 nodes, and the 300 s gap goes from 0.92 % to
+  0.862 / 0.874 %, with the same incumbent -201272.
+- On the other 68 runs the root PADM debug lines are identical. On 65 runs
+  the tree is identical (nodes, LP iterations, ticks, bounds). The
+  differences on square47, s250r10 and opm2 are deadline truncation of
+  time-limited runs. Controls B&B geomean 0.999. h80x6320d (1.007 on 5 of
+  5 seeds) and cap6000 (1.008) have identical trees. Builds with
+  `-falign-functions=64 -falign-loops=32` put them at 1.003 / 1.006,
+  against a same-binary floor of 0.998 / 1.006 (cap6000 seeds
+  0.991-1.027): code layout, not work.
+- ctest `hbs_padm_root_work_budget` (`check_node_padm_budget.py root`):
+  neos-1337307 seed 1, `-t 120`, one node. The root run must end within one
+  block-solve step of its tick limit. With the fix it uses 1.2593e9 of
+  1.2592e9. Without the fix, root heuristics take 118.7 s of the 120 s.
+
+**Since 2026-11-16 the stall itself is gone on this instance.** A
+PADM run without a point now stops when its iterate ignores three penalty
+updates instead of jumping to the maximum penalty (heuristics.md, "PADM
+penalty stall"), so the 1st-block re-solve at costs 1.6e10 that the 2026-11-15 fix
+clamped no longer happens: neos-1337307_0_100 seeds 1 and 2 spend 1.1 s
+of root PADM, not 15 work-s. The clamp stays as the bound for any other
+block solve that crosses the budget; `hbs_padm_root_work_budget` now
+provokes it with a tiny policy rate (`HBS_TICKS_PER_SEC=1000000`, progress
+probe disarmed) and also checks the stall stop on seed 1.
+
+**Since the PADM (alt) decoupling (2026-11-16) every stalled run stops**, with or without a
+point, and PADM (alt) starts from the main run's state after its first
+ADM iteration instead of its end state (heuristics.md, "PADM (alt) warm
+start"). Both are deterministic: the stop reads the iterate, the record is
+taken at a fixed iteration count. The test's trigger is unchanged: the
+neos-1337307 seed-1 root runs hold no point when they stall.
+
+# Auxiliary-LP clock: presolve, postsolve and scans (2026-11-16)
+
+## Symptom
+
+The auxiliary LPs (greedy completion, DVS, polish, strategy cuts, the user
+dual completion: everything `make_aux_lp` builds) are clamped and pooled in
+their backend's `effort()`, which on HiGHS was HEkk's synthetic ticks: the
+FTRAN / BTRAN / DSE update work only. Census (seed 0, `-t 300`, 3 jobs on
+one L3 group; pin-node-lp report on the auxiliary-LP clock):
+
+| phase | booked before | wall where it mattered |
+|---|---|---|
+| LP presolve | 0 | square47 completion 17.8 s, square41 5.4 + 1.4 s, supportcase12 0.9 + 2.2 s, jarama 1.0 s |
+| postsolve | 0 | 0.02-0.15 s per solve |
+| PRICE / CHUZC / CHUZR | 0 | square47 / square41 follower LP without presolve: 7.6 / 10 s of 8.4 / 11 s |
+| simplex updates | ticks | 0.3-3.0 wall s per booked work-s over the census cells |
+| model load | 0 (booked since the follow-up, "Model load" below) | 0.55-0.77 s (square41 / square47 polish) |
+
+## Fix
+
+- HiGHS counts presolve work (`Highs::cumulativePresolveWork`): per LP
+  presolve run the matrix edits (every link / unlink of an entry into
+  presolve's row and column structures, the loading included), the incoming
+  nonzeros and 4 per row and column. Postsolve
+  (`cumulativePostsolveWork`): the reductions undone, the 8-byte words of
+  reduction data read back and the nonzeros of the row-activity recompute.
+  Counted, never timed; no HiGHS decision reads them.
+- `HighsLpBackend::setAuxiliaryWork` (set by `make_aux_lp`): `effort()` adds
+  0.36 ticks per scan entry (`Highs::cumulativeScanWork`, the PADM scan-work counter of 2026-11-10),
+  39 per presolve unit and 0.85 per postsolve unit
+  (`kAuxTicksPerScanEntry`, `kAuxTicksPerPresolveWork`,
+  `kAuxTicksPerPostsolveWork`). A request with a work stop hands the
+  presolve what is left of it (`Highs::setPresolveWorkLimit`); the
+  presolve stops at its next limit check past it, as the reduction limit
+  stops it, and the partially reduced LP then stops on work in the simplex.
+- Unmarked instances (the MIP's node-LP route, the λ-cleanup lane, the setup
+  LPs created elsewhere) keep the synthetic ticks: the 2026-11-15 tick-clock follow-up rejected a PRICE
+  term on the node route because it moved every node budget.
+- ctest `hbs_aux_lp_work` (`TestAuxLpWork.cpp`): an LP that presolve
+  reduces to empty books its presolve and postsolve on a marked instance and
+  only its ticks on an unmarked one; a work limit inside the presolve stops
+  it (status work limit, a quarter of its edits done); without presolve the
+  scans are booked.
+
+## Calibration
+
+The method of the 2026-11-15 tick rescale: each new term is priced at the rate the auxiliary simplex
+ticks already book, the median over the census cells, 3.6e8 ticks per wall
+second (8 cells, 0.74e8-6.9e8; the policy conversion `HBS_TICKS_PER_SEC`
+stays 2.1e8).
+
+- Presolve: 109 ns per unit, median of the 9 auxiliary presolves (0.71-1.97x
+  of it; 27 LP presolves of all kinds 0.38-1.79x). Without the 4 per row
+  and column the spread is 0.68-2.86x. The entries the row / column
+  accessors hand out were measured first and rejected: 0.05-96 ns per entry.
+  -> 3.6e8 x 109e-9 = 39.
+- Postsolve: 2.35 ns per unit (2.0-4.3 over 8 solves) -> 0.85.
+- Scans: square41 / square47's follower LP without presolve
+  (`HBS_GREEDY_FOLL_PRESOLVE=0`): 0.95 / 1.09 ns per entry after the booked
+  ticks at the median rate -> 0.34 / 0.39, geometric mean 0.36 (PADM's 0.25
+  is priced at the policy rate). On the default runs the term adds 2-40 %.
+
+## Effect
+
+Panel P1 (2026-11-16), `-t 300 -j 1`, seeds 0-4, paired base `817a93496` vs fix,
+18 cells (90 pairs; 6 jobs on one L3 group):
+
+- No decision moved: the root Heuristics tables are identical on 89 of 90
+  runs (supportcase12 seed 3: CLNS skipped at the root deadline) and the
+  primal bound is equal on 90 of 90. Trees identical on all 65 control runs
+  (the 13 cells that leave the root), B&B geomean 0.9995; the 25 runs on the
+  five root-bound cells are deadline-truncated.
+- The completion's booked work now tracks its wall: square47 0 -> 15.6
+  work-s (21.8-35.6 s of wall under the panel's load, 17.8 s in the census),
+  square41 0 -> 10.3 (8.3-12.6 s), cuanza 22-151 -> 37-193 work-s
+  (wall per work-s 1.42-3.20 -> 1.11-1.99), nursesched-medium 1.46-1.76 ->
+  0.69-0.76. jarama stays at 0.25-0.29 wall s per work-s: its follower LP's
+  simplex ticks run 3.5x the policy rate, which this change does not touch.
+- No pool needed a new constant on these cells: the chain's stop rule only
+  reads the pool between engines, and on these cells the completion either
+  has no good-enough point or is the last engine that matters.
+- The pool study found the cap that did: the polish's. Over the 326 campaign cells the
+  scan term cut two root polishes at the 5 work-s cap (air04_0_100, its
+  root incumbent on 5 of 5 seeds; irp_0_100), so the cap is now 5 x 1.086,
+  the polish's median honest / old ratio ("Size effort budgets from
+  deterministic quantities only" above).
+
+## Model load (2026-11-16)
+
+Every load into an auxiliary LP (`passModel` of a whole model, `addRows`,
+`addCols`, `clone`) now books `kAuxTicksPerLoadEntry` = 15 ticks per
+nonzero, row and column handed over plus `kAuxTicksPerLoadCall` = 980 per
+call (`HighsLpBackend::noteLoad`, `loadWork()`). A load happens between
+solves, so no solve's own work changes; a budget sees it where its
+baseline predates the load:
+
+- the polish (its first fire's baseline is 0, before the lazy build);
+- the root completion: `BilevelGreedy` builds the follower LP in its
+  constructor, the HPR and dual-selection LPs lazily in a run, all outside
+  the per-solve windows its tick count read; under a tick budget the first
+  `run()` books the follower LP's load and each lazy build its own
+  (`charge_build`);
+- strategy cuts (the Kelley loop's cut rows, read through `effort()`).
+
+DVS reads only its solve windows (left: its wall-fitted model covers whole
+calls), and the user dual completion's single build is outside its fixed
+admission charge.
+
+**Census** (2026-11-16, seed 0, census arm = tip plus print-only lines; 32 cells
+on 3 CPUs plus 190 root-only DVS cells; `r139/tables/census-load.md`,
+`load-fit.md`): wall of each auxiliary LP's build (the site's model copy
+plus the backend loads) against its size. Fitted on the 178 builds of at
+least 2 ms, relative-error weighted:
+
+| term | fit | ticks at 3.6e8 per wall s |
+|---|---|---|
+| per nonzero, row and column loaded | 41.45 ns | 15 |
+| per load / addRows / addCols call | 2.715 us | 980 |
+
+Predicted / wall median 1.01 (p10 0.82, p90 1.09, 0.35-1.50). The large
+builds are the completion's follower LP (one `addRows` / `addCols` per
+row and column: jarama 2.27 s, supportcase12 2.47 s, square47 1.78 s,
+cuanza 1.56 s, square41 1.03 s) and the polish (square47 1.01 s,
+supportcase12 0.64 s, square41 0.50 s, jarama 0.44 s; 6-15 % of the
+polish's solve wall where it solves). Per-call cost dominates the
+completion's builds (jarama 836k calls), entries the polish's.
+
+**Effect** (P1, base `810a345dd` vs load, 9 cells x seeds 0-4, paired on
+CPUs 6-11): root Heuristics tables identical 45 of 45, primal bounds equal
+45 of 45, trees identical on all 20 control runs (nw04, air03, cap6000,
+nursesched-medium; B&B geomean 1.003). The completion's booked work rises
+by its load (square47 15.64 -> 18.34 work-s, jarama +4.1, supportcase12
++4.9, cuanza +1.2-4.6, nw04 0.43 -> 0.89); census build wall per booked
+load work-s 0.53-0.71 (0.42-1.30 on cuanza, whose lazy builds vary by
+seed).
+
+## PADM block presolve and postsolve (2026-11-16)
+
+PADM's blocks are raw `Highs` models outside `make_aux_lp`; their measure
+is `padm_work` (since 2026-11-10: update + build / 64 + 0.25 x scan entries, priced at
+the policy rate), read by `synthetic_ticks()` (the root and node run
+budgets) and by the per-solve clamp. A block's cold first solve presolves,
+and none of it was counted: nw04-0.1's 1st block spends 0.46 s of its
+0.96 s in presolve; the clamped 2nd blocks of square47 / jarama /
+supportcase12 / square41 spend 3.3 / 1.7 / 2.5 / 1.5 s there. `padm_work`
+now adds 26 policy ticks per presolve unit and 0.73 per postsolve unit
+(`kPolicyTicksPerPresolveWork`, `kPolicyTicksPerPostsolveWork`; the auxiliary-LP
+clock's units), and a clamped block hands its presolve the clamp as a presolve
+work limit (`Highs::setPresolveWorkLimit`, reset on disarm). Census: the
+68 presolving PADM block solves (all cold first solves) cost 126 ns per
+presolve unit (p10 85, p90 226) and 3.5 ns per postsolve unit (48 solves;
+p10 2.6, p90 5.4), i.e. 26 and 0.73 at 2.1e8 (`r139/tables/census-padm.md`).
+The node-LP route is untouched.
+
+**Effect.** P2 (load vs load + this, 12 root-PADM cells x seeds 0-4,
+`-t 300`, campaign node caps): trees identical 60 of 60, PADM rows and
+primal bounds identical 60 of 60, B&B geomean 0.998; root PADM work moves
+by the presolves only (nw04 15.27 -> 15.53 work-s in 12.2-12.5 s of
+wall). P2b (the five root-bound cells, root only, seeds 0-4): Heuristics
+tables and primal bounds identical 25 of 25; root PADM still ends at its
+10 work-s, now in less wall because the clamped 2nd block's presolve stops
+on work (square47 11.2-14.0 -> 8.9-11.2 s, square41 6.8-9.0 -> 6.2-8.0 s,
+supportcase12 19.2-21.0 -> 18.0-18.6 s, jarama 17.6-46.4 -> 16.5-39.9 s).
+jarama stays outside 2x (1.6-4.0 wall s per work-s): its block simplex
+books HEkk ticks below the policy rate, the per-iteration overhead listed
+under "Known remaining wall stops".
+
+## DVS tick weight (2026-11-16)
+
+DVS's work model was fitted against the synthetic ticks. The scan term
+the auxiliary-LP clock added to every auxiliary LP's effort double-counts inside it: over the
+191 root DVS calls of the 2026-11-16 census (`r139/tables/census-dvs.md`) the
+honest booking runs a median 1.108x the tick-only one (p10 1.033, p90
+1.150). `kTick` 0.26 -> 0.23 centres it back: the all-call median of
+honest / tick-only is 1.00 at 0.227, and the tick-only median booked work
+per wall second on calls over 50 ms (0.921) returns at 0.231. On the 86
+root calls that take the same path in both arms the new booking is 0.924x
+the old honest one (p10 0.867, p90 1.000).
+
+**Effect.** Root census (190 campaign cells with a DVS row, seed 0, root
+only): one root decision moves, 2AP05-16's DVS (seeded) walk runs on
+(its dry window is in work units) to -37 instead of -34.94. P3 (23 DVS
+cells x seeds 0-4): Heuristics tables identical on 110 of 115 runs, the
+other five are 2AP05-16, which finds -37 (its optimum) at the root on 5 of
+5 seeds (B&B 0.845); the other 22 cells' trees are identical on 110 of
+110; B&B geomean 0.993 over the 90 runs with B&B above 0.05 s.

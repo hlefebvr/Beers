@@ -70,6 +70,9 @@ struct HighsLpBackendConfig {
   // `solver` value for LpMethod::kBarrier: kIpmString (HiGHS chooses),
   // kIpxString or kHipoString (HighsLpRelaxation picks from mip_ipm_solver).
   std::string barrier_solver = kIpmString;
+  // Auxiliary-LP work accounting (setAuxiliaryWork): effort() also counts
+  // the PRICE / CHUZC / CHUZR scans and the LP presolve and postsolve.
+  bool auxiliary_work = false;
 };
 
 class HighsLpBackend : public LpSolverInterface {
@@ -339,6 +342,35 @@ class HighsLpBackend : public LpSolverInterface {
   Highs& highs() { return highs_; }
   const Highs& highs() const { return highs_; }
 
+  // ---- Auxiliary-LP work accounting ----------------------------------
+  // On an auxiliary LP (the bilevel heuristics' and services' LPs,
+  // make_aux_lp) effort() counts the work the synthetic ticks leave out:
+  // the PRICE / CHUZC / CHUZR scan entries (Highs::cumulativeScanWork),
+  // the LP presolve's and postsolve's work (Highs::cumulativePresolveWork /
+  // cumulativePostsolveWork) and the model loads (loadWork(): the
+  // nonzeros, rows and columns every load, addRows and addCols hands over,
+  // and the calls), each at a constant number of ticks per unit
+  // calibrated against the ticks these LPs already book per wall second
+  // (kAux* below; measurement in docs/determinism.md).  The PADM block
+  // clock prices the same presolve and postsolve units separately, against
+  // its own policy ticks (kPolicyTicksPerPresolveWork 26 and
+  // kPolicyTicksPerPostsolveWork 0.73, padm_reformulation.cpp).  A request
+  // with a work stop also stops its presolve on that stop.  Off (the
+  // default), effort() is the synthetic ticks only: the MIP's node-LP route
+  // and every other LP keep their clock.  Set before the first solve;
+  // clone() keeps it.
+  void setAuxiliaryWork(bool on) { config_.auxiliary_work = on; }
+  bool auxiliaryWork() const { return config_.auxiliary_work; }
+  static constexpr double kAuxTicksPerScanEntry = 0.36;
+  static constexpr double kAuxTicksPerPresolveWork = 39.0;
+  static constexpr double kAuxTicksPerPostsolveWork = 0.85;
+  static constexpr double kAuxTicksPerLoadEntry = 15.0;
+  static constexpr double kAuxTicksPerLoadCall = 980.0;
+  // Model-load work booked so far, in ticks (0 on an unmarked backend):
+  // kAuxTicksPerLoadEntry per nonzero, row and column loaded plus
+  // kAuxTicksPerLoadCall per load / addRows / addCols call.
+  double loadWork() const { return load_work_; }
+
   // ---- Conversions ---------------------------------------------------------
   // HighsLp -> LpModel (column-wise copy).  kError for a non-continuous
   // integrality_; names and annotation channels are not carried.
@@ -355,10 +387,24 @@ class HighsLpBackend : public LpSolverInterface {
  protected:
   LpReturn solveNative(const LpSolveRequest& request, double native_work_stop,
                        LpSolveResult& result) override;
-  // Native effort: HEkk's cumulative synthetic tick count; one LP work unit
-  // is one tick exactly.
+  // Native effort: HEkk's cumulative synthetic tick count, plus on an
+  // auxiliary LP the scan, presolve and postsolve terms (setAuxiliaryWork);
+  // one LP work unit is one tick exactly.
   double nativeEffort() const override {
-    return highs_.cumulativeSyntheticTick();
+    return highs_.cumulativeSyntheticTick() +
+           (config_.auxiliary_work ? auxiliaryExtraWork() : 0.0);
+  }
+  double auxiliaryExtraWork() const {
+    return kAuxTicksPerScanEntry * highs_.cumulativeScanWork() +
+           kAuxTicksPerPresolveWork * highs_.cumulativePresolveWork() +
+           kAuxTicksPerPostsolveWork * highs_.cumulativePostsolveWork() +
+           load_work_;
+  }
+  // Book one model load of `entries` nonzeros, rows and columns
+  // (auxiliary LPs only).
+  void noteLoad(double entries) {
+    if (config_.auxiliary_work)
+      load_work_ += kAuxTicksPerLoadEntry * entries + kAuxTicksPerLoadCall;
   }
   double nativeEffortPerUnit() const override { return 1.0; }
 
@@ -397,6 +443,10 @@ class HighsLpBackend : public LpSolverInterface {
   // coincide, otherwise a converted copy in `buffer`.
   const HighsInt* highsIndex(const LpIndex* data, LpIndex num,
                              std::vector<HighsInt>& buffer) const;
+
+  // Auxiliary-LP model-load work, in ticks (noteLoad), part of
+  // nativeEffort().
+  double load_work_ = 0;
 
   Highs highs_;
   HighsLpBackendConfig config_;

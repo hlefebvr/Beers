@@ -381,6 +381,16 @@ namespace highs::bilevel
         bool               hpr_fallback_ = true;
         double             tick_budget_ = 0.0;
         mutable double     ticks_run_ = 0.0;
+        // Load work of the follower LP, built in the constructor before any
+        // run(): the first run() books it.
+        double             unbooked_build_ = 0.0;
+        // A freshly built LP's effort (its model load, the auxiliary-LP
+        // clock's load term) joins the run's ticks under a tick budget, as
+        // its solves do.
+        void charge_build(double ticks)
+        {
+          if (tick_budget_ > 0.0) ticks_run_ += ticks;
+        }
         // One solve of `m` with `time_limit` (seconds, this solve) under the
         // tick budget (as work_limit; none without one).  Returns the
         // hgs_status-style outcome; m.lastResult() holds the rest.
@@ -391,6 +401,20 @@ namespace highs::bilevel
         mutable double foll_secs_ = 0.0, fc_hpr_secs_run_ = 0.0,
                        dual_lp_secs_ = 0.0;
         double& solve_secs(const LpSolverInterface& m) const;
+  public:
+        /// Per-run solve census (reset by run(); the HBS_PADM_DEBUG
+        /// `[greedy-budget]` line of greedy_compute_root): solves, simplex
+        /// iterations, LP work (ticks),
+        /// wall, and how many solves stopped on the work limit, per model
+        /// (0 follower, 1 HPR, 2 dual selection).
+        struct SolveTally
+        {
+          Count solves = 0, iters = 0, work_stops = 0;
+          double ticks = 0.0, secs = 0.0;
+        };
+        const SolveTally& tally(int k) const { return tally_[k]; }
+  private:
+        mutable SolveTally tally_[3];
         Count sel_checked_ = 0, sel_violated_ = 0, sel_ok_ = 0,
               sel_fallback_ = 0;
         std::unique_ptr<LpSolverInterface> foll_;

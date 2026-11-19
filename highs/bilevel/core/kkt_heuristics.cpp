@@ -1300,7 +1300,8 @@ namespace highs::bilevel
 
       void
       RootHeuristicPass::run_padm(const HighsCallbackOutput* seed,
-                                  const char* tag, const char* row)
+                                  const char* tag, const char* row,
+                                  bool alt_seed)
       {
         // The polish runs between greedy and here and can set
         // stopped_at_bound_ (its point may attain the root bound), so the
@@ -1315,7 +1316,7 @@ namespace highs::bilevel
         // spent the pool, but a run floored at 1 s is not an attempt.
         const bool had_point = have_point();
         HeurCandidate pc = h_.padm_run_root(
-          seed, padm_pass_best_, padm_min_cap(), tag, row);
+          seed, padm_pass_best_, padm_min_cap(), tag, row, alt_seed);
         padm_charge_nopoint(pc, had_point);
         cands_.push_back(std::move(pc));
       }
@@ -1484,7 +1485,7 @@ namespace highs::bilevel
             // first and drawn the pool down).
             run_greedy(&alt, "[greedy-alt]", "greedy-alt",
                        "[round-cand-alt]");
-            run_padm(&alt, "[padm-alt]", "padm-alt");
+            run_padm(&alt, "[padm-alt]", "padm-alt", true);
             m_.have_greedy_seed_  = save_have;
             m_.greedy_seed_obj_   = save_obj;
             m_.greedy_seed_xy_    = std::move(save_xy);
@@ -2241,7 +2242,18 @@ namespace highs::bilevel
         // in order to shorten the lane that cannot, and leaves the shipped
         // value one sample point from the cliff.  The producer gate removes
         // the futile work instead, so the cap no longer has to.
-        Real cap = Real(5);
+        //
+        // The 5 s are effort seconds of the clock the cap was sized on.
+        // Since 2026-11-16 the polish LP (presolve off) also books its PRICE /
+        // CHUZC / CHUZR scans, so the same solve books more work:
+        // honest / old = 1.086, the median over the 189 root polish runs of
+        // the 2026-11-16 root census (326 cells, p10 1.038, p90 1.150).  The
+        // cap keeps its allowance at that one measured ratio.  At 5 x 1 the
+        // scan term cut air04_0_100's polish 5 of 5 seeds (old work 4.66-4.98
+        // of 5.0) and its root incumbent with it (docs/determinism.md, "Size
+        // effort budgets from deterministic quantities only").
+        constexpr Real kPolishScanRatio = Real(1.086);
+        Real cap = Real(5) * kPolishScanRatio;
         if (const char* s = std::getenv("HBS_ROUND_SECS"))
           cap = Real(std::atof(s));
         cap = r_.heur_.heur_budget(cap, Real(1), data_out);
@@ -2447,7 +2459,8 @@ namespace highs::bilevel
       KktHeuristics::padm_run_root(const HighsCallbackOutput* data_out,
                     Real& pass_best, Real min_cap,
                     const char* tag,
-                    const char* row)
+                    const char* row,
+                    bool alt_seed)
       {
         HeuristicManager::HeurRunning live_mark(r_.heur_, "PADM");
         HeurCandidate cand;
@@ -2506,6 +2519,18 @@ namespace highs::bilevel
         spec.penalty_auto = penalty_auto;
         spec.rescue = !user_penalty;
         spec.threads = IntValue(r_.heur_.padm_opts_.threads);
+        // Deterministic mode: the budget binds INSIDE a block solve, as on
+        // the lanes and node PADM.  The terminator judges the tick budget
+        // only between solves, and the wall limit here is the -t deadline,
+        // so one block solve could run to the deadline.  neos-1337307_0_100
+        // seeds 1 and 2: after four penalty updates the 1st block (a primal
+        // re-solve on costs up to 2e10) stalled 451715 iterations, 298 s of
+        // the 300 s, charged 178 s against a 15 s pool.  Clamped at 1x the
+        // remaining budget it stops at 15.0 s of work (26 s of wall).  A
+        // solve that finishes inside the budget finishes exactly as before;
+        // only a solve that crosses it is cut, where the run was over
+        // budget anyway.  (docs/determinism.md, "Root-PADM work budget")
+        spec.clamp_every = det_effort();
 
         const auto padm_t0 = std::chrono::steady_clock::now();
 
@@ -2524,6 +2549,30 @@ namespace highs::bilevel
           {
             r_.heur_.padm_problem_->add_or_update_objective_cut(greedy_cut_rhs);
             pass_best = std::min(pass_best, r_.heur_.greedy_seed_obj_);
+          }
+        // PADM (alt) runs on the same persistent instance, which carries both
+        // blocks' bases.  Inheriting the main run's END state coupled the
+        // alternate seed to however the main run finished (changing
+        // the main run's stall tail moved OR30x250-0.25_9's alt point on 3
+        // of 5 seeds).  The main run records its state after its first ADM
+        // iteration, and the alternate seed starts from that record: a fixed,
+        // deterministic point that nothing later in the main run reads into.
+        // Without a record (the main run did not complete an iteration) the
+        // instance keeps its own bases, as before.  The objective cut row
+        // and its rhs stay as the main run left them: the rhs moves only
+        // when a point is found.  (docs/heuristics.md, "PADM (alt) warm
+        // start")
+        if (alt_seed)
+          {
+            const bool installed =
+              r_.heur_.padm_problem_->restore_warm_state();
+            if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+              std::cerr << "[padm-alt-warm] installed=" << installed << "\n";
+          }
+        else
+          {
+            r_.heur_.padm_problem_->drop_warm_state();
+            spec.record_warm = true;
           }
         const bool seed_primal = r_.heur_.padm_opts_.seed_primal;
         spec.seed = seeded ? &r_.heur_.greedy_seed_xy_
@@ -2581,7 +2630,8 @@ namespace highs::bilevel
         };
         PadmSolver::Options padm_options =
           padm_root_options(spec.time_cap, spec.wall_cap, spec.penalty0);
-        padm_options.quiet(spec.quiet).clamp_every_solve(spec.clamp_every);
+        padm_options.quiet(spec.quiet).clamp_every_solve(spec.clamp_every)
+          .record_warm_state(spec.record_warm);
         const auto padm_attempt = [&](PadmSolver& p) {
           p.set_external_incumbent(pass_best);
           if (spec.seed_first)
@@ -2697,6 +2747,11 @@ namespace highs::bilevel
                     << " improvement_rounds=" << padm.improvement_rounds()
                     << " exit=" << PadmSolver::exit_msg(padm.status_code())
                     << " limit=" << PadmSolver::stop_limit_name(padm.stop_limit())
+                    << " ticks_used=" << padm.ticks_used()
+                    << " tick_limit=" << padm_options.tick_limit()
+                    << " clamp=" << (padm_options.clamp_every_solve()
+                                     ? padm_options.clamp_factor() : 0.0)
+                    << "x wall=" << since(t0)
                     << "\n";
 
         res.secs = since(t0);
@@ -2948,6 +3003,29 @@ namespace highs::bilevel
           }
         r_.heur_.greedy_secs_ = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
+        if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+          {
+            // The completion's budget line: what it was given, what it
+            // booked, and where the work went (follower / HPR / dual LP).
+            const auto& g = *r_.heur_.greedy_;
+            std::cerr << "[greedy-budget] cap=" << cap
+                      << "s pool_left=" << r_.heur_.heur_pool_left()
+                      << "s tick_limit=" << (det_effort()
+                           ? double(cap) * det_ticks_per_sec() : 0.0)
+                      << " ticks_used=" << g.ticks_used()
+                      << " work=" << g.ticks_used() / det_ticks_per_sec()
+                      << "s wall=" << r_.heur_.greedy_secs_ << "s found="
+                      << (found ? 1 : 0);
+            static const char* const kName[3] = {"foll", "hpr", "dual"};
+            for (int k = 0; k < 3; ++k)
+              {
+                const auto& t = g.tally(k);
+                std::cerr << " " << kName[k] << "=" << t.solves << "/"
+                          << t.iters << "it/" << t.ticks << "t/" << t.secs
+                          << "s/ws" << t.work_stops;
+              }
+            std::cerr << "\n";
+          }
         return found;
       }
 

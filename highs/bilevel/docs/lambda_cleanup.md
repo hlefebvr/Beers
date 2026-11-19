@@ -256,7 +256,7 @@ raw log-to-log comparison unreliable (see docs/determinism.md):
   anything hands them an earlier incumbent; the lever is the probe's budget
   share (docs/compl_probe.md), not this path.
 
-## Candidate-preferring weights (`HBS_LAMBDA_CLEANUP_NONCAND_W`, R13 2026-10-20)
+## Candidate-preferring weights (`HBS_LAMBDA_CLEANUP_NONCAND_W`, 2026-10-20)
 
 Uniform weights give every pair with a nonzero partner weight 1, whether or
 not the node LP violates it.  The min-gap face is rarely a point: its
@@ -270,8 +270,8 @@ to the raw pick -- and on air04 raw branching needs 3-8k nodes against
 The warm pinlp cleanup lane of the PR #49 node-LP engine (cost edits ->
 primal phase 2 from the previous vertex) lands there far more often than the native perturbed dual simplex:
 42-50% of air04 calls vs 28-34% native, 19% of ic97 calls vs 1.5%.  The
-native solver did not pick better vertices by any per-call property R13
-could find (mass, support, pick agreement); its random cost perturbation
+native solver did not pick better vertices by any per-call property the
+2026-10-20 study of the air04 / ic97 node-count losers could find (mass, support, pick agreement); its random cost perturbation
 simply avoided that fallback more often (native unperturbed: air04 1630
 nodes).  Weighting the satisfied pairs 1.1 (default) removes the tie:
 all-zero calls drop to 13-15% on air04 and 0.1-0.2% on ic97, in both arms.
@@ -293,7 +293,7 @@ lane perturbation variants of the PR #49 engine (`HBS_PIN_CLEANUP_PERTURB=2` on 
 objective and handing every engine optimum to the native solver: air04
 801-1270 median nodes, none near native.
 
-### R89 / R92: the weight is a trade; 1.1 kept
+### Bisect and review of the PR #53 bundle: the weight is a trade; 1.1 kept
 
 A weight w on the satisfied pairs does more than order equal-gap optima: the
 cleanup LP may return a point with up to (w - 1) more total gap if that moves
@@ -311,7 +311,7 @@ gain the weight was introduced for stays at 1.01:
 
 (Bundle of PR #53 with the PADM floor dropped, except the last column; node counts are deterministic, B&B seconds single runs.)
 
-R92 re-measured the three settings seed-paired against the base (300 s,
+The PR #53 review (2026-11-10) re-measured the three settings seed-paired against the base (300 s,
 B&B time or gap at the limit, 5-8 seeds):
 
 | instance | w = 1 | w = 1.01 | w = 1.1 |
@@ -327,7 +327,8 @@ B&B time or gap at the limit, 5-8 seeds):
 Weight 1 gives up the air gains the weight exists for; 1.01 keeps them but
 gives back ic97 and sprint02; 1.1 buys those two at a 10 % pg5 gap on every
 seed.  **The default stays 1.1** (owner decision 2026-11-10): it has the
-campaign-scale measurement base (every pin campaign since R13, the PR #53
+campaign-scale measurement base (every pin campaign since 2026-10-20, the PR #53
 lungo numbers), and pg5's gap is the one seed-robust cost, recorded in
 `measured_negatives.md`.  Multi-seed tables:
-pin-node-lp reports `R89-policy-bisect` and `R92-review-PR53` (2026-11).
+the pin-node-lp reports on the PR #53 policy bisect and on the PR #53
+review (2026-11-10).

@@ -81,7 +81,11 @@ round is already at the root bound or the wall deadline has passed.
 
 The cap is cooperative: the solver cannot preempt user code, so poll
 `ctx.should_stop()`. In deterministic mode, `ctx.time_left()` returns remaining
-backend work seconds, not elapsed wall seconds. Solver LP/certification services
+backend work seconds, not elapsed wall seconds (on the HiGHS backend an
+auxiliary LP's work includes its scans, presolve and postsolve since 2026-11-16
+and its model loads since the auxiliary-LP clock follow-up (also
+2026-11-16);
+docs/determinism.md, "Auxiliary-LP clock"). Solver LP/certification services
 debit this allowance, with a fixed admission charge for zero-pivot calls; the
 remaining separation/node pool is respected. `should_stop()` also checks the
 global hard wall deadline. Callbacks must use deterministic own iteration limits
@@ -243,8 +247,9 @@ Mechanism:
   rescue gets what the first attempt left of the ONE tick budget, gated
   on at least one effort-second of it (never on wall).  Every LP block
   solve of a lane is tick-clamped to the run's remaining budget (`Options::clamp_every_solve`; the serial
-  padm-root leaves it off, where it would cut a block solve that today
-  finishes and is only then judged against the budget; node PADM in
+  padm-root and padm-alt do the same in deterministic mode since 2026-11-15,
+  after a stalled 1st-block re-solve ran 298 s on a 15 s pool, see
+  determinism.md, "Root-PADM work budget"; node PADM in
   deterministic mode clamps at 1x with an incumbent and only at the safety
   factor `kNodePadmSafetyClampFactor` = 5x without one, see
   `Options::clamp_factor` and determinism.md, "Node-PADM work budget"),
@@ -473,6 +478,125 @@ stalls -- xuLarge, the family the rescue exists for, is untouched. The only
 behaviour change observed anywhere is `atlanta-ip_0_100`, which times out with
 no incumbent either way but now explores 1223 nodes instead of 1041, spending
 the returned time on search.
+
+## PADM penalty stall (2026-11-16)
+
+When the 1st-block iterate ignores `stalled_penalty_stop` (3) consecutive
+penalty updates, PADM used to jump the penalty straight to its maximum
+(1e6) and run one confirmation phase there. Since the penalty-stall study (2026-11-16) a run that holds
+no point of its own stops at the stall instead (`PadmHeuristic::stalled_out`,
+reported as `MAX_PENALTY_PARAM_REACHED`, so the low-open rescue still
+fires); since the PADM (alt) decoupling every stalled run stops, and the jump is gone (section
+"PADM (alt) warm start" below). Reports: the pin-node-lp reports on the PADM
+penalty stall and on decoupling PADM (alt) from the main run's end state
+(both 2026-11-16).
+
+**Why the alternation stalls (a documented limitation).** The 1st block
+minimises F + mu x (strong-duality gap) with the 2nd-block duals fixed. When
+those duals do not change between updates, the cost vector is
+c(mu) = c_F - mu x g for a fixed g, and once mu x g dominates, a larger mu
+only rescales a direction whose minimiser already stands. On
+neos-1337307_0_100 the leader objective is the follower's: at mu = 1 the 1st
+block's costs cancel to 1e-13, and for every mu > 1 they are exactly
+(1 - mu) times one vector (max |c| / max |c_F| = mu - 1 on every update).
+The iterate is a partial minimum at every penalty, the 2nd-block re-solve
+is 0 iterations, and the stall counter reaches 3 at mu = 8 on all five
+seeds (and at 1807 in the rescue from the scale-aware 225.9). No penalty
+schedule moves it, so PADM cannot find a point on this instance from the
+root seed; the alternate-seed run starts feasible and returns -201272 after
+2 iterations.
+
+**Why the post-jump solve could run away.** At mu = 1e6 the 1st block's
+costs reach 1.57e10 against HiGHS's absolute dual feasibility tolerance
+1e-7 (no cost scaling in the simplex). Rounding noise in the reduced costs
+is then above the tolerance: the solve ends optimal on the scaled LP, the
+unscaled check finds 5-366 dual infeasibilities, and the primal simplex
+cleanup on the unscaled LP (max cost 1.57e10) chases noise. Updated and
+recomputed duals disagree by up to 1e-2..1 (census print-only counters in
+`HEkkPrimal::useVariableIn`), every disagreement in sign forces a
+reinversion (`kRebuildReasonPossiblySingularBasis`): 14855 sign errors in
+34604 iterations on seed 1, one per 2.3 pivots, as the 2026-11-15 study of the root PADM budget overrun measured. The
+alpha cross-check (`updateVerify`) never fired. On seed 0 the basis from
+mu = 8 is still optimal after the rescale (0 iterations); seed 3 needs 9436
+iterations (1.5 s) and seed 4 11191 (7.1 s, in the attempt and again in the
+rescue); seeds 1 and 2 never finish (35862 and 30154 iterations when the
+clamp stops them). Since 2026-11-15 the tick clamp ends that solve at the budget
+(15 work-s for nothing); before, it ran to the deadline.
+
+**Measured.** Root census over the 326 campaign cells at `-t 300`, one
+node, seeds 0-2 (`HBS_PADM_DEBUG` plus print-only counters): the jump fired
+in 1234 of 1374 root PADM run segments on 216 cells and was followed by a
+new point in none. 232 of the segments held no point (64 cells). With the
+stop, every root heuristic row and the root incumbent are identical on
+976 of 978 cell-seeds; the exceptions are neos-1337307 seeds 1 and 2, where
+root PADM ends in 1.1 s instead of the budget and the alternate-seed run,
+which the spent pool used to skip, finds -201272. Panel (12 PADM cells,
+seeds 0-4, paired; penalty-stall report): B&B geomean 0.994 on the 11 node-capped
+or solved cells, no PADM row and no node-0 incumbent worse in 60 pairs,
+neos root PADM 2.0-2.3 s instead of 17-26 s on seeds 1, 2 and 4 with the
+300 s gap equal or better. Node PADM uses the same rule; on nw04-0.1 its
+cheaper runs fit 10-20 node PADM runs into the pool instead of 5-9, with
+the same incumbents (B&B 0.977).
+
+**Why the penalty-stall study kept the jump for runs with a point.** Stopping every stalled
+run left the persistent instance on a different warm basis. The
+alternate-seed run started from it, and on OR30x250-0.25_9.dat-0 its point
+was worse on 3 of 5 seeds (49280 vs 48486 on seed 1). The PADM (alt) decoupling removed that
+coupling first and then the jump (next section). Scaling the penalised
+costs and a dual re-solve after the jump are measured negatives
+(measured_negatives.md, "PADM penalty stall").
+
+## PADM (alt) warm start (2026-11-16)
+
+PADM (alt), the root run from the SD-free alternate root point, runs on
+the same persistent PADM instance as the main root run. Until this change it
+inherited whatever that run left: both blocks' bases (and the MIP start
+of a MIP 1st block), the objective-cut row with its rhs, and the primal
+simplex setting. Nothing of the penalty state carries over (each run is a
+fresh `PadmSolver`), and the cut rhs moves only when a point is found. So
+the only part of the main run's tail that reached PADM (alt) was the
+bases. Now the main run records both bases after its first ADM iteration
+(`Options::record_warm_state`, `PadmReformulation::save_warm_state`) and
+PADM (alt) reinstalls that record before it starts (rows added since the
+record, the objective cut, enter basic). Where PADM (alt) never runs
+nothing changes; node PADM still inherits the instance as PADM (alt)
+leaves it.
+
+**Census** (root heuristics table, 134 campaign cells where PADM (alt)
+runs, seeds 0-4, 670 cell-seeds; start candidates against the inherited
+end state):
+
+| start | PADM (alt) objective changed | cells that move | OR30x250-0.25_9 worse / better (s0-4) | PADM (alt) wall |
+|---|---|---|---|---|
+| main run's state after its 1st ADM iteration (**shipped**) | 7 | 2 | 3 / 2 | 60.4 vs 56.4 s |
+| state at the main run's last new point | 9 | 2 | 3 / 2 | 60.0 s |
+| state at the main run's start (cold on a fresh instance) | 5 of 134 (seed 0) | 5 | 1 / 0 (seed 0) | 27.6 vs 12.2 s (seed 0) |
+| the end state reinstalled (refactor only, noise floor) | 5 of 20 (10 seeds, 2 cells) | 1 | 2 / 0 | - |
+
+Only OR30x250-0.25_9.dat-0 and OR30x100-0.50_7.dat-50 move at all. Both
+land on one of a few partial minima depending on the basis, and even
+reinstalling the identical end basis (a fresh factorisation) moves
+OR30x250's point on 5 of 10 seeds. Over 10 seeds the shipped start gives
+OR30x250 mean 48759 against 48760 (4 worse, 5 better) and OR30x100_7
+27204 on 9 seeds against 5 (4 better, 0 worse). No start kept OR30x250 on
+4 of 5 seeds; the shipped one is the start that reads nothing past the
+main run's first iteration.
+
+**Effect.** Panel base vs the start (10 cells, seeds 0-4, `-t 300`,
+campaign node caps): B&B geomean 0.996, non-alt controls (nw04, cap6000,
+air04) identical trees 15/15, neos-1337307 PADM (alt) -201272 on 5/5,
+OR30x250 node-0 incumbent worse on 3 and better on 2 seeds, final primal
+worse on 2 and better on 3.
+
+**Then the jump went.** With PADM (alt) decoupled, stopping every stalled
+run leaves every PADM (alt) row identical (670/670 cell-seeds of the
+census). Panel against the decoupled start (15 cells, seeds 0-4): B&B
+geomean 0.993, no PADM row and no node-0 incumbent worse in 75 pairs.
+nw04-0.100000's root PADM falls from 12.2-14.8 s to 3.9-4.8 s (work
+3.21e9 -> 1.45e9 ticks) with the same point. air05-0.500000 does 2
+iterations less per root run; its 300 s primal and gap move both ways
+(worse on 3 of 5 seeds). square47 and square41 never stall (their root
+PADM ticks are identical).
 
 ## PADM root-mode default sweeps (from app/RunHighsBilevel.cpp, option defaults)
 
@@ -869,7 +993,7 @@ The scale-aware penalty (several doublings above the standalone start, balanced 
 
 ## Low-open stall rescue: measurements (from kkt_reformulation.h, padm_run_root)
 
-At the low opening penalty the warm-seeded iterate can fail to move at all; the stall escalation then jumps to the max penalty and gives up after ~10 iterations without a point (measured: xuLarge1000-2/-10; MAX_PENALTY_PARAM_REACHED is the measured signature, but any no-incumbent exit gets the retry). The failed attempt poisons the persistent instance: re-solving on it at the scale-aware penalty reproduces the stall (warm simplex) or hits numerical trouble (barrier, or after clearSolver) -- all measured -- so the problem is rebuilt outright. The rescue gets the FULL original cap: rebuild + first cold MIP solve already exceed typical leftovers on the largest instances (measured: half-cap rescues finished 0 iterations). Only stall instances pay the overrun (~1.5x cap total), clamped against the remaining B&B budget.
+At the low opening penalty the warm-seeded iterate can fail to move at all; the stall escalation then gives up after ~8 iterations without a point (until 2026-11-16 it first jumped to the max penalty for a confirmation phase, ~10 iterations; see "PADM penalty stall") (measured: xuLarge1000-2/-10; MAX_PENALTY_PARAM_REACHED is the measured signature, but any no-incumbent exit gets the retry). The failed attempt poisons the persistent instance: re-solving on it at the scale-aware penalty reproduces the stall (warm simplex) or hits numerical trouble (barrier, or after clearSolver) -- all measured -- so the problem is rebuilt outright. The rescue gets the FULL original cap: rebuild + first cold MIP solve already exceed typical leftovers on the largest instances (measured: half-cap rescues finished 0 iterations). Only stall instances pay the overrun (~1.5x cap total), clamped against the remaining B&B budget.
 
 ## Node-PADM localization removed 2026-08-10 (from kkt_reformulation.h, padm_run_node)
 
@@ -987,11 +1111,42 @@ Expect `round-cand`'s `found` count to RISE in attribution without `survived`
 moving much. That is not the lane improving; it is the lane finally being
 measured against its real input.
 
+## The polish cap on the honest clock (2026-11-16)
+
+The polish cap is 5 effort seconds of the clock it was sized on, now
+5 x 1.086 (`kPolishScanRatio` in `polish_candidate`). Since the auxiliary-LP clock change the
+polish LP (presolve off) books its PRICE / CHUZC / CHUZR scans too, so the
+same solve books more work. 1.086 is the polish's median honest / old
+ratio over 189 root polish runs (2026-11-16 root census, 326 campaign cells,
+seed 0; p10 1.038, p90 1.150).
+
+Why it moved: air04_0_100's polish needed 4.66-4.98 old-measure work-s of
+its 5; with the scans (x1.080-1.084 on that LP) it stopped at 5.0 on 5 of
+5 seeds and lost the root incumbent (56628-56643 -> none), and with it the
+time-limit incumbent (gap 1.42-1.95 % -> 2.07-5.95 %). irp_0_100 lost its
+polish row too (no effect on its incumbent, PADM's point is better). The
+polish LP books 4.85e8 ticks per wall second (median, 19 runs over 0.2 s),
+so the 5 work-s cap is 1.7-2.5 s of wall on these LPs.
+
+With 5 x 1.086 (2026-11-16, `-t 300`, seeds 0-4; P2 17 cells with the factor
+as a screen knob, P3 the shipped build on 10 of them): air04's polish and
+root incumbent are back on seeds 1-4 (gap 1.42-1.95 % again); seed 0 needs
+5.447 honest work-s and still stops, 13 iterations short. No incumbent at
+the root or the limit is worse on any run; the control trees are identical
+(35 of 35, B&B 1.005, layout) and no polish runs longer than 2.1 s of wall
+outside the three cells whose polish already ran 4.4-14.3 s at its cap
+before (jarama, supportcase12, square41: 4.5-15.3 s now, the 8.6 % more
+work it is allowed). The other pools keep
+their constants: the root chain pool decided no root differently on any of
+the 326 cells, and node PADM is charged in PADM's own measure, which the
+auxiliary-LP clock does not touch (determinism.md, "Size effort budgets
+from deterministic quantities only").
+
 ## Root-heuristic chain budget: soft, and checked BETWEEN engines (2026-09-15) (from kkt_heuristics.cpp, RootHeuristicPass)
 
 The root heuristics run as one consecutive chain -- greedy's completion (one follower LP), the candidate polish, PADM -- and share ONE soft budget (`HBS_HEUR_POOL_FRAC`, 5% of the B&B limit, floored at 2 s). Three properties, in order of importance:
 
-**An engine is never truncated mid-run.** The budget is checked between engines only. Truncating is what made the old design waste work: a partial follower LP yields nothing at all, and the trace on the zero-upper-level-row models is literally `follower status 8` followed by `greedy-root --` and a solve that ends with no incumbent. The completions are therefore UNCAPPED -- bounded only by the wall deadline and the effort left -- and their cost still accrues to `heur_spent_`, it just cannot cut them off. This is what makes `eilA101-2_0_100`, `tbfp-network_0_100` and `supportcase6_0_100` produce a point from greedy's own completion, and what lets `neos-5104907-jarama_0_100` find 54500.8814088 where the shipped code found nothing at all.
+**An engine is never truncated mid-run.** The budget is checked between engines only. Truncating is what made the old design waste work: a partial follower LP yields nothing at all, and the trace on the zero-upper-level-row models is literally `follower status 8` followed by `greedy-root --` and a solve that ends with no incumbent. The completions are therefore UNCAPPED -- bounded only by the wall deadline and the effort left -- and their cost still accrues to `heur_spent_` (since 2026-11-16 including the follower LP's presolve, which booked nothing before: square47_0_100's completion 0 -> 15.6 work-s; since the auxiliary-LP clock follow-up (also 2026-11-16) the build of its LPs, booked on the first run: 15.6 -> 18.3 work-s), it just cannot cut them off. This is what makes `eilA101-2_0_100`, `tbfp-network_0_100` and `supportcase6_0_100` produce a point from greedy's own completion, and what lets `neos-5104907-jarama_0_100` find 54500.8814088 where the shipped code found nothing at all.
 
 **The stop rule is a CONJUNCTION: over budget AND holding a point.** The old check was `heur_pool_left() <= 0` with no point condition, which is the wrong half -- it quit the chain empty-handed exactly where the remaining engines were the only thing that could still produce a primal. With no point in hand the chain keeps going and padm-root is handed the whole remaining effort instead of the pool leftovers: a point is worth far more than the budget.
 
@@ -1161,6 +1316,10 @@ LPs tick-clamped; the no-point cap by PADM's ticks.  The work models were
 fitted to the per-call wall on the M2 (DVS: predicted/actual median 0.93,
 p10 0.40, p90 1.34; CLNS: rms log error 0.75, 0.8 on xuLarge where its
 budget binds), so the tuned caps keep their wall meaning on that machine.
+DVS's tick weight is 0.23 since 2026-11-16 (0.26 before): the auxiliary-LP
+clock added the scans to the LP effort it weighs, which its per-solve and
+per-iteration terms had absorbed (determinism.md, "DVS tick weight"). PADM's
+ticks include its block presolves and postsolves since 2026-11-16.
 Evidence: the recommended stack on 14 instances run alone, with 3 parallel
 jobs, and with 3 jobs plus 4 busy loops (wall up to 2x) gives identical
 nodes, LP iterations, heuristic LP iterations, root incumbents and primal

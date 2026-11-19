@@ -36,13 +36,17 @@ void PresolveComponent::negateReducedLpColDuals() {
 
 HighsPresolveStatus PresolveComponent::run() {
   presolve::HPresolve presolve;
+  // an out-of-memory return books no edits of a previous run
+  matrix_edits = 0;
   if (!presolve.okSetInput(data_.reduced_lp_, *options_,
                            options_->presolve_reduction_limit, timer)) {
     presolve_status_ = HighsPresolveStatus::kOutOfMemory;
     return presolve_status_;
   }
 
+  presolve.setMatrixEditLimit(matrix_edit_limit);
   presolve.run(data_.postSolveStack);
+  matrix_edits = presolve.matrixEdits();
   data_.presolve_log_ = presolve.getPresolveLog();
   presolve_status_ = presolve.getPresolveStatus();
   return presolve_status_;

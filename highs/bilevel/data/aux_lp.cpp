@@ -67,6 +67,9 @@ make_aux_lp(LpBackendKind backend, const LpSettings& settings)
           // builds: console logging follows output_flag, and the three
           // cross-solve carries (densities, DSE weights in the basis, frozen
           // tie-break vectors) suit one object re-solved many times.
+          // Its effort() counts the scans, presolve and postsolve too, so
+          // the work budgets every auxiliary LP is clamped by see them.
+          backend->setAuxiliaryWork(true);
           backend->setHighsOptionValue("log_to_console",
                                        settings.output == LpToggle::kOn);
           backend->setHighsOptionValue("simplex_carry_densities", true);

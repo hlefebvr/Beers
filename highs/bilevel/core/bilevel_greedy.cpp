@@ -36,6 +36,9 @@ BilevelGreedy::BilevelGreedy(const Highs& src,
           ok_ = detect(src);
           if (ok_)
             build_follower(src);
+          // The follower LP's load (its effort so far: nothing else ran on
+          // it) is booked on the first run() (charge_build).
+          if (foll_) unbooked_build_ = foll_->effort();
         }
 
 void
@@ -316,6 +319,9 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
         {
           if (!ok_) return false;
           ticks_run_ = 0.0;
+          charge_build(unbooked_build_);
+          unbooked_build_ = 0.0;
+          for (SolveTally& t : tally_) t = SolveTally();
           target_ = target;
           have_best_duals_ = false;
           have_pending_duals_ = false;
@@ -649,6 +655,7 @@ BilevelGreedy::ensure_hpr_model()
               ::highs::bilevel::util::aux_lp_add_constrs(
                 *fc_hpr_, Index(hs.size()), int(hc.size()), hb, hc, hv, hs,
                 hr);
+              charge_build(fc_hpr_->effort());
           }
           return true;
         }
@@ -700,6 +707,13 @@ BilevelGreedy::optimize(LpSolverInterface& m, double time_limit,
           m.solve(request, result);
           solve_secs(m) += result.seconds;
           if (clamped) ticks_run_ += m.effort() - t0;
+          SolveTally& t = tally_[&m == foll_.get() ? 0
+                                 : (&m == fc_hpr_.get() ? 1 : 2)];
+          ++t.solves;
+          t.iters += std::max<LpCount>(0, result.simplex_iterations);
+          t.ticks += m.effort() - t0;
+          t.secs += result.seconds;
+          if (result.status == LpStatus::kWorkLimit) ++t.work_stops;
           return ::highs::bilevel::util::aux_lp_exit_code(m, result, "greedy");
         }
 
@@ -1078,6 +1092,7 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
                   dual_lp_.reset();
                   return false;
                 }
+              charge_build(dual_lp_->effort());
             }
           // lambda costs b(x) = b - C x at this leader
           for (Index r = 0; r < n_ll; ++r)

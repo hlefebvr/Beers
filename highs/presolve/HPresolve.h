@@ -755,7 +755,18 @@ class HPresolve {
 
   bool silentLog() const;
 
+  // Deterministic work counter: matrix entries inserted into or removed
+  // from the row and column structures (link / unlink), the loading
+  // included.  Only ever added to; no reduction reads it.  A finite
+  // matrix_edit_limit_ stops the run (Result::kStopped, as the reduction
+  // limit does) at the next limit check past it.
+  double matrix_edits_ = 0.0;
+  double matrix_edit_limit_ = kHighsInf;
+
  public:
+  double matrixEdits() const { return matrix_edits_; }
+  void setMatrixEditLimit(double limit) { matrix_edit_limit_ = limit; }
+
   // for LP presolve
   bool okSetInput(HighsLp& model_, const HighsOptions& options_,
                   const HighsInt presolve_reduction_limit,

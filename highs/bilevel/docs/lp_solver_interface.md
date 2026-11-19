@@ -1340,7 +1340,7 @@ the first two changes behaviour, so this stage keeps them.
 No new escape hatch: the tagged-cast count stayed at one (`LPIFACE-HATCH(M8)`;
 0 since the [neutral race](#root-race-on-the-interface)).
 The opt-in follower warm start (`HBS_GREEDY_FOLL_WARMSTART`, off by default,
-measured negative, removed in R56; the capability stays in the interface
+measured negative, removed 2026-10-25; the capability stays in the interface
 and its tests without a solver caller), which first went through a tagged
 `Highs::setSolution` cast, used the optional capability `kLpCapabilityPrimalStart` /
 `setPrimalStart` (decision 7; on HiGHS exactly that `setSolution`, on CPLEX

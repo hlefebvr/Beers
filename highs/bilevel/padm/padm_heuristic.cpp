@@ -55,6 +55,7 @@ PadmHeuristic::reset()
 	has_lower_bound_          = false;
 	last_cut_rhs_             = Real(-4.2 * 1e42);
 	stalled_penalty_updates_  = Count(0);
+	stalled_out_              = false;
 	solution_at_penalty_update_.clear();
       }
 
@@ -176,6 +177,8 @@ PadmHeuristic::resume(const Options& options)
 	    // increase iteration counter
 	    ++iteration_;
 	    ++inner_iteration_;
+	    if (options.record_warm_state() && iteration_ == Count(1))
+	      problem_.save_warm_state();
 
 	    // log this iteration
 	    solution_time_ = std::chrono::steady_clock::now() - time_resume_;
@@ -684,7 +687,7 @@ PadmHeuristic::update_penalty_parameter(const Options& options)
       {
 	// stall detection: compare the settled iterate with the one at the
 	// previous penalty update
-	if (options.stalled_penalty_jump() > Count(0)
+	if (options.stalled_penalty_stop() > Count(0)
 	    && penalty_parameter_ < options.max_penalty_parameter())
 	  {
 	    const RealVector& solution_1st = problem_.solution_1st();
@@ -705,13 +708,22 @@ PadmHeuristic::update_penalty_parameter(const Options& options)
 	    stalled_penalty_updates_ = stalled ? stalled_penalty_updates_ + 1 : Count(0);
 	    solution_at_penalty_update_ = solution_1st;
 
-	    if (stalled_penalty_updates_ >= options.stalled_penalty_jump())
+	    // The run stops here.  Its iterate ignored the last updates: a
+	    // larger penalty only rescales an objective whose minimiser
+	    // already stands.  The run used to jump to the maximum penalty and
+	    // run a confirmation phase there; in the root census (326 cells,
+	    // seeds 0-2) that phase followed 1234 stalls and found a point
+	    // after none of them.  Without a point it could also run away: on
+	    // neos-1337307_0_100 the 1st-block re-solve at the maximum penalty
+	    // (costs 1.6e10, 17 orders above the absolute dual tolerance)
+	    // refactored every 2.3 pivots on dual sign errors for the whole
+	    // budget.  With a point it cost nw04-0.100000 8.6 s of root PADM.
+	    // (docs/heuristics.md, "PADM penalty stall")
+	    if (stalled_penalty_updates_ >= options.stalled_penalty_stop())
 	      {
 		out() << "\nIterate ignored " << stalled_penalty_updates_
-			  << " consecutive penalty updates. Jumping to max penalty "
-			  << options.max_penalty_parameter() << "." << std::endl;
-		penalty_parameter_ = options.max_penalty_parameter();
-		stalled_penalty_updates_ = Count(0);
+			  << " consecutive penalty updates. Stop." << std::endl;
+		stalled_out_ = true;
 		++penalty_updates_;
 		return;
 	      }

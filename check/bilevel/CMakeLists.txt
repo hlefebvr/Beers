@@ -41,6 +41,14 @@ if(BUILD_BILEVEL)
   set_tests_properties(hbs_heuristic_nominal_budget PROPERTIES
     ENVIRONMENT "HBS_DETERMINISTIC=1")
 
+  # The auxiliary-LP clock (HighsLpBackend::setAuxiliaryWork): presolve,
+  # postsolve and scans are booked on make_aux_lp's LPs only, and a work
+  # limit stops the presolve (docs/determinism.md, "Auxiliary-LP clock").
+  add_executable(hbs-test-aux-lp-work TestAuxLpWork.cpp)
+  target_link_libraries(hbs-test-aux-lp-work PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-aux-lp-work PRIVATE cxx_std_17)
+  add_test(NAME hbs_aux_lp_work COMMAND hbs-test-aux-lp-work)
+
   add_executable(hbs-test-rounding-budget TestRoundingBudget.cpp)
   target_link_libraries(hbs-test-rounding-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-rounding-budget PRIVATE cxx_std_17)
@@ -825,15 +833,28 @@ if(BUILD_BILEVEL)
   add_test(NAME hbs_padm_work_wall
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
       wall "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+  # The serial root PADM tick-clamps every block solve at 1x the remaining
+  # budget under HBS_DETERMINISTIC (docs/determinism.md, "Root-PADM work
+  # budget"), and a stalled run stops at the penalty stall
+  # (docs/heuristics.md, "PADM penalty stall"): on neos-1337307_0_100 seed 1
+  # (Linux x86-64) the 1st block re-solve after the jump to the maximum
+  # penalty ran to the -t deadline before.  Every root run must end within
+  # one block-solve step of its tick limit, the stalled attempt far below
+  # it, the alternate-seed run must find its point, and at a tiny policy
+  # rate the clamp must stop a run on its ticks.
+  add_test(NAME hbs_padm_root_work_budget
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
+      root "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
 
   # Default search policies fire where they were measured to fire
   # (check_policy_gates.py): the "auto" face selector turns on once
   # (OR10x100-0.50_10.dat-50), the root dense-cut rule refuses cuts
   # (bmilplib_410_8), anchored long-row lookups equal full scans
   # (nexp-150-20-8-5_0_100, HBS_PROP_ROW_ANCHOR_SHADOW), the probe survivor
-  # skip skips (general20-20-20-20-20-2), and root PADM finds the optimum of
+  # skip skips (OR10x100-0.50_10.dat-50), a gated probe evaluation probes at
+  # most 256 candidates (h80x6320d_0_100), and root PADM finds the optimum of
   # nursesched-sprint02_0_100 on seed 0.
-  foreach(_mode IN ITEMS face dense anchor survivor root-padm)
+  foreach(_mode IN ITEMS face dense anchor survivor gated-cap root-padm)
     add_test(NAME "hbs_policy_gate_${_mode}"
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_policy_gates.py"
         ${_mode} "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
@@ -960,6 +981,12 @@ if(BUILD_BILEVEL)
       "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
       "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
   set_tests_properties(hbs_node_lp_trace_integration PROPERTIES TIMEOUT 240)
+  # The lambda-probe gates' work unit (HighsDomain::getScanWork)
+  add_executable(hbs-test-scan-work TestScanWork.cpp)
+  target_link_libraries(hbs-test-scan-work PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-scan-work PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-scan-work PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME hbs_unit_scan_work COMMAND hbs-test-scan-work)
   add_executable(hbs-test-lambda-sparse TestLambdaCleanupSparse.cpp)
   target_link_libraries(hbs-test-lambda-sparse PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-lambda-sparse PRIVATE cxx_std_17)

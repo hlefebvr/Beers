@@ -90,7 +90,7 @@ namespace highs::bilevel
       Count         min_unimproved_obj_iteration() const { return min_unimproved_obj_iteration_; }
       bool          objective_cut()                const { return objective_cut_; }
       Real          objective_cut_rel_eps()        const { return objective_cut_rel_eps_; }
-      Count         stalled_penalty_jump()         const { return stalled_penalty_jump_; }
+      Count         stalled_penalty_stop()         const { return stalled_penalty_stop_; }
       bool          compute_hpr_bound()            const { return compute_hpr_bound_; }
       /// Suppress the run's std::cout progress lines.  The root heuristics
       /// normally swallow them through a CoutSilencer on the calling
@@ -101,21 +101,26 @@ namespace highs::bilevel
       /// (tick_limit() minus the ticks used), not only the probe's first
       /// alternation, so the tick budget -- never the wall -- is what ends
       /// the run.  For the root PADM lanes and, under HBS_DETERMINISTIC,
-      /// node PADM (whose only wall stop there is the global deadline; see
-      /// clamp_factor() for how hard it bites there).  Off on the serial
-      /// root path: there it would cut a block solve mid-run that today
-      /// finishes and is only then judged against the budget, changing its
-      /// result.  A MIP
+      /// the serial root path and node PADM (whose only wall stop there is
+      /// the global deadline; see clamp_factor() for how hard it bites on
+      /// node PADM).  On the serial root path it used to be off, so that a
+      /// block solve crossing the budget would finish and only then be
+      /// judged; one such solve ran 298 s on a 15 s budget
+      /// (docs/determinism.md, "Root-PADM work budget").  A MIP
       /// 1st block cannot be tick-clamped (PadmReformulation::solve_1st)
       /// and keeps its wall time limit, so it is not bounded by it.
       bool          clamp_every_solve()            const { return clamp_every_solve_; }
+      /// Record the instance's warm state after the run's first ADM
+      /// iteration (PadmReformulation::save_warm_state), for a later run on
+      /// the same instance that must not depend on how this one ended.
+      bool          record_warm_state()            const { return record_warm_state_; }
       /// Multiplier on the remaining budget that clamp_every_solve() grants
       /// each block solve: a solve is interrupted once it has spent
       /// clamp_factor() x (tick_limit() minus the ticks used at its start).
       /// 1 (default) makes the budget bind inside the solve.  A larger
       /// factor is a SAFETY clamp: a block solve that today finishes a
       /// little past the budget still finishes (and is judged by the
-      /// terminator afterwards, as on the serial path), while a runaway
+      /// terminator afterwards), while a runaway
       /// solve is still stopped.  Ignored unless clamp_every_solve().
       double        clamp_factor()                 const { return clamp_factor_; }
       //@}
@@ -186,8 +191,8 @@ namespace highs::bilevel
       Options& objective_cut_rel_eps(const Real& objective_cut_rel_eps)
       { objective_cut_rel_eps_ = objective_cut_rel_eps; return *this; }
 
-      Options& stalled_penalty_jump(const IntValue& stalled_penalty_jump)
-      { stalled_penalty_jump_ = stalled_penalty_jump; return *this; }
+      Options& stalled_penalty_stop(const IntValue& stalled_penalty_stop)
+      { stalled_penalty_stop_ = stalled_penalty_stop; return *this; }
 
       Options& compute_hpr_bound(bool compute_hpr_bound)
       { compute_hpr_bound_ = compute_hpr_bound; return *this; }
@@ -198,6 +203,8 @@ namespace highs::bilevel
 
       Options& clamp_every_solve(bool v)
       { clamp_every_solve_ = v; return *this; }
+      Options& record_warm_state(bool v)
+      { record_warm_state_ = v; return *this; }
 
       /// See clamp_factor(); values below 1 are treated as 1.
       Options& clamp_factor(double v)
@@ -226,10 +233,11 @@ namespace highs::bilevel
 	min_unimproved_obj_iteration_ = IntValue(max_iteration_);
 	objective_cut_                = false;
 	objective_cut_rel_eps_        = Real(1e-2);
-	stalled_penalty_jump_         = IntValue(3);
+	stalled_penalty_stop_         = IntValue(3);
 	compute_hpr_bound_            = true;
 	quiet_                        = false;
 	clamp_every_solve_            = false;
+	record_warm_state_            = false;
 	clamp_factor_                 = 1.0;
       } // reset_impl
 
@@ -278,10 +286,9 @@ namespace highs::bilevel
       /// cu^T x + du^T y <= best_ub - eps * max(1, |best_ub|)
       Real objective_cut_rel_eps_;
 
-      /// After this many consecutive penalty updates with unchanged iterates,
-      /// jump the penalty parameter straight to its maximum (one confirmation
-      /// phase, then termination). 0 disables the jump.
-      Count stalled_penalty_jump_;
+      /// After this many consecutive penalty updates with unchanged iterates
+      /// the run stops (PadmHeuristic::stalled_out). 0 disables the stop.
+      Count stalled_penalty_stop_;
 
       /// Solve the HPR once for a valid lower bound before the ADM loop.
       /// Disable when a branch-and-bound host provides the bounding.
@@ -295,6 +302,9 @@ namespace highs::bilevel
 
       /// Remaining-budget multiplier of that clamp (see clamp_factor()).
       double clamp_factor_;
+
+      /// See record_warm_state().
+      bool record_warm_state_;
 
     }; // class Options
 

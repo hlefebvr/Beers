@@ -971,6 +971,7 @@ HPresolve::StatusResult HPresolve::convertImpliedInteger(HighsInt col,
 }
 
 void HPresolve::link(HighsInt pos) {
+  ++matrix_edits_;
   if (complTiming.enabled) ++complTiming.nLink;
   complC5TouchRow(Arow[pos]);
   complC5TouchCol(Acol[pos]);
@@ -999,6 +1000,7 @@ void HPresolve::link(HighsInt pos) {
 }
 
 void HPresolve::unlink(HighsInt pos) {
+  ++matrix_edits_;
   if (complTiming.enabled) ++complTiming.nUnlink;
   complC5TouchRow(Arow[pos]);
   complC5TouchCol(Acol[pos]);
@@ -9692,6 +9694,7 @@ HPresolve::Result HPresolve::checkLimits(HighsPostsolveStack& postsolve_stack) {
 
   if ((numreductions & 1023u) == 0) HPRESOLVE_CHECKED_CALL(checkTimeLimit());
 
+  if (matrix_edits_ > matrix_edit_limit_) return Result::kStopped;
   return numreductions >= reductionLimit ? Result::kStopped : Result::kOk;
 }
 
@@ -9983,10 +9986,13 @@ HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
       mipsolver->mipdata_->lower_bound = 0;
     } else {
       // An LP with no columns must have no rows, unless the reduction
-      // limit has been reached. As exposed when studying 2326
+      // limit has been reached. As exposed when studying 2326. The matrix
+      // edit limit (setPresolveWorkLimit) is a second early stop that can
+      // leave rows without columns: it takes the same fallback, so the
+      // original LP is solved
       const bool num_row_ok = model->num_row_ == 0 ||
                               postsolve_stack.numReductions() >= reductionLimit;
-      assert(num_row_ok);
+      assert(num_row_ok || matrix_edits_ > matrix_edit_limit_);
       if (!num_row_ok) {
         presolve_status_ = HighsPresolveStatus::kNotPresolved;
         return HighsModelStatus::kNotset;

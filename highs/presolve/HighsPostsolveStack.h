@@ -1177,6 +1177,10 @@ class HighsPostsolveStack {
   }
 
   size_t numReductions() const { return reductions.size(); }
+  // Bytes of reduction data undo() reads back.
+  size_t storedDataBytes() const {
+    return reductionValues.getCurrentDataSize();
+  }
 };
 
 }  // namespace presolve

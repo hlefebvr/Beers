@@ -203,7 +203,7 @@ Free-format MPS parsing, unrelated to bilevel except that large instances made i
 ## 9. Dual phase 2 on refuted infeasibility proofs — `HEkk.cpp`, `HEkkDual.{h,cpp}`
 
 Two changes motivated by repeated work on a degenerate LP family (eil33-2
-complementarity-RINS search LPs, report R8, 2026-10-20). The proof rule changes numerical
+complementarity-RINS search LPs, measured 2026-10-20). The proof rule changes numerical
 acceptance; the objective-bound change skips only a previously refuted check:
 
 - **Basic-column noise rule** (unconditional; its environment kill switch was deleted
@@ -222,14 +222,14 @@ acceptance; the objective-bound change skips only a previously refuted check:
   bounded magnitude, which does not establish infeasibility for unbounded columns.
   `hbs_unit_ekk_gates` retains the large-basic feasible control and cases where genuine
   refinement succeeds; the residual-noise case is refused.
-  **Evidence, and which rule it measured.** Report R8 (2026-10-20) measured the trigger:
+  **Evidence, and which rule it measured.** The 2026-10-20 measurement found the trigger:
   eil33-2_0_100's CLNS rung 2 had up to ~8000 refuted proofs (sumInf 1e-9..3e-8, all on
   basic infinite-bound columns), B&B 7.19 -> 2.59 s; at today's tip that trigger is gone
-  and the eil33-2 / eilB101 trees do not depend on the rule. Report A4 (2026-10-23)
+  and the eil33-2 / eilB101 trees do not depend on the rule. A 2026-10-23 census
   counted firings with the **donor** rule (its relative noise-mass bound): enigma-0.5
   native 196 of 24234 proofs (128 accepted only through that bound), general30-30-20 33 of
   3048, eil33-2 1 per arm, nowhere else; those numbers are not the shipped rule's. The
-  shipped rule visibly changes the enigma-0.500000 tree (review R90, `-t 300`, seeds 0-7):
+  shipped rule visibly changes the enigma-0.500000 tree (PR #50 review, 2026-11-10, `-t 300`, seeds 0-7):
   7 of 8 seeds need more nodes (geomean 1.066x; seed 0 55,091 vs 37,719 nodes, 11.07 vs
   7.26 s), the same optimum 3 on every seed, and attribution runs put the whole change on
   this rule. The counters (`HEkk::proof_noise_verified_` / `_refused_`) give the shipped
@@ -237,8 +237,8 @@ acceptance; the objective-bound change skips only a previously refuted check:
 - **Same-state objective-bound skip** (unconditional; its kill switch was deleted on
   2026-11-12). After a refuted exact objective-bound check, a recheck at the same
   iteration count and the same (exactly equal) updated dual objective is skipped: its
-  result is known. Those rounds re-entered the check up to 61 times per iteration (R8:
-  8049 checks on the eil33-2 rung, 405 with the skip, rung 5.9 -> 4.7 s; A4: no tree
+  result is known. Those rounds re-entered the check up to 61 times per iteration (2026-10-20:
+  8049 checks on the eil33-2 rung, 405 with the skip, rung 5.9 -> 4.7 s; 2026-10-23: no tree
   change on any of 18 instances). `Highs::objectiveBoundSameStateSkips()` counts it.
 
 ---

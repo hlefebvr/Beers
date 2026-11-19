@@ -119,8 +119,10 @@ namespace highs::bilevel
        *  counts accumulated per simplex kernel call and refactorization, and
        *  the interrupt is evaluated in HEkk::bailout() once per iteration,
        *  so this stop is exactly reproducible.  A solve's work is
-       *  padm_work (update + build / 64 + scan entries x 0.25), the same
-       *  measure synthetic_ticks() books.  The resulting kInterrupt maps to
+       *  padm_work (update + build / 64 + scan entries x 0.25 + presolve
+       *  units x 26 + postsolve units x 0.73), the same measure
+       *  synthetic_ticks() books; the clamp also stops the block's LP
+       *  presolve at the clamp.  The resulting kInterrupt maps to
        *  TIME_LIMIT in hgs_status.
        */
       void
@@ -367,8 +369,9 @@ namespace highs::bilevel
       /**
        *  @brief  Cumulative deterministic simplex work across both ADM
        *          subproblem solvers: update ticks plus INVERT work (build
-       *          ticks) plus PRICE/CHUZC/CHUZR work (scan entries), both
-       *          converted -- see padm_work in the .cpp.  The tick clamp
+       *          ticks) plus PRICE/CHUZC/CHUZR work (scan entries) plus
+       *          LP presolve and postsolve work, all converted -- see
+       *          padm_work in the .cpp.  The tick clamp
        *          (arm_tick_clamp) measures the same quantity.
        *
        *  Used instead of the wall clock to bound a PADM run when
@@ -429,6 +432,25 @@ namespace highs::bilevel
        *  which must not write the process-global std::cout.
        */
       void set_quiet(bool quiet) { quiet_ = quiet; }
+
+      /**
+       *  @brief  Record both blocks' current bases (and the MIP start of a
+       *          MIP 1st block) as this instance's warm state.
+       *
+       *  The instance is persistent, so a run on it otherwise starts from
+       *  whatever basis the previous run ended on.  restore_warm_state()
+       *  reinstalls the record instead: the alternate-seed root PADM run
+       *  starts from the main run's state after its first ADM iteration,
+       *  independent of how the main run ended (docs/heuristics.md,
+       *  "PADM (alt) warm start").
+       */
+      void save_warm_state();
+      /// Reinstall the recorded warm state.  Rows appended since the record
+      /// (the objective cut) enter basic.  False, with the instance's own
+      /// basis left in place, when nothing is recorded or the solver
+      /// rejects the basis.
+      bool restore_warm_state();
+      void drop_warm_state() { warm_state_ = WarmState(); }
       bool stop_requested() const
       { return stop_flag_ && stop_flag_->load(std::memory_order_relaxed); }
 
@@ -518,10 +540,18 @@ namespace highs::bilevel
       struct TraceStart
       {
         double update = 0.0, build = 0.0, scan = 0.0;
+        double presolve = 0.0, postsolve = 0.0;
         double run_time = 0.0, time_limit = 0.0;
       };
       TraceStart trace_start_;
       bool quiet_ = false;           //< see set_quiet
+      struct WarmState
+      {
+        bool set = false;
+        HighsBasis basis_1st, basis_2nd;
+        RealVector mip_start_1st;
+      };
+      WarmState warm_state_;         //< see save_warm_state
       //@}
 
       /** @name  Scalar algorithmic data. */

@@ -30,12 +30,23 @@ bool lambdaProbeEnabled() {
 // fingerprint hashes every probed evaluation's
 // candidate count, refutations and pins in call order (one value per process,
 // so it compares runs only at -j 1, where the tree is deterministic).
+// gated counts the evaluations probed while the yield gate is closed,
+// gated-capped those whose candidates kGatedCandCap cut, and gated-found-max
+// / gated-probed-max the largest candidate count of one gated evaluation
+// before and after the cap.
 namespace {
 struct LambdaProbeStats {
   std::atomic<int64_t> evals{0}, probed{0}, cand{0}, tier1{0}, shallow{0},
       deep{0}, refuted{0}, pins{0}, work{0}, nanos{0}, prefiltered{0},
-      survivor_skips{0};
+      survivor_skips{0}, gated{0}, gated_capped{0}, gated_found_max{0},
+      gated_probed_max{0};
   std::atomic<uint64_t> fingerprint{1469598103934665603ull};
+  static void raise(std::atomic<int64_t>& max, int64_t v) {
+    int64_t cur = max.load(std::memory_order_relaxed);
+    while (v > cur &&
+           !max.compare_exchange_weak(cur, v, std::memory_order_relaxed)) {
+    }
+  }
   void mix(uint64_t v) {
     uint64_t h = fingerprint.load(std::memory_order_relaxed);
     h = (h ^ v) * 1099511628211ull;
@@ -46,14 +57,17 @@ struct LambdaProbeStats {
             "[lambda-probe-stats] evals %lld probed %lld candidates %lld "
             "tier1 %lld shallow %lld deep %lld refuted %lld pins %lld work "
             "%lld fingerprint %016llx time %.3f prefiltered %lld "
-            "survivor-skips %lld\n",
+            "survivor-skips %lld gated %lld gated-capped %lld "
+            "gated-found-max %lld gated-probed-max %lld\n",
             (long long)evals.load(), (long long)probed.load(),
             (long long)cand.load(), (long long)tier1.load(),
             (long long)shallow.load(), (long long)deep.load(),
             (long long)refuted.load(), (long long)pins.load(),
             (long long)work.load(), (unsigned long long)fingerprint.load(),
             1e-9 * (double)nanos.load(), (long long)prefiltered.load(),
-            (long long)survivor_skips.load());
+            (long long)survivor_skips.load(), (long long)gated.load(),
+            (long long)gated_capped.load(), (long long)gated_found_max.load(),
+            (long long)gated_probed_max.load());
   }
 };
 LambdaProbeStats* lambdaProbeStats() {
@@ -206,8 +220,12 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     worker.generation = probe.generation;
   }
 
-  // Incremental skip: this node is a child of the last node probed in full
-  // (same stack up to the node's start) and no pair dual column changed.
+  // Incremental skip: this node is a child of the last node whose probe
+  // pinned nothing (same stack up to the node's start) and no pair dual
+  // column changed.  That node's probe may have been a capped gated
+  // evaluation, which probed only kGatedCandCap of its candidates: it sets
+  // last_pos too, so the skip also follows a partial probe (a performance
+  // matter only; pins are sound either way).
   const auto& stack = localdom.getDomainChangeStack();
   if (worker.last_pos == node_pos && node_pos > 0 &&
       node_pos <= (HighsInt)stack.size()) {
@@ -295,11 +313,31 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   }
   if (scan_open) worker.open_pairs.resize(nopen);
   worker.open_pairs_valid = true;
+  // Explored evaluation while the yield gate is closed: at most
+  // kGatedCandCap candidates, the window starting at the first candidate
+  // at or after the cursor (pair order, wrapping) -- successive explored
+  // evaluations cover the pairs in turn.
+  if (stats && gated) {
+    stats->gated.fetch_add(1, std::memory_order_relaxed);
+    LambdaProbeStats::raise(stats->gated_found_max, (int64_t)cand.size());
+  }
+  if (gated &&
+      cand.size() > (size_t)HighsLambdaProbeWorker::kGatedCandCap) {
+    size_t s0 = 0;
+    while (s0 < cand.size() && cand[s0].first < worker.gated_cursor) ++s0;
+    if (s0 == cand.size()) s0 = 0;
+    std::rotate(cand.begin(), cand.begin() + s0, cand.end());
+    cand.resize(HighsLambdaProbeWorker::kGatedCandCap);
+    worker.gated_cursor = cand.back().first + 1;
+    if (stats) stats->gated_capped.fetch_add(1, std::memory_order_relaxed);
+  }
+  if (stats && gated)
+    LambdaProbeStats::raise(stats->gated_probed_max, (int64_t)cand.size());
   localdom.watchStack();
   if (stats)
     stats->prefiltered.fetch_add(prefiltered, std::memory_order_relaxed);
 
-  const int64_t w0 = localdom.getPropWork();
+  const int64_t w0 = localdom.getScanWork();
   double explore_work = 0.0;
   // A probe propagates one round; a survivor continues to the fixpoint
   // while the deep gate is open, or within the exploring allowance.
@@ -316,11 +354,11 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     if (!localdom.infeasible()) localdom.propagate();
     if (!localdom.infeasible() && deepNow()) {
       // continue the same propagation to its fixpoint
-      const int64_t wd = localdom.getPropWork();
+      const int64_t wd = localdom.getScanWork();
       localdom.setPropagateRoundLimit(-1);
       localdom.propagate();
       localdom.setPropagateRoundLimit(1);
-      const double dw = (double)(localdom.getPropWork() - wd);
+      const double dw = (double)(localdom.getScanWork() - wd);
       explore_work += dw;
       worker.recordDeep(dw, localdom.infeasible());
       if (stats) stats->deep.fetch_add(1, std::memory_order_relaxed);
@@ -407,15 +445,15 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   } else {
     worker.last_pos = -1;
   }
-  worker.work += (double)(localdom.getPropWork() - w0) + (double)np;
+  worker.work += (double)(localdom.getScanWork() - w0) + (double)np;
   if (stats) {
     stats->probed.fetch_add(1, std::memory_order_relaxed);
     stats->cand.fetch_add((int64_t)cand.size(), std::memory_order_relaxed);
     stats->pins.fetch_add(nfix, std::memory_order_relaxed);
-    stats->work.fetch_add(localdom.getPropWork() - w0 + np,
+    stats->work.fetch_add(localdom.getScanWork() - w0 + np,
                           std::memory_order_relaxed);
     stats->mix((uint64_t)cand.size());
-    stats->mix((uint64_t)(localdom.getPropWork() - w0));
+    stats->mix((uint64_t)(localdom.getScanWork() - w0));
     for (HighsInt i : topin) stats->mix((uint64_t)i);
     stats->mix((uint64_t)nfix);
   }
