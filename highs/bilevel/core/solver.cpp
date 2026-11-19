@@ -295,11 +295,12 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // block's title closes it.
         problem_.print_kkt_model_rows(kkt_build_secs_);
         // A feature control that this instance's state overrides, which the
-        // banner (printed before the load) could not know.
-        if (problem_.sd_exact_mode() && !features.bilevel_derived_dual_bounds)
+        // banner (printed before the load) could not know: reported where
+        // the override happened, not inferred from the SD-exact outcome.
+        if (problem_.derived_dual_bounds_forced())
           std::cout << lg::log_row("Features",
                                    "bilevel_derived_dual_bounds forced on "
-                                   "(exact SD row)");
+                                   "(exact SD row certificate)");
 
         // The SD root-aggregation template: model content, but installed
         // here rather than in build_model because prepare_sd_corners

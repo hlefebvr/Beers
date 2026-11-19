@@ -252,8 +252,13 @@ KktReformulation::derive_and_apply_lambda_bounds()
         // DISCRETIONARY off-switch, with the MANDATORY override: where the
         // structural certificate chain fires there is no harm channel for a
         // tighter lambda bound, so the flag does not reach those instances.
-        if (!features_.bilevel_derived_dual_bounds && !sd_exact_gates_pass())
-          return;
+        derived_dual_bounds_forced_ = false;
+        if (!features_.bilevel_derived_dual_bounds)
+          {
+            if (!sd_exact_gates_pass())
+              return;
+            derived_dual_bounds_forced_ = true;
+          }
         // The shared column marks: a column touched only by rows C1.b's
         // forced-row rule or C1.c's positive lambda pin FLIPPED to '=' keeps
         // an admissible non-negative dual, so it must NOT disqualify the

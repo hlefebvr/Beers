@@ -234,7 +234,8 @@ thread)` for the four parallel controls (`bilevel_parallel_tree`,
 `bilevel_padm_lanes`) whenever the run has one thread -- always in
 deterministic mode, whatever their value.  When the instance overrides a
 control, the reformulation block says so (`bilevel_derived_dual_bounds
-forced on (exact SD row)`).  The `Env knobs` row lists the remaining
+forced on (exact SD row certificate)`, printed whenever the certificate
+overrode the off setting, even if the exact row itself then does not fire).  The `Env knobs` row lists the remaining
 `HBS_*` / `HIGHS_*` / `PADM_*` variables of the run (diagnostics, test
 hooks, `HBS_DETERMINISTIC`) as `NAME=value`, and `-V` prints every
 control's value in a `[config] features` line.
