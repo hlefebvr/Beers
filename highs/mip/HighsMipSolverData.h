@@ -566,7 +566,7 @@ struct HighsMipSolverData {
   static bool userSolutionCertifierCallback(void* mipdata,
                                             const std::vector<double>& sol);
 
-  // --- Asynchronous tree search (pair models, --parallel-tree) ---
+  // --- Asynchronous tree search (pair models, bilevel_parallel_tree) ---
   // The incumbent objective is the ONE shared fact the enumeration tree
   // consumes at every node, so it travels lock-free and immediately: a
   // worker that accepts a solution publishes the tightened limits here

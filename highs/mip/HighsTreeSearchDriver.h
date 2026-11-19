@@ -24,7 +24,7 @@
 //
 //   * the barrier loop (upstream HiGHS's fork-join rounds; every model), and
 //   * the asynchronous loop for models with complementarity pairs
-//     (--parallel-tree; docs/parallel_tree_search.md),
+//     (bilevel_parallel_tree; docs/parallel_tree_search.md),
 //
 // extracted from HighsMipSolver::run() so that the upstream-volatile run()
 // body stays thin and the fork's loop lives in a file upstream never edits.

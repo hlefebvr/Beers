@@ -94,7 +94,8 @@ per-queue best-bound cadence was tried first: same node rate, or30x250 dual
   (`HighsMipSolver::getMaxNumWorkers()`), which nothing in the bilevel
   driver set after the environment passthrough for raw HiGHS options was
   culled on 2026-09-11 (`af3c2e732`).  `-j N` alone sets `threads` only.  From
-  2026-09-21 `highs-bilevel --parallel-tree -j N` sets it; `--seed <n>` and
+  2026-09-21 a driver flag set it at `-j N` (since 2026-11-19 the option
+  `bilevel_parallel_tree`, on by default at `-j >= 2` in wall mode); `--seed <n>` and
   `--highs-option k=v` were added alongside (e.g.
   `--highs-option mip_search_simulate_concurrency=true` runs the parallel
   round structure serially, for a deterministic tree-growth measurement).
@@ -127,9 +128,9 @@ from the global pool when idle, per-worker best-bound cadence,
 `aggregateLowerBound()`, `anyWorkRemaining()`) is gone.  Record:
 
 * The mode was unreachable from `highs-bilevel` from 2026-09-11 until the
-  `--parallel-tree` flag (2026-09-21), so its "+5-16% nodes/s, ~2x scaling on
+  driver flag for it (2026-09-21), so its "+5-16% nodes/s, ~2x scaling on
   2 workers" claim was never reproduced through a live route.
-* Re-measured 2026-09-22 with the flag (`-j 4 --parallel-tree`, seeds 1-2):
+* Re-measured 2026-09-22 with the flag (`-j 4` with the parallel tree on, seeds 1-2):
   on OR10x250-0.50_1.dat-50 it **livelocked** -- from 37 s on the node
   counter climbed to 3.1M while LP iterations (174132), the open-node count
   (522) and both bounds stayed frozen until the 400 s limit; the serial
@@ -181,8 +182,8 @@ keeps 100 to avoid changing its search).
 
 ## Measured cost structure of the plunge/barrier design (2026-09-22)
 
-Sequential campaign, 4 seeds, 4 performance cores, `-j 4 --parallel-tree`
-(5 workers), against solo serial:
+Sequential campaign, 4 seeds, 4 performance cores, `-j 4` with the parallel
+tree on (5 workers), against solo serial:
 
 | instance | tree growth (simulated concurrency / serial) | node-rate ratio | B&B speedup |
 |---|---|---|---|
@@ -209,7 +210,7 @@ Question: with k tree workers, the serial-first root probe idles k-1 cores
 for its whole duration (xu1000 5.3 s of 14, air04 2.6 of 11).  Why not
 start the tree during the probe and drop whatever the probe later proves
 redundant?  Answer from the probe-policy logs (`scratchpad/prereq/
-probepol`, `-j 4 --parallel-tree`, background-only = the root probe run only in the
+probepol`, `-j 4` with the parallel tree on, background-only = the root probe run only in the
 background with the serial root probe skipped, a mode removed 2026-09-29):
 
 * **The pause already deletes everything the probe proves dead.**  Every

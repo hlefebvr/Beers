@@ -315,7 +315,7 @@ Fixed in three steps (commits 3947ac829a, 024cc31991), each measured:
    drains the tail timers starve.  Kept per eval.
 
 Result, 4-core dev box under external load (load 5-7; absolute numbers
-pessimistic), `-j 4 --parallel-tree` (serial-first root probe, k probe
+pessimistic), `-j 4` with the parallel tree on (serial-first root probe, k probe
 workers), seeds 1/2, probe seconds serial -> k=2 -> k=4, decisions:
 
 | instance | serial | k=2 | k=4 | decisions serial / k=4 |
