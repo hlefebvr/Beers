@@ -587,7 +587,7 @@ if (BUILD_EXTRA_UNIT_TESTS AND BUILD_EXTRA_UNIT_ONLY)
 endif()
 
 # Standalone bilevel solver CTest cases (guarded by BUILD_BEERS internally).
-add_subdirectory(${PROJECT_SOURCE_DIR}/beers/check ${CMAKE_BINARY_DIR}/beers/check)
+add_subdirectory(${PROJECT_SOURCE_DIR}/beers/check ${PROJECT_BINARY_DIR}/beers/check)
 
 if(BEERS_PRISTINE_LP_REFERENCE)
  # One LP solve sequence on a raw Highs, compiled against the in-tree HiGHS
