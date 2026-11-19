@@ -32,9 +32,15 @@ HighsMipWorker::HighsMipWorker(const HighsMipSolver& mipsolver,
   search_ptr_ =
       std::unique_ptr<HighsSearch>(new HighsSearch(*this, getPseudocost()));
   sepa_ptr_ = std::unique_ptr<HighsSeparation>(new HighsSeparation(*this));
-  const beers::NodeRelaxationSetup setup{*this, lp_, mipdata_.numRestarts};
-  search_ptr_->setRelaxation(prototype ? prototype->clone(setup)
-                                       : beers::createNodeRelaxation(setup));
+  // A new worker of the parallel tree clones the master's relaxation.  The
+  // master is built before the root: it starts with the default, and the
+  // selected relaxation is built from the new root (resetSearch).
+  if (prototype) {
+    const beers::NodeRelaxationSetup setup{*this, lp_, mipdata_.numRestarts};
+    search_ptr_->setRelaxation(prototype->clone(setup));
+  } else {
+    search_ptr_->setLpRelaxation(lp_);
+  }
   sepa_ptr_->setLpRelaxation(lp_);
 }
 

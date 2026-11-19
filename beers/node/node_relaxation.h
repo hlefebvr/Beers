@@ -224,9 +224,10 @@ struct NodeStartHandle {
 // What an instance is built for.
 struct NodeRelaxationSetup {
   // The worker whose search the instance serves: the MIP solver, the pools,
-  // the worker's global domain and pseudocosts.  Not yet complete while the
-  // worker is being constructed: an instance must not read it before its
-  // first call.
+  // the worker's global domain and pseudocosts.  A clone for a new worker
+  // of the parallel tree is made while that worker is being constructed:
+  // the clone must not read it before its first call.  A factory is called
+  // on a complete worker.
   HighsMipWorker& worker;
   // The worker's joint LP (mipdata->lps[k]); the default wraps it, others
   // may ignore it.  Never owned by the instance.

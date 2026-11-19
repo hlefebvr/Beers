@@ -178,21 +178,20 @@ weaken your bound.
 
 ## 6. Lifetime and threads
 
-- **One instance per search.** The worker constructor creates the master's instance from
-  the options (`createNodeRelaxation`) and **clones** the master's for every new worker of
-  the parallel tree. When the tree goes parallel, the master's search is recreated and its
-  instance cloned from the old one. Heuristic dives (CLNS, RENS, RINS) and the recovery
-  install a `DefaultNodeRelaxation` of their own.
-- **Restarts.** The tree driver's constructor, at the first tree after the root and after
-  every restart, builds the master's instance from the new root with your factory.
-  `NodeRelaxationSetup::root_generation` is the restart count at creation. Once a restart
-  begins, an instance of the old generation is never called again; only its destructor
-  runs, and the destructor must not read the model (its dimensions change).
+- **One instance per search.** Your factory is called only from a new root: the tree
+  driver's constructor, at the first tree after the root and after every restart, builds the
+  master's instance with it (`createNodeRelaxation`), after the root LP and the root's data
+  exist. Before that the master worker has a `DefaultNodeRelaxation`. Every new worker of the
+  parallel tree **clones** the master's instance, and when the tree goes parallel the
+  master's search is recreated and its instance cloned from the old one. Heuristic dives
+  (CLNS, RENS, RINS) and the recovery install a `DefaultNodeRelaxation` of their own.
+- **Restarts.** `NodeRelaxationSetup::root_generation` is the restart count at creation.
+  Once a restart begins, an instance of the old generation is never called again; only its
+  destructor runs, and the destructor must not read the model (its dimensions change).
 - **Setup.** `NodeRelaxationSetup` gives you the worker (the MIP solver, the pools, the
-  worker's global domain and pseudocosts) and the worker's joint LP. The worker is not
-  complete while it is being constructed: read nothing from it before your first call.
-  Keep construction cheap: the master's instance of the worker constructor is replaced at
-  the first tree.
+  worker's global domain and pseudocosts) and the worker's joint LP. A clone is made while
+  its worker is being constructed: a clone reads nothing from the worker before its first
+  call.
 - **Threads.** An instance is used only by the thread that runs its search. Creation and
   cloning run on the main thread while no worker runs. You may share immutable root data
   between clones; never mutable state. The pools are shared, through their thread-safe

@@ -85,8 +85,9 @@ class HighsMipWorker {
 
   const HighsMipSolver& getMipSolver() const;
 
-  // The search's node relaxation is created from the options, or cloned
-  // from `prototype` (a new worker of the parallel tree).
+  // The search's node relaxation is the default over `lp`, or cloned from
+  // `prototype` (a new worker of the parallel tree).  The relaxation the
+  // options select is built only from a new root: resetSearch(kNewRoot).
   HighsMipWorker(const HighsMipSolver& mipsolver, HighsLpRelaxation* lp,
                  HighsDomain* domain, HighsCutPool* cutpool,
                  HighsConflictPool* conflictpool, HighsPseudocost* pseudocost,

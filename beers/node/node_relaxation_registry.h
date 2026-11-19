@@ -23,7 +23,10 @@
 namespace beers {
 
 // Builds an instance from a new root: the master's first tree search after
-// the root, and again after every restart.
+// the root, and again after every restart.  It is called only there, after
+// the root (or the restarted root) has been solved, never earlier: the
+// master worker starts with the default relaxation, and the workers of the
+// parallel tree clone the master's instance.
 using NodeRelaxationFactory =
     std::unique_ptr<NodeRelaxation> (*)(const NodeRelaxationSetup& setup);
 
@@ -39,7 +42,8 @@ std::vector<std::string> registeredNodeRelaxations();
 
 // The instance the options select for the worker of `setup`: the default
 // for a sub-MIP, for a model without complementarity pairs, and (with one
-// warning per process) for a name nobody registered.
+// warning per process) for a name nobody registered.  The tree driver calls
+// it at a new root (HighsMipWorker::resetSearch(kNewRoot)).
 std::unique_ptr<NodeRelaxation> createNodeRelaxation(
     const NodeRelaxationSetup& setup);
 
