@@ -2662,7 +2662,9 @@ OR10x250-0.50_1/_2 46/40 -> 12/15, sp97ar 3189 -> 2840. An idle base
 re-solve only says the LP optimum already satisfies the decided side; the
 fixing still feeds propagation, separation and the final root bound. The
 panel of the probe decision-value gate study had no such instance.
-`HBS_PROBE_VALUE_GATE=1` stays as an opt-in.
+`HBS_PROBE_VALUE_GATE=1` stayed as an opt-in until the squashed PR #49
+review fixes (2026-11-12); the switch itself was removed on 2026-11-19
+(solver_options, Removed options).
 
 
 (pin-node-lp report on the probe decision-value gate.)
