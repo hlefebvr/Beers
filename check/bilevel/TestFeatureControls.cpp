@@ -7,6 +7,9 @@
 //            refused; every dependency names another control.
 //   retired  a retired environment variable produces the error that names
 //            its replacement option; a removed one says it was removed.
+//   highs    a model with complementarity pairs solved directly through
+//            Highs::run refuses a retired variable with an error status; a
+//            plain LP and a plain MIP solve as before.
 //   docs     every control has one row, with its type and default, in the
 //            feature-control table of solver_options.md, and that table
 //            names no other option.
@@ -142,6 +145,61 @@ static void test_retired() {
   std::cout << "retired: OK\n";
 }
 
+// min -x - y over the box [0, 1]^2 with x + y <= 1.5: a pair (x, y) gives
+// -1, integrality on x gives -1.5, neither gives -1.5.
+enum class SmallModel { kLp, kMip, kPair };
+static HighsStatus solve_small(SmallModel kind, double& objective) {
+  Highs highs;
+  highs.setOptionValue("output_flag", false);
+  HighsLp lp;
+  lp.num_col_ = 2;
+  lp.num_row_ = 1;
+  lp.col_cost_ = {-1, -1};
+  lp.col_lower_ = {0, 0};
+  lp.col_upper_ = {1, 1};
+  lp.row_lower_ = {-kHighsInf};
+  lp.row_upper_ = {1.5};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.start_ = {0, 1, 2};
+  lp.a_matrix_.index_ = {0, 0};
+  lp.a_matrix_.value_ = {1, 1};
+  if (kind == SmallModel::kMip)
+    lp.integrality_ = {HighsVarType::kInteger, HighsVarType::kContinuous};
+  check(highs.passModel(lp) == HighsStatus::kOk, "passModel failed");
+  if (kind == SmallModel::kPair)
+    check(highs.addComplementarityPair(0, 1) == HighsStatus::kOk,
+          "addComplementarityPair failed");
+  const HighsStatus status = highs.run();
+  objective = highs.getInfo().objective_function_value;
+  return status;
+}
+
+static void test_highs() {
+  check(core::retired_environment_error().empty(),
+        "a retired variable is set in the test environment");
+  double objective = 0;
+  check(solve_small(SmallModel::kPair, objective) == HighsStatus::kOk &&
+            objective == -1,
+        "the pair model does not solve to -1 without a retired variable");
+  for (const char* env : {"HIGHS_COMPL_PROP", "HBS_PLUNGE"}) {
+    setenv(env, "0", 1);
+    const HighsStatus pair = solve_small(SmallModel::kPair, objective);
+    const HighsStatus lp = solve_small(SmallModel::kLp, objective);
+    const double lp_objective = objective;
+    const HighsStatus mip = solve_small(SmallModel::kMip, objective);
+    unsetenv(env);
+    check(pair == HighsStatus::kError,
+          std::string(env) + ": the pair model was solved");
+    check(lp == HighsStatus::kOk && lp_objective == -1.5,
+          std::string(env) + ": the plain LP did not solve");
+    check(mip == HighsStatus::kOk && objective == -1.5,
+          std::string(env) + ": the plain MIP did not solve");
+  }
+  check(solve_small(SmallModel::kPair, objective) == HighsStatus::kOk,
+        "the pair model fails after the variable was unset");
+  std::cout << "highs: OK\n";
+}
+
 // The rows of the "## Feature controls" table: | `name` | type | default |
 static void test_docs(const std::string& path) {
   std::ifstream in(path);
@@ -181,10 +239,13 @@ int main(int argc, char** argv) {
       test_options();
     else if (mode == "retired")
       test_retired();
+    else if (mode == "highs")
+      test_highs();
     else if (mode == "docs" && argc > 2)
       test_docs(argv[2]);
     else {
-      std::cerr << "usage: " << argv[0] << " options | retired | docs <md>\n";
+      std::cerr << "usage: " << argv[0]
+                << " options | retired | highs | docs <md>\n";
       return 2;
     }
   } catch (const std::exception& e) {

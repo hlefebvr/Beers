@@ -252,7 +252,12 @@ the table were removed without a replacement, when an earlier clean-up
 fixed their value in the code or deleted their code; setting one stops the
 run (exit 1) with "removed and its value is fixed in the code; unset it".
 Both lists are the ones in `feature_controls.cpp`, so an old script cannot
-measure the defaults by accident. Any other environment name that older
+measure the defaults by accident. The same check guards a model with
+complementarity pairs that a program solves directly through `Highs::run`
+(pairs added with `Highs::addComplementarityPair` /
+`addComplementarityRowPair`): the solve logs the same messages as errors
+and returns `HighsStatus::kError` with model status `Solve error`. A model
+without pairs is not checked. Any other environment name that older
 notes or scripts mention is not read and is ignored without an error. The
 table and that list are the only places in this documentation that name
 retired variables.
@@ -260,7 +265,7 @@ retired variables.
 ctest `hbs_unit_feature_controls_docs` checks this table against the
 registered options (name, type, default); `hbs_presets_documented` checks
 the presets' settings against it; `hbs_unit_feature_controls_options`,
-`_retired` and `hbs_feature_controls_cli` test the mechanism.
+`_retired`, `_highs` and `hbs_feature_controls_cli` test the mechanism.
 
 | Option | Type | Default | `literature` | Replaces | Gate | Exercised? | Verdict | Meaning |
 |---|---|---|---|---|---|---|---|---|

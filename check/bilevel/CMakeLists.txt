@@ -207,6 +207,8 @@ if(BUILD_BILEVEL)
            COMMAND hbs-test-feature-controls options)
   add_test(NAME hbs_unit_feature_controls_retired
            COMMAND hbs-test-feature-controls retired)
+  add_test(NAME hbs_unit_feature_controls_highs
+           COMMAND hbs-test-feature-controls highs)
   add_test(NAME hbs_unit_feature_controls_docs
            COMMAND hbs-test-feature-controls docs
                    "${PROJECT_SOURCE_DIR}/highs/bilevel/docs/solver_options.md")
