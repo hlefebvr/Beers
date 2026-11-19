@@ -15,8 +15,8 @@
 #include "mip/HighsDomainChange.h"
 #include "mip/HighsMipSolverData.h"
 
-static bool hbsBnbTrace() {
-  static const bool on = std::getenv("HBS_BNB_TRACE") != nullptr;
+static bool beersBnbTrace() {
+  static const bool on = std::getenv("BEERS_BNB_TRACE") != nullptr;
   return on;
 }
 
@@ -961,8 +961,8 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
   if (!inheuristic && currnode.lower_bound > getOptimalityLimit())
     return NodeResult::kSubOptimal;
 
-  // HBS_NODE_PROFILE: time the entry FBBT propagation vs the node LP resolve.
-  static const bool node_profile = std::getenv("HBS_NODE_PROFILE") != nullptr;
+  // BEERS_NODE_PROFILE: time the entry FBBT propagation vs the node LP resolve.
+  static const bool node_profile = std::getenv("BEERS_NODE_PROFILE") != nullptr;
   // Whole-evaluateNode() wall (residual decomposition): covers the full call
   // from here (matching node_eval_count_ gating) through every return path.
   const bool _prof_eval = node_profile && !inheuristic;
@@ -1114,11 +1114,12 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     currnode.lower_bound =
         std::max(localdom.getObjectiveLowerBound(), currnode.lower_bound);
 
-    // bilevel_lambda_probing: probe the dual-side child of every open dichotomy by
-    // propagation (mip/HighsLambdaProbe.h); an infeasible one pins the pair's
-    // primal side node-locally and the node is re-evaluated.  A domain left
-    // infeasible by the pins is pruned as bound-exceeding: the pins are
-    // cutoff-conditional like the bounds they were derived from.
+    // bilevel_lambda_probing: probe the dual-side child of every open
+    // dichotomy by propagation (beers/mip/HighsLambdaProbe.h); an infeasible
+    // one pins the pair's primal side node-locally and the node is
+    // re-evaluated.  A domain left infeasible by the pins is pruned as
+    // bound-exceeding: the pins are cutoff-conditional like the bounds they
+    // were derived from.
     if (lprobe && lp->scaledOptimal(status) && !localdom.infeasible()) {
       const bool clean_before = localdom.getChangedCols().empty();
       const HighsInt npin = lambdaProbeNode(
@@ -1378,7 +1379,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
   // Whole-branch() wall (residual decomposition): branching-candidate
   // selection (incl. any strong-branching LPs) + child-node open. Note it also
   // covers the rare all-integer-fixed fresh-LP re-eval path.
-  static const bool _branch_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+  static const bool _branch_prof = std::getenv("BEERS_NODE_PROFILE") != nullptr;
   const bool _prof_branch = _branch_prof && !inheuristic;
   const double _branch_t0 = _prof_branch ? mipsolver.timer_.read() : 0.0;
   struct BranchTimer {
@@ -1715,7 +1716,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
 
   // Complementarity branching: if no integer column was selected but
   // complementarity pairs are present, branch on the pair the configured
-  // policy picks (mip/HighsComplementarityBranching.h).
+  // policy picks (beers/mip/HighsComplementarityBranching.h).
   if (currnode.branchingdecision.column == -1 &&
       complementarityBranch(currnode, childLb, result))
     return result;
@@ -1921,7 +1922,7 @@ bool HighsSearch::backtrack(bool recoverBasis) {
     // A genuine integer-complement flip on a continuous column corrupts a
     // complementarity disjunction (see backtrackUntilDepth); the correct
     // sibling flip above is exempt.
-    if (hbsBnbTrace() && !complFlip &&
+    if (beersBnbTrace() && !complFlip &&
         !mipsolver.isColIntegral(currnode.branchingdecision.column))
       fprintf(stderr, "[bnb] !!! int-flip cont col %d bt=%d bv=%g bp=%g in %s\n",
               (int)currnode.branchingdecision.column,
@@ -2065,7 +2066,7 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
           fallbackbranch ? 0.5 : currnode.branching_point);
     }
     // The correct sibling flip above is exempt; see backtrack().
-    if (hbsBnbTrace() && !complFlip &&
+    if (beersBnbTrace() && !complFlip &&
         !mipsolver.isColIntegral(currnode.branchingdecision.column))
       fprintf(stderr, "[bnb] !!! int-flip cont col %d bt=%d bv=%g bp=%g in %s\n",
               (int)currnode.branchingdecision.column,
@@ -2222,7 +2223,7 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
         std::ceil(currnode.branchingdecision.boundval + 0.5);
   }
   // The correct sibling flip above is exempt; see backtrack().
-  if (hbsBnbTrace() && !complFlip &&
+  if (beersBnbTrace() && !complFlip &&
       !mipsolver.isColIntegral(currnode.branchingdecision.column))
     fprintf(stderr, "[bnb] !!! int-flip cont col %d bt=%d bv=%g bp=%g in %s\n",
             (int)currnode.branchingdecision.column,
@@ -2270,7 +2271,7 @@ HighsSearch::NodeResult HighsSearch::dive(int64_t nodeLim) {
     if (result != NodeResult::kOpen) return result;
 
     // Possibly publish this node's LP point to the user-solution callback
-    // (external heuristic re-seeding, HIGHS_USERSOL_NODE_FREQ cadence)
+    // (external heuristic re-seeding, BEERS_USERSOL_NODE_FREQ cadence)
     if (!mipsolver.submip)
       mipsolver.mipdata_->possiblyQueryExternalSolutionAtNode(
           getCurrentDepth());

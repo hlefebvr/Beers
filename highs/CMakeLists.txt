@@ -7,6 +7,22 @@ include(sources)
 set(sources ${highs_sources} ${cupdlp_sources} ${ipx_sources} ${basiclu_sources} ${hipo_sources} ${factor_highs_sources} ${hipo_util_sources})
 set(headers ${highs_headers} ${cupdlp_headers} ${ipx_headers} ${basiclu_headers} ${hipo_headers} ${factor_highs_headers} ${hipo_util_headers})
 
+# The Beers version: beers_version.h is written at BUILD time from the
+# beers-v* git tags (fallback beers/VERSION), so a rebuild after a new commit
+# shows the new version without re-running cmake.  The header is rewritten
+# only when the version changes, and only ../beers/core/version.cpp includes
+# it, so a new version recompiles that one file.
+set(_beers_version_dir "${CMAKE_CURRENT_BINARY_DIR}/beers_version")
+add_custom_target(beers-version
+  COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+          -DOUTPUT=${_beers_version_dir}/beers_version.h
+          -P ${PROJECT_SOURCE_DIR}/beers/cmake/beers-version.cmake
+  BYPRODUCTS ${_beers_version_dir}/beers_version.h
+  COMMENT "Beers version"
+  VERBATIM)
+set_source_files_properties(../beers/core/version.cpp PROPERTIES
+  INCLUDE_DIRECTORIES "${_beers_version_dir}")
+
 # Configure the config windows version file
 if(MSVC)
   string(REPLACE "." ","  PROJECT_RC_VERSION "${PROJECT_VERSION}")
@@ -21,6 +37,7 @@ endif()
 if(NOT FAST_BUILD)
 
   add_library(libhighs ${sources} ${headers} ${win_version_file})
+  add_dependencies(libhighs beers-version)
   target_include_directories(libhighs PRIVATE ${include_dirs})
 
   if(APPLE)
@@ -144,6 +161,7 @@ else()
   # No interfaces (apart from c); No ipx; New (short) ctest instances.
   add_library(highs)
   add_library(${PROJECT_NAMESPACE}::highs ALIAS highs)
+  add_dependencies(highs beers-version)
 
   if(APPLE)
     # linker was taking ~1 hour, unity build reduces it to ~1 minute
@@ -193,18 +211,18 @@ else()
   endif()
 
   # Layout-perturbation pad for debugging binary-layout nondeterminism.
-  # cmake -DHBS_PAD=N inserts N bytes of inert .text/.data/.bss into libhighs;
+  # cmake -DBEERS_PAD=N inserts N bytes of inert .text/.data/.bss into libhighs;
   # solver behavior must be invariant under this knob.  Linked FIRST so the
   # pad shifts the layout of everything after it.
-  set(HBS_PAD 0 CACHE STRING "Inert layout pad size in bytes (debugging aid)")
-  target_sources(highs PRIVATE util/HbsLayoutPad.cpp)
-  set_source_files_properties(util/HbsLayoutPad.cpp PROPERTIES
-    COMPILE_DEFINITIONS "HBS_PAD=${HBS_PAD}")
+  set(BEERS_PAD 0 CACHE STRING "Inert layout pad size in bytes (debugging aid)")
+  target_sources(highs PRIVATE ../beers/util/BeersLayoutPad.cpp)
+  set_source_files_properties(../beers/util/BeersLayoutPad.cpp PROPERTIES
+    COMPILE_DEFINITIONS "BEERS_PAD=${BEERS_PAD}")
 
-  # Link-order perturbation knob (debugging aid, see HBS_PAD above): reversing
+  # Link-order perturbation knob (debugging aid, see BEERS_PAD above): reversing
   # the object order changes relative offsets between all symbols.
-  option(HBS_LINK_REVERSE "Reverse object link order (debugging aid)" OFF)
-  if(HBS_LINK_REVERSE)
+  option(BEERS_LINK_REVERSE "Reverse object link order (debugging aid)" OFF)
+  if(BEERS_LINK_REVERSE)
     list(REVERSE sources)
   endif()
 
@@ -213,13 +231,13 @@ else()
   # The bilevel/ layer is C++17 (generic lambdas, std::make_unique, structured
   # bindings, ...), while the rest of libhighs builds at C++11 (see
   # CMAKE_CXX_STANDARD).  These translation units used to compile only into the
-  # C++17 highs-bilevel app; now that their bodies live in libhighs, raise just
+  # C++17 beers app; now that their bodies live in libhighs, raise just
   # their standard.  Object files of different standards link fine within one
   # compiler/libstdc++.  MSVC selects the standard with /std:, every other
   # compiler with -std=.
   set(_bilevel_srcs "")
   foreach(_src ${sources})
-    if(_src MATCHES "^bilevel/")
+    if(_src MATCHES "^\\.\\./beers/(core|data|padm)/")
       list(APPEND _bilevel_srcs ${_src})
     endif()
   endforeach()

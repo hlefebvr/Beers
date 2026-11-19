@@ -29,7 +29,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
   # Make test executable
   set(TEST_SOURCES
       TestAlienBasis.cpp
-      TestAuxiliarySolve.cpp
+      ../beers/check/TestAuxiliarySolve.cpp
       TestBasis.cpp
       TestBasisSolves.cpp
       TestCallbacks.cpp
@@ -61,7 +61,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       TestLPFileFormat.cpp
       TestLpModification.cpp
       TestLpOrientation.cpp
-      TestLpSolverInterface.cpp
+      ../beers/check/TestLpSolverInterface.cpp
       TestLpSolvers.cpp
       TestLpValidation.cpp
       TestMain.cpp
@@ -586,27 +586,27 @@ if (BUILD_EXTRA_UNIT_TESTS AND BUILD_EXTRA_UNIT_ONLY)
 
 endif()
 
-# Standalone bilevel solver CTest cases (guarded by BUILD_BILEVEL internally).
-add_subdirectory(bilevel)
+# Standalone bilevel solver CTest cases (guarded by BUILD_BEERS internally).
+add_subdirectory(${PROJECT_SOURCE_DIR}/beers/check ${PROJECT_BINARY_DIR}/beers/check)
 
-if(HBS_PRISTINE_LP_REFERENCE)
+if(BEERS_PRISTINE_LP_REFERENCE)
  # One LP solve sequence on a raw Highs, compiled against the in-tree HiGHS
  # here and against pristine 1.15.1 in the reference sub-build
- # (cmake/pristine-lp-reference.cmake): the outputs must be identical.
- add_executable(hbs-lp-sequence-driver LpSequenceDriver.cpp)
- target_link_libraries(hbs-lp-sequence-driver PRIVATE highs)
+ # (beers/cmake/pristine-lp-reference.cmake): the outputs must be identical.
+ add_executable(beers-lp-sequence-driver ../beers/check/LpSequenceDriver.cpp)
+ target_link_libraries(beers-lp-sequence-driver PRIVATE highs)
  # pthread_create after LTO before glibc 2.34 (see unit_tests above).
  find_package(Threads REQUIRED)
- target_link_libraries(hbs-lp-sequence-driver PRIVATE Threads::Threads)
- set_target_properties(hbs-lp-sequence-driver PROPERTIES UNITY_BUILD OFF)
+ target_link_libraries(beers-lp-sequence-driver PRIVATE Threads::Threads)
+ set_target_properties(beers-lp-sequence-driver PROPERTIES UNITY_BUILD OFF)
  find_package(Python3 COMPONENTS Interpreter)
  if(Python3_Interpreter_FOUND)
   foreach(_mode run optimizelp)
-   add_test(NAME hbs_untuned_lp_agreement_${_mode}
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/bilevel/check_untuned_agreement.py"
-     "$<TARGET_FILE:hbs-lp-sequence-driver>" "${HBS_PRISTINE_SEQUENCE_DRIVER}"
+   add_test(NAME beers_untuned_lp_agreement_${_mode}
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/beers/check/check_untuned_agreement.py"
+     "$<TARGET_FILE:beers-lp-sequence-driver>" "${BEERS_PRISTINE_SEQUENCE_DRIVER}"
      ${_mode} "${CMAKE_CURRENT_SOURCE_DIR}/instances")
-   set_tests_properties(hbs_untuned_lp_agreement_${_mode} PROPERTIES TIMEOUT 900)
+   set_tests_properties(beers_untuned_lp_agreement_${_mode} PROPERTIES TIMEOUT 900)
   endforeach()
  endif()
 endif()

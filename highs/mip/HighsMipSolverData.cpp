@@ -7,7 +7,7 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsMipSolverData.h"
 
-#include "util/HighsMemoryProbe.h"
+#include "beers/util/HighsMemoryProbe.h"
 
 #include <atomic>
 #include <unordered_map>
@@ -21,19 +21,19 @@
 #include <sstream>
 
 #include "../extern/pdqsort/pdqsort.h"
-#include "bilevel/core/det_effort.hpp"
-#include "bilevel/core/root_primal.hpp"
-#include "bilevel/data/env_flag.hpp"
-#include "bilevel/data/log_layout.hpp"
+#include "beers/core/det_effort.hpp"
+#include "beers/core/root_primal.hpp"
+#include "beers/data/env_flag.hpp"
+#include "beers/data/log_layout.hpp"
 #include "lp_data/HighsModelUtils.h"
-#include "lp_iface/HighsLpBackend.h"
-#include "lp_iface/LpSolverInterface.h"
-#include "mip/HighsComplementarityBranching.h"
-#include "mip/HighsCutSafety.h"
-#include "mip/HighsMipHeuristicHook.h"
+#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/mip/HighsComplementarityBranching.h"
+#include "beers/mip/HighsCutSafety.h"
+#include "beers/mip/HighsMipHeuristicHook.h"
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsRedcostFixing.h"
-#include "mip/HighsSdRootAggregate.h"
+#include "beers/mip/HighsSdRootAggregate.h"
 #include "mip/MipTimer.h"
 #include "parallel/HighsParallel.h"
 #include "presolve/HPresolve.h"
@@ -54,7 +54,7 @@ double complLeverageFrac() {
     // 0.1 and 0.2, while both useful pairs (mushroom-best, neos-2978193-inde)
     // survive to 0.5 and only drop between 0.5 and 0.8.  Anything in [0.2, 0.5]
     // keeps every win and sheds the loss; 0.3 is the midpoint.
-    return highs::bilevel::util::hbs_env_number("HBS_BRANCH_LEVERAGE_FRAC",
+    return beers::util::beers_env_number("BEERS_BRANCH_LEVERAGE_FRAC",
                                                  0.3);
   }();
   return v;
@@ -115,12 +115,12 @@ constexpr double kPropsweepWork = 5e8;
 // Snapshot of the probe's remaining environment setting (diagnostics only),
 // latched per process on first use.
 struct ProbeEnvConfig {
-  bool trace;          // HBS_PROBE_TRACE: probe tracing/time-split diagnostics
+  bool trace;          // BEERS_PROBE_TRACE: probe tracing/time-split diagnostics
 };
 const ProbeEnvConfig& probeEnv() {
   static const ProbeEnvConfig cfg = [] {
     ProbeEnvConfig c;
-    c.trace = std::getenv("HBS_PROBE_TRACE") != nullptr;
+    c.trace = std::getenv("BEERS_PROBE_TRACE") != nullptr;
     return c;
   }();
   return cfg;
@@ -1193,7 +1193,7 @@ bool HighsMipSolverData::moreHeuristicsAllowed() const {
 // feature off.
 static bool complRedcostLog() {
   static const bool v = [] {
-    const char* p = std::getenv("HIGHS_COMPL_REDCOST_LOG");
+    const char* p = std::getenv("BEERS_COMPL_REDCOST_LOG");
     return p && std::atoi(p) != 0;
   }();
   return v;
@@ -1591,11 +1591,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // Futility-gate effort meter (used by futileAbort below). Deterministic by
   // default: elapsed effort is denominated in the probe LP's synthetic ticks
   // converted at det_ticks_per_sec(), so the abort point is a fixed amount of
-  // WORK (HBS_DETERMINISTIC=0 restores wall clock).  Default 30
+  // WORK (BEERS_DETERMINISTIC=0 restores wall clock).  Default 30
   // effort-seconds, set by calibration 2026-08-06.
   // (calibration + neos futility analysis: docs/compl_probe.md)
   const double futility_secs = kProbeFutilitySecs;
-  const bool futility_det = ::highs::bilevel::core::det_effort();
+  const bool futility_det = ::beers::core::det_effort();
   const double futility_effort0 =
       !use_lp ? 0.0
       : futility_det ? lp->effort()
@@ -1604,7 +1604,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (!use_lp) return 0.0;
     return futility_det ? (lp->effort() -
                            futility_effort0) /
-                              ::highs::bilevel::core::det_ticks_per_sec()
+                              ::beers::core::det_ticks_per_sec()
                         : mipsolver.timer_.read() - futility_effort0;
   };
   // Clock of the two effort gates (futility, dead tail): the meter above
@@ -1621,7 +1621,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   auto gateElapsed = [&]() -> double {
     return futilityElapsed() - gate_excluded_effort;
   };
-  // Pass-level wall split (HBS_PROBE_TRACE): where the probe time actually
+  // Pass-level wall split (BEERS_PROBE_TRACE): where the probe time actually
   // goes -- forced-domain propagation vs LP solves vs everything else.
   const bool trace_time = probeEnv().trace;
   double dbg_t_prop = 0.0, dbg_t_lp = 0.0;
@@ -2762,7 +2762,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // re-enters here; that nested pass must be a no-op (see clns_active_).
   if (clns_active_) return 0;
   const bool probe_on = mipsolver.options_mip_->bilevel_root_probing;
-  const bool det_budget = ::highs::bilevel::core::det_effort() &&
+  const bool det_budget = ::beers::core::det_effort() &&
                          mipsolver.model_->bilevel_.from_bilevel_driver();
   const double pass_spent = det_budget ? complprobeeffort_ : complprobetime;
   const double total_spent = det_budget ? root_probe_effort_ : root_probe_time_;
@@ -2807,17 +2807,17 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   const double probe_t0 = mipsolver.timer_.read();
   // The serial probe blocks root processing, often for seconds: live row on
   // an interactive terminal (see LiveRow), erased when the pass returns.
-  std::unique_ptr<highs::bilevel::util::LiveRow> probe_live;
+  std::unique_ptr<beers::util::LiveRow> probe_live;
   if (!mipsolver.submip && mipsolver.model_->bilevel_.from_bilevel_driver() &&
       mipsolver.options_mip_->output_flag &&
       mipsolver.options_mip_->log_to_console &&
-      highs::bilevel::util::live_rows_enabled()) {
+      beers::util::live_rows_enabled()) {
     const auto& bl = mipsolver.model_->bilevel_;
     const std::string what = "probing " +
                              std::to_string(bl.pairs.size() +
                                             bl.row_pairs.size()) +
                              " complementarity pairs";
-    probe_live.reset(new highs::bilevel::util::LiveRow(
+    probe_live.reset(new beers::util::LiveRow(
         "Compl. probe", [what] { return what; }));
   }
 
@@ -3074,7 +3074,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       // This is a deterministic admission proxy, not a wall calibration.
       const double work = (use_lp ? complprobelp->effort() - probe_work0 : 0.0) +
                           double(probedom.getPropWork() - probe_prop0);
-      const double spent = work / ::highs::bilevel::core::det_ticks_per_sec();
+      const double spent = work / ::beers::core::det_ticks_per_sec();
       complprobeeffort_ += spent;
       root_probe_effort_ += spent;
     }
@@ -3557,7 +3557,7 @@ void HighsMipSolverData::remapComplementarityPairs() {
   compl_row_total_ = (int)orig_row_pairs.size();
   compl_row_kept_ = (int)row_kept;
   if (!mipsolver.submip && (!orig_pairs.empty() || !orig_row_pairs.empty()) &&
-      highs::bilevel::util::hbs_verbose())
+      beers::util::beers_verbose())
     highsLogUser(
         mipsolver.options_mip_->log_options, HighsLogType::kInfo,
         "Complementarity presolve\n"
@@ -3588,7 +3588,7 @@ void HighsMipSolverData::runSetup() {
   const HighsLp& model = *mipsolver.model_;
 
   // node cadence for publishing LP points to the user-solution callback
-  if (const char* p = std::getenv("HIGHS_USERSOL_NODE_FREQ"))
+  if (const char* p = std::getenv("BEERS_USERSOL_NODE_FREQ"))
     usersol_node_freq_ = std::atoll(p);
 
   // Indicate that the first LP has not been solved
@@ -3814,7 +3814,7 @@ void HighsMipSolverData::runSetup() {
   getDomain().computeRowActivities();
   getDomain().propagate();
   if (getDomain().infeasible()) {
-    if (highs::bilevel::util::hbs_env_on("HBS_SD_ROOT_AGG_DEBUG", false)) {
+    if (beers::util::beers_env_on("BEERS_SD_ROOT_AGG_DEBUG", false)) {
       std::printf("[sd-root-agg] debug: runSetup DOMAIN PROPAGATION proved "
                   "infeasibility (reason type %d index %d, stack pos %d)\n",
                   (int)getDomain().infeasibleReason().type,
@@ -3903,7 +3903,7 @@ void HighsMipSolverData::runSetup() {
           num_domain_fixed++;
           if (fractionality(getDomain().col_lower_[i]) > feastol) {
             // integer variable is fixed to a fractional value -> infeasible
-            if (highs::bilevel::util::hbs_env_on("HBS_SD_ROOT_AGG_DEBUG", false))
+            if (beers::util::beers_env_on("BEERS_SD_ROOT_AGG_DEBUG", false))
               std::printf("[sd-root-agg] debug: runSetup FRACTIONAL-FIXED "
                           "integer col %d at %.12g\n",
                           (int)i, getDomain().col_lower_[i]);
@@ -3967,7 +3967,7 @@ void HighsMipSolverData::runSetup() {
   assert(num_col == num_continuous + num_binary + num_general_integer +
                         num_implied_integer + num_domain_fixed);
   if (numRestarts == 0 && mipsolver.model_->bilevel_.from_bilevel_driver() &&
-      !highs::bilevel::util::hbs_verbose()) {
+      !beers::util::beers_verbose()) {
     // Suppressed for a bilevel model: the Presolve row of the KKT model block
     // already reported exactly this model, in the log's one geometry, and
     // this block reports it a third time (after "LP has ..." and the presolve
@@ -4360,7 +4360,7 @@ try_again:
     LpSolverInterface* repair = repair_lp_.get();
     repair_ticks_ += repair_ticks;
     this->total_repair_lp_iterations += repair_iters;
-    if (highs::bilevel::util::hbs_verbose())
+    if (beers::util::beers_verbose())
       snprintf(repair_trace, sizeof(repair_trace),
                "[repair] n=%d warm_lost=%d no_basis=%lld "
                "cold_redo=%lld status=%s iters=%d ticks=%.4g time=%.3f",
@@ -4450,7 +4450,7 @@ try_again:
       if (!mipsolver.submip && !fo.empty()) {
         follower_obj_ = fo.value(mipsolver.solution_);
         has_follower_obj_ = true;
-        highs::bilevel::util::log_follower_value(follower_obj_,
+        beers::util::log_follower_value(follower_obj_,
                                                  !fo.mirrors_leader);
       }
     } else {
@@ -5164,7 +5164,7 @@ void HighsMipSolverData::printSolutionSourceKey() const {
   }
 }
 
-// The terminal footer's tree snapshot (and HBS_BNB_PLOT's data point), four
+// The terminal footer's tree snapshot (and BEERS_BNB_PLOT's data point), four
 // times a second, whether or not a table row prints: between rows it is what
 // shows the search moving.  Called from printDisplayLine and, so that a long
 // dive does not freeze it, after every node the serial search evaluates --
@@ -5180,7 +5180,7 @@ void HighsMipSolverData::publishTreeSnapshot(const int solution_source,
   if (now - last_footer_time_ < 0.25 &&
       solution_source == kSolutionSourceNone)
     return;
-  if (!highs::bilevel::util::log_tree_view()) return;
+  if (!beers::util::log_tree_view()) return;
   {
     last_footer_time_ = now;
     const int64_t shown_nodes = num_nodes + unflushed_nodes;
@@ -5203,7 +5203,7 @@ void HighsMipSolverData::publishTreeSnapshot(const int solution_source,
                        : std::string())
             : std::string("no incumbent");
     char b[240] = "";
-    if (highs::bilevel::util::log_tree_view()) {
+    if (beers::util::log_tree_view()) {
       // The tree view's table carries the figures: the footer keeps only
       // the stage and its clocks.
     } else
@@ -5211,7 +5211,7 @@ void HighsMipSolverData::publishTreeSnapshot(const int solution_source,
                     "%s \u00b7 bound %.10g \u00b7 %s \u00b7 %s nodes",
                     inc_s.c_str(), sense * flb, gap_s,
                     convertToPrintString(shown_nodes).data());
-    highs::bilevel::util::log_footer_detail(b);
+    beers::util::log_footer_detail(b);
     // The source letter marks the incumbent's step on the chart and its row
     // in the chart's table -- only for a STRICT improvement: HiGHS also
     // reports solutions that merely tie the incumbent.
@@ -5226,7 +5226,7 @@ void HighsMipSolverData::publishTreeSnapshot(const int solution_source,
     const std::string src_s =
         improving ? solutionSourceToString(solution_source) : std::string();
     const size_t src_at = src_s.find_first_not_of(' ');
-    highs::bilevel::util::log_plot_point(
+    beers::util::log_plot_point(
         sense * flb, sense * fub, upper_bound != kHighsInf, fgap,
         (long long)shown_nodes,
         src_at == std::string::npos ? '\0' : src_s[src_at],
@@ -5299,7 +5299,7 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
   // terminal, printed final at the report.  Gated on the recording itself,
   // not on the mode: a solve that never reaches the handover (an early
   // limit, a timeless log) keeps this table rather than losing both.
-  const bool plot_view = highs::bilevel::util::log_tree_recording() &&
+  const bool plot_view = beers::util::log_tree_recording() &&
                          !mipsolver.submip &&
                          mipsolver.model_->bilevel_.from_bilevel_driver();
   const std::string compl_hdr1 = has_compl ? "  #Viol   MaxViol |" : "";
@@ -5307,7 +5307,7 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
   if (num_disp_lines % 20 == 0 && !plot_view) {
     // The "Src:" legend is verbose reference material; show it only under -V.
     if (num_disp_lines == 0 &&
-        highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false))
+        beers::util::beers_env_on("BEERS_VERBOSE", false))
       printSolutionSourceKey();
     std::string work_string0 = timeless_log ? "   Work" : "      Work      ";
     std::string work_string1 = timeless_log ? "LpIters" : "LpIters     Time";
@@ -5324,18 +5324,18 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
     // On a terminal: the group line dimmed and the '|' borders as dim thin
     // rules, so the column names are what the eye reads.  Same columns,
     // same widths ("│" is one column); piped output keeps the ASCII form.
-    const bool styled_hdr = highs::bilevel::util::log_styled() &&
+    const bool styled_hdr = beers::util::log_styled() &&
                             mipsolver.model_->bilevel_.from_bilevel_driver();
     auto rules = [](const std::string& h, bool dim_rule) {
       std::string out;
       for (char c : h)
         out += c != '|'  ? std::string(1, c)
-               : dim_rule ? highs::bilevel::util::log_dim("\u2502")
+               : dim_rule ? beers::util::log_dim("\u2502")
                           : std::string("\u2502");
       return out;
     };
     const std::string h0 =
-        styled_hdr ? highs::bilevel::util::log_dim(rules(hdr0, false)) : hdr0;
+        styled_hdr ? beers::util::log_dim(rules(hdr0, false)) : hdr0;
     const std::string h1 = styled_hdr ? rules(hdr1, true) : hdr1;
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                  "%s%s\n%s\n\n", under_title ? "" : "\n", h0.c_str(),
@@ -5391,7 +5391,7 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
   // piped, so logs are byte-identical): a row that brings a new incumbent
   // shows its source letter and BestSol in bold.  Fields are padded BEFORE
   // they are wrapped, so the columns stay aligned.
-  namespace lgc = highs::bilevel::util;
+  namespace lgc = beers::util;
   const bool styled =
       lgc::log_styled() && mipsolver.model_->bilevel_.from_bilevel_driver();
   // A row brings an incumbent when it has a source letter; the closing row
@@ -5784,9 +5784,9 @@ bool HighsMipSolverData::runRootHeuristicsPass(
 // Root separation only fires with the root cut lane on (bilevel_compl_root_cuts;
 // the lane flag also raises the stall limit to 25, see compl_root_cuts_lane).
 bool HighsMipSolverData::hasViolatedComplementarityPairs() {
-  if (!highs::bilevel::core::compl_root_cuts_lane(*mipsolver.options_mip_))
+  if (!beers::core::compl_root_cuts_lane(*mipsolver.options_mip_))
     return false;
-  if (!highs::bilevel::core::compl_cuts_enabled(*mipsolver.options_mip_))
+  if (!beers::core::compl_cuts_enabled(*mipsolver.options_mip_))
     return false;
   // The scan itself (signed residual-vs-dual test on the LP solution) is
   // the canonical member; see its header comment for the semantics.
@@ -5972,8 +5972,8 @@ HighsMipSolverData::RootSepaStep HighsMipSolverData::rootSeparationLoopStep(
   else
     ++bound_stall;
 
-  // HBS_SEP_TRACE: one line per root separation round (diagnostic only).
-  static const bool sep_trace = std::getenv("HBS_SEP_TRACE") != nullptr;
+  // BEERS_SEP_TRACE: one line per root separation round (diagnostic only).
+  static const bool sep_trace = std::getenv("BEERS_SEP_TRACE") != nullptr;
   if (sep_trace)
     fprintf(stderr,
             "[sep] round=%d obj=%.9g prev=%.9g ncuts=%d stall=%d bound_stall=%d "
@@ -5988,7 +5988,7 @@ HighsMipSolverData::RootSepaStep HighsMipSolverData::rootSeparationLoopStep(
   // The root cut lane is a bilevel setting: a plain MIP keeps the stock
   // exit (its default is the driver's, root cuts on).
   if (mipsolver.model_->bilevel_.from_bilevel_driver() &&
-      highs::bilevel::core::compl_root_cuts_lane(*mipsolver.options_mip_) &&
+      beers::core::compl_root_cuts_lane(*mipsolver.options_mip_) &&
       bound_stall >= bound_stall_k)
     return RootSepaStep::kBreak;
 
@@ -6054,7 +6054,7 @@ bool HighsMipSolverData::seedRootLpFromVacuousProbe() {
   // for the root LP's cost (issue #46).
   root_seed_ticks_ += sd_probe_ticks;
   sd_probe_ticks = 0.0;
-  if (highs::bilevel::util::hbs_verbose())
+  if (beers::util::beers_verbose())
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                  "[sd-root-agg] vacuous gate: root LP seeded with the probe's "
                  "basis (%d appended rows basic)\n",
@@ -6144,19 +6144,19 @@ restart:
   //  (debug) the LP's log_dev_level / log_file
 
   getLp().resetRootLpMethod();
-  std::unique_ptr<highs::bilevel::util::LiveRow> root_lp_live;
+  std::unique_ptr<beers::util::LiveRow> root_lp_live;
   if (sentence_root_log && !bnb_block_open_) {
     // Opens the Root block ahead of the root LP, so a long root solve shows
     // where the run is while it runs and is charged to the Root block, not
     // to the Single-level Reformulation block above it (which closes here:
     // its rows came from three sites, none of which knows it is over).
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "%s\n%s", highs::bilevel::util::log_phase_close().c_str(),
-                 highs::bilevel::util::log_title("Root").c_str());
-    highs::bilevel::util::log_phase_begin();
+                 "%s\n%s", beers::util::log_phase_close().c_str(),
+                 beers::util::log_title("Root").c_str());
+    beers::util::log_phase_begin();
     bnb_block_open_ = true;
     const HighsOptions& mo = *mipsolver.options_mip_;
-    if (highs::bilevel::util::live_rows_enabled() && mo.output_flag &&
+    if (beers::util::live_rows_enabled() && mo.output_flag &&
         mo.log_to_console) {
       std::string what;
       // "Concurrent Dual Simplex, IPX, and HiPO" / "Dual Simplex".
@@ -6175,9 +6175,9 @@ restart:
                                                  : " and ") +
                 ms[k];
       if (ms.size() > 1) what = "Concurrent " + what;
-      root_lp_live.reset(new highs::bilevel::util::LiveRow(
+      root_lp_live.reset(new beers::util::LiveRow(
           "Relaxation", [what] { return what; }));
-      highs::bilevel::util::LiveRow* live = root_lp_live.get();
+      beers::util::LiveRow* live = root_lp_live.get();
       getLp().setRootLpDoneHook([live] { live->stop(); });
     }
   }
@@ -6236,7 +6236,7 @@ restart:
                   mipsolver.timer_.read() - sentence_lp_t0, split);
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                  "%s",
-                 highs::bilevel::util::log_row("Relaxation", v).c_str());
+                 beers::util::log_row("Relaxation", v).c_str());
 
   }
 
@@ -6354,7 +6354,7 @@ restart:
   // default is the driver's (root cuts on).
   const HighsInt rootStallLimit =
       mipsolver.model_->bilevel_.from_bilevel_driver() &&
-              highs::bilevel::core::compl_root_cuts_lane(
+              beers::core::compl_root_cuts_lane(
                   *mipsolver.options_mip_)
           ? 25
           : 3;
@@ -6536,7 +6536,7 @@ restart:
                   root_sep_time_ - sentence_sep_time0);
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                  "%s",
-                 highs::bilevel::util::log_row("Separation", v).c_str());
+                 beers::util::log_row("Separation", v).c_str());
   }
 
   // Possibly query existence of an external solution
@@ -6838,7 +6838,7 @@ void HighsMipSolverData::remapCapBoundLinks() {
 
   dst.mapped_generation = numRestarts + 1;
   dst.published_num_col = n_pres;
-  if (std::getenv("HBS_SD_CAPBOUND_DEBUG"))
+  if (std::getenv("BEERS_SD_CAPBOUND_DEBUG"))
     std::fprintf(stderr,
                  "[sd-capbound-remap] %d/%d links survive presolve "
                  "(%d dropped as transformed/removed), gen %d, "
@@ -7771,8 +7771,8 @@ void HighsMipSolverData::computeEffectiveOrigBounds() {
   }
   eff_orig_col_lower_ = std::move(lo);
   eff_orig_col_upper_ = std::move(hi);
-  if (highs::bilevel::util::hbs_verbose() ||
-      highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+  if (beers::util::beers_verbose() ||
+      beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                  "[eff-bounds] effective boxes for %d original columns "
                  "(%.2fs); constant recoveries: removedFixedCol %d, "
@@ -7791,7 +7791,7 @@ void HighsMipSolverData::queryExternalSolution(
   assert(!mipsolver.submip);
   HighsCallback* callback = mipsolver.callback_;
   // Two consumers share this dispatcher.  The solver-driven heuristic hook
-  // (mip/HighsMipHeuristicHook.h) is invoked at the four seed-publishing
+  // (beers/mip/HighsMipHeuristicHook.h) is invoked at the four seed-publishing
   // origins -- mapped onto its call points below -- and takes precedence;
   // the kCallbackMipUserSolution user callback remains the external-API
   // channel and fires at every origin when no hook is installed.
@@ -7834,7 +7834,7 @@ void HighsMipSolverData::queryExternalSolution(
     // root LP optimum at the first-root-LP call point, the current LP
     // point at each incumbent-less root separation round, the
     // cut-strengthened root point at the end-of-root origin, and -- with
-    // HIGHS_USERSOL_NODE_FREQ = K > 0 -- the node LP point at every K-th
+    // BEERS_USERSOL_NODE_FREQ = K > 0 -- the node LP point at every K-th
     // evaluated open node (the Dive origin, fired from HighsSearch::dive).
     // undoPrimal replays the whole reduction stack, so the per-node
     // publishing stays off unless requested.

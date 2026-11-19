@@ -1,28 +1,28 @@
 ---
 name: bilevel-development
-description: Implement or validate changes to the HiGHS bilevel solver, including shared MIP and presolve contracts. Use for solver code changes and diagnostics; benchmark launch and publishing belong to the evaluation repository.
+description: Implement or validate changes to Beers, the bilevel solver built on HiGHS, including shared MIP and presolve contracts. Use for solver code changes and diagnostics; benchmark launch and publishing belong to the evaluation repository.
 ---
 
 # Bilevel development
 
 Read [AGENTS.md](../../../AGENTS.md) and the relevant specifications linked
-from [the module map](../../../highs/bilevel/README.md). Work in an isolated
-feature worktree based on `origin/bilevel`; never reuse another task's build.
+from [the module map](../../../beers/README.md). Work in an isolated
+feature worktree based on `origin/main`; never reuse another task's build.
 Follow `AGENTS.md` for conventional branch names and PR titles.
 
 ## Build the source you are reviewing
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_BILEVEL=ON -DBUILD_TESTING=ON
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_BEERS=ON -DBUILD_TESTING=ON
 cmake --build build -j 3
-ctest --test-dir build -R hbs --output-on-failure --no-tests=error
+ctest --test-dir build -R beers --output-on-failure --no-tests=error
 ```
 
 Check the configure and build exit statuses. If reusing a build directory,
 verify `CMAKE_HOME_DIRECTORY` in `build/CMakeCache.txt` points at this
 worktree. Require that the selected bilevel tests actually ran: test setup
 can skip registration when Python is unavailable. On an older CTest without
-`--no-tests=error`, inspect `ctest --test-dir build -N -R hbs` and require a
+`--no-tests=error`, inspect `ctest --test-dir build -N -R beers` and require a
 nonzero selection before running it. Do not infer that new source was built
 from a green test report
 on a stale executable. Use a fresh build directory if the source or toolchain
@@ -51,23 +51,23 @@ Use current code and docs for instrument names, not old memory recipes.
 - Leader boxes can enter a follower certificate; leader rows cannot.
 - Bilevel reductions preserve original instance indexing. Changes to
   annotations or pair remapping must follow
-  [the raw-index contract](../../../highs/bilevel/docs/presolve_raw_index_contract.md).
-- Complementarity changes below `highs/bilevel` must remain gated so plain
+  [the raw-index contract](../../../beers/docs/presolve_raw_index_contract.md).
+- Complementarity changes below `beers` must remain gated so plain
   LP/MIP behavior stays intact.
 - A reduction test must check the optimum or infeasibility against a sound
   control, not just that the process exited. Solver exit codes include
   infeasible and time-limit statuses; interpret them explicitly.
-- Update [solver_options.md](../../../highs/bilevel/docs/solver_options.md)
+- Update [solver_options.md](../../../beers/docs/solver_options.md)
   in the same commit as any option or default change. Retain measured
   negative evidence in its deliberate `Removed options` section and
-  [measured_negatives.md](../../../highs/bilevel/docs/measured_negatives.md).
+  [measured_negatives.md](../../../beers/docs/measured_negatives.md).
 
 ## Optional HiPO builds
 
 For a task that needs HiPO, configure a separate build with `-DHIPO=ON`
 and build `highs_extras` as well as the solver. The dynamically loaded
 extras library is required for the AMD/METIS/RCM/BLAS bridges; building only
-`highs-bilevel-bin` is insufficient. When benchmarking, include the extras
+`beers` is insufficient. When benchmarking, include the extras
 library in the pin and verify that the requested lane actually runs.
 Do not assume `ldd` lists libraries loaded later with `dlopen`.
 

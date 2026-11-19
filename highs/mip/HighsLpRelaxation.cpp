@@ -15,7 +15,7 @@
 #include <memory>
 #include <thread>
 
-#include "bilevel/data/env_flag.hpp"
+#include "beers/data/env_flag.hpp"
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
@@ -26,7 +26,7 @@
 
 #include "lp_data/HighsSolve.h"  // For useIpm()
 #include "simplex/SimplexConst.h"
-#include "lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/HighsLpBackend.h"
 #include "parallel/HighsParallel.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
@@ -212,7 +212,7 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
   return lpsolver->lastResult();
 }
 
-// Face-LP iteration limit (HBS_FACE_CANON_ITERS overrides it: a test hook
+// Face-LP iteration limit (BEERS_FACE_CANON_ITERS overrides it: a test hook
 // that makes every face LP fail).
 constexpr LpCount kFaceCanonIterationLimit = 20000;
 
@@ -378,8 +378,8 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
     stats.setup_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     static const LpCount iteration_limit = [] {
       return (LpCount)std::max(
-          0, highs::bilevel::util::hbs_env_integer(
-                 "HBS_FACE_CANON_ITERS", (int)kFaceCanonIterationLimit));
+          0, beers::util::beers_env_integer(
+                 "BEERS_FACE_CANON_ITERS", (int)kFaceCanonIterationLimit));
     }();
     LpSolveRequest request;
     request.start = first ? LpStart::kCold : LpStart::kWarm;
@@ -1725,7 +1725,7 @@ void HighsLpRelaxation::setObjectiveLimit(double objlim) {
 }
 
 namespace {
-// Per-process aggregation for HBS_COUPLING_STATS.  Dumped by the destructor
+// Per-process aggregation for BEERS_COUPLING_STATS.  Dumped by the destructor
 // (one solver process == one instance), so we get a single summary line block
 // per run without flooding stderr over millions of node LPs.
 struct CouplingStatsAgg {
@@ -1800,7 +1800,7 @@ CouplingStatsAgg g_coupling_stats;
 }  // namespace
 
 void HighsLpRelaxation::recordCouplingStats() const {
-  static const bool enabled = std::getenv("HBS_COUPLING_STATS") != nullptr;
+  static const bool enabled = std::getenv("BEERS_COUPLING_STATS") != nullptr;
   if (!enabled) return;
   // Side-thread copies solve probe LPs, not real node bounds.
   if (side_thread_mode_) return;
@@ -2022,7 +2022,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       mipsolver.profiling_->setSubMip(profiling_submip);
       mipsolver.profiling_->solveCall("LP2", mipsolver.submip);
     }
-    static const bool _slvprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+    static const bool _slvprof = std::getenv("BEERS_NODE_PROFILE") != nullptr;
     const double _ts = (_slvprof && node_resolve_active_) ? mipsolver.timer_.read() : 0.0;
     if (rootRaceEligible(valid_basis, use_simplex))
       callstatus = runRootRace(makeRequest(simplex_method)).call_status;
@@ -2315,7 +2315,7 @@ constexpr double kRootRaceMaxNnz = 50e6;
 // (Configuration), the "Start ... root relaxation" line and the winner in
 // the Relaxation row.
 bool rootRaceLog() {
-  static const bool v = ::highs::bilevel::util::hbs_verbose();
+  static const bool v = ::beers::util::beers_verbose();
   return v;
 }
 std::string raceSecs(double t) {
@@ -2809,7 +2809,7 @@ HighsCDouble HighsLpRelaxation::lpObjectiveSum(
 HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
   fractionalints.clear();
 
-  static const bool _lpsubprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+  static const bool _lpsubprof = std::getenv("BEERS_NODE_PROFILE") != nullptr;
   bool solveagain;
   do {
     solveagain = false;
@@ -2820,7 +2820,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
         mipsolver.mipdata_->node_lp_flush_time_ += mipsolver.timer_.read() - _tf;
     }
     // Mark this as a genuine node re-solve for the duration of run() (only
-    // the HBS_NODE_PROFILE timers read it).  RAII-scoped so a throw out of
+    // the BEERS_NODE_PROFILE timers read it).  RAII-scoped so a throw out of
     // run() cannot leave the flag set and poison the next resolveLp() call.
     {
       struct NodeResolveScope {

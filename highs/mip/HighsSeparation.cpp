@@ -14,7 +14,7 @@
 #include <cassert>
 #include <queue>
 
-#include "bilevel/data/env_flag.hpp"
+#include "beers/data/env_flag.hpp"
 #include "mip/HighsCliqueTable.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsImplications.h"
@@ -25,10 +25,10 @@
 #include "mip/HighsPathSeparator.h"
 #include "mip/HighsTableauSeparator.h"
 #include "mip/HighsTransformedLp.h"
-#include "mip/HighsComplementarityCuts.h"
-#include "mip/HighsSdCapBoundCuts.h"
+#include "beers/mip/HighsComplementarityCuts.h"
+#include "beers/mip/HighsSdCapBoundCuts.h"
 
-// TEMPORARY INSTRUMENTATION (HBS_DEPTHSTAT=1): where in the tree do node
+// TEMPORARY INSTRUMENTATION (BEERS_DEPTHSTAT=1): where in the tree do node
 // separation rounds happen, and where do they actually lift the node LP
 // bound?  Bucketed by log2(depth).  Counts main-solve node rounds only.
 namespace {
@@ -42,7 +42,7 @@ const char* const kDepthBucketName[13] = {
     "0",      "1",       "2-3",     "4-7",     "8-15",    "16-31", "32-63",
     "64-127", "128-255", "256-511", "512-1k",  "1k-2k",   "2k+"};
 struct DepthStat {
-  const bool enabled = std::getenv("HBS_DEPTHSTAT") != nullptr;
+  const bool enabled = std::getenv("BEERS_DEPTHSTAT") != nullptr;
   std::atomic<long> rounds[13];
   std::atomic<long> improving[13];
   std::atomic<long> maxdepth{0};
@@ -109,7 +109,7 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
     separators.emplace_back(new HighsTableauSeparator(mipsolver));
     separators.emplace_back(new HighsPathSeparator(mipsolver));
     separators.emplace_back(new HighsModkSeparator(mipsolver));
-  } else if (highs::bilevel::core::compl_cuts_enabled(
+  } else if (beers::core::compl_cuts_enabled(
                  *mipsolver.options_mip_) &&
              mipsolver.options_mip_->mip_complementarity_cut_frequency > 0) {
     separators.emplace_back(new HighsComplementarityCuts(mipsolver));
@@ -242,10 +242,10 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
     if (!cutuse_measure) return;
     static const HighsInt window = [] {
       return (HighsInt)std::max(
-          1, highs::bilevel::util::hbs_env_integer("HBS_CUTUSE_WINDOW", 50));
+          1, beers::util::beers_env_integer("BEERS_CUTUSE_WINDOW", 50));
     }();
     static const double minfrac = [] {
-      return highs::bilevel::util::hbs_env_number("HBS_CUTUSE_MINFRAC", 0.15);
+      return beers::util::beers_env_number("BEERS_CUTUSE_MINFRAC", 0.15);
     }();
     const double tol =
         100.0 * mipdata.feastol * std::max(1.0, std::fabs(cutuse_obj_before));

@@ -15,7 +15,7 @@
 #include <tuple>
 #include <unordered_map>
 
-#include "bilevel/data/env_flag.hpp"
+#include "beers/data/env_flag.hpp"
 #include "lp_data/HConst.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsLpRelaxation.h"
@@ -497,7 +497,7 @@ bool HighsNodeQueue::selfCheckFromEnv() {
   static const bool on = [] {
     // The shared word parser: off/false/no/0 leave the check off (the old
     // first-character test turned it on for every word but "0...").
-    return highs::bilevel::util::hbs_env_on("HBS_NODE_STACK_CHECK", false);
+    return beers::util::beers_env_on("BEERS_NODE_STACK_CHECK", false);
   }();
   return on;
 }
@@ -1386,7 +1386,7 @@ double HighsNodeQueue::emplaceLocalNode(HighsDomain& localdom,
       if (numNodes() < 256 || (++numSelfChecked_ & 255) == 0) validateIndex();
     } else {
       std::fprintf(stderr,
-                   "HBS_NODE_STACK_CHECK: queued stack mismatch (ref %d/%d, "
+                   "BEERS_NODE_STACK_CHECK: queued stack mismatch (ref %d/%d, "
                    "got %d/%d, size %d)\n",
                    (int)ref.size(), (int)refBranch.size(), (int)got.size(),
                    (int)gotBranch.size(), (int)stackSize);
@@ -1396,7 +1396,7 @@ double HighsNodeQueue::emplaceLocalNode(HighsDomain& localdom,
   return treeweight;
 }
 
-// HBS_NODE_STACK_CHECK: the per-column index against the open nodes' stacks
+// BEERS_NODE_STACK_CHECK: the per-column index against the open nodes' stacks
 // (materialised): per side the number of nodes holding it, the extreme
 // node bounds and their counts where a histogram is kept, sideHistogram,
 // and the
@@ -1428,7 +1428,7 @@ void HighsNodeQueue::validateIndex() {
     }
   }
   auto fail = [&](const char* what, HighsInt col, bool up) {
-    std::fprintf(stderr, "HBS_NODE_STACK_CHECK: index %s wrong, col %d %s\n",
+    std::fprintf(stderr, "BEERS_NODE_STACK_CHECK: index %s wrong, col %d %s\n",
                  what, (int)col, up ? "upper" : "lower");
     std::abort();
   };
@@ -1478,7 +1478,7 @@ void HighsNodeQueue::validateIndex() {
     }
 }
 
-// HBS_NODE_STACK_CHECK: the stack a node gets back at pop is the one it
+// BEERS_NODE_STACK_CHECK: the stack a node gets back at pop is the one it
 // was queued with (splits rebuild segments other nodes share).
 void HighsNodeQueue::checkPopped(int64_t node) {
   auto it = checkRef_.find(node);
@@ -1486,7 +1486,7 @@ void HighsNodeQueue::checkPopped(int64_t node) {
   if (nodes[node].domchgstack != it->second.first ||
       nodes[node].branchings != it->second.second) {
     std::fprintf(stderr,
-                 "HBS_NODE_STACK_CHECK: popped stack differs from the queued "
+                 "BEERS_NODE_STACK_CHECK: popped stack differs from the queued "
                  "one (%d/%d against %d/%d)\n",
                  (int)nodes[node].domchgstack.size(),
                  (int)nodes[node].branchings.size(),
@@ -1513,11 +1513,11 @@ double HighsNodeQueue::heapBytes() const {
 }
 
 HighsNodeQueue::~HighsNodeQueue() {
-  static const bool stats = std::getenv("HBS_NODE_STACK_STATS") != nullptr;
+  static const bool stats = std::getenv("BEERS_NODE_STACK_STATS") != nullptr;
   if (!stats || numNodes() == 0) return;
   const double bytes = heapBytes();
   std::fprintf(stderr,
-               "HBS_NODE_STACK_STATS open=%lld stored=%lld segments=%lld "
+               "BEERS_NODE_STACK_STATS open=%lld stored=%lld segments=%lld "
                "heap=%.1f MiB per_open=%.2f KiB\n",
                (long long)numNodes(), (long long)numDomchgs,
                (long long)numSegs_, bytes / 1048576.0,

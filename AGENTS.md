@@ -2,25 +2,25 @@
 
 ## Sources of truth
 
-Read [README.md](README.md), then [the module map](highs/bilevel/README.md)
+Read [README.md](README.md), then [the module map](beers/README.md)
 for the subsystem being changed. This file records the current working
 rules; private Claude memory is historical context, not an alternative
 operating procedure. Later explicit user instructions take precedence.
 
-- [Solver options](highs/bilevel/docs/solver_options.md) owns current flags,
+- [Solver options](beers/docs/solver_options.md) owns current flags,
   environment knobs, defaults, and its policy on removed options.
-- [Measured negatives](highs/bilevel/docs/measured_negatives.md) records
+- [Measured negatives](beers/docs/measured_negatives.md) records
   experiments already tried; read the relevant entry before proposing one.
 - The evaluation repository owns benchmark operations and current baselines.
   Its local name is `highs-bilevel-evaluation`; on `ssh motherbase` it is
   `/home/tkleinert/repositories/bilevel-benchmarks`.
-- [Reconciled notes](highs/bilevel/docs/agent_guidance_reconciliation.md)
+- [Reconciled notes](beers/docs/agent_guidance_reconciliation.md)
   explains which older instructions were superseded.
 
 ## Branches and shared work
 
-The integration branch is `bilevel`. Start a separate feature branch from
-fresh `origin/bilevel` in a git worktree. Use conventional branch names:
+The integration branch is `main`. Start a separate feature branch from
+fresh `origin/main` in a git worktree. Use conventional branch names:
 `<type>/<short-kebab-topic>`, for example `fix/pair-remapping` or
 `chore/agent-guidance`. Choose the type for the change (`feat`, `fix`,
 `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`);
@@ -30,10 +30,10 @@ and worktrees first; leave other agents' checkouts, edits, branches and
 build directories alone. Do not stash, reset or clean a shared checkout to
 make room for your work. Keep unrelated fixes on separate branches.
 
-Commit and push the feature branch; open the PR against `bilevel`. Use
+Commit and push the feature branch; open the PR against `main`. Use
 Conventional Commit style PR titles: `type(scope): imperative summary`,
 with scope optional, for example `fix(presolve): preserve pair bounds` or
-`chore: consolidate agent guidance`. Merge or push directly to `bilevel`
+`chore: consolidate agent guidance`. Merge or push directly to `main`
 only on the owner's explicit instruction. Use `area: imperative summary`
 commit subjects, one logical change per commit. Review and required checks
 precede merging.
@@ -41,7 +41,7 @@ precede merging.
 ## Bilevel implementation
 
 Use the concrete types and `.h` / `.cpp` split already used by this layer;
-do not introduce new templates in `highs/bilevel`. Its index aliases use
+do not introduce new templates in `beers/`. Its index aliases use
 `int`; a migration to `HighsInt` is a separate decision.
 
 Preserve the solver's contracts: follower rows are normalized to `<=`, the
@@ -52,7 +52,7 @@ pins bounds and suppresses pairs without shrinking original instance indices.
 Changes in the MIP, presolve or LP layers must preserve ordinary HiGHS behavior.
 
 Any flag, environment knob, bitmask bit or default change updates
-`highs/bilevel/docs/solver_options.md` in the same commit. Follow that file's
+`beers/docs/solver_options.md` in the same commit. Follow that file's
 current preamble: generic tombstone rows belong in git history, while its
 `Removed options` section deliberately retains measured negative results.
 
@@ -61,7 +61,7 @@ current preamble: generic tombstone rows belong in git history, while its
 For code changes, use
 [the development skill](.agents/skills/bilevel-development/SKILL.md).
 CMake is the supported build route. Validate the actual changed worktree,
-run the relevant `hbs_*` cases (require a nonzero selection), and broaden checks to ordinary HiGHS when
+run the relevant `beers_*` cases (require a nonzero selection), and broaden checks to ordinary HiGHS when
 shared layers change. Model construction, relaxation and integrality work
 also needs `mip-lp` validation: the registered end-to-end suite uses `lp-lp`.
 Documentation-only edits need link/content checks, not a solver rebuild or

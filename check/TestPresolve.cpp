@@ -925,7 +925,7 @@ TEST_CASE("compl-scratch-fbbt", "[highs_test_presolve]") {
   // Component C2 of the lower-level presolve spec: the certificates of
   // complementarityBoundTighten are strengthened from one-level residuals
   // over committed hard bounds to a bounded scratch fixpoint FBBT
-  // (HIGHS_COMPL_FBBT_ROUNDS, default 2).  The instance is the KKT
+  // (BEERS_COMPL_FBBT_ROUNDS, default 2).  The instance is the KKT
   // reformulation of BOBILib general20-20-20-20-20-2, the motivating class:
   // cols 0-39 are the leader x, 40-79 the follower y, 80-119 the follower
   // row duals lambda_20..59, 120-159 the y lower-bound duals; rows 20-59
@@ -934,7 +934,7 @@ TEST_CASE("compl-scratch-fbbt", "[highs_test_presolve]") {
   // columns are pair members, so those facts are never recorded as implied
   // bounds and one-level certificates (the K=0 behaviour) see none of them:
   // no pair resolves in presolve.  The scratch pass propagates through the
-  // members, and (HIGHS_COMPL_FBBT_LOG=1 shows the firings with original
+  // members, and (BEERS_COMPL_FBBT_LOG=1 shows the firings with original
   // indices):
   //   - y22 >= 84 > 0        -> lambda_lb_y22 (col 142) := 0  (col rule)
   //   - max act(lower_20) 96 < rhs 148 -> lambda_20 (col 80) := 0
@@ -960,7 +960,7 @@ TEST_CASE("compl-scratch-fbbt", "[highs_test_presolve]") {
   const HighsLp& presolved = highs.getPresolvedLp();
   // The env knob is read once per process; only assert the strengthened
   // outcome when the default (or an explicit positive round count) applies.
-  const char* rounds_env = std::getenv("HIGHS_COMPL_FBBT_ROUNDS");
+  const char* rounds_env = std::getenv("BEERS_COMPL_FBBT_ROUNDS");
   const bool scratch_on = rounds_env == nullptr || std::atoi(rounds_env) > 0;
   if (scratch_on) {
     REQUIRE(presolved.bilevel_.pairs.size() <= 38);

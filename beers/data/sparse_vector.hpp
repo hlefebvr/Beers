@@ -1,0 +1,119 @@
+// -----------------------------------------------------------------------------
+/// @file
+/// @brief  Sparse vector triplet class
+///
+/// @author  Martin Schmidt
+/// @author  Thomas Kleinert
+// -----------------------------------------------------------------------------
+
+#ifndef UTIL_SPARSE_VECTOR_CCT
+#define UTIL_SPARSE_VECTOR_CCT 1
+
+// ----------------------------------------------------------------------------
+// includes
+// ----------------------------------------------------------------------------
+
+#include <vector>
+
+#include <beers/data/pbc.hpp>
+
+// ----------------------------------------------------------------------------
+// class definitions
+// ----------------------------------------------------------------------------
+
+namespace beers
+{
+  namespace util
+  {
+
+        class SparseVector
+    {
+    public:
+
+      /** @name  Type definitions. */
+      //@{
+      using Real      = double;
+      using Dimension = int;
+      using Count     = int;
+      using Index     = Dimension;
+
+      using IndexVector = std::vector<Index>;
+      using RealVector  = std::vector<Real>;
+      //@}
+
+      /**
+       *  @brief  Empty constructor.
+       */
+      SparseVector() {}
+
+      /**
+       *  @brief  Set initial length and values.
+       */
+      SparseVector(Count nnz, Real default_value)
+      {
+	indices_.resize(nnz);
+	values_.resize(nnz, default_value);
+      }
+
+
+      /**
+       *  @brief  Copy constructor.
+       */
+      SparseVector(const SparseVector& vec)
+      {
+	indices_ = vec.indices();
+	values_ = vec.values();
+      }
+
+      SparseVector& operator=(const SparseVector&) = default;
+
+      void
+      add_entry(Index index, Real value)
+      {
+	indices_.push_back(index);
+	values_.push_back(value);
+      }
+
+      Count num_nonzeros() const { return Count(values_.size()); }
+
+      void
+      resize(Count nnz)
+      {
+	indices_.resize(nnz);
+	values_.resize(nnz);
+      }
+
+      void
+      clear()
+      {
+	indices_.clear();
+	values_.clear();
+      }
+
+      /** @name Getter methods. */
+      //@{
+      const IndexVector& indices() const { return indices_; }
+      const RealVector&  values()  const { return values_; }
+
+      Index index(Count pos) const { require(pos < num_nonzeros()); return indices_[pos]; }
+      Real  value(Count pos) const { require(pos < num_nonzeros()); return values_[pos]; }
+      //@}
+
+
+    private:
+
+      /** @name  Vector data. */
+      //@{
+      IndexVector indices_; //< Vector of non-zero entries
+      RealVector  values_;  //< Vector of values
+      //@}
+
+    }; // class SparseVector
+
+  } // namespace util
+} // namespace beers
+#endif // UTIL_SPARSE_VECTOR_CCT
+
+// Local Variables:
+// mode:C++
+// End:

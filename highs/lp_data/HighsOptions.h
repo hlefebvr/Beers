@@ -14,7 +14,7 @@
 #include <cstring>  // For strlen
 #include <vector>
 
-#include "bilevel/core/feature_controls.h"
+#include "beers/core/feature_controls.h"
 #include "io/HighsIO.h"
 #include "lp_data/HConst.h"
 #include "lp_data/HighsStatus.h"
@@ -333,7 +333,7 @@ const string kHipoMetisString = "metis";
 const string kHipoAmdString = "amd";
 const string kHipoRcmString = "rcm";
 
-struct HighsOptionsStruct : public highs::bilevel::core::FeatureControlFields {
+struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   // Run-time options read from the command line
   std::string presolve;
   std::string solver;
@@ -1245,7 +1245,7 @@ class HighsOptions : public HighsOptionsStruct {
     record_string = new OptionRecordString(
         "mip_complementarity_branching_policy",
         "Named complementarity branching policy (see "
-        "mip/HighsComplementarityBranching.h for the registry): "
+        "beers/mip/HighsComplementarityBranching.h for the registry): "
         "\"max-product\", \"pseudocost\", \"probe\", \"maxminviolation\" or "
         "any policy registered by the application. Empty (default) = use "
         "mip_complementarity_branching_rule",
@@ -1255,7 +1255,7 @@ class HighsOptions : public HighsOptionsStruct {
     record_string = new OptionRecordString(
         "mip_complementarity_branching_point",
         "Complementarity branching-point strategy (see "
-        "mip/HighsComplementarityBranching.h): the point pair-branching "
+        "beers/mip/HighsComplementarityBranching.h): the point pair-branching "
         "candidates are built from, before the policy scores them. "
         "\"node\" (the node LP point), \"face\" (the canonical point of the "
         "node LP's optimal face), \"auto\" (decides once per solve) or any "
@@ -1525,7 +1525,7 @@ class HighsOptions : public HighsOptionsStruct {
         &blend_multi_objectives, true);
     records.push_back(record_bool);
 
-    highs::bilevel::core::register_feature_control_records(records, *this);
+    beers::core::register_feature_control_records(records, *this);
 
     // Fix the number of user settable options
     num_user_settable_options_ = static_cast<HighsInt>(records.size());

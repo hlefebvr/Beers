@@ -29,14 +29,14 @@ HighsDebugSol::HighsDebugSol(HighsMipSolver& mipsolver)
 
 void HighsDebugSol::activate() {
   // `mip_debug_solution_file` is a HiGHS option, and the fork's own
-  // `highs-bilevel` driver has no plumbing to set one, so the instrument was
+  // `beers` driver has no plumbing to set one, so the instrument was
   // unreachable from the binary this fork is actually developed against.
-  // HBS_DEBUGSOL_FILE is that plumbing; it exists only in HIGHS_DEBUGSOL
+  // BEERS_DEBUGSOL_FILE is that plumbing; it exists only in HIGHS_DEBUGSOL
   // builds (this whole file is inside the #ifdef) and never overrides an
   // explicitly set option.
   std::string solution_file = mipsolver->options_mip_->mip_debug_solution_file;
   if (solution_file.empty()) {
-    if (const char* env = std::getenv("HBS_DEBUGSOL_FILE"))
+    if (const char* env = std::getenv("BEERS_DEBUGSOL_FILE"))
       solution_file = env;
   }
   if (!mipsolver->submip &&

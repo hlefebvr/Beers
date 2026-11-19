@@ -15,8 +15,8 @@
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsDebugSol.h"
 #include "mip/HighsDomain.h"
-#include "mip/HighsLambdaCleanup.h"
-#include "mip/HighsLambdaProbe.h"
+#include "beers/mip/HighsLambdaCleanup.h"
+#include "beers/mip/HighsLambdaProbe.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipWorker.h"
@@ -141,7 +141,7 @@ class HighsSearch {
   HighsLambdaCleanupWorker lambdaCleanupWorker_;
   // lambda-side node probing (bilevel_lambda_probing): this search's skip state.
   HighsLambdaProbeWorker lambdaProbeWorker_;
-  // Complementarity pair branching (mip/HighsComplementarityBranching.h):
+  // Complementarity pair branching (beers/mip/HighsComplementarityBranching.h):
   // this search's policy instance and candidate buffers, created on the
   // first pair branch.  shared_ptr only because the type is incomplete here.
   std::shared_ptr<HighsComplBranchingState> complBranching_;

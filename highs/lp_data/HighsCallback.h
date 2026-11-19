@@ -29,10 +29,10 @@ enum ExternalMipSolutionQueryOrigin {
   kExternalMipSolutionQueryOriginEvaluateRootNode3,
   kExternalMipSolutionQueryOriginEvaluateRootNode4,
   // fork addition: fired from inside the dive loop every K-th evaluated
-  // open node (HIGHS_USERSOL_NODE_FREQ), publishing the node LP point
+  // open node (BEERS_USERSOL_NODE_FREQ), publishing the node LP point
   kExternalMipSolutionQueryOriginDive,
   // fork additions: the solver-driven heuristic call points (see
-  // mip/HighsMipHeuristicHook.h).  RootFirstLp publishes the PLAIN root
+  // beers/mip/HighsMipHeuristicHook.h).  RootFirstLp publishes the PLAIN root
   // LP optimum before any separation; RootSepaRound publishes the current
   // LP point after a root separation round's re-solve, fired only while
   // no incumbent exists.  Appended after Dive so existing consumers keep
@@ -41,7 +41,8 @@ enum ExternalMipSolutionQueryOrigin {
   kExternalMipSolutionQueryOriginRootSepaRound
 };
 
-// fork addition: solver-driven external heuristics (mip/HighsMipHeuristicHook.h)
+// fork addition: solver-driven external heuristics
+// (beers/mip/HighsMipHeuristicHook.h)
 class HighsMipHeuristicHook;
 
 /**
@@ -179,7 +180,7 @@ struct HighsCallback {
   void* user_callback_data = nullptr;
   // Fork addition: solver-driven external heuristics.  Installed through
   // Highs::setMipHeuristicHook, invoked by the MIP core at the native
-  // heuristic call points (see mip/HighsMipHeuristicHook.h).  NOT owned
+  // heuristic call points (see beers/mip/HighsMipHeuristicHook.h).  NOT owned
   // here, and deliberately NOT reset by clear(): clear() runs inside
   // setCallback, which an installer may never call.
   HighsMipHeuristicHook* mip_heuristic_hook = nullptr;
