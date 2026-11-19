@@ -2,17 +2,16 @@
 /// @file
 /// @brief  The preset tables for `highs-bilevel --preset <name>` (presets.h).
 ///
-///         Format: one {"NAME", "value"} entry per line, environment knobs
-///         first, then solver options.  Their semantics are documented in
-///         highs/bilevel/docs/solver_options.md, which must list every name
-///         used here (ctest hbs_presets_documented).
+///         Format: one {"option", "value"} entry per line.  The options are
+///         documented in the feature-control table of
+///         highs/bilevel/docs/solver_options.md, whose `literature` column
+///         must match the literature preset (ctest hbs_presets_documented).
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
 #include "presets.h"
 
-#include <cstdlib>
 
 namespace highs::bilevel::app
 {
@@ -24,7 +23,6 @@ namespace highs::bilevel::app
         "literature",
         "literature-only setup: PADM heuristics, SD corner rows, "
         "no compl. cuts",
-        {},
         {
           // Primal heuristics: root PADM and node PADM only.
           {"bilevel_greedy",                  "off"},
@@ -70,19 +68,5 @@ namespace highs::bilevel::app
     for (const Preset& p : presets())
       if (name == p.name) return &p;
     return nullptr;
-  }
-
-  std::vector<std::string>
-  apply_preset_knobs(const Preset& preset)
-  {
-    std::vector<std::string> kept;
-    for (const PresetKnob& k : preset.knobs)
-      {
-        if (std::getenv(k.name))
-          kept.push_back(k.name);
-        else
-          setenv(k.name, k.value, 0);
-      }
-    return kept;
   }
 } // namespace highs::bilevel::app

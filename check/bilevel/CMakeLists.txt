@@ -216,8 +216,9 @@ if(BUILD_BILEVEL)
                    "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2"
                    "${CMAKE_CURRENT_BINARY_DIR}/feature_controls")
 
-  # Every knob a preset sets has a row in solver_options.md, so a renamed or
-  # deleted knob fails here instead of silently measuring the defaults.
+  # Every option a preset sets has a row in the feature-control table of
+  # solver_options.md with the preset's value, so a renamed or deleted
+  # option fails here instead of silently measuring the defaults.
   add_test(
     NAME hbs_presets_documented
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_presets.py"

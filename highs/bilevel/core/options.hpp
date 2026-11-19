@@ -154,8 +154,7 @@ namespace highs::bilevel
       int   random_seed_;
       /// Name of the --preset the run was started with ("" = none), with
       /// the names it overrode.  The preset's option settings are entries
-      /// of highs_options_ and its remaining knobs reach the solver through
-      /// the environment; this is carried only so the banner can name it.
+      /// of highs_options_; this is carried only so the banner can name it.
       std::string preset_;
       Real  memory_limit_gb_;     //< GB cap on open-node storage estimate (0 = none)
       /// HiGHS options for the main KKT model, in order (-o / --option /

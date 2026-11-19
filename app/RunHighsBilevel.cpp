@@ -175,9 +175,8 @@ main(int argc, char** argv)
   int         branching_rule = 0;  // 0=max-product, 1=pseudocost
   int         threads = 1;         // >1 enables parallel heuristics + probing
   int         random_seed = 0;     // HiGHS random_seed for the KKT model (0 = default)
-  // --preset <name>: a bundle of option settings and knobs from
-  // app/presets.cpp.  An explicit setting of the same option, an explicit -C
-  // or an already-set env knob beats the preset's value.
+  // --preset <name>: a list of option settings from app/presets.cpp.  An
+  // explicit setting of the same option (-o, -C, ...) beats the preset's.
   std::string preset_name;
   // -o / --option / --highs-option name=value and --options-file, in command
   // line order; applied to the KKT model last, after the preset's settings.
@@ -231,7 +230,7 @@ main(int argc, char** argv)
       "                            ('#' starts a comment line), read in place\n"
       "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
       "      --preset <name>       named configuration (app/presets.cpp); an\n"
-      "                            explicit option, -C or env knob overrides it\n"
+      "                            explicit setting of an option overrides it\n"
       "  -P, --padm <mode>         off | first | stationary | improve (default)\n"
       "  -Q, --padm-penalty <x>    0 = scale-aware default\n"
       "      --no-builtin-root-heur  switch the built-in bilevel ROOT\n"
@@ -464,7 +463,7 @@ main(int argc, char** argv)
         }
     }
 
-  // --preset: export its knobs BEFORE anything below reads the environment.
+  // --preset: its option settings, in front of the command line's.
   std::string preset_banner;
   std::vector<std::pair<std::string, std::string>> preset_options;
   if (!preset_name.empty())
@@ -479,10 +478,8 @@ main(int argc, char** argv)
           std::cerr << "\n" << usage_string << std::endl;
           return kExitError;
         }
-      const std::vector<std::string> kept =
-          highs::bilevel::app::apply_preset_knobs(*preset);
       preset_banner = preset_name;
-      std::vector<std::string> overridden = kept;
+      std::vector<std::string> overridden;
       // The preset's option settings go in front of the command line's; one
       // the command line also sets is dropped here and named as an
       // override (the later setting would win anyway).

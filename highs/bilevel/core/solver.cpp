@@ -634,8 +634,9 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
                                  : lg::log_row_cont(rows[i]));
         }
 
-        // Overrides: HBS_*/HIGHS_*/PADM_* knobs set for this run (HBS_VERBOSE
-        // excluded -- it is the -V flag, not a tuning knob).
+        // Env knobs: the HBS_*/HIGHS_*/PADM_* variables set for this run --
+        // diagnostics, test hooks and the run mode -- with their values
+        // (HBS_VERBOSE excluded -- it is the -V flag).
         std::vector<std::string> knobs;
 #if defined(_WIN32)
         for (char** e = _environ; e && *e; ++e)
@@ -650,7 +651,7 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
             if (name == "HBS_VERBOSE") continue;
             if (name.rfind("HBS_", 0) == 0 || name.rfind("HIGHS_", 0) == 0 ||
                 name.rfind("PADM_", 0) == 0)
-              knobs.push_back(name);
+              knobs.push_back(kv);
           }
         std::sort(knobs.begin(), knobs.end());
         if (knobs.empty())

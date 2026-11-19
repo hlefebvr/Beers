@@ -118,8 +118,16 @@ void HighsMipSolver::reportRunBanner() {
   if (tree_on) std::cout << (tree_async ? " (async)" : " (barrier)");
   std::cout << '\n';
 
-  // Full effective configuration (env value with trailing '*' if overridden,
-  // else the default). One place to see every tuning flag for a run.
+  // Full effective configuration: the feature controls (options), then the
+  // remaining environment parameters (value with a trailing '*' if set, else
+  // the default).
+  {
+    std::cout << "[config] features";
+    for (const auto& c : highs::bilevel::core::feature_controls())
+      std::cout << " " << c.name << "="
+                << highs::bilevel::core::feature_control_value(*options_mip_, c);
+    std::cout << "\n";
+  }
   auto ev = [](const char* n, const char* def) -> std::string {
     const char* v = std::getenv(n);
     return v ? std::string(v) + "*" : std::string(def);
