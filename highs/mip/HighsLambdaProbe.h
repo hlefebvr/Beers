@@ -100,17 +100,22 @@ struct HighsLambdaProbeWorker {
   // every row and cut propagate() scans) with each complementarity pair the
   // propagation examines weighted as 7 entries -- plus one unit per pair
   // scanned for candidates; a node LP's work is its simplex synthetic ticks
-  // (HEkk's cumulative tick count, the unit of HBS_DETERMINISTIC) times
-  // kWorkPerTick.  kWorkPerTick = 0.4 is the median over the deep-gate
-  // study's 13 probe cells of probe work per wall second over simplex
-  // node-LP ticks per wall second (2026-11-15, metalgearray, seed 0: 0.41;
-  // per cell 0.22-0.88, OR 0.25-0.45).  Until 2026-11-15 the unit was
-  // HighsDomain::getPropWork, which books a propagated row as one unit
-  // whatever its length and a pair examination as one entry: on OR30x100
-  // it put 35 % of the probe in the first round, 25 % in the deep
-  // continuation and 39 % in the undo where the wall has 27 / 56 / 16 %
-  // (now 36 / 53 / 10 %), and its wall per unit spread 3.2x over 12 cells
-  // (now 2.1x); kWorkPerTick was 0.1 then.
+  // (HEkk's cumulative tick count, the unit of HBS_DETERMINISTIC; on the
+  // node-LP engine route its charge, scaled by kPinTickScale 0.59
+  // (PinEditLog.h) since 2026-11-15 so an engine tick costs native's wall)
+  // times kWorkPerTick.  kWorkPerTick = 0.4 is the median over the deep-gate
+  // study's 13 probe cells of probe work per wall second over native node-LP
+  // ticks per wall second (2026-11-15, metalgearray, seed 0,
+  // HBS_PIN_NODE_LP=0: 0.41; per cell 0.22-0.88, OR 0.25-0.45).  The engine
+  // route reads 0.40, engine / native 0.95-1.08 on the OR and general30
+  // cells; sento1 / pb6 / interKP-500-100-4-1 sit at 1.44-1.82 and lseu-0.9
+  // at 0.79, the tick rescale's spread of native ticks per wall.  Until
+  // 2026-11-15 the unit was HighsDomain::getPropWork, which books a
+  // propagated row as one unit whatever its length and a pair examination as
+  // one entry: on OR30x100 it put 35 % of the probe in the first round, 25 %
+  // in the deep continuation and 39 % in the undo where the wall has
+  // 27 / 56 / 16 % (now 36 / 53 / 10 %), and its wall per unit spread 3.2x
+  // over 12 cells (now 2.1x); kWorkPerTick was 0.1 then.
   static constexpr double kWorkPerTick = 0.4;
   double work = 0.0;          // this search's probe work
   double lp_ticks = 0.0;      // the first node-LP solve of each evaluation
