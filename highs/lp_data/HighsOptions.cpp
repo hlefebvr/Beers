@@ -15,7 +15,7 @@
 #include <cctype>
 
 #include "HighsExternalApi.h"
-#include "lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpSolverInterface.h"
 #include "util/stringutil.h"
 
 void highsOpenLogFile(HighsLogOptions& log_options,

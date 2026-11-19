@@ -202,8 +202,8 @@ class HighsMipSolver {
  private:
   // --- run() phase helpers (mechanical extractions from the run() body;
   // same code, same order -- see their definitions) ---
-  // One-time HBS_VERBOSE configuration banner (parallel + tuning flags);
-  // no-op for sub-MIPs or without HBS_VERBOSE.
+  // One-time BEERS_VERBOSE configuration banner (parallel + tuning flags);
+  // no-op for sub-MIPs or without BEERS_VERBOSE.
   void reportRunBanner();
   // One root evaluation phase (initial root and every restart target),
   // including the [root-timing] diagnostic block and the post-root cut

@@ -1,0 +1,7397 @@
+// Available under the MIT License; see LICENSE.
+#include "beers/lp/DualSimplex.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+#include "beers/lp/Bits.h"
+#include "beers/lp/ExactSign.h"
+#include "beers/lp/PinEnv.h"
+#include "beers/lp/PinTimers.h"
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+
+namespace beers { namespace lp {
+namespace {
+
+// Process-unique on purpose: a basis tag {serial, generation}
+// can travel to another backend's cache with a copied backend basis, and the
+// generation is what makes a foreign tag never match.  Lock-free atomic:
+// engines on different threads draw from it without a race.
+std::atomic<uint64_t> g_generation{1};
+
+// Kernel cycle counters (Counters::cycles / extraCycles): runtime switch
+// (PinTimers.h, off by default), compiled out with -DPINLP_TIMERS=0.
+inline uint64_t cycles() { return pinTsc(); }
+
+// c ? a : b through a bit mask, so that a data-dependent choice in a
+// hot loop never becomes a branch (the value is exactly a or b).
+inline double selectDouble(bool c, double a, double b) {
+#if defined(__SSE2__)
+  const __m128d m = _mm_castsi128_pd(_mm_set1_epi32(-int(c)));
+  return _mm_cvtsd_f64(_mm_or_pd(_mm_and_pd(m, _mm_set_sd(a)), _mm_andnot_pd(m, _mm_set_sd(b))));
+#else
+  uint64_t ba, bb;
+  std::memcpy(&ba, &a, sizeof ba);
+  std::memcpy(&bb, &b, sizeof bb);
+  const uint64_t mask = uint64_t(0) - uint64_t(c);
+  const uint64_t r = (ba & mask) | (bb & ~mask);
+  double out;
+  std::memcpy(&out, &r, sizeof out);
+  return out;
+#endif
+}
+
+#if defined(__GNUC__)
+#define PIN_NOINLINE __attribute__((noinline))
+#else
+#define PIN_NOINLINE
+#endif
+
+// Pass A of the primal ratio test (primalPhase2), out of line so that
+// its loop keeps its pointers in registers.  For every entry of alpha (by
+// position) it writes position, signed rate, x - bound of the side the rate
+// moves to, and the tolerance signed so that (x - up) - tol is computed as
+// (x - up) + (-tol) (the same IEEE operation), and keeps the entry when the
+// rate is not tiny and that bound is finite -- without a data-dependent
+// branch.  With perturbNow it also lists (by candidate index) the kept
+// entries that the lazy perturbation will move (degenerate, not yet
+// perturbed); the caller perturbs them in this order afterwards (each
+// variable occurs once, so the draws and values are those of the scan).
+// signChanges: sign changes of the rate along the scan (the variant choice).
+PIN_NOINLINE int primalRatioCandidates(int ac, const int32_t* ai, const double* av, double dir, const int32_t* head,
+                                       const double* lo, const double* up, const double* xv, const double* tolP,
+                                       bool perturbNow, const uint8_t* pbFlag, int32_t* cPos, double* cRate,
+                                       double* cGap, double* cTol, int32_t* pert, int& np, int& signChanges) {
+  int nc = 0;
+  int npl = 0;
+  int changes = 0;
+  int prev = 0;
+#if defined(__SSE2__)
+  const __m128d zero = _mm_setzero_pd();
+  const __m128d signBit = _mm_set_sd(-0.0);
+#endif
+  for (int a = 0; a < ac; ++a) {
+    const int i = ai[a];
+    const double rate = dir * av[i];
+    const int v = head[i];
+    const double lv = lo[v], uv = up[v];
+    const double xi = xv[v];
+    const double tol = tolP[v];
+    const bool pos = rate > 0;
+    changes += int(pos) ^ prev;
+    prev = int(pos);
+    const bool fin = (pos & (lv > -kLpInf)) | (!pos & (uv < kLpInf));
+    const bool keep = !(std::fabs(rate) <= 1e-9) & fin;
+    cPos[nc] = i;
+    cRate[nc] = rate;
+#if defined(__SSE2__)
+    // Mask of rate > 0 (clear for NaN, as the comparison); -tol is tol
+    // with the sign bit flipped (unary minus).
+    const __m128d m = _mm_cmpgt_sd(_mm_set_sd(rate), zero);
+    cGap[nc] = xi - _mm_cvtsd_f64(_mm_or_pd(_mm_and_pd(m, _mm_set_sd(lv)), _mm_andnot_pd(m, _mm_set_sd(uv))));
+    cTol[nc] = _mm_cvtsd_f64(_mm_xor_pd(_mm_set_sd(tol), _mm_andnot_pd(m, signBit)));
+#else
+    cGap[nc] = xi - selectDouble(pos, lv, uv);
+    cTol[nc] = selectDouble(pos, tol, -tol);
+#endif
+    if (perturbNow) {
+      const bool degen = (pos & (xi - lv <= tol)) | (!pos & (uv - xi <= tol));
+      pert[npl] = nc;
+      npl += int(keep & degen & (pbFlag[v] == 0));
+    }
+    nc += int(keep);
+  }
+  np = npl;
+  signChanges = changes;
+  return nc;
+}
+
+// Pass B: the two ratios of every candidate (t with the tolerance, the
+// exact one into cGap) and the Harris bound, in candidate order.
+PIN_NOINLINE double primalRatioBound(int nc, double* cRate, double* cGap, const double* cTol, double thetaMax) {
+  for (int c = 0; c < nc; ++c) {
+    const double rate = cRate[c];
+    const double gap = cGap[c];
+    const double t = (gap + cTol[c]) / rate;
+    cGap[c] = gap / rate;
+    cRate[c] = std::fabs(rate);
+    thetaMax = std::min(thetaMax, t);
+  }
+  return thetaMax;
+}
+
+struct CycleScope {
+  // No counter traffic at all while the timers are off.
+  uint64_t* acc;
+  uint64_t t0;
+  explicit CycleScope(uint64_t& a) : acc(pinTimers() ? &a : nullptr), t0(acc ? cycles() : 0) {}
+  ~CycleScope() {
+    if (acc) *acc += cycles() - t0;
+  }
+};
+
+// d_j = c_j - sum_i y_i a_ij for every structural j through the
+// row-wise copy of A, rows in ascending order, when the rows with y_i != 0
+// hold at most frac * nnz(A) entries (node-LP duals are sparse on LPs with
+// a dense A).
+// mag (optional) receives |c_j| + sum |y_i a_ij|.  The per-column sums
+// differ from the column-wise ones only in their order.  False: denser.
+template <typename T>
+bool rowwiseReducedCosts(const LpData& lp, const double* y, const IndexedVector* yv, const double* cost, double frac,
+                         T* out, double* mag) {
+  if (!(frac > 0)) return false;
+  const int n = lp.numCol(), m = lp.numRow();
+  const int32_t* const rs = lp.rowStart();
+  const int64_t limit = int64_t(frac * double(lp.numNz()));
+  int64_t work = 0;
+  if (yv && yv->indexed()) {
+    const int32_t* const idx = yv->index();
+    for (int a = 0, c = yv->count(); a < c && work <= limit; ++a)
+      if (y[idx[a]] != 0) work += rs[idx[a] + 1] - rs[idx[a]];
+  } else {
+    for (int i = 0; i < m && work <= limit; ++i)
+      if (y[i] != 0) work += rs[i + 1] - rs[i];
+  }
+  if (work > limit) return false;
+  const int32_t* const ci = lp.colIndex();
+  const double* const rv = lp.rowValue();
+  for (int j = 0; j < n; ++j) out[j] = cost[j];
+  if (mag)
+    for (int j = 0; j < n; ++j) mag[j] = std::fabs(cost[j]);
+  for (int i = 0; i < m; ++i) {
+    const double yi = y[i];
+    if (yi == 0) continue;
+    if (mag) {
+      for (int32_t k = rs[i]; k < rs[i + 1]; ++k) {
+        const int j = ci[k];
+        out[j] -= static_cast<T>(yi) * rv[k];
+        mag[j] += std::fabs(yi * rv[k]);
+      }
+    } else {
+      for (int32_t k = rs[i]; k < rs[i + 1]; ++k) out[ci[k]] -= static_cast<T>(yi) * rv[k];
+    }
+  }
+  return true;
+}
+
+// Pass anatomy: cycles and calls of Counters::passCycles[k].
+struct PassScope {
+  uint64_t& acc;
+  uint64_t t0;
+  PassScope(Counters& c, PassCycle k) : acc(c.passCycles[k]), t0(cycles()) { ++c.passCalls[k]; }
+  ~PassScope() { acc += cycles() - t0; }
+};
+
+// Update columns with at least this many entries mark their
+// infeasibilities in a separate branch-free pass.
+constexpr int kMarkPassMin = 256;
+
+inline double normBound(double v) {
+  if (v >= kLpInfiniteBound) return kLpInf;
+  if (v <= -kLpInfiniteBound) return -kLpInf;
+  return v;
+}
+
+// Compensated sum (the error of every addition is captured exactly by
+// Knuth's branch-free TwoSum; same value as Neumaier's form).
+struct CompSum {
+  double s = 0, c = 0;
+  void add(double v) {
+    const double t = s + v;
+    const double bp = t - s;
+    c += (s - (t - bp)) + (v - bp);
+    s = t;
+  }
+  double value() const { return s + c; }
+};
+
+// Sides on which a reduced cost may not point, by status: bit 0 = d < -tol
+// violates, bit 1 = d > tol violates (basic and free: both, lower: d < 0,
+// upper: d > 0, fixed: none).
+constexpr uint8_t kDualSideMask[8] = {3, 1, 2, 3, 0, 0, 0, 0};
+inline bool dualViolated(uint8_t st, double d, double tol) {
+  const unsigned sides = unsigned(d < -tol) | (unsigned(d > tol) << 1);
+  return (kDualSideMask[st & 7] & sides) != 0;
+}
+
+// Wrong-sign sides of a NONBASIC status (dualFeasible, unboxedWrongSign):
+// lower d < -tol, upper d > tol, free both; basic and fixed none.
+constexpr uint8_t kWrongSideMask[8] = {0, 1, 2, 3, 0, 0, 0, 0};
+
+// DualSimplex::phase2Violated without ray exemptions (used while none
+// exist) and without data-dependent branches, over arrays the caller
+// hoisted out of its loop: the same tolerance product, the same
+// comparisons; kWrongSideMask is zero for basic and fixed statuses (not
+// eligible).
+struct Phase2Test {
+  const uint8_t* st;
+  const double* lo;
+  const double* up;
+  const double* tolD;
+  double unboxedTol;
+  bool operator()(int v, double dj) const {
+    const bool boxed = up[v] - lo[v] < kLpInf;
+    const double tol = tolD[v] * selectDouble(boxed, 1.0, unboxedTol);
+    const unsigned sides = unsigned(dj < -tol) | (unsigned(dj > tol) << 1);
+    return (kWrongSideMask[st[v] & 7] & sides) != 0;
+  }
+};
+
+// fixDualInfeasibility's test: a nonbasic (non-fixed) variable whose reduced
+// cost is wrong-signed beyond tol (lower d < -tol, upper d > tol, free both).
+inline bool dualFixDue(uint8_t st, double d, double tol) {
+  return (st == kVarLower && d < -tol) || (st == kVarUpper && d > tol) || (st == kVarFree && std::fabs(d) > tol);
+}
+
+// The nonbasic variables of [v0, v0 + count) (count <= 64) whose
+// reduced cost is wrong-signed against 0 -- lower or free with d < 0, upper
+// or free with d > 0 -- as bit k for variable v0 + k.  Status bit 0 is set
+// for lower and free, bit 1 for upper and free; basic and fixed have
+// neither.  Every wrong-sign test of the O(n + m) scans (beyond tolD, beyond
+// the flip impact, the dual infeasibility measure) implies this one when its
+// threshold is >= 0, so those scans evaluate their full test only on these
+// candidates, in ascending order: the same verdicts, lists and maxima,
+// reading the status byte and d (9 bytes per variable) instead of up to six
+// arrays.  NaN reduced costs fail every test either way.
+static_assert(kVarBasic == 0 && kVarLower == 1 && kVarUpper == 2 && kVarFree == 3 && kVarFixed == 4,
+              "wrongSignBits reads the status bits");
+inline uint64_t wrongSignBits(const uint8_t* st, const double* d, int count) {
+  uint64_t bits = 0;
+  int k = 0;
+#if defined(__SSE2__)
+  const __m128d zero = _mm_setzero_pd();
+  for (; k + 16 <= count; k += 16) {
+    const __m128i sv = _mm_loadu_si128(reinterpret_cast<const __m128i*>(st + k));
+    // Bit 7 of every byte after the shift is its status bit 0 (bit 1).
+    const unsigned lowSide = unsigned(_mm_movemask_epi8(_mm_slli_epi16(sv, 7)));
+    const unsigned upSide = unsigned(_mm_movemask_epi8(_mm_slli_epi16(sv, 6)));
+    unsigned neg = 0, pos = 0;
+    for (int a = 0; a < 16; a += 2) {
+      const __m128d x = _mm_loadu_pd(d + k + a);
+      neg |= unsigned(_mm_movemask_pd(_mm_cmplt_pd(x, zero))) << a;
+      pos |= unsigned(_mm_movemask_pd(_mm_cmpgt_pd(x, zero))) << a;
+    }
+    bits |= uint64_t((lowSide & neg) | (upSide & pos)) << k;
+  }
+#endif
+  for (; k < count; ++k) {
+    const unsigned sk = st[k];
+    bits |= uint64_t(((sk & unsigned(d[k] < 0)) | ((sk >> 1) & unsigned(d[k] > 0))) & 1u) << k;
+  }
+  return bits;
+}
+
+// The candidate bits of a block: all of them when a threshold is negative.
+inline uint64_t scanBits(const uint8_t* st, const double* d, int count, bool all) {
+  if (all) return count == 64 ? ~uint64_t(0) : (uint64_t(1) << count) - 1;
+  return wrongSignBits(st, d, count);
+}
+
+inline bool outside(double x, double lo, double up, double tol) { return (x < lo - tol) | (x > up + tol); }
+
+inline bool sameBits(double a, double b) { return std::memcmp(&a, &b, sizeof(double)) == 0; }
+
+inline uint64_t nextRandom(uint64_t& x) {
+  x ^= x >> 12;
+  x ^= x << 25;
+  x ^= x >> 27;
+  return x * 0x2545F4914F6CDD1Dull;
+}
+
+}  // namespace
+
+namespace {
+// psi of Koberstein's entry perturbation (2005, section 6.3.1, step 1).
+constexpr double kPerturbPsi = 1e-5;
+}  // namespace
+
+DualSimplex::DualSimplex() : cfg_(PinConfig::defaults()) {}
+
+bool DualSimplex::load(const LpModel& model, std::string* why) {
+  loaded_ = false;
+  state_.valid = false;
+  if (model.sense == LpSense::kMaximize) {
+    if (why) *why = "maximize model";
+    return false;
+  }
+  if (!lp_.load(model, why, true)) return false;
+  n_ = lp_.numCol();
+  m_ = lp_.numRow();
+  const int nm = n_ + m_;
+  generation_ = g_generation.fetch_add(1);
+  {
+    // Entry-perturbation bounds (Koberstein 2005, eq. 6.39-6.40):
+    // xi_min = min(1e-2 eps_D, psi), xi_max = max(1e3 eps_D, 10 psi
+    // mean_j |c_j|), in the units of perturbMagEntry.
+    double sumAbs = 0;
+    for (int j = 0; j < n_; ++j) sumAbs += std::fabs(lp_.cost()[j]);
+    const double meanAbs = n_ > 0 ? sumAbs / double(n_) : 0.0;
+    perturbXiMin_ = std::min(1e-2 * tol_.dual, kPerturbPsi);
+    perturbXiMax_ = std::max(1e3 * tol_.dual, 10 * kPerturbPsi * meanAbs);
+    numFreeColumns_ = 0;
+    for (int j = 0; j < n_; ++j) numFreeColumns_ += lp_.colLower()[j] <= -kLpInf && lp_.colUpper()[j] >= kLpInf;
+    perturbFreeStructural_ =
+        numFreeColumns_ >= cfg_.perturbFreeMin && double(numFreeColumns_) >= cfg_.perturbFreeShare * double(n_);
+    perturbFreeSticky_ = false;
+    if (cfg_.perturbLog)
+      std::fprintf(stderr, "pinlp perturbation xi in [%.6g, %.6g] (mean |c| %.6g) m=%d n=%d\n", perturbXiMin_,
+                   perturbXiMax_, meanAbs, m_, n_);
+  }
+  rng_ = 0x2545F4914F6CDD1Dull;
+  primalDrifted_ = false;
+  factor_.setup(lp_, tol_, true);
+  // The auto rule picks compact epochs only for engines without the
+  // exact-DSE tau FTRAN.  A compact FTRAN costs more per call than a full
+  // one (minor solve, compact eta pass, five expansion passes); with a tau
+  // FTRAN per iteration the node, probe and face LPs pay for it every
+  // iteration, while the cleanup lane's approximate weights leave its
+  // compact epochs ahead.
+  const bool tauFtran = cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows);
+  factor_.setEtaMode(cfg_.compactEtas == 1                ? EtaMode::kCompact
+                     : cfg_.compactEtas == 2 && !tauFtran ? EtaMode::kAuto
+                                                          : EtaMode::kFull);
+  // Forrest-Tomlin epochs: per-epoch selection (ftMode, forced only by
+  // tests).
+  factor_.setFtMode(cfg_.ftMode);
+  state_.resize(n_, m_);
+  baseCost_.assign(size_t(nm), 0.0);
+  costNzDirty_ = true;
+  perturbMagValid_ = false;
+  scale_.resize(size_t(nm));
+  tolP_.resize(size_t(nm));
+  tolD_.resize(size_t(nm));
+  for (int v = 0; v < nm; ++v) {
+    scale_[size_t(v)] = lp_.positionScale(v);
+    tolP_[size_t(v)] = tol_.primal / scale_[size_t(v)];
+    tolD_[size_t(v)] = tol_.dual * scale_[size_t(v)];
+  }
+  refreshInverseScales();
+  costEdited_.assign(size_t(n_), 0);
+  costEditList_.clear();
+  pCand_.clear();
+  pInCand_.assign(size_t(nm), 0);
+  pRej_.assign(size_t(nm), 0);
+  pRejList_.clear();
+  rayExemptTol_.assign(size_t(nm), 0.0);
+  rayExemptList_.clear();
+  pWeight_.assign(size_t(nm), 1.0);
+  pwStamp_.assign(size_t(nm), 0u);
+  pwRun_ = 0;
+  pCandComplete_ = false;
+  dualFeasibleKnown_ = false;
+  costEditSolve_ = false;
+  primalPhase2Ran_ = false;
+  pbVar_.clear();
+  pbSide_.clear();
+  pbBound_.clear();
+  pbFlag_.assign(size_t(nm), 0);
+  diffDirty_.clear();
+  diffValid_ = false;
+  diffFlag_.assign(size_t(nm), 0);
+  for (int j = 0; j < n_; ++j) {
+    baseCost_[size_t(j)] = lp_.cost()[j];
+    state_.cost[size_t(j)] = lp_.cost()[j];
+    state_.lower[size_t(j)] = lp_.colLower()[j];
+    state_.upper[size_t(j)] = lp_.colUpper()[j];
+  }
+  for (int i = 0; i < m_; ++i) {
+    state_.lower[size_t(n_ + i)] = lp_.rowLower()[i];
+    state_.upper[size_t(n_ + i)] = lp_.rowUpper()[i];
+  }
+  const double fill = tol_.indexedFill;
+  rowRhs_.setup(m_, fill);
+  rho_.setup(m_, fill);
+  alphaRow_.setup(nm, fill);
+  alphaCol_.setup(m_, fill);
+  tau_.setup(m_, fill);
+  colRhs_.setup(m_, fill);
+  flipCol_.setup(m_, fill);
+  denseRow_.assign(size_t(m_), 0.0);
+  rayDense_.assign(size_t(m_), 0.0);
+  refineScratch_.assign(size_t(m_), 0.0);
+  actScratch_.assign(size_t(m_), 0.0);
+  actAbsScratch_.assign(size_t(m_), 0.0);
+  yScratch_.assign(size_t(m_), 0.0);
+  boundY_.assign(size_t(m_), 0.0);
+  boundD_.assign(size_t(n_), 0.0);
+  boundY0_.assign(size_t(m_), 0.0);
+  boundYRaw_.assign(size_t(m_), 0.0);
+  boundD0_.assign(size_t(n_), 0.0);
+  dRowScratch_.assign(size_t(n_), 0.0);
+  magRowScratch_.assign(size_t(n_), 0.0);
+  dlRowScratch_.assign(size_t(n_), 0.0L);
+  zeroCost_.assign(size_t(n_), 0.0);
+  denseA_ = double(lp_.numNz()) >= cfg_.denseRatio * double(n_ + m_);
+  exportBoundDuals_ = false;
+  lastDualBound_ = -kLpInf;
+  rowNnz_.assign(size_t(m_), 0);
+  vBaseValid_ = false;
+  vSinceFull_ = 0;
+  vDirtyVars_.clear();
+  vDirtyRows_.clear();
+  vAct_.assign(size_t(m_), 0.0);
+  vActAbs_.assign(size_t(m_), 0.0);
+  vUpd_.assign(size_t(m_), 0);
+  vX_.assign(size_t(n_), 0.0);
+  vVarFlag_.assign(size_t(nm), 0);
+  vRowFlag_.assign(size_t(m_), 0);
+  vColStamp_.assign(size_t(n_), 0);
+  vActRow_.assign(size_t(m_), 0);
+  vD_.assign(size_t(n_), 0.0);
+  vDAllow_.assign(size_t(n_), 0.0);
+  vDErr_.assign(size_t(n_), 0.0);
+  vY_.assign(size_t(m_), 0.0);
+  for (int32_t e = 0, ne = lp_.colStart()[n_]; e < ne; ++e) ++rowNnz_[size_t(lp_.rowIndex()[e])];
+  rejected_.assign(size_t(m_), 0);
+  rejectedList_.clear();
+  artSide_.assign(size_t(nm), 0);
+  needPhase1_ = false;
+  // The adaptive phase-1 statistics (shiftCleanupEwma_, shiftSamples_)
+  // survive loads: a new epoch of the same tree (cut rows added) keeps what
+  // was learned instead of paying 8 shift-path samples again.
+  solvePhase1Choice_ = -1;
+  phase1Active_ = false;
+  phase1Resume_ = false;
+  artList_.clear();
+  artCount_ = 0;
+  artM_ = 0;
+  elig_.build(lp_, nullptr);
+  hasRay_ = false;
+  hasPrimalRay_ = false;
+  lastObjective_ = kLpInf;
+  loaded_ = true;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Basis installation and from-scratch recomputation (refactor only).
+
+void DualSimplex::placeNonbasic(int v) {
+  DualState& s = state_;
+  const double l = s.lower[size_t(v)], u = s.upper[size_t(v)];
+  const bool lf = l > -kLpInf, uf = u < kLpInf;
+  uint8_t st = s.status[size_t(v)];
+  if (l == u) {
+    st = kVarFixed;
+  } else if (st == kVarUpper) {
+    st = uf ? kVarUpper : lf ? kVarLower : kVarFree;
+  } else if (st == kVarFree) {
+    st = (lf && uf) ? (std::fabs(l) <= std::fabs(u) ? kVarLower : kVarUpper)
+         : lf       ? kVarLower
+         : uf       ? kVarUpper
+                    : kVarFree;
+  } else {
+    st = lf ? kVarLower : uf ? kVarUpper : kVarFree;
+  }
+  s.status[size_t(v)] = st;
+  s.x[size_t(v)] = st == kVarLower || st == kVarFixed ? l : st == kVarUpper ? u : 0.0;
+}
+
+void DualSimplex::setStatusFromBasis(const LpBasis& basis) {
+  DualState& s = state_;
+  const int nm = n_ + m_;
+  const bool ok = basis.valid && int(basis.col_status.size()) == n_ && int(basis.row_status.size()) == m_;
+  std::vector<int32_t>& basics = refactorScratch_;
+  basics.clear();
+  for (int v = 0; v < nm; ++v) {
+    LpBasisStatus bs;
+    if (ok)
+      bs = v < n_ ? basis.col_status[size_t(v)] : basis.row_status[size_t(v - n_)];
+    else
+      bs = v < n_ ? LpBasisStatus::kLower : LpBasisStatus::kBasic;
+    s.pos[size_t(v)] = -1;
+    switch (bs) {
+      case LpBasisStatus::kBasic:
+        s.status[size_t(v)] = kVarBasic;
+        basics.push_back(v);
+        break;
+      case LpBasisStatus::kUpper:
+        s.status[size_t(v)] = kVarUpper;
+        break;
+      case LpBasisStatus::kZero:
+        s.status[size_t(v)] = kVarFree;
+        break;
+      default:
+        s.status[size_t(v)] = kVarLower;
+        break;
+    }
+  }
+  if (int(basics.size()) > m_) {
+    for (size_t a = size_t(m_); a < basics.size(); ++a) s.status[size_t(basics[a])] = kVarLower;
+    basics.resize(size_t(m_));
+  }
+  for (int i = 0; i < m_ && int(basics.size()) < m_; ++i)
+    if (s.status[size_t(n_ + i)] != kVarBasic) {
+      s.status[size_t(n_ + i)] = kVarBasic;
+      basics.push_back(n_ + i);
+    }
+  for (int r = 0; r < m_; ++r) {
+    s.head[size_t(r)] = basics[size_t(r)];
+    s.pos[size_t(basics[size_t(r)])] = r;
+  }
+  for (int v = 0; v < nm; ++v) {
+    if (s.status[size_t(v)] == kVarBasic) {
+      s.d[size_t(v)] = 0;
+      continue;
+    }
+    placeNonbasic(v);
+  }
+}
+
+bool DualSimplex::refactorAndRecompute(bool computeDuals) {
+  DualState& s = state_;
+  const RefactorReason why = factor_.hasFactor() ? factor_.refactorReason() : RefactorReason::kNone;
+  std::vector<BasisFactor::Replacement> repl;
+  invalidateVerifyBase();
+  {
+    CycleScope fs_(counters_.extraCycles[kXRefactorFactor]);
+    if (!factor_.refactor(s.head.data(), nullptr, nullptr, &repl)) return false;
+  }
+  ++counters_.refactors;
+  ++counters_.refactorReasons[int(why)];
+  epochUpdates_ = itersSinceRefactor_;
+  itersSinceRefactor_ = 0;
+  itersSinceFresh_ = 0;
+  for (const auto& rp : repl) {
+    s.pos[size_t(rp.removed)] = -1;
+    s.status[size_t(rp.removed)] = kVarFree;  // nearest-zero finite bound
+    placeNonbasic(rp.removed);
+    s.pos[size_t(rp.inserted)] = rp.position;
+    s.status[size_t(rp.inserted)] = kVarBasic;
+    s.d[size_t(rp.inserted)] = 0;
+    s.w[size_t(rp.position)] = 1.0;
+    if (rp.removed < n_) elig_.setEligible(rp.removed, varEligible(s.status[size_t(rp.removed)]));
+  }
+  {
+    CycleScope ps_(counters_.extraCycles[kXRefactorX]);
+    recomputePrimal();
+  }
+  {
+    CycleScope ds_(counters_.extraCycles[kXRefactorD]);
+    if (computeDuals) {
+      if (s.valid) {
+        PassScope p_(counters_, kPassRefactorDuals);
+        recomputeDuals();
+      } else {
+        recomputeDuals();
+      }
+    }
+  }
+  CycleScope os_(counters_.extraCycles[kXRefactorObjective]);
+  CompSum obj;
+  for (int v = 0, nm = n_ + m_; v < nm; ++v)
+    if (s.cost[size_t(v)] != 0) obj.add(s.cost[size_t(v)] * s.x[size_t(v)]);
+  s.objective = obj.value();
+  rebuildInfeasibility();
+  return true;
+}
+
+double DualSimplex::freshFromCurrentFactor() {
+  DualState& s = state_;
+  ++counters_.ffcRuns;
+  recomputePrimal();
+  recomputeDuals(true);
+  CompSum obj;
+  for (int v = 0, nm = n_ + m_; v < nm; ++v)
+    if (s.cost[size_t(v)] != 0) obj.add(s.cost[size_t(v)] * s.x[size_t(v)]);
+  s.objective = obj.value();
+  rebuildInfeasibility();
+  itersSinceFresh_ = 0;
+  const double drift = std::max(lastPrimalDrift_, lastDualDrift_);
+  counters_.ffcMaxDrift = std::max(counters_.ffcMaxDrift, drift);
+  if (drift > 1) ++counters_.ffcOver1;
+  if (drift > 1e3) factor_.flagAccuracyFailure();
+  return drift;
+}
+
+void DualSimplex::recomputePrimal() {
+  DualState& s = state_;
+  invalidateVerifyBase();
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  double* const rhs = denseRow_.data();
+  for (int j = 0; j < n_; ++j) {
+    if (s.status[size_t(j)] == kVarBasic) continue;
+    const double xj = s.x[size_t(j)];
+    if (xj == 0) continue;
+    for (int32_t e = cs[j]; e < cs[j + 1]; ++e) rhs[ri[e]] -= cv[e] * xj;
+  }
+  for (int i = 0; i < m_; ++i)
+    if (s.status[size_t(n_ + i)] != kVarBasic) rhs[i] += s.x[size_t(n_ + i)];
+  colRhs_.clear();
+  for (int i = 0; i < m_; ++i) {
+    if (rhs[i] != 0) colRhs_.set(i, rhs[i]);
+    rhs[i] = 0;
+  }
+  factor_.solveColumn(colRhs_, flipCol_, SolveClass::kOther);
+  colRhs_.clear();
+  const double* const out = flipCol_.values();
+  double drift = 0, tolDrift = 0;
+  for (int r = 0; r < m_; ++r) {
+    const int v = s.head[size_t(r)];
+    const double nv = out[r];
+    if (s.valid) {
+      drift = std::max(drift, std::fabs(nv - s.x[size_t(v)]) / (1 + std::fabs(nv)));
+      tolDrift =
+          std::max(tolDrift, std::fabs(nv - s.x[size_t(v)]) / (tolP_[size_t(v)] + cfg_.driftRelative * std::fabs(nv)));
+    }
+    s.x[size_t(v)] = nv;
+  }
+  lastPrimalDrift_ = tolDrift;
+  flipCol_.clear();
+  counters_.maxDrift = std::max(counters_.maxDrift, drift);
+  if (drift > cfg_.freshPrimalDrift) primalDrifted_ = true;
+}
+
+void DualSimplex::recomputeDuals(bool measureDrift) {
+  DualState& s = state_;
+  invalidateVerifyBase();
+  rowRhs_.clear();
+  for (int r = 0; r < m_; ++r) {
+    const double c = s.cost[size_t(s.head[size_t(r)])];
+    if (c != 0) rowRhs_.set(r, c);
+  }
+  factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
+  const double* y = rho_.values();
+  if (dualRefineSteps_ > 0) {
+    // Iterative refinement of y^T B = c_B (ill-conditioned bases: the
+    // forward error of y ~ 1e6-1e7 leaves d_j noise of many tolD).
+    yRefine_.assign(rho_.values(), rho_.values() + m_);
+    rho_.clear();
+    std::vector<double>& tgt = refineTarget_;
+    tgt.resize(size_t(m_));
+    for (int r = 0; r < m_; ++r) tgt[size_t(r)] = s.cost[size_t(s.head[size_t(r)])];
+    refineRowSolution(yRefine_.data(), tgt.data(), dualRefineSteps_);
+    y = yRefine_.data();
+  }
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  const bool measure = measureDrift && s.valid;
+  // Net drift: the part of |d - d_fresh| beyond the fresh
+  // value's own rounding bound, as the Optimal verification allows it.
+  const bool net = measure;
+  // Sparse y -> row-wise sums over its rows (all structurals).
+  double* const dRow = dRowScratch_.data();
+  double* const magRow = magRowScratch_.data();
+  const bool rowwise =
+      rowwiseReducedCosts(lp_, y, &rho_, s.cost.data(), rowwiseFraction(), dRow, net ? magRow : nullptr);
+  if (rowwise) ++counters_.rowwiseDualPasses;
+  constexpr double kU = 1.1102230246251565e-16;
+  double drift = 0, netDrift = 0;
+  int driftVar = -1;
+  double driftOld = 0, driftNew = 0, driftAllow = 0;
+  s.wrongSign.clear();
+  for (int j = 0; j < n_; ++j) {
+    if (s.status[size_t(j)] == kVarBasic) {
+      s.d[size_t(j)] = 0;
+      continue;
+    }
+    // Fixed nonbasics are priced too: endPhase1 places the columns that sat
+    // on an auxiliary [0, 0] box (status fixed) by these d_j (skipping them
+    // costs iterations).
+    double dj = s.cost[size_t(j)];
+    if (rowwise) {
+      dj = dRow[j];
+      if (net && s.status[size_t(j)] != kVarFixed) {
+        const double allow = double(cs[j + 1] - cs[j] + 64) * kU * magRow[j];
+        const double nd = std::max(0.0, std::fabs(dj - s.d[size_t(j)]) - allow) /
+                          (tolD_[size_t(j)] + cfg_.driftRelative * std::fabs(dj));
+        netDrift = std::max(netDrift, nd);
+        const double rd = std::fabs(dj - s.d[size_t(j)]) / tolD_[size_t(j)];
+        if (rd > drift) {
+          driftVar = j;
+          driftOld = s.d[size_t(j)];
+          driftNew = dj;
+          driftAllow = allow;
+        }
+      }
+    } else if (!net) {
+      for (int32_t e = cs[j]; e < cs[j + 1]; ++e) dj -= y[ri[e]] * cv[e];
+    } else {
+      // Same sum in the same order (identical dj), plus the magnitudes.
+      double mag = std::fabs(dj);
+      for (int32_t e = cs[j]; e < cs[j + 1]; ++e) {
+        const double t = y[ri[e]] * cv[e];
+        dj -= t;
+        mag += std::fabs(t);
+      }
+      if (s.status[size_t(j)] != kVarFixed) {
+        const double allow = double(cs[j + 1] - cs[j] + 64) * kU * mag;
+        const double nd = std::max(0.0, std::fabs(dj - s.d[size_t(j)]) - allow) /
+                          (tolD_[size_t(j)] + cfg_.driftRelative * std::fabs(dj));
+        netDrift = std::max(netDrift, nd);
+        const double rd = std::fabs(dj - s.d[size_t(j)]) / tolD_[size_t(j)];
+        if (rd > drift) {
+          driftVar = j;
+          driftOld = s.d[size_t(j)];
+          driftNew = dj;
+          driftAllow = allow;
+        }
+      }
+    }
+    if (measure && s.status[size_t(j)] != kVarFixed) {
+      const double rd = std::fabs(dj - s.d[size_t(j)]) / tolD_[size_t(j)];
+      if (rd > drift) {
+        drift = rd;
+        if (!net) driftVar = j;
+      }
+    }
+    s.d[size_t(j)] = dj;
+    if ((s.status[size_t(j)] == kVarLower && dj < 0) || (s.status[size_t(j)] == kVarUpper && dj > 0))
+      s.wrongSign.push_back(j);
+  }
+  for (int i = 0; i < m_; ++i) {
+    const int v = n_ + i;
+    const double dv = s.status[size_t(v)] == kVarBasic ? 0.0 : y[i] + s.cost[size_t(v)];
+    if (measure) {
+      const double rd = std::fabs(dv - s.d[size_t(v)]) / tolD_[size_t(v)];
+      if (net)
+        netDrift = std::max(netDrift,
+                            std::fabs(dv - s.d[size_t(v)]) / (tolD_[size_t(v)] + cfg_.driftRelative * std::fabs(dv)));
+      if (rd > drift) {
+        drift = rd;
+        driftVar = v;
+        driftOld = s.d[size_t(v)];
+        driftNew = dv;
+        driftAllow = 0;
+      }
+    }
+    s.d[size_t(v)] = dv;
+    if ((s.status[size_t(v)] == kVarLower && dv < 0) || (s.status[size_t(v)] == kVarUpper && dv > 0))
+      s.wrongSign.push_back(v);
+  }
+  rho_.clear();
+  // Drift in units of the dual tolerance (6.5).
+  counters_.maxDualDrift = std::max(counters_.maxDualDrift, drift);
+  if (measure) {
+    auto bin = [](double x) { return x < 0.01 ? 0 : x < 0.1 ? 1 : x < 1 ? 2 : x < 10 ? 3 : 4; };
+    ++counters_.driftMeasures;
+    ++counters_.driftHist[bin(drift)];
+    if (net) {
+      ++counters_.driftNetHist[bin(netDrift)];
+      counters_.maxNetDrift = std::max(counters_.maxNetDrift, netDrift);
+    }
+    if (driftVar >= 0) {
+      const int cls = driftVar >= n_ ? 2 : s.cost[size_t(driftVar)] != baseCost_[size_t(driftVar)] ? 1 : 0;
+      counters_.driftByClass[cls] = std::max(counters_.driftByClass[cls], drift);
+    }
+    if (cfg_.driftLog)
+      std::fprintf(stderr,
+                   "pin-drift solve=%lld it=%lld maxUpd=%d raw=%.3g net=%.3g var=%d st=%d shifted=%d "
+                   "old=%.6g new=%.6g allow=%.3g tolD=%.3g\n",
+                   (long long)counters_.solves, (long long)epochUpdates_, tol_.maxUpdates, drift, netDrift, driftVar,
+                   driftVar >= 0 ? int(s.status[size_t(driftVar)]) : -1,
+                   driftVar >= 0 && s.cost[size_t(driftVar)] != baseCost_[size_t(driftVar)] ? 1 : 0, driftOld, driftNew,
+                   driftAllow, driftVar >= 0 ? tolD_[size_t(driftVar)] : 0.0);
+  }
+  // Drift is measured and logged, never a refactor trigger.
+  lastDualDrift_ = measure ? netDrift : 0.0;
+}
+
+void DualSimplex::computeExactWeights() {
+  DualState& s = state_;
+  const uint64_t t0 = cycles();
+  ++counters_.weightSeeds;
+  // Method: forced, or adaptive: 4 trial seeds of each, then the cheaper
+  // by mean cycles, re-trying the other for 4 seeds every 256.
+  // Method (deterministic): blocked BTRANs when the iterations' unit
+  // BTRANs run both triangle passes as dense loops (rows of B^{-1} are
+  // dense); unit hyper-sparse BTRANs otherwise.
+  int method = cfg_.seedMode == 1 ? 0 : cfg_.seedMode == 2 ? 1 : -1;
+  if (method < 0)
+    method = !factor_.pathState(SolveClass::kRow, 2).hyper && !factor_.pathState(SolveClass::kRow, 3).hyper ? 0 : 1;
+  if (method == 0 && factor_.rowNormsSquared(s.w.data())) {
+    for (int r = 0; r < m_; ++r) s.w[size_t(r)] = std::max(s.w[size_t(r)], tol_.weightMin);
+    counters_.cycles[kCycWeightSeed] += cycles() - t0;
+    return;
+  }
+  method = 1;
+  for (int r = 0; r < m_; ++r) {
+    rowRhs_.clear();
+    rowRhs_.set(r, 1.0);
+    factor_.solveRow(rowRhs_, rho_, SolveClass::kRow);
+    const double* const v = rho_.values();
+    const int32_t* const idx = rho_.index();
+    double w = 0;
+    for (int a = 0, c = rho_.count(); a < c; ++a) w += v[idx[a]] * v[idx[a]];
+    s.w[size_t(r)] = std::max(w, tol_.weightMin);
+    rho_.clear();
+  }
+  counters_.cycles[kCycWeightSeed] += cycles() - t0;
+}
+
+bool DualSimplex::weightAccuracy(bool infeasibleOnly, WeightAccuracy& out) {
+  out = WeightAccuracy();
+  if (!loaded_ || !state_.valid || !factor_.hasFactor()) return false;
+  const DualState& s = state_;
+  out.minRatio = kLpInf;
+  double sumLog = 0;
+  for (int r = 0; r < m_; ++r) {
+    if (infeasibleOnly && !(s.inList[size_t(r)] && s.infeasVal[size_t(r)] > 0)) continue;
+    rowRhs_.clear();
+    rowRhs_.set(r, 1.0);
+    factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
+    const double* const v = rho_.values();
+    const int32_t* const idx = rho_.index();
+    double w = 0;
+    for (int a = 0, c = rho_.count(); a < c; ++a) w += v[idx[a]] * v[idx[a]];
+    rho_.clear();
+    w = std::max(w, tol_.weightMin);
+    const double ratio = s.w[size_t(r)] / w;
+    out.maxRatio = std::max(out.maxRatio, ratio);
+    out.minRatio = std::min(out.minRatio, ratio);
+    sumLog += std::fabs(std::log10(ratio));
+    out.off2x += ratio > 2 || ratio < 0.5;
+    ++out.rows;
+  }
+  rowRhs_.clear();
+  if (out.rows)
+    out.meanAbsLog10 = sumLog / out.rows;
+  else
+    out.minRatio = 0;
+  return true;
+}
+
+void DualSimplex::rebuildInfeasibility() {
+  flushPositionX();
+  DualState& s = state_;
+  s.infeasList.clear();
+  for (int r = 0; r < m_; ++r) {
+    s.inList[size_t(r)] = 0;
+    s.markPosition(r, tolP_[size_t(s.head[size_t(r)])]);
+  }
+}
+
+double DualSimplex::freshReducedCost(const DualState& s, int v) const {
+  if (v >= n_) return s.d[size_t(v)];
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  double dj = s.cost[size_t(v)];
+  // y_i = d_{n+i} - cost_{n+i} (logical costs are 0 unless shifted).
+  for (int32_t e = cs[v]; e < cs[v + 1]; ++e) {
+    const size_t li = size_t(n_ + ri[e]);
+    dj -= (s.d[li] - s.cost[li]) * cv[e];
+  }
+  return dj;
+}
+
+void DualSimplex::addColumnTo(int v, double scale, IndexedVector& g) const {
+  if (v >= n_) {
+    g.add(v - n_, -scale);
+    return;
+  }
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  for (int32_t e = cs[v]; e < cs[v + 1]; ++e) g.add(ri[e], cv[e] * scale);
+}
+
+void DualSimplex::addShift(int v, double amount, int64_t* source) {
+  if (source) ++*source;
+  if (amount == 0) return;
+  DualState& s = state_;
+  if (s.cost[size_t(v)] == baseCost_[size_t(v)]) s.shifted.push_back(v);
+  // Verification base: the incremental pass runs only without shifts, so
+  // a cost shift of a structural is invisible to it once removed (its d_j
+  // is checked from y, whose moves mark the rows); a logical's d is y_i.
+  if (v >= n_) touchDualRow(v - n_);
+  // a shift is undone exactly (removal writes the base cost), so it
+  // changes a checkpoint list only if the cost's bits differ from the
+  // base's before it (shifted costs are compared at the checkpoint).
+  if (!sameBits(s.cost[size_t(v)], baseCost_[size_t(v)])) noteBoundCost(v);
+  s.cost[size_t(v)] += amount;
+  s.d[size_t(v)] += amount;
+  s.objective += amount * s.x[size_t(v)];
+  shiftObjective_ += amount * s.x[size_t(v)];
+  ++counters_.costShifts;
+}
+
+double DualSimplex::drawUniform(int /*v*/, uint64_t /*purpose*/) {
+  return double(nextRandom(rng_) >> 11) * (1.0 / 9007199254740992.0);
+}
+
+double DualSimplex::shiftTarget(int v, uint8_t st) {
+  // Reference-solver cost shifting: the shifted reduced cost lands at
+  // (1 + u) tolD on the feasible side instead of exactly 0, so repairs do
+  // not manufacture exact dual-degenerate ties.
+  if (st == kVarFree) return 0.0;
+  const double u = drawUniform(v, 1);
+  const double t = (1 + u) * cfg_.shiftMarginScale * tolD_[size_t(v)];
+  return st == kVarLower ? t : -t;
+}
+
+void DualSimplex::repairUnboxed(int v, double dj, int64_t* shiftSource, IndexedVector& g) {
+  // dualPhase1 0 (shifts only) is a test setter; the engine runs 3.
+  if (cfg_.dualPhase1 == 0 || phase1Active_ || std::fabs(dj) <= cfg_.phase1ShiftLimit * tolD_[size_t(v)]) {
+    addShift(v, -dj, shiftSource);
+    return;
+  }
+  int mode = cfg_.dualPhase1;
+  if (mode == 3 && cfg_.phase1LargeRows > 0 && m_ >= cfg_.phase1LargeRows) mode = 2;
+  if (mode == 3) {
+    if (solvePhase1Choice_ < 0) {
+      bool p1 = shiftSamples_ >= 8 && shiftCleanupEwma_ > cfg_.phase1SwitchIters;
+      if (p1 && (++phase1Choices_ & 15) == 0) p1 = false;  // keep measuring
+      solvePhase1Choice_ = p1 ? 1 : 0;
+    }
+    if (solvePhase1Choice_ == 0) {
+      addShift(v, -dj, shiftSource);
+      return;
+    }
+    mode = cfg_.phase1ArtificialBox ? 1 : 2;
+  }
+  if (mode == 2) {
+    // Left dual infeasible; the next pass of the dual loop runs phase 1.
+    needPhase1_ = true;
+    ++counters_.phase1Triggers;
+    return;
+  }
+  placeArtificial(v, dj < 0, g);
+}
+
+void DualSimplex::shiftUnboxedWrongSigns() {
+  DualState& s = state_;
+  for (int v = 0, nm = n_ + m_; v < nm; ++v) {
+    const uint8_t st = s.status[size_t(v)];
+    if (!varEligible(st)) continue;
+    const double dj = s.d[size_t(v)], tol = tolD_[size_t(v)];
+    if ((st == kVarLower && dj < -tol) || (st == kVarUpper && dj > tol) || (st == kVarFree && std::fabs(dj) > tol)) {
+      addShift(v, -dj, &counters_.phase1Leftovers);
+    }
+  }
+  needPhase1_ = false;
+}
+
+void DualSimplex::startPhase1() {
+  DualState& s = state_;
+  const int nm = n_ + m_;
+  ++counters_.phase1Runs;
+  needPhase1_ = false;
+  phase1Active_ = true;
+  const bool boxFree =
+      cfg_.phase1FreeBox == 1 || (cfg_.phase1FreeBox == 2 && cfg_.phase1LargeRows > 0 && m_ >= cfg_.phase1LargeRows);
+  if (boxFree) ++counters_.phase1FreeBoxRuns;
+  dropDiffLists();
+  p1Lower_.assign(s.lower.data(), s.lower.data() + nm);
+  p1Upper_.assign(s.upper.data(), s.upper.data() + nm);
+  for (int v = 0; v < nm; ++v) {
+    const double l = s.lower[size_t(v)], u = s.upper[size_t(v)];
+    const bool lf = l > -kLpInf, uf = u < kLpInf;
+    const uint8_t st = s.status[size_t(v)];
+    const double dj = s.d[size_t(v)], tol = tolD_[size_t(v)];
+    double al, au;
+    if (lf && uf) {
+      al = au = 0;
+    } else if (lf) {
+      al = 0, au = 1;
+    } else if (uf) {
+      al = -1, au = 0;
+    } else if (st == kVarFree && std::fabs(dj) <= tol && !boxFree) {
+      continue;  // dual feasible free nonbasic: stays free
+    } else {
+      al = -cfg_.phase1FreeBound, au = cfg_.phase1FreeBound;
+    }
+    s.lower[size_t(v)] = al;
+    s.upper[size_t(v)] = au;
+    if (st == kVarBasic) continue;
+    // Nonbasic: the aux side its d demands (boxed: fixed at 0; the eligible
+    // partition is left as is and restored at the end).
+    uint8_t ns;
+    if (al == au)
+      ns = kVarFixed;
+    else if (dj < 0)
+      ns = kVarUpper;
+    else if (dj > 0)
+      ns = kVarLower;
+    else
+      ns = lf ? kVarLower : uf ? kVarUpper : kVarLower;
+    s.status[size_t(v)] = ns;
+    s.x[size_t(v)] = ns == kVarUpper ? au : al;
+  }
+  const bool valid = s.valid;
+  s.valid = false;  // no drift measure between the two problems
+  recomputePrimal();
+  s.valid = valid;
+  CompSum obj;
+  for (int v = 0; v < nm; ++v)
+    if (s.cost[size_t(v)] != 0) obj.add(s.cost[size_t(v)] * s.x[size_t(v)]);
+  s.objective = obj.value();
+  rebuildInfeasibility();
+}
+
+void DualSimplex::endPhase1(bool move) {
+  DualState& s = state_;
+  const int nm = n_ + m_;
+  phase1Active_ = false;
+  dropDiffLists();
+  for (int v = 0; v < nm; ++v) {
+    s.lower[size_t(v)] = p1Lower_[size_t(v)];
+    s.upper[size_t(v)] = p1Upper_[size_t(v)];
+  }
+  if (!move) {
+    for (int v = 0; v < nm; ++v)
+      if (s.status[size_t(v)] != kVarBasic) {
+        if (s.status[size_t(v)] == kVarFixed && s.lower[size_t(v)] != s.upper[size_t(v)])
+          s.status[size_t(v)] = kVarLower;
+        placeNonbasic(v);
+      }
+    rebuildEligible();
+    return;
+  }
+  // Fresh duals (columns that left the basis onto an aux [0, 0] box were
+  // not priced since) and the true-bound placement by d sign.
+  recomputeDuals(false);
+  for (int v = 0; v < nm; ++v) {
+    const uint8_t st = s.status[size_t(v)];
+    if (st == kVarBasic) continue;
+    const double l = s.lower[size_t(v)], u = s.upper[size_t(v)];
+    const bool lf = l > -kLpInf, uf = u < kLpInf;
+    const double dj = s.d[size_t(v)];
+    uint8_t ns;
+    if (l == u)
+      ns = kVarFixed;
+    else if (lf && uf)
+      ns = dj < 0 ? kVarUpper : dj > 0 ? kVarLower : (st == kVarUpper ? kVarUpper : kVarLower);
+    else if (lf)
+      ns = kVarLower;
+    else if (uf)
+      ns = kVarUpper;
+    else
+      ns = kVarFree;
+    s.status[size_t(v)] = ns;
+    s.x[size_t(v)] = ns == kVarLower || ns == kVarFixed ? l : ns == kVarUpper ? u : 0.0;
+    if (v < n_) {
+      const bool on = varEligible(ns);
+      if (elig_.isEligible(v) != on) elig_.setEligible(v, on);
+    }
+  }
+  const bool valid = s.valid;
+  s.valid = false;
+  recomputePrimal();
+  s.valid = valid;
+  CompSum obj;
+  for (int v = 0; v < nm; ++v)
+    if (s.cost[size_t(v)] != 0) obj.add(s.cost[size_t(v)] * s.x[size_t(v)]);
+  s.objective = obj.value();
+  rebuildInfeasibility();
+  // What phase 1 could not fix (the LP is dual infeasible or numerics):
+  // cost shifts.
+  shiftUnboxedWrongSigns();
+  s.wrongSign.clear();
+}
+
+void DualSimplex::placeArtificial(int v, bool wantUpper, IndexedVector& g) {
+  DualState& s = state_;
+  if (artM_ == 0) {
+    // M from the data of the running solve: phase1Box times the largest
+    // finite value of the current point (scaled units), at least 1.
+    double mag = 1;
+    for (int u = 0, nm = n_ + m_; u < nm; ++u) {
+      const double xu = std::fabs(s.x[size_t(u)]);
+      if (xu > mag && xu < kLpInf) mag = xu;
+    }
+    artM_ = cfg_.phase1Box * mag;
+  }
+  const double xOld = s.x[size_t(v)];
+  double xn;
+  noteBoundCost(v);
+  if (wantUpper) {
+    const double base = s.lower[size_t(v)] > -kLpInf ? s.lower[size_t(v)] : 0.0;
+    xn = s.upper[size_t(v)] = base + artM_;
+    s.status[size_t(v)] = kVarUpper;
+    artSide_[size_t(v)] = 1;
+  } else {
+    const double base = s.upper[size_t(v)] < kLpInf ? s.upper[size_t(v)] : 0.0;
+    xn = s.lower[size_t(v)] = base - artM_;
+    s.status[size_t(v)] = kVarLower;
+    artSide_[size_t(v)] = 2;
+  }
+  if (artCount_ == 0) ++counters_.artificialSolves;
+  artList_.push_back(v);
+  ++artCount_;
+  ++counters_.artificialBounds;
+  s.x[size_t(v)] = xn;
+  const double dx = xn - xOld;
+  s.objective += s.cost[size_t(v)] * dx;
+  addColumnTo(v, dx, g);
+  touchVar(v);
+}
+
+void DualSimplex::releaseArtificial(int v) {
+  DualState& s = state_;
+  const uint8_t side = artSide_[size_t(v)];
+  if (side == 0) return;
+  noteBoundCost(v);
+  if (side == 1)
+    s.upper[size_t(v)] = kLpInf;
+  else
+    s.lower[size_t(v)] = -kLpInf;
+  artSide_[size_t(v)] = 0;
+  --artCount_;
+  ++counters_.artificialReleases;
+  touchVar(v);
+}
+
+void DualSimplex::releaseAllArtificial(bool move) {
+  DualState& s = state_;
+  if (move) colRhs_.clear();
+  bool moved = false;
+  for (int32_t v : artList_) {
+    const uint8_t side = artSide_[size_t(v)];
+    if (side == 0) continue;
+    const uint8_t st = s.status[size_t(v)];
+    const bool atArtificial = (side == 1 && st == kVarUpper) || (side == 2 && st == kVarLower);
+    releaseArtificial(v);
+    if (!atArtificial) continue;
+    ++counters_.artificialAtBound;
+    // To the true side: the finite opposite bound, else free at 0.
+    uint8_t ns;
+    double xn;
+    if (side == 1) {
+      ns = s.lower[size_t(v)] > -kLpInf ? kVarLower : kVarFree;
+      xn = ns == kVarLower ? s.lower[size_t(v)] : 0.0;
+    } else {
+      ns = s.upper[size_t(v)] < kLpInf ? kVarUpper : kVarFree;
+      xn = ns == kVarUpper ? s.upper[size_t(v)] : 0.0;
+    }
+    s.status[size_t(v)] = ns;
+    if (!move) {
+      s.x[size_t(v)] = xn;
+      continue;
+    }
+    const double dx = xn - s.x[size_t(v)];
+    s.x[size_t(v)] = xn;
+    if (dx != 0) {
+      s.objective += s.cost[size_t(v)] * dx;
+      addColumnTo(v, dx, colRhs_);
+      moved = true;
+    }
+    const double dj = s.d[size_t(v)], tol = tolD_[size_t(v)];
+    if ((ns == kVarLower && dj < -tol) || (ns == kVarUpper && dj > tol) || (ns == kVarFree && std::fabs(dj) > tol))
+      addShift(v, -dj, &counters_.artificialShifts);
+  }
+  artList_.clear();
+  artCount_ = 0;
+  if (move && moved)
+    applyColumnDelta(colRhs_);
+  else if (move)
+    colRhs_.clear();
+}
+
+bool DualSimplex::removeShifts() {
+  CycleScope scope_(counters_.extraCycles[kXRemoveShifts]);
+  DualState& s = state_;
+  ++counters_.shiftRemovals;
+  shiftedScratch_.clear();
+  shiftAmountScratch_.clear();
+  for (int32_t v : s.shifted) {
+    const double amount = s.cost[size_t(v)] - baseCost_[size_t(v)];
+    s.objective -= amount * s.x[size_t(v)];
+    shiftObjective_ -= amount * s.x[size_t(v)];
+    s.cost[size_t(v)] = baseCost_[size_t(v)];
+    shiftedScratch_.push_back(v);
+    shiftAmountScratch_.push_back(amount);
+    if (v >= n_) touchDualRow(v - n_);  // see addShift
+  }
+  s.shifted.clear();
+  // d_j = c_j - y^T a_j: a nonbasic cost change moves only its own d_j;
+  // basic ones change c_B, hence y by dy (dy^T B = dc_B) and every d_j by
+  // -dy^T a_j (one BTRAN + PRICE, as a dual update).  Exact in exact
+  // arithmetic; the Optimal verification checks the result fresh.
+  rowRhs_.clear();
+  for (size_t a = 0; a < shiftedScratch_.size(); ++a) {
+    const int32_t v = shiftedScratch_[a];
+    const double amount = shiftAmountScratch_[a];
+    if (s.status[size_t(v)] == kVarBasic)
+      rowRhs_.add(s.pos[size_t(v)], -amount);
+    else
+      s.d[size_t(v)] -= amount;
+  }
+  if (rowRhs_.count() > 0 || !rowRhs_.indexed()) {
+    PassScope p_(counters_, kPassShiftRemovalPrice);
+    factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
+    if (!priceRows(rho_)) price(rho_);
+    if (vBaseValid_) {
+      const int32_t* const ri = rho_.index();
+      for (int a = 0, c = rho_.count(); a < c; ++a) touchDualRow(ri[a]);
+    }
+    const double* const av = alphaRow_.values();
+    const int32_t* const ai = alphaRow_.index();
+    for (int a = 0, c = alphaRow_.count(); a < c; ++a) s.d[size_t(ai[a])] -= av[ai[a]];
+    alphaRow_.clear();
+    rho_.clear();
+  }
+  rowRhs_.clear();
+  bool infeasible = false;
+  s.wrongSign.clear();
+  // Both outcomes need a wrong sign against 0 (wrongSignBits).
+  const bool all = !(unboxedTol() >= 0) || !(tol_.dual >= 0);
+  const uint8_t* const stv = s.status.data();
+  const double* const dv = s.d.data();
+  for (int v0 = 0, nm = n_ + m_; v0 < nm; v0 += 64) {
+    uint64_t b = scanBits(stv + v0, dv + v0, std::min(64, nm - v0), all);
+    while (b) {
+      const int v = v0 + lowestBit(b);
+      b &= b - 1;
+      const uint8_t st = stv[v];
+      // A wrong sign within tolD on a column without a finite opposite bound
+      // can be worth any objective along its ray (fuzz: 5e-5 relative above
+      // the optimum after a tie-perturbation removal): beyond
+      // unboxedCleanupTol * tolD it goes to the primal cleanup.  Boxed ones
+      // within tolD go to the flip cleanup (wrongSign).
+      const bool boxed = s.upper[size_t(v)] - s.lower[size_t(v)] < kLpInf;
+      const double dj = dv[v], tol = tolD_[size_t(v)] * (boxed ? 1.0 : unboxedTol());
+      if ((st == kVarLower && dj < -tol) || (st == kVarUpper && dj > tol) || (st == kVarFree && std::fabs(dj) > tol)) {
+        if (!rayExempt(v, dj)) infeasible = true;
+      } else if ((st == kVarLower && dj < 0) || (st == kVarUpper && dj > 0))
+        s.wrongSign.push_back(v);
+    }
+  }
+  return infeasible;
+}
+
+bool DualSimplex::unboxedWrongSign() const {
+  // Nonbasic variables without a finite opposite bound whose reduced cost
+  // is wrong-signed beyond unboxedCleanupTol * tolD (within tolD, so
+  // accepted as dual feasible): each is worth objective along its ray, so
+  // a tiny wrong-signed y on an infinite side can leave an Optimal above
+  // the optimum.
+  // Only wrong-signed nonbasics are tested (wrongSignBits).
+  const DualState& s = state_;
+  const uint8_t* const st = s.status.data();
+  const double* const d = s.d.data();
+  const double* const lo = s.lower.data();
+  const double* const up = s.upper.data();
+  const double* const tolD = tolD_.data();
+  const double f = unboxedTol();
+  const bool all = !(f >= 0) || !(tol_.dual >= 0);
+  for (int v0 = 0, nm = n_ + m_; v0 < nm; v0 += 64) {
+    uint64_t b = scanBits(st + v0, d + v0, std::min(64, nm - v0), all);
+    while (b) {
+      const int v = v0 + lowestBit(b);
+      b &= b - 1;
+      const double tol = tolD[v] * f;
+      const unsigned sides = unsigned(d[v] < -tol) | (unsigned(d[v] > tol) << 1);
+      if ((kWrongSideMask[st[v] & 7] & sides) && !(up[v] - lo[v] < kLpInf) &&
+          (rayExemptList_.empty() || !rayExempt(v, d[v])))
+        return true;
+    }
+  }
+  return false;
+}
+
+bool DualSimplex::dualFeasible() const {
+  // Only wrong-signed nonbasics are tested (wrongSignBits); same
+  // predicate per variable as before.
+  const DualState& s = state_;
+  const uint8_t* const st = s.status.data();
+  const double* const d = s.d.data();
+  const double* const tolD = tolD_.data();
+  const bool all = !(tol_.dual >= 0);
+  for (int v0 = 0, nm = n_ + m_; v0 < nm; v0 += 64) {
+    uint64_t b = scanBits(st + v0, d + v0, std::min(64, nm - v0), all);
+    while (b) {
+      const int v = v0 + lowestBit(b);
+      b &= b - 1;
+      const double tol = tolD[v];
+      const unsigned sides = unsigned(d[v] < -tol) | (unsigned(d[v] > tol) << 1);
+      if ((kWrongSideMask[st[v] & 7] & sides) && (rayExemptList_.empty() || !rayExempt(v, d[v]))) return false;
+    }
+  }
+  return true;
+}
+
+namespace {
+std::atomic<bool> g_verifyCrossCheck{false};
+std::atomic<int64_t> g_crossChecks{0}, g_crossUnsound{0}, g_crossConservative{0};
+}  // namespace
+
+void setVerifyCrossCheck(bool on) { g_verifyCrossCheck.store(on, std::memory_order_relaxed); }
+
+VerifyCrossCheckTotals verifyCrossCheckTotals() {
+  VerifyCrossCheckTotals t;
+  t.checks = g_crossChecks.load();
+  t.unsound = g_crossUnsound.load();
+  t.conservative = g_crossConservative.load();
+  return t;
+}
+
+void DualSimplex::crossCheckVerify(bool incrementalOk) {
+  // Everything verifyFullPass writes besides scratch.
+  const DualState state = state_;
+  const Counters counters = counters_;
+  const bool baseValid = vBaseValid_;
+  const int sinceFull = vSinceFull_;
+  const std::vector<double> act = vAct_, actAbs = vActAbs_, x = vX_;
+  const std::vector<int32_t> upd = vUpd_;
+  const double obj = vObj_, objC = vObjC_, objErr = verifyObjErr_;
+  const std::vector<uint8_t> varFlag = vVarFlag_, rowFlag = vRowFlag_;
+  const std::vector<int32_t> dirtyVars = vDirtyVars_, dirtyRows = vDirtyRows_;
+  const std::vector<double> d = vD_, dAllow = vDAllow_, dErr = vDErr_, y = vY_;
+  const bool fullOk = verifyFullPass();
+  state_ = state;
+  counters_ = counters;
+  vBaseValid_ = baseValid;
+  vSinceFull_ = sinceFull;
+  vAct_ = act;
+  vActAbs_ = actAbs;
+  vX_ = x;
+  vUpd_ = upd;
+  vObj_ = obj;
+  vObjC_ = objC;
+  verifyObjErr_ = objErr;
+  vVarFlag_ = varFlag;
+  vRowFlag_ = rowFlag;
+  vDirtyVars_ = dirtyVars;
+  vDirtyRows_ = dirtyRows;
+  vD_ = d;
+  vDAllow_ = dAllow;
+  vDErr_ = dErr;
+  vY_ = y;
+  ++g_crossChecks;
+  if (incrementalOk && !fullOk) ++g_crossUnsound;
+  if (!incrementalOk && fullOk) ++g_crossConservative;
+}
+
+bool DualSimplex::verifyOptimal() {
+  const bool polished = polishCheckClean_;
+  polishCheckClean_ = false;
+  FullVerifyReason reason = kVerifyNoBase;
+  if (cfg_.incrementalVerify && vBaseValid_) {
+    if (vSinceFull_ >= kVerifyFullPeriod) {
+      reason = kVerifyPeriod;
+    } else {
+      const int r = verifyIncremental();
+      if (r >= 0 && g_verifyCrossCheck.load(std::memory_order_relaxed)) crossCheckVerify(r == 1);
+      if (r >= 0) {
+        polishClean_ = r == 1 && polished && vBaseValid_;
+        return r == 1;
+      }
+      reason = state_.shifted.empty() ? kVerifyDirty : kVerifyShifts;
+    }
+  }
+  ++counters_.fullVerifyReasons[reason];
+  const bool ok = verifyFullPass();
+  polishClean_ = ok && polished && vBaseValid_;
+  return ok;
+}
+
+int DualSimplex::verifyIncremental() {
+  // Same checks and tolerances as verifyFullPass, restricted to what can
+  // have changed since the last successful verification, whose values all
+  // passed.  The pass keeps the structural values x_j^v and the row
+  // activities (A x^v)_i with the sums of their terms' magnitudes:
+  //  - a structural whose value moved updates the activities of its rows
+  //    by a_ij (x_j - x_j^v); those rows and the structural's own bounds are
+  //    rechecked (each update charges 4 u |a_ij| (|x_j| + |x_j^v|) on top
+  //    of the full pass's rounding allowance);
+  //  - a row whose dual moved invalidates d_j of every column meeting it:
+  //    those d_j are recomputed from y exactly as the full pass does
+  //    (column order from c_j; they are the exported duals) and rechecked,
+  //    as is the row's own sign;
+  //  - a variable whose bounds, status or cost changed is rechecked.
+  // Every other quantity of the full pass is bitwise what it verified.
+  // Returns -1 (caller runs the full pass) when shifts are outstanding or
+  // the work exceeds kVerifyFullFraction of the full pass's.
+  DualState& s = state_;
+  if (!s.shifted.empty()) return -1;
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  const int32_t* const rs = lp_.rowStart();
+  const int32_t* const rci = lp_.colIndex();
+  const uint64_t t0 = cycles();
+  int64_t fullWork = 2 * int64_t(cs[n_]) + n_ + m_;
+  if (rowwiseFraction() > 0) {
+    // On dense A the full pass reads A row-wise for the rows with
+    // y_i != 0 (when sparse) and column-wise only for x_j != 0; the
+    // incremental pass must beat that estimate, not two sweeps of A.
+    const int32_t* const rst = lp_.rowStart();
+    int64_t dualWork = 0, primalWork = 0;
+    for (int i = 0; i < m_; ++i)
+      if (s.d[size_t(n_ + i)] != s.cost[size_t(n_ + i)]) dualWork += rst[i + 1] - rst[i];
+    if (dualWork > int64_t(rowwiseFraction() * double(cs[n_]))) dualWork = cs[n_];
+    for (int j = 0; j < n_; ++j)
+      if (s.x[size_t(j)] != 0) primalWork += cs[j + 1] - cs[j];
+    fullWork = std::min(fullWork, dualWork + primalWork + n_ + m_);
+  }
+  const int64_t limit = int64_t(kVerifyFullFraction * double(fullWork));
+  vRows_.clear();
+  vCols_.clear();
+  auto addRow = [&](int i) {
+    if (!vActRow_[size_t(i)]) {
+      vActRow_[size_t(i)] = 1;
+      vRows_.push_back(i);
+    }
+  };
+  int64_t work = 0;
+  auto addCol = [&](int j) {
+    if (!vColStamp_[size_t(j)]) {
+      vColStamp_[size_t(j)] = 1;
+      vCols_.push_back(j);
+      work += 1 + cs[j + 1] - cs[j];
+    }
+  };
+  // Collect the columns to recheck first (their recomputation dominates);
+  // give up early when the full pass is cheaper.
+  for (int32_t v : vDirtyVars_)
+    if (v < n_) {
+      addCol(v);
+      work += cs[v + 1] - cs[v];
+    }
+  // Rows whose dual moved: row-wise delta updates of the verified reduced
+  // costs (work = the rows' lengths).
+  for (int32_t i : vDirtyRows_) {
+    work += rs[i + 1] - rs[i];
+    if (work > limit) break;
+  }
+  if (work > limit) {
+    for (int32_t j : vCols_) vColStamp_[size_t(j)] = 0;
+    vCols_.clear();
+    counters_.cycles[kCycVerify] += cycles() - t0;
+    return -1;
+  }
+  ++counters_.verifications;
+  constexpr double kU = 1.1102230246251565e-16;
+  unsigned badAll = 0;
+  double* const act = vAct_.data();
+  double* const actAbs = vActAbs_.data();
+  int32_t* const upd = vUpd_.data();
+  CompSum obj;
+  obj.s = vObj_;
+  obj.c = vObjC_;
+  for (int32_t v : vDirtyVars_) {
+    vVarFlag_[size_t(v)] = 0;
+    if (v >= n_) {
+      addRow(v - n_);
+      continue;
+    }
+    const double xj = s.x[size_t(v)];
+    badAll |= unsigned(outside(xj, s.lower[size_t(v)], s.upper[size_t(v)], tolP_[size_t(v)]));
+    const double xo = vX_[size_t(v)];
+    if (xj != xo) {
+      const double dx = xj - xo;
+      const double c = s.cost[size_t(v)];
+      if (c != 0) {
+        obj.add(c * xj);
+        obj.add(-c * xo);
+      }
+      const double mag = std::fabs(xj) + std::fabs(xo);
+      for (int32_t e = cs[v]; e < cs[v + 1]; ++e) {
+        const int i = ri[e];
+        act[i] += cv[e] * dx;
+        actAbs[i] += std::fabs(cv[e]) * mag;
+        ++upd[i];
+        addRow(i);
+      }
+      vX_[size_t(v)] = xj;
+    }
+  }
+  vDirtyVars_.clear();
+  // Delta updates: d_j^v -= a_ij (y_i - y_i^v) for the non-fixed columns
+  // not recomputed fresh; each update's rounding is charged to the column
+  // (2 u (|a_ij| (|y_i| + |y_i^v|) + |d_j|)), and a column whose charged
+  // drift exceeds deltaDriftFraction * tolD_j is recomputed fresh instead.
+  vDeltaCols_.clear();
+  {
+    // The arrays through local pointers (the stamp stores are byte
+    // stores, which otherwise force every member pointer to be reloaded);
+    // the same operations per entry in the same order.
+    double* const vD = vD_.data();
+    double* const vErr = vDErr_.data();
+    uint8_t* const stamp = vColStamp_.data();
+    const uint8_t* const stat = s.status.data();
+    const double* const rv = lp_.rowValue();
+    const double* const sd = s.d.data();
+    const double* const scost = s.cost.data();
+    double* const vy = vY_.data();
+    uint8_t* const rowFlag = vRowFlag_.data();
+    for (int32_t i : vDirtyRows_) {
+      rowFlag[size_t(i)] = 0;
+      addRow(i);
+      const size_t li = size_t(n_ + i);
+      const double yi = sd[li] - scost[li];
+      const double yo = vy[size_t(i)];
+      vy[size_t(i)] = yi;
+      const double dy = yi - yo;
+      if (dy == 0) continue;
+      const double ymag = std::fabs(yi) + std::fabs(yo);
+      for (int32_t k = rs[i], k1 = rs[i + 1]; k < k1; ++k) {
+        const int j = rci[k];
+        const uint8_t sj = stamp[j];
+        if (sj == 1 || stat[j] == kVarFixed) continue;
+        const double a = rv[k];
+        const double nd = vD[j] - a * dy;
+        vD[j] = nd;
+        vErr[j] += 2 * kU * (std::fabs(a) * ymag + std::fabs(nd));
+        if (sj == 0) {
+          stamp[j] = 2;
+          vDeltaCols_.push_back(j);
+        }
+      }
+    }
+  }
+  vDirtyRows_.clear();
+  for (int32_t j : vDeltaCols_) {
+    if (vDErr_[size_t(j)] > cfg_.deltaDriftFraction * tolD_[size_t(j)]) {
+      vColStamp_[size_t(j)] = 0;
+      addCol(j);  // fresh below
+      ++counters_.deltaRefreshes;
+      continue;
+    }
+    vColStamp_[size_t(j)] = 0;
+    const uint8_t st = s.status[size_t(j)];
+    const double dj = vD_[size_t(j)];
+    const double tolD = tolD_[size_t(j)] + vDAllow_[size_t(j)] + vDErr_[size_t(j)];
+    badAll |= unsigned(dualViolated(st, dj, tolD) && !rayExempt(j, dj));
+    s.d[size_t(j)] = st == kVarBasic ? 0.0 : dj;
+    if (((st == kVarLower && dj < 0) || (st == kVarUpper && dj > 0)) &&
+        s.upper[size_t(j)] - s.lower[size_t(j)] < kLpInf)
+      s.wrongSign.push_back(j);
+  }
+  counters_.deltaColumns += int64_t(vDeltaCols_.size());
+  // Reduced costs of the affected columns, as in the full pass.
+  for (int32_t j : vCols_) {
+    vColStamp_[size_t(j)] = 0;
+    const uint8_t st = s.status[size_t(j)];
+    const double cj = s.cost[size_t(j)];
+    double dj = cj, mag = std::fabs(cj);
+    for (int32_t e = cs[j]; e < cs[j + 1]; ++e) {
+      const size_t li = size_t(n_ + ri[e]);
+      const double t = (s.d[li] - s.cost[li]) * cv[e];
+      dj -= t;
+      mag += std::fabs(t);
+    }
+    const double allow = double(cs[j + 1] - cs[j] + 64) * kU * mag;
+    const double tolD = tolD_[size_t(j)] + allow;
+    badAll |= unsigned(dualViolated(st, dj, tolD) && !rayExempt(j, dj));
+    vD_[size_t(j)] = dj;
+    vDAllow_[size_t(j)] = allow;
+    vDErr_[size_t(j)] = 0;
+    const double keep = s.d[size_t(j)];
+    s.d[size_t(j)] = st == kVarBasic ? 0.0 : st == kVarFixed ? keep : dj;
+    if (((st == kVarLower && dj < 0) || (st == kVarUpper && dj > 0)) &&
+        s.upper[size_t(j)] - s.lower[size_t(j)] < kLpInf)
+      s.wrongSign.push_back(j);
+  }
+  // Activities and logical signs of the affected rows.
+  const int32_t* const rowNnz = rowNnz_.data();
+  double objErr = 0;
+  for (int32_t i : vRows_) {
+    vActRow_[size_t(i)] = 0;
+    const int v = n_ + i;
+    const double tol = tolP_[size_t(v)] + double(rowNnz[i] + 64 + 4 * int64_t(upd[i])) * kU * actAbs[i];
+    badAll |=
+        unsigned(outside(act[i], s.lower[size_t(v)], s.upper[size_t(v)], tol)) |
+        unsigned(std::fabs(act[i] - s.x[size_t(v)]) > tol) |
+        unsigned(dualViolated(s.status[size_t(v)], s.d[size_t(v)], tolD_[size_t(v)]) && !rayExempt(v, s.d[size_t(v)]));
+    if (s.status[size_t(v)] != kVarBasic)
+      objErr += std::fabs((s.d[size_t(v)] - s.cost[size_t(v)]) * (act[i] - s.x[size_t(v)]));
+  }
+  verifyObjErr_ = objErr;
+  const bool ok = badAll == 0;
+  if (ok) {
+    s.objective = obj.value();
+    vObj_ = obj.s;
+    vObjC_ = obj.c;
+    ++vSinceFull_;
+  } else {
+    // A violation found from updated sums is settled by the full pass
+    // (fresh sums), not declared here.
+    vBaseValid_ = false;
+  }
+  counters_.cycles[kCycVerify] += cycles() - t0;
+  return ok ? 1 : -1;
+}
+
+bool DualSimplex::verifyFullPass() {
+  PassScope p_(counters_, kPassFullVerify);
+  // All checks run on the scaled data; every comparison is of the form
+  // |q'| <= tol' where q' and tol' are the original-unit quantity and
+  // tolerance times the same power of two, so each check is exactly the
+  // original-unit check at 1e-7.  The only allowance beyond tolP / tolD is
+  // the rounding of the check's own sum, (nnz + 64) 2^-53 times the sum of
+  // the magnitudes of its terms (a basic solution cannot be resolved more
+  // finely than that).  One pass over the columns, O(nnz(A) + n + m).
+  const uint64_t t0 = cycles();
+  ++counters_.verifications;
+  ++counters_.fullVerifications;
+  invalidateVerifyBase();
+  DualState& s = state_;
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  constexpr double kU = 1.1102230246251565e-16;
+  bool ok = true;
+  double* const act = actScratch_.data();
+  double* const actAbs = actAbsScratch_.data();
+  double* const y = yScratch_.data();
+  for (int i = 0; i < m_; ++i) {
+    act[i] = 0;
+    actAbs[i] = 0;
+    y[i] = s.d[size_t(n_ + i)] - s.cost[size_t(n_ + i)];
+  }
+  // One column sweep (A is read once: memory-bound on dense families):
+  // bounds, activities A x (from x, not the incremental logical values),
+  // reduced costs d_j = c_j - y^T a_j from the row duals (summed in column
+  // order from c_j: the exported duals are these values) with the sign
+  // their status demands (basic: |d_j| <= tolD; fixed: not checked, d_j is
+  // lazy), c^T x.
+  CompSum obj;
+  unsigned badAll = 0;
+  // Sparse row duals -> the reduced costs row-wise over their rows;
+  // the column sweep then reads A only for the columns with x_j != 0.
+  double* const dRow = dRowScratch_.data();
+  double* const magRow = magRowScratch_.data();
+  const bool rowwise = rowwiseReducedCosts(lp_, y, nullptr, s.cost.data(), rowwiseFraction(), dRow, magRow);
+  ++(rowwise ? counters_.rowwiseDualPasses : counters_.columnwiseDualPasses);
+  for (int j = 0; j < n_; ++j) {
+    const double xj = s.x[size_t(j)];
+    const uint8_t st = s.status[size_t(j)];
+    const int32_t b = cs[j], e1 = cs[j + 1];
+    badAll |= unsigned(outside(xj, s.lower[size_t(j)], s.upper[size_t(j)], tolP_[size_t(j)]));
+    if (xj != 0) {
+      obj.add(s.cost[size_t(j)] * xj);
+      for (int32_t e = b; e < e1; ++e) {
+        const double t = cv[e] * xj;
+        act[ri[e]] += t;
+        actAbs[ri[e]] += std::fabs(t);
+      }
+    }
+    if (st == kVarFixed) continue;
+    double dj = s.cost[size_t(j)], mag = std::fabs(dj);
+    if (rowwise) {
+      dj = dRow[j];
+      mag = magRow[j];
+    } else {
+      for (int32_t e = b; e < e1; ++e) {
+        const double t = y[ri[e]] * cv[e];
+        dj -= t;
+        mag += std::fabs(t);
+      }
+    }
+    const double allowD = double(e1 - b + 64) * kU * mag;
+    const double tolD = tolD_[size_t(j)] + allowD;
+    badAll |= unsigned(dualViolated(st, dj, tolD) && !rayExempt(j, dj));
+    vD_[size_t(j)] = dj;
+    vDAllow_[size_t(j)] = allowD;
+    vDErr_[size_t(j)] = 0;
+    if (st != kVarBasic) {
+      s.d[size_t(j)] = dj;
+      // The fresh value may be wrong-signed within tolerance where the
+      // incremental one was not: hand boxed ones to the flip cleanup.
+      if (((st == kVarLower && dj < 0) || (st == kVarUpper && dj > 0)) &&
+          s.upper[size_t(j)] - s.lower[size_t(j)] < kLpInf)
+        s.wrongSign.push_back(j);
+    }
+  }
+  // Row activities within the row bounds; logical reduced costs y_i by
+  // status (basic logicals have d = 0 exactly and pass).
+  const int32_t* const rowNnz = rowNnz_.data();
+  double objErr = 0;
+  for (int i = 0; i < m_; ++i) {
+    const int v = n_ + i;
+    const double tol = tolP_[size_t(v)] + double(rowNnz[i] + 64) * kU * actAbs[i];
+    // The logical's value is the exported row activity: it must be A x
+    // within the same tolerance (an FT-drifted basic logical 7.6e-6
+    // relative off A x passed when only A x was checked against the bounds).
+    badAll |=
+        unsigned(outside(act[i], s.lower[size_t(v)], s.upper[size_t(v)], tol)) |
+        unsigned(std::fabs(act[i] - s.x[size_t(v)]) > tol) |
+        unsigned(dualViolated(s.status[size_t(v)], s.d[size_t(v)], tolD_[size_t(v)]) && !rayExempt(v, s.d[size_t(v)]));
+    if (s.cost[size_t(v)] != 0) obj.add(s.cost[size_t(v)] * s.x[size_t(v)]);
+    if (s.status[size_t(v)] != kVarBasic) objErr += std::fabs(y[i] * (act[i] - s.x[size_t(v)]));
+  }
+  verifyObjErr_ = objErr;
+  ok = badAll == 0;
+  if (ok) {
+    // The exported objective is the recomputed c^T x (+ offset in finish).
+    s.objective = obj.value();
+    // Base of the incremental verification (logical costs are 0 here: no
+    // shifts at an Optimal).
+    if (cfg_.incrementalVerify && s.shifted.empty()) {
+      vAct_.swap(actScratch_);
+      vActAbs_.swap(actAbsScratch_);
+      std::copy(yScratch_.begin(), yScratch_.begin() + m_, vY_.begin());
+      for (int j = 0; j < n_; ++j) vX_[size_t(j)] = s.x[size_t(j)];
+      std::fill(vUpd_.begin(), vUpd_.end(), 0);
+      vObj_ = obj.s;
+      vObjC_ = obj.c;
+      vSinceFull_ = 0;
+      vBaseValid_ = true;
+    }
+  } else {
+    ++counters_.verifyFailures;
+  }
+  counters_.fullVerifyCycles += cycles() - t0;
+  counters_.cycles[kCycVerify] += cycles() - t0;
+  return ok;
+}
+
+bool DualSimplex::cleanupWrongSign() {
+  CycleScope scope_(counters_.extraCycles[kXCleanupWrongSign]);
+  DualState& s = state_;
+  if (s.wrongSign.empty()) return false;
+  const double impact = cfg_.cleanupImpact * std::max(1.0, std::fabs(lp_.offset() + s.objective));
+  colRhs_.clear();
+  bool flipped = false;
+  for (int32_t v : s.wrongSign) {
+    const uint8_t st = s.status[size_t(v)];
+    const double dj = s.d[size_t(v)];
+    const double range = s.upper[size_t(v)] - s.lower[size_t(v)];
+    if (!(range < kLpInf)) continue;
+    if (st == kVarLower && dj < 0 && -dj * range > impact) {
+      s.status[size_t(v)] = kVarUpper;
+      s.x[size_t(v)] = s.upper[size_t(v)];
+      s.objective += s.cost[size_t(v)] * range;
+      addColumnTo(v, range, colRhs_);
+    } else if (st == kVarUpper && dj > 0 && dj * range > impact) {
+      s.status[size_t(v)] = kVarLower;
+      s.x[size_t(v)] = s.lower[size_t(v)];
+      s.objective -= s.cost[size_t(v)] * range;
+      addColumnTo(v, -range, colRhs_);
+    } else {
+      continue;
+    }
+    flipped = true;
+    touchVar(v);
+    ++counters_.cleanupFlips;
+  }
+  s.wrongSign.clear();
+  if (flipped)
+    applyColumnDelta(colRhs_);
+  else
+    colRhs_.clear();
+  return flipped;
+}
+
+bool DualSimplex::boxedFlip() {
+  const int64_t f0 = counters_.cleanupFlips;
+  const bool flipped = cleanupWrongSign();
+  counters_.boxedScanFlips += counters_.cleanupFlips - f0;
+  return flipped;
+}
+
+bool DualSimplex::collectBoxedWrongSign() {
+  // a flip needs a wrong sign against 0 (wrongSignBits); candidates
+  // are collected in ascending order as by the full pass.
+  const uint64_t t0 = cycles();
+  ++counters_.boxedScans;
+  DualState& s = state_;
+  const double impact = cfg_.cleanupImpact * std::max(1.0, std::fabs(lp_.offset() + s.objective));
+  const uint8_t* const st = s.status.data();
+  const double* const d = s.d.data();
+  const double* const lo = s.lower.data();
+  const double* const up = s.upper.data();
+  const bool all = !(impact >= 0);
+  bool any = false;
+  for (int v0 = 0, nm = n_ + m_; v0 < nm; v0 += 64) {
+    uint64_t b = scanBits(st + v0, d + v0, std::min(64, nm - v0), all);
+    while (b) {
+      const int v = v0 + lowestBit(b);
+      b &= b - 1;
+      if (st[v] != kVarLower && st[v] != kVarUpper) continue;
+      const double range = up[v] - lo[v];
+      if (!(range < kLpInf)) continue;
+      const double dj = d[v];
+      if ((st[v] == kVarLower && dj < 0 && -dj * range > impact) ||
+          (st[v] == kVarUpper && dj > 0 && dj * range > impact)) {
+        s.wrongSign.push_back(v);
+        any = true;
+      }
+    }
+  }
+  if (any) ++counters_.boxedScanHits;
+  counters_.boxedScanCycles += cycles() - t0;
+  return any;
+}
+
+void DualSimplex::exitScan(ExitScan& out) const {
+  const DualState& s = state_;
+  const double impact = cfg_.cleanupImpact * std::max(1.0, std::fabs(lp_.offset() + s.objective));
+  const double f = unboxedTol();
+  const uint8_t* const st = s.status.data();
+  const double* const d = s.d.data();
+  const double* const lo = s.lower.data();
+  const double* const up = s.upper.data();
+  const double* const tolD = tolD_.data();
+  const double* const sc = scale_.data();
+  const int nm = n_ + m_;
+  unsigned boxedBits = 0, unboxedBits = 0, plainBits = 0;
+  double dual = 0;
+  // Only wrong-signed nonbasics can set a bit or the measure.
+  const bool all = !(impact >= 0) || !(f >= 0) || !(tol_.dual >= 0);
+  for (int v0 = 0; v0 < nm; v0 += 64) {
+    uint64_t b = scanBits(st + v0, d + v0, std::min(64, nm - v0), all);
+    while (b) {
+      const int v = v0 + lowestBit(b);
+      b &= b - 1;
+      const unsigned mask = kWrongSideMask[st[v] & 7];
+      const double dv = d[v];
+      const double range = up[v] - lo[v];
+      const double gain = dv * range;
+      const double tol = tolD[v];
+      const double tolU = tol * f;
+      const unsigned boxed = range < kLpInf;
+      boxedBits |= mask & (unsigned(gain < -impact) | (unsigned(gain > impact) << 1)) & (0u - boxed);
+      unboxedBits |= mask & (unsigned(dv < -tolU) | (unsigned(dv > tolU) << 1)) & (0u - (boxed ^ 1u));
+      plainBits |= mask & (unsigned(dv < -tol) | (unsigned(dv > tol) << 1));
+      if (measureDual_ && mask) {
+        // infeasibilities(): lower -d, upper d, free |d| (mask 1, 2, 3).
+        const double viol = mask == 1 ? -dv : mask == 2 ? dv : std::fabs(dv);
+        if (viol > 0) dual = std::max(dual, viol / sc[v]);
+      }
+    }
+  }
+  out.boxed = boxedBits != 0;
+  out.unboxed = unboxedBits != 0;
+  out.plain = plainBits != 0;
+  out.measured = measureDual_;
+  out.dual = dual;
+}
+
+void DualSimplex::finishOptimalScanned(PinResult& res, const ExitScan& xs) {
+  // finish() changes neither d nor statuses on an Optimal exit without
+  // artificial bounds or a phase 1 (both end before the exit scans).
+  exitScanned_ = artCount_ == 0 && !phase1Active_ && !needPhase1_;
+  exitScanMeasured_ = xs.measured;
+  exitScanDual_ = xs.dual;
+  exitScanPlain_ = xs.plain;
+  finish(res, PinStatus::kOptimal, PinDecline::kNone);
+}
+
+void DualSimplex::applyColumnDelta(IndexedVector& g) {
+  if (g.count() == 0 && g.indexed()) return;
+  DualState& s = state_;
+  factor_.solveColumn(g, flipCol_, SolveClass::kFlip);
+  g.clear();
+  touchPositions(flipCol_);
+  const double* const fv = flipCol_.values();
+  const int32_t* const fi = flipCol_.index();
+  // The objective accumulates in a local (same operations in the same
+  // order), so the x stores do not force a store/reload of it.
+  double obj = s.objective;
+  for (int a = 0, c = flipCol_.count(); a < c; ++a) {
+    const int r = fi[a];
+    const int v = s.head[size_t(r)];
+    s.x[size_t(v)] -= fv[r];
+    obj -= s.cost[size_t(v)] * fv[r];
+    s.markPosition(r, tolP_[size_t(v)]);
+  }
+  s.objective = obj;
+  flipCol_.clear();
+}
+
+void DualSimplex::fixDualInfeasibility(bool allowShift) {
+  CycleScope scope_(counters_.extraCycles[kXFixDualInfeasibility]);
+  const DualState& s = state_;
+  colRhs_.clear();
+  // a repair needs a wrong sign against 0 (wrongSignBits); fixDualOne
+  // changes only v itself.
+  const bool all = !(tol_.dual >= 0);
+  for (int v0 = 0, nm = n_ + m_; v0 < nm; v0 += 64) {
+    uint64_t b = scanBits(s.status.data() + v0, s.d.data() + v0, std::min(64, nm - v0), all);
+    while (b) {
+      const int v = v0 + lowestBit(b);
+      b &= b - 1;
+      if (dualFixDue(s.status[size_t(v)], s.d[size_t(v)], tolD_[size_t(v)])) fixDualOne(v, allowShift);
+    }
+  }
+  applyColumnDelta(colRhs_);
+}
+
+void DualSimplex::fixDualInfeasibilityIn(const std::vector<int32_t>& cand, bool allowShift) {
+  CycleScope scope_(counters_.extraCycles[kXFixDualInfeasibility]);
+  // Only violators act in fixDualOne (and they do not change another
+  // variable's test): collect them, then repair in ascending order.
+  const DualState& s = state_;
+  fixCand_.clear();
+  for (int32_t v : cand) {
+    if (dualFixDue(s.status[size_t(v)], s.d[size_t(v)], tolD_[size_t(v)])) fixCand_.push_back(v);
+  }
+  std::sort(fixCand_.begin(), fixCand_.end());
+  colRhs_.clear();
+  for (int32_t v : fixCand_) fixDualOne(v, allowShift);
+  applyColumnDelta(colRhs_);
+}
+
+// The repair of one variable passing dualFixDue (anything else is a no-op).
+void DualSimplex::fixDualOne(int v, bool allowShift) {
+  DualState& s = state_;
+  {
+    const uint8_t st = s.status[size_t(v)];
+    if (!varEligible(st)) return;
+    const double dj = s.d[size_t(v)], tol = tolD_[size_t(v)];
+    if (rayExempt(v, dj)) return;
+    if (st == kVarLower && dj < -tol) {
+      if (s.upper[size_t(v)] < kLpInf) {
+        const double dx = s.upper[size_t(v)] - s.x[size_t(v)];
+        s.status[size_t(v)] = kVarUpper;
+        s.x[size_t(v)] = s.upper[size_t(v)];
+        s.objective += s.cost[size_t(v)] * dx;
+        addColumnTo(v, dx, colRhs_);
+        touchVar(v);
+        ++counters_.sideFlipsAtStart;
+      } else if (allowShift) {
+        repairUnboxed(v, dj, &counters_.shiftsInstall, colRhs_);
+      }
+    } else if (st == kVarUpper && dj > tol) {
+      if (s.lower[size_t(v)] > -kLpInf) {
+        const double dx = s.lower[size_t(v)] - s.x[size_t(v)];
+        s.status[size_t(v)] = kVarLower;
+        s.x[size_t(v)] = s.lower[size_t(v)];
+        s.objective += s.cost[size_t(v)] * dx;
+        addColumnTo(v, dx, colRhs_);
+        touchVar(v);
+        ++counters_.sideFlipsAtStart;
+      } else if (allowShift) {
+        repairUnboxed(v, dj, &counters_.shiftsInstall, colRhs_);
+      }
+    } else if (st == kVarFree && std::fabs(dj) > tol && allowShift) {
+      repairUnboxed(v, dj, &counters_.shiftsInstall, colRhs_);
+    }
+  }
+}
+
+void DualSimplex::rebuildEligible() {
+  std::vector<uint8_t>& flags = eligFlags_;  // no per-call allocation
+  flags.resize(size_t(n_));
+  for (int j = 0; j < n_; ++j) flags[size_t(j)] = varEligible(state_.status[size_t(j)]) ? 1 : 0;
+  if (cfg_.eligDiffCost > 0 && denseA_) {
+    // An install changes few columns' eligibility (a cold restore's
+    // basis differs from the current one in a few positions), while the
+    // full build rewrites the whole row-wise copy.  Move only the changed
+    // columns when their
+    // entries, weighted by the per-entry cost of a move against a build
+    // entry, stay below nnz(A).
+    const int32_t* const cs = lp_.colStart();
+    const int64_t nnz = int64_t(cs[n_]);
+    const int64_t budget = int64_t(double(nnz) / cfg_.eligDiffCost);
+    int64_t moved = 0;
+    eligDiff_.clear();
+    for (int j = 0; j < n_ && moved <= budget; ++j)
+      if ((flags[size_t(j)] != 0) != elig_.isEligible(j)) {
+        eligDiff_.push_back(j);
+        moved += cs[j + 1] - cs[j];
+      }
+    if (moved <= budget) {
+      for (int32_t j : eligDiff_) elig_.setEligible(j, flags[size_t(j)] != 0);
+      eligDiff_.clear();
+      return;
+    }
+    eligDiff_.clear();
+  }
+  elig_.build(lp_, flags.data());
+}
+
+bool DualSimplex::exchangeToBasis(const LpBasis& basis) {
+  BasisFactor::WorkPause workPause_(factor_);  // install work, not iterations
+  PassScope p_(counters_, kPassExchangeSolves);
+  DualState& s = state_;
+  if (!s.valid || !factor_.hasFactor() || factor_.refactorReason() != RefactorReason::kNone) {
+    ++counters_.exchangeDeclines[kExchNoState];
+    return false;
+  }
+  if (!basis.valid || int(basis.col_status.size()) != n_ || int(basis.row_status.size()) != m_) return false;
+  const int nm = n_ + m_;
+  targetBasic_.assign(size_t(nm), 0);
+  enterList_.clear();
+  int basics = 0;
+  for (int v = 0; v < nm; ++v) {
+    const bool b = (v < n_ ? basis.col_status[size_t(v)] : basis.row_status[size_t(v - n_)]) == LpBasisStatus::kBasic;
+    if (!b) continue;
+    targetBasic_[size_t(v)] = 1;
+    ++basics;
+    if (s.status[size_t(v)] != kVarBasic) {
+      enterList_.push_back(v);
+      // Three solves per exchange against a refactor + seed: on small LPs
+      // (m / 16 < exchangeMax) only a few exchanges pay.
+      if (int(enterList_.size()) > std::min(cfg_.exchangeMax, std::max(2, m_ / 16))) {
+        ++counters_.exchangeDeclines[kExchTooMany];
+        return false;
+      }
+    }
+  }
+  if (basics != m_) return false;  // repairs belong to the refactor path
+  const int h = int(enterList_.size());
+  const int updateCap = tol_.maxUpdates;
+  if (factor_.numUpdates() + h > updateCap) {
+    ++counters_.exchangeDeclines[kExchBudget];
+    return false;
+  }
+  leavePos_.clear();
+  for (int r = 0; r < m_; ++r)
+    if (!targetBasic_[size_t(s.head[size_t(r)])]) leavePos_.push_back(r);
+  if (int(leavePos_.size()) != h) return false;
+  const double* const colNorm2 = lp_.colNorm2();
+  // Entering order: as listed; an entering column whose best leaving pivot
+  // is too small is deferred once (another exchange first may raise it).
+  int deferred = 0;
+  for (size_t a = 0; a < enterList_.size(); ++a) {
+    const int q = enterList_[a];
+    factor_.solveVariable(q, alphaCol_, SolveClass::kColumn);
+    const double* const av = alphaCol_.values();
+    double amax = 0;
+    {
+      const int32_t* const ai = alphaCol_.index();
+      for (int k = 0, c = alphaCol_.count(); k < c; ++k) amax = std::max(amax, std::fabs(av[ai[k]]));
+    }
+    // Leaving position: the largest |alpha_r| among the positions whose
+    // variable leaves in the target.
+    size_t best = leavePos_.size();
+    double bestAbs = 0;
+    for (size_t k = 0; k < leavePos_.size(); ++k) {
+      const double v = std::fabs(av[leavePos_[k]]);
+      if (v > bestAbs) {
+        bestAbs = v;
+        best = k;
+      }
+    }
+    if (best == leavePos_.size() || bestAbs < 0.01 * amax || bestAbs < tol_.updatePivot) {
+      alphaCol_.clear();
+      if (deferred < h && a + 1 < enterList_.size()) {
+        ++deferred;
+        enterList_.push_back(q);
+        continue;
+      }
+      ++counters_.exchangeDeclines[kExchSmallPivot];
+      return false;
+    }
+    const int r = leavePos_[best];
+    const int p = s.head[size_t(r)];
+    const double acr = av[r];
+    // DSE weights through the exchange (6.2 step 10): rho = e_r^T B^{-1},
+    // tau = B^{-1} rho.
+    rowRhs_.clear();
+    rowRhs_.set(r, 1.0);
+    factor_.solveRow(rowRhs_, rho_, SolveClass::kRow);
+    double wr = 0;
+    {
+      const double* const v = rho_.values();
+      const int32_t* const idx = rho_.index();
+      for (int k = 0, c = rho_.count(); k < c; ++k) wr += v[idx[k]] * v[idx[k]];
+    }
+    factor_.solveColumn(rho_, tau_, SolveClass::kTau);
+    {
+      const int32_t* const ci = alphaCol_.index();
+      const double* const tv = tau_.values();
+      double* const w = s.w.data();
+      const double pn2 = p < n_ ? colNorm2[p] : 1.0;
+      const double inv = 1.0 / acr;
+      const double wMin = tol_.weightMin;
+      for (int k = 0, c = alphaCol_.count(); k < c; ++k) {
+        const int i = ci[k];
+        if (i == r) continue;
+        const double kk = av[i] * inv;
+        w[i] = std::max(std::max(w[i] - 2 * kk * tv[i] + kk * kk * wr, kk * kk / pn2), wMin);
+      }
+      w[r] = std::max(wr * inv * inv, wMin);
+    }
+    rho_.clear();
+    tau_.clear();
+    if (!factor_.update(r, q, alphaCol_)) {
+      ++counters_.exchangeDeclines[kExchRejected];
+      alphaCol_.clear();
+      return false;
+    }
+    alphaCol_.clear();
+    s.head[size_t(r)] = q;
+    s.pos[size_t(q)] = r;
+    s.pos[size_t(p)] = -1;
+    s.status[size_t(q)] = kVarBasic;
+    s.status[size_t(p)] = kVarLower;  // placed by finishExchangeInstall
+    leavePos_[best] = leavePos_.back();
+    leavePos_.pop_back();
+    ++counters_.exchangeSwaps;
+  }
+  itersSinceRefactor_ = factor_.numUpdates();
+  return true;
+}
+
+void DualSimplex::finishExchangeInstall(const LpBasis& basis) {
+  PassScope p_(counters_, kPassExchangeFinish);
+  DualState& s = state_;
+  invalidateVerifyBase();
+  for (int32_t v : s.shifted) s.cost[size_t(v)] = baseCost_[size_t(v)];
+  s.shifted.clear();
+  s.valid = false;  // no drift measure against the previous basis's values
+  const int nm = n_ + m_;
+  for (int v = 0; v < nm; ++v) {
+    if (s.status[size_t(v)] == kVarBasic) {
+      s.d[size_t(v)] = 0;
+      continue;
+    }
+    const LpBasisStatus bs = v < n_ ? basis.col_status[size_t(v)] : basis.row_status[size_t(v - n_)];
+    s.status[size_t(v)] = bs == LpBasisStatus::kUpper ? kVarUpper : bs == LpBasisStatus::kZero ? kVarFree : kVarLower;
+    placeNonbasic(v);
+  }
+  recomputePrimal();
+  recomputeDuals(false);
+  CompSum obj;
+  for (int v = 0; v < nm; ++v)
+    if (s.cost[size_t(v)] != 0) obj.add(s.cost[size_t(v)] * s.x[size_t(v)]);
+  s.objective = obj.value();
+  rebuildInfeasibility();
+  for (int j = 0; j < n_; ++j) {
+    const bool on = varEligible(s.status[size_t(j)]);
+    if (elig_.isEligible(j) != on) elig_.setEligible(j, on);
+  }
+  fixDualInfeasibility(true);
+  s.valid = true;
+}
+
+bool DualSimplex::installBasis(const LpBasis& basis, WeightMode weights, bool fixDual) {
+  phase1Resume_ = false;
+  BasisFactor::WorkPause workPause_(factor_);  // install work, not iterations
+  if (!loaded_) return false;
+  exportBoundDuals_ = false;
+  DualState& s = state_;
+  invalidateVerifyBase();
+  const bool exact = weights == WeightMode::kExact || weights == WeightMode::kExactIfSmall;
+  const bool carry = !exact && weights != WeightMode::kUnit && s.valid;
+  if (carry) {
+    carriedWeight_.assign(size_t(n_ + m_), 0.0);
+    for (int r = 0; r < m_; ++r) carriedWeight_[size_t(s.head[size_t(r)])] = s.w[size_t(r)];
+  }
+  for (int32_t v : s.shifted) s.cost[size_t(v)] = baseCost_[size_t(v)];
+  s.shifted.clear();
+  s.valid = false;
+  {
+    PassScope p_(counters_, kPassInstallRefactor);
+    setStatusFromBasis(basis);
+    if (!refactorAndRecompute(true)) return false;
+  }
+  {
+    PassScope p_(counters_, kPassInstallEligible);
+    rebuildEligible();
+  }
+  if (exact) {
+    PassScope p_(counters_, kPassInstallWeights);
+    computeExactWeights();
+  } else if (carry) {
+    for (int r = 0; r < m_; ++r) {
+      const double cw = carriedWeight_[size_t(s.head[size_t(r)])];
+      s.w[size_t(r)] = cw > 0 ? cw : 1.0;
+    }
+  } else {
+    for (int r = 0; r < m_; ++r) s.w[size_t(r)] = 1.0;
+  }
+  if (fixDual) {
+    PassScope p_(counters_, kPassInstallDualRepair);
+    fixDualInfeasibility(true);
+  }
+  s.valid = true;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Bound edits (pin_engine_design.md, section 10).
+
+void DualSimplex::applyBound(int v, double lo, double up, IndexedVector& g) {
+  DualState& s = state_;
+  // An artificial bound (placed by an activate repair) is replaced by the
+  // edit: always take the edit path, which re-places the variable.
+  const bool artificial = artCount_ != 0 && artSide_[size_t(v)] != 0;
+  if (artificial) releaseArtificial(v);
+  if (!artificial && s.lower[size_t(v)] == lo && s.upper[size_t(v)] == up) return;
+  ++counters_.edits;
+  touchVar(v);
+  noteBoundCost(v);
+  s.lower[size_t(v)] = lo;
+  s.upper[size_t(v)] = up;
+  const uint8_t st = s.status[size_t(v)];
+  if (st == kVarBasic) {
+    s.markPosition(s.pos[size_t(v)], tolP_[size_t(v)]);
+    return;
+  }
+  const double xOld = s.x[size_t(v)];
+  uint8_t ns;
+  double xn;
+  double dj = 0;
+  const double tol = tolD_[size_t(v)];
+  const bool lf = lo > -kLpInf, uf = up < kLpInf;
+  if (lo == up) {
+    ns = kVarFixed;
+    xn = lo;
+  } else {
+    if (st == kVarFixed) s.d[size_t(v)] = freshReducedCost(v);
+    dj = s.d[size_t(v)];
+    if (dj > tol) {
+      ns = lf ? kVarLower : uf ? kVarUpper : kVarFree;
+    } else if (dj < -tol) {
+      ns = uf ? kVarUpper : lf ? kVarLower : kVarFree;
+    } else if (st == kVarLower && lf) {
+      ns = kVarLower;
+    } else if (st == kVarUpper && uf) {
+      ns = kVarUpper;
+    } else if (lf && uf) {
+      ns = std::fabs(xOld - lo) <= std::fabs(xOld - up) ? kVarLower : kVarUpper;
+    } else {
+      ns = lf ? kVarLower : uf ? kVarUpper : kVarFree;
+    }
+    xn = ns == kVarLower ? lo : ns == kVarUpper ? up : 0.0;
+  }
+  s.status[size_t(v)] = ns;
+  s.x[size_t(v)] = xn;
+  if (v < n_) {
+    const bool on = varEligible(ns);
+    if (elig_.isEligible(v) != on) elig_.setEligible(v, on);
+  }
+  const double dx = xn - xOld;
+  if (dx != 0) {
+    s.objective += s.cost[size_t(v)] * dx;
+    addColumnTo(v, dx, g);
+    ++counters_.editMoves;
+  }
+  if ((ns == kVarLower && dj < -tol) || (ns == kVarUpper && dj > tol) || (ns == kVarFree && std::fabs(dj) > tol))
+    repairUnboxed(v, dj, &counters_.shiftsEdit, g);
+}
+
+// ---------------------------------------------------------------------------
+// Entry points.
+
+void DualSimplex::setBoundsRaw(const PinEdits& b) {
+  DualState& s = state_;
+  {
+    // Costs raw (cold path: d and the objective are recomputed by the
+    // install); an outstanding shift amount stays on top.
+    auto raw = [&](int j, double c) {
+      if (unsigned(j) >= unsigned(n_) || !std::isfinite(c)) return;
+      const double nc = c * scale_[size_t(j)];
+      const double delta = nc - baseCost_[size_t(j)];
+      if (delta == 0) return;
+      const bool shifted = s.cost[size_t(j)] != baseCost_[size_t(j)];
+      setBaseCost(j, nc);
+      noteBoundCost(j);
+      s.cost[size_t(j)] = shifted ? s.cost[size_t(j)] + delta : nc;
+      costEditSolve_ = true;
+    };
+    if (b.colCost)
+      for (int j = 0; j < n_; ++j) raw(j, b.colCost[j]);
+    else
+      for (const PinCostEdit& e : b.costs) raw(int(e.index), e.cost);
+    if (costEditSolve_) ++counters_.costEditSolves;
+  }
+  if (b.full) {
+    dropDiffLists();
+    for (int j = 0; j < n_; ++j) {
+      s.lower[size_t(j)] = normBound(b.colLower[j]) / scale_[size_t(j)];
+      s.upper[size_t(j)] = normBound(b.colUpper[j]) / scale_[size_t(j)];
+    }
+    for (int i = 0; i < m_; ++i) {
+      const int v = n_ + i;
+      s.lower[size_t(v)] = normBound(b.rowLower[i]) / scale_[size_t(v)];
+      s.upper[size_t(v)] = normBound(b.rowUpper[i]) / scale_[size_t(v)];
+    }
+    return;
+  }
+  for (const PinBoundEdit& e : b.cols) {
+    if (unsigned(e.index) >= unsigned(n_)) continue;
+    noteBoundCost(int(e.index));
+    s.lower[size_t(e.index)] = normBound(e.lower) / scale_[size_t(e.index)];
+    s.upper[size_t(e.index)] = normBound(e.upper) / scale_[size_t(e.index)];
+  }
+  for (const PinBoundEdit& e : b.rows) {
+    if (unsigned(e.index) >= unsigned(m_)) continue;
+    const int v = n_ + e.index;
+    noteBoundCost(v);
+    s.lower[size_t(v)] = normBound(e.lower) / scale_[size_t(v)];
+    s.upper[size_t(v)] = normBound(e.upper) / scale_[size_t(v)];
+  }
+}
+
+PinResult DualSimplex::solveFromBasis(const LpBasis& basis, const PinRequest& request, WeightMode weights,
+                                      const PinEdits* bounds) {
+  const uint64_t entry0_ = cycles();
+  PinResult res;
+  measureDual_ = request.measureDual;
+  solveStart_ = std::chrono::steady_clock::now();
+  solveIterations_ = 0;
+  accuracyFailuresThisSolve_ = 0;
+  shiftRounds_ = 0;
+  noiseRefines_ = 0;
+  clearRayExempt();
+  verifyFailuresThisSolve_ = 0;
+  stallCount_ = 0;
+  lastCutoffCheck_ = -1000000;
+  nextCutoffAt_ = 0;
+  cutoffBackoff_ = 1;
+  hasRay_ = false;
+  hasPrimalRay_ = false;
+  exportBoundDuals_ = false;
+  lastDualBound_ = -kLpInf;
+  ++counters_.solves;
+  ++counters_.coldSolves;
+  if (!loaded_) {
+    finish(res, PinStatus::kUnreliable, PinDecline::kNoModel);
+    return res;
+  }
+  if (bounds && badCostEdit(*bounds)) {
+    state_.valid = false;
+    finish(res, PinStatus::kUnreliable, PinDecline::kBadEdit);
+    return res;
+  }
+  if (artCount_ != 0) releaseAllArtificial(false);  // statuses are reinstalled
+  if (phase1Active_) endPhase1(false);
+  needPhase1_ = false;
+  artM_ = 0;
+  solvePhase1Choice_ = -1;
+  primalIters0_ = counters_.primalIterations;
+  costEditSolve_ = false;
+  primalPhase2Ran_ = false;
+  dualFeasibleKnown_ = false;
+  if (bounds) setBoundsRaw(*bounds);
+  if (request.method == PinMethod::kPrimal && basis.valid) {
+    // Cold primal start: install without the dual repair; primal
+    // phase 2 from a primal feasible vertex, else the ordinary dual path.
+    if (!installBasis(basis, weights, false)) {
+      finish(res, PinStatus::kUnreliable, PinDecline::kNoFactor);
+      return res;
+    }
+    DualState& s = state_;
+    size_t k = 0;
+    for (size_t a = 0; a < s.infeasList.size(); ++a) {
+      const int r = s.infeasList[a];
+      if (s.infeasVal[size_t(r)] == 0) {
+        s.inList[size_t(r)] = 0;
+        continue;
+      }
+      s.infeasList[k++] = r;
+    }
+    s.infeasList.resize(k);
+    if (k == 0 && artCount_ == 0 && !needPhase1_) {
+      pCandComplete_ = false;
+      ++counters_.primalEntries;
+      counters_.extraCycles[kXColdEntry] += cycles() - entry0_;
+      coldEntry_ = true;
+      const int pc = primalPhase2(request);
+      primalIters0_ = counters_.primalIterations;
+      if (endPrimal(pc, res)) return res;
+      return iterate(request, res);
+    }
+    ++counters_.primalColdInfeasible;
+    {
+      PassScope p_(counters_, kPassInstallDualRepair);
+      fixDualInfeasibility(true);
+    }
+    return (counters_.extraCycles[kXColdEntry] += cycles() - entry0_, coldEntry_ = true, iterate(request, res));
+  }
+  if (cfg_.exchangeRestore && exchangeToBasis(basis)) {
+    ++counters_.coldExchanges;
+    exportBoundDuals_ = false;
+    finishExchangeInstall(basis);
+    return (counters_.extraCycles[kXColdEntry] += cycles() - entry0_, coldEntry_ = true, iterate(request, res));
+  }
+  if (!installBasis(basis, weights)) {
+    finish(res, PinStatus::kUnreliable, PinDecline::kNoFactor);
+    return res;
+  }
+  return (counters_.extraCycles[kXColdEntry] += cycles() - entry0_, coldEntry_ = true, iterate(request, res));
+}
+
+// A cost edit the engine cannot take (non-finite).  The solve declines and
+// the state is dropped, so no later solve continues from the old costs.
+bool DualSimplex::badCostEdit(const PinEdits& edits) const {
+  for (const PinCostEdit& c : edits.costs)
+    if (!std::isfinite(c.cost)) return true;
+  if (edits.colCost)
+    for (int j = 0; j < n_; ++j)
+      if (!std::isfinite(edits.colCost[j])) return true;
+  return false;
+}
+
+PinResult DualSimplex::solve(const PinEdits& edits, const PinRequest& request) {
+  PinResult res;
+  const uint64_t entry0_ = cycles();
+  measureDual_ = request.measureDual;
+  solveStart_ = std::chrono::steady_clock::now();
+  solveIterations_ = 0;
+  accuracyFailuresThisSolve_ = 0;
+  shiftRounds_ = 0;
+  noiseRefines_ = 0;
+  clearRayExempt();
+  verifyFailuresThisSolve_ = 0;
+  stallCount_ = 0;
+  lastCutoffCheck_ = -1000000;
+  nextCutoffAt_ = 0;
+  cutoffBackoff_ = 1;
+  hasRay_ = false;
+  hasPrimalRay_ = false;
+  exportBoundDuals_ = false;
+  lastDualBound_ = -kLpInf;
+  ++counters_.solves;
+  ++counters_.warmSolves;
+  artM_ = 0;
+  solvePhase1Choice_ = -1;
+  primalIters0_ = counters_.primalIterations;
+  costEditSolve_ = false;
+  primalPhase2Ran_ = false;
+  if (loaded_ && badCostEdit(edits)) {
+    state_.valid = false;
+    dualFeasibleKnown_ = false;
+    finish(res, PinStatus::kUnreliable, PinDecline::kBadEdit);
+    return res;
+  }
+  if (!loaded_ || !state_.valid) {
+    // Costs still follow the edits (the caller's cold solve recomputes d).
+    if (loaded_ && edits.hasCostEdits()) {
+      PinEdits costsOnly;
+      costsOnly.costs = edits.costs;
+      costsOnly.colCost = edits.colCost;
+      setBoundsRaw(costsOnly);
+    }
+    dualFeasibleKnown_ = false;
+    finish(res, PinStatus::kUnreliable, loaded_ ? PinDecline::kNoFactor : PinDecline::kNoModel);
+    return res;
+  }
+  // Cost edits first: edited nonbasics are then placed by the new
+  // reduced costs.  The moved reduced costs are the complete phase-2
+  // candidate set when the state was dual feasible before (Optimal).
+  // The last exit left no violator of fixDualInfeasibility's test and
+  // nothing changed the state since (dualFeasibleKnown_): after the edits
+  // below, only the cost-edit candidates can violate it (bound edits place
+  // or shift their variable; a phase-1 or artificial repair is excluded at
+  // the use).
+  const bool entryClean = exitDualClean_ && dualFeasibleKnown_;
+  exitDualClean_ = false;
+  if (edits.hasCostEdits()) {
+    const bool wasDualFeasible = dualFeasibleKnown_;
+    if (applyCostEdits(edits) > 0) {
+      costEditSolve_ = true;
+      ++counters_.costEditSolves;
+      pCandComplete_ = wasDualFeasible;
+    }
+  }
+  dualFeasibleKnown_ = false;
+  colRhs_.clear();
+  if (edits.full) {
+    for (int j = 0; j < n_; ++j)
+      applyBound(j, normBound(edits.colLower[j]) / scale_[size_t(j)], normBound(edits.colUpper[j]) / scale_[size_t(j)],
+                 colRhs_);
+    for (int i = 0; i < m_; ++i) {
+      const int v = n_ + i;
+      applyBound(v, normBound(edits.rowLower[i]) / scale_[size_t(v)], normBound(edits.rowUpper[i]) / scale_[size_t(v)],
+                 colRhs_);
+    }
+  } else {
+    for (const PinBoundEdit& e : edits.cols) {
+      if (unsigned(e.index) >= unsigned(n_)) continue;
+      const int v = e.index;
+      applyBound(v, normBound(e.lower) / scale_[size_t(v)], normBound(e.upper) / scale_[size_t(v)], colRhs_);
+    }
+    for (const PinBoundEdit& e : edits.rows) {
+      if (unsigned(e.index) >= unsigned(m_)) continue;
+      const int v = n_ + e.index;
+      applyBound(v, normBound(e.lower) / scale_[size_t(v)], normBound(e.upper) / scale_[size_t(v)], colRhs_);
+    }
+  }
+  applyColumnDelta(colRhs_);
+  if (phase1Resume_) {
+    // The previous solve's limit cut its phase 1 (large LP): its
+    // leftover wrong signs were shifted at the exit; take every shift out
+    // and repair afresh (phase 1 again for the large ones), as the
+    // reference solver re-enters its dual phase 1.
+    phase1Resume_ = false;
+    ++counters_.phase1Resumes;
+    if (!state_.shifted.empty()) removeShifts();
+    state_.wrongSign.clear();
+    fixDualInfeasibility(true);
+  }
+  // Primal phase 2 when the edited state is primal feasible and dual
+  // infeasible; with primal infeasibility the dual path repairs the
+  // cost-edit wrong signs (flip boxed, cost-shift the rest) and iterates.
+  if (request.method != PinMethod::kDual && (costEditSolve_ || request.method == PinMethod::kPrimal) &&
+      artCount_ == 0 && !needPhase1_) {
+    DualState& s = state_;
+    size_t k = 0;
+    for (size_t a = 0; a < s.infeasList.size(); ++a) {
+      const int r = s.infeasList[a];
+      if (s.infeasVal[size_t(r)] == 0) {
+        s.inList[size_t(r)] = 0;
+        continue;
+      }
+      s.infeasList[k++] = r;
+    }
+    s.infeasList.resize(k);
+    if (k == 0) {
+      const bool useCand = costEditSolve_ && pCandComplete_ && request.method != PinMethod::kPrimal;
+      const bool dualInf = useCand ? candidatesDualInfeasible() : (!dualFeasible() || unboxedWrongSign());
+      if (dualInf) {
+        ++counters_.primalEntries;
+        if (!useCand) pCandComplete_ = false;
+        counters_.extraCycles[kXWarmEntry] += cycles() - entry0_;
+        coldEntry_ = false;
+        const int pc = primalPhase2(request);
+        // The adaptive phase-1 statistic measures shift-path cleanups only.
+        primalIters0_ = counters_.primalIterations;
+        if (endPrimal(pc, res)) return res;
+        return iterate(request, res);
+      }
+    }
+  }
+  if (costEditSolve_) {
+    if (entryClean && rayExemptList_.empty() && !needPhase1_ && artCount_ == 0)
+      fixDualInfeasibilityIn(pCand_, true);
+    else
+      fixDualInfeasibility(true);
+  }
+  // Zero-pivot path: no infeasible position, no shift to remove and no
+  // pending wrong-sign dual to clean up.
+  if (state_.shifted.empty() && state_.wrongSign.empty() && artCount_ == 0 && !needPhase1_) {
+    DualState& s = state_;
+    size_t k = 0;
+    for (size_t a = 0; a < s.infeasList.size(); ++a) {
+      const int r = s.infeasList[a];
+      if (s.infeasVal[size_t(r)] == 0) {
+        s.inList[size_t(r)] = 0;
+        continue;
+      }
+      s.infeasList[k++] = r;
+    }
+    s.infeasList.resize(k);
+    if (k == 0) {
+      const bool verified = verifyOptimal();
+      if (verified && !state_.wrongSign.empty() && cleanupWrongSign()) {
+        // Fresh duals wrong-signed (within tolerance) on boxed columns with
+        // objective impact: flipped, the dual loop finishes.
+        return (counters_.extraCycles[kXWarmEntry] += cycles() - entry0_, coldEntry_ = false, iterate(request, res));
+      }
+      state_.wrongSign.clear();
+      ExitScan xs;
+      if (verified) exitScan(xs);
+      if (verified && !xs.boxed) ++counters_.boxedScans;
+      if (verified && xs.boxed && collectBoxedWrongSign() && boxedFlip())
+        return (counters_.extraCycles[kXWarmEntry] += cycles() - entry0_, coldEntry_ = false, iterate(request, res));
+      state_.wrongSign.clear();
+      if (verified && xs.unboxed && unboxedWrongSign())
+        return (counters_.extraCycles[kXWarmEntry] += cycles() - entry0_, coldEntry_ = false, iterate(request, res));
+      if (verified) {
+        res.zeroPivot = true;
+        ++counters_.zeroPivotSolves;
+        finishOptimalScanned(res, xs);
+        return res;
+      }
+      // Fresh values contradict the incremental state: recompute from a
+      // fresh factor and let the dual loop finish (6.5 drift path).
+      ++verifyFailuresThisSolve_;
+      if (!refactorAndRecompute(true)) {
+        finish(res, PinStatus::kUnreliable, PinDecline::kNoFactor);
+        return res;
+      }
+      fixDualInfeasibility(true);
+    }
+  }
+  return (counters_.extraCycles[kXWarmEntry] += cycles() - entry0_, coldEntry_ = false, iterate(request, res));
+}
+
+namespace {
+// dst[0..bytes) = src[0..bytes) with non-temporal stores where the
+// destination is 16-byte aligned (memcpy for the edges and without SSE2).
+void streamCopy(void* dst, const void* src, size_t bytes) {
+#if defined(__SSE2__)
+  char* d = static_cast<char*>(dst);
+  const char* s = static_cast<const char*>(src);
+  const size_t head = (16 - (reinterpret_cast<uintptr_t>(d) & 15)) & 15;
+  if (bytes < head + 64) {
+    std::memcpy(d, s, bytes);
+    return;
+  }
+  std::memcpy(d, s, head);
+  d += head;
+  s += head;
+  bytes -= head;
+  size_t k = 0;
+  for (; k + 64 <= bytes; k += 64) {
+    const __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(s + k));
+    const __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(s + k + 16));
+    const __m128i c = _mm_loadu_si128(reinterpret_cast<const __m128i*>(s + k + 32));
+    const __m128i e = _mm_loadu_si128(reinterpret_cast<const __m128i*>(s + k + 48));
+    _mm_stream_si128(reinterpret_cast<__m128i*>(d + k), a);
+    _mm_stream_si128(reinterpret_cast<__m128i*>(d + k + 16), b);
+    _mm_stream_si128(reinterpret_cast<__m128i*>(d + k + 32), c);
+    _mm_stream_si128(reinterpret_cast<__m128i*>(d + k + 48), e);
+  }
+  _mm_sfence();
+  std::memcpy(d + k, s + k, bytes - k);
+#else
+  std::memcpy(dst, src, bytes);
+#endif
+}
+
+// Lean copies of at least this many bytes (half a core's L2 on the bench
+// box) are streamed.
+constexpr size_t kStreamCopyBytes = size_t(256) << 10;
+template <class T>
+void streamAssign(std::vector<T>& dst, const std::vector<T>& src) {
+  dst.resize(src.size());
+  if (!src.empty()) streamCopy(dst.data(), src.data(), src.size() * sizeof(T));
+}
+void streamAssign(DoubleArray& dst, const DoubleArray& src) {
+  dst.resize(src.size());
+  if (src.size()) streamCopy(dst.data(), src.data(), src.size() * sizeof(double));
+}
+}  // namespace
+
+void DualSimplex::checkpoint(Checkpoint& cp) {
+  CycleScope scope_(counters_.extraCycles[kXCheckpoint]);
+  cp.stamp = ++checkpointStamps_;
+  cp.sinceFresh = itersSinceFresh_;
+  cp.boundIdx.clear();
+  cp.boundLower.clear();
+  cp.boundUpper.clear();
+  cp.costIdx.clear();
+  cp.costValue.clear();
+  cp.infeasValue.clear();
+  cp.baseCostIdx.clear();
+  cp.baseCostValue.clear();
+  for (int32_t j : costEditList_)
+    if (baseCost_[size_t(j)] != lp_.cost()[j]) {
+      cp.baseCostIdx.push_back(j);
+      cp.baseCostValue.push_back(baseCost_[size_t(j)]);
+    }
+  {
+    const DualState& s = state_;
+    DualState& c = cp.state;
+    c.n = s.n;
+    c.m = s.m;
+    // Large copies use streaming stores (most snapshots of large
+    // LPs are destroyed unread, and a streamed copy does not evict the
+    // live state); small ones stay cached (they are often activated soon).
+    if ((17 * (size_t(s.n) + size_t(s.m)) + 12 * size_t(s.m)) >= kStreamCopyBytes) {
+      streamAssign(c.head, s.head);
+      streamAssign(c.status, s.status);
+      streamAssign(c.x, s.x);
+      streamAssign(c.d, s.d);
+      streamAssign(c.w, s.w);
+    } else {
+      c.head = s.head;
+      c.status = s.status;
+      c.x = s.x;
+      c.d = s.d;
+      c.w = s.w;
+    }
+    c.infeasList = s.infeasList;
+    c.shifted = s.shifted;
+    c.wrongSign = s.wrongSign;
+    c.objective = s.objective;
+    c.valid = s.valid;
+    c.pos.clear();
+    c.lower.resize(0);
+    c.upper.resize(0);
+    c.cost.resize(0);
+    c.infeasVal.resize(0);
+    c.inList.clear();
+    for (int32_t r : s.infeasList) cp.infeasValue.push_back(s.infeasVal[size_t(r)]);
+    const double* const cl = lp_.colLower();
+    const double* const cu = lp_.colUpper();
+    const double* const rl = lp_.rowLower();
+    const double* const ru = lp_.rowUpper();
+    // Columns, then rows (two loops instead of a per-variable
+    // column/row select; the same differences in the same order).
+    const double* const mc = lp_.cost();
+    const size_t nm = size_t(n_) + size_t(m_);
+    // Outstanding shifts (see addShift) are re-compared.
+    for (int32_t v : s.shifted) noteBoundCost(v);
+    if (diffValid_ && diffVersion_ == lp_.version() && 2 * diffDirty_.size() <= nm) {
+      // The kept lists with the dirty variables re-compared (see
+      // diffDirty_), merged in ascending variable order.  A long dirty
+      // list (entry cost perturbations touch every perturbed column) is
+      // put in order by a scan of its flags instead of a sort.
+      if (64 * diffDirty_.size() <= nm) {
+        std::sort(diffDirty_.begin(), diffDirty_.end());
+      } else {
+        const uint8_t* const fl = diffFlag_.data();
+        int32_t* const out = diffDirty_.data();
+        size_t k = 0, v = 0;
+        for (; v + 8 <= nm; v += 8) {
+          uint64_t word;
+          std::memcpy(&word, fl + v, sizeof word);
+          if (!word) continue;
+          for (size_t u = v; u < v + 8; ++u)
+            if (fl[u]) out[k++] = int32_t(u);
+        }
+        for (; v < nm; ++v)
+          if (fl[v]) out[k++] = int32_t(v);
+      }
+      const int32_t* const dv = diffDirty_.data();
+      const size_t nd = diffDirty_.size();
+      // Runs of kept entries between dirty variables are appended whole.
+      {
+        const std::vector<int32_t>& idx = diffBoundIdx_;
+        const size_t nk = idx.size();
+        auto run = [&](size_t from, size_t to) {
+          if (from == to) return;
+          const std::ptrdiff_t f = std::ptrdiff_t(from), t = std::ptrdiff_t(to);
+          cp.boundIdx.insert(cp.boundIdx.end(), idx.begin() + f, idx.begin() + t);
+          cp.boundLower.insert(cp.boundLower.end(), diffBoundLower_.begin() + f, diffBoundLower_.begin() + t);
+          cp.boundUpper.insert(cp.boundUpper.end(), diffBoundUpper_.begin() + f, diffBoundUpper_.begin() + t);
+        };
+        size_t a = 0;
+        for (size_t q = 0; q < nd; ++q) {
+          const int32_t w = dv[q];
+          const size_t a0 = a;
+          while (a < nk && idx[a] < w) ++a;
+          run(a0, a);
+          if (a < nk && idx[a] == w) ++a;
+          const bool col = w < n_;
+          const int k = col ? w : w - n_;
+          if (std::memcmp(s.lower.data() + w, (col ? cl : rl) + k, sizeof(double)) != 0 ||
+              std::memcmp(s.upper.data() + w, (col ? cu : ru) + k, sizeof(double)) != 0) {
+            cp.boundIdx.push_back(w);
+            cp.boundLower.push_back(s.lower[size_t(w)]);
+            cp.boundUpper.push_back(s.upper[size_t(w)]);
+          }
+        }
+        run(a, nk);
+      }
+      {
+        const std::vector<int32_t>& idx = diffCostIdx_;
+        const size_t nk = idx.size();
+        auto run = [&](size_t from, size_t to) {
+          if (from == to) return;
+          const std::ptrdiff_t f = std::ptrdiff_t(from), t = std::ptrdiff_t(to);
+          cp.costIdx.insert(cp.costIdx.end(), idx.begin() + f, idx.begin() + t);
+          cp.costValue.insert(cp.costValue.end(), diffCostValue_.begin() + f, diffCostValue_.begin() + t);
+        };
+        size_t a = 0;
+        for (size_t q = 0; q < nd; ++q) {
+          const int32_t w = dv[q];
+          const size_t a0 = a;
+          while (a < nk && idx[a] < w) ++a;
+          run(a0, a);
+          if (a < nk && idx[a] == w) ++a;
+          if (!sameBits(s.cost[size_t(w)], w < n_ && mc ? mc[w] : 0.0)) {
+            cp.costIdx.push_back(w);
+            cp.costValue.push_back(s.cost[size_t(w)]);
+          }
+        }
+        run(a, nk);
+      }
+    } else {
+      auto diff = [&](int from, int to, const double* lo0, const double* up0, const double* c0) {
+        for (int v = from; v < to; ++v) {
+          const int k = v - from;
+          // Bitwise: an edit to -0 on a +0 model bound is a difference
+          // too, or the restored state is not the checkpointed one bit for
+          // bit.
+          if (std::memcmp(s.lower.data() + v, lo0 + k, sizeof(double)) != 0 ||
+              std::memcmp(s.upper.data() + v, up0 + k, sizeof(double)) != 0) {
+            cp.boundIdx.push_back(v);
+            cp.boundLower.push_back(s.lower[size_t(v)]);
+            cp.boundUpper.push_back(s.upper[size_t(v)]);
+          }
+          // Bitwise: an edit back to a zero cost may land on +0 where the
+          // model holds -0 (the expansion must reproduce the state exactly).
+          if (!sameBits(s.cost[size_t(v)], c0 ? c0[k] : 0.0)) {
+            cp.costIdx.push_back(v);
+            cp.costValue.push_back(s.cost[size_t(v)]);
+          }
+        }
+      };
+      diff(0, n_, cl, cu, mc);
+      diff(n_, n_ + m_, rl, ru, nullptr);
+    }
+    keepDiffLists(cp);
+  }
+  cp.mark = factor_.mark();
+  cp.lp = lp_;
+  cp.generation = generation_;
+  cp.heldBytes = cp.bytes();
+  ++counters_.checkpoints;
+}
+
+void DualSimplex::keepDiffLists(const Checkpoint& cp) {
+  const size_t nm = size_t(n_) + size_t(m_);
+  if (diffFlag_.size() != nm) {
+    diffFlag_.assign(nm, 0);
+    diffDirty_.clear();
+  } else {
+    clearDiffDirty();
+  }
+  diffBoundIdx_.assign(cp.boundIdx.begin(), cp.boundIdx.end());
+  diffBoundLower_.assign(cp.boundLower.begin(), cp.boundLower.end());
+  diffBoundUpper_.assign(cp.boundUpper.begin(), cp.boundUpper.end());
+  diffCostIdx_.assign(cp.costIdx.begin(), cp.costIdx.end());
+  diffCostValue_.assign(cp.costValue.begin(), cp.costValue.end());
+  diffValid_ = true;
+  diffVersion_ = lp_.version();
+  // Shifts outstanding now are undone to the base cost later: those
+  // variables are dirty from the start (see addShift).
+  for (int32_t v : state_.shifted) noteBoundCost(v);
+}
+
+void DualSimplex::expandCheckpoint(const Checkpoint& cp, DualState& out) const {
+  const DualState& c = cp.state;
+  const int n = c.n, m = c.m, nm = n + m;
+  out.n = n;
+  out.m = m;
+  out.head = c.head;
+  out.status = c.status;
+  out.x = c.x;
+  out.d = c.d;
+  out.w = c.w;
+  out.infeasList = c.infeasList;
+  out.shifted = c.shifted;
+  out.wrongSign = c.wrongSign;
+  out.objective = c.objective;
+  out.valid = c.valid;
+  out.pos.assign(size_t(nm), -1);
+  for (int r = 0; r < m; ++r) out.pos[size_t(c.head[size_t(r)])] = r;
+  out.lower.resize(size_t(nm));
+  out.upper.resize(size_t(nm));
+  out.cost.resize(size_t(nm));
+  // The model bounds of the checkpoint's own row set.
+  const LpData& L = cp.lp.numRow() == m && cp.lp.numCol() == n ? cp.lp : lp_;
+  std::copy(L.colLower(), L.colLower() + n, out.lower.data());
+  std::copy(L.rowLower(), L.rowLower() + m, out.lower.data() + n);
+  std::copy(L.colUpper(), L.colUpper() + n, out.upper.data());
+  std::copy(L.rowUpper(), L.rowUpper() + m, out.upper.data() + n);
+  std::copy(L.cost(), L.cost() + n, out.cost.data());
+  std::fill(out.cost.data() + n, out.cost.data() + nm, 0.0);
+  for (size_t a = 0; a < cp.boundIdx.size(); ++a) {
+    out.lower[size_t(cp.boundIdx[a])] = cp.boundLower[a];
+    out.upper[size_t(cp.boundIdx[a])] = cp.boundUpper[a];
+  }
+  for (size_t a = 0; a < cp.costIdx.size(); ++a) out.cost[size_t(cp.costIdx[a])] = cp.costValue[a];
+  out.infeasVal.resize(0);
+  out.infeasVal.resize(size_t(m));
+  out.inList.assign(size_t(m), 0);
+  for (size_t a = 0; a < c.infeasList.size(); ++a) {
+    const size_t r = size_t(c.infeasList[a]);
+    out.inList[r] = 1;
+    out.infeasVal[r] = cp.infeasValue[a];
+  }
+}
+
+bool DualSimplex::activateRows(const Checkpoint& cp) {
+  CycleScope scope_(counters_.extraCycles[kXActivate]);
+  if (!loaded_ || cp.generation != generation_ || !cp.state.valid) return false;
+  ++counters_.activations;
+  expandCheckpoint(cp, expandScratch_);
+  const DualState& src = expandScratch_;
+  // Verification base: a restore by tag keeps the incremental
+  // base.  Everything the full pass checks is a function of (x, bounds,
+  // status, cost, d) per variable; the variables where the checkpoint
+  // differs from the live state become dirty (rows whose dual differs:
+  // dirty dual rows), so the base stays exact for everything else.  O(n+m)
+  // compares against the O(nnz) full pass.  Cold restores (refactor from
+  // statuses) and exchange restores keep the full pass.
+  if (vBaseValid_ && cfg_.incrementalVerify) {
+    const DualState& a = state_;
+    const DualState& b = src;
+    const int nm = n_ + m_;
+    // Two passes: branch-free flags over the six arrays, then the
+    // touches in ascending order, as the single fused loop made them
+    // (touchVar / touchDualRow read no state).
+    if (activateDiff_.size() < size_t(nm)) activateDiff_.resize(size_t(nm));
+    uint8_t* const f = activateDiff_.data();
+    {
+      const double *const ax = a.x.data(), *const bx = b.x.data();
+      const double *const al = a.lower.data(), *const bl = b.lower.data();
+      const double *const au = a.upper.data(), *const bu = b.upper.data();
+      const double *const ac = a.cost.data(), *const bc = b.cost.data();
+      const double *const ad = a.d.data(), *const bd = b.d.data();
+      const uint8_t *const as = a.status.data(), *const bs = b.status.data();
+      int v = 0;
+#if defined(__SSE2__)
+      // Two variables per step; _mm_cmpneq_pd is C's != (true when
+      // unordered), so the flags are the scalar loop's bit for bit.
+      for (; v + 2 <= nm; v += 2) {
+        __m128d q = _mm_cmpneq_pd(_mm_loadu_pd(ax + v), _mm_loadu_pd(bx + v));
+        q = _mm_or_pd(q, _mm_cmpneq_pd(_mm_loadu_pd(al + v), _mm_loadu_pd(bl + v)));
+        q = _mm_or_pd(q, _mm_cmpneq_pd(_mm_loadu_pd(au + v), _mm_loadu_pd(bu + v)));
+        q = _mm_or_pd(q, _mm_cmpneq_pd(_mm_loadu_pd(ac + v), _mm_loadu_pd(bc + v)));
+        q = _mm_or_pd(q, _mm_cmpneq_pd(_mm_loadu_pd(ad + v), _mm_loadu_pd(bd + v)));
+        const int bits = _mm_movemask_pd(q);
+        f[v] = uint8_t((bits & 1) | (as[v] != bs[v]));
+        f[v + 1] = uint8_t((bits >> 1) | (as[v + 1] != bs[v + 1]));
+      }
+#endif
+      for (; v < nm; ++v)
+        f[v] = uint8_t((ax[v] != bx[v]) | (al[v] != bl[v]) | (au[v] != bu[v]) | (as[v] != bs[v]) | (ac[v] != bc[v]) |
+                       (ad[v] != bd[v]));
+    }
+    for (int v = 0; v < nm; ++v) {
+      if (!f[v]) continue;
+      const size_t k = size_t(v);
+      touchVar(v);
+      if (v >= n_ && a.d[k] != b.d[k]) touchDualRow(v - n_);
+    }
+    ++counters_.activationDiffs;
+  } else {
+    invalidateVerifyBase();
+  }
+  // LP costs of the checkpoint (costs are state, like the bounds).
+  if (!costEditList_.empty() || !cp.baseCostIdx.empty()) {
+    for (int32_t j : costEditList_) setBaseCost(j, lp_.cost()[j]);
+    for (size_t a = 0; a < cp.baseCostIdx.size(); ++a) setBaseCost(cp.baseCostIdx[a], cp.baseCostValue[a]);
+    size_t k = 0;
+    for (int32_t j : costEditList_) {
+      if (baseCost_[size_t(j)] != lp_.cost()[j])
+        costEditList_[k++] = j;
+      else
+        costEdited_[size_t(j)] = 0;
+    }
+    costEditList_.resize(k);
+  }
+  dualFeasibleKnown_ = false;
+  exportBoundDuals_ = false;
+  hasRay_ = false;
+  hasPrimalRay_ = false;
+  // Artificial bounds belong to the live state, which is replaced (a
+  // checkpoint never holds any: finish releases them).
+  for (int32_t v : artList_) artSide_[size_t(v)] = 0;
+  artList_.clear();
+  artCount_ = 0;
+  artM_ = 0;
+  needPhase1_ = false;
+  const uint8_t* const ns = src.status.data();
+  for (int j = 0; j < n_; ++j) {
+    const bool on = varEligible(ns[j]);
+    if (elig_.isEligible(j) != on) elig_.setEligible(j, on);
+  }
+  std::swap(state_, expandScratch_);
+  // The restored bounds and costs differ from the model exactly at
+  // the checkpoint's lists (when it was taken on this table).
+  if (cp.lp.version() == lp_.version() && cp.state.n == n_ && cp.state.m == m_)
+    keepDiffLists(cp);
+  else
+    dropDiffLists();
+  // A restored mark whose epoch cannot serve the live rows (layoutOk()
+  // false: header not rebuildable or a ghost slack nonbasic) refactors.
+  if (!factor_.restore(cp.mark) || !factor_.layoutOk()) {
+    ++counters_.activationRefactors;
+    std::vector<BasisFactor::Replacement> repl;
+    if (!factor_.refactor(state_.head.data(), nullptr, nullptr, &repl)) {
+      state_.valid = false;
+      return false;
+    }
+    ++counters_.refactors;
+    itersSinceRefactor_ = 0;
+    if (!repl.empty()) {
+      // The checkpoint's basis no longer factors cleanly: repair and
+      // recompute (the values of the repaired basis differ).
+      for (const auto& rp : repl) {
+        state_.pos[size_t(rp.removed)] = -1;
+        state_.status[size_t(rp.removed)] = kVarFree;
+        placeNonbasic(rp.removed);
+        state_.pos[size_t(rp.inserted)] = rp.position;
+        state_.status[size_t(rp.inserted)] = kVarBasic;
+        state_.w[size_t(rp.position)] = 1.0;
+        if (rp.removed < n_) elig_.setEligible(rp.removed, varEligible(state_.status[size_t(rp.removed)]));
+      }
+      invalidateVerifyBase();
+      recomputePrimal();
+      recomputeDuals();
+      rebuildInfeasibility();
+      fixDualInfeasibility(true);
+    }
+  }
+  // The Harris ramp and the own refactor trigger count the updates on top
+  // of the restored factor (they were left at the
+  // pre-activate solve's count).
+  itersSinceRefactor_ = factor_.numUpdates();
+  // An epoch past the update cap (extendPastCap) had fresh values at
+  // least every 64 of its iterations, so the checkpoint's own count stands
+  // in for its updates; counting all of them made every solve after such
+  // an activation recompute x and d and run the full verification.
+  const int stale =
+      itersSinceRefactor_ > tol_.maxUpdates ? std::min(itersSinceRefactor_, cp.sinceFresh) : itersSinceRefactor_;
+  itersSinceFresh_ = std::max(itersSinceFresh_, stale);
+  lastObjective_ = kLpInf;
+  return true;
+}
+
+bool DualSimplex::checkEligible() const {
+  if (!loaded_ || !elig_.check(lp_)) return false;
+  for (int j = 0; j < n_; ++j)
+    if (elig_.isEligible(j) != varEligible(state_.status[size_t(j)])) return false;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Iteration.
+
+void DualSimplex::gatherPositionArrays() {
+  flushPositionX();
+  const DualState& s = state_;
+  const size_t m = size_t(m_);
+  if (posX_.size() != m) {
+    posX_.resize(m);
+    posLower_.resize(m);
+    posUpper_.resize(m);
+    posTolP_.resize(m);
+    posCost_.resize(m);
+  }
+  const int32_t* const head = s.head.data();
+  for (size_t r = 0; r < m; ++r) {
+    const size_t v = size_t(head[r]);
+    posX_[r] = s.x[v];
+    posLower_[r] = s.lower[v];
+    posUpper_[r] = s.upper[v];
+    posTolP_[r] = tolP_[v];
+    posCost_[r] = s.cost[v];
+  }
+  posValid_ = true;
+  ++counters_.positionGathers;
+}
+
+bool DualSimplex::tieStepPinned(double sign, double harrisF, double cand) const {
+  // The ratio test's tMax is the minimum relaxed ratio over the
+  // candidates (RatioTest::run).  Among the candidates the tie ladder
+  // leaves alone (free columns, columns already shifted, reduced costs
+  // beyond tolD), one with a relaxed ratio <= 0 and an infinite range
+  // (no bound flip can pass it) keeps tMax <= 0 and so the step at zero,
+  // whatever the ladder shifts.
+  const DualState& s = state_;
+  const double* const av = alphaRow_.values();
+  const int32_t* const ai = alphaRow_.index();
+  for (int a = 0, c = alphaRow_.count(); a < c; ++a) {
+    const int j = ai[a];
+    const uint8_t st = s.status[size_t(j)];
+    const double ahat = sign * av[j];
+    const double dj = s.d[size_t(j)];
+    if (st == kVarFree) {
+      if (std::fabs(ahat) <= cand) continue;
+      if (dj / ahat <= 0) return true;
+      continue;
+    }
+    double sgn;
+    if (st == kVarLower && ahat > cand)
+      sgn = 1;
+    else if (st == kVarUpper && ahat < -cand)
+      sgn = -1;
+    else
+      continue;
+    const double tolDj = tolD_[size_t(j)];
+    const bool shiftable = std::fabs(dj) <= tolDj && s.cost[size_t(j)] == baseCost_[size_t(j)];
+    if (shiftable) continue;
+    // A boxed candidate may be flipped past (BFRT): it pins nothing.
+    if (s.upper[size_t(j)] - s.lower[size_t(j)] < kLpInf) continue;
+    if ((dj + sgn * harrisF * tolDj) / ahat <= 0) return true;
+  }
+  return false;
+}
+
+int DualSimplex::selectLeavingRow() {
+  DualState& s = state_;
+  int best = -1;
+  double bestScore = 0;
+  size_t k = 0;
+  for (size_t a = 0; a < s.infeasList.size(); ++a) {
+    const int r = s.infeasList[a];
+    const double iv = s.infeasVal[size_t(r)];
+    if (iv == 0) {
+      s.inList[size_t(r)] = 0;
+      continue;
+    }
+    s.infeasList[k++] = r;
+    if (rejected_[size_t(r)]) continue;
+    const double score = iv / s.w[size_t(r)];
+    if (score > bestScore || (score == bestScore && r < best)) {
+      bestScore = score;
+      best = r;
+    }
+  }
+  s.infeasList.resize(k);
+  return best;
+}
+
+bool DualSimplex::priceRows(const IndexedVector& rho) {
+  // The per-solve PRICE passes (entry perturbation, shift removal)
+  // price rho = B^-T dc_B over every eligible column.  price() goes
+  // row-wise only below 10% of m nonzeros; here the rows are weighted by
+  // their eligible lengths (a fairly dense rho may hold few entries of A).
+  // Row-wise when they hold at most
+  // rowwiseDualFraction of nnz(A); same values up to summation order.
+  if (!(rowwiseFraction() > 0)) return false;
+  const int32_t* const rs = elig_.rowStart();
+  const int32_t* const re = elig_.eligEnd();
+  const double* const rv = rho.values();
+  const int64_t limit = int64_t(rowwiseFraction() * double(lp_.numNz()));
+  int64_t work = 0;
+  rowList_.clear();
+  if (rho.indexed()) {
+    const int32_t* const ri = rho.index();
+    for (int a = 0, c = rho.count(); a < c && work <= limit; ++a)
+      if (rv[ri[a]] != 0) {
+        rowList_.push_back(ri[a]);
+        work += re[ri[a]] - rs[ri[a]];
+      }
+  } else {
+    for (int i = 0; i < m_ && work <= limit; ++i)
+      if (rv[i] != 0) {
+        rowList_.push_back(i);
+        work += re[i] - rs[i];
+      }
+  }
+  if (work > limit) return false;
+  factor_.noteIterationWork(work + int64_t(rowList_.size()));
+  const DualState& s = state_;
+  const int32_t* const col = elig_.colOf();
+  const double* const val = elig_.value();
+  alphaRow_.clear();
+  alphaRow_.dropIndex();
+  double* const av = alphaRow_.values();
+  for (int32_t i : rowList_) {
+    const double r = rv[i];
+    for (int32_t k = rs[i], end = re[i]; k < end; ++k) av[col[k]] += r * val[k];
+  }
+  for (int32_t i : rowList_)
+    if (s.status[size_t(n_ + i)] != kVarBasic) av[n_ + i] = -rv[i];
+  alphaRow_.pack(tol_.drop);
+  return true;
+}
+
+void DualSimplex::price(const IndexedVector& rho) {
+  const DualState& s = state_;
+  alphaRow_.clear();
+  const double* const rv = rho.values();
+  const int32_t* const ri = rho.index();
+  const int rc = rho.count();
+  if (double(rc) < 0.10 * m_) {
+    const int32_t* const rs = elig_.rowStart();
+    const int32_t* const re = elig_.eligEnd();
+    const int32_t* const col = elig_.colOf();
+    const double* const val = elig_.value();
+    // Index maintenance only while the result can stay below the indexed
+    // fill (bound: the eligible row lengths); else raw accumulation and the
+    // final pack rebuilds the index (same sums, same order).
+    int64_t bound = 0;
+    const int64_t limit = int64_t(tol_.indexedFill * double(alphaRow_.dim()));
+    for (int a = 0; a < rc && bound <= limit; ++a) bound += re[ri[a]] - rs[ri[a]];
+    factor_.noteIterationWork(bound + rc);
+    if (bound <= limit) {
+      for (int a = 0; a < rc; ++a) {
+        const int i = ri[a];
+        const double r = rv[i];
+        for (int32_t k = rs[i], end = re[i]; k < end; ++k) alphaRow_.add(col[k], r * val[k]);
+      }
+    } else {
+      alphaRow_.dropIndex();
+      double* const av = alphaRow_.values();
+      for (int a = 0; a < rc; ++a) {
+        const int i = ri[a];
+        const double r = rv[i];
+        for (int32_t k = rs[i], end = re[i]; k < end; ++k) av[col[k]] += r * val[k];
+      }
+    }
+  } else if (++counters_.priceColumnPasses,
+             cfg_.priceAscendingRows && lp_.rowSortedColumns() && priceRowsCheaper(rho)) {
+    // The column-wise PRICE below, computed row-wise over the eligible
+    // row lists with the rows of rho visited in ascending order: each
+    // alphaRow_j is the same sum in the same order (rows ascending, zero
+    // rho skipped), the same drop and the same ascending index (dense pack),
+    // i.e. bitwise the column-wise result, at the cost of the rho rows
+    // instead of every eligible column.  Taken when that is cheaper (a
+    // moderately dense rho with short rows).  Work
+    // is charged as the column-wise pass (unchanged refactor and tick
+    // accounting).
+    ++counters_.priceRowsAscending;
+    factor_.noteIterationWork(int64_t(lp_.colStart()[n_]) + m_);
+    const int32_t* const rs = elig_.rowStart();
+    const int32_t* const re = elig_.eligEnd();
+    const int32_t* const col = elig_.colOf();
+    const double* const val = elig_.value();
+    alphaRow_.dropIndex();
+    double* const av = alphaRow_.values();
+    // The eligible lists may still hold a column fixed by a bound edit
+    // (status kVarFixed; the column pass skips it): filter by status.
+    const uint8_t* const stv = s.status.data();
+    const uint8_t* const st = stv + n_;
+    for (int i = 0; i < m_; ++i) {
+      const double r = rv[i];
+      if (r == 0) continue;
+      for (int32_t k = rs[i], end = re[i]; k < end; ++k) {
+        const int j = col[k];
+        if (stv[j] != kVarFixed) av[j] += r * val[k];
+      }
+      if (st[i] != kVarBasic) av[n_ + i] = -r;
+    }
+    alphaRow_.pack(tol_.drop);
+    return;
+  } else {
+    // Column-wise PRICE with the drop and the ascending index of pack()
+    // fused in (one sweep instead of two; same values, same index
+    // order: structurals ascending, then logicals ascending).
+    const int32_t* const cs = lp_.colStart();
+    const int32_t* const rix = lp_.rowIndex();
+    const double* const cv = lp_.colValue();
+    double* const av = alphaRow_.values();
+    int32_t* const out = alphaRow_.index();
+    const double drop = tol_.drop;
+    int cnt = 0;
+    factor_.noteIterationWork(int64_t(cs[n_]) + m_);
+    for (int j = 0; j < n_; ++j) {
+      if (!varEligible(s.status[size_t(j)])) continue;
+      double sum = 0;
+      for (int32_t e = cs[j]; e < cs[j + 1]; ++e) sum += rv[rix[e]] * cv[e];
+      if (!(std::fabs(sum) < drop)) {
+        av[j] = sum;
+        out[cnt++] = j;
+      }
+    }
+    const uint8_t* const st = s.status.data() + n_;
+    for (int i = 0; i < m_; ++i) {
+      const double r = rv[i];
+      if (r == 0 || st[i] == kVarBasic || std::fabs(r) < drop) continue;
+      av[n_ + i] = -r;
+      out[cnt++] = n_ + i;
+    }
+    alphaRow_.adoptIndex(cnt);
+    return;
+  }
+  for (int a = 0; a < rc; ++a) {
+    const int i = ri[a];
+    if (s.status[size_t(n_ + i)] != kVarBasic) alphaRow_.set(n_ + i, -rv[i]);
+  }
+  alphaRow_.pack(tol_.drop);
+}
+
+bool DualSimplex::priceRowsCheaper(const IndexedVector& rho) const {
+  // Row pass: the eligible lengths of the rho rows plus the O(m) scan and
+  // the O(n + m) dense pack; column pass: every column (eligible ones are
+  // summed; the rest cost the status test) plus the O(m) logical loop.
+  const int32_t* const rs = elig_.rowStart();
+  const int32_t* const re = elig_.eligEnd();
+  const int64_t colWork = int64_t(lp_.colStart()[n_]) + n_ + m_;
+  int64_t rowWork = int64_t(m_) + (n_ + m_) / 2;
+  const double* const rv = rho.values();
+  if (rho.indexed()) {
+    const int32_t* const ri = rho.index();
+    for (int a = 0, c = rho.count(); a < c && rowWork < colWork; ++a) rowWork += re[ri[a]] - rs[ri[a]];
+  } else {
+    for (int i = 0; i < m_ && rowWork < colWork; ++i)
+      if (rv[i] != 0) rowWork += re[i] - rs[i];
+  }
+  return double(rowWork) < cfg_.priceRowsShare * double(colWork);
+}
+
+void DualSimplex::refineRowSolution(double* y, const double* target, int steps) {
+  // Iterative refinement of y^T B = target^T (positions): the residual on
+  // the basic columns is computed in long double and solved back through
+  // the current factor.  The residual is tiny and the solve kernels drop
+  // entries below an absolute tolerance, so it is scaled up by a power of
+  // two (exact) and the correction scaled back.
+  const DualState& s = state_;
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  std::vector<double>& res = refineScratch_;
+  for (int step = 0; step < steps; ++step) {
+    double resMax = 0;
+    for (int q = 0; q < m_; ++q) {
+      const int v = s.head[size_t(q)];
+      long double z = 0;
+      if (v < n_) {
+        for (int32_t e = cs[v]; e < cs[v + 1]; ++e) z += static_cast<long double>(y[ri[e]]) * cv[e];
+      } else {
+        z = -y[v - n_];
+      }
+      z -= target[q];
+      res[size_t(q)] = double(z);
+      resMax = std::max(resMax, std::fabs(res[size_t(q)]));
+    }
+    if (!(resMax > 0) || !std::isfinite(resMax)) return;
+    int ex = 0;
+    std::frexp(resMax, &ex);
+    rowRhs_.clear();
+    for (int q = 0; q < m_; ++q)
+      if (res[size_t(q)] != 0) rowRhs_.set(q, std::ldexp(res[size_t(q)], -ex));
+    factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
+    rowRhs_.clear();
+    const double* const dv = rho_.values();
+    for (int i = 0; i < m_; ++i)
+      if (dv[i] != 0) y[i] -= std::ldexp(dv[i], ex);
+    rho_.clear();
+  }
+}
+
+bool DualSimplex::lagrangianBound(double& bound) {
+  // y from the ORIGINAL basic costs first: a basic column carrying a
+  // cost shift or perturbation gets d~_j = -shift there, and on a column
+  // with an infinite side that alone voided every claim (OR: a perturbed
+  // basic lambda, cutoff never proven, nodes solved to optimality instead).
+  // The shifted-cost y (the dual simplex's own) is the fallback; any y is
+  // valid, so the larger finite bound is kept.
+  bool shiftedBasic = false;
+  for (int r = 0; r < m_ && !shiftedBasic; ++r) {
+    const int32_t v = state_.head[size_t(r)];
+    shiftedBasic = state_.cost[size_t(v)] != baseCost_[size_t(v)];
+  }
+  double b0 = -kLpInf;
+  const bool c0 = lagrangianBoundFrom(true, b0);
+  if (!shiftedBasic) {
+    bound = b0;
+    return c0;
+  }
+  if (c0 && b0 > lagrangianTarget_) {
+    bound = b0;
+    return true;
+  }
+  // The y0 vectors are kept so that returning b0 after the y' pass
+  // needs no third pass: the exported duals (boundY_/boundD_) must be those
+  // of the returned bound.
+  if (c0) {
+    std::copy(boundY_.begin(), boundY_.end(), boundY0_.begin());
+    std::copy(boundD_.begin(), boundD_.end(), boundD0_.begin());
+  }
+  double b1 = -kLpInf;
+  const bool c1 = lagrangianBoundFrom(false, b1);
+  if (c1 && (!c0 || b1 >= b0)) {
+    bound = b1;
+    return true;
+  }
+  if (!c0) {
+    bound = -kLpInf;
+    return false;
+  }
+  boundY_.swap(boundY0_);
+  boundD_.swap(boundD0_);
+  bound = b0;
+  return true;
+}
+
+bool DualSimplex::lagrangianBoundFrom(bool baseCosts, double& bound) {
+  flushPositionX();
+  // One consistent set of values: y is solved fresh from
+  // the current (possibly shifted) basic costs and refined; rows with a
+  // basic logical take their exact value y_i = -cost_{n+i} (a choice of
+  // y, so still one vector); then d~_j = c_j - y^T a_j is computed from
+  // that y with the ORIGINAL costs for EVERY structural, basics included,
+  // and L(y) from those d~ and y only.  Any y gives a valid bound; the
+  // only tolerance is that an infinite-side d~_j indistinguishable from
+  // zero, |d~_j| <= tau_j = 2 (nnz_j + 2) 2^-53 (|c_j| + sum |y_i a_ij|),
+  // is ignored.  The rounding of the sum is subtracted from L.
+  // relaxedBound (default): L is the bound of the LP with every bound
+  // relaxed by tolP, L - tolP (sum |d~_j| + sum |y_i|): never above the
+  // optimum of a tolerance-feasible LP (an LP infeasible only within tolP
+  // would otherwise get an arbitrarily large L through huge y_i).
+  const DualState& s = state_;
+  ++counters_.cutoffPasses;
+  double* const y = boundY_.data();
+  rowRhs_.clear();
+  const double* const yc = baseCosts ? baseCost_.data() : s.cost.data();
+  for (int r = 0; r < m_; ++r) {
+    const double c = yc[size_t(s.head[size_t(r)])];
+    if (c != 0) rowRhs_.set(r, c);
+  }
+  factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
+  rowRhs_.clear();
+  {
+    const double* const yv = rho_.values();
+    for (int i = 0; i < m_; ++i) y[i] = yv[i];
+  }
+  rho_.clear();
+  if (cfg_.boundRefineSteps > 0 && lagrangianTarget_ < kLpInf) {
+    // a cutoff check first takes L(y) of the unrefined y (any y is a
+    // valid multiplier vector).  Refinement only decided the outcome where
+    // that y has no finite bound (an infinite-side d~_j above its rounding
+    // threshold); a finite unrefined bound gives the refined one's claim
+    // or failure, so it is returned as it is.  Refinement then starts from the same BTRAN y.
+    std::copy(y, y + m_, boundYRaw_.begin());
+    if (lagrangianBoundOfY(yc, true, bound)) return true;
+    ++counters_.cutoffRefines;
+    std::copy(boundYRaw_.begin(), boundYRaw_.end(), y);
+  }
+  if (cfg_.boundRefineSteps > 0) {
+    double* const target = yScratch_.data();
+    for (int q = 0; q < m_; ++q) target[q] = yc[size_t(s.head[size_t(q)])];
+    refineRowSolution(y, target, cfg_.boundRefineSteps);
+  }
+  return lagrangianBoundOfY(yc, false, bound);
+}
+
+bool DualSimplex::lagrangianBoundOfY(const double* yc, bool stopAtNoClaim, double& bound) {
+  const DualState& s = state_;
+  double* const y = boundY_.data();
+  for (int i = 0; i < m_; ++i)
+    if (s.status[size_t(n_ + i)] == kVarBasic) y[i] = -yc[size_t(n_ + i)];
+  {
+    // A different y is still a valid multiplier vector: BTRAN
+    // noise on the entries that should vanish (y_i ~ 1e-18 against O(1)
+    // entries, on rows whose demanded side is infinite) voids claims after
+    // cold restores.  Entries below boundDropRel * max |y| are
+    // set to 0, and so is any entry pointing at an infinite side of its
+    // row (its term would be -inf); d~ is computed from this y below.
+    double ymax = 0;
+    for (int i = 0; i < m_; ++i) ymax = std::max(ymax, std::fabs(y[i]));
+    const double drop = cfg_.boundDropRel * ymax;
+    for (int i = 0; i < m_; ++i) {
+      const double yi = y[i];
+      if (yi == 0) continue;
+      if (std::fabs(yi) <= drop || std::isinf(yi > 0 ? trueLower(n_ + i) : trueUpper(n_ + i))) y[i] = 0;
+    }
+  }
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  constexpr double kU = 1.1102230246251565e-16;  // 2^-53
+  // Products d~ * bound are scale-invariant (powers of two cancel), so the
+  // scaled data give the original-unit sum exactly up to rounding.
+  CompSum L;
+  L.add(lp_.offset());
+  double err = 0;
+  bool claim = true;
+  // Sparse y (after the clean-up above) -> row-wise sums.
+  long double* const dlRow = dlRowScratch_.data();
+  double* const magRow = magRowScratch_.data();
+  const bool rowwise = rowwiseReducedCosts(lp_, y, nullptr, baseCost_.data(), rowwiseFraction(), dlRow, magRow);
+  ++(rowwise ? counters_.rowwiseDualPasses : counters_.columnwiseDualPasses);
+  for (int j = 0; j < n_; ++j) {
+    long double dl = baseCost_[size_t(j)];
+    double mag = std::fabs(baseCost_[size_t(j)]);
+    if (rowwise) {
+      dl = dlRow[j];
+      mag = magRow[j];
+    } else {
+      for (int32_t e = cs[j]; e < cs[j + 1]; ++e) {
+        const double yv = y[ri[e]];
+        if (yv == 0) continue;
+        dl -= static_cast<long double>(yv) * cv[e];
+        mag += std::fabs(yv * cv[e]);
+      }
+    }
+    const double dj = double(dl);
+    boundD_[size_t(j)] = dj;
+    if (dj == 0 || !claim) continue;
+    const double tau = 2.0 * double(cs[j + 1] - cs[j] + 2) * kU * mag;
+    // True bounds: an artificial side (dual phase 1) reads as infinite.
+    const double b = dj > 0 ? trueLower(j) : trueUpper(j);
+    if (std::isinf(b)) {
+      if (std::fabs(dj) > tau) {
+        claim = false;
+        if (stopAtNoClaim) break;
+      }
+      continue;
+    }
+    L.add(dj * b);
+    err += (tau + 2 * kU * std::fabs(dj)) * std::fabs(b);
+    if (cfg_.relaxedBound) err += std::fabs(dj) * tolP_[size_t(j)];
+  }
+  for (int i = 0; i < m_ && claim; ++i) {
+    const double yi = y[i];
+    if (yi == 0) continue;
+    const double b = yi > 0 ? trueLower(n_ + i) : trueUpper(n_ + i);
+    if (std::isinf(b)) {
+      claim = false;
+      break;
+    }
+    L.add(yi * b);
+    err += 2 * kU * std::fabs(yi * b);
+    if (cfg_.relaxedBound) err += std::fabs(yi) * tolP_[size_t(n_ + i)];
+  }
+  // The rounding of the compensated sum's value itself
+  // (at most u |L|) and of the subtraction below are charged too.
+  const double Lv = L.value();
+  bound = claim ? Lv - (err + 2 * kU * std::fabs(Lv)) : -kLpInf;
+  return claim;
+}
+
+double DualSimplex::cutoffScreen() {
+  flushPositionX();
+  // L(y0) with y0 from the original basic costs: sum_j d~0_j x_j = c^T x
+  // for every x with A x = s and d~0 = 0 on the basics, so L(y0) = c^T x
+  // (original costs, current point) less the wrong-sign charges of d~0 and
+  // the relaxed-bound charge.  The screen is c^T x: an upper estimate of
+  // the y0 bound without a matrix pass (the shifted incremental objective
+  // c~^T x would include the perturbation).
+  // O(number of nonzero original costs).
+  if (costNzDirty_) {
+    costNz_.clear();
+    for (int v = 0, nm = n_ + m_; v < nm; ++v)
+      if (baseCost_[size_t(v)] != 0) costNz_.push_back(v);
+    costNzDirty_ = false;
+  }
+  const double* const x = state_.x.data();
+  const double* const c0 = baseCost_.data();
+  double L = lp_.offset();
+  for (int32_t v : costNz_) L += c0[v] * x[v];
+  return L;
+}
+
+bool DualSimplex::cutoffTrigger(double cutoff, bool atShiftRemoval) {
+  // Screen when the shifted objective is above the cutoff (every
+  // iteration); full check only when the screen clears the cutoff; a failed full check
+  // backs the next one off geometrically (1, 2, 4, ... cutoffBackoffCap).
+  if (atShiftRemoval ? solveIterations_ == lastCutoffCheck_ : solveIterations_ < nextCutoffAt_) return false;
+  bool full;
+  double est = -kLpInf;
+  {
+    PassScope p_(counters_, kPassCutoffScreen);
+    ++counters_.cutoffScreens;
+    est = cutoffScreen();
+    full = est > cutoff + cfg_.cutoffScreenMargin * (1 + std::fabs(cutoff));
+  }
+  if (!full) {
+    ++counters_.cutoffScreenSkips;
+    nextCutoffAt_ = solveIterations_ + 1;
+    return false;
+  }
+  lastCutoffCheck_ = solveIterations_;
+  // The estimate costs O(n + m); it runs only where the last full check's
+  // charges (screen less bound) were of the size of the screen's margin.
+  if (est == -kLpInf || !(est - cutoff < 2 * proofCharge_) || !cutoffPredictedBelow(est, cutoff)) {
+    const bool claimed = cutoffProven(cutoff);
+    if (est != -kLpInf && lastCheckBound_ > -kLpInf) proofCharge_ = std::max(0.0, est - lastCheckBound_);
+    if (claimed) return true;
+  }
+  nextCutoffAt_ = solveIterations_ + cutoffBackoff_;
+  cutoffBackoff_ = std::min(2 * cutoffBackoff_, cfg_.cutoffBackoffCap);
+  return false;
+}
+
+void DualSimplex::debugGap(FILE* out) {
+  const DualState& s = state_;
+  double L = -kLpInf, Lx = -kLpInf;
+  const bool keepRelaxed = cfg_.relaxedBound;
+  cfg_.relaxedBound = false;
+  lagrangianBoundFrom(true, Lx);
+  cfg_.relaxedBound = keepRelaxed;
+  std::fprintf(out, "gap: unrelaxed L0=%.12g\n", Lx);
+  const bool ok = lagrangianBoundFrom(true, L);
+  double ctx = lp_.offset();
+  for (int v = 0; v < n_ + m_; ++v) ctx += baseCost_[size_t(v)] * s.x[size_t(v)];
+  std::fprintf(out, "gap: ctx=%.12g L0=%.12g ok=%d obj=%.12g shifted=%zu valid=%d\n", ctx, L, int(ok),
+               lp_.offset() + s.objective, s.shifted.size(), int(s.valid));
+  std::vector<std::pair<double, int>> top;
+  for (int v = 0; v < n_ + m_; ++v) {
+    const uint8_t st = s.status[size_t(v)];
+    const double dt = v < n_ ? boundD_[size_t(v)] : boundY_[size_t(v - n_)];
+    const double lo = s.lower[size_t(v)], up = s.upper[size_t(v)], x = s.x[size_t(v)];
+    double charge = 0;
+    if (st == kVarBasic) {
+      charge = std::fabs(dt) * std::max(std::fabs(x - lo), std::fabs(up - x));
+      if (std::isinf(charge)) charge = std::fabs(dt) * 1e30;
+    } else if (dt != 0) {
+      const double b = dt > 0 ? lo : up;
+      charge = std::isinf(b) ? 1e30 * std::fabs(dt) : dt * (x - b);
+    }
+    double pinf = 0;
+    if (x < lo) pinf = lo - x;
+    if (x > up) pinf = x - up;
+    if (charge > 1e-6 || pinf > 0) top.push_back({std::max(charge, pinf), v});
+  }
+  std::sort(top.begin(), top.end(),
+            [](const std::pair<double, int>& a, const std::pair<double, int>& b) { return a.first > b.first; });
+  for (size_t k = 0; k < top.size() && k < 15; ++k) {
+    const int v = top[k].second;
+    const double dt = v < n_ ? boundD_[size_t(v)] : boundY_[size_t(v - n_)];
+    std::fprintf(out,
+                 "  v=%d%s st=%d x=%.9g lo=%.9g up=%.9g d~=%.3e dmaint=%.3e tolD=%.2e tolP=%.2e cost=%.4g base=%.4g "
+                 "scale=%.3g score=%.3e\n",
+                 v, v < n_ ? "" : "(row)", int(s.status[size_t(v)]), s.x[size_t(v)], s.lower[size_t(v)],
+                 s.upper[size_t(v)], dt, s.d[size_t(v)], tolD_[size_t(v)], tolP_[size_t(v)], s.cost[size_t(v)],
+                 baseCost_[size_t(v)], scale_[size_t(v)], top[k].first);
+  }
+}
+
+bool DualSimplex::cutoffPredictedBelow(double screen, double cutoff) {
+  // L(y) = c^T x - sum_v d~_v (x_v - b_v) - tolP sum_v |d~_v| (+ the
+  // rounding charge) with b_v the side the sign of d~_v selects.  With the
+  // maintained reduced costs less the cost edits standing in for d~ on the
+  // nonbasic variables (d~ = 0 on the basics), the wrong-sign and the
+  // relaxed-bound charges are estimated in O(n + m) without a BTRAN or a
+  // matrix pass.  The relaxed-bound charge is what usually fails the
+  // proofs.  Below
+  // only when the estimate clears the cutoff by a margin of its own size
+  // and the wrong-sign part is small next to the relaxed-bound part (where
+  // the basic cost edits make y differ from the maintained duals, the
+  // wrong-sign estimate is the unreliable part).
+  const DualState& s = state_;
+  const int nm = n_ + m_;
+  double ws = 0, rel = 0;
+  for (int v = 0; v < nm; ++v) {
+    if (s.status[size_t(v)] == kVarBasic) continue;
+    const double dt = s.d[size_t(v)] - (s.cost[size_t(v)] - baseCost_[size_t(v)]);
+    if (dt == 0) continue;
+    const double b = dt > 0 ? trueLower(v) : trueUpper(v);
+    // An infinite side voids the claim or is ignored (|d~| within the
+    // rounding threshold): either way no charge that could make the
+    // estimate fall below a bound the full check would prove.
+    if (std::isinf(b)) continue;
+    ws += dt * (s.x[size_t(v)] - b);
+    rel += std::fabs(dt) * tolP_[size_t(v)];
+  }
+  const double fuzz = kCutoffPredictFuzz * (rel + std::fabs(ws));
+  if (!(std::fabs(ws) <= kCutoffPredictFuzz * rel) || !(screen - ws - rel + fuzz < cutoff)) return false;
+  ++counters_.cutoffPredicted;
+  return true;
+}
+
+bool DualSimplex::cutoffProven(double cutoff) {
+  flushPositionX();
+  CycleScope scope_(counters_.extraCycles[kXCutoffProven]);
+  ++counters_.cutoffChecks;
+  double L;
+  lagrangianTarget_ = cutoff;
+  const bool ok = lagrangianBound(L);
+  lagrangianTarget_ = kLpInf;
+  lastCheckBound_ = ok ? L : -kLpInf;
+  if (!ok) {
+    ++counters_.cutoffNoClaim;
+    return false;
+  }
+  lastDualBound_ = L;
+  if (L <= cutoff)
+    ++counters_.cutoffBelow;
+  else
+    ++counters_.cutoffClaims;
+  return L > cutoff;
+}
+
+DualSimplex::Farkas DualSimplex::farkasTest(int r, double sign) {
+  flushPositionX();
+  CycleScope scope_(counters_.extraCycles[kXFarkasProven]);
+  ++counters_.infeasibleChecks;
+  hasRay_ = false;
+  hasPrimalRay_ = false;
+  const DualState& s = state_;
+  const double* const y = rho_.values();
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  const int p = s.head[size_t(r)];
+  // The multiplier vector ybar (scaled rows) is fixed FIRST; every quantity
+  // of the check is then computed from it, and exactly this vector is
+  // exported.  Choosing which entries to keep is a
+  // heuristic; soundness only needs the check below to be honest about the
+  // vector it certifies:
+  //  - rows with a basic logical (other than the leaving one) are 0 in
+  //    exact arithmetic (z_{n+i} = -ybar_i must vanish): set to 0;
+  //  - nonbasic logical entries the ratio test rejected as candidates
+  //    (|ahat| <= candidate tolerance) that point at an infinite side are
+  //    set to 0 (they cannot be certified either way).
+  rayIndex_.clear();
+  rayValue_.clear();
+  std::vector<double>& yb = rayDense_;
+  for (int i = 0; i < m_; ++i) yb[size_t(i)] = sign * y[i];
+  rho_.clear();
+
+  if (cfg_.farkasRefineSteps > 0) {
+    // Refinement towards ybar^T B = sign e_r^T reduces BTRAN noise on
+    // basic columns with an infinite side to rounding level.
+    double* const target = yScratch_.data();
+    for (int q = 0; q < m_; ++q) target[q] = q == r ? sign : 0.0;
+    refineRowSolution(yb.data(), target, cfg_.farkasRefineSteps);
+  }
+  double ymax = 0;
+  for (int i = 0; i < m_; ++i) ymax = std::max(ymax, std::fabs(yb[size_t(i)]));
+  const double yDrop = cfg_.farkasDropRel * ymax;
+  for (int i = 0; i < m_; ++i) {
+    const int v = n_ + i;
+    const double yv = yb[size_t(i)];
+    if (yv == 0) continue;
+    bool keep = true;
+    if (v != p) {
+      const uint8_t st = s.status[size_t(v)];
+      if (st == kVarBasic) {
+        keep = false;
+      } else if (std::fabs(yv) <= yDrop) {
+        keep = false;
+      } else {
+        const double z = -yv;
+        const double b = z > 0 ? trueUpper(v) : trueLower(v);
+        if (std::isinf(b) && std::fabs(yv) <= tol_.candidate) keep = false;
+      }
+    }
+    if (keep)
+      rayIndex_.push_back(i);
+    else
+      yb[size_t(i)] = 0;
+  }
+  // z_j = ybar^T a_j for EVERY structural (basic ones included), in long
+  // double.  An entry on an infinite side may be ignored only when it is
+  // indistinguishable from zero at working precision: |z_j| <= tau_j =
+  // 2 (nnz_j + 1) 2^-53 sum_i |ybar_i a_ij| (a rigorous bound on the rounding
+  // of a double evaluation of the product, with safety factor 2).  The
+  // ratio |z_j| / sum |ybar_i a_ij| is invariant under the power-of-two
+  // scaling, so the test is the same in original units.  Anything larger
+  // voids the claim: the ratio test treated such a column as
+  // a non-candidate (|ahat| <= 1e-9), but it would also have failed the
+  // pivot acceptance (|ahat_q| >= 1e-7), so the correct outcome is "not
+  // certified" (refactor and retry, then Unreliable), never Infeasible.
+  constexpr double kU = 1.1102230246251565e-16;  // 2^-53
+  CompSum M, absSum;
+  double errM = 0;
+  bool claim = true;
+  // Sparse ybar -> row-wise sums (0 - sum = -z exactly).
+  long double* const zRow = dlRowScratch_.data();
+  double* const zabsRow = magRowScratch_.data();
+  const bool rowwise = rowwiseReducedCosts(lp_, yb.data(), nullptr, zeroCost_.data(), rowwiseFraction(), zRow, zabsRow);
+  ++(rowwise ? counters_.rowwiseDualPasses : counters_.columnwiseDualPasses);
+  for (int j = 0; j < n_ && claim; ++j) {
+    long double z = 0;
+    double zabs = 0;
+    if (rowwise) {
+      z = -zRow[j];
+      zabs = zabsRow[j];
+    } else {
+      for (int32_t e = cs[j]; e < cs[j + 1]; ++e) {
+        const double yv = yb[size_t(ri[e])];
+        if (yv == 0) continue;
+        z += static_cast<long double>(yv) * cv[e];
+        zabs += std::fabs(yv * cv[e]);
+      }
+    }
+    if (zabs == 0) continue;
+    const double zd = double(z);
+    const double tau = 2.0 * double(cs[j + 1] - cs[j] + 1) * kU * zabs;
+    if (zd == 0) continue;
+    const double b = zd > 0 ? trueUpper(j) : trueLower(j);
+    if (std::isinf(b)) {
+      if (std::fabs(zd) <= tau) continue;
+      claim = false;
+      break;
+    }
+    M.add(zd * b);
+    errM += (tau + 2 * kU * std::fabs(zd)) * std::fabs(b);
+    absSum.add(std::fabs(zd) / scale_[size_t(j)]);
+  }
+  // Logical columns: z_{n+i} = -ybar_i exactly.
+  for (size_t a = 0; a < rayIndex_.size() && claim; ++a) {
+    const int i = rayIndex_[a];
+    const int v = n_ + i;
+    const double z = -yb[size_t(i)];
+    const double b = z > 0 ? trueUpper(v) : trueLower(v);
+    if (std::isinf(b)) {
+      claim = false;
+      break;
+    }
+    M.add(z * b);
+    errM += 2 * kU * std::fabs(z * b);
+    absSum.add(std::fabs(z) / scale_[size_t(v)]);
+  }
+  // Certified: infeasible even with every bound relaxed by tolP.
+  // Relaxing bound b_j by tolP in original units (tolP_j = tolP / scale_j
+  // here) raises the certificate's maximum by |z_j| tolP_j, so it needs
+  // M + tolP sum |z_j| / scale_j < 0 with the rounding of M (errM) charged
+  // as well.  A finite ray failing it (kMargin) is kept: the absolute rule
+  // (chooseColumn) may still claim with it, and its consumers re-check
+  // the proof against their own tolerances.
+  const bool finite = claim;
+  const double lhs = M.value() + errM + tol_.primal * absSum.value();
+  if (cfg_.debugObjective && finite && !(lhs < 0))
+    std::fprintf(stderr, "uncertified: M=%.6g err=%.3g abs=%.6g delta=%.6g tolP_p=%.3g cands=%d flips=%zu\n",
+                 M.value(), errM, absSum.value(),
+                 s.x[size_t(p)] - (sign < 0 ? s.lower[size_t(p)] : s.upper[size_t(p)]), tolP_[size_t(p)],
+                 ratio_.candidates(), ratio_.flips().size());
+  if (finite) {
+    rayValue_.reserve(rayIndex_.size());
+    for (int32_t i : rayIndex_) rayValue_.push_back(-yb[size_t(i)] / scale_[size_t(n_ + i)]);
+  }
+  for (int32_t i : rayIndex_) yb[size_t(i)] = 0;
+  if (!finite) {
+    rayIndex_.clear();
+    rayValue_.clear();
+    return Farkas::kVoid;
+  }
+  farkasGap_ = -(M.value() + errM);
+  hasRay_ = lhs < 0;
+  return hasRay_ ? Farkas::kProven : Farkas::kMargin;
+}
+
+double DualSimplex::scaledObjectiveToOriginal() const { return lp_.offset() + state_.objective; }
+
+void DualSimplex::finish(PinResult& res, PinStatus status, PinDecline reason) {
+  flushPositionX();
+  CycleScope scope_(counters_.extraCycles[kXFinish]);
+  // No state with artificial bounds is returned: the next solve diffs
+  // bounds against the state, and checkpoints copy it.
+  {
+    const bool move =
+        state_.valid && status != PinStatus::kUnreliable && factor_.refactorReason() == RefactorReason::kNone;
+    if (artCount_ != 0) releaseAllArtificial(move);
+    // a limit exit inside phase 1 on a large LP: the next warm solve
+    // removes the shifts and runs phase 1 again (phase1Resume_).
+    phase1Resume_ = move && cfg_.phase1LargeRows > 0 && m_ >= cfg_.phase1LargeRows && (phase1Active_ || needPhase1_) &&
+                    (status == PinStatus::kIterationLimit || status == PinStatus::kTimeLimit);
+    if (phase1Active_) endPhase1(move);
+    if (needPhase1_ && move) shiftUnboxedWrongSigns();
+    needPhase1_ = false;
+    if (solvePhase1Choice_ == 0) {
+      // Adaptive phase 1: cleanup cost of the shift path in this solve.
+      const double x = double(counters_.primalIterations - primalIters0_);
+      shiftCleanupEwma_ = shiftSamples_ == 0 ? x : 0.875 * shiftCleanupEwma_ + 0.125 * x;
+      ++shiftSamples_;
+      ++counters_.phase1ShiftSamples;
+    } else if (solvePhase1Choice_ == 1) {
+      ++counters_.phase1Samples;
+    }
+    solvePhase1Choice_ = -1;
+  }
+  res.status = status;
+  res.reason = reason;
+  res.iterations = solveIterations_;
+  res.dualInfeasibility = exitScanned_ && exitScanMeasured_ && status == PinStatus::kOptimal ? exitScanDual_ : -1;
+  exitDualClean_ = exitScanned_ && status == PinStatus::kOptimal && !exitScanPlain_;
+  exitScanned_ = false;
+  res.hasRay = status == PinStatus::kInfeasible && hasRay_;
+  res.objective = state_.valid ? scaledObjectiveToOriginal() : kLpInf;
+  res.objectiveIsBound = false;
+  res.dualBound = -kLpInf;
+  exportBoundDuals_ = false;
+  // Exported objective by status (see PinResult).
+  switch (status) {
+    case PinStatus::kOptimal:
+      res.objectiveIsBound = true;
+      break;
+    case PinStatus::kInfeasible:
+      res.objective = kLpInf;
+      res.objectiveIsBound = true;
+      break;
+    case PinStatus::kUnbounded:
+      res.objective = -kLpInf;
+      break;
+    case PinStatus::kCutoff:
+      // The verified Lagrangian bound of the claim, not the shifted
+      // incremental objective.
+      res.objective = res.dualBound = lastDualBound_;
+      res.objectiveIsBound = true;
+      exportBoundDuals_ = true;
+      break;
+    case PinStatus::kIterationLimit:
+    case PinStatus::kTimeLimit: {
+      double L = -kLpInf;
+      if (state_.valid && lagrangianBound(L)) {
+        lastDualBound_ = L;
+        res.objective = res.dualBound = L;
+        res.objectiveIsBound = true;
+        exportBoundDuals_ = true;
+      } else {
+        res.objective = -kLpInf;
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  if (cfg_.debugObjective && state_.valid) {
+    double ex = 0;
+    for (int v = 0; v < n_ + m_; ++v) ex += state_.cost[size_t(v)] * state_.x[size_t(v)];
+    if (std::fabs(ex - state_.objective) > 1e-9 * (1 + std::fabs(ex)))
+      std::fprintf(stderr, "objective drift: inc=%.12g exact=%.12g status=%d iters=%lld\n", state_.objective, ex,
+                   int(status), (long long)solveIterations_);
+  }
+  lastObjective_ = res.objective;
+  // The next solve's cost edits move the only reduced costs that can turn
+  // wrong-signed iff this state is dual feasible (Optimal).
+  dualFeasibleKnown_ = status == PinStatus::kOptimal && state_.valid;
+  {
+    // Diagnostic (BEERS_PIN_SOLVE_LOG=<path>): one line per solve -- cold
+    // entry, primal infeasibilities at entry, columns perturbed at entry,
+    // iterations, status.
+    if (FILE* solveLog = cfg_.solveLog)
+      std::fprintf(solveLog, "%lld cold=%d infeas=%d perturbed=%lld it=%lld st=%d obj=%.12g\n",
+                   (long long)counters_.solves, int(logEntryCold_), logEntryInfeas_,
+                   (long long)(counters_.entryShifts - logEntryShifts_), (long long)solveIterations_, int(status),
+                   res.objective);
+  }
+  res.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - solveStart_).count();
+  if (status == PinStatus::kUnreliable) {
+    // The fallback answers this solve; our state is no longer a valid warm
+    // start (it may be dual infeasible without shifts).  The caller reseeds.
+    state_.valid = false;
+    invalidateVerifyBase();
+  }
+  for (int32_t r : rejectedList_) rejected_[size_t(r)] = 0;
+  rejectedList_.clear();
+  rowRhs_.clear();
+  rho_.clear();
+  alphaRow_.clear();
+  alphaCol_.clear();
+  tau_.clear();
+  colRhs_.clear();
+  flipCol_.clear();
+}
+
+void DualSimplex::perturbMagEntry(int j) {
+  // |xi_j| of the entry perturbation, after Koberstein, "The dual simplex
+  // method, techniques for a fast and stable implementation", PhD thesis,
+  // Universitaet Paderborn 2005, section 6.3.1, steps 1-4 (p. 83):
+  //   1. magnitude 100 eps_D + psi |c_j|, psi = 1e-5;
+  //   2. randomised to 0.5 (1 + mu_j) of it, mu_j in [0, 1) (eq. 6.36; the
+  //      sign is applied at use, see perturbAtEntry);
+  //   3. (the column-density weight w[nu_j], eq. 6.37-6.38, is not applied);
+  //   4. scaled by powers of 10 into [xi_min, xi_max] (eq. 6.39-6.40, set
+  //      at load).
+  // mu_j is a persistent seeded hash of j, so a column gets the same value
+  // in every solve.  eps_D is the engine's dual feasibility tolerance.
+  // Units: the costs as stored.  Only zero-cost structurals are perturbed
+  // (the dual block of a KKT model).
+  if (baseCost_[size_t(j)] != 0) {
+    perturbMag_[size_t(j)] = 0;
+    return;
+  }
+  const double c = std::fabs(baseCost_[size_t(j)]);
+  uint64_t h = 0x9e3779b97f4a7c15ull ^ (uint64_t(j) * 0xbf58476d1ce4e5b9ull);
+  h ^= h >> 31;
+  h *= 0x94d049bb133111ebull;
+  h ^= h >> 29;
+  const double mu = double(h >> 11) * (1.0 / 9007199254740992.0);
+  double xi = (100 * tol_.dual + kPerturbPsi * c) * 0.5 * (1 + mu);
+  for (int k = 0; k < 64 && xi > perturbXiMax_; ++k) xi *= 0.1;
+  for (int k = 0; k < 64 && xi < perturbXiMin_; ++k) xi *= 10;
+  perturbMag_[size_t(j)] = xi * cfg_.entryPerturbMultiplier;
+}
+
+void DualSimplex::perturbMagRefresh() {
+  if (perturbMagValid_ && perturbMag_.size() == size_t(n_) && perturbMagKey_[0] == perturbXiMax_ &&
+      perturbMagKey_[1] == cfg_.entryPerturbMultiplier && perturbMagNnz_ == lp_.numNz()) {
+    if (!perturbCandValid_) {
+      perturbCand_.clear();
+      for (int j = 0; j < n_; ++j)
+        if (perturbMag_[size_t(j)] != 0) perturbCand_.push_back(j);
+      perturbCandValid_ = true;
+    }
+    return;
+  }
+  perturbMag_.resize(size_t(n_));
+  for (int j = 0; j < n_; ++j) perturbMagEntry(j);
+  perturbMagKey_[0] = perturbXiMax_;
+  perturbMagKey_[1] = cfg_.entryPerturbMultiplier;
+  perturbMagNnz_ = lp_.numNz();
+  perturbMagValid_ = true;
+  perturbCand_.clear();
+  for (int j = 0; j < n_; ++j)
+    if (perturbMag_[size_t(j)] != 0) perturbCand_.push_back(j);
+  perturbCandValid_ = true;
+}
+
+void DualSimplex::perturbAtEntry(bool repair) {
+  CycleScope scope_(counters_.extraCycles[kXPerturbAtEntry]);
+  // Entry cost perturbation (Koberstein 2005, section 6.3.1; magnitude in
+  // perturbMagEntry): c~_j = c_j + sigma_j |xi_j| on every perturbable
+  // structural (not fixed, not free, cost not already shifted).  Sign: +1
+  // iff l_j is finite (not Koberstein's eq. 6.36, -1 iff u_j is finite,
+  // which measured slower).  Applied as cost shifts: nonbasic ones move their own d_j,
+  // basic ones move y (one BTRAN of dc_B + PRICE).  Dual infeasibility this
+  // creates is repaired as at install (boxed columns move to their other
+  // bound, others are shifted); here by shifts only.
+  // Removed at optimality with every other shift; certificates use the
+  // original costs.
+  DualState& s = state_;
+  perturbFreeAborted_ = false;
+  perturbMagRefresh();
+  const double* const pmag = perturbMag_.data();
+  auto shiftOf = [&](int j) -> double {
+    const double mag = pmag[j];
+    if (mag == 0) return 0;
+    const uint8_t st = s.status[size_t(j)];
+    if (st == kVarFixed || st == kVarFree) return 0;
+    if (s.cost[size_t(j)] != baseCost_[size_t(j)]) return 0;
+    const double lo = s.lower[size_t(j)], up = s.upper[size_t(j)];
+    const bool lf = lo > -kLpInf, uf = up < kLpInf;
+    if (!lf && !uf) return 0;
+    if (lf && uf && lo == up) return 0;
+    return lf ? mag : -mag;
+  };
+  rowRhs_.clear();
+  bool deltaReady = false;  // alphaRow_ holds the d change of the basic shifts
+  if (cfg_.perturbFreeAbort == 4) {
+    // The reference solver never perturbs free columns, and when its
+    // perturbation turns a nonbasic free column dual infeasible it goes to
+    // dual phase 1, which ends "unbounded" and removes the perturbation:
+    // the solve runs unperturbed.
+    // Same decision here, from the d change of the basic shifts.
+    bool anyFree = false;
+    for (int j = 0; j < n_ && !anyFree; ++j) anyFree = s.status[size_t(j)] == kVarFree;
+    if (anyFree) {
+      for (int j = 0; j < n_; ++j)
+        if (s.status[size_t(j)] == kVarBasic) {
+          const double xi = shiftOf(j);
+          if (xi != 0) rowRhs_.add(s.pos[size_t(j)], xi);
+        }
+      if (rowRhs_.count() > 0 || !rowRhs_.indexed()) {
+        PassScope p_(counters_, kPassEntryPerturbPrice);
+        factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
+        if (!priceRows(rho_)) price(rho_);
+      }
+      deltaReady = true;
+      const double* const av = alphaRow_.values();
+      bool abort = false;
+      for (int j = 0; j < n_ && !abort; ++j)
+        if (s.status[size_t(j)] == kVarFree) abort = std::fabs(s.d[size_t(j)] - av[j]) > tolD_[size_t(j)];
+      if (abort) {
+        alphaRow_.clear();
+        rho_.clear();
+        rowRhs_.clear();
+        perturbFreeAborted_ = true;
+        perturbFreeSticky_ = true;
+        ++counters_.perturbFreeAborts;
+        return;
+      }
+    }
+  }
+  ++counters_.entryPerturbations;
+  for (const int32_t j : perturbCand_) {
+    const double xi = shiftOf(j);
+    if (xi == 0) continue;
+    if (s.status[size_t(j)] == kVarBasic) {
+      // Cost of a basic variable: y moves, its own d stays 0.
+      s.shifted.push_back(j);
+      if (!sameBits(s.cost[size_t(j)], baseCost_[size_t(j)])) noteBoundCost(j);  // see addShift
+      s.cost[size_t(j)] += xi;
+      s.objective += xi * s.x[size_t(j)];
+      shiftObjective_ += xi * s.x[size_t(j)];
+      ++counters_.costShifts;
+      ++counters_.entryShifts;
+      if (!deltaReady) rowRhs_.add(s.pos[size_t(j)], xi);
+    } else {
+      addShift(j, xi, &counters_.entryShifts);
+    }
+  }
+  if (deltaReady || rowRhs_.count() > 0 || !rowRhs_.indexed()) {
+    if (!deltaReady) {
+      PassScope p_(counters_, kPassEntryPerturbPrice);
+      factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
+      if (!priceRows(rho_)) price(rho_);
+    }
+    if (vBaseValid_) {
+      const int32_t* const ri = rho_.index();
+      for (int a = 0, c = rho_.count(); a < c; ++a) touchDualRow(ri[a]);
+    }
+    const double* const av = alphaRow_.values();
+    const int32_t* const ai = alphaRow_.index();
+    for (int a = 0, c = alphaRow_.count(); a < c; ++a) s.d[size_t(ai[a])] -= av[ai[a]];
+    alphaRow_.clear();
+    rho_.clear();
+  }
+  rowRhs_.clear();
+  if (repair) {
+    // As the reference solver after its cost perturbation (it forces phase
+    // 2 and corrects the first duals by cost shifts, never by flipping a
+    // boxed variable): every wrong sign the perturbation created through
+    // y (basic perturbed costs move all d_j) becomes a cost shift, removed
+    // at optimality with the perturbation.  Flipping instead moves boxed
+    // columns across big-M ranges and turns a few infeasible rows into many.
+    // A repair needs a wrong sign against 0 (wrongSignBits); addShift
+    // changes only v's own d (nonbasic), so later blocks read what the
+    // full pass read.
+    const bool all = !(tol_.dual >= 0);
+    for (int v0 = 0, nm = n_ + m_; v0 < nm; v0 += 64) {
+      uint64_t b = scanBits(s.status.data() + v0, s.d.data() + v0, std::min(64, nm - v0), all);
+      while (b) {
+        const int v = v0 + lowestBit(b);
+        b &= b - 1;
+        const uint8_t st = s.status[size_t(v)];
+        if (!varEligible(st)) continue;
+        const double dj = s.d[size_t(v)], tol = tolD_[size_t(v)];
+        if ((st == kVarLower && dj < -tol) || (st == kVarUpper && dj > tol) || (st == kVarFree && std::fabs(dj) > tol))
+          addShift(v, shiftTarget(v, st) - dj, &counters_.perturbRepairShifts);
+      }
+    }
+  } else if (repair) {
+    const int64_t f0 = counters_.sideFlipsAtStart;
+    fixDualInfeasibility(true);
+    counters_.perturbRepairFlips += counters_.sideFlipsAtStart - f0;
+  }
+}
+
+// The entry of the dual loop: the entry perturbation, the tie-ladder gate of
+// the solve and the entry diagnostics.
+void DualSimplex::iterateEntry() {
+  DualState& s = state_;
+  logEntryInfeas_ = int(s.infeasList.size());
+  logEntryShifts_ = counters_.entryShifts;
+  logEntryCold_ = coldEntry_;
+  perturbFreeAborted_ = false;
+  const bool freeSticky =
+      (cfg_.perturbFreeAbort >= 4 && perturbFreeStructural_) || (cfg_.perturbFreeAbort == 4 && perturbFreeSticky_);
+  if (freeSticky && cfg_.entryPerturb && s.valid && !s.infeasList.empty()) {
+    perturbFreeAborted_ = true;  // as dropped: no tie ladder either
+    ++counters_.perturbFreeSkips;
+  } else if (cfg_.entryPerturb && s.valid && !s.infeasList.empty() && (cfg_.perturbColdSolves || !coldEntry_) &&
+             (cfg_.perturbMaxRows <= 0 || m_ < cfg_.perturbMaxRows)) {
+    perturbAtEntry();
+  }
+  tieLadderOff_ = cfg_.tiePerturbedMinInfeas > 0 && counters_.entryShifts > logEntryShifts_ && !perturbFreeAborted_ &&
+                  logEntryInfeas_ >= cfg_.tiePerturbedMinInfeas;
+  counters_.tieLadderGated += tieLadderOff_;
+  if (cfg_.itLog)
+    std::fprintf(cfg_.itLog, "OS cold=%d entryInfeas=%d pertShifts=%lld m=%d ladderOff=%d\n", int(coldEntry_),
+                 logEntryInfeas_, (long long)(counters_.entryShifts - logEntryShifts_), m_, int(tieLadderOff_));
+  if (cfg_.itLog) {
+    const std::vector<int>& watch = cfg_.itLogVars;
+    if (!watch.empty()) {
+      std::vector<int> pos(size_t(n_ + m_), -1);
+      for (int r = 0; r < m_; ++r) pos[size_t(s.head[size_t(r)])] = r;
+      for (int v : watch) {
+        if (v < 0 || v >= n_ + m_) continue;
+        const int r = pos[size_t(v)];
+        std::fprintf(cfg_.itLog, "OV v=%d st=%d r=%d x=%.6e lo=%.6e up=%.6e scale=%.6e infeas=%.6e w=%.6e\n", v,
+                     int(s.status[size_t(v)]), r,
+                     r >= 0 ? (posValid_ ? posX_[size_t(r)] : s.x[size_t(v)]) : s.x[size_t(v)], s.lower[size_t(v)],
+                     s.upper[size_t(v)], scale_[size_t(v)], r >= 0 ? s.infeasVal[size_t(r)] : -1.0,
+                     r >= 0 ? s.w[size_t(r)] : -1.0);
+      }
+    }
+  }
+}
+
+// Limits, the refactor trigger, the auxiliary phase 1 start and the cutoff
+// check at the top of every pass.
+DualSimplex::LoopStep DualSimplex::passChecks(IterLoop& L) {
+  DualState& s = state_;
+  const PinRequest& req = L.req;
+  PinResult& res = L.res;
+  bool& removalHolds = L.removalHolds;
+  bool& afterCleanRemoval = L.afterCleanRemoval;
+  const int64_t hardCap = L.hardCap;
+  removalHolds = afterCleanRemoval;
+  afterCleanRemoval = false;
+  // The position arrays carry over only from an ordinary iteration
+  // straight into the next one.
+  if (!posCarry_) {
+    flushPositionX();
+    posValid_ = false;
+  }
+  posCarry_ = false;
+  // Limits.
+  if (solveIterations_ >= req.iterationLimit) {
+    finish(res, PinStatus::kIterationLimit, PinDecline::kNone);
+    return LoopStep::kReturn;
+  }
+  if ((solveIterations_ & 15) == 15) {
+    if (req.interrupt && req.interrupt->load(std::memory_order_relaxed)) {
+      finish(res, PinStatus::kUnreliable, PinDecline::kInterrupted);
+      return LoopStep::kReturn;
+    }
+    if (req.timeLimit < kLpInf &&
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - solveStart_).count() > req.timeLimit) {
+      finish(res, PinStatus::kTimeLimit, PinDecline::kNone);
+      return LoopStep::kReturn;
+    }
+  }
+  if (solveIterations_ >= hardCap) {
+    finish(res, PinStatus::kUnreliable, PinDecline::kStall);
+    return LoopStep::kReturn;
+  }
+  // Refactor trigger (5.4): recompute x_B and d from scratch.
+  if (factor_.refactorReason() != RefactorReason::kNone || updateCapDue()) {
+    flushPositionX();
+    posValid_ = false;
+    removalHolds = false;
+    const uint64_t tf_ = cycles();
+    const bool okf_ = refactorAndRecompute(true);
+    counters_.cycles[kCycRefactor] += cycles() - tf_;
+    if (!okf_) {
+      s.valid = false;
+      finish(res, PinStatus::kUnreliable, PinDecline::kNoFactor);
+      return LoopStep::kReturn;
+    }
+    fixDualInfeasibility(true);
+  }
+  // Auxiliary dual phase 1 (dualPhase1 = 2) for wrong signs left by the
+  // repairs above or at entry.
+  if (needPhase1_ && !phase1Active_) {
+    flushPositionX();
+    posValid_ = false;
+    removalHolds = false;
+    startPhase1();
+  }
+  // Cutoff: exact Lagrangian bound once the objective passes it.
+  if (!phase1Active_ && req.cutoff < kLpInf && lp_.offset() + s.objective > req.cutoff &&
+      (removalHolds = false, cutoffTrigger(req.cutoff, false))) {
+    finish(res, PinStatus::kCutoff, PinDecline::kNone);
+    return LoopStep::kReturn;
+  }
+  return LoopStep::kNext;
+}
+
+// CHUZR: the leaving row (P.r; < 0: none, the pass ends in optimalityExit).
+DualSimplex::LoopStep DualSimplex::chooseRow(IterLoop& L, Pivot& P) {
+  DualState& s = state_;
+  const PinRequest& req = L.req;
+  PinResult& res = L.res;
+  int& r = P.r;
+  // CHUZR.
+  {
+    CycleScope cs_(counters_.cycles[kCycChuzr]);
+    r = selectLeavingRow();
+  }
+  if (r >= 0 && factor_.isBlockPosition(r)) {
+    // The slack of a row appended after the epoch leaves:
+    // refactor (the new epoch holds every live row), then CHUZR again.
+    flushPositionX();
+    ++counters_.blockRefactors;
+    if (!refactorAndRecompute(true)) {
+      s.valid = false;
+      finish(res, PinStatus::kUnreliable, PinDecline::kNoFactor);
+      return LoopStep::kReturn;
+    }
+    fixDualInfeasibility(true);
+    return LoopStep::kContinue;
+  }
+  (void)req;
+  return LoopStep::kNext;
+}
+
+// No leaving row: the phase-1 and artificial-bound endings, shift removal,
+// the wrong-sign cleanups, polish, fresh values, the final dual check and
+// the Optimal verification.  Never kNext.
+DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
+  DualState& s = state_;
+  const PinRequest& req = L.req;
+  PinResult& res = L.res;
+  bool& removalHolds = L.removalHolds;
+  bool& afterCleanRemoval = L.afterCleanRemoval;
+  const bool unprovenRejected = L.unprovenRejected;
+  flushPositionX();
+  if (!s.infeasList.empty()) {
+    finish(res, PinStatus::kUnreliable,
+           unprovenRejected ? PinDecline::kUnprovenInfeasible : PinDecline::kPivotRejected);
+    return LoopStep::kReturn;
+  }
+  if (phase1Active_) {
+    // Optimal for the auxiliary LP: true bounds, phase 2.
+    endPhase1(true);
+    return LoopStep::kContinue;
+  }
+  if (artCount_ != 0) {
+    // Optimal for the boxed LP: release the artificial bounds; the ones
+    // still at their bound move to the true side (primal infeasibility,
+    // the loop continues) and are shifted when wrong-signed.
+    releaseAllArtificial(true);
+    return LoopStep::kContinue;
+  }
+  if (!s.shifted.empty()) {
+    // A cutoff claim does not need the shifts removed (L(y) charges them).
+    if (req.cutoff < kLpInf && lp_.offset() + s.objective > req.cutoff && cutoffTrigger(req.cutoff, true)) {
+      finish(res, PinStatus::kCutoff, PinDecline::kNone);
+      return LoopStep::kReturn;
+    }
+    const bool dualInfeasible = removeShifts();
+    if (dualInfeasible) {
+      if (shiftRounds_ >= 3) {
+        finish(res, PinStatus::kUnreliable, PinDecline::kDualInfeasibleAfterShift);
+        return LoopStep::kReturn;
+      }
+      ++shiftRounds_;
+      // Iteration limit inside the cleanup (3): a limit, not a
+      // decline.  The state is dual infeasible without shifts; the
+      // exported objective is L(y) or "no bound", and the next solve
+      // repairs the duals (final check / verification).  Primal
+      // infeasibility appeared before the cleanup finished (2): the
+      // remaining dual infeasibilities are repaired (flip boxed, shift
+      // the rest) before the dual loop resumes, or the loop could end
+      // "optimal" with |d_j| > tolD.
+      const int pc = cleanupPrimal(req);
+      if (endPrimal(pc, res)) return LoopStep::kReturn;
+    } else {
+      // removeShifts' test implies dualFeasible()'s: the same statuses
+      // and exemptions, tolD on boxed columns and unboxedTol() * tolD
+      // (<= tolD) on the others.
+      afterCleanRemoval = unboxedTol() <= 1;
+    }
+    return LoopStep::kContinue;
+  }
+  if (cleanupRounds_ < 4 && cleanupWrongSign()) {
+    ++cleanupRounds_;
+    return LoopStep::kContinue;
+  }
+  s.wrongSign.clear();
+  // Primal polish: basics still beyond a bound by more than
+  // polishFraction * tolP (within tolP, so accepted by CHUZR; left by
+  // Harris steps of the primal cleanup after shift removal or of the
+  // dual ratio test) are pivoted out by more dual iterations at the
+  // tight tolerance, so an Optimal point does not buy objective with
+  // tolerated infeasibility (a basic just inside tolP beyond its bound
+  // can put the objective below the optimum).  A polish row that
+  // cannot be pivoted (no ratio-test candidate, rejected pivot) ends
+  // the polish; it never yields an infeasibility claim.
+  bool polishCheckClean = false;
+  if (cfg_.polishFraction < 1 && polishRounds_ < 2 && s.shifted.empty()) {
+    bool any = false;
+    // After a clean check and a successful verification, only
+    // basics changed since (the verification's dirty variables) can be
+    // beyond the polish tolerance; the marking pass below runs only
+    // when one is (with no violator it writes the zeros already there).
+    bool full = true;
+    if (polishClean_ && vBaseValid_) {
+      full = false;
+      for (const int32_t v : vDirtyVars_)
+        if (s.status[size_t(v)] == kVarBasic &&
+            DualState::violation(s.x[size_t(v)], s.lower[size_t(v)], s.upper[size_t(v)],
+                                 cfg_.polishFraction * tolP_[size_t(v)]) > 0) {
+          full = true;
+          break;
+        }
+    }
+    if (full)
+      for (int r2 = 0; r2 < m_; ++r2) {
+        s.markPosition(r2, cfg_.polishFraction * tolP_[size_t(s.head[size_t(r2)])]);
+        any |= s.infeasVal[size_t(r2)] > 0;
+      }
+    polishCheckClean = !any;
+    if (any) {
+      ++polishRounds_;
+      polishing_ = true;
+      ++counters_.polishRounds;
+      return LoopStep::kContinue;
+    }
+  }
+  // Fresh values before Optimal on LPs whose incremental values drift:
+  // x_B = B^{-1}(-N x_N) and y = B^{-T} c_B, d from y.  The
+  // verification checks rows from A x within a rounding allowance that
+  // is large on rows of huge range, so drifted basic values cost
+  // objective through rows at their bounds: an Optimal can end above
+  // the optimum with exactly optimal duals.  Fresh values when the last
+  // measured drift exceeds 1, or after 64 iterations without fresh
+  // values (the epochs are not bounded by 64 updates), or once primal
+  // values drifted on this LP (the case above).
+  const bool freshDue = std::max(lastPrimalDrift_, lastDualDrift_) > 1 || itersSinceFresh_ >= 64 || primalDrifted_;
+  if (freshDue && freshRounds_ < 2 && itersSinceFresh_ > 0) {
+    polishCheckClean = false;
+    ++freshRounds_;
+    ++counters_.freshChecks;
+    removalHolds = false;
+    {
+      const double drift = freshFromCurrentFactor();
+      if (drift > 1e3) {
+        // The solves, not the accumulation, are inaccurate.
+        ++counters_.ffcRefactors;
+        factor_.flagAccuracyFailure();
+        polishRounds_ = 0;
+        return LoopStep::kContinue;
+      }
+    }
+    if (!s.infeasList.empty() || !dualFeasible()) {
+      ++counters_.freshRepairs;
+      if (!dualFeasible()) fixDualInfeasibility(true);
+      polishRounds_ = 0;
+      return LoopStep::kContinue;
+    }
+  }
+  // Final dual-feasibility check before any Optimal return (implied
+  // right after a clean shift removal: this pass changed no d and no
+  // status before here -- no refactor, phase 1, cutoff check, pivot,
+  // flip, polish pivot or fresh values).
+  if (!removalHolds && !dualFeasible()) {
+    if (shiftRounds_ >= 3) {
+      finish(res, PinStatus::kUnreliable, PinDecline::kDualInfeasibleAfterShift);
+      return LoopStep::kReturn;
+    }
+    ++shiftRounds_;
+    fixDualInfeasibility(true);
+    return LoopStep::kContinue;
+  }
+  // Verification from fresh values in original units (6.5); on
+  // failure refactor, recompute and continue once, then decline.
+  polishCheckClean_ = polishCheckClean;
+  const bool verified = verifyOptimal();
+  // Objective error of the basic values: rows at a bound whose
+  // activity from x differs from the bound cost |y_i| |A x - s|_i of
+  // objective, within tolP each but large on big-dual rows.  Measured by
+  // the verification
+  // (no extra pass): above freshObjError relative, the LP is marked as
+  // primal-drifting and the Optimal exit takes fresh values (above).
+  if (verified && cfg_.freshObjError > 0 && freshRounds_ < 2 && itersSinceFresh_ > 0 &&
+      verifyObjErr_ > cfg_.freshObjError * std::max(1.0, std::fabs(lp_.offset() + s.objective))) {
+    ++counters_.freshObjErrors;
+    primalDrifted_ = true;
+    invalidateVerifyBase();
+    return LoopStep::kContinue;
+  }
+  if (verified && !s.wrongSign.empty()) {
+    if (cleanupRounds_ < 4 && cleanupWrongSign()) {
+      ++cleanupRounds_;
+      return LoopStep::kContinue;
+    }
+    s.wrongSign.clear();
+  }
+  if (!verified) {
+    if (++verifyFailuresThisSolve_ >= 2) {
+      finish(res, PinStatus::kUnreliable, PinDecline::kDrift);
+      return LoopStep::kReturn;
+    }
+    const bool okf = refactorAndRecompute(true);
+    if (!okf) {
+      finish(res, PinStatus::kUnreliable, PinDecline::kNoFactor);
+      return LoopStep::kReturn;
+    }
+    fixDualInfeasibility(true);
+    return LoopStep::kContinue;
+  }
+  ExitScan xs;
+  exitScan(xs);
+  const bool boxedDue = cleanupRounds_ < 4;
+  if (boxedDue && !xs.boxed) ++counters_.boxedScans;  // as collectBoxedWrongSign without a hit
+  if (boxedDue && xs.boxed && collectBoxedWrongSign()) {
+    const bool flipped = boxedFlip();
+    s.wrongSign.clear();
+    if (flipped) {
+      ++cleanupRounds_;
+      return LoopStep::kContinue;
+    }
+  }
+  if (unboxedRounds_ < 2 && xs.unboxed && unboxedWrongSign()) {
+    ++unboxedRounds_;
+    const int pc = cleanupPrimal(req);
+    if (endPrimal(pc, res)) return LoopStep::kReturn;
+    return LoopStep::kContinue;
+  }
+  // The cleanup round caps end the loop, not the wrong signs.  A
+  // boxed nonbasic still wrong-signed with impact above cleanupImpact,
+  // or an unboxed one beyond unboxedCleanupTol * tolD, is objective the
+  // point leaves on the table: after the caps the solve is no Optimal
+  // claim: the flips and the dual iterations they cause can cycle
+  // through the same pivots until the rounds are used up.
+  if (cleanupRounds_ >= 4 && !xs.boxed) ++counters_.boxedScans;
+  if ((cleanupRounds_ >= 4 && xs.boxed && collectBoxedWrongSign()) ||
+      (unboxedRounds_ >= 2 && xs.unboxed && unboxedWrongSign())) {
+    s.wrongSign.clear();
+    finish(res, PinStatus::kUnreliable, PinDecline::kDualInfeasibleAfterShift);
+    return LoopStep::kReturn;
+  }
+  finishOptimalScanned(res, xs);
+  return LoopStep::kReturn;
+}
+
+// The leaving variable's infeasibility, BTRAN e_r with the exact weight of
+// row r, PRICE.
+void DualSimplex::prepareRow(Pivot& P) {
+  DualState& s = state_;
+  const int r = P.r;
+  const int p = s.head[size_t(r)];
+  const double xp0 = posValid_ ? posX_[size_t(r)] : s.x[size_t(p)];
+  const double delta = xp0 < s.lower[size_t(p)] ? xp0 - s.lower[size_t(p)] : xp0 - s.upper[size_t(p)];
+  const double sign = delta > 0 ? 1.0 : -1.0;
+  // BTRAN e_r and exact weight.
+  rowRhs_.clear();
+  rowRhs_.set(r, 1.0);
+  {
+    CycleScope cs_(counters_.cycles[kCycBtran]);
+    factor_.solveRow(rowRhs_, rho_, SolveClass::kRow);
+  }
+  double wr = 0;
+  {
+    const double* const v = rho_.values();
+    const int32_t* const idx = rho_.index();
+    for (int a = 0, c = rho_.count(); a < c; ++a) wr += v[idx[a]] * v[idx[a]];
+  }
+  s.w[size_t(r)] = std::max(wr, tol_.weightMin);
+  // PRICE.
+  {
+    CycleScope cs_(counters_.cycles[kCycPrice]);
+    price(rho_);
+  }
+  P.p = p;
+  P.delta = delta;
+  P.sign = sign;
+  P.wr = wr;
+}
+
+// Cost perturbation of tied ratio-test candidates (the degeneracy ladder)
+// and the ratio-test tolerances of this iteration.
+void DualSimplex::tieLadder(Pivot& P) {
+  DualState& s = state_;
+  const double sign = P.sign;
+  // Cost perturbation of tied ratio-test candidates (degeneracy ladder).
+  const double candTol = tol_.candidate;
+  const double harrisF = 0.5 + 0.49 * std::min(itersSinceRefactor_, 100) / 100.0;
+  bool ties = degenerateSteps_ >= cfg_.perturbAfterDegenerate && !(cfg_.perturbFreeAbort >= 4 && perturbFreeAborted_) &&
+              !tieLadderOff_;
+  const bool pinGate = ties && cfg_.tiePinnedGate && (cfg_.tiePinnedMinRows <= 0 || m_ >= cfg_.tiePinnedMinRows);
+  bool ladderDone = false;
+  if (pinGate) {
+    // One pass collects the ladder's shifts and looks for a
+    // candidate the ladder does not shift that pins the dual step at zero
+    // (tieStepPinned); the shifts are applied only when nothing pins it.
+    CycleScope ts_(counters_.extraCycles[kXTiePerturb]);
+    const double tieScale = cfg_.perturbScaleLarge > 0 && cfg_.perturbMaxRows > 0 && m_ >= cfg_.perturbMaxRows
+                                ? cfg_.perturbScaleLarge
+                                : cfg_.perturbScale;
+    const double* const av = alphaRow_.values();
+    const int32_t* const ai = alphaRow_.index();
+    const double cand = tol_.candidate;
+    tieShiftList_.clear();
+    bool pinned = false;
+    // With tiePinnedMaxFree >= 0 the scan goes on after a pin to
+    // count the pinning free columns.
+    const bool scanOn = cfg_.tiePinnedMaxFree >= 0;
+    int pinFree = 0;
+    for (int a = 0, c = alphaRow_.count();
+         a < c && (!pinned || (scanOn && (cfg_.tiePinnedMaxFree < 0 || pinFree <= cfg_.tiePinnedMaxFree))); ++a) {
+      const int j = ai[a];
+      const uint8_t st = s.status[size_t(j)];
+      const double ahat = sign * av[j];
+      const double dj = s.d[size_t(j)];
+      if (st == kVarFree) {
+        if (std::fabs(ahat) <= candTol) continue;
+        if (dj / ahat <= 0) {
+          pinned = true;
+          ++pinFree;
+        }
+        continue;
+      }
+      const double tolDj = tolD_[size_t(j)];
+      const bool fresh = s.cost[size_t(j)] == baseCost_[size_t(j)];
+      if ((st == kVarLower && ahat > cand) || (st == kVarUpper && ahat < -cand)) {
+        if (fresh && std::fabs(dj) <= tolDj) {
+          // The draw waits for the decision: drawUniform advances the
+          // engine's generator.
+          tieShiftList_.push_back({j, st == kVarLower ? 1.0 : -1.0});
+          continue;
+        }
+      }
+      double sgn;
+      if (st == kVarLower && ahat > candTol)
+        sgn = 1;
+      else if (st == kVarUpper && ahat < -candTol)
+        sgn = -1;
+      else
+        continue;
+      if (fresh && std::fabs(dj) <= tolDj) continue;                   // shiftable (candidate within candTol only)
+      if (s.upper[size_t(j)] - s.lower[size_t(j)] < kLpInf) continue;  // BFRT may pass it
+      if (!pinned) pinned = (dj + sgn * harrisF * tolDj) / ahat <= 0;
+    }
+    if (pinned && cfg_.tiePinnedMaxFree >= 0 && pinFree > cfg_.tiePinnedMaxFree) {
+      // A large tie: the ladder runs (and must see every shift).
+      pinned = false;
+      ++counters_.tiePinnedLargeTies;
+      tieShiftList_.clear();
+      for (int a = 0, c = alphaRow_.count(); a < c; ++a) {
+        const int j = ai[a];
+        const uint8_t st = s.status[size_t(j)];
+        const double ahat = sign * av[j];
+        if (!((st == kVarLower && ahat > cand) || (st == kVarUpper && ahat < -cand))) continue;
+        if (s.cost[size_t(j)] != baseCost_[size_t(j)]) continue;
+        if (std::fabs(s.d[size_t(j)]) > tolD_[size_t(j)]) continue;
+        tieShiftList_.push_back({j, st == kVarLower ? 1.0 : -1.0});
+      }
+    }
+    if (pinned) {
+      ties = false;
+      ++counters_.tiePinnedSkips;
+    } else {
+      for (const auto& sh : tieShiftList_) {
+        // Same draw order and the same expression as the plain ladder.
+        const double xi = (1 + drawUniform(sh.first, 2)) * tieScale * tolD_[size_t(sh.first)];
+        addShift(sh.first, sh.second > 0 ? xi : -xi, &counters_.tiePerturbations);
+      }
+    }
+    ladderDone = true;
+  } else if (pinGate && tieStepPinned(sign, harrisF, candTol)) {
+    ties = false;
+    ++counters_.tiePinnedSkips;
+  }
+  if (ties) {
+    ++counters_.tieLadderIterations;
+    if (!tieLadderEngaged_) {
+      tieLadderEngaged_ = true;
+      ++counters_.tieLadderSolves;
+    }
+  }
+  if (ties && !ladderDone) {
+    CycleScope ts_(counters_.extraCycles[kXTiePerturb]);
+    const double tieScale = cfg_.perturbScaleLarge > 0 && cfg_.perturbMaxRows > 0 && m_ >= cfg_.perturbMaxRows
+                                ? cfg_.perturbScaleLarge
+                                : cfg_.perturbScale;
+    const double* const av = alphaRow_.values();
+    const int32_t* const ai = alphaRow_.index();
+    const double cand = tol_.candidate;
+    for (int a = 0, c = alphaRow_.count(); a < c; ++a) {
+      const int j = ai[a];
+      const uint8_t st = s.status[size_t(j)];
+      const double ahat = sign * av[j];
+      if (!((st == kVarLower && ahat > cand) || (st == kVarUpper && ahat < -cand))) continue;
+      if (s.cost[size_t(j)] != baseCost_[size_t(j)]) continue;
+      const double tolDj = tolD_[size_t(j)];
+      if (std::fabs(s.d[size_t(j)]) > tolDj) continue;
+      const double u = drawUniform(j, 2);
+      const double xi = (1 + u) * tieScale * tolDj;
+      addShift(j, st == kVarLower ? xi : -xi, &counters_.tiePerturbations);
+    }
+  }
+  P.candTol = candTol;
+  P.harrisF = harrisF;
+  P.ties = ties;
+}
+
+// CHUZC (BFRT ratio test) and its outcomes without an entering variable:
+// polish end, rejected row, phase-1 ending, Farkas certificate.
+DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
+  DualState& s = state_;
+  const PinRequest& req = L.req;
+  PinResult& res = L.res;
+  bool& infeasRetried = L.infeasRetried;
+  bool& unprovenRejected = L.unprovenRejected;
+  int& pivotRejections = L.pivotRejections;
+  const int nm = L.nm;
+  const int r = P.r, p = P.p;
+  const double delta = P.delta, sign = P.sign, harrisF = P.harrisF, candTol = P.candTol;
+  // CHUZC.
+  RatioTest::Input in;
+  in.alphaRow = &alphaRow_;
+  in.status = s.status.data();
+  in.d = s.d.data();
+  in.lower = s.lower.data();
+  in.upper = s.upper.data();
+  in.dualTol = tolD_.data();
+  in.sign = sign;
+  in.slope = std::fabs(delta);
+  in.primalTol = tolP_[size_t(p)];
+  in.harrisFactor = harrisF;
+  in.candidateTol = candTol;
+  in.seed = uint64_t(counters_.iterations) * 0x9e3779b97f4a7c15ull + uint64_t(r);
+  const bool largeLp = cfg_.tiePinnedMinRows <= 0 || m_ >= cfg_.tiePinnedMinRows;
+  const int tbMode = largeLp && cfg_.tieBreakLarge >= 0 ? cfg_.tieBreakLarge : !cfg_.tieBreak ? 0 : 1;
+  in.tieBreak = tbMode != 0;
+  if (tbMode == 2) {
+    if (colNnz_.size() != size_t(nm) || colNnzEntries_ != lp_.numNz()) {
+      colNnz_.assign(size_t(nm), 1);
+      const int32_t* const cs = lp_.colStart();
+      for (int j = 0; j < n_; ++j) colNnz_[size_t(j)] = cs[j + 1] - cs[j];
+      colNnzEntries_ = lp_.numNz();
+    }
+    in.colNnz = colNnz_.data();
+  }
+  RatioTest::Result rt;
+  {
+    CycleScope cs_(counters_.cycles[kCycRatio]);
+    rt = ratio_.run(in);
+  }
+  if (rt == RatioTest::kRejected || rt == RatioTest::kNoCandidate) flushPositionX();
+  if (polishing_ && (rt == RatioTest::kRejected || rt == RatioTest::kNoCandidate)) {
+    // End the polish: back to the ordinary tolerance (the row's
+    // violation is within tolP).
+    rho_.clear();
+    alphaRow_.clear();
+    polishing_ = false;
+    polishRounds_ = 2;
+    ++counters_.polishAborts;
+    rebuildInfeasibility();
+    return LoopStep::kContinue;
+  }
+  if (rt == RatioTest::kRejected) {
+    ++counters_.rejectedRows;
+    rejected_[size_t(r)] = 1;
+    rejectedList_.push_back(r);
+    rho_.clear();
+    alphaRow_.clear();
+    if (++pivotRejections >= 3) {
+      finish(res, PinStatus::kUnreliable, PinDecline::kPivotRejected);
+      return LoopStep::kReturn;
+    }
+    return LoopStep::kContinue;
+  }
+  if (rt == RatioTest::kNoCandidate && phase1Active_) {
+    // The auxiliary LP is feasible (x = 0): numerical trouble.  Phase 2
+    // with the leftovers shifted.
+    rho_.clear();
+    alphaRow_.clear();
+    endPhase1(true);
+    return LoopStep::kContinue;
+  }
+  if (rt == RatioTest::kNoCandidate) {
+    const Farkas ray = farkasTest(r, sign);
+    if (ray == Farkas::kProven) {
+      finish(res, PinStatus::kInfeasible, PinDecline::kNone);
+      return LoopStep::kReturn;
+    }
+    rho_.clear();
+    alphaRow_.clear();
+    // The absolute rule (the native dual simplex's infeasibility proof
+    // after a fresh rebuild): once the
+    // artificial bounds are released and a fresh factor has been retried
+    // (below), the LP is infeasible when the leaving row has no ratio-test
+    // candidate (|ahat_j| <= the candidate tolerance on every column that
+    // could move it; the boxed ones flipped and the row still violated),
+    // its violation of its true bounds exceeds tolP, and the ray's gap
+    // -(M + errM) -- the violation left with every column at its best true
+    // bound, rounding charged -- exceeds tolP as well.  Both are measured
+    // in the leaving variable's original units (the engine's feasibility
+    // tolerance) and in the engine's scaled units (equilibrated like the
+    // native solver's, which applies its tolerance there): a row of 1e6
+    // coefficients violated by 1e-6 is 1e-12 off when scaled, feasible to
+    // the native solver, and not claimed.  An absolute gap, not one
+    // relaxed by tolP times the ray's norm: a badly scaled ray (|ybar| ~
+    // 1e6) no longer sends a node LP that the native solver prunes anyway
+    // down the decline path.  A ray on an infinite side (kVoid) never
+    // claims.
+    // Cost shifts and perturbations do not enter: kNoCandidate depends on
+    // the pivotal row and the bounds only, and no bound perturbation is
+    // live in the dual loop.  Fresh: the retry's refactor (with x_B and d
+    // recomputed) and no basis update since.
+    const bool absolute = !cfg_.certifiedInfeasible && ray == Farkas::kMargin;
+    const bool fresh = infeasRetried && factor_.numUpdates() == 0;
+    if (absolute && artCount_ == 0 && fresh) {
+      const double viol = sign < 0 ? trueLower(p) - s.x[size_t(p)] : s.x[size_t(p)] - trueUpper(p);
+      const double tol = std::max(tolP_[size_t(p)], tol_.primal);
+      if (viol > tol && farkasGap_ > tol) {
+        ++counters_.absoluteClaims;
+        hasRay_ = true;
+        finish(res, PinStatus::kInfeasible, PinDecline::kNone);
+        return LoopStep::kReturn;
+      }
+      ++counters_.absoluteRefused;
+    }
+    rayIndex_.clear();
+    rayValue_.clear();
+    if (artCount_ != 0) {
+      // The boxed LP is infeasible along this row but the ray leans on an
+      // artificial bound (the true-bound check failed): release them all
+      // (cost shifts for the ones still at their bound) and continue.
+      releaseAllArtificial(true);
+      return LoopStep::kContinue;
+    }
+    if (!infeasRetried || (absolute && !fresh && L.absoluteRetries < 2)) {
+      // Recompute from a fresh factor and retry: once per solve, and for
+      // the absolute rule up to twice more (a later row after pivots).
+      if (infeasRetried) ++L.absoluteRetries;
+      infeasRetried = true;
+      factor_.flagAccuracyFailure();
+      return LoopStep::kContinue;
+    }
+    // Certified rule (or a row not violated beyond tolP): the ray's
+    // margin does not survive the tolP relaxation.  Skip the row for this
+    // solve; other rows may still prove or resolve.
+    ++counters_.unprovenRows;
+    unprovenRejected = true;
+    rejected_[size_t(r)] = 1;
+    rejectedList_.push_back(r);
+    if (rejectedList_.size() >= 8) {
+      finish(res, PinStatus::kUnreliable, PinDecline::kUnprovenInfeasible);
+      return LoopStep::kReturn;
+    }
+    return LoopStep::kContinue;
+  }
+  (void)req;
+  return LoopStep::kNext;
+}
+
+// FTRAN a_q and the alpha consistency check (P.q, P.acr).
+DualSimplex::LoopStep DualSimplex::ftranColumn(IterLoop& L, Pivot& P) {
+  DualState& s = state_;
+  const PinRequest& req = L.req;
+  PinResult& res = L.res;
+  const int r = P.r, p = P.p;
+  const bool ties = P.ties;
+  const int q = ratio_.entering();
+  // FTRAN a_q, consistency check (6.5).
+  {
+    CycleScope cs_(counters_.cycles[kCycFtran]);
+    factor_.solveVariable(q, alphaCol_, SolveClass::kColumn);
+  }
+  const double acr = alphaCol_[r];
+  const double arq = alphaRow_[q];
+  if (!(std::fabs(acr - arq) <= tol_.alphaConsistency * (1 + std::fabs(acr))) ||
+      !(std::fabs(acr) >= tol_.updatePivot)) {
+    ++counters_.accuracyFailures;
+    ++accuracyFailuresThisSolve_;
+    rho_.clear();
+    alphaRow_.clear();
+    alphaCol_.clear();
+    if (accuracyFailuresThisSolve_ >= 3) {
+      finish(res, PinStatus::kUnreliable, PinDecline::kAccuracy);
+      return LoopStep::kReturn;
+    }
+    if (accuracyFailuresThisSolve_ == 2) factor_.setRaisedThreshold(true);
+    factor_.flagAccuracyFailure();
+    return LoopStep::kContinue;
+  }
+  if (cfg_.itLog) {
+    int aq = 0;
+    const double* const cv = alphaCol_.values();
+    if (alphaCol_.indexed()) {
+      const int32_t* const ci = alphaCol_.index();
+      for (int a = 0, c = alphaCol_.count(); a < c; ++a) aq += cv[ci[a]] != 0;
+    } else {
+      for (int i = 0; i < m_; ++i) aq += cv[i] != 0;
+    }
+    std::fprintf(cfg_.itLog,
+                 "O it=%lld r=%d out=%d in=%d ep=%d ap=%d aq=%d w=%.6e infeas=%.6e ratio=%.6e step=%.6e alpha=%.6e "
+                 "ties=%d qshift=%d g=%zu flips=%zu cand=%d passes=%d qst=%d qc0=%d\n",
+                 (long long)solveIterations_, r, p, q, rho_.count(), alphaRow_.count(), aq, s.w[size_t(r)],
+                 s.infeasVal[size_t(r)], ratio_.ratio(), ratio_.step(), acr, int(ties),
+                 int(s.cost[size_t(q)] != baseCost_[size_t(q)]), ratio_.group().size(), ratio_.flips().size(),
+                 ratio_.candidates(), ratio_.passes(), int(s.status[size_t(q)]), int(baseCost_[size_t(q)] == 0));
+  }
+  P.q = q;
+  P.acr = acr;
+  (void)req;
+  return LoopStep::kNext;
+}
+
+// The DSE tau FTRAN (exact update), the entering cost shift, the dual step.
+void DualSimplex::prepareUpdate(Pivot& P) {
+  DualState& s = state_;
+  const int q = P.q;
+  const double sign = P.sign;
+  // DSE FTRAN tau = B^{-1} rho (exact update only).
+  const bool exactUpdate = cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows);
+  if (exactUpdate) {
+    CycleScope cs_(counters_.cycles[kCycTau]);
+    factor_.solveColumn(rho_, tau_, SolveClass::kTau);
+  }
+  // Wrong-sign entering reduced cost: shift its cost (6.3).
+  if (ratio_.ratio() < 0) addShift(q, -s.d[size_t(q)], &counters_.shiftsRatio);
+  const double thetaD = sign * ratio_.step();
+  double logThetaP = 0;
+  // Zero dual steps (dual degenerate vertex); after perturbAfterDegenerate
+  // of them tied candidates are perturbed.
+  degenerateSteps_ += ratio_.step() == 0;
+  P.exactUpdate = exactUpdate;
+  P.thetaD = thetaD;
+  P.logThetaP = logThetaP;
+}
+
+// Bound flips of the ratio test (BFRT): statuses, values, the flip FTRAN.
+void DualSimplex::flipBounds() {
+  DualState& s = state_;
+  // Bound flips (BFRT).
+  const std::vector<int32_t>& flips = ratio_.flips();
+  if (!flips.empty()) {
+    colRhs_.clear();
+    for (int32_t j : flips) {
+      const double range = s.upper[size_t(j)] - s.lower[size_t(j)];
+      double dx;
+      if (s.status[size_t(j)] == kVarLower) {
+        dx = range;
+        s.status[size_t(j)] = kVarUpper;
+        s.x[size_t(j)] = s.upper[size_t(j)];
+      } else {
+        dx = -range;
+        s.status[size_t(j)] = kVarLower;
+        s.x[size_t(j)] = s.lower[size_t(j)];
+      }
+      s.objective += s.cost[size_t(j)] * dx;
+      addColumnTo(j, dx, colRhs_);
+      touchVar(j);
+      // Flipped off its artificial bound to the true side.
+      if (artCount_ != 0) releaseArtificial(j);
+    }
+    counters_.boundFlips += int64_t(flips.size());
+    {
+      CycleScope fs_(counters_.extraCycles[kXFlipFtran]);
+      factor_.solveColumn(colRhs_, flipCol_, SolveClass::kFlip);
+    }
+    colRhs_.clear();
+    touchPositions(flipCol_);
+    const double* const fv = flipCol_.values();
+    const int32_t* const fi = flipCol_.index();
+    if (posValid_) {
+      double* const bx = posX_.data();
+      const double* const bc = posCost_.data();
+      xStale_ = true;
+      double obj = s.objective;  // Register accumulation
+      for (int a = 0, c = flipCol_.count(); a < c; ++a) {
+        const int i = fi[a];
+        const double xi = bx[i] - fv[i];
+        bx[i] = xi;
+        obj -= bc[i] * fv[i];
+      }
+      s.objective = obj;
+    } else {
+      double obj = s.objective;  // Register accumulation
+      for (int a = 0, c = flipCol_.count(); a < c; ++a) {
+        const int i = fi[a];
+        const int v = s.head[size_t(i)];
+        s.x[size_t(v)] -= fv[i];
+        obj -= s.cost[size_t(v)] * fv[i];
+      }
+      s.objective = obj;
+    }
+  }
+}
+
+// Dual, primal and DSE weight updates with the infeasibility marks of the
+// alphaCol positions (P.logThetaP).
+void DualSimplex::updateIterate(IterLoop& L, Pivot& P) {
+  DualState& s = state_;
+  const double* const colNorm2 = L.colNorm2;
+  const int r = P.r, p = P.p, q = P.q;
+  const double delta = P.delta, wr = P.wr, acr = P.acr, thetaD = P.thetaD;
+  const bool exactUpdate = P.exactUpdate;
+  double& logThetaP = P.logThetaP;
+  {
+    CycleScope us_(counters_.extraCycles[kXUpdates]);
+    const uint64_t tu0_ = pinTimers() ? cycles() : 0;
+    // Dual update.
+    if (vBaseValid_) {
+      // Verification base: y moves on supp(rho) (and on the rows of a
+      // logical p / q); x moves on supp(alphaCol) and at p, q.
+      if (thetaD != 0) {
+        const int32_t* const ri = rho_.index();
+        for (int a = 0, c = rho_.count(); a < c; ++a) touchDualRow(ri[a]);
+      }
+      touchPositions(alphaCol_);
+      touchVar(p);
+      touchVar(q);
+      if (p >= n_) touchDualRow(p - n_);
+      if (q >= n_) touchDualRow(q - n_);
+    }
+    if (thetaD != 0) {
+      const double* const av = alphaRow_.values();
+      const int32_t* const ai = alphaRow_.index();
+      double* const d = s.d.data();
+      for (int a = 0, c = alphaRow_.count(); a < c; ++a) d[ai[a]] -= thetaD * av[ai[a]];
+    }
+    s.d[size_t(q)] = 0;
+    s.d[size_t(p)] = -thetaD;
+    for (int32_t j : ratio_.group()) {
+      const uint8_t st = s.status[size_t(j)];
+      const double dj = s.d[size_t(j)];
+      if ((st == kVarLower && dj < 0) || (st == kVarUpper && dj > 0)) s.wrongSign.push_back(j);
+    }
+    // Primal update, DSE weights and the infeasibility marks of the
+    // alphaCol positions in one pass (the same
+    // operations per position as the former three passes).  Position r is
+    // marked after the basis change.
+    const double bound = delta < 0 ? s.lower[size_t(p)] : s.upper[size_t(p)];
+    const double thetaP = ((posValid_ ? posX_[size_t(r)] : s.x[size_t(p)]) - bound) / acr;
+    logThetaP = thetaP;
+    {
+      const double* const cv = alphaCol_.values();
+      const int32_t* const ci = alphaCol_.index();
+      double* const x = s.x.data();
+      const double* const cost = s.cost.data();
+      const int32_t* const head = s.head.data();
+      const double* const tv = tau_.values();
+      double* const w = s.w.data();
+      const double* const tolP = tolP_.data();
+      const double pn2 = p < n_ ? colNorm2[p] : 1.0;
+      const double inv = 1.0 / acr;
+      const double wMin = tol_.weightMin;
+      double dobj = 0;
+      const int c = alphaCol_.count();
+      // On long columns the infeasibility marks run as a second,
+      // branch-free pass (DualState::markPositions: same values, same list
+      // order; a position's mark reads only its own variable).
+      const bool marksAfter = c >= kMarkPassMin;
+      uint64_t tu1_ = 0;
+      if (pinTimers()) {
+        tu1_ = cycles();
+        counters_.updateCycles[kUpdDual] += tu1_ - tu0_;
+        counters_.updateEntries += c;
+      }
+      // Long columns (or carried arrays) run on the position arrays.
+      if (!posValid_ && marksAfter) {
+        gatherPositionArrays();
+        if (pinTimers()) {
+          const uint64_t t = cycles();
+          counters_.updateCycles[kUpdGather] += t - tu1_;
+          tu1_ = t;
+        }
+      }
+      if (posValid_) {
+        double* const bx = posX_.data();
+        const double* const bc = posCost_.data();
+        const double* const blo = posLower_.data();
+        const double* const bup = posUpper_.data();
+        const double* const btol = posTolP_.data();
+        xStale_ = true;
+        if (exactUpdate && marksAfter) {
+          // One pass: update, weight and branch-free mark per position (the
+          // values and list appends of the two-pass form, same order).
+          double* const iv = s.infeasVal.data();
+          uint8_t* const in = s.inList.data();
+          size_t sz = s.infeasList.size();
+          s.infeasList.resize(sz + size_t(c));
+          int32_t* const out = s.infeasList.data();
+          for (int a = 0; a < c; ++a) {
+            const int i = ci[a];
+            const double step = thetaP * cv[i];
+            const double xi = bx[i] - step;
+            bx[i] = xi;
+            dobj -= bc[i] * step;
+            if (i == r) continue;
+            const double k = cv[i] * inv;
+            const double wi = w[i] - 2 * k * tv[i] + k * k * wr;
+            w[i] = std::max(std::max(wi, k * k / pn2), wMin);
+            const double viol = DualState::violation(xi, blo[i], bup[i], btol[i]);
+            iv[i] = viol * viol;
+            const uint32_t add = uint32_t(viol > 0) & uint32_t(in[i] == 0);
+            in[i] = uint8_t(in[i] | add);
+            out[sz] = i;
+            sz += add;
+          }
+          s.infeasList.resize(sz);
+        } else if (exactUpdate) {
+          for (int a = 0; a < c; ++a) {
+            const int i = ci[a];
+            const double step = thetaP * cv[i];
+            const double xi = bx[i] - step;
+            bx[i] = xi;
+            dobj -= bc[i] * step;
+            if (i == r) continue;
+            const double k = cv[i] * inv;
+            const double wi = w[i] - 2 * k * tv[i] + k * k * wr;
+            w[i] = std::max(std::max(wi, k * k / pn2), wMin);
+            if (!marksAfter) s.markPositionWith(i, xi, blo[i], bup[i], btol[i]);
+          }
+        } else {
+          for (int a = 0; a < c; ++a) {
+            const int i = ci[a];
+            const double step = thetaP * cv[i];
+            const double xi = bx[i] - step;
+            bx[i] = xi;
+            dobj -= bc[i] * step;
+            if (i == r) continue;
+            const double k = cv[i] * inv;
+            w[i] = std::max(w[i], std::max(k * k * wr, wMin));
+            if (!marksAfter) s.markPositionWith(i, xi, blo[i], bup[i], btol[i]);
+          }
+        }
+        uint64_t tu2_ = 0;
+        if (pinTimers()) {
+          tu2_ = cycles();
+          counters_.updateCycles[kUpdPrimalWeight] += tu2_ - tu1_;
+        }
+        if (marksAfter && !exactUpdate) s.markPositionsAt(ci, c, r, bx, blo, bup, btol);
+        if (pinTimers()) counters_.updateCycles[kUpdMarks] += cycles() - tu2_;
+      } else if (exactUpdate) {
+        for (int a = 0; a < c; ++a) {
+          const int i = ci[a];
+          const int v = head[i];
+          const double step = thetaP * cv[i];
+          x[v] -= step;
+          dobj -= cost[v] * step;
+          if (i == r) continue;
+          const double k = cv[i] * inv;
+          const double wi = w[i] - 2 * k * tv[i] + k * k * wr;
+          w[i] = std::max(std::max(wi, k * k / pn2), wMin);
+          if (!marksAfter) s.markPosition(i, tolP[v]);
+        }
+      } else {
+        for (int a = 0; a < c; ++a) {
+          const int i = ci[a];
+          const int v = head[i];
+          const double step = thetaP * cv[i];
+          x[v] -= step;
+          dobj -= cost[v] * step;
+          if (i == r) continue;
+          const double k = cv[i] * inv;
+          w[i] = std::max(w[i], std::max(k * k * wr, wMin));
+          if (!marksAfter) s.markPosition(i, tolP[v]);
+        }
+      }
+      if (!posValid_) {
+        uint64_t tu2_ = 0;
+        if (pinTimers()) {
+          tu2_ = cycles();
+          counters_.updateCycles[kUpdPrimalWeight] += tu2_ - tu1_;
+        }
+        if (marksAfter) s.markPositions(ci, c, r, tolP);
+        if (pinTimers()) counters_.updateCycles[kUpdMarks] += cycles() - tu2_;
+      }
+      s.objective += dobj;
+      s.objective += s.cost[size_t(p)] * (bound - (posValid_ ? posX_[size_t(r)] : x[p]));
+      x[p] = bound;
+      x[q] += thetaP;
+      s.objective += s.cost[size_t(q)] * thetaP;
+      w[r] = std::max(wr * inv * inv, wMin);
+    }
+  }
+}
+
+// Basis change, factor update, the marks of the touched positions and the
+// iteration counts.
+void DualSimplex::changeBasis(const Pivot& P) {
+  DualState& s = state_;
+  const int r = P.r, p = P.p, q = P.q;
+  const double delta = P.delta, logThetaP = P.logThetaP;
+  const std::vector<int32_t>& flips = ratio_.flips();
+  // Basis change.
+  s.head[size_t(r)] = q;
+  s.pos[size_t(q)] = r;
+  s.pos[size_t(p)] = -1;
+  s.status[size_t(q)] = kVarBasic;
+  if (artCount_ != 0) releaseArtificial(q);
+  s.status[size_t(p)] = s.lower[size_t(p)] == s.upper[size_t(p)] ? kVarFixed : delta < 0 ? kVarLower : kVarUpper;
+  if (q < n_) elig_.setEligible(q, false);
+  if (p < n_ && s.status[size_t(p)] != kVarFixed) elig_.setEligible(p, true);
+  if (posValid_) {
+    posX_[size_t(r)] = s.x[size_t(q)];
+    posLower_[size_t(r)] = s.lower[size_t(q)];
+    posUpper_[size_t(r)] = s.upper[size_t(q)];
+    posTolP_[size_t(r)] = tolP_[size_t(q)];
+    posCost_[size_t(r)] = s.cost[size_t(q)];
+  }
+  {
+    CycleScope cs_(counters_.cycles[kCycEta]);
+    factor_.update(r, q, alphaCol_);
+  }
+  counters_.dualDegenerate += ratio_.step() == 0;
+  counters_.primalDegenerate += logThetaP == 0;
+  counters_.flipIterations += !flips.empty();
+  // Infeasibility of touched positions.
+  {
+    CycleScope ms_(counters_.extraCycles[kXMarks]);
+    if (!flips.empty()) {
+      const int32_t* const fi = flipCol_.index();
+      if (posValid_) {
+        for (int a = 0, c = flipCol_.count(); a < c; ++a) {
+          const int i = fi[a];
+          s.markPositionWith(i, posX_[size_t(i)], posLower_[size_t(i)], posUpper_[size_t(i)], posTolP_[size_t(i)]);
+        }
+      } else {
+        for (int a = 0, c = flipCol_.count(); a < c; ++a) s.markPosition(fi[a], tolP_[size_t(s.head[size_t(fi[a])])]);
+      }
+    }
+    s.markPosition(r, tolP_[size_t(q)]);
+  }
+  rho_.clear();
+  alphaRow_.clear();
+  alphaCol_.clear();
+  tau_.clear();
+  flipCol_.clear();
+  ++solveIterations_;
+  ++itersSinceRefactor_;
+  ++itersSinceFresh_;
+  ++counters_.iterations;
+  if (phase1Active_) ++counters_.phase1Iterations;
+  posCarry_ = posValid_;
+}
+
+// Stall detection (pin_engine_design.md, section 7): every window
+// iterations without dual-objective gain or primal progress perturbs the
+// tied nonbasics once; the second stall declines.
+DualSimplex::LoopStep DualSimplex::checkStall(IterLoop& L) {
+  DualState& s = state_;
+  const PinRequest& req = L.req;
+  PinResult& res = L.res;
+  const int nm = L.nm;
+  const int window = L.window;
+  int64_t& windowStart = L.windowStart;
+  double& windowObj = L.windowObj;
+  double& windowInfeas = L.windowInfeas;
+  // Stall detection (pin_engine_design.md, section 7).
+  if (solveIterations_ - windowStart >= window) {
+    double infeasSum = 0;
+    for (int32_t rr : s.infeasList) infeasSum += std::sqrt(s.infeasVal[size_t(rr)]);
+    // Gain of the dual objective by the iterations only: cost shifts
+    // (perturbations) move the incremental objective by amount * x_v,
+    // which is not progress (nor regress) of the dual simplex.
+    const double netObj = s.objective - shiftObjective_;
+    const bool noGain = netObj - windowObj <= 1e-12 * std::max(1.0, std::fabs(s.objective));
+    const bool noProgress = infeasSum >= 0.99 * windowInfeas;
+    if (noGain && noProgress) {
+      flushPositionX();
+      posCarry_ = false;
+      ++counters_.stalls;
+      if (++stallCount_ >= 2) {
+        finish(res, PinStatus::kUnreliable, PinDecline::kStall);
+        return LoopStep::kReturn;
+      }
+      ++counters_.perturbations;
+      for (int v = 0; v < nm; ++v) {
+        const uint8_t st = s.status[size_t(v)];
+        if (st != kVarLower && st != kVarUpper) continue;
+        if (std::fabs(s.d[size_t(v)]) > tolD_[size_t(v)]) continue;
+        const double u = drawUniform(v, 3);
+        const double xi = (1 + u) * 1e-7 * (scale_[size_t(v)] + std::fabs(baseCost_[size_t(v)]));
+        addShift(v, st == kVarLower ? xi : -xi, nullptr);
+      }
+    }
+    windowStart = solveIterations_;
+    windowObj = s.objective - shiftObjective_;
+    windowInfeas = infeasSum;
+  }
+  (void)req;
+  return LoopStep::kNext;
+}
+
+PinResult DualSimplex::iterate(const PinRequest& req, PinResult res) {
+  iterateEntry();
+  DualState& s = state_;
+  IterLoop L(req, res);
+  L.nm = n_ + m_;
+  L.hardCap = 50 * int64_t(L.nm) + 10000;
+  L.window = std::max(cfg_.stallWindowMin, m_ / 20);
+  L.windowObj = s.objective - shiftObjective_;
+  cleanupRounds_ = 0;
+  polishRounds_ = 0;
+  polishing_ = false;
+  freshRounds_ = 0;
+  unboxedRounds_ = 0;
+  degenerateSteps_ = 0;
+  tieLadderEngaged_ = false;
+  L.colNorm2 = lp_.colNorm2();
+  flushPositionX();
+  posValid_ = false;
+  posCarry_ = false;
+  for (;;) {
+    if (passChecks(L) == LoopStep::kReturn) return res;
+    Pivot P;
+    LoopStep step = chooseRow(L, P);
+    if (step == LoopStep::kReturn) return res;
+    if (step == LoopStep::kContinue) continue;
+    if (P.r < 0) {
+      if (optimalityExit(L) == LoopStep::kReturn) return res;
+      continue;
+    }
+    prepareRow(P);
+    tieLadder(P);
+    step = chooseColumn(L, P);
+    if (step == LoopStep::kReturn) return res;
+    if (step == LoopStep::kContinue) continue;
+    step = ftranColumn(L, P);
+    if (step == LoopStep::kReturn) return res;
+    if (step == LoopStep::kContinue) continue;
+    prepareUpdate(P);
+    flipBounds();
+    updateIterate(L, P);
+    changeBasis(P);
+    if (checkStall(L) == LoopStep::kReturn) return res;
+  }
+}
+
+int DualSimplex::primalCleanup(const PinRequest& req) {
+  CycleScope scope_(counters_.extraCycles[kXPrimalCleanup]);
+  DualState& s = state_;
+  ++counters_.primalCleanups;
+  invalidateVerifyBase();
+  const int nm = n_ + m_;
+  const int maxIter = 10 * (m_ + 10);
+  const double* const colNorm2 = lp_.colNorm2();
+  for (int it = 0; it < maxIter; ++it) {
+    if (faultPrimalCleanupAfter >= 0 && it >= faultPrimalCleanupAfter) {
+      faultPrimalCleanupAfter = -1;  // one-shot test hook
+      return 2;
+    }
+    if (solveIterations_ >= req.iterationLimit) return 3;
+    if (factor_.refactorReason() != RefactorReason::kNone || updateCapDue()) {
+      if (!refactorAndRecompute(true)) return 1;
+    }
+    // Primal infeasibility (numerical) sends us back to the dual loop.
+    for (int32_t r : s.infeasList)
+      if (s.infeasVal[size_t(r)] > 0) return 2;
+    // CHUZC (Dantzig on scaled infeasibility relative to the tolerance).
+    int q = -1;
+    double best = 0;
+    for (int v = 0; v < nm; ++v) {
+      const uint8_t st = s.status[size_t(v)];
+      if (!varEligible(st)) continue;
+      const bool boxed = s.upper[size_t(v)] - s.lower[size_t(v)] < kLpInf;
+      const double dj = s.d[size_t(v)], tol = tolD_[size_t(v)] * (boxed ? 1.0 : unboxedTol());
+      double viol = 0;
+      if (st == kVarLower && dj < -tol)
+        viol = -dj;
+      else if (st == kVarUpper && dj > tol)
+        viol = dj;
+      else if (st == kVarFree && std::fabs(dj) > tol)
+        viol = std::fabs(dj);
+      if (viol > 0 && !rayExempt(v, dj)) {
+        viol /= tol;
+        if (viol > best) {
+          best = viol;
+          q = v;
+        }
+      }
+    }
+    if (q < 0) return 0;
+    const double dir = s.d[size_t(q)] < 0 ? 1.0 : -1.0;  // x_q moves this way
+    factor_.solveVariable(q, alphaCol_, SolveClass::kColumn);
+    // Harris two-pass primal ratio test: x_B(theta) = x_B - theta*dir*alpha.
+    const double* const av = alphaCol_.values();
+    const int32_t* const ai = alphaCol_.index();
+    const int ac = alphaCol_.count();
+    double thetaMax = s.upper[size_t(q)] - s.lower[size_t(q)];  // bound flip
+    for (int a = 0; a < ac; ++a) {
+      const int i = ai[a];
+      const double rate = dir * av[i];
+      if (std::fabs(rate) <= 1e-9) continue;
+      const int v = s.head[size_t(i)];
+      const double tol = tolP_[size_t(v)];
+      double t;
+      if (rate > 0) {
+        if (!(s.lower[size_t(v)] > -kLpInf)) continue;
+        t = (s.x[size_t(v)] - s.lower[size_t(v)] + tol) / rate;
+      } else {
+        if (!(s.upper[size_t(v)] < kLpInf)) continue;
+        t = (s.x[size_t(v)] - s.upper[size_t(v)] - tol) / rate;
+      }
+      thetaMax = std::min(thetaMax, t);
+    }
+    if (!(thetaMax < kLpInf)) {
+      if (noiseRay(q, dir) != 0) {
+        alphaCol_.clear();
+        continue;
+      }
+      alphaCol_.clear();
+      return 1;  // unbounded direction: not expected in tree LPs
+    }
+    int r = -1;
+    double bestAlpha = 0, theta = 0;
+    for (int a = 0; a < ac; ++a) {
+      const int i = ai[a];
+      const double rate = dir * av[i];
+      if (std::fabs(rate) <= 1e-9) continue;
+      const int v = s.head[size_t(i)];
+      double t;
+      if (rate > 0) {
+        if (!(s.lower[size_t(v)] > -kLpInf)) continue;
+        t = (s.x[size_t(v)] - s.lower[size_t(v)]) / rate;
+      } else {
+        if (!(s.upper[size_t(v)] < kLpInf)) continue;
+        t = (s.x[size_t(v)] - s.upper[size_t(v)]) / rate;
+      }
+      if (t <= thetaMax && std::fabs(rate) > bestAlpha) {
+        bestAlpha = std::fabs(rate);
+        r = i;
+        theta = std::max(t, 0.0);
+      }
+    }
+    const double range = s.upper[size_t(q)] - s.lower[size_t(q)];
+    if (r < 0 || range <= theta) {
+      if (!(range < kLpInf)) {
+        alphaCol_.clear();
+        return 1;
+      }
+      // Bound flip of q: basis unchanged.
+      const double step = dir * range;
+      double obj = s.objective;  // Register accumulation
+      for (int a = 0; a < ac; ++a) {
+        const int i = ai[a];
+        const int v = s.head[size_t(i)];
+        s.x[size_t(v)] -= step * av[i];
+        obj -= s.cost[size_t(v)] * step * av[i];
+        s.markPosition(i, tolP_[size_t(v)]);
+      }
+      s.objective = obj;
+      s.x[size_t(q)] += step;
+      s.objective += s.cost[size_t(q)] * step;
+      s.status[size_t(q)] = dir > 0 ? kVarUpper : kVarLower;
+      alphaCol_.clear();
+      ++solveIterations_;
+      ++counters_.primalIterations;
+      continue;
+    }
+    const double acr = av[r];
+    if (std::fabs(acr) < 1e-7) {
+      // Blocked only below the pivot tolerance: a zero-cost ray?
+      if (noiseRay(q, dir) != 0) {
+        alphaCol_.clear();
+        continue;
+      }
+      alphaCol_.clear();
+      return 1;
+    }
+    const int p = s.head[size_t(r)];
+    // Row r of the tableau for the dual update and the DSE weights.
+    rowRhs_.clear();
+    rowRhs_.set(r, 1.0);
+    factor_.solveRow(rowRhs_, rho_, SolveClass::kRow);
+    double wr = 0;
+    {
+      const double* const v = rho_.values();
+      const int32_t* const idx = rho_.index();
+      for (int a = 0, c = rho_.count(); a < c; ++a) wr += v[idx[a]] * v[idx[a]];
+    }
+    price(rho_);
+    const double arq = alphaRow_[q];
+    if (!(std::fabs(arq - acr) <= tol_.alphaConsistency * (1 + std::fabs(acr)))) {
+      rho_.clear();
+      alphaRow_.clear();
+      alphaCol_.clear();
+      factor_.flagAccuracyFailure();
+      ++counters_.accuracyFailures;
+      if (++accuracyFailuresThisSolve_ >= 3) return 1;
+      continue;
+    }
+    factor_.solveColumn(rho_, tau_, SolveClass::kTau);
+    // Primal update.
+    const double step = dir * theta;
+    double obj = s.objective;  // Register accumulation
+    for (int a = 0; a < ac; ++a) {
+      const int i = ai[a];
+      const int v = s.head[size_t(i)];
+      s.x[size_t(v)] -= step * av[i];
+      obj -= s.cost[size_t(v)] * step * av[i];
+    }
+    s.objective = obj;
+    const bool toLower = dir * acr > 0;
+    const double bound = toLower ? s.lower[size_t(p)] : s.upper[size_t(p)];
+    s.objective += s.cost[size_t(p)] * (bound - s.x[size_t(p)]);
+    s.x[size_t(p)] = bound;
+    s.x[size_t(q)] += step;
+    s.objective += s.cost[size_t(q)] * step;
+    // Dual update.
+    const double thetaD = s.d[size_t(q)] / acr;
+    {
+      const double* const rv = alphaRow_.values();
+      const int32_t* const ri = alphaRow_.index();
+      for (int a = 0, c = alphaRow_.count(); a < c; ++a) s.d[size_t(ri[a])] -= thetaD * rv[ri[a]];
+    }
+    s.d[size_t(q)] = 0;
+    s.d[size_t(p)] = -thetaD;
+    // DSE weights (same basis-change formula as the dual iteration).
+    {
+      const double* const tv = tau_.values();
+      double* const w = s.w.data();
+      const double pn2 = p < n_ ? colNorm2[p] : 1.0;
+      const double inv = 1.0 / acr;
+      for (int a = 0; a < ac; ++a) {
+        const int i = ai[a];
+        if (i == r) continue;
+        const double k = av[i] * inv;
+        w[i] = std::max(std::max(w[i] - 2 * k * tv[i] + k * k * wr, k * k / pn2), tol_.weightMin);
+      }
+      w[r] = std::max(wr * inv * inv, tol_.weightMin);
+    }
+    s.head[size_t(r)] = q;
+    s.pos[size_t(q)] = r;
+    s.pos[size_t(p)] = -1;
+    s.status[size_t(q)] = kVarBasic;
+    if (artCount_ != 0) releaseArtificial(q);
+    s.status[size_t(p)] = s.lower[size_t(p)] == s.upper[size_t(p)] ? kVarFixed : toLower ? kVarLower : kVarUpper;
+    if (q < n_) elig_.setEligible(q, false);
+    if (p < n_ && s.status[size_t(p)] != kVarFixed) elig_.setEligible(p, true);
+    factor_.update(r, q, alphaCol_);
+    for (int a = 0; a < ac; ++a) s.markPosition(ai[a], tolP_[size_t(s.head[size_t(ai[a])])]);
+    rho_.clear();
+    alphaRow_.clear();
+    alphaCol_.clear();
+    tau_.clear();
+    ++solveIterations_;
+    ++itersSinceRefactor_;
+    ++itersSinceFresh_;
+    ++counters_.primalIterations;
+  }
+  return 1;
+}
+
+// ---------------------------------------------------------------------------
+// Cost edits and primal phase 2.
+
+void DualSimplex::setBaseCost(int j, double c) {
+  const double old = baseCost_[size_t(j)];
+  if (c == old) return;
+  baseCost_[size_t(j)] = c;
+  costNzDirty_ = true;
+  if (perturbMagValid_ && size_t(j) < perturbMag_.size()) {
+    perturbMagEntry(j);
+    perturbCandValid_ = false;
+  }
+  if (!costEdited_[size_t(j)]) {
+    costEdited_[size_t(j)] = 1;
+    costEditList_.push_back(j);
+  }
+  if (vBaseValid_) {
+    // The verified objective is sum base cost * verified value: keep it so
+    // for the new cost; the column's reduced cost is rechecked fresh.
+    CompSum o;
+    o.s = vObj_;
+    o.c = vObjC_;
+    o.add(c * vX_[size_t(j)]);
+    o.add(-old * vX_[size_t(j)]);
+    vObj_ = o.s;
+    vObjC_ = o.c;
+    touchVar(j);
+  }
+}
+
+int DualSimplex::applyCostEdits(const PinEdits& edits) {
+  CycleScope scope_(counters_.primalCycles[kPrimCostEntry]);
+  DualState& s = state_;
+  for (int32_t v : pCand_) pInCand_[size_t(v)] = 0;
+  pCand_.clear();
+  auto addCand = [&](int v) {
+    if (!pInCand_[size_t(v)]) {
+      pInCand_[size_t(v)] = 1;
+      pCand_.push_back(v);
+    }
+  };
+  rowRhs_.clear();
+  int changed = 0;
+  auto one = [&](int j, double c) {
+    if (unsigned(j) >= unsigned(n_) || !std::isfinite(c)) return;
+    const double nc = c * scale_[size_t(j)];
+    const double delta = nc - baseCost_[size_t(j)];
+    if (delta == 0) return;
+    // An outstanding shift or perturbation stays on top of the new
+    // cost; an unshifted column takes the new cost exactly (old + delta can
+    // miss it by an ulp, and shift membership is cost != base cost).
+    const bool shifted = s.cost[size_t(j)] != baseCost_[size_t(j)];
+    setBaseCost(j, nc);
+    noteBoundCost(j);
+    s.cost[size_t(j)] = shifted ? s.cost[size_t(j)] + delta : nc;
+    s.objective += delta * s.x[size_t(j)];
+    ++changed;
+    if (s.status[size_t(j)] == kVarBasic) {
+      // dc_B moves y by dy (dy^T B = dc_B) and every d_k by -dy^T a_k.
+      rowRhs_.add(s.pos[size_t(j)], delta);
+    } else {
+      s.d[size_t(j)] += delta;  // fixed columns: d is lazy, as everywhere
+      addCand(j);
+    }
+  };
+  if (edits.colCost) {
+    for (int j = 0; j < n_; ++j) one(j, edits.colCost[j]);
+  } else {
+    for (const PinCostEdit& e : edits.costs) one(int(e.index), e.cost);
+  }
+  if (rowRhs_.count() > 0 || !rowRhs_.indexed()) {
+    factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
+    price(rho_);
+    if (vBaseValid_) {
+      const int32_t* const ri = rho_.index();
+      for (int a = 0, c = rho_.count(); a < c; ++a) touchDualRow(ri[a]);
+    }
+    const double* const av = alphaRow_.values();
+    const int32_t* const ai = alphaRow_.index();
+    for (int a = 0, c = alphaRow_.count(); a < c; ++a) {
+      s.d[size_t(ai[a])] -= av[ai[a]];
+      addCand(ai[a]);
+    }
+    alphaRow_.clear();
+    rho_.clear();
+  }
+  rowRhs_.clear();
+  return changed;
+}
+
+bool DualSimplex::phase2Violated(int v) const {
+  // The dual loop's exit rule: tolD_v on boxed columns (dualFeasible),
+  // unboxedCleanupTol * tolD_v without a finite opposite bound
+  // (unboxedWrongSign).
+  const DualState& s = state_;
+  const uint8_t st = s.status[size_t(v)];
+  if (!varEligible(st)) return false;
+  const bool boxed = s.upper[size_t(v)] - s.lower[size_t(v)] < kLpInf;
+  const double tol = tolD_[size_t(v)] * (boxed ? 1.0 : unboxedTol());
+  const double dj = s.d[size_t(v)];
+  return ((st == kVarLower && dj < -tol) || (st == kVarUpper && dj > tol) || (st == kVarFree && std::fabs(dj) > tol)) &&
+         !rayExempt(v, dj);
+}
+
+bool DualSimplex::candidatesDualInfeasible() {
+  for (int32_t v : pCand_)
+    if (phase2Violated(v)) return true;
+  return false;
+}
+
+int DualSimplex::cleanupPrimal(const PinRequest& req) {
+  primalFailReason_ = PinDecline::kDualInfeasibleAfterShift;
+  if (costEditSolve_) {
+    pCandComplete_ = false;  // shift removal moved reduced costs untracked
+    return primalPhase2(req);
+  }
+  return primalCleanup(req);
+}
+
+bool DualSimplex::endPrimal(int code, PinResult& res) {
+  switch (code) {
+    case 0:
+      return false;
+    case 2:
+      fixDualInfeasibility(true);
+      return false;
+    case 3:
+      finish(res, PinStatus::kIterationLimit, PinDecline::kNone);
+      return true;
+    case 4:
+      finish(res, PinStatus::kUnbounded, PinDecline::kNone);
+      return true;
+    case 5:
+      finish(res, PinStatus::kUnreliable, PinDecline::kUnprovenUnbounded);
+      return true;
+    case 6:
+      finish(res, PinStatus::kTimeLimit, PinDecline::kNone);
+      return true;
+    case 7:
+      finish(res, PinStatus::kUnreliable, PinDecline::kInterrupted);
+      return true;
+    default:
+      finish(res, PinStatus::kUnreliable, primalFailReason_);
+      return true;
+  }
+}
+
+void DualSimplex::removeBoundPerturbation() {
+  DualState& s = state_;
+  colRhs_.clear();
+  bool moved = false;
+  for (size_t a = 0; a < pbVar_.size(); ++a) {
+    const int v = pbVar_[a];
+    const double tb = pbBound_[a];
+    pbFlag_[size_t(v)] = 0;
+    noteBoundCost(v);
+    if (pbSide_[a] == 1)
+      s.lower[size_t(v)] = tb;
+    else
+      s.upper[size_t(v)] = tb;
+    touchVar(v);
+    const uint8_t st = s.status[size_t(v)];
+    if (st == kVarBasic) {
+      s.markPosition(s.pos[size_t(v)], tolP_[size_t(v)]);
+      continue;
+    }
+    // A nonbasic that left at its perturbed bound moves back to the true
+    // one (same side, so its reduced cost keeps its sign).
+    if ((pbSide_[a] == 1 && st == kVarLower) || (pbSide_[a] == 2 && st == kVarUpper)) {
+      const double dx = tb - s.x[size_t(v)];
+      s.x[size_t(v)] = tb;
+      if (dx != 0) {
+        s.objective += s.cost[size_t(v)] * dx;
+        addColumnTo(v, dx, colRhs_);
+        moved = true;
+      }
+    }
+    if (s.lower[size_t(v)] == s.upper[size_t(v)] && st != kVarFixed) {
+      s.status[size_t(v)] = kVarFixed;
+      if (v < n_ && elig_.isEligible(v)) elig_.setEligible(v, false);
+    }
+  }
+  pbVar_.clear();
+  pbSide_.clear();
+  pbBound_.clear();
+  if (moved)
+    applyColumnDelta(colRhs_);
+  else
+    colRhs_.clear();
+}
+
+int DualSimplex::rayCertificate(int q, double dir) {
+  // The ray r (scaled): r_q = dir, r_head(i) = -dir alpha_i (alphaCol_).
+  // Components at or below 1e-9 max |alpha| are dropped (as the ratio
+  // tests do).  0: some kept component is blocked, or A r_x - r_s fails
+  // the 1e-9 relative residual check; 1: c^T r < 0 beyond its rounding and
+  // tolD_q (verifyUnbounded's improving test); 2: |c^T r| within
+  // max(1e-9 sum |c_j r_j|, rayZeroFraction tolD_q), i.e. d_q = c^T r / dir
+  // is zero up to noise; 0 otherwise as well.
+  const DualState& s = state_;
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  double* const act = actScratch_.data();
+  double* const actAbs = actAbsScratch_.data();
+  const double* const av = alphaCol_.values();
+  const int32_t* const ai = alphaCol_.index();
+  const int ac = alphaCol_.count();
+  auto unblocked = [&](int v, double rv) {
+    return rv > 0 ? !(s.upper[size_t(v)] < kLpInf) : !(s.lower[size_t(v)] > -kLpInf);
+  };
+  if (!unblocked(q, dir)) return 0;
+  std::vector<double>& rx = refineScratch_;  // m scratch: logical components by row
+  for (int i = 0; i < m_; ++i) rx[size_t(i)] = 0;
+  long double cr = 0;
+  double crAbs = 0, rmax = 1;
+  for (int a = 0; a < ac; ++a) rmax = std::max(rmax, std::fabs(av[ai[a]]));
+  auto structural = [&](int j, double rj) {
+    cr += static_cast<long double>(baseCost_[size_t(j)]) * rj;
+    crAbs += std::fabs(baseCost_[size_t(j)] * rj);
+  };
+  if (q < n_)
+    structural(q, dir);
+  else
+    rx[size_t(q - n_)] = dir;
+  for (int a = 0; a < ac; ++a) {
+    const int i = ai[a];
+    const double rate = dir * av[i];
+    if (std::fabs(rate) <= 1e-9 * rmax) continue;
+    const int v = s.head[size_t(i)];
+    if (!unblocked(v, -rate)) {
+      for (int k = 0; k < m_; ++k) rx[size_t(k)] = 0;
+      return 0;
+    }
+    if (v < n_)
+      structural(v, -rate);
+    else
+      rx[size_t(v - n_)] = -rate;
+  }
+  for (int i = 0; i < m_; ++i) act[i] = actAbs[i] = 0;
+  auto addCol = [&](int j, double rj) {
+    for (int32_t e = cs[j]; e < cs[j + 1]; ++e) {
+      act[ri[e]] += cv[e] * rj;
+      actAbs[ri[e]] += std::fabs(cv[e] * rj);
+    }
+  };
+  if (q < n_) addCol(q, dir);
+  for (int a = 0; a < ac; ++a) {
+    const int i = ai[a];
+    const double rate = dir * av[i];
+    if (std::fabs(rate) <= 1e-9 * rmax) continue;
+    const int v = s.head[size_t(i)];
+    if (v < n_) addCol(v, -rate);
+  }
+  bool ok = true;
+  for (int i = 0; i < m_; ++i) {
+    const double res = act[i] - rx[size_t(i)];
+    if (std::fabs(res) > 1e-9 * (actAbs[i] + std::fabs(rx[size_t(i)]) + 1e-300)) ok = false;
+    rx[size_t(i)] = 0;
+  }
+  if (!ok) return 0;
+  const double c = double(cr);
+  const double tq = tolD_[size_t(q)];
+  if (c < 0 && -c > 1e-9 * crAbs && -c > tq) return 1;
+  if (std::fabs(c) <= std::max(1e-9 * crAbs, cfg_.rayZeroFraction * tq)) return 2;
+  return 0;
+}
+
+void DualSimplex::refineDuals() {
+  dualRefineSteps_ = 2;
+  recomputeDuals(false);
+  dualRefineSteps_ = 0;
+  ++noiseRefines_;
+  ++counters_.dualRefines;
+}
+
+int DualSimplex::noiseRay(int q, double dir) {
+  // An unblocked primal direction.  A zero-cost ray (certificate 2)
+  // says d_q is noise of y's forward error (ill-conditioned bases with
+  // large y): the duals are recomputed with
+  // iterative refinement (1: the caller re-prices; one refinement step
+  // takes such d_q from ~100 tolD to ~1e-9 tolD).  After maxNoiseRefines
+  // refinements in a solve, a d_q within tolD (only the unboxed cleanup
+  // threshold of 0.01 tolD flags it) is exempted for the rest of the solve
+  // (2); beyond tolD the refinements continue up to 4 x maxNoiseRefines.
+  // 0: not a zero-cost ray, or out of refinements (the caller's
+  // unboundedness / decline path).
+  if (!cfg_.rayExemptOn || rayCertificate(q, dir) != 2) return 0;
+  const bool within = std::fabs(state_.d[size_t(q)]) <= tolD_[size_t(q)];
+  if (noiseRefines_ >= cfg_.maxNoiseRefines && within) return exemptRay(q, dir) ? 2 : 0;
+  if (noiseRefines_ >= 4 * std::max(1, cfg_.maxNoiseRefines)) return 0;
+  refineDuals();
+  return 1;
+}
+
+bool DualSimplex::exemptRay(int q, double dir) {
+  (void)dir;
+  const double dq = state_.d[size_t(q)];
+  if (rayExemptTol_[size_t(q)] == 0) rayExemptList_.push_back(q);
+  rayExemptTol_[size_t(q)] = tolD_[size_t(q)];
+  ++counters_.rayExempts;
+  return true;
+}
+
+bool DualSimplex::verifyUnbounded(int q, double dir) {
+  // (1) The current point is primal feasible, fresh, in original units
+  // (the checks of verifyFullPass's primal part).
+  const DualState& s = state_;
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  constexpr double kU = 1.1102230246251565e-16;
+  double* const act = actScratch_.data();
+  double* const actAbs = actAbsScratch_.data();
+  for (int i = 0; i < m_; ++i) act[i] = actAbs[i] = 0;
+  bool ok = true;
+  for (int j = 0; j < n_ && ok; ++j) {
+    const double xj = s.x[size_t(j)];
+    ok = !outside(xj, s.lower[size_t(j)], s.upper[size_t(j)], tolP_[size_t(j)]);
+    if (xj == 0) continue;
+    for (int32_t e = cs[j]; e < cs[j + 1]; ++e) {
+      act[ri[e]] += cv[e] * xj;
+      actAbs[ri[e]] += std::fabs(cv[e] * xj);
+    }
+  }
+  for (int i = 0; i < m_ && ok; ++i) {
+    const int v = n_ + i;
+    const double tol = tolP_[size_t(v)] + double(rowNnz_[size_t(i)] + 64) * kU * actAbs[i];
+    ok = !outside(act[i], s.lower[size_t(v)], s.upper[size_t(v)], tol);
+  }
+  if (!ok) return false;
+  // (2) + (3): the ray is unblocked, a recession direction and strictly
+  // improving (rayCertificate).
+  if (rayCertificate(q, dir) != 1) return false;
+  // (4) the same ray certified exactly.
+  return exactRayCertificate(q, dir);
+}
+
+bool DualSimplex::exactRayCertificate(int q, double dir) {
+  // rayCertificate accepts residuals of 1e-9 relative, so a ray of an
+  // ill-conditioned basis can pass on an LP that is bounded (native's
+  // optimum is then right).  Here the ray's structural part r (the
+  // components rayCertificate keeps, scaled units) is certified in exact
+  // arithmetic: every structural r_j moves towards an infinite bound, every
+  // row activity (A r)_i (exact sign) moves towards an infinite row bound
+  // (0 on a row bounded on both sides), and c^T r < 0 exactly.  The
+  // logicals' components are (A r)_i by definition, so no residual remains.
+  // Scaling is by powers of two: the signs are those of the original data.
+  // Exported in original units (primalRay).  Declined (Unreliable) when the
+  // float ray does not satisfy it exactly, e.g. a nonzero rounding residue
+  // on an equality row.
+  const DualState& s = state_;
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  const double* const av = alphaCol_.values();
+  const int32_t* const ai = alphaCol_.index();
+  const int ac = alphaCol_.count();
+  hasPrimalRay_ = false;
+  primalRay_.assign(size_t(n_), 0.0);
+  double rmax = 1;
+  for (int a = 0; a < ac; ++a) rmax = std::max(rmax, std::fabs(av[ai[a]]));
+  std::vector<int32_t> support;
+  auto blocked = [&](int v, double rv) { return rv > 0 ? s.upper[size_t(v)] < kLpInf : s.lower[size_t(v)] > -kLpInf; };
+  if (q < n_) {
+    primalRay_[size_t(q)] = dir;
+    support.push_back(q);
+  }
+  for (int a = 0; a < ac; ++a) {
+    const int i = ai[a];
+    const double rate = dir * av[i];
+    if (std::fabs(rate) <= 1e-9 * rmax) continue;
+    const int v = s.head[size_t(i)];
+    if (v < n_) {
+      primalRay_[size_t(v)] = -rate;
+      support.push_back(v);
+    }
+  }
+  ExactSum sum;
+  for (int32_t j : support) {
+    if (blocked(j, primalRay_[size_t(j)])) return false;
+    sum.addProduct(baseCost_[size_t(j)], primalRay_[size_t(j)]);
+  }
+  if (sum.sign() != -1) return false;
+  // Row activities: terms grouped by row.
+  struct Term {
+    int32_t row;
+    double a, r;
+  };
+  std::vector<Term> terms;
+  for (int32_t j : support)
+    for (int32_t e = cs[j]; e < cs[j + 1]; ++e) terms.push_back({ri[e], cv[e], primalRay_[size_t(j)]});
+  std::sort(terms.begin(), terms.end(), [](const Term& x, const Term& y) { return x.row < y.row; });
+  for (size_t k = 0; k < terms.size();) {
+    const int32_t i = terms[k].row;
+    sum.clear();
+    for (; k < terms.size() && terms[k].row == i; ++k) sum.addProduct(terms[k].a, terms[k].r);
+    const int sg = sum.sign();
+    if (sg == 2 || (sg != 0 && blocked(n_ + i, double(sg)))) return false;
+  }
+  for (int32_t j : support) primalRay_[size_t(j)] *= scale_[size_t(j)];
+  hasPrimalRay_ = true;
+  return true;
+}
+
+bool DualSimplex::primalRay(std::vector<double>& ray) const {
+  if (!hasPrimalRay_) {
+    ray.clear();
+    return false;
+  }
+  ray = primalRay_;
+  return true;
+}
+
+// The primal phase 2 run's candidate set (variables violating their
+// reduced-cost sign, maintained over the run), its rejected entering
+// candidates and the Devex reference weights (stamped by run).
+inline void DualSimplex::primalAddCand(int v) {
+  if (!pInCand_[size_t(v)]) {
+    pInCand_[size_t(v)] = 1;
+    pCand_.push_back(v);
+  }
+}
+
+void DualSimplex::primalRebuild() {
+  DualState& s = state_;
+  const int nm = n_ + m_;
+  for (int32_t v : pCand_) pInCand_[size_t(v)] = 0;
+  pCand_.clear();
+  // The full test only on the variables wrongSignBits flags (every
+  // violation beyond a tolerance >= 0 is wrong-signed against 0), in
+  // ascending order: the same list.
+  const uint8_t* const st = s.status.data();
+  const double* const d = s.d.data();
+  const bool all = !(unboxedTol() >= 0) || !(tol_.dual >= 0);
+  for (int v0 = 0; v0 < nm; v0 += 64) {
+    uint64_t b = scanBits(st + v0, d + v0, std::min(64, nm - v0), all);
+    while (b) {
+      const int v = v0 + lowestBit(b);
+      b &= b - 1;
+      if (phase2Violated(v)) primalAddCand(v);
+    }
+  }
+  ++counters_.primalRebuilds;
+}
+
+inline void DualSimplex::primalClearRejected() {
+  for (int32_t v : pRejList_) pRej_[size_t(v)] = 0;
+  pRejList_.clear();
+}
+
+inline double DualSimplex::primalWeight(int v) const {
+  return pwStamp_[size_t(v)] == pwRun_ ? pWeight_[size_t(v)] : 1.0;
+}
+
+inline void DualSimplex::primalSetWeight(int v, double w) {
+  pWeight_[size_t(v)] = w;
+  pwStamp_[size_t(v)] = pwRun_;
+}
+
+// Limits, the refactor trigger and the primal-infeasibility exit at the
+// top of every primal iteration.
+DualSimplex::LoopStep DualSimplex::primalChecks(PrimalLoop& L) {
+  DualState& s = state_;
+  const PinRequest& req = L.req;
+  int& code = L.code;
+  const int64_t maxIter = L.maxIter;
+  const int64_t runIt = L.runIt;
+  if (solveIterations_ >= req.iterationLimit) {
+    code = 3;
+    return LoopStep::kReturn;
+  }
+  if ((runIt & 15) == 15) {
+    if (req.interrupt && req.interrupt->load(std::memory_order_relaxed)) {
+      code = 7;
+      return LoopStep::kReturn;
+    }
+    if (req.timeLimit < kLpInf &&
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - solveStart_).count() > req.timeLimit) {
+      code = 6;
+      return LoopStep::kReturn;
+    }
+  }
+  if (runIt >= maxIter) {
+    primalFailReason_ = PinDecline::kStall;
+    code = 1;
+    return LoopStep::kReturn;
+  }
+  if (factor_.refactorReason() != RefactorReason::kNone || updateCapDue()) {
+    if (!refactorAndRecompute(true)) {
+      primalFailReason_ = PinDecline::kNoFactor;
+      code = 1;
+      return LoopStep::kReturn;
+    }
+    primalRebuild();  // d recomputed from scratch
+  }
+  // Primal infeasibility (numerical, or a recompute) sends us back to the
+  // dual loop.
+  bool infeasible = false;
+  for (int32_t r : s.infeasList)
+    if (s.infeasVal[size_t(r)] > 0) {
+      infeasible = true;
+      break;
+    }
+  if (infeasible) {
+    code = 2;
+    return LoopStep::kReturn;
+  }
+  return LoopStep::kNext;
+}
+
+// Pricing over the candidate set (P.q; none: the run ends).
+DualSimplex::LoopStep DualSimplex::primalPrice(PrimalLoop& L, PrimalPivot& P) {
+  DualState& s = state_;
+  const PinRequest& req = L.req;
+  int& code = L.code;
+  // Pricing over the candidate set (lazily compacted).
+  int& q = P.q;
+  {
+    CycleScope ps_(counters_.primalCycles[kPrimPricing]);
+    double best = 0;
+    size_t k = 0;
+    const bool exempt = !rayExemptList_.empty();  // Else the branch-free test
+    const Phase2Test violated{s.status.data(), s.lower.data(), s.upper.data(), tolD_.data(), unboxedTol()};
+    for (size_t a = 0; a < pCand_.size(); ++a) {
+      const int v = pCand_[a];
+      const double dj = s.d[size_t(v)];
+      if (!(exempt ? phase2Violated(v) : violated(v, dj))) {
+        pInCand_[size_t(v)] = 0;
+        continue;
+      }
+      pCand_[k++] = v;
+      if (pRej_[size_t(v)]) continue;
+      const double score = cfg_.primalPricing == 1 ? dj * dj / primalWeight(v) : std::fabs(dj) / tolD_[size_t(v)];
+      if (score > best || (score == best && v < q)) {
+        best = score;
+        q = v;
+      }
+    }
+    pCand_.resize(k);
+  }
+  if (q < 0) {
+    if (!pRejList_.empty()) {
+      primalFailReason_ = PinDecline::kPivotRejected;
+      code = 1;
+    } else {
+      code = 0;
+    }
+    return LoopStep::kReturn;
+  }
+  (void)req;
+  return LoopStep::kNext;
+}
+
+// FTRAN a_q and the Harris two-pass ratio test with the lazy bound
+// perturbation of degenerate blockers (P.dir, P.r, P.theta).
+void DualSimplex::primalRatio(PrimalLoop& L, PrimalPivot& P) {
+  DualState& s = state_;
+  const int q = P.q;
+  const int zeroSteps = L.zeroSteps;
+  const double dir = P.dir = s.d[size_t(q)] < 0 ? 1.0 : -1.0;  // x_q moves this way
+  {
+    CycleScope fs_(counters_.primalCycles[kPrimFtran]);
+    factor_.solveVariable(q, alphaCol_, SolveClass::kColumn);
+  }
+  const double* const av = alphaCol_.values();
+  const int32_t* const ai = alphaCol_.index();
+  const int ac = alphaCol_.count();
+  // Harris two-pass ratio test on x_B(theta) = x_B - theta dir alpha with
+  // the lazy bound perturbation of degenerate blockers.
+  int& r = P.r;
+  double& theta = P.theta;
+  {
+    CycleScope rs_(counters_.primalCycles[kPrimRatio]);
+    const bool perturbNow = cfg_.primalPerturb && zeroSteps >= cfg_.primalPerturbAfter;
+    double thetaMax = s.upper[size_t(q)] - s.lower[size_t(q)];  // bound flip
+    // Pass 1 keeps the blocking candidates (position, exact ratio) so
+    // pass 2 scans only them (same expressions, same results).
+    if (prPos_.size() < size_t(ac)) {
+      prPos_.resize(size_t(ac));
+      prT_.resize(size_t(ac));
+      prRate_.resize(size_t(ac));
+      prTol_.resize(size_t(ac));
+    }
+    int32_t* const cPos = prPos_.data();
+    double* const cT = prT_.data();
+    double* const cRate = prRate_.data();
+    int nc = 0;
+    const int32_t* const head = s.head.data();
+    double* const lo = s.lower.data();
+    double* const up = s.upper.data();
+    const double* const xv = s.x.data();
+    const double* const tolP = tolP_.data();
+    // Two forms of pass 1 with the same expressions, the same
+    // candidate order and the same perturbation draws (bitwise).  Where
+    // the rate's sign changes often along alpha (the side, the finiteness
+    // and the tiny-rate tests then mispredict), two out-of-line loops: A
+    // keeps the blocking candidates without a data-dependent branch and
+    // lists the degenerate ones the lazy perturbation moves (perturbed here
+    // afterwards in scan order, their gaps recomputed from the moved
+    // bound); B divides.  Elsewhere the branching scan below is cheaper.
+    // The branch-free form counts the sign changes; it runs while they
+    // exceed 0.4 per entry (where it starts to pay) and on every
+    // 16th scan to re-measure.
+    int signChanges = 0;
+    const bool branchFree = prBranchFree_ || (++prScans_ & 15) == 0;
+    if (branchFree) {
+      if (prPert_.size() < size_t(ac)) prPert_.resize(size_t(ac));
+      int np = 0;
+      nc = primalRatioCandidates(ac, ai, av, dir, head, lo, up, xv, tolP, perturbNow, pbFlag_.data(), cPos, cRate, cT,
+                                 prTol_.data(), prPert_.data(), np, signChanges);
+      for (int k = 0; k < np; ++k) {
+        const int c = prPert_[size_t(k)];
+        const int v = head[cPos[c]];
+        const double tol = tolP[v];
+        const double u = double(nextRandom(rng_) >> 11) * (1.0 / 9007199254740992.0);
+        pbFlag_[size_t(v)] = 1;
+        pbVar_.push_back(v);
+        noteBoundCost(v);
+        if (cRate[c] > 0) {
+          pbSide_.push_back(1);
+          pbBound_.push_back(lo[v]);
+          lo[v] -= (1 + u) * cfg_.primalPerturbScale * tol;
+          cT[c] = xv[v] - lo[v];
+        } else {
+          pbSide_.push_back(2);
+          pbBound_.push_back(up[v]);
+          up[v] += (1 + u) * cfg_.primalPerturbScale * tol;
+          cT[c] = xv[v] - up[v];
+        }
+        touchVar(v);
+        ++counters_.boundPerturbations;
+      }
+      thetaMax = primalRatioBound(nc, cRate, cT, prTol_.data(), thetaMax);
+    } else {
+      for (int a = 0; a < ac; ++a) {
+        const int i = ai[a];
+        const double rate = dir * av[i];
+        if (std::fabs(rate) <= 1e-9) continue;
+        const int v = head[i];
+        const double tol = tolP[v];
+        double t;
+        if (rate > 0) {
+          if (!(lo[v] > -kLpInf)) continue;
+          if (perturbNow && !pbFlag_[size_t(v)] && xv[v] - lo[v] <= tol) {
+            const double u = double(nextRandom(rng_) >> 11) * (1.0 / 9007199254740992.0);
+            pbFlag_[size_t(v)] = 1;
+            pbVar_.push_back(v);
+            noteBoundCost(v);
+            pbSide_.push_back(1);
+            pbBound_.push_back(lo[v]);
+            lo[v] -= (1 + u) * cfg_.primalPerturbScale * tol;
+            touchVar(v);
+            ++counters_.boundPerturbations;
+          }
+          t = (xv[v] - lo[v] + tol) / rate;
+          cT[nc] = (xv[v] - lo[v]) / rate;
+        } else {
+          if (!(up[v] < kLpInf)) continue;
+          if (perturbNow && !pbFlag_[size_t(v)] && up[v] - xv[v] <= tol) {
+            const double u = double(nextRandom(rng_) >> 11) * (1.0 / 9007199254740992.0);
+            pbFlag_[size_t(v)] = 1;
+            pbVar_.push_back(v);
+            noteBoundCost(v);
+            pbSide_.push_back(2);
+            pbBound_.push_back(up[v]);
+            up[v] += (1 + u) * cfg_.primalPerturbScale * tol;
+            touchVar(v);
+            ++counters_.boundPerturbations;
+          }
+          t = (xv[v] - up[v] - tol) / rate;
+          cT[nc] = (xv[v] - up[v]) / rate;
+        }
+        cPos[nc] = i;
+        cRate[nc] = std::fabs(rate);
+        ++nc;
+        thetaMax = std::min(thetaMax, t);
+      }
+    }
+    if (branchFree) prBranchFree_ = 5 * int64_t(signChanges) > 2 * int64_t(ac);
+    double bestAlpha = 0;
+    if (thetaMax < kLpInf) {
+      for (int c = 0; c < nc; ++c) {
+        const double t = cT[c];
+        if (t <= thetaMax && cRate[c] > bestAlpha) {
+          bestAlpha = cRate[c];
+          r = cPos[c];
+          theta = std::max(t, 0.0);
+        }
+      }
+    }
+  }
+}
+
+// No blocking basic: the bound flip of q, or the ray (noise exemption,
+// one retry from a fresh factor, then the unbounded claim).
+DualSimplex::LoopStep DualSimplex::primalFlipOrRay(PrimalLoop& L, PrimalPivot& P) {
+  DualState& s = state_;
+  const PinRequest& req = L.req;
+  int& code = L.code;
+  bool& unboundedRetried = L.unboundedRetried;
+  int& unboundedQ = L.unboundedQ;
+  double& unboundedDir = L.unboundedDir;
+  int64_t& runIt = L.runIt;
+  const int q = P.q, r = P.r;
+  const double dir = P.dir, theta = P.theta;
+  const double* const av = alphaCol_.values();
+  const int32_t* const ai = alphaCol_.index();
+  const int ac = alphaCol_.count();
+  const double range = s.upper[size_t(q)] - s.lower[size_t(q)];
+  if (r < 0 && !(range < kLpInf)) {
+    // No blocking bound: a zero-cost ray (noise wrong sign) is exempted;
+    // otherwise once more from a fresh factor, then the ray.
+    if (const int nr = noiseRay(q, dir)) {
+      alphaCol_.clear();
+      if (nr == 1) primalRebuild();  // d recomputed (refined)
+      return LoopStep::kContinue;
+    }
+    if (!unboundedRetried) {
+      unboundedRetried = true;
+      alphaCol_.clear();
+      factor_.flagAccuracyFailure();
+      return LoopStep::kContinue;
+    }
+    unboundedQ = q;
+    unboundedDir = dir;
+    code = 4;  // verified after the bound perturbation is removed
+    return LoopStep::kReturn;
+  }
+  if (r < 0 || range <= theta) {
+    // Bound flip of q: basis unchanged, reduced costs unchanged.
+    CycleScope us_(counters_.primalCycles[kPrimUpdate]);
+    const double step = dir * range;
+    // The verification touches (touchPositions, then q) in the same
+    // pass, in the same order.
+    const bool touch = vBaseValid_;
+    const int32_t* const head = s.head.data();
+    double* const xv = s.x.data();
+    const double* const lo = s.lower.data();
+    const double* const up = s.upper.data();
+    const double* const cost = s.cost.data();
+    const double* const tolP = tolP_.data();
+    double* const iv = s.infeasVal.data();
+    uint8_t* const inList = s.inList.data();
+    const uint8_t* const vflag = touch ? vVarFlag_.data() : nullptr;
+    double obj = s.objective;  // Register accumulation
+    for (int a = 0; a < ac; ++a) {
+      const int i = ai[a];
+      const int v = head[i];
+      if (touch && !vflag[v]) touchVar(v);
+      const double xi = xv[v] - step * av[i];
+      xv[v] = xi;
+      obj -= cost[v] * step * av[i];
+      const double viol = DualState::violation(xi, lo[v], up[v], tolP[v]);
+      iv[i] = viol * viol;
+      if (viol > 0 && !inList[i]) {
+        inList[i] = 1;
+        s.infeasList.push_back(i);
+      }
+    }
+    s.objective = obj;
+    touchVar(q);
+    s.x[size_t(q)] = dir > 0 ? s.upper[size_t(q)] : s.lower[size_t(q)];
+    s.objective += s.cost[size_t(q)] * step;
+    s.status[size_t(q)] = dir > 0 ? kVarUpper : kVarLower;
+    alphaCol_.clear();
+    ++solveIterations_;
+    ++runIt;
+    ++counters_.primalIterations;
+    ++counters_.primalPhase2Iterations;
+    ++counters_.primalFlips;
+    return LoopStep::kContinue;
+  }
+  (void)req;
+  return LoopStep::kNext;
+}
+
+// The pivot: tiny-pivot handling, BTRAN e_r with the exact weight, PRICE
+// and the alpha consistency check (P.acr, P.p, P.wr).
+DualSimplex::LoopStep DualSimplex::primalPivotRow(PrimalLoop& L, PrimalPivot& P) {
+  DualState& s = state_;
+  const PinRequest& req = L.req;
+  int& code = L.code;
+  const int q = P.q, r = P.r;
+  const double dir = P.dir;
+  const double* const av = alphaCol_.values();
+  const double acr = P.acr = av[r];
+  if (std::fabs(acr) < 1e-7) {
+    // Blocked only by entries below the pivot tolerance (tiny alpha at a
+    // huge theta): with those dropped the
+    // direction is a zero-cost ray -> d_q is noise (refine / exempt).
+    if (const int nr = noiseRay(q, dir)) {
+      alphaCol_.clear();
+      if (nr == 1) primalRebuild();
+      return LoopStep::kContinue;
+    }
+  }
+  if (std::fabs(acr) < 1e-7 && pRejList_.size() < 8) {
+    // Another entering candidate first (the run declined here).
+    alphaCol_.clear();
+    pRej_[size_t(q)] = 1;
+    pRejList_.push_back(q);
+    return LoopStep::kContinue;
+  }
+  if (std::fabs(acr) < 1e-7) {
+    alphaCol_.clear();
+    primalFailReason_ = PinDecline::kPivotRejected;
+    code = 1;
+    return LoopStep::kReturn;
+  }
+  const int p = P.p = s.head[size_t(r)];
+  double& wr = P.wr;
+  {
+    CycleScope bs_(counters_.primalCycles[kPrimBtranPrice]);
+    rowRhs_.clear();
+    rowRhs_.set(r, 1.0);
+    factor_.solveRow(rowRhs_, rho_, SolveClass::kRow);
+    const double* const v = rho_.values();
+    const int32_t* const idx = rho_.index();
+    for (int a = 0, c = rho_.count(); a < c; ++a) wr += v[idx[a]] * v[idx[a]];
+    price(rho_);
+  }
+  const double arq = alphaRow_[q];
+  if (!(std::fabs(arq - acr) <= tol_.alphaConsistency * (1 + std::fabs(acr)))) {
+    rho_.clear();
+    alphaRow_.clear();
+    alphaCol_.clear();
+    factor_.flagAccuracyFailure();
+    ++counters_.accuracyFailures;
+    if (++accuracyFailuresThisSolve_ >= 3) {
+      primalFailReason_ = PinDecline::kAccuracy;
+      code = 1;
+      return LoopStep::kReturn;
+    }
+    if (accuracyFailuresThisSolve_ == 2) factor_.setRaisedThreshold(true);
+    return LoopStep::kContinue;
+  }
+  (void)req;
+  return LoopStep::kNext;
+}
+
+// The tau FTRAN (exact weights), the primal, weight, dual and Devex
+// updates, the candidate set, the basis change and the factor update.
+void DualSimplex::primalUpdate(PrimalLoop& L, const PrimalPivot& P) {
+  DualState& s = state_;
+  const double* const colNorm2 = L.colNorm2;
+  const bool exactWeights = L.exactWeights;
+  const int q = P.q, r = P.r, p = P.p;
+  const double dir = P.dir, theta = P.theta, acr = P.acr, wr = P.wr;
+  const double* const av = alphaCol_.values();
+  const int32_t* const ai = alphaCol_.index();
+  const int ac = alphaCol_.count();
+  if (exactWeights) {
+    CycleScope ts_(counters_.primalCycles[kPrimTau]);
+    factor_.solveColumn(rho_, tau_, SolveClass::kTau);
+  }
+  {
+    CycleScope us_(counters_.primalCycles[kPrimUpdate]);
+    const double thetaD = s.d[size_t(q)] / acr;
+    const bool touch = vBaseValid_;
+    if (touch) {
+      if (thetaD != 0) {
+        const int32_t* const rri = rho_.index();
+        for (int a = 0, c = rho_.count(); a < c; ++a) touchDualRow(rri[a]);
+      }
+      if (p >= n_) touchDualRow(p - n_);
+      if (q >= n_) touchDualRow(q - n_);
+    }
+    // Primal update.  One pass over alpha also records the
+    // verification touches (touchPositions, then p and q: the same list
+    // order), sets the infeasibility marks of the new basis (the values
+    // and list order the factor update would see: a position other than r
+    // keeps its variable, whose value this pass writes last; position r
+    // gets q at x_q + step) and updates the DSE weights (the basis-change
+    // formula of the dual iteration; no other step reads or writes w).
+    const double step = dir * theta;
+    {
+      const int32_t* const head = s.head.data();
+      double* const xv = s.x.data();
+      const double* const lo = s.lower.data();
+      const double* const up = s.upper.data();
+      const double* const cost = s.cost.data();
+      const double* const tolP = tolP_.data();
+      double* const w = s.w.data();
+      const double pn2 = p < n_ ? colNorm2[p] : 1.0;
+      const double inv = 1.0 / acr;
+      const double* const tv = tau_.values();
+      const double wMin = tol_.weightMin;
+      const double xq1 = xv[q] + step;
+      // Every array through a local pointer: the stores to x, w and the
+      // marks would otherwise force the member pointers to be reloaded per
+      // entry.  The list appends and first touches are rare.
+      double* const iv = s.infeasVal.data();
+      uint8_t* const inList = s.inList.data();
+      const uint8_t* const vflag = touch ? vVarFlag_.data() : nullptr;
+      double obj = s.objective;  // Register accumulation
+      for (int a = 0; a < ac; ++a) {
+        const int i = ai[a];
+        const int v = head[i];
+        if (touch && !vflag[v]) touchVar(v);
+        const double xi = xv[v] - step * av[i];
+        xv[v] = xi;
+        obj -= cost[v] * step * av[i];
+        double viol;
+        if (i != r) {
+          viol = DualState::violation(xi, lo[v], up[v], tolP[v]);
+          const double k = av[i] * inv;
+          w[i] = exactWeights ? std::max(std::max(w[i] - 2 * k * tv[i] + k * k * wr, k * k / pn2), wMin)
+                              : std::max(w[i], std::max(k * k * wr, wMin));
+        } else {
+          viol = DualState::violation(xq1, lo[q], up[q], tolP[q]);
+        }
+        iv[i] = viol * viol;
+        if (viol > 0 && !inList[i]) {
+          inList[i] = 1;
+          s.infeasList.push_back(i);
+        }
+      }
+      w[r] = std::max(wr * inv * inv, wMin);
+      s.objective = obj;
+      if (touch) {
+        touchVar(p);
+        touchVar(q);
+      }
+    }
+    const bool toLower = dir * acr > 0;
+    const double bound = toLower ? s.lower[size_t(p)] : s.upper[size_t(p)];
+    s.objective += s.cost[size_t(p)] * (bound - s.x[size_t(p)]);
+    s.x[size_t(p)] = bound;
+    s.x[size_t(q)] += step;
+    s.objective += s.cost[size_t(q)] * step;
+    // Dual update, candidates and Devex weights from the pivot row.
+    const double wq = primalWeight(q);
+    {
+      // The Devex weight and the candidate test without
+      // data-dependent branches (same values: a weight is stored as the
+      // max of the new and the current one, which is what weight() would
+      // return anyway; Phase2Test is phase2Violated without ray
+      // exemptions, used while none exist).
+      const double* const rv = alphaRow_.values();
+      const int32_t* const rix = alphaRow_.index();
+      const double inv2 = 1.0 / (acr * acr);
+      double* const d = s.d.data();
+      double* const pw = pWeight_.data();
+      uint32_t* const pws = pwStamp_.data();
+      const uint8_t* const inCand = pInCand_.data();
+      const uint32_t run = pwRun_;
+      const bool devex = cfg_.primalPricing == 1;
+      const bool exempt = !rayExemptList_.empty();
+      const Phase2Test violated{s.status.data(), s.lower.data(), s.upper.data(), tolD_.data(), unboxedTol()};
+      for (int a = 0, c = alphaRow_.count(); a < c; ++a) {
+        const int j = rix[a];
+        const double dj = d[j] - thetaD * rv[j];
+        d[j] = dj;
+        if (j == q) continue;
+        if (devex) {
+          const double wj = rv[j] * rv[j] * inv2 * wq;
+          const double cur = selectDouble(pws[j] == run, pw[j], 1.0);
+          pw[j] = selectDouble(wj > cur, wj, cur);
+          pws[j] = run;
+        }
+        if (!inCand[j] && (exempt ? phase2Violated(j) : violated(j, dj))) primalAddCand(j);
+      }
+    }
+    s.d[size_t(q)] = 0;
+    s.d[size_t(p)] = -thetaD;
+    if (cfg_.primalPricing == 1) primalSetWeight(p, std::max(wq / (acr * acr), 1.0));
+    s.head[size_t(r)] = q;
+    s.pos[size_t(q)] = r;
+    s.pos[size_t(p)] = -1;
+    s.status[size_t(q)] = kVarBasic;
+    s.status[size_t(p)] = s.lower[size_t(p)] == s.upper[size_t(p)] ? kVarFixed : toLower ? kVarLower : kVarUpper;
+    if (q < n_) elig_.setEligible(q, false);
+    if (p < n_ && s.status[size_t(p)] != kVarFixed) elig_.setEligible(p, true);
+    if (!pInCand_[size_t(p)] && phase2Violated(p)) primalAddCand(p);
+    primalClearRejected();
+    factor_.update(r, q, alphaCol_);
+  }
+}
+
+// The end of a pivoting primal iteration: zero-step count, scratch, counts.
+void DualSimplex::primalEndIteration(PrimalLoop& L, const PrimalPivot& P) {
+  int& zeroSteps = L.zeroSteps;
+  int64_t& runIt = L.runIt;
+  const double theta = P.theta;
+  if (theta == 0) {
+    ++zeroSteps;
+  }
+  rho_.clear();
+  alphaRow_.clear();
+  alphaCol_.clear();
+  tau_.clear();
+  ++solveIterations_;
+  ++runIt;
+  ++itersSinceRefactor_;
+  ++itersSinceFresh_;
+  ++counters_.primalIterations;
+  ++counters_.primalPhase2Iterations;
+}
+
+// After the loop: scratch, the bound perturbation's removal, the unbounded
+// verification and the stale infeasibility entries; the run's code.
+int DualSimplex::primalExit(PrimalLoop& L) {
+  DualState& s = state_;
+  int& code = L.code;
+  const int unboundedQ = L.unboundedQ;
+  const double unboundedDir = L.unboundedDir;
+  rho_.clear();
+  alphaRow_.clear();
+  tau_.clear();
+  primalClearRejected();
+  if (code != 4) alphaCol_.clear();
+  if (!pbVar_.empty()) {
+    removeBoundPerturbation();
+    // Basics outside their true bounds: the dual loop finishes (the basis
+    // is dual feasible when the run ended with code 0).
+    if (code == 0 || code == 4) {
+      for (int32_t r : s.infeasList)
+        if (s.infeasVal[size_t(r)] > 0) {
+          if (code == 4) alphaCol_.clear();
+          code = 2;
+          break;
+        }
+    }
+  }
+  if (code == 4) {
+    ++counters_.unboundedClaims;
+    code = verifyUnbounded(unboundedQ, unboundedDir) ? 4 : 5;
+    alphaCol_.clear();
+  }
+  if (code == 0) {
+    // Drop stale (feasible) entries so the dual loop's entry sees an empty
+    // list (no entry perturbation of a primal feasible state).
+    size_t k = 0;
+    for (size_t a = 0; a < s.infeasList.size(); ++a) {
+      const int r = s.infeasList[a];
+      if (s.infeasVal[size_t(r)] == 0) {
+        s.inList[size_t(r)] = 0;
+        continue;
+      }
+      s.infeasList[k++] = r;
+    }
+    s.infeasList.resize(k);
+  }
+  return code;
+}
+
+int DualSimplex::primalPhase2(const PinRequest& req) {
+  CycleScope scope_(counters_.extraCycles[kXPrimalCleanup]);
+  DualState& s = state_;
+  ++counters_.primalRuns;
+  primalPhase2Ran_ = true;
+  PrimalLoop L(req);
+  L.nm = n_ + m_;
+  L.colNorm2 = lp_.colNorm2();
+  L.exactWeights = cfg_.primalExactWeights > 0 ||
+                   (cfg_.primalExactWeights < 0 &&
+                    (cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows)));
+  if (!pCandComplete_) primalRebuild();
+  pCandComplete_ = false;  // maintained only inside this run
+  primalClearRejected();
+  // Devex reference framework: the nonbasics at the start of this run
+  // (weights 1), stamped instead of cleared.
+  if (++pwRun_ == 0) {
+    std::fill(pwStamp_.begin(), pwStamp_.end(), 0u);
+    pwRun_ = 1;
+  }
+  L.maxIter = 50 * int64_t(L.nm) + 10000;
+  for (;;) {
+    if (primalChecks(L) == LoopStep::kReturn) break;
+    PrimalPivot P;
+    if (primalPrice(L, P) == LoopStep::kReturn) break;
+    primalRatio(L, P);
+    LoopStep step = primalFlipOrRay(L, P);
+    if (step == LoopStep::kReturn) break;
+    if (step == LoopStep::kContinue) continue;
+    step = primalPivotRow(L, P);
+    if (step == LoopStep::kReturn) break;
+    if (step == LoopStep::kContinue) continue;
+    primalUpdate(L, P);
+    primalEndIteration(L, P);
+  }
+  return primalExit(L);
+}
+
+// ---------------------------------------------------------------------------
+// Exports (original units).
+
+double DualSimplex::colValue(int j) const { return state_.x[size_t(j)] * scale_[size_t(j)]; }
+
+double DualSimplex::rowValue(int i) const { return state_.x[size_t(n_ + i)] * scale_[size_t(n_ + i)]; }
+
+double DualSimplex::colDual(int j) const {
+  if (exportBoundDuals_) return boundD_[size_t(j)] / scale_[size_t(j)];
+  const uint8_t st = state_.status[size_t(j)];
+  if (st == kVarBasic) return 0.0;
+  const double dj = st == kVarFixed ? freshReducedCost(j) : state_.d[size_t(j)];
+  return dj / scale_[size_t(j)];
+}
+
+double DualSimplex::rowDual(int i) const {
+  const size_t v = size_t(n_ + i);
+  if (exportBoundDuals_) return boundY_[size_t(i)] / scale_[v];
+  return (state_.d[v] - state_.cost[v]) / scale_[v];
+}
+
+void DualSimplex::getColValues(std::vector<double>& out) const {
+  out.resize(size_t(n_));
+  for (int j = 0; j < n_; ++j) out[size_t(j)] = colValue(j);
+}
+
+void DualSimplex::getRowValues(std::vector<double>& out) const {
+  out.resize(size_t(m_));
+  for (int i = 0; i < m_; ++i) out[size_t(i)] = rowValue(i);
+}
+
+void DualSimplex::getColDuals(std::vector<double>& out) const {
+  out.resize(size_t(n_));
+  for (int j = 0; j < n_; ++j) out[size_t(j)] = colDual(j);
+}
+
+void DualSimplex::getRowDuals(std::vector<double>& out) const {
+  out.resize(size_t(m_));
+  for (int i = 0; i < m_; ++i) out[size_t(i)] = rowDual(i);
+}
+
+void DualSimplex::getBasis(LpBasis& basis) const {
+  basis.clear();
+  basis.col_status.resize(size_t(n_));
+  basis.row_status.resize(size_t(m_));
+  auto map = [](uint8_t st) {
+    switch (st) {
+      case kVarBasic:
+        return LpBasisStatus::kBasic;
+      case kVarUpper:
+        return LpBasisStatus::kUpper;
+      case kVarFree:
+        return LpBasisStatus::kZero;
+      default:
+        return LpBasisStatus::kLower;
+    }
+  };
+  for (int j = 0; j < n_; ++j) basis.col_status[size_t(j)] = map(state_.status[size_t(j)]);
+  for (int i = 0; i < m_; ++i) basis.row_status[size_t(i)] = map(state_.status[size_t(n_ + i)]);
+  basis.valid = state_.valid;
+}
+
+bool DualSimplex::farkasRay(LpSparseVector& ray) const {
+  ray.setup(m_);
+  if (!hasRay_) return false;
+  for (size_t a = 0; a < rayIndex_.size(); ++a) {
+    ray.index[size_t(ray.count)] = rayIndex_[a];
+    ray.array[size_t(rayIndex_[a])] = rayValue_[a];
+    ++ray.count;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Exports of an arbitrary state (live or checkpoint), original units.
+
+void DualSimplex::exportColValues(const DualState& s, std::vector<double>& out) const {
+  out.resize(size_t(n_));
+  for (int j = 0; j < n_; ++j) out[size_t(j)] = s.x[size_t(j)] * scale_[size_t(j)];
+}
+
+void DualSimplex::exportRowValues(const DualState& s, std::vector<double>& out, const LpData* lp) const {
+  const int m = s.m;
+  out.resize(size_t(m));
+  if (!lp || lp->version() == lp_.version()) {
+    for (int i = 0; i < m; ++i) out[size_t(i)] = s.x[size_t(n_ + i)] * scale_[size_t(n_ + i)];
+    return;
+  }
+  // a state of another row set (its own row scales).
+  for (int i = 0; i < m; ++i) out[size_t(i)] = s.x[size_t(n_ + i)] / lp->rowScale(i);
+}
+
+double DualSimplex::exportColDual(const DualState& s, int j, const LpData* lp) const {
+  const uint8_t st = s.status[size_t(j)];
+  if (st == kVarBasic) return 0.0;
+  double dj = s.d[size_t(j)];
+  if (st == kVarFixed) {
+    if (!lp || lp->version() == lp_.version()) {
+      dj = freshReducedCost(s, j);
+    } else {
+      const int32_t* const cs = lp->colStart();
+      const int32_t* const ri = lp->rowIndex();
+      const double* const cv = lp->colValue();
+      dj = s.cost[size_t(j)];
+      for (int32_t e = cs[j]; e < cs[j + 1]; ++e) {
+        const size_t li = size_t(n_ + ri[e]);
+        dj -= (s.d[li] - s.cost[li]) * cv[e];
+      }
+    }
+  }
+  return invScaleExact_ ? dj * invScale_[size_t(j)] : dj / scale_[size_t(j)];
+}
+
+double DualSimplex::exportRowDual(const DualState& s, int i, const LpData* lp) const {
+  const size_t v = size_t(n_ + i);
+  if (!lp || lp->version() == lp_.version())
+    return invScaleExact_ ? (s.d[v] - s.cost[v]) * invScale_[v] : (s.d[v] - s.cost[v]) / scale_[v];
+  return (s.d[v] - s.cost[v]) * lp->rowScale(i);
+}
+
+bool DualSimplex::exportFixedRowwise(const DualState& s) const {
+  if (!lp_.rowSortedColumns()) return false;
+  const int32_t* const rs = lp_.rowStart();
+  int64_t work = 0;
+  fixedRows_.clear();
+  fixedRowY_.clear();
+  for (int i = 0; i < m_; ++i) {
+    const size_t li = size_t(n_ + i);
+    const double yi = s.d[li] - s.cost[li];
+    if (yi == 0) continue;
+    work += rs[i + 1] - rs[i];
+    fixedRows_.push_back(i);
+    fixedRowY_.push_back(yi);
+  }
+  // Row-wise when the fixed columns hold at least fixedRowwiseShare times
+  // its nonzeros.
+  const int32_t* const cs = lp_.colStart();
+  const uint8_t* const st = s.status.data();
+  // The count also runs up to the try threshold, so a row-wise export
+  // leaves lastFixedNnz_ at or above it when the fixed part is that large.
+  const int64_t need = int64_t(std::ceil(cfg_.fixedRowwiseShare * double(work)));
+  const int64_t stop = std::max(need, int64_t(std::ceil(cfg_.fixedRowwiseTry * double(m_))));
+  int64_t fixedNnz = 0;
+  for (int j = 0; j < n_ && fixedNnz < stop; ++j)
+    if (st[j] == kVarFixed) fixedNnz += cs[j + 1] - cs[j];
+  lastFixedNnz_ = fixedNnz;
+  if (fixedNnz < need) return false;
+  ++fixedRowwiseExports_;
+  // Every column is summed (branch-free scatter); only the fixed ones are
+  // read.
+  fixedRc_.resize(size_t(n_));
+  double* const rc = fixedRc_.data();
+  std::copy(s.cost.data(), s.cost.data() + n_, rc);
+  const int32_t* const ci = lp_.colIndex();
+  const double* const rv = lp_.rowValue();
+  for (size_t a = 0; a < fixedRows_.size(); ++a) {
+    const int i = fixedRows_[a];
+    const double yi = fixedRowY_[a];
+    for (int32_t k = rs[i], k1 = rs[i + 1]; k < k1; ++k) rc[ci[k]] -= yi * rv[k];
+  }
+  return true;
+}
+
+void DualSimplex::exportColDuals(const DualState& s, std::vector<double>& out, const LpData* lp) const {
+  out.resize(size_t(n_));
+  const bool sameRows = (!lp || lp->version() == lp_.version()) && s.m == m_;
+  // The row-wise sums are tried only when the last export's fixed columns
+  // held at least fixedRowwiseTry m nonzeros (its y pass is O(m); on small
+  // fixed parts it would only add to the column-wise pass).
+  if (sameRows && double(lastFixedNnz_) >= cfg_.fixedRowwiseTry * double(m_) && exportFixedRowwise(s)) {
+    // exportColDual with the fixed columns' sums from fixedRc_ (a column
+    // with c_j = -0 is summed column-wise, see exportFixedRowwise).
+    const uint8_t* const st = s.status.data();
+    const double* const d = s.d.data();
+    const double* const rc = fixedRc_.data();
+    const double* const sc = scale_.data();
+    const double* const inv = invScale_.data();
+    const double* const cost = s.cost.data();
+    const bool mul = invScaleExact_;
+    for (int j = 0; j < n_; ++j) {
+      const uint8_t k = st[j];
+      double dj = d[j];
+      if (k == kVarFixed) {
+        dj = rc[j];
+        if (cost[j] == 0 && std::signbit(cost[j])) dj = freshReducedCost(s, j);
+      }
+      out[size_t(j)] = k == kVarBasic ? 0.0 : mul ? dj * inv[j] : dj / sc[j];
+    }
+    return;
+  }
+  const int32_t* const cs = lp_.colStart();
+  int64_t fixedNnz = 0;
+  for (int j = 0; j < n_; ++j) {
+    out[size_t(j)] = exportColDual(s, j, lp);
+    if (s.status[size_t(j)] == kVarFixed) fixedNnz += cs[j + 1] - cs[j];
+  }
+  if (sameRows) lastFixedNnz_ = fixedNnz;
+}
+
+void DualSimplex::exportRowDuals(const DualState& s, std::vector<double>& out, const LpData* lp) const {
+  out.resize(size_t(s.m));
+  for (int i = 0; i < s.m; ++i) out[size_t(i)] = exportRowDual(s, i, lp);
+}
+
+double DualSimplex::primalInfeasibility(const DualState& s) const {
+  if (!s.valid) return kLpInf;
+  double primal = 0;
+  for (int r = 0; r < m_; ++r) {
+    const size_t v = size_t(s.head[size_t(r)]);
+    const double xv = s.x[v];
+    double viol = 0;
+    if (xv < s.lower[v])
+      viol = s.lower[v] - xv;
+    else if (xv > s.upper[v])
+      viol = xv - s.upper[v];
+    if (viol > 0) primal = std::max(primal, viol * scale_[v]);
+  }
+  return primal;
+}
+
+void DualSimplex::infeasibilities(const DualState& s, double& primal, double& dual) const {
+  primal = 0;
+  dual = 0;
+  if (!s.valid) {
+    primal = dual = kLpInf;
+    return;
+  }
+  primal = primalInfeasibility(s);
+  // Viol > 0 only on wrong-signed nonbasics (wrongSignBits).
+  const uint8_t* const stv = s.status.data();
+  const double* const d = s.d.data();
+  for (int v0 = 0, nm = n_ + m_; v0 < nm; v0 += 64) {
+    uint64_t b = wrongSignBits(stv + v0, d + v0, std::min(64, nm - v0));
+    while (b) {
+      const int v = v0 + lowestBit(b);
+      b &= b - 1;
+      const uint8_t st = stv[v];
+      const double dv = d[v];
+      double viol = 0;
+      if (st == kVarLower)
+        viol = -dv;
+      else if (st == kVarUpper)
+        viol = dv;
+      else
+        viol = std::fabs(dv);
+      if (viol > 0) dual = std::max(dual, viol / scale_[size_t(v)]);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Basis matrix queries (live state).  B' = R B diag(p) with p = positionScale
+// (LpData), so B^{-1} = diag(p) B'^{-1} R.
+
+bool DualSimplex::basisInverseRow(int r, double* out) {
+  if (!state_.valid || !factor_.hasFactor() || r < 0 || r >= m_ || !out) return false;
+  rowRhs_.clear();
+  rowRhs_.set(r, 1.0);
+  factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
+  const double pr = scale_[size_t(state_.head[size_t(r)])];
+  const double* const v = rho_.values();
+  for (int i = 0; i < m_; ++i) {
+    const double x = std::fabs(v[i]) <= kCancelled ? 0.0 : v[i];
+    out[i] = x * pr * lp_.rowScale(i);
+  }
+  rho_.clear();
+  rowRhs_.clear();
+  return true;
+}
+
+bool DualSimplex::basisTableauRow(int r, double* out) {
+  if (!state_.valid || !factor_.hasFactor() || r < 0 || r >= m_ || !out) return false;
+  rowRhs_.clear();
+  rowRhs_.set(r, 1.0);
+  factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
+  const double pr = scale_[size_t(state_.head[size_t(r)])];
+  const double* const v = rho_.values();
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  for (int j = 0; j < n_; ++j) {
+    double sum = 0;
+    for (int32_t e = cs[j]; e < cs[j + 1]; ++e) sum += v[ri[e]] * cv[e];
+    out[j] = std::fabs(sum) <= kCancelled ? 0.0 : sum * pr / scale_[size_t(j)];
+  }
+  rho_.clear();
+  rowRhs_.clear();
+  return true;
+}
+
+bool DualSimplex::basisTableauColumn(int j, double* out) {
+  if (!state_.valid || !factor_.hasFactor() || j < 0 || j >= n_ || !out) return false;
+  factor_.solveVariable(j, alphaCol_, SolveClass::kOther);
+  const double* const v = alphaCol_.values();
+  const double cj = scale_[size_t(j)];
+  for (int r = 0; r < m_; ++r) {
+    const double x = std::fabs(v[r]) <= kCancelled ? 0.0 : v[r];
+    out[r] = x * scale_[size_t(state_.head[size_t(r)])] / cj;
+  }
+  alphaCol_.clear();
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Row events.  The LP's row set changes in place: appended
+// rows get basic slacks, deleted rows are removed after their slacks
+// were made basic.  The state never holds ghost rows: the factor keeps
+// its epoch and translates (BasisFactor: block rows, ghosts), so exports,
+// edits and positions are always in live rows.  Checkpoints carry their row
+// set (Checkpoint::lp); activation on another row set reconciles.
+
+namespace {
+// Old row -> new row of `next` by row id (both ascending), -1 if absent.
+void mapRowsById(const LpData& from, const LpData& to, std::vector<int32_t>& newOfOld) {
+  const int mf = from.numRow(), mt = to.numRow();
+  newOfOld.assign(size_t(mf), -1);
+  const uint64_t* const a = from.rowIds();
+  const uint64_t* const b = to.rowIds();
+  int k = 0;
+  for (int i = 0; i < mf; ++i) {
+    while (k < mt && b[k] < a[i]) ++k;
+    if (k < mt && b[k] == a[i]) newOfOld[size_t(i)] = k++;
+  }
+}
+}  // namespace
+
+void DualSimplex::refreshInverseScales() {
+  // x / 2^k and x * 2^-k are the same real number, so both round to the
+  // same double (subnormal, overflow and NaN cases included) whenever 2^-k
+  // is itself a double: the exports then multiply.
+  const size_t nm = scale_.size();
+  invScale_.resize(nm);
+  invScaleExact_ = true;
+  for (size_t v = 0; v < nm; ++v) {
+    const double sc = scale_[v];
+    int e = 0;
+    const double inv = 1.0 / sc;
+    invScale_[v] = inv;
+    if (!(std::frexp(sc, &e) == 0.5 && inv * sc == 1.0 && std::frexp(inv, &e) == 0.5)) invScaleExact_ = false;
+  }
+}
+
+void DualSimplex::resizeRowArrays() {
+  invalidateVerifyBase();
+  const int nm = n_ + m_;
+  scale_.resize(size_t(nm));
+  tolP_.resize(size_t(nm));
+  tolD_.resize(size_t(nm));
+  for (int v = n_; v < nm; ++v) {
+    scale_[size_t(v)] = lp_.positionScale(v);
+    tolP_[size_t(v)] = tol_.primal / scale_[size_t(v)];
+    tolD_[size_t(v)] = tol_.dual * scale_[size_t(v)];
+  }
+  refreshInverseScales();
+  baseCost_.resize(size_t(nm));
+  for (int v = n_; v < nm; ++v) baseCost_[size_t(v)] = 0;
+  perturbMagValid_ = false;
+  pCand_.clear();
+  pInCand_.assign(size_t(nm), 0);
+  pCandComplete_ = false;
+  pRej_.assign(size_t(nm), 0);
+  pRejList_.clear();
+  clearRayExempt();
+  rayExemptTol_.assign(size_t(nm), 0.0);
+  pWeight_.assign(size_t(nm), 1.0);
+  pwStamp_.assign(size_t(nm), 0u);
+  pwRun_ = 0;
+  pbVar_.clear();
+  pbSide_.clear();
+  pbBound_.clear();
+  pbFlag_.assign(size_t(nm), 0);
+  diffDirty_.clear();
+  diffValid_ = false;
+  diffFlag_.assign(size_t(nm), 0);
+  dualFeasibleKnown_ = false;
+  const double fill = tol_.indexedFill;
+  rowRhs_.setup(m_, fill);
+  rho_.setup(m_, fill);
+  alphaRow_.setup(nm, fill);
+  alphaCol_.setup(m_, fill);
+  tau_.setup(m_, fill);
+  colRhs_.setup(m_, fill);
+  flipCol_.setup(m_, fill);
+  denseRow_.assign(size_t(m_), 0.0);
+  rayDense_.assign(size_t(m_), 0.0);
+  refineScratch_.assign(size_t(m_), 0.0);
+  actScratch_.assign(size_t(m_), 0.0);
+  actAbsScratch_.assign(size_t(m_), 0.0);
+  yScratch_.assign(size_t(m_), 0.0);
+  boundY_.assign(size_t(m_), 0.0);
+  boundY0_.assign(size_t(m_), 0.0);
+  boundYRaw_.assign(size_t(m_), 0.0);
+  // State that depends on the rows: the dense-A gate and the cost list.
+  denseA_ = double(lp_.numNz()) >= cfg_.denseRatio * double(n_ + m_);
+  costNzDirty_ = true;
+  exportBoundDuals_ = false;
+  lastDualBound_ = -kLpInf;
+  hasRay_ = false;
+  hasPrimalRay_ = false;
+  rowNnz_.assign(size_t(m_), 0);
+  for (int32_t e = 0, ne = lp_.colStart()[n_]; e < ne; ++e) ++rowNnz_[size_t(lp_.rowIndex()[e])];
+  vSinceFull_ = 0;
+  vAct_.assign(size_t(m_), 0.0);
+  vActAbs_.assign(size_t(m_), 0.0);
+  vUpd_.assign(size_t(m_), 0);
+  vVarFlag_.assign(size_t(nm), 0);
+  vRowFlag_.assign(size_t(m_), 0);
+  vActRow_.assign(size_t(m_), 0);
+  vY_.assign(size_t(m_), 0.0);
+  rejected_.assign(size_t(m_), 0);
+  rejectedList_.clear();
+  artSide_.assign(size_t(nm), 0);
+  artList_.clear();
+  artCount_ = 0;
+  lastObjective_ = kLpInf;
+}
+
+// The eligible partition rebuilt on the live LP (after a row event the old
+// partition belongs to another table: the diff path does not apply).
+void DualSimplex::buildEligibleFull() {
+  std::vector<uint8_t>& flags = eligFlags_;
+  flags.resize(size_t(n_));
+  for (int j = 0; j < n_; ++j) flags[size_t(j)] = varEligible(state_.status[size_t(j)]) ? 1 : 0;
+  elig_.build(lp_, flags.data());
+}
+
+void DualSimplex::relayout(const LpData& next, const std::vector<int32_t>& newOfOld) {
+  phase1Resume_ = false;
+  DualState& s = state_;
+  const int n = n_, mOld = m_, mNew = next.numRow();
+  std::vector<uint8_t> hit(size_t(mNew), 0);
+  for (int i = 0; i < mOld; ++i)
+    if (newOfOld[size_t(i)] >= 0) hit[size_t(newOfOld[size_t(i)])] = 1;
+  auto mapVar = [&](int v) { return v < n ? v : newOfOld[size_t(v - n)] >= 0 ? n + newOfOld[size_t(v - n)] : -1; };
+  DualState& t = expandScratch_;
+  t.resize(n, mNew);
+  bool valid = s.valid && int(s.head.size()) == mOld;
+  for (int j = 0; j < n; ++j) {
+    t.status[size_t(j)] = s.status[size_t(j)];
+    t.x[size_t(j)] = s.x[size_t(j)];
+    t.d[size_t(j)] = s.d[size_t(j)];
+    t.lower[size_t(j)] = s.lower[size_t(j)];
+    t.upper[size_t(j)] = s.upper[size_t(j)];
+    t.cost[size_t(j)] = s.cost[size_t(j)];
+  }
+  for (int i = 0; i < mOld; ++i) {
+    const int k = newOfOld[size_t(i)];
+    const size_t vo = size_t(n + i);
+    if (k < 0) {
+      if (s.status[vo] != kVarBasic) valid = false;  // caller exchanges active rows first
+      continue;
+    }
+    const size_t vn = size_t(n + k);
+    t.status[vn] = s.status[vo];
+    t.x[vn] = s.x[vo];
+    t.d[vn] = s.d[vo];
+    t.lower[vn] = s.lower[vo];
+    t.upper[vn] = s.upper[vo];
+    t.cost[vn] = s.cost[vo];
+  }
+  const double* const rl = next.rowLower();
+  const double* const ru = next.rowUpper();
+  for (int k = 0; k < mNew; ++k) {
+    if (hit[size_t(k)]) continue;
+    const size_t vn = size_t(n + k);
+    t.status[vn] = kVarBasic;
+    t.lower[vn] = rl[k];
+    t.upper[vn] = ru[k];
+  }
+  // Positions: kept order, dropped slacks removed, appended slacks last.
+  bool dualsStale = false;
+  CompSum objDrop;
+  int r2 = 0;
+  if (valid) {
+    for (int r = 0; r < mOld; ++r) {
+      const int v = s.head[size_t(r)];
+      const int nv = mapVar(v);
+      if (nv < 0) {
+        // Exactly y_i = -c_s, but the maintained reduced costs carry the
+        // computed y_i of the factor (rounding noise when the slack entered
+        // through an eta, e.g. the exchange of an active delete): with the
+        // row gone that noise would stay in d.  Fresh duals on the new rows
+        // (one BTRAN + PRICE per delete batch).
+        dualsStale = true;
+        if (s.cost[size_t(v)] != 0) objDrop.add(s.cost[size_t(v)] * s.x[size_t(v)]);
+        continue;
+      }
+      if (r2 >= mNew) {
+        valid = false;
+        break;
+      }
+      t.head[size_t(r2)] = nv;
+      t.w[size_t(r2)] = s.w[size_t(r)];
+      ++r2;
+    }
+    for (int k = 0; k < mNew && valid; ++k)
+      if (!hit[size_t(k)]) {
+        if (r2 >= mNew) {
+          valid = false;
+          break;
+        }
+        t.head[size_t(r2)] = n + k;
+        t.w[size_t(r2)] = 1.0;
+        ++r2;
+      }
+    valid = valid && r2 == mNew;
+  }
+  if (valid) {
+    for (int r = 0; r < mNew; ++r) t.pos[size_t(t.head[size_t(r)])] = r;
+    for (int32_t v : s.shifted) {
+      const int nv = mapVar(v);
+      if (nv >= 0) t.shifted.push_back(nv);
+    }
+    for (int32_t v : s.wrongSign) {
+      const int nv = mapVar(v);
+      if (nv >= 0) t.wrongSign.push_back(nv);
+    }
+    t.objective = s.objective - objDrop.value();
+  }
+  t.valid = valid;
+  std::swap(state_, t);
+  lp_ = next;
+  m_ = mNew;
+  resizeRowArrays();
+  factor_.noteLayoutChange();
+  buildEligibleFull();
+  if (!state_.valid) return;
+  DualState& u = state_;
+  // Ghost rows above ghostRefactorShare (10%) of the live rows (and
+  // above ghostRefactorMin) force a compaction refactor: the epoch's factor
+  // still carries them in every solve.
+  const bool compact = factor_.hasFactor() && factor_.layoutOk() &&
+                       factor_.ghostRows() > std::max(double(cfg_.ghostRefactorMin), cfg_.ghostRefactorShare * m_);
+  if (!factor_.hasFactor() || !factor_.layoutOk() || compact) {
+    if (compact) ++counters_.compactionRefactors;
+    if (!refactorAndRecompute(true)) {
+      u.valid = false;
+      return;
+    }
+    fixDualInfeasibility(true);
+    dualsStale = false;
+  }
+  // Appended slacks: value = activity; DSE weight 1 + ||B^{-T} n_i||^2 with
+  // n_i the row on the basic structurals (by position).
+  {
+    BasisFactor::WorkPause workPause_(factor_);
+    const int32_t* const rs = lp_.rowStart();
+    const int32_t* const ci = lp_.colIndex();
+    const double* const rv = lp_.rowValue();
+    for (int k = 0; k < mNew; ++k) {
+      if (hit[size_t(k)]) continue;
+      CompSum act;
+      rowRhs_.clear();
+      for (int32_t q = rs[k]; q < rs[k + 1]; ++q) {
+        const int j = ci[q];
+        act.add(rv[q] * u.x[size_t(j)]);
+        if (u.pos[size_t(j)] >= 0) rowRhs_.add(u.pos[size_t(j)], rv[q]);
+      }
+      u.x[size_t(n + k)] = act.value();
+      factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
+      double w = 1.0;
+      const double* const yv = rho_.values();
+      if (rho_.indexed()) {
+        const int32_t* const idx = rho_.index();
+        for (int a = 0, c = rho_.count(); a < c; ++a) w += yv[idx[a]] * yv[idx[a]];
+      } else {
+        for (int i = 0; i < m_; ++i) w += yv[i] * yv[i];
+      }
+      rho_.clear();
+      u.w[size_t(u.pos[size_t(n + k)])] = std::max(w, tol_.weightMin);
+    }
+  }
+  if (dualsStale) {
+    recomputeDuals(false);
+    CompSum obj;
+    for (int v = 0, nm = n_ + m_; v < nm; ++v)
+      if (u.cost[size_t(v)] != 0) obj.add(u.cost[size_t(v)] * u.x[size_t(v)]);
+    u.objective = obj.value();
+    fixDualInfeasibility(true);
+  }
+  rebuildInfeasibility();
+}
+
+bool DualSimplex::exchangeInSlacks(const std::vector<int32_t>& rows, const uint8_t* del) {
+  BasisFactor::WorkPause workPause_(factor_);
+  DualState& s = state_;
+  const double* const colNorm2 = lp_.colNorm2();
+  for (int32_t i : rows) {
+    const int sv = n_ + i;
+    if (s.status[size_t(sv)] == kVarBasic) continue;
+    bool done = false;
+    for (int attempt = 0; attempt < 2 && !done; ++attempt) {
+      if (attempt == 1) {
+        if (!refactorAndRecompute(true)) return false;
+      }
+      factor_.solveVariable(sv, alphaCol_, SolveClass::kColumn);
+      const double* const av = alphaCol_.values();
+      // Leaving position: the largest |alpha_r| whose variable has a finite
+      // bound to rest at, never a block slack (cannot leave) nor the slack
+      // of another row being deleted.
+      // A free variable may leave too (it rests at 0, nonbasic free), when
+      // no finite one has a usable pivot.
+      int r = -1, rFree = -1;
+      double best = 0, bestFree = 0, amax = 0;
+      auto consider = [&](int p) {
+        const double a = std::fabs(av[p]);
+        amax = std::max(amax, a);
+        if (a <= best && a <= bestFree) return;
+        const int v = s.head[size_t(p)];
+        if (v >= n_ && del[v - n_]) return;
+        if (factor_.isBlockPosition(p)) return;
+        if (!(s.lower[size_t(v)] > -kLpInf || s.upper[size_t(v)] < kLpInf)) {
+          if (a > bestFree) {
+            bestFree = a;
+            rFree = p;
+          }
+          return;
+        }
+        if (a > best) {
+          best = a;
+          r = p;
+        }
+      };
+      if (alphaCol_.indexed()) {
+        const int32_t* const idx = alphaCol_.index();
+        for (int a = 0, c = alphaCol_.count(); a < c; ++a) consider(idx[a]);
+      } else {
+        for (int p = 0; p < m_; ++p) consider(p);
+      }
+      if ((r < 0 || best < tol_.updatePivot || best < 1e-3 * amax) && rFree >= 0 && bestFree > best) {
+        r = rFree;
+        best = bestFree;
+      }
+      if (r < 0 || best < tol_.updatePivot || best < 1e-9 * amax) {
+        alphaCol_.clear();
+        continue;
+      }
+      const int p = s.head[size_t(r)];
+      const double acr = av[r];
+      // DSE weights through the exchange (as exchangeToBasis).
+      rowRhs_.clear();
+      rowRhs_.set(r, 1.0);
+      factor_.solveRow(rowRhs_, rho_, SolveClass::kRow);
+      double wr = 0;
+      {
+        const double* const v = rho_.values();
+        if (rho_.indexed()) {
+          const int32_t* const idx = rho_.index();
+          for (int k = 0, c = rho_.count(); k < c; ++k) wr += v[idx[k]] * v[idx[k]];
+        } else {
+          for (int k = 0; k < m_; ++k) wr += v[k] * v[k];
+        }
+      }
+      factor_.solveColumn(rho_, tau_, SolveClass::kTau);
+      {
+        const double* const tv = tau_.values();
+        double* const w = s.w.data();
+        const double pn2 = p < n_ ? colNorm2[p] : 1.0;
+        const double inv = 1.0 / acr;
+        const double wMin = tol_.weightMin;
+        auto upd = [&](int k) {
+          if (k == r || av[k] == 0) return;
+          const double kk = av[k] * inv;
+          w[k] = std::max(std::max(w[k] - 2 * kk * tv[k] + kk * kk * wr, kk * kk / pn2), wMin);
+        };
+        if (alphaCol_.indexed()) {
+          const int32_t* const idx = alphaCol_.index();
+          for (int a = 0, c = alphaCol_.count(); a < c; ++a) upd(idx[a]);
+        } else {
+          for (int k = 0; k < m_; ++k) upd(k);
+        }
+        w[r] = std::max(wr * inv * inv, wMin);
+      }
+      rho_.clear();
+      tau_.clear();
+      // p rests at its bound nearest its value.
+      const double lo = s.lower[size_t(p)], up = s.upper[size_t(p)], xp = s.x[size_t(p)];
+      uint8_t st;
+      if (lo == up)
+        st = kVarFixed;
+      else if (lo > -kLpInf && up < kLpInf)
+        st = std::fabs(xp - lo) <= std::fabs(xp - up) ? kVarLower : kVarUpper;
+      else if (lo > -kLpInf || up < kLpInf)
+        st = lo > -kLpInf ? kVarLower : kVarUpper;
+      else
+        st = kVarFree;
+      const double bound = st == kVarUpper ? up : st == kVarFree ? 0.0 : lo;
+      // Delete exchange: preserve A*x - slack = 0 while p moves to its bound.
+      // Otherwise the final reconstruction compares against stale basic
+      // values and mistakes this intended displacement for numerical drift.
+      // Do this before update's possible refactor/recompute fallback too.
+      const double step = (xp - bound) / acr;
+      auto moveBasic = [&](int k) { s.x[size_t(s.head[size_t(k)])] -= av[k] * step; };
+      if (alphaCol_.indexed()) {
+        const int32_t* const idx = alphaCol_.index();
+        for (int a = 0, c = alphaCol_.count(); a < c; ++a) moveBasic(idx[a]);
+      } else {
+        for (int k = 0; k < m_; ++k) moveBasic(k);
+      }
+      s.x[size_t(sv)] += step;
+      s.x[size_t(p)] = bound;
+      const bool updated = factor_.update(r, sv, alphaCol_);
+      alphaCol_.clear();
+      s.head[size_t(r)] = sv;
+      s.pos[size_t(sv)] = r;
+      s.pos[size_t(p)] = -1;
+      s.status[size_t(sv)] = kVarBasic;
+      s.d[size_t(sv)] = 0;
+      s.status[size_t(p)] = st;
+      if (p < n_) elig_.setEligible(p, varEligible(st));
+      ++counters_.activeDeletes;
+      ++itersSinceRefactor_;
+      done = true;
+      if (!updated) {
+        if (!refactorAndRecompute(true)) return false;
+      }
+    }
+    if (!done) {
+      return false;
+    }
+  }
+  // Fresh values and duals of the exchanged basis (rare event: O(nnz)).
+  invalidateVerifyBase();
+  recomputePrimal();
+  recomputeDuals(false);
+  CompSum obj;
+  for (int v = 0, nm = n_ + m_; v < nm; ++v)
+    if (s.cost[size_t(v)] != 0) obj.add(s.cost[size_t(v)] * s.x[size_t(v)]);
+  s.objective = obj.value();
+  rebuildInfeasibility();
+  fixDualInfeasibility(true);
+  return true;
+}
+
+bool DualSimplex::appendRows(int k, const double* lower, const double* upper, const LpIndex* start,
+                             const LpIndex* index, const double* value) {
+  if (!loaded_ || k < 0) return false;
+  if (k == 0) return true;
+  LpData next = lp_;
+  if (!next.appendRows(k, lower, upper, start, index, value)) return false;
+  std::vector<int32_t> newOfOld(static_cast<size_t>(m_));
+  for (int i = 0; i < m_; ++i) newOfOld[size_t(i)] = i;
+  relayout(next, newOfOld);
+  return true;
+}
+
+bool DualSimplex::deleteRows(const uint8_t* del) {
+  if (!loaded_) return false;
+  int count = 0;
+  for (int i = 0; i < m_; ++i) count += del[i] != 0;
+  if (count == 0) return true;
+  bool ok = true;
+  if (state_.valid && factor_.hasFactor()) {
+    std::vector<int32_t> active;
+    for (int i = 0; i < m_; ++i)
+      if (del[i] && state_.status[size_t(n_ + i)] != kVarBasic) active.push_back(i);
+    if (!active.empty() && !exchangeInSlacks(active, del)) {
+      ok = false;
+      state_.valid = false;
+    }
+  } else {
+    state_.valid = false;
+  }
+  LpData next = lp_;
+  next.deleteRows(del);
+  std::vector<int32_t> newOfOld;
+  mapRowsById(lp_, next, newOfOld);
+  relayout(next, newOfOld);
+  return ok;
+}
+
+bool DualSimplex::reconcileTo(const LpData& live) {
+  // state_ (valid) is on the checkpoint's rows (lp_): rows deleted since get
+  // their slacks into the basis, then the state moves onto the live rows.
+  std::vector<int32_t> newOfOld;
+  mapRowsById(lp_, live, newOfOld);
+  std::vector<uint8_t> del(size_t(m_), 0);
+  std::vector<int32_t> active;
+  int drops = 0;
+  for (int i = 0; i < m_; ++i)
+    if (newOfOld[size_t(i)] < 0) {
+      del[size_t(i)] = 1;
+      ++drops;
+      if (state_.status[size_t(n_ + i)] != kVarBasic) active.push_back(i);
+    }
+  ++counters_.reconciles;
+  counters_.reconcileDrops += drops;
+  counters_.reconcileActive += int64_t(active.size());
+  counters_.reconcileAppends += live.numRow() - (m_ - drops);
+  bool ok = true;
+  if (!active.empty() && !exchangeInSlacks(active, del.data())) {
+    ok = false;
+    state_.valid = false;
+  }
+  relayout(live, newOfOld);
+  return ok && state_.valid;
+}
+
+bool DualSimplex::activate(const Checkpoint& cp) {
+  phase1Resume_ = false;
+  if (!loaded_ || cp.generation != generation_ || !cp.state.valid) return false;
+  if (cp.lp.sameRows(lp_)) return activateRows(cp);
+  // Activate on the checkpoint's rows, then reconcile onto the live ones.
+  LpData live = lp_;
+  invalidateVerifyBase();
+  lp_ = cp.lp;
+  m_ = lp_.numRow();
+  resizeRowArrays();
+  factor_.noteLayoutChange();
+  buildEligibleFull();
+  const bool a1 = activateRows(cp);
+  const bool a2 = a1 && reconcileTo(live);
+  if (!a1 || !a2) {
+    if (!lp_.sameRows(live)) {
+      std::vector<int32_t> newOfOld;
+      mapRowsById(lp_, live, newOfOld);
+      state_.valid = false;
+      relayout(live, newOfOld);
+    }
+    state_.valid = false;
+    return false;
+  }
+  return true;
+}
+
+void DualSimplex::checkpointBasis(const Checkpoint& cp, LpBasis& out) const {
+  const DualState& s = cp.state;
+  std::vector<int32_t> newOfOld;
+  mapRowsById(cp.lp.numRow() == s.m ? cp.lp : lp_, lp_, newOfOld);
+  out.clear();
+  out.valid = true;
+  out.exact = false;
+  out.col_status.resize(size_t(n_));
+  out.row_status.assign(size_t(m_), LpBasisStatus::kBasic);
+  auto conv = [](uint8_t st) {
+    return st == kVarBasic   ? LpBasisStatus::kBasic
+           : st == kVarUpper ? LpBasisStatus::kUpper
+           : st == kVarFree  ? LpBasisStatus::kZero
+                             : LpBasisStatus::kLower;
+  };
+  for (int j = 0; j < n_; ++j) out.col_status[size_t(j)] = conv(s.status[size_t(j)]);
+  for (int i = 0; i < s.m; ++i) {
+    const int k = newOfOld[size_t(i)];
+    if (k >= 0) out.row_status[size_t(k)] = conv(s.status[size_t(n_ + i)]);
+  }
+}
+
+}}  // namespace beers::lp

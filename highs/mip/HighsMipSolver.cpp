@@ -18,17 +18,17 @@
 #include <sstream>
 #include <thread>
 
-#include "bilevel/core/det_effort.hpp"
-#include "bilevel/data/env_flag.hpp"
-#include "bilevel/data/log_layout.hpp"
+#include "beers/core/det_effort.hpp"
+#include "beers/data/env_flag.hpp"
+#include "beers/data/log_layout.hpp"
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsModelUtils.h"
-#include "lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/HighsLpBackend.h"
 #include "mip/HighsCliqueTable.h"
-#include "mip/HighsComplementarityBranching.h"
+#include "beers/mip/HighsComplementarityBranching.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
-#include "lp_iface/LpRouteTally.h"
+#include "beers/lp_iface/LpRouteTally.h"
 #include "mip/HighsImplications.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
@@ -36,9 +36,9 @@
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsSearch.h"
 #include "mip/HighsSeparation.h"
-#include "mip/HighsTreeSearchDriver.h"
+#include "beers/mip/HighsTreeSearchDriver.h"
 #include "mip/MipTimer.h"
-#include "util/HighsMemoryProbe.h"
+#include "beers/util/HighsMemoryProbe.h"
 #include "presolve/HPresolve.h"
 #include "presolve/HighsPostsolveStack.h"
 #include "presolve/PresolveComponent.h"
@@ -99,14 +99,14 @@ HighsMipSolver::~HighsMipSolver() = default;
 
 
 // One-time summary of the parallel configuration (before the restart loop).
-// Raw tuning dump: -V only (HBS_VERBOSE). The default view gets the wrapper's
+// Raw tuning dump: -V only (BEERS_VERBOSE). The default view gets the wrapper's
 // structured banner instead.
 void HighsMipSolver::reportRunBanner() {
   // Honor output_flag: this dump goes to raw std::cout (it predates the
   // logging plumbing), so a silenced solve must skip it here -- the one
   // gate log_options would otherwise have applied (Appendix A residue).
   if (submip || !options_mip_->output_flag ||
-      !highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false))
+      !beers::util::beers_env_on("BEERS_VERBOSE", false))
     return;
   const int nthreads = highs::parallel::num_threads();
   const bool has_pairs = !model_->bilevel_.pairs.empty() ||
@@ -126,9 +126,9 @@ void HighsMipSolver::reportRunBanner() {
   // the default).
   {
     std::cout << "[config] features";
-    for (const auto& c : highs::bilevel::core::feature_controls())
+    for (const auto& c : beers::core::feature_controls())
       std::cout << " " << c.name << "="
-                << highs::bilevel::core::feature_control_value(*options_mip_, c);
+                << beers::core::feature_control_value(*options_mip_, c);
     std::cout << "\n";
   }
   auto ev = [](const char* n, const char* def) -> std::string {
@@ -136,14 +136,14 @@ void HighsMipSolver::reportRunBanner() {
     return v ? std::string(v) + "*" : std::string(def);
   };
   std::cout << "[config] max-workers=" << getMaxNumWorkers() << "\n";
-  std::cout << "[config] cut-detector window=" << ev("HBS_CUTUSE_WINDOW", "50")
-            << " minfrac=" << ev("HBS_CUTUSE_MINFRAC", "0.15") << "\n";
+  std::cout << "[config] cut-detector window=" << ev("BEERS_CUTUSE_WINDOW", "50")
+            << " minfrac=" << ev("BEERS_CUTUSE_MINFRAC", "0.15") << "\n";
   std::cout << "[config] cuts compl="
-            << highs::bilevel::core::compl_cuts_enabled(*options_mip_)
+            << beers::core::compl_cuts_enabled(*options_mip_)
             << " root="
-            << highs::bilevel::core::compl_root_cuts_lane(*options_mip_)
+            << beers::core::compl_root_cuts_lane(*options_mip_)
             << " node="
-            << highs::bilevel::core::compl_node_cuts_lane(*options_mip_)
+            << beers::core::compl_node_cuts_lane(*options_mip_)
             << " branch-rule="
             << options_mip_->mip_complementarity_branching_rule
             << " policy=" << complementarityBranchingPolicyName(*options_mip_)
@@ -170,7 +170,7 @@ static void reportRootTimingBlock(const HighsMipSolver& solver,
                                   const double root_timing_setup,
                                   const RootTimingBaseline& base) {
   if (solver.submip ||
-      !highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false))
+      !beers::util::beers_env_on("BEERS_VERBOSE", false))
     return;
   const HighsMipSolverData& mipdata = *solver.mipdata_;
   const double rt_total = solver.timer_.read() - base.t0;
@@ -301,10 +301,10 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
                       + " side" +
                       (mipdata_->root_probe_decisions_ == 1 ? "" : "s") +
                       " decided";
-      v += highs::bilevel::util::log_paren(
-          highs::bilevel::util::log_secs(mipdata_->root_probe_time_));
+      v += beers::util::log_paren(
+          beers::util::log_secs(mipdata_->root_probe_time_));
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
-                   highs::bilevel::util::log_row("Compl. probe", v).c_str());
+                   beers::util::log_row("Compl. probe", v).c_str());
     }
     // A search follows: it gets a block of its own, like every phase before
     // it -- title here, the tree table as its body, its time line just
@@ -313,10 +313,10 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
     // line above it that row reads as the start of a search.
     if (modelstatus_ == HighsModelStatus::kNotset) {
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s\n%s",
-                   highs::bilevel::util::log_phase_close().c_str(),
-                   highs::bilevel::util::log_title("Branch-and-bound").c_str());
-      highs::bilevel::util::log_phase_begin();
-      highs::bilevel::util::log_plot_begin();
+                   beers::util::log_phase_close().c_str(),
+                   beers::util::log_title("Branch-and-bound").c_str());
+      beers::util::log_phase_begin();
+      beers::util::log_plot_begin();
     } else {
       const std::string handover =
           modelstatus_ == HighsModelStatus::kTimeLimit
@@ -325,11 +325,11 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
                     utilModelStatusToString(modelstatus_);
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                    "%s\n%s\n",
-                   highs::bilevel::util::log_phase_close().c_str(),
+                   beers::util::log_phase_close().c_str(),
                    handover.c_str());
       // The tree view's table still records the root's state and the
       // final one (it replaces the tree table in every log but -V's).
-      highs::bilevel::util::log_plot_begin();
+      beers::util::log_plot_begin();
     }
   }
   profiling_->stop(kMipClockEvaluateRootNode);
@@ -428,9 +428,9 @@ void HighsMipSolver::run() {
     (void)has_pairs;
     highsLogUser(
         options_mip_->log_options, HighsLogType::kInfo, "%s",
-        highs::bilevel::util::log_row(
-            "Presolve", value + highs::bilevel::util::log_paren(
-                                    highs::bilevel::util::log_secs(
+        beers::util::log_row(
+            "Presolve", value + beers::util::log_paren(
+                                    beers::util::log_secs(
                                         root_timing_presolve)))
             .c_str());
     if (mipdata_->compl_col_total_ || mipdata_->compl_row_total_) {
@@ -459,17 +459,17 @@ void HighsMipSolver::run() {
                  " committed";
       if (fd_budget > 0)
         skips += ", free-dual pass over budget";
-      if (highs::bilevel::util::hbs_verbose() &&
+      if (beers::util::beers_verbose() &&
           (fd_commits > 0 || fd_budget > 0)) {
         char buf[48];
         std::snprintf(buf, sizeof(buf), " (free-dual pass %.3fs)", fd_secs);
         skips += buf;
       }
-      // -V / HBS_PADM_DEBUG only: commits skipped because the pair's primal
+      // -V / BEERS_PADM_DEBUG only: commits skipped because the pair's primal
       // side was already resolved (the fixed-side-mu guard)
       if (ub_suppressed > 0 &&
-          (highs::bilevel::util::hbs_verbose() ||
-           highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false)))
+          (beers::util::beers_verbose() ||
+           beers::util::beers_env_on("BEERS_PADM_DEBUG", false)))
         skips += ", " + std::to_string((long long)ub_suppressed) +
                  " suppressed (primal side resolved)";
       if (fbbt_budget > 0)
@@ -481,11 +481,11 @@ void HighsMipSolver::run() {
           std::to_string(mipdata_->compl_col_kept_) + " kept), " +
           std::to_string(mipdata_->compl_row_total_) + " row (" +
           std::to_string(mipdata_->compl_row_kept_) + " kept)" + skips +
-          highs::bilevel::util::log_paren(
-              highs::bilevel::util::log_secs(compl_presolve_time));
+          beers::util::log_paren(
+              beers::util::log_secs(compl_presolve_time));
       highsLogUser(
           options_mip_->log_options, HighsLogType::kInfo, "%s",
-          highs::bilevel::util::log_row("Compl. presolve", census).c_str());
+          beers::util::log_row("Compl. presolve", census).c_str());
     }
   }
   // SD/EF finalization: derive the aggregated strong-duality row on the
@@ -508,7 +508,7 @@ void HighsMipSolver::run() {
     // close the Single-level Reformulation block the driver opened.
     if (!submip && model_->bilevel_.from_bilevel_driver())
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s\n",
-                   highs::bilevel::util::log_phase_close().c_str());
+                   beers::util::log_phase_close().c_str());
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "Presolve: %s\n",
                  utilModelStatusToString(modelstatus_).c_str());
@@ -606,8 +606,8 @@ restart:
 
 // Diagnostic and instrumentation reporting at the end of a solve: the
 // per-worker busy/idle profile, the final
-// per-separator cut totals flush, the HBS_NODE_PROFILE breakdown and the
-// HBS_LAMBDA_CLEANUP_STATS line.  Everything here is either env-gated or
+// per-separator cut totals flush, the BEERS_NODE_PROFILE breakdown and the
+// BEERS_LAMBDA_CLEANUP_STATS line.  Everything here is either env-gated or
 // output_flag-gated; none of it affects the solution or the model status.
 void HighsMipSolver::reportSolveDiagnostics() {
 // Per-worker busy time / idleness (only meaningful when >1 worker ran).
@@ -621,7 +621,7 @@ if (!submip && options_mip_->output_flag &&
   if (busiest > 0.0) {
     // std::cout from inside libhighs reaches the process's stdout whatever
     // the embedder set log_to_console / log_stream / the user log callback
-    // to.  This block is not behind an HBS_* gate (the [node-profile] one
+    // to.  This block is not behind an BEERS_* gate (the [node-profile] one
     // below is), so it is on the default path and belongs in the log
     // stream.  Assembled into one string so the line stays atomic, and
     // emitted at kInfo, which carries no prefix -- the bytes are unchanged
@@ -648,7 +648,7 @@ if (!submip) {
   for (HighsMipWorker& worker : mipdata_->workers)
     if (worker.sepa_ptr_) worker.sepa_ptr_->flushCutStats();
 }
-if (!submip && std::getenv("HBS_NODE_PROFILE") && mipdata_->node_eval_count_) {
+if (!submip && std::getenv("BEERS_NODE_PROFILE") && mipdata_->node_eval_count_) {
   const double p = mipdata_->node_prop_time_;
   const double l = mipdata_->node_lp_time_;
   const int64_t n = mipdata_->node_eval_count_;
@@ -741,9 +741,9 @@ if (!submip && std::getenv("HBS_NODE_PROFILE") && mipdata_->node_eval_count_) {
               << "  infeas-prune=" << mipdata_->compl_prop_infeas_
               << " calls\n";
 }
-// HBS_FACE_CANON_STATS: the branching-point strategies' face LPs and what
+// BEERS_FACE_CANON_STATS: the branching-point strategies' face LPs and what
 // the engine did with their points, summed over the searches of this solve.
-if (!submip && std::getenv("HBS_FACE_CANON_STATS")) {
+if (!submip && std::getenv("BEERS_FACE_CANON_STATS")) {
   HighsComplBranchPointStats& fs = mipdata_->compl_branch_point_stats_;
   std::lock_guard<std::mutex> lock(fs.mutex);
   if (fs.lp.calls > 0)
@@ -779,7 +779,7 @@ if (!submip && std::getenv("HBS_FACE_CANON_STATS")) {
 // pair-carrying model, ignoring output_flag/log_options -- a behaviour
 // change for library consumers and for anything parsing solver output.
 if (!submip && options_mip_->bilevel_dual_cleanup &&
-    std::getenv("HBS_LAMBDA_CLEANUP_STATS")) {
+    std::getenv("BEERS_LAMBDA_CLEANUP_STATS")) {
   const auto& lc = mipdata_->lambda_cleanup_;
   // repair_attempts_ in the gate too: the user-solution repair can fire at
   // the root of a solve that never branches (atlanta-ip closes at 0 nodes),
@@ -1161,7 +1161,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
   // continuations aligned under the value.  Upstream's own width is 18, and a
   // vanilla MIP keeps it -- this is the wrapper's log, not HiGHS's.
   const bool bl = orig_model_->bilevel_.from_bilevel_driver();
-  const int lw = bl ? highs::bilevel::util::kLogLabel : 18;
+  const int lw = bl ? beers::util::kLogLabel : 18;
   // A label at least as long as the column ("Max sub-MIP depth" is exactly
   // 17) would otherwise run into its own value.
   auto row = [&](const std::string& label, const std::string& value) {
@@ -1181,14 +1181,14 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     return std::string(b);
   };
   // The report is the last thing on screen: the footer gives the terminal
-  // back first (leaving the HBS_BNB_PLOT chart in the scrollback, inside
+  // back first (leaving the BEERS_BNB_PLOT chart in the scrollback, inside
   // the block), then the Branch-and-bound block closes on its time line (a
   // no-op when the root ended the solve).
   if (bl) {
     // Logged like every other line (log file, console switch, callbacks),
     // one line at a time: a chart row with its escapes can outgrow a
     // callback's message buffer as one block.
-    const std::string table = highs::bilevel::util::log_footer_stop();
+    const std::string table = beers::util::log_footer_stop();
     size_t a = 0;
     while (a < table.size()) {
       const size_t b = table.find('\n', a);
@@ -1198,13 +1198,13 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       a = e + 1;
     }
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
-                 highs::bilevel::util::log_phase_close().c_str());
+                 beers::util::log_phase_close().c_str());
   }
   // "Solving report" is NOT retitled: compare_runs.py locates the report with
   // rfind('Solving report'), so the string is an interface.  Styling only
   // adds escapes on a terminal, where no script reads.
   highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "\n%s\n",
-               bl ? highs::bilevel::util::log_bold("Solving report").c_str()
+               bl ? beers::util::log_bold("Solving report").c_str()
                   : "Solving report");
   if (this->orig_model_->model_name_.length())
     row("Model", this->orig_model_->model_name_);
@@ -1258,7 +1258,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     // and heuristic setup).  Fold it into the headline so "Timing" is true
     // wall time, and break it out like the other phases below.
     const auto& prep = orig_model_->bilevel_.prep_time;
-    if (bl && !highs::bilevel::util::hbs_verbose()) {
+    if (bl && !beers::util::beers_verbose()) {
       // FLAT, and in the phases the log already reported live.  The stock
       // tree is four levels deep (Timing -> phase -> sub-phase -> MIP/subMIP
       // call counts) and splits the solve across two of them, so reading off
@@ -1286,7 +1286,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                            profiling_->read(kPresolveTime, kSubMipRecord);
       const double t_post = profiling_->read(kPostsolveTime, kMipRecord) +
                             profiling_->read(kPostsolveTime, kSubMipRecord);
-      auto secs = [](double v) { return highs::bilevel::util::log_secs(v); };
+      auto secs = [](double v) { return beers::util::log_secs(v); };
       row("Timing", secs(total + prep.total) + " total");
       auto sub = [&](const char* label, double v) {
         std::ostringstream o;

@@ -6,7 +6,7 @@
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsLpRelaxation.h"
-#include "bilevel/core/det_effort.hpp"
+#include "beers/core/det_effort.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -16,7 +16,7 @@
 #include <memory>
 #include <thread>
 
-#include "bilevel/data/env_flag.hpp"
+#include "beers/data/env_flag.hpp"
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
@@ -27,8 +27,8 @@
 
 #include "lp_data/HighsSolve.h"  // For useIpm()
 #include "simplex/SimplexConst.h"
-#include "lp_iface/HighsLpBackend.h"
-#include "lp_iface/PinlpBackend.h"
+#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/PinlpBackend.h"
 #include "parallel/HighsParallel.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
@@ -186,7 +186,7 @@ void HighsLpRelaxation::setSerialNodeLps() {
 }
 
 // The probe route: the complementarity probe's warm re-solves on the
-// engine (off when HBS_PIN_NODE_LP=0).  Restore policy: every probe side
+// engine (off when BEERS_PIN_NODE_LP=0).  Restore policy: every probe side
 // starts from the engine checkpoint of the pass base, which is re-solved
 // and re-taken before the next probe once sides were decided (rebase).  The measured-worse alternatives are in
 // solver_options.md, Removed options.
@@ -202,8 +202,8 @@ bool HighsLpRelaxation::pinProbeEnabled() const {
   return lpsolver->routesHints(kLpHintComplProbe);
 }
 
-// HBS_PIN_PROBE_GUARD: the probe route's wall-rate guard
-// (ProbeRouteGuard).  Default on in wall mode (HBS_DETERMINISTIC=0) only: its
+// BEERS_PIN_PROBE_GUARD: the probe route's wall-rate guard
+// (ProbeRouteGuard).  Default on in wall mode (BEERS_DETERMINISTIC=0) only: its
 // verdict reads the wall clock, which the deterministic contract excludes
 // (docs/determinism.md); set, it forces the guard on or off (env_flag.hpp
 // rule).  Its unit of comparison is the CAPPED solve: a probe solve that hits its iteration cap has done
@@ -213,12 +213,12 @@ bool HighsLpRelaxation::pinProbeEnabled() const {
 // iteration count itself (engine sides of a few iterations where native's
 // chain caps out), so neither a per-iteration nor a per-side
 // rate is like for like.  A route whose sides never cap out is never sampled.
-// HBS_PIN_PROBE_GUARD_RATIO (default 1.2): the engine/native ratio above
-// which the probe LP goes native.  HBS_PIN_PROBE_GUARD_ITERS (default 200,
+// BEERS_PIN_PROBE_GUARD_RATIO (default 1.2): the engine/native ratio above
+// which the probe LP goes native.  BEERS_PIN_PROBE_GUARD_ITERS (default 200,
 // one capped side): capped iterations per sample.  The engine sample ends
 // at the first capped solve, before the first base re-solve (rebase, 10x
 // cap) is due, which would dominate a longer sample.
-// HBS_PIN_PROBE_GUARD_FLOOR_US (default 200): an engine sample at most this
+// BEERS_PIN_PROBE_GUARD_FLOOR_US (default 200): an engine sample at most this
 // many microseconds per iteration (a capped side <= 40 ms) is kept without
 // a native sample -- there is little to save, and a native sample changes
 // a few sides' warm starts.
@@ -239,17 +239,17 @@ const ProbeGuardConfig& probeGuardConfig() {
     ProbeGuardConfig c;
     // Wall-clock verdicts are outside the deterministic contract
     // (docs/determinism.md): on by default only in wall mode
-    // (HBS_DETERMINISTIC=0); HBS_PIN_PROBE_GUARD forces it on or off by the
+    // (BEERS_DETERMINISTIC=0); BEERS_PIN_PROBE_GUARD forces it on or off by the
     // shared switch rule (0 / off / false / no: off; any other value: on).
-    c.on = ::highs::bilevel::util::hbs_env_on(
-        "HBS_PIN_PROBE_GUARD", !::highs::bilevel::core::det_effort());
-    if (const char* v = std::getenv("HBS_PIN_PROBE_GUARD_RATIO"))
+    c.on = ::beers::util::beers_env_on(
+        "BEERS_PIN_PROBE_GUARD", !::beers::core::det_effort());
+    if (const char* v = std::getenv("BEERS_PIN_PROBE_GUARD_RATIO"))
       c.ratio = std::max(0.0, std::atof(v));
-    if (const char* v = std::getenv("HBS_PIN_PROBE_GUARD_ITERS"))
+    if (const char* v = std::getenv("BEERS_PIN_PROBE_GUARD_ITERS"))
       c.iters = std::max<int64_t>(1, std::atoll(v));
-    if (const char* v = std::getenv("HBS_PIN_PROBE_GUARD_FLOOR_US"))
+    if (const char* v = std::getenv("BEERS_PIN_PROBE_GUARD_FLOOR_US"))
       c.floor_us = std::max(0.0, std::atof(v));
-    c.report = std::getenv("HBS_PIN_NODE_LP_REPORT") != nullptr;
+    c.report = std::getenv("BEERS_PIN_NODE_LP_REPORT") != nullptr;
     return c;
   }();
   return cfg;
@@ -565,7 +565,7 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
   rl.assign(m.row_lower, m.row_lower + nrow);
   ru.assign(m.row_upper, m.row_upper + nrow);
   double obj0 = 0.0;
-  // dd_nonbasic is printed by HBS_FACE_CANON_STATS only: the per-column
+  // dd_nonbasic is printed by BEERS_FACE_CANON_STATS only: the per-column
   // basis-status query runs only then.
   const bool count_dd = faceLaneEnv().stats;
   for (HighsInt j = 0; j < ncol; ++j) {
@@ -649,11 +649,11 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
 const HighsLpRelaxation::FaceLaneEnv& HighsLpRelaxation::faceLaneEnv() {
   static const FaceLaneEnv env = [] {
     FaceLaneEnv f;
-    f.stats = std::getenv("HBS_FACE_CANON_STATS") != nullptr;
-    f.lane_hint = ::highs::bilevel::util::hbs_env_on("HBS_PIN_FACE_LP", true);
+    f.stats = std::getenv("BEERS_FACE_CANON_STATS") != nullptr;
+    f.lane_hint = ::beers::util::beers_env_on("BEERS_PIN_FACE_LP", true);
     f.iteration_limit = (LpCount)std::max(
-        0, ::highs::bilevel::util::hbs_env_integer(
-               "HBS_FACE_CANON_ITERS", (int)f.iteration_limit));
+        0, ::beers::util::beers_env_integer(
+               "BEERS_FACE_CANON_ITERS", (int)f.iteration_limit));
     return f;
   }();
   return env;
@@ -680,7 +680,7 @@ bool HighsLpRelaxation::faceMoved(HighsInt num_edits, HighsInt ncol,
 // relaxation has one, its remaining work deadline; kLpHintBilevelCleanup
 // lets a backend with a resident cleanup solver answer it (the HiGHS
 // backend's pinlp lane: sparse PinEdits, native fallback inside the
-// adapter); HBS_PIN_FACE_LP=0 drops the hint.
+// adapter); BEERS_PIN_FACE_LP=0 drops the hint.
 bool HighsLpRelaxation::faceCanonicalLane(
     const std::vector<double>& cost, double obj0, const double* model_cost,
     std::vector<double>& out, FaceCanonStats& stats,
@@ -2279,7 +2279,7 @@ void HighsLpRelaxation::setObjectiveLimit(double objlim) {
 }
 
 namespace {
-// Per-process aggregation for HBS_COUPLING_STATS.  Dumped by the destructor
+// Per-process aggregation for BEERS_COUPLING_STATS.  Dumped by the destructor
 // (one solver process == one instance), so we get a single summary line block
 // per run without flooding stderr over millions of node LPs.
 struct CouplingStatsAgg {
@@ -2354,7 +2354,7 @@ CouplingStatsAgg g_coupling_stats;
 }  // namespace
 
 void HighsLpRelaxation::recordCouplingStats() const {
-  static const bool enabled = std::getenv("HBS_COUPLING_STATS") != nullptr;
+  static const bool enabled = std::getenv("BEERS_COUPLING_STATS") != nullptr;
   if (!enabled) return;
   // Side-thread copies solve probe LPs, not real node bounds.
   if (side_thread_mode_) return;
@@ -2576,7 +2576,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       mipsolver.profiling_->setSubMip(profiling_submip);
       mipsolver.profiling_->solveCall("LP2", mipsolver.submip);
     }
-    static const bool _slvprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+    static const bool _slvprof = std::getenv("BEERS_NODE_PROFILE") != nullptr;
     const double _ts = (_slvprof && node_resolve_active_) ? mipsolver.timer_.read() : 0.0;
     if (rootRaceEligible(valid_basis, use_simplex))
       callstatus = runRootRace(makeRequest(simplex_method)).call_status;
@@ -2871,7 +2871,7 @@ constexpr double kRootRaceMaxNnz = 50e6;
 // (Configuration), the "Start ... root relaxation" line and the winner in
 // the Relaxation row.
 bool rootRaceLog() {
-  static const bool v = ::highs::bilevel::util::hbs_verbose();
+  static const bool v = ::beers::util::beers_verbose();
   return v;
 }
 std::string raceSecs(double t) {
@@ -3365,7 +3365,7 @@ HighsCDouble HighsLpRelaxation::lpObjectiveSum(
 HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
   fractionalints.clear();
 
-  static const bool _lpsubprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+  static const bool _lpsubprof = std::getenv("BEERS_NODE_PROFILE") != nullptr;
   bool solveagain;
   do {
     solveagain = false;
@@ -3376,7 +3376,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
         mipsolver.mipdata_->node_lp_flush_time_ += mipsolver.timer_.read() - _tf;
     }
     // Mark this as a genuine node re-solve for the duration of run() (only
-    // the HBS_NODE_PROFILE timers read it).  RAII-scoped so a throw out of
+    // the BEERS_NODE_PROFILE timers read it).  RAII-scoped so a throw out of
     // run() cannot leave the flag set and poison the next resolveLp() call.
     {
       struct NodeResolveScope {

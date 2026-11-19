@@ -14,7 +14,7 @@
 #include <cstring>  // For strlen
 #include <vector>
 
-#include "bilevel/core/feature_controls.h"
+#include "beers/core/feature_controls.h"
 #include "io/HighsIO.h"
 #include "lp_data/HConst.h"
 #include "lp_data/HighsStatus.h"
@@ -323,8 +323,8 @@ const string kHipoNormalEqString = "normaleq";
 // Strings for MIP LP/IPM options
 const string kMipLpSolverString = "mip_lp_solver";
 const string kMipIpmSolverString = "mip_ipm_solver";
-// String for the LP backend option (fork: highs/lp_iface)
-// String for the LP node-engine option (fork: highs/lp_iface)
+// String for the LP backend option (fork: beers/lp_iface)
+// String for the LP node-engine option (fork: beers/lp_iface)
 const string kLpNodeEngineString = "lp_node_engine";
 // Strings for HiPO parallel method
 const string kHipoParallelString = "hipo_parallel_type";
@@ -338,7 +338,7 @@ const string kHipoMetisString = "metis";
 const string kHipoAmdString = "amd";
 const string kHipoRcmString = "rcm";
 
-struct HighsOptionsStruct : public highs::bilevel::core::FeatureControlFields {
+struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   // Run-time options read from the command line
   std::string presolve;
   std::string solver;
@@ -1399,10 +1399,10 @@ class HighsOptions : public HighsOptionsStruct {
         advanced, &mip_ipm_solver, kHighsChooseString);
     records.push_back(record_string);
 
-    // Fork (highs/lp_iface): the node engine over the LP backend.
+    // Fork (beers/lp_iface): the node engine over the LP backend.
     // "pinlp" wraps the backend's LPs that carry routed hints (node, probe,
     // cleanup and face LPs) in the pinlp composite; "none" leaves them to
-    // the backend; "choose" is pinlp (HBS_PIN_NODE_LP=0, an alias of none,
+    // the backend; "choose" is pinlp (BEERS_PIN_NODE_LP=0, an alias of none,
     // makes it none).
     record_string = new OptionRecordString(
         kLpNodeEngineString,
@@ -1543,7 +1543,7 @@ class HighsOptions : public HighsOptionsStruct {
         &blend_multi_objectives, true);
     records.push_back(record_bool);
 
-    highs::bilevel::core::register_feature_control_records(records, *this);
+    beers::core::register_feature_control_records(records, *this);
 
     // Fix the number of user settable options
     num_user_settable_options_ = static_cast<HighsInt>(records.size());

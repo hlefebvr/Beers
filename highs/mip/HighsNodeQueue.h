@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "lp_data/HConst.h"
-#include "lp_iface/LpSolverTypes.h"
+#include "beers/lp_iface/LpSolverTypes.h"
 #include "mip/HighsDomainChange.h"
 #include "util/HighsCDouble.h"
 #include "util/HighsRbTree.h"
@@ -113,7 +113,7 @@ class HighsNodeQueue {
   // frozenBranchings: the branchings of the local stack the search cannot
   // backtrack (those of the node it installed): the stack up to the next
   // branching gets a segment of its own.  Takes the domain's stack floor.
-  // HBS_NODE_STACK_CHECK=1 compares the stored chain with the stack's
+  // BEERS_NODE_STACK_CHECK=1 compares the stored chain with the stack's
   // reduction (getReducedDomainChangeStack), every pop with the stack the
   // node was queued with, and the per-column index with the open nodes'
   // stacks (validateIndex), and aborts on a mismatch.
@@ -176,7 +176,7 @@ class HighsNodeQueue {
     int64_t prevLeaf = -1;
     int64_t nextLeaf = -1;
   };
-  // HBS_NODE_STACK_CHECK (see emplaceLocalNode)
+  // BEERS_NODE_STACK_CHECK (see emplaceLocalNode)
   bool selfCheck_ = selfCheckFromEnv();
   int64_t numSelfChecked_ = 0;
   static bool selfCheckFromEnv();
@@ -229,7 +229,7 @@ class HighsNodeQueue {
   void dropEntry(const SegEntry& e);
   void checkPopped(int64_t node);
   void validateIndex();
-  // HBS_NODE_STACK_CHECK: the stack each node from the search was queued
+  // BEERS_NODE_STACK_CHECK: the stack each node from the search was queued
   // with
   std::unordered_map<int64_t, std::pair<std::vector<HighsDomainChange>,
                                         std::vector<HighsInt>>>
@@ -412,7 +412,7 @@ class HighsNodeQueue {
   double peakFootprintBytes() const { return peakBytes; }
   // Heap bytes the queue's node storage holds now (vector capacities of the
   // node slots, segments and records; an O(queue) walk), for the
-  // HBS_NODE_STACK_STATS report.
+  // BEERS_NODE_STACK_STATS report.
   double heapBytes() const;
   ~HighsNodeQueue();
   HighsNodeQueue() = default;

@@ -7,7 +7,7 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "presolve/HPresolve.h"
 
-#include "bilevel/data/env_flag.hpp"
+#include "beers/data/env_flag.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -30,7 +30,7 @@
 #include "mip/HighsImplications.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsObjectiveFunction.h"
-#include "mip/HighsSdRootAggregate.h"
+#include "beers/mip/HighsSdRootAggregate.h"
 #include "mip/MipTimer.h"
 #include "presolve/HighsPostsolveStack.h"
 #include "test_kkt/DevKkt.h"
@@ -81,13 +81,13 @@ void HPresolve::debugPrintRow(HighsPostsolveStack& postsolve_stack,
 }
 #endif
 
-// Env-gated (HBS_PRESOLVE_TIMING) wall-clock breakdown of the
+// Env-gated (BEERS_PRESOLVE_TIMING) wall-clock breakdown of the
 // complementarity presolve components, accumulated across presolve rounds
 // and reported to stderr at the end of each HPresolve::presolve call.
 namespace {
 // Cost-vs-yield accounting for one presolve family: wall time plus the model
 // reductions (rows/cols/nonzeros) that happened while the scope was open.
-// Reported under HBS_PRESOLVE_TIMING alongside the phase wall clocks.
+// Reported under BEERS_PRESOLVE_TIMING alongside the phase wall clocks.
 enum PhaseId {
   kPhInitRow = 0,
   kPhInitCol,
@@ -120,7 +120,7 @@ struct PhaseAcc {
 };
 
 struct ComplPresolveTiming {
-  bool enabled = std::getenv("HBS_PRESOLVE_TIMING") != nullptr;
+  bool enabled = std::getenv("BEERS_PRESOLVE_TIMING") != nullptr;
   PhaseAcc phase[kPhCount];
   // Primitive work counters: how many times the matrix data structure is
   // touched, so a phase's seconds can be divided by the work it did.
@@ -250,15 +250,15 @@ struct ComplPresolveTiming {
 ComplPresolveTiming complTiming;
 
 // Certificate strength of complementarityBoundTighten (component C2 of the
-// lower-level presolve spec, highs/bilevel/docs/ll_presolve_spec.md): number
+// lower-level presolve spec, beers/docs/ll_presolve_spec.md): number
 // of scratch interval-tightening (FBBT) rounds run over local copies of the
 // hard bounds before the pair rules of each tighten call.  0 restores the
 // pre-C2 one-level residual certificates exactly (and skips the scratch pass
 // entirely).  Read-once env override.
 HighsInt complFbbtRounds() {
   static HighsInt v = [] {
-    return (HighsInt)highs::bilevel::util::hbs_env_integer(
-        "HIGHS_COMPL_FBBT_ROUNDS", 2);
+    return (HighsInt)beers::util::beers_env_integer(
+        "BEERS_COMPL_FBBT_ROUNDS", 2);
   }();
   return v;
 }
@@ -287,12 +287,12 @@ constexpr double kComplMemberUbProgressTol = 1e-6;
 // stack) for the complementarity tighten rules; acceptance tooling for the
 // scratch-FBBT certificates.
 bool complFbbtLog() {
-  static bool v = std::getenv("HIGHS_COMPL_FBBT_LOG") != nullptr;
+  static bool v = std::getenv("BEERS_COMPL_FBBT_LOG") != nullptr;
   return v;
 }
 
 // Time a presolve component into an accumulator (no-op unless
-// HBS_PRESOLVE_TIMING is set).  Usable around HPRESOLVE_CHECKED_CALL.
+// BEERS_PRESOLVE_TIMING is set).  Usable around HPRESOLVE_CHECKED_CALL.
 struct ComplTimeScope {
   double& acc;
   double start;
@@ -343,22 +343,22 @@ template <typename Snap>
 PhaseScopeT<Snap> makePhaseScope(PhaseAcc& acc, Snap snap) {
   return PhaseScopeT<Snap>(acc, snap);
 }
-#define HBS_PHASE_SNAP                                          \
+#define BEERS_PHASE_SNAP                                          \
   [&](int64_t& r, int64_t& c, int64_t& n) {                     \
     r = numDeletedRows;                                         \
     c = numDeletedCols;                                         \
     n = static_cast<int64_t>(Avalue.size() - freeslots.size()); \
   }
-#define HBS_PHASE_SCOPE(id) \
-  auto hbsPhaseScope = makePhaseScope(complTiming.phase[id], HBS_PHASE_SNAP)
+#define BEERS_PHASE_SCOPE(id) \
+  auto beersPhaseScope = makePhaseScope(complTiming.phase[id], BEERS_PHASE_SNAP)
 
-// Per-call anatomy of detectParallelRowsAndCols (env HBS_PRC_STATS): where the
+// Per-call anatomy of detectParallelRowsAndCols (env BEERS_PRC_STATS): where the
 // time goes (column side vs row side vs the two hash-build passes), how large
 // the hash buckets get, how many candidate pairs are actually compared, and how
 // many of those comparisons are refused up front by a guard rather than by a
 // genuine parallelism failure.
 struct ParallelRCStats {
-  bool enabled = std::getenv("HBS_PRC_STATS") != nullptr;
+  bool enabled = std::getenv("BEERS_PRC_STATS") != nullptr;
   int calls = 0;
   // per-call fields, reset in start()
   double t0 = 0.0, tHash = 0.0, tCol = 0.0, tRow = 0.0;
@@ -477,7 +477,7 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
   // wall clock.
   numDeletedRows = 0;
   numDeletedCols = 0;
-  HBS_PHASE_SCOPE(kPhSetInput);
+  BEERS_PHASE_SCOPE(kPhSetInput);
 
   if (!okResize(colLowerSource, model->num_col_, HighsInt{-1})) return false;
   if (!okResize(colUpperSource, model->num_col_, HighsInt{-1})) return false;
@@ -6748,7 +6748,7 @@ HPresolve::Result HPresolve::initialRowAndColPresolve(
   // be added to the changed row vector when it is changed after it was
   // processed
   {
-    HBS_PHASE_SCOPE(kPhInitRow);
+    BEERS_PHASE_SCOPE(kPhInitRow);
     for (HighsInt row = 0; row != model->num_row_; ++row) {
       if (rowDeleted[row]) continue;
       HPRESOLVE_CHECKED_CALL(rowPresolve(postsolve_stack, row));
@@ -6757,7 +6757,7 @@ HPresolve::Result HPresolve::initialRowAndColPresolve(
   }
 
   // same for the columns
-  HBS_PHASE_SCOPE(kPhInitCol);
+  BEERS_PHASE_SCOPE(kPhInitCol);
   for (HighsInt col = 0; col != model->num_col_; ++col) {
     if (colDeleted[col]) continue;
     // round and update bounds
@@ -6774,7 +6774,7 @@ HPresolve::Result HPresolve::initialRowAndColPresolve(
 HPresolve::Result HPresolve::fastPresolveLoop(
     HighsPostsolveStack& postsolve_stack) {
   ComplTimeScope complTimeScope(complTiming.fastLoop);
-  HBS_PHASE_SCOPE(kPhFastLoop);
+  BEERS_PHASE_SCOPE(kPhFastLoop);
   ++complTiming.fastLoopCalls;
   do {
     ++complTiming.fastLoopIters;
@@ -7134,9 +7134,9 @@ void HPresolve::complFreshImpliedBounds(
 // infeasibility prescan.  Off restores the pre-prescan behaviour exactly
 // (the pass is read-only, so off == on on every feasible model).
 
-// HBS_DEBUG_PRESCAN: print the certificate whenever the prescan fires.
+// BEERS_DEBUG_PRESCAN: print the certificate whenever the prescan fires.
 static bool complPrescanLog() {
-  static const bool v = getenv("HBS_DEBUG_PRESCAN") != nullptr;
+  static const bool v = getenv("BEERS_DEBUG_PRESCAN") != nullptr;
   return v;
 }
 
@@ -7190,7 +7190,7 @@ static bool complPrescanLog() {
 // annotated free dual only (the stationarity rows they sit in), so the cost
 // is that block's nonzeros, not the whole model's (27.5M nonzeros on
 // square47_50_50 -- over the full pass's budget -- vs 175k).  K is the same
-// HIGHS_COMPL_FBBT_ROUNDS (default 2; 0 disables this pass too), and the
+// BEERS_COMPL_FBBT_ROUNDS (default 2; 0 disables this pass too), and the
 // same work budget applies to the SCOPED nonzeros.
 //
 // COMMIT: finite scratch upper bounds, hard, tighten-only, C3's outward
@@ -7373,7 +7373,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   // of the remaining pairs -- hence the fixpoint loop.
   //
   // Scratch-fixpoint upgrade (spec component C2): before the pair-rule
-  // fixpoint each call runs K rounds (HIGHS_COMPL_FBBT_ROUNDS, default 2,
+  // fixpoint each call runs K rounds (BEERS_COMPL_FBBT_ROUNDS, default 2,
   // 0 = old behaviour) of plain row-based interval tightening over SCRATCH
   // copies of the hard bounds, to see through *member* columns (whose implied
   // bounds are never recorded).  Scratch bounds are valid inequalities for
@@ -7503,7 +7503,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
                                                      : kHighsInf;
   };
 
-  // Per-fixing evidence log (HIGHS_COMPL_FBBT_LOG), original model indices.
+  // Per-fixing evidence log (BEERS_COMPL_FBBT_LOG), original model indices.
   auto logFix = [&](const char* rule, HighsInt col, HighsInt row = -1) {
     if (!complFbbtLog()) return;
     fprintf(stderr, "[compl-tighten] rule=%s origCol=%d origRow=%d\n", rule,
@@ -7535,7 +7535,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
                             ubHard);
   };
 
-  HBS_PHASE_SCOPE(kPhComplTighten);
+  BEERS_PHASE_SCOPE(kPhComplTighten);
   const double timeStart = complTiming.enabled ? complTiming.now() : 0.0;
   ++complTiming.tightenCalls;
 
@@ -9176,7 +9176,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
   auto presolveReturn = [&]() {
     if (mipsolver != nullptr) {
       ComplTimeScope s(complTiming.scaleMipT);
-      HBS_PHASE_SCOPE(kPhScaleMip);
+      BEERS_PHASE_SCOPE(kPhScaleMip);
       HPRESOLVE_CHECKED_CALL(scaleMIP(postsolve_stack));
     }
 
@@ -9221,7 +9221,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
     // and "202 rows, 401 cols, 698 nonzeros 0s" is an unlabelled repetition
     // of that row.  Both come back under -V.  A vanilla MIP is untouched.
     if (!silent && (!model->bilevel_.from_bilevel_driver() ||
-                    highs::bilevel::util::hbs_verbose()))
+                    beers::util::beers_verbose()))
       highsLogUser(options->log_options, HighsLogType::kInfo,
                    model->bilevel_.from_bilevel_driver()
                        ? "Presolving KKT model\n"
@@ -9237,7 +9237,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
 
     auto report = [&]() {
       if (!silent && (!model->bilevel_.from_bilevel_driver() ||
-                      highs::bilevel::util::hbs_verbose())) {
+                      beers::util::beers_verbose())) {
         HighsInt numCol = model->num_col_ - numDeletedCols;
         HighsInt numRow = model->num_row_ - numDeletedRows;
         HighsInt numNonz =
@@ -9346,7 +9346,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
       }
 
       if (analysis_.allow_rule_[kPresolveRuleAggregator]) {
-        HBS_PHASE_SCOPE(kPhAggregator);
+        BEERS_PHASE_SCOPE(kPhAggregator);
         HPRESOLVE_CHECKED_CALL(aggregator(postsolve_stack));
       }
 
@@ -9355,7 +9355,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
       if (trySparsify && analysis_.allow_rule_[kPresolveRuleSparsify]) {
         HighsInt numNz = numNonzeros();
         {
-          HBS_PHASE_SCOPE(kPhSparsify);
+          BEERS_PHASE_SCOPE(kPhSparsify);
           HPRESOLVE_CHECKED_CALL(sparsify(postsolve_stack));
         }
         double nzReduction =
@@ -9380,7 +9380,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
         if (shrinkProblemEnabled && (numDeletedCols >= model->num_col_ / 2 ||
                                      numDeletedRows >= model->num_row_ / 2)) {
           ComplTimeScope s(complTiming.shrinkT);
-          HBS_PHASE_SCOPE(kPhShrink);
+          BEERS_PHASE_SCOPE(kPhShrink);
           HPRESOLVE_CHECKED_CALL(shrinkProblem(postsolve_stack));
 
           toCSC(model->a_matrix_.value_, model->a_matrix_.index_,
@@ -9390,7 +9390,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
         }
         storeCurrentProblemSize();
         {
-          HBS_PHASE_SCOPE(kPhParallelRC);
+          BEERS_PHASE_SCOPE(kPhParallelRC);
           HPRESOLVE_CHECKED_CALL(detectParallelRowsAndCols(postsolve_stack));
         }
         ++numParallelRowColCalls;
@@ -9466,10 +9466,10 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
         storeCurrentProblemSize();
         HighsInt numComplCommits = 0;
         {
-          HBS_PHASE_SCOPE(kPhComplProbe);
+          BEERS_PHASE_SCOPE(kPhComplProbe);
           HPRESOLVE_CHECKED_CALL(complementarityProbing(numComplCommits));
         }
-        if (std::getenv("HBS_PROBING_TRACE"))
+        if (std::getenv("BEERS_PROBING_TRACE"))
           fprintf(stderr, "[compl-probing] commits: %d\n",
                   (int)numComplCommits);
         if (numComplCommits > 0) {
@@ -9485,7 +9485,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
         if (shrinkProblemEnabled && (numDeletedCols >= model->num_col_ / 2 ||
                                      numDeletedRows >= model->num_row_ / 2)) {
           ComplTimeScope s(complTiming.shrinkT);
-          HBS_PHASE_SCOPE(kPhShrink);
+          BEERS_PHASE_SCOPE(kPhShrink);
           HPRESOLVE_CHECKED_CALL(shrinkProblem(postsolve_stack));
 
           toCSC(model->a_matrix_.value_, model->a_matrix_.index_,
@@ -9497,7 +9497,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
         if (analysis_.allow_rule_[kPresolveRuleDependentEquations]) {
           {
             ComplTimeScope s(complTiming.depEqT);
-            HBS_PHASE_SCOPE(kPhDepEq);
+            BEERS_PHASE_SCOPE(kPhDepEq);
             HPRESOLVE_CHECKED_CALL(removeDependentEquations(postsolve_stack));
           }
           dependentEquationsCalled = true;

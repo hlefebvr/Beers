@@ -7,7 +7,7 @@ by bilevel-specific presolve, cutting planes, and primal heuristics.
 
 The upstream solver is still here and still works: `highs`, `libhighs`, `highspy` and the
 C / C# / Fortran interfaces build and behave as they do upstream. The bilevel solver is an
-*additional* executable, `highs-bilevel`. Upstream's own README — installation, interfaces,
+*additional* executable, `beers`. Upstream's own README — installation, interfaces,
 LP/QP/MIP usage — is kept at [`README_HiGHS.md`](README_HiGHS.md), its text unchanged but for
 the badge block, which reported on upstream's CI rather than this repository's.
 
@@ -37,25 +37,25 @@ points which are bilevel feasible by construction.
 ## Quick start
 
 ```shell
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release   # builds `highs` and `highs-bilevel`
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release   # builds `highs` and `beers`
 cmake --build build -j
 
-./build/bin/highs-bilevel -i path/to/instance -t 300
+./build/bin/beers -i path/to/instance -t 300
 ```
 
 An instance is an `.mps.gz` model plus an `.aux` file (the MibS/BOBILib convention, which names
 the follower's rows, columns and objective); pass the path **without** the extension. Sample
-instances are vendored in [`check/bilevel/instances`](check/bilevel/instances).
+instances are vendored in [`beers/check/instances`](beers/check/instances).
 
-`highs-bilevel --help` lists the flags — instance, time limit, thread count, relaxation,
+`beers --help` lists the flags — instance, time limit, thread count, relaxation,
 branching rule, cut mode, PADM mode, presolve mode. Exit status is meaningful: `0` optimal,
 `1` usage/instance/exception error, `2` infeasible, `3` time limit, `4` numerical trouble,
 `7` memory limit (`5` and `6` are reserved and not produced).
 
 Every feature switch is a solver option named `bilevel_<feature>`, set with `-o name=value`,
 an `--options-file` or a `--preset`; they are documented with their defaults and measured
-evidence in [`highs/bilevel/docs/solver_options.md`](highs/bilevel/docs/solver_options.md).
-The environment variables that remain — `HBS_*` in the bilevel tree, `HIGHS_COMPL_*` in the
+evidence in [`beers/docs/solver_options.md`](beers/docs/solver_options.md).
+The environment variables that remain — `BEERS_*` in the bilevel tree, `BEERS_COMPL_*` in the
 MIP layer, about eighty — are diagnostics, test hooks and the determinism controls. A retired
 variable stops the run with an error that names its replacement option or says it was removed;
 any other misspelled name is silently ignored, so check spelling against that document when a
@@ -67,13 +67,13 @@ variable appears to do nothing.
 ## Tests
 
 ```shell
-ctest --test-dir build -R hbs
+ctest --test-dir build -R beers
 ```
 
-Every bilevel case is named `hbs_*`. The suite is eight unit-test binaries (presolve sign
+Every bilevel case is named `beers_*`. The suite is eight unit-test binaries (presolve sign
 conventions and rules, strong-duality certificates and their refusals, cut validity, root
 aggregate delivery, complementarity branching policies, user-defined heuristics) plus end-to-end solves checked against
-[`check/bilevel/reference_optima.txt`](check/bilevel/reference_optima.txt): 21 instances — 10
+[`beers/check/reference_optima.txt`](beers/check/reference_optima.txt): 21 instances — 10
 from four benchmark families (interdiction, network interdiction, pure-integer, mixed-integer)
 and 11 hand-built synthetic ones whose optima are *derived* in the test's own comments. Plus
 malformed `.aux` files that must be *refused* rather than silently reinterpreted. Most cases
@@ -84,26 +84,26 @@ no optimum rather than merely not to crash.
 
 |  |  |
 |---|---|
-| **How the solver works** | [`highs/bilevel/docs/architecture_flow.html`](highs/bilevel/docs/architecture_flow.html) — the flow through the solver, every step tagged custom / vanilla HiGHS / extended. Start here |
-| **Module map and documentation index** | [`highs/bilevel/README.md`](highs/bilevel/README.md) — one line per module, plus the index of the ~35 design and specification documents |
+| **How the solver works** | [`beers/docs/architecture_flow.html`](beers/docs/architecture_flow.html) — the flow through the solver, every step tagged custom / vanilla HiGHS / extended. Start here |
+| **Module map and documentation index** | [`beers/README.md`](beers/README.md) — one line per module, plus the index of the ~35 design and specification documents |
 | **What the fork changes** | [`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md) — the fork's relationship to upstream, what is bilevel-gated and what is not |
-| **Changes below the MIP layer** | [`highs/bilevel/docs/lp_groundwork.md`](highs/bilevel/docs/lp_groundwork.md) — LP/simplex work that affects *every* model, bilevel or not |
+| **Changes below the MIP layer** | [`beers/docs/lp_groundwork.md`](beers/docs/lp_groundwork.md) — LP/simplex work that affects *every* model, bilevel or not |
 | **Upstream HiGHS itself** | [`README_HiGHS.md`](README_HiGHS.md) — LP/QP/MIP usage, interfaces, installation |
 
 ## Repository layout
 
-Roughly half the bilevel work lives *outside* `highs/bilevel/`, because complementarity has to
+Roughly half the bilevel work lives *outside* `beers/`, because complementarity has to
 be understood by the MIP layer itself.
 
 | Path | Contents |
 |---|---|
-| `highs/bilevel/` | The bilevel solver: instance loading, KKT reformulation, bilevel presolve, λ bounds, strong-duality machinery, heuristics, PADM. Its bodies compile into `libhighs` |
-| `highs/bilevel/docs/` | Specifications, subsystem designs, and the research record — including measured *negative* results |
-| `app/RunHighsBilevel.cpp` | The `highs-bilevel` driver |
+| `beers/` | The bilevel solver: instance loading, KKT reformulation, bilevel presolve, λ bounds, strong-duality machinery, heuristics, PADM. Its bodies compile into `libhighs` |
+| `beers/docs/` | Specifications, subsystem designs, and the research record — including measured *negative* results |
+| `beers/app/RunBeers.cpp` | The `beers` driver |
 | `highs/mip/` | Complementarity propagation and branching, the cut separators, λ-cleanup, pair remapping |
 | `highs/presolve/HPresolve.cpp` | The complementarity-aware presolve routines |
 | `highs/lp_data/HighsLp.h` | `HighsBilevelAnnotations` — how bilevel structure reaches the solver |
-| `check/bilevel/` | The bilevel test suite and its vendored instances |
+| `beers/check/` | The bilevel test suite and its vendored instances |
 | everything else | Upstream HiGHS |
 
 ## Conventions that will bite you
@@ -121,7 +121,7 @@ Four, worth knowing before reading any of the code:
   are admissible; leader *rows* are not.
 
 The full list, with the tests that pin each one, is in
-[`highs/bilevel/README.md`](highs/bilevel/README.md).
+[`beers/README.md`](beers/README.md).
 
 ## Licence and attribution
 

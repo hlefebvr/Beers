@@ -20,9 +20,9 @@
 #include "../extern/pdqsort/pdqsort.h"
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsCutPool.h"
-#include "mip/HighsCutSafety.h"
+#include "beers/mip/HighsCutSafety.h"
 #include "mip/HighsMipSolverData.h"
-#include "bilevel/data/env_flag.hpp"
+#include "beers/data/env_flag.hpp"
 
 #if defined(__GNUC__) || defined(__clang__)
 #define HIGHS_DOMAIN_FORCE_INLINE inline __attribute__((always_inline))
@@ -1494,7 +1494,7 @@ double HighsDomain::adjustedLb(HighsInt col, HighsCDouble boundVal,
 // double / HighsCDouble paths (each at most a few 2^-52 relative) -- so it
 // skips only entries the full computation would reject: the deductions, their
 // order and every work counter are those of the full loop.
-// HBS_PROP_ROW_SKIP_SHADOW evaluates the test without skipping and counts
+// BEERS_PROP_ROW_SKIP_SHADOW evaluates the test without skipping and counts
 // the entries it would have skipped that the full computation accepts.
 namespace {
 struct PropRowSkipShadow {
@@ -1509,11 +1509,11 @@ struct PropRowSkipShadow {
 };
 // kOff marks a side that has no pre-test (more than one infinite
 // contribution, or the other kind of side); the process-wide mode is kOn,
-// or kShadow under HBS_PROP_ROW_SKIP_SHADOW.
+// or kShadow under BEERS_PROP_ROW_SKIP_SHADOW.
 enum class PropRowSkip { kOff, kOn, kShadow };
 PropRowSkip propRowSkipMode() {
   static const PropRowSkip mode =
-      highs::bilevel::util::hbs_env_on("HBS_PROP_ROW_SKIP_SHADOW", false)
+      beers::util::beers_env_on("BEERS_PROP_ROW_SKIP_SHADOW", false)
           ? PropRowSkip::kShadow
           : PropRowSkip::kOn;
   return mode;
@@ -1568,7 +1568,7 @@ inline bool propRowEntryCannotTighten(double val, double lb, double ub,
 // candidate and of the comparisons in adjustedUb / adjustedLb, so the test
 // skips only candidates the full computation rejects.  The sole deduction a
 // one-infinity side can make is therefore emitted exactly when it was
-// before.  Shadowed by HBS_PROP_ROW_SKIP_SHADOW like the range pre-test.
+// before.  Shadowed by BEERS_PROP_ROW_SKIP_SHADOW like the range pre-test.
 namespace {
 struct PropRowInfSkipShadow {
   std::atomic<int64_t> tests{0}, skips{0}, mismatches{0};
@@ -1615,12 +1615,12 @@ inline bool propRowInfEntryCannotTighten(bool upper, double side, double act,
 // computes the threshold in the same entry order with the same expression,
 // so the stored value is bitwise the recomputed one.  Rows with more than
 // one infinite contribution on both sides, which neither scan visits, keep
-// the separate pass.  HBS_PROP_FUSED_CAPACITY_SHADOW recomputes the threshold
+// the separate pass.  BEERS_PROP_FUSED_CAPACITY_SHADOW recomputes the threshold
 // after every fused scan, keeps the recomputed value and counts bitwise
 // differences.
 bool propFusedCapacityShadowOn() {
   static const bool on =
-      highs::bilevel::util::hbs_env_on("HBS_PROP_FUSED_CAPACITY_SHADOW", false);
+      beers::util::beers_env_on("BEERS_PROP_FUSED_CAPACITY_SHADOW", false);
   return on;
 }
 struct PropFusedCapacityShadow {
@@ -1849,7 +1849,7 @@ HighsInt HighsDomain::propagateRowLower(const HighsInt* Rindex,
 // lower side's deductions are written behind the upper side's in entry
 // order.  The output array, its counts and the threshold are therefore those
 // of the two separate calls.  The separate calls remain for the shadow
-// instruments (HBS_PROP_ROW_SKIP_SHADOW, HBS_PROP_FUSED_CAPACITY_SHADOW),
+// instruments (BEERS_PROP_ROW_SKIP_SHADOW, BEERS_PROP_FUSED_CAPACITY_SHADOW),
 // which therefore also check this identity.
 
 void HighsDomain::propagateRowBoth(
@@ -1958,7 +1958,7 @@ void HighsDomain::propagateRowBoth(
   if (capacity) *capacity = cap;
 }
 
-// HBS_PROP_ROW_ANCHOR_SHADOW: every anchored lookup is compared with a full
+// BEERS_PROP_ROW_ANCHOR_SHADOW: every anchored lookup is compared with a full
 // scan of its row (capacity threshold and the single infinite entry of each
 // scanned side); counts printed at exit.  The lookup equals the full scan
 // only while every bound write since the anchor went through the
@@ -1970,7 +1970,7 @@ struct PropRowAnchorShadow {
   bool on = false;
   std::atomic<int64_t> lookups{0}, mismatches{0};
   PropRowAnchorShadow()
-      : on(highs::bilevel::util::hbs_env_on("HBS_PROP_ROW_ANCHOR_SHADOW",
+      : on(beers::util::beers_env_on("BEERS_PROP_ROW_ANCHOR_SHADOW",
                                             false)) {}
   ~PropRowAnchorShadow() {
     if (!on) return;
@@ -2065,7 +2065,7 @@ bool HighsDomain::anchoredRowScan(HighsInt row, bool propRowBoth,
     anchoredRowRebuild(row, a);
     return false;
   }
-  // HBS_PROP_ROW_ANCHOR_SHADOW (and every assert-enabled build): check
+  // BEERS_PROP_ROW_ANCHOR_SHADOW (and every assert-enabled build): check
   // the lookup against a full scan of the row.
   if (propRowAnchorShadow().on || kAnchorAssert)
     anchoredRowShadowCheck(row, upscan, loscan, cap, ucol, lcol);
@@ -3689,7 +3689,7 @@ bool HighsDomain::propagate() {
     // changes re-seed the queues, so the loop continues to a joint fixpoint.
     // Terminates: every deduction sets an upper bound to zero or pins a row,
     // each of which can happen at most once per pair.
-    static const bool node_profile = std::getenv("HBS_NODE_PROFILE") != nullptr;
+    static const bool node_profile = std::getenv("BEERS_NODE_PROFILE") != nullptr;
     if (!infeasible_ && !havePropagationRows()) {
       if (node_profile) {
         const size_t _c0 = domchgstack_.size();
@@ -3880,7 +3880,7 @@ bool HighsDomain::propagateComplementarity() {
   if (prop_mask == 0) return false;
 
   static const bool prop_verbose =
-      std::getenv("HIGHS_COMPL_PROP_VERBOSE") != nullptr;
+      std::getenv("BEERS_COMPL_PROP_VERBOSE") != nullptr;
   // Atomics: this runs concurrently on the private domain copies of the
   // parallel root probe's workers and the tree workers (TSAN-confirmed race
   // as plain statics).
@@ -4032,11 +4032,11 @@ bool HighsDomain::propagateComplementarity() {
   // appears in plus the pairs where the column is lam, doChangeRowBound marks
   // the row's pairs, so a clean pair's trigger cannot have become true.
   // Visitation order matches the historic ascending loop (same cursor /
-  // heap scheme as above).  HBS_COMPL_ROWDIRTY_CHECK=1 re-runs the full scan
+  // heap scheme as above).  BEERS_COMPL_ROWDIRTY_CHECK=1 re-runs the full scan
   // after the filtered pass and reports any firing the filter missed.
   if ((prop_mask & 6) && !row_pairs.empty()) {
     static const bool rowdirty_check =
-        std::getenv("HBS_COMPL_ROWDIRTY_CHECK") != nullptr;
+        std::getenv("BEERS_COMPL_ROWDIRTY_CHECK") != nullptr;
     complEnsureAdjacency();
     size_t row_fires = 0;
     auto processRowPair = [&](HighsInt k) {

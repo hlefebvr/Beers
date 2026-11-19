@@ -64,12 +64,16 @@ cc_library(
         "highs/ipm/hipo/factorhighs/*.cpp",
         "highs/ipm/hipo/auxiliary/*.cpp",
         "highs/lp_data/*.cpp",
-        "highs/lp_iface/*.cpp",
-        "highs/lp_iface/pin/*.cpp",
+        "beers/lp_iface/*.cpp",
+        "beers/lp/*.cpp",
         "highs/mip/*.cpp",
         # bilevel/ layer bodies (headers stay header-only; matched by the
-        # **/*.h and highs/bilevel/**/*.hpp hdrs globs below).
-        "highs/bilevel/**/*.cpp",
+        # **/*.h and beers/**/*.hpp hdrs globs below).
+        "beers/core/*.cpp",
+        "beers/data/*.cpp",
+        "beers/padm/*.cpp",
+        "beers/mip/*.cpp",
+        "beers/util/*.cpp",
         "highs/model/*.cpp",
         "highs/parallel/*.cpp",
         "highs/pdlp/*.cpp",
@@ -88,9 +92,9 @@ cc_library(
         "highs/pdlp/hipdlp/*.hpp",
         "highs/io/filereaderlp/*.hpp",
         "highs/qpsolver/*.hpp",
-        # HighsMipSolverData.cpp includes bilevel/core/det_effort.hpp (the
+        # HighsMipSolverData.cpp includes beers/core/det_effort.hpp (the
         # probe futility gate's deterministic-effort metering).
-        "highs/bilevel/**/*.hpp",
+        "beers/**/*.hpp",
         "extern/zstr/*.hpp",
     ]),
     copts = select({
@@ -106,6 +110,7 @@ cc_library(
         "//conditions:default": ["CUPDLP_CPU"],
     }),
     includes = [
+        ".",
         "extern",
         "extern/catch",
         # "extern/filereaderlp",
@@ -175,8 +180,8 @@ cc_binary(
 # not part of the :highs hdrs glob, so they are globbed into srcs here; the
 # "highs" include dir exported by :highs resolves the bilevel/ prefix.
 cc_binary(
-    name = "highs-bilevel",
-    srcs = ["app/RunHighsBilevel.cpp"] + glob(["highs/bilevel/**/*.hpp"]),
+    name = "beers",
+    srcs = ["beers/app/RunBeers.cpp"] + glob(["beers/**/*.hpp"]),
     visibility = ["//visibility:public"],
     deps = [
         "//:highs",

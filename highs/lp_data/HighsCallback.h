@@ -29,7 +29,7 @@ enum ExternalMipSolutionQueryOrigin {
   kExternalMipSolutionQueryOriginEvaluateRootNode3,
   kExternalMipSolutionQueryOriginEvaluateRootNode4,
   // fork addition: fired from inside the dive loop every K-th evaluated
-  // open node (HIGHS_USERSOL_NODE_FREQ), publishing the node LP point
+  // open node (BEERS_USERSOL_NODE_FREQ), publishing the node LP point
   kExternalMipSolutionQueryOriginDive,
   // fork additions: the solver-driven heuristic call points (see
   // mip/HighsMipHeuristicHook.h).  RootFirstLp publishes the PLAIN root

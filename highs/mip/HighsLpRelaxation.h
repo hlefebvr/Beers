@@ -18,7 +18,7 @@
 #include <vector>
 
 #include "Highs.h"
-#include "lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpSolverInterface.h"
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsMipSolver.h"
 
@@ -175,10 +175,10 @@ class HighsLpRelaxation {
   std::vector<double> probe_base_col_, probe_base_row_;
   std::vector<uint8_t> probe_base_basic_;
   bool probe_last_chained_ = false;
-  // HBS_PIN_PROBE_GUARD: wall-rate guard of the probe route on this LP
+  // BEERS_PIN_PROBE_GUARD: wall-rate guard of the probe route on this LP
   // object, on capped solves (exactly the cap's iterations on either
   // solver).  The engine answers the probe solves; once its capped solves
-  // reach the sample size (HBS_PIN_PROBE_GUARD_ITERS iterations) the
+  // reach the sample size (BEERS_PIN_PROBE_GUARD_ITERS iterations) the
   // following probe solves run natively (native sample: chained warm as the
   // native probe, no rebase, native's first solve not counted) until its
   // capped solves reach the same size; the engine stays only if its wall per
@@ -373,7 +373,7 @@ class HighsLpRelaxation {
 
   void loadModel();
 
-  // Bilevel diagnostic (HBS_COUPLING_STATS): after each solved node LP, count
+  // Bilevel diagnostic (BEERS_COUPLING_STATS): after each solved node LP, count
   // the cut rows whose support spans BOTH a dual-block column (lambda) and a
   // non-lambda column -- i.e. rows that break the primal/dual block-diagonal
   // structure of the KKT relaxation.  Aggregated into a per-process histogram
@@ -446,13 +446,13 @@ class HighsLpRelaxation {
   // fixed at their node values.  Never touches the node LP or its basis.
   // Returns false (out untouched) unless the face LP solves Optimal and its
   // point keeps the node objective within tolerance (1e-6 relative).
-  // HBS_FACE_CANON_ITERS (default 20000) caps its simplex iterations.
+  // BEERS_FACE_CANON_ITERS (default 20000) caps its simplex iterations.
   struct FaceCanonStats {
     long long calls = 0, ok = 0, iters = 0, fail_status = 0, fail_obj = 0;
     long long rebuilds = 0, dd_nonbasic = 0;
     double seconds = 0.0, setup_seconds = 0.0;
     double ticks = 0.0;
-    // Lane anatomy (filled only with HBS_FACE_CANON_STATS): iterations
+    // Lane anatomy (filled only with BEERS_FACE_CANON_STATS): iterations
     // per solve in buckets 0, 1, 2, 3-5, 6-10, 11-20, 21-50, > 50; edits
     // sent; node-bound changes since the previous call (the path delta) and
     // fix-status flips; returned point equal to the node point; seconds
@@ -503,8 +503,8 @@ class HighsLpRelaxation {
 
  private:
   // The face lane's environment knobs, read once per process:
-  // HBS_FACE_CANON_STATS (lane anatomy counters), HBS_PIN_FACE_LP (the
-  // cleanup-lane hint, default on), HBS_FACE_CANON_ITERS (iteration cap,
+  // BEERS_FACE_CANON_STATS (lane anatomy counters), BEERS_PIN_FACE_LP (the
+  // cleanup-lane hint, default on), BEERS_FACE_CANON_ITERS (iteration cap,
   // default 20000; a test hook that makes every face LP fail).
   struct FaceLaneEnv {
     bool stats = false;
@@ -522,9 +522,9 @@ class HighsLpRelaxation {
   // faceCanonicalPoint's own LP (a copy of the node LP with face bounds) and
   // its warm-start state: an LpSolverInterface (with the MIP's
   // lp_node_engine), created on first use and kept across nodes.  Solved under
-  // kLpHintBilevelCleanup (HBS_PIN_FACE_LP, default on), so the HiGHS
+  // kLpHintBilevelCleanup (BEERS_PIN_FACE_LP, default on), so the HiGHS
   // backend's resident pinlp cleanup lane answers it when that lane is on
-  // (HBS_PIN_NODE_LP, HBS_PIN_CLEANUP); every other backend and route
+  // (BEERS_PIN_NODE_LP, BEERS_PIN_CLEANUP); every other backend and route
   // solves it natively.  No raw solver is involved.
   std::unique_ptr<LpSolverInterface> face_lp_;
   std::vector<LpIndex> face_edit_index_, face_redit_index_;
@@ -539,7 +539,7 @@ class HighsLpRelaxation {
   int64_t face_sig_nnz_ = -1;
   std::vector<double> face_col_lower_, face_col_upper_, face_row_lower_,
       face_row_upper_;
-  // Anatomy only (HBS_FACE_CANON_STATS): the previous call's node
+  // Anatomy only (BEERS_FACE_CANON_STATS): the previous call's node
   // bounds and fix marks.
   std::vector<double> face_prev_lo_, face_prev_up_;
   std::vector<uint8_t> face_prev_fix_, face_prev_rfix_;
