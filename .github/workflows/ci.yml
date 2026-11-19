@@ -16,7 +16,7 @@ name: ci
 # changes address that, in decreasing order of saving:
 #
 #   1. push builds only on `main`.  Feature branches are covered when they
-#      open a PR or land on bilevel.  TRADE-OFF, accepted deliberately: a
+#      open a PR or land on main.  TRADE-OFF, accepted deliberately: a
 #      broken feature branch is no longer caught at push time.
 #   2. paths-ignore for documentation.  A text edit no longer triggers a C++
 #      build.  GitHub skips the run only when EVERY changed path matches, so a
@@ -62,7 +62,7 @@ jobs:
       # Always writes a fresh cache (the key carries the sha) and restores the
       # most recent one through the prefix -- the standard ccache pattern.  A
       # PR reads the main cache as its base, which is part of why pushes to
-      # bilevel still build.
+      # main still build.
       - name: ccache
         uses: actions/cache@v4
         with:
