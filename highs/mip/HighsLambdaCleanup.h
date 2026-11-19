@@ -83,8 +83,9 @@ class HighsRelaxedStat {
 // numbers: docs/lambda_cleanup.md)
 
 // A rejected user solution's duals are re-derived at its fixed primal point
-// instead of discarding the candidate, whenever the cleanup structure is
-// built (so bilevel_dual_cleanup=off also turns the repair off).  See
+// instead of discarding the candidate (bilevel_user_solution_dual_repair),
+// with the cleanup structure, which is built whenever any of its consumers
+// is on.  See
 // HighsLambdaCleanup::repairAtFixedPrimal.
 
 // Per-HighsSearch solver state: a persistent LP (lp_iface, design note
@@ -179,11 +180,11 @@ struct HighsLambdaCleanup {
   bool has_narrowed_rows = false;
   // Why `built` is false, so a caller can report the ACTUAL cause instead of
   // guessing.  Three of these are reachable on a healthy solve and only one of
-  // them is the closure guard: bilevel_dual_cleanup=off never calls build() at
-  // all, and an SD-EXACT model has no complementarity pairs to build from.
+  // them is the closure guard: with all three consumers off build() is never
+  // called at all, and an SD-EXACT model has no complementarity pairs to build from.
   enum class BuildStatus {
     kNeverBuilt,      // build() has not run (runSetup not reached yet)
-    kDisabled,        // bilevel_dual_cleanup=off: build() is not called
+    kDisabled,        // all three consumers off: build() is not called
     kNoPairs,         // the model carries no pairs -- e.g. bilevel_sd_exact_row fired
     kClosureRefused,  // the size guard tripped, or the float set came out empty
     kOk,
@@ -194,7 +195,9 @@ struct HighsLambdaCleanup {
   const char* notBuiltReason() const {
     switch (build_status) {
       case BuildStatus::kDisabled:
-        return "the lambda cleanup is off (bilevel_dual_cleanup)";
+        return "the lambda cleanup structure is off (bilevel_dual_cleanup, "
+               "bilevel_root_dual_overlay and "
+               "bilevel_user_solution_dual_repair all off)";
       case BuildStatus::kNoPairs:
         return "the model carries no complementarity pairs";
       case BuildStatus::kClosureRefused:

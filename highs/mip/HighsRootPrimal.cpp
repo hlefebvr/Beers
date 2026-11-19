@@ -151,8 +151,7 @@ void HighsMipSolverData::rootLambdaOverlayAtHook(
 
 void HighsMipSolverData::rootLambdaOverlay(const std::vector<double>& sol,
                                            const char* origin) {
-  if (mipsolver.submip || !mipsolver.options_mip_->bilevel_dual_cleanup ||
-      !lambda_cleanup_.built)
+  if (mipsolver.submip || !lambda_cleanup_.built)
     return;
   if (numComplementarityPairs() == 0 || getDomain().infeasible()) return;
   // Universal early exit: the incumbent already closes the root gap.

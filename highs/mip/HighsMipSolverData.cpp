@@ -3794,7 +3794,13 @@ void HighsMipSolverData::runSetup() {
   // the row-wise matrix transpose and the integral row-bound rounding above
   // so the stored rows match what the tree solves; a restart lands here again
   // and the generation bump invalidates every worker's persistent cleanup LP.
-  if (mipsolver.options_mip_->bilevel_dual_cleanup)
+  // Built whenever one of its three consumers is on: the clean-up at
+  // branching, the root lambda overlay and the user-solution dual repair
+  // each use it as a tool, and none needs the others.
+  const HighsOptions& lc_options = *mipsolver.options_mip_;
+  if (lc_options.bilevel_dual_cleanup ||
+      lc_options.bilevel_root_dual_overlay ||
+      lc_options.bilevel_user_solution_dual_repair)
     lambda_cleanup_.build(*this);
   else
     // build() is what records why it did not build, so the one path that

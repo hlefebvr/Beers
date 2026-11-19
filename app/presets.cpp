@@ -43,6 +43,9 @@ namespace highs::bilevel::app
           // Lambda machinery in the tree.
           {"bilevel_lambda_probing",          "off"},
           {"bilevel_dual_cleanup",            "off"},
+          // The dual repair at fixed primal points: off as it was while
+          // the clean-up structure it uses was built only for the clean-up.
+          {"bilevel_user_solution_dual_repair", "off"},
           // Strong duality: corner rows only (no EF row, no exact SD row).
           {"bilevel_sd_root_ef",              "off"},
           {"bilevel_sd_exact_row",            "off"},
