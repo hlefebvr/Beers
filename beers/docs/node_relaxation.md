@@ -52,9 +52,18 @@ outcome (`NodeSolveOutcome`) says:
 | `fractional` | the integral columns fractional at the point, as `HighsLpRelaxation::getFractionalIntegers` reports them |
 | `iterations`, `work` | simplex iterations and LP work units of this solve |
 
-The pointers stay valid until your next non-const call. `syncDomain` and `evaluate` must
-clear the domain's changed-column and changed-row lists: the search reads a non-empty list
-as "the domain changed, evaluate again".
+Whenever the status is "solved", `point` and `fractional` are non-null. The outcome and
+the vectors behind its pointers stay valid and unchanged until the next `evaluate` or
+`resetToGlobalDomain`: the search reads them across every other call, so `syncDomain`,
+`setCutoff`, `commitSolve`, the start calls, `acceptCuts`, `setIterationLimit`,
+`reduceDomainWithDuals`, the two conflict calls, `branchingDuals`, `overlayBranchingDuals`,
+`noteBranchingSelection` and the const calls must leave them untouched. The one exception is
+an open trial session (below). With a joint LP, the driver's node separation re-solves
+`jointLp()` between two evaluations, and the search evaluates the node again before it reads
+the outcome.
+
+`syncDomain` and `evaluate` must clear the domain's changed-column and changed-row lists: the
+search reads a non-empty list as "the domain changed, evaluate again".
 
 `commitSolve()` is called when the search accepts the solve as the node's evaluation; it
 returns the start (`NodeStartHandle`) the node keeps for its children. `setStart` and

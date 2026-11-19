@@ -108,10 +108,12 @@ struct NodeSolveOutcome {
   // within tolerance): only then may a leaf close the node.
   bool point_attains_bound = false;
   DualMeaning duals = DualMeaning::kAbsent;
-  // The point, one value per column; valid while the outcome is.
+  // The point, one value per column.  Non-null whenever solved(status).
   const std::vector<double>* point = nullptr;
   // Integral columns fractional at the point, with the semantics of
-  // HighsLpRelaxation::getFractionalIntegers.
+  // HighsLpRelaxation::getFractionalIntegers.  Non-null whenever
+  // solved(status) for an outcome of evaluate (a trial outcome may leave it
+  // nullptr).
   const std::vector<std::pair<HighsInt, double>>* fractional = nullptr;
   // Simplex iterations and LP work units of this solve.
   int64_t iterations = 0;
@@ -248,8 +250,20 @@ class NodeRelaxation {
   virtual void setCutoff(double cutoff) = 0;
 
   // ---- solve ----
-  // Solve the node relaxation.  The outcome stays valid until the next
-  // non-const call.
+  // Solve the node relaxation.
+  //
+  // The outcome (also returned by lastOutcome()) and the vectors behind its
+  // point and fractional pointers stay valid and unchanged until the next
+  // evaluate or resetToGlobalDomain.  The search reads them across every
+  // other call, so these must leave them untouched: syncDomain, setCutoff,
+  // commitSolve, setStart, restoreStart, refreshStartAfterSeparation,
+  // acceptCuts, setIterationLimit, reduceDomainWithDuals, boundConflict,
+  // infeasibilityConflict, branchingDuals, overlayBranchingDuals,
+  // noteBranchingSelection and the const calls.  The one exception is a
+  // trial session (TrialSession): while it is open, `point` may show a
+  // trial's values, and its destructor restores them.  With a joint LP the
+  // driver's node separation re-solves jointLp() between two evaluations;
+  // the search evaluates the node again before it reads the outcome.
   virtual const NodeSolveOutcome& evaluate(const NodeSolveRequest& request) = 0;
   virtual const NodeSolveOutcome& lastOutcome() const = 0;
   // The search accepted the last solved outcome as the node's evaluation:
