@@ -815,7 +815,7 @@ bool HighsTreeSearchDriver::parallelArmed() {
     // spawn timing -- and hence the tree -- machine/load-dependent).
     const bool time_armed =
         beers::core::det_effort()
-            ? mipdata_->getLp().effort() >=
+            ? master_worker.search_ptr_->relaxation().cumulativeWork() >=
                   kParallelStartSecs *
                       beers::core::det_ticks_per_sec()
             : timer_.read() >= kParallelStartSecs;

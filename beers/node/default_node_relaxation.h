@@ -25,12 +25,24 @@ class DefaultNodeRelaxation : public NodeRelaxation {
   explicit DefaultNodeRelaxation(HighsLpRelaxation& lp);
 
   const char* name() const override;
+
+  void syncDomain(HighsDomain& localdom) override;
+  void resetToGlobalDomain(const HighsDomain& globaldom) override;
+  void setCutoff(double cutoff) override;
+
+  const NodeSolveOutcome& evaluate(const NodeSolveRequest& request) override;
+  const NodeSolveOutcome& lastOutcome() const override { return outcome_; }
+  void commitSolve() override;
+
+  double cumulativeWork() const override;
+
   HighsLpRelaxation* jointLp() override { return lp_; }
 
   HighsLpRelaxation& lp() { return *lp_; }
 
  private:
   HighsLpRelaxation* lp_;
+  NodeSolveOutcome outcome_;
 };
 
 }  // namespace beers

@@ -697,14 +697,14 @@ if (!submip && std::getenv("BEERS_NODE_PROFILE") && mipdata_->node_eval_count_) 
               << fl << "s (" << (1e3 * fl / n)
               << "ms/node) symmetry+inference=" << pr << "s post-LP(store+estimate+aging+complchk)="
               << postbk << "s (" << (1e3 * postbk / n) << "ms/node)\n";
-    const double sb = mipdata_->node_storebasis_time_;
-    const double ag = mipdata_->node_aging_time_;
+    const double cm = mipdata_->node_commit_time_;
     const double es = mipdata_->node_estimate_time_;
-    std::cout << "[node-profile]       post-LP split: storeBasis=" << sb
-              << "s (" << (1e3 * sb / n) << "ms/node) performAging=" << ag
-              << "s estimate+getBasis+getObj=" << es << "s (" << (1e3 * es / n)
-              << "ms/node) complchk+fracint+other=" << (postbk - sb - ag - es)
-              << "s\n";
+    std::cout << "[node-profile]       post-LP split: commitSolve(storeBasis+"
+                 "performAging)="
+              << cm << "s (" << (1e3 * cm / n)
+              << "ms/node) estimate+getBasis=" << es << "s ("
+              << (1e3 * es / n) << "ms/node) complchk+fracint+other="
+              << (postbk - cm - es) << "s\n";
     const double rc = mipdata_->node_redcost_time_;
     std::cout << "[node-profile]       post-LP redcost-fixing block: time=" << rc
               << "s (" << (1e3 * rc / n) << "ms/node)  yield: boundchg/node="

@@ -283,7 +283,8 @@ void HighsSearch::addInfeasibleConflict() {
 HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
                                                double& downNodeLb,
                                                double& upNodeLb) {
-  assert(!lp->getFractionalIntegers().empty());
+  const auto& fracints = *relaxation_->lastOutcome().fractional;
+  assert(!fracints.empty());
 
   std::vector<double> upscore;
   std::vector<double> downscore;
@@ -292,8 +293,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
   std::vector<double> upbound;
   std::vector<double> downbound;
 
-  HighsInt numfrac = lp->getFractionalIntegers().size();
-  const auto& fracints = lp->getFractionalIntegers();
+  HighsInt numfrac = fracints.size();
 
   upscore.resize(numfrac, kHighsInf);
   downscore.resize(numfrac, kHighsInf);
@@ -438,7 +438,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
       return candidate;
     }
 
-    lp->setObjectiveLimit(getUpperLimit());
+    relaxation_->setCutoff(getUpperLimit());
 
     HighsInt col = fracints[candidate].first;
     double fracval = fracints[candidate].second;
@@ -649,7 +649,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
                                    : kSolutionSourceBranching);
 
           if (getUpperLimit() < cutoffbnd)
-            lp->setObjectiveLimit(getUpperLimit());
+            relaxation_->setCutoff(getUpperLimit());
         }
 
         if (lp->unscaledDualFeasible(status)) {
@@ -665,7 +665,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
             if (pruned) mipsolver.mipdata_->debugSolution.nodePruned(localdom);
 
             localdom.backtrack();
-            lp->flushDomain(localdom);
+            relaxation_->syncDomain(localdom);
 
             if (upbranch) {
               branchDownwards(col, downval, fracval);
@@ -685,7 +685,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
           bool infeas = localdom.infeasible();
           if (infeas) {
             localdom.backtrack();
-            lp->flushDomain(localdom);
+            relaxation_->syncDomain(localdom);
 
             if (upbranch) {
               branchDownwards(col, downval, fracval);
@@ -704,7 +704,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
         addInfeasibleConflict();
         pseudocost.addCutoffObservation(col, upbranch);
         localdom.backtrack();
-        lp->flushDomain(localdom);
+        relaxation_->syncDomain(localdom);
 
         if (upbranch) {
           branchDownwards(col, downval, fracval);
@@ -729,7 +729,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
       }
 
       localdom.backtrack();
-      lp->flushDomain(localdom);
+      relaxation_->syncDomain(localdom);
       return false;
     };
 
@@ -840,7 +840,7 @@ double HighsSearch::openNodesToQueue(HighsNodeQueue& nodequeue,
     backtrack(false);
   }
 
-  lp->flushDomain(localdom);
+  relaxation_->syncDomain(localdom);
   if (basis) {
     if ((HighsInt)basis->row_status.size() == lp->numRows())
       lp->setStoredBasis(std::move(basis));
@@ -871,7 +871,7 @@ double HighsSearch::abandonOpenNodes(int64_t& num_open) {
   if (nodestack.empty()) return lb;
   nodestack.clear();
   localdom.backtrackToGlobal();
-  lp->flushDomain(localdom);
+  relaxation_->syncDomain(localdom);
   return lb;
 }
 
@@ -914,18 +914,9 @@ int64_t HighsSearch::getStrongBranchingLpIterations() const {
 }
 
 void HighsSearch::resetLocalDomain() {
-  this->lp->resetToGlobalDomain(getDomain());
+  relaxation_->resetToGlobalDomain(getDomain());
   localdom = getDomain();
   queueFrozenBranchings_ = 0;
-
-#ifndef NDEBUG
-  for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
-    assert(lp->getModelView().col_lower[i] == localdom.col_lower_[i] ||
-           mipsolver.isColContinuous(i));
-    assert(lp->getModelView().col_upper[i] == localdom.col_upper_[i] ||
-           mipsolver.isColContinuous(i));
-  }
-#endif
 }
 
 void HighsSearch::installNode(HighsNodeQueue::OpenNode&& node) {
@@ -1058,70 +1049,49 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
           mipsolver.timer_.read() - _prelp_t0;
     }
     const double _flush_t0 = _prof_eval ? mipsolver.timer_.read() : 0.0;
-    lp->flushDomain(localdom);
-    lp->setObjectiveLimit(getUpperLimit());
+    relaxation_->syncDomain(localdom);
+    relaxation_->setCutoff(getUpperLimit());
     if (_prof_eval) {
       mipsolver.mipdata_->node_flush_time_ +=
           mipsolver.timer_.read() - _flush_t0;
     }
 
-#ifndef NDEBUG
-    for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
-      assert(lp->getModelView().col_lower[i] == localdom.col_lower_[i] ||
-             mipsolver.isColContinuous(i));
-      assert(lp->getModelView().col_upper[i] == localdom.col_upper_[i] ||
-             mipsolver.isColContinuous(i));
-    }
-#endif
-    int64_t oldnumiters = lp->getNumLpIterations();
     const double _lp_t0 =
         node_profile && !inheuristic ? mipsolver.timer_.read() : 0.0;
-    // bilevel_lambda_probing: the node LPs' simplex work (synthetic ticks) is the
-    // probe gates' yardstick; the first solve of each evaluation is kept
-    // apart from the re-solves after a pin round.
-    const double _lpp_tick0 =
-        lprobe ? lp->effort() : 0.0;
     // Rejected-leaf retry: the node LP's primal feasibility tolerance is the
     // absolute mip_feasibility_tolerance in presolved (scaleMIP) units,
     // which can be far looser in original units (issue #36).  Re-solve once
-    // at a 1000x tighter tolerance, restored straight after the solve.
-    double saved_primal_tol = 0.0;
-    if (tight_retry) {
-      saved_primal_tol = lp->primalFeasibilityTolerance();
-      lp->setPrimalFeasibilityTolerance(std::max(
-          1e-10, 1e-3 * mipsolver.options_mip_->mip_feasibility_tolerance));
-    }
-    HighsLpRelaxation::Status status;
-    {
-      struct TreeTraceScope {
-        HighsLpRelaxation& lp;
-        TreeTraceScope(HighsLpRelaxation& l, bool tree) : lp(l) {
-          lp.setTreeLpTraceContext(tree);
-        }
-        ~TreeTraceScope() { lp.setTreeLpTraceContext(false); }
-      } trace_scope(*lp, !inheuristic && !mipsolver.submip &&
-                          !mipsolver.mipdata_->root_eval_active_);
-      status = lp->resolveLp(&localdom);
-    }
-    if (tight_retry) lp->setPrimalFeasibilityTolerance(saved_primal_tol);
+    // at a 1000x tighter tolerance.
+    const beers::NodeSolveRequest request{
+        localdom, getUpperLimit(),
+        tight_retry ? std::max(
+                          1e-10,
+                          1e-3 * mipsolver.options_mip_->mip_feasibility_tolerance)
+                    : 0.0,
+        !inheuristic && !mipsolver.submip &&
+            !mipsolver.mipdata_->root_eval_active_};
+    const beers::NodeSolveOutcome& outcome = relaxation_->evaluate(request);
+    const beers::NodeSolveStatus status = outcome.status;
+    // bilevel_lambda_probing: the node solves' work is the probe gates'
+    // yardstick; the first solve of each evaluation is kept apart from the
+    // re-solves after a pin round.
     if (lprobe) {
-      const double ticks = lp->effort() - _lpp_tick0;
-      lambdaProbeWorker_.lp_ticks_all += ticks;
+      lambdaProbeWorker_.lp_ticks_all += outcome.work;
       if (!lprobe_reeval) {
-        lambdaProbeWorker_.lp_ticks += ticks;
+        lambdaProbeWorker_.lp_ticks += outcome.work;
         ++lambdaProbeWorker_.lp_calls;
       }
     }
     if (node_profile && !inheuristic) {
       mipsolver.mipdata_->node_lp_time_ += mipsolver.timer_.read() - _lp_t0;
       mipsolver.mipdata_->node_lp_calls_ += 1;
-      const int64_t _it = lp->getNumLpIterations() - oldnumiters;
+      const int64_t _it = outcome.iterations;
       mipsolver.mipdata_->node_lp_iters_ += _it;
       int _b = _it <= 0 ? 0 : _it == 1 ? 1 : _it == 2 ? 2 : _it == 3 ? 3
                : _it <= 7 ? 4 : _it <= 15 ? 5 : _it <= 31 ? 6 : 7;
       mipsolver.mipdata_->node_lp_iter_hist_[_b] += 1;
     }
-    lpiterations += lp->getNumLpIterations() - oldnumiters;
+    lpiterations += outcome.iterations;
 
     currnode.lower_bound =
         std::max(localdom.getObjectiveLowerBound(), currnode.lower_bound);
@@ -1131,11 +1101,11 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     // primal side node-locally and the node is re-evaluated.  A domain left
     // infeasible by the pins is pruned as bound-exceeding: the pins are
     // cutoff-conditional like the bounds they were derived from.
-    if (lprobe && lp->scaledOptimal(status) && !localdom.infeasible()) {
+    if (lprobe && beers::solved(status) && !localdom.infeasible()) {
       const bool clean_before = localdom.getChangedCols().empty();
       const HighsInt npin = lambdaProbeNode(
-          *mipsolver.mipdata_, lambdaProbeWorker_, localdom,
-          lp->colValues(), currnode.domgchgStackPos);
+          *mipsolver.mipdata_, lambdaProbeWorker_, localdom, *outcome.point,
+          currnode.domgchgStackPos);
       // The probes' bound changes are undone, but their columns stay on the
       // changed list, which the redcost section below reads as "re-evaluate"
       // -- an endless loop.  Nothing is pending unless a pin was applied.
@@ -1168,21 +1138,19 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
 
       localdom.conflictAnalysis(getConflictPool(), mipworker.getGlobalDomain(),
                                 pseudocost);
-    } else if (lp->scaledOptimal(status)) {
+    } else if (beers::solved(status)) {
       const double _sb_t0 = _prof_eval ? mipsolver.timer_.read() : 0.0;
-      lp->storeBasis();
+      relaxation_->commitSolve();
       const double _sb_t1 = _prof_eval ? mipsolver.timer_.read() : 0.0;
-      lp->performAging();
-      const double _sb_t2 = _prof_eval ? mipsolver.timer_.read() : 0.0;
 
       currnode.nodeBasis = lp->getStoredBasis();
-      currnode.estimate = lp->computeBestEstimate(pseudocost);
-      currnode.lp_objective = lp->getObjective();
+      currnode.estimate = HighsLpRelaxation::bestEstimate(
+          mipsolver, pseudocost, outcome.objective, *outcome.fractional);
+      currnode.lp_objective = outcome.objective;
       if (_prof_eval) {
-        mipsolver.mipdata_->node_storebasis_time_ += _sb_t1 - _sb_t0;
-        mipsolver.mipdata_->node_aging_time_ += _sb_t2 - _sb_t1;
+        mipsolver.mipdata_->node_commit_time_ += _sb_t1 - _sb_t0;
         mipsolver.mipdata_->node_estimate_time_ +=
-            mipsolver.timer_.read() - _sb_t2;
+            mipsolver.timer_.read() - _sb_t1;
       }
 
       // A tight retry re-evaluates the same node: its branching was already
@@ -1200,24 +1168,23 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
                                   objdelta);
       }
 
-      if (lp->unscaledPrimalFeasible(status)) {
-        if (lp->getFractionalIntegers().empty()) {
+      if (beers::primalFeasible(status)) {
+        if (outcome.fractional->empty()) {
           // For complementarity branching: verify all pairs (column and
           // row-based) before accepting the point as an incumbent.  Same test
           // as the branching candidate selection in branch() below.
-          const auto& sol = lp->colValues();
+          const auto& sol = *outcome.point;
           const bool compl_feasible =
               mipsolver.mipdata_->complementarityFeasible(sol);
           if (compl_feasible) {
             double cutoffbnd = getCutoffBound();
             bool rejected = false;
-            addIncumbent(lp->colValues(),
-                         lp->getObjective(),
+            addIncumbent(sol, outcome.objective,
                          inheuristic ? heuristic_source
                                      : kSolutionSourceEvaluateNode,
                          true, &rejected);
             if (getUpperLimit() < cutoffbnd)
-              lp->setObjectiveLimit(getUpperLimit());
+              relaxation_->setCutoff(getUpperLimit());
 
             // A point rejected by the original-space check does not bound
             // this subtree: closing the node would discard it together with
@@ -1250,12 +1217,10 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
               // branch on is closed by this function's own prune (treeweight
               // credit, debug-solution check) as before, not by branch().
               filterBranchableRejectedPairs();
-              if (rejectedLeafPairs_.empty() &&
-                  lp->unscaledDualFeasible(status))
+              if (rejectedLeafPairs_.empty() && beers::dualFeasible(status))
                 ++mipsolver.mipdata_->rejected_leaves_pruned_;
             }
-            if (rejectedLeafPairs_.empty() &&
-                lp->unscaledDualFeasible(status)) {
+            if (rejectedLeafPairs_.empty() && beers::dualFeasible(status)) {
               addBoundExceedingConflict();
               result = NodeResult::kBoundExceeding;
             }
@@ -1265,7 +1230,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
       }
 
       if (result == NodeResult::kOpen) {
-        if (lp->unscaledDualFeasible(status)) {
+        if (beers::dualFeasible(status)) {
           currnode.lower_bound =
               std::max(currnode.lp_objective, currnode.lower_bound);
 
@@ -1339,7 +1304,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
               }
             }
           }
-        } else if (lp->getObjective() > getCutoffBound()) {
+        } else if (outcome.objective > getCutoffBound()) {
           // the LP is not solved to dual feasibility due to scaling/numerics
           // therefore we compute a conflict constraint as if the LP was bound
           // exceeding and propagate the local domain again. The lp relaxation
@@ -1353,8 +1318,8 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
           }
         }
       }
-    } else if (status == HighsLpRelaxation::Status::kInfeasible) {
-      if (lp->currentLpStatus() == LpStatus::kObjectiveCutoff)
+    } else if (status == beers::NodeSolveStatus::kInfeasible) {
+      if (outcome.cutoff_reached)
         result = NodeResult::kBoundExceeding;
       else
         result = NodeResult::kLpInfeasible;
@@ -1412,8 +1377,8 @@ HighsSearch::NodeResult HighsSearch::branch() {
   double childLb = getCurrentLowerBound();
   NodeResult result = NodeResult::kOpen;
   while (nodestack.back().opensubtrees == 2 &&
-         lp->scaledOptimal(lp->getStatus()) &&
-         !lp->getFractionalIntegers().empty()) {
+         beers::solved(relaxation_->lastOutcome().status) &&
+         !relaxation_->lastOutcome().fractional->empty()) {
     int64_t sbmaxiters = 0;
     if (minrel > 0) {
       int64_t sbiters = getStrongBranchingLpIterations();
@@ -1447,7 +1412,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
     NodeData& currnode = nodestack.back();
     childLb = currnode.lower_bound;
     if (branchcand != -1) {
-      auto branching = lp->getFractionalIntegers()[branchcand];
+      auto branching = (*relaxation_->lastOutcome().fractional)[branchcand];
       currnode.branchingdecision.column = branching.first;
       currnode.branching_point = branching.second;
 
@@ -1485,7 +1450,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
 
           } else {
             if (currnode.lp_objective != -kHighsInf)
-              subrootsol = lp->getSolution().col_value;
+              subrootsol = *relaxation_->lastOutcome().point;
             if (!getRootLpSol().empty()) {
               double rootsol = getRootLpSol()[col];
               if (rootsol < downVal)
@@ -1739,8 +1704,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
     // it (HighsLpRelaxation.cpp:2349) and a lane win leaves that status
     // behind.  Closing a node as infeasible on a stale interrupt would
     // discard a subtree, so the tree search must never take this path.
-    if (inheuristic &&
-        lp->lastSolveInterrupted()) {
+    if (inheuristic && relaxation_->lastOutcome().interrupted) {
       // The node LP was stopped on purpose by a heuristic search's effort
       // clamp (complementarityLns): its budget is spent, so close this node
       // cheaply instead of re-solving it from scratch below (fresh LP with
@@ -1751,7 +1715,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
       result = NodeResult::kLpInfeasible;
       return result;
     }
-    if (lp->getStatus() == HighsLpRelaxation::Status::kOptimal) {
+    if (relaxation_->lastOutcome().status == beers::NodeSolveStatus::kOptimal) {
       // if the LP was solved to optimality and all columns are fixed, then this
       // particular assignment is not feasible or has a worse objective in the
       // original space, otherwise the node would not be open. Hence we prune
@@ -1867,7 +1831,7 @@ bool HighsSearch::backtrack(bool recoverBasis) {
           lp->setStoredBasis(std::move(nodestack.back().nodeBasis));
         nodestack.pop_back();
         localdom.backtrackToGlobal();
-        lp->flushDomain(localdom);
+        relaxation_->syncDomain(localdom);
         if (recoverBasis) lp->recoverBasis();
         return false;
       }
@@ -1976,7 +1940,7 @@ bool HighsSearch::backtrack(bool recoverBasis) {
         nodelb, currnode.estimate, currnode.nodeBasis,
         passStabilizerToChildNode ? currnode.stabilizerOrbits : nullptr);
 
-    lp->flushDomain(localdom);
+    relaxation_->syncDomain(localdom);
     nodestack.back().domgchgStackPos = domchgPos;
     break;
   }
@@ -2007,7 +1971,7 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
           lp->setStoredBasis(std::move(nodestack.back().nodeBasis));
         nodestack.pop_back();
         localdom.backtrackToGlobal();
-        lp->flushDomain(localdom);
+        relaxation_->syncDomain(localdom);
         lp->recoverBasis();
         return false;
       }
@@ -2174,7 +2138,7 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
         nodelb, currnode.estimate, currnode.nodeBasis,
         passStabilizerToChildNode ? currnode.stabilizerOrbits : nullptr);
 
-    lp->flushDomain(localdom);
+    relaxation_->syncDomain(localdom);
     nodestack.back().domgchgStackPos = domchgPos;
     break;
   }
@@ -2201,7 +2165,7 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
 #endif
         localdom.backtrack();
     if (nodestack.empty()) {
-      lp->flushDomain(localdom);
+      relaxation_->syncDomain(localdom);
       return false;
     }
     assert(
@@ -2254,7 +2218,7 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
       currnode.lower_bound, currnode.estimate, currnode.nodeBasis,
       passStabilizerToChildNode ? currnode.stabilizerOrbits : nullptr);
 
-  lp->flushDomain(localdom);
+  relaxation_->syncDomain(localdom);
   nodestack.back().domgchgStackPos = domchgPos;
   if (nodestack.back().nodeBasis &&
       (HighsInt)nodestack.back().nodeBasis->row_status.size() ==
@@ -2286,7 +2250,8 @@ HighsSearch::NodeResult HighsSearch::dive(int64_t nodeLim) {
     // (external heuristic re-seeding, BEERS_USERSOL_NODE_FREQ cadence)
     if (!mipsolver.submip)
       mipsolver.mipdata_->possiblyQueryExternalSolutionAtNode(
-          getCurrentDepth());
+          getCurrentDepth(),
+          inheuristic ? nullptr : relaxation_->lastOutcome().point);
 
     result = branch();
     if (result != NodeResult::kBranched) return result;

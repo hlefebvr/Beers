@@ -938,7 +938,7 @@ bool rejectedPairBranchable(
 }  // namespace
 
 void HighsSearch::filterBranchableRejectedPairs() {
-  const auto& sol = lp->colValues();
+  const auto& sol = *relaxation_->lastOutcome().point;
   const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
   const HighsInt numpairs = mipdata.numComplementarityPairs();
   size_t keep = 0;
@@ -956,7 +956,9 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   if (mipsolver.model_->bilevel_.pairs.empty() &&
       mipsolver.model_->bilevel_.row_pairs.empty())
     return false;
-  const auto& rawsol = lp->colValues();
+  const beers::NodeSolveOutcome& outcome = relaxation_->lastOutcome();
+  if (outcome.point == nullptr) return false;
+  const auto& rawsol = *outcome.point;
   if (rawsol.empty()) return false;
   HighsMipSolverData& mipdata = *mipsolver.mipdata_;
 
@@ -990,16 +992,16 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     const std::vector<double>& facesol = *bpoint.point;
     if (bpoint.resolves_all) {
       point_tally.resolved();
-      if (lp->getFractionalIntegers().empty() &&
+      if (outcome.fractional->empty() &&
           mipdata.complementarityFeasible(facesol)) {
         double cutoffbnd = getCutoffBound();
-        if (addIncumbent(facesol, lp->getObjective(),
+        if (addIncumbent(facesol, outcome.objective,
                          kSolutionSourceBilevelLambdaOverlay))
           point_tally.outcome(
               HighsComplBranchPointOutcome::kIncumbent);
-        if (getUpperLimit() < cutoffbnd) lp->setObjectiveLimit(getUpperLimit());
-        if (lp->unscaledDualFeasible(lp->getStatus()) &&
-            lp->getObjective() >= getUpperLimit()) {
+        if (getUpperLimit() < cutoffbnd) relaxation_->setCutoff(getUpperLimit());
+        if (beers::dualFeasible(outcome.status) &&
+            outcome.objective >= getUpperLimit()) {
           point_tally.outcome(HighsComplBranchPointOutcome::kPruned);
           addBoundExceedingConflict();
           mipdata.debugSolution.nodePruned(localdom);
@@ -1061,8 +1063,8 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     // point and domain instead of evaluating every pair again (bitwise the
     // same values).
     lc_pv = lambdaCleanupPairValues(lambdaCleanupWorker_, sol);
-    if (lc_ok && lp->getFractionalIntegers().empty() &&
-        lp->unscaledPrimalFeasible(lp->getStatus())) {
+    if (lc_ok && outcome.fractional->empty() &&
+        beers::primalFeasible(outcome.status)) {
       // Gap-zero incumbent hunt: if the cleaned duals resolve every pair,
       // the node solution overlaid with them is a feasible candidate.
       // addIncumbent independently re-certifies complementarity and
@@ -1088,13 +1090,13 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
         // transformed value is re-read on acceptance); in the improving
         // direction a solobj < upper_bound gate can discard a genuinely
         // improving overlay.  Quality only, never unsound.
-        if (addIncumbent(overlay, lp->getObjective(),
+        if (addIncumbent(overlay, outcome.objective,
                          inheuristic ? heuristic_source
                                      : kSolutionSourceBilevelLambdaOverlay))
           ++lc.incumbents_;
-        if (getUpperLimit() < cutoffbnd) lp->setObjectiveLimit(getUpperLimit());
-        if (lp->unscaledDualFeasible(lp->getStatus()) &&
-            lp->getObjective() >= getUpperLimit()) {
+        if (getUpperLimit() < cutoffbnd) relaxation_->setCutoff(getUpperLimit());
+        if (beers::dualFeasible(outcome.status) &&
+            outcome.objective >= getUpperLimit()) {
           addBoundExceedingConflict();
           mipdata.debugSolution.nodePruned(localdom);
           treeweight += std::ldexp(1.0, 1 - getCurrentDepth());

@@ -7637,7 +7637,7 @@ bool HighsMipSolverData::interruptFromCallbackWithData(
 }
 
 void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
-    const HighsInt depth) {
+    const HighsInt depth, const std::vector<double>* node_point) {
   if (usersol_node_freq_ <= 0) return;
   if (clns_active_) return;  // CLNS search nodes are not tree nodes
   // The callback machinery is main-thread-only (addIncumbent asserts
@@ -7649,9 +7649,11 @@ void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
       0)
     return;
   usersol_query_depth_ = depth;
+  usersol_node_point_ = node_point;
   queryExternalSolution(mipsolver.solution_objective_,
                         kExternalMipSolutionQueryOriginDive);
   usersol_query_depth_ = -1;
+  usersol_node_point_ = nullptr;
 }
 
 // The presolved model's column boxes, mapped back to ORIGINAL space, for the
@@ -7862,7 +7864,7 @@ void HighsMipSolverData::queryExternalSolution(
       // node cadence already applied by possiblyQueryExternalSolutionAtNode;
       // the root separation round publishes the round's re-solved LP point
       const std::vector<double>& lpsol =
-          getLp().colValues();
+          usersol_node_point_ ? *usersol_node_point_ : getLp().colValues();
       if (lpsol.size() == static_cast<size_t>(mipsolver.numCol()))
         publish_src = &lpsol;
     }

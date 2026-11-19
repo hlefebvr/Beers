@@ -492,6 +492,13 @@ class HighsLpRelaxation {
 
   double computeBestEstimate(const HighsPseudocost& ps) const;
 
+  // The best estimate of a node from its relaxation objective and the
+  // fractional integers of its point (computeBestEstimate of this LP's).
+  static double bestEstimate(
+      const HighsMipSolver& mipsolver, const HighsPseudocost& ps,
+      double objective,
+      const std::vector<std::pair<HighsInt, double>>& fractional);
+
   double computeLPDegneracy(const HighsDomain& localdomain) const;
 
   static bool scaledOptimal(Status status) {
