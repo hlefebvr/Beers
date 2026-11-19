@@ -329,4 +329,12 @@ double DefaultNodeRelaxation::averageSolveIterations() const {
   return lp_->getAvgSolveIters();
 }
 
+std::unique_ptr<NodeRelaxation> DefaultNodeRelaxation::clone(
+    const NodeRelaxationSetup& setup) const {
+  // A fresh wrap of the worker's LP with a fresh clean-up worker: what a new
+  // search always had.
+  return std::unique_ptr<NodeRelaxation>(
+      new DefaultNodeRelaxation(*setup.joint_lp));
+}
+
 }  // namespace beers

@@ -19,6 +19,9 @@
 #include "mip/HighsSeparation.h"
 
 class HighsSearch;
+namespace beers {
+class NodeRelaxation;
+}
 
 class HighsMipWorker {
  private:
@@ -82,16 +85,23 @@ class HighsMipWorker {
 
   const HighsMipSolver& getMipSolver() const;
 
+  // The search's node relaxation is created from the options, or cloned
+  // from `prototype` (a new worker of the parallel tree).
   HighsMipWorker(const HighsMipSolver& mipsolver, HighsLpRelaxation* lp,
                  HighsDomain* domain, HighsCutPool* cutpool,
-                 HighsConflictPool* conflictpool, HighsPseudocost* pseudocost);
+                 HighsConflictPool* conflictpool, HighsPseudocost* pseudocost,
+                 const beers::NodeRelaxation* prototype = nullptr);
 
   ~HighsMipWorker() {
     search_ptr_.reset();
     sepa_ptr_.reset();
   }
 
-  void resetSearch();
+  // Where a recreated search's node relaxation comes from: built from a new
+  // root (the first tree after the root, or after a restart), or cloned
+  // from the search it replaces (same root).
+  enum class SearchOrigin { kNewRoot, kSameRoot };
+  void resetSearch(SearchOrigin origin);
 
   void resetSepa();
 

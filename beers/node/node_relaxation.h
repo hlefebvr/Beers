@@ -27,6 +27,7 @@ class HighsCutPool;
 struct HighsCutSet;
 class HighsDomain;
 class HighsLpRelaxation;
+class HighsMipWorker;
 class HighsPseudocost;
 struct HighsComplementarityPairValue;
 
@@ -190,6 +191,21 @@ struct NodeStartHandle {
   explicit operator bool() const { return state != nullptr; }
 };
 
+// What an instance is built for.
+struct NodeRelaxationSetup {
+  // The worker whose search the instance serves: the MIP solver, the pools,
+  // the worker's global domain and pseudocosts.  Not yet complete while the
+  // worker is being constructed: an instance must not read it before its
+  // first call.
+  HighsMipWorker& worker;
+  // The worker's joint LP (mipdata->lps[k]); the default wraps it, others
+  // may ignore it.  Never owned by the instance.
+  HighsLpRelaxation* joint_lp;
+  // The MIP's restart count at creation: every restart builds new instances
+  // from the new root.
+  int64_t root_generation;
+};
+
 class NodeRelaxation {
  public:
   virtual ~NodeRelaxation() = default;
@@ -272,6 +288,13 @@ class NodeRelaxation {
   virtual double cumulativeWork() const = 0;
   // Average simplex iterations per solve (sizes the iteration limit).
   virtual double averageSolveIterations() const { return 0.0; }
+
+  // ---- lifetime ----
+  // A new instance for another search of the same root generation: a new
+  // worker of the parallel tree, or the search of this worker recreated.
+  // It may share immutable root data with *this, never mutable state.
+  virtual std::unique_ptr<NodeRelaxation> clone(
+      const NodeRelaxationSetup& setup) const = 0;
 
   // The joint LP over (x, y, lambda, slacks) and the cut rows when the
   // implementation solves it at every node, else nullptr.

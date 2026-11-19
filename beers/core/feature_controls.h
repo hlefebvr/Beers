@@ -1,7 +1,8 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  The solver's feature controls: one on/off option (or bit mask)
-///         per feature, registered as ordinary HiGHS options.
+/// @brief  The solver's feature controls: one on/off option (or bit mask,
+///         or the name of a registered implementation) per feature,
+///         registered as ordinary HiGHS options.
 ///
 ///         FeatureControlFields is a base of HighsOptionsStruct, so every
 ///         HighsOptions copy (sub-MIPs, saved options) carries the fields,
@@ -80,6 +81,7 @@ namespace beers::core
     bool bilevel_pair_restarts = true;
     bool bilevel_root_lp_race = true;
     bool bilevel_parallel_tree = true;
+    std::string bilevel_node_relaxation = "default";
     // Cuts.
     bool bilevel_compl_root_cuts = true;
     bool bilevel_compl_node_cuts = false;
@@ -107,7 +109,8 @@ namespace beers::core
   enum class FeatureControlType
   {
     kBool,
-    kMask  //< HighsInt bit mask, 0 = off
+    kMask,   //< HighsInt bit mask, 0 = off
+    kString  //< a registered name; the default value is the built-in one
   };
 
   struct FeatureControl
@@ -116,6 +119,7 @@ namespace beers::core
     FeatureControlType type;
     bool FeatureControlFields::*bool_field;
     HighsInt FeatureControlFields::*mask_field;
+    std::string FeatureControlFields::*string_field;
     HighsInt mask_max;        //< kMask only: the largest valid value
     const char* description;  //< option record text
     /// The environment variable(s) or flag(s) this control replaces,

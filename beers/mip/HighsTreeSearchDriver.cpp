@@ -145,7 +145,7 @@ HighsTreeSearchDriver::HighsTreeSearchDriver(HighsMipSolver& mipsolver,
   // accumulation across restarts (max_num_workers is stable).
   mipdata_->worker_busy_time_.resize(std::max(max_num_workers, HighsInt{1}), 0.0);
 
-  master_worker.resetSearch();
+  master_worker.resetSearch(HighsMipWorker::SearchOrigin::kNewRoot);
   master_worker.resetSepa();
   master_worker.nodequeue.clear();
   master_worker.nodequeue.setNumCol(mip_.numCol());
@@ -238,7 +238,8 @@ void HighsTreeSearchDriver::createNewWorkers(HighsInt num_new_workers) {
       mipdata_->workers.emplace_back(
           mip_, &mipdata_->lps.back(), &mipdata_->domains.back(),
           &mipdata_->cutpools.back(), &mipdata_->conflictpools.back(),
-          &mipdata_->pseudocosts.back());
+          &mipdata_->pseudocosts.back(),
+          &master_worker.search_ptr_->relaxation());
       mipdata_->lps.back().setMipWorker(mipdata_->workers.back());
       mipdata_->lps.back().notifyCutPoolsLpCopied(1);
       mipdata_->workers.back().randgen.initialise(options_mip_->random_seed +
@@ -266,7 +267,7 @@ void HighsTreeSearchDriver::constructAdditionalWorkerData(HighsMipWorker& worker
     mipdata_->pseudocosts.emplace_back(mip_);
     worker.setPseudocost(&mipdata_->pseudocosts.back());
     worker.getLpRelaxation().setMipWorker(worker);
-    worker.resetSearch();
+    worker.resetSearch(HighsMipWorker::SearchOrigin::kSameRoot);
     worker.resetSepa();
     worker.nodequeue.clear();
     worker.nodequeue.setNumCol(mip_.numCol());

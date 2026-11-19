@@ -299,6 +299,7 @@ _srcs = [
     '../beers/mip/HighsSdRootAggregate.cpp',
     '../beers/node/cut_handover.cpp',
     '../beers/node/default_node_relaxation.cpp',
+    '../beers/node/node_relaxation_registry.cpp',
     'mip/HighsTransformedLp.cpp',
     '../beers/core/bilevel_greedy.cpp',
     '../beers/core/bilevel_heuristic.cpp',

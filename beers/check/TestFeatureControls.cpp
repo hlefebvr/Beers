@@ -32,6 +32,7 @@ static void check(bool ok, const std::string& message) {
 static std::string other_value(const core::FeatureControl& c) {
   const std::string d = core::feature_control_default(c);
   if (c.type == core::FeatureControlType::kBool) return d == "on" ? "off" : "on";
+  if (c.type == core::FeatureControlType::kString) return d + "-other";
   return d == "0" ? "1" : "0";
 }
 
@@ -93,6 +94,13 @@ static void test_options() {
             name + ": getOptionValue disagrees");
       check(highs.setOptionValue(name, "maybe") != HighsStatus::kOk,
             name + ": accepted the value 'maybe'");
+    } else if (c.type == core::FeatureControlType::kString) {
+      // Any name is accepted here; an unregistered one falls back to the
+      // built-in at the solve.
+      std::string read;
+      check(highs.getOptionValue(name, read) == HighsStatus::kOk &&
+                read == value,
+            name + ": getOptionValue disagrees");
     } else {
       check(highs.setOptionValue(name, HighsInt(-1)) != HighsStatus::kOk,
             name + ": accepted -1");
@@ -196,9 +204,9 @@ static void test_docs(const std::string& path) {
     check(c != nullptr, path + ": row for " + name + ", which is no option");
     check(seen.insert(name).second, path + ": two rows for " + name);
     const std::string type =
-        c->type == core::FeatureControlType::kBool
-            ? "bool"
-            : "mask 0-" + std::to_string((long long)c->mask_max);
+        c->type == core::FeatureControlType::kBool     ? "bool"
+        : c->type == core::FeatureControlType::kString ? "string"
+        : "mask 0-" + std::to_string((long long)c->mask_max);
     check(m[2] == type, path + ": " + name + " has type '" + m[2].str() +
                             "', the option is '" + type + "'");
     check(m[3] == core::feature_control_default(*c),

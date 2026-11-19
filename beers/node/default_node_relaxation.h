@@ -61,6 +61,9 @@ class DefaultNodeRelaxation : public NodeRelaxation {
   double cumulativeWork() const override;
   double averageSolveIterations() const override;
 
+  std::unique_ptr<NodeRelaxation> clone(
+      const NodeRelaxationSetup& setup) const override;
+
   HighsLpRelaxation* jointLp() override { return lp_; }
 
   HighsLpRelaxation& lp() { return *lp_; }
