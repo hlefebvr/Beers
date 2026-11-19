@@ -1,4 +1,4 @@
-<title>HiGHS Bilevel Solver Flow</title>
+<title>Beers Flow</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <style>
   :root {
@@ -335,7 +335,7 @@
 <div class="wrap">
 <header>
   <p class="eyebrow">beers · fork of HiGHS v1.15.1</p>
-  <h1>HiGHS Bilevel Solver Flow</h1>
+  <h1>Beers Flow</h1>
   <p class="thesis">The leader minimizes <code>c'x + d'y</code> subject to <code>Ax + By ≥ a</code>, where <code>y</code> must be optimal for the follower's LP <code>min&nbsp;{&nbsp;f'y&nbsp;:&nbsp;Cx + Dy ≤ b,&nbsp;l ≤ y ≤ u&nbsp;}</code>. The solver replaces follower optimality by its <strong>KKT conditions</strong> — follower feasibility, dual feasibility (stationarity rows in duals <code>λ, µ</code>), and complementarity. Everything is linear except complementarity, and that is <strong>not</strong> linearized: no binaries, no big-M, <strong>no slack variables</strong>. Each condition is registered as a <strong>pair on the model</strong>, in exactly two shapes, and branch &amp; bound enforces the disjunction:</p>
   <div class="setup">
     <div class="pairkind">

@@ -2,8 +2,15 @@
 
 A fork of [HiGHS](https://github.com/ERGO-Code/HiGHS) extended into a solver for **linear
 bilevel optimization**: the KKT reformulation's complementarity conditions are enforced by
-native branch-and-bound rather than by big-M binaries. Upstream's LP, QP and MIP solvers are
-unchanged in behaviour and still build.
+native branch-and-bound rather than by big-M binaries. The solver is **Beers**. Upstream's LP,
+QP and MIP solvers are unchanged in behaviour and still build.
+
+Every file the fork adds lives under `beers/` (plus the repository's own `README.md`,
+`AGENTS.md`, `CLAUDE.md`, `UPSTREAM_DIFF.md`, `README_HiGHS.md`, `.agents/`, `.claude/`,
+`.github/workflows/ci.yml`, and one test fixture, `check/instances/general20-20-20-20-20-2.kkt.mps`,
+next to the upstream test that reads it). Every other path is upstream's, and the ones that
+differ from the baseline are the fork's patches; `git diff 04024d701 HEAD -- highs app check
+cmake examples` lists exactly those.
 
 | | |
 |---|---|
@@ -79,7 +86,7 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
    reads "This is a private fork … not for upstream contribution". Branches do get CI when they
    open a PR — `ci.yml`'s `pull_request:` trigger is unrestricted by branch, though
    `paths-ignore` skips documentation-only changes; only push-time coverage is limited to
-   `bilevel`.
+   `main`.
 3. **There is no contribution guidance of the fork's own.** `CONTRIBUTING.md` and
    `FEATURES.md` were deleted rather than left misleading: both were byte-identical to the
    baseline, so every link in them pointed at `ERGO-Code/HiGHS`, the PR instruction named a
@@ -90,7 +97,7 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
 
    What a published repo still needs, written fresh: whether outside contributions to the
    bilevel solver are wanted at all, a position on AI-generated PRs, which branch a PR targets
-   (`bilevel`; there is no `latest` or `master`), what CI runs (push builds only on `bilevel`,
+   (`main`; there is no `latest` or `master`), what CI runs (push builds only on `main`,
    PRs from any branch), and the fork-specific entry conditions — that `beers/` bodies
    link into `libhighs`, that `ctest -R beers` is the suite, that
    `docs/presolve_raw_index_contract.md` is required reading before `HPresolve.cpp`, that
@@ -145,8 +152,7 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
 
 **Minor**
 
-9. The default branch is `bilevel`; `main`, or a documented convention, is less surprising.
-10. In-repo correctness coverage is seven unit-test binaries plus `reference_optima.txt` (21
+9. In-repo correctness coverage is seven unit-test binaries plus `reference_optima.txt` (21
     instances) over the checked-in models — enough to catch a wrong optimum, not enough to
     substantiate a performance claim. The 434-instance curated set the docs' measurements cite
     is not here, so a published reader cannot reproduce any reported aggregate.

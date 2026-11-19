@@ -1,6 +1,6 @@
-# `beers` — the bilevel solver
+# `beers` — Beers, the bilevel solver
 
-This directory is the LP-LP bilevel solver built on top of this HiGHS fork. Its bodies
+This directory is Beers, the LP-LP bilevel solver that uses HiGHS. Its bodies
 compile into `libhighs` (so a change here can break a plain `highs` build, even though it
 cannot change a plain LP or MIP *solve*), and the driver is `beers/app/RunBeers.cpp`. The
 complementarity machinery it depends on lives in the fork's own MIP layer — see
@@ -133,8 +133,9 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 
 ## Where the rest of the solver lives
 
-Roughly half the fork is *outside* this directory, in the fork's MIP and LP layers. If you
-are looking for the complementarity machinery itself, it is here:
+The complementarity machinery sits in the fork's own MIP-layer units under `mip/` and
+`lp_iface/` here, and in the fork's patches to HiGHS files under `highs/`. If you are
+looking for it, it is here:
 
 | Concern | Files |
 |---|---|

@@ -1,12 +1,13 @@
-# HiGHS-Bilevel — a solver for linear bilevel optimization
+# Beers — a solver for linear bilevel optimization
 
-A solver for **linear bilevel optimization problems**, built as a fork of
-[HiGHS](https://github.com/ERGO-Code/HiGHS). It solves the KKT reformulation with a
+Beers is a solver for **linear bilevel optimization problems** that uses
+[HiGHS](https://github.com/ERGO-Code/HiGHS); this repository is a fork of HiGHS with Beers in
+`beers/`. It solves the KKT reformulation with a
 **complementarity branch-and-bound** — no binary indicators and no big-M constants — supported
 by bilevel-specific presolve, cutting planes, and primal heuristics.
 
 The upstream solver is still here and still works: `highs`, `libhighs`, `highspy` and the
-C / C# / Fortran interfaces build and behave as they do upstream. The bilevel solver is an
+C / C# / Fortran interfaces build and behave as they do upstream. Beers is an
 *additional* executable, `beers`. Upstream's own README — installation, interfaces,
 LP/QP/MIP usage — is kept at [`README_HiGHS.md`](README_HiGHS.md), its text unchanged but for
 the badge block, which reported on upstream's CI rather than this repository's.
@@ -24,7 +25,7 @@ Follower optimality is replaced by its KKT conditions. The resulting system is l
 for **complementarity**: for every follower row, `λ_i · (b_i − C_i x − D_i y) = 0`.
 
 The usual treatment linearizes that with a binary indicator and a big-M constant per row,
-which makes the relaxation weak and the numerics M-dependent. This solver instead **registers
+which makes the relaxation weak and the numerics M-dependent. Beers instead **registers
 each condition as a complementarity pair on the model** and enforces it in branch-and-bound:
 one child forces the primal side to zero, the other the dual side. No binaries, no big-M.
 
@@ -50,16 +51,18 @@ instances are vendored in [`beers/check/instances`](beers/check/instances).
 `beers --help` lists the flags — instance, time limit, thread count, relaxation,
 branching rule, cut mode, PADM mode, presolve mode. Exit status is meaningful: `0` optimal,
 `1` usage/instance/exception error, `2` infeasible, `3` time limit, `4` numerical trouble,
-`7` memory limit (`5` and `6` are reserved and not produced).
+`7` memory limit (`5` and `6` are reserved and not produced). `beers --version` prints the
+version (from the `beers-vX.Y.Z` git tags, falling back to [`beers/VERSION`](beers/VERSION)).
 
 Every feature switch is a solver option named `bilevel_<feature>`, set with `-o name=value`,
 an `--options-file` or a `--preset`; they are documented with their defaults and measured
 evidence in [`beers/docs/solver_options.md`](beers/docs/solver_options.md).
 The environment variables that remain — `BEERS_*` in the bilevel tree, `BEERS_COMPL_*` in the
 MIP layer, about eighty — are diagnostics, test hooks and the determinism controls. A retired
-variable stops the run with an error that names its replacement option or says it was removed;
-any other misspelled name is silently ignored, so check spelling against that document when a
-variable appears to do nothing.
+variable stops the run with an error that names its replacement option or says it was removed,
+and so does any variable with an old prefix (`HBS_*`, `HIGHS_COMPL_*`), naming its `BEERS_` <!-- rename-to-beers: keep -->
+spelling; any other misspelled name is silently ignored, so check spelling against that
+document when a variable appears to do nothing.
 
 > **Note on the build:** CMake is the canonical and verified build. The Bazel target is
 > best-effort and unexercised; Meson does not build the bilevel executable at all.
@@ -92,18 +95,22 @@ no optimum rather than merely not to crash.
 
 ## Repository layout
 
-Roughly half the bilevel work lives *outside* `beers/`, because complementarity has to
-be understood by the MIP layer itself.
+Every file the fork adds is under `beers/`. The files under `highs/`, `app/`, `check/` and
+`cmake/` are HiGHS's own; about seventy of them carry the fork's patches, because
+complementarity has to be understood by the MIP layer itself ([`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md)).
 
 | Path | Contents |
 |---|---|
-| `beers/` | The bilevel solver: instance loading, KKT reformulation, bilevel presolve, λ bounds, strong-duality machinery, heuristics, PADM. Its bodies compile into `libhighs` |
+| `beers/core/`, `beers/data/`, `beers/padm/` | The bilevel solver: instance loading, KKT reformulation, bilevel presolve, λ bounds, strong-duality machinery, heuristics, PADM. Its bodies compile into `libhighs` |
+| `beers/mip/` | The fork's own MIP-layer units: complementarity branching and cuts, λ-cleanup and λ-probe, the root aggregate, the tree-search driver |
+| `beers/lp_iface/`, `beers/util/` | The solver-neutral LP interface; small utilities |
+| `beers/app/` | The `beers` driver (`RunBeers.cpp`) and the presets |
+| `beers/check/` | The bilevel test suite and its vendored instances |
 | `beers/docs/` | Specifications, subsystem designs, and the research record — including measured *negative* results |
-| `beers/app/RunBeers.cpp` | The `beers` driver |
-| `highs/mip/` | Complementarity propagation and branching, the cut separators, λ-cleanup, pair remapping |
+| `beers/examples/`, `beers/cmake/`, `beers/tools/` | The user-heuristic example; build helpers (version, pristine-LP reference); maintenance scripts |
+| `highs/mip/` | Patched HiGHS MIP files: complementarity propagation and branching hooks, pair remapping |
 | `highs/presolve/HPresolve.cpp` | The complementarity-aware presolve routines |
 | `highs/lp_data/HighsLp.h` | `HighsBilevelAnnotations` — how bilevel structure reaches the solver |
-| `beers/check/` | The bilevel test suite and its vendored instances |
 | everything else | Upstream HiGHS |
 
 ## Conventions that will bite you
@@ -125,7 +132,8 @@ The full list, with the tests that pin each one, is in
 
 ## Licence and attribution
 
-MIT, as upstream HiGHS. Upstream HiGHS is by Julian Hall, Ivet Galabova, Qi Huangfu, Leona
+MIT, as upstream HiGHS. Beers is by Thomas Kleinert, Henri Lefebvre and Martin Schmidt.
+Upstream HiGHS is by Julian Hall, Ivet Galabova, Qi Huangfu, Leona
 Gottwald, Michael Feldmeier and contributors — see [`AUTHORS`](AUTHORS) and
 [`README_HiGHS.md`](README_HiGHS.md). Parts of the bilevel solver, notably the PADM heuristic
 and several instance and container types, carry Martin Schmidt as co-author in their file

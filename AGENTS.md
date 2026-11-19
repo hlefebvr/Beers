@@ -19,8 +19,8 @@ operating procedure. Later explicit user instructions take precedence.
 
 ## Branches and shared work
 
-The integration branch is `bilevel`. Start a separate feature branch from
-fresh `origin/bilevel` in a git worktree. Use conventional branch names:
+The integration branch is `main`. Start a separate feature branch from
+fresh `origin/main` in a git worktree. Use conventional branch names:
 `<type>/<short-kebab-topic>`, for example `fix/pair-remapping` or
 `chore/agent-guidance`. Choose the type for the change (`feat`, `fix`,
 `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`);
@@ -30,10 +30,10 @@ and worktrees first; leave other agents' checkouts, edits, branches and
 build directories alone. Do not stash, reset or clean a shared checkout to
 make room for your work. Keep unrelated fixes on separate branches.
 
-Commit and push the feature branch; open the PR against `bilevel`. Use
+Commit and push the feature branch; open the PR against `main`. Use
 Conventional Commit style PR titles: `type(scope): imperative summary`,
 with scope optional, for example `fix(presolve): preserve pair bounds` or
-`chore: consolidate agent guidance`. Merge or push directly to `bilevel`
+`chore: consolidate agent guidance`. Merge or push directly to `main`
 only on the owner's explicit instruction. Use `area: imperative summary`
 commit subjects, one logical change per commit. Review and required checks
 precede merging.
@@ -41,7 +41,7 @@ precede merging.
 ## Bilevel implementation
 
 Use the concrete types and `.h` / `.cpp` split already used by this layer;
-do not introduce new templates in `beers`. Its index aliases use
+do not introduce new templates in `beers/`. Its index aliases use
 `int`; a migration to `HighsInt` is a separate decision.
 
 Preserve the solver's contracts: follower rows are normalized to `<=`, the

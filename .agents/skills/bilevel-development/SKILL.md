@@ -7,7 +7,7 @@ description: Implement or validate changes to the HiGHS bilevel solver, includin
 
 Read [AGENTS.md](../../../AGENTS.md) and the relevant specifications linked
 from [the module map](../../../beers/README.md). Work in an isolated
-feature worktree based on `origin/bilevel`; never reuse another task's build.
+feature worktree based on `origin/main`; never reuse another task's build.
 Follow `AGENTS.md` for conventional branch names and PR titles.
 
 ## Build the source you are reviewing
