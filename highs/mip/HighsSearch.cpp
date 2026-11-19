@@ -1094,10 +1094,9 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
                                 pseudocost);
     } else if (beers::solved(status)) {
       const double _sb_t0 = _prof_eval ? mipsolver.timer_.read() : 0.0;
-      relaxation_->commitSolve();
+      currnode.nodeStart = relaxation_->commitSolve();
       const double _sb_t1 = _prof_eval ? mipsolver.timer_.read() : 0.0;
 
-      currnode.nodeStart = relaxation_->commitSolve();
       currnode.estimate = HighsLpRelaxation::bestEstimate(
           mipsolver, pseudocost, outcome.objective, *outcome.fractional);
       currnode.lp_objective = outcome.objective;
