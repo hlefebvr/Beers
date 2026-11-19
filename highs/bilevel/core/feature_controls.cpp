@@ -74,6 +74,21 @@ namespace highs::bilevel::core
       "HBS_TREE_ASYNC_MIN_OPEN", "HBS_TREE_ASYNC_HEARTBEAT", "HBS_PLUNGE",
       "HBS_TREE_WORKERS",
     };
+
+    // What the retired-variable error adds for a variable whose value meant
+    // more than on/off: where that part of the value is set now.
+    const char*
+    retired_hint(const std::string& name)
+    {
+      if (name == "HBS_PADM")
+        return "; its stopping mode is the flag -P first | stationary | "
+               "improve, and -P off switches root and node PADM off";
+      if (name == "HBS_PADM_NODE")
+        return "; on runs node PADM at every 50th evaluated open node, and "
+               "another frequency is the C++ API's Options::padm_node_freq "
+               "(HBS_TEST_PADM_NODE_FREQ in tests)";
+      return "";
+    }
   } // namespace
 
   const std::vector<FeatureControl>&
@@ -465,7 +480,8 @@ namespace highs::bilevel::core
             if (std::getenv(name.c_str()))
               msg += "Error: the environment variable " + name +
                      " is no longer read; use the solver option " + c.name +
-                     " instead (-o " + c.name + "=<value>).\n";
+                     " instead (-o " + c.name + "=<value>)" +
+                     retired_hint(name) + ".\n";
           }
       }
     for (const char* name : kRemovedEnvironment)

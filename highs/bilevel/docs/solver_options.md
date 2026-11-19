@@ -354,6 +354,16 @@ their value is fixed in the code or their code is deleted, and
 `HIGHS_COMPL_PROBE_STALL_MIN`, `HIGHS_COMPL_PROBE_TIME`,
 `HIGHS_COMPL_PROP_DYN`, `HIGHS_COMPL_TILT`, `HIGHS_COMPL_TILT_L`.
 
+Five names in the Replaces column, `HBS_UL_FBBT`, `HBS_PADM`,
+`HBS_SD_DUAL_SEED`, `HBS_USERSOL_DUAL_REPAIR` and `HBS_PROBE_REDCOST`, were
+not read even before the feature controls: the knob pruning of 2026-11-19
+had already removed them, together with the 82 above (87 names in all).
+They are refused with the name of the option that holds their feature now.
+The error for `HBS_PADM` also names `-P` (its stopping mode), and the one
+for `HBS_PADM_NODE` says that node PADM runs at every 50th evaluated open
+node, a frequency set only through the C++ API (`Options::padm_node_freq`)
+or the test hook `HBS_TEST_PADM_NODE_FREQ`.
+
 ## `HBS_*` environment variables (solver wrapper, `highs/bilevel/`)
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
