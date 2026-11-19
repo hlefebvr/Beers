@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# CTest cases for the standalone HiGHS bilevel solver (beers).
+# CTest cases for Beers, the bilevel solver (binary beers).
 #
 # Drives the binary through check_kkt_bounds.py, which asserts the returned
 # objective equals the reference optimum in reference_optima.txt (and that the
