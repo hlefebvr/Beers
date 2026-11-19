@@ -342,7 +342,12 @@ class NodeRelaxation {
       const NodeRelaxationSetup& setup) const = 0;
 
   // The joint LP over (x, y, lambda, slacks) and the cut rows when the
-  // implementation solves it at every node, else nullptr.
+  // implementation solves it at every node, else nullptr.  When non-null it
+  // must be setup.joint_lp, the worker's joint LP: the driver separates
+  // that LP at the node and runs the stock tree heuristics from its point,
+  // and treats any other pointer as nullptr (pool-only separation through
+  // acceptCuts, no stock heuristics).  The branching-point strategy's LP
+  // service works on the returned LP.
   virtual HighsLpRelaxation* jointLp() { return nullptr; }
 };
 

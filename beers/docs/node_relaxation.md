@@ -130,7 +130,7 @@ And without the optional parts:
 
 | you do not provide | the search |
 |---|---|
-| `jointLp()` | separates node cuts at your point from the pools alone (section 5); skips the stock tree heuristics (they read the worker's LP point); gives the branching-point strategy no LP service (it proposes the node point) |
+| `jointLp()` (or it returns a pointer other than `setup.joint_lp`) | separates node cuts at your point from the pools alone (section 5); skips the stock tree heuristics (they read the worker's LP point); gives the branching-point strategy no LP service (it proposes the node point) |
 | `reduceDomainWithDuals` | no reduced-cost fixing or tightening at the node |
 | `boundConflict` / `infeasibilityConflict` | no conflicts from proofs |
 | `reducedCosts` | branches the all-fixed fallback in the direction of the model costs |
@@ -161,8 +161,9 @@ search's LP iteration counts. The "Synthetic ticks" report row still reads the r
 ## 5. Cut rows
 
 Cuts on the lambda side cannot be ruled out, so rows reach you through one call:
-`acceptCuts(HighsCutSet&)`. With a joint LP (`jointLp() != nullptr`) the driver separates
-that LP as before and never calls it. Without one, the driver separates the worker's and
+`acceptCuts(HighsCutSet&)`. With a joint LP the driver separates that LP and never calls
+it. A joint LP is `setup.joint_lp`, the worker's LP: `jointLp()` returns either that pointer
+or `nullptr`, and the driver treats any other pointer as `nullptr`. Without one, the driver separates the worker's and
 the global cut pool at your last point (`beers/node/cut_handover.cpp`) and hands over
 the rows `cutRowSupport()` allows: `kNone` (no separation for you at all), `kWithoutDualColumns`
 (rows with an entry on a lower-level dual column are refused: the pair duals and the

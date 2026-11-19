@@ -596,6 +596,14 @@ bool HighsTreeSearchDriver::pruneNode(HighsInt i) {
       profiling_->stop(kMipClockNodePrunedLoop);
     return mipdata_->workers[i].getGlobalDomain().infeasible() || pruned;
 }
+// The worker's search solves the worker's joint LP at its nodes: its
+// relaxation's jointLp() is that LP.  Any other pointer is treated as no
+// joint LP, so node separation and the stock heuristics never work on an LP
+// the relaxation does not read.
+static bool solvesWorkerLp(HighsMipWorker& worker) {
+  return worker.search_ptr_->relaxation().jointLp() ==
+         &worker.getLpRelaxation();
+}
 bool HighsTreeSearchDriver::separateAndStoreBasis(HighsInt i) {
     DrvTimer _dt(_drv_prof, timer_, mipdata_->drv_sepa_time_);
     HighsMipWorker& worker = mipdata_->workers[i];
@@ -606,7 +614,7 @@ bool HighsTreeSearchDriver::separateAndStoreBasis(HighsInt i) {
       // Without a joint LP the worker's LP is not the node's relaxation:
       // the pools alone are separated, at the relaxation's point.
       beers::NodeRelaxation& relaxation = worker.search_ptr_->relaxation();
-      if (relaxation.jointLp())
+      if (solvesWorkerLp(worker))
         worker.sepa_ptr_->separate(worker.search_ptr_->getLocalDomain());
       else
         beers::separateCutsForRelaxation(
@@ -674,7 +682,7 @@ bool HighsTreeSearchDriver::runHeuristics(HighsInt i) {
 
     // The stock heuristics below start from the worker's LP point, which is
     // the node's only with a joint LP.
-    if (!worker.search_ptr_->relaxation().jointLp())
+    if (!solvesWorkerLp(worker))
       return worker.getGlobalDomain().infeasible();
 
     if (!mipdata_->parallelLockActive())
