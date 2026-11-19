@@ -49,7 +49,7 @@ though it cannot change a plain solve.
 | Change | Notes |
 |---|---|
 | Free-format MPS reader speedups | Pure win, no behaviour change |
-| `-fno-semantic-interposition` (`highs/CMakeLists.txt`) | Bit-identical results, 15–25% faster node LPs |
+| `-fno-semantic-interposition` (`highs/CMakeLists.txt`) | Bit-identical results, about 2 % of total time on the 434-instance set |
 | LP solver: work counters, three correctness fixes, the NLA debug-level gate | Listed in `untuned_lp_side.md`; checked against pristine 1.15.1 by the LP agreement tests |
 | `HighsCutPool` deferred retraction | Fixes a real cut-lifetime bug |
 | `HighsCutSense` | Fixes a class of silent wrong-answer bugs |

@@ -49,11 +49,21 @@ option the two tests are not registered.
   `primal_simplex_bound_perturbation_multiplier`). The removed
   ones with a measured verdict are listed in
   [solver_options.md, Removed options](solver_options.md#removed-options).
-  `HBS_NODE_PROFILE` prints MIP-side lines only. Two compile flags of the
-  fork's build are not part of pristine 1.15.1's build (`highs/CMakeLists.txt`,
-  FAST_BUILD `highs` target): `-fno-semantic-interposition` on the library
-  (Unix, GCC or Clang) and `-falign-loops=32` on `util/HighsSparseMatrix.cpp`
-  (x86, when the compiler accepts it).
+  `HBS_NODE_PROFILE` prints MIP-side lines only.
+- One compile flag of the fork's build is not part of pristine 1.15.1's
+  build: `-fno-semantic-interposition` on the shared library
+  (`highs/CMakeLists.txt`, FAST_BUILD `highs` target, Unix, GCC or Clang).
+  It is a setting of the library build as a whole and names no HiGHS source
+  file. Building without it costs 2.0 % of total time at default settings
+  and 2.5 % under the literature preset (434 instances, 300 s, one thread,
+  2026-11-19; identical trees). The loop alignment the fork once set on
+  `util/HighsSparseMatrix.cpp` (`-falign-loops=32`) is removed: it tuned
+  the code layout of one HiGHS source file. Its removal changed total time
+  by 0.5 % and 0.3 % on the same set, inside the run-to-run noise, and no
+  tree. With the node-LP engine the library link also carries
+  `-Bsymbolic-functions` (Linux, GCC or Clang): it binds the library's own
+  function calls locally for the engine's cross-unit calls and changes no
+  arithmetic ([pin_engine_design.md](pin_engine_design.md)).
 - The engine-only pin fixture cases read a pre-captured fixture directory
   (CMake `HBS_PIN_FIXTURE_SOURCE`; not registered without it): the node-LP
   trace that captured them was a tuned-simplex instrument.
