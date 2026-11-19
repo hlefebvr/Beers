@@ -631,7 +631,7 @@ namespace highs::bilevel
         /// Budget units the engine spent: under HBS_DETERMINISTIC its
         /// deterministic work (simplex ticks at det_ticks_per_sec), wall
         /// seconds otherwise.  Set by padm_run_root only (the
-        /// HBS_PADM_NOPOINT_CAP charge); 0 elsewhere.
+        /// padm_nopoint_cap charge); 0 elsewhere.
         Real effort = Real(0);
         /// A root PADM lane that a wall limit (its safety net or the -t
         /// deadline) cut before its tick budget: its point depends on

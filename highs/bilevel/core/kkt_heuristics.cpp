@@ -1250,7 +1250,7 @@ namespace highs::bilevel
         polish_and_push(std::move(gc), polish_tag);
       }
 
-      // HBS_PADM_NOPOINT_CAP (seconds, default 45): caps the "no point
+      // padm_nopoint_cap (45 seconds): caps the "no point
       // exists yet" override below IN TOTAL over padm-root + padm-alt, so
       // a PADM that finds nothing leaves budget for the DVS fallback at
       // the end of root instead of taking all of the remaining effort.
@@ -1346,7 +1346,7 @@ namespace highs::bilevel
             stopped_at_bound_ = true;
             return;
           }
-        // HBS_DVS_EARLY_NOPOINT (default ON, needs HBS_DVS_NOPOINT): the
+        // dvs_early_nopoint (on whenever HBS_DVS_NOPOINT is): the
         // lane found nothing because its cold start ran out of its short
         // cap (no presolve: satellites2-40 spends the whole 1 s in the
         // start LPs) and no point is in hand -> run the fallback
@@ -1810,7 +1810,7 @@ namespace highs::bilevel
         const RootPrimalConfig& rpc = root_primal_config();
         if (!rpc.dvs || r_.sd_exact_mode())
           return;
-        // HBS_DVS_MAX_NNZ: the seeded walk is DEAD on big models, so do not
+        // dvs_max_nnz: the seeded walk is DEAD on big models, so do not
         // pay its start LP there.  Measured over rpb-lean-434 and
         // rpb-mid-434 (434 instances each, 2026-09-27): above 10 000
         // presolved nonzeros the walk does 0 pivots and 1 LP in 97 of 97
@@ -1897,8 +1897,8 @@ namespace highs::bilevel
         P.dstart_ipm = ipm;
         P.dry_secs = rpc.dvs_dry;
         // The lane's dry window is relative: the time the walk took to its
-        // last new best, floored at HBS_DVS_ROOTLP_DRY_MIN and capped at
-        // HBS_DVS_DRY.  Measured on easy.txt: 71 lane calls spent 16.8 of
+        // last new best, floored at dvs_rootlp_dry_min and capped at
+        // dvs_dry.  Measured on easy.txt: 71 lane calls spent 16.8 of
         // 23.1 effort seconds in the dry tail after their last improvement;
         // the general* wins improve last at ~0.01.
         if (rootlp)
@@ -3433,7 +3433,7 @@ namespace highs::bilevel
         // The suffix names WHAT THE WALK IS SEEDED FROM, not where in the
         // chain it sits.  "lane" and "fallback" named the call site, which
         // said nothing about the mechanism and was actively wrong for the
-        // fallback: its early call point (HBS_DVS_EARLY_NOPOINT, on by
+        // fallback: its early call point (dvs_early_nopoint, on by
         // default) fires inside the lane, AHEAD of PADM, so a
         // position-based name would have read "end of root" for a run that
         // is not at the end of root.  On the 434-instance rpv2-300 run all

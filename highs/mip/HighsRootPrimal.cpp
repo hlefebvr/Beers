@@ -31,10 +31,10 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
   // COMPLEMENTARITY RINS (HBS_CLNS, default on): pin the pairs on which
   // the incumbent and the root LP agree and search the restricted pair tree
   // (HighsPrimalHeuristics::complementarityLns).  Root only, before the
-  // first node.  Relaxation ladder (HBS_CLNS_LADDER, unpin fractions): a
+  // first node.  Relaxation ladder (clns_ladder, unpin fractions): a
   // neighbourhood searched EXHAUSTIVELY is retried with the least confident
   // pins dropped; a run that hits its node/effort cap ends the ladder.  One
-  // budget (HBS_CLNS_TIME, budget seconds: effort seconds under
+  // budget (clns_time, budget seconds: effort seconds under
   // HBS_DETERMINISTIC, see complementarityLns) over the whole ladder.
   const auto& rpc = highs::bilevel::core::root_primal_config();
   // Options::builtin_root_heuristics(false) reaches here as the HiGHS option

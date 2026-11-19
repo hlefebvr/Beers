@@ -461,7 +461,7 @@ namespace highs::bilevel
       void
       dvs_nopoint(const HighsCallbackOutput* data_out,
                    HighsCallbackInput* data_in, bool after_pass);
-      // The fallback's cap: HBS_DVS_NOPOINT_TIME, default
+      // The fallback's cap: dvs_nopoint_time, default
       // min(30, 0.1 * time limit).
       double dvs_nopoint_cap() const;
       void
@@ -1050,7 +1050,7 @@ namespace highs::bilevel
       const Real entry_primal_bound_;
       // HBS_HEUR_ROUND_BUDGETED: the polish's suppression arm.
       const bool round_budgeted_;
-      // HBS_PADM_NOPOINT_CAP, in TOTAL over padm-root + padm-alt.
+      // padm_nopoint_cap, in TOTAL over padm-root + padm-alt.
       const double padm_nopoint_cap_;
       // User-heuristic call-point bits taking part in this round, and the
       // call point their contexts report.
