@@ -164,10 +164,9 @@ main(int argc, char** argv)
 
   std::string instance_path = "";
   int         time_limit    = 3600;
-  bool        check_follower_unboundedness = true;
   double      follower_unboundedness_time_limit = 1.0;
   double      memory_limit_gb = 0.0;  // 0 = no deterministic cap (live check only)
-  // The root-aggregated SD block is unconditional (only HBS_SD_EXACT
+  // The root-aggregated SD block is unconditional (only bilevel_sd_exact_row
   // pre-empts it), so there is no option for it.  -R and -X are GONE: they
   // are absent from short_opts_ext above, so both are REJECTED with
   // "invalid option".  Do not reinstate -R, or the claim that it is still
@@ -259,9 +258,10 @@ main(int argc, char** argv)
       "  -p, --presolve <mode>     on | off | choose (default). off = the\n"
       "                            original-column-space debug route\n"
       "      --check-follower-unboundedness\n"
-      "                            follower presolve recession LP (default on)\n"
+      "                            follower presolve recession LP (default on;\n"
+      "                            -o bilevel_follower_unboundedness_check=on)\n"
       "      --no-check-follower-unboundedness\n"
-      "                            disable the follower recession check\n"
+      "                            disable it (...=off)\n"
       "      --follower-unboundedness-time-limit <secs>\n"
       "                            whole-check cap (default 1; 0 skips)\n"
       "  -V, --verbose             verbose output\n"
@@ -324,10 +324,10 @@ main(int argc, char** argv)
         case 'i': instance_path = optarg;  break;
         case 't': time_limit    = parse_int(optarg, "time limit (-t)"); break;
         case kOptCheckFollowerUnboundedness:
-          check_follower_unboundedness = true;
+          highs_options.emplace_back("bilevel_follower_unboundedness_check", "on");
           break;
         case kOptNoCheckFollowerUnboundedness:
-          check_follower_unboundedness = false;
+          highs_options.emplace_back("bilevel_follower_unboundedness_check", "off");
           break;
         case kOptFollowerUnboundednessTimeLimit:
           follower_unboundedness_time_limit = parse_double(
@@ -543,7 +543,6 @@ main(int argc, char** argv)
       typename Solver::Options options;
       options
         .time_limit(Real(time_limit))
-        .check_follower_unboundedness(check_follower_unboundedness)
         .follower_unboundedness_time_limit(follower_unboundedness_time_limit)
         .memory_limit_gb(Real(memory_limit_gb))
         .branching_rule(branching_rule)

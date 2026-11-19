@@ -64,9 +64,9 @@ all of them plus a re-expansion pass. Bound pinning delivers the same Δk
 ## 2. Component C1 — `LLPresolve` (new: `highs/bilevel/core/ll_presolve.h`)
 
 Runs at the top of `KktReformulation::build_model()` on `data_` +
-`primal_vars`, before `hpr`. Env gate `HBS_LL_PRESOLVE` (default **on**;
-`HBS_LL_PRESOLVE=off` disables; sub-gates `HBS_LL_DUALITY_FIX`,
-`HBS_LL_DEADROWS`, `HBS_LL_ELASTIC` for A/B).
+`primal_vars`, before `hpr`. Env gate `bilevel_presolve_lower_level` (default **on**;
+`bilevel_presolve_lower_level=off` disables; sub-gates `bilevel_ll_duality_fixing`,
+`bilevel_ll_dead_rows`, `bilevel_ll_elastic_chain` for A/B).
 
 **Rule order matters**: fixings shrink the boxes the FBBT uses.
 
@@ -141,7 +141,7 @@ Certificate note: this chain is regime-1-sound because every input fact
 (release, dead row) was follower-only certified; the stationarity system is
 follower data by construction.
 
-### C1.e Empty-D rows (`HBS_LL_EMPTY_D`, 2026-09-11)
+### C1.e Empty-D rows (`bilevel_ll_empty_d_rows`, 2026-09-11)
 
 NAMING NOTE: the source calls the dominated-bounds rule **C1.d** (it postdates
 this section's "C1.d Records & stats" heading, which was never renamed), so
@@ -328,8 +328,8 @@ highs/bilevel/core/ll_presolve.h) reduces the bilevel instance:
   treated like a dead row.
 - C3 lambda-ub FBBT: moved into HPresolve (section 4).
 
-Env gates: HBS_LL_PRESOLVE (master, default on; "off"/"0" disables),
-sub-gates HBS_LL_DUALITY_FIX / HBS_LL_DEADROWS / HBS_LL_ELASTIC. A stats
+Env gates: bilevel_presolve_lower_level (master, default on; "off"/"0" disables),
+sub-gates bilevel_ll_duality_fixing / bilevel_ll_dead_rows / bilevel_ll_elastic_chain. A stats
 block ("Lower-level presolve") is printed next to the "Bilevel structure"
 report after build_model().
 

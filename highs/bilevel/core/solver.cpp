@@ -179,7 +179,13 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
             option_probe.setOptionValue("threads", HighsInt{1});
             option_probe.setOptionValue("parallel", "off");
           }
-        if (options.check_follower_unboundedness())
+        // The feature controls of this run, from the same list: the
+        // presolve and the model build below read them before configure()
+        // applies the list to the KKT model.
+        const FeatureControlFields features = option_probe.getOptions();
+        problem_.set_feature_controls(features);
+        ll_options.features = features;
+        if (features.bilevel_follower_unboundedness_check)
           {
             HighsInt effective_threads = 0;
             option_probe.getOptionValue("threads", effective_threads);
@@ -285,7 +291,7 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // snapshots the dual column bounds, which must be final by then
         // (see the note at build_model's tail).
         //
-        // Skipped when HBS_SD_EXACT fired: the exact persistent row already
+        // Skipped when bilevel_sd_exact_row fired: the exact persistent row already
         // supersedes the root aggregation, and combining them produced a
         // wrong Infeasible verdict.  (rationale + measurements:
         // docs/sd_lazy_modes.md)
@@ -333,7 +339,7 @@ HiGHSBilevelSolver::add_root_cuts(const Options& options,
         // non-matching family (interdiction/general/T).  Where it DOES
         // match it is the only technique that moves the tree-* root bound
         // off 0 (0 -> 17.9-19.8; CGLP closure, level-1 RLT, SD/McCormick
-        // and Slater all measured exactly 0).  HBS_STRATEGY_CUTS=0 exists
+        // and Slater all measured exactly 0).  bilevel_strategy_value_cuts=off exists
         // only for literature-only comparison arms.
         problem_.add_strategy_value_root_cuts(options.time_limit(),
           configured_threads(), std::max(Real(0), options.time_limit() -
@@ -403,6 +409,19 @@ HiGHSBilevelSolver::algorithm_info()
           + " using " + ::highs::bilevel::util::hgs_version() + ".";
       }
 
+// The run's options as configure() will apply them: the option list on a
+// fresh Highs.  A setting HiGHS rejects is skipped here; the reformulation
+// reports it and stops the run.
+static HighsOptions
+resolved_options(const Options& options)
+      {
+        Highs probe;
+        probe.setOptionValue("output_flag", false);
+        for (const auto& kv : options.highs_options())
+          probe.setOptionValue(kv.first, kv.second);
+        return probe.getOptions();
+      }
+
 void
 HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode relaxation)
       {
@@ -426,6 +445,7 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
             : options.padm_mode() == 2 ? "stationary"
                                        : "objective-cut improvement";
 
+        const HighsOptions resolved = resolved_options(options);
         lg::log_footer_time_limit(double(options.time_limit()));
         std::cout << lg::log_title("Configuration");
         if (!options.preset().empty())
@@ -435,7 +455,7 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
                                      ? "lp-lp" : "mip-lp");
         std::cout << lg::log_row(
           "Time limit", std::to_string((long long)options.time_limit()) + " s");
-        if (options.check_follower_unboundedness())
+        if (resolved.bilevel_follower_unboundedness_check)
           {
             std::ostringstream cap;
             cap << options.follower_unboundedness_time_limit()
@@ -499,7 +519,7 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
                         ? "off (separation disabled)" : ", freq 1"))
               : "off");
         // Root aggregation is the ONLY surviving SD cut mechanism.
-        // HBS_SD_EXACT outranks it where its certificate holds, but that is
+        // bilevel_sd_exact_row outranks it where its certificate holds, but that is
         // per-instance STATE decided after this banner -- the firing path
         // prints its own line.  (docs/sd_lazy_modes.md)
         std::cout << lg::log_row("Strong duality",
@@ -528,21 +548,13 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
           }
 
         // Features: every feature control whose value differs from its
-        // default, resolved from the option list the way configure() will
-        // apply it, and whether the preset or the command line set it.  A
-        // setting HiGHS rejects is reported (and stops the run) when the
-        // reformulation applies the list.
+        // default, and whether the preset or the command line set it.
         {
-          Highs probe;
-          probe.setOptionValue("output_flag", false);
           const auto& list = options.highs_options();
-          for (const auto& kv : list)
-            probe.setOptionValue(kv.first, kv.second);
           std::vector<std::string> rows;
           for (const FeatureControl& c : feature_controls())
             {
-              const std::string value =
-                  feature_control_value(probe.getOptions(), c);
+              const std::string value = feature_control_value(resolved, c);
               if (value == feature_control_default(c)) continue;
               bool from_preset = false;
               for (std::size_t i = 0; i < list.size(); ++i)

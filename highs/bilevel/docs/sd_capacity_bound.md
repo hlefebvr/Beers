@@ -69,7 +69,7 @@ NEAR-WHOLE regions (exclude <= 3) can have entering-cut <= budget
 SCOPE -- what this test does and does not prove. The synthetic instance is
 trivially easy: baseline (all flags OFF) already solves it to the correct
 optimum at 0 nodes, so every config reaches Status Optimal whether or not
-HBS_SD_EXACT does anything at all. The test is therefore a SOUNDNESS
+bilevel_sd_exact_row does anything at all. The test is therefore a SOUNDNESS
 regression guard, not a demonstration that the feature helps: it catches a
 future change that makes the exact SD row cut off the true optimum (the
 bounds would move off the brute-forced value), which is the failure mode
@@ -79,7 +79,7 @@ instances (baseline does not finish within the time limit there); nothing
 in that file measures that.
 
 Config (b) also asserts the certificate FIRED on both the binary and the
-continuous variant: the certificate gating HBS_SD_EXACT is purely
+continuous variant: the certificate gating bilevel_sd_exact_row is purely
 structural -- declared types in data_ are meaningless under -r lp-lp,
 which relaxes only model_ -- and the continuous twin guards against ever
 reintroducing a declared-type check.
@@ -126,7 +126,7 @@ Lambda*p + sum_j t_j <= phi(y) at optimality.
 The two real gated-network instances used to be read from a sibling
 BOBILib checkout via HBS_BOBILIB_DIR, which meant that on any machine
 without that checkout these tests silently vanished and the only remaining
-HBS_SD_EXACT coverage was hbs_unit_sd_bruteforce -- an instance baseline
+bilevel_sd_exact_row coverage was hbs_unit_sd_bruteforce -- an instance baseline
 already solves at 0 nodes, i.e. no real coverage at all. Vendoring costs
 ~6 KB and makes the regression net unconditional.
 # Staged from source comments: SD capacity-bound lazy tightening
@@ -272,7 +272,7 @@ move is still available there. To close this, show either
   capacity bound, which would then re-derive on `P'` for free.
 
 A counterexample would equally settle it. None has been found; the
-`HBS_SD_CAPBOUND_LAZY` path is mutation-checked end to end
+`bilevel_sd_capacity_bounds` path is mutation-checked end to end
 (`HBS_SD_CAPBOUND_MUT`, bites at 0.7/0.5), and no objective disagreement has
 ever been observed on the family.
 
@@ -283,7 +283,7 @@ ever been observed on the family.
   provider is certified or whether it reaches a witness row. The knob is an
   experiment knob whose real deployment is the lazy path, so the cost is only
   paid in experiments, and the guard is trivially auditable.
-* **`HBS_SD_CAPBOUND_LAZY` (default ON): C1.d IS NOT STOOD DOWN.** Standing it
+* **`bilevel_sd_capacity_bounds` (default ON): C1.d IS NOT STOOD DOWN.** Standing it
   down would forfeit C1.d's `pairs_removed` on every interdiction instance --
   the largest measured win in this line of work (+9 solved). Trading a measured
   win of that size for an unfalsified, argued-against hazard is the wrong side

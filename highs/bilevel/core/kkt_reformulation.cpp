@@ -9,6 +9,7 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
+#include <cassert>
 #include <stdexcept>
 
 #include <bilevel/core/kkt_reformulation.h>
@@ -45,7 +46,7 @@ KktReformulation::run_bilevel_presolve(const LLPresolveOptions& options)
         // Keep upper-level presolve first: it changes only leader bounds,
         // so D/dl and original follower bounds/senses remain available to
         // the optional recession rule at the start of follower presolve.
-        ul_presolve_.run(data_);
+        ul_presolve_.run(data_, features_);
         const auto outcome = ll_presolve_.run(data_, options);
         bilevel_presolve_done_ = true;
         return outcome;
@@ -72,7 +73,7 @@ KktReformulation::derive_dual_facts()
         // (lambda_bound_derivation.hpp -- no LPs, no fingerprint).
         // REPRESENTATIVE-valid, TIGHTEN ONLY: the dual zeroing above may
         // already be stronger on a given column.  Stamps the validity
-        // class C1.d decides on.  HBS_LAMBDA_DERIVED=0 disables.
+        // class C1.d decides on.  bilevel_derived_dual_bounds=off disables.
         derive_and_apply_lambda_bounds();
         // C1.d commit: zero the mu of follower bounds -- BOTH sides, mu_ub and
         // mu_lb -- already implied by a singleton LL row, so
@@ -165,12 +166,12 @@ KktReformulation::build_model()
         // Must run BEFORE hpr: it applies its reductions by pinning bounds
         // in data_.primal_vars and flipping LL row senses in
         // data_.constraint_sense -- no structural change, so every index
-        // formula below stays valid.  HBS_LL_PRESOLVE=off disables.
+        // formula below stays valid.  bilevel_presolve_lower_level=off disables.
         // Upper-level presolve (see ul_presolve.hpp): dominated-column fixing
         // of pure-leader columns (decoupled from the follower, so sound under
         // complementarity where HiGHS disables dual reductions wholesale). Runs
         // BEFORE ll_presolve so any future leader-box tightening feeds the
-        // follower certificates. Pins bounds in data_ only; HBS_UL_PRESOLVE=off
+        // follower certificates. Pins bounds in data_ only; bilevel_presolve_upper_level=off
         // disables.
         if (run_bilevel_presolve() != BilevelPresolveOutcome::kReady)
           throw std::logic_error("cannot build KKT model after terminal bilevel presolve");
@@ -193,7 +194,7 @@ KktReformulation::build_model()
         ModelBuilder::dual_lower_level(model_, data_, first_dual_var_idx_,
                                        dual_facts_);
         publish_follower_free_duals();
-        // HBS_SD_EXACT (default on, strict certificate gate): when the
+        // bilevel_sd_exact_row (default on, strict certificate gate): when the
         // STRUCTURE certifies the linking leader vars are implied binary,
         // add the exact SD row, re-declare the linking vars (only) as
         // binary, and drop ALL complementarities --
@@ -251,8 +252,7 @@ KktReformulation::derive_and_apply_lambda_bounds()
         // DISCRETIONARY off-switch, with the MANDATORY override: where the
         // structural certificate chain fires there is no harm channel for a
         // tighter lambda bound, so the flag does not reach those instances.
-        if (!::highs::bilevel::util::hbs_env_on("HBS_LAMBDA_DERIVED", true) &&
-            !sd_exact_gates_pass())
+        if (!features_.bilevel_derived_dual_bounds && !sd_exact_gates_pass())
           return;
         // The shared column marks: a column touched only by rows C1.b's
         // forced-row rule or C1.c's positive lambda pin FLIPPED to '=' keeps
@@ -450,8 +450,8 @@ KktReformulation::publish_capbound_links(const gated_network::Consensus& S)
         // fingerprint, the zero-sum certificate, and the cu check) already
         // restricts this to instances where the bound is provably valid, so
         // flipping the default only affects instances it was designed for.
-        // HBS_SD_CAPBOUND_LAZY=0 disables.
-        if (!::highs::bilevel::util::hbs_env_on("HBS_SD_CAPBOUND_LAZY", true))
+        // bilevel_sd_capacity_bounds=off disables.
+        if (!features_.bilevel_sd_capacity_bounds)
           return;
 
         // The bound is stated in the FOLLOWER value phi(y), but the separator
@@ -656,7 +656,7 @@ KktReformulation::add_exact_sd_row(const sd_exact::SdRowSpec& spec, const core::
 void
 KktReformulation::add_complementarity_pairs()
       {
-        // HBS_SD_EXACT fired (enable_sd_exact_mode()): the exact SD row +
+        // bilevel_sd_exact_row fired (enable_sd_exact_mode()): the exact SD row +
         // binary leader already certify follower optimality at every binary
         // leaf (see add_exact_sd_row()'s docs) -- complementarity would be
         // redundant, and merely REGISTERING pairs (even if never branched
@@ -849,8 +849,9 @@ KktReformulation::Count
 KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count threads,
                                                  Real wall_cap)
       {
-        // DEFAULT ON; HBS_STRATEGY_CUTS=0 disables (literature-only arms).
-        if (!::highs::bilevel::util::hbs_env_on("HBS_STRATEGY_CUTS", true))
+        // DEFAULT ON; bilevel_strategy_value_cuts=off disables
+        // (literature-only arms).
+        if (!features_.bilevel_strategy_value_cuts)
           return 0;
         // The HPR, integrality relaxed: a model only (no solve here); the
         // Kelley closure loads it into its LP once the structure matches.
@@ -1319,6 +1320,9 @@ KktReformulation::configure(Count threads, bool output,
             model_.setOptionValue("threads", HighsInt{1});
             model_.setOptionValue("parallel", "off");
           }
+        // The bilevel layer read the same list before the presolve
+        // (set_feature_controls); both readers must agree.
+        assert(feature_controls_equal(features_, model_.getOptions()));
       }
 
 bool
@@ -1349,9 +1353,9 @@ KktReformulation::model_is_mip() const
 bool
 KktReformulation::sd_exact_static_gates_pass()
       {
-        // DEFAULT ON; HBS_SD_EXACT=0 disables.  An instance that does not
-        // certify is untouched.
-        if (!::highs::bilevel::util::hbs_env_on("HBS_SD_EXACT", true))
+        // DEFAULT ON; bilevel_sd_exact_row=off disables.  An instance that
+        // does not certify is untouched.
+        if (!features_.bilevel_sd_exact_row)
           return false;
         if (!sd_exact::leader_binarization_certified(model_, data_,
                                                      consensus()))

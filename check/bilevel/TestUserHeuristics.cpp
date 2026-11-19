@@ -909,7 +909,7 @@ namespace
         // the whole model before any heuristic call point.
         // ... and the SD root rows, which make the relaxation exact here:
         // the hook only fires on a root LP that is not bilevel feasible
-        setenv("HBS_LL_PRESOLVE", "off", 1);
+        options.add_highs_option("bilevel_presolve_lower_level", "off");
         setenv("HBS_SD_AGGREGATE_ROWS", "0", 1);
         options.presolve("off");
         options.add_highs_option("mip_heuristic_run_feasibility_jump", "false");

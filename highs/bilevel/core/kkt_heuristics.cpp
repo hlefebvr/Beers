@@ -3322,7 +3322,7 @@ namespace highs::bilevel
         for (Index k = 0; k < n_duals; ++k)
           sol[r_.first_dual_var_idx_ + k] = duals[k];
 
-        // HBS_SD_EXACT fired: there are no complementarity slack columns to
+        // bilevel_sd_exact_row fired: there are no complementarity slack columns to
         // fill (add_complementarity_pairs()'s sd_exact_mode_ early-out), so
         // instead fill the u_v McCormick columns directly from the incoming
         // xy/duals -- no LP solve, no side model (see add_exact_sd_row()).

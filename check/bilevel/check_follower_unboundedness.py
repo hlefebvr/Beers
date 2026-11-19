@@ -68,8 +68,8 @@ def main():
             out = run(max_stem, args, 2)
             assert 'Check time' not in out and improving not in out, out
             assert 'Single-level Reformulation\n' in out, out
-        out = run(max_stem, code=2, extra_env={'HBS_LL_PRESOLVE': 'off'})
-        assert 'off (HBS_LL_PRESOLVE)' in out and improving not in out, out
+        out = run(max_stem, ['-o', 'bilevel_presolve_lower_level=off'], 2)
+        assert 'off (bilevel_presolve_lower_level)' in out and improving not in out, out
         assert 'Check time' not in out, out
 
         for args, threads in [(['-j', '2'], '2'),

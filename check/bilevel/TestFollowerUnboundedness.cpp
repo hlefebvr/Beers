@@ -85,7 +85,7 @@ void unlimited_api_budget() {
         highs::bilevel::core::KktReformulation problem(stem.string() + ".mps", stem.string() + ".aux");
         highs::bilevel::core::HiGHSBilevelSolver solver(problem);
         highs::bilevel::core::Options options;
-        check(options.check_follower_unboundedness() &&
+        check(HighsOptions().bilevel_follower_unboundedness_check &&
               options.follower_unboundedness_time_limit() == 1.0,
               "API defaults enable the check with a one-second cap");
         options.time_limit(limit);

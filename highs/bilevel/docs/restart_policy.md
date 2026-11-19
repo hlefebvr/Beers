@@ -55,7 +55,7 @@ lineage every pair rule depends on. Measured on interKP-500-100-1-2 -R:
 value-based rules 408 nodes -> timeout with any rebuild; pseudocost rules an
 order of magnitude in nodes PER rebuild. The exception, which the log now
 states where it actually happens instead of hedging in the banner:
-HBS_SD_EXACT (default on), when its certificate fires, BINARIZES the leader
+bilevel_sd_exact_row (default on), when its certificate fires, BINARIZES the leader
 and drops the pairs -- the core model then has integer columns and restarts
 run stock even though the relaxation was LP-LP.  That path prints
 "Detected implied-binary leader: using the exact strong-duality formulation

@@ -44,16 +44,18 @@ namespace highs::bilevel::app
           {"HIGHS_COMPL_REDCOST",      "0"},
           // Lambda machinery in the tree (lambda probing: option below).
           {"HBS_LAMBDA_CLEANUP",       "0"},
-          // Strong duality: corner rows only (no EF row, no exact SD row).
-          {"HBS_SD_EXACT",             "0"},
+          // Strong duality: corner rows only (no EF row; the exact SD row
+          // is an option below).
           {"HBS_SD_AGGREGATE_EF",      "0"},
-          // Family-specific cuts.
-          {"HBS_STRATEGY_CUTS",        "0"},
           // Restarts.
           {"HBS_PAIR_RESTART",         "0"},
         },
         {
           {"bilevel_lambda_probing",          "off"},
+          // Strong duality: no exact SD row.
+          {"bilevel_sd_exact_row",            "off"},
+          // Family-specific cuts.
+          {"bilevel_strategy_value_cuts",     "off"},
         },
       },
     };

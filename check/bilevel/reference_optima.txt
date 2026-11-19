@@ -129,8 +129,8 @@ synth_nolink                  -1.0
 synth_gatemix                  2.0
 
 # Gated-network interdiction (BOBILib network-interdiction/inter-fire), vendored
-# so the HBS_SD_EXACT regression net runs without an external checkout. Optima
-# proven by HBS_SD_EXACT=1 (Optimal, primal == dual) and consistent with the
+# so the bilevel_sd_exact_row regression net runs without an external checkout. Optima
+# proven by bilevel_sd_exact_row=on (Optimal, primal == dual) and consistent with the
 # baseline incumbent, which reaches the same primal but cannot close the gap
 # within 30s (dual 7.97 and 7.0 respectively) -- that gap is what makes these
 # two discriminating for the feature.

@@ -210,7 +210,7 @@ On supportcase19_0_100 the direct bound-aware pair encoding is 714,549 columns A
 
 ## sd_exact_gates_pass call-site note (from kkt_reformulation.h, sd_exact_gates_pass)
 
-The predicate is only called when HBS_LAMBDA_DERIVED is off, but NOT for the reason one might assume. consensus() memoizes a scan of model_, so calling it earlier looks like it would move the snapshot the fingerprint is taken from -- it does not: gated_network::detect() reads only PRIMAL column bounds (leader/node/gate columns), while derive_and_apply_lambda_bounds() writes only DUAL columns (first_dual_var_idx_ + r). The fingerprint is invariant to the derivation either way. The gate is kept because it is cheap and avoids perturbing a memoized scan for no benefit on the default path; consensus()'s real first site is enable_sd_exact_mode().
+The predicate is only called when bilevel_derived_dual_bounds is off, but NOT for the reason one might assume. consensus() memoizes a scan of model_, so calling it earlier looks like it would move the snapshot the fingerprint is taken from -- it does not: gated_network::detect() reads only PRIMAL column bounds (leader/node/gate columns), while derive_and_apply_lambda_bounds() writes only DUAL columns (first_dual_var_idx_ + r). The fingerprint is invariant to the derivation either way. The gate is kept because it is cheap and avoids perturbing a memoized scan for no benefit on the default path; consensus()'s real first site is enable_sd_exact_mode().
 
 ## Slater cap headroom incident (from kkt_reformulation.h, compute_slater_dual_bounds; pipeline removed 2026-10-25)
 

@@ -35,6 +35,7 @@
 #include <string>
 #include <vector>
 
+#include <bilevel/core/feature_controls.h>
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/instance_data.h>
@@ -65,9 +66,10 @@ namespace highs::bilevel
     public:
       // Data-level presolve. Must run BEFORE ModelBuilder::hpr and BEFORE
       // ll_presolve, so its tightened leader boxes feed the follower
-      // certificates.
+      // certificates.  Off (bilevel_presolve_upper_level) leaves the data
+      // untouched.
       void
-      run(InstanceData& data);
+      run(InstanceData& data, const FeatureControlFields& features = {});
 
       const UL_Presolve_Stats& stats() const { return stats_; }
 
@@ -91,6 +93,7 @@ namespace highs::bilevel
       fbbt_leader_boxes(InstanceData& data);
 
       UL_Presolve_Stats stats_;
+      bool enabled_ = true;  //< bilevel_presolve_upper_level of the last run
     };
 
   } // namespace core

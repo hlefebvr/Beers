@@ -26,7 +26,9 @@ LLPresolve::run(InstanceData& data, const LLPresolveOptions& options)
         stats_.recession_checked = false;
         stats_.recession_secs = 0;
         stats_.recession = FollowerUnboundednessResult{};
-        enabled_ = ::highs::bilevel::util::hbs_env_gate_on("HBS_LL_PRESOLVE");
+        const FeatureControlFields& features = options.features;
+        presolve_on_ = features.bilevel_presolve_lower_level;
+        enabled_ = presolve_on_;
         if (enabled_ && options.check_follower_unboundedness)
           {
             // Upper-level presolve changes leader boxes only. The original
@@ -107,16 +109,15 @@ LLPresolve::run(InstanceData& data, const LLPresolveOptions& options)
         // C1.e's detection rides inside build_ll_structure (it is the one
         // place that already holds the per-row D lists), so its gate has to
         // be read BEFORE the call rather than in the dispatch block below.
-        empty_d_enabled_ =
-          ::highs::bilevel::util::hbs_env_gate_on("HBS_LL_EMPTY_D");
+        empty_d_enabled_ = features.bilevel_ll_empty_d_rows;
         build_ll_structure(data);
 
         // Rule order matters: fixings shrink the boxes the FBBT uses.
-        if (::highs::bilevel::util::hbs_env_gate_on("HBS_LL_DUALITY_FIX")) duality_fixing(data);
-        if (::highs::bilevel::util::hbs_env_gate_on("HBS_LL_DEADROWS"))    fbbt_rows_and_bounds(data);
-        if (::highs::bilevel::util::hbs_env_gate_on("HBS_LL_ELASTIC"))     elastic_chain(data);
+        if (features.bilevel_ll_duality_fixing)   duality_fixing(data);
+        if (features.bilevel_ll_dead_rows)        fbbt_rows_and_bounds(data);
+        if (features.bilevel_ll_elastic_chain)    elastic_chain(data);
         // C1.d LAST: it reads dead_row_/eq, which elastic_chain still writes.
-        if (::highs::bilevel::util::hbs_env_gate_on("HBS_LL_DOMBOUND"))    dominated_bounds(data);
+        if (features.bilevel_ll_dominated_bounds) dominated_bounds(data);
 
         stats_.secs += std::chrono::duration<double>(
                          std::chrono::steady_clock::now() - t0).count();
@@ -458,11 +459,11 @@ LLPresolve::print_report() const
         auto row = [](const std::string& label, const std::string& value) {
           std::cout << ::highs::bilevel::util::log_subrow(label, value);
         };
-        if (!::highs::bilevel::util::hbs_env_gate_on("HBS_LL_PRESOLVE"))
+        if (!presolve_on_)
           {
             std::cout << lg::log_row(
               "Lower level",
-              std::string("off (HBS_LL_PRESOLVE)"));
+              std::string("off (bilevel_presolve_lower_level)"));
             return;
           }
         if (!stats_.fired() && !stats_.recession_checked)

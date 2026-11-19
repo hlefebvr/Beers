@@ -182,7 +182,7 @@ struct HighsLambdaCleanup {
   enum class BuildStatus {
     kNeverBuilt,      // build() has not run (runSetup not reached yet)
     kDisabled,        // HBS_LAMBDA_CLEANUP=0: build() is not called
-    kNoPairs,         // the model carries no pairs -- e.g. HBS_SD_EXACT fired
+    kNoPairs,         // the model carries no pairs -- e.g. bilevel_sd_exact_row fired
     kClosureRefused,  // the size guard tripped, or the float set came out empty
     kOk,
   };

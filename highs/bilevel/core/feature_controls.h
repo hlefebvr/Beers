@@ -36,6 +36,20 @@ namespace highs::bilevel::core
   /// initializers.
   struct FeatureControlFields
   {
+    // Bilevel presolve and model build (read before the KKT model exists).
+    bool bilevel_presolve_upper_level = true;
+    bool bilevel_presolve_lower_level = true;
+    bool bilevel_ll_duality_fixing = true;
+    bool bilevel_ll_dead_rows = true;
+    bool bilevel_ll_elastic_chain = true;
+    bool bilevel_ll_dominated_bounds = true;
+    bool bilevel_ll_empty_d_rows = true;
+    bool bilevel_follower_unboundedness_check = true;
+    bool bilevel_derived_dual_bounds = true;
+    bool bilevel_strategy_value_cuts = true;
+    bool bilevel_sd_exact_row = true;
+    bool bilevel_sd_capacity_bounds = true;
+    // MIP solver.
     bool bilevel_lambda_probing = true;
   };
 

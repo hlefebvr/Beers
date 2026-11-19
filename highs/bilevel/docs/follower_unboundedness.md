@@ -110,7 +110,7 @@ root cuts, heuristics or tree search. An exhausted overall
 deadline returns Time limit and exit code 3. Both paths print a solving report,
 zero nodes and preparation phase timings. The result and check cost appear
 under `Bilevel Presolve -> Lower level -> Unboundedness`; its time is included
-in lower-level presolve and total preparation. `HBS_LL_PRESOLVE=off` disables
+in lower-level presolve and total preparation. `bilevel_presolve_lower_level=off` disables
 this rule along with the rest of lower-level presolve.
 
 The cone is global and does not change down the tree, so this option runs once

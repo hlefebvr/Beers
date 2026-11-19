@@ -116,7 +116,7 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   // only once an incumbent exists and re-fires on each improvement, so it
   // is inert until the primal side delivers. Self-gating on the published
   // link data, which the bilevel wrapper fills only under
-  // HBS_SD_CAPBOUND_LAZY.
+  // bilevel_sd_capacity_bounds.
   if (!mipsolver.model_->bilevel_.sd_capbound.links.empty())
     separators.emplace_back(new HighsSdCapBoundCuts(mipsolver, mipworker));
 

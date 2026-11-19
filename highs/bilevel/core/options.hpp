@@ -29,7 +29,6 @@ namespace highs::bilevel
       Options()
         : time_limit_(3600.0)
         , threads_(1)
-        , check_follower_unboundedness_(true)
         , follower_unboundedness_time_limit_(1.0)
         , branching_rule_(0)
         , verbose_(false)
@@ -51,7 +50,10 @@ namespace highs::bilevel
       {}
 
       // setters (fluent)
-      Options& check_follower_unboundedness(bool v) { check_follower_unboundedness_ = v; return *this; }
+      /// Shorthand for the option bilevel_follower_unboundedness_check
+      /// (appended to the option list; CLI --[no-]check-follower-unboundedness).
+      Options& check_follower_unboundedness(bool v)
+      { return add_highs_option("bilevel_follower_unboundedness_check", v ? "on" : "off"); }
       Options& follower_unboundedness_time_limit(Real v) { follower_unboundedness_time_limit_ = v; return *this; }
       Options& time_limit(Real v)            { time_limit_ = v;              return *this; }
       // Deterministic cap, in GB, on the estimated open-node storage (0 = none;
@@ -101,7 +103,6 @@ namespace highs::bilevel
         highs_option_from_preset_.push_back(1);                               return *this; }
 
       // getters
-      bool check_follower_unboundedness() const { return check_follower_unboundedness_; }
       Real follower_unboundedness_time_limit() const { return follower_unboundedness_time_limit_; }
       Real  time_limit()            const { return time_limit_; }
       Real  memory_limit_gb()       const { return memory_limit_gb_; }
@@ -134,7 +135,6 @@ namespace highs::bilevel
     private:
       Real  time_limit_;
       Count threads_;
-      bool check_follower_unboundedness_;  //< Original-follower recession LP, default on
       Real follower_unboundedness_time_limit_;  //< Whole check cap, seconds (0 skips)
       int   branching_rule_;
       bool  verbose_;

@@ -15,10 +15,10 @@ shared owner:
 
 | tightening | where | interface | rounds? | flag |
 |---|---|---|---|---|
-| `ll_presolve` dual zeroing (C1/C2) | bilevel build (`derive_dual_facts`, facts table) | `DualColumnFacts` | one-off | `HBS_LL_PRESOLVE` |
+| `ll_presolve` dual zeroing (C1/C2) | bilevel build (`derive_dual_facts`, facts table) | `DualColumnFacts` | one-off | `bilevel_presolve_lower_level` |
 | C3 stationarity FBBT | **`HPresolve::complementarityBoundTighten`** (member-ub commit from the scratch pass) and **`HPresolve::complFreeDualUbPass`** (free duals of '=' rows, before the initial sweep); moved from the front end, presolve_ownership_brief.md | hard bounds on dual members and free duals | **yes** (every tighten call; the free-dual pass once per presolve round) | `HIGHS_COMPL_FBBT_ROUNDS` |
-| closed form (`lambda_bound_derivation.h`) | bilevel build (`derive_dual_facts`, facts table) | `Result{bound[]}` | **one-off** | `HBS_LAMBDA_DERIVED` |
-| structural providers (`dual_bound_provider.h`) | inside `enable_sd_exact_mode()` | `DualBoundProvider::M()` | one-off | `HBS_SD_EXACT` |
+| closed form (`lambda_bound_derivation.h`) | bilevel build (`derive_dual_facts`, facts table) | `Result{bound[]}` | **one-off** | `bilevel_derived_dual_bounds` |
+| structural providers (`dual_bound_provider.h`) | inside `enable_sd_exact_mode()` | `DualBoundProvider::M()` | one-off | `bilevel_sd_exact_row` |
 | `complementarityBoundTighten`, probing, pair release | **inside `HPresolve::fastPresolveLoop`** | in-engine | **yes** | — |
 
 All five write upper bounds on the same dual columns, all are tighten-only, and
@@ -89,7 +89,7 @@ a bespoke return type.
 `enable_sd_exact_mode()` gates in this order:
 
 ```
-HBS_SD_EXACT != 0
+bilevel_sd_exact_row != 0
 leader_binarization_certified()          <- can the leader be binarized?
 zero_sum_interdiction_certificate().ok   <- is it zero-sum?
 provider->certified()                    <- IS THERE A VALID LAMBDA BOUND?
@@ -204,7 +204,7 @@ fingerprint that reductions do not improve.
 
 ## Flag semantics after the refactor
 
-`HBS_LAMBDA_DERIVED=0` currently disables the closed form and, by accident of
+`bilevel_derived_dual_bounds=off` currently disables the closed form and, by accident of
 call order rather than by design, leaves `sd_exact`'s provider bound intact
 (`add_exact_sd_row` applies its own `M`). That accident is the correct
 behaviour and should be made explicit:
@@ -317,7 +317,7 @@ Implemented 2026-08-02. This section overrides anything above it.
 a `DualBoundProvider` (`ClosedFormLambdaProvider`); `LambdaBoundOracle` is the
 single entry point, min over every certified source, tighten-only. Mandatory
 vs discretionary is explicit: `sd_exact_gates_pass()` overrides
-`HBS_LAMBDA_DERIVED=0` where the structural certificate chain fires, since
+`bilevel_derived_dual_bounds=off` where the structural certificate chain fires, since
 `sd_exact` uses `M` as a McCormick big-M coefficient and leaves
 `compl_pairs_` empty, so the measured harm channel does not exist there.
 `add_exact_sd_row`'s COLUMN bound now comes from the oracle; its McCormick
@@ -537,7 +537,7 @@ TIGHT on multidimensional-knapsack (halving M breaks 9 of 10 samples), fires
 on knapsack-interdiction kp / inter-kp / cclw, and correctly DECLINES on
 inter-fire, assignment-interdiction and generalized-interdiction.
 
-## Oracle unification history + the HBS_LAMBDA_DERIVED trade (from lambda_bound_oracle.hpp, file header)
+## Oracle unification history + the bilevel_derived_dual_bounds trade (from lambda_bound_oracle.hpp, file header)
 
 Before this header the two derivations lived apart: the closed form
 (lambda_bound_derivation.h) returned a bespoke `Result{bound[]}` and was
@@ -546,7 +546,7 @@ consumed by derive_and_apply_lambda_bounds(); the structural providers
 inside enable_sd_exact_mode(). They establish a bound by different means but
 deliver the same contract, so they belong behind one interface.
 
-HBS_LAMBDA_DERIVED governs a genuine two-sided trade: on the 434-instance
+bilevel_derived_dual_bounds governs a genuine two-sided trade: on the 434-instance
 paired study, bounds ON solved 304 vs OFF 309 -- hence DISCRETIONARY. Where
 the structural certificate chain fires, sd_exact binarizes the leader and
 McCormicks lambda\*x with M as the big-M COEFFICIENT: a looser M there is

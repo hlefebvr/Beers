@@ -16,7 +16,7 @@
 ///         No B&C machinery is spun up here: the follower LP (for FIXED
 ///         leader columns) is built directly via ModelBuilder::lower_level
 ///         (primal) and ModelBuilder::dual_lower_level (dual, plus the same
-///         bound-dual objective terms HBS_SD_EXACT's persistent row needs --
+///         bound-dual objective terms bilevel_sd_exact_row's persistent row needs --
 ///         see kkt_reformulation.hpp's add_exact_sd_row() derivation comment
 ///         for why those terms are required for a fixed-leader instance
 ///         whose a_v columns carry a redundant explicit upper bound).

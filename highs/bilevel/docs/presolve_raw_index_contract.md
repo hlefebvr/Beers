@@ -31,7 +31,7 @@ option path — could break it again.
 
 | publisher | flag | remap | presolve | consumer-side guard |
 |---|---|---|---|---|
-| `bilevel_.sd_capbound` | `HBS_SD_CAPBOUND_LAZY` | `HighsMipSolverData::remapCapBoundLinks()` | **ON** | `published_num_col` width check + `submip` refusal |
+| `bilevel_.sd_capbound` | `bilevel_sd_capacity_bounds` | `HighsMipSolverData::remapCapBoundLinks()` | **ON** | `published_num_col` width check + `submip` refusal |
 | `bilevel_.product` | `HBS_PRODUCT_PROP` / auto-SD mode 3 | `HighsMipSolverData::remapProductTriples()` | **ON** | `published_num_col` width check (both consumers) |
 | `sd_template_` mapped column-list | `setup_sd_aggregate_root_template` (`-R`, the only producer since 2026-09) | `remapSdTemplate()` affine transform | **ON** | reads the solving model only |
 | ~~`sd_template_` row-carried~~ | ~~`HBS_LAZY_SD=3`~~ | was maintained inside presolve (protected carrier rows) | **DELETED** | producer deleted 2026-09, the channel itself 2026-10: `base_row`, `base_shift`, `expr_row`, the carrier protection, the in-place remap, the scale exemption and `sdCarrierShift` are gone |
@@ -285,7 +285,7 @@ measured. No path was found on which the template and sub-MIPs coexist:
   primal heuristic wholesale (HighsPrimalHeuristics.cpp), which is where
   sub-MIPs come from. Measured: max sub-MIP depth 0, and 0 sub-MIP separator
   calls across clique / xuLarge / general / 2AP05.
-* Sub-MIPs do run under HBS_SD_EXACT, which drops complementarity -- but
+* Sub-MIPs do run under bilevel_sd_exact_row, which drops complementarity -- but
   that mode also SKIPS the lazy-SD setup entirely (solver.h:
   `else if (!problem_.sd_exact_mode() && lz_mode != 0)`), so no template is
   installed. Measured: depth 8, zero SD activity.

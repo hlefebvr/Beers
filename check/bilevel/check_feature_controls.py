@@ -42,11 +42,12 @@ def run(args, env=None, code=0):
 
 def features(out):
     """The Features block of the banner, one entry per row."""
-    m = re.search(r"^  Features +(.*)$", out, re.M)
+    m = re.search(r"^(  Features +)(.*)$", out, re.M)
     assert m, out
-    rows = [m.group(1).strip()]
+    rows = [m.group(2).strip()]
+    cont = re.compile(r"^ {%d}\S" % len(m.group(1)))
     for line in out[m.end():].splitlines()[1:]:
-        if not re.match(r"^ {20}\S", line):
+        if not cont.match(line):
             break
         rows.append(line.strip())
     return rows

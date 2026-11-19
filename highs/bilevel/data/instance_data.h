@@ -181,7 +181,7 @@ namespace highs::bilevel
        *          the follower objective (dl) -- see report_structure()'s
        *          docstring for the full derivation. Factored out of
        *          report_structure() (which only printed it) so it can also
-       *          gate KktReformulation::enable_sd_exact_mode() (HBS_SD_EXACT):
+       *          gate KktReformulation::enable_sd_exact_mode() (bilevel_sd_exact_row):
        *          dropping complementarity is only sound when the leader's
        *          own objective actually correlates with minimizing the
        *          follower's value, which is exactly this certificate --

@@ -44,10 +44,10 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 # Staged: lazy-SD modes (from source comments)
 
-## -R vs HBS_SD_EXACT interaction (from solver.h, solve())
+## -R vs bilevel_sd_exact_row interaction (from solver.h, solve())
 
 The SD root aggregation (formerly -R / add_initial_vis; the option is
-deleted and the block unconditional) is skipped when HBS_SD_EXACT fired: the SD block (in its
+deleted and the block unconditional) is skipped when bilevel_sd_exact_row fired: the SD block (in its
 historical static-z form, add_linearized_sd -- deleted 2026-09) was
 found (empirically, the same way as the HBS_LAZY_SD interaction) to produce a
 wrong "Infeasible" verdict on a real inter-fire instance with a known true
@@ -75,14 +75,14 @@ dry-out combination is transformative on SD-bound-critical families (clique:
 unsolvable -> node-0 seconds), at-or-near default elsewhere, with the known
 worst case capped by the dry-out (xuLarge +26%, sweep to tune).
 
-Skipped entirely when HBS_SD_EXACT fired (problem_.sd_exact_mode()): the exact
+Skipped entirely when bilevel_sd_exact_row fired (problem_.sd_exact_mode()): the exact
 persistent SD row it added already provides the same guarantee for binary
 leaves, so the lazy separator is redundant -- and empirically, running BOTH
 together produced a wrong (too high) "proven optimal" bound on a real
 inter-fire instance (verified against the independently-established true
 optimum), most likely from the two mechanisms tightening the same h_v/p dual
 columns via different, interacting bound-setting paths. Root-caused only as
-far as "don't combine them"; not worth chasing further since HBS_SD_EXACT's
+far as "don't combine them"; not worth chasing further since bilevel_sd_exact_row's
 own row makes it unneeded.
 
 ## Lazy-SD mode catalog and history (HISTORICAL -- all modes deleted 2026-09)

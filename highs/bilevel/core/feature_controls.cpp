@@ -70,6 +70,57 @@ namespace highs::bilevel::core
   feature_controls()
   {
     static const std::vector<FeatureControl> kControls = {
+      // Bilevel presolve and model build.
+      on_off("bilevel_presolve_upper_level",
+             &F::bilevel_presolve_upper_level,
+             "Upper-level presolve: FBBT on the leader rows, tightening leader "
+             "boxes before the follower certificates read them",
+             "HBS_UL_PRESOLVE"),
+      on_off("bilevel_presolve_lower_level",
+             &F::bilevel_presolve_lower_level,
+             "Lower-level presolve: the follower-only reductions below "
+             "(bilevel_ll_*); off runs none of them",
+             "HBS_LL_PRESOLVE"),
+      on_off("bilevel_ll_duality_fixing", &F::bilevel_ll_duality_fixing,
+             "Lower-level presolve: duality fixing of follower variables",
+             "HBS_LL_DUALITY_FIX"),
+      on_off("bilevel_ll_dead_rows", &F::bilevel_ll_dead_rows,
+             "Lower-level presolve: interval FBBT on the follower rows, dead "
+             "and forced rows and bound releases",
+             "HBS_LL_DEADROWS"),
+      on_off("bilevel_ll_elastic_chain", &F::bilevel_ll_elastic_chain,
+             "Lower-level presolve: elastic-chain multiplier pins",
+             "HBS_LL_ELASTIC"),
+      on_off("bilevel_ll_dominated_bounds", &F::bilevel_ll_dominated_bounds,
+             "Lower-level presolve: follower bounds implied by a singleton row "
+             "drop their pairs",
+             "HBS_LL_DOMBOUND"),
+      on_off("bilevel_ll_empty_d_rows", &F::bilevel_ll_empty_d_rows,
+             "Lower-level presolve: follower rows without follower variables "
+             "are pinned",
+             "HBS_LL_EMPTY_D"),
+      on_off("bilevel_follower_unboundedness_check",
+             &F::bilevel_follower_unboundedness_check,
+             "Recession LP on the original follower: a follower that is "
+             "unbounded for some leader proves the bilevel problem infeasible",
+             "--check-follower-unboundedness --no-check-follower-unboundedness"),
+      on_off("bilevel_derived_dual_bounds", &F::bilevel_derived_dual_bounds,
+             "Closed-form multiplier upper bounds for singleton "
+             "leader-coupled follower rows (always applied where the exact "
+             "strong-duality row fires)",
+             "HBS_LAMBDA_DERIVED"),
+      on_off("bilevel_strategy_value_cuts", &F::bilevel_strategy_value_cuts,
+             "Strategy-value root cuts on the consensus interdiction family",
+             "HBS_STRATEGY_CUTS"),
+      on_off("bilevel_sd_exact_row", &F::bilevel_sd_exact_row,
+             "Exact strong-duality row with a binarized leader where the "
+             "structural certificate holds",
+             "HBS_SD_EXACT"),
+      on_off("bilevel_sd_capacity_bounds", &F::bilevel_sd_capacity_bounds,
+             "Lazy capacity-bound tightening of the exact strong-duality "
+             "row's McCormick rows",
+             "HBS_SD_CAPBOUND_LAZY"),
+      // MIP solver.
       on_off("bilevel_lambda_probing", &F::bilevel_lambda_probing,
              "Lambda-side node probing: at each node, probe the dual member "
              "of the most promising complementarity pairs and pin the side "
