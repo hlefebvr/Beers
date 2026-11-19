@@ -245,12 +245,17 @@ is always accepted, so the literature preset's `bilevel_padm_lanes=off` is
 fine.  The test hook `HBS_TEST_PADM_LANES_SEQUENTIAL=1` runs the lanes at
 one thread and accepts an explicit `bilevel_padm_lanes=on`.
 
-**Retired environment variables.** Each variable in the Replaces column is
-no longer read. Setting one is an error at startup (exit 1) that names the
-option; the same holds, with "removed and its value is fixed in the code",
-for the variables earlier clean-ups folded into constants or deleted. The
-list is in `feature_controls.cpp`; an old script cannot measure the
-defaults by accident.
+**Retired environment variables.** Each variable in the Replaces column
+of the table below is no longer read: setting one stops the run at startup
+(exit 1) with an error that names the option. The variables listed after
+the table were removed without a replacement, when an earlier clean-up
+fixed their value in the code or deleted their code; setting one stops the
+run (exit 1) with "removed and its value is fixed in the code; unset it".
+Both lists are the ones in `feature_controls.cpp`, so an old script cannot
+measure the defaults by accident. Any other environment name that older
+notes or scripts mention is not read and is ignored without an error. The
+table and that list are the only places in this documentation that name
+retired variables.
 
 ctest `hbs_unit_feature_controls_docs` checks this table against the
 registered options (name, type, default); `hbs_presets_documented` checks
@@ -307,6 +312,41 @@ the presets' settings against it; `hbs_unit_feature_controls_options`,
 | `bilevel_presolve_compl_tightening` | bool | on | – | -- | HiGHS presolve on, pair models | new 2026-11-19 | -- | The complementarity bound tightening inside HiGHS presolve (`HPresolve::complementarityBoundTighten`): the C2 scratch FBBT pass, the C3 finite member upper bounds, the pair-rule fixpoint, and the free-dual upper bounds (`complFreeDualUbPass`). Off skips them; the C5 redundancy release (`bilevel_presolve_compl_redundancy`) and the release of resolved pairs still run -- the release is bookkeeping that `shrinkProblem` needs, so it has no control. Before this option only `-p off` removed these rules, with all of presolve. ctest `hbs_general20-20-10-20-20-4_compl_tightening_off_highs_bnb` keeps the reference optimum |
 | `bilevel_parallel_root_probe` | bool | on | – | -- | `-j >= 2` in wall mode; LP-backed pass with >= 64 pairs, not under `-b probe` | new 2026-11-19 | -- | The root probe's pass fanned out round-robin over all threads (private domains and LP copies, coupled through the decision bus); off runs the pass serially at any `-j`. ctest `hbs_general20-20-20-20-20-2_j2_parallel_probe_off_highs_bnb` |
 | `bilevel_cut_use_detector` | bool | on | – | -- | node cuts on (`bilevel_compl_node_cuts`) | new 2026-11-19 | -- | The cut-usefulness latch (`HighsSeparation`): over a window of node cut rounds (`HBS_CUTUSE_WINDOW`) it decides whether the rounds lift the bound often enough (`HBS_CUTUSE_MINFRAC`); "no" stops the node cuts and shortens the parallel plunge. Off never decides (phase 0): node cuts run to the end and the plunge keeps its length. ctest `hbs_general20-20-10-20-20-4_cut_use_detector_off_highs_bnb` (`-C both`) |
+
+**Removed, no replacement.** These 82 variables stop the run (exit 1);
+their value is fixed in the code or their code is deleted, and
+`git log -S<name>` finds the commit that removed each, with the reason:
+`HBS_CLNS_LADDER`, `HBS_CLNS_NODES`, `HBS_CLNS_TIME`,
+`HBS_COMPL_PROBE_MAXFRUITLESS`, `HBS_COMPL_PROBE_PAIRSAFE`,
+`HBS_COMPL_ROWDIRTY`, `HBS_CUT_ANCHOR_MINSHIFT`, `HBS_CUT_MINSCORE`,
+`HBS_CUT_MINSCORE_DEPTH`, `HBS_CUT_MINSCORE_F0`, `HBS_CUT_MINSCORE_LOW`,
+`HBS_CUT_ROOT_LIMIT`, `HBS_CUT_TILT_BESTOF`, `HBS_DVS_DRY`,
+`HBS_DVS_EARLY_NOPOINT`, `HBS_DVS_MAX_NNZ`, `HBS_DVS_NOPOINT_TIME`,
+`HBS_DVS_ROOTLP_DRY_MIN`, `HBS_DVS_SEEDED_DRY`, `HBS_EQ_DEFER`,
+`HBS_FACE_CANON`, `HBS_FBBT_INFMARK`, `HBS_FC_HPR_SEED`,
+`HBS_GREEDY_COUPLING_GATES_COMPLETION`, `HBS_GREEDY_COUPLING_MAX`,
+`HBS_GREEDY_CUMULATIVE_CLOCK`, `HBS_GREEDY_DOMBOUND_SHIFT`,
+`HBS_GREEDY_FOLL_PRESOLVE`, `HBS_HEUR_POOL_K`, `HBS_HEUR_SKIP_GAP`,
+`HBS_HEUR_WALL_CLAMP`, `HBS_HEUR_WALL_STOP`, `HBS_LAMBDA_CLEANUP_RANK`,
+`HBS_NODE_HEUR_POOL_FRAC`, `HBS_PADM_DUAL_BOUNDS`, `HBS_PADM_LANES_MAX_NNZ`,
+`HBS_PADM_NOPOINT_CAP`, `HBS_PADM_PROBE_MAX`, `HBS_PADM_SEED`,
+`HBS_PAIR_RESTART_GAPFRAC`, `HBS_PAIR_RESTART_MAX`,
+`HBS_PAIR_RESTART_TREEWT`, `HBS_PARALLEL_START_NODES`,
+`HBS_PARALLEL_START_SECS`, `HBS_PLUNGE`, `HBS_PROBE_CAPOUT`,
+`HBS_PROBE_ITERLIMIT`, `HBS_PROBE_PROPSWEEP`, `HBS_PROBE_PROPSWEEP_WORK`,
+`HBS_PROBE_TAIL_MIN`, `HBS_REPAIR_PERSIST`, `HBS_ROOT_PRIMAL`,
+`HBS_ROOT_RACE_GRACE`, `HBS_ROOT_RACE_LANES`, `HBS_ROOT_RACE_MAX_NNZ`,
+`HBS_ROUND_SECS`, `HBS_ROUND_TRIES`, `HBS_R_COMPL_OES`,
+`HBS_SD_ONEFACET_MIN_NNZ`, `HBS_SD_ONEFACET_SHORTCUT`,
+`HBS_SD_ROOT_AGG_ONLY_FAM`, `HBS_SD_VACUOUS_SEED`, `HBS_SEP_BOUND_STALL_K`,
+`HBS_TREE_ASYNC`, `HBS_TREE_ASYNC_HEARTBEAT`, `HBS_TREE_ASYNC_MIN_OPEN`,
+`HBS_TREE_WORKERS`, `HBS_USERSOL_REPAIR_ITERS`, `HIGHS_COMPL_CAND_MULT`,
+`HIGHS_COMPL_DYN`, `HIGHS_COMPL_FBBT_BUDGET`,
+`HIGHS_COMPL_GLOBALIZE_MAXDEAD`, `HIGHS_COMPL_GLOBALIZE_MINREL`,
+`HIGHS_COMPL_PAR`, `HIGHS_COMPL_PROBE_MIN_FOLLOWUP`,
+`HIGHS_COMPL_PROBE_STALL_FRAC`, `HIGHS_COMPL_PROBE_STALL_MAX`,
+`HIGHS_COMPL_PROBE_STALL_MIN`, `HIGHS_COMPL_PROBE_TIME`,
+`HIGHS_COMPL_PROP_DYN`, `HIGHS_COMPL_TILT`, `HIGHS_COMPL_TILT_L`.
 
 ## `HBS_*` environment variables (solver wrapper, `highs/bilevel/`)
 
