@@ -3326,7 +3326,7 @@ void HighsMipSolverData::runMipPresolve(
 // root.
 void HighsMipSolverData::finalizeRootModel() {
   // Root SD aggregation, permanent-row delivery (the -R default, with
-  // HBS_SD_AGGREGATE_ROWS=1): derive on the freshly presolved model and
+  // bilevel_sd_root_block=on): derive on the freshly presolved model and
   // append the rows BEFORE runSetup builds any row-indexed structure, so
   // they are ordinary model rows everywhere (node LPs, propagation,
   // conflicts).  Self-gates on the aggregate_root template and fires once
@@ -3813,7 +3813,7 @@ void HighsMipSolverData::runSetup() {
   // the row-wise matrix transpose and the integral row-bound rounding above
   // so the stored rows match what the tree solves; a restart lands here again
   // and the generation bump invalidates every worker's persistent cleanup LP.
-  if (lambdaCleanupEnabled())
+  if (mipsolver.options_mip_->bilevel_dual_cleanup)
     lambda_cleanup_.build(*this);
   else
     // build() is what records why it did not build, so the one path that
@@ -5709,7 +5709,7 @@ bool HighsMipSolverData::runRootHeuristicsPass(
     HighsMipWorker& worker, HighsSeparation& sepa, HighsProfiling* profiling,
     HighsLpRelaxation::Status& status, HighsInt& nseparounds) {
   if (rootlpsol.empty()) return false;
-  // Complementarity RINS (HBS_CLNS, HighsRootPrimal.cpp)
+  // Complementarity RINS (bilevel_clns, HighsRootPrimal.cpp)
   if (runComplementarityLnsLadder(worker)) return true;
   if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) return false;
 
@@ -6214,7 +6214,7 @@ restart:
   firstlp_solved_ =
       HighsLpRelaxation::scaledOptimal(status);
   // simplex ticks of the root LP up to its first optimum (root-primal-stack
-  // budgets are scaled by it: HBS_ROOT_OVERLAY's clamp, the [clns] line).
+  // budgets are scaled by it: bilevel_root_dual_overlay's clamp, the [clns] line).
   // First round only, like firstrootlpiters: the HEkk tick counter is never
   // reset, so after a restart it would add the whole pre-restart run, and
   // the restarted root LP starts from firstrootbasis (no cold solve), so
@@ -7820,7 +7820,7 @@ void HighsMipSolverData::queryExternalSolution(
       break;
   }
   const bool use_hook = callback->mip_heuristic_hook && is_hook_point;
-  // Root lambda overlay (HBS_ROOT_OVERLAY, HighsRootPrimal.cpp)
+  // Root lambda overlay (bilevel_root_dual_overlay, HighsRootPrimal.cpp)
   if (use_hook) rootLambdaOverlayAtHook(external_solution_query_origin);
   const bool use_callback =
       !use_hook && callback->user_callback &&
@@ -8153,12 +8153,16 @@ bool HighsMipSolverData::certifyUserSolution(
     // Provisional: the reasons it could not even be attempted.  If it does
     // run, the note is replaced by what the LP actually said, so an
     // iteration-limit-out is never reported as a proof about the point.
-    repair_note = !lambda_cleanup_.built
+    const bool repair_on =
+        mipsolver.options_mip_->bilevel_user_solution_dual_repair;
+    repair_note = !repair_on ? "disabled"
+                  : !lambda_cleanup_.built
                       ? lambda_cleanup_.notBuiltReason()
                   : integrality_violation_ > certtol
                       ? "integrality violation is out of its reach"
                       : "not attempted";
-    if (lambda_cleanup_.built && integrality_violation_ <= certtol) {
+    if (repair_on && lambda_cleanup_.built &&
+        integrality_violation_ <= certtol) {
       // A separate vector: repairAtFixedPrimal reads `sol` while it
       // builds the LP and writes the result at the end, so the two must
       // not alias, and a failed repair must leave the candidate's own

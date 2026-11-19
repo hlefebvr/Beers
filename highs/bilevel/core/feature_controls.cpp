@@ -30,11 +30,11 @@ namespace highs::bilevel::core
     // their value is fixed in the code now.  They stay here so that a
     // script that still sets one stops instead of measuring the defaults.
     const char* const kRemovedEnvironment[] = {
-      "HBS_UL_FBBT", "HBS_EQ_DEFER", "HBS_COMPL_ROWDIRTY", "HBS_FBBT_INFMARK",
+      "HBS_EQ_DEFER", "HBS_COMPL_ROWDIRTY", "HBS_FBBT_INFMARK",
       "HBS_LAMBDA_CLEANUP_RANK", "HBS_FACE_CANON", "HBS_CUT_ANCHOR_MINSHIFT",
       "HBS_CUT_MINSCORE_LOW", "HBS_SD_ONEFACET_SHORTCUT",
       "HBS_SD_ROOT_AGG_ONLY_FAM", "HBS_GREEDY_COUPLING_GATES_COMPLETION",
-      "HBS_GREEDY_CUMULATIVE_CLOCK", "HBS_GREEDY_DOMBOUND_SHIFT", "HBS_PADM",
+      "HBS_GREEDY_CUMULATIVE_CLOCK", "HBS_GREEDY_DOMBOUND_SHIFT",
       "HBS_PADM_DUAL_BOUNDS", "HBS_HEUR_POOL_K", "HBS_HEUR_WALL_STOP",
       "HBS_ROOT_PRIMAL", "HBS_TREE_ASYNC", "HBS_PARALLEL_START_SECS",
       "HBS_PARALLEL_START_NODES", "HIGHS_COMPL_FBBT_BUDGET",
@@ -43,14 +43,14 @@ namespace highs::bilevel::core
       "HIGHS_COMPL_PROBE_STALL_FRAC", "HIGHS_COMPL_PROBE_STALL_MIN",
       "HIGHS_COMPL_PROBE_STALL_MAX", "HBS_PROBE_TAIL_MIN", "HBS_PROBE_CAPOUT",
       "HBS_PROBE_ITERLIMIT", "HBS_PROBE_PROPSWEEP", "HBS_PROBE_PROPSWEEP_WORK",
-      "HIGHS_COMPL_PROP_DYN", "HBS_PROBE_REDCOST", "HBS_USERSOL_DUAL_REPAIR",
+      "HIGHS_COMPL_PROP_DYN", "HBS_PROBE_REDCOST",
       "HBS_USERSOL_REPAIR_ITERS", "HBS_CUT_ROOT_LIMIT",
       "HBS_SEP_BOUND_STALL_K", "HIGHS_COMPL_DYN", "HIGHS_COMPL_TILT",
       "HIGHS_COMPL_TILT_L", "HBS_CUT_TILT_BESTOF", "HBS_CUT_MINSCORE",
       "HBS_CUT_MINSCORE_DEPTH", "HBS_CUT_MINSCORE_F0", "HIGHS_COMPL_CAND_MULT",
       "HIGHS_COMPL_PAR", "HIGHS_COMPL_GLOBALIZE_MINREL",
       "HIGHS_COMPL_GLOBALIZE_MAXDEAD", "HBS_SD_ONEFACET_MIN_NNZ",
-      "HBS_R_COMPL_OES", "HBS_SD_VACUOUS_SEED", "HBS_SD_DUAL_SEED",
+      "HBS_R_COMPL_OES", "HBS_SD_VACUOUS_SEED",
       "HBS_GREEDY_COUPLING_MAX", "HBS_GREEDY_FOLL_PRESOLVE", "HBS_FC_HPR_SEED",
       "HBS_ROUND_SECS", "HBS_ROUND_TRIES", "HBS_PADM_SEED",
       "HBS_PADM_LANES_MAX_NNZ", "HBS_PADM_PROBE_MAX", "HBS_PADM_NOPOINT_CAP",
@@ -75,7 +75,7 @@ namespace highs::bilevel::core
              &F::bilevel_presolve_upper_level,
              "Upper-level presolve: FBBT on the leader rows, tightening leader "
              "boxes before the follower certificates read them",
-             "HBS_UL_PRESOLVE"),
+             "HBS_UL_PRESOLVE HBS_UL_FBBT"),
       on_off("bilevel_presolve_lower_level",
              &F::bilevel_presolve_lower_level,
              "Lower-level presolve: the follower-only reductions below "
@@ -135,7 +135,7 @@ namespace highs::bilevel::core
              "HBS_ROUND"),
       on_off("bilevel_padm_root", &F::bilevel_padm_root,
              "PADM at the root (its stopping mode is -P)",
-             "-P"),
+             "-P HBS_PADM"),
       on_off("bilevel_padm_node", &F::bilevel_padm_node,
              "PADM from the LP point of every 50th evaluated open node",
              "HBS_PADM_NODE"),
@@ -153,12 +153,56 @@ namespace highs::bilevel::core
              "Dual-vertex search in feasibility mode when the root has no "
              "point",
              "HBS_DVS_NOPOINT"),
+      on_off("bilevel_clns", &F::bilevel_clns,
+             "Complementarity RINS at the root: a ladder of sub-searches "
+             "around the incumbent with pinned pair sides",
+             "HBS_CLNS"),
+      on_off("bilevel_root_dual_overlay", &F::bilevel_root_dual_overlay,
+             "Root lambda overlay: the dual clean-up's canonical duals on "
+             "the root LP point, tried as an incumbent",
+             "HBS_ROOT_OVERLAY"),
+      on_off("bilevel_plain_optimum_seed", &F::bilevel_plain_optimum_seed,
+             "The plain root LP optimum (solved for the strong-duality root "
+             "block's vacuity gate) as a second seed of the root heuristics",
+             "HBS_SD_DUAL_SEED"),
+      on_off("bilevel_user_solution_dual_repair",
+             &F::bilevel_user_solution_dual_repair,
+             "Re-derive the duals of a rejected heuristic point at its fixed "
+             "primal part and certify it again",
+             "HBS_USERSOL_DUAL_REPAIR"),
       // MIP solver.
       on_off("bilevel_lambda_probing", &F::bilevel_lambda_probing,
              "Lambda-side node probing: at each node, probe the dual member "
              "of the most promising complementarity pairs and pin the side "
              "the probe refutes",
              "HBS_LAMBDA_PROBE"),
+      on_off("bilevel_dual_cleanup", &F::bilevel_dual_cleanup,
+             "Dual clean-up: canonical (min-gap) duals for pair branching at "
+             "every branching node",
+             "HBS_LAMBDA_CLEANUP"),
+      // Cuts.
+      on_off("bilevel_node_cut_globalization",
+             &F::bilevel_node_cut_globalization,
+             "Shifted-apex globally valid variants of the accepted node cuts "
+             "enter the global cut pool",
+             "HIGHS_COMPL_GLOBALIZE"),
+      on_off("bilevel_bound_product_cuts", &F::bilevel_bound_product_cuts,
+             "Bound-product cuts on pairs with finite bounds on both sides "
+             "(node lane only)",
+             "HIGHS_COMPL_BPC"),
+      // Strong duality root block.
+      on_off("bilevel_sd_root_block", &F::bilevel_sd_root_block,
+             "Strong-duality root block: the aggregated rows appended to the "
+             "model at the root",
+             "HBS_SD_AGGREGATE_ROWS"),
+      on_off("bilevel_sd_root_corners", &F::bilevel_sd_root_corners,
+             "Strong-duality root block: one regime-corner row per facet "
+             "family",
+             "HBS_SD_AGGREGATE_CORNERS"),
+      on_off("bilevel_sd_root_ef", &F::bilevel_sd_root_ef,
+             "Strong-duality root block: the extended-formulation row (and "
+             "the plain probe LP its vacuity gate solves)",
+             "HBS_SD_AGGREGATE_EF"),
     };
     return kControls;
   }

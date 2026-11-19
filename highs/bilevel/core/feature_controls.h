@@ -59,8 +59,20 @@ namespace highs::bilevel::core
     bool bilevel_dvs_seeded = true;
     bool bilevel_dvs_root_lp = true;
     bool bilevel_dvs_no_point = true;
+    bool bilevel_clns = true;
+    bool bilevel_root_dual_overlay = true;
+    bool bilevel_plain_optimum_seed = true;
+    bool bilevel_user_solution_dual_repair = true;
     // MIP solver.
     bool bilevel_lambda_probing = true;
+    bool bilevel_dual_cleanup = true;
+    // Cuts.
+    bool bilevel_node_cut_globalization = true;
+    bool bilevel_bound_product_cuts = true;
+    // Strong duality root block.
+    bool bilevel_sd_root_block = true;
+    bool bilevel_sd_root_corners = true;
+    bool bilevel_sd_root_ef = true;
   };
 
   enum class FeatureControlType

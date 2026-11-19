@@ -73,17 +73,6 @@ static LpSolveRequest cleanupRequest(const HighsMipSolverData& mipdata,
   return request;
 }
 
-// DEFAULT ON.  HBS_LAMBDA_CLEANUP=0 restores the un-cleaned pair scoring.
-// Flipped after a 434-instance measurement: +8 solved, zero lost, search
-// tree cut by 63%.  (full numbers: docs/lambda_cleanup.md)
-bool lambdaCleanupEnabled() {
-  static const bool on = [] {
-    const char* e = std::getenv("HBS_LAMBDA_CLEANUP");
-    return !e || std::atoi(e) != 0;
-  }();
-  return on;
-}
-
 // Preserve signed zeros too: sparse updates must not silently retain a
 // different zero representation than the full-vector update would install.
 // NaNs compare unequal (never "unchanged"), so they are sent through the

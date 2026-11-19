@@ -172,7 +172,7 @@ The same idea applies symmetrically when $\lambda_k = 0$ is the branching decisi
 
 ### 3.5 Implementation (2026-07): shifted-apex globalization
 
-The implemented globalization (`HIGHS_COMPL_GLOBALIZE`: 0 off, 1 pool every
+The implemented globalization (`bilevel_node_cut_globalization`: 0 off, 1 pool every
 built variant, 2 — default — pool only variants of node cuts accepted by the
 node-cut selection) is the rigorous form of §3.2 and settles the §3.3
 validity worry without any conservativeness condition. Instead of lifting one variable back into the

@@ -135,7 +135,8 @@ void HighsMipSolver::reportRunBanner() {
             << " policy=" << complementarityBranchingPolicyName(*options_mip_)
             << " point=" << complementarityBranchingPointName(*options_mip_)
             << " freq=" << options_mip_->mip_complementarity_cut_frequency
-            << " globalize=" << ev("HIGHS_COMPL_GLOBALIZE", "2")
+            << " globalize="
+            << options_mip_->bilevel_node_cut_globalization
             << " redcost=" << ev("HIGHS_COMPL_REDCOST", "3") << "\n";
 }
 
@@ -745,7 +746,7 @@ if (!submip && std::getenv("HBS_FACE_CANON_STATS")) {
 // is default-ON this would otherwise write to stdout on every solve of a
 // pair-carrying model, ignoring output_flag/log_options -- a behaviour
 // change for library consumers and for anything parsing solver output.
-if (!submip && lambdaCleanupEnabled() &&
+if (!submip && options_mip_->bilevel_dual_cleanup &&
     std::getenv("HBS_LAMBDA_CLEANUP_STATS")) {
   const auto& lc = mipdata_->lambda_cleanup_;
   // repair_attempts_ in the gate too: the user-solution repair can fire at

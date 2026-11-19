@@ -180,7 +180,7 @@ completion lane, the end-of-root re-run, DVS no-point, and the MIP-side compleme
 and root λ-overlay (through the HiGHS option `bilevel_root_heuristics`, so no environment
 is mutated). None of their engine instances is built. Untouched: upstream HiGHS heuristics,
 node PADM (which then builds its persistent instance at its first node run) and node rounding,
-and user heuristics. The env knobs (`bilevel_greedy`, `HBS_CLNS`, ...) keep working on top (AND).
+and user heuristics. The env knobs (`bilevel_greedy`, `bilevel_clns`, ...) keep working on top (AND).
 The banner shows a `Root heuristics  built-in off` row.
 
 ## Coexistence
@@ -1390,7 +1390,7 @@ own time where it buys nothing, without touching what the hits need:
   fires in normal operation makes the root hits load-dependent.  (With the
   root-LP skip and the overlay off, ex9_50_50's lane stops at 2.2 s wall
   at factor 2 and at 3.4 s at 5, for 1 s of cap; the skip makes it moot.)
-* *The tree's node-0 overlay at the root* (`HBS_ROOT_OVERLAY`).  ex9 /
+* *The tree's node-0 overlay at the root* (`bilevel_root_dual_overlay`).  ex9 /
   ex10_50_50's optimum is the root LP bound and the tree finds it at its
   first node through the lambda overlay; the stack spent 30-60 s in the
   fallback first.  Running the same overlay on the first root LP point
@@ -1413,7 +1413,7 @@ primal-lab `runs/bud-*`, scored with `bud_score.py` / `bud_pair.py`).
 "orig" is the stack as it was (`HBS_DVS_SEEDED_DRY=0.15`, no overlay, the
 new defaults switched off: `HBS_DVS_DRY_CAND=0 HBS_DVS_LANE_DRY_REL=0
 HBS_CLNS_DRY_NODES=0 HBS_HEUR_WALL_FACTOR=0 HBS_DVS_LANE_ROOTLP=0`).  The
-other arms share `HBS_ROOT_OVERLAY=1 HBS_DVS_SEEDED_DRY=0.03`; LEAN (the
+other arms share `bilevel_root_dual_overlay=on HBS_DVS_SEEDED_DRY=0.03`; LEAN (the
 recommended configuration) runs `HBS_CLNS_TIME=0.3` with the default lane
 dry floor 0.05, MID `HBS_CLNS_TIME=0.4 HBS_DVS_ROOTLP_DRY_MIN=0.1`, FULL
 `HBS_CLNS_TIME=0.5 HBS_DVS_ROOTLP_DRY_MIN=0.1`.  Wall ratios are
@@ -1482,7 +1482,7 @@ MID config, primal-lab `runs/rv-*`):
 
 **Default flip (2026-09-28).**  The umbrella is gone and the stack ships
 ON: every knob in `root_primal.hpp` now carries the MID value as its own
-default and acts purely as a DISABLE switch (`HBS_CLNS=0`, `bilevel_dvs_seeded=off`,
+default and acts purely as a DISABLE switch (`bilevel_clns=off`, `bilevel_dvs_seeded=off`,
 ...).  Certified by `rpv2-300` on the 434-instance curated set -- 352 = 352
 solved, identical 299 opt / 53 infeas / 82 TL, 0 objective disagreements,
 0 primal-beats-dual, wall on the 352 common 1549.2 -> 1529.4 s (-1.28%),

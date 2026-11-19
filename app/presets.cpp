@@ -28,20 +28,11 @@ namespace highs::bilevel::app
         // cuts in this setup: litbase-cnone-300 vs litbase-300).
         "none",
         {
-          // Primal heuristics: root PADM and node PADM only (the others are
-          // options below).
-          {"HBS_CLNS",                 "0"},
-          {"HBS_ROOT_OVERLAY",         "0"},
           // Root probing (with it the probe's own reduced-cost fixing),
           // pair propagation, reduced-cost tightening.
           {"HIGHS_COMPL_PROBE",        "0"},
           {"HIGHS_COMPL_PROP",         "0"},
           {"HIGHS_COMPL_REDCOST",      "0"},
-          // Lambda machinery in the tree (lambda probing: option below).
-          {"HBS_LAMBDA_CLEANUP",       "0"},
-          // Strong duality: corner rows only (no EF row; the exact SD row
-          // is an option below).
-          {"HBS_SD_AGGREGATE_EF",      "0"},
           // Restarts.
           {"HBS_PAIR_RESTART",         "0"},
         },
@@ -52,9 +43,14 @@ namespace highs::bilevel::app
           {"bilevel_dvs_seeded",              "off"},
           {"bilevel_dvs_root_lp",             "off"},
           {"bilevel_dvs_no_point",            "off"},
+          {"bilevel_clns",                    "off"},
+          {"bilevel_root_dual_overlay",       "off"},
           {"bilevel_padm_lanes",              "off"},
+          // Lambda machinery in the tree.
           {"bilevel_lambda_probing",          "off"},
-          // Strong duality: no exact SD row.
+          {"bilevel_dual_cleanup",            "off"},
+          // Strong duality: corner rows only (no EF row, no exact SD row).
+          {"bilevel_sd_root_ef",              "off"},
           {"bilevel_sd_exact_row",            "off"},
           // Family-specific cuts.
           {"bilevel_strategy_value_cuts",     "off"},

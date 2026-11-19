@@ -7,7 +7,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 ## Default-ON flip: the full-corpus measurement (from HighsLambdaCleanup.cpp, lambdaCleanupEnabled)
 
-HBS_LAMBDA_CLEANUP was flipped to default ON after measuring it on the full
+bilevel_dual_cleanup was flipped to default ON after measuring it on the full
 curated set (434 instances, -t 300, -j 1) against the same binary with the
 flag off:
 
@@ -239,7 +239,7 @@ claim that no completion exists.
 
 `neos-4722843-widden_50_50` and `cmflsp50-24-8-8_0_100` were both A/B'd
 deterministically on one binary (`HBS_DETERMINISTIC=1`,
-`HBS_USERSOL_DUAL_REPAIR=0/1`, a knob removed 2026-11-19), because the wall-clock heuristic budgets make
+`bilevel_user_solution_dual_repair=off/1`, a knob removed 2026-11-19), because the wall-clock heuristic budgets make
 raw log-to-log comparison unreliable (see docs/determinism.md):
 
 * widden is IDENTICAL both ways.  The repair runs and correctly refuses --

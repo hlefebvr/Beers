@@ -718,10 +718,11 @@ if(BUILD_BILEVEL)
             -i "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
             -r lp-lp -j 1 -t 30
             -o bilevel_dvs_seeded=off -o bilevel_dvs_root_lp=off
-            -o bilevel_dvs_no_point=off
+            -o bilevel_dvs_no_point=off -o bilevel_clns=off
+            -o bilevel_root_dual_overlay=off
   )
   set_tests_properties(hbs_rootprimal_off PROPERTIES
-    ENVIRONMENT "HBS_ROOT_PRIMAL_LOG=1;HBS_CLNS=0;HBS_ROOT_OVERLAY=0"
+    ENVIRONMENT "HBS_ROOT_PRIMAL_LOG=1"
     FAIL_REGULAR_EXPRESSION "\\[(dvs|clns|root-overlay|root-stack)"
     PASS_REGULAR_EXPRESSION "Status +Optimal")
   #  * dvs_nopoint_repro: mine-90-10_50_50 is bilevel infeasible (exit 2), so

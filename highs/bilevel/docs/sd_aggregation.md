@@ -101,8 +101,8 @@ corners supply both regimes as standing rows.
 
 ## Knobs
 
-- `HBS_SD_AGGREGATE_CORNERS=0` — dual-optimal row only (no regime corners).
-- `HBS_SD_AGGREGATE_ROWS=0` — skip the whole presolve-end derivation.
+- `bilevel_sd_root_corners=off` — dual-optimal row only (no regime corners).
+- `bilevel_sd_root_block=off` — skip the whole presolve-end derivation.
   (It no longer means "deliver as pooled cuts": there is no cut path any
   more.)
 - `HBS_SD_AGGREGATE_WARM=0` — retired 2026-08 (warm root start is

@@ -780,11 +780,11 @@ namespace highs::bilevel
         // decides optimality itself (the tree still proves it) and never
         // suppresses a heuristic that could still improve the incumbent.
         m_.root_dual_bound_ = data_out_->mip_dual_bound;
-        // HBS_ROOT_OVERLAY (default ON, see root_primal.hpp): the MIP side ran the lambda
+        // bilevel_root_dual_overlay (default ON): the MIP side ran the lambda
         // overlay on the root LP point before this callback, and the tree
         // may already hold an incumbent at the root bound -- then the whole
         // portfolio is pure cost (the tree closes at the root).
-        stopped_at_bound_ = rpc_.root_overlay
+        stopped_at_bound_ = m_.features_.bilevel_root_dual_overlay
           && h_.at_root_bound(double(data_out_->mip_primal_bound));
         if (stopped_at_bound_ && rpc_.log)
           std::fprintf(stderr, "[root-stack] skip-at-bound incumbent=%.10g "
@@ -1693,7 +1693,7 @@ namespace highs::bilevel
         // |ub| the original-space objective.  NOT rel * max(1, |ub|): below
         // |ub| = 1 that is an absolute 1e-4 the solver does not grant, so
         // the root stack would skip its engines (PADM, DVS, the whole
-        // portfolio under HBS_ROOT_OVERLAY) on a root the tree still has to
+        // portfolio under bilevel_root_dual_overlay) on a root the tree still has to
         // close.  The integral-objective rounding only makes the solver
         // stop earlier, so this test stays on the safe side of it.
         return obj - lb <= std::max(opt_gap_tol() * std::fabs(obj),

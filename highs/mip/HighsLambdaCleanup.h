@@ -49,8 +49,8 @@ class HighsRelaxedStat {
   std::atomic<T> v_;
 };
 
-// HBS_LAMBDA_CLEANUP -- canonical dual values for complementarity pair
-// branching.  DEFAULT ON; HBS_LAMBDA_CLEANUP=0 disables it.
+// bilevel_dual_cleanup -- canonical dual values for complementarity pair
+// branching.  DEFAULT ON; bilevel_dual_cleanup=off disables it.
 //
 // The KKT reformulation's node LPs are structurally degenerate in the dual
 // block: dual columns carry zero objective cost and are pinned only by
@@ -77,12 +77,14 @@ class HighsRelaxedStat {
 // guidance wants what stationarity + fixings force, and incumbent candidates
 // are re-verified against the original model where any valid cut is implied.
 
-// True iff HBS_LAMBDA_CLEANUP is set (cached; one value per process).
-bool lambdaCleanupEnabled();
+// The option bilevel_dual_cleanup (DEFAULT ON) switches the clean-up on;
+// off restores the un-cleaned pair scoring.  Flipped after a 434-instance
+// measurement: +8 solved, zero lost, search tree cut by 63%.  (full
+// numbers: docs/lambda_cleanup.md)
 
 // A rejected user solution's duals are re-derived at its fixed primal point
 // instead of discarding the candidate, whenever the cleanup structure is
-// built (so HBS_LAMBDA_CLEANUP=0 also turns the repair off).  See
+// built (so bilevel_dual_cleanup=off also turns the repair off).  See
 // HighsLambdaCleanup::repairAtFixedPrimal.
 
 // Per-HighsSearch solver state: a persistent LP (lp_iface, design note
@@ -177,11 +179,11 @@ struct HighsLambdaCleanup {
   bool has_narrowed_rows = false;
   // Why `built` is false, so a caller can report the ACTUAL cause instead of
   // guessing.  Three of these are reachable on a healthy solve and only one of
-  // them is the closure guard: HBS_LAMBDA_CLEANUP=0 never calls build() at
+  // them is the closure guard: bilevel_dual_cleanup=off never calls build() at
   // all, and an SD-EXACT model has no complementarity pairs to build from.
   enum class BuildStatus {
     kNeverBuilt,      // build() has not run (runSetup not reached yet)
-    kDisabled,        // HBS_LAMBDA_CLEANUP=0: build() is not called
+    kDisabled,        // bilevel_dual_cleanup=off: build() is not called
     kNoPairs,         // the model carries no pairs -- e.g. bilevel_sd_exact_row fired
     kClosureRefused,  // the size guard tripped, or the float set came out empty
     kOk,
@@ -192,7 +194,7 @@ struct HighsLambdaCleanup {
   const char* notBuiltReason() const {
     switch (build_status) {
       case BuildStatus::kDisabled:
-        return "the lambda cleanup is off (HBS_LAMBDA_CLEANUP)";
+        return "the lambda cleanup is off (bilevel_dual_cleanup)";
       case BuildStatus::kNoPairs:
         return "the model carries no complementarity pairs";
       case BuildStatus::kClosureRefused:

@@ -91,7 +91,7 @@ enum MipSolutionSource : int {
   // Dual-vertex search (bilevel_dvs_seeded, bilevel/core/dual_vertex_search): walks
   // pivots of the follower's dual polyhedron from a root point.
   kSolutionSourceBilevelVertex,  // W
-  // Complementarity RINS (HBS_CLNS, HighsRootPrimal.cpp): pins the pairs the
+  // Complementarity RINS (bilevel_clns, HighsRootPrimal.cpp): pins the pairs the
   // incumbent and the root LP agree on and searches the restricted pair tree.
   // It publishes through a HighsSearch dive, so before this letter existed it
   // arrived as upstream's generic kSolutionSourceHeuristic ("H") and was
@@ -428,7 +428,7 @@ struct HighsMipSolverData {
   // Sides the serial root probe decided, summed over its passes -- the Root
   // block reports the probe next to what it cost (HighsMipSolver::run).
   int64_t root_probe_decisions_ = 0;
-  // Complementarity LNS (HBS_CLNS, HighsPrimalHeuristics::complementarityLns).
+  // Complementarity LNS (bilevel_clns, HighsPrimalHeuristics::complementarityLns).
   // clns_active_ is set while its heuristic HighsSearch runs: that search
   // publishes through addIncumbent, whose improved-incumbent branch would
   // re-enter complementarityRootProbe (nested probe pass), and its nodes are
@@ -474,7 +474,7 @@ struct HighsMipSolverData {
   // them in runSetup (internal restarts call runSetup mid-root evaluation).
   std::unique_ptr<HighsLpRelaxation> complprobelp;
 
-  // λ-cleanup (HBS_LAMBDA_CLEANUP): precomputed float-set/row-closure
+  // λ-cleanup (bilevel_dual_cleanup): precomputed float-set/row-closure
   // structure plus cumulative stats. Rebuilt by runSetup after every
   // (re)presolve; each HighsSearch owns its persistent cleanup LP (see
   // HighsLambdaCleanupWorker), keyed to this structure's generation.
@@ -482,7 +482,7 @@ struct HighsMipSolverData {
   // lambda-side node probing (bilevel_lambda_probing): the pair dual-column map,
   // rebuilt by runSetup after every (re)presolve.
   HighsLambdaProbe lambda_probe_;
-  // HBS_ROOT_OVERLAY (default on, root primal stack): the lambda overlay of
+  // bilevel_root_dual_overlay (default on, root primal stack): the lambda overlay of
   // HighsSearch's node evaluation, run on the ROOT LP point (global domain)
   // right before the first-root-LP and end-of-root heuristic call points, so
   // an overlay incumbent -- the tree's node-0 "D" -- is in hand before the
@@ -524,7 +524,7 @@ struct HighsMipSolverData {
   void rootLambdaOverlay(const std::vector<double>& sol, const char* origin);
   // the overlay's dispatch at the heuristic hook call points
   void rootLambdaOverlayAtHook(ExternalMipSolutionQueryOrigin origin);
-  // HBS_CLNS ladder at the top of runRootHeuristicsPass; true = the
+  // bilevel_clns ladder at the top of runRootHeuristicsPass; true = the
   // solver's limits were hit (the caller returns)
   bool runComplementarityLnsLadder(HighsMipWorker& worker);
   // The ladder's row in the root Heuristics table, printed where the ladder

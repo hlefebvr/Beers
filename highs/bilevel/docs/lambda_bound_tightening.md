@@ -55,7 +55,7 @@ opt/infeas/TL splits.  The reason is structural, not statistical:
   bound-product-cut path, whose shifted-apex globalization pooled a
   non-globally-valid cut and produced a **wrong** `Optimal` on
   `general20-20-10-20-20-4 -X` (-197.361653272 vs the true -201.513513514;
-  `HIGHS_COMPL_BPC=0` or `HIGHS_COMPL_GLOBALIZE=0` restored it).  That failure
+  `bilevel_bound_product_cuts=off` or `bilevel_node_cut_globalization=off` restored it).  That failure
   did not reproduce in the 2026-08-11 sweeps under the default `-R`, nor on a
   single `-X` seed, so it may have been fixed by the later cut-sense work --
   unconfirmed, and moot once the producer is gone.

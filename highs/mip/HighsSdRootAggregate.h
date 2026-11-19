@@ -52,7 +52,7 @@ struct HighsMipSolverData;
 /// mappable (6 of the 45 such espresso templates got a root block).
 bool sdTemplateCoveredOnStoredBoxes(const HighsLp::HighsSdTemplate& tmpl);
 
-/// PRESOLVE-END stage (HBS_SD_AGGREGATE_ROWS, default 1), the only stage:
+/// PRESOLVE-END stage (bilevel_sd_root_block, default 1), the only stage:
 /// assemble the z-block from the mapped template, probe the plain
 /// presolved LP and evaluate the vacuity gate at its optimum (vacuous on
 /// 252/434 measured -- the EF is then never solved), and append the

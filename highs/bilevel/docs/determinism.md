@@ -450,7 +450,7 @@ budget). Before the fix it ran to the deadline.
     INVERT-heavy PADM LPs change by design.
 
 - **ctest `hbs_node_padm_load_independent`** (from #34) runs
-  neos-1337307_0_100 with forced node PADM (`HBS_LAMBDA_CLEANUP=0
+  neos-1337307_0_100 with forced node PADM (`bilevel_dual_cleanup=off
   bilevel_padm_node=on HBS_NODE_HEUR_START=0`, root and HiGHS heuristics off) at
   the default rate twice, once with every core busy: the node-PADM runs, their
   work and the tree must agree. Linux x86-64 does not reach the INVERT-heavy
