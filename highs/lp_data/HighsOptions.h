@@ -1273,8 +1273,8 @@ class HighsOptions : public HighsOptionsStruct {
         "candidates are built from, before the policy scores them. "
         "\"node\" (the node LP point), \"face\" (the canonical point of the "
         "node LP's optimal face), \"auto\" (decides once per solve) or any "
-        "strategy registered by the application. Empty (default) = the "
-        "environment switch HBS_FACE_CANON, unset meaning \"auto\"",
+        "strategy registered by the application. Empty (default) = "
+        "\"auto\"",
         advanced, &mip_complementarity_branching_point, "");
     records.push_back(record_string);
 

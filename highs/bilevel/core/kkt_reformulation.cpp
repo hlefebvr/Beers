@@ -1083,14 +1083,9 @@ KktReformulation::setup_sd_aggregate_root_template()
           t.base_value.assign(base_val.begin(), base_val.end());
         }
 
-        const bool with_compl = r_compl_oes() == 1;
-        std::vector<SparseVector> D_rows;
-        RealVector b_of;
-        if (with_compl)
-          {
-            D_rows = build_d_rows();
-            b_of = b_of_vector();
-          }
+        // The template always carries the complementarity-substituted forms.
+        const std::vector<SparseVector> D_rows = build_d_rows();
+        const RealVector b_of = b_of_vector();
 
         const Real inf = ::highs::bilevel::util::hgs_infinity();
         auto is_point = [inf](Real lo, Real hi) {
@@ -1138,19 +1133,16 @@ KktReformulation::setup_sd_aggregate_root_template()
             lk.expr_ub = vi_cix_plus_[p];
             lk.u_lb = vi_lam_lo_[p];
             lk.u_ub = vi_lam_hi_[p];
-            if (with_compl)
-              {
-                lk.has_compl_form = true;
-                lk.compl_b = b_of[p];
-                lk.expr2_index.assign(D_rows[p].indices().begin(),
-                                      D_rows[p].indices().end());
-                lk.expr2_value.assign(D_rows[p].values().begin(),
-                                      D_rows[p].values().end());
-                Real vlo = Real(0.0), vhi = Real(0.0);
-                cix_box_bounds(D_rows[p], vlo, vhi);
-                lk.expr2_lb = vlo;
-                lk.expr2_ub = vhi;
-              }
+            lk.has_compl_form = true;
+            lk.compl_b = b_of[p];
+            lk.expr2_index.assign(D_rows[p].indices().begin(),
+                                  D_rows[p].indices().end());
+            lk.expr2_value.assign(D_rows[p].values().begin(),
+                                  D_rows[p].values().end());
+            Real vlo = Real(0.0), vhi = Real(0.0);
+            cix_box_bounds(D_rows[p], vlo, vhi);
+            lk.expr2_lb = vlo;
+            lk.expr2_ub = vhi;
             t.links.push_back(std::move(lk));
             ++links;
           }
@@ -1183,7 +1175,7 @@ KktReformulation::setup_sd_aggregate_root_template()
             (folded ? " (" + std::to_string((long long)folded) +
                         " folded: constant factor)"
                     : std::string()) +
-            ", compl forms " + (with_compl ? "on" : "off") +
+            ", compl forms on" +
             // The presolve protection policy's verdict on this template
             // (sdTemplateCoveredOnStoredBoxes): reporting only.
             (sdTemplateCoveredOnStoredBoxes(t) ? ", protected"
@@ -1282,15 +1274,6 @@ KktReformulation::prepare_sd_corners()
             cix_box_bounds(C_i, vi_cix_minus_[p], cix_hi);
           }
         sd_corners_ready_ = true;
-      }
-
-int
-KktReformulation::r_compl_oes()
-      {
-        // DEFAULT 1 (compl forms in the template); anything else disables
-        static const int v =
-          ::highs::bilevel::util::hbs_env_int("HBS_R_COMPL_OES", 1);
-        return v;
       }
 
 void

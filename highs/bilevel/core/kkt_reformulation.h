@@ -398,8 +398,8 @@ namespace highs::bilevel
       // dual-aggregated row + regime corners as cuts.
       //
       // The per-link corner data (prepare_sd_corners must have run):
-      // expr box = [Cix-, Cix+], u box = [lam-, lam+], and -- when
-      // HBS_R_COMPL_OES=1, its default -- the compl-substituted form
+      // expr box = [Cix-, Cix+], u box = [lam-, lam+], and the
+      // compl-substituted form
       // z_i = b_i*lambda_i - lambda_i*(D_i y) with the box of D_i y.
       // All boxes are ORIGINAL-space; the mip-side builder recomputes
       // presolved-space boxes and intersects.
@@ -443,14 +443,6 @@ namespace highs::bilevel
       // every link whose factor box is a single point into the base form.
       void
       prepare_sd_corners();
-
-      // HBS_R_COMPL_OES: whether the -R root-aggregation template carries
-      // the complementarity-substituted forms (setup_sd_aggregate_root_template
-      // reads == 1, the default).  Historical values: =1 once meant "all
-      // static compl facets" and =2 "violated only" in the DELETED static
-      // z-block; the row builders are gone, only the template gate remains.
-      static int
-      r_compl_oes();
 
       void
       configure(Count threads, bool output,
@@ -639,7 +631,7 @@ namespace highs::bilevel
         /// Budget units the engine spent: under HBS_DETERMINISTIC its
         /// deterministic work (simplex ticks at det_ticks_per_sec), wall
         /// seconds otherwise.  Set by padm_run_root only (the
-        /// HBS_PADM_NOPOINT_CAP charge); 0 elsewhere.
+        /// padm_nopoint_cap charge); 0 elsewhere.
         Real effort = Real(0);
         /// A root PADM lane that a wall limit (its safety net or the -t
         /// deadline) cut before its tick budget: its point depends on

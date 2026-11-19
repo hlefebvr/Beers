@@ -173,8 +173,7 @@ per-probe cost (each probe cascades through the LP rows).  On instances whose
 structure yields nothing it grinds through every pair for zero commits
 (eilA101: 131664 probes / 0 commits / 35s) -- the nzBudget and unproductive()
 guards never fire because each probe is individually cheap so the nz-budget
-barely moves.  Hence the fruitless-streak cap (HBS_COMPL_PROBE_MAXFRUITLESS,
-default 2000): productive instances reset it on every commit and are never
+barely moves.  Hence the fruitless-streak cap (2000 pairs, `kMaxFruitlessPairs`): productive instances reset it on every commit and are never
 truncated, fast/small instances finish long before the cap, and truncating
 probing is always sound (it only forgoes optional tightenings).
 

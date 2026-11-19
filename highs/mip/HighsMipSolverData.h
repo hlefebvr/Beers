@@ -332,7 +332,7 @@ struct HighsMipSolverData {
   // presolve (addSdRootAggregateModelRows).  Never reset: one derivation
   // per solve, restarts carry the rows as ordinary model rows.
   bool sd_root_agg_rows_done = false;
-  // HBS_SD_DUAL_SEED (default on): the optimal point of the PLAIN
+  // The optimal point of the PLAIN
   // presolved LP that the SD vacuity gate already solves, in
   // presolved-model column space.  Published to the user-solution callback
   // at the end-of-root origin ALONGSIDE `rootlpsol` (as
@@ -395,7 +395,7 @@ struct HighsMipSolverData {
   // keep stock behavior. (rationale + measurements: docs/restart_policy.md)
   bool restart_sig_stalled_ = false;
   // Incumbent-triggered pure-pair restarts this solve (pairIncumbentRestartDue
-  // caps them at HBS_PAIR_RESTART_MAX); reset in init(), not per restart.
+  // caps them at 2); reset in init(), not per restart.
   HighsInt pair_inc_restarts_ = 0;
   // Cumulative wall time spent in root reduced-cost tightening
   // (complementarityAddRootRedcost + complementarityPropagateRootRedcost),
@@ -504,7 +504,7 @@ struct HighsMipSolverData {
   // top of the next transformNewIntegerFeasibleSolution
   double repair_tick_cap_ = kHighsInf;
   // The certification repair LP of transformNewIntegerFeasibleSolution, kept
-  // across repairs (HBS_REPAIR_PERSIST, default on): orig_model_ with
+  // across repairs: orig_model_ with
   // integrality and bilevel_.pairs / row_pairs cleared, created on the first
   // repair and rebuilt when it holds no basis, a warm solve is lost, or a
   // bound change fails.  orig_model_ is fixed over this object's lifetime
@@ -585,7 +585,7 @@ struct HighsMipSolverData {
   mutable std::atomic<double> async_optimality_limit_{kHighsInf};
   // Whether the atomics above are in use: only the ASYNCHRONOUS tree search
   // shares incumbent limits between workers mid-round.  The barrier loop
-  // (plain MIPs, HBS_TREE_ASYNC=0, mip_search_simulate_concurrency) keeps
+  // (plain MIPs, mip_search_simulate_concurrency) keeps
   // upstream's semantics -- each worker prunes against its own copy until
   // the round's sync -- which is what makes its per-seed node counts
   // reproducible and equal to the simulated replay.  Set by the tree driver
@@ -1135,7 +1135,7 @@ struct HighsMipSolverData {
   void evaluateRootNode(HighsMipWorker& worker);
   // Install sd_probe_basis (extended by the appended rows as basic) on the
   // root LP before its first solve when the SD gate was vacuous; returns
-  // true iff a basis was installed.  HBS_SD_VACUOUS_SEED=0 disables.
+  // true iff a basis was installed.
   bool seedRootLpFromVacuousProbe();
 
   // The root heuristics pass of evaluateRootNode (reduced-cost fixing, RENS,

@@ -582,9 +582,9 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
 
     <div class="step vx" data-gist="Balas intersection cuts at the root, volume-capped per call, with a <b>bound-stall exit</b>.">
       <div class="step-head"><h3>Separation rounds</h3><span class="chip vx">EXTENDED</span><span class="file">rootSeparationRound · ≤ 2·√(#pairs) rounds</span></div>
-      <p>Per round: LP re-solve, propagation, reduced-cost fixing, a hook fire (while no incumbent), then the separators. A <b>bound-stall exit</b> (<code>HBS_SEP_BOUND_STALL_K</code>=5 consecutive rounds without LP objective movement) ends the loop even while cuts still flow — scoped to the compl root-cut config, clamped ≥1e9 objectives exempt.</p>
+      <p>Per round: LP re-solve, propagation, reduced-cost fixing, a hook fire (while no incumbent), then the separators. A <b>bound-stall exit</b> (5 consecutive rounds without LP objective movement) ends the loop even while cuts still flow — scoped to the compl root-cut config, clamped ≥1e9 objectives exempt.</p>
       <div class="lanes">
-        <div class="lane c"><b>Balas intersection cuts — root default</b><span class="sub">HighsComplementarityCuts, −C root (default): routed through finalizeAndAddCut into the pool, ≤ HBS_CUT_ROOT_LIMIT=30 cuts/call</span></div>
+        <div class="lane c"><b>Balas intersection cuts — root default</b><span class="sub">HighsComplementarityCuts, −C root (default): routed through finalizeAndAddCut into the pool, ≤ 30 cuts/call</span></div>
         <div class="lane c"><b>SD capacity-bound cuts</b><span class="sub">interdiction-only φ-aware tightening</span></div>
         <div class="lane v"><b>Stock cut families</b><span class="sub">mostly inert on pure-LP bilevel — no integrality to exploit</span></div>
         <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Row ⊥ dual intersection cuts</b><span class="sub">extend the Balas separator to the remaining row-pair configurations</span></div>

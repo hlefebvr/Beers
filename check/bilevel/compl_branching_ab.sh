@@ -2,8 +2,8 @@
 # Bit-identity A/B for complementarity branching (mip/HighsComplementarityBranching).
 #
 # Runs one highs-bilevel binary over the vendored benchmark instances for every
-# branching rule (-b max-product|pseudocost|probe|maxminviolation), the
-# lambda-cleanup veto re-rank, and three configs (defaults; -C none -P off;
+# branching rule (-b max-product|pseudocost|probe|maxminviolation) and three
+# configs (defaults; -C none -P off;
 # the same with HBS_BRANCH_LEVERAGE_FRAC=0 so leverage promotion fires), all
 # at -j 1 --seed 0 with a node cap.  One summary line per run: status, primal
 # and dual bound, nodes, number of HBS_BRANCH_TRACE decisions and a hash of
@@ -45,7 +45,6 @@ for CFG in def bare lev; do
   if [ $CFG = lev ]; then export HBS_BRANCH_LEVERAGE_FRAC=0.0; else unset HBS_BRANCH_LEVERAGE_FRAC; fi
   for inst in $INST; do
     for r in max-product pseudocost probe maxminviolation; do run $r $inst -b $r; done
-    HBS_LAMBDA_CLEANUP_RANK=veto run veto $inst
     if [ -n "$EXTRA_POLICY" ]; then
       for p in max-product pseudocost probe maxminviolation; do
         run pol-$p $inst --highs-option mip_complementarity_branching_policy=$p

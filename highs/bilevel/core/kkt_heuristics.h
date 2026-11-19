@@ -166,8 +166,6 @@ namespace highs::bilevel
       // every KKT point.  That is fine here because PADM's output is only
       // ever a CANDIDATE which addIncumbent re-certifies; see the fuller
       // note on PadmReformulation::restrict_dual_columns.
-      //
-      // Gate HBS_PADM_DUAL_BOUNDS, default on.
       void
       apply_padm_dual_bounds(PadmProblem& p) const;
 
@@ -276,7 +274,7 @@ namespace highs::bilevel
       // portfolio passes.  A pair-side face dedup keeps a stalling
       // separation loop from paying twice for the same answer, and the
       // shared root pool -- re-grown with the separation work done so far,
-      // same HBS_HEUR_POOL_K sizing -- bounds the lane's total spend.
+      // same heur_pool_size sizing -- bounds the lane's total spend.
       void
       sepa_round_heuristics(const HighsCallbackOutput* data_out,
                             HighsCallbackInput* data_in);
@@ -463,7 +461,7 @@ namespace highs::bilevel
       void
       dvs_nopoint(const HighsCallbackOutput* data_out,
                    HighsCallbackInput* data_in, bool after_pass);
-      // The fallback's cap: HBS_DVS_NOPOINT_TIME, default
+      // The fallback's cap: dvs_nopoint_time, default
       // min(30, 0.1 * time limit).
       double dvs_nopoint_cap() const;
       void
@@ -617,14 +615,12 @@ namespace highs::bilevel
                     bool alt_seed = false);
 
       // What a PADM instance build reads off the KKT model: the certified
-      // integer columns (apply_padm_integrality) and, under
-      // HBS_PADM_DUAL_BOUNDS, the dual column bounds
+      // integer columns (apply_padm_integrality) and the dual column bounds
       // (apply_padm_dual_bounds).  Taken on the calling (MIP) thread, so a
       // build on another thread never reads model_.
       struct PadmBuildInputs
       {
         std::vector<Index> int_cols;
-        bool dual_bounds = false;
         RealVector dual_lb, dual_ub;
         std::size_t num_pinned = 0;   // LL-presolve zero pins (debug line)
         // Effective primal boxes for the 1st block; empty = none published.
@@ -652,7 +648,7 @@ namespace highs::bilevel
       // Root PADM options for an effort budget `time_cap` (ticks under
       // HBS_DETERMINISTIC), the wall stop `wall_cap` and the opening
       // penalty, plus the zero-alternation progress probe (HBS_PADM_PROBE,
-      // HBS_PADM_PROBE_MAX).  Shared by padm_run_root and padm_run_lane.
+      // at most 10 s).  Shared by padm_run_root and padm_run_lane.
       PadmSolver::Options
       padm_root_options(Real time_cap, Real wall_cap, Real penalty0) const;
 
@@ -984,8 +980,6 @@ namespace highs::bilevel
       // stay the only state, so the name cannot drift from the predicates.
       enum class StopReason { kNone, kAtBound, kBudget };
       StopReason stop_reason() const;
-      // HBS_HEUR_SKIP_GAP, read once per round.
-      static Real heur_skip_gap();
 
       // ---- user heuristics, at their slots ------------------------------
       // Every registered entry of `slot` whose schedule has a bit of
@@ -1054,11 +1048,9 @@ namespace highs::bilevel
       // The incumbent as this round STARTS -- what a winning candidate is
       // measured against (see inject_best).
       const Real entry_primal_bound_;
-      // HBS_HEUR_SKIP_GAP: the quality bar in have_point().
-      const Real skip_gap_;
       // HBS_HEUR_ROUND_BUDGETED: the polish's suppression arm.
       const bool round_budgeted_;
-      // HBS_PADM_NOPOINT_CAP, in TOTAL over padm-root + padm-alt.
+      // padm_nopoint_cap, in TOTAL over padm-root + padm-alt.
       const double padm_nopoint_cap_;
       // User-heuristic call-point bits taking part in this round, and the
       // call point their contexts report.

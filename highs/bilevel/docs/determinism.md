@@ -262,9 +262,9 @@ work):
   down, whose load-dependent digits come from the wall-reduced
   `bnb_time_limit` itself;
 - the same two caps' `0.1 x bnb_time_limit` fallback, reached only when
-  `heur_pool_` is 0, i.e. `HBS_HEUR_POOL_FRAC <= 0` AND `HBS_HEUR_POOL_K <= 0`
-  (`heur_pool_size`; with FRAC <= 0 alone the legacy root-work pool, at least
-  2 s, applies);
+  `heur_pool_` is 0, i.e. before `heur_pool_size` has sized it (it returns
+  at least 2 s; with `HBS_HEUR_POOL_FRAC <= 0` the legacy root-work pool
+  applies);
 - the greedy completion's uncapped budget; `user_call_cap()`'s 0.05 default;
   the node-heuristic pools.
 

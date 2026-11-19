@@ -69,7 +69,7 @@ int main(int argc, char** argv) {
         std::vector<double> point(200, 0);
         for (int j = 0; j < 100; ++j)
           point[2 * j + ((attempt + j * 17) % 2)] = 1;
-        check(rounding.run(point, .1, true),
+        check(rounding.run(point, .1),
               "persistent polish lost the new call's wall allowance");
       }
       std::cout << "1000 alternating persistent faces solved\n";
@@ -79,13 +79,14 @@ int main(int argc, char** argv) {
     std::vector<double> point(50, 0);
     if (mode == "effort") {
       // HBS_TICKS_PER_SEC=1: even one effort second is just one tick.
-      // Neither a single attempt nor the multi-attempt path may solve this
-      // cold nontrivial LP under that allowance. Each new run gets its own
-      // baseline and cleans up the old callback's interrupt flag.
-      check(!rounding.run(point, 1, true), "single polish ignored tick budget");
-      check(!rounding.run(point, 1, false),
-            "retries renewed spent tick budget");
-      check(rounding.run(point, 1e9, true),
+      // Neither the first fire nor a second one (whose partial predecessor
+      // left work on the persistent LP) may solve this cold nontrivial LP
+      // under that allowance. Each new run gets its own baseline and cleans
+      // up the old callback's interrupt flag.
+      check(!rounding.run(point, 1), "single polish ignored tick budget");
+      check(!rounding.run(point, 1),
+            "second fire renewed spent tick budget");
+      check(rounding.run(point, 1e9),
             "callback/bounds leaked to next run");
       Highs oracle;
       oracle.setOptionValue("output_flag", false);
@@ -99,17 +100,15 @@ int main(int argc, char** argv) {
                       oracle.getInfo().objective_function_value) < 1e-8,
             "recovered polish disagrees with independent solve");
     } else if (mode == "retry-budget") {
-      // Default tick rate (2.1e8/s), so a floor or a per-attempt renewal of
-      // the fire's budget would hand the retries enough work to finish.
-      // W = the backend's own work for one cold solve of this LP, measured
-      // on an independent instance; the fire gets half of it.  The
-      // first attempt must stop on work, and none of the up to four
-      // attempts may receive more: the fire then reports no point.  A
-      // renewed 0.05 s floor in remaining() (#28), or a budget re-based per
-      // attempt, solves it on the later attempts.
+      // Default tick rate (2.1e8/s), so a floor in the fire's budget would
+      // hand the polish enough work to finish.  W = the backend's own work
+      // for one cold solve of this LP, measured on an independent instance;
+      // the fire gets half of it.  The polish must stop on work, and the
+      // fire then reports no point.  A renewed 0.05 s floor in remaining()
+      // (#28) solves it.
       const double rate = 2.1e8;
       Rounding probe(source, empty_pairs, empty_pairs, at_upper, bound);
-      check(probe.run(point, 1e9, true), "cold control solve failed");
+      check(probe.run(point, 1e9), "cold control solve failed");
       const double cold = probe.effort_used();
       check(cold > 3, "cold solve counted no work");
       // one renewed 0.05 s allowance must cover a whole cold solve, or the
@@ -117,37 +116,37 @@ int main(int argc, char** argv) {
       check(cold < 0.05 * rate,
             "model too large to detect a renewed 0.05 s floor");
       const double cap = cold / 2 / rate;
-      check(!rounding.run(point, cap, false),
-            "retries received more than the fire's tick budget");
+      check(!rounding.run(point, cap),
+            "polish received more than the fire's tick budget");
       check(rounding.effort_used() < cold,
             "fire spent a whole cold solve on half of its work");
-      // (no single-polish check here: the retries' partial work leaves a
-      // warm basis, from which half a cold solve may legitimately finish)
-      check(rounding.run(point, 1e9, true),
+      // (no second half-budget fire here: the partial work leaves a warm
+      // basis, from which half a cold solve may legitimately finish)
+      check(rounding.run(point, 1e9),
             "generous later fire was stopped by an earlier fire");
     } else if (mode == "zero") {
-      check(!rounding.run(point, 0, true), "zero budget was renewed");
-      check(!rounding.run(point, -1, false), "negative budget was renewed");
-      check(rounding.run(point, 1e9, true), "valid later call refused");
-      check(!rounding.run(point, 0, true),
+      check(!rounding.run(point, 0), "zero budget was renewed");
+      check(!rounding.run(point, -1), "negative budget was renewed");
+      check(rounding.run(point, 1e9), "valid later call refused");
+      check(!rounding.run(point, 0),
             "zero budget after paid call renewed");
       check(rounding.effort_used() == 0, "zero budget exposed previous effort");
     } else if (mode == "deadline") {
-      check(!rounding.run(point, 1e9, true, 0),
+      check(!rounding.run(point, 1e9, 0),
             "expired wall deadline ignored");
-      check(!rounding.run(point, 1e9, true, 1e-12),
+      check(!rounding.run(point, 1e9, 1e-12),
             "setup time escaped wall deadline");
-      check(rounding.run(point, 1e9, true, 10), "later wall allowance refused");
+      check(rounding.run(point, 1e9, 10), "later wall allowance refused");
     } else if (mode == "invalid-rate") {
       // HBS_TICKS_PER_SEC=nan or inf.  inf is the discriminating one: an
       // unchecked infinite rate gives an infinite work stop, so the generous
       // cap would solve.
-      check(!rounding.run(point, 1, true), "invalid tick calibration accepted");
-      check(!rounding.run(point, 1e9, true),
+      check(!rounding.run(point, 1), "invalid tick calibration accepted");
+      check(!rounding.run(point, 1e9),
             "invalid tick calibration accepted (generous cap)");
     } else if (mode == "integer") {
       point[0] = .7;
-      check(rounding.run(point, 1e9, true), "integer face did not solve");
+      check(rounding.run(point, 1e9), "integer face did not solve");
       check(rounding.best_full()[0] == 1, "polish did not fix rounded integer");
       check(source.getLp().integrality_[0] == HighsVarType::kInteger,
             "source integrality was mutated");

@@ -1131,11 +1131,8 @@ TEST_CASE("compl-branching-point-registry", "[compl_branching]") {
     REQUIRE(s != nullptr);
     REQUIRE(std::string(s->name()) == n);
   }
-  // option resolution: empty is "auto", or "node" under the environment off
-  // switch HBS_FACE_CANON=0 (the suite also runs under it)
-  const char* env = std::getenv("HBS_FACE_CANON");
-  const std::string legacy =
-      env != nullptr && std::string(env) == "0" ? "node" : "auto";
+  // option resolution: empty is "auto"
+  const std::string legacy = "auto";
   HighsOptions options;
   REQUIRE(options.mip_complementarity_branching_point.empty());
   bool unknown = true;

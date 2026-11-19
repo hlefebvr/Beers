@@ -229,8 +229,8 @@ have resolved, so branching goes bound-neutral. The margin-death rate of
 the apex shift discriminates the two regimes sharply (0% on every win,
 >25% on every loss — deeply tightened node domains do not transfer). Two
 gates encode this: a per-cut quality gate
-(`HIGHS_COMPL_GLOBALIZE_MINREL`) and an adaptive per-phase regime decision
-on the margin-death rate (`HIGHS_COMPL_GLOBALIZE_MAXDEAD`). Crucially, the
+(`kGlobalizeMinRelScore`, 0.5) and an adaptive per-phase regime decision
+on the margin-death rate (`kGlobalizeMaxMarginDead`, 0.2). Crucially, the
 cuts built during the 50-attempt probing window are **buffered, not
 pooled** — a handful of weak global cuts reaching the pool before the
 decision was enough to freeze the bound on knife-edge instances; on a
@@ -385,8 +385,8 @@ whose interior still avoids every feasible point: on the s-arm of the
 complementarity "L" ($\lambda = 0$, $s \le \bar{s}$) the tilted constraint is
 $\le 0$, and the λ-arm fails $s > 0$. Rays along which $s$ increases exit
 later (deeper cut); rays decreasing $s$ exit sooner — $\alpha$ trades depth
-between directions, so it is set to a fraction (default 0.5, env
-`HIGHS_COMPL_TILT`, 0 disables) of its maximum. A finite $\bar\lambda$
+between directions, so it is set to a fraction (0.5, `kTiltFraction`) of
+its maximum. A finite $\bar\lambda$
 symmetrically tilts the s-constraint. Bounds used: column upper bounds for
 column pairs and the λ column, interval arithmetic on the row activity for
 row-pair residuals. Node-local bounds are sound for local cuts; at the root
@@ -420,10 +420,10 @@ optima preserved) and help search: gen-10-4 `none` mode 3670 → 2034 nodes,
 the tilt-fraction of the s margin** ($\beta(\bar\lambda-\lambda^*) =
 \text{tilt}\cdot s^*$ identically) while a far bound buys negligible slope
 — with 1e5–4e7-scale dual bounds it exploded gen-10-4 to 200k+ nodes. The
-λ̄-side tilt was therefore reduced, NOT disabled: `HIGHS_COMPL_TILT_L`
-defaults to **0.5** (`HighsComplementarityCuts.cpp`: `return p ?
-std::atof(p) : 0.5;`), with a far-bound guard `kTiltFarBound`.  The s̄-side
-(α) tilt is best-of-two since 2026-07-31 (`tiltBestOf()`, default true),
+λ̄-side tilt was therefore reduced, NOT disabled: `kTiltLambdaFraction`
+is **0.5** (`HighsComplementarityCuts.cpp`), with a far-bound guard
+`kTiltFarBound`.  The s̄-side
+(α) tilt is best-of-two since 2026-07-31,
 not unconditionally on.  Both claims read "off by default" / "remains on"
 here until 2026-09. `HIGHS_COMPL_ANALYTICS=1` prints, once, how
 many pair sides carry finite bounds and the λ-bound magnitudes.
@@ -585,9 +585,9 @@ The diagnostic counter cdiag.g_eps_rescued counts rays whose rate is below
 the margin-scaled floor but which the range-aware rule binds -- the exact
 regime of the fixed bug.
 
-## Best-of-three tilt selection, default ON (from HighsComplementarityCuts.cpp, tiltBestOf)
+## Best-of-three tilt selection (from HighsComplementarityCuts.cpp, formerly tiltBestOf)
 
-HBS_CUT_TILT_BESTOF: the beta (lambda-bound) tilt was already applied "best
+The beta (lambda-bound) tilt was already applied "best
 of both" -- built with and without, better score wins -- because sacrificing
 s margin for slope is not always a win.  The alpha (s-bound) tilt used to be
 applied BLINDLY, and it sacrifices the same fraction of the LAMBDA margin:
@@ -609,12 +609,12 @@ all of these solved:
 Primal bounds unchanged everywhere, and the instances that GAIN from the
 lambda bounds (interKP-400-100-4-3, interKP-500-100-1-2) keep bit-identical
 dual bounds -- this only ever keeps the better of two candidate cuts, so it
-cannot lose ground.  HBS_CUT_TILT_BESTOF=0 restores the old blind behaviour.
+cannot lose ground.
 
-## Node-cut candidate multiplier stays at 1 (from HighsComplementarityCuts.cpp, candidateMult)
+## Node-cut candidate multiplier stays at 1 (from HighsComplementarityCuts.cpp, kCandidateMult)
 
 A/B experiments (general20-20-10-20-20-4, general20-20-20-20-8) showed that
-expanding the candidate set (HIGHS_COMPL_CAND_MULT > 1) and picking by
+expanding the candidate set (a candidate multiplier above 1) and picking by
 efficacy score explodes the tree -- node cuts must target the most-violated
 pairs, the same disjunctions branching resolves; geometrically deeper cuts
 elsewhere leave those pairs open.  The scoring then only orders the set and
@@ -627,7 +627,7 @@ interdiction family) leaves a weak far-shifted cut whose tree-wide
 re-separation replaces bound-improving branching with bound-neutral churn; a
 near-zero shift (hp1/K5030/interdiction* families) leaves the global cut as
 strong as the local one and pooling it is transformative.  The
-HIGHS_COMPL_GLOBALIZE_MINREL gate (default 0.5) pools only global variants
+relative-score gate (`kGlobalizeMinRelScore`, 0.5) pools only global variants
 whose efficacy score at the deriving vertex is at least that fraction of the
 local cut's.
 
@@ -658,8 +658,8 @@ bound while the global domain carries a finite upper bound M: status kUpper
 apex at M, displacing it by M.  Choosing the side that MINIMIZES
 |value - bound| keeps the apex where the LP already is.
 
-DEFAULT ON since 2026-07-31 (HBS_CUT_ANCHOR_MINSHIFT=0 restores the old
-rule).  Measured, -r lp-lp -V -j 1, against the same build with it off:
+DEFAULT ON since 2026-07-31 (the off switch was retired 2026-11-19).
+Measured, -r lp-lp -V -j 1, against the same build with it off:
 
     weish10.dat-100      TL dual 2052.01 -> OPTIMAL 2079.29
     weish11.dat-100      TL dual 2497.31 -> TL 2597.85  (+100)

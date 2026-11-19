@@ -162,7 +162,7 @@ namespace highs::bilevel::core
       // attains it is optimal, so the remaining root heuristics are skipped.
       Real root_dual_bound_ = Real(1e300);
 
-      // ---- Root-heuristic budget (HBS_HEUR_POOL_K, 0 disables) ------------
+      // ---- Root-heuristic budget (HBS_HEUR_POOL_FRAC) ---------------------
       // ONE pool for the whole root-heuristic phase, drawn down in run order,
       // sized from the work the solve has ALREADY done rather than from a
       // fraction of the user's time limit.
@@ -297,12 +297,9 @@ namespace highs::bilevel::core
       // COMBINED wall-budget cap across all three node heuristics: a single
       // shared pool (fraction of the B&B time limit) as the hard bound on
       // node-heuristic overhead; the per-heuristic 5% pools remain as a
-      // secondary guard.  HBS_NODE_HEUR_POOL_FRAC=0 opts out.
+      // secondary guard.  0.05 recovered 1 of 5 seeds, so it stays at 2 %.
       // (sizing rationale: docs/heuristics.md)
-      Real node_heur_pool_frac_ = [] {
-        const char* s = std::getenv("HBS_NODE_HEUR_POOL_FRAC");
-        return Real(s ? std::max(0.0, std::atof(s)) : 0.02);
-      }();
+      static constexpr Real kNodeHeurPoolFrac = Real(0.02);
       // --- Deterministic effort accounting (HBS_DETERMINISTIC=1) ---------
       // In deterministic mode the wall-clock heuristic budgets are driven by
       // cumulative simplex WORK instead (synthetic_ticks, converted to

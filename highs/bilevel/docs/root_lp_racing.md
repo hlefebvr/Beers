@@ -26,13 +26,13 @@ first solve also arrives through `resolveLp` with that flag armed.
 
 1. **Gate** (`rootRaceEligible`): pair model, main MIP (no sub-MIP, no side
    thread), first root solve, no basis, `threads >= 2`, `HBS_ROOT_RACE` on,
-   LP within `HBS_ROOT_RACE_MAX_NNZ`.  j = 1 and plain MIPs never enter the
+   LP within 50e6 nonzeros.  j = 1 and plain MIPs never enter the
    race.  (j = 1 is still not byte-identical to the pre-branch solver: the
    two root changes below apply at every thread count.)  `-V` prints the reason
    when the race is skipped.
 2. **Grace**: dual simplex runs on `lpsolver` exactly once, start to
-   finish; a launcher thread starts the lanes after `HBS_ROOT_RACE_GRACE`
-   seconds (static 1.0 s; wall clock, hence nondeterministic -- to become
+   finish; a launcher thread starts the lanes after a
+   grace of 1.0 s (static; wall clock, hence nondeterministic -- to become
    ticks) if it is still running.  Roughly 400 of the 434 curated roots
    finish inside it and pay only the LP copy the lanes would have used.
    The dual is never stopped and re-entered: that was the first design,
@@ -68,10 +68,10 @@ first solve also arrives through `resolveLp` with that flag armed.
    trusted; an unavailable HiPO (no extras library) or a failing one just
    drops out.
 
-Knobs: `HBS_ROOT_RACE` (default on at j >= 2), `HBS_ROOT_RACE_GRACE`
-(1.0 s), `HBS_ROOT_RACE_LANES` (default `ipx,hipo`; the primal-simplex
-lane was removed, see below), `HBS_ROOT_RACE_MAX_NNZ` (50e6, so
-no copies of a 1.4M-row model on a 16 GB box).
+Switch: `HBS_ROOT_RACE` (default on at j >= 2).  Constants: the grace
+(1.0 s), the lanes (`ipx,hipo`; the primal-simplex lane was removed, see
+below) and the size limit (50e6 nonzeros, so no copies of a 1.4M-row
+model on a 16 GB box).
 
 ## Log
 
@@ -154,7 +154,7 @@ re-measured rather than compared against pre-branch runs.
 * **Seed the root LP on vacuous gates.**  On a VACUOUS verdict the plain
   optimum already satisfies the appended corner rows, so the probe's basis,
   extended with those rows basic, seeds the first root LP
-  (`seedRootLpFromVacuousProbe`; `HBS_SD_VACUOUS_SEED=0` disables).  EF
+  (`seedRootLpFromVacuousProbe`).  EF
   cases never seed: warm-starting across the EF row was measured harmful
   (`root_relaxation_first.md`).
 * **Root LP timing row.**  It subtracted the *total* probe and redcost
@@ -216,8 +216,7 @@ winner's warm re-solve was 0 iterations in every run.
 * **Primal simplex is out as a lane.**  On the dumped root LPs it stalls in
   phase 1 (ex10: 70k phase-1 infeasibilities at the start, still 11.6k
   after 400 s; neos-631710_50_50 385 s against dual's 120 s).  It was
-  never in the default set and was removed in the 2026-09 cleanup; an
-  unknown name in `HBS_ROOT_RACE_LANES` is logged as unavailable and skipped.
+  never in the default set and was removed in the 2026-09 cleanup.
 * **HiPO fails outright on some instances**: netdiversion returns "Solve
   error" after 45 s.  It drops out and IPX wins, which is the intended
   behaviour, but a HiPO-only lane set would be unsafe.

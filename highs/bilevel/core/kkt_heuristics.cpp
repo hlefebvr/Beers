@@ -208,8 +208,6 @@ namespace highs::bilevel
       void
       KktHeuristics::apply_padm_dual_bounds(PadmProblem& p) const
       {
-        if (!::highs::bilevel::util::hbs_env_on("HBS_PADM_DUAL_BOUNDS", true))
-          return;
         RealVector lb, ub;
         padm_dual_bound_snapshot(lb, ub);
         restrict_padm_duals(p, lb, ub, r_.ll_presolve_.pinned_dual_ids().size());
@@ -220,13 +218,8 @@ namespace highs::bilevel
       {
         PadmBuildInputs in;
         in.int_cols = certified_integer_primal_cols();
-        in.dual_bounds =
-          ::highs::bilevel::util::hbs_env_on("HBS_PADM_DUAL_BOUNDS", true);
-        if (in.dual_bounds)
-          {
-            padm_dual_bound_snapshot(in.dual_lb, in.dual_ub);
-            in.num_pinned = r_.ll_presolve_.pinned_dual_ids().size();
-          }
+        padm_dual_bound_snapshot(in.dual_lb, in.dual_ub);
+        in.num_pinned = r_.ll_presolve_.pinned_dual_ids().size();
         padm_primal_bound_snapshot(in.primal_lb, in.primal_ub);
         return in;
       }
@@ -263,8 +256,7 @@ namespace highs::bilevel
           }
         if (!in->int_cols.empty())
           p->impose_integrality(in->int_cols);
-        if (in->dual_bounds)
-          restrict_padm_duals(*p, in->dual_lb, in->dual_ub, in->num_pinned);
+        restrict_padm_duals(*p, in->dual_lb, in->dual_ub, in->num_pinned);
         if (!in->primal_lb.empty())
           p->restrict_primal_columns(in->primal_lb, in->primal_ub);
         return p;
@@ -602,7 +594,6 @@ namespace highs::bilevel
         : h_(h), m_(m), model_(model), data_out_(data_out), data_in_(data_in),
           rpc_(root_primal_config()),
           entry_primal_bound_(data_out->mip_primal_bound),
-          skip_gap_(heur_skip_gap()),
           round_budgeted_(
             ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ROUND_BUDGETED",
                                                false)),
@@ -690,8 +681,7 @@ namespace highs::bilevel
               // WALL half of it (only): PADM must not start once the lane has
               // spent the -t deadline.  The pool half is deliberately not
               // re-evaluated here -- a lane point must not newly stop PADM.
-              if (dvs_rootlp_ran_ && !stop_ && wall_left_now() <= Real(0)
-                  && ::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_STOP", true))
+              if (dvs_rootlp_ran_ && !stop_ && wall_left_now() <= Real(0))
                 stop_ = true;
               run_padm(data_out_, "[padm-root]", "padm-root");
               // SECOND between-engine check: PADM is through.
@@ -891,18 +881,10 @@ namespace highs::bilevel
       // claim about optimality, so at_root_bound (which rejects the
       // max(1, ...) form for that purpose) is the wrong tool here.
       //
-      // Two cases cannot be judged and therefore keep the old answer,
-      // "good enough": no usable root dual bound, and the knob turned off.
-      // `best` itself is never inf here -- the existence test comes first.
-      // HBS_HEUR_SKIP_GAP < 0 restores the existence-only predicate.
-      RootHeuristicPass::Real
-      RootHeuristicPass::heur_skip_gap()
-      {
-        Real skip_gap = Real(0.50);
-        if (const char* g = std::getenv("HBS_HEUR_SKIP_GAP"))
-          skip_gap = Real(std::atof(g));
-        return skip_gap;
-      }
+      // One case cannot be judged and therefore keeps the old answer,
+      // "good enough": no usable root dual bound.  `best` itself is never
+      // inf here -- the existence test comes first.  The bar kHeurSkipGap
+      // = 0.50 was measured and isolated on 19 instances.
 
       RootHeuristicPass::Real
       RootHeuristicPass::best_point_obj(bool with_user) const
@@ -923,13 +905,12 @@ namespace highs::bilevel
         const Real best = best_point_obj();
         if (!(std::fabs(best) < Real(1e30)))
           return false;                 // no point at all
-        if (skip_gap_ < Real(0))
-          return true;                  // knob off: existence-only
         if (!(std::fabs(m_.root_dual_bound_) < Real(1e30)))
           return true;                  // no bound: quality unjudgeable
         const Real gap = (best - m_.root_dual_bound_)
           / std::max(Real(1), std::fabs(best));
-        return gap <= skip_gap_;
+        constexpr Real kHeurSkipGap = Real(0.50);
+        return gap <= kHeurSkipGap;
       }
 
       // Is this candidate worth SEEDING from?  See the seed sites.
@@ -956,7 +937,7 @@ namespace highs::bilevel
       // and the solve reports 318.65 s.  Not starting an engine whose whole
       // allowance is already spent is not truncation -- it is the same
       // between-engine decision, made against the deadline instead of
-      // against the soft pool.  HBS_HEUR_WALL_STOP=0 opts out.
+      // against the soft pool.
       // Forwards to the ONE definition (HeuristicManager::wall_left,
       // anchored at note_callback_entry).  This used to be the only live
       // wall read in the chain; the other three sites read the stale
@@ -972,9 +953,7 @@ namespace highs::bilevel
       {
         if (stop_)
           return;
-        if (wall_left_now() <= Real(0)
-            && ::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_STOP",
-                                                  true))
+        if (wall_left_now() <= Real(0))
           {
             stop_ = true;   // the time is up; a point cannot buy more
             return;
@@ -1035,9 +1014,8 @@ namespace highs::bilevel
         if (n_lanes_ > 0)
           {
             // Each lane instance is a full InstanceData copy plus two HiGHS
-            // models, so a model above the nnz gate gets none.
-            const double max_nnz = ::highs::bilevel::util::hbs_env_double(
-              "HBS_PADM_LANES_MAX_NNZ", 5e6);
+            // models, so a model above the nnz gate gets none (memory gate).
+            constexpr double max_nnz = 5e6;
             const double nnz = double(model_.getLp().a_matrix_.numNz());
             std::string skip;
             if (m_.padm_opts_.mode == 0)
@@ -1047,11 +1025,11 @@ namespace highs::bilevel
             else if (Dimension(data_out_->mip_solution.size())
                      != ::highs::bilevel::util::hgs_num_vars(model_))
               skip = "no root point";
-            else if (max_nnz > 0.0 && nnz > max_nnz)
+            else if (nnz > max_nnz)
               {
                 std::ostringstream os;
                 os << "KKT model nnz " << std::setprecision(10) << nnz
-                   << " > HBS_PADM_LANES_MAX_NNZ " << max_nnz;
+                   << " > lane limit " << max_nnz;
                 skip = os.str();
               }
             else if (wall_left_now() <= Real(0))
@@ -1272,7 +1250,7 @@ namespace highs::bilevel
         polish_and_push(std::move(gc), polish_tag);
       }
 
-      // HBS_PADM_NOPOINT_CAP (seconds, default 45): caps the "no point
+      // padm_nopoint_cap (45 seconds): caps the "no point
       // exists yet" override below IN TOTAL over padm-root + padm-alt, so
       // a PADM that finds nothing leaves budget for the DVS fallback at
       // the end of root instead of taking all of the remaining effort.
@@ -1281,11 +1259,9 @@ namespace highs::bilevel
       {
         if (have_point())
           return Real(0);
-        Real m = m_.bnb_time_left(data_out_);
-        if (padm_nopoint_cap_ >= 0.0)
-          m = std::min(m, std::max(Real(0), Real(padm_nopoint_cap_)
-                                              - padm_nopoint_spent_));
-        return m;
+        const Real m = m_.bnb_time_left(data_out_);
+        return std::min(m, std::max(Real(0), Real(padm_nopoint_cap_)
+                                               - padm_nopoint_spent_));
       }
 
       void
@@ -1370,7 +1346,7 @@ namespace highs::bilevel
             stopped_at_bound_ = true;
             return;
           }
-        // HBS_DVS_EARLY_NOPOINT (default ON, needs HBS_DVS_NOPOINT): the
+        // dvs_early_nopoint (on whenever HBS_DVS_NOPOINT is): the
         // lane found nothing because its cold start ran out of its short
         // cap (no presolve: satellites2-40 spends the whole 1 s in the
         // start LPs) and no point is in hand -> run the fallback
@@ -1420,7 +1396,7 @@ namespace highs::bilevel
                 // used to be set only where dvs-rootlp itself ran, so on the
                 // skip-root-cost path the re-take never fired and PADM could
                 // start on a deadline this call had already spent -- the
-                // failure mode the HBS_HEUR_WALL_STOP record exists for.
+                // failure mode the wall stop in budget_check exists for.
                 // Set HERE, next to the spend, rather than on entry to the
                 // branch: the fallback is also gated on have_point() and
                 // dvs_nopoint_done_, so an earlier set would claim a spend
@@ -1433,7 +1409,7 @@ namespace highs::bilevel
         stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
       }
 
-      // ---- Alternate root seed, keep-best (HBS_SD_DUAL_SEED) ----
+      // ---- Alternate root seed, keep-best ----
       // The SD root aggregation appends dense rows BEFORE the root,
       // which moves the root LP to a different vertex of a lifted
       // relaxation.  greedy's completion and the PADM warm start
@@ -1460,9 +1436,7 @@ namespace highs::bilevel
         const bool have_alt_seed =
           !data_out_->mip_solution_alt.empty()
           && data_out_->mip_solution_alt.size()
-               == data_out_->mip_solution.size()
-          && ::highs::bilevel::util::hbs_env_on("HBS_SD_DUAL_SEED",
-                                                true);
+               == data_out_->mip_solution.size();
         if (have_alt_seed && !stopped_at_bound_ && !stop_
             && !(stopped_at_bound_ = heur_proves_optimal()))
           {
@@ -1836,7 +1810,7 @@ namespace highs::bilevel
         const RootPrimalConfig& rpc = root_primal_config();
         if (!rpc.dvs || r_.sd_exact_mode())
           return;
-        // HBS_DVS_MAX_NNZ: the seeded walk is DEAD on big models, so do not
+        // dvs_max_nnz: the seeded walk is DEAD on big models, so do not
         // pay its start LP there.  Measured over rpb-lean-434 and
         // rpb-mid-434 (434 instances each, 2026-09-27): above 10 000
         // presolved nonzeros the walk does 0 pivots and 1 LP in 97 of 97
@@ -1846,18 +1820,17 @@ namespace highs::bilevel
         // 0.15% move that owns no win.  The largest IMPROVING seeded call
         // sits at 4 174 nonzeros, so the threshold keeps 2.4x margin.  The
         // seeded lane's analogue of the lane's expensive-root-LP skip.
-        if (rpc.dvs_max_nnz > 0)
-          {
-            const HighsInt nnz = r_.model_.getLp().a_matrix_.value_.size();
-            if (int64_t(nnz) > rpc.dvs_max_nnz)
-              {
-                if (rpc.log)
-                  std::fprintf(stderr, "%s result=skip-max-nnz nnz=%d "
-                               "limit=%lld time=0.000\n", tag, int(nnz),
-                               (long long)rpc.dvs_max_nnz);
-                return;
-              }
-          }
+        {
+          const HighsInt nnz = r_.model_.getLp().a_matrix_.value_.size();
+          if (int64_t(nnz) > rpc.dvs_max_nnz)
+            {
+              if (rpc.log)
+                std::fprintf(stderr, "%s result=skip-max-nnz nnz=%d "
+                             "limit=%lld time=0.000\n", tag, int(nnz),
+                             (long long)rpc.dvs_max_nnz);
+              return;
+            }
+        }
         const HeurCandidate* src = nullptr;
         for (std::size_t i = first; i < cands.size(); ++i)
           {
@@ -1924,8 +1897,8 @@ namespace highs::bilevel
         P.dstart_ipm = ipm;
         P.dry_secs = rpc.dvs_dry;
         // The lane's dry window is relative: the time the walk took to its
-        // last new best, floored at HBS_DVS_ROOTLP_DRY_MIN and capped at
-        // HBS_DVS_DRY.  Measured on easy.txt: 71 lane calls spent 16.8 of
+        // last new best, floored at dvs_rootlp_dry_min and capped at
+        // dvs_dry.  Measured on easy.txt: 71 lane calls spent 16.8 of
         // 23.1 effort seconds in the dry tail after their last improvement;
         // the general* wins improve last at ~0.01.
         if (rootlp)
@@ -2253,10 +2226,8 @@ namespace highs::bilevel
         // of 5.0) and its root incumbent with it (docs/determinism.md, "Size
         // effort budgets from deterministic quantities only").
         constexpr Real kPolishScanRatio = Real(1.086);
-        Real cap = Real(5) * kPolishScanRatio;
-        if (const char* s = std::getenv("HBS_ROUND_SECS"))
-          cap = Real(std::atof(s));
-        cap = r_.heur_.heur_budget(cap, Real(1), data_out);
+        const Real cap =
+          r_.heur_.heur_budget(Real(5) * kPolishScanRatio, Real(1), data_out);
 
         const auto t0 = std::chrono::steady_clock::now();
         {
@@ -2272,9 +2243,7 @@ namespace highs::bilevel
             // the greedy/rounding async lanes are safe).
             const Real wall_left = r_.heur_.wall_left(data_out);
             auto fut = std::async(std::launch::async,
-              [&] { return r_.heur_.rounding_->run(vec, cap,
-                                          /*kkt_consistent=*/true,
-                                          wall_left); });
+              [&] { return r_.heur_.rounding_->run(vec, cap, wall_left); });
             bool ok = false;
             try { ok = fut.get(); }
             catch (const std::exception&) {}
@@ -2423,17 +2392,12 @@ namespace highs::bilevel
         //
         // The ceiling only ever binds where the fraction was going to exceed
         // it, so on every instance whose old probe was under 10 s this is
-        // bit-identical.  HBS_PADM_PROBE=0 disarms the probe;
-        // HBS_PADM_PROBE_MAX=0 drops the ceiling.
+        // bit-identical.  HBS_PADM_PROBE=0 disarms the probe.
         Real probe_frac = Real(0.4);
         if (const char* pf = std::getenv("HBS_PADM_PROBE"))
           probe_frac = Real(std::atof(pf));
-        Real probe_max = Real(10);
-        if (const char* pm = std::getenv("HBS_PADM_PROBE_MAX"))
-          probe_max = Real(std::atof(pm));
-        Real probe_secs = probe_frac * time_cap;
-        if (probe_max > Real(0))
-          probe_secs = std::min(probe_secs, probe_max);
+        constexpr Real probe_max = Real(10);
+        const Real probe_secs = std::min(probe_frac * time_cap, probe_max);
         const double probe_ticks = probe_frac > Real(0)
           ? double(probe_secs) * det_ticks_per_sec()
           : 0.0;
@@ -3515,8 +3479,8 @@ namespace highs::bilevel
         // The suffix names WHAT THE WALK IS SEEDED FROM, not where in the
         // chain it sits.  "lane" and "fallback" named the call site, which
         // said nothing about the mechanism and was actively wrong for the
-        // fallback: its early call point (HBS_DVS_EARLY_NOPOINT, on under
-        // HBS_ROOT_PRIMAL) fires inside the lane, AHEAD of PADM, so a
+        // fallback: its early call point (dvs_early_nopoint, on by
+        // default) fires inside the lane, AHEAD of PADM, so a
         // position-based name would have read "end of root" for a run that
         // is not at the end of root.  On the 434-instance rpv2-300 run all
         // 14 fallback calls came from that early path and the kRootDone one

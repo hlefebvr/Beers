@@ -45,7 +45,8 @@ the price of mod010-0.500000 (257s of a 300s budget, i.e. the marginal one)
 
 ## Rank-mode measurements and the guarded dead end (from HighsComplementarityBranching.cpp, complBranchCleanupRerank; formerly HighsSearch.cpp)
 
-Two ranking modes over the raw survivors (HBS_LAMBDA_CLEANUP_RANK). Two
+Two ranking modes over the raw survivors, measured with the former knob
+HBS_LAMBDA_CLEANUP_RANK; product is the only rule since 2026-11-19. Two
 independent choices sit behind them: which pairs may WIN (all, or only those
 whose cleaned dual stays positive), and which dual enters the SCORE (raw, or
 cleaned).
@@ -117,7 +118,7 @@ delta (and mis-tested the "branching_point != boundval" skip gate). Same
 class as the pin fix in 41bc605d3, which synced col_boundval/col_boundtype
 after the bound-pairs merge and missed col_value.
 
-## Re-deriving a user solution's duals (`repairAtFixedPrimal`, `HBS_USERSOL_DUAL_REPAIR`)
+## Re-deriving a user solution's duals (`repairAtFixedPrimal`)
 
 The root heuristics solve the follower on *their own* model -- greedy's
 completion LP, PADM's second block -- and hand back whichever optimal dual
@@ -238,7 +239,7 @@ claim that no completion exists.
 
 `neos-4722843-widden_50_50` and `cmflsp50-24-8-8_0_100` were both A/B'd
 deterministically on one binary (`HBS_DETERMINISTIC=1`,
-`HBS_USERSOL_DUAL_REPAIR=0/1`), because the wall-clock heuristic budgets make
+`HBS_USERSOL_DUAL_REPAIR=0/1`, a knob removed 2026-11-19), because the wall-clock heuristic budgets make
 raw log-to-log comparison unreliable (see docs/determinism.md):
 
 * widden is IDENTICAL both ways.  The repair runs and correctly refuses --

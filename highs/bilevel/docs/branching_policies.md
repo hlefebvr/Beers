@@ -219,8 +219,7 @@ highs-bilevel -i model --highs-option mip_complementarity_branching_point=face \
 | `face` | the face-canonical point at every pair-branching node with an Optimal node LP outside heuristic dives | skipped |
 | `auto` | decides once per solve, at the first tree branching, between `node` and `face` | skipped when on |
 
-The option `mip_complementarity_branching_point` is empty by default, which means `auto`
-(or `node` under the environment off switch `HBS_FACE_CANON=0`).
+The option `mip_complementarity_branching_point` is empty by default, which means `auto`.
 [solver_options.md](solver_options.md) lists the selector's rules (constants). With `node`, every policy receives exactly the
 inputs it received before strategies existed.
 

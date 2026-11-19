@@ -132,45 +132,41 @@ constexpr double kFallbackFutileSecs = 2.0;    // was HBS_PROBE_FALLBACK_FUTILE
 // informative-batch rule 4; see solver_options.md for the measurements
 // and the removed modes.
 constexpr int kProbeValueGate = 5;
+// Abort a pass once the effort since its last decision exceeds
+// max(kProbeTailMin, kProbeTailFrac x effort spent up to that decision)
+// (effort-secs).
+constexpr double kProbeTailMin = 2.0;          // was HBS_PROBE_TAIL_MIN
+// After this many CONSECUTIVE forced solves that hit the per-solve iteration
+// cap (and have burnt at least kProbeCapoutSecs effort-secs), PAUSE the LP
+// (propagation-only evals) for 8 evals; a retry that caps again doubles the
+// pause, a converging retry resets it.  Probe time -39 %, outcomes unchanged.
+constexpr int kProbeCapout = 3;                // was HBS_PROBE_CAPOUT
+// Per-solve simplex iteration cap of EVERY probe LP (serial, parallel
+// workers); the best of five measured values.
+constexpr int kProbeIterLimit = 200;           // was HBS_PROBE_ITERLIMIT
+// Work budget of the propagation-only sweep over ALL pairs that runs before
+// any LP work (classic probing), in HighsDomain::getPropWork units,
+// deterministic (~2-7 s of sweep at the 70-240 M units/s calibrated
+// 2026-09-14).  Its per-eval cost is propagation, which the LP-tick effort
+// meter does not see: neos-4722843-widden spent 111 s on 50k evals at 2 ms
+// each for 162 fixings.  (A first cut used wall-clock seconds; that made the
+// sweep's decision set load-dependent and was withdrawn.)  The sweep is also
+// bounded by kPropsweepEvals (never binds) and the kPropsweepStall yield
+// stall.
+constexpr double kPropsweepWork = 5e8;         // was HBS_PROBE_PROPSWEEP_WORK
+// Every pass sweeps (was HBS_PROBE_PROPSWEEP) and runs reduced-cost fixing
+// from the duals of every new base optimum (the decided side's own solve),
+// not only the root's (was HBS_PROBE_REDCOST); both are part of the measured
+// probe configuration.
 struct ProbeEnvConfig {
   bool trace;          // HBS_PROBE_TRACE: probe tracing/time-split diagnostics
-  // HBS_PROBE_TAIL_MIN (effort-secs, 0 = off, default 2): abort a pass once
-  // the effort since its last decision exceeds max(TAIL_MIN,
-  // kProbeTailFrac x effort spent up to that decision).
-  double tail_min;
-  // HBS_PROBE_CAPOUT=k (0 = off, default 3): after k CONSECUTIVE forced
-  // solves that hit the per-solve iteration cap (and have burnt at least
-  // kProbeCapoutSecs effort-secs), PAUSE the LP (propagation-only evals) for
-  // 8 evals; a retry that caps again doubles the pause, a converging retry
-  // resets it.
-  int capout;
-  // HBS_PROBE_ITERLIMIT (default 200; <= 0 or unparsable = default): the
-  // per-solve simplex iteration cap of EVERY probe LP (serial, parallel
-  // workers, background copy).
-  int iter_limit;
-  // max(10 x iter_limit, 1000): the per-solve iteration cap of the engine
-  // route's base re-solve (rebase).  A capped-out re-solve keeps
+  // max(10 x kProbeIterLimit, 1000): the per-solve iteration cap of the
+  // engine route's base re-solve (rebase).  A capped-out re-solve keeps
   // its end state as the checkpoint and continues at the next LP-backed
   // eval, so its work accumulates instead of being redone from the old
   // checkpoint (with every re-solve capped the sides start from a state
   // hundreds of decisions behind, cap out too, and the fixings are lost).
   int rebase_cap;
-  // HBS_PROBE_PROPSWEEP (default 1): propagation-only sweep over ALL pairs
-  // before any LP work (classic probing).  Bounded by kPropsweepEvals (never
-  // binds), the kPropsweepStall yield stall and the propsweep_work budget.
-  bool propsweep;
-  // HBS_PROBE_PROPSWEEP_WORK (default 5e8; ~2-7 s of sweep at the 70-240 M
-  // units/s calibrated 2026-09-14): the sweep's work budget in
-  // HighsDomain::getPropWork units, deterministic.  Its per-eval cost is
-  // propagation, which the LP-tick effort meter does not see:
-  // neos-4722843-widden spent 111 s on 50k evals at 2 ms each for 162
-  // fixings.  (A first cut used wall-clock seconds; that made the sweep's
-  // decision set load-dependent and was withdrawn.)
-  double propsweep_work;
-  // HBS_PROBE_REDCOST (default 1): reduced-cost fixing from the duals of
-  // every new base optimum (the decided side's own solve), not only the
-  // root's.
-  bool redcost;
   // Iteration bound of an idle re-solve of the value gate
   // (kProbeValueGate; 0: no pivot).
   int value_idle_it = 0;
@@ -178,26 +174,8 @@ struct ProbeEnvConfig {
 const ProbeEnvConfig& probeEnv() {
   static const ProbeEnvConfig cfg = [] {
     ProbeEnvConfig c;
-    auto flagSet = [](const char* name) {  // set at all -> true
-      return std::getenv(name) != nullptr;
-    };
-    auto intKnob = [](const char* name, int dflt) {
-      const char* p = std::getenv(name);
-      return p ? std::atoi(p) : dflt;
-    };
-    auto dblKnob = [](const char* name, double dflt) {
-      const char* p = std::getenv(name);
-      return p ? std::atof(p) : dflt;
-    };
-    c.trace = flagSet("HBS_PROBE_TRACE");
-    c.tail_min = dblKnob("HBS_PROBE_TAIL_MIN", 2.0);
-    c.capout = intKnob("HBS_PROBE_CAPOUT", 3);
-    c.iter_limit = intKnob("HBS_PROBE_ITERLIMIT", 200);
-    if (c.iter_limit <= 0) c.iter_limit = 200;
-    c.rebase_cap = std::max(10 * c.iter_limit, 1000);
-    c.propsweep = intKnob("HBS_PROBE_PROPSWEEP", 1) != 0;
-    c.propsweep_work = dblKnob("HBS_PROBE_PROPSWEEP_WORK", 5e8);
-    c.redcost = intKnob("HBS_PROBE_REDCOST", 1) != 0;
+    c.trace = std::getenv("HBS_PROBE_TRACE") != nullptr;
+    c.rebase_cap = std::max(10 * kProbeIterLimit, 1000);
     return c;
   }();
   return cfg;
@@ -1267,10 +1245,8 @@ bool HighsMipSolverData::moreHeuristicsAllowed() const {
 // (temporary env overrides for A/B experiments, matching the
 // HIGHS_COMPL_* hooks in HighsComplementarityCuts.cpp)
 // HIGHS_COMPL_REDCOST is a bitmask: bit 0 = root replay (global bound
-// changes), bit 1 = node-level tightening (local domain), bit 2 =
-// also accept weak infinite->finite flips (see strength filter in
-// complementarityRedcostTighten), bit 3 = degenerate-duals pass on the
-// root LP before the snapshot.  Default 3.
+// changes), bit 1 = node-level tightening (local domain).  Default 3;
+// 0 turns the feature off.
 static int complRedcostMode() {
   static const int v = [] {
     const char* p = std::getenv("HIGHS_COMPL_REDCOST");
@@ -1340,14 +1316,14 @@ HighsInt HighsMipSolverData::complementarityRedcostTighten(
     // prunes.  Accept a tightening only when it does real work:
     //  - it decides the member (newub ~ lb, forcing the column to its
     //    bound and thereby settling the pair), or
-    //  - it clearly cuts an already-finite bound, or
-    //  - bit 2 of HIGHS_COMPL_REDCOST allows weak flips (experiments).
-    // A newub below dom's current lower bound is applied as-is; the
-    // domain flags the infeasibility.
+    //  - it clearly cuts an already-finite bound.
+    // Accepting weak flips too was measured: about 10 ms per node for no
+    // pruning.  A newub below dom's current lower bound is applied as-is;
+    // the domain flags the infeasibility.
     const bool decides = newub <= lb + feastol;
     const bool tightens =
         oldub >= kHighsInf
-            ? decides || ((complRedcostMode() & 4) && newub < kHighsInf)
+            ? decides
             : newub < oldub - feastol * std::max(1.0, std::fabs(oldub));
     if (!tightens) return;
     dom.changeBound(HighsBoundType::kUpper, col, newub,
@@ -1446,12 +1422,12 @@ void HighsMipSolverData::complementarityProbeSeedLp(
   // setProfiling calls upstream makes for feasibilityPump/shifting copies).
   complprobelp->setProfiling(mipsolver.profiling_);
   // Per-solve simplex iteration cap of the probe LP (a limited-out solve
-  // returns no bound: kError -> z=-inf, no decision).  HBS_PROBE_ITERLIMIT
-  // overrides the historical 1000.
-  complprobelp->setIterationLimit(probeEnv().iter_limit);
-  if (probeEnv().trace && probeEnv().iter_limit != 1000)
+  // returns no bound: kError -> z=-inf, no decision); kProbeIterLimit
+  // replaces the historical 1000.
+  complprobelp->setIterationLimit(kProbeIterLimit);
+  if (probeEnv().trace)
     fprintf(stderr, "[probe] per-solve iteration limit %d\n",
-            probeEnv().iter_limit);
+            kProbeIterLimit);
   // A probe re-solve that limits out must return "no valid bound" (kError ->
   // z=-inf, no decision), NOT enter run()'s IPM / from-scratch-presolve
   // recovery: that recovery costs orders of magnitude more than the probe LP
@@ -1815,8 +1791,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   bool last_ran_lp = false;              // the last evalSide actually solved the LP
   bool force_eval_prop = false;          // pre-sniff / prop sweep: propagate every eval
   bool in_presniff = false;              // pre-sniff in progress
-  const bool propsweep_on = probeEnv().propsweep;
-  const bool redcost_on = probeEnv().redcost && use_lp;
+  const bool redcost_on = use_lp;
   size_t redcost_fixes = 0, sweep_decisions = 0, sweep_evals = 0;
   int64_t last_lp_iters = 0;             // simplex iterations of that solve (0 if none)
   bool last_lp_genuine = false;          // see lpGenuineOptimal
@@ -1829,14 +1804,14 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   };
   const bool warm_genuine = use_lp && lpGenuineOptimal(warm_status);
   HighsLpRelaxation::Status last_lp_status = HighsLpRelaxation::Status::kNotSet;
-  // --- Effort-aware dead-tail abort (HBS_PROBE_TAIL_MIN / _FRAC, experiment
+  // --- Effort-aware dead-tail abort (kProbeTailMin / kProbeTailFrac, experiment
   // 2026-09-11).  The yield-stall counts MISSES and is blind to what a miss
   // costs: on nw04-0.100000 the 4 fixings land in the first ~20 evals and
   // the 320-miss floor then burns 29 s of 90 ms solves.  This bounds the
   // effort since the last decision (own or peer) by
   // max(_MIN, _FRAC x effort spent up to that decision) in the same
   // deterministic effort units as the futility gate.
-  const double tail_min = probeEnv().tail_min;
+  const double tail_min = kProbeTailMin;
   const double tail_frac = kProbeTailFrac;
   const bool tail_on = tail_min > 0.0 && use_lp && config.effort_gates;
   bool tail_seen = false;
@@ -1845,7 +1820,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // to its last decision (the row loop starts a fresh window at its entry
   // rather than inheriting the column loop's total, dead tail included).
   double tail_loop_start = 0.0;
-  // --- Cap-out fallback (HBS_PROBE_CAPOUT, experiment 2026-09-11).  On
+  // --- Cap-out fallback (kProbeCapout, experiment 2026-09-11).  On
   // co-100_0_100 (26k rows, 3.0M nz) EVERY forced solve ground to the
   // 1000-iteration cap: 51 solves, ~2 s each, 100 s of a 120 s run, z=-inf
   // throughout, while all 50 decisions came from propagation.  A limited-out
@@ -1863,7 +1838,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // exponentially sparse).  nw04 still loses its 4 fixings under every
   // variant tried (its refuting pairs sit right behind the capping ones and
   // every retry lands on another capping pair); see the doc.
-  const int capout_k = probeEnv().capout;
+  const int capout_k = kProbeCapout;
   int capout_run = 0;
   bool lp_off = false;
   size_t capout_pause = 8, capout_resume_at = 0;
@@ -2722,8 +2697,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (scan_phase == 5) {
       if (dbg_scanned - sweep_evals >= (size_t)kPropsweepEvals)
         break;
-      if ((double)(dom.getPropWork() - sweep_work0) >=
-          probeEnv().propsweep_work)
+      if ((double)(dom.getPropWork() - sweep_work0) >= kPropsweepWork)
         break;
       // Yield stall of the sweep: evals since its last decision.
       if (out.size() > sweep_last_dec_out) {
@@ -2859,7 +2833,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       // 105 s of an otherwise 5e8-bounded sweep were spent here).
       if (dbg_scanned - sweep_evals >= (size_t)kPropsweepEvals)
         break;
-      if ((double)(dom.getPropWork() - sweep_work0) >= probeEnv().propsweep_work)
+      if ((double)(dom.getPropWork() - sweep_work0) >= kPropsweepWork)
         break;
       if (out.size() > sweep_last_dec_out) {
         sweep_last_dec_out = out.size();
@@ -2932,7 +2906,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // column pairs it evaluated -- the unscanned column remainder in
   // descending order with fresh stall counters.
   {
-    if (propsweep_on && !proved) {
+    if (!proved) {
       // Option 2: classic probing -- propagate every side of every pair with
       // no LP at all, harvesting the free refutations and their cascades
       // before any LP work.  Exempt from the stall (no LP misses), the
@@ -3006,7 +2980,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         // The sniff exists to measure the top pairs' two-sided value for
         // the leverage promotion, which needs BOTH sides solved to
         // optimality: run it at the historical 1000-iteration cap rather
-        // than the pass's HBS_PROBE_ITERLIMIT (200 since 2026-09-16).  At
+        // than the pass's kProbeIterLimit (200 since 2026-09-16).  At
         // 200 mushroom's aggregate pair capped out on the copy, lost its
         // promotion and the tree went 5 -> 1257 nodes (7.2 -> 11.0 s).
         sniff_lp->setIterationLimit(kPresniffIterLimit);
@@ -3103,7 +3077,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             value_idle_batches, value_eff_batches, value_aborts,
             value_max_run, dec_cascade, value_cascade_batches,
             value_disarmed, capout_pauses, capout_miss_repauses);
-  if (probeEnv().trace && (propsweep_on || redcost_on))
+  if (probeEnv().trace)
     fprintf(stderr, "[probe-opts] sweep-decisions=%zu redcost-fixes=%zu\n",
             sweep_decisions, redcost_fixes);
   if (trace_time) {
@@ -3191,48 +3165,34 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
 // consecutive probes without a recorded decision that ends the pass. Single
 // source of truth for every probe pass.
 //
-//   stall_limit = max(_STALL_MIN, min(_STALL_MAX, _STALL_FRAC * total_pairs))
+//   stall_limit = max(kStallMin, min(kStallMax, kStallFrac * total_pairs))
 //
-// The _FRAC term scales the tolerated dead tail with the model size. That is
+// The kStallFrac term scales the tolerated dead tail with the model size. That is
 // reasonable while the limit stays small, but it degenerates on large-pair
 // models: the abort must be REACHABLE inside the wall budget, and the pass
 // budget does not grow with the pair count. nw04-0.100000 has 17496 pairs =>
 // limit 350, and the pass could only afford 345 consecutive misses in 53.7s
 // before the global deadline hit -- so the abort never fired and the pass
-// burned the entire budget for nothing. _STALL_MAX bounds the _FRAC term from
-// above so that cannot happen. It only ever bites where _FRAC*pairs had
+// burned the entire budget for nothing. kStallMax bounds the kStallFrac term from
+// above so that cannot happen. It only ever bites where kStallFrac*pairs had
 // already pushed the limit past it, so it is an EXACT no-op on every model
-// whose limit was at the floor. _STALL_MIN stays the authoritative floor and
-// wins if _STALL_MAX is set below it.
+// whose limit was at the floor. kStallMin stays the authoritative floor and
+// would win if kStallMax were set below it.
 //
-// The default 160 = 2 x _STALL_MIN is the measured knee, and it is NOT the
+// kStallMax = 160 = 2 x kStallMin is the measured knee, and it is NOT the
 // smallest workable value: a flat 80 is cheaper wherever the cap bites, but
 // nursesched-sprint02_0_100 (11040 pairs, uncapped limit 215) is SOLVED at
-// -t 60 with _MAX >= 160 (37.4s, faster than the 45.8s uncapped run) and
-// TIMES OUT at _MAX <= 120, losing 90 of its 934 fixings. Both reps, load ~1.
+// -t 60 with kStallMax >= 160 (37.4s, faster than the 45.8s uncapped run) and
+// TIMES OUT at kStallMax <= 120, losing 90 of its 934 fixings. Both reps, load ~1.
 // So the tolerated dead tail cannot simply collapse to the floor.
 // (sweeps + the full bite-set A/B: docs/compl_probe.md)
-//
-// _STALL_MAX <= 0 disables the cap (pre-2026-08-22 behaviour); _FRAC <= 0
-// disables the stall abort entirely.
 size_t HighsMipSolverData::complProbeStallLimit(size_t total_pairs) {
-  static const double stall_frac = [] {
-    const char* p = std::getenv("HIGHS_COMPL_PROBE_STALL_FRAC");
-    return p ? std::atof(p) : 0.02;
-  }();
-  static const size_t stall_floor = [] {
-    const char* p = std::getenv("HIGHS_COMPL_PROBE_STALL_MIN");
-    return p ? (size_t)std::max(1L, std::atol(p)) : (size_t)80;
-  }();
-  static const size_t stall_cap = [] {
-    const char* p = std::getenv("HIGHS_COMPL_PROBE_STALL_MAX");
-    const long v = p ? std::atol(p) : 160L;
-    return v > 0 ? (size_t)v : ~size_t(0);
-  }();
-  if (!(stall_frac > 0.0)) return ~size_t(0);
+  constexpr double kStallFrac = 0.02;
+  constexpr size_t kStallMin = 80;
+  constexpr size_t kStallMax = 160;  // the knee; 120 loses nursesched-sprint02
   const size_t scaled =
-      std::min((size_t)(stall_frac * (double)total_pairs), stall_cap);
-  return std::max(stall_floor, scaled);
+      std::min((size_t)(kStallFrac * (double)total_pairs), kStallMax);
+  return std::max(kStallMin, scaled);
 }
 
 HighsInt HighsMipSolverData::complementarityRootProbe(
@@ -3249,26 +3209,21 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // propagation work for bilevel Det1, wall seconds otherwise. Probing re-fires on incumbent improvements while the
   // tree is empty (root processing, post-restart), and a single
   // pass is O(pairs) domain propagations plus warm-started LP re-solves.
-  static const double budget = [] {
-    const char* p = std::getenv("HIGHS_COMPL_PROBE_TIME");
-    return p ? std::atof(p) : 5.0;
-  }();
+  // A capping alternative to this entry gate was measured and rejected.
+  constexpr double budget = 5.0;
   // Per-pass budget: the first pass (numRestarts==0) gets the full limit;
   // each post-restart pass gets what is left of the cumulative limit,
-  // floored at a small follow-up (HIGHS_COMPL_PROBE_MIN_FOLLOWUP, default
-  // max(1, limit/5)) because the post-restart pass is load-bearing -- it
-  // re-drives the complementarity separation to a fixpoint (see runSetup).
+  // floored at a small follow-up (max(1, limit/5)) because the post-restart
+  // pass is load-bearing -- it re-drives the complementarity separation to
+  // a fixpoint (see runSetup).
   // root_probe_time_ - complprobetime = time spent in PRIOR passes.
   double pass_budget = budget;
-  if (numRestarts > 0 && budget > 0) {
-    static const double min_followup = [] {
-      const char* p = std::getenv("HIGHS_COMPL_PROBE_MIN_FOLLOWUP");
-      return p ? std::atof(p) : std::max(1.0, budget / 5.0);
-    }();
+  if (numRestarts > 0) {
+    const double min_followup = std::max(1.0, budget / 5.0);
     const double prior = std::max(0.0, total_spent - pass_spent);
     pass_budget = std::max(budget - prior, min_followup);
   }
-  if (!(mode & 3) || budget <= 0 || pass_spent >= pass_budget) return 0;
+  if (!(mode & 3) || pass_spent >= pass_budget) return 0;
   if (upper_limit == kHighsInf || getDomain().infeasible()) return 0;
   // Probe passes run only while the tree is empty (initial root
   // processing, post-restart).
@@ -3312,7 +3267,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   //
   // NOTE this is the GLOBAL limit, deliberately -- `pass_budget` above gates
   // whether a pass STARTS, and does not cap one that has. A started pass runs
-  // to its yield-stall, so HIGHS_COMPL_PROBE_TIME=5 routinely produces an 8.7s
+  // to its yield-stall, so the 5 s entry budget routinely produces an 8.7s
   // pass. Tightening this to min(time_limit, probe_t0 + remaining) is a
   // one-liner and was measured: xuLarge800-4 -37..-48% and xuLarge600-10
   // -16..-18%, but interKP +16..+22%,
@@ -3356,8 +3311,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // Value-ordered scan: finds more decisions on some instances, never fewer
   // -- ordering is aggressiveness, not validity.
   const std::vector<size_t> order = complementarityProbeOrder();
-  // Yield-stall limit (HIGHS_COMPL_PROBE_STALL_FRAC / _MIN / _MAX), see
-  // complProbeStallLimit.
+  // Yield-stall limit, see complProbeStallLimit.
   const size_t total_pairs = pairs.size() + row_pairs.size();
   const size_t stall_limit = complProbeStallLimit(total_pairs);
   std::atomic<bool> no_cancel{false};
@@ -3411,7 +3365,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     // return no bound and the decision is lost (238 of 349 found), at 4x
     // the cap all 349 come back in the same wall.  complprobelp (worker 0)
     // gets the scaled cap for the pass and the serial cap back after it.
-    const HighsInt par_iter_limit = probeEnv().iter_limit * num_workers;
+    const HighsInt par_iter_limit = kProbeIterLimit * num_workers;
     complprobelp->setIterationLimit(par_iter_limit);
     for (int w = 1; w < num_workers; ++w) {
       workers[w].dom.reset(new HighsDomain(probedom));
@@ -3461,7 +3415,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
                     workers[0].dec, cfg0, sinks0);
       for (std::thread& t : threads) t.join();
     }
-    complprobelp->setIterationLimit(probeEnv().iter_limit);
+    complprobelp->setIterationLimit(kProbeIterLimit);
     // The bus holds every decision exactly once (each pushed by its finder).
     decisions = std::move(share.decisions);
     for (const ParWorker& w : workers) {
@@ -4569,9 +4523,8 @@ void HighsMipSolverData::runSetup() {
                  "\n");
 }
 
-// HBS_REPAIR_PERSIST (default on): one persistent certification repair LP
-// per HighsMipSolverData, re-solved warm; off = a fresh LP per repair.
-// Either way a cold solve presolves unless mip_root_presolve_only: HiGHS
+// One persistent certification repair LP per HighsMipSolverData, re-solved
+// warm (the CLNS budget relies on it).  A cold solve presolves unless mip_root_presolve_only: HiGHS
 // skips presolve whenever the LP holds a basis, so the warm re-solves of the
 // persistent LP never presolve.  An unpresolved cold solve is cheaper on
 // xuLarge1000-1 (0.14 vs 0.77 s) but fails supportcase12_0_100's repair
@@ -4582,12 +4535,6 @@ void HighsMipSolverData::runSetup() {
 // transformNewIntegerFeasibleSolution).
 static const double kRepairWarmTickFactor = 2.0;
 static const double kRepairWarmTickFloor = 1e6;
-
-static bool repairPersist() {
-  static const bool on =
-      highs::bilevel::util::hbs_env_on("HBS_REPAIR_PERSIST", true);
-  return on;
-}
 
 // The repair LP's settings.  Every setting has a neutral meaning; the
 // limits (wall time, work cap) are per solve (transformNewIntegerFeasible-
@@ -4801,89 +4748,79 @@ try_again:
       repair_iters += (HighsInt)std::max<LpCount>(0, result.simplex_iterations);
       return result;
     };
-    // HBS_REPAIR_PERSIST=0: a fresh LP per repair, solved cold
-    std::unique_ptr<LpSolverInterface> tmp_lp;
-    LpSolverInterface* repair = nullptr;
     bool warm_lost = false;
-    if (!repairPersist()) {
-      tmp_lp = newRepairLp(mipsolver, col_lower, col_upper, row_lower,
-                           row_upper);
-      repair = tmp_lp.get();
-      if (repair) solve_repair(*repair, repair_tick_cap);
-    } else {
-      double cold_tick_cap = repair_tick_cap;
-      // A held LP without a basis (a presolved solve that ends infeasible,
-      // interrupted or at the time limit clears it) would only presolve
-      // again under the warm cap: rebuild it for a cold solve.
-      if (repair_lp_ && !repair_lp_->basisValid()) {
-        repair_lp_.reset();
-        ++repair_no_basis_;
-      }
-      if (repair_lp_) {
-        assert(repair_lp_->numCols() == orig_lp.num_col_ &&
-               repair_lp_->numRows() == orig_lp.num_row_);
-        const bool bounds_ok =
-            repair_lp_->changeColBoundsRange(0, orig_lp.num_col_ - 1,
-                                             col_lower.data(),
-                                             col_upper.data()) ==
-                LpReturn::kOk &&
-            (orig_lp.num_row_ == 0 ||
-             repair_lp_->changeRowBoundsRange(0, orig_lp.num_row_ - 1,
-                                              row_lower.data(),
-                                              row_upper.data()) ==
-                 LpReturn::kOk);
-        if (!bounds_ok) repair_lp_.reset();
-      }
-      if (repair_lp_) {
-        // The warm solve may spend kRepairWarmTickFactor x the last optimal
-        // cold solve's ticks (floor kRepairWarmTickFloor).  Beyond that the
-        // new point is far from the held basis and the unpresolved warm
-        // solve loses to a presolved cold one: neos-4722843-widden_0_100's
-        // warm repairs ran 40-84x the cold solve's ticks (3.1 s against
-        // 1.4 s cold), while every other warm repair over xu6 / real28 /
-        // hitdvs stayed within 0.64x of its cold solve or under 1.1e5
-        // ticks.  A lost warm solve (capped, or an outcome other than
-        // optimal / infeasible / time limit) is redone cold on a rebuilt
-        // LP, which becomes the next warm start -- unless the caller's tick
-        // cap is used up, in which case the warm result stands and goes
-        // through the same check as any repair result.
-        const double warm_tick_cap =
-            std::min(repair_tick_cap,
-                     std::max(kRepairWarmTickFloor,
-                              kRepairWarmTickFactor * repair_cold_ticks_));
-        const LpSolveResult result = solve_repair(*repair_lp_, warm_tick_cap);
-        const LpStatus st = result.status;
-        // Stopped by the work cap (nothing else can interrupt this LP):
-        // lost only when the warm cap, not the caller's, was the binding one.
-        warm_lost = st == LpStatus::kWorkLimit || st == LpStatus::kInterrupted
-                        ? warm_tick_cap < repair_tick_cap
-                        : st != LpStatus::kOptimal &&
-                              st != LpStatus::kInfeasible &&
-                              st != LpStatus::kTimeLimit;
-        if (warm_lost && repair_tick_cap - result.work > 0.0) {
-          repair_lp_.reset();
-          ++repair_cold_redo_;
-          cold_tick_cap = repair_tick_cap - result.work;
-        }
-      }
-      if (!repair_lp_) {
-        repair_lp_ = newRepairLp(mipsolver, col_lower, col_upper, row_lower,
-                                 row_upper);
-        if (repair_lp_) {
-          const LpSolveResult result = solve_repair(*repair_lp_, cold_tick_cap);
-          if (result.status == LpStatus::kOptimal)
-            repair_cold_ticks_ = result.work;
-        }
-      }
-      repair = repair_lp_.get();
+    double cold_tick_cap = repair_tick_cap;
+    // A held LP without a basis (a presolved solve that ends infeasible,
+    // interrupted or at the time limit clears it) would only presolve
+    // again under the warm cap: rebuild it for a cold solve.
+    if (repair_lp_ && !repair_lp_->basisValid()) {
+      repair_lp_.reset();
+      ++repair_no_basis_;
     }
+    if (repair_lp_) {
+      assert(repair_lp_->numCols() == orig_lp.num_col_ &&
+             repair_lp_->numRows() == orig_lp.num_row_);
+      const bool bounds_ok =
+          repair_lp_->changeColBoundsRange(0, orig_lp.num_col_ - 1,
+                                           col_lower.data(),
+                                           col_upper.data()) ==
+              LpReturn::kOk &&
+          (orig_lp.num_row_ == 0 ||
+           repair_lp_->changeRowBoundsRange(0, orig_lp.num_row_ - 1,
+                                            row_lower.data(),
+                                            row_upper.data()) ==
+               LpReturn::kOk);
+      if (!bounds_ok) repair_lp_.reset();
+    }
+    if (repair_lp_) {
+      // The warm solve may spend kRepairWarmTickFactor x the last optimal
+      // cold solve's ticks (floor kRepairWarmTickFloor).  Beyond that the
+      // new point is far from the held basis and the unpresolved warm
+      // solve loses to a presolved cold one: neos-4722843-widden_0_100's
+      // warm repairs ran 40-84x the cold solve's ticks (3.1 s against
+      // 1.4 s cold), while every other warm repair over xu6 / real28 /
+      // hitdvs stayed within 0.64x of its cold solve or under 1.1e5
+      // ticks.  A lost warm solve (capped, or an outcome other than
+      // optimal / infeasible / time limit) is redone cold on a rebuilt
+      // LP, which becomes the next warm start -- unless the caller's tick
+      // cap is used up, in which case the warm result stands and goes
+      // through the same check as any repair result.
+      const double warm_tick_cap =
+          std::min(repair_tick_cap,
+                   std::max(kRepairWarmTickFloor,
+                            kRepairWarmTickFactor * repair_cold_ticks_));
+      const LpSolveResult result = solve_repair(*repair_lp_, warm_tick_cap);
+      const LpStatus st = result.status;
+      // Stopped by the work cap (nothing else can interrupt this LP):
+      // lost only when the warm cap, not the caller's, was the binding one.
+      warm_lost = st == LpStatus::kWorkLimit || st == LpStatus::kInterrupted
+                      ? warm_tick_cap < repair_tick_cap
+                      : st != LpStatus::kOptimal &&
+                            st != LpStatus::kInfeasible &&
+                            st != LpStatus::kTimeLimit;
+      if (warm_lost && repair_tick_cap - result.work > 0.0) {
+        repair_lp_.reset();
+        ++repair_cold_redo_;
+        cold_tick_cap = repair_tick_cap - result.work;
+      }
+    }
+    if (!repair_lp_) {
+      repair_lp_ = newRepairLp(mipsolver, col_lower, col_upper, row_lower,
+                               row_upper);
+      if (repair_lp_) {
+        const LpSolveResult result = solve_repair(*repair_lp_, cold_tick_cap);
+        if (result.status == LpStatus::kOptimal)
+          repair_cold_ticks_ = result.work;
+      }
+    }
+    LpSolverInterface* repair = repair_lp_.get();
     repair_ticks_ += repair_ticks;
     this->total_repair_lp_iterations += repair_iters;
     if (highs::bilevel::util::hbs_verbose())
       snprintf(repair_trace, sizeof(repair_trace),
-               "[repair] n=%d persist=%d warm_lost=%d no_basis=%lld "
+               "[repair] n=%d warm_lost=%d no_basis=%lld "
                "cold_redo=%lld status=%s iters=%d ticks=%.4g time=%.3f",
-               int(total_repair_lp), int(repairPersist()), int(warm_lost),
+               int(total_repair_lp), int(warm_lost),
                (long long)repair_no_basis_, (long long)repair_cold_redo_,
                repair ? lpStatusToString(repair->lastResult().status)
                       : "no-lp",
@@ -5034,18 +4971,15 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
   if (!mipsolver.options_mip_->mip_allow_restart || restart_sig_stalled_)
     return false;
   if (mipsolver.options_mip_->presolve == kHighsOffString) return false;
-  // HBS_PAIR_RESTART_GAPFRAC (default 0.25): share of the gap at tree start,
-  // ref_ub - ref_lb, the incumbent must have closed since then (a primal-only
-  // test against a fixed yardstick); HBS_PAIR_RESTART_MAX (default 2): cap on
-  // incumbent-triggered restarts per solve; HBS_PAIR_RESTART_TREEWT (default
-  // 0.5): skip once this much tree weight is pruned (the tree is nearly done
-  // and a rebuild would throw it away).
-  static const double gapfrac =
-      highs::bilevel::util::hbs_env_double("HBS_PAIR_RESTART_GAPFRAC", 0.25);
-  static const HighsInt max_restarts = (HighsInt)highs::bilevel::util::
-      hbs_env_int("HBS_PAIR_RESTART_MAX", 2);
-  static const double max_treewt =
-      highs::bilevel::util::hbs_env_double("HBS_PAIR_RESTART_TREEWT", 0.5);
+  // gapfrac: share of the gap at tree start, ref_ub - ref_lb, the incumbent
+  // must have closed since then (a primal-only test against a fixed
+  // yardstick; 0.10 fires on 13 instances and hurts); max_restarts: cap on
+  // incumbent-triggered restarts per solve; max_treewt: skip once this much
+  // tree weight is pruned (the tree is nearly done and a rebuild would throw
+  // it away).
+  constexpr double gapfrac = 0.25;
+  constexpr HighsInt max_restarts = 2;
+  constexpr double max_treewt = 0.5;
   if (pair_inc_restarts_ >= max_restarts) return false;
   if (ref_ub == kHighsInf || !(upper_bound < ref_ub)) return false;
   if (double(pruned_treeweight) >= max_treewt) return false;
@@ -6147,19 +6081,6 @@ HighsLpRelaxation::Status HighsMipSolverData::evaluateRootLp(
         redcostfixing.addRootRedcost(
             mipsolver, getLp().colDuals(),
             getLp().getObjective());
-        // The root LP vertex is typically degenerate: pair members sit at
-        // zero reduced cost, so cutoff-driven tightening finds nothing.
-        // Price basic columns via alternative optimal bases first (same
-        // pass HighsSearch runs before node-level reduced-cost fixing),
-        // so the snapshot below carries usable duals (bit 3 of
-        // HIGHS_COMPL_REDCOST).
-        if ((complRedcostMode() & 8) && upper_limit != kHighsInf) {
-          double gap = upper_limit - getLp().getObjective();
-          if (gap > 0 && gap < kHighsInf)
-            getLp().computeBasicDegenerateDuals(
-                gap + std::max(10 * feastol, epsilon * gap), getDomain(),
-                getDomain(), getConflictPool(), getPseudoCost(), true);
-        }
         {
           const double _rc_t0 = mipsolver.timer_.read();
           complementarityAddRootRedcost(getLp());
@@ -6229,7 +6150,7 @@ bool HighsMipSolverData::runRootHeuristicsPass(
     HighsMipWorker& worker, HighsSeparation& sepa, HighsProfiling* profiling,
     HighsLpRelaxation::Status& status, HighsInt& nseparounds) {
   if (rootlpsol.empty()) return false;
-  // Complementarity RINS (HBS_CLNS / HBS_ROOT_PRIMAL, HighsRootPrimal.cpp)
+  // Complementarity RINS (HBS_CLNS, HighsRootPrimal.cpp)
   if (runComplementarityLnsLadder(worker)) return true;
   if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) return false;
 
@@ -6464,8 +6385,7 @@ HighsMipSolverData::RootSepaStep HighsMipSolverData::rootSeparationLoopStep(
   }
 
   // Bound-based tailing-off exit for the COMPLEMENTARITY root-cut
-  // configuration (HBS_SEP_BOUND_STALL_K, default 5; 0 disables): k
-  // consecutive rounds without LP OBJECTIVE improvement end root
+  // configuration: k = 5 consecutive rounds without LP OBJECTIVE improvement end root
   // separation, regardless of whether separators still produce cuts.
   // The stock stall test above requires the smoothed DIRECTION progress
   // to stagnate as well, and a loop whose cuts keep displacing the
@@ -6487,10 +6407,8 @@ HighsMipSolverData::RootSepaStep HighsMipSolverData::rootSeparationLoopStep(
   // even reaches 6 rounds, so this gate changes nothing there today;
   // it guarantees the default path stays stock-identical by
   // construction rather than empirically.
-  static const HighsInt bound_stall_k = [] {
-    const char* p = std::getenv("HBS_SEP_BOUND_STALL_K");
-    return p ? (HighsInt)std::atoi(p) : (HighsInt)5;
-  }();
+  // 13-15 % faster, 0 flips.
+  constexpr HighsInt bound_stall_k = 5;
   // A clamped or quasi-infinite LP objective carries no improvement
   // signal: on biella1_0_100 the root objective sits pinned at 1e+10 for
   // the whole separation phase while the loop's real payoff (propagation
@@ -6522,7 +6440,7 @@ HighsMipSolverData::RootSepaStep HighsMipSolverData::rootSeparationLoopStep(
   getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
   if (ncuts == 0) return RootSepaStep::kBreak;
   if (mipsolver.options_mip_->mip_complementarity_root_cuts &&
-      bound_stall_k > 0 && bound_stall >= bound_stall_k)
+      bound_stall >= bound_stall_k)
     return RootSepaStep::kBreak;
 
   // Possibly query existence of an external solution
@@ -6558,9 +6476,8 @@ HighsMipSolverData::RootRestartOutcome HighsMipSolverData::performRootRestart(
 }
 
 bool HighsMipSolverData::seedRootLpFromVacuousProbe() {
-  static const bool seed_on =
-      ::highs::bilevel::util::hbs_env_on("HBS_SD_VACUOUS_SEED", true);
-  if (!seed_on || !sd_gate_vacuous || !sd_probe_basis.valid) return false;
+  // Measured: opm2's first root LP 12.5 s -> 0.09 s (docs/root_lp_racing.md).
+  if (!sd_gate_vacuous || !sd_probe_basis.valid) return false;
   sd_gate_vacuous = false;  // one shot
   const HighsInt num_col = mipsolver.numCol();
   const HighsInt num_row = mipsolver.numRow();
@@ -8351,7 +8268,7 @@ void HighsMipSolverData::queryExternalSolution(
       break;
   }
   const bool use_hook = callback->mip_heuristic_hook && is_hook_point;
-  // Root lambda overlay (HBS_ROOT_OVERLAY / HBS_ROOT_PRIMAL, HighsRootPrimal.cpp)
+  // Root lambda overlay (HBS_ROOT_OVERLAY, HighsRootPrimal.cpp)
   if (use_hook) rootLambdaOverlayAtHook(external_solution_query_origin);
   const bool use_callback =
       !use_hook && callback->user_callback &&
@@ -8405,7 +8322,7 @@ void HighsMipSolverData::queryExternalSolution(
         publish_src = &lpsol;
     }
     if (publish_alt_seed && publish_src) {
-      // Second root point (HBS_SD_DUAL_SEED, default on): the PLAIN
+      // Second root point: the PLAIN
       // presolved-LP optimum the SD vacuity gate already solved, in the
       // same column space.  Weaker bound -- the appended SD rows are
       // exactly what lifts it -- but a vertex those dense rows have NOT
@@ -8684,14 +8601,12 @@ bool HighsMipSolverData::certifyUserSolution(
     // Provisional: the reasons it could not even be attempted.  If it does
     // run, the note is replaced by what the LP actually said, so an
     // iteration-limit-out is never reported as a proof about the point.
-    repair_note = !userSolutionDualRepairEnabled() ? "disabled"
-                  : !lambda_cleanup_.built
+    repair_note = !lambda_cleanup_.built
                       ? lambda_cleanup_.notBuiltReason()
                   : integrality_violation_ > certtol
                       ? "integrality violation is out of its reach"
                       : "not attempted";
-    if (userSolutionDualRepairEnabled() && lambda_cleanup_.built &&
-        integrality_violation_ <= certtol) {
+    if (lambda_cleanup_.built && integrality_violation_ <= certtol) {
       // A separate vector: repairAtFixedPrimal reads `sol` while it
       // builds the LP and writes the result at the end, so the two must
       // not alias, and a failed repair must leave the candidate's own

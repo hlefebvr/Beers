@@ -84,9 +84,9 @@ namespace highs::bilevel
         // beats its other candidates.  Never throws past its frame; bounds
         // are always restored so the instance can be re-run.
         //
-        // kkt_consistent: the point is already (near-)complementarity
-        // feasible (an incumbent from another heuristic).  One argmin
-        // decode is then exact -- per pair one side is ~0 -- and LP(sigma)
+        // The point is already (near-)complementarity feasible (an
+        // incumbent from another heuristic).  One argmin decode is then
+        // exact -- per pair one side is ~0 -- and LP(sigma)
         // contains the point itself, so the polish is feasible by
         // construction and its optimum can only improve on the point
         // (it re-optimizes the leader over the whole face, freeing x).
@@ -100,7 +100,6 @@ namespace highs::bilevel
         // +inf = no deadline.
         bool
         run(const std::vector<Real>& point, Real time_cap,
-            bool kkt_consistent = false,
             Real wall_left = std::numeric_limits<Real>::infinity());
 
         // Full original-space solution vector of the accepted polish LP --
@@ -173,24 +172,16 @@ namespace highs::bilevel
         bool
         restore_bounds();
 
-        // Side-assignment decode modes.
-        //  kPrimalTrust -- primal side fixed to 0 only where the point has
-        //                  it at 0 (active set of the point); dual side
-        //                  fixed everywhere else.
-        //  kArgmin      -- fix the side with the smaller magnitude.
-        //  kClearOnly   -- fix only pairs with one side essentially zero
-        //                  (partial fixing for the refinement round).
-        enum class Mode { kPrimalTrust, kArgmin, kClearOnly };
-
-        // Decode the side assignment at `point`; when `apply` is set the
+        // Decode the side assignment at `point` (per pair, fix the side
+        // with the smaller magnitude); when `apply` is set the
         // fixings are applied to the polish model.  Always records the
         // assignment as a canonical string in last_key_ (for callers that
         // dedup sigmas across fires).
         void
-        decode(const std::vector<Real>& point, Mode mode, bool apply = true);
+        decode(const std::vector<Real>& point, bool apply = true);
 
         bool
-        polish_solve(Real effort_left, Real wall_left, bool record);
+        polish_solve(Real effort_left, Real wall_left);
 
         struct ColBounds { Index idx; Real lo, hi; };
         struct RowBounds { Index idx; Real lo, hi; };

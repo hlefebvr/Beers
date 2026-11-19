@@ -56,7 +56,7 @@ exact row already supersedes what -R would add.
 
 ## HBS_R_COMPL_OES rationale (from solver.h, solve())
 
-HBS_R_COMPL_OES=1 (default ON since 383a4f08c): the complementarity-substituted
+HBS_R_COMPL_OES=1 (default ON since 383a4f08c, a constant since 2026-11-19): the complementarity-substituted
 overestimators of the SAME z_p. Estimators of one term, not a rival partition,
 so they stack with the classic first/second overestimators rather than needing
 their own lin_sd row. The identical substitution in the LAZY separator stays
@@ -303,7 +303,7 @@ DEFAULT ON since 383a4f08c (2026-08-08: 434-instance sweep, box+compl +3 solved 
 
 Presolve does not remove the dominated C1 rows: the rows are not proportional, so parallel/duplicate-row detection does not match them, and z has no a-priori upper bound, so activity-based redundancy cannot prove either one redundant -- the implication needs the sign of lambda. Measured: on xuLarge500-1 (lambda_ub infinite, so A2 and C1 are the only facets) adding the 200 dominated C1 rows still moved the search, 83 -> 87 nodes.
 
-## Violation-only compl facets (=2): design + harness-kill incident (HISTORICAL -- add_compl_oes_lazy deleted 2026-09; HBS_R_COMPL_OES != 1 now just drops the compl forms from the root-aggregation template)
+## Violation-only compl facets (=2): design + harness-kill incident (HISTORICAL -- add_compl_oes_lazy deleted 2026-09; the knob HBS_R_COMPL_OES that later only dropped the compl forms from the root-aggregation template was removed 2026-11-19)
 
 The static form (=1) measured slightly negative on some sweeps: facets dominated by the classic ones at the points actually visited sit in every node LP earning nothing; the =2 variant pays only for the ones that bite (root Kelley loop). Why a ROOT loop rather than in-tree separation: rows added to model_ before the MIP are ordinary model rows and nothing has to survive a presolve remap; in-tree separation would need per-link metadata to stay index-stable, which is exactly what kills the product-triple path (remapProductTriples admits only a pure renaming and drops 100% of links; see the HBS_LAZY_SD=6 notes in solver.h).
 

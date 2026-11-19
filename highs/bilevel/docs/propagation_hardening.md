@@ -798,7 +798,7 @@ worked on their own merits.
    `HighsProductMcCormickCuts` does (`HIGHS_PRODUCT_CUT_DYN`, 1e8). Refusing
    rows with extreme `max/min |a|` is the standard big-M defence.
    `propagateComplementarity`'s row-pairs classes 2/4 now refuse a row
-   exceeding dynamism `HIGHS_COMPL_PROP_DYN` (default 1e8), using a new
+   exceeding dynamism 1e8 (`max_dynamism`), using a new
    `HighsMipSolverData::minAbsRowCoef` tracked alongside the existing
    `maxAbsRowCoef` (no row rescan -- same discipline as the row-pairs margin,
    which already learned that lesson once at `HighsDomain.cpp:2989`). This
@@ -1256,8 +1256,7 @@ above 1/8, otherwise an ascending-index heap sweep with the cursor rule, so
 visitation order equals the historic loop and `domchgstack_` is
 bit-identical.
 
-Knobs: `HBS_COMPL_ROWDIRTY=0` restores the full scan; `HBS_COMPL_ROWDIRTY_CHECK=1`
-re-runs the full scan after the filtered pass and prints `[rowdirty-check]
+Knob: `HBS_COMPL_ROWDIRTY_CHECK=1` re-runs the full scan after the filtered pass and prints `[rowdirty-check]
 MISSED n` for any firing the filter skipped.
 
 Verification: 0 missed firings under the check mode on widden, xuLarge800-2,
