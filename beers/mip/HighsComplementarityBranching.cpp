@@ -998,7 +998,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     const std::vector<double>& facesol = *bpoint.point;
     if (bpoint.resolves_all) {
       point_tally.resolved();
-      if (outcome.fractional->empty() &&
+      if (outcome.fractional && outcome.fractional->empty() &&
           mipdata.complementarityFeasible(facesol)) {
         double cutoffbnd = getCutoffBound();
         if (addIncumbent(facesol, outcome.objective,
@@ -1064,7 +1064,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   const std::vector<HighsMipSolverData::ComplementarityPairValue>* lc_pv =
       duals.pair_values;
   const uint8_t* lc_cand = duals.candidate_flags;
-  if (lc_ok && outcome.fractional->empty() &&
+  if (lc_ok && outcome.fractional && outcome.fractional->empty() &&
       beers::primalFeasible(outcome.status)) {
     // Gap-zero incumbent hunt: if the ranking duals resolve every pair, the
     // node solution overlaid with them is a feasible candidate.
