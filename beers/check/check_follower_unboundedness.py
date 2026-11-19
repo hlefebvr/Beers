@@ -61,7 +61,7 @@ def main():
             assert re.search(r'^  Nodes +0$', out, re.M), out
             assert re.search(r'[0-9.]+s \(bilevel presolve\)', out), out
             assert re.search(r'^    Check time +[0-9.]+s$', out, re.M), out
-            assert 'HiGHS Bilevel Solver' in out and 'Running HiGHS' not in out, out
+            assert 'Beers ' in out and 'Running HiGHS' not in out, out
         assert improving in run(max_stem, [flag], 2)
         assert improving in run(max_stem, [disable, flag], 2)
         for args in ([disable], [flag, disable]):

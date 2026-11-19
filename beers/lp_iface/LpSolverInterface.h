@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file lp_iface/LpSolverInterface.h
+/**@file beers/lp_iface/LpSolverInterface.h
  * @brief Solver-neutral LP interface: one resident LP, edited and re-solved.
  *
  * Contract, capability model, effort normalisation, ownership, the access

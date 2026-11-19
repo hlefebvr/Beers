@@ -123,9 +123,9 @@ PadmHeuristic::resume(const Options& options)
 
 	// from here on only objective coefficients change between solves, so
 	// the primal simplex re-optimizes from the warm basis without a dual
-	// phase 1 (PADM_DUAL_RESOLVE=1 keeps the solver default instead;
+	// phase 1 (BEERS_PADM_DUAL_RESOLVE=1 keeps the solver default instead;
 	// "=0"/"off" now disables, via beers_env_on)
-	if (!::beers::util::beers_env_on("PADM_DUAL_RESOLVE", false))
+	if (!::beers::util::beers_env_on("BEERS_PADM_DUAL_RESOLVE", false))
 	  {
 	    problem_.use_primal_simplex();
 	  }
@@ -351,18 +351,6 @@ PadmHeuristic::exit_msg(StatusCode exit_code)
 	  default:
 	    return "Unknown Exit Status. This should never happen :-(";
 	  }
-      }
-
-std::string
-PadmHeuristic::algorithm_info()
-      {
-	return "LP-LP Bilevel PADM Heuristic " + version();
-      }
-
-std::string
-PadmHeuristic::version()
-      {
-	return "(version 1.0)";
       }
 
 std::string

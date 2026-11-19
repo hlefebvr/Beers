@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file lp_iface/LpSolverTypes.cpp
+/**@file beers/lp_iface/LpSolverTypes.cpp
  * @brief Value-type helpers of the solver-neutral LP interface.
  */
 #include "beers/lp_iface/LpSolverTypes.h"

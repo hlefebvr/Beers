@@ -100,17 +100,12 @@ if(FAST_BUILD)
     endif()
 
     # ----------------------------------------------------------------------
-    # Standalone HiGHS bilevel solver (beers).
-    # Internalized from the wrapper repo; mirrors the highs-bin wiring.
-    # See docs/bilevel_internalization_plan.md.
+    # Beers, the bilevel solver (sources in beers/app); mirrors the highs-bin
+    # wiring.  See beers/docs/bilevel_internalization_plan.md.
     # ----------------------------------------------------------------------
     if(BUILD_BEERS)
       add_executable(beers)
       target_sources(beers PRIVATE ../beers/app/RunBeers.cpp ../beers/app/presets.cpp)
-
-      target_include_directories(beers PRIVATE
-        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/app>
-      )
 
       set_target_properties(beers PROPERTIES POSITION_INDEPENDENT_CODE ON)
 

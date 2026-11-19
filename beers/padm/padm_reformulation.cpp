@@ -125,7 +125,7 @@ PadmReformulation::build_models()
 	    ::beers::util::hgs_param(model_1st_, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
 	    ::beers::util::hgs_param(model_2nd_, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
 	  }
-	else if (::beers::util::beers_env_on("PADM_SOLVER_LOG", false))
+	else if (::beers::util::beers_env_on("BEERS_PADM_SOLVER_LOG", false))
 	  {
 	    ::beers::util::hgs_param(model_1st_, util::SolverIntParam::OUTPUT_FLAG, IntValue(1), false);
 	    ::beers::util::hgs_param(model_2nd_, util::SolverIntParam::OUTPUT_FLAG, IntValue(1), false);

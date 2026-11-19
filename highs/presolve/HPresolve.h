@@ -629,7 +629,7 @@ class HPresolve {
                                double& lb, double& ub, double& lbHard,
                                double& ubHard);
 
-  // bilevel_presolve_compl_redundancy (experiment arm, default OFF): "vacuous-dual"
+  // bilevel_presolve_compl_redundancy (default on): "vacuous-dual"
   // pair-redundancy release.  A pair (s, lambda) -- column- or row-based --
   // is released by fixing lambda := 0 when a per-column mapping certificate
   // shows that EVERY feasible point of the current pair-constrained model

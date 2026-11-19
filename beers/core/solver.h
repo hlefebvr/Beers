@@ -148,8 +148,14 @@ namespace beers
 
       static std::string exit_msg(StatusCode code);
 
-      static std::string version()    { return "(version 1.0)"; }
-      static std::string copyright()  { return "(c) Thomas Kleinert"; }
+      // The Beers version (the beers-vX.Y.Z git tags, falling back to
+      // beers/VERSION; see beers/cmake/beers-version.cmake), compiled into
+      // the library (version.cpp), so every caller's log header names it.
+      static const std::string& version();
+      static std::string copyright()
+      {
+        return "(c) Thomas Kleinert, Henri Lefebvre, Martin Schmidt";
+      }
 
       static std::string algorithm_info();
 
@@ -164,10 +170,10 @@ namespace beers
       static void
       print_config_banner(const Options& options, RelaxationMode relaxation);
 
-      // A usage error in the option settings that no option record can
-      // catch ("" if none): an explicit `on` of a parallel feature control
-      // in a run with one thread.  The app checks it before the banner;
-      // solve() throws it.
+      // A usage error in the option settings ("" if none): a setting HiGHS
+      // rejects (an unknown name, a bad bool, a mask out of range), or an
+      // explicit `on` of a parallel feature control in a run with one
+      // thread.  The app checks it before the banner; solve() throws it.
       static std::string
       usage_error(const Options& options);
 

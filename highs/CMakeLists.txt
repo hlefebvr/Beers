@@ -7,6 +7,22 @@ include(sources)
 set(sources ${highs_sources} ${cupdlp_sources} ${ipx_sources} ${basiclu_sources} ${hipo_sources} ${factor_highs_sources} ${hipo_util_sources})
 set(headers ${highs_headers} ${cupdlp_headers} ${ipx_headers} ${basiclu_headers} ${hipo_headers} ${factor_highs_headers} ${hipo_util_headers})
 
+# The Beers version: beers_version.h is written at BUILD time from the
+# beers-v* git tags (fallback beers/VERSION), so a rebuild after a new commit
+# shows the new version without re-running cmake.  The header is rewritten
+# only when the version changes, and only ../beers/core/version.cpp includes
+# it, so a new version recompiles that one file.
+set(_beers_version_dir "${CMAKE_CURRENT_BINARY_DIR}/beers_version")
+add_custom_target(beers-version
+  COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+          -DOUTPUT=${_beers_version_dir}/beers_version.h
+          -P ${PROJECT_SOURCE_DIR}/beers/cmake/beers-version.cmake
+  BYPRODUCTS ${_beers_version_dir}/beers_version.h
+  COMMENT "Beers version"
+  VERBATIM)
+set_source_files_properties(../beers/core/version.cpp PROPERTIES
+  INCLUDE_DIRECTORIES "${_beers_version_dir}")
+
 # Configure the config windows version file
 if(MSVC)
   string(REPLACE "." ","  PROJECT_RC_VERSION "${PROJECT_VERSION}")
@@ -21,6 +37,7 @@ endif()
 if(NOT FAST_BUILD)
 
   add_library(libhighs ${sources} ${headers} ${win_version_file})
+  add_dependencies(libhighs beers-version)
   target_include_directories(libhighs PRIVATE ${include_dirs})
 
   if(APPLE)
@@ -144,6 +161,7 @@ else()
   # No interfaces (apart from c); No ipx; New (short) ctest instances.
   add_library(highs)
   add_library(${PROJECT_NAMESPACE}::highs ALIAS highs)
+  add_dependencies(highs beers-version)
 
   if(APPLE)
     # linker was taking ~1 hour, unity build reduces it to ~1 minute

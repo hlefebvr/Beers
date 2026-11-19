@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file lp_iface/LpSolverFactory.cpp
+/**@file beers/lp_iface/LpSolverFactory.cpp
  * @brief Backend construction.  The one neutral-API translation unit that
  * knows the concrete backend, so the neutral layer itself names none.
  */

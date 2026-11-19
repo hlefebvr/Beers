@@ -621,7 +621,7 @@ if (!submip && options_mip_->output_flag &&
   if (busiest > 0.0) {
     // std::cout from inside libhighs reaches the process's stdout whatever
     // the embedder set log_to_console / log_stream / the user log callback
-    // to.  This block is not behind an BEERS_* gate (the [node-profile] one
+    // to.  This block is not behind a BEERS_* gate (the [node-profile] one
     // below is), so it is on the default path and belongs in the log
     // stream.  Assembled into one string so the line stays atomic, and
     // emitted at kInfo, which carries no prefix -- the bytes are unchanged

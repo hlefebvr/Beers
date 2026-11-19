@@ -3,7 +3,7 @@
 /*                                                                       */
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
-/**@file mip/HighsSdRootAggregate.h
+/**@file beers/mip/HighsSdRootAggregate.h
  * @brief One-shot root aggregation of the strong-duality z-block, derived
  * in PRESOLVED space (the -R default; the former mode switch is retired,
  * on/off is bilevel_sd_root_block).

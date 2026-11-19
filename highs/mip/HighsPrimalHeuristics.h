@@ -47,7 +47,7 @@ class HighsPrimalHeuristics {
 
   void RINS(HighsMipWorker& worker, const std::vector<double>& relaxationsol);
 
-  // Complementarity RINS (bilevel_clns, default OFF): pin the zero side of every
+  // Complementarity RINS (bilevel_clns, default on): pin the zero side of every
   // pair on which the incumbent `inc` and the root LP point `rootlp` agree,
   // leave the rest free, drop the least confident `unpin_frac` of those
   // pins, and search the restricted pair tree with HighsSearch in heuristic

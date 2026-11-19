@@ -3,7 +3,7 @@
 Status: **stage 5b (2026-10-17).** Headers, `.cpp` bodies of the HiGHS
 backend (the only standard backend), the factory every site builds its LPs
 with ([Stage 5b](#stage-5b-one-factory-for-every-site)), and
-`[lp_iface]` unit tests in [`highs/lp_iface/`](../lp_iface/). The MIP layer's node LP
+`[lp_iface]` unit tests in [`beers/lp_iface/`](../lp_iface/). The MIP layer's node LP
 (`HighsLpRelaxation`: M1 and the M2-M7 LPs built from it), the
 λ-cleanup LP (M11), the certification repair LP (M10) and the SD root
 aggregate's probe and EF LPs (M12, M13) run on the interface; every MIP-layer
@@ -224,7 +224,7 @@ built on one thread and solved on another.
 | Policy | HiGHS |
 |---|---|
 | `kInherit` | touch nothing (the node LP keeps its configured options) |
-| `kSerial` | `threads = auxiliarySolveThreads()` (`mip/HighsAuxiliarySolve.h`), `parallel = off`: the former `runAuxiliary`, deleted in stage 4a |
+| `kSerial` | `threads = auxiliarySolveThreads()` (`beers/mip/HighsAuxiliarySolve.h`), `parallel = off`: the former `runAuxiliary`, deleted in stage 4a |
 | `kFixed` | `threads = num_threads`. Invalid on a scheduler thread of another size |
 
 A backend that cannot see the fork's scheduler must not read `kInherit` as
@@ -869,7 +869,7 @@ The last three MIP-layer LP solves moved: the certification repair LP of
 `transformNewIntegerFeasibleSolution` (M10: the persistent `repair_lp_` and
 the fresh LP of the non-persistent arm, since removed, `mip/HighsMipSolverData.cpp`) and
 the SD root aggregate's plain-LP probe (M12) and extended-formulation LP
-(M13, `mip/HighsSdRootAggregate.cpp`). Each is a
+(M13, `beers/mip/HighsSdRootAggregate.cpp`). Each is a
 `createLpSolver()` instance; the site code names no HiGHS
 option, status or call, so another backend would serve all three unchanged.
 `runAuxiliary` lost its last caller and is gone. No flag, environment knob
@@ -1004,7 +1004,7 @@ HiGHS set-up with no neutral meaning), and the static `loadHighsLpInto`
    `toHighsBasis` into a fresh `HighsBasis`, with `useful = valid` as
    `HighsLpRelaxation::getBasis` does; statuses and validity round-trip
    exactly (the HiGHS basis carries no payload), and the seed converts it back on install.
-8. **`runAuxiliary` is gone.** `mip/HighsAuxiliarySolve.h` keeps only
+8. **`runAuxiliary` is gone.** `beers/mip/HighsAuxiliarySolve.h` keeps only
    `auxiliarySolveThreads()`, which the backend's `kSerial` applies.
    `AuxiliarySolveThreads` (`[parallel]`) now solves a `kSerial` factory
    instance on the outer solve's thread, a scheduler worker and a fresh

@@ -426,7 +426,7 @@ namespace beers
       /**
        *  @brief  Nothing from this instance reaches std::cout.
        *
-       *  Set before build_models(): the PADM_SOLVER_LOG diagnostics (the
+       *  Set before build_models(): the BEERS_PADM_SOLVER_LOG diagnostics (the
        *  [padm-debug] dump and HiGHS output on both models) are skipped and
        *  both models' output is forced off.  For a run off the MIP thread,
        *  which must not write the process-global std::cout.

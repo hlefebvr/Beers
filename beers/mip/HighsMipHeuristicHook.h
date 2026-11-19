@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file mip/HighsMipHeuristicHook.h
+/**@file beers/mip/HighsMipHeuristicHook.h
  * @brief Fork addition: the solver-driven external-heuristic interface.
  *
  * The MIP core invokes an installed hook at the same timings its native

@@ -1763,6 +1763,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   bool last_ran_lp = false;              // the last evalSide actually solved the LP
   bool force_eval_prop = false;          // pre-sniff / prop sweep: propagate every eval
   bool in_presniff = false;              // pre-sniff in progress
+  // The probe's own reduced-cost fixing belongs to the root part (bit 1) of
+  // bilevel_reduced_cost_tightening: with 0 or 2 neither the root replay
+  // nor this fixing runs.
   const bool redcost_on =
       use_lp && (mipsolver.options_mip_->bilevel_reduced_cost_tightening & 1);
   size_t redcost_fixes = 0, sweep_decisions = 0, sweep_evals = 0;
@@ -8236,7 +8239,7 @@ void HighsMipSolverData::queryExternalSolution(
   assert(!mipsolver.submip);
   HighsCallback* callback = mipsolver.callback_;
   // Two consumers share this dispatcher.  The solver-driven heuristic hook
-  // (mip/HighsMipHeuristicHook.h) is invoked at the four seed-publishing
+  // (beers/mip/HighsMipHeuristicHook.h) is invoked at the four seed-publishing
   // origins -- mapped onto its call points below -- and takes precedence;
   // the kCallbackMipUserSolution user callback remains the external-API
   // channel and fires at every origin when no hook is installed.

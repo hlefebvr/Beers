@@ -112,6 +112,15 @@ highs_conf_file = vcs_tag(
   replace_string: '_HIGHS_GITHASH_', # Remember to quote manually
 )
 
+# The Beers version, beers/VERSION verbatim (the CMake build derives it from
+# the beers-v* git tags); only ../beers/core/version.cpp includes it, through
+# the build directory of include_directories('.') below.
+beers_version_data = configuration_data()
+beers_version_data.set_quoted('BEERS_VERSION',
+                              import('fs').read('../beers/VERSION').strip())
+configure_file(output: 'beers_version.h',
+               configuration: beers_version_data)
+
 _incdirs += include_directories('.')
 _incdirs += include_directories('..')
 
@@ -335,6 +344,7 @@ _srcs = [
     '../beers/core/solver.cpp',
     '../beers/core/strategy_cuts.cpp',
     '../beers/core/ul_presolve.cpp',
+    '../beers/core/version.cpp',
     '../beers/data/aux_file_parser.cpp',
     '../beers/data/aux_lp.cpp',
     '../beers/data/highs_model_ops.cpp',

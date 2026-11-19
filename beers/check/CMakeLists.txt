@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# CTest cases for the standalone HiGHS bilevel solver (beers).
+# CTest cases for Beers, the bilevel solver (binary beers).
 #
 # Drives the binary through check_kkt_bounds.py, which asserts the returned
 # objective equals the reference optimum in reference_optima.txt (and that the
@@ -285,6 +285,8 @@ if(BUILD_BEERS)
            COMMAND beers-test-feature-controls options)
   add_test(NAME beers_unit_feature_controls_retired
            COMMAND beers-test-feature-controls retired)
+  add_test(NAME beers_unit_feature_controls_highs
+           COMMAND beers-test-feature-controls highs)
   add_test(NAME beers_unit_feature_controls_docs
            COMMAND beers-test-feature-controls docs
                    "${PROJECT_SOURCE_DIR}/beers/docs/solver_options.md")
@@ -477,7 +479,7 @@ if(BUILD_BEERS)
     beers_synth_gatemix_classicgate_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_SD_GATE_MIX=0")
 
-  # Auxiliary solves at -j >= 2 (mip/HighsAuxiliarySolve.h).  Every case
+  # Auxiliary solves at -j >= 2 (beers/mip/HighsAuxiliarySolve.h).  Every case
   # above runs at -j 1, where a private Highs with threads=1 matches the
   # scheduler; at -j >= 2 run() refuses it, and the SD probe (so the EF row)
   # and every lambda-cleanup LP ran dead -- no objective changes, only the
@@ -523,19 +525,29 @@ if(BUILD_BEERS)
 
   # The three feature controls that have no former variable, each switched
   # off, must keep the reference optimum: the complementarity tightening in
-  # presolve (the pair release still runs), the parallel root probe (wall
-  # mode, -j 2, so the pass would fan out) and the cut-usefulness detector
-  # (with node cuts, where it acts).
+  # presolve (the pair release still runs), the parallel root probe and the
+  # cut-usefulness detector (with node cuts, where it acts).  The probe fans
+  # out only for an LP-backed pass over at least 64 column pairs and more
+  # than one thread; bmilplib_410_8 at -j 2 in wall mode has 200, so the
+  # default arm must print the side worker's slice (BEERS_PROBE_TRACE) and
+  # the off arm must not.
   _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
             "_compl_tightening_off"
             --solver-arg=-o --solver-arg=bilevel_presolve_compl_tightening=off)
-  _beers_test(beers_general20-20-20-20-20-2 "benchmark-interdiction/general20-20-20-20-20-2" 30
+  _beers_test(beers_bmilplib_410_8 "benchmark-mixed-integer/bmilplib_410_8" 30
+            "_j2_parallel_probe"
+            --threads 2
+            --require "^[[]probe-par[]] slice 1: [1-9]")
+  _beers_test(beers_bmilplib_410_8 "benchmark-mixed-integer/bmilplib_410_8" 30
             "_j2_parallel_probe_off"
             --threads 2
+            --require "^[[]probe[]] pass done"
+            --forbid  "[[]probe-par[]]"
             --solver-arg=-o --solver-arg=bilevel_parallel_root_probe=off)
   set_tests_properties(
-    beers_general20-20-20-20-20-2_j2_parallel_probe_off_highs_bnb
-    PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0")
+    beers_bmilplib_410_8_j2_parallel_probe_highs_bnb
+    beers_bmilplib_410_8_j2_parallel_probe_off_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_PROBE_TRACE=1")
   _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
             "_cut_use_detector_off"
             --solver-arg=-C --solver-arg=both
@@ -1161,7 +1173,7 @@ if(BUILD_BEERS)
       PASS_REGULAR_EXPRESSION "status Optimal, objective -201[.]51")
   endif()
 
-  # ComplementarityBranchingPolicy (mip/HighsComplementarityBranching.h):
+  # ComplementarityBranchingPolicy (beers/mip/HighsComplementarityBranching.h):
   # registry + option resolution, the built-in rules on controlled candidate
   # lists (tie-breaking, tiny products, pseudocost fallback, lambda-cleanup
   # re-rank, leverage promotion), and end-to-end solves of small pair models

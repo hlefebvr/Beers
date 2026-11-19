@@ -54,6 +54,8 @@ cc_library(
         "highs/interfaces/highs_c_api.cpp",
         "highs/HighsExternalApi.cpp",
         "highs/HighsExternalDeps.cpp",
+        # included by beers/core/version.cpp only
+        ":beers-version",
     ] + glob([
         "highs/io/*.cpp",
         "highs/io/filereaderlp/*.cpp",
@@ -174,14 +176,29 @@ cc_binary(
     ],
 )
 
-# Standalone bilevel solver. CMake is the canonical/verified build for this
+# Beers, the bilevel solver. CMake is the canonical/verified build for this
 # target (see app/CMakeLists.txt); this Bazel target is best-effort and has not
 # been exercised in the dev environment. The bilevel headers are header-only and
 # not part of the :highs hdrs glob, so they are globbed into srcs here; the
-# "highs" include dir exported by :highs resolves the bilevel/ prefix.
+# "." include dir exported by :highs resolves the beers/ prefix.
+#
+# Bazel builds outside git, so the version is beers/VERSION verbatim (CMake
+# derives it from the beers-v* tags, beers/cmake/beers-version.cmake).  The
+# header is compiled into :highs (beers/core/version.cpp).
+genrule(
+    name = "beers-version",
+    srcs = ["beers/VERSION"],
+    outs = ["beers_version.h"],
+    cmd = "printf '#define BEERS_VERSION \"%s\"\\n' \"$$(tr -d '[:space:]' < $<)\" > $@",
+)
+
 cc_binary(
     name = "beers",
-    srcs = ["beers/app/RunBeers.cpp"] + glob(["beers/**/*.hpp"]),
+    srcs = [
+        "beers/app/RunBeers.cpp",
+        "beers/app/presets.cpp",
+        "beers/app/presets.h",
+    ] + glob(["beers/**/*.hpp"]),
     visibility = ["//visibility:public"],
     deps = [
         "//:highs",

@@ -147,7 +147,7 @@ class HighsSearch {
   int64_t nodeEvalIters0_ = -1;
   // lambda-side node probing (bilevel_lambda_probing): this search's skip state.
   HighsLambdaProbeWorker lambdaProbeWorker_;
-  // Complementarity pair branching (mip/HighsComplementarityBranching.h):
+  // Complementarity pair branching (beers/mip/HighsComplementarityBranching.h):
   // this search's policy instance and candidate buffers, created on the
   // first pair branch.  shared_ptr only because the type is incomplete here.
   std::shared_ptr<HighsComplBranchingState> complBranching_;
