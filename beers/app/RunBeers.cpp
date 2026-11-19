@@ -188,7 +188,9 @@ main(int argc, char** argv)
   // (HPresolve::complementarityBoundTighten); there is no external pass.
   // PADM root heuristic's stopping mode: 1=first feasible, 2=partial
   // minimum, 3=objective-cut improvement rounds (default); -P off is the
-  // option bilevel_padm_root=off.  (mode sweeps: docs/heuristics.md)
+  // two options bilevel_padm_root=off and bilevel_padm_node=off, a mode is
+  // both on.  (mode
+  // sweeps: docs/heuristics.md)
   int         padm_mode = 3;
   double      padm_penalty = 0.0;  // 0 = scale-aware default
   int         padm_node_freq = 50;     // node-level PADM every K-th open node
@@ -226,11 +228,16 @@ main(int argc, char** argv)
       "                            HiGHS option; repeatable, the last setting of\n"
       "                            a name wins. --highs-option is the same flag\n"
       "      --options-file <path> option settings, one 'name = value' per line\n"
-      "                            ('#' starts a comment line), read in place\n"
+      "                            ('#' starts a comment line, after any\n"
+      "                            indentation), read in place\n"
       "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
       "      --preset <name>       named configuration (beers/app/presets.cpp); an\n"
       "                            explicit setting of an option overrides it\n"
-      "  -P, --padm <mode>         off | first | stationary | improve (default)\n"
+      "  -P, --padm <mode>         off | first | stationary | improve (default).\n"
+      "                            off = no PADM: root and node PADM off\n"
+      "                            (-o bilevel_padm_root=off and\n"
+      "                            bilevel_padm_node=off); a mode sets the\n"
+      "                            root stopping mode and both on\n"
       "  -Q, --padm-penalty <x>    0 = scale-aware default\n"
       "      --no-builtin-root-heur  switch the built-in bilevel ROOT\n"
       "                            heuristics off (node PADM, HiGHS and user\n"
@@ -354,9 +361,10 @@ main(int argc, char** argv)
         case kOptOptionsFile:
           {
             // HiGHS options-file format (io/LoadOptions.cpp): one
-            // `name = value` per line; empty lines and lines starting with
-            // '#' are skipped.  The settings take the file's place in the
-            // command line order.
+            // `name = value` per line; blank lines and comment lines (the
+            // first character other than a space or tab is '#') are
+            // skipped.  The settings take the file's place in the command
+            // line order.
             std::ifstream in(optarg);
             if (!in)
               {
@@ -375,8 +383,8 @@ main(int argc, char** argv)
             while (std::getline(in, line))
               {
                 ++line_no;
-                if (line.empty() || line[0] == '#' ||
-                    line.find_first_not_of(" ") == std::string::npos)
+                const auto first = line.find_first_not_of(" \t\r");
+                if (first == std::string::npos || line[first] == '#')
                   continue;
                 const auto eq = line.find('=');
                 const std::string name =
@@ -431,14 +439,20 @@ main(int argc, char** argv)
           highs_options.emplace_back("bilevel_root_heuristics", "off");
           break;
         case 'P':
-          // -P off is the option bilevel_padm_root=off; a mode switches it
-          // (back) on.  An unknown value changes nothing.
+          // -P sets both PADM switches, appended in place like any option
+          // setting, so the last -P wins and a later -o still wins over
+          // it: off is root and node PADM off, a mode is both on.  An
+          // unknown value changes nothing.
           if (std::string(optarg) == "off")
-            highs_options.emplace_back("bilevel_padm_root", "off");
+            {
+              highs_options.emplace_back("bilevel_padm_root", "off");
+              highs_options.emplace_back("bilevel_padm_node", "off");
+            }
           else if (parse_padm_mode(optarg, 0) != 0)
             {
               padm_mode = parse_padm_mode(optarg, padm_mode);
               highs_options.emplace_back("bilevel_padm_root", "on");
+              highs_options.emplace_back("bilevel_padm_node", "on");
             }
           break;
         case 'Q': padm_penalty = parse_double(optarg, "PADM penalty (-Q)"); break;

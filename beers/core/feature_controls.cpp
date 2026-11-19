@@ -9,6 +9,7 @@
 #include <beers/core/feature_controls.h>
 
 #include <cstdlib>
+#include <iterator>
 #include <set>
 #if defined(_WIN32)
 #include <stdlib.h>       // _environ
@@ -82,6 +83,20 @@ namespace beers::core
       "HBS_TREE_ASYNC_MIN_OPEN", "HBS_TREE_ASYNC_HEARTBEAT", "HBS_PLUNGE",
       "HBS_TREE_WORKERS",
     };
+
+    // What the retired-variable error adds for a variable whose value meant
+    // more than on/off: where that part of the value is set now.
+    const char*
+    retired_hint(const std::string& name)
+    {
+      if (name == "HBS_PADM")
+        return "; its stopping mode is the flag -P first | stationary | "
+               "improve, and -P off switches root and node PADM off";
+      if (name == "HBS_PADM_NODE")
+        return "; on runs node PADM at every 50th evaluated open node, and "
+               "another frequency is the C++ API's Options::padm_node_freq";
+      return "";
+    }
   } // namespace
 
   const std::vector<FeatureControl>&
@@ -149,8 +164,9 @@ namespace beers::core
              "Greedy follower-response completion of the root point",
              "HBS_GREEDY", "bilevel_root_heuristics"),
       on_off("bilevel_rounding", &F::bilevel_rounding,
-             "LP-point rounding: side-fix and polish of the root point",
-             "HBS_ROUND"),
+             "LP-point rounding: side-fix and polish of the greedy root "
+             "candidates",
+             "HBS_ROUND", "bilevel_root_heuristics bilevel_greedy"),
       on_off("bilevel_padm_root", &F::bilevel_padm_root,
              "PADM at the root (its stopping mode is -P)",
              "-P HBS_PADM", "bilevel_root_heuristics"),
@@ -240,7 +256,8 @@ namespace beers::core
            &F::bilevel_reduced_cost_tightening, 3,
            "Cutoff-driven reduced-cost tightening of pair members, bit "
            "mask: 1 = at the root (the root replay and the root probe's "
-           "fixing), 2 = at the nodes; 0 = off",
+           "own reduced-cost fixing; without bit 1, as with 0 or 2, the "
+           "probe fixes nothing by reduced cost), 2 = at the nodes; 0 = off",
            "HIGHS_COMPL_REDCOST HBS_PROBE_REDCOST"),
       on_off("bilevel_dual_cleanup", &F::bilevel_dual_cleanup,
              "Dual clean-up: canonical (min-gap) duals for pair branching at "
@@ -266,10 +283,16 @@ namespace beers::core
              "Complementarity intersection cuts at the tree nodes (locally "
              "valid)",
              "-C"),
+      // No declared dependency: the detector measures every node
+      // separation round, which runs with node cuts off too (the global
+      // pool's root cuts), and its "yes" acts on the parallel plunge
+      // without node cuts; at one thread without node cuts it has no
+      // consumer, which the registry cannot express.
       on_off("bilevel_cut_use_detector", &F::bilevel_cut_use_detector,
-             "Cut-usefulness detector: stops node cuts (and shortens the "
-             "parallel plunge) once node cut rounds stop lifting the bound",
-             "", "bilevel_compl_node_cuts"),
+             "Cut-usefulness detector: decides once from the node separation "
+             "rounds whether they lift the bound; yes shortens the parallel "
+             "tree's plunges (more than one worker), no stops the node cuts",
+             ""),
       on_off("bilevel_node_cut_globalization",
              &F::bilevel_node_cut_globalization,
              "Shifted-apex globally valid variants of the accepted node cuts "
@@ -484,12 +507,13 @@ namespace beers::core
             if (std::getenv(name.c_str()) && reported.insert(name).second)
               msg += "Error: the environment variable " + name +
                      " is no longer read; use the solver option " + c.name +
-                     " instead (-o " + c.name + "=<value>).\n";
+                     " instead (-o " + c.name + "=<value>)" +
+                     retired_hint(name) + ".\n";
           }
       }
-    for (const char* name : kRemovedEnvironment)
-      if (std::getenv(name) && reported.insert(name).second)
-        msg += std::string("Error: the environment variable ") + name +
+    for (const std::string& name : removed_environment_names())
+      if (std::getenv(name.c_str()) && reported.insert(name).second)
+        msg += "Error: the environment variable " + name +
                " was removed and its value is fixed in the code; unset it.\n";
     // Any other name under an old prefix: the solver reads it only under
     // its new spelling.
@@ -514,5 +538,13 @@ namespace beers::core
              "BEERS_; " + name + " would be " +
              renamed_environment_name(name) + ".\n";
     return msg;
+  }
+
+  const std::vector<std::string>&
+  removed_environment_names()
+  {
+    static const std::vector<std::string> kNames(
+        std::begin(kRemovedEnvironment), std::end(kRemovedEnvironment));
+    return kNames;
   }
 } // namespace beers::core

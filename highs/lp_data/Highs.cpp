@@ -4533,6 +4533,28 @@ HighsStatus Highs::callSolveQp() {
 }
 
 HighsStatus Highs::callSolveMip() {
+  // A model with complementarity pairs is a bilevel KKT model: an
+  // environment variable that the bilevel solver no longer reads (its
+  // feature is a solver option now) stops the solve here as it stops the
+  // beers driver, instead of being ignored.  Sub-MIPs do not come
+  // through here, and a model without pairs is not checked.
+  if (!model_.lp_.bilevel_.pairs.empty() ||
+      !model_.lp_.bilevel_.row_pairs.empty()) {
+    const std::string retired =
+        beers::core::retired_environment_error();
+    if (!retired.empty()) {
+      std::istringstream lines(retired);
+      std::string line;
+      const std::string prefix = "Error: ";
+      while (std::getline(lines, line)) {
+        if (line.rfind(prefix, 0) == 0) line = line.substr(prefix.size());
+        highsLogUser(options_.log_options, HighsLogType::kError, "%s\n",
+                     line.c_str());
+      }
+      model_status_ = HighsModelStatus::kSolveError;
+      return HighsStatus::kError;
+    }
+  }
   // Record whether there is a valid primal solution on entry
   const bool user_solution = solution_.value_valid;
   std::vector<double> user_solution_col_value;

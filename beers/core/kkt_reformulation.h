@@ -251,6 +251,14 @@ namespace beers
       // Whether bilevel_sd_exact_row fired for this instance.
       bool sd_exact_mode() const { return sd_exact_mode_; }
 
+      // Whether derive_and_apply_lambda_bounds() applied the closed form
+      // although bilevel_derived_dual_bounds is off, because the exact SD
+      // row's certificate holds (sd_exact_gates_pass()).  That is decided
+      // one gate before enable_sd_exact_mode(), so the row itself may still
+      // not fire.
+      bool derived_dual_bounds_forced() const
+      { return derived_dual_bounds_forced_; }
+
       // Re-declare the linking leader columns (only) as binary. Called by
       // enable_sd_exact_mode(), which requires a binary leader for its
       // dropped-complementarity soundness argument -- see
@@ -727,6 +735,8 @@ namespace beers
       // exact SD row present). Guards add_complementarity_pairs()'s
       // registration and assemble_kkt_solution()'s solution-filling branch.
       bool sd_exact_mode_ = false;
+      // See derived_dual_bounds_forced().
+      bool derived_dual_bounds_forced_ = false;
       bool bilevel_presolve_done_ = false;
       struct SdExactLink { Index u_col = -1; Real M = 0; Index x_col = -1; };
       std::vector<SdExactLink> sd_exact_links_by_row_;

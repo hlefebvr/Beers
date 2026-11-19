@@ -299,11 +299,12 @@ Solver::build_reformulation(const Options& options,
         // block's title closes it.
         problem_.print_kkt_model_rows(kkt_build_secs_);
         // A feature control that this instance's state overrides, which the
-        // banner (printed before the load) could not know.
-        if (problem_.sd_exact_mode() && !features.bilevel_derived_dual_bounds)
+        // banner (printed before the load) could not know: reported where
+        // the override happened, not inferred from the SD-exact outcome.
+        if (problem_.derived_dual_bounds_forced())
           std::cout << lg::log_row("Features",
                                    "bilevel_derived_dual_bounds forced on "
-                                   "(exact SD row)");
+                                   "(exact SD row certificate)");
 
         // The SD root-aggregation template: model content, but installed
         // here rather than in build_model because prepare_sd_corners
@@ -440,7 +441,7 @@ Solver::algorithm_info()
 
 // The run's options as configure() will apply them: the thread count and
 // the option list on a fresh Highs.  A setting HiGHS rejects is skipped
-// here; the reformulation reports it and stops the run.
+// here; usage_error() reports it before the run starts.
 static HighsOptions
 resolved_options(const Options& options)
       {
@@ -493,6 +494,19 @@ set_explicitly(const std::string& name, const void* ctx)
 std::string
 Solver::usage_error(const Options& options)
       {
+        // An unknown option name or a value HiGHS refuses (a bad bool, a
+        // mask out of range) is reported here, before the banner and the
+        // instance load, in the order of the option list.
+        std::string msg;
+        {
+          Highs probe;
+          probe.setOptionValue("output_flag", false);
+          for (const auto& kv : options.highs_options())
+            if (probe.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
+              msg += "Error: option: HiGHS rejected '" + kv.first + "=" +
+                     kv.second + "' (unknown option name or invalid value).\n";
+        }
+        if (!msg.empty()) return msg;
         const HighsOptions resolved = resolved_options(options);
         return feature_control_usage_error(resolved,
                                            run_threads(resolved),
