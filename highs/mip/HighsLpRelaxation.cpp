@@ -335,6 +335,21 @@ void HighsLpRelaxation::probeGuardRecord(bool engine, bool capped,
                  g.nat_it > 0 ? g.nat_w / double(g.nat_it) : 0.0);
 }
 
+// Rebase mode only: on LPs with at least kProbeChainCappedRows rows, a
+// forced side after an engine side that hit its iteration cap starts from
+// that capped end state (as native's warm chain does) instead of the base
+// checkpoint, when the base point violates one of the side's new bounds on
+// a row or on a column nonbasic at the base.  From the base, such a side
+// shifts the basic values by a dense B^-1 a_j and its pivots leave on rows
+// through the dense part of B^-1 (dense rho, PRICE over the whole matrix);
+// each capped side restored there pays that again, while from the capped
+// state the leaving rows are sparse logicals (as on native's chained
+// sides).  The base stays the start of the no-op sides: a base point that
+// satisfies the new bounds is optimal at once, and a basic forced column
+// leaves in about one pivot.  Pure chaining loses where the sides converge
+// from the base.
+constexpr int kProbeChainCappedRows = 10000;
+
 bool HighsLpRelaxation::pinProbeCheckpoint() {
   probe_ckpt_ = false;
   if (!pin_probe_context_ || !pinProbeEnabled() ||
@@ -354,9 +369,8 @@ bool HighsLpRelaxation::pinProbeCheckpoint() {
                             lpsolver->primalValuesValid();
   probe_last_capped_ = false;
   probe_base_x_ = false;
-  const int chain_rows = pinProbeChainRows();
-  if (probe_ckpt_ && base_optimal && chain_rows > 0 &&
-      lpsolver->numRows() >= chain_rows) {
+  if (probe_ckpt_ && base_optimal &&
+      lpsolver->numRows() >= kProbeChainCappedRows) {
     LpBasis basis;
     if (lpsolver->getBasis(basis) == LpReturn::kOk && basis.valid &&
         basis.col_status.size() == size_t(lpsolver->numCols())) {
@@ -371,46 +385,19 @@ bool HighsLpRelaxation::pinProbeCheckpoint() {
   return probe_ckpt_;
 }
 
-// HBS_PIN_PROBE_CHAIN_CAPPED_ROWS (default 10000; 0 off; rebase mode
-// only): on LPs with at least this many rows, a forced side after an
-// engine side that hit its iteration cap starts from that capped end state
-// (as native's warm chain does) instead of the base checkpoint, when the
-// base point violates one of the side's new bounds on a row or on a column
-// nonbasic at the base.  From the base, such a side shifts the basic values
-// by a dense B^-1 a_j and its pivots leave on rows through the dense part
-// of B^-1 (dense rho, PRICE over the whole matrix); each capped side
-// restored there pays that again, while from the capped state the leaving
-// rows are sparse logicals (as on native's chained sides).  The base stays the start of
-// the no-op sides: a base point that satisfies the new bounds is optimal
-// at once, and a basic forced column leaves in about one pivot.  Pure
-// chaining loses where the sides converge from the base.
-int HighsLpRelaxation::pinProbeChainRows() {
-  static const int rows = [] {
-    const char* v = std::getenv("HBS_PIN_PROBE_CHAIN_CAPPED_ROWS");
-    return v ? std::max(0, std::atoi(v)) : 10000;
-  }();
-  return rows;
-}
-
-// HBS_PIN_PROBE_NATIVE_NNZ (default 500000, 0 = off; rows gate
-// HBS_PIN_PROBE_NATIVE_ROWS, default 10000): probe passes on an LP with at
-// least that many nonzeros and rows stay native, with the pre-feature pass
+// Probe passes on an LP with at least kProbeNativeNonzeros nonzeros and
+// kProbeNativeRows rows stay native, with the pre-feature pass
 // mechanics (no checkpoint, no rebase, no pre-sniff warm solve, no
 // cap-out miss run).  On such LPs the engine loses the probe to native:
 // its sides restart from the pass base (dense first pivots, column-wise
 // PRICE over the whole matrix), its base re-solves cap out without
 // converging, and each probe copy pays the engine's load and DSE-weight
 // seeding.
+constexpr long long kProbeNativeNonzeros = 500000;
+constexpr long long kProbeNativeRows = 10000;
 bool HighsLpRelaxation::pinProbeSizeNative() const {
-  static const std::pair<long long, long long> gate = [] {
-    const char* n = std::getenv("HBS_PIN_PROBE_NATIVE_NNZ");
-    const char* r = std::getenv("HBS_PIN_PROBE_NATIVE_ROWS");
-    return std::make_pair(n ? std::max(0LL, std::atoll(n)) : 500000LL,
-                          r ? std::max(0LL, std::atoll(r)) : 10000LL);
-  }();
-  if (gate.first <= 0) return false;
-  return (long long)lpsolver->numNonzeros() >= gate.first &&
-         (long long)lpsolver->numRows() >= gate.second;
+  return (long long)lpsolver->numNonzeros() >= kProbeNativeNonzeros &&
+         (long long)lpsolver->numRows() >= kProbeNativeRows;
 }
 
 void HighsLpRelaxation::pinProbeAfterSolve(Status /*st*/) {

@@ -252,8 +252,8 @@ Tests live in [`../../check/bilevel`](../../check/bilevel), every case named `hb
 - **Pin engine tests** — `TestPinNodeLp` (adapter routes, neutral route surface, fallback
   accounting), `TestPinDualSimplex`, `TestPinFactor`, `TestPinThreads`; the fixture cases
   read a pre-captured fixture directory (CMake `HBS_PIN_FIXTURE_SOURCE`; not registered
-  without it); the probe tests compare against the same binary with the gate off
-  (`check_probe_matched.py`). The bench tool `PinCleanupReplay` takes CPU pinning and cycle
+  without it); the probe tests (`hbs_pin_probe_*`) require proven optima and the route's
+  trace lines. The bench tool `PinCleanupReplay` takes CPU pinning and cycle
   counters from `check/bilevel/pin_bench_platform.h` (Linux / x86-64 / AArch64 guards).
 - **End-to-end solves** against `reference_optima.txt` — 21 instances: 10 from four benchmark
   families (interdiction, network interdiction, pure-integer, mixed-integer) and 11 hand-built

@@ -115,6 +115,23 @@ constexpr double kFallbackFrac = 0.02;         // was HBS_PROBE_ORDER_FALLBACK_F
 constexpr double kFallbackMinSecs = 5.0;       // was HBS_PROBE_FALLBACK_MIN
 constexpr double kFallbackEffortFrac = 1.0;    // was HBS_PROBE_FALLBACK_FRAC
 constexpr double kFallbackFutileSecs = 2.0;    // was HBS_PROBE_FALLBACK_FUTILE
+// Decision-value gate of the engine route's rebase policy (was
+// HBS_PROBE_VALUE_GATE; native passes, without rebase, are unchanged): the
+// base re-solve that follows a batch of decisions tells whether the batch
+// moved the base LP: a re-solve that ends Optimal after <= value_idle_it
+// iterations with the checkpoint's objective found the decided sides
+// already satisfied by the base optimum.  Such a batch is IDLE only if it
+// is also uninformative to the domain: no LP-free (propagation)
+// refutation in it and no bound change from its decisions' propagation
+// cascade.  The cascade runs every kProbeDecPropBatch decisions, so the
+// verdict waits for the group's propagation (its refutations stay
+// pending).  An idle refutation does not revive its side's yield stall:
+// it counts as a miss, so a side that only refutes idly stops after
+// stall_limit evals.  The gate stands down for the rest of a pass once
+// one of its verdicts was moving.  The bit set: stall rule 1,
+// informative-batch rule 4; see solver_options.md for the measurements
+// and the removed modes.
+constexpr int kProbeValueGate = 5;
 struct ProbeEnvConfig {
   bool trace;          // HBS_PROBE_TRACE: probe tracing/time-split diagnostics
   // HBS_PROBE_TAIL_MIN (effort-secs, 0 = off, default 2): abort a pass once
@@ -127,25 +144,12 @@ struct ProbeEnvConfig {
   // 8 evals; a retry that caps again doubles the pause, a converging retry
   // resets it.
   int capout;
-  // HBS_PROBE_CAPOUT_MISSRUN (default 1; engine route with restore
-  // `rebase` only, native passes unchanged): the cap-out run is a run of
-  // MISSES, not of consecutive cap-outs.  A forced side that converges
-  // without refuting neither ends the run nor (as a retry) lifts the
-  // pause -- it re-pauses at the same length; only an LP refutation resets
-  // both.  Native's chained sides start from the previous capped state, so
-  // after the first cap-out its retries cap again and the pause doubles to
-  // the end of the loop; the engine restores every side from the base
-  // checkpoint, its sides alternate converged misses and cap-outs, and the
-  // consecutive-cap-out run never reached the effort floor, so the pass ran
-  // long without a decision.
-  int capout_missrun;
   // HBS_PROBE_ITERLIMIT (default 200; <= 0 or unparsable = default): the
   // per-solve simplex iteration cap of EVERY probe LP (serial, parallel
   // workers, background copy).
   int iter_limit;
-  // HBS_PIN_PROBE_REBASE_CAP (default 10 x iter_limit, at least
-  // 1000; 0 = the pass cap, no carry-over): the per-solve iteration cap of
-  // the engine route's base re-solve (rebase).  A capped-out re-solve keeps
+  // max(10 x iter_limit, 1000): the per-solve iteration cap of the engine
+  // route's base re-solve (rebase).  A capped-out re-solve keeps
   // its end state as the checkpoint and continues at the next LP-backed
   // eval, so its work accumulates instead of being redone from the old
   // checkpoint (with every re-solve capped the sides start from a state
@@ -167,25 +171,8 @@ struct ProbeEnvConfig {
   // every new base optimum (the decided side's own solve), not only the
   // root's.
   bool redcost;
-  // HBS_PROBE_VALUE_GATE (default on; 0 off; any other value is on):
-  // decision-value gate of the engine route's rebase policy.  The base
-  // re-solve that follows a batch of decisions tells whether the batch
-  // moved the base LP: a re-solve that ends Optimal after <= value_idle_it
-  // iterations with the checkpoint's objective found the decided sides
-  // already satisfied by the base optimum.  Such a batch is IDLE only if it
-  // is also uninformative to the domain: no LP-free (propagation)
-  // refutation in it and no bound change from its decisions' propagation
-  // cascade.  The cascade runs every kProbeDecPropBatch decisions, so the
-  // verdict waits for the group's propagation (its refutations stay
-  // pending).  An idle refutation does not revive its side's yield stall:
-  // it counts as a miss, so a side that only refutes idly stops after
-  // stall_limit evals.  The gate stands down for the rest of a pass once
-  // one of its verdicts was moving.  Native passes (no rebase) are
-  // unchanged.  value_gate holds the internal bit set 5 (stall rule 1,
-  // informative-batch rule 4) or 0; see solver_options.md for the
-  // measurements and the removed modes.
-  int value_gate;
-  // Iteration bound of an idle re-solve (0: no pivot).
+  // Iteration bound of an idle re-solve of the value gate
+  // (kProbeValueGate; 0: no pivot).
   int value_idle_it = 0;
 };
 const ProbeEnvConfig& probeEnv() {
@@ -205,16 +192,12 @@ const ProbeEnvConfig& probeEnv() {
     c.trace = flagSet("HBS_PROBE_TRACE");
     c.tail_min = dblKnob("HBS_PROBE_TAIL_MIN", 2.0);
     c.capout = intKnob("HBS_PROBE_CAPOUT", 3);
-    c.capout_missrun = intKnob("HBS_PROBE_CAPOUT_MISSRUN", 1);
     c.iter_limit = intKnob("HBS_PROBE_ITERLIMIT", 200);
     if (c.iter_limit <= 0) c.iter_limit = 200;
-    c.rebase_cap = intKnob("HBS_PIN_PROBE_REBASE_CAP",
-                           std::max(10 * c.iter_limit, 1000));
-    if (c.rebase_cap < 0) c.rebase_cap = 0;
+    c.rebase_cap = std::max(10 * c.iter_limit, 1000);
     c.propsweep = intKnob("HBS_PROBE_PROPSWEEP", 1) != 0;
     c.propsweep_work = dblKnob("HBS_PROBE_PROPSWEEP_WORK", 5e8);
     c.redcost = intKnob("HBS_PROBE_REDCOST", 1) != 0;
-    c.value_gate = intKnob("HBS_PROBE_VALUE_GATE", 1) != 0 ? 5 : 0;
     return c;
   }();
   return cfg;
@@ -1906,7 +1889,18 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   const bool rebase_mode =
       use_lp && lp->pinProbeEnabled() &&
       !size_native;
-  const bool capout_missrun = rebase_mode && probeEnv().capout_missrun != 0;
+  // Cap-out miss run (was HBS_PROBE_CAPOUT_MISSRUN; rebase mode only,
+  // native passes unchanged): the cap-out run is a run of MISSES, not of
+  // consecutive cap-outs.  A forced side that converges without refuting
+  // neither ends the run nor (as a retry) lifts the pause -- it re-pauses at
+  // the same length; only an LP refutation resets both.  Native's chained
+  // sides start from the previous capped state, so after the first cap-out
+  // its retries cap again and the pause doubles to the end of the loop; the
+  // engine restores every side from the base checkpoint, its sides
+  // alternate converged misses and cap-outs, and the consecutive-cap-out
+  // run never reached the effort floor, so the pass ran long without a
+  // decision.
+  const bool capout_missrun = rebase_mode;
   size_t dec_since_ckpt = 0;
   // a base re-solve that hit its cap; its end state is the checkpoint
   // and the next LP-backed eval continues it (see ProbeEnvConfig::rebase_cap).
@@ -1919,10 +1913,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // continuation that converges resets the count.
   int rebase_capouts = 0;
   constexpr int kRebaseCapoutStop = 2;
-  // Decision-value gate (ProbeEnvConfig::value_gate): verdict of the
+  // Decision-value gate (kProbeValueGate): verdict of the
   // base re-solves since the loops last consumed one (-1 none, 0 idle, 1
   // moved the base), and the tail clock's last decision that moved it.
-  const int value_gate = rebase_mode ? probeEnv().value_gate : 0;
+  const int value_gate = rebase_mode ? kProbeValueGate : 0;
   int rebase_verdict = -1;
   // Informative-batch rule (value_gate bit 4): a batch is idle only if, besides leaving the
   // base LP where it was, its decisions added no bound change through
@@ -1965,9 +1959,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       census_e0 = lp->effort();
       lp->pinProbeRestore();
       const HighsInt pass_cap = lp->iterationLimit();
-      if (rebase_cap > 0) lp->setIterationLimit(std::max<HighsInt>(rebase_cap, pass_cap));
+      lp->setIterationLimit(std::max<HighsInt>(rebase_cap, pass_cap));
       const HighsLpRelaxation::Status st = lp->resolveLp(&dom);
-      if (rebase_cap > 0) lp->setIterationLimit(pass_cap);
+      lp->setIterationLimit(pass_cap);
       lp_dirty = false;
       if (census)
         censusSolve(lp, "rebase", st, lp->getNumLpIterations() - census_it0,
@@ -2015,8 +2009,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       if (st == HighsLpRelaxation::Status::kOptimal) {
         rebase_capouts = 0;
         lp->pinProbeCheckpoint();
-      } else if (rebase_cap > 0 &&
-                 lp->currentLpStatus() == LpStatus::kIterationLimit) {
+      } else if (lp->currentLpStatus() == LpStatus::kIterationLimit) {
         ++rebase_capouts;
         // Keep the progress: the capped state becomes the checkpoint (any
         // basis is a valid warm start; bounds come from the domain) and
@@ -2115,7 +2108,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                    !(st == HighsLpRelaxation::Status::kInfeasible ||
                      (lp->unscaledDualFeasible(st) &&
                       lp->getObjective() >= cutoff))) {
-          // ProbeEnvConfig::capout_missrun: a converged miss keeps
+          // The cap-out miss run (capout_missrun): a converged miss keeps
           // the run (and its effort) going; as a retry it pauses again.
           if (lp_off) {
             capout_resume_at = dbg_scanned + capout_pause;

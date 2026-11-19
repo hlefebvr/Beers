@@ -675,48 +675,40 @@ if(BUILD_BILEVEL)
   set_tests_properties(hbs_pin_probe_keeps_idle_fixings_h80x6320d_highs_bnb PROPERTIES
     ENVIRONMENT "HBS_PIN_NODE_LP=1")
 
-  # The probe route's decision-value gate (HBS_PROBE_VALUE_GATE, default
-  # on).  The base re-solves after decisions must hand out verdicts (moving
-  # batches > 0) and the gate must keep a productive pass's fixings on
-  # interKP-400-100-4-3.
+  # The probe route's decision-value gate.  The base re-solves after
+  # decisions must hand out verdicts (moving batches > 0) and the gate must
+  # keep a productive pass's fixings on interKP-400-100-4-3.
   _hbs_test(hbs_pin_probe_value_gate_interKP-400-100-4-3
             "benchmark-interdiction/interKP-400-100-4-3" 60 ""
             --require-optimal
             --require "Compl. probe +[1-9][0-9][0-9]+ sides decided"
             --require "value-gate=5 idle/moving batches=[0-9]+/[1-9][0-9]*")
   set_tests_properties(hbs_pin_probe_value_gate_interKP-400-100-4-3_highs_bnb PROPERTIES
-    ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PROBE_VALUE_GATE=5;HBS_PROBE_TRACE=1")
+    ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PROBE_TRACE=1")
 
-  # The default value gate (HBS_PROBE_VALUE_GATE=5) stops a pass whose
-  # decisions are idle in every sense -- base re-solves without a pivot, no
-  # propagation cascade, LP refutations only.  ns1688347: the route decided
-  # 30 such sides over all 1376 evals (3.4 s; native 7 sides, 0.9 s).  The
-  # gate must hand out idle verdicts only (idle batches >= 1, no moving
-  # batch) and stop the pass early: fewer evals and fewer decisions than the
-  # same binary with the gate off (HBS_PROBE_VALUE_GATE=0), same proven
-  # optimum.  Matched control, not absolute counts: the decided count and
-  # whether a side is aborted at a verdict or by the ordinary stall limit
-  # follow the LP pivot path (macOS ARM64 / FMA contraction: 16 decided,
-  # gate-aborts 0 vs 1 on x86-64; control 30-31 decided).
-  add_test(NAME hbs_pin_probe_value_gate_ns1688347_highs_bnb
-    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_probe_matched.py"
-            --solver "$<TARGET_FILE:highs-bilevel-bin>"
-            --instance "${HBS_INSTANCE_ROOT}/benchmark-pure-integer/ns1688347_0_100"
-            --common "HBS_PIN_NODE_LP=1;HBS_PROBE_TRACE=1"
-            --test "HBS_PROBE_VALUE_GATE=5" --control "HBS_PROBE_VALUE_GATE=0"
-            --require "value-gate=5 idle/moving batches=[1-9][0-9]*/0 "
-            --expect "decided<control" --expect "scanned<control")
-  set_tests_properties(hbs_pin_probe_value_gate_ns1688347_highs_bnb PROPERTIES TIMEOUT 300)
+  # The value gate stops a pass whose decisions are idle in every sense --
+  # base re-solves without a pivot, no propagation cascade, LP refutations
+  # only.  ns1688347: without the gate the route decided 30 such sides over
+  # all 1376 evals (3.4 s; native 7 sides, 0.9 s).  The gate must hand out
+  # idle verdicts only (idle batches >= 1, no moving batch) and the run must
+  # prove the optimum.  No absolute counts: the decided count and whether a
+  # side is aborted at a verdict or by the ordinary stall limit follow the
+  # LP pivot path (macOS ARM64 / FMA contraction: 16 decided, gate-aborts 0
+  # vs 1 on x86-64).
+  _hbs_test(hbs_pin_probe_value_gate_ns1688347
+            "benchmark-pure-integer/ns1688347_0_100" 60 ""
+            --require-optimal
+            --require "value-gate=5 idle/moving batches=[1-9][0-9]*/0 ")
+  set_tests_properties(hbs_pin_probe_value_gate_ns1688347_highs_bnb PROPERTIES
+    ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PROBE_TRACE=1")
 
-  # The route's cap-out run counts misses (HBS_PROBE_CAPOUT_MISSRUN=1):
-  # a forced side that converges without refuting re-pauses the LP instead
-  # of lifting the pause.  neos-1337307_50_50 (all decisions from
-  # propagation): the fallback scan must re-pause after converged misses,
-  # keep every side the same binary decides without the miss run
-  # (HBS_PROBE_CAPOUT_MISSRUN=0) and prove the optimum.  The side count
-  # itself follows the pivot path (6 on x86-64, 4 on macOS ARM64 and with
-  # FMA contraction, in both arms), so it is compared with that control.
-  # The cap-out needs the perturbed probe LPs (m = 7108): with
+  # The route's cap-out run counts misses: a forced side that converges
+  # without refuting re-pauses the LP instead of lifting the pause.
+  # neos-1337307_50_50 (all decisions from propagation): the fallback scan
+  # must re-pause after converged misses, decide sides and prove the
+  # optimum.  The side count itself follows the pivot path (6 on x86-64, 4
+  # on macOS ARM64 and with FMA contraction), so only its presence is
+  # required.  The cap-out needs the perturbed probe LPs (m = 7108): with
   # HBS_PIN_PERTURB_MAX_ROWS=5000 the probe never caps out (same decided
   # sides and optimum, no trigger line), so the size gate is pinned.
   # The 50_50 split differs from the vendored neos-1337307_0_100 only in its
@@ -728,15 +720,17 @@ if(BUILD_BILEVEL)
   configure_file("${HBS_INSTANCE_ROOT}/benchmark-pure-integer/neos-1337307_50_50.aux"
                  "${_hbs_neos5050}.aux" COPYONLY)
   add_test(NAME hbs_pin_probe_capout_missrun_neos-1337307_highs_bnb
-    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_probe_matched.py"
-            --solver "$<TARGET_FILE:highs-bilevel-bin>"
-            --instance "${_hbs_neos5050}"
-            --common "HBS_PIN_NODE_LP=1;HBS_PROBE_TRACE=1;HBS_PIN_PERTURB_MAX_ROWS=10000"
-            --test "HBS_PROBE_CAPOUT_MISSRUN=1" --control "HBS_PROBE_CAPOUT_MISSRUN=0"
+    COMMAND ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+            --kkt-solver     "$<TARGET_FILE:highs-bilevel-bin>"
+            --instance       "${_hbs_neos5050}"
+            --solver-backend highs
+            --time-limit     60
+            --relaxation     lp-lp
+            --require-optimal
             --require "LP paused again for [0-9]+ evals after a converged miss"
-            --require "Compl. probe +[1-9][0-9]* sides? decided"
-            --expect "decided>=control")
-  set_tests_properties(hbs_pin_probe_capout_missrun_neos-1337307_highs_bnb PROPERTIES TIMEOUT 300)
+            --require "Compl. probe +[1-9][0-9]* sides? decided")
+  set_tests_properties(hbs_pin_probe_capout_missrun_neos-1337307_highs_bnb PROPERTIES
+    ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PROBE_TRACE=1;HBS_PIN_PERTURB_MAX_ROWS=10000")
 
   # Brute force (brief Section 6, test 2): small hand-built synthetic
   # instance (n<=15), enumerate every binary leader assignment, and check

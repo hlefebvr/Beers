@@ -1230,7 +1230,7 @@ contracts are in the documents named.
 | no incremental verification accepts what the full pass rejects (cross-check on synthetic sequences and the fixture trace) | `hbs_unit_pin_verify_cache`, `_fixture` |
 | no engine state shared across threads | `hbs_unit_pin_threads` |
 | reproducible real-data coverage: a native node-LP trace of `bmilplib_110_10` captured at test time, converted by `pin-trace-bases`, with its `.pinopt` sidecar; a missing fixture or zero tested bases fails | `hbs_pin_fixture_*` (`HBS_TEST_PIN_FIXTURE_REQUIRED=1`) |
-| probe route, rebase, idle fixings, guard verdicts, value gate and cap-out miss run against the same binary with the gate off | `hbs_pin_probe_*` (`check_probe_matched.py`) |
+| probe route, rebase, idle fixings, guard verdicts, value gate and cap-out miss run | `hbs_pin_probe_*` |
 | engine on and off prove the same status and objective (and the reference optimum), the on arm answering node LPs on the engine | `hbs_pin_engine_off_matched_*` |
 | ordinary MIPs unchanged with the engine on and off | `hbs_plain_mip_identity` (5 MIPs, landing-base counts on x86-64 Linux) |
 | parallel tree with engines on every worker | `hbs_general20-20-20-20-20-2_j3_engine` |

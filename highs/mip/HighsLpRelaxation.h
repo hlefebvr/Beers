@@ -167,7 +167,7 @@ class HighsLpRelaxation {
   // engine-shaped (native).
   int last_probe_engine_ = 0;
   bool probe_ckpt_ = false;  // pinProbeCheckpoint holds an engine checkpoint
-  // pinProbeChainRows: the last probe side was an engine solve
+  // kProbeChainCappedRows: the last probe side was an engine solve
   // stopped by its iteration cap; the point and the basic columns of the
   // checkpoint (taken after an Optimal solve on a large enough LP).
   bool probe_last_capped_ = false;
@@ -263,9 +263,8 @@ class HighsLpRelaxation {
   bool pinProbeEnabled() const;
   void setPinProbeContext(bool on) { pin_probe_context_ = on; }
   bool pinProbeContext() const { return pin_probe_context_; }
-  // HBS_PIN_PROBE_NATIVE_NNZ (default 500000, 0 = off; HBS_PIN_PROBE_NATIVE_ROWS,
-  // default 10000): a probe pass on an LP with at least that many nonzeros
-  // and rows runs natively (probePass drops the copy's probe context).
+  // A probe pass on an LP with at least 500000 nonzeros and 10000 rows
+  // runs natively (probePass drops the copy's probe context).
   bool pinProbeSizeNative() const;
   // Every forced side starts from the engine checkpoint of the pass base
   // (taken by pinProbeCheckpoint after the warm solve, seeding the engine
@@ -274,12 +273,12 @@ class HighsLpRelaxation {
   // since the checkpoint (rebase policy, see pinProbeEnabled).
   bool pinProbeCheckpoint();
   // dom (a forced side's domain before its solve, rebase mode): see
-  // pinProbeChainRows.  The base re-solve passes none and always restores.
+  // kProbeChainCappedRows.  The base re-solve passes none and always
+  // restores.
   void pinProbeRestore(const HighsDomain* dom = nullptr);
-  static int pinProbeChainRows();
   bool lastProbeChained() const { return probe_last_chained_; }
   // After a probe solve: records whether an engine side stopped at its
-  // iteration cap (pinProbeChainRows).
+  // iteration cap (kProbeChainCappedRows).
   void pinProbeAfterSolve(Status st);
   // No checkpoint while the route guard keeps the probe native (no
   // rebase re-solve on the native sample).
