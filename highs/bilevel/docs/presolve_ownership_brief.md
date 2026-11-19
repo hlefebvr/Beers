@@ -27,7 +27,7 @@ counts and objectives are comparable across arms, wall-clock times are not.
 | `648d5ca2cc` sd | coverage gate at the root only; constant-factor fold; template always installed; one `SD root block` row; protection policy | see the SD census below; neos-950242_0_100 458 -> 331 nodes (newly gets a block) |
 | `5b3e0a1941` sd | the same fold at install on the stored boxes (templates no longer grow: opm2 115289 -> 137938 -> 115261 links); `-R`/`add_initial_vis`/`SdPrecedence` residue removed | node counts and root verdicts identical to the previous commit |
 | `7d38c76864` log | `protected`/`unprotected` on the SD template row; scratch-FBBT budget skips on the Compl. presolve row | reporting only |
-| `89a71c9acc` compl-presolve | C3 moves into HPresolve: the scratch pass's finite upper bounds on the pairs' DUAL members become hard bounds (C3's margin and cap); front-end `lambda_fbbt_commit` and `HBS_LAMBDA_FBBT` deleted | 155/155 status+objective; registered pairs +112, exactly C3's old zero pins (neos-2746589-doon), same after-presolve count; general30-30-20-20-20-2 identical to 10000 nodes, 10457 vs 10464 at completion |
+| `89a71c9acc` compl-presolve | C3 moves into HPresolve: the scratch pass's finite upper bounds on the pairs' DUAL members become hard bounds (C3's margin and cap); front-end `lambda_fbbt_commit` and its switch deleted | 155/155 status+objective; registered pairs +112, exactly C3's old zero pins (neos-2746589-doon), same after-presolve count; general30-30-20-20-20-2 identical to 10000 nodes, 10457 vs 10464 at completion |
 | `623484942b` heur | effective KKT bounds: presolved boxes back-mapped per original column, published through the hook; PADM builds both blocks from them | 0.94 s for 2.87M columns (supportcase19_0_100) |
 | `9c526cfa40` heur | DVS, greedy (leader box only, see finding c) and the rounding polish build from them | DVS results unchanged on 85/85, greedy completion F on 95/95 |
 | `a7cd3f87b9` heur | greedy dual selection | see finding (c) |
@@ -38,7 +38,7 @@ NB the per-step tightening counts in the commit bodies of `623484942b`,
 `9c526cfa40` and `a7cd3f87b9` are INFLATED by the false pins of finding (a);
 the HEAD numbers below supersede them.  History is not rewritten.
 
-### C3's footprint (measured before moving it, `HBS_LAMBDA_FBBT=off` vs default)
+### C3's footprint (measured before moving it, C3 switched off vs default)
 
 C3 fired on 9 of 155 instances, 384 bounds: atlanta-ip 23, general20-30-20-20-20-8
 38, general30-30-10-20-20-2 39, general30-30-20-20-20-2 39, momentum1_0_100 24,
@@ -193,14 +193,15 @@ of finding (a).  The honest state is unchanged vs the 4a heuristics: Optimal
 * **The SD template install** stays in the solver's root-cut phase, not at
   `build_model`'s tail where the rest of the model content now lives.
   `prepare_sd_corners` SNAPSHOTS the dual columns' bounds, and their last
-  writer is the Slater pipeline (`HBS_SLATER=apply|row`), which solves LPs
+  writer is the Slater pipeline (when switched on, in its apply or row mode), which solves LPs
   and therefore runs after `configure()`.  Installing earlier records `+inf`
   for every dual whose only finite ub is a Slater cap; the template then
   fails `sdTemplateCoveredOnStoredBoxes`, reports `unprotected`, and loses
   both the HPresolve template veto and the root-separation rounds that key
   on it -- cost-only policies, so no wrong answer, but a silent regression
   on that path.  (Found by review when the install was briefly moved;
-  `HBS_SLATER=apply` on hp1.dat-100 reports `protected` again with it back.)
+  the Slater pipeline in apply mode on hp1.dat-100 reports `protected` again
+  with it back.)
   The general rule: **anything that snapshots dual bounds must run after
   every writer of them**, and the LP-solving writers cannot sit inside the
   build.  Pair registration, by contrast, always ran before Slater, so it

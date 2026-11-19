@@ -14,6 +14,7 @@
 #include <cstring>  // For strlen
 #include <vector>
 
+#include "bilevel/core/feature_controls.h"
 #include "io/HighsIO.h"
 #include "lp_data/HConst.h"
 #include "lp_data/HighsStatus.h"
@@ -332,7 +333,7 @@ const string kHipoMetisString = "metis";
 const string kHipoAmdString = "amd";
 const string kHipoRcmString = "rcm";
 
-struct HighsOptionsStruct {
+struct HighsOptionsStruct : public highs::bilevel::core::FeatureControlFields {
   // Run-time options read from the command line
   std::string presolve;
   std::string solver;
@@ -524,10 +525,6 @@ struct HighsOptionsStruct {
   HighsInt mip_lifting_for_probing;
   bool mip_search_simulate_concurrency;
   bool mip_allow_cut_separation_at_nodes;
-  bool mip_complementarity_cuts;
-  bool mip_bilevel_root_heuristics;
-  bool mip_complementarity_root_cuts;
-  bool mip_complementarity_node_cuts;
   HighsInt mip_complementarity_cut_limit;
   HighsInt mip_complementarity_cut_frequency;
 
@@ -704,10 +701,6 @@ struct HighsOptionsStruct {
         mip_search_simulate_concurrency(false),
         // clang-format off
         mip_allow_cut_separation_at_nodes(true),
-        mip_complementarity_cuts(true),
-        mip_bilevel_root_heuristics(true),
-        mip_complementarity_root_cuts(false),
-        mip_complementarity_node_cuts(true),
         mip_complementarity_cut_limit(10),
         mip_complementarity_cut_frequency(1) {};
   // clang-format on
@@ -1242,7 +1235,7 @@ class HighsOptions : public HighsOptionsStruct {
         "2 = probe-seeded pseudocost (same as 1, but the pseudocosts are warm "
         "-started from LP-backed root probing: each probe's per-side objective "
         "degradation is injected as a down-branch observation; needs "
-        "HIGHS_COMPL_PROBE bit 2), "
+        "bilevel_root_probing), "
         "3 = maxminviolation (branch on argmax over pairs of "
         "min(|s|,|lambda|), i.e. the most two-sided-infeasible pair; "
         "scale-robust vs the product, which a large side can inflate)",
@@ -1334,41 +1327,6 @@ class HighsOptions : public HighsOptionsStruct {
         advanced, &mip_allow_cut_separation_at_nodes, true);
     records.push_back(record_bool);
 
-    record_bool = new OptionRecordBool(
-        "mip_bilevel_root_heuristics",
-        "Whether the MIP-side bilevel ROOT heuristics run: complementarity "
-        "RINS and the root lambda overlay.  Set false by the bilevel driver "
-        "under Options::builtin_root_heuristics(false); upstream heuristics "
-        "are unaffected.  Has no effect when no complementarity pairs are "
-        "present.",
-        advanced, &mip_bilevel_root_heuristics, true);
-    records.push_back(record_bool);
-
-    record_bool = new OptionRecordBool(
-        "mip_complementarity_cuts",
-        "Whether to generate Balas intersection cuts for complementarity pairs "
-        "in LP-LP bilevel problems. Has no effect when no complementarity pairs "
-        "are present.",
-        advanced, &mip_complementarity_cuts, true);
-    records.push_back(record_bool);
-
-    record_bool = new OptionRecordBool(
-        "mip_complementarity_root_cuts",
-        "Whether to also generate complementarity intersection cuts at the root "
-        "node. Root cuts enter the global cut pool, so unlike node cuts they "
-        "are subject to its efficacy selection and aging, and enabling them "
-        "opens a multi-round root separation loop. Disabled by default: the "
-        "loop costs more than the bound it buys on most instances.",
-        advanced, &mip_complementarity_root_cuts, false);
-    records.push_back(record_bool);
-
-    record_bool = new OptionRecordBool(
-        "mip_complementarity_node_cuts",
-        "Whether to generate complementarity intersection cuts at interior B&B "
-        "nodes (as locally valid cuts). Enabled by default.",
-        advanced, &mip_complementarity_node_cuts, true);
-    records.push_back(record_bool);
-
     record_int = new OptionRecordInt(
         "mip_complementarity_cut_limit",
         "Maximum number of complementarity intersection cuts generated per "
@@ -1380,8 +1338,7 @@ class HighsOptions : public HighsOptionsStruct {
     record_int = new OptionRecordInt(
         "mip_complementarity_cut_frequency",
         "Generate complementarity intersection cuts every this many B&B nodes. "
-        "1 = every node (default). 0 disables cuts (same as "
-        "mip_complementarity_cuts=false).",
+        "1 = every node (default). 0 disables cuts.",
         advanced, &mip_complementarity_cut_frequency, 0, 1, kHighsIInf);
     records.push_back(record_int);
 
@@ -1567,6 +1524,8 @@ class HighsOptions : public HighsOptionsStruct {
         "Blend multiple objectives or apply lexicographically", advanced,
         &blend_multi_objectives, true);
     records.push_back(record_bool);
+
+    highs::bilevel::core::register_feature_control_records(records, *this);
 
     // Fix the number of user settable options
     num_user_settable_options_ = static_cast<HighsInt>(records.size());

@@ -1,18 +1,36 @@
 #!/usr/bin/env python3
 """
-CTest helper: every knob a preset sets (app/presets.cpp) must be a documented,
-live knob, i.e. have a row of its own in highs/bilevel/docs/solver_options.md.
+CTest helper: every option a preset sets (app/presets.cpp) must be a
+documented feature control: it needs a row in the feature-control table of
+highs/bilevel/docs/solver_options.md (which ctest
+hbs_unit_feature_controls_docs checks against the registered options), and
+the literature preset's value must be the table's `literature` column -- in
+both directions, so a control the column marks for the preset but the
+preset does not set fails too.
 
-Knob changes update that file in the same commit (doc policy), so a knob that
-was renamed or deleted loses its row and this test fails -- instead of the
-preset silently exporting a name nothing reads and measuring the defaults.
+Option changes update that file in the same commit (doc policy), so a name
+that was renamed or deleted loses its row and this test fails.
 
-Exit 0 on success, 1 if any name is undocumented or no knob was found.
+Exit 0 on success, 1 on any mismatch or if no entry was found.
 """
 
 import argparse
 import re
 import sys
+
+
+def feature_table(doc):
+    """{option: literature column} of the "## Feature controls" table."""
+    rows = {}
+    section = False
+    for line in doc.splitlines():
+        if line.startswith("## "):
+            section = line.strip() == "## Feature controls"
+        m = re.match(r"^\|\s*`([a-z0-9_]+)`\s*\|([^|]*)\|([^|]*)\|([^|]*)\|",
+                     line)
+        if section and m:
+            rows[m.group(1)] = m.group(4).strip()
+    return rows
 
 
 def main():
@@ -22,21 +40,40 @@ def main():
                    help="highs/bilevel/docs/solver_options.md")
     args = p.parse_args()
 
-    src = open(args.presets).read()
-    names = re.findall(r'\{\s*"((?:HBS|HIGHS|PADM)_[A-Z0-9_]+)"\s*,\s*"[^"]*"\s*\}',
-                       src)
-    if not names:
-        print("FAIL: no knob entries found in", args.presets)
+    # Comments may quote the entry format; only code counts.
+    src = re.sub(r"//[^\n]*", "", open(args.presets).read())
+    options = re.findall(r'\{\s*"([a-z][a-z0-9_]*)"\s*,\s*"([^"]*)"\s*\}', src)
+    if not options:
+        print("FAIL: no preset option settings found in", args.presets)
+        return 1
+    stray = re.findall(r'\{\s*"((?:HBS|HIGHS|PADM)_[A-Z0-9_]+)"', src)
+    if stray:
+        print("FAIL: environment knobs in a preset:", ", ".join(stray))
         return 1
 
-    doc = open(args.options_doc).read()
-    missing = [n for n in names
-               if not re.search(r"^\|\s*`" + re.escape(n) + r"`", doc, re.M)]
-    for n in missing:
-        print("FAIL: preset knob", n, "has no row in", args.options_doc)
-    if missing:
+    table = feature_table(open(args.options_doc).read())
+    if not table:
+        print("FAIL: no feature-control table in", args.options_doc)
         return 1
-    print("OK:", len(names), "preset knob(s) documented")
+    failed = False
+    preset = dict(options)
+    for name, value in options:
+        if name not in table:
+            print("FAIL: preset option", name, "has no row in the feature-"
+                  "control table of", args.options_doc)
+            failed = True
+        elif table[name] != value:
+            print("FAIL: the preset sets", name + "=" + value,
+                  "but its literature column says", repr(table[name]))
+            failed = True
+    for name, lit in table.items():
+        if lit not in ("-", "–", "") and name not in preset:
+            print("FAIL: the literature column sets", name + "=" + lit,
+                  "but the preset does not")
+            failed = True
+    if failed:
+        return 1
+    print("OK:", len(options), "preset option(s) documented")
     return 0
 
 

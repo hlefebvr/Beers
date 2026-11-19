@@ -53,8 +53,8 @@ repository. Builds and measurements are local; motherbase is untouched.
 
 ## Reuse contract
 
-Reuse is unconditional since 2026-10-20 (the `HBS_EKK_CUTOFF_PRICE_REUSE=0`
-A/B switch was removed). The cache belongs to one
+Reuse is unconditional since 2026-10-20 (its off switch for
+A/B runs was removed). The cache belongs to one
 `HEkkDual` solve and can be offered only at its immediate objective-bound
 return. It retains complete original-column products after a confirmed exact
 cutoff, including the deferred fixed-zero completion. It refuses shifted or
@@ -135,7 +135,7 @@ The narrower candidate targets proofs entered without a resident row matrix,
 such as checks after moving a scaled infeasible LP back to unscaled space.
 The proof captures its column-pricing choice before requesting row maxima;
 the original maxima accessor then constructs a full row matrix anyway.
-Finite-math builds retain that behavior (the `HBS_EKK_INFEAS_ROWMAX=0` switch
+Finite-math builds retain that behavior (the switch that replaced it
 was removed on 2026-10-20). A proof-local
 row-max vector can replace the construction without a persistent cache or
 row-order change. Nonfinite or unsupported matrix data and unsafe arithmetic

@@ -8,7 +8,7 @@
 ///         "some optimal follower dual satisfies lambda_r <= M for every
 ///         leader assignment in the box" -- so combining them is just a min.
 ///
-///         MANDATORY vs DISCRETIONARY. HBS_LAMBDA_DERIVED is a measured
+///         MANDATORY vs DISCRETIONARY. bilevel_derived_dual_bounds is a measured
 ///         two-sided trade, so DISCRETIONARY -- but only where live
 ///         complementarity pairs exist.  Where sd_exact fires, M is a big-M
 ///         COEFFICIENT with no harm channel, so the closed form is MANDATORY

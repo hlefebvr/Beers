@@ -31,12 +31,12 @@ option path — could break it again.
 
 | publisher | flag | remap | presolve | consumer-side guard |
 |---|---|---|---|---|
-| `bilevel_.sd_capbound` | `HBS_SD_CAPBOUND_LAZY` | `HighsMipSolverData::remapCapBoundLinks()` | **ON** | `published_num_col` width check + `submip` refusal |
-| `bilevel_.product` | `HBS_PRODUCT_PROP` / auto-SD mode 3 | `HighsMipSolverData::remapProductTriples()` | **ON** | `published_num_col` width check (both consumers) |
+| `bilevel_.sd_capbound` | `bilevel_sd_capacity_bounds` | `HighsMipSolverData::remapCapBoundLinks()` | **ON** | `published_num_col` width check + `submip` refusal |
+| `bilevel_.product` (deleted) | the product propagator switch / auto-SD mode 3 | `HighsMipSolverData::remapProductTriples()` | **ON** | `published_num_col` width check (both consumers) |
 | `sd_template_` mapped column-list | `setup_sd_aggregate_root_template` (`-R`, the only producer since 2026-09) | `remapSdTemplate()` affine transform | **ON** | reads the solving model only |
-| ~~`sd_template_` row-carried~~ | ~~`HBS_LAZY_SD=3`~~ | was maintained inside presolve (protected carrier rows) | **DELETED** | producer deleted 2026-09, the channel itself 2026-10: `base_row`, `base_shift`, `expr_row`, the carrier protection, the in-place remap, the scale exemption and `sdCarrierShift` are gone |
+| ~~`sd_template_` row-carried~~ | ~~lazy-SD mode 3~~ | was maintained inside presolve (protected carrier rows) | **DELETED** | producer deleted 2026-09, the channel itself 2026-10: `base_row`, `base_shift`, `expr_row`, the carrier protection, the in-place remap, the scale exemption and `sdCarrierShift` are gone |
 
-The legacy `sd_template_` column-list mode (`HBS_LAZY_SD=5`) is **deleted**, not
+The legacy `sd_template_` column-list mode (lazy-SD mode 5) is **deleted**, not
 remapped — see the audit below.
 
 ## The contract for new publishers
@@ -137,18 +137,19 @@ orig_model_` holds again and the guard re-opens. Not exploitable in practice (a
 sub-MIP is a bound-tightened copy in the same column space), but a landmine.
 Migrating the field into `bilevel_` closed it via the existing clear.
 
-Measured, `2AP05` family, `-r lp-lp -R`, `HBS_PRODUCT_PROP=1`:
+Measured, `2AP05` family, `-r lp-lp -R`, product propagation on:
 * **25/25 triples survive** the identity-only remap, on every instance tried.
 * Restarts now work: `2AP05-2` shows `gen 2`, a second presolve round
   re-deriving the map from `orig_model_` — previously unreachable.
 * The feature is live under presolve, not silently disabled: 39870 nodes with
-  `HIGHS_PRODUCT_PROP=1 HIGHS_PRODUCT_CUTS=1` vs 54074 with both off
+  product propagation and product cuts on vs 54074 with both off
   (`2AP05-1`).
 
 ### Mutation-test calibration (read this before trusting a green corpus)
 
-`HBS_PRODUCT_PROP_MUT=<shift>` rotates every mapped index;
-`HBS_PRODUCT_PROP_MUT_Z=<shift>` rotates only `z_col`, so a *correct* interval
+The index mutation (a shift, set through an environment variable of the
+deleted code) rotated every mapped index; the z-only mutation rotated only
+`z_col`, so a *correct* interval
 product for `u*(a'x)` gets clamped onto the *wrong* column. Both are applied
 **after** the round-trip check, or the check would simply drop them.
 
@@ -176,7 +177,7 @@ Contrast the capacity bound, where `HBS_SD_CAPBOUND_MUT=<scale>` *did* yield
 wrong optima, but only once calibrated: at 0.9 the corpus still agreed (the
 deployed bound carries real slack), and it only bit at 0.7 and 0.5.
 
-### Legacy `sd_template_` column-list (`HBS_LAZY_SD=5`) — deleted, not remapped
+### Legacy `sd_template_` column-list (lazy-SD mode 5) — deleted, not remapped
 
 Audited first, per the original suggestion to check for dead code. It was
 effectively dead: `setup_lazy_sd_projected`'s `!row_carried` branch builds the
@@ -194,7 +195,7 @@ column in place — so that path could read unrelated columns. It also meant a
 template *dropped* by `remapSdTemplate` silently fell back to raw indices instead
 of separating nothing. The separator now reads the solving model only.
 
-Verified: `HBS_LAZY_SD=5` now produces results identical to the default
+Verified: lazy-SD mode 5 then produced results identical to the default
 (`normalClique40-90-8`: 24 nodes both, vs 18 for the still-distinct mode 3), and
 the mapped path is healthy (`normalClique50-70-3`: 857 links kept, USABLE under
 presolve, 3 root cuts, 0 invalid).
@@ -213,9 +214,9 @@ is correct. This was briefly treated as a blocking concern; it is not.
 ## Earlier symptom fixes (do not redo)
 
 Commit `1dbcac2b3` closed the immediate exposure while the branch still existed:
-* `run_mip()` forced `presolve=off` *before* parsing `HBS_HIGHS_OPTS`, so
-  `HBS_HIGHS_OPTS="presolve=on"` silently re-enabled presolve with raw indices
-  live. Moot now — nothing forces presolve off, and nothing is re-asserted after
+* `run_mip()` forced `presolve=off` *before* parsing the environment's HiGHS
+  option string (a route removed 2026-09-11), so `presolve=on` there silently
+  re-enabled presolve with raw indices live. Moot now — nothing forces presolve off, and nothing is re-asserted after
   the experiment hook.
 * `HighsLpRelaxation::loadModel()` copies `*mipsolver.model_` wholesale and
   cleared only `integrality_` and the complementarity pairs, so `bilevel_` leaked
@@ -285,7 +286,7 @@ measured. No path was found on which the template and sub-MIPs coexist:
   primal heuristic wholesale (HighsPrimalHeuristics.cpp), which is where
   sub-MIPs come from. Measured: max sub-MIP depth 0, and 0 sub-MIP separator
   calls across clique / xuLarge / general / 2AP05.
-* Sub-MIPs do run under HBS_SD_EXACT, which drops complementarity -- but
+* Sub-MIPs do run under bilevel_sd_exact_row, which drops complementarity -- but
   that mode also SKIPS the lazy-SD setup entirely (solver.h:
   `else if (!problem_.sd_exact_mode() && lz_mode != 0)`), so no template is
   installed. Measured: depth 8, zero SD activity.

@@ -11,6 +11,7 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
+#include <fstream>
 #include <iostream>
 #include <iomanip>
 #include <getopt.h>
@@ -22,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include <bilevel/core/feature_controls.h>
 #include <bilevel/core/kkt_reformulation.h>
 #include <bilevel/core/solver.h>
 #include <bilevel/core/status_codes.hpp>
@@ -65,7 +67,6 @@ enum HighsBilevelExitCode : int {
 // value outside the char range works; these just have to be distinct from
 // every character in short_opts_ext.
 enum HighsBilevelLongOpt : int {
-  kOptParallelTree = 1001,  // --parallel-tree
   kOptSeed         = 1002,  // --seed <n>
   kOptHighsOption  = 1003,  // --highs-option name=value (repeatable)
   kOptSerialTree   = 1004,  // --serial-tree (force serial tree at j >= 2)
@@ -74,7 +75,8 @@ enum HighsBilevelLongOpt : int {
   kOptCheckFollowerUnboundedness = 1007,
   kOptFollowerUnboundednessTimeLimit = 1008,
   kOptNoCheckFollowerUnboundedness = 1009,
-  kOptMemoryLimit  = 1011   // --memory-limit <GB>
+  kOptMemoryLimit  = 1011,  // --memory-limit <GB>
+  kOptOptionsFile  = 1012   // --options-file <path>
 };
 
 static int
@@ -109,6 +111,19 @@ main(int argc, char** argv)
   // wins.  Nothing else in the solver uses OpenMP.
   setenv("OMP_NUM_THREADS", "1", 0);
 
+  // An environment variable the solver no longer reads stops the run before
+  // anything else: a script that still exports one would otherwise measure
+  // the defaults (feature_controls.h).
+  {
+    const std::string retired =
+        highs::bilevel::core::retired_environment_error();
+    if (!retired.empty())
+      {
+        std::cerr << retired;
+        return kExitError;
+      }
+  }
+
   using Real            = double;
   using Problem         = highs::bilevel::core::KktReformulation;
   using Solver          = highs::bilevel::core::HiGHSBilevelSolver;
@@ -127,10 +142,11 @@ main(int argc, char** argv)
     { "padm-penalty",         required_argument, nullptr, 'Q' },
     { "presolve",             required_argument, nullptr, 'p' },
     // long-only options (no short letter): values above the char range
-    { "parallel-tree",        no_argument,       nullptr, kOptParallelTree },
     { "serial-tree",          no_argument,       nullptr, kOptSerialTree },
     { "seed",                 required_argument, nullptr, kOptSeed },
+    { "option",               required_argument, nullptr, 'o' },
     { "highs-option",         required_argument, nullptr, kOptHighsOption },
+    { "options-file",         required_argument, nullptr, kOptOptionsFile },
     { "preset",               required_argument, nullptr, kOptPreset },
     { "no-builtin-root-heur", no_argument,       nullptr, kOptNoBuiltinRootHeur },
     { "check-follower-unboundedness", no_argument, nullptr, kOptCheckFollowerUnboundedness },
@@ -142,14 +158,13 @@ main(int argc, char** argv)
     { nullptr, no_argument, nullptr, 0 }
   };
   // add -s to short opts for test-script compatibility
-  const char* const short_opts_ext = "i:t:r:b:j:VC:P:Q:p:h";
+  const char* const short_opts_ext = "i:t:r:b:j:VC:P:Q:p:o:h";
 
   std::string instance_path = "";
   int         time_limit    = 3600;
-  bool        check_follower_unboundedness = true;
   double      follower_unboundedness_time_limit = 1.0;
   double      memory_limit_gb = 0.0;  // 0 = no deterministic cap (live check only)
-  // The root-aggregated SD block is unconditional (only HBS_SD_EXACT
+  // The root-aggregated SD block is unconditional (only bilevel_sd_exact_row
   // pre-empts it), so there is no option for it.  -R and -X are GONE: they
   // are absent from short_opts_ext above, so both are REJECTED with
   // "invalid option".  Do not reinstate -R, or the claim that it is still
@@ -159,47 +174,31 @@ main(int argc, char** argv)
   // alive.  (history: docs/solver_options.md)
   int         branching_rule = 0;  // 0=max-product, 1=pseudocost
   int         threads = 1;         // >1 enables parallel heuristics + probing
-  // Parallel TREE search. Tri-state: -1 = auto (DEFAULT ON at -j >= 2),
-  // 1 = forced on (--parallel-tree), 0 = forced off (--serial-tree). The
-  // effective bool is resolved from this and the thread count below.
-  int         parallel_tree_mode = -1;
   int         random_seed = 0;     // HiGHS random_seed for the KKT model (0 = default)
-  // --preset <name>: a knob bundle from app/presets.cpp.  An explicit -C or
-  // an already-set env knob beats the preset's value.
+  // --preset <name>: a list of option settings from app/presets.cpp.  An
+  // explicit setting of the same option (-o, -C, ...) beats the preset's.
   std::string preset_name;
-  bool        cut_mode_given = false;
-  // --highs-option name=value, repeatable; applied to the KKT model last.
+  // -o / --option / --highs-option name=value and --options-file, in command
+  // line order; applied to the KKT model last, after the preset's settings.
   std::vector<std::pair<std::string, std::string>> highs_options;
   bool        verbose = false;
   // Complementarity bound tightening happens entirely inside HiGHS presolve
   // (HPresolve::complementarityBoundTighten); there is no external pass.
-  bool        complementarity_cuts = true;
-  // DEFAULT -C root since 2026-09-09: root separation on, node separation
-  // off.  Certified on the curated 434 (boundstall2-rootcap30-300 vs
-  // heurhook-300): 352>351 solved and faster on every aggregate, enabled
-  // by the first-LP heuristics (no more separation starvation) and the
-  // bound-stall separation exit.  -C node/both/none still override.
-  bool        complementarity_root_cuts = true;
-  bool        complementarity_node_cuts = false;
-  // PADM root heuristic: 0=off, 1=first feasible, 2=partial minimum,
-  // 3=objective-cut improvement rounds (default).
-  // (mode sweeps: docs/heuristics.md)
+  // PADM root heuristic's stopping mode: 1=first feasible, 2=partial
+  // minimum, 3=objective-cut improvement rounds (default); -P off is the
+  // two options bilevel_padm_root=off and bilevel_padm_node=off, a mode is
+  // both on.  (mode
+  // sweeps: docs/heuristics.md)
   int         padm_mode = 3;
   double      padm_penalty = 0.0;  // 0 = scale-aware default
-  // primal seed (root x,y first, exact LL duals second) matches how the
-  // standalone PADM opens its alternation
-  const bool  padm_seed_primal = true;
-  int         padm_node_freq = 50;     // node-level PADM every K-th open node (0=off)
+  int         padm_node_freq = 50;     // node-level PADM every K-th open node
   RelaxationMode relaxation = RelaxationMode::LP_LP;
   // HiGHS presolve for the main KKT model; "off" restores the
   // original-column-space debugging route (HIGHS_COMPL_CUT_CHECK_SOL,
-  // presolve A/B) that the HBS_PRESOLVE knob cull removed.
+  // presolve A/B), which used to need a separate environment switch.
   std::string presolve = "choose";
-  // --no-builtin-root-heur: Options::builtin_root_heuristics(false).
-  bool builtin_root_heuristics = true;
 
   auto parse_padm_mode = [](const std::string& m, int fallback) {
-    if (m == "off")        return 0;
     if (m == "first")      return 1;
     if (m == "stationary") return 2;
     if (m == "improve")    return 3;
@@ -219,15 +218,24 @@ main(int argc, char** argv)
       "  -b, --branching-rule <r>  max-product (default) | pseudocost\n"
       "  -j, --threads <n>         thread count (default 1). At -j >= 2 the\n"
       "                            root probe and tree run in parallel BY DEFAULT.\n"
-      "      --parallel-tree       force parallel tree on (default at -j >= 2)\n"
       "      --serial-tree         force the tree SERIAL even at -j >= 2\n"
+      "                            (-o bilevel_parallel_tree=off)\n"
       "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
-      "      --highs-option k=v    raw HiGHS option for the KKT model, applied\n"
-      "                            last; repeatable (measurement passthrough)\n"
+      "  -o, --option k=v          solver option for the KKT model: a feature\n"
+      "                            control (bilevel_*, solver_options.md) or any\n"
+      "                            HiGHS option; repeatable, the last setting of\n"
+      "                            a name wins. --highs-option is the same flag\n"
+      "      --options-file <path> option settings, one 'name = value' per line\n"
+      "                            ('#' starts a comment line, after any\n"
+      "                            indentation), read in place\n"
       "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
       "      --preset <name>       named configuration (app/presets.cpp); an\n"
-      "                            explicit -C or env knob overrides it\n"
-      "  -P, --padm <mode>         off | first | stationary | improve (default)\n"
+      "                            explicit setting of an option overrides it\n"
+      "  -P, --padm <mode>         off | first | stationary | improve (default).\n"
+      "                            off = no PADM: root and node PADM off\n"
+      "                            (-o bilevel_padm_root=off and\n"
+      "                            bilevel_padm_node=off); a mode sets the\n"
+      "                            root stopping mode and both on\n"
       "  -Q, --padm-penalty <x>    0 = scale-aware default\n"
       "      --no-builtin-root-heur  switch the built-in bilevel ROOT\n"
       "                            heuristics off (node PADM, HiGHS and user\n"
@@ -235,11 +243,12 @@ main(int argc, char** argv)
       "  -p, --presolve <mode>     on | off | choose (default). off = the\n"
       "                            original-column-space debug route\n"
       "      --check-follower-unboundedness\n"
-      "                            follower presolve recession LP (default on)\n"
+      "                            follower presolve recession LP (default on;\n"
+      "                            -o bilevel_follower_unboundedness_check=on)\n"
       "      --no-check-follower-unboundedness\n"
-      "                            disable the follower recession check\n"
+      "                            disable it (...=off)\n"
       "      --follower-unboundedness-time-limit <secs>\n"
-      "                            whole-check cap (default 1; 0 skips)\n"
+      "                            whole-check cap (default 1; 0 = no budget)\n"
       "  -V, --verbose             verbose output\n"
       "  -h, --help                this message\n"
       "\n  The root-aggregated SD block is ON unconditionally.\n"
@@ -272,17 +281,25 @@ main(int argc, char** argv)
     return v;
   };
 
+  // -C is the shorthand for the two cut options (default root on, node
+  // off: -C root since 2026-09-09, certified on the curated 434,
+  // boundstall2-rootcap30-300 vs heurhook-300: 352>351 solved and faster on
+  // every aggregate).
   auto set_cut_mode = [&](const std::string& m) {
-    if (m == "none")       { complementarity_cuts = false; }
-    else if (m == "root")  { complementarity_root_cuts = true;
-                             complementarity_node_cuts = false; }
-    else if (m == "node")  { complementarity_root_cuts = false;
-                             complementarity_node_cuts = true; }
-    else if (m == "both")  { complementarity_root_cuts = true;
-                             complementarity_node_cuts = true; }
-    else
-      std::cerr << "Warning: unknown -C value '" << m
-                << "', keeping defaults\n";
+    const char* root = nullptr;
+    const char* node = nullptr;
+    if (m == "none")       { root = "off"; node = "off"; }
+    else if (m == "root")  { root = "on";  node = "off"; }
+    else if (m == "node")  { root = "off"; node = "on"; }
+    else if (m == "both")  { root = "on";  node = "on"; }
+    if (!root)
+      {
+        std::cerr << "Warning: unknown -C value '" << m
+                  << "', keeping defaults\n";
+        return;
+      }
+    highs_options.emplace_back("bilevel_compl_root_cuts", root);
+    highs_options.emplace_back("bilevel_compl_node_cuts", node);
   };
 
   // Anchors the phase clock (log_layout.hpp): every block's close line
@@ -300,10 +317,10 @@ main(int argc, char** argv)
         case 'i': instance_path = optarg;  break;
         case 't': time_limit    = parse_int(optarg, "time limit (-t)"); break;
         case kOptCheckFollowerUnboundedness:
-          check_follower_unboundedness = true;
+          highs_options.emplace_back("bilevel_follower_unboundedness_check", "on");
           break;
         case kOptNoCheckFollowerUnboundedness:
-          check_follower_unboundedness = false;
+          highs_options.emplace_back("bilevel_follower_unboundedness_check", "off");
           break;
         case kOptFollowerUnboundednessTimeLimit:
           follower_unboundedness_time_limit = parse_double(
@@ -316,25 +333,71 @@ main(int argc, char** argv)
             }
           break;
         case 'j': threads       = std::max(1, parse_int(optarg, "thread count (-j)")); break;
-        case kOptParallelTree: parallel_tree_mode = 1; break;
-        case kOptSerialTree:   parallel_tree_mode = 0; break;
+        case kOptSerialTree:
+          highs_options.emplace_back("bilevel_parallel_tree", "off");
+          break;
         case kOptMemoryLimit:
           memory_limit_gb = parse_double(optarg, "memory limit in GB (--memory-limit)");
           if (memory_limit_gb < 0.0) { std::cerr << "--memory-limit must be >= 0\n" << usage_string << std::endl; return kExitError; }
           break;
         case kOptSeed: random_seed = parse_int(optarg, "random seed (--seed)"); break;
+        case 'o':
         case kOptHighsOption:
           {
             const std::string kv(optarg);
             const auto eq = kv.find('=');
             if (eq == std::string::npos || eq == 0 || eq + 1 == kv.size())
               {
-                std::cerr << "Invalid --highs-option '" << kv
+                std::cerr << "Invalid -o / --option '" << kv
                           << "': expected name=value\n" << usage_string
                           << std::endl;
                 return kExitError;
               }
             highs_options.emplace_back(kv.substr(0, eq), kv.substr(eq + 1));
+          }
+          break;
+        case kOptOptionsFile:
+          {
+            // HiGHS options-file format (io/LoadOptions.cpp): one
+            // `name = value` per line; blank lines and comment lines (the
+            // first character other than a space or tab is '#') are
+            // skipped.  The settings take the file's place in the command
+            // line order.
+            std::ifstream in(optarg);
+            if (!in)
+              {
+                std::cerr << "Cannot read the options file '" << optarg
+                          << "'\n";
+                return kExitError;
+              }
+            const std::string blank = "\t\n\v\f\r\"\' ";
+            auto trim = [&blank](const std::string& t) {
+              const auto b = t.find_first_not_of(blank);
+              if (b == std::string::npos) return std::string();
+              return t.substr(b, t.find_last_not_of(blank) - b + 1);
+            };
+            std::string line;
+            int line_no = 0;
+            while (std::getline(in, line))
+              {
+                ++line_no;
+                const auto first = line.find_first_not_of(" \t\r");
+                if (first == std::string::npos || line[first] == '#')
+                  continue;
+                const auto eq = line.find('=');
+                const std::string name =
+                    eq == std::string::npos ? "" : trim(line.substr(0, eq));
+                const std::string value =
+                    eq == std::string::npos ? "" : trim(line.substr(eq + 1));
+                if (name.empty() || value.empty())
+                  {
+                    std::cerr << "Invalid line " << line_no
+                              << " of the options file '" << optarg
+                              << "': expected name = value\n";
+                    return kExitError;
+                  }
+                highs_options.emplace_back(name, value);
+              }
           }
           break;
         case 'b':
@@ -368,11 +431,28 @@ main(int argc, char** argv)
         case 'V': verbose = true; break;
         case 'C':
           set_cut_mode(optarg);
-          cut_mode_given = true;
           break;
         case kOptPreset: preset_name = optarg; break;
-        case kOptNoBuiltinRootHeur: builtin_root_heuristics = false; break;
-        case 'P': padm_mode = parse_padm_mode(optarg, padm_mode); break;
+        case kOptNoBuiltinRootHeur:
+          highs_options.emplace_back("bilevel_root_heuristics", "off");
+          break;
+        case 'P':
+          // -P sets both PADM switches, appended in place like any option
+          // setting, so the last -P wins and a later -o still wins over
+          // it: off is root and node PADM off, a mode is both on.  An
+          // unknown value changes nothing.
+          if (std::string(optarg) == "off")
+            {
+              highs_options.emplace_back("bilevel_padm_root", "off");
+              highs_options.emplace_back("bilevel_padm_node", "off");
+            }
+          else if (parse_padm_mode(optarg, 0) != 0)
+            {
+              padm_mode = parse_padm_mode(optarg, padm_mode);
+              highs_options.emplace_back("bilevel_padm_root", "on");
+              highs_options.emplace_back("bilevel_padm_node", "on");
+            }
+          break;
         case 'Q': padm_penalty = parse_double(optarg, "PADM penalty (-Q)"); break;
         case 'p':
           presolve = optarg;
@@ -394,8 +474,9 @@ main(int argc, char** argv)
         }
     }
 
-  // --preset: export its knobs BEFORE anything below reads the environment.
+  // --preset: its option settings, in front of the command line's.
   std::string preset_banner;
+  std::vector<std::pair<std::string, std::string>> preset_options;
   if (!preset_name.empty())
     {
       const highs::bilevel::app::Preset* preset =
@@ -408,14 +489,21 @@ main(int argc, char** argv)
           std::cerr << "\n" << usage_string << std::endl;
           return kExitError;
         }
-      const std::vector<std::string> kept =
-          highs::bilevel::app::apply_preset_knobs(*preset);
-      if (preset->cut_mode[0] != '\0' && !cut_mode_given)
-        set_cut_mode(preset->cut_mode);
       preset_banner = preset_name;
-      std::vector<std::string> overridden = kept;
-      if (cut_mode_given && preset->cut_mode[0] != '\0')
-        overridden.insert(overridden.begin(), "-C");
+      std::vector<std::string> overridden;
+      // The preset's option settings go in front of the command line's; one
+      // the command line also sets is dropped here and named as an
+      // override (the later setting would win anyway).
+      for (const auto& o : preset->options)
+        {
+          bool set_explicitly = false;
+          for (const auto& kv : highs_options)
+            set_explicitly = set_explicitly || kv.first == o.name;
+          if (set_explicitly)
+            overridden.push_back(o.name);
+          else
+            preset_options.emplace_back(o.name, o.value);
+        }
       if (!overridden.empty())
         {
           preset_banner += " (overridden:";
@@ -424,11 +512,20 @@ main(int argc, char** argv)
         }
     }
 
-  // boolean/integer knobs go through hbs_env_on/hbs_env_int so "off"/"on"
-  // words and "=0" behave consistently (defaulting to the CLI value when
-  // the variable is unset)
-  padm_node_freq =
-    highs::bilevel::util::hbs_env_int("HBS_PADM_NODE", padm_node_freq);
+  // Test hook (ctest hbs_padm_work_*): node PADM every K-th evaluated
+  // open node instead of every 50th.  Node PADM itself is the option
+  // bilevel_padm_node.
+  if (const char* k = std::getenv("HBS_TEST_PADM_NODE_FREQ"))
+    {
+      padm_node_freq =
+        highs::bilevel::util::hbs_env_int("HBS_TEST_PADM_NODE_FREQ", 0);
+      if (padm_node_freq < 1)
+        {
+          std::cerr << "HBS_TEST_PADM_NODE_FREQ='" << k
+                    << "' is not a positive integer\n";
+          return kExitError;
+        }
+    }
 
   // Expose -V to the deeper layers (HiGHS MIP core) that have no access to the
   // Options object -- currently the "Src:" legend gate. Unset otherwise so a
@@ -437,16 +534,8 @@ main(int argc, char** argv)
     setenv("HBS_VERBOSE", "1", 1);
   else
     unsetenv("HBS_VERBOSE");
-  // Resolve the parallel-tree tri-state: auto (-1) turns it ON at -j >= 2.
-  // --serial-tree (mode 0) forces it off; --parallel-tree (mode 1) forces on
-  // (and warns if -j < 2, where the tree stays serial regardless).
-  const bool parallel_tree =
-      (parallel_tree_mode == 1) ||
-      (parallel_tree_mode == -1 && threads >= 2);
-  if (parallel_tree_mode == 1 && threads < 2)
-    std::cerr << "Warning: --parallel-tree needs -j >= 2; ignored at -j "
-              << threads << "\n";
-  // Parallel tree parallelises the TREE.  The parallel root probe and the
+  // The parallel tree (option bilevel_parallel_tree, on by default) runs
+  // at -j >= 2; --serial-tree switches it off.  It parallelises the TREE.  The parallel root probe and the
   // root LP race are on at -j >= 2.  The root heuristic chain is the same
   // at every thread count.
 
@@ -461,27 +550,28 @@ main(int argc, char** argv)
       typename Solver::Options options;
       options
         .time_limit(Real(time_limit))
-        .check_follower_unboundedness(check_follower_unboundedness)
         .follower_unboundedness_time_limit(follower_unboundedness_time_limit)
         .memory_limit_gb(Real(memory_limit_gb))
         .branching_rule(branching_rule)
         .verbose(verbose)
-        .complementarity_cuts(complementarity_cuts)
-        .complementarity_root_cuts(complementarity_root_cuts)
-        .complementarity_node_cuts(complementarity_node_cuts)
         .padm_mode(padm_mode)
         .padm_penalty(padm_penalty)
-        .padm_seed_primal(padm_seed_primal)
         .padm_node_freq(padm_node_freq)
         .presolve(presolve)
         .threads(threads)
-        .parallel_tree(parallel_tree)
         .random_seed(random_seed)
-        .preset(preset_banner)
-        .builtin_root_heuristics(builtin_root_heuristics);
+        .preset(preset_banner);
+      for (const auto& kv : preset_options)
+        options.add_preset_option(kv.first, kv.second);
       for (const auto& kv : highs_options)
         options.add_highs_option(kv.first, kv.second);
 
+      const std::string usage = Solver::usage_error(options);
+      if (!usage.empty())
+        {
+          std::cerr << usage;
+          return kExitError;
+        }
       // Banner BEFORE the instance load (see print_config_banner).
       Solver::print_config_banner(options, relaxation);
       std::cout << std::flush;

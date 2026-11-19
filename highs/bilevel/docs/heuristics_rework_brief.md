@@ -41,7 +41,7 @@ The bilevel heuristics (PADM, greedy, rounding, FJ) live in
 `...OriginDive`.  Everything else falls through and does nothing.
 
 `HighsMipSolverData::queryExternalSolution` publishes a SEED for only those same
-two origins: origin 4 publishes `rootlpsol` (plus the `HBS_SD_DUAL_SEED`
+two origins: origin 4 publishes `rootlpsol` (plus the `bilevel_plain_optimum_seed`
 alternate), Dive publishes the current node LP solution.  Origins 0-3 leave
 `publish_src == nullptr`.  Every producer behind the callback warm-starts from a
 vertex, so an unseeded query can COLLECT a solution but never CAUSE one.
@@ -74,7 +74,8 @@ implementation detail rather than the mechanism.
 ## The acceptance test
 
 `neos-934278_0_100`, run as `-i <inst> -C root -r lp-lp -t 300 -j 1` with
-`HBS_CUT_ROOT_LIMIT=30`.
+the root cut cap at 30 cuts per call (now fixed in the code,
+`kRootCutLimit`).
 
 Today it hits the 300s time limit with **primal bound `inf`** while holding
 dual bound **259.5** -- the true optimum -- from its FIRST root LP.  The same
@@ -101,7 +102,7 @@ wrong and you should say so rather than tuning around it.
   line).  If those move, understand exactly why before proceeding.
 * **These must still solve**: `mushroom-best_0_100`, `mushroom-best_50_50`,
   `neos-2978193-inde_50_50`, `n3seq24_0_100`, `lotsize_0_100`.
-* **Seeding is not a free variable.** `HBS_SD_DUAL_SEED` (default on) publishes a
+* **Seeding is not a free variable.** `bilevel_plain_optimum_seed` (default on) publishes a
   SECOND root point at origin 4 and the bilevel side re-runs its seed-dependent
   producers from both, keeping the better objective. Whatever you build must
   preserve that, or measure its removal.
@@ -148,7 +149,7 @@ skill for the full protocol):
 ```
 
 Baselines on the curated 434 at the current tip: defaults and `-C none` both
-**351 solved**; `-C root` with `HBS_CUT_ROOT_LIMIT=30` also 351 but ~13% slower
+**351 solved**; `-C root` with the root cut cap at 30 also 351 but ~13% slower
 (`rootcap30-300`). Report solved counts, geomean and shifted geomean at both
 shifts, and the objective-disagreement line.
 

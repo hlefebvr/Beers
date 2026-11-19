@@ -139,14 +139,15 @@ rule applied to `greedy_compute_root`).
     wall falls from 56-217 s to 49-53 s, then PADM and DVS (no point) spend
     it, so the chain stays at 54-84 s.
   - The 12 other cells take identical decisions; the clamp never binds.
-- *A larger no-point allowance* (PADM's `HBS_PADM_NOPOINT_CAP` 45 s): not
-  built; jarama needs 99.7 and supportcase12 70.9 work-s, so 45 keeps
+- *A larger no-point allowance* (the 45 s no-point cap PADM has,
+  `padm_nopoint_cap` in `root_primal.hpp`): not built; jarama needs 99.7 and supportcase12 70.9 work-s, so 45 keeps
   neither. A budget that keeps both is a third of `-t 300`.
 - *Square47 is outside any tick clamp* (until the auxiliary-LP clock, which counts the presolve and the scans; see the entry above). square47_0_100's (and
   square41_0_100's) completion is one follower LP that HiGHS presolve
   reduces to empty (61591 x 95030, 27.3M nonzeros; 18 s in the first
   presolve pass): 0 simplex iterations, 0 ticks booked, 17-33 s of wall.
-  Without presolve (`HBS_GREEDY_FOLL_PRESOLVE=0`, seeds 0 and 2) the same
+  With presolve switched off for that first solve (seeds 0 and 2; the
+  switch is removed, the first follower solve always presolves) the same
   point costs 3562 / 5511 iterations, 1.4 / 3.1 work-s booked in 8.5 / 23 s
   of wall: the aux-LP clock leaves PRICE out (PADM counts it since 2026-11-10), so
   that LP is undercounted 6-7x. The census over the other completion cells
@@ -452,7 +453,7 @@ completion has one seed, the supplied leader, with the whole cap; the HPR fallba
 **A per-iteration pricing floor on PADM block work loses on the native node-LP tree
 (dropped in the PR #53 policy bisect).** T1 (2026-10-19) charged every PADM LP block solve max(factor work,
 iterations x 0.5 x nnz(A)) because native ticks leave PRICE/CHUZC free and a wide block
-(nw04-0.100000, 37 x 87482) ran 165 s on a 14.5 s node budget under the PR #49 node-LP engine (`HBS_PIN_NODE_LP=1`, PR #49 only).
+(nw04-0.100000, 37 x 87482) ran 165 s on a 14.5 s node budget under the PR #49 node-LP engine (PR #49 only).
 Shipped in PR #53 without the pin engine, the floor overcharged ordinary blocks: the
 nursesched-sprint02_0_100 root PADM 1st block (211k nonzeros) costs 0.30 wall-ticks per
 nonzero per iteration, the floor charged 0.5, the first-alternation probe clamp interrupted
@@ -477,8 +478,9 @@ allows, 18-28 s of block wall per run instead of 20-71 s, and the clamp stops it
 solve at 15 s. The over-budget node runs were what found the 16595.3 incumbent, so the 300 s
 gap is 1.13x the branch before seed-paired (2 of 5 seeds lose it) and up to 1.5x across
 panels: the same binary and seed gave 1.42 and 1.93 % on seed 2 in different panels (within
-a panel both launch orders agree), so treat nw04 deltas below ~1.5x as noise. A 5 % pool
-(`HBS_NODE_HEUR_POOL_FRAC=0.05`) recovered 1 of 5 seeds (gap 0.95x). The pool stays at 2 %:
+a panel both launch orders agree), so treat nw04 deltas below ~1.5x as noise. A 5 % node
+heuristic pool recovered 1 of 5 seeds (gap 0.95x). The pool stays at 2 %
+(`kNodeHeurPoolFrac`, `heuristic_manager.h`):
 the cost is the budget binding as written, not a measurement error.
 
 ---
@@ -500,13 +502,14 @@ default-off gates from the persistent-HEkk branch were measured seed-paired
 on 2026-10-16 (set50: 50 curated-espresso instances stratified by family,
 120 s, `-j 1`, seeds 1-3, each seed against a same-binary control, #20 stack
 `e394cf995f`; campaign `highs-bilevel-evaluation/scratchpad/stack-eval-20261016/` (REPORT.md, an-set50-seeds.txt; motherbase `results/se16-s50-*`, unfinalized)).
-`HBS_EKK_DUAL_PERTURBED_REUSE` (reuse or update the previous final rebuild's
+Perturbed-dual reuse (reuse or update the previous final rebuild's
 perturbed duals) gave a pooled time ratio of 1.001 with **identical trees on
 40 of 40 solved instances in every seed** and time-limit node rates of
-0.988-0.991; combined with `HBS_FREEZE_GUARD_TREE` it was again 1.001 and
+0.988-0.991; combined with the tree-only freeze guard (below) it was again
+1.001 and
 40/40 identical. It fires only while the random vectors stay frozen, and
 the perturbed `computeDual()` it skips is already cheap after the ordered
-row PRICE. `HBS_EKK_PRIMAL_DELTA` (one aggregate FTRAN for changed nonbasic
+row PRICE. The primal delta (one aggregate FTRAN for changed nonbasic
 values) gave 0.997 (per seed 0.973 / 1.011 / 1.007) while changing about half
 the trees; its pooled time-limit node-rate gain of 3.7% is drayage alone, an
 instance whose totals drift between identical runs. Set-level seed noise is
@@ -517,7 +520,7 @@ counters and the relative-tolerance checker lane were removed; trace V8-V10
 keep their slots as reserved values. Do not re-propose without a mechanism
 that also removes a real per-node cost on the current stack.
 
-**Tree-only frozen-randvec guard (`HBS_FREEZE_GUARD_TREE`): removed, never
+**Tree-only frozen-randvec guard: removed, never
 default.** The default guards latch random-vector freezing off for the
 resident node LP once its windowed mean re-solve iteration count exceeds 24;
 the HEkk backstop also samples the root's cut-loop re-solves and so latched

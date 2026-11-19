@@ -177,10 +177,10 @@ heuristic is disabled for the rest of the solve.
 built-in bilevel **root** heuristic: the root pass engines (completion + polish, DVS root-LP,
 PADM root, the alternate-seed pass, the PADM lanes, DVS seeded), the separation-round
 completion lane, the end-of-root re-run, DVS no-point, and the MIP-side complementarity RINS
-and root λ-overlay (through the HiGHS option `mip_bilevel_root_heuristics`, so no environment
+and root λ-overlay (through the HiGHS option `bilevel_root_heuristics`, so no environment
 is mutated). None of their engine instances is built. Untouched: upstream HiGHS heuristics,
 node PADM (which then builds its persistent instance at its first node run) and node rounding,
-and user heuristics. The env knobs (`HBS_GREEDY`, `HBS_CLNS`, ...) keep working on top (AND).
+and user heuristics. The env knobs (`bilevel_greedy`, `bilevel_clns`, ...) keep working on top (AND).
 The banner shows a `Root heuristics  built-in off` row.
 
 ## Coexistence
@@ -204,7 +204,7 @@ registrations leave the built-in log unchanged.
 ## PADM twin lanes (2026-09-29)
 
 At `-j >= 2` the root portfolio pass runs cold PADM **lanes** beside the
-serial chain (`HBS_PADM_LANES`, default 1).  The chain -- completion, polish,
+serial chain (`bilevel_padm_lanes`, default 1).  The chain -- completion, polish,
 padm-root, the alternate-seed pass, DVS -- is lane 0.
 
 Mechanism:
@@ -302,8 +302,9 @@ Mechanism:
   reaches -46.27.
 * Memory gate (5e6 KKT nnz, a constant): each lane instance is a
   full InstanceData copy plus two HiGHS models.
-* `HBS_PADM_LANES=2` is the measurement arm: the same two runs with the same
-  budgets, one after the other after the alternate pass, at any `-j`.
+* The test hook `HBS_TEST_PADM_LANES_SEQUENTIAL=1` is the measurement arm:
+  the same two runs with the same budgets, one after the other after the
+  alternate pass, at any `-j`.
 
 What the code GUARANTEES: the lanes never write chain state, and the serial
 chain's engines, their order and their budget rules are unchanged.  What it
@@ -346,7 +347,7 @@ at 1.5 / 1.3 s, next to the completion's 1.5 s.
 Deleted: the pair-aware Feasibility Jump engine (`bilevel_fj.*`: root run,
 `-j >= 2` bus lane, node bursts, the FJ/PADM ladder and the per-pair PADM
 penalty weights fed by its bump profile), the parallel PADM portfolio
-(`padm_portfolio.hpp`, `HBS_PADM_PORTFOLIO`), the cross-heuristic bus built
+(`padm_portfolio.hpp` and its switch), the cross-heuristic bus built
 for the two, and the greedy side lanes of the `-j >= 2` lane plan.  All of it
 was default-OFF; the removal is byte-identical at the defaults.
 
@@ -787,7 +788,7 @@ entry that reaches this loop therefore has room, by one route or the other.
 
 ### What the ub side used to do, and why it stopped
 
-Until 2026-08-27 the ub side was `HBS_GREEDY_DOMBOUND_RELEASE`: open the
+Until 2026-08-27 the ub side was the dominated-bound release: open the
 dominated bound to `+inf` in greedy's private LP, which makes the discarded
 multiplier structurally unreachable. That is sound -- the witness row is in the
 LP and `solve_follower` fixes every leader column inside the box the
@@ -899,12 +900,12 @@ candidate is discarded. 2546 lb pins are involved on that instance.
 | `lotsize_0_100` | TL / 96210 | 3.05s / 1505 | 3.05s / 1505 | 3.13s / 1505 |
 
 THE CONTROL THAT MATTERS, because the obvious one is misleading:
-`HBS_GREEDY=0` on the lb arm gives 142.23s / 15 nodes, which reads like a
-search regression no heuristic change can touch. It is not. `HBS_GREEDY=0` on
+`bilevel_greedy=off` on the lb arm gives 142.23s / 15 nodes, which reads like a
+search regression no heuristic change can touch. It is not. `bilevel_greedy=off` on
 the UB-ONLY arm gives 303.77s TIME LIMIT at a 32% gap / 36 nodes -- the ub-only
 arm's 12s close is ENTIRELY greedy's candidate too. Against that control the
 C1.d lb rule IMPROVES the search on this instance (303.77s TL -> 142.23s
-optimal); what it cost was the heuristic. Never read a `HBS_GREEDY=0` number on
+optimal); what it cost was the heuristic. Never read a `bilevel_greedy=off` number on
 one arm as a statement about the other.
 
 ### The second channel: greedy's duals are read even when its candidate is not injected
@@ -926,7 +927,7 @@ to a lottery draw. Node counts for the SAME optimum, all deterministic:
 |---|---|---|---|
 | default | 126 | 702 | 2312 |
 | C1.d greedy alignment OFF | 126 | 378 | 378 |
-| `HBS_GREEDY=0` | 2058 | 2812 | 2812 |
+| `bilevel_greedy=off` | 2058 | 2812 | 2812 |
 
 Turning greedy OFF on the ub-only arm costs 126 -> 2058 nodes by itself: a
 bigger swing than anything C1.d's lb side or the aggregation does. Read the
@@ -976,8 +977,9 @@ Measured (`HBS_DETERMINISTIC=1`, sequential, pinned binary + .so):
   short-circuit does not fire, all five lanes run, and no lane is starred --
   because none was taken. Same optimum, same 489 nodes, 7.3 s -> 8.1 s (the
   cost of the work that used to be skipped for nothing).
-* `tree-50_1-5-5_007` with `HBS_PADM_DUAL_BOUNDS=0` (a knob, removed
-  2026-11-19, that restored the free-ranged 2nd block, so PADM's duals violate the model and
+* `tree-50_1-5-5_007` with PADM's 2nd block left free-ranged (a setting
+  removed 2026-11-19; the block's dual bounds are always applied now), so
+  PADM's duals violate the model and
   the closure guard refuses the repair): baseline starred the rejected
   `padm-root` 30.0 and stopped. Now `padm-root` is rejected and `round-relax`
   49.0 is offered and certified -- the second candidate gets the turn the
@@ -1007,9 +1009,9 @@ On most instances the node heuristics never improve the incumbent (repo measurem
 
 There used to be two engines doing the same LP. `greedy_compute_root(COMPLETION)` called `solve_follower` on the persistent follower model at the root leader; the follower completion's LP1 called the SAME `solve_follower` on the SAME model at the SAME leader. The only thing the second added was LP2, a tie-break over the follower's optimal face. They were merged into one engine: one follower LP, with LP2 conditional.
 
-**LP2 shipped OFF (`HBS_FC_LP2=0`, 2026-09-15) and is now DELETED (2026-09-18).** Over 19 instances the counters totalled `lp2_fired=9, lp2_rescued=0, lp2_improved=0`: nine fires, no candidate changed (re-measured after the default flipped: 29 completion traces, `lp2_fired=0` throughout, and no objective anywhere in the set moved) -- neither a UL-infeasible vertex rescued nor a feasible one improved. What the merge bought is the paragraph above (one engine, one follower LP) and the deleted re-solve below; LP2 was never measured to be worth its LP, so the knob and its whole elastic-model machinery (`HBS_FC_UNIQUE_TOL`, `HBS_FC_VF_TOL`, `HBS_FC_LP2_LEADER_OBJ`, `HBS_FC_LP2_WARMSTART`) are gone. The lazily-built HPR fallback seed (`HBS_FC_HPR_SEED`) is what survives from that family.
+**LP2 shipped OFF (2026-09-15) and is now DELETED (2026-09-18).** Over 19 instances the counters totalled `lp2_fired=9, lp2_rescued=0, lp2_improved=0`: nine fires, no candidate changed (re-measured after the default flipped: 29 completion traces, `lp2_fired=0` throughout, and no objective anywhere in the set moved) -- neither a UL-infeasible vertex rescued nor a feasible one improved. What the merge bought is the paragraph above (one engine, one follower LP) and the deleted re-solve below; LP2 was never measured to be worth its LP, so the switch and its whole elastic-model machinery (uniqueness and value-function tolerances, the leader objective and the warm start of LP2) are gone. The lazily-built HPR fallback seed is what survives from that family (always on; its switch was removed 2026-11-19).
 
-**What the merge removed.** A whole engine (`run_follower_completion` / `try_leader` / `fc_compute_root` / `fc_candidate`, the `fc-root` report row, `HBS_FOLLOWER_COMPLETION`, `HBS_FC_GATED_ONLY`, `HBS_FC_MIN_SECS`) and, on every completion, a follower RE-SOLVE: the old code certified its duals with a second `extract_duals` solve at the same leader, which on a degenerate follower could land on a different optimal vertex and then had to be detected and repaired. The duals now come from LP1 directly, so primal and dual provably come from one solve.
+**What the merge removed.** A whole engine (`run_follower_completion` / `try_leader` / `fc_compute_root` / `fc_candidate`, the `fc-root` report row and its enable, gated-only and minimum-time switches) and, on every completion, a follower RE-SOLVE: the old code certified its duals with a second `extract_duals` solve at the same leader, which on a degenerate follower could land on a different optimal vertex and then had to be detected and repaired. The duals now come from LP1 directly, so primal and dual provably come from one solve.
 
 **The coupling gate DISABLES greedy above its threshold.** The coupling threshold (0.10, `coupling_max`) is the
 share of all rows that are upper-level rows containing lower-level variables; above it, greedy-root
@@ -1018,8 +1020,8 @@ rows", and the 434-instance attribution priced it: above 0.10, across 103 instan
 cost **1007.2 s** for 81 points found, **1 survival and 0 proven optima**, while `padm-root` took
 284.6 s for 75 survivals and 35 optima.
 
-**HISTORICAL (the path is DELETED, 2026-09-18).** There was briefly a second threshold,
-`HBS_GREEDY_COUPLING_ORDER_MAX` (0.15), which only ORDERED: above it the completion still ran but
+**HISTORICAL (the path is DELETED, 2026-09-18).** There was briefly a second threshold
+(0.15), which only ORDERED: above it the completion still ran but
 PADM went first. It became unreachable the moment the gate at 0.10 disabled greedy outright --
 greedy cannot be ordered after PADM above 0.15 if it is off above 0.10 -- and was removed. The
 chain now has ONE order. The isolation that justified the ordering is kept below because it is
@@ -1102,7 +1104,7 @@ is ever seen twice.
 It also removes the class of bug the windows created: they coupled
 correctness to push ORDER, which is how `padm-root` came to sit in a window
 that never opened on instances with no SD alternate seed, silently voiding
-the `HBS_ROUND_CAND_GREEDY_ONLY=0` ablation. That knob is deleted -- with the
+the ablation that polished every candidate, not only greedy's. That switch is deleted -- with the
 call sites choosing what to polish, there is nothing to gate.
 
 Call sites: the primary greedy completion and the alternate-seed completion.
@@ -1150,7 +1152,7 @@ The root heuristics run as one consecutive chain -- greedy's completion (one fol
 
 **The stop rule is a CONJUNCTION: over budget AND holding a point.** The old check was `heur_pool_left() <= 0` with no point condition, which is the wrong half -- it quit the chain empty-handed exactly where the remaining engines were the only thing that could still produce a primal. With no point in hand the chain keeps going and padm-root is handed the whole remaining effort instead of the pool leftovers: a point is worth far more than the budget.
 
-**...and the point has to be GOOD ENOUGH, not merely present** (`kHeurSkipGap`, 0.50). Existence alone is the other wrong half. On `neos-933966_50_50` greedy's completion produced a point at a 99.93% relative gap, and on the strength of that the chain both latched its stop and denied PADM the "no point yet" cap override: `padm-alt` fell from 25.45 s finding 12320 to 3.37 s finding nothing, and the 99.93% point shipped. So a point counts only when `(best - root_dual_bound) / max(1, |best|) <= HBS_HEUR_SKIP_GAP`, where `best` is the smallest objective in hand (tree incumbent and every found candidate; the KKT MIP is a minimisation). The denominator is absolute below 1 and relative above, matching the root-bound short-circuit in the same function, and it errs toward the old answer. Where the quality cannot be judged -- no finite root dual bound -- the old answer stands.
+**...and the point has to be GOOD ENOUGH, not merely present** (`kHeurSkipGap`, 0.50). Existence alone is the other wrong half. On `neos-933966_50_50` greedy's completion produced a point at a 99.93% relative gap, and on the strength of that the chain both latched its stop and denied PADM the "no point yet" cap override: `padm-alt` fell from 25.45 s finding 12320 to 3.37 s finding nothing, and the 99.93% point shipped. So a point counts only when `(best - root_dual_bound) / max(1, |best|) <= 0.50`, where `best` is the smallest objective in hand (tree incumbent and every found candidate; the KKT MIP is a minimisation). The denominator is absolute below 1 and relative above, matching the root-bound short-circuit in the same function, and it errs toward the old answer. Where the quality cannot be judged -- no finite root dual bound -- the old answer stands.
 
 **Sizing is about the tree, not about the root.** `1.5 * root_work` ties the budget to how hard the root LP was, which is backwards -- the budget exists to protect the TREE. It also has two tails: 39% of a `-t 300` limit on jarama and 28% on cuanza at the top, its 2 s floor on most of the set at the bottom. A fraction of the limit has neither. The measured payoff is the one-node instances: on `neos-5104907-jarama_0_100` the chain stops after the completion, skipping a padm-root that closes zero alternations and (before it was deleted) a bound-move sweep that with a large pool spent 156.58 s re-deriving the completion's OWN objective; the tree gets ~155 s instead of 1.5 s and the solve lands at the stated limit instead of 15-60% over it.
 
@@ -1181,15 +1183,15 @@ node LP with degenerate duals.  Two ways around the 1-opt wall:
   From the ROOT LP point the min-gap vertex is the follower's dual optimum
   at the root leader; when its pinned LP is infeasible an elastic-gap
   feasibility phase walks D to a feasible pattern first.  DVS runs as the
-  seeded last engine (`HBS_DVS`), as an independent lane ahead of PADM on
-  coupling-heavy models (`HBS_DVS_ROOTLP`), and as the end-of-root no-point
-  fallback (`HBS_DVS_NOPOINT`, with start presolve and dual-start IPM).
+  seeded last engine (`bilevel_dvs_seeded`), as an independent lane ahead of PADM on
+  coupling-heavy models (`bilevel_dvs_root_lp`), and as the end-of-root no-point
+  fallback (`bilevel_dvs_no_point`, with start presolve and dual-start IPM).
   The seeded walk is skipped above 10 000 presolved nonzeros
-  (`HBS_DVS_MAX_NNZ`): there it did 0 pivots and 1 LP in 97 of 97 calls
+  (`RootPrimalConfig::dvs_max_nnz`, fixed): there it did 0 pivots and 1 LP in 97 of 97 calls
   over rpb-lean-434 / rpb-mid-434 (74.9 s, 91% of the seeded lane's cost).
 * **Complementarity RINS (CLNS, `HighsPrimalHeuristics::complementarityLns`).**
   The optimum differs from the root incumbent in 1-15 pairs and from the
-  root LP's satisfied sides in 0-9 (the since-removed `HBS_CLNS_DIAG` instrument over miss99).  Pin
+  root LP's satisfied sides in 0-9 (a since-removed CLNS diagnostic over miss99).  Pin
   every pair both points decide the same way on exactly one side (strict:
   a doubly-zero pair is degenerate and its pin is the usual wrong one),
   search the rest with `HighsSearch` in heuristic mode (pair branching,
@@ -1229,8 +1231,8 @@ infeasible, interrupted or at the time limit clears it, `Highs.cpp`
 holds a basis, so warm solves never presolve.  An unpresolved cold solve is
 rejected: 0.14 vs 0.77 s on xuLarge1000-1, but at -t 300 (2026-09-30) it
 fails supportcase12_0_100's repair after 101 863 iterations where the
-presolved solve certifies in 64 491 (`HBS_REPAIR_WARM`, removed 2026-09-28,
-failed the same way).  A warm solve is tick-clamped at 2x the last OPTIMAL
+presolved solve certifies in 64 491 (the warm-repair switch, removed
+2026-09-28, failed the same way).  A warm solve is tick-clamped at 2x the last OPTIMAL
 cold solve's ticks (floor 1e6): neos-4722843-widden_0_100's successive
 incumbents are far apart and its warm repairs ran 40-84x the cold ticks
 (3.1 s against 1.4 s cold), while every other warm repair over xu6 / real28
@@ -1261,10 +1263,10 @@ of 13): 0.47-0.51 s per repair against 0.32-0.36 s cold.  The remaining
 cost is the cold first repair's presolve (0.75 s on xuLarge1000, invisible
 to ticks); at a 0.4 ladder budget that first repair is CLNS's single
 publish.  The saving grows with the CLNS budget: at the shipped
-`HBS_CLNS_TIME=1` CLNS's `t_cert` over real28 is 10.4 -> 4.8 s and root_opt
-4 -> 5 of 28 (xuLarge1000-8), at `=2` 12.9 -> 4.9 s (root_opt 6 = 6).
+ladder budget of 1 effort s CLNS's `t_cert` over real28 is 10.4 -> 4.8 s and root_opt
+4 -> 5 of 28 (xuLarge1000-8), at 2 s 12.9 -> 4.9 s (root_opt 6 = 6).
 
-**CLNS ladder budget 0.4 -> 1.0 (2026-09-30, `HBS_CLNS_TIME`).**  On the
+**CLNS ladder budget 0.4 -> 1.0 (2026-09-30; now fixed at 1.0, `RootPrimalConfig::clns_time`).**  On the
 xuLarge root misses CLNS is budget-limited, not mechanism-limited: 0.4 effort
 s buys ~10 sub-MIP nodes on those 1.3M-nonzero models and the optimum
 appears at node 16-92 (0.4-2.8 effort s); at 8 effort s it hits all six
@@ -1390,7 +1392,7 @@ own time where it buys nothing, without touching what the hits need:
   fires in normal operation makes the root hits load-dependent.  (With the
   root-LP skip and the overlay off, ex9_50_50's lane stops at 2.2 s wall
   at factor 2 and at 3.4 s at 5, for 1 s of cap; the skip makes it moot.)
-* *The tree's node-0 overlay at the root* (`HBS_ROOT_OVERLAY`).  ex9 /
+* *The tree's node-0 overlay at the root* (`bilevel_root_dual_overlay`).  ex9 /
   ex10_50_50's optimum is the root LP bound and the tree finds it at its
   first node through the lambda overlay; the stack spent 30-60 s in the
   fallback first.  Running the same overlay on the first root LP point
@@ -1399,7 +1401,7 @@ own time where it buys nothing, without touching what the hits need:
   fallback.  The overlay point satisfies rows only to feastol, so it goes
   through addIncumbent and its repair LP, and both LPs are tick-clamped
   relative to the root LP (0.02 / 0.1 x its ticks; the unclamped cleanup
-  LP ran 11 s on sing326/sing44_0_100, `HBS_REPAIR_WARM`'s unpresolved
+  LP ran 11 s on sing326/sing44_0_100, the warm-repair switch's unpresolved
   first repair 7 s on neos-2746589-doon_0_100; the cap covers the warm
   solve and any cold redo of the persistent repair LP; at 0.1 the clamped
   cleanups of noprim24's huge models still summed to 95 s for nothing).  At the first root LP it only runs after a root LP
@@ -1410,13 +1412,16 @@ own time where it buys nothing, without touching what the hits need:
 
 Measured on the M2 (`-j 1`, 3 parallel jobs, nothing else running;
 primal-lab `runs/bud-*`, scored with `bud_score.py` / `bud_pair.py`).
-"orig" is the stack as it was (`HBS_DVS_SEEDED_DRY=0.15`, no overlay, the
-new defaults switched off: `HBS_DVS_DRY_CAND=0 HBS_DVS_LANE_DRY_REL=0
-HBS_CLNS_DRY_NODES=0 HBS_HEUR_WALL_FACTOR=0 HBS_DVS_LANE_ROOTLP=0`).  The
-other arms share `HBS_ROOT_OVERLAY=1 HBS_DVS_SEEDED_DRY=0.03`; LEAN (the
-recommended configuration) runs `HBS_CLNS_TIME=0.3` with the default lane
-dry floor 0.05, MID `HBS_CLNS_TIME=0.4 HBS_DVS_ROOTLP_DRY_MIN=0.1`, FULL
-`HBS_CLNS_TIME=0.5 HBS_DVS_ROOTLP_DRY_MIN=0.1`.  Wall ratios are
+"orig" is the stack as it was (seeded DVS dry window 0.15, no overlay, the
+new defaults switched off: no DVS candidate dry window, no relative lane dry
+window, no CLNS dry node count, no heuristic wall factor, no root-LP DVS
+lane).  The other arms share the root dual overlay and a seeded dry window
+of 0.03; LEAN (the recommended configuration) runs a CLNS ladder budget of
+0.3 with the default lane dry floor 0.05, MID a CLNS budget of 0.4 and a
+root-LP dry-window floor of 0.1, FULL a CLNS budget of 0.5 and the same
+floor.  These parameters are fixed in `bilevel/core/root_primal.hpp` now
+(seeded dry window 0.03, root-LP dry floor 0.1, CLNS budget 1.0,
+`kHeurWallFactor` 5).  Wall ratios are
 common-solved sgeo(1) against a knobs-off run of the same binary,
 interleaved, two repeats; knobs-off repeats agree to 0.985-1.012, so read
 +-1%.  Nodes, LP iterations and root hits are identical between repeats.
@@ -1454,18 +1459,18 @@ each, 17 root wins) -- the 0.1-1 s bin carries the whole remaining
 regression (x1.028; the 1-10 s bin is x1.004).
 
 **Dead ends (measured, not included):**
-* Complementarity dive (`HBS_COMPL_DIVE*`, dive ordering, feasibility lane,
+* Complementarity dive (with dive ordering, feasibility lane,
   lambda-overlay dive, continue): 43/57 at best, +10 s own time over rest60;
   0 points on the no-primal set.
-* PADM post pass with path relinking (`HBS_PADM_POST`): 32/49, subsumed by
-  DVS + CLNS.  PADM basin-escape retry (`HBS_PADM_BASIN`): better root point
+* PADM post pass with path relinking: 32/49, subsumed by
+  DVS + CLNS.  PADM basin-escape retry: better root point
   on 28/89 but 2-3 s on xuLarge; the 1e-4 PADM cut step does not fix the
   sub-1% misses (the partial-minimum stall binds first).  1-flip pattern
-  search (`HBS_PATSEARCH`): finds nothing (PADM is 1-opt).
-* DVS: pinned LP over the primal block only (`HBS_DVS_SPLIT`, 1.8x cheaper
+  search: finds nothing (PADM is 1-opt).
+* DVS: pinned LP over the primal block only (1.8x cheaper
   LPs, other trajectories, 62-63/77-78), objective cutoff on candidate LPs
-  (`HBS_DVS_CUTOFF`, 66/80), keeping a dual that leaves at a nonzero bound
-  (`HBS_DVS_LEAVEFIX`, hit-neutral, +6 s), dual-simplex option variants (no
+  (66/80), keeping a dual that leaves at a nonzero bound
+  (hit-neutral, +6 s), dual-simplex option variants (no
   change in ms/LP), the lane on every model (+2 root optima for +15 s lane
   time), the lane point as PADM's cut (lost xuLarge600-7).
 * CLNS: RENS lane (pin root-LP-satisfied sides; 40/55 vs 38/55 for +5 s),
@@ -1473,8 +1478,8 @@ regression (x1.028; the 1-10 s bin is x1.004).
   pseudocost merge and conflict statistics across calls (pa-clnsreuse):
   dead knobs, dropped.
 
-**Review pass (2026-09-26, branch rev2-design).**  One switch,
-`HBS_ROOT_PRIMAL=1`, replaced the 13-knob configuration (values: the MID
+**Review pass (2026-09-26, branch rev2-design).**  One umbrella
+switch replaced the 13-knob configuration (values: the MID
 arm above; `bilevel/core/root_primal.hpp`), settled A/B knobs became
 constants, and CLNS / the root overlay moved into `mip/HighsRootPrimal.cpp`
 (knob table: `solver_options.md`).  Measured changes (M2, `-j 1`, 2 jobs,
@@ -1482,14 +1487,14 @@ MID config, primal-lab `runs/rv-*`):
 
 **Default flip (2026-09-28).**  The umbrella is gone and the stack ships
 ON: every knob in `root_primal.hpp` now carries the MID value as its own
-default and acts purely as a DISABLE switch (`HBS_CLNS=0`, `HBS_DVS=0`,
+default and acts purely as a DISABLE switch (`bilevel_clns=off`, `bilevel_dvs_seeded=off`,
 ...).  Certified by `rpv2-300` on the 434-instance curated set -- 352 = 352
 solved, identical 299 opt / 53 infeas / 82 TL, 0 objective disagreements,
 0 primal-beats-dual, wall on the 352 common 1549.2 -> 1529.4 s (-1.28%),
 and the node-0 incumbent equal to the best known on 294 of 359 scored
 against 219 (61.0% -> 81.9%).  Dropping the umbrella also ends its name
 collision with `HighsLpRelaxation`'s cold-root primal-simplex gate, which
-then read the same `HBS_ROOT_PRIMAL`: `HBS_ROOT_PRIMAL=0` used to disable
+then read the same variable: switching the umbrella off used to disable
 that too.
 
 | change | miss99 root_opt/root1 | easy root_opt/root1 | rest60 root_opt | stack effort miss / easy / rest |

@@ -1,4 +1,4 @@
-// Dual-vertex search (HBS_DVS) -- see dual_vertex_search.h for the idea.
+// Dual-vertex search (bilevel_dvs_seeded) -- see dual_vertex_search.h for the idea.
 #include "bilevel/core/dual_vertex_search.h"
 
 #include <algorithm>

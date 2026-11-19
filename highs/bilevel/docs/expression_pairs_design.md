@@ -544,13 +544,13 @@ stationarity row a genuine equality with pivot `rowsize ≤ k+1`, and is the
 member implied-free under C2 scratch bounds? Report one-step-substitutable
 counts per instance across the 434-corpus and the sorrell3 family.
 (b) **Barrier-root experiment**: the docs contain *no* recorded attempt at a
-barrier root LP (only `HBS_PADM_IPM`, measured slower for PADM sub-LPs,
-`docs/solver_options.md:49`); sorrell3's entire deficit is one 60 s simplex
+barrier root LP (only an interior-point option for PADM's sub-LPs, measured
+slower than cold primal simplex and since removed); sorrell3's entire deficit is one 60 s simplex
 solve of a 340 k-row LP. One env-gated run of the root LP with
 `solver=ipm` on the sorrell3 family is a day of work and directly bounds
 this feature's headline payoff. Run both before writing any presolve code.
 
-**Step 1 — smallest sound increment (default-off `HBS_EXPR_PAIRS=1`).**
+**Step 1 — smallest sound increment (behind a default-off switch).**
 Dual-side one-step substitution only: member lambda of a **row pair**,
 through one genuine equality with support cap `k` (pivot rowsize), producing
 a protected ranged carrier row and a repointed pair (§2.3); prerequisite

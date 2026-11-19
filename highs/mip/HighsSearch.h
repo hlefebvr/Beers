@@ -136,10 +136,10 @@ class HighsSearch {
 
   std::vector<double> subrootsol;
   std::vector<NodeData> nodestack;
-  // λ-cleanup (HBS_LAMBDA_CLEANUP): this search's persistent cleanup LP.
+  // λ-cleanup (bilevel_dual_cleanup): this search's persistent cleanup LP.
   // Per-search so concurrent workers never share a solver instance.
   HighsLambdaCleanupWorker lambdaCleanupWorker_;
-  // lambda-side node probing (HBS_LAMBDA_PROBE): this search's skip state.
+  // lambda-side node probing (bilevel_lambda_probing): this search's skip state.
   HighsLambdaProbeWorker lambdaProbeWorker_;
   // Complementarity pair branching (mip/HighsComplementarityBranching.h):
   // this search's policy instance and candidate buffers, created on the

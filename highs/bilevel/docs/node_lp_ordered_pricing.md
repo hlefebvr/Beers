@@ -42,9 +42,9 @@ zero columns are completed by column pricing only after a confirmed cutoff.
 Pinned row contributions remain. A finite row-estimate miss can delay cutoff
 if arithmetic differs; shadow and trajectory controls expose this possibility.
 
-The candidate is unconditional since 2026-10-20 (the `HBS_EKK_CUTOFF_ROW_PRICE=0`
-A/B switch was removed); compare against a pre-change binary for controls. (The development shadow
-`HBS_EKK_CUTOFF_PRICE_SHADOW`, which compared every selected row check against
+The candidate is unconditional since 2026-10-20 (its off switch for
+A/B runs was removed); compare against a pre-change binary for controls. (The development shadow,
+which compared every selected row check against
 the oracle, was removed on 2026-10-20; the unit cases keep that comparison.)
 
 ## Local evidence (2026-10-15)

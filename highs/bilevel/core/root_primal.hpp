@@ -4,11 +4,10 @@
  *          complementarity RINS (CLNS), root lambda overlay
  *          and the PADM no-point cap.
  *
- *  DEFAULT ON.  There is no umbrella switch: each part is enabled by its
- *  own knob's default and each knob (read here and nowhere else) is a
- *  DISABLE switch -- HBS_CLNS=0 is the stack without CLNS, HBS_DVS=0
- *  without the seeded walk.  The budgets and gates without a knob are
- *  fixed at the shipped values.  Mechanisms and measurements:
+ *  DEFAULT ON.  Each part has its own feature control (feature_controls.h:
+ *  bilevel_dvs_seeded, bilevel_dvs_root_lp, bilevel_dvs_no_point,
+ *  bilevel_clns, bilevel_root_dual_overlay), each a DISABLE switch.  The
+ *  budgets and gates without a control are fixed at the shipped values.  Mechanisms and measurements:
  *  docs/heuristics.md ("Root primal stack").
  *
  *  Budgets (`*_time`, `*_dry*`, the PADM cap) are budget seconds: EFFORT
@@ -36,20 +35,14 @@ constexpr double kHeurWallFactor = 5.0;
 
 struct RootPrimalConfig
 {
-  // DEFAULT ON.  Every knob below is a DISABLE switch or, for HBS_DVS_TIME,
-  // a test hook; the fields without a knob are fixed.  The values here are
+  // DEFAULT ON.  HBS_DVS_TIME is a test hook; the other fields are fixed
+  // (the switches are feature controls).  The values here are
   // the shipped configuration, certified on the 434-instance curated set
   // (run rpv2-300: 352 = 352 solved, 0 objective disagreements, -1.28% wall,
   // node-0 incumbent equal to the best known on 294 of 359 scored against
   // 219; clns_time 1.0 by run repairwarm-clns1-300: 352 = 352, root
   // optimum 272 -> 277 of 299, sgeo(1) 1.37 v 1.36).  There is no umbrella
   // switch: it existed only while the stack was opt-in.
-  bool dvs = true;                  // HBS_DVS: seeded DVS, last engine
-  bool dvs_rootlp = true;           // HBS_DVS_ROOTLP: root-LP DVS ahead of PADM
-  bool dvs_nopoint = true;          // HBS_DVS_NOPOINT: no point in hand
-  bool dvs_early_nopoint = true;    // early no-point call (needs dvs_nopoint)
-  bool clns = true;                 // HBS_CLNS: complementarity RINS
-  bool root_overlay = true;         // HBS_ROOT_OVERLAY: lambda overlay at root
   double dvs_time = 1.0;            // HBS_DVS_TIME: seeded and root-LP cap
   double dvs_dry = 0.3;             // root-LP / no-point dry window
   double dvs_seeded_dry = 0.03;     // seeded dry window
@@ -79,12 +72,6 @@ root_primal_config()
     RootPrimalConfig c;
     // Each knob reads its own default out of the struct: unset means the
     // shipped value, "0"/"off"/"no"/"false" disables that one part.
-    c.dvs = hbs_env_on("HBS_DVS", c.dvs);
-    c.dvs_rootlp = hbs_env_on("HBS_DVS_ROOTLP", c.dvs_rootlp);
-    c.dvs_nopoint = hbs_env_on("HBS_DVS_NOPOINT", c.dvs_nopoint);
-    c.dvs_early_nopoint = c.dvs_nopoint;
-    c.clns = hbs_env_on("HBS_CLNS", c.clns);
-    c.root_overlay = hbs_env_on("HBS_ROOT_OVERLAY", c.root_overlay);
     c.dvs_time = hbs_env_double("HBS_DVS_TIME", c.dvs_time);
     c.log = ::highs::bilevel::util::hbs_verbose()
             || hbs_env_on("HBS_ROOT_PRIMAL_LOG", false);

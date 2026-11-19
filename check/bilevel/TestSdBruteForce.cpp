@@ -7,9 +7,9 @@
 ///         compute the true bilevel optimum by brute force, and assert the
 ///         real B&C solver reproduces that exact optimum both with
 ///           (a) the DEFAULT config (root-aggregated SD block,
-///               complementarity kept) -- this arm used to set HBS_SD_CUT=1,
-///               a knob deleted in 2026-09 with the lazy SD path it fed, and
-///           (b) HBS_SD_EXACT=1 (persistent exact SD row, leader binarized,
+///               complementarity kept) -- this arm used to switch on the
+///               lazy SD separator, deleted in 2026-09, and
+///           (b) bilevel_sd_exact_row=on (persistent exact SD row, leader binarized,
 ///               complementarity dropped).
 ///
 ///         Registered TWICE by CMake: leader declared binary
@@ -112,16 +112,16 @@ namespace
   // -- see the SCOPE note in the file header.
   void
   check_bnb_config(const std::string& bnb_bin, const std::string& stem,
-                    const std::string& env_prefix, const std::string& label,
+                    const std::string& extra_args, const std::string& label,
                     double brute_opt, bool require_optimal,
                     bool require_sd_exact_fired = false)
   {
     const int before = failures;
     const std::string out = run_capture(
-        env_prefix + " " + bnb_bin + " -i " + stem + " -r lp-lp -t 30 2>&1");
+        bnb_bin + " -i " + stem + " -r lp-lp -t 30 " + extra_args + " 2>&1");
     // The certificate is STRUCTURAL only (leader_binarization_certified()
     // never reads declared variable types in data_), so on this instance
-    // HBS_SD_EXACT must fire whether the leader vars are declared binary
+    // bilevel_sd_exact_row must fire whether the leader vars are declared binary
     // (synth_sdbrute) or continuous (synth_sdbrute_cont) -- the latter is
     // the regression this line exists for.
     if (require_sd_exact_fired)
@@ -215,25 +215,27 @@ main(int argc, char** argv)
 
   // (a) default config: root-aggregated SD block -- bound-consistent, not
   // necessarily proven optimal on every run.  The env string is empty because
-  // the knob this arm used to set (HBS_SD_CUT) was deleted in 2026-09.
+  // the switch this arm used to set was deleted with the lazy SD separator
+  // in 2026-09.
   //
-  // NOT distinct coverage from (b): HBS_SD_EXACT defaults to 1 and (b)
+  // NOT distinct coverage from (b): bilevel_sd_exact_row defaults to on and (b)
   // asserts it fires on these same stems, so (a) takes the identical
   // SD-exact path, binarizing the leader and dropping complementarity.  It
-  // was equally redundant before the deletion (HBS_SD_CUT=1 did not suppress
-  // SD-exact either).  Arm (c) is the genuine complementarity-KEPT case.
+  // was equally redundant before the deletion (switching the separator on
+  // did not suppress SD-exact either).  Arm (c) is the genuine
+  // complementarity-KEPT case.
   check_bnb_config(bnb_bin, stem, "",
                     "default", brute_opt, /*require_optimal=*/false);
 
-  // (b) HBS_SD_EXACT: the persistent exact SD row, leader binarized,
+  // (b) bilevel_sd_exact_row: the persistent exact SD row, leader binarized,
   // complementarity dropped entirely. Must still reproduce the brute-forced
   // optimum -- the point of the test. It reaches Optimal here, but so does
   // baseline on an instance this small, so that is not evidence of the
   // feature working; see the file header's SCOPE note.
-  check_bnb_config(bnb_bin, stem, "HBS_SD_EXACT=1", "sd_exact", brute_opt,
+  check_bnb_config(bnb_bin, stem, "-o bilevel_sd_exact_row=on", "sd_exact", brute_opt,
                     /*require_optimal=*/true, /*require_sd_exact_fired=*/true);
 
-  // (c) HBS_SD_EXACT=0 reference: the un-binarized complementarity path
+  // (c) bilevel_sd_exact_row=off reference: the un-binarized complementarity path
   // must reach the same optimum. This breaks a circularity in (b) on the
   // continuous-leader stems: the brute force enumerates only BINARY
   // leader assignments -- exactly the implied binariness the certificate
@@ -241,7 +243,7 @@ main(int argc, char** argv)
   // could agree with each other while both miss a fractional true
   // optimum. The reference solve makes no binariness assumption and
   // cannot be fooled the same way.
-  check_bnb_config(bnb_bin, stem, "HBS_SD_EXACT=0", "reference", brute_opt,
+  check_bnb_config(bnb_bin, stem, "-o bilevel_sd_exact_row=off", "reference", brute_opt,
                     /*require_optimal=*/false);
 
   if (failures)

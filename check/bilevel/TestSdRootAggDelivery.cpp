@@ -35,7 +35,7 @@
 ///
 ///         WHAT IS ASSERTED, AND WHY IT IS SELF-CALIBRATING.
 ///         The instance is solved twice: once with
-///         HBS_SD_AGGREGATE_ROWS=0 (the append suppressed; gives the row
+///         bilevel_sd_root_block=off (the append suppressed; gives the row
 ///         count of the bare presolved model) and once at the default (the
 ///         append attempted).  The knob gates only the append, which runs
 ///         after presolve, so the presolved model is identical across the
@@ -178,7 +178,7 @@ main(int argc, char** argv)
     " -i " + instance + " -r lp-lp -t 30 -j 1 -V 2>&1";
 
   const std::string out_off =
-    run_capture("HBS_SD_AGGREGATE_ROWS=0 " + binary + common);
+    run_capture(binary + " -o bilevel_sd_root_block=off" + common);
   const std::string out_on = run_capture(binary + common);
 
   long rows_off = 0, rows_on = 0;
@@ -191,7 +191,7 @@ main(int argc, char** argv)
   const long claimed_on = parse_rows_claimed(out_on);
 
   check(claimed_off == 0,
-        "HBS_SD_AGGREGATE_ROWS=0 claims no appended row (got " +
+        "bilevel_sd_root_block=off claims no appended row (got " +
           std::to_string(claimed_off) + ")");
 
   // The point of the whole test: this instance MUST reach the delivery

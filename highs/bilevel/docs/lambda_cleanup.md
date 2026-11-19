@@ -7,7 +7,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 ## Default-ON flip: the full-corpus measurement (from HighsLambdaCleanup.cpp, lambdaCleanupEnabled)
 
-HBS_LAMBDA_CLEANUP was flipped to default ON after measuring it on the full
+bilevel_dual_cleanup was flipped to default ON after measuring it on the full
 curated set (434 instances, -t 300, -j 1) against the same binary with the
 flag off:
 
@@ -45,15 +45,15 @@ the price of mod010-0.500000 (257s of a 300s budget, i.e. the marginal one)
 
 ## Rank-mode measurements and the guarded dead end (from HighsComplementarityBranching.cpp, complBranchCleanupRerank; formerly HighsSearch.cpp)
 
-Two ranking modes over the raw survivors, measured with the former knob
-HBS_LAMBDA_CLEANUP_RANK; product is the only rule since 2026-11-19. Two
+Two ranking modes over the raw survivors, measured when the rank mode was
+still switchable; product is the only rule since 2026-11-19. Two
 independent choices sit behind them: which pairs may WIN (all, or only those
 whose cleaned dual stays positive), and which dual enters the SCORE (raw, or
 cleaned).
 
 * product (DEFAULT): no filter, score with the CLEANED dual, which replaces
   the arbitrary vertex value in the score.
-* veto (HBS_LAMBDA_CLEANUP_RANK=veto): filter on the cleaned dual, score
+* veto (the removed alternative): filter on the cleaned dual, score
   with the RAW one. Branch on the most-violated pair, but only among the
   ones stationarity actually forces (load-bearing) -- the property the
   incremental root basis lineage selects for implicitly.
@@ -239,7 +239,7 @@ claim that no completion exists.
 
 `neos-4722843-widden_50_50` and `cmflsp50-24-8-8_0_100` were both A/B'd
 deterministically on one binary (`HBS_DETERMINISTIC=1`,
-`HBS_USERSOL_DUAL_REPAIR=0/1`, a knob removed 2026-11-19), because the wall-clock heuristic budgets make
+`bilevel_user_solution_dual_repair` off and on), because the wall-clock heuristic budgets make
 raw log-to-log comparison unreliable (see docs/determinism.md):
 
 * widden is IDENTICAL both ways.  The repair runs and correctly refuses --
@@ -288,9 +288,9 @@ Seeds 0-4, `-t 120` (ic97 `-t 600`), medians (nodes, B&B s):
 
 Neutral within seed noise on enigma-0.5, 2AP05-1, general30-30-10-20-20-2,
 xuLarge1000-1, OR5x250-0.25_2.dat-50 and ex9_0_100.  Rejected on the way:
-lane perturbation variants of the PR #49 engine (`HBS_PIN_CLEANUP_PERTURB=2` on all sizes,
-`HBS_PIN_PERTURB_ZEROCOST=0`, dual method), the min-mass secondary
-(`HBS_PIN_CLEANUP_SECONDARY=1/3`), a native-like (1+r_j)-weighted face
+lane perturbation variants of the PR #49 engine (perturbation on at all
+sizes, no perturbation of zero-cost columns, dual method), the min-mass
+secondary objective (two of its variants), a native-like (1+r_j)-weighted face
 objective and handing every engine optimum to the native solver: air04
 801-1270 median nodes, none near native.
 

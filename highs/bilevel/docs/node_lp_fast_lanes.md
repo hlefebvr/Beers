@@ -87,7 +87,7 @@ instead of terminating in 0, ~13x fewer nodes explored in the same wall time.
 The adaptive guard latches freezing off once the windowed mean crosses the
 threshold, so the pathological instances fall back to the safe
 regenerate-every-call baseline while the common case keeps the per-call
-saving.  (HBS_FREEZE_NOGUARD, which reproduced the pathological behaviour
+saving.  (The guard-off switch, which reproduced the pathological behaviour
 for A/B, was DELETED 2026-09-11 -- the guard is now unconditional.)
 
 ## Frozen-randvec backstop guard (from highs/simplex/HEkk.cpp, HEkk::returnFromSolve)
@@ -106,7 +106,7 @@ whose solves do reach returnFromSolve, and samples its root re-solves. Those
 average more than 24 iterations, so on 4 of 5 captured traces (cap6000-0.9,
 mine-166-5_0_100, mitre-0.1, xuLarge1000-5) it latched freezing off at the
 16th resident solve, before the tree started; the tree then regenerated the
-vectors on every solve. The opt-in `HBS_FREEZE_GUARD_TREE` sampled warm
+vectors on every solve. An opt-in tree-only guard sampled warm
 tree node solves only (not solves from a reinstalled basis) and switched the
 backstop off for that one solver. It kept freezing alive on cap6000 and
 ic97, but end-to-end it measured within noise (set50 time 1.001, tl43
@@ -126,9 +126,9 @@ sample of whether the frozen tie-break sequence is healthy (warm re-solves
 terminate in ~0 iters) or pathological (blown up to tens/hundreds). The
 guard feeds a windowed mean; once it crosses the threshold, the solver stops
 freezing for the rest of the solve (regenerate every call == safe baseline).
-Turning `simplex_freeze_random_vectors` off and HBS_FREEZE_NOGUARD
-(freezing on, guard off) both make the guard a no-op via the solver-side
-gate (the HBS_NO_FROZEN_RANDVEC force-off was removed on 2026-10-20). Sampling stops once freezing is already off on the solver (e.g.
+Turning `simplex_freeze_random_vectors` off and the former guard-off switch
+(freezing on, guard off) both made the guard a no-op via the solver-side
+gate (an environment force-off of freezing was removed on 2026-10-20). Sampling stops once freezing is already off on the solver (e.g.
 latched by the HEkk-level backstop from a lower-level LP solve): those
 samples measure regenerated, not frozen, vectors and would only pollute the
 window.
@@ -137,7 +137,7 @@ window.
 
 ## Renames + lean-lane removal (2026-08-16)
 
-The lean lane (`HBS_LEAN_RESOLVE`, `optimizeLpNodeLean`/`optimizeLpNodeLeanScaled`)
+The lean lane (`optimizeLpNodeLean`/`optimizeLpNodeLeanScaled`, behind its own environment switch)
 was REMOVED after `leanresolve-300` measured its increment over the warm-fast
 lane as a wash (328 solved both, geomean 0.78 vs 0.78) -- it only skipped
 provably no-op wrapper work.
@@ -146,8 +146,8 @@ Renames (clean break, no aliases):
 * `optimizeLpNodeWarmFast` -> `optimizeLpNodeResolve`
 * `nodeLpWarmFastApplicable` -> `nodeLpResolveApplicable`
 * `HighsNodeProfile::warmfast_*` -> `node_resolve_*`
-* env knob `HBS_NO_RESIDENT_LP` (set = lane off) -> `HBS_NODE_LP_FAST`
-  (default ON, `=0`/`off` disables, parsed by hbs_env_on)
+* the lane's off switch (an environment knob, set = lane off) was renamed
+  and inverted to a default-on switch (both removed with the lane since)
 
 Measured value of the lanes (434 curated, -t 300, binary 701f72c43):
 dispatch ladder ~2.5% geomean (`residentlp-off-300`); all env-gateable LP

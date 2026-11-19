@@ -102,13 +102,13 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
 
 **Important**
 
-4. **The environment-variable configuration surface is the main barrier to contribution.**
-   Around 207 distinct `HBS_*` / `HIGHS_*` names are read from the environment. Documented
-   (`highs/bilevel/docs/solver_options.md`) but not discoverable (no `--help` coverage,
-   no listing command, invisible through the options interface), not validated (a typo is
-   silently ignored), and not settable by a library user. Promoting the load-bearing defaults to
-   real `HighsOptions` records and labelling the rest as diagnostics would change the
-   contribution story more than anything else here.
+4. **The environment-variable configuration surface was the main barrier to contribution.**
+   Around 207 distinct `HBS_*` / `HIGHS_*` names used to be read from the environment, not
+   discoverable, not validated and not settable by a library user. Since 2026-11-19 every
+   feature switch is a `HighsOptions` record named `bilevel_<feature>` (`-o`, options files,
+   the C++ API), and a retired variable stops the run with an error. About eighty variables
+   remain, all diagnostics, test hooks or determinism controls, documented in
+   `highs/bilevel/docs/solver_options.md`; a misspelled one is still silently ignored.
 5. **Some docs reference a layout that no longer exists.** The bulk case is fixed: 189
    mentions across 20 docs named a bilevel module as `*.hpp` when the header-only tree became
    `.h`/`.cpp` pairs, and those are now corrected. The same staleness remains in **source

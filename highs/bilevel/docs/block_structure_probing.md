@@ -39,11 +39,12 @@ rows). Rejected:
   (xuLarge ~99 %) are root-solved (0–133 nodes) — no tree to exploit. The
   regime that needs the speedup is exactly the coupled one.
 
-## Probe dual-side skip — sound, modest xuLarge win (opt-in)
+## Probe dual-side skip — sound, modest xuLarge win (removed)
 
 LP-backed complementarity probing (`HighsMipSolverData::probePass` / `evalSide`)
-re-solves the full monolith for each forced side. Measured (`HBS_PROBE_SIDE_
-STATS`, splits forced solves by block): on pure two-block instances the
+re-solves the full monolith for each forced side. Measured with a since
+removed probe statistic that split forced solves by block: on pure two-block
+instances the
 **dual-side (`λ=0`) forces are the expensive half** (up to ~135 iters/solve on
 xuLarge, 54–83 % of probe wall) and yield **zero fixings** — the P-only
 objective can't move under `λ=0`, so only D-infeasibility could refute, and it
@@ -51,8 +52,8 @@ objective can't move under `λ=0`, so only D-infeasibility could refute, and it
 only on objective-degrading (primal-side) probes, so it structurally can't
 rescue the dual side.
 
-`HBS_PROBE_SKIP_DUAL_LP` skips the dual-side LP **only when the objective is
-provably frozen**:
+The skip, an opt-in switch since removed, skipped the dual-side LP **only when
+the objective is provably frozen**:
 
 - gate (a): no coupling row on `λ` (scan **all** rows — model and cut — via
   `HighsLpRelaxation::hasCouplingCut`), and
@@ -95,7 +96,7 @@ Gate (a) scans **all** rows. The `-R` static SD block adds McCormick rows whose
 support is `{z, λ, x}`, and `hasCouplingCut` is a whole-LP, all-or-nothing
 test — one such row makes every dual force "coupled". Since `-R` became the
 default, gate (a) therefore fails on **100 %** of dual forces, on every model.
-Measured on `xuLarge800-4` (`HBS_PROBE_SIDE_STATS=1`):
+Measured on `xuLarge800-4` with the block-split probe statistic:
 
 | arm | gate outcome |
 |---|---|
@@ -141,10 +142,10 @@ Also refuted: a per-solve iteration cap (refute and non-refute iteration
 distributions coincide), a zero-objective/phase-1 solve (these are warm dual
 simplex re-solves — primal feasibility *is* optimality, there is no separate
 phase to drop), and a prefix/primal-yield gate (implemented, measured a no-op,
-because the per-side stall abort (formerly `HBS_PROBE_ADAPT`, now unconditional) already suppresses the dual
-tail).
+because the per-side stall abort (once switchable, now unconditional) already
+suppresses the dual tail).
 
-Mode `2` (unconditional) remains as a **ceiling instrument only**. It is
+Mode `2` (unconditional) was a **ceiling instrument only**. It is
 genuinely unsound, not merely theoretically: `neos-1109824_0_100` goes
 0.74 s → 162.56 s under it.
 
@@ -164,15 +165,12 @@ globally worse (309 vs 314 solved over the curated set) and **is not a
 direction this project is pursuing** (decision, 2026-08-22), so the pairing is
 not being developed and was never swept beyond those three instances.
 
-Mode `1` is consequently inert in every configuration we actually run. It is
-kept rather than deleted so that the negative result stays legible and `-X`
-users keep the optimization; do not mistake its presence for an active code
-path.
+Mode `1` was consequently inert in every configuration we actually ran. The
+skip, its switch and the block-split statistic have since been deleted, and
+`-X` with them; this section keeps the negative result legible.
 
 ## Env flags (all off by default, diagnostics-only unless noted)
 
 | flag | effect |
 |---|---|
 | `HBS_COUPLING_STATS` | per node-LP count of coupling cut rows (present + binding), histogram at exit |
-| `HBS_PROBE_SIDE_STATS` | probe forced-solve cost split by block (dual/primal), refute vs non-refute, gate outcomes |
-| `HBS_PROBE_SKIP_DUAL_LP` | `1` = frozen-gated dual-LP skip (sound); `2` = unconditional (unsound, ceiling only) |

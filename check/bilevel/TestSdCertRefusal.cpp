@@ -3,7 +3,7 @@
 /// @brief  Negative acceptance tests for leader_binarization_certified():
 ///         near-miss variants of synth_sdbrute_cont, each violating exactly
 ///         one leg of the "leader polytope is box + integral cardinality"
-///         claim, must make the certificate REFUSE (HBS_SD_EXACT must not
+///         claim, must make the certificate REFUSE (bilevel_sd_exact_row must not
 ///         fire) and the solver must reproduce the true LP-LP optimum.
 ///
 ///           synth_sdcert_ulrow    second UL row Y1+Y2+Y3 <= 0.5

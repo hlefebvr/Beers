@@ -10,6 +10,7 @@
 
 #include <bilevel/core/solver.h>
 
+#include <bilevel/core/feature_controls.h>
 #include <bilevel/data/log_layout.hpp>
 #include "lp_iface/HighsLpBackend.h"
 #include "mip/HighsLpRelaxation.h"
@@ -23,6 +24,14 @@ void
 HiGHSBilevelSolver::solve(const Options& options)
       {
         time_start_ = std::chrono::steady_clock::now();
+        // The app checks this before parsing its arguments; a library caller
+        // reaches it here.
+        const std::string retired = retired_environment_error();
+        if (!retired.empty())
+          throw std::invalid_argument(retired);
+        const std::string usage = usage_error(options);
+        if (!usage.empty())
+          throw std::invalid_argument(usage);
         if (det_effort() && (!(det_ticks_per_sec() > 0) ||
                              !std::isfinite(det_ticks_per_sec())))
           throw std::invalid_argument("HBS_TICKS_PER_SEC must be finite and positive");
@@ -166,14 +175,20 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
           throw std::invalid_argument("invalid thread count");
         for (const auto& kv : options.highs_options())
           if (option_probe.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
-            throw std::runtime_error("--highs-option: HiGHS rejected '" +
+            throw std::runtime_error("option: HiGHS rejected '" +
                                      kv.first + "=" + kv.second + "'");
         if (det_effort())
           {
             option_probe.setOptionValue("threads", HighsInt{1});
             option_probe.setOptionValue("parallel", "off");
           }
-        if (options.check_follower_unboundedness())
+        // The feature controls of this run, from the same list: the
+        // presolve and the model build below read them before configure()
+        // applies the list to the KKT model.
+        const FeatureControlFields features = option_probe.getOptions();
+        problem_.set_feature_controls(features);
+        ll_options.features = features;
+        if (features.bilevel_follower_unboundedness_check)
           {
             HighsInt effective_threads = 0;
             option_probe.getOptionValue("threads", effective_threads);
@@ -226,13 +241,19 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // that is the primary user-facing output and is independent of -V.
         // Verbosity (-V) instead controls the AUXILIARY logging -- the PADM /
         // separation / probing LP solves -- which stay silent by default.
+        // The -b branching rule goes in FRONT of the option list, so an
+        // explicit setting of the same option overrides it like any other
+        // driver-set value.
         auto highs_options = options.highs_options();
+        highs_options.insert(highs_options.begin(),
+                             {"mip_complementarity_branching_rule",
+                              std::to_string(options.branching_rule())});
         if (options.memory_limit_gb() > 0.0)
           highs_options.emplace_back(
             "mip_max_tree_memory",
             std::to_string(options.memory_limit_gb() * 1024.0));
         problem_.configure(options.threads(), /*main model output=*/true,
-                           options.presolve(), options.parallel_tree(),
+                           options.presolve(),
                            options.random_seed(), highs_options);
 
         // KKT build + UL/LL presolve + complementarity registration +
@@ -273,13 +294,20 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // phases finish (HighsMipSolver, HighsSdRootAggregate), and the Root
         // block's title closes it.
         problem_.print_kkt_model_rows(kkt_build_secs_);
+        // A feature control that this instance's state overrides, which the
+        // banner (printed before the load) could not know: reported where
+        // the override happened, not inferred from the SD-exact outcome.
+        if (problem_.derived_dual_bounds_forced())
+          std::cout << lg::log_row("Features",
+                                   "bilevel_derived_dual_bounds forced on "
+                                   "(exact SD row certificate)");
 
         // The SD root-aggregation template: model content, but installed
         // here rather than in build_model because prepare_sd_corners
         // snapshots the dual column bounds, which must be final by then
         // (see the note at build_model's tail).
         //
-        // Skipped when HBS_SD_EXACT fired: the exact persistent row already
+        // Skipped when bilevel_sd_exact_row fired: the exact persistent row already
         // supersedes the root aggregation, and combining them produced a
         // wrong Infeasible verdict.  (rationale + measurements:
         // docs/sd_lazy_modes.md)
@@ -327,7 +355,7 @@ HiGHSBilevelSolver::add_root_cuts(const Options& options,
         // non-matching family (interdiction/general/T).  Where it DOES
         // match it is the only technique that moves the tree-* root bound
         // off 0 (0 -> 17.9-19.8; CGLP closure, level-1 RLT, SD/McCormick
-        // and Slater all measured exactly 0).  HBS_STRATEGY_CUTS=0 exists
+        // and Slater all measured exactly 0).  bilevel_strategy_value_cuts=off exists
         // only for literature-only comparison arms.
         problem_.add_strategy_value_root_cuts(options.time_limit(),
           configured_threads(), std::max(Real(0), options.time_limit() -
@@ -348,18 +376,28 @@ HiGHSBilevelSolver::setup_heuristics(const Options& options,
         // warm-started from the root LP point; the manager injects the best
         // candidate as a first incumbent for the B&B.
         {
+          // bilevel_padm_root and bilevel_padm_node are independent: node
+          // PADM builds its own instance when no root run did.
+          const FeatureControlFields& features = problem_.feature_controls();
+          if (options.padm_mode() < 1 || options.padm_mode() > 3)
+            throw std::invalid_argument(
+                "padm_mode must be 1, 2 or 3; switch root PADM off with "
+                "the option bilevel_padm_root=off");
+          if (options.padm_node_freq() < 1)
+            throw std::invalid_argument(
+                "padm_node_freq must be at least 1; switch node PADM off "
+                "with the option bilevel_padm_node=off");
           typename Problem::PadmRootOptions padm_opts;
-          padm_opts.mode            = options.padm_mode();
+          padm_opts.root = features.bilevel_padm_root;
+          padm_opts.mode = options.padm_mode();
           padm_opts.initial_penalty = options.padm_penalty();
           padm_opts.time_limit      = options.padm_time_limit();
           padm_opts.max_iteration   = options.padm_max_iteration();
           padm_opts.bnb_time_limit  = options.time_limit();
           padm_opts.nominal_time_limit = options.time_limit();
           padm_opts.threads         = configured_threads();
-          padm_opts.seed_primal     = options.padm_seed_primal();
-          padm_opts.node_freq       = options.padm_node_freq();
-          problem_.set_builtin_root_heuristics(
-            options.builtin_root_heuristics());
+          padm_opts.node_freq =
+              features.bilevel_padm_node ? options.padm_node_freq() : 0;
           problem_.setup_root_heuristics(padm_opts);
         }
         // Registered user heuristics, one row in the open reformulation
@@ -397,6 +435,80 @@ HiGHSBilevelSolver::algorithm_info()
           + " using " + ::highs::bilevel::util::hgs_version() + ".";
       }
 
+// The run's options as configure() will apply them: the thread count and
+// the option list on a fresh Highs.  A setting HiGHS rejects is skipped
+// here; usage_error() reports it before the run starts.
+static HighsOptions
+resolved_options(const Options& options)
+      {
+        Highs probe;
+        probe.setOptionValue("output_flag", false);
+        probe.setOptionValue("threads", HighsInt(options.threads()));
+        for (const auto& kv : options.highs_options())
+          probe.setOptionValue(kv.first, kv.second);
+        return probe.getOptions();
+      }
+
+// The thread count the run has after deterministic mode (0 = automatic).
+static int
+run_threads(const HighsOptions& resolved)
+      {
+        return det_effort() ? 1 : int(resolved.threads);
+      }
+
+// Whether the last setting of `name` in the option list came from the
+// preset (Options is the context).
+static bool
+set_by_preset(const std::string& name, const void* ctx)
+      {
+        const Options& options = *static_cast<const Options*>(ctx);
+        const auto& list = options.highs_options();
+        bool from_preset = false;
+        for (std::size_t i = 0; i < list.size(); ++i)
+          if (list[i].first == name)
+            from_preset = options.highs_option_from_preset(i);
+        return from_preset;
+      }
+
+// Whether the command line, not the preset, set `name` (to any value; the
+// caller checks the value).  The sequential PADM lanes test hook runs the
+// lanes at one thread, so it accepts an explicit bilevel_padm_lanes=on.
+static bool
+set_explicitly(const std::string& name, const void* ctx)
+      {
+        const Options& options = *static_cast<const Options*>(ctx);
+        if (name == "bilevel_padm_lanes" &&
+            ::highs::bilevel::util::hbs_env_on("HBS_TEST_PADM_LANES_SEQUENTIAL",
+                                               false))
+          return false;
+        bool set = false;
+        for (const auto& kv : options.highs_options())
+          set = set || kv.first == name;
+        return set && !set_by_preset(name, ctx);
+      }
+
+std::string
+HiGHSBilevelSolver::usage_error(const Options& options)
+      {
+        // An unknown option name or a value HiGHS refuses (a bad bool, a
+        // mask out of range) is reported here, before the banner and the
+        // instance load, in the order of the option list.
+        std::string msg;
+        {
+          Highs probe;
+          probe.setOptionValue("output_flag", false);
+          for (const auto& kv : options.highs_options())
+            if (probe.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
+              msg += "Error: option: HiGHS rejected '" + kv.first + "=" +
+                     kv.second + "' (unknown option name or invalid value).\n";
+        }
+        if (!msg.empty()) return msg;
+        const HighsOptions resolved = resolved_options(options);
+        return feature_control_usage_error(resolved,
+                                           run_threads(resolved),
+                                           set_explicitly, &options);
+      }
+
 void
 HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode relaxation)
       {
@@ -420,6 +532,7 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
             : options.padm_mode() == 2 ? "stationary"
                                        : "objective-cut improvement";
 
+        const HighsOptions resolved = resolved_options(options);
         lg::log_footer_time_limit(double(options.time_limit()));
         std::cout << lg::log_title("Configuration");
         if (!options.preset().empty())
@@ -429,7 +542,7 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
                                      ? "lp-lp" : "mip-lp");
         std::cout << lg::log_row(
           "Time limit", std::to_string((long long)options.time_limit()) + " s");
-        if (options.check_follower_unboundedness())
+        if (resolved.bilevel_follower_unboundedness_check)
           {
             std::ostringstream cap;
             cap << options.follower_unboundedness_time_limit()
@@ -443,19 +556,19 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
           std::cout << lg::log_row("Determinism",
             "backend work budgets, serial scheduling (requested " +
             std::to_string((long long)options.threads()) + " threads)");
-        // Tree parallelism is its own switch (see Options::parallel_tree_);
+        // Tree parallelism is its own switch (bilevel_parallel_tree);
         // say so whenever there is more than one thread, so a -j run
         // without it cannot be misread as a parallel tree search.
         if (effective_threads > 1)
           std::cout << lg::log_row("Tree search",
-                                   options.parallel_tree() ? "parallel"
+                                   resolved.bilevel_parallel_tree ? "parallel"
                                                            : "serial");
         // The root LP methods that race at this thread count (one entry:
         // no race); the Relaxation row in the Root block names the winner.
         {
           std::string methods;
           for (const std::string& m :
-               HighsLpRelaxation::rootLpMethods(effective_threads))
+               HighsLpRelaxation::rootLpMethods(resolved, effective_threads))
             methods += (methods.empty() ? "" : ", ") + m;
           std::cout << lg::log_row("Root LP", methods);
         }
@@ -463,7 +576,8 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
           std::cout << lg::log_row(
             "Random seed", std::to_string((long long)options.random_seed()));
         for (const auto& kv : options.highs_options())
-          std::cout << lg::log_row("HiGHS option", kv.first + "=" + kv.second);
+          if (!find_feature_control(kv.first))
+            std::cout << lg::log_row("HiGHS option", kv.first + "=" + kv.second);
         {
           char mbuf[96];
           if (options.memory_limit_gb() > 0.0)
@@ -475,34 +589,36 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
         }
         std::cout << lg::log_row("Branching", branching);
         // Restarts are NOT a CLI option: pure-pair models restart only on a
-        // large tree improvement of the incumbent (HBS_PAIR_RESTART, logged
+        // large tree improvement of the incumbent (bilevel_pair_restarts, logged
         // as "[pair-restart] incumbent trigger"), and they run stock only
         // when the SD-exact certificate binarizes the leader -- which
         // announces itself with its own line.  (docs/restart_policy.md)
-        std::cout << lg::log_row(
-          "Compl. cuts",
-          options.complementarity_cuts()
-              ? (std::string(options.complementarity_root_cuts() ? "root" : "")
-                 + (options.complementarity_root_cuts() &&
-                            options.complementarity_node_cuts()
-                        ? " + " : "")
-                 + (options.complementarity_node_cuts() ? "node" : "")
-                 + (!options.complementarity_root_cuts() &&
-                            !options.complementarity_node_cuts()
-                        ? "off (separation disabled)" : ", freq 1"))
-              : "off");
+        {
+          const bool root = compl_root_cuts_lane(resolved);
+          const bool node = compl_node_cuts_lane(resolved);
+          std::cout << lg::log_row(
+            "Compl. cuts",
+            compl_cuts_enabled(resolved)
+                ? (std::string(root ? "root" : "") + (root && node ? " + " : "")
+                   + (node ? "node" : "") + ", freq 1")
+                : "off");
+        }
         // Root aggregation is the ONLY surviving SD cut mechanism.
-        // HBS_SD_EXACT outranks it where its certificate holds, but that is
+        // bilevel_sd_exact_row outranks it where its certificate holds, but that is
         // per-instance STATE decided after this banner -- the firing path
         // prints its own line.  (docs/sd_lazy_modes.md)
         std::cout << lg::log_row("Strong duality",
                                  "root aggregation (permanent model rows)");
         // Printed only when switched off, so a default banner is unchanged.
-        if (!options.builtin_root_heuristics())
+        if (!resolved.bilevel_root_heuristics)
           std::cout << lg::log_row("Root heuristics",
                                    "built-in off (user + HiGHS only)");
-        if (options.padm_mode() == 0)
+        if (!resolved.bilevel_padm_root && !resolved.bilevel_padm_node)
           std::cout << lg::log_row("PADM", "off");
+        else if (!resolved.bilevel_padm_root)
+          std::cout << lg::log_row(
+            "PADM", "root off, nodes every " +
+                        std::to_string(options.padm_node_freq()));
         else
           {
             std::string p(padm);
@@ -511,17 +627,28 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
                      ? std::string("scale-aware penalty")
                      : ("penalty " + std::to_string(options.padm_penalty()));
             p += ", " + std::to_string((long long)options.padm_max_iteration())
-                 + " iters, ";
-            p += options.padm_seed_primal() ? "primal seed" : "dual seed";
+                 + " iters, primal seed";
             std::cout << lg::log_row("PADM", p);
             std::cout << lg::log_row_cont(
-              options.padm_node_freq() == 0
+              !resolved.bilevel_padm_node
                   ? std::string("root only")
                   : ("nodes every " + std::to_string(options.padm_node_freq())));
           }
 
-        // Overrides: HBS_*/HIGHS_*/PADM_* knobs set for this run (HBS_VERBOSE
-        // excluded -- it is the -V flag, not a tuning knob).
+        // Features: every feature control whose value differs from its
+        // default and whether the preset or the command line set it, then
+        // the controls that have no effect in this run and why.
+        {
+          const std::vector<std::string> rows = feature_control_banner_rows(
+              resolved, run_threads(resolved), set_by_preset, &options);
+          for (std::size_t i = 0; i < rows.size(); ++i)
+            std::cout << (i == 0 ? lg::log_row("Features", rows[i])
+                                 : lg::log_row_cont(rows[i]));
+        }
+
+        // Env knobs: the HBS_*/HIGHS_*/PADM_* variables set for this run --
+        // diagnostics, test hooks and the run mode -- with their values
+        // (HBS_VERBOSE excluded -- it is the -V flag).
         std::vector<std::string> knobs;
 #if defined(_WIN32)
         for (char** e = _environ; e && *e; ++e)
@@ -536,11 +663,11 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
             if (name == "HBS_VERBOSE") continue;
             if (name.rfind("HBS_", 0) == 0 || name.rfind("HIGHS_", 0) == 0 ||
                 name.rfind("PADM_", 0) == 0)
-              knobs.push_back(name);
+              knobs.push_back(kv);
           }
         std::sort(knobs.begin(), knobs.end());
         if (knobs.empty())
-          std::cout << lg::log_row("Env knobs", "none (all defaults)");
+          std::cout << lg::log_row("Env knobs", "none");
         else
           {
             std::string joined;
@@ -603,11 +730,7 @@ HiGHSBilevelSolver::run_native_bnb(const Options& options, Real prep_total)
           Problem& p;
           ~RestoreUserNodeEnv() { p.restore_user_node_env(); }
         } restore_user_node_env{problem_};
-        MIPSolverExitCode rc = problem_.run_mip(bnb_budget,
-                                                       options.branching_rule(),
-                                                       options.complementarity_root_cuts(),
-                                                       options.complementarity_node_cuts(),
-                                                       options.complementarity_cuts());
+        MIPSolverExitCode rc = problem_.run_mip(bnb_budget);
 
         switch (rc)
           {

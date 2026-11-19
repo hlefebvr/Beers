@@ -142,7 +142,7 @@ struct ComplPresolveTiming {
          initialRCT = 0.0, prescanT = 0.0;
   int64_t tightenCalls = 0, tightenRounds = 0, probes = 0;
   int64_t fbbtRounds = 0, fbbtSkipped = 0, fbbtDriedSkips = 0;
-  int64_t dualFixExemptFixes = 0;  // HBS_COMPL_DUALFIX fixings
+  int64_t dualFixExemptFixes = 0;  // bilevel_presolve_compl_dual_fixing fixings
   // Finite member upper bounds committed from the scratch pass (C3), and
   // the commits skipped because the pair's primal side is resolved.
   int64_t memberUbCommits = 0, memberUbSuppressed = 0;
@@ -254,11 +254,11 @@ ComplPresolveTiming complTiming;
 // of scratch interval-tightening (FBBT) rounds run over local copies of the
 // hard bounds before the pair rules of each tighten call.  0 restores the
 // pre-C2 one-level residual certificates exactly (and skips the scratch pass
-// entirely).  Read-once env override, like the other HIGHS_COMPL_* knobs.
+// entirely).  Read-once env override.
 HighsInt complFbbtRounds() {
   static HighsInt v = [] {
-    const char* p = std::getenv("HIGHS_COMPL_FBBT_ROUNDS");
-    return p ? (HighsInt)std::atoi(p) : (HighsInt)2;
+    return (HighsInt)highs::bilevel::util::hbs_env_integer(
+        "HIGHS_COMPL_FBBT_ROUNDS", 2);
   }();
   return v;
 }
@@ -5623,11 +5623,8 @@ void HPresolve::computeLocks(
 // The dualFixing exemption under complementarity (see there): a column that
 // is no pair member and appears in no pair row.
 bool HPresolve::complDualFixExempt(HighsInt col) const {
-  static const bool enabled = [] {
-    const char* e = std::getenv("HBS_COMPL_DUALFIX");
-    return !(e && std::atoi(e) == 0);
-  }();
-  if (!enabled || isComplMember(col)) return false;
+  if (!options->bilevel_presolve_compl_dual_fixing || isComplMember(col))
+    return false;
   for (HighsInt pos = colhead[col]; pos != -1; pos = Anext[pos])
     if (isComplRow(Arow[pos])) return false;
   return true;
@@ -5651,7 +5648,7 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
   // the bilevel optimum; this is the reduction SOS/complementarity locks
   // disable in CPLEX/SCIP.
   //
-  // One exception (HBS_COMPL_DUALFIX, default on): the plain lock-based
+  // One exception (bilevel_presolve_compl_dual_fixing, default on): the plain lock-based
   // fixing below is sound for a column that is no pair member and sits in no
   // pair row.  Moving such a column in its lock-free direction keeps every
   // row satisfied (that is what "no lock" means), changes no pair member and
@@ -7133,14 +7130,9 @@ void HPresolve::complFreshImpliedBounds(
   }
 }
 
-// HBS_COMPL_PRESCAN (default ON): up-front complementarity infeasibility
-// prescan.  HBS_COMPL_PRESCAN=0 restores the pre-prescan behaviour exactly
+// bilevel_presolve_compl_prescan (default ON): up-front complementarity
+// infeasibility prescan.  Off restores the pre-prescan behaviour exactly
 // (the pass is read-only, so off == on on every feasible model).
-static bool complPrescanOn() {
-  static const bool v =
-      ::highs::bilevel::util::hbs_env_on("HBS_COMPL_PRESCAN", true);
-  return v;
-}
 
 // HBS_DEBUG_PRESCAN: print the certificate whenever the prescan fires.
 static bool complPrescanLog() {
@@ -7221,6 +7213,8 @@ static bool complPrescanLog() {
 // selects which ones to keep.
 HPresolve::Result HPresolve::complFreeDualUbPass(
     HighsPostsolveStack& postsolve_stack) {
+  // Part of the complementarity tightening (bilevel_presolve_compl_tightening).
+  if (!options->bilevel_presolve_compl_tightening) return Result::kOk;
   if (complFreeDualOrig_.empty()) return Result::kOk;
   if (model->bilevel_.pairs.empty() && model->bilevel_.row_pairs.empty())
     return Result::kOk;
@@ -7276,7 +7270,7 @@ HPresolve::Result HPresolve::complFreeDualUbPass(
 }
 
 HPresolve::Result HPresolve::complInfeasiblePrescan() {
-  if (!complPrescanOn()) return Result::kOk;
+  if (!options->bilevel_presolve_compl_prescan) return Result::kOk;
   if (model->bilevel_.pairs.empty() && model->bilevel_.row_pairs.empty())
     return Result::kOk;
   const double eps = primal_feastol;
@@ -7359,6 +7353,8 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
               .count();
     }
   } _compl_time_guard;
+  if (!options->bilevel_presolve_compl_tightening)
+    return complementarityReleaseTail(postsolve_stack);
   const double eps = primal_feastol;
 
   // Complementarity bound tightening over the registered pairs, iterated to a
@@ -7756,7 +7752,12 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
 
   if (complTiming.enabled) complTiming.tighten += complTiming.now() - timeStart;
 
-  // HBS_COMPL_REDUNDANCY (default ON): vacuous-dual redundancy release.
+  return complementarityReleaseTail(postsolve_stack);
+}
+
+HPresolve::Result HPresolve::complementarityReleaseTail(
+    HighsPostsolveStack& postsolve_stack) {
+  // bilevel_presolve_compl_redundancy (default ON): vacuous-dual redundancy release.
   // Runs after the resolution fixpoint (its certificates only get stronger
   // as bounds commit) and before the release sweep, which then drops the
   // pairs whose lambdas it fixed.  Progress is folded into
@@ -7786,10 +7787,9 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   return Result::kOk;
 }
 
-// HBS_COMPL_REDUNDANCY (default ON since c5-redundancy-300): vacuous-dual
-// pair redundancy release.  Read-once env gate via the shared parser so
-// off-words (false/no/Off/...) behave like every other knob;
-// HBS_COMPL_REDUNDANCY=0 restores the pre-C5 behaviour for A/B.
+// bilevel_presolve_compl_redundancy (default ON since c5-redundancy-300):
+// vacuous-dual pair redundancy release; off restores the pre-C5 behaviour
+// for A/B.
 //
 // Evidence (434 curated, -t 300, -j 1, same binary with the gate toggled):
 // 329 vs 328 solved, geomean 0.77 vs 0.78 at both shifts, 0 objective
@@ -7801,13 +7801,8 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
 // iteration -- the fix is a dirty-set scan (re-examine only pairs whose
 // lambda column/rows changed), NOT a dry-pass latch, which would forfeit
 // releases that later bound commits make certifiable.
-static bool complRedundancyOn() {
-  static const bool v =
-      ::highs::bilevel::util::hbs_env_on("HBS_COMPL_REDUNDANCY", true);
-  return v;
-}
 
-// Vacuous-dual redundancy release (HBS_COMPL_REDUNDANCY, default ON).
+// Vacuous-dual redundancy release (bilevel_presolve_compl_redundancy, default ON).
 //
 // CERTIFICATE.  A pair (s, lambda) -- column- or row-based -- is released by
 // fixing lambda := 0 when every feasible point P of the CURRENT
@@ -7869,7 +7864,7 @@ static bool complRedundancyOn() {
 // optimal value by construction.
 HPresolve::Result HPresolve::complRedundancyRelease(
     HighsPostsolveStack& postsolve_stack, size_t& numFixed) {
-  if (!complRedundancyOn()) return Result::kOk;
+  if (!options->bilevel_presolve_compl_redundancy) return Result::kOk;
   ++complTiming.redundancyCalls;
   const double eps = primal_feastol;
   const double inf = kHighsInf;
@@ -9316,11 +9311,8 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
           break;
         }
     bool tryProbing = mipsolver != nullptr && modelHasIntegerCol;
-    // HBS_PRESOLVE_COMPL_PROBING=0 skips complementarityProbing (default on).
-    bool tryComplProbing = [] {
-      const char* e = std::getenv("HBS_PRESOLVE_COMPL_PROBING");
-      return !(e && std::atoi(e) == 0);
-    }();
+    // bilevel_presolve_compl_probing=off skips complementarityProbing.
+    bool tryComplProbing = options->bilevel_presolve_compl_probing;
     HighsInt numCliquesBeforeProbing = -1;
     bool domcolAfterProbingCalled = false;
     bool dependentEquationsCalled = mipsolver != nullptr;

@@ -8,8 +8,8 @@
 
 This diagnostic is the first measurement step in the
 [node LP performance plan](node_lp_performance_plan.md). It changes no pivot,
-pricing, cutoff or recovery policy. It is off unless `HBS_NODE_LP_TRACE` names
-an output file. Capture requires a serial tree (`threads=1`, `parallel` off,
+pricing, cutoff or recovery policy. It is off unless an environment variable (now
+removed) names an output file. Capture requires a serial tree (`threads=1`, `parallel` off,
 which `HBS_DETERMINISTIC=1`, the default, also gives a `-j 2` request); a
 parallel request prints a refusal and creates no trace. Capture is a feature
 of the tuned `highs` LP backend: with another backend
@@ -20,14 +20,6 @@ records its native `optimizeLp`/`optimizeLpNodeResolve` call with the
 request's per-solve options (time limit, objective bound, simplex strategy,
 solver) applied, which is what a replay reproduces. The destination's parent directory must
 exist, and an existing file is refused rather than overwritten.
-
-```sh
-HBS_NODE_LP_TRACE=/tmp/bmilplib.nodes.trace \
-  build/bin/highs-bilevel \
-  -i check/bilevel/instances/benchmark-mixed-integer/bmilplib_110_10 \
-  -t 60 -j 1 -r lp-lp
-build/bin/highs-node-lp-replay /tmp/bmilplib.nodes.trace
-```
 
 Capture scans and copies the model and writes full option snapshots. It is
 intentionally expensive and can change wall-clock-driven heuristic budgets or
@@ -125,8 +117,7 @@ The original column oracle confirms every predicted successful cutoff before
 pruning or publishing duals. Finite row misses can delay cutoff if arithmetic
 rounding differs. See [the acceptance contract](node_lp_ordered_pricing.md).
 
-The cutoff and computeDual PRICE shadow diagnostics
-(`HBS_EKK_CUTOFF_PRICE_SHADOW`, `HBS_EKK_DUAL_ROW_PRICE_SHADOW`) were removed on
+The cutoff and computeDual PRICE shadow diagnostics were removed on
 2026-10-20. Their header strings and timing slots stay in the format: captures
 write `unset` and zeros there, and replay reads and ignores them, so older
 captures still load.
@@ -153,8 +144,8 @@ hit the converted wall-clock limit at different points on a loaded machine,
 which makes those replays nondeterministic; `--no-time-limit` removes the
 per-record time limit for such A/B replays (those records then report their
 unlimited outcome as a status mismatch against the capture). Replay applies
-each recorded frozen-randvec latch at its record. (The removed
-`HBS_FREEZE_GUARD_TREE` made replay ignore the latch and print
+each recorded frozen-randvec latch at its record. (The removed tree-wide
+freeze guard made replay ignore the latch and print
 `randvec_latch_ignored=1`; that field is gone.)
 
 `captured_*` measurements time the actual solve call and phases, excluding
@@ -200,7 +191,7 @@ proof timer covers the validation overload used by internal and external
 checks; the external wrapper's preliminary BTRAN remains outside it. Row-max
 preparation may also include an existing `row_partition_s` scope. These are
 inclusive timers and must not be summed. The header slot of the removed
-`HBS_EKK_INFEAS_ROWMAX` gate is reported and ignored on replay.
+proof row-max gate is reported and ignored on replay.
 
 ## Limits of the first version
 
@@ -216,15 +207,15 @@ sentinel, `HighsInt` width, capture HiGHS version/git hash, and an exact option
 schema. It is a short-lived research format, not an archival interchange
 format. Version 2 added exact-cutoff timing; version 3 added exact-product and
 shadow metrics; version 4 adds ordered-row measurements and records
-`HBS_EKK_CUTOFF_ROW_PRICE`. Version 5 adds native reconstruction attribution;
+the ordered cutoff-row gate. Version 5 adds native reconstruction attribution;
 version 6 adds cutoff-return pricing reuse counters and records
-`HBS_EKK_CUTOFF_PRICE_REUSE`. Version 7 adds proof row-max preparation metrics and records
-`HBS_EKK_INFEAS_ROWMAX`. The reader accepts versions 1 through 7 too. Missing
+their gate. Version 7 adds proof row-max preparation metrics and records
+the proof row-max gate. The reader accepts versions 1 through 7 too. Missing
 captured metrics are zero because they were not measured. The gates named
-here (and the four original LP gates `HBS_EKK_DUAL_REUSE`,
-`HBS_EKK_OBJBOUND_FIRSTCHECK`, `HBS_DSE_CARRY` and `HBS_NO_FROZEN_RANDVEC`)
-were removed on 2026-10-20: their features are unconditional (`HBS_DSE_CARRY`
-is gone). Captures write `unset` in their header slots; replay reports each
+here (and the four original LP gates: fresh-dual reuse, the first-check
+objective bound, the DSE weight carry and the frozen random vector)
+were removed on 2026-10-20: their features are unconditional (the DSE weight
+carry is gone). Captures write `unset` in their header slots; replay reports each
 captured value as `retired_environment=<name> captured=<value> ignored=1` and
 never compares it, so the replay of an old capture that set one of them runs
 today's unconditional path. Raw statuses, objective validation and
@@ -266,9 +257,9 @@ captures write zero and replay discards whatever an older capture recorded. Thes
 timers overlap existing reconstruction scopes; do not sum them as exclusive
 costs. Older captures have zero for counters they never measured.
 
-The header has six V8 slots: `HBS_EKK_SOLVE_ERROR_CACHE`,
-`HBS_EKK_PRIMAL_REUSE`, `HBS_EKK_AR_REPARTITION`, `HBS_EKK_PRIMAL_DELTA`,
-`HBS_EKK_DUAL_PERTURBED_REUSE` and `HBS_FREEZE_GUARD_TREE`. All six gates are
+The header has six V8 slots, one per gate: the solve-error cache, primal
+reuse, canonical row repartition, the primal delta, perturbed-dual reuse and
+the tree-wide freeze guard. All six gates are
 gone (the first three are unconditional since 2026-10-20, the others were
 removed): captures write `unset`, and replay prints
 `retired_environment=<name> captured=<value> ignored=1` and never refuses
@@ -281,7 +272,7 @@ Version 9 appends `computeDual` PRICE counters to each record: PRICE calls,
 calls using the ordered row kernel, guard and density refusals, coefficients
 visited by the selected kernels and by an equivalent column scan, row-kernel
 time (a subset of `compute_dual_price`), followed by the reserved slots of the
-removed shadow. The header slots of `HBS_EKK_DUAL_ROW_PRICE` and its shadow
+removed shadow. The header slots of the dual row PRICE gate and its shadow
 are retired (reported, never compared). See
 [the PRICE contract](node_lp_dual_row_price.md).
 
@@ -292,7 +283,7 @@ inclusive time (`ar_update_s`, nested in `factor_update_s` for dual pivots),
 positioned updates and fallback pivots, counting-scan steps and entries, map
 builds, refusals and build time. Three retired diagnostic scalar slots stay
 reserved/zero to preserve V10's binary layout. The header slot of
-`HBS_EKK_AR_POSITION_UPDATE` is retired (reported, never compared) and a
+the positioned-update gate is retired (reported, never compared) and a
 reserved legacy string follows it.
 See [the update contract](node_lp_ar_position_update.md).
 

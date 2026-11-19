@@ -354,7 +354,8 @@ HighsInt foldConstantSdLinks(const HighsLp& base,
 // makes lin_sd vacuous for EVERY link).
 bool deriveSdBlockAndCorners(const HighsLp& base,
                              const HighsLp::HighsSdTemplate& tmpl,
-                             double max_drop_shift, SdAggDerivation& out) {
+                             double max_drop_shift, bool corners,
+                             SdAggDerivation& out) {
   const HighsInt nrow0 = base.num_row_;
   const HighsInt ncol0 = base.num_col_;
   const HighsInt nl = (HighsInt)tmpl.links.size();
@@ -501,12 +502,12 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
     }
   }
 
-  // ---- regime corners (HBS_SD_AGGREGATE_CORNERS, default on): one PURE
+  // ---- regime corners (bilevel_sd_root_corners, default on): one PURE
   // row per facet family,  base + sum_p OE_{f,p} >= 0.  Substituting any
   // valid upper estimate for z_p keeps the row valid; a family missing on
   // even one link leaves that z unbounded and the row vacuous, so it is
   // emitted only under full coverage.  Pure box arithmetic, no duals. ----
-  if (envFrac("HBS_SD_AGGREGATE_CORNERS", 1.0) != 0.0) {
+  if (corners) {
     for (int fam = 1; fam <= 4; ++fam) {
       if (nfac[fam] != nl) continue;
       std::map<HighsInt, double> acc;
@@ -627,7 +628,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   HighsMipSolver& mipsolver = mipdata.mipsolver;
   const HighsLogOptions& log_options = mipsolver.options_mip_->log_options;
   if (mipsolver.submip) return 0;
-  if (envFrac("HBS_SD_AGGREGATE_ROWS", 1.0) == 0.0) return 0;
+  if (!mipsolver.options_mip_->bilevel_sd_root_block) return 0;
   if (mipdata.sd_root_agg_rows_done) return 0;
   const HighsLp::HighsSdTemplate& tmpl0 =
       mipsolver.model_->bilevel_.sd_template;
@@ -777,6 +778,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // row out.
   const double drop_shift_cap = mipdata.feastol;
   if (!deriveSdBlockAndCorners(mipdata.presolvedModel, tmpl, drop_shift_cap,
+                               mipsolver.options_mip_->bilevel_sd_root_corners,
                                d)) {
     reportRoot("skipped: link " + std::to_string((long long)d.uncovered_link) +
                " has no overestimator in presolved space, so the SD row "
@@ -850,17 +852,17 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // tree inflation family-wide on degenerate LPs.  Only a VACUOUS gate seeds
   // the first root LP with it (seedRootLpFromVacuousProbe).
   bool have_agg_row = false;
-  // HBS_SD_AGGREGATE_EF=0: corners only.  Neither the plain probe nor the
+  // bilevel_sd_root_ef=off: corners only.  Neither the plain probe nor the
   // EF is solved, so there is no aggregated row, no vacuity verdict, no
   // probe-basis seed and no plain-optimum heuristic seed.
-  const bool ef_enabled = envFrac("HBS_SD_AGGREGATE_EF", 1.0) != 0.0;
+  const bool ef_enabled = mipsolver.options_mip_->bilevel_sd_root_ef;
   // The verdict, reported as the block row once the appended-row count is
   // known (ef_solved / ef_secs / probe_secs are declared with reportRoot).
   std::string verdict;
   if (closed_form_projection)
     verdict = "one facet per link, probe and EF skipped";
   else if (!ef_enabled)
-    verdict = "EF off (HBS_SD_AGGREGATE_EF=0), corners only";
+    verdict = "EF off (bilevel_sd_root_ef=off), corners only";
   std::vector<HighsInt> agg_inds;
   std::vector<double> agg_vals;
   double agg_rhs = 0.0;
@@ -918,7 +920,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       // is solved for the vacuity gate regardless, and the point is only
       // ever an ADDITIONAL candidate seed -- delivery of the rows, the
       // root bound and the tree are untouched.
-      mipdata.sd_plain_rootlpsol = probe->colValues();
+      // bilevel_plain_optimum_seed=off: no second seed.
+      if (mipsolver.options_mip_->bilevel_plain_optimum_seed)
+        mipdata.sd_plain_rootlpsol = probe->colValues();
       // Vacuous gate: keep the probe's basis to seed the first root LP
       // (HighsMipSolverData::seedRootLpFromVacuousProbe).  The MIP keeps it
       // as a HighsBasis (the restart code edits it in HiGHS's index space);

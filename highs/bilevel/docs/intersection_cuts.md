@@ -172,7 +172,7 @@ The same idea applies symmetrically when $\lambda_k = 0$ is the branching decisi
 
 ### 3.5 Implementation (2026-07): shifted-apex globalization
 
-The implemented globalization (`HIGHS_COMPL_GLOBALIZE`: 0 off, 1 pool every
+The implemented globalization (`bilevel_node_cut_globalization`: 0 off, 1 pool every
 built variant, 2 — default — pool only variants of node cuts accepted by the
 node-cut selection) is the rigorous form of §3.2 and settles the §3.3
 validity worry without any conservativeness condition. Instead of lifting one variable back into the
@@ -276,7 +276,7 @@ Pre-fixed pairs should **not** be registered with HiGHS for complementarity bran
 propagation queues drain (so every `HighsDomain::propagate()` reaches a joint
 fixpoint of row propagation and complementarity deductions), using the
 domain's node-local bounds and incrementally maintained row activities as
-certificates. Deduction classes (bitmask `HIGHS_COMPL_PROP`, default 5):
+certificates. Deduction classes (bitmask `bilevel_compl_propagation`, default 5):
 
 1. **Column pairs** (bit 1, on): a side provably positive
    ($\text{lb} > \varepsilon$) fixes the partner's upper bound to zero; both
@@ -392,8 +392,9 @@ column pairs and the λ column, interval arithmetic on the row activity for
 row-pair residuals. Node-local bounds are sound for local cuts; at the root
 the LP bounds are global.
 
-**λ-bound sources — Slater bounds implemented (2026-07,
-`HBS_SLATER=1|apply`)**: `compute_slater_dual_bounds` in
+**λ-bound sources — Slater bounds implemented (2026-07, diagnostic and
+apply modes; the whole Slater path was later removed after measuring
+negative)**: `compute_slater_dual_bounds` in
 `mps_aux_problem.hpp`. The stored $d_l$ is normalized to the MAX convention,
 so for any KKT point and any $\hat{y}$ primal-feasible for LL($x$) the
 complementary-slackness identity gives
@@ -429,9 +430,9 @@ here until 2026-09. `HIGHS_COMPL_ANALYTICS=1` prints, once, how
 many pair sides carry finite bounds and the λ-bound magnitudes.
 
 Program status (2026-07-03): the certificate row is implemented
-(`HBS_SLATER=row`, neutral-to-better everywhere, bmilplib_110 −38% nodes);
+(row mode, neutral-to-better everywhere, bmilplib_110 −38% nodes);
 structure-specific "exists" bounds for interdiction duals are implemented
-but **opt-in** (`HBS_SLATER_EXISTS=1`: valid and close coverage to 80/80,
+but **opt-in** (valid and close coverage to 80/80,
 but slow the plain B&B 3–6× — their consumer is the VI machinery)
 — *superseded 2026-09-11: the knob is deleted and the path hardwired off,
 since the VI machinery (`-R`) is gone; see `lambda_bound_tightening.md`*;
@@ -439,13 +440,14 @@ propagation bit 2 is sound with scale-aware margins (pairwise masks 3/5/6
 all valid; default stays 5; mask 7 remains unrecommended). Applied bounds
 carry 1e-4 relative headroom: exactly-tight caps sit on stationarity-forced
 values and trigger a latent fixed-positive-pair-member B&B bug (filed;
-repro: gen-20-5 `HBS_SLATER=apply HBS_SLATER_RELAX=1.0` — the knob is deleted
+repro: gen-20-5 in apply mode with a relative headroom of 1.0 — the knob is deleted
 as of 2026-09-11 and the 1e-4 headroom hardwired, so reproducing the bug now
 needs a source edit; that headroom is a soundness margin, not a tuning
 parameter).
 
 Still open:
-- making `HBS_SLATER=apply` a CLI option once it has broader benchmarking;
+- making Slater's apply mode a CLI option once it has broader benchmarking
+  (moot: Slater was removed after a negative measurement);
 - **presolve iteration**: generic presolve cannot tighten these bounds (the
   aux quantities are LP-exact over the same polyhedron), but
   *complementarity-aware* fixings (pair release, rows pinned active) encode
@@ -463,12 +465,15 @@ Still open:
 
 ### 6.5 CLI control
 
-`highs_bilevel_solver` flags: `--no-cuts` disables complementarity cuts
-entirely; `--cut-mode none|root|node|both` selects where they are separated
-(default: node). These map to the HiGHS options
-`mip_complementarity_cuts`, `mip_complementarity_root_cuts`,
-`mip_complementarity_node_cuts` (plus `mip_complementarity_cut_limit`,
-`mip_complementarity_cut_frequency`).
+The options `bilevel_compl_root_cuts` (default on) and
+`bilevel_compl_node_cuts` (default off) select where the cuts are
+separated; `--cut-mode none|root|node|both` (`-C`) is the shorthand for the
+pair (`solver_options.md`, feature controls).  The parameters
+`mip_complementarity_cut_limit` and `mip_complementarity_cut_frequency`
+stay HiGHS options.  (Until 2026-11-19 these were the HiGHS options
+`mip_complementarity_cuts`, `mip_complementarity_root_cuts` and
+`mip_complementarity_node_cuts`, whose HiGHS-side defaults -- root off,
+node on -- the driver overwrote.)
 
 Diagnostics: `HBS_WRITE_SOL=<file>` dumps the KKT-space solution;
 `HIGHS_COMPL_CUT_CHECK_SOL=<file>` makes the separator evaluate every
@@ -562,7 +567,7 @@ dropping a ray or treating a side as non-binding, for ANY entity of ANY build
   carried 3.18 of the 2.68 margin and the pooled "global" cut cut off the
   true optimum.
 - general20-20-10-20-20-4 again, this time the INTERIOR-NODE local build (-X,
-  under the since-removed HBS_LAMBDA_COMPL_FBBT=1 -- the config is no longer
+  with the since-removed lambda-side complementarity FBBT on -- the config is no longer
   reproducible as written): the same <= row, node bounds [-inf, 0], nonbasic
   at 0 with s-rate 1.5625e-7 against eps_s = 2.807e-7 (above the 1e-9 noise
   floor).  Its ray was dropped by the then-exempt legacy local rule while the

@@ -23,7 +23,7 @@
  *      lambda-cleanup treats that point.  The strategy only proposes a point;
  *      the engine checks it is usable, certifies and publishes any incumbent
  *      it yields, prunes, and falls back to the node point.
- *   1. lambda-cleanup (HBS_LAMBDA_CLEANUP): may PRUNE the node
+ *   1. lambda-cleanup (bilevel_dual_cleanup): may PRUNE the node
  *      (kBoundExceeding) or publish a gap-zero overlay incumbent.  Its
  *      cleaned duals reach the policy read-only and nowhere else.
  *   2. Candidate construction: every pair that fails the leaf test

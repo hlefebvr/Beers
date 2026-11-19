@@ -137,7 +137,7 @@ Our current reformulation-level presolve, for reference:
 - **Phase 2** (dual direction, in `HPresolve::complementarityBoundTighten`): the intended mirror of
   Phase 1 — when `λ_i` is provably strictly positive, complementarity forces the complementary side to
   0, so a row pair is pinned active (`row_lower = row_upper = b_i`) and a column pair has its slack
-  fixed to its lower bound. **DISABLED by default (gated behind `HBS_ENABLE_PHASE2`): the
+  fixed to its lower bound. **DISABLED by default (gated behind an environment switch, since removed): the
   implementation is unsound as written.**
 
   > **Why it is disabled (measured).** The trigger is `implColLower[λ_i] > ε`. `implColLower` is
@@ -451,7 +451,7 @@ Ordered for compounding value and risk control:
    (`mps_aux_problem.hpp:125`). **Use the `≤`-convention signs in §4.1, not the paper's.** Guard
    `|dl_j| ≤ ε` (defer to E5). *First concrete PR.*
 2. **`Δk` instrumentation (E6).** Extend the complementarity-pair breakdown reporting
-   (its `HBS_COMPL_BREAKDOWN` print gate was deleted 2026-09-11; re-add one)
+   (its print gate was deleted 2026-09-11; re-add one)
    (`mps_aux_problem.hpp:255`) to log pairs removed per technique; surface in the compare scripts.
    Do this second so every later change is measured.
 3. **Bound moving (4.2) + leader/follower OBBT (4.3).** OBBT over `Ω`; move implied follower bounds to
@@ -538,7 +538,7 @@ Instance_Data  ──►  LowerLevelPresolver  ──►  ReducedBilevelModel + 
                                                   ▼
                                      HiGHS complementarity B&B + Phase 1/2   (unchanged)
                                                   ▼
-                                     BilevelPostsolve.recover(solution)  ──► report / HBS_VERIFY
+                                     BilevelPostsolve.recover(solution)  ──► report / verification
 ```
 
 - **`LowerLevelPresolver`** (new, e.g. `incl/highs_bilevel/lower_level_presolve.hpp`): builds the
@@ -546,7 +546,7 @@ Instance_Data  ──►  LowerLevelPresolver  ──►  ReducedBilevelModel + 
   table (§7.4), and emits a `ReducedBilevelModel` (removed cols/rows + a list of leader-side
   constraints to append) plus a `BilevelPostsolve` record.
 - **`BilevelPostsolve`**: reinserts fixed follower variables at their values; merged/moved rows do not
-  change primal values. Required so `HBS_VERIFY` still checks the **original** complementarity set.
+  change primal values. Required so the solution verification still checks the **original** complementarity set.
 - **Downstream is untouched** — it simply receives a smaller model. That decoupling is what makes the
   pass shippable and testable in isolation.
 
@@ -574,7 +574,7 @@ leaves vanilla HiGHS working.
 ### 7.7 Tests to pin down first
 
 - **Postsolve correctness**: golden test — identical solution and objective with/without lower-level
-  presolve on every existing instance; `HBS_VERIFY` max complementarity violation within tolerance.
+  presolve on every existing instance; the verification's max complementarity violation within tolerance.
 - **Certificate scope**: assert every removed row carries a follower-only certificate; reject any that
   touched a coupling row. This is the one defect that would silently return a wrong optimum.
 - **Δk instrumentation** (E6) from day one, so each rule is measured against the paper's documented
@@ -596,7 +596,7 @@ Apply to **every** model-level reduction before it ships:
 - [ ] **Parallel row/column merges stay inside the follower block** and preserve all coupling through
       `C` and the objective.
 - [ ] **Derived λ bounds (E3) come from OBBT, never from a hand-picked big-M.**
-- [ ] Regression: all existing tests still pass, and `HBS_VERIFY` reports max complementarity violation
+- [ ] Regression: all existing tests still pass, and the solution verification reports max complementarity violation
       within tolerance on the standard instances.
 
 ---
@@ -672,7 +672,7 @@ nothing here and the instances solve, which is why the regression only shows
 up together with them.  Declining a valid tightening is always sound, so the
 guard is safe by construction.
 
-Mode history (the former knob HBS_COMPL_PROBE_PAIRSAFE; mode 3 is the only
+Mode history (the former pair-safety mode knob; mode 3 is the only
 rule since 2026-11-19):
 
 - 2 = decline only on RESTART presolve rounds -- that is where the damage was

@@ -2,7 +2,7 @@
 #
 # Ground truth from the independent CPLEX SOS1-KKT solver (sos1_kkt_solver) and
 # cross-checked against HiGHS with presolve OFF (`-p off` since 2026-09-20;
-# the earlier `HBS_PRESOLVE=off` knob was deleted 2026-09-11). Consumed by
+# before that an environment switch). Consumed by
 # check_kkt_bounds.py: for any instance listed here it asserts the returned
 # objective equals this value (and that the solver does NOT report Infeasible),
 # turning the bound-consistency test into a real correctness/regression test.
@@ -85,7 +85,7 @@ synth_glstand                 -4.0
 #      follower Y7 = 2 - X7 -> -2.
 # Optimistic total -16.5 (pessimistic: B1-B5 contribute 0 -> -2.5).
 synth_optimistic             -16.5
-# synth_ulfix (HBS_COMPL_DUALFIX): UL min XP + 2*XQ - XC - Y1 s.t. leader rows
+# synth_ulfix (bilevel_presolve_compl_dual_fixing): UL min XP + 2*XQ - XC - Y1 s.t. leader rows
 # U1: XP + XQ <= 3, U2: XP + 2*XQ <= 4, XP, XQ in [0,5], XC in [0,3]; LL min
 # 0*Y1 s.t. RL: XC + Y1 <= 4, Y1 in [0,5].  XP, XQ are decoupled with
 # nonnegative cost -> 0.  Follower tie: optimistic Y1 = 4 - XC, so the
@@ -129,8 +129,8 @@ synth_nolink                  -1.0
 synth_gatemix                  2.0
 
 # Gated-network interdiction (BOBILib network-interdiction/inter-fire), vendored
-# so the HBS_SD_EXACT regression net runs without an external checkout. Optima
-# proven by HBS_SD_EXACT=1 (Optimal, primal == dual) and consistent with the
+# so the bilevel_sd_exact_row regression net runs without an external checkout. Optima
+# proven by bilevel_sd_exact_row=on (Optimal, primal == dual) and consistent with the
 # baseline incumbent, which reaches the same primal but cannot close the gap
 # within 30s (dual 7.97 and 7.0 respectively) -- that gap is what makes these
 # two discriminating for the feature.

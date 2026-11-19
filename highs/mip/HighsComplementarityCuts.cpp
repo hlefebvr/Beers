@@ -43,7 +43,7 @@
  * this separator below the root is the globally valid shifted-apex variant
  * (see next paragraph); root cuts are globally valid as derived.
  *
- * Shifted-apex globalization (HIGHS_COMPL_GLOBALIZE).  The disjunction Q is
+ * Shifted-apex globalization (bilevel_node_cut_globalization).  The disjunction Q is
  * globally valid; only the basis cone makes a node cut local, through the
  * bounds at which the nonbasic entities sit.  A second, globally valid cut
  * is derived from the SAME basis by moving the cone apex so that every
@@ -167,18 +167,12 @@ static constexpr double kTiltLambdaFraction = 0.5;
 // Expanding the pool explodes the tree.
 // (A/B measurements behind the default: docs/intersection_cuts.md)
 static constexpr HighsInt kCandidateMult = 1;
-// Shifted-apex globalization of node cuts (see file header): 0 disables,
-// 1 pools the globally valid variant of every built node-cut candidate,
-// 2 pools it only for candidates the node-cut selection accepts (keeps the
-// pool aligned with the most-violated-pair targeting; see kCandidateMult).
-static int globalizeNodeCuts() {
-  static int v = [] {
-    const char* p = std::getenv("HIGHS_COMPL_GLOBALIZE");
-    return p ? std::atoi(p) : 2;
-  }();
-  return v;
-}
-// Mode-2 pooling gate: the global variant is pooled only when its efficacy
+// Shifted-apex globalization of node cuts (see file header), the option
+// bilevel_node_cut_globalization: the globally valid variant is pooled only
+// for candidates the node-cut selection accepts (keeps the pool aligned with
+// the most-violated-pair targeting; see kCandidateMult).  Pooling the variant
+// of every built candidate was a second mode, deleted.
+// Pooling gate: the global variant is pooled only when its efficacy
 // score at the deriving vertex is at least this fraction of the node
 // build's -- a far-shifted (weak) global cut only churns the tree.
 // (family split behind the gate: docs/intersection_cuts.md)
@@ -194,17 +188,11 @@ static constexpr double kGlobalizeMaxMarginDead = 0.2;
 // (window-sizing incidents: docs/intersection_cuts.md)
 static constexpr HighsInt kGlobalizeMinAttempts = 50;
 // Bound-product cuts (s/s_ub + l/l_ub <= 1 from finite globally valid
-// bounds on BOTH pair sides): 0 disables.  The bounds appear dynamically --
+// bounds on BOTH pair sides), the option bilevel_bound_product_cuts.  The
+// bounds appear dynamically --
 // cutoff-driven redcost tightening flips l bounds from inf to finite on
 // incumbent improvements -- so the cuts are emitted from the separator whenever a
 // violated pair has both bounds, and re-emitted when a bound improves.
-static bool bpcEnabled() {
-  static bool v = [] {
-    const char* p = std::getenv("HIGHS_COMPL_BPC");
-    return p ? std::atoi(p) != 0 : true;
-  }();
-  return v;
-}
 // Anchor-side choice for the shifted-apex cone (since 2026-07-31): when a
 // nonbasic entity has finite global bounds on BOTH sides, either bound is an
 // equally valid anchor (the ray simply points the other way), so choose the
@@ -383,17 +371,16 @@ static constexpr double kNodeCutMinScoreFactor = 0.5;
 static constexpr HighsInt kNodeCutMinScoreDepth = 8;
 struct FloorStat {
   const bool enabled = std::getenv("HBS_FLOORSTAT") != nullptr;
-  std::atomic<long> rounds{0}, cand{0}, passed{0}, relaxed{0}, tightened{0};
+  std::atomic<long> rounds{0}, cand{0}, passed{0}, tightened{0};
   ~FloorStat() {
     if (!enabled) return;
     const double r = (double)std::max<long>(1, rounds.load());
     std::fprintf(stderr,
                  "[floorstat] node rounds %ld | candidates %ld (%.2f/round) | "
-                 "cleared floor %ld (%.1f%%) | rounds relaxed-to-half %ld | "
-                 "rounds all-passed %ld\n",
+                 "cleared floor %ld (%.1f%%) | rounds all-passed %ld\n",
                  rounds.load(), cand.load(), cand.load() / r, passed.load(),
                  100.0 * passed.load() / std::max<long>(1, cand.load()),
-                 relaxed.load(), tightened.load());
+                 tightened.load());
   }
 };
 static FloorStat fstat;
@@ -750,20 +737,21 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
   // put a bound-product line in 115 of 434 logs (~16k cuts) with sgeo
   // 0.9991, zero status changes -- pure work for no effect.  Skipped at
   // the root since 2026-09-09 (the -C root default flip was certified with
-  // HIGHS_COMPL_BPC=0); node-level BPC behavior is unchanged.
+  // bound-product cuts off); node-level BPC behavior is unchanged.
   if (ctx.atRoot) return;
   const HighsMipSolver& mip = ctx.mip;
+  const bool bpc_on = mip.options_mip_->bilevel_bound_product_cuts;
   HighsCutPool& cutpool = ctx.cutpool;
   const HighsDomain& gdom = ctx.gdom;
   const double feastol = ctx.feastol;
   const HighsInt numCol = ctx.numCol;
-  if (gstats.enabled && bpcEnabled()) {
+  if (gstats.enabled && bpc_on) {
     if (cutpool.getNumAvailableCuts() > mip.options_mip_->mip_pool_soft_limit)
       ++gstats.bpc_pass_blocked;
     else
       ++gstats.bpc_pass_run;
   }
-  if (bpcEnabled() &&
+  if (bpc_on &&
       cutpool.getNumAvailableCuts() <= mip.options_mip_->mip_pool_soft_limit) {
     std::vector<HighsInt> bpc_inds;
     std::vector<double> bpc_vals;
@@ -902,7 +890,7 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
       // sense the caller derived.  With globalization disabled entirely
       // there is no regime signal and the cut is pooled directly (explicit
       // override).  Either way the cut is the a'x <= rhs form derived above.
-      if (globalizeNodeCuts() == 0) {
+      if (!mip.options_mip_->bilevel_node_cut_globalization) {
         const HighsInt brow =
             cutpool.addCut(mip, bpc_inds.data(), bpc_vals.data(),
                            static_cast<HighsInt>(bpc_inds.size()), bpc_rhs,
@@ -2040,11 +2028,8 @@ void HighsComplementarityCuts::buildCutCandidates(
     // buildGlobalApexVariant).
     BuiltCut gcut;
     const bool have_gcut = globalize && buildGlobalApexVariant(ctx, vi, gcut);
-    // Mode 1 pools every built global variant immediately; mode 2 defers to
-    // the node-cut selection below and pools only accepted candidates.
-    if (have_gcut && globalizeNodeCuts() == 1)
-      poolGlobalCut(ctx, gcut.inds, gcut.vals, gcut.rhs, HighsCutSense::kGe,
-                    /*is_bpc=*/false);
+    // The node-cut selection below decides: only an accepted candidate's
+    // global variant is pooled.
 
     // Tilt configurations.  The α (s̄-side) tilt is applied per the far-bound
     // guard.  The β (λ̄-side) tilt always sacrifices tiltLambdaFraction of
@@ -2180,7 +2165,7 @@ void HighsComplementarityCuts::buildCutCandidates(
       cand.rhs = win.rhs;
       cand.norm = win.norm;
       cand.score = win.score;
-      if (have_gcut && globalizeNodeCuts() == 2) {
+      if (have_gcut) {
         // Relative-score gate (see globalizeMinRelScore): a far-shifted
         // apex leaves a weak global cut -- keep it out of the pool.
         if (gcut.score >= kGlobalizeMinRelScore * win.score) {
@@ -2219,7 +2204,7 @@ void HighsComplementarityCuts::separateLpSolution(
     diag_lock = std::unique_lock<std::mutex>(diag_mu);
 
   // Respect the enable/disable flag and frequency setting.
-  if (!mip.options_mip_->mip_complementarity_cuts) return;
+  if (!highs::bilevel::core::compl_cuts_enabled(*mip.options_mip_)) return;
 
   // Root-vs-node via the explicit root-eval window, NOT num_nodes == 0:
   // num_nodes is only flushed after a plunge completes, so it reads 0 for
@@ -2230,8 +2215,12 @@ void HighsComplementarityCuts::separateLpSolution(
   // invalid globalization whenever local != global.  (The same fix was
   // applied to the SD projected-cut separator before it was deleted.)
   const bool atRoot = mip.mipdata_->root_eval_active_;
-  if (atRoot && !mip.options_mip_->mip_complementarity_root_cuts) return;
-  if (!atRoot && !mip.options_mip_->mip_complementarity_node_cuts) return;
+  if (atRoot &&
+      !highs::bilevel::core::compl_root_cuts_lane(*mip.options_mip_))
+    return;
+  if (!atRoot &&
+      !highs::bilevel::core::compl_node_cuts_lane(*mip.options_mip_))
+    return;
   // Cut-usefulness kill-switch (node cuts only): if the detector found these cuts
   // are bound-neutral churn on this instance (general* family), stop generating
   // them. Root cuts are exempt -- they are measured/decided separately and are
@@ -2363,7 +2352,7 @@ void HighsComplementarityCuts::separateLpSolution(
   // DEFAULT was certified with (boundstall2-rootcap30-300).
   constexpr HighsInt kRootCutLimit = 30;
   const HighsInt effective_limit =
-      (atRoot && mip.options_mip_->mip_complementarity_root_cuts)
+      (atRoot && highs::bilevel::core::compl_root_cuts_lane(*mip.options_mip_))
           ? kRootCutLimit
           : cut_limit;
   const HighsInt candidate_limit =
@@ -2387,14 +2376,14 @@ void HighsComplementarityCuts::separateLpSolution(
     violated.resize(candidate_limit);
 
   const bool globalize =
-      !atRoot && globalizeNodeCuts() &&
+      !atRoot && mip.options_mip_->bilevel_node_cut_globalization &&
       mip.mipdata_->globalize_phase_.load(std::memory_order_relaxed) != 2 &&
       (HighsInt)sol.row_value.size() == numRow &&
       cutpool.getNumAvailableCuts() <= mip.options_mip_->mip_pool_soft_limit;
 
   // poolGlobalCut is the ONLY node sink, and it only fires under `globalize`:
   // the locally derived cut is never delivered anywhere (see the selection
-  // loop below).  So with globalize false -- globalizeNodeCuts() == 0, the
+  // loop below).  So with globalize false -- the option off, the
   // adaptive kill switch latched at phase 2, a stale row_value, or a cut pool
   // over the soft limit -- everything from here on is dead work: the BTRANs
   // and tableau extractions, every buildCutForPair, the sort, the score floor

@@ -17,8 +17,8 @@ entries per row and 500 per column, one pivot visits on the order of 10^5 row
 slots. A profile of the xuLarge1000-1 tree attributed 8.4% of the whole MIP
 solve and 10.2% of tree time to it (see "Why this lever" below).
 
-The positioned update (unconditional since 2026-10-20; formerly the
-default-on `HBS_EKK_AR_POSITION_UPDATE`) finds the same slot through a map
+The positioned update (unconditional since 2026-10-20; formerly behind a
+default-on switch) finds the same slot through a map
 from column-wise entry to row-wise slot, and performs exactly the original
 swaps. It changes neither the matrix layout nor any pivot.
 
@@ -283,7 +283,7 @@ separately because their lookup and memory-access costs differ.
 The final hybrid and production-shadow removal passed a local CMake Release
 build, all 123 selected bilevel/C API CTests, the complete ordinary HiGHS
 suite (1,771,671 assertions in 355 cases), and the LP suite with
-`HBS_EKK_AR_REPARTITION=0` (3,266 assertions in 36 cases). The registered
+the row repartition switched off (3,266 assertions in 36 cases). The registered
 ON/OFF cases and strict trace integration passed. V10 tests also replay
 nonzero retired diagnostic fields, and versions 1–9 remain covered. Larger
 strict replay and native controls are reported separately from these tests;

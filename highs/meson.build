@@ -303,6 +303,7 @@ _srcs = [
     'bilevel/core/dual_vertex_search.cpp',
     'bilevel/core/follower_unboundedness.cpp',
     'bilevel/core/dual_bound_provider.cpp',
+    'bilevel/core/feature_controls.cpp',
     'bilevel/core/gated_network_structure.cpp',
     'bilevel/core/heuristic_manager.cpp',
     'bilevel/core/kkt_heuristics.cpp',

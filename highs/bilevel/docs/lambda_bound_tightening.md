@@ -15,16 +15,16 @@ shared owner:
 
 | tightening | where | interface | rounds? | flag |
 |---|---|---|---|---|
-| `ll_presolve` dual zeroing (C1/C2) | bilevel build (`derive_dual_facts`, facts table) | `DualColumnFacts` | one-off | `HBS_LL_PRESOLVE` |
+| `ll_presolve` dual zeroing (C1/C2) | bilevel build (`derive_dual_facts`, facts table) | `DualColumnFacts` | one-off | `bilevel_presolve_lower_level` |
 | C3 stationarity FBBT | **`HPresolve::complementarityBoundTighten`** (member-ub commit from the scratch pass) and **`HPresolve::complFreeDualUbPass`** (free duals of '=' rows, before the initial sweep); moved from the front end, presolve_ownership_brief.md | hard bounds on dual members and free duals | **yes** (every tighten call; the free-dual pass once per presolve round) | `HIGHS_COMPL_FBBT_ROUNDS` |
-| closed form (`lambda_bound_derivation.h`) | bilevel build (`derive_dual_facts`, facts table) | `Result{bound[]}` | **one-off** | `HBS_LAMBDA_DERIVED` |
-| structural providers (`dual_bound_provider.h`) | inside `enable_sd_exact_mode()` | `DualBoundProvider::M()` | one-off | `HBS_SD_EXACT` |
+| closed form (`lambda_bound_derivation.h`) | bilevel build (`derive_dual_facts`, facts table) | `Result{bound[]}` | **one-off** | `bilevel_derived_dual_bounds` |
+| structural providers (`dual_bound_provider.h`) | inside `enable_sd_exact_mode()` | `DualBoundProvider::M()` | one-off | `bilevel_sd_exact_row` |
 | `complementarityBoundTighten`, probing, pair release | **inside `HPresolve::fastPresolveLoop`** | in-engine | **yes** | — |
 
 All five write upper bounds on the same dual columns, all are tighten-only, and
 nothing coordinates them.
 
-### Removed: complementarity-aware bound-dual ubs (C3b, `HBS_LAMBDA_COMPL_FBBT`)
+### Removed: complementarity-aware bound-dual ubs (C3b)
 
 Added 2026-08-09 as a sixth channel (inside C3, alternating with the generic
 fixpoint), measured, and **removed 2026-08-11**.  Implementation is in git
@@ -55,7 +55,7 @@ opt/infeas/TL splits.  The reason is structural, not statistical:
   bound-product-cut path, whose shifted-apex globalization pooled a
   non-globally-valid cut and produced a **wrong** `Optimal` on
   `general20-20-10-20-20-4 -X` (-197.361653272 vs the true -201.513513514;
-  `HIGHS_COMPL_BPC=0` or `HIGHS_COMPL_GLOBALIZE=0` restored it).  That failure
+  `bilevel_bound_product_cuts=off` or `bilevel_node_cut_globalization=off` restored it).  That failure
   did not reproduce in the 2026-08-11 sweeps under the default `-R`, nor on a
   single `-X` seed, so it may have been fixed by the later cut-sense work --
   unconfirmed, and moot once the producer is gone.
@@ -89,7 +89,7 @@ a bespoke return type.
 `enable_sd_exact_mode()` gates in this order:
 
 ```
-HBS_SD_EXACT != 0
+bilevel_sd_exact_row != 0
 leader_binarization_certified()          <- can the leader be binarized?
 zero_sum_interdiction_certificate().ok   <- is it zero-sum?
 provider->certified()                    <- IS THERE A VALID LAMBDA BOUND?
@@ -121,7 +121,7 @@ The separation model, the McCormick envelopes, the lambda-OBBT skip and
 
 ### There is no bound sync today
 
-`presolve_sep_model()` (HBS_SEP_PRESOLVE, default on) presolves each separation
+`presolve_sep_model()` (default on; since removed with the separation models) presolves each separation
 model **independently**, from whatever bounds it was built with, and builds an
 affine map so `optimize_over` can push objectives onto the reduced columns.
 Nothing propagates the MAIN model's post-presolve bound tightening into the
@@ -204,7 +204,7 @@ fingerprint that reductions do not improve.
 
 ## Flag semantics after the refactor
 
-`HBS_LAMBDA_DERIVED=0` currently disables the closed form and, by accident of
+`bilevel_derived_dual_bounds=off` currently disables the closed form and, by accident of
 call order rather than by design, leaves `sd_exact`'s provider bound intact
 (`add_exact_sd_row` applies its own `M`). That accident is the correct
 behaviour and should be made explicit:
@@ -317,7 +317,7 @@ Implemented 2026-08-02. This section overrides anything above it.
 a `DualBoundProvider` (`ClosedFormLambdaProvider`); `LambdaBoundOracle` is the
 single entry point, min over every certified source, tighten-only. Mandatory
 vs discretionary is explicit: `sd_exact_gates_pass()` overrides
-`HBS_LAMBDA_DERIVED=0` where the structural certificate chain fires, since
+`bilevel_derived_dual_bounds=off` where the structural certificate chain fires, since
 `sd_exact` uses `M` as a McCormick big-M coefficient and leaves
 `compl_pairs_` empty, so the measured harm channel does not exist there.
 `add_exact_sd_row`'s COLUMN bound now comes from the oracle; its McCormick
@@ -435,8 +435,8 @@ leader columns of the expr forms; that is a real candidate, with its own
 soundness question, not a refresh.
 
 **Consequently the build-time bound COMPUTATION cannot be removed.** The
-`optimize_over` calls in `setup_lazy_sd_projected` (reached only under
-`HBS_LAZY_SD_SWEEP=1`) and in `register_product_triples(tight_cix=true)`
+`optimize_over` calls in `setup_lazy_sd_projected` (reached only with the
+lazy SD sweep switched on) and in `register_product_triples(tight_cix=true)`
 produce LP-optimal bounds over the whole HPR / dual-feasibility relaxation,
 strictly tighter than any interval evaluation. Nothing reproduces them
 without LPs, so removing them would be a regression on those paths --
@@ -537,7 +537,7 @@ TIGHT on multidimensional-knapsack (halving M breaks 9 of 10 samples), fires
 on knapsack-interdiction kp / inter-kp / cclw, and correctly DECLINES on
 inter-fire, assignment-interdiction and generalized-interdiction.
 
-## Oracle unification history + the HBS_LAMBDA_DERIVED trade (from lambda_bound_oracle.hpp, file header)
+## Oracle unification history + the bilevel_derived_dual_bounds trade (from lambda_bound_oracle.hpp, file header)
 
 Before this header the two derivations lived apart: the closed form
 (lambda_bound_derivation.h) returned a bespoke `Result{bound[]}` and was
@@ -546,7 +546,7 @@ consumed by derive_and_apply_lambda_bounds(); the structural providers
 inside enable_sd_exact_mode(). They establish a bound by different means but
 deliver the same contract, so they belong behind one interface.
 
-HBS_LAMBDA_DERIVED governs a genuine two-sided trade: on the 434-instance
+bilevel_derived_dual_bounds governs a genuine two-sided trade: on the 434-instance
 paired study, bounds ON solved 304 vs OFF 309 -- hence DISCRETIONARY. Where
 the structural certificate chain fires, sd_exact binarizes the leader and
 McCormicks lambda\*x with M as the big-M COEFFICIENT: a looser M there is
@@ -558,7 +558,7 @@ KktReformulation::sd_exact_gates_pass() implements that override.
 ## Oracle validity note (from lambda_bound_oracle.hpp, LambdaBoundOracle)
 
 Validity is each source's own claim: the eager CapacityBoundProvider
-(HBS_SD_CAPBOUND, removed 2026-10-25) registered OPTIMALITY-VALID, NOT GLOBALLY
+(removed 2026-10-25) registered OPTIMALITY-VALID, NOT GLOBALLY
 VALID bounds here, and a consumer that needs global validity must qualify the
 sources itself. Registration
 order is irrelevant (min is commutative), which is what lets the closed form
@@ -579,10 +579,10 @@ Two sources feed the accessor, and both are needed -- neither dominates:
 
 ## Slater "exists" bounds: valid but off by default (from kkt_reformulation.h, compute_slater_dual_bounds; pipeline removed 2026-10-25)
 
-**Status 2026-09-11: DISABLED, not merely opt-in.** `HBS_SLATER_EXISTS` was
+**Status 2026-09-11: DISABLED, not merely opt-in.** The switch was
 deleted and `exists_enabled` is now a hardwired `false`. The derivation code is
 kept (it is the expensive part to re-derive) but nothing reaches it: the knob's
 stated consumer below is `-R`, and `-R` no longer exists. Re-enabling means
 flipping that constant and supplying a consumer.
 
-The interdiction-type exists-bounds (formerly HBS_SLATER_EXISTS=1) are valid -- gen-10-4 converges to the exact optimum with them -- and close the coverage gap to 80/80 interdiction duals (magnitudes ~1e5-1.6e6). But they SLOW the complementarity B&B 3-6x: tighter dual boxes make propagation force duals positive more often -> more violated pairs -> more branching. Their intended consumer is the VI/McCormick machinery (-R), which needs finite dual bounds, not the plain B&B. Hence opt-in.
+The interdiction-type exists-bounds (formerly switched on by an environment variable) are valid -- gen-10-4 converges to the exact optimum with them -- and close the coverage gap to 80/80 interdiction duals (magnitudes ~1e5-1.6e6). But they SLOW the complementarity B&B 3-6x: tighter dual boxes make propagation force duals positive more often -> more violated pairs -> more branching. Their intended consumer is the VI/McCormick machinery (-R), which needs finite dual bounds, not the plain B&B. Hence opt-in.

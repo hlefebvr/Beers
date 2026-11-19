@@ -143,6 +143,16 @@ namespace highs::bilevel
       BilevelPresolveOutcome
       run_bilevel_presolve(const LLPresolveOptions& options = {});
 
+      // The run's feature controls (feature_controls.h), resolved from the
+      // option list before the bilevel presolve: the presolve and the model
+      // build run before configure() applies the same list to the KKT
+      // model.  Without a call every control is at its default.
+      void
+      set_feature_controls(const FeatureControlFields& features)
+      { features_ = features; }
+      const FeatureControlFields& feature_controls() const
+      { return features_; }
+
       const std::string& presolve_outcome_reason() const
       { return ll_presolve_.outcome_reason(); }
 
@@ -213,7 +223,7 @@ namespace highs::bilevel
       report_c1d_absorption();
 
       // ---------------------------------------------------------------------
-      // HBS_SD_EXACT (default on, strict certificate gate): add the exact
+      // bilevel_sd_exact_row (default on, strict certificate gate): add the exact
       // strong-duality row directly to the existing KKT model (validity
       // check: check/bilevel/TestSdBound.cpp). Requires, in order:
       //   - leader_binarization_certified(): STRUCTURE proves the linking
@@ -234,12 +244,20 @@ namespace highs::bilevel
       // row, which is what makes this work WITHOUT knowing an incumbent at
       // build time.
       //
-      // HBS_SD_CAPBOUND_LAZY=0 disables; default on (see below).
+      // bilevel_sd_capacity_bounds=off disables; default on (see below).
       void
       publish_capbound_links(const gated_network::Consensus& S);
 
-      // Whether HBS_SD_EXACT fired for this instance.
+      // Whether bilevel_sd_exact_row fired for this instance.
       bool sd_exact_mode() const { return sd_exact_mode_; }
+
+      // Whether derive_and_apply_lambda_bounds() applied the closed form
+      // although bilevel_derived_dual_bounds is off, because the exact SD
+      // row's certificate holds (sd_exact_gates_pass()).  That is decided
+      // one gate before enable_sd_exact_mode(), so the row itself may still
+      // not fire.
+      bool derived_dual_bounds_forced() const
+      { return derived_dual_bounds_forced_; }
 
       // Re-declare the linking leader columns (only) as binary. Called by
       // enable_sd_exact_mode(), which requires a binary leader for its
@@ -249,7 +267,7 @@ namespace highs::bilevel
       binarize_linking_vars();
 
       // ---------------------------------------------------------------------
-      // HBS_SD_EXACT: add the exact strong-duality row as a persistent model
+      // bilevel_sd_exact_row: add the exact strong-duality row as a persistent model
       // row. Adds only:
       //   - one column u_r >= 0 per McCormick-linked row,
       //   - one McCormick row  u_r - h_r + M_r*x_r >= 0  per such row (h_r,
@@ -275,14 +293,11 @@ namespace highs::bilevel
       const LLPresolve& ll_presolve() const { return ll_presolve_; }
       const ULPresolve& ul_presolve() const { return ul_presolve_; }
 
-      // Run HiGHS native MIP B&B (complementarity branching inside HiGHS).
-      // branching_rule: 0 = max-product (default), 1 = pseudocost,
-      // 2 = probe strong-branching scores (needs LP-backed probing).
+      // Run HiGHS native MIP B&B (complementarity branching inside HiGHS)
+      // with the options configure() set: the time limit is the only one
+      // written here.
       MIPSolverExitCode
-      run_mip(Real time_limit, int branching_rule = 0,
-              bool complementarity_root_cuts = true,
-              bool complementarity_node_cuts = false,
-              bool complementarity_cuts = true);
+      run_mip(Real time_limit);
 
       Real         mip_obj_val()    const { return ::highs::bilevel::util::hgs_obj_val(model_); }
       Real         mip_dual_bound() const { return ::highs::bilevel::util::hgs_mip_dual_bound(model_); }
@@ -359,12 +374,6 @@ namespace highs::bilevel
         for (const auto& u : heur_.user_heuristics_) n.push_back(u.name);
         return n;
       }
-      // Options::builtin_root_heuristics: the bilevel side reads the manager
-      // flag, the MIP side's CLNS / root overlay the HiGHS option
-      // mip_bilevel_root_heuristics set here on the KKT model.  Call before
-      // setup_root_heuristics.  true leaves the model's options untouched.
-      void
-      set_builtin_root_heuristics(bool on);
       // Undo the HIGHS_USERSOL_NODE_FREQ the user-owned node cadence set
       // (no-op otherwise).  Called by the solver once run_mip returns.
       void
@@ -411,8 +420,8 @@ namespace highs::bilevel
       //
       // This used to be an OBBT sweep -- one bound LP per lower-level row
       // over a dedicated presolved HPR separation model, thread-chunked.
-      // HBS_R_BOXBOUNDS=1 replaced it with the box reading in 2026-08 and
-      // became the default; the sweep lost on every axis measured (nodes,
+      // The box reading replaced it in 2026-08 (first opt-in, then the
+      // default); the sweep lost on every axis measured (nodes,
       // tree time with setup excluded, wall time, completion rate --
       // hard-killed on 140/434 vs 9) and on SOUNDNESS, proving an invalid
       // optimum on general30-30-30-20-20-9.  The sweep and its separation
@@ -447,7 +456,7 @@ namespace highs::bilevel
       void
       configure(Count threads, bool output,
                 const std::string& presolve = "choose",
-                bool parallel_tree = false, int random_seed = 0,
+                int random_seed = 0,
                 const std::vector<std::pair<std::string, std::string>>&
                   highs_options = {});
 
@@ -471,7 +480,7 @@ namespace highs::bilevel
 
       // True iff run_mip will solve model_ as a MIP and hence HiGHS itself
       // prints the bilevel "Solving report": complementarity pairs OR integer
-      // columns.  The latter matters on the HBS_SD_EXACT path, which
+      // columns.  The latter matters on the bilevel_sd_exact_row path, which
       // binarizes the leader and drops the pairs -- pairs-only detection
       // wrongly classified that as "plain LP" and appended a second,
       // contradictory synthesized report after the real one.
@@ -548,7 +557,7 @@ namespace highs::bilevel
       void
       publish_follower_free_duals();
 
-      // The static (spec-free) part of the HBS_SD_EXACT gate chain, shared
+      // The static (spec-free) part of the bilevel_sd_exact_row gate chain, shared
       // by sd_exact_gates_pass() and enable_sd_exact_mode() so the two can
       // never drift apart again (they used to be hand-synced copies).
       bool
@@ -613,9 +622,9 @@ namespace highs::bilevel
         /// but silent: a new or renamed tag changed which candidates get
         /// polished with no compile-time signal, and the failure mode is a
         /// lane quietly losing its polish.  That happened twice -- the
-        /// since-removed parallel greedy lanes, and the OFF arm of
-        /// HBS_ROUND_CAND_GREEDY_ONLY.  A typed field makes the next one a
-        /// compile error.
+        /// since-removed parallel greedy lanes, and the off arm of
+        /// the former greedy-only rounding-candidate switch.  A typed field
+        /// makes the next one a compile error.
         /// kUser: a user-registered heuristic (bilevel_heuristic.h).  Its
         /// points take part in the stop rules and the injection but NEVER
         /// seed a built-in engine (seed_improves, the polish bar and the DVS
@@ -680,6 +689,7 @@ namespace highs::bilevel
       // solver's report and by add_complementarity_pairs' fixed-var query.
       LLPresolve     ll_presolve_;
       ULPresolve     ul_presolve_;
+      FeatureControlFields features_;  //< see set_feature_controls
 
       Index first_dual_var_idx_;
 
@@ -720,11 +730,13 @@ namespace highs::bilevel
       gated_network::Consensus consensus_;
       bool consensus_computed_ = false;
 
-      // HBS_SD_EXACT (add_exact_sd_row()/enable_sd_exact_mode()): whether it
+      // bilevel_sd_exact_row (add_exact_sd_row()/enable_sd_exact_mode()): whether it
       // fired for this instance (leader binarized, complementarity dropped,
       // exact SD row present). Guards add_complementarity_pairs()'s
       // registration and assemble_kkt_solution()'s solution-filling branch.
       bool sd_exact_mode_ = false;
+      // See derived_dual_bounds_forced().
+      bool derived_dual_bounds_forced_ = false;
       bool bilevel_presolve_done_ = false;
       struct SdExactLink { Index u_col = -1; Real M = 0; Index x_col = -1; };
       std::vector<SdExactLink> sd_exact_links_by_row_;

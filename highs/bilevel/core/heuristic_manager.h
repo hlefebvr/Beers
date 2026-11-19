@@ -81,7 +81,8 @@ namespace highs::bilevel::core
 
       struct PadmRootOptions
       {
-        int   mode            = 1;        //< 0=off, 1=first feasible, 2=partial minimum, 3=objective-cut rounds
+        bool  root            = true;     //< root PADM runs (bilevel_padm_root)
+        int   mode            = 1;        //< stopping mode: 1=first feasible, 2=partial minimum, 3=objective-cut rounds
         Real  initial_penalty = Real(0);  //< 0 => scale-aware default
         Real  time_limit      = Real(0);  //< seconds; 0 => 10% of the B&B time limit
         Count max_iteration   = Count(200);
@@ -92,8 +93,7 @@ namespace highs::bilevel::core
         //< with machine load; in deterministic mode the two are equal.
         Real  nominal_time_limit = Real(3600);
         Count threads         = Count(1);
-        bool  seed_primal     = false;    //< seed root (x,y), open with the 2nd problem
-        int   node_freq       = 0;        //< re-run PADM every K-th open node (0 = root only)
+        int   node_freq       = 0;        //< re-run PADM every K-th open node (0 = no node PADM)
       };
 
       bool heur_root_done_ = false;             // root portfolio ran AND returned
@@ -120,7 +120,10 @@ namespace highs::bilevel::core
       // state; the reformulation only supplies the instance.
       void
       configure_root_engines(const InstanceData& data,
-                             const PadmRootOptions& opts);
+                             const PadmRootOptions& opts,
+                             const FeatureControlFields& features);
+      // The run's feature controls, as configure_root_engines received them.
+      FeatureControlFields features_;
       std::unique_ptr<PadmProblem> padm_problem_;  // persistent across invocations
       // EFFECTIVE KKT bounds: model_'s column bounds intersected with the
       // presolved boxes the MIP core publishes through the hook
@@ -135,12 +138,12 @@ namespace highs::bilevel::core
       // Table row name of the candidate inject_best actually injected
       // (empty: nothing injected).  Drives the report table's "used" star.
       std::string injected_heur_;
-      // HBS_DVS_ROOTLP: the last lane run walked out its neighbourhood (dry /
+      // bilevel_dvs_root_lp: the last lane run walked out its neighbourhood (dry /
       // stuck / patience) from the point it reported, so a seeded DVS from
       // that very point would repeat the same walk.
       bool dvs_rootlp_walked_out_ = false;
       double dvs_rootlp_best_ = 1e300;
-      // HBS_DVS_NOPOINT: once per solve; did the last root heuristic pass
+      // bilevel_dvs_no_point: once per solve; did the last root heuristic pass
       // produce a point (data_out at the end-of-root call is the ENTRY
       // snapshot and does not show a point that pass injected)?
       bool dvs_nopoint_done_ = false;
@@ -278,7 +281,7 @@ namespace highs::bilevel::core
       // there).  Reuses compl_pairs_/compl_row_pairs_ directly.
       bool rounding_enabled_ = false;
       std::unique_ptr<rounding::BilevelRounding> rounding_;
-      // Dual-vertex search (HBS_DVS, default off): built lazily.
+      // Dual-vertex search (bilevel_dvs_seeded, default on): built lazily.
       std::unique_ptr<DualVertexSearch> dvs_;
 
 
@@ -506,7 +509,7 @@ namespace highs::bilevel::core
       std::unique_ptr<LpSolverInterface> user_dual_lp_;
       std::vector<double> user_dual_lb0_, user_dual_ub0_;
 
-      // Options::builtin_root_heuristics: false switches the built-in ROOT
+      // bilevel_root_heuristics: false switches the built-in ROOT
       // engines off (RootHeuristicPass engines, the sepa-round lane, the
       // kRootDone re-run and DVS-nopoint).  Node heuristics are unaffected.
       bool builtin_root_ = true;

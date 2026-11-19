@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  Dual-vertex search (HBS_DVS): a bilevel LP-LP root improvement
+/// @brief  Dual-vertex search (bilevel_dvs_seeded): a bilevel LP-LP root improvement
 ///         heuristic that walks the vertices of the LOWER-LEVEL DUAL
 ///         POLYHEDRON instead of flipping complementarity pairs one at a time.
 ///

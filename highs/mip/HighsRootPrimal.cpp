@@ -7,7 +7,7 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 // Root primal stack, MIP side (bilevel/core/root_primal.hpp,
 // bilevel/docs/heuristics.md "Root primal stack"): complementarity RINS
-// (HBS_CLNS) and the lambda overlay on the root LP point (HBS_ROOT_OVERLAY).
+// (bilevel_clns) and the lambda overlay on the root LP point (bilevel_root_dual_overlay).
 // Kept out of the stock HighsMipSolverData / HighsPrimalHeuristics
 // translation units, which only carry the call sites.
 #include <algorithm>
@@ -28,7 +28,7 @@
 #include "mip/HighsSearch.h"
 
 bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
-  // COMPLEMENTARITY RINS (HBS_CLNS, default on): pin the pairs on which
+  // COMPLEMENTARITY RINS (bilevel_clns, default on): pin the pairs on which
   // the incumbent and the root LP agree and search the restricted pair tree
   // (HighsPrimalHeuristics::complementarityLns).  Root only, before the
   // first node.  Relaxation ladder (clns_ladder, unpin fractions): a
@@ -37,9 +37,9 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
   // budget (clns_time, budget seconds: effort seconds under
   // HBS_DETERMINISTIC, see complementarityLns) over the whole ladder.
   const auto& rpc = highs::bilevel::core::root_primal_config();
-  // Options::builtin_root_heuristics(false) reaches here as the HiGHS option
-  // mip_bilevel_root_heuristics (AND with the env knob).
-  if (!rpc.clns || !mipsolver.options_mip_->mip_bilevel_root_heuristics ||
+  // The umbrella bilevel_root_heuristics=off switches it off too.
+  if (!mipsolver.options_mip_->bilevel_clns ||
+      !mipsolver.options_mip_->bilevel_root_heuristics ||
       mipsolver.submip || numComplementarityPairs() == 0 ||
       num_nodes != num_nodes_before_run)
     return false;
@@ -120,8 +120,8 @@ void HighsMipSolverData::printComplementarityLnsRow(double ub_before,
 
 void HighsMipSolverData::rootLambdaOverlayAtHook(
     const ExternalMipSolutionQueryOrigin origin) {
-  if (!highs::bilevel::core::root_primal_config().root_overlay ||
-      !mipsolver.options_mip_->mip_bilevel_root_heuristics)
+  if (!mipsolver.options_mip_->bilevel_root_dual_overlay ||
+      !mipsolver.options_mip_->bilevel_root_heuristics)
     return;
   // At the first root LP only after an expensive root LP (min_root effort
   // seconds) -- the regime where the root portfolio / lane / fallback cost
@@ -151,7 +151,7 @@ void HighsMipSolverData::rootLambdaOverlayAtHook(
 
 void HighsMipSolverData::rootLambdaOverlay(const std::vector<double>& sol,
                                            const char* origin) {
-  if (mipsolver.submip || !lambdaCleanupEnabled() || !lambda_cleanup_.built)
+  if (mipsolver.submip || !lambda_cleanup_.built)
     return;
   if (numComplementarityPairs() == 0 || getDomain().infeasible()) return;
   // Universal early exit: the incumbent already closes the root gap.

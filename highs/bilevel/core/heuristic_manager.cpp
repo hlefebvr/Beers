@@ -23,9 +23,11 @@ HeuristicManager::heur_pool_left() const
 HeuristicManager::Real
 HeuristicManager::heur_pool_size(const HighsCallbackOutput* d) const
       {
-        Real frac = Real(0.05);
-        if (const char* f = std::getenv("HBS_HEUR_POOL_FRAC"))
-          frac = Real(std::atof(f));
+        // Strict parse: a word (off, ...) keeps 0.05 instead of selecting
+        // the legacy pool below, which only a number <= 0 does.
+        const Real frac =
+          Real(::highs::bilevel::util::hbs_env_number("HBS_HEUR_POOL_FRAC",
+                                                      0.05));
         if (frac > Real(0))
           return std::max(Real(2), frac * padm_opts_.bnb_time_limit);
         // --- legacy (HBS_HEUR_POOL_FRAC <= 0): pool sized from the root work
@@ -152,8 +154,10 @@ HeuristicManager::node_heur_pool_exhausted() const
 // is this object's state; the reformulation only supplies the instance.
 void
 HeuristicManager::configure_root_engines(const InstanceData& data,
-                                         const PadmRootOptions& opts)
+                                         const PadmRootOptions& opts,
+                                         const FeatureControlFields& features)
       {
+        features_ = features;
         // Greedy follower-response heuristic, peer of PADM, at every thread
         // count.  It runs FIRST, ahead of PADM: it targets large
         // pure-continuous LP-LP models where PADM does not complete a single
@@ -168,9 +172,8 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
         // budget (min_cap = bnb_time_left) without the greedy seed cut.  On
         // air04-0.1 at -j 4 that was 396 s of a 400 s limit in root PADM,
         // 31 tree nodes, time limit -- against 11.5 s with greedy first.
-        // HBS_GREEDY=0 opts out.
-        greedy_enabled_ =
-          ::highs::bilevel::util::hbs_env_on("HBS_GREEDY", true);
+        // bilevel_greedy=off opts out.
+        greedy_enabled_ = features.bilevel_greedy;
 
         // ---- Coupling gate -------------------------------------------------
         // Greedy completes a fixed leader to the follower's response.  What
@@ -297,7 +300,7 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
           // -t 300: with greedy it reports 468435 against a dual of 259.5 --
           // a 99.94% gap on a TIME LIMIT solve -- and the incumbent then arms
           // a 15.1 s complementarity probe that moves the bound by zero.
-          // With HBS_GREEDY=0, PADM gets the freed budget, runs four passes,
+          // With bilevel_greedy=off, PADM gets the freed budget, runs four passes,
           // and finds nothing: primal inf, SAME dual 259.5, 138 vs 136 nodes.
           // So what the gate costs is one worthless-but-feasible point on an
           // instance that times out either way.
@@ -310,7 +313,7 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
           const bool completion_gated = coupling_gated && greedy_enabled_;
           if (completion_gated)
             {
-              if (opts.mode != 0 && ::highs::bilevel::util::hbs_verbose())
+              if (opts.root && ::highs::bilevel::util::hbs_verbose())
                 std::cout << "[greedy-root] disabled: " << coupling_frac_
                           << " of all rows are upper-level rows containing "
                              "lower-level variables (> " << coupling_max
@@ -320,8 +323,8 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
         }
 
         // LP-point rounding (side-fix + polish), the cheapest peer: one
-        // warm LP per root point.  HBS_ROUND=0 opts out.
-        rounding_enabled_ = ::highs::bilevel::util::hbs_env_on("HBS_ROUND", true);
+        // warm LP per root point.  bilevel_rounding=off opts out.
+        rounding_enabled_ = features.bilevel_rounding;
         // The two rounding lanes did OPPOSITE jobs and the 434 attribution
         // sweep separated them cleanly.  Only ONE is left:
         //

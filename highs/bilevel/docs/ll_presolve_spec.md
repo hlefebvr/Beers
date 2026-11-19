@@ -64,9 +64,9 @@ all of them plus a re-expansion pass. Bound pinning delivers the same Δk
 ## 2. Component C1 — `LLPresolve` (new: `highs/bilevel/core/ll_presolve.h`)
 
 Runs at the top of `KktReformulation::build_model()` on `data_` +
-`primal_vars`, before `hpr`. Env gate `HBS_LL_PRESOLVE` (default **on**;
-`HBS_LL_PRESOLVE=off` disables; sub-gates `HBS_LL_DUALITY_FIX`,
-`HBS_LL_DEADROWS`, `HBS_LL_ELASTIC` for A/B).
+`primal_vars`, before `hpr`. Env gate `bilevel_presolve_lower_level` (default **on**;
+`bilevel_presolve_lower_level=off` disables; sub-gates `bilevel_ll_duality_fixing`,
+`bilevel_ll_dead_rows`, `bilevel_ll_elastic_chain` for A/B).
 
 **Rule order matters**: fixings shrink the boxes the FBBT uses.
 
@@ -141,7 +141,7 @@ Certificate note: this chain is regime-1-sound because every input fact
 (release, dead row) was follower-only certified; the stationarity system is
 follower data by construction.
 
-### C1.e Empty-D rows (`HBS_LL_EMPTY_D`, 2026-09-11)
+### C1.e Empty-D rows (`bilevel_ll_empty_d_rows`, 2026-09-11)
 
 NAMING NOTE: the source calls the dominated-bounds rule **C1.d** (it postdates
 this section's "C1.d Records & stats" heading, which was never renamed), so
@@ -238,7 +238,7 @@ recorded implied bound (the member guard at `changeImplCol*` stays intact).
 
 C3 used to run in the front end: the stationarity interval FBBT over the
 dual columns, committing every finite λ/μ upper bound onto the KKT model
-(`LLPresolve::lambda_fbbt_commit`, env gate `HBS_LAMBDA_FBBT`).  It is a
+(`LLPresolve::lambda_fbbt_commit`, behind its own environment switch).  It is a
 presolve of the REFORMULATED model, so it moved:
 `HPresolve::complementarityBoundTighten` commits the finite upper bounds its
 scratch FBBT pass (all rows, members included) derives on the pairs' DUAL
@@ -328,8 +328,8 @@ highs/bilevel/core/ll_presolve.h) reduces the bilevel instance:
   treated like a dead row.
 - C3 lambda-ub FBBT: moved into HPresolve (section 4).
 
-Env gates: HBS_LL_PRESOLVE (master, default on; "off"/"0" disables),
-sub-gates HBS_LL_DUALITY_FIX / HBS_LL_DEADROWS / HBS_LL_ELASTIC. A stats
+Env gates: bilevel_presolve_lower_level (master, default on; "off"/"0" disables),
+sub-gates bilevel_ll_duality_fixing / bilevel_ll_dead_rows / bilevel_ll_elastic_chain. A stats
 block ("Lower-level presolve") is printed next to the "Bilevel structure"
 report after build_model().
 
@@ -451,9 +451,9 @@ the deductions COMMITTED are exactly the pre-existing ones.
 
 ---
 
-# Component C5 — vacuous-dual redundancy release (HBS_COMPL_REDUNDANCY)
+# Component C5 — vacuous-dual redundancy release (bilevel_presolve_compl_redundancy)
 
-Env gate `HBS_COMPL_REDUNDANCY` (default **ON** -- `hbs_env_on(..., true)`
+Env gate `bilevel_presolve_compl_redundancy` (default **ON** -- `hbs_env_on(..., true)`
 at `HPresolve.cpp`; set `0`/`off` to disable).  This was documented as an
 off-by-default experiment arm until 2026-09, which understated the risk
 surface of a soundness-critical release rule.  Implemented in
@@ -592,9 +592,9 @@ incumbent 12320).
 
 ---
 
-# Component C6 — up-front complementarity infeasibility prescan (HBS_COMPL_PRESCAN)
+# Component C6 — up-front complementarity infeasibility prescan (bilevel_presolve_compl_prescan)
 
-Default **ON**; `HBS_COMPL_PRESCAN=0` restores the pre-C6 behaviour exactly.
+Default **ON**; `bilevel_presolve_compl_prescan=off` restores the pre-C6 behaviour exactly.
 Implemented in `HPresolve::complInfeasiblePrescan`, called from
 `HPresolve::presolve` immediately **before** `initialRowAndColPresolve`.
 
@@ -662,7 +662,7 @@ one column scan instead of two.
    postsolve record, no deletion; the only mutable state it touches is a
    function-local `rowScaleCache`.  A run in which the prescan does not fire
    is therefore bit-identical to a run without it, which is what makes
-   `HBS_COMPL_PRESCAN=0` an exact A/B and confines the entire risk surface
+   `bilevel_presolve_compl_prescan=off` an exact A/B and confines the entire risk surface
    to the instances on which it fires.
 
 ## Placement note (why not earlier still)
