@@ -88,7 +88,7 @@ enum MipSolutionSource : int {
   // instances and improves on the root by a median 6.3%, with no way to say
   // how much of that is ours.  "D" because lambda are the duals it repairs.
   kSolutionSourceBilevelLambdaOverlay,  // D
-  // Dual-vertex search (HBS_DVS, bilevel/core/dual_vertex_search): walks
+  // Dual-vertex search (bilevel_dvs_seeded, bilevel/core/dual_vertex_search): walks
   // pivots of the follower's dual polyhedron from a root point.
   kSolutionSourceBilevelVertex,  // W
   // Complementarity RINS (HBS_CLNS, HighsRootPrimal.cpp): pins the pairs the

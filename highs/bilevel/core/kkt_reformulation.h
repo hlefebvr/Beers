@@ -369,12 +369,6 @@ namespace highs::bilevel
         for (const auto& u : heur_.user_heuristics_) n.push_back(u.name);
         return n;
       }
-      // Options::builtin_root_heuristics: the bilevel side reads the manager
-      // flag, the MIP side's CLNS / root overlay the HiGHS option
-      // mip_bilevel_root_heuristics set here on the KKT model.  Call before
-      // setup_root_heuristics.  true leaves the model's options untouched.
-      void
-      set_builtin_root_heuristics(bool on);
       // Undo the HIGHS_USERSOL_NODE_FREQ the user-owned node cadence set
       // (no-op otherwise).  Called by the solver once run_mip returns.
       void

@@ -360,8 +360,19 @@ HiGHSBilevelSolver::setup_heuristics(const Options& options,
         // warm-started from the root LP point; the manager injects the best
         // candidate as a first incumbent for the B&B.
         {
+          // bilevel_padm_root=off and bilevel_padm_node=off are mode 0 and
+          // node frequency 0 of the PADM options.
+          const FeatureControlFields& features = problem_.feature_controls();
+          if (options.padm_mode() < 1 || options.padm_mode() > 3)
+            throw std::invalid_argument(
+                "padm_mode must be 1, 2 or 3; switch root PADM off with "
+                "the option bilevel_padm_root=off");
+          if (options.padm_node_freq() < 1)
+            throw std::invalid_argument(
+                "padm_node_freq must be at least 1; switch node PADM off "
+                "with the option bilevel_padm_node=off");
           typename Problem::PadmRootOptions padm_opts;
-          padm_opts.mode            = options.padm_mode();
+          padm_opts.mode = features.bilevel_padm_root ? options.padm_mode() : 0;
           padm_opts.initial_penalty = options.padm_penalty();
           padm_opts.time_limit      = options.padm_time_limit();
           padm_opts.max_iteration   = options.padm_max_iteration();
@@ -369,9 +380,8 @@ HiGHSBilevelSolver::setup_heuristics(const Options& options,
           padm_opts.nominal_time_limit = options.time_limit();
           padm_opts.threads         = configured_threads();
           padm_opts.seed_primal     = options.padm_seed_primal();
-          padm_opts.node_freq       = options.padm_node_freq();
-          problem_.set_builtin_root_heuristics(
-            options.builtin_root_heuristics());
+          padm_opts.node_freq =
+              features.bilevel_padm_node ? options.padm_node_freq() : 0;
           problem_.setup_root_heuristics(padm_opts);
         }
         // Registered user heuristics, one row in the open reformulation
@@ -525,10 +535,10 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
         std::cout << lg::log_row("Strong duality",
                                  "root aggregation (permanent model rows)");
         // Printed only when switched off, so a default banner is unchanged.
-        if (!options.builtin_root_heuristics())
+        if (!resolved.bilevel_root_heuristics)
           std::cout << lg::log_row("Root heuristics",
                                    "built-in off (user + HiGHS only)");
-        if (options.padm_mode() == 0)
+        if (!resolved.bilevel_padm_root)
           std::cout << lg::log_row("PADM", "off");
         else
           {
@@ -542,7 +552,7 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
             p += options.padm_seed_primal() ? "primal seed" : "dual seed";
             std::cout << lg::log_row("PADM", p);
             std::cout << lg::log_row_cont(
-              options.padm_node_freq() == 0
+              !resolved.bilevel_padm_node
                   ? std::string("root only")
                   : ("nodes every " + std::to_string(options.padm_node_freq())));
           }

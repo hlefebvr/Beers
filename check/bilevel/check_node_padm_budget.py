@@ -84,7 +84,7 @@ solver = instance = None
 # lambda overlay off, and node PADM at every published node from the start
 # (no warm-up), so it runs before the tree's first feasible leaf (Linux CI
 # found an incumbent first at the default cadence).
-NO_INC_ENV = {'HBS_LAMBDA_CLEANUP': '0', 'HBS_PADM_NODE': '1',
+NO_INC_ENV = {'HBS_LAMBDA_CLEANUP': '0', 'HBS_TEST_PADM_NODE_FREQ': '1',
               'HBS_NODE_HEUR_START': '0'}
 NO_INC_ARGS = ['--no-builtin-root-heur',
                '--highs-option', 'mip_heuristic_effort=0',
@@ -201,7 +201,7 @@ def check_measure(subs, label, per_solve_iterations=False):
 
 # Node PADM at every published node from the start, so that 300 nodes see
 # enough node runs (the default cadence first fires after ~400 nodes here).
-EVERY_NODE_ENV = {'HBS_PADM_NODE': '1', 'HBS_NODE_HEUR_START': '0',
+EVERY_NODE_ENV = {'HBS_TEST_PADM_NODE_FREQ': '1', 'HBS_NODE_HEUR_START': '0',
                   'HBS_PADM_SUBSOLVE_TRACE': '1'}
 
 

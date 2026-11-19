@@ -120,6 +120,39 @@ namespace highs::bilevel::core
              "Lazy capacity-bound tightening of the exact strong-duality "
              "row's McCormick rows",
              "HBS_SD_CAPBOUND_LAZY"),
+      // Primal heuristics.
+      on_off("bilevel_root_heuristics", &F::bilevel_root_heuristics,
+             "Every built-in bilevel root heuristic (greedy, rounding, root "
+             "PADM and its lanes, the dual-vertex searches, complementarity "
+             "RINS, the root lambda overlay); node PADM, HiGHS and user "
+             "heuristics are not affected",
+             "--no-builtin-root-heur"),
+      on_off("bilevel_greedy", &F::bilevel_greedy,
+             "Greedy follower-response completion of the root point",
+             "HBS_GREEDY"),
+      on_off("bilevel_rounding", &F::bilevel_rounding,
+             "LP-point rounding: side-fix and polish of the root point",
+             "HBS_ROUND"),
+      on_off("bilevel_padm_root", &F::bilevel_padm_root,
+             "PADM at the root (its stopping mode is -P)",
+             "-P"),
+      on_off("bilevel_padm_node", &F::bilevel_padm_node,
+             "PADM from the LP point of every 50th evaluated open node",
+             "HBS_PADM_NODE"),
+      on_off("bilevel_padm_lanes", &F::bilevel_padm_lanes,
+             "Two cold PADM twin lanes beside the root chain, on spare "
+             "threads only",
+             "HBS_PADM_LANES"),
+      on_off("bilevel_dvs_seeded", &F::bilevel_dvs_seeded,
+             "Dual-vertex search seeded from the root chain's best point",
+             "HBS_DVS"),
+      on_off("bilevel_dvs_root_lp", &F::bilevel_dvs_root_lp,
+             "Dual-vertex search lane from the root LP point",
+             "HBS_DVS_ROOTLP"),
+      on_off("bilevel_dvs_no_point", &F::bilevel_dvs_no_point,
+             "Dual-vertex search in feasibility mode when the root has no "
+             "point",
+             "HBS_DVS_NOPOINT"),
       // MIP solver.
       on_off("bilevel_lambda_probing", &F::bilevel_lambda_probing,
              "Lambda-side node probing: at each node, probe the dual member "

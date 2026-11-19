@@ -951,20 +951,13 @@ KktReformulation::restore_user_node_env()
       }
 
 void
-KktReformulation::set_builtin_root_heuristics(bool on)
-      {
-        heur_.builtin_root_ = on;
-        // Only the OFF value is written: the default leaves the model's
-        // options exactly as configure() (and --highs-option) left them.
-        if (!on)
-          model_.setOptionValue("mip_bilevel_root_heuristics", false);
-      }
-
-void
 KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
       {
-        heur_.configure_root_engines(data_, opts);
-        // Options::builtin_root_heuristics(false): no completion engine is
+        // bilevel_root_heuristics: the bilevel side reads the manager's flag,
+        // the MIP side (CLNS, root overlay) the KKT model's option.
+        heur_.builtin_root_ = features_.bilevel_root_heuristics;
+        heur_.configure_root_engines(data_, opts, features_);
+        // bilevel_root_heuristics=off: no completion engine is
         // ever built (nor the sepa lane that shares it).  PADM stays
         // configured -- node PADM is not a root heuristic -- and builds its
         // persistent instance at the first node run instead (padm_run_node).

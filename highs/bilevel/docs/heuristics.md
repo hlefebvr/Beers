@@ -177,10 +177,10 @@ heuristic is disabled for the rest of the solve.
 built-in bilevel **root** heuristic: the root pass engines (completion + polish, DVS root-LP,
 PADM root, the alternate-seed pass, the PADM lanes, DVS seeded), the separation-round
 completion lane, the end-of-root re-run, DVS no-point, and the MIP-side complementarity RINS
-and root λ-overlay (through the HiGHS option `mip_bilevel_root_heuristics`, so no environment
+and root λ-overlay (through the HiGHS option `bilevel_root_heuristics`, so no environment
 is mutated). None of their engine instances is built. Untouched: upstream HiGHS heuristics,
 node PADM (which then builds its persistent instance at its first node run) and node rounding,
-and user heuristics. The env knobs (`HBS_GREEDY`, `HBS_CLNS`, ...) keep working on top (AND).
+and user heuristics. The env knobs (`bilevel_greedy`, `HBS_CLNS`, ...) keep working on top (AND).
 The banner shows a `Root heuristics  built-in off` row.
 
 ## Coexistence
@@ -204,7 +204,7 @@ registrations leave the built-in log unchanged.
 ## PADM twin lanes (2026-09-29)
 
 At `-j >= 2` the root portfolio pass runs cold PADM **lanes** beside the
-serial chain (`HBS_PADM_LANES`, default 1).  The chain -- completion, polish,
+serial chain (`bilevel_padm_lanes`, default 1).  The chain -- completion, polish,
 padm-root, the alternate-seed pass, DVS -- is lane 0.
 
 Mechanism:
@@ -302,7 +302,7 @@ Mechanism:
   reaches -46.27.
 * Memory gate (5e6 KKT nnz, a constant): each lane instance is a
   full InstanceData copy plus two HiGHS models.
-* `HBS_PADM_LANES=2` is the measurement arm: the same two runs with the same
+* `bilevel_padm_lanes=2` is the measurement arm: the same two runs with the same
   budgets, one after the other after the alternate pass, at any `-j`.
 
 What the code GUARANTEES: the lanes never write chain state, and the serial
@@ -899,12 +899,12 @@ candidate is discarded. 2546 lb pins are involved on that instance.
 | `lotsize_0_100` | TL / 96210 | 3.05s / 1505 | 3.05s / 1505 | 3.13s / 1505 |
 
 THE CONTROL THAT MATTERS, because the obvious one is misleading:
-`HBS_GREEDY=0` on the lb arm gives 142.23s / 15 nodes, which reads like a
-search regression no heuristic change can touch. It is not. `HBS_GREEDY=0` on
+`bilevel_greedy=off` on the lb arm gives 142.23s / 15 nodes, which reads like a
+search regression no heuristic change can touch. It is not. `bilevel_greedy=off` on
 the UB-ONLY arm gives 303.77s TIME LIMIT at a 32% gap / 36 nodes -- the ub-only
 arm's 12s close is ENTIRELY greedy's candidate too. Against that control the
 C1.d lb rule IMPROVES the search on this instance (303.77s TL -> 142.23s
-optimal); what it cost was the heuristic. Never read a `HBS_GREEDY=0` number on
+optimal); what it cost was the heuristic. Never read a `bilevel_greedy=off` number on
 one arm as a statement about the other.
 
 ### The second channel: greedy's duals are read even when its candidate is not injected
@@ -926,7 +926,7 @@ to a lottery draw. Node counts for the SAME optimum, all deterministic:
 |---|---|---|---|
 | default | 126 | 702 | 2312 |
 | C1.d greedy alignment OFF | 126 | 378 | 378 |
-| `HBS_GREEDY=0` | 2058 | 2812 | 2812 |
+| `bilevel_greedy=off` | 2058 | 2812 | 2812 |
 
 Turning greedy OFF on the ub-only arm costs 126 -> 2058 nodes by itself: a
 bigger swing than anything C1.d's lb side or the aggregation does. Read the
@@ -1181,9 +1181,9 @@ node LP with degenerate duals.  Two ways around the 1-opt wall:
   From the ROOT LP point the min-gap vertex is the follower's dual optimum
   at the root leader; when its pinned LP is infeasible an elastic-gap
   feasibility phase walks D to a feasible pattern first.  DVS runs as the
-  seeded last engine (`HBS_DVS`), as an independent lane ahead of PADM on
-  coupling-heavy models (`HBS_DVS_ROOTLP`), and as the end-of-root no-point
-  fallback (`HBS_DVS_NOPOINT`, with start presolve and dual-start IPM).
+  seeded last engine (`bilevel_dvs_seeded`), as an independent lane ahead of PADM on
+  coupling-heavy models (`bilevel_dvs_root_lp`), and as the end-of-root no-point
+  fallback (`bilevel_dvs_no_point`, with start presolve and dual-start IPM).
   The seeded walk is skipped above 10 000 presolved nonzeros
   (`HBS_DVS_MAX_NNZ`): there it did 0 pivots and 1 LP in 97 of 97 calls
   over rpb-lean-434 / rpb-mid-434 (74.9 s, 91% of the seeded lane's cost).
@@ -1482,7 +1482,7 @@ MID config, primal-lab `runs/rv-*`):
 
 **Default flip (2026-09-28).**  The umbrella is gone and the stack ships
 ON: every knob in `root_primal.hpp` now carries the MID value as its own
-default and acts purely as a DISABLE switch (`HBS_CLNS=0`, `HBS_DVS=0`,
+default and acts purely as a DISABLE switch (`HBS_CLNS=0`, `bilevel_dvs_seeded=off`,
 ...).  Certified by `rpv2-300` on the 434-instance curated set -- 352 = 352
 solved, identical 299 opt / 53 infeas / 82 TL, 0 objective disagreements,
 0 primal-beats-dual, wall on the 352 common 1549.2 -> 1529.4 s (-1.28%),

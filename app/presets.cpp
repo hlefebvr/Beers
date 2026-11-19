@@ -28,15 +28,10 @@ namespace highs::bilevel::app
         // cuts in this setup: litbase-cnone-300 vs litbase-300).
         "none",
         {
-          // Primal heuristics: root PADM and node PADM only.
-          {"HBS_GREEDY",               "0"},
-          {"HBS_ROUND",                "0"},
-          {"HBS_DVS",                  "0"},
-          {"HBS_DVS_ROOTLP",           "0"},
-          {"HBS_DVS_NOPOINT",          "0"},
+          // Primal heuristics: root PADM and node PADM only (the others are
+          // options below).
           {"HBS_CLNS",                 "0"},
           {"HBS_ROOT_OVERLAY",         "0"},
-          {"HBS_PADM_LANES",           "0"},
           // Root probing (with it the probe's own reduced-cost fixing),
           // pair propagation, reduced-cost tightening.
           {"HIGHS_COMPL_PROBE",        "0"},
@@ -51,6 +46,13 @@ namespace highs::bilevel::app
           {"HBS_PAIR_RESTART",         "0"},
         },
         {
+          // Primal heuristics: root PADM and node PADM only.
+          {"bilevel_greedy",                  "off"},
+          {"bilevel_rounding",                "off"},
+          {"bilevel_dvs_seeded",              "off"},
+          {"bilevel_dvs_root_lp",             "off"},
+          {"bilevel_dvs_no_point",            "off"},
+          {"bilevel_padm_lanes",              "off"},
           {"bilevel_lambda_probing",          "off"},
           // Strong duality: no exact SD row.
           {"bilevel_sd_exact_row",            "off"},

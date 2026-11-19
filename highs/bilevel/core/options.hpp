@@ -45,7 +45,6 @@ namespace highs::bilevel
         , parallel_tree_(false)
         , random_seed_(0)
         , preset_()
-        , builtin_root_heuristics_(true)
         , memory_limit_gb_(0.0)
       {}
 
@@ -86,9 +85,11 @@ namespace highs::bilevel
       /// completion lane, the end-of-root re-run, DVS no-point, and the
       /// MIP side's complementarity RINS and root lambda overlay.  Node
       /// PADM / node rounding, upstream HiGHS heuristics and user heuristics
-      /// (HiGHSBilevelSolver::add_heuristic) are unaffected.  CLI:
-      /// --no-builtin-root-heur.
-      Options& builtin_root_heuristics(bool v)    { builtin_root_heuristics_ = v;     return *this; }
+      /// (HiGHSBilevelSolver::add_heuristic) are unaffected.  Shorthand for
+      /// the option bilevel_root_heuristics (appended to the option list);
+      /// CLI: --no-builtin-root-heur.
+      Options& builtin_root_heuristics(bool v)
+      { return add_highs_option("bilevel_root_heuristics", v ? "on" : "off"); }
       /// One `name=value` HiGHS option setting (a feature control such as
       /// bilevel_lambda_probing, or any stock option), appended to the
       /// ordered list: a later setting of the same name wins.
@@ -122,7 +123,6 @@ namespace highs::bilevel
       bool  parallel_tree()                const { return parallel_tree_; }
       int   random_seed()                  const { return random_seed_; }
       const std::string& preset()          const { return preset_; }
-      bool  builtin_root_heuristics()      const { return builtin_root_heuristics_; }
       const std::vector<std::pair<std::string, std::string>>& highs_options() const
       { return highs_options_; }
       /// Whether entry `i` of highs_options() came from the preset.
@@ -141,7 +141,8 @@ namespace highs::bilevel
       bool  complementarity_cuts_;
       bool  complementarity_root_cuts_;
       bool  complementarity_node_cuts_;
-      /// PADM root heuristic: 0 = off, 1 = stop at first feasible point,
+      /// PADM root heuristic's stopping mode (the heuristic itself is the
+      /// option bilevel_padm_root): 1 = stop at first feasible point,
       /// 2 = run to a partial minimum, 3 = objective-cut improvement rounds
       /// (default: the rounds re-solve off warm bases, so 16-40 iterations
       /// cost the same ~2s as mode 2's 3 and land within a fraction of a
@@ -154,7 +155,8 @@ namespace highs::bilevel
       bool  padm_seed_primal_;    //< Seed root (x,y) and open with the 2nd problem,
                                    //  as standalone PADM does (default); false seeds
                                    //  the root duals and opens with the 1st
-      int   padm_node_freq_;      //< Node-level PADM every K-th open node (0 = root only)
+      int   padm_node_freq_;      //< Node-level PADM every K-th open node (K >= 1; the
+                                   //  switch is the option bilevel_padm_node)
       /// HiGHS presolve string for the MAIN KKT model ("choose" = HiGHS
       /// default). "off" is the supported route to original-column-space
       /// debugging (HIGHS_COMPL_CUT_CHECK_SOL, presolve A/B) -- the
@@ -177,8 +179,6 @@ namespace highs::bilevel
       /// of highs_options_ and its remaining knobs reach the solver through
       /// the environment; this is carried only so the banner can name it.
       std::string preset_;
-      /// See builtin_root_heuristics(bool).
-      bool  builtin_root_heuristics_;
       Real  memory_limit_gb_;     //< GB cap on open-node storage estimate (0 = none)
       /// HiGHS options for the main KKT model, in order (-o / --option /
       /// --highs-option name=value, --options-file, the preset's settings in

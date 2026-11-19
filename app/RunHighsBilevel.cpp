@@ -200,25 +200,22 @@ main(int argc, char** argv)
   // bound-stall separation exit.  -C node/both/none still override.
   bool        complementarity_root_cuts = true;
   bool        complementarity_node_cuts = false;
-  // PADM root heuristic: 0=off, 1=first feasible, 2=partial minimum,
-  // 3=objective-cut improvement rounds (default).
-  // (mode sweeps: docs/heuristics.md)
+  // PADM root heuristic's stopping mode: 1=first feasible, 2=partial
+  // minimum, 3=objective-cut improvement rounds (default); -P off is the
+  // option bilevel_padm_root=off.  (mode sweeps: docs/heuristics.md)
   int         padm_mode = 3;
   double      padm_penalty = 0.0;  // 0 = scale-aware default
   // primal seed (root x,y first, exact LL duals second) matches how the
   // standalone PADM opens its alternation
   const bool  padm_seed_primal = true;
-  int         padm_node_freq = 50;     // node-level PADM every K-th open node (0=off)
+  int         padm_node_freq = 50;     // node-level PADM every K-th open node
   RelaxationMode relaxation = RelaxationMode::LP_LP;
   // HiGHS presolve for the main KKT model; "off" restores the
   // original-column-space debugging route (HIGHS_COMPL_CUT_CHECK_SOL,
   // presolve A/B) that the HBS_PRESOLVE knob cull removed.
   std::string presolve = "choose";
-  // --no-builtin-root-heur: Options::builtin_root_heuristics(false).
-  bool builtin_root_heuristics = true;
 
   auto parse_padm_mode = [](const std::string& m, int fallback) {
-    if (m == "off")        return 0;
     if (m == "first")      return 1;
     if (m == "stationary") return 2;
     if (m == "improve")    return 3;
@@ -439,8 +436,20 @@ main(int argc, char** argv)
           cut_mode_given = true;
           break;
         case kOptPreset: preset_name = optarg; break;
-        case kOptNoBuiltinRootHeur: builtin_root_heuristics = false; break;
-        case 'P': padm_mode = parse_padm_mode(optarg, padm_mode); break;
+        case kOptNoBuiltinRootHeur:
+          highs_options.emplace_back("bilevel_root_heuristics", "off");
+          break;
+        case 'P':
+          // -P off is the option bilevel_padm_root=off; a mode switches it
+          // (back) on.  An unknown value changes nothing.
+          if (std::string(optarg) == "off")
+            highs_options.emplace_back("bilevel_padm_root", "off");
+          else if (parse_padm_mode(optarg, 0) != 0)
+            {
+              padm_mode = parse_padm_mode(optarg, padm_mode);
+              highs_options.emplace_back("bilevel_padm_root", "on");
+            }
+          break;
         case 'Q': padm_penalty = parse_double(optarg, "PADM penalty (-Q)"); break;
         case 'p':
           presolve = optarg;
@@ -506,11 +515,20 @@ main(int argc, char** argv)
         }
     }
 
-  // boolean/integer knobs go through hbs_env_on/hbs_env_int so "off"/"on"
-  // words and "=0" behave consistently (defaulting to the CLI value when
-  // the variable is unset)
-  padm_node_freq =
-    highs::bilevel::util::hbs_env_int("HBS_PADM_NODE", padm_node_freq);
+  // Test hook (ctest hbs_padm_work_*): node PADM every K-th evaluated
+  // open node instead of every 50th.  Node PADM itself is the option
+  // bilevel_padm_node.
+  if (const char* k = std::getenv("HBS_TEST_PADM_NODE_FREQ"))
+    {
+      padm_node_freq =
+        highs::bilevel::util::hbs_env_int("HBS_TEST_PADM_NODE_FREQ", 0);
+      if (padm_node_freq < 1)
+        {
+          std::cerr << "HBS_TEST_PADM_NODE_FREQ='" << k
+                    << "' is not a positive integer\n";
+          return kExitError;
+        }
+    }
 
   // Expose -V to the deeper layers (HiGHS MIP core) that have no access to the
   // Options object -- currently the "Src:" legend gate. Unset otherwise so a
@@ -558,8 +576,7 @@ main(int argc, char** argv)
         .threads(threads)
         .parallel_tree(parallel_tree)
         .random_seed(random_seed)
-        .preset(preset_banner)
-        .builtin_root_heuristics(builtin_root_heuristics);
+        .preset(preset_banner);
       for (const auto& kv : preset_options)
         options.add_preset_option(kv.first, kv.second);
       for (const auto& kv : highs_options)

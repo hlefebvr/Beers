@@ -418,7 +418,7 @@ namespace highs::bilevel
           0.1 * double(r_.heur_.padm_opts_.nominal_time_limit));
       }
 
-      // HBS_DVS_NOPOINT (default ON, see root_primal.hpp): the root is done (this call point is
+      // bilevel_dvs_no_point (default ON, feature_controls.h): the root is done (this call point is
       // only reached when the root LP is not infeasible), the whole root
       // portfolio ran -- both passes -- and there is still NO point: run the
       // root-LP DVS once more, seeded at the last root point the portfolio
@@ -430,7 +430,7 @@ namespace highs::bilevel
                                   HighsCallbackInput* data_in,
                                   bool after_pass)
       {
-        if (!root_primal_config().dvs_nopoint || r_.heur_.dvs_nopoint_done_)
+        if (!r_.heur_.features_.bilevel_dvs_no_point || r_.heur_.dvs_nopoint_done_)
           return;
         r_.heur_.dvs_nopoint_done_ = true;
         // data_out is the ENTRY snapshot: a portfolio pass run in this same
@@ -978,7 +978,7 @@ namespace highs::bilevel
         return StopReason::kNone;
       }
 
-      // ---- PADM twin lanes (HBS_PADM_LANES) ----------------------------
+      // ---- PADM twin lanes (bilevel_padm_lanes) ----------------------------
       // At -j >= 2, cold PADM runs start HERE, beside the serial chain
       // below, each on its own instance from the published root LP point
       // (never the alternate seed): "dual first" seeds the root DUALS, so
@@ -994,22 +994,23 @@ namespace highs::bilevel
       // the wall clamp), and NEVER charged to heur_spent_ -- the sepa
       // lane's `heur_pool_left() <= 0` gate reads it.
       //
-      // HBS_PADM_LANES=2 is the sequential measurement arm: the same two
-      // runs with the same budgets, one after the other on the pass's
-      // timeline after the alternate pass, at any -j.  0 is off; any
-      // other value means 1.
+      // bilevel_padm_lanes (default on) runs them on spare threads only.
+      // The test hook HBS_TEST_PADM_LANES_SEQUENTIAL=1 runs the same two
+      // runs with the same budgets one after the other on the pass's
+      // timeline after the alternate pass, at any -j (ctest
+      // hbs_deterministic_backend_highs); it is no feature control.
       // (design record: docs/heuristics.md, "PADM twin lanes (2026-09-29)")
       void
       RootHeuristicPass::start_padm_lanes()
       {
-        const int lanes_mode =
-          ::highs::bilevel::util::hbs_env_int("HBS_PADM_LANES", 1);
-        lanes_seq_ = lanes_mode == 2;
+        const bool lanes_on = m_.features_.bilevel_padm_lanes;
+        lanes_seq_ = lanes_on && ::highs::bilevel::util::hbs_env_on(
+                                     "HBS_TEST_PADM_LANES_SEQUENTIAL", false);
         const int host_threads = int(m_.padm_opts_.threads);
         n_lanes_ = 0;
         if (lanes_seq_)
           n_lanes_ = 2;
-        else if (lanes_mode != 0)
+        else if (lanes_on)
           n_lanes_ = host_threads >= 3 ? 2 : (host_threads >= 2 ? 1 : 0);
         if (n_lanes_ > 0)
           {
@@ -1123,7 +1124,7 @@ namespace highs::bilevel
       // dropping four that each had a comment saying why they were there.
       // All four were live at the defaults:
       //
-      //   HBS_ROUND=0 stopped disabling the root polish entirely (a
+      //   bilevel_rounding=off stopped disabling the root polish entirely (a
       //     shipped, documented configuration, set by the six ctg-paper-*
       //     all-heuristics-off baselines, which were then running a
       //     polish LP per greedy candidate);
@@ -1304,11 +1305,11 @@ namespace highs::bilevel
       // no-point run.  Neither word is the NAME of a run: the names say
       // what the walk starts from.
       //
-      // HBS_DVS_ROOTLP (default ON, see root_primal.hpp): root-LP DVS as a regular lane AHEAD
+      // bilevel_dvs_root_lp (default ON, feature_controls.h): root-LP DVS as a regular lane AHEAD
       // of PADM, with the short cap (HBS_DVS_TIME, default 1 s, no start
       // presolve), only where the completion
       // does not open the chain (coupling-heavy models, coupling > 0.10,
-      // or HBS_GREEDY=0) -- there PADM is otherwise the only
+      // or bilevel_greedy=off) -- there PADM is otherwise the only
       // producer.  The lane is INDEPENDENT: its point neither cuts nor
       // seeds PADM, it competes in inject_best (and, as a point in hand,
       // shrinks PADM's no-point cap via have_point()).  Measured and
@@ -1319,7 +1320,7 @@ namespace highs::bilevel
       void
       RootHeuristicPass::run_dvs_lane()
       {
-        const bool dvs_rootlp = rpc_.dvs_rootlp;
+        const bool dvs_rootlp = m_.features_.bilevel_dvs_root_lp;
         const double dvs_rootlp_time = rpc_.dvs_time;
         const bool completion_opens = m_.greedy_enabled_;
         // Skip the lane when the root LP itself was expensive: the lane's
@@ -1346,13 +1347,14 @@ namespace highs::bilevel
             stopped_at_bound_ = true;
             return;
           }
-        // dvs_early_nopoint (on whenever HBS_DVS_NOPOINT is): the
+        // The early no-point call (on whenever bilevel_dvs_no_point is): the
         // lane found nothing because its cold start ran out of its short
         // cap (no presolve: satellites2-40 spends the whole 1 s in the
         // start LPs) and no point is in hand -> run the fallback
         // configuration NOW, ahead of PADM's no-point override, instead
         // of at the end of root.
-        const bool early_fb = rpc_.dvs_early_nopoint;
+        // The early no-point fallback is the no-point search, run early.
+        const bool early_fb = m_.features_.bilevel_dvs_no_point;
         const double root_eff =
           double(data_out_->synthetic_ticks) / double(det_ticks_per_sec());
         const bool skip_root_cost = root_eff > rootlp_cost_max * dvs_rootlp_time;
@@ -1543,7 +1545,7 @@ namespace highs::bilevel
           }
       }
 
-      // HBS_DVS: last engine, on the best candidate the CHAIN produced --
+      // bilevel_dvs_seeded: last engine, on the best candidate the CHAIN produced --
       // the lane candidates are not in `cands` yet, so this call is the
       // one a lanes-off pass makes.  A lane's better objective is not a
       // better DVS seed: on 2AP05-2 the dual-seed lane's -29.5 walks to
@@ -1808,7 +1810,7 @@ namespace highs::bilevel
                               const char* tag, const char* row)
       {
         const RootPrimalConfig& rpc = root_primal_config();
-        if (!rpc.dvs || r_.sd_exact_mode())
+        if (!r_.heur_.features_.bilevel_dvs_seeded || r_.sd_exact_mode())
           return;
         // dvs_max_nnz: the seeded walk is DEAD on big models, so do not
         // pay its start LP there.  Measured over rpb-lean-434 and
@@ -3433,7 +3435,7 @@ namespace highs::bilevel
         // The suffix names WHAT THE WALK IS SEEDED FROM, not where in the
         // chain it sits.  "lane" and "fallback" named the call site, which
         // said nothing about the mechanism and was actively wrong for the
-        // fallback: its early call point (dvs_early_nopoint, on by
+        // fallback: its early call point (on with bilevel_dvs_no_point, by
         // default) fires inside the lane, AHEAD of PADM, so a
         // position-based name would have read "end of root" for a run that
         // is not at the end of root.  On the 434-instance rpv2-300 run all

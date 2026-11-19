@@ -209,7 +209,7 @@ the relative parts apply in wall mode only, see above):
 | user follower response | per call: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s) |
 | PADM (`padm_run_root`) | max(1, `-t` left): the `-t` deadline only, floored at 1 s, no factor x cap; every LP block solve is tick-clamped at 1x the remaining budget since 2026-11-15 (see "Root-PADM work budget") |
 | node PADM (`padm_run_node`) | per run: min(`-t` left, max(1, kHeurWallFactor x F x budget) + 0.05 s), F = the block-solve clamp factor (1 with an incumbent, 5 without); see "Node-PADM work budget" |
-| PADM lane (`padm_run_lane`; default on at `-j` >= 2, `HBS_PADM_LANES=1`) | min(max(1, `-t` left), max(1, kLaneWallFactor x time_cap) - time spent since the lane's t0); kLaneWallFactor = 2 (`kkt_heuristics.h`) |
+| PADM lane (`padm_run_lane`; default on at `-j` >= 2, `bilevel_padm_lanes=on`) | min(max(1, `-t` left), max(1, kLaneWallFactor x time_cap) - time spent since the lane's t0); kLaneWallFactor = 2 (`kkt_heuristics.h`) |
 | greedy follower LP (`BilevelGreedy::give_budget`) | the `-t` deadline only (no factor x cap) |
 | rounding polish (`BilevelRounding::run`, #27) | per FIRE: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s), shared by its solves |
 | LP presolve of an auxiliary LP (HiGHS backend, since 2026-11-16) | none needed: the presolve's work is counted and stops on the request's work stop (`Highs::setPresolveWorkLimit`); the site's net above still applies |
@@ -451,7 +451,7 @@ budget). Before the fix it ran to the deadline.
 
 - **ctest `hbs_node_padm_load_independent`** (from #34) runs
   neos-1337307_0_100 with forced node PADM (`HBS_LAMBDA_CLEANUP=0
-  HBS_PADM_NODE=1 HBS_NODE_HEUR_START=0`, root and HiGHS heuristics off) at
+  bilevel_padm_node=on HBS_NODE_HEUR_START=0`, root and HiGHS heuristics off) at
   the default rate twice, once with every core busy: the node-PADM runs, their
   work and the tree must agree. Linux x86-64 does not reach the INVERT-heavy
   solve in those 100 nodes, so there it is a plain reproducibility check.

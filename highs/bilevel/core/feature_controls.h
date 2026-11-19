@@ -49,6 +49,16 @@ namespace highs::bilevel::core
     bool bilevel_strategy_value_cuts = true;
     bool bilevel_sd_exact_row = true;
     bool bilevel_sd_capacity_bounds = true;
+    // Primal heuristics.
+    bool bilevel_root_heuristics = true;
+    bool bilevel_greedy = true;
+    bool bilevel_rounding = true;
+    bool bilevel_padm_root = true;
+    bool bilevel_padm_node = true;
+    bool bilevel_padm_lanes = true;
+    bool bilevel_dvs_seeded = true;
+    bool bilevel_dvs_root_lp = true;
+    bool bilevel_dvs_no_point = true;
     // MIP solver.
     bool bilevel_lambda_probing = true;
   };
