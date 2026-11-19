@@ -5,11 +5,13 @@
 # The version comes from the git tags named beers-vX.Y.Z:
 #   HEAD tagged beers-v0.2.0          -> 0.2.0
 #   three commits after that tag      -> 0.2.0-3-g<sha>
-#   no beers-v* tag reachable         -> <beers/VERSION>-dev+g<sha>
-#   no git, or not a git work tree    -> <beers/VERSION>
-# with -dirty appended when tracked files differ from HEAD.  The header is
-# rewritten only when its content changes, so an unchanged version does not
-# recompile anything.
+#   no beers-vX.Y.Z tag reachable     -> <beers/VERSION>-dev+g<sha>
+#   no git, or SOURCE_DIR is not the top level of its git work tree (a copy
+#   vendored inside another repository)  -> <beers/VERSION>
+# with -dirty appended when tracked files differ from HEAD.  Only tags of
+# the form beers-v<digits>.<digits>.<digits> count.  The header is rewritten
+# only when its content changes, so an unchanged version does not recompile
+# anything.
 if(NOT SOURCE_DIR OR NOT OUTPUT)
   message(FATAL_ERROR "beers-version.cmake needs SOURCE_DIR and OUTPUT")
 endif()
@@ -22,17 +24,46 @@ endif()
 
 set(_version "${_fallback}")
 find_program(_git git)
+set(_own_repo FALSE)
 if(_git)
   execute_process(
-    COMMAND "${_git}" -C "${SOURCE_DIR}" describe --tags --match "beers-v*"
-            --always --dirty --abbrev=10
+    COMMAND "${_git}" -C "${SOURCE_DIR}" rev-parse --show-toplevel
+    OUTPUT_VARIABLE _toplevel
+    ERROR_QUIET
+    RESULT_VARIABLE _result
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(_result EQUAL 0 AND _toplevel)
+    get_filename_component(_toplevel "${_toplevel}" REALPATH)
+    get_filename_component(_source "${SOURCE_DIR}" REALPATH)
+    if(_toplevel STREQUAL _source)
+      set(_own_repo TRUE)
+    endif()
+  endif()
+endif()
+if(_own_repo)
+  # The glob preselects the tags; the regex below rejects any that are not
+  # exactly X.Y.Z, and then the commit alone names the build.
+  execute_process(
+    COMMAND "${_git}" -C "${SOURCE_DIR}" describe --tags
+            --match "beers-v[0-9]*.[0-9]*.[0-9]*" --always --dirty --abbrev=10
     OUTPUT_VARIABLE _describe
     ERROR_QUIET
     RESULT_VARIABLE _result
     OUTPUT_STRIP_TRAILING_WHITESPACE)
+  set(_tag_re "^beers-v([0-9]+\\.[0-9]+\\.[0-9]+)(-[0-9]+-g[0-9a-f]+)?(-dirty)?$")
+  if(_result EQUAL 0 AND _describe MATCHES "^beers-v" AND
+     NOT _describe MATCHES "${_tag_re}")
+    execute_process(
+      COMMAND "${_git}" -C "${SOURCE_DIR}" describe --tags --exclude "*"
+              --always --dirty --abbrev=10
+      OUTPUT_VARIABLE _describe
+      ERROR_QUIET
+      RESULT_VARIABLE _result
+      OUTPUT_STRIP_TRAILING_WHITESPACE)
+  endif()
   if(_result EQUAL 0 AND _describe)
-    if(_describe MATCHES "^beers-v(.*)$")
-      set(_version "${CMAKE_MATCH_1}")
+    if(_describe MATCHES "${_tag_re}")
+      string(REGEX REPLACE "^beers-v" "" _version "${_describe}")
     else()
       set(_version "${_fallback}-dev+g${_describe}")
     endif()
