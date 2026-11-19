@@ -241,7 +241,7 @@ main(int argc, char** argv)
       "      --no-check-follower-unboundedness\n"
       "                            disable it (...=off)\n"
       "      --follower-unboundedness-time-limit <secs>\n"
-      "                            whole-check cap (default 1; 0 skips)\n"
+      "                            whole-check cap (default 1; 0 = no budget)\n"
       "  -V, --verbose             verbose output\n"
       "  -h, --help                this message\n"
       "\n  The root-aggregated SD block is ON unconditionally.\n"

@@ -120,7 +120,7 @@ namespace highs::bilevel
     private:
       Real  time_limit_;
       Count threads_;
-      Real follower_unboundedness_time_limit_;  //< Whole check cap, seconds (0 skips)
+      Real follower_unboundedness_time_limit_;  //< Whole check cap, seconds (0 = no budget)
       int   branching_rule_;
       bool  verbose_;
       /// PADM root heuristic's stopping mode (the heuristic itself is the
