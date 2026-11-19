@@ -10,8 +10,8 @@
 PRICE, `priceByColumnSelect(nonbasicFlag_)`. On dense node LPs that PRICE
 dominates the call although the BTRAN result is usually sparse:
 [the reconstruction profile](node_lp_reconstruction.md) attributes about 98%
-of `computeDual` time to it on xuLarge1000. The row-wise PRICE (formerly the
-default-on `HBS_EKK_DUAL_ROW_PRICE`) computes the same products through the nonbasic prefix of the resident
+of `computeDual` time to it on xuLarge1000. The row-wise PRICE (formerly a
+default-on switch) computes the same products through the nonbasic prefix of the resident
 partitioned row matrix, visiting only rows whose multiplier is nonzero. It
 uses the same `priceByRowSelectOrdered` kernel as
 [ordered cutoff pricing](node_lp_ordered_pricing.md). Every `computeDual`
@@ -90,10 +90,10 @@ only speed, not results.
 ## Diagnostics
 
 The row path is unconditional outside finite-math builds since 2026-10-20
-(the `HBS_EKK_DUAL_ROW_PRICE=0` A/B switch was removed). Bitwise agreement with
+(its off switch for A/B runs was removed). Bitwise agreement with
 the column scan is checked directly by the `[highs_lp_solver]` unit cases, which
-compare both kernels on every selected input. (An observational shadow mode,
-`HBS_EKK_DUAL_ROW_PRICE_SHADOW`, ran the other kernel on every call during
+compare both kernels on every selected input. (An observational shadow mode
+ran the other kernel on every call during
 development; it was removed on 2026-10-20 and its trace slots are reserved.)
 
 Trace version 9 records per-record PRICE calls, row calls, guard and density

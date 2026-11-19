@@ -17,18 +17,18 @@ steps, and the source comments used to carry the step tags:
   b_hat = -Σ_{nonbasic} ā_v·workValue_[v]; c_B[k] = (workCost_+workShift_)
   at basicIndex_[k]; d_v = (workCost_+workShift_)_v - ā_v^T(B^{-T} c_B).
 - STEP 2: the full dense dual-simplex pivot loop, run to completion on
-  scratch, still non-committing (shadow mode, HBS_DENSE_KERNEL).  The
+  scratch, still non-committing (shadow mode, behind an environment gate).  The
   shadow-compare hook in HEkk::solve stashes {status, objective, pivot_count,
   structural primal}, sets dense_shadow_pending_, and denseShadowCompare()
   asserts verdict + objective agreement with the full solver after it runs.
-- STEP 4: commit mode (HBS_DENSE_KERNEL_COMMIT): on kernel SUCCESS write the
+- STEP 4: commit mode (a second environment gate): on kernel SUCCESS write the
   result back into basis_/info_/model_status_ and skip the full solver
   (cases M1/M3/B1); any bail falls through to the full solver from the
   untouched warm state.
 - STEP 5a: parent B^{-1} cache.  Cache the dense inverse at a genuine
   terminal verdict, tagged by the scratch basicIndex; a child node inheriting
   the basis (bounds-only change) hits the cache and skips the O(m^3)
-  Gauss-Jordan rebuild.  HBS_DENSE_NO_BINV_CACHE forces every node to miss,
+  Gauss-Jordan rebuild.  A measurement switch forced every node to miss,
   isolating the Gauss-Jordan cost so the cache's real payoff is measurable.
   Drift guard: a cache reuse whose entry cross-check fails is rebuilt from
   scratch and re-checked (the cross-check compares against
@@ -41,11 +41,10 @@ steps, and the source comments used to carry the step tags:
   From-scratch recomputes remain only (a) at termination (drift-free
   objective, design doc §7), (b) on the accuracy alarm, and (c) on the
   scheduled periodic refactor.  maxResidual() cadence default K=1 validates
-  B^{-1} every pivot so termination trusts it; HBS_DENSE_RESID_K raises the
-  cadence for measurement, in which case a final maxResidual runs before an
-  OPTIMAL verdict is accepted.  HBS_DENSE_INCR_CHECK is the dev cross-check
-  that recomputes from scratch after each incremental update and prints any
-  disagreement.
+  B^{-1} every pivot so termination trusts it; a measurement setting raised
+  the cadence, in which case a final maxResidual runs before an
+  OPTIMAL verdict is accepted.  A dev cross-check switch recomputed from
+  scratch after each incremental update and printed any disagreement.
 - B2 (deferred): the full solver can stop early on the MIP cutoff
   (kObjectiveBound); the kernel ignores the cutoff and solves fully, so the
   shadow counters verify consistency with the cutoff instead of treating it
@@ -55,6 +54,6 @@ steps, and the source comments used to carry the step tags:
 
 The dense-kernel code (HEkkDenseResolve.cpp, the HEkk state block, and the
 two HEkk::solve hooks) was removed from the tree on 2026-08-15. It was
-unreachable by default (HBS_DENSE_KERNEL / HBS_DENSE_KERNEL_COMMIT env gates
+unreachable by default (the shadow and commit environment gates
 only) and never recorded a win. The code is retrievable from git history at
 commit 5223b068a.

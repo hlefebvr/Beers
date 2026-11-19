@@ -13,7 +13,7 @@ leads to an output count above 10% of the vector length. That scans every row
 even when the full U solve just produced an exact output index set.
 
 A DSE-only entry point in plain serial dual simplex (unconditional since
-2026-10-20; the `HBS_DSE_FTRAN_UNORDERED=0` A/B switch was removed). It reuses that set in
+2026-10-20; its off switch for A/B runs was removed). It reuses that set in
 factor traversal order. This specializes existing HiGHS factor bookkeeping;
 it introduces no new simplex algorithm or factorization method.
 
@@ -50,8 +50,8 @@ verified that existing field offsets are preserved in both configurations.
 The feature branch starts from `bilevel` and does not depend on PRs #18--20.
 Replay measurements apply the same kernel to the PR #20 stack, which provides
 the capture/replay tooling. V10 captures do not record this gate, so the
-control runner explicitly cleared or set `HBS_DSE_FTRAN_UNORDERED` (removed on
-2026-10-20) for every replay process. This did not change the V10 trace
+control runner explicitly switched the entry point off or on (the switch was
+removed on 2026-10-20) for every replay process. This did not change the V10 trace
 schema.
 
 ## Scoped measurement before implementation
