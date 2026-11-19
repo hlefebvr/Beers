@@ -176,6 +176,10 @@ class HighsSearch {
   // `objective` receives the returned point's objective.
   const std::vector<double>* completeLeafLambda(
       const beers::NodeSolveOutcome& outcome, double& objective);
+  // Hands the local domain to the relaxation (syncDomain) and clears the
+  // domain's changed-column and changed-row lists: the relaxation has seen
+  // every bound in them.
+  void syncRelaxation();
   // The all-fixed fresh LP of the node: model rows, local column and row
   // bounds.
   void loadNodeLp(HighsLpRelaxation& lpCopy) const;

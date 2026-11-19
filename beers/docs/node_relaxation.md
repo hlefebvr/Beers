@@ -62,8 +62,10 @@ an open trial session (below). With a joint LP, the driver's node separation re-
 `jointLp()` between two evaluations, and the search evaluates the node again before it reads
 the outcome.
 
-`syncDomain` and `evaluate` must clear the domain's changed-column and changed-row lists: the
-search reads a non-empty list as "the domain changed, evaluate again".
+The domain's changed-column and changed-row lists name the bounds changed since the last
+`syncDomain` or `evaluate`. Read them (as the default does through `flushDomain`) or read the
+full bounds; the search clears both lists once `syncDomain` or `evaluate` returns, so that a
+non-empty list after a solve means "the domain changed since, evaluate again".
 
 `commitSolve()` is called when the search accepts the solve as the node's evaluation; it
 returns the start (`NodeStartHandle`) the node keeps for its children. `setStart` and

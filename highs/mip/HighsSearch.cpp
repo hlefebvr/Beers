@@ -66,6 +66,12 @@ void HighsSearch::setRelaxation(
   lp = relaxation_ ? relaxation_->jointLp() : nullptr;
 }
 
+void HighsSearch::syncRelaxation() {
+  relaxation_->syncDomain(localdom);
+  localdom.clearChangedCols();
+  localdom.clearChangedRows();
+}
+
 void HighsSearch::setLpRelaxation(HighsLpRelaxation* lp) {
   setRelaxation(std::unique_ptr<beers::NodeRelaxation>(
       new beers::DefaultNodeRelaxation(*lp)));
@@ -621,7 +627,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
             if (pruned) mipsolver.mipdata_->debugSolution.nodePruned(localdom);
 
             localdom.backtrack();
-            relaxation_->syncDomain(localdom);
+            syncRelaxation();
 
             if (upbranch) {
               branchDownwards(col, downval, fracval);
@@ -641,7 +647,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
           bool infeas = localdom.infeasible();
           if (infeas) {
             localdom.backtrack();
-            relaxation_->syncDomain(localdom);
+            syncRelaxation();
 
             if (upbranch) {
               branchDownwards(col, downval, fracval);
@@ -660,7 +666,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
         addInfeasibleConflict();
         pseudocost.addCutoffObservation(col, upbranch);
         localdom.backtrack();
-        relaxation_->syncDomain(localdom);
+        syncRelaxation();
 
         if (upbranch) {
           branchDownwards(col, downval, fracval);
@@ -685,7 +691,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
       }
 
       localdom.backtrack();
-      relaxation_->syncDomain(localdom);
+      syncRelaxation();
       return false;
     };
 
@@ -796,7 +802,7 @@ double HighsSearch::openNodesToQueue(HighsNodeQueue& nodequeue,
     backtrack(false);
   }
 
-  relaxation_->syncDomain(localdom);
+  syncRelaxation();
   if (start) {
     relaxation_->setStart(start, true);
     relaxation_->restoreStart();
@@ -826,7 +832,7 @@ double HighsSearch::abandonOpenNodes(int64_t& num_open) {
   if (nodestack.empty()) return lb;
   nodestack.clear();
   localdom.backtrackToGlobal();
-  relaxation_->syncDomain(localdom);
+  syncRelaxation();
   return lb;
 }
 
@@ -1004,7 +1010,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
           mipsolver.timer_.read() - _prelp_t0;
     }
     const double _flush_t0 = _prof_eval ? mipsolver.timer_.read() : 0.0;
-    relaxation_->syncDomain(localdom);
+    syncRelaxation();
     relaxation_->setCutoff(getUpperLimit());
     if (_prof_eval) {
       mipsolver.mipdata_->node_flush_time_ +=
@@ -1026,6 +1032,10 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
         !inheuristic && !mipsolver.submip &&
             !mipsolver.mipdata_->root_eval_active_};
     const beers::NodeSolveOutcome& outcome = relaxation_->evaluate(request);
+    // The relaxation has seen every bound on the changed lists; from here
+    // on a non-empty list means "changed since the solve, evaluate again".
+    localdom.clearChangedCols();
+    localdom.clearChangedRows();
     const beers::NodeSolveStatus status = outcome.status;
     // bilevel_lambda_probing: the node solves' work is the probe gates'
     // yardstick; the first solve of each evaluation is kept apart from the
@@ -1853,7 +1863,7 @@ bool HighsSearch::backtrack(bool recoverBasis) {
           relaxation_->setStart(nodestack.back().nodeStart, false);
         nodestack.pop_back();
         localdom.backtrackToGlobal();
-        relaxation_->syncDomain(localdom);
+        syncRelaxation();
         if (recoverBasis) relaxation_->restoreStart();
         return false;
       }
@@ -1962,7 +1972,7 @@ bool HighsSearch::backtrack(bool recoverBasis) {
         nodelb, currnode.estimate, currnode.nodeStart,
         passStabilizerToChildNode ? currnode.stabilizerOrbits : nullptr);
 
-    relaxation_->syncDomain(localdom);
+    syncRelaxation();
     nodestack.back().domgchgStackPos = domchgPos;
     break;
   }
@@ -1993,7 +2003,7 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
           relaxation_->setStart(nodestack.back().nodeStart, false);
         nodestack.pop_back();
         localdom.backtrackToGlobal();
-        relaxation_->syncDomain(localdom);
+        syncRelaxation();
         relaxation_->restoreStart();
         return false;
       }
@@ -2160,7 +2170,7 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
         nodelb, currnode.estimate, currnode.nodeStart,
         passStabilizerToChildNode ? currnode.stabilizerOrbits : nullptr);
 
-    relaxation_->syncDomain(localdom);
+    syncRelaxation();
     nodestack.back().domgchgStackPos = domchgPos;
     break;
   }
@@ -2187,7 +2197,7 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
 #endif
         localdom.backtrack();
     if (nodestack.empty()) {
-      relaxation_->syncDomain(localdom);
+      syncRelaxation();
       return false;
     }
     assert(
@@ -2240,7 +2250,7 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
       currnode.lower_bound, currnode.estimate, currnode.nodeStart,
       passStabilizerToChildNode ? currnode.stabilizerOrbits : nullptr);
 
-  relaxation_->syncDomain(localdom);
+  syncRelaxation();
   nodestack.back().domgchgStackPos = domchgPos;
   if (nodestack.back().nodeStart)
     relaxation_->setStart(nodestack.back().nodeStart, true);

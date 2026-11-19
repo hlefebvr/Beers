@@ -78,8 +78,9 @@ enum class CutRowSupport : uint8_t {
 };
 
 struct NodeSolveRequest {
-  // Column and row bounds of the node.  The solve consumes (clears) the
-  // domain's changed-column and changed-row lists.
+  // Column and row bounds of the node.  The domain's changed-column and
+  // changed-row lists name the bounds changed since the last syncDomain or
+  // evaluate; the search clears them once the solve returns.
   HighsDomain& localdom;
   // Objective limit: the solve may stop once its bound passes it.
   double cutoff;
@@ -243,8 +244,11 @@ class NodeRelaxation {
   virtual const char* name() const = 0;
 
   // ---- domain and limits ----
-  // Take over the changed bounds of `localdom`; must clear its
-  // changed-column and changed-row lists.
+  // Take over the changed bounds of `localdom`: its changed-column and
+  // changed-row lists name the bounds changed since the last syncDomain or
+  // evaluate.  The search clears both lists once the call returns, so an
+  // implementation may read them or the full bounds, and need not clear
+  // them.
   virtual void syncDomain(HighsDomain& localdom) = 0;
   virtual void resetToGlobalDomain(const HighsDomain& globaldom) = 0;
   virtual void setCutoff(double cutoff) = 0;
