@@ -855,6 +855,24 @@ def main():
             if n in modes:
                 raise RenameError("move target %s exists already" % n)
             targets[n] = o
+        # The checks above see the index only; an untracked or ignored file
+        # at a target, or a file where a target directory goes, would make
+        # git mv fail after the earlier moves are done.
+        blocked = []
+        for n in sorted(targets):
+            if os.path.lexists(os.path.join(repo, n)):
+                blocked.append(n)
+            d = posixpath.dirname(n)
+            while d:
+                full = os.path.join(repo, d)
+                if os.path.lexists(full) and (os.path.islink(full)
+                                              or not os.path.isdir(full)):
+                    blocked.append(d)
+                d = posixpath.dirname(d)
+        if blocked:
+            raise RenameError("move targets exist in the working tree (untracked "
+                              "or ignored); remove them first:\n  " +
+                              "\n  ".join(sorted(set(blocked))[:20]))
         located = {}   # new path -> where to read it now
         for f in files:
             located[f] = f
