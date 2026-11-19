@@ -232,7 +232,8 @@ namespace highs::bilevel::core
            &F::bilevel_reduced_cost_tightening, 3,
            "Cutoff-driven reduced-cost tightening of pair members, bit "
            "mask: 1 = at the root (the root replay and the root probe's "
-           "fixing), 2 = at the nodes; 0 = off",
+           "own reduced-cost fixing; without bit 1, as with 0 or 2, the "
+           "probe fixes nothing by reduced cost), 2 = at the nodes; 0 = off",
            "HIGHS_COMPL_REDCOST HBS_PROBE_REDCOST"),
       on_off("bilevel_dual_cleanup", &F::bilevel_dual_cleanup,
              "Dual clean-up: canonical (min-gap) duals for pair branching at "
