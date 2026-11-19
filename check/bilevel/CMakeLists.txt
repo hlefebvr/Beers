@@ -21,13 +21,6 @@ if(BUILD_BILEVEL)
   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
 
-  # Native dual-simplex rules (HEkk proof noise, HEkkDual same-state skip).
-  add_executable(hbs-test-ekk-gates TestEkkGates.cpp)
-  target_link_libraries(hbs-test-ekk-gates PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(hbs-test-ekk-gates PRIVATE cxx_std_17)
-  target_compile_definitions(hbs-test-ekk-gates PRIVATE
-    HBS_E226_MPS="${PROJECT_SOURCE_DIR}/check/instances/e226.mps")
-  add_test(NAME hbs_unit_ekk_gates COMMAND hbs-test-ekk-gates)
   add_executable(hbs-test-recovery-budget TestRecoveryBudget.cpp)
   target_link_libraries(hbs-test-recovery-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-recovery-budget PRIVATE cxx_std_17)
@@ -52,47 +45,40 @@ if(BUILD_BILEVEL)
   add_executable(hbs-test-rounding-budget TestRoundingBudget.cpp)
   target_link_libraries(hbs-test-rounding-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-rounding-budget PRIVATE cxx_std_17)
-  set(_budget_backends highs)
-  if(LP_IFACE_UPSTREAM)
-    list(APPEND _budget_backends highs-upstream)
-  endif()
-  if(LP_IFACE_CPLEX)
-    list(APPEND _budget_backends cplex)
-  endif()
-  foreach(_backend IN LISTS _budget_backends)
-    add_test(NAME "hbs_user_service_budget_${_backend}"
-      COMMAND "$<TARGET_FILE:hbs-test-user-heur>" detservice
-        "${HBS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
-        "$<TARGET_FILE:highs-bilevel-bin>")
-    set_tests_properties("hbs_user_service_budget_${_backend}" PROPERTIES
-      ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=210000000;HBS_TEST_LP_BACKEND=${_backend}")
-    add_test(NAME "hbs_deterministic_backend_${_backend}"
-      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_deterministic_backend.py"
-        "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}" "${_backend}")
-    foreach(_case effort retry-budget zero deadline integer invalid-rate
-                  invalid-rate-inf persistent-wall)
-      set(_test "hbs_rounding_budget_${_backend}_${_case}")
-      set(_mode "${_case}")
-      if(_case STREQUAL "invalid-rate-inf")
-        set(_mode "invalid-rate")
-      endif()
-      add_test(NAME "${_test}" COMMAND hbs-test-rounding-budget "${_mode}" "${_backend}")
-      if(_case STREQUAL "persistent-wall")
-        set_tests_properties("${_test}" PROPERTIES ENVIRONMENT "HBS_DETERMINISTIC=0")
-      elseif(_case STREQUAL "invalid-rate")
-        set_tests_properties("${_test}" PROPERTIES
-          ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=nan")
-      elseif(_case STREQUAL "invalid-rate-inf")
-        set_tests_properties("${_test}" PROPERTIES
-          ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=inf")
-      elseif(_case STREQUAL "retry-budget")
-        set_tests_properties("${_test}" PROPERTIES
-          ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=210000000")
-      else()
-        set_tests_properties("${_test}" PROPERTIES
-          ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=1")
-      endif()
-    endforeach()
+  # The names keep the "_highs" infix they had when more LP backends ran
+  # these cases.
+  add_test(NAME "hbs_user_service_budget_highs"
+    COMMAND "$<TARGET_FILE:hbs-test-user-heur>" detservice
+      "${HBS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
+      "$<TARGET_FILE:highs-bilevel-bin>")
+  set_tests_properties("hbs_user_service_budget_highs" PROPERTIES
+    ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=210000000")
+  add_test(NAME "hbs_deterministic_backend_highs"
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_deterministic_backend.py"
+      "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+  foreach(_case effort retry-budget zero deadline integer invalid-rate
+                invalid-rate-inf persistent-wall)
+    set(_test "hbs_rounding_budget_highs_${_case}")
+    set(_mode "${_case}")
+    if(_case STREQUAL "invalid-rate-inf")
+      set(_mode "invalid-rate")
+    endif()
+    add_test(NAME "${_test}" COMMAND hbs-test-rounding-budget "${_mode}")
+    if(_case STREQUAL "persistent-wall")
+      set_tests_properties("${_test}" PROPERTIES ENVIRONMENT "HBS_DETERMINISTIC=0")
+    elseif(_case STREQUAL "invalid-rate")
+      set_tests_properties("${_test}" PROPERTIES
+        ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=nan")
+    elseif(_case STREQUAL "invalid-rate-inf")
+      set_tests_properties("${_test}" PROPERTIES
+        ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=inf")
+    elseif(_case STREQUAL "retry-budget")
+      set_tests_properties("${_test}" PROPERTIES
+        ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=210000000")
+    else()
+      set_tests_properties("${_test}" PROPERTIES
+        ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=1")
+    endif()
   endforeach()
 
   add_executable(hbs-test-follower-unboundedness TestFollowerUnboundedness.cpp)
@@ -172,67 +158,15 @@ if(BUILD_BILEVEL)
   # --preset literature (app/presets.cpp): the reference optimum, the banner
   # rows, and a root heuristics table holding PADM alone.  On this instance
   # the defaults also run DVS (root LP), PADM (alt) and CLNS, so the --forbid
-  # is not vacuous.  The preset runs on pristine upstream HiGHS
-  # (highs-upstream); a build without it refuses the bare preset, so there
-  # the cases pass --lp-backend highs and the banner names the override.
-  if(LP_IFACE_UPSTREAM)
-    set(_hbs_preset_lit --solver-arg=--preset --solver-arg=literature)
-    set(_hbs_preset_lit_banner "^  Preset +literature$")
-    set(_hbs_preset_lit_backend "^  LP backend +highs-upstream$")
-  else()
-    set(_hbs_preset_lit --solver-arg=--preset --solver-arg=literature
-                        --solver-arg=--lp-backend --solver-arg=highs)
-    set(_hbs_preset_lit_banner "^  Preset +literature [(]overridden: --lp-backend[)]$")
-    set(_hbs_preset_lit_backend "^  LP backend +highs$")
-    add_test(
-      NAME hbs_preset_literature_upstream_refused
-      COMMAND $<TARGET_FILE:highs-bilevel-bin>
-              -i "${HBS_INSTANCE_ROOT}/synthetic/synth_optimistic"
-              --preset literature
-    )
-    set_tests_properties(hbs_preset_literature_upstream_refused PROPERTIES
-      PASS_REGULAR_EXPRESSION "--preset literature runs on the highs-upstream LP backend, which is not compiled into this build")
-  endif()
+  # is not vacuous.  The preset runs on the in-tree HiGHS LP solver.
+  set(_hbs_preset_lit --solver-arg=--preset --solver-arg=literature)
   _hbs_test(hbs_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
             "_preset_literature"
             ${_hbs_preset_lit}
-            --require "${_hbs_preset_lit_banner}"
-            --require "${_hbs_preset_lit_backend}"
+            --require "^  Preset +literature$"
             --require "^  Compl[.] cuts +off$"
             --require "^ +[*] PADM +-?[0-9]"
             --forbid  "^ +[*]? +(DVS|CLNS|Greedy|Round|PADM [(])")
-  # --lp-backend (stage 5b).  In a CPLEX build (LP_IFACE_CPLEX=ON) these
-  # cases run every LP-interface site on CPLEX: node LP, the MIP's and the
-  # bilevel layer's auxiliary LPs.  They check the reference optimum, the
-  # banner row (the selection reached the run) and that no auxiliary LP
-  # failed ([aux-lp] lines); one runs at -j 2.  Other builds must refuse the
-  # value before loading the instance.
-  if(LP_IFACE_CPLEX)
-    macro(add_hbs_test_cplex TEST_NAME INSTANCE_RELPATH TIME_LIMIT SUFFIX)
-      _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT}
-                "_lp_backend_cplex${SUFFIX}"
-                --solver-arg=--lp-backend --solver-arg=cplex
-                --require "^  LP backend +cplex$"
-                --forbid "^[[]aux-lp[]]"
-                ${ARGN})
-    endmacro()
-    add_hbs_test_cplex(hbs_T1-6-2            "benchmark-pure-integer/T1-6-2"            60 "")
-    add_hbs_test_cplex(hbs_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"      60 "")
-    add_hbs_test_cplex(hbs_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60 "")
-    add_hbs_test_cplex(hbs_miblp_20_20_50_0110_15_5 "benchmark-pure-integer/miblp_20_20_50_0110_15_5" 30 "")
-    add_hbs_test_cplex(hbs_general20-20-10-20-20-4  "benchmark-interdiction/general20-20-10-20-20-4"  60 "")
-    add_hbs_test_cplex(hbs_general20-20-10-20-20-4  "benchmark-interdiction/general20-20-10-20-20-4"  60 "_j2"
-                       --threads 2)
-  else()
-    add_test(
-      NAME hbs_lp_backend_cplex_refused
-      COMMAND $<TARGET_FILE:highs-bilevel-bin>
-              -i "${HBS_INSTANCE_ROOT}/benchmark-pure-integer/T1-6-2"
-              --lp-backend cplex
-    )
-    set_tests_properties(hbs_lp_backend_cplex_refused PROPERTIES
-      PASS_REGULAR_EXPRESSION "Invalid --lp-backend 'cplex': expected highs( or highs-upstream)? [(]cplex is not compiled into this build[)]")
-  endif()
 
   # --memory-limit: a (near-)zero cap on the open-node storage estimate stops
   # the solve at the first node with the dedicated status, reporting bounds
@@ -847,14 +781,13 @@ if(BUILD_BILEVEL)
       root "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
 
   # Default search policies fire where they were measured to fire
-  # (check_policy_gates.py): the "auto" face selector turns on once
-  # (OR10x100-0.50_10.dat-50), the root dense-cut rule refuses cuts
+  # (check_policy_gates.py): the root dense-cut rule refuses cuts
   # (bmilplib_410_8), anchored long-row lookups equal full scans
   # (nexp-150-20-8-5_0_100, HBS_PROP_ROW_ANCHOR_SHADOW), the probe survivor
   # skip skips (OR10x100-0.50_10.dat-50), a gated probe evaluation probes at
   # most 256 candidates (h80x6320d_0_100), and root PADM finds the optimum of
   # nursesched-sprint02_0_100 on seed 0.
-  foreach(_mode IN ITEMS face dense anchor survivor gated-cap root-padm)
+  foreach(_mode IN ITEMS dense anchor survivor gated-cap root-padm)
     add_test(NAME "hbs_policy_gate_${_mode}"
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_policy_gates.py"
         ${_mode} "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
@@ -970,17 +903,6 @@ if(BUILD_BILEVEL)
   # rule, a recording rule asserting the engine's candidate contract (row
   # pairs, upper-side pairs, the pin flip), and abstaining / out-of-range
   # rules the engine's safety net must absorb.  Catch2, like check/'s suite.
-  add_executable(hbs-test-node-lp-trace TestNodeLpTrace.cpp)
-  target_link_libraries(hbs-test-node-lp-trace PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_include_directories(hbs-test-node-lp-trace PRIVATE "${PROJECT_SOURCE_DIR}/extern/catch")
-  target_compile_features(hbs-test-node-lp-trace PRIVATE cxx_std_17)
-  set_target_properties(hbs-test-node-lp-trace PROPERTIES UNITY_BUILD OFF)
-  add_test(NAME hbs_unit_node_lp_trace COMMAND hbs-test-node-lp-trace)
-  add_test(NAME hbs_node_lp_trace_integration
-    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_lp_trace.py"
-      "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
-      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
-  set_tests_properties(hbs_node_lp_trace_integration PROPERTIES TIMEOUT 240)
   # The lambda-probe gates' work unit (HighsDomain::getScanWork)
   add_executable(hbs-test-scan-work TestScanWork.cpp)
   target_link_libraries(hbs-test-scan-work PRIVATE ${PROJECT_NAMESPACE}::highs)
@@ -1004,42 +926,6 @@ if(BUILD_BILEVEL)
       "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10" --parallel)
   set_tests_properties(hbs_lambda_sparse_identity hbs_lambda_sparse_parallel
     PROPERTIES TIMEOUT 240)
-  # Backend coverage: the trace is a tuned-`highs` feature and must refuse
-  # elsewhere; the sparse cleanup route is neutral and must keep each
-  # backend's own ON/OFF identity.
-  foreach(_backend IN LISTS _budget_backends)
-    if(NOT _backend STREQUAL "highs")
-      add_test(NAME "hbs_node_lp_trace_refusal_${_backend}"
-        COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_lp_trace.py"
-          "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
-          "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10" "${_backend}")
-      add_test(NAME "hbs_lambda_sparse_identity_${_backend}"
-        COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_sparse.py"
-          "$<TARGET_FILE:highs-bilevel-bin>"
-          "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
-          --backend "${_backend}")
-      set_tests_properties("hbs_node_lp_trace_refusal_${_backend}"
-        "hbs_lambda_sparse_identity_${_backend}" PROPERTIES TIMEOUT 240)
-    endif()
-  endforeach()
-  # Warm re-solve persistence reuses: they fire, the persistence check passes
-  # (and fails under corruption) with a stable replay digest, and a full
-  # solve keeps the optimum.
-  add_test(NAME hbs_ekk_persist_integration
-    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_ekk_persist.py"
-      "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
-      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
-      "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4")
-  set_tests_properties(hbs_ekk_persist_integration PROPERTIES TIMEOUT 600)
-  # A captured solve replays with zero mismatches and the row-wise position
-  # update counts or positions; the [highs_lp_solver] unit cases (run by
-  # unit_tests_all) compare positioned updates with a scanning oracle.
-  add_test(NAME hbs_ekk_ar_position_integration
-    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_ar_position.py"
-      "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
-      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
-  set_tests_properties(hbs_ekk_ar_position_integration PROPERTIES TIMEOUT 600)
-
   # The probe-propagation speedups (row range pre-test and its relative
   # clause, two-sided row scan, fused capacity threshold, lambda-probe
   # dual-first scan) keep full solves bit-identical,
@@ -1066,12 +952,6 @@ if(BUILD_BILEVEL)
     COMMAND hbs-test-compl-branching "[.face_iteration_fallback]")
   set_tests_properties(hbs_face_iteration_fallback PROPERTIES
     ENVIRONMENT "HBS_FACE_CANON_ITERS=0" TIMEOUT 120)
-  if(LP_IFACE_UPSTREAM)
-    add_test(NAME hbs_face_upstream_backend
-      COMMAND hbs-test-compl-branching "compl-branching-point-end-to-end")
-    set_tests_properties(hbs_face_upstream_backend PROPERTIES
-      ENVIRONMENT "HBS_TEST_LP_BACKEND=highs-upstream" TIMEOUT 120)
-  endif()
   # Engine-side leverage promotion: needs the per-process latched
   # HBS_BRANCH_LEVERAGE_FRAC gate at 0, hence its own process.  A dropped
   # promoted-pair guard shows up as an endless no-op dive, hence the timeout.

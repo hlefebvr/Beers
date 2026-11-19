@@ -6,7 +6,6 @@
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsLpRelaxation.h"
-#include "util/HighsNodeLpTrace.h"
 
 #include <algorithm>
 #include <atomic>
@@ -267,10 +266,10 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
     ru[i] = v;
   }
 
-  // Keep the face LP on the same configured backend as the node relaxation.
-  // It owns its own model and basis, so edits never change the node LP.
+  // The face LP is a separate interface LP: it owns its own model and basis,
+  // so edits never change the node LP.
   if (!face_lp_) {
-    face_lp_ = createLpSolver(lpBackendFromOptions(*mipsolver.options_mip_));
+    face_lp_ = createLpSolver();
     if (!face_lp_) { ++stats.fail_status; return false; }
     LpSettings settings;
     settings.output = LpToggle::kOff;
@@ -597,46 +596,22 @@ double HighsLpRelaxation::slackUpper(HighsInt row,
   return kHighsInf;
 }
 
-// The HiGHS simplex tuning every relaxation instance gets (and the SD root
+// The MIP's simplex options every relaxation instance gets (and the SD root
 // aggregate's plain probe); see the header.  The settings that have a
 // neutral meaning (log output, seed, feasibility tolerances) are not written
 // here: they reach every backend through LpSettings (relaxationSettings).
 void HighsLpRelaxation::applyRelaxationTuning(HighsLpBackend& lpsolver,
                                               const HighsOptions& mo) {
-  // (temporary A/B experiment) node LPs pay an O(nnz) scale/unscale
-  // round-trip on every solve; presolved MIP matrices are usually
-  // well-scaled already.
-  if (std::getenv("HIGHS_MIP_LP_NO_SCALING"))
-    lpsolver.setHighsOptionValue("simplex_scale_strategy", HighsInt{0});
-  // Forward the simplex tuning options to the node LP solver: they are
-  // set on the MIP-level Highs instance, which otherwise only passes
-  // logging, seed and tolerances through.
+  // Forward the simplex options to the node LP solver: they are set on the
+  // MIP-level Highs instance, which otherwise only passes logging, seed and
+  // tolerances through.
   lpsolver.setHighsOptionValue("simplex_dual_edge_weight_strategy",
                                mo.simplex_dual_edge_weight_strategy);
   lpsolver.setHighsOptionValue("dual_simplex_cost_perturbation_multiplier",
                                mo.dual_simplex_cost_perturbation_multiplier);
-  // The node LP is the warm, same-dimension re-solve pattern the frozen
-  // random-vector reuse was measured on, so enable it HERE rather than
-  // globally: on a plain Highs object the option stays off and the simplex
-  // reproduces upstream exactly (see HEkk::initialiseSimplexLpRandomVectors).
-  lpsolver.setHighsOptionValue("simplex_freeze_random_vectors", true);
-  // Same argument for carrying the FTRAN/BTRAN/PRICE density estimates across
-  // re-solves: the node LP is the ~20-iteration warm re-solve where a
-  // zero-start running average never converges, so it never reaches the dense
-  // kernels on a dense LP.  Enabled HERE, not globally, so a plain Highs
-  // object re-initialises per solve exactly as upstream does
-  // (see HEkk::initialiseControl).
-  lpsolver.setHighsOptionValue("simplex_carry_densities", true);
-  // The node LP is the only re-installer of a stored basis (backtracks,
-  // firstrootbasis), so it is the only place the carried DSE weights are ever
-  // read back -- and the only place worth paying the scatter for.
-  lpsolver.setHighsOptionValue("simplex_carry_dse_weights", true);
   lpsolver.setHighsOptionValue("simplex_price_strategy", mo.simplex_price_strategy);
   lpsolver.setHighsOptionValue("simplex_update_limit", mo.simplex_update_limit);
-  // Do NOT let the MIP-level scale strategy clobber the HIGHS_MIP_LP_NO_SCALING
-  // override applied above; only forward it when no-scaling wasn't requested.
-  if (!std::getenv("HIGHS_MIP_LP_NO_SCALING"))
-    lpsolver.setHighsOptionValue("simplex_scale_strategy", mo.simplex_scale_strategy);
+  lpsolver.setHighsOptionValue("simplex_scale_strategy", mo.simplex_scale_strategy);
 }
 
 LpSettings HighsLpRelaxation::relaxationSettings(const HighsOptions& mo) {
@@ -653,8 +628,7 @@ LpSettings HighsLpRelaxation::relaxationSettings(const HighsOptions& mo) {
 
 HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
     : mipsolver(mipsolver),
-      lpsolver(
-          createLpSolver(lpBackendFromOptions(*mipsolver.options_mip_))),
+      lpsolver(createLpSolver()),
       worker_(nullptr) {
   assert(lpsolver);
   // HiGHS-only set-up: the MIP's minimal solve entry (optimizeLp), the
@@ -747,29 +721,6 @@ void HighsLpRelaxation::loadModel() {
   HighsLpBackend::loadHighsLpInto(*lpsolver, std::move(lpmodel));
   colLbBuffer.resize(num_col);
   colUbBuffer.resize(num_col);
-  // Only the resident main relaxation owns the stream. The vector's fill
-  // constructor and heuristic/probe copies must never create trace files.
-  if (!node_lp_trace_attempted_ && !mipsolver.submip && mipsolver.mipdata_ &&
-      &mipsolver.mipdata_->getLp() == this) {
-    node_lp_trace_attempted_ = true;
-    const char* trace_path = std::getenv("HBS_NODE_LP_TRACE");
-    if (trace_path && *trace_path) {
-      // Capture records HEkk state, counters and timing scopes: a feature of
-      // the tuned HiGHS backend only.  Other backends refuse it loudly.
-      if (!HighsLpBackend::from(lpsolver.get())) {
-        highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kWarning,
-                     "[node-lp-trace] disabled: requires the highs LP backend "
-                     "(selected: %s)\n",
-                     lpBackendName(lpsolver->kind()));
-      } else if (mipsolver.options_mip_->threads != 1 ||
-          mipsolver.options_mip_->parallel == kHighsOnString) {
-        highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kWarning,
-                     "[node-lp-trace] disabled: requires threads=1 and parallel off\n");
-      } else {
-        node_lp_trace_.reset(new HighsNodeLpTrace(trace_path, *mipsolver.model_));
-      }
-    }
-  }
 }
 
 void HighsLpRelaxation::resetToGlobalDomain(const HighsDomain& globaldom) {
@@ -1768,7 +1719,7 @@ void HighsLpRelaxation::setObjectiveLimit(double objlim) {
                       std::abs(objlim) * kHighsTiny);
 
   // Sticky: every solve carries it as its cutoff (makeRequest; the HiGHS
-  // backend assigns it directly, setObjectiveBoundFast).
+  // backend writes it to objective_bound for that solve).
   objective_cutoff_ = objlim + offset;
 }
 
@@ -1952,18 +1903,6 @@ HighsLpRelaxation::~HighsLpRelaxation() = default;
 
 LpReturn HighsLpRelaxation::solveTraced(const LpSolveRequest& request,
                                         LpSolveResult& result) {
-  // The disabled path does no allocation, scans, clocks or environment reads.
-  if (!node_lp_trace_) return lpsolver->solve(request, result);
-  // A trace exists only on the tuned HiGHS backend (loadModel); the backend
-  // records the native call it makes, with its per-solve options in place.
-  HighsLpBackend* backend = HighsLpBackend::from(lpsolver.get());
-  assert(backend);
-  node_lp_trace_->setTreeModel(*mipsolver.model_);
-  struct ArmScope {
-    HighsLpBackend* backend;
-    ~ArmScope() { backend->setNodeLpTrace(nullptr, false); }
-  } arm{backend};
-  backend->setNodeLpTrace(node_lp_trace_.get(), tree_lp_trace_context_);
   return lpsolver->solve(request, result);
 }
 
@@ -2086,25 +2025,12 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       mipsolver.profiling_->solveCall("LP2", mipsolver.submip);
     }
     static const bool _slvprof = std::getenv("HBS_NODE_PROFILE") != nullptr;
-    // Node-LP fast lane: default ON (bit-identical + self-guarding);
-    // HBS_NODE_LP_FAST=0 opts out for A/B (was HBS_NO_RESIDENT_LP,
-    // renamed 2026-08-16; see docs/node_lp_fast_lanes.md).
-    static const bool _fast_lane =
-        ::highs::bilevel::util::hbs_env_on("HBS_NODE_LP_FAST", true);
     const double _ts = (_slvprof && node_resolve_active_) ? mipsolver.timer_.read() : 0.0;
-    // Fast lane only for genuine node re-solves (not root / heuristic /
-    // probe), where the LP is warm and unscaled.
-    // The root's first cold solve also arrives through resolveLp with the
-    // node-resolve flag armed, so the race check comes first.
     if (rootRaceEligible(valid_basis, use_simplex))
       callstatus = runRootRace(makeRequest(simplex_method)).call_status;
     else
       callstatus =
-          solveLpWith(simplex_method, _fast_lane && node_resolve_active_
-                                          ? kLpHintNodeResolve
-                                          : kLpHintNone,
-                      /*trace=*/true)
-              .call_status;
+          solveLpWith(simplex_method, kLpHintNone, /*trace=*/true).call_status;
     // Before any status warning below can print into a live Root row.
     if (root_lp_done_hook_) {
       root_lp_done_hook_();
@@ -2131,13 +2057,6 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     root_work_credit_iters_ = 0;
     numlpiters += itercount;
 
-    // Adaptive frozen-randvec guard (HighsLpBackend): it watches the warm
-    // node re-solve itercounts and latches freezing OFF once they blow up.
-    // A performance-only latch of the HiGHS backend.
-    // (rationale + knobs: docs/node_lp_fast_lanes.md)
-    if (node_resolve_active_)
-      if (HighsLpBackend* backend = HighsLpBackend::from(lpsolver.get()))
-        backend->sampleNodeResolveIterations(itercount);
   }
 
   if (callstatus == LpReturn::kError) {
@@ -2240,8 +2159,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         // M7: recover from the iteration limit with an interior point solve
         // of the same LP on a second instance of the same backend, then
         // re-solve from its basis.
-        std::unique_ptr<LpSolverInterface> ipm =
-            createLpSolver(lpsolver->kind());
+        std::unique_ptr<LpSolverInterface> ipm = createLpSolver();
         assert(ipm);
         // check if only root presolve is allowed
         const bool use_presolve =
@@ -2435,14 +2353,12 @@ std::string rootLpMethodLabel(const std::string& name) {
   return "dual simplex";
 }
 // Lane set: HBS_ROOT_RACE_LANES overrides (comma list; dual is implicit and
-// always runs on lpsolver).  Defaults per backend: HiGHS "ipx,hipo" (a
-// primal-simplex lane was measured out there, docs/root_lp_racing.md);
-// other backends "barrier,primal" (their own barrier with crossover, and
-// primal simplex).  A name the backend does not offer is skipped.
-std::vector<std::string> rootRaceLaneNames(LpBackendKind kind) {
+// always runs on lpsolver).  Default "ipx,hipo" (a primal-simplex lane was
+// measured out, docs/root_lp_racing.md).  A name the backend does not offer
+// is skipped.
+std::vector<std::string> rootRaceLaneNames() {
   const char* p = std::getenv("HBS_ROOT_RACE_LANES");
-  const std::string spec =
-      p ? p : (kind == LpBackendKind::kHiGHS ? "ipx,hipo" : "barrier,primal");
+  const std::string spec = p ? p : "ipx,hipo";
   std::vector<std::string> out;
   size_t start = 0;
   while (start <= spec.size()) {
@@ -2454,30 +2370,19 @@ std::vector<std::string> rootRaceLaneNames(LpBackendKind kind) {
   }
   return out;
 }
-// Whether `kind` can run lane `name`: on HiGHS ipx always and hipo when the
-// HiPO solver is built in; elsewhere barrier and primal when the backend
-// has them.
-bool rootRaceLaneAvailable(LpBackendKind kind, const std::string& name) {
-  if (kind == LpBackendKind::kHiGHS) {
-    if (name == "ipx") return true;
-    if (name == "hipo") {
-      static const bool ok = HighsLpBackend::barrierSolverAvailable(kHipoString);
-      return ok;
-    }
-    return false;
+// Whether lane `name` can run: ipx always, hipo when the HiPO solver is
+// built in.
+bool rootRaceLaneAvailable(const std::string& name) {
+  if (name == "ipx") return true;
+  if (name == "hipo") {
+    static const bool ok = HighsLpBackend::barrierSolverAvailable(kHipoString);
+    return ok;
   }
-  if (name != "barrier" && name != "primal") return false;
-  std::unique_ptr<LpSolverInterface> probe = createLpSolver(kind);
-  if (!probe) return false;
-  const uint32_t need = name == "barrier"
-                            ? (kLpCapabilityBarrier | kLpCapabilityCrossover)
-                            : kLpCapabilityPrimalSimplex;
-  return (probe->capabilities() & need) == need;
+  return false;
 }
-// The lane that takes the spare threads left after the single-thread ones:
-// HiPO on HiGHS, the barrier elsewhere.
+// The lane that takes the spare threads left after the single-thread ones.
 bool rootRaceLaneMultithreaded(const std::string& name) {
-  return name == "hipo" || name == "barrier";
+  return name == "hipo";
 }
 }  // namespace
 
@@ -2497,7 +2402,7 @@ bool HighsLpRelaxation::rootRaceEligible(bool valid_basis, bool use_simplex,
   else if (this->solved_first_lp) why = "not the first root solve";
   else if (bl.pairs.empty() && bl.row_pairs.empty()) why = "no pairs (plain MIP)";
   else if (nthreads < 2) why = "threads < 2";
-  else if (rootRaceLaneNames(lpsolver->kind()).empty())
+  else if (rootRaceLaneNames().empty())
     why = "no lanes configured";
   else if ((double)lpsolver->numNonzeros() > rootRaceMaxNnz())
     why = "LP above HBS_ROOT_RACE_MAX_NNZ";
@@ -2516,20 +2421,17 @@ bool HighsLpRelaxation::rootRaceWillArm() const {
                           /*log_reason=*/false);
 }
 
-std::vector<std::string> HighsLpRelaxation::rootLpMethods(HighsInt threads,
-                                                          LpBackendKind kind) {
+std::vector<std::string> HighsLpRelaxation::rootLpMethods(HighsInt threads) {
   std::vector<std::string> out{"Dual simplex"};
   if (threads <= 0) threads = (HighsInt)std::thread::hardware_concurrency();
   if (!rootRaceOn() || threads < 2) return out;
   // Mirrors runRootRace's lane loop: one lane per spare thread, in order,
   // an unavailable lane dropped.
   HighsInt used = 0;
-  for (const std::string& name : rootRaceLaneNames(kind)) {
+  for (const std::string& name : rootRaceLaneNames()) {
     if (used >= threads - 1) break;
-    if (!rootRaceLaneAvailable(kind, name)) continue;
-    out.push_back(name == "barrier"  ? std::string("Barrier")
-                  : name == "primal" ? std::string("Primal simplex")
-                                     : rootLpMethodLabel(name));
+    if (!rootRaceLaneAvailable(name)) continue;
+    out.push_back(rootLpMethodLabel(name));
     ++used;
   }
   return out;
@@ -2552,7 +2454,6 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
       mo.threads > 0 ? mo.threads : (HighsInt)highs::parallel::num_threads();
   const double race_t0 = mipsolver.timer_.read();
   const double grace = rootRaceGrace();
-  const LpBackendKind kind = lpsolver->kind();
   // Every lane is an LpSolverInterface of the relaxation's backend: no raw
   // solver access.  Dual simplex runs ONCE, start to finish, on this
   // thread; the lanes join it after the grace period if it is still going.
@@ -2575,16 +2476,16 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
   LpModel lp_copy;
   std::vector<RootRaceLane> lanes;
   {
-    const std::vector<std::string> names = rootRaceLaneNames(kind);
+    const std::vector<std::string> names = rootRaceLaneNames();
     const HighsInt spare = nthreads - 1;  // dual keeps its thread
     HighsInt singles = 0;
     for (const std::string& n : names)
-      if (!rootRaceLaneMultithreaded(n) && rootRaceLaneAvailable(kind, n))
+      if (!rootRaceLaneMultithreaded(n) && rootRaceLaneAvailable(n))
         ++singles;
     HighsInt used = 0;
     for (const std::string& name : names) {
       if (used >= spare) break;
-      if (!rootRaceLaneAvailable(kind, name)) {
+      if (!rootRaceLaneAvailable(name)) {
         if (rootRaceLog())
           highsLogUser(mo.log_options, HighsLogType::kInfo,
                        "[root-race] lane %s unavailable, skipped\n",
@@ -2593,13 +2494,12 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
       }
       RootRaceLane lane;
       lane.name = name;
-      lane.method =
-          name == "primal" ? LpMethod::kPrimalSimplex : LpMethod::kBarrier;
+      lane.method = LpMethod::kBarrier;
       // The multithreaded lane takes the spare threads left after the
       // single-thread lanes; every lane gets at least one.
       if (rootRaceLaneMultithreaded(name))
         lane.threads = std::max<HighsInt>(1, spare - std::min(singles, spare - 1));
-      lane.lp = createLpSolver(kind);
+      lane.lp = createLpSolver();
       if (!lane.lp) continue;
       // The lane solves in the relaxation's environment: its LpSettings
       // (tolerances, seed, LP presolve: the relaxation's first root solve
@@ -2683,20 +2583,18 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
         try {
           lane.thread = std::thread([&lane, &lp_copy, &failLane, shared, id,
                                      remaining_wall, &request, &lanes_running,
-                                     kind, this]() {
+                                     this]() {
             struct Done {
               std::atomic<int>& n;
               ~Done() { n.fetch_sub(1); }
             } done{lanes_running};
             try {
-              if (kind == LpBackendKind::kHiGHS) {
-                // A HiGHS solve needs the calling thread in a task scheduler of
-                // the lane's size, and a profiling target of its own.
-                highs::parallel::initialize_scheduler(lane.threads);
-                lane.profiling.reset(new HighsProfiling());
-                if (HighsLpBackend* hb = HighsLpBackend::from(lane.lp.get()))
-                  hb->initializeSingleThreadedProfiling(lane.profiling.get());
-              }
+              // A HiGHS solve needs the calling thread in a task scheduler of
+              // the lane's size, and a profiling target of its own.
+              highs::parallel::initialize_scheduler(lane.threads);
+              lane.profiling.reset(new HighsProfiling());
+              if (HighsLpBackend* hb = HighsLpBackend::from(lane.lp.get()))
+                hb->initializeSingleThreadedProfiling(lane.profiling.get());
               // LP presolve and HiPO's analyse/factorise do not poll the
               // interrupt, so a lane that has entered them keeps the joining
               // thread waiting until they finish.  Do not enter them at all
@@ -2953,10 +2851,9 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
       if (_lpsubprof)
         mipsolver.mipdata_->node_lp_flush_time_ += mipsolver.timer_.read() - _tf;
     }
-    // Mark this as a genuine node re-solve for the duration of run() (drives
-    // the resident fast lane and the frozen-randvec guard).  RAII-scoped so a
-    // throw out of run() cannot leave the flag set and poison the next
-    // resolveLp() call.
+    // Mark this as a genuine node re-solve for the duration of run() (only
+    // the HBS_NODE_PROFILE timers read it).  RAII-scoped so a throw out of
+    // run() cannot leave the flag set and poison the next resolveLp() call.
     {
       struct NodeResolveScope {
         bool& flag;

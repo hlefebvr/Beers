@@ -43,7 +43,6 @@
 #include "presolve/PresolveComponent.h"
 #include "util/HighsCDouble.h"
 #include "util/HighsIntegers.h"
-#include "util/HighsNodeProfile.h"
 
 using std::fabs;
 
@@ -349,32 +348,6 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
 
 void HighsMipSolver::run() {
   modelstatus_ = HighsModelStatus::kNotset;
-  // The LP backend (option lp_backend) must open before the first LP is
-  // built (HighsMipSolverData's relaxation): a compiled-in backend can still
-  // fail at run time (CPLEX without a licence).  A clean error here, not a
-  // null LP later and not a silent fallback to HiGHS.
-  if (!submip) {
-    const LpBackendKind lp_backend = lpBackendFromOptions(*options_mip_);
-    if (lp_backend != LpBackendKind::kHiGHS) {
-      std::string error;
-      if (!createLpSolver(lp_backend, &error)) {
-        highsLogUser(options_mip_->log_options, HighsLogType::kError,
-                     "LP backend \"%s\" is not available: %s\n",
-                     lpBackendName(lp_backend), error.c_str());
-        modelstatus_ = HighsModelStatus::kSolveError;
-        dual_bound_ = -kHighsInf;
-        primal_bound_ = kHighsInf;
-        gap_ = kHighsInf;
-        node_count_ = 0;
-        total_lp_iterations_ = 0;
-        primal_dual_integral_ = 0;
-        bound_violation_ = 0;
-        integrality_violation_ = 0;
-        row_violation_ = 0;
-        return;
-      }
-    }
-  }
   max_submip_level = std::max(submip_level, max_submip_level);
   // Start the timer local to HighsMipSolver - independent of the
   // timer passed from Highs as a pointer that's used in
@@ -679,18 +652,6 @@ if (!submip && std::getenv("HBS_NODE_PROFILE") && mipdata_->node_eval_count_) {
               << "ms/call  " << (double(lpi) / lpc) << " iters/call  "
               << (lpi ? 1e3 * l / lpi : 0.0) << "ms/iter  (calls/node="
               << (double(lpc) / n) << ")\n";
-    {
-      const HighsNodeProfile& np = nodeProfile();
-      std::cout << "[node-profile]   node-resolve lane: taken=" << np.node_resolve_taken
-                << "  fallback=" << np.node_resolve_fallback << "\n";
-      if (np.node_resolve_taken) {
-        std::cout << "[node-profile]   node-resolve split/taken-call: callSolveLp="
-                  << (1e3 * np.node_resolve_callsolve_time / np.node_resolve_taken)
-                  << "ms  returnFromOptimizeModel="
-                  << (1e3 * np.node_resolve_return_time / np.node_resolve_taken)
-                  << "ms\n";
-      }
-    }
     const auto* h = mipdata_->node_lp_iter_hist_;
     std::cout << "[node-profile]   iters/call hist: 0=" << (100.0 * h[0] / lpc)
               << "% 1=" << (100.0 * h[1] / lpc) << "% 2=" << (100.0 * h[2] / lpc)
@@ -703,39 +664,6 @@ if (!submip && std::getenv("HBS_NODE_PROFILE") && mipdata_->node_eval_count_) {
     std::cout << "[node-profile]   resolveLp split/call: flush="
               << (1e3 * fl / lpc) << "ms  solve(optimizeLp)=" << (1e3 * sv / lpc)
               << "ms  extract(rest)=" << (1e3 * ex / lpc) << "ms\n";
-    const HighsNodeProfile& np = nodeProfile();
-    if (np.hekk_solve_calls) {
-      const double hk = np.hekk_solve_time;
-      const int64_t hkc = np.hekk_solve_calls;
-      const double ri = np.hekk_reinit_time;
-      std::cout << "[node-profile]   HEkk::solve=" << (1e3 * hk / hkc)
-                << "ms/ekk-call (" << hkc << " calls)  optimizeLp-minus-HEkk="
-                << (1e3 * (sv - hk) / lpc)
-                << "ms/call (wrapper+moveLp+copyout)\n";
-      std::cout << "[node-profile]   HEkk split/ekk-call: reinit(setup)="
-                << (1e3 * ri / hkc) << "ms  pivot+cleanup="
-                << (1e3 * (hk - ri) / hkc) << "ms\n";
-      const double rb = np.hekk_rebuild_time;
-      std::cout << "[node-profile]   of pivot+cleanup: dualRebuild="
-                << (1e3 * rb / hkc) << "ms  true-pivot-loop="
-                << (1e3 * (hk - ri - rb) / hkc) << "ms/ekk-call\n";
-      // Per-iteration dual-simplex phase breakdown (locates the hotspot).
-      const int64_t itc = np.hekk_it_count ? np.hekk_it_count : 1;
-      // solveLpSimplex wrapper split (where optimizeLp-minus-HEkk goes).
-      const int64_t wc = np.hekk_wrap_calls ? np.hekk_wrap_calls : 1;
-      std::cout << "[node-profile]   wrapper us/call (over " << wc
-                << "): moveLp=" << (1e6 * np.hekk_wrap_movelp / wc)
-                << " copyout[getSol+getBasis]=" << (1e6 * np.hekk_wrap_copyout / wc)
-                << " moveBack=" << (1e6 * np.hekk_wrap_moveback / wc) << "\n";
-      std::cout << "[node-profile]   per-iterate us (over " << itc
-                << " iters): chuzr=" << (1e6 * np.hekk_it_chuzr / itc)
-                << " chuzc[btran+price+ratio]=" << (1e6 * np.hekk_it_chuzc / itc)
-                << " ftran=" << (1e6 * np.hekk_it_ftran / itc)
-                << " dual=" << (1e6 * np.hekk_it_dual / itc)
-                << " primal=" << (1e6 * np.hekk_it_primal / itc)
-                << " pivots[factor-upd]=" << (1e6 * np.hekk_it_pivots / itc)
-                << "\n";
-    }
   }
   std::cout << "[node-profile] nodes=" << n << "  entry-propagate=" << p
             << "s (" << (1e3 * p / n) << "ms/node)  node-lp=" << l << "s ("

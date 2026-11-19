@@ -106,16 +106,6 @@ class HighsSparseMatrix {
   void createRowwisePartitioned(const HighsSparseMatrix& matrix,
                                 const int8_t* in_partition = NULL);
   bool debugPartitionOk(const int8_t* in_partition) const;
-  // Whether ascending row traversal preserves the stored contribution order
-  // of every column. Used only when building a resident row-wise matrix.
-  bool hasOrderedFiniteColumns() const;
-  void priceByColumnSelect(const int8_t* select, HVector& result,
-                           const HVector& column) const;
-  // Dedicated cutoff product: ascending actual row IDs, no intermediate
-  // clipping, and the same final strict tiny test as priceByColumnSelect.
-  // Requires a matching partitioned matrix, finite pi, and zeroed result.
-  void priceByRowSelectOrdered(const int8_t* select, HVector& result,
-                               const HVector& column) const;
   void priceByColumn(const bool quad_precision, HVector& result,
                      const HVector& column,
                      const HighsInt debug_report = kDebugReportOff) const;

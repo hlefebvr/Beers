@@ -55,8 +55,7 @@ static HighsLp model(int n) {
 static std::unique_ptr<LpSolverInterface> make(bool aux, bool presolve_off,
                                                int n) {
   std::unique_ptr<LpSolverInterface> lp =
-      util::make_aux_lp(LpBackendKind::kHiGHS,
-                        util::aux_lp_settings(1, presolve_off));
+      util::make_aux_lp(util::aux_lp_settings(1, presolve_off));
   check(lp != nullptr, "make_aux_lp failed");
   HighsLpBackend* backend = HighsLpBackend::from(lp.get());
   check(backend != nullptr, "not the HiGHS backend");
@@ -207,8 +206,7 @@ int main() {
 
     // Row and column adds book their entries and one call each, and only
     // between solves: a solve's own work is unchanged by them.
-    auto built = util::make_aux_lp(LpBackendKind::kHiGHS,
-                                   util::aux_lp_settings(1, true));
+    auto built = util::make_aux_lp(util::aux_lp_settings(1, true));
     check(built != nullptr, "make_aux_lp failed");
     const double e0 = built->effort();
     check(e0 == 0, "a fresh auxiliary LP has effort");

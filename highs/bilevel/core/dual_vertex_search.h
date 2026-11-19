@@ -195,9 +195,7 @@ namespace highs::bilevel
       std::vector<double> col_lo_, col_hi_, row_lo_, row_hi_;  // plp_ orig
       std::vector<double> dlo_, dhi_;       // dual col orig bounds (local)
       std::vector<char> applied_;           // current membership in plp_
-      // The walk's LPs, auxiliary LPs on the LP interface (aux_lp), on the
-      // backend src's options select (aux_lp_backend).
-      LpBackendKind backend_;
+      // The walk's LPs, auxiliary LPs on the LP interface (aux_lp).
       std::unique_ptr<LpSolverInterface> plp_;  // full KKT LP (pairs cleared)
       std::unique_ptr<LpSolverInterface> elp_;  // elastic gap LP (lazy)
       bool dstart_presolve_ = false;

@@ -48,27 +48,19 @@ first solve also arrives through `resolveLp` with that flag armed.
    barrier solver is chosen with `HighsLpBackend::setBarrierSolver`); HiPO
    takes the spare threads and `parallel=on` (under `choose` it goes serial
    on these models), so j = 2 is dual+IPX, j = 3 dual+IPX+HiPO (1 thread),
-   j >= 4 gives HiPO the rest.  CPLEX lanes: barrier (with crossover; it
-   takes the spare threads) and primal simplex, so j = 2 is dual+barrier,
-   j = 3 dual+barrier+primal, j >= 4 gives the barrier the rest.  The LP is
-   copied (`getModel`) before the dual starts -- during a simplex solve
-   HiGHS moves the incumbent LP into the solver, so it cannot be copied from
-   another thread -- and each lane loads it on its own thread after the
-   grace.  Until the CPLEX tuning branch the lanes were raw `Highs` copies
-   (`LPIFACE-HATCH(M8)`) and the race refused other backends.
+   j >= 4 gives HiPO the rest.  The LP is copied (`getModel`) before the
+   dual starts -- during a simplex solve HiGHS moves the incumbent LP into
+   the solver, so it cannot be copied from another thread -- and each lane
+   loads it on its own thread after the grace.
 4. **Finish**: first lane at Optimal with a valid basis wins (CAS); dual
    wins if it terminates first.  Losers stop through the request's
    interrupt flag, which the launcher thread also raises when the MIP's own
-   deadline passes.  On CPLEX the flag is seen at the next LP callback
-   (once per simplex, barrier or crossover iteration) or before the first
-   iteration: a stop raised during CPLEX's presolve or the barrier's
-   ordering and symbolic factorization is seen only once they finish.
-   A lane stops only where it polls, though: HiGHS LP presolve and HiPO's
-   analyse / factorisation steps never do, so the joining thread can wait
-   for one such step past a lane win, a dual finish or the deadline.  A
-   lane that has not reached them yet checks the stop flag first and skips
-   them.  All lanes are joined before
-   shared state is touched.
+   deadline passes.  A lane stops only where it polls, though: HiGHS LP
+   presolve and HiPO's analyse / factorisation steps never do, so the
+   joining thread can wait for one such step past a lane win, a dual
+   finish or the deadline.  A lane that has not reached them yet checks the
+   stop flag first and skips them.  All lanes are joined before shared
+   state is touched.
 5. **Install**: the winner's basis goes into `lpsolver` and is re-solved
    warm (0 iterations in every observed case), the iteration-limit IPM
    fallback's pattern, so the relaxation's state is consistent and the
@@ -77,8 +69,8 @@ first solve also arrives through `resolveLp` with that flag armed.
    drops out.
 
 Knobs: `HBS_ROOT_RACE` (default on at j >= 2), `HBS_ROOT_RACE_GRACE`
-(1.0 s), `HBS_ROOT_RACE_LANES` (default `ipx,hipo` on HiGHS, where the
-primal-simplex lane was removed, see below; `barrier,primal` on CPLEX), `HBS_ROOT_RACE_MAX_NNZ` (50e6, so
+(1.0 s), `HBS_ROOT_RACE_LANES` (default `ipx,hipo`; the primal-simplex
+lane was removed, see below), `HBS_ROOT_RACE_MAX_NNZ` (50e6, so
 no copies of a 1.4M-row model on a 16 GB box).
 
 ## Log

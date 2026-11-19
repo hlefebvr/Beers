@@ -105,11 +105,6 @@ if(FAST_BUILD)
     # See docs/bilevel_internalization_plan.md.
     # ----------------------------------------------------------------------
     if(BUILD_BILEVEL)
-      add_executable(highs-node-lp-replay RunNodeLpReplay.cpp)
-      target_compile_features(highs-node-lp-replay PRIVATE cxx_std_11)
-      target_link_libraries(highs-node-lp-replay PRIVATE ${PROJECT_NAMESPACE}::highs)
-      set_target_properties(highs-node-lp-replay PROPERTIES UNITY_BUILD OFF)
-
       add_executable(highs-bilevel-bin)
       target_sources(highs-bilevel-bin PRIVATE RunHighsBilevel.cpp presets.cpp)
 

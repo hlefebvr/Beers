@@ -5,10 +5,6 @@ Each mode runs one short deterministic solve (-j 1) and asserts that a
 default-on rule actually took effect, from its own counter, so a refactor
 that silently disables one fails here instead of in a campaign:
 
-  face       the "auto" branching-point selector turns the face rule on, logs
-             its decision exactly once, the face points are used
-             (HBS_FACE_CANON_STATS), and the optimum equals the node-point
-             run's (HBS_FACE_CANON=0).
   dense      the root dense intersection-cut rule refuses cuts.
   anchor     anchored scans of long rows answer lookups, and every lookup
              equals a full scan of its row (HBS_PROP_ROW_ANCHOR_SHADOW); the
@@ -61,21 +57,6 @@ def counter(text, pattern):
     found = re.search(pattern, text, re.M)
     assert found, (pattern, text)
     return int(found.group(1))
-
-
-def face_mode():
-    inst = root / "benchmark-interdiction" / "OR10x100-0.50_10.dat-50"
-    on = solve(inst, {"HBS_FACE_CANON_STATS": "1"})
-    decisions = re.findall(r"^Face-canonical branching \(auto\): (\w+)", on, re.M)
-    assert decisions == ["on"], (decisions, on)
-    used = counter(on, r"^\[face-canon\] .*\bused (\d+)")
-    assert used > 0, on
-    off = solve(inst, {"HBS_FACE_CANON": "0"})
-    assert "Face-canonical branching" not in off, off
-    assert outcome(on)["Status"] == outcome(off)["Status"] == "Optimal", (on, off)
-    a, b = float(outcome(on)["Primal bound"]), float(outcome(off)["Primal bound"])
-    assert abs(a - b) <= 1e-6 * (1 + abs(b)), (a, b)
-    print(f"face: auto on once, {used} face points used, optimum {a}")
 
 
 def dense_mode():
@@ -143,6 +124,6 @@ def root_padm_mode():
 
 if __name__ == "__main__":
     mode, solver, root = sys.argv[1], sys.argv[2], Path(sys.argv[3])
-    {"face": face_mode, "dense": dense_mode, "anchor": anchor_mode,
+    {"dense": dense_mode, "anchor": anchor_mode,
      "survivor": survivor_mode, "gated-cap": gated_cap_mode,
      "root-padm": root_padm_mode}[mode]()

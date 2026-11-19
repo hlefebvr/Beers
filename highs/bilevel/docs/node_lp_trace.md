@@ -1,12 +1,18 @@
 # Serial node-LP workload capture and replay
 
+> **Record of removed code.** The mechanism this note describes lived in the fork's
+> former simplex tuning and is gone: the in-tree LP solver is pristine HiGHS 1.15.1 plus
+> work counters, three correctness fixes and the bilevel/MIP functionality
+> ([untuned_lp_side.md](untuned_lp_side.md)). The tuning-specific symbols, options and
+> environment knobs it names no longer exist.
+
 This diagnostic is the first measurement step in the
 [node LP performance plan](node_lp_performance_plan.md). It changes no pivot,
 pricing, cutoff or recovery policy. It is off unless `HBS_NODE_LP_TRACE` names
 an output file. Capture requires a serial tree (`threads=1`, `parallel` off,
 which `HBS_DETERMINISTIC=1`, the default, also gives a `-j 2` request); a
 parallel request prints a refusal and creates no trace. Capture is a feature
-of the tuned `highs` LP backend: with `--lp-backend highs-upstream` or `cplex`
+of the tuned `highs` LP backend: with another backend
 the request is refused with `[node-lp-trace] disabled: requires the highs LP
 backend` and no file is written. On `highs` the relaxation arms
 `HighsLpBackend::setNodeLpTrace` for each recorded solve and the backend

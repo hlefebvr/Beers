@@ -30,13 +30,9 @@ const bool printf_kkt = false;  // true;  //
 void getKktFailures(const HighsOptions& options, const HighsModel& model,
                     const HighsSolution& solution, const HighsBasis& basis,
                     HighsInfo& highs_info) {
-  // This overload discards the basis and glpsol error norms, so only
-  // the inner KKT failures (which fill highs_info) are computed: the
-  // two error passes are O(nnz) each and would be thrown away.
-  vector<double> gradient;
-  model.objectiveGradient(solution.col_value, gradient);
-  getKktFailures(options, model.isQp(), model.lp_, gradient, solution,
-                 highs_info);
+  HighsPrimalDualErrors primal_dual_errors;
+  getKktFailures(options, model, solution, basis, highs_info,
+                 primal_dual_errors);
 }
 
 void getKktFailures(const HighsOptions& options, const HighsModel& model,
@@ -57,8 +53,9 @@ void getKktFailures(const HighsOptions& options, const HighsModel& model,
 void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
                       const HighsSolution& solution, const HighsBasis& basis,
                       HighsInfo& highs_info) {
-  // As for getKktFailures above: skip the discarded error passes.
-  getKktFailures(options, false, lp, lp.col_cost_, solution, highs_info);
+  HighsPrimalDualErrors primal_dual_errors;
+  getLpKktFailures(options, lp, solution, basis, highs_info,
+                   primal_dual_errors);
 }
 
 void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
@@ -1063,13 +1060,10 @@ void lpKktCheck(HighsModelStatus& model_status, HighsInfo& info,
     optimality_tolerance = options.kkt_tolerance;
   }
   info.objective_function_value = lp.objectiveValue(solution.col_value);
+  HighsPrimalDualErrors primal_dual_errors;
   const bool get_residuals = !basis.valid;
-  // Only the KKT failures that fill info are consumed below; the basis
-  // and glpsol error norms of getLpKktFailures were computed into a
-  // local HighsPrimalDualErrors that was never read -- two O(nnz)
-  // passes on every solve.
-  getKktFailures(options, false, lp, lp.col_cost_, solution, info,
-                 get_residuals);
+  getLpKktFailures(options, lp, solution, basis, info, primal_dual_errors,
+                   get_residuals);
   if (model_status == HighsModelStatus::kOptimal)
     reportKktFailures(lp, options, info, message);
   // get_residuals is false when there is a valid basis, since
@@ -2234,9 +2228,6 @@ void HighsBasis::invalidate() {
   this->debug_id = -1;
   this->debug_update_count = -1;
   this->debug_origin_name = "None";
-  this->scattered_dual_edge_weight.clear();
-  this->dse_generation = -1;
-  this->dse_num_col = -1;
 }
 
 void HighsBasis::clear() {

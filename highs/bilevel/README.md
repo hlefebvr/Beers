@@ -178,17 +178,18 @@ Reference material — read these before changing the corresponding subsystem.
 | [`user_heuristics_plan.md`](docs/user_heuristics_plan.md) | Design record of the user-defined heuristics interface (issue #3): slots, budget, candidate routes, and the built-in root switch |
 | [`compl_probe.md`](docs/compl_probe.md) · [`block_structure_probing.md`](docs/block_structure_probing.md) | Complementarity probing |
 | [`propagation_hardening.md`](docs/propagation_hardening.md) | Propagation soundness work (the longest doc here) |
-| [`lp_groundwork.md`](docs/lp_groundwork.md) | LP relaxation, simplex, and node-throughput changes |
-| [`lp_solver_interface.md`](docs/lp_solver_interface.md) | Solver-neutral LP interface (CPLEX as second backend): contract, capabilities, effort units, stage plan |
-| [`node_lp_performance_plan.md`](docs/node_lp_performance_plan.md) | Capture/replay measurements, incremental node-LP specialization, and the decision about a separate backend |
-| [`node_lp_trace.md`](docs/node_lp_trace.md) | Serial resident-LP capture/replay, timing scopes, validation, and format limits |
-| [`node_lp_reconstruction.md`](docs/node_lp_reconstruction.md) | Native reconstruction attribution and guarded cutoff/proof shortcuts |
-| [`node_lp_dual_row_price.md`](docs/node_lp_dual_row_price.md) | Bitwise-identical ordered row PRICE in `computeDual` and its density switch |
-| [`node_lp_ar_position_update.md`](docs/node_lp_ar_position_update.md) | Bitwise-identical per-pivot row-matrix partition update through entry-to-slot maps |
+| [`lp_groundwork.md`](docs/lp_groundwork.md) | Fork changes below the MIP layer other than the LP solver's: tick counter, debug gate, cut lifetime, build flag, MPS reader |
+| [`lp_solver_interface.md`](docs/lp_solver_interface.md) | Solver-neutral LP interface: contract, capabilities, effort units, stage plan |
+| [`untuned_lp_side.md`](docs/untuned_lp_side.md) | The in-tree HiGHS LP solver: pristine 1.15.1 plus work counters, correctness fixes and bilevel code; the pristine agreement check |
+| [`node_lp_performance_plan.md`](docs/node_lp_performance_plan.md) | Record of removed code: capture/replay measurements, incremental node-LP specialization inside the former tuned simplex, and the decision about a separate backend |
+| [`node_lp_trace.md`](docs/node_lp_trace.md) | Record of the former tuned-simplex capture/replay instrument (removed with the tuning) |
+| [`node_lp_reconstruction.md`](docs/node_lp_reconstruction.md) | Record of removed code: native reconstruction attribution and guarded cutoff/proof shortcuts |
+| [`node_lp_dual_row_price.md`](docs/node_lp_dual_row_price.md) | Record of removed code: bitwise-identical ordered row PRICE in `computeDual` and its density switch |
+| [`node_lp_ar_position_update.md`](docs/node_lp_ar_position_update.md) | Record of removed code: bitwise-identical per-pivot row-matrix partition update through entry-to-slot maps |
 | [`lambda_probe_propagation.md`](docs/lambda_probe_propagation.md) | Where the lambda-side probe spends its propagation time; trajectory-identical row pre-test, fused capacity threshold and dual-first candidate scan |
-| [`node_lp_persistence.md`](docs/node_lp_persistence.md) | Persistent factor/basic-value/row storage, guarded experiments and integration validation |
-| [`node_lp_dse_ftran.md`](docs/node_lp_dse_ftran.md) | DSE-only FTRAN output-index reuse, its exactness contract and local measurements |
-| [`node_lp_fast_lanes.md`](docs/node_lp_fast_lanes.md) | The warm node-LP re-solve lane |
+| [`node_lp_persistence.md`](docs/node_lp_persistence.md) | Record of removed code: persistent factor/basic-value/row storage, guarded experiments and integration validation |
+| [`node_lp_dse_ftran.md`](docs/node_lp_dse_ftran.md) | Record of removed code: DSE-only FTRAN output-index reuse, its exactness contract and local measurements |
+| [`node_lp_fast_lanes.md`](docs/node_lp_fast_lanes.md) | Record of removed code: the warm node-LP re-solve lane |
 | [`determinism.md`](docs/determinism.md) · [`parallel_tree_search.md`](docs/parallel_tree_search.md) | Reproducibility; parallel search |
 | [`root_lp_racing.md`](docs/root_lp_racing.md) | The root LP's solver choice |
 | [`restart_policy.md`](docs/restart_policy.md) · [`separation_model_presolve.md`](docs/separation_model_presolve.md) | Restarts; separation-model presolve |

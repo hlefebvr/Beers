@@ -208,30 +208,7 @@ else()
     list(REVERSE sources)
   endif()
 
-  # Pin the alignment of the simplex row-matrix update's search loop.
-  # HighsSparseMatrix::update scans each touched row for the entering and
-  # leaving columns in an ~18-byte loop.  GCC aligns it to 8, so where it
-  # lands depends on everything linked before it: when it straddles a
-  # 64-byte boundary the loop runs ~1.85x slower on Zen 3 (AMD EPYC 7413).
-  # On bab2_0_100 that is +2.8 s of root dual simplex, with identical
-  # iterations.  A 32-byte loop alignment keeps every loop under 32 bytes
-  # inside one 64-byte block whatever the layout above it.  It changes no
-  # arithmetic: the flag affects code layout only.  Scope: this FAST_BUILD
-  # `highs` target only; the legacy NOT FAST_BUILD `libhighs` target and the
-  # meson and bazel builds do not set it.
-  # See highs/bilevel/docs/lp_solver_interface.md.
-  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|i[3-6]86)$")
-    include(CheckCXXCompilerFlag)
-    check_cxx_compiler_flag("-falign-loops=32" HIGHS_CXX_ALIGN_LOOPS_32)
-    if(HIGHS_CXX_ALIGN_LOOPS_32)
-      set_property(SOURCE util/HighsSparseMatrix.cpp APPEND PROPERTY
-        COMPILE_OPTIONS "-falign-loops=32")
-    endif()
-  endif()
-
   target_sources(highs PRIVATE ${sources} ${headers} ${win_version_file})
-  lp_iface_cplex_attach(highs)
-  lp_iface_upstream_attach(highs)
 
   # The bilevel/ layer is C++17 (generic lambdas, std::make_unique, structured
   # bindings, ...), while the rest of libhighs builds at C++11 (see
@@ -262,10 +239,11 @@ else()
   # (HVector/HFactor method calls across TUs), so allowing intra-library inlining
   # is the right-shaped win -- FP-safe (inlining, not fast-math; no FMA
   # contraction without -march) => BIT-IDENTICAL results, unlike -march=native.
-  # Measured ~15-25% faster node-LP on interdiction55-10 (exact same Nodes
-  # Explored + objective), 18/18 ctests. GCC-specific; Clang accepts it as a
-  # no-op (no default interposition). Applied to the FAST_BUILD `highs` target,
-  # which is the one that compiles the sources.
+  # Measured on the 434-instance set (300 s, one thread, 2026-11-19): building
+  # without it costs 2.0 % of total time at default settings and 2.5 % under
+  # the literature preset, with identical trees. GCC-specific; Clang accepts
+  # it as a no-op (no default interposition). Applied to the FAST_BUILD `highs`
+  # target, which is the one that compiles the sources.
   if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(highs PRIVATE "-fno-semantic-interposition")
   endif()

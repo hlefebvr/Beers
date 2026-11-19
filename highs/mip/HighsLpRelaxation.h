@@ -21,7 +21,6 @@
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsMipSolver.h"
 
-class HighsNodeLpTrace;
 class HighsDomain;
 class HighsLpBackend;
 struct HighsCutSet;
@@ -151,11 +150,9 @@ class HighsLpRelaxation {
   // itself and replaces the warm basis wholesale; "no valid bound" is the
   // correct probe semantics for a limit-out.
   bool allow_recovery_resolve_ = true;
-  std::unique_ptr<HighsNodeLpTrace> node_lp_trace_;
-  bool node_lp_trace_attempted_ = false;
   bool tree_lp_trace_context_ = false;
-  // lpsolver->solve, recorded by HBS_NODE_LP_TRACE when a trace is open
-  // (HighsLpBackend::setNodeLpTrace arms it for this one call).
+  // lpsolver->solve.  Nothing records the solve here: the node-LP trace
+  // that did was removed with the fork's simplex tuning.
   LpReturn solveTraced(const LpSolveRequest& request, LpSolveResult& result);
 
   bool node_resolve_active_ = false;  // true only inside resolveLp's run() call
@@ -719,8 +716,10 @@ class HighsLpRelaxation {
   // The neutral part (output off, seed, feasibility tolerances), for any
   // backend.
   static LpSettings relaxationSettings(const HighsOptions& mip_options);
-  // The HiGHS-only part (scaling, pricing, edge weights, perturbation,
-  // carries, frozen tie-break vectors), through the backend's set-up.
+  // The HiGHS-only part, through the backend's set-up: it forwards the
+  // MIP's simplex_dual_edge_weight_strategy,
+  // dual_simplex_cost_perturbation_multiplier, simplex_price_strategy,
+  // simplex_update_limit and simplex_scale_strategy to the LP.
   static void applyRelaxationTuning(HighsLpBackend& backend,
                                     const HighsOptions& mip_options);
 
@@ -741,8 +740,7 @@ class HighsLpRelaxation {
   bool rootRaceWillArm() const;
   // Root LP methods at `threads`, in display order, "Dual simplex" first;
   // one entry means no race.  HiPO is listed only when it is available.
-  static std::vector<std::string> rootLpMethods(
-      HighsInt threads, LpBackendKind kind = LpBackendKind::kHiGHS);
+  static std::vector<std::string> rootLpMethods(HighsInt threads);
   // What solved the root LP, for the Root block's Relaxation row: the race
   // winner, else dual simplex (or the IPM mip_lp_solver asks for).
   // rootLpMethodIters() < 0 means the caller's own LP-iteration count is

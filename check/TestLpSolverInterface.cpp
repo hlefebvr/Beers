@@ -18,11 +18,6 @@
 #include "catch.hpp"
 #include "lp_iface/HighsLpBackend.h"
 #include "lp_iface/LpSolverInterface.h"
-#ifdef LP_IFACE_HAVE_CPLEX
-#include <ilcplex/cplex.h>
-
-#include "lp_iface/CplexLpBackend.h"
-#endif
 #include "mip/HighsAuxiliarySolve.h"
 #include "parallel/HighsParallel.h"
 
@@ -289,9 +284,9 @@ LpIndex basicColumnAboveLower(const LpSolverInterface& be) {
   return -1;
 }
 
-HighsStatus solveRaw(Highs& h, HighsLpEntry entry, bool node_resolve = false) {
+HighsStatus solveRaw(Highs& h, HighsLpEntry entry) {
   if (entry == HighsLpEntry::kRun) return h.run();
-  return node_resolve ? h.optimizeLpNodeResolve() : h.optimizeLp();
+  return h.optimizeLp();
 }
 
 // convert_indices: run the HIGHSINT64 index-conversion paths
@@ -356,10 +351,9 @@ void requireSameSolve(Highs& raw, HighsStatus raw_call, LpSolverInterface& be,
   for (size_t i = 0; i < basis.row_status.size(); i++)
     REQUIRE(static_cast<int>(basis.row_status[i]) ==
             static_cast<int>(raw_basis.row_status[i]));
-  REQUIRE(basis.payload_backend == LpBackendKind::kHiGHS);
-  REQUIRE(basis.payload_values == raw_basis.scattered_dual_edge_weight);
-  REQUIRE(basis.payload_tags[0] == raw_basis.dse_generation);
-  REQUIRE(basis.payload_tags[1] == raw_basis.dse_num_col);
+  // The untuned HighsBasis carries no payload.
+  REQUIRE(basis.payload_backend == LpBackendKind::kNone);
+  REQUIRE(basis.payload_values.empty());
   REQUIRE(be.effort() == raw.cumulativeSyntheticTick());
 }
 
@@ -457,14 +451,10 @@ void runForwardingScript(const HighsLp& lp, HighsLpEntry entry,
             be->deleteRowsMask(be_mask.data()));
     for (HighsInt i = 0; i < m; i++) REQUIRE(raw_mask[i] == be_mask[i]);
   }
-  // Warm re-solve (with the node-resolve hint on the kOptimizeLp entry).
-  {
-    LpSolveRequest request;
-    request.hints = kLpHintNodeResolve;
-    raw_call = solveRaw(raw, entry, true);
-    be_call = be->solve(request, result);
-    requireSameSolve(raw, raw_call, *be, be_call, result);
-  }
+  // Warm re-solve after the deletion.
+  raw_call = solveRaw(raw, entry);
+  be_call = be->solve(LpSolveRequest(), result);
+  requireSameSolve(raw, raw_call, *be, be_call, result);
   // Cold solve.
   {
     LpSolveRequest request;
@@ -600,53 +590,14 @@ TEST_CASE("LpIfaceStatusMap", "[lp_iface]") {
 }
 
 TEST_CASE("LpIfaceSelection", "[lp_iface]") {
-  const LpBackendKind kinds[] = {LpBackendKind::kHiGHS, LpBackendKind::kCplex};
-  for (LpBackendKind kind : kinds) {
-    LpBackendKind parsed = kind == LpBackendKind::kHiGHS
-                               ? LpBackendKind::kCplex
-                               : LpBackendKind::kHiGHS;
-    REQUIRE(lpBackendFromString(lpBackendName(kind), parsed));
-    REQUIRE(parsed == kind);
-  }
-  LpBackendKind untouched = LpBackendKind::kCplex;
-  REQUIRE(!lpBackendFromString("gurobi", untouched));
-  REQUIRE(!lpBackendFromString("HiGHS", untouched));
-  REQUIRE(!lpBackendFromString(lpBackendName(LpBackendKind::kNone), untouched));
-  REQUIRE(untouched == LpBackendKind::kCplex);
-  REQUIRE(!lpBackendAvailable(LpBackendKind::kNone));
-  std::string none_error;
-  REQUIRE(createLpSolver(LpBackendKind::kNone, &none_error) == nullptr);
-  REQUIRE(!none_error.empty());
   // A default basis carries no payload.
   LpBasis empty;
   REQUIRE(empty.payload_backend == LpBackendKind::kNone);
+  REQUIRE(std::string(lpBackendName(LpBackendKind::kDefault)) == "default");
 
-  REQUIRE(lpBackendAvailable(LpBackendKind::kHiGHS));
-  // HiGHS stays the default whether or not CPLEX is compiled in.
-  REQUIRE(defaultLpBackend() == LpBackendKind::kHiGHS);
-#ifdef LP_IFACE_HAVE_CPLEX
-  REQUIRE(lpBackendAvailable(LpBackendKind::kCplex));
-  {
-    std::string error;
-    std::unique_ptr<LpSolverInterface> cplex =
-        createLpSolver(LpBackendKind::kCplex, &error);
-    REQUIRE(cplex != nullptr);
-    REQUIRE(error.empty());
-    REQUIRE(cplex->kind() == LpBackendKind::kCplex);
-    REQUIRE(CplexLpBackend::from(cplex.get()) != nullptr);
-    REQUIRE(HighsLpBackend::from(cplex.get()) == nullptr);
-    REQUIRE(cplex->numCols() == 0);
-  }
-#else
-  REQUIRE(!lpBackendAvailable(LpBackendKind::kCplex));
-  std::string error;
-  REQUIRE(createLpSolver(LpBackendKind::kCplex, &error) == nullptr);
-  REQUIRE(!error.empty());
-#endif
-  std::unique_ptr<LpSolverInterface> highs =
-      createLpSolver(LpBackendKind::kHiGHS);
+  std::unique_ptr<LpSolverInterface> highs = createLpSolver();
   REQUIRE(highs != nullptr);
-  REQUIRE(highs->kind() == LpBackendKind::kHiGHS);
+  REQUIRE(highs->kind() == LpBackendKind::kDefault);
   // Backend-specific access goes through kind() and the concrete class.
   REQUIRE(HighsLpBackend::from(highs.get()) != nullptr);
   REQUIRE(HighsLpBackend::from(static_cast<LpSolverInterface*>(nullptr)) ==
@@ -654,65 +605,11 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   REQUIRE(highs->numCols() == 0);
 }
 
-// Stage 5b: the HiGHS option lp_backend selects the backend of every LP the
-// MIP builds on the interface; it is validated when set (a known name,
-// compiled into this build) and read per Highs instance.
+// There is no LP-backend option: lp_backend is refused as unknown.
 TEST_CASE("LpIfaceBackendOption", "[lp_iface]") {
   Highs highs;
   highs.setOptionValue("output_flag", false);
-  REQUIRE(highs.getOptions().lp_backend == "highs");
-  REQUIRE(lpBackendFromOptions(highs.getOptions()) == LpBackendKind::kHiGHS);
-  // Unknown names are refused and leave the value alone; HiGHS lower-cases
-  // string option values before checking them.
-  REQUIRE(highs.setOptionValue("lp_backend", "gurobi") == HighsStatus::kError);
-  REQUIRE(highs.setOptionValue("lp_backend", "none") == HighsStatus::kError);
-  REQUIRE(highs.getOptions().lp_backend == "highs");
-  REQUIRE(highs.setOptionValue("lp_backend", "HiGHS") == HighsStatus::kOk);
-  REQUIRE(highs.getOptions().lp_backend == "highs");
-
-  // A small MIP solved on each available backend reaches the same optimum.
-  const std::string model =
-      std::string(HIGHS_DIR) + "/check/instances/flugpl.mps";
-  REQUIRE(highs.readModel(model) == HighsStatus::kOk);
-  REQUIRE(highs.run() == HighsStatus::kOk);
-  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
-  const double highs_objective = highs.getInfo().objective_function_value;
-#ifdef LP_IFACE_HAVE_CPLEX
-  {
-    Highs on_cplex;
-    on_cplex.setOptionValue("output_flag", false);
-    REQUIRE(on_cplex.setOptionValue("lp_backend", "cplex") ==
-            HighsStatus::kOk);
-    REQUIRE(lpBackendFromOptions(on_cplex.getOptions()) ==
-            LpBackendKind::kCplex);
-    // Per instance: the first Highs keeps its own choice.
-    REQUIRE(lpBackendFromOptions(highs.getOptions()) == LpBackendKind::kHiGHS);
-    REQUIRE(on_cplex.readModel(model) == HighsStatus::kOk);
-    REQUIRE(on_cplex.run() == HighsStatus::kOk);
-    REQUIRE(on_cplex.getModelStatus() == HighsModelStatus::kOptimal);
-    REQUIRE(std::fabs(on_cplex.getInfo().objective_function_value -
-                      highs_objective) <=
-            1e-6 * std::max(1.0, std::fabs(highs_objective)));
-  }
-  {
-    // One thread unless a policy or `parallel` asks for more: CPLEX's own
-    // default (0) would let CPXlpopt and barrier take every core.
-    std::unique_ptr<CplexLpBackend> cplex = CplexLpBackend::create();
-    REQUIRE(cplex != nullptr);
-    CPXINT threads = -1;
-    REQUIRE(CPXgetintparam(cplex->env(), CPX_PARAM_THREADS, &threads) == 0);
-    REQUIRE(threads == 1);
-    std::unique_ptr<LpSolverInterface> copy = cplex->clone();
-    REQUIRE(copy != nullptr);
-    threads = -1;
-    REQUIRE(CPXgetintparam(CplexLpBackend::from(copy.get())->env(),
-                           CPX_PARAM_THREADS, &threads) == 0);
-    REQUIRE(threads == 1);
-  }
-#else
-  REQUIRE(highs.setOptionValue("lp_backend", "cplex") == HighsStatus::kError);
-  REQUIRE(highs.getOptions().lp_backend == "highs");
-#endif
+  REQUIRE(highs.setOptionValue("lp_backend", "highs") == HighsStatus::kError);
 }
 
 TEST_CASE("LpIfaceForwardingBitwise", "[lp_iface]") {
@@ -1323,7 +1220,8 @@ TEST_CASE("LpIfaceBasisRoundTrip", "[lp_iface]") {
   REQUIRE(be->getBasis(first) == LpReturn::kOk);
   REQUIRE(first.valid);
   REQUIRE(first.exact);
-  REQUIRE(first.payload_backend == LpBackendKind::kHiGHS);
+  // The untuned HighsBasis carries no payload.
+  REQUIRE(first.payload_backend == LpBackendKind::kNone);
   REQUIRE(be->setBasis(first) == LpReturn::kOk);
   REQUIRE(be->getBasis(second) == LpReturn::kOk);
   REQUIRE(second.valid == first.valid);
@@ -1333,15 +1231,13 @@ TEST_CASE("LpIfaceBasisRoundTrip", "[lp_iface]") {
   REQUIRE(second.payload_values == first.payload_values);
   REQUIRE(second.payload_tags[0] == first.payload_tags[0]);
   REQUIRE(second.payload_tags[1] == first.payload_tags[1]);
-  // Another backend's payload is ignored.
+  // A basis without the HiGHS kind converts too (no payload either way).
   {
     LpBasis foreign = first;
-    foreign.payload_backend = LpBackendKind::kCplex;
+    foreign.payload_backend = LpBackendKind::kNone;
     HighsBasis hb;
     HighsLpBackend::toHighsBasis(foreign, hb);
-    REQUIRE(hb.scattered_dual_edge_weight.empty());
-    REQUIRE(hb.dse_generation == -1);
-    REQUIRE(hb.dse_num_col == -1);
+    REQUIRE(hb.col_status.size() == foreign.col_status.size());
   }
   be->solve(LpSolveRequest(), result);
   REQUIRE(result.status == LpStatus::kOptimal);
@@ -2146,9 +2042,6 @@ TEST_CASE("LpIfaceSettingsIterationLimit", "[lp_iface]") {
 TEST_CASE("LpIfaceHighsSetup", "[lp_iface]") {
   HighsLpBackend be;
   const HighsOptions& options = be.highs().getOptions();
-  REQUIRE(be.setHighsOptionValue("simplex_carry_densities", true) ==
-          HighsStatus::kOk);
-  REQUIRE(options.simplex_carry_densities);
   REQUIRE(be.setHighsOptionValue("simplex_update_limit", HighsInt{123}) ==
           HighsStatus::kOk);
   REQUIRE(options.simplex_update_limit == 123);
@@ -2182,27 +2075,6 @@ TEST_CASE("LpIfaceHighsSetup", "[lp_iface]") {
   LpSolveResult result;
   REQUIRE(lp.solve(LpSolveRequest(), result) == LpReturn::kOk);
   REQUIRE(result.status == LpStatus::kOptimal);
-}
-
-TEST_CASE("LpIfaceFrozenRandvecGuard", "[lp_iface]") {
-  // Low iteration counts never trip the guard.
-  HighsLpBackend calm;
-  for (int k = 0; k < 100; k++) calm.sampleNodeResolveIterations(3);
-  REQUIRE(!calm.frozenRandvecLatchedOff());
-  // A high mean trips it at the 16th sample, not before.
-  HighsLpBackend be;
-  for (int k = 0; k < 15; k++) be.sampleNodeResolveIterations(1000);
-  REQUIRE(!be.frozenRandvecLatchedOff());
-  be.sampleNodeResolveIterations(1000);
-  REQUIRE(be.frozenRandvecLatchedOff());
-  // A clone starts with a fresh guard and a fresh latch.
-  std::unique_ptr<LpSolverInterface> copy = be.clone();
-  REQUIRE(!HighsLpBackend::from(copy.get())->frozenRandvecLatchedOff());
-  // Once freezing is off on a solver, its samples are ignored.
-  HighsLpBackend off;
-  off.disableFrozenRandvec();
-  for (int k = 0; k < 40; k++) off.sampleNodeResolveIterations(1000);
-  REQUIRE(off.frozenRandvecLatchedOff());
 }
 
 TEST_CASE("LpIfaceSettingsParallel", "[lp_iface]") {
@@ -2288,11 +2160,10 @@ void requireViewsMatchQueries(const LpSolverInterface& be) {
 }
 
 TEST_CASE("LpIfaceConformanceViews", "[lp_iface]") {
-  const LpBackendKind kinds[] = {LpBackendKind::kHiGHS, LpBackendKind::kCplex};
+  const LpBackendKind kinds[] = {LpBackendKind::kDefault};
   for (LpBackendKind kind : kinds) {
-    if (!lpBackendAvailable(kind)) continue;
     INFO("backend " << lpBackendName(kind));
-    std::unique_ptr<LpSolverInterface> be = createLpSolver(kind);
+    std::unique_ptr<LpSolverInterface> be = createLpSolver();
     REQUIRE(be != nullptr);
     LpModel model = toModel(ifaceAvgasLp());
     // Bounds at or beyond the infinite threshold load as infinite.
@@ -2336,8 +2207,7 @@ TEST_CASE("LpIfaceConformanceViews", "[lp_iface]") {
 }
 
 // The lambda-cleanup LP's pattern (stage 3): one persistent LP configured
-// once (log off, presolve off, carried densities and DSE weights, a sticky
-// iteration limit), edited and re-solved warm, with a cumulative work
+// once (log off, presolve off, a sticky iteration limit), edited and re-solved warm, with a cumulative work
 // deadline on every solve and a cold retry.  Before stage 3 it was a raw
 // Highs solved through runAuxiliary() (rawSerialRun() here) with a
 // tick-clamp callback installed once; the factory instance with
@@ -2366,8 +2236,6 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
   // Before: the raw recipe.
   RawHighs raw;
   raw.setOptionValue("presolve", kHighsOffString);
-  raw.setOptionValue("simplex_carry_densities", true);
-  raw.setOptionValue("simplex_carry_dse_weights", true);
   raw.setOptionValue("simplex_iteration_limit", HighsInt{10000});
   double stop = 1e300;
   {
@@ -2383,8 +2251,8 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
   }
   REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
 
-  // After: the factory instance, neutral settings plus HiGHS-only tuning.
-  std::unique_ptr<LpSolverInterface> be = createLpSolver(defaultLpBackend());
+  // After: the factory instance with neutral settings.
+  std::unique_ptr<LpSolverInterface> be = createLpSolver();
   REQUIRE(be != nullptr);
   LpSettings settings;
   settings.output = LpToggle::kOff;
@@ -2394,10 +2262,6 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
   REQUIRE(be->configure(settings) == LpReturn::kOk);
   HighsLpBackend* hb = HighsLpBackend::from(be.get());
   REQUIRE(hb != nullptr);
-  REQUIRE(hb->setHighsOptionValue("simplex_carry_densities", true) ==
-          HighsStatus::kOk);
-  REQUIRE(hb->setHighsOptionValue("simplex_carry_dse_weights", true) ==
-          HighsStatus::kOk);
   REQUIRE(be->loadModel(toModel(lp)) == LpReturn::kOk);
 
   auto request = [&](LpStart start) {
@@ -2488,7 +2352,7 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
     raw_rw.setOptionValue("presolve", kHighsOffString);
     REQUIRE(raw_rw.passModel(rowwise) == HighsStatus::kOk);
     std::unique_ptr<LpSolverInterface> be_rw =
-        createLpSolver(defaultLpBackend());
+        createLpSolver();
     REQUIRE(be_rw->configure(settings) == LpReturn::kOk);
     REQUIRE(be_rw->loadModel(std::move(model)) == LpReturn::kOk);
 
@@ -2516,7 +2380,7 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
 // HighsLpBackend::from() refuses it: the path any other backend takes.
 class ForeignKindBackend : public HighsLpBackend {
  public:
-  LpBackendKind kind() const override { return LpBackendKind::kCplex; }
+  LpBackendKind kind() const override { return LpBackendKind::kNone; }
 };
 
 // HighsLpBackend::loadHighsLpInto (stage 4a): the HiGHS adapter takes the
@@ -2525,7 +2389,7 @@ class ForeignKindBackend : public HighsLpBackend {
 // non-continuous integrality is refused by both, the instance untouched.
 TEST_CASE("LpIfaceLoadHighsLpInto", "[lp_iface]") {
   const HighsLp lp = ifaceAvgasLp();
-  std::unique_ptr<LpSolverInterface> native = createLpSolver(LpBackendKind::kHiGHS);
+  std::unique_ptr<LpSolverInterface> native = createLpSolver();
   ForeignKindBackend foreign_backend;
   LpSolverInterface& foreign = foreign_backend;
   REQUIRE(HighsLpBackend::from(native.get()) != nullptr);
@@ -2569,7 +2433,7 @@ TEST_CASE("LpIfaceLoadHighsLpInto", "[lp_iface]") {
   HighsLp annotated = lp;
   annotated.bilevel_.pairs.emplace_back(0, 1);
   std::unique_ptr<LpSolverInterface> copied =
-      createLpSolver(LpBackendKind::kHiGHS);
+      createLpSolver();
   REQUIRE(HighsLpBackend::loadHighsLpInto(*copied, annotated) ==
           LpReturn::kOk);
   REQUIRE(annotated.col_cost_.size() == (size_t)lp.num_col_);
@@ -2578,7 +2442,7 @@ TEST_CASE("LpIfaceLoadHighsLpInto", "[lp_iface]") {
   REQUIRE(held.bilevel_.pairs[0].first == 0);
   REQUIRE(held.bilevel_.pairs[0].second == 1);
   std::unique_ptr<LpSolverInterface> moved_in =
-      createLpSolver(LpBackendKind::kHiGHS);
+      createLpSolver();
   REQUIRE(HighsLpBackend::loadHighsLpInto(*moved_in, std::move(annotated)) ==
           LpReturn::kOk);
   REQUIRE(annotated.col_cost_.empty());
@@ -2718,7 +2582,7 @@ TEST_CASE("LpIfaceExtendedFormulationPattern", "[lp_iface]") {
                        r.value.data()) == HighsStatus::kOk);
   const HighsStatus raw_call = rawSerialRun(raw);
 
-  std::unique_ptr<LpSolverInterface> be = createLpSolver(defaultLpBackend());
+  std::unique_ptr<LpSolverInterface> be = createLpSolver();
   LpSettings settings;
   settings.output = LpToggle::kOff;
   settings.presolve = LpToggle::kOn;
@@ -2759,14 +2623,11 @@ TEST_CASE("LpIfaceDualVertexPattern", "[lp_iface]") {
     // Before: hgs_aux_lp's preamble plus the walk's scale strategy.
     RawHighs raw;
     raw.setOptionValue("presolve", kHighsOffString);
-    raw.setOptionValue("simplex_carry_densities", true);
-    raw.setOptionValue("simplex_carry_dse_weights", true);
-    raw.setOptionValue("simplex_freeze_random_vectors", true);
     raw.setOptionValue("simplex_scale_strategy", HighsInt{0});
     REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
 
     // After: the factory instance.
-    std::unique_ptr<LpSolverInterface> be = createLpSolver(defaultLpBackend());
+    std::unique_ptr<LpSolverInterface> be = createLpSolver();
     LpSettings settings;
     settings.output = LpToggle::kOff;
     settings.presolve = LpToggle::kOff;
@@ -2774,12 +2635,6 @@ TEST_CASE("LpIfaceDualVertexPattern", "[lp_iface]") {
     REQUIRE(be->configure(settings) == LpReturn::kOk);
     HighsLpBackend* hb = HighsLpBackend::from(be.get());
     REQUIRE(hb != nullptr);
-    REQUIRE(hb->setHighsOptionValue("simplex_carry_densities", true) ==
-            HighsStatus::kOk);
-    REQUIRE(hb->setHighsOptionValue("simplex_carry_dse_weights", true) ==
-            HighsStatus::kOk);
-    REQUIRE(hb->setHighsOptionValue("simplex_freeze_random_vectors", true) ==
-            HighsStatus::kOk);
     REQUIRE(hb->setHighsOptionValue("simplex_scale_strategy", HighsInt{0}) ==
             HighsStatus::kOk);
     REQUIRE(HighsLpBackend::loadHighsLpInto(*be, lp) == LpReturn::kOk);
@@ -2987,12 +2842,11 @@ TEST_CASE("LpIfacePrimalStart", "[lp_iface]") {
 // kWarning no-op.
 TEST_CASE("LpIfaceConformancePrimalStart", "[lp_iface]") {
   ensureScheduler();
-  const LpBackendKind kinds[] = {LpBackendKind::kHiGHS, LpBackendKind::kCplex};
+  const LpBackendKind kinds[] = {LpBackendKind::kDefault};
   for (LpBackendKind kind : kinds) {
-    if (!lpBackendAvailable(kind)) continue;
     INFO("backend " << lpBackendName(kind));
     const LpModel model = toModel(ifaceAdlittle());
-    std::unique_ptr<LpSolverInterface> ref = createLpSolver(kind);
+    std::unique_ptr<LpSolverInterface> ref = createLpSolver();
     REQUIRE(ref->loadModel(model) == LpReturn::kOk);
     LpSolveResult ref_result;
     REQUIRE(ref->solve(LpSolveRequest(), ref_result) == LpReturn::kOk);
@@ -3002,7 +2856,7 @@ TEST_CASE("LpIfaceConformancePrimalStart", "[lp_iface]") {
       std::vector<double> point(opt);
       if (perturb)
         for (size_t j = 0; j < point.size(); j++) point[j] *= 0.5;
-      std::unique_ptr<LpSolverInterface> be = createLpSolver(kind);
+      std::unique_ptr<LpSolverInterface> be = createLpSolver();
       REQUIRE(be->loadModel(model) == LpReturn::kOk);
       const LpReturn set = be->setPrimalStart(be->numCols(), point.data());
       if (!be->hasCapability(kLpCapabilityPrimalStart)) {
@@ -3021,31 +2875,18 @@ TEST_CASE("LpIfaceConformancePrimalStart", "[lp_iface]") {
 
 // ---- Stage 5a: backend-neutral conformance suite --------------------------
 // Every case below uses the neutral API only and runs over every backend
-// compiled into the build (HiGHS always; CPLEX with LP_IFACE_CPLEX=ON).
+// compiled into the build.
 // It asserts backend-independent truths -- optima, statuses, sign
 // conventions, basis and tableau identities, limits -- not bitwise equality
 // (the bitwise cases above stay HiGHS-only).
 
 std::vector<LpBackendKind> conformanceBackends() {
-  std::vector<LpBackendKind> kinds;
-  const LpBackendKind all[] = {LpBackendKind::kHiGHS, LpBackendKind::kCplex,
-                               LpBackendKind::kHiGHSUpstream};
-  for (LpBackendKind kind : all)
-    if (lpBackendAvailable(kind)) kinds.push_back(kind);
-  return kinds;
+  return {LpBackendKind::kDefault};
 }
 
-std::unique_ptr<LpSolverInterface> conformanceSolver(LpBackendKind kind) {
-  std::string error;
-  std::unique_ptr<LpSolverInterface> be = createLpSolver(kind, &error);
-  INFO("createLpSolver: " << error);
+std::unique_ptr<LpSolverInterface> conformanceSolver(LpBackendKind) {
+  std::unique_ptr<LpSolverInterface> be = createLpSolver();
   REQUIRE(be != nullptr);
-  if (kind == LpBackendKind::kHiGHSUpstream) {
-    LpSettings settings;
-    settings.threads = LpThreads::kFixed;
-    settings.num_threads = 1;
-    REQUIRE(be->configure(settings) == LpReturn::kOk);
-  }
   return be;
 }
 
@@ -4062,10 +3903,7 @@ TEST_CASE("LpIfaceConformanceLimits", "[lp_iface]") {
     {
       std::unique_ptr<LpSolverInterface> be = conformanceSolver(kind);
       if (be->honoursWorkLimit(LpMethod::kDualSimplex)) {
-        // The pristine public-API proxy counts deterministic admissions and
-        // iterations, but deliberately does not claim to count presolve.
-        REQUIRE(be->countsAllWork(LpMethod::kDualSimplex) ==
-                (kind != LpBackendKind::kHiGHSUpstream));
+        REQUIRE(be->countsAllWork(LpMethod::kDualSimplex));
         REQUIRE(be->loadModel(big) == LpReturn::kOk);
         LpSolveResult full;
         REQUIRE(be->solve(cold, full) == LpReturn::kOk);
@@ -4383,8 +4221,7 @@ TEST_CASE("LpIfaceConformanceCrossedBounds", "[lp_iface]") {
       REQUIRE(result.status == LpStatus::kInfeasible);
       REQUIRE(result.simplex_iterations == 0);
       REQUIRE(result.ipm_iterations == 0);
-      REQUIRE(result.work ==
-              (be.kind() == LpBackendKind::kHiGHSUpstream ? 1e5 : 0.0));
+      REQUIRE(result.work == 0.0);
       REQUIRE(be.effort() == effort + result.work);
       bool has_ray = true;
       LpSparseVector w;
@@ -4625,18 +4462,16 @@ TEST_CASE("LpIfaceConformanceIndexRange", "[lp_iface]") {
   }
 }
 
-// The node-resolve hint never changes the crossed-bound verdict: a warm
-// hinted re-solve after crossing a column or a row is kInfeasible with no
+// A warm re-solve after crossing a column or a row is kInfeasible with no
 // iterations, on factory instances of every backend and on the HiGHS
-// optimizeLp entry, whose fast lane the hint selects.
-void requireHintedCrossedVerdict(LpSolverInterface& be, int what) {
+// optimizeLp entry.
+void requireWarmCrossedVerdict(LpSolverInterface& be, int what) {
   LpSolveRequest request;
   request.presolve = LpToggle::kOff;
   LpSolveResult result;
   REQUIRE(be.solve(request, result) != LpReturn::kError);
   REQUIRE(result.status == LpStatus::kOptimal);
-  request.hints = kLpHintNodeResolve;
-  // Every hinted re-solve of the uncrossed LP stays optimal.
+  // Every warm re-solve of the uncrossed LP stays optimal.
   REQUIRE(be.solve(request, result) != LpReturn::kError);
   REQUIRE(result.status == LpStatus::kOptimal);
   const LpIndex index = 0;
@@ -4649,14 +4484,13 @@ void requireHintedCrossedVerdict(LpSolverInterface& be, int what) {
   REQUIRE(be.solve(request, result) != LpReturn::kError);
   REQUIRE(result.status == LpStatus::kInfeasible);
   REQUIRE(result.simplex_iterations == 0);
-  REQUIRE(result.work ==
-          (be.kind() == LpBackendKind::kHiGHSUpstream ? 1e5 : 0.0));
+  REQUIRE(result.work == 0.0);
   REQUIRE(be.effort() == effort + result.work);
   bool has_ray = true;
   LpSparseVector w;
   REQUIRE(be.getFarkasRay(has_ray, w) == LpReturn::kOk);
   REQUIRE(!has_ray);
-  // Uncrossed again: hinted solves are optimal.
+  // Uncrossed again: warm solves are optimal.
   const double ok_lo = 0.0, ok_up = 3.0;
   if (what == 0)
     REQUIRE(be.changeColBounds(1, &index, &ok_lo, &ok_up) == LpReturn::kOk);
@@ -4666,23 +4500,23 @@ void requireHintedCrossedVerdict(LpSolverInterface& be, int what) {
   REQUIRE(result.status == LpStatus::kOptimal);
 }
 
-TEST_CASE("LpIfaceConformanceCrossedBoundsHint", "[lp_iface]") {
+TEST_CASE("LpIfaceConformanceCrossedBoundsWarm", "[lp_iface]") {
   const LpModel model = toModel(ifaceRangedLp());
   for (LpBackendKind kind : conformanceBackends()) {
     for (int what = 0; what < 2; what++) {
       INFO("backend " << lpBackendName(kind) << (what ? " row" : " column"));
       std::unique_ptr<LpSolverInterface> be = conformanceSolver(kind);
       REQUIRE(be->loadModel(model) == LpReturn::kOk);
-      requireHintedCrossedVerdict(*be, what);
+      requireWarmCrossedVerdict(*be, what);
     }
   }
-  // The HiGHS fast lane itself (optimizeLpNodeResolve on the optimizeLp
-  // entry), plus a crossing that a deletion and an addition carry.
+  // The HiGHS optimizeLp entry, plus a crossing that a deletion and an
+  // addition carry.
   for (int what = 0; what < 2; what++) {
     INFO("HiGHS optimizeLp entry" << (what ? " row" : " column"));
     std::unique_ptr<HighsLpBackend> be = makeBackend(HighsLpEntry::kOptimizeLp);
     REQUIRE(be->loadModel(model) == LpReturn::kOk);
-    requireHintedCrossedVerdict(*be, what);
+    requireWarmCrossedVerdict(*be, what);
   }
   {
     std::unique_ptr<HighsLpBackend> be = makeBackend(HighsLpEntry::kOptimizeLp);
@@ -4691,7 +4525,6 @@ TEST_CASE("LpIfaceConformanceCrossedBoundsHint", "[lp_iface]") {
     request.presolve = LpToggle::kOff;
     LpSolveResult result;
     REQUIRE(be->solve(request, result) == LpReturn::kOk);
-    request.hints = kLpHintNodeResolve;
     // A crossed added row, then rows deleted around it, then the crossed
     // row deleted.
     const double lo = 2.0, up = 1.0;
@@ -4711,593 +4544,6 @@ TEST_CASE("LpIfaceConformanceCrossedBoundsHint", "[lp_iface]") {
     REQUIRE(result.status == LpStatus::kOptimal);
   }
 }
-
-// ---- Stage 5a: CPLEX backend fixtures (LP_IFACE_CPLEX=ON only) -------------
-#ifdef LP_IFACE_HAVE_CPLEX
-
-TEST_CASE("LpIfaceCplexStatusMap", "[lp_iface]") {
-  struct Row {
-    int stat;
-    LpStatus status;
-  };
-  const Row table[] = {
-      {0, LpStatus::kNotSolved},
-      {CPX_STAT_OPTIMAL, LpStatus::kOptimal},
-      {CPX_STAT_INFEASIBLE, LpStatus::kInfeasible},
-      {CPX_STAT_UNBOUNDED, LpStatus::kUnbounded},
-      {CPX_STAT_INForUNBD, LpStatus::kUnboundedOrInfeasible},
-      {CPX_STAT_ABORT_OBJ_LIM, LpStatus::kObjectiveCutoff},
-      {CPX_STAT_ABORT_DUAL_OBJ_LIM, LpStatus::kObjectiveCutoff},
-      {CPX_STAT_ABORT_IT_LIM, LpStatus::kIterationLimit},
-      {CPX_STAT_ABORT_TIME_LIM, LpStatus::kTimeLimit},
-      {CPX_STAT_ABORT_DETTIME_LIM, LpStatus::kWorkLimit},
-      {CPX_STAT_ABORT_USER, LpStatus::kInterrupted},
-      {CPX_STAT_OPTIMAL_INFEAS, LpStatus::kUnknown},
-      {CPX_STAT_NUM_BEST, LpStatus::kUnknown},
-      {CPX_STAT_FEASIBLE, LpStatus::kUnknown},
-      {CPX_STAT_ABORT_PRIM_OBJ_LIM, LpStatus::kUnknown},
-      {CPX_STAT_OPTIMAL_FACE_UNBOUNDED, LpStatus::kUnknown},
-      {CPX_STAT_FEASIBLE_RELAXED_SUM, LpStatus::kError},
-      {CPXMIP_OPTIMAL, LpStatus::kError},
-  };
-  for (const Row& r : table) {
-    INFO("CPLEX status " << r.stat);
-    REQUIRE(CplexLpBackend::statusFromCplex(r.stat) == r.status);
-  }
-}
-
-// The row form written for each kind of row, and the mirror the views serve
-// against what CPLEX itself holds (re-read through notifyExternalChange).
-TEST_CASE("LpIfaceCplexRowForm", "[lp_iface]") {
-  char sense = 0;
-  double rhs = 0, range = 0;
-  REQUIRE(CplexLpBackend::rowForm(-kLpInf, 3.0, sense, rhs, range));
-  REQUIRE((sense == 'L' && rhs == 3.0 && range == 0.0));
-  REQUIRE(CplexLpBackend::rowForm(2.0, 1e20, sense, rhs, range));
-  REQUIRE((sense == 'G' && rhs == 2.0));
-  REQUIRE(CplexLpBackend::rowForm(1.5, 1.5, sense, rhs, range));
-  REQUIRE((sense == 'E' && rhs == 1.5));
-  REQUIRE(CplexLpBackend::rowForm(-1e25, kLpInf, sense, rhs, range));
-  REQUIRE((sense == 'L' && rhs == CPX_INFBOUND));
-  // Crossed: no CPLEX form, the placeholder is an equality at the snap
-  // value (an integer end, else the midpoint).
-  REQUIRE(!CplexLpBackend::rowForm(2.0, 1.0, sense, rhs, range));
-  REQUIRE((sense == 'E' && rhs == 2.0));
-  REQUIRE(!CplexLpBackend::rowForm(1.5, 1.2, sense, rhs, range));
-  REQUIRE((sense == 'E' && rhs == 0.5 * (1.5 + 1.2)));
-  // Ranged rows: rhs = lower and rhs + rngval == upper exactly.
-  const double ends[][2] = {{0.1, 0.3}, {1.0, 4.0}, {-1e-7, 3e-7},
-                            {1e10 + 0.1, 1e10 + 0.7}, {-5.3, -0.7}};
-  for (const auto& e : ends) {
-    REQUIRE(CplexLpBackend::rowForm(e[0], e[1], sense, rhs, range));
-    REQUIRE(sense == 'R');
-    REQUIRE(rhs == e[0]);
-    REQUIRE(range > 0.0);
-    // Exact where a double allows it, else within an ulp of the ends.
-    REQUIRE(std::fabs((rhs + range) - e[1]) <=
-            2.3e-16 * std::max(std::fabs(e[0]), std::fabs(e[1])));
-    if (e[0] != -5.3) REQUIRE(rhs + range == e[1]);
-  }
-
-  CplexLpBackend be;
-  REQUIRE(be.ok());
-  REQUIRE(be.loadModel(toModel(ifaceRangedLp())) == LpReturn::kOk);
-  const LpIndex rows[3] = {0, 1, 2};
-  const double lo[3] = {0.1, -kLpInf, 1e10 + 0.1},
-               up[3] = {0.3, kLpInf, 1e10 + 0.7};
-  REQUIRE(be.changeRowBounds(3, rows, lo, up) == LpReturn::kOk);
-  std::vector<char> senses(be.numRows());
-  REQUIRE(CPXgetsense(be.env(), be.problem(), senses.data(), 0,
-                      be.numRows() - 1) == 0);
-  REQUIRE(std::string(senses.begin(), senses.end()) == "RLRLR");
-  const std::vector<double> before_lower(be.rowLowerData(),
-                                         be.rowLowerData() + be.numRows());
-  const std::vector<double> before_upper(be.rowUpperData(),
-                                         be.rowUpperData() + be.numRows());
-  be.notifyExternalChange(kLpExternalChangeBounds);
-  for (LpIndex i = 0; i < be.numRows(); i++) {
-    REQUIRE(be.rowLowerData()[i] == before_lower[i]);
-    REQUIRE(be.rowUpperData()[i] == before_upper[i]);
-  }
-  // Crossed row bounds: the mirror keeps them, CPLEX holds the midpoint
-  // equality; uncrossing restores the real row.  Per row, in one batch.
-  const LpIndex two[2] = {0, 4};
-  const double bad_lo[2] = {2.0, -1.0}, bad_up[2] = {1.0, 1.0};
-  REQUIRE(be.changeRowBounds(2, two, bad_lo, bad_up) == LpReturn::kOk);
-  REQUIRE(be.rowLowerData()[0] == 2.0);
-  REQUIRE(be.rowUpperData()[0] == 1.0);
-  REQUIRE(be.rowLowerData()[4] == -1.0);
-  char s0 = 0, s4 = 0;
-  double r0 = 0;
-  REQUIRE(CPXgetsense(be.env(), be.problem(), &s0, 0, 0) == 0);
-  REQUIRE(CPXgetsense(be.env(), be.problem(), &s4, 4, 4) == 0);
-  REQUIRE(CPXgetrhs(be.env(), be.problem(), &r0, 0, 0) == 0);
-  REQUIRE((s0 == 'E' && r0 == 2.0 && s4 == 'R'));
-  const double good_lo = 0.1, good_up = 0.3;
-  REQUIRE(be.changeRowBounds(1, two, &good_lo, &good_up) == LpReturn::kOk);
-  REQUIRE(CPXgetsense(be.env(), be.problem(), &s0, 0, 0) == 0);
-  REQUIRE(s0 == 'R');
-  REQUIRE(be.addRows(1, bad_lo, bad_up, 0, nullptr, nullptr, nullptr) ==
-          LpReturn::kOk);
-  REQUIRE(be.numRows() == 6);
-  REQUIRE(be.rowLowerData()[5] == 2.0);
-}
-
-// A row-bound edit writes only the parts of the CPLEX row that change: an
-// edit that keeps the row's sense keeps CPLEX's factorization; a sense
-// change drops it.  Each re-solve agrees with a fresh instance.
-TEST_CASE("LpIfaceCplexRowEditFactorization", "[lp_iface]") {
-  CplexLpBackend be;
-  REQUIRE(be.ok());
-  REQUIRE(be.loadModel(toModel(ifaceRangedLp())) == LpReturn::kOk);
-  auto solveAndCompare = [&be]() {
-    LpSolveResult result;
-    REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
-    REQUIRE(result.status == LpStatus::kOptimal);
-    LpModel model;
-    REQUIRE(be.getModel(model) == LpReturn::kOk);
-    CplexLpBackend fresh;
-    REQUIRE(fresh.loadModel(model) == LpReturn::kOk);
-    LpSolveResult fresh_result;
-    REQUIRE(fresh.solve(LpSolveRequest(), fresh_result) == LpReturn::kOk);
-    REQUIRE(fresh_result.status == LpStatus::kOptimal);
-    REQUIRE(std::fabs(result.objective - fresh_result.objective) <= 1e-9);
-  };
-  solveAndCompare();
-  REQUIRE(be.hasFactorization());
-  auto senseOf = [&be](LpIndex row) {
-    char s = 0;
-    REQUIRE(CPXgetsense(be.env(), be.problem(), &s, row, row) == 0);
-    return s;
-  };
-  auto rangeOf = [&be](LpIndex row) {
-    double r = -1;
-    REQUIRE(CPXgetrngval(be.env(), be.problem(), &r, row, row) == 0);
-    return r;
-  };
-  // 'G' row, new rhs: sense kept, factorization kept.
-  const LpIndex r2 = 2;
-  const double g_lo = -2.0, g_up = kLpInf;
-  REQUIRE(be.changeRowBounds(1, &r2, &g_lo, &g_up) == LpReturn::kOk);
-  REQUIRE(senseOf(2) == 'G');
-  REQUIRE(be.hasFactorization());
-  solveAndCompare();
-  // Ranged row, new upper end: sense kept, range rewritten.
-  const LpIndex r0 = 0;
-  const double r_lo = 1.0, r_up = 5.0;
-  REQUIRE(be.changeRowBounds(1, &r0, &r_lo, &r_up) == LpReturn::kOk);
-  REQUIRE(senseOf(0) == 'R');
-  REQUIRE(rangeOf(0) == 4.0);
-  REQUIRE(be.hasFactorization());
-  solveAndCompare();
-  // The same bounds again: nothing to write.
-  REQUIRE(be.changeRowBounds(1, &r0, &r_lo, &r_up) == LpReturn::kOk);
-  REQUIRE(be.hasFactorization());
-  // Ranged to equality: sense changes, the range is reset to 0.
-  const double e_val = 2.0;
-  REQUIRE(be.changeRowBounds(1, &r0, &e_val, &e_val) == LpReturn::kOk);
-  REQUIRE(senseOf(0) == 'E');
-  REQUIRE(rangeOf(0) == 0.0);
-  REQUIRE(!be.hasFactorization());
-  solveAndCompare();
-  // Equality back to a one-sided row, and a free row to a ranged one.
-  const LpIndex two[2] = {0, 3};
-  const double lo2[2] = {-kLpInf, -3.0}, up2[2] = {4.0, 3.0};
-  REQUIRE(be.changeRowBounds(2, two, lo2, up2) == LpReturn::kOk);
-  REQUIRE(senseOf(0) == 'L');
-  REQUIRE(senseOf(3) == 'R');
-  REQUIRE(rangeOf(3) == 6.0);
-  solveAndCompare();
-  // The mirror still matches CPLEX after a refresh.
-  const std::vector<double> lower(be.rowLowerData(),
-                                  be.rowLowerData() + be.numRows());
-  const std::vector<double> upper(be.rowUpperData(),
-                                  be.rowUpperData() + be.numRows());
-  be.notifyExternalChange(kLpExternalChangeBounds);
-  for (LpIndex i = 0; i < be.numRows(); i++) {
-    REQUIRE(be.rowLowerData()[i] == lower[i]);
-    REQUIRE(be.rowUpperData()[i] == upper[i]);
-  }
-}
-
-// CPX_PARAM_THREADS follows the thread policy of every instance: 1 by
-// default (kInherit, parallel untouched) and for kSerial or parallel off,
-// the given count for kFixed; a clone keeps it.  CPLEX's barrier and its
-// automatic (concurrent) method take no more threads than this parameter.
-TEST_CASE("LpIfaceCplexThreadPolicy", "[lp_iface]") {
-  auto threadsOf = [](CplexLpBackend& be) {
-    CPXINT v = -1;
-    REQUIRE(CPXgetintparam(be.env(), CPX_PARAM_THREADS, &v) == 0);
-    return (int)v;
-  };
-  struct Case {
-    LpThreads policy;
-    int num;
-    LpToggle parallel;
-    int expect;
-  };
-  const Case cases[] = {{LpThreads::kInherit, 0, LpToggle::kDefault, 1},
-                        {LpThreads::kInherit, 0, LpToggle::kOff, 1},
-                        {LpThreads::kInherit, 0, LpToggle::kOn, 1},
-                        {LpThreads::kSerial, 0, LpToggle::kDefault, 1},
-                        {LpThreads::kSerial, 0, LpToggle::kOn, 1},
-                        {LpThreads::kFixed, 1, LpToggle::kDefault, 1},
-                        {LpThreads::kFixed, 3, LpToggle::kDefault, 3}};
-  for (const Case& c : cases) {
-    CplexLpBackend be;
-    REQUIRE(be.ok());
-    LpSettings settings;
-    settings.threads = c.policy;
-    settings.num_threads = c.num;
-    settings.parallel = c.parallel;
-    REQUIRE(be.configure(settings) != LpReturn::kError);
-    REQUIRE(be.loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
-    for (LpMethod method :
-         {LpMethod::kDualSimplex, LpMethod::kBarrier, LpMethod::kDefault}) {
-      LpSolveRequest request;
-      request.method = method;
-      request.start = LpStart::kCold;
-      LpSolveResult result;
-      REQUIRE(be.solve(request, result) == LpReturn::kOk);
-      REQUIRE(result.status == LpStatus::kOptimal);
-      REQUIRE(threadsOf(be) == c.expect);
-    }
-    std::unique_ptr<LpSolverInterface> copy = be.clone();
-    REQUIRE(copy != nullptr);
-    REQUIRE(threadsOf(*CplexLpBackend::from(copy.get())) == c.expect);
-  }
-}
-
-// Reinstalling the basis CPLEX already holds keeps its factorization (and
-// pricing norms): the next solve takes 0 iterations and needs no
-// refactorization.  A different basis is installed as before.
-TEST_CASE("LpIfaceCplexSameBasisReinstall", "[lp_iface]") {
-  const HighsLp fixtures[] = {ifaceAdlittle(), ifaceRangedLp(),
-                              ifaceMpsLp("25fv47")};
-  for (const HighsLp& lp : fixtures) {
-    CplexLpBackend be;
-    REQUIRE(be.ok());
-    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
-    LpSolveResult result;
-    REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
-    REQUIRE(result.status == LpStatus::kOptimal);
-    const double objective = result.objective;
-    LpBasis basis;
-    REQUIRE(be.getBasis(basis) == LpReturn::kOk);
-    REQUIRE(basis.valid);
-    REQUIRE(be.hasFactorization());
-    // The held basis, with its payload and without.
-    for (int with_payload = 1; with_payload >= 0; with_payload--) {
-      LpBasis again = basis;
-      if (!with_payload) {
-        again.payload_backend = LpBackendKind::kNone;
-        again.payload_values.clear();
-      }
-      REQUIRE(be.setBasis(again) == LpReturn::kOk);
-      REQUIRE(be.hasFactorization());
-      REQUIRE(be.basisValid());
-      REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
-      REQUIRE(result.status == LpStatus::kOptimal);
-      REQUIRE(result.simplex_iterations == 0);
-      REQUIRE(std::fabs(result.objective - objective) <=
-              1e-9 * std::max(1.0, std::fabs(objective)));
-    }
-    // A different basis (all logicals basic) drops the factorization.
-    LpBasis slack = basis;
-    slack.payload_backend = LpBackendKind::kNone;
-    slack.payload_values.clear();
-    for (auto& st : slack.col_status) st = LpBasisStatus::kLower;
-    for (auto& st : slack.row_status) st = LpBasisStatus::kBasic;
-    REQUIRE(be.setBasis(slack) == LpReturn::kOk);
-    REQUIRE(!be.hasFactorization());
-    REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
-    REQUIRE(result.status == LpStatus::kOptimal);
-    REQUIRE(std::fabs(result.objective - objective) <=
-            1e-7 * std::max(1.0, std::fabs(objective)));
-  }
-}
-
-// currentSolveState after a solve is the solve's own scalars (kept, not
-// re-queried) and equals what CPLEX reports when asked again; an edit
-// invalidates it.
-TEST_CASE("LpIfaceCplexLiveSolveState", "[lp_iface]") {
-  const HighsLp fixtures[] = {ifaceAdlittle(), ifaceInfeasibleLp(),
-                              ifaceUnboundedLp()};
-  for (const HighsLp& lp : fixtures) {
-    CplexLpBackend be;
-    REQUIRE(be.ok());
-    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
-    LpSolveResult result, cached, queried;
-    be.solve(LpSolveRequest(), result);
-    REQUIRE(result.call_status != LpReturn::kError);
-    REQUIRE(be.currentSolveState(cached) == LpReturn::kOk);
-    // An options change drops the kept state, not CPLEX's solution.
-    be.notifyExternalChange(kLpExternalChangeOptions);
-    REQUIRE(be.currentSolveState(queried) == LpReturn::kOk);
-    for (const LpSolveResult* s : {&cached, &queried}) {
-      REQUIRE(s->status == result.status);
-      REQUIRE(s->call_status == LpReturn::kOk);
-      REQUIRE(s->native_status == result.native_status);
-      REQUIRE(s->objective == result.objective);
-      REQUIRE(s->primal_status == result.primal_status);
-      REQUIRE(s->dual_status == result.dual_status);
-      REQUIRE(s->basis_valid == result.basis_valid);
-      REQUIRE(s->max_primal_infeasibility == result.max_primal_infeasibility);
-      REQUIRE(s->max_dual_infeasibility == result.max_dual_infeasibility);
-      REQUIRE(s->simplex_iterations == result.simplex_iterations);
-      REQUIRE(s->ipm_iterations == result.ipm_iterations);
-      REQUIRE(s->crossover_iterations == result.crossover_iterations);
-      REQUIRE(s->work == 0.0);
-      REQUIRE(s->seconds == 0.0);
-    }
-    be.solve(LpSolveRequest(), result);
-    const double lower = 0.0, upper = 1.0;
-    REQUIRE(be.changeColBoundsRange(0, 0, &lower, &upper) == LpReturn::kOk);
-    REQUIRE(be.currentSolveState(cached) == LpReturn::kWarning);
-    REQUIRE(cached.status == LpStatus::kNotSolved);
-  }
-}
-
-// An optimal basic solution's maximum infeasibilities are computed from
-// the vectors and the basis; they agree with CPLEX's own quality measures
-// (minimisation and maximisation, ranged, free and equality rows).
-TEST_CASE("LpIfaceCplexOptimalInfeasibilities", "[lp_iface]") {
-  const HighsLp fixtures[] = {ifaceAdlittle(),   ifaceAvgasLp(),
-                              ifaceRangedLp(),   ifaceRangedMaxLp(),
-                              ifaceRowKindsLp(), ifaceMpsLp("25fv47")};
-  for (const HighsLp& lp : fixtures) {
-    CplexLpBackend be;
-    REQUIRE(be.ok());
-    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
-    for (LpMethod method : {LpMethod::kDualSimplex, LpMethod::kPrimalSimplex}) {
-      LpSolveRequest request;
-      request.method = method;
-      request.start = LpStart::kCold;
-      LpSolveResult result;
-      REQUIRE(be.solve(request, result) == LpReturn::kOk);
-      REQUIRE(result.status == LpStatus::kOptimal);
-      double primal = -1, dual = -1;
-      REQUIRE(CPXgetdblquality(be.env(), be.problem(), &primal,
-                               CPX_MAX_PRIMAL_INFEAS) == 0);
-      REQUIRE(CPXgetdblquality(be.env(), be.problem(), &dual,
-                               CPX_MAX_DUAL_INFEAS) == 0);
-      REQUIRE(result.max_primal_infeasibility >= 0.0);
-      REQUIRE(result.max_dual_infeasibility >= 0.0);
-      REQUIRE(std::fabs(result.max_primal_infeasibility - primal) <= 1e-8);
-      REQUIRE(std::fabs(result.max_dual_infeasibility - dual) <= 1e-8);
-    }
-    // After a cost change the old basis is dual infeasible: a solve stopped
-    // at once (iteration limit 0) keeps CPLEX's measures.
-    std::vector<double> cost(be.numCols());
-    REQUIRE(be.getColCosts(0, be.numCols() - 1, cost.data()) == LpReturn::kOk);
-    for (double& c : cost) c = -c;
-    REQUIRE(be.changeColCostsRange(0, be.numCols() - 1, cost.data()) ==
-            LpReturn::kOk);
-    LpSolveRequest stop;
-    stop.method = LpMethod::kPrimalSimplex;
-    stop.iteration_limit = 0;
-    LpSolveResult result;
-    be.solve(stop, result);
-    if (result.status == LpStatus::kIterationLimit &&
-        result.dual_status != LpSolutionStatus::kNone) {
-      double dual = -1;
-      REQUIRE(CPXgetdblquality(be.env(), be.problem(), &dual,
-                               CPX_MAX_DUAL_INFEAS) == 0);
-      REQUIRE(result.max_dual_infeasibility == dual);
-    }
-  }
-}
-
-// CPLEX's own basis and slack conventions, read raw, against the neutral
-// statuses: 'L' nonbasic is kUpper, 'G'/'E' kLower, 'R' CPX_AT_LOWER /
-// CPX_AT_UPPER = kLower / kUpper, a free row nonbasic kZero.
-TEST_CASE("LpIfaceCplexBasisConventions", "[lp_iface]") {
-  CplexLpBackend be;
-  REQUIRE(be.ok());
-  // The ranged fixture: r0 ('R') nonbasic at its upper end, r1 ('R') at
-  // its lower end.
-  REQUIRE(be.loadModel(toModel(ifaceRangedLp())) == LpReturn::kOk);
-  LpSolveResult result;
-  REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
-  std::vector<int> cstat(be.numCols()), rstat(be.numRows());
-  REQUIRE(CPXgetbase(be.env(), be.problem(), cstat.data(), rstat.data()) == 0);
-  REQUIRE(rstat[0] == CPX_AT_UPPER);
-  REQUIRE(be.rowBasisStatus(0) == LpBasisStatus::kUpper);
-  REQUIRE(rstat[1] == CPX_AT_LOWER);
-  REQUIRE(be.rowBasisStatus(1) == LpBasisStatus::kLower);
-  // One-sided rows: x + y >= 1 ('G') binding, then the same as 'L' (-x - y
-  // <= -1) binding.
-  for (int as_less = 0; as_less < 2; as_less++) {
-    HighsLp lp = ifaceTinyLp();
-    if (as_less) {
-      lp.row_lower_ = {-kHighsInf};
-      lp.row_upper_ = {-1.0};
-      lp.a_matrix_.value_ = {-1.0, -1.0};
-    }
-    CplexLpBackend tiny;
-    REQUIRE(tiny.loadModel(toModel(lp)) == LpReturn::kOk);
-    REQUIRE(tiny.solve(LpSolveRequest(), result) == LpReturn::kOk);
-    REQUIRE(result.status == LpStatus::kOptimal);
-    int r = -1;
-    std::vector<int> c(2);
-    REQUIRE(CPXgetbase(tiny.env(), tiny.problem(), c.data(), &r) == 0);
-    REQUIRE(r == CPX_AT_LOWER);
-    REQUIRE(tiny.rowBasisStatus(0) ==
-            (as_less ? LpBasisStatus::kUpper : LpBasisStatus::kLower));
-    REQUIRE(std::fabs(tiny.rowValues()[0] - (as_less ? -1.0 : 1.0)) < 1e-12);
-  }
-  // A free row made nonbasic through setBasis reads back as kZero.
-  {
-    CplexLpBackend free_row;
-    REQUIRE(free_row.loadModel(toModel(ifaceRangedLp())) == LpReturn::kOk);
-    REQUIRE(free_row.solve(LpSolveRequest(), result) == LpReturn::kOk);
-    LpBasis basis;
-    REQUIRE(free_row.getBasis(basis) == LpReturn::kOk);
-    REQUIRE(basis.row_status[3] == LpBasisStatus::kBasic);
-    REQUIRE(basis.payload_backend == LpBackendKind::kCplex);
-    REQUIRE(LpIndex(basis.payload_values.size()) ==
-            free_row.numCols() + free_row.numRows());
-    // Swap the free row's logical out for column w (index 3).
-    basis.row_status[3] = LpBasisStatus::kZero;
-    basis.col_status[3] = LpBasisStatus::kBasic;
-    basis.exact = false;
-    REQUIRE(free_row.setBasis(basis) == LpReturn::kOk);
-    REQUIRE(free_row.rowBasisStatus(3) == LpBasisStatus::kZero);
-    REQUIRE(free_row.colBasisStatus(3) == LpBasisStatus::kBasic);
-    REQUIRE(free_row.solve(LpSolveRequest(), result) == LpReturn::kOk);
-    REQUIRE(result.status == LpStatus::kOptimal);
-    REQUIRE(closeRel(result.objective, -5.0, 1e-9));
-  }
-}
-
-// One environment per instance: settings do not leak between instances,
-// and a clone has its own environment with the same parameters.
-TEST_CASE("LpIfaceCplexEnvironments", "[lp_iface]") {
-  CplexLpBackend a, b;
-  REQUIRE(a.ok());
-  REQUIRE(b.ok());
-  REQUIRE(a.env() != b.env());
-  LpSettings settings;
-  settings.dual_feasibility_tolerance = 1e-8;
-  settings.primal_feasibility_tolerance = 1e-12;  // below CPLEX's range
-  REQUIRE(a.configure(settings) == LpReturn::kWarning);
-  REQUIRE(a.dualFeasibilityTolerance() == 1e-8);
-  REQUIRE(b.dualFeasibilityTolerance() == 1e-6);  // CPLEX's default
-  double eprhs = 0;
-  REQUIRE(CPXgetdblparam(a.env(), CPX_PARAM_EPRHS, &eprhs) == 0);
-  REQUIRE(eprhs == 1e-9);
-  REQUIRE(a.setCplexIntParam(CPX_PARAM_SCAIND, -1) == LpReturn::kOk);
-  REQUIRE(a.loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
-  std::unique_ptr<LpSolverInterface> copy = a.clone();
-  REQUIRE(copy != nullptr);
-  CplexLpBackend* c = CplexLpBackend::from(copy.get());
-  REQUIRE(c != nullptr);
-  REQUIRE(c->env() != a.env());
-  REQUIRE(c->dualFeasibilityTolerance() == 1e-8);
-  CPXINT scaind = 0;
-  REQUIRE(CPXgetintparam(c->env(), CPX_PARAM_SCAIND, &scaind) == 0);
-  REQUIRE(scaind == -1);
-  // No per-optimization parameter display, on a new instance and a clone.
-  CPXINT display = 1;
-  REQUIRE(CPXgetintparam(b.env(), CPX_PARAM_PARAMDISPLAY, &display) == 0);
-  REQUIRE(display == CPX_OFF);
-  display = 1;
-  REQUIRE(CPXgetintparam(c->env(), CPX_PARAM_PARAMDISPLAY, &display) == 0);
-  REQUIRE(display == CPX_OFF);
-  // An instance can be created, solved and destroyed on another thread.
-  std::thread worker([] {
-    CplexLpBackend t;
-    REQUIRE(t.ok());
-    REQUIRE(t.loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
-    LpSolveResult result;
-    REQUIRE(t.solve(LpSolveRequest(), result) == LpReturn::kOk);
-    REQUIRE(result.status == LpStatus::kOptimal);
-  });
-  worker.join();
-}
-
-// INForUNBD from presolve is resolved like HiGHS does: the original LP is
-// solved by primal simplex.  Effort is the summed dettime of both calls.
-TEST_CASE("LpIfaceCplexPresolveUnboundedOrInfeasible", "[lp_iface]") {
-  CplexLpBackend be;
-  REQUIRE(be.loadModel(toModel(ifaceUnboundedLp())) == LpReturn::kOk);
-  LpSolveRequest request;
-  request.presolve = LpToggle::kOn;
-  LpSolveResult result;
-  REQUIRE(be.solve(request, result) == LpReturn::kOk);
-  REQUIRE(result.status == LpStatus::kUnbounded);
-  REQUIRE(result.native_status == CPX_STAT_UNBOUNDED);
-  REQUIRE(result.work == be.effort());
-  // The presolve setting is restored.
-  CPXINT preind = -1;
-  REQUIRE(CPXgetintparam(be.env(), CPX_PARAM_PREIND, &preind) == 0);
-  REQUIRE(preind == CPX_ON);
-  // The re-solve gets the iterations the first call left, never more than
-  // the request's limit; the configured limit is restored.
-  CPXLONG configured = 0;
-  REQUIRE(CPXgetlongparam(be.env(), CPX_PARAM_ITLIM, &configured) == 0);
-  for (LpCount limit = 0; limit < 3; limit++) {
-    INFO("iteration limit " << limit);
-    CplexLpBackend limited;
-    REQUIRE(limited.loadModel(toModel(ifaceUnboundedLp())) == LpReturn::kOk);
-    request.iteration_limit = limit;
-    limited.solve(request, result);
-    REQUIRE(result.simplex_iterations <= limit);
-    if (limit == 0) REQUIRE(result.status == LpStatus::kIterationLimit);
-    CPXLONG after = -1;
-    REQUIRE(CPXgetlongparam(limited.env(), CPX_PARAM_ITLIM, &after) == 0);
-    REQUIRE(after == configured);
-  }
-}
-
-// A mirror refresh (external change, or a failed CPLEX call) keeps the true
-// bounds of crossed entries, so the next solve still answers kInfeasible.
-TEST_CASE("LpIfaceCplexCrossedRefresh", "[lp_iface]") {
-  CplexLpBackend be;
-  REQUIRE(be.loadModel(toModel(ifaceRangedLp())) == LpReturn::kOk);
-  const LpIndex col = 1, row = 2;
-  const double clo = 2.0, cup = 1.0, rlo = 7.0, rup = -3.0;
-  REQUIRE(be.changeColBounds(1, &col, &clo, &cup) == LpReturn::kOk);
-  REQUIRE(be.changeRowBounds(1, &row, &rlo, &rup) == LpReturn::kOk);
-  auto requireStillCrossed = [&]() {
-    REQUIRE(be.colLowerData()[1] == 2.0);
-    REQUIRE(be.colUpperData()[1] == 1.0);
-    REQUIRE(be.rowLowerData()[2] == 7.0);
-    REQUIRE(be.rowUpperData()[2] == -3.0);
-    LpSolveResult result;
-    REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
-    REQUIRE(result.status == LpStatus::kInfeasible);
-    REQUIRE(result.simplex_iterations == 0);
-  };
-  requireStillCrossed();
-  // A failed CPLEX call takes the backend's refresh path: with CPLEX's
-  // data check on, an added column with a NaN cost passes the backend's
-  // own checks (costs are not range-checked) and is refused by CPLEX.
-  REQUIRE(be.setCplexIntParam(CPX_PARAM_DATACHECK, CPX_DATACHECK_WARN) ==
-          LpReturn::kOk);
-  const double nan = std::nan(""), lo = 0.0, up = 1.0, value = 1.0;
-  const LpIndex start = 0, index = 0;
-  REQUIRE(be.addCols(1, &nan, &lo, &up, 1, &start, &index, &value) ==
-          LpReturn::kError);
-  REQUIRE(be.numCols() == 4);
-  requireStillCrossed();
-  // And a refresh after an external change.
-  be.notifyExternalChange(kLpExternalChangeBounds |
-                          kLpExternalChangeStructure);
-  requireStillCrossed();
-  // Uncrossing one keeps the other's verdict; uncrossing both solves.
-  const double ok_lo = 0.0, ok_up = 3.0;
-  REQUIRE(be.changeColBounds(1, &col, &ok_lo, &ok_up) == LpReturn::kOk);
-  LpSolveResult result;
-  REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
-  REQUIRE(result.status == LpStatus::kInfeasible);
-  const double row_lo = -1.0, row_up = kLpInf;
-  REQUIRE(be.changeRowBounds(1, &row, &row_lo, &row_up) == LpReturn::kOk);
-  REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
-  REQUIRE(result.status == LpStatus::kOptimal);
-}
-
-// A primal start under kDefault: CPLEX runs primal simplex, which uses it
-// (from the optimum, far fewer iterations than a cold dual solve).
-TEST_CASE("LpIfaceCplexPrimalStartMethod", "[lp_iface]") {
-  const LpModel model = toModel(ifaceMpsLp("25fv47"));
-  CplexLpBackend ref;
-  REQUIRE(ref.loadModel(model) == LpReturn::kOk);
-  LpSolveResult cold;
-  REQUIRE(ref.solve(LpSolveRequest(), cold) == LpReturn::kOk);
-  REQUIRE(cold.status == LpStatus::kOptimal);
-  const std::vector<double> optimum = ref.colValues();
-  CplexLpBackend be;
-  REQUIRE(be.loadModel(model) == LpReturn::kOk);
-  REQUIRE(be.setPrimalStart(be.numCols(), optimum.data()) == LpReturn::kOk);
-  LpSolveResult warm;
-  REQUIRE(be.solve(LpSolveRequest(), warm) == LpReturn::kOk);
-  REQUIRE(warm.status == LpStatus::kOptimal);
-  REQUIRE(closeRel(warm.objective, cold.objective, 1e-9));
-  REQUIRE(warm.simplex_iterations * 4 < cold.simplex_iterations);
-}
-
-#endif  // LP_IFACE_HAVE_CPLEX
 
 // A row-wise HighsLp built by hand, with the matrix's own num_col_ /
 // num_row_ left unset (as the follower recession check builds its direction
@@ -5420,28 +4666,4 @@ TEST_CASE("LpIfaceConformanceBarrierNoSpuriousCutoff", "[lp_iface]") {
         REQUIRE(result.status == LpStatus::kInfeasible);
       }
   }
-#ifdef LP_IFACE_HAVE_CPLEX
-  // Force the divergence stop: a small barrier objective range makes CPLEX
-  // end with CPX_STAT_ABORT_DUAL_OBJ_LIM, which is not a cutoff.
-  for (LpToggle crossover : crossovers) {
-    std::unique_ptr<CplexLpBackend> cplex = CplexLpBackend::create();
-    REQUIRE(cplex != nullptr);
-    REQUIRE(cplex->setCplexDblParam(CPX_PARAM_BAROBJRNG, 1e5) ==
-            LpReturn::kOk);
-    REQUIRE(cplex->loadModel(divergingInfeasibleLp()) == LpReturn::kOk);
-    LpSolveRequest request;
-    request.method = LpMethod::kBarrier;
-    request.crossover = crossover;
-    request.presolve = LpToggle::kOff;
-    LpSolveResult result;
-    cplex->solve(request, result);
-    INFO("native status " << result.native_status);
-    REQUIRE(result.native_status == CPX_STAT_ABORT_DUAL_OBJ_LIM);
-    REQUIRE(result.status == LpStatus::kUnknown);
-    // currentSolveState agrees.
-    LpSolveResult state;
-    cplex->currentSolveState(state);
-    REQUIRE(state.status == LpStatus::kUnknown);
-  }
-#endif
 }

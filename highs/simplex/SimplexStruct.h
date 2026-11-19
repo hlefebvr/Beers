@@ -147,9 +147,6 @@ struct HighsSimplexInfo {
 
   // Simplex control parameters from HSA
   HighsInt control_iteration_count0;
-  // The density estimates below are (re)initialised once per LP in
-  // initialiseControl, not per solve
-  bool densities_initialised = false;
   double col_aq_density;
   double row_ep_density;
   double row_ap_density;

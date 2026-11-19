@@ -1,5 +1,11 @@
 # Eligible-column pricing for exact node-LP cutoffs
 
+> **Record of removed code.** The mechanism this note describes lived in the fork's
+> former simplex tuning and is gone: the in-tree LP solver is pristine HiGHS 1.15.1 plus
+> work counters, three correctness fixes and the bilevel/MIP functionality
+> ([untuned_lp_side.md](untuned_lp_side.md)). The tuning-specific symbols, options and
+> environment knobs it names no longer exist.
+
 The [node-LP investigation](node_lp_performance_plan.md) found a large cost
 outside the pivot loop in a local dense-model pilot: exact objective-cutoff
 checks repeatedly priced the whole matrix. On `xuLarge1000-1`, actual source

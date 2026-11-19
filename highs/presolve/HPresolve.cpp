@@ -485,13 +485,6 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
   numDeletedCols = 0;
   HBS_PHASE_SCOPE(kPhSetInput);
 
-  // Presolve rewrites a_matrix_.value_ in place; a scale-space value cache
-  // copied in with the model would afterwards describe the PRE-reduction
-  // matrix, and applyScale would swap the stale array back in whenever a
-  // reduction preserves the nonzero count.  Invalidate up front.
-  model->scale_space_value_cache_valid_ = false;
-  model->scale_space_value_cache_.clear();
-
   if (!okResize(colLowerSource, model->num_col_, HighsInt{-1})) return false;
   if (!okResize(colUpperSource, model->num_col_, HighsInt{-1})) return false;
   if (!okResize(implColLower, model->num_col_, -kHighsInf)) return false;

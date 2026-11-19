@@ -77,25 +77,6 @@ struct HighsBasis {
   std::string debug_origin_name = "None";
   std::vector<HighsBasisStatus> col_status;
   std::vector<HighsBasisStatus> row_status;
-  // Dual steepest-edge weights belonging to THIS basis, carried so that
-  // re-installing a stored basis (MIP backtracks) does not force HEkkDual to
-  // recompute them from scratch at a cost of one BTRAN per row.
-  //
-  // Stored SCATTERED by variable index (size num_col+num_row; only the basic
-  // positions are meaningful), because dual_edge_weight_ is indexed by basis
-  // ROW POSITION and re-installing a basis from col_status/row_status rebuilds
-  // basicIndex_ in a different order.
-  //
-  // Only usable while dse_generation still matches the simplex instance's
-  // matrix generation: any change to the constraint matrix changes B and
-  // hence every weight.  Exception: rows appended with a basic logical leave
-  // the existing row weights unchanged, so a shorter carried vector is
-  // exactly a prefix of the current one; dse_num_col pins the column count,
-  // since adding columns would renumber every row variable.
-  // (derivation + measurements: docs/node_lp_fast_lanes.md)
-  std::vector<double> scattered_dual_edge_weight;
-  HighsInt dse_generation = -1;
-  HighsInt dse_num_col = -1;
   void print(const std::string& prefix = "",
              const std::string& message = "") const;
   void printScalars(const std::string& prefix = "",
@@ -232,18 +213,10 @@ struct HighsSimplexStats {
   HighsInt num_invert;
   HighsInt last_invert_num_el;
   HighsInt last_factored_basis_num_el;
-#ifndef HIGHSINT64
-  // Use existing padding without moving the density fields in 32-bit builds.
-  HighsInt num_dse_ftran_index_reuses;
-#endif
   double col_aq_density;
   double row_ep_density;
   double row_ap_density;
   double row_DSE_density;
-#ifdef HIGHSINT64
-  // Append in 64-bit builds to preserve the existing density-field offsets.
-  HighsInt num_dse_ftran_index_reuses;
-#endif
   void report(FILE* file, const std::string message = "") const;
   void initialise(const HighsInt iteration_count_ = 0);
 };

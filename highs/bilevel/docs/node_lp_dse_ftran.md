@@ -1,5 +1,11 @@
 # DSE FTRAN output-index reuse
 
+> **Record of removed code.** The mechanism this note describes lived in the fork's
+> former simplex tuning and is gone: the in-tree LP solver is pristine HiGHS 1.15.1 plus
+> work counters, three correctness fixes and the bilevel/MIP functionality
+> ([untuned_lp_side.md](untuned_lp_side.md)). The tuning-specific symbols, options and
+> environment knobs it names no longer exist.
+
 Dual steepest-edge weight updates need the transformed DSE vector's values,
 not ascending output indices. Ordinary `HFactor::ftranCall()` reconstructs
 indices with `HVector::reIndex()` after the upper solve whenever indexed input

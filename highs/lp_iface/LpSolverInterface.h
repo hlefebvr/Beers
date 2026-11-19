@@ -299,7 +299,7 @@ class LpSolverInterface {
   // ---- Iterate snapshot (kLpCapabilityIterateSnapshot) -------------------
   // With the capability: basis + factorization + edge weights.  Without it
   // the base class keeps an LpBasis and restores it with setBasis(): same
-  // vertex, refactorised, edge weights only if kLpCapabilityBasisEdgeWeights.
+  // vertex, refactorised, edge weights as setBasis() leaves them.
   virtual LpReturn saveIterate();
   virtual LpReturn restoreIterate();
 
@@ -349,19 +349,12 @@ class LpSolverInterface {
   std::vector<LpIndex> add_vector_marks_;
 };
 
-// ---- Selection --------------------------------------------------------------
-// Defined with the backends (LpSolverFactory.cpp), not in the neutral layer.
+// ---- Construction -----------------------------------------------------------
+// Defined with the backend (LpSolverFactory.cpp), not in the neutral layer.
 //
-// Whether `kind` is compiled into this build.
-bool lpBackendAvailable(LpBackendKind kind);
-// The build's default backend.  A solver selects the backend per instance
-// from its own options (design note, stage 5b); this is what an unset
-// selection means.
-LpBackendKind defaultLpBackend();
-// A fresh, empty instance, or nullptr (with *error set if given) when the
-// backend is not available.  Backend-specific configuration is applied by
-// the creator afterwards on the concrete class, never through this API.
-std::unique_ptr<LpSolverInterface> createLpSolver(LpBackendKind kind,
-                                                  std::string* error = nullptr);
+// A fresh, empty instance of the backend.  Backend-specific configuration
+// is applied by the creator afterwards on the concrete class, never through
+// this API.
+std::unique_ptr<LpSolverInterface> createLpSolver();
 
 #endif  // LP_IFACE_LP_SOLVER_INTERFACE_H_

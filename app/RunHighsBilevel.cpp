@@ -74,7 +74,6 @@ enum HighsBilevelLongOpt : int {
   kOptCheckFollowerUnboundedness = 1007,
   kOptFollowerUnboundednessTimeLimit = 1008,
   kOptNoCheckFollowerUnboundedness = 1009,
-  kOptLpBackend    = 1010,  // --lp-backend <highs|highs-upstream|cplex>
   kOptMemoryLimit  = 1011   // --memory-limit <GB>
 };
 
@@ -132,7 +131,6 @@ main(int argc, char** argv)
     { "serial-tree",          no_argument,       nullptr, kOptSerialTree },
     { "seed",                 required_argument, nullptr, kOptSeed },
     { "highs-option",         required_argument, nullptr, kOptHighsOption },
-    { "lp-backend",           required_argument, nullptr, kOptLpBackend },
     { "preset",               required_argument, nullptr, kOptPreset },
     { "no-builtin-root-heur", no_argument,       nullptr, kOptNoBuiltinRootHeur },
     { "check-follower-unboundedness", no_argument, nullptr, kOptCheckFollowerUnboundedness },
@@ -166,13 +164,10 @@ main(int argc, char** argv)
   // effective bool is resolved from this and the thread count below.
   int         parallel_tree_mode = -1;
   int         random_seed = 0;     // HiGHS random_seed for the KKT model (0 = default)
-  // --preset <name>: a knob bundle from app/presets.cpp.  An explicit -C,
-  // --lp-backend (or --highs-option lp_backend=) or an already-set env knob
-  // beats the preset's value.
+  // --preset <name>: a knob bundle from app/presets.cpp.  An explicit -C or
+  // an already-set env knob beats the preset's value.
   std::string preset_name;
   bool        cut_mode_given = false;
-  // --lp-backend <name>: LP backend of the LP interface ("" = default).
-  std::string lp_backend;
   // --highs-option name=value, repeatable; applied to the KKT model last.
   std::vector<std::pair<std::string, std::string>> highs_options;
   bool        verbose = false;
@@ -227,15 +222,11 @@ main(int argc, char** argv)
       "      --parallel-tree       force parallel tree on (default at -j >= 2)\n"
       "      --serial-tree         force the tree SERIAL even at -j >= 2\n"
       "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
-      "      --lp-backend <name>   highs (specialized default) | highs-upstream\n"
-      "                            (LP_IFACE_UPSTREAM) | cplex (CPLEX builds only):\n"
-      "                            backend of the node LP and auxiliary LPs\n"
       "      --highs-option k=v    raw HiGHS option for the KKT model, applied\n"
       "                            last; repeatable (measurement passthrough)\n"
       "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
       "      --preset <name>       named configuration (app/presets.cpp); an\n"
-      "                            explicit -C, --lp-backend or env knob\n"
-      "                            overrides it\n"
+      "                            explicit -C or env knob overrides it\n"
       "  -P, --padm <mode>         off | first | stationary | improve (default)\n"
       "  -Q, --padm-penalty <x>    0 = scale-aware default\n"
       "      --no-builtin-root-heur  switch the built-in bilevel ROOT\n"
@@ -332,28 +323,6 @@ main(int argc, char** argv)
           if (memory_limit_gb < 0.0) { std::cerr << "--memory-limit must be >= 0\n" << usage_string << std::endl; return kExitError; }
           break;
         case kOptSeed: random_seed = parse_int(optarg, "random seed (--seed)"); break;
-        case kOptLpBackend:
-          {
-            // Validated by HiGHS's own option check (a known name, compiled
-            // into this build): a usage error here, before the instance load.
-            Highs probe;
-            probe.setOptionValue("output_flag", false);
-            if (probe.setOptionValue("lp_backend", std::string(optarg)) !=
-                HighsStatus::kOk)
-              {
-                std::cerr << "Invalid --lp-backend '" << optarg
-                          << "': expected highs"
-                          << (lpBackendAvailable(LpBackendKind::kHiGHSUpstream)
-                                  ? " or highs-upstream" : "")
-                          << (lpBackendAvailable(LpBackendKind::kCplex)
-                                  ? " or cplex" : " (cplex is not compiled "
-                                                  "into this build)")
-                          << "\n" << usage_string << std::endl;
-                return kExitError;
-              }
-            probe.getOptionValue("lp_backend", lp_backend);
-          }
-          break;
         case kOptHighsOption:
           {
             const std::string kv(optarg);
@@ -447,30 +416,6 @@ main(int argc, char** argv)
       std::vector<std::string> overridden = kept;
       if (cut_mode_given && preset->cut_mode[0] != '\0')
         overridden.insert(overridden.begin(), "-C");
-      if (preset->lp_backend[0] != '\0')
-        {
-          bool lp_backend_given = !lp_backend.empty();
-          for (const auto& kv : highs_options)
-            if (kv.first == "lp_backend") lp_backend_given = true;
-          LpBackendKind kind;
-          if (lp_backend_given)
-            overridden.insert(overridden.begin(), "--lp-backend");
-          else if (!lpBackendFromString(preset->lp_backend, kind) ||
-                   !lpBackendAvailable(kind))
-            {
-              // Refused rather than run on another backend: a preset arm
-              // must measure what its name says.
-              std::cerr << "--preset " << preset_name << " runs on the "
-                        << preset->lp_backend << " LP backend, which is not "
-                        << "compiled into this build; rebuild with "
-                        << "-DLP_IFACE_UPSTREAM=ON or pass --lp-backend "
-                        << "highs to run it on the specialized backend\n"
-                        << usage_string << std::endl;
-              return kExitError;
-            }
-          else
-            lp_backend = preset->lp_backend;
-        }
       if (!overridden.empty())
         {
           preset_banner += " (overridden:";
@@ -538,7 +483,6 @@ main(int argc, char** argv)
         .threads(threads)
         .parallel_tree(parallel_tree)
         .random_seed(random_seed)
-        .lp_backend(lp_backend)
         .preset(preset_banner)
         .builtin_root_heuristics(builtin_root_heuristics);
       for (const auto& kv : highs_options)

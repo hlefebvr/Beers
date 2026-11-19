@@ -64,10 +64,11 @@ bool lpBoundsValid(LpIndex num, const double* lower, const double* upper);
 // Objective sense.
 enum class LpSense { kMinimize = 0, kMaximize };
 
-// Which implementation sits behind an LpSolverInterface.  The enumerators
-// name the backends; nothing else in the neutral layer does.
-// kNone names no backend (an LpBasis without payload).
-enum class LpBackendKind { kNone = 0, kHiGHS, kCplex, kHiGHSUpstream };
+// Which implementation sits behind an LpSolverInterface, for identity and
+// basis payloads.  The enumerators name the implementations; nothing else
+// in the neutral layer does.  kNone names none (an LpBasis without
+// payload); kDefault is the default backend.
+enum class LpBackendKind { kNone = 0, kDefault };
 
 // Outcome of one solve.  The mapping from each backend's native statuses is
 // in the design note (status mapping table) and in each backend.
@@ -124,11 +125,10 @@ enum class LpStart { kWarm = 0, kCold };
 
 // Thread policy, applied at solve time (an instance may be built on one
 // thread and solved on another).
-//  kInherit  the instance's own setting: the tuned HiGHS backend touches
+//  kInherit  the instance's own setting: the default backend touches
 //            nothing (it runs on the calling thread's fork scheduler);
 //            backends that cannot reach that scheduler never start their
-//            automatic count: CPLEX runs one thread, highs-upstream the
-//            pristine scheduler already on the thread, else one thread
+//            automatic count
 //  kSerial   one thread, on the calling thread
 //  kFixed    LpSettings::num_threads threads
 enum class LpThreads { kInherit = 0, kSerial, kFixed };
@@ -233,9 +233,7 @@ enum LpCapability : uint32_t {
   kLpCapabilityIterateSnapshot = 1u << 2,
   // dualEdgeWeights() returns weights in basis-position order.
   kLpCapabilityDualEdgeWeights = 1u << 3,
-  // The LpBasis payload round-trips edge weights through
-  // getBasis()/setBasis().
-  kLpCapabilityBasisEdgeWeights = 1u << 4,
+  // 1u << 4 is unused.
   // Methods beyond dual simplex (which is core).
   kLpCapabilityPrimalSimplex = 1u << 5,
   kLpCapabilityBarrier = 1u << 6,
@@ -249,9 +247,6 @@ enum LpCapability : uint32_t {
 // contract; a backend that does not know one ignores it.
 enum LpHint : uint32_t {
   kLpHintNone = 0,
-  // A warm re-solve after bound edits only; the backend may take a faster
-  // path that skips its per-solve set-up.
-  kLpHintNodeResolve = 1u << 0,
 };
 
 // Sticky configuration, applied by configure().  Every field has a "leave
@@ -361,8 +356,5 @@ enum LpExternalChange : uint32_t {
 
 const char* lpStatusToString(LpStatus status);
 const char* lpBackendName(LpBackendKind kind);
-// Accepts the names lpBackendName() returns for real backends (not
-// "none"); false (kind untouched) otherwise.
-bool lpBackendFromString(const std::string& name, LpBackendKind& kind);
 
 #endif  // LP_IFACE_LP_SOLVER_TYPES_H_

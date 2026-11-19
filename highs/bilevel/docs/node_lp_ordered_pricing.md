@@ -1,5 +1,11 @@
 # Ordered row pricing for dual-simplex cutoff checks
 
+> **Record of removed code.** The mechanism this note describes lived in the fork's
+> former simplex tuning and is gone: the in-tree LP solver is pristine HiGHS 1.15.1 plus
+> work counters, three correctness fixes and the bilevel/MIP functionality
+> ([untuned_lp_side.md](untuned_lp_side.md)). The tuning-specific symbols, options and
+> environment knobs it names no longer exist.
+
 The exact objective-cutoff check often multiplies a dense LP matrix by a very
 sparse BTRAN vector. Column pricing still reads every eligible coefficient.
 The candidate uses the resident partitioned row matrix to visit only rows
