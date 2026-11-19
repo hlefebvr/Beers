@@ -332,7 +332,7 @@ struct HighsMipSolverData {
   // presolve (addSdRootAggregateModelRows).  Never reset: one derivation
   // per solve, restarts carry the rows as ordinary model rows.
   bool sd_root_agg_rows_done = false;
-  // HBS_SD_DUAL_SEED (default on): the optimal point of the PLAIN
+  // The optimal point of the PLAIN
   // presolved LP that the SD vacuity gate already solves, in
   // presolved-model column space.  Published to the user-solution callback
   // at the end-of-root origin ALONGSIDE `rootlpsol` (as
@@ -1135,7 +1135,7 @@ struct HighsMipSolverData {
   void evaluateRootNode(HighsMipWorker& worker);
   // Install sd_probe_basis (extended by the appended rows as basic) on the
   // root LP before its first solve when the SD gate was vacuous; returns
-  // true iff a basis was installed.  HBS_SD_VACUOUS_SEED=0 disables.
+  // true iff a basis was installed.
   bool seedRootLpFromVacuousProbe();
 
   // The root heuristics pass of evaluateRootNode (reduced-cost fixing, RENS,

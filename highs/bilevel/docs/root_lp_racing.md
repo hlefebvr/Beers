@@ -154,7 +154,7 @@ re-measured rather than compared against pre-branch runs.
 * **Seed the root LP on vacuous gates.**  On a VACUOUS verdict the plain
   optimum already satisfies the appended corner rows, so the probe's basis,
   extended with those rows basic, seeds the first root LP
-  (`seedRootLpFromVacuousProbe`; `HBS_SD_VACUOUS_SEED=0` disables).  EF
+  (`seedRootLpFromVacuousProbe`).  EF
   cases never seed: warm-starting across the EF row was measured harmful
   (`root_relaxation_first.md`).
 * **Root LP timing row.**  It subtracted the *total* probe and redcost

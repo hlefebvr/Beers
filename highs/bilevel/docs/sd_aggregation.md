@@ -60,7 +60,7 @@ aggregation is vacuous (no block row carries a dual). That case is 137 of the
 Distinct from the per-corner "one family covers all links" rule above: whether
 the block is installed AT ALL is decided per link, and a link is covered when
 ANY of the four families gives it a facet. Classic OE1/OE2 need a finite `C_p x`
-box; the compl-substituted C1/C2 (carried whenever `HBS_R_COMPL_OES=1`) need a
+box; the compl-substituted C1/C2 (always carried by the template) need a
 finite `D_p y` box instead. The gate used to demand a classic OE1/OE2 of every
 link, so it discarded the whole block whenever a link's `C_p x` box was open but
 its `D_p y` box closed — even though the template already carries and the

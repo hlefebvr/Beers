@@ -6054,9 +6054,8 @@ HighsMipSolverData::RootRestartOutcome HighsMipSolverData::performRootRestart(
 }
 
 bool HighsMipSolverData::seedRootLpFromVacuousProbe() {
-  static const bool seed_on =
-      ::highs::bilevel::util::hbs_env_on("HBS_SD_VACUOUS_SEED", true);
-  if (!seed_on || !sd_gate_vacuous || !sd_probe_basis.valid) return false;
+  // Measured: opm2's first root LP 12.5 s -> 0.09 s (docs/root_lp_racing.md).
+  if (!sd_gate_vacuous || !sd_probe_basis.valid) return false;
   sd_gate_vacuous = false;  // one shot
   const HighsInt num_col = mipsolver.numCol();
   const HighsInt num_row = mipsolver.numRow();
@@ -7894,7 +7893,7 @@ void HighsMipSolverData::queryExternalSolution(
         publish_src = &lpsol;
     }
     if (publish_alt_seed && publish_src) {
-      // Second root point (HBS_SD_DUAL_SEED, default on): the PLAIN
+      // Second root point: the PLAIN
       // presolved-LP optimum the SD vacuity gate already solved, in the
       // same column space.  Weaker bound -- the appended SD rows are
       // exactly what lifts it -- but a vertex those dense rows have NOT

@@ -1422,7 +1422,7 @@ namespace highs::bilevel
         stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
       }
 
-      // ---- Alternate root seed, keep-best (HBS_SD_DUAL_SEED) ----
+      // ---- Alternate root seed, keep-best ----
       // The SD root aggregation appends dense rows BEFORE the root,
       // which moves the root LP to a different vertex of a lifted
       // relaxation.  greedy's completion and the PADM warm start
@@ -1449,9 +1449,7 @@ namespace highs::bilevel
         const bool have_alt_seed =
           !data_out_->mip_solution_alt.empty()
           && data_out_->mip_solution_alt.size()
-               == data_out_->mip_solution.size()
-          && ::highs::bilevel::util::hbs_env_on("HBS_SD_DUAL_SEED",
-                                                true);
+               == data_out_->mip_solution.size();
         if (have_alt_seed && !stopped_at_bound_ && !stop_
             && !(stopped_at_bound_ = heur_proves_optimal()))
           {
