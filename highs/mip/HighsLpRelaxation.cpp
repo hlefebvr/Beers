@@ -651,8 +651,9 @@ const HighsLpRelaxation::FaceLaneEnv& HighsLpRelaxation::faceLaneEnv() {
     FaceLaneEnv f;
     f.stats = std::getenv("HBS_FACE_CANON_STATS") != nullptr;
     f.lane_hint = ::highs::bilevel::util::hbs_env_on("HBS_PIN_FACE_LP", true);
-    if (const char* e = std::getenv("HBS_FACE_CANON_ITERS"))
-      f.iteration_limit = std::max(0, std::atoi(e));
+    f.iteration_limit = (LpCount)std::max(
+        0, ::highs::bilevel::util::hbs_env_integer(
+               "HBS_FACE_CANON_ITERS", (int)f.iteration_limit));
     return f;
   }();
   return env;
@@ -2873,11 +2874,6 @@ bool rootRaceLog() {
   static const bool v = ::highs::bilevel::util::hbs_verbose();
   return v;
 }
-bool rootRaceOn() {
-  static const bool v =
-      ::highs::bilevel::util::hbs_env_on("HBS_ROOT_RACE", true);
-  return v;
-}
 std::string raceSecs(double t) {
   char b[32];
   std::snprintf(b, sizeof(b), "%.2fs", t);
@@ -2917,13 +2913,13 @@ bool rootRaceLaneMultithreaded(const std::string& name) {
 
 bool HighsLpRelaxation::rootRaceEligible(bool valid_basis, bool use_simplex,
                                           bool log_reason) const {
-  const bool race_on = rootRaceOn();
+  const bool race_on = mipsolver.options_mip_->bilevel_root_lp_race;
   const char* why = nullptr;
   const auto& bl = mipsolver.model_->bilevel_;
   const HighsInt nthreads = mipsolver.options_mip_->threads > 0
                                 ? mipsolver.options_mip_->threads
                                 : (HighsInt)highs::parallel::num_threads();
-  if (!race_on) why = "HBS_ROOT_RACE=0";
+  if (!race_on) why = "bilevel_root_lp_race=off";
   else if (!use_simplex) why = "IPM requested via mip_lp_solver";
   else if (valid_basis) why = "warm solve (basis present)";
   else if (mipsolver.submip) why = "sub-MIP";
@@ -2948,10 +2944,11 @@ bool HighsLpRelaxation::rootRaceWillArm() const {
                           /*log_reason=*/false);
 }
 
-std::vector<std::string> HighsLpRelaxation::rootLpMethods(HighsInt threads) {
+std::vector<std::string> HighsLpRelaxation::rootLpMethods(
+    const HighsOptions& options, HighsInt threads) {
   std::vector<std::string> out{"Dual simplex"};
   if (threads <= 0) threads = (HighsInt)std::thread::hardware_concurrency();
-  if (!rootRaceOn() || threads < 2) return out;
+  if (!options.bilevel_root_lp_race || threads < 2) return out;
   // Mirrors runRootRace's lane loop: one lane per spare thread, in order,
   // an unavailable lane dropped.
   HighsInt used = 0;

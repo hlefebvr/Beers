@@ -867,7 +867,7 @@ cleanup on 2AP05).
 
 The last three MIP-layer LP solves moved: the certification repair LP of
 `transformNewIntegerFeasibleSolution` (M10: the persistent `repair_lp_` and
-the fresh LP of `HBS_REPAIR_PERSIST=0`, `mip/HighsMipSolverData.cpp`) and
+the fresh LP of the non-persistent arm, since removed, `mip/HighsMipSolverData.cpp`) and
 the SD root aggregate's plain-LP probe (M12) and extended-formulation LP
 (M13, `mip/HighsSdRootAggregate.cpp`). Each is a
 `createLpSolver()` instance; the site code names no HiGHS
@@ -914,7 +914,7 @@ M12, the SD plain-LP probe:
 |---|---|---|
 | `Highs probe` | factory instance | factory |
 | `applyRelaxationSolverOptions`, neutral part: `output_flag` off, `random_seed` = the MIP's, `primal_feasibility_tolerance` = `mip_feasibility_tolerance`, `dual_feasibility_tolerance` = a tenth of it | `HighsLpRelaxation::relaxationSettings` through `configure()` | the inherited MIP settings reach every backend |
-| `applyRelaxationSolverOptions`, HiGHS part: `simplex_scale_strategy` (and the `HIGHS_MIP_LP_NO_SCALING` override, since deleted), `simplex_dual_edge_weight_strategy`, `dual_simplex_cost_perturbation_multiplier`, `simplex_freeze_random_vectors`, `simplex_carry_densities`, `simplex_carry_dse_weights`, `simplex_price_strategy`, `simplex_update_limit` | `HighsLpRelaxation::applyRelaxationTuning` through `from()`; since the fork's simplex tuning was removed it forwards only `simplex_dual_edge_weight_strategy`, `dual_simplex_cost_perturbation_multiplier`, `simplex_price_strategy`, `simplex_update_limit` and `simplex_scale_strategy` | HiGHS options with no neutral meaning; path and performance only |
+| `applyRelaxationSolverOptions`, HiGHS part: `simplex_scale_strategy` (and an environment override that switched scaling off, since deleted), `simplex_dual_edge_weight_strategy`, `dual_simplex_cost_perturbation_multiplier`, `simplex_freeze_random_vectors`, `simplex_carry_densities`, `simplex_carry_dse_weights`, `simplex_price_strategy`, `simplex_update_limit` | `HighsLpRelaxation::applyRelaxationTuning` through `from()`; since the fork's simplex tuning was removed it forwards only `simplex_dual_edge_weight_strategy`, `dual_simplex_cost_perturbation_multiplier`, `simplex_price_strategy`, `simplex_update_limit` and `simplex_scale_strategy` | HiGHS options with no neutral meaning; path and performance only |
 | `output_flag = false` (again) | in `relaxationSettings` | neutral meaning |
 | `solver`, `presolve` not written (HiGHS: `choose`, `choose`) | `kDefault` (unchanged) | the backend's own choice, as before |
 | `runAuxiliary` | `LpSettings::threads = kSerial` | neutral meaning |
@@ -1061,7 +1061,7 @@ site fires in the control set (`-j 1`):
 |---|---|
 | -j 1, 24 runs (stage 3's control set, enigma-0.1 included for the pump) | identical, `SD root block` rows and `Repair LPs` counters included |
 | -j 1 with `-V`, 11 site-firing runs | identical: 91 `[repair]` lines (status, iterations, ticks, warm/cold counters, certified, objective) and 18 `[sd-root-agg]` gate / EF lines (margin, iterations, EF objective) |
-| `HBS_REPAIR_PERSIST=0` (the `tmp_lp` path), 6 runs with `-V` | identical; 89 fresh-LP repairs |
+| persistent repair LP off (the `tmp_lp` path, since removed), 6 runs with `-V` | identical; 89 fresh-LP repairs |
 | Warm cap forced to bind (both arms patched alike: `kRepairWarmTickFactor` 0.05, floor 0), 4 runs | identical; 4 warm solves stopped at the work cap and redone cold (`cold_redo` up to 3) |
 | User-heuristic child cases `det`, `flooddet`, `flood`, `nodebudget`, `bogus`, `nodeaccept` | same verdicts in both arms (wall-time lines aside) |
 | -j 2, control set, two runs per arm | the sites fire in both arms on the same runs: 16 `SD root block` rows (11 EF, 3 vacuous gates) in every run, 147-218 repair LPs per sweep; no failed probe, EF or repair solve (`plain probe solve failed`, `EF not solved`, `status=Error` / `no-lp`: 0) and λ-cleanup `error` 0. Statuses and objectives agree on every run except general30 `mip-lp` (below) |
@@ -1099,7 +1099,7 @@ HiGHS-only set-up below; another backend would serve
 every one of them unchanged. B17-B19 (packing price search) and
 `kkt_packing_price.cpp` exist only on the packing branches, not here. No flag,
 environment knob or default changed; `solver_options.md` changed only where
-it named a deleted function (`HBS_GREEDY_CUMULATIVE_CLOCK`'s row).
+it named a deleted function (the row of greedy's lifetime-clock switch, since removed).
 
 ### The shared preset (`bilevel/data/aux_lp.{h,cpp}`)
 
@@ -1138,7 +1138,7 @@ where the tolerance verdict below pins them.
 | B4 Slater CC | `hgs_aux_lp(threads, presolve off, time_budget)`; built by `hgs_add_var` / `hgs_lb` / `hgs_ub` / `hgs_add_constr`; `hgs_rhs` flips | the same edits through `aux_lp_*`; lifetime budget; tolerances pinned |
 | B5 Slater screen | `hgs_aux_lp(threads, presolve choose, time_budget)`; objective replaced per round (`hgs_obj_coeffs`) | the same; `aux_lp_set_costs` (range form, as before); lifetime budget |
 | B6 Slater certificate | `hgs_aux_lp(threads, presolve choose)`, no time limit | the same; tolerances pinned |
-| B7 greedy follower `foll_`, own async thread | `hgs_aux_lp(1, presolve choose)` then `presolve` on/off per the first-solve mode (sticky); `give_budget`: `time_limit = getRunTime() + budget` (or `budget` with `HBS_GREEDY_CUMULATIVE_CLOCK=0`); optional tick clamp; `setSolution` warm start (opt-in) | `presolve = kOff` configured, the mode's choice as `LpSolveRequest::presolve` per solve; `solve_time_limit()` returns the per-solve limit (`=0`: lifetime reading); `work_limit`; the warm start through `setPrimalStart` when the backend has `kLpCapabilityPrimalStart` (review follow-up; it was a tagged hatch) |
+| B7 greedy follower `foll_`, own async thread | `hgs_aux_lp(1, presolve choose)` then `presolve` on/off per the first-solve mode (sticky); `give_budget`: `time_limit = getRunTime() + budget` (or `budget` with the lifetime-clock switch, since removed); optional tick clamp; `setSolution` warm start (opt-in) | `presolve = kOff` configured, the mode's choice as `LpSolveRequest::presolve` per solve; `solve_time_limit()` returns the per-solve limit (`=0`: lifetime reading); `work_limit`; the warm start through `setPrimalStart` when the backend has `kLpCapabilityPrimalStart` (review follow-up; it was a tagged hatch) |
 | B8 greedy HPR seed `fc_hpr_` | `hgs_init` + output off + `threads = 1` (no `hgs_aux_lp`, presolve `choose`); `hgs_add_vars` / `hgs_add_constrs` | `aux_lp_settings(1, presolve default)`; `aux_lp_add_vars` / `aux_lp_add_constrs` |
 | B9 greedy dual LP `dual_lp_` | `hgs_aux_lp(1, presolve choose)` + `passModel(HighsLp)`; `changeColsBounds(0, n-1)` | loaded; `changeColBoundsRange` |
 | B10 rounding polish `polish_`, async | `hgs_aux_lp(1, presolve off, output = HBS_ROUND_DEBUG)` + `passModel`; `time_limit = time_cap` (absolute) per solve | loaded; per-solve `time_cap - polish_secs_` (lifetime reading); `effort()` for `polish_ticks_used()` |
@@ -1195,7 +1195,7 @@ defaults change strength or the chance of a find, never soundness.
      applied, so `kSerial`. The recession check used raw `run()` without
      the swap; `kFixed` for every `T` is that.
 2. **Lifetime budgets.** Slater (`time_budget` per LP), the rounding polish
-   (`time_cap` per solve) and greedy under `HBS_GREEDY_CUMULATIVE_CLOCK=0`
+   (`time_cap` per solve) and greedy with its lifetime-clock switch set
    wrote an ABSOLUTE `time_limit` on a persistent instance. HiGHS reads it
    against the instance's accumulated run clock, so it was a budget over
    every solve of that instance (the pathology greedy's knob documents).
@@ -1203,7 +1203,8 @@ defaults change strength or the chance of a find, never soundness.
    seconds the instance has solved for (`LpSolveResult::seconds`, steady
    clock around the backend call, which measures the same span as HiGHS's
    run clock up to microseconds). Only matters when the budget binds:
-   `-t 6` on xuLarge500-1 with `HBS_SLATER=row HBS_SLATER_ALPHA_LP=1` stops
+   `-t 6` on xuLarge500-1 with the Slater dual bounds in row mode with the
+   alpha LP (both since removed) stops
    the HPR LP in both arms (at LL row 95 / 89, wall-dependent either way).
    For the polish this preserves a latent bug (known issue 1 below).
 3. **Model builders stay on `Highs`.** `ModelBuilder::hpr` writes a `Highs&`
@@ -1321,7 +1322,7 @@ the first two changes behaviour, so this stage keeps them.
 
 No new escape hatch: the tagged-cast count stayed at one (`LPIFACE-HATCH(M8)`;
 0 since the [neutral race](#root-race-on-the-interface)).
-The opt-in follower warm start (`HBS_GREEDY_FOLL_WARMSTART`, off by default,
+The opt-in follower warm start (off by default,
 measured negative, removed 2026-10-25; the capability stays in the interface
 and its tests without a solver caller), which first went through a tagged
 `Highs::setSolution` cast, used the optional capability `kLpCapabilityPrimalStart` /
@@ -1357,9 +1358,9 @@ Where each site fires (`-j 1`, both arms; the counts are identical):
 | Site | Runs and activity |
 |---|---|
 | B2 Kelley | tree-25_1-3-3_001 (19 cuts), tree-50_3-3-1_003 (12), tree-80_3-3-1_004 (14), rndgraph-50_1-3-3_002 (120) |
-| B3-B6 Slater (`HBS_SLATER=row HBS_SLATER_ALPHA_LP=1`) | bmilplib_410_10: 2 screen + 278 aux LPs, 112 of 574 duals covered and tightened, certificate row 112 nonzeros; xuLarge500-1: 2 + 353, 151 of 700, 151 |
+| B3-B6 Slater (row mode with the alpha LP; removed since) | bmilplib_410_10: 2 screen + 278 aux LPs, 112 of 574 duals covered and tightened, certificate row 112 nonzeros; xuLarge500-1: 2 + 353, 151 of 700, 151 |
 | B7 follower LP | every greedy completion row: 2AP05-1/-2/-15, lseu-0.9, T1-6-3, air04-0.1, rndgraph, tree-*, momentum1_0_100, enigma-0.5, interKP-*, ... |
-| B8 HPR seed | neos-933966_50_50 with `HBS_GREEDY_COUPLING_GATES_COMPLETION=0` (a knob removed 2026-11-19; the default gates this coupling-0.3 instance out), `mip_max_nodes=1`: the HPR LP runs twice and wins (`seed=hpr`) |
+| B8 HPR seed | neos-933966_50_50 with the coupling gate of the completion off (a switch removed 2026-11-19; the gate, always on now with its threshold fixed at coupling 0.10, keeps this coupling-0.3 instance out), `mip_max_nodes=1`: the HPR LP runs twice and wins (`seed=hpr`) |
 | B9 dual LP | momentum1_0_100: 1 candidate violates the effective dual box, 1 selected |
 | B10 polish | the Polish rows of the same runs (1-2 per run) |
 | B11/B12 walk (seeded, root-LP lanes) | 2AP05-2: 1,217 pinned LPs, 316 pivots, 13,575 tableau columns; 2AP05-15: 974 / 150 / 6,201; 2AP05-1: 764 / 330 / 14,438; enigma-0.5: 282 / 249 / 16,486; plusBCPIns_10_7_1: 138 / 134 / 14,969; lseu-0.9: 130 / 112 / 13,152; interKP-100-1-1: 368 / 111 / 10,894; general20-30-20-20-20-8: 1,553 / 85 / 3,725 |
@@ -1374,7 +1375,7 @@ Where each site fires (`-j 1`, both arms; the counts are identical):
 | -j 1, the 17 control-set bilevel runs again with `-V` | identical, every site line included |
 | -j 1, 17 site-firing runs (`-V`, `HBS_FC_DEBUG=1`, the knobs above) | identical except mine-90-10_50_50, which varies in both arms (known issue 3; its `dvs-rootlp` line is identical): Kelley rounds and bounds, Slater counts and bounds, greedy selection and seed lines, every DVS line (LPs, LP iterations, FTRANs, moves, ticks, effort), heuristics table rows, reports |
 | Slater tolerance pin (separate commit) | the two Slater runs identical again |
-| Review follow-ups, -j 1 again on the follow-up head: the 17 site runs plus 4 with `HBS_GREEDY_FOLL_WARMSTART=1` (2AP05-2, lseu-0.9, momentum1, T1-6-3; the start changes the run on lseu and momentum1, so it is live), the 24-run control set, the 12 user-heuristic child cases | identical except mine-90-10_50_50 (known issue 3: only the `dvs-nopoint` iteration count, 82,075 vs 82,073) |
+| Review follow-ups, -j 1 again on the follow-up head: the 17 site runs plus 4 with the follower warm start on (2AP05-2, lseu-0.9, momentum1, T1-6-3; the start changes the run on lseu and momentum1, so it is live), the 24-run control set, the 12 user-heuristic child cases | identical except mine-90-10_50_50 (known issue 3: only the `dvs-nopoint` iteration count, 82,075 vs 82,073) |
 | User-heuristic child cases `det`, `flooddet`, `flood`, `nodebudget`, `bogus`, `nodeaccept`, `primal`, `primaldeadline`, `response`, `respopt` (2), `accept` | same verdicts in both arms (wall-time lines aside), all exit 0 |
 | `LpIfaceDualVertexPattern` (new) | the walk's sequence on adlittle and 25fv47 -- statuses, header, every nonbasic column's tableau column (values and order, some not in position order), alien pivot basis, re-solve -- bitwise the raw recipe over 6 moves each |
 | -j 2, site and control sets, two runs per arm | every site fires in every run with the same counts as at -j 1 where the run reproduces (Kelley cuts, Slater LP counts, selection, HPR seed, DVS LPs and pivots, polish rows, recession verdicts); no failed or refused solve. Statuses and objectives agree on every run except general30 `mip-lp` (node-limited, varies in both arms as in stages 3/4a) and air04-0.1 (Optimal in all four, primal bounds within the gap tolerance, varies in both arms) |

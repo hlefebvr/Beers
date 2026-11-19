@@ -436,6 +436,7 @@ set(highs_sources
     bilevel/core/bilevel_rounding.cpp
     bilevel/core/dual_vertex_search.cpp
     bilevel/core/dual_bound_provider.cpp
+    bilevel/core/feature_controls.cpp
     bilevel/core/gated_network_structure.cpp
     bilevel/core/heuristic_manager.cpp
     bilevel/core/kkt_heuristics.cpp
@@ -634,6 +635,7 @@ set(highs_headers
     bilevel/core/bilevel_rounding.h
     bilevel/core/dual_vertex_search.h
     bilevel/core/dual_bound_provider.h
+    bilevel/core/feature_controls.h
     bilevel/core/gated_network_structure.h
     bilevel/core/heuristic_manager.h
     bilevel/core/kkt_heuristics.h

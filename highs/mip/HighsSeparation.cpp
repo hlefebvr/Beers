@@ -14,6 +14,7 @@
 #include <cassert>
 #include <queue>
 
+#include "bilevel/data/env_flag.hpp"
 #include "mip/HighsCliqueTable.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsImplications.h"
@@ -108,7 +109,8 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
     separators.emplace_back(new HighsTableauSeparator(mipsolver));
     separators.emplace_back(new HighsPathSeparator(mipsolver));
     separators.emplace_back(new HighsModkSeparator(mipsolver));
-  } else if (mipsolver.options_mip_->mip_complementarity_cuts &&
+  } else if (highs::bilevel::core::compl_cuts_enabled(
+                 *mipsolver.options_mip_) &&
              mipsolver.options_mip_->mip_complementarity_cut_frequency > 0) {
     separators.emplace_back(new HighsComplementarityCuts(mipsolver));
   }
@@ -116,7 +118,7 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   // only once an incumbent exists and re-fires on each improvement, so it
   // is inert until the primal side delivers. Self-gating on the published
   // link data, which the bilevel wrapper fills only under
-  // HBS_SD_CAPBOUND_LAZY.
+  // bilevel_sd_capacity_bounds.
   if (!mipsolver.model_->bilevel_.sd_capbound.links.empty())
     separators.emplace_back(new HighsSdCapBoundCuts(mipsolver, mipworker));
 
@@ -227,20 +229,23 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
 
   // Cut-usefulness detector (node separation, complementarity mode): remember the
   // node's LP bound before the cut round so we can tell at the end whether the
-  // round actually lifted it. See recordCutRound() at the return below.
+  // round actually lifted it. See recordCutRound() at the return below.  The
+  // option bilevel_cut_use_detector=off never measures, so the phase stays
+  // undecided (0): node cuts are never stopped and the parallel plunge keeps
+  // its default length.
   const bool cutuse_measure =
-      compl_mode && mipdata.num_nodes != 0 && lp->scaledOptimal(lp->getStatus());
+      mipdata.mipsolver.options_mip_->bilevel_cut_use_detector && compl_mode &&
+      mipdata.num_nodes != 0 && lp->scaledOptimal(lp->getStatus());
   const double cutuse_obj_before =
       cutuse_measure ? lp->getObjective() : -kHighsInf;
   auto recordCutRound = [&](bool forceImproved) {
     if (!cutuse_measure) return;
     static const HighsInt window = [] {
-      const char* p = std::getenv("HBS_CUTUSE_WINDOW");
-      return p ? std::max(1, std::atoi(p)) : 50;
+      return (HighsInt)std::max(
+          1, highs::bilevel::util::hbs_env_integer("HBS_CUTUSE_WINDOW", 50));
     }();
     static const double minfrac = [] {
-      const char* p = std::getenv("HBS_CUTUSE_MINFRAC");
-      return p ? std::atof(p) : 0.15;
+      return highs::bilevel::util::hbs_env_number("HBS_CUTUSE_MINFRAC", 0.15);
     }();
     const double tol =
         100.0 * mipdata.feastol * std::max(1.0, std::fabs(cutuse_obj_before));

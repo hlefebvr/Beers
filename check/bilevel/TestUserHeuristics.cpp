@@ -298,7 +298,7 @@ namespace
                 *log += (log->empty() ? "" : ",") + name;
               }));
           }
-        options.padm_node_freq(0);
+        options.add_highs_option("bilevel_padm_node", "off");
         Problem problem(hb::util::FileHandling::get_mps_filename(path),
                         hb::util::FileHandling::get_aux_filename(path));
         Solver solver(problem);
@@ -574,7 +574,7 @@ namespace
         // the gate REJECTS -- the accepted one must still become the
         // incumbent (re-armed), shown by its letter 'V'
         options.builtin_root_heuristics(false);
-        options.padm_node_freq(0);
+        options.add_highs_option("bilevel_padm_node", "off");
         HeuristicSchedule s = sched(kNodeBit);
         s.node_start = 0.0;
         s.backoff = false;
@@ -909,8 +909,8 @@ namespace
         // the whole model before any heuristic call point.
         // ... and the SD root rows, which make the relaxation exact here:
         // the hook only fires on a root LP that is not bilevel feasible
-        setenv("HBS_LL_PRESOLVE", "off", 1);
-        setenv("HBS_SD_AGGREGATE_ROWS", "0", 1);
+        options.add_highs_option("bilevel_presolve_lower_level", "off");
+        options.add_highs_option("bilevel_sd_root_block", "off");
         options.presolve("off");
         options.add_highs_option("mip_heuristic_run_feasibility_jump", "false");
         hs.push_back(std::make_shared<Lambda>(
@@ -936,7 +936,7 @@ namespace
         // certified only until the account is spent; after that
         // submissions and services are refused.
         options.builtin_root_heuristics(false);
-        options.padm_node_freq(0);
+        options.add_highs_option("bilevel_padm_node", "off");
         HeuristicSchedule s = sched(kNodeBit, RootSlot::kLast, 0.0005);
         s.node_start = 0.0;
         s.backoff = false;
@@ -1053,10 +1053,10 @@ namespace
       }
     else if (which == "nodepub")
       {
-        // the built-in node engines publish nothing (padm_node_freq 0): the
+        // the built-in node engines publish nothing (bilevel_padm_node=off): the
         // user heuristics own the cadence -- every 3rd node (the smaller
         // node_freq), uh-pub3 firing at each, uh-pub6 at every second one
-        options.padm_node_freq(0);
+        options.add_highs_option("bilevel_padm_node", "off");
         for (int f : {3, 6})
           {
             HeuristicSchedule s = sched(kNodeBit);

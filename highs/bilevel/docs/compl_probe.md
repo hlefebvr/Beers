@@ -15,7 +15,7 @@ perturbation off never trips the bailout, every forced solve grinds to the
 1000-iteration cap (348 evals, 9 fixings, 212s, instance times out);
 perturbation on + the first-crossing exact check exits refuted solves in
 ~37ms (800 evals, 274 fixings, 21.5s, instance solves in ~100s).
-HBS_PROBE_PERTURB=0 disables it (experiments only).
+It is always on; the switch that turned it off was removed 2026-09-17.
 
 ## Futility-budget calibration (from HighsMipSolverData.cpp, probePass)
 
@@ -60,10 +60,10 @@ The discriminating fact is per-eval COST: the productive passes above
 complete in 1.0s / 4.3s total, while the futile pass burns the default
 budget many times over before its first (never-arriving) fixing. A
 decision-less pass that has already spent 2x the documented cumulative probe
-budget (HIGHS_COMPL_PROBE_TIME, 5s) is not going to pay for itself.
+budget (the cumulative probe time budget, 5s) is not going to pay for itself.
 
-Note what that budget does and does not do. `HIGHS_COMPL_PROBE_TIME` is an
-**entry gate**: `complementarityProbe` refuses to *start* a pass once the
+Note what that budget does and does not do. The cumulative budget (5 s,
+now a constant in `complementarityRootProbe`) is an **entry gate**: `complementarityProbe` refuses to *start* a pass once the
 cumulative probe time already spent reaches it, but a pass that has started
 runs to its own yield-stall, bounded only by the global `-t`. That is why a
 5 s budget can produce an 8.7 s pass. Capping the running pass is a
@@ -102,7 +102,7 @@ at all (`z = -inf`), immediately before the prune fired. Total run
 Note this is NOT the futility gate misfiring. The pass is front-loaded (first
 decision at eval 2, 0.91 effort-seconds), so the futility gate correctly judges
 it productive; it is productive by its own metric and useless by the one that
-matters. Nor is a yield-based abort the answer: `HBS_PROBE_CAPOUT`, which cuts
+matters. Nor is a yield-based abort the answer: a cap-out abort, which cuts
 the dual side after k consecutive information-free solves, discriminates
 perfectly (65/66 dual solves here vs 4/595 on `interKP-500-100-4-3`) and still
 costs 169.6 s -> 300 s, because those dead dual solves are the pass's only
@@ -119,7 +119,7 @@ an 11-instance scan.
 
 The full-optimality "prove obj<cutoff then discard" solve was the measured
 78-88% cost sink of a probe pass; a witnessed side skips it at a
-vector-compare cost (HBS_PROBE_WITNESS).
+vector-compare cost.
 
 ## Frozen-base probing measurements (from HighsMipSolverData.cpp, probePass)
 
@@ -139,7 +139,7 @@ just-solved opposite side, which IS the new base optimum, so the chained
 re-anchor solve is near-free. Rewinding to a stale anchor after a decision
 was a measured blow-up: 35 -> 70 iters/solve.
 
-## Per-eval propagation (HBS_PROBE_EVALPROP) measurements (from HighsMipSolverData.cpp, probePass/evalSide)
+## Per-eval propagation measurements (from HighsMipSolverData.cpp, probePass/evalSide)
 
 On LP-decided regimes per-eval propagation delivers neither propagation
 refutations nor stronger bounds, yet costs ~37% of the pass wall (dense-KKT
@@ -149,11 +149,11 @@ walls 11-34%, and under the root time budget scans further -- on
 xuLarge900-1/1000-9 it found 88/135 MORE fixings and turned a 900-1 timeout
 into a solve. Mode 1 is the pre-2026-07 behavior.
 
-## Decision-cascade propagation (HBS_PROBE_DECPROP) measurements (from HighsMipSolverData.cpp, probePass/applyDecision)
+## Decision-cascade propagation measurements (from HighsMipSolverData.cpp, probePass/applyDecision)
 
 The dense-KKT fixpoint after each applied decision was measured at 52% of
 the xu pass wall (24.4s of 46.5s on xuLarge1000-1: 349 decisions x ~70ms
-FBBT); batching (default every 8th) removes that without losing decisions.
+FBBT); batching (every 8th decision, `kProbeDecPropBatch`) removes that without losing decisions.
 
 ## Z-history re-sweep ordering (from HighsMipSolverData.cpp, backgroundProbeLoop)
 
@@ -166,14 +166,14 @@ waste on xu800-2: follow-up sweeps of 588 evals/11 finds, then 252/0 twice.
 ## Serial-first probing decision (from HighsMipSolverData.cpp, complementarityRootProbe)
 
 Default since 2026-07-17, measured across 14 instances / all families at
-j1/j2. Rationale: the first-crossing + DECPROP levers collapsed the blocking
+j1/j2. Rationale: the first-crossing + decision-batching levers collapsed the blocking
 pass cost that motivated bg-only probing (xu800 212s -> 13s), while bg-only
 probing let the tree start un-fixed and inflated it on every probe-decisive
 instance (bmilplib_410_8 3 -> 185 nodes, general20-9 187 -> 550, xu600 21
 -> 215, xu800 194 -> 432 + ~28% wall, xu1000 95 -> 288); serial-first
 matched or beat bg-only wall on 12/14 and even sharpened xu800 to the exact
 optimum. Serial-first is unconditional; the bg-only mode and its
-HIGHS_COMPL_PROBE_SERIAL switch were removed 2026-09-29.
+switch were removed 2026-09-29.
 
 ## Serial probe deadline (from HighsMipSolverData.cpp, complementarityRootProbe)
 
@@ -181,24 +181,26 @@ Without the absolute deadline, a pass on a large pairs model ran to its
 yield-stall regardless of -t: observed 355s under a 300s limit on
 neos-4300652-rahue_0_100.
 
-## The yield-stall limit needs an upper bound too: `_STALL_MAX` (from HighsMipSolverData.cpp, complProbeStallLimit)
+## The yield-stall limit needs an upper bound too: `kStallMax` (from HighsMipSolverData.cpp, complProbeStallLimit)
 
-`stall_limit = max(_STALL_MIN, _STALL_FRAC x total_pairs)` **grows with the
+`stall_limit = max(kStallMin, kStallFrac x total_pairs)` **grows with the
 model while the wall budget does not**, so on a large-pair model the abort
 becomes unreachable and never fires: `nw04-0.100000` has 17496 pairs => limit
 350, and the pass could only afford 345 consecutive misses in the 53.7s it had
 before the global deadline. The whole yield-stall mechanism was therefore
-inert exactly where it was needed most. `HIGHS_COMPL_PROBE_STALL_MAX`
-bounds the `_FRAC` term: `max(_MIN, min(_MAX, _FRAC x pairs))`.
+inert exactly where it was needed most. An upper bound (now the
+constant `kStallMax` = 160 in `complProbeStallLimit`, beside `kStallMin` = 80
+and `kStallFrac` = 0.02) bounds the fraction term:
+`max(kStallMin, min(kStallMax, kStallFrac x pairs))`.
 
-`_MAX` is an **arithmetic no-op below `_MAX/_FRAC` pairs** (8000 at the
+The cap is an **arithmetic no-op below `kStallMax/kStallFrac` pairs** (8000 at the
 defaults) -- the expression is unchanged there -- and in practice it is inert
-on far more than that, because most passes never accumulate even `_MIN`
+on far more than that, because most passes never accumulate even `kStallMin`
 consecutive misses.
 
-### `_MAX` sweep on nw04-0.100000 (`-t 60`, `-j 1`, 17496 pairs, base limit 349)
+### Stall-cap sweep on nw04-0.100000 (`-t 60`, `-j 1`, 17496 pairs, base limit 349)
 
-| `_MAX` | probe wall | tree nodes | dual bound | primal |
+| stall cap | probe wall | tree nodes | dual bound | primal |
 |---|---|---|---|---|
 | 0 (off) | 52.38 s | 0 | 16310.667 | 40768 |
 | 80 | 15.37 | 538 | 16310.667 | 38349.238 |
@@ -210,13 +212,13 @@ consecutive misses.
 | 300 | 48.88 | 11 | 16310.667 | 38349.238 |
 | 350 | 53.76 | 0 | 16310.667 | 38349.238 |
 
-Probe wall is monotone in `_MAX` and **the dual bound is identical at every
+Probe wall is monotone in the stall cap and **the dual bound is identical at every
 value**: nw04's 4 fixings all land in the first ~20 evaluations, so everything
 after them is dead tail.
 
 ### Why the default is 160 and not 80: the nursesched cliff
 
-The whole population where `_MAX` can bite was enumerated: every curated
+The whole population where the stall cap can bite was enumerated: every curated
 instance whose `.aux` pair proxy exceeds 3000 (200 of 434) was run at `-t 30`
 with the cap disabled, and **41 of them actually enter a probe pass with an
 uncapped limit above the floor**. Those 41 were then A/B'd at `-t 60`, `-j 1`,
@@ -234,7 +236,7 @@ side keeps the budget rather than simply truncating it.
 **One instance refutes it.** `nursesched-sprint02_0_100`, 11040 pairs,
 uncapped limit 215, `-t 60`, two reps at load ~1, fully reproducible:
 
-| `_MAX` | status | wall | probe | fixings | nodes |
+| stall cap | status | wall | probe | fixings | nodes |
 |---|---|---|---|---|---|
 | 0 (off) / base | Optimal | 45.7 s | 19.6 | 934 | 365 |
 | 80 | **TIMEOUT** | 60 | 3.8 | 844 | 1025 |
@@ -255,7 +257,7 @@ Two further measured notes:
 * `neos-3024952-loue_0_100` loses dual bound at `-t 60`: 27332 (base) ->
   26674 at **both** 160 and 80, identical fixing counts (63). Tree steering,
   not lost probe yield; it does not discriminate between cap values.
-* An apparent `_MAX=80` regression on `nw04-0.500000` (probe 16.7 -> 28.9 s,
+* An apparent stall-cap-80 regression on `nw04-0.500000` (probe 16.7 -> 28.9 s,
   LP iterations 10176 -> 176) was a **load artifact** -- the box hit load
   11.4 during that run. It did not reproduce at load ~1 (16.53 / 16.49 /
   16.47 s for base / 160 / 80). Retracted.
@@ -270,7 +272,7 @@ pass is cut off by the deadline the pass ends at a load-dependent point and
 the run is not reproducible even arm-against-itself. Measured on
 `nw04-0.500000` (base, two reps: 10176 vs 10426 LP iterations) and
 `neos-4300652-rahue_0_100` (base: 425 vs 456 nodes). Pre-existing, unrelated
-to `_MAX` -- but it means those instances cannot carry an identity claim.
+to the stall cap -- but it means those instances cannot carry an identity claim.
 
 ## Cumulative probe budget is a dead end (from HighsMipSolverData.cpp, runSetup)
 
@@ -369,7 +371,7 @@ run, so default-on at `-j >= 2` is a 434-sweep away, not a correctness
 question; the wall gain is bounded by the probe's share of the solve,
 which is largest exactly on the xu class where it does not scale.
 
-## Mid-search probe passes: instance-dependent sign (from HighsMipSolverData.cpp, HIGHS_COMPL_PROBE bitmask)
+## Mid-search probe passes: instance-dependent sign (from HighsMipSolverData.cpp, bilevel_root_probing bitmask)
 
 (Bits 3/4 removed 2026-09-29 together with the background side-probe; see
 `solver_options.md`, "Removed options".)
@@ -415,7 +417,7 @@ while the solver branched on `error_j` pairs of residual 1, one per node, for
 how `improving_lb` is built), so the two-sided value `min(zA, zB)` is free.
 `complementarityRootProbe` keeps the pairs whose `min(zA, zB)` reaches
 `complrootlpobj + HBS_BRANCH_LEVERAGE_FRAC * root_gap` (default 0.3), best
-first, capped at `HBS_BRANCH_LEVERAGE_MAX` (default 8), in
+first, capped at `bilevel_leverage_branching` (default 8), in
 `compl_leverage_pairs_`. `selectBranchingCandidate` branches on the first one
 still open in the node.
 
@@ -432,7 +434,7 @@ to strictly tighten the local domain (the same guard the violated loop
 applies), and the promotion only ever *reorders* a decision the ordinary loop
 already made (`best_lam == -1` -> skip), so a node with no violated pair still
 falls through to the all-fixed prune. Each promoted pair is rejected in both of
-its own children, so at most `_MAX` promoted branchings occur per root-to-leaf
+its own children, so at most 8 (`kLeverageMax`) promoted branchings occur per root-to-leaf
 path. `compl_leverage_pairs_` holds indices into the current epoch's pair list
 and is cleared in `runSetup` (a restart remaps them).
 
@@ -458,7 +460,7 @@ variants.
 
 **Do not confuse this with the FBBT fix that preceded it.** The INFINITY-REMOVAL
 MARK in `HighsDomain::updateActivityLbChange` (in since 2026-09-06) is what
-makes the cascade fire at all: its former off switch `HBS_FBBT_INFMARK=0` on
+makes the cascade fire at all: switching it off (a switch since removed) on
 the same binary took mushroom-best_50_50 from 5 nodes/16.4s to a **300s TIMEOUT
 at 47793 nodes**. Project notes predating that fix describe mushroom as timing
 out -- they are stale.
@@ -486,10 +488,11 @@ pathologies, each with a distinct lever:
 
 1. **Dead tail** (mushroom, nw04, half of nursesched).  The yield-stall
    counts MISSES and is blind to their cost; 160 misses per side is 2 s on
-   nursesched and 29 s on nw04.  Lever: `HBS_PROBE_TAIL_MIN` /
-   `HBS_PROBE_TAIL_FRAC` -- abort once the effort since the last decision
-   exceeds `max(_MIN, _FRAC x effort spent up to that decision)`, in the
-   futility gate's deterministic effort units.  `_MIN=2 _FRAC=1` fires on
+   nursesched and 29 s on nw04.  Lever: the tail abort -- abort once the
+   effort since the last decision exceeds `max(kProbeTailMin, kProbeTailFrac x
+   effort spent up to that decision)`, in the futility gate's deterministic
+   effort units (now the constants `kProbeTailMin` = 2 and `kProbeTailFrac` =
+   1.0).  A minimum of 2 and a fraction of 1 fires on
    exactly the two dead-tail instances of the 7-set and is bit-identical
    (same solves, same iterations) on the other five:
 
@@ -499,12 +502,12 @@ pathologies, each with a distinct lever:
    | nw04-0.100000 | 343 solves, 37066 it | 258 solves, 31866 it, same dual bound | 148 solves, 26067 it, same dual bound |
    | nursesched-sprint02 | 933 fixings, 1096 nodes, 92.7 s Optimal | identical | **844 fixings** (the documented cliff), 94.3 s |
 
-   `_FRAC=0.5` reproduces the nursesched cliff the `_STALL_MAX` sweep found,
+   A tail fraction of 0.5 reproduces the nursesched cliff the stall-cap sweep found,
    so 1.0 is the tested setting.  (Loaded-box walls above; the solve/iteration
    columns are deterministic.)
 
    Regression sweep, 16 further instances with probe passes (`-t 120 -j 1`,
-   base vs `_MIN=2 _FRAC=1`): the abort fires on ONE of them (eil33-2_0_100:
+   base vs a tail minimum of 2 and fraction 1): the abort fires on ONE of them (eil33-2_0_100:
    467 -> 445 solves, same 2257 fixings, same 51 nodes, Optimal both) and
    every other instance has identical solves, iterations and fixings.
    Across all 23 instances measured it never removed a fixing.
@@ -512,36 +515,37 @@ pathologies, each with a distinct lever:
 2. **Cap-out grinding** (co-100_0_100: 26k rows, 3.0M nz).  Every forced
    solve hits the 1000-iteration cap, ~2 s each, returns `kError` -> z=-inf,
    and the pass burns 100 s of a 120 s run while all 50 of its decisions
-   come from propagation.  Lever: `HBS_PROBE_CAPOUT=k` -- after k consecutive
-   cap-outs that together burnt at least `HBS_PROBE_CAPOUT_SECS` (default 2)
-   effort-seconds, PAUSE the LP for 8 evals (propagation-only); a retry that
-   caps again doubles the pause, a converging retry resets it.  Sound (the LP
-   only supplies bounds).  Companion knob `HBS_PROBE_ITERLIMIT` sets the
-   per-solve cap of every probe LP (serial, parallel workers, background
-   copy; default 1000, <= 0 = default).
+   come from propagation.  Lever: the cap-out pause -- after k consecutive
+   cap-outs that together burnt at least 2 effort-seconds, PAUSE the LP for
+   8 evals (propagation-only); a retry that caps again doubles the pause, a
+   converging retry resets it.  Sound (the LP only supplies bounds).  A
+   companion parameter set the per-solve iteration cap of every probe LP
+   (serial, parallel workers, background copy; 1000 at the time).  All three
+   are constants now: `kProbeCapout` = 3, `kProbeCapoutSecs` = 2 and
+   `kProbeIterLimit` = 200 (see below).
 
    Measured on co-100 at `-t 120`: base pass 100.6 s, 101 evals, 50 fixings,
-   0 tree nodes; `HBS_PROBE_CAPOUT=3` fires at eval 15, the pass then scans
+   0 tree nodes; the pause with k = 3 fires at eval 15, the pass then scans
    all 46512 evals propagation-only in 34 s and finds **17959 fixings**.  The
    LP was not merely wasting time there -- it was preventing the pass from
    reaching the pairs propagation alone decides.  (The instance still times
    out: its node LPs are the residual.  Of the 34 s, 16 s is propagation and
    14 s is backtracking the per-eval cascades -- the price of
-   `HBS_PROBE_EVALPROP` on a model where every force cascades.)  A first cut
+   per-eval propagation on a model where every force cascades.)  A first cut
    also required "no LP bound anywhere in the pass" before disarming, which
    co-100's 0-iteration no-op sides defeated; consecutive cap-outs plus the
-   `_SECS` effort floor is the rule.
+   2-second effort floor is the rule.
 
    **Unresolved: nw04-0.100000 refutes every form tried.**  Its first 8
    pairs in value order all cap out (0.9 s each -- the cap-outs are NOT cheap
-   there either, so `HBS_PROBE_CAPOUT_SECS` does not separate it from
+   there either, so the effort floor does not separate it from
    co-100), and its 4 LP refutations come from the pairs immediately after
    them.  A permanent switch-off loses all 4; the exponential-backoff pause
    (8, 16, 32, ... evals, reset by a converging retry) still loses all 4
    because every retry lands on another capping pair and the refuting pairs
    fall inside the pauses; nursesched, mushroom and the rest of the 7-set
    are untouched by the thresholded version.  nw04's dual bound is the same
-   with or without those fixings (the `_STALL_MAX` table above already
+   with or without those fixings (the stall-cap table above already
    showed that), so the loss is measured-harmless on this instance, but a
    trigger that skips exactly the informative pairs of one instance is not
    a default.  A pause keyed on the *pass* budget (only when capping solves
@@ -560,7 +564,7 @@ pathologies, each with a distinct lever:
    point (clamped/rounded `col_value`, raw `objective`), so a witness is
    harvested only when the raw solve's own infeasibility measures are within
    tolerance; that a non-exact witness with `base_lb = -inf` must not seed a
-   zero-degradation pseudocost; that `HBS_PROBE_ITERLIMIT` has to reach the
+   zero-degradation pseudocost; that the per-solve iteration cap has to reach the
    background LP copy too; and that the row loop's tail window must be its
    own (datum = effort at its entry), not the column loop's total.
 
@@ -568,7 +572,7 @@ pathologies, each with a distinct lever:
    with one member already at its bound in the base optimum, that side's
    forced LP is a no-op -- it re-derives the base optimum after the sibling
    side's solve walked away from it -- yet costs 5-77 iterations.  Lever:
-   `HBS_PROBE_BASEWIT=1` -- keep the base optimum as a primal witness; a side
+   the base-optimum witness -- keep the base optimum as a primal witness; a side
    it satisfies has `z == base objective` exactly (feasible for the forced LP
    + the forced LP is a restriction), so the skip is decision- AND
    z-lossless.  Two subtleties the first cut got wrong: evalSide's
@@ -599,7 +603,7 @@ saves the p99=1000 open solves loses refutations), and the LP fixed cost per
 solve (rebuild / computeDual / bound-change API) -- at 45-108 iterations per
 solve the pivots dominate.
 
-## Yield curves and scan order (2026-09-14, `[probe-yield]`, `HBS_PROBE_ORDER`)
+## Yield curves and scan order (2026-09-14, `[probe-yield]`)
 
 `[probe-yield]` (under `HBS_PROBE_TRACE`) records one point per decision:
 evals, deterministic effort and LP wall so far.  Over 20 instances that run
@@ -612,11 +616,11 @@ a pass (`-t 120 -j 1`, this machine) the curves split into two populations:
 
 In the default largest-|value|-first order the refuting pairs of the whole
 xu / bmilplib / interKP group come LAST: nothing is in hand at 25 % of the
-effort.  That is why truncating those passes hurt (interKP, `_STALL_MAX`
+effort.  That is why truncating those passes hurt (interKP, stall-cap
 notes above) -- the remedy there is to move the yield forward, not to cut
 the pass; the tail abort is the remedy for the other population.
 
-### Scan-order experiment (10 probe-heavy instances, `HBS_PROBE_ORDER`)
+### Scan-order experiment (10 probe-heavy instances)
 
 0 = default (largest |value| first), 1 = smallest first, 2 = root reduced-cost
 score first, 3 = interleaved from both ends.  Fixings / probe LP iterations:
@@ -641,7 +645,7 @@ score first, 3 = interleaved from both ends.  Fixings / probe LP iterations:
 * **Ascending order collapses to zero fixings on eil33 and nursesched.**
   eil33 shows the mechanism exactly: 180 solves, 0 iterations in total --
   the small-value pairs are no-ops at the base optimum, every no-op counts
-  as a miss, and the per-side stall (`_STALL_MAX` 160) aborts both sides
+  as a miss, and the per-side stall (`kStallMax` 160) aborts both sides
   before the productive pairs.  This is what the historical choice of the
   descending order protected against (eil33 was its motivating case).
 * The reduced-cost score ties to zero on basic columns, so it degenerates to
@@ -649,11 +653,11 @@ score first, 3 = interleaved from both ends.  Fixings / probe LP iterations:
   fixings, timeout).  Interleaving never collapses anywhere but keeps most
   of the default order's cost on xu.
 
-### Not counting witness-skipped sides as misses (`HBS_PROBE_WITMISS=0`)
+### Not counting witness-skipped sides as misses
 
-With `HBS_PROBE_BASEWIT=1`, a no-op side is a witness hit; `WITMISS=0`
-stops it from feeding the stall counters.  Ascending order + witness +
-`WITMISS=0` restores eil33 (2256 fixings, 87 solves, probe 1.53 -> 0.86 s)
+With the base-optimum witness on, a no-op side is a witness hit; not
+counting such hits as misses stops it from feeding the stall counters.
+Ascending order + witness + no miss count restores eil33 (2256 fixings, 87 solves, probe 1.53 -> 0.86 s)
 but not nursesched (8 fixings: its refuting pairs are the LARGE-value ones,
 and 160 genuine LP misses still arrive first), and it gives back most of
 the xu iteration win (xuLarge1000-1 7510 -> 31599, xuLarge800-2 5078 ->
@@ -677,7 +681,7 @@ instance-shaped; the truncated-tree experiment (rerun the tree with the
 pass cut at points along the yield curve) remains the way to measure it.
 
 **No single order dominates.**  The robust candidate to test next is a
-two-phase scan: ascending with `WITMISS=0` semantics until the stall would
+two-phase scan: ascending with witness hits not counted as misses until the stall would
 fire with no decision, then the descending remainder; measure on the
 41-instance probe population with fixings, iterations and yield curves.
 
@@ -714,7 +718,7 @@ find the SAME 274 fixings on xuLarge800-2; mode 1 needs 5078 pivots, mode 6
 mode 1 the no-op pairs interleaved with the real ones re-anchor the LP at
 the base optimum for free, so every real solve starts from the base and
 moves a small distance; remove the no-ops (mode 6) or skip their solves
-(`BASEWIT`, mode 1w: 20308) and each real solve chains from the previous
+(base-optimum witness, mode 1w: 20308) and each real solve chains from the previous
 forced vertex instead.  So the lever is "ascending order + re-anchoring at
 the base between pairs", which is the frozen-base rewind that measured as a
 LOSS in 2026-07 -- measured then in DESCENDING order, where every solve is a
@@ -736,8 +740,8 @@ behaves this way, and it is why every hybrid that re-scanned the column
 pairs descending (modes 4-6, the first cut of mode 7) gave the win back.
 
 * **Mode 7**: ascending column loop, then the row loop, then -- only if the
-  pass as a whole decided fewer than `HBS_PROBE_ORDER_FALLBACK_FRAC`
-  (default 0.02) of the column pairs it evaluated -- the unscanned column
+  pass as a whole decided fewer than a fallback fraction
+  (0.02, now `kFallbackFrac`) of the column pairs it evaluated -- the unscanned column
   remainder in descending order with fresh stall counters.
 * **Mode 8**: default order, row loop FIRST.
 
@@ -765,23 +769,23 @@ at 2-3x mode 7's cost and its different fixing SET sent interKP's tree from
 9788 nodes to a 120 s timeout -- single seed, but disqualifying as a
 default candidate.
 
-**Candidate configuration: `HBS_PROBE_ORDER=7 HBS_PROBE_TAIL_MIN=2
-HBS_PROBE_TAIL_FRAC=1`.**  Base-vs-candidate over all 23 instances with a
+**Candidate configuration: scan mode 7 with the tail abort at
+minimum 2, fraction 1.**  Base-vs-candidate over all 23 instances with a
 probe pass follows below.
 
-### The candidate configuration (2026-09-14): `HBS_PROBE_ORDER=12 HBS_PROBE_TAIL_MIN=2 HBS_PROBE_TAIL_FRAC=1`
+### The candidate configuration (2026-09-14): scan mode 12 with the tail abort
 
-Mode 12 = (a) pre-sniff the top `HBS_PROBE_SNIFF` (4) pairs of the default
+Mode 12 = (a) pre-sniff the top 4 pairs (now `kPresniffLen`) of the default
 order on a PRIVATE copy of the probe LP with per-eval propagation forced
 (keeps the leverage pairs evaluated -- their two-sided value needs the
-cascade, which the adaptive EVALPROP switches off after 50 evals -- without
+cascade, which the adaptive per-eval propagation switches off after 50 evals -- without
 touching the main LP's warm-start state: mode 9's sniff on the main LP cost
 xuLarge800-2 16.7k pivots instead of 5.6k, and restoring the basis (mode
 11) did not recover it), then (b) the ascending column scan, (c) the row
 loop, (d) a descending rescan of the unscanned column pairs only if (b)+(c)
-decided fewer than `HBS_PROBE_ORDER_FALLBACK_FRAC` (0.02) of the column
-pairs evaluated, bounded by `max(HBS_PROBE_FALLBACK_MIN 5 effort-secs,
-HBS_PROBE_FALLBACK_FRAC 1.0 x effort spent before it)` -- unbounded, the
+decided fewer than 0.02 (`kFallbackFrac`) of the column pairs evaluated,
+bounded by `max(5 effort-secs, 1.0 x effort spent before it)`
+(`kFallbackMinSecs`, `kFallbackEffortFrac`) -- unbounded, the
 fallback on nursesched found 1943 fixings at 3x the default's pivots and
 +20 % total wall; bounded it finds 845 and the run is 28 % faster than the
 default.  Plus the tail abort.
@@ -842,23 +846,24 @@ the noise-floor notes demand.
 
 ### Second wave (2026-09-14/15): propagation sweep, per-base reduced-cost fixing, sibling witness
 
-Three knobs on top of the mode-12 candidate, all default off:
+Three options on top of the mode-12 candidate, all off at the time:
 
-* `HBS_PROBE_PROPSWEEP=1` -- classic probing first: propagate both sides of
+* Propagation sweep (option 1) -- classic probing first: propagate both sides of
   every column and row pair with no LP, largest values first, harvesting
   the free refutations and cascades before any LP work.  Bounded three
-  ways, all deterministic: `_EVALS` (50000), a yield stall `_STALL` (1000
-  evals without a decision) and a work budget `_WORK` (5e8 units of
+  ways, all deterministic: an evaluation cap (50000), a yield stall (1000
+  evals without a decision) and a work budget (5e8 units of
   `HighsDomain::getPropWork`, a new meter counting rows propagated, matrix
   entries touched by activity updates and pairs scanned by the
   complementarity propagator; 70-240 M units/s on this machine).  A
   wall-clock cap was tried first and withdrawn: it made the sweep's
-  decision set load-dependent.
-* `HBS_PROBE_REDCOST=1` -- reduced-cost fixing from the duals of every new
+  decision set load-dependent.  (The three bounds are constants now:
+  `kPropsweepEvals` = 50000, `kPropsweepStall` = 400, `kPropsweepWork` = 5e8.)
+* Per-base reduced-cost fixing (option 2) -- reduced-cost fixing from the duals of every new
   base optimum (the decided side's own genuine optimum, or side A's
   stash), column and row pairs.  nursesched alone: 1022 fixings with 3 LP
   refutations.
-* `HBS_PROBE_SIBWIT=1` -- side A's optimum witnesses side B of the same
+* Sibling witness (option 3) -- side A's optimum witnesses side B of the same
   pair; B's LP is skipped.  **REMOVED 2026-09-16**: the `sib` column below
   is 0 on every row of this table -- the witness never hit once, here or on
   the 91-instance probe-heavy population.  Its condition (A's optimum
@@ -925,8 +930,8 @@ row-pair dirty set mirroring the column pairs' -- see
 docs/propagation_hardening.md, "Row-pair dirty set" (widden sweep 3.55 s ->
 0.16 s, trajectories bit-identical).
 
-**Recommended configuration: `HBS_PROBE_ORDER=12 HBS_PROBE_TAIL_MIN=2
-HBS_PROBE_TAIL_FRAC=1 HBS_PROBE_PROPSWEEP=1 HBS_PROBE_REDCOST=1`** -- 0.62
+**Recommended configuration: scan mode 12, the tail abort (2, 1), the
+propagation sweep and the per-base reduced-cost fixing** -- 0.62
 of the default's total time on the 13 solved instances of this set, no
 solved instance lost, same objectives.  Still single-machine, single-seed,
 23 instances; the branch is 14 commits behind origin/bilevel (SD remap /
@@ -937,8 +942,8 @@ must follow a rebase and a fresh base arm.
 
 Branch merged with origin/bilevel (clean, no conflicts; the 16 bilevel/SD
 ctests pass).  Base (default) vs the recommended configuration
-(`HBS_PROBE_ORDER=12 HBS_PROBE_TAIL_MIN=2 HBS_PROBE_TAIL_FRAC=1
-HBS_PROBE_PROPSWEEP=1 HBS_PROBE_REDCOST=1`) on the 23 probe-heavy
+(scan mode 12, the tail abort (2, 1), the propagation sweep and the
+per-base reduced-cost fixing) on the 23 probe-heavy
 instances plus 32 seeded from the curated 434 (seed 20260915; supportcase12
 dropped -- 1.76M columns, the candidate run was killed for memory on this
 16 GB machine), same pinned binary, `-t 120 -j 1`, single run each:
@@ -1030,10 +1035,10 @@ Two bounded wastes on instances where nothing refutes: the descending
 fallback ran its whole 5-effort-second floor for zero decisions after the
 ascending phase's own futile stall run (neos-950242: probe 1.6 s default ->
 5.2 s), and the sweep's 1000-eval yield stall cost 6 s on nw04-0.1 at 3.6 ms
-per propagation.  `HBS_PROBE_FALLBACK_FUTILE` (2 effort-secs, 0 = off) stops
-a fallback that has decided nothing by then -- eil33's and nursesched's
-fallbacks decide within their first pairs -- and `HBS_PROBE_PROPSWEEP_STALL`
-drops to 400.  Measured on the nine affected instances: neos-950242 probe
+per propagation.  A futility limit on the fallback (2 effort-secs, now
+`kFallbackFutileSecs`) stops a fallback that has decided nothing by then --
+eil33's and nursesched's fallbacks decide within their first pairs -- and
+the sweep's yield stall drops to 400 evals (now `kPropsweepStall`).  Measured on the nine affected instances: neos-950242 probe
 5.2 -> 3.2 s, nw04-0.1 probe 10.3 -> 5.7 s, every other instance identical
 in fixings, nodes and LP iterations (co-100's deadline-truncated pass
 4976 -> 4986 fixings).  The residual on neos-950242 (+1.5 s over the
@@ -1041,8 +1046,8 @@ default, 3 %) is the ascending phase's stall run itself.
 
 ### Options 4 and 5 (2026-09-15): measured NEUTRAL on 91 instances, then REMOVED
 
-`HBS_PROBE_ITERCAP_MULT=2` (cap open solves at 2x the longest refuting
-solve once 10 refutations were seen, floor 100) and `HBS_PROBE_SKIPSIB=1`
+An adaptive iteration cap (cap open solves at 2x the longest refuting
+solve once 10 refutations were seen, floor 100) and a sibling skip
 (side B propagation-only when side A refuted), each on top of the
 recommended configuration, 23 instances, same binary:
 
@@ -1068,7 +1073,7 @@ instance, slower > 5 % on 4, net +2.8 s.
 The wider set overturned one claim of the 23-instance table. "Trajectories
 identical except interKP" was a sample-size artifact: **the trajectory
 changes on 48 of 91 instances.** That is the expected consequence of
-`SKIPSIB` — side B's exact optimum is exactly what option 1's reduced-cost
+the sibling skip — side B's exact optimum is exactly what option 1's reduced-cost
 fixing consumes, so the fixing set shifts and the tree follows. The spread
 is two-sided and wide (air04-0.1 21.75 -> 16.16 s at 922 -> 425 nodes;
 interKP-400-100-8-3 10.21 -> 17.32 s at 12931 -> 15415 nodes), and it
@@ -1076,19 +1081,19 @@ averages to zero.
 
 A lever with a zero mean, a +-30-70 % per-instance spread and no gating
 signal cannot become a default, so **both options were removed** along with
-`HBS_PROBE_SIBWIT`, whose hit counter read 0 on every instance of the
+the sibling witness, whose hit counter read 0 on every instance of the
 23-instance table -- it never fired once. Removal verified behaviourally:
 objective, dual bound, node count and LP iterations identical on
 xuLarge600-10, eil33-2_0_100, mushroom-best_50_50, interKP-400-100-8-3, and
 byte-identical logs on bmilplib_410_8.
 
-### Cap-out pause (`HBS_PROBE_CAPOUT`): measured on 434, now DEFAULT 3
+### Cap-out pause: measured on 434, now DEFAULT 3
 
 The lever survived from 2026-09-11 to 2026-09-16 on an anecdote: it was
 **never set in any of the 171 runs recorded in `runs.db`**, and its only
 evidence was the co-100 / nw04 narrative in section 2 above.
 
-Measured at last on 2026-09-16 (`probe-knobsweep`, arm `capout3` = `CAPOUT=3`
+Measured at last on 2026-09-16 (`probe-knobsweep`, arm `capout3` = the pause at k = 3
 on top of the recommended configuration, 91 probe-heavy instances,
 barrier-paired against that configuration):
 
@@ -1121,7 +1126,7 @@ trap [[measurement-traps-2026-09]] already names, reached from a new
 direction.
 
 **Verdict: default 3** (2026-09-17).  The 434-instance arm
-`probe-capout-300` vs `probe-iter200-300`, same binary with CAPOUT the only
+`probe-capout-300` vs `probe-iter200-300`, same binary with the pause the only
 difference:
 
 | criterion | result |
@@ -1132,20 +1137,20 @@ difference:
 
 The three "worse" all fail to survive scrutiny: `p0548-0.5` is +0.01;
 `drayage-25-23`'s +1.30 does not reproduce -- paired ALTERNATING reps on an
-idle box give gap 92.75 in every run of both arms (CAPOUT off: 92.75/92.75
-at 7599/7581 nodes, probe 11.94/11.85 s; CAPOUT on: 92.75 at 3522 nodes,
+idle box give gap 92.75 in every run of both arms (pause off: 92.75/92.75
+at 7599/7581 nodes, probe 11.94/11.85 s; pause on: 92.75 at 3522 nodes,
 probe 1.75 s), i.e. an 85 % probe cut at an identical gap.  It was also
 inside the +-1.47 noise floor measured from a same-config repeat
 (`probe-knobsweep` rec vs `probe-iterlimit` rec: 30 of 35 TL gaps identical,
 max |d| 1.47).  And `nw04-0.100000`'s +22.03 is not a
-CAPOUT effect at all -- `pauses=0` there and the probe pass is byte-identical
+pause effect at all -- `pauses=0` there and the probe pass is byte-identical
 between arms.  nw04 is BISTABLE: it settles at either ~1.3 % or ~21.2 %
 depending on whether the node PADM run returns 20718 or 20021, and that
 choice is amplified from a ~2e-4 difference in accumulated ticks.  It joins
 [[lottery-instances-and-jobs3-noise]].
 
 **Accepted cost, recorded deliberately.**  Traced on all 19 instances where
-CAPOUT fires, it costs decisions on exactly ONE:
+the pause fires, it costs decisions on exactly ONE:
 
 ```
 neos-686190_0_100   LP refutations 369 -> 17   fixings 1364 -> 1015   probe 94.9s -> 8.3s
@@ -1161,7 +1166,9 @@ unproductive) was considered and declined: it would protect one instance
 whose outcome already improved, at the cost of new code, new knobs and
 another 434-instance run.
 
-### `HBS_PROBE_ITERLIMIT` default 1000 -> 200 (2026-09-16)
+### Probe iteration limit 1000 -> 200 (2026-09-16)
+
+The limit is now the constant `kProbeIterLimit` = 200.
 
 `probe-iterlimit`: 91 probe-heavy instances, 5 arms (1000/600/300/200/100),
 barrier-paired, `-t 120`.
@@ -1197,10 +1204,10 @@ were deleted: `HighsMipSolverData.cpp` 8386 -> 7938 lines (-488/+40).
 
 Removed, each with its measurement kept above: scan orders 0-11 (the
 two-cursor scan 4, the mode-5 in-loop fallback, the mode-8 rows-first
-sequencing, the mode-9 sniff state machine and its `HBS_PROBE_SNIFF` /
-`_SNIFF_ITERS` knobs, the mode-10 epilogue) and `HBS_PROBE_BASEWIT` /
-`HBS_PROBE_WITMISS` with the whole witness store (`harvestWitnessFrom`,
-`witnessFeasibleForEval`, `verifyWitness` and their counters).  BASEWIT had
+sequencing, the mode-9 sniff state machine and its sniff-length and sniff-iteration
+knobs, the mode-10 epilogue) and the base-optimum witness and its miss-count
+switch with the whole witness store (`harvestWitnessFrom`,
+`witnessFeasibleForEval`, `verifyWitness` and their counters).  The witness had
 a documented win on eil33 (probe 1.53 -> 0.86 s) but was never set in any of
 the 171 recorded runs, and the two-phase scan that would have resolved its
 tension with the xu family was never built.
@@ -1208,7 +1215,7 @@ tension with the xu family was never built.
 The scan is now unconditionally: ascending `order`, pre-sniff of the top
 `kPresniffLen` (4) pairs on a private LP copy, columns then rows, then the
 descending fallback when the ascending phase decided fewer than
-`HBS_PROBE_ORDER_FALLBACK_FRAC` of what it scanned.
+`kFallbackFrac` (0.02) of what it scanned.
 
 Verified bit-identical to the pre-cleanup binary -- objective, dual bound,
 node count and LP iterations -- on xuLarge600-10, xuLarge1000-8,
@@ -1225,33 +1232,40 @@ and env_knob_audit.md; the measurements stay in this file):
   (`dbg_base_col`, `dbg_free_*`): it measured the base-optimum witness,
   which no longer exists.
 * Default-on A/B switches never set in any recorded run, now the default
-  behaviour unconditionally: `HBS_PROBE_PERTURB` (perturbation stays on --
-  load-bearing for the objective-bound bailout), `HBS_PROBE_FUTILITY`
-  (30 effort-secs, `kProbeFutilitySecs`), `HBS_PROBE_EVALPROP` (the adaptive
-  policy only: propagate for 50 warm-up evals, keep it if it refuted),
-  `HBS_PROBE_DECPROP` (batch every 8th decision, `kProbeDecPropBatch`),
-  `HBS_PROBE_ADAPT` (the per-side explore-then-commit stall; the alternative
-  pass-wide `stallCheck` path is deleted), `HBS_PROBE_ROOTLB` and
-  `HBS_PROBE_DUALPROOF` (both by-products always harvested).
-* Parameters of the shipping levers never varied: `HBS_PROBE_TAIL_FRAC`
-  (1.0), `HBS_PROBE_CAPOUT_SECS` (2), `HBS_PROBE_PROPSWEEP_STALL` (400),
-  `HBS_PROBE_ORDER_FALLBACK_FRAC` (0.02), `HBS_PROBE_FALLBACK_MIN` (5),
-  `HBS_PROBE_FALLBACK_FRAC` (1.0), `HBS_PROBE_FALLBACK_FUTILE` (2) -- all
-  `constexpr k*` now, each with its measurement in the comment.  Kept as
-  knobs: `TAIL_MIN`, `CAPOUT`, `ITERLIMIT`, `PROPSWEEP`, `PROPSWEEP_WORK`,
-  `REDCOST` (the levers and the two parameters that were swept), and the
-  `-j >= 2` family (`STREAM`, `ZORDER`, `HIGHS_COMPL_PROBE_BACKGROUND` /
-  `_SERIAL` / `_PAR`), which is reviewed separately with the parallel work.
-* `HIGHS_COMPL_PROBE` bit 0 (review backlog 3.12) now gates the column
-  loop, its pre-sniff, its fallback and its share of the propagation sweep,
-  so `=2` is row pins only, as documented.
+  behaviour unconditionally: cost perturbation (stays on -- load-bearing
+  for the objective-bound bailout), the futility budget (30 effort-secs,
+  `kProbeFutilitySecs`), per-eval propagation (the adaptive policy only:
+  propagate for 50 warm-up evals, keep it if it refuted), the decision
+  cascade (batch every 8th decision, `kProbeDecPropBatch`), the per-side
+  explore-then-commit stall (the alternative pass-wide `stallCheck` path is
+  deleted), and the improving-solution bound and the dual proofs (both
+  by-products always harvested).
+* Parameters of the shipping levers never varied: the tail fraction (1.0),
+  the cap-out effort floor (2), the sweep's yield stall (400), the fallback
+  fraction (0.02), the fallback floor (5) and effort fraction (1.0), and the
+  fallback futility limit (2) -- all `constexpr k*` now, each with its
+  measurement in the comment.  Kept as knobs at the time: the tail floor,
+  the cap-out count, the iteration limit, the propagation sweep and its work
+  budget, the per-base reduced-cost fixing (the levers and the two
+  parameters that were swept), and the `-j >= 2` family (streaming, z-order,
+  background, serial and parallel probing), which is reviewed separately
+  with the parallel work.  Later clean-ups fixed all of them in the code
+  too (`kProbeTailMin` = 2, `kProbeCapout` = 3, `kProbeIterLimit` = 200,
+  `kPropsweepWork` = 5e8, the sweep always on) or removed them with the
+  background probe; the per-base reduced-cost fixing is part of bit 1 of
+  `bilevel_reduced_cost_tightening`, and the parallel pass is
+  `bilevel_parallel_root_probe`.
+* Bit 0 of the root-probe mode mask (review backlog 3.12) now gates the
+  column loop, its pre-sniff, its fallback and its share of the propagation
+  sweep, so mode 2 is row pins only, as documented.  (Since 2026-11-19 the
+  probe is one switch, `bilevel_root_probing`; its mode tests are deleted.)
 
 Verified bit-identical (objective, dual bound, nodes, LP iterations) against
 the pre-cleanup binary on the same 12 instances as cleanup 1; ctest passes.
 
-### Pre-sniff copy runs at 1000 iterations, not `HBS_PROBE_ITERLIMIT` (2026-09-17)
+### Pre-sniff copy runs at 1000 iterations, not the probe iteration limit (2026-09-17)
 
-`ITERLIMIT 200` (default since 2026-09-16) reached the pre-sniff copy
+The iteration limit of 200 (default since 2026-09-16) reached the pre-sniff copy
 through the LP copy constructor.  The sniff exists to measure the top
 pairs' two-sided value for the leverage promotion, which needs both sides
 solved to optimality; at 200 mushroom's aggregate pair capped out, lost its
@@ -1260,14 +1274,14 @@ runs at `kPresniffIterLimit` (1000, the historical cap): mushroom 4.5 s /
 5 nodes again, the other 13 instances of the cleanup check bit-identical
 (the sniff's four pairs were within 200 iterations everywhere else).
 
-### `ITERLIMIT 200` and the reduced-cost fixing: a recorded interaction (2026-09-17)
+### Iteration limit 200 and the reduced-cost fixing: a recorded interaction (2026-09-17)
 
 The per-base reduced-cost fixing reads the duals of the decided side's own
 solve and needs a genuine optimum.  With the pass cap at 200 that solve
 caps out wherever it needs more, and the fixing silently finds nothing
 there.  nursesched-sprint02 on the current head:
 
-| `HBS_PROBE_ITERLIMIT` | reduced-cost fixings | LP refutations | fixings | nodes | total |
+| probe iteration limit | reduced-cost fixings | LP refutations | fixings | nodes | total |
 |---|---|---|---|---|---|
 | 1000 | 189 | 2 | 1014 | 149 | 11.9 s |
 | 200 (default) | 0 | 0 | 823 | 2335 | 110 s |

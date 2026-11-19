@@ -144,9 +144,9 @@ vector empties `hasComplementarity()` flips false mid-run and the entire banned
 dual family (dual fixing, dominated/forcing columns, free and implied-free
 substitution, dependent-equation removal) unlocks — but only for rows and
 columns subsequently marked changed. Re-running the full scan after the fixpoint
-should therefore recover reductions the ban hid. Implemented behind
-`HBS_SECOND_PASS` (default off; at most `HBS_SECOND_PASS_MAX` re-entries, and
-beyond the first a >0.1% reduction is required to continue).
+should therefore recover reductions the ban hid. Implemented behind a
+default-off switch, since removed (a capped number of re-entries, and beyond
+the first a >0.1% reduction was required to continue).
 
 It fires on **1 of 92** instances in a uniform random curated sample, and 4 of 15
 hand-picked pair-heavy ones. Best case `vpphard_50_50`: 29,618 → 29,499 rows

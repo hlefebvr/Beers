@@ -12,12 +12,12 @@ root = pathlib.Path(instances)
 def execute(instance, mode, threads, active_budget=False, sequential_lanes=False):
     env = dict(os.environ, HBS_DETERMINISTIC='1')
     if sequential_lanes:
-        env['HBS_PADM_LANES'] = '2'
+        env['HBS_TEST_PADM_LANES_SEQUENTIAL'] = '1'
     if active_budget:
         env.update(HBS_TICKS_PER_SEC='1', HBS_PADM_DEBUG='1',
                    HBS_HEUR_COMPLETION_UNCAPPED='0', HBS_HEUR_POOL_FRAC='0.0001')
     args = [solver, '-i', str(root / instance), '-r', mode, '-t', '60',
-            '-j', str(threads), '--parallel-tree',
+            '-j', str(threads),
             '--highs-option', f'threads={threads}',
             '--highs-option', 'parallel=on',
             '--highs-option', f'mip_max_nodes={25 if active_budget else 50}', '-V']

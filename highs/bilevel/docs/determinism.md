@@ -6,7 +6,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 ## Current contract (2026-10-17)
 
 `HBS_DETERMINISTIC=1` (default) makes the bilevel driver use a serial algorithm
-schedule, including when `-j`, `--parallel-tree` or raw thread/parallel options
+schedule, including when `-j`, `bilevel_parallel_tree` or raw thread/parallel options
 request parallel work. The banner reports the effective single thread. Wall
 mode (`=0`) retains the existing parallel paths. Ordinary HiGHS outside the
 bilevel driver keeps its existing options and behavior.
@@ -121,7 +121,7 @@ max_iteration(20) bounds the alternations, but the time limit is frequently the 
 
 ## PADM block solves: PRICE/CHUZC/CHUZR scan work (2026-11-10)
 
-Native ticks count factor solves only; PRICE and CHUZC are free, so a wide PADM block was almost uncharged: nw04-0.100000's 1st block (37 rows, 87482 columns, 724k nonzeros) charged 2950 ticks per primal iteration against 1.65 ms of wall (Mac), and with the node-LP engine of PR #49 (`HBS_PIN_NODE_LP=1`, PR #49 only) one node-PADM run let a block LP run 109618 iterations (165 s wall, charged 0.33 s).
+Native ticks count factor solves only; PRICE and CHUZC are free, so a wide PADM block was almost uncharged: nw04-0.100000's 1st block (37 rows, 87482 columns, 724k nonzeros) charged 2950 ticks per primal iteration against 1.65 ms of wall (Mac), and with the node-LP engine of PR #49 (switched on, PR #49 only) one node-PADM run let a block LP run 109618 iterations (165 s wall, charged 0.33 s).
 
 **Measure.** HEkk keeps a third monotone counter, `cumulative_scan_work_` (`Highs::cumulativeScanWork()`), of the matrix and vector entries the simplex kernels visit, charged once per kernel call from counts the call already holds (no timer, no per-entry increment):
 
@@ -143,7 +143,7 @@ The counter feeds no reinversion decision and no existing budget: `cumulativeSyn
 
 At the policy rate (`det_ticks_per_sec()` = 2.1e8) the scan-bound nw04 block costs 0.26 ticks per entry; the Mac figures in T1 and the PR #53 policy bisect give 0.28 (nw04) and 0.31 (sprint02). Over all blocks the work/wall log-sd falls from 1.71 (factor only) to 0.91 and is flat for 0.25-0.5. One constant, 0.25, is used.
 
-**Effect** (pin-node-lp report on the honest PADM tick measure, 2026-11-10; seeds 0-4, both launch orders, same L3 group, `-t 300`). The clamp now stops the wide nw04 block (largest single node-PADM solve 15 s instead of 28 s; PADM block wall per 300 s run 18-28 s instead of 20-71 s, against a 6 s node pool), and the honest charge moves the two instances whose PADM success relied on uncharged work: nursesched-sprint02's root first-alternation probe clamp (0.25 x cap, 7.85e8) now interrupts the 1st block (15450 iterations here, 4.1 s with the 2nd block; base passes with 11 % to spare only because the factor measure counts 4.9e8 of its 8.3e8), so B&B is 5.2x the branch before (8 of 10 runs worse), and nw04's 300 s gap is 1.13x (2 of 5 seeds lose the 16595.3 incumbent that the over-budget node runs found). mod010, cap6000, OR10x500 and interKP are unchanged (nodes 1.000-1.002, same primal on 10/10). Diagnostics with the existing knobs (same binary): `HBS_PADM_PROBE=0.4` restores the branch-before result on sprint02 exactly (nodes 1/1/286/1/176 on seeds 0-4, B&B 0.195x of the honest default) and leaves OR10x500 and interKP identical; `HBS_NODE_HEUR_POOL_FRAC=0.05` recovers nw04 only partly (gap 0.95x, 1 of 5 seeds). nw04's honest-default gap also varies across panels for the same binary and seed (seed 2: 1.42 vs 1.93), so its cost is 1.13-1.5x. **Probe resized (second round, 2026-11-11).** The root probe fraction was 0.25 of the PADM cap while scan work was free; with the scan-charged measure it is **0.4** (`padm_root_options`). Panel (`-t 300`, seeds 0-4, both launch orders, same binary, `HBS_PADM_PROBE` 0.25/0.33/0.4/0.5): sprint02 nodes per seed 767/45/632/1/289 at 0.25, 1/45/286/1/176 at 0.33, 1/1/286/1/176 at 0.4 and 0.5 (= the branch before). On every espresso instance whose root probe fires (`-t 60` trace screen: air04-0.1, co-100, irp, mushroom-best, neos-950242, nexp-150-20-8-5, nursesched-medium-hint03, supportcase6; plus neos-5104907-jarama) 0.4 keeps every incumbent; B&B 0.98-1.01, nodes 0.97-1.01. The dead runs pay more root-PADM wall: air04 2.3 -> 3.8 s, co-100 2.0 -> 3.0 s, nursesched-medium 2.5 -> 3.8 s, supportcase6 3.5 -> 5.5 s; jarama, mushroom and neos-950242 are unchanged (their probe binds below the fraction or the ceiling). The 10 s ceiling stays. The node pool stays at 2 %: nw04's gap cost is accepted (measured_negatives.md).
+**Effect** (pin-node-lp report on the honest PADM tick measure, 2026-11-10; seeds 0-4, both launch orders, same L3 group, `-t 300`). The clamp now stops the wide nw04 block (largest single node-PADM solve 15 s instead of 28 s; PADM block wall per 300 s run 18-28 s instead of 20-71 s, against a 6 s node pool), and the honest charge moves the two instances whose PADM success relied on uncharged work: nursesched-sprint02's root first-alternation probe clamp (0.25 x cap, 7.85e8) now interrupts the 1st block (15450 iterations here, 4.1 s with the 2nd block; base passes with 11 % to spare only because the factor measure counts 4.9e8 of its 8.3e8), so B&B is 5.2x the branch before (8 of 10 runs worse), and nw04's 300 s gap is 1.13x (2 of 5 seeds lose the 16595.3 incumbent that the over-budget node runs found). mod010, cap6000, OR10x500 and interKP are unchanged (nodes 1.000-1.002, same primal on 10/10). Diagnostics with the existing knobs (same binary): `HBS_PADM_PROBE=0.4` restores the branch-before result on sprint02 exactly (nodes 1/1/286/1/176 on seeds 0-4, B&B 0.195x of the honest default) and leaves OR10x500 and interKP identical; the node heuristic pool raised from 2 % to 5 % of the B&B time limit recovers nw04 only partly (gap 0.95x, 1 of 5 seeds). nw04's honest-default gap also varies across panels for the same binary and seed (seed 2: 1.42 vs 1.93), so its cost is 1.13-1.5x. **Probe resized (second round, 2026-11-11).** The root probe fraction was 0.25 of the PADM cap while scan work was free; with the scan-charged measure it is **0.4** (`padm_root_options`). Panel (`-t 300`, seeds 0-4, both launch orders, same binary, `HBS_PADM_PROBE` 0.25/0.33/0.4/0.5): sprint02 nodes per seed 767/45/632/1/289 at 0.25, 1/45/286/1/176 at 0.33, 1/1/286/1/176 at 0.4 and 0.5 (= the branch before). On every espresso instance whose root probe fires (`-t 60` trace screen: air04-0.1, co-100, irp, mushroom-best, neos-950242, nexp-150-20-8-5, nursesched-medium-hint03, supportcase6; plus neos-5104907-jarama) 0.4 keeps every incumbent; B&B 0.98-1.01, nodes 0.97-1.01. The dead runs pay more root-PADM wall: air04 2.3 -> 3.8 s, co-100 2.0 -> 3.0 s, nursesched-medium 2.5 -> 3.8 s, supportcase6 3.5 -> 5.5 s; jarama, mushroom and neos-950242 are unchanged (their probe binds below the fraction or the ceiling). The 10 s ceiling stays. The node pool stays at 2 %: nw04's gap cost is accepted (measured_negatives.md).
 
 The T1 per-iteration floor (2026-10-19, max(factor work, iterations x 0.5 x nnz(A))) that preceded this was dropped by the PR #53 policy bisect (2026-11-10) because a fixed per-nonzero charge overcharged ordinary blocks (sprint02's 211k-nonzero 1st block: 5.75e8 charged against 3.4e8 wall-equivalent); see measured_negatives.md.
 
@@ -217,7 +217,7 @@ the relative parts apply in wall mode only, see above):
 | user follower response | per call: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s) |
 | PADM (`padm_run_root`) | max(1, `-t` left): the `-t` deadline only, floored at 1 s, no factor x cap; every LP block solve is tick-clamped at 1x the remaining budget since 2026-11-15 (see "Root-PADM work budget") |
 | node PADM (`padm_run_node`) | per run: min(`-t` left, max(1, kHeurWallFactor x F x budget) + 0.05 s), F = the block-solve clamp factor (1 with an incumbent, 5 without); see "Node-PADM work budget" |
-| PADM lane (`padm_run_lane`; default on at `-j` >= 2, `HBS_PADM_LANES=1`) | min(max(1, `-t` left), max(1, kLaneWallFactor x time_cap) - time spent since the lane's t0); kLaneWallFactor = 2 (`kkt_heuristics.h`) |
+| PADM lane (`padm_run_lane`; default on at `-j` >= 2, `bilevel_padm_lanes=on`) | min(max(1, `-t` left), max(1, kLaneWallFactor x time_cap) - time spent since the lane's t0); kLaneWallFactor = 2 (`kkt_heuristics.h`) |
 | greedy follower LP (`BilevelGreedy::give_budget`) | the `-t` deadline only (no factor x cap) |
 | rounding polish (`BilevelRounding::run`, #27) | per FIRE: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s), shared by its solves |
 | LP presolve of an auxiliary LP (HiGHS backend, since 2026-11-16) | none needed: the presolve's work is counted and stops on the request's work stop (`Highs::setPresolveWorkLimit`); the site's net above still applies |
@@ -357,8 +357,8 @@ model (its fit was a wall fit of whole calls, builds included).
 
 ## Symptom
 
-On the #24 lever arm (`HBS_LAMBDA_CLEANUP_CHOOSE_SIMPLEX=1
-HBS_LAMBDA_CLEANUP_PATH_BASIS=1`), neos-1337307_0_100 at `-t 300 -j 1 -r
+On the #24 lever arm (two λ-cleanup LP levers since removed: the
+simplex-variant choice and the path basis, both on), neos-1337307_0_100 at `-t 300 -j 1 -r
 lp-lp` dropped from 9494 to 202 nodes: 287.8 s of node heuristics in two
 node-PADM runs. The levers only moved the tree to a node where node PADM is
 expensive. The budget should have stopped those runs.
@@ -427,8 +427,8 @@ The safety factor 5 is measured too. Over every node-PADM block solve in
 the ten-instance A/B below (`-t 120`), no single solve used more than 0.066
 of the run's remaining budget (h80x6320d; most stay below 0.007). So 5 is
 about 75x above any normal solve. On the lever reproducer with the node
-pool raised so the pathological run happens (`HBS_NODE_HEUR_POOL_FRAC=0.05`,
-`-t 300`), the 1x clamp stopped that solve after 13.8 s of wall. Forcing
+pool raised from 2 % to 5 % of the B&B time limit so the pathological run
+happens (`-t 300`; the fraction is now fixed at 0.02, `kNodeHeurPoolFrac`), the 1x clamp stopped that solve after 13.8 s of wall. Forcing
 the 5x safety clamp stopped it after 76.5 s (charged 43 s, 4.97x its
 budget). Before the fix it ran to the deadline.
 
@@ -458,8 +458,8 @@ budget). Before the fix it ran to the deadline.
     INVERT-heavy PADM LPs change by design.
 
 - **ctest `hbs_node_padm_load_independent`** (from #34) runs
-  neos-1337307_0_100 with forced node PADM (`HBS_LAMBDA_CLEANUP=0
-  HBS_PADM_NODE=1 HBS_NODE_HEUR_START=0`, root and HiGHS heuristics off) at
+  neos-1337307_0_100 with forced node PADM (`bilevel_dual_cleanup=off
+  bilevel_padm_node=on HBS_NODE_HEUR_START=0`, root and HiGHS heuristics off) at
   the default rate twice, once with every core busy: the node-PADM runs, their
   work and the tree must agree. Linux x86-64 does not reach the INVERT-heavy
   solve in those 100 nodes, so there it is a plain reproducibility check.
@@ -638,7 +638,7 @@ stays 2.1e8).
   -> 3.6e8 x 109e-9 = 39.
 - Postsolve: 2.35 ns per unit (2.0-4.3 over 8 solves) -> 0.85.
 - Scans: square41 / square47's follower LP without presolve
-  (`HBS_GREEDY_FOLL_PRESOLVE=0`): 0.95 / 1.09 ns per entry after the booked
+  (the follower presolve switched off): 0.95 / 1.09 ns per entry after the booked
   ticks at the median rate -> 0.34 / 0.39, geometric mean 0.36 (PADM's 0.25
   is priced at the policy rate). On the default runs the term adds 2-40 %.
 

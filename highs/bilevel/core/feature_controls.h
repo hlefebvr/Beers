@@ -1,0 +1,182 @@
+// -----------------------------------------------------------------------------
+/// @file
+/// @brief  The solver's feature controls: one on/off option (or bit mask)
+///         per feature, registered as ordinary HiGHS options.
+///
+///         FeatureControlFields is a base of HighsOptionsStruct, so every
+///         HighsOptions copy (sub-MIPs, saved options) carries the fields,
+///         and a read site uses the stock form `options_mip_->bilevel_x`.
+///         The table in feature_controls.cpp lists every control once: its
+///         option record, the banner rows, the retired-environment check and
+///         the documentation check (ctest hbs_unit_feature_controls_docs)
+///         are all derived from it.  The default of a control is the member
+///         initializer below and nothing else.
+///
+///         Adding a control: one field here, one row in the table, one row
+///         in the feature-control table of
+///         highs/bilevel/docs/solver_options.md.
+///
+/// @author  Thomas Kleinert
+// -----------------------------------------------------------------------------
+
+#ifndef HIGHS_BILEVEL_CORE_FEATURE_CONTROLS_H
+#define HIGHS_BILEVEL_CORE_FEATURE_CONTROLS_H 1
+
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "util/HighsInt.h"
+
+class OptionRecord;
+
+namespace highs::bilevel::core
+{
+  /// One field per control, named as its option.  Defaults are the member
+  /// initializers.
+  struct FeatureControlFields
+  {
+    // Bilevel presolve and model build (read before the KKT model exists).
+    bool bilevel_presolve_upper_level = true;
+    bool bilevel_presolve_lower_level = true;
+    bool bilevel_ll_duality_fixing = true;
+    bool bilevel_ll_dead_rows = true;
+    bool bilevel_ll_elastic_chain = true;
+    bool bilevel_ll_dominated_bounds = true;
+    bool bilevel_ll_empty_d_rows = true;
+    bool bilevel_follower_unboundedness_check = true;
+    bool bilevel_derived_dual_bounds = true;
+    bool bilevel_strategy_value_cuts = true;
+    bool bilevel_sd_exact_row = true;
+    bool bilevel_sd_capacity_bounds = true;
+    // Primal heuristics.
+    bool bilevel_root_heuristics = true;
+    bool bilevel_greedy = true;
+    bool bilevel_rounding = true;
+    bool bilevel_padm_root = true;
+    bool bilevel_padm_node = true;
+    bool bilevel_padm_lanes = true;
+    bool bilevel_dvs_seeded = true;
+    bool bilevel_dvs_root_lp = true;
+    bool bilevel_dvs_no_point = true;
+    bool bilevel_clns = true;
+    bool bilevel_root_dual_overlay = true;
+    bool bilevel_plain_optimum_seed = true;
+    bool bilevel_user_solution_dual_repair = true;
+    // Complementarity rules inside HiGHS presolve.
+    bool bilevel_presolve_compl_tightening = true;
+    bool bilevel_presolve_compl_redundancy = true;
+    bool bilevel_presolve_compl_prescan = true;
+    bool bilevel_presolve_compl_dual_fixing = true;
+    bool bilevel_presolve_compl_probing = true;
+    // MIP solver.
+    bool bilevel_root_probing = true;
+    bool bilevel_parallel_root_probe = true;
+    bool bilevel_leverage_branching = true;
+    bool bilevel_lambda_probing = true;
+    HighsInt bilevel_compl_propagation = 5;
+    HighsInt bilevel_reduced_cost_tightening = 3;
+    bool bilevel_dual_cleanup = true;
+    bool bilevel_pair_restarts = true;
+    bool bilevel_root_lp_race = true;
+    bool bilevel_parallel_tree = true;
+    // Cuts.
+    bool bilevel_compl_root_cuts = true;
+    bool bilevel_compl_node_cuts = false;
+    bool bilevel_cut_use_detector = true;
+    bool bilevel_node_cut_globalization = true;
+    bool bilevel_bound_product_cuts = true;
+    // Strong duality root block.
+    bool bilevel_sd_root_block = true;
+    bool bilevel_sd_root_corners = true;
+    bool bilevel_sd_root_ef = true;
+  };
+
+  /// The complementarity cut lanes the two cut controls select, as the
+  /// separator reads them: any lane at all, the root lane, the node lane.
+  /// Both controls off (-C none) switches separation off but keeps the root
+  /// lane's flag set, so the root separation loop keeps its 25-round stall
+  /// limit and its bound-stall exit exactly as -C none always had them.
+  inline bool compl_cuts_enabled(const FeatureControlFields& f)
+  { return f.bilevel_compl_root_cuts || f.bilevel_compl_node_cuts; }
+  inline bool compl_root_cuts_lane(const FeatureControlFields& f)
+  { return f.bilevel_compl_root_cuts || !f.bilevel_compl_node_cuts; }
+  inline bool compl_node_cuts_lane(const FeatureControlFields& f)
+  { return f.bilevel_compl_node_cuts; }
+
+  enum class FeatureControlType
+  {
+    kBool,
+    kMask  //< HighsInt bit mask, 0 = off
+  };
+
+  struct FeatureControl
+  {
+    const char* name;
+    FeatureControlType type;
+    bool FeatureControlFields::*bool_field;
+    HighsInt FeatureControlFields::*mask_field;
+    HighsInt mask_max;        //< kMask only: the largest valid value
+    const char* description;  //< option record text
+    /// The environment variable(s) or flag(s) this control replaces,
+    /// space-separated.  An environment name listed here is retired: setting
+    /// it is an error that names this control (retired_environment_error).
+    const char* replaces;
+    /// Controls this one needs on (nonzero), space-separated: with one of
+    /// them off it has no effect, and the banner says so.
+    const char* requires;
+    /// A parallel control: it acts only when the run has more than one
+    /// thread.  An explicit `on` in a single-threaded run is a usage error.
+    bool parallel;
+  };
+
+  /// Every control, in the order the options list them.
+  const std::vector<FeatureControl>& feature_controls();
+
+  /// The control called `name`, or nullptr.
+  const FeatureControl* find_feature_control(const std::string& name);
+
+  /// Pushes one option record per control onto `records`, bound to the
+  /// fields of `fields` (HighsOptions::initRecords).
+  void register_feature_control_records(std::vector<OptionRecord*>& records,
+                                        FeatureControlFields& fields);
+
+  /// The value of `control` in `fields`, as an option string ("on", "off",
+  /// or the mask in decimal).
+  std::string feature_control_value(const FeatureControlFields& fields,
+                                    const FeatureControl& control);
+
+  /// The default value of `control`, in the same form.
+  std::string feature_control_default(const FeatureControl& control);
+
+  /// True iff every control has the same value in `a` and `b`.
+  bool feature_controls_equal(const FeatureControlFields& a,
+                              const FeatureControlFields& b);
+
+  /// The banner's Features rows: every control that differs from its
+  /// default with its source ((preset) when `from_preset(name)` says so,
+  /// else (explicit)), "all defaults" when none does, then the controls
+  /// that have no effect in this run, grouped by the reason.  `threads` is
+  /// the run's effective thread count.
+  std::vector<std::string> feature_control_banner_rows(
+      const FeatureControlFields& fields, int threads,
+      bool (*from_preset)(const std::string& name, const void* ctx),
+      const void* ctx);
+
+  /// A usage error for an explicit `on` of a parallel control in a run
+  /// with one thread ("" if there is none).  `explicitly_on(name)` says
+  /// whether the command line (not a preset) set the control on.
+  std::string feature_control_usage_error(
+      const FeatureControlFields& fields, int threads,
+      bool (*explicitly_on)(const std::string& name, const void* ctx),
+      const void* ctx);
+
+  /// Environment variables that the solver no longer reads.  Empty when none
+  /// is set; otherwise one line per variable that is set, naming its
+  /// replacement option, or saying that it was removed and its value fixed.
+  /// The run must stop: an old script that sets one would otherwise measure
+  /// the defaults without noticing.
+  std::string retired_environment_error();
+} // namespace highs::bilevel::core
+
+#endif // HIGHS_BILEVEL_CORE_FEATURE_CONTROLS_H

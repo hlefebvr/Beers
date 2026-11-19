@@ -1047,11 +1047,12 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     else
       getSymmetries().propagateOrbitopes(localdom);
   }
-  // HBS_LAMBDA_PROBE: a pin round re-evaluates the node.  That pass must not
+  // bilevel_lambda_probing: a pin round re-evaluates the node.  That pass must not
   // observe the parent's branching inferences a second time, now including
   // the pins and what they propagated.  Read and cleared here so a pass that
   // never reaches its LP does not leak the flag into the next node.
-  const bool lprobe = lambdaProbeEnabled() && !inheuristic &&
+  const bool lprobe = mipsolver.options_mip_->bilevel_lambda_probing &&
+                      !inheuristic &&
                       !mipsolver.submip &&
                       mipsolver.mipdata_->numComplementarityPairs() > 0;
   const bool lprobe_reeval = lprobe && lambdaProbeWorker_.reeval_pending;
@@ -1107,7 +1108,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     if (!lprobe_reeval) nodeEvalIters0_ = oldnumiters;
     const double _lp_t0 =
         node_profile && !inheuristic ? mipsolver.timer_.read() : 0.0;
-    // HBS_LAMBDA_PROBE: the node LPs' simplex work (synthetic ticks) is the
+    // bilevel_lambda_probing: the node LPs' simplex work (synthetic ticks) is the
     // probe gates' yardstick; the first solve of each evaluation is kept
     // apart from the re-solves after a pin round.
     const double _lpp_tick0 =
@@ -1171,7 +1172,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     currnode.lower_bound =
         std::max(localdom.getObjectiveLowerBound(), currnode.lower_bound);
 
-    // HBS_LAMBDA_PROBE: probe the dual-side child of every open dichotomy by
+    // bilevel_lambda_probing: probe the dual-side child of every open dichotomy by
     // propagation (mip/HighsLambdaProbe.h); an infeasible one pins the pair's
     // primal side node-locally and the node is re-evaluated.  A domain left
     // infeasible by the pins is pruned as bound-exceeding: the pins are

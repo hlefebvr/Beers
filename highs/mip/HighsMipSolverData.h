@@ -88,10 +88,10 @@ enum MipSolutionSource : int {
   // instances and improves on the root by a median 6.3%, with no way to say
   // how much of that is ours.  "D" because lambda are the duals it repairs.
   kSolutionSourceBilevelLambdaOverlay,  // D
-  // Dual-vertex search (HBS_DVS, bilevel/core/dual_vertex_search): walks
+  // Dual-vertex search (bilevel_dvs_seeded, bilevel/core/dual_vertex_search): walks
   // pivots of the follower's dual polyhedron from a root point.
   kSolutionSourceBilevelVertex,  // W
-  // Complementarity RINS (HBS_CLNS, HighsRootPrimal.cpp): pins the pairs the
+  // Complementarity RINS (bilevel_clns, HighsRootPrimal.cpp): pins the pairs the
   // incumbent and the root LP agree on and searches the restricted pair tree.
   // It publishes through a HighsSearch dive, so before this letter existed it
   // arrived as upstream's generic kSolutionSourceHeuristic ("H") and was
@@ -428,7 +428,7 @@ struct HighsMipSolverData {
   // Sides the serial root probe decided, summed over its passes -- the Root
   // block reports the probe next to what it cost (HighsMipSolver::run).
   int64_t root_probe_decisions_ = 0;
-  // Complementarity LNS (HBS_CLNS, HighsPrimalHeuristics::complementarityLns).
+  // Complementarity LNS (bilevel_clns, HighsPrimalHeuristics::complementarityLns).
   // clns_active_ is set while its heuristic HighsSearch runs: that search
   // publishes through addIncumbent, whose improved-incumbent branch would
   // re-enter complementarityRootProbe (nested probe pass), and its nodes are
@@ -439,8 +439,8 @@ struct HighsMipSolverData {
   double clns_time_ = 0.0;  // cumulative wall in complementarityLns
   double clns_effort_ = 0.0;  // cumulative budget units (see complementarityLns)
   // The running ladder's whole budget and wall start: the hard wall clamp
-  // (HBS_HEUR_WALL_FACTOR) is taken against the ladder, not against one
-  // rung's leftover (a small leftover made the clamp fire under load).
+  // (kHeurWallFactor times the cap) is taken against the ladder, not against
+  // one rung's leftover (a small leftover made the clamp fire under load).
   double clns_ladder_budget_ = 0.0;
   double clns_ladder_t0_ = 0.0;
   // Simplex ticks of the original-space repair LPs (transform), so a
@@ -474,15 +474,15 @@ struct HighsMipSolverData {
   // them in runSetup (internal restarts call runSetup mid-root evaluation).
   std::unique_ptr<HighsLpRelaxation> complprobelp;
 
-  // λ-cleanup (HBS_LAMBDA_CLEANUP): precomputed float-set/row-closure
+  // λ-cleanup (bilevel_dual_cleanup): precomputed float-set/row-closure
   // structure plus cumulative stats. Rebuilt by runSetup after every
   // (re)presolve; each HighsSearch owns its persistent cleanup LP (see
   // HighsLambdaCleanupWorker), keyed to this structure's generation.
   HighsLambdaCleanup lambda_cleanup_;
-  // lambda-side node probing (HBS_LAMBDA_PROBE): the pair dual-column map,
+  // lambda-side node probing (bilevel_lambda_probing): the pair dual-column map,
   // rebuilt by runSetup after every (re)presolve.
   HighsLambdaProbe lambda_probe_;
-  // HBS_ROOT_OVERLAY (default on, root primal stack): the lambda overlay of
+  // bilevel_root_dual_overlay (default on, root primal stack): the lambda overlay of
   // HighsSearch's node evaluation, run on the ROOT LP point (global domain)
   // right before the first-root-LP and end-of-root heuristic call points, so
   // an overlay incumbent -- the tree's node-0 "D" -- is in hand before the
@@ -524,7 +524,7 @@ struct HighsMipSolverData {
   void rootLambdaOverlay(const std::vector<double>& sol, const char* origin);
   // the overlay's dispatch at the heuristic hook call points
   void rootLambdaOverlayAtHook(ExternalMipSolutionQueryOrigin origin);
-  // HBS_CLNS ladder at the top of runRootHeuristicsPass; true = the
+  // bilevel_clns ladder at the top of runRootHeuristicsPass; true = the
   // solver's limits were hit (the caller returns)
   bool runComplementarityLnsLadder(HighsMipWorker& worker);
   // The ladder's row in the root Heuristics table, printed where the ladder
@@ -607,7 +607,7 @@ struct HighsMipSolverData {
   // owns the nodes (they live in per-worker queues, not in `nodequeue`);
   // -1 = show nodequeue.numActiveNodes() as usual.
   int64_t display_open_nodes_override_ = -1;
-  // --- Probe by-products beyond fixings (HBS_PROBE_ROOTLB / _DUALPROOF) ---
+  // --- Probe by-products beyond fixings (root bound, dual proofs) ---
   // A dual proof harvested from a refuted probe LP: sum vals*x <= rhs, valid
   // for every improving solution (cutoff-conditional, the same class as the
   // probe fixings). Globalized by computeDualProof against a PRISTINE
@@ -947,7 +947,7 @@ struct HighsMipSolverData {
   // aggressiveness knob, not a validity one.
   std::vector<size_t> complementarityProbeOrder() const;
   // Yield-stall limit of ONE probe pass (consecutive decision-free probes that
-  // end it): max(_STALL_MIN, min(_STALL_MAX, _STALL_FRAC * total_pairs)).
+  // end it): max(kStallMin, min(kStallMax, kStallFrac * total_pairs)).
   // See the .cpp for why the limit needs an upper bound as well as a floor.
   static size_t complProbeStallLimit(size_t total_pairs);
   // Seed (or refresh, until first consumed) the private probing LP from a
@@ -1049,7 +1049,7 @@ struct HighsMipSolverData {
   bool restartAllowed() const;
   // Restart a pure-pair model once the tree has improved the incumbent by a
   // large share of the gap since this tree started, so presolve and the
-  // cutoff-driven root probe re-run under the new cutoff (HBS_PAIR_RESTART,
+  // cutoff-driven root probe re-run under the new cutoff (bilevel_pair_restarts,
   // default on; serial tree only).
   // `ref_ub` / `ref_lb` = upper_bound / lower_bound when this tree started
   // (both frozen, so the yardstick does not shrink as the dual bound rises).

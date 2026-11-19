@@ -18,12 +18,6 @@
 #include "mip/HighsDomain.h"
 #include "mip/HighsMipSolverData.h"
 
-bool lambdaProbeEnabled() {
-  static const bool on =
-      highs::bilevel::util::hbs_env_on("HBS_LAMBDA_PROBE", true);
-  return on;
-}
-
 // HBS_LAMBDA_PROBE_STATS: process totals of the probe's decisions, printed
 // at exit, with the wall time spent in lambdaProbeNode after the incremental
 // skip (diagnostic only; no decision reads a clock).  Print-only; the

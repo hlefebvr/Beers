@@ -55,6 +55,7 @@
 #include <string>
 #include <vector>
 
+#include <bilevel/core/feature_controls.h>
 #include <bilevel/data/dual_column_facts.hpp>
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/highs_model_ops.h>
@@ -79,6 +80,9 @@ namespace highs::bilevel
       int threads = 1;
       std::chrono::steady_clock::time_point deadline =
           std::chrono::steady_clock::time_point::max();
+      /// The run's feature controls: bilevel_presolve_lower_level and the
+      /// rule switches bilevel_ll_*.
+      FeatureControlFields features;
     };
 
     /// C1.d counters, PER BOUND SIDE.  Kept apart on purpose: the two sides
@@ -167,9 +171,10 @@ namespace highs::bilevel
      * creates its dual columns with the table's final boxes. The optional
      * recession rule solves a private auxiliary LP.
      *
-     * Env gates: HBS_LL_PRESOLVE (master, default on; "off"/"0" disables),
-     * sub-gates HBS_LL_DUALITY_FIX / HBS_LL_DEADROWS / HBS_LL_ELASTIC /
-     * HBS_LL_EMPTY_D (each default on when the master gate is on).
+     * Controls (LLPresolveOptions::features): bilevel_presolve_lower_level
+     * (master, default on), rule switches bilevel_ll_duality_fixing /
+     * _dead_rows / _elastic_chain / _dominated_bounds / _empty_d_rows (each
+     * default on, effective only while the master is on).
      */
     class LLPresolve
     {
@@ -370,7 +375,7 @@ namespace highs::bilevel
       // representative-valid, so re-running it after the write would
       // silently pass.
       //
-      // THE LAZY CAPACITY BOUND.  HBS_SD_CAPBOUND_LAZY is default ON and emits
+      // THE LAZY CAPACITY BOUND.  bilevel_sd_capacity_bounds is default ON and emits
       // the optimality-valid capacity bound as node cuts, and C1.d is NOT
       // stood down there.  That is a decision, not an oversight: the
       // composition is argued (C1.d leaves the follower feasible set and hence
@@ -834,6 +839,7 @@ namespace highs::bilevel
 
       // ---- state ----
       bool              enabled_ = true;
+      bool              presolve_on_ = true;  //< the master control of the last run
       LL_Presolve_Stats stats_;
       BilevelPresolveOutcome outcome_ = BilevelPresolveOutcome::kReady;
       std::string outcome_reason_;

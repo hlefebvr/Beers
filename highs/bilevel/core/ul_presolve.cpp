@@ -17,10 +17,11 @@ namespace highs::bilevel
   namespace core
   {
 void
-ULPresolve::run(InstanceData& data)
+ULPresolve::run(InstanceData& data, const FeatureControlFields& features)
       {
         stats_ = UL_Presolve_Stats{};
-        if (!::highs::bilevel::util::hbs_env_gate_on("HBS_UL_PRESOLVE")) return;
+        enabled_ = features.bilevel_presolve_upper_level;
+        if (!enabled_) return;
         const auto t0 = std::chrono::steady_clock::now();
         // Tightening (or fixing) leader boxes narrows the follower RHS b - Cx
         // for C-coupled leader vars, which ll_presolve (running next, on the
@@ -39,9 +40,10 @@ ULPresolve::print_report() const
         // A level that reduced nothing says so on its own row instead of
         // opening a sub-block, and a rule that fired nothing prints nothing.
         namespace lg = ::highs::bilevel::util;
-        if (!::highs::bilevel::util::hbs_env_gate_on("HBS_UL_PRESOLVE"))
+        if (!enabled_)
           {
-            std::cout << lg::log_row("Upper level", "off (HBS_UL_PRESOLVE)");
+            std::cout << lg::log_row("Upper level",
+                                     "off (bilevel_presolve_upper_level)");
             return;
           }
         if (!stats_.fired())

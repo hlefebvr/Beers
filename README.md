@@ -50,14 +50,16 @@ instances are vendored in [`check/bilevel/instances`](check/bilevel/instances).
 `highs-bilevel --help` lists the flags — instance, time limit, thread count, relaxation,
 branching rule, cut mode, PADM mode, presolve mode. Exit status is meaningful: `0` optimal,
 `1` usage/instance/exception error, `2` infeasible, `3` time limit, `4` numerical trouble,
-`5` suboptimal.
+`7` memory limit (`5` and `6` are reserved and not produced).
 
-Most *tuning*, however, is not on the command line: around two hundred environment variables
-carry it — `HBS_*` in the bilevel tree, `HIGHS_COMPL_*` in the MIP layer — documented with
-their defaults and measured evidence in
-[`highs/bilevel/docs/solver_options.md`](highs/bilevel/docs/solver_options.md). A misspelled
-name is silently ignored, so check spelling against that document when a flag appears to do
-nothing.
+Every feature switch is a solver option named `bilevel_<feature>`, set with `-o name=value`,
+an `--options-file` or a `--preset`; they are documented with their defaults and measured
+evidence in [`highs/bilevel/docs/solver_options.md`](highs/bilevel/docs/solver_options.md).
+The environment variables that remain — `HBS_*` in the bilevel tree, `HIGHS_COMPL_*` in the
+MIP layer, about eighty — are diagnostics, test hooks and the determinism controls. A retired
+variable stops the run with an error that names its replacement option or says it was removed;
+any other misspelled name is silently ignored, so check spelling against that document when a
+variable appears to do nothing.
 
 > **Note on the build:** CMake is the canonical and verified build. The Bazel target is
 > best-effort and unexercised; Meson does not build the bilevel executable at all.

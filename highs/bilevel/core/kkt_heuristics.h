@@ -411,7 +411,7 @@ namespace highs::bilevel
       Index
       num_kkt_cols() const;
 
-      // Dual-vertex search (HBS_DVS, default off): pivot walk on the
+      // Dual-vertex search (bilevel_dvs_seeded, default on): pivot walk on the
       // follower's dual polyhedron from the best integral candidate among
       // cands[first..] whose objective is strictly below `beat`
       // (bilevel/core/dual_vertex_search.h).  Pushes a `tag` candidate and
@@ -454,8 +454,8 @@ namespace highs::bilevel
       // (min-gap vertex at the root LP = follower dual optimum at its
       // leader; elastic-gap feasibility phase when that pattern's pinned LP
       // is infeasible), so it can produce a first point.  row "dvs-rootlp":
-      // HBS_DVS_ROOTLP, a portfolio lane AHEAD of PADM; row "dvs-nopoint":
-      // HBS_DVS_NOPOINT (end of root, or early after a lane whose cold
+      // bilevel_dvs_root_lp, a portfolio lane AHEAD of PADM; row "dvs-nopoint":
+      // bilevel_dvs_no_point (end of root, or early after a lane whose cold
       // start ran out) with a large cap, start presolve and dual-start IPM,
       // when the root portfolio found nothing.  Once per solve.
       void
@@ -944,7 +944,7 @@ namespace highs::bilevel
       // them (see the bar inside).
       void run_greedy(const HighsCallbackOutput* seed, const char* tag,
                       const char* row, const char* polish_tag);
-      // The root-LP DVS lane (HBS_DVS_ROOTLP), between the first budget
+      // The root-LP DVS lane (bilevel_dvs_root_lp), between the first budget
       // check and PADM.
       void run_dvs_lane();
       // One root PADM run from `seed`.  Two seeds, one method, as
@@ -1073,7 +1073,7 @@ namespace highs::bilevel
       // The soft budget (or the wall deadline) latched the round.  Was
       // `chain_stop`, and the closing log line still calls it that.
       bool stop_ = false;
-      bool dvs_rootlp_ran_ = false;   // HBS_DVS_ROOTLP ran this round
+      bool dvs_rootlp_ran_ = false;   // bilevel_dvs_root_lp ran this round
       Real padm_nopoint_spent_ = Real(0);
       // Pool state at the start of the SEED-DEPENDENT block, so the
       // alternate seed pass can be handed exactly the budget the primary

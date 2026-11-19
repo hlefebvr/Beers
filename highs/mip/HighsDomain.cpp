@@ -3869,17 +3869,14 @@ bool HighsDomain::propagateComplementarity() {
   // only claim validity relative to this domain's bounds.  If both sides are
   // provably positive, changeBound detects the bound crossing and marks the
   // domain infeasible, pruning the node.
-  // Deduction classes, maskable for experiments via HIGHS_COMPL_PROP:
+  // Deduction classes, the bit mask of the option bilevel_compl_propagation:
   // 1 = column pairs, 2 = row residual nonbinding -> dual zero,
   // 4 = dual positive -> pin row active.
   // Default 5 (1+4).  With the scale-aware trigger margins below every
   // PAIRWISE combination (masks 3, 5, 6) is sound; mask 7 (all three) still
   // churns -- the three-way cascade exceeds the pairwise margins -- and is
   // not recommended. (mask history + measurements: docs/propagation_hardening.md)
-  static const int prop_mask = [] {
-    const char* p = std::getenv("HIGHS_COMPL_PROP");
-    return p ? std::atoi(p) : 5;
-  }();
+  const int prop_mask = (int)mipsolver->options_mip_->bilevel_compl_propagation;
   if (prop_mask == 0) return false;
 
   static const bool prop_verbose =

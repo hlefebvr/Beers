@@ -182,18 +182,18 @@ run_empty_d_checks(const std::string& stem)
 
   // The gate, on the same instance: with C1.e off nothing is detected and
   // nothing is committed.
-  setenv("HBS_LL_EMPTY_D", "0", 1);
+  highs::bilevel::core::LLPresolveOptions empty_d_off;
+  empty_d_off.features.bilevel_ll_empty_d_rows = false;
   // A FRESH loader: get_instance_data() re-parses into the loader's own
   // accumulating result_, so calling it twice on one loader would not hand
   // back a pristine instance.
   InstanceLoader loader_off(stem + ".mps", stem + ".aux");
   InstanceData data_off = loader_off.get_instance_data();
   LLPresolve pre_off;
-  pre_off.run(data_off);
+  pre_off.run(data_off, empty_d_off);
   check(!pre_off.row_has_empty_d(0) && !pre_off.row_has_empty_d(1) &&
           pre_off.stats().empty_d_rows == 0,
-        "HBS_LL_EMPTY_D=0 disables detection and the commit");
-  setenv("HBS_LL_EMPTY_D", "1", 1);
+        "bilevel_ll_empty_d_rows=off disables detection and the commit");
 }
 
 static void
@@ -410,13 +410,14 @@ namespace
   //     [l_R1 l_R2 mu_lb(YB) mu_ub(YB)] = fd+0..3.
   int run_c3(const std::string& stem)
   {
-    setenv("HBS_LL_ELASTIC", "0", 1);
+    highs::bilevel::core::LLPresolveOptions elastic_off;
+    elastic_off.features.bilevel_ll_elastic_chain = false;
     InstanceLoaderT loader(stem + ".mps", stem + ".aux");
     InstanceDataT data = loader.get_instance_data();
     const int YB = 2, R1 = 0, R2 = 1;
 
     LLPresolveT pre;
-    pre.run(data);
+    pre.run(data, elastic_off);
     check(pre.stats().duality_fix_lb == 1 && pre.fixed_at_lb(YB),
           "c3: YB duality-fixed at lb");
     check(pre.stats().dead_rows == 1, "c3: R2 dead after the fixing");
@@ -443,10 +444,9 @@ namespace
   // Layout: XP=0, XC=1 (leaders, [0,5]); Y1=2 (follower).  UL row U1:
   // XP + XC <= 1 -> leader FBBT tightens BOTH ubs 5 -> 1.  The front end
   // fixes nothing else: XP's dominated-column fixing is HPresolve's
-  // (HBS_COMPL_DUALFIX, ctest hbs_synth_ulfix_dualfix).
+  // (bilevel_presolve_compl_dual_fixing, ctest hbs_synth_ulfix_dualfix).
   int run_ulpre(const std::string& stem)
   {
-    setenv("HBS_UL_PRESOLVE", "1", 1);
     InstanceLoaderT loader(stem + ".mps", stem + ".aux");
     InstanceDataT data = loader.get_instance_data();
     const int XP = 0, XC = 1;
@@ -490,7 +490,7 @@ namespace
   //   RA carries TWO follower columns, so dominated_bounds() bails on it
   //   (not a singleton) and cannot pin either mu_ub by the C1.d certificate.
   //   The release is therefore the SOLE mechanism touching Y1's mu_ub, which
-  //   is what makes the HBS_LL_DEADROWS=0 mutation below a clean isolation.
+  //   is what makes the bilevel_ll_dead_rows=off mutation below a clean isolation.
   // Follower response (max Y2, Y1 indifferent): Y2 = 5, and the optimistic
   // leader picks Y1 = (3-X)/3 = 1 at X = 0; leader min X - Y1 - Y2 =
   // (4/3)*X - 6 is minimized at X = 0, optimum -6.
@@ -529,19 +529,19 @@ namespace
 
     // Gate, same instance: with C1.b/FBBT off nothing is released and the
     // mu_ub column is left free.
-    setenv("HBS_LL_DEADROWS", "0", 1);
+    highs::bilevel::core::LLPresolveOptions dead_rows_off;
+    dead_rows_off.features.bilevel_ll_dead_rows = false;
     InstanceLoaderT loader_off(stem + ".mps", stem + ".aux");
     InstanceDataT data_off = loader_off.get_instance_data();
     LLPresolveT pre_off;
-    pre_off.run(data_off);
+    pre_off.run(data_off, dead_rows_off);
     check(pre_off.stats().bound_releases_ub == 0,
-          "release: HBS_LL_DEADROWS=0 disables the release");
+          "release: bilevel_ll_dead_rows=off disables the release");
     Highs model_off;
     const int fd_off =
       build_kkt(model_off, data_off, pre_off, /*run_apply_dominated=*/true);
     check(hgs::hgs_ub(model_off, fd_off + (int)data_off.ub_dual_pos(0)) >= kInf,
           "release: with the gate off Y1's mu_ub is NOT pinned");
-    setenv("HBS_LL_DEADROWS", "1", 1);
 
     if (failures)
       { std::fprintf(stderr, "%d check(s) FAILED\n", failures); return 1; }
@@ -613,16 +613,16 @@ namespace
 
     // Gate, same instance: with the elastic chain off RF1 is not flipped and
     // no pin is recorded.
-    setenv("HBS_LL_ELASTIC", "0", 1);
+    highs::bilevel::core::LLPresolveOptions elastic_off;
+    elastic_off.features.bilevel_ll_elastic_chain = false;
     InstanceLoaderT loader_off(stem + ".mps", stem + ".aux");
     InstanceDataT data_off = loader_off.get_instance_data();
     LLPresolveT pre_off;
-    pre_off.run(data_off);
+    pre_off.run(data_off, elastic_off);
     check(pre_off.stats().lambda_pinned == 0 &&
               !pre_off.row_sense_flipped(RF1) &&
               data_off.constraint_sense[RF1] != hgs::hgs_equal(),
-          "c1c: HBS_LL_ELASTIC=0 disables the flip");
-    setenv("HBS_LL_ELASTIC", "1", 1);
+          "c1c: bilevel_ll_elastic_chain=off disables the flip");
     (void)S;
 
     if (failures)
@@ -747,17 +747,9 @@ int main(int argc, char** argv)
     }
   const std::string stem(argv[stem_arg]);
 
-  // This is a unit test of the components themselves, not of their env
-  // gating: force the gates ON so the test result is independent of the
-  // caller's environment (the ctest suite is also run with
-  // HBS_LL_PRESOLVE=off).  The --emptyd arm flips HBS_LL_EMPTY_D itself,
-  // for the one check that is about the gate.
-  setenv("HBS_LL_PRESOLVE", "1", 1);
-  setenv("HBS_LL_DUALITY_FIX", "1", 1);
-  setenv("HBS_LL_EMPTY_D", "1", 1);
-  setenv("HBS_LL_DEADROWS", "1", 1);
-  setenv("HBS_LL_ELASTIC", "1", 1);
-  setenv("HBS_LL_DOMBOUND", "1", 1);
+  // This is a unit test of the components themselves: every rule runs at
+  // its default (on) unless a case passes LLPresolveOptions that switch one
+  // off, for the checks that are about that switch.
 
   // Stem-dispatched rule tables (self-contained: they report and return).
   const std::string base = stem.substr(stem.find_last_of('/') + 1);

@@ -1,7 +1,7 @@
 # Propagation hardening: audit findings and how to work on them
 
 > HISTORICAL NOTE (2026-09): the product-link machinery this document
-> hardens (`HBS_PRODUCT_PROP`, `HighsDomain::propagateProductTriples`,
+> hardens (product-link registration, `HighsDomain::propagateProductTriples`,
 > `HighsProductMcCormickCuts`, `remapProductTriples`) was DELETED together
 > with the model-resident z columns; no product links exist in the tree any
 > more. The complementarity-propagation material remains current, and the
@@ -92,7 +92,7 @@ block, per run:
   | run | block entered | of those, not unscaled-primal-feasible | pairs skipped by the new guard |
   |---|---|---|---|
   | `general20-20-10-20-20-4`, shipped | 807 | 0 | 0 |
-  | same + `HBS_PRODUCT_PROP=1 HIGHS_PRODUCT_PROP=1 HIGHS_PRODUCT_CUT_DYN=1e8` | 824 | 2 | 1 |
+  | same + product links registered, product propagator on, product-cut dynamism limit 1e8 | 824 | 2 | 1 |
   | `2AP05-18`, shipped | 33,600 | 0 | 0 |
   | `2AP05-5`, shipped | 14,581 | 0 | 0 |
 
@@ -346,18 +346,19 @@ infeasible with range `[2e-07, 1e+00]` -- so the cut contributes NOTHING to the
 logic and ALL of the ill-conditioning.
 
 ### Reproduce
-    HBS_PRODUCT_PROP=1 HIGHS_PRODUCT_PROP=1 HIGHS_PRODUCT_CUT_DYN=1e8 \
-      build/bin/highs-bilevel -i <benchmark-interdiction/general20-20-10-20-20-4> \
-      -r lp-lp -R -t 60 -j 1
 
-Before `870a4ec0a` this never returned; it now solves in 0.4s of B&B (1570
+No longer reproducible: the product links are deleted. The configuration
+was general20-20-10-20-20-4 with `-r lp-lp -R -t 60 -j 1`, the product links
+registered, the product propagator on and the product-cut dynamism limit
+raised to 1e8.
+
+Before `870a4ec0a` this never returned; it then solved in 0.4s of B&B (1570
 nodes, objective -201.513513514, matching the 1534-node shipped configuration).
-BOTH env vars are required -- `HBS_PRODUCT_PROP=1`
-REGISTERS the links (1534 nodes without it vs 1428 with); a run with only
-`HIGHS_PRODUCT_PROP=1` registers nothing and tests nothing. To watch it
-finish you needed `HBS_HIGHS_OPTS="simplex_scale_strategy=0"`; that knob was
-deleted 2026-09-11, so this now needs a source edit or an added option. At the shipped
-`HIGHS_PRODUCT_CUT_DYN=1e5` the provoking facet is rejected and this
+BOTH switches were required -- link registration REGISTERS the links (1534
+nodes without it vs 1428 with); a run with only the propagator switched on
+registers nothing and tests nothing. To watch it finish you needed simplex
+scaling off (`simplex_scale_strategy=0`). At the shipped product-cut
+dynamism limit of 1e5 the provoking facet is rejected and this
 configuration is clean -- that is a mitigation, NOT a fix.
 
 ### FIVE wrong diagnoses, all recorded in commit messages -- do not re-walk
@@ -462,7 +463,7 @@ contains a reproducible hang that is NOT in either propagator", and that much
 was right -- the hang was in complementarity branching, which the product links
 merely steered the search into. It no longer reproduces in any configuration
 tried, including the one that provoked it
-(`HBS_PRODUCT_PROP=1 HIGHS_PRODUCT_PROP=1 HIGHS_PRODUCT_CUT_DYN=1e8`), and it
+(links registered, propagator on, product-cut dynamism limit 1e8), and it
 is no longer the blocker for turning that machinery on. Items 2/3 can now be
 worked on their own merits.
 
@@ -589,8 +590,8 @@ worked on their own merits.
    after the attempt-1 near-miss), attempt 2 was found to HANG
    DETERMINISTICALLY** -- 5/5, and 3/3 with explicit `-j 1`, ruling out
    threading -- on `general20-20-10-20-20-4` with `-R`, once the product
-   links are actually REGISTERED (`HBS_PRODUCT_PROP=1`) and the propagator is
-   enabled (`HIGHS_PRODUCT_PROP=1`). Root-caused with `gdb` on the live, hung
+   links are actually REGISTERED and the propagator is
+   enabled. Root-caused with `gdb` on the live, hung
    process (`ptrace` works on gdb's own child even under
    `yama/ptrace_scope=1`): the stall is NOT in this function's own fixpoint
    loop at all -- the backtrace shows it stuck deep inside STOCK HiGHS's
@@ -618,13 +619,13 @@ worked on their own merits.
    eliminating a real, reproducible hang.
    **CORRECTION, recorded the same session:** the first write-up of this item
    (and its commit message) blamed the hang on combining the propagator with
-   `HBS_PRODUCT_PROP_DEBUG=1`. WRONG, retracted. That variable only gates
-   one-time `fprintf`s; measured, `HBS_PRODUCT_PROP=1` with and without it is
-   bit-identical (1428 nodes both ways). The variable that matters is
-   `HBS_PRODUCT_PROP=1`, which REGISTERS the links -- 1534 nodes without it
+   the product-link debug print. WRONG, retracted. That switch only gates
+   one-time `fprintf`s; measured, link registration with and without it is
+   bit-identical (1428 nodes both ways). The switch that matters is link
+   registration -- 1534 nodes without it
    versus 1428 with, i.e. without it this propagator is structurally inert.
-   The stress test that "cleared" attempt 2 before the hang was found had set
-   only `HIGHS_PRODUCT_PROP=1`, registered nothing, and therefore tested
+   The stress test that "cleared" attempt 2 before the hang was found had
+   switched on only the propagator, registered nothing, and therefore tested
    nothing: a vacuous instrument, exactly what the first rule below warns
    about, committed by the same session that wrote the rule down.
    **State left in the tree at that point:** the ORIGINAL, un-widened,
@@ -674,7 +675,7 @@ worked on their own merits.
    set to `1e-7` -- verified via a per-application trace print that fired
    ZERO times across the whole run, i.e. the propagator made no bound changes
    at all in that configuration, with the item-4 dynamism guard also disabled
-   (`HIGHS_PRODUCT_PROP_DYN=1e300`) so it cannot have been declining anything
+   (its threshold raised to 1e300) so it cannot have been declining anything
    either. So a magnitude cap (already tried once, at `1e10`, and now also
    ruled out far more aggressively) is not the fix, and neither is the
    dynamism guard.
@@ -730,17 +731,17 @@ worked on their own merits.
    The propagator is not merely "an accidental workaround for a stock-HiGHS
    fragility" -- the thing that actually hangs is
    `HighsProductMcCormickCuts`, the fork's OWN separator
-   (`HIGHS_PRODUCT_CUTS`, **default ON**). Measured on
-   `general20-20-10-20-20-4 -R -j 1`, `HBS_PRODUCT_PROP=1` throughout so the
-   links are registered:
+   (product cuts, **default ON** at the time). Measured on
+   `general20-20-10-20-20-4 -R -j 1`, with link registration on throughout so
+   the links are registered:
 
    | propagator | product cuts | result |
    |---|---|---|
    | ON, applying | default (1e8) | Optimal, 1428 nodes, 0.46s |
    | **OFF** | default (1e8) | **HANGS** (2/2) |
    | ON, applications skipped | default (1e8) | **HANGS** |
-   | **OFF** | `HIGHS_PRODUCT_CUTS=0` | Optimal, 1534 nodes, 0.46s |
-   | ON, applications skipped | `HIGHS_PRODUCT_CUTS=0` | Optimal, 1534 nodes |
+   | **OFF** | off | Optimal, 1534 nodes, 0.46s |
+   | ON, applications skipped | off | Optimal, 1534 nodes |
 
    The propagator does not need to be involved AT ALL: row 2 has it disabled
    entirely and still hangs. Turning the SEPARATOR off fixes it in every
@@ -759,19 +760,19 @@ worked on their own merits.
    single responsible triple: the relevant quantity is "how many facets
    become violated", which is aggregate by nature.
 
-   `HIGHS_PRODUCT_CUT_DYN` sweep in the minimal repro (propagator OFF):
+   Product-cut dynamism limit swept in the minimal repro (propagator OFF):
    1e8 HANG, 1e7 HANG, 1e6 HANG, 1e5 clean, 3e4 clean, 1e4 clean. But at
    every clean threshold the run emits **0 cuts and matches
-   `HIGHS_PRODUCT_CUTS=0` exactly (1534 nodes)** -- i.e. on this instance
+   product cuts off exactly (1534 nodes)** -- i.e. on this instance
    every facet the separator would emit has dynamism above 1e5, so tightening
    the guard does not filter bad facets from good ones, it just disables the
    separator. The instance's own matrix range is `[1e0, 1e5]`, so that
    dynamism is inherent, not manufactured. **Do not "fix" this by lowering
-   the `HIGHS_PRODUCT_CUT_DYN` default and calling it a filter; measure the
+   the dynamism limit's default and calling it a filter; measure the
    cut count before believing any such change retains separator strength.**
 
    Revised next step, replacing (a)/(b): characterise the facets the
-   separator emits in the hanging configuration (`HBS_PRODUCT_PROP=1` alone,
+   separator emits in the hanging configuration (link registration alone,
    which is the MINIMAL repro -- no propagator needed, so it is much easier
    to instrument than anything above). Are they valid? What is the actual
    coefficient structure that wrecks the basis? This is fork code we own in
@@ -780,7 +781,7 @@ worked on their own merits.
    obvious instrumentation point -- a far more tractable target than stock
    `HEkk` internals, and it does not require touching items 2/3 at all.
    Note the separator is default-ON but structurally inert unless links are
-   registered (`HBS_PRODUCT_PROP=1`, default off), so shipped defaults are
+   registered (link registration, default off), so shipped defaults are
    NOT exposed to this today -- but anything that turns link registration on
    by default inherits this hang, which is now the single strongest argument
    against defaulting the product-link machinery on.
@@ -795,7 +796,7 @@ worked on their own merits.
    and `propagateProductTriples` (the latter added 2026-08-02, independent of
    items 2/3).**
    Neither refused a numerically hostile row/expression the way
-   `HighsProductMcCormickCuts` does (`HIGHS_PRODUCT_CUT_DYN`, 1e8). Refusing
+   `HighsProductMcCormickCuts` does (its dynamism limit, 1e8). Refusing
    rows with extreme `max/min |a|` is the standard big-M defence.
    `propagateComplementarity`'s row-pairs classes 2/4 now refuse a row
    exceeding dynamism 1e8 (`max_dynamism`), using a new
@@ -806,7 +807,7 @@ worked on their own merits.
    hang reproduces via `propagateProductTriples`/`-R`, a completely different
    code path from the row-pairs loop this guards).
    `propagateProductTriples` now has the equivalent guard
-   (`HIGHS_PRODUCT_PROP_DYN`, default 1e8, same env var name as the row
+   (default threshold 1e8, the same threshold as the row
    version), landed SEPARATELY from items 2/3 after the 2026-08-02
    re-investigation explicitly tested it in isolation: on the repro instance,
    at both the default 1e8 threshold (never fires; `ctest` 34/34, repro
@@ -846,11 +847,11 @@ and one merged-blocked bad fix in a single session.
 * **Prove an instrument can FAIL before trusting its silence.** Every false
   conclusion came from a check that never fired. Construct the broken case,
   show the instrument catches it, then believe a green run.
-* **For this module specifically, "the feature is ON" needs TWO env vars, and
-  getting it wrong makes every test vacuous.** `HBS_PRODUCT_PROP=1` REGISTERS
+* **For this module specifically, "the feature is ON" needed TWO switches, and
+  getting it wrong makes every test vacuous.** Link registration REGISTERS
   the product links (without it there are no triples, so both consumers are
-  structurally inert no matter what else is set); `HIGHS_PRODUCT_PROP=1` then
-  enables the node-local propagator over them. `HBS_PRODUCT_PROP_DEBUG=1` is
+  structurally inert no matter what else is set); the propagator switch then
+  enables the node-local propagator over them. The debug-print switch is
   cosmetic -- one-time `fprintf`s, bit-identical results. A run that sets only
   the second proves nothing about the propagator. Confirm the
   `[product-links] registered N ...` line is present in the output before
@@ -894,8 +895,8 @@ and one merged-blocked bad fix in a single session.
     lane is now `Highs::optimizeLpNodeResolve` and sets `info_.valid` after a
     successful solve (solveLp has already filled the fields this path's
     consumers read, so the full path's `callLpKktCheck` is deliberately not
-    re-run).  The workaround knob named here no longer exists: `HBS_NO_RESIDENT_LP`
-    was renamed AND inverted to `HBS_NODE_LP_FAST`.
+    re-run).  The workaround switch named here no longer exists: it was
+    renamed and inverted, and later removed.
 * **`assert` is dead here.** `CMakeLists.txt:251-260` adds `NDEBUG` whenever
   `CMAKE_BUILD_TYPE` is Release OR UNSET (it forces Release when unset), so
   `-UNDEBUG` in `CMAKE_CXX_FLAGS` can never win. Use a non-Release build type,
@@ -976,7 +977,7 @@ and one merged-blocked bad fix in a single session.
   None fixed the hang; the last makes the propagator a full no-op and still
   hangs, which is what redirected the investigation (see the rule above).
 * (2026-08-02) Disabling the item-4 dynamism guard during the ablation
-  (`HIGHS_PRODUCT_PROP_DYN=1e300`) to rule it out as the mechanism -- still
+  (threshold raised to 1e300) to rule it out as the mechanism -- still
   hangs with it fully disabled, so it is not the guard either; separately,
   item 4 alone (no widening at all) does NOT hang at any tested threshold.
 * (2026-08-02) Looking for a single load-bearing triple/`z_col` to carve out.
@@ -1064,8 +1065,7 @@ puts that bound straight into the row as a coefficient -- i.e. the separator
 quietly reintroduces the big-M rows the whole fork exists to avoid (see the
 opening of propagation_hardening.md), and 1e8 was far too loose to catch it.
 
-Measured on general20-20-10-20-20-4 (-r lp-lp -R -j 1, links registered via
-HBS_PRODUCT_PROP=1): the run emits exactly ONE distinct facet, dynamism
+Measured on general20-20-10-20-20-4 (-r lp-lp -R -j 1, links registered): the run emits exactly ONE distinct facet, dynamism
 7.22e5, carrying a_w = 721836 taken from a lambda upper bound, as a
 node-local cut.  It is mathematically valid -- plain McCormick from
 (uhi - u)(w - wlo) >= 0 -- but adding it drives stock HiGHS's dual simplex
@@ -1085,8 +1085,8 @@ not be able to hang the simplex, so there is a stock-HiGHS robustness bug
 here too.  Refusing to hand it big-M rows is the right move for this fork
 regardless.
 
-Related: the HBS_PRODUCT_CUT_DIAG facet dump is kept permanently (not
-temporary) because the separator is known to be able to hang the solver by
+Related: the separator's facet dump was kept permanently (until the
+separator itself was deleted) because the separator is known to be able to hang the solver by
 emitting a big-M row and the dynamism default is tuned off a 4-instance
 sample -- the next person here will want to see exactly what is being
 emitted.  Free when the variable is unset.
@@ -1100,7 +1100,7 @@ row-branching machinery puts on the stack) are not variable implications and
 must not be harvested: every implication store (clique table, VLB/VUB
 tables, implications[loc]) is COLUMN-indexed, so a row entry would be
 misread as a bound on the column sharing the row's index. Observed on
-cclw/interdiction40-7 (-r mip-lp, HBS_BOUND_PAIRS=1, restarts on): probing
+cclw/interdiction40-7 (-r mip-lp, the bound-pair encoding, then opt-in, restarts on): probing
 x_39=1 pinned ROW 41 active (lb:=1) and the harvest loop stored it as the
 unsound VLB "col41 >= x_39", while a pin of ROW 12 under x_10=1 became the
 unsound clique "x10=1 => x12=1" (row index 12 naming a binary column), which
@@ -1157,7 +1157,7 @@ optimality, geomean node ratio 1.03x -- 7 clearly better, 4 clearly worse,
 29 neutral, and exactly 1.00x on every bmilplib instance. Roughly 3% of
 nodes is not worth a default change, but it is a performance question worth
 re-measuring. Note the flag is
-structurally inert on tree-*/rndgraph-*: HBS_SD_EXACT skips -R there, so the
+structurally inert on tree-*/rndgraph-*: bilevel_sd_exact_row skips -R there, so the
 links never register and prop=0 vs prop=1 is bit-identical -- do not cite
 that family as evidence either way.
 
@@ -1208,7 +1208,7 @@ feastol-sized steps, which is its own (separate, measured) hang.
 
 ## Complementarity propagation mask history (from HighsDomain.cpp, propagateComplementarity)
 
-Deduction classes (HIGHS_COMPL_PROP): 1 = column pairs, 2 = row residual
+Deduction classes (bilevel_compl_propagation): 1 = column pairs, 2 = row residual
 nonbinding -> dual zero, 4 = dual positive -> pin row active. Default 5
 (1+4). With the scale-aware trigger margins, every PAIRWISE combination
 (masks 3, 5, 6) is sound: the margins dominate the tolerance amplification

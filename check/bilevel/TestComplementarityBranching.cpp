@@ -555,10 +555,22 @@ double enumerateOptimum(const ComplModel& m) {
   return best;
 }
 
+// These cases exercise pair BRANCHING, so the solve must branch: node cuts
+// only, no root cuts (the cut defaults of the pair API before the cut
+// options became the bilevel driver's, root on and node off, which close
+// these small models at the root).
+void branchWithNodeCuts(Highs& h) {
+  REQUIRE(h.setOptionValue("bilevel_compl_root_cuts", false) ==
+          HighsStatus::kOk);
+  REQUIRE(h.setOptionValue("bilevel_compl_node_cuts", true) ==
+          HighsStatus::kOk);
+}
+
 double solveWithPolicy(const ComplModel& m, const std::string& policy,
                        HighsInt rule = 0) {
   Highs h;
   h.setOptionValue("output_flag", false);
+  branchWithNodeCuts(h);
   h.setOptionValue("presolve", "off");
   h.setOptionValue("mip_complementarity_branching_rule", rule);
   REQUIRE(h.setOptionValue("mip_complementarity_branching_policy", policy) ==
@@ -696,6 +708,7 @@ TEST_CASE("compl-branching-pin-flip-and-noop-guard", "[compl_branching]") {
     recordStats() = RecordStats();
     Highs h;
     h.setOptionValue("output_flag", false);
+    branchWithNodeCuts(h);
     h.setOptionValue("presolve", "off");
     h.setOptionValue("mip_complementarity_branching_policy", policy);
     REQUIRE(h.passModel(lp) == HighsStatus::kOk);
@@ -1081,6 +1094,7 @@ double solveWithPoint(const ComplModel& m, const std::string& policy,
                       std::vector<double>* solution = nullptr) {
   Highs h;
   h.setOptionValue("output_flag", false);
+  branchWithNodeCuts(h);
   h.setOptionValue("presolve", "off");
   REQUIRE(h.setOptionValue("mip_complementarity_branching_policy", policy) ==
           HighsStatus::kOk);

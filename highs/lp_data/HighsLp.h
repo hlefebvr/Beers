@@ -316,7 +316,7 @@ class HighsLp {
   };
 
   struct HighsBilevelAnnotations {
-    // Populated only under HBS_SD_CAPBOUND_LAZY; empty otherwise.
+    // Populated only under bilevel_sd_capacity_bounds; empty otherwise.
     HighsSdCapBoundData sd_capbound;
     // Complementarity pairs (s_i, lambda_i) requiring s_i * lambda_i = 0,
     // where s_i is `first`'s residual from one of its own bounds (see

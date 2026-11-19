@@ -14,7 +14,9 @@ are given, the last one wins. The C++ solver API also enables it by default;
 The rule is part of lower-level presolve, enabled by default, and supports
 both `lp-lp` and `mip-lp`: the follower
 is continuous in either mode. `--follower-unboundedness-time-limit SECONDS`
-sets its budget, default 1 second; 0 skips it. The budget covers scanning,
+sets its budget, default 1 second; with 0 the check runs without a
+budget and reports "inconclusive" (the switch that skips it is
+`bilevel_follower_unboundedness_check=off`). The budget covers scanning,
 model construction, solving and certificate validation, and is limited by
 the remaining overall `-t` budget, including instance loading. These are
 cooperative deadlines, as in the underlying LP solver. The actual elapsed
@@ -110,8 +112,10 @@ root cuts, heuristics or tree search. An exhausted overall
 deadline returns Time limit and exit code 3. Both paths print a solving report,
 zero nodes and preparation phase timings. The result and check cost appear
 under `Bilevel Presolve -> Lower level -> Unboundedness`; its time is included
-in lower-level presolve and total preparation. `HBS_LL_PRESOLVE=off` disables
-this rule along with the rest of lower-level presolve.
+in lower-level presolve and total preparation. Only
+`bilevel_follower_unboundedness_check=off` disables it: with
+`bilevel_presolve_lower_level=off` the check still runs (the reductions do
+not, and the report says so), since it reads only the original follower.
 
 The cone is global and does not change down the tree, so this option runs once
 and adds no node-level LPs or cuts. Its cost can exceed the KKT presolve time

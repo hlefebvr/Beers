@@ -45,7 +45,7 @@ namespace highs::bilevel::core::sd_exact
   using InstanceData = highs::bilevel::util::InstanceData;
 
       // Certificate that binarizing the linking leader vars is sound
-      // (HBS_SD_EXACT gates on this; the structure report reuses it as its
+      // (bilevel_sd_exact_row gates on this; the structure report reuses it as its
       // budget_polytope_integral input). The implied-binary theorem needs
       // the leader polytope PROJECTED TO THE LINKING VARS to be INTEGRAL;
       // the class certified here is box + a laminar family of

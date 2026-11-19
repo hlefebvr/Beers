@@ -171,11 +171,11 @@ New option `Options::builtin_root_heuristics(bool)`, default `true`; CLI `--no-b
 | sepa-round greedy lane, `kRootDone` re-run, DVS-nopoint | `KktHeuristics` |
 | CLNS (complementarity RINS) and the root λ-overlay | `highs/mip/HighsRootPrimal.cpp` |
 
-Untouched: vanilla HiGHS heuristics (RINS, RENS, ziRound, shifting, FJ, …), node PADM (own knob:
-`padm_node_freq(0)`), and user heuristics (node rounding, `HBS_ROUND_NODES`, was removed 2026-10-25).
+Untouched: vanilla HiGHS heuristics (RINS, RENS, ziRound, shifting, FJ, …), node PADM (own option:
+`bilevel_padm_node`), and user heuristics (node rounding was removed 2026-10-25).
 
 Plumbing: CLNS and the overlay read the static `root_primal_config()` (env-only). The option
-must reach them without env mutation → a HiGHS option record (`mip_bilevel_root_heuristics`,
+must reach them without env mutation → a HiGHS option record (`bilevel_root_heuristics`,
 bool, default true) set by `HiGHSBilevelSolver` on the KKT model and checked in
 `HighsRootPrimal.cpp` next to `rpc.clns` / `rpc.root_overlay`. The bilevel side checks the
 `Options` value directly. Default `true` ⇒ byte-identical. Env knobs keep working (AND).
@@ -225,7 +225,7 @@ Lazy PADM/greedy/rounding instances are never built when off. Banner row shows i
 | `add_user_heuristic`, `set_builtin_root_heuristics`, node publication for kNode entries | `core/kkt_reformulation.{h,cpp}` |
 | `HiGHSBilevelSolver::add_heuristic`, `Options::builtin_root_heuristics`, banner row, `User heuristics` row | `core/solver.{h,cpp}`, `core/options.hpp` |
 | CLI `--no-builtin-root-heur` | `app/RunHighsBilevel.cpp` |
-| `kSolutionSourceBilevelUser` + per-point letter, `HighsCallbackOutput::mip_node_depth`, option `mip_bilevel_root_heuristics` | `mip/HighsMipSolverData.{h,cpp}`, `mip/HighsRootPrimal.cpp`, `lp_data/HighsCallback.{h,cpp}`, `lp_data/HighsOptions.h` |
+| `kSolutionSourceBilevelUser` + per-point letter, `HighsCallbackOutput::mip_node_depth`, option `bilevel_root_heuristics` | `mip/HighsMipSolverData.{h,cpp}`, `mip/HighsRootPrimal.cpp`, `lp_data/HighsCallback.{h,cpp}`, `lp_data/HighsOptions.h` |
 | Tests | `check/bilevel/TestUserHeuristics.cpp` (ctest `hbs_user_heur_*`) |
 
 ### Decisions the plan left open

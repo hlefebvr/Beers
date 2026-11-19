@@ -20,7 +20,7 @@ Profiles of the serial tree attributed large shares to `computeDual`,
 The replay counters (`<group>_ekk` lines, see [node_lp_trace.md](node_lp_trace.md))
 separate the causes:
 
-- The fresh-dual reuse (unconditional; formerly `HBS_EKK_DUAL_REUSE`) already removes
+- The fresh-dual reuse (unconditional; formerly a default-on gate) already removes
   the duplicate unperturbed `computeDual()` calls. The largest remaining
   avoidable call is the perturbed-cost one: a warm re-solve with a basic
   variable infeasible by more than 1e-3 perturbs its costs and recomputes the
@@ -72,31 +72,30 @@ nonbasic column, the dual infeasibilities are recomputed from current bounds
 on every solve, and `HEkkDual`'s ordinary flip/shift/phase-1 recovery handles
 a wrong sign.
 
-`HBS_EKK_PERSIST_CHECK=1` recomputes every reused value and compares it
-bitwise;
-`HBS_EKK_PERSIST_CHECK_CORRUPT=1` offsets each reused value before the
-comparison so that every check must fail.
+A persistence checker (an environment switch, removed with the code)
+recomputed every reused value and compared it bitwise; its corrupting control
+offset each reused value before the comparison so that every check had to
+fail.
 
 ## Reuses
 
-Unconditional since 2026-10-20; the former default-on gate names are given
-for reference to the evidence below.
+Unconditional since 2026-10-20; each was a default-on gate before.
 
-| Reuse (former gate) | Mechanism | Pivots |
+| Reuse | Mechanism | Pivots |
 |---|---|---|
-| solve-error cache (`HBS_EKK_SOLVE_ERROR_CACHE`) | reuse the last `factorSolveError()` value for an unchanged key, basic index and expected density | identical |
-| primal reuse (`HBS_EKK_PRIMAL_REUSE`) | reuse the last `computePrimal()` result for an unchanged key, basic index and nonbasic values | identical in every control |
-| row-wise repartition (`HBS_EKK_AR_REPARTITION`) | keep the row-wise matrix through partition-only invalidations; rewrite only reordered or repartitioned rows from a canonical copy | identical (bitwise equal to a fresh build) |
+| solve-error cache | reuse the last `factorSolveError()` value for an unchanged key, basic index and expected density | identical |
+| primal reuse | reuse the last `computePrimal()` result for an unchanged key, basic index and nonbasic values | identical in every control |
+| row-wise repartition | keep the row-wise matrix through partition-only invalidations; rewrite only reordered or repartitioned rows from a canonical copy | identical (bitwise equal to a fresh build) |
 
-Two further gates of the original branch, `HBS_EKK_PRIMAL_DELTA` (update
+Two further gates of the original branch, the primal delta (update
 `x_B -= B^{-1} sum a_j dx_j` with one FTRAN when only nonbasic values
-changed) and `HBS_EKK_DUAL_PERTURBED_REUSE` (reuse or update the previous
+changed) and perturbed-dual reuse (reuse or update the previous
 final rebuild's perturbed duals), changed rounding and were removed on
 2026-10-16 after a seed-paired set50 evaluation found them neutral or inert
 (pooled 0.997 and 1.001; the latter left 40/40 trees identical). The
 measurements below still name them as historical evidence; see
 [measured negatives](measured_negatives.md#node-lp-matrix-bookkeeping).
-The opt-in `HBS_FREEZE_GUARD_TREE` (sample the frozen-randvec guard on warm
+The opt-in tree-wide freeze guard (sample the frozen-randvec guard on warm
 tree solves only, with no HEkk backstop on the resident LP; it changed
 tie-breaking) was removed on 2026-10-17 after the set50 and tl43
 evaluations; the tables below keep its columns as historical evidence.
@@ -111,8 +110,8 @@ keeps every decision.
 The integration into `perf/node-lp-integration` also contains PR #17. Its
 proof-local row-max scan remains the sole owner of proof-only column maxima;
 The row-wise repartition only retains and repartitions row coefficient storage.
-Finite-math builds keep the original proof accessor (the
-`HBS_EKK_INFEAS_ROWMAX=0` switch was removed on 2026-10-20). A canonical row copy costs `nnz * (sizeof(HighsInt) + sizeof(double))`
+Finite-math builds keep the original proof accessor (the switch that
+turned the proof-local scan off was removed on 2026-10-20). A canonical row copy costs `nnz * (sizeof(HighsInt) + sizeof(double))`
 for column indices and coefficients, plus one byte per column and row and
 a dirty-row index list (up to `num_row * sizeof(HighsInt)`, excluding allocator
 capacity). It shares the resident row starts. With 32-bit indices, the
@@ -138,7 +137,7 @@ Five traces captured with the pre-change binary (`-j 1`, 60 s), replayed with
 gate-off replay of the same repetition (xuLarge1000-5: mean of 5
 repetitions; others: 1-2). Single-run noise is about 5%.
 
-| Trace | Warm solves | exact bundle warm / restore | `HBS_FREEZE_GUARD_TREE` warm | all gates warm / restore |
+| Trace | Warm solves | exact bundle warm / restore | tree freeze guard warm | all gates warm / restore |
 |---|---:|---|---|---|
 | xuLarge1000-5 | 48 | 1.03 / 0.73 | 0.96 | 0.80 / 0.85 |
 | cap6000-0.9 | 30,847 | 0.96 / 0.95 | 0.78 | 0.70 / 0.82 |
@@ -146,9 +145,10 @@ repetitions; others: 1-2). Single-run noise is about 5%.
 | mine-166-5_0_100 | 2,904 | 0.94 / 0.97 | 0.87 | 0.82 / 0.93 |
 | mitre-0.1 | 3,863 | 0.97 / 0.92 | 0.84 | 0.85 / 0.84 |
 
-The exact bundle is `SOLVE_ERROR_CACHE + PRIMAL_REUSE + AR_REPARTITION`; its
+The exact bundle is the solve-error cache, primal reuse and row-wise
+repartition; its
 outcome digests equal the gate-off replay on all five traces. Replay with
-`HBS_FREEZE_GUARD_TREE` keeps the vectors frozen for every record, so it
+the tree freeze guard keeps the vectors frozen for every record, so it
 overstates freezing where the full solver's tree guard still latches
 (mitre-0.1).
 
@@ -207,7 +207,7 @@ cost there because restore solves dominate that tree.
   tree-25_1-3-3_001 in `mip-lp`, 7 plain MIPs) agree on status and objective
   with every gate on; the exact bundle reproduces node and LP-iteration counts
   on all 25.
-- About 1.9 million full-solver `HBS_EKK_PERSIST_CHECK` comparisons over 10
+- About 1.9 million full-solver persistence-checker comparisons over 10
   instances with every gate on (two builds): no failure; the largest deviation of an
   incremental update was 9.4e-7 absolute (mitre-0.1, within 1e-9 relative).
 - Bilevel CTest suite green with gates off and with every gate on; the HiGHS
@@ -219,14 +219,14 @@ cost there because restore solves dominate that tree.
 ## Recommendation
 
 Default on since 2026-10-15 and unconditional since 2026-10-20 (the `=0`
-switches were removed): the exact bundle (`HBS_EKK_SOLVE_ERROR_CACHE`,
-`HBS_EKK_PRIMAL_REUSE`, `HBS_EKK_AR_REPARTITION`). The original controls matched final nodes and LP iterations
+switches were removed): the exact bundle (solve-error cache, primal reuse,
+row-wise repartition). The original controls matched final nodes and LP iterations
 and reported 1-15% higher nodes per second on 8 of 9 instances. This is
 historical local evidence; the combined build needs separate evaluation.
 The 2026-10-16 seed-paired set50 evaluation (campaign `stack-eval-20261016`
-in the evaluation scratchpad) removed `HBS_EKK_DUAL_PERTURBED_REUSE` (inert:
-1.001, 40/40 identical trees) and `HBS_EKK_PRIMAL_DELTA` (0.997, within
-noise). `HBS_FREEZE_GUARD_TREE` measured a pooled time-limit node-rate gain
+in the evaluation scratchpad) removed perturbed-dual reuse (inert:
+1.001, 40/40 identical trees) and the primal delta (0.997, within
+noise). The tree freeze guard measured a pooled time-limit node-rate gain
 of 7.8% with solved-instance time neutral (1.001), driven by one instance;
 the time-limit-heavy tl43 check found 1.019 (seed spread 0.990-1.075) and no
 newly solved instance, and the knob was removed on 2026-10-17

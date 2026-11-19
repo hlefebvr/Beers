@@ -10,7 +10,7 @@ scores become pivot noise, and an 80%-dense row rides in every node LP.
 The aggregation extracts what the block PROVES into a handful of ordinary rows
 over the original KKT columns; no `z` column reaches the MIP search.
 
-## Root aggregation is the only -R semantics (HBS_SD_AGGREGATE retired)
+## Root aggregation is the only -R semantics (the aggregation mode knob retired)
 
 `-R` now means exactly one thing — **root aggregation**: nothing is built
 into `model_` pre-presolve; `setup_sd_aggregate_root_template` installs the
@@ -23,7 +23,7 @@ and the root-scale LP once instead of twice. Certified over three
 434-instance sweeps: 347 solved vs aggregate-and-drop's 346, leading on
 all metrics.
 
-The `HBS_SD_AGGREGATE` mode knob is retired: the historical modes were
+The aggregation mode knob is retired: the historical modes were
 `0` (the static z-block kept as model rows/columns — DELETED together with
 the whole model-resident z machinery: `add_linearized_sd`, the OE row
 builders, the product-triple stack), `1` ("aggregate-and-drop", the former
@@ -72,8 +72,9 @@ on both sides so they agree term for term — the build-time
 and no term is silently dropped. It is inert on the curated 434 (without a
 lambda range the newly-acceptable links have free duals, which C1/C2 decline
 too); it bites only where a link has an open `C_p x` box, a closed `D_p y` box
-and a finite lambda corner. See `HBS_SD_GATE_SCREEN` for the coverage census and
-`check/bilevel/instances/synthetic/synth_gatemix` for a worked one-link case.
+and a finite lambda corner. The coverage census was taken with a gate-screen
+diagnostic since removed; `check/bilevel/instances/synthetic/synth_gatemix`
+is a worked one-link case.
 
 ## Why the corners are needed, and why these
 
@@ -101,13 +102,13 @@ corners supply both regimes as standing rows.
 
 ## Knobs
 
-- `HBS_SD_AGGREGATE_CORNERS=0` — dual-optimal row only (no regime corners).
-- `HBS_SD_AGGREGATE_ROWS=0` — skip the whole presolve-end derivation.
+- `bilevel_sd_root_corners=off` — dual-optimal row only (no regime corners).
+- `bilevel_sd_root_block=off` — skip the whole presolve-end derivation.
   (It no longer means "deliver as pooled cuts": there is no cut path any
   more.)
-- `HBS_SD_AGGREGATE_WARM=0` — retired 2026-08 (warm root start is
+- The cold root start — retired 2026-08 (warm root start is
   unconditional).
-- `HBS_SD_ROOT_GATE=1` and `HBS_SD_AGGREGATE_PROTECT=0` — **DELETED
+- The root-gate arm and its unprotected-cut variant — **DELETED
   2026-09**, together with `addSdRootAggregateCuts`.  The root-gate arm
   deferred the vacuity gate to the root LP and delivered the aggregate as
   a protected pool cut; it measured 1.65-3x tree inflation on interKP/OR
@@ -125,8 +126,8 @@ corners supply both regimes as standing rows.
 
 ## Historical: mode 1, "aggregate-and-drop" (DELETED, was the default)
 
-(All mode numbers below are historical `HBS_SD_AGGREGATE` values; the knob
-itself is retired.)
+(All mode numbers below are historical values of the aggregation mode knob;
+the knob itself is retired.)
 
 Mode 1 built the full block into `model_` pre-presolve, solved a full-model
 EF LP copy, dual-aggregated the block rows, and deleted the block
@@ -160,10 +161,10 @@ By label on the 270: harmful (20) **0.25**, helpful (59) **1.17**, neutral
 (191) **0.97**. Per family vs the block: OR 0.22, general 0.74, KNP 0.80,
 neos 1.13, miplib-dm 1.20, interKP 1.35, 2AP 0.94.
 
-Mode 1 carried two knobs that died with it: `HBS_SD_AGGREGATE_LP_FRAC`
-(default 0.01 — cap the EF LP at this fraction of the time limit; median
-cost 0.015 s but exceeding 5 s on 15 of the 270, where the block was simply
-kept) and `HBS_SD_AGGREGATE_PRESOLVE=0` (solve the EF LP without presolve).
+Mode 1 carried two knobs that died with it: an EF LP time cap (default 0.01
+of the time limit; median cost 0.015 s but exceeding 5 s on 15 of the 270,
+where the block was simply kept) and a switch to solve the EF LP without
+presolve.
 
 Mode 1 also carried the **contiguity wart**: the block was built into
 `model_` and then deleted (`drop_sd_block`), whose correctness rested on its

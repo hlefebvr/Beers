@@ -1082,7 +1082,7 @@ bool HighsTreeSearchDriver::run() {
   }
 
   // =========================================================================
-  // Asynchronous tree search (pair models, --parallel-tree;
+  // Asynchronous tree search (pair models, bilevel_parallel_tree;
   // mip_search_simulate_concurrency keeps the barrier loop above).
   // Rationale and measurements:
   // docs/parallel_tree_search.md.

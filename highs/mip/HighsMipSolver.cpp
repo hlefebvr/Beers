@@ -112,15 +112,25 @@ void HighsMipSolver::reportRunBanner() {
   const bool has_pairs = !model_->bilevel_.pairs.empty() ||
                          !model_->bilevel_.row_pairs.empty();
   const bool tree_on = getMaxNumWorkers() > 1;
+  // The loop HighsTreeSearchDriver selects: mip_search_simulate_concurrency
+  // replays the barrier loop on pair models too.
   const bool tree_async =
-      tree_on && has_pairs;
+      tree_on && has_pairs && !options_mip_->mip_search_simulate_concurrency;
   std::cout << "[parallel] threads=" << nthreads
             << "  tree-search=" << (tree_on ? "on" : "off");
   if (tree_on) std::cout << (tree_async ? " (async)" : " (barrier)");
   std::cout << '\n';
 
-  // Full effective configuration (env value with trailing '*' if overridden,
-  // else the default). One place to see every tuning flag for a run.
+  // Full effective configuration: the feature controls (options), then the
+  // remaining environment parameters (value with a trailing '*' if set, else
+  // the default).
+  {
+    std::cout << "[config] features";
+    for (const auto& c : highs::bilevel::core::feature_controls())
+      std::cout << " " << c.name << "="
+                << highs::bilevel::core::feature_control_value(*options_mip_, c);
+    std::cout << "\n";
+  }
   auto ev = [](const char* n, const char* def) -> std::string {
     const char* v = std::getenv(n);
     return v ? std::string(v) + "*" : std::string(def);
@@ -128,16 +138,21 @@ void HighsMipSolver::reportRunBanner() {
   std::cout << "[config] max-workers=" << getMaxNumWorkers() << "\n";
   std::cout << "[config] cut-detector window=" << ev("HBS_CUTUSE_WINDOW", "50")
             << " minfrac=" << ev("HBS_CUTUSE_MINFRAC", "0.15") << "\n";
-  std::cout << "[config] cuts compl=" << options_mip_->mip_complementarity_cuts
-            << " root=" << options_mip_->mip_complementarity_root_cuts
-            << " node=" << options_mip_->mip_complementarity_node_cuts
+  std::cout << "[config] cuts compl="
+            << highs::bilevel::core::compl_cuts_enabled(*options_mip_)
+            << " root="
+            << highs::bilevel::core::compl_root_cuts_lane(*options_mip_)
+            << " node="
+            << highs::bilevel::core::compl_node_cuts_lane(*options_mip_)
             << " branch-rule="
             << options_mip_->mip_complementarity_branching_rule
             << " policy=" << complementarityBranchingPolicyName(*options_mip_)
             << " point=" << complementarityBranchingPointName(*options_mip_)
             << " freq=" << options_mip_->mip_complementarity_cut_frequency
-            << " globalize=" << ev("HIGHS_COMPL_GLOBALIZE", "2")
-            << " redcost=" << ev("HIGHS_COMPL_REDCOST", "3") << "\n";
+            << " globalize="
+            << options_mip_->bilevel_node_cut_globalization
+            << " redcost="
+            << options_mip_->bilevel_reduced_cost_tightening << "\n";
 }
 
 namespace {
@@ -763,7 +778,7 @@ if (!submip && std::getenv("HBS_FACE_CANON_STATS")) {
 // is default-ON this would otherwise write to stdout on every solve of a
 // pair-carrying model, ignoring output_flag/log_options -- a behaviour
 // change for library consumers and for anything parsing solver output.
-if (!submip && lambdaCleanupEnabled() &&
+if (!submip && options_mip_->bilevel_dual_cleanup &&
     std::getenv("HBS_LAMBDA_CLEANUP_STATS")) {
   const auto& lc = mipdata_->lambda_cleanup_;
   // repair_attempts_ in the gate too: the user-solution repair can fire at

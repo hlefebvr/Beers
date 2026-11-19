@@ -8,12 +8,13 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 > `setup_separation_model`, `build_separation_model_into`,
 > `presolve_sep_model`, `remap_form` and the stored affine maps
 > (`sep_primal_amap_` / `sep_dual_amap_`) are gone, together with
-> `HBS_SEP_PRESOLVE`, `HBS_SEP_DUPCOL_MERGE`, `HBS_VI_TIMING`,
-> `HBS_R_BOXBOUNDS`, `HBS_SD_MARGIN` and the fork's `presolve_no_duplicate_col_merge` HiGHS
-> option (nothing else ever set it).
+> their environment switches (separation-model presolve, the duplicate-column
+> merge, the VI timing print, box-bound corners, the OBBT margin) and the
+> fork's `presolve_no_duplicate_col_merge` HiGHS option (nothing else ever set
+> it).
 >
 > They existed to solve OBBT bound LPs for the SD overestimator corners.
-> `HBS_R_BOXBOUNDS=1` -- reading those corners straight off the committed
+> Box-bound corners -- reading those corners straight off the committed
 > column box, zero LPs -- became the default in 2026-08 and beat the sweep on
 > every axis including SOUNDNESS (the sweep proved an INVALID optimum on
 > general30-30-30-20-20-9).  After that flip, every `optimize_over` call site
@@ -32,9 +33,9 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 # Staged from kkt_reformulation.h -> separation_model_presolve.md
 
-## OBBT refine margin and the miblp_20_20_50 incident (HISTORICAL -- SdExprBoundRefiner and HBS_SD_MARGIN deleted 2026-09; the lesson is kept, the knob is gone)
+## OBBT refine margin and the miblp_20_20_50 incident (HISTORICAL -- SdExprBoundRefiner and its margin switch deleted 2026-09; the lesson is kept, the knob is gone)
 
-The SD McCormick overestimator facets are built from the refined OBBT bounds and are exactly tight at the true optimum on some instances. A razor-tight exact OBBT optimum can then be invalidated by a ~1e-15 perturbation (e.g. an -march FMA, or just a different LP tolerance), so the cut cuts OFF the true optimum -- unsound: miblp_20_20_50 returned Optimal at -245.53 versus the true -285.82. The chosen margin 1e-9 is ~1e6x above FP noise and well below feastol (1e-6/1e-7), so it never collides with the cut-firing thresholds. (HBS_SD_MARGIN=0 used to restore the pre-fix razor-tight behaviour for A/B measurement; the knob no longer exists. The lesson survives its removal: a bound published as RIGOROUS must be rounded outward at the source. Every surviving corner now comes from exact committed column bounds via cix_box_bounds rather than an LP optimum, so there is nothing left to margin -- but any future path that publishes an LP-derived bound needs one again.)
+The SD McCormick overestimator facets are built from the refined OBBT bounds and are exactly tight at the true optimum on some instances. A razor-tight exact OBBT optimum can then be invalidated by a ~1e-15 perturbation (e.g. an -march FMA, or just a different LP tolerance), so the cut cuts OFF the true optimum -- unsound: miblp_20_20_50 returned Optimal at -245.53 versus the true -285.82. The chosen margin 1e-9 is ~1e6x above FP noise and well below feastol (1e-6/1e-7), so it never collides with the cut-firing thresholds. (A margin of 0 used to restore the pre-fix razor-tight behaviour for A/B measurement; the knob no longer exists. The lesson survives its removal: a bound published as RIGOROUS must be rounded outward at the source. Every surviving corner now comes from exact committed column bounds via cix_box_bounds rather than an LP optimum, so there is nothing left to margin -- but any future path that publishes an LP-derived bound needs one again.)
 
 ## Objective-independent separation-model presolve (HISTORICAL -- presolve_sep_model deleted 2026-09)
 
@@ -45,7 +46,7 @@ optimize_over re-solves the reduced model with a different directional objective
 
 ## ParallelRowsAndCols dup-col poisoning post-mortem (HISTORICAL -- presolve_sep_model deleted 2026-09)
 
-The `presolve_no_duplicate_col_merge` option switches off only the duplicate-COLUMN merge; the rest of the ParallelRowsAndCols rule still fires and produces a reduced model whose affine map returns a WRONG value for a directional re-objective -- not a detectable failure that would unwind to no_bound, but a plausible-looking number. Measured on inter-fire tree-25 under -R: min lambda_p came back as 19 (and 2, and 1) on rows whose true minimum is 0. OE1 is the McCormick facet from (lambda - lambda_lo)(u - u_hi) <= 0, so a lambda_lo above the true minimum makes the facet INVALID and it cuts off feasible points: with the dual columns carrying finite upper bounds this turned a solve with known optimum 13 into a spurious "Infeasible". Without those bounds the same corruption is still present, just smaller (3 of 24 rows got lambda_lo = 1 instead of 0), i.e. -R had been building a few invalid facets on this family all along -- it simply happened not to remove the optimum. Turning the whole rule off restores bit-exact agreement with the un-presolved path on all 24 rows. HBS_SEP_DUPCOL_MERGE=1 restores the old behaviour for A/B.
+The `presolve_no_duplicate_col_merge` option switches off only the duplicate-COLUMN merge; the rest of the ParallelRowsAndCols rule still fires and produces a reduced model whose affine map returns a WRONG value for a directional re-objective -- not a detectable failure that would unwind to no_bound, but a plausible-looking number. Measured on inter-fire tree-25 under -R: min lambda_p came back as 19 (and 2, and 1) on rows whose true minimum is 0. OE1 is the McCormick facet from (lambda - lambda_lo)(u - u_hi) <= 0, so a lambda_lo above the true minimum makes the facet INVALID and it cuts off feasible points: with the dual columns carrying finite upper bounds this turned a solve with known optimum 13 into a spurious "Infeasible". Without those bounds the same corruption is still present, just smaller (3 of 24 rows got lambda_lo = 1 instead of 0), i.e. -R had been building a few invalid facets on this family all along -- it simply happened not to remove the optimum. Turning the whole rule off restores bit-exact agreement with the un-presolved path on all 24 rows. An environment switch that re-enabled the merge restored the old behaviour for A/B.
 
 ## Duplicate-column merge disable: measurements (HISTORICAL -- presolve_sep_model deleted 2026-09)
 
@@ -61,4 +62,4 @@ The builder carries the original variable types, so on (mixed-)integer instances
 
 ## first_oes bound-LP bottleneck profile (HISTORICAL -- first_oes_cix_plus_pass is now LP-free)
 
-The max(C_i x) pass is the measured bottleneck of the -R root-VI construction on row-heavy, near-all-lower-level instances. Confirmed via HBS_VI_TIMING: ~4.6 ms per solve, essentially unrelated to how sparse the per-row objective is -- so the optimize_over sparse-cost-vector fix does not touch this cost; only fewer, or parallel, solves do.
+The max(C_i x) pass is the measured bottleneck of the -R root-VI construction on row-heavy, near-all-lower-level instances. Confirmed via the VI timing print: ~4.6 ms per solve, essentially unrelated to how sparse the per-row objective is -- so the optimize_over sparse-cost-vector fix does not touch this cost; only fewer, or parallel, solves do.

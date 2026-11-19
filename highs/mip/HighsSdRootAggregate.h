@@ -5,7 +5,8 @@
 /*                                                                       */
 /**@file mip/HighsSdRootAggregate.h
  * @brief One-shot root aggregation of the strong-duality z-block, derived
- * in PRESOLVED space (the -R default; the HBS_SD_AGGREGATE mode knob is retired).
+ * in PRESOLVED space (the -R default; the former mode switch is retired,
+ * on/off is bilevel_sd_root_block).
  *
  * The bilevel wrapper installs the mapped SD template as pure bookkeeping
  * (HighsSdTemplate::aggregate_root); remapSdTemplate pushes it through the
@@ -52,7 +53,7 @@ struct HighsMipSolverData;
 /// mappable (6 of the 45 such espresso templates got a root block).
 bool sdTemplateCoveredOnStoredBoxes(const HighsLp::HighsSdTemplate& tmpl);
 
-/// PRESOLVE-END stage (HBS_SD_AGGREGATE_ROWS, default 1), the only stage:
+/// PRESOLVE-END stage (bilevel_sd_root_block, default 1), the only stage:
 /// assemble the z-block from the mapped template, probe the plain
 /// presolved LP and evaluate the vacuity gate at its optimum (vacuous on
 /// 252/434 measured -- the EF is then never solved), and append the

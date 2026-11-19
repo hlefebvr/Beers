@@ -418,7 +418,7 @@ namespace highs::bilevel
           0.1 * double(r_.heur_.padm_opts_.nominal_time_limit));
       }
 
-      // HBS_DVS_NOPOINT (default ON, see root_primal.hpp): the root is done (this call point is
+      // bilevel_dvs_no_point (default ON, feature_controls.h): the root is done (this call point is
       // only reached when the root LP is not infeasible), the whole root
       // portfolio ran -- both passes -- and there is still NO point: run the
       // root-LP DVS once more, seeded at the last root point the portfolio
@@ -430,7 +430,7 @@ namespace highs::bilevel
                                   HighsCallbackInput* data_in,
                                   bool after_pass)
       {
-        if (!root_primal_config().dvs_nopoint || r_.heur_.dvs_nopoint_done_)
+        if (!r_.heur_.features_.bilevel_dvs_no_point || r_.heur_.dvs_nopoint_done_)
           return;
         r_.heur_.dvs_nopoint_done_ = true;
         // data_out is the ENTRY snapshot: a portfolio pass run in this same
@@ -780,11 +780,11 @@ namespace highs::bilevel
         // decides optimality itself (the tree still proves it) and never
         // suppresses a heuristic that could still improve the incumbent.
         m_.root_dual_bound_ = data_out_->mip_dual_bound;
-        // HBS_ROOT_OVERLAY (default ON, see root_primal.hpp): the MIP side ran the lambda
+        // bilevel_root_dual_overlay (default ON): the MIP side ran the lambda
         // overlay on the root LP point before this callback, and the tree
         // may already hold an incumbent at the root bound -- then the whole
         // portfolio is pure cost (the tree closes at the root).
-        stopped_at_bound_ = rpc_.root_overlay
+        stopped_at_bound_ = m_.features_.bilevel_root_dual_overlay
           && h_.at_root_bound(double(data_out_->mip_primal_bound));
         if (stopped_at_bound_ && rpc_.log)
           std::fprintf(stderr, "[root-stack] skip-at-bound incumbent=%.10g "
@@ -978,7 +978,7 @@ namespace highs::bilevel
         return StopReason::kNone;
       }
 
-      // ---- PADM twin lanes (HBS_PADM_LANES) ----------------------------
+      // ---- PADM twin lanes (bilevel_padm_lanes) ----------------------------
       // At -j >= 2, cold PADM runs start HERE, beside the serial chain
       // below, each on its own instance from the published root LP point
       // (never the alternate seed): "dual first" seeds the root DUALS, so
@@ -994,22 +994,23 @@ namespace highs::bilevel
       // the wall clamp), and NEVER charged to heur_spent_ -- the sepa
       // lane's `heur_pool_left() <= 0` gate reads it.
       //
-      // HBS_PADM_LANES=2 is the sequential measurement arm: the same two
-      // runs with the same budgets, one after the other on the pass's
-      // timeline after the alternate pass, at any -j.  0 is off; any
-      // other value means 1.
+      // bilevel_padm_lanes (default on) runs them on spare threads only.
+      // The test hook HBS_TEST_PADM_LANES_SEQUENTIAL=1 runs the same two
+      // runs with the same budgets one after the other on the pass's
+      // timeline after the alternate pass, at any -j (ctest
+      // hbs_deterministic_backend_highs); it is no feature control.
       // (design record: docs/heuristics.md, "PADM twin lanes (2026-09-29)")
       void
       RootHeuristicPass::start_padm_lanes()
       {
-        const int lanes_mode =
-          ::highs::bilevel::util::hbs_env_int("HBS_PADM_LANES", 1);
-        lanes_seq_ = lanes_mode == 2;
+        const bool lanes_on = m_.features_.bilevel_padm_lanes;
+        lanes_seq_ = lanes_on && ::highs::bilevel::util::hbs_env_on(
+                                     "HBS_TEST_PADM_LANES_SEQUENTIAL", false);
         const int host_threads = int(m_.padm_opts_.threads);
         n_lanes_ = 0;
         if (lanes_seq_)
           n_lanes_ = 2;
-        else if (lanes_mode != 0)
+        else if (lanes_on)
           n_lanes_ = host_threads >= 3 ? 2 : (host_threads >= 2 ? 1 : 0);
         if (n_lanes_ > 0)
           {
@@ -1018,7 +1019,7 @@ namespace highs::bilevel
             constexpr double max_nnz = 5e6;
             const double nnz = double(model_.getLp().a_matrix_.numNz());
             std::string skip;
-            if (m_.padm_opts_.mode == 0)
+            if (!m_.padm_opts_.root)
               skip = "PADM off";
             else if (stopped_at_bound_)
               skip = "incumbent at the root bound";
@@ -1123,7 +1124,7 @@ namespace highs::bilevel
       // dropping four that each had a comment saying why they were there.
       // All four were live at the defaults:
       //
-      //   HBS_ROUND=0 stopped disabling the root polish entirely (a
+      //   bilevel_rounding=off stopped disabling the root polish entirely (a
       //     shipped, documented configuration, set by the six ctg-paper-*
       //     all-heuristics-off baselines, which were then running a
       //     polish LP per greedy candidate);
@@ -1284,7 +1285,7 @@ namespace highs::bilevel
         // guard is re-taken on BOTH seeds.  It used to be duplicated into
         // two twins, and the second one had to be told about the first's
         // guard by hand.
-        if (m_.padm_opts_.mode == 0 || stopped_at_bound_ || stop_)
+        if (!m_.padm_opts_.root || stopped_at_bound_ || stop_)
           return;
         // PADM runs UNCONDITIONALLY when the chain reaches it.  With no
         // point in hand it is also handed the whole remaining effort
@@ -1304,11 +1305,11 @@ namespace highs::bilevel
       // no-point run.  Neither word is the NAME of a run: the names say
       // what the walk starts from.
       //
-      // HBS_DVS_ROOTLP (default ON, see root_primal.hpp): root-LP DVS as a regular lane AHEAD
+      // bilevel_dvs_root_lp (default ON, feature_controls.h): root-LP DVS as a regular lane AHEAD
       // of PADM, with the short cap (HBS_DVS_TIME, default 1 s, no start
       // presolve), only where the completion
       // does not open the chain (coupling-heavy models, coupling > 0.10,
-      // or HBS_GREEDY=0) -- there PADM is otherwise the only
+      // or bilevel_greedy=off) -- there PADM is otherwise the only
       // producer.  The lane is INDEPENDENT: its point neither cuts nor
       // seeds PADM, it competes in inject_best (and, as a point in hand,
       // shrinks PADM's no-point cap via have_point()).  Measured and
@@ -1319,7 +1320,7 @@ namespace highs::bilevel
       void
       RootHeuristicPass::run_dvs_lane()
       {
-        const bool dvs_rootlp = rpc_.dvs_rootlp;
+        const bool dvs_rootlp = m_.features_.bilevel_dvs_root_lp;
         const double dvs_rootlp_time = rpc_.dvs_time;
         const bool completion_opens = m_.greedy_enabled_;
         // Skip the lane when the root LP itself was expensive: the lane's
@@ -1346,13 +1347,14 @@ namespace highs::bilevel
             stopped_at_bound_ = true;
             return;
           }
-        // dvs_early_nopoint (on whenever HBS_DVS_NOPOINT is): the
+        // The early no-point call (on whenever bilevel_dvs_no_point is): the
         // lane found nothing because its cold start ran out of its short
         // cap (no presolve: satellites2-40 spends the whole 1 s in the
         // start LPs) and no point is in hand -> run the fallback
         // configuration NOW, ahead of PADM's no-point override, instead
         // of at the end of root.
-        const bool early_fb = rpc_.dvs_early_nopoint;
+        // The early no-point fallback is the no-point search, run early.
+        const bool early_fb = m_.features_.bilevel_dvs_no_point;
         const double root_eff =
           double(data_out_->synthetic_ticks) / double(det_ticks_per_sec());
         const bool skip_root_cost = root_eff > rootlp_cost_max * dvs_rootlp_time;
@@ -1543,7 +1545,7 @@ namespace highs::bilevel
           }
       }
 
-      // HBS_DVS: last engine, on the best candidate the CHAIN produced --
+      // bilevel_dvs_seeded: last engine, on the best candidate the CHAIN produced --
       // the lane candidates are not in `cands` yet, so this call is the
       // one a lanes-off pass makes.  A lane's better objective is not a
       // better DVS seed: on 2AP05-2 the dual-seed lane's -29.5 walks to
@@ -1691,7 +1693,7 @@ namespace highs::bilevel
         // |ub| the original-space objective.  NOT rel * max(1, |ub|): below
         // |ub| = 1 that is an absolute 1e-4 the solver does not grant, so
         // the root stack would skip its engines (PADM, DVS, the whole
-        // portfolio under HBS_ROOT_OVERLAY) on a root the tree still has to
+        // portfolio under bilevel_root_dual_overlay) on a root the tree still has to
         // close.  The integral-objective rounding only makes the solver
         // stop earlier, so this test stays on the safe side of it.
         return obj - lb <= std::max(opt_gap_tol() * std::fabs(obj),
@@ -1808,7 +1810,7 @@ namespace highs::bilevel
                               const char* tag, const char* row)
       {
         const RootPrimalConfig& rpc = root_primal_config();
-        if (!rpc.dvs || r_.sd_exact_mode())
+        if (!r_.heur_.features_.bilevel_dvs_seeded || r_.sd_exact_mode())
           return;
         // dvs_max_nnz: the seeded walk is DEAD on big models, so do not
         // pay its start LP there.  Measured over rpb-lean-434 and
@@ -1933,9 +1935,8 @@ namespace highs::bilevel
         // HBS_NODE_HEUR_START (default 5s). Easy instances finish inside
         // the warm-up and never pay; only genuinely hard instances, still
         // running after it, get node-level heuristic effort.
-        Real node_heur_start = Real(5);
-        if (const char* s = std::getenv("HBS_NODE_HEUR_START"))
-          node_heur_start = Real(std::atof(s));
+        const Real node_heur_start =
+          Real(::highs::bilevel::util::hbs_env_number("HBS_NODE_HEUR_START", 5));
         if (!r_.heur_.node_heur_off_ && r_.heur_.heur_clock(data_out) >= node_heur_start)
           {
             r_.heur_.node_heur_ran_this_call_ = false;
@@ -2393,9 +2394,8 @@ namespace highs::bilevel
         // The ceiling only ever binds where the fraction was going to exceed
         // it, so on every instance whose old probe was under 10 s this is
         // bit-identical.  HBS_PADM_PROBE=0 disarms the probe.
-        Real probe_frac = Real(0.4);
-        if (const char* pf = std::getenv("HBS_PADM_PROBE"))
-          probe_frac = Real(std::atof(pf));
+        const Real probe_frac =
+          Real(::highs::bilevel::util::hbs_env_number("HBS_PADM_PROBE", 0.4));
         constexpr Real probe_max = Real(10);
         const Real probe_secs = std::min(probe_frac * time_cap, probe_max);
         const double probe_ticks = probe_frac > Real(0)
@@ -2433,10 +2433,6 @@ namespace highs::bilevel
         if (Dimension(data_out->mip_solution.size()) != ::highs::bilevel::util::hgs_num_vars(r_.model_))
           return cand;  // no root point available
 
-        const Index n_duals = r_.data_.num_ll_duals();
-        RealVector root_duals(n_duals);
-        for (Index k = 0; k < n_duals; ++k)
-          root_duals[k] = data_out->mip_solution[r_.first_dual_var_idx_ + k];
         RealVector root_primals(r_.data_.num_primal_vars);
         for (Index v = 0; v < r_.data_.num_primal_vars; ++v)
           root_primals[v] = data_out->mip_solution[v];
@@ -2538,10 +2534,10 @@ namespace highs::bilevel
             r_.heur_.padm_problem_->drop_warm_state();
             spec.record_warm = true;
           }
-        const bool seed_primal = r_.heur_.padm_opts_.seed_primal;
-        spec.seed = seeded ? &r_.heur_.greedy_seed_xy_
-                           : (seed_primal ? &root_primals : &root_duals);
-        spec.seed_first = seeded || seed_primal;
+        // Primal seed: the root (x, y), opening with the 2nd problem, as the
+        // standalone PADM does.
+        spec.seed = seeded ? &r_.heur_.greedy_seed_xy_ : &root_primals;
+        spec.seed_first = true;
         spec.cut = seeded;
         spec.cut_rhs = greedy_cut_rhs;
 
@@ -3065,11 +3061,12 @@ namespace highs::bilevel
       KktHeuristics::padm_run_node(const HighsCallbackOutput* data_out,
                       HighsCallbackInput* data_in)
       {
-        // With the built-in ROOT heuristics off no root PADM run built the
-        // persistent instance; node PADM is not a root heuristic, so it
-        // builds the instance at its first run instead (prepare below).
-        const bool lazy_build = !r_.heur_.builtin_root_
-          && r_.heur_.padm_opts_.mode != 0 && !r_.heur_.padm_problem_
+        // With the built-in ROOT heuristics or root PADM off no root PADM run
+        // built the persistent instance; node PADM is not a root heuristic,
+        // so it builds the instance at its first run instead (prepare below).
+        const bool lazy_build =
+          (!r_.heur_.builtin_root_ || !r_.heur_.padm_opts_.root)
+          && !r_.heur_.padm_problem_
           && !r_.heur_.padm_lazy_failed_;
         node_heur_scaffold(
           r_.heur_.padm_opts_.node_freq > 0
@@ -3098,18 +3095,6 @@ namespace highs::bilevel
             return bool(r_.heur_.padm_problem_);
           },
           [&](Real pool, Real& injected_obj) -> int {
-            const Index n_duals = r_.data_.num_ll_duals();
-            // node_duals is consumed only by the non-default dual seed side
-            // (its other consumer, the node-pattern localization, was
-            // removed), so build it lazily instead of on every cadence fire
-            RealVector node_duals;
-            if (!r_.heur_.padm_opts_.seed_primal)
-              {
-                node_duals.resize(n_duals);
-                for (Index k = 0; k < n_duals; ++k)
-                  node_duals[k] =
-                    data_out->mip_solution[r_.first_dual_var_idx_ + k];
-              }
             RealVector node_primals(r_.data_.num_primal_vars);
             for (Index v = 0; v < r_.data_.num_primal_vars; ++v)
               node_primals[v] = data_out->mip_solution[v];
@@ -3193,10 +3178,7 @@ namespace highs::bilevel
               .objective_cut(false)
               .compute_hpr_bound(false)
               .strong_duality_error_tol(Real(1e-8));
-            if (r_.heur_.padm_opts_.seed_primal)
-              padm.warmstart_1st(node_primals);
-            else
-              padm.warmstart_2nd(node_duals);
+            padm.warmstart_1st(node_primals);
             try
               {
                 CoutSilencer silence;   // hide native PADM solver output
@@ -3268,7 +3250,7 @@ namespace highs::bilevel
             const bool improved = padm.best_upper_bound() < Real(1e40)
               && (!have_ub || padm.best_upper_bound() < ub)
               && Index(xy.size()) >= r_.data_.num_primal_vars
-              && Index(duals.size()) == n_duals;
+              && Index(duals.size()) == r_.data_.num_ll_duals();
             bool injected = false;
             if (improved)
               injected = inject_padm_point(xy, duals, data_in, "[padm-node]");
@@ -3368,7 +3350,7 @@ namespace highs::bilevel
         for (Index k = 0; k < n_duals; ++k)
           sol[r_.first_dual_var_idx_ + k] = duals[k];
 
-        // HBS_SD_EXACT fired: there are no complementarity slack columns to
+        // bilevel_sd_exact_row fired: there are no complementarity slack columns to
         // fill (add_complementarity_pairs()'s sd_exact_mode_ early-out), so
         // instead fill the u_v McCormick columns directly from the incoming
         // xy/duals -- no LP solve, no side model (see add_exact_sd_row()).
@@ -3479,7 +3461,7 @@ namespace highs::bilevel
         // The suffix names WHAT THE WALK IS SEEDED FROM, not where in the
         // chain it sits.  "lane" and "fallback" named the call site, which
         // said nothing about the mechanism and was actively wrong for the
-        // fallback: its early call point (dvs_early_nopoint, on by
+        // fallback: its early call point (on with bilevel_dvs_no_point, by
         // default) fires inside the lane, AHEAD of PADM, so a
         // position-based name would have read "end of root" for a run that
         // is not at the end of root.  On the 434-instance rpv2-300 run all
@@ -4509,9 +4491,8 @@ namespace highs::bilevel
         HeuristicManager& m = r_.heur_;
         if (Dimension(data_out->mip_solution.size()) != num_kkt_cols())
           return;   // no point published
-        Real builtin_start = Real(5);
-        if (const char* s = std::getenv("HBS_NODE_HEUR_START"))
-          builtin_start = Real(std::atof(s));
+        const Real builtin_start =
+          Real(::highs::bilevel::util::hbs_env_number("HBS_NODE_HEUR_START", 5));
         const Real clock = m.heur_clock(data_out);
         const Real pool = Real(0.05) * m.padm_opts_.bnb_time_limit;
         for (UserHeuristic& u : m.user_heuristics_)

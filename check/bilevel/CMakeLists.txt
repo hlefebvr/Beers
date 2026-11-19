@@ -274,8 +274,29 @@ if(BUILD_BILEVEL)
     PASS_REGULAR_EXPRESSION "Status +Optimal"
     FAIL_REGULAR_EXPRESSION "HBS_NODE_STACK_CHECK:")
 
-  # Every knob a preset sets has a row in solver_options.md, so a renamed or
-  # deleted knob fails here instead of silently measuring the defaults.
+  # The feature controls (bilevel/core/feature_controls.h): option records
+  # bound to their own object's fields, the retired-environment errors, the
+  # documentation table checked against the registry, and the command line
+  # (sources in the banner, preset order, options files, usage errors).
+  add_executable(hbs-test-feature-controls TestFeatureControls.cpp)
+  target_link_libraries(hbs-test-feature-controls PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-feature-controls PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_feature_controls_options
+           COMMAND hbs-test-feature-controls options)
+  add_test(NAME hbs_unit_feature_controls_retired
+           COMMAND hbs-test-feature-controls retired)
+  add_test(NAME hbs_unit_feature_controls_docs
+           COMMAND hbs-test-feature-controls docs
+                   "${PROJECT_SOURCE_DIR}/highs/bilevel/docs/solver_options.md")
+  add_test(NAME hbs_feature_controls_cli
+           COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_feature_controls.py"
+                   "$<TARGET_FILE:highs-bilevel-bin>"
+                   "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2"
+                   "${CMAKE_CURRENT_BINARY_DIR}/feature_controls")
+
+  # Every option a preset sets has a row in the feature-control table of
+  # solver_options.md with the preset's value, so a renamed or deleted
+  # option fails here instead of silently measuring the defaults.
   add_test(
     NAME hbs_presets_documented
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_presets.py"
@@ -316,7 +337,7 @@ if(BUILD_BILEVEL)
   # with exactly known optimistic optima (listed in reference_optima.txt), so
   # a presolve reduction that changes the optimum fails hard.  Each instance
   # runs twice: with the gates at their defaults (LL presolve ON) and with
-  # HBS_LL_PRESOLVE=off — both must return the same known optimum.
+  # bilevel_presolve_lower_level=off — both must return the same known optimum.
   #
   #  * synth_dualfix: LL min 3*Y1 + Y2 s.t. -X - Y1 + 2*Y2 <= 0, Y in [0,5]^2,
   #    X in [0,4]; UL min X - 3*Y2.  Duality fixing pins Y2 := 0 (aux d=+1 > 0,
@@ -367,10 +388,11 @@ if(BUILD_BILEVEL)
   add_hbs_test(hbs_synth_deadrow "synthetic/synth_deadrow" 30)
   add_hbs_test(hbs_synth_elastic "synthetic/synth_elastic" 30)
   add_hbs_test(hbs_synth_emptyd "synthetic/synth_emptyd" 30)
-  _hbs_test(hbs_synth_dualfix "synthetic/synth_dualfix" 30 "_llpoff")
-  _hbs_test(hbs_synth_deadrow "synthetic/synth_deadrow" 30 "_llpoff")
-  _hbs_test(hbs_synth_elastic "synthetic/synth_elastic" 30 "_llpoff")
-  _hbs_test(hbs_synth_emptyd "synthetic/synth_emptyd" 30 "_llpoff")
+  set(_hbs_llpoff --solver-arg=-o --solver-arg=bilevel_presolve_lower_level=off)
+  _hbs_test(hbs_synth_dualfix "synthetic/synth_dualfix" 30 "_llpoff" ${_hbs_llpoff})
+  _hbs_test(hbs_synth_deadrow "synthetic/synth_deadrow" 30 "_llpoff" ${_hbs_llpoff})
+  _hbs_test(hbs_synth_elastic "synthetic/synth_elastic" 30 "_llpoff" ${_hbs_llpoff})
+  _hbs_test(hbs_synth_emptyd "synthetic/synth_emptyd" 30 "_llpoff" ${_hbs_llpoff})
   # End-to-end optima for the three LL-presolve corners pinned by the unit
   # binary above (C1.b ub release, C1.c elastic flip, Gl/Hl stand-down).
   # Derivations in reference_optima.txt; each also runs an _llpoff arm so the
@@ -378,9 +400,9 @@ if(BUILD_BILEVEL)
   add_hbs_test(hbs_synth_release "synthetic/synth_release" 30)
   add_hbs_test(hbs_synth_c1c     "synthetic/synth_c1c"     30)
   add_hbs_test(hbs_synth_glstand "synthetic/synth_glstand" 30)
-  _hbs_test(hbs_synth_release "synthetic/synth_release" 30 "_llpoff")
-  _hbs_test(hbs_synth_c1c     "synthetic/synth_c1c"     30 "_llpoff")
-  _hbs_test(hbs_synth_glstand "synthetic/synth_glstand" 30 "_llpoff")
+  _hbs_test(hbs_synth_release "synthetic/synth_release" 30 "_llpoff" ${_hbs_llpoff})
+  _hbs_test(hbs_synth_c1c     "synthetic/synth_c1c"     30 "_llpoff" ${_hbs_llpoff})
+  _hbs_test(hbs_synth_glstand "synthetic/synth_glstand" 30 "_llpoff" ${_hbs_llpoff})
   set_tests_properties(
     hbs_synth_dualfix_llpoff_highs_bnb
     hbs_synth_deadrow_llpoff_highs_bnb
@@ -390,7 +412,7 @@ if(BUILD_BILEVEL)
     hbs_synth_c1c_llpoff_highs_bnb
     hbs_synth_glstand_llpoff_highs_bnb
     PROPERTIES ENVIRONMENT
-      "HBS_LL_PRESOLVE=off;HIGHS_COMPL_FBBT_ROUNDS=0")
+      "HIGHS_COMPL_FBBT_ROUNDS=0")
 
   # Optimistic ties (synth_optimistic, derivation in reference_optima.txt):
   # seven independent blocks, five with a follower TIE the optimistic leader
@@ -412,15 +434,16 @@ if(BUILD_BILEVEL)
             --require "Dominated bnds +2 ")
   _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_preset_literature"
             --solver-arg=--preset --solver-arg=literature)
-  _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_llbcoff")
+  _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_llbcoff"
+            --solver-arg=-o --solver-arg=bilevel_ll_dead_rows=off
+            --solver-arg=-o --solver-arg=bilevel_ll_elastic_chain=off)
   _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_alloff"
-            --solver-arg=-p --solver-arg=off)
-  set_tests_properties(hbs_synth_optimistic_llbcoff_highs_bnb PROPERTIES ENVIRONMENT
-    "HBS_LL_DEADROWS=0;HBS_LL_ELASTIC=0")
-  set_tests_properties(hbs_synth_optimistic_alloff_highs_bnb PROPERTIES ENVIRONMENT
-    "HBS_LL_PRESOLVE=0;HBS_UL_PRESOLVE=0;HBS_LAMBDA_DERIVED=0")
+            --solver-arg=-p --solver-arg=off
+            --solver-arg=-o --solver-arg=bilevel_presolve_lower_level=off
+            --solver-arg=-o --solver-arg=bilevel_presolve_upper_level=off
+            --solver-arg=-o --solver-arg=bilevel_derived_dual_bounds=off)
 
-  # HBS_COMPL_DUALFIX (HPresolve dualFixing for columns outside every pair):
+  # bilevel_presolve_compl_dual_fixing (HPresolve dualFixing for columns outside every pair):
   # synth_ulfix's leader columns XP, XQ sit in two leader rows each and in no
   # follower row, so only the lock-based dual fixing can remove them (a
   # single-row column would go through the singleton path instead).  The
@@ -498,6 +521,26 @@ if(BUILD_BILEVEL)
             --instances "${PROJECT_SOURCE_DIR}/check/instances")
   set_tests_properties(hbs_plain_mip_identity PROPERTIES TIMEOUT 600)
 
+  # The three feature controls that have no former variable, each switched
+  # off, must keep the reference optimum: the complementarity tightening in
+  # presolve (the pair release still runs), the parallel root probe (wall
+  # mode, -j 2, so the pass would fan out) and the cut-usefulness detector
+  # (with node cuts, where it acts).
+  _hbs_test(hbs_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
+            "_compl_tightening_off"
+            --solver-arg=-o --solver-arg=bilevel_presolve_compl_tightening=off)
+  _hbs_test(hbs_general20-20-20-20-20-2 "benchmark-interdiction/general20-20-20-20-20-2" 30
+            "_j2_parallel_probe_off"
+            --threads 2
+            --solver-arg=-o --solver-arg=bilevel_parallel_root_probe=off)
+  set_tests_properties(
+    hbs_general20-20-20-20-20-2_j2_parallel_probe_off_highs_bnb
+    PROPERTIES ENVIRONMENT "HBS_DETERMINISTIC=0")
+  _hbs_test(hbs_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
+            "_cut_use_detector_off"
+            --solver-arg=-C --solver-arg=both
+            --solver-arg=-o --solver-arg=bilevel_cut_use_detector=off)
+
   # Unit test pinning the duality-fixing SIGN CONVENTION (the spec's #1 trap:
   # the fork stores the follower objective dl in MAXIMIZE convention).  Plain
   # assert-style binary; see TestLLPresolve.cpp for the case table.
@@ -542,14 +585,14 @@ if(BUILD_BILEVEL)
   )
   # C1.b ub-side bound RELEASE: FBBT tightens Y1's ub below its declared
   # bound (release + mu_ub pin), Y2's ub stays attainable (control); the
-  # HBS_LL_DEADROWS=0 arm is the mutation check.
+  # bilevel_ll_dead_rows=off arm is the mutation check.
   add_test(
     NAME hbs_unit_ll_presolve_release
     COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_release"
   )
   # C1.c elastic-chain flip + its relax-and-reverify loop: RF1 pins positive
   # (mu_lb_S released) and flips to '=', control row RC is untouched; the
-  # HBS_LL_ELASTIC=0 arm is the mutation check.  (The verification loop's
+  # bilevel_ll_elastic_chain=off arm is the mutation check.  (The verification loop's
   # drop branch is documented non-constructible through the loader; see the
   # run_c1c header in TestLLPresolve.cpp.)
   add_test(
@@ -567,10 +610,10 @@ if(BUILD_BILEVEL)
   )
 
   # ---------------------------------------------------------------------------
-  # Strong-duality (SD) bounding work: HBS_SD_EXACT
-  # (HBS_SD_CUT was deleted 2026-09 with the lazy SD separator.  NOTE: these
-  # _sdoff arms no longer disable the SURVIVING mechanism -- the -R root
-  # aggregation has no off switch, so they now only suppress SD-exact.)
+  # Strong-duality (SD) bounding work: bilevel_sd_exact_row
+  # (the lazy SD separator and its switch were deleted 2026-09.  NOTE: these
+  # _sdoff arms only switch off bilevel_sd_exact_row; the -R root aggregation
+  # is controlled separately by bilevel_sd_root_block.)
   # (highs/bilevel/core/dual_bound_provider.hpp's DualBoundProvider
   # interface, wired into highs/bilevel/core/kkt_reformulation.hpp's
   # setup_lazy_sd_projected / add_exact_sd_row). Both flags run through the
@@ -598,23 +641,19 @@ if(BUILD_BILEVEL)
     COMMAND hbs-test-sd-bound "${HBS_INTERFIRE_DIR}/rndgraph-25_1-3-3_002" 100
   )
 
-  # End-to-end regression for HBS_SD_EXACT, and the only test that would catch
+  # End-to-end regression for the exact SD row (bilevel_sd_exact_row, on by
+  # default), and the only test that would catch
   # the feature silently ceasing to work. --require-optimal is the load-bearing
   # part: baseline reaches the same PRIMAL bound on both instances but cannot
   # close the gap within 30 s (dual 7.97 vs 13, and 7.0 vs 15), so without it a
   # regression to baseline behaviour would still pass the reference-optimum
-  # check. With HBS_SD_EXACT=1 both prove optimality in well under a second.
+  # check. With the exact row both prove optimality in well under a second.
   _hbs_test(hbs_sd_exact_tree25
             "benchmark-network-interdiction/tree-25_1-3-3_001" 30 ""
             --require-optimal)
   _hbs_test(hbs_sd_exact_rndgraph25
             "benchmark-network-interdiction/rndgraph-25_1-3-3_002" 30 ""
             --require-optimal)
-  set_tests_properties(
-    hbs_sd_exact_tree25_highs_bnb
-    hbs_sd_exact_rndgraph25_highs_bnb
-    PROPERTIES ENVIRONMENT "HBS_SD_EXACT=1"
-  )
 
   # The probe route (M11): the complementarity probe's warm re-solves
   # (its private LP copy past the first, native solve) on the pin engine,
@@ -736,7 +775,7 @@ if(BUILD_BILEVEL)
 
   # Brute force (brief Section 6, test 2): small hand-built synthetic
   # instance (n<=15), enumerate every binary leader assignment, and check
-  # the real B&C solver (both sd_cut and the exact HBS_SD_EXACT row)
+  # the real B&C solver (both sd_cut and the exact bilevel_sd_exact_row row)
   # reproduces the enumerated optimum. Soundness guard
   # only -- baseline already solves this instance at 0 nodes, so it cannot
   # show the feature helping; see TestSdBruteForce.cpp's SCOPE note and the
@@ -780,7 +819,7 @@ if(BUILD_BILEVEL)
             "$<TARGET_FILE:highs-bilevel-bin>"
   )
   # Same instance with the leader declared CONTINUOUS in the MPS: the
-  # certificate gating HBS_SD_EXACT is purely structural (declared types in
+  # certificate gating bilevel_sd_exact_row is purely structural (declared types in
   # data_ are meaningless under -r lp-lp), so it must fire here too -- this
   # guards against reintroducing a declared-type check.
   add_test(
@@ -875,22 +914,17 @@ if(BUILD_BILEVEL)
   # ---------------------------------------------------------------------------
   # Regression: SD-bounding flags pinned OFF => the pre-SD behavior stays
   # reproducible across the existing vendored instance subset (no new
-  # instances needed). NOT the defaults (HBS_SD_EXACT defaults ON): this
+  # instances needed). NOT the defaults (bilevel_sd_exact_row defaults ON): this
   # guards the =0 escape hatch, so a change to the flag-off path cannot
   # slip through while attention is on the flag-on path.
   # ---------------------------------------------------------------------------
   macro(add_hbs_test_sdoff TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
-    _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "_sdoff")
+    _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "_sdoff"
+              --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off)
   endmacro()
   add_hbs_test_sdoff(hbs_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
   add_hbs_test_sdoff(hbs_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"      60)
   add_hbs_test_sdoff(hbs_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
-  set_tests_properties(
-    hbs_T1-6-2_sdoff_highs_bnb
-    hbs_hp1.dat-100_sdoff_highs_bnb
-    hbs_interdiction55-10_sdoff_highs_bnb
-    PROPERTIES ENVIRONMENT "HBS_SD_EXACT=0"
-  )
 
 
   # ---------------------------------------------------------------------------
@@ -925,9 +959,12 @@ if(BUILD_BILEVEL)
     COMMAND $<TARGET_FILE:highs-bilevel-bin>
             -i "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
             -r lp-lp -j 1 -t 30
+            -o bilevel_dvs_seeded=off -o bilevel_dvs_root_lp=off
+            -o bilevel_dvs_no_point=off -o bilevel_clns=off
+            -o bilevel_root_dual_overlay=off
   )
   set_tests_properties(hbs_rootprimal_off PROPERTIES
-    ENVIRONMENT "HBS_ROOT_PRIMAL_LOG=1;HBS_DVS=0;HBS_DVS_ROOTLP=0;HBS_DVS_NOPOINT=0;HBS_CLNS=0;HBS_ROOT_OVERLAY=0"
+    ENVIRONMENT "HBS_ROOT_PRIMAL_LOG=1"
     FAIL_REGULAR_EXPRESSION "\\[(dvs|clns|root-overlay|root-stack)"
     PASS_REGULAR_EXPRESSION "Status +Optimal")
   #  * dvs_nopoint_repro: mine-90-10_50_50 is bilevel infeasible (exit 2), so

@@ -15,6 +15,7 @@
 #include <tuple>
 #include <unordered_map>
 
+#include "bilevel/data/env_flag.hpp"
 #include "lp_data/HConst.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsLpRelaxation.h"
@@ -504,8 +505,9 @@ void HighsNodeQueue::clear() {
 
 bool HighsNodeQueue::selfCheckFromEnv() {
   static const bool on = [] {
-    const char* v = std::getenv("HBS_NODE_STACK_CHECK");
-    return v != nullptr && v[0] != '\0' && v[0] != '0';
+    // The shared word parser: off/false/no/0 leave the check off (the old
+    // first-character test turned it on for every word but "0...").
+    return highs::bilevel::util::hbs_env_on("HBS_NODE_STACK_CHECK", false);
   }();
   return on;
 }

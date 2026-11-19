@@ -1021,7 +1021,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   const auto& sol = *solp;
 
   // ---- Engine pre-selection step: lambda-cleanup ------------------------
-  // λ-cleanup (HBS_LAMBDA_CLEANUP): the node LP's dual-block values are
+  // λ-cleanup (bilevel_dual_cleanup): the node LP's dual-block values are
   // pivot luck (zero cost, pinned only by stationarity), so re-derive
   // canonical duals as the min-complementarity-gap point of the small
   // auxiliary LP before scoring pairs.  Cleaned values feed ONLY the policy
@@ -1032,7 +1032,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   std::vector<double> lc_dual;
   bool lc_ok = false;
   const std::vector<HighsMipSolverData::ComplementarityPairValue>* lc_pv = nullptr;
-  if (lambdaCleanupEnabled() && lc.built &&
+  if (mipdata.mipsolver.options_mip_->bilevel_dual_cleanup && lc.built &&
       point_cleanup != HighsComplBranchPoint::Cleanup::kSkip) {
     lambdaCleanupWorker_.trace_depth = (int)getCurrentDepth();
     lambdaCleanupWorker_.node_iters =
