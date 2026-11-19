@@ -134,7 +134,7 @@ And without the optional parts:
 
 | you do not provide | the search |
 |---|---|
-| `jointLp()` (or it returns a pointer other than `setup.joint_lp`) | separates node cuts at your point from the pools alone (section 5); skips the stock tree heuristics (they read the worker's LP point); gives the branching-point strategy no LP service (it proposes the node point) |
+| `jointLp()` (or it returns a pointer other than `setup.joint_lp`) | separates node cuts at your point from the pools alone (section 5); skips the stock tree heuristics (they read the worker's LP point); without `jointLp()` the branching-point strategy has no LP service (it proposes the node point); its LP service runs on whatever non-null pointer `jointLp()` returns, so a pointer other than `setup.joint_lp` breaks the contract of section 5 |
 | `reduceDomainWithDuals` | no reduced-cost fixing or tightening at the node |
 | `boundConflict` / `infeasibilityConflict` | no conflicts from proofs |
 | `reducedCosts` | branches the all-fixed fallback in the direction of the model costs |
