@@ -74,7 +74,8 @@ implementation detail rather than the mechanism.
 ## The acceptance test
 
 `neos-934278_0_100`, run as `-i <inst> -C root -r lp-lp -t 300 -j 1` with
-`HBS_CUT_ROOT_LIMIT=30`.
+the root cut cap at 30 cuts per call (now fixed in the code,
+`kRootCutLimit`).
 
 Today it hits the 300s time limit with **primal bound `inf`** while holding
 dual bound **259.5** -- the true optimum -- from its FIRST root LP.  The same
@@ -148,7 +149,7 @@ skill for the full protocol):
 ```
 
 Baselines on the curated 434 at the current tip: defaults and `-C none` both
-**351 solved**; `-C root` with `HBS_CUT_ROOT_LIMIT=30` also 351 but ~13% slower
+**351 solved**; `-C root` with the root cut cap at 30 also 351 but ~13% slower
 (`rootcap30-300`). Report solved counts, geomean and shifted geomean at both
 shifts, and the objective-disagreement line.
 

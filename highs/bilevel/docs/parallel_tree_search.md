@@ -92,8 +92,8 @@ per-queue best-bound cadence was tried first: same node rate, or30x250 dual
 
 * **Reachability.** Every mode below needs the HiGHS option `parallel=on`
   (`HighsMipSolver::getMaxNumWorkers()`), which nothing in the bilevel
-  driver set after the `HBS_HIGHS_OPTS` env passthrough was culled on
-  2026-09-11 (`af3c2e732`).  `-j N` alone sets `threads` only.  From
+  driver set after the environment passthrough for raw HiGHS options was
+  culled on 2026-09-11 (`af3c2e732`).  `-j N` alone sets `threads` only.  From
   2026-09-21 `highs-bilevel --parallel-tree -j N` sets it; `--seed <n>` and
   `--highs-option k=v` were added alongside (e.g.
   `--highs-option mip_search_simulate_concurrency=true` runs the parallel
@@ -122,7 +122,7 @@ per-queue best-bound cadence was tried first: same node rate, or30x250 dual
 
 ## Sticky per-worker subtree mode -- DELETED 2026-09-22
 
-`HBS_TREE_SUBTREE=1` / `HBS_TREE_PLUNGE` (sticky per-worker queues, steal
+The sticky subtree mode and its plunge length (sticky per-worker queues, steal
 from the global pool when idle, per-worker best-bound cadence,
 `aggregateLowerBound()`, `anyWorkRemaining()`) is gone.  Record:
 
@@ -142,7 +142,7 @@ from the global pool when idle, per-worker best-bound cadence,
 
 The idea it stood for -- keep a worker on its own subtree so the warm basis
 survives -- is not wrong (cold installs cost 1.3-2.6x the LP iterations per
-node, measured 2026-09-22 with `HBS_PLUNGE=1`), but it belongs in a design
+node, measured 2026-09-22 with the plunge length forced to 1), but it belongs in a design
 without the per-plunge global barrier, not bolted onto it.
 
 ## Work stealing: the corrected account
@@ -209,8 +209,8 @@ Question: with k tree workers, the serial-first root probe idles k-1 cores
 for its whole duration (xu1000 5.3 s of 14, air04 2.6 of 11).  Why not
 start the tree during the probe and drop whatever the probe later proves
 redundant?  Answer from the probe-policy logs (`scratchpad/prereq/
-probepol`, `-j 4 --parallel-tree`, background-only = HIGHS_COMPL_PROBE_
-BACKGROUND=1 with the serial root probe skipped, a mode removed 2026-09-29):
+probepol`, `-j 4 --parallel-tree`, background-only = the root probe run only in the
+background with the serial root probe skipped, a mode removed 2026-09-29):
 
 * **The pause already deletes everything the probe proves dead.**  Every
   open node gets the fixings propagated; a node whose branching contradicts
