@@ -101,61 +101,39 @@ constexpr double kFallbackFrac = 0.02;         // was HBS_PROBE_ORDER_FALLBACK_F
 constexpr double kFallbackMinSecs = 5.0;       // was HBS_PROBE_FALLBACK_MIN
 constexpr double kFallbackEffortFrac = 1.0;    // was HBS_PROBE_FALLBACK_FRAC
 constexpr double kFallbackFutileSecs = 2.0;    // was HBS_PROBE_FALLBACK_FUTILE
+// Abort a pass once the effort since its last decision exceeds
+// max(kProbeTailMin, kProbeTailFrac x effort spent up to that decision)
+// (effort-secs).
+constexpr double kProbeTailMin = 2.0;          // was HBS_PROBE_TAIL_MIN
+// After this many CONSECUTIVE forced solves that hit the per-solve iteration
+// cap (and have burnt at least kProbeCapoutSecs effort-secs), PAUSE the LP
+// (propagation-only evals) for 8 evals; a retry that caps again doubles the
+// pause, a converging retry resets it.  Probe time -39 %, outcomes unchanged.
+constexpr int kProbeCapout = 3;                // was HBS_PROBE_CAPOUT
+// Per-solve simplex iteration cap of EVERY probe LP (serial, parallel
+// workers); the best of five measured values.
+constexpr int kProbeIterLimit = 200;           // was HBS_PROBE_ITERLIMIT
+// Work budget of the propagation-only sweep over ALL pairs that runs before
+// any LP work (classic probing), in HighsDomain::getPropWork units,
+// deterministic (~2-7 s of sweep at the 70-240 M units/s calibrated
+// 2026-09-14).  Its per-eval cost is propagation, which the LP-tick effort
+// meter does not see: neos-4722843-widden spent 111 s on 50k evals at 2 ms
+// each for 162 fixings.  (A first cut used wall-clock seconds; that made the
+// sweep's decision set load-dependent and was withdrawn.)  The sweep is also
+// bounded by kPropsweepEvals (never binds) and the kPropsweepStall yield
+// stall.
+constexpr double kPropsweepWork = 5e8;         // was HBS_PROBE_PROPSWEEP_WORK
+// Every pass sweeps (was HBS_PROBE_PROPSWEEP) and runs reduced-cost fixing
+// from the duals of every new base optimum (the decided side's own solve),
+// not only the root's (was HBS_PROBE_REDCOST); both are part of the measured
+// probe configuration.
 struct ProbeEnvConfig {
   bool trace;          // HBS_PROBE_TRACE: probe tracing/time-split diagnostics
-  // HBS_PROBE_TAIL_MIN (effort-secs, 0 = off, default 2): abort a pass once
-  // the effort since its last decision exceeds max(TAIL_MIN,
-  // kProbeTailFrac x effort spent up to that decision).
-  double tail_min;
-  // HBS_PROBE_CAPOUT=k (0 = off, default 3): after k CONSECUTIVE forced
-  // solves that hit the per-solve iteration cap (and have burnt at least
-  // kProbeCapoutSecs effort-secs), PAUSE the LP (propagation-only evals) for
-  // 8 evals; a retry that caps again doubles the pause, a converging retry
-  // resets it.
-  int capout;
-  // HBS_PROBE_ITERLIMIT (default 200; <= 0 or unparsable = default): the
-  // per-solve simplex iteration cap of EVERY probe LP (serial, parallel
-  // workers, background copy).
-  int iter_limit;
-  // HBS_PROBE_PROPSWEEP (default 1): propagation-only sweep over ALL pairs
-  // before any LP work (classic probing).  Bounded by kPropsweepEvals (never
-  // binds), the kPropsweepStall yield stall and the propsweep_work budget.
-  bool propsweep;
-  // HBS_PROBE_PROPSWEEP_WORK (default 5e8; ~2-7 s of sweep at the 70-240 M
-  // units/s calibrated 2026-09-14): the sweep's work budget in
-  // HighsDomain::getPropWork units, deterministic.  Its per-eval cost is
-  // propagation, which the LP-tick effort meter does not see:
-  // neos-4722843-widden spent 111 s on 50k evals at 2 ms each for 162
-  // fixings.  (A first cut used wall-clock seconds; that made the sweep's
-  // decision set load-dependent and was withdrawn.)
-  double propsweep_work;
-  // HBS_PROBE_REDCOST (default 1): reduced-cost fixing from the duals of
-  // every new base optimum (the decided side's own solve), not only the
-  // root's.
-  bool redcost;
 };
 const ProbeEnvConfig& probeEnv() {
   static const ProbeEnvConfig cfg = [] {
     ProbeEnvConfig c;
-    auto flagSet = [](const char* name) {  // set at all -> true
-      return std::getenv(name) != nullptr;
-    };
-    auto intKnob = [](const char* name, int dflt) {
-      const char* p = std::getenv(name);
-      return p ? std::atoi(p) : dflt;
-    };
-    auto dblKnob = [](const char* name, double dflt) {
-      const char* p = std::getenv(name);
-      return p ? std::atof(p) : dflt;
-    };
-    c.trace = flagSet("HBS_PROBE_TRACE");
-    c.tail_min = dblKnob("HBS_PROBE_TAIL_MIN", 2.0);
-    c.capout = intKnob("HBS_PROBE_CAPOUT", 3);
-    c.iter_limit = intKnob("HBS_PROBE_ITERLIMIT", 200);
-    if (c.iter_limit <= 0) c.iter_limit = 200;
-    c.propsweep = intKnob("HBS_PROBE_PROPSWEEP", 1) != 0;
-    c.propsweep_work = dblKnob("HBS_PROBE_PROPSWEEP_WORK", 5e8);
-    c.redcost = intKnob("HBS_PROBE_REDCOST", 1) != 0;
+    c.trace = std::getenv("HBS_PROBE_TRACE") != nullptr;
     return c;
   }();
   return cfg;
@@ -1225,10 +1203,8 @@ bool HighsMipSolverData::moreHeuristicsAllowed() const {
 // (temporary env overrides for A/B experiments, matching the
 // HIGHS_COMPL_* hooks in HighsComplementarityCuts.cpp)
 // HIGHS_COMPL_REDCOST is a bitmask: bit 0 = root replay (global bound
-// changes), bit 1 = node-level tightening (local domain), bit 2 =
-// also accept weak infinite->finite flips (see strength filter in
-// complementarityRedcostTighten), bit 3 = degenerate-duals pass on the
-// root LP before the snapshot.  Default 3.
+// changes), bit 1 = node-level tightening (local domain).  Default 3;
+// 0 turns the feature off.
 static int complRedcostMode() {
   static const int v = [] {
     const char* p = std::getenv("HIGHS_COMPL_REDCOST");
@@ -1298,14 +1274,14 @@ HighsInt HighsMipSolverData::complementarityRedcostTighten(
     // prunes.  Accept a tightening only when it does real work:
     //  - it decides the member (newub ~ lb, forcing the column to its
     //    bound and thereby settling the pair), or
-    //  - it clearly cuts an already-finite bound, or
-    //  - bit 2 of HIGHS_COMPL_REDCOST allows weak flips (experiments).
-    // A newub below dom's current lower bound is applied as-is; the
-    // domain flags the infeasibility.
+    //  - it clearly cuts an already-finite bound.
+    // Accepting weak flips too was measured: about 10 ms per node for no
+    // pruning.  A newub below dom's current lower bound is applied as-is;
+    // the domain flags the infeasibility.
     const bool decides = newub <= lb + feastol;
     const bool tightens =
         oldub >= kHighsInf
-            ? decides || ((complRedcostMode() & 4) && newub < kHighsInf)
+            ? decides
             : newub < oldub - feastol * std::max(1.0, std::fabs(oldub));
     if (!tightens) return;
     dom.changeBound(HighsBoundType::kUpper, col, newub,
@@ -1404,12 +1380,12 @@ void HighsMipSolverData::complementarityProbeSeedLp(
   // setProfiling calls upstream makes for feasibilityPump/shifting copies).
   complprobelp->setProfiling(mipsolver.profiling_);
   // Per-solve simplex iteration cap of the probe LP (a limited-out solve
-  // returns no bound: kError -> z=-inf, no decision).  HBS_PROBE_ITERLIMIT
-  // overrides the historical 1000.
-  complprobelp->setIterationLimit(probeEnv().iter_limit);
-  if (probeEnv().trace && probeEnv().iter_limit != 1000)
+  // returns no bound: kError -> z=-inf, no decision); kProbeIterLimit
+  // replaces the historical 1000.
+  complprobelp->setIterationLimit(kProbeIterLimit);
+  if (probeEnv().trace)
     fprintf(stderr, "[probe] per-solve iteration limit %d\n",
-            probeEnv().iter_limit);
+            kProbeIterLimit);
   // A probe re-solve that limits out must return "no valid bound" (kError ->
   // z=-inf, no decision), NOT enter run()'s IPM / from-scratch-presolve
   // recovery: that recovery costs orders of magnitude more than the probe LP
@@ -1712,8 +1688,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   bool last_ran_lp = false;              // the last evalSide actually solved the LP
   bool force_eval_prop = false;          // pre-sniff / prop sweep: propagate every eval
   bool in_presniff = false;              // pre-sniff in progress
-  const bool propsweep_on = probeEnv().propsweep;
-  const bool redcost_on = probeEnv().redcost && use_lp;
+  const bool redcost_on = use_lp;
   size_t redcost_fixes = 0, sweep_decisions = 0, sweep_evals = 0;
   int64_t last_lp_iters = 0;             // simplex iterations of that solve (0 if none)
   bool last_lp_genuine = false;          // see lpGenuineOptimal
@@ -1726,14 +1701,14 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   };
   const bool warm_genuine = use_lp && lpGenuineOptimal(warm_status);
   HighsLpRelaxation::Status last_lp_status = HighsLpRelaxation::Status::kNotSet;
-  // --- Effort-aware dead-tail abort (HBS_PROBE_TAIL_MIN / _FRAC, experiment
+  // --- Effort-aware dead-tail abort (kProbeTailMin / kProbeTailFrac, experiment
   // 2026-09-11).  The yield-stall counts MISSES and is blind to what a miss
   // costs: on nw04-0.100000 the 4 fixings land in the first ~20 evals and
   // the 320-miss floor then burns 29 s of 90 ms solves.  This bounds the
   // effort since the last decision (own or peer) by
   // max(_MIN, _FRAC x effort spent up to that decision) in the same
   // deterministic effort units as the futility gate.
-  const double tail_min = probeEnv().tail_min;
+  const double tail_min = kProbeTailMin;
   const double tail_frac = kProbeTailFrac;
   const bool tail_on = tail_min > 0.0 && use_lp && config.effort_gates;
   bool tail_seen = false;
@@ -1742,7 +1717,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // to its last decision (the row loop starts a fresh window at its entry
   // rather than inheriting the column loop's total, dead tail included).
   double tail_loop_start = 0.0;
-  // --- Cap-out fallback (HBS_PROBE_CAPOUT, experiment 2026-09-11).  On
+  // --- Cap-out fallback (kProbeCapout, experiment 2026-09-11).  On
   // co-100_0_100 (26k rows, 3.0M nz) EVERY forced solve ground to the
   // 1000-iteration cap: 51 solves, ~2 s each, 100 s of a 120 s run, z=-inf
   // throughout, while all 50 decisions came from propagation.  A limited-out
@@ -1760,7 +1735,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // exponentially sparse).  nw04 still loses its 4 fixings under every
   // variant tried (its refuting pairs sit right behind the capping ones and
   // every retry lands on another capping pair); see the doc.
-  const int capout_k = probeEnv().capout;
+  const int capout_k = kProbeCapout;
   int capout_run = 0;
   bool lp_off = false;
   size_t capout_pause = 8, capout_resume_at = 0;
@@ -2387,8 +2362,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (scan_phase == 5) {
       if (dbg_scanned - sweep_evals >= (size_t)kPropsweepEvals)
         break;
-      if ((double)(dom.getPropWork() - sweep_work0) >=
-          probeEnv().propsweep_work)
+      if ((double)(dom.getPropWork() - sweep_work0) >= kPropsweepWork)
         break;
       // Yield stall of the sweep: evals since its last decision.
       if (out.size() > sweep_last_dec_out) {
@@ -2515,7 +2489,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       // 105 s of an otherwise 5e8-bounded sweep were spent here).
       if (dbg_scanned - sweep_evals >= (size_t)kPropsweepEvals)
         break;
-      if ((double)(dom.getPropWork() - sweep_work0) >= probeEnv().propsweep_work)
+      if ((double)(dom.getPropWork() - sweep_work0) >= kPropsweepWork)
         break;
       if (out.size() > sweep_last_dec_out) {
         sweep_last_dec_out = out.size();
@@ -2580,7 +2554,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // column pairs it evaluated -- the unscanned column remainder in
   // descending order with fresh stall counters.
   {
-    if (propsweep_on && !proved) {
+    if (!proved) {
       // Option 2: classic probing -- propagate every side of every pair with
       // no LP at all, harvesting the free refutations and their cascades
       // before any LP work.  Exempt from the stall (no LP misses), the
@@ -2638,7 +2612,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         // The sniff exists to measure the top pairs' two-sided value for
         // the leverage promotion, which needs BOTH sides solved to
         // optimality: run it at the historical 1000-iteration cap rather
-        // than the pass's HBS_PROBE_ITERLIMIT (200 since 2026-09-16).  At
+        // than the pass's kProbeIterLimit (200 since 2026-09-16).  At
         // 200 mushroom's aggregate pair capped out on the copy, lost its
         // promotion and the tree went 5 -> 1257 nodes (7.2 -> 11.0 s).
         sniff_lp->setIterationLimit(kPresniffIterLimit);
@@ -2700,7 +2674,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             "cutoff=%.6g\n",
             dbg_scanned, dbg_prop + dbg_lpref, dbg_prop, dbg_lpref, out.size(),
             stall_limit, dbg_minobj, dbg_maxobj, cutoff);
-  if (probeEnv().trace && (propsweep_on || redcost_on))
+  if (probeEnv().trace)
     fprintf(stderr, "[probe-opts] sweep-decisions=%zu redcost-fixes=%zu\n",
             sweep_decisions, redcost_fixes);
   if (trace_time) {
@@ -2775,48 +2749,34 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
 // consecutive probes without a recorded decision that ends the pass. Single
 // source of truth for every probe pass.
 //
-//   stall_limit = max(_STALL_MIN, min(_STALL_MAX, _STALL_FRAC * total_pairs))
+//   stall_limit = max(kStallMin, min(kStallMax, kStallFrac * total_pairs))
 //
-// The _FRAC term scales the tolerated dead tail with the model size. That is
+// The kStallFrac term scales the tolerated dead tail with the model size. That is
 // reasonable while the limit stays small, but it degenerates on large-pair
 // models: the abort must be REACHABLE inside the wall budget, and the pass
 // budget does not grow with the pair count. nw04-0.100000 has 17496 pairs =>
 // limit 350, and the pass could only afford 345 consecutive misses in 53.7s
 // before the global deadline hit -- so the abort never fired and the pass
-// burned the entire budget for nothing. _STALL_MAX bounds the _FRAC term from
-// above so that cannot happen. It only ever bites where _FRAC*pairs had
+// burned the entire budget for nothing. kStallMax bounds the kStallFrac term from
+// above so that cannot happen. It only ever bites where kStallFrac*pairs had
 // already pushed the limit past it, so it is an EXACT no-op on every model
-// whose limit was at the floor. _STALL_MIN stays the authoritative floor and
-// wins if _STALL_MAX is set below it.
+// whose limit was at the floor. kStallMin stays the authoritative floor and
+// would win if kStallMax were set below it.
 //
-// The default 160 = 2 x _STALL_MIN is the measured knee, and it is NOT the
+// kStallMax = 160 = 2 x kStallMin is the measured knee, and it is NOT the
 // smallest workable value: a flat 80 is cheaper wherever the cap bites, but
 // nursesched-sprint02_0_100 (11040 pairs, uncapped limit 215) is SOLVED at
-// -t 60 with _MAX >= 160 (37.4s, faster than the 45.8s uncapped run) and
-// TIMES OUT at _MAX <= 120, losing 90 of its 934 fixings. Both reps, load ~1.
+// -t 60 with kStallMax >= 160 (37.4s, faster than the 45.8s uncapped run) and
+// TIMES OUT at kStallMax <= 120, losing 90 of its 934 fixings. Both reps, load ~1.
 // So the tolerated dead tail cannot simply collapse to the floor.
 // (sweeps + the full bite-set A/B: docs/compl_probe.md)
-//
-// _STALL_MAX <= 0 disables the cap (pre-2026-08-22 behaviour); _FRAC <= 0
-// disables the stall abort entirely.
 size_t HighsMipSolverData::complProbeStallLimit(size_t total_pairs) {
-  static const double stall_frac = [] {
-    const char* p = std::getenv("HIGHS_COMPL_PROBE_STALL_FRAC");
-    return p ? std::atof(p) : 0.02;
-  }();
-  static const size_t stall_floor = [] {
-    const char* p = std::getenv("HIGHS_COMPL_PROBE_STALL_MIN");
-    return p ? (size_t)std::max(1L, std::atol(p)) : (size_t)80;
-  }();
-  static const size_t stall_cap = [] {
-    const char* p = std::getenv("HIGHS_COMPL_PROBE_STALL_MAX");
-    const long v = p ? std::atol(p) : 160L;
-    return v > 0 ? (size_t)v : ~size_t(0);
-  }();
-  if (!(stall_frac > 0.0)) return ~size_t(0);
+  constexpr double kStallFrac = 0.02;
+  constexpr size_t kStallMin = 80;
+  constexpr size_t kStallMax = 160;  // the knee; 120 loses nursesched-sprint02
   const size_t scaled =
-      std::min((size_t)(stall_frac * (double)total_pairs), stall_cap);
-  return std::max(stall_floor, scaled);
+      std::min((size_t)(kStallFrac * (double)total_pairs), kStallMax);
+  return std::max(kStallMin, scaled);
 }
 
 HighsInt HighsMipSolverData::complementarityRootProbe(
@@ -2833,26 +2793,21 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // propagation work for bilevel Det1, wall seconds otherwise. Probing re-fires on incumbent improvements while the
   // tree is empty (root processing, post-restart), and a single
   // pass is O(pairs) domain propagations plus warm-started LP re-solves.
-  static const double budget = [] {
-    const char* p = std::getenv("HIGHS_COMPL_PROBE_TIME");
-    return p ? std::atof(p) : 5.0;
-  }();
+  // A capping alternative to this entry gate was measured and rejected.
+  constexpr double budget = 5.0;
   // Per-pass budget: the first pass (numRestarts==0) gets the full limit;
   // each post-restart pass gets what is left of the cumulative limit,
-  // floored at a small follow-up (HIGHS_COMPL_PROBE_MIN_FOLLOWUP, default
-  // max(1, limit/5)) because the post-restart pass is load-bearing -- it
-  // re-drives the complementarity separation to a fixpoint (see runSetup).
+  // floored at a small follow-up (max(1, limit/5)) because the post-restart
+  // pass is load-bearing -- it re-drives the complementarity separation to
+  // a fixpoint (see runSetup).
   // root_probe_time_ - complprobetime = time spent in PRIOR passes.
   double pass_budget = budget;
-  if (numRestarts > 0 && budget > 0) {
-    static const double min_followup = [] {
-      const char* p = std::getenv("HIGHS_COMPL_PROBE_MIN_FOLLOWUP");
-      return p ? std::atof(p) : std::max(1.0, budget / 5.0);
-    }();
+  if (numRestarts > 0) {
+    const double min_followup = std::max(1.0, budget / 5.0);
     const double prior = std::max(0.0, total_spent - pass_spent);
     pass_budget = std::max(budget - prior, min_followup);
   }
-  if (!(mode & 3) || budget <= 0 || pass_spent >= pass_budget) return 0;
+  if (!(mode & 3) || pass_spent >= pass_budget) return 0;
   if (upper_limit == kHighsInf || getDomain().infeasible()) return 0;
   // Probe passes run only while the tree is empty (initial root
   // processing, post-restart).
@@ -2896,7 +2851,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   //
   // NOTE this is the GLOBAL limit, deliberately -- `pass_budget` above gates
   // whether a pass STARTS, and does not cap one that has. A started pass runs
-  // to its yield-stall, so HIGHS_COMPL_PROBE_TIME=5 routinely produces an 8.7s
+  // to its yield-stall, so the 5 s entry budget routinely produces an 8.7s
   // pass. Tightening this to min(time_limit, probe_t0 + remaining) is a
   // one-liner and was measured: xuLarge800-4 -37..-48% and xuLarge600-10
   // -16..-18%, but interKP +16..+22%,
@@ -2940,8 +2895,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // Value-ordered scan: finds more decisions on some instances, never fewer
   // -- ordering is aggressiveness, not validity.
   const std::vector<size_t> order = complementarityProbeOrder();
-  // Yield-stall limit (HIGHS_COMPL_PROBE_STALL_FRAC / _MIN / _MAX), see
-  // complProbeStallLimit.
+  // Yield-stall limit, see complProbeStallLimit.
   const size_t total_pairs = pairs.size() + row_pairs.size();
   const size_t stall_limit = complProbeStallLimit(total_pairs);
   std::atomic<bool> no_cancel{false};
@@ -2995,7 +2949,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     // return no bound and the decision is lost (238 of 349 found), at 4x
     // the cap all 349 come back in the same wall.  complprobelp (worker 0)
     // gets the scaled cap for the pass and the serial cap back after it.
-    const HighsInt par_iter_limit = probeEnv().iter_limit * num_workers;
+    const HighsInt par_iter_limit = kProbeIterLimit * num_workers;
     complprobelp->setIterationLimit(par_iter_limit);
     for (int w = 1; w < num_workers; ++w) {
       workers[w].dom.reset(new HighsDomain(probedom));
@@ -3041,7 +2995,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
                     workers[0].dec, cfg0, sinks0);
       for (std::thread& t : threads) t.join();
     }
-    complprobelp->setIterationLimit(probeEnv().iter_limit);
+    complprobelp->setIterationLimit(kProbeIterLimit);
     // The bus holds every decision exactly once (each pushed by its finder).
     decisions = std::move(share.decisions);
     for (const ParWorker& w : workers) {
@@ -5705,19 +5659,6 @@ HighsLpRelaxation::Status HighsMipSolverData::evaluateRootLp(
         redcostfixing.addRootRedcost(
             mipsolver, getLp().colDuals(),
             getLp().getObjective());
-        // The root LP vertex is typically degenerate: pair members sit at
-        // zero reduced cost, so cutoff-driven tightening finds nothing.
-        // Price basic columns via alternative optimal bases first (same
-        // pass HighsSearch runs before node-level reduced-cost fixing),
-        // so the snapshot below carries usable duals (bit 3 of
-        // HIGHS_COMPL_REDCOST).
-        if ((complRedcostMode() & 8) && upper_limit != kHighsInf) {
-          double gap = upper_limit - getLp().getObjective();
-          if (gap > 0 && gap < kHighsInf)
-            getLp().computeBasicDegenerateDuals(
-                gap + std::max(10 * feastol, epsilon * gap), getDomain(),
-                getDomain(), getConflictPool(), getPseudoCost(), true);
-        }
         {
           const double _rc_t0 = mipsolver.timer_.read();
           complementarityAddRootRedcost(getLp());

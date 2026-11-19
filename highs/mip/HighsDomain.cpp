@@ -4084,10 +4084,7 @@ bool HighsDomain::propagateComplementarity() {
     // precision when its activity is summed, independent of how generous
     // that margin is.  Refuse the certificate on such rows rather than trust
     // it. Uses the precomputed min/max (no row rescan).
-    static const double max_dynamism = [] {
-      const char* p = std::getenv("HIGHS_COMPL_PROP_DYN");
-      return p ? std::atof(p) : 1e8;
-    }();
+    constexpr double max_dynamism = 1e8;
     const auto& minAbsRowCoef = mipsolver->mipdata_->minAbsRowCoef;
     if (row < (HighsInt)minAbsRowCoef.size() && minAbsRowCoef[row] > 0.0 &&
         maxAbsRowCoef[row] > minAbsRowCoef[row] * max_dynamism)

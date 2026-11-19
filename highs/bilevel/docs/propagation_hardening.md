@@ -798,7 +798,7 @@ worked on their own merits.
    `HighsProductMcCormickCuts` does (`HIGHS_PRODUCT_CUT_DYN`, 1e8). Refusing
    rows with extreme `max/min |a|` is the standard big-M defence.
    `propagateComplementarity`'s row-pairs classes 2/4 now refuse a row
-   exceeding dynamism `HIGHS_COMPL_PROP_DYN` (default 1e8), using a new
+   exceeding dynamism 1e8 (`max_dynamism`), using a new
    `HighsMipSolverData::minAbsRowCoef` tracked alongside the existing
    `maxAbsRowCoef` (no row rescan -- same discipline as the row-pairs margin,
    which already learned that lesson once at `HighsDomain.cpp:2989`). This
