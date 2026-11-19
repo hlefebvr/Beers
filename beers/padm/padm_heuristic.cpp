@@ -354,18 +354,6 @@ PadmHeuristic::exit_msg(StatusCode exit_code)
       }
 
 std::string
-PadmHeuristic::algorithm_info()
-      {
-	return "LP-LP Bilevel PADM Heuristic " + version();
-      }
-
-std::string
-PadmHeuristic::version()
-      {
-	return "(version 1.0)";
-      }
-
-std::string
 PadmHeuristic::copyright()
       {
 	return "(c) Martin Schmidt, Thomas Kleinert";

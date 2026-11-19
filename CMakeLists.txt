@@ -80,8 +80,8 @@ message(STATUS "Build C++ library: ${BUILD_CXX}")
 option(BUILD_CXX_EXE "Build C++ executable" ON)
 message(STATUS "Build C++ executable: ${BUILD_CXX_EXE}")
 
-option(BUILD_BEERS "Build the standalone HiGHS bilevel solver (beers)" ON)
-message(STATUS "Build bilevel solver: ${BUILD_BEERS}")
+option(BUILD_BEERS "Build Beers, the bilevel solver (beers)" ON)
+message(STATUS "Build Beers: ${BUILD_BEERS}")
 
 option(BUILD_TESTING "Build Tests" ON)
 option(BUILD_SHARED_EXTRAS_LIB "Build shared extras library" ON)

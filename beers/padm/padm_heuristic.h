@@ -191,12 +191,6 @@ namespace beers
       exit_msg(StatusCode exit_code); // exit_msg
 
       static std::string
-      algorithm_info(); // algorithm_info
-
-      static std::string
-      version(); // version
-
-      static std::string
       copyright(); // copyright
 
 
