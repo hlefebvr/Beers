@@ -238,7 +238,7 @@ recorded implied bound (the member guard at `changeImplCol*` stays intact).
 
 C3 used to run in the front end: the stationarity interval FBBT over the
 dual columns, committing every finite λ/μ upper bound onto the KKT model
-(`LLPresolve::lambda_fbbt_commit`, env gate `HBS_LAMBDA_FBBT`).  It is a
+(`LLPresolve::lambda_fbbt_commit`, behind its own environment switch).  It is a
 presolve of the REFORMULATED model, so it moved:
 `HPresolve::complementarityBoundTighten` commits the finite upper bounds its
 scratch FBBT pass (all rows, members included) derives on the pairs' DUAL

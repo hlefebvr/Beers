@@ -124,7 +124,7 @@ Lambda*p + sum_j t_j <= phi(y) at optimality.
 ## SD-bound test vendoring history (from check/bilevel/CMakeLists.txt)
 
 The two real gated-network instances used to be read from a sibling
-BOBILib checkout via HBS_BOBILIB_DIR, which meant that on any machine
+BOBILib checkout named by a CMake/environment path, which meant that on any machine
 without that checkout these tests silently vanished and the only remaining
 bilevel_sd_exact_row coverage was hbs_unit_sd_bruteforce -- an instance baseline
 already solves at 0 nodes, i.e. no real coverage at all. Vendoring costs
@@ -172,7 +172,7 @@ m_new is always recomputed from the current link, so no wrong row is emitted
 - leader_binarization_certified(): the structural fingerprint matched and the leader's own cardinality budget Phi <= n (vertex-certifying for the budget polytope), i.e. the STRUCTURE proves the linking vars are implied binary. Declared types in data_ are deliberately NOT consulted: under -r lp-lp only model_ is relaxed while data_ keeps the source declarations, so they say nothing about the relaxation actually solved -- and a genuinely continuous source instance can still be implied binary. Structure is the only sound certificate.
 - data_.zero_sum_interdiction_certificate().ok: the leader's own objective genuinely correlates with minimizing the follower's value (independent of the structural fingerprint, which says nothing about the leader's objective) -- dropping complementarity is only sound when this holds too. Every instance tested in the 2026-08 session happened to satisfy both, which is why this gap didn't surface empirically; still real for the general case.
 
-## HBS_SD_CAPBOUND eager knob vs the lazy separator (from kkt_reformulation.h, enable_sd_exact_mode)
+## Eager capacity-bound knob vs the lazy separator (from kkt_reformulation.h, enable_sd_exact_mode)
 
 The eager knob was removed on 2026-10-25 (solver_options, Removed
 options). The eager knob was not how the feature is meant to be used: no incumbent exists at BUILD time, and rather than stand up a second heuristic just to invent one, the tightening is done by HighsSdCapBoundCuts during the search -- it reads mipdata.upper_bound, exactly the incumbent the existing heuristic stack (PADM, greedy, rounding) already produces, and re-emits a stronger row on every improvement. Measured: the lazy path alone closes 23 of 24 rndgraph-50/80 stems at 60 s, versus 21 for the eager knob fed a hand-supplied Z.
@@ -217,7 +217,7 @@ a SINGLETON lower-level row, on the strength of a DUAL SHIFT: whenever the
 bound is active the witness row `r` is tight, so `lambda_r' = lambda_r + mu/|a|`
 with the multiplier at 0 is an equally optimal dual. That is an "there EXISTS an
 optimal dual with property P" claim. Everything below applies to both sides: the
-stand-down under the eager `HBS_SD_CAPBOUND` was `witness_ubs_final`, which
+stand-down under the eager capacity-bound knob was `witness_ubs_final`, which
 gated the whole of `apply_dominated` (both removed 2026-10-25).
 
 The capacity bound is also an existential claim, of a
@@ -278,7 +278,7 @@ ever been observed on the family.
 
 ### The decision, and why the two knobs are treated differently
 
-* **`HBS_SD_CAPBOUND` (eager, default OFF; removed 2026-10-25): C1.d STOOD DOWN.**
+* **The eager capacity-bound knob (default OFF; removed 2026-10-25): C1.d STOOD DOWN.**
   Wholesale, and deliberately over-conservative -- it does not ask whether the capacity
   provider is certified or whether it reaches a witness row. The knob is an
   experiment knob whose real deployment is the lazy path, so the cost is only

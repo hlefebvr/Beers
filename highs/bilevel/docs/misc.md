@@ -120,7 +120,7 @@ huge dual (~1e6) trips it (observed: general20-20-10-20-20-4 flagged
 sides ~1e-4 -- which no branching leaf contains -- passes it.
 # Misc narrative moved from core presolve source comments
 
-## Dual-redundancy guard history: HBS_MEMBER_IMPLBOUNDS (from highs/presolve/HPresolve.cpp, isLowerImpliedForDual/isUpperImpliedForDual)
+## Dual-redundancy guard history: implied bounds on members (from highs/presolve/HPresolve.cpp, isLowerImpliedForDual/isUpperImpliedForDual)
 
 The explicit member exclusion in isLowerImpliedForDual/isUpperImpliedForDual is
 today equivalent to the plain predicates, because changeImplColLower/
@@ -129,7 +129,7 @@ implColLower/implColUpper stay at -+inf and isLower/isUpperImplied already
 reduce to the infinite-hard-bound test.  That equivalence is a consequence of
 the blanket recording block, not of anything modifyImpliedRowDualBound does:
 the moment a future change lets a member carry an implied bound -- as
-HBS_MEMBER_IMPLBOUNDS did, removed after measuring -- the plain predicates
+an experimental switch did, removed after measuring -- the plain predicates
 would silently license an unsound dual reduction there.  The exclusion is the
 soundness statement; the blanket block is merely why it currently costs
 nothing.
@@ -192,15 +192,15 @@ zero rows were actually deleted in that state.
 > the OPPOSITE of what is claimed -- it calls `lpmodel.bilevel_.clear()`, so
 > the template is deliberately NOT carried into the relaxation copy -- and
 > `HighsSdProjectedCuts.cpp`, the separator this note and its
-> `HIGHS_SD_PROJ_STATS` counters belong to, was deleted from the tree by
+> statistics counters belong to, was deleted from the tree by
 > origin/bilevel.  Kept only as a record of the question.
 
 The SD template is deliberately carried into sub-MIPs by
 HighsLpRelaxation::loadModel -- sound, since the inequality holds at every
 bilevel-feasible point of the original model, unlike sd_capbound which needs
 a global incumbent.  But whether the carry is WORTH anything was never
-measured: the submip_calls/submip_cuts counters (HIGHS_SD_PROJ_STATS=1)
-exist to answer that.  If they stay zero across families, the carry is dead
+measured: the submip_calls/submip_cuts counters (printed by the separator's
+statistics switch) existed to answer that.  If they stay zero across families, the carry is dead
 weight and the save/restore in loadModel should be deleted.
 # Staged from kkt_reformulation.h -> misc.md
 
@@ -221,8 +221,8 @@ An EXACTLY tight Slater cap can sit at a value the stationarity rows force. Obse
 - Building the aux HPR with the dual block attached made each alpha LP re-solve the large model: 17 s of 19 s on bmilplib_410_8. The (x, y)-projection of HPR + duals equals the plain HPR, so the dual block is omitted.
 - Dense objective flips made the alpha phase dominate: 12.6 s of 14.9 s on bmilplib_410_8 -- hence sparse flips.
 - Charnes-Cooper loop: coverable duals solve in ~1 ms; UNCOVERABLE duals cost a full phase-1 infeasibility proof each and dominate on instances with many of them (bmilplib_410_8: 574 duals, 455 uncoverable, ~22 s total; interdiction/miblp instances: < 0.05 s) -- hence the coverability screen.
-- HBS_SLATER_ALPHA=box (interval arithmetic instead of exact alpha LPs) lost ALL coverage on miblp/bmilplib, whose x boxes are wide; the box value is still used as a fallback attempt before each LP.
-  **Polarity flipped 2026-09-11: box is now the DEFAULT and the exact LP is opt-in (`HBS_SLATER_ALPHA_LP=1`).** This finding was not overturned -- it was accepted. Slater as a whole is opt-in and measured NEGATIVE (geomean 1.275, 64 slower / 0 faster, `slater-apply-300`), so the families where box loses coverage are families where the feature was not paying anyway; the cheap default keeps `HBS_SLATER` usable as a diagnostic without an LP per row. If Slater is ever revived as a performance lever on miblp/bmilplib, set `HBS_SLATER_ALPHA_LP=1` -- and re-measure, because the above was recorded before the aux LPs carried any deadline.
+- The box alpha (interval arithmetic instead of exact alpha LPs) lost ALL coverage on miblp/bmilplib, whose x boxes are wide; the box value is still used as a fallback attempt before each LP.
+  **Polarity flipped 2026-09-11: box became the default and the exact LP opt-in.** This finding was not overturned -- it was accepted. Slater as a whole was opt-in and measured NEGATIVE (geomean 1.275, 64 slower / 0 faster, `slater-apply-300`) and has since been removed, so the families where box loses coverage are families where the feature was not paying anyway; the cheap default kept Slater usable as a diagnostic without an LP per row. If Slater is ever revived as a performance lever on miblp/bmilplib, use the exact alpha LP -- and re-measure, because the above was recorded before the aux LPs carried any deadline.
 
 ## optimize_over sparse objective swap: perf history (from kkt_reformulation.h, optimize_over)
 

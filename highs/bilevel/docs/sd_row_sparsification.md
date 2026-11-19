@@ -19,8 +19,8 @@ screened; **all three are negative, two of them provably so.**
 
 Everything below is read-only: a nonzero census plus extra side-LP screens.
 Nothing was delivered into any solve, no default changed, and no performance
-sweep was run.  Instrumentation: `HBS_SD_NNZ_CENSUS`,
-`HBS_SD_CONSTIFY_SCREEN`, both default OFF.
+sweep was run.  Instrumentation: a nonzero census and a constify screen,
+two environment switches, both default OFF (both since removed).
 
 ## 0. What the row actually is (from the code, not from memory)
 
@@ -63,7 +63,7 @@ task 0 came first.
 
 ## 1. TASK 0 — the nonzero decomposition (MEASURED, 434 instances)
 
-`HBS_SD_NNZ_CENSUS=1`, read-only, `-t 25`, 8-way parallel, own pinned binary
+The nonzero census, read-only, `-t 25`, 8-way parallel, own pinned binary
 and `libhighs.so*`.  Funnel:
 
 | | count |
@@ -255,7 +255,7 @@ sparsity-aware selection to make.
 
 ### 2.1 Family-pure members: bound vs nnz (MEASURED, 134 instances)
 
-`HBS_SD_CONSTIFY_SCREEN=1` also solves, per instance, one EF per fully-covered
+The constify screen also solves, per instance, one EF per fully-covered
 facet family — restricting every link to that family, so the family has a
 single member which *is* the regime corner.  Bound share is
 `(fam EF - vacuous level) / (full EF - vacuous level)`.
@@ -429,7 +429,7 @@ Recorded so it is not lost.
 **Verdict: NEGATIVE, and the negative has a closed form.**  Replacing a link's
 facets by a constant upper bound `z_p <= max_box OE_p` is sound (any valid
 upper estimate of `z_p` keeps `lin_sd` valid) and contributes zero nonzeros.
-`HBS_SD_CONSTIFY_SCREEN=1` measures the trade directly on all 134 instances
+The constify screen measures the trade directly on all 134 instances
 with a delivered row: the per-link point gap
 `min_k boxmax(OE_pk) - min_k OE_pk(x*)` at the plain-LP optimum, then, for `K`
 links constant-ified in ASCENDING gap order, the EF objective (the root bound
@@ -583,18 +583,18 @@ What remains open, in the order the evidence supports:
 
 ## 7. What was built, and its state
 
-All default OFF, knob-off verified log-identical.
+Two default-off instruments, verified log-identical when off, both removed
+since: the nonzero census (`[sd-nnz]` / `[sd-nnz-row]` / `[sd-active]` — the
+§1 decomposition and the facet-mixing histogram; print-only) and the
+constify screen (`[sd-constify]` — per-link gaps and the bound/nnz curve over
+`K`; `[sd-family]` — one EF per fully-covered facet family; extra side LPs,
+nothing delivered).
 
-| knob | what it does |
-|---|---|
-| `HBS_SD_NNZ_CENSUS=1` | `[sd-nnz]` / `[sd-nnz-row]` / `[sd-active]` — the §1 decomposition and the facet-mixing histogram.  Print-only. |
-| `HBS_SD_CONSTIFY_SCREEN=1` | `[sd-constify]` — per-link gaps and the bound/nnz curve over `K`; `[sd-family]` — one EF per fully-covered facet family.  Extra side LPs, nothing delivered. |
-
-`HighsSdTemplate::base_group` / `census_base_group_support` are
-**diagnostic-only** provenance for the base form's three algebraic blocks,
+`HighsSdTemplate::base_group` / `census_base_group_support` (removed with the
+census) were **diagnostic-only** provenance for the base form's three algebraic blocks,
 filled by `setup_sd_aggregate_root_template` and pushed through the affine
 presolve map group-wise by `remapSdTemplate` under the census knob.  No solver
-decision keys on either; nothing else reads them.
+decision keyed on either; nothing else read them.
 
 Validation:
 
