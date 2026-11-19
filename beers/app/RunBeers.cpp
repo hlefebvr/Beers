@@ -308,7 +308,6 @@ main(int argc, char** argv)
   // reports elapsed since here.
   beers::util::log_clock_start();
 
-  std::cout << "\n";
   while (true)
     {
       const auto opt = getopt_long(argc, argv, short_opts_ext, long_opts, nullptr);
@@ -471,6 +470,10 @@ main(int argc, char** argv)
           return kExitError;
         }
     }
+
+  // The log starts with a blank line (after the options, so that --version
+  // and --help print theirs alone).
+  std::cout << "\n";
 
   // --preset: its option settings, in front of the command line's.
   std::string preset_banner;
