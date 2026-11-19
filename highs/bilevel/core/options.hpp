@@ -32,9 +32,6 @@ namespace highs::bilevel
         , follower_unboundedness_time_limit_(1.0)
         , branching_rule_(0)
         , verbose_(false)
-        , complementarity_cuts_(true)
-        , complementarity_root_cuts_(true)   // default -C root (2026-09-09)
-        , complementarity_node_cuts_(false)  // certified 352>351 + faster
         , padm_mode_(3)
         , padm_penalty_(0.0)
         , padm_time_limit_(0.0)
@@ -60,9 +57,6 @@ namespace highs::bilevel
       Options& threads(Count v)              { threads_ = v;                 return *this; }
       Options& branching_rule(int v)              { branching_rule_ = v;              return *this; }
       Options& verbose(bool v)                          { verbose_ = v;                          return *this; }
-      Options& complementarity_cuts(bool v)       { complementarity_cuts_ = v;        return *this; }
-      Options& complementarity_root_cuts(bool v)  { complementarity_root_cuts_ = v;   return *this; }
-      Options& complementarity_node_cuts(bool v)  { complementarity_node_cuts_ = v;   return *this; }
       Options& padm_mode(int v)                   { padm_mode_ = v;                   return *this; }
       Options& padm_penalty(Real v)               { padm_penalty_ = v;                return *this; }
       /// Seconds for the PADM run.  0 is the SENTINEL "10% of the B&B limit"
@@ -108,9 +102,6 @@ namespace highs::bilevel
       Count threads()               const { return threads_; }
       int   branching_rule()               const { return branching_rule_; }
       bool  verbose()                            const { return verbose_; }
-      bool  complementarity_cuts()         const { return complementarity_cuts_; }
-      bool  complementarity_root_cuts()    const { return complementarity_root_cuts_; }
-      bool  complementarity_node_cuts()    const { return complementarity_node_cuts_; }
       int   padm_mode()                    const { return padm_mode_; }
       Real  padm_penalty()                 const { return padm_penalty_; }
       Real  padm_time_limit()              const { return padm_time_limit_; }
@@ -135,9 +126,6 @@ namespace highs::bilevel
       Real follower_unboundedness_time_limit_;  //< Whole check cap, seconds (0 skips)
       int   branching_rule_;
       bool  verbose_;
-      bool  complementarity_cuts_;
-      bool  complementarity_root_cuts_;
-      bool  complementarity_node_cuts_;
       /// PADM root heuristic's stopping mode (the heuristic itself is the
       /// option bilevel_padm_root): 1 = stop at first feasible point,
       /// 2 = run to a partial minimum, 3 = objective-cut improvement rounds

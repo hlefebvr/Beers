@@ -79,6 +79,8 @@ namespace highs::bilevel::core
     bool bilevel_root_lp_race = true;
     bool bilevel_parallel_tree = true;
     // Cuts.
+    bool bilevel_compl_root_cuts = true;
+    bool bilevel_compl_node_cuts = false;
     bool bilevel_node_cut_globalization = true;
     bool bilevel_bound_product_cuts = true;
     // Strong duality root block.
@@ -86,6 +88,18 @@ namespace highs::bilevel::core
     bool bilevel_sd_root_corners = true;
     bool bilevel_sd_root_ef = true;
   };
+
+  /// The complementarity cut lanes the two cut controls select, as the
+  /// separator reads them: any lane at all, the root lane, the node lane.
+  /// Both controls off (-C none) switches separation off but keeps the root
+  /// lane's flag set, so the root separation loop keeps its 25-round stall
+  /// limit and its bound-stall exit exactly as -C none always had them.
+  inline bool compl_cuts_enabled(const FeatureControlFields& f)
+  { return f.bilevel_compl_root_cuts || f.bilevel_compl_node_cuts; }
+  inline bool compl_root_cuts_lane(const FeatureControlFields& f)
+  { return f.bilevel_compl_root_cuts || !f.bilevel_compl_node_cuts; }
+  inline bool compl_node_cuts_lane(const FeatureControlFields& f)
+  { return f.bilevel_compl_node_cuts; }
 
   enum class FeatureControlType
   {

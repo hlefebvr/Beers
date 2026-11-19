@@ -238,7 +238,13 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // that is the primary user-facing output and is independent of -V.
         // Verbosity (-V) instead controls the AUXILIARY logging -- the PADM /
         // separation / probing LP solves -- which stay silent by default.
+        // The -b branching rule goes in FRONT of the option list, so an
+        // explicit setting of the same option overrides it like any other
+        // driver-set value.
         auto highs_options = options.highs_options();
+        highs_options.insert(highs_options.begin(),
+                             {"mip_complementarity_branching_rule",
+                              std::to_string(options.branching_rule())});
         if (options.memory_limit_gb() > 0.0)
           highs_options.emplace_back(
             "mip_max_tree_memory",
@@ -516,18 +522,16 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
         // as "[pair-restart] incumbent trigger"), and they run stock only
         // when the SD-exact certificate binarizes the leader -- which
         // announces itself with its own line.  (docs/restart_policy.md)
-        std::cout << lg::log_row(
-          "Compl. cuts",
-          options.complementarity_cuts()
-              ? (std::string(options.complementarity_root_cuts() ? "root" : "")
-                 + (options.complementarity_root_cuts() &&
-                            options.complementarity_node_cuts()
-                        ? " + " : "")
-                 + (options.complementarity_node_cuts() ? "node" : "")
-                 + (!options.complementarity_root_cuts() &&
-                            !options.complementarity_node_cuts()
-                        ? "off (separation disabled)" : ", freq 1"))
-              : "off");
+        {
+          const bool root = compl_root_cuts_lane(resolved);
+          const bool node = compl_node_cuts_lane(resolved);
+          std::cout << lg::log_row(
+            "Compl. cuts",
+            compl_cuts_enabled(resolved)
+                ? (std::string(root ? "root" : "") + (root && node ? " + " : "")
+                   + (node ? "node" : "") + ", freq 1")
+                : "off");
+        }
         // Root aggregation is the ONLY surviving SD cut mechanism.
         // bilevel_sd_exact_row outranks it where its certificate holds, but that is
         // per-instance STATE decided after this banner -- the firing path
@@ -663,11 +667,7 @@ HiGHSBilevelSolver::run_native_bnb(const Options& options, Real prep_total)
           Problem& p;
           ~RestoreUserNodeEnv() { p.restore_user_node_env(); }
         } restore_user_node_env{problem_};
-        MIPSolverExitCode rc = problem_.run_mip(bnb_budget,
-                                                       options.branching_rule(),
-                                                       options.complementarity_root_cuts(),
-                                                       options.complementarity_node_cuts(),
-                                                       options.complementarity_cuts());
+        MIPSolverExitCode rc = problem_.run_mip(bnb_budget);
 
         switch (rc)
           {

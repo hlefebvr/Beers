@@ -285,14 +285,11 @@ namespace highs::bilevel
       const LLPresolve& ll_presolve() const { return ll_presolve_; }
       const ULPresolve& ul_presolve() const { return ul_presolve_; }
 
-      // Run HiGHS native MIP B&B (complementarity branching inside HiGHS).
-      // branching_rule: 0 = max-product (default), 1 = pseudocost,
-      // 2 = probe strong-branching scores (needs LP-backed probing).
+      // Run HiGHS native MIP B&B (complementarity branching inside HiGHS)
+      // with the options configure() set: the time limit is the only one
+      // written here.
       MIPSolverExitCode
-      run_mip(Real time_limit, int branching_rule = 0,
-              bool complementarity_root_cuts = true,
-              bool complementarity_node_cuts = false,
-              bool complementarity_cuts = true);
+      run_mip(Real time_limit);
 
       Real         mip_obj_val()    const { return ::highs::bilevel::util::hgs_obj_val(model_); }
       Real         mip_dual_bound() const { return ::highs::bilevel::util::hgs_mip_dual_bound(model_); }

@@ -5776,11 +5776,13 @@ bool HighsMipSolverData::runRootHeuristicsPass(
 
 // For LP-LP bilevel: no integer vars → getFractionalIntegers() is always empty.
 // Also trigger root separation when complementarity pairs are violated.
-// Root separation only fires when mip_complementarity_root_cuts=true
-// (mip_complementarity_root_cuts=true also raises the stall limit to 25).
+// Root separation only fires with the root cut lane on (bilevel_compl_root_cuts;
+// the lane flag also raises the stall limit to 25, see compl_root_cuts_lane).
 bool HighsMipSolverData::hasViolatedComplementarityPairs() {
-  if (!mipsolver.options_mip_->mip_complementarity_root_cuts) return false;
-  if (!mipsolver.options_mip_->mip_complementarity_cuts) return false;
+  if (!highs::bilevel::core::compl_root_cuts_lane(*mipsolver.options_mip_))
+    return false;
+  if (!highs::bilevel::core::compl_cuts_enabled(*mipsolver.options_mip_))
+    return false;
   // The scan itself (signed residual-vs-dual test on the LP solution) is
   // the canonical member; see its header comment for the semantics.
   return hasViolatedComplementarityPair(getLp());
@@ -5938,7 +5940,7 @@ HighsMipSolverData::RootSepaStep HighsMipSolverData::rootSeparationLoopStep(
   // changes and the SD-template rounds deliver their content late on
   // some families.
   //
-  // SCOPE: armed only under mip_complementarity_root_cuts (-C root /
+  // SCOPE: armed only under the root cut lane flag (-C root /
   // both) -- the configuration the win was measured in.  Everything
   // else (the native separators on integer-carrying models, the
   // SD-template fallback rounds) keeps the stock exit criteria
@@ -5978,7 +5980,10 @@ HighsMipSolverData::RootSepaStep HighsMipSolverData::rootSeparationLoopStep(
   rootlpsolobj = getLp().getObjective();
   getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
   if (ncuts == 0) return RootSepaStep::kBreak;
-  if (mipsolver.options_mip_->mip_complementarity_root_cuts &&
+  // The root cut lane is a bilevel setting: a plain MIP keeps the stock
+  // exit (its default is the driver's, root cuts on).
+  if (mipsolver.model_->bilevel_.from_bilevel_driver() &&
+      highs::bilevel::core::compl_root_cuts_lane(*mipsolver.options_mip_) &&
       bound_stall >= bound_stall_k)
     return RootSepaStep::kBreak;
 
@@ -6337,11 +6342,17 @@ restart:
   HighsSeparation sepa(worker);
   sepa.setLpRelaxation(&getLp());
 
-  // mip_complementarity_root_cuts=true:  25 rounds (aggressive root cutting).
-  // mip_complementarity_root_cuts=false:  3 rounds (standard, but complementarity
+  // root cut lane flag set:    25 rounds (aggressive root cutting).
+  // root cut lane flag clear:   3 rounds (standard, but complementarity
   //   root separation is disabled via hasViolatedComplementarityPairs anyway).
+  // A plain MIP keeps the stock 3: the lane is a bilevel setting whose
+  // default is the driver's (root cuts on).
   const HighsInt rootStallLimit =
-      mipsolver.options_mip_->mip_complementarity_root_cuts ? 25 : 3;
+      mipsolver.model_->bilevel_.from_bilevel_driver() &&
+              highs::bilevel::core::compl_root_cuts_lane(
+                  *mipsolver.options_mip_)
+          ? 25
+          : 3;
   // HISTORY, and why this reads orig_model_ on purpose.  This clause was
   // added for the SD projected-cut separator, which lived in the generic
   // `separators` vector: without it an LP-LP model (no fractional integers)

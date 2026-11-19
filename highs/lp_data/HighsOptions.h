@@ -525,9 +525,6 @@ struct HighsOptionsStruct : public highs::bilevel::core::FeatureControlFields {
   HighsInt mip_lifting_for_probing;
   bool mip_search_simulate_concurrency;
   bool mip_allow_cut_separation_at_nodes;
-  bool mip_complementarity_cuts;
-  bool mip_complementarity_root_cuts;
-  bool mip_complementarity_node_cuts;
   HighsInt mip_complementarity_cut_limit;
   HighsInt mip_complementarity_cut_frequency;
 
@@ -704,9 +701,6 @@ struct HighsOptionsStruct : public highs::bilevel::core::FeatureControlFields {
         mip_search_simulate_concurrency(false),
         // clang-format off
         mip_allow_cut_separation_at_nodes(true),
-        mip_complementarity_cuts(true),
-        mip_complementarity_root_cuts(false),
-        mip_complementarity_node_cuts(true),
         mip_complementarity_cut_limit(10),
         mip_complementarity_cut_frequency(1) {};
   // clang-format on
@@ -1333,31 +1327,6 @@ class HighsOptions : public HighsOptionsStruct {
         advanced, &mip_allow_cut_separation_at_nodes, true);
     records.push_back(record_bool);
 
-    record_bool = new OptionRecordBool(
-        "mip_complementarity_cuts",
-        "Whether to generate Balas intersection cuts for complementarity pairs "
-        "in LP-LP bilevel problems. Has no effect when no complementarity pairs "
-        "are present.",
-        advanced, &mip_complementarity_cuts, true);
-    records.push_back(record_bool);
-
-    record_bool = new OptionRecordBool(
-        "mip_complementarity_root_cuts",
-        "Whether to also generate complementarity intersection cuts at the root "
-        "node. Root cuts enter the global cut pool, so unlike node cuts they "
-        "are subject to its efficacy selection and aging, and enabling them "
-        "opens a multi-round root separation loop. Disabled by default: the "
-        "loop costs more than the bound it buys on most instances.",
-        advanced, &mip_complementarity_root_cuts, false);
-    records.push_back(record_bool);
-
-    record_bool = new OptionRecordBool(
-        "mip_complementarity_node_cuts",
-        "Whether to generate complementarity intersection cuts at interior B&B "
-        "nodes (as locally valid cuts). Enabled by default.",
-        advanced, &mip_complementarity_node_cuts, true);
-    records.push_back(record_bool);
-
     record_int = new OptionRecordInt(
         "mip_complementarity_cut_limit",
         "Maximum number of complementarity intersection cuts generated per "
@@ -1369,8 +1338,7 @@ class HighsOptions : public HighsOptionsStruct {
     record_int = new OptionRecordInt(
         "mip_complementarity_cut_frequency",
         "Generate complementarity intersection cuts every this many B&B nodes. "
-        "1 = every node (default). 0 disables cuts (same as "
-        "mip_complementarity_cuts=false).",
+        "1 = every node (default). 0 disables cuts.",
         advanced, &mip_complementarity_cut_frequency, 0, 1, kHighsIInf);
     records.push_back(record_int);
 

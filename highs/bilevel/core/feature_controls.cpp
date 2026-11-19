@@ -239,6 +239,14 @@ namespace highs::bilevel::core
              "Parallel tree search on spare threads",
              "--serial-tree --parallel-tree"),
       // Cuts.
+      on_off("bilevel_compl_root_cuts", &F::bilevel_compl_root_cuts,
+             "Complementarity intersection cuts at the root (global cut "
+             "pool, multi-round root separation)",
+             "-C"),
+      on_off("bilevel_compl_node_cuts", &F::bilevel_compl_node_cuts,
+             "Complementarity intersection cuts at the tree nodes (locally "
+             "valid)",
+             "-C"),
       on_off("bilevel_node_cut_globalization",
              &F::bilevel_node_cut_globalization,
              "Shifted-apex globally valid variants of the accepted node cuts "

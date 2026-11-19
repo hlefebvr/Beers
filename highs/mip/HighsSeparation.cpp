@@ -108,7 +108,8 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
     separators.emplace_back(new HighsTableauSeparator(mipsolver));
     separators.emplace_back(new HighsPathSeparator(mipsolver));
     separators.emplace_back(new HighsModkSeparator(mipsolver));
-  } else if (mipsolver.options_mip_->mip_complementarity_cuts &&
+  } else if (highs::bilevel::core::compl_cuts_enabled(
+                 *mipsolver.options_mip_) &&
              mipsolver.options_mip_->mip_complementarity_cut_frequency > 0) {
     separators.emplace_back(new HighsComplementarityCuts(mipsolver));
   }

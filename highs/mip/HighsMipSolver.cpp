@@ -127,9 +127,12 @@ void HighsMipSolver::reportRunBanner() {
   std::cout << "[config] max-workers=" << getMaxNumWorkers() << "\n";
   std::cout << "[config] cut-detector window=" << ev("HBS_CUTUSE_WINDOW", "50")
             << " minfrac=" << ev("HBS_CUTUSE_MINFRAC", "0.15") << "\n";
-  std::cout << "[config] cuts compl=" << options_mip_->mip_complementarity_cuts
-            << " root=" << options_mip_->mip_complementarity_root_cuts
-            << " node=" << options_mip_->mip_complementarity_node_cuts
+  std::cout << "[config] cuts compl="
+            << highs::bilevel::core::compl_cuts_enabled(*options_mip_)
+            << " root="
+            << highs::bilevel::core::compl_root_cuts_lane(*options_mip_)
+            << " node="
+            << highs::bilevel::core::compl_node_cuts_lane(*options_mip_)
             << " branch-rule="
             << options_mip_->mip_complementarity_branching_rule
             << " policy=" << complementarityBranchingPolicyName(*options_mip_)

@@ -24,9 +24,6 @@ namespace highs::bilevel::app
         "literature",
         "literature-only setup: PADM heuristics, SD corner rows, "
         "no compl. cuts",
-        // Complementarity intersection cuts off (measured faster than root
-        // cuts in this setup: litbase-cnone-300 vs litbase-300).
-        "none",
         {},
         {
           // Primal heuristics: root PADM and node PADM only.
@@ -53,6 +50,11 @@ namespace highs::bilevel::app
           {"bilevel_strategy_value_cuts",     "off"},
           // Restarts.
           {"bilevel_pair_restarts",           "off"},
+          // Complementarity intersection cuts off, as -C none (measured
+          // faster than root cuts in this setup: litbase-cnone-300 vs
+          // litbase-300).
+          {"bilevel_compl_root_cuts",         "off"},
+          {"bilevel_compl_node_cuts",         "off"},
         },
       },
     };

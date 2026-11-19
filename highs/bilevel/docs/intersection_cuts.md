@@ -463,12 +463,15 @@ Still open:
 
 ### 6.5 CLI control
 
-`highs_bilevel_solver` flags: `--no-cuts` disables complementarity cuts
-entirely; `--cut-mode none|root|node|both` selects where they are separated
-(default: node). These map to the HiGHS options
-`mip_complementarity_cuts`, `mip_complementarity_root_cuts`,
-`mip_complementarity_node_cuts` (plus `mip_complementarity_cut_limit`,
-`mip_complementarity_cut_frequency`).
+The options `bilevel_compl_root_cuts` (default on) and
+`bilevel_compl_node_cuts` (default off) select where the cuts are
+separated; `--cut-mode none|root|node|both` (`-C`) is the shorthand for the
+pair (`solver_options.md`, feature controls).  The parameters
+`mip_complementarity_cut_limit` and `mip_complementarity_cut_frequency`
+stay HiGHS options.  (Until 2026-11-19 these were the HiGHS options
+`mip_complementarity_cuts`, `mip_complementarity_root_cuts` and
+`mip_complementarity_node_cuts`, whose HiGHS-side defaults -- root off,
+node on -- the driver overwrote.)
 
 Diagnostics: `HBS_WRITE_SOL=<file>` dumps the KKT-space solution;
 `HIGHS_COMPL_CUT_CHECK_SOL=<file>` makes the separator evaluate every

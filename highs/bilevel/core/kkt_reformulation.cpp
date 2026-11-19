@@ -759,20 +759,9 @@ KktReformulation::add_complementarity_pairs()
       }
 
 MIPSolverExitCode
-KktReformulation::run_mip(Real time_limit, int branching_rule,
-              bool complementarity_root_cuts,
-              bool complementarity_node_cuts,
-              bool complementarity_cuts)
+KktReformulation::run_mip(Real time_limit)
       {
         ::highs::bilevel::util::hgs_param(model_, util::SolverRealParam::TIME_LIMIT, time_limit, false);
-        ::highs::bilevel::util::hgs_set_int_option(model_, "mip_complementarity_branching_rule",
-                             branching_rule);
-        ::highs::bilevel::util::hgs_set_bool_option(model_, "mip_complementarity_root_cuts",
-                              complementarity_root_cuts);
-        ::highs::bilevel::util::hgs_set_bool_option(model_, "mip_complementarity_node_cuts",
-                              complementarity_node_cuts);
-        ::highs::bilevel::util::hgs_set_bool_option(model_, "mip_complementarity_cuts",
-                              complementarity_cuts);
         // NOTE: nothing forces presolve or restarts off. Every published
         // piece of side-data (sd_capbound,
         // bilevel_.sd_template) is remapped through the postsolve map each

@@ -179,21 +179,12 @@ main(int argc, char** argv)
   // app/presets.cpp.  An explicit setting of the same option, an explicit -C
   // or an already-set env knob beats the preset's value.
   std::string preset_name;
-  bool        cut_mode_given = false;
   // -o / --option / --highs-option name=value and --options-file, in command
   // line order; applied to the KKT model last, after the preset's settings.
   std::vector<std::pair<std::string, std::string>> highs_options;
   bool        verbose = false;
   // Complementarity bound tightening happens entirely inside HiGHS presolve
   // (HPresolve::complementarityBoundTighten); there is no external pass.
-  bool        complementarity_cuts = true;
-  // DEFAULT -C root since 2026-09-09: root separation on, node separation
-  // off.  Certified on the curated 434 (boundstall2-rootcap30-300 vs
-  // heurhook-300): 352>351 solved and faster on every aggregate, enabled
-  // by the first-LP heuristics (no more separation starvation) and the
-  // bound-stall separation exit.  -C node/both/none still override.
-  bool        complementarity_root_cuts = true;
-  bool        complementarity_node_cuts = false;
   // PADM root heuristic's stopping mode: 1=first feasible, 2=partial
   // minimum, 3=objective-cut improvement rounds (default); -P off is the
   // option bilevel_padm_root=off.  (mode sweeps: docs/heuristics.md)
@@ -287,17 +278,25 @@ main(int argc, char** argv)
     return v;
   };
 
+  // -C is the shorthand for the two cut options (default root on, node
+  // off: -C root since 2026-09-09, certified on the curated 434,
+  // boundstall2-rootcap30-300 vs heurhook-300: 352>351 solved and faster on
+  // every aggregate).
   auto set_cut_mode = [&](const std::string& m) {
-    if (m == "none")       { complementarity_cuts = false; }
-    else if (m == "root")  { complementarity_root_cuts = true;
-                             complementarity_node_cuts = false; }
-    else if (m == "node")  { complementarity_root_cuts = false;
-                             complementarity_node_cuts = true; }
-    else if (m == "both")  { complementarity_root_cuts = true;
-                             complementarity_node_cuts = true; }
-    else
-      std::cerr << "Warning: unknown -C value '" << m
-                << "', keeping defaults\n";
+    const char* root = nullptr;
+    const char* node = nullptr;
+    if (m == "none")       { root = "off"; node = "off"; }
+    else if (m == "root")  { root = "on";  node = "off"; }
+    else if (m == "node")  { root = "off"; node = "on"; }
+    else if (m == "both")  { root = "on";  node = "on"; }
+    if (!root)
+      {
+        std::cerr << "Warning: unknown -C value '" << m
+                  << "', keeping defaults\n";
+        return;
+      }
+    highs_options.emplace_back("bilevel_compl_root_cuts", root);
+    highs_options.emplace_back("bilevel_compl_node_cuts", node);
   };
 
   // Anchors the phase clock (log_layout.hpp): every block's close line
@@ -428,7 +427,6 @@ main(int argc, char** argv)
         case 'V': verbose = true; break;
         case 'C':
           set_cut_mode(optarg);
-          cut_mode_given = true;
           break;
         case kOptPreset: preset_name = optarg; break;
         case kOptNoBuiltinRootHeur:
@@ -483,12 +481,8 @@ main(int argc, char** argv)
         }
       const std::vector<std::string> kept =
           highs::bilevel::app::apply_preset_knobs(*preset);
-      if (preset->cut_mode[0] != '\0' && !cut_mode_given)
-        set_cut_mode(preset->cut_mode);
       preset_banner = preset_name;
       std::vector<std::string> overridden = kept;
-      if (cut_mode_given && preset->cut_mode[0] != '\0')
-        overridden.insert(overridden.begin(), "-C");
       // The preset's option settings go in front of the command line's; one
       // the command line also sets is dropped here and named as an
       // override (the later setting would win anyway).
@@ -552,9 +546,6 @@ main(int argc, char** argv)
         .memory_limit_gb(Real(memory_limit_gb))
         .branching_rule(branching_rule)
         .verbose(verbose)
-        .complementarity_cuts(complementarity_cuts)
-        .complementarity_root_cuts(complementarity_root_cuts)
-        .complementarity_node_cuts(complementarity_node_cuts)
         .padm_mode(padm_mode)
         .padm_penalty(padm_penalty)
         .padm_seed_primal(padm_seed_primal)

@@ -2,8 +2,8 @@
 /// @file
 /// @brief  Named configurations for `highs-bilevel --preset <name>`.
 ///
-///         A preset is a fixed list of solver option settings, a bundle of
-///         environment knobs and a cut mode.  The tables live in presets.cpp
+///         A preset is a fixed list of solver option settings and a bundle
+///         of environment knobs.  The tables live in presets.cpp
 ///         and nothing else does, so a preset is edited by editing its list.
 ///         Every knob and option name in that file must have a row in
 ///         highs/bilevel/docs/solver_options.md; the ctest
@@ -32,8 +32,6 @@ namespace highs::bilevel::app
   {
     const char* name;
     const char* description;
-    /// -C value the preset implies ("" = leave the cut mode alone).
-    const char* cut_mode;
     std::vector<PresetKnob> knobs;
     /// Solver option settings (name, value), placed in front of the
     /// command line's own settings; a name the command line sets is

@@ -2205,7 +2205,7 @@ void HighsComplementarityCuts::separateLpSolution(
     diag_lock = std::unique_lock<std::mutex>(diag_mu);
 
   // Respect the enable/disable flag and frequency setting.
-  if (!mip.options_mip_->mip_complementarity_cuts) return;
+  if (!highs::bilevel::core::compl_cuts_enabled(*mip.options_mip_)) return;
 
   // Root-vs-node via the explicit root-eval window, NOT num_nodes == 0:
   // num_nodes is only flushed after a plunge completes, so it reads 0 for
@@ -2216,8 +2216,12 @@ void HighsComplementarityCuts::separateLpSolution(
   // invalid globalization whenever local != global.  (The same fix was
   // applied to the SD projected-cut separator before it was deleted.)
   const bool atRoot = mip.mipdata_->root_eval_active_;
-  if (atRoot && !mip.options_mip_->mip_complementarity_root_cuts) return;
-  if (!atRoot && !mip.options_mip_->mip_complementarity_node_cuts) return;
+  if (atRoot &&
+      !highs::bilevel::core::compl_root_cuts_lane(*mip.options_mip_))
+    return;
+  if (!atRoot &&
+      !highs::bilevel::core::compl_node_cuts_lane(*mip.options_mip_))
+    return;
   // Cut-usefulness kill-switch (node cuts only): if the detector found these cuts
   // are bound-neutral churn on this instance (general* family), stop generating
   // them. Root cuts are exempt -- they are measured/decided separately and are
@@ -2349,7 +2353,7 @@ void HighsComplementarityCuts::separateLpSolution(
   // DEFAULT was certified with (boundstall2-rootcap30-300).
   constexpr HighsInt kRootCutLimit = 30;
   const HighsInt effective_limit =
-      (atRoot && mip.options_mip_->mip_complementarity_root_cuts)
+      (atRoot && highs::bilevel::core::compl_root_cuts_lane(*mip.options_mip_))
           ? kRootCutLimit
           : cut_limit;
   const HighsInt candidate_limit =
