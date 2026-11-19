@@ -132,6 +132,9 @@ namespace beers::core
     /// A parallel control: it acts only when the run has more than one
     /// thread.  An explicit `on` in a single-threaded run is a usage error.
     bool parallel;
+    /// kString only: the names the run can use (nullptr: any).  A value not
+    /// among them falls back to the default, and the banner says so.
+    std::vector<std::string> (*known_values)();
   };
 
   /// Every control, in the order the options list them.

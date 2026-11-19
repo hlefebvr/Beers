@@ -29,7 +29,8 @@ first tree node, solved by the first dive, is a tree node.
 **Selecting one.** The option `bilevel_node_relaxation` names the implementation:
 `default` (the default) or a name registered with `beers::registerNodeRelaxation`. Sub-MIPs
 and models without complementarity pairs always use `default`; a name nobody registered
-warns once and uses `default`.
+warns once and uses `default`, and the banner's `Features` row says `not registered, uses
+default` next to it.
 
 ```
 beers -i <instance> -o bilevel_node_relaxation=hello
