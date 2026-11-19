@@ -45,11 +45,14 @@ option the two tests are not registered.
   `primal_simplex_bound_perturbation_multiplier`). The removed
   ones with a measured verdict are listed in
   [solver_options.md, Removed options](solver_options.md#removed-options).
-  `HBS_NODE_PROFILE` prints MIP-side lines only. Two compile flags of the
-  fork's build are not part of pristine 1.15.1's build (`highs/CMakeLists.txt`,
-  FAST_BUILD `highs` target): `-fno-semantic-interposition` on the library
-  (Unix, GCC or Clang) and `-falign-loops=32` on `util/HighsSparseMatrix.cpp`
-  (x86, when the compiler accepts it).
+  `HBS_NODE_PROFILE` prints MIP-side lines only.
+- One compile flag of the fork's build is not part of pristine 1.15.1's
+  build: `-fno-semantic-interposition` on the shared library
+  (`highs/CMakeLists.txt`, FAST_BUILD `highs` target, Unix, GCC or Clang).
+  It is a setting of the library build as a whole and names no HiGHS source
+  file. The loop alignment the fork once set on
+  `util/HighsSparseMatrix.cpp` (`-falign-loops=32`) is removed: it tuned
+  the code layout of one HiGHS source file.
 - Tests that store a trajectory store this side's:
   `hbs_user_heur_primal{,deadline}` query the follower at the all-zero
   leader (the rounded root-LP leader breaks the interdiction budget row on

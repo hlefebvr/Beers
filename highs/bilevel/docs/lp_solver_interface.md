@@ -1563,14 +1563,13 @@ identical, but the backend was +0.54 % SGM1 slower. `bab2_0_100` and
   8 by GCC) now straddles a 64-byte boundary, where Zen 3 runs it about
   1.85x slower. The default build with `-DHBS_PAD=32` reproduces 21.3 s.
   The PR build with `-DHBS_PAD=16` gives 18.5 s.
-- **Fix.** `highs/CMakeLists.txt` compiles `util/HighsSparseMatrix.cpp`
-  with `-falign-loops=32` on x86. The loop then starts on a 32-byte
-  boundary and cannot straddle a 64-byte one whatever is linked before
-  it. The arithmetic is unchanged: the flag affects code layout only.
-  Scope: it is set in the `FAST_BUILD` branch and reaches the `highs`
-  target (the default build, the one the bilevel solver and the benchmarks
-  use); the legacy `NOT FAST_BUILD` `libhighs` target, the meson build and
-  the bazel build do not get it.
+- **Fix at the time, since removed.** `highs/CMakeLists.txt` compiled
+  `util/HighsSparseMatrix.cpp` with `-falign-loops=32` on x86, so that the
+  loop started on a 32-byte boundary and could not straddle a 64-byte one
+  whatever was linked before it. The flag is gone with the rest of the
+  fork's simplex tuning (see [untuned_lp_side.md](untuned_lp_side.md)):
+  that file is built as HiGHS builds it, and where the loop lands depends
+  on the link layout again.
 - **Per-solve overhead.** Stack samples on `2AP05-4` (20k nodes) show no
   dominant interface cost. The largest item was `applyRequest` writing
   `threads` and `parallel` through `setOptionValue` (a linear name scan)
