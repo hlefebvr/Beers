@@ -371,17 +371,16 @@ static constexpr double kNodeCutMinScoreFactor = 0.5;
 static constexpr HighsInt kNodeCutMinScoreDepth = 8;
 struct FloorStat {
   const bool enabled = std::getenv("HBS_FLOORSTAT") != nullptr;
-  std::atomic<long> rounds{0}, cand{0}, passed{0}, relaxed{0}, tightened{0};
+  std::atomic<long> rounds{0}, cand{0}, passed{0}, tightened{0};
   ~FloorStat() {
     if (!enabled) return;
     const double r = (double)std::max<long>(1, rounds.load());
     std::fprintf(stderr,
                  "[floorstat] node rounds %ld | candidates %ld (%.2f/round) | "
-                 "cleared floor %ld (%.1f%%) | rounds relaxed-to-half %ld | "
-                 "rounds all-passed %ld\n",
+                 "cleared floor %ld (%.1f%%) | rounds all-passed %ld\n",
                  rounds.load(), cand.load(), cand.load() / r, passed.load(),
                  100.0 * passed.load() / std::max<long>(1, cand.load()),
-                 relaxed.load(), tightened.load());
+                 tightened.load());
   }
 };
 static FloorStat fstat;
