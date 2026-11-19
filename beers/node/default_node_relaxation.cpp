@@ -65,9 +65,12 @@ class DefaultTrialSession : public TrialSession {
     // bounds the child exactly when the LP is dual feasible.
     const HighsMipSolver& mipsolver = lp_.getMipSolver();
     const std::vector<double>& x = lp_.colValues();
-    HighsCDouble objective = 0.0;
-    for (HighsInt i = 0; i != mipsolver.numCol(); ++i)
-      objective += x[i] * mipsolver.colCost(i);
+    HighsCDouble objective = -kHighsInf;
+    if (solved(outcome_.status) && (HighsInt)x.size() >= mipsolver.numCol()) {
+      objective = 0.0;
+      for (HighsInt i = 0; i != mipsolver.numCol(); ++i)
+        objective += x[i] * mipsolver.colCost(i);
+    }
     outcome_.objective = double(objective);
     outcome_.bound_valid = dualFeasible(outcome_.status);
     outcome_.bound = outcome_.objective;
