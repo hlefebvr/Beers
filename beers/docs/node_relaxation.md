@@ -140,8 +140,10 @@ And without the optional parts:
 | lambda in the point (`kAbsent`) | does not run the lambda probe (the point's lambda is its witness) |
 
 A weaker bound biases the pseudocosts (they learn from your objectives) and the reported
-dual bound describes your relaxation: honest, possibly weaker. Recovery evaluations use the
-joint LP's objective for their pseudocost observations.
+dual bound describes your relaxation: honest, possibly weaker. A recovery's evaluation records
+no second observation of the parent's branching (inferences, objective gain, cutoff): the
+pseudocosts keep the one your evaluation made. Children of a recovered node learn their
+objective gain against the joint LP's objective of that node.
 
 The solving report prints a `Node relaxation` row with the counts of lambda completions,
 recoveries, pool separations and refused rows when any happened; the default never prints

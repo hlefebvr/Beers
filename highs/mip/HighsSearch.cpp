@@ -914,6 +914,10 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
   assert(!nodestack.empty());
   NodeData& currnode = nodestack.back();
   const NodeData* parent = getParentNodeData();
+  // The observations of the parent's branching (inferences, objective
+  // gain, cutoff) were made by the evaluation that sent the node to a
+  // recovery; the recovery's evaluation does not make them again.
+  const bool observe_parent = parent != nullptr && !recoveryEvaluation_;
 
   const auto& domchgstack = localdom.getDomainChangeStack();
 
@@ -980,7 +984,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
   const bool lprobe_reeval = lprobe && lambdaProbeWorker_.reeval_pending;
   lambdaProbeWorker_.reeval_pending = false;
   lambdaProbeWorker_.in_reeval = lprobe_reeval;
-  if (parent != nullptr && !parent->branchingdecision.isRow && !lprobe_reeval &&
+  if (observe_parent && !parent->branchingdecision.isRow && !lprobe_reeval &&
       !tight_retry) {
     int64_t inferences = domchgstack.size() - (currnode.domgchgStackPos + 1);
 
@@ -994,7 +998,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
   if (localdom.infeasible()) {
     result = NodeResult::kDomainInfeasible;
     localdom.clearChangedCols();
-    if (parent != nullptr && !parent->branchingdecision.isRow &&
+    if (observe_parent && !parent->branchingdecision.isRow &&
         parent->lp_objective != -kHighsInf &&
         parent->branching_point != parent->branchingdecision.boundval) {
       bool upbranch =
@@ -1097,7 +1101,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     if (localdom.infeasible()) {
       result = NodeResult::kDomainInfeasible;
       localdom.clearChangedCols();
-      if (parent != nullptr && !parent->branchingdecision.isRow &&
+      if (observe_parent && !parent->branchingdecision.isRow &&
           parent->lp_objective != -kHighsInf &&
           parent->branching_point != parent->branchingdecision.boundval) {
         bool upbranch =
@@ -1124,7 +1128,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
 
       // A tight retry re-evaluates the same node: its branching was already
       // observed by the first evaluation.
-      if (!tight_retry && parent != nullptr &&
+      if (!tight_retry && observe_parent &&
           parent->lp_objective != -kHighsInf &&
           !parent->branchingdecision.isRow &&
           parent->branching_point != parent->branchingdecision.boundval) {
@@ -1244,7 +1248,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
             if (localdom.infeasible()) {
               result = NodeResult::kDomainInfeasible;
               localdom.clearChangedCols();
-              if (parent != nullptr && !parent->branchingdecision.isRow &&
+              if (observe_parent && !parent->branchingdecision.isRow &&
                   parent->lp_objective != -kHighsInf &&
                   parent->branching_point !=
                       parent->branchingdecision.boundval) {
@@ -1268,7 +1272,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
               if (localdom.infeasible()) {
                 result = NodeResult::kDomainInfeasible;
                 localdom.clearChangedCols();
-                if (parent != nullptr && !parent->branchingdecision.isRow &&
+                if (observe_parent && !parent->branchingdecision.isRow &&
                     parent->lp_objective != -kHighsInf &&
                     parent->branching_point !=
                         parent->branchingdecision.boundval) {
@@ -1305,7 +1309,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
       else
         result = NodeResult::kLpInfeasible;
       addInfeasibleConflict();
-      if (parent != nullptr && !parent->branchingdecision.isRow &&
+      if (observe_parent && !parent->branchingdecision.isRow &&
           parent->lp_objective != -kHighsInf &&
           parent->branching_point != parent->branchingdecision.boundval) {
         bool upbranch =
@@ -1854,8 +1858,10 @@ HighsSearch::NodeResult HighsSearch::recoverWithJointRelaxation() {
   std::unique_ptr<beers::NodeRelaxation> outerRelaxation =
       std::move(relaxation_);
   setLpRelaxation(&lpCopy);
+  recoveryEvaluation_ = true;
   NodeResult result = evaluateNode();
   if (result == NodeResult::kOpen) result = branch();
+  recoveryEvaluation_ = false;
   setRelaxation(std::move(outerRelaxation));
   // The temporary relaxation consumed the changed lists of everything the
   // evaluation and the branching did to the domain (propagation, reduced-

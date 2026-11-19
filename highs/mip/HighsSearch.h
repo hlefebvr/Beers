@@ -160,6 +160,8 @@ class HighsSearch {
   // because its point does not attain the node's valid bound: branch()
   // recovers the node instead of branching on it.
   bool leafNeedsRecovery_ = false;
+  // True while recoverWithJointRelaxation evaluates and branches the node.
+  bool recoveryEvaluation_ = false;
 
   // Engine side of complementarity pair branching, defined in
   // HighsComplementarityBranching.cpp.  complementarityBranch returns true
