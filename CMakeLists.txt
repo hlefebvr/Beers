@@ -80,6 +80,26 @@ message(STATUS "Build C++ library: ${BUILD_CXX}")
 option(BUILD_CXX_EXE "Build C++ executable" ON)
 message(STATUS "Build C++ executable: ${BUILD_CXX_EXE}")
 
+# rename-to-beers: off
+# The build flags' names before the solver was named Beers.  A cache or a
+# script that still sets one would otherwise be ignored without notice.
+foreach(_renamed_flag
+    "BUILD_BILEVEL=BUILD_BEERS"
+    "HBS_PRISTINE_LP_REFERENCE=BEERS_PRISTINE_LP_REFERENCE"
+    "HBS_PRISTINE_LP_REFERENCE_ARCHIVE=BEERS_PRISTINE_LP_REFERENCE_ARCHIVE"
+    "HBS_PAD=BEERS_PAD"
+    "HBS_LINK_REVERSE=BEERS_LINK_REVERSE")
+  string(REPLACE "=" ";" _renamed_flag "${_renamed_flag}")
+  list(GET _renamed_flag 0 _old_flag)
+  list(GET _renamed_flag 1 _new_flag)
+  if(DEFINED ${_old_flag})
+    message(FATAL_ERROR "The CMake flag ${_old_flag} is now ${_new_flag}: "
+      "use -D${_new_flag}=<value> (in an existing build directory, also "
+      "-U ${_old_flag}).")
+  endif()
+endforeach()
+# rename-to-beers: on
+
 option(BUILD_BEERS "Build Beers, the bilevel solver (beers)" ON)
 message(STATUS "Build Beers: ${BUILD_BEERS}")
 
