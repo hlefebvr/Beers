@@ -110,8 +110,8 @@ struct PinConfig {
   // Entry perturbation also on cold solves (solveFromBasis: restores by
   // refactor or exchange, epochs).  Off by default: the perturbation
   // doubled the cold-restore iterations without changing the node counts.
-  // The cleanup lane sets it on its LPs with at least
-  // HBS_PIN_CLEANUP_PERTURB_ROWS rows.
+  // The cleanup lane sets it on its LPs with at least kLanePerturbRows
+  // (1000) rows.
   bool perturbColdSolves = false;
   // No entry perturbation on LPs with at least perturbMaxRows rows
   // (HBS_PIN_PERTURB_MAX_ROWS; 0 = no limit): on large LPs it multiplies
