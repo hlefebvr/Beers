@@ -27,7 +27,9 @@ Usage (from anywhere inside the work tree, or with --repo):
   rename-to-beers.py --check    print what would change, write nothing;
                                 exit 1 when something would change
 Idempotent: a second run changes nothing and exits 0.  Nothing is written
-when any check fails (exit 2).
+when any check fails (exit 2).  The tree must contain the feature-control
+registry (beers/core/feature_controls.cpp, or its old path), because the
+retired environment names are read from it; merge the options branch first.
 """
 
 import argparse
@@ -717,6 +719,11 @@ RESIDUE = [r"highs/bilevel", r"check/bilevel", r"highs::bilevel",
 
 REGISTRY = ("highs/bilevel/core/feature_controls.cpp",
             "beers/core/feature_controls.cpp")
+NO_REGISTRY = ("no feature-control registry (%s) in the tree: merge the "
+               "options branch first (the change that turns the feature "
+               "switches into bilevel_* solver options and adds that file).  "
+               "Without it the retired HBS_/HIGHS_COMPL_ names, which keep "
+               "their old spelling, would be renamed." % " or ".join(REGISTRY))
 
 
 def derive_retired_names(files, reader):
@@ -724,12 +731,12 @@ def derive_retired_names(files, reader):
     the kRemovedEnvironment array and the `replaces` argument of every
     on_off(...) / mask(...) entry.  They keep their old spelling everywhere
     (code, docs, tests), so a user who still exports one is told what
-    replaced it.  An absent registry means no exemptions."""
+    replaced it.  main() refuses a tree without the registry."""
     reg = [f for f in REGISTRY if f in files]
     if len(reg) > 1:
         raise RenameError("two feature-control registries: %s" % reg)
     if not reg:
-        return frozenset()
+        raise RenameError(NO_REGISTRY)
     text = reader(reg[0])
     names = set()
     m = re.search(r"kRemovedEnvironment\[\]\s*=\s*\{(.*?)\};", text, re.S)
@@ -831,6 +838,8 @@ def main():
             modes[path] = mode
             index_blob[path] = blob
         files = sorted(modes)
+        if not any(f in modes for f in REGISTRY):
+            raise RenameError(NO_REGISTRY)
 
         # Moves -------------------------------------------------------------
         moves = []
