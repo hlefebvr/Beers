@@ -395,7 +395,6 @@ HiGHSBilevelSolver::setup_heuristics(const Options& options,
           padm_opts.bnb_time_limit  = options.time_limit();
           padm_opts.nominal_time_limit = options.time_limit();
           padm_opts.threads         = configured_threads();
-          padm_opts.seed_primal     = options.padm_seed_primal();
           padm_opts.node_freq =
               features.bilevel_padm_node ? options.padm_node_freq() : 0;
           problem_.setup_root_heuristics(padm_opts);
@@ -614,8 +613,7 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
                      ? std::string("scale-aware penalty")
                      : ("penalty " + std::to_string(options.padm_penalty()));
             p += ", " + std::to_string((long long)options.padm_max_iteration())
-                 + " iters, ";
-            p += options.padm_seed_primal() ? "primal seed" : "dual seed";
+                 + " iters, primal seed";
             std::cout << lg::log_row("PADM", p);
             std::cout << lg::log_row_cont(
               !resolved.bilevel_padm_node

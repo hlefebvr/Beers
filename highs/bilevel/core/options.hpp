@@ -36,7 +36,6 @@ namespace highs::bilevel
         , padm_penalty_(0.0)
         , padm_time_limit_(0.0)
         , padm_max_iteration_(200)
-        , padm_seed_primal_(true)
         , padm_node_freq_(50)
         , presolve_("choose")
         , random_seed_(0)
@@ -66,7 +65,6 @@ namespace highs::bilevel
       /// a second rather than truncating to the sentinel.
       Options& padm_time_limit(Real v)            { padm_time_limit_ = v;             return *this; }
       Options& padm_max_iteration(Count v)        { padm_max_iteration_ = v;          return *this; }
-      Options& padm_seed_primal(bool v)           { padm_seed_primal_ = v;            return *this; }
       Options& padm_node_freq(int v)              { padm_node_freq_ = v;              return *this; }
       Options& presolve(const std::string& v)     { presolve_ = v;                    return *this; }
       Options& random_seed(int v)                 { random_seed_ = v;                 return *this; }
@@ -106,7 +104,6 @@ namespace highs::bilevel
       Real  padm_penalty()                 const { return padm_penalty_; }
       Real  padm_time_limit()              const { return padm_time_limit_; }
       Count padm_max_iteration()           const { return padm_max_iteration_; }
-      bool  padm_seed_primal()             const { return padm_seed_primal_; }
       int   padm_node_freq()               const { return padm_node_freq_; }
       const std::string& presolve()        const { return presolve_; }
       int   random_seed()                  const { return random_seed_; }
@@ -137,9 +134,6 @@ namespace highs::bilevel
       Real  padm_penalty_;        //< Initial penalty (0 = scale-aware default)
       Real  padm_time_limit_;     //< Seconds for the PADM run (0 = 10% of B&B limit)
       Count padm_max_iteration_;  //< ADM iteration cap for the PADM run
-      bool  padm_seed_primal_;    //< Seed root (x,y) and open with the 2nd problem,
-                                   //  as standalone PADM does (default); false seeds
-                                   //  the root duals and opens with the 1st
       int   padm_node_freq_;      //< Node-level PADM every K-th open node (K >= 1; the
                                    //  switch is the option bilevel_padm_node)
       /// HiGHS presolve string for the MAIN KKT model ("choose" = HiGHS

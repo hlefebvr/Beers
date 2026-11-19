@@ -189,9 +189,6 @@ main(int argc, char** argv)
   // option bilevel_padm_root=off.  (mode sweeps: docs/heuristics.md)
   int         padm_mode = 3;
   double      padm_penalty = 0.0;  // 0 = scale-aware default
-  // primal seed (root x,y first, exact LL duals second) matches how the
-  // standalone PADM opens its alternation
-  const bool  padm_seed_primal = true;
   int         padm_node_freq = 50;     // node-level PADM every K-th open node
   RelaxationMode relaxation = RelaxationMode::LP_LP;
   // HiGHS presolve for the main KKT model; "off" restores the
@@ -545,7 +542,6 @@ main(int argc, char** argv)
         .verbose(verbose)
         .padm_mode(padm_mode)
         .padm_penalty(padm_penalty)
-        .padm_seed_primal(padm_seed_primal)
         .padm_node_freq(padm_node_freq)
         .presolve(presolve)
         .threads(threads)

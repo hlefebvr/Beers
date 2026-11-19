@@ -2433,10 +2433,6 @@ namespace highs::bilevel
         if (Dimension(data_out->mip_solution.size()) != ::highs::bilevel::util::hgs_num_vars(r_.model_))
           return cand;  // no root point available
 
-        const Index n_duals = r_.data_.num_ll_duals();
-        RealVector root_duals(n_duals);
-        for (Index k = 0; k < n_duals; ++k)
-          root_duals[k] = data_out->mip_solution[r_.first_dual_var_idx_ + k];
         RealVector root_primals(r_.data_.num_primal_vars);
         for (Index v = 0; v < r_.data_.num_primal_vars; ++v)
           root_primals[v] = data_out->mip_solution[v];
@@ -2538,10 +2534,10 @@ namespace highs::bilevel
             r_.heur_.padm_problem_->drop_warm_state();
             spec.record_warm = true;
           }
-        const bool seed_primal = r_.heur_.padm_opts_.seed_primal;
-        spec.seed = seeded ? &r_.heur_.greedy_seed_xy_
-                           : (seed_primal ? &root_primals : &root_duals);
-        spec.seed_first = seeded || seed_primal;
+        // Primal seed: the root (x, y), opening with the 2nd problem, as the
+        // standalone PADM does.
+        spec.seed = seeded ? &r_.heur_.greedy_seed_xy_ : &root_primals;
+        spec.seed_first = true;
         spec.cut = seeded;
         spec.cut_rhs = greedy_cut_rhs;
 
@@ -3099,18 +3095,6 @@ namespace highs::bilevel
             return bool(r_.heur_.padm_problem_);
           },
           [&](Real pool, Real& injected_obj) -> int {
-            const Index n_duals = r_.data_.num_ll_duals();
-            // node_duals is consumed only by the non-default dual seed side
-            // (its other consumer, the node-pattern localization, was
-            // removed), so build it lazily instead of on every cadence fire
-            RealVector node_duals;
-            if (!r_.heur_.padm_opts_.seed_primal)
-              {
-                node_duals.resize(n_duals);
-                for (Index k = 0; k < n_duals; ++k)
-                  node_duals[k] =
-                    data_out->mip_solution[r_.first_dual_var_idx_ + k];
-              }
             RealVector node_primals(r_.data_.num_primal_vars);
             for (Index v = 0; v < r_.data_.num_primal_vars; ++v)
               node_primals[v] = data_out->mip_solution[v];
@@ -3167,10 +3151,7 @@ namespace highs::bilevel
               .objective_cut(false)
               .compute_hpr_bound(false)
               .strong_duality_error_tol(Real(1e-8));
-            if (r_.heur_.padm_opts_.seed_primal)
-              padm.warmstart_1st(node_primals);
-            else
-              padm.warmstart_2nd(node_duals);
+            padm.warmstart_1st(node_primals);
             try
               {
                 CoutSilencer silence;   // hide native PADM solver output
@@ -3223,7 +3204,7 @@ namespace highs::bilevel
             const bool improved = padm.best_upper_bound() < Real(1e40)
               && (!have_ub || padm.best_upper_bound() < ub)
               && Index(xy.size()) >= r_.data_.num_primal_vars
-              && Index(duals.size()) == n_duals;
+              && Index(duals.size()) == r_.data_.num_ll_duals();
             bool injected = false;
             if (improved)
               injected = inject_padm_point(xy, duals, data_in, "[padm-node]");
