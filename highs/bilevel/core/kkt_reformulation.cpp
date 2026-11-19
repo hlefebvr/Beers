@@ -1296,7 +1296,7 @@ KktReformulation::configure(Count threads, bool output,
         // is a usage error and must not run silently on the defaults.
         for (const auto& kv : highs_options)
           if (model_.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
-            throw std::runtime_error("--highs-option: HiGHS rejected '"
+            throw std::runtime_error("option: HiGHS rejected '"
                                      + kv.first + "=" + kv.second + "'");
         // Bilevel deterministic mode serializes algorithm scheduling even when
         // -j or raw options request parallel work. Ordinary HiGHS is untouched.

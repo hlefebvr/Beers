@@ -175,7 +175,7 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
           throw std::invalid_argument("invalid thread count");
         for (const auto& kv : options.highs_options())
           if (option_probe.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
-            throw std::runtime_error("--highs-option: HiGHS rejected '" +
+            throw std::runtime_error("option: HiGHS rejected '" +
                                      kv.first + "=" + kv.second + "'");
         if (det_effort())
           {
@@ -653,7 +653,7 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
           }
         std::sort(knobs.begin(), knobs.end());
         if (knobs.empty())
-          std::cout << lg::log_row("Env knobs", "none (all defaults)");
+          std::cout << lg::log_row("Env knobs", "none");
         else
           {
             std::string joined;

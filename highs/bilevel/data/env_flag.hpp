@@ -53,15 +53,6 @@ namespace highs::bilevel::util
   /// the per-mechanism detail behind them.
   inline bool hbs_verbose() { return hbs_env_on("HBS_VERBOSE", false); }
 
-  /// Default-ON boolean gate: the convention for presolve rule gates
-  /// (HBS_UL_*/HBS_LL_*), where unset means enabled and the knob exists as
-  /// an ablation switch.  One definition here instead of a private static
-  /// per consumer class.
-  inline bool hbs_env_gate_on(const char* name)
-  {
-    return hbs_env_on(name, /*default_on=*/true);
-  }
-
   /// Double knob (fractions, seconds, penalties).  Same word handling as
   /// hbs_env_int: off-words mean 0.0, on-words mean the default, and a
   /// non-numeric value warns and keeps the default rather than silently

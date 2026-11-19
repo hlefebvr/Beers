@@ -698,7 +698,7 @@ heuristics retain their individual `node_min_depth` schedule.
 ## Appendix A -- parsing traps (reported 2026-09-10; most fixed 2026-09-20)
 
 `highs/bilevel/data/env_flag.hpp` exists precisely to prevent these.  The
-2026-09-20 pass added `hbs_env_double` and `hbs_env_gate_on` to the shared
+2026-09-20 pass added `hbs_env_double` to the shared
 parser and routed the behaviour-relevant traps through it; entries below are
 annotated FIXED or LEFT accordingly.  The remaining presence-tested knobs are
 print-only, where the `X=0`-enables trap is harmless.
