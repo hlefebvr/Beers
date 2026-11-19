@@ -186,9 +186,6 @@ class HighsMipSolver {
     }
     const HighsInt nthreads =
         static_cast<HighsInt>(highs::parallel::num_threads());
-    // Explicit override (for A/B on the worker count).
-    if (const char* w = std::getenv("HBS_TREE_WORKERS"))
-      return std::max(HighsInt{1}, static_cast<HighsInt>(std::atoi(w)));
     // Complementarity (bilevel) nodes are heavyweight: each worker keeps a full
     // LP-relaxation + cut/conflict pool + domain copy (dense KKT). The upstream
     // 1.7x oversubscription then just multiplies memory -- ceil(1.7*4)=7 copies
