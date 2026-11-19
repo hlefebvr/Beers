@@ -354,8 +354,8 @@ environment variables were `HBS_*`, the MIP layer's own ones
 `HIGHS_COMPL_*` and `HIGHS_USERSOL_NODE_FREQ`, and PADM's two
 `PADM_DUAL_RESOLVE` and `PADM_SOLVER_LOG`; they are `BEERS_*` now
 (`HIGHS_COMPL_X` is `BEERS_COMPL_X`, `PADM_SOLVER_LOG` is
-`BEERS_PADM_SOLVER_LOG`).  Other `PADM_*` names were never read and are
-not refused.  The retired names in the table above
+`BEERS_PADM_SOLVER_LOG`).  No other `PADM_*` name is read, and none is
+refused.  The retired names in the table above
 and in this list keep their old spelling, because that is the name an old
 script sets.  Any variable with an old prefix stops the run (exit 1), with
 one of three messages: a name in the table's replaces column, "no longer
