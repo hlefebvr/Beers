@@ -980,8 +980,6 @@ namespace highs::bilevel
       // stay the only state, so the name cannot drift from the predicates.
       enum class StopReason { kNone, kAtBound, kBudget };
       StopReason stop_reason() const;
-      // HBS_HEUR_SKIP_GAP, read once per round.
-      static Real heur_skip_gap();
 
       // ---- user heuristics, at their slots ------------------------------
       // Every registered entry of `slot` whose schedule has a bit of
@@ -1050,8 +1048,6 @@ namespace highs::bilevel
       // The incumbent as this round STARTS -- what a winning candidate is
       // measured against (see inject_best).
       const Real entry_primal_bound_;
-      // HBS_HEUR_SKIP_GAP: the quality bar in have_point().
-      const Real skip_gap_;
       // HBS_HEUR_ROUND_BUDGETED: the polish's suppression arm.
       const bool round_budgeted_;
       // HBS_PADM_NOPOINT_CAP, in TOTAL over padm-root + padm-alt.

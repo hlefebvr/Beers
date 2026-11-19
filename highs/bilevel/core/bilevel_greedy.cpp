@@ -171,11 +171,10 @@ BilevelGreedy::try_hpr_fallback(Real incumbent, Real time_cap, TimePoint t0,
           //                         different leader cannot be the fix (this
           //                         is what keeps the whole cost pair, both
           //                         of them zero-UL-row, at exactly zero).
-          // HBS_FC_HPR_SEED=0 turns it off.
+          // Required for 2 of the 5 measured completion gains.
           if (!a.have_feasible
               && hpr_fallback_
-              && !fc_coupling_.empty()
-              && ::highs::bilevel::util::hbs_env_on("HBS_FC_HPR_SEED", true))
+              && !fc_coupling_.empty())
             {
               const Real left = time_cap - Real(effort_secs(ticks_run_, t0));
               std::vector<Real> hpr;
@@ -436,15 +435,11 @@ BilevelGreedy::build_follower(const Highs& src)
           // bounds move between solves, so from the second solve on HiGHS has
           // a warm basis and presolve is pure overhead -- that is why it was
           // off.  But the FIRST solve has neither, and on a 65k-column model
-          // that one solve is the whole cost of the phase.
-          //   0  never (the behaviour this replaces)
-          //   1  FIRST solve only -- pay for it exactly where there is no
-          //      basis to lose, then drop back to the warm path
-          //   2  always
-          foll_presolve_mode_ = IntValue(1);
-          if (const char* p = std::getenv("HBS_GREEDY_FOLL_PRESOLVE"))
-            foll_presolve_mode_ = IntValue(std::atoi(p));
-          foll_presolve_on_ = (foll_presolve_mode_ >= IntValue(1));
+          // that one solve is the whole cost of the phase.  So presolve runs
+          // on the FIRST solve only -- pay for it exactly where there is no
+          // basis to lose, then drop back to the warm path (ex9_0_100
+          // greedy-root 22.9 -> 5.4 s against never presolving).
+          foll_presolve_on_ = true;
           // d_l is stored in MAX convention (the follower maximizes d_l^T y,
           // as strategy_cuts documents); HiGHS minimizes, so negate.
           // Kept as a member: the optimal-follower completion below builds a
@@ -804,11 +799,9 @@ BilevelGreedy::solve_follower_on(LpSolverInterface& m, const std::vector<Real>& 
           LpToggle presolve = LpToggle::kDefault;
           if (&m == foll_.get())
             {
-              // presolve mode 1 = first solve only: turn it back off once the
+              // presolve on the first solve only: turn it back off once the
               // basis exists, so the warm re-solves keep the cost they had
-              const bool want_presolve =
-                (foll_presolve_mode_ >= IntValue(2))
-                || (foll_presolve_mode_ == IntValue(1) && first_solve);
+              const bool want_presolve = first_solve;
               foll_presolve_on_ = want_presolve;
               presolve = want_presolve ? LpToggle::kOn : LpToggle::kOff;
             }

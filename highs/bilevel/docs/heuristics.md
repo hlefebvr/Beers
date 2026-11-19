@@ -57,7 +57,7 @@ restored to its previous value (or unset) when the solve returns.
 
 **Node budget.** A user heuristic's node runs have their own cumulative pool (5 % of the B&B
 budget, as node PADM) and their own backoff. They are **not** charged to or gated by the
-built-ins' shared node pool (`HBS_NODE_HEUR_POOL_FRAC`), do **not** count toward the dry-streak
+built-ins' shared node pool (`kNodeHeurPoolFrac`, 2 %), do **not** count toward the dry-streak
 kill switch (`HBS_NODE_HEUR_DRY_MAX`), and keep running after that switch has latched the
 built-in node heuristics off. Warm-up: `schedule().node_start` seconds of the solver's budget
 clock (effort seconds under `HBS_DETERMINISTIC`) before the first node fire; the default `-1`
@@ -1011,7 +1011,7 @@ There used to be two engines doing the same LP. `greedy_compute_root(COMPLETION)
 
 **What the merge removed.** A whole engine (`run_follower_completion` / `try_leader` / `fc_compute_root` / `fc_candidate`, the `fc-root` report row, `HBS_FOLLOWER_COMPLETION`, `HBS_FC_GATED_ONLY`, `HBS_FC_MIN_SECS`) and, on every completion, a follower RE-SOLVE: the old code certified its duals with a second `extract_duals` solve at the same leader, which on a degenerate follower could land on a different optimal vertex and then had to be detected and repaired. The duals now come from LP1 directly, so primal and dual provably come from one solve.
 
-**The coupling gate DISABLES greedy above its threshold.** `HBS_GREEDY_COUPLING_MAX` (0.10) is the
+**The coupling gate DISABLES greedy above its threshold.** The coupling threshold (0.10, `coupling_max`) is the
 share of all rows that are upper-level rows containing lower-level variables; above it, greedy-root
 does not run at all. The gate rests on "an ARBITRARY follower completion cannot satisfy the coupling
 rows", and the 434-instance attribution priced it: above 0.10, across 103 instances, `greedy-root`
@@ -1150,7 +1150,7 @@ The root heuristics run as one consecutive chain -- greedy's completion (one fol
 
 **The stop rule is a CONJUNCTION: over budget AND holding a point.** The old check was `heur_pool_left() <= 0` with no point condition, which is the wrong half -- it quit the chain empty-handed exactly where the remaining engines were the only thing that could still produce a primal. With no point in hand the chain keeps going and padm-root is handed the whole remaining effort instead of the pool leftovers: a point is worth far more than the budget.
 
-**...and the point has to be GOOD ENOUGH, not merely present** (`HBS_HEUR_SKIP_GAP`, default 0.50). Existence alone is the other wrong half. On `neos-933966_50_50` greedy's completion produced a point at a 99.93% relative gap, and on the strength of that the chain both latched its stop and denied PADM the "no point yet" cap override: `padm-alt` fell from 25.45 s finding 12320 to 3.37 s finding nothing, and the 99.93% point shipped. So a point counts only when `(best - root_dual_bound) / max(1, |best|) <= HBS_HEUR_SKIP_GAP`, where `best` is the smallest objective in hand (tree incumbent and every found candidate; the KKT MIP is a minimisation). The denominator is absolute below 1 and relative above, matching the root-bound short-circuit in the same function, and it errs toward the old answer. Where the quality cannot be judged -- no finite root dual bound -- the old answer stands.
+**...and the point has to be GOOD ENOUGH, not merely present** (`kHeurSkipGap`, 0.50). Existence alone is the other wrong half. On `neos-933966_50_50` greedy's completion produced a point at a 99.93% relative gap, and on the strength of that the chain both latched its stop and denied PADM the "no point yet" cap override: `padm-alt` fell from 25.45 s finding 12320 to 3.37 s finding nothing, and the 99.93% point shipped. So a point counts only when `(best - root_dual_bound) / max(1, |best|) <= HBS_HEUR_SKIP_GAP`, where `best` is the smallest objective in hand (tree incumbent and every found candidate; the KKT MIP is a minimisation). The denominator is absolute below 1 and relative above, matching the root-bound short-circuit in the same function, and it errs toward the old answer. Where the quality cannot be judged -- no finite root dual bound -- the old answer stands.
 
 **Sizing is about the tree, not about the root.** `1.5 * root_work` ties the budget to how hard the root LP was, which is backwards -- the budget exists to protect the TREE. It also has two tails: 39% of a `-t 300` limit on jarama and 28% on cuanza at the top, its 2 s floor on most of the set at the bottom. A fraction of the limit has neither. The measured payoff is the one-node instances: on `neos-5104907-jarama_0_100` the chain stops after the completion, skipping a padm-root that closes zero alternations and (before it was deleted) a bound-move sweep that with a large pool spent 156.58 s re-deriving the completion's OWN objective; the tree gets ~155 s instead of 1.5 s and the solve lands at the stated limit instead of 15-60% over it.
 

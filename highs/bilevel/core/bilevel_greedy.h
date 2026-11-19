@@ -410,8 +410,6 @@ namespace highs::bilevel
         /// follower-LP solves done so far on foll_ -- the FIRST one is the
         /// cold one, and both first-solve levers below key off it
         Count foll_solves_ = Count(0);
-        /// HBS_GREEDY_FOLL_PRESOLVE: 0 never, 1 first solve only, 2 always
-        IntValue foll_presolve_mode_ = IntValue(1);
         /// what the option is actually set to right now on foll_
         bool foll_presolve_on_ = false;
         /// C1.d commits, as handed over (see DomShift).  extract_duals

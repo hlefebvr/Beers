@@ -594,7 +594,6 @@ namespace highs::bilevel
         : h_(h), m_(m), model_(model), data_out_(data_out), data_in_(data_in),
           rpc_(root_primal_config()),
           entry_primal_bound_(data_out->mip_primal_bound),
-          skip_gap_(heur_skip_gap()),
           round_budgeted_(
             ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ROUND_BUDGETED",
                                                false)),
@@ -882,18 +881,10 @@ namespace highs::bilevel
       // claim about optimality, so at_root_bound (which rejects the
       // max(1, ...) form for that purpose) is the wrong tool here.
       //
-      // Two cases cannot be judged and therefore keep the old answer,
-      // "good enough": no usable root dual bound, and the knob turned off.
-      // `best` itself is never inf here -- the existence test comes first.
-      // HBS_HEUR_SKIP_GAP < 0 restores the existence-only predicate.
-      RootHeuristicPass::Real
-      RootHeuristicPass::heur_skip_gap()
-      {
-        Real skip_gap = Real(0.50);
-        if (const char* g = std::getenv("HBS_HEUR_SKIP_GAP"))
-          skip_gap = Real(std::atof(g));
-        return skip_gap;
-      }
+      // One case cannot be judged and therefore keeps the old answer,
+      // "good enough": no usable root dual bound.  `best` itself is never
+      // inf here -- the existence test comes first.  The bar kHeurSkipGap
+      // = 0.50 was measured and isolated on 19 instances.
 
       RootHeuristicPass::Real
       RootHeuristicPass::best_point_obj(bool with_user) const
@@ -914,13 +905,12 @@ namespace highs::bilevel
         const Real best = best_point_obj();
         if (!(std::fabs(best) < Real(1e30)))
           return false;                 // no point at all
-        if (skip_gap_ < Real(0))
-          return true;                  // knob off: existence-only
         if (!(std::fabs(m_.root_dual_bound_) < Real(1e30)))
           return true;                  // no bound: quality unjudgeable
         const Real gap = (best - m_.root_dual_bound_)
           / std::max(Real(1), std::fabs(best));
-        return gap <= skip_gap_;
+        constexpr Real kHeurSkipGap = Real(0.50);
+        return gap <= kHeurSkipGap;
       }
 
       // Is this candidate worth SEEDING from?  See the seed sites.
@@ -2240,10 +2230,8 @@ namespace highs::bilevel
         // of 5.0) and its root incumbent with it (docs/determinism.md, "Size
         // effort budgets from deterministic quantities only").
         constexpr Real kPolishScanRatio = Real(1.086);
-        Real cap = Real(5) * kPolishScanRatio;
-        if (const char* s = std::getenv("HBS_ROUND_SECS"))
-          cap = Real(std::atof(s));
-        cap = r_.heur_.heur_budget(cap, Real(1), data_out);
+        const Real cap =
+          r_.heur_.heur_budget(Real(5) * kPolishScanRatio, Real(1), data_out);
 
         const auto t0 = std::chrono::steady_clock::now();
         {
@@ -2259,9 +2247,7 @@ namespace highs::bilevel
             // the greedy/rounding async lanes are safe).
             const Real wall_left = r_.heur_.wall_left(data_out);
             auto fut = std::async(std::launch::async,
-              [&] { return r_.heur_.rounding_->run(vec, cap,
-                                          /*kkt_consistent=*/true,
-                                          wall_left); });
+              [&] { return r_.heur_.rounding_->run(vec, cap, wall_left); });
             bool ok = false;
             try { ok = fut.get(); }
             catch (const std::exception&) {}
