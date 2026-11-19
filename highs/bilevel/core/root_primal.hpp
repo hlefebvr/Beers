@@ -7,10 +7,8 @@
  *  DEFAULT ON.  There is no umbrella switch: each part is enabled by its
  *  own knob's default and each knob (read here and nowhere else) is a
  *  DISABLE switch -- HBS_CLNS=0 is the stack without CLNS, HBS_DVS=0
- *  without the seeded walk.  HBS_ROOT_PRIMAL no longer names anything in
- *  this file; it is HighsLpRelaxation's unrelated cold-root primal-simplex
- *  gate, which the umbrella used to collide with.  Mechanisms and
- *  measurements: docs/heuristics.md ("Root primal stack").
+ *  without the seeded walk.  Mechanisms and measurements:
+ *  docs/heuristics.md ("Root primal stack").
  *
  *  Budgets (`*_time`, `*_dry*`, the PADM cap) are budget seconds: EFFORT
  *  seconds under HBS_DETERMINISTIC (the default), wall seconds otherwise.
@@ -42,9 +40,8 @@ struct RootPrimalConfig
   // (run rpv2-300: 352 = 352 solved, 0 objective disagreements, -1.28% wall,
   // node-0 incumbent equal to the best known on 294 of 359 scored against
   // 219; clns_time 1.0 by run repairwarm-clns1-300: 352 = 352, root
-  // optimum 272 -> 277 of 299, sgeo(1) 1.37 v 1.36).  There is no umbrella switch: it existed only while the stack was
-  // opt-in, and its name collided with HighsLpRelaxation's unrelated
-  // HBS_ROOT_PRIMAL cold-root simplex gate.
+  // optimum 272 -> 277 of 299, sgeo(1) 1.37 v 1.36).  There is no umbrella
+  // switch: it existed only while the stack was opt-in.
   bool dvs = true;                  // HBS_DVS: seeded DVS, last engine
   bool dvs_rootlp = true;           // HBS_DVS_ROOTLP: root-LP DVS ahead of PADM
   bool dvs_nopoint = true;          // HBS_DVS_NOPOINT: no point in hand

@@ -1489,8 +1489,8 @@ solved, identical 299 opt / 53 infeas / 82 TL, 0 objective disagreements,
 and the node-0 incumbent equal to the best known on 294 of 359 scored
 against 219 (61.0% -> 81.9%).  Dropping the umbrella also ends its name
 collision with `HighsLpRelaxation`'s cold-root primal-simplex gate, which
-reads the same `HBS_ROOT_PRIMAL` and is default on: `HBS_ROOT_PRIMAL=0`
-used to disable that too.
+then read the same `HBS_ROOT_PRIMAL`: `HBS_ROOT_PRIMAL=0` used to disable
+that too.
 
 | change | miss99 root_opt/root1 | easy root_opt/root1 | rest60 root_opt | stack effort miss / easy / rest |
 |---|---|---|---|---|

@@ -673,8 +673,8 @@ if(BUILD_BILEVEL)
 
 
   # ---------------------------------------------------------------------------
-  # Root primal stack (HBS_ROOT_PRIMAL: dual-vertex search, complementarity
-  # RINS, root lambda overlay; docs/heuristics.md).
+  # Root primal stack (dual-vertex search, complementarity RINS, root lambda
+  # overlay; docs/heuristics.md).
   #  * _rootprimal: the reference optimum with the whole stack on.
   #  * rootprimal_alive: the DVS lane and CLNS actually run (cost lines,
   #    HBS_ROOT_PRIMAL_LOG=1), the optimum is held on the first B&B row, and

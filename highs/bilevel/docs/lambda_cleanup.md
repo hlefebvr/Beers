@@ -45,7 +45,8 @@ the price of mod010-0.500000 (257s of a 300s budget, i.e. the marginal one)
 
 ## Rank-mode measurements and the guarded dead end (from HighsComplementarityBranching.cpp, complBranchCleanupRerank; formerly HighsSearch.cpp)
 
-Two ranking modes over the raw survivors (HBS_LAMBDA_CLEANUP_RANK). Two
+Two ranking modes over the raw survivors, measured with the former knob
+HBS_LAMBDA_CLEANUP_RANK; product is the only rule since 2026-11-19. Two
 independent choices sit behind them: which pairs may WIN (all, or only those
 whose cleaned dual stays positive), and which dual enters the SCORE (raw, or
 cleaned).

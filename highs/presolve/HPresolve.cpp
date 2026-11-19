@@ -3486,14 +3486,9 @@ void HPresolve::reinsertEquation(HighsInt row) {
     // Outside a reader, only remember that this row's key is stale: the same
     // dense row is re-keyed thousands of times while a column batch is being
     // removed, and only the last state is ever observed.  See the comment on
-    // pendingEqReinsert in HPresolve.h.
-    // HBS_EQ_DEFER=0 restores the eager re-key (an exact A/B switch for the
-    // batching; it must never change the presolved model).
-    static const bool deferEnabled = [] {
-      const char* p = std::getenv("HBS_EQ_DEFER");
-      return !(p && std::atoi(p) == 0);
-    }();
-    if (deferEnabled && eqDeferActive) {
+    // pendingEqReinsert in HPresolve.h.  The batching must never change the
+    // presolved model.
+    if (eqDeferActive) {
       // Last write wins, exactly as the eager path's last erase+insert would.
       pendingEqKey[row] = rowsize[row];
       if (!eqReinsertPending[row]) {

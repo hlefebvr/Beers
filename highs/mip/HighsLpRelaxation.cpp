@@ -1954,7 +1954,6 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     }
   }
   // Solve a COLD main-MIP LP that has NO OBJECTIVE with the PRIMAL simplex.
-  // Default ON; HBS_ROOT_PRIMAL=0 restores the stock dual-simplex behaviour.
   //
   // WHY.  Presolve absorbs every nonzero cost into the objective offset on some
   // KKT models (neos-873061: HiGHS itself reports "Initially have 0 nonzero
@@ -1992,9 +1991,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
   // The simplex variant of this solve: the configured one, or primal for a
   // cold zero-cost root (per solve; the configured variant is untouched).
   LpMethod simplex_method = simplex_method_;
-  static const bool _root_primal_on =
-      ::highs::bilevel::util::hbs_env_on("HBS_ROOT_PRIMAL", true);
-  if (_root_primal_on && use_simplex && !valid_basis && !mipsolver.submip &&
+  if (use_simplex && !valid_basis && !mipsolver.submip &&
       !side_thread_mode_) {
     const ModelView l = getModelView();
     bool fire = true;

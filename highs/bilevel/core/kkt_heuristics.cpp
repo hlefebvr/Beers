@@ -3469,8 +3469,8 @@ namespace highs::bilevel
         // The suffix names WHAT THE WALK IS SEEDED FROM, not where in the
         // chain it sits.  "lane" and "fallback" named the call site, which
         // said nothing about the mechanism and was actively wrong for the
-        // fallback: its early call point (HBS_DVS_EARLY_NOPOINT, on under
-        // HBS_ROOT_PRIMAL) fires inside the lane, AHEAD of PADM, so a
+        // fallback: its early call point (HBS_DVS_EARLY_NOPOINT, on by
+        // default) fires inside the lane, AHEAD of PADM, so a
         // position-based name would have read "end of root" for a run that
         // is not at the end of root.  On the 434-instance rpv2-300 run all
         // 14 fallback calls came from that early path and the kRootDone one

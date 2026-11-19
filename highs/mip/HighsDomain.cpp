@@ -119,15 +119,6 @@ struct BoundMoveDelta {
 };
 }  // namespace
 
-// A/B switch for the INFINITY-REMOVAL MARK (see updateActivityLbChange):
-// HBS_FBBT_INFMARK=0 restores the pre-fix delta-sign guard, so both arms live
-// in ONE binary and an A/B cannot be confounded by binary layout.  Read once
-// at static-init time -- these guards are the hottest lines in propagation.
-static const bool kFbbtInfMark = [] {
-  const char* p = std::getenv("HBS_FBBT_INFMARK");
-  return p ? std::atoi(p) != 0 : true;
-}();
-
 static inline double boundRange(double upper_bound, double lower_bound,
                                 double tolerance, HighsVarType var_type) {
   double range = upper_bound - lower_bound;
@@ -2402,8 +2393,7 @@ void HighsDomain::updateActivityLbChange(HighsInt col, double oldbound,
         updateRedundantRows(mip->a_matrix_.index_[i]);
 
       if (deltamin <= 0 &&
-          (!kFbbtInfMark ||
-           activitymininf_[mip->a_matrix_.index_[i]] >= ninf_before_a)) {
+          activitymininf_[mip->a_matrix_.index_[i]] >= ninf_before_a) {
         movethreshold(mip->a_matrix_.value_[i],
                       capacityThreshold_[mip->a_matrix_.index_[i]]);
         continue;
@@ -2455,8 +2445,7 @@ void HighsDomain::updateActivityLbChange(HighsInt col, double oldbound,
         updateRedundantRows(mip->a_matrix_.index_[i]);
 
       if (deltamax >= 0 &&
-          (!kFbbtInfMark ||
-           activitymaxinf_[mip->a_matrix_.index_[i]] >= ninf_before_b)) {
+          activitymaxinf_[mip->a_matrix_.index_[i]] >= ninf_before_b) {
         movethreshold(mip->a_matrix_.value_[i],
                       capacityThreshold_[mip->a_matrix_.index_[i]]);
         continue;
@@ -2597,8 +2586,7 @@ void HighsDomain::updateActivityUbChange(HighsInt col, double oldbound,
         updateRedundantRows(mip->a_matrix_.index_[i]);
 
       if (deltamax >= 0 &&
-          (!kFbbtInfMark ||
-           activitymaxinf_[mip->a_matrix_.index_[i]] >= ninf_before_c)) {
+          activitymaxinf_[mip->a_matrix_.index_[i]] >= ninf_before_c) {
         movethreshold(mip->a_matrix_.value_[i],
                       capacityThreshold_[mip->a_matrix_.index_[i]]);
         continue;
@@ -2651,8 +2639,7 @@ void HighsDomain::updateActivityUbChange(HighsInt col, double oldbound,
         updateRedundantRows(mip->a_matrix_.index_[i]);
 
       if (deltamin <= 0 &&
-          (!kFbbtInfMark ||
-           activitymininf_[mip->a_matrix_.index_[i]] >= ninf_before_d)) {
+          activitymininf_[mip->a_matrix_.index_[i]] >= ninf_before_d) {
         movethreshold(mip->a_matrix_.value_[i],
                       capacityThreshold_[mip->a_matrix_.index_[i]]);
         continue;
@@ -4048,14 +4035,9 @@ bool HighsDomain::propagateComplementarity() {
   // appears in plus the pairs where the column is lam, doChangeRowBound marks
   // the row's pairs, so a clean pair's trigger cannot have become true.
   // Visitation order matches the historic ascending loop (same cursor /
-  // heap scheme as above).  HBS_COMPL_ROWDIRTY=0 restores the full scan on
-  // every call; HBS_COMPL_ROWDIRTY_CHECK=1 re-runs the full scan after the
-  // filtered pass and reports any firing the filter missed.
+  // heap scheme as above).  HBS_COMPL_ROWDIRTY_CHECK=1 re-runs the full scan
+  // after the filtered pass and reports any firing the filter missed.
   if ((prop_mask & 6) && !row_pairs.empty()) {
-    static const bool rowdirty_on = [] {
-      const char* p = std::getenv("HBS_COMPL_ROWDIRTY");
-      return !p || std::atoi(p) != 0;
-    }();
     static const bool rowdirty_check =
         std::getenv("HBS_COMPL_ROWDIRTY_CHECK") != nullptr;
     complEnsureAdjacency();
@@ -4144,7 +4126,7 @@ bool HighsDomain::propagateComplementarity() {
     }
       };
     const HighsInt numRowPairs = (HighsInt)row_pairs.size();
-    if (!rowdirty_on || complRowFullScan_) {
+    if (complRowFullScan_) {
       for (HighsInt p : complDirtyRowPairs_) complRowPairDirty_[p] = 0;
       complDirtyRowPairs_.clear();
       prop_work_ += numRowPairs;
@@ -4193,7 +4175,7 @@ bool HighsDomain::propagateComplementarity() {
         complRowCursor_ = -1;
       }
     }
-    if (rowdirty_check && rowdirty_on && !infeasible_) {
+    if (rowdirty_check && !infeasible_) {
       // Verification: the filter claims every pair with a true trigger was
       // visited.  Re-run the unfiltered scan; any firing now is a miss.
       const size_t fires_before = row_fires;

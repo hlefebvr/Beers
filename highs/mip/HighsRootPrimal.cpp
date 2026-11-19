@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-// Root primal stack, MIP side (HBS_ROOT_PRIMAL: bilevel/core/root_primal.hpp,
+// Root primal stack, MIP side (bilevel/core/root_primal.hpp,
 // bilevel/docs/heuristics.md "Root primal stack"): complementarity RINS
 // (HBS_CLNS) and the lambda overlay on the root LP point (HBS_ROOT_OVERLAY).
 // Kept out of the stock HighsMipSolverData / HighsPrimalHeuristics

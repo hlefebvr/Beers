@@ -5787,7 +5787,7 @@ bool HighsMipSolverData::runRootHeuristicsPass(
     HighsMipWorker& worker, HighsSeparation& sepa, HighsProfiling* profiling,
     HighsLpRelaxation::Status& status, HighsInt& nseparounds) {
   if (rootlpsol.empty()) return false;
-  // Complementarity RINS (HBS_CLNS / HBS_ROOT_PRIMAL, HighsRootPrimal.cpp)
+  // Complementarity RINS (HBS_CLNS, HighsRootPrimal.cpp)
   if (runComplementarityLnsLadder(worker)) return true;
   if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) return false;
 
@@ -7902,7 +7902,7 @@ void HighsMipSolverData::queryExternalSolution(
       break;
   }
   const bool use_hook = callback->mip_heuristic_hook && is_hook_point;
-  // Root lambda overlay (HBS_ROOT_OVERLAY / HBS_ROOT_PRIMAL, HighsRootPrimal.cpp)
+  // Root lambda overlay (HBS_ROOT_OVERLAY, HighsRootPrimal.cpp)
   if (use_hook) rootLambdaOverlayAtHook(external_solution_query_origin);
   const bool use_callback =
       !use_hook && callback->user_callback &&

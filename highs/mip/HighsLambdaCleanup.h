@@ -66,9 +66,8 @@ class HighsRelaxedStat {
 // a fully complementary point exists at this (x, y) and the overlay is an
 // incumbent candidate.
 //
-// Pair scoring then uses HBS_LAMBDA_CLEANUP_RANK: "product" (default) scores
-// |raw primal| * |cleaned dual|; "veto" scores with the raw dual but admits
-// only pairs whose cleaned dual stayed positive.  See HighsSearch.cpp.
+// Pair scoring then uses |raw primal| * |cleaned dual|
+// (complBranchCleanupRerank in HighsComplementarityBranching.cpp).
 //
 // Soundness contract: cleaned values are used ONLY for (a) pair scoring,
 // (b) assembling incumbent candidates that addIncumbent independently

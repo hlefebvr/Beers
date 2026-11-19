@@ -97,23 +97,16 @@ HighsInt complBranchCleanupRerank(const HighsComplBranchContext& ctx,
   if (changed) *changed = false;
   if (ctx.cleaned_dual == nullptr || ctx.candidates.empty()) return current;
   const std::vector<double>& lc_dual = *ctx.cleaned_dual;
-  // Two ranking modes over the raw survivors (HBS_LAMBDA_CLEANUP_RANK):
-  //   product (DEFAULT): no filter, score with the CLEANED dual.
-  //   veto: filter on the cleaned dual, score with the RAW one --
-  //     branch only among pairs stationarity actually forces.
-  // Product is the measured default (434-instance sweep, uniform
-  // weights: beats veto on every metric, no flips).  A third "guarded"
-  // mode (product score + veto filter) is a measured DEAD END.
-  // If the cleanup zeroed every candidate's dual, the modified products
-  // are all ~0 / the veto set is empty, so the raw pick stands.
-  // (full measurements + dead-end analysis: docs/lambda_cleanup.md)
+  // Ranking over the raw survivors: no filter, score |raw primal| times the
+  // CLEANED dual.  This product rule beat the veto rule (filter on the
+  // cleaned dual, score with the raw one) on every metric of the
+  // 434-instance sweep with no flips, and a "guarded" mix of the two is a
+  // measured dead end (docs/lambda_cleanup.md).  If the cleanup zeroed every
+  // candidate's dual, the modified products are all ~0 and the raw pick
+  // stands.
   //
   // The candidate SET stays raw -- search progress semantics untouched --
   // only the ranking reads cleaned duals.
-  static const bool lc_veto = [] {
-    const char* p = std::getenv("HBS_LAMBDA_CLEANUP_RANK");
-    return p != nullptr && std::strcmp(p, "veto") == 0;
-  }();
   double lc_best_score = -kHighsInf;
   HighsInt lc_best = -1;
   double lc_max_dual = 0.0;
@@ -121,9 +114,7 @@ HighsInt complBranchCleanupRerank(const HighsComplBranchContext& ctx,
     const HighsComplBranchCandidate& c = ctx.candidates[k];
     const double cd = std::fabs(lc_dual[c.pair_index]);
     lc_max_dual = std::max(lc_max_dual, cd);
-    if (lc_veto && cd <= ctx.feastol) continue;
-    const double cscore =
-        std::fabs(c.value.primal) * (lc_veto ? std::fabs(c.value.dual) : cd);
+    const double cscore = std::fabs(c.value.primal) * cd;
     if (cscore > lc_best_score) {
       lc_best_score = cscore;
       lc_best = (HighsInt)k;
