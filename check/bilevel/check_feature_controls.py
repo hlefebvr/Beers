@@ -11,6 +11,9 @@ CTest helper: the feature controls on the highs-bilevel command line.
     override in the Preset row);
   * an options file with a malformed line, a missing file and an unknown
     option name are usage errors (exit 1);
+  * an explicit `on` of a parallel control in a one-thread run is a usage
+    error, `off` is accepted, and the banner lists the controls that have
+    no effect in the run, with the reason;
   * the option reaches the MIP solver: lambda probing evaluates nodes by
     default and none with bilevel_lambda_probing=off.
 
@@ -53,6 +56,11 @@ def features(out):
     return rows
 
 
+def settings(out):
+    """The Features rows without the no-effect rows."""
+    return [r for r in features(out) if not r.startswith("no effect")]
+
+
 def preset_row(out):
     m = re.search(r"^  Preset +(.*)$", out, re.M)
     return m.group(1).strip() if m else None
@@ -66,12 +74,12 @@ out = run([], env={"HBS_PLUNGE": "100"}, code=1)
 assert "HBS_PLUNGE was removed" in out, out
 
 # Defaults, explicit settings, last setting wins.
-assert features(run([])) == ["all defaults"]
-assert features(run(["-o", "bilevel_lambda_probing=off"])) == \
+assert settings(run([])) == ["all defaults"]
+assert settings(run(["-o", "bilevel_lambda_probing=off"])) == \
     ["bilevel_lambda_probing=off (explicit)"]
-assert features(run(["--highs-option", "bilevel_lambda_probing=off"])) == \
+assert settings(run(["--highs-option", "bilevel_lambda_probing=off"])) == \
     ["bilevel_lambda_probing=off (explicit)"]
-assert features(run(["--option", "bilevel_lambda_probing=off",
+assert settings(run(["--option", "bilevel_lambda_probing=off",
                      "-o", "bilevel_lambda_probing=on"])) == ["all defaults"]
 
 # The preset in front of the command line, whatever the argument order.
@@ -89,11 +97,11 @@ for args in (["--preset", "literature", "-o", "bilevel_lambda_probing=on"],
 # Options files.
 good = scratch / "good.opt"
 good.write_text("# lambda probing off\n\n  bilevel_lambda_probing = off\n")
-assert features(run(["--options-file", str(good)])) == \
+assert settings(run(["--options-file", str(good)])) == \
     ["bilevel_lambda_probing=off (explicit)"]
-assert features(run(["--options-file", str(good),
+assert settings(run(["--options-file", str(good),
                      "-o", "bilevel_lambda_probing=on"])) == ["all defaults"]
-assert features(run(["-o", "bilevel_lambda_probing=on",
+assert settings(run(["-o", "bilevel_lambda_probing=on",
                      "--options-file", str(good)])) == \
     ["bilevel_lambda_probing=off (explicit)"]
 bad = scratch / "bad.opt"
@@ -106,6 +114,29 @@ assert "HiGHS rejected 'bilevel_no_such_control=off'" in out, out
 out = run(["-o", "bilevel_lambda_probing=maybe"], code=1)
 assert "HiGHS rejected 'bilevel_lambda_probing=maybe'" in out, out
 
+
+# Parallel controls: an explicit on in a one-thread run is a usage error
+# naming what would enable it; off (explicit or from a preset) is accepted,
+# and the banner lists the parallel controls as having no effect.
+for name in ("bilevel_parallel_tree", "bilevel_root_lp_race",
+             "bilevel_parallel_root_probe", "bilevel_padm_lanes"):
+    out = run(["-o", name + "=on"], code=1)
+    assert name + "=on has no effect in a run with one thread" in out, out
+    assert "-j >= 2 and HBS_DETERMINISTIC=0" in out, out
+    run(["-o", name + "=off"])
+out = run(["-j", "2", "-o", "bilevel_parallel_tree=on"], code=1)  # deterministic
+assert "bilevel_parallel_tree=on has no effect" in out, out
+rows = features(run([]))
+assert rows[0] == "all defaults", rows
+assert any(r.startswith("no effect (one thread): ") and
+           "bilevel_parallel_tree" in r for r in rows), rows
+assert any(r.startswith("no effect (needs bilevel_compl_node_cuts): ")
+           for r in rows), rows
+rows = features(run(["-C", "both"]))
+assert not any("needs bilevel_compl_node_cuts" in r for r in rows), rows
+rows = features(run(["--preset", "literature"]))
+assert any("no effect (needs bilevel_root_probing): bilevel_leverage_branching"
+           in r for r in rows), rows
 
 # The option reaches the MIP solver.
 def probe_evals(out):

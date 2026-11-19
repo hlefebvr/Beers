@@ -20,18 +20,20 @@ namespace highs::bilevel::core
 
     FeatureControl
     on_off(const char* name, bool F::*field, const char* description,
-           const char* replaces)
+           const char* replaces, const char* requires = "",
+           bool parallel = false)
     {
       return {name, FeatureControlType::kBool, field, nullptr, 0,
-              description, replaces};
+              description, replaces, requires, parallel};
     }
 
     FeatureControl
     mask(const char* name, HighsInt F::*field, HighsInt max,
-         const char* description, const char* replaces)
+         const char* description, const char* replaces,
+         const char* requires = "")
     {
       return {name, FeatureControlType::kMask, nullptr, field, max,
-              description, replaces};
+              description, replaces, requires, false};
     }
 
     // Environment variables removed earlier without a replacement option:
@@ -91,22 +93,22 @@ namespace highs::bilevel::core
              "HBS_LL_PRESOLVE"),
       on_off("bilevel_ll_duality_fixing", &F::bilevel_ll_duality_fixing,
              "Lower-level presolve: duality fixing of follower variables",
-             "HBS_LL_DUALITY_FIX"),
+             "HBS_LL_DUALITY_FIX", "bilevel_presolve_lower_level"),
       on_off("bilevel_ll_dead_rows", &F::bilevel_ll_dead_rows,
              "Lower-level presolve: interval FBBT on the follower rows, dead "
              "and forced rows and bound releases",
-             "HBS_LL_DEADROWS"),
+             "HBS_LL_DEADROWS", "bilevel_presolve_lower_level"),
       on_off("bilevel_ll_elastic_chain", &F::bilevel_ll_elastic_chain,
              "Lower-level presolve: elastic-chain multiplier pins",
-             "HBS_LL_ELASTIC"),
+             "HBS_LL_ELASTIC", "bilevel_presolve_lower_level"),
       on_off("bilevel_ll_dominated_bounds", &F::bilevel_ll_dominated_bounds,
              "Lower-level presolve: follower bounds implied by a singleton row "
              "drop their pairs",
-             "HBS_LL_DOMBOUND"),
+             "HBS_LL_DOMBOUND", "bilevel_presolve_lower_level"),
       on_off("bilevel_ll_empty_d_rows", &F::bilevel_ll_empty_d_rows,
              "Lower-level presolve: follower rows without follower variables "
              "are pinned",
-             "HBS_LL_EMPTY_D"),
+             "HBS_LL_EMPTY_D", "bilevel_presolve_lower_level"),
       on_off("bilevel_follower_unboundedness_check",
              &F::bilevel_follower_unboundedness_check,
              "Recession LP on the original follower: a follower that is "
@@ -127,7 +129,7 @@ namespace highs::bilevel::core
       on_off("bilevel_sd_capacity_bounds", &F::bilevel_sd_capacity_bounds,
              "Lazy capacity-bound tightening of the exact strong-duality "
              "row's McCormick rows",
-             "HBS_SD_CAPBOUND_LAZY"),
+             "HBS_SD_CAPBOUND_LAZY", "bilevel_sd_exact_row"),
       // Primal heuristics.
       on_off("bilevel_root_heuristics", &F::bilevel_root_heuristics,
              "Every built-in bilevel root heuristic (greedy, rounding, root "
@@ -137,42 +139,42 @@ namespace highs::bilevel::core
              "--no-builtin-root-heur"),
       on_off("bilevel_greedy", &F::bilevel_greedy,
              "Greedy follower-response completion of the root point",
-             "HBS_GREEDY"),
+             "HBS_GREEDY", "bilevel_root_heuristics"),
       on_off("bilevel_rounding", &F::bilevel_rounding,
              "LP-point rounding: side-fix and polish of the root point",
              "HBS_ROUND"),
       on_off("bilevel_padm_root", &F::bilevel_padm_root,
              "PADM at the root (its stopping mode is -P)",
-             "-P HBS_PADM"),
+             "-P HBS_PADM", "bilevel_root_heuristics"),
       on_off("bilevel_padm_node", &F::bilevel_padm_node,
              "PADM from the LP point of every 50th evaluated open node",
              "HBS_PADM_NODE"),
       on_off("bilevel_padm_lanes", &F::bilevel_padm_lanes,
              "Two cold PADM twin lanes beside the root chain, on spare "
              "threads only",
-             "HBS_PADM_LANES"),
+             "HBS_PADM_LANES", "bilevel_root_heuristics bilevel_padm_root", true),
       on_off("bilevel_dvs_seeded", &F::bilevel_dvs_seeded,
              "Dual-vertex search seeded from the root chain's best point",
-             "HBS_DVS"),
+             "HBS_DVS", "bilevel_root_heuristics"),
       on_off("bilevel_dvs_root_lp", &F::bilevel_dvs_root_lp,
              "Dual-vertex search lane from the root LP point",
-             "HBS_DVS_ROOTLP"),
+             "HBS_DVS_ROOTLP", "bilevel_root_heuristics"),
       on_off("bilevel_dvs_no_point", &F::bilevel_dvs_no_point,
              "Dual-vertex search in feasibility mode when the root has no "
              "point",
-             "HBS_DVS_NOPOINT"),
+             "HBS_DVS_NOPOINT", "bilevel_root_heuristics"),
       on_off("bilevel_clns", &F::bilevel_clns,
              "Complementarity RINS at the root: a ladder of sub-searches "
              "around the incumbent with pinned pair sides",
-             "HBS_CLNS"),
+             "HBS_CLNS", "bilevel_root_heuristics"),
       on_off("bilevel_root_dual_overlay", &F::bilevel_root_dual_overlay,
              "Root lambda overlay: the dual clean-up's canonical duals on "
              "the root LP point, tried as an incumbent",
-             "HBS_ROOT_OVERLAY"),
+             "HBS_ROOT_OVERLAY", "bilevel_root_heuristics"),
       on_off("bilevel_plain_optimum_seed", &F::bilevel_plain_optimum_seed,
              "The plain root LP optimum (solved for the strong-duality root "
              "block's vacuity gate) as a second seed of the root heuristics",
-             "HBS_SD_DUAL_SEED"),
+             "HBS_SD_DUAL_SEED", "bilevel_sd_root_block bilevel_sd_root_ef"),
       on_off("bilevel_user_solution_dual_repair",
              &F::bilevel_user_solution_dual_repair,
              "Re-derive the duals of a rejected heuristic point at its fixed "
@@ -211,10 +213,10 @@ namespace highs::bilevel::core
       on_off("bilevel_leverage_branching", &F::bilevel_leverage_branching,
              "Leverage-promoted branching: pairs the root probe found with a "
              "large gap on both sides are offered to branching first",
-             "HBS_BRANCH_LEVERAGE_MAX"),
+             "HBS_BRANCH_LEVERAGE_MAX", "bilevel_root_probing"),
       on_off("bilevel_parallel_root_probe", &F::bilevel_parallel_root_probe,
              "The root probe's pass fanned out over the spare threads",
-             ""),
+             "", "bilevel_root_probing", true),
       on_off("bilevel_lambda_probing", &F::bilevel_lambda_probing,
              "Lambda-side node probing: at each node, probe the dual member "
              "of the most promising complementarity pairs and pin the side "
@@ -243,10 +245,10 @@ namespace highs::bilevel::core
       on_off("bilevel_root_lp_race", &F::bilevel_root_lp_race,
              "Race the first root LP's dual simplex against IPX / HiPO lanes "
              "on spare threads",
-             "HBS_ROOT_RACE"),
+             "HBS_ROOT_RACE", "", true),
       on_off("bilevel_parallel_tree", &F::bilevel_parallel_tree,
              "Parallel tree search on spare threads",
-             "--serial-tree --parallel-tree"),
+             "--serial-tree --parallel-tree", "", true),
       // Cuts.
       on_off("bilevel_compl_root_cuts", &F::bilevel_compl_root_cuts,
              "Complementarity intersection cuts at the root (global cut "
@@ -259,16 +261,16 @@ namespace highs::bilevel::core
       on_off("bilevel_cut_use_detector", &F::bilevel_cut_use_detector,
              "Cut-usefulness detector: stops node cuts (and shortens the "
              "parallel plunge) once node cut rounds stop lifting the bound",
-             ""),
+             "", "bilevel_compl_node_cuts"),
       on_off("bilevel_node_cut_globalization",
              &F::bilevel_node_cut_globalization,
              "Shifted-apex globally valid variants of the accepted node cuts "
              "enter the global cut pool",
-             "HIGHS_COMPL_GLOBALIZE"),
+             "HIGHS_COMPL_GLOBALIZE", "bilevel_compl_node_cuts"),
       on_off("bilevel_bound_product_cuts", &F::bilevel_bound_product_cuts,
              "Bound-product cuts on pairs with finite bounds on both sides "
              "(node lane only)",
-             "HIGHS_COMPL_BPC"),
+             "HIGHS_COMPL_BPC", "bilevel_compl_node_cuts"),
       // Strong duality root block.
       on_off("bilevel_sd_root_block", &F::bilevel_sd_root_block,
              "Strong-duality root block: the aggregated rows appended to the "
@@ -277,11 +279,11 @@ namespace highs::bilevel::core
       on_off("bilevel_sd_root_corners", &F::bilevel_sd_root_corners,
              "Strong-duality root block: one regime-corner row per facet "
              "family",
-             "HBS_SD_AGGREGATE_CORNERS"),
+             "HBS_SD_AGGREGATE_CORNERS", "bilevel_sd_root_block"),
       on_off("bilevel_sd_root_ef", &F::bilevel_sd_root_ef,
              "Strong-duality root block: the extended-formulation row (and "
              "the plain probe LP its vacuity gate solves)",
-             "HBS_SD_AGGREGATE_EF"),
+             "HBS_SD_AGGREGATE_EF", "bilevel_sd_root_block"),
     };
     return kControls;
   }
@@ -337,6 +339,102 @@ namespace highs::bilevel::core
       if (feature_control_value(a, c) != feature_control_value(b, c))
         return false;
     return true;
+  }
+
+  namespace
+  {
+    std::vector<std::string>
+    split_names(const char* list)
+    {
+      std::vector<std::string> out;
+      const std::string l(list);
+      std::size_t start = 0;
+      while (start < l.size())
+        {
+          std::size_t end = l.find(' ', start);
+          if (end == std::string::npos) end = l.size();
+          if (end > start) out.push_back(l.substr(start, end - start));
+          start = end + 1;
+        }
+      return out;
+    }
+
+    bool
+    control_on(const FeatureControlFields& fields, const FeatureControl& c)
+    {
+      return c.type == FeatureControlType::kBool ? fields.*c.bool_field
+                                                 : fields.*c.mask_field != 0;
+    }
+  } // namespace
+
+  std::vector<std::string>
+  feature_control_banner_rows(
+      const FeatureControlFields& fields, int threads,
+      bool (*from_preset)(const std::string& name, const void* ctx),
+      const void* ctx)
+  {
+    std::vector<std::string> rows;
+    for (const FeatureControl& c : feature_controls())
+      {
+        const std::string value = feature_control_value(fields, c);
+        if (value == feature_control_default(c)) continue;
+        rows.push_back(std::string(c.name) + "=" + value +
+                       (from_preset(c.name, ctx) ? " (preset)"
+                                                 : " (explicit)"));
+      }
+    if (rows.empty()) rows.push_back("all defaults");
+    // No-effect rows, one per reason, in table order.  A (non-parallel)
+    // control that is off itself is not listed: its setting is what the
+    // run does.
+    std::vector<std::pair<std::string, std::string>> groups;  // reason, names
+    auto add = [&groups](const std::string& reason, const char* name) {
+      for (auto& g : groups)
+        if (g.first == reason)
+          {
+            g.second += std::string(", ") + name;
+            return;
+          }
+      groups.emplace_back(reason, name);
+    };
+    for (const FeatureControl& c : feature_controls())
+      {
+        // A parallel control is listed at one thread whatever its value,
+        // so an `off` (a preset's) does not read as an ablated feature.
+        if (c.parallel && threads == 1)
+          {
+            add("one thread", c.name);
+            continue;
+          }
+        if (!control_on(fields, c)) continue;
+        for (const std::string& r : split_names(c.requires))
+          {
+            const FeatureControl* dep = find_feature_control(r);
+            if (dep && !control_on(fields, *dep))
+              {
+                add("needs " + r, c.name);
+                break;
+              }
+          }
+      }
+    for (const auto& g : groups)
+      rows.push_back("no effect (" + g.first + "): " + g.second);
+    return rows;
+  }
+
+  std::string
+  feature_control_usage_error(
+      const FeatureControlFields& fields, int threads,
+      bool (*explicitly_on)(const std::string& name, const void* ctx),
+      const void* ctx)
+  {
+    if (threads != 1) return "";
+    std::string msg;
+    for (const FeatureControl& c : feature_controls())
+      if (c.parallel && control_on(fields, c) && explicitly_on(c.name, ctx))
+        msg += std::string("Error: ") + c.name +
+               "=on has no effect in a run with one thread; it needs -j >= 2 "
+               "and HBS_DETERMINISTIC=0 (or leave it at its default).\n";
+    return msg;
   }
 
   std::string

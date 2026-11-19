@@ -559,6 +559,12 @@ main(int argc, char** argv)
       for (const auto& kv : highs_options)
         options.add_highs_option(kv.first, kv.second);
 
+      const std::string usage = Solver::usage_error(options);
+      if (!usage.empty())
+        {
+          std::cerr << usage;
+          return kExitError;
+        }
       // Banner BEFORE the instance load (see print_config_banner).
       Solver::print_config_banner(options, relaxation);
       std::cout << std::flush;

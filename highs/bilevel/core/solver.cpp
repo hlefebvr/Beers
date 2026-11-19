@@ -29,6 +29,9 @@ HiGHSBilevelSolver::solve(const Options& options)
         const std::string retired = retired_environment_error();
         if (!retired.empty())
           throw std::invalid_argument(retired);
+        const std::string usage = usage_error(options);
+        if (!usage.empty())
+          throw std::invalid_argument(usage);
         if (det_effort() && (!(det_ticks_per_sec() > 0) ||
                              !std::isfinite(det_ticks_per_sec())))
           throw std::invalid_argument("HBS_TICKS_PER_SEC must be finite and positive");
@@ -291,6 +294,12 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // phases finish (HighsMipSolver, HighsSdRootAggregate), and the Root
         // block's title closes it.
         problem_.print_kkt_model_rows(kkt_build_secs_);
+        // A feature control that this instance's state overrides, which the
+        // banner (printed before the load) could not know.
+        if (problem_.sd_exact_mode() && !features.bilevel_derived_dual_bounds)
+          std::cout << lg::log_row("Features",
+                                   "bilevel_derived_dual_bounds forced on "
+                                   "(exact SD row)");
 
         // The SD root-aggregation template: model content, but installed
         // here rather than in build_model because prepare_sd_corners
@@ -426,17 +435,65 @@ HiGHSBilevelSolver::algorithm_info()
           + " using " + ::highs::bilevel::util::hgs_version() + ".";
       }
 
-// The run's options as configure() will apply them: the option list on a
-// fresh Highs.  A setting HiGHS rejects is skipped here; the reformulation
-// reports it and stops the run.
+// The run's options as configure() will apply them: the thread count and
+// the option list on a fresh Highs.  A setting HiGHS rejects is skipped
+// here; the reformulation reports it and stops the run.
 static HighsOptions
 resolved_options(const Options& options)
       {
         Highs probe;
         probe.setOptionValue("output_flag", false);
+        probe.setOptionValue("threads", HighsInt(options.threads()));
         for (const auto& kv : options.highs_options())
           probe.setOptionValue(kv.first, kv.second);
         return probe.getOptions();
+      }
+
+// The thread count the run has after deterministic mode (0 = automatic).
+static int
+run_threads(const HighsOptions& resolved)
+      {
+        return det_effort() ? 1 : int(resolved.threads);
+      }
+
+// Whether the last setting of `name` in the option list came from the
+// preset (Options is the context).
+static bool
+set_by_preset(const std::string& name, const void* ctx)
+      {
+        const Options& options = *static_cast<const Options*>(ctx);
+        const auto& list = options.highs_options();
+        bool from_preset = false;
+        for (std::size_t i = 0; i < list.size(); ++i)
+          if (list[i].first == name)
+            from_preset = options.highs_option_from_preset(i);
+        return from_preset;
+      }
+
+// Whether the command line, not the preset, set `name` (to any value; the
+// caller checks the value).  The sequential PADM lanes test hook runs the
+// lanes at one thread, so it accepts an explicit bilevel_padm_lanes=on.
+static bool
+set_explicitly(const std::string& name, const void* ctx)
+      {
+        const Options& options = *static_cast<const Options*>(ctx);
+        if (name == "bilevel_padm_lanes" &&
+            ::highs::bilevel::util::hbs_env_on("HBS_TEST_PADM_LANES_SEQUENTIAL",
+                                               false))
+          return false;
+        bool set = false;
+        for (const auto& kv : options.highs_options())
+          set = set || kv.first == name;
+        return set && !set_by_preset(name, ctx);
+      }
+
+std::string
+HiGHSBilevelSolver::usage_error(const Options& options)
+      {
+        const HighsOptions resolved = resolved_options(options);
+        return feature_control_usage_error(resolved,
+                                           run_threads(resolved),
+                                           set_explicitly, &options);
       }
 
 void
@@ -567,23 +624,11 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
           }
 
         // Features: every feature control whose value differs from its
-        // default, and whether the preset or the command line set it.
+        // default and whether the preset or the command line set it, then
+        // the controls that have no effect in this run and why.
         {
-          const auto& list = options.highs_options();
-          std::vector<std::string> rows;
-          for (const FeatureControl& c : feature_controls())
-            {
-              const std::string value = feature_control_value(resolved, c);
-              if (value == feature_control_default(c)) continue;
-              bool from_preset = false;
-              for (std::size_t i = 0; i < list.size(); ++i)
-                if (list[i].first == c.name)
-                  from_preset = options.highs_option_from_preset(i);
-              rows.push_back(std::string(c.name) + "=" + value +
-                             (from_preset ? " (preset)" : " (explicit)"));
-            }
-          if (rows.empty())
-            std::cout << lg::log_row("Features", "all defaults");
+          const std::vector<std::string> rows = feature_control_banner_rows(
+              resolved, run_threads(resolved), set_by_preset, &options);
           for (std::size_t i = 0; i < rows.size(); ++i)
             std::cout << (i == 0 ? lg::log_row("Features", rows[i])
                                  : lg::log_row_cont(rows[i]));

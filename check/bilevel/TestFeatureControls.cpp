@@ -4,7 +4,7 @@
 //            field: setOptionValue reaches the field, a copy (the form the
 //            sub-MIP solver uses, HighsPrimalHeuristics) carries the value,
 //            and a record of the copy writes the copy only; bad values are
-//            refused.
+//            refused; every dependency names another control.
 //   retired  a retired environment variable produces the error that names
 //            its replacement option; a removed one says it was removed.
 //   docs     every control has one row, with its type and default, in the
@@ -42,6 +42,13 @@ static void test_options() {
     const std::string name = c.name;
     check(core::find_feature_control(name) == &c, name + ": not found by name");
     check(name.rfind("bilevel_", 0) == 0, name + ": not in the bilevel_ scheme");
+    {
+      std::istringstream reqs(c.requires);
+      std::string req;
+      while (reqs >> req)
+        check(core::find_feature_control(req) != nullptr && req != name,
+              name + ": requires '" + req + "', which is no other control");
+    }
     check(core::feature_control_value(defaults, c) ==
               core::feature_control_default(c),
           name + ": a fresh HighsOptions is not at the default");

@@ -122,6 +122,12 @@ namespace highs::bilevel::core
     /// space-separated.  An environment name listed here is retired: setting
     /// it is an error that names this control (retired_environment_error).
     const char* replaces;
+    /// Controls this one needs on (nonzero), space-separated: with one of
+    /// them off it has no effect, and the banner says so.
+    const char* requires;
+    /// A parallel control: it acts only when the run has more than one
+    /// thread.  An explicit `on` in a single-threaded run is a usage error.
+    bool parallel;
   };
 
   /// Every control, in the order the options list them.
@@ -146,6 +152,24 @@ namespace highs::bilevel::core
   /// True iff every control has the same value in `a` and `b`.
   bool feature_controls_equal(const FeatureControlFields& a,
                               const FeatureControlFields& b);
+
+  /// The banner's Features rows: every control that differs from its
+  /// default with its source ((preset) when `from_preset(name)` says so,
+  /// else (explicit)), "all defaults" when none does, then the controls
+  /// that have no effect in this run, grouped by the reason.  `threads` is
+  /// the run's effective thread count.
+  std::vector<std::string> feature_control_banner_rows(
+      const FeatureControlFields& fields, int threads,
+      bool (*from_preset)(const std::string& name, const void* ctx),
+      const void* ctx);
+
+  /// A usage error for an explicit `on` of a parallel control in a run
+  /// with one thread ("" if there is none).  `explicitly_on(name)` says
+  /// whether the command line (not a preset) set the control on.
+  std::string feature_control_usage_error(
+      const FeatureControlFields& fields, int threads,
+      bool (*explicitly_on)(const std::string& name, const void* ctx),
+      const void* ctx);
 
   /// Environment variables that the solver no longer reads.  Empty when none
   /// is set; otherwise one line per variable that is set, naming its

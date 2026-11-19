@@ -164,6 +164,13 @@ namespace highs::bilevel
       static void
       print_config_banner(const Options& options, RelaxationMode relaxation);
 
+      // A usage error in the option settings that no option record can
+      // catch ("" if none): an explicit `on` of a parallel feature control
+      // in a run with one thread.  The app checks it before the banner;
+      // solve() throws it.
+      static std::string
+      usage_error(const Options& options);
+
     private:
 
       // ------------------------------------------------------------------

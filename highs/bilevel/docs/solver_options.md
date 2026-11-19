@@ -209,7 +209,29 @@ integer whose bits are listed in its row, `0` = off, other values refused.
 
 The configuration banner prints a `Features` block: every control whose
 value differs from its default, with its source (`(preset)` or
-`(explicit)`), or `all defaults`.
+`(explicit)`), or `all defaults`; then the controls that have no effect in
+this run, grouped by the reason: `no effect (needs X)` for a control whose
+dependency `X` is off (the dependencies are declared in the table in
+`feature_controls.cpp`: the `bilevel_ll_*` rules need
+`bilevel_presolve_lower_level`, the root heuristics need the umbrella
+`bilevel_root_heuristics`, the PADM lanes need root PADM, leverage
+branching and the parallel probe need the root probe, globalization,
+bound-product cuts and the cut-use detector need node cuts, the SD corner
+and EF rows need the SD root block, the plain-optimum seed needs the EF
+row, the capacity bounds need the exact SD row), and `no effect (one
+thread)` for the four parallel controls (`bilevel_parallel_tree`,
+`bilevel_root_lp_race`, `bilevel_parallel_root_probe`,
+`bilevel_padm_lanes`) whenever the run has one thread -- always in
+deterministic mode, whatever their value.  When the instance overrides a
+control, the reformulation block says so (`bilevel_derived_dual_bounds
+forced on (exact SD row)`).
+
+**Parallel controls in a one-thread run.**  An explicit `on` of a parallel
+control when the run has one thread (`-j 1`, or deterministic mode, the
+default) is a usage error (exit 1) that names what would enable it; `off`
+is always accepted, so the literature preset's `bilevel_padm_lanes=off` is
+fine.  The test hook `HBS_TEST_PADM_LANES_SEQUENTIAL=1` runs the lanes at
+one thread and accepts an explicit `bilevel_padm_lanes=on`.
 
 **Retired environment variables.** Each variable in the Replaces column is
 no longer read. Setting one is an error at startup (exit 1) that names the
