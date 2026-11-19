@@ -344,14 +344,8 @@ bool DualSimplex::load(const LpModel& model, std::string* why) {
                    perturbXiMax_, meanAbs, m_, n_);
   }
   rng_ = 0x2545F4914F6CDD1Dull;
-  if (cfg_.maxUpdates.set) tol_.maxUpdates = cfg_.maxUpdates.value;
-  if (cfg_.extendMaxUpdates.set) tol_.extendMaxUpdates = cfg_.extendMaxUpdates.value;
-  if (cfg_.extendMinBuild.set) tol_.extendMinBuild = cfg_.extendMinBuild.value;
-  if (cfg_.ftLargeMinor.set) tol_.ftLargeMinor = cfg_.ftLargeMinor.value;
-  if (cfg_.ftMultLimit.set) tol_.ftMultLimit = cfg_.ftMultLimit.value;
   primalDrifted_ = false;
   factor_.setup(lp_, tol_, true);
-  if (cfg_.compactShare.set) factor_.compactShare = cfg_.compactShare.value;
   // The auto rule picks compact epochs only for engines without the
   // exact-DSE tau FTRAN.  A compact FTRAN costs more per call than a full
   // one (minor solve, compact eta pass, five expansion passes); with a tau

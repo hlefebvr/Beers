@@ -65,12 +65,11 @@ struct Tolerances {
   // it only lengthens epochs whose rebuild (R in work units) outweighs
   // their update overhead: large bases.  Compact PFI epochs keep the cap
   // (they pay expansion passes over the dirty positions that the eta work
-  // does not count).  Env HBS_PIN_REFACTOR_EXTEND_MAX.
+  // does not count).
   int extendMaxUpdates = 256;
   // ... on epochs whose build part of R is at least this (work units,
   // ~2.5 cycles each: 3e6 ~ 3 ms).  Below it the cap stays: on mid-size
-  // bases longer epochs mostly move the pivot path.  Env
-  // HBS_PIN_REFACTOR_EXTEND_MIN.
+  // bases longer epochs mostly move the pivot path.
   double extendMinBuild = 3e6;
   // Below extendMinBuild an FT or full PFI epoch still runs past the
   // cap while its update overhead stays small against its build part B
@@ -121,8 +120,7 @@ struct Tolerances {
   double ftLeaveRatio = 4.0, ftLeaveShare = 0.05;
   int ftAutoMinUpdates = 16;
   // Auto mode starts epochs in FT while undecided when the minor has
-  // at least this many pivots (0: off); smaller minors stay sampled.  Env
-  // HBS_PIN_FT_LARGE.
+  // at least this many pivots (0: off); smaller minors stay sampled.
   int ftLargeMinor = 15000;
   // Weight of the newest epoch in the per-mode moving averages of ratio and
   // share that the rule compares (1: the previous epoch alone).

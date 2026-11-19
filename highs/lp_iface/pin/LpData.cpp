@@ -5,10 +5,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <limits>
 
-#include "lp_iface/pin/PinEnv.h"
 
 namespace pinlp {
 
@@ -22,22 +20,14 @@ bool fail(std::string* why, const char* text) {
   if (why) *why = text;
   return false;
 }
-// Dense-row thresholds (HBS_PIN_SCALE_DENSE, 0 = off; ..._MINNZ): a row
-// is dense when it has more than max(dense * n, minNz) entries.
-double denseFraction() {
-  static const double v = [] {
-    const char* e = pinEnv("HBS_PIN_SCALE_DENSE");
-    return e ? std::atof(e) : 0.3;
-  }();
-  return v;
-}
-int denseMinEntries() {
-  static const int v = [] {
-    const char* e = pinEnv("HBS_PIN_SCALE_DENSE_MINNZ");
-    return e ? std::atoi(e) : 200;
-  }();
-  return v;
-}
+// Dense rows: a row is dense when it has more than
+// max(kDenseRowFraction * n, kDenseRowMinEntries) entries.  A block of them
+// (at least kDenseRowsMin rows, at most kDenseRowsMaxShare of the rows)
+// leaves the equilibration (computeScaling).
+constexpr double kDenseRowFraction = 0.3;
+constexpr int kDenseRowMinEntries = 200;
+constexpr int kDenseRowsMin = 8;
+constexpr double kDenseRowsMaxShare = 0.1;
 }  // namespace
 
 double LpTable::originalValue(int32_t e, int col) const {
@@ -59,38 +49,28 @@ void LpTable::computeScaling(bool scale) {
     }
     const double inf = std::numeric_limits<double>::infinity();
     std::vector<double> lo(size_t(std::max(m_, n_))), hi(lo.size());
-    // Dense block (HBS_PIN_SCALE_DENSE): when the LP carries a block
-    // of dense rows (at least denseMin rows with more than max(dense * n,
-    // denseMinNz) entries, at most denseMaxShare of the rows; defaults 8,
-    // 0.3, 200, 0.1), those rows take no part
+    // Dense block: when the LP carries a block of dense rows (at least
+    // kDenseRowsMin rows with more than max(kDenseRowFraction * n,
+    // kDenseRowMinEntries) entries, at most kDenseRowsMaxShare of the
+    // rows; 8, 0.3, 200, 0.1), those rows take no part
     // in the equilibration passes; their exponents follow from the column
     // scaling at the end, as appendRows scales rows added later.  Such
     // rows are aggregates (strong-duality cuts of the pair trees, long and
     // spanning many orders of magnitude): equilibrated with the rest, they
     // set the column scales of every column they touch and slow the dual
     // iterations of the node LPs down.
-    const double dense = denseFraction();
-    static const int denseMin = [] {
-      const char* e = pinEnv("HBS_PIN_SCALE_DENSE_MIN");
-      return e ? std::atoi(e) : 8;
-    }();
-    const int denseMinNz = denseMinEntries();
-    static const double denseMaxShare = [] {
-      const char* e = pinEnv("HBS_PIN_SCALE_DENSE_MAXSHARE");
-      return e ? std::atof(e) : 0.1;
-    }();
     std::vector<uint8_t> out;
     int numOut = 0;
-    if (dense > 0) {
+    {
       std::vector<int32_t> rn(size_t(m_), 0);
       for (size_t e = 0; e < nnz; ++e) ++rn[size_t(rowIndex_[e])];
       out.assign(size_t(m_), 0);
       for (int i = 0; i < m_; ++i)
-        if (double(rn[size_t(i)]) > std::max(dense * double(n_), double(denseMinNz))) {
+        if (double(rn[size_t(i)]) > std::max(kDenseRowFraction * double(n_), double(kDenseRowMinEntries))) {
           out[size_t(i)] = 1;
           ++numOut;
         }
-      if (numOut < denseMin || double(numOut) > denseMaxShare * double(m_)) {
+      if (numOut < kDenseRowsMin || double(numOut) > kDenseRowsMaxShare * double(m_)) {
         std::fill(out.begin(), out.end(), uint8_t(0));
         numOut = 0;
       }
@@ -379,8 +359,7 @@ bool LpTable::rebuild(const LpTable& b, const uint8_t* del, int k, const double*
   // row exponent centres the row's entries, except for a dense row, which
   // takes its exponent from its largest entry under the kept column scaling
   // (max |a| -> about 1), the rule computeScaling gives the dense block.
-  const double denseAppendNz = denseFraction() > 0 ? std::max(denseFraction() * double(n_), double(denseMinEntries()))
-                                                   : std::numeric_limits<double>::infinity();
+  const double denseAppendNz = std::max(kDenseRowFraction * double(n_), double(kDenseRowMinEntries));
   for (int a = 0; a < k; ++a) {
     const int r = kept + a;
     int32_t ex = 0;

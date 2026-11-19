@@ -1,9 +1,11 @@
 // Available under the MIT License; see LICENSE.
-// The settings of one DualSimplex (its knobs): the defaults below with the
-// HBS_PIN_* overrides of the environment (PinEnv), parsed once per process
-// into PinConfig::defaults(), which every engine copies at construction
-// (DualSimplex::config()).  The adapter's lanes and the tests edit their
-// engine's copy; no engine reads the environment after construction.
+// The settings of one DualSimplex: the defaults below, which are the
+// engine's constants, with the few HBS_PIN_* variables of the environment
+// (PinEnv: HBS_PIN_PERTURB_MAX_ROWS and the diagnostics), parsed once per
+// process into PinConfig::defaults(), which every engine copies at
+// construction (DualSimplex::config()).  The adapter's lanes and the tests
+// edit their engine's copy; no engine reads the environment after
+// construction.
 #ifndef LP_IFACE_PIN_PIN_CONFIG_H_
 #define LP_IFACE_PIN_PIN_CONFIG_H_
 
@@ -130,8 +132,8 @@ struct PinConfig {
   // 5 (default) = only the structural rule of 4 (the per-solve check moved
   // whole-solver trees above the reference range).
   int perturbFreeAbort = 5;
-  double perturbFreeShare = 0.025;  // HBS_PIN_PERTURB_FREE_SHARE
-  int perturbFreeMin = 100;         // HBS_PIN_PERTURB_FREE_MIN
+  double perturbFreeShare = 0.025;
+  int perturbFreeMin = 100;
   // Dual phase 1 for nonbasic variables whose reduced cost
   // demands an infinite side (cold restores of bases from other nodes,
   // releases): wrong signs up to phase1ShiftLimit * tolD_j are cost-shifted;
@@ -185,12 +187,12 @@ struct PinConfig {
   double phase1SwitchIters = 16.0;
   double phase1ShiftLimit = 100.0;
   double phase1Box = 1000.0;
-  // HBS_PIN_PHASE1_LARGE_ROWS: on LPs with at least this many rows
+  // phase1LargeRows: on LPs with at least this many rows
   // the adaptive mode 3 runs the auxiliary phase 1 (mode 2) on every large
   // wrong sign (0 = off).  The adaptive choice learns from the primal
   // cleanup after shift-path solves, which capped probe sides never reach,
   // so on their own it never switches there.
-  // HBS_PIN_PHASE1_FREE_BOX: the auxiliary phase 1 boxes every
+  // phase1FreeBox: the auxiliary phase 1 boxes every
   // nonbasic free column to [-F, F] (phase1FreeBound, as problem 4.7 boxes
   // every free variable), also those with |d| <= tolD (placed at -F when
   // d >= 0, at F otherwise) (1 = every LP, 2 = LPs with at least
@@ -202,7 +204,7 @@ struct PinConfig {
   // resume below.
   int phase1LargeRows = 10000;
   int phase1FreeBox = 2;
-  // F of the auxiliary phase 1 free box (HBS_PIN_PHASE1_FREE_BOUND).
+  // F of the auxiliary phase 1 free box.
   double phase1FreeBound = 1e4;
   // On LPs with at least phase1LargeRows rows, when an iteration / time
   // limit cuts a solve's phase 1 (its leftover wrong signs are cost-shifted
@@ -220,14 +222,13 @@ struct PinConfig {
   // Those perturbation-repair shifts land at d = (1 + u) shiftMarginScale
   // tolD on the feasible side instead of exactly 0, so the repairs do not
   // manufacture exact dual-degenerate ties (shiftTarget).
-  double shiftMarginScale = 0.1;  // HBS_PIN_SHIFT_MARGIN_SCALE
+  double shiftMarginScale = 0.1;
   double perturbScale = 100.0;
   // Tie-ladder scale on the LPs the size gate leaves without entry
-  // perturbation (m >= perturbMaxRows; HBS_PIN_TIE_SCALE_LARGE; <= 0 =
-  // perturbScale), default 30.  There the ladder is the only perturbation
+  // perturbation (m >= perturbMaxRows; <= 0 = perturbScale), default 30.  There the ladder is the only perturbation
   // and 100 tolD shifts reorder real reduced costs.
   double perturbScaleLarge = 30;
-  // HBS_PIN_TIE_PERTURBED_MININF, default 10: no tie ladder in a
+  // tiePerturbedMinInfeas, default 10: no tie ladder in a
   // solve that took the entry perturbation with at least this many primal
   // infeasibilities at entry (node switches, large bound diffs); the ladder
   // stays in every other solve (cold entries, LPs past the size gate,
@@ -237,7 +238,7 @@ struct PinConfig {
   // near-feasible solves need the ladder.  0 = ladder in every solve; a
   // huge value has the same effect.
   int tiePerturbedMinInfeas = 10;
-  // tiePinnedGate, HBS_PIN_TIE_PINNED_ROWS: no tie ladder in an
+  // tiePinnedGate, tiePinnedMinRows: no tie ladder in an
   // iteration whose dual step is pinned at zero by a candidate the ladder
   // does not shift (tieStepPinned: a free column at d_j = 0, or an
   // infinite-range candidate wrong-signed beyond the Harris slack), on LPs
@@ -249,14 +250,14 @@ struct PinConfig {
   // warm solves need the ladder lose with it.
   bool tiePinnedGate = true;
   int tiePinnedMinRows = 20000;
-  // HBS_PIN_TIE_PINNED_MAX_FREE: a pin skips the ladder only when at most this many
+  // tiePinnedMaxFree: a pin skips the ladder only when at most this many
   // free columns pin the step (-1: always).  With many tied free columns at
   // d = 0 the ladder restricts the Harris group to them, a free column
   // enters and stays basic; skipping the ladder there kept them nonbasic
   // and pinning.  Default 32.
   int tiePinnedMaxFree = 32;
-  // HBS_PIN_TIE_BREAK_LARGE: ratio-test tie-break on LPs with at
-  // least tiePinnedMinRows rows (HBS_PIN_TIE_PINNED_ROWS; 0 = every LP):
+  // tieBreakLarge: ratio-test tie-break on LPs with at least
+  // tiePinnedMinRows rows (0 = every LP):
   // -1 as on smaller LPs (tieBreak), 0 the largest |ahat| (lowest index on
   // equal values), 1 the
   // seeded hash within 10% (the small-LP default), 2 the fewest
@@ -283,7 +284,7 @@ struct PinConfig {
   // fraction of tolD are repaired by the primal cleanup (their error is
   // unbounded in objective terms).
   double unboxedCleanupTol = 0.01;
-  // HBS_PIN_UNBOXED_TOL_LARGE: the same fraction on LPs with at least
+  // unboxedCleanupTolLarge: the same fraction on LPs with at least
   // phase1LargeRows rows (0 = unboxedCleanupTol).  The phase-1 paths there
   // (auxiliary phase 1 with the free box) can reach a vertex whose only
   // defect is an unboxed row logical wrong-signed inside 0.01 tolD, yet
@@ -317,11 +318,11 @@ struct PinConfig {
   // Cutoff trigger: every full check is gated by cutoffScreen() >
   // cutoff + margin; the screen runs every iteration, failed full checks
   // back off geometrically up to cutoffBackoffCap.
-  double cutoffScreenMargin = 1e-9;  // relative to 1 + |cutoff| (HBS_PIN_CUTOFF_MARGIN)
-  int cutoffBackoffCap = 32;         // HBS_PIN_CUTOFF_BACKOFF (failed full checks)
+  double cutoffScreenMargin = 1e-9;  // relative to 1 + |cutoff|
+  int cutoffBackoffCap = 32;         // failed full checks
   // Install moves only the columns whose eligibility changed when
   // their entries times this cost stay below nnz(A) (else full partition
-  // build); <= 0 always builds (HBS_PIN_ELIG_DIFF).
+  // build); <= 0 always builds.
   double eligDiffCost = 3.0;
   // L(y) tries y from the original basic costs first, then the shifted-cost
   // y.  It cleans y before computing d~: entries below
@@ -350,16 +351,15 @@ struct PinConfig {
   double freshPrimalDrift = 1e-5;
   // Verification-measured objective error sum_i |y_i| |(A x)_i - s_i|
   // over rows at a bound, relative to max(1, |objective|), above which the
-  // Optimal exit takes fresh values (HBS_PIN_FRESH_OBJ_ERROR; <= 0 off).
+  // Optimal exit takes fresh values (<= 0 off).
   double freshObjError = 1e-8;
   // Full reduced-cost passes (d recompute, L(y), verification) run
   // row-wise over the rows with y_i != 0 when those hold at most this
-  // fraction of nnz(A) (HBS_PIN_ROWWISE_DUALS; <= 0 always column-wise).
+  // fraction of nnz(A) (<= 0 always column-wise).
   double rowwiseDualFraction = 0.3;
   // The dense-A passes (row-wise reduced costs, PRICE and Farkas sums,
   // the eligible-partition diff at install, the verification estimate) are
-  // used only when nnz(A) >= denseRatio (n + m) (HBS_PIN_DENSE_RATIO; 0 =
-  // always): on sparse LPs their gain is small and their different rounding
+  // used only when nnz(A) >= denseRatio (n + m) (0 = always): on sparse LPs their gain is small and their different rounding
   // and partition order only move the pivot path.
   double denseRatio = 32.0;
   // Incremental verification of the duals by row-wise delta updates of
@@ -400,23 +400,7 @@ struct PinConfig {
   FILE* solveLog = nullptr;
   bool perturbLog = false;
 
-  // load()-time overrides of the tolerances and the factor
-  // (HBS_PIN_MAX_UPDATES, _REFACTOR_EXTEND_MAX, _REFACTOR_EXTEND_MIN,
-  // _FT_LARGE, _FT_MULT, _ETA_SHARE), already clamped; unset: the
-  // Tolerances / BasisFactor defaults stay.
-  template <typename T>
-  struct Override {
-    bool set = false;
-    T value = T();
-    void put(T v) {
-      set = true;
-      value = v;
-    }
-  };
-  Override<int> maxUpdates, extendMaxUpdates, ftLargeMinor;
-  Override<double> extendMinBuild, ftMultLimit, compactShare;
-
-  // The defaults with the environment's overrides (first call parses).
+  // The defaults with the environment's settings (first call parses).
   static const PinConfig& defaults();
 };
 
