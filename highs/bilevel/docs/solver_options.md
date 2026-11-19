@@ -754,8 +754,11 @@ into a static, it used to pay a `getenv` per node).
 2026-09-20 or have since become constants.  On 2026-11-19 the numeric
 parameters that remain as diagnostics or test hooks moved from raw
 `atof` / `atoi` (every word, `off` included, read as 0) to the strict
-`hbs_env_number` / `hbs_env_integer` (`env_flag.hpp`: a number is taken as
-given, anything else warns and keeps the default): `HBS_HEUR_POOL_FRAC`
+`hbs_env_number` / `hbs_env_integer` (`env_flag.hpp`: a plain number, for
+the integer knobs a plain decimal integer, is taken as given and reads as
+before; anything else warns and keeps the default, where the old reads
+took the leading number or 0 -- so a word such as `off`, an empty value
+and, for an integer knob, `1e3` or `2.5` now mean the default): `HBS_HEUR_POOL_FRAC`
 (where `off` used to select the legacy pool), `HBS_NODE_HEUR_START`
 (where `on` started node heuristics at once), `HBS_PADM_PROBE`,
 `HBS_LAMBDA_CLEANUP_NONCAND_W`, `HBS_LAMBDA_CLEANUP_PV_CHECK`,
