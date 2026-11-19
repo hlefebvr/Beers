@@ -186,7 +186,8 @@ main(int argc, char** argv)
   // (HPresolve::complementarityBoundTighten); there is no external pass.
   // PADM root heuristic's stopping mode: 1=first feasible, 2=partial
   // minimum, 3=objective-cut improvement rounds (default); -P off is the
-  // option bilevel_padm_root=off.  (mode sweeps: docs/heuristics.md)
+  // two options bilevel_padm_root=off and bilevel_padm_node=off.  (mode
+  // sweeps: docs/heuristics.md)
   int         padm_mode = 3;
   double      padm_penalty = 0.0;  // 0 = scale-aware default
   int         padm_node_freq = 50;     // node-level PADM every K-th open node
@@ -228,7 +229,11 @@ main(int argc, char** argv)
       "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
       "      --preset <name>       named configuration (app/presets.cpp); an\n"
       "                            explicit setting of an option overrides it\n"
-      "  -P, --padm <mode>         off | first | stationary | improve (default)\n"
+      "  -P, --padm <mode>         off | first | stationary | improve (default).\n"
+      "                            off = no PADM: root and node PADM off\n"
+      "                            (-o bilevel_padm_root=off and\n"
+      "                            bilevel_padm_node=off); a mode sets the\n"
+      "                            root stopping mode and root PADM on\n"
       "  -Q, --padm-penalty <x>    0 = scale-aware default\n"
       "      --no-builtin-root-heur  switch the built-in bilevel ROOT\n"
       "                            heuristics off (node PADM, HiGHS and user\n"
@@ -429,10 +434,15 @@ main(int argc, char** argv)
           highs_options.emplace_back("bilevel_root_heuristics", "off");
           break;
         case 'P':
-          // -P off is the option bilevel_padm_root=off; a mode switches it
-          // (back) on.  An unknown value changes nothing.
+          // -P off means no PADM at all: root and node PADM off, appended
+          // in place like any option setting, so a later -o still wins.  A
+          // mode switches root PADM (back) on and leaves node PADM as it
+          // is.  An unknown value changes nothing.
           if (std::string(optarg) == "off")
-            highs_options.emplace_back("bilevel_padm_root", "off");
+            {
+              highs_options.emplace_back("bilevel_padm_root", "off");
+              highs_options.emplace_back("bilevel_padm_node", "off");
+            }
           else if (parse_padm_mode(optarg, 0) != 0)
             {
               padm_mode = parse_padm_mode(optarg, padm_mode);
