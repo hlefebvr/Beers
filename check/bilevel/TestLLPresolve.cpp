@@ -447,7 +447,6 @@ namespace
   int run_ulpre(const std::string& stem)
   {
     setenv("HBS_UL_PRESOLVE", "1", 1);
-    setenv("HBS_UL_FBBT", "1", 1);
     InstanceLoaderT loader(stem + ".mps", stem + ".aux");
     InstanceDataT data = loader.get_instance_data();
     const int XP = 0, XC = 1;

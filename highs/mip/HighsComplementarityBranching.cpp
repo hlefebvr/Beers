@@ -727,17 +727,6 @@ HighsComplBranchPoint FaceCanonicalStrategy::prepare(
   return bp;
 }
 
-// The environment off switch HBS_FACE_CANON (consulted when
-// mip_complementarity_branching_point is empty): "0" selects "node"; unset
-// or any other value leaves the default "auto".
-bool faceCanonEnvOff() {
-  static const bool off = [] {
-    const char* e = std::getenv("HBS_FACE_CANON");
-    return e != nullptr && std::strcmp(e, "0") == 0;
-  }();
-  return off;
-}
-
 std::unique_ptr<ComplementarityBranchingPointStrategy> makeFaceStrategy() {
   return std::unique_ptr<ComplementarityBranchingPointStrategy>(
       new FaceCanonicalStrategy(false));
@@ -844,7 +833,7 @@ std::string complementarityBranchingPointName(const HighsOptions& options,
       return registryKey(name);
     if (unknown) *unknown = true;
   }
-  return faceCanonEnvOff() ? "node" : "auto";
+  return "auto";
 }
 
 namespace {

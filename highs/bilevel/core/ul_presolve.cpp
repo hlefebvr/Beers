@@ -26,7 +26,7 @@ ULPresolve::run(InstanceData& data)
         // for C-coupled leader vars, which ll_presolve (running next, on the
         // shared data_) consumes in its LL-row activity bounds -> more
         // follower dead rows / duality fixings.
-        if (::highs::bilevel::util::hbs_env_gate_on("HBS_UL_FBBT")) fbbt_leader_boxes(data);
+        fbbt_leader_boxes(data);
         stats_.secs = std::chrono::duration<double>(
                         std::chrono::steady_clock::now() - t0).count();
       }

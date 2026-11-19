@@ -424,10 +424,6 @@ main(int argc, char** argv)
         }
     }
 
-  // Experiment hooks: override the PADM root heuristic without new CLI
-  // plumbing in benchmark scripts.
-  if (const char* pm = std::getenv("HBS_PADM"))
-    padm_mode = parse_padm_mode(pm, padm_mode);
   // boolean/integer knobs go through hbs_env_on/hbs_env_int so "off"/"on"
   // words and "=0" behave consistently (defaulting to the CLI value when
   // the variable is unset)
