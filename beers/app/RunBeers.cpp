@@ -33,7 +33,6 @@
 #include <beers/data/default_exception.hpp>
 
 #include "beers/lp_iface/LpSolverInterface.h"
-#include "beers_version.h"
 #include "presets.h"
 
 // Process exit status.  Every non-throwing path used to return 0, so a
@@ -131,11 +130,6 @@ main(int argc, char** argv)
   using Solver          = beers::core::Solver;
   using FileHandling   = beers::util::FileHandling;
   using RelaxationMode  = beers::core::RelaxationMode;
-
-  // The version is the application's (beers_version.h is written at build
-  // time from the git tags, beers/cmake/beers-version.cmake); the library
-  // prints it in the log header.
-  Solver::set_version(BEERS_VERSION);
 
   const option long_opts[] = {
     { "instance",             required_argument, nullptr, 'i' },

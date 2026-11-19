@@ -431,34 +431,11 @@ Solver::exit_msg(StatusCode code)
           }
       }
 
-namespace
-{
-  std::string&
-  beers_version_storage()
-  {
-    static std::string v;
-    return v;
-  }
-} // namespace
-
-const std::string&
-Solver::version()
-      {
-        return beers_version_storage();
-      }
-
-void
-Solver::set_version(std::string version)
-      {
-        beers_version_storage() = std::move(version);
-      }
-
 std::string
 Solver::algorithm_info()
       {
-        const std::string& v = version();
-        return "Beers " + (v.empty() ? std::string() : v + " ")
-          + "using " + ::beers::util::hgs_version() + ".";
+        return "Beers " + version() + " using " +
+          ::beers::util::hgs_version() + ".";
       }
 
 // The run's options as configure() will apply them: the thread count and

@@ -148,12 +148,10 @@ namespace beers
 
       static std::string exit_msg(StatusCode code);
 
-      // The Beers version is the application's (beers/VERSION and the git
-      // tags, see beers/cmake/beers-version.cmake): the beers binary sets it
-      // before the first log line; a library caller that does not set it
-      // gets a header without one.
+      // The Beers version (the beers-vX.Y.Z git tags, falling back to
+      // beers/VERSION; see beers/cmake/beers-version.cmake), compiled into
+      // the library (version.cpp), so every caller's log header names it.
       static const std::string& version();
-      static void set_version(std::string version);
       static std::string copyright()
       {
         return "(c) Thomas Kleinert, Henri Lefebvre, Martin Schmidt";
