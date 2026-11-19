@@ -130,8 +130,13 @@ rows = features(run([]))
 assert rows[0] == "all defaults", rows
 assert any(r.startswith("no effect (one thread): ") and
            "bilevel_parallel_tree" in r for r in rows), rows
-assert any(r.startswith("no effect (needs bilevel_compl_node_cuts): ")
-           for r in rows), rows
+# The cut-use detector acts without node cuts at more than one worker, so it
+# is never listed; globalization and bound-product cuts are.
+needs_node_cuts = [r for r in rows
+                   if r.startswith("no effect (needs bilevel_compl_node_cuts): ")]
+assert len(needs_node_cuts) == 1, rows
+assert "bilevel_node_cut_globalization" in needs_node_cuts[0], rows
+assert "bilevel_cut_use_detector" not in needs_node_cuts[0], rows
 rows = features(run(["-C", "both"]))
 assert not any("needs bilevel_compl_node_cuts" in r for r in rows), rows
 rows = features(run(["--preset", "literature"]))

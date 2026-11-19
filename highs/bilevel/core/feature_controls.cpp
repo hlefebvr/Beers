@@ -259,10 +259,16 @@ namespace highs::bilevel::core
              "Complementarity intersection cuts at the tree nodes (locally "
              "valid)",
              "-C"),
+      // No declared dependency: the detector measures every node
+      // separation round, which runs with node cuts off too (the global
+      // pool's root cuts), and its "yes" acts on the parallel plunge
+      // without node cuts; at one thread without node cuts it has no
+      // consumer, which the registry cannot express.
       on_off("bilevel_cut_use_detector", &F::bilevel_cut_use_detector,
-             "Cut-usefulness detector: stops node cuts (and shortens the "
-             "parallel plunge) once node cut rounds stop lifting the bound",
-             "", "bilevel_compl_node_cuts"),
+             "Cut-usefulness detector: decides once from the node separation "
+             "rounds whether they lift the bound; yes shortens the parallel "
+             "tree's plunges (more than one worker), no stops the node cuts",
+             ""),
       on_off("bilevel_node_cut_globalization",
              &F::bilevel_node_cut_globalization,
              "Shifted-apex globally valid variants of the accepted node cuts "
