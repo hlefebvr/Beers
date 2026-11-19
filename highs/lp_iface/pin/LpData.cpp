@@ -143,7 +143,6 @@ void LpTable::computeScaling(bool scale) {
     }
     if (numOut > 0) {
       // Left-out rows: exponent from their entries under the column scaling.
-      std::fill(lo.begin(), lo.begin() + m_, inf);
       std::fill(hi.begin(), hi.begin() + m_, -inf);
       for (int j = 0; j < n_; ++j)
         for (int32_t e = colStart_[size_t(j)]; e < colStart_[size_t(j) + 1]; ++e) {
@@ -152,23 +151,15 @@ void LpTable::computeScaling(bool scale) {
           int ex = 0;
           const double mant = std::frexp(std::fabs(colValue_[size_t(e)]), &ex);
           const double v = double(ex) + std::log2(mant) + colExp_[size_t(j)];
-          lo[size_t(i)] = std::min(lo[size_t(i)], v);
           hi[size_t(i)] = std::max(hi[size_t(i)], v);
         }
       // Exponent by the row's largest entry (max |a| -> about 1), not its
       // geometric centre: a dense row spans up to 1e7 and, centred, puts
       // entries of ~1e3 into most columns, which the LU's threshold
-      // pivoting then prefers.
-      // HBS_PIN_SCALE_DENSE_ROWMAX = weight of the max (0.5 = centre).
-      static const double denseRowMax = [] {
-        const char* e = pinEnv("HBS_PIN_SCALE_DENSE_ROWMAX");
-        return e ? std::atof(e) : 1.0;
-      }();
+      // pivoting then prefers.  (Entries are finite and nonzero, so a row
+      // with an entry has a finite maximum.)
       for (int i = 0; i < m_; ++i)
-        if (out[size_t(i)])
-          rowExp_[size_t(i)] = hi[size_t(i)] >= lo[size_t(i)]
-                                   ? clampExp(-(denseRowMax * hi[size_t(i)] + (1 - denseRowMax) * lo[size_t(i)]))
-                                   : 0;
+        if (out[size_t(i)]) rowExp_[size_t(i)] = hi[size_t(i)] > -inf ? clampExp(-hi[size_t(i)]) : 0;
     }
   }
   rowScale_.resize(size_t(m_));

@@ -2331,7 +2331,6 @@ PinResult DualSimplex::solveFromBasis(const LpBasis& basis, const PinRequest& re
   lastCutoffCheck_ = -1000000;
   nextCutoffAt_ = 0;
   cutoffBackoff_ = 1;
-  screenBackoff_ = 1;
   hasRay_ = false;
   hasPrimalRay_ = false;
   exportBoundDuals_ = false;
@@ -2431,7 +2430,6 @@ PinResult DualSimplex::solve(const PinEdits& edits, const PinRequest& request) {
   lastCutoffCheck_ = -1000000;
   nextCutoffAt_ = 0;
   cutoffBackoff_ = 1;
-  screenBackoff_ = 1;
   hasRay_ = false;
   hasPrimalRay_ = false;
   exportBoundDuals_ = false;
@@ -3529,8 +3527,7 @@ double DualSimplex::cutoffScreen() {
 
 bool DualSimplex::cutoffTrigger(double cutoff, bool atShiftRemoval) {
   // Screen when the shifted objective is above the cutoff (every
-  // cutoffScreenEvery-th iteration at first, doubling while screens fail);
-  // full check only when the screen clears the cutoff; a failed full check
+  // iteration); full check only when the screen clears the cutoff; a failed full check
   // backs the next one off geometrically (1, 2, 4, ... cutoffBackoffCap).
   if (atShiftRemoval ? solveIterations_ == lastCutoffCheck_ : solveIterations_ < nextCutoffAt_) return false;
   bool full;
@@ -3543,8 +3540,7 @@ bool DualSimplex::cutoffTrigger(double cutoff, bool atShiftRemoval) {
   }
   if (!full) {
     ++counters_.cutoffScreenSkips;
-    nextCutoffAt_ = solveIterations_ + screenBackoff_;
-    screenBackoff_ = std::min(2 * screenBackoff_, cfg_.cutoffScreenEvery);
+    nextCutoffAt_ = solveIterations_ + 1;
     return false;
   }
   lastCutoffCheck_ = solveIterations_;

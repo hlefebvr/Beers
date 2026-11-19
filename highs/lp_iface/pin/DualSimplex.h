@@ -1295,7 +1295,6 @@ class DualSimplex {
   int64_t lastCutoffCheck_ = -1000000;
   int64_t nextCutoffAt_ = 0;  // first iteration of the next screen / check
   int cutoffBackoff_ = 1;     // ... current back-off after failed full checks (iterations)
-  int screenBackoff_ = 1;     // ... current back-off after failed screens
   int64_t solveIterations_ = 0;
   // Last result (exports).
   double lastObjective_ = kLpInf;

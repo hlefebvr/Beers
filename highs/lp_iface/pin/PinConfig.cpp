@@ -22,7 +22,6 @@ const PinConfig& PinConfig::defaults() {
     if (const char* e = pinEnv("HBS_PIN_DENSE_RATIO")) c.denseRatio = std::atof(e);
     if (const char* e = pinEnv("HBS_PIN_CUTOFF_MARGIN")) c.cutoffScreenMargin = std::atof(e);
     if (const char* e = pinEnv("HBS_PIN_CUTOFF_BACKOFF")) c.cutoffBackoffCap = std::max(1, std::atoi(e));
-    if (const char* e = pinEnv("HBS_PIN_CUTOFF_SCREEN_EVERY")) c.cutoffScreenEvery = std::max(1, std::atoi(e));
     if (const char* e = pinEnv("HBS_PIN_PHASE1_FREE_BOX")) c.phase1FreeBox = std::atoi(e);
     if (const char* e = pinEnv("HBS_PIN_PHASE1_LARGE_ROWS")) c.phase1LargeRows = std::atoi(e);
     if (const char* e = pinEnv("HBS_PIN_UNBOXED_TOL")) c.unboxedCleanupTol = std::atof(e);

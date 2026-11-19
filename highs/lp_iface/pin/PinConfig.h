@@ -310,12 +310,10 @@ struct PinConfig {
   // (used internally where the exact bound is needed).
   bool relaxedBound = true;
   // Cutoff trigger: every full check is gated by cutoffScreen() >
-  // cutoff + margin; failed screens back off geometrically up to
-  // cutoffScreenEvery iterations (1: screen every iteration), failed full
-  // checks up to cutoffBackoffCap.
+  // cutoff + margin; the screen runs every iteration, failed full checks
+  // back off geometrically up to cutoffBackoffCap.
   double cutoffScreenMargin = 1e-9;  // relative to 1 + |cutoff| (HBS_PIN_CUTOFF_MARGIN)
   int cutoffBackoffCap = 32;         // HBS_PIN_CUTOFF_BACKOFF (failed full checks)
-  int cutoffScreenEvery = 1;         // cap of the failed-screen back-off (HBS_PIN_CUTOFF_SCREEN_EVERY)
   // Install moves only the columns whose eligibility changed when
   // their entries times this cost stay below nnz(A) (else full partition
   // build); <= 0 always builds (HBS_PIN_ELIG_DIFF).

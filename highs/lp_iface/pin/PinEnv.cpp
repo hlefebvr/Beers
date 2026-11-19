@@ -18,7 +18,6 @@ namespace {
 const char* const kNames[] = {
     "HBS_PIN_CUTOFF_BACKOFF",
     "HBS_PIN_CUTOFF_MARGIN",
-    "HBS_PIN_CUTOFF_SCREEN_EVERY",
     "HBS_PIN_DENSE_RATIO",
     "HBS_PIN_DRIFT_LOG",
     "HBS_PIN_ELIG_DIFF",
@@ -48,7 +47,6 @@ const char* const kNames[] = {
     "HBS_PIN_SCALE_DENSE_MAXSHARE",
     "HBS_PIN_SCALE_DENSE_MIN",
     "HBS_PIN_SCALE_DENSE_MINNZ",
-    "HBS_PIN_SCALE_DENSE_ROWMAX",
     "HBS_PIN_SHIFT_MARGIN_SCALE",
     "HBS_PIN_SOLVE_LOG",
     "HBS_PIN_TIE_AFTER",
