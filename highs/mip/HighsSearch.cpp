@@ -1771,7 +1771,10 @@ HighsSearch::NodeResult HighsSearch::branch() {
       }
     }
 
-    // restore old lp relaxation
+    // restore old lp relaxation.  Unlike the recovery, this path never
+    // branches: the node is closed or put back in the node queue, and the
+    // backtrack that follows hands the relaxation every bound the fresh LP
+    // consumed from the changed lists.
     setRelaxation(std::move(outerRelaxation));
 
     return result;
@@ -1854,6 +1857,12 @@ HighsSearch::NodeResult HighsSearch::recoverWithJointRelaxation() {
   NodeResult result = evaluateNode();
   if (result == NodeResult::kOpen) result = branch();
   setRelaxation(std::move(outerRelaxation));
+  // The temporary relaxation consumed the changed lists of everything the
+  // evaluation and the branching did to the domain (propagation, reduced-
+  // cost fixing, the branching itself), so the search's relaxation is
+  // handed the whole domain again.
+  localdom.markAllChanged();
+  syncRelaxation();
   // The starts the temporary relaxation left on the stack describe its LP,
   // not the search's relaxation.
   for (size_t i = stack_size - 1; i < nodestack.size(); ++i)

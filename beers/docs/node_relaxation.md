@@ -111,7 +111,10 @@ implementation the search stays correct through these rules:
   branch on (every integer fixed, no violated pair) with an outcome that is not joint
   feasible or does not attain its bound, the node goes to a fresh joint LP of the node
   (model rows, local column and row bounds), which evaluates it and, if it stays open,
-  branches it. The cost of a recovery lands on the implementation that needs one.
+  branches it. The cost of a recovery lands on the implementation that needs one. The
+  temporary relaxation consumes the changed lists, so after a recovery the search marks
+  every column and row of the domain as changed and calls your `syncDomain` once: you are
+  handed the whole domain, not only its recent changes.
 - **Cutoff-conditional verdicts.** `BranchingDuals::kPruneBoundExceeding` closes the node as
   bound-exceeding, never as infeasible and never with a conflict. Return it only when your
   lambda system is the exact dual-completion system of the subtree under the local bounds
