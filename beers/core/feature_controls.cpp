@@ -449,13 +449,16 @@ namespace beers::core
   std::string
   renamed_environment_name(const std::string& name)
   {
-    // The solver's environment variables were HBS_*, and the MIP layer's
-    // own ones HIGHS_COMPL_* and HIGHS_USERSOL_NODE_FREQ, until Beers;
-    // they are BEERS_* now.
+    // The solver's environment variables were HBS_*, the MIP layer's own
+    // ones HIGHS_COMPL_* and HIGHS_USERSOL_NODE_FREQ, and PADM's two
+    // PADM_DUAL_RESOLVE and PADM_SOLVER_LOG, until Beers; they are BEERS_*
+    // now (PADM's keep their PADM_ after the new prefix).
     if (name.rfind("HBS_", 0) == 0) return "BEERS_" + name.substr(4);
     if (name.rfind("HIGHS_COMPL_", 0) == 0 ||
         name == "HIGHS_USERSOL_NODE_FREQ")
       return "BEERS_" + name.substr(6);
+    if (name == "PADM_DUAL_RESOLVE" || name == "PADM_SOLVER_LOG")
+      return "BEERS_" + name;
     return "";
   }
   // rename-to-beers: on

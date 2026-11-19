@@ -239,7 +239,7 @@ namespace beers
         // reached 37 MB, 65205 copies of "Solving LP with useful basis so
         // presolve not used" -- `-V` runs averaged 64.8 MB/run against
         // 3.5 MB without it, 84% of the whole results archive.  PADM block
-        // logging keeps its own dedicated opt-in, PADM_SOLVER_LOG, which
+        // logging keeps its own dedicated opt-in, BEERS_PADM_SOLVER_LOG, which
         // build_models() applies after this call and so still wins -- unless
         // `quiet` (a run off the MIP thread, see set_quiet).
         p->configure_models(threads, false);

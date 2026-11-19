@@ -633,7 +633,7 @@ namespace beers
       // off.  `in` == nullptr reads the KKT model directly
       // (apply_padm_integrality / apply_padm_dual_bounds, calling thread
       // only); otherwise the prepared inputs are applied, which is safe on
-      // any thread.  `quiet` also overrides PADM_SOLVER_LOG
+      // any thread.  `quiet` also overrides BEERS_PADM_SOLVER_LOG
       // (PadmReformulation::set_quiet).
       std::unique_ptr<PadmProblem>
       build_padm_instance(IntValue threads, const PadmBuildInputs* in,

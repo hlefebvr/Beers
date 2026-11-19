@@ -229,7 +229,7 @@ Mechanism:
   only by rebuilding.  `padm_run_lane` touches no manager state -- no
   `padm_problem_`, no pool draw, no table row, no injection; the MIP thread
   records the rows at the join.  Lane instances are quiet (PADM's progress
-  lines and `PADM_SOLVER_LOG` both off), so nothing writes the
+  lines and `BEERS_PADM_SOLVER_LOG` both off), so nothing writes the
   process-global `std::cout` the MIP thread has swapped for a
   `CoutSilencer`; every exception (bad_alloc on a giant included) becomes
   an empty candidate.

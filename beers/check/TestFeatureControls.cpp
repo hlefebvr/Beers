@@ -154,7 +154,9 @@ static void test_retired() {
   const char* const kRenamed[][2] = {
       {"HBS_DETERMINISTIC", "BEERS_DETERMINISTIC"},
       {"HIGHS_COMPL_CUT_CHECK_SOL", "BEERS_COMPL_CUT_CHECK_SOL"},
-      {"HIGHS_USERSOL_NODE_FREQ", "BEERS_USERSOL_NODE_FREQ"}};
+      {"HIGHS_USERSOL_NODE_FREQ", "BEERS_USERSOL_NODE_FREQ"},
+      {"PADM_DUAL_RESOLVE", "BEERS_PADM_DUAL_RESOLVE"},
+      {"PADM_SOLVER_LOG", "BEERS_PADM_SOLVER_LOG"}};
   // rename-to-beers: on
   for (const auto& r : kRenamed) {
     setenv(r[0], "0", 1);
@@ -170,7 +172,8 @@ static void test_retired() {
               core::renamed_environment_name(r[0]));
   }
   // The new spellings, and names of other families, are accepted.
-  for (const char* ok : {"BEERS_DETERMINISTIC", "HIGHS_DEBUGSOL", "PADM_X"}) {
+  for (const char* ok : {"BEERS_DETERMINISTIC", "HIGHS_DEBUGSOL", "PADM_X",
+                         "BEERS_PADM_SOLVER_LOG"}) {
     setenv(ok, "0", 1);
     const std::string m = core::retired_environment_error();
     unsetenv(ok);
