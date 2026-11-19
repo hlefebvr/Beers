@@ -672,7 +672,8 @@ nothing here and the instances solve, which is why the regression only shows
 up together with them.  Declining a valid tightening is always sound, so the
 guard is safe by construction.
 
-Mode history (HBS_COMPL_PROBE_PAIRSAFE):
+Mode history (the former knob HBS_COMPL_PROBE_PAIRSAFE; mode 3 is the only
+rule since 2026-11-19):
 
 - 2 = decline only on RESTART presolve rounds -- that is where the damage was
   measured, and the root pass has already banked its non-resolving
