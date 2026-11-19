@@ -160,7 +160,7 @@ class HighsLpRelaxation {
   int64_t solves_since_load_ = 0;
   // This is the complementarity probe's private LP copy (complprobelp;
   // not copied by the copy constructor: the pre-sniff copy and the parallel
-  // pass's worker copies get it explicitly, HBS_PIN_PROBE_COPIES).
+  // pass's worker copies get it explicitly).
   bool pin_probe_context_ = false;
   // The last solve's engine outcome under kLpHintComplProbe: 0 not
   // routed, 1 engine accepted, -1 declined to native, 2 routed but not
@@ -246,23 +246,21 @@ class HighsLpRelaxation {
   // Called only around HighsSearch::evaluateNode's main solve. Root, probing,
   // and heuristic calls cannot become tree records through resolveLp alone.
   void setTreeLpTraceContext(bool tree) { tree_lp_trace_context_ = tree; }
-  // HBS_PIN_SEPA_ROUTE, default on: the re-solves of a tree
-  // node's separation rounds (resolveLp after addCuts, the re-solve inside
+  // The separation route: the re-solves of a tree node's separation
+  // rounds (resolveLp after addCuts, the re-solve inside
   // performAging / removeCuts) under the tree route of the model, so the
   // node engine absorbs the row events instead of being evicted by a
   // native solve.  Set by the tree search around node separation and the
   // conflict-path aging; roots, probes and heuristics stay native.
   void setPinSepaContext(bool on) { pin_sepa_context_ = on; }
-  static bool pinSepaEnabled();
-  // HBS_PIN_PROBE_ROUTE: the complementarity probe's warm re-solves
+  // The probe route: the complementarity probe's warm re-solves
   // (complprobelp past its first solve, main thread) on the node engine,
   // kLpHintComplProbe.
-  // Both ask this LP's backend (routesHints): a backend that routes no
-  // probe solves (the engine off) keeps the route and
-  // its mechanics (pre-sniff warm solve, cap-out miss run) off.
+  // The pre-sniff copy and the parallel side workers route too.  Asks
+  // this LP's backend (routesHints): a backend that routes no probe solves
+  // (the engine off) keeps the route and its mechanics (pre-sniff warm
+  // solve, cap-out miss run) off.
   bool pinProbeEnabled() const;
-  // The pre-sniff copy and the parallel side workers route too.
-  bool pinProbeCopiesEnabled() const;
   void setPinProbeContext(bool on) { pin_probe_context_ = on; }
   bool pinProbeContext() const { return pin_probe_context_; }
   // HBS_PIN_PROBE_NATIVE_NNZ (default 500000, 0 = off; HBS_PIN_PROBE_NATIVE_ROWS,

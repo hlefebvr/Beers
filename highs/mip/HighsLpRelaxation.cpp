@@ -185,37 +185,21 @@ void HighsLpRelaxation::setSerialNodeLps() {
   applySettings();
 }
 
-bool HighsLpRelaxation::pinSepaEnabled() {
-  static const bool on =
-      ::highs::bilevel::util::hbs_env_on("HBS_PIN_SEPA_ROUTE", true);
-  return on;
-}
-
-// HBS_PIN_PROBE_ROUTE, default on; =0 native: the complementarity
-// probe's warm re-solves on the engine (inert when HBS_PIN_NODE_LP=0).
-// Restore policy: every probe side starts from the engine checkpoint of the
-// pass base, which is re-solved and re-taken before the next probe once
-// sides were decided (rebase).  The measured-worse alternatives are in
+// The probe route: the complementarity probe's warm re-solves on the
+// engine (off when HBS_PIN_NODE_LP=0).  Restore policy: every probe side
+// starts from the engine checkpoint of the pass base, which is re-solved
+// and re-taken before the next probe once sides were decided (rebase).  The measured-worse alternatives are in
 // solver_options.md, Removed options.
 bool HighsLpRelaxation::pinProbeEnabled() const {
   // Only a backend that routes probe solves carries the route: on any
   // other one (the engine switched off) the route's
   // mechanics -- the pre-sniff copy's extra warm solve, the probe hints --
-  // must not change the native probe pass.
-  static const bool on =
-      ::highs::bilevel::util::hbs_env_on("HBS_PIN_PROBE_ROUTE", true);
-  return on && lpsolver->routesHints(kLpHintComplProbe);
-}
-
-// HBS_PIN_PROBE_COPIES, default on; =0 native: the probe's other LP
-// copies -- the pre-sniff copy (after its native warm solve) and the
-// parallel pass's side workers (each on its own thread, own backend, own
-// engine) -- route their probe solves like complprobelp.  Needs the route
-// (pinProbeEnabled) and pin engines without shared mutable state.
-bool HighsLpRelaxation::pinProbeCopiesEnabled() const {
-  static const bool on =
-      ::highs::bilevel::util::hbs_env_on("HBS_PIN_PROBE_COPIES", true);
-  return on && pinProbeEnabled();
+  // must not change the native probe pass.  The probe's other LP copies
+  // -- the pre-sniff copy (after its native warm solve) and the parallel
+  // pass's side workers (each on its own thread, own backend, own engine)
+  // -- route their probe solves like complprobelp; the pin engines share
+  // no mutable state.
+  return lpsolver->routesHints(kLpHintComplProbe);
 }
 
 // HBS_PIN_PROBE_GUARD: the probe route's wall-rate guard
@@ -505,7 +489,7 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
   // trees, strong-branching trials and heuristic dive nodes stay native.
   // Node separation and aging re-solves of the tree search (the node's LP
   // with cut rows appended / deleted) run under the tree route.
-  else if (pin_sepa_context_ && !side_thread_mode_ && pinSepaEnabled()) {
+  else if (pin_sepa_context_ && !side_thread_mode_) {
     if (pair_model && !mipsolver.submip)
       request.hints |= kLpHintBilevelPairTree;
   }
@@ -514,8 +498,7 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
   // solve (the release of the last side, decided sides, the new force)
   // under the probe's cutoff and iteration cap.  Also the pre-sniff
   // copy and the parallel pass's side workers (setSideThreadMode copies,
-  // own backend and engine per thread) when HBS_PIN_PROBE_COPIES gives them
-  // the probe context.
+  // own backend and engine per thread), which get the probe context too.
   else if (pin_probe_context_ && pinProbeEnabled() &&
            solves_since_load_ > 0 && lpsolver->basisValid() &&
            probeGuardRoutes()) {

@@ -126,7 +126,7 @@ struct PinNodeStats {
   int64_t row_layout_columns = 0, row_layout_rows = 0,
           row_layout_block_entries = 0, row_layout_builds = 0;
   int64_t row_compaction_refactors = 0;
-  // HBS_PIN_PROBE_ROUTE: solves marked kLpHintComplProbe: all,
+  // The probe route: solves marked kLpHintComplProbe: all,
   // engine-shaped, accepted, declined; engine pivots of the accepted ones;
   // native starts among them; wall of the accepted ones and of the native
   // ones (declined or not shaped: the whole call); accepted solves by

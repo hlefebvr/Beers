@@ -1474,7 +1474,7 @@ void HighsMipSolverData::complementarityProbeSeedLp(
   // recovery: that recovery costs orders of magnitude more than the probe LP
   // and replaces the warm basis wholesale.
   complprobelp->setNoRecoveryResolve();
-  // Its warm re-solves may run on the node engine (HBS_PIN_PROBE_ROUTE);
+  // Its warm re-solves may run on the node engine (the probe route);
   // the first solve after the copy stays native.
   complprobelp->setPinProbeContext(true);
   // Cost perturbation stays ON for probe LPs -- it is LOAD-BEARING, not just
@@ -1746,7 +1746,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                       .count(),
                   lp->unscaledDualFeasible(wst) ? lp->getObjective() : -kHighsInf,
                   false);
-    // HBS_PIN_PROBE_ROUTE: the pass base becomes the engine checkpoint
+    // The probe route: the pass base becomes the engine checkpoint
     // every forced side starts from.
     lp->pinProbeResetCheckpoint();
     if (wst == HighsLpRelaxation::Status::kOptimal) lp->pinProbeCheckpoint();
@@ -3019,12 +3019,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         sniff_lp->setIterationLimit(kPresniffIterLimit);
         main_lp->sniffGuardTo(*sniff_lp);
         lp = sniff_lp.get();
-        // HBS_PIN_PROBE_COPIES: the copy's own engine.  Its first
+        // The probe route on the copy's own engine.  Its first
         // solve (warm, against the pass base) stays native; its optimum
         // seeds the engine and becomes the checkpoint every sniff side
         // starts from.  Without that checkpoint the copy stays native.
-        if (lp->pinProbeCopiesEnabled() &&
-            !size_native) {
+        if (lp->pinProbeEnabled() && !size_native) {
           const int64_t census_it0 = lp->getNumLpIterations();
           const auto census_t0 = std::chrono::steady_clock::now();
           census_e0 = lp->effort();
@@ -3428,7 +3427,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       workers[w].lp->setSideThreadMode();
       // Each side worker's copy on its own engine (own backend), as
       // worker 0's complprobelp; its warm solve in probePass stays native.
-      if (complprobelp->pinProbeCopiesEnabled())
+      if (complprobelp->pinProbeEnabled())
         workers[w].lp->setPinProbeContext(true);
       workers[w].lp->setNoRecoveryResolve();
       workers[w].prof.reset(new HighsProfiling());

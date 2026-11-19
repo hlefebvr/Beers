@@ -616,7 +616,7 @@ if(BUILD_BILEVEL)
     PROPERTIES ENVIRONMENT "HBS_SD_EXACT=1"
   )
 
-  # HBS_PIN_PROBE_ROUTE (M11): the complementarity probe's warm re-solves
+  # The probe route (M11): the complementarity probe's warm re-solves
   # (its private LP copy past the first, native solve) on the pin engine,
   # checkpointed at the pass base.  Proven optimum, and the probe backend's
   # report must show engine-accepted probe solves (knobs explicit so every
@@ -627,7 +627,7 @@ if(BUILD_BILEVEL)
               --require-optimal
               --require "PIN_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
     set_tests_properties(hbs_pin_probe_route_${_inst}_highs_bnb PROPERTIES
-      ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PIN_PROBE_ROUTE=1;HBS_PIN_NODE_LP_REPORT=1")
+      ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PIN_NODE_LP_REPORT=1")
   endforeach()
 
   # The probe route's wall-rate guard (HBS_PIN_PROBE_GUARD, default on
@@ -647,7 +647,7 @@ if(BUILD_BILEVEL)
               --require-optimal
               --require "PIN_NODE_PROBE_GUARD verdict=${_v} ")
     set_tests_properties(hbs_pin_probe_guard_${_v}_bmilplib_110_10_highs_bnb PROPERTIES
-      ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PIN_PROBE_ROUTE=1;HBS_PIN_NODE_LP_REPORT=1;HBS_PIN_PROBE_GUARD=1;HBS_PROBE_ITERLIMIT=5;HBS_PIN_PROBE_GUARD_ITERS=5;HBS_PIN_PROBE_GUARD_FLOOR_US=0;HBS_PIN_PROBE_GUARD_RATIO=${_ratio}")
+      ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PIN_NODE_LP_REPORT=1;HBS_PIN_PROBE_GUARD=1;HBS_PROBE_ITERLIMIT=5;HBS_PIN_PROBE_GUARD_ITERS=5;HBS_PIN_PROBE_GUARD_FLOOR_US=0;HBS_PIN_PROBE_GUARD_RATIO=${_ratio}")
   endforeach()
 
   # M11c: the route's base re-solve (rebase) keeps its progress across a
@@ -662,7 +662,7 @@ if(BUILD_BILEVEL)
             --require "Compl. probe +[1-9][0-9][0-9]+ sides decided"
             --require "PIN_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
   set_tests_properties(hbs_pin_probe_rebase_interKP-400-100-4-3_highs_bnb PROPERTIES
-    ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PIN_PROBE_ROUTE=1;HBS_PIN_NODE_LP_REPORT=1")
+    ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PIN_NODE_LP_REPORT=1")
 
   # The probe route keeps the fixings of informative idle batches: the
   # value gate counts propagation refutations and decision cascades as
@@ -673,7 +673,7 @@ if(BUILD_BILEVEL)
             "benchmark-mixed-integer/h80x6320d_0_100" 12 ""
             --require "Compl. probe +[1-9][0-9][0-9][0-9]+ sides decided")
   set_tests_properties(hbs_pin_probe_keeps_idle_fixings_h80x6320d_highs_bnb PROPERTIES
-    ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PIN_PROBE_ROUTE=1")
+    ENVIRONMENT "HBS_PIN_NODE_LP=1")
 
   # The probe route's decision-value gate (HBS_PROBE_VALUE_GATE, default
   # on).  The base re-solves after decisions must hand out verdicts (moving
@@ -685,7 +685,7 @@ if(BUILD_BILEVEL)
             --require "Compl. probe +[1-9][0-9][0-9]+ sides decided"
             --require "value-gate=5 idle/moving batches=[0-9]+/[1-9][0-9]*")
   set_tests_properties(hbs_pin_probe_value_gate_interKP-400-100-4-3_highs_bnb PROPERTIES
-    ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PIN_PROBE_ROUTE=1;HBS_PROBE_VALUE_GATE=5;HBS_PROBE_TRACE=1")
+    ENVIRONMENT "HBS_PIN_NODE_LP=1;HBS_PROBE_VALUE_GATE=5;HBS_PROBE_TRACE=1")
 
   # The default value gate (HBS_PROBE_VALUE_GATE=5) stops a pass whose
   # decisions are idle in every sense -- base re-solves without a pivot, no
@@ -702,7 +702,7 @@ if(BUILD_BILEVEL)
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_probe_matched.py"
             --solver "$<TARGET_FILE:highs-bilevel-bin>"
             --instance "${HBS_INSTANCE_ROOT}/benchmark-pure-integer/ns1688347_0_100"
-            --common "HBS_PIN_NODE_LP=1;HBS_PIN_PROBE_ROUTE=1;HBS_PROBE_TRACE=1"
+            --common "HBS_PIN_NODE_LP=1;HBS_PROBE_TRACE=1"
             --test "HBS_PROBE_VALUE_GATE=5" --control "HBS_PROBE_VALUE_GATE=0"
             --require "value-gate=5 idle/moving batches=[1-9][0-9]*/0 "
             --expect "decided<control" --expect "scanned<control")
@@ -731,7 +731,7 @@ if(BUILD_BILEVEL)
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_probe_matched.py"
             --solver "$<TARGET_FILE:highs-bilevel-bin>"
             --instance "${_hbs_neos5050}"
-            --common "HBS_PIN_NODE_LP=1;HBS_PIN_PROBE_ROUTE=1;HBS_PROBE_TRACE=1;HBS_PIN_PERTURB_MAX_ROWS=10000"
+            --common "HBS_PIN_NODE_LP=1;HBS_PROBE_TRACE=1;HBS_PIN_PERTURB_MAX_ROWS=10000"
             --test "HBS_PROBE_CAPOUT_MISSRUN=1" --control "HBS_PROBE_CAPOUT_MISSRUN=0"
             --require "LP paused again for [0-9]+ evals after a converged miss"
             --require "Compl. probe +[1-9][0-9]* sides? decided"
