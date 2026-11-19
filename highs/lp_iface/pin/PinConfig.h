@@ -65,6 +65,9 @@ struct PinConfig {
   // auto in the engine, kOn / kOff forced by the tests).
   int compactEtas = 2;
   FtMode ftMode = FtMode::kAuto;
+  // Ratio-test tie-break below tiePinnedMinRows rows: the seeded hash
+  // within 10 % of the largest |ahat|; false (a test setter): the largest
+  // |ahat|, lowest index on equal values.
   bool tieBreak = true;
   // Dual drift (|d - d_fresh| at each refactor) is measured net of the
   // recompute's rounding bound and relative (driftRelative), logged and
@@ -96,8 +99,10 @@ struct PinConfig {
   // at optimality the perturbed objective picks the optimal-face vertex with
   // least multiplier mass); magnitudes in the costs as stored.  The
   // measured-negative variants are in solver_options.md, Removed options.
-  // Environment: HBS_PIN_PERTURB=0 off.  entryPerturbMultiplier is a test
-  // setter.
+  // entryPerturb is set programmatically only: off on the cleanup lane's
+  // LPs below its row gate (PinCleanupLane) and on workspaces of models
+  // outside the pair-tree route (PinlpRoute), off or on in the tests;
+  // entryPerturbMultiplier is a test setter.
   bool entryPerturb = true;
   double entryPerturbMultiplier = 1.0;
   // Entry perturbation also on cold solves (solveFromBasis: restores by
@@ -232,7 +237,7 @@ struct PinConfig {
   // near-feasible solves need the ladder.  0 = ladder in every solve; a
   // huge value has the same effect.
   int tiePerturbedMinInfeas = 10;
-  // HBS_PIN_TIE_PINNED, HBS_PIN_TIE_PINNED_ROWS: no tie ladder in an
+  // tiePinnedGate, HBS_PIN_TIE_PINNED_ROWS: no tie ladder in an
   // iteration whose dual step is pinned at zero by a candidate the ladder
   // does not shift (tieStepPinned: a free column at d_j = 0, or an
   // infinite-range candidate wrong-signed beyond the Harris slack), on LPs
@@ -377,11 +382,11 @@ struct PinConfig {
   // Lazy bound perturbation against primal degeneracy: after
   // primalPerturbAfter zero steps in a run, degenerate blockers get their
   // blocking bound moved outward by (1 + u) primalPerturbScale tolP_v;
-  // removed before every exit of the run (env HBS_PIN_PRIMAL_PERTURB=0 off).
+  // removed before every exit of the run (false: a test setter).
   bool primalPerturb = true;
   int primalPerturbAfter = 3;
   double primalPerturbScale = 100.0;
-  // Certify zero-cost unblocked rays as noise (HBS_PIN_RAY_EXEMPT=0 off).
+  // Certify zero-cost unblocked rays as noise (false: a test setter).
   bool rayExemptOn = true;
   double rayZeroFraction = 0.1;
   int maxNoiseRefines = 2;  // refined dual recomputes per solve before exempting

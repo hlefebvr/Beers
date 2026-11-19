@@ -11,7 +11,6 @@ namespace pinlp {
 const PinConfig& PinConfig::defaults() {
   static const PinConfig config = [] {
     PinConfig c;
-    c.entryPerturb = pinEnvOn("HBS_PIN_PERTURB", c.entryPerturb);
     if (const char* e = pinEnv("HBS_PIN_POLISH")) c.polishFraction = std::atof(e);
     if (const char* e = pinEnv("HBS_PIN_PERTURB_MAX_ROWS")) c.perturbMaxRows = std::atoi(e);
     if (const char* e = pinEnv("HBS_PIN_PERTURB_FREE_SHARE")) c.perturbFreeShare = std::atof(e);
@@ -32,16 +31,11 @@ const PinConfig& PinConfig::defaults() {
     if (const char* e = pinEnv("HBS_PIN_TIE_AFTER")) c.perturbAfterDegenerate = std::atoi(e);
     if (const char* e = pinEnv("HBS_PIN_TIE_PERTURBED_MININF")) c.tiePerturbedMinInfeas = std::atoi(e);
     if (const char* e = pinEnv("HBS_PIN_PHASE1_FREE_BOUND")) c.phase1FreeBound = std::atof(e);
-    c.tieBreak = pinEnvOn("HBS_PIN_TIE_BREAK", c.tieBreak);
-    c.tiePinnedGate = pinEnvOn("HBS_PIN_TIE_PINNED", c.tiePinnedGate);
     if (const char* e = pinEnv("HBS_PIN_TIE_BREAK_LARGE")) c.tieBreakLarge = std::atoi(e);
     if (const char* e = pinEnv("HBS_PIN_TIE_PINNED_ROWS")) c.tiePinnedMinRows = std::atoi(e);
     if (const char* e = pinEnv("HBS_PIN_TIE_PINNED_MAX_FREE")) c.tiePinnedMaxFree = std::atoi(e);
     // Kernel knobs.
     c.driftLog = pinEnvOn("HBS_PIN_DRIFT_LOG", c.driftLog);
-    // Primal phase 2 knobs.
-    c.primalPerturb = pinEnvOn("HBS_PIN_PRIMAL_PERTURB", c.primalPerturb);
-    c.rayExemptOn = pinEnvOn("HBS_PIN_RAY_EXEMPT", c.rayExemptOn);
     if (const char* e = pinEnv("HBS_PIN_NOISE_REFINES")) c.maxNoiseRefines = std::atoi(e);
     // Diagnostics: one line per ordinary dual iteration (densities of
     // rho / alphaRow / alphaCol, leaving weight and violation, ratio-test
