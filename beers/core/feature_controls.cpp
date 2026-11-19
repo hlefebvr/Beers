@@ -9,6 +9,14 @@
 #include <beers/core/feature_controls.h>
 
 #include <cstdlib>
+#include <set>
+#if defined(_WIN32)
+#include <stdlib.h>       // _environ
+#elif defined(__APPLE__)
+#include <crt_externs.h>  // _NSGetEnviron(); macOS headers never declare environ
+#else
+#include <unistd.h>       // environ
+#endif
 
 #include "lp_data/HighsOptions.h"
 
@@ -437,10 +445,26 @@ namespace beers::core
     return msg;
   }
 
+  // rename-to-beers: off
+  std::string
+  renamed_environment_name(const std::string& name)
+  {
+    // The solver's environment variables were HBS_*, and the MIP layer's
+    // own ones HIGHS_COMPL_* and HIGHS_USERSOL_NODE_FREQ, until Beers;
+    // they are BEERS_* now.
+    if (name.rfind("HBS_", 0) == 0) return "BEERS_" + name.substr(4);
+    if (name.rfind("HIGHS_COMPL_", 0) == 0 ||
+        name == "HIGHS_USERSOL_NODE_FREQ")
+      return "BEERS_" + name.substr(6);
+    return "";
+  }
+  // rename-to-beers: on
+
   std::string
   retired_environment_error()
   {
     std::string msg;
+    std::set<std::string> reported;
     for (const FeatureControl& c : feature_controls())
       {
         // `replaces` lists environment names and flags; only the former
@@ -454,16 +478,38 @@ namespace beers::core
             const std::string name = list.substr(start, end - start);
             start = end + 1;
             if (name.empty() || name[0] == '-') continue;
-            if (std::getenv(name.c_str()))
+            if (std::getenv(name.c_str()) && reported.insert(name).second)
               msg += "Error: the environment variable " + name +
                      " is no longer read; use the solver option " + c.name +
                      " instead (-o " + c.name + "=<value>).\n";
           }
       }
     for (const char* name : kRemovedEnvironment)
-      if (std::getenv(name))
+      if (std::getenv(name) && reported.insert(name).second)
         msg += std::string("Error: the environment variable ") + name +
                " was removed and its value is fixed in the code; unset it.\n";
+    // Any other name under an old prefix: the solver reads it only under
+    // its new spelling.
+#if defined(_WIN32)
+    char** env = _environ;
+#elif defined(__APPLE__)
+    char** env = *_NSGetEnviron();
+#else
+    char** env = environ;
+#endif
+    std::set<std::string> renamed;
+    for (; env && *env; ++env)
+      {
+        const std::string kv(*env);
+        const std::string name = kv.substr(0, kv.find('='));
+        const std::string now = renamed_environment_name(name);
+        if (!now.empty() && !reported.count(name)) renamed.insert(name);
+      }
+    for (const std::string& name : renamed)
+      msg += "Error: the environment variable " + name +
+             " is no longer read: environment variables now use the prefix "
+             "BEERS_; " + name + " would be " +
+             renamed_environment_name(name) + ".\n";
     return msg;
   }
 } // namespace beers::core

@@ -348,6 +348,20 @@ their value is fixed in the code or their code is deleted, and
 `HIGHS_COMPL_PROBE_STALL_MIN`, `HIGHS_COMPL_PROBE_TIME`,
 `HIGHS_COMPL_PROP_DYN`, `HIGHS_COMPL_TILT`, `HIGHS_COMPL_TILT_L`.
 
+<!-- rename-to-beers: off -->
+**Old prefixes.** Until the rename to Beers (2026-11) the solver's
+environment variables were `HBS_*`, and the MIP layer's own ones
+`HIGHS_COMPL_*` and `HIGHS_USERSOL_NODE_FREQ`; they are `BEERS_*` now
+(`HIGHS_COMPL_X` is `BEERS_COMPL_X`).  The retired names in the table above
+and in this list keep their old spelling, because that is the name an old
+script sets.  Any variable with an old prefix stops the run (exit 1), with
+one of three messages: a name in the table's replaces column, "no longer
+read; use the solver option ..."; a name in this list, "was removed"; any
+other, "no longer read: environment variables now use the prefix BEERS_;
+X would be BEERS_Y" (`retired_environment_error`,
+`renamed_environment_name` in `beers/core/feature_controls.cpp`).
+<!-- rename-to-beers: on -->
+
 ## `BEERS_*` environment variables (solver wrapper, `beers/`)
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |

@@ -173,10 +173,15 @@ namespace beers::core
 
   /// Environment variables that the solver no longer reads.  Empty when none
   /// is set; otherwise one line per variable that is set, naming its
-  /// replacement option, or saying that it was removed and its value fixed.
-  /// The run must stop: an old script that sets one would otherwise measure
-  /// the defaults without noticing.
+  /// replacement option, or saying that it was removed and its value fixed,
+  /// or, for any other name with an old prefix (renamed_environment_name),
+  /// giving its BEERS_ spelling.  The run must stop: an old script that sets
+  /// one would otherwise measure the defaults without noticing.
   std::string retired_environment_error();
+
+  /// The BEERS_ spelling of a name with an old prefix of the solver's
+  /// environment variables, "" for any other name.
+  std::string renamed_environment_name(const std::string& name);
 } // namespace beers::core
 
 #endif // BEERS_CORE_FEATURE_CONTROLS_H

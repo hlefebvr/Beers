@@ -139,6 +139,43 @@ static void test_retired() {
   check(msg.find("HBS_PLUNGE was removed") != std::string::npos,
         "a removed variable is not reported as removed: " + msg);
   check(core::retired_environment_error().empty(), "unset did not clear it");
+
+  // A retired name reports its replacement only, not its new spelling.
+  setenv("HBS_LAMBDA_PROBE", "0", 1);
+  const std::string retired = core::retired_environment_error();
+  unsetenv("HBS_LAMBDA_PROBE");
+  check(retired.find("use the solver option bilevel_lambda_probing") !=
+                std::string::npos &&
+            retired.find("would be") == std::string::npos,
+        "a retired name is not reported by its option alone: " + retired);
+
+  // Any other name under an old prefix gives its BEERS_ spelling.
+  // rename-to-beers: off
+  const char* const kRenamed[][2] = {
+      {"HBS_DETERMINISTIC", "BEERS_DETERMINISTIC"},
+      {"HIGHS_COMPL_CUT_CHECK_SOL", "BEERS_COMPL_CUT_CHECK_SOL"},
+      {"HIGHS_USERSOL_NODE_FREQ", "BEERS_USERSOL_NODE_FREQ"}};
+  // rename-to-beers: on
+  for (const auto& r : kRenamed) {
+    setenv(r[0], "0", 1);
+    const std::string m = core::retired_environment_error();
+    unsetenv(r[0]);
+    check(m.find(std::string(r[0]) + " is no longer read") !=
+                  std::string::npos &&
+              m.find(std::string(r[0]) + " would be " + r[1]) !=
+                  std::string::npos,
+          std::string(r[0]) + ": no rename message: " + m);
+    check(core::renamed_environment_name(r[0]) == r[1],
+          std::string(r[0]) + ": renamed_environment_name gives " +
+              core::renamed_environment_name(r[0]));
+  }
+  // The new spellings, and names of other families, are accepted.
+  for (const char* ok : {"BEERS_DETERMINISTIC", "HIGHS_DEBUGSOL", "PADM_X"}) {
+    setenv(ok, "0", 1);
+    const std::string m = core::retired_environment_error();
+    unsetenv(ok);
+    check(m.empty(), std::string(ok) + " is refused: " + m);
+  }
   std::cout << "retired: OK\n";
 }
 

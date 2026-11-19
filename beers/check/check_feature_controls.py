@@ -28,7 +28,8 @@ from pathlib import Path
 solver, instance, scratch = sys.argv[1], sys.argv[2], Path(sys.argv[3])
 scratch.mkdir(parents=True, exist_ok=True)
 BASE_ENV = {k: v for k, v in os.environ.items()
-            if not k.startswith(("BEERS_", "HIGHS_", "PADM_"))}
+            if not k.startswith(("BEERS_", "HIGHS_", "PADM_",
+                                 "HBS_"))}  # rename-to-beers: keep
 BASE_ENV["BEERS_DETERMINISTIC"] = "1"
 
 
@@ -72,6 +73,12 @@ assert "HBS_LAMBDA_PROBE is no longer read" in out, out
 assert "option bilevel_lambda_probing" in out, out
 out = run([], env={"HBS_PLUNGE": "100"}, code=1)
 assert "HBS_PLUNGE was removed" in out, out
+# rename-to-beers: off
+out = run([], env={"HBS_DETERMINISTIC": "0"}, code=1)
+assert ("HBS_DETERMINISTIC is no longer read: environment variables now use "
+        "the prefix BEERS_; HBS_DETERMINISTIC would be BEERS_DETERMINISTIC"
+        in out), out
+# rename-to-beers: on
 
 # Defaults, explicit settings, last setting wins.
 assert settings(run([])) == ["all defaults"]
