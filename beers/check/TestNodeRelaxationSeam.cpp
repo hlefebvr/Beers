@@ -34,9 +34,10 @@
 ///                         default's objective, and the workers' relaxations
 ///                         are clones
 ///           restart       the same two handicap sets through tree
-///                         restarts: the default's objective, instances
-///                         built from every root generation, none called
-///                         after its generation ended
+///                         restarts: the default's objective, the factory
+///                         called only from a solved root, instances built
+///                         from every root generation, none called after
+///                         its generation ended
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -109,6 +110,8 @@ unsigned g_handicaps = 0;
 struct Counters {
   std::atomic<long long> evaluations{0};
   std::atomic<long long> creates{0};
+  // Factory calls before the root LP was solved.
+  std::atomic<long long> creates_before_root{0};
   std::atomic<long long> clones{0};
   std::atomic<long long> stale_calls{0};
   std::atomic<long long> rows_kept{0};
@@ -373,6 +376,8 @@ class HandicappedNodeRelaxation : public NodeRelaxation {
 std::unique_ptr<NodeRelaxation> createHandicapped(
     const beers::NodeRelaxationSetup& setup) {
   ++g_counters.creates;
+  if (setup.worker.getMipSolver().mipdata_->rootlpsol.empty())
+    ++g_counters.creates_before_root;
   return std::unique_ptr<NodeRelaxation>(new HandicappedNodeRelaxation(
       setup, std::unique_ptr<NodeRelaxation>(
                  new beers::DefaultNodeRelaxation(*setup.joint_lp))));
@@ -382,6 +387,8 @@ void printCounters() {
   std::cout << "RESULT evaluations=" << g_counters.evaluations << "\n"
             << "RESULT creates=" << g_counters.creates << "\n"
             << "RESULT clones=" << g_counters.clones << "\n"
+            << "RESULT creates_before_root="
+            << g_counters.creates_before_root << "\n"
             << "RESULT stale_calls=" << g_counters.stale_calls << "\n"
             << "RESULT rows_kept=" << g_counters.rows_kept << "\n"
             << "RESULT generations=" << g_counters.generations.size() << "\n"
@@ -808,6 +815,11 @@ void caseRestart() {
         h.out.find("Restarting search from the root node") !=
         std::string::npos;
     beers_test::check(restarted, what + ": the tree restarted");
+    beers_test::check(h.count("creates_before_root") == 0 &&
+                          h.count("creates") >= 2,
+                      what + ": the factory ran only from a solved root (" +
+                          h.result["creates"] + " calls, " +
+                          h.result["creates_before_root"] + " before it)");
     beers_test::check(h.count("generations") >= 2,
                       what + ": instances built from " +
                           h.result["generations"] + " root generations");

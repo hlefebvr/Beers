@@ -343,8 +343,8 @@ changed lists left set after a solve):
 - **parallel**: all handicaps, with and without trial solves, under the parallel tree at
   four threads give the default's optimum, and the workers' instances are clones;
 - **restart**: the same two handicap sets through tree restarts give the default's optimum,
-  instances come from at least two root generations, and none is called after its
-  generation ended.
+  the factory runs only from a solved root, instances come from at least two root
+  generations, and none is called after its generation ended.
 
 ## 9. What does not go through the interface
 
