@@ -266,6 +266,52 @@ std::unique_ptr<TrialSession> DefaultNodeRelaxation::openTrials() {
   return std::unique_ptr<TrialSession>(new DefaultTrialSession(*lp_));
 }
 
+BranchingDuals DefaultNodeRelaxation::branchingDuals(
+    const BranchingDualRequest& request) {
+  BranchingDuals duals;
+  HighsMipSolverData& mipdata = *lp_->getMipSolver().mipdata_;
+  HighsLambdaCleanup& lc = mipdata.lambda_cleanup_;
+  if (!mipdata.mipsolver.options_mip_->bilevel_dual_cleanup || !lc.built)
+    return duals;
+  const HighsLambdaCleanup::Result result =
+      lc.run(mipdata, request.localdom, request.point, cleanup_, cleaned_dual_,
+             cleaned_float_);
+  if (result == HighsLambdaCleanup::Result::kInfeasiblePrune) {
+    // The subtree's dual-completion system is empty under the current
+    // local bounds (see HighsLambdaCleanup::run).  Those bounds include
+    // cutoff-conditional tightenings, so the exact claim is "no KKT point
+    // BETTER THAN THE CUTOFF below this node".
+    duals.verdict = BranchingDuals::Verdict::kPruneBoundExceeding;
+    return duals;
+  }
+  if (result == HighsLambdaCleanup::Result::kCleaned) {
+    duals.verdict = BranchingDuals::Verdict::kRanked;
+    duals.per_pair = &cleaned_dual_;
+  }
+  // The pair values run() computed at the same point and domain (bitwise
+  // the same values the candidate loop would compute).
+  duals.pair_values = lambdaCleanupPairValues(cleanup_, request.point);
+  if (duals.pair_values)
+    duals.candidate_flags =
+        lambdaCleanupCandidateFlags(cleanup_, request.point);
+  return duals;
+}
+
+bool DefaultNodeRelaxation::overlayBranchingDuals(std::vector<double>& point) {
+  const HighsLambdaCleanup& lc = lp_->getMipSolver().mipdata_->lambda_cleanup_;
+  for (size_t c = 0; c < lc.float_cols.size(); ++c) {
+    const HighsInt mc = lc.float_cols[c];
+    if (mc >= 0 && mc < (HighsInt)point.size() && c < cleaned_float_.size())
+      point[mc] = cleaned_float_[c];
+  }
+  return true;
+}
+
+void DefaultNodeRelaxation::noteBranchingSelection(bool ranking_changed_pick) {
+  if (ranking_changed_pick)
+    ++lp_->getMipSolver().mipdata_->lambda_cleanup_.picks_changed_;
+}
+
 double DefaultNodeRelaxation::cumulativeWork() const { return lp_->effort(); }
 
 double DefaultNodeRelaxation::averageSolveIterations() const {

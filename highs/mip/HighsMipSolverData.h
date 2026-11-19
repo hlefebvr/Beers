@@ -480,8 +480,8 @@ struct HighsMipSolverData {
 
   // λ-cleanup (bilevel_dual_cleanup): precomputed float-set/row-closure
   // structure plus cumulative stats. Rebuilt by runSetup after every
-  // (re)presolve; each HighsSearch owns its persistent cleanup LP (see
-  // HighsLambdaCleanupWorker), keyed to this structure's generation.
+  // (re)presolve; each search's node relaxation owns its persistent cleanup
+  // LP (see HighsLambdaCleanupWorker), keyed to this structure's generation.
   HighsLambdaCleanup lambda_cleanup_;
   // lambda-side node probing (bilevel_lambda_probing): the pair dual-column map,
   // rebuilt by runSetup after every (re)presolve.
@@ -535,7 +535,7 @@ struct HighsMipSolverData {
   // RUNS: after the chain's table, before the complementarity probe.
   void printComplementarityLnsRow(double ub_before, double secs) const;
   // Cleanup worker for the USER-SOLUTION path (candidate dual re-derivation
-  // in repairAtFixedPrimal).  Deliberately NOT borrowed from a HighsSearch:
+  // in repairAtFixedPrimal).  Deliberately NOT borrowed from a search:
   // those are per-search precisely so concurrent workers never share an LP,
   // and this path runs from the callback, off the search threads.  It also
   // carries a structurally different LP -- the elastic min-violation build,

@@ -141,9 +141,6 @@ class HighsSearch {
   // What computes the relaxation of this search's nodes
   // (beers/node/node_relaxation.h).
   std::unique_ptr<beers::NodeRelaxation> relaxation_;
-  // λ-cleanup (bilevel_dual_cleanup): this search's persistent cleanup LP.
-  // Per-search so concurrent workers never share a solver instance.
-  HighsLambdaCleanupWorker lambdaCleanupWorker_;
   // lambda-side node probing (bilevel_lambda_probing): this search's skip state.
   HighsLambdaProbeWorker lambdaProbeWorker_;
   // Complementarity pair branching (mip/HighsComplementarityBranching.h):
@@ -172,11 +169,6 @@ class HighsSearch {
   // Rejected-leaf branching (issue #36): filters rejectedLeafPairs_ in place
   // to pairs whose two children both strictly tighten the local domain.
   void filterBranchableRejectedPairs();
-
- public:
-  HighsLambdaCleanupWorker& getLambdaCleanupWorker() {
-    return lambdaCleanupWorker_;
-  }
 
  private:
   StabilizerOrbitWorkspace stabilizerOrbitWorkspace;

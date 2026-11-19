@@ -12,10 +12,15 @@
  * heuristic dive's is the dive's own copy, the all-fixed recovery's is a
  * fresh LP of the node.  The destructor never touches it, so the LP may be
  * destroyed first.
+ *
+ * Owns the search's lambda clean-up worker (bilevel_dual_cleanup): the
+ * persistent clean-up LP whose canonical duals rank the pair branching
+ * candidates.  One per instance, created with it.
  */
 #ifndef BEERS_NODE_DEFAULT_NODE_RELAXATION_H_
 #define BEERS_NODE_DEFAULT_NODE_RELAXATION_H_
 
+#include "beers/mip/HighsLambdaCleanup.h"
 #include "beers/node/node_relaxation.h"
 
 namespace beers {
@@ -46,12 +51,17 @@ class DefaultNodeRelaxation : public NodeRelaxation {
   void infeasibilityConflict(const ConflictContext& context) override;
   std::unique_ptr<TrialSession> openTrials() override;
 
+  BranchingDuals branchingDuals(const BranchingDualRequest& request) override;
+  bool overlayBranchingDuals(std::vector<double>& point) override;
+  void noteBranchingSelection(bool ranking_changed_pick) override;
+
   double cumulativeWork() const override;
   double averageSolveIterations() const override;
 
   HighsLpRelaxation* jointLp() override { return lp_; }
 
   HighsLpRelaxation& lp() { return *lp_; }
+  HighsLambdaCleanupWorker& cleanupWorker() { return cleanup_; }
 
  private:
   HighsLpRelaxation* lp_;
@@ -59,6 +69,11 @@ class DefaultNodeRelaxation : public NodeRelaxation {
   // Proof buffers of the conflicts.
   std::vector<HighsInt> inds_;
   std::vector<double> vals_;
+  HighsLambdaCleanupWorker cleanup_;
+  // The clean-up's canonical duals by flat pair index and its float
+  // columns' values, from the last branchingDuals call.
+  std::vector<double> cleaned_dual_;
+  std::vector<double> cleaned_float_;
 };
 
 }  // namespace beers

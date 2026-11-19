@@ -27,6 +27,7 @@ class HighsCutPool;
 class HighsDomain;
 class HighsLpRelaxation;
 class HighsPseudocost;
+struct HighsComplementarityPairValue;
 
 namespace beers {
 
@@ -124,6 +125,36 @@ struct ConflictContext {
   double upper_limit;
 };
 
+// The lambda the pair branching ranks its candidates with.
+struct BranchingDualRequest {
+  const HighsDomain& localdom;
+  // The point the candidates are built from: the node's, or the branching
+  // point strategy's.
+  const std::vector<double>& point;
+};
+
+struct BranchingDuals {
+  enum class Verdict : uint8_t {
+    kNone,    // no ranking lambda; the policy ranks on the point alone
+    kRanked,  // per_pair is filled
+    // No lambda completion better than the cutoff exists in the subtree:
+    // the node is pruned as bound-exceeding, never as infeasible and never
+    // with a conflict.  Only an implementation whose lambda system is the
+    // exact dual-completion system of the subtree under the local bounds
+    // may return it.
+    kPruneBoundExceeding,
+  };
+  Verdict verdict = Verdict::kNone;
+  // kRanked: the ranking lambda of every pair, by flat pair index.
+  const std::vector<double>* per_pair = nullptr;
+  // Optional, valid until the next call: the pair values at (point,
+  // localdom), bitwise equal to HighsMipSolverData::complementarityPairValue
+  // with the local domain, and one byte per pair, nonzero exactly when the
+  // pair passes the branching candidate test.
+  const std::vector<HighsComplementarityPairValue>* pair_values = nullptr;
+  const uint8_t* candidate_flags = nullptr;
+};
+
 // The warm start a node keeps for its subtree, opaque to the search.
 // `kind` is the address of a tag of the implementation that made it; an
 // instance ignores a handle of another kind.
@@ -187,6 +218,18 @@ class NodeRelaxation {
   // Trial solves for strong branching, or nullptr: the search then branches
   // on pseudocosts alone at the node.
   virtual std::unique_ptr<TrialSession> openTrials() { return nullptr; }
+
+  // ---- branching lambda ----
+  virtual BranchingDuals branchingDuals(const BranchingDualRequest& request) {
+    return {};
+  }
+  // After kRanked: write the ranking lambda's completion into `point`
+  // (an incumbent candidate the search certifies); false if there is none.
+  virtual bool overlayBranchingDuals(std::vector<double>& point) {
+    return false;
+  }
+  // The policy's pick differed from the pick without the ranking lambda.
+  virtual void noteBranchingSelection(bool ranking_changed_pick) {}
 
   // ---- clocks ----
   // Monotone LP work units of every node solve of this instance.
