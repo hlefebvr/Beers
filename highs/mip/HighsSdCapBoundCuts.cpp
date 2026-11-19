@@ -14,6 +14,7 @@
 
 #include <atomic>
 
+#include "bilevel/data/env_flag.hpp"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
@@ -135,8 +136,8 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
     // optimum; if the corpus still agrees, the presolve remap is not
     // actually exercised and a passing run proves nothing.
     static const double mut = [] {
-      const char* p = std::getenv("HBS_SD_CAPBOUND_MUT");
-      const double v = p ? std::atof(p) : 1.0;
+      const double v =
+          highs::bilevel::util::hbs_env_number("HBS_SD_CAPBOUND_MUT", 1.0);
       if (v != 1.0)
         std::fprintf(stderr,
                      "[sd-capbound] WARNING: HBS_SD_CAPBOUND_MUT=%g scales the "

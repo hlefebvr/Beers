@@ -14,6 +14,7 @@
 #include <cassert>
 #include <queue>
 
+#include "bilevel/data/env_flag.hpp"
 #include "mip/HighsCliqueTable.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsImplications.h"
@@ -240,12 +241,11 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   auto recordCutRound = [&](bool forceImproved) {
     if (!cutuse_measure) return;
     static const HighsInt window = [] {
-      const char* p = std::getenv("HBS_CUTUSE_WINDOW");
-      return p ? std::max(1, std::atoi(p)) : 50;
+      return (HighsInt)std::max(
+          1, highs::bilevel::util::hbs_env_integer("HBS_CUTUSE_WINDOW", 50));
     }();
     static const double minfrac = [] {
-      const char* p = std::getenv("HBS_CUTUSE_MINFRAC");
-      return p ? std::atof(p) : 0.15;
+      return highs::bilevel::util::hbs_env_number("HBS_CUTUSE_MINFRAC", 0.15);
     }();
     const double tol =
         100.0 * mipdata.feastol * std::max(1.0, std::fabs(cutuse_obj_before));

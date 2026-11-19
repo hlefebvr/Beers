@@ -1935,9 +1935,8 @@ namespace highs::bilevel
         // HBS_NODE_HEUR_START (default 5s). Easy instances finish inside
         // the warm-up and never pay; only genuinely hard instances, still
         // running after it, get node-level heuristic effort.
-        Real node_heur_start = Real(5);
-        if (const char* s = std::getenv("HBS_NODE_HEUR_START"))
-          node_heur_start = Real(std::atof(s));
+        const Real node_heur_start =
+          Real(::highs::bilevel::util::hbs_env_number("HBS_NODE_HEUR_START", 5));
         if (!r_.heur_.node_heur_off_ && r_.heur_.heur_clock(data_out) >= node_heur_start)
           {
             r_.heur_.node_heur_ran_this_call_ = false;
@@ -2395,9 +2394,8 @@ namespace highs::bilevel
         // The ceiling only ever binds where the fraction was going to exceed
         // it, so on every instance whose old probe was under 10 s this is
         // bit-identical.  HBS_PADM_PROBE=0 disarms the probe.
-        Real probe_frac = Real(0.4);
-        if (const char* pf = std::getenv("HBS_PADM_PROBE"))
-          probe_frac = Real(std::atof(pf));
+        const Real probe_frac =
+          Real(::highs::bilevel::util::hbs_env_number("HBS_PADM_PROBE", 0.4));
         constexpr Real probe_max = Real(10);
         const Real probe_secs = std::min(probe_frac * time_cap, probe_max);
         const double probe_ticks = probe_frac > Real(0)
@@ -4466,9 +4464,8 @@ namespace highs::bilevel
         HeuristicManager& m = r_.heur_;
         if (Dimension(data_out->mip_solution.size()) != num_kkt_cols())
           return;   // no point published
-        Real builtin_start = Real(5);
-        if (const char* s = std::getenv("HBS_NODE_HEUR_START"))
-          builtin_start = Real(std::atof(s));
+        const Real builtin_start =
+          Real(::highs::bilevel::util::hbs_env_number("HBS_NODE_HEUR_START", 5));
         const Real clock = m.heur_clock(data_out);
         const Real pool = Real(0.05) * m.padm_opts_.bnb_time_limit;
         for (UserHeuristic& u : m.user_heuristics_)

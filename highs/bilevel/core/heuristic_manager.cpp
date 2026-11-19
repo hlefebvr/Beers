@@ -23,9 +23,11 @@ HeuristicManager::heur_pool_left() const
 HeuristicManager::Real
 HeuristicManager::heur_pool_size(const HighsCallbackOutput* d) const
       {
-        Real frac = Real(0.05);
-        if (const char* f = std::getenv("HBS_HEUR_POOL_FRAC"))
-          frac = Real(std::atof(f));
+        // Strict parse: a word (off, ...) keeps 0.05 instead of selecting
+        // the legacy pool below, which only a number <= 0 does.
+        const Real frac =
+          Real(::highs::bilevel::util::hbs_env_number("HBS_HEUR_POOL_FRAC",
+                                                      0.05));
         if (frac > Real(0))
           return std::max(Real(2), frac * padm_opts_.bnb_time_limit);
         // --- legacy (HBS_HEUR_POOL_FRAC <= 0): pool sized from the root work

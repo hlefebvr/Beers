@@ -257,8 +257,8 @@ ComplPresolveTiming complTiming;
 // entirely).  Read-once env override, like the other HIGHS_COMPL_* knobs.
 HighsInt complFbbtRounds() {
   static HighsInt v = [] {
-    const char* p = std::getenv("HIGHS_COMPL_FBBT_ROUNDS");
-    return p ? (HighsInt)std::atoi(p) : (HighsInt)2;
+    return (HighsInt)highs::bilevel::util::hbs_env_integer(
+        "HIGHS_COMPL_FBBT_ROUNDS", 2);
   }();
   return v;
 }

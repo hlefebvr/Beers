@@ -113,6 +113,43 @@ namespace highs::bilevel::util
     return (int)n;
   }
 
+  /// Numeric diagnostic or test parameter, parsed strictly: unset means the
+  /// default, a number (strtod, so "inf" and "nan" too) is taken as given,
+  /// and anything else -- an off/on word included -- warns and keeps the
+  /// default.  Unlike hbs_env_double no word has a meaning of its own, so a
+  /// parameter whose 0 selects a different code path (HBS_HEUR_POOL_FRAC)
+  /// cannot be reached by "off".
+  inline double hbs_env_number(const char* name, double default_value)
+  {
+    const char* v = std::getenv(name);
+    if (!v) return default_value;
+    char* end = nullptr;
+    const double x = std::strtod(v, &end);
+    if (end == v || *end != '\0')
+      {
+        std::cerr << "[env] warning: non-numeric value '" << v << "' for "
+                  << name << ", keeping default " << default_value << "\n";
+        return default_value;
+      }
+    return x;
+  }
+
+  /// The same for an integer parameter (strtol, base 10).
+  inline int hbs_env_integer(const char* name, int default_value)
+  {
+    const char* v = std::getenv(name);
+    if (!v) return default_value;
+    char* end = nullptr;
+    const long n = std::strtol(v, &end, 10);
+    if (end == v || *end != '\0')
+      {
+        std::cerr << "[env] warning: non-integer value '" << v << "' for "
+                  << name << ", keeping default " << default_value << "\n";
+        return default_value;
+      }
+    return (int)n;
+  }
+
 }  // namespace highs::bilevel::util
 
 #endif  // BILEVEL_DATA_ENV_FLAG_HPP

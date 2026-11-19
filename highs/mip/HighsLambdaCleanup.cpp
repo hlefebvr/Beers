@@ -482,9 +482,8 @@ static void pairValuesIncremental(
   }
   // PV_CHECK=2: the failing control -- perturb one cached value by one ulp
   // first, so a live check must abort.
-  static const int check = std::getenv("HBS_LAMBDA_CLEANUP_PV_CHECK")
-                               ? std::atoi(std::getenv("HBS_LAMBDA_CLEANUP_PV_CHECK"))
-                               : 0;
+  static const int check =
+      highs::bilevel::util::hbs_env_integer("HBS_LAMBDA_CLEANUP_PV_CHECK", 0);
   if (check == 0) return;
   if (check == 2 && numpairs > 0)
     sc.pv[0].violation = std::nextafter(sc.pv[0].violation, kHighsInf);
@@ -1060,8 +1059,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     // decision 2026-11-10: 1.1 kept, pg5 the recorded cost;
     // docs/lambda_cleanup.md).
     static const double noncand_w = [] {
-      const char* e = std::getenv("HBS_LAMBDA_CLEANUP_NONCAND_W");
-      return e ? std::atof(e) : 1.1;
+      return highs::bilevel::util::hbs_env_number(
+          "HBS_LAMBDA_CLEANUP_NONCAND_W", 1.1);
     }();
     // Incremental weight pass (bitwise): with the incremental pair values,
     // w and applied_cost hold the previous pass's weights, and only the

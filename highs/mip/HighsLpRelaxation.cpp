@@ -377,8 +377,9 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
   if (ready) {
     stats.setup_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     static const LpCount iteration_limit = [] {
-      const char* e = std::getenv("HBS_FACE_CANON_ITERS");
-      return e ? (LpCount)std::max(0, std::atoi(e)) : kFaceCanonIterationLimit;
+      return (LpCount)std::max(
+          0, highs::bilevel::util::hbs_env_integer(
+                 "HBS_FACE_CANON_ITERS", (int)kFaceCanonIterationLimit));
     }();
     LpSolveRequest request;
     request.start = first ? LpStart::kCold : LpStart::kWarm;
