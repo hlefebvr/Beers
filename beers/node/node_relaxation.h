@@ -24,6 +24,7 @@
 
 class HighsConflictPool;
 class HighsCutPool;
+struct HighsCutSet;
 class HighsDomain;
 class HighsLpRelaxation;
 class HighsPseudocost;
@@ -59,6 +60,22 @@ inline bool dualFeasible(NodeSolveStatus s) {
   return s == NodeSolveStatus::kOptimal || s == NodeSolveStatus::kDualFeasible;
 }
 
+// What the point's entries on the lower-level dual columns (lambda) mean.
+enum class DualMeaning : uint8_t {
+  kAbsent,         // they carry no information
+  kPartial,        // they satisfy the implementation's own lambda system;
+                   // feasibility for the joint rows is not claimed
+  kJointFeasible,  // the whole point satisfies every model row and every
+                   // cut row the implementation holds, within feastol
+};
+
+// Which pool cut rows an implementation takes (acceptCuts).
+enum class CutRowSupport : uint8_t {
+  kNone,                // none: the pools are not separated for it
+  kWithoutDualColumns,  // only rows without an entry on a dual column
+  kAll,
+};
+
 struct NodeSolveRequest {
   // Column and row bounds of the node.  The solve consumes (clears) the
   // domain's changed-column and changed-row lists.
@@ -81,6 +98,15 @@ struct NodeSolveOutcome {
   bool interrupted = false;
   // Relaxation objective of `point`; feeds the pseudocosts and the estimate.
   double objective = -1e300;
+  // A lower bound on every point of the node's subproblem with an objective
+  // below the cutoff, from any relaxation; it may be weaker than the joint
+  // LP's.  Unusable unless bound_valid: it then prunes and bounds the node.
+  bool bound_valid = false;
+  double bound = -1e300;
+  // No point of the relaxation is better than `point` (objective <= bound
+  // within tolerance): only then may a leaf close the node.
+  bool point_attains_bound = false;
+  DualMeaning duals = DualMeaning::kAbsent;
   // The point, one value per column; valid while the outcome is.
   const std::vector<double>* point = nullptr;
   // Integral columns fractional at the point, with the semantics of
@@ -195,6 +221,16 @@ class NodeRelaxation {
   virtual void restoreStart() {}
   // After node separation: keep a start that fits the separated relaxation.
   virtual void refreshStartAfterSeparation() {}
+
+  // ---- cut rows ----
+  // Fixed for the instance's lifetime.
+  virtual CutRowSupport cutRowSupport() const { return CutRowSupport::kNone; }
+  // Rows the pools separated at the last point, globally valid, already
+  // filtered by cutRowSupport().  Each row arrives with one in-LP reference
+  // of its pool (HighsCutPool::separate takes it): a kept row's reference
+  // is the implementation's to release (HighsCutPool::lpCutRemoved) when it
+  // drops the row; a row it does not keep must be released here.
+  virtual void acceptCuts(HighsCutSet& cuts) {}
 
   // ---- optional; the defaults do nothing ----
   // Stop node solves after `limit` simplex iterations (kHighsIInf: none).

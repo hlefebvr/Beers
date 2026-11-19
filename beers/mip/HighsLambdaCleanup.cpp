@@ -1728,7 +1728,7 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
       max_viol = std::max(max_viol, v[worker.elastic_hi[r]]);
   }
   residual = max_viol;
-  repair_max_residual_ = std::max(repair_max_residual_, max_viol);
+  repair_max_residual_ = std::max(repair_max_residual_.get(), max_viol);
   if (max_viol > certtol) {
     // A dual completion exists only with more slack than the gate allows.
     // Leave `repaired` untouched so the caller reports the candidate's own

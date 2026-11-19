@@ -19,6 +19,7 @@
 
 #include "beers/core/det_effort.hpp"
 #include "beers/data/env_flag.hpp"
+#include "beers/node/cut_handover.h"
 #include "mip/HighsCliqueTable.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
@@ -601,7 +602,14 @@ bool HighsTreeSearchDriver::separateAndStoreBasis(HighsInt i) {
       DrvTimer _dts(_drv_prof, timer_, mipdata_->drv_sepa_separate_time_);
       if (!mipdata_->parallelLockActive())
         profiling_->start(kMipClockNodeSearchSeparation);
-      worker.sepa_ptr_->separate(worker.search_ptr_->getLocalDomain());
+      // Without a joint LP the worker's LP is not the node's relaxation:
+      // the pools alone are separated, at the relaxation's point.
+      beers::NodeRelaxation& relaxation = worker.search_ptr_->relaxation();
+      if (relaxation.jointLp())
+        worker.sepa_ptr_->separate(worker.search_ptr_->getLocalDomain());
+      else
+        beers::separateCutsForRelaxation(
+            worker, worker.search_ptr_->getLocalDomain(), relaxation);
       if (!mipdata_->parallelLockActive())
         profiling_->stop(kMipClockNodeSearchSeparation);
     } else {
@@ -662,6 +670,11 @@ bool HighsTreeSearchDriver::runHeuristics(HighsInt i) {
       ++worker.search_ptr_->getLocalLeaves();
       return false;
     }
+
+    // The stock heuristics below start from the worker's LP point, which is
+    // the node's only with a joint LP.
+    if (!worker.search_ptr_->relaxation().jointLp())
+      return worker.getGlobalDomain().infeasible();
 
     if (!mipdata_->parallelLockActive())
       profiling_->start(kMipClockDivePrimalHeuristics);

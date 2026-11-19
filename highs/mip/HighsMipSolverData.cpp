@@ -3200,6 +3200,11 @@ void HighsMipSolverData::init() {
   rejected_leaves_rescued_ = 0;
   rejected_leaves_branched_ = 0;
   rejected_leaves_pruned_ = 0;
+  node_lambda_completions_ = 0;
+  node_lambda_completion_failures_ = 0;
+  node_recoveries_ = 0;
+  node_pool_separations_ = 0;
+  node_refused_cut_rows_ = 0;
   total_lp_iterations = 0;
   heuristic_lp_iterations = 0;
   sepa_lp_iterations = 0;

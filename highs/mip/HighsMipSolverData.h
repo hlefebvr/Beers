@@ -782,6 +782,16 @@ struct HighsMipSolverData {
   std::atomic<int64_t> rejected_leaves_rescued_{0};
   std::atomic<int64_t> rejected_leaves_branched_{0};
   std::atomic<int64_t> rejected_leaves_pruned_{0};
+  // The search rules that only a node relaxation other than the default
+  // reaches (beers/node/node_relaxation.h): leaf points whose lambda the
+  // search completed (or failed to), nodes re-evaluated with a temporary
+  // default relaxation, node separations through the pools alone and the
+  // rows they refused.
+  std::atomic<int64_t> node_lambda_completions_{0};
+  std::atomic<int64_t> node_lambda_completion_failures_{0};
+  std::atomic<int64_t> node_recoveries_{0};
+  std::atomic<int64_t> node_pool_separations_{0};
+  std::atomic<int64_t> node_refused_cut_rows_{0};
   int64_t total_lp_iterations;
   int64_t heuristic_lp_iterations;
   int64_t sepa_lp_iterations;

@@ -51,6 +51,9 @@ class DefaultNodeRelaxation : public NodeRelaxation {
   void infeasibilityConflict(const ConflictContext& context) override;
   std::unique_ptr<TrialSession> openTrials() override;
 
+  CutRowSupport cutRowSupport() const override { return CutRowSupport::kAll; }
+  void acceptCuts(HighsCutSet& cuts) override;
+
   BranchingDuals branchingDuals(const BranchingDualRequest& request) override;
   bool overlayBranchingDuals(std::vector<double>& point) override;
   void noteBranchingSelection(bool ranking_changed_pick) override;

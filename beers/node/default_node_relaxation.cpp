@@ -10,6 +10,7 @@
 #include <cassert>
 
 #include "mip/HighsCutGeneration.h"
+#include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolver.h"
@@ -140,6 +141,12 @@ const NodeSolveOutcome& DefaultNodeRelaxation::evaluate(
                             lp_->currentLpStatus() == LpStatus::kObjectiveCutoff;
   outcome_.interrupted = lp_->lastSolveInterrupted();
   outcome_.objective = lp_->getObjective();
+  // The joint LP's point attains its own objective; the objective bounds
+  // the node exactly when the LP is dual feasible.
+  outcome_.bound_valid = dualFeasible(outcome_.status);
+  outcome_.bound = outcome_.objective;
+  outcome_.point_attains_bound = true;
+  outcome_.duals = DualMeaning::kJointFeasible;
   outcome_.point = &lp_->colValues();
   outcome_.fractional = &lp_->getFractionalIntegers();
   outcome_.iterations = lp_->getNumLpIterations() - iterations0;
@@ -260,6 +267,10 @@ void DefaultNodeRelaxation::infeasibilityConflict(
     cutGen.generateConflict(context.localdom, context.globaldom, inds_, vals_,
                             rhs);
   }
+}
+
+void DefaultNodeRelaxation::acceptCuts(HighsCutSet& cuts) {
+  lp_->addCuts(cuts);
 }
 
 std::unique_ptr<TrialSession> DefaultNodeRelaxation::openTrials() {

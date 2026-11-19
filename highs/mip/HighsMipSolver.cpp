@@ -1401,6 +1401,22 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                    (long long)mipdata_->num_rejected_points_,
                    mipdata_->max_rejected_violation_);
   }
+  // The search rules of a node relaxation other than the default; never
+  // reached by the default, so ordinary logs keep their shape.
+  const int64_t completions = mipdata_->node_lambda_completions_;
+  const int64_t completion_failures = mipdata_->node_lambda_completion_failures_;
+  const int64_t recoveries = mipdata_->node_recoveries_;
+  const int64_t pool_separations = mipdata_->node_pool_separations_;
+  if (completions || completion_failures || recoveries || pool_separations) {
+    char nr[200];
+    std::snprintf(nr, sizeof(nr),
+                  "%lld lambda completions (%lld failed), %lld recoveries, "
+                  "%lld pool separations (%lld rows refused)",
+                  (long long)completions, (long long)completion_failures,
+                  (long long)recoveries, (long long)pool_separations,
+                  (long long)mipdata_->node_refused_cut_rows_.load());
+    row("Node relaxation", nr);
+  }
   row("LP iterations",
       std::to_string((long long unsigned)mipdata_->total_lp_iterations));
   // Deterministic work measure (see HEkk::cumulative_synthetic_tick_), printed

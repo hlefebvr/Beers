@@ -377,8 +377,10 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
   std::unique_ptr<beers::TrialSession> trials = relaxation_->openTrials();
 
   while (true) {
-    bool mustStop =
-        getStrongBranchingLpIterations() >= maxSbIters || checkLimits();
+    // Without trial solves the node branches on pseudocosts alone.
+    bool mustStop = !trials ||
+                    getStrongBranchingLpIterations() >= maxSbIters ||
+                    checkLimits();
 
     HighsInt candidate = selectBestScore(mustStop);
 
@@ -1049,7 +1051,11 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     // primal side node-locally and the node is re-evaluated.  A domain left
     // infeasible by the pins is pruned as bound-exceeding: the pins are
     // cutoff-conditional like the bounds they were derived from.
-    if (lprobe && beers::solved(status) && !localdom.infeasible()) {
+    // The probe reads the point's lambda only as a witness that saves
+    // probes; without any lambda information it is not run.
+    if (lprobe && beers::solved(status) &&
+        outcome.duals != beers::DualMeaning::kAbsent &&
+        !localdom.infeasible()) {
       const bool clean_before = localdom.getChangedCols().empty();
       const HighsInt npin = lambdaProbeNode(
           *mipsolver.mipdata_, lambdaProbeWorker_, localdom, *outcome.point,
@@ -1121,13 +1127,17 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
           // For complementarity branching: verify all pairs (column and
           // row-based) before accepting the point as an incumbent.  Same test
           // as the branching candidate selection in branch() below.
-          const auto& sol = *outcome.point;
+          // A leaf claim needs a joint-feasible lambda (completeLeafLambda).
+          double leafobj;
+          const std::vector<double>* leaf = completeLeafLambda(outcome, leafobj);
           const bool compl_feasible =
-              mipsolver.mipdata_->complementarityFeasible(sol);
+              leaf != nullptr &&
+              mipsolver.mipdata_->complementarityFeasible(*leaf);
           if (compl_feasible) {
+            const auto& sol = *leaf;
             double cutoffbnd = getCutoffBound();
             bool rejected = false;
-            addIncumbent(sol, outcome.objective,
+            addIncumbent(sol, leafobj,
                          inheuristic ? heuristic_source
                                      : kSolutionSourceEvaluateNode,
                          true, &rejected);
@@ -1164,11 +1174,22 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
               // Decide branchability HERE, so that a leaf with nothing to
               // branch on is closed by this function's own prune (treeweight
               // credit, debug-solution check) as before, not by branch().
-              filterBranchableRejectedPairs();
-              if (rejectedLeafPairs_.empty() && beers::dualFeasible(status))
-                ++mipsolver.mipdata_->rejected_leaves_pruned_;
+              filterBranchableRejectedPairs(sol);
             }
-            if (rejectedLeafPairs_.empty() && beers::dualFeasible(status)) {
+            // No closure without attainment: the leaf closes its node only
+            // if no point of the relaxation is better than the one just
+            // offered as incumbent; otherwise the subtree may still hold a
+            // better one, and branch() recovers the node.
+            const bool closable =
+                rejectedLeafPairs_.empty() && outcome.bound_valid &&
+                outcome.point_attains_bound &&
+                (leaf == outcome.point ||
+                 leafobj <= outcome.objective +
+                                getFeasTol() *
+                                    std::max(1.0, std::fabs(outcome.objective)));
+            if (rejected && closable)
+              ++mipsolver.mipdata_->rejected_leaves_pruned_;
+            if (closable) {
               addBoundExceedingConflict();
               result = NodeResult::kBoundExceeding;
             }
@@ -1178,9 +1199,9 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
       }
 
       if (result == NodeResult::kOpen) {
-        if (beers::dualFeasible(status)) {
+        if (outcome.bound_valid) {
           currnode.lower_bound =
-              std::max(currnode.lp_objective, currnode.lower_bound);
+              std::max(outcome.bound, currnode.lower_bound);
 
           if (currnode.lower_bound > getCutoffBound()) {
             result = NodeResult::kBoundExceeding;
@@ -1655,7 +1676,15 @@ HighsSearch::NodeResult HighsSearch::branch() {
       result = NodeResult::kLpInfeasible;
       return result;
     }
-    if (relaxation_->lastOutcome().status == beers::NodeSolveStatus::kOptimal) {
+    // Recovery with a temporary default relaxation: a point whose lambda is
+    // not joint feasible, or that does not attain the node's bound, does not
+    // show that nothing is left to branch on in the node, so the node is
+    // evaluated and branched with the joint LP instead of being closed.
+    const beers::NodeSolveOutcome& outcome = relaxation_->lastOutcome();
+    if (outcome.duals != beers::DualMeaning::kJointFeasible ||
+        !outcome.point_attains_bound)
+      return recoverWithJointRelaxation();
+    if (outcome.status == beers::NodeSolveStatus::kOptimal) {
       // if the LP was solved to optimality and all columns are fixed, then this
       // particular assignment is not feasible or has a worse objective in the
       // original space, otherwise the node would not be open. Hence we prune
@@ -1680,25 +1709,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
     //
     // LP relaxation instantiation
     HighsLpRelaxation lpCopy(mipsolver);
-    lpCopy.setProfiling(mipsolver.profiling_);
-    lpCopy.loadModel();
-    lpCopy.changeColBoundsRange(0, mipsolver.numCol() - 1,
-                                localdom.col_lower_.data(),
-                                localdom.col_upper_.data());
-    // ... and the node's ROW bounds.  A row-active complementarity branching
-    // pins a model row, and loadModel() copies the model's bounds, so without
-    // this the fresh LP is a RELAXATION of the node being re-evaluated:
-    // evaluateNode() calls flushDomain(localdom), but changedrows_ was already
-    // consumed by the earlier flush, so nothing replays the pin.  The bound
-    // direction is safe, but currnode.lower_bound, the estimate and any
-    // pseudocost observation would then describe a different node.
-    // Same NOT OBSERVED caveat as the prune above -- this block was reached
-    // zero times on 45 curated instances.
-    if (mipsolver.numRow() > 0 &&
-        (HighsInt)localdom.row_lower_.size() >= mipsolver.numRow())
-      lpCopy.changeRowBoundsRange(0, mipsolver.numRow() - 1,
-                                  localdom.row_lower_.data(),
-                                  localdom.row_upper_.data());
+    loadNodeLp(lpCopy);
     // temporarily use the fresh LP for the HighsSearch class
     std::unique_ptr<beers::NodeRelaxation> outerRelaxation =
         std::move(relaxation_);
@@ -1756,6 +1767,73 @@ HighsSearch::NodeResult HighsSearch::branch() {
   nodestack.back().domgchgStackPos = domchgPos;
 
   return NodeResult::kBranched;
+}
+
+void HighsSearch::loadNodeLp(HighsLpRelaxation& lpCopy) const {
+  lpCopy.setProfiling(mipsolver.profiling_);
+  lpCopy.loadModel();
+  lpCopy.changeColBoundsRange(0, mipsolver.numCol() - 1,
+                              localdom.col_lower_.data(),
+                              localdom.col_upper_.data());
+  // ... and the node's ROW bounds.  A row-active complementarity branching
+  // pins a model row, and loadModel() copies the model's bounds, so without
+  // this the fresh LP is a RELAXATION of the node being re-evaluated:
+  // evaluateNode() calls flushDomain(localdom), but changedrows_ was already
+  // consumed by the earlier flush, so nothing replays the pin.  The bound
+  // direction is safe, but currnode.lower_bound, the estimate and any
+  // pseudocost observation would then describe a different node.
+  // Same NOT OBSERVED caveat as the all-fixed prune in branch() -- this
+  // block was reached zero times on 45 curated instances.
+  if (mipsolver.numRow() > 0 &&
+      (HighsInt)localdom.row_lower_.size() >= mipsolver.numRow())
+    lpCopy.changeRowBoundsRange(0, mipsolver.numRow() - 1,
+                                localdom.row_lower_.data(),
+                                localdom.row_upper_.data());
+}
+
+const std::vector<double>* HighsSearch::completeLeafLambda(
+    const beers::NodeSolveOutcome& outcome, double& objective) {
+  objective = outcome.objective;
+  if (outcome.duals == beers::DualMeaning::kJointFeasible) return outcome.point;
+  // Lambda completion before a leaf claim: the point's lambda says nothing
+  // about joint feasibility, so it is re-derived at the point's fixed
+  // primal part (model bounds, minimal violation) before the point may be
+  // claimed as a leaf.
+  HighsMipSolverData& mipdata = *mipsolver.mipdata_;
+  HighsLambdaCleanup& lc = mipdata.lambda_cleanup_;
+  if (lc.built) {
+    if (!completionWorker_)
+      completionWorker_.reset(new HighsLambdaCleanupWorker());
+    completedLeaf_ = *outcome.point;
+    double residual;
+    if (lc.repairAtFixedPrimal(mipdata, *outcome.point, *completionWorker_,
+                               completedLeaf_, residual)) {
+      ++mipdata.node_lambda_completions_;
+      bool integerfeasible;
+      objective = checkSol(completedLeaf_, integerfeasible);
+      return &completedLeaf_;
+    }
+  }
+  ++mipdata.node_lambda_completion_failures_;
+  return nullptr;
+}
+
+HighsSearch::NodeResult HighsSearch::recoverWithJointRelaxation() {
+  ++mipsolver.mipdata_->node_recoveries_;
+  HighsLpRelaxation lpCopy(mipsolver);
+  loadNodeLp(lpCopy);
+  const size_t stack_size = nodestack.size();
+  std::unique_ptr<beers::NodeRelaxation> outerRelaxation =
+      std::move(relaxation_);
+  setLpRelaxation(&lpCopy);
+  NodeResult result = evaluateNode();
+  if (result == NodeResult::kOpen) result = branch();
+  setRelaxation(std::move(outerRelaxation));
+  // The starts the temporary relaxation left on the stack describe its LP,
+  // not the search's relaxation.
+  for (size_t i = stack_size - 1; i < nodestack.size(); ++i)
+    nodestack[i].nodeStart = beers::NodeStartHandle();
+  return result;
 }
 
 bool HighsSearch::backtrack(bool recoverBasis) {

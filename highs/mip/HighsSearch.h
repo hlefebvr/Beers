@@ -167,8 +167,25 @@ class HighsSearch {
   // (dual column fixed to 0).  Returns false for any other node.
   bool openComplementaritySibling(NodeData& currnode);
   // Rejected-leaf branching (issue #36): filters rejectedLeafPairs_ in place
-  // to pairs whose two children both strictly tighten the local domain.
-  void filterBranchableRejectedPairs();
+  // to pairs whose two children both strictly tighten the local domain at
+  // the leaf point `sol`.
+  void filterBranchableRejectedPairs(const std::vector<double>& sol);
+  // The point a leaf claim may use: the outcome's own when its lambda is
+  // joint feasible, else the point with its lambda re-derived at the fixed
+  // primal part (completedLeaf_), or nullptr when no completion exists.
+  // `objective` receives the returned point's objective.
+  const std::vector<double>* completeLeafLambda(
+      const beers::NodeSolveOutcome& outcome, double& objective);
+  // The all-fixed fresh LP of the node: model rows, local column and row
+  // bounds.
+  void loadNodeLp(HighsLpRelaxation& lpCopy) const;
+  // Recovery with a temporary default relaxation: evaluates (and, if it
+  // stays open, branches) the node with a fresh joint LP.
+  NodeResult recoverWithJointRelaxation();
+  // Lambda completion of leaf points (completeLeafLambda), created at its
+  // first use: the elastic clean-up LP of this search.
+  std::unique_ptr<HighsLambdaCleanupWorker> completionWorker_;
+  std::vector<double> completedLeaf_;
 
  private:
   StabilizerOrbitWorkspace stabilizerOrbitWorkspace;

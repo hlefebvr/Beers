@@ -937,8 +937,8 @@ bool rejectedPairBranchable(
 
 }  // namespace
 
-void HighsSearch::filterBranchableRejectedPairs() {
-  const auto& sol = *relaxation_->lastOutcome().point;
+void HighsSearch::filterBranchableRejectedPairs(
+    const std::vector<double>& sol) {
   const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
   const HighsInt numpairs = mipdata.numComplementarityPairs();
   size_t keep = 0;
@@ -1006,8 +1006,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
           point_tally.outcome(
               HighsComplBranchPointOutcome::kIncumbent);
         if (getUpperLimit() < cutoffbnd) relaxation_->setCutoff(getUpperLimit());
-        if (beers::dualFeasible(outcome.status) &&
-            outcome.objective >= getUpperLimit()) {
+        if (outcome.bound_valid && outcome.bound >= getUpperLimit()) {
           point_tally.outcome(HighsComplBranchPointOutcome::kPruned);
           addBoundExceedingConflict();
           mipdata.debugSolution.nodePruned(localdom);
@@ -1095,8 +1094,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
                                    : kSolutionSourceBilevelLambdaOverlay))
         ++lc.incumbents_;
       if (getUpperLimit() < cutoffbnd) relaxation_->setCutoff(getUpperLimit());
-      if (beers::dualFeasible(outcome.status) &&
-          outcome.objective >= getUpperLimit()) {
+      if (outcome.bound_valid && outcome.bound >= getUpperLimit()) {
         addBoundExceedingConflict();
         mipdata.debugSolution.nodePruned(localdom);
         treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
