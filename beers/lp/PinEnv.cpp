@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -54,6 +55,21 @@ bool pinEnvOn(const char* name, bool dflt) {
   std::string s(v);
   std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
   return !(s == "0" || s == "off" || s == "false" || s == "no");
+}
+
+int pinEnvInt(const char* name, int dflt) {
+  const char* v = pinEnv(name);
+  if (!v) return dflt;
+  char* end = nullptr;
+  const long n = std::strtol(v, &end, 10);
+  if (end == v || *end != '\0') {
+    std::fprintf(stderr,
+                 "[env] warning: non-integer value '%s' for %s, keeping "
+                 "default %d\n",
+                 v, name, dflt);
+    return dflt;
+  }
+  return int(n);
 }
 
 }}  // namespace beers::lp

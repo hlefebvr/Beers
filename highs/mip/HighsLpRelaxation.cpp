@@ -235,12 +235,16 @@ struct ProbeGuardConfig {
 const ProbeGuardConfig& probeGuardConfig() {
   static const ProbeGuardConfig cfg = [] {
     ProbeGuardConfig c;
-    if (const char* v = std::getenv("BEERS_PIN_PROBE_GUARD_RATIO"))
-      c.ratio = std::max(0.0, std::atof(v));
-    if (const char* v = std::getenv("BEERS_PIN_PROBE_GUARD_ITERS"))
-      c.iters = std::max<int64_t>(1, std::atoll(v));
-    if (const char* v = std::getenv("BEERS_PIN_PROBE_GUARD_FLOOR_US"))
-      c.floor_us = std::max(0.0, std::atof(v));
+    // The sample parameters, parsed strictly (env_flag.hpp: a value that
+    // is not a number warns and keeps the default).
+    using ::beers::util::beers_env_integer;
+    using ::beers::util::beers_env_number;
+    c.ratio = std::max(
+        0.0, beers_env_number("BEERS_PIN_PROBE_GUARD_RATIO", c.ratio));
+    c.iters = std::max<int64_t>(
+        1, beers_env_integer("BEERS_PIN_PROBE_GUARD_ITERS", int(c.iters)));
+    c.floor_us = std::max(
+        0.0, beers_env_number("BEERS_PIN_PROBE_GUARD_FLOOR_US", c.floor_us));
     c.report = std::getenv("BEERS_PIN_NODE_LP_REPORT") != nullptr;
     return c;
   }();

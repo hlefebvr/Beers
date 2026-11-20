@@ -10,7 +10,7 @@ namespace beers { namespace lp {
 const PinConfig& PinConfig::defaults() {
   static const PinConfig config = [] {
     PinConfig c;
-    if (const char* e = pinEnv("BEERS_PIN_PERTURB_MAX_ROWS")) c.perturbMaxRows = std::atoi(e);
+    c.perturbMaxRows = pinEnvInt("BEERS_PIN_PERTURB_MAX_ROWS", c.perturbMaxRows);
     c.driftLog = pinEnvOn("BEERS_PIN_DRIFT_LOG", c.driftLog);
     // Diagnostics: one line per ordinary dual iteration (densities of
     // rho / alphaRow / alphaCol, leaving weight and violation, ratio-test

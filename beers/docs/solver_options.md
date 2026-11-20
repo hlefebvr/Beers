@@ -778,6 +778,9 @@ for the adapter, the probe and face configs of the relaxation), so it must
 be set before the solver starts. Switches follow the repository rule: unset
 gives the default, `0` / `off` / `false` / `no` is off, any other value on
 (`BEERS_PIN_NODE_LP_REPORT` and `BEERS_PIN_PERTURB_LOG` act on presence).
+The numbers (`BEERS_PIN_CACHE_MB`, `BEERS_PIN_PERTURB_MAX_ROWS`, the
+`BEERS_PIN_PROBE_GUARD_*` sample parameters) are parsed strictly: a value
+that is not a number warns on stderr and keeps the default.
 The engine and adapter names are inert when the node engine is off
 (`bilevel_node_lp_engine=off`); `BEERS_PIN_PROBE_LOG` (a census of every
 probe pass) acts on every backend. The engine has one control per route
