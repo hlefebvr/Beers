@@ -10,7 +10,8 @@ For the fork â€” the bilevel solver, what it adds, and how to build and run it â
 [`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md).
 
 The badge block, which pointed at upstream's CI, has been dropped: those badges report on
-upstream's repository, not this one. The text is otherwise upstream's.
+upstream's repository, not this one. The Meson build instructions have also been removed;
+this fork supports CMake only. The text is otherwise upstream's.
 
 ---
 
@@ -18,7 +19,6 @@ upstream's repository, not this one. The text is otherwise upstream's.
 - [Documentation](#documentation)
 - [Installation](#installation)
   - [Build from source using CMake](#build-from-source-using-cmake)
-  - [Build with Meson*](#build-with-meson)
   - [Build with Nix*](#build-with-nix)
   - [Precompiled binaries](#precompiled-binaries)
 - [Running HiGHS](#running-highs)
@@ -74,17 +74,6 @@ To test whether the compilation was successful, change into the build directory 
     ctest
 ```
 More details on building with CMake can be found in `HiGHS/cmake/README.md`.
-
-<a id="build-with-meson"></a>
-
-#### Build with Meson
-
-As an alternative, HiGHS can be installed using the `meson` build interface:
-``` sh
-meson setup bbdir -Dwith_tests=True
-meson test -C bbdir
-```
-_The meson build files are provided by the community and are not officially supported by the HiGHS development team._ **If you use this method and encounter issues, please consider contributing fixes or updates by checking the [HiGHS Contribution Guide](https://github.com/ERGO-Code/HiGHS/blob/master/CONTRIBUTING.md).**
 
 <a id="build-with-nix"></a>
 
