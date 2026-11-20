@@ -530,7 +530,7 @@ if(BUILD_BEERS)
             --forbid  "error=[1-9]")
   set_tests_properties(
     beers_general20-20-20-20-20-2_j3_engine_highs_bnb
-    PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_PIN_NODE_LP_REPORT=1")
+    PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_LP_NODE_LP_REPORT=1")
   # Ordinary MIPs are untouched by the node-LP engine: plain HiGHS on five
   # MIPs, engine default vs bilevel_node_lp_engine=off, against the counts of the
   # landing base (check_plain_mip_identity.py).
@@ -700,7 +700,7 @@ if(BUILD_BEERS)
               --require-optimal
               --require "PIN_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
     set_tests_properties(beers_pin_probe_route_${_inst}_highs_bnb PROPERTIES
-      ENVIRONMENT "BEERS_PIN_NODE_LP_REPORT=1")
+      ENVIRONMENT "BEERS_LP_NODE_LP_REPORT=1")
   endforeach()
 
   # The probe route's wall-rate guard (bilevel_node_lp_probe_guard, default
@@ -723,7 +723,7 @@ if(BUILD_BEERS)
               --require-optimal
               --require "PIN_NODE_PROBE_GUARD verdict=${_v} ")
     set_tests_properties(beers_pin_probe_guard_${_v}_interKP-400-100-4-3_highs_bnb PROPERTIES
-      ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_PIN_NODE_LP_REPORT=1;BEERS_PIN_PROBE_GUARD_ITERS=5;BEERS_PIN_PROBE_GUARD_FLOOR_US=0;BEERS_PIN_PROBE_GUARD_RATIO=${_ratio}")
+      ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_LP_NODE_LP_REPORT=1;BEERS_LP_PROBE_GUARD_ITERS=5;BEERS_LP_PROBE_GUARD_FLOOR_US=0;BEERS_LP_PROBE_GUARD_RATIO=${_ratio}")
   endforeach()
 
   # M11c: the route's base re-solve (rebase) keeps its progress across a
@@ -738,7 +738,7 @@ if(BUILD_BEERS)
             --require "Compl. probe +[1-9][0-9][0-9]+ sides decided"
             --require "PIN_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
   set_tests_properties(beers_pin_probe_rebase_interKP-400-100-4-3_highs_bnb PROPERTIES
-    ENVIRONMENT "BEERS_PIN_NODE_LP_REPORT=1")
+    ENVIRONMENT "BEERS_LP_NODE_LP_REPORT=1")
 
   # The probe route keeps the fixings of informative idle batches: the
   # value gate counts propagation refutations and decision cascades as
@@ -783,7 +783,7 @@ if(BUILD_BEERS)
   # optimum.  The side count itself follows the pivot path (6 on x86-64, 4
   # on macOS ARM64 and with FMA contraction), so only its presence is
   # required.  The cap-out needs the perturbed probe LPs (m = 7108): with
-  # BEERS_PIN_PERTURB_MAX_ROWS=5000 the probe never caps out (same decided
+  # BEERS_LP_PERTURB_MAX_ROWS=5000 the probe never caps out (same decided
   # sides and optimum, no trigger line), so the size gate is pinned.
   # The 50_50 split differs from the vendored neos-1337307_0_100 only in its
   # .aux: the model is that fixture's .mps.gz, copied next to the .aux in the
@@ -804,7 +804,7 @@ if(BUILD_BEERS)
             --require "LP paused again for [0-9]+ evals after a converged miss"
             --require "Compl. probe +[1-9][0-9]* sides? decided")
   set_tests_properties(beers_pin_probe_capout_missrun_neos-1337307_highs_bnb PROPERTIES
-    ENVIRONMENT "BEERS_PROBE_TRACE=1;BEERS_PIN_PERTURB_MAX_ROWS=10000")
+    ENVIRONMENT "BEERS_PROBE_TRACE=1;BEERS_LP_PERTURB_MAX_ROWS=10000")
 
   # Brute force (brief Section 6, test 2): small hand-built synthetic
   # instance (n<=15), enumerate every binary leader assignment, and check

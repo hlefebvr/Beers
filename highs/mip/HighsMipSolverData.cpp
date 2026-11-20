@@ -97,13 +97,13 @@ constexpr HighsInt kPresniffIterLimit = 1000;
 // (formerly switchable).  The per-side explore-then-commit stall is
 // unconditional (formerly switchable); the improving-solution bound and the
 // dual proofs are always harvested (formerly switchable).
-// diagnostic (BEERS_PIN_PROBE_LOG=<path>): the probe LP census -- one
+// diagnostic (BEERS_LP_PROBE_LOG=<path>): the probe LP census -- one
 // PROBELP line per LP solve of a probe pass (warm base solve, forced side,
 // base re-solve, pre-sniff copy), one PROBEPASS line per pass and one
 // PROBEDEC line with the pass's decided sides.  nullptr when off.
 static FILE* probeCensusFile() {
   static FILE* f = [] {
-    const char* path = std::getenv("BEERS_PIN_PROBE_LOG");
+    const char* path = std::getenv("BEERS_LP_PROBE_LOG");
     return path ? std::fopen(path, "w") : nullptr;
   }();
   return f;

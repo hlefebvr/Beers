@@ -180,7 +180,7 @@ O(column length).
 - **Entry perturbation** (Koberstein 2005, section 6.3.1): on warm solves
   that enter with primal infeasibility, zero-cost structurals get a
   random cost shift of bounded magnitude, with the sign of their finite
-  lower bound; not on large LPs (`BEERS_PIN_PERTURB_MAX_ROWS`) and not on
+  lower bound; not on large LPs (`BEERS_LP_PERTURB_MAX_ROWS`) and not on
   LPs with many free structurals (the free-column rule). Wrong signs the
   perturbation creates are repaired by cost shifts only, never by
   flipping a boxed column across its range; those shifts land at a small
@@ -314,8 +314,8 @@ Engine (`beers/lp/`, no native-solver names):
 
 | file | contents |
 |---|---|
-| `Config.{h,cpp}` | `Config`: every `DualSimplex` setting with its default; `Config::defaults()` parses the `BEERS_PIN_*` environment once per process, each engine copies it (`DualSimplex::config()`) |
-| `Env.{h,cpp}` | the process-wide snapshot of the `BEERS_PIN_*` variables |
+| `Config.{h,cpp}` | `Config`: every `DualSimplex` setting with its default; `Config::defaults()` parses the `BEERS_LP_*` environment once per process, each engine copies it (`DualSimplex::config()`) |
+| `Env.{h,cpp}` | the process-wide snapshot of the `BEERS_LP_*` variables |
 | `DualSimplex.{h,cpp}` | the dual simplex (sections 6-10): `iterate()` runs a pass as `passChecks`, `chooseRow` (CHUZR), `optimalityExit`, `prepareRow` (BTRAN, PRICE), `tieLadder`, `chooseColumn` (CHUZC), `ftranColumn`, `prepareUpdate`, `flipBounds` (BFRT), `updateIterate`, `changeBasis`, `checkStall` (forced inline into `iterate()`, `BEERS_LP_LOOP_STEP`: out of line they cost 0.6-0.9 % of a run, 2026-11-13); `primalPhase2()` as `primalChecks`, `primalPrice`, `primalRatio`, `primalFlipOrRay`, `primalPivotRow`, `primalUpdate`, `primalEndIteration`, `primalExit`; `Counters` with enum-indexed arrays |
 | `BasisFactor.{h,cpp}` | the basis factor (sections 3-5): epochs, refactor, PFI solves and updates, exchange, marks, the cost rule, the solve dispatch |
 | `BasisFactorCompact.cpp`, `BasisFactorFt.cpp`, `BasisFactorLayout.cpp` | compact eta epochs; Forrest-Tomlin epochs and the mode rule; the live row layout over an older epoch (same class) |

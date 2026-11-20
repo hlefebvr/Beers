@@ -1,7 +1,7 @@
 // Available under the MIT License; see LICENSE.
 // The settings of one DualSimplex: the defaults below, which are the
-// engine's constants, with the few BEERS_PIN_* variables of the environment
-// (Env: BEERS_PIN_PERTURB_MAX_ROWS and the diagnostics), parsed once per
+// engine's constants, with the few BEERS_LP_* variables of the environment
+// (Env: BEERS_LP_PERTURB_MAX_ROWS and the diagnostics), parsed once per
 // process into Config::defaults(), which every engine copies at
 // construction (DualSimplex::config()).  The adapter's lanes and the tests
 // edit their engine's copy; no engine reads the environment after
@@ -78,7 +78,7 @@ struct Config {
   // 1e-13 relative on large reduced costs is rounding no ratio-test or sign
   // decision can see.
   double driftRelative = 1e-9;
-  bool driftLog = false;        // BEERS_PIN_DRIFT_LOG: one stderr line per refactor
+  bool driftLog = false;        // BEERS_LP_DRIFT_LOG: one stderr line per refactor
   bool debugObjective = false;  // tests: compare incremental vs exact objective
   int stallWindowMin = 50;
   // Degeneracy (design section 7): after PRICE, each ratio-test
@@ -114,7 +114,7 @@ struct Config {
   // (1000) rows.
   bool perturbColdSolves = false;
   // No entry perturbation on LPs with at least perturbMaxRows rows
-  // (BEERS_PIN_PERTURB_MAX_ROWS; 0 = no limit): on large LPs it multiplies
+  // (BEERS_LP_PERTURB_MAX_ROWS; 0 = no limit): on large LPs it multiplies
   // the warm iterations without a node-count gain, which is found on small
   // LPs only.
   int perturbMaxRows = 5000;
@@ -391,9 +391,9 @@ struct Config {
   double rayZeroFraction = 0.1;
   int maxNoiseRefines = 2;  // refined dual recomputes per solve before exempting
 
-  FILE* itLog = nullptr;  // BEERS_PIN_ITLOG (diagnostic)
+  FILE* itLog = nullptr;  // BEERS_LP_ITLOG (diagnostic)
 
-  // Diagnostics (BEERS_PIN_ITLOG, _ITLOG_VARS, _SOLVE_LOG, _PERTURB_LOG):
+  // Diagnostics (BEERS_LP_ITLOG, _ITLOG_VARS, _SOLVE_LOG, _PERTURB_LOG):
   // the shared iteration log and its watched variables, the per-solve log,
   // the entry-perturbation bounds line at load.
   std::vector<int> itLogVars;

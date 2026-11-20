@@ -212,12 +212,12 @@ bool HighsLpRelaxation::beersLpProbeEnabled() const {
 // iteration count itself (engine sides of a few iterations where native's
 // chain caps out), so neither a per-iteration nor a per-side
 // rate is like for like.  A route whose sides never cap out is never sampled.
-// BEERS_PIN_PROBE_GUARD_RATIO (default 1.2): the engine/native ratio above
-// which the probe LP goes native.  BEERS_PIN_PROBE_GUARD_ITERS (default 200,
+// BEERS_LP_PROBE_GUARD_RATIO (default 1.2): the engine/native ratio above
+// which the probe LP goes native.  BEERS_LP_PROBE_GUARD_ITERS (default 200,
 // one capped side): capped iterations per sample.  The engine sample ends
 // at the first capped solve, before the first base re-solve (rebase, 10x
 // cap) is due, which would dominate a longer sample.
-// BEERS_PIN_PROBE_GUARD_FLOOR_US (default 200): an engine sample at most this
+// BEERS_LP_PROBE_GUARD_FLOOR_US (default 200): an engine sample at most this
 // many microseconds per iteration (a capped side <= 40 ms) is kept without
 // a native sample -- there is little to save, and a native sample changes
 // a few sides' warm starts.
@@ -240,12 +240,12 @@ const ProbeGuardConfig& probeGuardConfig() {
     using ::beers::util::beers_env_integer;
     using ::beers::util::beers_env_number;
     c.ratio = std::max(
-        0.0, beers_env_number("BEERS_PIN_PROBE_GUARD_RATIO", c.ratio));
+        0.0, beers_env_number("BEERS_LP_PROBE_GUARD_RATIO", c.ratio));
     c.iters = std::max<int64_t>(
-        1, beers_env_integer("BEERS_PIN_PROBE_GUARD_ITERS", int(c.iters)));
+        1, beers_env_integer("BEERS_LP_PROBE_GUARD_ITERS", int(c.iters)));
     c.floor_us = std::max(
-        0.0, beers_env_number("BEERS_PIN_PROBE_GUARD_FLOOR_US", c.floor_us));
-    c.report = std::getenv("BEERS_PIN_NODE_LP_REPORT") != nullptr;
+        0.0, beers_env_number("BEERS_LP_PROBE_GUARD_FLOOR_US", c.floor_us));
+    c.report = std::getenv("BEERS_LP_NODE_LP_REPORT") != nullptr;
     return c;
   }();
   return cfg;

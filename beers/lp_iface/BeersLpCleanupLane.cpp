@@ -394,7 +394,7 @@ void BeersLpCleanupLane::report() const {
                  (long long)s.primal_start_infeasible);
   std::fprintf(stderr, "\n");
   {
-    // Kernel cycles of the lane engines (zero unless BEERS_PIN_TIMERS=1).
+    // Kernel cycles of the lane engines (zero unless BEERS_LP_TIMERS=1).
     BeersLpCleanupStats k = stats_;
     if (ds_) {
       const auto& c = ds_->counters();

@@ -1157,9 +1157,9 @@ void neutralRoutes() {
 
 int main(int argc,char** argv) {
   // Kernel cycle counters on by default here, for the reports (off by
-  // default in the solver); BEERS_PIN_TIMERS follows the solver's switch
+  // default in the solver); BEERS_LP_TIMERS follows the solver's switch
   // rule, so 0 / off / false / no measure without them.
-  beers::lp::setTimers(beers::lp::envOn("BEERS_PIN_TIMERS", true));
+  beers::lp::setTimers(beers::lp::envOn("BEERS_LP_TIMERS", true));
   if (argc>1 && std::string(argv[1])=="--benchmark") {
     denseSequence(argc>2 ? std::stoi(argv[2]) : 80,argc>3 ? std::stoi(argv[3]) : 1000,true);
   } else {

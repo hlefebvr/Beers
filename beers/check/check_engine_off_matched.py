@@ -3,7 +3,7 @@
 CTest helper (PR #49 review fixes, review item S9): the same instance solved
 with the node-LP engine on (default) and off (bilevel_node_lp_engine=off) must end with
 the same status and objective, and the ON arm must have answered node LPs on
-the engine (BEERS_PIN_NODE_LP_REPORT=1, PIN_NODE_SPARSE status=opt:<k> with
+the engine (BEERS_LP_NODE_LP_REPORT=1, PIN_NODE_SPARSE status=opt:<k> with
 k > 0).  When
 reference_optima.txt knows the instance, both arms must match it.
 
@@ -36,7 +36,7 @@ def reference(instance):
 
 def run(args, options):
     env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1",
-               BEERS_PIN_NODE_LP_REPORT="1")
+               BEERS_LP_NODE_LP_REPORT="1")
     cmd = [args.solver, "-i", args.instance, "-r", args.relaxation,
            "-t", str(args.time_limit), "-j", "1"]
     for o in options:

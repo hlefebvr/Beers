@@ -629,7 +629,7 @@ class DualSimplex {
 
   // ---- Settings ----
   // The engine's settings (Config.h): a per-instance copy of
-  // Config::defaults() (the BEERS_PIN_* environment, parsed once per
+  // Config::defaults() (the BEERS_LP_* environment, parsed once per
   // process).  The adapter's lanes and the tests edit their engine's copy,
   // before load() for the settings that load() applies.
   Config& config() { return cfg_; }
@@ -648,7 +648,7 @@ class DualSimplex {
   static constexpr int kVerifyFullPeriod = 32;
   static constexpr double kVerifyFullFraction = 0.5;
   bool coldEntry_ = false;  // the running iterate() came from solveFromBasis
-  // BEERS_PIN_SOLVE_LOG: entry facts of the running solve
+  // BEERS_LP_SOLVE_LOG: entry facts of the running solve
   bool logEntryCold_ = false;
   int logEntryInfeas_ = 0;
   int64_t logEntryShifts_ = 0;

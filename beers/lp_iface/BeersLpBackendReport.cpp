@@ -7,7 +7,7 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /**@file lp_iface/BeersLpBackendReport.cpp
  * @brief BeersLpBackend::reportRoutes: the engine lanes' report lines
- * (BEERS_PIN_NODE_LP_REPORT), one field list per line.
+ * (BEERS_LP_NODE_LP_REPORT), one field list per line.
  *
  * Every line is "NAME key=value ...".  The keys are the ones the evaluation
  * parsers (report.py, the identity scripts) and the ctests read; a key is

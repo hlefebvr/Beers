@@ -692,7 +692,7 @@ nearer start as the fallback**: best on seeds 0-2 (0.646-0.652) and OR
 0.747 / 0.790 against old 0.726 / 0.721 / 0.721: h80x holds only ~230
 parents (256 MB at 1.1 MB each), so ~1300 fallback moves per run remain,
 and on the seeds with 14-16 dense root cut rows they lead into bases
-whose rho rows are 6-7x denser (BEERS_PIN_TIMERS seed 5, k cycles per
+whose rho rows are 6-7x denser (BEERS_LP_TIMERS seed 5, k cycles per
 iteration BTRAN / PRICE / ratio / tau: no move 5.0 / 5.5 / 2.1 / 14.3,
 nearer start 31.6 / 38.3 / 16.3 / 63.2, this fallback 28.2 / 34.2 /
 14.3 / 54.1).  **Keeps taken only from the first trigger on** (so trees
@@ -1517,7 +1517,7 @@ box both reach 0.91 / 0.93.
 Shipped (bitwise, no knob): incremental difference lists and streamed large
 copies (see [pin_node_lp.md](pin_node_lp.md#34-checkpoints-and-epoch-sleep)).
 Measured and dropped (pin-node-lp report on node-LP checkpoint copies;
-checkpoint cycles from `BEERS_PIN_TIMERS`, seed 0, node caps):
+checkpoint cycles from `BEERS_LP_TIMERS`, seed 0, node caps):
 **a candidate set instead of kept lists** (the dirty variables plus the
 last lists' indices, every candidate re-compared against the model and the
 set rebuilt at each checkpoint): bitwise, but 25 cycles per candidate in
@@ -2739,7 +2739,7 @@ reports and scripts: evaluation `scratchpad/overnight-node-lp-20261017/`
 
 ### Perturbation candidates at campaign scale (2026-10-25, pins a6138a399 and b7cc39aef)
 
-`BEERS_PIN_PERTURB_MAX_ROWS=5000` (`PERT5K`, no entry perturbation on the
+`BEERS_LP_PERTURB_MAX_ROWS=5000` (`PERT5K`, no entry perturbation on the
 large KKT LPs) and the shadow dual with the perturbation reused for 32 solves
 (`SR`, the large-KKT per-solve cost round) against the ON arm of the same
 binary, 300 s, single runs:
@@ -2769,7 +2769,7 @@ correlate negatively between the campaigns (r = -0.51).  sorrell3 and
 sing326 have no engine LP at all (the SR slowdown is Preparation 1.21 ->
 1.61 s and Presolve 3.06 -> 3.67 s at load 44 vs 17); nursesched-medium's
 node LP (m = 24428) is unperturbed in every arm; neos-686190 was faster
-under PERT5K (Optimal 115 vs 184 s).  `BEERS_PIN_PERTURB_MAX_ROWS=5000` is
+under PERT5K (Optimal 115 vs 184 s).  `BEERS_LP_PERTURB_MAX_ROWS=5000` is
 the perturbation-gate study's recommended default (solver_options); `SR` is
 removed (below).
 
@@ -2794,7 +2794,7 @@ seed-paired concurrent panels, seeds 0-4, 300 s, 0 disagreements):
   0.983, time-limited nodes 1.051 (nw04 1.12, sp98ic 1.07, h80x6320d 1.05;
   nursesched 1.075 although it is unperturbed there: the noise floor);
   no seed-robust loss, but a smaller gain than the size gate;
-- on top of `BEERS_PIN_PERTURB_MAX_ROWS=5000` (which leaves the large LPs,
+- on top of `BEERS_LP_PERTURB_MAX_ROWS=5000` (which leaves the large LPs,
   where `SR` saved its time, unperturbed) with a 2000-row gate: B&B 1.006,
   W/L 0 / 7, time-limited nodes 1.004 (9 instances); on the 14 other campaign
   instances where either knob acts: B&B 1.005, W/L 2 / 2, time-limited nodes
@@ -2817,7 +2817,7 @@ seed-paired concurrent panels, seeds 0-4, 300 s, 0 disagreements):
   carry on unperturbed pivots (l152lav 446k of 805k pivots) costs less than
   the removal saves.
 
-### Size gate variants for `BEERS_PIN_PERTURB_MAX_ROWS=5000` (2026-10-25)
+### Size gate variants for `BEERS_LP_PERTURB_MAX_ROWS=5000` (2026-10-25)
 
 Node-capped, seeds 0-1, same node count, against `5000` alone (build CPUs,
 B&B indicative, iterations exact):

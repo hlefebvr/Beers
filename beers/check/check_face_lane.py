@@ -24,7 +24,7 @@ INSTANCE = "benchmark-interdiction/general20-20-10-20-20-4"
 base_env = {k: v for k, v in os.environ.items()
             if not k.startswith("BEERS_FACE_CANON")}
 base_env.update({"BEERS_LAMBDA_PROBE_STATS": "1",
-                 "BEERS_PIN_NODE_LP_REPORT": "1"})
+                 "BEERS_LP_NODE_LP_REPORT": "1"})
 FIELDS = ("Status", "Primal bound", "Dual bound", "Nodes", "LP iterations",
           "Synthetic ticks")
 

@@ -61,7 +61,7 @@ struct BeersLpNodeStats {
   // (preferStart).  The store's own counters: BeersLpStartStore::Stats.
   int64_t parent_triggers = 0, parent_wrong = 0;
   int64_t parent_requests = 0, parent_starts = 0;
-  // Factor epoch wakes and their giga-cycles (BEERS_PIN_TIMERS=1 only).
+  // Factor epoch wakes and their giga-cycles (BEERS_LP_TIMERS=1 only).
   int64_t epoch_wakes = 0;
   double wake_gcycles = 0;
   int64_t decline_native[kLpStatusCount] = {};  // native LpStatus after a decline
@@ -139,15 +139,15 @@ struct BeersLpNodeStats {
   int64_t probe_status[5] = {0, 0, 0, 0, 0};
 };
 
-// The composite's environment settings (BEERS_PIN_CACHE_MB,
-// BEERS_PIN_NODE_LP_REPORT), parsed once per process (thread-safe static
+// The composite's environment settings (BEERS_LP_CACHE_MB,
+// BEERS_LP_NODE_LP_REPORT), parsed once per process (thread-safe static
 // initialisation) and copied into each backend at construction: a later
 // setenv reaches no backend.  The routes' switches are solver options
 // (bilevel_node_lp_engine, bilevel_node_lp_cleanup_lane), applied by the
 // creator.
 struct BeersLpAdapterConfig {
-  bool report = false;     // BEERS_PIN_NODE_LP_REPORT set
-  size_t cache_bytes = 0;  // BEERS_PIN_CACHE_MB (at least 1 MB; 0: scaled bound)
+  bool report = false;     // BEERS_LP_NODE_LP_REPORT set
+  size_t cache_bytes = 0;  // BEERS_LP_CACHE_MB (at least 1 MB; 0: scaled bound)
   static const BeersLpAdapterConfig& get();
 };
 
@@ -257,7 +257,7 @@ class BeersLpBackend::BeersLpRoute {
 
   BeersLpBackend& b;
   // The node route (on in a composite; enableNodeLp overrides);
-  // BEERS_PIN_NODE_LP_REPORT; the owning MIP's sub-MIP level of the report
+  // BEERS_LP_NODE_LP_REPORT; the owning MIP's sub-MIP level of the report
   // lines (-1: not set).
   bool enabled = false;
   bool report = false;

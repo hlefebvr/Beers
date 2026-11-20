@@ -178,7 +178,7 @@ class HighsLpRelaxation {
   // bilevel_node_lp_probe_guard: wall-rate guard of the probe route on this
   // LP object, on capped solves (exactly the cap's iterations on either
   // solver).  The engine answers the probe solves; once its capped solves
-  // reach the sample size (BEERS_PIN_PROBE_GUARD_ITERS iterations) the
+  // reach the sample size (BEERS_LP_PROBE_GUARD_ITERS iterations) the
   // following probe solves run natively (native sample: chained warm as the
   // native probe, no rebase, native's first solve not counted) until its
   // capped solves reach the same size; the engine stays only if its wall per

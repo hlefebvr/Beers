@@ -1,5 +1,5 @@
 // Available under the MIT License; see LICENSE.
-// The engine's environment overrides (BEERS_PIN_*), captured once per
+// The engine's environment overrides (BEERS_LP_*), captured once per
 // process.  Every engine instance -- node, probe copy, cleanup and face
 // lanes, on every worker thread -- reads the same snapshot instead of
 // calling getenv per construction or load (getenv is not safe against a
@@ -9,7 +9,7 @@
 
 namespace beers { namespace lp {
 
-// The value of one of the engine's BEERS_PIN_* variables, nullptr when unset.
+// The value of one of the engine's BEERS_LP_* variables, nullptr when unset.
 // Only the names listed in Env.cpp are captured.
 const char* envValue(const char* name);
 

@@ -115,7 +115,7 @@ MIP-side units that drive the routes: `HighsLpRelaxation` (`setBeersLp*Context`,
 `pin-cleanup-replay`).
 
 Configuration: `pinlp::Config` (`pin/Config.h`) holds the engine's 70
-settings with their defaults; `Config::defaults()` parses the `BEERS_PIN_*`
+settings with their defaults; `Config::defaults()` parses the `BEERS_LP_*`
 overrides once per process (`Env` snapshot) and every `DualSimplex`
 copies it at construction (`DualSimplex::config()`), so no engine reads the
 environment afterwards and the lanes and tests edit their engine's copy.
@@ -219,7 +219,7 @@ this section gives the choice behind each and the number that decided it.
   with his density weights 1.316, the shipped sign with density weights
   1.128.
 - **Size gate**: no entry perturbation on LPs with at least 5000 rows
-  (`BEERS_PIN_PERTURB_MAX_ROWS`): node solves 33-45 % faster on sp97ar /
+  (`BEERS_LP_PERTURB_MAX_ROWS`): node solves 33-45 % faster on sp97ar /
   sp98ic / h80x6320d, panels B&B 0.945-0.969, neos-686190 0.626 on 5 / 5
   seeds; the loss is cmflsp50 (nodes 0.673, gap 0.314 -> 0.308 %) (2026-10-25).
 - **Free-column rule**: an LP whose free structurals are at least 2.5 % of
@@ -670,10 +670,10 @@ is an `LpSolverInterface` of the selected backend; with
   in wall mode only, `BEERS_DETERMINISTIC=0`): once an engine probe solve caps out, the next
   probe solves run natively (`leaveHintedRoute()`, no basis hand-over) until
   a native one caps out; if the engine's wall per capped iteration exceeds
-  1.2x native's (`BEERS_PIN_PROBE_GUARD_RATIO`, sampled over 200 iterations,
-  `BEERS_PIN_PROBE_GUARD_ITERS`) the LP
+  1.2x native's (`BEERS_LP_PROBE_GUARD_RATIO`, sampled over 200 iterations,
+  `BEERS_LP_PROBE_GUARD_ITERS`) the LP
   stays native, else the engine resumes. Engine samples below 200 us per
-  capped iteration (`BEERS_PIN_PROBE_GUARD_FLOOR_US`) keep the engine without a native sample.
+  capped iteration (`BEERS_LP_PROBE_GUARD_FLOOR_US`) keep the engine without a native sample.
   The capped side is the unit because it is the same work on both solvers.
 - The probe workspace takes no zero-cost entry perturbation outside the
   pure-pair case (MIP-node workspace settings).
@@ -865,7 +865,7 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
   backtracks re-request at LRU distance <= 128 (mostly <= 32); every
   evicted miss was a plunge start re-requested after a 130-250-record dive.
 - Byte bound max(64 MiB, min(1 GiB, 256 x the largest entry's bytes))
-  (`BEERS_PIN_CACHE_MB` fixes it), on the honest bytes of the entries;
+  (`BEERS_LP_CACHE_MB` fixes it), on the honest bytes of the entries;
   eviction order recent, frequent, plunge, root.
 
 ### 5.2 Parent start for queued nodes
@@ -1077,7 +1077,7 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
 
 ## 6. Report lines
 
-`BEERS_PIN_NODE_LP_REPORT` makes each backend print its lines once
+`BEERS_LP_NODE_LP_REPORT` makes each backend print its lines once
 (`reportRoutes()`, called by the destructor for owners that did not). Every
 line is `NAME key=value ...`; seconds and giga-cycles are timing (omit
 REPORT in exact-log tests), every other key is deterministic. The
@@ -1100,7 +1100,7 @@ refactor compare every non-timing key of every line.
 | `PIN_NODE_SPARSE_DECLINE` | always | decline-path seconds (`engine`, `sync`, `native`), `native_iters`, the solves after a decline (`next_solves`, `next_cold`, `next_activation_refactors`, `next_seconds`), `unproven_native` (native statuses of unproven-infeasibility declines), `unproven_probe`, `strict_failed` (absolute-rule claims whose ray fails the relaxed test, i.e. the claims the relaxed rule declined), `absolute_refused` (finite failing rays the absolute rule refused too) |
 | `PIN_NODE_SPARSE_TICKS` | always | `charged`, `uncapped` (before the cap), `native_iters`, `native_rate` (native ticks per iteration) |
 | `PIN_NODE_SPARSE_TIME` | always | seconds of `warm`, `cold`, `declined`, `native`, `seed`, `load`, `derive`, `snapshot`, `activation`, `sync`; `unreliable` by decline reason; `native_after_decline` by native status |
-| `PIN_NODE_SPARSE_KERNEL` | always | `refactors`, `bound_flips`, `shifts`, `primal_cleanups`, `stalls`, `accuracy`, `weight_seeds`, kernel `gcycles` (refactor, chuzr, btran, price, ratio, ftran, tau, verify, eta; `BEERS_PIN_TIMERS=1`), `rejected_rows` |
+| `PIN_NODE_SPARSE_KERNEL` | always | `refactors`, `bound_flips`, `shifts`, `primal_cleanups`, `stalls`, `accuracy`, `weight_seeds`, kernel `gcycles` (refactor, chuzr, btran, price, ratio, ftran, tau, verify, eta; `BEERS_LP_TIMERS=1`), `rejected_rows` |
 | `PIN_NODE_SPARSE_REFACTORS` | always | refactors by reason, `extra_gcycles`, `pass_gcycles` |
 | `PIN_NODE_SPARSE_FACTOR` | always | refactor calls and phase cycles, minor builds and their averages (`k`, `nnz`, `fill`, `singletons`, `markowitz`, `dense`, `schur`), dense builds and area |
 | `PIN_NODE_SPARSE_BOXED` | always | Optimal-exit boxed wrong-sign `scans`, `hits`, `flips`, `gcycles` |
@@ -1153,7 +1153,7 @@ Four solver options switch the engine and its routes:
 `bilevel_node_lp_engine`, `bilevel_node_lp_cleanup_lane`,
 `bilevel_node_lp_face_lane` and `bilevel_node_lp_probe_guard` (the
 feature-control table of [solver_options.md](solver_options.md#feature-controls)).
-14 environment names act on it besides: 13 `BEERS_PIN_*` names and the
+14 environment names act on it besides: 13 `BEERS_LP_*` names and the
 native backend's `BEERS_LP_SLOW_LOG`.
 [solver_options.md](solver_options.md#node-lp-engine-beers_pin_) has a row
 for each. Every other engine setting is a constant (a `Config`,
@@ -1164,9 +1164,9 @@ Removed options with their numbers. By kind:
 | kind | names | contract |
 |---|---|---|
 | route controls (options) | `bilevel_node_lp_engine` (every route), `bilevel_node_lp_cleanup_lane`, `bilevel_node_lp_face_lane` | select the native path (section 1.3); default on |
-| probe route guard | `bilevel_node_lp_probe_guard` (option); `BEERS_PIN_PROBE_GUARD_RATIO`, `_ITERS`, `_FLOOR_US`, which the guard ctests set to force each verdict | section 4.5; default on, acts in wall mode only |
-| memory and size bounds | `BEERS_PIN_CACHE_MB` (scaled by default), `BEERS_PIN_PERTURB_MAX_ROWS` 5000 (a ctest sets it) | sections 2.3, 5.1 |
-| diagnostics | `BEERS_PIN_NODE_LP_REPORT`, `_TIMERS`, `_SOLVE_LOG`, `_ITLOG`, `_ITLOG_VARS`, `_DRIFT_LOG`, `_PERTURB_LOG`, `_PROBE_LOG`, `BEERS_LP_SLOW_LOG` | print or capture only; never change a result |
+| probe route guard | `bilevel_node_lp_probe_guard` (option); `BEERS_LP_PROBE_GUARD_RATIO`, `_ITERS`, `_FLOOR_US`, which the guard ctests set to force each verdict | section 4.5; default on, acts in wall mode only |
+| memory and size bounds | `BEERS_LP_CACHE_MB` (scaled by default), `BEERS_LP_PERTURB_MAX_ROWS` 5000 (a ctest sets it) | sections 2.3, 5.1 |
+| diagnostics | `BEERS_LP_NODE_LP_REPORT`, `_TIMERS`, `_SOLVE_LOG`, `_ITLOG`, `_ITLOG_VARS`, `_DRIFT_LOG`, `_PERTURB_LOG`, `_PROBE_LOG`, `BEERS_LP_SLOW_LOG` | print or capture only; never change a result |
 
 The trace variables of the other subsystems that the engine's reports sit
 next to (`BEERS_LAMBDA_PROBE_TRACE`, `BEERS_PADM_NODE_TRACE`,

@@ -549,7 +549,9 @@ namespace beers::core
     // The solver's environment variables were HBS_*, the MIP layer's own
     // ones HIGHS_COMPL_* and HIGHS_USERSOL_NODE_FREQ, and PADM's two
     // PADM_DUAL_RESOLVE and PADM_SOLVER_LOG, until Beers; they are BEERS_*
-    // now (PADM's keep their PADM_ after the new prefix).
+    // now (PADM's keep their PADM_ after the new prefix).  The node-LP
+    // engine's HBS_PIN_* ones are BEERS_LP_*.
+    if (name.rfind("HBS_PIN_", 0) == 0) return "BEERS_LP_" + name.substr(8);
     if (name.rfind("HBS_", 0) == 0) return "BEERS_" + name.substr(4);
     if (name.rfind("HIGHS_COMPL_", 0) == 0 ||
         name == "HIGHS_USERSOL_NODE_FREQ")

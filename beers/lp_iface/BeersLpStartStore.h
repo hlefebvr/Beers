@@ -72,7 +72,7 @@ class BeersLpStartStore {
   // epochs and tables of the peak), resident bytes (sleeping epochs at what
   // they hold; the figures above count them awake, as the bounds do): peak
   // of all and of the cache; epoch sleeps, the bytes they stopped holding
-  // and their giga-cycles (BEERS_PIN_TIMERS=1 only); honest tallies and their
+  // and their giga-cycles (BEERS_LP_TIMERS=1 only); honest tallies and their
   // wall time; the kept byte budget reached (keptBudget; the trigger count
   // and so the budget outlive clear(), a dropped workspace).
   struct Stats {
@@ -103,7 +103,7 @@ class BeersLpStartStore {
   BeersLpStartStore& operator=(const BeersLpStartStore&) = delete;
 
   const Stats& stats() const { return stats_; }
-  // BEERS_PIN_CACHE_MB (a fixed byte bound instead of the scaled one; 0 =
+  // BEERS_LP_CACHE_MB (a fixed byte bound instead of the scaled one; 0 =
   // scaled).
   void configure(size_t fixed_bytes) { bytes_fixed_ = fixed_bytes; }
 
@@ -225,7 +225,7 @@ class BeersLpStartStore {
   static const int64_t kFar =
       64;  // restore of a checkpoint this many records old
   // Byte bound: max(kCacheBytes, min(kCacheMaxBytes, kCacheScale x the
-  // largest entry's bytes)); BEERS_PIN_CACHE_MB fixes it.  The bound applies
+  // largest entry's bytes)); BEERS_LP_CACHE_MB fixes it.  The bound applies
   // to the honest bytes of the entries, recounted every kMemRecount
   // records (amortized: the count bound alone acts between recounts).
   static const size_t kCacheBytes = size_t(64) << 20;

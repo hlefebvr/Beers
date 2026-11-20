@@ -3887,7 +3887,7 @@ void DualSimplex::finish(Result& res, Status status, Decline reason) {
   // wrong-signed iff this state is dual feasible (Optimal).
   dualFeasibleKnown_ = status == Status::kOptimal && state_.valid;
   {
-    // Diagnostic (BEERS_PIN_SOLVE_LOG=<path>): one line per solve -- cold
+    // Diagnostic (BEERS_LP_SOLVE_LOG=<path>): one line per solve -- cold
     // entry, primal infeasibilities at entry, columns perturbed at entry,
     // iterations, status.
     if (FILE* solveLog = cfg_.solveLog)

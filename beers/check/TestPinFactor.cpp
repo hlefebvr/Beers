@@ -2581,9 +2581,9 @@ void testFt() {
 
 int main(int argc, char** argv) {
   // Kernel cycle counters on by default here, for the reports (off by
-  // default in the solver); BEERS_PIN_TIMERS follows the solver's switch
+  // default in the solver); BEERS_LP_TIMERS follows the solver's switch
   // rule, so 0 / off / false / no measure without them.
-  beers::lp::setTimers(beers::lp::envOn("BEERS_PIN_TIMERS", true));
+  beers::lp::setTimers(beers::lp::envOn("BEERS_LP_TIMERS", true));
   const std::string only = argc > 1 ? argv[1] : "";
   if (only.empty() || only == "random") testRandom();
   if (only.empty() || only == "update") testUpdates();

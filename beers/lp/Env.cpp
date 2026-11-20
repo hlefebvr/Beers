@@ -14,16 +14,16 @@
 namespace beers { namespace lp {
 namespace {
 
-// Every BEERS_PIN_* variable an engine file reads (solver_options.md has a
+// Every BEERS_LP_* variable an engine file reads (solver_options.md has a
 // row for each).
 const char* const kNames[] = {
-    "BEERS_PIN_DRIFT_LOG",
-    "BEERS_PIN_ITLOG",
-    "BEERS_PIN_ITLOG_VARS",
-    "BEERS_PIN_PERTURB_LOG",
-    "BEERS_PIN_PERTURB_MAX_ROWS",
-    "BEERS_PIN_SOLVE_LOG",
-    "BEERS_PIN_TIMERS",
+    "BEERS_LP_DRIFT_LOG",
+    "BEERS_LP_ITLOG",
+    "BEERS_LP_ITLOG_VARS",
+    "BEERS_LP_PERTURB_LOG",
+    "BEERS_LP_PERTURB_MAX_ROWS",
+    "BEERS_LP_SOLVE_LOG",
+    "BEERS_LP_TIMERS",
 };
 
 struct Snapshot {

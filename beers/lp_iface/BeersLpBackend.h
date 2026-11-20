@@ -192,7 +192,7 @@ class BeersLpBackend : public LpSolverInterface {
   // ---- Engine diagnostics and switches -------------------------------------
   // Counters of the node route (BeersLpRoute.h).
   const BeersLpNodeStats& nodeStats() const;
-  // With BEERS_PIN_NODE_LP_REPORT set: the lanes' report lines (PIN_CLEANUP*,
+  // With BEERS_LP_NODE_LP_REPORT set: the lanes' report lines (PIN_CLEANUP*,
   // PIN_NODE_*; BeersLpBackendReport.cpp) to stderr, once per backend; the
   // live workspace's counters join the totals.  The destructor reports for
   // an owner that did not call it.

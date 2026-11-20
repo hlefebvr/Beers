@@ -54,7 +54,7 @@ struct BeersLpCleanupStats {
   // iterations, and those whose installed vertex was primal infeasible.
   int64_t primal_starts = 0, primal_start_iterations = 0,
           primal_start_infeasible = 0;
-  // The lane engines' rdtsc kernel counters (BEERS_PIN_TIMERS=1),
+  // The lane engines' rdtsc kernel counters (BEERS_LP_TIMERS=1),
   // accumulated over every lane engine of this backend: dual kernels
   // (DualSimplex::Counters::cycles), primal phase 2 (primalCycles) and the
   // out-of-kernel blocks (extraCycles); printed as PIN_CLEANUP_KERNEL.

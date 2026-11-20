@@ -9,8 +9,8 @@
 
 namespace beers { namespace lp {
 
-// Cycle counters off unless BEERS_PIN_TIMERS is on (Timers.h).
-std::atomic<bool> g_timers{envOn("BEERS_PIN_TIMERS", false)};
+// Cycle counters off unless BEERS_LP_TIMERS is on (Timers.h).
+std::atomic<bool> g_timers{envOn("BEERS_LP_TIMERS", false)};
 
 void DualState::resize(int numCol, int numRow) {
   n = numCol;
