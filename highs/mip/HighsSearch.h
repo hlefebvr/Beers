@@ -9,6 +9,7 @@
 #define HIGHS_SEARCH_H_
 
 #include <cstdint>
+#include <memory>
 #include <queue>
 #include <vector>
 
@@ -17,6 +18,7 @@
 #include "mip/HighsDomain.h"
 #include "beers/mip/HighsLambdaCleanup.h"
 #include "beers/mip/HighsLambdaProbe.h"
+#include "beers/node/node_relaxation.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipWorker.h"
@@ -37,6 +39,8 @@ class HighsSearch {
   HighsMipWorker& mipworker;
 
   const HighsMipSolver& mipsolver;
+  // The joint LP of the node relaxation (relaxation_->jointLp()), kept in
+  // step with relaxation_ by setRelaxation.
   HighsLpRelaxation* lp;
   HighsDomain localdom;
   HighsPseudocost& pseudocost;
@@ -48,8 +52,6 @@ class HighsSearch {
   int64_t sblpiterations;
   double upper_limit;
   HighsCDouble treeweight;
-  std::vector<HighsInt> inds;
-  std::vector<double> vals;
   HighsInt depthoffset;
   bool inbranching;
   bool inheuristic;
@@ -96,7 +98,7 @@ class HighsSearch {
     // selection
     double lp_objective;
     double other_child_lb;
-    std::shared_ptr<const LpBasis> nodeBasis;
+    beers::NodeStartHandle nodeStart;
     std::shared_ptr<const StabilizerOrbits> stabilizerOrbits;
     HighsDomainChange branchingdecision;
     HighsInt domgchgStackPos;
@@ -111,14 +113,14 @@ class HighsSearch {
     uint8_t opensubtrees;
 
     NodeData(double parentlb = -kHighsInf, double parentestimate = -kHighsInf,
-             std::shared_ptr<const LpBasis> parentBasis = nullptr,
+             beers::NodeStartHandle parentStart = {},
              std::shared_ptr<const StabilizerOrbits> stabilizerOrbits = nullptr)
         : lower_bound(parentlb),
           estimate(parentestimate),
           branching_point(0.0),
           lp_objective(-kHighsInf),
           other_child_lb(parentlb),
-          nodeBasis(std::move(parentBasis)),
+          nodeStart(std::move(parentStart)),
           stabilizerOrbits(std::move(stabilizerOrbits)),
           branchingdecision{0.0, -1, HighsBoundType::kLower},
           domgchgStackPos(-1),
@@ -136,9 +138,9 @@ class HighsSearch {
 
   std::vector<double> subrootsol;
   std::vector<NodeData> nodestack;
-  // λ-cleanup (bilevel_dual_cleanup): this search's persistent cleanup LP.
-  // Per-search so concurrent workers never share a solver instance.
-  HighsLambdaCleanupWorker lambdaCleanupWorker_;
+  // What computes the relaxation of this search's nodes
+  // (beers/node/node_relaxation.h).
+  std::unique_ptr<beers::NodeRelaxation> relaxation_;
   // lambda-side node probing (bilevel_lambda_probing): this search's skip state.
   HighsLambdaProbeWorker lambdaProbeWorker_;
   // Complementarity pair branching (beers/mip/HighsComplementarityBranching.h):
@@ -154,6 +156,12 @@ class HighsSearch {
   // Set by evaluateNode on a rejected leaf: the next evaluation of the same
   // node re-solves its LP once at a tighter primal feasibility tolerance.
   bool tightLeafRetry_ = false;
+  // Set by evaluateNode on an accepted leaf that cannot close its node
+  // because its point does not attain the node's valid bound: branch()
+  // recovers the node instead of branching on it.
+  bool leafNeedsRecovery_ = false;
+  // True while recoverWithJointRelaxation evaluates and branches the node.
+  bool recoveryEvaluation_ = false;
 
   // Engine side of complementarity pair branching, defined in
   // HighsComplementarityBranching.cpp.  complementarityBranch returns true
@@ -165,13 +173,29 @@ class HighsSearch {
   // (dual column fixed to 0).  Returns false for any other node.
   bool openComplementaritySibling(NodeData& currnode);
   // Rejected-leaf branching (issue #36): filters rejectedLeafPairs_ in place
-  // to pairs whose two children both strictly tighten the local domain.
-  void filterBranchableRejectedPairs();
-
- public:
-  HighsLambdaCleanupWorker& getLambdaCleanupWorker() {
-    return lambdaCleanupWorker_;
-  }
+  // to pairs whose two children both strictly tighten the local domain at
+  // the leaf point `sol`.
+  void filterBranchableRejectedPairs(const std::vector<double>& sol);
+  // The point a leaf claim may use: the outcome's own when its lambda is
+  // joint feasible, else the point with its lambda re-derived at the fixed
+  // primal part (completedLeaf_), or nullptr when no completion exists.
+  // `objective` receives the returned point's objective.
+  const std::vector<double>* completeLeafLambda(
+      const beers::NodeSolveOutcome& outcome, double& objective);
+  // Hands the local domain to the relaxation (syncDomain) and clears the
+  // domain's changed-column and changed-row lists: the relaxation has seen
+  // every bound in them.
+  void syncRelaxation();
+  // The all-fixed fresh LP of the node: model rows, local column and row
+  // bounds.
+  void loadNodeLp(HighsLpRelaxation& lpCopy) const;
+  // Recovery with a temporary default relaxation: evaluates (and, if it
+  // stays open, branches) the node with a fresh joint LP.
+  NodeResult recoverWithJointRelaxation();
+  // Lambda completion of leaf points (completeLeafLambda), created at its
+  // first use: the elastic clean-up LP of this search.
+  std::unique_ptr<HighsLambdaCleanupWorker> completionWorker_;
+  std::vector<double> completedLeaf_;
 
  private:
   StabilizerOrbitWorkspace stabilizerOrbitWorkspace;
@@ -210,7 +234,13 @@ class HighsSearch {
 
   double getCutoffBound() const;
 
-  void setLpRelaxation(HighsLpRelaxation* lp) { this->lp = lp; }
+  // Installs the node relaxation; `lp` follows its joint LP.
+  void setRelaxation(std::unique_ptr<beers::NodeRelaxation> relaxation);
+
+  // Installs the default node relaxation over `lp` (not owned).
+  void setLpRelaxation(HighsLpRelaxation* lp);
+
+  beers::NodeRelaxation& relaxation() { return *relaxation_; }
 
   double checkSol(const std::vector<double>& sol, bool& integerfeasible) const;
 
@@ -238,6 +268,9 @@ class HighsSearch {
   int getHeuristicSource() const { return heuristic_source; }
 
   void addBoundExceedingConflict();
+
+  // The node's domain, pools and limit for a conflict of the relaxation.
+  beers::ConflictContext conflictContext();
 
   void resetLocalDomain();
 

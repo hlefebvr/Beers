@@ -7,6 +7,7 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsMipWorker.h"
 
+#include "beers/node/node_relaxation_registry.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/MipTimer.h"
 
@@ -14,7 +15,8 @@ HighsMipWorker::HighsMipWorker(const HighsMipSolver& mipsolver,
                                HighsLpRelaxation* lp, HighsDomain* domain,
                                HighsCutPool* cutpool,
                                HighsConflictPool* conflictpool,
-                               HighsPseudocost* pseudocost)
+                               HighsPseudocost* pseudocost,
+                               const beers::NodeRelaxation* prototype)
     : mipsolver_(mipsolver),
       mipdata_(*mipsolver_.mipdata_),
       lp_(lp),
@@ -30,7 +32,15 @@ HighsMipWorker::HighsMipWorker(const HighsMipSolver& mipsolver,
   search_ptr_ =
       std::unique_ptr<HighsSearch>(new HighsSearch(*this, getPseudocost()));
   sepa_ptr_ = std::unique_ptr<HighsSeparation>(new HighsSeparation(*this));
-  search_ptr_->setLpRelaxation(lp_);
+  // A new worker of the parallel tree clones the master's relaxation.  The
+  // master is built before the root: it starts with the default, and the
+  // selected relaxation is built from the new root (resetSearch).
+  if (prototype) {
+    const beers::NodeRelaxationSetup setup{*this, lp_, mipdata_.numRestarts};
+    search_ptr_->setRelaxation(prototype->clone(setup));
+  } else {
+    search_ptr_->setLpRelaxation(lp_);
+  }
   sepa_ptr_->setLpRelaxation(lp_);
 }
 
@@ -38,11 +48,16 @@ const HighsMipSolver& HighsMipWorker::getMipSolver() const {
   return mipsolver_;
 }
 
-void HighsMipWorker::resetSearch() {
+void HighsMipWorker::resetSearch(SearchOrigin origin) {
+  const beers::NodeRelaxationSetup setup{*this, lp_, mipdata_.numRestarts};
+  std::unique_ptr<beers::NodeRelaxation> relaxation =
+      origin == SearchOrigin::kSameRoot
+          ? search_ptr_->relaxation().clone(setup)
+          : beers::createNodeRelaxation(setup);
   search_ptr_.reset();
   search_ptr_ =
       std::unique_ptr<HighsSearch>(new HighsSearch(*this, getPseudocost()));
-  search_ptr_->setLpRelaxation(lp_);
+  search_ptr_->setRelaxation(std::move(relaxation));
 }
 
 void HighsMipWorker::resetSepa() {

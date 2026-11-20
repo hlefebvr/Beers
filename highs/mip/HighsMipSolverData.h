@@ -322,6 +322,10 @@ struct HighsMipSolverData {
   // (possiblyQueryExternalSolutionAtNode), -1 at every other origin; copied
   // into HighsCallbackOutput::mip_node_depth.
   int64_t usersol_query_depth_ = -1;
+  // The point the Dive-origin query publishes: the calling tree search's
+  // node relaxation point (possiblyQueryExternalSolutionAtNode), nullptr at
+  // every other origin and for heuristic dives, which publish getLp()'s.
+  const std::vector<double>* usersol_node_point_ = nullptr;
   // Tree-table letter of the last kSolutionSourceBilevelUser incumbent (a
   // user bilevel heuristic's own HeuristicSchedule::source_letter).
   char user_source_letter_ = 'E';
@@ -477,8 +481,8 @@ struct HighsMipSolverData {
 
   // λ-cleanup (bilevel_dual_cleanup): precomputed float-set/row-closure
   // structure plus cumulative stats. Rebuilt by runSetup after every
-  // (re)presolve; each HighsSearch owns its persistent cleanup LP (see
-  // HighsLambdaCleanupWorker), keyed to this structure's generation.
+  // (re)presolve; each search's node relaxation owns its persistent cleanup
+  // LP (see HighsLambdaCleanupWorker), keyed to this structure's generation.
   HighsLambdaCleanup lambda_cleanup_;
   // lambda-side node probing (bilevel_lambda_probing): the pair dual-column map,
   // rebuilt by runSetup after every (re)presolve.
@@ -532,7 +536,7 @@ struct HighsMipSolverData {
   // RUNS: after the chain's table, before the complementarity probe.
   void printComplementarityLnsRow(double ub_before, double secs) const;
   // Cleanup worker for the USER-SOLUTION path (candidate dual re-derivation
-  // in repairAtFixedPrimal).  Deliberately NOT borrowed from a HighsSearch:
+  // in repairAtFixedPrimal).  Deliberately NOT borrowed from a search:
   // those are per-search precisely so concurrent workers never share an LP,
   // and this path runs from the callback, off the search threads.  It also
   // carries a structurally different LP -- the elastic min-violation build,
@@ -722,9 +726,8 @@ struct HighsMipSolverData {
   // (storeBasis, computeBestEstimate, performAging, compl-feasibility check).
   double node_flush_time_ = 0.0;
   double node_prelp_other_time_ = 0.0;
-  double node_storebasis_time_ = 0.0;  // lp->storeBasis()
-  double node_aging_time_ = 0.0;       // lp->performAging()
-  double node_estimate_time_ = 0.0;    // getStoredBasis + computeBestEstimate + getObjective
+  double node_commit_time_ = 0.0;      // NodeRelaxation::commitSolve()
+  double node_estimate_time_ = 0.0;    // start handle + best estimate
   // Post-LP reduced-cost fixing block (gap branch): degenerate duals +
   // propagateRedCost + complementarityRedcostTighten + second propagate.
   double node_redcost_time_ = 0.0;
@@ -780,6 +783,16 @@ struct HighsMipSolverData {
   std::atomic<int64_t> rejected_leaves_rescued_{0};
   std::atomic<int64_t> rejected_leaves_branched_{0};
   std::atomic<int64_t> rejected_leaves_pruned_{0};
+  // The search rules that only a node relaxation other than the default
+  // reaches (beers/node/node_relaxation.h): leaf points whose lambda the
+  // search completed (or failed to), nodes re-evaluated with a temporary
+  // default relaxation, node separations through the pools alone and the
+  // rows they refused.
+  std::atomic<int64_t> node_lambda_completions_{0};
+  std::atomic<int64_t> node_lambda_completion_failures_{0};
+  std::atomic<int64_t> node_recoveries_{0};
+  std::atomic<int64_t> node_pool_separations_{0};
+  std::atomic<int64_t> node_refused_cut_rows_{0};
   int64_t total_lp_iterations;
   int64_t heuristic_lp_iterations;
   int64_t sepa_lp_iterations;
@@ -1238,8 +1251,10 @@ struct HighsMipSolverData {
       const double mipsolver_objective_value,
       const ExternalMipSolutionQueryOrigin external_solution_query_origin);
   // per-node cadence wrapper around queryExternalSolution, called from the
-  // dive loop on every evaluated open node
-  void possiblyQueryExternalSolutionAtNode(const HighsInt depth);
+  // dive loop on every evaluated open node with the node's point (nullptr:
+  // the LP point of getLp())
+  void possiblyQueryExternalSolutionAtNode(
+      const HighsInt depth, const std::vector<double>* node_point);
 
   HighsInt terminatorConcurrency() const;
   bool terminatorActive() const { return terminatorConcurrency() > 0; }

@@ -74,6 +74,7 @@ cc_library(
         "beers/data/*.cpp",
         "beers/padm/*.cpp",
         "beers/mip/*.cpp",
+        "beers/node/*.cpp",
         "beers/util/*.cpp",
         "highs/model/*.cpp",
         "highs/parallel/*.cpp",

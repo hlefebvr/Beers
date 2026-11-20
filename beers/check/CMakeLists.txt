@@ -1015,6 +1015,29 @@ if(BUILD_BEERS)
   set_tests_properties(beers_unit_compl_branching_promotion PROPERTIES
     ENVIRONMENT "BEERS_BRANCH_LEVERAGE_FRAC=0" TIMEOUT 120)
 
+  # The node-relaxation seam (beers/node): a test-only relaxation that offers
+  # less than the default, through every search rule the default never
+  # reaches.  Each case solves in child processes of the binary.
+  add_executable(beers-test-node-cut-dual-mask TestNodeCutDualMask.cpp)
+  target_link_libraries(beers-test-node-cut-dual-mask PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-node-cut-dual-mask PRIVATE cxx_std_17)
+  add_test(NAME beers_node_cut_dual_mask COMMAND beers-test-node-cut-dual-mask)
+  add_executable(beers-test-node-relaxation-seam TestNodeRelaxationSeam.cpp)
+  target_link_libraries(beers-test-node-relaxation-seam PRIVATE
+    ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-node-relaxation-seam PRIVATE cxx_std_17)
+  set_target_properties(beers-test-node-relaxation-seam PROPERTIES
+    UNITY_BUILD OFF)
+  foreach(_case transparency correctness parallel restart)
+    add_test(NAME beers_node_relaxation_seam_${_case}
+      COMMAND beers-test-node-relaxation-seam ${_case}
+        "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
+        "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
+        "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+    set_tests_properties(beers_node_relaxation_seam_${_case} PROPERTIES
+      TIMEOUT 900)
+  endforeach()
+
   # Original-space check consistency (issue #38): solutionFeasible and
   # verifyComplementarityInOriginalSpace judge a trento1-type row (b = 1e10,
   # activity 0, 1 and 2 ulps from b) on the same activities, and the row-bound

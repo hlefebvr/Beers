@@ -3203,6 +3203,11 @@ void HighsMipSolverData::init() {
   rejected_leaves_rescued_ = 0;
   rejected_leaves_branched_ = 0;
   rejected_leaves_pruned_ = 0;
+  node_lambda_completions_ = 0;
+  node_lambda_completion_failures_ = 0;
+  node_recoveries_ = 0;
+  node_pool_separations_ = 0;
+  node_refused_cut_rows_ = 0;
   total_lp_iterations = 0;
   heuristic_lp_iterations = 0;
   sepa_lp_iterations = 0;
@@ -7618,6 +7623,8 @@ void HighsMipSolverData::setCallbackDataOut(
   double mip_rel_gap;
   limitsToBounds(dual_bound, primal_bound, mip_rel_gap);
   mipsolver.callback_->data_out.running_time = mipsolver.timer_.read();
+  // The work of the master's joint LP: a node relaxation without one counts
+  // its node work in its own cumulativeWork(), which is not included.
   mipsolver.callback_->data_out.synthetic_ticks =
       mipsolver.mipdata_->getLp().effort();
   mipsolver.callback_->data_out.objective_function_value =
@@ -7640,7 +7647,7 @@ bool HighsMipSolverData::interruptFromCallbackWithData(
 }
 
 void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
-    const HighsInt depth) {
+    const HighsInt depth, const std::vector<double>* node_point) {
   if (usersol_node_freq_ <= 0) return;
   if (clns_active_) return;  // CLNS search nodes are not tree nodes
   // The callback machinery is main-thread-only (addIncumbent asserts
@@ -7652,9 +7659,11 @@ void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
       0)
     return;
   usersol_query_depth_ = depth;
+  usersol_node_point_ = node_point;
   queryExternalSolution(mipsolver.solution_objective_,
                         kExternalMipSolutionQueryOriginDive);
   usersol_query_depth_ = -1;
+  usersol_node_point_ = nullptr;
 }
 
 // The presolved model's column boxes, mapped back to ORIGINAL space, for the
@@ -7865,7 +7874,7 @@ void HighsMipSolverData::queryExternalSolution(
       // node cadence already applied by possiblyQueryExternalSolutionAtNode;
       // the root separation round publishes the round's re-solved LP point
       const std::vector<double>& lpsol =
-          getLp().colValues();
+          usersol_node_point_ ? *usersol_node_point_ : getLp().colValues();
       if (lpsol.size() == static_cast<size_t>(mipsolver.numCol()))
         publish_src = &lpsol;
     }

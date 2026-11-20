@@ -19,6 +19,7 @@
 
 #include "beers/core/det_effort.hpp"
 #include "beers/data/env_flag.hpp"
+#include "beers/node/cut_handover.h"
 #include "mip/HighsCliqueTable.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
@@ -144,7 +145,7 @@ HighsTreeSearchDriver::HighsTreeSearchDriver(HighsMipSolver& mipsolver,
   // accumulation across restarts (max_num_workers is stable).
   mipdata_->worker_busy_time_.resize(std::max(max_num_workers, HighsInt{1}), 0.0);
 
-  master_worker.resetSearch();
+  master_worker.resetSearch(HighsMipWorker::SearchOrigin::kNewRoot);
   master_worker.resetSepa();
   master_worker.nodequeue.clear();
   master_worker.nodequeue.setNumCol(mip_.numCol());
@@ -237,7 +238,8 @@ void HighsTreeSearchDriver::createNewWorkers(HighsInt num_new_workers) {
       mipdata_->workers.emplace_back(
           mip_, &mipdata_->lps.back(), &mipdata_->domains.back(),
           &mipdata_->cutpools.back(), &mipdata_->conflictpools.back(),
-          &mipdata_->pseudocosts.back());
+          &mipdata_->pseudocosts.back(),
+          &master_worker.search_ptr_->relaxation());
       mipdata_->lps.back().setMipWorker(mipdata_->workers.back());
       mipdata_->lps.back().notifyCutPoolsLpCopied(1);
       mipdata_->workers.back().randgen.initialise(options_mip_->random_seed +
@@ -265,7 +267,7 @@ void HighsTreeSearchDriver::constructAdditionalWorkerData(HighsMipWorker& worker
     mipdata_->pseudocosts.emplace_back(mip_);
     worker.setPseudocost(&mipdata_->pseudocosts.back());
     worker.getLpRelaxation().setMipWorker(worker);
-    worker.resetSearch();
+    worker.resetSearch(HighsMipWorker::SearchOrigin::kSameRoot);
     worker.resetSepa();
     worker.nodequeue.clear();
     worker.nodequeue.setNumCol(mip_.numCol());
@@ -594,6 +596,14 @@ bool HighsTreeSearchDriver::pruneNode(HighsInt i) {
       profiling_->stop(kMipClockNodePrunedLoop);
     return mipdata_->workers[i].getGlobalDomain().infeasible() || pruned;
 }
+// The worker's search solves the worker's joint LP at its nodes: its
+// relaxation's jointLp() is that LP.  Any other pointer is treated as no
+// joint LP, so node separation and the stock heuristics never work on an LP
+// the relaxation does not read.
+static bool solvesWorkerLp(HighsMipWorker& worker) {
+  return worker.search_ptr_->relaxation().jointLp() ==
+         &worker.getLpRelaxation();
+}
 bool HighsTreeSearchDriver::separateAndStoreBasis(HighsInt i) {
     DrvTimer _dt(_drv_prof, timer_, mipdata_->drv_sepa_time_);
     HighsMipWorker& worker = mipdata_->workers[i];
@@ -601,7 +611,14 @@ bool HighsTreeSearchDriver::separateAndStoreBasis(HighsInt i) {
       DrvTimer _dts(_drv_prof, timer_, mipdata_->drv_sepa_separate_time_);
       if (!mipdata_->parallelLockActive())
         profiling_->start(kMipClockNodeSearchSeparation);
-      worker.sepa_ptr_->separate(worker.search_ptr_->getLocalDomain());
+      // Without a joint LP the worker's LP is not the node's relaxation:
+      // the pools alone are separated, at the relaxation's point.
+      beers::NodeRelaxation& relaxation = worker.search_ptr_->relaxation();
+      if (solvesWorkerLp(worker))
+        worker.sepa_ptr_->separate(worker.search_ptr_->getLocalDomain());
+      else
+        beers::separateCutsForRelaxation(
+            worker, worker.search_ptr_->getLocalDomain(), relaxation);
       if (!mipdata_->parallelLockActive())
         profiling_->stop(kMipClockNodeSearchSeparation);
     } else {
@@ -618,22 +635,7 @@ bool HighsTreeSearchDriver::separateAndStoreBasis(HighsInt i) {
       return true;
     }
 
-    if (worker.getLpRelaxation().getStatus() !=
-            HighsLpRelaxation::Status::kError &&
-        worker.getLpRelaxation().getStatus() !=
-            HighsLpRelaxation::Status::kNotSet)
-      worker.getLpRelaxation().storeBasis();
-
-    std::shared_ptr<const LpBasis> basis =
-        worker.getLpRelaxation().getStoredBasis();
-    if (!basis || !worker.getLpRelaxation().basisConsistent(*basis)) {
-      std::shared_ptr<LpBasis> b = std::make_shared<LpBasis>();
-      HighsLpRelaxation::toLpBasis(mipdata_->firstrootbasis, *b);
-      b->row_status.resize(worker.getLpRelaxation().numRows(),
-                           LpBasisStatus::kBasic);
-      basis = std::move(b);
-      worker.getLpRelaxation().setStoredBasis(basis);
-    }
+    worker.search_ptr_->relaxation().refreshStartAfterSeparation();
 
     if (_drv_prof)
       mipdata_->drv_sepa_basis_time_ += timer_.read() - _basis_t0;
@@ -677,6 +679,11 @@ bool HighsTreeSearchDriver::runHeuristics(HighsInt i) {
       ++worker.search_ptr_->getLocalLeaves();
       return false;
     }
+
+    // The stock heuristics below start from the worker's LP point, which is
+    // the node's only with a joint LP.
+    if (!solvesWorkerLp(worker))
+      return worker.getGlobalDomain().infeasible();
 
     if (!mipdata_->parallelLockActive())
       profiling_->start(kMipClockDivePrimalHeuristics);
@@ -751,7 +758,7 @@ void HighsTreeSearchDriver::processNodes(const std::vector<HighsInt>& indices,
       HighsInt iterlimit = 10 * std::max(avgiter, mipdata_->avgrootlpiters);
       iterlimit = std::max({HighsInt{10000}, iterlimit,
                             HighsInt((3 * mipdata_->firstrootlpiters) / 2)});
-      worker.getLpRelaxation().setIterationLimit(iterlimit);
+      worker.search_ptr_->relaxation().setIterationLimit(iterlimit);
       bool considerHeuristics = true;
       while (true) {
         if (considerHeuristics && (skip_separation || nodeLim == kHighsIInf) &&
@@ -815,7 +822,7 @@ bool HighsTreeSearchDriver::parallelArmed() {
     // spawn timing -- and hence the tree -- machine/load-dependent).
     const bool time_armed =
         beers::core::det_effort()
-            ? mipdata_->getLp().effort() >=
+            ? master_worker.search_ptr_->relaxation().cumulativeWork() >=
                   kParallelStartSecs *
                       beers::core::det_ticks_per_sec()
             : timer_.read() >= kParallelStartSecs;
@@ -915,7 +922,8 @@ bool HighsTreeSearchDriver::run() {
     else
       plunge_limit = 100;
     processNodes(search_indices, workerRestartVotes, root_node, nodeLim,
-                 plunge_limit, mipdata_->getLp().getAvgSolveIters());
+                 plunge_limit,
+                 master_worker.search_ptr_->relaxation().averageSolveIterations());
 
     root_node = false;
 
@@ -1297,11 +1305,12 @@ bool HighsTreeSearchDriver::run() {
           !separateAndStoreBasis(i)) {
         worker.getConflictPool().performAging();
         HighsInt iterlimit =
-            10 * std::max(worker.getLpRelaxation().getAvgSolveIters(),
-                          mipdata_->avgrootlpiters);
+            10 * std::max(
+                     worker.search_ptr_->relaxation().averageSolveIterations(),
+                     mipdata_->avgrootlpiters);
         iterlimit = std::max({HighsInt{10000}, iterlimit,
                               HighsInt((3 * mipdata_->firstrootlpiters) / 2)});
-        worker.getLpRelaxation().setIterationLimit(iterlimit);
+        worker.search_ptr_->relaxation().setIterationLimit(iterlimit);
         bool considerHeuristics = true;
         while (true) {
           if (considerHeuristics && worker.getAllowHeuristics() &&

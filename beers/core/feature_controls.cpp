@@ -8,6 +8,7 @@
 
 #include <beers/core/feature_controls.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <iterator>
 #include <set>
@@ -19,6 +20,7 @@
 #include <unistd.h>       // environ
 #endif
 
+#include "beers/node/node_relaxation_registry.h"
 #include "lp_data/HighsOptions.h"
 
 namespace beers::core
@@ -32,8 +34,8 @@ namespace beers::core
            const char* replaces, const char* requires = "",
            bool parallel = false)
     {
-      return {name, FeatureControlType::kBool, field, nullptr, 0,
-              description, replaces, requires, parallel};
+      return {name, FeatureControlType::kBool, field, nullptr, nullptr, 0,
+              description, replaces, requires, parallel, nullptr};
     }
 
     FeatureControl
@@ -41,8 +43,16 @@ namespace beers::core
          const char* description, const char* replaces,
          const char* requires = "")
     {
-      return {name, FeatureControlType::kMask, nullptr, field, max,
-              description, replaces, requires, false};
+      return {name, FeatureControlType::kMask, nullptr, field, nullptr, max,
+              description, replaces, requires, false, nullptr};
+    }
+
+    FeatureControl
+    selector(const char* name, std::string F::*field, const char* description,
+             std::vector<std::string> (*known_values)())
+    {
+      return {name, FeatureControlType::kString, nullptr, nullptr, field, 0,
+              description, "", "", false, known_values};
     }
 
     // Environment variables removed earlier without a replacement option:
@@ -274,6 +284,11 @@ namespace beers::core
       on_off("bilevel_parallel_tree", &F::bilevel_parallel_tree,
              "Parallel tree search on spare threads",
              "--serial-tree --parallel-tree", "", true),
+      selector("bilevel_node_relaxation", &F::bilevel_node_relaxation,
+               "Node relaxation of the tree search: a name registered with "
+               "beers::registerNodeRelaxation (beers/node); \"default\" is "
+               "the joint LP",
+               &beers::registeredNodeRelaxations),
       // Cuts.
       on_off("bilevel_compl_root_cuts", &F::bilevel_compl_root_cuts,
              "Complementarity intersection cuts at the root (global cut "
@@ -339,6 +354,10 @@ namespace beers::core
           records.push_back(new OptionRecordBool(
               c.name, c.description, advanced, &(fields.*c.bool_field),
               kDefaults.*c.bool_field));
+        else if (c.type == FeatureControlType::kString)
+          records.push_back(new OptionRecordString(
+              c.name, c.description, advanced, &(fields.*c.string_field),
+              kDefaults.*c.string_field));
         else
           records.push_back(new OptionRecordInt(
               c.name, c.description, advanced, &(fields.*c.mask_field),
@@ -352,6 +371,8 @@ namespace beers::core
   {
     if (control.type == FeatureControlType::kBool)
       return fields.*control.bool_field ? "on" : "off";
+    if (control.type == FeatureControlType::kString)
+      return fields.*control.string_field;
     return std::to_string((long long)(fields.*control.mask_field));
   }
 
@@ -393,6 +414,8 @@ namespace beers::core
     bool
     control_on(const FeatureControlFields& fields, const FeatureControl& c)
     {
+      if (c.type == FeatureControlType::kString)
+        return fields.*c.string_field != feature_control_default(c);
       return c.type == FeatureControlType::kBool ? fields.*c.bool_field
                                                  : fields.*c.mask_field != 0;
     }
@@ -409,9 +432,14 @@ namespace beers::core
       {
         const std::string value = feature_control_value(fields, c);
         if (value == feature_control_default(c)) continue;
-        rows.push_back(std::string(c.name) + "=" + value +
-                       (from_preset(c.name, ctx) ? " (preset)"
-                                                 : " (explicit)"));
+        std::string origin = from_preset(c.name, ctx) ? "preset" : "explicit";
+        if (c.type == FeatureControlType::kString && c.known_values)
+          {
+            const std::vector<std::string> known = c.known_values();
+            if (std::find(known.begin(), known.end(), value) == known.end())
+              origin += "; not registered, uses " + feature_control_default(c);
+          }
+        rows.push_back(std::string(c.name) + "=" + value + " (" + origin + ")");
       }
     if (rows.empty()) rows.push_back("all defaults");
     // No-effect rows, one per reason, in table order.  A (non-parallel)

@@ -24,6 +24,11 @@ primitives, restart vote, barrier loop and async loop -- lives there and
 | at a pause (rare) | the solutions themselves (serial `addIncumbent`: broadcast, root reduced-cost tightenings), cut pools, pseudocosts, worker global-domain copies (`syncGlobalDomain` up, `resetGlobalDomain` down), bounding of every public queue against the new cutoff, display, limits, the bilevel node-heuristic hook | triggered by a buffered solution or a 5 s heartbeat; workers park at their next plunge end, the main thread (worker 0) does the serial work with the parallel lock off, then releases them |
 | never | conflict clauses (analysis is disabled on pair models, the pool is empty), λ-cleanup state, node estimates, reliability counters, subroot solution, dual proofs under row-active pins (subtree-valid), any private tightening of a worker's global-domain copy | -- |
 
+**Node relaxations.** Every worker's search owns its node relaxation
+([node_relaxation.md](node_relaxation.md)). A new worker clones the master's, and when the
+tree goes parallel the master's recreated search clones its old one; the default's clone is
+a fresh wrap of the worker's LP copy with a fresh λ-cleanup worker, so no LP is shared.
+
 **Soundness invariant.** Every fact in a worker's global-domain copy is
 globally cutoff-valid: copies receive only the master's changes (at a pause)
 and propagation over globally valid cuts.  A queued node is bounds plus

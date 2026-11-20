@@ -848,12 +848,12 @@ std::unique_ptr<ComplementarityBranchingPointStrategy> createConfiguredStrategy(
   return strategy;
 }
 
-// The engine's LP service for the strategy: the node relaxation.  The
-// face-LP statistics go to `stats` (the node's tally, below).
-class NodeRelaxationPointLp : public HighsComplBranchPointLp {
+// The engine's LP service for the strategy: the node relaxation's joint LP.
+// The face-LP statistics go to `stats` (the node's tally, below).
+class JointLpPointService : public HighsComplBranchPointLp {
  public:
-  NodeRelaxationPointLp(HighsLpRelaxation& lp, HighsInt depth,
-                        HighsLpRelaxation::FaceCanonStats& stats)
+  JointLpPointService(HighsLpRelaxation& lp, HighsInt depth,
+                      HighsLpRelaxation::FaceCanonStats& stats)
       : lp_(lp), depth_(depth), stats_(stats) {}
   bool optimal() const override {
     return lp_.getStatus() == HighsLpRelaxation::Status::kOptimal;
@@ -937,8 +937,8 @@ bool rejectedPairBranchable(
 
 }  // namespace
 
-void HighsSearch::filterBranchableRejectedPairs() {
-  const auto& sol = lp->colValues();
+void HighsSearch::filterBranchableRejectedPairs(
+    const std::vector<double>& sol) {
   const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
   const HighsInt numpairs = mipdata.numComplementarityPairs();
   size_t keep = 0;
@@ -956,7 +956,9 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   if (mipsolver.model_->bilevel_.pairs.empty() &&
       mipsolver.model_->bilevel_.row_pairs.empty())
     return false;
-  const auto& rawsol = lp->colValues();
+  const beers::NodeSolveOutcome& outcome = relaxation_->lastOutcome();
+  if (outcome.point == nullptr) return false;
+  const auto& rawsol = *outcome.point;
   if (rawsol.empty()) return false;
   HighsMipSolverData& mipdata = *mipsolver.mipdata_;
 
@@ -979,10 +981,16 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
                                *state.point_strategy);
   HighsComplBranchPoint bpoint;
   {
-    NodeRelaxationPointLp point_lp(*lp, getCurrentDepth(), point_tally.lp);
+    // Without a joint LP the strategy has no LP service and proposes the
+    // node point.
+    HighsLpRelaxation* joint = relaxation_->jointLp();
+    std::unique_ptr<JointLpPointService> point_lp;
+    if (joint)
+      point_lp.reset(
+          new JointLpPointService(*joint, getCurrentDepth(), point_tally.lp));
     const HighsComplBranchPointContext pctx{
-        mipsolver, rawsol,       localdom, (HighsInt)getCurrentDepth(),
-        inheuristic, &point_lp, mipdata.compl_branch_point_};
+        mipsolver,   rawsol,         localdom, (HighsInt)getCurrentDepth(),
+        inheuristic, point_lp.get(), mipdata.compl_branch_point_};
     bpoint = state.point_strategy->prepare(pctx);
   }
   const std::vector<double>* solp = &rawsol;
@@ -990,16 +998,15 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     const std::vector<double>& facesol = *bpoint.point;
     if (bpoint.resolves_all) {
       point_tally.resolved();
-      if (lp->getFractionalIntegers().empty() &&
+      if (outcome.fractional && outcome.fractional->empty() &&
           mipdata.complementarityFeasible(facesol)) {
         double cutoffbnd = getCutoffBound();
-        if (addIncumbent(facesol, lp->getObjective(),
+        if (addIncumbent(facesol, outcome.objective,
                          kSolutionSourceBilevelLambdaOverlay))
           point_tally.outcome(
               HighsComplBranchPointOutcome::kIncumbent);
-        if (getUpperLimit() < cutoffbnd) lp->setObjectiveLimit(getUpperLimit());
-        if (lp->unscaledDualFeasible(lp->getStatus()) &&
-            lp->getObjective() >= getUpperLimit()) {
+        if (getUpperLimit() < cutoffbnd) relaxation_->setCutoff(getUpperLimit());
+        if (outcome.bound_valid && outcome.bound >= getUpperLimit()) {
           point_tally.outcome(HighsComplBranchPointOutcome::kPruned);
           addBoundExceedingConflict();
           mipdata.debugSolution.nodePruned(localdom);
@@ -1028,21 +1035,15 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   // (read-only, HighsComplBranchContext::cleaned_dual) and the incumbent
   // overlay here -- never the LP solution, pseudocosts, or the domain (see
   // HighsLambdaCleanup.h).
-  HighsLambdaCleanup& lc = mipdata.lambda_cleanup_;
-  std::vector<double> lc_dual, lc_float;
-  bool lc_ok = false;
-  const std::vector<HighsMipSolverData::ComplementarityPairValue>* lc_pv = nullptr;
-  if (mipdata.mipsolver.options_mip_->bilevel_dual_cleanup && lc.built &&
-      point_cleanup != HighsComplBranchPoint::Cleanup::kSkip) {
-    const HighsLambdaCleanup::Result lc_res =
-        lc.run(mipdata, localdom, sol, lambdaCleanupWorker_, lc_dual, lc_float);
-    if (lc_res == HighsLambdaCleanup::Result::kInfeasiblePrune) {
-      // The subtree's dual-completion system is empty under the current
-      // local bounds (see HighsLambdaCleanup::run).  Those bounds include
-      // cutoff-conditional tightenings, so the exact claim is "no KKT
-      // point BETTER THAN THE CUTOFF below this node" -- which is
-      // precisely kBoundExceeding, and why this must never be upgraded
-      // to an infeasibility result or conflict.
+  beers::BranchingDuals duals;
+  if (point_cleanup != HighsComplBranchPoint::Cleanup::kSkip) {
+    duals = relaxation_->branchingDuals(beers::BranchingDualRequest{localdom, sol});
+    if (duals.verdict ==
+        beers::BranchingDuals::Verdict::kPruneBoundExceeding) {
+      // The relaxation's lambda system proves that no completion better than
+      // the cutoff exists below this node -- which is precisely
+      // kBoundExceeding, and why this must never be upgraded to an
+      // infeasibility result or conflict.
       mipdata.debugSolution.nodePruned(localdom);
       // Credit the pruned subtree, as every other prune site does
       // (evaluateNode, currentNodeToQueue, openNodesToQueue, backtrack).
@@ -1056,52 +1057,50 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
       result = NodeResult::kBoundExceeding;
       return true;
     }
-    lc_ok = lc_res == HighsLambdaCleanup::Result::kCleaned;
-    // The candidate loop reads the pair values run() computed at the same
-    // point and domain instead of evaluating every pair again (bitwise the
-    // same values).
-    lc_pv = lambdaCleanupPairValues(lambdaCleanupWorker_, sol);
-    if (lc_ok && lp->getFractionalIntegers().empty() &&
-        lp->unscaledPrimalFeasible(lp->getStatus())) {
-      // Gap-zero incumbent hunt: if the cleaned duals resolve every pair,
-      // the node solution overlaid with them is a feasible candidate.
-      // addIncumbent independently re-certifies complementarity and
-      // original-space feasibility, so a rejected overlay just falls
-      // through to raw branching.
-      std::vector<double> overlay(sol);
-      for (size_t c = 0; c < lc.float_cols.size(); ++c) {
-        const HighsInt mc = lc.float_cols[c];
-        if (mc >= 0 && mc < (HighsInt)overlay.size() && c < lc_float.size())
-          overlay[mc] = lc_float[c];
-      }
-      if (mipdata.complementarityFeasible(overlay)) {
-        lc_pv = nullptr;
-        ++lc.gapzero_nodes_;
-        ++lc.incumbent_attempts_;
-        double cutoffbnd = getCutoffBound();
-        // Float columns all carry zero cost in the PRESOLVED model (a
-        // build eligibility condition), so the overlay's objective equals
-        // the node objective in that space.  Note this is NOT necessarily
-        // its ORIGINAL-space objective: postsolve can reconstruct
-        // eliminated columns, with their original cost, as functions of
-        // surviving float columns.  Safe in the worsening direction (the
-        // transformed value is re-read on acceptance); in the improving
-        // direction a solobj < upper_bound gate can discard a genuinely
-        // improving overlay.  Quality only, never unsound.
-        if (addIncumbent(overlay, lp->getObjective(),
-                         inheuristic ? heuristic_source
-                                     : kSolutionSourceBilevelLambdaOverlay))
-          ++lc.incumbents_;
-        if (getUpperLimit() < cutoffbnd) lp->setObjectiveLimit(getUpperLimit());
-        if (lp->unscaledDualFeasible(lp->getStatus()) &&
-            lp->getObjective() >= getUpperLimit()) {
-          addBoundExceedingConflict();
-          mipdata.debugSolution.nodePruned(localdom);
-          treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
-          currnode.opensubtrees = 0;
-          result = NodeResult::kBoundExceeding;
-          return true;
-        }
+  }
+  bool lc_ok = duals.verdict == beers::BranchingDuals::Verdict::kRanked;
+  // The candidate loop reads the pair values the relaxation computed at the
+  // same point and domain instead of evaluating every pair again.
+  const std::vector<HighsMipSolverData::ComplementarityPairValue>* lc_pv =
+      duals.pair_values;
+  const uint8_t* lc_cand = duals.candidate_flags;
+  if (lc_ok && outcome.fractional && outcome.fractional->empty() &&
+      beers::primalFeasible(outcome.status)) {
+    // Gap-zero incumbent hunt: if the ranking duals resolve every pair, the
+    // node solution overlaid with them is a feasible candidate.
+    // addIncumbent independently re-certifies complementarity and
+    // original-space feasibility, so a rejected overlay just falls through
+    // to raw branching.
+    std::vector<double> overlay(sol);
+    HighsLambdaCleanup& lc = mipdata.lambda_cleanup_;
+    if (relaxation_->overlayBranchingDuals(overlay) &&
+        mipdata.complementarityFeasible(overlay)) {
+      lc_pv = nullptr;
+      lc_cand = nullptr;
+      ++lc.gapzero_nodes_;
+      ++lc.incumbent_attempts_;
+      double cutoffbnd = getCutoffBound();
+      // Float columns all carry zero cost in the PRESOLVED model (a build
+      // eligibility condition of the clean-up), so the overlay's objective
+      // equals the node objective in that space.  Note this is NOT
+      // necessarily its ORIGINAL-space objective: postsolve can reconstruct
+      // eliminated columns, with their original cost, as functions of
+      // surviving float columns.  Safe in the worsening direction (the
+      // transformed value is re-read on acceptance); in the improving
+      // direction a solobj < upper_bound gate can discard a genuinely
+      // improving overlay.  Quality only, never unsound.
+      if (addIncumbent(overlay, outcome.objective,
+                       inheuristic ? heuristic_source
+                                   : kSolutionSourceBilevelLambdaOverlay))
+        ++lc.incumbents_;
+      if (getUpperLimit() < cutoffbnd) relaxation_->setCutoff(getUpperLimit());
+      if (outcome.bound_valid && outcome.bound >= getUpperLimit()) {
+        addBoundExceedingConflict();
+        mipdata.debugSolution.nodePruned(localdom);
+        treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
+        currnode.opensubtrees = 0;
+        result = NodeResult::kBoundExceeding;
+        return true;
       }
     }
   }
@@ -1122,8 +1121,6 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   const HighsInt numpairs = mipdata.numComplementarityPairs();
   // With the cleanup's pair values, its per-pair flags of the test below
   // skip the pairs that cannot become candidates without reading them.
-  const uint8_t* const lc_cand =
-      lc_pv ? lambdaCleanupCandidateFlags(lambdaCleanupWorker_, sol) : nullptr;
   for (HighsInt i = 0; i < numpairs; ++i) {
     if (lc_cand && !lc_cand[i]) continue;
     // Clamped against the local domain: this is a branching decision, so
@@ -1192,14 +1189,14 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   HighsComplBranchSelection sel;
   if (!candidates.empty()) {
     HighsComplBranchContext ctx(candidates, promoted, feastol);
-    ctx.cleaned_dual = lc_ok ? &lc_dual : nullptr;
+    ctx.cleaned_dual = lc_ok ? duals.per_pair : nullptr;
     ctx.pseudocost = &pseudocost;
     ctx.localdom = &localdom;
     ctx.depth = localdom.getBranchDepth();
     ctx.point = solp;
     ctx.strategy_point = solp != &rawsol;
     sel = state.policy->select(ctx);
-    if (sel.cleanup_changed_pick) ++lc.picks_changed_;
+    relaxation_->noteBranchingSelection(sel.cleanup_changed_pick);
     const bool sel_ok =
         (sel.source == HighsComplBranchSelection::Source::kViolated &&
          sel.index >= 0 && sel.index < (HighsInt)candidates.size()) ||

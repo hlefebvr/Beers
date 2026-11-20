@@ -409,6 +409,9 @@ set(highs_sources
     ../beers/mip/HighsLambdaProbe.cpp
     ../beers/mip/HighsSdRootAggregate.cpp
     ../beers/mip/HighsSdCapBoundCuts.cpp
+    ../beers/node/cut_handover.cpp
+    ../beers/node/default_node_relaxation.cpp
+    ../beers/node/node_relaxation_registry.cpp
     mip/HighsTransformedLp.cpp
     ../beers/core/bilevel_greedy.cpp
     ../beers/core/bilevel_heuristic.cpp
@@ -581,6 +584,10 @@ set(highs_headers
     ../beers/mip/HighsLambdaCleanup.h
     ../beers/mip/HighsLambdaProbe.h
     ../beers/mip/HighsSdRootAggregate.h
+    ../beers/node/cut_handover.h
+    ../beers/node/default_node_relaxation.h
+    ../beers/node/node_relaxation.h
+    ../beers/node/node_relaxation_registry.h
     mip/HighsTransformedLp.h
     mip/MipTimer.h
     ../beers/core/bilevel_greedy.h

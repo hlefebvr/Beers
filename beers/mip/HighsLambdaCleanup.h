@@ -42,6 +42,13 @@ class HighsRelaxedStat {
     return *this;
   }
   HighsRelaxedStat& operator++() { return *this += T(1); }
+  // Raise the value to at least x (an atomic maximum).
+  void storeMax(T x) {
+    T cur = v_.load(std::memory_order_relaxed);
+    while (cur < x &&
+           !v_.compare_exchange_weak(cur, x, std::memory_order_relaxed))
+      ;
+  }
   T get() const { return v_.load(std::memory_order_relaxed); }
   operator T() const { return get(); }
 
@@ -88,10 +95,11 @@ class HighsRelaxedStat {
 // is on.  See
 // HighsLambdaCleanup::repairAtFixedPrimal.
 
-// Per-HighsSearch solver state: a persistent LP (lp_iface, design note
+// Per-search solver state: a persistent LP (lp_iface, design note
 // beers/docs/lp_solver_interface.md) so the warm basis survives
-// across nodes (per call only costs and bounds change).  Owned by the search,
-// not the shared mipdata, so concurrent workers never share an LP.
+// across nodes (per call only costs and bounds change).  Owned by the
+// search's node relaxation (beers::DefaultNodeRelaxation), not the shared
+// mipdata, so concurrent workers never share an LP.
 struct HighsLambdaCleanupWorker {
   std::unique_ptr<LpSolverInterface> lp;
   // Effort clamp for a search that owns this worker (the root overlay;
@@ -286,17 +294,24 @@ struct HighsLambdaCleanup {
   // iterations, cold retries and wall time to run()'s, and to bump fallbacks_
   // from two of its four failure exits but not the other two.  repair_lp_failed_
   // is the repair's own "no usable verdict" counter and covers all four.
-  int64_t repair_attempts_ = 0;    // repair LP set up (every failure
-                                   // below is one of these)
-  int64_t repair_lp_failed_ = 0;   // no usable LP verdict (setup/kError/
-                                   // kUnknown/infeasible-columns)
-  int64_t repair_lp_iters_ = 0;    // simplex iterations, this path only
-  int64_t repair_retries_cold_ = 0;
-  double  repair_time_ = 0.0;
-  int64_t repair_within_tol_ = 0;  // residual <= the certification tolerance
-  int64_t repair_over_tol_ = 0;    // a completion exists, but not a tight one
-  int64_t repair_accepted_ = 0;    // and the incumbent gate then took it
-  double repair_max_residual_ = 0.0;
+  // Relaxed atomics too: the search's lambda completion of leaf points
+  // calls repairAtFixedPrimal from every worker of the parallel tree.
+  HighsRelaxedStat<int64_t> repair_attempts_ = 0;  // repair LP set up (every
+                                                   // failure below is one)
+  HighsRelaxedStat<int64_t> repair_lp_failed_ = 0;  // no usable LP verdict
+                                                    // (setup/kError/kUnknown/
+                                                    // infeasible-columns)
+  HighsRelaxedStat<int64_t> repair_lp_iters_ = 0;  // simplex iterations, this
+                                                   // path only
+  HighsRelaxedStat<int64_t> repair_retries_cold_ = 0;
+  HighsRelaxedStat<double> repair_time_ = 0.0;
+  HighsRelaxedStat<int64_t> repair_within_tol_ = 0;  // residual <= the
+                                                     // certification tolerance
+  HighsRelaxedStat<int64_t> repair_over_tol_ = 0;  // a completion exists, but
+                                                   // not a tight one
+  HighsRelaxedStat<int64_t> repair_accepted_ = 0;  // and the incumbent gate
+                                                   // then took it
+  HighsRelaxedStat<double> repair_max_residual_ = 0.0;
 
   // Precompute the float set F and row closure R for the current (presolved)
   // model.  Called from runSetup after the row-wise matrix and the integral
@@ -402,7 +417,8 @@ struct HighsLambdaCleanup {
     kOverTolerance,    // a completion exists, but outside the gate's tolerance
     kWithinTolerance,  // duals re-derived; `repaired` is filled
   };
-  RepairVerdict last_repair_verdict = RepairVerdict::kNotAttempted;
+  HighsRelaxedStat<RepairVerdict> last_repair_verdict =
+      RepairVerdict::kNotAttempted;
 
   // One sentence for the user-solution discard report.
   const char* repairNote() const {

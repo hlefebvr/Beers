@@ -697,14 +697,14 @@ if (!submip && std::getenv("BEERS_NODE_PROFILE") && mipdata_->node_eval_count_) 
               << fl << "s (" << (1e3 * fl / n)
               << "ms/node) symmetry+inference=" << pr << "s post-LP(store+estimate+aging+complchk)="
               << postbk << "s (" << (1e3 * postbk / n) << "ms/node)\n";
-    const double sb = mipdata_->node_storebasis_time_;
-    const double ag = mipdata_->node_aging_time_;
+    const double cm = mipdata_->node_commit_time_;
     const double es = mipdata_->node_estimate_time_;
-    std::cout << "[node-profile]       post-LP split: storeBasis=" << sb
-              << "s (" << (1e3 * sb / n) << "ms/node) performAging=" << ag
-              << "s estimate+getBasis+getObj=" << es << "s (" << (1e3 * es / n)
-              << "ms/node) complchk+fracint+other=" << (postbk - sb - ag - es)
-              << "s\n";
+    std::cout << "[node-profile]       post-LP split: commitSolve(storeBasis+"
+                 "performAging)="
+              << cm << "s (" << (1e3 * cm / n)
+              << "ms/node) estimate+getBasis=" << es << "s ("
+              << (1e3 * es / n) << "ms/node) complchk+fracint+other="
+              << (postbk - cm - es) << "s\n";
     const double rc = mipdata_->node_redcost_time_;
     std::cout << "[node-profile]       post-LP redcost-fixing block: time=" << rc
               << "s (" << (1e3 * rc / n) << "ms/node)  yield: boundchg/node="
@@ -1400,6 +1400,22 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                    "'untransformed violations' above)\n",
                    (long long)mipdata_->num_rejected_points_,
                    mipdata_->max_rejected_violation_);
+  }
+  // The search rules of a node relaxation other than the default; never
+  // reached by the default, so ordinary logs keep their shape.
+  const int64_t completions = mipdata_->node_lambda_completions_;
+  const int64_t completion_failures = mipdata_->node_lambda_completion_failures_;
+  const int64_t recoveries = mipdata_->node_recoveries_;
+  const int64_t pool_separations = mipdata_->node_pool_separations_;
+  if (completions || completion_failures || recoveries || pool_separations) {
+    char nr[200];
+    std::snprintf(nr, sizeof(nr),
+                  "%lld lambda completions (%lld failed), %lld recoveries, "
+                  "%lld pool separations (%lld rows refused)",
+                  (long long)completions, (long long)completion_failures,
+                  (long long)recoveries, (long long)pool_separations,
+                  (long long)mipdata_->node_refused_cut_rows_.load());
+    row("Node relaxation", nr);
   }
   row("LP iterations",
       std::to_string((long long unsigned)mipdata_->total_lp_iterations));

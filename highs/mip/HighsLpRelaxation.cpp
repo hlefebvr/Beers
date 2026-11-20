@@ -910,6 +910,13 @@ void HighsLpRelaxation::computeBasicDegenerateDuals(
 }
 
 double HighsLpRelaxation::computeBestEstimate(const HighsPseudocost& ps) const {
+  return bestEstimate(mipsolver, ps, objective, fractionalints);
+}
+
+double HighsLpRelaxation::bestEstimate(
+    const HighsMipSolver& mipsolver, const HighsPseudocost& ps,
+    double objective,
+    const std::vector<std::pair<HighsInt, double>>& fractionalints) {
   HighsCDouble estimate = objective;
 
   if (!fractionalints.empty()) {
