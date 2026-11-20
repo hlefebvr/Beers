@@ -40,6 +40,11 @@ if(BUILD_BEERS)
   set_target_properties(beers-test-lp-dual-simplex PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_lp_dual_simplex COMMAND beers-test-lp-dual-simplex)
   set_tests_properties(beers_unit_lp_dual_simplex PROPERTIES TIMEOUT 3000)
+  add_executable(beers-test-lp-primal TestBeersLpPrimal.cpp)
+  target_link_libraries(beers-test-lp-primal PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-lp-primal PRIVATE cxx_std_17)
+  add_test(NAME beers_unit_lp_primal COMMAND beers-test-lp-primal)
+  set_tests_properties(beers_unit_lp_primal PROPERTIES TIMEOUT 600)
   # Real-trace fixtures (audit item 8d).  The node-LP trace that captured
   # them at test time is gone with the tuned HiGHS simplex, so the fixture directory is supplied pre-captured:
   # BEERS_LP_FIXTURE_SOURCE names a directory holding bmilplib_110_10.trace
