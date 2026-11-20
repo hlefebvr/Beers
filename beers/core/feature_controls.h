@@ -159,7 +159,12 @@ namespace beers { namespace core {
   bool feature_controls_equal(const FeatureControlFields& a,
                               const FeatureControlFields& b);
 
-  /// The banner's Features rows: every control that differs from its
+  /// Why a control cannot act in this run (empty when applicable).
+  std::string feature_control_inactive_reason(
+      const FeatureControlFields& fields, const FeatureControl& control,
+      int threads);
+
+  /// The verbose banner's Features rows: every control that differs from its
   /// default with its source ((preset) when `from_preset(name)` says so,
   /// else (explicit)), "all defaults" when none does, then the controls
   /// that have no effect in this run, grouped by the reason.  `threads` is

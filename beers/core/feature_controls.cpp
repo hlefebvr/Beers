@@ -421,6 +421,20 @@ namespace beers::core
     }
   } // namespace
 
+  std::string
+  feature_control_inactive_reason(const FeatureControlFields& fields,
+                                  const FeatureControl& c, int threads)
+  {
+    if (c.parallel && threads == 1) return "one thread";
+    if (!control_on(fields, c)) return "";
+    for (const std::string& r : split_names(c.requires))
+      {
+        const FeatureControl* dep = find_feature_control(r);
+        if (dep && !control_on(fields, *dep)) return "needs " + r;
+      }
+    return "";
+  }
+
   std::vector<std::string>
   feature_control_banner_rows(
       const FeatureControlFields& fields, int threads,
@@ -457,23 +471,8 @@ namespace beers::core
     };
     for (const FeatureControl& c : feature_controls())
       {
-        // A parallel control is listed at one thread whatever its value,
-        // so an `off` (a preset's) does not read as an ablated feature.
-        if (c.parallel && threads == 1)
-          {
-            add("one thread", c.name);
-            continue;
-          }
-        if (!control_on(fields, c)) continue;
-        for (const std::string& r : split_names(c.requires))
-          {
-            const FeatureControl* dep = find_feature_control(r);
-            if (dep && !control_on(fields, *dep))
-              {
-                add("needs " + r, c.name);
-                break;
-              }
-          }
+        const std::string reason = feature_control_inactive_reason(fields, c, threads);
+        if (!reason.empty()) add(reason, c.name);
       }
     for (const auto& g : groups)
       rows.push_back("no effect (" + g.first + "): " + g.second);

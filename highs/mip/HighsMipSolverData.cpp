@@ -6242,22 +6242,22 @@ restart:
     limitsToGap(lower_bound, upper_bound, lb, ub);
     char v[160];
     const HighsInt method_iters = getLp().rootLpMethodIters();
-    // An IPM winner splits its time: "(41 HiPO iterations, 47.55s, thereof
-    // IPM 44.04s, crossover 0.87s)".
-    char split[96] = "";
-    if (getLp().rootLpCrossoverIters() >= 0)
-      std::snprintf(split, sizeof(split), ", thereof IPM %.2fs, crossover %.2fs",
-                    getLp().rootLpIpmTime(), getLp().rootLpCrossoverTime());
-    std::snprintf(v, sizeof(v), "%.6g (%lld %s iterations, %.2fs%s)",
+    std::snprintf(v, sizeof(v), "%.6g (%lld %s iterations)",
                   (int)mipsolver.orig_model_->sense_ * lb,
                   method_iters >= 0
                       ? (long long)method_iters
                       : (long long)(total_lp_iterations - sentence_lp_iters0),
-                  getLp().rootLpMethod().c_str(),
-                  mipsolver.timer_.read() - sentence_lp_t0, split);
+                  getLp().rootLpMethod().c_str());
+    const std::string value = std::string(v) + beers::util::log_paren(
+        beers::util::log_secs(mipsolver.timer_.read() - sentence_lp_t0));
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "%s",
-                 beers::util::log_row("Relaxation", v).c_str());
+                 "%s", beers::util::log_row("Relaxation", value).c_str());
+    if (beers::util::beers_verbose() && getLp().rootLpCrossoverIters() >= 0)
+      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                   "%s", beers::util::log_row("LP timing",
+                       "IPM " + beers::util::log_secs(getLp().rootLpIpmTime()) +
+                       ", crossover " + beers::util::log_secs(
+                           getLp().rootLpCrossoverTime())).c_str());
 
   }
 
