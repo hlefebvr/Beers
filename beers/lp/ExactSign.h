@@ -9,8 +9,8 @@
 // underflow, or above 1e301, where the sums can overflow) make the sign
 // unknown.  Used only where a claim needs an exact certificate (Unbounded
 // rays): the cost is O(terms x expansion length).
-#ifndef LP_IFACE_PIN_EXACT_SIGN_H_
-#define LP_IFACE_PIN_EXACT_SIGN_H_
+#ifndef BEERS_LP_EXACT_SIGN_H_
+#define BEERS_LP_EXACT_SIGN_H_
 
 #include <cfenv>
 #include <cmath>
@@ -76,4 +76,4 @@ class ExactSum {
 
 }}  // namespace beers::lp
 
-#endif  // LP_IFACE_PIN_EXACT_SIGN_H_
+#endif  // BEERS_LP_EXACT_SIGN_H_

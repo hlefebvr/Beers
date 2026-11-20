@@ -7,8 +7,8 @@
 
 #include "beers/lp/Bits.h"
 #include "beers/lp/ExactSign.h"
-#include "beers/lp/PinEnv.h"
-#include "beers/lp/PinTimers.h"
+#include "beers/lp/Env.h"
+#include "beers/lp/Timers.h"
 #if defined(__SSE2__)
 #include <emmintrin.h>
 #endif
@@ -26,8 +26,8 @@ namespace {
 std::atomic<uint64_t> g_generation{1};
 
 // Kernel cycle counters (Counters::cycles / extraCycles): runtime switch
-// (PinTimers.h, off by default), compiled out with -DPINLP_TIMERS=0.
-inline uint64_t cycles() { return pinTsc(); }
+// (Timers.h, off by default), compiled out with -DBEERS_LP_CYCLE_TIMERS=0.
+inline uint64_t cycles() { return readTsc(); }
 
 // c ? a : b through a bit mask, so that a data-dependent choice in a
 // hot loop never becomes a branch (the value is exactly a or b).
@@ -48,9 +48,9 @@ inline double selectDouble(bool c, double a, double b) {
 }
 
 #if defined(__GNUC__)
-#define PIN_NOINLINE __attribute__((noinline))
+#define BEERS_LP_NOINLINE __attribute__((noinline))
 #else
-#define PIN_NOINLINE
+#define BEERS_LP_NOINLINE
 #endif
 
 // Pass A of the primal ratio test (primalPhase2), out of line so that
@@ -64,7 +64,7 @@ inline double selectDouble(bool c, double a, double b) {
 // perturbed); the caller perturbs them in this order afterwards (each
 // variable occurs once, so the draws and values are those of the scan).
 // signChanges: sign changes of the rate along the scan (the variant choice).
-PIN_NOINLINE int primalRatioCandidates(int ac, const int32_t* ai, const double* av, double dir, const int32_t* head,
+BEERS_LP_NOINLINE int primalRatioCandidates(int ac, const int32_t* ai, const double* av, double dir, const int32_t* head,
                                        const double* lo, const double* up, const double* xv, const double* tolP,
                                        bool perturbNow, const uint8_t* pbFlag, int32_t* cPos, double* cRate,
                                        double* cGap, double* cTol, int32_t* pert, int& np, int& signChanges) {
@@ -114,7 +114,7 @@ PIN_NOINLINE int primalRatioCandidates(int ac, const int32_t* ai, const double* 
 
 // Pass B: the two ratios of every candidate (t with the tolerance, the
 // exact one into cGap) and the Harris bound, in candidate order.
-PIN_NOINLINE double primalRatioBound(int nc, double* cRate, double* cGap, const double* cTol, double thetaMax) {
+BEERS_LP_NOINLINE double primalRatioBound(int nc, double* cRate, double* cGap, const double* cTol, double thetaMax) {
   for (int c = 0; c < nc; ++c) {
     const double rate = cRate[c];
     const double gap = cGap[c];
@@ -130,7 +130,7 @@ struct CycleScope {
   // No counter traffic at all while the timers are off.
   uint64_t* acc;
   uint64_t t0;
-  explicit CycleScope(uint64_t& a) : acc(pinTimers() ? &a : nullptr), t0(acc ? cycles() : 0) {}
+  explicit CycleScope(uint64_t& a) : acc(timersOn() ? &a : nullptr), t0(acc ? cycles() : 0) {}
   ~CycleScope() {
     if (acc) *acc += cycles() - t0;
   }
@@ -311,7 +311,7 @@ namespace {
 constexpr double kPerturbPsi = 1e-5;
 }  // namespace
 
-DualSimplex::DualSimplex() : cfg_(PinConfig::defaults()) {}
+DualSimplex::DualSimplex() : cfg_(Config::defaults()) {}
 
 bool DualSimplex::load(const LpModel& model, std::string* why) {
   loaded_ = false;
@@ -1859,14 +1859,14 @@ void DualSimplex::exitScan(ExitScan& out) const {
   out.dual = dual;
 }
 
-void DualSimplex::finishOptimalScanned(PinResult& res, const ExitScan& xs) {
+void DualSimplex::finishOptimalScanned(Result& res, const ExitScan& xs) {
   // finish() changes neither d nor statuses on an Optimal exit without
   // artificial bounds or a phase 1 (both end before the exit scans).
   exitScanned_ = artCount_ == 0 && !phase1Active_ && !needPhase1_;
   exitScanMeasured_ = xs.measured;
   exitScanDual_ = xs.dual;
   exitScanPlain_ = xs.plain;
-  finish(res, PinStatus::kOptimal, PinDecline::kNone);
+  finish(res, Status::kOptimal, Decline::kNone);
 }
 
 void DualSimplex::applyColumnDelta(IndexedVector& g) {
@@ -2259,7 +2259,7 @@ void DualSimplex::applyBound(int v, double lo, double up, IndexedVector& g) {
 // ---------------------------------------------------------------------------
 // Entry points.
 
-void DualSimplex::setBoundsRaw(const PinEdits& b) {
+void DualSimplex::setBoundsRaw(const Edits& b) {
   DualState& s = state_;
   {
     // Costs raw (cold path: d and the objective are recomputed by the
@@ -2278,7 +2278,7 @@ void DualSimplex::setBoundsRaw(const PinEdits& b) {
     if (b.colCost)
       for (int j = 0; j < n_; ++j) raw(j, b.colCost[j]);
     else
-      for (const PinCostEdit& e : b.costs) raw(int(e.index), e.cost);
+      for (const CostEdit& e : b.costs) raw(int(e.index), e.cost);
     if (costEditSolve_) ++counters_.costEditSolves;
   }
   if (b.full) {
@@ -2294,13 +2294,13 @@ void DualSimplex::setBoundsRaw(const PinEdits& b) {
     }
     return;
   }
-  for (const PinBoundEdit& e : b.cols) {
+  for (const BoundEdit& e : b.cols) {
     if (unsigned(e.index) >= unsigned(n_)) continue;
     noteBoundCost(int(e.index));
     s.lower[size_t(e.index)] = normBound(e.lower) / scale_[size_t(e.index)];
     s.upper[size_t(e.index)] = normBound(e.upper) / scale_[size_t(e.index)];
   }
-  for (const PinBoundEdit& e : b.rows) {
+  for (const BoundEdit& e : b.rows) {
     if (unsigned(e.index) >= unsigned(m_)) continue;
     const int v = n_ + e.index;
     noteBoundCost(v);
@@ -2309,10 +2309,10 @@ void DualSimplex::setBoundsRaw(const PinEdits& b) {
   }
 }
 
-PinResult DualSimplex::solveFromBasis(const LpBasis& basis, const PinRequest& request, WeightMode weights,
-                                      const PinEdits* bounds) {
+Result DualSimplex::solveFromBasis(const LpBasis& basis, const Request& request, WeightMode weights,
+                                      const Edits* bounds) {
   const uint64_t entry0_ = cycles();
-  PinResult res;
+  Result res;
   measureDual_ = request.measureDual;
   solveStart_ = std::chrono::steady_clock::now();
   solveIterations_ = 0;
@@ -2332,12 +2332,12 @@ PinResult DualSimplex::solveFromBasis(const LpBasis& basis, const PinRequest& re
   ++counters_.solves;
   ++counters_.coldSolves;
   if (!loaded_) {
-    finish(res, PinStatus::kUnreliable, PinDecline::kNoModel);
+    finish(res, Status::kUnreliable, Decline::kNoModel);
     return res;
   }
   if (bounds && badCostEdit(*bounds)) {
     state_.valid = false;
-    finish(res, PinStatus::kUnreliable, PinDecline::kBadEdit);
+    finish(res, Status::kUnreliable, Decline::kBadEdit);
     return res;
   }
   if (artCount_ != 0) releaseAllArtificial(false);  // statuses are reinstalled
@@ -2350,11 +2350,11 @@ PinResult DualSimplex::solveFromBasis(const LpBasis& basis, const PinRequest& re
   primalPhase2Ran_ = false;
   dualFeasibleKnown_ = false;
   if (bounds) setBoundsRaw(*bounds);
-  if (request.method == PinMethod::kPrimal && basis.valid) {
+  if (request.method == Method::kPrimal && basis.valid) {
     // Cold primal start: install without the dual repair; primal
     // phase 2 from a primal feasible vertex, else the ordinary dual path.
     if (!installBasis(basis, weights, false)) {
-      finish(res, PinStatus::kUnreliable, PinDecline::kNoFactor);
+      finish(res, Status::kUnreliable, Decline::kNoFactor);
       return res;
     }
     DualState& s = state_;
@@ -2392,7 +2392,7 @@ PinResult DualSimplex::solveFromBasis(const LpBasis& basis, const PinRequest& re
     return (counters_.extraCycles[kXColdEntry] += cycles() - entry0_, coldEntry_ = true, iterate(request, res));
   }
   if (!installBasis(basis, weights)) {
-    finish(res, PinStatus::kUnreliable, PinDecline::kNoFactor);
+    finish(res, Status::kUnreliable, Decline::kNoFactor);
     return res;
   }
   return (counters_.extraCycles[kXColdEntry] += cycles() - entry0_, coldEntry_ = true, iterate(request, res));
@@ -2400,8 +2400,8 @@ PinResult DualSimplex::solveFromBasis(const LpBasis& basis, const PinRequest& re
 
 // A cost edit the engine cannot take (non-finite).  The solve declines and
 // the state is dropped, so no later solve continues from the old costs.
-bool DualSimplex::badCostEdit(const PinEdits& edits) const {
-  for (const PinCostEdit& c : edits.costs)
+bool DualSimplex::badCostEdit(const Edits& edits) const {
+  for (const CostEdit& c : edits.costs)
     if (!std::isfinite(c.cost)) return true;
   if (edits.colCost)
     for (int j = 0; j < n_; ++j)
@@ -2409,8 +2409,8 @@ bool DualSimplex::badCostEdit(const PinEdits& edits) const {
   return false;
 }
 
-PinResult DualSimplex::solve(const PinEdits& edits, const PinRequest& request) {
-  PinResult res;
+Result DualSimplex::solve(const Edits& edits, const Request& request) {
+  Result res;
   const uint64_t entry0_ = cycles();
   measureDual_ = request.measureDual;
   solveStart_ = std::chrono::steady_clock::now();
@@ -2438,19 +2438,19 @@ PinResult DualSimplex::solve(const PinEdits& edits, const PinRequest& request) {
   if (loaded_ && badCostEdit(edits)) {
     state_.valid = false;
     dualFeasibleKnown_ = false;
-    finish(res, PinStatus::kUnreliable, PinDecline::kBadEdit);
+    finish(res, Status::kUnreliable, Decline::kBadEdit);
     return res;
   }
   if (!loaded_ || !state_.valid) {
     // Costs still follow the edits (the caller's cold solve recomputes d).
     if (loaded_ && edits.hasCostEdits()) {
-      PinEdits costsOnly;
+      Edits costsOnly;
       costsOnly.costs = edits.costs;
       costsOnly.colCost = edits.colCost;
       setBoundsRaw(costsOnly);
     }
     dualFeasibleKnown_ = false;
-    finish(res, PinStatus::kUnreliable, loaded_ ? PinDecline::kNoFactor : PinDecline::kNoModel);
+    finish(res, Status::kUnreliable, loaded_ ? Decline::kNoFactor : Decline::kNoModel);
     return res;
   }
   // Cost edits first: edited nonbasics are then placed by the new
@@ -2483,12 +2483,12 @@ PinResult DualSimplex::solve(const PinEdits& edits, const PinRequest& request) {
                  colRhs_);
     }
   } else {
-    for (const PinBoundEdit& e : edits.cols) {
+    for (const BoundEdit& e : edits.cols) {
       if (unsigned(e.index) >= unsigned(n_)) continue;
       const int v = e.index;
       applyBound(v, normBound(e.lower) / scale_[size_t(v)], normBound(e.upper) / scale_[size_t(v)], colRhs_);
     }
-    for (const PinBoundEdit& e : edits.rows) {
+    for (const BoundEdit& e : edits.rows) {
       if (unsigned(e.index) >= unsigned(m_)) continue;
       const int v = n_ + e.index;
       applyBound(v, normBound(e.lower) / scale_[size_t(v)], normBound(e.upper) / scale_[size_t(v)], colRhs_);
@@ -2509,7 +2509,7 @@ PinResult DualSimplex::solve(const PinEdits& edits, const PinRequest& request) {
   // Primal phase 2 when the edited state is primal feasible and dual
   // infeasible; with primal infeasibility the dual path repairs the
   // cost-edit wrong signs (flip boxed, cost-shift the rest) and iterates.
-  if (request.method != PinMethod::kDual && (costEditSolve_ || request.method == PinMethod::kPrimal) &&
+  if (request.method != Method::kDual && (costEditSolve_ || request.method == Method::kPrimal) &&
       artCount_ == 0 && !needPhase1_) {
     DualState& s = state_;
     size_t k = 0;
@@ -2523,7 +2523,7 @@ PinResult DualSimplex::solve(const PinEdits& edits, const PinRequest& request) {
     }
     s.infeasList.resize(k);
     if (k == 0) {
-      const bool useCand = costEditSolve_ && pCandComplete_ && request.method != PinMethod::kPrimal;
+      const bool useCand = costEditSolve_ && pCandComplete_ && request.method != Method::kPrimal;
       const bool dualInf = useCand ? candidatesDualInfeasible() : (!dualFeasible() || unboxedWrongSign());
       if (dualInf) {
         ++counters_.primalEntries;
@@ -2584,7 +2584,7 @@ PinResult DualSimplex::solve(const PinEdits& edits, const PinRequest& request) {
       // fresh factor and let the dual loop finish (6.5 drift path).
       ++verifyFailuresThisSolve_;
       if (!refactorAndRecompute(true)) {
-        finish(res, PinStatus::kUnreliable, PinDecline::kNoFactor);
+        finish(res, Status::kUnreliable, Decline::kNoFactor);
         return res;
       }
       fixDualInfeasibility(true);
@@ -3802,19 +3802,19 @@ DualSimplex::Farkas DualSimplex::farkasTest(int r, double sign) {
 
 double DualSimplex::scaledObjectiveToOriginal() const { return lp_.offset() + state_.objective; }
 
-void DualSimplex::finish(PinResult& res, PinStatus status, PinDecline reason) {
+void DualSimplex::finish(Result& res, Status status, Decline reason) {
   flushPositionX();
   CycleScope scope_(counters_.extraCycles[kXFinish]);
   // No state with artificial bounds is returned: the next solve diffs
   // bounds against the state, and checkpoints copy it.
   {
     const bool move =
-        state_.valid && status != PinStatus::kUnreliable && factor_.refactorReason() == RefactorReason::kNone;
+        state_.valid && status != Status::kUnreliable && factor_.refactorReason() == RefactorReason::kNone;
     if (artCount_ != 0) releaseAllArtificial(move);
     // a limit exit inside phase 1 on a large LP: the next warm solve
     // removes the shifts and runs phase 1 again (phase1Resume_).
     phase1Resume_ = move && cfg_.phase1LargeRows > 0 && m_ >= cfg_.phase1LargeRows && (phase1Active_ || needPhase1_) &&
-                    (status == PinStatus::kIterationLimit || status == PinStatus::kTimeLimit);
+                    (status == Status::kIterationLimit || status == Status::kTimeLimit);
     if (phase1Active_) endPhase1(move);
     if (needPhase1_ && move) shiftUnboxedWrongSigns();
     needPhase1_ = false;
@@ -3832,35 +3832,35 @@ void DualSimplex::finish(PinResult& res, PinStatus status, PinDecline reason) {
   res.status = status;
   res.reason = reason;
   res.iterations = solveIterations_;
-  res.dualInfeasibility = exitScanned_ && exitScanMeasured_ && status == PinStatus::kOptimal ? exitScanDual_ : -1;
-  exitDualClean_ = exitScanned_ && status == PinStatus::kOptimal && !exitScanPlain_;
+  res.dualInfeasibility = exitScanned_ && exitScanMeasured_ && status == Status::kOptimal ? exitScanDual_ : -1;
+  exitDualClean_ = exitScanned_ && status == Status::kOptimal && !exitScanPlain_;
   exitScanned_ = false;
-  res.hasRay = status == PinStatus::kInfeasible && hasRay_;
+  res.hasRay = status == Status::kInfeasible && hasRay_;
   res.objective = state_.valid ? scaledObjectiveToOriginal() : kLpInf;
   res.objectiveIsBound = false;
   res.dualBound = -kLpInf;
   exportBoundDuals_ = false;
-  // Exported objective by status (see PinResult).
+  // Exported objective by status (see Result).
   switch (status) {
-    case PinStatus::kOptimal:
+    case Status::kOptimal:
       res.objectiveIsBound = true;
       break;
-    case PinStatus::kInfeasible:
+    case Status::kInfeasible:
       res.objective = kLpInf;
       res.objectiveIsBound = true;
       break;
-    case PinStatus::kUnbounded:
+    case Status::kUnbounded:
       res.objective = -kLpInf;
       break;
-    case PinStatus::kCutoff:
+    case Status::kCutoff:
       // The verified Lagrangian bound of the claim, not the shifted
       // incremental objective.
       res.objective = res.dualBound = lastDualBound_;
       res.objectiveIsBound = true;
       exportBoundDuals_ = true;
       break;
-    case PinStatus::kIterationLimit:
-    case PinStatus::kTimeLimit: {
+    case Status::kIterationLimit:
+    case Status::kTimeLimit: {
       double L = -kLpInf;
       if (state_.valid && lagrangianBound(L)) {
         lastDualBound_ = L;
@@ -3885,7 +3885,7 @@ void DualSimplex::finish(PinResult& res, PinStatus status, PinDecline reason) {
   lastObjective_ = res.objective;
   // The next solve's cost edits move the only reduced costs that can turn
   // wrong-signed iff this state is dual feasible (Optimal).
-  dualFeasibleKnown_ = status == PinStatus::kOptimal && state_.valid;
+  dualFeasibleKnown_ = status == Status::kOptimal && state_.valid;
   {
     // Diagnostic (BEERS_PIN_SOLVE_LOG=<path>): one line per solve -- cold
     // entry, primal infeasibilities at entry, columns perturbed at entry,
@@ -3897,7 +3897,7 @@ void DualSimplex::finish(PinResult& res, PinStatus status, PinDecline reason) {
                    res.objective);
   }
   res.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - solveStart_).count();
-  if (status == PinStatus::kUnreliable) {
+  if (status == Status::kUnreliable) {
     // The fallback answers this solve; our state is no longer a valid warm
     // start (it may be dual infeasible without shifts).  The caller reseeds.
     state_.valid = false;
@@ -4142,8 +4142,8 @@ void DualSimplex::iterateEntry() {
 // check at the top of every pass.
 DualSimplex::LoopStep DualSimplex::passChecks(IterLoop& L) {
   DualState& s = state_;
-  const PinRequest& req = L.req;
-  PinResult& res = L.res;
+  const Request& req = L.req;
+  Result& res = L.res;
   bool& removalHolds = L.removalHolds;
   bool& afterCleanRemoval = L.afterCleanRemoval;
   const int64_t hardCap = L.hardCap;
@@ -4158,22 +4158,22 @@ DualSimplex::LoopStep DualSimplex::passChecks(IterLoop& L) {
   posCarry_ = false;
   // Limits.
   if (solveIterations_ >= req.iterationLimit) {
-    finish(res, PinStatus::kIterationLimit, PinDecline::kNone);
+    finish(res, Status::kIterationLimit, Decline::kNone);
     return LoopStep::kReturn;
   }
   if ((solveIterations_ & 15) == 15) {
     if (req.interrupt && req.interrupt->load(std::memory_order_relaxed)) {
-      finish(res, PinStatus::kUnreliable, PinDecline::kInterrupted);
+      finish(res, Status::kUnreliable, Decline::kInterrupted);
       return LoopStep::kReturn;
     }
     if (req.timeLimit < kLpInf &&
         std::chrono::duration<double>(std::chrono::steady_clock::now() - solveStart_).count() > req.timeLimit) {
-      finish(res, PinStatus::kTimeLimit, PinDecline::kNone);
+      finish(res, Status::kTimeLimit, Decline::kNone);
       return LoopStep::kReturn;
     }
   }
   if (solveIterations_ >= hardCap) {
-    finish(res, PinStatus::kUnreliable, PinDecline::kStall);
+    finish(res, Status::kUnreliable, Decline::kStall);
     return LoopStep::kReturn;
   }
   // Refactor trigger (5.4): recompute x_B and d from scratch.
@@ -4186,7 +4186,7 @@ DualSimplex::LoopStep DualSimplex::passChecks(IterLoop& L) {
     counters_.cycles[kCycRefactor] += cycles() - tf_;
     if (!okf_) {
       s.valid = false;
-      finish(res, PinStatus::kUnreliable, PinDecline::kNoFactor);
+      finish(res, Status::kUnreliable, Decline::kNoFactor);
       return LoopStep::kReturn;
     }
     fixDualInfeasibility(true);
@@ -4202,7 +4202,7 @@ DualSimplex::LoopStep DualSimplex::passChecks(IterLoop& L) {
   // Cutoff: exact Lagrangian bound once the objective passes it.
   if (!phase1Active_ && req.cutoff < kLpInf && lp_.offset() + s.objective > req.cutoff &&
       (removalHolds = false, cutoffTrigger(req.cutoff, false))) {
-    finish(res, PinStatus::kCutoff, PinDecline::kNone);
+    finish(res, Status::kCutoff, Decline::kNone);
     return LoopStep::kReturn;
   }
   return LoopStep::kNext;
@@ -4211,8 +4211,8 @@ DualSimplex::LoopStep DualSimplex::passChecks(IterLoop& L) {
 // CHUZR: the leaving row (P.r; < 0: none, the pass ends in optimalityExit).
 DualSimplex::LoopStep DualSimplex::chooseRow(IterLoop& L, Pivot& P) {
   DualState& s = state_;
-  const PinRequest& req = L.req;
-  PinResult& res = L.res;
+  const Request& req = L.req;
+  Result& res = L.res;
   int& r = P.r;
   // CHUZR.
   {
@@ -4226,7 +4226,7 @@ DualSimplex::LoopStep DualSimplex::chooseRow(IterLoop& L, Pivot& P) {
     ++counters_.blockRefactors;
     if (!refactorAndRecompute(true)) {
       s.valid = false;
-      finish(res, PinStatus::kUnreliable, PinDecline::kNoFactor);
+      finish(res, Status::kUnreliable, Decline::kNoFactor);
       return LoopStep::kReturn;
     }
     fixDualInfeasibility(true);
@@ -4241,15 +4241,15 @@ DualSimplex::LoopStep DualSimplex::chooseRow(IterLoop& L, Pivot& P) {
 // the Optimal verification.  Never kNext.
 DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   DualState& s = state_;
-  const PinRequest& req = L.req;
-  PinResult& res = L.res;
+  const Request& req = L.req;
+  Result& res = L.res;
   bool& removalHolds = L.removalHolds;
   bool& afterCleanRemoval = L.afterCleanRemoval;
   const bool unprovenRejected = L.unprovenRejected;
   flushPositionX();
   if (!s.infeasList.empty()) {
-    finish(res, PinStatus::kUnreliable,
-           unprovenRejected ? PinDecline::kUnprovenInfeasible : PinDecline::kPivotRejected);
+    finish(res, Status::kUnreliable,
+           unprovenRejected ? Decline::kUnprovenInfeasible : Decline::kPivotRejected);
     return LoopStep::kReturn;
   }
   if (phase1Active_) {
@@ -4267,13 +4267,13 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   if (!s.shifted.empty()) {
     // A cutoff claim does not need the shifts removed (L(y) charges them).
     if (req.cutoff < kLpInf && lp_.offset() + s.objective > req.cutoff && cutoffTrigger(req.cutoff, true)) {
-      finish(res, PinStatus::kCutoff, PinDecline::kNone);
+      finish(res, Status::kCutoff, Decline::kNone);
       return LoopStep::kReturn;
     }
     const bool dualInfeasible = removeShifts();
     if (dualInfeasible) {
       if (shiftRounds_ >= 3) {
-        finish(res, PinStatus::kUnreliable, PinDecline::kDualInfeasibleAfterShift);
+        finish(res, Status::kUnreliable, Decline::kDualInfeasibleAfterShift);
         return LoopStep::kReturn;
       }
       ++shiftRounds_;
@@ -4378,7 +4378,7 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   // flip, polish pivot or fresh values).
   if (!removalHolds && !dualFeasible()) {
     if (shiftRounds_ >= 3) {
-      finish(res, PinStatus::kUnreliable, PinDecline::kDualInfeasibleAfterShift);
+      finish(res, Status::kUnreliable, Decline::kDualInfeasibleAfterShift);
       return LoopStep::kReturn;
     }
     ++shiftRounds_;
@@ -4411,12 +4411,12 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   }
   if (!verified) {
     if (++verifyFailuresThisSolve_ >= 2) {
-      finish(res, PinStatus::kUnreliable, PinDecline::kDrift);
+      finish(res, Status::kUnreliable, Decline::kDrift);
       return LoopStep::kReturn;
     }
     const bool okf = refactorAndRecompute(true);
     if (!okf) {
-      finish(res, PinStatus::kUnreliable, PinDecline::kNoFactor);
+      finish(res, Status::kUnreliable, Decline::kNoFactor);
       return LoopStep::kReturn;
     }
     fixDualInfeasibility(true);
@@ -4450,7 +4450,7 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   if ((cleanupRounds_ >= 4 && xs.boxed && collectBoxedWrongSign()) ||
       (unboxedRounds_ >= 2 && xs.unboxed && unboxedWrongSign())) {
     s.wrongSign.clear();
-    finish(res, PinStatus::kUnreliable, PinDecline::kDualInfeasibleAfterShift);
+    finish(res, Status::kUnreliable, Decline::kDualInfeasibleAfterShift);
     return LoopStep::kReturn;
   }
   finishOptimalScanned(res, xs);
@@ -4622,8 +4622,8 @@ void DualSimplex::tieLadder(Pivot& P) {
 // polish end, rejected row, phase-1 ending, Farkas certificate.
 DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
   DualState& s = state_;
-  const PinRequest& req = L.req;
-  PinResult& res = L.res;
+  const Request& req = L.req;
+  Result& res = L.res;
   bool& infeasRetried = L.infeasRetried;
   bool& unprovenRejected = L.unprovenRejected;
   int& pivotRejections = L.pivotRejections;
@@ -4680,7 +4680,7 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
     rho_.clear();
     alphaRow_.clear();
     if (++pivotRejections >= 3) {
-      finish(res, PinStatus::kUnreliable, PinDecline::kPivotRejected);
+      finish(res, Status::kUnreliable, Decline::kPivotRejected);
       return LoopStep::kReturn;
     }
     return LoopStep::kContinue;
@@ -4696,7 +4696,7 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
   if (rt == RatioTest::kNoCandidate) {
     const Farkas ray = farkasTest(r, sign);
     if (ray == Farkas::kProven) {
-      finish(res, PinStatus::kInfeasible, PinDecline::kNone);
+      finish(res, Status::kInfeasible, Decline::kNone);
       return LoopStep::kReturn;
     }
     rho_.clear();
@@ -4731,7 +4731,7 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
       if (viol > tol && farkasGap_ > tol) {
         ++counters_.absoluteClaims;
         hasRay_ = true;
-        finish(res, PinStatus::kInfeasible, PinDecline::kNone);
+        finish(res, Status::kInfeasible, Decline::kNone);
         return LoopStep::kReturn;
       }
       ++counters_.absoluteRefused;
@@ -4761,7 +4761,7 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
     rejected_[size_t(r)] = 1;
     rejectedList_.push_back(r);
     if (rejectedList_.size() >= 8) {
-      finish(res, PinStatus::kUnreliable, PinDecline::kUnprovenInfeasible);
+      finish(res, Status::kUnreliable, Decline::kUnprovenInfeasible);
       return LoopStep::kReturn;
     }
     return LoopStep::kContinue;
@@ -4773,8 +4773,8 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
 // FTRAN a_q and the alpha consistency check (P.q, P.acr).
 DualSimplex::LoopStep DualSimplex::ftranColumn(IterLoop& L, Pivot& P) {
   DualState& s = state_;
-  const PinRequest& req = L.req;
-  PinResult& res = L.res;
+  const Request& req = L.req;
+  Result& res = L.res;
   const int r = P.r, p = P.p;
   const bool ties = P.ties;
   const int q = ratio_.entering();
@@ -4793,7 +4793,7 @@ DualSimplex::LoopStep DualSimplex::ftranColumn(IterLoop& L, Pivot& P) {
     alphaRow_.clear();
     alphaCol_.clear();
     if (accuracyFailuresThisSolve_ >= 3) {
-      finish(res, PinStatus::kUnreliable, PinDecline::kAccuracy);
+      finish(res, Status::kUnreliable, Decline::kAccuracy);
       return LoopStep::kReturn;
     }
     if (accuracyFailuresThisSolve_ == 2) factor_.setRaisedThreshold(true);
@@ -4916,7 +4916,7 @@ void DualSimplex::updateIterate(IterLoop& L, Pivot& P) {
   double& logThetaP = P.logThetaP;
   {
     CycleScope us_(counters_.extraCycles[kXUpdates]);
-    const uint64_t tu0_ = pinTimers() ? cycles() : 0;
+    const uint64_t tu0_ = timersOn() ? cycles() : 0;
     // Dual update.
     if (vBaseValid_) {
       // Verification base: y moves on supp(rho) (and on the rows of a
@@ -4970,7 +4970,7 @@ void DualSimplex::updateIterate(IterLoop& L, Pivot& P) {
       // order; a position's mark reads only its own variable).
       const bool marksAfter = c >= kMarkPassMin;
       uint64_t tu1_ = 0;
-      if (pinTimers()) {
+      if (timersOn()) {
         tu1_ = cycles();
         counters_.updateCycles[kUpdDual] += tu1_ - tu0_;
         counters_.updateEntries += c;
@@ -4978,7 +4978,7 @@ void DualSimplex::updateIterate(IterLoop& L, Pivot& P) {
       // Long columns (or carried arrays) run on the position arrays.
       if (!posValid_ && marksAfter) {
         gatherPositionArrays();
-        if (pinTimers()) {
+        if (timersOn()) {
           const uint64_t t = cycles();
           counters_.updateCycles[kUpdGather] += t - tu1_;
           tu1_ = t;
@@ -5044,12 +5044,12 @@ void DualSimplex::updateIterate(IterLoop& L, Pivot& P) {
           }
         }
         uint64_t tu2_ = 0;
-        if (pinTimers()) {
+        if (timersOn()) {
           tu2_ = cycles();
           counters_.updateCycles[kUpdPrimalWeight] += tu2_ - tu1_;
         }
         if (marksAfter && !exactUpdate) s.markPositionsAt(ci, c, r, bx, blo, bup, btol);
-        if (pinTimers()) counters_.updateCycles[kUpdMarks] += cycles() - tu2_;
+        if (timersOn()) counters_.updateCycles[kUpdMarks] += cycles() - tu2_;
       } else if (exactUpdate) {
         for (int a = 0; a < c; ++a) {
           const int i = ci[a];
@@ -5078,12 +5078,12 @@ void DualSimplex::updateIterate(IterLoop& L, Pivot& P) {
       }
       if (!posValid_) {
         uint64_t tu2_ = 0;
-        if (pinTimers()) {
+        if (timersOn()) {
           tu2_ = cycles();
           counters_.updateCycles[kUpdPrimalWeight] += tu2_ - tu1_;
         }
         if (marksAfter) s.markPositions(ci, c, r, tolP);
-        if (pinTimers()) counters_.updateCycles[kUpdMarks] += cycles() - tu2_;
+        if (timersOn()) counters_.updateCycles[kUpdMarks] += cycles() - tu2_;
       }
       s.objective += dobj;
       s.objective += s.cost[size_t(p)] * (bound - (posValid_ ? posX_[size_t(r)] : x[p]));
@@ -5159,8 +5159,8 @@ void DualSimplex::changeBasis(const Pivot& P) {
 // tied nonbasics once; the second stall declines.
 DualSimplex::LoopStep DualSimplex::checkStall(IterLoop& L) {
   DualState& s = state_;
-  const PinRequest& req = L.req;
-  PinResult& res = L.res;
+  const Request& req = L.req;
+  Result& res = L.res;
   const int nm = L.nm;
   const int window = L.window;
   int64_t& windowStart = L.windowStart;
@@ -5181,7 +5181,7 @@ DualSimplex::LoopStep DualSimplex::checkStall(IterLoop& L) {
       posCarry_ = false;
       ++counters_.stalls;
       if (++stallCount_ >= 2) {
-        finish(res, PinStatus::kUnreliable, PinDecline::kStall);
+        finish(res, Status::kUnreliable, Decline::kStall);
         return LoopStep::kReturn;
       }
       ++counters_.perturbations;
@@ -5202,7 +5202,7 @@ DualSimplex::LoopStep DualSimplex::checkStall(IterLoop& L) {
   return LoopStep::kNext;
 }
 
-PinResult DualSimplex::iterate(const PinRequest& req, PinResult res) {
+Result DualSimplex::iterate(const Request& req, Result res) {
   iterateEntry();
   DualState& s = state_;
   IterLoop L(req, res);
@@ -5247,7 +5247,7 @@ PinResult DualSimplex::iterate(const PinRequest& req, PinResult res) {
   }
 }
 
-int DualSimplex::primalCleanup(const PinRequest& req) {
+int DualSimplex::primalCleanup(const Request& req) {
   CycleScope scope_(counters_.extraCycles[kXPrimalCleanup]);
   DualState& s = state_;
   ++counters_.primalCleanups;
@@ -5492,7 +5492,7 @@ void DualSimplex::setBaseCost(int j, double c) {
   }
 }
 
-int DualSimplex::applyCostEdits(const PinEdits& edits) {
+int DualSimplex::applyCostEdits(const Edits& edits) {
   CycleScope scope_(counters_.primalCycles[kPrimCostEntry]);
   DualState& s = state_;
   for (int32_t v : pCand_) pInCand_[size_t(v)] = 0;
@@ -5530,7 +5530,7 @@ int DualSimplex::applyCostEdits(const PinEdits& edits) {
   if (edits.colCost) {
     for (int j = 0; j < n_; ++j) one(j, edits.colCost[j]);
   } else {
-    for (const PinCostEdit& e : edits.costs) one(int(e.index), e.cost);
+    for (const CostEdit& e : edits.costs) one(int(e.index), e.cost);
   }
   if (rowRhs_.count() > 0 || !rowRhs_.indexed()) {
     factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
@@ -5572,8 +5572,8 @@ bool DualSimplex::candidatesDualInfeasible() {
   return false;
 }
 
-int DualSimplex::cleanupPrimal(const PinRequest& req) {
-  primalFailReason_ = PinDecline::kDualInfeasibleAfterShift;
+int DualSimplex::cleanupPrimal(const Request& req) {
+  primalFailReason_ = Decline::kDualInfeasibleAfterShift;
   if (costEditSolve_) {
     pCandComplete_ = false;  // shift removal moved reduced costs untracked
     return primalPhase2(req);
@@ -5581,7 +5581,7 @@ int DualSimplex::cleanupPrimal(const PinRequest& req) {
   return primalCleanup(req);
 }
 
-bool DualSimplex::endPrimal(int code, PinResult& res) {
+bool DualSimplex::endPrimal(int code, Result& res) {
   switch (code) {
     case 0:
       return false;
@@ -5589,22 +5589,22 @@ bool DualSimplex::endPrimal(int code, PinResult& res) {
       fixDualInfeasibility(true);
       return false;
     case 3:
-      finish(res, PinStatus::kIterationLimit, PinDecline::kNone);
+      finish(res, Status::kIterationLimit, Decline::kNone);
       return true;
     case 4:
-      finish(res, PinStatus::kUnbounded, PinDecline::kNone);
+      finish(res, Status::kUnbounded, Decline::kNone);
       return true;
     case 5:
-      finish(res, PinStatus::kUnreliable, PinDecline::kUnprovenUnbounded);
+      finish(res, Status::kUnreliable, Decline::kUnprovenUnbounded);
       return true;
     case 6:
-      finish(res, PinStatus::kTimeLimit, PinDecline::kNone);
+      finish(res, Status::kTimeLimit, Decline::kNone);
       return true;
     case 7:
-      finish(res, PinStatus::kUnreliable, PinDecline::kInterrupted);
+      finish(res, Status::kUnreliable, Decline::kInterrupted);
       return true;
     default:
-      finish(res, PinStatus::kUnreliable, primalFailReason_);
+      finish(res, Status::kUnreliable, primalFailReason_);
       return true;
   }
 }
@@ -5926,7 +5926,7 @@ inline void DualSimplex::primalSetWeight(int v, double w) {
 // top of every primal iteration.
 DualSimplex::LoopStep DualSimplex::primalChecks(PrimalLoop& L) {
   DualState& s = state_;
-  const PinRequest& req = L.req;
+  const Request& req = L.req;
   int& code = L.code;
   const int64_t maxIter = L.maxIter;
   const int64_t runIt = L.runIt;
@@ -5946,13 +5946,13 @@ DualSimplex::LoopStep DualSimplex::primalChecks(PrimalLoop& L) {
     }
   }
   if (runIt >= maxIter) {
-    primalFailReason_ = PinDecline::kStall;
+    primalFailReason_ = Decline::kStall;
     code = 1;
     return LoopStep::kReturn;
   }
   if (factor_.refactorReason() != RefactorReason::kNone || updateCapDue()) {
     if (!refactorAndRecompute(true)) {
-      primalFailReason_ = PinDecline::kNoFactor;
+      primalFailReason_ = Decline::kNoFactor;
       code = 1;
       return LoopStep::kReturn;
     }
@@ -5976,7 +5976,7 @@ DualSimplex::LoopStep DualSimplex::primalChecks(PrimalLoop& L) {
 // Pricing over the candidate set (P.q; none: the run ends).
 DualSimplex::LoopStep DualSimplex::primalPrice(PrimalLoop& L, PrimalPivot& P) {
   DualState& s = state_;
-  const PinRequest& req = L.req;
+  const Request& req = L.req;
   int& code = L.code;
   // Pricing over the candidate set (lazily compacted).
   int& q = P.q;
@@ -6005,7 +6005,7 @@ DualSimplex::LoopStep DualSimplex::primalPrice(PrimalLoop& L, PrimalPivot& P) {
   }
   if (q < 0) {
     if (!pRejList_.empty()) {
-      primalFailReason_ = PinDecline::kPivotRejected;
+      primalFailReason_ = Decline::kPivotRejected;
       code = 1;
     } else {
       code = 0;
@@ -6160,7 +6160,7 @@ void DualSimplex::primalRatio(PrimalLoop& L, PrimalPivot& P) {
 // one retry from a fresh factor, then the unbounded claim).
 DualSimplex::LoopStep DualSimplex::primalFlipOrRay(PrimalLoop& L, PrimalPivot& P) {
   DualState& s = state_;
-  const PinRequest& req = L.req;
+  const Request& req = L.req;
   int& code = L.code;
   bool& unboundedRetried = L.unboundedRetried;
   int& unboundedQ = L.unboundedQ;
@@ -6243,7 +6243,7 @@ DualSimplex::LoopStep DualSimplex::primalFlipOrRay(PrimalLoop& L, PrimalPivot& P
 // and the alpha consistency check (P.acr, P.p, P.wr).
 DualSimplex::LoopStep DualSimplex::primalPivotRow(PrimalLoop& L, PrimalPivot& P) {
   DualState& s = state_;
-  const PinRequest& req = L.req;
+  const Request& req = L.req;
   int& code = L.code;
   const int q = P.q, r = P.r;
   const double dir = P.dir;
@@ -6268,7 +6268,7 @@ DualSimplex::LoopStep DualSimplex::primalPivotRow(PrimalLoop& L, PrimalPivot& P)
   }
   if (std::fabs(acr) < 1e-7) {
     alphaCol_.clear();
-    primalFailReason_ = PinDecline::kPivotRejected;
+    primalFailReason_ = Decline::kPivotRejected;
     code = 1;
     return LoopStep::kReturn;
   }
@@ -6292,7 +6292,7 @@ DualSimplex::LoopStep DualSimplex::primalPivotRow(PrimalLoop& L, PrimalPivot& P)
     factor_.flagAccuracyFailure();
     ++counters_.accuracyFailures;
     if (++accuracyFailuresThisSolve_ >= 3) {
-      primalFailReason_ = PinDecline::kAccuracy;
+      primalFailReason_ = Decline::kAccuracy;
       code = 1;
       return LoopStep::kReturn;
     }
@@ -6509,7 +6509,7 @@ int DualSimplex::primalExit(PrimalLoop& L) {
   return code;
 }
 
-int DualSimplex::primalPhase2(const PinRequest& req) {
+int DualSimplex::primalPhase2(const Request& req) {
   CycleScope scope_(counters_.extraCycles[kXPrimalCleanup]);
   DualState& s = state_;
   ++counters_.primalRuns;

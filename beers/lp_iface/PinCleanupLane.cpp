@@ -140,13 +140,13 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
     clearEditLog();
   }
   beers::lp::DualSimplex& ds = *ds_;
-  beers::lp::PinRequest req;
+  beers::lp::Request req;
   req.cutoff = request.objective_cutoff;
   req.iterationLimit = iteration_limit;
   req.timeLimit = request.time_limit;
   req.interrupt = request.interrupt;
   req.measureDual = !(request.hints & kLpHintNoQualityMeasures);
-  req.method = beers::lp::PinMethod::kAuto;
+  req.method = beers::lp::Method::kAuto;
   if (native_work_stop < kLpInf) {
     // Clamped requests (root overlay, deterministic workers) stay on
     // the native solver; the lane restarts cold afterwards.  Under a derived
@@ -194,7 +194,7 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
   edits_.rowLower = row_lower;
   edits_.rowUpper = row_upper;
   const int64_t primal0 = ds.counters().primalPhase2Iterations;
-  beers::lp::PinResult res;
+  beers::lp::Result res;
   if (cold) {
     edits_.full = true;
     edits_.colCost = col_cost;
@@ -205,8 +205,8 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
     // Cold primal start (shaped admitted it): primal phase 2 from the
     // given basis, DSE weights carried from the live state.
     const bool primal_start = method == LpMethod::kPrimalSimplex && basis.valid;
-    beers::lp::PinRequest creq = req;
-    if (primal_start) creq.method = beers::lp::PinMethod::kPrimal;
+    beers::lp::Request creq = req;
+    if (primal_start) creq.method = beers::lp::Method::kPrimal;
     const int64_t infeas0 = ds.counters().primalColdInfeasible;
     res = ds.solveFromBasis(basis, creq,
                             primal_start ? beers::lp::WeightMode::kCarry
@@ -274,7 +274,7 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
   result.max_dual_infeasibility = kLpInf;
   bool answered = true;
   switch (res.status) {
-    case beers::lp::PinStatus::kOptimal: {
+    case beers::lp::Status::kOptimal: {
       result.status = LpStatus::kOptimal;
       result.native_status = lp_.nativeStatusCode(LpStatus::kOptimal);
       result.primal_status = LpSolutionStatus::kFeasible;
@@ -284,7 +284,7 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
                                 result.max_dual_infeasibility);
       break;
     }
-    case beers::lp::PinStatus::kInfeasible:
+    case beers::lp::Status::kInfeasible:
       // Only with a verified ray (tolP-relaxed Farkas test): anything else is a
       // decline.
       answered = res.hasRay;
@@ -292,18 +292,18 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
       result.native_status = lp_.nativeStatusCode(LpStatus::kInfeasible);
       result.primal_status = LpSolutionStatus::kInfeasible;
       break;
-    case beers::lp::PinStatus::kUnbounded:
+    case beers::lp::Status::kUnbounded:
       result.status = LpStatus::kUnbounded;
       result.native_status = lp_.nativeStatusCode(LpStatus::kUnbounded);
       result.primal_status = LpSolutionStatus::kFeasible;
       result.dual_status = LpSolutionStatus::kInfeasible;
       break;
-    case beers::lp::PinStatus::kCutoff:
+    case beers::lp::Status::kCutoff:
       result.status = LpStatus::kObjectiveCutoff;
       result.native_status = lp_.nativeStatusCode(LpStatus::kObjectiveCutoff);
       result.dual_status = LpSolutionStatus::kFeasible;
       break;
-    case beers::lp::PinStatus::kIterationLimit:
+    case beers::lp::Status::kIterationLimit:
       if (lane_cap < kLpCountInf && res.iterations >= lane_cap) {
         // The lane's own cap, not the caller's limit: native finishes.
         ++stats_.cap_declines;
@@ -314,7 +314,7 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
       result.status = LpStatus::kIterationLimit;
       result.native_status = lp_.nativeStatusCode(LpStatus::kIterationLimit);
       break;
-    case beers::lp::PinStatus::kTimeLimit:
+    case beers::lp::Status::kTimeLimit:
       result.status = LpStatus::kTimeLimit;
       result.native_status = lp_.nativeStatusCode(LpStatus::kTimeLimit);
       break;
@@ -322,16 +322,16 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
       answered = false;
       break;
   }
-  if (!res.objectiveIsBound && res.status != beers::lp::PinStatus::kOptimal &&
-      res.status != beers::lp::PinStatus::kUnbounded)
+  if (!res.objectiveIsBound && res.status != beers::lp::Status::kOptimal &&
+      res.status != beers::lp::Status::kUnbounded)
     result.objective = -kLpInf;
-  if (res.status == beers::lp::PinStatus::kOptimal && res.iterations >= 0)
+  if (res.status == beers::lp::Status::kOptimal && res.iterations >= 0)
     it_ewma_ = it_ewma_ > 0 ? 0.875 * it_ewma_ + 0.125 * double(res.iterations)
                             : double(res.iterations);
   if (!answered) {
     // One native solve, warm from the engine's basis; the lane restarts
     // from the native basis afterwards (solveNative clears clean state).
-    if (res.status != beers::lp::PinStatus::kIterationLimit)
+    if (res.status != beers::lp::Status::kIterationLimit)
       ++stats_.unreliable[int(res.reason)];
     need_cold_ = true;
     if (ds.hasState()) {
@@ -367,9 +367,9 @@ void PinCleanupLane::report() const {
       (long long)s.status[7], (long long)s.full_edits, (long long)s.edits_col,
       (long long)s.edits_row, (long long)s.edits_cost, (long long)s.iterations,
       (long long)s.primal_iterations, s.seconds, s.fallback_seconds, s.ticks);
-  for (int i = 1; i < beers::lp::kPinDeclineCount; ++i)
+  for (int i = 1; i < beers::lp::kDeclineCount; ++i)
     std::fprintf(stderr, "%s%s:%lld", i > 1 ? "," : "",
-                 beers::lp::pinDeclineName(beers::lp::PinDecline(i)),
+                 beers::lp::declineName(beers::lp::Decline(i)),
                  (long long)s.unreliable[i]);
   std::fprintf(stderr, " fallback_status=");
   for (int i = 0; i < kLpStatusCount; ++i)

@@ -307,14 +307,14 @@ void PinlpBackend::reportPin() {
                : 0.0,
            1)
         .emit();
-    // Declines by reason (beers::lp::PinDecline), and the native status of the
+    // Declines by reason (beers::lp::Decline), and the native status of the
     // solve after a decline (other: every attempt not accepted and not one
     // of the three, so it also counts non-shaped native solves).
-    const char* reasons[beers::lp::kPinDeclineCount];
-    long long declines[beers::lp::kPinDeclineCount];
-    const int nreasons = beers::lp::kPinDeclineCount - 1;
+    const char* reasons[beers::lp::kDeclineCount];
+    long long declines[beers::lp::kDeclineCount];
+    const int nreasons = beers::lp::kDeclineCount - 1;
     for (int k = 1; k <= nreasons; ++k) {
-      reasons[k - 1] = beers::lp::pinDeclineName(beers::lp::PinDecline(k));
+      reasons[k - 1] = beers::lp::declineName(beers::lp::Decline(k));
       declines[k - 1] = s.unreliable[k];
     }
     const long long after[] = {

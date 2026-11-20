@@ -56,8 +56,8 @@
 // search alone would cost more than the dense scan.  Diagonal-only views
 // and rhs whose lines are all empty skip the search entirely.  The dense
 // loop scans all t and records the index on the fly.
-#ifndef LP_IFACE_PIN_MINOR_FACTOR_H_
-#define LP_IFACE_PIN_MINOR_FACTOR_H_
+#ifndef BEERS_LP_MINOR_FACTOR_H_
+#define BEERS_LP_MINOR_FACTOR_H_
 
 #include <cstdint>
 #include <vector>

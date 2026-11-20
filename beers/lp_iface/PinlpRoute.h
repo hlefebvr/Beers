@@ -49,8 +49,8 @@ struct PinNodeStats {
   int64_t seeds = 0;          // eager seeds after a native optimum
   int64_t seed_failures = 0;  // seed not Optimal / objective mismatch
   int64_t native_starts = 0;  // cold start from the native basis (no pin)
-  int64_t status[beers::lp::kPinStatusCount] = {};      // by beers::lp::PinStatus
-  int64_t unreliable[beers::lp::kPinDeclineCount] = {};  // by beers::lp::PinDecline
+  int64_t status[beers::lp::kStatusCount] = {};      // by beers::lp::Status
+  int64_t unreliable[beers::lp::kDeclineCount] = {};  // by beers::lp::Decline
   int64_t cold = 0, warm = 0, full_diffs = 0, zero_pivot = 0;
   int64_t log_replays = 0;  // restores served by the edit history
   int64_t hit_self = 0, hit_tag = 0, hit_same = 0, hit_hash = 0;
@@ -270,7 +270,7 @@ class PinlpBackend::PinRoute {
   LpSolveResult last_result;
   // The resident workspace; refused for this model (shape, infinite_bound
   // or the engine's load).
-  std::shared_ptr<beers::lp::PinWorkspace> ws;
+  std::shared_ptr<beers::lp::Workspace> ws;
   bool ws_refused = false;
   // This backend's engine solves are root or probe re-solves without
   // the pair-tree hint (a model with integer columns or without pairs);
@@ -301,7 +301,7 @@ class PinlpBackend::PinRoute {
   bool solveOnce(const LpSolveRequest& request, LpCount iteration_limit,
                  std::chrono::steady_clock::time_point whole_start,
                  LpSolveResult& result, LpCount& attempted);
-  void fillResult(const beers::lp::PinResult& res, LpSolveResult& result) const;
+  void fillResult(const beers::lp::Result& res, LpSolveResult& result) const;
   void chargeEffort(LpCount iterations);
   void buildEdits(bool incremental);
   // Edits since an older epoch from the edit history; false: not
@@ -317,7 +317,7 @@ class PinlpBackend::PinRoute {
   DirtySet dirty{2};  // 0 columns, 1 rows
   uint64_t log_epoch = 1;
   std::vector<LpIndex> since[2];  // buildEditsSince scratch
-  beers::lp::PinEdits edits;
+  beers::lp::Edits edits;
 };
 
 #endif

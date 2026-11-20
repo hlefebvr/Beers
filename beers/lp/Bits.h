@@ -1,8 +1,8 @@
 // Available under the MIT License; see LICENSE.
 // Portable bit helpers of the engine: the GCC/Clang builtin where it
 // exists, a plain loop elsewhere (MSVC).
-#ifndef LP_IFACE_PIN_BITS_H_
-#define LP_IFACE_PIN_BITS_H_
+#ifndef BEERS_LP_BITS_H_
+#define BEERS_LP_BITS_H_
 
 #include <cstdint>
 

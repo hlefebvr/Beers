@@ -62,8 +62,8 @@
 // for structurals that entered in this epoch, enter patterns for logicals
 // that entered.  BTRAN is the exact transpose.  update() needs the entering
 // variable in compact mode (update(position, q, alpha)).
-#ifndef LP_IFACE_PIN_BASIS_FACTOR_H_
-#define LP_IFACE_PIN_BASIS_FACTOR_H_
+#ifndef BEERS_LP_BASIS_FACTOR_H_
+#define BEERS_LP_BASIS_FACTOR_H_
 
 #include <cstdint>
 #include <memory>
@@ -170,7 +170,7 @@ struct FactorEpoch {
   // rule refactor (closed-form entry counts).
   double buildWork = 0;
   double buildCost = 0;            // the build part of buildWork (no recompute)
-  mutable uint64_t tallyMark = 0;  // PinMemoryTally
+  mutable uint64_t tallyMark = 0;  // MemoryTally
   // Bytes held by the epoch itself; its LP version (lpv) is a shared
   // table, counted once per table by its holders' tally.  The figure
   // the cache and kept bounds read is the one before sleep existed --
@@ -188,7 +188,7 @@ struct FactorEpoch {
   }
   // An epoch that is no factor's current one (retired since its build
   // or restore) and still pinned by checkpoints sleeps when the adapter's
-  // memory check meets it (its sleep pass, PinSleepStats; EtaFile sleep);
+  // memory check meets it (its sleep pass, SleepStats; EtaFile sleep);
   // its factor wakes it for a restore or a reuse.  trySleep() sleeps a
   // retired epoch whose eta pools hold more than twice their live entries
   // and at least 16 KB more, returning the bytes it stopped holding (0:

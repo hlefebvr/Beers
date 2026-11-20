@@ -180,7 +180,7 @@ void BasisFactor::solveColumnT(const IndexedVector& rhs, IndexedVector& out, Sol
   const int n = cur_->numCol();
   // An unserved layout (layoutOk() false) has no position maps: the
   // caller refactors before solving.
-  PIN_FACTOR_CHECK(!layoutError_ && int(L.blockPos.size()) == L.nb && int(L.facPosOfCur.size()) >= L.m,
+  BEERS_LP_FACTOR_CHECK(!layoutError_ && int(L.blockPos.size()) == L.nb && int(L.facPosOfCur.size()) >= L.m,
                    "translated FTRAN on an unserved layout");
   ++lstats_.columnSolves;
   double* const bv = blockVal_.data();
@@ -261,7 +261,7 @@ void BasisFactor::solveColumnT(const IndexedVector& rhs, IndexedVector& out, Sol
 
 void BasisFactor::solveRowT(IndexedVector& c, IndexedVector& y, SolveClass cls) {
   const RowLayout& L = layout_;
-  PIN_FACTOR_CHECK(!layoutError_ && int(L.blockPos.size()) == L.nb && int(L.facPosOfCur.size()) >= L.m,
+  BEERS_LP_FACTOR_CHECK(!layoutError_ && int(L.blockPos.size()) == L.nb && int(L.facPosOfCur.size()) >= L.m,
                    "translated BTRAN on an unserved layout");
   ++lstats_.rowSolves;
   double* const bv = blockVal_.data();

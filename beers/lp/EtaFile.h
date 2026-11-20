@@ -43,8 +43,8 @@
 // cache bounds read, unchanged by sleeping), residentBytes() what it holds.
 // Both files of an epoch sleep and wake together (FactorEpoch); nothing but
 // the slot serials and counts is read while asleep.
-#ifndef LP_IFACE_PIN_ETA_FILE_H_
-#define LP_IFACE_PIN_ETA_FILE_H_
+#ifndef BEERS_LP_ETA_FILE_H_
+#define BEERS_LP_ETA_FILE_H_
 
 #include <cstdint>
 #include <vector>

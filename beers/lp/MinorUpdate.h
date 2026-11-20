@@ -31,8 +31,8 @@
 // entries): kills revived, row-list heads popped) and the solves after it
 // are those at count t'.  No base line is ever edited and no undo log of
 // values is kept.
-#ifndef LP_IFACE_PIN_MINOR_UPDATE_H_
-#define LP_IFACE_PIN_MINOR_UPDATE_H_
+#ifndef BEERS_LP_MINOR_UPDATE_H_
+#define BEERS_LP_MINOR_UPDATE_H_
 
 #include <cstdint>
 #include <vector>

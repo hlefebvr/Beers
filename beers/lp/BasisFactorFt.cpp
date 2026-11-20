@@ -28,7 +28,7 @@ void BasisFactor::solveColumnFt(const IndexedVector& rhs, IndexedVector& out, So
     const int32_t* const idx = rhs.index();
     for (int a = 0, na = rhs.count(); a < na; ++a) {
       const int i = idx[a];
-      PIN_ROW_CHECK(e, i);
+      BEERS_LP_ROW_CHECK(e, i);
       const int t = pivotOfRow[i];
       if (t >= 0 && b[i] != 0) z.add(t, b[i]);
     }
@@ -416,7 +416,7 @@ void BasisFactor::ftComputeSpike(const FactorEpoch& e, int q) {
     if (bRow_.indexed()) {
       const int32_t* const idx = bRow_.index();
       for (int a = 0, na = bRow_.count(); a < na; ++a) {
-        PIN_ROW_CHECK(e, idx[a]);
+        BEERS_LP_ROW_CHECK(e, idx[a]);
         const int t = pivotOfRow[idx[a]];
         if (t >= 0 && b[idx[a]] != 0) z.add(t, b[idx[a]]);
       }

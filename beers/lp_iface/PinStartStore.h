@@ -2,7 +2,7 @@
 // MIT License.
 //
 // Two collections of PinNodeState handles, both bounded by the honest
-// bytes they retain (beers::lp::PinMemoryTally: each engine, checkpoint,
+// bytes they retain (beers::lp::MemoryTally: each engine, checkpoint,
 // factor epoch and LP table once):
 //
 // Checkpoint cache (pin_node_lp.md, section 5.1).  The entries are in
@@ -25,7 +25,7 @@
 // thousands of cache records later, long after the cache dropped its
 // parent's checkpoint.  Kept states sit outside the cache (whose scans
 // stay short), keyed by serial with the holders of the nodes naming them; at
-// most budget / PinEngine::startBytes() of them and at most the budget in
+// most budget / Engine::startBytes() of them and at most the budget in
 // honest bytes.  The budget (keptBudget) starts at kKeptFloorBytes and
 // grows with the parent triggers, the only solves a kept state can serve,
 // to kKeptClosedBytes, and to kKeptBytes once a live kept state has been
@@ -95,7 +95,7 @@ class PinStartStore {
   };
 
   PinStartStore(const State& live, const State& saved,
-                const std::shared_ptr<beers::lp::PinWorkspace>& ws)
+                const std::shared_ptr<beers::lp::Workspace>& ws)
       : live_(live), saved_(saved), ws_(ws) {
     refreshKeptBudget();
   }
@@ -188,7 +188,7 @@ class PinStartStore {
   // checkpoint is one of them and each state is held by its entry alone:
   // then nothing but the store reaches them, and a snapshot changes only
   // through calls on it, so their tally figures stay as read when sealed
-  // (beers::lp::PinSnapshotPart).  The store counts sealed groups from running
+  // (beers::lp::SnapshotPart).  The store counts sealed groups from running
   // sums and walks only the unsealed states.  A group is unsealed when a
   // member is handed out (takeParent) or released for a start (its
   // checkpoint changes); its members are walked again and reseal at a
@@ -299,7 +299,7 @@ class PinStartStore {
   // (checkpoint, epoch, table: once per group) in the running sums.
   void chargeEntry(const Seal& seal, int sign);
   void chargeGroup(const Seal& seal, int sign);
-  void sealEntry(const Member& m, const beers::lp::PinSnapshotPart& part, bool shared);
+  void sealEntry(const Member& m, const beers::lp::SnapshotPart& part, bool shared);
   // k's group is unsealed: its members are walked from the next recount.
   void unsealGroup(const Member& m);
   void unsealAll();
@@ -321,7 +321,7 @@ class PinStartStore {
 
   const State& live_;
   const State& saved_;
-  const std::shared_ptr<beers::lp::PinWorkspace>& ws_;
+  const std::shared_ptr<beers::lp::Workspace>& ws_;
   Stats stats_;
   std::vector<Entry> cache_;
   int64_t records_ = 0;            // insertions so far
@@ -329,7 +329,7 @@ class PinStartStore {
   uint64_t cache_generation_ = 0;  // generation of the last root entry
   size_t bytes_fixed_ = 0;
   int64_t mem_next_ = 0, keeps_ = 0;
-  beers::lp::PinMemoryTally tally_;
+  beers::lp::MemoryTally tally_;
   std::atomic<size_t> retained_published_{0};
   // The last recount's split of the kept bytes into released states
   // (count and bytes) and the rest, and the stamp below which every kept
@@ -348,7 +348,7 @@ class PinStartStore {
   std::vector<std::pair<uint64_t, uint64_t>> unsealed_, unsealedNext_;
   std::vector<Member> walkLean_, walkHeavy_;
   // Walked states whose checkpoint other engines hold too (sealWalked).
-  std::vector<std::pair<Member, beers::lp::PinSnapshotPart>> candidates_;
+  std::vector<std::pair<Member, beers::lp::SnapshotPart>> candidates_;
   std::deque<std::pair<uint64_t, uint64_t>>
       kept_order_;  // (serial, stamp), oldest first
   uint64_t kept_generation_ = 0, kept_stamp_ = 0;

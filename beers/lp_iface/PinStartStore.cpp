@@ -16,7 +16,7 @@ size_t PinStartStore::keptBudget(int64_t triggers, bool evicted) {
 void PinStartStore::insert() {
   uint8_t tier = 0;
   {
-    beers::lp::PinEngine* engine = live_->engine();
+    beers::lp::Engine* engine = live_->engine();
     if (engine->generation() != cache_generation_) {
       tier = 2;
       cache_generation_ = engine->generation();
@@ -228,7 +228,7 @@ size_t PinStartStore::releaseKept() {
     bool done = k == kept_.end() || k->second.stamp != rec.second;
     if (!done && rec.first != parent_serial_ &&
         k->second.state.use_count() == 1) {
-      beers::lp::PinEngine* e = k->second.state->engine();
+      beers::lp::Engine* e = k->second.state->engine();
       // Releasing changes the group's checkpoint: walk it again.
       if (k->second.seal.cp && !e->releasedForStart())
         unsealGroup(Member(rec.first, &k->second));
@@ -257,12 +257,12 @@ void PinStartStore::sweepKept() {
 
 void PinStartStore::trimKept() {
   // The count bound (every keep): no more states than the byte budget holds
-  // released (PinEngine::startBytes, not a full checkpoint with full export
+  // released (Engine::startBytes, not a full checkpoint with full export
   // buffers); then the periodic honest check.
   // The cap is read again after each eviction: the first live one opens it.
   const auto cap = [this] {
     return std::max<size_t>(1,
-                            kept_budget_ / beers::lp::PinEngine::startBytes(*ws_));
+                            kept_budget_ / beers::lp::Engine::startBytes(*ws_));
   };
   while (kept_.size() > cap() && evictOldestKept()) {
   }
@@ -277,19 +277,19 @@ void PinStartStore::recount(size_t& cache_bytes, size_t& kept_bytes,
   // just before the tally counts it (bitwise: the tally counts the awake
   // bytes either way, and an epoch's resident bytes are read when it is
   // first counted, after its sleep, as when all sleeps ran first).
-  beers::lp::PinSleepStats sleep;
-  beers::lp::PinMemoryTally& t = tally_;
+  beers::lp::SleepStats sleep;
+  beers::lp::MemoryTally& t = tally_;
   t.clear();
   // The cache bound scales with the largest entry: its own arrays and
   // checkpoint as the tally counts them (the factor epochs and LP tables an
   // entry shares with others are left out of the per-entry figure).
   largest = 0;
   for (const auto& item : cache_) {
-    beers::lp::PinEngine& e = *item.state->engine();
+    beers::lp::Engine& e = *item.state->engine();
     e.sleepRetiredEpochs(sleep);
     const size_t b0 = t.bytes, e0 = t.epochBytes, l0 = t.tableBytes;
     t.add(e);
-    largest = std::max(largest, beers::lp::PinEngine::entryBytes(t, b0, e0, l0));
+    largest = std::max(largest, beers::lp::Engine::entryBytes(t, b0, e0, l0));
   }
   cache_bytes = t.bytes;
   const size_t cache_resident = t.resident();
@@ -316,7 +316,7 @@ void PinStartStore::recount(size_t& cache_bytes, size_t& kept_bytes,
   const size_t walked = unsealed_.size();
   size_t lean_bytes = 0;
   for (const auto& rec : walkLean_) {
-    beers::lp::PinEngine& e = *rec.second->state->engine();
+    beers::lp::Engine& e = *rec.second->state->engine();
     e.sleepRetiredEpochs(sleep);
     const size_t before = t.bytes;
     t.add(e);
@@ -331,7 +331,7 @@ void PinStartStore::recount(size_t& cache_bytes, size_t& kept_bytes,
     lean_bytes += t.bytes - before;
   }
   for (const auto& rec : walkHeavy_) {
-    beers::lp::PinEngine& e = *rec.second->state->engine();
+    beers::lp::Engine& e = *rec.second->state->engine();
     e.sleepRetiredEpochs(sleep);
     t.add(e);
   }
@@ -429,7 +429,7 @@ bool PinStartStore::checkTally() {
 }
 
 size_t PinStartStore::leanBytesHeavyFirst() {
-  beers::lp::PinMemoryTally t;
+  beers::lp::MemoryTally t;
   t.clear();
   for (const auto& item : cache_) t.add(*item.state->engine());
   for (const auto& rec : walkHeavy_) t.add(*rec.second->state->engine());
@@ -446,12 +446,12 @@ size_t PinStartStore::leanBytesHeavyFirst() {
 }
 
 void PinStartStore::walkAll(Walk& w) {
-  beers::lp::PinMemoryTally t;
+  beers::lp::MemoryTally t;
   t.clear();
   for (const auto& item : cache_) t.add(*item.state->engine());
   w.cacheBytes = t.bytes;
   for (const auto& kv : kept_) {
-    const beers::lp::PinEngine& e = *kv.second.state->engine();
+    const beers::lp::Engine& e = *kv.second.state->engine();
     const size_t before = t.bytes;
     t.add(e);
     if (e.releasedForStart()) {
@@ -479,7 +479,7 @@ void PinStartStore::sealWalked(size_t walked) {
   // walk.
   unsealedNext_.clear();
   candidates_.clear();
-  beers::lp::PinSnapshotPart part;
+  beers::lp::SnapshotPart part;
   for (const auto* list : {&walkLean_, &walkHeavy_})
     for (const Member& m : *list) {
       Kept& k = *m.second;
@@ -495,8 +495,8 @@ void PinStartStore::sealWalked(size_t walked) {
       unsealedNext_.emplace_back(m.first, k.stamp);
     }
   std::sort(candidates_.begin(), candidates_.end(),
-            [](const std::pair<Member, beers::lp::PinSnapshotPart>& a,
-               const std::pair<Member, beers::lp::PinSnapshotPart>& b) {
+            [](const std::pair<Member, beers::lp::SnapshotPart>& a,
+               const std::pair<Member, beers::lp::SnapshotPart>& b) {
               return std::less<const beers::lp::Checkpoint*>()(
                          a.second.checkpoint, b.second.checkpoint) ||
                      (a.second.checkpoint == b.second.checkpoint &&
@@ -528,7 +528,7 @@ void PinStartStore::sealWalked(size_t walked) {
 }
 
 void PinStartStore::sealEntry(const Member& m,
-                              const beers::lp::PinSnapshotPart& part,
+                              const beers::lp::SnapshotPart& part,
                               bool shared) {
   Seal& seal = m.second->seal;
   seal.cp = part.checkpoint;
@@ -667,7 +667,7 @@ void PinStartStore::memCheck(bool force) {
   }
   // Kept byte bound on what the kept states add, oldest first.  Every kept
   // state that can first gives up its factor epoch and export buffers
-  // (most of a kept state's bytes, PinEngine::releaseForStart); the excess
+  // (most of a kept state's bytes, Engine::releaseForStart); the excess
   // left is then estimated at the released states' average size and evicted
   // in the same round, so a check under pressure costs one recount more
   // than its first.  Without released states to measure, the round evicts

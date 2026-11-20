@@ -25,8 +25,8 @@
 // prune claims with a verified Farkas ray) and the agreement of the product
 // pick argmax |primal| * |cleaned dual| over the raw-violated pairs (the
 // tree-impact proxy).
-#include "beers/lp/PinEnv.h"
-#include "beers/lp/PinTimers.h"
+#include "beers/lp/Env.h"
+#include "beers/lp/Timers.h"
 #include "pin_bench_platform.h"
 
 #include <algorithm>
@@ -637,8 +637,8 @@ void runArm(ArmRun& arm, const std::vector<Model>& models, const std::vector<Cal
       arm.lane.not_shaped += s.not_shaped; arm.lane.full_edits += s.full_edits;
       arm.lane.iterations += s.iterations; arm.lane.primal_iterations += s.primal_iterations;
       arm.lane.seconds += s.seconds; arm.lane.fallback_seconds += s.fallback_seconds;
-      for (int i = 0; i < beers::lp::kPinStatusCount; ++i) arm.lane.status[i] += s.status[i];
-      for (int i = 0; i < beers::lp::kPinDeclineCount; ++i) arm.lane.unreliable[i] += s.unreliable[i];
+      for (int i = 0; i < beers::lp::kStatusCount; ++i) arm.lane.status[i] += s.status[i];
+      for (int i = 0; i < beers::lp::kDeclineCount; ++i) arm.lane.unreliable[i] += s.unreliable[i];
       for (int i = 0; i < kLpStatusCount; ++i) arm.lane.fallback_status[i] += s.fallback_status[i];
       if (const beers::lp::DualSimplex* ds = h->pinCleanupEngine()) {
         const beers::lp::Counters& c = ds->counters();
@@ -696,7 +696,7 @@ int main(int argc, char** argv) {
   // Kernel cycle counters on by default here, for the reports (off by
   // default in the solver); BEERS_PIN_TIMERS follows the solver's switch
   // rule, so 0 / off / false / no measure without them.
-  beers::lp::setPinTimers(beers::lp::pinEnvOn("BEERS_PIN_TIMERS", true));
+  beers::lp::setTimers(beers::lp::envOn("BEERS_PIN_TIMERS", true));
   if (argc < 2) {
     std::fprintf(stderr, "usage: %s FILE.trace [--cpu C] [--arms native,pin] [--reps R] [--tsv FILE] [--max-calls N]\n", argv[0]);
     return 1;
@@ -766,8 +766,8 @@ int main(int argc, char** argv) {
                   (long long)s.status[1], (long long)s.status[2], (long long)s.status[3],
                   (long long)s.status[4], (long long)s.status[5], (long long)s.status[6],
                   (long long)s.status[7]);
-      for (int i = 1; i < int(beers::lp::PinDecline::kCount); ++i)
-        if (s.unreliable[i]) std::printf("%s:%lld,", beers::lp::pinDeclineName(beers::lp::PinDecline(i)), (long long)s.unreliable[i]);
+      for (int i = 1; i < int(beers::lp::Decline::kCount); ++i)
+        if (s.unreliable[i]) std::printf("%s:%lld,", beers::lp::declineName(beers::lp::Decline(i)), (long long)s.unreliable[i]);
       std::printf(" fallback_native_by_status=");
       for (int i = 0; i < kLpStatusCount; ++i) std::printf("%s%lld", i ? "," : "", (long long)s.fallback_status[i]);
       std::printf("\n");

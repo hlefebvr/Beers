@@ -381,9 +381,9 @@ set(highs_sources
     ../beers/lp/LpData.cpp
     ../beers/lp/MinorFactor.cpp
     ../beers/lp/MinorUpdate.cpp
-    ../beers/lp/PinConfig.cpp
-    ../beers/lp/PinEngine.cpp
-    ../beers/lp/PinEnv.cpp
+    ../beers/lp/Config.cpp
+    ../beers/lp/Engine.cpp
+    ../beers/lp/Env.cpp
     ../beers/lp/RatioTest.cpp
     ../beers/lp_iface/HighsLpBackend.cpp
     ../beers/lp_iface/PinlpBackend.cpp
@@ -582,11 +582,11 @@ set(highs_headers
     ../beers/lp/LpData.h
     ../beers/lp/MinorFactor.h
     ../beers/lp/MinorUpdate.h
-    ../beers/lp/PinConfig.h
-    ../beers/lp/PinDecline.h
-    ../beers/lp/PinEngine.h
-    ../beers/lp/PinEnv.h
-    ../beers/lp/PinTimers.h
+    ../beers/lp/Config.h
+    ../beers/lp/Decline.h
+    ../beers/lp/Engine.h
+    ../beers/lp/Env.h
+    ../beers/lp/Timers.h
     ../beers/lp/RatioTest.h
     ../beers/lp/SolvePathModel.h
     ../beers/lp/Tolerances.h

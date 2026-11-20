@@ -8,7 +8,7 @@
 #include <memory>
 
 #include "beers/lp_iface/LpSolverTypes.h"
-#include "beers/lp/PinEngine.h"
+#include "beers/lp/Engine.h"
 
 // FNV-1a over native basis statuses, columns then rows: the checkpoint
 // cache's basis key.  The one definition for an LpBasis and for an engine
@@ -38,11 +38,11 @@ inline uint64_t lpBasisStatusHash(const LpBasis& basis) {
 // to pinlp's -e_i.
 class PinNodeState {
  public:
-  explicit PinNodeState(std::unique_ptr<beers::lp::PinEngine> engine)
+  explicit PinNodeState(std::unique_ptr<beers::lp::Engine> engine)
       : engine_(std::move(engine)) {}
   PinNodeState(const PinNodeState&) = delete;
   PinNodeState& operator=(const PinNodeState&) = delete;
-  beers::lp::PinEngine* engine() const { return engine_.get(); }
+  beers::lp::Engine* engine() const { return engine_.get(); }
   // The basis, with this state's checkpoint tag in the payload under
   // `payload_kind` (the composite's payload kind).
   void getBasis(LpBasis& basis, LpBackendKind payload_kind) const {
@@ -66,7 +66,7 @@ class PinNodeState {
     for (int j = 0; j < numCols(); ++j) h.add(colStatus(j));
     for (int i = 0; i < numRows(); ++i) h.add(rowStatus(i));
     const uint64_t hash = h.value;
-    if (engine_->kind() != beers::lp::PinEngine::kPending) {
+    if (engine_->kind() != beers::lp::Engine::kPending) {
       hash_ = hash;
       hashMark_ = engine_->statusMark();
       hashKnown_ = true;
@@ -78,7 +78,7 @@ class PinNodeState {
   // has none.  setLogEpoch after a solve, or on a derived state (the
   // source's logEpoch read before the derivation detaches the source).
   uint64_t logEpoch() const {
-    return engine_->kind() != beers::lp::PinEngine::kPending &&
+    return engine_->kind() != beers::lp::Engine::kPending &&
                    logMark_ == engine_->boundsMark()
                ? logEpoch_
                : 0;
@@ -116,7 +116,7 @@ class PinNodeState {
   // Native status of variable v (v >= numCols(): row v - numCols()).
   LpBasisStatus statusOf(int v) const {
     const int n = numCols();
-    if (engine_->kind() == beers::lp::PinEngine::kPending) {
+    if (engine_->kind() == beers::lp::Engine::kPending) {
       const LpBasis& b = engine_->pendingBasis();
       if (v < n)
         return size_t(v) < b.col_status.size() ? b.col_status[v]
@@ -149,7 +149,7 @@ class PinNodeState {
     const int n = numCols(), m = numRows();
     basis.col_status.resize(size_t(n));
     basis.row_status.resize(size_t(m));
-    if (engine_->kind() == beers::lp::PinEngine::kPending) {
+    if (engine_->kind() == beers::lp::Engine::kPending) {
       for (int j = 0; j < n; ++j) basis.col_status[j] = statusOf(j);
       for (int i = 0; i < m; ++i) basis.row_status[i] = statusOf(n + i);
     } else {
@@ -166,7 +166,7 @@ class PinNodeState {
           t[beers::lp::kVarFree] = LpBasisStatus::kZero;
         }
       } table;
-      // An owed dual export (PinEngine::deferDualExport) is filled
+      // An owed dual export (Engine::deferDualExport) is filled
       // here: a recorded state is detached later, which would fill it
       // anyway, and the fixed signs below then come from it.
       if (engine_->dualExportOwed()) engine_->colDuals();
@@ -193,7 +193,7 @@ class PinNodeState {
       for (int i = 0; i < m; ++i) rs[i] = map(n + i);
     }
     basis.valid = true;
-    basis.exact = engine_->kind() == beers::lp::PinEngine::kPending
+    basis.exact = engine_->kind() == beers::lp::Engine::kPending
                       ? engine_->pendingBasis().exact
                       : engine_->hasState();
     // Checkpoint tag: {serial, generation}, in the payload tags under the
@@ -226,7 +226,7 @@ class PinNodeState {
     }
     return true;
   }
-  std::unique_ptr<beers::lp::PinEngine> engine_;
+  std::unique_ptr<beers::lp::Engine> engine_;
   // basisHash's cache and logEpoch (the engine's marks they were taken at).
   mutable uint64_t hash_ = 0;
   mutable uint32_t hashMark_ = 0;

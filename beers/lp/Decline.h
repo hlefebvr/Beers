@@ -6,12 +6,12 @@
 // Infeasible (verified Farkas ray), IterationLimit and TimeLimit are
 // returned directly with a valid dual-feasible basis; Unreliable means
 // "re-solve with the fallback" and carries a reason.
-#ifndef LP_IFACE_PIN_PIN_DECLINE_H_
-#define LP_IFACE_PIN_PIN_DECLINE_H_
+#ifndef BEERS_LP_DECLINE_H_
+#define BEERS_LP_DECLINE_H_
 
 namespace beers { namespace lp {
 
-enum class PinStatus : int {
+enum class Status : int {
   kNotSolved = 0,
   kOptimal,
   kCutoff,
@@ -26,7 +26,7 @@ enum class PinStatus : int {
   kUnbounded,
 };
 
-enum class PinDecline : int {
+enum class Decline : int {
   kNone = 0,
   kAccuracy,                  // repeated alpha/pivot accuracy failure
   kDrift,                     // recompute drift too large
@@ -43,11 +43,11 @@ enum class PinDecline : int {
 };
 
 // Array widths of counters indexed by status / decline reason.
-constexpr int kPinStatusCount = int(PinStatus::kUnbounded) + 1;
-constexpr int kPinDeclineCount = int(PinDecline::kCount);
+constexpr int kStatusCount = int(Status::kUnbounded) + 1;
+constexpr int kDeclineCount = int(Decline::kCount);
 
-const char* pinStatusName(PinStatus status);
-const char* pinDeclineName(PinDecline reason);
+const char* statusName(Status status);
+const char* declineName(Decline reason);
 
 }}  // namespace beers::lp
 

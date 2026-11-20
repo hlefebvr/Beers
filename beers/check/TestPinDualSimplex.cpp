@@ -52,8 +52,8 @@
 #include <vector>
 
 #include "Highs.h"
-#include "beers/lp/PinEnv.h"
-#include "beers/lp/PinTimers.h"
+#include "beers/lp/Env.h"
+#include "beers/lp/Timers.h"
 #include "beers/lp/DualSimplex.h"
 #include "pin_record_options.h"
 #include "pin_replay.h"
@@ -441,31 +441,31 @@ Reference referenceSolve(const LpModel& md) {
 
 void runHand(const std::string& name, Dense A, std::vector<double> c, std::vector<double> cl,
              std::vector<double> cu, std::vector<double> rl, std::vector<double> ru,
-             PinStatus expect, double expectObj, double cutoff = inf) {
+             Status expect, double expectObj, double cutoff = inf) {
   LpModel md = toModel(A, c, cl, cu, rl, ru);
   DualSimplex ds;
   std::string why;
   check(ds.load(md, &why), name + ": load " + why);
-  PinRequest req;
+  Request req;
   req.cutoff = cutoff;
   LpBasis none;
-  const PinResult r = ds.solveFromBasis(none, req);
-  check(r.status == expect, name + ": status " + pinStatusName(r.status) + " (" +
-                                pinDeclineName(r.reason) + ") expected " + pinStatusName(expect));
-  if (expect == PinStatus::kOptimal && r.status == PinStatus::kOptimal) {
+  const Result r = ds.solveFromBasis(none, req);
+  check(r.status == expect, name + ": status " + statusName(r.status) + " (" +
+                                declineName(r.reason) + ") expected " + statusName(expect));
+  if (expect == Status::kOptimal && r.status == Status::kOptimal) {
     check(std::fabs(r.objective - expectObj) <= 1e-9 * std::max(1.0, std::fabs(expectObj)),
           name + ": objective " + fmt(r.objective) + " expected " + fmt(expectObj));
     const Kkt k = kktCheck(md, cl, cu, rl, ru, ds);
     check(k.ok(1e-9), name + ": kkt " + k.str());
   }
-  if (r.status == PinStatus::kInfeasible)
+  if (r.status == Status::kInfeasible)
     check(farkasCheck(md, cl, cu, rl, ru, ds), name + ": farkas certificate");
-  if (expect != PinStatus::kInfeasible) {
+  if (expect != Status::kInfeasible) {
     const Reference ref = referenceSolve(md);
-    if (ref.status == HighsModelStatus::kOptimal && r.status == PinStatus::kOptimal)
+    if (ref.status == HighsModelStatus::kOptimal && r.status == Status::kOptimal)
       check(std::fabs(ref.objective - r.objective) <= 1e-9 * std::max(1.0, std::fabs(ref.objective)),
             name + ": native objective " + fmt(ref.objective));
-    if (r.status == PinStatus::kCutoff)
+    if (r.status == Status::kCutoff)
       check(ref.objective > cutoff, name + ": cutoff but native optimum " + fmt(ref.objective));
   }
 }
@@ -473,17 +473,17 @@ void runHand(const std::string& name, Dense A, std::vector<double> c, std::vecto
 void testHand() {
   {  // min -x1 - x2, x1 + x2 <= 1, boxed
     Dense A{1, 2, {1, 1}};
-    runHand("simple", A, {-1, -1}, {0, 0}, {1, 1}, {-inf}, {1}, PinStatus::kOptimal, -1);
-    runHand("simple-cutoff", A, {-1, -1}, {0, 0}, {1, 1}, {-inf}, {1}, PinStatus::kCutoff, 0,
+    runHand("simple", A, {-1, -1}, {0, 0}, {1, 1}, {-inf}, {1}, Status::kOptimal, -1);
+    runHand("simple-cutoff", A, {-1, -1}, {0, 0}, {1, 1}, {-inf}, {1}, Status::kCutoff, 0,
             -1.5);
   }
   {  // infeasible: x1 + x2 >= 3 with x <= 1
     Dense A{1, 2, {1, 1}};
-    runHand("infeasible", A, {1, 1}, {0, 0}, {1, 1}, {3}, {inf}, PinStatus::kInfeasible, 0);
+    runHand("infeasible", A, {1, 1}, {0, 0}, {1, 1}, {3}, {inf}, Status::kInfeasible, 0);
   }
   {  // infeasible equality system
     Dense A{2, 2, {1, 1, 1, -1}};
-    runHand("infeasible-eq", A, {0, 0}, {0, 0}, {1, 1}, {1.5, 1}, {1.5, 1}, PinStatus::kInfeasible,
+    runHand("infeasible-eq", A, {0, 0}, {0, 0}, {1, 1}, {1.5, 1}, {1.5, 1}, Status::kInfeasible,
             0);
   }
   {  // fractional knapsack: many boxed flips
@@ -505,7 +505,7 @@ void testHand() {
       obj += take * c[size_t(j)];
       cap -= take * A.at(0, j);
     }
-    runHand("knapsack-bfrt", A, c, cl, cu, {-inf}, {13}, PinStatus::kOptimal, obj);
+    runHand("knapsack-bfrt", A, c, cl, cu, {-inf}, {13}, Status::kOptimal, obj);
   }
   {  // free and fixed columns, equality and ranged rows
     // min x0 + 2 x1 - x2 + 0 x3; x0 free, x3 fixed at 2
@@ -515,7 +515,7 @@ void testHand() {
                          {4, 3, inf});
     const Reference ref = referenceSolve(md);
     runHand("free-fixed-ranged", A, {1, 2, -1, 0}, {-inf, 0, 0, 2}, {inf, 10, 3, 2}, {4, 1, 2.5},
-            {4, 3, inf}, PinStatus::kOptimal, ref.objective);
+            {4, 3, inf}, Status::kOptimal, ref.objective);
   }
   {  // degenerate pairs: complementarity-like structure with many ties
     const int k = 6;
@@ -535,7 +535,7 @@ void testHand() {
     ru[size_t(k)] = 2;
     LpModel md = toModel(A, c, cl, cu, rl, ru);
     const Reference ref = referenceSolve(md);
-    runHand("degenerate-pairs", A, c, cl, cu, rl, ru, PinStatus::kOptimal, ref.objective);
+    runHand("degenerate-pairs", A, c, cl, cu, rl, ru, Status::kOptimal, ref.objective);
   }
   {  // badly scaled rows/columns (scaling and original-unit tolerances)
     Dense A{2, 3, {1e6, 2e6, 0, 0, 3e-5, 1e-5}};
@@ -543,7 +543,7 @@ void testHand() {
                          {inf, 2e-5});
     const Reference ref = referenceSolve(md);
     runHand("badly-scaled", A, {1e-3, -2, 5e3}, {0, 0, 0}, {10, 1e3, 4}, {1e6, 1e-5},
-            {inf, 2e-5}, PinStatus::kOptimal, ref.objective);
+            {inf, 2e-5}, Status::kOptimal, ref.objective);
   }
 }
 
@@ -582,11 +582,11 @@ void testNoiseColumn() {
             bs.col_status = {LpBasisStatus::kBasic, LpBasisStatus::kLower, LpBasisStatus::kBasic};
             bs.row_status = {LpBasisStatus::kLower, LpBasisStatus::kLower};
           }
-          PinRequest req;
-          const PinResult r = ds.solveFromBasis(bs, req);
+          Request req;
+          const Result r = ds.solveFromBasis(bs, req);
           ++runs;
-          if (r.status == PinStatus::kInfeasible) ++infeasibleClaims;
-          check(r.status != PinStatus::kInfeasible,
+          if (r.status == Status::kInfeasible) ++infeasibleClaims;
+          check(r.status != Status::kInfeasible,
                 "noise-column eps=" + fmt(eps) + " scale=" + fmt(colScale) + " cost=" +
                     std::to_string(costCase) + " seed=" + std::to_string(seed) +
                     ": feasible LP claimed Infeasible");
@@ -617,13 +617,13 @@ void testPrimalCleanupFault() {
       DualSimplex ds;
       ds.config().dualPhase1 = 0;  // the shift + primal cleanup path under test
       check(ds.load(md), "cleanup-fault load");
-      PinRequest req;
+      Request req;
       LpBasis none;
-      PinResult r = ds.solveFromBasis(none, req);
+      Result r = ds.solveFromBasis(none, req);
       const std::string tag = "cleanup-fault k=" + std::to_string(k) + " after=" + std::to_string(after);
-      check(r.status == PinStatus::kOptimal && std::fabs(r.objective + 5.0 * k) < 1e-9,
-            tag + ": cold " + pinStatusName(r.status) + " " + fmt(r.objective));
-      PinEdits ed;
+      check(r.status == Status::kOptimal && std::fabs(r.objective + 5.0 * k) < 1e-9,
+            tag + ": cold " + statusName(r.status) + " " + fmt(r.objective));
+      Edits ed;
       for (int j = 0; j < k; ++j) {
         ed.cols.push_back({j, 0.0, inf});
         md.col_upper[size_t(j)] = inf;
@@ -632,9 +632,9 @@ void testPrimalCleanupFault() {
       r = ds.solve(ed, req);
       const int64_t cleanups = ds.counters().primalCleanups;
       check(cleanups > 0, tag + ": primal cleanup not reached");
-      check(r.status == PinStatus::kOptimal || r.status == PinStatus::kUnreliable,
-            tag + ": status " + pinStatusName(r.status));
-      if (r.status == PinStatus::kOptimal) {
+      check(r.status == Status::kOptimal || r.status == Status::kUnreliable,
+            tag + ": status " + statusName(r.status));
+      if (r.status == Status::kOptimal) {
         check(std::fabs(r.objective + 10.0 * k) <= 1e-9 * 10 * k,
               tag + ": objective " + fmt(r.objective) + " expected " + fmt(-10.0 * k));
         const Kkt kk = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
@@ -657,30 +657,30 @@ void testPhase1Release() {
       DualSimplex ds;
       ds.config().dualPhase1 = mode;
       check(ds.load(md), "phase1-release load");
-      PinRequest req;
+      Request req;
       LpBasis none;
-      PinResult r = ds.solveFromBasis(none, req);
+      Result r = ds.solveFromBasis(none, req);
       const std::string tag = "phase1-release mode=" + std::to_string(mode) + " k=" + std::to_string(k);
-      check(r.status == PinStatus::kOptimal && std::fabs(r.objective + 5.0 * k) < 1e-9,
-            tag + ": cold " + pinStatusName(r.status) + " " + fmt(r.objective));
-      PinEdits ed;
+      check(r.status == Status::kOptimal && std::fabs(r.objective + 5.0 * k) < 1e-9,
+            tag + ": cold " + statusName(r.status) + " " + fmt(r.objective));
+      Edits ed;
       for (int j = 0; j < k; ++j) {
         ed.cols.push_back({j, 0.0, inf});
         md.col_upper[size_t(j)] = inf;
       }
       // A cutoff above the optimum first (Optimal), then one below it
       // (Cutoff, certified with the true bounds).
-      PinRequest cq;
+      Request cq;
       cq.cutoff = -10.0 * k + 1.0;
       r = ds.solve(ed, cq);
-      check(r.status == PinStatus::kOptimal && std::fabs(r.objective + 10.0 * k) <= 1e-9 * 10 * k,
-            tag + ": released " + pinStatusName(r.status) + " " + fmt(r.objective));
+      check(r.status == Status::kOptimal && std::fabs(r.objective + 10.0 * k) <= 1e-9 * 10 * k,
+            tag + ": released " + statusName(r.status) + " " + fmt(r.objective));
       check(ds.counters().primalCleanups == 0, tag + ": primal cleanup ran");
       check(ds.counters().phase1Runs + ds.counters().artificialSolves > 0, tag + ": phase 1 not used");
       const Kkt kk = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
       check(kk.ok(1e-7), tag + ": kkt " + kk.str());
       // Tighten back and release again with a cutoff above the optimum.
-      PinEdits t, rel;
+      Edits t, rel;
       for (int j = 0; j < k; ++j) {
         t.cols.push_back({j, 0.0, 5.0});
         rel.cols.push_back({j, 0.0, inf});
@@ -688,9 +688,9 @@ void testPhase1Release() {
       ds.solve(t, req);
       cq.cutoff = -10.0 * k - 1.0;
       r = ds.solve(rel, cq);
-      check(r.status == PinStatus::kCutoff && r.objective > cq.cutoff &&
+      check(r.status == Status::kCutoff && r.objective > cq.cutoff &&
                 r.objective <= -10.0 * k + 1e-7 * 10 * k,
-            tag + ": cutoff " + pinStatusName(r.status) + " " + fmt(r.objective));
+            tag + ": cutoff " + statusName(r.status) + " " + fmt(r.objective));
     }
   }
 }
@@ -727,11 +727,11 @@ void testPerturbFreeAbort() {
     bs.valid = true;
     bs.col_status = {LpBasisStatus::kZero, LpBasisStatus::kBasic, LpBasisStatus::kLower};
     bs.row_status = {LpBasisStatus::kLower, LpBasisStatus::kBasic};
-    PinRequest req;
-    const PinResult r = ds.solveFromBasis(bs, req);
+    Request req;
+    const Result r = ds.solveFromBasis(bs, req);
     const std::string tag = "perturb-free mode=" + std::to_string(mode);
-    check(r.status == PinStatus::kOptimal && std::fabs(r.objective - 1.0) < 1e-9,
-          tag + ": " + pinStatusName(r.status) + " " + fmt(r.objective));
+    check(r.status == Status::kOptimal && std::fabs(r.objective - 1.0) < 1e-9,
+          tag + ": " + statusName(r.status) + " " + fmt(r.objective));
     const Counters& c = ds.counters();
     if (mode == 0)
       check(c.perturbFreeAborts == 0 && c.entryPerturbations == 1,
@@ -820,13 +820,13 @@ void testToleranceEdges() {
         LpModel md = toModel(A, {1, 1}, {0, 0}, {cu, cu}, {rl}, {inf});
         DualSimplex ds;
         check(ds.load(md), "tolerance-edge load");
-        PinRequest req;
+        Request req;
         LpBasis none;
-        const PinResult r = ds.solveFromBasis(none, req);
+        const Result r = ds.solveFromBasis(none, req);
         ++runs;
         const std::string tag = std::string("tolerance-edge a=") +
                                 fmt(a) + " delta=" + fmt(delta) + " cu=" + fmt(cu);
-        if (r.status == PinStatus::kInfeasible) {
+        if (r.status == Status::kInfeasible) {
           ++claimed;
           check(delta > 0 && (delta > 1e-7 || delta / a > 1e-7), tag + ": Infeasible within tolP");
           check(r.hasRay, tag + ": no ray exported");
@@ -835,12 +835,12 @@ void testToleranceEdges() {
                 tag + ": farkas (exact) " + why);
           check(referenceSolve(md).status == HighsModelStatus::kInfeasible, tag + ": native does not prune");
         }
-        if (r.status == PinStatus::kOptimal) {
+        if (r.status == Status::kOptimal) {
           const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
           check(k.ok(1e-7), tag + ": kkt " + k.str());
         }
         if (delta < 0 || (delta <= 1e-8 && a >= 1) || a > 1)
-          check(r.status != PinStatus::kInfeasible, tag + ": claimed Infeasible");
+          check(r.status != Status::kInfeasible, tag + ": claimed Infeasible");
       }
     }
   }
@@ -897,16 +897,16 @@ void testFarkasWithinTolerance() {
       DualSimplex ds;
       ds.config().certifiedInfeasible = certifiedRule;
       check(ds.load(c.md), "farkas-within-tol load");
-      PinRequest req;
+      Request req;
       LpBasis none;
-      const PinResult r = ds.solveFromBasis(none, req);
+      const Result r = ds.solveFromBasis(none, req);
       const std::string tag = std::string("farkas-within-tol ") + c.name + " n=" + std::to_string(c.md.num_col) +
                               " ub0=" + fmt(c.md.col_upper[0]) + (certifiedRule ? " [certified]" : " [absolute]") +
-                              ": " + pinStatusName(r.status) + " (" + pinDeclineName(r.reason) + ")";
+                              ": " + statusName(r.status) + " (" + declineName(r.reason) + ")";
       const LpModel& md = c.md;
       if (!c.beyondTolP) {
-        check(r.status != PinStatus::kInfeasible, tag + ": claimed Infeasible within tolP");
-        if (r.status == PinStatus::kOptimal) {
+        check(r.status != Status::kInfeasible, tag + ": claimed Infeasible within tolP");
+        if (r.status == Status::kOptimal) {
           const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
           check(k.ok(1e-7), tag + ": kkt " + k.str());
         }
@@ -914,8 +914,8 @@ void testFarkasWithinTolerance() {
       }
       std::string why;
       if (c.certified || !certifiedRule) {
-        check(r.status == PinStatus::kInfeasible && r.hasRay, tag + ": not claimed");
-        if (r.status == PinStatus::kInfeasible) {
+        check(r.status == Status::kInfeasible && r.hasRay, tag + ": not claimed");
+        if (r.status == Status::kInfeasible) {
           // The certified rays pass the relaxed test, the others only the
           // exact one.
           check(farkasCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds, &why,
@@ -929,7 +929,7 @@ void testFarkasWithinTolerance() {
         continue;
       }
       // Certified rule, ray failing the relaxed test: the adapter decline.
-      check(r.status == PinStatus::kUnreliable && r.reason == PinDecline::kUnprovenInfeasible,
+      check(r.status == Status::kUnreliable && r.reason == Decline::kUnprovenInfeasible,
             tag + ": expected unproven_infeasible");
       check(ds.counters().unprovenRows > 0 && ds.counters().absoluteClaims == 0, tag + ": unproven rows counted");
       ++unproven;
@@ -963,17 +963,17 @@ void testTightCutoff() {
     for (double cutoff : {-5.02, -5.05 - 1e-9 * 6.05, -5.05 + 1e-9 * 6.05}) {
       DualSimplex ds;
       check(ds.load(md), "tight-cutoff-A load");
-      PinRequest req;
+      Request req;
       req.cutoff = cutoff;
       LpBasis none;
-      const PinResult r = ds.solveFromBasis(none, req);
+      const Result r = ds.solveFromBasis(none, req);
       const std::string tag = "tight-cutoff-A cutoff=" + fmt(cutoff);
       if (cutoff > -5.05) {
-        check(r.status != PinStatus::kCutoff, tag + ": Cutoff above the LP optimum -5.05 (bound " +
+        check(r.status != Status::kCutoff, tag + ": Cutoff above the LP optimum -5.05 (bound " +
                                                   fmt(r.objective) + ")");
-        if (r.status == PinStatus::kOptimal)
+        if (r.status == Status::kOptimal)
           check(std::fabs(r.objective + 5.05) <= 1e-9 * 6.05, tag + ": objective " + fmt(r.objective));
-      } else if (r.status == PinStatus::kCutoff) {
+      } else if (r.status == Status::kCutoff) {
         const double L = lagrangeCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
         check(L > cutoff && r.objective > cutoff, tag + ": uncertified Cutoff L=" + fmt(L));
       }
@@ -991,29 +991,29 @@ void testTightCutoff() {
       DualSimplex ds;
       ds.config().dualPhase1 = 0;  // forces the C3 shift path this case tests
       check(ds.load(md), "tight-cutoff-B load");
-      PinRequest req;
+      Request req;
       LpBasis none;
       ds.solveFromBasis(none, req);
-      PinEdits ed;
+      Edits ed;
       for (int j = 0; j < k; ++j) {
         ed.cols.push_back({j, 0.0, inf});
         md.col_upper[size_t(j)] = inf;
       }
-      PinRequest wreq;
+      Request wreq;
       wreq.cutoff = opt + side * 1e-9 * (1 + std::fabs(opt));
-      const PinResult r = ds.solve(ed, wreq);
+      const Result r = ds.solve(ed, wreq);
       const std::string tag = "tight-cutoff-B k=" + std::to_string(k) + " side=" + std::to_string(side);
       check(ds.counters().costShifts > 0, tag + ": no cost shift was forced");
-      if (r.status == PinStatus::kCutoff) {
+      if (r.status == Status::kCutoff) {
         ++cutoffClaims;
         check(side < 0, tag + ": Cutoff above the LP optimum (bound " + fmt(r.objective) + ")");
         const double L = lagrangeCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
         check(L > wreq.cutoff && r.objective > wreq.cutoff && r.objective <= opt + 1e-9,
               tag + ": uncertified Cutoff L=" + fmt(L) + " bound " + fmt(r.objective));
-      } else if (r.status == PinStatus::kOptimal) {
+      } else if (r.status == Status::kOptimal) {
         check(std::fabs(r.objective - opt) <= 1e-9 * (1 + std::fabs(opt)), tag + ": objective " + fmt(r.objective));
       } else {
-        check(r.status == PinStatus::kUnreliable, tag + ": status " + pinStatusName(r.status));
+        check(r.status == Status::kUnreliable, tag + ": status " + statusName(r.status));
       }
     }
   }
@@ -1134,7 +1134,7 @@ struct RandomStats {
 // Optimal objectives: agreement within 1e-7 relative, or "tolerance level"
 // (KKT-clean, and below native or within 1e-6 relative above it; a lower
 // objective is the safe direction for a bound).
-void checkResult(const std::string& tag, const LpModel& md, const DualSimplex& ds, const PinResult& r,
+void checkResult(const std::string& tag, const LpModel& md, const DualSimplex& ds, const Result& r,
                  const Reference& ref, double cutoff, RandomStats& st) {
   const std::vector<double>&cl = md.col_lower, &cu = md.col_upper, &rl = md.row_lower,
                      &ru = md.row_upper;
@@ -1143,14 +1143,14 @@ void checkResult(const std::string& tag, const LpModel& md, const DualSimplex& d
   const double refTol = 1e-7 * std::max(1.0, std::fabs(ref.objective));
   ++st.solves;
   switch (r.status) {
-    case PinStatus::kInfeasible: {
+    case Status::kInfeasible: {
       ++st.infeasible;
       std::string why;
       check(farkasCheck(md, cl, cu, rl, ru, ds, &why), tag + " farkas certificate: " + why);
       if (refOpt) ++st.nativeContradicted;
       break;
     }
-    case PinStatus::kCutoff: {
+    case Status::kCutoff: {
       ++st.cutoffs;
       const double L = lagrangeCheck(md, cl, cu, rl, ru, ds);
       check(r.objectiveIsBound && r.objective == r.dualBound && r.objective > cutoff,
@@ -1180,7 +1180,7 @@ void checkResult(const std::string& tag, const LpModel& md, const DualSimplex& d
       if (refOpt && !(ref.objective > cutoff - 1e-9)) ++st.nativeContradicted;
       break;
     }
-    case PinStatus::kOptimal: {
+    case Status::kOptimal: {
       ++st.optimal;
       const Kkt k = kktCheck(md, cl, cu, rl, ru, ds);
       check(k.ok(1e-7), tag + " kkt " + k.str());
@@ -1226,7 +1226,7 @@ void checkResult(const std::string& tag, const LpModel& md, const DualSimplex& d
       }
       break;
     }
-    case PinStatus::kUnbounded: {
+    case Status::kUnbounded: {
       ++st.unbounded;
       // The claim is certified exactly (unboundedCheck); native's
       // Optimal / Unknown on such an LP is its dual-tolerance artefact (e.g.
@@ -1241,21 +1241,21 @@ void checkResult(const std::string& tag, const LpModel& md, const DualSimplex& d
       check(!r.objectiveIsBound && r.objective == -inf, tag + " unbounded export " + fmt(r.objective));
       break;
     }
-    case PinStatus::kUnreliable:
+    case Status::kUnreliable:
       ++st.unreliable;
       break;
     default:
-      check(false, tag + " unexpected status " + pinStatusName(r.status));
+      check(false, tag + " unexpected status " + statusName(r.status));
   }
 }
 
 // Random bound edits of one warm round (branch-like pins, tightenings,
 // releases, occasional row edit); applied to md and returned as edits.
-PinEdits randomEdits(std::mt19937& rng, LpModel& md, const DualSimplex& ds,
+Edits randomEdits(std::mt19937& rng, LpModel& md, const DualSimplex& ds,
                      const std::vector<double>& cl0, const std::vector<double>& cu0) {
   std::uniform_real_distribution<double> U(0, 1);
   const int n = md.num_col, m = md.num_row;
-  PinEdits ed;
+  Edits ed;
   const int ne = 1 + int(U(rng) * 4);
   std::vector<double> x;
   ds.getColValues(x);
@@ -1293,8 +1293,8 @@ PinEdits randomEdits(std::mt19937& rng, LpModel& md, const DualSimplex& ds,
   return ed;
 }
 
-PinEdits fullEdits(const LpModel& md) {
-  PinEdits full;
+Edits fullEdits(const LpModel& md) {
+  Edits full;
   full.full = true;
   full.colLower = md.col_lower.data();
   full.colUpper = md.col_upper.data();
@@ -1316,34 +1316,34 @@ void shiftCutoffRestore(const std::string& tag, std::mt19937& rng, LpModel& md, 
   check(statesEqual(ds.state(), expanded(ds, cp)), tag + " lean checkpoint round trip");
   const LpModel saved = md;
   for (int k = 0; k < 3; ++k) {
-    PinEdits ed = randomEdits(rng, md, ds, cl0, cu0);
-    PinRequest q;
-    const PinResult r = ds.solve(ed, q);
-    if (r.status == PinStatus::kUnreliable) break;  // state invalid; activate still works
+    Edits ed = randomEdits(rng, md, ds, cl0, cu0);
+    Request q;
+    const Result r = ds.solve(ed, q);
+    if (r.status == Status::kUnreliable) break;  // state invalid; activate still works
   }
   check(ds.activate(cp), tag + " shift-restore activate");
   check(statesEqual(ds.state(), expanded(ds, cp)), tag + " shift-restore: state differs from checkpoint");
   check(ds.checkEligible(), tag + " shift-restore: eligible partition inconsistent");
   md = saved;
-  PinRequest q;
+  Request q;
   q.cutoff = cutoff;
-  const PinResult warm = ds.solve(fullEdits(md), q);
+  const Result warm = ds.solve(fullEdits(md), q);
   DualSimplex cold;
   cold.load(md);
   LpBasis none;
-  const PinResult c = cold.solveFromBasis(none, q);
+  const Result c = cold.solveFromBasis(none, q);
   ++st.shiftCutoffRestores;
-  auto prunes = [&](const PinResult& r) {
-    return r.status == PinStatus::kCutoff || r.status == PinStatus::kInfeasible ||
-           (r.status == PinStatus::kOptimal && r.objective > cutoff);
+  auto prunes = [&](const Result& r) {
+    return r.status == Status::kCutoff || r.status == Status::kInfeasible ||
+           (r.status == Status::kOptimal && r.objective > cutoff);
   };
-  if (warm.status == PinStatus::kUnreliable || c.status == PinStatus::kUnreliable) return;
+  if (warm.status == Status::kUnreliable || c.status == Status::kUnreliable) return;
   const bool same = warm.status == c.status &&
-                    (warm.status != PinStatus::kOptimal ||
+                    (warm.status != Status::kOptimal ||
                      std::fabs(warm.objective - c.objective) <= 1e-7 * std::max(1.0, std::fabs(c.objective)));
   check(same || (prunes(warm) && prunes(c)),
-        tag + " shift-restore next solve " + pinStatusName(warm.status) + " " + fmt(warm.objective) +
-            " vs cold " + pinStatusName(c.status) + " " + fmt(c.objective));
+        tag + " shift-restore next solve " + statusName(warm.status) + " " + fmt(warm.objective) +
+            " vs cold " + statusName(c.status) + " " + fmt(c.objective));
 }
 
 void testRandomSeed(uint32_t seed, int trials, RandomStats& st) {
@@ -1360,14 +1360,14 @@ void testRandomSeed(uint32_t seed, int trials, RandomStats& st) {
       check(false, "random load " + why);
       continue;
     }
-    PinRequest req;
+    Request req;
     LpBasis none;
-    PinResult r = ds.solveFromBasis(none, req);
+    Result r = ds.solveFromBasis(none, req);
     Reference ref = referenceSolve(md);
     const std::string tag = "random seed " + std::to_string(seed) + " trial " + std::to_string(trial) +
                             " m=" + std::to_string(m) + " n=" + std::to_string(n);
     checkResult(tag + " cold", md, ds, r, ref, inf, st);
-    if (r.status != PinStatus::kOptimal) continue;
+    if (r.status != Status::kOptimal) continue;
     // Checkpoint the optimum, then warm edits.
     Checkpoint cp;
     ds.checkpoint(cp);
@@ -1377,8 +1377,8 @@ void testRandomSeed(uint32_t seed, int trials, RandomStats& st) {
     bool valid = true;
     for (int round = 0; round < 6 && valid; ++round) {
       const std::string rtag = tag + " warm round " + std::to_string(round);
-      PinEdits ed = randomEdits(rng, md, ds, cl0, cu0);
-      PinRequest wreq;
+      Edits ed = randomEdits(rng, md, ds, cl0, cu0);
+      Request wreq;
       Reference wref = referenceSolve(md);
       const double cu = U(rng);
       if (cu < 0.3 && wref.status == HighsModelStatus::kOptimal) {
@@ -1391,15 +1391,15 @@ void testRandomSeed(uint32_t seed, int trials, RandomStats& st) {
           wreq.cutoff = wref.objective + (U(rng) < 0.5 ? -1 : 1) * 1e-9 * (1 + std::fabs(wref.objective));
         }
       }
-      PinResult wr;
+      Result wr;
       if (U(rng) < 0.2) {
         // Iteration limit 1..5 first: the limit result must export a
         // valid bound (or none), and the limit state must warm-start to
         // the uninterrupted answer.
-        PinRequest lreq = wreq;
+        Request lreq = wreq;
         lreq.iterationLimit = 1 + int(U(rng) * 5);
         wr = ds.solve(ed, lreq);
-        if (wr.status == PinStatus::kIterationLimit) {
+        if (wr.status == Status::kIterationLimit) {
           ++st.limits;
           if (wr.objectiveIsBound) {
             ++st.limitBounds;
@@ -1415,18 +1415,18 @@ void testRandomSeed(uint32_t seed, int trials, RandomStats& st) {
           }
           if (!ds.state().shifted.empty())
             shiftCutoffRestore(rtag + " at limit", rng, md, ds, wreq.cutoff, cl0, cu0, st);
-          PinEdits none2;
+          Edits none2;
           wr = ds.solve(none2, wreq);
         }
       } else {
         wr = ds.solve(ed, wreq);
       }
       checkResult(rtag, md, ds, wr, wref, wreq.cutoff, st);
-      if (wr.status == PinStatus::kUnreliable) {
+      if (wr.status == Status::kUnreliable) {
         valid = false;  // the engine state is invalid after a decline
         break;
       }
-      if (wr.status == PinStatus::kCutoff && !ds.state().shifted.empty())
+      if (wr.status == Status::kCutoff && !ds.state().shifted.empty())
         shiftCutoffRestore(rtag, rng, md, ds, wreq.cutoff, cl0, cu0, st);
     }
     // Restore: vectors equal to the checkpoint, then solve at the original
@@ -1439,10 +1439,10 @@ void testRandomSeed(uint32_t seed, int trials, RandomStats& st) {
     md.col_upper = cu0;
     md.row_lower = rl0;
     md.row_upper = ru0;
-    PinResult rr = ds.solve(fullEdits(md), req);
-    check(rr.status == PinStatus::kOptimal && rr.zeroPivot &&
+    Result rr = ds.solve(fullEdits(md), req);
+    check(rr.status == Status::kOptimal && rr.zeroPivot &&
               std::fabs(rr.objective - r.objective) <= 1e-9 * std::max(1.0, std::fabs(r.objective)),
-          tag + " restore re-solve " + pinStatusName(rr.status) + " " + fmt(rr.objective) +
+          tag + " restore re-solve " + statusName(rr.status) + " " + fmt(rr.objective) +
               " vs " + fmt(r.objective));
   }
 }
@@ -1505,28 +1505,28 @@ void testPhase1Restores() {
           const double v = std::isfinite(md.col_lower[size_t(j)]) ? md.col_lower[size_t(j)] : 0.0;
           mdA.col_lower[size_t(j)] = mdA.col_upper[size_t(j)] = v;
         }
-      PinRequest req;
+      Request req;
       LpBasis none;
-      const PinEdits boundsA = fullEdits(mdA);
-      const PinResult ra = ds.solveFromBasis(none, req, WeightMode::kExactIfSmall, &boundsA);
-      if (ra.status != PinStatus::kOptimal) continue;
+      const Edits boundsA = fullEdits(mdA);
+      const Result ra = ds.solveFromBasis(none, req, WeightMode::kExactIfSmall, &boundsA);
+      if (ra.status != Status::kOptimal) continue;
       LpBasis basisA;
       ds.getBasis(basisA);
       // Node B: the original bounds (releases) plus a few random edits.
       const std::vector<double> cl0 = md.col_lower, cu0 = md.col_upper;
       if (U(rng) < 0.5) randomEdits(rng, md, ds, cl0, cu0);
       const Reference ref = referenceSolve(md);
-      PinRequest q;
+      Request q;
       if (ref.status == HighsModelStatus::kOptimal && U(rng) < 0.5)
         q.cutoff = ref.objective + (U(rng) < 0.7 ? -1.0 : 1.0) * U(rng) * 0.3 * std::max(1.0, std::fabs(ref.objective));
       const bool limit = U(rng) < (mode == 5 ? 0.6 : 0.3);
       if (limit) q.iterationLimit = 1 + int(U(rng) * 6);
       const std::string tag = "phase1 mode " + std::to_string(mode) + " trial " + std::to_string(trial);
       const int64_t runs0 = ds.counters().phase1Runs + ds.counters().artificialSolves;
-      const PinEdits boundsB = fullEdits(md);
-      PinResult r = ds.solveFromBasis(basisA, q, WeightMode::kExactIfSmall, &boundsB);
+      const Edits boundsB = fullEdits(md);
+      Result r = ds.solveFromBasis(basisA, q, WeightMode::kExactIfSmall, &boundsB);
       phase1 += ds.counters().phase1Runs + ds.counters().artificialSolves > runs0;
-      if (r.status == PinStatus::kIterationLimit) {
+      if (r.status == Status::kIterationLimit) {
         ++st.limits;
         if (r.objectiveIsBound) {
           ++st.limitBounds;
@@ -1539,9 +1539,9 @@ void testPhase1Restores() {
         } else {
           check(r.objective == -inf, tag + " limit without bound exports " + fmt(r.objective));
         }
-        PinRequest q2 = q;
+        Request q2 = q;
         q2.iterationLimit = kLpCountInf;
-        PinEdits nothing;
+        Edits nothing;
         r = ds.solve(nothing, q2);
       }
       checkResult(tag, md, ds, r, ref, q.cutoff, st);
@@ -1576,10 +1576,10 @@ void testSeedAndExchange() {
     LpModel md = R.md;
     DualSimplex ds;
     if (!ds.load(md)) continue;
-    PinRequest req;
+    Request req;
     LpBasis none;
-    PinResult r = ds.solveFromBasis(none, req);
-    if (r.status != PinStatus::kOptimal) continue;
+    Result r = ds.solveFromBasis(none, req);
+    if (r.status != Status::kOptimal) continue;
     const std::string tag = "seed/exchange trial " + std::to_string(trial);
     LpBasis b1;
     ds.getBasis(b1);
@@ -1601,30 +1601,30 @@ void testSeedAndExchange() {
     const std::vector<double> cl0 = md.col_lower, cu0 = md.col_upper;
     LpModel moved = md;
     for (int round = 0; round < 3; ++round) {
-      PinEdits ed = randomEdits(rng, moved, ds, cl0, cu0);
+      Edits ed = randomEdits(rng, moved, ds, cl0, cu0);
       ds.solve(ed, req);
       if (!ds.hasState()) break;
     }
     if (!ds.hasState()) continue;
-    PinEdits full;
+    Edits full;
     full.full = true;
     full.colLower = md.col_lower.data();
     full.colUpper = md.col_upper.data();
     full.rowLower = md.row_lower.data();
     full.rowUpper = md.row_upper.data();
     const int64_t before = ds.counters().coldExchanges;
-    const PinResult ra = ds.solveFromBasis(b1, req, WeightMode::kExactIfSmall, &full);
+    const Result ra = ds.solveFromBasis(b1, req, WeightMode::kExactIfSmall, &full);
     exchanged += int(ds.counters().coldExchanges - before);
     DualSimplex fresh;
     fresh.config().exchangeRestore = false;
     fresh.load(md);
-    const PinResult rb = fresh.solveFromBasis(b1, req, WeightMode::kExactIfSmall, &full);
-    if (ra.status == PinStatus::kUnreliable || rb.status == PinStatus::kUnreliable) continue;
+    const Result rb = fresh.solveFromBasis(b1, req, WeightMode::kExactIfSmall, &full);
+    if (ra.status == Status::kUnreliable || rb.status == Status::kUnreliable) continue;
     check(ra.status == rb.status, tag + " exchange vs refactor status");
-    if (ra.status == PinStatus::kOptimal && rb.status == PinStatus::kOptimal)
+    if (ra.status == Status::kOptimal && rb.status == Status::kOptimal)
       check(std::fabs(ra.objective - rb.objective) <= 1e-7 * std::max(1.0, std::fabs(rb.objective)),
             tag + " exchange vs refactor objective");
-    if (ra.status == PinStatus::kOptimal) {
+    if (ra.status == Status::kOptimal) {
       const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
       check(k.ok(), tag + " exchange KKT " + k.str());
     }
@@ -1654,14 +1654,14 @@ void testPriceRowsBitwise() {
     b.config().priceAscendingRows = false;
     if (!a.load(md) || !b.load(md)) continue;
     if (!a.data().rowSortedColumns()) continue;
-    PinRequest req;
+    Request req;
     LpBasis none;
-    PinResult ra = a.solveFromBasis(none, req), rb = b.solveFromBasis(none, req);
+    Result ra = a.solveFromBasis(none, req), rb = b.solveFromBasis(none, req);
     const std::string tag = "price-rows trial " + std::to_string(trial);
-    auto same = [&](const PinResult& x, const PinResult& y, const std::string& t) {
+    auto same = [&](const Result& x, const Result& y, const std::string& t) {
       check(x.status == y.status && x.iterations == y.iterations &&
                 std::memcmp(&x.objective, &y.objective, sizeof(double)) == 0,
-            t + ": " + pinStatusName(x.status) + "/" + pinStatusName(y.status) + " it " +
+            t + ": " + statusName(x.status) + "/" + statusName(y.status) + " it " +
                 std::to_string(x.iterations) + "/" + std::to_string(y.iterations) + " obj " +
                 fmt(x.objective) + "/" + fmt(y.objective));
       // The updated reduced costs carry every PRICE result of the solve.
@@ -1673,11 +1673,11 @@ void testPriceRowsBitwise() {
       }
     };
     same(ra, rb, tag + " cold");
-    if (ra.status != PinStatus::kOptimal || !a.hasState() || !b.hasState()) continue;
+    if (ra.status != Status::kOptimal || !a.hasState() || !b.hasState()) continue;
     const std::vector<double> cl0 = md.col_lower, cu0 = md.col_upper;
     LpModel moved = md;
     for (int round = 0; round < 6; ++round) {
-      PinEdits ed = randomEdits(rng, moved, a, cl0, cu0);
+      Edits ed = randomEdits(rng, moved, a, cl0, cu0);
       ra = a.solve(ed, req);
       rb = b.solve(ed, req);
       same(ra, rb, tag + " warm " + std::to_string(round));
@@ -1750,7 +1750,7 @@ void testExportRowwiseBitwise() {
         check(std::memcmp(&ref, &rd[size_t(i)], sizeof(double)) == 0, t + ": row " + std::to_string(i));
       }
     };
-    PinRequest req;
+    Request req;
     LpBasis none;
     a.solveFromBasis(none, req);
     if (!a.hasState()) continue;
@@ -1758,7 +1758,7 @@ void testExportRowwiseBitwise() {
     const std::vector<double> cl0 = md.col_lower, cu0 = md.col_upper;
     LpModel moved = md;
     for (int round = 0; round < 8; ++round) {
-      PinEdits ed = randomEdits(rng, moved, a, cl0, cu0);
+      Edits ed = randomEdits(rng, moved, a, cl0, cu0);
       a.solve(ed, req);
       if (!a.hasState()) break;
       compare(tag + " warm " + std::to_string(round));
@@ -1793,23 +1793,23 @@ void testTieLadderGate() {
     a.config().tiePerturbedMinInfeas = 1;
     b.config().tiePerturbedMinInfeas = 0;
     if (!a.load(md) || !b.load(md)) continue;
-    PinRequest req;
+    Request req;
     LpBasis none;
-    PinResult ra = a.solveFromBasis(none, req), rb = b.solveFromBasis(none, req);
+    Result ra = a.solveFromBasis(none, req), rb = b.solveFromBasis(none, req);
     const std::string tag = "tie-gate trial " + std::to_string(trial);
-    auto agree = [&](const PinResult& x, const PinResult& y, const std::string& t) {
-      if (x.status == PinStatus::kUnreliable || y.status == PinStatus::kUnreliable) return;
-      check(x.status == y.status, t + ": " + pinStatusName(x.status) + "/" + pinStatusName(y.status));
-      if (x.status == PinStatus::kOptimal && y.status == PinStatus::kOptimal)
+    auto agree = [&](const Result& x, const Result& y, const std::string& t) {
+      if (x.status == Status::kUnreliable || y.status == Status::kUnreliable) return;
+      check(x.status == y.status, t + ": " + statusName(x.status) + "/" + statusName(y.status));
+      if (x.status == Status::kOptimal && y.status == Status::kOptimal)
         check(std::fabs(x.objective - y.objective) <= 1e-7 * std::max(1.0, std::fabs(y.objective)),
               t + ": objective " + fmt(x.objective) + " / " + fmt(y.objective));
     };
     agree(ra, rb, tag + " cold");
-    if (ra.status != PinStatus::kOptimal || rb.status != PinStatus::kOptimal) continue;
+    if (ra.status != Status::kOptimal || rb.status != Status::kOptimal) continue;
     const std::vector<double> cl0 = md.col_lower, cu0 = md.col_upper;
     LpModel moved = md;
     for (int round = 0; round < 8; ++round) {
-      PinEdits ed = randomEdits(rng, moved, b, cl0, cu0);
+      Edits ed = randomEdits(rng, moved, b, cl0, cu0);
       ra = a.solve(ed, req);
       rb = b.solve(ed, req);
       agree(ra, rb, tag + " warm " + std::to_string(round));
@@ -1861,26 +1861,26 @@ void testTiePinnedGate() {
     c.config().perturbAfterDegenerate = 0;
     c.config().tiePinnedMaxFree = 1;
     if (!a.load(md) || !b.load(md) || !c.load(md)) continue;
-    PinRequest req;
+    Request req;
     LpBasis none;
-    PinResult ra = a.solveFromBasis(none, req), rb = b.solveFromBasis(none, req);
-    PinResult rc = c.solveFromBasis(none, req);
+    Result ra = a.solveFromBasis(none, req), rb = b.solveFromBasis(none, req);
+    Result rc = c.solveFromBasis(none, req);
     const std::string tag = "tie-pinned trial " + std::to_string(trial);
-    auto agree = [&](const PinResult& x, const PinResult& y, const std::string& t) {
-      if (x.status == PinStatus::kUnreliable || y.status == PinStatus::kUnreliable) return;
-      check(x.status == y.status, t + ": " + pinStatusName(x.status) + "/" + pinStatusName(y.status));
-      if (x.status == PinStatus::kOptimal && y.status == PinStatus::kOptimal)
+    auto agree = [&](const Result& x, const Result& y, const std::string& t) {
+      if (x.status == Status::kUnreliable || y.status == Status::kUnreliable) return;
+      check(x.status == y.status, t + ": " + statusName(x.status) + "/" + statusName(y.status));
+      if (x.status == Status::kOptimal && y.status == Status::kOptimal)
         check(std::fabs(x.objective - y.objective) <= 1e-7 * std::max(1.0, std::fabs(y.objective)),
               t + ": objective " + fmt(x.objective) + " / " + fmt(y.objective));
     };
     agree(ra, rb, tag + " cold");
     agree(rc, rb, tag + " cold (refined)");
-    if (ra.status != PinStatus::kOptimal || rb.status != PinStatus::kOptimal) continue;
-    const bool withC = rc.status == PinStatus::kOptimal;
+    if (ra.status != Status::kOptimal || rb.status != Status::kOptimal) continue;
+    const bool withC = rc.status == Status::kOptimal;
     const std::vector<double> cl0 = md.col_lower, cu0 = md.col_upper;
     LpModel moved = md;
     for (int round = 0; round < 8; ++round) {
-      PinEdits ed = randomEdits(rng, moved, b, cl0, cu0);
+      Edits ed = randomEdits(rng, moved, b, cl0, cu0);
       ra = a.solve(ed, req);
       rb = b.solve(ed, req);
       agree(ra, rb, tag + " warm " + std::to_string(round));
@@ -1937,10 +1937,10 @@ void testRandom() {
 // Random cost edits of one round (applied to md): 1..6 columns, each to 0,
 // 1 (in the column's cost units), its original cost, a fresh random cost
 // or (allowUnbounded) a cost pointing at an unboxed side.
-std::vector<PinCostEdit> randomCostEdits(std::mt19937& rng, LpModel& md, const std::vector<double>& c0,
+std::vector<CostEdit> randomCostEdits(std::mt19937& rng, LpModel& md, const std::vector<double>& c0,
                                          bool allowUnbounded) {
   std::uniform_real_distribution<double> U(0, 1);
-  std::vector<PinCostEdit> out;
+  std::vector<CostEdit> out;
   const int n = md.num_col;
   const int ne = 1 + int(U(rng) * 6);
   for (int e = 0; e < ne; ++e) {
@@ -1965,8 +1965,8 @@ std::vector<PinCostEdit> randomCostEdits(std::mt19937& rng, LpModel& md, const s
   return out;
 }
 
-PinEdits fullEditsWithCosts(const LpModel& md) {
-  PinEdits full = fullEdits(md);
+Edits fullEditsWithCosts(const LpModel& md) {
+  Edits full = fullEdits(md);
   full.colCost = md.col_cost.data();
   return full;
 }
@@ -2011,13 +2011,13 @@ void testCostEditSeed(uint32_t seed, int trials, RandomStats& st, CostStats& cs)
       ds.config().perturbFreeAbort = 0;
     }
     if (std::getenv("BEERS_TEST_PIN_FULL_VERIFY")) ds.config().incrementalVerify = false;
-    PinRequest req;
+    Request req;
     LpBasis none;
-    const PinResult r0 = ds.solveFromBasis(none, req);
+    const Result r0 = ds.solveFromBasis(none, req);
     const std::string tag = "costedit seed " + std::to_string(seed) + " trial " + std::to_string(trial) +
                             " m=" + std::to_string(m) + " n=" + std::to_string(n);
     checkResult(tag + " cold", md, ds, r0, referenceSolve(md), inf, st);
-    if (r0.status != PinStatus::kOptimal) continue;
+    if (r0.status != Status::kOptimal) continue;
     const LpModel md0 = md;
     Checkpoint cp0, cpMid;
     ds.checkpoint(cp0);
@@ -2046,16 +2046,16 @@ void testCostEditSeed(uint32_t seed, int trials, RandomStats& st, CostStats& cs)
           ds.getBasis(capBasis);
         }
       }
-      PinEdits ed;
+      Edits ed;
       ed.costs = randomCostEdits(rng, md, md0.col_cost, U(rng) < 0.1);
       if (U(rng) < 0.35) {
-        PinEdits be = randomEdits(rng, md, ds, cl0, cu0);
+        Edits be = randomEdits(rng, md, ds, cl0, cu0);
         ed.cols = be.cols;
         ed.rows = be.rows;
       }
-      PinRequest q;
+      Request q;
       const double mk = U(rng);
-      q.method = mk < 0.7 ? PinMethod::kAuto : mk < 0.85 ? PinMethod::kDual : PinMethod::kPrimal;
+      q.method = mk < 0.7 ? Method::kAuto : mk < 0.85 ? Method::kDual : Method::kPrimal;
       const Reference ref = referenceSolve(md);
       if (capture) {
         FILE* f = std::fopen(capPath.c_str(), "w");
@@ -2098,12 +2098,12 @@ void testCostEditSeed(uint32_t seed, int trials, RandomStats& st, CostStats& cs)
           std::fclose(f);
         }
       }
-      PinResult wr;
+      Result wr;
       if (U(rng) < 0.15) {
-        PinRequest lq = q;
+        Request lq = q;
         lq.iterationLimit = 1 + int(U(rng) * 5);
         wr = ds.solve(ed, lq);
-        if (wr.status == PinStatus::kIterationLimit) {
+        if (wr.status == Status::kIterationLimit) {
           ++st.limits;
           if (wr.objectiveIsBound) {
             ++st.limitBounds;
@@ -2114,14 +2114,14 @@ void testCostEditSeed(uint32_t seed, int trials, RandomStats& st, CostStats& cs)
               check(wr.objective <= ref.objective + 1e-7 * (1 + std::fabs(ref.objective)),
                     rtag + " limit bound " + fmt(wr.objective) + " above native " + fmt(ref.objective));
           }
-          PinEdits none2;
+          Edits none2;
           wr = ds.solve(none2, q);
         }
       } else {
         wr = ds.solve(ed, q);
       }
       checkResult(rtag, md, ds, wr, ref, inf, st);
-      if (wr.status == PinStatus::kUnreliable) break;  // state invalid
+      if (wr.status == Status::kUnreliable) break;  // state invalid
       {
         // Every round's checkpoint (incremental bound / cost lists
         // after cost and bound edits) expands to the live state.
@@ -2129,7 +2129,7 @@ void testCostEditSeed(uint32_t seed, int trials, RandomStats& st, CostStats& cs)
         ds.checkpoint(cpRound);
         check(statesEqual(ds.state(), expanded(ds, cpRound)), rtag + " checkpoint round trip");
       }
-      if (!haveMid && wr.status == PinStatus::kOptimal && round >= 2) {
+      if (!haveMid && wr.status == Status::kOptimal && round >= 2) {
         ds.checkpoint(cpMid);
         check(statesEqual(ds.state(), expanded(ds, cpMid)), rtag + " lean checkpoint round trip (edited costs)");
         mdMid = md;
@@ -2151,28 +2151,28 @@ void testCostEditSeed(uint32_t seed, int trials, RandomStats& st, CostStats& cs)
       check(ds.activate(cpMid), tag + " mid activate");
       check(statesEqual(ds.state(), expanded(ds, cpMid)), tag + " mid restore: state differs from checkpoint");
       check(ds.checkEligible(), tag + " mid restore: eligible partition");
-      const PinResult rm = ds.solve(fullEditsWithCosts(mdMid), req);
-      check(rm.status == PinStatus::kOptimal && rm.zeroPivot &&
+      const Result rm = ds.solve(fullEditsWithCosts(mdMid), req);
+      check(rm.status == Status::kOptimal && rm.zeroPivot &&
                 std::fabs(rm.objective - midObjective) <= 1e-9 * std::max(1.0, std::fabs(midObjective)),
-            tag + " mid restore re-solve " + pinStatusName(rm.status) + " " + fmt(rm.objective) + " vs " +
+            tag + " mid restore re-solve " + statusName(rm.status) + " " + fmt(rm.objective) + " vs " +
                 fmt(midObjective));
       ++cs.midRestores;
       // From the restored state, the full diff back to the original costs and
       // bounds (primal phase 2 when it stays primal feasible) must reach the
       // original optimum.
-      PinRequest pq;
-      pq.method = U(rng) < 0.5 ? PinMethod::kPrimal : PinMethod::kAuto;
-      const PinResult rb = ds.solve(fullEditsWithCosts(md0), pq);
+      Request pq;
+      pq.method = U(rng) < 0.5 ? Method::kPrimal : Method::kAuto;
+      const Result rb = ds.solve(fullEditsWithCosts(md0), pq);
       checkResult(tag + " back to the original costs", md0, ds, rb, referenceSolve(md0), inf, st);
     }
     // Restore of the cold optimum (original costs) and its zero-pivot re-solve.
     check(ds.activate(cp0), tag + " activate");
     check(statesEqual(ds.state(), expanded(ds, cp0)), tag + " restored state equals checkpoint");
     check(ds.checkEligible(), tag + " restored eligible partition");
-    const PinResult rr = ds.solve(fullEditsWithCosts(md0), req);
-    check(rr.status == PinStatus::kOptimal && rr.zeroPivot &&
+    const Result rr = ds.solve(fullEditsWithCosts(md0), req);
+    check(rr.status == Status::kOptimal && rr.zeroPivot &&
               std::fabs(rr.objective - r0.objective) <= 1e-9 * std::max(1.0, std::fabs(r0.objective)),
-          tag + " restore re-solve " + pinStatusName(rr.status) + " " + fmt(rr.objective) + " vs " +
+          tag + " restore re-solve " + statusName(rr.status) + " " + fmt(rr.objective) + " vs " +
               fmt(r0.objective));
     ++cs.endRestores;
   }
@@ -2188,27 +2188,27 @@ void testCostEditHand() {
   DualSimplex ds;
   ds.config().entryPerturb = false;
   check(ds.load(md), "costedit-hand load");
-  PinRequest req;
+  Request req;
   LpBasis none;
-  PinResult r = ds.solveFromBasis(none, req);
-  check(r.status == PinStatus::kOptimal && std::fabs(r.objective) <= 1e-12, "costedit-hand cold optimum 0");
+  Result r = ds.solveFromBasis(none, req);
+  check(r.status == Status::kOptimal && std::fabs(r.objective) <= 1e-12, "costedit-hand cold optimum 0");
   // c = (-1, -1): x0 = 1 + t, x1 = t is feasible for every t >= 0: unbounded.
-  PinEdits ed;
+  Edits ed;
   ed.costs = {{0, -1.0}, {1, -1.0}};
   r = ds.solve(ed, req);
-  check(r.status == PinStatus::kUnbounded, std::string("costedit-hand unbounded: ") + pinStatusName(r.status) +
-                                               " " + pinDeclineName(r.reason));
+  check(r.status == Status::kUnbounded, std::string("costedit-hand unbounded: ") + statusName(r.status) +
+                                               " " + declineName(r.reason));
   // Unbounded leaves a valid (primal feasible) state: back to c = (1, 1).
   ed.costs = {{0, 1.0}, {1, 1.0}};
   r = ds.solve(ed, req);
-  check(r.status == PinStatus::kOptimal && std::fabs(r.objective) <= 1e-9,
-        std::string("costedit-hand back to the optimum: ") + pinStatusName(r.status) + " " + fmt(r.objective));
+  check(r.status == Status::kOptimal && std::fabs(r.objective) <= 1e-9,
+        std::string("costedit-hand back to the optimum: ") + statusName(r.status) + " " + fmt(r.objective));
   // c = (-1, 3): x0 <= 1 + x1 gives -x0 + 3 x1 >= -1 + 2 x1: optimum -1 at (1, 0).
   ed.costs = {{0, -1.0}, {1, 3.0}};
   md.col_cost = {-1.0, 3.0};
   r = ds.solve(ed, req);
-  check(r.status == PinStatus::kOptimal && std::fabs(r.objective + 1) <= 1e-9,
-        std::string("costedit-hand primal phase 2: ") + pinStatusName(r.status) + " " + fmt(r.objective));
+  check(r.status == Status::kOptimal && std::fabs(r.objective + 1) <= 1e-9,
+        std::string("costedit-hand primal phase 2: ") + statusName(r.status) + " " + fmt(r.objective));
   check(ds.counters().primalEntries >= 1, "costedit-hand: primal phase 2 not entered");
   // Cold solve with raw costs (the pending-engine path).
   DualSimplex cold;
@@ -2216,11 +2216,11 @@ void testCostEditHand() {
   LpModel md1 = md;
   md1.col_cost = {1.0, 1.0};
   check(cold.load(md1), "costedit-hand cold load");
-  PinEdits raw;
+  Edits raw;
   raw.costs = {{0, -1.0}, {1, 3.0}};
   r = cold.solveFromBasis(none, req, WeightMode::kExactIfSmall, &raw);
-  check(r.status == PinStatus::kOptimal && std::fabs(r.objective + 1) <= 1e-9,
-        std::string("costedit-hand raw costs: ") + pinStatusName(r.status) + " " + fmt(r.objective));
+  check(r.status == Status::kOptimal && std::fabs(r.objective + 1) <= 1e-9,
+        std::string("costedit-hand raw costs: ") + statusName(r.status) + " " + fmt(r.objective));
   std::cout << "costedit-hand: ok\n";
 }
 
@@ -2246,35 +2246,35 @@ void testZeroCostRay() {
       const std::string tag = std::string("zero-cost ray exempt=") + std::to_string(on) + " method=" +
                               std::to_string(method);
       check(ds.load(md), tag + " load");
-      PinRequest req;
+      Request req;
       LpBasis none;
-      PinResult r = ds.solveFromBasis(none, req);
-      check(r.status == PinStatus::kOptimal && std::fabs(r.objective) <= 1e-12, tag + " cold optimum 0");
-      PinEdits ed;
+      Result r = ds.solveFromBasis(none, req);
+      check(r.status == Status::kOptimal && std::fabs(r.objective) <= 1e-12, tag + " cold optimum 0");
+      Edits ed;
       ed.costs = {{0, -5e-9}};
-      req.method = method == 0 ? PinMethod::kAuto : PinMethod::kPrimal;
+      req.method = method == 0 ? Method::kAuto : Method::kPrimal;
       r = ds.solve(ed, req);
       if (on) {
-        check(r.status == PinStatus::kOptimal && std::fabs(r.objective) <= 1e-6,
-              tag + " tiny improvement: " + pinStatusName(r.status) + " " + pinDeclineName(r.reason) + " " +
+        check(r.status == Status::kOptimal && std::fabs(r.objective) <= 1e-6,
+              tag + " tiny improvement: " + statusName(r.status) + " " + declineName(r.reason) + " " +
                   fmt(r.objective));
         check(ds.counters().rayExempts >= 1, tag + " no exemption counted");
       } else {
-        check(r.status != PinStatus::kOptimal || ds.counters().rayExempts == 0, tag + " exemption while off");
-        check(r.status != PinStatus::kUnbounded, tag + " tiny improvement claimed Unbounded");
+        check(r.status != Status::kOptimal || ds.counters().rayExempts == 0, tag + " exemption while off");
+        check(r.status != Status::kUnbounded, tag + " tiny improvement claimed Unbounded");
       }
       // A real improvement along the same ray stays Unbounded.
       DualSimplex ub;
       ub.config().entryPerturb = false;
       ub.config().rayExemptOn = on != 0;
       check(ub.load(md), tag + " load 2");
-      req.method = PinMethod::kAuto;
+      req.method = Method::kAuto;
       r = ub.solveFromBasis(none, req);
       ed.costs = {{0, -1e-3}};
-      req.method = method == 0 ? PinMethod::kAuto : PinMethod::kPrimal;
+      req.method = method == 0 ? Method::kAuto : Method::kPrimal;
       r = ub.solve(ed, req);
-      check(r.status == PinStatus::kUnbounded,
-            tag + " real improvement: " + pinStatusName(r.status) + " " + pinDeclineName(r.reason));
+      check(r.status == Status::kUnbounded,
+            tag + " real improvement: " + statusName(r.status) + " " + declineName(r.reason));
     }
   }
   std::cout << "zero-cost-ray: ok\n";
@@ -2300,8 +2300,8 @@ struct CostRegression {
   std::vector<int> aStart, aIndex;
   std::vector<double> aValue;
   std::vector<int> colStatus, rowStatus;
-  std::vector<PinCostEdit> costs;
-  std::vector<PinBoundEdit> cols, rows;
+  std::vector<CostEdit> costs;
+  std::vector<BoundEdit> cols, rows;
 };
 
 const std::vector<CostRegression>& costRegressions() {
@@ -2407,33 +2407,33 @@ void testUnboundedRegressions() {
     b.exact = true;
     for (int v : c.colStatus) b.col_status.push_back(LpBasisStatus(v));
     for (int v : c.rowStatus) b.row_status.push_back(LpBasisStatus(v));
-    PinRequest req;
-    const PinResult r0 = ds.solveFromBasis(b, req);
-    check(r0.status == PinStatus::kOptimal, tag + " start " + pinStatusName(r0.status));
-    PinEdits ed;
+    Request req;
+    const Result r0 = ds.solveFromBasis(b, req);
+    check(r0.status == Status::kOptimal, tag + " start " + statusName(r0.status));
+    Edits ed;
     ed.costs = c.costs;
     ed.cols = c.cols;
     ed.rows = c.rows;
-    for (const PinCostEdit& e : c.costs) md.col_cost[size_t(e.index)] = e.cost;
-    for (const PinBoundEdit& e : c.cols) {
+    for (const CostEdit& e : c.costs) md.col_cost[size_t(e.index)] = e.cost;
+    for (const BoundEdit& e : c.cols) {
       md.col_lower[size_t(e.index)] = e.lower;
       md.col_upper[size_t(e.index)] = e.upper;
     }
-    for (const PinBoundEdit& e : c.rows) {
+    for (const BoundEdit& e : c.rows) {
       md.row_lower[size_t(e.index)] = e.lower;
       md.row_upper[size_t(e.index)] = e.upper;
     }
-    PinRequest q;
-    q.method = PinMethod(c.method);
-    const PinResult r = ds.solve(ed, q);
+    Request q;
+    q.method = Method(c.method);
+    const Result r = ds.solve(ed, q);
     std::string why;
-    if (r.status == PinStatus::kUnbounded) {
+    if (r.status == Status::kUnbounded) {
       ++certified;
       const bool ok = unboundedCheck(md, ds, &why);
       check(ok, tag + " certificate: " + why);
     } else {
       ++declined;
-      check(r.status == PinStatus::kUnreliable, tag + " status " + pinStatusName(r.status));
+      check(r.status == Status::kUnreliable, tag + " status " + statusName(r.status));
     }
   }
   check(certified == 1 && declined == 1, "unbounded regressions: certified " + std::to_string(certified) +
@@ -2469,31 +2469,31 @@ void testCostEditRegressions() {
       b.exact = true;
       for (int v : c.colStatus) b.col_status.push_back(LpBasisStatus(v));
       for (int v : c.rowStatus) b.row_status.push_back(LpBasisStatus(v));
-      PinRequest req;
-      const PinResult r0 = ds.solveFromBasis(b, req);
-      check(r0.status == PinStatus::kOptimal, tag + " start " + pinStatusName(r0.status));
-      PinEdits ed;
+      Request req;
+      const Result r0 = ds.solveFromBasis(b, req);
+      check(r0.status == Status::kOptimal, tag + " start " + statusName(r0.status));
+      Edits ed;
       ed.costs = c.costs;
       ed.cols = c.cols;
       ed.rows = c.rows;
-      for (const PinCostEdit& e : c.costs) md.col_cost[size_t(e.index)] = e.cost;
-      for (const PinBoundEdit& e : c.cols) {
+      for (const CostEdit& e : c.costs) md.col_cost[size_t(e.index)] = e.cost;
+      for (const BoundEdit& e : c.cols) {
         md.col_lower[size_t(e.index)] = e.lower;
         md.col_upper[size_t(e.index)] = e.upper;
       }
-      for (const PinBoundEdit& e : c.rows) {
+      for (const BoundEdit& e : c.rows) {
         md.row_lower[size_t(e.index)] = e.lower;
         md.row_upper[size_t(e.index)] = e.upper;
       }
-      PinRequest q;
-      q.method = PinMethod(c.method);
-      const PinResult r = ds.solve(ed, q);
+      Request q;
+      q.method = Method(c.method);
+      const Result r = ds.solve(ed, q);
       const Reference ref = referenceSolve(md);
       RandomStats st;
       checkResult(tag, md, ds, r, ref, inf, st);
-      check(r.status == PinStatus::kOptimal && ref.status == HighsModelStatus::kOptimal &&
+      check(r.status == Status::kOptimal && ref.status == HighsModelStatus::kOptimal &&
                 std::fabs(r.objective - ref.objective) <= 1e-7 * std::max(1.0, std::fabs(ref.objective)),
-            tag + " " + pinStatusName(r.status) + " " + fmt(r.objective) + " native " + fmt(ref.objective));
+            tag + " " + statusName(r.status) + " " + fmt(r.objective) + " native " + fmt(ref.objective));
     }
   }
   std::cout << "costedit regressions: " << costRegressions().size() << " cases\n";
@@ -2552,21 +2552,21 @@ void testShiftCheckpoint() {
       const std::vector<double> cl0 = md.col_lower, cu0 = md.col_upper;
       DualSimplex ds;
       check(ds.load(md), "shift-checkpoint load");
-      PinRequest req;
+      Request req;
       LpBasis none;
       ds.solveFromBasis(none, req);
-      PinEdits ed;
+      Edits ed;
       for (int j = 0; j < k; ++j) {
         ed.cols.push_back({j, 0.0, inf});
         md.col_upper[size_t(j)] = inf;
       }
-      PinRequest lreq;
+      Request lreq;
       lreq.iterationLimit = limit;
-      const PinResult r = ds.solve(ed, lreq);
+      const Result r = ds.solve(ed, lreq);
       const std::string tag = "shift-checkpoint k=" + std::to_string(k) + " limit=" + std::to_string(limit);
-      if (r.status != PinStatus::kIterationLimit || ds.state().shifted.empty()) {
-        check(r.status == PinStatus::kOptimal || r.status == PinStatus::kIterationLimit,
-              tag + ": status " + pinStatusName(r.status));
+      if (r.status != Status::kIterationLimit || ds.state().shifted.empty()) {
+        check(r.status == Status::kOptimal || r.status == Status::kIterationLimit,
+              tag + ": status " + statusName(r.status));
         continue;
       }
       check(!r.objectiveIsBound && r.objective == -inf,
@@ -2652,15 +2652,15 @@ void testWorkload(const TraceSpec& spec, int64_t capOverride) {
       check(false, std::string(spec.name) + ": model load failed at serial " + std::to_string(rec.serial));
       return;
     }
-    const beers::lp::PinResult& r = o.result;
+    const beers::lp::Result& r = o.result;
     engineSeconds += r.seconds;
     const int kind = rec.kind & 3;
     ++calls[kind];
     ourIt[kind] += r.iterations;
     natIt[kind] += std::max<int64_t>(0, rec.iterations);
     ++paths[o.path];
-    if (r.status == PinStatus::kUnreliable) unreliableByReason[pinDeclineName(r.reason)]++;
-    if (r.status == PinStatus::kInfeasible) {
+    if (r.status == Status::kUnreliable) unreliableByReason[declineName(r.reason)]++;
+    if (r.status == Status::kInfeasible) {
       ++infeasible;
       std::string why;
       const bool cert = farkasCheck(toModelRef(rp, w, k), rp.colLower(), rp.colUpper(),
@@ -2671,7 +2671,7 @@ void testWorkload(const TraceSpec& spec, int64_t capOverride) {
                          std::to_string(rec.serial) + " " + why);
       }
     }
-    if (r.status == PinStatus::kCutoff) {
+    if (r.status == Status::kCutoff) {
       ++cutoffs;
       const double L = lagrangeCheck(toModelRef(rp, w, k), rp.colLower(), rp.colUpper(), rp.rowLower(),
                                      rp.rowUpper(), rp.engine());
@@ -2681,7 +2681,7 @@ void testWorkload(const TraceSpec& spec, int64_t capOverride) {
                          " L=" + fmt(L) + " engine " + fmt(r.objective) + " cutoff " + fmt(w.cutoff[k]));
       }
     }
-    if (r.status == PinStatus::kOptimal && kktEvery > 0 && (k % size_t(kktEvery)) == 0) {
+    if (r.status == Status::kOptimal && kktEvery > 0 && (k % size_t(kktEvery)) == 0) {
       ++kktChecked;
       const Kkt kk = kktCheck(toModelRef(rp, w, k), rp.colLower(), rp.colUpper(), rp.rowLower(),
                               rp.rowUpper(), rp.engine());
@@ -2701,7 +2701,7 @@ void testWorkload(const TraceSpec& spec, int64_t capOverride) {
     const bool req = rec.model_status == 7 || rec.model_status == 8 || rec.model_status == 11;
     if (!req) continue;
     ++required;
-    if (r.status == PinStatus::kUnreliable || a == pinreplay::kAgreeNotRequired) {
+    if (r.status == Status::kUnreliable || a == pinreplay::kAgreeNotRequired) {
       ++unreliable;
     } else if (a == pinreplay::kAgree) {
       ++agree;
@@ -2727,7 +2727,7 @@ void testWorkload(const TraceSpec& spec, int64_t capOverride) {
       // Tolerance-level: both optimal, ours KKT-clean (1e-7), objectives
       // within 1e-6 relative (ill-conditioned bases; general30 has a 6e13
       // coefficient range).  Counted separately, not a failure.
-      if (!std::getenv("BEERS_TEST_PIN_STRICT_TOLERANCE") && r.status == PinStatus::kOptimal && rec.model_status == 7 &&
+      if (!std::getenv("BEERS_TEST_PIN_STRICT_TOLERANCE") && r.status == Status::kOptimal && rec.model_status == 7 &&
           std::fabs(r.objective - rec.objective) <= 1e-6 * std::max(1.0, std::fabs(rec.objective))) {
         LpModel md = toModelRef(rp, w, k);
         const Kkt kk = kktCheck(md, rp.colLower(), rp.colUpper(), rp.rowLower(), rp.rowUpper(),
@@ -2741,7 +2741,7 @@ void testWorkload(const TraceSpec& spec, int64_t capOverride) {
       if (reported++ < 20)
         check(false, std::string(spec.name) + ": disagree serial " + std::to_string(rec.serial) +
                          " kind " + pinwl::kindName(kind) + " path " + pinreplay::pathName(o.path) +
-                         " ours " + pinStatusName(r.status) + " " + fmt(r.objective) + " native " +
+                         " ours " + statusName(r.status) + " " + fmt(r.objective) + " native " +
                          std::to_string(rec.model_status) + " " + fmt(rec.objective) + " cutoff " +
                          fmt(w.cutoff[k]));
     }
@@ -2891,11 +2891,11 @@ void testCostWorkloads() {
       check(false, "costwl " + name + " load");
       continue;
     }
-    PinRequest req;
+    Request req;
     LpBasis none;
-    const PinResult ra = A.solveFromBasis(none, req), rb = B.solveFromBasis(none, req),
+    const Result ra = A.solveFromBasis(none, req), rb = B.solveFromBasis(none, req),
                     rc = C.solveFromBasis(none, req);
-    if (ra.status != PinStatus::kOptimal || rb.status != PinStatus::kOptimal || rc.status != PinStatus::kOptimal) {
+    if (ra.status != Status::kOptimal || rb.status != Status::kOptimal || rc.status != Status::kOptimal) {
       std::cout << "costwl " << name << ": cold solve not optimal, skipped\n";
       continue;
     }
@@ -2915,7 +2915,7 @@ void testCostWorkloads() {
     int64_t itA = 0, itB = 0, itC = 0;
     int agree = 0;
     for (int round = 0; round < rounds; ++round) {
-      PinEdits ed;
+      Edits ed;
       const int ne = 1 + int(U(rng) * 8);
       for (int e = 0; e < ne; ++e) {
         const bool z = !zeroCost.empty() && (costed.empty() || U(rng) < 0.7);
@@ -2932,27 +2932,27 @@ void testCostWorkloads() {
         ed.costs.push_back({LpIndex(j), c});
       }
       const Reference ref = referenceSolve(md);
-      PinRequest qa = req, qb = req;
-      qb.method = PinMethod::kDual;
+      Request qa = req, qb = req;
+      qb.method = Method::kDual;
       const std::string tag = "costwl " + name + " round " + std::to_string(round);
-      const PinResult wa = A.solve(ed, qa);
+      const Result wa = A.solve(ed, qa);
       checkResult(tag + " auto", md, A, wa, ref, inf, stA);
-      const PinResult wb = B.solve(ed, qb);
+      const Result wb = B.solve(ed, qb);
       checkResult(tag + " dual", md, B, wb, ref, inf, stB);
       secA += wa.seconds;
       secB += wb.seconds;
       itA += wa.iterations;
       itB += wb.iterations;
-      if (wa.status == PinStatus::kOptimal && wb.status == PinStatus::kOptimal &&
+      if (wa.status == Status::kOptimal && wb.status == Status::kOptimal &&
           std::fabs(wa.objective - wb.objective) <= 1e-7 * std::max(1.0, std::fabs(wb.objective)))
         ++agree;
-      if (wa.status == PinStatus::kUnreliable || wb.status == PinStatus::kUnreliable) break;
+      if (wa.status == Status::kUnreliable || wb.status == Status::kUnreliable) break;
       // C: bound edits only.
-      PinEdits be = randomEdits(rng, mdC, C, cl0, cu0);
-      const PinResult wc = C.solve(be, req);
+      Edits be = randomEdits(rng, mdC, C, cl0, cu0);
+      const Result wc = C.solve(be, req);
       secC += wc.seconds;
       itC += wc.iterations;
-      if (wc.status == PinStatus::kUnreliable) {
+      if (wc.status == Status::kUnreliable) {
         C.solveFromBasis(none, req, WeightMode::kExactIfSmall, &be);
         ++stC.unreliable;
       }
@@ -3199,35 +3199,35 @@ double pricedViolations(const LpModel& md, const DualSimplex& ours, const DualSi
   return double(price);
 }
 
-void compareFresh(const std::string& tag, const RowModel& M, DualSimplex& ds, const PinResult& r,
+void compareFresh(const std::string& tag, const RowModel& M, DualSimplex& ds, const Result& r,
                   const EtaConfig& cfg, double cutoff, RandomStats& st, FreshCompare& fc) {
   Reference ref = referenceSolve(M.md);
-  PinResult f;
+  Result f;
   bool freshSubTol = false;
   double oursPriced = 0;
   {
     DualSimplex fresh;
     loadWithConfig(fresh, M.md, cfg);
     LpBasis none;
-    PinRequest q;
+    Request q;
     q.cutoff = cutoff;
     f = fresh.solveFromBasis(none, q);
-    freshSubTol = f.status == PinStatus::kOptimal && subTolUnboundedWrongSign(M.md, fresh);
-    if (f.status == PinStatus::kOptimal && r.status == PinStatus::kOptimal)
+    freshSubTol = f.status == Status::kOptimal && subTolUnboundedWrongSign(M.md, fresh);
+    if (f.status == Status::kOptimal && r.status == Status::kOptimal)
       oursPriced = pricedViolations(M.md, ds, fresh);
-    if (std::getenv("BEERS_TEST_PIN_ROW_LOG") && f.status == PinStatus::kOptimal)
+    if (std::getenv("BEERS_TEST_PIN_ROW_LOG") && f.status == Status::kOptimal)
       std::printf("LOG fresh kkt %s\n", kktCheck(M.md, M.md.col_lower, M.md.col_upper, M.md.row_lower,
                                                   M.md.row_upper, fresh).str().c_str());
   }
   if (std::getenv("BEERS_TEST_PIN_ROW_LOG"))
-    std::printf("LOG fresh %s: ours %s %.12g fresh %s %.12g\n", tag.c_str(), pinStatusName(r.status), r.objective,
-                pinStatusName(f.status), f.objective);
+    std::printf("LOG fresh %s: ours %s %.12g fresh %s %.12g\n", tag.c_str(), statusName(r.status), r.objective,
+                statusName(f.status), f.objective);
   // The row events must reproduce a fresh seed of the same model.  Where
   // ours and the fresh seed agree on an Optimal objective (1e-9) and native
   // is off by more than its tolerance, the referee for the native check is
   // the fresh seed: a pinlp-vs-native tolerance case of that LP, not a row
   // event (both pinlp answers are KKT-verified by checkResult).
-  if (r.status == PinStatus::kOptimal && f.status == PinStatus::kOptimal &&
+  if (r.status == Status::kOptimal && f.status == Status::kOptimal &&
       ref.status == HighsModelStatus::kOptimal &&
       std::fabs(r.objective - f.objective) <= 1e-9 * std::max(1.0, std::fabs(f.objective)) &&
       std::fabs(ref.objective - f.objective) > 1e-7 * std::max(1.0, std::fabs(ref.objective))) {
@@ -3238,7 +3238,7 @@ void compareFresh(const std::string& tag, const RowModel& M, DualSimplex& ds, co
   // sub-tolerance wrong sign on an unbounded side: a dual-tolerance outcome
   // (see subTolUnboundedWrongSign); the KKT check of checkResult still runs.
   bool unboundedTol = false;
-  if (r.status == PinStatus::kOptimal && ref.status == HighsModelStatus::kOptimal &&
+  if (r.status == Status::kOptimal && ref.status == HighsModelStatus::kOptimal &&
       r.objective - ref.objective > 1e-6 * std::max(1.0, std::fabs(ref.objective)) &&
       subTolUnboundedWrongSign(M.md, ds)) {
     unboundedTol = true;
@@ -3246,13 +3246,13 @@ void compareFresh(const std::string& tag, const RowModel& M, DualSimplex& ds, co
     ref.objective = r.objective;
   }
   checkResult(tag, M.md, ds, r, ref, cutoff, st);
-  if (r.status == PinStatus::kUnreliable || f.status == PinStatus::kUnreliable || unboundedTol) return;
+  if (r.status == Status::kUnreliable || f.status == Status::kUnreliable || unboundedTol) return;
   ++fc.compared;
-  auto prunes = [&](const PinResult& x) {
-    return x.status == PinStatus::kCutoff || x.status == PinStatus::kInfeasible ||
-           (x.status == PinStatus::kOptimal && x.objective > cutoff);
+  auto prunes = [&](const Result& x) {
+    return x.status == Status::kCutoff || x.status == Status::kInfeasible ||
+           (x.status == Status::kOptimal && x.objective > cutoff);
   };
-  if (r.status == PinStatus::kOptimal && f.status == PinStatus::kOptimal) {
+  if (r.status == Status::kOptimal && f.status == Status::kOptimal) {
     ++fc.optimal;
     // Both are verified optima (KKT at 1e-7, checkResult): equal within
     // 1e-9, else at tolerance level (1e-6 relative, as against native).
@@ -3290,18 +3290,18 @@ void compareFresh(const std::string& tag, const RowModel& M, DualSimplex& ds, co
     // Either side certified: ours by checkResult (Farkas ray / L(y)), or
     // the fresh seed's Infeasible (its Farkas check) against our KKT point
     // feasible within 1e-7: a tolerance edge between the two contracts.
-    const bool certified = r.status == PinStatus::kInfeasible || r.status == PinStatus::kCutoff ||
-                           (r.status == PinStatus::kOptimal && f.status == PinStatus::kInfeasible);
+    const bool certified = r.status == Status::kInfeasible || r.status == Status::kCutoff ||
+                           (r.status == Status::kOptimal && f.status == Status::kInfeasible);
     // Ours Optimal (KKT-verified) and native Optimal at the same objective:
     // the fresh seed's tolerance case.
-    const bool oursNative = r.status == PinStatus::kOptimal && ref.status == HighsModelStatus::kOptimal &&
+    const bool oursNative = r.status == Status::kOptimal && ref.status == HighsModelStatus::kOptimal &&
                             std::fabs(r.objective - ref.objective) <= 1e-7 * std::max(1.0, std::fabs(ref.objective));
     if (certified)
       ++fc.certifiedDisagreements;
     else if (oursNative)
       ++fc.freshOnly;
     else
-      check(false, tag + " vs fresh seed: " + pinStatusName(r.status) + " vs " + pinStatusName(f.status));
+      check(false, tag + " vs fresh seed: " + statusName(r.status) + " vs " + statusName(f.status));
   }
 }
 
@@ -3329,23 +3329,23 @@ void rowEventTrial(std::mt19937& rng, const EtaConfig& cfg, const std::string& t
   RowModel M{R.A, R.md};
   DualSimplex ds;
   loadWithConfig(ds, M.md, cfg);
-  PinRequest req;
+  Request req;
   LpBasis none;
-  PinResult r = ds.solveFromBasis(none, req);
-  if (r.status != PinStatus::kOptimal) return;
+  Result r = ds.solveFromBasis(none, req);
+  if (r.status != Status::kOptimal) return;
   const std::vector<double> cl0 = M.md.col_lower, cu0 = M.md.col_upper;
   // Some warm rounds: etas on the factor before the row events.
   for (int k = 0; k < 3; ++k) {
-    PinEdits ed = randomEdits(rng, M.md, ds, cl0, cu0);
+    Edits ed = randomEdits(rng, M.md, ds, cl0, cu0);
     r = ds.solve(ed, req);
-    if (r.status == PinStatus::kUnreliable) return;
+    if (r.status == Status::kUnreliable) return;
   }
-  if (r.status != PinStatus::kOptimal) {
+  if (r.status != Status::kOptimal) {
     // back to a feasible point: release everything
     M.md.col_lower = cl0;
     M.md.col_upper = cu0;
     r = ds.solve(fullEdits(M.md), req);
-    if (r.status != PinStatus::kOptimal) return;
+    if (r.status != Status::kOptimal) return;
   }
   Checkpoint cp0;
   ds.checkpoint(cp0);
@@ -3381,12 +3381,12 @@ void rowEventTrial(std::mt19937& rng, const EtaConfig& cfg, const std::string& t
   const LpModel md1 = M.md;
   const int probe = int(U(rng) * n);
   const std::map<int, double> col1 = tableauByVar(ds, probe);
-  r = ds.solve(PinEdits(), req);
+  r = ds.solve(Edits(), req);
   compareFresh(tag + " after append", M, ds, r, cfg, inf, st, fc);
-  if (r.status == PinStatus::kUnreliable) return;
+  if (r.status == Status::kUnreliable) return;
   for (int k2 = 0; k2 < 2; ++k2) {
-    PinEdits ed = randomEdits(rng, M.md, ds, cl0, cu0);
-    if (ds.solve(ed, req).status == PinStatus::kUnreliable) break;
+    Edits ed = randomEdits(rng, M.md, ds, cl0, cu0);
+    if (ds.solve(ed, req).status == Status::kUnreliable) break;
   }
   check(ds.activate(cp1), tag + " activate block checkpoint");
   check(statesEqual(ds.state(), expanded(ds, cp1)), tag + " block checkpoint restored bitwise");
@@ -3395,7 +3395,7 @@ void rowEventTrial(std::mt19937& rng, const EtaConfig& cfg, const std::string& t
   M.md = md1;
   r = ds.solve(fullEdits(M.md), req);
   compareFresh(tag + " block restore", M, ds, r, cfg, inf, st, fc);
-  if (r.status == PinStatus::kUnreliable) return;
+  if (r.status == Status::kUnreliable) return;
   // ---- 2./3. deletes (basic, then active) ----
   bool ok = true;
   const int kb = deleteSome(rng, M, ds, false, 1 + int(U(rng) * 3), &ok);
@@ -3403,9 +3403,9 @@ void rowEventTrial(std::mt19937& rng, const EtaConfig& cfg, const std::string& t
     ++rs.deletes;
     check(ok && ds.state().valid, tag + " basic delete keeps the state");
     check(ds.numRow() == M.A.m, tag + " rows after delete");
-    r = ds.solve(PinEdits(), req);
+    r = ds.solve(Edits(), req);
     compareFresh(tag + " after basic delete", M, ds, r, cfg, inf, st, fc);
-    if (r.status == PinStatus::kUnreliable) return;
+    if (r.status == Status::kUnreliable) return;
   }
   // Ghost checkpoint (deleted rows still in the epoch): bitwise restore.
   Checkpoint cp2;
@@ -3416,9 +3416,9 @@ void rowEventTrial(std::mt19937& rng, const EtaConfig& cfg, const std::string& t
   if (ka) {
     ++rs.activeDeletes;
     if (ok) {
-      r = ds.solve(PinEdits(), req);
+      r = ds.solve(Edits(), req);
       compareFresh(tag + " after active delete", M, ds, r, cfg, inf, st, fc);
-      if (r.status == PinStatus::kUnreliable) return;
+      if (r.status == Status::kUnreliable) return;
     }
   }
   // Reconciling restore across the active delete (cp2 has the rows).
@@ -3427,7 +3427,7 @@ void rowEventTrial(std::mt19937& rng, const EtaConfig& cfg, const std::string& t
     r = ds.solve(fullEdits(M.md), req);
     compareFresh(tag + " reconcile (active delete)", M, ds, r, cfg, inf, st, fc);
     ++rs.reconciles;
-    if (r.status == PinStatus::kUnreliable) return;
+    if (r.status == Status::kUnreliable) return;
   } else if (!ka) {
     check(ds.activate(cp2), tag + " activate ghost checkpoint");
     check(statesEqual(ds.state(), expanded(ds, cp2)), tag + " ghost checkpoint restored bitwise");
@@ -3441,7 +3441,7 @@ void rowEventTrial(std::mt19937& rng, const EtaConfig& cfg, const std::string& t
   r = ds.solve(fullEdits(M.md), req);
   compareFresh(tag + " reconcile pre-append", M, ds, r, cfg, inf, st, fc);
   ++rs.reconciles;
-  if (r.status == PinStatus::kUnreliable) return;
+  if (r.status == Status::kUnreliable) return;
   // ---- 5. compaction refactor: tableau columns before and after agree ----
   appendCuts(rng, M, ds, 1 + int(U(rng) * 2));
   deleteSome(rng, M, ds, false, 1);
@@ -3481,10 +3481,10 @@ void rowEventFuzzTrial(std::mt19937& rng, const EtaConfig& cfg, const std::strin
   // before the trigger existed).
   static const bool noDraw = std::getenv("BEERS_TEST_PIN_ROW_NO_GHOST_DRAW") != nullptr;
   if (!noDraw && U(rng) < 0.3) ds.config().ghostRefactorMin = 0;
-  PinRequest req;
+  Request req;
   LpBasis none;
-  PinResult r = ds.solveFromBasis(none, req);
-  if (r.status == PinStatus::kUnreliable) return;
+  Result r = ds.solveFromBasis(none, req);
+  if (r.status == Status::kUnreliable) return;
   const std::vector<double> cl0 = M.md.col_lower, cu0 = M.md.col_upper;
   struct Saved {
     Checkpoint cp;
@@ -3554,7 +3554,7 @@ void rowEventFuzzTrial(std::mt19937& rng, const EtaConfig& cfg, const std::strin
                   ds.state().valid ? rowResidual() : -1.0);
     if (!ds.state().valid) {
       r = ds.solveFromBasis(none, req);
-      if (r.status == PinStatus::kUnreliable) return;
+      if (r.status == Status::kUnreliable) return;
       continue;
     }
     if (e < 0.2) {
@@ -3598,15 +3598,15 @@ void rowEventFuzzTrial(std::mt19937& rng, const EtaConfig& cfg, const std::strin
       check(ds.installBasis(b, WeightMode::kExact), stag + " refactor");
       ++rs.compactions;
     } else {
-      PinEdits ed = randomEdits(rng, M.md, ds, cl0, cu0);
-      PinRequest q = req;
+      Edits ed = randomEdits(rng, M.md, ds, cl0, cu0);
+      Request q = req;
       if (U(rng) < 0.2) q.cutoff = -1e3 * U(rng);
       r = ds.solve(ed, q);
       compareFresh(stag + " edit", M, ds, r, cfg, q.cutoff, st, fc);
       continue;
     }
     check(ds.numRow() == M.A.m, stag + " row count");
-    r = ds.solve(PinEdits(), req);
+    r = ds.solve(Edits(), req);
     compareFresh(stag, M, ds, r, cfg, inf, st, fc);
   }
 }
@@ -3620,9 +3620,9 @@ void testRestoreActiveDeleteDrift() {
     LpModel md = toModel(A, {-1.0}, {0.0}, {1.0}, {-inf, -inf}, {0.5, 0.75});
     DualSimplex ds;
     check(ds.load(md), "restore-active-delete load");
-    PinRequest req;
+    Request req;
     LpBasis none;
-    check(ds.solveFromBasis(none, req).status == PinStatus::kOptimal,
+    check(ds.solveFromBasis(none, req).status == Status::kOptimal,
           "restore-active-delete initial optimal");
     check(ds.state().status[size_t(1)] != kVarBasic,
           "restore-active-delete deleted row active in checkpoint");
@@ -3647,14 +3647,14 @@ void testRestoreActiveDeleteDrift() {
     check(inject ? drift > 0.01 : drift < 1e-12,
           inject ? "restore-active-delete genuine drift measured"
                  : "restore-active-delete expected displacement is not numerical drift");
-    check(ds.solve(PinEdits(), req).status == PinStatus::kOptimal,
+    check(ds.solve(Edits(), req).status == Status::kOptimal,
           "restore-active-delete final optimal");
     ds.getColValues(x);
     check(x.size() == 1 && std::fabs(x[0] - 0.75) < 1e-12,
           "restore-active-delete independent known optimum");
     const auto fresh = ds.counters().freshChecks;
     for (int repeat = 0; repeat < 2; ++repeat)
-      check(ds.solve(PinEdits(), req).status == PinStatus::kOptimal,
+      check(ds.solve(Edits(), req).status == Status::kOptimal,
             "restore-active-delete repeated optimum");
     std::cout << "restore-active-delete inject=" << inject << " residual=" << residual
               << " drift=" << drift << " repeated_fresh=" << ds.counters().freshChecks - fresh << '\n';
@@ -3710,7 +3710,7 @@ int main(int argc, char** argv) {
   // Kernel cycle counters on by default here, for the reports (off by
   // default in the solver); BEERS_PIN_TIMERS follows the solver's switch
   // rule, so 0 / off / false / no measure without them.
-  beers::lp::setPinTimers(beers::lp::pinEnvOn("BEERS_PIN_TIMERS", true));
+  beers::lp::setTimers(beers::lp::envOn("BEERS_PIN_TIMERS", true));
   (void)argc;
   (void)argv;
   // From the PR #49 review fixes (review item S9):

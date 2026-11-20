@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstring>
 
-#include "beers/lp/PinTimers.h"
+#include "beers/lp/Timers.h"
 #include "beers/lp/SolvePathModel.h"
 #if defined(__SSE2__)
 #include <emmintrin.h>
@@ -16,7 +16,7 @@ namespace beers { namespace lp {
 
 namespace {
 enum : uint8_t { kActive = 0, kPivoted = 1, kDependent = 2 };
-inline uint64_t buildTsc() { return pinTsc(); }
+inline uint64_t buildTsc() { return readTsc(); }
 // Columns of A requested ahead of the input pass of a build.
 constexpr int kInputPrefetch = 8;
 

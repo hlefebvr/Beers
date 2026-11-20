@@ -139,7 +139,7 @@ inline const char* pathName(int p) {
 }
 
 struct Outcome {
-  beers::lp::PinResult result;
+  beers::lp::Result result;
   int path = kPathWarm;
   bool loadFailed = false;
 };
@@ -173,7 +173,7 @@ class Replayer {
   Outcome step(size_t k) {
     const pinwl::Record& rec = w_.records[k];
     Outcome out;
-    beers::lp::PinRequest req;
+    beers::lp::Request req;
     req.cutoff = w_.cutoff[k];
     if (w_.haveOptions && w_.options[k].iteration_limit > 0)
       req.iterationLimit = w_.options[k].iteration_limit;
@@ -339,7 +339,7 @@ class Replayer {
   const Workload& w_;
   beers::lp::DualSimplex ds_;
   std::vector<double> cl_, cu_, rl_, ru_;
-  beers::lp::PinEdits edits_;
+  beers::lp::Edits edits_;
   std::list<Entry> cache_;
   std::unordered_map<int64_t, std::list<Entry>::iterator> index_;
   int64_t saved_ = 0, hits_ = 0, misses_ = 0, invalidReinstalls_ = 0;
@@ -352,39 +352,39 @@ class Replayer {
 // dump: 7 optimal, 8 infeasible, 11 objective bound).  Returns 1 agree,
 // 0 disagree, -1 not required (other native status or our Unreliable).
 enum Agreement { kAgreeNotRequired = -1, kDisagree = 0, kAgree = 1 };
-inline int agreement(const beers::lp::PinResult& r, int nativeStatus, double nativeObjective,
+inline int agreement(const beers::lp::Result& r, int nativeStatus, double nativeObjective,
                      double cutoff, bool* pruneEquivalent = nullptr) {
-  using beers::lp::PinStatus;
+  using beers::lp::Status;
   if (pruneEquivalent) *pruneEquivalent = false;
   if (nativeStatus != 7 && nativeStatus != 8 && nativeStatus != 11) return kAgreeNotRequired;
-  if (r.status == PinStatus::kUnreliable || r.status == PinStatus::kIterationLimit ||
-      r.status == PinStatus::kTimeLimit)
+  if (r.status == Status::kUnreliable || r.status == Status::kIterationLimit ||
+      r.status == Status::kTimeLimit)
     return kAgreeNotRequired;
   const double tol = 1e-7 * std::max(1.0, std::fabs(nativeObjective));
   if (nativeStatus == 7) {
-    if (r.status == PinStatus::kOptimal)
+    if (r.status == Status::kOptimal)
       return std::fabs(r.objective - nativeObjective) <= tol ? kAgree : kDisagree;
-    if (r.status == PinStatus::kCutoff) {
+    if (r.status == Status::kCutoff) {
       if (pruneEquivalent) *pruneEquivalent = true;
       return nativeObjective > cutoff - tol ? kAgree : kDisagree;
     }
     return kDisagree;
   }
   if (nativeStatus == 8) {
-    if (r.status == PinStatus::kInfeasible) return kAgree;
-    if (r.status == PinStatus::kCutoff) {
+    if (r.status == Status::kInfeasible) return kAgree;
+    if (r.status == Status::kCutoff) {
       if (pruneEquivalent) *pruneEquivalent = true;
       return kAgree;
     }
     return kDisagree;
   }
   // Native objective bound (cutoff).
-  if (r.status == PinStatus::kCutoff) return kAgree;
-  if (r.status == PinStatus::kInfeasible) {
+  if (r.status == Status::kCutoff) return kAgree;
+  if (r.status == Status::kInfeasible) {
     if (pruneEquivalent) *pruneEquivalent = true;
     return kAgree;
   }
-  if (r.status == PinStatus::kOptimal) {
+  if (r.status == Status::kOptimal) {
     if (pruneEquivalent) *pruneEquivalent = true;
     const double bound = std::isfinite(cutoff) ? cutoff : nativeObjective;
     return r.objective > bound - tol ? kAgree : kDisagree;

@@ -5,7 +5,7 @@
 // are answered by a resident pinlp instance of the lane's own (a
 // DualSimplex loaded lazily from the standard backend's model) when the
 // node-LP engine and its cleanup lane are on: warm solves apply the column-bound, row-side and
-// cost edits since the previous lane solve (PinEdits, costs included) and
+// cost edits since the previous lane solve (Edits, costs included) and
 // run kAuto (primal phase 2 after cost-only edits, else dual); cold
 // requests, the first solve and every solve after a fallback start from a
 // basis (slack for kCold, else the native one) with the full bounds and
@@ -34,8 +34,8 @@ struct PinCleanupStats {
   int64_t solves = 0;  // lane-shaped requests
   int64_t warm = 0, cold = 0;
   int64_t answered = 0;                          // returned the engine's result
-  int64_t status[beers::lp::kPinStatusCount] = {};      // by beers::lp::PinStatus
-  int64_t unreliable[beers::lp::kPinDeclineCount] = {};  // by beers::lp::PinDecline
+  int64_t status[beers::lp::kStatusCount] = {};      // by beers::lp::Status
+  int64_t unreliable[beers::lp::kDeclineCount] = {};  // by beers::lp::Decline
   int64_t fallbacks = 0;  // native solves after Unreliable / NotSolved
   int64_t fallback_status[kLpStatusCount] = {};  // by LpStatus
   int64_t not_shaped = 0;  // hinted requests the lane refused (shape)
@@ -119,7 +119,7 @@ class PinCleanupLane {
   bool enabled_ = false, current_ = false, refused_ = false;
   bool need_cold_ = true;
   DirtySet dirty_{3};  // columns, rows, costs
-  beers::lp::PinEdits edits_;
+  beers::lp::Edits edits_;
   std::vector<double> x_;
   LpSolveResult result_;
   WorkMeter work_;

@@ -4,8 +4,8 @@
 // See pin_engine_design.md, sections 3-6.  All tolerances are absolute and
 // in original (unscaled) units.  The parameters are plain members so a test
 // can override them on one solver instance.
-#ifndef LP_IFACE_PIN_TOLERANCES_H_
-#define LP_IFACE_PIN_TOLERANCES_H_
+#ifndef BEERS_LP_TOLERANCES_H_
+#define BEERS_LP_TOLERANCES_H_
 
 #include <cstdint>
 

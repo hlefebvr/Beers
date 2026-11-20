@@ -61,7 +61,7 @@ PinlpBackend             the composite: routing, edit forwarding, solveNative
                          HiGHS adapter): bootstrap, fallback,
                          everything else; reached only through the interface
         |
-pinlp (lp_iface/pin)     PinEngine / PinWorkspace, DualSimplex, BasisFactor, ...
+pinlp (lp_iface/pin)     Engine / Workspace, DualSimplex, BasisFactor, ...
 ```
 
 Rules of the layering:
@@ -114,9 +114,9 @@ MIP-side units that drive the routes: `HighsLpRelaxation` (`setPin*Context`,
 `HighsLambdaCleanup` and `HighsLambdaCleanupTrace` (the cleanup trace for
 `pin-cleanup-replay`).
 
-Configuration: `pinlp::PinConfig` (`pin/PinConfig.h`) holds the engine's 70
-settings with their defaults; `PinConfig::defaults()` parses the `BEERS_PIN_*`
-overrides once per process (`PinEnv` snapshot) and every `DualSimplex`
+Configuration: `pinlp::Config` (`pin/Config.h`) holds the engine's 70
+settings with their defaults; `Config::defaults()` parses the `BEERS_PIN_*`
+overrides once per process (`Env` snapshot) and every `DualSimplex`
 copies it at construction (`DualSimplex::config()`), so no engine reads the
 environment afterwards and the lanes and tests edit their engine's copy.
 `PinAdapterConfig::get()` does the same for the adapter's knobs. The
@@ -183,7 +183,7 @@ this section gives the choice behind each and the number that decided it.
   costs less than 0.7 of the column pass (bitwise).
 - The dense-A passes (row-wise reduced costs, the eligible-partition diff,
   the verification estimate) run only when nnz(A) >= 32 (n + m)
-  (`PinConfig::denseRatio`); on sparse LPs their gain is small and their order
+  (`Config::denseRatio`); on sparse LPs their gain is small and their order
   moves pivot paths.
 
 ### 2.2 Ratio test: Harris with bound flipping
@@ -191,8 +191,8 @@ this section gives the choice behind each and the number that decided it.
 - Harris two-pass with bound flipping (BFRT); the Harris tolerance ramps
   0.5 -> 0.99 tolD over the first 100 updates after a refactor; within the
   last group the largest |alpha| wins with a seeded tie-break
-  (`PinConfig::tieBreak`).
-- On LPs with at least 20000 rows (`PinConfig::tiePinnedMinRows`) the tie-break
+  (`Config::tieBreak`).
+- On LPs with at least 20000 rows (`Config::tiePinnedMinRows`) the tie-break
   takes the fewest column entries within 10 % of the largest |alpha|
   (`tieBreakLarge` 2), and the tie ladder is skipped in an
   iteration whose step is pinned at zero by at most 32 free columns
@@ -298,7 +298,7 @@ this section gives the choice behind each and the number that decided it.
   full after a refactor, recompute, restore or when the dirty work exceeds
   a fraction of a full pass (engine section 9.1).
 - Polish: basics outside a bound by more than 0.01 tolP are pivoted out
-  (`PinConfig::polishFraction`).
+  (`Config::polishFraction`).
 - Fresh x_B and d before Optimal when the measured drift asks for it, after
   64 iterations without fresh values, once a recompute measured primal drift
   above 1e-5 relative, or when the verified objective error exceeds 1e-8
@@ -581,7 +581,7 @@ engine of its own.
   cost-only edits, else dual); cold requests, the first solve and every
   solve after a fallback install a basis (slack for kCold, else the native
   one) with full bounds and costs. A face jump from the node basis is the
-  engine's cold primal start (`PinMethod::kPrimal`, weights carried).
+  engine's cold primal start (`Method::kPrimal`, weights carried).
 - **Tolerance.** Primal tolerance min(feastol, 1e-9): at 1e-7 the engine's
   optimum left basic logicals up to tolP outside their feastol-widened
   rows.
@@ -690,7 +690,7 @@ is an `LpSolverInterface` of the selected backend; with
   the sticky configured limit (tree LPs normally carry one of 10000 or
   more); interrupts and wall limits are checked during preparation and
   repair.
-- Decline reasons (`pinlp::PinDecline`): accuracy, drift, unproven
+- Decline reasons (`pinlp::Decline`): accuracy, drift, unproven
   infeasibility, pivot rejected, dual infeasible after shift removal,
   stall, no factor, no model, interrupted, unproven unbounded, bad edit.
 - Declines are rare: campaign `e27aef395` had 157 of 4.78 M node LPs
@@ -736,7 +736,7 @@ b_j the bound each z_j pairs with,
   the finite rays the absolute rule refused); with no row left the solve
   ends `Unreliable(unproven_infeasible)` and the adapter declines to
   native.
-- **λ-cleanup lane: certified only** (`PinConfig::certifiedInfeasible`, set
+- **λ-cleanup lane: certified only** (`Config::certifiedInfeasible`, set
   by `PinCleanupLane`). Its Infeasible answers are subtree prunes on
   feastol-widened rows, not node-LP statuses, and its unproven declines are
   rare (2026-11-15 panel: 8 base / 19 new over five enigma-0.9 runs, none on the
@@ -880,7 +880,7 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
   branching and queueing, `releaseStart` when the node's stack entry goes,
   `preferStart` when `installNode` takes the node up).
 - `PinRoute::parentStart`: when a node solve off the edit log would leave a
-  wrong-signed unfix (`PinEngine::wrongSignedUnfixes`) and the named parent
+  wrong-signed unfix (`Engine::wrongSignedUnfixes`) and the named parent
   is still held (kept or cached), the parent is the start; else the start
   stays. Starts without a wrong-signed unfix are untouched, so trees that
   never need one stay bitwise.
@@ -899,7 +899,7 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
 
 - Kept states live outside the cache, keyed by serial with the holders of
   the nodes naming them; at most the budget in honest bytes and at most
-  budget / `PinEngine::startBytes()` states (a released lean state).
+  budget / `Engine::startBytes()` states (a released lean state).
 - **Budget growth** (`PinStartStore::keptBudget`): a kept state serves
   nothing but a parent trigger (section 5.2), so the budget starts at
   32 MiB and doubles each time the store's trigger count doubles (1, 2, 4,
@@ -984,7 +984,7 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
     iterations; the 512 MiB cap runs fastest there, 0.963 against the
     gate), its 300 s gap 2.974 -> 2.968 % (512 MiB: 2.928).
 - Over the byte bound the oldest kept states first give up their factor
-  marks and export buffers (`PinEngine::releaseForStart`, cursor-ordered);
+  marks and export buffers (`Engine::releaseForStart`, cursor-ordered);
   a released start is claimed through `DualSimplex::activate`'s invalid-mark
   path (refactor from the checkpoint's basis, its values kept), so it is
   still the parent's vertex. Only then is the oldest keep evicted. On LPs of
@@ -1007,7 +1007,7 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
 
 ### 5.4 Memory tally and bounds
 
-- `pinlp::PinMemoryTally` counts every engine, checkpoint, factor epoch
+- `pinlp::MemoryTally` counts every engine, checkpoint, factor epoch
   (L/U, eta file, maps, A21 copies) and LP table once, however many entries
   share it. A checkpoint's bytes are by capacity, computed once at
   checkpoint time (`Checkpoint::heldBytes`).
@@ -1023,7 +1023,7 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
   alone holds it, and whose checkpoint is held only by such kept snapshots
   (a group: zero-pivot children share their parent's checkpoint), is
   *sealed*. Nothing but the store reaches a sealed state and a snapshot
-  changes only through calls on it, so its figures (`PinSnapshotPart`: own
+  changes only through calls on it, so its figures (`SnapshotPart`: own
   bytes, checkpoint bytes, the epoch it pins, its row-set table) stay as
   read when it was sealed. The store keeps running sums of the sealed
   states (lean / heavy), reference counts of the epochs and tables they
@@ -1156,7 +1156,7 @@ feature-control table of [solver_options.md](solver_options.md#feature-controls)
 14 environment names act on it besides: 13 `BEERS_PIN_*` names and the
 native backend's `BEERS_LP_SLOW_LOG`.
 [solver_options.md](solver_options.md#node-lp-engine-beers_pin_) has a row
-for each. Every other engine setting is a constant (a `PinConfig`,
+for each. Every other engine setting is a constant (a `Config`,
 `Tolerances` or `BasisFactor` default, or a named constant of the adapter
 or the probe route), and the knobs it replaced are in solver_options'
 Removed options with their numbers. By kind:
@@ -1174,7 +1174,7 @@ next to (`BEERS_LAMBDA_PROBE_TRACE`, `BEERS_PADM_NODE_TRACE`,
 constants are `kPinTickScale` 0.59, `kPinTickCap` 1.5 and
 `kPinTickCapMinIterations` 2000 (section 4.8). The two call-path settings
 of the timing recovery round (the `-Bsymbolic-functions` link,
-`PIN_LOOP_STEP`) are build constants, not knobs (section 10).
+`BEERS_LP_LOOP_STEP`) are build constants, not knobs (section 10).
 
 ## 8. Threading
 
@@ -1186,8 +1186,8 @@ of the timing recovery round (the `-Bsymbolic-functions` link,
   backend; the epoch sleep and the tally run in the owner's memory check.
 - `retainedBytes()` is the one cross-thread read (a relaxed atomic the
   MIP's tree-memory check reads over the workers' LPs).
-- `PinConfig::defaults()`, `PinAdapterConfig::get()` and the `PinEnv`
-  snapshot are thread-safe static initialisation; `g_pinTimers` is a
+- `Config::defaults()`, `PinAdapterConfig::get()` and the `Env`
+  snapshot are thread-safe static initialisation; `g_timers` is a
   relaxed atomic. Setting the environment after the first backend was
   built has no effect.
 - `-j 3 --parallel-tree` runs end at the `-j 1` objective with engine

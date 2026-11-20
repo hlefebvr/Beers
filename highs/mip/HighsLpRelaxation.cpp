@@ -681,7 +681,7 @@ bool HighsLpRelaxation::faceMoved(HighsInt num_edits, HighsInt ncol,
 // as its start.  Every solve carries the MIP's remaining time and, when this
 // relaxation has one, its remaining work deadline; kLpHintBilevelCleanup
 // lets a backend with a resident cleanup solver answer it (the HiGHS
-// backend's pinlp lane: sparse PinEdits, native fallback inside the
+// backend's pinlp lane: sparse Edits, native fallback inside the
 // adapter); bilevel_node_lp_face_lane=off drops the hint.
 bool HighsLpRelaxation::faceCanonicalLane(
     const std::vector<double>& cost, double obj0, const double* model_cost,

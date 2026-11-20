@@ -3,8 +3,8 @@
 // Forrest-Tomlin update (MinorUpdate.cpp).  One definition for both, so the
 // two passes agree and a unity build sees each symbol once.
 // Available under the MIT License; see LICENSE.
-#ifndef LP_IFACE_PIN_SOLVE_PATH_MODEL_H_
-#define LP_IFACE_PIN_SOLVE_PATH_MODEL_H_
+#ifndef BEERS_LP_SOLVE_PATH_MODEL_H_
+#define BEERS_LP_SOLVE_PATH_MODEL_H_
 
 #include <cstdint>
 #include <cstring>

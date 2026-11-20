@@ -27,8 +27,8 @@
 // 1 / R_i for the logical v = n + i: B' = R B diag(positionScale(head)).
 // The log2 of |a| used by the equilibration comes from frexp (exact
 // exponent plus mantissa), so the scales are deterministic.
-#ifndef LP_IFACE_PIN_LP_DATA_H_
-#define LP_IFACE_PIN_LP_DATA_H_
+#ifndef BEERS_LP_LP_DATA_H_
+#define BEERS_LP_LP_DATA_H_
 
 #include <cstdint>
 #include <memory>
@@ -87,7 +87,7 @@ class LpTable {
   // the end, deletions keep the order) and the process-unique version.
   std::vector<uint64_t> rowId_;
   uint64_t version_ = 0;
-  mutable uint64_t tallyMark_ = 0;  // PinMemoryTally
+  mutable uint64_t tallyMark_ = 0;  // MemoryTally
 
  private:
   void computeScaling(bool scale);

@@ -1,5 +1,5 @@
 // Available under the MIT License; see LICENSE.
-#include "beers/lp/PinEngine.h"
+#include "beers/lp/Engine.h"
 
 #include <algorithm>
 #include <atomic>
@@ -7,7 +7,7 @@
 #include <cmath>
 
 #include "beers/lp/Bits.h"
-#include "beers/lp/PinTimers.h"
+#include "beers/lp/Timers.h"
 
 namespace beers { namespace lp {
 
@@ -17,7 +17,7 @@ double since(std::chrono::steady_clock::time_point t0) {
 }
 }  // namespace
 
-void PinEditHistory::reset(uint64_t epoch) {
+void EditHistory::reset(uint64_t epoch) {
   for (uint64_t e = first_; e < next_; ++e) {
     Epoch& x = ring_[size_t(e % kMaxEpochs)];
     x.cols.clear();
@@ -27,7 +27,7 @@ void PinEditHistory::reset(uint64_t epoch) {
   entries_ = 0;
 }
 
-void PinEditHistory::push(uint64_t epoch, const std::vector<LpIndex>& cols, const std::vector<LpIndex>& rows,
+void EditHistory::push(uint64_t epoch, const std::vector<LpIndex>& cols, const std::vector<LpIndex>& rows,
                           bool overflow, size_t cap) {
   if (overflow || epoch != next_) {
     reset(epoch + 1);
@@ -56,7 +56,7 @@ void PinEditHistory::push(uint64_t epoch, const std::vector<LpIndex>& cols, cons
   }
 }
 
-bool PinEditHistory::collect(uint64_t since, uint64_t current, const std::vector<LpIndex>& curCols,
+bool EditHistory::collect(uint64_t since, uint64_t current, const std::vector<LpIndex>& curCols,
                              const std::vector<LpIndex>& curRows, int numCol, int numRow, size_t cap,
                              std::vector<LpIndex>& cols, std::vector<LpIndex>& rows) {
   cols.clear();
@@ -101,12 +101,12 @@ bool PinEditHistory::collect(uint64_t since, uint64_t current, const std::vector
   return true;
 }
 
-PinEngine::PinEngine(std::shared_ptr<PinWorkspace> ws, const LpBasis& basis)
+Engine::Engine(std::shared_ptr<Workspace> ws, const LpBasis& basis)
     : ws_(std::move(ws)), kind_(kPending), pending_(basis) {
   serial_ = ++ws_->nextSerial;
 }
 
-PinEngine::PinEngine(std::shared_ptr<PinWorkspace> ws, PinEngine& source) : ws_(std::move(ws)) {
+Engine::Engine(std::shared_ptr<Workspace> ws, Engine& source) : ws_(std::move(ws)) {
   serial_ = source.serial_;
   lastStatus_ = source.lastStatus_;
   objective_ = source.objective_;
@@ -156,12 +156,12 @@ PinEngine::PinEngine(std::shared_ptr<PinWorkspace> ws, PinEngine& source) : ws_(
   rayValue_ = source.rayValue_;
 }
 
-PinEngine::~PinEngine() {
+Engine::~Engine() {
   if (ws_ && ws_->owner == this) ws_->owner = nullptr;
   if (ws_)
     for (std::vector<double>* v : {&colValue_, &rowValue_, &colDual_, &rowDual_}) returnBuffer(*v);
   base_.reset();
-  if (ws_ && cp_ && cp_.use_count() == 1 && ws_->pool.size() < PinWorkspace::kCheckpointPool) {
+  if (ws_ && cp_ && cp_.use_count() == 1 && ws_->pool.size() < Workspace::kCheckpointPool) {
     // The next checkpoint() sets a new mark; a pooled one would pin
     // its epoch until then.
     cp_->mark = FactorMark{};
@@ -169,7 +169,7 @@ PinEngine::~PinEngine() {
   }
 }
 
-bool PinEngine::releaseForStart() {
+bool Engine::releaseForStart() {
   if (kind_ != kSnapshot || !cp_ || !cp_->mark.epoch) return false;
   cp_->mark = FactorMark{};
   invalidateExports();
@@ -181,7 +181,7 @@ bool PinEngine::releaseForStart() {
   return true;
 }
 
-const DualState* PinEngine::state() const {
+const DualState* Engine::state() const {
   switch (kind_) {
     case kLive:
       return &ws_->ds.state();
@@ -192,7 +192,7 @@ const DualState* PinEngine::state() const {
   }
 }
 
-const DualState* PinEngine::fullState() const {
+const DualState* Engine::fullState() const {
   if (kind_ != kSnapshot) return state();
   if (ws_->exportStamp != cp_->stamp) {
     ws_->ds.expandCheckpoint(*cp_, ws_->exportState);
@@ -201,14 +201,14 @@ const DualState* PinEngine::fullState() const {
   return &ws_->exportState;
 }
 
-std::shared_ptr<Checkpoint> PinEngine::newCheckpoint() {
+std::shared_ptr<Checkpoint> Engine::newCheckpoint() {
   if (ws_->pool.empty()) return std::make_shared<Checkpoint>();
   std::shared_ptr<Checkpoint> cp = std::make_shared<Checkpoint>(std::move(ws_->pool.back()));
   ws_->pool.pop_back();
   return cp;
 }
 
-void PinEngine::detach() {
+void Engine::detach() {
   if (kind_ != kLive) return;
   // An owed dual export is filled from the live state first.
   if (dualExportOwed()) colDuals();
@@ -232,13 +232,13 @@ void PinEngine::detach() {
   ws_->snapshotSeconds += since(t0);
 }
 
-void PinEngine::evictOwner() {
-  PinEngine* owner = ws_->owner;
+void Engine::evictOwner() {
+  Engine* owner = ws_->owner;
   if (owner && owner != this && owner->kind_ == kLive) owner->detach();
   ws_->owner = nullptr;
 }
 
-bool PinEngine::claim() {
+bool Engine::claim() {
   if (ws_->owner == this) return true;
   if (kind_ == kPending) {
     evictOwner();
@@ -259,14 +259,14 @@ bool PinEngine::claim() {
   return true;
 }
 
-bool PinWorkspace::exportFits(size_t capacity) const {
+bool Workspace::exportFits(size_t capacity) const {
   return capacity == size_t(ds.numCol()) || capacity == size_t(ds.numRow());
 }
 
-void PinEngine::returnBuffer(std::vector<double>& v) const {
+void Engine::returnBuffer(std::vector<double>& v) const {
   if (!v.capacity() || !ws_->exportFits(v.capacity())) return;
   std::vector<std::vector<double>>& pool = ws_->exportPool;
-  if (pool.size() < PinWorkspace::kExportPool) {
+  if (pool.size() < Workspace::kExportPool) {
     pool.push_back(std::move(v));
     return;
   }
@@ -279,7 +279,7 @@ void PinEngine::returnBuffer(std::vector<double>& v) const {
     }
 }
 
-void PinEngine::reuseBuffer(std::vector<double>& v, size_t size) const {
+void Engine::reuseBuffer(std::vector<double>& v, size_t size) const {
   if (v.capacity() || !size) return;
   std::vector<std::vector<double>>& pool = ws_->exportPool;
   for (size_t k = pool.size(); k > 0; --k)
@@ -295,14 +295,14 @@ void PinEngine::reuseBuffer(std::vector<double>& v, size_t size) const {
              pool.end());
 }
 
-PinResult PinEngine::solve(const PinEdits& edits, const PinRequest& request) {
-  PinResult res;
+Result Engine::solve(const Edits& edits, const Request& request) {
+  Result res;
   hasRay_ = false;
   if (kind_ == kSnapshot) {
     // Callers derive a live engine first; serve it anyway.
     if (!claim()) {
-      res.status = PinStatus::kUnreliable;
-      res.reason = PinDecline::kNoFactor;
+      res.status = Status::kUnreliable;
+      res.reason = Decline::kNoFactor;
       return res;
     }
     kind_ = kLive;
@@ -311,7 +311,7 @@ PinResult PinEngine::solve(const PinEdits& edits, const PinRequest& request) {
   }
   if (kind_ == kPending) {
     claim();  // a pending engine always takes the workspace
-    PinEdits full;
+    Edits full;
     full.full = true;
     full.colLower = edits.colLower;
     full.colUpper = edits.colUpper;
@@ -328,8 +328,8 @@ PinResult PinEngine::solve(const PinEdits& edits, const PinRequest& request) {
     // this one into a snapshot first); were that broken, the solve below
     // would run on another state: decline instead.
     if (ws_->owner != this && !claim()) {
-      res.status = PinStatus::kUnreliable;
-      res.reason = PinDecline::kNoFactor;
+      res.status = Status::kUnreliable;
+      res.reason = Decline::kNoFactor;
       return res;
     }
     res = ws_->ds.solve(edits, request);
@@ -337,7 +337,7 @@ PinResult PinEngine::solve(const PinEdits& edits, const PinRequest& request) {
     // bounds (no pivot, refactor, shift or flip) -- and only without cost
     // edits: a checkpoint carries its costs, which the full bound
     // diff of a shared base would not re-apply.
-    if (res.zeroPivot && res.status == PinStatus::kOptimal && !edits.hasCostEdits())
+    if (res.zeroPivot && res.status == Status::kOptimal && !edits.hasCostEdits())
       baseExact_ = false;
     else
       base_.reset();
@@ -358,7 +358,7 @@ PinResult PinEngine::solve(const PinEdits& edits, const PinRequest& request) {
     dualFresh_ = true;
     dualPlain_ = false;
   }
-  if (res.status == PinStatus::kInfeasible && res.hasRay) {
+  if (res.status == Status::kInfeasible && res.hasRay) {
     // The workspace's ray entries (distinct rows, ascending) copied
     // straight, without a dense m-vector per infeasible solve.
     const std::vector<int32_t>* index = nullptr;
@@ -370,14 +370,14 @@ PinResult PinEngine::solve(const PinEdits& edits, const PinRequest& request) {
       hasRay_ = true;
     }
   }
-  if (res.status == PinStatus::kOptimal)
+  if (res.status == Status::kOptimal)
     ws_->ds.infeasibilitiesAfter(res, primalInf_, dualInf_);
   else
     primalInf_ = dualInf_ = kLpInf;
   return res;
 }
 
-const std::vector<double>& PinEngine::colValues() const {
+const std::vector<double>& Engine::colValues() const {
   if (!primalFresh_) {
     const DualState* s = state();
     if (s) {
@@ -394,12 +394,12 @@ const std::vector<double>& PinEngine::colValues() const {
   return colValue_;
 }
 
-const std::vector<double>& PinEngine::rowValues() const {
+const std::vector<double>& Engine::rowValues() const {
   colValues();
   return rowValue_;
 }
 
-const std::vector<double>& PinEngine::colDuals() const {
+const std::vector<double>& Engine::colDuals() const {
   if (!dualFresh_) {
     const DualState* s = fullState();
     if (s) {
@@ -418,33 +418,33 @@ const std::vector<double>& PinEngine::colDuals() const {
   return colDual_;
 }
 
-const std::vector<double>& PinEngine::rowDuals() const {
+const std::vector<double>& Engine::rowDuals() const {
   colDuals();
   return rowDual_;
 }
 
-std::vector<double>& PinEngine::mutableColValues() {
+std::vector<double>& Engine::mutableColValues() {
   colValues();
   return colValue_;
 }
 
-std::vector<double>& PinEngine::mutableColDuals() {
+std::vector<double>& Engine::mutableColDuals() {
   colDuals();
   dualPlain_ = false;
   return colDual_;
 }
 
-double PinEngine::colDual(int j) const {
+double Engine::colDual(int j) const {
   const DualState* s = fullState();
   return s ? ws_->ds.exportColDual(*s, j, rowSet()) : 0.0;
 }
 
-double PinEngine::rowDual(int i) const {
+double Engine::rowDual(int i) const {
   const DualState* s = fullState();
   return s ? ws_->ds.exportRowDual(*s, i, rowSet()) : 0.0;
 }
 
-bool PinEngine::farkasRay(LpSparseVector& ray) const {
+bool Engine::farkasRay(LpSparseVector& ray) const {
   if (!hasRay_) return false;
   for (size_t a = 0; a < rayIndex_.size(); ++a) {
     const int32_t i = rayIndex_[a];
@@ -455,7 +455,7 @@ bool PinEngine::farkasRay(LpSparseVector& ray) const {
   return true;
 }
 
-size_t PinEngine::ownBytes() const {
+size_t Engine::ownBytes() const {
   size_t b =
       sizeof(*this) + 8 * (colValue_.capacity() + rowValue_.capacity() + colDual_.capacity() + rowDual_.capacity());
   b += heapBytes(rayIndex_) + heapBytes(rayValue_) + heapBytes(fixBits_);
@@ -463,14 +463,14 @@ size_t PinEngine::ownBytes() const {
   return b;
 }
 
-void PinMemoryTally::clear() {
+void MemoryTally::clear() {
   static std::atomic<uint64_t> nextId{0};
   bytes = epochBytes = tableBytes = checkpointBytes = epochResidentBytes = 0;
   engines = checkpoints = epochs = tables = 0;
   id = ++nextId;
 }
 
-void PinMemoryTally::addTable(const LpData& lp) {
+void MemoryTally::addTable(const LpData& lp) {
   if (!lp.tableId() || !first(lp.tallyMark())) return;
   ++tables;
   const size_t b = lp.tableBytes();
@@ -478,7 +478,7 @@ void PinMemoryTally::addTable(const LpData& lp) {
   bytes += b;
 }
 
-void PinMemoryTally::addCheckpoint(const Checkpoint& cp) {
+void MemoryTally::addCheckpoint(const Checkpoint& cp) {
   if (!first(cp.tallyMark)) return;
   ++checkpoints;
   const size_t b = sizeof(Checkpoint) + cp.heldBytes;
@@ -488,7 +488,7 @@ void PinMemoryTally::addCheckpoint(const Checkpoint& cp) {
   if (const FactorEpoch* e = cp.mark.epoch.get()) addEpoch(*e);
 }
 
-void PinMemoryTally::addEpoch(const FactorEpoch& e) {
+void MemoryTally::addEpoch(const FactorEpoch& e) {
   if (first(e.tallyMark)) {
     ++epochs;
     const size_t eb = e.bytes();
@@ -499,7 +499,7 @@ void PinMemoryTally::addEpoch(const FactorEpoch& e) {
   addTable(e.lpv);
 }
 
-bool PinEngine::snapshotPart(PinSnapshotPart& part) const {
+bool Engine::snapshotPart(SnapshotPart& part) const {
   if (kind_ != kSnapshot || !cp_) return false;
   part.ownBytes = ownBytes();
   part.checkpoint = cp_.get();
@@ -510,11 +510,11 @@ bool PinEngine::snapshotPart(PinSnapshotPart& part) const {
   return true;
 }
 
-void PinMemoryTally::addPool(const PinWorkspace& ws) {
+void MemoryTally::addPool(const Workspace& ws) {
   for (const Checkpoint& cp : ws.pool) addCheckpoint(cp);
 }
 
-void PinMemoryTally::add(const PinEngine& engine) {
+void MemoryTally::add(const Engine& engine) {
   if (!first(engine.tallyMark_)) return;
   ++engines;
   bytes += engine.ownBytes();
@@ -522,34 +522,34 @@ void PinMemoryTally::add(const PinEngine& engine) {
   if (engine.base_) addCheckpoint(*engine.base_);
 }
 
-size_t PinEngine::entryBytes(const PinMemoryTally& t, size_t bytes0, size_t epochBytes0, size_t tableBytes0) {
+size_t Engine::entryBytes(const MemoryTally& t, size_t bytes0, size_t epochBytes0, size_t tableBytes0) {
   return (t.bytes - bytes0) - (t.epochBytes - epochBytes0) - (t.tableBytes - tableBytes0);
 }
 
-void PinEngine::sleepRetiredEpochs(PinSleepStats& stats) {
+void Engine::sleepRetiredEpochs(SleepStats& stats) {
   if (cp_) stats.sleepCheckpoint(*cp_);
   if (base_) stats.sleepCheckpoint(*base_);
 }
 
-void PinSleepStats::sleepCheckpoint(Checkpoint& cp) {
+void SleepStats::sleepCheckpoint(Checkpoint& cp) {
   if (FactorEpoch* e = cp.mark.epoch.get()) sleepEpoch(*e);
 }
 
-void PinSleepStats::sleepEpoch(FactorEpoch& e) {
+void SleepStats::sleepEpoch(FactorEpoch& e) {
   if (!e.retired() || e.asleep()) return;
-  const uint64_t c0 = pinTsc();
+  const uint64_t c0 = readTsc();
   if (const size_t g = e.trySleep()) {
     ++sleeps;
     sleptBytes += g;
-    sleepCycles += pinTsc() - c0;
+    sleepCycles += readTsc() - c0;
   }
 }
 
-void PinSleepStats::sleepPool(PinWorkspace& ws) {
+void SleepStats::sleepPool(Workspace& ws) {
   for (Checkpoint& cp : ws.pool) sleepCheckpoint(cp);
 }
 
-bool PinEngine::wrongSignedUnfixes(const double* colLower, const double* colUpper, const double* rowLower,
+bool Engine::wrongSignedUnfixes(const double* colLower, const double* colUpper, const double* rowLower,
                                    const double* rowUpper, int64_t& wrongUnfix) const {
   const DualSimplex& ds = ws_->ds;
   const int n = ds.numCol(), m = ds.numRow(), nm = n + m;

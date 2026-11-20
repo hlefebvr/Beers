@@ -18,8 +18,8 @@
 #include "beers/lp_iface/PinlpRoute.h"
 #include "beers/lp_iface/PinCleanupLane.h"
 #include "beers/lp_iface/PinStartStore.h"
-#include "beers/lp/PinEnv.h"
-#include "beers/lp/PinTimers.h"
+#include "beers/lp/Env.h"
+#include "beers/lp/Timers.h"
 #include "mip/HighsLpRelaxation.h"
 #include "parallel/HighsParallel.h"
 
@@ -786,7 +786,7 @@ void keptBudgetGrowth() {
 // their groups) besides being handed out, named, dropped and swept;
 // zero-pivot children share their parent's checkpoint (shared groups).
 void keptTallyIncremental() {
-  using beers::lp::PinEngine;
+  using beers::lp::Engine;
   const int n=300, m=200;
   std::mt19937 rng(135);
   LpModel md; md.num_col=n; md.num_row=m; md.sense=LpSense::kMinimize;
@@ -806,21 +806,21 @@ void keptTallyIncremental() {
     }
     md.a_start.push_back(LpIndex(md.a_index.size()));
   }
-  auto ws=std::make_shared<beers::lp::PinWorkspace>();
+  auto ws=std::make_shared<beers::lp::Workspace>();
   check(ws->ds.load(md),"tally: load");
   PinStartStore::State live, saved;
   PinStartStore store(live,saved,ws);
   struct Node { uint64_t serial; std::vector<double> lo,up; LpStartTag tag; };
   auto solveLive=[&](const std::vector<double>& lo,const std::vector<double>& up) {
-    beers::lp::PinEdits ed; ed.full=true;
+    beers::lp::Edits ed; ed.full=true;
     ed.colLower=lo.data(); ed.colUpper=up.data();
     ed.rowLower=md.row_lower.data(); ed.rowUpper=md.row_upper.data();
-    beers::lp::PinRequest req;
+    beers::lp::Request req;
     return live->engine()->solve(ed,req);
   };
-  auto engineFrom=[&](PinEngine* source) {
-    return std::make_shared<PinNodeState>(std::unique_ptr<PinEngine>(
-        source ? new PinEngine(ws,*source) : new PinEngine(ws,LpBasis())));
+  auto engineFrom=[&](Engine* source) {
+    return std::make_shared<PinNodeState>(std::unique_ptr<Engine>(
+        source ? new Engine(ws,*source) : new Engine(ws,LpBasis())));
   };
   std::vector<Node> open;
   live=engineFrom(nullptr);
@@ -841,11 +841,11 @@ void keptTallyIncremental() {
     parent.reset();
     if (rng()%2) store.release(node.serial,node.tag.holder.get());
     node.tag=LpStartTag();
-    const beers::lp::PinResult r=solveLive(node.lo,node.up);
+    const beers::lp::Result r=solveLive(node.lo,node.up);
     ++solves;
     if (rng()%3==0) live->engine()->colValues();
     store.remember();
-    if (r.status==beers::lp::PinStatus::kOptimal) {
+    if (r.status==beers::lp::Status::kOptimal) {
       const int j=int(rng()%uint32_t(n));
       if (node.lo[j]<node.up[j]) {
         const double mid=std::floor(0.5*(node.lo[j]+node.up[j]));
@@ -1159,7 +1159,7 @@ int main(int argc,char** argv) {
   // Kernel cycle counters on by default here, for the reports (off by
   // default in the solver); BEERS_PIN_TIMERS follows the solver's switch
   // rule, so 0 / off / false / no measure without them.
-  beers::lp::setPinTimers(beers::lp::pinEnvOn("BEERS_PIN_TIMERS", true));
+  beers::lp::setTimers(beers::lp::envOn("BEERS_PIN_TIMERS", true));
   if (argc>1 && std::string(argv[1])=="--benchmark") {
     denseSequence(argc>2 ? std::stoi(argv[2]) : 80,argc>3 ? std::stoi(argv[3]) : 1000,true);
   } else {

@@ -1,13 +1,13 @@
 // Available under the MIT License; see LICENSE.
 // The settings of one DualSimplex: the defaults below, which are the
 // engine's constants, with the few BEERS_PIN_* variables of the environment
-// (PinEnv: BEERS_PIN_PERTURB_MAX_ROWS and the diagnostics), parsed once per
-// process into PinConfig::defaults(), which every engine copies at
+// (Env: BEERS_PIN_PERTURB_MAX_ROWS and the diagnostics), parsed once per
+// process into Config::defaults(), which every engine copies at
 // construction (DualSimplex::config()).  The adapter's lanes and the tests
 // edit their engine's copy; no engine reads the environment after
 // construction.
-#ifndef LP_IFACE_PIN_PIN_CONFIG_H_
-#define LP_IFACE_PIN_PIN_CONFIG_H_
+#ifndef BEERS_LP_CONFIG_H_
+#define BEERS_LP_CONFIG_H_
 
 #include <cstdint>
 #include <cstdio>
@@ -17,7 +17,7 @@
 
 namespace beers { namespace lp {
 
-struct PinConfig {
+struct Config {
   // Cold restores (solveFromBasis on a live state) whose basic set differs
   // from the live one by at most exchangeMax exchanges replace the basics
   // through eta updates on the current factor, carrying the DSE weights
@@ -401,7 +401,7 @@ struct PinConfig {
   bool perturbLog = false;
 
   // The defaults with the environment's settings (first call parses).
-  static const PinConfig& defaults();
+  static const Config& defaults();
 };
 
 }}  // namespace beers::lp

@@ -3,14 +3,14 @@
 
 #include <cstdlib>
 
-#include "beers/lp/PinDecline.h"
-#include "beers/lp/PinEnv.h"
-#include "beers/lp/PinTimers.h"
+#include "beers/lp/Decline.h"
+#include "beers/lp/Env.h"
+#include "beers/lp/Timers.h"
 
 namespace beers { namespace lp {
 
-// Cycle counters off unless BEERS_PIN_TIMERS is on (PinTimers.h).
-std::atomic<bool> g_pinTimers{pinEnvOn("BEERS_PIN_TIMERS", false)};
+// Cycle counters off unless BEERS_PIN_TIMERS is on (Timers.h).
+std::atomic<bool> g_timers{envOn("BEERS_PIN_TIMERS", false)};
 
 void DualState::resize(int numCol, int numRow) {
   n = numCol;
@@ -45,55 +45,55 @@ size_t DualState::bytes() const {
          heapBytes(inList) + heapBytes(shifted) + heapBytes(wrongSign);
 }
 
-const char* pinStatusName(PinStatus status) {
+const char* statusName(Status status) {
   switch (status) {
-    case PinStatus::kNotSolved:
+    case Status::kNotSolved:
       return "not_solved";
-    case PinStatus::kOptimal:
+    case Status::kOptimal:
       return "optimal";
-    case PinStatus::kCutoff:
+    case Status::kCutoff:
       return "cutoff";
-    case PinStatus::kInfeasible:
+    case Status::kInfeasible:
       return "infeasible";
-    case PinStatus::kIterationLimit:
+    case Status::kIterationLimit:
       return "iteration_limit";
-    case PinStatus::kTimeLimit:
+    case Status::kTimeLimit:
       return "time_limit";
-    case PinStatus::kUnreliable:
+    case Status::kUnreliable:
       return "unreliable";
-    case PinStatus::kUnbounded:
+    case Status::kUnbounded:
       return "unbounded";
   }
   return "?";
 }
 
-const char* pinDeclineName(PinDecline reason) {
+const char* declineName(Decline reason) {
   switch (reason) {
-    case PinDecline::kNone:
+    case Decline::kNone:
       return "none";
-    case PinDecline::kAccuracy:
+    case Decline::kAccuracy:
       return "accuracy";
-    case PinDecline::kDrift:
+    case Decline::kDrift:
       return "drift";
-    case PinDecline::kUnprovenInfeasible:
+    case Decline::kUnprovenInfeasible:
       return "unproven_infeasible";
-    case PinDecline::kPivotRejected:
+    case Decline::kPivotRejected:
       return "pivot_rejected";
-    case PinDecline::kDualInfeasibleAfterShift:
+    case Decline::kDualInfeasibleAfterShift:
       return "dual_infeasible_after_shift";
-    case PinDecline::kStall:
+    case Decline::kStall:
       return "stall";
-    case PinDecline::kNoFactor:
+    case Decline::kNoFactor:
       return "no_factor";
-    case PinDecline::kNoModel:
+    case Decline::kNoModel:
       return "no_model";
-    case PinDecline::kInterrupted:
+    case Decline::kInterrupted:
       return "interrupted";
-    case PinDecline::kUnprovenUnbounded:
+    case Decline::kUnprovenUnbounded:
       return "unproven_unbounded";
-    case PinDecline::kBadEdit:
+    case Decline::kBadEdit:
       return "bad_edit";
-    case PinDecline::kCount:
+    case Decline::kCount:
       break;
   }
   return "?";

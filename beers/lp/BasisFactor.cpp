@@ -423,7 +423,7 @@ bool BasisFactor::refactor(int32_t* head, const double* rowLower, const double* 
 
 inline void BasisFactor::scatterRhs(int i, double v, IndexedVector& out) {
   const FactorEpoch& e = *current_;
-  PIN_ROW_CHECK(e, i);
+  BEERS_LP_ROW_CHECK(e, i);
   const int t = e.pivotOfRow[size_t(i)];
   if (t >= 0)
     work_.add(t, v);

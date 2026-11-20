@@ -31,12 +31,12 @@
 #include <vector>
 
 #include "PinTraceReader.h"
-#include "beers/lp/PinEnv.h"
-#include "beers/lp/PinTimers.h"
+#include "beers/lp/Env.h"
+#include "beers/lp/Timers.h"
 #include "beers/lp/BasisFactor.h"
 #include "beers/lp/EtaFile.h"
 #include "beers/lp/LpData.h"
-#include "beers/lp/PinEngine.h"
+#include "beers/lp/Engine.h"
 
 using namespace beers::lp;
 
@@ -736,12 +736,12 @@ void testEpochSleep() {
     // the same epoch bytes as before the sleep.
     Checkpoint cp;
     cp.mark = old;
-    PinMemoryTally plain, sleeping;
+    MemoryTally plain, sleeping;
     plain.clear();
     plain.addCheckpoint(cp);
     check(!old.epoch->asleep() && plain.epochs == 1 && plain.epochBytes == awake,
           label + ": a tally leaves it awake");
-    PinSleepStats slept;
+    SleepStats slept;
     slept.sleepCheckpoint(cp);
     sleeping.clear();
     sleeping.addCheckpoint(cp);
@@ -828,7 +828,7 @@ void testEpochSleep() {
     }
     Checkpoint cp;
     cp.mark = mf;
-    PinSleepStats slept;
+    SleepStats slept;
     slept.sleepCheckpoint(cp);
     check(slept.sleeps == 1 && mf.epoch->asleep(), label + ": the retired epoch sleeps");
     cp.mark = FactorMark{};
@@ -2583,7 +2583,7 @@ int main(int argc, char** argv) {
   // Kernel cycle counters on by default here, for the reports (off by
   // default in the solver); BEERS_PIN_TIMERS follows the solver's switch
   // rule, so 0 / off / false / no measure without them.
-  beers::lp::setPinTimers(beers::lp::pinEnvOn("BEERS_PIN_TIMERS", true));
+  beers::lp::setTimers(beers::lp::envOn("BEERS_PIN_TIMERS", true));
   const std::string only = argc > 1 ? argv[1] : "";
   if (only.empty() || only == "random") testRandom();
   if (only.empty() || only == "update") testUpdates();

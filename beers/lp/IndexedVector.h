@@ -19,8 +19,8 @@
 //
 // StampSet: marked(i) == (stamp[i] == generation).
 // DoubleArray: 64-byte aligned double storage for SoA kernel arrays.
-#ifndef LP_IFACE_PIN_INDEXED_VECTOR_H_
-#define LP_IFACE_PIN_INDEXED_VECTOR_H_
+#ifndef BEERS_LP_INDEXED_VECTOR_H_
+#define BEERS_LP_INDEXED_VECTOR_H_
 
 #include <cstddef>
 #include <cstdint>

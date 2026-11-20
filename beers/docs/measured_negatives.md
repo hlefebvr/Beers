@@ -372,7 +372,7 @@ Data: pin-node-lp report on ic97_potential under the λ-probe work-unit constant
 ### Forrest-Tomlin epoch gate: the det-range trigger and a fill-read extension (2026-11-15)
 
 Census (seed 0, the node caps of the 2026-11-14 B&B anatomy of the landing
-tip, `-DPIN_R131_CENSUS` build): on
+tip, `-DBEERS_LP_R131_CENSUS` build): on
 neos-1337307_0_100 9019 of the node route's 16358 FT refactors are the
 FT stability limit, all of them the running |det(M_t) / det(M_0)| leaving
 [1e-12, 1e12] (`Tolerances::ftDetRange`), at a mean epoch length of 30.5
@@ -622,7 +622,7 @@ engine split's B&B cost):
   as 13 functions passing the iteration's state through `IterLoop` / `Pivot` in memory
   cost +0.6-0.9 % of a run (PC sampler, ic97 and sento1); the structure
   refactor's 3-cell quickpairs
-  could not resolve it. The steps are now forced inline (`PIN_LOOP_STEP`). The same
+  could not resolve it. The steps are now forced inline (`BEERS_LP_LOOP_STEP`). The same
   split of `primalPhase2` and `MinorBuilder::run` measured nothing (cold enough).
 - *Protected visibility does not link here.* `-fvisibility=protected` on the pin and
   adapter sources fails with GNU ld 2.34 under LTO (`R_X86_64_PC32 against protected
@@ -1120,7 +1120,7 @@ reference's phase-1 path leaves on sparse rows, ours does not follow it).
 
 (pin-node-lp report on interKP-500-100-1-4 and ns1688347.)
 The shipped rule turns the tie ladder off only in entry-perturbed solves
-with at least 10 entry infeasibilities (`PinConfig::tiePerturbedMinInfeas`).
+with at least 10 entry infeasibilities (`Config::tiePerturbedMinInfeas`).
 **Off in every entry-perturbed solve** fixes interKP-500-100-1-4 too but
 costs ns1688347's near-feasible tree warm solves 1.5x iterations (replay
 10.7k -> 16.3k) and interKP-400-100-4-3's probe 45 capped sides. **A late
@@ -2826,7 +2826,7 @@ B&B indicative, iterations exact):
   the lane gains from the unperturbed vertex too (sp98ic lane iterations
   0.475 vs 1.229 of the perturbed default) -- not kept;
 - **tie ladder scale on the newly unperturbed LPs**
-  (`PinConfig::perturbScaleLarge`): `0` (= 100) nw04 iterations 0.70 (30: 0.885),
+  (`Config::perturbScaleLarge`): `0` (= 100) nw04 iterations 0.70 (30: 0.885),
   neos-1337307 1.65 (1.85), but node solves sp97ar / sp98ic / h80x6320d
   +5-17 % and neos-686190 worse; `10` worse everywhere -- 30 stays;
 - **gate 6000** (excludes neos-686190, m = 5500) not run: neos-686190 is
@@ -3315,7 +3315,7 @@ The honest 512 MB held 2336 sento1.dat-50 states (228 KiB each, 91 % factor epoc
 The PR #49 review, item S1: the kept parent states (the h80x parent-start
 repair) were capped by count at 256 MB / `bytesBound()`, which
 charges neither the factor epoch a state keeps alive nor its LP table. Counted honestly
-(`PinMemoryTally`, each epoch and table once) the same 256 MB holds about 194 h80x6320d parents
+(`MemoryTally`, each epoch and table once) the same 256 MB holds about 194 h80x6320d parents
 instead of 230, parent starts fall 1308 -> 450 and the 300 s gap goes 0.650 -> 0.671 % on 5 of 5
 seeds (seeds 0-4, both launch orders; same-binary control equal). At 512 MB honest the store
 holds what the accepted campaign `19e130bd7` held (parent starts 1410, RSS at 60 s 1.41 GB

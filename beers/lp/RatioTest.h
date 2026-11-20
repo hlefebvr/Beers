@@ -19,8 +19,8 @@
 // All quantities are in the solver's scaled space; tolH_j is the Harris
 // tolerance of variable j (the caller passes the scaled dual tolerances and
 // the ramp factor).
-#ifndef LP_IFACE_PIN_RATIO_TEST_H_
-#define LP_IFACE_PIN_RATIO_TEST_H_
+#ifndef BEERS_LP_RATIO_TEST_H_
+#define BEERS_LP_RATIO_TEST_H_
 
 #include <cstdint>
 #include <cstdio>

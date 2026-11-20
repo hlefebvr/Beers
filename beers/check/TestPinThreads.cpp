@@ -1,6 +1,6 @@
 // Thread-safety test of the pinlp engine (milestone M11b).
 //
-// Each pinlp engine (PinWorkspace + PinEngine objects) must be fully
+// Each pinlp engine (Workspace + Engine objects) must be fully
 // per-instance: no shared mutable statics (checkpoint stamps, serials,
 // generations, RNG state, scratch), so that engines driven on different
 // threads cannot affect each other.  The test drives a tree-like workload on
@@ -12,7 +12,7 @@
 // race detector for pin/.
 //
 // A second workload releases the factor and exports of random snapshots
-// (PinEngine::releaseForStart, the adapter's lean kept starts); its solves
+// (Engine::releaseForStart, the adapter's lean kept starts); its solves
 // must reach the plain workload's status and objective at every step whose
 // solve ran without an iteration limit, and its concurrent traces must also
 // equal their serial reference.
@@ -27,7 +27,7 @@
 #include <thread>
 #include <vector>
 
-#include "beers/lp/PinEngine.h"
+#include "beers/lp/Engine.h"
 
 using namespace beers::lp;
 
@@ -89,7 +89,7 @@ LpModel randomLp(uint32_t seed, int m, int n) {
 }
 
 struct Node {
-  std::unique_ptr<PinEngine> eng;
+  std::unique_ptr<Engine> eng;
   std::vector<double> lo, up;
 };
 
@@ -106,7 +106,7 @@ struct WorkloadStats {
 };
 
 struct StepResult {
-  PinStatus status;
+  Status status;
   double objective;
   bool limited;
 };
@@ -114,7 +114,7 @@ struct StepResult {
 uint64_t runWorkload(const LpModel& md, uint32_t seed, int steps, WorkloadStats* stats,
                      bool release = false, std::vector<StepResult>* trace = nullptr) {
   std::mt19937 rng(seed);
-  auto ws = std::make_shared<PinWorkspace>();
+  auto ws = std::make_shared<Workspace>();
   if (!ws->ds.load(md)) return 0;
   uint64_t h = 1469598103934665603ull;
   std::vector<Node> pool;
@@ -122,15 +122,15 @@ uint64_t runWorkload(const LpModel& md, uint32_t seed, int steps, WorkloadStats*
     Node root;
     root.lo = md.col_lower;
     root.up = md.col_upper;
-    root.eng.reset(new PinEngine(ws, LpBasis()));
-    PinEdits ed;
+    root.eng.reset(new Engine(ws, LpBasis()));
+    Edits ed;
     ed.full = true;
     ed.colLower = root.lo.data();
     ed.colUpper = root.up.data();
     ed.rowLower = md.row_lower.data();
     ed.rowUpper = md.row_upper.data();
-    PinRequest req;
-    const PinResult r = root.eng->solve(ed, req);
+    Request req;
+    const Result r = root.eng->solve(ed, req);
     if (stats) ++stats->status[int(r.status) & 7];
     h = mix(h, uint64_t(r.status));
     h = mix(h, bits(r.objective));
@@ -150,23 +150,23 @@ uint64_t runWorkload(const LpModel& md, uint32_t seed, int steps, WorkloadStats*
     Node child;
     child.lo = parent.lo;
     child.up = parent.up;
-    child.eng.reset(new PinEngine(ws, *parent.eng));
+    child.eng.reset(new Engine(ws, *parent.eng));
     const int j = int(rng() % uint32_t(md.num_col));
     const double mid = std::floor(0.5 * (child.lo[size_t(j)] + child.up[size_t(j)]));
     if (rng() & 1)
       child.up[size_t(j)] = std::max(child.lo[size_t(j)], mid);
     else
       child.lo[size_t(j)] = std::min(child.up[size_t(j)], mid + 1);
-    PinEdits ed;
+    Edits ed;
     ed.full = true;
     ed.colLower = child.lo.data();
     ed.colUpper = child.up.data();
     ed.rowLower = md.row_lower.data();
     ed.rowUpper = md.row_upper.data();
-    PinRequest req;
+    Request req;
     if (rng() % 5 == 0) req.iterationLimit = 1 + rng() % 4;
     if (rng() % 5 == 0) req.cutoff = std::floor(parent.eng->objective()) + double(rng() % 8);
-    const PinResult r = child.eng->solve(ed, req);
+    const Result r = child.eng->solve(ed, req);
     ++done;
     if (trace) trace->push_back({r.status, r.objective, req.iterationLimit > 0});
     // The release draws from its own stream so both workloads walk one tree.
@@ -245,7 +245,7 @@ int main(int argc, char** argv) {
       const StepResult &p = plain[a], &q = lean[a];
       if (p.limited || q.limited) continue;
       const bool sameStatus = p.status == q.status;
-      const bool sameObj = p.status != PinStatus::kOptimal ||
+      const bool sameObj = p.status != Status::kOptimal ||
                            std::fabs(p.objective - q.objective) <= 1e-6 * (1 + std::fabs(p.objective));
       if (!sameStatus || !sameObj) {
         if (mismatches++ < 5)

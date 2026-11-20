@@ -32,8 +32,8 @@
 // Statuses read from such a snapshot are the base's (the caller's tag is
 // what identifies it); its solution exports are those of its last solve
 // while they were fresh.
-#ifndef LP_IFACE_PIN_PIN_ENGINE_H_
-#define LP_IFACE_PIN_PIN_ENGINE_H_
+#ifndef BEERS_LP_ENGINE_H_
+#define BEERS_LP_ENGINE_H_
 
 #include <cstdint>
 #include <memory>
@@ -43,8 +43,8 @@
 
 namespace beers { namespace lp {
 
-class PinEngine;
-struct PinWorkspace;
+class Engine;
+struct Workspace;
 
 // Memory held by a set of engines: every engine, checkpoint,
 // factor epoch and LP table is counted once however many engines share it
@@ -63,16 +63,16 @@ struct PinWorkspace;
 // engines pin to sleep where that is worth it (FactorEpoch::trySleep); the
 // tally itself only counts.  Sleeps, the bytes they stopped holding and
 // their cycles.
-struct PinSleepStats {
+struct SleepStats {
   int64_t sleeps = 0;
   size_t sleptBytes = 0;
   uint64_t sleepCycles = 0;
   void sleepCheckpoint(Checkpoint& cp);
   void sleepEpoch(FactorEpoch& e);
-  void sleepPool(PinWorkspace& ws);
+  void sleepPool(Workspace& ws);
 };
 
-struct PinMemoryTally {
+struct MemoryTally {
   size_t bytes = 0;
   size_t epochBytes = 0, tableBytes = 0, checkpointBytes = 0;
   size_t epochResidentBytes = 0;
@@ -87,14 +87,14 @@ struct PinMemoryTally {
     mark = id;
     return true;
   }
-  void add(const PinEngine& engine);
+  void add(const Engine& engine);
   void addCheckpoint(const Checkpoint& cp);
   void addTable(const LpData& lp);
   // A factor epoch and its LP version, each if not counted yet.
   void addEpoch(const FactorEpoch& e);
   // Engines and checkpoints known to be new to this tally: objects no other
   // counted object reaches (an incremental tally's sealed snapshots, see
-  // PinSnapshotPart), given as counts and bytes.
+  // SnapshotPart), given as counts and bytes.
   void addUnique(int64_t engineCount, int64_t checkpointCount, size_t ownBytes, size_t cpBytes) {
     engines += engineCount;
     checkpoints += checkpointCount;
@@ -103,7 +103,7 @@ struct PinMemoryTally {
   }
   // The workspace's recycled checkpoint storage (pool): a pooled
   // checkpoint keeps its arrays and its factor mark.
-  void addPool(const PinWorkspace& ws);
+  void addPool(const Workspace& ws);
 };
 
 // Edit-log history.  The caller's edit log collects the
@@ -116,7 +116,7 @@ struct PinMemoryTally {
 // epochs, so the bounds changed since any covered epoch are their union:
 // applied in ascending order (columns, then rows) these are exactly the
 // non-trivial calls of the full diff, in the same order.
-class PinEditHistory {
+class EditHistory {
  public:
   // No epoch before `epoch` is covered (new workspace, bounds changed
   // outside the log).
@@ -147,10 +147,10 @@ class PinEditHistory {
   std::vector<uint8_t> markCol_, markRow_;
 };
 
-struct PinWorkspace {
+struct Workspace {
   DualSimplex ds;
-  PinEditHistory editHistory;
-  PinEngine* owner = nullptr;  // engine whose state ds currently holds
+  EditHistory editHistory;
+  Engine* owner = nullptr;  // engine whose state ds currently holds
   uint64_t nextSerial = 0;
   std::vector<Checkpoint> pool;  // recycled checkpoint storage (at most kCheckpointPool)
   static constexpr size_t kCheckpointPool = 8;
@@ -179,20 +179,20 @@ struct PinWorkspace {
   static constexpr size_t kExportPool = 32;
   std::vector<std::vector<double>> exportPool;
   bool exportFits(size_t capacity) const;
-  // Scratch of PinEngine::wrongSignedUnfixes (fixed-variable bits of the
+  // Scratch of Engine::wrongSignedUnfixes (fixed-variable bits of the
   // live state), on the workspace's thread.
   std::vector<uint64_t> fixScratch;
 };
 
 // What a snapshot holds for the memory tally, read without a tally: its
-// own bytes (PinEngine::ownBytes), its checkpoint with the number of
+// own bytes (Engine::ownBytes), its checkpoint with the number of
 // engines holding it and its bytes as the tally counts them, the factor
 // epoch it pins (null once released for a start) and its row set.  An
 // incremental tally keeps these for snapshots nothing else reaches and
-// counts them with PinMemoryTally::addUnique / addEpoch / addTable
+// counts them with MemoryTally::addUnique / addEpoch / addTable
 // (PinStartStore's sealed kept states); a snapshot is not changed by
 // anything but calls on it, so the figures hold until it is used.
-struct PinSnapshotPart {
+struct SnapshotPart {
   size_t ownBytes = 0, checkpointBytes = 0;
   const Checkpoint* checkpoint = nullptr;
   long holders = 0;  // engines holding the checkpoint
@@ -200,24 +200,24 @@ struct PinSnapshotPart {
   const LpData* lp = nullptr;
 };
 
-class PinEngine {
+class Engine {
  public:
   enum Kind : uint8_t { kPending = 0, kLive, kSnapshot };
 
   // A pending engine for `basis`.
-  PinEngine(std::shared_ptr<PinWorkspace> ws, const LpBasis& basis);
+  Engine(std::shared_ptr<Workspace> ws, const LpBasis& basis);
   // A live engine with the state of `source` (copy before mutate).  If
   // source owns the workspace it keeps it as a snapshot; a snapshot source
   // is activated.  A pending source gives a pending engine.
-  PinEngine(std::shared_ptr<PinWorkspace> ws, PinEngine& source);
-  ~PinEngine();
-  PinEngine(const PinEngine&) = delete;
-  PinEngine& operator=(const PinEngine&) = delete;
+  Engine(std::shared_ptr<Workspace> ws, Engine& source);
+  ~Engine();
+  Engine(const Engine&) = delete;
+  Engine& operator=(const Engine&) = delete;
 
   Kind kind() const { return kind_; }
   uint64_t serial() const { return serial_; }
   uint64_t generation() const { return ws_->ds.generation(); }
-  const std::shared_ptr<PinWorkspace>& workspace() const { return ws_; }
+  const std::shared_ptr<Workspace>& workspace() const { return ws_; }
   int numCol() const { return ws_->ds.numCol(); }
   // Rows of THIS engine's state: a snapshot keeps the row set it was taken
   // on (row events reconcile it at activation).
@@ -230,7 +230,7 @@ class PinEngine {
   // Solve of a live or pending engine.  edits.colLower.. must always point
   // at the current bounds (used for a pending engine's cold start and for
   // edits.full).  A pending engine becomes live.
-  PinResult solve(const PinEdits& edits, const PinRequest& request);
+  Result solve(const Edits& edits, const Request& request);
 
   // State.  nullptr for a pending engine.
   const DualState* state() const;
@@ -296,13 +296,13 @@ class PinEngine {
   // snapshot, or released already).
   bool releaseForStart();
   bool releasedForStart() const { return kind_ == kSnapshot && cp_ && !cp_->mark.epoch; }
-  // A snapshot's tally figures (PinSnapshotPart); false: not a snapshot.
-  bool snapshotPart(PinSnapshotPart& part) const;
+  // A snapshot's tally figures (SnapshotPart); false: not a snapshot.
+  bool snapshotPart(SnapshotPart& part) const;
 
   // Last solve of this state.
-  PinStatus lastStatus() const { return lastStatus_; }
+  Status lastStatus() const { return lastStatus_; }
   double objective() const { return objective_; }
-  // The objective is a valid dual bound of the node (PinResult contract).
+  // The objective is a valid dual bound of the node (Result contract).
   bool objectiveIsBound() const { return objectiveIsBound_; }
   double maxPrimalInfeasibility() const { return primalInf_; }
   double maxDualInfeasibility() const { return dualInf_; }
@@ -319,20 +319,20 @@ class PinEngine {
   uint32_t boundsMark() const { return boundsMark_; }
 
   // Puts the retired epochs of this engine's checkpoints to sleep (the
-  // pass before a PinMemoryTally).
-  void sleepRetiredEpochs(PinSleepStats& stats);
+  // pass before a MemoryTally).
+  void sleepRetiredEpochs(SleepStats& stats);
   // Bytes a tally added for one engine besides factor epochs and LP tables
   // (its own arrays and its checkpoints counted for the first time): the
   // per-entry figure of the cache bound.  bytes0 etc.: the tally's figures
   // before add().
-  static size_t entryBytes(const PinMemoryTally& t, size_t bytes0, size_t epochBytes0, size_t tableBytes0);
-  // Bytes of this engine's own buffers (no checkpoint), see PinMemoryTally.
+  static size_t entryBytes(const MemoryTally& t, size_t bytes0, size_t epochBytes0, size_t tableBytes0);
+  // Bytes of this engine's own buffers (no checkpoint), see MemoryTally.
   size_t ownBytes() const;
   // The bytes of a snapshot released for a start (releaseForStart) on
   // the workspace's LP, its difference lists left out: no budget of honest
   // bytes holds more than budget / startBytes(ws) such states.
-  static size_t startBytes(const PinWorkspace& ws) {
-    return sizeof(PinEngine) + sizeof(Checkpoint) + Checkpoint::leanBytes(ws.ds.numCol(), ws.ds.numRow());
+  static size_t startBytes(const Workspace& ws) {
+    return sizeof(Engine) + sizeof(Checkpoint) + Checkpoint::leanBytes(ws.ds.numCol(), ws.ds.numRow());
   }
 
   // The wrong-signed unfixes a solve of this engine starts with at a
@@ -345,7 +345,7 @@ class PinEngine {
                           const double* rowUpper, int64_t& wrongUnfix) const;
 
  private:
-  friend struct PinMemoryTally;
+  friend struct MemoryTally;
   void detach();  // live owner -> snapshot (keeps ownership)
   // The checkpoint storage for a new copy (recycled from the pool).
   std::shared_ptr<Checkpoint> newCheckpoint();
@@ -363,8 +363,8 @@ class PinEngine {
     return kind_ == kSnapshot && cp_ && cp_->lp.version() != ws_->ds.layoutVersion() ? &cp_->lp : nullptr;
   }
 
-  std::shared_ptr<PinWorkspace> ws_;
-  mutable uint64_t tallyMark_ = 0;  // PinMemoryTally
+  std::shared_ptr<Workspace> ws_;
+  mutable uint64_t tallyMark_ = 0;  // MemoryTally
   Kind kind_ = kPending;
   std::shared_ptr<Checkpoint> cp_;    // snapshot: its (shared) checkpoint
   std::shared_ptr<Checkpoint> base_;  // live: see "Shared checkpoints"
@@ -372,7 +372,7 @@ class PinEngine {
   uint32_t statusMark_ = 0;           // see statusMark
   LpBasis pending_;
   uint64_t serial_ = 0;
-  PinStatus lastStatus_ = PinStatus::kNotSolved;
+  Status lastStatus_ = Status::kNotSolved;
   double objective_ = kLpInf;
   bool objectiveIsBound_ = false;
   uint32_t boundsMark_ = 0;  // see boundsMark

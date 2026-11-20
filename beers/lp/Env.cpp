@@ -1,5 +1,5 @@
 // Available under the MIT License; see LICENSE.
-#include "beers/lp/PinEnv.h"
+#include "beers/lp/Env.h"
 
 #include <algorithm>
 #include <cassert>
@@ -41,7 +41,7 @@ const Snapshot& snapshot() {
 
 }  // namespace
 
-const char* pinEnv(const char* name) {
+const char* envValue(const char* name) {
   assert(std::find_if(std::begin(kNames), std::end(kNames), [&](const char* k) { return std::strcmp(k, name) == 0; }) !=
          std::end(kNames));
   for (const auto& kv : snapshot().set)
@@ -49,16 +49,16 @@ const char* pinEnv(const char* name) {
   return nullptr;
 }
 
-bool pinEnvOn(const char* name, bool dflt) {
-  const char* v = pinEnv(name);
+bool envOn(const char* name, bool dflt) {
+  const char* v = envValue(name);
   if (!v) return dflt;
   std::string s(v);
   std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
   return !(s == "0" || s == "off" || s == "false" || s == "no");
 }
 
-int pinEnvInt(const char* name, int dflt) {
-  const char* v = pinEnv(name);
+int envInt(const char* name, int dflt) {
+  const char* v = envValue(name);
   if (!v) return dflt;
   char* end = nullptr;
   const long n = std::strtol(v, &end, 10);

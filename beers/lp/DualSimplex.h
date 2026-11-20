@@ -23,7 +23,7 @@
 //    never reconstructed.  With no infeasibility the solve returns Optimal
 //    without pricing (zero-pivot path).  edits.full diffs all bounds
 //    against the state (used after a snapshot switch).
-//  - cost edits: PinEdits::costs / colCost change the LP costs of the
+//  - cost edits: Edits::costs / colCost change the LP costs of the
 //    state (applied before the bound edits): nonbasic d_j moves by the
 //    change, basic changes move y (one BTRAN + PRICE).  With the edited
 //    state primal feasible and dual infeasible the solve runs primal phase
@@ -31,20 +31,20 @@
 //    pricing, Harris ratio test with bound flips, lazy bound perturbation
 //    against degeneracy) and ends through the dual loop's Optimal exit
 //    (same verification); otherwise the dual path repairs the wrong signs
-//    (flip boxed, cost-shift the rest).  PinRequest::method overrides.
+//    (flip boxed, cost-shift the rest).  Request::method overrides.
 //  - checkpoint(cp) / activate(cp): copy of DualState + FactorMark.
 //    activate restores the vectors exactly, truncates the eta file when the
 //    mark is valid (else refactors the checkpoint's basis; values are kept
 //    as copied), and applies the eligible-partition diff.
 //
-// Results: PinResult (status, reason, objective in original units incl.
+// Results: Result (status, reason, objective in original units incl.
 // offset, iterations).  Cutoff claims use the exact Lagrangian bound with
 // original costs, Infeasible claims a Farkas ray that proves the LP
 // infeasible even with every bound relaxed by tolP, verified with a
 // rigorous rounding margin; the ray is exported negated
 // (w = -ybar).
-#ifndef LP_IFACE_PIN_DUAL_SIMPLEX_H_
-#define LP_IFACE_PIN_DUAL_SIMPLEX_H_
+#ifndef BEERS_LP_DUAL_SIMPLEX_H_
+#define BEERS_LP_DUAL_SIMPLEX_H_
 
 #include <atomic>
 #include <chrono>
@@ -59,23 +59,23 @@
 #include "beers/lp/DualState.h"
 #include "beers/lp/IndexedVector.h"
 #include "beers/lp/LpData.h"
-#include "beers/lp/PinConfig.h"
-#include "beers/lp/PinDecline.h"
+#include "beers/lp/Config.h"
+#include "beers/lp/Decline.h"
 #include "beers/lp/RatioTest.h"
 #include "beers/lp/Tolerances.h"
 
 // Force-inline for the loop steps of DualSimplex::iterate (see there).
 #if defined(__GNUC__) || defined(__clang__)
-#define PIN_LOOP_STEP inline __attribute__((always_inline))
+#define BEERS_LP_LOOP_STEP inline __attribute__((always_inline))
 #elif defined(_MSC_VER)
-#define PIN_LOOP_STEP __forceinline
+#define BEERS_LP_LOOP_STEP __forceinline
 #else
-#define PIN_LOOP_STEP inline
+#define BEERS_LP_LOOP_STEP inline
 #endif
 
 namespace beers { namespace lp {
 
-struct PinBoundEdit {
+struct BoundEdit {
   LpIndex index;
   double lower;
   double upper;
@@ -83,7 +83,7 @@ struct PinBoundEdit {
 
 // Cost edit of a structural column: its new cost, original units, minimize
 // sense.
-struct PinCostEdit {
+struct CostEdit {
   LpIndex index;
   double cost;
 };
@@ -93,10 +93,10 @@ struct PinCostEdit {
 // colCost != nullptr: the engine compares all n costs with its state (the
 // cost analogue of full, after a snapshot switch) and ignores costs.  Cost
 // edits are applied before the bound edits.
-struct PinEdits {
-  std::vector<PinBoundEdit> cols;
-  std::vector<PinBoundEdit> rows;
-  std::vector<PinCostEdit> costs;
+struct Edits {
+  std::vector<BoundEdit> cols;
+  std::vector<BoundEdit> rows;
+  std::vector<CostEdit> costs;
   bool full = false;
   const double* colLower = nullptr;
   const double* colUpper = nullptr;
@@ -119,16 +119,16 @@ struct PinEdits {
 // wrong signs repaired by flips / cost shifts).  kPrimal: primal phase 2
 // whenever the state is primal feasible and dual infeasible (also without
 // cost edits, e.g. a restored state).
-enum class PinMethod : uint8_t { kAuto = 0, kDual, kPrimal };
+enum class Method : uint8_t { kAuto = 0, kDual, kPrimal };
 
-struct PinRequest {
+struct Request {
   double cutoff = kLpInf;                // objective_cutoff incl. offset
   LpCount iterationLimit = kLpCountInf;  // per solve
   double timeLimit = kLpInf;             // seconds per solve
   const std::atomic<bool>* interrupt = nullptr;
-  PinMethod method = PinMethod::kAuto;
+  Method method = Method::kAuto;
   // The Optimal exit measures the dual infeasibility for the caller
-  // (PinResult::dualInfeasibility); false: the caller reads no measure.
+  // (Result::dualInfeasibility); false: the caller reads no measure.
   bool measureDual = true;
 };
 
@@ -153,9 +153,9 @@ struct PinRequest {
 // original costs (nonzero on basic shifted variables), so that
 // L(y) = offset + sum_j min(d_j l_j, d_j u_j) + sum_i min(y_i rl_i, y_i ru_i)
 // holds for the exported values.
-struct PinResult {
-  PinStatus status = PinStatus::kNotSolved;
-  PinDecline reason = PinDecline::kNone;
+struct Result {
+  Status status = Status::kNotSolved;
+  Decline reason = Decline::kNone;
   double objective = kLpInf;  // see above
   bool objectiveIsBound = false;
   double dualBound = -kLpInf;  // L(y) when computed (Cutoff, limits)
@@ -477,13 +477,13 @@ class DualSimplex {
   // vertex is primal feasible, primal phase 2 runs from it and the dual
   // loop finishes (as a warm primal entry); otherwise the dual repair and
   // loop run as for any cold start.
-  PinResult solveFromBasis(const LpBasis& basis, const PinRequest& request,
-                           WeightMode weights = WeightMode::kExactIfSmall, const PinEdits* bounds = nullptr);
+  Result solveFromBasis(const LpBasis& basis, const Request& request,
+                           WeightMode weights = WeightMode::kExactIfSmall, const Edits* bounds = nullptr);
   // Installs a basis without iterating (factor, recompute, weights, dual
   // feasibility fix).  false: not factorable.
   bool installBasis(const LpBasis& basis, WeightMode weights, bool fixDual = true);
   // Warm solve after bound edits.
-  PinResult solve(const PinEdits& edits, const PinRequest& request);
+  Result solve(const Edits& edits, const Request& request);
 
   // Checkpoints.
   void checkpoint(Checkpoint& cp);
@@ -524,7 +524,7 @@ class DualSimplex {
   // Reduced cost of v recomputed from the logical duals of s (structural
   // costs of the loaded LP, logical cost shifts ignored) in units of tolD_v:
   // what the edit path's freshReducedCost gives v when an edit unfixes it
-  // (PinEngine::wrongSignedUnfixes).
+  // (Engine::wrongSignedUnfixes).
   double freshReducedCostRatio(const DualState& s, int v) const {
     double dj = v >= n_ ? s.d[size_t(v)] : lp_.cost()[v];
     if (v < n_) {
@@ -540,7 +540,7 @@ class DualSimplex {
   bool hasState() const { return state_.valid; }
   double objective() const { return lastObjective_; }
   // Lagrangian bound L(y) (original units, offset included) of the last
-  // Cutoff claim or limit status (-inf when none); see PinResult.
+  // Cutoff claim or limit status (-inf when none); see Result.
   double dualBound() const { return lastDualBound_; }
   // True when colDual / rowDual currently export the duals of dualBound()
   // (after Cutoff / limits) instead of the basis duals.
@@ -593,7 +593,7 @@ class DualSimplex {
   double primalInfeasibility(const DualState& s) const;
   // infeasibilities() of the live state right after the solve that returned
   // res: the dual part from res.dualInfeasibility when the exit measured it.
-  void infeasibilitiesAfter(const PinResult& res, double& primal, double& dual) const {
+  void infeasibilitiesAfter(const Result& res, double& primal, double& dual) const {
     if (res.dualInfeasibility >= 0 && state_.valid) {
       primal = primalInfeasibility(state_);
       dual = res.dualInfeasibility;
@@ -628,12 +628,12 @@ class DualSimplex {
   const BasisFactor& factor() const { return factor_; }
 
   // ---- Settings ----
-  // The engine's settings (PinConfig.h): a per-instance copy of
-  // PinConfig::defaults() (the BEERS_PIN_* environment, parsed once per
+  // The engine's settings (Config.h): a per-instance copy of
+  // Config::defaults() (the BEERS_PIN_* environment, parsed once per
   // process).  The adapter's lanes and the tests edit their engine's copy,
   // before load() for the settings that load() applies.
-  PinConfig& config() { return cfg_; }
-  const PinConfig& config() const { return cfg_; }
+  Config& config() { return cfg_; }
+  const Config& config() const { return cfg_; }
   int64_t fixedRowwiseExports() const { return fixedRowwiseExports_; }
   // The dual exports multiply by 1 / scale (every scale a power of two whose
   // inverse is a double); else they divide.
@@ -644,7 +644,7 @@ class DualSimplex {
   int faultPrimalCleanupAfter = -1;
 
  private:
-  PinConfig cfg_;
+  Config cfg_;
   static constexpr int kVerifyFullPeriod = 32;
   static constexpr double kVerifyFullFraction = 0.5;
   bool coldEntry_ = false;  // the running iterate() came from solveFromBasis
@@ -771,7 +771,7 @@ class DualSimplex {
   void exitScan(ExitScan& out) const;
   // finish(kOptimal) right after exitScan with no state change in between:
   // exports out.dual with the result.
-  void finishOptimalScanned(PinResult& res, const ExitScan& xs);
+  void finishOptimalScanned(Result& res, const ExitScan& xs);
   bool measureDual_ = true;  // the current solve's request.measureDual
   bool exitScanned_ = false;
   bool exitScanMeasured_ = false;
@@ -787,7 +787,7 @@ class DualSimplex {
   // (base costs, current costs, d, objective, verification base); the
   // reduced costs that moved are collected as phase-2 candidates.  Returns
   // the number of columns changed.
-  int applyCostEdits(const PinEdits& edits);
+  int applyCostEdits(const Edits& edits);
   // Sets the scaled base cost of structural j (raw: no d update), keeping
   // the edit list and the verification objective consistent.
   void setBaseCost(int j, double scaledCost);
@@ -796,16 +796,16 @@ class DualSimplex {
   bool phase2Violated(int v) const;
   // Primal simplex phase 2 from a primal feasible basis until dual feasible.
   // Codes as primalCleanup plus 4 (unbounded, verified).
-  int primalPhase2(const PinRequest& request);
+  int primalPhase2(const Request& request);
   // The cleanup after shift removal: primalPhase2 in solves with cost
   // edits, else the Dantzig primalCleanup.
-  int cleanupPrimal(const PinRequest& request);
+  int cleanupPrimal(const Request& request);
   // Ends the solve for a primal code (1 Unreliable(primalFailReason_), 3
   // IterationLimit, 4 Unbounded, 5 Unreliable(UnprovenUnbounded), 6
   // TimeLimit, 7 Unreliable(Interrupted)): true.  0: false; 2: dual
   // infeasibilities repaired (flip boxed, shift the rest), false.
-  bool endPrimal(int code, PinResult& res);
-  PinDecline primalFailReason_ = PinDecline::kDualInfeasibleAfterShift;
+  bool endPrimal(int code, Result& res);
+  Decline primalFailReason_ = Decline::kDualInfeasibleAfterShift;
   // Bound perturbation of the running phase 2: restores the true bounds;
   // nonbasics at a perturbed bound move back (one batched FTRAN), basics
   // are re-marked.
@@ -818,7 +818,7 @@ class DualSimplex {
   // Primal simplex phase 2 from a primal feasible basis until dual feasible
   // (after shift removal).  0 done, 1 numerical trouble, 2 primal
   // infeasibility appeared (back to the dual loop), 3 iteration limit.
-  int primalCleanup(const PinRequest& request);
+  int primalCleanup(const Request& request);
   bool removeShifts();
   // Nonbasic reduced costs have the sign their status demands (tolD).
   bool dualFeasible() const;
@@ -840,7 +840,7 @@ class DualSimplex {
   int verifyIncremental();
   bool verifyFullPass();
   void crossCheckVerify(bool incrementalOk);
-  bool badCostEdit(const PinEdits& edits) const;
+  bool badCostEdit(const Edits& edits) const;
   void invalidateVerifyBase() {
     if (!vBaseValid_) return;
     vBaseValid_ = false;
@@ -869,12 +869,12 @@ class DualSimplex {
     for (int a = 0, c = byPosition.count(); a < c; ++a) touchVar(state_.head[size_t(idx[a])]);
   }
   void applyBound(int v, double lo, double up, IndexedVector& g);
-  void setBoundsRaw(const PinEdits& bounds);
+  void setBoundsRaw(const Edits& bounds);
   void applyColumnDelta(IndexedVector& g);
   void addColumnTo(int v, double scale, IndexedVector& g) const;
 
   // Iteration.
-  PinResult iterate(const PinRequest& request, PinResult result);
+  Result iterate(const Request& request, Result result);
   // ---- iterate()'s steps ----
   // One pass of the dual loop ends the solve (kReturn: finish() ran),
   // starts the next pass (kContinue) or goes on to the next step (kNext).
@@ -883,9 +883,9 @@ class DualSimplex {
   // result, the iteration caps and the stall window, the retry and
   // rejection marks, and the shift-removal implication of the last pass.
   struct IterLoop {
-    IterLoop(const PinRequest& q, PinResult& r) : req(q), res(r) {}
-    const PinRequest& req;
-    PinResult& res;
+    IterLoop(const Request& q, Result& r) : req(q), res(r) {}
+    const Request& req;
+    Result& res;
     int nm = 0;
     int64_t hardCap = 0;
     int window = 0;
@@ -915,30 +915,30 @@ class DualSimplex {
     bool exactUpdate = false;
     double thetaD = 0, logThetaP = 0;
   };
-  // The steps are inlined into iterate() (PIN_LOOP_STEP): as separate
+  // The steps are inlined into iterate() (BEERS_LP_LOOP_STEP): as separate
   // functions each iteration passed its state through IterLoop / Pivot in
   // memory, +0.6-0.9 % of a run on ic97 / sento1 (2026-11-13).  Defined, and
   // called only, in DualSimplex.cpp.
-  PIN_LOOP_STEP void iterateEntry();
-  PIN_LOOP_STEP LoopStep passChecks(IterLoop& L);
-  PIN_LOOP_STEP LoopStep chooseRow(IterLoop& L, Pivot& P);
-  PIN_LOOP_STEP LoopStep optimalityExit(IterLoop& L);
-  PIN_LOOP_STEP void prepareRow(Pivot& P);
-  PIN_LOOP_STEP void tieLadder(Pivot& P);
-  PIN_LOOP_STEP LoopStep chooseColumn(IterLoop& L, Pivot& P);
-  PIN_LOOP_STEP LoopStep ftranColumn(IterLoop& L, Pivot& P);
-  PIN_LOOP_STEP void prepareUpdate(Pivot& P);
-  PIN_LOOP_STEP void flipBounds();
-  PIN_LOOP_STEP void updateIterate(IterLoop& L, Pivot& P);
-  PIN_LOOP_STEP void changeBasis(const Pivot& P);
-  PIN_LOOP_STEP LoopStep checkStall(IterLoop& L);
+  BEERS_LP_LOOP_STEP void iterateEntry();
+  BEERS_LP_LOOP_STEP LoopStep passChecks(IterLoop& L);
+  BEERS_LP_LOOP_STEP LoopStep chooseRow(IterLoop& L, Pivot& P);
+  BEERS_LP_LOOP_STEP LoopStep optimalityExit(IterLoop& L);
+  BEERS_LP_LOOP_STEP void prepareRow(Pivot& P);
+  BEERS_LP_LOOP_STEP void tieLadder(Pivot& P);
+  BEERS_LP_LOOP_STEP LoopStep chooseColumn(IterLoop& L, Pivot& P);
+  BEERS_LP_LOOP_STEP LoopStep ftranColumn(IterLoop& L, Pivot& P);
+  BEERS_LP_LOOP_STEP void prepareUpdate(Pivot& P);
+  BEERS_LP_LOOP_STEP void flipBounds();
+  BEERS_LP_LOOP_STEP void updateIterate(IterLoop& L, Pivot& P);
+  BEERS_LP_LOOP_STEP void changeBasis(const Pivot& P);
+  BEERS_LP_LOOP_STEP LoopStep checkStall(IterLoop& L);
   // ---- primalPhase2()'s steps (LoopStep: kReturn ends the run) ----
   // The state of one primal phase 2 run: the request, the iteration cap,
   // the weight rule, the zero-step count, the ray retry and the run's
   // code (see primalPhase2) with the unbounded candidate.
   struct PrimalLoop {
-    explicit PrimalLoop(const PinRequest& q) : req(q) {}
-    const PinRequest& req;
+    explicit PrimalLoop(const Request& q) : req(q) {}
+    const Request& req;
     int nm = 0;
     const double* colNorm2 = nullptr;
     bool exactWeights = false;
@@ -1023,7 +1023,7 @@ class DualSimplex {
   // leaving variable): the violation left with every column at its best
   // true bound, rounding charged.
   double farkasGap_ = 0;
-  void finish(PinResult& result, PinStatus status, PinDecline reason);
+  void finish(Result& result, Status status, Decline reason);
   double scaledObjectiveToOriginal() const;
 
   // Data.
@@ -1031,7 +1031,7 @@ class DualSimplex {
   int n_ = 0, m_ = 0;
   uint64_t generation_ = 0;
   // checkpoint() stamps, per instance (a stamp is only compared with
-  // the export cache of this workspace, PinWorkspace::exportStamp), so
+  // the export cache of this workspace, Workspace::exportStamp), so
   // engines on different threads share no counter.
   uint64_t checkpointStamps_ = 0;
   LpData lp_;

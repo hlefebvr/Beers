@@ -34,7 +34,7 @@ A solve returns one of:
   valid basis, with the bound L(y) where one is known.
 - **Unreliable(reason)**: no claim. The adapter re-solves natively, warm
   from the engine's basis; the engine's state is dropped. The reasons are
-  `PinDecline` (accuracy, stall, unproven infeasibility, unverified
+  `Decline` (accuracy, stall, unproven infeasibility, unverified
   Unbounded, bad edit, ...).
 
 The engine never returns an unverified Infeasible, Unbounded or Cutoff.
@@ -287,22 +287,22 @@ changes no decision.
 
 ## 12. Memory accounting
 
-`PinMemoryTally` counts the bytes the engine objects retain, every engine,
+`MemoryTally` counts the bytes the engine objects retain, every engine,
 checkpoint, factor epoch (L/U, eta file, maps, A21 copies) and LP table
 once, however many owners share it; a checkpoint's bytes are by capacity,
 stored at checkpoint time (`Checkpoint::heldBytes`). The tally is const: the
-epoch sleep of section 11 (`PinEngine::sleepRetiredEpochs`, `PinSleepStats`)
+epoch sleep of section 11 (`Engine::sleepRetiredEpochs`, `SleepStats`)
 runs on each state just before the tally counts it, in the same walk, so an
 epoch's resident bytes are read after its sleep as when all sleeps ran
 first (2026-11-15: one walk over the kept states instead of two). An incremental
-tally can keep a snapshot's figures without walking it: `PinSnapshotPart`
-(`PinEngine::snapshotPart`: own bytes, checkpoint and its holder count and
+tally can keep a snapshot's figures without walking it: `SnapshotPart`
+(`Engine::snapshotPart`: own bytes, checkpoint and its holder count and
 bytes, the epoch it pins, its row set) holds until a call on the snapshot
-changes it, and `PinMemoryTally::addUnique` / `addEpoch` / `addTable` count
+changes it, and `MemoryTally::addUnique` / `addEpoch` / `addTable` count
 such figures in a tally (the incremental memory tally: the adapter's sealed
 kept states). The figure a bound reads counts a
 sleeping epoch awake (`FactorEpoch::bytes()`); `residentBytes()` and
-`PinMemoryTally::resident()` are what is held. The tally includes `sizeof`
+`MemoryTally::resident()` are what is held. The tally includes `sizeof`
 of the engine, checkpoint, factor-epoch and eta-file objects, so a change of
 those object sizes moves every bound that reads it. The bounds themselves
 (checkpoint cache, kept starts, the tree-memory stop) are the adapter's:
@@ -314,18 +314,18 @@ Engine (`beers/lp/`, no native-solver names):
 
 | file | contents |
 |---|---|
-| `PinConfig.{h,cpp}` | `PinConfig`: every `DualSimplex` setting with its default; `PinConfig::defaults()` parses the `BEERS_PIN_*` environment once per process, each engine copies it (`DualSimplex::config()`) |
-| `PinEnv.{h,cpp}` | the process-wide snapshot of the `BEERS_PIN_*` variables |
-| `DualSimplex.{h,cpp}` | the dual simplex (sections 6-10): `iterate()` runs a pass as `passChecks`, `chooseRow` (CHUZR), `optimalityExit`, `prepareRow` (BTRAN, PRICE), `tieLadder`, `chooseColumn` (CHUZC), `ftranColumn`, `prepareUpdate`, `flipBounds` (BFRT), `updateIterate`, `changeBasis`, `checkStall` (forced inline into `iterate()`, `PIN_LOOP_STEP`: out of line they cost 0.6-0.9 % of a run, 2026-11-13); `primalPhase2()` as `primalChecks`, `primalPrice`, `primalRatio`, `primalFlipOrRay`, `primalPivotRow`, `primalUpdate`, `primalEndIteration`, `primalExit`; `Counters` with enum-indexed arrays |
+| `Config.{h,cpp}` | `Config`: every `DualSimplex` setting with its default; `Config::defaults()` parses the `BEERS_PIN_*` environment once per process, each engine copies it (`DualSimplex::config()`) |
+| `Env.{h,cpp}` | the process-wide snapshot of the `BEERS_PIN_*` variables |
+| `DualSimplex.{h,cpp}` | the dual simplex (sections 6-10): `iterate()` runs a pass as `passChecks`, `chooseRow` (CHUZR), `optimalityExit`, `prepareRow` (BTRAN, PRICE), `tieLadder`, `chooseColumn` (CHUZC), `ftranColumn`, `prepareUpdate`, `flipBounds` (BFRT), `updateIterate`, `changeBasis`, `checkStall` (forced inline into `iterate()`, `BEERS_LP_LOOP_STEP`: out of line they cost 0.6-0.9 % of a run, 2026-11-13); `primalPhase2()` as `primalChecks`, `primalPrice`, `primalRatio`, `primalFlipOrRay`, `primalPivotRow`, `primalUpdate`, `primalEndIteration`, `primalExit`; `Counters` with enum-indexed arrays |
 | `BasisFactor.{h,cpp}` | the basis factor (sections 3-5): epochs, refactor, PFI solves and updates, exchange, marks, the cost rule, the solve dispatch |
 | `BasisFactorCompact.cpp`, `BasisFactorFt.cpp`, `BasisFactorLayout.cpp` | compact eta epochs; Forrest-Tomlin epochs and the mode rule; the live row layout over an older epoch (same class) |
 | `BasisFactorImpl.h` | bounds-check macros and timer helpers of the four factor units |
 | `MinorFactor.{h,cpp}`, `MinorUpdate.{h,cpp}` | the minor LU (`MinorBuilder::run`: setup, input, singletons, compaction, Markowitz and the dense tail) and its Forrest-Tomlin update |
 | `EtaFile.{h,cpp}` | the full and compact eta files, their sleep records (`SleptBuffer`) |
-| `PinEngine.{h,cpp}` | workspaces, checkpoints, snapshots, the memory tally (sections 11, 12) |
-| `RatioTest`, `LpData`, `DualState`, `IndexedVector`, `SolvePathModel.h`, `Tolerances.h`, `ExactSign.h`, `PinDecline.h`, `PinTimers.h`, `Bits.h` | ratio test, scaled model, state, sparse vectors, path model, tolerances, exact signs, statuses, kernel timers, bit helpers |
+| `Engine.{h,cpp}` | workspaces, checkpoints, snapshots, the memory tally (sections 11, 12) |
+| `RatioTest`, `LpData`, `DualState`, `IndexedVector`, `SolvePathModel.h`, `Tolerances.h`, `ExactSign.h`, `Decline.h`, `Timers.h`, `Bits.h` | ratio test, scaled model, state, sparse vectors, path model, tolerances, exact signs, statuses, kernel timers, bit helpers |
 
-Build: the loop steps of `iterate()` are declared `PIN_LOOP_STEP`
+Build: the loop steps of `iterate()` are declared `BEERS_LP_LOOP_STEP`
 (`inline __attribute__((always_inline))`, `__forceinline` on MSVC) in
 `DualSimplex.h` and defined only in `DualSimplex.cpp`, so `iterate()`
 compiles to one function as before the split; the shared library is linked

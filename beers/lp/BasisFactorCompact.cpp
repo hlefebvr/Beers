@@ -171,7 +171,7 @@ void BasisFactor::solveColumnCompact(const IndexedVector& rhs, IndexedVector& ou
     const int32_t* const idx = rhs.index();
     for (int a = 0, na = rhs.count(); a < na; ++a) {
       const int i = idx[a];
-      PIN_ROW_CHECK(e, i);
+      BEERS_LP_ROW_CHECK(e, i);
       const int t = pivotOfRow[i];
       if (t >= 0 && b[i] != 0) work_.add(t, b[i]);
     }

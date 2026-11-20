@@ -21,8 +21,8 @@
 // included), maintained incrementally and recomputed at every refactor.
 // With a dual-feasible basis it equals the dual objective of the shifted
 // problem.
-#ifndef LP_IFACE_PIN_DUAL_STATE_H_
-#define LP_IFACE_PIN_DUAL_STATE_H_
+#ifndef BEERS_LP_DUAL_STATE_H_
+#define BEERS_LP_DUAL_STATE_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -187,7 +187,7 @@ struct Checkpoint {
   LpData lp;
   uint64_t generation = 0;         // DualSimplex generation (model/seed)
   uint64_t stamp = 0;              // unique per checkpoint() call of one DualSimplex
-  mutable uint64_t tallyMark = 0;  // PinMemoryTally
+  mutable uint64_t tallyMark = 0;  // MemoryTally
   // bytes() as written by DualSimplex::checkpoint (0 for storage that
   // never held a checkpoint), read by the tally next to its mark (one cache
   // line per kept state).
