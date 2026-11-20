@@ -2,10 +2,9 @@
 // Available under the MIT License; see LICENSE.
 //
 // Contract (beers_lp_design.md, section 1): Optimal, Cutoff (verified
-// Lagrangian bound),
-// Infeasible (verified Farkas ray), IterationLimit and TimeLimit are
-// returned directly with a valid dual-feasible basis; Unreliable means
-// "re-solve with the fallback" and carries a reason.
+// Lagrangian bound), Infeasible (verified Farkas ray), IterationLimit,
+// TimeLimit and Interrupted are returned directly with a valid basis;
+// Unreliable means "re-solve with the fallback" and carries a reason.
 #ifndef BEERS_LP_DECLINE_H_
 #define BEERS_LP_DECLINE_H_
 
@@ -24,6 +23,9 @@ enum class Status : int {
   // in exact arithmetic (DualSimplex::primalRay); otherwise declined
   // as kUnprovenUnbounded.
   kUnbounded,
+  // The request's interrupt flag was raised; the state is kept as at a
+  // limit (valid basis, L(y) when finite).
+  kInterrupted,
 };
 
 enum class Decline : int {
@@ -36,14 +38,13 @@ enum class Decline : int {
   kStall,                     // second stall after local perturbation
   kNoFactor,                  // basis could not be factored
   kNoModel,                   // nothing loaded / dimension mismatch
-  kInterrupted,               // external interrupt flag
   kUnprovenUnbounded,         // primal phase 2: unblocked ray not verified
   kBadEdit,                   // a non-finite cost edit
   kCount
 };
 
 // Array widths of counters indexed by status / decline reason.
-constexpr int kStatusCount = int(Status::kUnbounded) + 1;
+constexpr int kStatusCount = int(Status::kInterrupted) + 1;
 constexpr int kDeclineCount = int(Decline::kCount);
 
 const char* statusName(Status status);

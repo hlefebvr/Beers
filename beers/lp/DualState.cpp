@@ -63,6 +63,8 @@ const char* statusName(Status status) {
       return "unreliable";
     case Status::kUnbounded:
       return "unbounded";
+    case Status::kInterrupted:
+      return "interrupted";
   }
   return "?";
 }
@@ -87,8 +89,6 @@ const char* declineName(Decline reason) {
       return "no_factor";
     case Decline::kNoModel:
       return "no_model";
-    case Decline::kInterrupted:
-      return "interrupted";
     case Decline::kUnprovenUnbounded:
       return "unproven_unbounded";
     case Decline::kBadEdit:

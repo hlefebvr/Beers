@@ -358,7 +358,7 @@ inline int agreement(const beers::lp::Result& r, int nativeStatus, double native
   if (pruneEquivalent) *pruneEquivalent = false;
   if (nativeStatus != 7 && nativeStatus != 8 && nativeStatus != 11) return kAgreeNotRequired;
   if (r.status == Status::kUnreliable || r.status == Status::kIterationLimit ||
-      r.status == Status::kTimeLimit)
+      r.status == Status::kTimeLimit || r.status == Status::kInterrupted)
     return kAgreeNotRequired;
   const double tol = 1e-7 * std::max(1.0, std::fabs(nativeObjective));
   if (nativeStatus == 7) {

@@ -484,6 +484,8 @@ int HighsLpBackend::nativeStatusCode(LpStatus status) const {
       return static_cast<int>(HighsModelStatus::kIterationLimit);
     case LpStatus::kTimeLimit:
       return static_cast<int>(HighsModelStatus::kTimeLimit);
+    case LpStatus::kInterrupted:
+      return static_cast<int>(HighsModelStatus::kInterrupt);
     default:
       return -1;
   }

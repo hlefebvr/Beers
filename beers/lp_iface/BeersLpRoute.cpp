@@ -388,6 +388,11 @@ void BeersLpBackend::BeersLpRoute::fillResult(const beers::lp::Result& res,
       result.status = LpStatus::kTimeLimit;
       result.native_status = standard().nativeStatusCode(LpStatus::kTimeLimit);
       break;
+    case beers::lp::Status::kInterrupted:
+      result.status = LpStatus::kInterrupted;
+      result.native_status =
+          standard().nativeStatusCode(LpStatus::kInterrupted);
+      break;
     default:
       result.status = LpStatus::kError;
       result.native_status = -1;
@@ -476,6 +481,13 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
   clearEditLog(true);
   live->setLogEpoch(log_epoch);
   chargeEffort(res.iterations);
+  // The engine's own iteration cap (not the request's limit) goes to the
+  // native solver as a stall decline: the node route answers only the
+  // limits its caller set.
+  if (res.status == beers::lp::Status::kIterationLimit && res.internalCap) {
+    res.status = beers::lp::Status::kUnreliable;
+    res.reason = beers::lp::Decline::kStall;
+  }
   ++stats.status[int(res.status)];
   if (cold)
     ++stats.cold;

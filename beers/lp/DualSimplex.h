@@ -146,6 +146,7 @@ struct Request {
 //  - Unbounded (primal phase 2 only): -inf (objectiveIsBound = false); the
 //    point is verified primal feasible and the ray improving and unblocked,
 //    in exact arithmetic (primalRay exports it).
+//  - Interrupted: as IterationLimit / TimeLimit.
 //  - Unreliable / NotSolved: not meaningful (objectiveIsBound = false).
 // A tree may use objective as the node's dual bound iff objectiveIsBound.
 // At Cutoff and at limits with objectiveIsBound, colDual / rowDual export
@@ -167,6 +168,10 @@ struct Result {
   // reduced cost of a nonbasic (non-fixed) variable, original units (the
   // dual part of infeasibilities() on the returned state); -1 not measured.
   double dualInfeasibility = -1;
+  // IterationLimit only: the engine's own cap ended the solve (50 (n + m)
+  // + 10000 iterations of the dual loop, or of one primal phase-2 run),
+  // not Request::iterationLimit.  The basis is valid as at any limit.
+  bool internalCap = false;
 };
 
 // kCarry: the DSE weights of variables that stay basic are carried
@@ -642,6 +647,10 @@ class DualSimplex {
   // returns "primal infeasibility appeared" after this many of its
   // iterations, as if a numerical infeasibility had shown up (one-shot).
   int faultPrimalCleanupAfter = -1;
+  // Test hook: when >= 0, replaces the engine's own iteration cap
+  // 50 (n + m) + 10000 (per solve in the dual loop, per run in primal
+  // phase 2).
+  int64_t testIterationCap = -1;
 
  private:
   Config cfg_;
@@ -795,15 +804,18 @@ class DualSimplex {
   bool candidatesDualInfeasible();
   bool phase2Violated(int v) const;
   // Primal simplex phase 2 from a primal feasible basis until dual feasible.
-  // Codes as primalCleanup plus 4 (unbounded, verified).
+  // Codes as primalCleanup plus 4 (unbounded, verified), 5 (unbounded, not
+  // verified), 6 (time limit), 7 (interrupt) and 8 (the engine's iteration
+  // cap of a run).
   int primalPhase2(const Request& request);
   // The cleanup after shift removal: primalPhase2 in solves with cost
   // edits, else the Dantzig primalCleanup.
   int cleanupPrimal(const Request& request);
   // Ends the solve for a primal code (1 Unreliable(primalFailReason_), 3
   // IterationLimit, 4 Unbounded, 5 Unreliable(UnprovenUnbounded), 6
-  // TimeLimit, 7 Unreliable(Interrupted)): true.  0: false; 2: dual
-  // infeasibilities repaired (flip boxed, shift the rest), false.
+  // TimeLimit, 7 Interrupted, 8 IterationLimit with internalCap): true.
+  // 0: false; 2: dual infeasibilities repaired (flip boxed, shift the
+  // rest), false.
   bool endPrimal(int code, Result& res);
   Decline primalFailReason_ = Decline::kDualInfeasibleAfterShift;
   // Bound perturbation of the running phase 2: restores the true bounds;

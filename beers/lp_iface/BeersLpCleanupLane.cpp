@@ -256,6 +256,12 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
   stats_.ticks += ticks;
   stats_.iterations += res.iterations;
   stats_.primal_iterations += ds.counters().primalPhase2Iterations - primal0;
+  // The engine's own iteration cap (not the request's limit) falls back
+  // like a stall decline: the lane answers only the limits its caller set.
+  if (res.status == beers::lp::Status::kIterationLimit && res.internalCap) {
+    res.status = beers::lp::Status::kUnreliable;
+    res.reason = beers::lp::Decline::kStall;
+  }
   ++stats_.status[int(res.status)];
   stats_.seconds +=
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
@@ -318,6 +324,10 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
       result.status = LpStatus::kTimeLimit;
       result.native_status = lp_.nativeStatusCode(LpStatus::kTimeLimit);
       break;
+    case beers::lp::Status::kInterrupted:
+      result.status = LpStatus::kInterrupted;
+      result.native_status = lp_.nativeStatusCode(LpStatus::kInterrupted);
+      break;
     default:
       answered = false;
       break;
@@ -356,7 +366,7 @@ void BeersLpCleanupLane::report() const {
       "not_shaped=%lld "
       "fallbacks=%lld "
       "status=opt:%lld,cutoff:%lld,infeas:%lld,iterlim:%lld,timelim:%lld,"
-      "unreliable:%lld,unbounded:%lld full_edits=%lld "
+      "unreliable:%lld,unbounded:%lld,interrupted:%lld full_edits=%lld "
       "edits=col:%lld,row:%lld,cost:%lld iters=%lld primal_iters=%lld "
       "seconds=%.6f "
       "fallback_seconds=%.6f ticks=%.0f unreliable=",
@@ -364,7 +374,7 @@ void BeersLpCleanupLane::report() const {
       (long long)s.answered, (long long)s.not_shaped, (long long)s.fallbacks,
       (long long)s.status[1], (long long)s.status[2], (long long)s.status[3],
       (long long)s.status[4], (long long)s.status[5], (long long)s.status[6],
-      (long long)s.status[7], (long long)s.full_edits, (long long)s.edits_col,
+      (long long)s.status[7], (long long)s.status[8], (long long)s.full_edits, (long long)s.edits_col,
       (long long)s.edits_row, (long long)s.edits_cost, (long long)s.iterations,
       (long long)s.primal_iterations, s.seconds, s.fallback_seconds, s.ticks);
   for (int i = 1; i < beers::lp::kDeclineCount; ++i)

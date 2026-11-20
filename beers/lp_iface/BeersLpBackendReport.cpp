@@ -210,10 +210,17 @@ void BeersLpBackend::reportRoutes() {
       .i("compaction_refactors", s.row_compaction_refactors)
       .emit();
   {
-    static const char* const kStatus[] = {"opt",     "cutoff",  "infeas",
-                                          "iterlim", "timelim", "unreliable"};
-    const long long status[] = {s.status[1], s.status[2], s.status[3],
-                                s.status[4], s.status[5], s.status[6]};
+    static const char* const kStatus[] = {"opt",        "cutoff",  "infeas",
+                                          "iterlim",    "timelim", "unreliable",
+                                          "interrupted"};
+    const long long status[] = {
+        s.status[int(beers::lp::Status::kOptimal)],
+        s.status[int(beers::lp::Status::kCutoff)],
+        s.status[int(beers::lp::Status::kInfeasible)],
+        s.status[int(beers::lp::Status::kIterationLimit)],
+        s.status[int(beers::lp::Status::kTimeLimit)],
+        s.status[int(beers::lp::Status::kUnreliable)],
+        s.status[int(beers::lp::Status::kInterrupted)]};
     Line("BEERS_LP_NODE_SPARSE")
         .i("loads", s.loads)
         .i("seeds", s.seeds)
@@ -224,7 +231,7 @@ void BeersLpBackend::reportRoutes() {
         .i("full_diffs", s.full_diffs)
         .i("zero_pivot", s.zero_pivot)
         .i("edits", s.edits)
-        .named("status", kStatus, status, 6)
+        .named("status", kStatus, status, 7)
         .i("iters", s.iterations)
         .i("declined_iters", s.declined_iterations)
         .i("log_replays", s.log_replays)

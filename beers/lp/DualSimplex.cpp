@@ -3814,7 +3814,8 @@ void DualSimplex::finish(Result& res, Status status, Decline reason) {
     // a limit exit inside phase 1 on a large LP: the next warm solve
     // removes the shifts and runs phase 1 again (phase1Resume_).
     phase1Resume_ = move && cfg_.phase1LargeRows > 0 && m_ >= cfg_.phase1LargeRows && (phase1Active_ || needPhase1_) &&
-                    (status == Status::kIterationLimit || status == Status::kTimeLimit);
+                    (status == Status::kIterationLimit || status == Status::kTimeLimit ||
+                     status == Status::kInterrupted);
     if (phase1Active_) endPhase1(move);
     if (needPhase1_ && move) shiftUnboxedWrongSigns();
     needPhase1_ = false;
@@ -3860,7 +3861,8 @@ void DualSimplex::finish(Result& res, Status status, Decline reason) {
       exportBoundDuals_ = true;
       break;
     case Status::kIterationLimit:
-    case Status::kTimeLimit: {
+    case Status::kTimeLimit:
+    case Status::kInterrupted: {
       double L = -kLpInf;
       if (state_.valid && lagrangianBound(L)) {
         lastDualBound_ = L;
@@ -4163,7 +4165,7 @@ DualSimplex::LoopStep DualSimplex::passChecks(IterLoop& L) {
   }
   if ((solveIterations_ & 15) == 15) {
     if (req.interrupt && req.interrupt->load(std::memory_order_relaxed)) {
-      finish(res, Status::kUnreliable, Decline::kInterrupted);
+      finish(res, Status::kInterrupted, Decline::kNone);
       return LoopStep::kReturn;
     }
     if (req.timeLimit < kLpInf &&
@@ -4172,8 +4174,11 @@ DualSimplex::LoopStep DualSimplex::passChecks(IterLoop& L) {
       return LoopStep::kReturn;
     }
   }
+  // The engine's own iteration cap: an iteration limit like the request's,
+  // marked as the engine's (Result::internalCap).
   if (solveIterations_ >= hardCap) {
-    finish(res, Status::kUnreliable, Decline::kStall);
+    res.internalCap = true;
+    finish(res, Status::kIterationLimit, Decline::kNone);
     return LoopStep::kReturn;
   }
   // Refactor trigger (5.4): recompute x_B and d from scratch.
@@ -5207,7 +5212,7 @@ Result DualSimplex::iterate(const Request& req, Result res) {
   DualState& s = state_;
   IterLoop L(req, res);
   L.nm = n_ + m_;
-  L.hardCap = 50 * int64_t(L.nm) + 10000;
+  L.hardCap = testIterationCap >= 0 ? testIterationCap : 50 * int64_t(L.nm) + 10000;
   L.window = std::max(cfg_.stallWindowMin, m_ / 20);
   L.windowObj = s.objective - shiftObjective_;
   cleanupRounds_ = 0;
@@ -5601,7 +5606,11 @@ bool DualSimplex::endPrimal(int code, Result& res) {
       finish(res, Status::kTimeLimit, Decline::kNone);
       return true;
     case 7:
-      finish(res, Status::kUnreliable, Decline::kInterrupted);
+      finish(res, Status::kInterrupted, Decline::kNone);
+      return true;
+    case 8:
+      res.internalCap = true;
+      finish(res, Status::kIterationLimit, Decline::kNone);
       return true;
     default:
       finish(res, Status::kUnreliable, primalFailReason_);
@@ -5946,8 +5955,7 @@ DualSimplex::LoopStep DualSimplex::primalChecks(PrimalLoop& L) {
     }
   }
   if (runIt >= maxIter) {
-    primalFailReason_ = Decline::kStall;
-    code = 1;
+    code = 8;
     return LoopStep::kReturn;
   }
   if (factor_.refactorReason() != RefactorReason::kNone || updateCapDue()) {
@@ -6529,7 +6537,7 @@ int DualSimplex::primalPhase2(const Request& req) {
     std::fill(pwStamp_.begin(), pwStamp_.end(), 0u);
     pwRun_ = 1;
   }
-  L.maxIter = 50 * int64_t(L.nm) + 10000;
+  L.maxIter = testIterationCap >= 0 ? testIterationCap : 50 * int64_t(L.nm) + 10000;
   for (;;) {
     if (primalChecks(L) == LoopStep::kReturn) break;
     PrimalPivot P;
