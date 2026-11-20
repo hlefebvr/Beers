@@ -100,7 +100,6 @@ void compare(BeersLpBackend& kernel, BeersLpBackend& reference, const char* labe
   }
 }
 void scenarios() {
-  // Minimize only: the engine refuses maximize models (native answers them).
   {
     auto model=smallModel(LpSense::kMinimize);
     BeersLpKernel kernel, reference;
@@ -438,12 +437,28 @@ void sparseScenarios() {
     compareSparse(kernel,reference,"sparse after structural edit");
     check(kernel.nodeStats().loads==loads+1,"workspace reloaded after structural edit");
   }
-  // Maximize: refused by the engine, every solve is native.
+  // Maximize: answered by the engine in the model's sense (objective,
+  // duals and reduced costs as native's), and an infeasible node with its
+  // ray.
   {
     BeersLpKernel kmax,rmax;
     setup(kmax,smallModel(LpSense::kMaximize),true); setup(rmax,smallModel(LpSense::kMaximize),false);
     compareSparse(kmax,rmax,"maximize bootstrap"); compareSparse(kmax,rmax,"maximize second");
-    check(kmax.nodeStats().accepted==0 && kmax.nodeStats().seed_size_refusals>0,"maximize refused");
+    const int col=0; const double lo=0, up=9;
+    kmax.changeColBounds(1,&col,&lo,&up); rmax.changeColBounds(1,&col,&lo,&up);
+    compareSparse(kmax,rmax,"maximize engine solve");
+    check(kmax.nodeStats().accepted>0 && kmax.nodeStats().seed_size_refusals==0,"maximize answered");
+    check(std::abs(kmax.objectiveValue()-rmax.objectiveValue())<1e-9,"maximize objective");
+    for (int j=0;j<kmax.numCols();++j)
+      check(std::abs(kmax.colDuals()[j]-rmax.colDuals()[j])<1e-9,"maximize reduced costs as native");
+    for (int i=0;i<kmax.numRows();++i)
+      check(std::abs(kmax.rowDuals()[i]-rmax.rowDuals()[i])<1e-9,"maximize row duals as native");
+    const int cols[2]={0,1}; const double lo2[2]={0,0}, up2[2]={1,1};
+    kmax.changeColBounds(2,cols,lo2,up2); rmax.changeColBounds(2,cols,lo2,up2);
+    const auto infeasible_before=kmax.nodeStats().status[int(beers::lp::Status::kInfeasible)];
+    compareSparse(kmax,rmax,"maximize infeasible");
+    check(kmax.nodeStats().status[int(beers::lp::Status::kInfeasible)]>infeasible_before,
+          "maximize infeasible answered by the engine");
   }
 }
 

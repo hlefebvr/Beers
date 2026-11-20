@@ -176,7 +176,7 @@ bool LpTable::load(const LpModel& model, std::string* why, bool scale) {
   n_ = model.num_col;
   m_ = model.num_row;
   maximize_ = model.sense == LpSense::kMaximize;
-  offset_ = model.offset;
+  offset_ = maximize_ ? -model.offset : model.offset;
   const double sign = maximize_ ? -1.0 : 1.0;
 
   cost_.resize(0);

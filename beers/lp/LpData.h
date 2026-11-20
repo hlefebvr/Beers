@@ -4,8 +4,8 @@
 // Spec sections 2 and 7.  Form: min c^T x + offset s.t. A x - s = 0,
 // rowLower <= s <= rowUpper, colLower <= x <= colUpper; s is the row
 // activity and the logical column of row i is -e_i.  A maximize model is
-// loaded with c negated (sense() remembers it; callers negate exported
-// objective and duals).  Bounds with |v| >= kLpInfiniteBound become +-inf.
+// loaded with c and the offset negated (maximize() remembers it; the
+// solver negates what it exports, see DualSimplex.h).  Bounds with |v| >= kLpInfiniteBound become +-inf.
 // Explicit zeros are dropped and duplicate (row, column) entries are summed
 // at load (simplest well-defined choice; the neutral LpModel allows both).
 // Index and value arrays are separate (SoA); double arrays are 64-byte

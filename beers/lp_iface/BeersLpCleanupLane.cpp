@@ -73,9 +73,7 @@ bool BeersLpCleanupLane::shaped(const LpSolveRequest& request,
   if (request.interrupt && request.interrupt->load(std::memory_order_relaxed))
     return false;
   const int64_t num_col = lp_.numCols(), num_row = lp_.numRows();
-  return num_col > 0 && num_row > 0 &&
-         lp_.objectiveSense() == LpSense::kMinimize &&
-         num_col + num_row < (1 << 30);
+  return num_col > 0 && num_row > 0 && num_col + num_row < (1 << 30);
 }
 
 bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
@@ -332,9 +330,10 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
       answered = false;
       break;
   }
+  // No bound: the trivial one of the model's sense.
   if (!res.objectiveIsBound && res.status != beers::lp::Status::kOptimal &&
       res.status != beers::lp::Status::kUnbounded)
-    result.objective = -kLpInf;
+    result.objective = ds.maximize() ? kLpInf : -kLpInf;
   if (res.status == beers::lp::Status::kOptimal && res.iterations >= 0)
     it_ewma_ = it_ewma_ > 0 ? 0.875 * it_ewma_ + 0.125 * double(res.iterations)
                             : double(res.iterations);

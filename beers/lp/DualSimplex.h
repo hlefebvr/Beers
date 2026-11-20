@@ -11,6 +11,18 @@
 // so that every check corresponds to 1e-7 in ORIGINAL units, and every
 // export (values, duals, objective, Farkas ray, basis) is in original units.
 //
+// Objective sense: a maximize model is solved as min -c^T x - offset
+// (LpData negates costs and offset at load).  The public boundary works
+// in the caller's sense: cost edits and Request::cutoff come in it (the
+// cutoff of a maximize model is met when the upper bound falls below
+// it), and the objective, dualBound, row duals, reduced costs and
+// colCost go out in it (negated at the export functions and in
+// Result).  Values, the basis, the Farkas ray (a property of the rows and
+// bounds only), the primal ray (a direction, improving in either sense),
+// infeasibility magnitudes and the tableau queries carry no sign of the
+// sense.  The internal state (state(), checkpoints, freshReducedCostRatio,
+// debugGap) stays in the minimisation sense.
+//
 // Entry points:
 //  - load(model): immutable data, eligible partition, factor workspace.
 //  - solveFromBasis(basis, request): cold start: install statuses, factor,
@@ -81,8 +93,8 @@ struct BoundEdit {
   double upper;
 };
 
-// Cost edit of a structural column: its new cost, original units, minimize
-// sense.
+// Cost edit of a structural column: its new cost, original units, the
+// model's sense.
 struct CostEdit {
   LpIndex index;
   double cost;
@@ -122,7 +134,10 @@ struct Edits {
 enum class Method : uint8_t { kAuto = 0, kDual, kPrimal };
 
 struct Request {
-  double cutoff = kLpInf;                // objective_cutoff incl. offset
+  // Objective cutoff incl. offset, in the model's sense (minimise: stop
+  // once the lower bound exceeds it; maximise: once the upper bound falls
+  // below it).  kLpInf = none in either sense.
+  double cutoff = kLpInf;
   LpCount iterationLimit = kLpCountInf;  // per solve
   double timeLimit = kLpInf;             // seconds per solve
   const std::atomic<bool>* interrupt = nullptr;
@@ -132,7 +147,10 @@ struct Request {
   bool measureDual = true;
 };
 
-// objective (original units, offset included) by status:
+// objective (original units, offset included, in the model's sense; the
+// text below is written for minimisation, a maximize model exports the
+// negated values: bounds are upper bounds, Infeasible is -inf, Unbounded
+// +inf, a missing bound +inf) by status:
 //  - Optimal: c^T x + offset recomputed from the verified point; a bound
 //    up to the tolerances (objectiveIsBound = true).
 //  - Cutoff: the verified Lagrangian bound L(y) > cutoff, shift-free;
@@ -467,12 +485,13 @@ class DualSimplex {
  public:
   DualSimplex();
 
-  // Loads the LP (bounds of the model become the current bounds).  Bumps
-  // the generation; previous checkpoints become foreign.
+  // Loads the LP (bounds of the model become the current bounds; either
+  // sense).  Bumps the generation; previous checkpoints become foreign.
   bool load(const LpModel& model, std::string* why = nullptr);
   bool loaded() const { return loaded_; }
   int numCol() const { return n_; }
   int numRow() const { return m_; }
+  bool maximize() const { return maximize_; }
   uint64_t generation() const { return generation_; }
 
   // Cold start from statuses (LpBasis col/row status; an invalid basis
@@ -527,7 +546,8 @@ class DualSimplex {
   void checkpointBasis(const Checkpoint& cp, LpBasis& out) const;
   const LpData& liveLp() const { return lp_; }
   // Reduced cost of v recomputed from the logical duals of s (structural
-  // costs of the loaded LP, logical cost shifts ignored) in units of tolD_v:
+  // costs of the loaded LP, logical cost shifts ignored) in units of tolD_v,
+  // in the minimisation sense:
   // what the edit path's freshReducedCost gives v when an edit unfixes it
   // (Engine::wrongSignedUnfixes).
   double freshReducedCostRatio(const DualState& s, int v) const {
@@ -541,12 +561,13 @@ class DualSimplex {
     return dj / tolD_[size_t(v)];
   }
 
-  // ---- exports (original units) ----
+  // ---- exports (original units, the model's sense) ----
   bool hasState() const { return state_.valid; }
-  double objective() const { return lastObjective_; }
+  double objective() const { return toCaller(lastObjective_); }
   // Lagrangian bound L(y) (original units, offset included) of the last
-  // Cutoff claim or limit status (-inf when none); see Result.
-  double dualBound() const { return lastDualBound_; }
+  // Cutoff claim or limit status (-inf when none; maximise: an upper
+  // bound, +inf when none); see Result.
+  double dualBound() const { return toCaller(lastDualBound_); }
   // True when colDual / rowDual currently export the duals of dualBound()
   // (after Cutoff / limits) instead of the basis duals.
   bool boundDualsExported() const { return exportBoundDuals_; }
@@ -555,7 +576,7 @@ class DualSimplex {
   double colDual(int j) const;  // reduced cost c_j - a_j^T y
   // Current LP cost of structural j (original units, cost edits applied,
   // shifts / perturbations excluded).
-  double colCost(int j) const { return baseCost_[size_t(j)] / scale_[size_t(j)]; }
+  double colCost(int j) const { return toCaller(baseCost_[size_t(j)] / scale_[size_t(j)]); }
   double rowDual(int i) const;  // y_i
   void getColValues(std::vector<double>& out) const;
   void getRowValues(std::vector<double>& out) const;
@@ -576,13 +597,16 @@ class DualSimplex {
   }
   // Primal ray of the last Unbounded result (dense, structurals, original
   // units), certified exactly: unblocked, A r towards infinite row bounds,
-  // c^T r < 0 (exactRayCertificate).
+  // improving (c^T r < 0 when minimising, > 0 when maximising;
+  // exactRayCertificate).
   bool primalRay(std::vector<double>& ray) const;
   // Diagnostic: the gap c^T x - L(y0) of the current state with its largest
-  // charges (wrong-sign duals times range, primal violations).
+  // charges (wrong-sign duals times range, primal violations), in the
+  // minimisation sense.
   void debugGap(FILE* out);
   // Exports of ANY state of this LP (the live one or a checkpoint's), in
-  // original units.  Reduced costs of fixed structurals are computed fresh.
+  // original units and the model's sense.  Reduced costs of fixed
+  // structurals are computed fresh.
   // lp: the state's row set when it is not the live one (a checkpoint
   // taken before a row event: Checkpoint::lp); null = live rows.
   void exportColValues(const DualState& s, std::vector<double>& out) const;
@@ -654,6 +678,23 @@ class DualSimplex {
 
  private:
   Config cfg_;
+  // Objective sense of the loaded model (see the header comment): the
+  // engine minimises; the public boundary converts.
+  bool maximize_ = false;
+  double toCaller(double v) const { return maximize_ ? -v : v; }
+  // Cost edits and the request in the minimisation sense (maximize: costs
+  // and the cutoff negated, into the scratch members below; minimize: the
+  // arguments themselves).
+  const Edits& minEdits(const Edits& edits);
+  Request minRequest(const Request& request) const;
+  // Result in the caller's sense (objective and dualBound negated).
+  Result callerResult(Result res) const;
+  Edits senseEdits_;
+  std::vector<double> senseCost_;
+  // The solves in the minimisation sense (solve / solveFromBasis convert
+  // around them).
+  Result solveMin(const Edits& edits, const Request& request);
+  Result solveFromBasisMin(const LpBasis& basis, const Request& request, WeightMode weights, const Edits* bounds);
   static constexpr int kVerifyFullPeriod = 32;
   static constexpr double kVerifyFullFraction = 0.5;
   bool coldEntry_ = false;  // the running iterate() came from solveFromBasis

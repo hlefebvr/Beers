@@ -316,11 +316,8 @@ DualSimplex::DualSimplex() : cfg_(Config::defaults()) {}
 bool DualSimplex::load(const LpModel& model, std::string* why) {
   loaded_ = false;
   state_.valid = false;
-  if (model.sense == LpSense::kMaximize) {
-    if (why) *why = "maximize model";
-    return false;
-  }
   if (!lp_.load(model, why, true)) return false;
+  maximize_ = lp_.maximize();
   n_ = lp_.numCol();
   m_ = lp_.numRow();
   const int nm = n_ + m_;
@@ -2309,7 +2306,43 @@ void DualSimplex::setBoundsRaw(const Edits& b) {
   }
 }
 
+const Edits& DualSimplex::minEdits(const Edits& edits) {
+  if (!maximize_ || !edits.hasCostEdits()) return edits;
+  senseEdits_ = edits;
+  for (CostEdit& c : senseEdits_.costs) c.cost = -c.cost;
+  if (edits.colCost) {
+    senseCost_.resize(size_t(n_));
+    for (int j = 0; j < n_; ++j) senseCost_[size_t(j)] = -edits.colCost[j];
+    senseEdits_.colCost = senseCost_.data();
+  }
+  return senseEdits_;
+}
+
+Request DualSimplex::minRequest(const Request& request) const {
+  Request r = request;
+  // kLpInf means "no cutoff" in either sense.
+  if (maximize_) r.cutoff = request.cutoff < kLpInf ? -request.cutoff : kLpInf;
+  return r;
+}
+
+Result DualSimplex::callerResult(Result res) const {
+  res.objective = toCaller(res.objective);
+  res.dualBound = toCaller(res.dualBound);
+  return res;
+}
+
 Result DualSimplex::solveFromBasis(const LpBasis& basis, const Request& request, WeightMode weights,
+                                   const Edits* bounds) {
+  if (!maximize_) return solveFromBasisMin(basis, request, weights, bounds);
+  return callerResult(solveFromBasisMin(basis, minRequest(request), weights, bounds ? &minEdits(*bounds) : nullptr));
+}
+
+Result DualSimplex::solve(const Edits& edits, const Request& request) {
+  if (!maximize_) return solveMin(edits, request);
+  return callerResult(solveMin(minEdits(edits), minRequest(request)));
+}
+
+Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& request, WeightMode weights,
                                       const Edits* bounds) {
   const uint64_t entry0_ = cycles();
   Result res;
@@ -2409,7 +2442,7 @@ bool DualSimplex::badCostEdit(const Edits& edits) const {
   return false;
 }
 
-Result DualSimplex::solve(const Edits& edits, const Request& request) {
+Result DualSimplex::solveMin(const Edits& edits, const Request& request) {
   Result res;
   const uint64_t entry0_ = cycles();
   measureDual_ = request.measureDual;
@@ -6563,17 +6596,17 @@ double DualSimplex::colValue(int j) const { return state_.x[size_t(j)] * scale_[
 double DualSimplex::rowValue(int i) const { return state_.x[size_t(n_ + i)] * scale_[size_t(n_ + i)]; }
 
 double DualSimplex::colDual(int j) const {
-  if (exportBoundDuals_) return boundD_[size_t(j)] / scale_[size_t(j)];
+  if (exportBoundDuals_) return toCaller(boundD_[size_t(j)] / scale_[size_t(j)]);
   const uint8_t st = state_.status[size_t(j)];
   if (st == kVarBasic) return 0.0;
   const double dj = st == kVarFixed ? freshReducedCost(j) : state_.d[size_t(j)];
-  return dj / scale_[size_t(j)];
+  return toCaller(dj / scale_[size_t(j)]);
 }
 
 double DualSimplex::rowDual(int i) const {
   const size_t v = size_t(n_ + i);
-  if (exportBoundDuals_) return boundY_[size_t(i)] / scale_[v];
-  return (state_.d[v] - state_.cost[v]) / scale_[v];
+  if (exportBoundDuals_) return toCaller(boundY_[size_t(i)] / scale_[v]);
+  return toCaller((state_.d[v] - state_.cost[v]) / scale_[v]);
 }
 
 void DualSimplex::getColValues(std::vector<double>& out) const {
@@ -6665,14 +6698,14 @@ double DualSimplex::exportColDual(const DualState& s, int j, const LpData* lp) c
       }
     }
   }
-  return invScaleExact_ ? dj * invScale_[size_t(j)] : dj / scale_[size_t(j)];
+  return toCaller(invScaleExact_ ? dj * invScale_[size_t(j)] : dj / scale_[size_t(j)]);
 }
 
 double DualSimplex::exportRowDual(const DualState& s, int i, const LpData* lp) const {
   const size_t v = size_t(n_ + i);
   if (!lp || lp->version() == lp_.version())
-    return invScaleExact_ ? (s.d[v] - s.cost[v]) * invScale_[v] : (s.d[v] - s.cost[v]) / scale_[v];
-  return (s.d[v] - s.cost[v]) * lp->rowScale(i);
+    return toCaller(invScaleExact_ ? (s.d[v] - s.cost[v]) * invScale_[v] : (s.d[v] - s.cost[v]) / scale_[v]);
+  return toCaller((s.d[v] - s.cost[v]) * lp->rowScale(i));
 }
 
 bool DualSimplex::exportFixedRowwise(const DualState& s) const {
@@ -6743,6 +6776,8 @@ void DualSimplex::exportColDuals(const DualState& s, std::vector<double>& out, c
       }
       out[size_t(j)] = k == kVarBasic ? 0.0 : mul ? dj * inv[j] : dj / sc[j];
     }
+    if (maximize_)
+      for (int j = 0; j < n_; ++j) out[size_t(j)] = -out[size_t(j)];
     return;
   }
   const int32_t* const cs = lp_.colStart();

@@ -298,9 +298,7 @@ bool BeersLpBackend::BeersLpRoute::workspace() {
   const auto start = std::chrono::steady_clock::now();
   const LpSolverInterface& lp = standard();
   const int64_t num_col = lp.numCols(), num_row = lp.numRows();
-  if (num_col <= 0 || num_row <= 0 ||
-      lp.objectiveSense() == LpSense::kMaximize ||
-      num_col + num_row >= (1 << 30)) {
+  if (num_col <= 0 || num_row <= 0 || num_col + num_row >= (1 << 30)) {
     ws_refused = true;
     ++stats.seed_size_refusals;
     return false;
@@ -401,8 +399,10 @@ void BeersLpBackend::BeersLpRoute::fillResult(const beers::lp::Result& res,
   if (res.status != beers::lp::Status::kOptimal)
     result.max_dual_infeasibility = kLpInf;
   // The engine's objective is the node's dual bound only when it says so
-  // (Cutoff: verified L(y); limits: L(y) with original costs when finite).
-  if (!res.objectiveIsBound) result.objective = -kLpInf;
+  // (Cutoff: verified L(y); limits: L(y) with original costs when finite);
+  // otherwise the trivial bound of the model's sense.
+  if (!res.objectiveIsBound)
+    result.objective = ws->ds.maximize() ? kLpInf : -kLpInf;
 }
 
 bool BeersLpBackend::BeersLpRoute::solve(
