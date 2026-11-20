@@ -18,12 +18,21 @@
 #ifndef BEERS_NODE_CUT_HANDOVER_H_
 #define BEERS_NODE_CUT_HANDOVER_H_
 
+#include <cstdint>
+#include <vector>
+
 class HighsDomain;
 class HighsMipWorker;
+class HighsLp;
+struct HighsLambdaCleanup;
 
 namespace beers {
 
 class NodeRelaxation;
+
+// Columns that cannot safely be handed to a primal-only relaxation.
+std::vector<uint8_t> nodeCutDualMask(const HighsLp& model,
+                                     const HighsLambdaCleanup& cleanup);
 
 // Separates the worker's and the global cut pool at the relaxation's last
 // point, hands the rows it supports over through acceptCuts, releases the

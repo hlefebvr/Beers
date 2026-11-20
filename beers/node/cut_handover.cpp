@@ -17,24 +17,16 @@
 
 namespace beers {
 
-namespace {
-
-// The lower-level dual columns: the dual members of the column and row
-// pairs, and the float set of the lambda clean-up when it is built (it
-// closes the pair duals over the dual rows, so it also holds the free duals
-// of equality rows, which no pair names).
-std::vector<uint8_t> dualColumnMask(const HighsMipSolverData& mipdata) {
-  const HighsLp& model = *mipdata.mipsolver.model_;
-  std::vector<uint8_t> mask(model.num_col_, 0);
-  auto mark = [&](HighsInt col) {
-    if (col >= 0 && col < model.num_col_) mask[col] = 1;
-  };
-  for (const auto& p : model.bilevel_.pairs) mark(p.second);
-  for (const auto& p : model.bilevel_.row_pairs) mark(p.second);
-  if (mipdata.lambda_cleanup_.built)
-    for (HighsInt col : mipdata.lambda_cleanup_.float_cols) mark(col);
-  return mask;
+// Neither pairs nor the optional cleanup closure classify every dual. A free
+// equality multiplier can be disconnected from all paired multipliers, and
+// presolve can transform columns. Until there is a complete classification
+// for the current model, every column must be treated as possibly dual.
+std::vector<uint8_t> nodeCutDualMask(const HighsLp& model,
+                                     const HighsLambdaCleanup&) {
+  return std::vector<uint8_t>(model.num_col_, 1);
 }
+
+namespace {
 
 // Keeps the rows of `cuts` without an entry on a masked column, releases the
 // pool reference of every other row; returns the number released.
@@ -98,7 +90,10 @@ void separateCutsForRelaxation(HighsMipWorker& worker, HighsDomain& localdom,
                                     mipdata.feastol, mipdata.cutpools, true);
     if (support == CutRowSupport::kWithoutDualColumns && !cuts.empty())
       mipdata.node_refused_cut_rows_ +=
-          dropRowsOnColumns(cuts, dualColumnMask(mipdata), mipdata.cutpools,
+          dropRowsOnColumns(cuts,
+                            nodeCutDualMask(*mipdata.mipsolver.model_,
+                                            mipdata.lambda_cleanup_),
+                            mipdata.cutpools,
                             mipdata.parallelLockActive());
     if (!cuts.empty()) relaxation.acceptCuts(cuts);
   }

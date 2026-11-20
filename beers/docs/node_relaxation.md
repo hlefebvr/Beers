@@ -172,8 +172,10 @@ it. A joint LP is `setup.joint_lp`, the worker's LP: `jointLp()` returns either 
 or `nullptr`, and the driver treats any other pointer as `nullptr`. Without one, the driver separates the worker's and
 the global cut pool at your last point (`beers/node/cut_handover.cpp`) and hands over
 the rows `cutRowSupport()` allows: `kNone` (no separation for you at all), `kWithoutDualColumns`
-(rows with an entry on a lower-level dual column are refused: the pair duals and the
-clean-up's float set) or `kAll`.
+(rows with an entry on a lower-level dual column are refused) or `kAll`. The solver does
+not yet have a complete dual-column classification after presolve, so it conservatively
+refuses every nonempty row for `kWithoutDualColumns`; the cleanup float set is not a
+complete classification. Refused rows remain in the pool and can still propagate.
 
 Every pool row is globally valid. Each row arrives with one in-LP reference of its pool:
 release it with `mipdata.cutpools[cuts.cutpools[i]].lpCutRemoved(cuts.cutindices[i],

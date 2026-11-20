@@ -73,7 +73,7 @@ enum class DualMeaning : uint8_t {
 // Which pool cut rows an implementation takes (acceptCuts).
 enum class CutRowSupport : uint8_t {
   kNone,                // none: the pools are not separated for it
-  kWithoutDualColumns,  // only rows without an entry on a dual column
+  kWithoutDualColumns,  // no dual columns; currently all nonempty rows refused
   kAll,
 };
 

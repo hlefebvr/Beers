@@ -1012,6 +1012,10 @@ if(BUILD_BEERS)
   # The node-relaxation seam (beers/node): a test-only relaxation that offers
   # less than the default, through every search rule the default never
   # reaches.  Each case solves in child processes of the binary.
+  add_executable(beers-test-node-cut-dual-mask TestNodeCutDualMask.cpp)
+  target_link_libraries(beers-test-node-cut-dual-mask PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-node-cut-dual-mask PRIVATE cxx_std_17)
+  add_test(NAME beers_node_cut_dual_mask COMMAND beers-test-node-cut-dual-mask)
   add_executable(beers-test-node-relaxation-seam TestNodeRelaxationSeam.cpp)
   target_link_libraries(beers-test-node-relaxation-seam PRIVATE
     ${PROJECT_NAMESPACE}::highs)
