@@ -59,7 +59,7 @@ numbers quoted here are the record.
   pre-squash pin tip on its 15 same-tree cells.
 - **Default.** The engine answers the pair-tree node LPs with their
   separation re-solves, the root probe, and the λ-cleanup and face LPs
-  (`BEERS_PIN_NODE_LP`, on).
+  (`bilevel_node_lp_engine`, on).
 - **Last accepted campaign** `f90c65149` (2026-11-17, the landing tip:
   `9a374f605` plus the PADM (alt) decoupling and the auxiliary-LP clock
   follow-up, against `9a374f605`, idle box):
@@ -103,11 +103,12 @@ numbers quoted here are the record.
   off-arm tests, plus the five policy-gate tests of the landing cleanup,
   less the `legacy-search` preset test deleted with the landing knob
   deletions), all passing in
-  each of the default, `BEERS_PIN_NODE_LP=0` and `HBS_FACE_CANON=0` modes
+  each of the default, engine-off and node-branching-point modes (then set
+  suite-wide by environment; neither switch is an environment variable now)
   plus the root PADM clamp's `beers_padm_root_work_budget` and the
   auxiliary-LP clock's `beers_aux_lp_work`:
-  180 tests, 180 / 180 in the default and `BEERS_PIN_NODE_LP=0` modes and
-  179 / 180 under `HBS_FACE_CANON=0` at `f90c65149` (the h80x wall-clock
+  180 tests, 180 / 180 in the default and engine-off modes and
+  179 / 180 in the node-branching-point mode at `f90c65149` (the h80x wall-clock
   test, passing alone) under `-j6` on an idle box;
   `beers_padm_work_wall`, `beers_dvs_nopoint_repro` and
   `beers_pin_probe_keeps_idle_fixings_h80x6320d` are wall-clock tests that
@@ -150,8 +151,7 @@ measure or the 0.4 root probe fraction, so it did not reproduce
 
 Both rules are in the fork's HEkk and act on native LPs. They are
 unconditional since the landing cleanup, which removed their two
-kill switches (`BEERS_EKK_PROOF_BASIC_NOISE`, `BEERS_EKK_OBJBOUND_SAMESTATE`)
-with the ctests of their off arms.
+kill switches with the ctests of their off arms.
 
 **Proof-noise verification.** Node pruning trusts the HEkk Infeasible
 verdict (`proofOfPrimalInfeasibility`, HApp's unscaled re-check, the
@@ -240,7 +240,7 @@ exact arithmetic and tolP-loosened feasible.
 - **`pin-cleanup-replay`** does not model #41's full-widening re-check
   (trace kind `f`).
 - **Engine selection** stays an internal hybrid of the `highs` backend
-  (A2 decision); `BEERS_PIN_NODE_LP` is its switch.
+  (A2 decision); the option `bilevel_node_lp_engine` is its switch.
 - **Recovery checks (2026-11-07)**: the active-row exchange repair
   (`9d69becb1`) is in; the H-only cleanup-guard diagnostic stayed
   unaccepted (it reduced native cleanup effort on supportcase6 and s250r10
@@ -264,12 +264,12 @@ knob decision: their deductions are bitwise the old ones.
 
 | knob, new default | class | where it acts | seed-panel evidence |
 |---|---|---|---|
-| `BEERS_LAMBDA_CLEANUP_BACKOFF=1` (`ccc65885a`) | b (also native cleanup LPs; a former knob, a constant since 2026-11-14) | a cleanup worker whose warm solve hit its iteration or time limit skips the cold retry and its next `2^k - 1` calls | co-100 / nursesched-medium / s250r10 / supportcase6: nodes reached 16.7x / 29.6x / 8.1x / 3.8x on every seed, cleanup seconds 210 -> 137 / 277 -> 76 / 158 -> 127 / 118 -> 42, co-100 gap better 5/5 seeds, the other three gaps equal; W2 (eilB101, air04/05, l152lav, mod010) and the controls bitwise identical at seed 0; air04_0_100 nodes 0.975x with the gap alternating between the default's own two seed values |
-| `BEERS_PIN_PROBE_NATIVE_NNZ=500000` with `_ROWS=10000` (`80ce27442`; constants `kProbeNativeNonzeros` / `kProbeNativeRows` since 2026-11-19, knobs removed) | c-mechanics (engine route only) | a root probe pass on an LP of at least that size runs natively with the pre-feature mechanics | gate = the `BEERS_PIN_NODE_LP=0` pass (evals, LP solves, iterations, decided sides) at 25/25 instance-seeds on square47, co-100, s250r10, supportcase6, nursesched-medium-hint03; probe time vs the engine 0.85 / 0.82 / 0.69 / 0.92 / 1.10 (the last at most 2.5 s); final gaps unchanged; the 9 controls below the gate never trigger it (decided sides 45/45, solved trees identical) |
-| `BEERS_LAMBDA_CLEANUP_PV_INCR=1` (after the λ-cleanup residuals round's merge) | a (bitwise; no preset entry) | the cleanup lane's pair-value pass re-evaluates only the pairs whose clamped inputs changed since the worker's last call | sp98ic / sp97ar (10.9k / 14k pairs, dense row pairs): nodes reached 1.074x / 1.084x, more on 5/5 seeds each, cleanup 49.4 -> 35.2 / 48.9 -> 34.8 s; `_PV_CHECK=1` (full recompute, abort on any bit difference) silent; 0 stop-the-line in 275 runs; the round's other knobs (`_GIVEUP`, `BEERS_PIN_CLEANUP_EXTEND_MIN`) were not adopted and are removed (solver_options' Removed options; `measured_negatives.md`, pin-node-lp report on the λ-cleanup residuals); `BEERS_PIN_ROW_POOL_TRIGGER` became the default 16 (row below) |
-| `BEERS_PIN_FACE_START=1` (after the first face-LP lane round's merge; a constant since the landing cleanup, knob removed) | c-mechanics (face lane start basis; no preset entry) | a face solve after a backtrack or queue pop starts from the node LP's optimal basis with primal simplex instead of the previous face optimum with dual simplex (dives unchanged; sticky off after one 1000-iteration failure) | 79 face-fired seed runs on 17 OR cells: B&B 0.985 / 0.990, nodes 1.000, all primal bounds equal, 70/79 trees identical, 20 wins / 4 losses beyond 2 %, OR30x100-0.50_10 0.93; controls never fire the face rule (identical); neos-933966 neutral |
-| `BEERS_PIN_ROW_POOL_TRIGGER=16` (after the λ-cleanup residuals round's panel 2; constant in `Tolerances.h`, knob removed) | c-mechanics (engine refactor trigger, every pinlp lane; no preset entry) | the row-index pool forces a refactor at 16x (F + m) instead of 4x | the round's panel (8 inst): neos-686190 total 0.905 on 5/5 seeds, l152lav gap better 5/5; espresso campaign `a37cab53d` RP16/ON 0.987 total, time-limited gap 5 better / 1 worse; panel 2 (`r34/panel2`, 15 inst x 5 seeds, 150 runs, 0 stop-the-line, 7 primal differences all inside the 1e-4 gap): total 0.983, ic97 0.80 (4/0), enigma-0.5 0.87 (3/1), 2AP05-25 0.90 (4/0), 2AP05-18 0.93 (4/1); eilB101 1.12 (2/3, trees 550-1760 nodes), lseu 1.07 (1/3), general30 1.05 (0/2) are seed-mixed, no instance loses on 4 or more seeds |
-| `BEERS_PROP_ROW_INF_SKIP=1` (new in the OR row-propagation census of the λ-probe, `8fd60c080`; a constant since the landing cleanup, knob removed) | a (bitwise; no preset entry) | `HighsDomain` row propagation: on a row side with exactly one infinite contribution the single candidate bound is pre-tested in double (1e-12 relative margin) before the double-double evaluation; skips only candidates the acceptance check rejects | the census's anatomy: on OR the λ-probe scans the stationarity equalities (OR30x100-0.50_10: 80.7M scans, the one-infinity side evaluated 72M times for 68k deductions); shadow 0 mismatches on 6 instances (skips 89-100 % of tested candidates); 30 seed pairs identical in status, bound, nodes, LP iterations and probe fingerprint; B&B 0.989, probe time OR 0.91-0.96; seven other bitwise rewrites of the scan and update loops neutral or slower (`measured_negatives.md`) |
+| cleanup back-off on (`ccc65885a`) | b (also native cleanup LPs; a former knob, a constant since 2026-11-14) | a cleanup worker whose warm solve hit its iteration or time limit skips the cold retry and its next `2^k - 1` calls | co-100 / nursesched-medium / s250r10 / supportcase6: nodes reached 16.7x / 29.6x / 8.1x / 3.8x on every seed, cleanup seconds 210 -> 137 / 277 -> 76 / 158 -> 127 / 118 -> 42, co-100 gap better 5/5 seeds, the other three gaps equal; W2 (eilB101, air04/05, l152lav, mod010) and the controls bitwise identical at seed 0; air04_0_100 nodes 0.975x with the gap alternating between the default's own two seed values |
+| probe size gate at 500000 nonzeros and 10000 rows (`80ce27442`; constants `kProbeNativeNonzeros` / `kProbeNativeRows` since 2026-11-19, knobs removed) | c-mechanics (engine route only) | a root probe pass on an LP of at least that size runs natively with the pre-feature mechanics | gate = the engine-off pass (evals, LP solves, iterations, decided sides) at 25/25 instance-seeds on square47, co-100, s250r10, supportcase6, nursesched-medium-hint03; probe time vs the engine 0.85 / 0.82 / 0.69 / 0.92 / 1.10 (the last at most 2.5 s); final gaps unchanged; the 9 controls below the gate never trigger it (decided sides 45/45, solved trees identical) |
+| `BEERS_LAMBDA_CLEANUP_PV_INCR=1` (after the λ-cleanup residuals round's merge) | a (bitwise; no preset entry) | the cleanup lane's pair-value pass re-evaluates only the pairs whose clamped inputs changed since the worker's last call | sp98ic / sp97ar (10.9k / 14k pairs, dense row pairs): nodes reached 1.074x / 1.084x, more on 5/5 seeds each, cleanup 49.4 -> 35.2 / 48.9 -> 34.8 s; `_PV_CHECK=1` (full recompute, abort on any bit difference) silent; 0 stop-the-line in 275 runs; the round's other knobs (the cleanup give-up rule and the lane's epoch-extension gate) were not adopted and are removed (solver_options' Removed options; `measured_negatives.md`, pin-node-lp report on the λ-cleanup residuals); the row-pool refactor trigger became the default 16 (row below) |
+| face start rule on (after the first face-LP lane round's merge; a constant since the landing cleanup, knob removed) | c-mechanics (face lane start basis; no preset entry) | a face solve after a backtrack or queue pop starts from the node LP's optimal basis with primal simplex instead of the previous face optimum with dual simplex (dives unchanged; sticky off after one 1000-iteration failure) | 79 face-fired seed runs on 17 OR cells: B&B 0.985 / 0.990, nodes 1.000, all primal bounds equal, 70/79 trees identical, 20 wins / 4 losses beyond 2 %, OR30x100-0.50_10 0.93; controls never fire the face rule (identical); neos-933966 neutral |
+| row-pool refactor trigger 16 (after the λ-cleanup residuals round's panel 2; constant in `Tolerances.h`, knob removed) | c-mechanics (engine refactor trigger, every pinlp lane; no preset entry) | the row-index pool forces a refactor at 16x (F + m) instead of 4x | the round's panel (8 inst): neos-686190 total 0.905 on 5/5 seeds, l152lav gap better 5/5; espresso campaign `a37cab53d` RP16/ON 0.987 total, time-limited gap 5 better / 1 worse; panel 2 (`r34/panel2`, 15 inst x 5 seeds, 150 runs, 0 stop-the-line, 7 primal differences all inside the 1e-4 gap): total 0.983, ic97 0.80 (4/0), enigma-0.5 0.87 (3/1), 2AP05-25 0.90 (4/0), 2AP05-18 0.93 (4/1); eilB101 1.12 (2/3, trees 550-1760 nodes), lseu 1.07 (1/3), general30 1.05 (0/2) are seed-mixed, no instance loses on 4 or more seeds |
+| one-infinity pre-test on (new in the OR row-propagation census of the λ-probe, `8fd60c080`; a constant since the landing cleanup, knob removed) | a (bitwise; no preset entry) | `HighsDomain` row propagation: on a row side with exactly one infinite contribution the single candidate bound is pre-tested in double (1e-12 relative margin) before the double-double evaluation; skips only candidates the acceptance check rejects | the census's anatomy: on OR the λ-probe scans the stationarity equalities (OR30x100-0.50_10: 80.7M scans, the one-infinity side evaluated 72M times for 68k deductions); shadow 0 mismatches on 6 instances (skips 89-100 % of tested candidates); 30 seed pairs identical in status, bound, nodes, LP iterations and probe fingerprint; B&B 0.989, probe time OR 0.91-0.96; seven other bitwise rewrites of the scan and update loops neutral or slower (`measured_negatives.md`) |
 | `BEERS_PIN_PERTURB_MAX_ROWS=5000` (the perturbation-gate study; default of the field `PinConfig::perturbMaxRows`, still read from the environment because a ctest sets it, was 10000) | c-mechanics (engine entry perturbation gate; no preset entry) | no entry perturbation on node LPs with 5000 or more rows (the large KKT LPs: sp97ar, sp98ic, h80x6320d, neos-686190, cmflsp50, neos-1337307 among the campaign sets; LPs below the gate and above the old one are bitwise unchanged) | node solves 33-45 % faster on sp97ar / sp98ic / h80x6320d; three five-seed panels with the arms run concurrently (15 campaign-moved instances: B&B 0.969, time-limited nodes 1.112, sp97ar 1.30, sp98ic 1.24; 6 large-LP + 3 controls: 0.945, 7 / 1; 14 other changeable instances: 0.952, 11 / 1, neos-686190 0.626 on 5 / 5 seeds, ns1688347 0.458); losses cmflsp50 (cleanup lane 1.8x iterations, nodes 0.673, gap 0.314 -> 0.308 %) and neos-1337307 (gap 0.863 -> 0.886 % on one usable seed); 0 disagreements. The two campaigns' "mixed" `PERT5K` verdict was arm-order drift (identical runs moved 2 %, correlation -0.51 between families); the large-KKT per-solve cost round's shadow duals / response reuse were removed (nothing on top of the gate: B&B 1.006) |
 
 
@@ -339,7 +339,7 @@ Shifted geomeans, slower / faster (above 1 = the second build is faster):
 | landing base / engine-off arm of the engine tip | 1.006 | 1.005 | 1.013 | 1.013 |
 | same binary twice (bilevel, landing base) | 1.001, 0.999 | 1.000, 1.000 | 1.000, 1.001 | 1.000, 1.001 |
 
-The engine-off arm (`BEERS_PIN_NODE_LP=0`) is within 1.3 % of the landing
+The engine-off arm is within 1.3 % of the landing
 base build, so the heuristic and clock changes this branch runs in both
 arms (root PADM clamp, PADM stall rule, auxiliary-LP clock, pool study) are
 wall-neutral and the split is clean
@@ -1135,7 +1135,7 @@ old / new contrast is the environment (about +-2 %).
 
 **Campaign `b7cc39aef` (2026-10-25; the 2026-10-25 overhead rounds up to probe
 apply / undo merged).** Four arms (ON,
-OFF, `PERT5K`, `SR` = `BEERS_PIN_PERTURB_SHADOW=1 BEERS_PIN_PERTURB_REUSE=32`)
+OFF, `PERT5K`, `SR` = the shadow dual carried through the pivots plus the perturbation reused for 32 solves)
 on both families against the `a6138a399` archive (reports
 `RESULTS-b7cc39aef.md`; the first espresso run of this pin was
 load-contaminated and set aside under
@@ -1187,7 +1187,7 @@ loss on espresso and a
 1 % gain on lungo (time-limited nodes 1.028, gaps 5 better / 1 worse):
 opt-in.
 
-Dropped on the same evidence: `BEERS_LAMBDA_CLEANUP_ITER_CAP` (code removed
+Dropped on the same evidence: the cleanup iteration cap (code removed
 in `1a02c19c7`; air04-0.1 total 1.73x slower on 5/5 seeds, l152lav gap
 0.45 -> 1.75 %, and it cancels the back-off's co-100 gain because a capped
 call returns before the futility check), recorded in
@@ -1215,8 +1215,8 @@ cells predicted.
 **Campaign `a37cab53d` (2026-10-24/25; binary `4183e98d8` = the λ-cleanup
 residuals round's `PV_INCR` and the propagation defaults of the
 B&B-outside-the-node-LP anatomy).** Espresso ran four arms (ON,
-OFF, `RP16` = `BEERS_PIN_ROW_POOL_TRIGGER=16`, `CX0` =
-`BEERS_PIN_CLEANUP_EXTEND_MIN=0`), lungo two (ON, OFF), each compared
+OFF, `RP16` = the row-pool refactor trigger at 16, `CX0` =
+the lane's epoch-extension gate at 0), lungo two (ON, OFF), each compared
 against the archived `177665647` arms (reports `RESULTS-a37cab53d.md` in
 the two campaign dirs). No stop-the-line entry in any pair (six arms on
 espresso, four on lungo); solved counts espresso 139 / 138 (ON / OFF),
@@ -1274,10 +1274,10 @@ No stop-the-line flags on any pair. The engine contrast reproduces section
 
 | arm (vs ON) | knobs | espresso total | espresso B&B | lungo total | lungo B&B |
 |---|---|---|---|---|---|
-| ON-DIVE | `BEERS_PIN_DIVE=2 BEERS_PIN_WORK_CAP=1` | 1.008 | 1.011 | 0.994 | 0.998 |
-| ON-EXACT | `BEERS_PIN_CLEANUP_EXACT_ROWS=500` | 1.006 | 1.005 | 0.995 | 0.998 |
-| ON-EXACT-POOL | `... + BEERS_LAMBDA_CLEANUP_BASIS_POOL=32` | 1.008 | 1.002 | 0.992 | 0.994 |
-| ON-MIPNODES | `BEERS_PIN_MIP_NODES=1` | 0.999 | 0.995 | 0.997 | 1.000 |
+| ON-DIVE | heuristic dives on the engine (mode 2) with the work cap | 1.008 | 1.011 | 0.994 | 0.998 |
+| ON-EXACT | exact cleanup-lane weights up to 500 rows | 1.006 | 1.005 | 0.995 | 0.998 |
+| ON-EXACT-POOL | the same plus a cleanup basis pool of 32 | 1.008 | 1.002 | 0.992 | 0.994 |
+| ON-MIPNODES | integer-tree node LPs on the engine | 0.999 | 0.995 | 0.997 | 1.000 |
 
 Solved counts are identical to ON in every arm. None of the four moves
 either family beyond 1 %, so all four stay off (code removed in the second
@@ -1308,9 +1308,9 @@ branch for every arm here. Results:
 
 | arm | configuration | role |
 |---|---|---|
-| A `OFF` | `BEERS_PIN_NODE_LP=0` | native LPs, current policy (pure native since `27bb8cd58`) |
+| A `OFF` | `bilevel_node_lp_engine=off` | native LPs, current policy (pure native since `27bb8cd58`) |
 | B `ON` | default | the branch as shipped |
-| L0 `LEGACY-OFF` | the knobs of the former `--preset legacy-search` (removed 2026-11-14) + `BEERS_PIN_NODE_LP=0` | the pre-feature integration (`237ecd43d`) |
+| L0 `LEGACY-OFF` | the knobs of the former `--preset legacy-search` (removed 2026-11-14) with the engine off | the pre-feature integration (`237ecd43d`) |
 | L1 `LEGACY-ON` | the knobs of the former `--preset legacy-search` | engine with the pre-feature policy |
 
 #### 10.1 Correctness
@@ -1396,7 +1396,7 @@ lungo A 0.88 %, B 0.84 %, L0 0.97 %, L1 0.86 %.
   policy-cost study (2026-10-24,
   one-knob reverts on both engines, seeds 0-4) attributes that loss to one
   instance: on the native engine the PADM tick floor
-  (`BEERS_PADM_TICKS_PER_NZ`) makes the root PADM abort on
+  (its ticks-per-nonzero setting) makes the root PADM abort on
   nursesched-sprint02_0_100 at seed 0 (85 s and 1375 nodes against 5.4 s and
   1 node), and the effect reverses at seed 4. Without that instance the
   policy is neutral on the native engine (1.002 total) and a win on the pin

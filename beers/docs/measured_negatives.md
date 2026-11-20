@@ -268,7 +268,7 @@ root PADM block solve at 1x the remaining budget (determinism.md,
 
 Report: pin-node-lp report on the tick-clock follow-up. Census: seed 0, the
 same binary with
-the engine on and `BEERS_PIN_NODE_LP=0` (28 cells) or `BEERS_PIN_CLEANUP=0`
+the engine on and the engine off (`bilevel_node_lp_engine=off`) (28 cells) or the cleanup lane off
 (10 lane cells); rate = charged ticks per wall second of the node-LP (or
 cleanup) solves over native's on the same cell. What shipped: the node
 route's tick floor is deleted, its cap stays as a constant (`kPinTickCap`,
@@ -322,7 +322,7 @@ constant removes the loss. Measured on the tip `b625180db`, seeds 0-4 (0-9
 for `kWorkPerTick` 0.3), both arms of a pair at the same time inside one L3
 group, `-r lp-lp -t 300 -j 1`:
 - **The probe is the whole effect, and only one of its decisions moves.**
-  With `HBS_LAMBDA_PROBE=0` the λ-probe work unit's arm and its base build identical
+  With `bilevel_lambda_probing=off` the λ-probe work unit's arm and its base build identical
   trees (10 of 10 runs, nodes and LP iterations). With the probe on, the
   survivor skip never fires on ic97 (mean deep work per deep probe at most
   304 scan units against 700; at most 54 getPropWork units against the old
@@ -573,7 +573,7 @@ Data: pin-node-lp report on the λ-probe shallow round census (2026-11-14).
 Report: pin-node-lp report on the tick rescale. Goal: an engine charge that
 runs at native's ticks per wall second on every tree (the deep-gate study's
 engine/native rate spread was
-1.0-1.9x). Census (seed 0, 28 cells, engine on vs `BEERS_PIN_NODE_LP=0`, same
+1.0-1.9x). Census (seed 0, 28 cells, engine on vs engine off, same
 binary): unscaled rate 0.70 (pg5_34_50_50) .. 3.86 (h80x6320d) .. 17.6
 (cap6000-0.9, native PRICE-bound at 1.1e7 ticks/s). **No deterministic
 engine counter predicts native's per-cell rate**: least squares over every
@@ -800,7 +800,7 @@ scored far higher (mean log ratio +2 to +15 over the first 40 differing nodes) w
 face tree was 7x larger; the default's picks pay through propagation, which an LP-only
 lookahead cannot see. Counting violated pairs of both points over the first 20 default nodes
 did not separate winners (OR5x500 0.94-1.05) from losers (interKP 1.00). Keeping the
-λ-cleanup ranking with the face candidate set (`HBS_FACE_CANON=2`) cost interKP 1.47-1.52x
+λ-cleanup ranking with the face candidate set (the face strategy's former mode 2) cost interKP 1.47-1.52x
 nodes. The shipped `auto` selector uses structural gates instead (coupled follower rows,
 violated-pair ratio at the first branching). Report:
 pin-node-lp report on the face-canonical selector.
@@ -1057,13 +1057,13 @@ sign) is 1.056x / 1.069x (perturbation seeds 0 / 1) against the removed
 recipe at seed 0, whose own re-seeding moves it by 1.031x / 1.053x; the
 cost concentrates in eilB101 (1.50x / 1.69x vs 1.19x / 1.41x from
 re-seeding) and ic97 (time-limited at 3 of 5 seeds in both arms). Scaling
-the magnitude by 0.1 (`BEERS_PIN_PERTURB_MULT=0.1`) was equal overall
+the magnitude by 0.1 (a perturbation multiplier of 0.1) was equal overall
 (1.056x) with a different family profile.
 
 ### Native proof-noise verification: the strict variant (A4, 2026-10-23)
 
 (`A4-native-gates-policy.md`.)
-`BEERS_EKK_PROOF_BASIC_NOISE` (unconditional since the landing cleanup, knob removed) re-assesses an infeasibility proof refuted only by noise on
+The native proof-noise check (unconditional since the landing cleanup, knob removed) re-assesses an infeasibility proof refuted only by noise on
 basic infinite-bound columns from a once-refined ray. The first implementation required the
 refined ray to pass the unmodified reference criterion (infinite-bound mass <= 1e-9
 absolute). That is **too strict to be useful**: on enigma's native node LPs the proof entries
@@ -1080,17 +1080,17 @@ small basic entry and judge the rest) accepted invalid certificates in two hand-
 
 (pin-node-lp report on dual phase 1 on large LPs and leftovers.)
 Measured and not shipped: **the auxiliary phase 1 forced on large LPs
-without the free box** (`BEERS_PIN_PHASE1_FREE_BOX=0`: ptr-mushroom 0.25 s
+without the free box** (free box 0: ptr-mushroom 0.25 s
 like the shipped rule, but ptr-square47 unchanged: the d = 0 free columns
 stay at 0 and the auxiliary LP leaves on dense rows, rho 1713 nonzeros per
-iteration); **the free box on every LP** (`BEERS_PIN_PHASE1_FREE_BOX=1` with
-`BEERS_PIN_DUAL_PHASE1=2`: fuzz seed 19 trial 644 Optimal 3.4e-6 relative
+iteration); **the free box on every LP** (free box 1 with
+the forced auxiliary dual phase 1: fuzz seed 19 trial 644 Optimal 3.4e-6 relative
 above the optimum at a KKT-clean vertex, an unboxed row wrong-signed by
 5.8e-10 inside the 0.01 tolD unboxed-cleanup band; the shipped rule pairs
 the box with 0.001 on large LPs); **shifting phase-1 leftovers at a limit
 exit and continuing in phase 2** (the old exit: 3 of 7 ptr-square47 capped
 sides Unreliable, pivot rejected three times on basic values up to 3e8);
-**a tie-size limit for the pinned gate** (`BEERS_PIN_TIE_PINNED_MAX_SHIFTS`
+**a tie-size limit for the pinned gate** (a maximum shift count
 32-1024: neos-950242 31.8-32.7k replay iterations vs 30.1k for the shipped
 free-count limit; at 128 co-100 root +3.3%, supportcase6 root +2.6%);
 **free-count limits 16 / 40** (neos 27.4k / 29.0k but co-100 root 62.1k /
@@ -1109,7 +1109,7 @@ every LP** (ns1688347 replay 10.1k -> 16.1k); **the largest-pivot
 tie-break (mode 0) with the gate** (mushroom primal cleanup 128k
 iterations, 44 s, Unreliable); **both from 10k rows** (mushroom root 1.6k
 -> 5.2k); **only free columns pin** (neos-950242 36.3k); **Harris slack
-for free candidates** (`BEERS_PIN_FREE_HARRIS`, denser: 29.4k alpha nonzeros
+for free candidates** (denser: 29.4k alpha nonzeros
 per iteration on ptr-supportcase6); **the entry perturbation on large LPs,
 also all-structural and on cold solves** (27.9-33.3k, no density gain);
 **the large-alpha fallback** (unchanged); **auxiliary / artificial-bound
@@ -1120,7 +1120,7 @@ reference's phase-1 path leaves on sparse rows, ours does not follow it).
 
 (pin-node-lp report on interKP-500-100-1-4 and ns1688347.)
 The shipped rule turns the tie ladder off only in entry-perturbed solves
-with at least 10 entry infeasibilities (`BEERS_PIN_TIE_PERTURBED_MININF`).
+with at least 10 entry infeasibilities (`PinConfig::tiePerturbedMinInfeas`).
 **Off in every entry-perturbed solve** fixes interKP-500-100-1-4 too but
 costs ns1688347's near-feasible tree warm solves 1.5x iterations (replay
 10.7k -> 16.3k) and interKP-400-100-4-3's probe 45 capped sides. **A late
@@ -1142,7 +1142,7 @@ the nonzero-cost objective sum, recycled export buffers and the SSE2
 activation flags (see [pin_node_lp.md](pin_node_lp.md#41-node-lane-pair-tree)).
 Measured and dropped (pin-node-lp report on the adapter's per-node costs;
 seed 0, rdtsc scopes on whole functions, two interleaved pairs per arm):
-**Full checkpoints** (`BEERS_PIN_LEAN_CHECKPOINT=0`, no expansion at
+**Full checkpoints** (the lean checkpoint off, no expansion at
 activation, no diff at snapshot): identical trees, B&B 0.996 on five
 instances -- the bytes copied are not the cost.  **Inlined column-dual
 export** (status / cost / d arrays read once, the fixed column's reduced
@@ -1162,7 +1162,7 @@ not built.
 Shipped (bitwise, no knob): the node resolve's deferred dual export and
 the unshared-engine skip of the cache record scan (see
 [pin_node_lp.md](pin_node_lp.md#41-node-lane-pair-tree)).
-**`BEERS_PIN_REJECT_FARKAS=1`** (a pivot-rejected leaving row is first
+**Farkas check of rejected rows** (a pivot-rejected leaving row is first
 offered to the Farkas check; sound, the check certifies the exported
 multipliers against the true bounds in long arithmetic): the enigma-0.9
 declines are `pivot_rejected` in the node lane (1098 of 1102 per 300 s
@@ -1192,8 +1192,8 @@ export** (`performAging` reads only the cut rows' duals): bitwise, B&B
 0.995-1.013 on six instances -- the same nodes' `getBasis` and reduced-cost
 fixing fill the column duals right after.  **Refactor interval in the
 lambda-cleanup lane** (enigma-0.9, 33 % of B&B, 5.2 us per iteration on
-an 89 x 199 LP): `BEERS_PIN_MAX_UPDATES=32` / `16`,
-`BEERS_PIN_ROW_POOL_TRIGGER=4` give 5.1-5.4 us per iteration on two seeds
+an 89 x 199 LP): a refactor every 32 / 16 updates (`Tolerances::maxUpdates`),
+a row-pool refactor trigger of 4 give 5.1-5.4 us per iteration on two seeds
 (trees change): the eta file length is not the lane's cost.
 **Avoiding the copy-before-mutate snapshots no node restores** (open item of
 the adapter per-node cost round, 0.4-1.0 % of B&B): no bitwise form exists.
@@ -1414,7 +1414,7 @@ necessary condition only) are 8.2 % (sp98ic), 19 % (sp97ar), 8.6 %
 of B&B (sp97ar); **skipping stale-capacity scans** (every scanned side's
 slack above the fresh threshold: 27 % of OR10x500's scans, 28 % of its
 entries) changes the stored threshold and with it later queue decisions
-(the λ-probe propagation lever round's `BEERS_PROP_ROW_STALE_CAP`, negative at
+(the λ-probe propagation lever round's stale capacity cap, negative at
 campaign scale);
 **the tier-1 test** (`upperBoundChangeInfeasible`): 0.1-0.3 % of B&B.
 The probe's redundant-row bookkeeping does not run (no samples).
@@ -1611,7 +1611,7 @@ after k consecutive futile calls** (k = 1, 2): leaves W2 alone and gives
 nursesched 1.21-1.24 / s250r10 2.7-3.0 / supportcase6 1.7x nodes with
 unchanged gaps, but co-100 still loses its incumbent 2 / 2 (seed 0: a
 native finish succeeds right after a streak of 2-3 futile ones).
-**Raising the cap floor for every solve** (`BEERS_PIN_CLEANUP_CAP_MIN`
+**Raising the cap floor for every solve** (the lane cap's floor, `kLaneCapMin`,
 3000 / 10000): 10000 (lane only) wins W2 and nursesched / s250r10 (lane
 iterations are cheaper than native ones) but co-100 loses its incumbent
 2 / 2 -- the lane does not reach Optimal in 10000 iterations after a cold
@@ -1648,7 +1648,7 @@ keeps the checkpoint's own count of iterations since fresh values (see
 [pin_node_lp.md](pin_node_lp.md#33-refactor-triggers)).
 Measured and dropped (pin-node-lp report on the refactorisation trigger;
 screen patches `r67/scripts/s1.patch` .. `s4-full.patch`).
-**A 256-update cap everywhere** (`BEERS_PIN_MAX_UPDATES=256`, seed-0
+**A 256-update cap everywhere** (`Tolerances::maxUpdates` 256, seed-0
 census at 300 s): h80x6320d nodes 54568 -> 64360, but sp97ar 105927 ->
 101364 and every small LP's tree moves.  **The same cost gate against
 the full rebuild R instead of the build part B, no size floor** (extend
@@ -1664,12 +1664,12 @@ nodes 0.84x (0 / 2), nw04 0.95x (0 / 2), neos-686190 nodes 0.90x, sp97ar
 0.96x (0 / 2).  **Without the checkpoint fresh count** (B, q = 1/16): sp97ar
 0.973x (0 / 2) -- every node after activating an epoch past the cap ran
 fresh values and a full verification (sp98ic profile with
-`BEERS_PIN_MAX_UPDATES=256`: `recomputeDuals` 1.1 -> 4.9 % of the samples,
+`Tolerances::maxUpdates` 256: `recomputeDuals` 1.1 -> 4.9 % of the samples,
 `verifyFullPass` 1.4 -> 3.8 %).  **Counting the other solves' eta work
-in kappa** (exports, edits; `BEERS_R67_KALL` screen): the overhead at the
+in kappa** (exports, edits; an instrumented screen): the overhead at the
 cap moved by < 3 % except on sp98ic's lane (0.008 -> 0.023 of R) -- the
 per-solve growth on sp9x was the fresh values above, not eta passes.
-**Epochs up to 512 / 1024 updates** (`BEERS_PIN_REFACTOR_EXTEND_MAX`, seeds
+**Epochs up to 512 / 1024 updates** (`Tolerances::extendMaxUpdates`, seeds
 0-2): h80x nodes 1.013 / 1.012, cmflsp50 0.992 / 0.996 -- past 256 the
 fresh values every 64 iterations dominate; 256 kept.  **Longer epochs on mid-size LPs**
 (mod010, neos-686190, OR10x500, interKP: measured break-even epochs of
@@ -1917,13 +1917,13 @@ no code of these rounds runs there.
 ### Lambda-probe propagation: behaviour levers (2026-10-25)
 
 Shipped opt-in, **code removed in the first pruning pass**:
-`BEERS_PROP_ROW_FIXPOINT` (`1`: skip
+the row-side fixpoint (level 1: skip
 a model-row side at its propagation fixpoint -- no bound feeding its
 activity changed since its last scan and no bound was loosened, so every
 candidate is rejected again; `2`: also a one-infinity side whose cached
-infinite entry fails the `BEERS_PROP_ROW_INF_SKIP` test; trajectory-identical,
+infinite entry fails the one-infinity pre-test; trajectory-identical,
 own `<true>` instantiations of the row scans and flagging copies of the
-activity updates) and `BEERS_PROP_ROW_STALE_CAP` (keep the capacity threshold
+activity updates) and the stale capacity cap (keep the capacity threshold
 of a dequeued row with no side to scan; class b).  Shadow (seed 0, 14
 instances): 0 mismatches; OR30x100-0.50_10 131.4M side tests, 39.8M
 fixpoint and 41.0M one-infinity skips, 37.1M of 84.8M dequeued rows need no
@@ -1934,7 +1934,7 @@ the same binary off: `FIXPOINT=2` 1.001 / 0.998 (trees identical), with
 `STALE_CAP` 0.999 / 0.996 (OR30x100-0.50_10 0.980) -- inside the +-3 %
 batch-to-batch drift of the long OR runs.
 **Campaign verdict (espresso 155 at 300 s, pin `a6138a399`, arm `FIXSTALE` =
-`BEERS_PROP_ROW_FIXPOINT=2 BEERS_PROP_ROW_STALE_CAP=1`, single run against the ON
+fixpoint level 2 with the stale capacity cap, single run against the ON
 arm of the same binary): total 1.047, B&B 1.028, 11 % fewer nodes at the time
 limit (OR 1.028, xuLarge 1.116, sorrell 1.148, ex 1.107, neos 1.079; no
 family under 0.95) -- NEGATIVE at scale, both knobs stay off
@@ -1958,7 +1958,7 @@ bucket +8 % / +13 % on OR30x100-0.50_10 (knob off), so the fixpoint path got
 its own instantiations.  **64-bit change stamps instead of dirty flags**:
 apply +0.36 s on OR30x100-0.50_10 against +0.14-0.17 s for 16-bit flags (an
 8-bit flag aliases every array of the update loop).  **A minimum row length
-for the fixpoint path** (`BEERS_PROP_ROW_FIXPOINT_MINLEN=8`, panel 2): no
+for the fixpoint path** (rows of at least 8 entries only, panel 2): no
 change on the short-row instances (OR5x500-0.50_2 1.019, interKP 1.009 vs
 the frozen tip), whose cost is the flag stores every row pays; not kept.
 **Snapshot undo of the probe (lever 2 of the OR row-propagation census of the
@@ -1981,7 +1981,7 @@ are the special case of an unchanged contributing side.
 
 ### Lambda-probe propagation: per-entry costs (2026-10-25)
 
-Shipped: `BEERS_PROP_ROW_INF_SKIP` (a constant since the landing cleanup; see solver_options and
+Shipped: the one-infinity pre-test (a constant since the landing cleanup; see solver_options and
 [lambda_probe_propagation.md](lambda_probe_propagation.md)).  Measured and
 dropped (pin-node-lp report on the λ-probe's row propagation on OR;
 seed 0, anatomy buckets in 2 alternating runs per arm, PC-sampling profiles):
@@ -2012,7 +2012,7 @@ OR30x100 against 80M row scans).
 
 ### Lambda-probe propagation: what else was measured (2026-10-24)
 
-Shipped: `BEERS_BNB_ANATOMY` (diagnostic, removed in the first pruning pass), `BEERS_PROP_ROW_SKIP_REL`, `BEERS_PROP_ROW_BOTH`
+Shipped: the B&B anatomy diagnostic (removed in the first pruning pass), the row pre-test's relative clause, the one-scan propagation of two-sided rows
 (both constants since the landing cleanup) and the hoisted activity updates (see solver_options and
 [lambda_probe_propagation.md](lambda_probe_propagation.md)). Measured and
 dropped (pin-node-lp report on B&B outside the node LP,
@@ -2047,7 +2047,7 @@ LP points do not witness the child's dual side.
 
 Report: pin-node-lp report on cleanup-lane vertex determinism.
 **A lexicographic second stage with generic costs inside the lane**
-(prototype `BEERS_PIN_CLEANUP_SECONDARY=4/5` in `cleanSecondary`, not
+(prototype modes 4/5 of the lane's secondary objective in `cleanSecondary`, not
 committed: fix the nonbasics with nonzero reduced cost, minimise a hashed
 mass or the hashed weights over the face): dense vs sparse picks agreed on
 6 of 8 traces, but the lane cost 1.4-3.4x per call (ic97 3.4x) -- the
@@ -2058,9 +2058,9 @@ the dyadic grids put the values' dyadic clusters on rounding boundaries;
 the irrational ones still split equal values that differ by 1e-9..1e-7
 inside the feastol-widened sliver (enigma-0.9 closed loop diverged at
 1/1024 and at 1/8); replaced by the tolerance rerank.  **Dyadic rerank
-cut-offs** (`_TOL` 0.5 / 2 / 8, positivity at 1 or 1.5 feastol): replay
+cut-offs** (tolerance 0.5 / 2 / 8, positivity at 1 or 1.5 feastol): replay
 disagreements 4-65 per trace against 0 for 0.37 / 0.618 / 1.3 / 3.7.
-**`_EPS` 1e-4**: one enigma-0.9 seed in five diverges (a 0.01 move of one
+**eps 1e-4**: one enigma-0.9 seed in five diverges (a 0.01 move of one
 dual changed the perturbed objective by 3e-9).  **The tie-break as a
 default** (12 x 5 panel): B&B 1.038, nodes 1.036, 15 / 22 (ic97 1.32,
 plusBCP 1.24, enigma-0.5 1.15; eilB101 0.82); with the dense factor 1.012
@@ -2077,7 +2077,7 @@ lseu-0.9, plusBCP) x seeds 0-19 against knobs off (5 seeds were too few:
 the cleanup-lane vertex determinism study's 12 x 5 panel ratio 1.038 had a 95
 % CI of [0.98, 1.10]).
 **Anchoring the generic factors to the previous cleaned point**
-(`BEERS_LAMBDA_CLEANUP_TIEBREAK=2`, prototype: spread x K on columns that
+(tie-break mode 2, prototype: spread x K on columns that
 were zero there; weighted coordinates only, cut-off 23.6 feastol): lanes
 agree (replay 0 / 10 traces differ, closed loop 59 / 60), but nodes / B&B
 1.053 / 1.039 at K = 4, 1.050 / 1.037 at K = 32 (1.060 / 1.038 with the
@@ -2093,7 +2093,7 @@ anchor in the rerank**: vacuous (the parent's pick is branched, never a
 candidate in the child).  **Smaller eps**: selects the same generic point,
 only less robustly.  Every 95 % CI above 1: the warm lane's pivot-history
 point is systematically better on small trees, so no generic tie-break is
-tree-neutral.  **The dense lane inverse** (`BEERS_PIN_CLEANUP_DENSE=200`,
+tree-neutral.  **The dense lane inverse** (on LPs of at most 200 rows,
 the small-LP engine iteration round) without a tie-break: nodes 1.017, B&B
 0.979 (CI [0.957, 1.001]); with the anchored tie-break 1.060 / 1.005.  Both
 knobs, the cleanup-lane vertex determinism study's replay
@@ -2103,7 +2103,7 @@ use).
 ### Engine iteration cost on small LPs (2026-10-25)
 
 Report: pin-node-lp report on the engine's per-iteration cost on small LPs.
-**Dense inverse cache on the node route** (`BEERS_PIN_NODE_DENSE`, patch
+**Dense inverse cache on the node route** (patch
 `r50/scripts/wip-node-dense.patch`, not committed): B0^{-1} per epoch, etas
 kept, the cache rebuilt by a copy of B0^{-1} and a replay of the etas after
 every restore.  lseu seed 0 (timers): BTRAN 0.56 -> 0.13, FTRAN 0.51 ->
@@ -2149,23 +2149,23 @@ item); not built.
 
 Report: pin-node-lp report on the engine mode choice
 (patches under `r61/scripts/rej-*.patch`).  Forced-mode anatomy at seed 0
-(15 instances, `BEERS_PIN_ETA` / `BEERS_PIN_FT` engine-wide) and seed-paired
+(15 instances, the eta mode and the Forrest-Tomlin mode forced engine-wide) and seed-paired
 panels (22 instances x seeds 0-4, arms concurrent, 300 s; same-binary
 batch noise: B&B 0.997, 17 / 13 runs beyond 2 %, instances +-2.7 %).
-**Full etas on every engine, the lane included** (`BEERS_PIN_ETA=full`):
+**Full etas on every engine, the lane included** (full eta mode):
 B&B 0.986 (31 / 20) with the node-route wins of the shipped rule, but
 seed-robust losses where no node epoch is compact: cap6000-0.9 1.070
 (0 / 3, same node count), ic97 1.163 (0 / 4, nodes 1.14), mod010 solved
 2 -> 0 of 5 -- the lane's compact epochs and the F5 ratio they feed;
 shipped instead as the rule "compact only without the DSE tau FTRAN".
-**Compact epochs everywhere** (`BEERS_PIN_ETA=compact`, seed 0): OR10x250
+**Compact epochs everywhere** (compact eta mode, seed 0): OR10x250
 B&B 1.22, enigma-0.9 1.29, 2AP05 1.26, neos-686190 1.17; only sp98ic's
-time-limited node rate rose (1.14).  **FT forced** (`BEERS_PIN_FT=on`):
+time-limited node rate rose (1.14).  **FT forced** (Forrest-Tomlin on):
 OR30x100 0.92 and neos-686190's probe 216k vs 266k cycles per iteration,
 but enigma-0.9 1.21 (25.3k vs 21.0k per node iteration), ic97 1.75
 (nodes 1.8x), cap6000 1.04; **FT off**: neos-686190 1.16, eilB101 1.20,
 mod010 / nw04 node rates 0.85 / 0.89.  **A 128-update cap**
-(`BEERS_PIN_MAX_UPDATES=128`, seeds 0-1): 0.994 overall, cap6000-0.9 1.041
+(`Tolerances::maxUpdates` 128, seeds 0-1): 0.994 overall, cap6000-0.9 1.041
 and OR30x100 1.031 (0 / 2 each).  **FT epochs past the 64-update cap
 without the 3e6 build-cost gate** (`rej-c2-ft-extend.patch`, five-seed
 panel against the shipped rule): B&B 0.997 (19 / 12), neos-686190 0.933
@@ -2249,9 +2249,9 @@ with any perturbation form; the shadow duals take the 4.5k rows out
 per-column data (reduced cost, allowance, drift, stamp) interleaved in one
 array** so a delta update touches one line: bitwise, but neutral in the
 paired rotation (delta loop sp98ic 178 vs 178 us, sp97ar 248 vs 253, nw04
-1031 vs 1024, h80x6320d 16.9 vs 15.7) -- not shipped.  **`BEERS_PIN_PERTURB_SHADOW=1`
+1031 vs 1024, h80x6320d 16.9 vs 15.7) -- not shipped.  **The shadow dual carried through the pivots
 alone**: solved B&B 0.987, time-limited nodes 1.045, air04 1.042 (2 / 2
-seeds beyond 2 %); with `BEERS_PIN_PERTURB_REUSE=32` the same panel gives
+seeds beyond 2 %); with the perturbation reused for 32 solves the same panel gives
 0.951 / 1.068 and air04 0.824, so the shadow is measured as the reuse's
 prerequisite, not as an arm of its own.  Not built, with the reason:
 **caching the exit scan per 64-block from the removal scan** (the
@@ -2274,8 +2274,8 @@ instrument) -- the per-variable predicate work, not memory, bounds these
 scans, so fusing three predicates saves little over three block scans
 (microbenchmark `r44/mb/scan_bench.cpp`).  **The fused exit scan with the
 measure on the cleanup lane** (which reads none): lane zero-pivot scans
-+35-55 % until the measure was made optional.  **`BEERS_PIN_DRIFT_RESET=1 /
-2`** (clear the drift mark after a clean measurement): 5 seeds x 16
++35-55 % until the measure was made optional.  **Drift-mark reset modes 1 /
+2** (clear the drift mark after a clean measurement): 5 seeds x 16
 instances B&B 0.993 / 0.995 but enigma-0.5 1.10 (nodes 1.14, 4 of 5 seeds
 worse), lseu 1.06 / 1.03 (nodes 1.11) against general30 0.96, ic97 0.93,
 sp98ic 0.96; the fresh values at the exits change the trees where the mark
@@ -2295,14 +2295,14 @@ the new ones, instead of shifting the cost-edit wrong signs): iterations
 0.89-1.08x, time 0.98-1.09x (only ic97 below 1) -- the shifted solves are the hard ones, not
 wasteful ones; **a higher eta-work refactor trigger on the lane**
 (workTrigger 4 / 8 instead of 2): refactors 0.4-0.9x, time 0.99-1.08x;
-**dual-only method** (`BEERS_PIN_CLEANUP_METHOD=dual`): 0.99-1.16x;
+**dual-only method** (dual simplex only in the lane): 0.99-1.16x;
 **the parent call's basis after a tree jump** (`PCR_PARENT_BASIS=1`):
 iterations 0.84-0.98x (enigma-0.9 jumps 53 -> 33), but the cold install
 costs more than it saves on these LPs: time 1.01-1.60x except enigma-0.9
 0.92x.  **Removing HiGHS's edit calls from the lane** (ceiling, values
 written into the HiGHS model directly, 3 seeds x 8 trees): B&B
 0.975-1.006, lane 0.90-1.00 -- not worth a deferred-edit layer over every
-backend entry point.  **`BEERS_LAMBDA_CLEANUP_SKIP_SINGLE`** (skip the solve
+backend entry point.  **Skipping single-violation solves** (skip the solve
 with one violated pair; the replay of the cleanup-lane small-LP study, seed 0:
 16 % of enigma-0.9's calls
 and 24 % of its lane time, lseu 13 % / 9 %): seed panel (seeds 0-4, 16
@@ -2339,7 +2339,7 @@ read them, so a lazy form must flush before every query).
 ### Face-canonical LP: start bases and skips (2026-10-24)
 
 Shipped: the face strategy's objective cache and lean pair scan, and
-`BEERS_PIN_FACE_START` (its rule a constant since the landing cleanup; see
+the face start rule (a constant since the landing cleanup; see
 solver_options' Removed options).  Measured and dropped
 (pin-node-lp report on the face-canonical LP lane, seed 0):
 **Primal simplex from the node basis for every face solve**: native,
@@ -2381,10 +2381,10 @@ vs 33 (OR30x100), 242 vs 33
 (OR10x500-0.50_10).  **Primal start on lane rebuilds** (row-set changes):
 212 vs 279 iterations (OR10x500-0.50_10, 22 rebuilds), 195 vs 257
 (OR10x500-0.50_9, 46); ceiling 0.1 s of 45-95 s B&B, not done.
-**No cleanup-lane cap for the face LP** (`BEERS_PIN_CLEANUP_CAP=0`) on
+**No cleanup-lane cap for the face LP** (lane cap off) on
 neos-933966_0_100: the first face solve ran the engine into the
 20000-iteration limit, the selector got no point and turned the face rule
-off.  **The face LP native everywhere** (`BEERS_PIN_FACE_LP=0`): faster only on
+off.  **The face LP native everywhere** (`bilevel_node_lp_face_lane=off`): faster only on
 neos-933966 (30-node cap: face 37.6 vs 45.3 s); on the OR cells the lane is
 2-3x faster (the 2026-10-22 B&B anatomy), hence the decline-driven switch instead.  **Other starts for the first face solve** (the selector's, seed 0 on
 neos-933966_0_100: 17350 dual iterations from the node basis, 14.4 s):
@@ -2404,7 +2404,7 @@ a direct bound path into the lane (~5 us of 36 us per dive, <= 0.6 %).
 
 Report: pin-node-lp report on probe policy on the engine route;
 prototype patch `r35/g1-prototype.patch`, never committed.
-**Decision-yield floor** (`BEERS_PROBE_YIELD_GATE` / `_WINDOW`: stop an LP
+**Decision-yield floor** (a floor and a window W: stop an LP
 loop of an engine pass once its decisions over the trailing W effort-s fall
 below theta x W). Exact prefix simulation over 96 pass censuses (the seed panel of the large-LP probe-route study + the engine-route probe policy round): no (W,
 theta) cuts nursesched-sprint02's good-start row loop (420 LP refutations,
@@ -2419,7 +2419,7 @@ worth their price where they come at a moderate rate, and their rate does
 not tell the instances apart (cost per decision, LP solves per decision,
 iterations per decision relative to the root LP, base objective movement,
 re-solve pivots and decision cascades were all checked; nursesched sits
-mid-pack in each). **Rebase hold** (`BEERS_PIN_PROBE_REBASE_HOLD`: no base
+mid-pack in each). **Rebase hold** (no base
 re-solve after a capped one until the pass's first LP refutation): irp
 saves one capped 2000-iteration re-solve (pass LP 2.33 -> 2.03 s, same
 1643 sides), but neos-686190's first re-solve caps and the next one
@@ -2436,7 +2436,7 @@ dual phase 1 and leftovers round),
 and those decide nothing in either arm. Both passes end at the dead-tail
 gate after 2 effort-s with the same single (propagation) decision; the
 engine charges 75-92k ticks per iteration against native's 155-173k, so
-its tail lasts longer in wall. The tick clamp (`BEERS_PIN_TICKS_FLOOR`) never
+its tail lasts longer in wall. The tick clamp's floor never
 arms on the probe copy (no native iterations sampled there).
 
 ### Tick calibration: engine work model and PADM floor (2026-10-24)
@@ -2447,7 +2447,7 @@ effect.** Against wall at 2.1e8/s the M4f engine units over-charge sparse
 mid-size LPs as much as dense ones (OR10x250 3.2, interKP 2.9, eilB101 5.4
 at 7-28 nonzeros per row against xuLarge 4.2 / bmilplib 4.4); the 2x was
 engine against native ticks, and native ticks are no wall measure (the
-`BEERS_PIN_TICKS_CAP` band lifts h80x6320d's charge 4.7x towards them). A
+the tick-cap band lifts h80x6320d's charge 4.7x towards them). A
 per-nonzero (density) correction of PRICE alone does not close it: the
 engine's PRICE is a minority of its wall; the per-solve passes and the
 factor-line rate are the error. **Features that did not help** the
@@ -2458,7 +2458,7 @@ nnz per solve or per iteration (no gain); a minimax refit reaches 1.8-2.0,
 not 1.5, and leave-one-instance-out fails on the large-m few-iteration
 family (h80x node 0.37, neos-950242 node 0.51, sp98ic node 2.91 of the
 centre): their per-solve cost has no counted proxy yet. **The model as
-the charge (`BEERS_PIN_TICKS_MODEL=1`)**, the seed panel of the tick calibration
+the charge (the wall-calibrated engine model)**, the seed panel of the tick calibration
 (31 instances x 5
 seeds, `-t 300`): total 1.018, seed-robust losses air04-0.1 1.124 (0 / 5),
 mushroom-best 1.057, OR30x500-0.50_5 1.025, eilB101 1.162, nursesched-sprint02
@@ -2476,7 +2476,7 @@ nursesched-sprint02 knife edge is not a floor artefact:** with a floor
 that tracks wall (0.8x on that block) the root PADM 1st block still stops at
 93% of the 15.4k iterations it needs on seeds 0 and 1 (completes on 2, 4);
 its first alternation overruns the 3.74 s probe in wall time too.
-**The floor model as a knob (`BEERS_PADM_FLOOR_MODEL=1`)** tracks wall
+**The floor model as a knob** tracks wall
 better (charge/wall 0.24-1.61 against 0.00-5.0) but the seed panel of the tick calibration
 (31 instances x 5 seeds, `-t 300`) is 1.008 total with no seed-robust win
 or loss; its decision changes are nursesched-sprint02 seeds 2 and 4 (root
@@ -2487,7 +2487,7 @@ PRICE / sweep / auxiliary-solve counters that fed it.
 ### Lambda-cleanup residuals: W1 first calls, refactor interval (2026-10-24)
 
 Report: pin-node-lp report on λ-cleanup residuals.
-**A size-relative per-call iteration limit** (`BEERS_LAMBDA_CLEANUP_ROW_ITERS`,
+**A size-relative per-call iteration limit** (a limit relative to the row count,
 limit = 1e8 / cleanup rows): s250r10 cleanup 137.7 -> 6.4 s, but co-100
 never reaches its first optimal cleanup basis (it needs 2 x 10000 + 8767
 iterations, then answers 109+ calls, some of 5000-9555 iterations) and
@@ -2495,29 +2495,29 @@ loses the gap-zero overlay incumbent (gap 0.0645 % -> 0.208 %, seed 0). A
 node-relative budget fails the same way (the cleanup-lane time-limit study: W2
 Optimal calls reach
 1394-8136x the node LP's iterations). **Counting the lane's iterations
-against the native continuation's limit** (`BEERS_PIN_CLEANUP_LIMIT_TOTAL`):
+against the native continuation's limit** (lane and continuation sharing one limit):
 saves 9 % of a futile call but moves where long progress calls stop
 (co-100 nodes 217 -> 105, trees change on irp and air04_0_100).
 **A fixed larger update cap on the cleanup lane** (256): h80x replay
 0.585x but air03-0.1 1.42x, l152lav 1.36x, mod010 1.21x, sp98ic 1.30x.
-**The give-up as a default** (`BEERS_LAMBDA_CLEANUP_GIVEUP=3`, seed panel 0-4): more
+**The give-up as a default** (give up after 3 futile calls, seed panel 0-4): more
 nodes on nursesched-medium / s250r10 on every seed but no gap or time gain, and on co-100
 seed 2 the worker gave up before its first optimum and lost the overlay incumbent (gap
 0.0558 -> 0.208 %); seed 0 it cut cleanup time on nursesched-medium 71.7 -> 18.6 s
 and s250r10 137.7 -> 64.0 s with identical final gaps.  No time or gap gain on the
 panel; code removed in the first pruning pass. **The lane extension floor as a default**
-(`BEERS_PIN_CLEANUP_EXTEND_MIN=0`): pooled gap 0.927 but air04-0.1 B&B 1.15x (4 of 5 seeds
+(the lane's epoch-extension gate at 0): pooled gap 0.927 but air04-0.1 B&B 1.15x (4 of 5 seeds
 slower); stayed opt-in until the refactorisation-trigger study, whose relative
 extension rule (every
 engine) takes the h80x lane gain by default and leaves air04-0.1 on the
-cap, so the knob was removed.  Kept opt-in: `BEERS_PIN_ROW_POOL_TRIGGER`; proposed default
+cap, so the knob was removed.  Kept opt-in: the row-pool refactor trigger; proposed default
 `BEERS_LAMBDA_CLEANUP_PV_INCR=1` (see solver_options).
 
 ### Wall-calibrated work clock for the heuristics (2026-10-24)
 
 Report: pin-node-lp report on the tick split. **Moving the heuristics' clock
 to the engine model of the tick calibration loses search.** With
-the probe's gates held on the default clock (`BEERS_PIN_TICKS_SPLIT=1`), the
+the probe's gates held on the default clock (tick split mode 1), the
 callbacks' `synthetic_ticks` read the main LP's model charge, which is
 0.2-0.6x the default on mid-size engine node LPs, and that clock sees no
 other lane (cleanup workers, probe copies, PADM). Node heuristics then
@@ -2529,20 +2529,20 @@ over-count of the node LP was standing in for the unseen lanes. `=2`
 (heuristics stay on the gate clock) reproduces the default trees. A wall
 clock for the heuristics has to sum all lanes, not recalibrate one.
 **The root-PADM probe re-tune is instance-shaped.** `BEERS_PADM_PROBE=0.2`
-with `BEERS_PADM_FLOOR_MODEL=1` is chosen so nursesched-sprint02's first
+with the PADM floor model is chosen so nursesched-sprint02's first
 alternation (charged 3.59-3.74 s under the floor model) stops again on all
 seeds; it keeps nw04 (needs 6.6 of 9.0 s) and stops mushroom-best's dead
 first alternation at 9.0 of 9.09 s, both by margin of the same order as
 the seed spread, so it stays an opt-in pairing.
 **The floor model carries no win of its own (the seed panel of the tick
 split).** The pairing
-(`BEERS_PIN_TICKS_SPLIT=2` + `BEERS_PADM_FLOOR_MODEL=1` + `BEERS_PADM_PROBE=0.2`,
+(tick split mode 2 + the PADM floor model + `BEERS_PADM_PROBE=0.2`,
 31 instances x 5 seeds) is 0.988 overall, but both seed-robust wins (air04
 0.955, mushroom-best 0.689: dead first alternations cut shorter) come from
 the probe fraction alone; the floor itself only adds sp97ar's root incumbent
 (no gap change) and makes nursesched-sprint02 run its stopped first block
 about twice as long in wall time (1.03-1.06x on identical trees, against
-0.97x for `BEERS_PADM_PROBE=0.2` alone). **`BEERS_PIN_TICKS_SPLIT=2` is pure
+0.97x for `BEERS_PADM_PROBE=0.2` alone). **Tick split mode 2 is pure
 neutral** (1.001, identical decisions on every solved instance-seed): moving
 the deadline-like budgets to the calibrated model changes nothing measurable.
 Code removed in the first pruning pass (the split, the model, `gateEffort()`).
@@ -2557,20 +2557,20 @@ the probe, so the fraction alone cannot separate them.
 ### Lambda-cleanup lane on the time-limited set (2026-10-24)
 
 Report: pin-node-lp report on the λ-cleanup lane on the time-limited set.
-**Node-basis start after a tree jump** (`BEERS_LAMBDA_CLEANUP_NODE_START`,
+**Node-basis start after a tree jump** (an opt-in switch,
 never committed): jump-call iterations 2.2-10.8x on 7 of 8 instances
-(0.88x eilB101); the pool (`BEERS_LAMBDA_CLEANUP_BASIS_POOL`, removed in the
+(0.88x eilB101); the basis pool (removed in the
 second pruning pass) is the better
 jump start. **Removing the candidacy weight flips** (1 <-> 1.1 of
 `BEERS_LAMBDA_CLEANUP_NONCAND_W`, which are the bulk of the cost edits on
 air05/air03/h80x): replay iterations 0.92-1.06x on 14 traces, so the
 primal phase-2 work comes from the weights switching on and off with the
 node point, not from the tie-break; no knob.
-**Node-relative iteration cap** (`BEERS_LAMBDA_CLEANUP_ITER_CAP=4`, removed
+**Node-relative iteration cap** (4x the node's iterations, removed
 after the seed panel): seeds 0-4, total time air04-0.1 1.73x (5/5 slower),
 air05-0.1 1.24x (4/5), final gap l152lav-0.5 0.45 -> 1.75 % (4/5 worse),
 mod010-0.5 0.069 -> 0.185 % (3/4); the picks it gives up cost more than the
-iterations it saves. Kept: the back-off (then `BEERS_LAMBDA_CLEANUP_BACKOFF`, a
+iterations it saves. Kept: the back-off (then a
 former knob, a constant since the landing knob deletions; W1 gain on all
 seeds, no seed-robust loss).
 
@@ -2580,9 +2580,9 @@ Report: pin-node-lp report on the small-LP fixed cost.
 **Cheaper entry perturbation** (ic97: perturbation + shift removal are 40 %
 of the engine's warm-solve time, 77 of 191 us per solve): Koberstein's
 section 6.3.1 stall rule instead of the entry perturbation
-(`BEERS_PIN_PERTURB_LAZY=1`), nonbasic columns only (`BEERS_PIN_PERTURB_BASIC=0`)
+(the lazy form), nonbasic columns only
 and only solves entering with >= 5 infeasibilities
-(`BEERS_PIN_PERTURB_MININF=5`) all need fewer replay iterations, but the trees
+(at least 5 entry infeasibilities) all need fewer replay iterations, but the trees
 grow: 12-instance panel B&B 1.36x / 1.10x / 1.15x, general30 1.34-1.56x,
 lseu 1.22-1.89x, ic97 nodes 1.9-5x. The perturbation's tree value is the
 optimal-face vertex it selects, which needs the basic columns perturbed. Code
@@ -2600,13 +2600,13 @@ keep the cheaper by charged work, then by iterations): the work model
 charges the tau FTRAN above its time and the alternating trial does not
 predict the sustained iteration counts (eilB101 trial 121 vs 137
 iterations in favour of approximate, sustained 127 vs 104 for exact);
-removed. Kept opt-in then: `BEERS_PIN_CLEANUP_EXACT_ROWS`,
-`BEERS_LAMBDA_CLEANUP_BASIS_POOL`; both neutral in the 2026-10-24 campaign,
+removed. Kept opt-in then: exact cleanup-lane weights on small LPs and
+the cleanup basis pool; both neutral in the 2026-10-24 campaign,
 code removed in the second pruning pass (section below).
 
 ### Lambda-probe and lambda-cleanup lanes (2026-10-22)
 
-Shipped: `BEERS_LAMBDA_PROBE_SURVIVOR_SKIP` and `BEERS_LAMBDA_CLEANUP_SHARE_PV`
+Shipped: the λ-probe survivor skip and the shared cleanup pair values
 (constants since the landing cleanup; see solver_options' Removed options). Measured and dropped
 (pin-node-lp report on the λ-probe pass and lanes):
 **implied refutations** (stop a deep probe once its cascade sets the dual of
@@ -2634,7 +2634,7 @@ changes the next call's warm start, so it is not trajectory-neutral.
 
 ### Probe decision-value gate refinement (2026-10-22)
 
-Shipped: `BEERS_PROBE_VALUE_GATE=5` (bit 4: propagation refutations and
+Shipped: the decision-value gate in mode 5 (`kProbeValueGate`; bit 4: propagation refutations and
 decision cascades make a batch informative). Tried and rejected on the way:
 **propagate every decision while the gate is on** (to have each batch's
 cascade complete at its own verdict): h80x6320d fell from 4294 to 3
@@ -2649,8 +2649,8 @@ probe gates' wall with native's): over 31 probe passes native's ticks per
 iteration range 3.4-331 per row and native's ticks per wall-microsecond
 222-1408, so no per-row or per-wall rule reproduces native's clock; the
 engine/native tick ratio spans 0.01-2.7 on the same panel. **Ratio-test
-knobs on mushroom-best's probe sides** (`BEERS_PIN_PERTURB_TIES=0`: 7.2k ->
-35.6k iterations; `BEERS_PIN_TIE_BREAK=2`, `BEERS_PIN_TIE_PINNED_ROWS=10000`:
+knobs on mushroom-best's probe sides** (no tie ladder: 7.2k ->
+35.6k iterations; tie-break mode 2, the pinned gate at 10000 rows:
 iterations and per-iteration cost unchanged).
 (pin-node-lp report on out-of-tree losses of the engine route.)
 
@@ -2665,13 +2665,13 @@ OR10x250-0.50_1/_2 46/40 -> 12/15, sp97ar 3189 -> 2840. An idle base
 re-solve only says the LP optimum already satisfies the decided side; the
 fixing still feeds propagation, separation and the final root bound. The
 panel of the probe decision-value gate study had no such instance.
-`BEERS_PROBE_VALUE_GATE=1` stayed as an opt-in until the squashed PR #49
+Gate mode 1 stayed as an opt-in until the squashed PR #49
 review fixes (2026-11-12); the switch itself was removed on 2026-11-19
 (solver_options, Removed options).
 
 
 (pin-node-lp report on the probe decision-value gate.)
-Shipped: `BEERS_PROBE_VALUE_GATE=1` (idle refutations do not revive the
+Shipped: gate mode 1 (idle refutations do not revive the
 yield stall). **The dead-tail clock alone (bit 2)** stops ns1688347 at
 eval 1190 of 1376 instead of ~730: with no moving decision the allowance is
 the 2 effort-s floor, and the engine's probe solves are charged ~8k ticks
@@ -2740,7 +2740,7 @@ reports and scripts: evaluation `scratchpad/overnight-node-lp-20261017/`
 ### Perturbation candidates at campaign scale (2026-10-25, pins a6138a399 and b7cc39aef)
 
 `BEERS_PIN_PERTURB_MAX_ROWS=5000` (`PERT5K`, no entry perturbation on the
-large KKT LPs) and `BEERS_PIN_PERTURB_SHADOW=1 BEERS_PIN_PERTURB_REUSE=32`
+large KKT LPs) and the shadow dual with the perturbation reused for 32 solves
 (`SR`, the large-KKT per-solve cost round) against the ON arm of the same
 binary, 300 s, single runs:
 
@@ -2775,10 +2775,10 @@ removed (below).
 
 ### Shadow duals, response reuse and their gates (2026-10-25; code removed)
 
-The large-KKT per-solve cost round's `BEERS_PIN_PERTURB_SHADOW=1` (a copy of d
+The large-KKT per-solve cost round's shadow dual (a copy of d
 carried through the dual
 pivots replaces the shift removal's BTRAN + PRICE) and
-`BEERS_PIN_PERTURB_REUSE=32` (the perturbation's response d(xi) carried and
+the reuse for 32 solves (the perturbation's response d(xi) carried and
 re-applied at the next entry) were removed from `DualSimplex` after the
 perturbation-gate study;
 
@@ -2807,9 +2807,9 @@ seed-paired concurrent panels, seeds 0-4, 300 s, 0 disagreements):
 - the probe route pays the copy without using it (sp97ar 526 shadow solves,
   18 removals): probe solve 956 -> 1161 us, 0.3 s per run;
 - gates built and dropped (not default candidates):
-  `BEERS_PIN_PERTURB_SHADOW_MIN_ROWS=2000` (bitwise off below the gate,
+  a 2000-row minimum for the shadow (bitwise off below the gate,
   80 / 80 runs) alone: B&B 0.987, solved 0.969, time-limited nodes 1.067;
-  `BEERS_PIN_PERTURB_SHADOW_ROUTE` (lane mask; node lane only, node-capped
+  a lane mask for it (lane mask; node lane only, node-capped
   B&B against ungated: sp97ar / sp98ic / h80x6320d within 3 %, nw04 1.075
   vs 1.015, neos-1337307 0.994 vs 0.969); a "lazy"
   shadow after the first perturbed solve is what the code already did
@@ -2826,7 +2826,7 @@ B&B indicative, iterations exact):
   the lane gains from the unperturbed vertex too (sp98ic lane iterations
   0.475 vs 1.229 of the perturbed default) -- not kept;
 - **tie ladder scale on the newly unperturbed LPs**
-  (`BEERS_PIN_TIE_SCALE_LARGE`): `0` (= 100) nw04 iterations 0.70 (30: 0.885),
+  (`PinConfig::perturbScaleLarge`): `0` (= 100) nw04 iterations 0.70 (30: 0.885),
   neos-1337307 1.65 (1.85), but node solves sp97ar / sp98ic / h80x6320d
   +5-17 % and neos-686190 worse; `10` worse everywhere -- 30 stays;
 - **gate 6000** (excludes neos-686190, m = 5500) not run: neos-686190 is
@@ -2842,13 +2842,13 @@ Second pruning pass under the owner's rule (an opt-in path without measured
 value is deleted); defaults bitwise unchanged against `fc78ff64e` (report
 pin-node-lp report on the second pruning pass). The numbers:
 
-- **`BEERS_PIN_PERTURB_COLD`** (M4b; entry perturbation on cold restores):
+- **Entry perturbation on cold restores** (M4b):
   OR30 replay of 3000 records, 134.8 vs 64.8 iterations per cold restore
   (native 48.8), tree wall -15 % (general30 -3 %) without it; node counts
   identical with and without it on general30, enigma, interKP (seeds 0-3);
   the OR tree study (pin-node-lp report on the OR trees): `=1` stays inside ON's band on
   OR10x500_2 / OR30x100. Negative on time, neutral on trees.
-- **`BEERS_PIN_CLEANUP_EXACT_ROWS`** (the small-LP fixed-cost study; exact DSE
+- **Exact cleanup-lane weights on small LPs** (the small-LP fixed-cost study; exact DSE
   weights on cleanup LPs
   with >= m rows): replay us/call approximate -> exact eilB101 (m=1409)
   8701 -> 7521, air05-0.1 3933 -> 2481, air04_0_100 830k -> 700k, but
@@ -2858,7 +2858,7 @@ pin-node-lp report on the second pruning pass). The numbers:
   pin_node_lp_completion.md) total 1.006 espresso / 0.995 lungo, B&B
   1.005 / 0.998. No family moves beyond 1 %; no size gate separates
   air03 / nw04 from eilB101 / air05.
-- **`BEERS_LAMBDA_CLEANUP_BASIS_POOL`** (the small-LP fixed-cost study; pooled
+- **The cleanup basis pool** (the small-LP fixed-cost study; pooled
   optimal bases for cleanup
   calls after a tree jump, gated on 16 edits and an iteration EWMA of 20):
   on eilB101 the 14 % of calls after a jump take 49 % of the cleanup time;
@@ -2867,7 +2867,7 @@ pin-node-lp report on the second pruning pass). The numbers:
   change; campaign `64a9de5ec` arm EXACT-POOL (with `EXACT_ROWS=500`) total
   1.008 espresso / 0.992 lungo, B&B 1.002 / 0.994. The jump calls are too
   small a share of whole runs to move a family.
-- **`BEERS_PIN_DIVE` (`=1`, `=2`) with `BEERS_PIN_WORK_CAP`** (M8b, the
+- **Heuristic dives on the engine (modes 1 and 2) with the engine work cap** (M8b, the
   general-bilevel coverage study;
   heuristic dive node solves and the root-evaluation CLNS rungs on the
   engine, the remaining deterministic work as an iteration cap): M8b `=1`
@@ -2881,8 +2881,8 @@ pin-node-lp report on the second pruning pass). The numbers:
   general-bilevel coverage study's panel
 
   did not survive the families.
-- **`BEERS_PIN_MIP_NODES`** with `BEERS_PIN_STRONG`, `BEERS_PIN_MIP_PERTURB`,
-  `BEERS_PIN_SB_SHADOW` (M8, M8b, the MIP-node LP kernel round;
+- **Integer-tree node LPs on the engine** with strong branching on the engine, its own perturbation
+  and the strong-branching shadow (M8, M8b, the MIP-node LP kernel round;
   integer-branching and sub-MIP tree
   nodes, their strong-branching trials on the engine): M8 panel B&B 1.13x
   native (8 instances x 2 seeds; every native trial or dive between nodes
@@ -2898,27 +2898,27 @@ pin-node-lp report on the second pruning pass). The numbers:
   only the binarized-leader network-interdiction models; the strong-branching
   route was reached only through it (default runs: `sb_shaped=0` on every
   mip-lp run of the second pruning pass's bitwise set).
-- **`BEERS_PIN_ROOT_ROUTE`** (M10; warm re-solves of the main root LP on the
+- **The root route** (M10; warm re-solves of the main root LP on the
   engine): 10 instances x 2 seeds root seconds geo 1.002, total of solved
   runs 1.020, 0 declines, objectives identical; the main LP's root
   re-solves are 5-15 per root and milliseconds in total except on a large
   separation LP (neos-933966 8.8-11.5 -> 6.1-8.0 s); the root cut loop can
   follow another degenerate vertex (general30-10: 11 -> 13 rounds, another
   tree). Neutral on time, a tree reseed elsewhere; never campaigned.
-- **`BEERS_PIN_CACHE_PATH`** (M4d; checkpoint-cache class for the live
+- **Checkpoint-cache path tracking** (M4d; checkpoint-cache class for the live
   state's checkpointed ancestors): removes OR30's misses (475 misses of 78
   plunge starts) like the default plunge tier, but keeps up to 256
   unrequested dive states: cap6000 node rate -4 %, up to 33 MB. Dominated
   by the plunge tier.
-- **`BEERS_PIN_CLEANUP_CLAMP=1`** (the cleanup-lane study of the air05 / eilB101
+- **The cleanup lane's clamp** (the cleanup-lane study of the air05 / eilB101
   pathology; the M6b behaviour: work-deadline
   cleanup requests on the lane engine under a derived iteration cap): on
   eilB101 the engine ran 2.9x native's iterations per clamped call and
   stopped short of Optimal on 174 of 191 solves (11.3 s vs native 2.1 s);
   B&B 21.5 s vs 12.2 s geo (4 seeds) with native routing, the default
   since the cleanup-lane study of the air05 / eilB101 pathology (2026-10-20).
-- **`BEERS_LAMBDA_PROBE_EXPLORE_ROTATE`, `_DEEP_EXPLORE_GROW`,
-  `_DEEP_UNTIL_HIT`** (the OR tree study's variants of the λ-probe deep gate,
+- **Rotating exploration, a growing deep exploration and deep probing
+  until a hit** (the OR tree study's variants of the λ-probe deep gate,
   pin-node-lp report on the OR trees): against the then default deep share 0.05,
   ROTATE and GROW=8 took OR10x500-0.50_6.dat-0 from 365 to 131 / 129
   median nodes (OR panel nodes 0.89 / 0.88, controls bit-identical), but
@@ -2932,59 +2932,59 @@ Third pruning pass under the owner's rule (an opt-in path without measured
 value is deleted); defaults bitwise unchanged against `6cfe10732` (report
 pin-node-lp report on the third pruning pass). The numbers:
 
-- **`BEERS_PIN_PERTURB_ADAPT`** (`_SHARE`, `_MIN`, `_MULT`; the second node-LP
+- **An adaptive entry perturbation** (with its share, minimum and multiplier; the second node-LP
   iteration comparison: entry
   perturbation applied mid-solve, or at entry from an EWMA, on the LPs the
   size gate leaves unperturbed): neos-933966 same-basis iterations 1.4x
   (in-solve trigger, share 0.2 after 100 iterations) and 1.65x (EWMA entry
   form) of the unperturbed default; the all-structural form neutral.
-- **`BEERS_PIN_PERTURB_BASIC=0`, `BEERS_PIN_PERTURB_MININF=<k>`,
-  `BEERS_PIN_PERTURB_LAZY=1`** (the small-LP fixed-cost study; cheaper forms of
+- **Perturbing nonbasic columns only, a minimum entry-infeasibility count
+  and the lazy form** (the small-LP fixed-cost study; cheaper forms of
   the entry perturbation
   on small node LPs): fewer replay iterations (ic97 0.91-0.94x, `MININF=5`
   ic97 replay wall 0.82x), but the trees grow: 12-instance panel B&B
   1.10x / 1.15x / 1.36x, general30 1.34-1.56x, lseu 1.22-1.89x, ic97 nodes
   1.8-4.3x in every arm, one extra ic97 time limit with `LAZY=1`. See the
   small-LP fixed-cost section above.
-- **`BEERS_PIN_TIE_AVOID_ZEROCOST`** (S2; Harris-group entering choice that
+- **Avoiding zero-cost columns in ties** (S2; Harris-group entering choice that
   avoids zero-cost structurals): general30 7704-8615 nodes, against
   6909-7581 unperturbed and 5068-5424 with the entry perturbation (S2
   vertex study, 8 seeds).
-- **`BEERS_PIN_FLIP_KEEP`, `BEERS_PIN_HARRIS_FIXED`** (the second node-LP
+- **Keeping flips and a fixed Harris tolerance** (the second node-LP
   iteration comparison; BFRT slope reserve,
   fixed Harris factor): same-basis iterations with reserve 0.1 / 0.01
   enigma 1.01 / 1.00, OR10x500_10 0.97 / 1.03, interKP-500 1.00; a fixed
   full-tolD Harris factor air04 1.00 / 0.98, ns1688347 within noise.
   Neutral.
-- **`BEERS_PIN_FROZEN_RANDOM`** (S2b; hashed per-variable random factors,
+- **Frozen random factors** (S2b; hashed per-variable random factors,
   the analogue of frozen random vectors): 4 seeds, node-limited, no tree
   effect beyond seed noise (OR30x100 gap at 100k nodes 4.0-6.8 % vs
   4.8-6.8 %, ic97 and the panel unchanged).
-- **`BEERS_PIN_PERTURB_AGAIN`** (the cutoff-iteration study's switch for an M4
+- **A second perturbation** (the cutoff-iteration study's switch for an M4
   member: the tie ladder re-shifts columns whose cost is already shifted):
   replay only. The cutoff-iteration study, 447
   interKP cutoff records from identical starts, 54.6k -> 47.9k iterations
   (at most 12 %, against 2x from the scaling fix the cutoff-iteration study
   shipped instead); the interKP-500-100-1-4 / ns1688347 loser study:
   restores 61-70k against native 44k, rejected. Never run as a tree arm.
-- **`BEERS_PIN_FREE_HARRIS`** (the first node-LP iteration comparison against
+- **Harris slack for free candidates** (the first node-LP iteration comparison against
   the tuned dual simplex; Harris slack for free ratio-test candidates):
   measured neutral in the first node-LP iteration comparison against the tuned
   dual simplex's air04 / air05 degenerate-pivot study; the interKP-500
   per-iteration cost study's interKP cutoff replay inside the 1.75-2.14 band
   (default
   2.06) of all ratio-test variants. Never a tree arm.
-- **`BEERS_PIN_PARTIAL_SEED_ROWS`** (M4e; exact DSE weights only for the
+- **Partially seeded DSE weights** (M4e; exact DSE weights only for the
   rows infeasible after a cold install on large LPs): neos-1337307 -17 %,
   drayage 1.8x and neos-950242 2.3x slower (M4e); the replay of the MIP-node
   LP kernel round (binarized-leader rndgraph/tree) 1.08 / 0.99 /
   1.00, with 268 live exact seeds per run (checkpoint hits serve the
   restores).
-- **`BEERS_PIN_CLEANUP_PHASE2`** (M6a; primal phase 2 for the shift-removal
+- **Primal phase 2 in the cleanup lane** (M6a; primal phase 2 for the shift-removal
   clean-up of node-LP solves without cost edits): never measured. Removed
   as an opt-in path without shown value; the cost-edit solves of the
   cleanup lane keep primal phase 2.
-- **`BEERS_PIN_NODE_LP_STRICT_FARKAS`, `BEERS_PIN_CUTOFF_EXACT`** (M2-M4b;
+- **Strict Farkas certificates and exact cutoff checks** (M2-M4b;
   stricter Infeasible certificate on node LPs, exact-LP cutoff bound):
   never run as arms; only the environment switches went at first.  The strict Farkas study
   (2026-11-10) made the tolP-relaxed Farkas test the only rule on every
@@ -2994,7 +2994,7 @@ pin-node-lp report on the third pruning pass). The numbers:
   solver's absolute standard; the λ-cleanup lane keeps the relaxed test
   (see [pin_node_lp.md](pin_node_lp.md#47-the-infeasibility-rule) and the
   note in the decline-path study's entry).
-- **`BEERS_PIN_CLEANUP_SECONDARY`** (`_TOL`, `_EPS`; the cleanup-lane study of
+- **The lane's secondary objective** (with its tolerance and epsilon; the cleanup-lane study of
   the air05 / eilB101 pathology: minimum lambda-mass
   vertex of the min-gap face after each Optimal cleanup solve, mode 3 as a
   static cost term): pick agreement with the native cleanup up to 96-100 %
@@ -3002,20 +3002,20 @@ pin-node-lp report on the third pruning pass). The numbers:
   panel (eilB101 1.65, air04 1.21, 2AP05 1.14, lseu 0.80), lane cost per
   call 1.4-2.8x; mode 3 inexact (eilB101 objective 430 vs 0, 24 % of
   enigma objectives off by up to 0.9 %).
-- **`BEERS_PIN_CLEANUP_WEIGHTS=exact`** (M6b; exact DSE weights on every
-  cleanup LP): the all-LP form of `BEERS_PIN_CLEANUP_EXACT_ROWS` (the second
+- **Exact cleanup-lane weights** (M6b; exact DSE weights on every
+  cleanup LP): the all-LP form of the small-LP exact weights (the second
   pruning pass above,
   campaign-neutral at m >= 500) without the row gate, so it also pays the
   +2-17 % us/call the small-LP fixed-cost study measured on every cleanup LP
   below 500 rows (and
   air03 / nw04 1.20x / 1.17x). M6b chose the approximate update for -5..-10 %
   us/call on all six replay traces.
-- **`BEERS_PIN_NODE_LP_SPARSE_OPTIMAL_ONLY`** (M3; native re-solve of every
+- **Accepting only Optimal engine outcomes** (M3; native re-solve of every
   non-Optimal engine outcome): an A/B of the result contract whose
   question is answered: returned Cutoff / Infeasible claims do not drive
   the tree differences (M3 interKP, STOP-air04 267 nodes as the default,
   the OR tree study inside ON's band on OR10x500_2 / OR30x100).
-- **`BEERS_PIN_SCALE=0`** (the interKP-500 per-iteration cost study; unscaled
+- **Unscaled engine loads** (the interKP-500 per-iteration cost study; unscaled
   engine LP): declines on general30 / enigma and one enigma disagreement in
   the interKP-500 per-iteration cost study's 31-trace replay; its interKP
   advantage (cutoff iterations 1.02x native vs 2.06x) was the cutoff-iteration
@@ -3023,68 +3023,68 @@ pin-node-lp report on the third pruning pass). The numbers:
 
   defect, fixed in the scaling, after which `SCALE=0` gave no gain (the
   interKP-500-100-1-4 / ns1688347 loser study).
-- **`BEERS_PIN_PERTURB=2`, `=4`** (M4 lazy candidacy form, S2 post-solve
+- **Entry perturbation modes 2 and 4** (M4 lazy candidacy form, S2 post-solve
   face walk): general30 7812-8849 nodes with `=2` (native 4895-5617); with
   `=4` general30 5971 / 6149 / 6822 and enigma 39337 / 57080 / 88409 nodes
   (min / median / max, 8 seeds) against the default `=1` 5068 / 5105 / 5424
   and 19337 / 20406 / 29455.
-- **`BEERS_PIN_TICKS=rate`** (the M4 per-iteration native-rate charge of the
+- **The `rate` tick charge** (the M4 per-iteration native-rate charge of the
   engine): 0.03-1.30 of native's ticks on the M4f replay records against
   0.46-2.43 for the work model; it under-charged neos-1337307 so that node
   PADM kept its full budget; trees inside ON's band in the OR tree study.
-- **`BEERS_CCUT_NO_BTRAN_REUSE`** (complementarity cuts: no reuse of the
+- **No BTRAN reuse in the cut separator** (complementarity cuts: no reuse of the
   basis-inverse row for the tableau row): bit-identical coefficients by
   construction; never set in a recorded run.
-- **`BEERS_CUT_DEPTH`, `BEERS_CUT_DEPTH_STEP`** (depth gate and decaying
+- **A cut depth gate and its step** (depth gate and decaying
   budget of node complementarity cuts): never set in a recorded run; they
   tune node separation, off by default since 2026-09-09.
-- **`BEERS_CUT_LIMIT`** (temporary override of the node cut cap): three
+- **A node cut cap override** (temporary override of the node cut cap): three
   `candsel-sweep` runs at `=5` without a recorded verdict; node separation
   is off by default.
-- **`BEERS_NODE_EDGEWT`** (node-LP dual edge-weight override): a
+- **A node-LP edge-weight override** (node-LP dual edge-weight override): a
   self-labelled experiment, never set in a recorded run; the HiGHS option
   `simplex_dual_edge_weight_strategy` still reaches the node LP.
-- **`BEERS_NODE_NO_PERTURB`** (node-LP native cost perturbation off): an
+- **No node-LP cost perturbation** (node-LP native cost perturbation off): an
   ablation arm never set in a recorded run; the HiGHS option
   `dual_simplex_cost_perturbation_multiplier` still reaches the node LP.
-- **`BEERS_SD_CAPBOUND=<Z>`** (eager capacity bound in the static McCormick
+- **An eager capacity bound** (eager capacity bound in the static McCormick
   rows from a hand-supplied incumbent): dominated by the default lazy
-  separator (`HBS_SD_CAPBOUND_LAZY`, 23 of 24 rndgraph-50/80 stems closed
+  separator (`bilevel_sd_capacity_bounds`, 23 of 24 rndgraph-50/80 stems closed
   at 60 s against 21 for the eager knob with a hand-supplied Z) and unsafe
   when Z undershoots. C1.d's stand-down under it (`witness_ubs_final`) went
   with it; a future optimality-valid writer of witness ubs must bring that
   stand-down back (`ll_presolve.h`, `apply_dominated`).
-- **`BEERS_GREEDY_COMPLETION_CORNER`, `BEERS_GREEDY_CORNER_FIRST`** (root greedy:
+- **The corner as completion seed and first seed** (root greedy:
   the all-lb corner as a completion seed, and corner-first order): the
   reorder alone is inert (supportcase6, eilA101-2, tbfp-network: every seed
   TIME_LIMIT), the corner is an arbitrary leader whose follower LP may be
   infeasible, and two full-cap seeds doubled cuanza's greedy-root time
   (42.43 -> 84.35 s, nothing found).
-- **`BEERS_GREEDY_FOLL_WARMSTART`** (greedy's first follower solve from the
+- **A warm-started first follower solve** (greedy's first follower solve from the
   root LP point): `ex9_0_100` 22.90 s cold -> 44.98 s warm, same
   incumbent; with first-solve presolve nothing found (61.41 s).
-- **`BEERS_HEUR_ALL`** (attribution mode: every root chain engine runs past
+- **All root engines past their gates** (attribution mode: every root chain engine runs past
   the soft pool): a measurement arm whose measurement is done
   (`heurattr-attr-300`, the evidence behind the greedy coupling gate).
   Re-adding it is the way to re-attribute the chain.
-- **`BEERS_HEUR_POOL_FULL`** (lift the legacy pool ceiling): never set in a
+- **An unceilinged pool** (lift the legacy pool ceiling): never set in a
   recorded run; redundant since the fraction pool became the default.
-- **`BEERS_ROUND_NODES`, `BEERS_ROUND_NODE_SECS`** (node re-fires of the
+- **Node re-fires of the rounding polish and their time cap** (node re-fires of the
   rounding polish): retired as negative in the 2026-07-30 node-heuristic
   sweep, off since; root rounding stays.
-- **`BEERS_SLATER`, `BEERS_SLATER_ALPHA_LP`** (Slater-type aggregate dual
+- **Slater dual bounds and their LP-computed alpha** (Slater-type aggregate dual
   bounds, 850 lines): `slater-apply-300` geomean 1.275, 64 slower / 0
   faster, 29 setup SIGKILLs; `slater-row-300` identical to `apply` (the
   certificate row inert). The later deadline and box-alpha default were
   never re-measured. Exact alpha LPs (`ALPHA_LP`) gave the same coverage
   as the box value at ~580x its time on general20-20-10-20-20-4.
-- **`BEERS_PADM_IPM`, `PADM_IPM_INIT`** (barrier for PADM's first cold
+- **IPM initialisation of PADM** (barrier for PADM's first cold
   solves): slower than cold primal simplex on xuLarge / bmilplib; never
   set in a recorded run.
-- **`BEERS_PADM_NODE_DEPTH`, `HIGHS_USERSOL_MIN_DEPTH`** (depth gate of the
+- **The node-PADM minimum depth** (depth gate of the
   node-PADM cadence and its transport): within noise, losing 2 TL-edge
   solves in the 2026-07-04 sweep; never installed since.
-- **`BEERS_PADM_PENALTY`** (environment alias of `-Q`): never set in a
+- **The PADM penalty variable** (environment alias of `-Q`): never set in a
   recorded run; `-Q` stays.
 
 ### Engine refactor policies and cutoff-trigger modes removed in the PR #49 review fixes (2026-11-10)
@@ -3095,7 +3095,7 @@ levers end as default or deleted); defaults bitwise unchanged against
 the removed knobs are rows of [Removed options](solver_options.md#removed-options)).
 The numbers that decided them:
 
-- **`BEERS_PIN_REFACTOR=cost`** (M4g, the E1 cost rule ends every epoch,
+- **The cost refactor rule** (M4g, the E1 cost rule ends every epoch,
   with memory guard, eta-growth guard, E2 pivot retry and E3 solve-end
   refactor; `reports/M4g-kernel-log.md` section 2, same binary, 3
   alternating reps, cost / legacy tree time): interKP-500-100-2-2 **0.641**
@@ -3103,23 +3103,23 @@ The numbers that decided them:
   0.990 / 1.009, but air04 **1.034** and air05 **1.092** (refactors
   1538 -> 2559 and 4092 -> 7037, 1.7x more), drayage 1.043, bmilplib_410_10
   1.045, ns1688347 1.227 (path chaos). Not adopted.
-- **`BEERS_PIN_REFACTOR=legacy`** (the update cap halved to 16 on drift and
-  regrown after clean refactors; with it `BEERS_PIN_DRIFT_MODE`, `_REGROW`,
-  `_REGROW_ROWS`, `_THRESHOLD`): M4g section 6, nohalve / legacy:
+- **The legacy refactor rule** (the update cap halved to 16 on drift and
+  regrown after clean refactors; with it its drift mode, regrowth,
+  row gate and threshold): M4g section 6, nohalve / legacy:
   interKP-500-100-2-2 **0.609** (refactors 8509 -> 2499, 342 -> 186 us/it),
   OR10x500-0.50_10 0.942, OR30x250 0.963, air / drayage / bmilplib / cap6000
   / xu identical pivot paths, 11-trace panel <= 1.027 (ns1688347 1.71 is
   path chaos, 0.75-1.52 across every variant). `nohalve` has been the
   default since; the cost rule itself stays as the end of the epochs that the
   large-base kernel cost study / the refactorisation-trigger study extended.
-- **`BEERS_PIN_CUTOFF_SCREEN`** modes (M7b, `reports/M7b-kernel-log.md`
+- **Cutoff screen** modes (M7b, `reports/M7b-kernel-log.md`
   item 1): the default screen (c^T x as an upper estimate of L(y0), full
   C5 check only when it clears the cutoff) took xu checks 49 -> 16 (all
   claims), passes 114 -> 16, cutoff cycles 147 -> 3 ms, cap6000 604 ->
   208 ms. Mode 2 (unscreened first crossing): xu checks 16 -> 39 (+10 %
   tree), bmilplib 24 -> 61 (+20 %), general30 +1 %. Mode 3 (old cadence,
   screened): claims later, xu 1699 -> 1885 iterations (+9 % tree). Mode 0
-  (the pre-M7b cadence, `BEERS_PIN_CUTOFF_INTERVAL`) is what the screen
+  (the pre-M7b cadence of a fixed interval) is what the screen
   replaced: 33 of its 49 xu checks failed.
 
 ## 2. Unsound reductions — do not re-enable

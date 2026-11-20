@@ -123,7 +123,7 @@ mismatches on six pair-tree instances).
 
 ### The infinite entry of a one-infinity side (2026-10-25)
 
-A constant since the landing cleanup (the knob `BEERS_PROP_ROW_INF_SKIP` was
+A constant since the landing cleanup (its switch was
 removed with its off arm).
 
 A side with exactly one infinite contribution can only deduce on that
@@ -265,11 +265,11 @@ one unit per pair.
 
 ### Row-side fixpoint and stale capacity (2026-10-25, removed in the first pruning pass)
 
-The opt-in `BEERS_PROP_ROW_FIXPOINT` (skip a row side none of whose inputs
+The opt-in row-side fixpoint (skip a row side none of whose inputs
 changed since its last scan, by per-row dirty flags and a loosening epoch;
 level 2 also a one-infinity side whose cached infinite entry cannot
 tighten) was trajectory-identical but gained nothing outside the batch
-drift, and its class-b companion `BEERS_PROP_ROW_STALE_CAP` was negative at
+drift, and its class-b companion, the stale capacity cap, was negative at
 campaign scale.  Both were removed in the first pruning pass with their
 template copies of the
 row scans and activity updates; numbers in

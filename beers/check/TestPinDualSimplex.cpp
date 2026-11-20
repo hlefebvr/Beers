@@ -2004,7 +2004,7 @@ void testCostEditSeed(uint32_t seed, int trials, RandomStats& st, CostStats& cs)
     ds.config().primalPerturb = U(rng) < 0.8;
     if (U(rng) < 0.3) ds.config().primalPerturbAfter = 0;
     ds.config().entryPerturb = U(rng) < 0.5;
-    // Lane perturbation (BEERS_PIN_CLEANUP_PERTURB=2 on cleanup LPs >= 1000
+    // Lane perturbation (the cleanup lane form on LPs with >= 1000
     // rows): the perturbation also on cold solves and with free structurals.
     if (lane && ds.config().entryPerturb) {
       ds.config().perturbColdSolves = true;

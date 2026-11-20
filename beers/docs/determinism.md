@@ -162,13 +162,13 @@ In deterministic mode the same budgets are driven by cumulative simplex WORK -- 
 
 so ticks track wall time about 13x better. The residual 3x is a documented tolerance, not exactness: a budget calibrated to T seconds is T within roughly that factor across model classes.
 
-With the independent engine on (the default; `BEERS_PIN_NODE_LP=0` disables it) the pair-tree node LPs are solved by the own engine (`pin_node_lp.md`), which adds its own work to the same clock in native tick units (M4f, `M4f-seam-log.md`). Over 13 recorded node-LP traces the engine's charge is 0.46-2.43 of native's ticks on the same records. Native's tick counts only update (eta) work and hyper-sparse reach, so it is no exact work measure either: over those traces native ticks per native second range 18x (cap6000 3.6e7/s .. OR30 6.6e8/s). The earlier charge (iterations x native ticks per iteration of the adapter's own native solves, `BEERS_PIN_TICKS=rate`, removed 2026-10-25) was 0.03-1.3 and left node PADM unclamped on neos-1337307_0_100.
+With the independent engine on (the default; `bilevel_node_lp_engine=off` disables it) the pair-tree node LPs are solved by the own engine (`pin_node_lp.md`), which adds its own work to the same clock in native tick units (M4f, `M4f-seam-log.md`). Over 13 recorded node-LP traces the engine's charge is 0.46-2.43 of native's ticks on the same records. Native's tick counts only update (eta) work and hyper-sparse reach, so it is no exact work measure either: over those traces native ticks per native second range 18x (cap6000 3.6e7/s .. OR30 6.6e8/s). The earlier charge (iterations x native ticks per iteration of the adapter's own native solves, the former `rate` charge mode, removed 2026-10-25) was 0.03-1.3 and left node PADM unclamped on neos-1337307_0_100.
 
-**Wall calibration of the engine's charge (2026-11-15).** On the same tree and box the clamped charge ran 1.03-2.41x native's ticks per wall second on the λ-probe's 13 cells (median 1.70; 0.70 pg5_34_50_50 .. 3.86 h80x6320d, whose tick floor bound on 99 % of its charges, 17.6 cap6000 whose native node LPs run at 1.1e7 ticks/s): the work units match native's ticks per iteration, but the engine runs those iterations 1.3-2.1x faster. The charge is now scaled by the constant `kPinTickScale` (0.59 = 1 / 1.70, `lp_iface/PinEditLog.h`) after the clamp, so one engine tick costs about the wall of one native tick on the median tree (OR and general30 cells 0.95-1.06x after the scale). The residual per-family spread is native's: no deterministic engine counter (the work-unit parts, PRICE entries, BFRT flips, refactor fill, solves, iterations, m x iterations, (m + n) x solves, subsets of up to four) predicts native's per-cell rate (leave-one-out 6.1x over 28 cells), so the factor is one constant. Native routes are unchanged by construction (engine off: identical trees). The λ-cleanup lane's charge (same work units, no clamp) stays unscaled: against `BEERS_PIN_CLEANUP=0` on the same binary its rate is 0.72-1.01x native's on the OR30x100 / sento1 / OR30x250 / nursesched trees and 1.27-1.70x on cmflsp50 / air05-0.5 / co-100 (geomean 1.03 over 10 cells), because there the work units cover only 0.26-0.52 of native's ticks per iteration, which cancels the lane's 2.8-3.4x per-iteration speed; the scale would move six of the ten cells to 0.4-0.6x.
+**Wall calibration of the engine's charge (2026-11-15).** On the same tree and box the clamped charge ran 1.03-2.41x native's ticks per wall second on the λ-probe's 13 cells (median 1.70; 0.70 pg5_34_50_50 .. 3.86 h80x6320d, whose tick floor bound on 99 % of its charges, 17.6 cap6000 whose native node LPs run at 1.1e7 ticks/s): the work units match native's ticks per iteration, but the engine runs those iterations 1.3-2.1x faster. The charge is now scaled by the constant `kPinTickScale` (0.59 = 1 / 1.70, `lp_iface/PinEditLog.h`) after the clamp, so one engine tick costs about the wall of one native tick on the median tree (OR and general30 cells 0.95-1.06x after the scale). The residual per-family spread is native's: no deterministic engine counter (the work-unit parts, PRICE entries, BFRT flips, refactor fill, solves, iterations, m x iterations, (m + n) x solves, subsets of up to four) predicts native's per-cell rate (leave-one-out 6.1x over 28 cells), so the factor is one constant. Native routes are unchanged by construction (engine off: identical trees). The λ-cleanup lane's charge (same work units, no clamp) stays unscaled: against the cleanup lane switched off on the same binary its rate is 0.72-1.01x native's on the OR30x100 / sento1 / OR30x250 / nursesched trees and 1.27-1.70x on cmflsp50 / air05-0.5 / co-100 (geomean 1.03 over 10 cells), because there the work units cover only 0.26-0.52 of native's ticks per iteration, which cancels the lane's 2.8-3.4x per-iteration speed; the scale would move six of the ten cells to 0.4-0.6x.
 
 **Tick-clock leftovers (2026-11-15).** The engine charge has no floor any more: the former floor (0.7 x the adapter's native ticks per iteration) held h80x6320d at 2.29x native's ticks per wall second and is removed (1.14x without it; panel B&B 0.999 over 20 cells, trees identical on 19). The cap (1.5x the same unit, before the scale) stays as a constant: without it co-100 / supportcase6 would run 1.85x / 3.39x native's rate. cap6000-0.9 stays at 12x: its native node LPs take 206 us per LP at 1.41 iterations per LP, per-call overhead that native's clock does not count, and its PRICE / CHUZC / CHUZR entries (`cumulativeScanWork`, 10127 per iteration) cover about 16 s of native's 194 s node-LP wall at PADM's 1.23 ns per entry; adding them to the native clock at PADM's weight 0.25 would bring cap6000 only to 4.2x and lower every other cell's engine / native rate (geomean 0.996 -> 0.868 over 28 cells, OFF arm's ticks 2.6x on cap6000 itself), so the native clock is unchanged. The λ-cleanup lane keeps its charge (iteration classes only, unscaled); charging its flip / other / install solves with the scale would move it to 0.81x.
 
-A wall-calibrated engine model (the tick calibration, `BEERS_PIN_TICKS_MODEL`) and a separate gate clock for the probe's gates (the tick split, `BEERS_PIN_TICKS_SPLIT`) were measured negative / neutral and removed in the first pruning pass (2026-10-25); see [measured negatives](measured_negatives.md#wall-calibrated-work-clock-for-the-heuristics-2026-10-24).
+A wall-calibrated engine model (the tick calibration) and a separate gate clock for the probe's gates (the tick split) were measured negative / neutral and removed in the first pruning pass (2026-10-25); see [measured negatives](measured_negatives.md#wall-calibrated-work-clock-for-the-heuristics-2026-10-24).
 
 # Auxiliary-LP stops and budget sizing (issue #27, 2026-10-17)
 
@@ -776,7 +776,7 @@ scan work, "PADM block solves: PRICE/CHUZC/CHUZR scan work" above: today
 every LP block solve is charged update + build / 64 + 0.25 x scan entries
 (+ 26 x presolve + 0.73 x postsolve units since 2026-11-16),
 by the clamp callback and by `synthetic_ticks()` alike, `charge_solve` is
-the print-only `trace_solve`, and `BEERS_PADM_TICKS_PER_NZ` no longer exists.
+the print-only `trace_solve`, and the pricing floor's ticks-per-nonzero setting no longer exists.
 The section is kept as the record of the floor's design.
 
 Until 2026-11-10, PADM charged every LP block solve ONE quantity, used both by the
@@ -784,7 +784,7 @@ clamp callback (`arm_tick_clamp`, read at every simplex iteration) and by
 `synthetic_ticks()` after the solve (`charge_solve`):
 
     work = max(update ticks + build ticks / 64,
-               iterations x BEERS_PADM_TICKS_PER_NZ x nnz(A))
+               iterations x ticks_per_nz x nnz(A))
 
 The first term is the factor work of the previous section (FTRAN/BTRAN/DSE
 updates plus INVERT). The second is a pricing floor: native ticks leave PRICE
@@ -793,7 +793,7 @@ an iteration. nw04-0.100000's node-PADM 1st block (37 rows, 87482 columns,
 724k nonzeros) charged 2950 ticks per primal iteration against 1.65 ms of
 wall (3.5e5 ticks at the 2.1e8/s policy rate); one node-PADM run with a
 14.5 s budget ran a 109618-iteration LP for 165 s and was charged 0.33 s.
-With `BEERS_PIN_NODE_LP=1` that one run cost 64% of the B&B wall and left 1025
+With the node-LP engine on that one run cost 64% of the B&B wall and left 1025
 nodes against 3056 with native node LPs. Over the PADM blocks of 16
 instances wall per iteration measured 0.47-1.55 ticks per nonzero wherever
 the matrix term dominates; the default 0.5 is the conservative end
@@ -833,11 +833,11 @@ not in `simplex_iteration_count`). Some primal solves have a per-iteration
 cost the nonzero count does not explain (neos-1337307_0_100: one block LP at
 531 us/iteration against 128 us normally).
 
-`BEERS_PADM_TICKS_PER_NZ=0` restored the factor-work measure alone (the knob
+`ticks_per_nz` = 0 restored the factor-work measure alone (the setting
 went with the floor on 2026-11-10).
 
 A floor from the simplex's counted PRICE / sweep work (the 2026-10-24 tick
-calibration, `BEERS_PADM_FLOOR_MODEL`) tracked wall better but added nothing at seed-panel
+calibration's floor model) tracked wall better but added nothing at seed-panel
 scale and was removed in the first pruning pass (2026-10-25); see
 [measured negatives](measured_negatives.md#tick-calibration-engine-work-model-and-padm-floor-2026-10-24).
 `BEERS_PADM_SUBSOLVE_TRACE` prints one `[padm-sub]` line per LP block solve

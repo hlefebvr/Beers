@@ -7,7 +7,7 @@ the bilevel KKT workload: the pair tree's node LPs and their separation
 re-solves, the root complementarity probe, and the λ-cleanup and face
 auxiliary LPs. Everything else, and every solve the engine declines, is
 answered by the standard backend inside the same call. The engine is on by
-default (`BEERS_PIN_NODE_LP=0` builds the standard backend alone).
+default (`bilevel_node_lp_engine=off` builds the standard backend alone).
 
 Whole-solver effect, last accepted campaign `f90c65149` (300 s, `-j 1`;
 record in [pin_node_lp_completion.md, section 6](pin_node_lp_completion.md#6-campaign-record)):
@@ -76,8 +76,8 @@ Rules of the layering:
   charge with `addExternalEffort()`, and hears of the standard backend's
   own set-up changes and raw hand-outs through the delegate-owner hook
   (lp_solver_interface.md, composition surface). The factory builds it
-  over the HiGHS adapter where `lp_node_engine` resolves to `pinlp` (the
-  default; `BEERS_PIN_NODE_LP=0` is an alias of `none`).
+  over the HiGHS adapter where the option `bilevel_node_lp_engine` is on
+  (the default; `--lp-node-engine none` is the shorthand for off).
 - The standard backend needs the engine for nothing; the engine needs the
   standard backend for its bootstrap (a standard optimum seeds it), its
   fallback and the queries it does not serve.
@@ -129,19 +129,19 @@ engine answers.
 
 | solve | hint | switch | default |
 |---|---|---|---|
-| pair-tree node LPs (continuous complementarity model, main tree) | `kLpHintBilevelPairTree` | `--lp-node-engine` (option `lp_node_engine`; alias `BEERS_PIN_NODE_LP`) | pinlp over `highs` |
+| pair-tree node LPs (continuous complementarity model, main tree) | `kLpHintBilevelPairTree` | `bilevel_node_lp_engine` (shorthand `--lp-node-engine`) | pinlp over `highs` |
 | node separation and cut-aging re-solves under the tree route | tree hint | with the node route | on |
 | root complementarity probe, every solve of the probe LP after the pass's first | `kLpHintComplProbe` (+ pair-tree hint on a pure-pair model) | with the node route | on |
 | probe pre-sniff copy and parallel side workers | `kLpHintComplProbe` | with the node route | on |
-| λ-cleanup LP | `kLpHintBilevelCleanup` | `BEERS_PIN_CLEANUP` | on |
-| face LP of the `face` / `auto` branching-point strategy | `kLpHintBilevelCleanup` + `kLpHintFaceLp` | `BEERS_PIN_FACE_LP` | on |
+| λ-cleanup LP | `kLpHintBilevelCleanup` | `bilevel_node_lp_cleanup_lane` | on |
+| face LP of the `face` / `auto` branching-point strategy | `kLpHintBilevelCleanup` + `kLpHintFaceLp` | `bilevel_node_lp_face_lane` | on |
 
 - The composite exists only where the engine is selected
-  (`lp_node_engine`, solver_options.md): on the LPs that carry routed hints
-  (relaxation and its copies, face LP, λ-cleanup LPs). Every switch below
-  is inert when it resolves to `none`. Switches follow the
-  repository's rule: unset gives the default, `0` / `off` / `false` / `no`
-  is off, any other value on.
+  (`bilevel_node_lp_engine`, solver_options.md): on the LPs that carry
+  routed hints (relaxation and its copies, face LP, λ-cleanup LPs). Every
+  control below is inert when the engine is off. The controls are solver
+  options (feature controls): `on` / `off`, set with `-o`, an options file
+  or the C++ API, read from the options of the model the LP serves.
 - The probe-route rules ask the LP's backend first (`routesHints`):
   without the composite the route and its mechanics are off without any
   environment setting.
@@ -160,8 +160,9 @@ branch changes two search-policy rules, the probe's decision-value gate and
 its converged-miss cap-out, both on the engine route only. The inventory of
 both classes and the evidence are in
 [solver_options.md](solver_options.md#engine-choice-vs-search-policy-audit-item-7-2026-10-23).
-An engine-only comparison is the default with and without `BEERS_PIN_NODE_LP=0`
-(the two probe-route rules are inert under `=0`).
+An engine-only comparison is the default with and without
+`bilevel_node_lp_engine=off` (the two probe-route rules are inert with the
+engine off).
 
 ## 2. Algorithm: what the engine does and why
 
@@ -604,11 +605,11 @@ engine of its own.
 
 The face LP of the face-canonical branching point
 ([branching_policies.md](branching_policies.md#7-branching-point-strategies))
-is an `LpSolverInterface` of the selected backend; with `BEERS_PIN_FACE_LP` it
-carries the cleanup hint and `kLpHintFaceLp`.
+is an `LpSolverInterface` of the selected backend; with
+`bilevel_node_lp_face_lane` on it carries the cleanup hint and
+`kLpHintFaceLp`.
 
-- Start rule (fixed since the landing cleanup removed its knob
-  `BEERS_PIN_FACE_START`): after a backtrack or queue pop the
+- Start rule (fixed since the landing cleanup removed its switch): after a backtrack or queue pop the
   face solve starts from the node LP's optimal basis with primal simplex
   (the node vertex lies on the face, so it is primal feasible); dives start
   from the previous face optimum with dual simplex unless their bound edits
@@ -652,8 +653,8 @@ carries the cleanup hint and `kLpHintFaceLp`.
   sides count as misses (2026-10-21, 2026-10-22). The cap-out miss run: the
   cap-out run is a run of misses, so the restored sides' alternating
   converged misses and cap-outs still pause the LP (2026-10-22). Both are
-  constants of the engine route; `BEERS_PIN_NODE_LP=0` gives the native
-  pass without them.
+  constants of the engine route; `bilevel_node_lp_engine=off` gives the
+  native pass without them.
 - **Capped sides chain** on LPs with at least 10000 rows
   (`kProbeChainCappedRows`, 2026-10-22).
 - **Copies.** The pre-sniff copy (seeded by one native warm solve against
@@ -665,13 +666,14 @@ carries the cleanup hint and `kLpHintFaceLp`.
   with dense first pivots, capped base re-solves, more LP solves), not
   kernel cost. 2026-10-24: the gated pass equals the native pass at 25 / 25
   instance-seeds; probe time 0.69-1.10 of the engine's.
-- **Wall-rate guard** (`BEERS_PIN_PROBE_GUARD`, on only in wall mode,
-  `BEERS_DETERMINISTIC=0`): once an engine probe solve caps out, the next
+- **Wall-rate guard** (`bilevel_node_lp_probe_guard`, on by default; it acts
+  in wall mode only, `BEERS_DETERMINISTIC=0`): once an engine probe solve caps out, the next
   probe solves run natively (`leaveHintedRoute()`, no basis hand-over) until
   a native one caps out; if the engine's wall per capped iteration exceeds
-  1.2x native's (`_RATIO`, sampled over 200 iterations, `_ITERS`) the LP
+  1.2x native's (`BEERS_PIN_PROBE_GUARD_RATIO`, sampled over 200 iterations,
+  `BEERS_PIN_PROBE_GUARD_ITERS`) the LP
   stays native, else the engine resumes. Engine samples below 200 us per
-  capped iteration (`_FLOOR_US`) keep the engine without a native sample.
+  capped iteration (`BEERS_PIN_PROBE_GUARD_FLOOR_US`) keep the engine without a native sample.
   The capped side is the unit because it is the same work on both solvers.
 - The probe workspace takes no zero-cost entry perturbation outside the
   pure-pair case (MIP-node workspace settings).
@@ -1147,8 +1149,12 @@ ctests read `PIN_NODE_PROBE`, `PIN_NODE_PROBE_GUARD` and the
 
 ## 7. Knobs
 
-18 environment names act on the engine: 17 `BEERS_PIN_*` names and the native
-backend's `BEERS_LP_SLOW_LOG`.
+Four solver options switch the engine and its routes:
+`bilevel_node_lp_engine`, `bilevel_node_lp_cleanup_lane`,
+`bilevel_node_lp_face_lane` and `bilevel_node_lp_probe_guard` (the
+feature-control table of [solver_options.md](solver_options.md#feature-controls)).
+14 environment names act on it besides: 13 `BEERS_PIN_*` names and the
+native backend's `BEERS_LP_SLOW_LOG`.
 [solver_options.md](solver_options.md#node-lp-engine-beers_pin_) has a row
 for each. Every other engine setting is a constant (a `PinConfig`,
 `Tolerances` or `BasisFactor` default, or a named constant of the adapter
@@ -1157,8 +1163,8 @@ Removed options with their numbers. By kind:
 
 | kind | names | contract |
 |---|---|---|
-| route switches | `BEERS_PIN_NODE_LP` (every route), `_CLEANUP`, `_FACE_LP` | select the native path (section 1.3); default on |
-| probe route guard | `BEERS_PIN_PROBE_GUARD` (+ `_RATIO`, `_ITERS`, `_FLOOR_US`, which the guard ctests set to force each verdict) | section 4.5; on only in wall mode |
+| route controls (options) | `bilevel_node_lp_engine` (every route), `bilevel_node_lp_cleanup_lane`, `bilevel_node_lp_face_lane` | select the native path (section 1.3); default on |
+| probe route guard | `bilevel_node_lp_probe_guard` (option); `BEERS_PIN_PROBE_GUARD_RATIO`, `_ITERS`, `_FLOOR_US`, which the guard ctests set to force each verdict | section 4.5; default on, acts in wall mode only |
 | memory and size bounds | `BEERS_PIN_CACHE_MB` (scaled by default), `BEERS_PIN_PERTURB_MAX_ROWS` 5000 (a ctest sets it) | sections 2.3, 5.1 |
 | diagnostics | `BEERS_PIN_NODE_LP_REPORT`, `_TIMERS`, `_SOLVE_LOG`, `_ITLOG`, `_ITLOG_VARS`, `_DRIFT_LOG`, `_PERTURB_LOG`, `_PROBE_LOG`, `BEERS_LP_SLOW_LOG` | print or capture only; never change a result |
 
@@ -1243,9 +1249,12 @@ contracts are in the documents named.
 | face lane start rule and iteration fallback | `beers_face_lane_start`, `beers_face_iteration_fallback` |
 
 At the landing form of PR #49 (2026-11-13) every ctest mode was run three
-ways: default, `BEERS_PIN_NODE_LP=0` and the node branching point (179 tests,
-all passing in each mode).  The third mode's environment switch is gone; the
-node point is `--highs-option mip_complementarity_branching_point=node`.
+ways: default, with the engine switched off by environment for the whole
+suite, and the node branching point (179 tests, all passing in each mode).
+Neither environment switch exists now: the engine is the option
+`bilevel_node_lp_engine` and the node point is
+`--highs-option mip_complementarity_branching_point=node`, and an option
+cannot be set for the whole suite from the environment.
 
 Platform notes:
 

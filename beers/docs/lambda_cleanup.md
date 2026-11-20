@@ -350,11 +350,11 @@ call is one cold solve from the slack basis (< 0.5 ms on these trees); on
 the W1 instances no donor basis exists (the root overlay worker is
 work-clamped and never optimal on co-100, and a restart changes the
 structure).  Skipping the solve when one pair is violated
-(`BEERS_LAMBDA_CLEANUP_SKIP_SINGLE`) changed trees through the warm-start
+(an opt-in switch) changed trees through the warm-start
 chain and was not seed-robust (lseu 0.91, enigma-0.5 1.10); removed in the
 first pruning pass (2026-10-25).
 
-## Vertex tie-break (`BEERS_LAMBDA_CLEANUP_TIEBREAK`, 2026-10-25; removed the same day)
+## Vertex tie-break (2026-10-25; removed the same day)
 
 Report: pin-node-lp report on cleanup-lane vertex determinism.
 The knob and the dense lane factor were removed after the tree-neutral
@@ -371,7 +371,7 @@ gap-zero overlay reads all float columns, but only when every weighted
 column is zero, so its acceptance does not depend on the point.  The
 min-gap optimum is a face: on the cleanup-lane small-LP study's
 seed-0 traces the dense lane factor
-(`BEERS_PIN_CLEANUP_DENSE=200`) picks differently from the sparse one on
+(on LPs of at most 200 rows) picks differently from the sparse one on
 0-4.2 % of the calls (cap6000-0.9 782 of 18546, plusBCP 3.1 %, 2AP05
 1.9 %), the native lane on 0-16 %, and never with a different min-gap
 objective: the paths return other points of the same face (about a third
@@ -382,13 +382,13 @@ first disagreement moves the tree, so the dense factor alone kept only
 
 **The tie-break.**  (1) Every cleanup column's weight is multiplied by
 the fixed factor 1 + eps (1 + u_c) / 2, u_c in [0, 1) hashed from the
-column index (`_EPS`, default 1e-3).  A generic linear functional has one
+column index (eps, default 1e-3).  A generic linear functional has one
 minimiser on the projection of the face onto the weighted coordinates,
 and the candidates' dual columns are weighted columns, so the values the
 rerank reads are a function of the LP alone.  (2) The rerank reads them
 with a tolerance: a cleaned dual counts as positive above 1.618 feastol,
 and the pick is the first candidate (pair order) whose score is within
-`_TOL` x feastol x max |primal| of the best (`_TOL`, default 1.3).  The
+tol x feastol x max |primal| of the best (tol, default 1.3).  The
 system is feastol-widened, and two paths still end at points that differ
 by up to ~feastol inside such a sliver (enigma-0.9: two equal candidates
 at 2^-10 - 1e-9 and 2^-10 + 4e-9) -- below anything a cost perturbation
@@ -396,8 +396,8 @@ can resolve against the engine's dual tolerance.  Both cut-offs are
 non-dyadic on purpose: the values cluster on dyadic multiples of feastol
 and dyadic fractions, and a cut-off at 1, 1.5, 2 or 8 feastol (or a
 dyadic rounding grid) splits equal true values by noise again (replay:
-65 disagreements on 2AP05 at `_TOL=2`, 0 at 0.37 / 0.618 / 1.3 / 3.7).
-`_EPS` 1e-4 is too small: a 0.01 move of one candidate's dual changed
+65 disagreements on 2AP05 at tol 2, 0 at 0.37 / 0.618 / 1.3 / 3.7).
+eps 1e-4 is too small: a 0.01 move of one candidate's dual changed
 the perturbed objective by 3e-9, which the engine accepts as optimal
 (enigma-0.9 one seed in five diverged; 1e-3 and 1e-2: 25 / 25).
 
@@ -414,8 +414,8 @@ candidate set and the committed winner's fields are untouched.
 **Agreement.**  Replay (10 traces, open loop): dense vs sparse 0
 disagreements on every trace, pinlp vs native lane 100 % on 9 traces and
 19888 / 19894 on enigma-0.9 (without the knob 84-100 %); the shadow /
-reuse perturbation knobs (`BEERS_PIN_PERTURB_SHADOW=1
-BEERS_PIN_PERTURB_REUSE=32`) never moved a pick on these traces with or
+reuse perturbation variants (the shadow dual carried through the pivots,
+and the perturbation reused for 32 solves) never moved a pick on these traces with or
 without the tie-break -- their tree changes come from the node LPs, which
 the lane cannot absorb.  Closed loop: knob off is bitwise the previous
 code (24 / 24); dense vs sparse under the knob identical on 59 / 60

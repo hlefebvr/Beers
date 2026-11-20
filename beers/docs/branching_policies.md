@@ -247,7 +247,7 @@ rest:
 
 The strategy reaches the LP only through `HighsComplBranchPointLp`, which the engine
 implements over the node relaxation (`HighsLpRelaxation::faceCanonicalPoint`). The face
-LP is an `LpSolverInterface` instance built with the MIP's `lp_node_engine`. Every solve carries the MIP's remaining time, the
+LP is an `LpSolverInterface` instance built with the MIP's node-LP engine options (`createRoutedLpSolver`). Every solve carries the MIP's remaining time, the
 relaxation's remaining work deadline and an iteration limit (`BEERS_FACE_CANON_ITERS`,
 20000). On `highs` it is hinted so that the backend's pinlp cleanup lane may answer it.
 

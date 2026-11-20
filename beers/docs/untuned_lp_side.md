@@ -6,7 +6,7 @@ fork code below. It carries none of the fork's former simplex tuning. Every
 LP of the solver runs on it through the HiGHS adapter `HighsLpBackend`; the
 LPs that carry routed hints are by default answered in part by the pinlp
 node engine on top ([pin_node_lp.md](pin_node_lp.md)), and
-`--lp-node-engine none` (or `--preset literature`) leaves every LP to this
+`bilevel_node_lp_engine=off` (`--lp-node-engine none`, or `--preset literature`) leaves every LP to this
 solver alone.
 
 ## What the fork adds to 1.15.1

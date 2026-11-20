@@ -315,7 +315,7 @@ backend, wrapped in the node-engine composite for `LpNodeEngine::kPinlp`;
 backend, so nothing selects it: every site, including the per-site
 exceptions listed in [Stage 5b](#stage-5b-one-factory-for-every-site),
 builds on it. The only choice is the
-node engine is a separate choice (`lp_node_engine`,
+node engine is a separate choice (the option `bilevel_node_lp_engine`,
 [Node engine composite](#node-engine-composite)).
 
 ## Stage plan
@@ -1548,10 +1548,10 @@ count.
 
 | Site | Backend |
 |---|---|
-| M1 node LP, M2 dive, M5 complementarity LNS, M6 root probing, sub-MIP node LPs | the interface, with the MIP's `lp_node_engine` (`HighsLpRelaxation` constructor; copies through `clone()`; sub-MIPs copy the options) |
+| M1 node LP, M2 dive, M5 complementarity LNS, M6 root probing, sub-MIP node LPs | the interface, with the MIP's node-LP engine options (`createRoutedLpSolver` in the `HighsLpRelaxation` constructor; copies through `clone()`; sub-MIPs copy the options) |
 | M7 barrier recovery | the interface, no engine |
 | M10 repair LP, M12 SD probe, M13 EF | the interface, no engine |
-| M11 λ-cleanup LP | the interface, with the MIP's `lp_node_engine` |
+| M11 λ-cleanup LP | the interface, with the MIP's node-LP engine options (`createRoutedLpSolver`) |
 | B2 Kelley, B3-B6 Slater, B7-B9 greedy, B10 polish, B11-B13 DVS, B14 dual completion, recession check | the interface, no engine (`make_aux_lp`) |
 | B1 KKT MIP (the branch and bound) | HiGHS: it is the MIP solver; only its LPs move |
 | B15/B16 PADM | HiGHS. PADM builds its own `Highs` blocks (`hgs_init`, no `passOptions`), so they never see the run's raw options; in `mip-lp` and wherever a block is a MIP, that MIP's node LPs take the default engine |
@@ -1699,9 +1699,11 @@ By default the LPs that carry routed hints are a composite: `PinlpBackend` owns 
 `pinlp` dual simplex, which answers certain hinted requests, and one
 standard backend, the HiGHS adapter `HighsLpBackend`, which answers
 everything else. Selection: `createLpSolver(LpNodeEngine)`, from the
-HiGHS option `lp_node_engine` (`lpNodeEngineFromOptions`; CLI
-`--lp-node-engine`); `choose` is `pinlp` (`BEERS_PIN_NODE_LP=0`, an alias of
-`none`, makes it `none`). The MIP builds the composite only for LPs that carry routed hints;
+solver option `bilevel_node_lp_engine` (`lpNodeEngineFromOptions`; CLI
+shorthand `--lp-node-engine pinlp | none`): on (the default) is `pinlp`, off
+is `none`. `createRoutedLpSolver(options)` builds the solver of an LP that
+carries routed hints and applies `bilevel_node_lp_cleanup_lane` to the
+composite's cleanup lane. The MIP builds the composite only for LPs that carry routed hints;
 its other interface LPs are built on the backend alone. The composite reaches its standard backend only through
 `LpSolverInterface` (the composition surface above): bootstrap (a standard
 optimum seeds the engine), fallback, the queries the engine does not serve,
