@@ -9,7 +9,8 @@ import sys
 solver, instances = sys.argv[1:3]
 root = pathlib.Path(instances)
 
-def execute(instance, mode, threads, active_budget=False, sequential_lanes=False):
+# At -j 1, deterministic mode still overrides raw backend parallel settings.
+def execute(instance, mode, override_threads, active_budget=False, sequential_lanes=False):
     env = dict(os.environ, BEERS_DETERMINISTIC='1')
     if sequential_lanes:
         env['BEERS_TEST_PADM_LANES_SEQUENTIAL'] = '1'
@@ -17,8 +18,8 @@ def execute(instance, mode, threads, active_budget=False, sequential_lanes=False
         env.update(BEERS_TICKS_PER_SEC='1', BEERS_PADM_DEBUG='1',
                    BEERS_HEUR_COMPLETION_UNCAPPED='0', BEERS_HEUR_POOL_FRAC='0.0001')
     args = [solver, '-i', str(root / instance), '-r', mode, '-t', '60',
-            '-j', str(threads),
-            '--highs-option', f'threads={threads}',
+            '-j', '1',
+            '--highs-option', f'threads={override_threads}',
             '--highs-option', 'parallel=on',
             '--highs-option', f'mip_max_nodes={25 if active_budget else 50}', '-V']
     run = subprocess.run(args, env=env, text=True, stdout=subprocess.PIPE,
@@ -60,3 +61,25 @@ assert execute('benchmark-interdiction/general20-20-10-20-20-4',
                'lp-lp', 2, True, True) == reference
 
 print('Deterministic serial admission and backend-self signatures repeat')
+
+# The standalone driver's explicit thread request overrides the serial policy,
+# even when a parent environment explicitly enables determinism. Keep a j1
+# control for the unset/1 defaults and for the explicit wall-mode opt-out.
+for deterministic in (None, '0', '1'):
+    for threads in (1, 2, 4):
+        env = dict(os.environ)
+        env.pop('BEERS_DETERMINISTIC', None)
+        if deterministic is not None:
+            env['BEERS_DETERMINISTIC'] = deterministic
+        run = subprocess.run(
+            [solver, '-i', str(root / 'synthetic/synth_elastic'), '-j', str(threads),
+             '-t', '30'], env=env, text=True, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, timeout=45)
+        assert run.returncode == 0, run.stdout
+        assert re.search(r'^  Threads +' + str(threads) + r'$', run.stdout, re.M), run.stdout
+        want = 'yes' if threads == 1 and deterministic != '0' else 'no'
+        assert re.search(r'^  Deterministic +' + want + r'$', run.stdout, re.M), run.stdout
+        assert re.search(r'^  Status +Optimal$', run.stdout, re.M), run.stdout
+        primal = re.findall(r'^  Primal bound +(\S+)', run.stdout, re.M)[-1]
+        assert abs(float(primal) - 4.0) <= 1e-6, run.stdout
+print('Parallel requests disable deterministic mode for unset/0/1 environments')

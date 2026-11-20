@@ -166,10 +166,11 @@ for name in ("bilevel_parallel_tree", "bilevel_root_lp_race",
              "bilevel_parallel_root_probe", "bilevel_padm_lanes"):
     out = run(["-o", name + "=on"], code=1)
     assert name + "=on has no effect in a run with one thread" in out, out
-    assert "-j >= 2 and BEERS_DETERMINISTIC=0" in out, out
+    assert "use -j >= 2" in out, out
     run(["-o", name + "=off"])
-out = run(["-j", "2", "-o", "bilevel_parallel_tree=on"], code=1)  # deterministic
-assert "bilevel_parallel_tree=on has no effect" in out, out
+out = run(["-j", "2", "-o", "bilevel_parallel_tree=on"])
+assert re.search(r"^  Threads +2$", out, re.M), out
+assert re.search(r"^  Deterministic +no$", out, re.M), out
 rows = features(run([]))
 assert rows[0] == "all defaults", rows
 assert any(r.startswith("no effect (one thread): ") and
@@ -245,7 +246,8 @@ assert "Overrides" not in quiet, quiet
 quiet = run(["-o", "mip_detect_symmetry=true"], verbose=False)
 assert "Overrides" not in quiet, quiet
 quiet = run(["-j", "2"], verbose=False)
-assert re.search(r"^  Threads +1 \(requested 2; deterministic mode\)$", quiet, re.M), quiet
+assert re.search(r"^  Threads +2$", quiet, re.M), quiet
+assert re.search(r"^  Deterministic +no$", quiet, re.M), quiet
 quiet = run([], env={"BEERS_DETERMINISTIC": "0"}, verbose=False)
 assert re.search(r"^  Deterministic +no$", quiet, re.M), quiet
 print("OK")
