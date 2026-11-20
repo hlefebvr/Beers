@@ -524,10 +524,17 @@ void engineSolve(const LpModel& model, const LpBasis& basis, const LpRequestDump
   const int64_t refactors0 = ds.counters().refactors;
   const double work0 = ds.factor().iterationWork();
   const beers::lp::Counters counters0 = ds.counters();
+  // The lane's cold primal start: a primal request from a basis runs
+  // primal phase 2 from it (weights carried, as the lane passes them).
+  beers::lp::WeightMode weights = beers::lp::WeightMode::kExactIfSmall;
+  if (c == BeersConfig::kLane && basis.valid &&
+      d.request.method == LpMethod::kPrimalSimplex) {
+    r.method = beers::lp::Method::kPrimal;
+    weights = beers::lp::WeightMode::kCarry;
+  }
   const uint64_t c0 = beers::lp::readTsc();
   const beers::lp::Result res =
-      warm ? ds.solve(bounds, r)
-           : ds.solveFromBasis(basis, r, beers::lp::WeightMode::kExactIfSmall, &bounds);
+      warm ? ds.solve(bounds, r) : ds.solveFromBasis(basis, r, weights, &bounds);
   const uint64_t cycles = beers::lp::readTsc() - c0;
   out.wall = since(t0);
   out.engine_ran = true;

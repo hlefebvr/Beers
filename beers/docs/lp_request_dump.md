@@ -185,7 +185,8 @@ and probe dumps, `lane` for cleanup and face dumps, `cold` otherwise):
   the phase-1 side; probe LPs of models without pairs: no entry
   perturbation), the engine defaults otherwise.
 - `lane`: the cleanup lane's engine, with its cold-start iteration cap
-  (1000).
+  (1000) and, for a primal request from a basis, its cold primal start
+  (primal phase 2 from that basis).
 
 Limits: `--time-limit` (default 600 s) bounds each solve; with
 `--request-limits on` (default) the dumped cutoff and iteration limit apply
