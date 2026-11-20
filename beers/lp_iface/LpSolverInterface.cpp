@@ -10,6 +10,8 @@
  */
 #include "beers/lp_iface/LpSolverInterface.h"
 
+#include "beers/lp_iface/LpRequestDump.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -31,6 +33,11 @@ LpReturn LpSolverInterface::solve(const LpSolveRequest& request,
                                    ? request.work_deadline * per_unit
                                    : kLpInf;
   const double native_work_stop = std::min(stop_relative, stop_absolute);
+  // Diagnostic (BEERS_LP_DUMP): the outermost backend writes the selected
+  // requests; a composite's standard backend is not outermost.
+  LpRequestDumpTicket dump;
+  if (delegate_owner_ == nullptr && lpRequestDumpActive())
+    lpRequestDumpBefore(*this, request, dump);
   result = LpSolveResult();
   const bool work_limited =
       request.work_limit < kLpInf || request.work_deadline < kLpInf;
@@ -41,11 +48,13 @@ LpReturn LpSolverInterface::solve(const LpSolveRequest& request,
     result.call_status = LpReturn::kError;
     result.native_status = -1;
     last_result_ = result;
+    if (dump.selected) lpRequestDumpAfter(*this, result, dump);
     return LpReturn::kError;
   }
   const LpReturn status = solveNative(request, native_work_stop, result);
   result.work = (nativeEffort() - effort_native_now) / per_unit;
   last_result_ = result;
+  if (dump.selected) lpRequestDumpAfter(*this, result, dump);
   return status;
 }
 

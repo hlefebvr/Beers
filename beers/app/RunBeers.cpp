@@ -32,6 +32,7 @@
 #include <beers/data/file_handling.hpp>
 #include <beers/data/default_exception.hpp>
 
+#include "beers/lp_iface/LpRequestDump.h"
 #include "beers/lp_iface/LpSolverInterface.h"
 #include "presets.h"
 
@@ -122,6 +123,15 @@ main(int argc, char** argv)
     if (!retired.empty())
       {
         std::cerr << retired;
+        return kExitError;
+      }
+  }
+  // A malformed LP request dump selection (BEERS_LP_DUMP) is a usage error.
+  {
+    const std::string dump_error = lpRequestDumpConfigError();
+    if (!dump_error.empty())
+      {
+        std::cerr << "Error: " << dump_error << "\n";
         return kExitError;
       }
   }

@@ -29,6 +29,7 @@
 #include "simplex/SimplexConst.h"
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/BeersLpBackend.h"
+#include "beers/lp_iface/LpRequestDump.h"
 #include "parallel/HighsParallel.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
@@ -2474,6 +2475,14 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
   // MIP has left (HiGHS adds its run clock, as the cumulative time_limit
   // this replaced did), the objective cutoff and the work deadline.
   const bool valid_basis = lpsolver->basisValid();
+  // Diagnostic (BEERS_LP_DUMP): the first solve of the main MIP's root LP
+  // is the request class "root".
+  LpRequestDumpScope dump_scope(
+      !this->solved_first_lp && !mipsolver.submip && !side_thread_mode_ &&
+              !mipsolver.mipdata_->lps.empty() &&
+              this == &mipsolver.mipdata_->lps[0]
+          ? LpRequestClass::kRoot
+          : LpRequestClass::kNone);
 
   if (mipsolver.profiling_->mip_ && !mipsolver.submip &&
       !this->solved_first_lp) {

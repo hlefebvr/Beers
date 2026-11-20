@@ -283,6 +283,9 @@ class HighsLpBackend : public LpSolverInterface {
   HighsStatus constructionStatus() const { return construction_status_; }
   void setEntry(HighsLpEntry entry) { config_.entry = entry; }
   HighsLpEntry entry() const { return config_.entry; }
+  // The native options as they stand, read without a hand-out (no
+  // delegate event, unlike highs()): the request dump records them.
+  const HighsOptions& nativeOptions() const { return highs_.getOptions(); }
   // Highs::passOptions; for owners that derive the LP's options from a MIP's
   // (HighsLpRelaxation::applyRelaxationTuning stays with its owner).
   // kWarning if the options' infinite_bound had to be reset (see above).
