@@ -201,10 +201,12 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
       lp_.getBasis(basis);
     const auto slack_start = std::chrono::steady_clock::now();
     // Cold primal start (shaped admitted it): primal phase 2 from the
-    // given basis, DSE weights carried from the live state.
+    // given basis, DSE weights carried from the live state; a primal
+    // infeasible start vertex takes the dual path (kPrimalIfFeasible), not
+    // the engine's primal phase 1.
     const bool primal_start = method == LpMethod::kPrimalSimplex && basis.valid;
     beers::lp::Request creq = req;
-    if (primal_start) creq.method = beers::lp::Method::kPrimal;
+    if (primal_start) creq.method = beers::lp::Method::kPrimalIfFeasible;
     const int64_t infeas0 = ds.counters().primalColdInfeasible;
     res = ds.solveFromBasis(basis, creq,
                             primal_start ? beers::lp::WeightMode::kCarry

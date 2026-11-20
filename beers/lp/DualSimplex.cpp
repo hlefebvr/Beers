@@ -2383,9 +2383,11 @@ Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& reque
   primalPhase2Ran_ = false;
   dualFeasibleKnown_ = false;
   if (bounds) setBoundsRaw(*bounds);
-  if (request.method == Method::kPrimal && basis.valid) {
-    // Cold primal start: install without the dual repair; primal
-    // phase 2 from a primal feasible vertex, else the ordinary dual path.
+  if (request.method == Method::kPrimal || (request.method == Method::kPrimalIfFeasible && basis.valid)) {
+    // Cold primal start (kPrimal also from the slack basis): install
+    // without the dual repair; primal phase 2 from a primal feasible
+    // vertex; from an infeasible one primal phase 1 first (kPrimal) or the
+    // ordinary dual path (kPrimalIfFeasible).
     if (!installBasis(basis, weights, false)) {
       finish(res, Status::kUnreliable, Decline::kNoFactor);
       return res;
@@ -2412,6 +2414,11 @@ Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& reque
       return iterate(request, res);
     }
     ++counters_.primalColdInfeasible;
+    if (request.method == Method::kPrimal) {
+      counters_.extraCycles[kXColdEntry] += cycles() - entry0_;
+      coldEntry_ = true;
+      return primalFromInfeasible(request, res);
+    }
     {
       PassScope p_(counters_, kPassInstallDualRepair);
       fixDualInfeasibility(true);
@@ -2542,8 +2549,8 @@ Result DualSimplex::solveMin(const Edits& edits, const Request& request) {
   // Primal phase 2 when the edited state is primal feasible and dual
   // infeasible; with primal infeasibility the dual path repairs the
   // cost-edit wrong signs (flip boxed, cost-shift the rest) and iterates.
-  if (request.method != Method::kDual && (costEditSolve_ || request.method == Method::kPrimal) &&
-      artCount_ == 0 && !needPhase1_) {
+  const bool primalMethod = request.method == Method::kPrimal || request.method == Method::kPrimalIfFeasible;
+  if (request.method != Method::kDual && (costEditSolve_ || primalMethod) && artCount_ == 0 && !needPhase1_) {
     DualState& s = state_;
     size_t k = 0;
     for (size_t a = 0; a < s.infeasList.size(); ++a) {
@@ -2556,7 +2563,7 @@ Result DualSimplex::solveMin(const Edits& edits, const Request& request) {
     }
     s.infeasList.resize(k);
     if (k == 0) {
-      const bool useCand = costEditSolve_ && pCandComplete_ && request.method != Method::kPrimal;
+      const bool useCand = costEditSolve_ && pCandComplete_ && !primalMethod;
       const bool dualInf = useCand ? candidatesDualInfeasible() : (!dualFeasible() || unboxedWrongSign());
       if (dualInf) {
         ++counters_.primalEntries;
@@ -2569,6 +2576,10 @@ Result DualSimplex::solveMin(const Edits& edits, const Request& request) {
         if (endPrimal(pc, res)) return res;
         return iterate(request, res);
       }
+    } else if (request.method == Method::kPrimal) {
+      counters_.extraCycles[kXWarmEntry] += cycles() - entry0_;
+      coldEntry_ = false;
+      return primalFromInfeasible(request, res);
     }
   }
   if (costEditSolve_) {
