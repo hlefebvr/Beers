@@ -179,6 +179,33 @@ void BeersLpBackend::reportRoutes() {
         .i("limit", s.probe_status[3])
         .i("other", s.probe_status[4])
         .emit();
+  if (s.root_solves > 0) {
+    // The root route: declines by engine reason, unshaped solves by the
+    // shape rule they fail.
+    const char* reasons[beers::lp::kDeclineCount];
+    long long declines[beers::lp::kDeclineCount];
+    const int nreasons = beers::lp::kDeclineCount - 1;
+    for (int k = 1; k <= nreasons; ++k) {
+      reasons[k - 1] = beers::lp::declineName(beers::lp::Decline(k));
+      declines[k - 1] = s.root_unreliable[k];
+    }
+    static const char* const kUnshaped[] = {"presolve", "work", "method",
+                                            "cold", "other"};
+    long long unshaped[5];
+    for (int k = 0; k < 5; ++k) unshaped[k] = s.root_unshaped[k];
+    Line("BEERS_LP_NODE_ROOT")
+        .i("level", route_->report_level)
+        .i("solves", s.root_solves)
+        .i("shaped", s.root_shaped)
+        .i("accepted", s.root_accepted)
+        .i("declined", s.root_declined)
+        .i("iters", s.root_iterations)
+        .i("native_starts", s.root_native_starts)
+        .i("loads", s.root_loads)
+        .named("unreliable", reasons, declines, nreasons)
+        .named("unshaped", kUnshaped, unshaped, 5)
+        .emit();
+  }
   Line("BEERS_LP_NODE_MIP")
       .i("level", route_->report_level)
       .i("drops", s.drops_all)

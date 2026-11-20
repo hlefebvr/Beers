@@ -124,6 +124,8 @@ const char* lpRouteClassName(LpRouteClass cls) {
       return "cleanup";
     case LpRouteClass::kFace:
       return "face";
+    case LpRouteClass::kRoot:
+      return "root";
   }
   return "?";
 }

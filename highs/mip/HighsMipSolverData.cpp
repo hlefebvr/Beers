@@ -6547,6 +6547,16 @@ void HighsMipSolverData::evaluateRootNode(HighsMipWorker& worker) {
   std::unique_ptr<SymmetryDetectionData> symData;
   highs::parallel::TaskGroup tg;
   HighsProfiling* profiling = mipsolver.profiling_;
+  // The root LP's re-solves carry the root route's hint for the whole root
+  // evaluation, in-root restarts included (HighsLpRelaxation::
+  // setBeersLpRootContext); the tree search's solves of the same LP do not.
+  struct RootRouteScope {
+    HighsMipSolverData& data;
+    explicit RootRouteScope(HighsMipSolverData& d) : data(d) {
+      data.getLp().setBeersLpRootContext(true);
+    }
+    ~RootRouteScope() { data.getLp().setBeersLpRootContext(false); }
+  } root_route_scope(*this);
 restart:
   profiling->start(kMipClockEvaluateRootNode0);
 
