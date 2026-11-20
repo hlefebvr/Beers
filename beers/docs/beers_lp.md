@@ -520,8 +520,12 @@ Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-repres
   A restore by tag keeps the incremental verification base.
 - **Results.** Optimal, ObjectiveCutoff (verified bound), Infeasible
   (section 4.7, with its ray; `getFarkasRay` returns w = -ybar, the sign
-  `storeDualInfProof` expects), IterationLimit and TimeLimit, all with a
-  valid basis. Status mapping equals native's (a fixed nonbasic reports
+  `storeDualInfProof` expects), IterationLimit, TimeLimit and Interrupted,
+  all with a valid basis. The engine's own iteration cap
+  (`Result::internalCap`) is not answered: it is booked as a stall decline
+  and the request is solved natively. A maximize model is routed like a
+  minimize one (the engine exports in the model's sense; a result without
+  a bound reports +inf). Status mapping equals native's (a fixed nonbasic reports
   lower / upper by its dual sign), so bases from either side hash alike.
   `basicHeader`, `basisInverseRow`, `tableauRow`, `tableauColumn` are served
   from the engine's factor with native's logical sign; no edge weights are
@@ -570,7 +574,7 @@ above; native re-solves there would evict the engine after most cut rounds
 `BeersLpCleanupLane` answers `kLpHintBilevelCleanup` solves with a resident
 engine of its own.
 
-- **Shape.** Minimisation model, dual simplex (a primal request only as
+- **Shape.** Either objective sense, dual simplex (a primal request only as
   the cold primal start from a basis the caller just set), no presolve, no
   crossed bound, no trace or callback chain, positive limits, no raised
   interrupt. Requests with
@@ -593,8 +597,12 @@ engine of its own.
   finishes them itself (2026-10-31: air05-0.5 nodes 1.16 and gap 8.27 -> 7.90 %,
   cmflsp50 nodes 1.33; the huge-LP capped calls are cold starts and keep
   1000).
-- **Fallback.** Unreliable or NotSolved falls back to one native solve warm
-  from the engine's basis; the λ-cleanup worker's own back-off skips calls
+- **Results.** Optimal, Infeasible (with a verified ray), Unbounded
+  (verified), ObjectiveCutoff, and the caller's IterationLimit, TimeLimit
+  and Interrupted are answered.
+- **Fallback.** Unreliable or NotSolved, the lane's iteration cap and the
+  engine's own cap (booked as a stall decline) fall back to one native
+  solve warm from the engine's basis; the λ-cleanup worker's own back-off skips calls
   after a capped one ([lambda_cleanup.md](lambda_cleanup.md)).
 - **Vertex.** The lane's answer is the vertex its pivot history reaches
   from the previous call's basis. Every generic tie-break that makes two
@@ -1236,9 +1244,9 @@ contracts are in the documents named.
 
 | invariant | test |
 |---|---|
-| repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`) | `beers_unit_lp_node_lp` (`beers-test-lp-node-lp`) |
+| repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`), maximize models on the node route and the cleanup lane against native (`cleanupMaximize`) | `beers_unit_lp_node_lp` (`beers-test-lp-node-lp`) |
 | minor LU, epochs, marks, restores, the epoch pool, hyper-sparse vs dense paths (backward difference <= 2e-14, forward <= 1e-13 max(1, kappa_est)) | `beers_unit_lp_factor`, `beers_unit_lp_factor_traces_{traces,compact,ft}` |
-| dual simplex contract: certificates (`testFarkasWithinTolerance`, `testToleranceEdges`: absolute and certified rule), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz | `beers_unit_lp_dual_simplex`, `beers_unit_lp_dual_simplex_workload` |
+| dual simplex contract: certificates (`testFarkasWithinTolerance`, `testToleranceEdges`: absolute and certified rule), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz, limits and sense (`testMaximizeTwin`: maximize against its negated twin bit for bit and against native's duals; `testInterruptStatus`; `testIterationCap`: the engine's cap through the `testIterationCap` hook, dual loop and primal phase 2; `testTimeLimitOverrun`: a 0.1 s limit on a 150 x 20000 dense LP) | `beers_unit_lp_dual_simplex`, `beers_unit_lp_dual_simplex_workload` |
 | no incremental verification accepts what the full pass rejects (cross-check on synthetic sequences and the fixture trace) | `beers_unit_lp_verify_cache`, `_fixture` |
 | no engine state shared across threads | `beers_unit_lp_threads` |
 | reproducible real-data coverage: a native node-LP trace of `bmilplib_110_10` captured at test time, converted by `beers-lp-trace-bases`, with its `.pinopt` sidecar; a missing fixture or zero tested bases fails | `beers_lp_fixture_*` (`BEERS_TEST_LP_FIXTURE_REQUIRED=1`) |

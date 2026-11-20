@@ -30,8 +30,14 @@ A solve returns one of:
   activities are certified by exact signs (section 9.3).
 - **Cutoff**: the Lagrangian bound L(y) of the current duals exceeds the
   cutoff (section 9.4).
-- **IterationLimit / TimeLimit**: the current dual-feasible basis, as a
-  valid basis, with the bound L(y) where one is known.
+- **IterationLimit / TimeLimit / Interrupted**: the current basis, as a
+  valid basis, with the bound L(y) where one is known. IterationLimit
+  comes from the request's limit or from the engine's own cap of
+  50 (n + m) + 10000 iterations per solve (dual loop) or per primal
+  phase-2 run; the cap is marked `Result::internalCap`. Interrupted
+  comes from the request's interrupt flag, read every 16 iterations
+  together with the clock of the time limit, so one stop overruns by at
+  most 16 iterations and the exit's L(y) pass.
 - **Unreliable(reason)**: no claim. The adapter re-solves natively, warm
   from the engine's basis; the engine's state is dropped. The reasons are
   `Decline` (accuracy, stall, unproven infeasibility, unverified
@@ -45,7 +51,22 @@ Variables j = 0..n-1 are structural, j = n+i is the logical of row i:
 A x - s = 0 with bounds on x and on the row activities s. The logical
 column of row i is -e_i, so its reduced cost is the row dual,
 d_{n+i} = y_i, and y is never stored separately. The objective is
-min c^T x + offset; maximize models are refused at load.
+min c^T x + offset. A maximize model is loaded with its costs and offset
+negated (`LpData`) and solved as that minimisation; the public boundary of
+`DualSimplex` works in the model's sense:
+
+| quantity | direction | where the sign is handled |
+|---|---|---|
+| costs, offset | in, at load | `LpData::load` |
+| cost edits (`Edits::costs`, `Edits::colCost`) | in | `DualSimplex::minEdits` |
+| `Request::cutoff` (met when the upper bound falls below it; `kLpInf` = none) | in | `DualSimplex::minRequest` |
+| `Result::objective`, `Result::dualBound` | out | `DualSimplex::callerResult` |
+| `objective()`, `dualBound()`, `colCost(j)` | out | the accessors (`toCaller`) |
+| row duals, reduced costs (live, bound duals, any state) | out | `colDual`, `rowDual`, `exportColDual(s)`, `exportRowDual(s)` |
+| values, basis, Farkas ray, primal ray, infeasibility measures, tableau queries | out | none: they carry no sign of the sense |
+
+The internal state, checkpoints, `freshReducedCostRatio` and `debugGap`
+stay in the minimisation sense.
 
 `LpData` holds the immutable column- and row-wise copies of A, costs and
 bounds, scaled by powers of two (exact): two to four equilibration passes
@@ -190,7 +211,8 @@ O(column length).
   (the pinned gate) and on solves whose perturbation already moved enough
   rows.
 - **Stall**: a window without objective progress triggers a bounded local
-  perturbation, then Unreliable.
+  perturbation, then Unreliable. A solve that keeps making progress ends
+  at the engine's iteration cap (section 1) instead.
 - **Shifts** (a cost shift c_j += -d_j recorded in a list) repair
   wrong-signed reduced costs at install, after releases and in the ratio
   test. At optimality every shift is removed and d recomputed; a dual

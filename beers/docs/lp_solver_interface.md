@@ -1723,8 +1723,10 @@ engine's own contract in [beers_lp_design.md](beers_lp_design.md).
   every hint.
 - **Results.** A routed answer is one of Optimal, ObjectiveCutoff (verified
   Lagrangian bound), Infeasible (verified Farkas ray; `getFarkasRay`
-  returns it), IterationLimit, TimeLimit, with a valid basis; the result
-  contract is the native one, certificates included.
+  returns it), IterationLimit, TimeLimit, Interrupted, with a valid basis,
+  in the model's objective sense; the result contract is the native one,
+  certificates included. A finite cutoff on a maximisation model is still
+  refused (`kError`) before any route, as the HiGHS backend refuses it.
 - **Fallback in the same call.** When the specialised solver declines, the
   request is solved natively in the same `solve()`, warm from its basis;
   `LpSolveResult::route` is then `kStandardAfterDecline`. Iteration and
