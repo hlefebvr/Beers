@@ -5,14 +5,6 @@
 HiGHS uses CMake as build system, and requires at least version
 3.15. Details about building from source using CMake can be found in `HiGHS/cmake/README.md`.
 
-### Bazel build
-
-Alternatively, building with Bazel is supported for Bazel-based projects. To build HiGHS, from the root directory, run
-
-```
-bazel build //...
-```
-
 ## Install via a package manager
 
 HiGHS can be installed using a package manager in the cases of
@@ -116,17 +108,3 @@ cmake --build build --parallel
 ```
 
 to build HiGHS.
-
-### Bazel build with Cuda
-
-Alternatively, for Bazel run
-
-```
-bazel build //... --//:cupdlp_gpu
-```
-
-It may be necessary to also specify the architecture, e.g.
-
-```
-bazel build //... --//:cupdlp_gpu --@rules_cuda//cuda:archs=sm_89
-```

@@ -53,8 +53,7 @@
 #include <beers/padm/padm_heuristic.h>
 #include <beers/padm/padm_reformulation.h>
 
-namespace beers::core
-{
+namespace beers { namespace core {
   struct HeuristicManager
   {
     using Real        = double;
@@ -545,6 +544,6 @@ namespace beers::core
       Count padm_node_nonimp_ = Count(0);   // consecutive non-improving runs
   };
 
-}  // namespace beers::core
+}}  // namespace beers::core
 
 #endif  // BEERS_HEURISTIC_MANAGER_H

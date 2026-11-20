@@ -19,6 +19,7 @@
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "mip/HighsLpRelaxation.h"
+#include "beers/mip/HighsComplementarityBranching.h"
 #include "beers/util/HighsMemoryProbe.h"
 
 namespace beers
@@ -451,9 +452,35 @@ resolved_options(const Options& options)
         Highs probe;
         probe.setOptionValue("output_flag", false);
         probe.setOptionValue("threads", HighsInt(options.threads()));
+        probe.setOptionValue("mip_complementarity_branching_rule",
+                             HighsInt(options.branching_rule()));
         for (const auto& kv : options.highs_options())
           probe.setOptionValue(kv.first, kv.second);
         return probe.getOptions();
+      }
+
+// Compare registry values rather than their command-line spelling.
+static bool
+same_option_value(const Highs& a, const Highs& b, const std::string& name)
+      {
+        HighsOptionType type;
+        if (a.getOptionType(name, type) != HighsStatus::kOk) return false;
+        switch (type)
+          {
+          case HighsOptionType::kBool:
+            { bool x = false, y = false;
+              a.getOptionValue(name, x); b.getOptionValue(name, y); return x == y; }
+          case HighsOptionType::kInt:
+            { HighsInt x = 0, y = 0;
+              a.getOptionValue(name, x); b.getOptionValue(name, y); return x == y; }
+          case HighsOptionType::kDouble:
+            { double x = 0, y = 0;
+              a.getOptionValue(name, x); b.getOptionValue(name, y); return x == y; }
+          case HighsOptionType::kString:
+            { std::string x, y;
+              a.getOptionValue(name, x); b.getOptionValue(name, y); return x == y; }
+          }
+        return false;
       }
 
 // The thread count the run has after deterministic mode (0 = automatic).
@@ -528,11 +555,6 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
         std::cout << "\n" << lg::log_brand(algorithm_info()) << "\n"
                   << copyright() << "\n\n";
 
-        const char* branching =
-            options.branching_rule() == 1   ? "pseudocost"
-            : options.branching_rule() == 2 ? "probe-seeded pseudocost"
-            : options.branching_rule() == 3 ? "max-min-violation"
-                                            : "max-product";
         const char* padm =
             options.padm_mode() == 0   ? "off"
             : options.padm_mode() == 1 ? "first feasible"
@@ -540,29 +562,36 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
                                        : "objective-cut improvement";
 
         const HighsOptions resolved = resolved_options(options);
+        const bool verbose = lg::beers_verbose();
         lg::log_footer_time_limit(double(options.time_limit()));
         std::cout << lg::log_title("Configuration");
         if (!options.preset().empty())
-          std::cout << lg::log_row("Preset", options.preset());
+          std::cout << lg::log_row("Preset", verbose ? options.preset() :
+              options.preset().substr(0, options.preset().find(" (overridden:")));
         std::cout << lg::log_row("Relaxation",
                                  relaxation == RelaxationMode::LP_LP
                                      ? "lp-lp" : "mip-lp");
         std::cout << lg::log_row(
           "Time limit", std::to_string((long long)options.time_limit()) + " s");
-        if (resolved.bilevel_follower_unboundedness_check)
+        if (!resolved.bilevel_follower_unboundedness_check)
+          std::cout << lg::log_row("Follower check", "off");
+        else if (verbose || options.follower_unboundedness_time_limit() != 1.0)
           {
             std::ostringstream cap;
             cap << options.follower_unboundedness_time_limit()
-                << (det_effort() ? " work s cap" : " s cap");
-            std::cout << lg::log_row("Follower check", "on, " + cap.str());
+                << (det_effort() ? " nominal work s" : " s wall time");
+            std::cout << lg::log_row("Follower check", "unboundedness, budget " + cap.str());
           }
-        const Count effective_threads = det_effort() ? Count(1) : options.threads();
-        std::cout << lg::log_row("Threads",
-                                 std::to_string((long long)effective_threads));
-        if (det_effort())
-          std::cout << lg::log_row("Determinism",
-            "backend work budgets, serial scheduling (requested " +
-            std::to_string((long long)options.threads()) + " threads)");
+        const Count effective_threads = run_threads(resolved);
+        std::string threads = std::to_string((long long)effective_threads);
+        if (det_effort() && resolved.threads != 1)
+          threads += " (requested " + std::to_string((long long)resolved.threads) +
+                     "; deterministic mode)";
+        std::cout << lg::log_row("Threads", threads);
+        std::cout << lg::log_row("Deterministic", det_effort() ? "yes" : "no");
+        if (verbose && det_effort())
+          std::cout << lg::log_row("Budget policy",
+                                  "backend work budgets, serial scheduling");
         // Tree parallelism is its own switch (bilevel_parallel_tree);
         // say so whenever there is more than one thread, so a -j run
         // without it cannot be misread as a parallel tree search.
@@ -582,19 +611,28 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
         if (options.random_seed() != 0)
           std::cout << lg::log_row(
             "Random seed", std::to_string((long long)options.random_seed()));
-        for (const auto& kv : options.highs_options())
-          if (!find_feature_control(kv.first))
-            std::cout << lg::log_row("HiGHS option", kv.first + "=" + kv.second);
-        {
-          char mbuf[96];
-          if (options.memory_limit_gb() > 0.0)
-            std::snprintf(mbuf, sizeof(mbuf), "tree cap %g GB + live check",
-                          double(options.memory_limit_gb()));
-          else
-            std::snprintf(mbuf, sizeof(mbuf), "live check");
-          std::cout << lg::log_row("Memory stop", mbuf);
-        }
-        std::cout << lg::log_row("Branching", branching);
+        if (verbose)
+          for (const auto& kv : options.highs_options())
+            if (!find_feature_control(kv.first))
+              std::cout << lg::log_row("Options", kv.first + "=" + kv.second);
+        if (options.memory_limit_gb() > 0.0 ||
+            resolved.mip_max_tree_memory < kHighsInf)
+          {
+            char cap[64];
+            std::snprintf(cap, sizeof(cap), "%g GB",
+                options.memory_limit_gb() > 0.0 ? double(options.memory_limit_gb())
+                    : resolved.mip_max_tree_memory / 1024.0);
+            std::cout << lg::log_row("Tree memory limit", cap);
+          }
+        if (verbose)
+          std::cout << lg::log_row("Memory stop",
+              resolved.mip_min_free_memory == 0 ? "live check off" : "live check on");
+        std::string point = complementarityBranchingPointName(resolved);
+        point = point == "node" ? "node solution" :
+                point == "face" ? "face solution" :
+                point == "auto" ? "automatic point" : point;
+        std::cout << lg::log_row("Branching",
+            complementarityBranchingPolicyName(resolved) + ", " + point);
         // Restarts are NOT a CLI option: pure-pair models restart only on a
         // large tree improvement of the incumbent (bilevel_pair_restarts, logged
         // as "[pair-restart] incumbent trigger"), and they run stock only
@@ -615,7 +653,10 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
         // per-instance STATE decided after this banner -- the firing path
         // prints its own line.  (docs/sd_lazy_modes.md)
         std::cout << lg::log_row("Strong duality",
-                                 "root aggregation (permanent model rows)");
+                                 resolved.bilevel_sd_root_block
+                                     ? (verbose ? "root aggregation (permanent model rows)"
+                                                : "root aggregation")
+                                     : "root aggregation off");
         // Printed only when switched off, so a default banner is unchanged.
         if (!resolved.bilevel_root_heuristics)
           std::cout << lg::log_row("Root heuristics",
@@ -629,12 +670,15 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
         else
           {
             std::string p(padm);
-            p += ", ";
-            p += options.padm_penalty() == 0.0
-                     ? std::string("scale-aware penalty")
-                     : ("penalty " + std::to_string(options.padm_penalty()));
-            p += ", " + std::to_string((long long)options.padm_max_iteration())
-                 + " iters, primal seed";
+            if (verbose)
+              {
+                p += ", ";
+                p += options.padm_penalty() == 0.0
+                         ? std::string("scale-aware penalty")
+                         : ("penalty " + std::to_string(options.padm_penalty()));
+                p += ", " + std::to_string((long long)options.padm_max_iteration())
+                     + " iters, primal seed";
+              }
             std::cout << lg::log_row("PADM", p);
             std::cout << lg::log_row_cont(
               !resolved.bilevel_padm_node
@@ -642,45 +686,106 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
                   : ("nodes every " + std::to_string(options.padm_node_freq())));
           }
 
-        // Features: every feature control whose value differs from its
-        // default and whether the preset or the command line set it, then
-        // the controls that have no effect in this run and why.
-        {
-          const std::vector<std::string> rows = feature_control_banner_rows(
-              resolved, run_threads(resolved), set_by_preset, &options);
-          for (std::size_t i = 0; i < rows.size(); ++i)
-            std::cout << (i == 0 ? lg::log_row("Features", rows[i])
-                                 : lg::log_row_cont(rows[i]));
-        }
+        // Detailed feature expansion is diagnostic. Normal output shows
+        // only final explicit settings that differ from the preset baseline.
+        if (verbose)
+          {
+            const std::vector<std::string> rows = feature_control_banner_rows(
+                resolved, run_threads(resolved), set_by_preset, &options);
+            for (std::size_t i = 0; i < rows.size(); ++i)
+              std::cout << (i == 0 ? lg::log_row("Features", rows[i])
+                                   : lg::log_row_cont(rows[i]));
+          }
+        else
+          {
+            Highs actual;
+            actual.passOptions(resolved);
+            Highs preset;
+            const auto& list = options.highs_options();
+            for (std::size_t i = 0; i < list.size(); ++i)
+              if (options.highs_option_from_preset(i))
+                preset.setOptionValue(list[i].first, list[i].second);
+            for (std::size_t i = 0; i < list.size(); ++i)
+              {
+                const std::string& name = list[i].first;
+                if (options.highs_option_from_preset(i)) continue;
+                bool last = true;
+                for (std::size_t j = i + 1; j < list.size(); ++j)
+                  if (list[j].first == name) last = false;
+                if (!last) continue;
+                const FeatureControl* control = find_feature_control(name);
+                if (control)
+                  {
+                    const std::string value = feature_control_value(resolved, *control);
+                    const std::string reason = feature_control_inactive_reason(
+                        resolved, *control, run_threads(resolved));
+                    if (!reason.empty())
+                      {
+                        if (value != "off" && value != "0")
+                          std::cout << lg::log_row("Notice", name + "=" + value +
+                              " has no effect (" + reason + ")");
+                        continue;
+                      }
+                    if (control->known_values)
+                      {
+                        const auto known = control->known_values();
+                        if (std::find(known.begin(), known.end(), value) == known.end())
+                          {
+                            std::cout << lg::log_row("Notice", name + "=" + value +
+                                " not registered; uses " + feature_control_default(*control));
+                            continue;
+                          }
+                      }
+                    if (value == feature_control_value(preset.getOptions(), *control))
+                      continue;
+                    // Dedicated rows already describe these effective settings.
+                    if (name == "bilevel_padm_root" || name == "bilevel_padm_node" ||
+                        name == "bilevel_root_heuristics" ||
+                        name == "bilevel_follower_unboundedness_check" ||
+                        name == "bilevel_compl_root_cuts" || name == "bilevel_compl_node_cuts")
+                      continue;
+                    std::cout << lg::log_row("Overrides", name + "=" + value);
+                  }
+                else if (!same_option_value(actual, preset, name) &&
+                         name != "mip_complementarity_branching_rule" &&
+                         name != "mip_complementarity_branching_policy" &&
+                         name != "mip_complementarity_branching_point" &&
+                         name != "threads" && name != "mip_max_tree_memory")
+                  std::cout << lg::log_row("Overrides", name + "=" + list[i].second);
+              }
+          }
 
         // Env knobs: the BEERS_*/HIGHS_*/PADM_* variables set for this run --
         // diagnostics, test hooks and the run mode -- with their values
         // (BEERS_VERBOSE excluded -- it is the -V flag).
-        std::vector<std::string> knobs;
+        if (verbose)
+          {
+            std::vector<std::string> knobs;
 #if defined(_WIN32)
-        for (char** e = _environ; e && *e; ++e)
+            for (char** e = _environ; e && *e; ++e)
 #elif defined(__APPLE__)
-        for (char** e = *_NSGetEnviron(); e && *e; ++e)
+            for (char** e = *_NSGetEnviron(); e && *e; ++e)
 #else
-        for (char** e = environ; e && *e; ++e)
+            for (char** e = environ; e && *e; ++e)
 #endif
-          {
-            const std::string kv(*e);
-            const std::string name = kv.substr(0, kv.find('='));
-            if (name == "BEERS_VERBOSE") continue;
-            if (name.rfind("BEERS_", 0) == 0 || name.rfind("HIGHS_", 0) == 0 ||
-                name.rfind("PADM_", 0) == 0)
-              knobs.push_back(kv);
-          }
-        std::sort(knobs.begin(), knobs.end());
-        if (knobs.empty())
-          std::cout << lg::log_row("Env knobs", "none");
-        else
-          {
-            std::string joined;
-            for (std::size_t i = 0; i < knobs.size(); ++i)
-              joined += (i ? ", " : "") + knobs[i];
-            std::cout << lg::log_row("Env knobs", joined);
+              {
+                const std::string kv(*e);
+                const std::string name = kv.substr(0, kv.find('='));
+                if (name == "BEERS_VERBOSE") continue;
+                if (name.rfind("BEERS_", 0) == 0 || name.rfind("HIGHS_", 0) == 0 ||
+                    name.rfind("PADM_", 0) == 0)
+                  knobs.push_back(kv);
+              }
+            std::sort(knobs.begin(), knobs.end());
+            if (knobs.empty())
+              std::cout << lg::log_row("Env knobs", "none");
+            else
+              {
+                std::string joined;
+                for (std::size_t i = 0; i < knobs.size(); ++i)
+                  joined += (i ? ", " : "") + knobs[i];
+                std::cout << lg::log_row("Env knobs", joined);
+              }
           }
         std::cout << "\n";
       }

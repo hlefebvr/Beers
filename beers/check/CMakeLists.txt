@@ -162,19 +162,40 @@ if(BUILD_BEERS)
   # Compile the actual certificate routine with unsafe arithmetic flags.
   # Rename its public symbol so these binaries cannot use the safe library copy.
   if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+      # Clang 19 and recent Apple Clang diagnose infinity in the shared
+      # headers under these deliberately unsafe flags. Keep the diagnostic
+      # everywhere else; these two tests verify that the routine refuses
+      # to certify before inspecting bounds in either unsafe mode.
+      check_cxx_compiler_flag("-Werror=nan-infinity-disabled"
+        BEERS_HAS_NAN_INFINITY_WARNING)
+    endif()
     foreach(_mode fast finite)
       set(_target "beers-test-follower-unboundedness-${_mode}")
-      add_executable(${_target} TestFollowerUnboundednessArithmetic.cpp
+      # The harness constructs an infinite bound, so compile it normally;
+      # only the separately renamed certificate routine needs unsafe flags.
+      set(_unsafe_routine "${_target}-routine")
+      add_library(${_unsafe_routine} OBJECT
         "${PROJECT_SOURCE_DIR}/beers/core/follower_unboundedness.cpp")
+      target_link_libraries(${_unsafe_routine} PRIVATE ${PROJECT_NAMESPACE}::highs)
+      target_compile_features(${_unsafe_routine} PRIVATE cxx_std_17)
+      target_compile_definitions(${_unsafe_routine} PRIVATE
+        check_follower_unboundedness=beers_unsafe_follower_unboundedness_check)
+      set_target_properties(${_unsafe_routine} PROPERTIES UNITY_BUILD OFF)
+      add_executable(${_target} TestFollowerUnboundednessArithmetic.cpp
+        $<TARGET_OBJECTS:${_unsafe_routine}>)
       target_link_libraries(${_target} PRIVATE ${PROJECT_NAMESPACE}::highs)
       target_compile_features(${_target} PRIVATE cxx_std_17)
       target_compile_definitions(${_target} PRIVATE
         check_follower_unboundedness=beers_unsafe_follower_unboundedness_check)
       set_target_properties(${_target} PROPERTIES UNITY_BUILD OFF)
       if(_mode STREQUAL "fast")
-        target_compile_options(${_target} PRIVATE -ffast-math)
+        target_compile_options(${_unsafe_routine} PRIVATE -ffast-math)
       else()
-        target_compile_options(${_target} PRIVATE -ffinite-math-only)
+        target_compile_options(${_unsafe_routine} PRIVATE -ffinite-math-only)
+      endif()
+      if(BEERS_HAS_NAN_INFINITY_WARNING)
+        target_compile_options(${_unsafe_routine} PRIVATE -Wno-nan-infinity-disabled)
       endif()
       add_test(NAME "beers_follower_unboundedness_${_mode}_arithmetic" COMMAND ${_target})
     endforeach()
@@ -295,9 +316,8 @@ if(BUILD_BEERS)
                    "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2"
                    "${CMAKE_CURRENT_BINARY_DIR}/feature_controls")
 
-  # Every option a preset sets has a row in the feature-control table of
-  # solver_options.md with the preset's value, so a renamed or deleted
-  # option fails here instead of silently measuring the defaults.
+  # Preset feature controls match the documented table; the literature
+  # branching-point HiGHS option is checked separately by the same script.
   add_test(
     NAME beers_presets_documented
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_presets.py"
@@ -1127,6 +1147,12 @@ if(BUILD_BEERS)
     beers_user_heur_flooddet beers_user_heur_nodepub beers_user_heur_sepa
     beers_user_heur_throw beers_node_padm_load_independent
     PROPERTIES RESOURCE_LOCK beers_user_heur_cpu)
+  # beers_dvs_nopoint_repro expects the root to prove infeasibility inside
+  # its 12 s wall limit, which a run beside those loads does not reach.
+  if(TEST beers_dvs_nopoint_repro)
+    set_tests_properties(beers_dvs_nopoint_repro
+      PROPERTIES RESOURCE_LOCK beers_user_heur_cpu)
+  endif()
   # Default portfolio unchanged: no-op registrations leave the built-in log
   # (everything but timings and the user rows) identical to beers's.
   add_test(NAME beers_user_heur_portfolio_general20
@@ -1152,6 +1178,7 @@ if(BUILD_BEERS)
             "benchmark-interdiction/general20-20-10-20-20-4" 60 "_nobuiltin"
             --solver-arg=--no-builtin-root-heur
             --require "^  Root heuristics +built-in off"
+            --solver-arg=-V
             --require "^ +PADM [(]nodes[)] +[1-9]"
             --forbid  "^  [ *] (Completion|Polish|PADM|DVS|CLNS)(?! [(]nodes[)])")
   set_tests_properties(beers_user_heur_general20-20-10-20-20-4_nobuiltin_highs_bnb
@@ -1185,6 +1212,11 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-scan-work PRIVATE cxx_std_17)
   set_target_properties(beers-test-scan-work PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_scan_work COMMAND beers-test-scan-work)
+  add_executable(beers-test-candidate-logging TestCandidateLogging.cpp)
+  target_link_libraries(beers-test-candidate-logging PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-candidate-logging PRIVATE cxx_std_17)
+  set_target_properties(beers-test-candidate-logging PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_candidate_logging COMMAND beers-test-candidate-logging)
   add_executable(beers-test-lambda-sparse TestLambdaCleanupSparse.cpp)
   target_link_libraries(beers-test-lambda-sparse PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-lambda-sparse PRIVATE cxx_std_17)
@@ -1264,6 +1296,29 @@ if(BUILD_BEERS)
     COMMAND beers-test-compl-branching "[.compl_branching_promotion]")
   set_tests_properties(beers_unit_compl_branching_promotion PROPERTIES
     ENVIRONMENT "BEERS_BRANCH_LEVERAGE_FRAC=0" TIMEOUT 120)
+
+  # The node-relaxation seam (beers/node): a test-only relaxation that offers
+  # less than the default, through every search rule the default never
+  # reaches.  Each case solves in child processes of the binary.
+  add_executable(beers-test-node-cut-dual-mask TestNodeCutDualMask.cpp)
+  target_link_libraries(beers-test-node-cut-dual-mask PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-node-cut-dual-mask PRIVATE cxx_std_17)
+  add_test(NAME beers_node_cut_dual_mask COMMAND beers-test-node-cut-dual-mask)
+  add_executable(beers-test-node-relaxation-seam TestNodeRelaxationSeam.cpp)
+  target_link_libraries(beers-test-node-relaxation-seam PRIVATE
+    ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-node-relaxation-seam PRIVATE cxx_std_17)
+  set_target_properties(beers-test-node-relaxation-seam PROPERTIES
+    UNITY_BUILD OFF)
+  foreach(_case transparency correctness parallel restart)
+    add_test(NAME beers_node_relaxation_seam_${_case}
+      COMMAND beers-test-node-relaxation-seam ${_case}
+        "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
+        "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
+        "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+    set_tests_properties(beers_node_relaxation_seam_${_case} PROPERTIES
+      TIMEOUT 900)
+  endforeach()
 
   # Original-space check consistency (issue #38): solutionFeasible and
   # verifyComplementarityInOriginalSpace judge a trento1-type row (b = 1e10,

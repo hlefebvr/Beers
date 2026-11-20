@@ -21,8 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace beers::app
-{
+namespace beers { namespace app {
   struct PresetSetting
   {
     const char* name;
@@ -44,6 +43,6 @@ namespace beers::app
 
   /// The preset called `name`, or nullptr.
   const Preset* find_preset(const std::string& name);
-} // namespace beers::app
+}} // namespace beers::app
 
 #endif // BEERS_APP_PRESETS_H

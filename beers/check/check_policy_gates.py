@@ -38,7 +38,7 @@ def solve(instance, env=None, args=(), time_limit=60):
                                      "HBS_"))}  # rename-to-beers: keep
     full_env.update(env or {})
     proc = subprocess.run([solver, "-i", str(instance), "-r", "lp-lp", "-j", "1",
-                           "-t", str(time_limit), *args],
+                           "-t", str(time_limit), "-V", *args],
                           env=full_env, text=True, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, timeout=600)
     # 0 optimal, 3 time limit, 4 other limit (the node limit)

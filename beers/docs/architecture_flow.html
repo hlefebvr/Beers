@@ -607,7 +607,7 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
   <div class="phase-head">
     <span class="phase-num">4</span>
     <h2>Tree search <span class="loop-tag">per node ↺</span></h2>
-    <span class="where">HighsSearch · HighsDomain</span>
+    <span class="where">HighsSearch · NodeRelaxation · HighsDomain</span>
   </div>
   <div class="steps">
 
@@ -622,6 +622,11 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
       <p style="margin-top:8px"><b>Why the dual side, and why propagation.</b> The cascade lives in the dual block — stationarity rows over λ, the dual boxes, the SD rows — exactly the part of the KKT model the node LP's degenerate dual vertex says least about. Propagation can therefore refute a child the LP cannot see, without solving anything.</p>
       <p style="margin-top:8px"><b>Pins are optional, and that is what makes the cost controls safe:</b> skipping a probe or stopping one early is always sound, so every gate only skips or stops. A pair with <code>λ_i = 0</code> at the LP point is never probed — that point already witnesses the dual-side child. A read-only tier-1 check asks whether <code>λ_i ≤ 0</code> already crosses a row of λ_i's own column, without making the change. A shallow round continues deep only when refutation work pays against node-LP work, and a yield gate backs its exploration off while it pins nothing. Every gate counts <b>deterministic work</b> — propagation work against simplex ticks — so runs reproduce from the seed.</p>
       <p style="margin-top:8px">Bilevel-only and main-search-only: plain MIPs, sub-MIPs and heuristic searches never reach it. <code>bilevel_lambda_probing=off</code> makes the solver identical to the pre-feature head.</p>
+    </div>
+
+    <div class="step c" data-gist="The search asks its <b>node relaxation</b> for the node: bound, point, ranking λ, cut rows. The default is the joint LP.">
+      <div class="step-head"><h3>Node relaxation</h3><span class="chip c">CUSTOM</span><span class="file">node/node_relaxation.h · default_node_relaxation</span></div>
+      <p>Every search owns one <code>NodeRelaxation</code> (option <code>bilevel_node_relaxation</code>): it solves the node, reports a bound with its validity, a point with the meaning of its λ, the ranking λ of pair branching, and takes the pool's cut rows. The default is the joint LP plus the λ-cleanup worker; with a weaker relaxation the search completes λ before a leaf claim, closes a leaf only when its point attains the bound, and recovers a stuck node with a temporary joint LP (<a href="node_relaxation.md">node_relaxation.md</a>). Root nodes do not go through it.</p>
     </div>
 
     <div class="step vx">

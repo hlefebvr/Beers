@@ -818,6 +818,23 @@ class HighsDomain {
     changedrows_.clear();
   }
 
+  // Puts every column and every row on the changed lists, so that the next
+  // flush hands the whole domain over, not only its recent changes.
+  void markAllChanged() {
+    for (HighsInt i = 0; i != (HighsInt)changedcolsflags_.size(); ++i) {
+      if (changedcolsflags_[i]) continue;
+      changedcolsflags_[i] = 1;
+      changedcols_.push_back(i);
+    }
+    const HighsInt num_row = (HighsInt)std::min(changedrowsflags_.size(),
+                                                row_lower_.size());
+    for (HighsInt i = 0; i != num_row; ++i) {
+      if (changedrowsflags_[i]) continue;
+      changedrowsflags_[i] = 1;
+      changedrows_.push_back(i);
+    }
+  }
+
   // True if any row-active branching change is on the domain-change stack.
   // Callers that build conflicts/cuts from the domain must skip them: the
   // column-literal conflict machinery and dual proofs cannot represent a

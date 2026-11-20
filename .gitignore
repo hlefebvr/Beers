@@ -1,8 +1,3 @@
-### Meson ###
-# subproject directories
-/subprojects/*
-!/subprojects/*.wrap
-
 # #################
 ## Eclipse
 #################
@@ -277,9 +272,6 @@ adlittle.lp
 qjh.mps
 
 *.whl
-bazel*
-MODULE.bazel
-MODULE.bazel.lock
 
 # webdemo
 build_webdemo

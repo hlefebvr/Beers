@@ -25,7 +25,7 @@ def execute(instance, mode, threads, active_budget=False, sequential_lanes=False
                          stderr=subprocess.STDOUT, timeout=90)
     # Node-limited solves use the driver's limit exit code.
     assert run.returncode in (0, 4), run.stdout
-    assert re.search(r'^  Threads +1$', run.stdout, re.M), run.stdout
+    assert re.search(r'^  Threads +1(?: \(requested [0-9]+; deterministic mode\))?$', run.stdout, re.M), run.stdout
     assert 'backend work budgets, serial scheduling' in run.stdout, run.stdout
     report = run.stdout.rsplit('Solving report', 1)[-1]
     signature = []

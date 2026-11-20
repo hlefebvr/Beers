@@ -1020,7 +1020,10 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     const HighsInt* const fc = float_cols.data();
     auto boundCol = [&](HighsInt c) {
       const double l = dl[fc[c]], u = du[fc[c]];
-      if (sameCleanupValue(l, al[c]) & sameCleanupValue(u, au[c])) return;
+      // Evaluate both comparisons: the bitwise combination is deliberate
+      // in this hot path and the integer casts make that intent explicit.
+      if (int(sameCleanupValue(l, al[c])) & int(sameCleanupValue(u, au[c])))
+        return;
       sc.idx.push_back((LpIndex)c);
       sc.v1.push_back(l);
       sc.v2.push_back(u);
@@ -1055,7 +1058,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
             _mm_cmpeq_epi32(_mm_castpd_si128(u),
                             _mm_loadu_si128(reinterpret_cast<const __m128i*>(au + c))));
         const __m128d ord = _mm_and_pd(_mm_cmpord_pd(l, l), _mm_cmpord_pd(u, u));
-        if ((_mm_movemask_epi8(eq) == 0xFFFF) & (_mm_movemask_pd(ord) == 3))
+        if (int(_mm_movemask_epi8(eq) == 0xFFFF) &
+            int(_mm_movemask_pd(ord) == 3))
           continue;
         boundCol(c);
         boundCol(c + 1);
@@ -1283,8 +1287,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     auto sendSparse = [&](size_t r) {
       double rl, ru;
       rowSides(r, false, rl, ru);
-      if (sameCleanupValue(rl, worker.applied_rl[r]) &
-          sameCleanupValue(ru, worker.applied_ru[r]))
+      if (int(sameCleanupValue(rl, worker.applied_rl[r])) &
+          int(sameCleanupValue(ru, worker.applied_ru[r])))
         return;
       sc.idx.push_back((LpIndex)r);
       sc.v1.push_back(rl);
@@ -1802,7 +1806,7 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
       max_viol = std::max(max_viol, v[worker.elastic_hi[r]]);
   }
   residual = max_viol;
-  repair_max_residual_ = std::max(repair_max_residual_, max_viol);
+  repair_max_residual_.storeMax(max_viol);
   if (max_viol > certtol) {
     // A dual completion exists only with more slack than the gate allows.
     // Leave `repaired` untouched so the caller reports the candidate's own

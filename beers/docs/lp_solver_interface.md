@@ -57,9 +57,8 @@ the packing branches.
 The headers are C++11 with no templates and `k`-prefixed enumerators. The
 neutral layer (`LpSolverTypes`, `LpSolverInterface`) includes only the
 standard library and names no HiGHS type, function or option (see
-[Neutral types](#neutral-types-and-the-backend-boundary)). CMake, Meson and
-Bazel registration is a stage 1 task. Bazel already globs `**/*.h` but
-needs `beers/lp_iface/*.cpp`.
+[Neutral types](#neutral-types-and-the-backend-boundary)). Register sources and headers
+in `cmake/sources.cmake`; CMake is the only supported build system.
 
 The design note sits here, beside [`lp_groundwork.md`](lp_groundwork.md), because every fork
 document that covers a shared layer lives in this directory.
@@ -352,8 +351,6 @@ translation units compile at C++11.
 | File | Change |
 |---|---|
 | `cmake/sources.cmake` | add the four `.cpp` files (with `LpSolverFactory.cpp`) to `highs_sources` and the three `.h` files to `highs_headers` |
-| `highs/meson.build` | add the four `.cpp` files to the source list |
-| `BUILD.bazel` | add `"beers/lp_iface/*.cpp"` to the `:highs` `srcs` glob (headers are already covered by `**/*.h`) |
 | `check/CMakeLists.txt` | add `TestLpSolverInterface.cpp` to `TEST_SOURCES` (CMake only, like `TestAuxiliarySolve.cpp`) |
 
 ### HiGHS backend forwarding
@@ -416,7 +413,7 @@ grep -nE 'Highs|HEkk|Ekk|kHighs|HighsInt' beers/lp_iface/LpSolverTypes.* \
 ctest --test-dir build --output-on-failure
 ctest --test-dir build -R beers --output-on-failure --no-tests=error
 git diff --stat origin/bilevel -- . ':!beers/lp_iface' ':!beers/check/TestLpSolverInterface.cpp' \
-  ':!cmake/sources.cmake' ':!highs/meson.build' ':!BUILD.bazel' ':!check/CMakeLists.txt' \
+  ':!cmake/sources.cmake' ':!check/CMakeLists.txt' \
   ':!beers/docs' ':!beers/README.md'   # must be empty
 ```
 

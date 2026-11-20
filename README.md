@@ -1,4 +1,7 @@
-# Beers — a solver for linear bilevel optimization
+<h1 align="center">
+  🍻 BEERS 🍻<br>
+  <sub>A Bilevel Exact and Extensible Research Solver</sub>
+</h1>
 
 Beers is a solver for **linear bilevel optimization problems** that uses
 [HiGHS](https://github.com/ERGO-Code/HiGHS); this repository is a fork of HiGHS with Beers in
@@ -9,8 +12,8 @@ by bilevel-specific presolve, cutting planes, and primal heuristics.
 The upstream solver is still here and still works: `highs`, `libhighs`, `highspy` and the
 C / C# / Fortran interfaces build and behave as they do upstream. Beers is an
 *additional* executable, `beers`. Upstream's own README — installation, interfaces,
-LP/QP/MIP usage — is kept at [`README_HiGHS.md`](README_HiGHS.md), its text unchanged but for
-the badge block, which reported on upstream's CI rather than this repository's.
+LP/QP/MIP usage — is kept at [`README_HiGHS.md`](README_HiGHS.md), with upstream's CI
+badges and the unsupported Meson build instructions removed.
 
 ## What it does
 
@@ -65,8 +68,8 @@ and so does any variable under an old name (`HBS_*`, `HIGHS_COMPL_*`, <!-- renam
 spelling; any other misspelled name is silently ignored, so check spelling against that
 document when a variable appears to do nothing.
 
-> **Note on the build:** CMake is the canonical and verified build. The Bazel target is
-> best-effort and unexercised; Meson does not build the bilevel executable at all.
+> **Note on the build:** CMake is the only supported build system in this fork.
+> The inherited Bazel and Meson builds have been removed.
 
 ## Tests
 

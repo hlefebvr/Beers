@@ -279,9 +279,10 @@ else()
   # Measured on the 434-instance set (300 s, one thread, 2026-11-19): building
   # without it costs 2.0 % of total time at default settings and 2.5 % under
   # the literature preset, with identical trees. GCC-specific; Clang accepts
-  # it as a no-op (no default interposition). Applied to the FAST_BUILD `highs`
-  # target, which is the one that compiles the sources.
-  if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  # it as a no-op (no default interposition). Apple Clang warns that the flag
+  # is unused, so omit it on macOS. Applied to the FAST_BUILD `highs` target,
+  # which is the one that compiles the sources.
+  if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(highs PRIVATE "-fno-semantic-interposition")
   endif()
 

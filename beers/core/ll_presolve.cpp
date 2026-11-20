@@ -11,6 +11,7 @@
 #include <beers/core/ll_presolve.h>
 #include <beers/core/det_effort.hpp>
 
+#include <beers/data/env_flag.hpp>
 #include <beers/data/log_layout.hpp>
 
 namespace beers
@@ -477,8 +478,9 @@ LLPresolve::print_report() const
         std::cout << lg::log_row("Lower level");
         if (stats_.recession_checked)
           {
-            row("Unboundedness", stats_.recession.reason);
-            if (stats_.recession.lp_solved)
+            row("Unboundedness", stats_.recession.reason +
+                lg::log_paren(lg::log_secs(stats_.recession_secs)));
+            if (stats_.recession.lp_solved && lg::beers_verbose())
               row("LP threads", std::to_string(stats_.recession_threads));
             if (stats_.recession.outcome == FollowerUnboundednessOutcome::kImprovingDirection)
               {
@@ -486,7 +488,6 @@ LLPresolve::print_report() const
                 improvement << std::setprecision(12) << stats_.recession.improvement;
                 row("Improvement", improvement.str());
               }
-            row("Check time", lg::log_secs(stats_.recession_secs));
           }
         if (!presolve_on_)
           {

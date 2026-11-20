@@ -56,6 +56,8 @@ struct HighsCallbackOutput {
   // (see HEkk::cumulative_synthetic_tick_).  Unlike running_time this is
   // reproducible across runs, so callbacks that gate on "how far has the
   // search got" can do so without making the solve machine-dependent.
+  // In the MIP solver it is the work of the master's joint LP; the node work
+  // of a node relaxation without a joint LP (beers/node) is not included.
   double synthetic_ticks = 0.0;
   HighsInt simplex_iteration_count;
   HighsInt ipm_iteration_count;

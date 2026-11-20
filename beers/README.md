@@ -144,6 +144,7 @@ looking for it, it is here:
 | **Propagation and row-active branching** | `highs/mip/HighsDomain.{h,cpp}`, `HighsDomainChange.h` |
 | **Pair branching** | `beers/mip/HighsComplementarityBranching.{h,cpp}` — the engine step, the `ComplementarityBranchingPolicy` registry and the `ComplementarityBranchingPointStrategy` registry (`node` / `face` / `auto`, option `mip_complementarity_branching_point`; how to add either: [`docs/branching_policies.md`](docs/branching_policies.md)); `HighsSearch.cpp` only calls it; the face LP is `HighsLpRelaxation::faceCanonicalPoint` |
 | **Cuts** | `beers/mip/HighsComplementarityCuts`, `HighsSdCapBoundCuts`, `HighsSdRootAggregate`, `HighsCutSafety`, `HighsCutSense` |
+| **Node relaxation** of the tree search (what solves a node; how to plug in your own) | `beers/node/` — see [`docs/node_relaxation.md`](docs/node_relaxation.md) |
 | **Dual degeneracy** | `beers/mip/HighsLambdaCleanup.{h,cpp}` |
 | **Pair remapping across presolve** | `highs/mip/HighsMipSolverData.cpp` — `remap*` |
 | **LP / simplex groundwork** | see [`docs/lp_groundwork.md`](docs/lp_groundwork.md) |
@@ -166,6 +167,7 @@ Reference material — read these before changing the corresponding subsystem.
 | [`solver_options.md`](docs/solver_options.md) | Every CLI flag and environment variable, with defaults and measured evidence |
 | [`implementation_details.md`](docs/implementation_details.md) | The two pair kinds, row-active branching, and its correctness guards |
 | [`branching_policies.md`](docs/branching_policies.md) | How to add a complementarity branching rule, worked through on "smallest index first" |
+| [`node_relaxation.md`](docs/node_relaxation.md) | How to write, register and select your own relaxation of a tree node, and the search rules that keep a weaker one correct |
 
 **Subsystem design**
 
@@ -230,8 +232,8 @@ cmake --build build -j
 The instance path is given **without** file extension; the solver reads
 `<path>.mps.gz` and `<path>.aux`.
 
-CMake is the canonical build. The Bazel target is best-effort and unverified; Meson does not
-build the bilevel target.
+CMake is the only supported build system in this fork. The inherited Bazel and Meson
+builds have been removed.
 
 ```bash
 ctest --test-dir build -R beers        # the bilevel test cases

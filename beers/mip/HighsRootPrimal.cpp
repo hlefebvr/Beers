@@ -22,6 +22,7 @@
 #include "beers/core/root_primal.hpp"
 #include "beers/data/log_layout.hpp"
 #include "beers/mip/HighsLambdaCleanup.h"
+#include "beers/node/default_node_relaxation.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsPrimalHeuristics.h"
@@ -337,7 +338,9 @@ int HighsPrimalHeuristics::complementarityLns(
   heurlp.setProfiling(mipsolver.profiling_);
   heurlp.setObjectiveLimit(worker.upper_limit);
   heurlp.setAdjustSymmetricBranchingCol(false);
-  heur.setLpRelaxation(&heurlp);
+  beers::DefaultNodeRelaxation* heurRelaxation =
+      new beers::DefaultNodeRelaxation(heurlp);
+  heur.setRelaxation(std::unique_ptr<beers::NodeRelaxation>(heurRelaxation));
   heurlp.changeColBoundsRange(0, num_col - 1, localdom.col_lower_.data(),
                               localdom.col_upper_.data());
   heurlp.flushDomain(localdom);
@@ -376,12 +379,12 @@ int HighsPrimalHeuristics::complementarityLns(
   const double k_tick = 0.77, k_rtick = 0.38, k_node = 825.0, k_publish = 38.0;
   const double lp_size = double(heurlp.numNonzeros() + heurlp.numRows() +
                                 heurlp.numCols());
-  // The node lambda-cleanup LPs of this search (its own
+  // The node lambda-cleanup LPs of this search (its relaxation's own
   // HighsLambdaCleanupWorker) are clamped like the node LPs; their usual
   // cost is small and inside the per-node charge, so their ticks are not
   // charged separately -- the clamp is what bounds the pathological case
   // (sing326_50_50: 90 s of cleanup LPs inside one 9-node dive).
-  HighsLambdaCleanupWorker& lcw = heur.getLambdaCleanupWorker();
+  HighsLambdaCleanupWorker& lcw = heurRelaxation->cleanupWorker();
   lcw.clamp = det;
   const double ticks0 = heurlp.effort();
   const double rticks0 = md.repair_ticks_;

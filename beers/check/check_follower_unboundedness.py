@@ -60,37 +60,38 @@ def main():
             assert 'Single-level Reformulation\n' not in out, out
             assert re.search(r'^  Nodes +0$', out, re.M), out
             assert re.search(r'[0-9.]+s \(bilevel presolve\)', out), out
-            assert re.search(r'^    Check time +[0-9.]+s$', out, re.M), out
+            assert re.search(r'^    Unboundedness +.* \([0-9.]+s\)$', out, re.M), out
+            assert 'Check time' not in out and 'LP threads' not in out, out
             assert 'Beers ' in out and 'Running HiGHS' not in out, out
         assert improving in run(max_stem, [flag], 2)
         assert improving in run(max_stem, [disable, flag], 2)
         for args in ([disable], [flag, disable]):
             out = run(max_stem, args, 2)
-            assert 'Check time' not in out and improving not in out, out
+            assert '    Unboundedness' not in out and improving not in out, out
             assert 'Single-level Reformulation\n' in out, out
         # The check is independent of the lower-level presolve: with the
         # reductions off it still runs, and only its own option stops it.
         out = run(max_stem, ['-o', 'bilevel_presolve_lower_level=off'], 2)
         assert re.search(r'^    Reductions +off \(bilevel_presolve_lower_level\)$',
                          out, re.M), out
-        assert improving in out and 'Check time' in out, out
+        assert improving in out and '    Unboundedness' in out, out
         out = run(max_stem, ['-o', 'bilevel_presolve_lower_level=off',
                              '-o', 'bilevel_follower_unboundedness_check=off'], 2)
         assert 'off (bilevel_presolve_lower_level)' in out and improving not in out, out
-        assert 'Check time' not in out, out
+        assert '    Unboundedness' not in out, out
         out = run(max_stem, ['-o', 'bilevel_follower_unboundedness_check=off'], 2)
-        assert improving not in out and 'Check time' not in out, out
+        assert improving not in out and '    Unboundedness' not in out, out
 
         for args, threads in [(['-j', '2'], '2'),
                               (['-j', '2', '--highs-option', 'threads=1'], '1'),
                               (['-j', '1', '--highs-option', 'threads=2'], '2'),
                               (['--highs-option', 'threads=0'], '0')]:
-            out = run(max_stem, [flag, *args], 2)
+            out = run(max_stem, [flag, '-V', *args], 2)
             assert re.search(r'^    LP threads +' + threads + '$', out, re.M), out
             assert improving in out, out
         mip_stem = instance('mip_lower', 'MAXIMIZE', 1, integer_leader=True)
         assert improving in run(mip_stem, ['-r', 'mip-lp'], 2)
-        assert 'Check time' not in run(mip_stem, [disable, '-r', 'mip-lp'], 2)
+        assert '    Unboundedness' not in run(mip_stem, [disable, '-r', 'mip-lp'], 2)
 
         upper = instance('min_upper', 'MINIMIZE', 1,
                          bound='MI BND Y\n UP BND Y 0', row_sense='L')
@@ -125,7 +126,7 @@ def main():
             for enabled in (False, True):
                 for args, threads in thread_args:
                     out = run(row_bounded, ([] if enabled else [disable]) +
-                              ['-r', mode, *args])
+                              ['-r', mode, '-V', *args])
                     assert re.search(r'^  Status +Optimal$', out, re.M), out
                     bound = re.search(r'^  Primal bound +([^\s]+)', out, re.M)
                     assert bound and abs(float(bound[1]) - 1) < 1e-9, out
@@ -133,7 +134,7 @@ def main():
                         assert 'auxiliary optimum zero' in out, out
                         assert re.search(r'^    LP threads +' + threads + '$', out, re.M), out
                     else:
-                        assert 'Check time' not in out, out
+                        assert '    Unboundedness' not in out, out
 
         out = run(max_stem, ['--follower-unboundedness-time-limit', '0'], 2)
         assert 'inconclusive: check budget exhausted' in out and 'Bilevel Presolve\n' in out, out

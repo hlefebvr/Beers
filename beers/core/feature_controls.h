@@ -1,7 +1,8 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  The solver's feature controls: one on/off option (or bit mask)
-///         per feature, registered as ordinary HiGHS options.
+/// @brief  The solver's feature controls: one on/off option (or bit mask,
+///         or the name of a registered implementation) per feature,
+///         registered as ordinary HiGHS options.
 ///
 ///         FeatureControlFields is a base of HighsOptionsStruct, so every
 ///         HighsOptions copy (sub-MIPs, saved options) carries the fields,
@@ -30,8 +31,7 @@
 
 class OptionRecord;
 
-namespace beers::core
-{
+namespace beers { namespace core {
   /// One field per control, named as its option.  Defaults are the member
   /// initializers.
   struct FeatureControlFields
@@ -85,6 +85,7 @@ namespace beers::core
     bool bilevel_node_lp_cleanup_lane = true;
     bool bilevel_node_lp_face_lane = true;
     bool bilevel_node_lp_probe_guard = true;
+    std::string bilevel_node_relaxation = "default";
     // Cuts.
     bool bilevel_compl_root_cuts = true;
     bool bilevel_compl_node_cuts = false;
@@ -112,7 +113,8 @@ namespace beers::core
   enum class FeatureControlType
   {
     kBool,
-    kMask  //< HighsInt bit mask, 0 = off
+    kMask,   //< HighsInt bit mask, 0 = off
+    kString  //< a registered name; the default value is the built-in one
   };
 
   struct FeatureControl
@@ -121,6 +123,7 @@ namespace beers::core
     FeatureControlType type;
     bool FeatureControlFields::*bool_field;
     HighsInt FeatureControlFields::*mask_field;
+    std::string FeatureControlFields::*string_field;
     HighsInt mask_max;        //< kMask only: the largest valid value
     const char* description;  //< option record text
     /// The environment variable(s) or flag(s) this control replaces,
@@ -133,6 +136,9 @@ namespace beers::core
     /// A parallel control: it acts only when the run has more than one
     /// thread.  An explicit `on` in a single-threaded run is a usage error.
     bool parallel;
+    /// kString only: the names the run can use (nullptr: any).  A value not
+    /// among them falls back to the default, and the banner says so.
+    std::vector<std::string> (*known_values)();
   };
 
   /// Every control, in the order the options list them.
@@ -158,7 +164,12 @@ namespace beers::core
   bool feature_controls_equal(const FeatureControlFields& a,
                               const FeatureControlFields& b);
 
-  /// The banner's Features rows: every control that differs from its
+  /// Why a control cannot act in this run (empty when applicable).
+  std::string feature_control_inactive_reason(
+      const FeatureControlFields& fields, const FeatureControl& control,
+      int threads);
+
+  /// The verbose banner's Features rows: every control that differs from its
   /// default with its source ((preset) when `from_preset(name)` says so,
   /// else (explicit)), "all defaults" when none does, then the controls
   /// that have no effect in this run, grouped by the reason.  `threads` is
@@ -193,6 +204,6 @@ namespace beers::core
   /// variables (one with an old prefix, or one of PADM's two old names),
   /// "" for any other name.
   std::string renamed_environment_name(const std::string& name);
-} // namespace beers::core
+}} // namespace beers::core
 
 #endif // BEERS_CORE_FEATURE_CONTROLS_H

@@ -43,6 +43,22 @@
 #include "util/HighsIntegers.h"
 
 namespace {
+// The certification hook is also used by Beers' own heuristics. Their
+// routine rejected candidates are diagnostics; an external user's rejection
+// remains visible without verbose logging.
+bool internalHeuristicCandidate(const HighsMipSolver& solver) {
+  if (!solver.callback_) return false;
+  const int src = solver.callback_->data_in.user_solution_source;
+  return src == kSolutionSourceBilevelCompletion ||
+         src == kSolutionSourceBilevelPolish ||
+         src == kSolutionSourceBilevelPadm ||
+         src == kSolutionSourceBilevelVertex;
+}
+
+bool reportCandidate(const HighsMipSolver& solver) {
+  return !internalHeuristicCandidate(solver) || beers::util::beers_verbose();
+}
+
 // LEVERAGE-PROMOTED BRANCHING (see the promotion block at the end of
 // complementarityRootProbe): at most this many pairs are promoted.  The
 // option bilevel_leverage_branching=off turns the feature off entirely (and
@@ -3643,6 +3659,11 @@ void HighsMipSolverData::init() {
   rejected_leaves_rescued_ = 0;
   rejected_leaves_branched_ = 0;
   rejected_leaves_pruned_ = 0;
+  node_lambda_completions_ = 0;
+  node_lambda_completion_failures_ = 0;
+  node_recoveries_ = 0;
+  node_pool_separations_ = 0;
+  node_refused_cut_rows_ = 0;
   total_lp_iterations = 0;
   heuristic_lp_iterations = 0;
   sepa_lp_iterations = 0;
@@ -6662,22 +6683,22 @@ restart:
     limitsToGap(lower_bound, upper_bound, lb, ub);
     char v[160];
     const HighsInt method_iters = getLp().rootLpMethodIters();
-    // An IPM winner splits its time: "(41 HiPO iterations, 47.55s, thereof
-    // IPM 44.04s, crossover 0.87s)".
-    char split[96] = "";
-    if (getLp().rootLpCrossoverIters() >= 0)
-      std::snprintf(split, sizeof(split), ", thereof IPM %.2fs, crossover %.2fs",
-                    getLp().rootLpIpmTime(), getLp().rootLpCrossoverTime());
-    std::snprintf(v, sizeof(v), "%.6g (%lld %s iterations, %.2fs%s)",
+    std::snprintf(v, sizeof(v), "%.6g (%lld %s iterations)",
                   (int)mipsolver.orig_model_->sense_ * lb,
                   method_iters >= 0
                       ? (long long)method_iters
                       : (long long)(total_lp_iterations - sentence_lp_iters0),
-                  getLp().rootLpMethod().c_str(),
-                  mipsolver.timer_.read() - sentence_lp_t0, split);
+                  getLp().rootLpMethod().c_str());
+    const std::string value = std::string(v) + beers::util::log_paren(
+        beers::util::log_secs(mipsolver.timer_.read() - sentence_lp_t0));
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "%s",
-                 beers::util::log_row("Relaxation", v).c_str());
+                 "%s", beers::util::log_row("Relaxation", value).c_str());
+    if (beers::util::beers_verbose() && getLp().rootLpCrossoverIters() >= 0)
+      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                   "%s", beers::util::log_row("LP timing",
+                       "IPM " + beers::util::log_secs(getLp().rootLpIpmTime()) +
+                       ", crossover " + beers::util::log_secs(
+                           getLp().rootLpCrossoverTime())).c_str());
 
   }
 
@@ -8066,6 +8087,8 @@ void HighsMipSolverData::setCallbackDataOut(
   double mip_rel_gap;
   limitsToBounds(dual_bound, primal_bound, mip_rel_gap);
   mipsolver.callback_->data_out.running_time = mipsolver.timer_.read();
+  // The work of the master's joint LP: a node relaxation without one counts
+  // its node work in its own cumulativeWork(), which is not included.
   mipsolver.callback_->data_out.synthetic_ticks =
       mipsolver.mipdata_->getLp().effort();
   mipsolver.callback_->data_out.objective_function_value =
@@ -8088,7 +8111,7 @@ bool HighsMipSolverData::interruptFromCallbackWithData(
 }
 
 void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
-    const HighsInt depth) {
+    const HighsInt depth, const std::vector<double>* node_point) {
   if (usersol_node_freq_ <= 0) return;
   if (clns_active_) return;  // CLNS search nodes are not tree nodes
   // The callback machinery is main-thread-only (addIncumbent asserts
@@ -8100,9 +8123,11 @@ void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
       0)
     return;
   usersol_query_depth_ = depth;
+  usersol_node_point_ = node_point;
   queryExternalSolution(mipsolver.solution_objective_,
                         kExternalMipSolutionQueryOriginDive);
   usersol_query_depth_ = -1;
+  usersol_node_point_ = nullptr;
 }
 
 // The presolved model's column boxes, mapped back to ORIGINAL space, for the
@@ -8313,7 +8338,7 @@ void HighsMipSolverData::queryExternalSolution(
       // node cadence already applied by possiblyQueryExternalSolutionAtNode;
       // the root separation round publishes the round's re-solved LP point
       const std::vector<double>& lpsol =
-          getLp().colValues();
+          usersol_node_point_ ? *usersol_node_point_ : getLp().colValues();
       if (lpsol.size() == static_cast<size_t>(mipsolver.numCol()))
         publish_src = &lpsol;
     }
@@ -8471,27 +8496,31 @@ void HighsMipSolverData::queryExternalSolution(
       const bool added = addIncumbent(
           user_solution_cert_.reduced, user_solution_objective_value,
           solution_source, print_display_line, is_user_solution);
-      // A repaired candidate must never disappear without a word: it reached
-      // this point only because its duals were discarded and re-solved for,
-      // and whether the incumbent gate then took it is exactly the fact this
-      // path exists to establish.  kInfo, not kWarning, on the accepting
-      // branch -- and neither line is reachable for a candidate that
-      // certified on its own, so a healthy solve stays silent.
+      // A user-submitted repair reports whether the incumbent gate took it.
+      // For built-in heuristic candidates that detail is verbose-only; the
+      // tree table already shows the source of accepted incumbents.
       if (user_solution_cert_.repaired) {
         if (added) {
           ++lambda_cleanup_.repair_accepted_;
-          highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                       "User-supplied solution with objective %g accepted "
-                       "after re-deriving its duals at the fixed primal point "
-                       "(stationarity residual %.4g)\n",
-                       user_solution_objective_value, repair_residual);
-        } else {
+          if (reportCandidate(mipsolver)) {
+            highsLogUser(mipsolver.options_mip_->log_options,
+                         HighsLogType::kInfo,
+                         "%s with objective %g accepted "
+                         "after re-deriving its duals at the fixed primal point "
+                         "(stationarity residual %.4g)\n",
+                         internalHeuristicCandidate(mipsolver)
+                             ? "Heuristic candidate" : "User-supplied solution",
+                         user_solution_objective_value, repair_residual);
+          }
+        } else if (reportCandidate(mipsolver)) {
           highsLogUser(mipsolver.options_mip_->log_options,
                        HighsLogType::kWarning,
-                       "User-supplied solution with objective %g had its duals "
+                       "%s with objective %g had its duals "
                        "re-derived (stationarity residual %.4g) but was not "
                        "taken by the incumbent gate (not improving, or its "
                        "complementarity re-check failed)\n",
+                       internalHeuristicCandidate(mipsolver)
+                           ? "Heuristic candidate" : "User-supplied solution",
                        user_solution_objective_value, repair_residual);
         }
       }
@@ -8658,26 +8687,35 @@ bool HighsMipSolverData::certifyUserSolution(
           // Reported below with the ORIGINAL violations; the repaired
           // point is dropped rather than handed on, so a still-infeasible
           // repair can never be stored as the reported solution.
-          highsLogUser(mipsolver.options_mip_->log_options,
-                       HighsLogType::kWarning,
-                       "User-supplied solution: re-derived duals (stationarity "
-                       "residual %.4g) still violate the original model: bound "
-                       "= %.4g; row = %.4g; complementarity = %.4g\n",
-                       repair_residual, repaired_bound_violation,
-                       repaired_row_violation,
-                       repaired_complementarity_violation);
+          if (reportCandidate(mipsolver)) {
+            highsLogUser(mipsolver.options_mip_->log_options,
+                         HighsLogType::kWarning,
+                         "%s: re-derived duals (stationarity "
+                         "residual %.4g) still violate the original model: bound "
+                         "= %.4g; row = %.4g; complementarity = %.4g\n",
+                         internalHeuristicCandidate(mipsolver)
+                             ? "Heuristic candidate" : "User-supplied solution",
+                         repair_residual, repaired_bound_violation,
+                         repaired_row_violation,
+                         repaired_complementarity_violation);
+          }
         }
       }
     }
     if (!repaired) {
-      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kWarning,
-                   "User-supplied solution has with objective %g has "
-                   "violations: bound = %.4g; integrality = %.4g; row = "
-                   "%.4g; complementarity = %.4g (dual re-derivation: "
-                   "%s)\n",
-                   user_solution_objective_value, bound_violation_,
-                   integrality_violation_, row_violation_,
-                   complementarity_violation_, repair_note);
+      if (reportCandidate(mipsolver)) {
+        highsLogUser(mipsolver.options_mip_->log_options,
+                     HighsLogType::kWarning,
+                     "%s with objective %g has "
+                     "violations: bound = %.4g; integrality = %.4g; row = "
+                     "%.4g; complementarity = %.4g (dual re-derivation: "
+                     "%s)\n",
+                     internalHeuristicCandidate(mipsolver)
+                         ? "Heuristic candidate" : "User-supplied solution",
+                     user_solution_objective_value, bound_violation_,
+                     integrality_violation_, row_violation_,
+                     complementarity_violation_, repair_note);
+      }
       return false;
     }
   }

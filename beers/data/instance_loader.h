@@ -234,7 +234,6 @@ namespace beers
       SparseMatrix& Hu_ = result_.Hu;
       SparseMatrix& Gu_ = result_.Gu;
       SparseMatrix& Hl_ = result_.Hl;
-      SparseMatrix& Gl_ = result_.Gl;
       SparseVector& cu_ = result_.cu;
       SparseVector& du_ = result_.du;
       Real& ul_obj_const_ = result_.ul_obj_const;

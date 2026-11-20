@@ -9,6 +9,7 @@ knobs).  The default branch went through it once; every open branch that was
 based on the old layout runs it too, commits the result and then merges the
 renamed default branch, so the merge conflicts only where the branch really
 differs.  Delete this script once the open branches have been migrated.
+Bazel/Meson handling below is for those old branches; the current tree uses CMake only.
 
 It works from rules, not from a file list:
   * a file is fork-added when it does not exist in the upstream tag v1.15.1;

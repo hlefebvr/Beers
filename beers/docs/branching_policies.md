@@ -19,7 +19,8 @@ engine:
 
 0. asks the **branching-point strategy** which point to build the candidates from: the
    node LP point, or another point of the node LP's optimal face (section 7);
-1. runs λ-cleanup, which may prune the node or find an incumbent;
+1. asks the node relaxation for the ranking lambda (`branchingDuals`; the default
+   relaxation runs λ-cleanup), which may prune the node or find an incumbent;
 2. builds the list of **candidates** at that point: every pair that fails the leaf test
    `min(|s|, |λ|) > feastol` *and* whose primal-side child would strictly tighten the
    local domain (flipping the pin side where only the other side tightens);
@@ -219,7 +220,7 @@ beers -i model --highs-option mip_complementarity_branching_point=face \
 | `face` | the face-canonical point at every pair-branching node with an Optimal node LP outside heuristic dives | skipped |
 | `auto` | decides once per solve, at the first tree branching, between `node` and `face` | skipped when on |
 
-The option `mip_complementarity_branching_point` is empty by default, which means `auto`.
+The option `mip_complementarity_branching_point` is empty by default, which means `auto`. The `literature` preset sets it to `node` so paper 1 does not use the Beers face-canonical selector; literature runs before 2026-11-20 inherited `auto`.
 [solver_options.md](solver_options.md) lists the selector's rules (constants). With `node`, every policy receives exactly the
 inputs it received before strategies existed.
 
@@ -246,7 +247,10 @@ rest:
   failed), the strategy proposes no point and the node takes the ordinary path.
 
 The strategy reaches the LP only through `HighsComplBranchPointLp`, which the engine
-implements over the node relaxation (`HighsLpRelaxation::faceCanonicalPoint`). The face
+implements over the node relaxation's joint LP (`JointLpPointService`,
+`HighsLpRelaxation::faceCanonicalPoint`). A node relaxation without a joint LP
+([node_relaxation.md](node_relaxation.md)) gives the strategy no LP service, and the strategy
+proposes the node point. The face
 LP is an `LpSolverInterface` instance built with the MIP's node-LP engine options (`createRoutedLpSolver`). Every solve carries the MIP's remaining time, the
 relaxation's remaining work deadline and an iteration limit (`BEERS_FACE_CANON_ITERS`,
 20000). On `highs` it is hinted so that the backend's pinlp cleanup lane may answer it.

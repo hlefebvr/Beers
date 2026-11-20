@@ -34,9 +34,11 @@ BASE_ENV = {k: v for k, v in os.environ.items()
 BASE_ENV["BEERS_DETERMINISTIC"] = "1"
 
 
-def run(args, env=None, code=0):
+def run(args, env=None, code=0, verbose=True):
     full_env = dict(BASE_ENV)
     full_env.update(env or {})
+    if verbose and "-V" not in args:
+        args = [*args, "-V"]
     p = subprocess.run([solver, "-i", instance, "-r", "lp-lp", "-j", "1",
                         "-t", "30", *args], env=full_env, text=True,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -101,6 +103,31 @@ for args in (["--preset", "literature", "-o", "bilevel_lambda_probing=on"],
         "literature (overridden: bilevel_lambda_probing)", out
     assert not any(r.startswith("bilevel_lambda_probing")
                    for r in features(out)), out
+
+# The paper-1 preset must select the node point in the actual MIP, not merely
+# list an option. An explicit override still wins irrespective of order.
+out = run(["--preset", "literature", "-V"])
+assert re.search(r"^\[config\] cuts .*\bpoint=node\b", out, re.M), out
+for args in (["--preset", "literature", "-o", "mip_complementarity_branching_point=face", "-V"],
+             ["-o", "mip_complementarity_branching_point=face", "--preset", "literature", "-V"]):
+    out = run(args)
+    assert "overridden: mip_complementarity_branching_point" in preset_row(out), out
+    assert re.search(r"^\[config\] cuts .*\bpoint=face\b", out, re.M), out
+
+# Exercise successful node PADM, not just the absence of a message on a run
+# where the heuristic never fired. Both runs keep the same solve options.
+padm_env = {"BEERS_NODE_HEUR_START": "0", "BEERS_TEST_PADM_NODE_FREQ": "1",
+            "BEERS_NODE_HEUR_DRY_MAX": "1"}
+padm_args = ["--preset", "literature", "--no-builtin-root-heur"]
+quiet = run(padm_args, env=padm_env, verbose=False)
+verbose = run(padm_args + ["-V"], env=padm_env)
+assert "[padm-node] run " not in quiet, quiet
+assert re.search(r"\[padm-node\] run \d+: certified candidate", verbose), verbose
+# Force the built-in dry-streak switch to fire as well: its routine status
+# belongs to the same verbose trace, while the switch itself still runs.
+assert "[node-heur] no improvement in " not in quiet, quiet
+assert ("[node-heur] no improvement in 1 consecutive node passes -- disabling "
+        "node heuristics for the rest of the solve" in verbose), verbose
 
 # Options files.
 good = scratch / "good.opt"
@@ -170,4 +197,55 @@ stats = {"BEERS_LAMBDA_PROBE_STATS": "1"}
 assert probe_evals(run([], env=stats)) > 0
 assert probe_evals(run(["-o", "bilevel_lambda_probing=off"], env=stats)) == 0
 
+# Normal logs: concise resolved configuration; diagnostics remain available -V.
+quiet = run([], verbose=False)
+verbose = run([])
+for label in ("Features", "Env knobs", "Follower check", "Memory stop",
+              "Synthetic ticks", "Budget policy", "LP threads"):
+    assert not re.search(r"^  " + label + r" +", quiet, re.M), (label, quiet)
+assert not re.search(r"^  Heuristics +[0-9]+$", quiet, re.M), quiet
+assert re.search(r"^  Synthetic ticks +[1-9][0-9]*$", verbose, re.M), verbose
+assert re.search(r"^  Heuristics +[1-9][0-9]*$", verbose, re.M), verbose
+assert re.search(r"^  Deterministic +yes$", quiet, re.M), quiet
+assert re.search(r"^  Branching +max-product, automatic point$", quiet, re.M), quiet
+assert re.search(r"^    Unboundedness +.* \([0-9.]+s\)$", quiet, re.M), quiet
+assert "Check time" not in quiet and "LP threads" not in quiet, quiet
+assert re.search(r"^    LP threads +1$", verbose, re.M), verbose
+assert re.search(r"^  Relaxation +.* iterations\) \([0-9.]+s\)$", quiet, re.M), quiet
+assert not re.search(r"^  SD root block +.*\[remap", quiet, re.M), quiet
+# The LP-iteration detail must precede ticks, and zero categories add no noise.
+report = verbose.rsplit("Solving report", 1)[-1]
+assert report.index("LP iterations") < report.index("Synthetic ticks"), report
+assert not re.search(r"^ +0 \((strong br\.|separation|heuristics)\)$", report, re.M), report
+for category in ("(strong br.)", "(separation)", "(heuristics)"):
+    if category in report:
+        assert report.index(category) < report.index("Synthetic ticks"), report
+for label in ("Status", "Primal bound", "Dual bound", "Nodes", "LP iterations"):
+    pattern = r"^  " + label + r" +(.*)$"
+    assert re.search(pattern, quiet, re.M)[1] == re.search(pattern, verbose, re.M)[1], label
+
+quiet = run(["--preset", "literature"], verbose=False)
+assert preset_row(quiet) == "literature", quiet
+assert "Features" not in quiet and "no effect" not in quiet, quiet
+assert re.search(r"^  Branching +max-product, node solution$", quiet, re.M), quiet
+assert "HiGHS option" not in quiet and "mip_complementarity_branching_point=" not in quiet, quiet
+quiet = run(["--preset", "literature", "-o", "bilevel_lambda_probing=on"], verbose=False)
+assert re.search(r"^  Overrides +bilevel_lambda_probing=on$", quiet, re.M), quiet
+quiet = run(["-o", "bilevel_lambda_probing=off", "-o", "bilevel_lambda_probing=on"], verbose=False)
+assert "Overrides" not in quiet, quiet
+quiet = run(["-o", "bilevel_node_cut_globalization=on"], verbose=False)
+assert re.search(r"^  Notice +bilevel_node_cut_globalization=on has no effect", quiet, re.M), quiet
+quiet = run(["-o", "mip_complementarity_branching_rule=1",
+             "-o", "mip_complementarity_branching_point=node", "--memory-limit", "1"], verbose=False)
+assert re.search(r"^  Branching +pseudocost, node solution$", quiet, re.M), quiet
+assert re.search(r"^  Tree memory limit +1 GB$", quiet, re.M), quiet
+assert "mip_complementarity_branching_rule=" not in quiet, quiet
+quiet = run(["--preset", "literature", "-o", "bilevel_lambda_probing=off"], verbose=False)
+assert "Overrides" not in quiet, quiet
+quiet = run(["-o", "mip_detect_symmetry=true"], verbose=False)
+assert "Overrides" not in quiet, quiet
+quiet = run(["-j", "2"], verbose=False)
+assert re.search(r"^  Threads +1 \(requested 2; deterministic mode\)$", quiet, re.M), quiet
+quiet = run([], env={"BEERS_DETERMINISTIC": "0"}, verbose=False)
+assert re.search(r"^  Deterministic +no$", quiet, re.M), quiet
 print("OK")

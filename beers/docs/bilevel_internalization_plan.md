@@ -3,10 +3,9 @@
 Status: **implemented 2026-07-13**. Standalone `beers` in the fork; 16/16
 CTest green; full detemplation done (BilevelModel + Policy/Problem templates removed,
 reformulation targets Highs/HighsLp directly via `beers/data/highs_model_ops.h`).
-Build systems: CMake is canonical (verified). Bazel has a best-effort
-`beers` cc_binary (unverified — no bazel toolchain in dev env). meson is
-library+tests only (it builds no app target, not even `highs`), so no bilevel
-meson target applies. Remaining: full benchmark sweep.
+Current build policy: CMake only. The inherited Bazel and Meson builds were removed;
+the Bazel/Meson tasks below record the original migration, not current requirements.
+Remaining: full benchmark sweep.
 
 Fold the HiGHS-specific bilevel solver from the wrapper repo **into the HiGHS fork**
 (`incl/highs_bilevel/highs`) so the fork becomes a self-contained, dedicated bilevel
