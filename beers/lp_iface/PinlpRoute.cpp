@@ -23,10 +23,7 @@
 
 const PinAdapterConfig& PinAdapterConfig::get() {
   static const PinAdapterConfig config = [] {
-    using beers::util::beers_env_on;
     PinAdapterConfig c;
-    c.node_lp = beers_env_on("BEERS_PIN_NODE_LP", true);
-    c.cleanup = beers_env_on("BEERS_PIN_CLEANUP", true);
     c.report = std::getenv("BEERS_PIN_NODE_LP_REPORT") != nullptr;
     if (const char* e = std::getenv("BEERS_PIN_CACHE_MB"))
       c.cache_bytes = size_t(std::max(1.0, std::atof(e)) * 1048576.0);

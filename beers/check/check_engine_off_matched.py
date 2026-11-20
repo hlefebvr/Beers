@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 CTest helper (PR #49 review fixes, review item S9): the same instance solved
-with the node-LP engine on (default) and off (BEERS_PIN_NODE_LP=0) must end with
+with the node-LP engine on (default) and off (bilevel_node_lp_engine=off) must end with
 the same status and objective, and the ON arm must have answered node LPs on
 the engine (BEERS_PIN_NODE_LP_REPORT=1, PIN_NODE_SPARSE status=opt:<k> with
 k > 0).  When
@@ -34,13 +34,13 @@ def reference(instance):
     return None
 
 
-def run(args, env_extra):
+def run(args, options):
     env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1",
                BEERS_PIN_NODE_LP_REPORT="1")
-    env.pop("BEERS_PIN_NODE_LP", None)
-    env.update(env_extra)
     cmd = [args.solver, "-i", args.instance, "-r", args.relaxation,
            "-t", str(args.time_limit), "-j", "1"]
+    for o in options:
+        cmd += ["-o", o]
     p = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=args.time_limit * 4 + 60)
     out = p.stdout + p.stderr
     status = re.search(r"^\s+Status\s+(\S+)", out, re.M)
@@ -57,8 +57,8 @@ def main():
     ap.add_argument("--time-limit", type=int, default=60)
     ap.add_argument("--relaxation", default="lp-lp")
     args = ap.parse_args()
-    on = run(args, {})
-    off = run(args, {"BEERS_PIN_NODE_LP": "0"})
+    on = run(args, ())
+    off = run(args, ("bilevel_node_lp_engine=off",))
     ok = True
     for name, r in (("ON", on), ("OFF", off)):
         print(f"{name}: status={r[0]} objective={r[1]} engine_optimal_answers={r[2]} rc={r[3]}")

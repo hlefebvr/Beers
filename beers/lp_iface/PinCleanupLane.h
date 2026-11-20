@@ -1,10 +1,10 @@
-// Private to PinlpBackend: the cleanup lane (BEERS_PIN_CLEANUP).
+// Private to PinlpBackend: the cleanup lane (bilevel_node_lp_cleanup_lane).
 // MIT License.
 //
 // Solves carrying kLpHintBilevelCleanup (the lambda-cleanup auxiliary LP)
 // are answered by a resident pinlp instance of the lane's own (a
-// DualSimplex loaded lazily from the standard backend's model) when BEERS_PIN_NODE_LP and
-// BEERS_PIN_CLEANUP are on: warm solves apply the column-bound, row-side and
+// DualSimplex loaded lazily from the standard backend's model) when the
+// node-LP engine and its cleanup lane are on: warm solves apply the column-bound, row-side and
 // cost edits since the previous lane solve (PinEdits, costs included) and
 // run kAuto (primal phase 2 after cost-only edits, else dual); cold
 // requests, the first solve and every solve after a fallback start from a

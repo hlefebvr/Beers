@@ -228,12 +228,12 @@ if(BUILD_BEERS)
   # rows, and a root heuristics table holding PADM alone.  On this instance
   # the defaults also run DVS (root LP), PADM (alt) and CLNS, so the --forbid
   # is not vacuous.  The preset runs the in-tree HiGHS LP solver with no node
-  # engine (lp_node_engine=none in the raw option rows).
+  # engine (bilevel_node_lp_engine=off in the Features rows).
   _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
             "_preset_literature"
             --solver-arg=--preset --solver-arg=literature
             --require "^  Preset +literature$"
-            --require "^  HiGHS option +lp_node_engine=none$"
+            --require "^ +(Features +)?bilevel_node_lp_engine=off [(]preset[)]$"
             --require "^  Compl[.] cuts +off$"
             --require "^ +[*] PADM +-?[0-9]"
             --forbid  "^ +[*]? +(DVS|CLNS|Greedy|Round|PADM [(])")
@@ -242,9 +242,8 @@ if(BUILD_BEERS)
             "_preset_literature_engine_override"
             --solver-arg=--preset --solver-arg=literature
             --solver-arg=--lp-node-engine --solver-arg=pinlp
-            --require "^  Preset +literature [(]overridden: --lp-node-engine[)]$"
-            --require "^  HiGHS option +lp_node_engine=pinlp$"
-            --forbid  "lp_node_engine=none")
+            --require "^  Preset +literature [(]overridden: bilevel_node_lp_engine[)]$"
+            --forbid  "bilevel_node_lp_engine=off")
 
   # --memory-limit: a (near-)zero cap on the open-node storage estimate stops
   # the solve at the first node with the dedicated status, reporting bounds
@@ -503,14 +502,14 @@ if(BUILD_BEERS)
   # engine answers (PIN_NODE_SPARSE ... status=opt:k with k > 0).
   _beers_test(beers_general20-20-20-20-20-2
             "benchmark-interdiction/general20-20-20-20-20-2" 60 "_j3_engine"
-            --threads 3 --solver-arg=--parallel-tree
+            --threads 3
             --require "^PIN_NODE_SPARSE loads=.* status=opt:[1-9]"
             --forbid  "error=[1-9]")
   set_tests_properties(
     beers_general20-20-20-20-20-2_j3_engine_highs_bnb
-    PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_PIN_NODE_LP=1;BEERS_PIN_NODE_LP_REPORT=1")
+    PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_PIN_NODE_LP_REPORT=1")
   # Ordinary MIPs are untouched by the node-LP engine: plain HiGHS on five
-  # MIPs, engine default vs BEERS_PIN_NODE_LP=0, against the counts of the
+  # MIPs, engine default vs bilevel_node_lp_engine=off, against the counts of the
   # landing base (check_plain_mip_identity.py).
   if(TARGET highs-bin)
     set(_beers_highs_exe highs-bin)
@@ -678,11 +677,12 @@ if(BUILD_BEERS)
               --require-optimal
               --require "PIN_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
     set_tests_properties(beers_pin_probe_route_${_inst}_highs_bnb PROPERTIES
-      ENVIRONMENT "BEERS_PIN_NODE_LP=1;BEERS_PIN_NODE_LP_REPORT=1")
+      ENVIRONMENT "BEERS_PIN_NODE_LP_REPORT=1")
   endforeach()
 
-  # The probe route's wall-rate guard (BEERS_PIN_PROBE_GUARD, default on
-  # only in wall mode).  The guard samples capped probe solves only; on
+  # The probe route's wall-rate guard (bilevel_node_lp_probe_guard, default
+  # on; it acts in wall mode only, so these runs set BEERS_DETERMINISTIC=0).
+  # The guard samples capped probe solves only; on
   # interKP-400-100-4-3 sides cap out at the probe's 200-iteration cap
   # (kProbeIterLimit).  Floor 0 and a 5-iteration sample force the native
   # sample; ratio 0 forces the native verdict (the engine is released
@@ -700,7 +700,7 @@ if(BUILD_BEERS)
               --require-optimal
               --require "PIN_NODE_PROBE_GUARD verdict=${_v} ")
     set_tests_properties(beers_pin_probe_guard_${_v}_interKP-400-100-4-3_highs_bnb PROPERTIES
-      ENVIRONMENT "BEERS_PIN_NODE_LP=1;BEERS_PIN_NODE_LP_REPORT=1;BEERS_PIN_PROBE_GUARD=1;BEERS_PIN_PROBE_GUARD_ITERS=5;BEERS_PIN_PROBE_GUARD_FLOOR_US=0;BEERS_PIN_PROBE_GUARD_RATIO=${_ratio}")
+      ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_PIN_NODE_LP_REPORT=1;BEERS_PIN_PROBE_GUARD_ITERS=5;BEERS_PIN_PROBE_GUARD_FLOOR_US=0;BEERS_PIN_PROBE_GUARD_RATIO=${_ratio}")
   endforeach()
 
   # M11c: the route's base re-solve (rebase) keeps its progress across a
@@ -715,7 +715,7 @@ if(BUILD_BEERS)
             --require "Compl. probe +[1-9][0-9][0-9]+ sides decided"
             --require "PIN_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
   set_tests_properties(beers_pin_probe_rebase_interKP-400-100-4-3_highs_bnb PROPERTIES
-    ENVIRONMENT "BEERS_PIN_NODE_LP=1;BEERS_PIN_NODE_LP_REPORT=1")
+    ENVIRONMENT "BEERS_PIN_NODE_LP_REPORT=1")
 
   # The probe route keeps the fixings of informative idle batches: the
   # value gate counts propagation refutations and decision cascades as
@@ -725,8 +725,6 @@ if(BUILD_BEERS)
   _beers_test(beers_pin_probe_keeps_idle_fixings_h80x6320d
             "benchmark-mixed-integer/h80x6320d_0_100" 12 ""
             --require "Compl. probe +[1-9][0-9][0-9][0-9]+ sides decided")
-  set_tests_properties(beers_pin_probe_keeps_idle_fixings_h80x6320d_highs_bnb PROPERTIES
-    ENVIRONMENT "BEERS_PIN_NODE_LP=1")
 
   # The probe route's decision-value gate.  The base re-solves after
   # decisions must hand out verdicts (moving batches > 0) and the gate must
@@ -737,7 +735,7 @@ if(BUILD_BEERS)
             --require "Compl. probe +[1-9][0-9][0-9]+ sides decided"
             --require "value-gate=5 idle/moving batches=[0-9]+/[1-9][0-9]*")
   set_tests_properties(beers_pin_probe_value_gate_interKP-400-100-4-3_highs_bnb PROPERTIES
-    ENVIRONMENT "BEERS_PIN_NODE_LP=1;BEERS_PROBE_TRACE=1")
+    ENVIRONMENT "BEERS_PROBE_TRACE=1")
 
   # The value gate stops a pass whose decisions are idle in every sense --
   # base re-solves without a pivot, no propagation cascade, LP refutations
@@ -753,7 +751,7 @@ if(BUILD_BEERS)
             --require-optimal
             --require "value-gate=5 idle/moving batches=[1-9][0-9]*/0 ")
   set_tests_properties(beers_pin_probe_value_gate_ns1688347_highs_bnb PROPERTIES
-    ENVIRONMENT "BEERS_PIN_NODE_LP=1;BEERS_PROBE_TRACE=1")
+    ENVIRONMENT "BEERS_PROBE_TRACE=1")
 
   # The route's cap-out run counts misses: a forced side that converges
   # without refuting re-pauses the LP instead of lifting the pause.
@@ -783,7 +781,7 @@ if(BUILD_BEERS)
             --require "LP paused again for [0-9]+ evals after a converged miss"
             --require "Compl. probe +[1-9][0-9]* sides? decided")
   set_tests_properties(beers_pin_probe_capout_missrun_neos-1337307_highs_bnb PROPERTIES
-    ENVIRONMENT "BEERS_PIN_NODE_LP=1;BEERS_PROBE_TRACE=1;BEERS_PIN_PERTURB_MAX_ROWS=10000")
+    ENVIRONMENT "BEERS_PROBE_TRACE=1;BEERS_PIN_PERTURB_MAX_ROWS=10000")
 
   # Brute force (brief Section 6, test 2): small hand-built synthetic
   # instance (n<=15), enumerate every binary leader assignment, and check
@@ -1231,7 +1229,7 @@ if(BUILD_BEERS)
 
   # From the PR #49 review fixes (review item S9): an engine-off arm.  The
   # same instance with the node-LP engine on (default) and off
-  # (BEERS_PIN_NODE_LP=0, the native pair-tree path) must prove the same
+  # (bilevel_node_lp_engine=off, the native pair-tree path) must prove the same
   # status and objective (and the reference optimum where known); the ON
   # arm must have answered node LPs on the engine.  The parent start is
   # covered by parentStartWrongSign in beers_unit_pin_node_lp (none of these

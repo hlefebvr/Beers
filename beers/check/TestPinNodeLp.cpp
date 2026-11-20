@@ -1089,10 +1089,6 @@ void neutralRoutes() {
   const uint32_t probe = kLpHintComplProbe | kLpHintBilevelPairTree;
   std::unique_ptr<LpSolverInterface> lp = createLpSolver();
   check(lp != nullptr, "routes: create");
-  // BEERS_PIN_NODE_LP=0 makes the factory build the adapter alone: wrap it,
-  // so the test still drives the composite (setup enables the route).
-  if (!PinlpBackend::from(lp.get()))
-    lp.reset(new PinlpBackend(std::move(lp)));
   PinlpBackend* hb = PinlpBackend::from(lp.get());  // set-up only
   setup(*hb, smallModel(), true);
   PinKernel reference;

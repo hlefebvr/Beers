@@ -59,7 +59,7 @@ namespace beers::app
           // No node engine: every interface LP is solved by the in-tree
           // HiGHS LP solver alone, so the literature arm measures none of
           // the fork's pinlp engine work.
-          {"lp_node_engine",                  "none"},
+          {"bilevel_node_lp_engine",          "off"},
         },
       },
     };

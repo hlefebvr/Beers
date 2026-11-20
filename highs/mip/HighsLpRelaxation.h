@@ -175,8 +175,8 @@ class HighsLpRelaxation {
   std::vector<double> probe_base_col_, probe_base_row_;
   std::vector<uint8_t> probe_base_basic_;
   bool probe_last_chained_ = false;
-  // BEERS_PIN_PROBE_GUARD: wall-rate guard of the probe route on this LP
-  // object, on capped solves (exactly the cap's iterations on either
+  // bilevel_node_lp_probe_guard: wall-rate guard of the probe route on this
+  // LP object, on capped solves (exactly the cap's iterations on either
   // solver).  The engine answers the probe solves; once its capped solves
   // reach the sample size (BEERS_PIN_PROBE_GUARD_ITERS iterations) the
   // following probe solves run natively (native sample: chained warm as the
@@ -211,6 +211,7 @@ class HighsLpRelaxation {
   }
   void probeGuardRecord(bool engine, bool capped, double secs,
                         int64_t iters, double work);
+  bool probeGuardOn() const;
   // lpsolver->solve.  Nothing records the solve here: the node-LP trace
   // that did was removed with the fork's simplex tuning.
   LpReturn solveTraced(const LpSolveRequest& request, LpSolveResult& result);
@@ -503,12 +504,12 @@ class HighsLpRelaxation {
 
  private:
   // The face lane's environment knobs, read once per process:
-  // BEERS_FACE_CANON_STATS (lane anatomy counters), BEERS_PIN_FACE_LP (the
-  // cleanup-lane hint, default on), BEERS_FACE_CANON_ITERS (iteration cap,
-  // default 20000; a test hook that makes every face LP fail).
+  // BEERS_FACE_CANON_STATS (lane anatomy counters), BEERS_FACE_CANON_ITERS
+  // (iteration cap, default 20000; a test hook that makes every face LP
+  // fail).  Whether the face LP carries the cleanup-lane hint is the option
+  // bilevel_node_lp_face_lane.
   struct FaceLaneEnv {
     bool stats = false;
-    bool lane_hint = true;
     LpCount iteration_limit = 20000;
   };
   static const FaceLaneEnv& faceLaneEnv();
@@ -520,12 +521,13 @@ class HighsLpRelaxation {
                          std::chrono::steady_clock::time_point t0,
                          HighsInt depth);
   // faceCanonicalPoint's own LP (a copy of the node LP with face bounds) and
-  // its warm-start state: an LpSolverInterface (with the MIP's
-  // lp_node_engine), created on first use and kept across nodes.  Solved under
-  // kLpHintBilevelCleanup (BEERS_PIN_FACE_LP, default on), so the HiGHS
-  // backend's resident pinlp cleanup lane answers it when that lane is on
-  // (BEERS_PIN_NODE_LP, BEERS_PIN_CLEANUP); every other backend and route
-  // solves it natively.  No raw solver is involved.
+  // its warm-start state: an LpSolverInterface (with the MIP's node-LP
+  // engine options, createRoutedLpSolver), created on first use and kept
+  // across nodes.  Solved under kLpHintBilevelCleanup
+  // (bilevel_node_lp_face_lane, default on), so the HiGHS backend's resident
+  // pinlp cleanup lane answers it when that lane is on
+  // (bilevel_node_lp_engine, bilevel_node_lp_cleanup_lane); every other
+  // backend and route solves it natively.  No raw solver is involved.
   std::unique_ptr<LpSolverInterface> face_lp_;
   std::vector<LpIndex> face_edit_index_, face_redit_index_;
   std::vector<double> face_edit_lower_, face_edit_upper_;

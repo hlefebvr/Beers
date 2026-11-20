@@ -80,6 +80,11 @@ namespace beers::core
     bool bilevel_pair_restarts = true;
     bool bilevel_root_lp_race = true;
     bool bilevel_parallel_tree = true;
+    // Node-LP engine.
+    bool bilevel_node_lp_engine = true;
+    bool bilevel_node_lp_cleanup_lane = true;
+    bool bilevel_node_lp_face_lane = true;
+    bool bilevel_node_lp_probe_guard = true;
     // Cuts.
     bool bilevel_compl_root_cuts = true;
     bool bilevel_compl_node_cuts = false;

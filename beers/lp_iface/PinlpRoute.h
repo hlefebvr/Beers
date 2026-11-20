@@ -139,15 +139,13 @@ struct PinNodeStats {
   int64_t probe_status[5] = {0, 0, 0, 0, 0};
 };
 
-// The composite's environment knobs (BEERS_PIN_NODE_LP, BEERS_PIN_CLEANUP,
-// BEERS_PIN_CACHE_MB, BEERS_PIN_NODE_LP_REPORT),
-// parsed once per process (thread-safe static initialisation) and copied
-// into each backend at construction: a later setenv reaches no backend;
-// tests use enablePinNodeLp / enablePinCleanup.  Switches follow the shared
-// rule of beers/data/env_flag.hpp (unset: the default; 0 / off / false /
-// no: off; anything else: on).
+// The composite's environment settings (BEERS_PIN_CACHE_MB,
+// BEERS_PIN_NODE_LP_REPORT), parsed once per process (thread-safe static
+// initialisation) and copied into each backend at construction: a later
+// setenv reaches no backend.  The routes' switches are solver options
+// (bilevel_node_lp_engine, bilevel_node_lp_cleanup_lane), applied by the
+// creator.
 struct PinAdapterConfig {
-  bool node_lp = true, cleanup = true;
   bool report = false;     // BEERS_PIN_NODE_LP_REPORT set
   size_t cache_bytes = 0;  // BEERS_PIN_CACHE_MB (at least 1 MB; 0: scaled bound)
   static const PinAdapterConfig& get();
@@ -258,8 +256,9 @@ class PinlpBackend::PinRoute {
   }
 
   PinlpBackend& b;
-  // BEERS_PIN_NODE_LP (enablePinNodeLp overrides); BEERS_PIN_NODE_LP_REPORT; the
-  // owning MIP's sub-MIP level of the report lines (-1: not set).
+  // The node route (on in a composite; enablePinNodeLp overrides);
+  // BEERS_PIN_NODE_LP_REPORT; the owning MIP's sub-MIP level of the report
+  // lines (-1: not set).
   bool enabled = false;
   bool report = false;
   int report_level = -1;

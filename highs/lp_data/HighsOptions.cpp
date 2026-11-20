@@ -15,7 +15,6 @@
 #include <cctype>
 
 #include "HighsExternalApi.h"
-#include "beers/lp_iface/LpSolverInterface.h"
 #include "util/stringutil.h"
 
 void highsOpenLogFile(HighsLogOptions& log_options,
@@ -138,18 +137,6 @@ bool optionMipLpSolverOk(const HighsLogOptions& report_log_options,
                  kIpmString.c_str(), kIpxString.c_str());
     return false;
   }
-}
-
-bool optionLpNodeEngineOk(const HighsLogOptions& report_log_options,
-                          const string& value) {
-  LpNodeEngine engine = LpNodeEngine::kNone;
-  if (value == kHighsChooseString || lpNodeEngineFromString(value, engine))
-    return true;
-  highsLogUser(report_log_options, HighsLogType::kError,
-               "Value \"%s\" for LP node-engine option (\"%s\") is not one of "
-               "\"choose\", \"pinlp\" or \"none\"\n",
-               value.c_str(), kLpNodeEngineString.c_str());
-  return false;
 }
 
 bool optionMipIpmSolverOk(const HighsLogOptions& report_log_options,
@@ -488,9 +475,6 @@ OptionStatus checkOptionValue(const HighsLogOptions& report_log_options,
       return OptionStatus::kIllegalValue;
   } else if (option.name == kMipIpmSolverString) {
     if (!optionMipIpmSolverOk(report_log_options, value))
-      return OptionStatus::kIllegalValue;
-  } else if (option.name == kLpNodeEngineString) {
-    if (!optionLpNodeEngineOk(report_log_options, value))
       return OptionStatus::kIllegalValue;
   } else if (option.name == kParallelString) {
     if (!optionOffChooseOnOk(report_log_options, option.name, value))

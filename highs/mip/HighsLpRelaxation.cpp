@@ -186,7 +186,7 @@ void HighsLpRelaxation::setSerialNodeLps() {
 }
 
 // The probe route: the complementarity probe's warm re-solves on the
-// engine (off when BEERS_PIN_NODE_LP=0).  Restore policy: every probe side
+// engine (off with the node-LP engine off).  Restore policy: every probe side
 // starts from the engine checkpoint of the pass base, which is re-solved
 // and re-taken before the next probe once sides were decided (rebase).  The measured-worse alternatives are in
 // solver_options.md, Removed options.
@@ -202,11 +202,10 @@ bool HighsLpRelaxation::pinProbeEnabled() const {
   return lpsolver->routesHints(kLpHintComplProbe);
 }
 
-// BEERS_PIN_PROBE_GUARD: the probe route's wall-rate guard
-// (ProbeRouteGuard).  Default on in wall mode (BEERS_DETERMINISTIC=0) only: its
-// verdict reads the wall clock, which the deterministic contract excludes
-// (docs/determinism.md); set, it forces the guard on or off (env_flag.hpp
-// rule).  Its unit of comparison is the CAPPED solve: a probe solve that hits its iteration cap has done
+// The probe route's wall-rate guard (ProbeRouteGuard), the option
+// bilevel_node_lp_probe_guard: it acts in wall mode (BEERS_DETERMINISTIC=0)
+// only, because its verdict reads the wall clock, which the deterministic
+// contract excludes (docs/determinism.md).  Its unit of comparison is the CAPPED solve: a probe solve that hits its iteration cap has done
 // exactly the cap's iterations from a probe start on either solver, so its
 // wall per iteration compares the two solvers on the same work.  Converged
 // solves are not compared: there the engine's checkpoint restore changes the
@@ -227,7 +226,6 @@ bool HighsLpRelaxation::pinProbeEnabled() const {
 // work count separates them, hence the wall-rate guard.
 namespace {
 struct ProbeGuardConfig {
-  bool on = true;
   double ratio = 1.2;
   int64_t iters = 200;
   double floor_us = 200.0;
@@ -237,12 +235,6 @@ struct ProbeGuardConfig {
 const ProbeGuardConfig& probeGuardConfig() {
   static const ProbeGuardConfig cfg = [] {
     ProbeGuardConfig c;
-    // Wall-clock verdicts are outside the deterministic contract
-    // (docs/determinism.md): on by default only in wall mode
-    // (BEERS_DETERMINISTIC=0); BEERS_PIN_PROBE_GUARD forces it on or off by the
-    // shared switch rule (0 / off / false / no: off; any other value: on).
-    c.on = ::beers::util::beers_env_on(
-        "BEERS_PIN_PROBE_GUARD", !::beers::core::det_effort());
     if (const char* v = std::getenv("BEERS_PIN_PROBE_GUARD_RATIO"))
       c.ratio = std::max(0.0, std::atof(v));
     if (const char* v = std::getenv("BEERS_PIN_PROBE_GUARD_ITERS"))
@@ -256,8 +248,15 @@ const ProbeGuardConfig& probeGuardConfig() {
 }
 }  // namespace
 
+// The option bilevel_node_lp_probe_guard, in wall mode only: wall-clock
+// verdicts are outside the deterministic contract (docs/determinism.md).
+bool HighsLpRelaxation::probeGuardOn() const {
+  return mipsolver.options_mip_->bilevel_node_lp_probe_guard &&
+         !::beers::core::det_effort();
+}
+
 int HighsLpRelaxation::probeGuardVerdict() const {
-  if (!probeGuardConfig().on) return 1;
+  if (!probeGuardOn()) return 1;
   switch (probe_guard_.phase) {
     case ProbeRouteGuard::kEngine: return 1;
     case ProbeRouteGuard::kNative: return 2;
@@ -270,7 +269,7 @@ void HighsLpRelaxation::probeGuardRecord(bool engine, bool capped,
                                          double work) {
   const ProbeGuardConfig& cfg = probeGuardConfig();
   ProbeRouteGuard& g = probe_guard_;
-  if (!cfg.on) return;
+  if (!probeGuardOn()) return;
   const char* verdict = nullptr;
   if (g.phase == ProbeRouteGuard::kEngineSample) {
     if (!engine || !capped || iters <= 0) return;
@@ -618,15 +617,15 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
                           .count();
   }
 
-  // Persistent face LP on the interface (lp_node_engine as selected): rebuilt
-  // from the node LP (with the node basis as its start) only when the LP's
-  // rows change or its previous solve was not Optimal; otherwise only the
+  // Persistent face LP on the interface (the node engine the options
+  // select, createRoutedLpSolver): rebuilt from the node LP (with the node
+  // basis as its start) only when the LP's rows change or its previous solve was not Optimal; otherwise only the
   // bounds that moved are sent and the previous face optimum's basis --
   // dual feasible for the unchanged cost on every column it kept fixed --
   // starts the solve.
   if (!face_lp_) {
     std::unique_ptr<LpSolverInterface> lane =
-        createLpSolver(lpNodeEngineFromOptions(*mipsolver.options_mip_));
+        createRoutedLpSolver(*mipsolver.options_mip_);
     if (!lane) {
       ++stats.fail_status;
       return false;
@@ -650,7 +649,6 @@ const HighsLpRelaxation::FaceLaneEnv& HighsLpRelaxation::faceLaneEnv() {
   static const FaceLaneEnv env = [] {
     FaceLaneEnv f;
     f.stats = std::getenv("BEERS_FACE_CANON_STATS") != nullptr;
-    f.lane_hint = ::beers::util::beers_env_on("BEERS_PIN_FACE_LP", true);
     f.iteration_limit = (LpCount)std::max(
         0, ::beers::util::beers_env_integer(
                "BEERS_FACE_CANON_ITERS", (int)f.iteration_limit));
@@ -680,7 +678,7 @@ bool HighsLpRelaxation::faceMoved(HighsInt num_edits, HighsInt ncol,
 // relaxation has one, its remaining work deadline; kLpHintBilevelCleanup
 // lets a backend with a resident cleanup solver answer it (the HiGHS
 // backend's pinlp lane: sparse PinEdits, native fallback inside the
-// adapter); BEERS_PIN_FACE_LP=0 drops the hint.
+// adapter); bilevel_node_lp_face_lane=off drops the hint.
 bool HighsLpRelaxation::faceCanonicalLane(
     const std::vector<double>& cost, double obj0, const double* model_cost,
     std::vector<double>& out, FaceCanonStats& stats,
@@ -811,7 +809,7 @@ bool HighsLpRelaxation::faceCanonicalLane(
     stats.setup_seconds += std::chrono::duration<double>(
                                std::chrono::steady_clock::now() - t0)
                                .count();
-    const bool lane_hint = faceLaneEnv().lane_hint;
+    const bool lane_hint = mipsolver.options_mip_->bilevel_node_lp_face_lane;
     const LpCount iteration_limit = faceLaneEnv().iteration_limit;
     LpSolveRequest request;
     request.start = LpStart::kWarm;
@@ -1164,8 +1162,7 @@ LpSettings HighsLpRelaxation::relaxationSettings(const HighsOptions& mo) {
 
 HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
     : mipsolver(mipsolver),
-      lpsolver(
-          createLpSolver(lpNodeEngineFromOptions(*mipsolver.options_mip_))),
+      lpsolver(createRoutedLpSolver(*mipsolver.options_mip_)),
       worker_(nullptr) {
   assert(lpsolver);
   // HiGHS-only set-up: the MIP's minimal solve entry (optimizeLp), the

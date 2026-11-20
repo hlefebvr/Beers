@@ -491,10 +491,15 @@ class HighsLpBackend : public LpSolverInterface {
 };
 
 // ---- Selection from HiGHS options ------------------------------------------
-// The node engine the HiGHS option `lp_node_engine` selects: "pinlp" or
-// "none" as given, "choose" (the default) defaultLpNodeEngine().  Every LP
-// that carries routed hints takes it from the options of the model it
-// serves, so the choice is per solver instance, not process-wide.
+// The node engine the solver option bilevel_node_lp_engine selects: kPinlp
+// when on (the default), kNone when off.  Every LP that carries routed
+// hints takes it from the options of the model it serves, so the choice is
+// per solver instance, not process-wide.
 LpNodeEngine lpNodeEngineFromOptions(const HighsOptions& options);
+// A fresh solver for an LP that carries routed hints:
+// createLpSolver(lpNodeEngineFromOptions(options)), with the composite's
+// cleanup lane as bilevel_node_lp_cleanup_lane says.
+std::unique_ptr<LpSolverInterface> createRoutedLpSolver(
+    const HighsOptions& options);
 
 #endif  // LP_IFACE_HIGHS_LP_BACKEND_H_

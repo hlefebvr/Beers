@@ -2,7 +2,7 @@
 """Ordinary MIPs are untouched by the node-LP engine.
 
 Runs the plain `highs` binary on five MIPs of check/instances (threads 1,
-gap 0) twice: with the default environment and with BEERS_PIN_NODE_LP=0.
+gap 0) twice: with the default options and with bilevel_node_lp_engine off.
 Both arms must end Optimal with the same objective, node count and LP
 iterations (the engine never routes an ordinary MIP's LPs, and the shared
 MIP code it hooks into must behave the same with it on or off).  On x86-64
@@ -28,12 +28,11 @@ REFERENCE = {
 }
 
 
-def run(highs, mps, options, extra_env):
+def run(highs, mps, options):
     env = dict(os.environ)
     for k in list(env):
         if k.startswith("BEERS_"):
             del env[k]
-    env.update(extra_env)
     proc = subprocess.run([highs, mps, "--options_file", options], env=env,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           universal_newlines=True, timeout=600)
@@ -53,15 +52,19 @@ def main():
     p.add_argument("--instances", required=True)
     a = p.parse_args()
     exact = platform.machine() in ("x86_64", "AMD64") and sys.platform.startswith("linux")
+    common = "threads = 1\nmip_rel_gap = 0\ntime_limit = 300\n"
     with tempfile.NamedTemporaryFile("w", suffix=".opt", delete=False) as f:
-        f.write("threads = 1\nmip_rel_gap = 0\ntime_limit = 300\n")
+        f.write(common)
         options = f.name
+    with tempfile.NamedTemporaryFile("w", suffix=".opt", delete=False) as f:
+        f.write(common + "bilevel_node_lp_engine = false\n")
+        options_off = f.name
     failures = 0
     try:
         for name, (obj, nodes, iters) in REFERENCE.items():
             mps = os.path.join(a.instances, name + ".mps")
-            on = run(a.highs, mps, options, {})
-            off = run(a.highs, mps, options, {"BEERS_PIN_NODE_LP": "0"})
+            on = run(a.highs, mps, options)
+            off = run(a.highs, mps, options_off)
             ok = on == off and on[0] == "Optimal" and on[1] is not None
             ok = ok and abs(float(on[1]) - obj) <= 1e-6 * max(1.0, abs(obj))
             if exact:
@@ -72,6 +75,7 @@ def main():
             failures += not ok
     finally:
         os.unlink(options)
+        os.unlink(options_off)
     return 1 if failures else 0
 
 

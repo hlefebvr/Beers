@@ -464,8 +464,8 @@ class LpSolverInterface {
 std::unique_ptr<LpSolverInterface> createLpSolver(LpNodeEngine engine);
 // The same with defaultLpNodeEngine().
 std::unique_ptr<LpSolverInterface> createLpSolver();
-// The node engine an unset ("choose") selection means: kPinlp unless
-// BEERS_PIN_NODE_LP=0 (an alias of "none").
+// The node engine of a solver created without a selection: kPinlp, the
+// default of the solver option bilevel_node_lp_engine.
 LpNodeEngine defaultLpNodeEngine();
 
 #endif  // LP_IFACE_LP_SOLVER_INTERFACE_H_

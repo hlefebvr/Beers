@@ -51,8 +51,10 @@ class DualSimplex;
 
 class PinlpBackend : public LpSolverInterface {
  public:
-  // Takes `standard` over (non-null); the routes' switches come from the
-  // environment (BEERS_PIN_NODE_LP, BEERS_PIN_CLEANUP; PinAdapterConfig).
+  // Takes `standard` over (non-null).  Both routes start on; the creator
+  // applies the cleanup-lane control with enablePinCleanup
+  // (createRoutedLpSolver), the report and cache settings come from the
+  // environment (PinAdapterConfig).
   explicit PinlpBackend(std::unique_ptr<LpSolverInterface> standard);
   ~PinlpBackend() override;
 
@@ -200,7 +202,8 @@ class PinlpBackend : public LpSolverInterface {
   void setPinReportLevel(int level);
   // Node engine: snapshots that shared their base checkpoint so far.
   int64_t pinSharedSnapshots() const;
-  // Testing / embedding overrides of BEERS_PIN_NODE_LP and BEERS_PIN_CLEANUP.
+  // The node route and the cleanup lane switched on or off (tests and the
+  // creator: createRoutedLpSolver applies bilevel_node_lp_cleanup_lane).
   void enablePinNodeLp(bool on);
   const PinCleanupStats& pinCleanupStats() const;
   // The lane's engine (nullptr before its first solve); counters only.

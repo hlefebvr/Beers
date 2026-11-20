@@ -13,12 +13,8 @@
 #include "beers/lp_iface/LpSolverInterface.h"
 #include "beers/lp_iface/PinCleanupLane.h"
 #include "beers/lp_iface/PinlpBackend.h"
-#include "beers/lp_iface/PinlpRoute.h"
 
-LpNodeEngine defaultLpNodeEngine() {
-  return PinAdapterConfig::get().node_lp ? LpNodeEngine::kPinlp
-                                         : LpNodeEngine::kNone;
-}
+LpNodeEngine defaultLpNodeEngine() { return LpNodeEngine::kPinlp; }
 
 std::unique_ptr<LpSolverInterface> createLpSolver() {
   return createLpSolver(defaultLpNodeEngine());

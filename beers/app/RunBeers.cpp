@@ -229,6 +229,7 @@ main(int argc, char** argv)
       "      --lp-node-engine <e>  pinlp (default) | none: the node engine over\n"
       "                            the node, probe, cleanup and face LPs; none\n"
       "                            leaves them to the HiGHS LP solver\n"
+      "                            (-o bilevel_node_lp_engine=on | off)\n"
       "  -o, --option k=v          solver option for the KKT model: a feature\n"
       "                            control (bilevel_*, solver_options.md) or any\n"
       "                            HiGHS option; repeatable, the last setting of\n"
@@ -351,8 +352,8 @@ main(int argc, char** argv)
         case kOptSeed: random_seed = parse_int(optarg, "random seed (--seed)"); break;
         case kOptLpNodeEngine:
           {
-            // The HiGHS option lp_node_engine, applied with the raw option
-            // list (and shown with it in the banner).
+            // Shorthand for the option bilevel_node_lp_engine, appended to
+            // the option list in place.
             LpNodeEngine engine = LpNodeEngine::kNone;
             if (!lpNodeEngineFromString(std::string(optarg), engine))
               {
@@ -361,7 +362,9 @@ main(int argc, char** argv)
                           << std::endl;
                 return kExitError;
               }
-            highs_options.emplace_back("lp_node_engine", std::string(optarg));
+            highs_options.emplace_back(
+                "bilevel_node_lp_engine",
+                engine == LpNodeEngine::kPinlp ? "on" : "off");
           }
           break;
         case 'o':

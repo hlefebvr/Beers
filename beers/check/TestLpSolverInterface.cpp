@@ -18,6 +18,7 @@
 #include "catch.hpp"
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/PinlpBackend.h"
 #include "beers/mip/HighsAuxiliarySolve.h"
 #include "parallel/HighsParallel.h"
 
@@ -611,10 +612,9 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   std::unique_ptr<LpSolverInterface> highs =
       createLpSolver();
   REQUIRE(highs != nullptr);
-  // The default wraps the adapter in the node-engine composite
-  // (unless BEERS_PIN_NODE_LP=0); its standard backend is the adapter.
-  REQUIRE((highs->kind() == LpBackendKind::kDefault ||
-           highs->kind() == LpBackendKind::kPinlp));
+  // The default wraps the adapter in the node-engine composite; its
+  // standard backend is the adapter.
+  REQUIRE(highs->kind() == LpBackendKind::kPinlp);
   REQUIRE(highs->standardSolver()->kind() == LpBackendKind::kDefault);
   // Backend-specific access goes through kind() and the concrete class.
   REQUIRE(HighsLpBackend::from(highs.get()) != nullptr);
@@ -623,21 +623,37 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   REQUIRE(highs->numCols() == 0);
 }
 
-// The HiGHS option lp_node_engine selects the node engine of the LPs that
-// carry routed hints; it is validated when set and read per Highs instance.
-// There is no LP-backend option.
+// The solver options bilevel_node_lp_engine and bilevel_node_lp_cleanup_lane
+// select the node engine of the LPs that carry routed hints and its cleanup
+// lane; they are read per Highs instance.  There is no LP-backend option
+// and no node-engine string option.
 TEST_CASE("LpIfaceNodeEngineOption", "[lp_iface]") {
   Highs highs;
   highs.setOptionValue("output_flag", false);
   REQUIRE(highs.setOptionValue("lp_backend", "highs") == HighsStatus::kError);
-  REQUIRE(highs.getOptions().lp_node_engine == "choose");
+  REQUIRE(highs.setOptionValue("lp_node_engine", "none") == HighsStatus::kError);
+  REQUIRE(highs.getOptions().bilevel_node_lp_engine);
   REQUIRE(lpNodeEngineFromOptions(highs.getOptions()) == defaultLpNodeEngine());
-  REQUIRE(highs.setOptionValue("lp_node_engine", "cplex") == HighsStatus::kError);
-  REQUIRE(highs.getOptions().lp_node_engine == "choose");
-  REQUIRE(highs.setOptionValue("lp_node_engine", "none") == HighsStatus::kOk);
-  REQUIRE(lpNodeEngineFromOptions(highs.getOptions()) == LpNodeEngine::kNone);
-  REQUIRE(highs.setOptionValue("lp_node_engine", "pinlp") == HighsStatus::kOk);
   REQUIRE(lpNodeEngineFromOptions(highs.getOptions()) == LpNodeEngine::kPinlp);
+  {
+    std::unique_ptr<LpSolverInterface> lp =
+        createRoutedLpSolver(highs.getOptions());
+    REQUIRE(lp->kind() == LpBackendKind::kPinlp);
+    REQUIRE(PinlpBackend::from(lp.get())->pinCleanupEnabled());
+  }
+  REQUIRE(highs.setOptionValue("bilevel_node_lp_cleanup_lane", false) ==
+          HighsStatus::kOk);
+  {
+    std::unique_ptr<LpSolverInterface> lp =
+        createRoutedLpSolver(highs.getOptions());
+    REQUIRE(lp->kind() == LpBackendKind::kPinlp);
+    REQUIRE(!PinlpBackend::from(lp.get())->pinCleanupEnabled());
+  }
+  REQUIRE(highs.setOptionValue("bilevel_node_lp_engine", false) ==
+          HighsStatus::kOk);
+  REQUIRE(lpNodeEngineFromOptions(highs.getOptions()) == LpNodeEngine::kNone);
+  REQUIRE(createRoutedLpSolver(highs.getOptions())->kind() ==
+          LpBackendKind::kDefault);
 }
 
 TEST_CASE("LpIfaceForwardingBitwise", "[lp_iface]") {

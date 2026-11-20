@@ -274,6 +274,28 @@ namespace beers::core
       on_off("bilevel_parallel_tree", &F::bilevel_parallel_tree,
              "Parallel tree search on spare threads",
              "--serial-tree --parallel-tree", "", true),
+      // Node-LP engine.
+      on_off("bilevel_node_lp_engine", &F::bilevel_node_lp_engine,
+             "Node-LP engine: the sparse dual simplex engine answers the "
+             "pair-tree node LPs and the root probe's LPs, beside the HiGHS "
+             "LP solver; off leaves every LP to the HiGHS LP solver",
+             "HBS_PIN_NODE_LP --lp-node-engine"),
+      on_off("bilevel_node_lp_cleanup_lane",
+             &F::bilevel_node_lp_cleanup_lane,
+             "Node-LP engine: the cleanup lane answers the dual clean-up's "
+             "LPs (and the face LP of the face branching point)",
+             "HBS_PIN_CLEANUP", "bilevel_node_lp_engine"),
+      on_off("bilevel_node_lp_face_lane", &F::bilevel_node_lp_face_lane,
+             "Node-LP engine: the face LP of the face and auto branching "
+             "points goes to the cleanup lane",
+             "HBS_PIN_FACE_LP",
+             "bilevel_node_lp_engine bilevel_node_lp_cleanup_lane"),
+      on_off("bilevel_node_lp_probe_guard", &F::bilevel_node_lp_probe_guard,
+             "Node-LP engine: wall-rate guard of the root probe's engine "
+             "route, which keeps the faster of engine and HiGHS LP solver "
+             "for capped probe solves; acts in wall-clock mode only "
+             "(BEERS_DETERMINISTIC=0)",
+             "HBS_PIN_PROBE_GUARD", "bilevel_node_lp_engine"),
       // Cuts.
       on_off("bilevel_compl_root_cuts", &F::bilevel_compl_root_cuts,
              "Complementarity intersection cuts at the root (global cut "

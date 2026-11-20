@@ -36,16 +36,15 @@ void prepareDense(LpIndex dim, LpSparseVector& v) {
 PinlpBackend::PinlpBackend(std::unique_ptr<LpSolverInterface> standard)
     : standard_(std::move(standard)) {
   standard_->setDelegateOwner(this);
-  // Both lanes are on by default; BEERS_PIN_CLEANUP=0 keeps the standard
-  // lambda-cleanup solver.
-  // A composite has its node route on (enablePinNodeLp overrides it for
-  // tests); lp_node_engine (BEERS_PIN_NODE_LP=0 is an alias of none)
-  // decides whether the factory builds one.
+  // Both routes start on.  The creator applies the cleanup-lane control
+  // (enablePinCleanup, from createRoutedLpSolver), tests either route
+  // (enablePinNodeLp); the node-LP engine control decides whether the
+  // factory builds a composite at all.
   const PinAdapterConfig& env = PinAdapterConfig::get();
   pin_.reset(new PinRoute(*this));
   pin_->enabled = true;
   clean_.reset(new PinCleanupLane(*standard_));
-  clean_->setEnabled(pin_->enabled && env.cleanup);
+  clean_->setEnabled(pin_->enabled);
   pin_->report = env.report;
   pin_->store.configure(env.cache_bytes);
 }
@@ -127,8 +126,8 @@ std::unique_ptr<LpSolverInterface> PinlpBackend::clone() const {
   // basis is that state's (what the copy's first solve starts from).
   PinlpBackend* copy = new PinlpBackend(standard_->clone());
   copy->pin_->enabled = pin_->enabled;
-  // The cleanup lane switch too (the constructor derives it from the
-  // environment; an enablePinNodeLp/enablePinCleanup override must carry).
+  // The cleanup lane switch too (the constructor starts it on; the
+  // creator's or a test's enablePinCleanup must carry).
   copy->clean_->setEnabled(clean_->enabled());
   copy->pin_->report_level = pin_->report_level;
   const bool own_state = (clean_->current() && clean_->hasState()) ||
