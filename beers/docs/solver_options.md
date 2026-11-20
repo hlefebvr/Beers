@@ -402,7 +402,7 @@ the presets' settings against it; `beers_unit_feature_controls_options`,
 | `bilevel_parallel_root_probe` | bool | on | – | -- | `-j >= 2` in wall mode; LP-backed pass with >= 64 column pairs, not under `-b probe` | new 2026-11-19 | -- | The root probe's pass fanned out round-robin over all threads (private domains and LP copies, coupled through the decision bus); off runs the pass serially at any `-j`. ctest `beers_bmilplib_410_8_j2_parallel_probe_highs_bnb` (200 column pairs: the side worker's slice must appear in the `BEERS_PROBE_TRACE` output) and `..._off_highs_bnb` (no slice, the reference optimum) |
 | `bilevel_cut_use_detector` | bool | on | – | -- | pair models with node separation rounds (`mip_allow_cut_separation_at_nodes`, on by default; the rounds run with node cuts off too, on the global pool's root cuts); it acts with node cuts on (`bilevel_compl_node_cuts`) or with more than one tree worker | new 2026-11-19 | -- | The cut-usefulness latch (`HighsSeparation::separationRound`): over a window of node separation rounds (`BEERS_CUTUSE_WINDOW`) it decides once whether the rounds lift the bound often enough (`BEERS_CUTUSE_MINFRAC`). "Yes" (phase 1) shortens the plunges of the parallel tree from 100 to 15 nodes when it has more than one worker; "no" (phase 2) stops the node cuts. Off never decides (phase 0): node cuts run to the end and the plunges keep their length of 100. The banner does not list it as having no effect: at one thread with node cuts off it has none, but the declared dependencies cannot say "node cuts or more than one thread". ctest `beers_general20-20-10-20-20-4_cut_use_detector_off_highs_bnb` (`-C both`) |
 
-**Removed, no replacement.** These 82 variables stop the run (exit 1);
+**Removed, no replacement.** These 135 variables stop the run (exit 1);
 their value is fixed in the code or their code is deleted, and
 `git log -S<name>` finds the commit that removed each, with the reason:
 `HBS_CLNS_LADDER`, `HBS_CLNS_NODES`, `HBS_CLNS_TIME`,
@@ -421,26 +421,51 @@ their value is fixed in the code or their code is deleted, and
 `HBS_PADM_NOPOINT_CAP`, `HBS_PADM_PROBE_MAX`, `HBS_PADM_SEED`,
 `HBS_PAIR_RESTART_GAPFRAC`, `HBS_PAIR_RESTART_MAX`,
 `HBS_PAIR_RESTART_TREEWT`, `HBS_PARALLEL_START_NODES`,
-`HBS_PARALLEL_START_SECS`, `HBS_PLUNGE`, `HBS_PROBE_CAPOUT`,
-`HBS_PROBE_ITERLIMIT`, `HBS_PROBE_PROPSWEEP`, `HBS_PROBE_PROPSWEEP_WORK`,
-`HBS_PROBE_TAIL_MIN`, `HBS_REPAIR_PERSIST`, `HBS_ROOT_PRIMAL`,
-`HBS_ROOT_RACE_GRACE`, `HBS_ROOT_RACE_LANES`, `HBS_ROOT_RACE_MAX_NNZ`,
-`HBS_ROUND_SECS`, `HBS_ROUND_TRIES`, `HBS_R_COMPL_OES`,
-`HBS_SD_ONEFACET_MIN_NNZ`, `HBS_SD_ONEFACET_SHORTCUT`,
-`HBS_SD_ROOT_AGG_ONLY_FAM`, `HBS_SD_VACUOUS_SEED`, `HBS_SEP_BOUND_STALL_K`,
-`HBS_TREE_ASYNC`, `HBS_TREE_ASYNC_HEARTBEAT`, `HBS_TREE_ASYNC_MIN_OPEN`,
-`HBS_TREE_WORKERS`, `HBS_USERSOL_REPAIR_ITERS`, `HIGHS_COMPL_CAND_MULT`,
-`HIGHS_COMPL_DYN`, `HIGHS_COMPL_FBBT_BUDGET`,
-`HIGHS_COMPL_GLOBALIZE_MAXDEAD`, `HIGHS_COMPL_GLOBALIZE_MINREL`,
-`HIGHS_COMPL_PAR`, `HIGHS_COMPL_PROBE_MIN_FOLLOWUP`,
-`HIGHS_COMPL_PROBE_STALL_FRAC`, `HIGHS_COMPL_PROBE_STALL_MAX`,
-`HIGHS_COMPL_PROBE_STALL_MIN`, `HIGHS_COMPL_PROBE_TIME`,
-`HIGHS_COMPL_PROP_DYN`, `HIGHS_COMPL_TILT`, `HIGHS_COMPL_TILT_L`.
+`HBS_PARALLEL_START_SECS`, `HBS_PIN_CACHE_ENTRIES`, `HBS_PIN_CLEANUP_CAP`,
+`HBS_PIN_CLEANUP_CAP_MIN`, `HBS_PIN_CLEANUP_PERTURB_ROWS`,
+`HBS_PIN_CUTOFF_BACKOFF`, `HBS_PIN_CUTOFF_MARGIN`,
+`HBS_PIN_CUTOFF_SCREEN_EVERY`, `HBS_PIN_DENSE_RATIO`, `HBS_PIN_ELIG_DIFF`,
+`HBS_PIN_ETA_SHARE`, `HBS_PIN_FRESH_OBJ_ERROR`, `HBS_PIN_FT_LARGE`,
+`HBS_PIN_FT_MULT`, `HBS_PIN_MAX_UPDATES`, `HBS_PIN_NOISE_REFINES`,
+`HBS_PIN_PERTURB`, `HBS_PIN_PERTURB_FREE_MIN`, `HBS_PIN_PERTURB_FREE_SHARE`,
+`HBS_PIN_PHASE1_FREE_BOUND`, `HBS_PIN_PHASE1_FREE_BOX`,
+`HBS_PIN_PHASE1_LARGE_ROWS`, `HBS_PIN_POLISH`, `HBS_PIN_PRIMAL_PERTURB`,
+`HBS_PIN_PROBE_CHAIN_CAPPED_ROWS`, `HBS_PIN_PROBE_COPIES`,
+`HBS_PIN_PROBE_NATIVE_NNZ`, `HBS_PIN_PROBE_NATIVE_ROWS`,
+`HBS_PIN_PROBE_REBASE_CAP`, `HBS_PIN_PROBE_ROUTE`, `HBS_PIN_RAY_EXEMPT`,
+`HBS_PIN_REFACTOR_EXTEND_MAX`, `HBS_PIN_REFACTOR_EXTEND_MIN`,
+`HBS_PIN_ROWWISE_DUALS`, `HBS_PIN_SCALE_DENSE`,
+`HBS_PIN_SCALE_DENSE_MAXSHARE`, `HBS_PIN_SCALE_DENSE_MIN`,
+`HBS_PIN_SCALE_DENSE_MINNZ`, `HBS_PIN_SCALE_DENSE_ROWMAX`,
+`HBS_PIN_SEPA_ROUTE`, `HBS_PIN_SHIFT_MARGIN_SCALE`, `HBS_PIN_TIE_AFTER`,
+`HBS_PIN_TIE_BREAK`, `HBS_PIN_TIE_BREAK_LARGE`,
+`HBS_PIN_TIE_PERTURBED_MININF`, `HBS_PIN_TIE_PINNED`,
+`HBS_PIN_TIE_PINNED_MAX_FREE`, `HBS_PIN_TIE_PINNED_ROWS`,
+`HBS_PIN_TIE_SCALE`, `HBS_PIN_TIE_SCALE_LARGE`, `HBS_PIN_UNBOXED_TOL`,
+`HBS_PIN_UNBOXED_TOL_LARGE`, `HBS_PLUNGE`, `HBS_PROBE_CAPOUT`,
+`HBS_PROBE_CAPOUT_MISSRUN`, `HBS_PROBE_ITERLIMIT`, `HBS_PROBE_PROPSWEEP`,
+`HBS_PROBE_PROPSWEEP_WORK`, `HBS_PROBE_TAIL_MIN`, `HBS_PROBE_VALUE_GATE`,
+`HBS_REPAIR_PERSIST`, `HBS_ROOT_PRIMAL`, `HBS_ROOT_RACE_GRACE`,
+`HBS_ROOT_RACE_LANES`, `HBS_ROOT_RACE_MAX_NNZ`, `HBS_ROUND_SECS`,
+`HBS_ROUND_TRIES`, `HBS_R_COMPL_OES`, `HBS_SD_ONEFACET_MIN_NNZ`,
+`HBS_SD_ONEFACET_SHORTCUT`, `HBS_SD_ROOT_AGG_ONLY_FAM`,
+`HBS_SD_VACUOUS_SEED`, `HBS_SEP_BOUND_STALL_K`, `HBS_TREE_ASYNC`,
+`HBS_TREE_ASYNC_HEARTBEAT`, `HBS_TREE_ASYNC_MIN_OPEN`, `HBS_TREE_WORKERS`,
+`HBS_USERSOL_REPAIR_ITERS`, `HIGHS_COMPL_CAND_MULT`, `HIGHS_COMPL_DYN`,
+`HIGHS_COMPL_FBBT_BUDGET`, `HIGHS_COMPL_GLOBALIZE_MAXDEAD`,
+`HIGHS_COMPL_GLOBALIZE_MINREL`, `HIGHS_COMPL_PAR`,
+`HIGHS_COMPL_PROBE_MIN_FOLLOWUP`, `HIGHS_COMPL_PROBE_STALL_FRAC`,
+`HIGHS_COMPL_PROBE_STALL_MAX`, `HIGHS_COMPL_PROBE_STALL_MIN`,
+`HIGHS_COMPL_PROBE_TIME`, `HIGHS_COMPL_PROP_DYN`, `HIGHS_COMPL_TILT`,
+`HIGHS_COMPL_TILT_L`.
 
 Five names in the Replaces column, `HBS_UL_FBBT`, `HBS_PADM`,
 `HBS_SD_DUAL_SEED`, `HBS_USERSOL_DUAL_REPAIR` and `HBS_PROBE_REDCOST`, were
 not read even before the feature controls: the knob pruning of 2026-11-19
-had already removed them, together with the 82 above (87 names in all).
+had already removed them, together with 82 of the names above (87 names in
+all). The other 53 above are the node-LP engine's kernel, lane and
+probe-route settings that the engine's own pruning of the same date fixed
+at their defaults or deleted (their rows are in *Removed options*).
 They are refused with the name of the option that holds their feature now.
 The error for `HBS_PADM` also names `-P` (its stopping mode), and the one
 for `HBS_PADM_NODE` says that node PADM runs at every 50th evaluated open
