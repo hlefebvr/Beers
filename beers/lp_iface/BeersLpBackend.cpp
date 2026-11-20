@@ -958,9 +958,10 @@ size_t BeersLpBackend::retainedBytes() const {
 }
 
 bool BeersLpBackend::routesHints(uint32_t hints) const {
-  // The node engine takes pair-tree and probe solves, the cleanup lane the
-  // cleanup and face LPs.
-  const uint32_t node = kLpHintBilevelPairTree | kLpHintComplProbe;
+  // The node engine takes pair-tree, root and probe solves, the cleanup lane
+  // the cleanup and face LPs.
+  const uint32_t node =
+      kLpHintBilevelPairTree | kLpHintComplProbe | kLpHintBilevelRoot;
   if ((hints & node) && !route_->enabled) return false;
   if ((hints & kLpHintBilevelCleanup) && !clean_->enabled()) return false;
   return (hints & (node | kLpHintBilevelCleanup)) != 0;

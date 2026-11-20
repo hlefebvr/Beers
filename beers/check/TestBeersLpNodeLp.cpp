@@ -18,6 +18,7 @@
 #include "beers/lp_iface/BeersLpRoute.h"
 #include "beers/lp_iface/BeersLpCleanupLane.h"
 #include "beers/lp_iface/BeersLpStartStore.h"
+#include "beers/lp_iface/LpRouteTally.h"
 #include "beers/lp/Env.h"
 #include "beers/lp/Timers.h"
 #include "mip/HighsLpRelaxation.h"
@@ -199,9 +200,10 @@ bool pruned(const LpSolveResult& r,double cutoff) {
   return r.status==LpStatus::kObjectiveCutoff || r.status==LpStatus::kInfeasible ||
       (r.status==LpStatus::kOptimal && r.objective>cutoff);
 }
-LpSolveResult solveWith(BeersLpBackend& b,double cutoff,LpCount iterations=kLpCountInf) {
+LpSolveResult solveWith(BeersLpBackend& b,double cutoff,LpCount iterations=kLpCountInf,
+                        uint32_t hints=kLpHintBilevelPairTree) {
   LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff;
-  r.hints=kLpHintBilevelPairTree;
+  r.hints=hints;
   r.objective_cutoff=cutoff; r.iteration_limit=iterations;
   LpSolveResult result;
   check(b.solve(r,result)!=LpReturn::kError,"solve call");
@@ -234,8 +236,8 @@ void checkFarkas(BeersLpBackend& b,const char* label,bool strict=true) {
   check(minimum>rhs+1e-9,std::string(label)+": proof min_x w^T A x > rhs");
 }
 void compareSparse(BeersLpBackend& kernel,BeersLpBackend& reference,const char* label,
-                   double cutoff=kLpInf) {
-  auto a=solveWith(kernel,cutoff), b=solveWith(reference,cutoff);
+                   double cutoff=kLpInf,uint32_t hints=kLpHintBilevelPairTree) {
+  auto a=solveWith(kernel,cutoff,kLpCountInf,hints), b=solveWith(reference,cutoff,kLpCountInf,hints);
   const std::string l(label);
   if (pruned(a,cutoff) || pruned(b,cutoff)) {
     check(pruned(a,cutoff) && pruned(b,cutoff),l+": prune-equivalent status");
@@ -1085,6 +1087,119 @@ void cleanupStartVertex() {
 // saveIterateForHints / hintedIterateSaved / leaveHintedRoute), exercised
 // through the base class only, as the MIP relaxation uses it; plus clone()
 // carrying the engine switches and a native backend answering nothing.
+// The root route: a root cut loop on random bounded LPs.  The first solve
+// is unhinted (native); every re-solve carries the root hint after cut rows
+// were appended (rows that cut off the current point), cut rows were aged
+// out (basic rows deleted and the compacted basis reinstalled, or tight rows
+// deleted without a basis), or column bounds were tightened, some under a
+// cutoff.  Every answer is checked against native; the engine must answer
+// the re-solves and take every row event in place.
+void rootCutLoop() {
+  const uint32_t root=kLpHintBilevelRoot|kLpHintBilevelPairTree;
+  std::mt19937 rng(20261120);
+  lpRouteTallyReset();
+  for (int instance=0;instance<10;++instance) {
+    const int rows=4+instance%5, cols=2*rows+instance%4;
+    std::uniform_real_distribution<double> coef(-1,1), cost(0.1,2);
+    LpModel m; m.num_row=rows; m.num_col=cols; m.sense=LpSense::kMinimize;
+    m.col_lower.assign(cols,0); m.col_upper.assign(cols,5);
+    m.row_lower.assign(rows,1); m.row_upper.assign(rows,kLpInf);
+    m.col_cost.resize(cols); m.a_start.push_back(0);
+    for (int j=0;j<cols;++j) {
+      m.col_cost[j]=cost(rng);
+      for (int i=0;i<rows;++i) if ((rng()%3)!=0 || i==j%rows) {
+        double v=coef(rng); if (std::abs(v)<0.1) v=0.5;
+        m.a_index.push_back(i); m.a_value.push_back(i==j%rows ? std::abs(v)+0.5 : v);
+      }
+      m.a_start.push_back(m.a_index.size());
+    }
+    BeersLpKernel kernel,reference;
+    setup(kernel,m,true); setup(reference,m,false);
+    compareSparse(kernel,reference,"root first solve",kLpInf,kLpHintNone);
+    check(kernel.nodeStats().attempts==0,"root: the first solve is native");
+    for (int round=0;round<12;++round) {
+      const int what=rng()%4;
+      if (what<=1) {
+        // Cuts a.x >= b with b above the current activity: rows the point
+        // violates (stated as -a.x <= -b, as the cut pool states them).
+        const int ncuts=1+int(rng()%3);
+        const std::vector<double> x=kernel.colValues();
+        std::vector<double> lo(ncuts,-kLpInf), up(ncuts), val;
+        std::vector<LpIndex> start, index;
+        for (int c=0;c<ncuts;++c) {
+          start.push_back(LpIndex(index.size()));
+          double act=0;
+          for (int j=0;j<cols;++j) if (rng()%2==0) {
+            const double v=0.2+std::abs(coef(rng));
+            index.push_back(j); val.push_back(-v); act-=v*x[j];
+          }
+          if (index.size()==size_t(start.back())) {
+            index.push_back(0); val.push_back(-1); act-=x[0];
+          }
+          up[c]=act-0.1-0.2*std::abs(coef(rng));
+        }
+        const LpIndex nnz=LpIndex(index.size());
+        check(kernel.addRows(ncuts,lo.data(),up.data(),nnz,start.data(),index.data(),val.data())==LpReturn::kOk &&
+              reference.addRows(ncuts,lo.data(),up.data(),nnz,start.data(),index.data(),val.data())==LpReturn::kOk,
+              "root: cut rows added");
+      } else if (what==2 && kernel.numRows()>rows) {
+        // Aging: the basic cut rows go and the compacted basis is
+        // reinstalled (removeCuts with only basic rows deleted).
+        const LpIndex m0=kernel.numRows();
+        LpBasis basis; kernel.getBasis(basis);
+        std::vector<LpIndex> mask(m0,0), refmask(m0,0);
+        int deleted=0;
+        for (LpIndex i=rows;i<m0;++i)
+          if (kernel.rowBasisStatus(i)==LpBasisStatus::kBasic) { mask[i]=refmask[i]=1; ++deleted; }
+        if (deleted==0) continue;
+        check(kernel.deleteRowsMask(mask.data())==LpReturn::kOk &&
+              reference.deleteRowsMask(refmask.data())==LpReturn::kOk,"root: basic cut rows deleted");
+        for (LpIndex i=rows;i<m0;++i)
+          if (mask[i]>=0) basis.row_status[mask[i]]=basis.row_status[i];
+        basis.row_status.resize(size_t(m0-deleted));
+        check(kernel.setBasis(basis)==LpReturn::kOk,"root: compacted basis");
+      } else if (what==3 && kernel.numRows()>rows) {
+        // A tight cut row deleted without a basis (the basis is one basic
+        // short; the engine exchanges the row in place).
+        const LpIndex m0=kernel.numRows();
+        LpIndex victim=-1;
+        for (LpIndex i=m0-1;i>=rows;--i)
+          if (kernel.rowBasisStatus(i)!=LpBasisStatus::kBasic) { victim=i; break; }
+        if (victim<0) continue;
+        std::vector<LpIndex> mask(m0,0), refmask(m0,0);
+        mask[victim]=refmask[victim]=1;
+        check(kernel.deleteRowsMask(mask.data())==LpReturn::kOk &&
+              reference.deleteRowsMask(refmask.data())==LpReturn::kOk,"root: tight cut row deleted");
+      }
+      if (rng()%3==0) {
+        // Root bound tightening (propagation, reduced-cost fixing).
+        const int j=int(rng()%cols); const double lo=0, up=1+int(rng()%4);
+        kernel.changeColBounds(1,&j,&lo,&up); reference.changeColBounds(1,&j,&lo,&up);
+      }
+      const double cutoff=(rng()%5==0) ? 2.0+(rng()%6) : kLpInf;
+      compareSparse(kernel,reference,"root re-solve",cutoff,root);
+      if (pruned(kernel.lastResult(),cutoff)) break;
+    }
+    check(kernel.nodeStats().root_solves>0 &&
+          kernel.nodeStats().root_accepted==kernel.nodeStats().root_shaped,
+          "root: every shaped re-solve answered by the engine");
+    check(kernel.nodeStats().drops_row_add==0 && kernel.nodeStats().drops_row_delete==0 &&
+          kernel.nodeStats().row_event_drops==0,"root: row events taken in place");
+  }
+  LpRouteCounts tally; lpRouteTallyRead(tally);
+  const LpRouteClassCounts& rc=tally.cls[int(LpRouteClass::kRoot)];
+  check(rc.offered>0 && rc.answered==rc.offered && rc.declined==0,
+        "root: the tally's root row counts the answered re-solves");
+  check(tally.cls[int(LpRouteClass::kTree)].offered==0,"root: no root re-solve is tallied as a tree node");
+  {
+    BeersLpKernel kernel;
+    setup(kernel,smallModel(),true);
+    check(kernel.routesHints(kLpHintBilevelRoot),"root: routed with the engine on");
+    kernel.enableNodeLp(false);
+    check(!kernel.routesHints(kLpHintBilevelRoot),"root: not routed with the engine off");
+  }
+}
+
 void neutralRoutes() {
   const uint32_t probe = kLpHintComplProbe | kLpHintBilevelPairTree;
   std::unique_ptr<LpSolverInterface> lp = createLpSolver();
@@ -1166,7 +1281,7 @@ int main(int argc,char** argv) {
     scenarios(); fixedRelease(); finiteIterations(); iterationOverride();
     sparseScenarios(); sparseScaledInfeasible(); sparseRandomSequences(); sparseSharedSnapshots(); sparseWorkCharge();
     sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth(); keptTallyIncremental();
-    rawObjectiveEscape(); routingHints(); neutralRoutes(); cleanupStartVertex();
+    rawObjectiveEscape(); routingHints(); rootCutLoop(); neutralRoutes(); cleanupStartVertex();
     denseSequence(12,80,false); denseSequence(13,80,false);
     std::cout<<"Beers LP node-LP tests passed\n";
   }
