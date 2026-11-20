@@ -102,6 +102,25 @@ for args in (["--preset", "literature", "-o", "bilevel_lambda_probing=on"],
     assert not any(r.startswith("bilevel_lambda_probing")
                    for r in features(out)), out
 
+# The paper-1 preset must select the node point in the actual MIP, not merely
+# list an option. An explicit override still wins irrespective of order.
+out = run(["--preset", "literature", "-V"])
+assert re.search(r"^\[config\] cuts .*\bpoint=node\b", out, re.M), out
+for args in (["--preset", "literature", "-o", "mip_complementarity_branching_point=face", "-V"],
+             ["-o", "mip_complementarity_branching_point=face", "--preset", "literature", "-V"]):
+    out = run(args)
+    assert "overridden: mip_complementarity_branching_point" in preset_row(out), out
+    assert re.search(r"^\[config\] cuts .*\bpoint=face\b", out, re.M), out
+
+# Exercise successful node PADM, not just the absence of a message on a run
+# where the heuristic never fired. Both runs keep the same solve options.
+padm_env = {"BEERS_NODE_HEUR_START": "0", "BEERS_TEST_PADM_NODE_FREQ": "1"}
+padm_args = ["--preset", "literature", "--no-builtin-root-heur"]
+quiet = run(padm_args, env=padm_env)
+verbose = run(padm_args + ["-V"], env=padm_env)
+assert "[padm-node] run " not in quiet, quiet
+assert re.search(r"\[padm-node\] run \d+: certified candidate", verbose), verbose
+
 # Options files.
 good = scratch / "good.opt"
 good.write_text("# lambda probing off\n\n  bilevel_lambda_probing = off\n")

@@ -2024,10 +2024,11 @@ namespace beers
             r_.heur_.node_heur_improved_this_call_ = true;
             backoff = Count(1);
             nonimp = Count(0);
-            std::cout << tag << " run " << runs
-                      << ": improved incumbent to " << injected_obj << " ("
-                      << (secs_acc - secs_before) << "s, pool " << secs_acc
-                      << "/" << pool << "s)\n";
+            if (::beers::util::beers_verbose())
+              std::cout << tag << " run " << runs
+                        << ": certified candidate " << injected_obj << " ("
+                        << (secs_acc - secs_before) << "s, pool " << secs_acc
+                        << "/" << pool << "s)\n";
           }
         else if (outcome == 0 && ++nonimp >= Count(2))
           {
@@ -3226,8 +3227,9 @@ namespace beers
         data_in->user_solution_source = source_for_tag(tag ? tag : "");
         if (!point_integral(xy))
           {
-            std::cout << tag << " point fractional on the model's integer "
-                      << "columns; skipping injection\n";
+            if (::beers::util::beers_verbose())
+              std::cout << tag << " point fractional on the model's integer "
+                        << "columns; skipping injection\n";
             return false;
           }
 
