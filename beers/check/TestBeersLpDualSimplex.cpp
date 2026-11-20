@@ -28,6 +28,13 @@
 //            restore of a checkpoint with edited costs, full cost diff back).
 //            BEERS_TEST_LP_PARTS=costwl: cost-edit sequences on workload LPs with
 //            per-iteration costs of primal vs dual iterations.
+//  limits    (also run with hand) the objective sense and the limit
+//            statuses: a maximize LP against its negated minimize twin
+//            (every export bit for bit, duals against native's at the
+//            same basis, cutoff, iteration limit, cost edits, infeasible
+//            with its ray), Interrupted, the engine's own iteration cap
+//            (testIterationCap hook; dual loop and primal phase 2) with a
+//            usable basis, and a 0.1 s time limit on a slow-iteration LP.
 //  workload  .pinwl replays (from BEERS_TEST_LP_WORKLOAD_DIR; skipped when
 //            unset or absent): per epoch cold seed,
 //            warm tree records, reinstalls via checkpoint or cold restore;
@@ -35,6 +42,7 @@
 //            BEERS_TEST_LP_WORKLOADS=name1,name2 selects traces;
 //            BEERS_TEST_LP_WORKLOAD_RECORDS=N caps every trace.
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -1965,6 +1973,504 @@ std::vector<CostEdit> randomCostEdits(std::mt19937& rng, LpModel& md, const std:
   return out;
 }
 
+// ---- limits as statuses, objective sense ---------------------------------------
+
+// The maximize twin of a minimize model: costs and offset negated.
+LpModel maximizeTwin(const LpModel& md) {
+  LpModel mx = md;
+  mx.sense = LpSense::kMaximize;
+  for (double& c : mx.col_cost) c = -c;
+  mx.offset = -md.offset;
+  return mx;
+}
+
+bool sameBasis(const LpBasis& a, const LpBasis& b) {
+  return a.valid == b.valid && a.col_status == b.col_status && a.row_status == b.row_status;
+}
+
+// Equal statuses, except the side of a fixed variable (lower == upper),
+// which the native solver takes from its dual's sign.
+bool sameBasisUpToFixed(const LpModel& md, const LpBasis& a, const LpBasis& b) {
+  if (a.valid != b.valid || a.col_status.size() != b.col_status.size() || a.row_status.size() != b.row_status.size())
+    return false;
+  auto same = [](LpBasisStatus x, LpBasisStatus y, bool fixed) {
+    if (x == y) return true;
+    const bool sides = (x == LpBasisStatus::kLower || x == LpBasisStatus::kUpper) &&
+                       (y == LpBasisStatus::kLower || y == LpBasisStatus::kUpper);
+    return fixed && sides;
+  };
+  for (size_t j = 0; j < a.col_status.size(); ++j)
+    if (!same(a.col_status[j], b.col_status[j], md.col_lower[j] == md.col_upper[j])) return false;
+  for (size_t i = 0; i < a.row_status.size(); ++i)
+    if (!same(a.row_status[i], b.row_status[i], md.row_lower[i] == md.row_upper[i])) return false;
+  return true;
+}
+
+// Native reference of a model in its own sense, with duals and basis;
+// start (optional): the basis the native solve starts from.
+struct SenseReference {
+  HighsModelStatus status = HighsModelStatus::kNotset;
+  double objective = 0;
+  std::vector<double> colDual, rowDual;
+  LpBasis basis;
+};
+SenseReference senseReference(const LpModel& md, const LpBasis* start = nullptr) {
+  Highs h;
+  h.setOptionValue("output_flag", false);
+  h.setOptionValue("presolve", "off");
+  h.setOptionValue("solver", "simplex");
+  h.setOptionValue("threads", 1);
+  HighsLp lp;
+  lp.num_col_ = md.num_col;
+  lp.num_row_ = md.num_row;
+  lp.sense_ = md.sense == LpSense::kMaximize ? ObjSense::kMaximize : ObjSense::kMinimize;
+  lp.offset_ = md.offset;
+  lp.col_cost_ = md.col_cost;
+  lp.col_lower_ = md.col_lower;
+  lp.col_upper_ = md.col_upper;
+  lp.row_lower_ = md.row_lower;
+  lp.row_upper_ = md.row_upper;
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.num_col_ = md.num_col;
+  lp.a_matrix_.num_row_ = md.num_row;
+  lp.a_matrix_.start_.assign(md.a_start.begin(), md.a_start.end());
+  lp.a_matrix_.index_.assign(md.a_index.begin(), md.a_index.end());
+  lp.a_matrix_.value_ = md.a_value;
+  h.passModel(lp);
+  if (start) {
+    HighsBasis hb;
+    auto map = [](LpBasisStatus s) {
+      switch (s) {
+        case LpBasisStatus::kBasic:
+          return HighsBasisStatus::kBasic;
+        case LpBasisStatus::kUpper:
+          return HighsBasisStatus::kUpper;
+        case LpBasisStatus::kZero:
+          return HighsBasisStatus::kZero;
+        default:
+          return HighsBasisStatus::kLower;
+      }
+    };
+    for (LpBasisStatus s : start->col_status) hb.col_status.push_back(map(s));
+    for (LpBasisStatus s : start->row_status) hb.row_status.push_back(map(s));
+    hb.valid = true;
+    h.setBasis(hb);
+  }
+  h.run();
+  SenseReference r;
+  r.status = h.getModelStatus();
+  r.objective = h.getInfo().objective_function_value;
+  if (r.status == HighsModelStatus::kOptimal) {
+    r.colDual = h.getSolution().col_dual;
+    r.rowDual = h.getSolution().row_dual;
+    const HighsBasis& hb = h.getBasis();
+    auto map = [](HighsBasisStatus s) {
+      switch (s) {
+        case HighsBasisStatus::kBasic:
+          return LpBasisStatus::kBasic;
+        case HighsBasisStatus::kUpper:
+          return LpBasisStatus::kUpper;
+        case HighsBasisStatus::kZero:
+          return LpBasisStatus::kZero;
+        default:
+          return LpBasisStatus::kLower;
+      }
+    };
+    for (HighsBasisStatus s : hb.col_status) r.basis.col_status.push_back(map(s));
+    for (HighsBasisStatus s : hb.row_status) r.basis.row_status.push_back(map(s));
+    r.basis.valid = hb.valid;
+  }
+  return r;
+}
+
+// Every export of the maximize engine against its minimize twin: the
+// engines run the same internal LP, so values and the basis are equal and
+// the objective, bound, duals, reduced costs and costs are the negated
+// ones, bit for bit.
+void checkTwinExports(const std::string& tag, const LpModel& md, const DualSimplex& lo, const DualSimplex& hi,
+                      const Result& rl, const Result& rh) {
+  check(rl.status == rh.status, tag + ": status " + statusName(rl.status) + " / " + statusName(rh.status));
+  check(rl.iterations == rh.iterations, tag + ": iterations");
+  check(rh.objective == -rl.objective, tag + ": objective " + fmt(rl.objective) + " / " + fmt(rh.objective));
+  check(rh.objectiveIsBound == rl.objectiveIsBound, tag + ": objectiveIsBound");
+  check(rh.dualBound == -rl.dualBound, tag + ": dualBound");
+  check(hi.objective() == -lo.objective() && hi.dualBound() == -lo.dualBound(), tag + ": accessors");
+  check(rh.hasRay == rl.hasRay, tag + ": hasRay");
+  if (!lo.hasState() || !hi.hasState()) {
+    check(lo.hasState() == hi.hasState(), tag + ": state");
+    return;
+  }
+  std::vector<double> xl, xh, sl, sh, dl, dh, yl, yh;
+  lo.getColValues(xl);
+  hi.getColValues(xh);
+  lo.getRowValues(sl);
+  hi.getRowValues(sh);
+  lo.getColDuals(dl);
+  hi.getColDuals(dh);
+  lo.getRowDuals(yl);
+  hi.getRowDuals(yh);
+  check(xl == xh && sl == sh, tag + ": primal values");
+  bool duals = true;
+  for (size_t j = 0; j < dl.size(); ++j) duals = duals && dh[j] == -dl[j];
+  for (size_t i = 0; i < yl.size(); ++i) duals = duals && yh[i] == -yl[i];
+  check(duals, tag + ": duals negated");
+  // The state exports (the tree's path) and the per-index ones.
+  std::vector<double> el, eh, fl, fh;
+  lo.exportColDuals(lo.state(), el);
+  hi.exportColDuals(hi.state(), eh);
+  lo.exportRowDuals(lo.state(), fl);
+  hi.exportRowDuals(hi.state(), fh);
+  bool exports = true;
+  for (size_t j = 0; j < el.size(); ++j)
+    exports = exports && eh[j] == -el[j] && hi.exportColDual(hi.state(), int(j)) == -lo.exportColDual(lo.state(), int(j));
+  for (size_t i = 0; i < fl.size(); ++i)
+    exports = exports && fh[i] == -fl[i] && hi.exportRowDual(hi.state(), int(i)) == -lo.exportRowDual(lo.state(), int(i));
+  for (int j = 0; j < md.num_col; ++j) exports = exports && hi.colCost(j) == -lo.colCost(j);
+  check(exports, tag + ": state exports and costs negated");
+  LpBasis bl, bh;
+  lo.getBasis(bl);
+  hi.getBasis(bh);
+  check(sameBasis(bl, bh), tag + ": basis");
+  if (rl.status == Status::kInfeasible && rl.hasRay) {
+    LpSparseVector wl, wh;
+    lo.farkasRay(wl);
+    hi.farkasRay(wh);
+    bool same = wl.count == wh.count;
+    for (int k = 0; same && k < wl.count; ++k) same = wl.index[size_t(k)] == wh.index[size_t(k)];
+    for (int k = 0; same && k < wl.count; ++k)
+      same = wl.array[size_t(wl.index[size_t(k)])] == wh.array[size_t(wh.index[size_t(k)])];
+    check(same, tag + ": Farkas ray unchanged by the sense");
+  }
+}
+
+// A maximize LP against its negated minimize twin: Optimal (objective,
+// primal, duals, reduced costs, basis; and against the native solver in
+// the maximize sense), a cutoff in the caller's sense, an iteration limit
+// with its bound, cost edits in the caller's sense, and an infeasible
+// node with its ray.
+void testMaximizeTwin() {
+  std::mt19937 rng(20261120);
+  int optimal = 0, nativeDuals = 0, cutoffs = 0, infeasible = 0, limits = 0;
+  for (int trial = 0; trial < 24; ++trial) {
+    const int m = 6 + trial % 9, n = 8 + (trial * 5) % 13;
+    RandomLp R = makeRandom(rng, m, n, 0.4, trial % 3 == 2);
+    const LpModel& md = R.md;
+    const LpModel mx = maximizeTwin(md);
+    const std::string tag = "max-twin " + std::to_string(trial);
+    DualSimplex lo, hi;
+    std::string why;
+    check(lo.load(md, &why), tag + ": load min " + why);
+    check(hi.load(mx, &why) && hi.maximize() && !lo.maximize(), tag + ": load max " + why);
+    LpBasis slack;
+    Request req;
+    const Result rl = lo.solveFromBasis(slack, req);
+    const Result rh = hi.solveFromBasis(slack, req);
+    checkTwinExports(tag + " cold", md, lo, hi, rl, rh);
+    if (rl.status != Status::kOptimal) continue;
+    ++optimal;
+    {
+      const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, lo);
+      check(k.ok(1e-7), tag + ": kkt of the twin " + k.str());
+    }
+    // Independent of the twin: the native solver in the maximize sense.
+    const SenseReference ref = senseReference(mx);
+    check(ref.status == HighsModelStatus::kOptimal &&
+              std::fabs(ref.objective - rh.objective) <= 1e-7 * std::max(1.0, std::fabs(ref.objective)),
+          tag + ": native maximize objective " + fmt(ref.objective) + " engine " + fmt(rh.objective));
+    LpBasis bh;
+    hi.getBasis(bh);
+    // The native solve started from the engine's optimal basis.
+    const SenseReference at = senseReference(mx, &bh);
+    if (at.status == HighsModelStatus::kOptimal && sameBasisUpToFixed(mx, bh, at.basis)) {
+      // One basis, one dual solution: the sign convention is native's.
+      std::vector<double> d, y;
+      hi.getColDuals(d);
+      hi.getRowDuals(y);
+      bool ok = true;
+      for (int j = 0; j < md.num_col; ++j)
+        ok = ok && std::fabs(d[size_t(j)] - at.colDual[size_t(j)]) <= 1e-7 * (1 + std::fabs(at.colDual[size_t(j)]));
+      for (int i = 0; i < md.num_row; ++i)
+        ok = ok && std::fabs(y[size_t(i)] - at.rowDual[size_t(i)]) <= 1e-7 * (1 + std::fabs(at.rowDual[size_t(i)]));
+      check(ok, tag + ": duals as native's in the maximize sense");
+      ++nativeDuals;
+    }
+    // Cutoff in the caller's sense: min stops above C, max below -C.
+    {
+      DualSimplex lo2, hi2;
+      lo2.load(md);
+      hi2.load(mx);
+      Request cl, ch;
+      cl.cutoff = rl.objective - 0.5 * (1 + std::fabs(rl.objective));
+      ch.cutoff = -cl.cutoff;
+      const Result a = lo2.solveFromBasis(slack, cl);
+      const Result b = hi2.solveFromBasis(slack, ch);
+      checkTwinExports(tag + " cutoff", md, lo2, hi2, a, b);
+      if (b.status == Status::kCutoff) {
+        ++cutoffs;
+        check(b.objective < ch.cutoff && b.objectiveIsBound, tag + ": max cutoff bound below the cutoff");
+        check(b.objective >= rh.objective - 1e-7 * (1 + std::fabs(rh.objective)),
+              tag + ": max cutoff bound above the optimum");
+      }
+      // A cutoff the optimum does not pass: Optimal in both senses.
+      Request far;
+      far.cutoff = -(rl.objective + 1 + std::fabs(rl.objective));
+      DualSimplex hi3;
+      hi3.load(mx);
+      check(hi3.solveFromBasis(slack, far).status == Status::kOptimal, tag + ": max cutoff not passed");
+    }
+    // Iteration limit: the bound of the limit in the caller's sense.
+    if (rl.iterations > 1) {
+      DualSimplex lo2, hi2;
+      lo2.load(md);
+      hi2.load(mx);
+      Request lim;
+      lim.iterationLimit = 1;
+      const Result a = lo2.solveFromBasis(slack, lim);
+      const Result b = hi2.solveFromBasis(slack, lim);
+      checkTwinExports(tag + " limit", md, lo2, hi2, a, b);
+      check(b.status == Status::kIterationLimit && !b.internalCap, tag + ": max iteration limit");
+      if (b.objectiveIsBound) {
+        ++limits;
+        check(b.objective >= rh.objective - 1e-7 * (1 + std::fabs(rh.objective)), tag + ": max limit upper bound");
+      }
+      const Result a2 = lo2.solve(Edits(), Request());
+      const Result b2 = hi2.solve(Edits(), Request());
+      checkTwinExports(tag + " limit resumed", md, lo2, hi2, a2, b2);
+    }
+    // Cost edits in the caller's sense (sparse list and full array), warm.
+    {
+      Edits el, eh;
+      for (int j = 0; j < md.num_col; j += 3) {
+        const double c = md.col_cost[size_t(j)] + double((j % 5) - 2);
+        el.costs.push_back({j, c});
+        eh.costs.push_back({j, -c});
+      }
+      const Result a = lo.solve(el, req);
+      const Result b = hi.solve(eh, req);
+      checkTwinExports(tag + " cost edits", md, lo, hi, a, b);
+      std::vector<double> cl(md.col_cost), ch(mx.col_cost);
+      for (int j = 1; j < md.num_col; j += 2) {
+        cl[size_t(j)] -= 1;
+        ch[size_t(j)] += 1;
+      }
+      Edits fl, fh;
+      fl.colCost = cl.data();
+      fh.colCost = ch.data();
+      const Result a2 = lo.solve(fl, req);
+      const Result b2 = hi.solve(fh, req);
+      checkTwinExports(tag + " full costs", md, lo, hi, a2, b2);
+    }
+    // Infeasible: the first row's bounds swapped past each other's range.
+    {
+      LpModel inf0 = md;
+      double rowMax = 0, rowMin = 0;
+      for (int j = 0; j < md.num_col; ++j)
+        for (LpIndex e = md.a_start[size_t(j)]; e < md.a_start[size_t(j) + 1]; ++e)
+          if (md.a_index[size_t(e)] == 0) {
+            const double a = md.a_value[size_t(e)];
+            const double l = md.col_lower[size_t(j)], u = md.col_upper[size_t(j)];
+            rowMax += a > 0 ? a * u : a * l;
+            rowMin += a > 0 ? a * l : a * u;
+          }
+      if (!std::isfinite(rowMax)) continue;
+      inf0.row_lower[0] = rowMax + 1 + std::fabs(rowMax);
+      inf0.row_upper[0] = inf;
+      (void)rowMin;
+      const LpModel infMax = maximizeTwin(inf0);
+      DualSimplex lo2, hi2;
+      lo2.load(inf0);
+      hi2.load(infMax);
+      const Result a = lo2.solveFromBasis(slack, req);
+      const Result b = hi2.solveFromBasis(slack, req);
+      checkTwinExports(tag + " infeasible", md, lo2, hi2, a, b);
+      check(b.status == Status::kInfeasible && b.objective == -inf && b.objectiveIsBound,
+            tag + ": max infeasible is -inf " + statusName(b.status));
+      if (b.status == Status::kInfeasible) {
+        ++infeasible;
+        check(farkasCheck(infMax, infMax.col_lower, infMax.col_upper, infMax.row_lower, infMax.row_upper, hi2),
+              tag + ": max Farkas certificate");
+      }
+    }
+  }
+  std::cout << "max-twin: optimal=" << optimal << " native_duals=" << nativeDuals << " cutoffs=" << cutoffs
+            << " limits=" << limits << " infeasible=" << infeasible << '\n';
+  check(optimal >= 12 && nativeDuals >= 12 && cutoffs >= 6 && limits >= 6 && infeasible >= 6, "max-twin: coverage");
+}
+
+// A random LP that needs at least minIterations from the slack basis.
+LpModel longRandom(uint32_t seed, int m, int n, LpCount minIterations, Result* full) {
+  std::mt19937 rng(seed);
+  for (int attempt = 0; attempt < 50; ++attempt) {
+    RandomLp R = makeRandom(rng, m, n, 0.3, false);
+    DualSimplex ds;
+    ds.load(R.md);
+    const Result r = ds.solveFromBasis(LpBasis(), Request());
+    if (r.status == Status::kOptimal && r.iterations >= minIterations) {
+      if (full) *full = r;
+      return R.md;
+    }
+  }
+  check(false, "longRandom: no LP of the length found");
+  return LpModel();
+}
+
+// An interrupt is a status: Interrupted with a valid basis and L(y) when
+// finite, from which a continued solve reaches the optimum.
+void testInterruptStatus() {
+  Result full;
+  const LpModel md = longRandom(77, 40, 50, 40, &full);
+  if (md.num_col == 0) return;
+  for (int sense = 0; sense < 2; ++sense) {
+    const LpModel model = sense ? maximizeTwin(md) : md;
+    const double optimum = sense ? -full.objective : full.objective;
+    const std::string tag = std::string("interrupt ") + (sense ? "max" : "min");
+    DualSimplex ds;
+    ds.load(model);
+    std::atomic<bool> flag(true);
+    Request req;
+    req.interrupt = &flag;
+    const Result r = ds.solveFromBasis(LpBasis(), req);
+    check(r.status == Status::kInterrupted && r.reason == Decline::kNone,
+          tag + ": status " + statusName(r.status) + " (" + declineName(r.reason) + ")");
+    check(r.iterations == 15, tag + ": polled every 16 iterations, " + std::to_string(r.iterations));
+    LpBasis b;
+    ds.getBasis(b);
+    check(ds.hasState() && b.valid, tag + ": valid basis");
+    if (r.objectiveIsBound)
+      check(sense ? r.objective >= optimum - 1e-7 * (1 + std::fabs(optimum))
+                  : r.objective <= optimum + 1e-7 * (1 + std::fabs(optimum)),
+            tag + ": bound " + fmt(r.objective) + " vs optimum " + fmt(optimum));
+    // Continued warm from the interrupted state, and cold from its basis.
+    const Result c = ds.solve(Edits(), Request());
+    check(c.status == Status::kOptimal &&
+              std::fabs(c.objective - optimum) <= 1e-9 * std::max(1.0, std::fabs(optimum)),
+          tag + ": continued " + statusName(c.status) + " " + fmt(c.objective) + " vs " + fmt(optimum));
+    DualSimplex again;
+    again.load(model);
+    const Result d = again.solveFromBasis(b, Request());
+    check(d.status == Status::kOptimal &&
+              std::fabs(d.objective - optimum) <= 1e-9 * std::max(1.0, std::fabs(optimum)),
+          tag + ": cold from the interrupted basis " + statusName(d.status));
+  }
+}
+
+// The engine's own iteration cap (lowered through the test hook) ends the
+// solve as IterationLimit with internalCap and a valid basis, from which a
+// continued solve, warm and cold, reaches the optimum; the request's limit
+// at the same count is not marked.
+void testIterationCap() {
+  Result full;
+  const LpModel md = longRandom(91, 30, 40, 30, &full);
+  if (md.num_col == 0) return;
+  for (LpCount cap : {LpCount(1), LpCount(7), full.iterations / 2}) {
+    const std::string tag = "iteration cap " + std::to_string((long long)cap);
+    DualSimplex ds;
+    ds.load(md);
+    ds.testIterationCap = cap;
+    const Result r = ds.solveFromBasis(LpBasis(), Request());
+    check(r.status == Status::kIterationLimit && r.internalCap && r.iterations == cap,
+          tag + ": status " + statusName(r.status) + " internal " + std::to_string(int(r.internalCap)) + " iterations " +
+              std::to_string((long long)r.iterations));
+    LpBasis b;
+    ds.getBasis(b);
+    check(ds.hasState() && b.valid, tag + ": valid basis");
+    if (r.objectiveIsBound)
+      check(r.objective <= full.objective + 1e-7 * (1 + std::fabs(full.objective)), tag + ": bound");
+    ds.testIterationCap = -1;
+    const Result c = ds.solve(Edits(), Request());
+    check(c.status == Status::kOptimal &&
+              std::fabs(c.objective - full.objective) <= 1e-9 * std::max(1.0, std::fabs(full.objective)),
+          tag + ": continued " + statusName(c.status));
+    DualSimplex again;
+    again.load(md);
+    const Result d = again.solveFromBasis(b, Request());
+    check(d.status == Status::kOptimal &&
+              std::fabs(d.objective - full.objective) <= 1e-9 * std::max(1.0, std::fabs(full.objective)),
+          tag + ": cold from the capped basis " + statusName(d.status));
+    // The request's own limit at the same count: not the engine's cap.
+    DualSimplex own;
+    own.load(md);
+    Request lim;
+    lim.iterationLimit = cap;
+    const Result e = own.solveFromBasis(LpBasis(), lim);
+    check(e.status == Status::kIterationLimit && !e.internalCap && e.iterations == cap, tag + ": request limit");
+  }
+  // Primal phase 2 (a cost-edit solve) under the cap: the same status.
+  {
+    DualSimplex ds;
+    ds.load(md);
+    const Result r0 = ds.solveFromBasis(LpBasis(), Request());
+    check(r0.status == Status::kOptimal, "iteration cap primal: base solve");
+    Edits e;
+    for (int j = 0; j < md.num_col; ++j) e.costs.push_back({j, -md.col_cost[size_t(j)]});
+    LpModel flipped = md;
+    for (double& c : flipped.col_cost) c = -c;
+    DualSimplex ref;
+    ref.load(flipped);
+    const Result rr = ref.solveFromBasis(LpBasis(), Request());
+    ds.testIterationCap = 1;
+    Request primal;
+    primal.method = Method::kPrimal;
+    const int64_t runs0 = ds.counters().primalRuns;
+    const Result r = ds.solve(e, primal);
+    std::cout << "iteration cap primal: status=" << statusName(r.status) << " internal=" << r.internalCap
+              << " primal_runs=" << ds.counters().primalRuns - runs0 << '\n';
+    check(ds.counters().primalRuns > runs0, "iteration cap primal: primal phase 2 ran");
+    if (rr.status == Status::kOptimal && r.iterations > 0) {
+      check(r.status == Status::kIterationLimit && r.internalCap,
+            std::string("iteration cap primal: status ") + statusName(r.status));
+      ds.testIterationCap = -1;
+      const Result c = ds.solve(Edits(), Request());
+      check(c.status == Status::kOptimal &&
+                std::fabs(c.objective - rr.objective) <= 1e-9 * std::max(1.0, std::fabs(rr.objective)),
+            std::string("iteration cap primal: continued ") + statusName(c.status));
+    }
+  }
+}
+
+// A slow-iteration LP (a few hundred rows, tens of thousands of dense
+// columns: every PRICE and ratio test touches millions of entries) under a
+// 0.1 s time limit returns TimeLimit with a valid basis, within a bounded
+// overrun (the clock is read every 16 iterations).
+void testTimeLimitOverrun() {
+  const int m = 150, n = 20000;
+  std::mt19937 rng(4242);
+  std::uniform_real_distribution<double> U(0, 1);
+  LpModel md;
+  md.num_col = n;
+  md.num_row = m;
+  md.col_cost.resize(size_t(n));
+  md.col_lower.assign(size_t(n), 0.0);
+  md.col_upper.assign(size_t(n), 1.0);
+  md.a_start.push_back(0);
+  for (int j = 0; j < n; ++j) {
+    md.col_cost[size_t(j)] = -(1 + std::floor(U(rng) * 100));
+    for (int i = 0; i < m; ++i) {
+      md.a_index.push_back(i);
+      md.a_value.push_back(1 + std::floor(U(rng) * 50));
+    }
+    md.a_start.push_back(LpIndex(md.a_index.size()));
+  }
+  md.row_lower.assign(size_t(m), -inf);
+  md.row_upper.resize(size_t(m));
+  for (int i = 0; i < m; ++i) md.row_upper[size_t(i)] = 10 * n * (0.5 + U(rng));
+  DualSimplex ds;
+  std::string why;
+  check(ds.load(md, &why), "time limit: load " + why);
+  Request req;
+  req.timeLimit = 0.1;
+  const auto t0 = std::chrono::steady_clock::now();
+  const Result r = ds.solveFromBasis(LpBasis(), req);
+  const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  LpBasis b;
+  ds.getBasis(b);
+  std::cout << "time limit: status=" << statusName(r.status) << " iterations=" << r.iterations
+            << " seconds=" << r.seconds << " wall=" << wall << '\n';
+  check(r.status == Status::kTimeLimit, std::string("time limit: status ") + statusName(r.status));
+  check(ds.hasState() && b.valid, "time limit: valid basis");
+  check(r.iterations > 0 && wall < req.timeLimit + 0.5, "time limit: overrun bounded, wall " + fmt(wall));
+}
+
 Edits fullEditsWithCosts(const LpModel& md) {
   Edits full = fullEdits(md);
   full.colCost = md.col_cost.data();
@@ -3735,6 +4241,12 @@ int main(int argc, char** argv) {
     testToleranceEdges();
     testFarkasWithinTolerance();
     testTightCutoff();
+  }
+  if (sel.find("limits") != std::string::npos || sel.find("hand") != std::string::npos) {
+    testMaximizeTwin();
+    testInterruptStatus();
+    testIterationCap();
+    testTimeLimitOverrun();
   }
   if (sel.find("random") != std::string::npos) {
     testShiftCheckpoint();

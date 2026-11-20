@@ -1096,6 +1096,40 @@ void cleanupStartVertex() {
   check(std::fabs(x[0]+x[1]-1)<=2e-6 && std::fabs(x[2])<=1e-9,"cleanup optimum");
   check(std::fabs(x[1]-1)<=2e-6 && std::fabs(x[3]-1)<=3e-6,"cleanup: start vertex kept");
 }
+// Cleanup lane on a maximize model: the lane answers in the model's sense
+// (objective as native's, and the objective of its exported point; the
+// lane exports column values only), also after cost edits in that sense,
+// warm.
+void cleanupMaximize() {
+  BeersLpKernel lane, native;
+  lane.enableCleanup(true);
+  setup(lane,smallModel(LpSense::kMaximize),true);
+  setup(native,smallModel(LpSense::kMaximize),false);
+  auto run=[](BeersLpBackend& b) {
+    LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff;
+    r.hints=kLpHintBilevelCleanup;
+    LpSolveResult result;
+    check(b.solve(r,result)!=LpReturn::kError,"cleanup max solve");
+    return result;
+  };
+  for (int round=0;round<3;++round) {
+    if (round>0) {
+      const LpIndex col=round-1; const double cost=round==1 ? -1.5 : -0.25;
+      lane.changeColCosts(1,&col,&cost); native.changeColCosts(1,&col,&cost);
+    }
+    const auto answered=lane.cleanupStats().answered;
+    const LpSolveResult a=run(lane), b=run(native);
+    const std::string l="cleanup max round "+std::to_string(round);
+    check(lane.cleanupStats().answered==answered+1,l+": answered by the lane");
+    check(a.status==LpStatus::kOptimal && b.status==LpStatus::kOptimal,l+": optimal");
+    check(std::abs(a.objective-b.objective)<1e-9*(1+std::abs(b.objective)),l+": objective");
+    LpModel m; lane.getModel(m);
+    const std::vector<double>& x=lane.colValues();
+    double obj=m.offset;
+    for (int j=0;j<m.num_col;++j) obj+=m.col_cost[j]*x[j];
+    check(std::abs(obj-a.objective)<1e-9*(1+std::abs(obj)),l+": objective of the exported point");
+  }
+}
 // The neutral route surface (LpSolverInterface: LpSolveResult::route,
 // saveIterateForHints / hintedIterateSaved / leaveHintedRoute), exercised
 // through the base class only, as the MIP relaxation uses it; plus clone()
@@ -1182,6 +1216,7 @@ int main(int argc,char** argv) {
     sparseScenarios(); sparseScaledInfeasible(); sparseRandomSequences(); sparseSharedSnapshots(); sparseWorkCharge();
     sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth(); keptTallyIncremental();
     rawObjectiveEscape(); routingHints(); neutralRoutes(); cleanupStartVertex();
+    cleanupMaximize();
     denseSequence(12,80,false); denseSequence(13,80,false);
     std::cout<<"Beers LP node-LP tests passed\n";
   }
