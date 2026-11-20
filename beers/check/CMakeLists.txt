@@ -703,6 +703,33 @@ if(BUILD_BEERS)
       ENVIRONMENT "BEERS_LP_NODE_LP_REPORT=1")
   endforeach()
 
+  # The root route (bilevel_node_lp_root_resolves): the root LP's
+  # re-solves after its first solve on Beers LP.  Route on and off must
+  # prove the same optimum (the reference optimum where known); the ON arm's
+  # LP routes block must have a root row with answered re-solves, the OFF
+  # arm none.  OR10x100-0.50_10.dat-50 without the root PADM, CLNS and DVS
+  # finds its incumbent in the tree and restarts (pair restart at node 675):
+  # the route must be rebuilt for the restarted root (BEERS_LP_NODE_ROOT
+  # loads >= 2) and the run must still prove the optimum.
+  foreach(_inst bmilplib_110_10 bmilplib_410_8)
+    add_test(NAME beers_lp_root_resolves_${_inst}
+      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
+              --solver "$<TARGET_FILE:beers>"
+              --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/${_inst}"
+              --time-limit 30)
+    set_tests_properties(beers_lp_root_resolves_${_inst} PROPERTIES TIMEOUT 300)
+  endforeach()
+  add_test(NAME beers_lp_root_resolves_restart_OR10x100-0.50_10.dat-50
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x100-0.50_10.dat-50"
+            --time-limit 60 --restart
+            -o bilevel_padm_root=off -o bilevel_clns=off
+            -o bilevel_dvs_root_lp=off -o bilevel_dvs_no_point=off
+            -o bilevel_dvs_seeded=off)
+  set_tests_properties(beers_lp_root_resolves_restart_OR10x100-0.50_10.dat-50
+    PROPERTIES TIMEOUT 300)
+
   # The probe route's wall-rate guard (bilevel_node_lp_probe_guard, default
   # on; it acts in wall mode only, so these runs set BEERS_DETERMINISTIC=0).
   # The guard samples capped probe solves only; on
