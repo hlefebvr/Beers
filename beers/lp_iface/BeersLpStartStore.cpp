@@ -1,19 +1,19 @@
-// Private to PinlpBackend: the store of node-engine start states
-// (see PinStartStore.h).  MIT License.
-#include "beers/lp_iface/PinStartStore.h"
+// Private to BeersLpBackend: the store of node-engine start states
+// (see BeersLpStartStore.h).  MIT License.
+#include "beers/lp_iface/BeersLpStartStore.h"
 
 #include <algorithm>
 #include <cassert>
 #include <chrono>
 
-size_t PinStartStore::keptBudget(int64_t triggers, bool evicted) {
+size_t BeersLpStartStore::keptBudget(int64_t triggers, bool evicted) {
   const size_t cap = evicted ? kKeptBytes : kKeptClosedBytes;
   size_t budget = kKeptFloorBytes;
   for (int64_t t = triggers; t > 0 && budget < cap; t >>= 1) budget *= 2;
   return std::min(budget, cap);
 }
 
-void PinStartStore::insert() {
+void BeersLpStartStore::insert() {
   uint8_t tier = 0;
   {
     beers::lp::Engine* engine = live_->engine();
@@ -28,7 +28,7 @@ void PinStartStore::insert() {
   trim();
 }
 
-void PinStartStore::hit(size_t i) {
+void BeersLpStartStore::hit(size_t i) {
   Entry entry = cache_[i];
   ++entry.hits;
   cache_.erase(cache_.begin() + i);
@@ -46,7 +46,7 @@ void PinStartStore::hit(size_t i) {
   cache_.push_back(entry);
 }
 
-void PinStartStore::remember() {
+void BeersLpStartStore::remember() {
   if (!live_ || !live_->factorsUsable()) return;
   // Keyed by serial (the basis tag); the status hash is computed only
   // when a setBasis without a matching tag needs it.  No copy here: a
@@ -67,7 +67,7 @@ void PinStartStore::remember() {
   insert();
 }
 
-bool PinStartStore::restoreBySerial(uint64_t serial, State& out) {
+bool BeersLpStartStore::restoreBySerial(uint64_t serial, State& out) {
   for (size_t i = cache_.size(); i > 0; --i) {
     if (cache_[i - 1].state->engine()->serial() == serial) {
       out = cache_[i - 1].state;
@@ -79,7 +79,7 @@ bool PinStartStore::restoreBySerial(uint64_t serial, State& out) {
   return false;
 }
 
-bool PinStartStore::restoreByBasis(uint64_t hash, const LpBasis& basis,
+bool BeersLpStartStore::restoreByBasis(uint64_t hash, const LpBasis& basis,
                                    State& out) {
   for (size_t i = cache_.size(); i > 0; --i) {
     const auto& state = cache_[i - 1].state;
@@ -93,7 +93,7 @@ bool PinStartStore::restoreByBasis(uint64_t hash, const LpBasis& basis,
   return false;
 }
 
-void PinStartStore::switchTo(const State& state) {
+void BeersLpStartStore::switchTo(const State& state) {
   plunge_next_ = true;
   for (size_t i = cache_.size(); i > 0; --i)
     if (cache_[i - 1].state == state) {
@@ -103,7 +103,7 @@ void PinStartStore::switchTo(const State& state) {
     }
 }
 
-PinStartStore::State PinStartStore::takeParent(uint64_t& serial) {
+BeersLpStartStore::State BeersLpStartStore::takeParent(uint64_t& serial) {
   serial = parent_serial_;
   parent_serial_ = 0;
   State parentState;
@@ -124,7 +124,7 @@ PinStartStore::State PinStartStore::takeParent(uint64_t& serial) {
   return parentState;
 }
 
-void PinStartStore::clearKept() {
+void BeersLpStartStore::clearKept() {
   kept_.clear();
   groups_.clear();
   sealedLean_ = sealedHeavy_ = SealedSums{};
@@ -136,7 +136,7 @@ void PinStartStore::clearKept() {
   parent_serial_ = 0;
 }
 
-bool PinStartStore::keptDead(const Kept& k, const void* going) const {
+bool BeersLpStartStore::keptDead(const Kept& k, const void* going) const {
   for (const auto& h : k.holders) {
     if (h.expired()) continue;
     if (!going) return false;
@@ -148,7 +148,7 @@ bool PinStartStore::keptDead(const Kept& k, const void* going) const {
   return true;
 }
 
-void PinStartStore::keep(uint64_t serial, LpStartTag& tag) {
+void BeersLpStartStore::keep(uint64_t serial, LpStartTag& tag) {
   // The tag's copies hold the keep alive.
   if (!tag.holder) tag.holder = std::make_shared<int>(0);
   auto it = kept_.find(serial);
@@ -183,17 +183,17 @@ void PinStartStore::keep(uint64_t serial, LpStartTag& tag) {
   stats_.kept_peak = std::max<int64_t>(stats_.kept_peak, int64_t(kept_.size()));
 }
 
-void PinStartStore::release(uint64_t serial, const void* going) {
+void BeersLpStartStore::release(uint64_t serial, const void* going) {
   auto it = kept_.find(serial);
   if (it != kept_.end() && keptDead(it->second, going)) eraseKept(it);
 }
 
-void PinStartStore::prefer(uint64_t serial) {
+void BeersLpStartStore::prefer(uint64_t serial) {
   if (parent_serial_) release(parent_serial_, nullptr);
   parent_serial_ = serial;
 }
 
-bool PinStartStore::evictOldestKept() {
+bool BeersLpStartStore::evictOldestKept() {
   while (!kept_order_.empty()) {
     const auto front = kept_order_.front();
     kept_order_.pop_front();
@@ -215,7 +215,7 @@ bool PinStartStore::evictOldestKept() {
   return false;
 }
 
-size_t PinStartStore::releaseKept() {
+size_t BeersLpStartStore::releaseKept() {
   // Every kept state no cache entry, live slot or saved state shares, except
   // the one named for the next solve.  The records below the stamp cursor
   // were released or are gone; the cursor stops at the first record still
@@ -244,7 +244,7 @@ size_t PinStartStore::releaseKept() {
   return released;
 }
 
-void PinStartStore::sweepKept() {
+void BeersLpStartStore::sweepKept() {
   for (auto k = kept_.begin(); k != kept_.end();) {
     if (k->first != parent_serial_ && keptDead(k->second, nullptr)) {
       ++stats_.kept_dead;
@@ -255,7 +255,7 @@ void PinStartStore::sweepKept() {
   }
 }
 
-void PinStartStore::trimKept() {
+void BeersLpStartStore::trimKept() {
   // The count bound (every keep): no more states than the byte budget holds
   // released (Engine::startBytes, not a full checkpoint with full export
   // buffers); then the periodic honest check.
@@ -269,7 +269,7 @@ void PinStartStore::trimKept() {
   memCheck(false);
 }
 
-void PinStartStore::recount(size_t& cache_bytes, size_t& kept_bytes,
+void BeersLpStartStore::recount(size_t& cache_bytes, size_t& kept_bytes,
                             size_t& largest) {
   const auto t0 = std::chrono::steady_clock::now();
   ++stats_.mem_recounts;
@@ -399,7 +399,7 @@ void PinStartStore::recount(size_t& cache_bytes, size_t& kept_bytes,
           .count();
 }
 
-bool PinStartStore::verifyTally() {
+bool BeersLpStartStore::verifyTally() {
   Walk w;
   walkAll(w);
   ++stats_.tally_walks;
@@ -412,7 +412,7 @@ bool PinStartStore::verifyTally() {
       (!pressure || w.leanBytes == kept_lean_bytes_))
     return true;
   ++stats_.tally_verify_mismatch;
-  assert(!"PinStartStore: incremental tally differs from the walk");
+  assert(!"BeersLpStartStore: incremental tally differs from the walk");
   f = Figures{w.cacheBytes, w.keptBytes, w.bytes, w.resident, w.epochs,
               w.tables};
   kept_lean_bytes_ = w.leanBytes;
@@ -422,13 +422,13 @@ bool PinStartStore::verifyTally() {
   return false;
 }
 
-bool PinStartStore::checkTally() {
+bool BeersLpStartStore::checkTally() {
   size_t cache_bytes = 0, kept_bytes = 0, largest = 0;
   recount(cache_bytes, kept_bytes, largest);
   return verifyTally();
 }
 
-size_t PinStartStore::leanBytesHeavyFirst() {
+size_t BeersLpStartStore::leanBytesHeavyFirst() {
   beers::lp::MemoryTally t;
   t.clear();
   for (const auto& item : cache_) t.add(*item.state->engine());
@@ -445,7 +445,7 @@ size_t PinStartStore::leanBytesHeavyFirst() {
   return t.bytes - before;
 }
 
-void PinStartStore::walkAll(Walk& w) {
+void BeersLpStartStore::walkAll(Walk& w) {
   beers::lp::MemoryTally t;
   t.clear();
   for (const auto& item : cache_) t.add(*item.state->engine());
@@ -471,7 +471,7 @@ void PinStartStore::walkAll(Walk& w) {
   w.tables = t.tables;
 }
 
-void PinStartStore::sealWalked(size_t walked) {
+void BeersLpStartStore::sealWalked(size_t walked) {
   // A walked state qualifies when its entry alone holds it and it is a
   // snapshot; its group seals when every engine holding its checkpoint is
   // a qualifying walked state (a checkpoint held by one engine: at once).
@@ -527,7 +527,7 @@ void PinStartStore::sealWalked(size_t walked) {
   unsealed_.swap(unsealedNext_);
 }
 
-void PinStartStore::sealEntry(const Member& m,
+void BeersLpStartStore::sealEntry(const Member& m,
                               const beers::lp::SnapshotPart& part,
                               bool shared) {
   Seal& seal = m.second->seal;
@@ -547,13 +547,13 @@ void PinStartStore::sealEntry(const Member& m,
   }
 }
 
-void PinStartStore::chargeEntry(const Seal& seal, int sign) {
+void BeersLpStartStore::chargeEntry(const Seal& seal, int sign) {
   SealedSums& sums = seal.epoch ? sealedHeavy_ : sealedLean_;
   sums.entries += sign;
   sums.ownBytes += sign > 0 ? seal.ownBytes : size_t(0) - seal.ownBytes;
 }
 
-void PinStartStore::chargeGroup(const Seal& seal, int sign) {
+void BeersLpStartStore::chargeGroup(const Seal& seal, int sign) {
   SealedSums& sums = seal.epoch ? sealedHeavy_ : sealedLean_;
   sums.groups += sign;
   sums.checkpointBytes +=
@@ -571,7 +571,7 @@ void PinStartStore::chargeGroup(const Seal& seal, int sign) {
   }
 }
 
-void PinStartStore::unsealGroup(const Member& m) {
+void BeersLpStartStore::unsealGroup(const Member& m) {
   Kept& k = *m.second;
   if (!k.seal.cp) return;
   const Seal group = k.seal;
@@ -592,7 +592,7 @@ void PinStartStore::unsealGroup(const Member& m) {
   chargeGroup(group, -1);
 }
 
-void PinStartStore::dropSealed(Kept& k) {
+void BeersLpStartStore::dropSealed(Kept& k) {
   if (!k.seal.cp) return;
   chargeEntry(k.seal, -1);
   if (!k.seal.shared) {
@@ -616,12 +616,12 @@ void PinStartStore::dropSealed(Kept& k) {
   k.seal.cp = nullptr;
 }
 
-void PinStartStore::unsealAll() {
+void BeersLpStartStore::unsealAll() {
   for (auto& kv : kept_)
     if (kv.second.seal.cp) unsealGroup(Member(kv.first, &kv.second));
 }
 
-void PinStartStore::memCheck(bool force) {
+void BeersLpStartStore::memCheck(bool force) {
   const int64_t events = records_ + keeps_;
   if (!force && events < mem_next_) return;
   mem_next_ =
@@ -701,7 +701,7 @@ void PinStartStore::memCheck(bool force) {
   s.kept_bytes_peak = std::max(s.kept_bytes_peak, kept_bytes);
 }
 
-size_t PinStartStore::cacheByteLimit(size_t largest) const {
+size_t BeersLpStartStore::cacheByteLimit(size_t largest) const {
   if (bytes_fixed_) return bytes_fixed_;
   // Scaled with the LP: room for kCacheScale checkpoints of the largest
   // entry's size (a live entry charges no copy yet), at least kCacheBytes,
@@ -711,7 +711,7 @@ size_t PinStartStore::cacheByteLimit(size_t largest) const {
   return std::max(lo, std::min(hi, scaled));
 }
 
-void PinStartStore::trim() {
+void BeersLpStartStore::trim() {
   // Over-full root and plunge tiers demote their least recent entry to
   // tier 0 (it keeps its LRU position: the next tier-0 victim).
   const size_t cap[4] = {0, 0, kRoot, kPlunge};

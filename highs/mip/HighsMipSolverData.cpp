@@ -1423,7 +1423,7 @@ void HighsMipSolverData::complementarityProbeSeedLp(
   complprobelp->setNoRecoveryResolve();
   // Its warm re-solves may run on the node engine (the probe route);
   // the first solve after the copy stays native.
-  complprobelp->setPinProbeContext(true);
+  complprobelp->setBeersLpProbeContext(true);
   // Cost perturbation stays ON for probe LPs -- it is LOAD-BEARING, not just
   // anti-cycling: the PERTURBED dual objective crossing the cutoff triggers
   // the objective-bound bailout (confirmed by the exact Lagrangian check).
@@ -1633,13 +1633,13 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   applyRootRedcostCaps(dom, cutoff);
   if (dom.infeasible()) return true;
   const bool use_lp = lp != nullptr;
-  // HighsLpRelaxation::pinProbeSizeNative: a large LP's pass runs
+  // HighsLpRelaxation::beersLpProbeSizeNative: a large LP's pass runs
   // natively with the pre-feature mechanics; the copy loses its probe
   // context (complprobelp: for the rest of the run).
   const bool size_native =
-      use_lp && lp->pinProbeEnabled() &&
-      lp->pinProbeSizeNative();
-  if (size_native) lp->setPinProbeContext(false);
+      use_lp && lp->beersLpProbeEnabled() &&
+      lp->beersLpProbeSizeNative();
+  if (size_native) lp->setBeersLpProbeContext(false);
   HighsLpRelaxation::Status warm_status = HighsLpRelaxation::Status::kNotSet;
   FILE* const census = probeCensusFile();
   static std::atomic<int> census_pass_seq{0};
@@ -1658,7 +1658,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // One PROBELP line: kind, HighsLpRelaxation status, LP status, iterations,
   // wall, the bound it gave (z), refuted, dual proof harvested, engine
   // outcome (0 native, 1 engine, -1 declined, 2 routed but not shaped).
-  // Sides continued from the previous capped state (pinProbeRestore).
+  // Sides continued from the previous capped state (beersLpProbeRestore).
   size_t chained_sides = 0;
   auto censusSolve = [&](HighsLpRelaxation* l, const char* kind,
                          HighsLpRelaxation::Status st, int64_t iters,
@@ -1695,8 +1695,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                   false);
     // The probe route: the pass base becomes the engine checkpoint
     // every forced side starts from.
-    lp->pinProbeResetCheckpoint();
-    if (wst == HighsLpRelaxation::Status::kOptimal) lp->pinProbeCheckpoint();
+    lp->beersLpProbeResetCheckpoint();
+    if (wst == HighsLpRelaxation::Status::kOptimal) lp->beersLpProbeCheckpoint();
     if (probeEnv().trace)
       fprintf(stderr,
               "[probe] warm: rows=%d st=%d dualfeas=%d obj=%.6g cutoff=%.6g\n",
@@ -1854,7 +1854,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // forced sides do not replay a growing list of decisions.  The re-solve's effort is kept off the gate
   // clock (it is checkpoint upkeep, not a probe).
   const bool rebase_mode =
-      use_lp && lp->pinProbeEnabled() &&
+      use_lp && lp->beersLpProbeEnabled() &&
       !size_native;
   // Cap-out miss run (rebase mode only,
   // native passes unchanged): the cap-out run is a run of MISSES, not of
@@ -1917,14 +1917,14 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (rebase_mode && (dec_since_ckpt > 0 || rebase_open) && lp_allowed &&
         rebase_capouts < kRebaseCapoutStop &&
         !in_presniff && !(lp_off && dbg_scanned < capout_resume_at) &&
-        !dom.infeasible() && lp->pinProbeHasCheckpoint()) {
+        !dom.infeasible() && lp->beersLpProbeHasCheckpoint()) {
       dec_since_ckpt = 0;
       const double e0 = futilityElapsed();
       const int64_t rebase_it0 = lp->getNumLpIterations();
       const int64_t census_it0 = rebase_it0;
       const auto census_t0 = std::chrono::steady_clock::now();
       census_e0 = lp->effort();
-      lp->pinProbeRestore();
+      lp->beersLpProbeRestore();
       const HighsInt pass_cap = lp->iterationLimit();
       lp->setIterationLimit(std::max<HighsInt>(rebase_cap, pass_cap));
       const HighsLpRelaxation::Status st = lp->resolveLp(&dom);
@@ -1975,13 +1975,13 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       }
       if (st == HighsLpRelaxation::Status::kOptimal) {
         rebase_capouts = 0;
-        lp->pinProbeCheckpoint();
+        lp->beersLpProbeCheckpoint();
       } else if (lp->currentLpStatus() == LpStatus::kIterationLimit) {
         ++rebase_capouts;
         // Keep the progress: the capped state becomes the checkpoint (any
         // basis is a valid warm start; bounds come from the domain) and
         // the re-solve resumes from it next time.
-        rebase_open = lp->pinProbeCheckpoint();
+        rebase_open = lp->beersLpProbeCheckpoint();
       }
     }
     // Per-eval propagation of the force is adaptive (the former always/never
@@ -2022,10 +2022,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       const auto census_t0 = census ? std::chrono::steady_clock::now()
                                     : std::chrono::steady_clock::time_point();
       if (census) census_e0 = lp->effort();
-      lp->pinProbeRestore(&dom);
+      lp->beersLpProbeRestore(&dom);
       if (lp->lastProbeChained()) ++chained_sides;
       HighsLpRelaxation::Status st = lp->resolveLp(&dom);
-      lp->pinProbeAfterSolve(st);
+      lp->beersLpProbeAfterSolve(st);
       const double census_secs =
           census ? std::chrono::duration<double>(
                        std::chrono::steady_clock::now() - census_t0)
@@ -2946,7 +2946,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                                                    : -kHighsInf,
                       false);
         if (st == HighsLpRelaxation::Status::kOptimal) {
-          lp->pinProbeCheckpoint();
+          lp->beersLpProbeCheckpoint();
           value_base_z = lp->getObjective();
         }
         last_lp_genuine = lpGenuineOptimal(st);
@@ -2982,11 +2982,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         // solve (warm, against the pass base) stays native; its optimum
         // seeds the engine and becomes the checkpoint every sniff side
         // starts from.  Without that checkpoint the copy stays native.
-        if (lp->pinProbeEnabled() && !size_native) {
+        if (lp->beersLpProbeEnabled() && !size_native) {
           const int64_t census_it0 = lp->getNumLpIterations();
           const auto census_t0 = std::chrono::steady_clock::now();
           census_e0 = lp->effort();
-          lp->setPinProbeContext(true);
+          lp->setBeersLpProbeContext(true);
           const HighsLpRelaxation::Status st = lp->resolveLp(&dom);
           if (census)
             censusSolve(lp, "sniffwarm", st,
@@ -2997,10 +2997,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                         lp->unscaledDualFeasible(st) ? lp->getObjective()
                                                      : -kHighsInf,
                         false);
-          lp->pinProbeResetCheckpoint();
+          lp->beersLpProbeResetCheckpoint();
           if (st != HighsLpRelaxation::Status::kOptimal ||
-              !lp->pinProbeCheckpoint())
-            lp->setPinProbeContext(false);
+              !lp->beersLpProbeCheckpoint())
+            lp->setBeersLpProbeContext(false);
         }
       }
       scan_phase = 4;
@@ -3367,8 +3367,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       workers[w].lp->setSideThreadMode();
       // Each side worker's copy on its own engine (own backend), as
       // worker 0's complprobelp; its warm solve in probePass stays native.
-      if (complprobelp->pinProbeEnabled())
-        workers[w].lp->setPinProbeContext(true);
+      if (complprobelp->beersLpProbeEnabled())
+        workers[w].lp->setBeersLpProbeContext(true);
       workers[w].lp->setNoRecoveryResolve();
       workers[w].prof.reset(new HighsProfiling());
       workers[w].lp->setSingleThreadedProfiling(workers[w].prof.get());

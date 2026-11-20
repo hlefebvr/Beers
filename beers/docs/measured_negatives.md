@@ -271,7 +271,7 @@ same binary with
 the engine on and the engine off (`bilevel_node_lp_engine=off`) (28 cells) or the cleanup lane off
 (10 lane cells); rate = charged ticks per wall second of the node-LP (or
 cleanup) solves over native's on the same cell. What shipped: the node
-route's tick floor is deleted, its cap stays as a constant (`kPinTickCap`,
+route's tick floor is deleted, its cap stays as a constant (`kBeersLpTickCap`,
 pin_node_lp.md section 4.8). Three variants did not ship:
 
 - **No clamp at all** (floor and cap gone, the raw charge x 0.59). The cap
@@ -420,7 +420,7 @@ and about 1 % of enigma-0.9's at the node cap of the 2026-11-14 B&B anatomy.
 Two levers were named in the strict Farkas study:
 
 - **Native re-solve from the engine's basis**: already in the tree.
-  `PinRoute::abandon()` hands the engine's final statuses to the native
+  `BeersLpRoute::abandon()` hands the engine's final statuses to the native
   solver on every decline, and the native proof then takes 0.08 iterations
   per decline on enigma-0.5 and 0.17 on enigma-0.9. Without the sync
   (counterfactual, print-only) native needs 12.8 and 23.9 iterations and
@@ -584,7 +584,7 @@ m x iterations and (m + n) x solves is at best 6.1x leave-one-out over the
 28 cells. PRICE entries alone: 1.74x leave-one-out on the 13 probe cells.
 The probe-only best (flips + m x iterations, 1.20x) is fitted to native's
 quirks and fails off the panel. Shipped instead: one constant
-(`kPinTickScale` 0.59 = 1 / the probe-cell median), which leaves
+(`kBeersLpTickScale` 0.59 = 1 / the probe-cell median), which leaves
 sento1 / pb6 / interKP-500-100-4-1 at 0.55-0.70x and lseu-0.9 at 1.41x.
 
 ### λ-probe deep gate re-calibrated to the node-LP engine (2026-11-14)

@@ -233,9 +233,9 @@ void HighsSearch::addInfeasibleConflict() {
   // under the node engine's tree route, as the node's other re-solves do.
   const bool route =
       lp && !inheuristic && !mipsolver.mipdata_->root_eval_active_;
-  if (route) lp->setPinSepaContext(true);
+  if (route) lp->setBeersLpSepaContext(true);
   relaxation_->infeasibilityConflict(conflictContext());
-  if (route) lp->setPinSepaContext(false);
+  if (route) lp->setBeersLpSepaContext(false);
 }
 
 beers::ConflictContext HighsSearch::conflictContext() {

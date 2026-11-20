@@ -386,11 +386,11 @@ set(highs_sources
     ../beers/lp/Env.cpp
     ../beers/lp/RatioTest.cpp
     ../beers/lp_iface/HighsLpBackend.cpp
-    ../beers/lp_iface/PinlpBackend.cpp
-    ../beers/lp_iface/PinlpBackendReport.cpp
-    ../beers/lp_iface/PinlpRoute.cpp
-    ../beers/lp_iface/PinCleanupLane.cpp
-    ../beers/lp_iface/PinStartStore.cpp
+    ../beers/lp_iface/BeersLpBackend.cpp
+    ../beers/lp_iface/BeersLpBackendReport.cpp
+    ../beers/lp_iface/BeersLpRoute.cpp
+    ../beers/lp_iface/BeersLpCleanupLane.cpp
+    ../beers/lp_iface/BeersLpStartStore.cpp
     ../beers/lp_iface/LpSolverFactory.cpp
     ../beers/lp_iface/LpSolverInterface.cpp
     ../beers/lp_iface/LpSolverTypes.cpp
@@ -567,10 +567,10 @@ set(highs_headers
     lp_data/HighsSolve.h
     lp_data/HighsStatus.h
     lp_data/HStruct.h
-    ../beers/lp_iface/PinCleanupLane.h
-    ../beers/lp_iface/PinEditLog.h
-    ../beers/lp_iface/PinNodeState.h
-    ../beers/lp_iface/PinStartStore.h
+    ../beers/lp_iface/BeersLpCleanupLane.h
+    ../beers/lp_iface/BeersLpEditLog.h
+    ../beers/lp_iface/BeersLpNodeState.h
+    ../beers/lp_iface/BeersLpStartStore.h
     ../beers/lp/BasisFactor.h
     ../beers/lp/BasisFactorImpl.h
     ../beers/lp/Bits.h
@@ -591,8 +591,8 @@ set(highs_headers
     ../beers/lp/SolvePathModel.h
     ../beers/lp/Tolerances.h
     ../beers/lp_iface/HighsLpBackend.h
-    ../beers/lp_iface/PinlpBackend.h
-    ../beers/lp_iface/PinlpRoute.h
+    ../beers/lp_iface/BeersLpBackend.h
+    ../beers/lp_iface/BeersLpRoute.h
     ../beers/lp_iface/LpSolverInterface.h
     ../beers/lp_iface/LpSolverTypes.h
     ../beers/lp_iface/LpRouteTally.h

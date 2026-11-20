@@ -82,7 +82,7 @@ The tuned `HighsBasis` carried the engine's checkpoint tags in its DSE
 slots, both in the MIP's `HighsBasis` store and across the standard
 backend's own basis (abandon hands the engine basis to the standard
 backend; a later `getBasis` returns it). Here `HighsBasis` has no payload,
-so `PinlpBackend` keeps the tag itself (`rememberHanded` /
+so `BeersLpBackend` keeps the tag itself (`rememberHanded` /
 `restampHanded`): it remembers the statuses and tag of the last tagged basis
 it handed to the standard backend and stamps the tag back on what
 `getBasis` returns while the standard basis still has exactly those
@@ -98,9 +98,9 @@ they are; a refit is a measured change of its own.
 
 | constant | value | read at | fitted on |
 |---|---|---|---|
-| `kPinTickScale` | 0.59 | `lp_iface/PinEditLog.h`, `PinlpRoute.cpp` `chargeEffort` | native wall per tick |
-| `kPinTickCap`, `kPinTickCapMinIterations` | see header | `PinEditLog.h`, `PinlpRoute.cpp` `chargeEffort` (cap against the backend's observed native ticks per iteration) | tuned native ticks per iteration |
-| cleanup-lane charge (`WorkMeter`, unscaled) | -- | `PinCleanupLane.cpp` | tuned native ticks per wall second on the median cleanup tree |
+| `kBeersLpTickScale` | 0.59 | `lp_iface/BeersLpEditLog.h`, `BeersLpRoute.cpp` `chargeEffort` | native wall per tick |
+| `kBeersLpTickCap`, `kBeersLpTickCapMinIterations` | see header | `BeersLpEditLog.h`, `BeersLpRoute.cpp` `chargeEffort` (cap against the backend's observed native ticks per iteration) | tuned native ticks per iteration |
+| cleanup-lane charge (`WorkMeter`, unscaled) | -- | `BeersLpCleanupLane.cpp` | tuned native ticks per wall second on the median cleanup tree |
 | `kAuxTicksPerScanEntry`, `kAuxTicksPerPresolveWork`, `kAuxTicksPerPostsolveWork`, `kAuxTicksPerLoadEntry`, `kAuxTicksPerLoadCall` | 0.36, 39, 0.85, 15, 980 | `HighsLpBackend.h` (`auxiliaryExtraWork`, `noteLoad`) | tuned ticks the auxiliary LPs book per wall second |
 | PADM policy weights (`kBuildTicksPerPolicyTick`, `kPolicyTicksPerScanEntry`, `kPolicyTicksPerPresolveWork`, `kPolicyTicksPerPostsolveWork`) | 64, 0.25, 26, 0.73 | `beers/padm/padm_reformulation.cpp` (`padm_work`) | tuned PADM block-solve wall |
 | `det_ticks_per_sec()` (`BEERS_TICKS_PER_SEC`) | 2.1e8 | `beers/core/det_effort.hpp`: every deterministic budget | historical HEkk calibration |

@@ -72,8 +72,8 @@ document that covers a shared layer lives in this directory.
 | `LpSolverFactory.cpp` | The selection functions. The only neutral-API translation unit that knows the concrete backends |
 | `HighsLpBackend.h` | `HighsLpBackend` (the HiGHS adapter: forwarding, conversions, status mapping, HiGHS-only set-up), `HighsLpBackendConfig`, `HighsLpEntry` |
 | `HighsLpBackend.cpp` | The adapter's bodies: forwarding, callback, request apply/restore, conversions, `statusFromHighs`, layout `static_assert`s |
-| `PinlpBackend.{h,cpp}` | `PinlpBackend`, the node-engine composite: pinlp over one standard backend (section [Node engine composite](#node-engine-composite)) |
-| `PinlpRoute.{h,cpp}`, `PinlpBackendReport.cpp`, `PinNodeState.h`, `PinStartStore.{h,cpp}`, `PinCleanupLane.{h,cpp}`, `PinEditLog.h` | The composite's private node-engine route and cleanup lane (map: [pin_node_lp.md, section 1.2](pin_node_lp.md#12-files-and-classes)); `PinlpBackend.h` holds them behind pointers |
+| `BeersLpBackend.{h,cpp}` | `BeersLpBackend`, the node-engine composite: pinlp over one standard backend (section [Node engine composite](#node-engine-composite)) |
+| `BeersLpRoute.{h,cpp}`, `BeersLpBackendReport.cpp`, `BeersLpNodeState.h`, `BeersLpStartStore.{h,cpp}`, `BeersLpCleanupLane.{h,cpp}`, `BeersLpEditLog.h` | The composite's private node-engine route and cleanup lane (map: [pin_node_lp.md, section 1.2](pin_node_lp.md#12-files-and-classes)); `BeersLpBackend.h` holds them behind pointers |
 | `LpRouteTally.{h,cpp}` | The process-wide tally of route decisions (diagnostics; the solving report's `LP routes` rows) |
 
 ## Contract
@@ -309,7 +309,7 @@ adapter or `nullptr` for any other backend.
 ## Selection
 
 `createLpSolver(engine)` returns a fresh, empty instance of the HiGHS
-backend, wrapped in the node-engine composite for `LpNodeEngine::kPinlp`;
+backend, wrapped in the node-engine composite for `LpNodeEngine::kBeersLp`;
 `createLpSolver()` takes `defaultLpNodeEngine()`. There is one standard
 backend, so nothing selects it: every site, including the per-site
 exceptions listed in [Stage 5b](#stage-5b-one-factory-for-every-site),
@@ -384,7 +384,7 @@ an infeasible LP; an unbounded LP; an LP with ranged, equality and free rows;
 | Test | Asserts |
 |---|---|
 | `LpIfaceStatusMap` | every `HighsModelStatus` from `kMin` to `kMax` maps through `HighsLpBackend::statusFromHighs` as in the table; names are distinct |
-| `LpIfaceSelection` | name round trip; unknown name rejected; `kDefault` available, `kNone` and `kPinlp` not; `createLpSolver(kNone) == nullptr` with an error; `kind()`; `HighsLpBackend::from()` finds the adapter and maps `nullptr` to `nullptr` |
+| `LpIfaceSelection` | name round trip; unknown name rejected; `kDefault` available, `kNone` and `kBeersLp` not; `createLpSolver(kNone) == nullptr` with an error; `kind()`; `HighsLpBackend::from()` finds the adapter and maps `nullptr` to `nullptr` |
 | `LpIfaceForwardingBitwise` | the same scripted sequence (load, solve, set and range bound edits, cost edits, `addRows`, `deleteRowsMask`, warm re-solve, cold solve, basis round trip) on a raw `Highs` and on `HighsLpBackend`, for each fixture, both entries and three load paths (`LpModel` rvalue, `LpModel` lvalue, `loadHighsLp`): the model queries equal the raw `getLp()`, and `==` on statuses, objective, all four vectors, iteration counts, basis statuses, and `effort() == cumulativeSyntheticTick()` |
 | `LpIfaceRequestRestores` | after a solve with every override set, every touched option equals its pre-solve value |
 | `LpIfaceLimits` | `iteration_limit = 1` → `kIterationLimit`. A cutoff below the optimum → `kObjectiveCutoff`. A finite cutoff on a maximisation model → `kError` with effort unchanged |
@@ -1692,7 +1692,7 @@ Related: [lp_groundwork.md](lp_groundwork.md),
 
 ## Node engine composite
 
-By default the LPs that carry routed hints are a composite: `PinlpBackend` owns the
+By default the LPs that carry routed hints are a composite: `BeersLpBackend` owns the
 `pinlp` dual simplex, which answers certain hinted requests, and one
 standard backend, the HiGHS adapter `HighsLpBackend`, which answers
 everything else. Selection: `createLpSolver(LpNodeEngine)`, from the
@@ -1742,8 +1742,8 @@ engine's own contract in [pin_engine_design.md](pin_engine_design.md).
   the standard adapter first synchronises the native state through the
   delegate-owner hook (mutable access drops the specialised solver's state
   and checkpoints).
-- **Identity and payload.** The composite's `kind()` is `kPinlp`, a kind
-  for identity and payloads only (`PinlpBackend::from()` checks it).
+- **Identity and payload.** The composite's `kind()` is `kBeersLp`, a kind
+  for identity and payloads only (`BeersLpBackend::from()` checks it).
   Backend-specific set-up reaches the standard backend through
   `standardSolver()`; the MIP's second instances of "the same backend"
   (the IPM recovery LP, the root race lanes) and the race's lane list use
@@ -1752,13 +1752,13 @@ engine's own contract in [pin_engine_design.md](pin_engine_design.md).
   never answers their unhinted solves), as before the composite had a kind
   of its own.
 - **State.** The specialised solver's states, checkpoint cache and basis
-  tags (in the `LpBasis` payload under `kPinlp`, `tags[0] <= -2`, which no
+  tags (in the `LpBasis` payload under `kBeersLp`, `tags[0] <= -2`, which no
   standard backend's own payload uses) are private to the composite. A
   basis forwarded to the standard backend is relabelled with that
   backend's kind, so it keeps the tag in its basis; the MIP's
-  `HighsBasis` store keeps `kPinlp` tags in the same slots as HiGHS
+  `HighsBasis` store keeps `kBeersLp` tags in the same slots as HiGHS
   payloads (`HighsLpBackend::toHighsBasis`) and returns them as `kDefault`;
-  the composite reads tags under `kPinlp` and under its standard
+  the composite reads tags under `kBeersLp` and under its standard
   backend's kind. `clone()` clones the standard backend
   and copies the route switches, never engine state; concurrent instances
   share nothing.
@@ -1800,10 +1800,10 @@ LPs to the open-node estimate it compares with `mip_max_tree_memory`.
 
 **Callers.** The complementarity probe uses the hinted checkpoint for its
 pass base, `route` for its engine-side bookkeeping and `leaveHintedRoute`
-for the wall-mode route guard (`HighsLpRelaxation::pinProbe*`,
+for the wall-mode route guard (`HighsLpRelaxation::beersLpProbe*`,
 `ProbeRouteGuard`): probing policy expressed on the neutral surface, which
 on a backend without a route reduces to the native warm chain.
-`HighsLpRelaxation::pinProbeEnabled` asks the LP's backend
+`HighsLpRelaxation::beersLpProbeEnabled` asks the LP's backend
 (`routesHints`) before the environment switches, so without the composite
 the probe route and its mechanics are off without any environment setting
 ([inventory](solver_options.md#engine-choice-vs-search-policy-audit-item-7-2026-10-23)).

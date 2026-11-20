@@ -118,19 +118,19 @@ const char* lpBackendName(LpBackendKind kind) {
       return "none";
     case LpBackendKind::kDefault:
       return "default";
-    case LpBackendKind::kPinlp:
+    case LpBackendKind::kBeersLp:
       return "pinlp";
   }
   return "unknown";
 }
 
 const char* lpNodeEngineName(LpNodeEngine engine) {
-  return engine == LpNodeEngine::kPinlp ? "pinlp" : "none";
+  return engine == LpNodeEngine::kBeersLp ? "pinlp" : "none";
 }
 
 bool lpNodeEngineFromString(const std::string& name, LpNodeEngine& engine) {
   if (name == "pinlp") {
-    engine = LpNodeEngine::kPinlp;
+    engine = LpNodeEngine::kBeersLp;
     return true;
   }
   if (name == "none") {

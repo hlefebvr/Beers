@@ -5,8 +5,8 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file lp_iface/PinlpBackendReport.cpp
- * @brief PinlpBackend::reportPin: the engine lanes' report lines
+/**@file lp_iface/BeersLpBackendReport.cpp
+ * @brief BeersLpBackend::reportRoutes: the engine lanes' report lines
  * (BEERS_PIN_NODE_LP_REPORT), one field list per line.
  *
  * Every line is "NAME key=value ...".  The keys are the ones the evaluation
@@ -18,11 +18,11 @@
 #include <cstdio>
 #include <string>
 
-#include "beers/lp_iface/PinlpRoute.h"
-#include "beers/lp_iface/PinCleanupLane.h"
+#include "beers/lp_iface/BeersLpRoute.h"
+#include "beers/lp_iface/BeersLpCleanupLane.h"
 
 // Named, not anonymous: the library is built as a unity build.
-namespace lp_iface_pinlp_report {
+namespace lp_iface_beers_lp_report {
 
 // One report line, built field by field and written with a newline.
 class Line {
@@ -106,15 +106,15 @@ inline long long otherStatuses(const int64_t* by_status, long long total) {
          by_status[int(LpStatus::kObjectiveCutoff)];
 }
 
-}  // namespace lp_iface_pinlp_report
+}  // namespace lp_iface_beers_lp_report
 
-void PinlpBackend::reportPin() {
-  using lp_iface_pinlp_report::Line;
-  if (pin_reported_) return;
-  pin_reported_ = true;
-  if (clean_->stats().solves > 0 && pin_->report) clean_->report();
-  const PinNodeStats& s = pin_->stats;
-  if (!pin_->enabled || !pin_->report ||
+void BeersLpBackend::reportRoutes() {
+  using lp_iface_beers_lp_report::Line;
+  if (reported_) return;
+  reported_ = true;
+  if (clean_->stats().solves > 0 && route_->report) clean_->report();
+  const BeersLpNodeStats& s = route_->stats;
+  if (!route_->enabled || !route_->report ||
       !(s.attempts > 0 || s.seeds + s.native_starts > 0))
     return;
   // One-line summary; the PIN_NODE_* lines below carry the detail.
@@ -132,8 +132,8 @@ void PinlpBackend::reportPin() {
       .i("no_state_declines", s.declined_no_state)
       .i("finite_iter", s.finite_iteration_attempts)
       .emit();
-  if (pin_->ws) {
-    const beers::lp::Counters& c = pin_->ws->ds.counters();
+  if (route_->ws) {
+    const beers::lp::Counters& c = route_->ws->ds.counters();
     if (s.probe_solves == 0) {
       // The node route's cutoff checks (checks skipped by the failure
       // estimate, unrefined bounds that needed the refined y).
@@ -152,7 +152,7 @@ void PinlpBackend::reportPin() {
       // The probe backend's workspace serves only probe solves: its cutoff
       // trigger counters (checks, claims, screens, screens that skipped).
       Line("PIN_NODE_PROBE_CUTOFF")
-          .i("level", pin_->report_level)
+          .i("level", route_->report_level)
           .i("checks", c.cutoffChecks)
           .i("below", c.cutoffBelow)
           .i("noclaim", c.cutoffNoClaim)
@@ -164,7 +164,7 @@ void PinlpBackend::reportPin() {
   }
   if (s.probe_solves > 0)
     Line("PIN_NODE_PROBE")
-        .i("level", pin_->report_level)
+        .i("level", route_->report_level)
         .i("solves", s.probe_solves)
         .i("shaped", s.probe_shaped)
         .i("accepted", s.probe_accepted)
@@ -180,15 +180,15 @@ void PinlpBackend::reportPin() {
         .i("other", s.probe_status[4])
         .emit();
   Line("PIN_NODE_MIP")
-      .i("level", pin_->report_level)
+      .i("level", route_->report_level)
       .i("drops", s.drops_all)
       .i("row_add", s.drops_row_add)
       .i("row_delete", s.drops_row_delete)
       .emit();
 
   // The live workspace's counters join the totals of the dropped ones.
-  pin_->accumulateWorkspace();
-  const PinStartStore::Stats& st = pin_->store.stats();
+  route_->accumulateWorkspace();
+  const BeersLpStartStore::Stats& st = route_->store.stats();
   Line("PIN_NODE_ROWS")
       .i("append_batches", s.row_append_batches)
       .i("rows_appended", s.rows_appended)
@@ -281,7 +281,7 @@ void PinlpBackend::reportPin() {
         s.unproven_native[int(LpStatus::kOptimal)],
         s.unproven_native[int(LpStatus::kInfeasible)],
         s.unproven_native[int(LpStatus::kObjectiveCutoff)],
-        lp_iface_pinlp_report::otherStatuses(s.unproven_native,
+        lp_iface_beers_lp_report::otherStatuses(s.unproven_native,
                                              unproven_total)};
     Line("PIN_NODE_SPARSE_DECLINE")
         .seconds("engine", s.decline_seconds)
@@ -299,11 +299,11 @@ void PinlpBackend::reportPin() {
         .emit();
     Line("PIN_NODE_SPARSE_TICKS")
         .f("charged", s.ticks, 0)
-        .f("uncapped", pin_->charge_uncapped, 0)
-        .f("native_iters", pin_->native_iteration_sum, 0)
+        .f("uncapped", route_->charge_uncapped, 0)
+        .f("native_iters", route_->native_iteration_sum, 0)
         .f("native_rate",
-           pin_->native_iteration_sum > 0
-               ? pin_->native_tick_sum / pin_->native_iteration_sum
+           route_->native_iteration_sum > 0
+               ? route_->native_tick_sum / route_->native_iteration_sum
                : 0.0,
            1)
         .emit();
@@ -321,7 +321,7 @@ void PinlpBackend::reportPin() {
         s.decline_native[int(LpStatus::kOptimal)],
         s.decline_native[int(LpStatus::kInfeasible)],
         s.decline_native[int(LpStatus::kObjectiveCutoff)],
-        lp_iface_pinlp_report::otherStatuses(s.decline_native,
+        lp_iface_beers_lp_report::otherStatuses(s.decline_native,
                                              s.attempts - s.accepted)};
     Line("PIN_NODE_SPARSE_TIME")
         .seconds("warm", s.warm_seconds)

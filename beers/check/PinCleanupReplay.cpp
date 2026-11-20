@@ -8,7 +8,7 @@
 // Each arm is one LP backend (the default composite) per traced worker LP, configured as
 // buildWorkerLp configures it (output off, presolve off, serial, the traced
 // iteration limit, carried densities / DSE weights); the pin arm enables
-// the cleanup lane (enablePinCleanup), the native arm does not.  Every call
+// the cleanup lane (enableCleanup), the native arm does not.  Every call
 // applies the traced sparse edits and then runs run()'s own solve sequence
 // (warm; non-Optimal -> cold retry; Infeasible on a system with mixed rows
 // -> cold probe with the mixed rows freed, restored afterwards), so the LP
@@ -45,8 +45,8 @@
 
 #include "Highs.h"
 #include "beers/lp_iface/HighsLpBackend.h"
-#include "beers/lp_iface/PinlpBackend.h"
-#include "beers/lp_iface/PinCleanupLane.h"
+#include "beers/lp_iface/BeersLpBackend.h"
+#include "beers/lp_iface/BeersLpCleanupLane.h"
 #include "beers/lp_iface/LpSolverInterface.h"
 
 namespace {
@@ -300,10 +300,10 @@ bool buildArm(ArmLp& arm, const Model& model, bool pin) {
   HighsLpBackend* h = HighsLpBackend::from(arm.lp.get());
   // Before the load (the backend's configuration) and after it (the lane
   // is dropped and re-armed by a model load).
-  PinlpBackend* engine = PinlpBackend::from(arm.lp.get());
-  if (engine) engine->enablePinCleanup(pin);
+  BeersLpBackend* engine = BeersLpBackend::from(arm.lp.get());
+  if (engine) engine->enableCleanup(pin);
   if (arm.lp->loadModel(model.lp) == LpReturn::kError) return false;
-  if (engine) engine->enablePinCleanup(pin);
+  if (engine) engine->enableCleanup(pin);
   arm.model = &model;
   arm.cl = model.lp.col_lower;
   arm.cu = model.lp.col_upper;
@@ -468,11 +468,11 @@ void runCall(ArmLp& arm, const Call& c, CallOut& out, bool measureOnly) {
   req.start = LpStart::kWarm;
   // Per-call engine counters (pin arm)
   const beers::lp::DualSimplex* eng = nullptr;
-  if (const PinlpBackend* h = PinlpBackend::from(arm.lp.get())) eng = h->pinCleanupEngine();
+  if (const BeersLpBackend* h = BeersLpBackend::from(arm.lp.get())) eng = h->cleanupEngine();
   long long c0It = 0, c0Prim = 0, c0Entry = 0, c0Cost = 0, l0It = 0;
   auto laneIts = [&]() -> long long {
-    const PinlpBackend* h = PinlpBackend::from(arm.lp.get());
-    return h ? (long long)h->pinCleanupStats().iterations : 0;
+    const BeersLpBackend* h = BeersLpBackend::from(arm.lp.get());
+    return h ? (long long)h->cleanupStats().iterations : 0;
   };
   if (eng) {
     const beers::lp::Counters& cc0 = eng->counters();
@@ -565,8 +565,8 @@ void runCall(ArmLp& arm, const Call& c, CallOut& out, bool measureOnly) {
       double cx = 0;
       for (size_t j = 0; j < x.size(); ++j) cx += arm.cost[j] * x[j];
       std::fprintf(stderr, "  reported obj %.12g  c^T x (mirror costs) %.12g\n", res.objective, cx);
-      if (const PinlpBackend* h = PinlpBackend::from(arm.lp.get()))
-        if (const beers::lp::DualSimplex* ds = h->pinCleanupEngine())
+      if (const BeersLpBackend* h = BeersLpBackend::from(arm.lp.get()))
+        if (const beers::lp::DualSimplex* ds = h->cleanupEngine())
           for (int j = 0; j < ds->numCol(); ++j)
             if (ds->colCost(j) != arm.cost[size_t(j)])
               std::fprintf(stderr, "  cost mismatch col %d engine %.12g mirror %.12g\n", j, ds->colCost(j), arm.cost[size_t(j)]);
@@ -614,7 +614,7 @@ struct ArmRun {
   std::string name;
   bool pin = false;
   std::vector<CallOut> out;
-  PinCleanupStats lane;
+  BeersLpCleanupStats lane;
   beers::lp::Counters ds;
 };
 
@@ -629,9 +629,9 @@ void runArm(ArmRun& arm, const std::vector<Model>& models, const std::vector<Cal
     };
     auto harvest = [&](ArmLp& a) {
       if (!a.lp || rep != 0) return;
-      const PinlpBackend* h = PinlpBackend::from(a.lp.get());
+      const BeersLpBackend* h = BeersLpBackend::from(a.lp.get());
       if (!h) return;
-      const auto& s = h->pinCleanupStats();
+      const auto& s = h->cleanupStats();
       arm.lane.solves += s.solves; arm.lane.warm += s.warm; arm.lane.cold += s.cold;
       arm.lane.answered += s.answered; arm.lane.fallbacks += s.fallbacks;
       arm.lane.not_shaped += s.not_shaped; arm.lane.full_edits += s.full_edits;
@@ -640,7 +640,7 @@ void runArm(ArmRun& arm, const std::vector<Model>& models, const std::vector<Cal
       for (int i = 0; i < beers::lp::kStatusCount; ++i) arm.lane.status[i] += s.status[i];
       for (int i = 0; i < beers::lp::kDeclineCount; ++i) arm.lane.unreliable[i] += s.unreliable[i];
       for (int i = 0; i < kLpStatusCount; ++i) arm.lane.fallback_status[i] += s.fallback_status[i];
-      if (const beers::lp::DualSimplex* ds = h->pinCleanupEngine()) {
+      if (const beers::lp::DualSimplex* ds = h->cleanupEngine()) {
         const beers::lp::Counters& c = ds->counters();
         arm.ds.solves += c.solves; arm.ds.coldSolves += c.coldSolves; arm.ds.warmSolves += c.warmSolves;
         arm.ds.zeroPivotSolves += c.zeroPivotSolves; arm.ds.iterations += c.iterations;

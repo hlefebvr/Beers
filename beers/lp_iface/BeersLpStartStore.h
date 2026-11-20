@@ -1,7 +1,7 @@
-// Private to PinlpBackend: the store of node-engine start states.
+// Private to BeersLpBackend: the store of node-engine start states.
 // MIT License.
 //
-// Two collections of PinNodeState handles, both bounded by the honest
+// Two collections of BeersLpNodeState handles, both bounded by the honest
 // bytes they retain (beers::lp::MemoryTally: each engine, checkpoint,
 // factor epoch and LP table once):
 //
@@ -46,8 +46,8 @@
 // (constructor references) for the memory check.  Const backend queries
 // may record into the store (getBasis remembers the live state): it is the
 // backend's cache, not part of its logical state.
-#ifndef LP_IFACE_PIN_START_STORE_H_
-#define LP_IFACE_PIN_START_STORE_H_
+#ifndef LP_IFACE_BEERS_LP_START_STORE_H_
+#define LP_IFACE_BEERS_LP_START_STORE_H_
 
 #include <algorithm>
 #include <atomic>
@@ -59,11 +59,11 @@
 #include <utility>
 #include <vector>
 
-#include "beers/lp_iface/PinNodeState.h"
+#include "beers/lp_iface/BeersLpNodeState.h"
 
-class PinStartStore {
+class BeersLpStartStore {
  public:
-  using State = std::shared_ptr<PinNodeState>;
+  using State = std::shared_ptr<BeersLpNodeState>;
   // Counters of the store (PIN_NODE_SPARSE_CACHE): kept states released
   // because no node names them any more (dead) / evicted live by the byte
   // bound / released for a start (releaseForStart); cache entries evicted
@@ -94,13 +94,13 @@ class PinStartStore {
     int64_t tally_sealed_peak = 0;
   };
 
-  PinStartStore(const State& live, const State& saved,
+  BeersLpStartStore(const State& live, const State& saved,
                 const std::shared_ptr<beers::lp::Workspace>& ws)
       : live_(live), saved_(saved), ws_(ws) {
     refreshKeptBudget();
   }
-  PinStartStore(const PinStartStore&) = delete;
-  PinStartStore& operator=(const PinStartStore&) = delete;
+  BeersLpStartStore(const BeersLpStartStore&) = delete;
+  BeersLpStartStore& operator=(const BeersLpStartStore&) = delete;
 
   const Stats& stats() const { return stats_; }
   // BEERS_PIN_CACHE_MB (a fixed byte bound instead of the scaled one; 0 =
@@ -136,7 +136,7 @@ class PinStartStore {
   // A hint: the tag copy holding `going` (LpStartTag::holder.get()) is
   // about to go; the entry ends now if no other copy holds it.
   void release(uint64_t serial, const void* going);
-  // A parent trigger (PinRoute::parentStart: a node solve whose start would
+  // A parent trigger (BeersLpRoute::parentStart: a node solve whose start would
   // leave wrong-signed unfixes); the kept budget grows with them.
   void noteTrigger() {
     ++triggers_;

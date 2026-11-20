@@ -1,8 +1,8 @@
-// Private to PinlpBackend: the edit bookkeeping both engine lanes
+// Private to BeersLpBackend: the edit bookkeeping both engine lanes
 // share -- the node route (cols, rows) and the cleanup lane (cols, rows,
 // costs).  MIT License.
-#ifndef LP_IFACE_PIN_EDIT_LOG_H_
-#define LP_IFACE_PIN_EDIT_LOG_H_
+#ifndef LP_IFACE_BEERS_LP_EDIT_LOG_H_
+#define LP_IFACE_BEERS_LP_EDIT_LOG_H_
 
 #include <algorithm>
 #include <cstddef>
@@ -98,19 +98,19 @@ class DirtySet {
 // residual spread is the native clock's own: no deterministic engine
 // counter predicts native's per-tree rate (best leave-one-out 6.1x over 28
 // cells), hence one constant.  The node route applies it; the cleanup lane
-// (PinCleanupLane) does not: its unscaled charge already runs 0.72-1.01x
+// (BeersLpCleanupLane) does not: its unscaled charge already runs 0.72-1.01x
 // native's ticks per wall second on the lane's OR30x100 / sento1 / OR30x250
 // / nursesched trees and 1.27-1.70x on cmflsp50 / air05-0.5 / co-100
 // (geomean 1.03 over 10 cells, 2026-11-15 lane census), because its work
 // units cover only 0.26-0.52 of native's ticks per iteration on the small
 // cleanup LPs, cancelling its 2.8-3.4x per-iteration speed.
-constexpr double kPinTickScale = 0.59;
+constexpr double kBeersLpTickScale = 0.59;
 
 // The node route's cap on the raw charge (2026-11-15 tick-clock follow-up
-// report): at most kPinTickCap x (iterations + 1) x
+// report): at most kBeersLpTickCap x (iterations + 1) x
 // the backend's native ticks per iteration (its seed and fallback solves),
-// once kPinTickCapMinIterations native iterations were sampled; applied
-// before kPinTickScale.  It arms only on large-LP trees (seed-0 census, 28
+// once kBeersLpTickCapMinIterations native iterations were sampled; applied
+// before kBeersLpTickScale.  It arms only on large-LP trees (seed-0 census, 28
 // cells: nursesched-medium, co-100, supportcase6, h80x6320d; never on the
 // lambda-probe's OR / sento / pb6 / general30 / lseu / interKP trees, which
 // sample under 2000 native iterations).  There it clips 65-82 % of the raw
@@ -126,8 +126,8 @@ constexpr double kPinTickScale = 0.59;
 // B&B geomean 0.999, trees identical everywhere but h80x6320d (lambda-probe
 // pins 89 -> 47 per run, B&B 0.989; at 300 s nodes +0.3-1.5 % and gap
 // 0.625 -> 0.622 % on every seed).
-constexpr double kPinTickCap = 1.5;
-constexpr double kPinTickCapMinIterations = 2000;
+constexpr double kBeersLpTickCap = 1.5;
+constexpr double kBeersLpTickCapMinIterations = 2000;
 
 // An engine's iteration solve work (BasisFactor::iterationWork, cumulative
 // per workspace) charged since the last charge; a smaller figure than the

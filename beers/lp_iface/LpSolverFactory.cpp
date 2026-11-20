@@ -11,19 +11,19 @@
  */
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpSolverInterface.h"
-#include "beers/lp_iface/PinCleanupLane.h"
-#include "beers/lp_iface/PinlpBackend.h"
+#include "beers/lp_iface/BeersLpCleanupLane.h"
+#include "beers/lp_iface/BeersLpBackend.h"
 
-LpNodeEngine defaultLpNodeEngine() { return LpNodeEngine::kPinlp; }
+LpNodeEngine defaultLpNodeEngine() { return LpNodeEngine::kBeersLp; }
 
 std::unique_ptr<LpSolverInterface> createLpSolver() {
   return createLpSolver(defaultLpNodeEngine());
 }
 
 std::unique_ptr<LpSolverInterface> createLpSolver(LpNodeEngine engine) {
-  // pinlp over the default backend (PinlpBackend), or the adapter alone.
+  // pinlp over the default backend (BeersLpBackend), or the adapter alone.
   std::unique_ptr<LpSolverInterface> standard(new HighsLpBackend());
-  if (engine != LpNodeEngine::kPinlp) return standard;
+  if (engine != LpNodeEngine::kBeersLp) return standard;
   return std::unique_ptr<LpSolverInterface>(
-      new PinlpBackend(std::move(standard)));
+      new BeersLpBackend(std::move(standard)));
 }

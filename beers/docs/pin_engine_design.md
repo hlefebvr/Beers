@@ -102,7 +102,7 @@ the charge in units (0.83 on nursesched-medium, plus 0.72 in installs) and
 take 6-14 % of the lane's wall (33 % with installs on nursesched-medium),
 while the charged classes take 20-41 % and the uncounted rest (PRICE,
 ratio test, updates, edit application) 35-59 %; charged with
-`kPinTickScale` they would move the lane from 1.03x to 0.81x native's
+`kBeersLpTickScale` they would move the lane from 1.03x to 0.81x native's
 ticks per wall second (geomean over 10 cells), so they stay uncharged.
 
 ## 5. Updates, epochs and refactors
@@ -334,6 +334,6 @@ direct. Both change the call path only (bitwise); together B&B 0.991
 against the out-of-line form (2026-11-13). The `primalPhase2()` and
 `MinorBuilder::run` steps stay out of line: they measured no cost.
 
-Composite units (`beers/lp_iface/`, private to `PinlpBackend`, the adapter
+Composite units (`beers/lp_iface/`, private to `BeersLpBackend`, the adapter
 that drives the engine) and the MIP-side
 units that drive the routes: [pin_node_lp.md, section 1.2](pin_node_lp.md#12-files-and-classes).

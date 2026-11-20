@@ -364,7 +364,7 @@ main(int argc, char** argv)
               }
             highs_options.emplace_back(
                 "bilevel_node_lp_engine",
-                engine == LpNodeEngine::kPinlp ? "on" : "off");
+                engine == LpNodeEngine::kBeersLp ? "on" : "off");
           }
           break;
         case 'o':

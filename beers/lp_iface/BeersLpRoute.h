@@ -1,11 +1,11 @@
-// Private part of PinlpBackend: the node-engine (pinlp) route.
+// Private part of BeersLpBackend: the node-engine (pinlp) route.
 // MIT License.
 //
 // It names the engine and the conventions the engine is mapped to (the
 // standard backend's basis statuses and logical columns, as the neutral
 // interface defines them).  Included by the composite's own translation
-// units and by tests of the route only; PinlpBackend.h holds the route
-// behind one pointer (PinlpBackend::pin_).
+// units and by tests of the route only; BeersLpBackend.h holds the route
+// behind one pointer (BeersLpBackend::route_).
 //
 // The route answers the pair-tree node LPs and the complementarity probe
 // re-solves (hints kLpHintBilevelPairTree / kLpHintComplProbe) with the
@@ -14,26 +14,26 @@
 // state saved for restoreIterate (saved), the workspace the states share
 // (ws), the bound edit log since the last engine solve (dirty, with the
 // workspace's edit history for restored states), the checkpoint cache and
-// kept starts (store, PinStartStore.h) and the deterministic effort the
+// kept starts (store, BeersLpStartStore.h) and the deterministic effort the
 // engine's solves charge.  Declines fall back to the standard solver warm
 // from the engine's basis (abandon).
-#ifndef LP_IFACE_PINLP_ROUTE_H_
-#define LP_IFACE_PINLP_ROUTE_H_
+#ifndef LP_IFACE_BEERS_LP_ROUTE_H_
+#define LP_IFACE_BEERS_LP_ROUTE_H_
 
 #include <chrono>
 #include <cstdint>
 #include <memory>
 #include <vector>
 
-#include "beers/lp_iface/PinlpBackend.h"
-#include "beers/lp_iface/PinCleanupLane.h"
-#include "beers/lp_iface/PinEditLog.h"
-#include "beers/lp_iface/PinNodeState.h"
-#include "beers/lp_iface/PinStartStore.h"
+#include "beers/lp_iface/BeersLpBackend.h"
+#include "beers/lp_iface/BeersLpCleanupLane.h"
+#include "beers/lp_iface/BeersLpEditLog.h"
+#include "beers/lp_iface/BeersLpNodeState.h"
+#include "beers/lp_iface/BeersLpStartStore.h"
 
-// Counters of the node route (the PIN_NODE_* report lines, PinlpBackend
-// ::reportPin).
-struct PinNodeStats {
+// Counters of the node route (the PIN_NODE_* report lines, BeersLpBackend
+// ::reportRoutes).
+struct BeersLpNodeStats {
   int64_t attempts = 0, accepted = 0, declined = 0;
   double synchronize_seconds = 0, fallback_seconds = 0;
   int64_t cache_hits = 0, cache_misses = 0;
@@ -55,10 +55,10 @@ struct PinNodeStats {
   int64_t log_replays = 0;  // restores served by the edit history
   int64_t hit_self = 0, hit_tag = 0, hit_same = 0, hit_hash = 0;
   int64_t cold_restores = 0;  // setBasis misses (pending cold start)
-  // Parent start (PinRoute::parentStart): node solves off the edit log whose
+  // Parent start (BeersLpRoute::parentStart): node solves off the edit log whose
   // start would leave a dual phase 1 and their wrong-signed unfixes;
   // queued-node starts switched to the parent / parents named
-  // (preferStart).  The store's own counters: PinStartStore::Stats.
+  // (preferStart).  The store's own counters: BeersLpStartStore::Stats.
   int64_t parent_triggers = 0, parent_wrong = 0;
   int64_t parent_requests = 0, parent_starts = 0;
   // Factor epoch wakes and their giga-cycles (BEERS_PIN_TIMERS=1 only).
@@ -145,18 +145,18 @@ struct PinNodeStats {
 // setenv reaches no backend.  The routes' switches are solver options
 // (bilevel_node_lp_engine, bilevel_node_lp_cleanup_lane), applied by the
 // creator.
-struct PinAdapterConfig {
+struct BeersLpAdapterConfig {
   bool report = false;     // BEERS_PIN_NODE_LP_REPORT set
   size_t cache_bytes = 0;  // BEERS_PIN_CACHE_MB (at least 1 MB; 0: scaled bound)
-  static const PinAdapterConfig& get();
+  static const BeersLpAdapterConfig& get();
 };
 
-class PinlpBackend::PinRoute {
+class BeersLpBackend::BeersLpRoute {
  public:
-  explicit PinRoute(PinlpBackend& backend)
+  explicit BeersLpRoute(BeersLpBackend& backend)
       : b(backend), store(live, saved, ws) {}
-  PinRoute(const PinRoute&) = delete;
-  PinRoute& operator=(const PinRoute&) = delete;
+  BeersLpRoute(const BeersLpRoute&) = delete;
+  BeersLpRoute& operator=(const BeersLpRoute&) = delete;
 
   // The composite's standard backend (bootstrap, fallback, model views).
   LpSolverInterface& standard() const { return *b.standard_; }
@@ -213,7 +213,7 @@ class PinlpBackend::PinRoute {
   // Seed from the native optimum just computed (eager, so getBasis tags it).
   void seed(const LpSolveResult& native, double seconds,
             const std::atomic<bool>* interrupt);
-  // See PinlpBackend::saveIterateForHints: with no engine loaded, seed the
+  // See BeersLpBackend::saveIterateForHints: with no engine loaded, seed the
   // engine from the last native Optimal solve (a zero-edit engine solve
   // from the native basis, kept only on the same objective); true when an
   // engine holds the current state afterwards.
@@ -251,19 +251,19 @@ class PinlpBackend::PinRoute {
                   const double* value);
   bool deleteRows(const std::vector<uint8_t>& del);
   // Counts a structural drop of a loaded engine workspace.
-  void noteStructuralDrop(int64_t PinNodeStats::*counter) {
+  void noteStructuralDrop(int64_t BeersLpNodeStats::*counter) {
     if (ws) ++(stats.*counter);
   }
 
-  PinlpBackend& b;
-  // The node route (on in a composite; enablePinNodeLp overrides);
+  BeersLpBackend& b;
+  // The node route (on in a composite; enableNodeLp overrides);
   // BEERS_PIN_NODE_LP_REPORT; the owning MIP's sub-MIP level of the report
   // lines (-1: not set).
   bool enabled = false;
   bool report = false;
   int report_level = -1;
-  std::shared_ptr<PinNodeState> live;
-  std::shared_ptr<PinNodeState> saved;
+  std::shared_ptr<BeersLpNodeState> live;
+  std::shared_ptr<BeersLpNodeState> saved;
   // The answer of the last engine solve or seed holds (current) and is
   // last_result.
   bool current = false;
@@ -278,18 +278,18 @@ class PinlpBackend::PinRoute {
   // workspace()).
   bool mip_lp = false;
   // Checkpoint cache and kept states; reads live, saved and ws by reference.
-  PinStartStore store;
-  PinNodeStats stats;
+  BeersLpStartStore store;
+  BeersLpNodeStats stats;
   std::vector<uint8_t> row_del;  // row-deletion mask scratch
   // The engine's deterministic effort charged for its solves, in native
   // synthetic ticks.  Without it the deterministic work clock (synthetic
   // ticks: heuristic warm-up and pools, tick budgets) would stand still
   // while the engine serves the tree.  Ticks = the engine's iteration solve
   // work (BasisFactor::iterationWork) since the last charge, capped at
-  // kPinTickCap times (iterations + 1) times the native ticks per simplex
-  // iteration observed on this backend, once kPinTickCapMinIterations
-  // native iterations were seen; the result is scaled by kPinTickScale
-  // (PinEditLog.h, all three) so that a charged tick costs about the wall
+  // kBeersLpTickCap times (iterations + 1) times the native ticks per simplex
+  // iteration observed on this backend, once kBeersLpTickCapMinIterations
+  // native iterations were seen; the result is scaled by kBeersLpTickScale
+  // (BeersLpEditLog.h, all three) so that a charged tick costs about the wall
   // of a native tick (2026-11-15).
   double native_tick_sum = 0, native_iteration_sum = 0;
   double charge_uncapped = 0;  // diagnostics
@@ -312,7 +312,7 @@ class PinlpBackend::PinRoute {
   // current start would leave a dual phase 1 (pin_node_lp.md, section
   // 5.2).
   void parentStart();
-  void switchStart(const std::shared_ptr<PinNodeState>& state);
+  void switchStart(const std::shared_ptr<BeersLpNodeState>& state);
 
   DirtySet dirty{2};  // 0 columns, 1 rows
   uint64_t log_epoch = 1;

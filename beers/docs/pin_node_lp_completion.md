@@ -520,7 +520,7 @@ anywhere on CPUs 0-23 during a campaign.
 
 **Campaign `b625180db` (2026-11-15; `34249b18b` plus the accepted rounds
 of the second follow-up batch: kept cap 1024 MiB opened only by the
-first live eviction, engine tick charge x `kPinTickScale` 0.59 (the tick
+first live eviction, engine tick charge x `kBeersLpTickScale` 0.59 (the tick
 rescale), node lanes claim Infeasible by the native absolute rule, λ-probe work
 unit = scanned row entries with 7 per complementarity pair examined,
 `kWorkPerTick` 0.4, survivor threshold 700, 256-candidate rotating cap on

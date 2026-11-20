@@ -28,7 +28,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "beers/lp_iface/PinlpBackend.h"
+#include "beers/lp_iface/BeersLpBackend.h"
 #include "beers/mip/HighsAuxiliarySolve.h"
 #include "simplex/SimplexConst.h"
 
@@ -1635,7 +1635,7 @@ void HighsLpBackend::setCallbackChain(HighsCallbackFunctionType chain,
 void HighsLpBackend::forceIndexConversionForTesting() { convert_index_ = true; }
 
 LpNodeEngine lpNodeEngineFromOptions(const HighsOptions& options) {
-  return options.bilevel_node_lp_engine ? LpNodeEngine::kPinlp
+  return options.bilevel_node_lp_engine ? LpNodeEngine::kBeersLp
                                         : LpNodeEngine::kNone;
 }
 
@@ -1643,8 +1643,8 @@ std::unique_ptr<LpSolverInterface> createRoutedLpSolver(
     const HighsOptions& options) {
   std::unique_ptr<LpSolverInterface> lp =
       createLpSolver(lpNodeEngineFromOptions(options));
-  if (PinlpBackend* composite = PinlpBackend::from(lp.get()))
+  if (BeersLpBackend* composite = BeersLpBackend::from(lp.get()))
     if (!options.bilevel_node_lp_cleanup_lane)
-      composite->enablePinCleanup(false);
+      composite->enableCleanup(false);
   return lp;
 }

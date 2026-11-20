@@ -28,7 +28,7 @@
 #include "lp_data/HighsSolve.h"  // For useIpm()
 #include "simplex/SimplexConst.h"
 #include "beers/lp_iface/HighsLpBackend.h"
-#include "beers/lp_iface/PinlpBackend.h"
+#include "beers/lp_iface/BeersLpBackend.h"
 #include "parallel/HighsParallel.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
@@ -190,7 +190,7 @@ void HighsLpRelaxation::setSerialNodeLps() {
 // starts from the engine checkpoint of the pass base, which is re-solved
 // and re-taken before the next probe once sides were decided (rebase).  The measured-worse alternatives are in
 // solver_options.md, Removed options.
-bool HighsLpRelaxation::pinProbeEnabled() const {
+bool HighsLpRelaxation::beersLpProbeEnabled() const {
   // Only a backend that routes probe solves carries the route: on any
   // other one (the engine switched off) the route's
   // mechanics -- the pre-sniff copy's extra warm solve, the probe hints --
@@ -353,9 +353,9 @@ void HighsLpRelaxation::probeGuardRecord(bool engine, bool capped,
 // from the base.
 constexpr int kProbeChainCappedRows = 10000;
 
-bool HighsLpRelaxation::pinProbeCheckpoint() {
+bool HighsLpRelaxation::beersLpProbeCheckpoint() {
   probe_ckpt_ = false;
-  if (!pin_probe_context_ || !pinProbeEnabled() ||
+  if (!beers_lp_probe_context_ || !beersLpProbeEnabled() ||
       probe_guard_.phase == ProbeRouteGuard::kNative)
     return false;
   // A checkpoint held by the solver that answers the probe's hinted
@@ -398,18 +398,18 @@ bool HighsLpRelaxation::pinProbeCheckpoint() {
 // seeding.
 constexpr long long kProbeNativeNonzeros = 500000;
 constexpr long long kProbeNativeRows = 10000;
-bool HighsLpRelaxation::pinProbeSizeNative() const {
+bool HighsLpRelaxation::beersLpProbeSizeNative() const {
   return (long long)lpsolver->numNonzeros() >= kProbeNativeNonzeros &&
          (long long)lpsolver->numRows() >= kProbeNativeRows;
 }
 
-void HighsLpRelaxation::pinProbeAfterSolve(Status /*st*/) {
-  if (!pin_probe_context_) return;
+void HighsLpRelaxation::beersLpProbeAfterSolve(Status /*st*/) {
+  if (!beers_lp_probe_context_) return;
   probe_last_capped_ = probe_base_x_ && last_probe_engine_ == 1 &&
                        currentLpStatus() == LpStatus::kIterationLimit;
 }
 
-void HighsLpRelaxation::pinProbeRestore(const HighsDomain* dom) {
+void HighsLpRelaxation::beersLpProbeRestore(const HighsDomain* dom) {
   probe_last_chained_ = false;
   if (!probe_ckpt_ || !probeGuardRoutes()) return;
   if (dom && probe_last_capped_ && probe_base_x_ &&
@@ -479,7 +479,7 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
   // trees, strong-branching trials and heuristic dive nodes stay native.
   // Node separation and aging re-solves of the tree search (the node's LP
   // with cut rows appended / deleted) run under the tree route.
-  else if (pin_sepa_context_ && !side_thread_mode_) {
+  else if (beers_lp_sepa_context_ && !side_thread_mode_) {
     if (pair_model && !mipsolver.submip)
       request.hints |= kLpHintBilevelPairTree;
   }
@@ -489,7 +489,7 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
   // under the probe's cutoff and iteration cap.  Also the pre-sniff
   // copy and the parallel pass's side workers (setSideThreadMode copies,
   // own backend and engine per thread), which get the probe context too.
-  else if (pin_probe_context_ && pinProbeEnabled() &&
+  else if (beers_lp_probe_context_ && beersLpProbeEnabled() &&
            solves_since_load_ > 0 && lpsolver->basisValid() &&
            probeGuardRoutes()) {
     request.hints |= kLpHintComplProbe;
@@ -499,7 +499,7 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
   const bool probe_hinted = (request.hints & kLpHintComplProbe) != 0;
   // A probe solve the route would carry (specialised route, or the
   // standard solver under the guard's native sample) feeds the guard.
-  const bool guard_solve = pin_probe_context_ && pinProbeEnabled() &&
+  const bool guard_solve = beers_lp_probe_context_ && beersLpProbeEnabled() &&
                            solves_since_load_ > 0 &&
                            (probe_hinted || probe_guard_.phase ==
                                                 ProbeRouteGuard::kNativeSample);
@@ -1180,8 +1180,8 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
                                   : kIpxString);
     applyRelaxationTuning(*backend, *mipsolver.options_mip_);
   }
-  if (PinlpBackend* engine = PinlpBackend::from(lpsolver.get()))
-    engine->setPinReportLevel(int(mipsolver.submip_level));
+  if (BeersLpBackend* engine = BeersLpBackend::from(lpsolver.get()))
+    engine->setReportLevel(int(mipsolver.submip_level));
   // Every backend: log output off, the MIP's seed, and the feasibility
   // tolerances the MIP derives from mip_feasibility_tolerance.
   lp_settings_ = relaxationSettings(*mipsolver.options_mip_);

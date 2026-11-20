@@ -1,9 +1,9 @@
-// Private to PinlpBackend: one node-engine (pinlp) state.
+// Private to BeersLpBackend: one node-engine (pinlp) state.
 // It names the engine and the interface conventions it is mapped to.
 // Included by the composite's own translation units and by tests of the
 // route only.  MIT License.
-#ifndef LP_IFACE_PIN_NODE_STATE_H_
-#define LP_IFACE_PIN_NODE_STATE_H_
+#ifndef LP_IFACE_BEERS_LP_NODE_STATE_H_
+#define LP_IFACE_BEERS_LP_NODE_STATE_H_
 
 #include <memory>
 
@@ -12,7 +12,7 @@
 
 // FNV-1a over native basis statuses, columns then rows: the checkpoint
 // cache's basis key.  The one definition for an LpBasis and for an engine
-// state (PinNodeState::basisHash), so both sides hash alike.
+// state (BeersLpNodeState::basisHash), so both sides hash alike.
 struct LpStatusHash {
   uint64_t value = 1469598103934665603ULL;
   void add(LpBasisStatus status) {
@@ -36,12 +36,12 @@ inline uint64_t lpBasisStatusHash(const LpBasis& basis) {
 // side hash alike.  Basis-matrix exports use the native logical
 // column +e_i: rows and entries of logical positions are negated relative
 // to pinlp's -e_i.
-class PinNodeState {
+class BeersLpNodeState {
  public:
-  explicit PinNodeState(std::unique_ptr<beers::lp::Engine> engine)
+  explicit BeersLpNodeState(std::unique_ptr<beers::lp::Engine> engine)
       : engine_(std::move(engine)) {}
-  PinNodeState(const PinNodeState&) = delete;
-  PinNodeState& operator=(const PinNodeState&) = delete;
+  BeersLpNodeState(const BeersLpNodeState&) = delete;
+  BeersLpNodeState& operator=(const BeersLpNodeState&) = delete;
   beers::lp::Engine* engine() const { return engine_.get(); }
   // The basis, with this state's checkpoint tag in the payload under
   // `payload_kind` (the composite's payload kind).

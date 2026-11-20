@@ -154,19 +154,19 @@ class HighsLpRelaxation {
   // correct probe semantics for a limit-out.
   bool allow_recovery_resolve_ = true;
   bool tree_lp_trace_context_ = false;
-  bool pin_sepa_context_ = false;  // follow-up: node separation / aging re-solves
+  bool beers_lp_sepa_context_ = false;  // follow-up: node separation / aging re-solves
   // Solves of this LP since its last loadModel (the probe route starts
   // after the first, native one).
   int64_t solves_since_load_ = 0;
   // This is the complementarity probe's private LP copy (complprobelp;
   // not copied by the copy constructor: the pre-sniff copy and the parallel
   // pass's worker copies get it explicitly).
-  bool pin_probe_context_ = false;
+  bool beers_lp_probe_context_ = false;
   // The last solve's engine outcome under kLpHintComplProbe: 0 not
   // routed, 1 engine accepted, -1 declined to native, 2 routed but not
   // engine-shaped (native).
   int last_probe_engine_ = 0;
-  bool probe_ckpt_ = false;  // pinProbeCheckpoint holds an engine checkpoint
+  bool probe_ckpt_ = false;  // beersLpProbeCheckpoint holds an engine checkpoint
   // kProbeChainCappedRows: the last probe side was an engine solve
   // stopped by its iteration cap; the point and the basic columns of the
   // checkpoint (taken after an Optimal solve on a large enough LP).
@@ -186,7 +186,7 @@ class HighsLpRelaxation {
   // verdict drops the checkpoint and keeps every later probe solve of this
   // object native.  An engine sample at or below the floor takes the engine
   // verdict without a native sample.  At the switch the engine is released
-  // without handing its basis to the native solver (dropPinKeepNative): the
+  // without handing its basis to the native solver (dropBeersLpKeepNative): the
   // native sample continues from the native solver's own iterate, as the
   // native probe would.  Copied with the LP (parallel workers); the
   // pre-sniff copy runs under sniff_guard_.
@@ -253,7 +253,7 @@ class HighsLpRelaxation {
   // node engine absorbs the row events instead of being evicted by a
   // native solve.  Set by the tree search around node separation and the
   // conflict-path aging; roots, probes and heuristics stay native.
-  void setPinSepaContext(bool on) { pin_sepa_context_ = on; }
+  void setBeersLpSepaContext(bool on) { beers_lp_sepa_context_ = on; }
   // The probe route: the complementarity probe's warm re-solves
   // (complprobelp past its first solve, main thread) on the node engine,
   // kLpHintComplProbe.
@@ -261,33 +261,33 @@ class HighsLpRelaxation {
   // this LP's backend (routesHints): a backend that routes no probe solves
   // (the engine off) keeps the route and its mechanics (pre-sniff warm
   // solve, cap-out miss run) off.
-  bool pinProbeEnabled() const;
-  void setPinProbeContext(bool on) { pin_probe_context_ = on; }
-  bool pinProbeContext() const { return pin_probe_context_; }
+  bool beersLpProbeEnabled() const;
+  void setBeersLpProbeContext(bool on) { beers_lp_probe_context_ = on; }
+  bool beersLpProbeContext() const { return beers_lp_probe_context_; }
   // A probe pass on an LP with at least 500000 nonzeros and 10000 rows
   // runs natively (probePass drops the copy's probe context).
-  bool pinProbeSizeNative() const;
+  bool beersLpProbeSizeNative() const;
   // Every forced side starts from the engine checkpoint of the pass base
-  // (taken by pinProbeCheckpoint after the warm solve, seeding the engine
-  // from that native optimum if none is loaded); pinProbeRestore reinstalls
+  // (taken by beersLpProbeCheckpoint after the warm solve, seeding the engine
+  // from that native optimum if none is loaded); beersLpProbeRestore reinstalls
   // it before the next probe solve, which then replays the bound edits
-  // since the checkpoint (rebase policy, see pinProbeEnabled).
-  bool pinProbeCheckpoint();
+  // since the checkpoint (rebase policy, see beersLpProbeEnabled).
+  bool beersLpProbeCheckpoint();
   // dom (a forced side's domain before its solve, rebase mode): see
   // kProbeChainCappedRows.  The base re-solve passes none and always
   // restores.
-  void pinProbeRestore(const HighsDomain* dom = nullptr);
+  void beersLpProbeRestore(const HighsDomain* dom = nullptr);
   bool lastProbeChained() const { return probe_last_chained_; }
   // After a probe solve: records whether an engine side stopped at its
   // iteration cap (kProbeChainCappedRows).
-  void pinProbeAfterSolve(Status st);
+  void beersLpProbeAfterSolve(Status st);
   // No checkpoint while the route guard keeps the probe native (no
   // rebase re-solve on the native sample).
-  bool pinProbeHasCheckpoint() const {
+  bool beersLpProbeHasCheckpoint() const {
     return probe_ckpt_ && probeGuardRoutes();
   }
   // A new pass: forget the previous pass's checkpoint.
-  void pinProbeResetCheckpoint() {
+  void beersLpProbeResetCheckpoint() {
     probe_ckpt_ = false;
     probe_last_capped_ = false;
     probe_base_x_ = false;

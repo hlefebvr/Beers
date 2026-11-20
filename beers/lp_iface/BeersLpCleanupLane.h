@@ -1,4 +1,4 @@
-// Private to PinlpBackend: the cleanup lane (bilevel_node_lp_cleanup_lane).
+// Private to BeersLpBackend: the cleanup lane (bilevel_node_lp_cleanup_lane).
 // MIT License.
 //
 // Solves carrying kLpHintBilevelCleanup (the lambda-cleanup auxiliary LP)
@@ -17,20 +17,20 @@
 // current (the fallback), its solution is not.  Work deadlines are honoured
 // through a deterministic iteration cap derived from the engine's charged
 // work per iteration.
-#ifndef LP_IFACE_PIN_CLEANUP_LANE_H_
-#define LP_IFACE_PIN_CLEANUP_LANE_H_
+#ifndef LP_IFACE_BEERS_LP_CLEANUP_LANE_H_
+#define LP_IFACE_BEERS_LP_CLEANUP_LANE_H_
 
 #include <cstdint>
 #include <memory>
 #include <vector>
 
 #include "beers/lp_iface/LpSolverInterface.h"
-#include "beers/lp_iface/PinEditLog.h"
+#include "beers/lp_iface/BeersLpEditLog.h"
 #include "beers/lp/DualSimplex.h"
 
 
 // Counters of the lane (PIN_CLEANUP, PIN_CLEANUP_KERNEL).
-struct PinCleanupStats {
+struct BeersLpCleanupStats {
   int64_t solves = 0;  // lane-shaped requests
   int64_t warm = 0, cold = 0;
   int64_t answered = 0;                          // returned the engine's result
@@ -63,13 +63,13 @@ struct PinCleanupStats {
   int64_t refactors = 0;
 };
 
-class PinCleanupLane {
+class BeersLpCleanupLane {
  public:
   // `standard`: the composite's standard backend (model views, basis,
   // fallback).
-  explicit PinCleanupLane(LpSolverInterface& standard) : lp_(standard) {}
-  PinCleanupLane(const PinCleanupLane&) = delete;
-  PinCleanupLane& operator=(const PinCleanupLane&) = delete;
+  explicit BeersLpCleanupLane(LpSolverInterface& standard) : lp_(standard) {}
+  BeersLpCleanupLane(const BeersLpCleanupLane&) = delete;
+  BeersLpCleanupLane& operator=(const BeersLpCleanupLane&) = delete;
 
   bool enabled() const { return enabled_; }
   void setEnabled(bool on) { enabled_ = on; }
@@ -84,8 +84,8 @@ class PinCleanupLane {
   bool farkasRay(LpSparseVector& ray) const { return ds_->farkasRay(ray); }
   const LpSolveResult& result() const { return result_; }
   const std::vector<double>& colValues() const { return x_; }
-  const PinCleanupStats& stats() const { return stats_; }
-  PinCleanupStats& stats() { return stats_; }
+  const BeersLpCleanupStats& stats() const { return stats_; }
+  BeersLpCleanupStats& stats() { return stats_; }
 
   // Model changes: the engine and its edit log go (cost edits do not:
   // they are part of the log).
@@ -123,7 +123,7 @@ class PinCleanupLane {
   std::vector<double> x_;
   LpSolveResult result_;
   WorkMeter work_;
-  PinCleanupStats stats_;
+  BeersLpCleanupStats stats_;
 };
 
 #endif

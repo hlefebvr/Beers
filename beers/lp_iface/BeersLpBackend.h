@@ -5,17 +5,17 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file lp_iface/PinlpBackend.h
+/**@file lp_iface/BeersLpBackend.h
  * @brief The node-engine composite: pinlp over one standard backend.
  *
- * PinlpBackend is an LpSolverInterface that owns a standard backend (any
+ * BeersLpBackend is an LpSolverInterface that owns a standard backend (any
  * LpSolverInterface: the bootstrap, the fallback and every solve the
  * engine does not take) and the pinlp engine's two routes:
  *
- *  - the node route (PinlpRoute.h): pair-tree node LPs, their separation
+ *  - the node route (BeersLpRoute.h): pair-tree node LPs, their separation
  *    re-solves and the complementarity probe re-solves (hints
  *    kLpHintBilevelPairTree / kLpHintComplProbe);
- *  - the cleanup lane (PinCleanupLane.h): the lambda-cleanup and face LPs
+ *  - the cleanup lane (BeersLpCleanupLane.h): the lambda-cleanup and face LPs
  *    (kLpHintBilevelCleanup, with kLpHintFaceLp for the face LP).
  *
  * It owns the routing, the engine checkpoints and kept starts, the edit
@@ -32,8 +32,8 @@
  * the interface side: beers/docs/lp_solver_interface.md.
  * This header names no engine type; the routes are private units.
  */
-#ifndef LP_IFACE_PINLP_BACKEND_H_
-#define LP_IFACE_PINLP_BACKEND_H_
+#ifndef LP_IFACE_BEERS_LP_BACKEND_H_
+#define LP_IFACE_BEERS_LP_BACKEND_H_
 
 #include <cstdint>
 #include <memory>
@@ -42,25 +42,25 @@
 #include "beers/lp_iface/LpRouteTally.h"
 #include "beers/lp_iface/LpSolverInterface.h"
 
-class PinCleanupLane;
-struct PinCleanupStats;
-struct PinNodeStats;
+class BeersLpCleanupLane;
+struct BeersLpCleanupStats;
+struct BeersLpNodeStats;
 namespace beers { namespace lp {
 class DualSimplex;
 }}
 
-class PinlpBackend : public LpSolverInterface {
+class BeersLpBackend : public LpSolverInterface {
  public:
   // Takes `standard` over (non-null).  Both routes start on; the creator
-  // applies the cleanup-lane control with enablePinCleanup
+  // applies the cleanup-lane control with enableCleanup
   // (createRoutedLpSolver), the report and cache settings come from the
-  // environment (PinAdapterConfig).
-  explicit PinlpBackend(std::unique_ptr<LpSolverInterface> standard);
-  ~PinlpBackend() override;
+  // environment (BeersLpAdapterConfig).
+  explicit BeersLpBackend(std::unique_ptr<LpSolverInterface> standard);
+  ~BeersLpBackend() override;
 
   // The composite behind `solver` (checks kind()), or nullptr.
-  static PinlpBackend* from(LpSolverInterface* solver);
-  static const PinlpBackend* from(const LpSolverInterface* solver);
+  static BeersLpBackend* from(LpSolverInterface* solver);
+  static const BeersLpBackend* from(const LpSolverInterface* solver);
 
   LpSolverInterface& standard() { return *standard_; }
   const LpSolverInterface& standard() const { return *standard_; }
@@ -190,26 +190,26 @@ class PinlpBackend : public LpSolverInterface {
   bool routesHints(uint32_t hints) const override;
 
   // ---- Engine diagnostics and switches -------------------------------------
-  // Counters of the node route (PinlpRoute.h).
-  const PinNodeStats& pinNodeStats() const;
+  // Counters of the node route (BeersLpRoute.h).
+  const BeersLpNodeStats& nodeStats() const;
   // With BEERS_PIN_NODE_LP_REPORT set: the lanes' report lines (PIN_CLEANUP*,
-  // PIN_NODE_*; PinlpBackendReport.cpp) to stderr, once per backend; the
+  // PIN_NODE_*; BeersLpBackendReport.cpp) to stderr, once per backend; the
   // live workspace's counters join the totals.  The destructor reports for
   // an owner that did not call it.
-  void reportPin();
+  void reportRoutes();
   // Label of the PIN_NODE_* report lines: the owning MIP's sub-MIP level
   // (0 = main MIP), -1 when not set.
-  void setPinReportLevel(int level);
+  void setReportLevel(int level);
   // Node engine: snapshots that shared their base checkpoint so far.
-  int64_t pinSharedSnapshots() const;
+  int64_t sharedSnapshots() const;
   // The node route and the cleanup lane switched on or off (tests and the
   // creator: createRoutedLpSolver applies bilevel_node_lp_cleanup_lane).
-  void enablePinNodeLp(bool on);
-  const PinCleanupStats& pinCleanupStats() const;
+  void enableNodeLp(bool on);
+  const BeersLpCleanupStats& cleanupStats() const;
   // The lane's engine (nullptr before its first solve); counters only.
-  const beers::lp::DualSimplex* pinCleanupEngine() const;
-  void enablePinCleanup(bool on);
-  bool pinCleanupEnabled() const;
+  const beers::lp::DualSimplex* cleanupEngine() const;
+  void enableCleanup(bool on);
+  bool cleanupEnabled() const;
 
  protected:
   LpReturn solveNative(const LpSolveRequest& request, double native_work_stop,
@@ -219,18 +219,18 @@ class PinlpBackend : public LpSolverInterface {
   double nativeEffortPerUnit() const override { return 1.0; }
 
  private:
-  class PinRoute;
-  friend class PinRoute;
+  class BeersLpRoute;
+  friend class BeersLpRoute;
   // abandon the live engine, drop the node route's states and workspace
   // and the cleanup lane (structural, option or external changes).
-  void dropPinState();
-  // The payload kind this composite stamps on engine bases (kPinlp).
+  void dropEngineState();
+  // The payload kind this composite stamps on engine bases (kBeersLp).
   LpBackendKind payloadKind() const;
-  // Payload kinds whose tags it reads as its own: kPinlp, and the standard
+  // Payload kinds whose tags it reads as its own: kBeersLp, and the standard
   // backend's kind (the tree stores bases in the standard layout and
   // returns them under that kind).
   bool ownsPayload(LpBackendKind kind) const;
-  // `basis` as the standard backend takes it: a kPinlp payload relabelled
+  // `basis` as the standard backend takes it: a kBeersLp payload relabelled
   // with the standard backend's kind (a copy in forward_scratch_), any
   // other basis as it is.
   const LpBasis& forStandard(const LpBasis& basis);
@@ -246,12 +246,12 @@ class PinlpBackend : public LpSolverInterface {
 
   std::unique_ptr<LpSolverInterface> standard_;
   // The node route and the cleanup lane; both always exist.
-  std::unique_ptr<PinRoute> pin_;
-  std::unique_ptr<PinCleanupLane> clean_;
-  bool pin_reported_ = false;  // reportPin ran
+  std::unique_ptr<BeersLpRoute> route_;
+  std::unique_ptr<BeersLpCleanupLane> clean_;
+  bool reported_ = false;  // reportRoutes ran
   // Engine pivots of a declined attempt, added to the standard solve's
   // reported iterations (also by currentSolveState, until the next solve).
-  LpCount native_pin_iterations_ = 0;
+  LpCount native_engine_iterations_ = 0;
   // The `standard` row of the route tally for this LP (LpRouteTally.h).
   LpRouteStandardBuffer route_standard_;
   LpBasis forward_scratch_;  // forStandard's copy
@@ -260,4 +260,4 @@ class PinlpBackend : public LpSolverInterface {
   LpBasis handed_;
 };
 
-#endif  // LP_IFACE_PINLP_BACKEND_H_
+#endif  // LP_IFACE_BEERS_LP_BACKEND_H_

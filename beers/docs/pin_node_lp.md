@@ -1,6 +1,6 @@
 # Node-LP engine: adapter design and contract
 
-The default LP solver is a composite, `PinlpBackend`: a sparse
+The default LP solver is a composite, `BeersLpBackend`: a sparse
 bounded dual simplex of our own, `pinlp`, over one standard backend, the
 HiGHS adapter `HighsLpBackend`. The engine answers the warm LPs of
 the bilevel KKT workload: the pair tree's node LPs and their separation
@@ -52,11 +52,11 @@ MIP / bilevel layer      HighsLpRelaxation, HighsLambdaCleanup, face lane, probe
         |  keepStart / releaseStart / preferStart, retainedBytes, deferDualExport
 LpSolverInterface        neutral surface, no-op defaults for other backends
         |
-PinlpBackend             the composite: routing, edit forwarding, solveNative
-   |-- PinRoute          node route (pair tree, separation, probe)
-   |     |-- PinStartStore   checkpoint cache, kept starts, memory tally
-   |     `-- PinNodeState    one engine state as the composite holds it
-   |-- PinCleanupLane    cleanup lane (λ-cleanup and face LPs)
+BeersLpBackend             the composite: routing, edit forwarding, solveNative
+   |-- BeersLpRoute          node route (pair tree, separation, probe)
+   |     |-- BeersLpStartStore   checkpoint cache, kept starts, memory tally
+   |     `-- BeersLpNodeState    one engine state as the composite holds it
+   |-- BeersLpCleanupLane    cleanup lane (λ-cleanup and face LPs)
    `-- standard backend  any LpSolverInterface (today HighsLpBackend, the
                          HiGHS adapter): bootstrap, fallback,
                          everything else; reached only through the interface
@@ -69,7 +69,7 @@ Rules of the layering:
 - The engine (`beers/lp/`, namespace `pinlp`) reads and writes
   only the neutral types of `LpSolverTypes.h`. It carries no native-solver
   name in code, comments or its design document.
-- The composite (`lp_iface/PinlpBackend.{h,cpp}` and its private units)
+- The composite (`lp_iface/BeersLpBackend.{h,cpp}` and its private units)
   names no HiGHS type, function or option: it reads the standard
   backend's model through the zero-copy views, its tolerances, limits and
   add-time drop threshold through `solveDefaults()`, books the engine's
@@ -86,29 +86,29 @@ Rules of the layering:
   checkpoint policy and the per-context hint selection live in
   `HighsLpRelaxation`, expressed on that surface, so on a backend without a
   route they reduce to the native warm chain.
-- `PinlpBackend.h` holds the route and the lane behind
-  `std::unique_ptr<PinRoute>` / `std::unique_ptr<PinCleanupLane>` and
+- `BeersLpBackend.h` holds the route and the lane behind
+  `std::unique_ptr<BeersLpRoute>` / `std::unique_ptr<BeersLpCleanupLane>` and
   includes no engine header. `HighsLpBackend` knows nothing of the engine.
 
 ### 1.2 Files and classes
 
 Engine units: [pin_engine_design.md, section 13](pin_engine_design.md#13-files).
-Composite units (`beers/lp_iface/`; all but `PinlpBackend.h` private to
-`PinlpBackend`):
+Composite units (`beers/lp_iface/`; all but `BeersLpBackend.h` private to
+`BeersLpBackend`):
 
 | file | contents |
 |---|---|
-| `PinlpBackend.{h,cpp}` | the composite: forwarding to the standard backend, the engine-state side of every query and edit, the three-lane `solveNative` skeleton (cleanup lane, node route, standard solver), the delegate-owner events |
-| `PinlpRoute.{h,cpp}` | `PinlpBackend::PinRoute`: live and saved states, the workspace, edit log and edit history, `trySolve` / `afterNative` / `restore`, seeding, the parent start, the effort charge, row events; `PinNodeStats` (report counters); `PinAdapterConfig` (the composite's knobs, parsed once per process) |
-| `PinlpBackendReport.cpp` | `PinlpBackend::reportPin()`: the `PIN_NODE_*` lines (section 6), table-driven, once per backend |
+| `BeersLpBackend.{h,cpp}` | the composite: forwarding to the standard backend, the engine-state side of every query and edit, the three-lane `solveNative` skeleton (cleanup lane, node route, standard solver), the delegate-owner events |
+| `BeersLpRoute.{h,cpp}` | `BeersLpBackend::BeersLpRoute`: live and saved states, the workspace, edit log and edit history, `trySolve` / `afterNative` / `restore`, seeding, the parent start, the effort charge, row events; `BeersLpNodeStats` (report counters); `BeersLpAdapterConfig` (the composite's knobs, parsed once per process) |
+| `BeersLpBackendReport.cpp` | `BeersLpBackend::reportRoutes()`: the `PIN_NODE_*` lines (section 6), table-driven, once per backend |
 | `LpRouteTally.{h,cpp}` | the process-wide route tally of the solving report (section 6) |
-| `PinNodeState.h` | `PinNodeState`: one engine state (status mapping, basis tags, exports, the cached status hash and the edit-log epoch; accessor `engine()`); `LpStatusHash`, `lpBasisStatusHash` (the one status hash) |
-| `PinStartStore.{h,cpp}` | `PinStartStore`: the checkpoint cache, the kept starts, the honest tally and the memory check, its `Stats` |
-| `PinCleanupLane.{h,cpp}` | `PinCleanupLane` and `PinCleanupStats` |
-| `PinEditLog.h` | `DirtySet` (the edit log of both lanes), `WorkMeter` (charged work per solve), `kLpStatusCount` |
+| `BeersLpNodeState.h` | `BeersLpNodeState`: one engine state (status mapping, basis tags, exports, the cached status hash and the edit-log epoch; accessor `engine()`); `LpStatusHash`, `lpBasisStatusHash` (the one status hash) |
+| `BeersLpStartStore.{h,cpp}` | `BeersLpStartStore`: the checkpoint cache, the kept starts, the honest tally and the memory check, its `Stats` |
+| `BeersLpCleanupLane.{h,cpp}` | `BeersLpCleanupLane` and `BeersLpCleanupStats` |
+| `BeersLpEditLog.h` | `DirtySet` (the edit log of both lanes), `WorkMeter` (charged work per solve), `kLpStatusCount` |
 
-MIP-side units that drive the routes: `HighsLpRelaxation` (`setPin*Context`,
-`pinProbe*`, `ProbeRouteGuard`, the face lane `FaceLaneEnv`),
+MIP-side units that drive the routes: `HighsLpRelaxation` (`setBeersLp*Context`,
+`beersLpProbe*`, `ProbeRouteGuard`, the face lane `FaceLaneEnv`),
 `HighsMipSolverData::probePass` (rebase policy, `ProbeEnvConfig`),
 `HighsSearch` / `HighsNodeQueue` (`LpStartTag` per open node),
 `HighsLambdaCleanup` and `HighsLambdaCleanupTrace` (the cleanup trace for
@@ -119,7 +119,7 @@ settings with their defaults; `Config::defaults()` parses the `BEERS_PIN_*`
 overrides once per process (`Env` snapshot) and every `DualSimplex`
 copies it at construction (`DualSimplex::config()`), so no engine reads the
 environment afterwards and the lanes and tests edit their engine's copy.
-`PinAdapterConfig::get()` does the same for the adapter's knobs. The
+`BeersLpAdapterConfig::get()` does the same for the adapter's knobs. The
 environment must be set before the first backend is built.
 
 ### 1.3 Routes and selection
@@ -496,7 +496,7 @@ Mechanisms: [pin_engine_design.md, sections 3-5](pin_engine_design.md#3-basis-re
   live (their state is the workspace's) or snapshots (a private checkpoint
   plus a factor mark). A live state still referenced elsewhere is copied
   only when another state is about to overwrite the workspace
-  (`PinRoute::makeUnique`, copy before mutate).
+  (`BeersLpRoute::makeUnique`, copy before mutate).
 - **Seeding.** After a native Optimal pair-tree solve the engine cold-starts
   from the native basis and is kept only if it reproduces Optimal with the
   same objective within 1e-6 relative; a hinted solve with no engine
@@ -506,15 +506,15 @@ Mechanisms: [pin_engine_design.md, sections 3-5](pin_engine_design.md#3-basis-re
   the edited indices; a state reached by a restore takes the edits since its
   epoch from the edit history, else (older than the log, a native solve in
   between, a log longer than (n + m) / 4) a full O(n + m) bound diff.
-  The epoch belongs to the adapter's state (`PinNodeState::logEpoch`), not
+  The epoch belongs to the adapter's state (`BeersLpNodeState::logEpoch`), not
   to the engine: it is valid while the engine's `boundsMark()` stays (a
   snapshot that shares its base after zero-pivot solves reverts to the
   base's bounds and moves it). Likewise the cached status hash
-  (`PinNodeState::basisHash`) is keyed on the engine's `statusMark()`
+  (`BeersLpNodeState::basisHash`) is keyed on the engine's `statusMark()`
   (moved by a solve and a row event; 2026-11-14, a squashed PR #49 review item).
 - **Basis tags.** `getBasis()` tags the basis with `{serial, generation}` in
   the `LpBasis` payload slot (it survives the tree's basis round trip;
-  native ignores it). `setBasis()` (`PinRoute::restore`) resolves, in order:
+  native ignores it). `setBasis()` (`BeersLpRoute::restore`) resolves, in order:
   the live state by tag, a cached checkpoint by tag, the live state with the
   same statuses, a cached checkpoint by status hash, else a pending engine.
   A restore by tag keeps the incremental verification base.
@@ -567,7 +567,7 @@ above; native re-solves there would evict the engine after most cut rounds
 
 ### 4.3 Cleanup lane
 
-`PinCleanupLane` answers `kLpHintBilevelCleanup` solves with a resident
+`BeersLpCleanupLane` answers `kLpHintBilevelCleanup` solves with a resident
 engine of its own.
 
 - **Shape.** Minimisation model, dual simplex (a primal request only as
@@ -737,7 +737,7 @@ b_j the bound each z_j pairs with,
   ends `Unreliable(unproven_infeasible)` and the adapter declines to
   native.
 - **λ-cleanup lane: certified only** (`Config::certifiedInfeasible`, set
-  by `PinCleanupLane`). Its Infeasible answers are subtree prunes on
+  by `BeersLpCleanupLane`). Its Infeasible answers are subtree prunes on
   feastol-widened rows, not node-LP statuses, and its unproven declines are
   rare (2026-11-15 panel: 8 base / 19 new over five enigma-0.9 runs, none on the
   other 11 cells).
@@ -787,8 +787,8 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
   the column, DSE and row solves; installs are not charged, as native's
   INVERT is not), capped at 1.5 x (iterations + 1) x the adapter's native
   ticks per iteration once 2000 native iterations were sampled
-  (`kPinTickCap`, `kPinTickCapMinIterations`), then scaled by the constant
-  0.59 (`kPinTickScale`, 2026-11-15; all three in `lp_iface/PinEditLog.h`). The cap
+  (`kBeersLpTickCap`, `kBeersLpTickCapMinIterations`), then scaled by the constant
+  0.59 (`kBeersLpTickScale`, 2026-11-15; all three in `lp_iface/BeersLpEditLog.h`). The cap
   rarely arms: never on the λ-probe's OR / sento / pb6 / general30 / lseu /
   interKP trees (under 2000 native iterations sampled), always on
   nursesched-medium, co-100, supportcase6 and h80x6320d (seed-0 census, 2026-11-15).
@@ -853,7 +853,7 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
 
 ### 5.1 Checkpoint cache
 
-- `PinStartStore::remember` records every stored node basis; the next
+- `BeersLpStartStore::remember` records every stored node basis; the next
   derive snapshots it before the workspace is overwritten, so a
   tag-addressed `setBasis` reinstalls it bit for bit. Only 39-86 % of the
   copies are ever activated, but skipping the rest needs basis lifetimes the
@@ -879,7 +879,7 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
   came from (`LpStartTag` in `HighsNodeQueue::OpenNode`; `keepStart` at
   branching and queueing, `releaseStart` when the node's stack entry goes,
   `preferStart` when `installNode` takes the node up).
-- `PinRoute::parentStart`: when a node solve off the edit log would leave a
+- `BeersLpRoute::parentStart`: when a node solve off the edit log would leave a
   wrong-signed unfix (`Engine::wrongSignedUnfixes`) and the named parent
   is still held (kept or cached), the parent is the start; else the start
   stays. Starts without a wrong-signed unfix are untouched, so trees that
@@ -900,7 +900,7 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
 - Kept states live outside the cache, keyed by serial with the holders of
   the nodes naming them; at most the budget in honest bytes and at most
   budget / `Engine::startBytes()` states (a released lean state).
-- **Budget growth** (`PinStartStore::keptBudget`): a kept state serves
+- **Budget growth** (`BeersLpStartStore::keptBudget`): a kept state serves
   nothing but a parent trigger (section 5.2), so the budget starts at
   32 MiB and doubles each time the store's trigger count doubles (1, 2, 4,
   8, 16 triggers: 64, 128, 256, 512, 1024 MiB); the cap is 512 MiB
@@ -1011,7 +1011,7 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
   (L/U, eta file, maps, A21 copies) and LP table once, however many entries
   share it. A checkpoint's bytes are by capacity, computed once at
   checkpoint time (`Checkpoint::heldBytes`).
-- `PinStartStore::memCheck` recounts the cache, then the kept states beyond
+- `BeersLpStartStore::memCheck` recounts the cache, then the kept states beyond
   it, then the live states and the workspace pool every max(64, entries / 4)
   records plus keeps; the count bounds act alone in between, so the byte
   bounds may be exceeded by the entries added since. Epoch sleep runs in the
@@ -1078,7 +1078,7 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
 ## 6. Report lines
 
 `BEERS_PIN_NODE_LP_REPORT` makes each backend print its lines once
-(`reportPin()`, called by the destructor for owners that did not). Every
+(`reportRoutes()`, called by the destructor for owners that did not). Every
 line is `NAME key=value ...`; seconds and giga-cycles are timing (omit
 REPORT in exact-log tests), every other key is deterministic. The
 identity panels of the squashed PR #49 review fixes and the structure
@@ -1171,14 +1171,14 @@ Removed options with their numbers. By kind:
 The trace variables of the other subsystems that the engine's reports sit
 next to (`BEERS_LAMBDA_PROBE_TRACE`, `BEERS_PADM_NODE_TRACE`,
 `BEERS_LAMBDA_CLEANUP_TRACE`) are not engine names. The adapter's tick
-constants are `kPinTickScale` 0.59, `kPinTickCap` 1.5 and
-`kPinTickCapMinIterations` 2000 (section 4.8). The two call-path settings
+constants are `kBeersLpTickScale` 0.59, `kBeersLpTickCap` 1.5 and
+`kBeersLpTickCapMinIterations` 2000 (section 4.8). The two call-path settings
 of the timing recovery round (the `-Bsymbolic-functions` link,
 `BEERS_LP_LOOP_STEP`) are build constants, not knobs (section 10).
 
 ## 8. Threading
 
-- Each `PinlpBackend` owns its route, lane, workspace and engines; engine
+- Each `BeersLpBackend` owns its route, lane, workspace and engines; engine
   objects are never shared between backends, so concurrent backends (tree
   workers, probe copies, parallel probe side workers) share nothing.
   `clone()` copies the engine switches, never engine state.
@@ -1186,7 +1186,7 @@ of the timing recovery round (the `-Bsymbolic-functions` link,
   backend; the epoch sleep and the tally run in the owner's memory check.
 - `retainedBytes()` is the one cross-thread read (a relaxed atomic the
   MIP's tree-memory check reads over the workers' LPs).
-- `Config::defaults()`, `PinAdapterConfig::get()` and the `Env`
+- `Config::defaults()`, `BeersLpAdapterConfig::get()` and the `Env`
   snapshot are thread-safe static initialisation; `g_timers` is a
   relaxed atomic. Setting the environment after the first backend was
   built has no effect.

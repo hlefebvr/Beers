@@ -102,8 +102,8 @@ struct Config {
   // least multiplier mass); magnitudes in the costs as stored.  The
   // measured-negative variants are in solver_options.md, Removed options.
   // entryPerturb is set programmatically only: off on the cleanup lane's
-  // LPs below its row gate (PinCleanupLane) and on workspaces of models
-  // outside the pair-tree route (PinlpRoute), off or on in the tests;
+  // LPs below its row gate (BeersLpCleanupLane) and on workspaces of models
+  // outside the pair-tree route (BeersLpRoute), off or on in the tests;
   // entryPerturbMultiplier is a test setter.
   bool entryPerturb = true;
   double entryPerturbMultiplier = 1.0;

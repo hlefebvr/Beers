@@ -618,8 +618,8 @@ bool HighsTreeSearchDriver::separateAndStoreBasis(HighsInt i) {
         // The node's separation re-solves on the node engine.
         struct SepaScope {
           HighsLpRelaxation& lp;
-          explicit SepaScope(HighsLpRelaxation& l) : lp(l) { lp.setPinSepaContext(true); }
-          ~SepaScope() { lp.setPinSepaContext(false); }
+          explicit SepaScope(HighsLpRelaxation& l) : lp(l) { lp.setBeersLpSepaContext(true); }
+          ~SepaScope() { lp.setBeersLpSepaContext(false); }
         } sepa_scope(worker.getLpRelaxation());
         worker.sepa_ptr_->separate(worker.search_ptr_->getLocalDomain());
       } else {

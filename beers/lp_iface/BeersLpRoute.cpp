@@ -5,12 +5,12 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file lp_iface/PinlpRoute.cpp
- * @brief The composite's node-engine route (PinlpRoute.h): the
+/**@file lp_iface/BeersLpRoute.cpp
+ * @brief The composite's node-engine route (BeersLpRoute.h): the
  * engine states, the edit log, engine solves and seeds, the effort charge
  * and row events on the loaded workspace.
  */
-#include "beers/lp_iface/PinlpRoute.h"
+#include "beers/lp_iface/BeersLpRoute.h"
 
 #include <algorithm>
 #include <chrono>
@@ -22,9 +22,9 @@
 #include "beers/data/env_flag.hpp"
 #include "beers/lp_iface/LpRouteTally.h"
 
-const PinAdapterConfig& PinAdapterConfig::get() {
-  static const PinAdapterConfig config = [] {
-    PinAdapterConfig c;
+const BeersLpAdapterConfig& BeersLpAdapterConfig::get() {
+  static const BeersLpAdapterConfig config = [] {
+    BeersLpAdapterConfig c;
     c.report = std::getenv("BEERS_PIN_NODE_LP_REPORT") != nullptr;
     // A number of MB, parsed strictly (env_flag.hpp); a value that is not
     // a number warns and keeps the scaled bound.
@@ -39,7 +39,7 @@ const PinAdapterConfig& PinAdapterConfig::get() {
   return config;
 }
 
-void PinlpBackend::PinRoute::parentStart() {
+void BeersLpBackend::BeersLpRoute::parentStart() {
   // A solve that continues the edit log starts where the tree left the
   // state.  Any other one (a restored checkpoint, a cold restore, a state
   // older than the log) diffs its bounds against the node in full: on pair
@@ -56,7 +56,7 @@ void PinlpBackend::PinRoute::parentStart() {
   // degenerate optimal faces, and the plunges below them branch worse.)
   // Without a held parent the start stays.
   uint64_t parent = 0;
-  const std::shared_ptr<PinNodeState> parentState = store.takeParent(parent);
+  const std::shared_ptr<BeersLpNodeState> parentState = store.takeParent(parent);
   beers::lp::Engine* e0 = live->engine();
   if (!ws || (e0->kind() != beers::lp::Engine::kPending &&
               live->logEpoch() == log_epoch && !dirty.overflow()))
@@ -82,8 +82,8 @@ void PinlpBackend::PinRoute::parentStart() {
   switchStart(parentState);
 }
 
-void PinlpBackend::PinRoute::switchStart(
-    const std::shared_ptr<PinNodeState>& state) {
+void BeersLpBackend::BeersLpRoute::switchStart(
+    const std::shared_ptr<BeersLpNodeState>& state) {
   // As a tag hit of setBasis: the next record starts a plunge when the state
   // is far back (or held outside the cache).
   live = state;
@@ -92,7 +92,7 @@ void PinlpBackend::PinRoute::switchStart(
   store.switchTo(state);
 }
 
-void PinlpBackend::PinRoute::makeUnique() {
+void BeersLpBackend::BeersLpRoute::makeUnique() {
   if (!live) return;
   // Copy before mutate: a shared or snapshot engine is replaced
   // by a live engine with its state; a live source that is still
@@ -105,7 +105,7 @@ void PinlpBackend::PinRoute::makeUnique() {
   const uint64_t epoch = live->logEpoch();
   std::unique_ptr<beers::lp::Engine> next(
       new beers::lp::Engine(engine->workspace(), *engine));
-  live = std::make_shared<PinNodeState>(std::move(next));
+  live = std::make_shared<BeersLpNodeState>(std::move(next));
   live->setLogEpoch(epoch);
   ++stats.derives;
   stats.derive_seconds +=
@@ -113,7 +113,7 @@ void PinlpBackend::PinRoute::makeUnique() {
           .count();
 }
 
-bool PinlpBackend::PinRoute::startSerial(const LpStartTag& tag,
+bool BeersLpBackend::BeersLpRoute::startSerial(const LpStartTag& tag,
                                            uint64_t& serial) {
   if (!enabled || mip_lp || !ws || !b.ownsPayload(tag.backend) ||
       tag.tags[0] > -2 ||
@@ -124,7 +124,7 @@ bool PinlpBackend::PinRoute::startSerial(const LpStartTag& tag,
   return true;
 }
 
-void PinlpBackend::PinRoute::abandon() {
+void BeersLpBackend::BeersLpRoute::abandon() {
   if (!live) return;
   const auto start = std::chrono::steady_clock::now();
   LpBasis basis;
@@ -146,9 +146,9 @@ void PinlpBackend::PinRoute::abandon() {
           .count();
 }
 
-void PinlpBackend::PinRoute::accumulateWorkspace() {
+void BeersLpBackend::BeersLpRoute::accumulateWorkspace() {
   if (!ws) return;
-  PinNodeStats& t = stats;
+  BeersLpNodeStats& t = stats;
   const beers::lp::Workspace& w = *ws;
   t.snapshots += w.snapshots;
   t.activations += w.activations;
@@ -211,9 +211,9 @@ void PinlpBackend::PinRoute::accumulateWorkspace() {
   }
 }
 
-void PinlpBackend::PinRoute::drop() {
+void BeersLpBackend::BeersLpRoute::drop() {
   if (ws) lpRouteTallyState(LpRouteStateEvent::kDrop);
-  noteStructuralDrop(&PinNodeStats::drops_all);
+  noteStructuralDrop(&BeersLpNodeStats::drops_all);
   abandon();
   saved.reset();
   store.clear();
@@ -224,21 +224,21 @@ void PinlpBackend::PinRoute::drop() {
   clearEditLog();
 }
 
-void PinlpBackend::PinRoute::noteEdits(bool cols, LpIndex num,
+void BeersLpBackend::BeersLpRoute::noteEdits(bool cols, LpIndex num,
                                          const LpIndex* set) {
   if (!enabled || !ws) return;
   dirty.note(cols ? 0 : 1, num, set, cols ? b.numCols() : b.numRows(),
              size_t(b.numCols() + b.numRows()));
 }
 
-void PinlpBackend::PinRoute::noteEditRange(bool cols, LpIndex from,
+void BeersLpBackend::BeersLpRoute::noteEditRange(bool cols, LpIndex from,
                                              LpIndex to) {
   if (!enabled || !ws) return;
   dirty.noteRange(cols ? 0 : 1, from, to, cols ? b.numCols() : b.numRows(),
                   size_t(b.numCols() + b.numRows()));
 }
 
-void PinlpBackend::PinRoute::clearEditLog(bool keepHistory) {
+void BeersLpBackend::BeersLpRoute::clearEditLog(bool keepHistory) {
   if (ws) {
     if (keepHistory)
       ws->editHistory.push(log_epoch, dirty.list(0), dirty.list(1),
@@ -251,7 +251,7 @@ void PinlpBackend::PinRoute::clearEditLog(bool keepHistory) {
   ++log_epoch;
 }
 
-void PinlpBackend::PinRoute::buildEdits(bool incremental) {
+void BeersLpBackend::BeersLpRoute::buildEdits(bool incremental) {
   // The standard backend's model views (no copy; valid until its next
   // mutating call, which comes after the engine solve).
   const LpSolverInterface& lp = standard();
@@ -274,7 +274,7 @@ void PinlpBackend::PinRoute::buildEdits(bool incremental) {
     edits.rows.push_back({i, row_lower[size_t(i)], row_upper[size_t(i)]});
 }
 
-bool PinlpBackend::PinRoute::buildEditsSince(uint64_t epoch) {
+bool BeersLpBackend::BeersLpRoute::buildEditsSince(uint64_t epoch) {
   if (!ws || epoch == 0 || dirty.overflow()) return false;
   std::vector<LpIndex>& cols = since[0];
   std::vector<LpIndex>& rows = since[1];
@@ -292,7 +292,7 @@ bool PinlpBackend::PinRoute::buildEditsSince(uint64_t epoch) {
   return true;
 }
 
-bool PinlpBackend::PinRoute::workspace() {
+bool BeersLpBackend::BeersLpRoute::workspace() {
   if (ws) return true;
   if (ws_refused) return false;
   const auto start = std::chrono::steady_clock::now();
@@ -349,7 +349,7 @@ bool PinlpBackend::PinRoute::workspace() {
   return true;
 }
 
-void PinlpBackend::PinRoute::fillResult(const beers::lp::Result& res,
+void BeersLpBackend::BeersLpRoute::fillResult(const beers::lp::Result& res,
                                           LpSolveResult& result) const {
   const beers::lp::Engine& engine = *live->engine();
   result.call_status = LpReturn::kOk;
@@ -400,7 +400,7 @@ void PinlpBackend::PinRoute::fillResult(const beers::lp::Result& res,
   if (!res.objectiveIsBound) result.objective = -kLpInf;
 }
 
-bool PinlpBackend::PinRoute::solve(
+bool BeersLpBackend::BeersLpRoute::solve(
     const LpSolveRequest& request, LpCount iteration_limit,
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
     LpCount& attempted) {
@@ -425,7 +425,7 @@ bool PinlpBackend::PinRoute::solve(
   return ok;
 }
 
-bool PinlpBackend::PinRoute::solveOnce(
+bool BeersLpBackend::BeersLpRoute::solveOnce(
     const LpSolveRequest& request, LpCount iteration_limit,
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
     LpCount& attempted) {
@@ -435,7 +435,7 @@ bool PinlpBackend::PinRoute::solveOnce(
     if (!workspace() || !standard().basisValid()) return false;
     LpBasis basis;
     standard().getBasis(basis);
-    live = std::make_shared<PinNodeState>(
+    live = std::make_shared<BeersLpNodeState>(
         std::unique_ptr<beers::lp::Engine>(new beers::lp::Engine(ws, basis)));
     ++stats.native_starts;
     lpRouteTallyState(LpRouteStateEvent::kColdStart);
@@ -456,10 +456,10 @@ bool PinlpBackend::PinRoute::solveOnce(
     if (!cold) ++stats.full_diffs;
   }
   stats.edits += LpCount(edits.cols.size() + edits.rows.size());
-  beers::lp::Request pin_request;
-  pin_request.cutoff = request.objective_cutoff;
-  pin_request.iterationLimit = iteration_limit;
-  pin_request.timeLimit =
+  beers::lp::Request engine_request;
+  engine_request.cutoff = request.objective_cutoff;
+  engine_request.iterationLimit = iteration_limit;
+  engine_request.timeLimit =
       request.time_limit < kLpInf
           ? std::max(0.0,
                      request.time_limit -
@@ -467,9 +467,9 @@ bool PinlpBackend::PinRoute::solveOnce(
                              std::chrono::steady_clock::now() - whole_start)
                              .count())
           : kLpInf;
-  pin_request.interrupt = request.interrupt;
+  engine_request.interrupt = request.interrupt;
   const auto start = std::chrono::steady_clock::now();
-  beers::lp::Result res = engine.solve(edits, pin_request);
+  beers::lp::Result res = engine.solve(edits, engine_request);
   const double seconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
           .count();
@@ -518,42 +518,42 @@ bool PinlpBackend::PinRoute::solveOnce(
   return true;
 }
 
-void PinlpBackend::PinRoute::chargeEffort(LpCount iterations) {
+void BeersLpBackend::BeersLpRoute::chargeEffort(LpCount iterations) {
   // The engine's own iteration solve work since the last charge
   // (work units of BasisFactor::iterationWork, calibrated to native
   // synthetic ticks).
   double ticks = work.charge(ws ? ws->ds.factor().iterationWork() : work.seen);
-  // Cap at kPinTickCap x the running native ticks-per-iteration mean (seed
-  // and native fallback solves on this backend) once kPinTickCapMinIterations
+  // Cap at kBeersLpTickCap x the running native ticks-per-iteration mean (seed
+  // and native fallback solves on this backend) once kBeersLpTickCapMinIterations
   // native iterations were sampled; no estimate, no cap.  No floor (dropped
   // 2026-11-15).
   charge_uncapped += ticks;
   if (native_iteration_sum > 0 &&
-      native_iteration_sum >= kPinTickCapMinIterations) {
+      native_iteration_sum >= kBeersLpTickCapMinIterations) {
     const double unit =
         (native_tick_sum / native_iteration_sum) * double(iterations + 1);
-    ticks = std::min(ticks, kPinTickCap * unit);
+    ticks = std::min(ticks, kBeersLpTickCap * unit);
   }
-  // Wall calibration (kPinTickScale): every tick budget sees the
+  // Wall calibration (kBeersLpTickScale): every tick budget sees the
   // wall it was tuned for on native.
-  ticks *= kPinTickScale;
+  ticks *= kBeersLpTickScale;
   standard().addExternalEffort(ticks);
   stats.ticks += ticks;
 }
 
-void PinlpBackend::PinRoute::seed(const LpSolveResult& native, double seconds,
+void BeersLpBackend::BeersLpRoute::seed(const LpSolveResult& native, double seconds,
                                     const std::atomic<bool>* interrupt) {
   if (live || !standard().basisValid() || !workspace()) return;
   const auto start = std::chrono::steady_clock::now();
   LpBasis basis;
   standard().getBasis(basis);
-  live = std::make_shared<PinNodeState>(
+  live = std::make_shared<BeersLpNodeState>(
       std::unique_ptr<beers::lp::Engine>(new beers::lp::Engine(ws, basis)));
   buildEdits(false);
-  beers::lp::Request pin_request;
-  pin_request.timeLimit = seconds;
-  pin_request.interrupt = interrupt;
-  const beers::lp::Result res = live->engine()->solve(edits, pin_request);
+  beers::lp::Request engine_request;
+  engine_request.timeLimit = seconds;
+  engine_request.interrupt = interrupt;
+  const beers::lp::Result res = live->engine()->solve(edits, engine_request);
   clearEditLog(true);
   live->setLogEpoch(log_epoch);
   chargeEffort(res.iterations);
@@ -578,29 +578,29 @@ void PinlpBackend::PinRoute::seed(const LpSolveResult& native, double seconds,
   last_result.max_dual_infeasibility = live->engine()->maxDualInfeasibility();
 }
 
-bool PinlpBackend::PinRoute::synchronizeForRawAccess() {
+bool BeersLpBackend::BeersLpRoute::synchronizeForRawAccess() {
   const bool solved = live && current;
   abandon();
   // Native factors and scalar statuses must be truthful on the raw escape
   // hatch too: this uncommon path pays for a native warm solve, which the
   // standard backend runs when it is told so (onDelegateEvent).
-  if (solved) b.native_pin_iterations_ = 0;
+  if (solved) b.native_engine_iterations_ = 0;
   return solved;
 }
 
-bool PinlpBackend::PinRoute::rowEventReady() const {
+bool BeersLpBackend::BeersLpRoute::rowEventReady() const {
   return enabled && ws && ws->ds.loaded() && ws->ds.numRow() == b.numRows() &&
          ws->ds.numCol() == b.numCols();
 }
 
-void PinlpBackend::PinRoute::prepareRowEvent() {
+void BeersLpBackend::BeersLpRoute::prepareRowEvent() {
   invalidateResult();
   if (live && live->engine()->kind() == beers::lp::Engine::kPending) abandon();
   // The cleanup lane runs on its own model (dropped as before).
   b.clean_->drop();
 }
 
-bool PinlpBackend::PinRoute::appendRows(LpIndex num, const double* lower,
+bool BeersLpBackend::BeersLpRoute::appendRows(LpIndex num, const double* lower,
                                           const double* upper, LpIndex num_nz,
                                           const LpIndex* start,
                                           const LpIndex* index,
@@ -631,7 +631,7 @@ bool PinlpBackend::PinRoute::appendRows(LpIndex num, const double* lower,
   return true;
 }
 
-bool PinlpBackend::PinRoute::deleteRows(const std::vector<uint8_t>& del) {
+bool BeersLpBackend::BeersLpRoute::deleteRows(const std::vector<uint8_t>& del) {
   beers::lp::DualSimplex& ds = ws->ds;
   const bool ok = ds.deleteRows(del.data());
   if (ds.numRow() != b.numRows() || !ok) return false;
@@ -652,7 +652,7 @@ bool PinlpBackend::PinRoute::deleteRows(const std::vector<uint8_t>& del) {
   return true;
 }
 
-bool PinlpBackend::PinRoute::seedProbe(bool mip_workspace) {
+bool BeersLpBackend::BeersLpRoute::seedProbe(bool mip_workspace) {
   if (!enabled || standard().nativeSolveRequired()) return false;
   if (live) return current;
   if (b.lastResult().status != LpStatus::kOptimal) return false;
@@ -664,7 +664,7 @@ bool PinlpBackend::PinRoute::seedProbe(bool mip_workspace) {
   return live && current;
 }
 
-bool PinlpBackend::PinRoute::trySolve(
+bool BeersLpBackend::BeersLpRoute::trySolve(
     const LpSolveRequest& request, LpCount iteration_limit,
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
     Attempt& attempt) {
@@ -768,7 +768,7 @@ bool PinlpBackend::PinRoute::trySolve(
   return false;
 }
 
-void PinlpBackend::PinRoute::afterNative(
+void BeersLpBackend::BeersLpRoute::afterNative(
     const Attempt& attempt, const LpSolveRequest& request,
     const LpSolveResult& result, double seconds, double native_ticks,
     std::chrono::steady_clock::time_point whole_start) {
@@ -812,7 +812,7 @@ void PinlpBackend::PinRoute::afterNative(
          request.interrupt);
 }
 
-bool PinlpBackend::PinRoute::restore(const LpBasis& basis) {
+bool BeersLpBackend::BeersLpRoute::restore(const LpBasis& basis) {
   if (!(enabled && ws && basis.valid &&
         basis.col_status.size() == size_t(b.numCols()) &&
         basis.row_status.size() == size_t(b.numRows())))
@@ -832,7 +832,7 @@ bool PinlpBackend::PinRoute::restore(const LpBasis& basis) {
     ++stats.hit_self;
     return true;
   }
-  std::shared_ptr<PinNodeState> hit;
+  std::shared_ptr<BeersLpNodeState> hit;
   if (tagged && store.restoreBySerial(serial, hit)) {
     live = std::move(hit);
     invalidateResult();
@@ -856,7 +856,7 @@ bool PinlpBackend::PinRoute::restore(const LpBasis& basis) {
   }
   // Miss: install with a cold start at the next solve.  The native basis
   // follows on abandon (which syncs from the engine's statuses).
-  live = std::make_shared<PinNodeState>(
+  live = std::make_shared<BeersLpNodeState>(
       std::unique_ptr<beers::lp::Engine>(new beers::lp::Engine(ws, basis)));
   store.setPlungeNext(true);
   invalidateResult();

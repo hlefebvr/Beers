@@ -190,7 +190,7 @@ struct Workspace {
 // epoch it pins (null once released for a start) and its row set.  An
 // incremental tally keeps these for snapshots nothing else reaches and
 // counts them with MemoryTally::addUnique / addEpoch / addTable
-// (PinStartStore's sealed kept states); a snapshot is not changed by
+// (BeersLpStartStore's sealed kept states); a snapshot is not changed by
 // anything but calls on it, so the figures hold until it is used.
 struct SnapshotPart {
   size_t ownBytes = 0, checkpointBytes = 0;

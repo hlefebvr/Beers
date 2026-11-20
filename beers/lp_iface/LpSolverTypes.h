@@ -68,9 +68,9 @@ enum class LpSense { kMinimize = 0, kMaximize };
 // Which implementation sits behind an LpSolverInterface, for identity and
 // basis payloads.  The enumerators name the implementations; nothing else
 // in the neutral layer does.  kNone names none (an LpBasis without
-// payload); kDefault is the default backend; kPinlp is the node-engine
-// composite (PinlpBackend) over it.
-enum class LpBackendKind { kNone = 0, kDefault, kPinlp };
+// payload); kDefault is the default backend; kBeersLp is the node-engine
+// composite (BeersLpBackend) over it.
+enum class LpBackendKind { kNone = 0, kDefault, kBeersLp };
 
 // Outcome of one solve.  The mapping from each backend's native statuses is
 // in the design note (status mapping table) and in each backend.
@@ -414,9 +414,9 @@ enum LpExternalChange : uint32_t {
   kLpExternalChangeOptions = 1u << 4,
 };
 
-// The node engine over the standard backend: kPinlp wraps it in the
-// pinlp composite (PinlpBackend), kNone builds it alone.
-enum class LpNodeEngine { kNone = 0, kPinlp };
+// The node engine over the standard backend: kBeersLp wraps it in the
+// pinlp composite (BeersLpBackend), kNone builds it alone.
+enum class LpNodeEngine { kNone = 0, kBeersLp };
 // "none" / "pinlp".
 const char* lpNodeEngineName(LpNodeEngine engine);
 bool lpNodeEngineFromString(const std::string& name, LpNodeEngine& engine);

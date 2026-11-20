@@ -118,7 +118,7 @@ class HighsLpBackend : public LpSolverInterface {
   bool nativeSolveRequired() const override {
     return chain_ != nullptr || num_crossed_ != 0;
   }
-  // An owning composite's engine charge (PinlpBackend), its own term of
+  // An owning composite's engine charge (BeersLpBackend), its own term of
   // nativeEffort().
   bool addExternalEffort(double native_effort) override {
     external_effort_ += native_effort;
@@ -491,7 +491,7 @@ class HighsLpBackend : public LpSolverInterface {
 };
 
 // ---- Selection from HiGHS options ------------------------------------------
-// The node engine the solver option bilevel_node_lp_engine selects: kPinlp
+// The node engine the solver option bilevel_node_lp_engine selects: kBeersLp
 // when on (the default), kNone when off.  Every LP that carries routed
 // hints takes it from the options of the model it serves, so the choice is
 // per solver instance, not process-wide.

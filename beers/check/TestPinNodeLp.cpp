@@ -1,4 +1,4 @@
-// Tests of the node-LP engine composite (PinlpBackend over the HiGHS LP
+// Tests of the node-LP engine composite (BeersLpBackend over the HiGHS LP
 // backend): the composite's routes and fallbacks, the neutral route surface (hints, kept
 // starts, retained bytes), the checkpoint cache and the cleanup lane, each
 // compared with the native solver on the same LPs.
@@ -14,10 +14,10 @@
 #include <vector>
 
 #include "beers/lp_iface/HighsLpBackend.h"
-#include "beers/lp_iface/PinlpBackend.h"
-#include "beers/lp_iface/PinlpRoute.h"
-#include "beers/lp_iface/PinCleanupLane.h"
-#include "beers/lp_iface/PinStartStore.h"
+#include "beers/lp_iface/BeersLpBackend.h"
+#include "beers/lp_iface/BeersLpRoute.h"
+#include "beers/lp_iface/BeersLpCleanupLane.h"
+#include "beers/lp_iface/BeersLpStartStore.h"
 #include "beers/lp/Env.h"
 #include "beers/lp/Timers.h"
 #include "mip/HighsLpRelaxation.h"
@@ -26,10 +26,10 @@
 namespace {
 // The default composite: pinlp over the HiGHS adapter, with the
 // adapter's set-up reachable by name.
-class PinKernel : public PinlpBackend {
+class PinKernel : public BeersLpBackend {
  public:
   PinKernel()
-      : PinlpBackend(std::unique_ptr<LpSolverInterface>(new HighsLpBackend())) {}
+      : BeersLpBackend(std::unique_ptr<LpSolverInterface>(new HighsLpBackend())) {}
   HighsLpBackend& native() { return *HighsLpBackend::from(this); }
   const HighsLpBackend& native() const { return *HighsLpBackend::from(this); }
   HighsStatus setHighsOptionValue(const std::string& name, double value) {
@@ -58,14 +58,14 @@ LpModel smallModel(LpSense sense=LpSense::kMinimize) {
   m.a_value={1,1,2,1,-1,1,1,1};
   return m;
 }
-void setup(PinlpBackend& b, const LpModel& model, bool enabled) {
-  b.enablePinNodeLp(enabled);
+void setup(BeersLpBackend& b, const LpModel& model, bool enabled) {
+  b.enableNodeLp(enabled);
   LpSettings settings; settings.method=LpMethod::kDualSimplex;
   settings.presolve=LpToggle::kOff; settings.threads=LpThreads::kSerial;
   check(b.configure(settings)!=LpReturn::kError,"configure");
   check(b.loadModel(model)!=LpReturn::kError,"load");
 }
-LpSolveResult solve(PinlpBackend& b, bool hint=true) {
+LpSolveResult solve(BeersLpBackend& b, bool hint=true) {
   LpSolveRequest r; r.method=LpMethod::kDualSimplex;
   r.presolve=LpToggle::kOff;
   if (hint) r.hints=kLpHintBilevelPairTree;
@@ -73,8 +73,8 @@ LpSolveResult solve(PinlpBackend& b, bool hint=true) {
   check(b.solve(r,result)!=LpReturn::kError,"solve call");
   return result;
 }
-void compare(PinlpBackend& kernel, PinlpBackend& reference, const char* label) {
-  const auto accepted_before=kernel.pinNodeStats().accepted;
+void compare(BeersLpBackend& kernel, BeersLpBackend& reference, const char* label) {
+  const auto accepted_before=kernel.nodeStats().accepted;
   auto a=solve(kernel), b=solve(reference);
   check(a.status==b.status,std::string(label)+": status");
   if (a.status==LpStatus::kOptimal) {
@@ -83,7 +83,7 @@ void compare(PinlpBackend& kernel, PinlpBackend& reference, const char* label) {
     check(a.max_dual_infeasibility<=1e-7,std::string(label)+": dual residual");
     check(kernel.primalValuesValid() && kernel.dualValuesValid(),"valid solution");
     LpBasis basis; kernel.getBasis(basis); check(basis.valid,"valid basis");
-    if (kernel.pinNodeStats().accepted>accepted_before && kernel.hasFactorization()) {
+    if (kernel.nodeStats().accepted>accepted_before && kernel.hasFactorization()) {
       const double* weights=kernel.dualEdgeWeights();
       if (weights) {
         std::vector<double> copy(weights,weights+kernel.numRows()), inverse(kernel.numRows());
@@ -107,15 +107,15 @@ void scenarios() {
     setup(kernel,model,true); setup(reference,model,false);
     compare(kernel,reference,"bootstrap");
     compare(kernel,reference,"seed and zero pivot");
-    check(kernel.pinNodeStats().accepted>0,"kernel gate actually fired");
-    const auto seeds_before_reconfigure=(kernel.pinNodeStats().seeds+kernel.pinNodeStats().native_starts);
+    check(kernel.nodeStats().accepted>0,"kernel gate actually fired");
+    const auto seeds_before_reconfigure=(kernel.nodeStats().seeds+kernel.nodeStats().native_starts);
     LpSettings repeated_settings; repeated_settings.method=LpMethod::kDualSimplex;
     repeated_settings.presolve=LpToggle::kOff; repeated_settings.threads=LpThreads::kSerial;
     repeated_settings.primal_feasibility_tolerance=1e-7;
     repeated_settings.dual_feasibility_tolerance=1e-7;
     kernel.configure(repeated_settings);
     compare(kernel,reference,"identical settings retain engine state");
-    check((kernel.pinNodeStats().seeds+kernel.pinNodeStats().native_starts)==seeds_before_reconfigure,"repeated configure avoids tableau rebuild");
+    check((kernel.nodeStats().seeds+kernel.nodeStats().native_starts)==seeds_before_reconfigure,"repeated configure avoids tableau rebuild");
     int unchanged_col=0; double unchanged_lo=0, unchanged_up=9;
     kernel.changeColBounds(1,&unchanged_col,&unchanged_lo,&unchanged_up);
     reference.changeColBounds(1,&unchanged_col,&unchanged_lo,&unchanged_up);
@@ -126,7 +126,7 @@ void scenarios() {
     compare(kernel,reference,"mutable overlays reset from canonical certificate");
     check(std::abs(kernel.colValues()[0]-canonical_x)<1e-8,"reused certificate republishes primal point");
     LpBasis cached_parent; kernel.getBasis(cached_parent);
-    const auto hits_before=kernel.pinNodeStats().cache_hits;
+    const auto hits_before=kernel.nodeStats().cache_hits;
     unchanged_up=0;
     kernel.changeColBounds(1,&unchanged_col,&unchanged_lo,&unchanged_up);
     reference.changeColBounds(1,&unchanged_col,&unchanged_lo,&unchanged_up);
@@ -136,7 +136,7 @@ void scenarios() {
     reference.changeColBounds(1,&unchanged_col,&unchanged_lo,&unchanged_up);
     kernel.setBasis(cached_parent);
     compare(kernel,reference,"cached numerical parent restoration");
-    check(kernel.pinNodeStats().cache_hits>hits_before,"basis checkpoint hit counter fired");
+    check(kernel.nodeStats().cache_hits>hits_before,"basis checkpoint hit counter fired");
     for (int round=0;round<8;++round) {
       const int col=round%2; double lo=0, up=round%3==0 ? 0 : 10;
       kernel.changeColBounds(1,&col,&lo,&up); reference.changeColBounds(1,&col,&lo,&up);
@@ -151,7 +151,7 @@ void scenarios() {
       kernel.changeRowBounds(1,&row,&lo,&up); reference.changeRowBounds(1,&row,&lo,&up);
       compare(kernel,reference,"restore row bound");
     }
-    check(kernel.pinNodeStats().iterations+kernel.pinNodeStats().declined_iterations>0,"independent pivots actually ran");
+    check(kernel.nodeStats().iterations+kernel.nodeStats().declined_iterations>0,"independent pivots actually ran");
     // Snapshot restoration keeps the numerical state, not just a basis.
     LpBasis parent; kernel.getBasis(parent);
     check(kernel.saveIterate()==LpReturn::kOk,"save numerical state");
@@ -178,17 +178,17 @@ void scenarios() {
     LpSolveRequest limited; limited.hints=kLpHintBilevelPairTree;
     limited.method=LpMethod::kDualSimplex; limited.work_limit=0;
     LpSolveResult limited_result;
-    const auto accepted=kernel.pinNodeStats().accepted;
+    const auto accepted=kernel.nodeStats().accepted;
     kernel.solve(limited,limited_result);
-    check(kernel.pinNodeStats().accepted==accepted,"finite work bypasses kernel");
+    check(kernel.nodeStats().accepted==accepted,"finite work bypasses kernel");
     limited.work_limit=kLpInf; limited.iteration_limit=0;
     kernel.solve(limited,limited_result);
-    check(kernel.pinNodeStats().accepted==accepted,"finite iteration bypasses kernel");
+    check(kernel.nodeStats().accepted==accepted,"finite iteration bypasses kernel");
     // Invalid bootstrap factors must be refused rather than published.
     kernel.setHighsOptionValue("time_limit",0.0);
     LpSolveRequest sticky; sticky.hints=kLpHintBilevelPairTree;
     kernel.solve(sticky,limited_result);
-    check(kernel.pinNodeStats().accepted==accepted,"sticky time limit bypasses kernel");
+    check(kernel.nodeStats().accepted==accepted,"sticky time limit bypasses kernel");
     kernel.setHighsOptionValue("time_limit",kHighsInf);
     compare(kernel,reference,"recover from sticky time limit");
   }
@@ -199,7 +199,7 @@ bool pruned(const LpSolveResult& r,double cutoff) {
   return r.status==LpStatus::kObjectiveCutoff || r.status==LpStatus::kInfeasible ||
       (r.status==LpStatus::kOptimal && r.objective>cutoff);
 }
-LpSolveResult solveWith(PinlpBackend& b,double cutoff,LpCount iterations=kLpCountInf) {
+LpSolveResult solveWith(BeersLpBackend& b,double cutoff,LpCount iterations=kLpCountInf) {
   LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff;
   r.hints=kLpHintBilevelPairTree;
   r.objective_cutoff=cutoff; r.iteration_limit=iterations;
@@ -210,7 +210,7 @@ LpSolveResult solveWith(PinlpBackend& b,double cutoff,LpCount iterations=kLpCoun
 // The tree's Farkas consumer (HighsLpRelaxation::storeDualInfProof): w > 0
 // pairs with row upper, w < 0 with row lower; the proof w^T A x <= rhs must
 // be violated by every x in the column box.
-void checkFarkas(PinlpBackend& b,const char* label,bool strict=true) {
+void checkFarkas(BeersLpBackend& b,const char* label,bool strict=true) {
   bool has_ray=false; LpSparseVector w;
   check(b.getFarkasRay(has_ray,w)==LpReturn::kOk && has_ray,std::string(label)+": ray exported");
   check(b.lastResult().basis_valid,std::string(label)+": basis valid with ray");
@@ -233,17 +233,17 @@ void checkFarkas(PinlpBackend& b,const char* label,bool strict=true) {
   }
   check(minimum>rhs+1e-9,std::string(label)+": proof min_x w^T A x > rhs");
 }
-void compareSparse(PinlpBackend& kernel,PinlpBackend& reference,const char* label,
+void compareSparse(BeersLpBackend& kernel,BeersLpBackend& reference,const char* label,
                    double cutoff=kLpInf) {
   auto a=solveWith(kernel,cutoff), b=solveWith(reference,cutoff);
   const std::string l(label);
   if (pruned(a,cutoff) || pruned(b,cutoff)) {
     check(pruned(a,cutoff) && pruned(b,cutoff),l+": prune-equivalent status");
-    if (a.status==LpStatus::kInfeasible && kernel.pinNodeStats().status[3]>0) checkFarkas(kernel,(l+" [kernel]").c_str());
+    if (a.status==LpStatus::kInfeasible && kernel.nodeStats().status[3]>0) checkFarkas(kernel,(l+" [kernel]").c_str());
     if (b.status==LpStatus::kInfeasible) checkFarkas(reference,(l+" [native]").c_str(),false);
     if (a.status==LpStatus::kObjectiveCutoff) {
       check(kernel.dualValuesValid() && kernel.rowDuals().size()==size_t(kernel.numRows()),l+": cutoff duals");
-      if (kernel.pinNodeStats().status[2]>0)
+      if (kernel.nodeStats().status[2]>0)
         check(a.objective>cutoff,l+": cutoff objective is the verified bound above the cutoff");
     }
     return;
@@ -278,7 +278,7 @@ void compareSparse(PinlpBackend& kernel,PinlpBackend& reference,const char* labe
   LpBasis basis; kernel.getBasis(basis); check(basis.valid && basis.exact,l+": valid basis");
 }
 // Basis-matrix exports of the sparse engine equal native's on the same basis.
-void compareExports(PinlpBackend& kernel,PinlpBackend& reference,const char* label) {
+void compareExports(BeersLpBackend& kernel,BeersLpBackend& reference,const char* label) {
   LpBasis basis; kernel.getBasis(basis);
   LpBasis plain=basis; plain.payload_backend=LpBackendKind::kNone;
   plain.payload_tags[0]=plain.payload_tags[1]=-1;
@@ -315,9 +315,9 @@ void sparseScenarios() {
   PinKernel kernel,reference;
   setup(kernel,model,true); setup(reference,model,false);
   compareSparse(kernel,reference,"sparse bootstrap");
-  check(kernel.pinNodeStats().seeds==1,"seed after the native optimum");
+  check(kernel.nodeStats().seeds==1,"seed after the native optimum");
   compareSparse(kernel,reference,"sparse zero pivot");
-  check(kernel.pinNodeStats().accepted>0 && kernel.pinNodeStats().zero_pivot>0,"sparse accepted zero pivot");
+  check(kernel.nodeStats().accepted>0 && kernel.nodeStats().zero_pivot>0,"sparse accepted zero pivot");
   compareExports(kernel,reference,"exports at seed");
   // Pins, releases and row pins with a nonzero rhs.
   for (int round=0;round<8;++round) {
@@ -334,18 +334,18 @@ void sparseScenarios() {
     kernel.changeRowBounds(1,&row,&lo,&up); reference.changeRowBounds(1,&row,&lo,&up);
     compareSparse(kernel,reference,"sparse row release");
   }
-  check(kernel.pinNodeStats().iterations>0,"sparse pivots ran");
-  check(kernel.pinNodeStats().full_diffs==0,"warm path used the edit log only");
+  check(kernel.nodeStats().iterations>0,"sparse pivots ran");
+  check(kernel.nodeStats().full_diffs==0,"warm path used the edit log only");
   compareExports(kernel,reference,"exports after pivots");
   // Infeasible node (x, y <= 1 against x + y >= 3): returned, not declined,
   // with a ray the tree's proof builder accepts.
   {
     const int cols[2]={0,1}; const double lo[2]={0,0}, up[2]={1,1};
-    const auto declined=kernel.pinNodeStats().declined;
+    const auto declined=kernel.nodeStats().declined;
     kernel.changeColBounds(2,cols,lo,up); reference.changeColBounds(2,cols,lo,up);
     compareSparse(kernel,reference,"sparse infeasible node");
     check(kernel.lastResult().status==LpStatus::kInfeasible,"sparse infeasible status");
-    check(kernel.pinNodeStats().declined==declined && kernel.pinNodeStats().status[3]>0,
+    check(kernel.nodeStats().declined==declined && kernel.nodeStats().status[3]>0,
           "infeasible node answered by the engine");
     const double up2[2]={10,10};
     kernel.changeColBounds(2,cols,lo,up2); reference.changeColBounds(2,cols,lo,up2);
@@ -360,16 +360,16 @@ void sparseScenarios() {
     kernel.changeRowBounds(1,&row,&lo,&up); reference.changeRowBounds(1,&row,&lo,&up);
     compareSparse(kernel,reference,"sparse cutoff child",parent+0.5);
     lo=3; kernel.changeRowBounds(1,&row,&lo,&up); reference.changeRowBounds(1,&row,&lo,&up);
-    const auto tags=kernel.pinNodeStats().hit_tag;
+    const auto tags=kernel.nodeStats().hit_tag;
     kernel.setBasis(parent_basis);
-    check(kernel.pinNodeStats().hit_tag==tags+1,"tagged checkpoint hit");
+    check(kernel.nodeStats().hit_tag==tags+1,"tagged checkpoint hit");
     compareSparse(kernel,reference,"sparse restored parent");
     check(std::abs(kernel.objectiveValue()-parent)<1e-9*(1+std::abs(parent)),"restored parent objective");
     // M4e: the restore replays the edits since the parent's epoch from the
     // edit history instead of a full diff.
     // (a parent whose state is a shared base after zero-pivot solves has no
     // epoch: full diff).
-    check(kernel.pinNodeStats().full_diffs+kernel.pinNodeStats().log_replays>0,
+    check(kernel.nodeStats().full_diffs+kernel.nodeStats().log_replays>0,
           "restore path diffs the bounds (full or edit history)");
     // The same statuses without the tag: hash path.
     LpBasis untagged=parent_basis; untagged.payload_backend=LpBackendKind::kNone;
@@ -377,9 +377,9 @@ void sparseScenarios() {
     lo=4; kernel.changeRowBounds(1,&row,&lo,&up); reference.changeRowBounds(1,&row,&lo,&up);
     compareSparse(kernel,reference,"sparse child before hash restore");
     lo=3; kernel.changeRowBounds(1,&row,&lo,&up); reference.changeRowBounds(1,&row,&lo,&up);
-    const auto hashes=kernel.pinNodeStats().hit_hash+kernel.pinNodeStats().hit_same;
+    const auto hashes=kernel.nodeStats().hit_hash+kernel.nodeStats().hit_same;
     kernel.setBasis(untagged);
-    check(kernel.pinNodeStats().hit_hash+kernel.pinNodeStats().hit_same>hashes,"status hash hit");
+    check(kernel.nodeStats().hit_hash+kernel.nodeStats().hit_same>hashes,"status hash hit");
     compareSparse(kernel,reference,"sparse hash restored parent");
   }
   // Foreign basis: the slack basis -> cold start in the engine.
@@ -388,10 +388,10 @@ void sparseScenarios() {
     slack.col_status.assign(model.num_col,LpBasisStatus::kLower);
     slack.row_status.assign(model.num_row,LpBasisStatus::kBasic);
     slack.col_status[2]=LpBasisStatus::kZero;
-    const auto cold=kernel.pinNodeStats().cold;
+    const auto cold=kernel.nodeStats().cold;
     kernel.setBasis(slack);
     compareSparse(kernel,reference,"sparse cold restore");
-    check(kernel.pinNodeStats().cold==cold+1 && kernel.pinNodeStats().cold_restores>0,"cold restore in engine");
+    check(kernel.nodeStats().cold==cold+1 && kernel.nodeStats().cold_restores>0,"cold restore in engine");
   }
   // Iterate snapshot.
   {
@@ -417,11 +417,11 @@ void sparseScenarios() {
   {
     const int cols[2]={0,1}; const double lo[2]={0,0}, up[2]={0,0};
     kernel.changeColBounds(2,cols,lo,up); reference.changeColBounds(2,cols,lo,up);
-    const auto declined=kernel.pinNodeStats().declined;
+    const auto declined=kernel.nodeStats().declined;
     auto a=solveWith(kernel,kLpInf,1);
     check(a.status==LpStatus::kIterationLimit || a.status==LpStatus::kOptimal ||
           a.status==LpStatus::kInfeasible,"iteration-limited outcome");
-    check(a.simplex_iterations<=1 && kernel.pinNodeStats().declined==declined,"iteration limit not declined");
+    check(a.simplex_iterations<=1 && kernel.nodeStats().declined==declined,"iteration limit not declined");
     const double up2[2]={10,10};
     kernel.changeColBounds(2,cols,lo,up2); reference.changeColBounds(2,cols,lo,up2);
     compareSparse(kernel,reference,"sparse after iteration limit");
@@ -432,18 +432,18 @@ void sparseScenarios() {
     check(std::abs(readonly.highs().getInfo().objective_function_value-kernel.objectiveValue())<1e-7,
           "raw access synchronizes");
     compareSparse(kernel,reference,"sparse after raw access");
-    const auto loads=kernel.pinNodeStats().loads;
+    const auto loads=kernel.nodeStats().loads;
     kernel.changeCoefficient(0,0,1.1); reference.changeCoefficient(0,0,1.1);
     compareSparse(kernel,reference,"sparse structural edit");
     compareSparse(kernel,reference,"sparse after structural edit");
-    check(kernel.pinNodeStats().loads==loads+1,"workspace reloaded after structural edit");
+    check(kernel.nodeStats().loads==loads+1,"workspace reloaded after structural edit");
   }
   // Maximize: refused by the engine, every solve is native.
   {
     PinKernel kmax,rmax;
     setup(kmax,smallModel(LpSense::kMaximize),true); setup(rmax,smallModel(LpSense::kMaximize),false);
     compareSparse(kmax,rmax,"maximize bootstrap"); compareSparse(kmax,rmax,"maximize second");
-    check(kmax.pinNodeStats().accepted==0 && kmax.pinNodeStats().seed_size_refusals>0,"maximize refused");
+    check(kmax.nodeStats().accepted==0 && kmax.nodeStats().seed_size_refusals>0,"maximize refused");
   }
 }
 
@@ -470,12 +470,12 @@ void sparseScaledInfeasible() {
   const int col=1; const double lo=0;
   {
     const double up=1e-6-1e-8;  // y <= 1 - 1e-2
-    const auto declined=kernel.pinNodeStats().declined;
-    const auto infeasible=kernel.pinNodeStats().status[3];
+    const auto declined=kernel.nodeStats().declined;
+    const auto infeasible=kernel.nodeStats().status[3];
     kernel.changeColBounds(1,&col,&lo,&up); reference.changeColBounds(1,&col,&lo,&up);
     compareSparse(kernel,reference,"scaled infeasible node");
     check(kernel.lastResult().status==LpStatus::kInfeasible,"scaled infeasible status");
-    check(kernel.pinNodeStats().declined==declined && kernel.pinNodeStats().status[3]==infeasible+1,
+    check(kernel.nodeStats().declined==declined && kernel.nodeStats().status[3]==infeasible+1,
           "scaled infeasible node answered by the engine");
     checkFarkas(kernel,"scaled infeasible node [kernel, exact]");
   }
@@ -526,7 +526,7 @@ void sparseRandomSequences() {
       const double cutoff=(rng()%4==0) ? 3.0+(rng()%5) : kLpInf;
       compareSparse(kernel,reference,"random step",cutoff);
     }
-    check(kernel.pinNodeStats().accepted>0,"random sequence accepted solves");
+    check(kernel.nodeStats().accepted>0,"random sequence accepted solves");
   }
 }
 
@@ -572,7 +572,7 @@ void sparseSharedSnapshots() {
       }
       compareSparse(kernel,reference,"shared step",(rng()%5==0) ? 2.0+(rng()%4) : kLpInf);
     }
-    shared+=kernel.pinSharedSnapshots();
+    shared+=kernel.sharedSnapshots();
   }
   check(shared>0,"zero-pivot states shared their base checkpoint");
 }
@@ -607,11 +607,11 @@ void sparseWorkCharge() {
   for (int step=0;step<120;++step) {
     const int j=rng()%cols; const double lo=0, up=(rng()%3)==0 ? 0.0 : 1.0+(rng()%3);
     kernel.changeColBounds(1,&j,&lo,&up); reference.changeColBounds(1,&j,&lo,&up);
-    const int64_t pivots0=kernel.pinNodeStats().iterations;
+    const int64_t pivots0=kernel.nodeStats().iterations;
     const double before=kernel.effort();
     compareSparse(kernel,reference,"work step");
     check(kernel.effort()>=before,"engine work clock is monotone");
-    if (kernel.pinNodeStats().iterations>pivots0) {
+    if (kernel.nodeStats().iterations>pivots0) {
       ++pivoting;
       grew+=kernel.effort()>before;
     }
@@ -623,8 +623,8 @@ void sparseWorkCharge() {
         "engine work charge within 20x of native ticks on the same sequence");
   // Last: the raw accessor synchronizes the native solver.
   const double nativeTicks=static_cast<const PinKernel&>(kernel).highs().cumulativeSyntheticTick();
-  check(std::fabs(kernel.pinNodeStats().ticks-(kernel.effort()-nativeTicks))<=
-            1e-6*std::max(1.0,kernel.pinNodeStats().ticks),
+  check(std::fabs(kernel.nodeStats().ticks-(kernel.effort()-nativeTicks))<=
+            1e-6*std::max(1.0,kernel.nodeStats().ticks),
         "sparse_ticks reports the charged engine work");
 }
 
@@ -659,7 +659,7 @@ void sparseCacheTiers() {
     compareSparse(kernel,reference,"tiers step");
     LpBasis b; kernel.getBasis(b);  // a record nobody requests
   }
-  const auto& s=kernel.pinNodeStats();
+  const auto& s=kernel.nodeStats();
   const auto tag=s.hit_tag, cold=s.cold_restores;
   check(tag>=2,"hot checkpoint hit while recent");
   kernel.setBasis(hot);
@@ -703,14 +703,14 @@ void sparseCachePlunge() {
   kernel.setBasis(old);  // 100 records back: a far restore
   step("plunge start"); kernel.getBasis(R);
   for (int k=0;k<200;++k) { step("plunge dive"); kernel.getBasis(b); }
-  const auto& s=kernel.pinNodeStats();
+  const auto& s=kernel.nodeStats();
   const auto tag=s.hit_tag;
   kernel.setBasis(R);
   compareSparse(kernel,reference,"plunge restore");
   check(s.hit_tag==tag+1,"plunge start protected");
 }
 
-// Parent start (PinlpBackend::PinRoute::parentStart), forced: the node is
+// Parent start (BeersLpBackend::BeersLpRoute::parentStart), forced: the node is
 // solved from a restored checkpoint (child A, x0 fixed at 0 with reduced
 // cost -1) at bounds where x0 is free above 0, so A's start leaves a
 // wrong-signed unfix of 1e7 tolD; the search named the root state
@@ -742,7 +742,7 @@ void parentStartWrongSign() {
     col=1; up=3;
     kernel.changeColBounds(1,&col,&lo,&up); reference.changeColBounds(1,&col,&lo,&up);
     kernel.setBasis(childA);  // the tree reinstalls the latest start
-    const auto& s=kernel.pinNodeStats();
+    const auto& s=kernel.nodeStats();
     const int64_t triggers=s.parent_triggers, starts=s.parent_starts;
     if (prefer) kernel.preferStart(rootTag);
     const LpSolveResult a=solveWith(kernel,kLpInf), b=solveWith(reference,kLpInf);
@@ -758,7 +758,7 @@ void parentStartWrongSign() {
         "parent start: same status and objective as the no-parent-start run");
 }
 
-// Kept budget (PinStartStore::keptBudget): 32 MiB before the first parent
+// Kept budget (BeersLpStartStore::keptBudget): 32 MiB before the first parent
 // trigger, doubled each time the trigger count doubles, capped at 512 MiB
 // until a live kept state has been evicted and at 1024 MiB after it, from
 // the sixteenth trigger on.
@@ -768,16 +768,16 @@ void keptBudgetGrowth() {
   const size_t closed[]={32,64,128,128,256,256,512,512,512,512,512};
   const size_t open[]={32,64,128,128,256,256,512,512,1024,1024,1024};
   for (size_t k=0;k<sizeof(triggers)/sizeof(triggers[0]);++k) {
-    check(PinStartStore::keptBudget(triggers[k],false)==closed[k]*mib,
+    check(BeersLpStartStore::keptBudget(triggers[k],false)==closed[k]*mib,
           "kept budget after "+std::to_string(triggers[k])+
           " triggers, no live eviction");
-    check(PinStartStore::keptBudget(triggers[k],true)==open[k]*mib,
+    check(BeersLpStartStore::keptBudget(triggers[k],true)==open[k]*mib,
           "kept budget after "+std::to_string(triggers[k])+
           " triggers and a live eviction");
   }
 }
 
-// Incremental kept-state tally (PinStartStore, Seal): a random tree
+// Incremental kept-state tally (BeersLpStartStore, Seal): a random tree
 // search on one workspace keeps, names, takes up and drops states while
 // the store recounts on its own schedule; every few steps checkTally()
 // recounts and compares the incremental figures with a full walk of the
@@ -808,8 +808,8 @@ void keptTallyIncremental() {
   }
   auto ws=std::make_shared<beers::lp::Workspace>();
   check(ws->ds.load(md),"tally: load");
-  PinStartStore::State live, saved;
-  PinStartStore store(live,saved,ws);
+  BeersLpStartStore::State live, saved;
+  BeersLpStartStore store(live,saved,ws);
   struct Node { uint64_t serial; std::vector<double> lo,up; LpStartTag tag; };
   auto solveLive=[&](const std::vector<double>& lo,const std::vector<double>& up) {
     beers::lp::Edits ed; ed.full=true;
@@ -819,7 +819,7 @@ void keptTallyIncremental() {
     return live->engine()->solve(ed,req);
   };
   auto engineFrom=[&](Engine* source) {
-    return std::make_shared<PinNodeState>(std::unique_ptr<Engine>(
+    return std::make_shared<BeersLpNodeState>(std::unique_ptr<Engine>(
         source ? new Engine(ws,*source) : new Engine(ws,LpBasis())));
   };
   std::vector<Node> open;
@@ -836,7 +836,7 @@ void keptTallyIncremental() {
     open[pick]=std::move(open.back()); open.pop_back();
     store.prefer(node.serial);
     uint64_t named=0;
-    PinStartStore::State parent=store.takeParent(named);
+    BeersLpStartStore::State parent=store.takeParent(named);
     live=engineFrom(parent ? parent->engine() : nullptr);
     parent.reset();
     if (rng()%2) store.release(node.serial,node.tag.holder.get());
@@ -864,7 +864,7 @@ void keptTallyIncremental() {
     if (step%16==15) check(store.checkTally(),"tally: incremental figures equal the walk at step "+std::to_string(step));
   }
   check(store.checkTally(),"tally: final check");
-  const PinStartStore::Stats& st=store.stats();
+  const BeersLpStartStore::Stats& st=store.stats();
   check(st.tally_verify_mismatch==0,"tally: no verification mismatch");
   check(st.tally_sealed_peak>100,"tally: kept states were sealed");
   check(st.kept_released>0,"tally: the kept bound released heavy states");
@@ -913,11 +913,11 @@ void finiteIterations() {
   compare(kernel,reference,"iteration-control seed");
   LpSettings settings; settings.iteration_limit=10000;
   kernel.configure(settings);
-  const auto accepted=kernel.pinNodeStats().accepted;
+  const auto accepted=kernel.nodeStats().accepted;
   auto result=solve(kernel);
-  check(result.status==LpStatus::kOptimal && kernel.pinNodeStats().accepted>accepted,
+  check(result.status==LpStatus::kOptimal && kernel.nodeStats().accepted>accepted,
         "finite sticky node cap still accepts independent solves");
-  check(kernel.pinNodeStats().finite_iteration_attempts>0,"finite cap instrument fired");
+  check(kernel.nodeStats().finite_iteration_attempts>0,"finite cap instrument fired");
   settings.iteration_limit=1; kernel.configure(settings);
   int cols[2]={0,1}; double lo[2]={0,0},up[2]={0,0};
   kernel.changeColBounds(2,cols,lo,up);
@@ -944,7 +944,7 @@ void iterationOverride() {
   LpSolveResult result; kernel.solve(request,result);
   check(result.status==LpStatus::kOptimal && result.simplex_iterations==2,
         "finite request overrides smaller sticky cap for two independent repairs");
-  check(kernel.pinNodeStats().accepted_pivots[2]>0,"override actually took more than sticky allowance");
+  check(kernel.nodeStats().accepted_pivots[2]>0,"override actually took more than sticky allowance");
 }
 
 void rawObjectiveEscape() {
@@ -961,10 +961,10 @@ void rawObjectiveEscape() {
     check(kernel.restoreIterate()==LpReturn::kOk,"const raw access retains independent snapshot");
     compare(kernel,reference,"const raw snapshot remains valid");
     (void)readonly.highs();
-    const auto const_hits=kernel.pinNodeStats().cache_hits;
+    const auto const_hits=kernel.nodeStats().cache_hits;
     kernel.setBasis(parent);
-    check(kernel.pinNodeStats().cache_hits>const_hits,"const raw access retains basis cache");
-    const auto hits=kernel.pinNodeStats().cache_hits;
+    check(kernel.nodeStats().cache_hits>const_hits,"const raw access retains basis cache");
+    const auto hits=kernel.nodeStats().cache_hits;
     check(kernel.highs().changeColCost(0,10)!=HighsStatus::kError,"raw objective mutation");
     const int col=0; const double cost=10;
     reference.changeColCosts(1,&col,&cost);
@@ -972,7 +972,7 @@ void rawObjectiveEscape() {
     else kernel.setBasis(parent);
     compare(kernel,reference,"mutable raw objective cannot restore old-cost core");
     check(std::abs(kernel.objectiveValue()-13)<1e-7,"raw objective uses changed costs");
-    check(kernel.pinNodeStats().cache_hits==hits,"mutable raw access discards basis cache");
+    check(kernel.nodeStats().cache_hits==hits,"mutable raw access discards basis cache");
   }
 }
 
@@ -989,19 +989,19 @@ void routingHints() {
           std::abs(actual.objective-expected.objective)<1e-7,"routing native comparison");
   };
   request.hints=kLpHintNone; run(); run();
-  check(kernel.pinNodeStats().attempts==0 && (kernel.pinNodeStats().seeds+kernel.pinNodeStats().native_starts)==0 &&
-        kernel.pinNodeStats().accepted==0,"unhinted warm re-solves cannot prepare or repair independently");
+  check(kernel.nodeStats().attempts==0 && (kernel.nodeStats().seeds+kernel.nodeStats().native_starts)==0 &&
+        kernel.nodeStats().accepted==0,"unhinted warm re-solves cannot prepare or repair independently");
   // The pure-pair tree bit is sufficient on its own.
   request.hints=kLpHintBilevelPairTree; run();
-  check(kernel.pinNodeStats().accepted>0 && (kernel.pinNodeStats().seeds+kernel.pinNodeStats().native_starts)>0,
+  check(kernel.nodeStats().accepted>0 && (kernel.nodeStats().seeds+kernel.nodeStats().native_starts)>0,
         "actual pair-tree hint activates independent preparation and repair");
-  const auto attempts=kernel.pinNodeStats().attempts,seeds=(kernel.pinNodeStats().seeds+kernel.pinNodeStats().native_starts);
-  const auto accepted=kernel.pinNodeStats().accepted;
+  const auto attempts=kernel.nodeStats().attempts,seeds=(kernel.nodeStats().seeds+kernel.nodeStats().native_starts);
+  const auto accepted=kernel.nodeStats().accepted;
   request.hints=kLpHintNone; run();
-  check(kernel.pinNodeStats().attempts==attempts && (kernel.pinNodeStats().seeds+kernel.pinNodeStats().native_starts)==seeds &&
-        kernel.pinNodeStats().accepted==accepted,"unhinted request cannot reseed after an independent episode");
+  check(kernel.nodeStats().attempts==attempts && (kernel.nodeStats().seeds+kernel.nodeStats().native_starts)==seeds &&
+        kernel.nodeStats().accepted==accepted,"unhinted request cannot reseed after an independent episode");
   request.hints=kLpHintBilevelPairTree; run();
-  check(kernel.pinNodeStats().accepted>accepted,"pair-tree hint routes again after an unhinted solve");
+  check(kernel.nodeStats().accepted>accepted,"pair-tree hint routes again after an unhinted solve");
 }
 
 
@@ -1034,10 +1034,10 @@ void denseSequence(int rows,int repetitions,bool benchmark) {
     seconds[mode]=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
   }
   check(std::abs(candidate.objectiveValue()-reference.objectiveValue())<1e-6,"dense sequence final objective");
-  check(candidate.pinNodeStats().accepted>0,"dense independent lane accepted");
+  check(candidate.nodeStats().accepted>0,"dense independent lane accepted");
   if (!benchmark) compare(candidate,reference,"dense sequence checked factor and norm exports");
   if (benchmark) {
-    const auto& s=candidate.pinNodeStats();
+    const auto& s=candidate.nodeStats();
     std::cout<<"rows="<<rows<<" cols="<<2*rows<<" repetitions="<<repetitions
       <<" native_seconds="<<seconds[0]<<" pin_seconds="<<seconds[1]
       <<" accepted="<<s.accepted<<" declined="<<s.declined
@@ -1053,8 +1053,8 @@ void denseSequence(int rows,int repetitions,bool benchmark) {
 // stage that moved it to (1, 0, 0, 0) is in Removed options).
 void cleanupStartVertex() {
   PinKernel b;
-  b.enablePinNodeLp(true);
-  b.enablePinCleanup(true);
+  b.enableNodeLp(true);
+  b.enableCleanup(true);
   LpSettings settings; settings.method=LpMethod::kDualSimplex;
   settings.presolve=LpToggle::kOff; settings.threads=LpThreads::kSerial;
   settings.iteration_limit=10000;
@@ -1076,7 +1076,7 @@ void cleanupStartVertex() {
   check(b.solve(r,result)!=LpReturn::kError,"cleanup solve");
   check(result.status==LpStatus::kOptimal,"cleanup status");
   check(std::fabs(result.objective-1)<=2e-6,"cleanup objective");
-  check(b.pinCleanupStats().answered==1,"cleanup answered by the lane");
+  check(b.cleanupStats().answered==1,"cleanup answered by the lane");
   const std::vector<double> x=b.colValues();
   check(std::fabs(x[0]+x[1]-1)<=2e-6 && std::fabs(x[2])<=1e-9,"cleanup optimum");
   check(std::fabs(x[1]-1)<=2e-6 && std::fabs(x[3]-1)<=3e-6,"cleanup: start vertex kept");
@@ -1089,7 +1089,7 @@ void neutralRoutes() {
   const uint32_t probe = kLpHintComplProbe | kLpHintBilevelPairTree;
   std::unique_ptr<LpSolverInterface> lp = createLpSolver();
   check(lp != nullptr, "routes: create");
-  PinlpBackend* hb = PinlpBackend::from(lp.get());  // set-up only
+  BeersLpBackend* hb = BeersLpBackend::from(lp.get());  // set-up only
   setup(*hb, smallModel(), true);
   PinKernel reference;
   setup(reference, smallModel(), false);
@@ -1125,7 +1125,7 @@ void neutralRoutes() {
         "routes: standard solve after leaving the route");
   check(lp->hintedIterateSaved(), "routes: checkpoint survives leaving the route");
   // clone: same switches (cleanup lane off carries), no checkpoint
-  hb->enablePinCleanup(false);
+  hb->enableCleanup(false);
   std::unique_ptr<LpSolverInterface> copy = lp->clone();
   check(copy != nullptr && !copy->hintedIterateSaved(), "routes: clone has no checkpoint");
   request.hints = kLpHintBilevelCleanup;

@@ -1,6 +1,6 @@
-// Private to PinlpBackend: the cleanup lane (see PinCleanupLane.h).
+// Private to BeersLpBackend: the cleanup lane (see BeersLpCleanupLane.h).
 // MIT License.
-#include "beers/lp_iface/PinCleanupLane.h"
+#include "beers/lp_iface/BeersLpCleanupLane.h"
 
 #include <algorithm>
 #include <chrono>
@@ -19,7 +19,7 @@ constexpr double kLaneCapMin = 1000;
 constexpr int kLanePerturbRows = 1000;
 }  // namespace
 
-void PinCleanupLane::accumulateKernel() {
+void BeersLpCleanupLane::accumulateKernel() {
   if (!ds_) return;
   const auto& c = ds_->counters();
   for (int k = 0; k < beers::lp::kKernelCycleCount; ++k) stats_.cycles[k] += double(c.cycles[k]);
@@ -30,7 +30,7 @@ void PinCleanupLane::accumulateKernel() {
   stats_.refactors += c.refactors;
 }
 
-void PinCleanupLane::drop() {
+void BeersLpCleanupLane::drop() {
   accumulateKernel();
   ds_.reset();
   current_ = false;
@@ -40,7 +40,7 @@ void PinCleanupLane::drop() {
   clearEditLog();
 }
 
-void PinCleanupLane::noteEdits(int kind, LpIndex num, const LpIndex* set) {
+void BeersLpCleanupLane::noteEdits(int kind, LpIndex num, const LpIndex* set) {
   if (!enabled_) return;
   current_ = false;
   if (!ds_ || need_cold_ || dirty_.overflow() || !set) return;
@@ -48,7 +48,7 @@ void PinCleanupLane::noteEdits(int kind, LpIndex num, const LpIndex* set) {
   dirty_.note(kind, num, set, kind == 1 ? m : n, size_t(n + m));
 }
 
-void PinCleanupLane::noteEditRange(int kind, LpIndex from, LpIndex to) {
+void BeersLpCleanupLane::noteEditRange(int kind, LpIndex from, LpIndex to) {
   if (!enabled_) return;
   current_ = false;
   if (!ds_ || need_cold_ || dirty_.overflow()) return;
@@ -56,7 +56,7 @@ void PinCleanupLane::noteEditRange(int kind, LpIndex from, LpIndex to) {
   dirty_.noteRange(kind, from, to, kind == 1 ? m : n, size_t(n + m));
 }
 
-bool PinCleanupLane::shaped(const LpSolveRequest& request,
+bool BeersLpCleanupLane::shaped(const LpSolveRequest& request,
                             LpCount iteration_limit, LpMethod method,
                             bool backend_ok) const {
   if (refused_ || !backend_ok) return false;
@@ -78,7 +78,7 @@ bool PinCleanupLane::shaped(const LpSolveRequest& request,
          num_col + num_row < (1 << 30);
 }
 
-bool PinCleanupLane::solve(const LpSolveRequest& request,
+bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
                            double native_work_stop, LpCount iteration_limit,
                            LpMethod method, LpSolveResult& result,
                            double& effort) {
@@ -250,7 +250,7 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
   clearEditLog();
   // Charge the engine's work to the deterministic effort clock, unscaled:
   // the lane's charge already runs at native's ticks per wall second on
-  // the median cleanup tree (kPinTickScale, PinEditLog.h).
+  // the median cleanup tree (kBeersLpTickScale, BeersLpEditLog.h).
   const double ticks = work_.charge(ds.factor().iterationWork());
   effort += ticks;
   stats_.ticks += ticks;
@@ -348,8 +348,8 @@ bool PinCleanupLane::solve(const LpSolveRequest& request,
   return true;
 }
 
-void PinCleanupLane::report() const {
-  const PinCleanupStats& s = stats_;
+void BeersLpCleanupLane::report() const {
+  const BeersLpCleanupStats& s = stats_;
   std::fprintf(
       stderr,
       "PIN_CLEANUP solves=%lld warm=%lld cold=%lld answered=%lld "
@@ -395,7 +395,7 @@ void PinCleanupLane::report() const {
   std::fprintf(stderr, "\n");
   {
     // Kernel cycles of the lane engines (zero unless BEERS_PIN_TIMERS=1).
-    PinCleanupStats k = stats_;
+    BeersLpCleanupStats k = stats_;
     if (ds_) {
       const auto& c = ds_->counters();
       for (int i = 0; i < beers::lp::kKernelCycleCount; ++i) k.cycles[i] += double(c.cycles[i]);

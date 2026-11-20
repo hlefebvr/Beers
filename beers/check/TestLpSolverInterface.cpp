@@ -18,7 +18,7 @@
 #include "catch.hpp"
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpSolverInterface.h"
-#include "beers/lp_iface/PinlpBackend.h"
+#include "beers/lp_iface/BeersLpBackend.h"
 #include "beers/mip/HighsAuxiliarySolve.h"
 #include "parallel/HighsParallel.h"
 
@@ -595,7 +595,7 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   LpBasis empty;
   REQUIRE(empty.payload_backend == LpBackendKind::kNone);
   REQUIRE(std::string(lpBackendName(LpBackendKind::kDefault)) == "default");
-  REQUIRE(std::string(lpBackendName(LpBackendKind::kPinlp)) == "pinlp");
+  REQUIRE(std::string(lpBackendName(LpBackendKind::kBeersLp)) == "pinlp");
 
   // The engine-less instance is the HiGHS adapter itself.
   std::unique_ptr<LpSolverInterface> plain = createLpSolver(LpNodeEngine::kNone);
@@ -604,9 +604,9 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   REQUIRE(plain->standardSolver() == plain.get());
   // The engine composite reports its own kind over the adapter.
   std::unique_ptr<LpSolverInterface> composite =
-      createLpSolver(LpNodeEngine::kPinlp);
+      createLpSolver(LpNodeEngine::kBeersLp);
   REQUIRE(composite != nullptr);
-  REQUIRE(composite->kind() == LpBackendKind::kPinlp);
+  REQUIRE(composite->kind() == LpBackendKind::kBeersLp);
   REQUIRE(composite->standardSolver()->kind() == LpBackendKind::kDefault);
 
   std::unique_ptr<LpSolverInterface> highs =
@@ -614,7 +614,7 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   REQUIRE(highs != nullptr);
   // The default wraps the adapter in the node-engine composite; its
   // standard backend is the adapter.
-  REQUIRE(highs->kind() == LpBackendKind::kPinlp);
+  REQUIRE(highs->kind() == LpBackendKind::kBeersLp);
   REQUIRE(highs->standardSolver()->kind() == LpBackendKind::kDefault);
   // Backend-specific access goes through kind() and the concrete class.
   REQUIRE(HighsLpBackend::from(highs.get()) != nullptr);
@@ -634,20 +634,20 @@ TEST_CASE("LpIfaceNodeEngineOption", "[lp_iface]") {
   REQUIRE(highs.setOptionValue("lp_node_engine", "none") == HighsStatus::kError);
   REQUIRE(highs.getOptions().bilevel_node_lp_engine);
   REQUIRE(lpNodeEngineFromOptions(highs.getOptions()) == defaultLpNodeEngine());
-  REQUIRE(lpNodeEngineFromOptions(highs.getOptions()) == LpNodeEngine::kPinlp);
+  REQUIRE(lpNodeEngineFromOptions(highs.getOptions()) == LpNodeEngine::kBeersLp);
   {
     std::unique_ptr<LpSolverInterface> lp =
         createRoutedLpSolver(highs.getOptions());
-    REQUIRE(lp->kind() == LpBackendKind::kPinlp);
-    REQUIRE(PinlpBackend::from(lp.get())->pinCleanupEnabled());
+    REQUIRE(lp->kind() == LpBackendKind::kBeersLp);
+    REQUIRE(BeersLpBackend::from(lp.get())->cleanupEnabled());
   }
   REQUIRE(highs.setOptionValue("bilevel_node_lp_cleanup_lane", false) ==
           HighsStatus::kOk);
   {
     std::unique_ptr<LpSolverInterface> lp =
         createRoutedLpSolver(highs.getOptions());
-    REQUIRE(lp->kind() == LpBackendKind::kPinlp);
-    REQUIRE(!PinlpBackend::from(lp.get())->pinCleanupEnabled());
+    REQUIRE(lp->kind() == LpBackendKind::kBeersLp);
+    REQUIRE(!BeersLpBackend::from(lp.get())->cleanupEnabled());
   }
   REQUIRE(highs.setOptionValue("bilevel_node_lp_engine", false) ==
           HighsStatus::kOk);
@@ -1278,7 +1278,7 @@ TEST_CASE("LpIfaceBasisRoundTrip", "[lp_iface]") {
   // Another backend's payload is ignored.
   {
     LpBasis foreign = first;
-    foreign.payload_backend = LpBackendKind::kPinlp;
+    foreign.payload_backend = LpBackendKind::kBeersLp;
     HighsBasis hb;
     HighsLpBackend::toHighsBasis(foreign, hb);
     REQUIRE(hb.col_status.size() == foreign.col_status.size());

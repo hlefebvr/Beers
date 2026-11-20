@@ -457,14 +457,14 @@ class LpSolverInterface {
 // ---- Construction -----------------------------------------------------------
 // Defined with the backend (LpSolverFactory.cpp), not in the neutral layer.
 //
-// A fresh, empty instance of the standard backend: with engine kPinlp
-// wrapped in the pinlp composite (PinlpBackend), with kNone alone.
+// A fresh, empty instance of the standard backend: with engine kBeersLp
+// wrapped in the pinlp composite (BeersLpBackend), with kNone alone.
 // Backend-specific configuration is applied by the creator afterwards on
 // the concrete class, never through this API.
 std::unique_ptr<LpSolverInterface> createLpSolver(LpNodeEngine engine);
 // The same with defaultLpNodeEngine().
 std::unique_ptr<LpSolverInterface> createLpSolver();
-// The node engine of a solver created without a selection: kPinlp, the
+// The node engine of a solver created without a selection: kBeersLp, the
 // default of the solver option bilevel_node_lp_engine.
 LpNodeEngine defaultLpNodeEngine();
 
