@@ -803,7 +803,9 @@ The numbers (`BEERS_LP_CACHE_MB`, `BEERS_LP_PERTURB_MAX_ROWS`, the
 that is not a number warns on stderr and keeps the default.
 The engine and adapter names are inert when the node engine is off
 (`bilevel_node_lp_engine=off`); `BEERS_LP_PROBE_LOG` (a census of every
-probe pass) acts on every backend. The engine has one control per route
+probe pass) and `BEERS_LP_DUMP` (LP request dumps) act on every backend.
+`BEERS_LP_DUMP` is parsed strictly: a malformed value is a usage error
+(exit 1 at startup). The engine has one control per route
 and no tuning knobs: its numbers are constants at their measured or
 documented defaults (the former knobs are in *Removed options*); the
 numbers left here are a memory bound, the guard's sample parameters and
@@ -827,6 +829,7 @@ against the out-of-line form;
 | `BEERS_LP_DRIFT_LOG` | engine refactors | diagnostic | print-only | switch | One stderr line per refactor with the measured drift. |
 | `BEERS_LP_PERTURB_LOG` | engine loads | diagnostic | print-only | presence | The entry perturbation's magnitude range per load. |
 | `BEERS_LP_PROBE_LOG` | probe passes | diagnostic | print-only | `<path>` | `PROBELP` per probe LP solve, `PROBEPASS` per pass, `PROBEDEC` with the pass's sorted decided sides (compare runs as sets). |
+| `BEERS_LP_DUMP` | every LP solve request of the outermost backend (`LpSolverInterface::solve`), engine on or off, any preset | diagnostic; ctest `beers_lp_request_dump_replay` | print-only (the ctest checks status, bounds, nodes, LP iterations and ticks against a run without it) | `<dir>,<class>:<occurrences>[,...][,stop:before\|stop:after]`; classes `root`, `tree`, `probe`, `cleanup`, `face`, `other`, `any`; occurrences `N`, `N-M`, `%K`, `all` | Writes each selected request (model as the backend holds it, start basis, request fields, native option deviations, then the outcome) to `<dir>/<class>-<occurrence>.blpd`; `stop:` ends the process once every (finite) selection is written. Replayed by `beers-lp-replay`. [LP request dumps](lp_request_dump.md) |
 
 ### SD root aggregation (`beers/mip/HighsSdRootAggregate.cpp`)
 

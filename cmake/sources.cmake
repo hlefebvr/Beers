@@ -392,6 +392,7 @@ set(highs_sources
     ../beers/lp_iface/BeersLpCleanupLane.cpp
     ../beers/lp_iface/BeersLpStartStore.cpp
     ../beers/lp_iface/LpSolverFactory.cpp
+    ../beers/lp_iface/LpRequestDump.cpp
     ../beers/lp_iface/LpSolverInterface.cpp
     ../beers/lp_iface/LpSolverTypes.cpp
     ../beers/lp_iface/LpRouteTally.cpp
@@ -593,6 +594,7 @@ set(highs_headers
     ../beers/lp_iface/HighsLpBackend.h
     ../beers/lp_iface/BeersLpBackend.h
     ../beers/lp_iface/BeersLpRoute.h
+    ../beers/lp_iface/LpRequestDump.h
     ../beers/lp_iface/LpSolverInterface.h
     ../beers/lp_iface/LpSolverTypes.h
     ../beers/lp_iface/LpRouteTally.h

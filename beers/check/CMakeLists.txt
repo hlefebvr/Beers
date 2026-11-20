@@ -90,6 +90,12 @@ if(BUILD_BEERS)
   target_link_libraries(beers-lp-cleanup-replay PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-lp-cleanup-replay PRIVATE cxx_std_17)
   set_target_properties(beers-lp-cleanup-replay PROPERTIES UNITY_BUILD OFF)
+  # beers-lp-replay solves LP request dumps (BEERS_LP_DUMP) with the native
+  # solver and with Beers LP (beers/docs/lp_request_dump.md).
+  add_executable(beers-lp-replay BeersLpReplay.cpp)
+  target_link_libraries(beers-lp-replay PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-lp-replay PRIVATE cxx_std_17)
+  set_target_properties(beers-lp-replay PROPERTIES UNITY_BUILD OFF)
   add_executable(beers-test-recovery-budget TestRecoveryBudget.cpp)
   target_link_libraries(beers-test-recovery-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-recovery-budget PRIVATE cxx_std_17)
@@ -1251,6 +1257,16 @@ if(BUILD_BEERS)
       TIMEOUT 900)
   endif()
 
+
+  # LP request dumps (BEERS_LP_DUMP) are print-only and round-trip
+  # bit-exactly; beers-lp-replay reproduces the in-solver engine answers it
+  # can reproduce and its four arms agree on a root LP.
+  add_test(NAME beers_lp_request_dump_replay
+    COMMAND ${Python3_EXECUTABLE}
+      "${CMAKE_CURRENT_SOURCE_DIR}/check_lp_replay.py"
+      "$<TARGET_FILE:beers>" "$<TARGET_FILE:beers-lp-replay>"
+      "${BEERS_INSTANCE_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/lp_request_dump")
+  set_tests_properties(beers_lp_request_dump_replay PROPERTIES TIMEOUT 600)
 
   # Face-canonical LP lane: BEERS_FACE_CANON_STATS keeps forced-face
   # solves bit-identical; the node-basis start rule fires on the cleanup
