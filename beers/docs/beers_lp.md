@@ -4,8 +4,8 @@ The default LP solver is a composite, `BeersLpBackend`: a sparse
 bounded dual simplex of our own, Beers LP, over one standard backend, the
 HiGHS adapter `HighsLpBackend`. The engine answers the warm LPs of
 the bilevel KKT workload: the pair tree's node LPs and their separation
-re-solves, the root complementarity probe, and the λ-cleanup and face
-auxiliary LPs. Everything else, and every solve the engine declines, is
+re-solves, the root LP's re-solves after its first solve, the root
+complementarity probe, and the λ-cleanup and face auxiliary LPs. Everything else, and every solve the engine declines, is
 answered by the standard backend inside the same call. The engine is on by
 default (`bilevel_node_lp_engine=off` builds the standard backend alone).
 
@@ -131,6 +131,7 @@ engine answers.
 |---|---|---|---|
 | pair-tree node LPs (continuous complementarity model, main tree) | `kLpHintBilevelPairTree` | `bilevel_node_lp_engine` (shorthand `--lp-node-engine`) | Beers LP over `highs` |
 | node separation and cut-aging re-solves under the tree route | tree hint | with the node route | on |
+| root LP re-solves of a pure-pair model after its first solve (separation rounds, cut aging, bound tightening) | `kLpHintBilevelRoot` + pair-tree hint | `bilevel_node_lp_root_resolves` | on |
 | root complementarity probe, every solve of the probe LP after the pass's first | `kLpHintComplProbe` (+ pair-tree hint on a pure-pair model) | with the node route | on |
 | probe pre-sniff copy and parallel side workers | `kLpHintComplProbe` | with the node route | on |
 | λ-cleanup LP | `kLpHintBilevelCleanup` | `bilevel_node_lp_cleanup_lane` | on |
@@ -145,10 +146,12 @@ engine answers.
 - The probe-route rules ask the LP's backend first (`routesHints`):
   without the composite the route and its mechanics are off without any
   environment setting.
-- Integer-branching trees, sub-MIP trees, strong branching, heuristic dives
-  and the main MIP's root re-solves stay native. Their routes were measured
-  neutral at campaign scale (campaign `64a9de5ec`: within 1 % on both
-  families) or at the root (M10: root seconds geomean 1.002) and removed.
+- Integer-branching trees, sub-MIP trees, strong branching and heuristic
+  dives stay native. Their routes were measured neutral at campaign scale
+  (campaign `64a9de5ec`: within 1 % on both families) against the tuned
+  HiGHS LP solver and removed. The root re-solves have a route again
+  (section 4.2); an earlier one, measured against the tuned solver (root
+  seconds geomean 1.002), was removed in October 2026.
 - Two prototype engines (a dense tableau and a LAPACK-anchored revised
   simplex) were measured slower than this engine and removed (solver_options'
   Removed options).
@@ -558,12 +561,55 @@ Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-repres
   the workspace. Const raw access synchronises the native state and keeps
   the checkpoints.
 
-### 4.2 Separation route
+### 4.2 Separation and root routes
 
 The re-solves of a tree node's separation rounds and of cut aging carry the
 tree hint and run on the engine with the row events
 above; native re-solves there would evict the engine after most cut rounds
 (M9). The remaining evictions are `recoverBasis` on backtracks.
+
+#### Root route
+
+The main MIP's root LP of a pure-pair model (no integer columns, at least one
+complementarity pair; the models the tree route serves) carries the root
+hint, `kLpHintBilevelRoot` with the pair-tree hint, on every re-solve after
+its first solve since the model was loaded
+(`HighsLpRelaxation::setBeersLpRootContext`, set by `evaluateRootNode` for the
+whole root evaluation, in-root restarts included):
+
+- the separation rounds' re-solves (`HighsSeparation::separationRound`: after
+  propagation, after the cut rows are appended), the cut-aging re-solve
+  inside `performAging` / `removeCuts`, `removeObsoleteRows` at the end of the
+  root and after a restart's pool cuts are re-added;
+- the re-solves of `evaluateRootLp` after the root's propagation, the probe's
+  fixings or reduced-cost fixing tightened column bounds;
+- the re-solve after the iteration-limit recovery installs the interior point
+  basis.
+
+The shape test is the tree route's (warm, dual simplex, presolve not on, no
+work limit or deadline, positive limits). The root's requests carry the
+cutoff (the incumbent's upper limit), the root separation's iteration cap and
+the time limit; a cutoff answer feeds the dual-bound proof and an infeasible
+one the Farkas proof as at the nodes, and the cut separators read their
+tableau rows from the engine's factor. The engine's state is built at the
+first routed re-solve (workspace load and a cold start from the native basis
+of the first solve), cut rows are appended to and deleted from the loaded
+workspace in place (section 4.1, row events), and the state carries into the
+tree: the tree's first node continues from the root's last engine state.
+Engine answers charge their effort like every node solve (section 4.8). A
+`loadModel` (a restart's rebuilt model, the in-root restart) drops the
+workspace; the restarted root's first solve is native again and its
+re-solves rebuild it.
+
+Stay native: the first solve after every load (cold, with LP presolve, the
+zero-cost primal start, the root race, the interior point start), re-solves
+of the first root evaluation while LP presolve is still on (tallied
+`unshaped`), every solve of a model with integer columns or without pairs
+(the tree route does not serve them, and the plain-MIP runs keep the native
+LPs), sub-MIP roots, and every other LP object of the root (the probe copies
+until their own first solve, CLNS and heuristic copies, the race lanes,
+the SD probe and EF, the recovery LP). `bilevel_node_lp_root_resolves=off`
+drops the hint. `BEERS_LP_NODE_ROOT` reports the route (section 6).
 
 ### 4.3 Cleanup lane
 
@@ -1091,6 +1137,7 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_CUTOFF` | node backends | `checks` (full L(y) checks), `below`, `noclaim` (no finite bound), `claims`, `screens`, `screen_skips`, `predicted` (skipped by the failure estimate), `refined` (unrefined bound needed the refined y), `passes` |
 | `BEERS_LP_NODE_PROBE_CUTOFF` | probe backends | `level`, `checks`, `below`, `noclaim`, `claims`, `screens`, `screen_skips` |
 | `BEERS_LP_NODE_PROBE` | probe backends | `solves`, `shaped`, `accepted`, `declined`, `iters`, `native_starts`, `engine_s`, `native_s`, accepted by status `optimal` / `cutoff` / `infeasible` / `limit` / `other` |
+| `BEERS_LP_NODE_ROOT` | the backend was offered root re-solves | `level`, `solves`, `shaped`, `accepted`, `declined`, `iters` (of the accepted ones), `native_starts`, `loads` (workspace loads by root re-solves; more than one: rebuilt after a reload), `unreliable` (declines by reason), `unshaped` (by the first shape rule failed: `presolve`, `work`, `method`, `cold`, `other`) |
 | `BEERS_LP_NODE_PROBE_GUARD` | at a guard verdict | `verdict`, sampled iterations and microseconds per iteration of both solvers, `nat_solves`, `ratio`, work per iteration |
 | `BEERS_LP_NODE_MIP` | always | `level`, structural `drops`, of which by `row_add` / `row_delete` |
 | `BEERS_LP_NODE_ROWS` | always | append / delete batches and rows, `event_drops` (events that still dropped the engine), `active_deletes`, `block_refactors` (forced by a block slack leaving), reconciliations (`reconciles`, `_appends`, `_drops`, `_active`) |
@@ -1126,7 +1173,8 @@ route:
 
 (lseu-0.900000, `-r lp-lp -j 1`.)
 
-Per class (`tree`, `probe`, `cleanup`, `face`): `offered` (hinted requests
+Per class (`tree`, `probe`, `cleanup`, `face`, `root`; the root row is the
+root LP's re-solves, section 4.2): `offered` (hinted requests
 on an LP whose route is on) = `answered` (the engine's result returned) +
 `declined` (engine attempt, then the standard solver in the same call) +
 `unshaped` (not the route's shape) + `clamped` (a work limit the route does
