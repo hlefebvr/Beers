@@ -331,6 +331,12 @@ namespace beers::core
              "for capped probe solves; acts in wall-clock mode only "
              "(BEERS_DETERMINISTIC=0)",
              "HBS_PIN_PROBE_GUARD", "bilevel_node_lp_engine"),
+      on_off("bilevel_node_lp_root_resolves",
+             &F::bilevel_node_lp_root_resolves,
+             "Node-LP engine: the root LP's warm re-solves after its first "
+             "solve (separation rounds, cut aging, bound tightening) go to "
+             "the engine on pure-pair models",
+             "", "bilevel_node_lp_engine"),
       selector("bilevel_node_relaxation", &F::bilevel_node_relaxation,
                "Node relaxation of the tree search: a name registered with "
                "beers::registerNodeRelaxation (beers/node); \"default\" is "
