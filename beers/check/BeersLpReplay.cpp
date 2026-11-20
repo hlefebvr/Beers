@@ -529,7 +529,7 @@ void engineSolve(const LpModel& model, const LpBasis& basis, const LpRequestDump
   beers::lp::WeightMode weights = beers::lp::WeightMode::kExactIfSmall;
   if (c == BeersConfig::kLane && basis.valid &&
       d.request.method == LpMethod::kPrimalSimplex) {
-    r.method = beers::lp::Method::kPrimal;
+    r.method = beers::lp::Method::kPrimalIfFeasible;
     weights = beers::lp::WeightMode::kCarry;
   }
   const uint64_t c0 = beers::lp::readTsc();
