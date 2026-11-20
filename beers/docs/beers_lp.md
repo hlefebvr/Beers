@@ -248,6 +248,13 @@ this section gives the choice behind each and the number that decided it.
   branch-free ratio pass while the sign changes along alpha exceed 0.4 per
   entry (2026-10-31: lane us per call 0.977, air05 / eilB101 B&B 0.983 / 0.984,
   bitwise).
+- **Primal phase 1** (`Method::kPrimal` from a primal infeasible state,
+  `PrimalPhase1.cpp`): the composite sum of the basics' violations with a
+  piecewise-linear ratio test that lets violating basics pass through their
+  violated bound; Infeasible only with a ray passing the tolP-relaxed Farkas
+  test. No route issues it yet: the cleanup lane's cold primal start uses
+  `Method::kPrimalIfFeasible` (phase 2 from a feasible vertex, else dual).
+  [beers_lp_design.md 7.1](beers_lp_design.md).
 - The node-route cleanup after shift removal costs 18-28 % of B&B on the
   OR 0.50 cells (the 2026-10-31 B&B anatomy); the levers that remove it move
   trees and failed their
@@ -585,7 +592,9 @@ engine of its own.
   cost-only edits, else dual); cold requests, the first solve and every
   solve after a fallback install a basis (slack for kCold, else the native
   one) with full bounds and costs. A face jump from the node basis is the
-  engine's cold primal start (`Method::kPrimal`, weights carried).
+  engine's cold primal start (`Method::kPrimalIfFeasible`, weights carried:
+  primal phase 2 from a feasible vertex, the dual path from an infeasible
+  one, never primal phase 1).
 - **Tolerance.** Primal tolerance min(feastol, 1e-9): at 1e-7 the engine's
   optimum left basic logicals up to tolP outside their feastol-widened
   rows.
@@ -1247,6 +1256,7 @@ contracts are in the documents named.
 | repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`), maximize models on the node route and the cleanup lane against native (`cleanupMaximize`) | `beers_unit_lp_node_lp` (`beers-test-lp-node-lp`) |
 | minor LU, epochs, marks, restores, the epoch pool, hyper-sparse vs dense paths (backward difference <= 2e-14, forward <= 1e-13 max(1, kappa_est)) | `beers_unit_lp_factor`, `beers_unit_lp_factor_traces_{traces,compact,ft}` |
 | dual simplex contract: certificates (`testFarkasWithinTolerance`, `testToleranceEdges`: absolute and certified rule), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz, limits and sense (`testMaximizeTwin`: maximize against its negated twin bit for bit and against native's duals; `testInterruptStatus`; `testIterationCap`: the engine's cap through the `testIterationCap` hook, dual loop and primal phase 2; `testTimeLimitOverrun`: a 0.1 s limit on a 150 x 20000 dense LP) | `beers_unit_lp_dual_simplex`, `beers_unit_lp_dual_simplex_workload` |
+| primal simplex from any basis (`Method::kPrimal`, primal phase 1): 240 generated LPs (feasible, infeasible, unbounded; every bound type, degenerate, scaled, both senses) from the slack basis, a random basis and warm after bound edits against the native dual and primal simplex, with independent KKT, Farkas and primal-ray checks; targeted cases (infeasible slack basis, given infeasible basis, degenerate end, free columns, equality rows, infeasible, unbounded after phase 1, `kPrimalIfFeasible`, limits inside phase 1 and their continuation); a 3000 x 4000 LP by kPrimal and kDual | `beers_unit_lp_primal` |
 | no incremental verification accepts what the full pass rejects (cross-check on synthetic sequences and the fixture trace) | `beers_unit_lp_verify_cache`, `_fixture` |
 | no engine state shared across threads | `beers_unit_lp_threads` |
 | reproducible real-data coverage: a native node-LP trace of `bmilplib_110_10` captured at test time, converted by `beers-lp-trace-bases`, with its `.pinopt` sidecar; a missing fixture or zero tested bases fails | `beers_lp_fixture_*` (`BEERS_TEST_LP_FIXTURE_REQUIRED=1`) |
