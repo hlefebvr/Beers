@@ -31,8 +31,7 @@
 
 class OptionRecord;
 
-namespace beers::core
-{
+namespace beers { namespace core {
   /// One field per control, named as its option.  Defaults are the member
   /// initializers.
   struct FeatureControlFields
@@ -195,6 +194,6 @@ namespace beers::core
   /// variables (one with an old prefix, or one of PADM's two old names),
   /// "" for any other name.
   std::string renamed_environment_name(const std::string& name);
-} // namespace beers::core
+}} // namespace beers::core
 
 #endif // BEERS_CORE_FEATURE_CONTROLS_H

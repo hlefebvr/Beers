@@ -19,14 +19,14 @@
 // be expensive; it compiles to assert and is active only when DEBUG_INVAR (or
 // plain assert) is enabled.
 
-namespace beers::util {
+namespace beers { namespace util {
 inline void pbc_fail(const char* kind, const char* expr, const char* file,
                      long line) {
   throw DefaultException(
       std::string(file) + ":" + std::to_string(line),
       std::string(kind) + " violated: " + expr);
 }
-}  // namespace beers::util
+}}  // namespace beers::util
 
 // Preconditions
 
