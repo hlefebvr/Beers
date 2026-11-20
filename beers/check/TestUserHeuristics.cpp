@@ -345,6 +345,7 @@ namespace
       }
     else if (which == "node")
       {
+        setenv("BEERS_VERBOSE", "1", 1);  // observe final node-call counts
         options.padm_node_freq(5);
         HeuristicSchedule s = sched(kRootBit | kNodeBit);
         s.node_start = 0.0;   // no node warm-up

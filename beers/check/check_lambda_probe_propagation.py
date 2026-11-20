@@ -33,7 +33,6 @@ base_env = {k: v for k, v in os.environ.items()
             if not k.startswith(("BEERS_", "HIGHS_", "PADM_",
                                  "HBS_"))}  # rename-to-beers: keep
 base_env["BEERS_LAMBDA_PROBE_STATS"] = "1"
-base_env["BEERS_VERBOSE"] = "1"
 
 ARMS = {
     "on": {},
@@ -86,7 +85,7 @@ cases = [
 ]
 for rel, mode, needs_pins in cases:
     instance = str(Path(root) / rel)
-    args = [solver, "-i", instance, "-t", "60", "-j", "1", "-r", mode]
+    args = [solver, "-i", instance, "-t", "60", "-j", "1", "-r", mode, "-V"]
     texts = {arm: run(args, env) for arm, env in ARMS.items()}
     ref = outcome(texts["on"], BILEVEL_FIELDS)
     for arm, text in texts.items():
