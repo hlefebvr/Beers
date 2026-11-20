@@ -25,7 +25,8 @@ A solve returns one of:
   units, verified (section 9.1) before it is returned.
 - **Infeasible**: with a Farkas ray, by the native solver's absolute rule
   on node LPs and by the tolP-relaxed test on the λ-cleanup lane
-  (section 9.2).
+  (section 9.2); a claim of primal phase 1 always by the tolP-relaxed
+  test (section 7.1).
 - **Unbounded** (primal phase 2 only): with a ray whose cost and row
   activities are certified by exact signs (section 9.3).
 - **Cutoff**: the Lagrangian bound L(y) of the current duals exceeds the
@@ -220,6 +221,48 @@ O(column length).
   2 in solves with cost edits, a Dantzig cleanup otherwise) or, after the
   round limits, ends the solve Unreliable.
 
+## 7.1 Primal simplex from any basis (primal phase 1)
+
+`Method::kPrimal` runs the primal simplex from any state the engine can
+factor: a cold start installs the given basis or the slack basis without
+the dual repair, a warm start takes the edited state. Primal feasible:
+primal phase 2 when dual infeasible, then the dual loop's Optimal exit (as
+for every primal entry). Primal infeasible: primal phase 1
+(`PrimalPhase1.cpp`), then the same.
+
+- **Objective**: the sum of the basics' bound violations beyond tolP in
+  the scaled space, with the composite costs -1 / 0 / +1 per basic
+  (no artificial variables, no big-M). Its duals y1 = B^-T c1_B and
+  reduced costs d1 are recomputed (BTRAN + PRICE) whenever a basic's
+  composite cost changes, else updated by the pivot row. Pricing: Devex
+  on d1, with the tolerance tol_.dual in phase-1 units (tolD_v would
+  scale with the variable).
+- **Ratio test** (piecewise linear): violating basics moving towards
+  their violated bound are breakpoints where the phase-1 slope grows by
+  their rate; feasible basics (and violating ones once feasible) block at
+  the bound they move to (Harris with tolP), as does the range of the
+  entering column (flip). The step is the first breakpoint where the slope
+  turns non-negative (the minimiser along the ray) if it precedes every
+  block, else the block. Violations never increase; the leaving variable
+  leaves at the bound it reached.
+- **Degeneracy**: phase 2's lazy bound perturbation of degenerate feasible
+  blockers; removed before the run ends (a violation it hid continues the
+  run unperturbed).
+- **Infeasible**: at a phase-1 optimum with violations left (fresh factor,
+  no perturbation) y1 is a Farkas ray: z = y1^T [A, -I] equals c1 on the
+  basics and has the allowed sign on the nonbasics, so the box maximum of
+  z^T (x, s) is minus the violation sum. It is refined and certified by
+  the dual loop's check (`farkasCheck`, the infeasible basic logicals'
+  entries kept) with the tolP relaxation; a ray failing it declines
+  (Unreliable, unproven infeasibility).
+- **Limits** inside phase 1 (iteration, engine cap, time, interrupt) end
+  with a valid basis whose reduced costs are recomputed and repaired as
+  for the dual loop (flip boxed, shift the rest), so either method
+  continues from it.
+- `Method::kPrimalIfFeasible` keeps the earlier entry: phase 2 from a
+  primal feasible state, the dual path otherwise (the λ-cleanup lane's
+  cold primal start uses it).
+
 ## 8. Dual phase 1
 
 Wrong-signed reduced costs of unboxed nonbasics beyond phase1ShiftLimit
@@ -338,6 +381,7 @@ Engine (`beers/lp/`, no native-solver names):
 |---|---|
 | `Config.{h,cpp}` | `Config`: every `DualSimplex` setting with its default; `Config::defaults()` parses the `BEERS_LP_*` environment once per process, each engine copies it (`DualSimplex::config()`) |
 | `Env.{h,cpp}` | the process-wide snapshot of the `BEERS_LP_*` variables |
+| `PrimalPhase1.cpp` | primal phase 1 and the `Method::kPrimal` entry from a primal infeasible state (section 7.1; `DualSimplex` members) |
 | `DualSimplex.{h,cpp}` | the dual simplex (sections 6-10): `iterate()` runs a pass as `passChecks`, `chooseRow` (CHUZR), `optimalityExit`, `prepareRow` (BTRAN, PRICE), `tieLadder`, `chooseColumn` (CHUZC), `ftranColumn`, `prepareUpdate`, `flipBounds` (BFRT), `updateIterate`, `changeBasis`, `checkStall` (forced inline into `iterate()`, `BEERS_LP_LOOP_STEP`: out of line they cost 0.6-0.9 % of a run, 2026-11-13); `primalPhase2()` as `primalChecks`, `primalPrice`, `primalRatio`, `primalFlipOrRay`, `primalPivotRow`, `primalUpdate`, `primalEndIteration`, `primalExit`; `Counters` with enum-indexed arrays |
 | `BasisFactor.{h,cpp}` | the basis factor (sections 3-5): epochs, refactor, PFI solves and updates, exchange, marks, the cost rule, the solve dispatch |
 | `BasisFactorCompact.cpp`, `BasisFactorFt.cpp`, `BasisFactorLayout.cpp` | compact eta epochs; Forrest-Tomlin epochs and the mode rule; the live row layout over an older epoch (same class) |

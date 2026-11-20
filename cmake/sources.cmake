@@ -381,6 +381,7 @@ set(highs_sources
     ../beers/lp/LpData.cpp
     ../beers/lp/MinorFactor.cpp
     ../beers/lp/MinorUpdate.cpp
+    ../beers/lp/PrimalPhase1.cpp
     ../beers/lp/Config.cpp
     ../beers/lp/Engine.cpp
     ../beers/lp/Env.cpp

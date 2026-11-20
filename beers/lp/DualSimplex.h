@@ -44,6 +44,8 @@
 //    against degeneracy) and ends through the dual loop's Optimal exit
 //    (same verification); otherwise the dual path repairs the wrong signs
 //    (flip boxed, cost-shift the rest).  Request::method overrides.
+//  - Method::kPrimal (cold or warm): the primal simplex from any basis,
+//    primal phase 1 (PrimalPhase1.cpp) from a primal infeasible state.
 //  - checkpoint(cp) / activate(cp): copy of DualState + FactorMark.
 //    activate restores the vectors exactly, truncates the eta file when the
 //    mark is valid (else refactors the checkpoint's basis; values are kept
@@ -125,13 +127,18 @@ struct Edits {
   }
 };
 
-// Simplex method at the entry of a warm solve.  kAuto: primal phase 2
+// Simplex method at the entry of a solve.  kAuto: primal phase 2
 // when the edited state is primal feasible and its cost edits left a
 // wrong-signed reduced cost, else dual.  kDual: dual path always (cost-edit
-// wrong signs repaired by flips / cost shifts).  kPrimal: primal phase 2
-// whenever the state is primal feasible and dual infeasible (also without
-// cost edits, e.g. a restored state).
-enum class Method : uint8_t { kAuto = 0, kDual, kPrimal };
+// wrong signs repaired by flips / cost shifts).  kPrimal: the primal
+// simplex from any state: primal phase 1 (PrimalPhase1.cpp) when the state
+// is primal infeasible, then primal phase 2 whenever the state is dual
+// infeasible (also without cost edits, e.g. a restored state); cold starts
+// take the given basis or the slack basis.  kPrimalIfFeasible: primal
+// phase 2 as kPrimal when the state is primal feasible, else the dual
+// path as kAuto (a cold start needs a valid basis; without one it is
+// kAuto).
+enum class Method : uint8_t { kAuto = 0, kDual, kPrimal, kPrimalIfFeasible };
 
 struct Request {
   // Objective cutoff incl. offset, in the model's sense (minimise: stop
@@ -333,6 +340,16 @@ struct Counters {
   int64_t costEditSolves = 0;
   int64_t primalEntries = 0;
   int64_t primalColdInfeasible = 0;  // cold primal starts (kPrimal) whose installed vertex was infeasible
+  // Primal phase 1: runs, iterations (also in primalIterations), bound
+  // flips among them, full recomputes of the phase-1 duals, Infeasible
+  // claims with a verified ray, and phase-1 optima whose ray failed the
+  // verification (declined as kUnprovenInfeasible).
+  int64_t primalPhase1Runs = 0;
+  int64_t primalPhase1Iterations = 0;
+  int64_t primalPhase1Flips = 0;
+  int64_t primalPhase1Recomputes = 0;
+  int64_t primalPhase1Infeasible = 0;
+  int64_t primalPhase1Unproven = 0;
   int64_t primalRuns = 0;
   int64_t primalPhase2Iterations = 0;
   int64_t primalFlips = 0;
@@ -496,11 +513,13 @@ class DualSimplex {
 
   // Cold start from statuses (LpBasis col/row status; an invalid basis
   // means the slack basis).  bounds (optional) are installed first without
-  // any pin algebra (the basis is rebuilt anyway).  request.method kPrimal:
-  // the install keeps every reduced-cost sign; when the installed
+  // any pin algebra (the basis is rebuilt anyway).  request.method kPrimal
+  // (any basis, also the slack basis) and kPrimalIfFeasible (a valid
+  // basis): the install keeps every reduced-cost sign; when the installed
   // vertex is primal feasible, primal phase 2 runs from it and the dual
-  // loop finishes (as a warm primal entry); otherwise the dual repair and
-  // loop run as for any cold start.
+  // loop finishes (as a warm primal entry); otherwise kPrimal runs primal
+  // phase 1 first, kPrimalIfFeasible the dual repair and loop as for any
+  // cold start.
   Result solveFromBasis(const LpBasis& basis, const Request& request,
                            WeightMode weights = WeightMode::kExactIfSmall, const Edits* bounds = nullptr);
   // Installs a basis without iterating (factor, recompute, weights, dual
@@ -849,6 +868,17 @@ class DualSimplex {
   // verified), 6 (time limit), 7 (interrupt) and 8 (the engine's iteration
   // cap of a run).
   int primalPhase2(const Request& request);
+  // Primal phase 1 (PrimalPhase1.cpp) from a factored primal infeasible
+  // state: minimises the sum of the basic variables' bound violations
+  // beyond tolP (composite costs -1 / 0 / +1 per basic) with the
+  // piecewise-linear ratio test.  Codes as primalPhase2 (0: primal
+  // feasible, d recomputed for the LP costs; 1 Unreliable with
+  // primalFailReason_; 3, 6, 7, 8 limits, the state left dual repaired)
+  // plus 9: Infeasible, a verified Farkas ray (hasRay_).
+  int primalPhase1(const Request& request);
+  // The primal simplex of Method::kPrimal on a primal infeasible
+  // installed state: phase 1, then phase 2 and the dual loop's finish.
+  Result primalFromInfeasible(const Request& request, Result res);
   // The cleanup after shift removal: primalPhase2 in solves with cost
   // edits, else the Dantzig primalCleanup.
   int cleanupPrimal(const Request& request);
@@ -1023,6 +1053,35 @@ class DualSimplex {
   void primalUpdate(PrimalLoop& L, const PrimalPivot& P);
   void primalEndIteration(PrimalLoop& L, const PrimalPivot& P);
   int primalExit(PrimalLoop& L);
+  // ---- primalPhase1()'s parts (PrimalPhase1.cpp) ----
+  // Phase-1 cost of a basic value: -1 below lower - tolP, +1 above upper +
+  // tolP, else 0.
+  int8_t phase1Sign(int v) const;
+  // Recomputes p1Sign_ for every position; returns the infeasible count.
+  int phase1Signs();
+  // The phase-1 reduced costs p1D_ of the nonbasics from y1 = B^-T c1_B
+  // (one BTRAN + PRICE).
+  void phase1Duals();
+  // The ratio test of entering q (alphaCol_ = B^{-1} a_q, direction dir,
+  // phase-1 slope slope0 < 0): r = -1 (flip of q or no block), else the
+  // leaving position, its step theta and the side it leaves at.
+  void phase1Ratio(int q, double dir, double slope0, bool perturb, int& r, double& theta, bool& leaveUpper);
+  // Ends the run at a code: perturbation removed, x objective and the LP
+  // duals recomputed; a limit code also repairs the duals for the dual
+  // loop.
+  int phase1Exit(int code);
+  // The verified Farkas ray of a phase-1 optimum with infeasibility left.
+  bool phase1Certify();
+  std::vector<double> p1D_;     // n + m: phase-1 reduced costs (nonbasic)
+  std::vector<int8_t> p1Sign_;  // m: phase-1 cost by basis position
+  std::vector<double> p1Target_;
+  struct Phase1Break {
+    double theta;  // exact step to the violated bound
+    double rate;   // |dir alpha_i|
+    double relax;  // step to the violated bound plus its tolerance
+    int32_t pos;
+  };
+  std::vector<Phase1Break> p1Breaks_;
   void perturbAtEntry(bool repair = true);
   // Gathers posX_ .. posCost_ from head (posValid_ afterwards).
   void gatherPositionArrays();
@@ -1072,6 +1131,14 @@ class DualSimplex {
   // on an infinite side beyond rounding (no certificate of any kind).
   enum class Farkas { kProven, kMargin, kVoid };
   Farkas farkasTest(int r, double sign);
+  // The check of farkasTest on the multiplier vector in rayDense_ (scaled
+  // rows; the caller fills it, clears rho_ and refines): keeps, filters and
+  // certifies it as described there.  p: the variable whose logical entry
+  // is kept although basic (the leaving one; -1 none), sign its direction
+  // (diagnostics only); keepPos (by basis position, may be null): further
+  // basic logicals whose entries are kept (primal phase 1: the infeasible
+  // basic logicals, whose multipliers are their phase-1 costs).
+  Farkas farkasCheck(int p, double sign, const int8_t* keepPos);
   // -(M + errM) of the last finite farkasTest ray (scaled units of the
   // leaving variable): the violation left with every column at its best
   // true bound, rounding charged.
