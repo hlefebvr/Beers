@@ -64,7 +64,7 @@
 class BeersLpStartStore {
  public:
   using State = std::shared_ptr<BeersLpNodeState>;
-  // Counters of the store (PIN_NODE_SPARSE_CACHE): kept states released
+  // Counters of the store (BEERS_LP_NODE_SPARSE_CACHE): kept states released
   // because no node names them any more (dead) / evicted live by the byte
   // bound / released for a start (releaseForStart); cache entries evicted
   // by the byte bound; parents still held when named; honest bytes retained

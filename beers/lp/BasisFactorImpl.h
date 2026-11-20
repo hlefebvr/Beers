@@ -21,7 +21,7 @@
 #define BEERS_LP_FACTOR_CHECK(cond, what)                                          \
   do {                                                                        \
     if (!(cond)) {                                                            \
-      std::fprintf(stderr, "pinlp: %s at %s:%d\n", what, __FILE__, __LINE__); \
+      std::fprintf(stderr, "Beers LP: %s at %s:%d\n", what, __FILE__, __LINE__); \
       std::abort();                                                           \
     }                                                                         \
   } while (0)

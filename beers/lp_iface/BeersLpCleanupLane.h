@@ -29,7 +29,7 @@
 #include "beers/lp/DualSimplex.h"
 
 
-// Counters of the lane (PIN_CLEANUP, PIN_CLEANUP_KERNEL).
+// Counters of the lane (BEERS_LP_CLEANUP, BEERS_LP_CLEANUP_KERNEL).
 struct BeersLpCleanupStats {
   int64_t solves = 0;  // lane-shaped requests
   int64_t warm = 0, cold = 0;
@@ -57,7 +57,7 @@ struct BeersLpCleanupStats {
   // The lane engines' rdtsc kernel counters (BEERS_LP_TIMERS=1),
   // accumulated over every lane engine of this backend: dual kernels
   // (DualSimplex::Counters::cycles), primal phase 2 (primalCycles) and the
-  // out-of-kernel blocks (extraCycles); printed as PIN_CLEANUP_KERNEL.
+  // out-of-kernel blocks (extraCycles); printed as BEERS_LP_CLEANUP_KERNEL.
   double cycles[beers::lp::kKernelCycleCount] = {}, primal_cycles[beers::lp::kPrimalCycleCount] = {},
          extra_cycles[beers::lp::kExtraCycleCount] = {};
   int64_t refactors = 0;
@@ -104,7 +104,7 @@ class BeersLpCleanupLane {
   bool solve(const LpSolveRequest& request, double native_work_stop,
              LpCount iteration_limit, LpMethod method, LpSolveResult& result,
              double& effort);
-  // PIN_CLEANUP and PIN_CLEANUP_KERNEL report lines.
+  // BEERS_LP_CLEANUP and BEERS_LP_CLEANUP_KERNEL report lines.
   void report() const;
 
  private:

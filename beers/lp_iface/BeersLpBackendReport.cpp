@@ -117,13 +117,13 @@ void BeersLpBackend::reportRoutes() {
   if (!route_->enabled || !route_->report ||
       !(s.attempts > 0 || s.seeds + s.native_starts > 0))
     return;
-  // One-line summary; the PIN_NODE_* lines below carry the detail.
-  Line("PIN_NODE_LP")
+  // One-line summary; the BEERS_LP_NODE_* lines below carry the detail.
+  Line("BEERS_LP_NODE_LP")
       .i("attempts", s.attempts)
       .i("accepted", s.accepted)
       .i("declined", s.declined)
       .emit();
-  Line("PIN_NODE_DETAIL")
+  Line("BEERS_LP_NODE_DETAIL")
       .i("cache_hit", s.cache_hits)
       .i("cache_miss", s.cache_misses)
       .i("size_refused", s.seed_size_refusals)
@@ -137,7 +137,7 @@ void BeersLpBackend::reportRoutes() {
     if (s.probe_solves == 0) {
       // The node route's cutoff checks (checks skipped by the failure
       // estimate, unrefined bounds that needed the refined y).
-      Line("PIN_NODE_CUTOFF")
+      Line("BEERS_LP_NODE_CUTOFF")
           .i("checks", c.cutoffChecks)
           .i("below", c.cutoffBelow)
           .i("noclaim", c.cutoffNoClaim)
@@ -151,7 +151,7 @@ void BeersLpBackend::reportRoutes() {
     } else {
       // The probe backend's workspace serves only probe solves: its cutoff
       // trigger counters (checks, claims, screens, screens that skipped).
-      Line("PIN_NODE_PROBE_CUTOFF")
+      Line("BEERS_LP_NODE_PROBE_CUTOFF")
           .i("level", route_->report_level)
           .i("checks", c.cutoffChecks)
           .i("below", c.cutoffBelow)
@@ -163,7 +163,7 @@ void BeersLpBackend::reportRoutes() {
     }
   }
   if (s.probe_solves > 0)
-    Line("PIN_NODE_PROBE")
+    Line("BEERS_LP_NODE_PROBE")
         .i("level", route_->report_level)
         .i("solves", s.probe_solves)
         .i("shaped", s.probe_shaped)
@@ -179,7 +179,7 @@ void BeersLpBackend::reportRoutes() {
         .i("limit", s.probe_status[3])
         .i("other", s.probe_status[4])
         .emit();
-  Line("PIN_NODE_MIP")
+  Line("BEERS_LP_NODE_MIP")
       .i("level", route_->report_level)
       .i("drops", s.drops_all)
       .i("row_add", s.drops_row_add)
@@ -189,7 +189,7 @@ void BeersLpBackend::reportRoutes() {
   // The live workspace's counters join the totals of the dropped ones.
   route_->accumulateWorkspace();
   const BeersLpStartStore::Stats& st = route_->store.stats();
-  Line("PIN_NODE_ROWS")
+  Line("BEERS_LP_NODE_ROWS")
       .i("append_batches", s.row_append_batches)
       .i("rows_appended", s.rows_appended)
       .i("delete_batches", s.row_delete_batches)
@@ -202,7 +202,7 @@ void BeersLpBackend::reportRoutes() {
       .i("reconcile_drops", s.row_reconcile_drops)
       .i("reconcile_active", s.row_reconcile_active)
       .emit();
-  Line("PIN_NODE_ROWS_LAYOUT")
+  Line("BEERS_LP_NODE_ROWS_LAYOUT")
       .i("builds", s.row_layout_builds)
       .i("ftran", s.row_layout_columns)
       .i("btran", s.row_layout_rows)
@@ -214,7 +214,7 @@ void BeersLpBackend::reportRoutes() {
                                           "iterlim", "timelim", "unreliable"};
     const long long status[] = {s.status[1], s.status[2], s.status[3],
                                 s.status[4], s.status[5], s.status[6]};
-    Line("PIN_NODE_SPARSE")
+    Line("BEERS_LP_NODE_SPARSE")
         .i("loads", s.loads)
         .i("seeds", s.seeds)
         .i("seed_failed", s.seed_failures)
@@ -230,7 +230,7 @@ void BeersLpBackend::reportRoutes() {
         .i("log_replays", s.log_replays)
         .emit();
   }
-  Line("PIN_NODE_SPARSE_CACHE")
+  Line("BEERS_LP_NODE_SPARSE_CACHE")
       .i("hit_self", s.hit_self)
       .i("hit_tag", s.hit_tag)
       .i("hit_same", s.hit_same)
@@ -283,7 +283,7 @@ void BeersLpBackend::reportRoutes() {
         s.unproven_native[int(LpStatus::kObjectiveCutoff)],
         lp_iface_beers_lp_report::otherStatuses(s.unproven_native,
                                              unproven_total)};
-    Line("PIN_NODE_SPARSE_DECLINE")
+    Line("BEERS_LP_NODE_SPARSE_DECLINE")
         .seconds("engine", s.decline_seconds)
         .seconds("sync", s.decline_sync_seconds)
         .seconds("native", s.decline_native_seconds)
@@ -297,7 +297,7 @@ void BeersLpBackend::reportRoutes() {
         .i("strict_failed", s.strict_failed)
         .i("absolute_refused", s.absolute_refused)
         .emit();
-    Line("PIN_NODE_SPARSE_TICKS")
+    Line("BEERS_LP_NODE_SPARSE_TICKS")
         .f("charged", s.ticks, 0)
         .f("uncapped", route_->charge_uncapped, 0)
         .f("native_iters", route_->native_iteration_sum, 0)
@@ -323,7 +323,7 @@ void BeersLpBackend::reportRoutes() {
         s.decline_native[int(LpStatus::kObjectiveCutoff)],
         lp_iface_beers_lp_report::otherStatuses(s.decline_native,
                                              s.attempts - s.accepted)};
-    Line("PIN_NODE_SPARSE_TIME")
+    Line("BEERS_LP_NODE_SPARSE_TIME")
         .seconds("warm", s.warm_seconds)
         .seconds("cold", s.cold_seconds)
         .seconds("declined", s.decline_seconds)
@@ -342,7 +342,7 @@ void BeersLpBackend::reportRoutes() {
     static const char* const kKernels[] = {"refactor", "chuzr",  "btran",
                                            "price",    "ratio",  "ftran",
                                            "tau",      "verify", "eta"};
-    Line("PIN_NODE_SPARSE_KERNEL")
+    Line("BEERS_LP_NODE_SPARSE_KERNEL")
         .i("refactors", s.refactors)
         .i("bound_flips", s.bound_flips)
         .i("shifts", s.shifts)
@@ -354,7 +354,7 @@ void BeersLpBackend::reportRoutes() {
         .i("rejected_rows", s.rejected_rows)
         .emit();
   }
-  Line("PIN_NODE_SPARSE_REFACTORS")
+  Line("BEERS_LP_NODE_SPARSE_REFACTORS")
       .list("reasons", s.refactor_reasons, beers::lp::kRefactorReasonCount)
       .listGcycles("extra_gcycles", s.extra_cycles, beers::lp::kExtraCycleCount)
       .listGcycles("pass_gcycles", s.pass_cycles, beers::lp::kPassCycleCount)
@@ -362,7 +362,7 @@ void BeersLpBackend::reportRoutes() {
   {
     static const char* const kPhases[] = {"classify", "minor", "maps", "rest"};
     const double nb = s.minor[0] > 0 ? s.minor[0] : 1.0;
-    Line("PIN_NODE_SPARSE_FACTOR")
+    Line("BEERS_LP_NODE_SPARSE_FACTOR")
         .i("refactor_calls", s.rprof_calls)
         .namedGcycles("gcycles", kPhases, s.rprof_cycles, 4)
         .f("builds", s.minor[0], 0)
@@ -377,7 +377,7 @@ void BeersLpBackend::reportRoutes() {
         .f("schur", s.minor[9] / nb, 1)
         .emit();
   }
-  Line("PIN_NODE_SPARSE_BOXED")
+  Line("BEERS_LP_NODE_SPARSE_BOXED")
       .i("scans", s.boxed_scans)
       .i("hits", s.boxed_hits)
       .i("flips", s.boxed_flips)

@@ -31,7 +31,7 @@
 #include "beers/lp_iface/BeersLpNodeState.h"
 #include "beers/lp_iface/BeersLpStartStore.h"
 
-// Counters of the node route (the PIN_NODE_* report lines, BeersLpBackend
+// Counters of the node route (the BEERS_LP_NODE_* report lines, BeersLpBackend
 // ::reportRoutes).
 struct BeersLpNodeStats {
   int64_t attempts = 0, accepted = 0, declined = 0;

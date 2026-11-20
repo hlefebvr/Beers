@@ -100,7 +100,7 @@ Composite units (`beers/lp_iface/`; all but `BeersLpBackend.h` private to
 |---|---|
 | `BeersLpBackend.{h,cpp}` | the composite: forwarding to the standard backend, the engine-state side of every query and edit, the three-lane `solveNative` skeleton (cleanup lane, node route, standard solver), the delegate-owner events |
 | `BeersLpRoute.{h,cpp}` | `BeersLpBackend::BeersLpRoute`: live and saved states, the workspace, edit log and edit history, `trySolve` / `afterNative` / `restore`, seeding, the parent start, the effort charge, row events; `BeersLpNodeStats` (report counters); `BeersLpAdapterConfig` (the composite's knobs, parsed once per process) |
-| `BeersLpBackendReport.cpp` | `BeersLpBackend::reportRoutes()`: the `PIN_NODE_*` lines (section 6), table-driven, once per backend |
+| `BeersLpBackendReport.cpp` | `BeersLpBackend::reportRoutes()`: the `BEERS_LP_NODE_*` lines (section 6), table-driven, once per backend |
 | `LpRouteTally.{h,cpp}` | the process-wide route tally of the solving report (section 6) |
 | `BeersLpNodeState.h` | `BeersLpNodeState`: one engine state (status mapping, basis tags, exports, the cached status hash and the edit-log epoch; accessor `engine()`); `LpStatusHash`, `lpBasisStatusHash` (the one status hash) |
 | `BeersLpStartStore.{h,cpp}` | `BeersLpStartStore`: the checkpoint cache, the kept starts, the honest tally and the memory check, its `Stats` |
@@ -1050,7 +1050,7 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
   - Measured (2026-11-16, 12 cells x seeds 0-4, node caps of the 2026-11-14 B&B
     anatomy of the landing tip): every run
     identical to the walk's base in status, bounds, nodes, LP iterations,
-    ticks and every non-timing `PIN_*` counter (120 / 120 pairs, default
+    ticks and every non-timing `BEERS_LP_*` counter (120 / 120 pairs, default
     and layout-aligned builds), `tally_verify_mismatch=0` everywhere.
     Recount wall (`mem_s`, mean of 5 seeds) cap6000 2.24 -> 0.41 s,
     OR5x100-0.25_5 2.69 -> 0.57, pg5 1.74 -> 0.74, lseu-0.5 0.19 -> 0.10;
@@ -1086,28 +1086,28 @@ refactor compare every non-timing key of every line.
 
 | line | printed when | keys |
 |---|---|---|
-| `PIN_NODE_LP` | the backend attempted a node-route solve or seeded | `attempts` (shaped requests), `accepted` (engine answered), `declined` |
-| `PIN_NODE_DETAIL` | same | `cache_hit` / `cache_miss` (tag lookups of `setBasis`), `size_refused` (workspace refused by shape), `load_refused` (by the engine's load), `accepted_pivots` (buckets 0, 1, 2-4, 5-16, 17+), `no_state_declines`, `finite_iter` (attempts under a finite iteration cap) |
-| `PIN_NODE_CUTOFF` | node backends | `checks` (full L(y) checks), `below`, `noclaim` (no finite bound), `claims`, `screens`, `screen_skips`, `predicted` (skipped by the failure estimate), `refined` (unrefined bound needed the refined y), `passes` |
-| `PIN_NODE_PROBE_CUTOFF` | probe backends | `level`, `checks`, `below`, `noclaim`, `claims`, `screens`, `screen_skips` |
-| `PIN_NODE_PROBE` | probe backends | `solves`, `shaped`, `accepted`, `declined`, `iters`, `native_starts`, `engine_s`, `native_s`, accepted by status `optimal` / `cutoff` / `infeasible` / `limit` / `other` |
-| `PIN_NODE_PROBE_GUARD` | at a guard verdict | `verdict`, sampled iterations and microseconds per iteration of both solvers, `nat_solves`, `ratio`, work per iteration |
-| `PIN_NODE_MIP` | always | `level`, structural `drops`, of which by `row_add` / `row_delete` |
-| `PIN_NODE_ROWS` | always | append / delete batches and rows, `event_drops` (events that still dropped the engine), `active_deletes`, `block_refactors` (forced by a block slack leaving), reconciliations (`reconciles`, `_appends`, `_drops`, `_active`) |
-| `PIN_NODE_ROWS_LAYOUT` | always | live row-layout `builds`, `ftran` / `btran` solves through it, `block_entries`, `compaction_refactors` |
-| `PIN_NODE_SPARSE` | always | `loads`, `seeds`, `seed_failed` (seed did not reproduce the native optimum), `native_starts`, `cold`, `warm`, `full_diffs`, `zero_pivot`, logged `edits`, `status` by engine status, `iters`, `declined_iters`, `log_replays` (restores served by the edit history) |
-| `PIN_NODE_SPARSE_CACHE` | always | lookups (`hit_self`, `hit_tag`, `hit_same`, `hit_hash`, `cold_restore`), `parent=starts/triggers/held/named`, `kept_peak`, `wrong_unfix`, `derives`, `snapshots` / `snapshot_mb`, `shared_snapshots` / `shared_mb`, `activations`, `activation_failed`; memory: `retained_mb` (last recount), `retained_peak_mb`, `cache_peak_mb`, `kept_peak_mb`, `kept_budget_mb` (the kept budget reached), `peak_epochs`, `peak_tables`, `kept_dead` (released, no holder), `kept_evicted` (live, by the bounds), `kept_released`, `cache_byte_evictions`, `mem_recounts`, `mem_s`; resident: `resident_peak_mb`, `cache_resident_peak_mb`, `epoch_sleeps`, `epoch_wakes`, `sleep_released_mb`, `sleep_gcycles` / `wake_gcycles` (timers only); incremental tally (section 5.4): `tally_walks` (full kept walks: verification and the lean order rule), `tally_verify_mismatch` (must be 0), `tally_sealed_peak` (most kept states counted from the sealed sums) |
-| `PIN_NODE_SPARSE_DECLINE` | always | decline-path seconds (`engine`, `sync`, `native`), `native_iters`, the solves after a decline (`next_solves`, `next_cold`, `next_activation_refactors`, `next_seconds`), `unproven_native` (native statuses of unproven-infeasibility declines), `unproven_probe`, `strict_failed` (absolute-rule claims whose ray fails the relaxed test, i.e. the claims the relaxed rule declined), `absolute_refused` (finite failing rays the absolute rule refused too) |
-| `PIN_NODE_SPARSE_TICKS` | always | `charged`, `uncapped` (before the cap), `native_iters`, `native_rate` (native ticks per iteration) |
-| `PIN_NODE_SPARSE_TIME` | always | seconds of `warm`, `cold`, `declined`, `native`, `seed`, `load`, `derive`, `snapshot`, `activation`, `sync`; `unreliable` by decline reason; `native_after_decline` by native status |
-| `PIN_NODE_SPARSE_KERNEL` | always | `refactors`, `bound_flips`, `shifts`, `primal_cleanups`, `stalls`, `accuracy`, `weight_seeds`, kernel `gcycles` (refactor, chuzr, btran, price, ratio, ftran, tau, verify, eta; `BEERS_LP_TIMERS=1`), `rejected_rows` |
-| `PIN_NODE_SPARSE_REFACTORS` | always | refactors by reason, `extra_gcycles`, `pass_gcycles` |
-| `PIN_NODE_SPARSE_FACTOR` | always | refactor calls and phase cycles, minor builds and their averages (`k`, `nnz`, `fill`, `singletons`, `markowitz`, `dense`, `schur`), dense builds and area |
-| `PIN_NODE_SPARSE_BOXED` | always | Optimal-exit boxed wrong-sign `scans`, `hits`, `flips`, `gcycles` |
-| `PIN_CLEANUP` | the lane solved | `solves`, `warm`, `cold`, `answered`, `not_shaped`, `fallbacks`, `status` by engine status, `full_edits`, `edits` by kind, `iters`, `primal_iters`, `seconds`, `fallback_seconds`, `ticks`, `unreliable` by reason, `fallback_status`; when non-zero `lane_cap`, `clamp_native`, `cold_slack*`, `primal_start*` |
-| `PIN_CLEANUP_KERNEL` | the lane solved | `refactors`, dual, primal and extra kernel giga-cycles (timers only) |
+| `BEERS_LP_NODE_LP` | the backend attempted a node-route solve or seeded | `attempts` (shaped requests), `accepted` (engine answered), `declined` |
+| `BEERS_LP_NODE_DETAIL` | same | `cache_hit` / `cache_miss` (tag lookups of `setBasis`), `size_refused` (workspace refused by shape), `load_refused` (by the engine's load), `accepted_pivots` (buckets 0, 1, 2-4, 5-16, 17+), `no_state_declines`, `finite_iter` (attempts under a finite iteration cap) |
+| `BEERS_LP_NODE_CUTOFF` | node backends | `checks` (full L(y) checks), `below`, `noclaim` (no finite bound), `claims`, `screens`, `screen_skips`, `predicted` (skipped by the failure estimate), `refined` (unrefined bound needed the refined y), `passes` |
+| `BEERS_LP_NODE_PROBE_CUTOFF` | probe backends | `level`, `checks`, `below`, `noclaim`, `claims`, `screens`, `screen_skips` |
+| `BEERS_LP_NODE_PROBE` | probe backends | `solves`, `shaped`, `accepted`, `declined`, `iters`, `native_starts`, `engine_s`, `native_s`, accepted by status `optimal` / `cutoff` / `infeasible` / `limit` / `other` |
+| `BEERS_LP_NODE_PROBE_GUARD` | at a guard verdict | `verdict`, sampled iterations and microseconds per iteration of both solvers, `nat_solves`, `ratio`, work per iteration |
+| `BEERS_LP_NODE_MIP` | always | `level`, structural `drops`, of which by `row_add` / `row_delete` |
+| `BEERS_LP_NODE_ROWS` | always | append / delete batches and rows, `event_drops` (events that still dropped the engine), `active_deletes`, `block_refactors` (forced by a block slack leaving), reconciliations (`reconciles`, `_appends`, `_drops`, `_active`) |
+| `BEERS_LP_NODE_ROWS_LAYOUT` | always | live row-layout `builds`, `ftran` / `btran` solves through it, `block_entries`, `compaction_refactors` |
+| `BEERS_LP_NODE_SPARSE` | always | `loads`, `seeds`, `seed_failed` (seed did not reproduce the native optimum), `native_starts`, `cold`, `warm`, `full_diffs`, `zero_pivot`, logged `edits`, `status` by engine status, `iters`, `declined_iters`, `log_replays` (restores served by the edit history) |
+| `BEERS_LP_NODE_SPARSE_CACHE` | always | lookups (`hit_self`, `hit_tag`, `hit_same`, `hit_hash`, `cold_restore`), `parent=starts/triggers/held/named`, `kept_peak`, `wrong_unfix`, `derives`, `snapshots` / `snapshot_mb`, `shared_snapshots` / `shared_mb`, `activations`, `activation_failed`; memory: `retained_mb` (last recount), `retained_peak_mb`, `cache_peak_mb`, `kept_peak_mb`, `kept_budget_mb` (the kept budget reached), `peak_epochs`, `peak_tables`, `kept_dead` (released, no holder), `kept_evicted` (live, by the bounds), `kept_released`, `cache_byte_evictions`, `mem_recounts`, `mem_s`; resident: `resident_peak_mb`, `cache_resident_peak_mb`, `epoch_sleeps`, `epoch_wakes`, `sleep_released_mb`, `sleep_gcycles` / `wake_gcycles` (timers only); incremental tally (section 5.4): `tally_walks` (full kept walks: verification and the lean order rule), `tally_verify_mismatch` (must be 0), `tally_sealed_peak` (most kept states counted from the sealed sums) |
+| `BEERS_LP_NODE_SPARSE_DECLINE` | always | decline-path seconds (`engine`, `sync`, `native`), `native_iters`, the solves after a decline (`next_solves`, `next_cold`, `next_activation_refactors`, `next_seconds`), `unproven_native` (native statuses of unproven-infeasibility declines), `unproven_probe`, `strict_failed` (absolute-rule claims whose ray fails the relaxed test, i.e. the claims the relaxed rule declined), `absolute_refused` (finite failing rays the absolute rule refused too) |
+| `BEERS_LP_NODE_SPARSE_TICKS` | always | `charged`, `uncapped` (before the cap), `native_iters`, `native_rate` (native ticks per iteration) |
+| `BEERS_LP_NODE_SPARSE_TIME` | always | seconds of `warm`, `cold`, `declined`, `native`, `seed`, `load`, `derive`, `snapshot`, `activation`, `sync`; `unreliable` by decline reason; `native_after_decline` by native status |
+| `BEERS_LP_NODE_SPARSE_KERNEL` | always | `refactors`, `bound_flips`, `shifts`, `primal_cleanups`, `stalls`, `accuracy`, `weight_seeds`, kernel `gcycles` (refactor, chuzr, btran, price, ratio, ftran, tau, verify, eta; `BEERS_LP_TIMERS=1`), `rejected_rows` |
+| `BEERS_LP_NODE_SPARSE_REFACTORS` | always | refactors by reason, `extra_gcycles`, `pass_gcycles` |
+| `BEERS_LP_NODE_SPARSE_FACTOR` | always | refactor calls and phase cycles, minor builds and their averages (`k`, `nnz`, `fill`, `singletons`, `markowitz`, `dense`, `schur`), dense builds and area |
+| `BEERS_LP_NODE_SPARSE_BOXED` | always | Optimal-exit boxed wrong-sign `scans`, `hits`, `flips`, `gcycles` |
+| `BEERS_LP_CLEANUP` | the lane solved | `solves`, `warm`, `cold`, `answered`, `not_shaped`, `fallbacks`, `status` by engine status, `full_edits`, `edits` by kind, `iters`, `primal_iters`, `seconds`, `fallback_seconds`, `ticks`, `unreliable` by reason, `fallback_status`; when non-zero `lane_cap`, `clamp_native`, `cold_slack*`, `primal_start*` |
+| `BEERS_LP_CLEANUP_KERNEL` | the lane solved | `refactors`, dual, primal and extra kernel giga-cycles (timers only) |
 
-**Solving-report rows (always on).** Independently of the `PIN_*` lines,
+**Solving-report rows (always on).** Independently of the `BEERS_LP_*` lines,
 every route decision also feeds a process-wide tally
 (`lp_iface/LpRouteTally.{h,cpp}`: relaxed atomics, reset when a bilevel
 solve starts), so the counts cover the main relaxation, its worker and probe
@@ -1142,10 +1142,10 @@ a heuristic's check LP, contributes nothing. Counts and iterations are determini
 serial runs; seconds are wall time. The tally is diagnostics only: nothing
 reads it to decide.
 
-The report parsers of the evaluation repository read `PIN_NODE_LP`
-(attempts / accepted / declined) and the `PIN_NODE_SPARSE` statuses; the
-ctests read `PIN_NODE_PROBE`, `PIN_NODE_PROBE_GUARD` and the
-`PIN_NODE_SPARSE` loads.
+The report parsers of the evaluation repository read `BEERS_LP_NODE_LP`
+(attempts / accepted / declined) and the `BEERS_LP_NODE_SPARSE` statuses; the
+ctests read `BEERS_LP_NODE_PROBE`, `BEERS_LP_NODE_PROBE_GUARD` and the
+`BEERS_LP_NODE_SPARSE` loads.
 
 ## 7. Knobs
 

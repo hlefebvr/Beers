@@ -340,7 +340,7 @@ bool DualSimplex::load(const LpModel& model, std::string* why) {
         numFreeColumns_ >= cfg_.perturbFreeMin && double(numFreeColumns_) >= cfg_.perturbFreeShare * double(n_);
     perturbFreeSticky_ = false;
     if (cfg_.perturbLog)
-      std::fprintf(stderr, "pinlp perturbation xi in [%.6g, %.6g] (mean |c| %.6g) m=%d n=%d\n", perturbXiMin_,
+      std::fprintf(stderr, "Beers LP perturbation xi in [%.6g, %.6g] (mean |c| %.6g) m=%d n=%d\n", perturbXiMin_,
                    perturbXiMax_, meanAbs, m_, n_);
   }
   rng_ = 0x2545F4914F6CDD1Dull;
@@ -785,7 +785,7 @@ void DualSimplex::recomputeDuals(bool measureDrift) {
     }
     if (cfg_.driftLog)
       std::fprintf(stderr,
-                   "pin-drift solve=%lld it=%lld maxUpd=%d raw=%.3g net=%.3g var=%d st=%d shifted=%d "
+                   "beers-lp-drift solve=%lld it=%lld maxUpd=%d raw=%.3g net=%.3g var=%d st=%d shifted=%d "
                    "old=%.6g new=%.6g allow=%.3g tolD=%.3g\n",
                    (long long)counters_.solves, (long long)epochUpdates_, tol_.maxUpdates, drift, netDrift, driftVar,
                    driftVar >= 0 ? int(s.status[size_t(driftVar)]) : -1,

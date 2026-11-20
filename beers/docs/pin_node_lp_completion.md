@@ -51,7 +51,7 @@ numbers quoted here are the record.
   max-penalty jump deleted), the landing tip `f90c65149`. The adapter and
   engine structure refactor's restructured series (tip `165d0df4d`) is
   bitwise the tree of the squashed PR #49 review fixes on a 60-cell identity panel (every non-timing
-  counter of every `PIN_*` line); it cost 0.9 % B&B on a 36-cell-seed
+  counter of every `BEERS_LP_*` line); it cost 0.9 % B&B on a 36-cell-seed
   timing panel (geomean 1.0088, max 1.024), from layout and cross-unit call
   paths, not from any algorithmic change. The timing recovery round recovered it bitwise
   (`-Bsymbolic-functions` on the library link, the `iterate()` steps forced
@@ -661,7 +661,7 @@ kind of move). Time-limited cells: node rate previous ON / this ON 1.012
 espresso / 0.989 lungo geomean (medians 0.998 / 1.000), gaps 1 better /
 3 worse / 12 equal and 4 / 6 / 11.
 
-Memory (honest retained peak from the `PIN_NODE_SPARSE_CACHE` line,
+Memory (honest retained peak from the `BEERS_LP_NODE_SPARSE_CACHE` line,
 previous ON -> this ON, MB): the cells whose budget the growth rule holds at 32 MiB
 because they have few parent triggers drop sharply: nursesched-hint03
 1595 -> 1089, nw04 1183 -> 616, irp 996 -> 485, air05-0.5 955 -> 522,
@@ -721,7 +721,7 @@ l152lav-0.5 0.09 -> 0.06, pg5_34 3.11 -> 3.01, nw04 0.47 -> 0.45;
 ic97_potential_50_50 0.35 -> 0.53 and air05-0.5 6.97 -> 6.99 worse, the
 300 s lotteries of those cells). Engine declines unchanged: espresso
 27896 of 7.09 M attempts (0.39 %, enigma-0.9 24350), lungo 3751 of
-9.64 M (0.04 %). Memory (`PIN_NODE_SPARSE_CACHE`, lungo ON, resident
+9.64 M (0.04 %). Memory (`BEERS_LP_NODE_SPARSE_CACHE`, lungo ON, resident
 peak MB previous -> this): sento1.dat-50 233 -> 238, pb6.dat-50 226 -> 229,
 OR5x100-0.25_5 563 -> 569, OR30x100-0.50_9 398 -> 424, h80x6320d 794 ->
 806, pg5_34 637 -> 640, ic97 562 -> 587, air05-0.1 75 -> 77: 1-7 % more,
@@ -752,7 +752,7 @@ the limit: equal on every cell but l152lav-0.5 (lungo 0.06 -> 0.09 %, the
 300 s incumbent lottery of that cell; espresso 0.09 -> 0.10) and nw04
 0.50 -> 0.51 % espresso (rounding); h80x6320d 0.58 -> 0.59, pg5_34 3.10
 -> 3.11, mod010, cap6000, enigma-0.9, sp97ar / sp98ic equal. What
-changed is the memory held, read from the new `PIN_NODE_SPARSE_CACHE`
+changed is the memory held, read from the new `BEERS_LP_NODE_SPARSE_CACHE`
 fields of the lungo ON logs (retained peak counted awake / resident
 peak, MB): sento1.dat-50 555 / 233, pb6.dat-50 529 / 226,
 OR30x100-0.50_9 545 / 398, h80x6320d 804 / 794, pg5_34 644 / 637,
@@ -894,7 +894,7 @@ better 4 / worse 1 / equal 15, geomean 1.025, h80x6320d 0.63 -> 0.62
 below the report's display resolution. Nodes at the limit old / new
 0.926 espresso / 0.980 lungo. The 32 Optimal answers to unproven
 declines on the panel are now the normal case; the engine's declines
-at campaign scale are in the `PIN_NODE_SPARSE_DECLINE` lines of the ON
+at campaign scale are in the `BEERS_LP_NODE_SPARSE_DECLINE` lines of the ON
 logs.
 
 **Campaign `19e130bd7` (2026-11-10; the h80x parent-start repair for queued node

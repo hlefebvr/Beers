@@ -322,7 +322,7 @@ void HighsLpRelaxation::probeGuardRecord(bool engine, bool capped,
   }
   if (cfg.report)
     std::fprintf(stderr,
-                 "PIN_NODE_PROBE_GUARD verdict=%s eng_it=%lld eng_us_it=%.1f "
+                 "BEERS_LP_NODE_PROBE_GUARD verdict=%s eng_it=%lld eng_us_it=%.1f "
                  "nat_it=%lld nat_us_it=%.1f nat_solves=%d ratio=%.3f "
                  "eng_w_it=%.1f nat_w_it=%.1f\n",
                  verdict, (long long)g.eng_it,

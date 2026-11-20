@@ -2464,7 +2464,7 @@ seeds, `-t 300`): total 1.018, seed-robust losses air04-0.1 1.124 (0 / 5),
 mushroom-best 1.057, OR30x500-0.50_5 1.025, eilB101 1.162, nursesched-sprint02
 1.168, no robust win: the probe's effort-second gates were tuned on the
 over-charging M4f units and its cap-outs double. With the tick split's split (below)
-the model, the gate clock, the `PIN_TICK` trace and the work tallies were
+the model, the gate clock, the `BEERS_LP_TICK` trace and the work tallies were
 removed in the first pruning pass. **PADM:** a
 per-solve nnz term without the cold-start flag (fit 21 ticks per nonzero per
 solve) would charge every warm 0-iteration re-solve; only solves that start

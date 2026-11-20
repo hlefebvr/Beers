@@ -3,7 +3,7 @@
 CTest helper (PR #49 review fixes, review item S9): the same instance solved
 with the node-LP engine on (default) and off (bilevel_node_lp_engine=off) must end with
 the same status and objective, and the ON arm must have answered node LPs on
-the engine (BEERS_LP_NODE_LP_REPORT=1, PIN_NODE_SPARSE status=opt:<k> with
+the engine (BEERS_LP_NODE_LP_REPORT=1, BEERS_LP_NODE_SPARSE status=opt:<k> with
 k > 0).  When
 reference_optima.txt knows the instance, both arms must match it.
 
@@ -45,7 +45,7 @@ def run(args, options):
     out = p.stdout + p.stderr
     status = re.search(r"^\s+Status\s+(\S+)", out, re.M)
     primal = re.search(r"^\s+Primal bound\s+(\S+)", out, re.M)
-    engine = sum(int(m.group(1)) for m in re.finditer(r"^PIN_NODE_SPARSE loads.*status=opt:(\d+)", out, re.M))
+    engine = sum(int(m.group(1)) for m in re.finditer(r"^BEERS_LP_NODE_SPARSE loads.*status=opt:(\d+)", out, re.M))
     return (status.group(1) if status else None,
             float(primal.group(1)) if primal else None, engine, p.returncode, out)
 

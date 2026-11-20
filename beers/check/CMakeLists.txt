@@ -522,11 +522,11 @@ if(BUILD_BEERS)
   # The node-LP engine end to end on the parallel tree (-j 3, wall mode):
   # tree workers each solve their node LPs on their own engine.  The run
   # must reach the reference optimum and at least one backend must report
-  # engine answers (PIN_NODE_SPARSE ... status=opt:k with k > 0).
+  # engine answers (BEERS_LP_NODE_SPARSE ... status=opt:k with k > 0).
   _beers_test(beers_general20-20-20-20-20-2
             "benchmark-interdiction/general20-20-20-20-20-2" 60 "_j3_engine"
             --threads 3
-            --require "^PIN_NODE_SPARSE loads=.* status=opt:[1-9]"
+            --require "^BEERS_LP_NODE_SPARSE loads=.* status=opt:[1-9]"
             --forbid  "error=[1-9]")
   set_tests_properties(
     beers_general20-20-20-20-20-2_j3_engine_highs_bnb
@@ -698,7 +698,7 @@ if(BUILD_BEERS)
     _beers_test(beers_pin_probe_route_${_inst}
               "benchmark-mixed-integer/${_inst}" 30 ""
               --require-optimal
-              --require "PIN_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
+              --require "BEERS_LP_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
     set_tests_properties(beers_pin_probe_route_${_inst}_highs_bnb PROPERTIES
       ENVIRONMENT "BEERS_LP_NODE_LP_REPORT=1")
   endforeach()
@@ -721,7 +721,7 @@ if(BUILD_BEERS)
     _beers_test(beers_pin_probe_guard_${_v}_interKP-400-100-4-3
               "benchmark-interdiction/interKP-400-100-4-3" 60 ""
               --require-optimal
-              --require "PIN_NODE_PROBE_GUARD verdict=${_v} ")
+              --require "BEERS_LP_NODE_PROBE_GUARD verdict=${_v} ")
     set_tests_properties(beers_pin_probe_guard_${_v}_interKP-400-100-4-3_highs_bnb PROPERTIES
       ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_LP_NODE_LP_REPORT=1;BEERS_LP_PROBE_GUARD_ITERS=5;BEERS_LP_PROBE_GUARD_FLOOR_US=0;BEERS_LP_PROBE_GUARD_RATIO=${_ratio}")
   endforeach()
@@ -736,7 +736,7 @@ if(BUILD_BEERS)
             "benchmark-interdiction/interKP-400-100-4-3" 60 ""
             --require-optimal
             --require "Compl. probe +[1-9][0-9][0-9]+ sides decided"
-            --require "PIN_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
+            --require "BEERS_LP_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
   set_tests_properties(beers_pin_probe_rebase_interKP-400-100-4-3_highs_bnb PROPERTIES
     ENVIRONMENT "BEERS_LP_NODE_LP_REPORT=1")
 

@@ -352,7 +352,7 @@ void BeersLpCleanupLane::report() const {
   const BeersLpCleanupStats& s = stats_;
   std::fprintf(
       stderr,
-      "PIN_CLEANUP solves=%lld warm=%lld cold=%lld answered=%lld "
+      "BEERS_LP_CLEANUP solves=%lld warm=%lld cold=%lld answered=%lld "
       "not_shaped=%lld "
       "fallbacks=%lld "
       "status=opt:%lld,cutoff:%lld,infeas:%lld,iterlim:%lld,timelim:%lld,"
@@ -405,7 +405,7 @@ void BeersLpCleanupLane::report() const {
         k.extra_cycles[i] += double(c.extraCycles[i]);
       k.refactors += c.refactors;
     }
-    std::fprintf(stderr, "PIN_CLEANUP_KERNEL refactors=%lld gcycles=",
+    std::fprintf(stderr, "BEERS_LP_CLEANUP_KERNEL refactors=%lld gcycles=",
                  (long long)k.refactors);
     for (int i = 0; i < beers::lp::kKernelCycleCount; ++i)
       std::fprintf(stderr, "%s%.3f", i ? "," : "", k.cycles[i] / 1e9);
