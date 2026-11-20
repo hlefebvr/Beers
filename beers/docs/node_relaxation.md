@@ -208,8 +208,7 @@ weaken your bound.
 ## 7. Writing your own: a forwarding start
 
 Work on a branch that contains `beers/node/node_relaxation_registry.h`. Your files go to
-`beers/node/` and into the build lists (`cmake/sources.cmake`, sources and headers;
-`highs/meson.build`).
+`beers/node/` and into `cmake/sources.cmake` (sources and headers).
 
 **Stage A, forwarding.** Hold a `DefaultNodeRelaxation` built from `setup.joint_lp` and
 forward every method; `clone` wraps the inner clone. With `-o bilevel_node_relaxation=hello`

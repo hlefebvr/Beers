@@ -105,8 +105,7 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
    `docs/measured_negatives.md` and the documented negatives in `solver_options.md` must be
    read first, and that a performance claim needs a measurement.
    (`README.md` has been rewritten for the fork; upstream's text moved to `README_HiGHS.md`,
-   whose Meson paragraph still links upstream's contribution guide — correctly, since that
-   text is upstream's.)
+   with upstream CI badges and the unsupported Meson build instructions removed.)
 
 **Important**
 
@@ -148,8 +147,9 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
 7. **No CI coverage for the non-bilevel MIP changes.** The LP agreement tests cover the LP
    solver; a regression job against upstream on a MIPLIB subset would turn the MIP layer's
    result-preserving argument into a check.
-8. **Meson cannot build the bilevel target** and the Bazel target is self-documented as
-   unexercised. Either fix them or state that CMake is the supported build.
+8. **CMake is the only supported build system.** The inherited Bazel and Meson builds,
+   their configuration templates and the Meson-only dependency wrap have been removed.
+   Python packaging continues to use CMake through scikit-build-core.
 
 **Minor**
 

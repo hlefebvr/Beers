@@ -227,8 +227,8 @@ cmake --build build -j
 The instance path is given **without** file extension; the solver reads
 `<path>.mps.gz` and `<path>.aux`.
 
-CMake is the canonical build. The Bazel target is best-effort and unverified; Meson does not
-build the bilevel target.
+CMake is the only supported build system in this fork. The inherited Bazel and Meson
+builds have been removed.
 
 ```bash
 ctest --test-dir build -R beers        # the bilevel test cases
