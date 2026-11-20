@@ -1,5 +1,5 @@
 <h1 align="center">🍻 BEERS 🍻</h1>
-<p align="center">A Bilevel Exact and Extensible Research Solver</p>
+<h3 align="center">A <strong>B</strong>ilevel <strong>E</strong>xact and <strong>E</strong>xtensible <strong>R</strong>esearch <strong>S</strong>olver</h3>
 
 Beers is a solver for **linear bilevel optimization problems** that uses
 [HiGHS](https://github.com/ERGO-Code/HiGHS); this repository is a fork of HiGHS with Beers in
