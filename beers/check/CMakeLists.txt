@@ -900,6 +900,12 @@ if(BUILD_BEERS)
     beers_user_heur_flooddet beers_user_heur_nodepub beers_user_heur_sepa
     beers_user_heur_throw beers_node_padm_load_independent
     PROPERTIES RESOURCE_LOCK beers_user_heur_cpu)
+  # beers_dvs_nopoint_repro expects the root to prove infeasibility inside
+  # its 12 s wall limit, which a run beside those loads does not reach.
+  if(TEST beers_dvs_nopoint_repro)
+    set_tests_properties(beers_dvs_nopoint_repro
+      PROPERTIES RESOURCE_LOCK beers_user_heur_cpu)
+  endif()
   # Default portfolio unchanged: no-op registrations leave the built-in log
   # (everything but timings and the user rows) identical to beers's.
   add_test(NAME beers_user_heur_portfolio_general20
