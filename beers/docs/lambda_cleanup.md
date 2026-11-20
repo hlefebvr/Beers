@@ -277,7 +277,7 @@ every candidate's cleaned dual is 0 and the product rank silently falls back
 to the raw pick -- and on air04 raw branching needs 3-8k nodes against
 ~300 with the cleanup.
 
-The warm pinlp cleanup lane of the PR #49 node-LP engine (cost edits ->
+The warm Beers LP cleanup lane of the PR #49 node-LP engine (cost edits ->
 primal phase 2 from the previous vertex) lands there far more often than the native perturbed dual simplex:
 42-50% of air04 calls vs 28-34% native, 19% of ic97 calls vs 1.5%.  The
 native solver did not pick better vertices by any per-call property the
@@ -288,7 +288,7 @@ all-zero calls drop to 13-15% on air04 and 0.1-0.2% on ic97, in both arms.
 
 Seeds 0-4, `-t 120` (ic97 `-t 600`), medians (nodes, B&B s):
 
-| instance | native w=1 | pinlp w=1 | pinlp w=1.1 | native w=1.1 |
+| instance | native w=1 | Beers LP w=1 | Beers LP w=1.1 | native w=1.1 |
 |---|---|---|---|---|
 | air04-0.100000 | 391, 11.7 | 1065, 17.2 | 167, 3.9 | 203, 4.2 |
 | air05-0.100000 | 671, 5.8 | 439, 4.8 | 207, 3.4 | 229, 3.3 |
@@ -339,7 +339,7 @@ B&B time or gap at the limit, 5-8 seeds):
 Weight 1 gives up the air gains the weight exists for; 1.01 keeps them but
 gives back ic97 and sprint02; 1.1 buys those two at a 10 % pg5 gap on every
 seed.  **The default stays 1.1** (owner decision 2026-11-10): it has the
-campaign-scale measurement base (every pin campaign since 2026-10-20, the PR #53
+campaign-scale measurement base (every engine campaign since 2026-10-20, the PR #53
 lungo numbers), and pg5's gap is the one seed-robust cost, recorded in
 `measured_negatives.md`.  Multi-seed tables:
 the pin-node-lp reports on the PR #53 policy bisect and on the PR #53
@@ -421,7 +421,7 @@ tolerance only reorders near-ties among the raw candidates; the
 candidate set and the committed winner's fields are untouched.
 
 **Agreement.**  Replay (10 traces, open loop): dense vs sparse 0
-disagreements on every trace, pinlp vs native lane 100 % on 9 traces and
+disagreements on every trace, Beers LP vs native lane 100 % on 9 traces and
 19888 / 19894 on enigma-0.9 (without the knob 84-100 %); the shadow /
 reuse perturbation variants (the shadow dual carried through the pivots,
 and the perturbation reused for 32 solves) never moved a pick on these traces with or
@@ -429,7 +429,7 @@ without the tie-break -- their tree changes come from the node LPs, which
 the lane cannot absorb.  Closed loop: knob off is bitwise the previous
 code (24 / 24); dense vs sparse under the knob identical on 59 / 60
 node-capped runs at eps 1e-4 and on every non-time-limited panel run at
-1e-3 but one enigma-0.9 seed at the 300k-node cap (51 / 52); pinlp vs
+1e-3 but one enigma-0.9 seed at the 300k-node cap (51 / 52); Beers LP vs
 native lane 19 / 24 identical (5 / 24 without).  The lane costs 0-8 %
 more iterations per call (the unique optimum has to be reached rather
 than any vertex of the face), sp98ic 1.67x (a time-limited instance,
@@ -504,7 +504,7 @@ tie-break) were removed.
 ## The lane cap on warm solves (2026-10-31)
 
 Report: pin-node-lp report on the λ-cleanup lane after its 1000-iteration cap.
-The resident lane (pinlp) hands a solve past its cap -- max(1000, 3 x the
+The resident lane (Beers LP) hands a solve past its cap -- max(1000, 3 x the
 EWMA of its Optimal iterations) -- to the native solver warm from its
 basis, and the next call restarts the lane cold from the native basis.
 On the medium-hard cleanup LPs (air05-0.5, cmflsp50) the calls past 1000

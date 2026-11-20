@@ -1,7 +1,7 @@
-# Node-LP engine: adapter design and contract
+# Beers LP: adapter design and contract
 
 The default LP solver is a composite, `BeersLpBackend`: a sparse
-bounded dual simplex of our own, `pinlp`, over one standard backend, the
+bounded dual simplex of our own, Beers LP, over one standard backend, the
 HiGHS adapter `HighsLpBackend`. The engine answers the warm LPs of
 the bilevel KKT workload: the pair tree's node LPs and their separation
 re-solves, the root complementarity probe, and the λ-cleanup and face
@@ -10,7 +10,7 @@ answered by the standard backend inside the same call. The engine is on by
 default (`bilevel_node_lp_engine=off` builds the standard backend alone).
 
 Whole-solver effect, last accepted campaign `f90c65149` (300 s, `-j 1`;
-record in [pin_node_lp_completion.md, section 6](pin_node_lp_completion.md#6-campaign-record)):
+record in [beers_lp_completion.md, section 6](beers_lp_completion.md#6-campaign-record)):
 engine off / on total 1.214 espresso (155 instances), 1.277 lungo (264);
 B&B 1.202 / 1.252; solved 140 / 155 and 244 / 264; 0 wrong results. The
 later rounds kept every tree of their identity panels, except that the
@@ -23,17 +23,17 @@ structure refactor's tree on the same panel, every
 tree identical) with two call-path levers: the `-Bsymbolic-functions` link
 of `libhighs` and the forced-inline loop steps of `DualSimplex::iterate`
 (platform notes in section 10; engine side in
-[pin_engine_design.md, section 13](pin_engine_design.md#13-files)).
+[beers_lp_design.md, section 13](beers_lp_design.md#13-files)).
 
 Where the rest lives:
 
 | topic | document |
 |---|---|
-| engine contract: result statuses, LP form, minor LU, epochs, the dual iteration, shifts, phase 1, certificates, edits, checkpoints, engine files | [pin_engine_design.md](pin_engine_design.md) (cited from the code by section number) |
+| engine contract: result statuses, LP form, minor LU, epochs, the dual iteration, shifts, phase 1, certificates, edits, checkpoints, engine files | [beers_lp_design.md](beers_lp_design.md) (cited from the code by section number) |
 | neutral interface surface the routes use (hints, route tag, hinted checkpoints, start tags, retained bytes) | [lp_solver_interface.md](lp_solver_interface.md#node-engine-composite) |
 | every knob with its default, its contract and its evidence | [solver_options.md](solver_options.md#node-lp-engine-beers_lp_) |
 | every rejected idea with its numbers | [measured_negatives.md](measured_negatives.md) |
-| the audit plan's status and the campaign record | [pin_node_lp_completion.md](pin_node_lp_completion.md) |
+| the audit plan's status and the campaign record | [beers_lp_completion.md](beers_lp_completion.md) |
 
 This document is the adapter's design and contract, the reasons for the
 engine's design choices, and the invariants with the tests that pin them.
@@ -61,12 +61,12 @@ BeersLpBackend             the composite: routing, edit forwarding, solveNative
                          HiGHS adapter): bootstrap, fallback,
                          everything else; reached only through the interface
         |
-pinlp (lp_iface/pin)     Engine / Workspace, DualSimplex, BasisFactor, ...
+Beers LP (beers/lp)      Engine / Workspace, DualSimplex, BasisFactor, ...
 ```
 
 Rules of the layering:
 
-- The engine (`beers/lp/`, namespace `pinlp`) reads and writes
+- The engine (`beers/lp/`, namespace `beers::lp`) reads and writes
   only the neutral types of `LpSolverTypes.h`. It carries no native-solver
   name in code, comments or its design document.
 - The composite (`lp_iface/BeersLpBackend.{h,cpp}` and its private units)
@@ -92,7 +92,7 @@ Rules of the layering:
 
 ### 1.2 Files and classes
 
-Engine units: [pin_engine_design.md, section 13](pin_engine_design.md#13-files).
+Engine units: [beers_lp_design.md, section 13](beers_lp_design.md#13-files).
 Composite units (`beers/lp_iface/`; all but `BeersLpBackend.h` private to
 `BeersLpBackend`):
 
@@ -114,7 +114,7 @@ MIP-side units that drive the routes: `HighsLpRelaxation` (`setBeersLp*Context`,
 `HighsLambdaCleanup` and `HighsLambdaCleanupTrace` (the cleanup trace for
 `beers-lp-cleanup-replay`).
 
-Configuration: `pinlp::Config` (`pin/Config.h`) holds the engine's 70
+Configuration: `beers::lp::Config` (`lp/Config.h`) holds the engine's 70
 settings with their defaults; `Config::defaults()` parses the `BEERS_LP_*`
 overrides once per process (`Env` snapshot) and every `DualSimplex`
 copies it at construction (`DualSimplex::config()`), so no engine reads the
@@ -129,7 +129,7 @@ engine answers.
 
 | solve | hint | switch | default |
 |---|---|---|---|
-| pair-tree node LPs (continuous complementarity model, main tree) | `kLpHintBilevelPairTree` | `bilevel_node_lp_engine` (shorthand `--lp-node-engine`) | pinlp over `highs` |
+| pair-tree node LPs (continuous complementarity model, main tree) | `kLpHintBilevelPairTree` | `bilevel_node_lp_engine` (shorthand `--lp-node-engine`) | Beers LP over `highs` |
 | node separation and cut-aging re-solves under the tree route | tree hint | with the node route | on |
 | root complementarity probe, every solve of the probe LP after the pass's first | `kLpHintComplProbe` (+ pair-tree hint on a pure-pair model) | with the node route | on |
 | probe pre-sniff copy and parallel side workers | `kLpHintComplProbe` | with the node route | on |
@@ -166,7 +166,7 @@ engine off).
 
 ## 2. Algorithm: what the engine does and why
 
-The mechanisms are specified in [pin_engine_design.md](pin_engine_design.md);
+The mechanisms are specified in [beers_lp_design.md](beers_lp_design.md);
 this section gives the choice behind each and the number that decided it.
 
 ### 2.1 Dual simplex with steepest edge
@@ -383,7 +383,7 @@ comparing its pivot paths with the native solver on the same records.
 
 ## 3. The factor
 
-Mechanisms: [pin_engine_design.md, sections 3-5](pin_engine_design.md#3-basis-representation-and-the-minor-lu).
+Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-representation-and-the-minor-lu).
 
 ### 3.1 Minor LU
 
@@ -690,7 +690,7 @@ is an `LpSolverInterface` of the selected backend; with
   the sticky configured limit (tree LPs normally carry one of 10000 or
   more); interrupts and wall limits are checked during preparation and
   repair.
-- Decline reasons (`pinlp::Decline`): accuracy, drift, unproven
+- Decline reasons (`beers::lp::Decline`): accuracy, drift, unproven
   infeasibility, pivot rejected, dual infeasible after shift removal,
   stall, no factor, no model, interrupted, unproven unbounded, bad edit.
 - Declines are rare: campaign `e27aef395` had 157 of 4.78 M node LPs
@@ -955,7 +955,7 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
     1.102 (live evictions 40603 -> 0), _7 1.029, OR30x100 cells 0.97-1.00,
     sento1-50 and pb6-50 neutral; honest retained peak up to 1974 MB
     (neos-1337307), the cells without parent triggers 300-1000 MB lower
-    than before the growth rule (`pin_node_lp_completion.md` section 6).
+    than before the growth rule (`beers_lp_completion.md` section 6).
 - **Eviction gate** (2026-11-15; arms 512 MiB cap / 1024 MiB cap / gate, run
   together in one L3 group, seeds 0-4, 300 s, node caps on the
   time-limited cells): the cap opens at the first live eviction
@@ -1007,7 +1007,7 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
 
 ### 5.4 Memory tally and bounds
 
-- `pinlp::MemoryTally` counts every engine, checkpoint, factor epoch
+- `beers::lp::MemoryTally` counts every engine, checkpoint, factor epoch
   (L/U, eta file, maps, A21 copies) and LP table once, however many entries
   share it. A checkpoint's bytes are by capacity, computed once at
   checkpoint time (`Checkpoint::heldBytes`).
@@ -1153,8 +1153,8 @@ Four solver options switch the engine and its routes:
 `bilevel_node_lp_engine`, `bilevel_node_lp_cleanup_lane`,
 `bilevel_node_lp_face_lane` and `bilevel_node_lp_probe_guard` (the
 feature-control table of [solver_options.md](solver_options.md#feature-controls)).
-14 environment names act on it besides: 13 `BEERS_LP_*` names and the
-native backend's `BEERS_LP_SLOW_LOG`.
+14 environment names act on it besides: 13 engine names (`BEERS_LP_*`) and
+the native backend's `BEERS_LP_SLOW_LOG`.
 [solver_options.md](solver_options.md#node-lp-engine-beers_lp_) has a row
 for each. Every other engine setting is a constant (a `Config`,
 `Tolerances` or `BasisFactor` default, or a named constant of the adapter
@@ -1273,7 +1273,7 @@ Platform notes:
   `-Wl,-Bsymbolic-functions` (Linux, GNU / Clang only): the library's own
   function references bind at link time, so the engine and adapter calls
   across translation units (`IndexedVector::clear`, `BasisFactor::solveRow`,
-  ...) are direct instead of PLT hops (0 `pinlp` PLT call sites, every
+  ...) are direct instead of PLT hops (0 `beers::lp` PLT call sites, every
   export kept, data keeps default binding). It applies to all of libhighs,
   changes the call path only, and is bitwise on the identity panels; with
   the inlined loop steps it is worth B&B 0.991 (2026-11-13, 36 cell-seeds; the

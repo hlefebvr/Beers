@@ -1,5 +1,5 @@
 // Basis factorization of Beers LP: structural minor LU + analytic logicals +
-// update epochs, with checkpoint marks (pin_engine_design.md, sections 3-5).
+// update epochs, with checkpoint marks (beers_lp_design.md, sections 3-5).
 // Available under the MIT License; see LICENSE.
 //
 // Basis header head[r], r = 0..m-1: variable j < n is structural, n + i is

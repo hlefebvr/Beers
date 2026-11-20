@@ -1,16 +1,16 @@
-# pinlp engine design
+# Beers LP design
 
-The node-LP engine (`beers/lp/`, namespace `pinlp`) is a sparse
+The node-LP engine, Beers LP (`beers/lp/`, namespace `beers::lp`), is a sparse
 dual simplex that keeps its state between the solves of a pair tree. This
 file states its design and contracts. It is condensed from the engine's
 working specifications (sparse linear algebra and dual simplex kernel,
 structure-aware node driver, refactorization policy). This file is the one
 place for the engine's contract; the adapter that drives it, the reasons for
 each design choice with the numbers that decided it, the report lines and
-the tests are in [pin_node_lp.md](pin_node_lp.md); rejected alternatives in
+the tests are in [beers_lp.md](beers_lp.md); rejected alternatives in
 [measured_negatives.md](measured_negatives.md); the knobs in
 [solver_options.md](solver_options.md). Section numbers are cited from the
-code as "pin_engine_design.md section N".
+code as "beers_lp_design.md section N".
 
 The engine has no dependency on any other LP solver: it reads and writes
 only the neutral types of `LpSolverTypes.h` (`LpModel`, `LpBasis`). The
@@ -92,7 +92,7 @@ Every solve also books deterministic work per class (factor line entries
 reached, etas in the file, live eta entries, result entries;
 `BasisFactor::solveWork`). `iterationWork()` sums the column, tau and row
 classes in native-tick units; it is the figure the adapter charges to the
-effort clock (`pin_node_lp.md`, section 4.8). Flip solves, the `kOther`
+effort clock (`beers_lp.md`, section 4.8). Flip solves, the `kOther`
 class (fresh primal / dual values, weight checks, shift removal, cost
 edits, tableau queries) and solves inside a `WorkPause` (basis installs)
 are counted but not part of it. The tick-clock follow-up (2026-11-15)
@@ -238,7 +238,7 @@ violation and the gap -(M + errM) both above tolP, absolute, in original and
 scaled units (the native dual simplex's standard); the λ-cleanup lane
 (`certifiedInfeasible`) and every ray this refuses decline (unproven
 infeasibility). The ray is exported negated as row multipliers with every
-claim; see [pin_node_lp.md 4.7](pin_node_lp.md#47-the-infeasibility-rule).
+claim; see [beers_lp.md 4.7](beers_lp.md#47-the-infeasibility-rule).
 
 ### 9.3 Unbounded
 
@@ -306,7 +306,7 @@ sleeping epoch awake (`FactorEpoch::bytes()`); `residentBytes()` and
 of the engine, checkpoint, factor-epoch and eta-file objects, so a change of
 those object sizes moves every bound that reads it. The bounds themselves
 (checkpoint cache, kept starts, the tree-memory stop) are the adapter's:
-[pin_node_lp.md, section 5](pin_node_lp.md#5-kept-starts-and-the-memory-budget).
+[beers_lp.md, section 5](beers_lp.md#5-kept-starts-and-the-memory-budget).
 
 ## 13. Files
 
@@ -336,4 +336,4 @@ against the out-of-line form (2026-11-13). The `primalPhase2()` and
 
 Composite units (`beers/lp_iface/`, private to `BeersLpBackend`, the adapter
 that drives the engine) and the MIP-side
-units that drive the routes: [pin_node_lp.md, section 1.2](pin_node_lp.md#12-files-and-classes).
+units that drive the routes: [beers_lp.md, section 1.2](beers_lp.md#12-files-and-classes).

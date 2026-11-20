@@ -1,7 +1,7 @@
 // Sparse LU of the structural basis minor A11 and its triangular solves.
 // Available under the MIT License; see LICENSE.
 //
-// See pin_engine_design.md, sections 3-4.  P A11 Q = L (D + U) with L unit
+// See beers_lp_design.md, sections 3-4.  P A11 Q = L (D + U) with L unit
 // lower, D = diag, U strict upper, all in pivot space t = 0..rank-1.
 //
 // Build: phase A eliminates column and row singletons from two queues (no

@@ -309,7 +309,7 @@ class BeersLpBackend::BeersLpRoute {
   bool buildEditsSince(uint64_t epoch);
   // Before a node solve that does not continue the edit log, start from
   // the parent state the search named for the node (preferStart) when the
-  // current start would leave a dual phase 1 (pin_node_lp.md, section
+  // current start would leave a dual phase 1 (beers_lp.md, section
   // 5.2).
   void parentStart();
   void switchStart(const std::shared_ptr<BeersLpNodeState>& state);

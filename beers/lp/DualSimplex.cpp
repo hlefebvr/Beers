@@ -2194,7 +2194,7 @@ bool DualSimplex::installBasis(const LpBasis& basis, WeightMode weights, bool fi
 }
 
 // ---------------------------------------------------------------------------
-// Bound edits (pin_engine_design.md, section 10).
+// Bound edits (beers_lp_design.md, section 10).
 
 void DualSimplex::applyBound(int v, double lo, double up, IndexedVector& g) {
   DualState& s = state_;
@@ -5154,7 +5154,7 @@ void DualSimplex::changeBasis(const Pivot& P) {
   posCarry_ = posValid_;
 }
 
-// Stall detection (pin_engine_design.md, section 7): every window
+// Stall detection (beers_lp_design.md, section 7): every window
 // iterations without dual-objective gain or primal progress perturbs the
 // tied nonbasics once; the second stall declines.
 DualSimplex::LoopStep DualSimplex::checkStall(IterLoop& L) {
@@ -5166,7 +5166,7 @@ DualSimplex::LoopStep DualSimplex::checkStall(IterLoop& L) {
   int64_t& windowStart = L.windowStart;
   double& windowObj = L.windowObj;
   double& windowInfeas = L.windowInfeas;
-  // Stall detection (pin_engine_design.md, section 7).
+  // Stall detection (beers_lp_design.md, section 7).
   if (solveIterations_ - windowStart >= window) {
     double infeasSum = 0;
     for (int32_t rr : s.infeasList) infeasSum += std::sqrt(s.infeasVal[size_t(rr)]);

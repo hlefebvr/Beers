@@ -2,7 +2,7 @@
 // solves and copy checkpoints.
 // Available under the MIT License; see LICENSE.
 //
-// Design: pin_engine_design.md in the bilevel docs (sections 1, 6-11).
+// Design: beers_lp_design.md in the bilevel docs (sections 1, 6-11).
 //
 // Form: min c^T x + offset, A x - s = 0, bounds on x and on the
 // row activities s; logical column of row i is -e_i, its reduced cost is

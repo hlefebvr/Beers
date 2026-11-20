@@ -1,5 +1,5 @@
 // Forrest-Tomlin update of the structural minor, append-only and
-// truncatable (pin_engine_design.md, section 5).
+// truncatable (beers_lp_design.md, section 5).
 // Available under the MIT License; see LICENSE.
 //
 // The base factor M0 = L U (MinorFactor, pivot space 0..k0-1) is never

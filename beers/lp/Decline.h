@@ -1,7 +1,7 @@
 // Result statuses and unreliability reasons of the Beers LP dual simplex.
 // Available under the MIT License; see LICENSE.
 //
-// Contract (pin_engine_design.md, section 1): Optimal, Cutoff (verified
+// Contract (beers_lp_design.md, section 1): Optimal, Cutoff (verified
 // Lagrangian bound),
 // Infeasible (verified Farkas ray), IterationLimit and TimeLimit are
 // returned directly with a valid dual-feasible basis; Unreliable means

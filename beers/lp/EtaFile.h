@@ -215,7 +215,7 @@ class EtaFile {
   static constexpr size_t kSleepFieldBytes = sizeof(Sleep) + sizeof(std::vector<RowEntry>);
 };
 
-// Compact (structural-only) eta file (pin_engine_design.md, section 5).  The update of slot
+// Compact (structural-only) eta file (beers_lp_design.md, section 5).  The update of slot
 // j exchanges leaving variable lv for entering variable q at position p;
 // both are variable ids (structural j < n, logical n + i), positions are
 // not needed by the kernels.  A slot stores the pivot value eta_p and the

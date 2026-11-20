@@ -72,8 +72,8 @@ document that covers a shared layer lives in this directory.
 | `LpSolverFactory.cpp` | The selection functions. The only neutral-API translation unit that knows the concrete backends |
 | `HighsLpBackend.h` | `HighsLpBackend` (the HiGHS adapter: forwarding, conversions, status mapping, HiGHS-only set-up), `HighsLpBackendConfig`, `HighsLpEntry` |
 | `HighsLpBackend.cpp` | The adapter's bodies: forwarding, callback, request apply/restore, conversions, `statusFromHighs`, layout `static_assert`s |
-| `BeersLpBackend.{h,cpp}` | `BeersLpBackend`, the node-engine composite: pinlp over one standard backend (section [Node engine composite](#node-engine-composite)) |
-| `BeersLpRoute.{h,cpp}`, `BeersLpBackendReport.cpp`, `BeersLpNodeState.h`, `BeersLpStartStore.{h,cpp}`, `BeersLpCleanupLane.{h,cpp}`, `BeersLpEditLog.h` | The composite's private node-engine route and cleanup lane (map: [pin_node_lp.md, section 1.2](pin_node_lp.md#12-files-and-classes)); `BeersLpBackend.h` holds them behind pointers |
+| `BeersLpBackend.{h,cpp}` | `BeersLpBackend`, the node-engine composite: Beers LP over one standard backend (section [Node engine composite](#node-engine-composite)) |
+| `BeersLpRoute.{h,cpp}`, `BeersLpBackendReport.cpp`, `BeersLpNodeState.h`, `BeersLpStartStore.{h,cpp}`, `BeersLpCleanupLane.{h,cpp}`, `BeersLpEditLog.h` | The composite's private node-engine route and cleanup lane (map: [beers_lp.md, section 1.2](beers_lp.md#12-files-and-classes)); `BeersLpBackend.h` holds them behind pointers |
 | `LpRouteTally.{h,cpp}` | The process-wide tally of route decisions (diagnostics; the solving report's `LP routes` rows) |
 
 ## Contract
@@ -1693,7 +1693,7 @@ Related: [lp_groundwork.md](lp_groundwork.md),
 ## Node engine composite
 
 By default the LPs that carry routed hints are a composite: `BeersLpBackend` owns the
-`pinlp` dual simplex, which answers certain hinted requests, and one
+Beers LP dual simplex, which answers certain hinted requests, and one
 standard backend, the HiGHS adapter `HighsLpBackend`, which answers
 everything else. Selection: `createLpSolver(LpNodeEngine)`, from the
 solver option `bilevel_node_lp_engine` (`lpNodeEngineFromOptions`; CLI
@@ -1707,8 +1707,8 @@ optimum seeds the engine), fallback, the queries the engine does not serve,
 and the model, which the engine reads through the zero-copy views. This
 section is the interface contract of the routes; the composite's mechanics
 (which requests the engine accepts, seeding, the edit log, kept starts, the
-effort charge, the report) are in [pin_node_lp.md](pin_node_lp.md), the
-engine's own contract in [pin_engine_design.md](pin_engine_design.md).
+effort charge, the report) are in [beers_lp.md](beers_lp.md), the
+engine's own contract in [beers_lp_design.md](beers_lp_design.md).
 
 **Contract for callers.**
 
@@ -1718,7 +1718,7 @@ engine's own contract in [pin_engine_design.md](pin_engine_design.md).
   go to the node route, `kLpHintBilevelCleanup` (with the class marker
   `kLpHintFaceLp` for the face LP) to the cleanup lane. Which contexts set
   which hint, with their switches, is tabulated in
-  [pin_node_lp.md](pin_node_lp.md#13-routes-and-selection). Any request the
+  [beers_lp.md](beers_lp.md#13-routes-and-selection). Any request the
   route does not take is solved natively; unknown hints are ignored, as for
   every hint.
 - **Results.** A routed answer is one of Optimal, ObjectiveCutoff (verified
@@ -1734,7 +1734,7 @@ engine's own contract in [pin_engine_design.md](pin_engine_design.md).
   deadline are not routed.
 - **Effort.** `effort()` stays in native ticks: native work plus the
   specialised solver's charged work, clamped to the adapter's native ticks
-  per iteration ([pin_node_lp.md](pin_node_lp.md#48-effort-charge)).
+  per iteration ([beers_lp.md](beers_lp.md#48-effort-charge)).
 - **Capabilities** are the same with and without the route. Tableau and
   basis queries (`basicHeader`, `basisInverseRow`, `tableauRow`,
   `tableauColumn`) are served from the specialised solver's factor while

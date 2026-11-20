@@ -5,7 +5,7 @@
 // bytes they retain (beers::lp::MemoryTally: each engine, checkpoint,
 // factor epoch and LP table once):
 //
-// Checkpoint cache (pin_node_lp.md, section 5.1).  The entries are in
+// Checkpoint cache (beers_lp.md, section 5.1).  The entries are in
 // LRU order (front = least recently used).  Tiers: 0 recent (LRU,
 // kRecent entries); 1 frequent: a checkpoint the
 // tree requested twice, kFrequent entries; 2 root: the first checkpoint of
@@ -249,7 +249,7 @@ class BeersLpStartStore {
   // Kept budget cap, 1024 MiB of honest bytes, reached after 16 triggers:
   // at 512 MiB OR5x100 and h80x6320d still evict live parent states
   // (B&B 0.93 / 0.97, gap better on 5 of 5 seeds at 1024, 2026-11-14), at
-  // 256 MiB the OR cells lose 4-10 % B&B (pin_node_lp.md, section 5.3).
+  // 256 MiB the OR cells lose 4-10 % B&B (beers_lp.md, section 5.3).
   // The closed cap, 512 MiB until a live kept state is evicted: the trees
   // that lose no parent at 512 MiB (OR30x100-0.50, sento1, pb6) filled the
   // 1024 cap for nothing (2026-11-14 and 2026-11-15).

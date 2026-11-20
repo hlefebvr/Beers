@@ -1,7 +1,7 @@
 // Tolerances and kernel parameters of the Beers LP sparse dual simplex.
 // Available under the MIT License; see LICENSE.
 //
-// See pin_engine_design.md, sections 3-6.  All tolerances are absolute and
+// See beers_lp_design.md, sections 3-6.  All tolerances are absolute and
 // in original (unscaled) units.  The parameters are plain members so a test
 // can override them on one solver instance.
 #ifndef BEERS_LP_TOLERANCES_H_
@@ -52,7 +52,7 @@ struct Tolerances {
   int rowIndexMinUpdates = 16;       // ... or t > this
   double rowIndexRhsDensity = 0.05;  // ... and the rhs density is below
 
-  // Refactor policy (pin_engine_design.md, section 5): the update cap
+  // Refactor policy (beers_lp_design.md, section 5): the update cap
   // maxUpdates, the work factor and the row-index pool trigger; drift is
   // measured and handled by fresh values from the current factor, never by
   // shortening epochs.  The cost rule (kappa (t S_t - P_t) >= R,

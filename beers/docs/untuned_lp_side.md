@@ -4,8 +4,8 @@ The in-tree HiGHS LP solver (`highs/simplex`, `highs/lp_data`, `highs/util`
 and `highs/Highs.h`) is pristine HiGHS 1.15.1 (`04024d701f`) plus exactly the
 fork code below. It carries none of the fork's former simplex tuning. Every
 LP of the solver runs on it through the HiGHS adapter `HighsLpBackend`; the
-LPs that carry routed hints are by default answered in part by the pinlp
-node engine on top ([pin_node_lp.md](pin_node_lp.md)), and
+LPs that carry routed hints are by default answered in part by Beers LP, the
+node engine on top ([beers_lp.md](beers_lp.md)), and
 `bilevel_node_lp_engine=off` (`--lp-node-engine none`, or `--preset literature`) leaves every LP to this
 solver alone.
 
@@ -63,8 +63,8 @@ option the two tests are not registered.
   tree. With the node-LP engine the library link also carries
   `-Bsymbolic-functions` (Linux, GCC or Clang): it binds the library's own
   function calls locally for the engine's cross-unit calls and changes no
-  arithmetic ([pin_engine_design.md](pin_engine_design.md)).
-- The engine-only pin fixture cases read a pre-captured fixture directory
+  arithmetic ([beers_lp_design.md](beers_lp_design.md)).
+- The engine-only Beers LP fixture cases read a pre-captured fixture directory
   (CMake `BEERS_LP_FIXTURE_SOURCE`; not registered without it): the node-LP
   trace that captured them was a tuned-simplex instrument.
 - Tests that store a trajectory store this side's: `beers_plain_mip_identity`

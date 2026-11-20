@@ -253,7 +253,7 @@ implements over the node relaxation's joint LP (`JointLpPointService`,
 proposes the node point. The face
 LP is an `LpSolverInterface` instance built with the MIP's node-LP engine options (`createRoutedLpSolver`). Every solve carries the MIP's remaining time, the
 relaxation's remaining work deadline and an iteration limit (`BEERS_FACE_CANON_ITERS`,
-20000). On `highs` it is hinted so that the backend's pinlp cleanup lane may answer it.
+20000). On `highs` it is hinted so that the backend's Beers LP cleanup lane may answer it.
 
 **The face-canonical point and its tolerances.** The face is identified from the node LP's
 approximate duals: every column whose reduced cost exceeds the dual tolerance 1e-7 in

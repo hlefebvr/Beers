@@ -1,7 +1,7 @@
 // Per-state (checkpointable) data of the Beers LP dual simplex.
 // Available under the MIT License; see LICENSE.
 //
-// See pin_engine_design.md, section 11.  Values and duals are stored
+// See beers_lp_design.md, section 11.  Values and duals are stored
 // per VARIABLE (index v < n structural, v = n + i logical of row i), not per
 // basis position, so exports are one indirection away and a checkpoint is a
 // plain copy of this struct plus a FactorMark.  Everything is in the SCALED

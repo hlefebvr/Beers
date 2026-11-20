@@ -4,8 +4,8 @@ This report answers the owner's audit of `feat/pin-node-lp` (received
 2026-10-22, audited snapshot `5c32dbef01`): what each audit item became,
 what is still open, and the record of every whole-solver campaign the
 branch ran. The design and contract of the engine and its adapter, with the
-measured reason for each choice, are in [pin_node_lp.md](pin_node_lp.md)
-and [pin_engine_design.md](pin_engine_design.md); this file states status
+measured reason for each choice, are in [beers_lp.md](beers_lp.md)
+and [beers_lp_design.md](beers_lp_design.md); this file states status
 only and does not repeat mechanisms.
 
 Labels: R*n* are the measurement rounds, M*n* the pre-audit milestones,
@@ -56,7 +56,7 @@ numbers quoted here are the record.
   paths, not from any algorithmic change. The timing recovery round recovered it bitwise
   (`-Bsymbolic-functions` on the library link, the `iterate()` steps forced
   inline): B&B 0.991 against the structure refactor on the same panel, 0.990 against the
-  pre-squash pin tip on its 15 same-tree cells.
+  pre-squash engine branch tip on its 15 same-tree cells.
 - **Default.** The engine answers the pair-tree node LPs with their
   separation re-solves, the root probe, and the λ-cleanup and face LPs
   (`bilevel_node_lp_engine`, on).
@@ -88,7 +88,7 @@ numbers quoted here are the record.
   Infeasible answers being subtree prunes. The ray is exported for every
   claim; its consumer re-checks it (`storeDualInfProof` builds a valid
   row for any multipliers). Cutoff claims are unchanged (L(y), every bound
-  relaxed by tolP). [pin_node_lp.md 4.7](pin_node_lp.md#47-the-infeasibility-rule).
+  relaxed by tolP). [beers_lp.md 4.7](beers_lp.md#47-the-infeasibility-rule).
 - **Bounds.** Kept-state budget of honest bytes, grown from 32 MiB with
   the parent triggers (2026-11-14) up to a cap of 512 MiB, opened to 1024 MiB
   (2026-11-14, confirmed by campaign `34249b18b`) by the first live eviction
@@ -98,7 +98,7 @@ numbers quoted here are the record.
   `mip_max_tree_memory` through `retainedBytes()`.
 - **Knobs.** 78 environment names (squashed PR #49 review fixes: 68 deleted,
   78 kept with a reason; structure refactor: none dead), listed in
-  [pin_node_lp.md, section 7](pin_node_lp.md#7-knobs).
+  [beers_lp.md, section 7](beers_lp.md#7-knobs).
 - **Tests.** `ctest -R beers`: 178 tests (the structure refactor's 176, less the two EKK
   off-arm tests, plus the five policy-gate tests of the landing cleanup,
   less the `legacy-search` preset test deleted with the landing knob
@@ -127,12 +127,12 @@ numbers quoted here are the record.
 | 1 reconcile with the integration branch | done | `e7708faf7` (merge of `237ecd43d`: PR #25's tail and #32-#47; 3 intentional deviations) | this section |
 | 2 face canonicalization as a branching strategy | done | `e360dcef2` | [branching_policies.md](branching_policies.md#7-branching-point-strategies) |
 | 3 LP-interface boundary | done | `65bd26339` | [lp_solver_interface.md](lp_solver_interface.md#node-engine-composite) |
-| 4 provenance | done | `e27aef395` | [pin_node_lp.md, section 2.9](pin_node_lp.md#29-sources) |
+| 4 provenance | done | `e27aef395` | [beers_lp.md, section 2.9](beers_lp.md#29-sources) |
 | 5 PADM accounting | superseded | `632b2bdf4` (pricing floor), replaced on the landing branch by the scan-work measure (2026-11-10, root probe fraction 0.4) | [determinism.md](determinism.md) |
 | 6 native certificate gates | done | `744f0fefa` | section 3 |
 | 7 engine versus search policy | done, one part open | `27bb8cd58`, `6ea01765d` (`--preset legacy-search`, removed 2026-11-14) | [solver_options.md](solver_options.md#engine-choice-vs-search-policy-audit-item-7-2026-10-23); open: section 4 |
-| 8 portability and tests | done on Linux x86-64 | `87f5c7b1e`, `409a6b1fb`, `6c5b4aac2`, `78969b7ae` | [pin_node_lp.md, section 10](pin_node_lp.md#10-invariants-and-the-tests-that-pin-them); open: section 4 |
-| 9 documentation | done | the docs commits, condensed in the pin docs rewrite (2026-11-13) | this file and the documents it links |
+| 8 portability and tests | done on Linux x86-64 | `87f5c7b1e`, `409a6b1fb`, `6c5b4aac2`, `78969b7ae` | [beers_lp.md, section 10](beers_lp.md#10-invariants-and-the-tests-that-pin-them); open: section 4 |
+| 9 documentation | done | the docs commits, condensed in the engine docs rewrite (2026-11-13) | this file and the documents it links |
 
 Item 1, the three deviations kept from the reconciliation: rejected-leaf
 pairs are evaluated on the LP point the original-space check judged
@@ -268,7 +268,7 @@ knob decision: their deductions are bitwise the old ones.
 | probe size gate at 500000 nonzeros and 10000 rows (`80ce27442`; constants `kProbeNativeNonzeros` / `kProbeNativeRows` since 2026-11-19, knobs removed) | c-mechanics (engine route only) | a root probe pass on an LP of at least that size runs natively with the pre-feature mechanics | gate = the engine-off pass (evals, LP solves, iterations, decided sides) at 25/25 instance-seeds on square47, co-100, s250r10, supportcase6, nursesched-medium-hint03; probe time vs the engine 0.85 / 0.82 / 0.69 / 0.92 / 1.10 (the last at most 2.5 s); final gaps unchanged; the 9 controls below the gate never trigger it (decided sides 45/45, solved trees identical) |
 | `BEERS_LAMBDA_CLEANUP_PV_INCR=1` (after the λ-cleanup residuals round's merge) | a (bitwise; no preset entry) | the cleanup lane's pair-value pass re-evaluates only the pairs whose clamped inputs changed since the worker's last call | sp98ic / sp97ar (10.9k / 14k pairs, dense row pairs): nodes reached 1.074x / 1.084x, more on 5/5 seeds each, cleanup 49.4 -> 35.2 / 48.9 -> 34.8 s; `_PV_CHECK=1` (full recompute, abort on any bit difference) silent; 0 stop-the-line in 275 runs; the round's other knobs (the cleanup give-up rule and the lane's epoch-extension gate) were not adopted and are removed (solver_options' Removed options; `measured_negatives.md`, pin-node-lp report on the λ-cleanup residuals); the row-pool refactor trigger became the default 16 (row below) |
 | face start rule on (after the first face-LP lane round's merge; a constant since the landing cleanup, knob removed) | c-mechanics (face lane start basis; no preset entry) | a face solve after a backtrack or queue pop starts from the node LP's optimal basis with primal simplex instead of the previous face optimum with dual simplex (dives unchanged; sticky off after one 1000-iteration failure) | 79 face-fired seed runs on 17 OR cells: B&B 0.985 / 0.990, nodes 1.000, all primal bounds equal, 70/79 trees identical, 20 wins / 4 losses beyond 2 %, OR30x100-0.50_10 0.93; controls never fire the face rule (identical); neos-933966 neutral |
-| row-pool refactor trigger 16 (after the λ-cleanup residuals round's panel 2; constant in `Tolerances.h`, knob removed) | c-mechanics (engine refactor trigger, every pinlp lane; no preset entry) | the row-index pool forces a refactor at 16x (F + m) instead of 4x | the round's panel (8 inst): neos-686190 total 0.905 on 5/5 seeds, l152lav gap better 5/5; espresso campaign `a37cab53d` RP16/ON 0.987 total, time-limited gap 5 better / 1 worse; panel 2 (`r34/panel2`, 15 inst x 5 seeds, 150 runs, 0 stop-the-line, 7 primal differences all inside the 1e-4 gap): total 0.983, ic97 0.80 (4/0), enigma-0.5 0.87 (3/1), 2AP05-25 0.90 (4/0), 2AP05-18 0.93 (4/1); eilB101 1.12 (2/3, trees 550-1760 nodes), lseu 1.07 (1/3), general30 1.05 (0/2) are seed-mixed, no instance loses on 4 or more seeds |
+| row-pool refactor trigger 16 (after the λ-cleanup residuals round's panel 2; constant in `Tolerances.h`, knob removed) | c-mechanics (engine refactor trigger, every Beers LP lane; no preset entry) | the row-index pool forces a refactor at 16x (F + m) instead of 4x | the round's panel (8 inst): neos-686190 total 0.905 on 5/5 seeds, l152lav gap better 5/5; espresso campaign `a37cab53d` RP16/ON 0.987 total, time-limited gap 5 better / 1 worse; panel 2 (`r34/panel2`, 15 inst x 5 seeds, 150 runs, 0 stop-the-line, 7 primal differences all inside the 1e-4 gap): total 0.983, ic97 0.80 (4/0), enigma-0.5 0.87 (3/1), 2AP05-25 0.90 (4/0), 2AP05-18 0.93 (4/1); eilB101 1.12 (2/3, trees 550-1760 nodes), lseu 1.07 (1/3), general30 1.05 (0/2) are seed-mixed, no instance loses on 4 or more seeds |
 | one-infinity pre-test on (new in the OR row-propagation census of the λ-probe, `8fd60c080`; a constant since the landing cleanup, knob removed) | a (bitwise; no preset entry) | `HighsDomain` row propagation: on a row side with exactly one infinite contribution the single candidate bound is pre-tested in double (1e-12 relative margin) before the double-double evaluation; skips only candidates the acceptance check rejects | the census's anatomy: on OR the λ-probe scans the stationarity equalities (OR30x100-0.50_10: 80.7M scans, the one-infinity side evaluated 72M times for 68k deductions); shadow 0 mismatches on 6 instances (skips 89-100 % of tested candidates); 30 seed pairs identical in status, bound, nodes, LP iterations and probe fingerprint; B&B 0.989, probe time OR 0.91-0.96; seven other bitwise rewrites of the scan and update loops neutral or slower (`measured_negatives.md`) |
 | `BEERS_LP_PERTURB_MAX_ROWS=5000` (the perturbation-gate study; default of the field `Config::perturbMaxRows`, still read from the environment because a ctest sets it, was 10000) | c-mechanics (engine entry perturbation gate; no preset entry) | no entry perturbation on node LPs with 5000 or more rows (the large KKT LPs: sp97ar, sp98ic, h80x6320d, neos-686190, cmflsp50, neos-1337307 among the campaign sets; LPs below the gate and above the old one are bitwise unchanged) | node solves 33-45 % faster on sp97ar / sp98ic / h80x6320d; three five-seed panels with the arms run concurrently (15 campaign-moved instances: B&B 0.969, time-limited nodes 1.112, sp97ar 1.30, sp98ic 1.24; 6 large-LP + 3 controls: 0.945, 7 / 1; 14 other changeable instances: 0.952, 11 / 1, neos-686190 0.626 on 5 / 5 seeds, ns1688347 0.458); losses cmflsp50 (cleanup lane 1.8x iterations, nodes 0.673, gap 0.314 -> 0.308 %) and neos-1337307 (gap 0.863 -> 0.886 % on one usable seed); 0 disagreements. The two campaigns' "mixed" `PERT5K` verdict was arm-order drift (identical runs moved 2 %, correlation -0.51 between families); the large-KKT per-solve cost round's shadow duals / response reuse were removed (nothing on top of the gate: B&B 1.006) |
 
@@ -317,7 +317,7 @@ previous campaign's ON arm against this one. Newest first:
 The blocks below are the campaign records as written at the time. Section
 numbers inside them refer to this report's earlier layout: section 10 was
 the audit campaign, section 11 the post-audit candidates, section 12 the
-defaults table and this record; "the R*n* paragraph in pin_node_lp.md"
+defaults table and this record; "the R*n* paragraph in beers_lp.md"
 refers to round sections since condensed into that document's design text.
 
 **Baseline against `origin/bilevel` 237ecd43d (2026-11-16/17; three
@@ -680,9 +680,9 @@ would spare them (open item; the eviction gate of 2026-11-15 implements it).
 
 **Campaign `21e4f061c` (2026-11-14; the landing form of the series on
 `feat/bilevel-landing` `b7aa7b883`: landing cleanup, review-fix deletions,
-structure refactor, face-LP signature, pin docs rewrite, timing recovery,
+structure refactor, face-LP signature, engine docs rewrite, timing recovery,
 rebase; `RESULTS-21e4f061c.md` in both campaign dirs; archive for
-comparison `results-300-f4b8597a8`, the previous pin tip on the old
+comparison `results-300-f4b8597a8`, the previous engine branch tip on the old
 base).** ACCEPTED. 0 stop-the-line, no status change (solved 139 / 243
 as before, engine off 138 / 241), within-gap primal differences only
 (OR5x100-0.25_7 ON 20580.54 vs previous ON 20581.52, 4.8e-5, both
@@ -761,7 +761,7 @@ air05-0.1 109 / 75; sento1 slept 11239 epochs and woke 6449 in 300 s
 
 The ic97_potential pair is closed by the ic97 parent-start study (section 12,
 its paragraph in
-`pin_node_lp.md`): the campaign-1f54cae28 seed check on seeds 1-5 had
+`beers_lp.md`): the campaign-1f54cae28 seed check on seeds 1-5 had
 run a stale library from before the PR #49 review fixes as its old arm (a
 worktree checked out to
 `5efb511aa` without a rebuild); clean builds on seeds 0-9 give `_0_100`
@@ -1332,7 +1332,7 @@ branch for every arm here. Results:
 |---|---|---|---|---|
 | L1 / L0 (engine only, legacy policy) | 0.860 | 0.884 | 0.867 | 0.901 |
 | A / L0 (policy only, native engine) | 0.971 | 0.983 | 0.927 | 0.915 |
-| B / L1 (policy only, pin engine) | 0.942 | 0.933 | 0.881 | 0.863 |
+| B / L1 (policy only, Beers LP) | 0.942 | 0.933 | 0.881 | 0.863 |
 | B / A (engine only, current policy) | 0.835 | 0.839 | 0.825 | 0.850 |
 | B / L0 (whole feature vs integration) | 0.810 | 0.825 | 0.764 | 0.777 |
 
@@ -1399,12 +1399,12 @@ lungo A 0.88 %, B 0.84 %, L0 0.97 %, L1 0.86 %.
   (its ticks-per-nonzero setting) makes the root PADM abort on
   nursesched-sprint02_0_100 at seed 0 (85 s and 1375 nodes against 5.4 s and
   1 node), and the effect reverses at seed 4. Without that instance the
-  policy is neutral on the native engine (1.002 total) and a win on the pin
-  engine; the λ-cleanup non-candidate weight is a seed-validated win on
+  policy is neutral on the native engine (1.002 total) and a win on
+  Beers LP; the λ-cleanup non-candidate weight is a seed-validated win on
   pure-integer (air04 1.8-2.4x worse without it). The probe-gate knobs do
   nothing on the native engine. The clique interdiction difference is
   per-seed noise on the one instance with a tree. All 11 defaults stay.
-- **Policy only on the pin engine** (B / L1): 0.94x espresso, 0.88x lungo. The
+- **Policy only on Beers LP** (B / L1): 0.94x espresso, 0.88x lungo. The
   policy helps more on the new engine than on the native one; the extra
   λ-cleanup and probe work it schedules is cheaper there.
 - **Engine at today's default policy** (B / A): 0.835x espresso, 0.825x lungo

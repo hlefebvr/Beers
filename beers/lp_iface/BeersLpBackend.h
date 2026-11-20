@@ -28,7 +28,7 @@
  * made through its own backend-specific set-up to this composite
  * (setDelegateOwner / onDelegateEvent).
  *
- * Contract, routes and mechanics: beers/docs/pin_node_lp.md;
+ * Contract, routes and mechanics: beers/docs/beers_lp.md;
  * the interface side: beers/docs/lp_solver_interface.md.
  * This header names no engine type; the routes are private units.
  */
