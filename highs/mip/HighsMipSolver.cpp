@@ -1419,21 +1419,38 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
   }
   row("LP iterations",
       std::to_string((long long unsigned)mipdata_->total_lp_iterations));
-  // Deterministic work measure (see HEkk::cumulative_synthetic_tick_), printed
-  // so the tick/second rate can be calibrated against wall clock.
-  {
+  // Preserve ordinary HiGHS reporting; Beers details are verbose-only.
+  if (bl && beers::util::beers_verbose()) {
+    if (mipdata_->sb_lp_iterations)
+      cont(std::to_string((long long unsigned)mipdata_->sb_lp_iterations) +
+           " (strong br.)");
+    if (mipdata_->sepa_lp_iterations)
+      cont(std::to_string((long long unsigned)mipdata_->sepa_lp_iterations) +
+           " (separation)");
+    if (mipdata_->heuristic_lp_iterations)
+      cont(std::to_string((long long unsigned)mipdata_->heuristic_lp_iterations) +
+           " (heuristics)");
     char tk[64];
-    std::snprintf(tk, sizeof(tk), "%.0f",
-                  mipdata_->getLp().effort());
+    std::snprintf(tk, sizeof(tk), "%.0f", mipdata_->getLp().effort());
     row("Synthetic ticks", tk);
   }
-  if (mipdata_->total_lp_iterations) {
-    cont(std::to_string((long long unsigned)mipdata_->sb_lp_iterations) +
-         " (strong br.)");
-    cont(std::to_string((long long unsigned)mipdata_->sepa_lp_iterations) +
-         " (separation)");
-    cont(std::to_string((long long unsigned)mipdata_->heuristic_lp_iterations) +
-         " (heuristics)");
+  if (!bl) {
+    // Deterministic work measure (see HEkk::cumulative_synthetic_tick_), printed
+    // so the tick/second rate can be calibrated against wall clock.
+    {
+      char tk[64];
+      std::snprintf(tk, sizeof(tk), "%.0f",
+                    mipdata_->getLp().effort());
+      row("Synthetic ticks", tk);
+    }
+    if (mipdata_->total_lp_iterations) {
+      cont(std::to_string((long long unsigned)mipdata_->sb_lp_iterations) +
+           " (strong br.)");
+      cont(std::to_string((long long unsigned)mipdata_->sepa_lp_iterations) +
+           " (separation)");
+      cont(std::to_string((long long unsigned)mipdata_->heuristic_lp_iterations) +
+           " (heuristics)");
+    }
   }
   // Cuts added, per separator family (flushed from the workers in
   // cleanupSolve). Names carry a "Separation: " prefix that we strip here.

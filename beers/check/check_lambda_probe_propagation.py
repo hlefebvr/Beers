@@ -33,6 +33,7 @@ base_env = {k: v for k, v in os.environ.items()
             if not k.startswith(("BEERS_", "HIGHS_", "PADM_",
                                  "HBS_"))}  # rename-to-beers: keep
 base_env["BEERS_LAMBDA_PROBE_STATS"] = "1"
+base_env["BEERS_VERBOSE"] = "1"
 
 ARMS = {
     "on": {},

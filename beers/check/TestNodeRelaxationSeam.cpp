@@ -616,8 +616,8 @@ void caseTransparency() {
                       what + ": the handicapped relaxation solved the nodes");
     dumpOnFailure(h);
   }
-  const Run d = runChild("kkt default \"" + kktSerial + "\" lp-lp 1");
-  const Run h = runChild("kkt 0 \"" + kktSerial + "\" lp-lp 1");
+  const Run d = runChild("kkt default \"" + kktSerial + "\" lp-lp 1", "BEERS_VERBOSE=1");
+  const Run h = runChild("kkt 0 \"" + kktSerial + "\" lp-lp 1", "BEERS_VERBOSE=1");
   beers_test::check(h.result["status"] == d.result["status"] &&
                         h.result["objective"] == d.result["objective"] &&
                         h.result["nodes"] == d.result["nodes"] &&
@@ -677,7 +677,7 @@ void caseCorrectness() {
               "), got " + r.result["objective"]);
       dumpOnFailure(r);
     }
-    const Run k = runChild("kkt " + mask + " \"" + kktSerial + "\" lp-lp 1");
+    const Run k = runChild("kkt " + mask + " \"" + kktSerial + "\" lp-lp 1", "BEERS_VERBOSE=1");
     const std::string what = std::string(c.name) + ", KKT instance";
     beers_test::check(k.result["status"] == "Optimal" &&
                           sameObjective(k.value("objective"), kKktSerialOptimum),

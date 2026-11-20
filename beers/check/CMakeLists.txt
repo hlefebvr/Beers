@@ -951,6 +951,7 @@ if(BUILD_BEERS)
             "benchmark-interdiction/general20-20-10-20-20-4" 60 "_nobuiltin"
             --solver-arg=--no-builtin-root-heur
             --require "^  Root heuristics +built-in off"
+            --solver-arg=-V
             --require "^ +PADM [(]nodes[)] +[1-9]"
             --forbid  "^  [ *] (Completion|Polish|PADM|DVS|CLNS)(?! [(]nodes[)])")
   set_tests_properties(beers_user_heur_general20-20-10-20-20-4_nobuiltin_highs_bnb

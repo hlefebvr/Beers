@@ -500,9 +500,8 @@ main(int argc, char** argv)
         }
       preset_banner = preset_name;
       std::vector<std::string> overridden;
-      // The preset's option settings go in front of the command line's; one
-      // the command line also sets is dropped here and named as an
-      // override (the later setting would win anyway).
+      // Preserve the full preset baseline for reporting. Its settings go
+      // before the command line's, so the last explicit setting still wins.
       for (const auto& o : preset->options)
         {
           bool set_explicitly = false;
@@ -510,8 +509,7 @@ main(int argc, char** argv)
             set_explicitly = set_explicitly || kv.first == o.name;
           if (set_explicitly)
             overridden.push_back(o.name);
-          else
-            preset_options.emplace_back(o.name, o.value);
+          preset_options.emplace_back(o.name, o.value);
         }
       if (!overridden.empty())
         {

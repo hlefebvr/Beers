@@ -3501,6 +3501,7 @@ namespace beers
       void
       KktHeuristics::print_heuristics_summary() const
       {
+        if (!::beers::util::beers_verbose()) return;
         std::vector<std::pair<std::string, long long>> rows;
         for (const auto& h : r_.heur_.heur_results_)
           rows.push_back({h.name, 1});

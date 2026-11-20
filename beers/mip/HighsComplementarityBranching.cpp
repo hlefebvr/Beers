@@ -23,6 +23,8 @@
 #include <map>
 #include <mutex>
 
+#include "beers/data/env_flag.hpp"
+#include "beers/data/log_layout.hpp"
 #include "io/HighsIO.h"
 #include "lp_data/HighsOptions.h"
 #include "mip/HighsDomain.h"
@@ -667,6 +669,13 @@ void FaceCanonicalStrategy::decide(const HighsComplBranchPointContext& ctx) {
     if (rr < kAutoFaceRatio) on = false;
   }
   ss.decision = on ? 1 : 0;
+  if (mipsolver.orig_model_->bilevel_.from_bilevel_driver() &&
+      !beers::util::beers_verbose()) {
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "%s", beers::util::log_row("Branching point",
+                     on ? "face solution (automatic)" : "node solution (automatic)").c_str());
+    return;
+  }
   highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                "Face-canonical branching (auto): %s (row pairs %d, free "
                "columns %d, coupled follower rows %d, violated pairs at "

@@ -671,6 +671,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // how many links reached the root, how many folded, the verdict, and the
   // wall cost of the remap, the plain probe and the EF.  Reporting only;
   // nothing reads these timings.
+  const double report_start = mipsolver.timer_.read();
   double probe_secs = -1.0;
   double ef_secs = 0.0;
   bool ef_solved = false;
@@ -692,8 +693,12 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
                          probe_secs);
     if ((ef_solved || ef_secs > 0.0) && n > 0 && n < (int)sizeof(cost))
       n += std::snprintf(cost + n, sizeof(cost) - n, ", EF %.2fs", ef_secs);
-    v += cost;
-    v += "]";
+    if (beers::util::beers_verbose()) {
+      v += cost;
+      v += "]";
+    }
+    v += beers::util::log_paren(beers::util::log_secs(
+        mipdata.sd_remap_secs + mipsolver.timer_.read() - report_start));
     highsLogUser(log_options, HighsLogType::kInfo, "%s",
                  beers::util::log_row("SD root block", v).c_str());
   };
