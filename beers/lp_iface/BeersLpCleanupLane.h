@@ -9,14 +9,16 @@
 // run kAuto (primal phase 2 after cost-only edits, else dual); cold
 // requests, the first solve and every solve after a fallback start from a
 // basis (slack for kCold, else the native one) with the full bounds and
-// costs.  Contract: Optimal (verified), Infeasible only with a Farkas ray
-// verified with every bound relaxed by tolP (as on the node lane), Unbounded
-// only verified; Unreliable / NotSolved fall back to ONE native solve warm
-// from the engine's basis.  No entry perturbation below 1000 rows
-// (kLanePerturbRows).  The native model is always kept
-// current (the fallback), its solution is not.  Work deadlines are honoured
-// through a deterministic iteration cap derived from the engine's charged
-// work per iteration.
+// costs; either objective sense.  Contract: Optimal (verified), Infeasible
+// only with a Farkas ray verified with every bound relaxed by tolP (as on
+// the node lane), Unbounded only verified, Cutoff, the caller's iteration
+// and time limits and Interrupted; Unreliable / NotSolved, the lane's own
+// iteration cap and the engine's internal cap fall back to ONE native solve
+// warm from the engine's basis.  No entry perturbation below 1000 rows
+// (kLanePerturbRows).  The native model is always kept current (the
+// fallback), its solution is not.  A request with a work limit or work
+// deadline is left to the native solver before any engine work (counted
+// as clamp_native), and the lane restarts cold afterwards.
 #ifndef LP_IFACE_BEERS_LP_CLEANUP_LANE_H_
 #define LP_IFACE_BEERS_LP_CLEANUP_LANE_H_
 
