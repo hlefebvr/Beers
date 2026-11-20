@@ -93,19 +93,40 @@ if(BUILD_BEERS)
   # Compile the actual certificate routine with unsafe arithmetic flags.
   # Rename its public symbol so these binaries cannot use the safe library copy.
   if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+      # Clang 19 and recent Apple Clang diagnose infinity in the shared
+      # headers under these deliberately unsafe flags. Keep the diagnostic
+      # everywhere else; these two tests verify that the routine refuses
+      # to certify before inspecting bounds in either unsafe mode.
+      check_cxx_compiler_flag("-Werror=nan-infinity-disabled"
+        BEERS_HAS_NAN_INFINITY_WARNING)
+    endif()
     foreach(_mode fast finite)
       set(_target "beers-test-follower-unboundedness-${_mode}")
-      add_executable(${_target} TestFollowerUnboundednessArithmetic.cpp
+      # The harness constructs an infinite bound, so compile it normally;
+      # only the separately renamed certificate routine needs unsafe flags.
+      set(_unsafe_routine "${_target}-routine")
+      add_library(${_unsafe_routine} OBJECT
         "${PROJECT_SOURCE_DIR}/beers/core/follower_unboundedness.cpp")
+      target_link_libraries(${_unsafe_routine} PRIVATE ${PROJECT_NAMESPACE}::highs)
+      target_compile_features(${_unsafe_routine} PRIVATE cxx_std_17)
+      target_compile_definitions(${_unsafe_routine} PRIVATE
+        check_follower_unboundedness=beers_unsafe_follower_unboundedness_check)
+      set_target_properties(${_unsafe_routine} PROPERTIES UNITY_BUILD OFF)
+      add_executable(${_target} TestFollowerUnboundednessArithmetic.cpp
+        $<TARGET_OBJECTS:${_unsafe_routine}>)
       target_link_libraries(${_target} PRIVATE ${PROJECT_NAMESPACE}::highs)
       target_compile_features(${_target} PRIVATE cxx_std_17)
       target_compile_definitions(${_target} PRIVATE
         check_follower_unboundedness=beers_unsafe_follower_unboundedness_check)
       set_target_properties(${_target} PROPERTIES UNITY_BUILD OFF)
       if(_mode STREQUAL "fast")
-        target_compile_options(${_target} PRIVATE -ffast-math)
+        target_compile_options(${_unsafe_routine} PRIVATE -ffast-math)
       else()
-        target_compile_options(${_target} PRIVATE -ffinite-math-only)
+        target_compile_options(${_unsafe_routine} PRIVATE -ffinite-math-only)
+      endif()
+      if(BEERS_HAS_NAN_INFINITY_WARNING)
+        target_compile_options(${_unsafe_routine} PRIVATE -Wno-nan-infinity-disabled)
       endif()
       add_test(NAME "beers_follower_unboundedness_${_mode}_arithmetic" COMMAND ${_target})
     endforeach()

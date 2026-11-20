@@ -17,5 +17,7 @@ int main() {
   beers_test::check(result.outcome ==
                       beers::core::FollowerUnboundednessOutcome::kInconclusive,
                   "unsupported arithmetic cannot certify an improving direction");
+  beers_test::check(result.reason == "inconclusive: unsupported floating-point arithmetic",
+                    "the unsafe-arithmetic guard actually fired");
   return beers_test::failures ? 1 : 0;
 }
