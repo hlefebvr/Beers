@@ -7,7 +7,7 @@
    lambda-probe fingerprint.
 2. The start rule (a face solve after a jump, or after a dive that moved
    the face, starts from the node's basis with primal simplex) must fire
-   (node_starts > 0), on the pinlp cleanup lane as the engine's cold
+   (node_starts > 0), on the Beers LP cleanup lane as the engine's cold
    primal start (BEERS_LP_CLEANUP primal_starts > 0) and with the native face LP
    (-o bilevel_node_lp_face_lane=off), and reach the reference optimum.
 

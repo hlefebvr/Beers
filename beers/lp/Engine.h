@@ -1,4 +1,4 @@
-// Node-LP engine of pinlp: engine objects over one resident workspace.
+// Engine objects of Beers LP over one resident workspace.
 // Available under the MIT License; see LICENSE.
 //
 // One resident DualSimplex (the workspace) serves many engine objects.  An

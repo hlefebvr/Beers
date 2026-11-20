@@ -1,4 +1,4 @@
-// Platform shims for the pin benchmark / replay tools (beers/check).
+// Platform shims for the Beers LP benchmark / replay tools (beers/check).
 // Available under the MIT License; see LICENSE.
 //
 // CPU affinity is Linux-only (sched_setaffinity); elsewhere the requests are

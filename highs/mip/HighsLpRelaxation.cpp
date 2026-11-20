@@ -197,7 +197,7 @@ bool HighsLpRelaxation::beersLpProbeEnabled() const {
   // must not change the native probe pass.  The probe's other LP copies
   // -- the pre-sniff copy (after its native warm solve) and the parallel
   // pass's side workers (each on its own thread, own backend, own engine)
-  // -- route their probe solves like complprobelp; the pin engines share
+  // -- route their probe solves like complprobelp; the Beers LP engines share
   // no mutable state.
   return lpsolver->routesHints(kLpHintComplProbe);
 }
@@ -681,7 +681,7 @@ bool HighsLpRelaxation::faceMoved(HighsInt num_edits, HighsInt ncol,
 // as its start.  Every solve carries the MIP's remaining time and, when this
 // relaxation has one, its remaining work deadline; kLpHintBilevelCleanup
 // lets a backend with a resident cleanup solver answer it (the HiGHS
-// backend's pinlp lane: sparse Edits, native fallback inside the
+// backend's Beers LP lane: sparse beers::lp::Edits, native fallback inside the
 // adapter); bilevel_node_lp_face_lane=off drops the hint.
 bool HighsLpRelaxation::faceCanonicalLane(
     const std::vector<double>& cost, double obj0, const double* model_cost,

@@ -458,7 +458,7 @@ class LpSolverInterface {
 // Defined with the backend (LpSolverFactory.cpp), not in the neutral layer.
 //
 // A fresh, empty instance of the standard backend: with engine kBeersLp
-// wrapped in the pinlp composite (BeersLpBackend), with kNone alone.
+// wrapped in the Beers LP composite (BeersLpBackend), with kNone alone.
 // Backend-specific configuration is applied by the creator afterwards on
 // the concrete class, never through this API.
 std::unique_ptr<LpSolverInterface> createLpSolver(LpNodeEngine engine);

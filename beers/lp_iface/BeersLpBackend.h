@@ -6,11 +6,11 @@
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /**@file lp_iface/BeersLpBackend.h
- * @brief The node-engine composite: pinlp over one standard backend.
+ * @brief The node-engine composite: Beers LP over one standard backend.
  *
  * BeersLpBackend is an LpSolverInterface that owns a standard backend (any
  * LpSolverInterface: the bootstrap, the fallback and every solve the
- * engine does not take) and the pinlp engine's two routes:
+ * engine does not take) and Beers LP's two routes:
  *
  *  - the node route (BeersLpRoute.h): pair-tree node LPs, their separation
  *    re-solves and the complementarity probe re-solves (hints

@@ -1,4 +1,4 @@
-// Unit and workload tests of the pinlp dual simplex (milestone M2).
+// Unit and workload tests of the Beers LP dual simplex (milestone M2).
 // Spec: reports/N-sparse-nla-design.md section 8 (M2-a, M2-b) and Addendum C.
 //
 //  hand      small hand LPs: optimal, infeasible (certified ray), cutoff
@@ -3225,8 +3225,8 @@ void compareFresh(const std::string& tag, const RowModel& M, DualSimplex& ds, co
   // The row events must reproduce a fresh seed of the same model.  Where
   // ours and the fresh seed agree on an Optimal objective (1e-9) and native
   // is off by more than its tolerance, the referee for the native check is
-  // the fresh seed: a pinlp-vs-native tolerance case of that LP, not a row
-  // event (both pinlp answers are KKT-verified by checkResult).
+  // the fresh seed: a Beers-LP-vs-native tolerance case of that LP, not a row
+  // event (both Beers LP answers are KKT-verified by checkResult).
   if (r.status == Status::kOptimal && f.status == Status::kOptimal &&
       ref.status == HighsModelStatus::kOptimal &&
       std::fabs(r.objective - f.objective) <= 1e-9 * std::max(1.0, std::fabs(f.objective)) &&

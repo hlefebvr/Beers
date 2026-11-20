@@ -1,4 +1,4 @@
-// Index-list vectors, generation-stamped sets and aligned arrays of pinlp.
+// Index-list vectors, generation-stamped sets and aligned arrays of Beers LP.
 // Available under the MIT License; see LICENSE.
 //
 // IndexedVector.  A full-length value array that is all

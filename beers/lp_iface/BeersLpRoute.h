@@ -1,4 +1,4 @@
-// Private part of BeersLpBackend: the node-engine (pinlp) route.
+// Private part of BeersLpBackend: the node-engine (Beers LP) route.
 // MIT License.
 //
 // It names the engine and the conventions the engine is mapped to (the
@@ -44,11 +44,11 @@ struct BeersLpNodeStats {
   // Declines with no engine state loaded (the route's no-state slot).
   int64_t declined_no_state = 0;
   int64_t finite_iteration_attempts = 0;
-  // The pinlp node engine.
+  // The Beers LP node engine.
   int64_t loads = 0;          // workspace builds (model load)
   int64_t seeds = 0;          // eager seeds after a native optimum
   int64_t seed_failures = 0;  // seed not Optimal / objective mismatch
-  int64_t native_starts = 0;  // cold start from the native basis (no pin)
+  int64_t native_starts = 0;  // cold start from the native basis (no engine state)
   int64_t status[beers::lp::kStatusCount] = {};      // by beers::lp::Status
   int64_t unreliable[beers::lp::kDeclineCount] = {};  // by beers::lp::Decline
   int64_t cold = 0, warm = 0, full_diffs = 0, zero_pivot = 0;

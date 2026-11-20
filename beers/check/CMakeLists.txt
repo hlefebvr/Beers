@@ -46,7 +46,7 @@ if(BUILD_BEERS)
   # and workloads/bmilplib_110_10.{pinwl,pinopt} (as the tuned build's fixture
   # chain wrote them).  Without it these engine-only cases are not registered.
   set(BEERS_LP_FIXTURE_SOURCE "" CACHE PATH
-      "Pre-captured pin fixture directory (bmilplib_110_10 trace and workload)")
+      "Pre-captured Beers LP fixture directory (bmilplib_110_10 trace and workload)")
   set(_beers_lp_fixture_dir "${BEERS_LP_FIXTURE_SOURCE}")
   if(BEERS_LP_FIXTURE_SOURCE)
   foreach(_part traces compact ft)
@@ -63,7 +63,7 @@ if(BUILD_BEERS)
   endif()
   # From the PR #49 review fixes (review item S9): the incremental
   # verification (verifyIncremental, the verify cache) cross-checked against
-  # the full pass on the same state (pinlp::setVerifyCrossCheck; state and
+  # the full pass on the same state (beers::lp::setVerifyCrossCheck; state and
   # counters restored, so the trajectory is the unchecked one): no incremental
   # accept the full pass rejects, at least one comparison.  Synthetic
   # sequences, and (with BEERS_LP_FIXTURE_SOURCE) the pre-captured
@@ -690,7 +690,7 @@ if(BUILD_BEERS)
             --require-optimal)
 
   # The probe route (M11): the complementarity probe's warm re-solves
-  # (its private LP copy past the first, native solve) on the pin engine,
+  # (its private LP copy past the first, native solve) on Beers LP,
   # checkpointed at the pass base.  Proven optimum, and the probe backend's
   # report must show engine-accepted probe solves (knobs explicit so every
   # ctest mode exercises the route).

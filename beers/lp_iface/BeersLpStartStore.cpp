@@ -257,7 +257,7 @@ void BeersLpStartStore::sweepKept() {
 
 void BeersLpStartStore::trimKept() {
   // The count bound (every keep): no more states than the byte budget holds
-  // released (Engine::startBytes, not a full checkpoint with full export
+  // released (lp::Engine::startBytes, not a full checkpoint with full export
   // buffers); then the periodic honest check.
   // The cap is read again after each eviction: the first live one opens it.
   const auto cap = [this] {
@@ -667,7 +667,7 @@ void BeersLpStartStore::memCheck(bool force) {
   }
   // Kept byte bound on what the kept states add, oldest first.  Every kept
   // state that can first gives up its factor epoch and export buffers
-  // (most of a kept state's bytes, Engine::releaseForStart); the excess
+  // (most of a kept state's bytes, lp::Engine::releaseForStart); the excess
   // left is then estimated at the released states' average size and evicted
   // in the same round, so a check under pressure costs one recount more
   // than its first.  Without released states to measure, the round evicts

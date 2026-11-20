@@ -1,4 +1,4 @@
-// Result statuses and unreliability reasons of the pinlp dual simplex.
+// Result statuses and unreliability reasons of the Beers LP dual simplex.
 // Available under the MIT License; see LICENSE.
 //
 // Contract (pin_engine_design.md, section 1): Optimal, Cutoff (verified

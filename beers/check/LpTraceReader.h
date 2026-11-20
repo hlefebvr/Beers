@@ -1,5 +1,5 @@
 // Minimal streaming reader of node-LP trace files (V10 layout of the former
-// tuned-simplex node-LP trace) for the pinlp tests and benches.  It only
+// tuned-simplex node-LP trace) for the Beers LP tests and benches.  It only
 // needs the standard library and the neutral LpModel: epoch records carry
 // the full model, other records bound deltas; any record may carry the input
 // basis.  Options, results and timings are skipped.

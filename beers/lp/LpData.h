@@ -1,4 +1,4 @@
-// Immutable LP data of pinlp: CSC and CSR of A, costs, bounds, norms.
+// Immutable LP data of Beers LP: CSC and CSR of A, costs, bounds, norms.
 // Available under the MIT License; see LICENSE.
 //
 // Spec sections 2 and 7.  Form: min c^T x + offset s.t. A x - s = 0,

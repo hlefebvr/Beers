@@ -25,7 +25,7 @@
 // thousands of cache records later, long after the cache dropped its
 // parent's checkpoint.  Kept states sit outside the cache (whose scans
 // stay short), keyed by serial with the holders of the nodes naming them; at
-// most budget / Engine::startBytes() of them and at most the budget in
+// most budget / lp::Engine::startBytes() of them and at most the budget in
 // honest bytes.  The budget (keptBudget) starts at kKeptFloorBytes and
 // grows with the parent triggers, the only solves a kept state can serve,
 // to kKeptClosedBytes, and to kKeptBytes once a live kept state has been

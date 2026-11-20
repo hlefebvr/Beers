@@ -1,4 +1,4 @@
-// Sparse dual simplex of pinlp: resident engine with structure-aware warm
+// Sparse dual simplex of Beers LP: resident engine with structure-aware warm
 // solves and copy checkpoints.
 // Available under the MIT License; see LICENSE.
 //

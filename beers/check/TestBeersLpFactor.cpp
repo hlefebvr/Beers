@@ -1,4 +1,4 @@
-// Unit tests of the pinlp sparse basis factorization (milestone M1).
+// Unit tests of the Beers LP sparse basis factorization (milestone M1).
 // Spec: reports/N-sparse-nla-design.md section 8 (M1-a, M1-b, M1-c).
 //
 //  random   LU vs a dense partial-pivoting reference on random sparse bases

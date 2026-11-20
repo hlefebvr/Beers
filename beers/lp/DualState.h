@@ -1,4 +1,4 @@
-// Per-state (checkpointable) data of the pinlp dual simplex.
+// Per-state (checkpointable) data of the Beers LP dual simplex.
 // Available under the MIT License; see LICENSE.
 //
 // See pin_engine_design.md, section 11.  Values and duals are stored

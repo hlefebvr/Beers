@@ -1,4 +1,4 @@
-// Private to BeersLpBackend: one node-engine (pinlp) state.
+// Private to BeersLpBackend: one node-engine (Beers LP) state.
 // It names the engine and the interface conventions it is mapped to.
 // Included by the composite's own translation units and by tests of the
 // route only.  MIT License.
@@ -35,7 +35,7 @@ inline uint64_t lpBasisStatusHash(const LpBasis& basis) {
 // reports row duals with the interface's sign does), so bases from either
 // side hash alike.  Basis-matrix exports use the native logical
 // column +e_i: rows and entries of logical positions are negated relative
-// to pinlp's -e_i.
+// to Beers LP's -e_i.
 class BeersLpNodeState {
  public:
   explicit BeersLpNodeState(std::unique_ptr<beers::lp::Engine> engine)
@@ -166,7 +166,7 @@ class BeersLpNodeState {
           t[beers::lp::kVarFree] = LpBasisStatus::kZero;
         }
       } table;
-      // An owed dual export (Engine::deferDualExport) is filled
+      // An owed dual export (lp::Engine::deferDualExport) is filled
       // here: a recorded state is detached later, which would fill it
       // anyway, and the fixed signs below then come from it.
       if (engine_->dualExportOwed()) engine_->colDuals();

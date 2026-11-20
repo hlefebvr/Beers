@@ -1,4 +1,4 @@
-// Tolerances and kernel parameters of the pinlp sparse dual simplex.
+// Tolerances and kernel parameters of the Beers LP sparse dual simplex.
 // Available under the MIT License; see LICENSE.
 //
 // See pin_engine_design.md, sections 3-6.  All tolerances are absolute and

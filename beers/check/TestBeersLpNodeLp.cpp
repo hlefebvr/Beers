@@ -24,7 +24,7 @@
 #include "parallel/HighsParallel.h"
 
 namespace {
-// The default composite: pinlp over the HiGHS adapter, with the
+// The default composite: Beers LP over the HiGHS adapter, with the
 // adapter's set-up reachable by name.
 class BeersLpKernel : public BeersLpBackend {
  public:
@@ -193,7 +193,7 @@ void scenarios() {
     compare(kernel,reference,"recover from sticky time limit");
   }
 }
-// ---- engine `sparse` (pinlp, M3) -----------------------------------------
+// ---- engine `sparse` (Beers LP, M3) --------------------------------------
 // Outcomes that prune the same node: Cutoff, Infeasible, Optimal above cutoff.
 bool pruned(const LpSolveResult& r,double cutoff) {
   return r.status==LpStatus::kObjectiveCutoff || r.status==LpStatus::kInfeasible ||

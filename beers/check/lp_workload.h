@@ -1,6 +1,6 @@
-// Dependency-free reader/writer for the "pin workload" stream (.pinwl) that
+// Dependency-free reader/writer for the workload stream (.pinwl) that
 // `beers-lp-trace-bases` produces from a node-LP trace. Plain C++17, no HiGHS
-// includes: the pin/ kernel tests and benches include this header directly.
+// includes: the beers/lp kernel tests and benches include this header directly.
 // Format specification: workload-format.md in the campaign reports directory
 // (field-by-field), summarized next to each routine below.
 //

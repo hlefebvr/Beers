@@ -1,4 +1,4 @@
-// Basis factorization of pinlp: structural minor LU + analytic logicals +
+// Basis factorization of Beers LP: structural minor LU + analytic logicals +
 // update epochs, with checkpoint marks (pin_engine_design.md, sections 3-5).
 // Available under the MIT License; see LICENSE.
 //

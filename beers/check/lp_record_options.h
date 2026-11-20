@@ -1,5 +1,5 @@
 // Per-record solver options sidecar (.pinopt) for .pinwl workloads.
-// Plain C++17, no HiGHS includes (the pin tests read it; beers-lp-bench
+// Plain C++17, no HiGHS includes (the Beers LP tests read it; beers-lp-bench
 // writes it from the trace replay).
 //
 // The .pinwl format does not carry the options a record was solved with;

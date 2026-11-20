@@ -60,7 +60,7 @@ namespace beers::app
           {"bilevel_compl_node_cuts",         "off"},
           // No node engine: every interface LP is solved by the in-tree
           // HiGHS LP solver alone, so the literature arm measures none of
-          // the fork's pinlp engine work.
+          // the fork's Beers LP work.
           {"bilevel_node_lp_engine",          "off"},
         },
       },

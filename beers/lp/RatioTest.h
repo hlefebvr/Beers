@@ -1,4 +1,4 @@
-// Dual ratio test of pinlp: Harris two-pass with bound flipping.
+// Dual ratio test of Beers LP: Harris two-pass with bound flipping.
 // Available under the MIT License; see LICENSE.
 //
 // Leaving row r with primal violation delta (sign +1: leaves to its upper

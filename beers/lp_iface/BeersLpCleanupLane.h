@@ -2,10 +2,10 @@
 // MIT License.
 //
 // Solves carrying kLpHintBilevelCleanup (the lambda-cleanup auxiliary LP)
-// are answered by a resident pinlp instance of the lane's own (a
+// are answered by a resident Beers LP instance of the lane's own (a
 // DualSimplex loaded lazily from the standard backend's model) when the
 // node-LP engine and its cleanup lane are on: warm solves apply the column-bound, row-side and
-// cost edits since the previous lane solve (Edits, costs included) and
+// cost edits since the previous lane solve (lp::Edits, costs included) and
 // run kAuto (primal phase 2 after cost-only edits, else dual); cold
 // requests, the first solve and every solve after a fallback start from a
 // basis (slack for kCold, else the native one) with the full bounds and

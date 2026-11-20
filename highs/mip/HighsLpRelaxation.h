@@ -525,7 +525,7 @@ class HighsLpRelaxation {
   // engine options, createRoutedLpSolver), created on first use and kept
   // across nodes.  Solved under kLpHintBilevelCleanup
   // (bilevel_node_lp_face_lane, default on), so the HiGHS backend's resident
-  // pinlp cleanup lane answers it when that lane is on
+  // Beers LP cleanup lane answers it when that lane is on
   // (bilevel_node_lp_engine, bilevel_node_lp_cleanup_lane); every other
   // backend and route solves it natively.  No raw solver is involved.
   std::unique_ptr<LpSolverInterface> face_lp_;

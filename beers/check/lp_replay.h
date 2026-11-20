@@ -1,4 +1,4 @@
-// Replay of a .pinwl workload through the pinlp DualSimplex resident engine
+// Replay of a .pinwl workload through the Beers LP DualSimplex resident engine
 // (shared by beers-test-lp-dual-simplex and beers-lp-bench).  No HiGHS includes.
 //
 // Per epoch (model block): load the model and seed with a cold solve from the

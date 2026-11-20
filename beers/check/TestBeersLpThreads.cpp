@@ -1,6 +1,6 @@
-// Thread-safety test of the pinlp engine (milestone M11b).
+// Thread-safety test of Beers LP (milestone M11b).
 //
-// Each pinlp engine (Workspace + Engine objects) must be fully
+// Each Beers LP engine (Workspace + Engine objects) must be fully
 // per-instance: no shared mutable statics (checkpoint stamps, serials,
 // generations, RNG state, scratch), so that engines driven on different
 // threads cannot affect each other.  The test drives a tree-like workload on
@@ -9,7 +9,7 @@
 // reference trace, then concurrently on several threads (two copies of each
 // LP plus distinct LPs), and requires every concurrent trace to be bitwise
 // identical to its serial reference.  Built with -fsanitize=thread it is the
-// race detector for pin/.
+// race detector for beers/lp/.
 //
 // A second workload releases the factor and exports of random snapshots
 // (Engine::releaseForStart, the adapter's lean kept starts); its solves

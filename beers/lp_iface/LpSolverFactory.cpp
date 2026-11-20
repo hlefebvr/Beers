@@ -21,7 +21,7 @@ std::unique_ptr<LpSolverInterface> createLpSolver() {
 }
 
 std::unique_ptr<LpSolverInterface> createLpSolver(LpNodeEngine engine) {
-  // pinlp over the default backend (BeersLpBackend), or the adapter alone.
+  // Beers LP over the default backend (BeersLpBackend), or the adapter alone.
   std::unique_ptr<LpSolverInterface> standard(new HighsLpBackend());
   if (engine != LpNodeEngine::kBeersLp) return standard;
   return std::unique_ptr<LpSolverInterface>(

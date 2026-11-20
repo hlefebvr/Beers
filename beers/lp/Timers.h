@@ -1,4 +1,4 @@
-// Kernel cycle counters of pinlp: runtime switch.
+// Kernel cycle counters of Beers LP: runtime switch.
 // Available under the MIT License; see LICENSE.
 //
 // The rdtsc reads behind Counters::cycles / extraCycles / primalCycles and
