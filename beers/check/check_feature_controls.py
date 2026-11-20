@@ -114,12 +114,18 @@ for args in (["--preset", "literature", "-o", "mip_complementarity_branching_poi
 
 # Exercise successful node PADM, not just the absence of a message on a run
 # where the heuristic never fired. Both runs keep the same solve options.
-padm_env = {"BEERS_NODE_HEUR_START": "0", "BEERS_TEST_PADM_NODE_FREQ": "1"}
+padm_env = {"BEERS_NODE_HEUR_START": "0", "BEERS_TEST_PADM_NODE_FREQ": "1",
+            "BEERS_NODE_HEUR_DRY_MAX": "1"}
 padm_args = ["--preset", "literature", "--no-builtin-root-heur"]
 quiet = run(padm_args, env=padm_env)
 verbose = run(padm_args + ["-V"], env=padm_env)
 assert "[padm-node] run " not in quiet, quiet
 assert re.search(r"\[padm-node\] run \d+: certified candidate", verbose), verbose
+# Force the built-in dry-streak switch to fire as well: its routine status
+# belongs to the same verbose trace, while the switch itself still runs.
+assert "[node-heur] no improvement in " not in quiet, quiet
+assert ("[node-heur] no improvement in 1 consecutive node passes -- disabling "
+        "node heuristics for the rest of the solve" in verbose), verbose
 
 # Options files.
 good = scratch / "good.opt"

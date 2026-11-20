@@ -1966,11 +1966,12 @@ namespace beers
                 else if (++r_.heur_.node_heur_dry_streak_ >= r_.heur_.node_heur_dry_max_)
                   {
                     r_.heur_.node_heur_off_ = true;
-                    std::cout << "[node-heur] no improvement in "
-                              << r_.heur_.node_heur_dry_streak_
-                              << " consecutive node passes -- disabling "
-                                 "node heuristics for the rest of the "
-                                 "solve\n";
+                    if (::beers::util::beers_verbose())
+                      std::cout << "[node-heur] no improvement in "
+                                << r_.heur_.node_heur_dry_streak_
+                                << " consecutive node passes -- disabling "
+                                   "node heuristics for the rest of the "
+                                   "solve\n";
                   }
               }
           }
