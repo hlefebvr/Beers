@@ -7,8 +7,8 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /**@file mip/HighsLambdaCleanupTrace.h
  * @brief BEERS_LAMBDA_CLEANUP_TRACE=<path>: open-loop capture of the
- * branching cleanup LP stream for pin-cleanup-replay
- * (beers/check/PinCleanupReplay.cpp).
+ * branching cleanup LP stream for beers-lp-cleanup-replay
+ * (beers/check/BeersLpCleanupReplay.cpp).
  *
  * Text, one line per item, doubles in C99 hex (%a, exact round trip):
  *   M wid gen ncol nrow nnz iterlimit selfcontained feastol   (one per build)

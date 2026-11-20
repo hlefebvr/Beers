@@ -21,75 +21,75 @@ if(BUILD_BEERS)
   set(BEERS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(BEERS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
 
-  add_executable(beers-test-pin-node-lp TestPinNodeLp.cpp)
+  add_executable(beers-test-lp-node-lp TestBeersLpNodeLp.cpp)
   # pthread_create is referenced from this executable after LTO inlining;
   # see unit_tests in ../CMakeLists.txt for the glibc < 2.34 link rule.
   find_package(Threads REQUIRED)
-  target_link_libraries(beers-test-pin-node-lp PRIVATE ${PROJECT_NAMESPACE}::highs
+  target_link_libraries(beers-test-lp-node-lp PRIVATE ${PROJECT_NAMESPACE}::highs
     Threads::Threads)
-  target_compile_features(beers-test-pin-node-lp PRIVATE cxx_std_17)
-  set_target_properties(beers-test-pin-node-lp PROPERTIES UNITY_BUILD OFF)
-  add_test(NAME beers_unit_pin_node_lp COMMAND beers-test-pin-node-lp)
-  add_executable(beers-test-pin-factor TestPinFactor.cpp)
-  target_link_libraries(beers-test-pin-factor PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(beers-test-pin-factor PRIVATE cxx_std_17)
-  add_test(NAME beers_unit_pin_factor COMMAND beers-test-pin-factor)
-  add_executable(beers-test-pin-dual-simplex TestPinDualSimplex.cpp)
-  target_link_libraries(beers-test-pin-dual-simplex PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(beers-test-pin-dual-simplex PRIVATE cxx_std_17)
-  set_target_properties(beers-test-pin-dual-simplex PROPERTIES UNITY_BUILD OFF)
-  add_test(NAME beers_unit_pin_dual_simplex COMMAND beers-test-pin-dual-simplex)
-  set_tests_properties(beers_unit_pin_dual_simplex PROPERTIES TIMEOUT 3000)
+  target_compile_features(beers-test-lp-node-lp PRIVATE cxx_std_17)
+  set_target_properties(beers-test-lp-node-lp PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_lp_node_lp COMMAND beers-test-lp-node-lp)
+  add_executable(beers-test-lp-factor TestBeersLpFactor.cpp)
+  target_link_libraries(beers-test-lp-factor PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-lp-factor PRIVATE cxx_std_17)
+  add_test(NAME beers_unit_lp_factor COMMAND beers-test-lp-factor)
+  add_executable(beers-test-lp-dual-simplex TestBeersLpDualSimplex.cpp)
+  target_link_libraries(beers-test-lp-dual-simplex PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-lp-dual-simplex PRIVATE cxx_std_17)
+  set_target_properties(beers-test-lp-dual-simplex PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_lp_dual_simplex COMMAND beers-test-lp-dual-simplex)
+  set_tests_properties(beers_unit_lp_dual_simplex PROPERTIES TIMEOUT 3000)
   # Real-trace fixtures (audit item 8d).  The node-LP trace that captured
   # them at test time is gone with the tuned HiGHS simplex, so the fixture directory is supplied pre-captured:
-  # BEERS_PIN_FIXTURE_SOURCE names a directory holding bmilplib_110_10.trace
+  # BEERS_LP_FIXTURE_SOURCE names a directory holding bmilplib_110_10.trace
   # and workloads/bmilplib_110_10.{pinwl,pinopt} (as the tuned build's fixture
   # chain wrote them).  Without it these engine-only cases are not registered.
-  set(BEERS_PIN_FIXTURE_SOURCE "" CACHE PATH
+  set(BEERS_LP_FIXTURE_SOURCE "" CACHE PATH
       "Pre-captured pin fixture directory (bmilplib_110_10 trace and workload)")
-  set(_beers_pin_fixture_dir "${BEERS_PIN_FIXTURE_SOURCE}")
-  if(BEERS_PIN_FIXTURE_SOURCE)
+  set(_beers_lp_fixture_dir "${BEERS_LP_FIXTURE_SOURCE}")
+  if(BEERS_LP_FIXTURE_SOURCE)
   foreach(_part traces compact ft)
-    add_test(NAME beers_unit_pin_factor_traces_${_part}
-      COMMAND beers-test-pin-factor ${_part})
-    set_tests_properties(beers_unit_pin_factor_traces_${_part} PROPERTIES
+    add_test(NAME beers_unit_lp_factor_traces_${_part}
+      COMMAND beers-test-lp-factor ${_part})
+    set_tests_properties(beers_unit_lp_factor_traces_${_part} PROPERTIES
       TIMEOUT 600
-      ENVIRONMENT "BEERS_TEST_PIN_TRACE_DIR=${_beers_pin_fixture_dir};BEERS_TEST_PIN_FIXTURE_REQUIRED=1")
+      ENVIRONMENT "BEERS_TEST_LP_TRACE_DIR=${_beers_lp_fixture_dir};BEERS_TEST_LP_FIXTURE_REQUIRED=1")
   endforeach()
-  add_test(NAME beers_unit_pin_dual_simplex_workload COMMAND beers-test-pin-dual-simplex)
-  set_tests_properties(beers_unit_pin_dual_simplex_workload PROPERTIES
+  add_test(NAME beers_unit_lp_dual_simplex_workload COMMAND beers-test-lp-dual-simplex)
+  set_tests_properties(beers_unit_lp_dual_simplex_workload PROPERTIES
     TIMEOUT 600
-    ENVIRONMENT "BEERS_TEST_PIN_PARTS=workload;BEERS_TEST_PIN_WORKLOADS=bmilplib_110_10;BEERS_TEST_PIN_WORKLOAD_DIR=${_beers_pin_fixture_dir}/workloads;BEERS_TEST_PIN_FIXTURE_REQUIRED=1")
+    ENVIRONMENT "BEERS_TEST_LP_PARTS=workload;BEERS_TEST_LP_WORKLOADS=bmilplib_110_10;BEERS_TEST_LP_WORKLOAD_DIR=${_beers_lp_fixture_dir}/workloads;BEERS_TEST_LP_FIXTURE_REQUIRED=1")
   endif()
   # From the PR #49 review fixes (review item S9): the incremental
   # verification (verifyIncremental, the verify cache) cross-checked against
   # the full pass on the same state (pinlp::setVerifyCrossCheck; state and
   # counters restored, so the trajectory is the unchecked one): no incremental
   # accept the full pass rejects, at least one comparison.  Synthetic
-  # sequences, and (with BEERS_PIN_FIXTURE_SOURCE) the pre-captured
+  # sequences, and (with BEERS_LP_FIXTURE_SOURCE) the pre-captured
   # bmilplib_110_10 workload.
-  add_test(NAME beers_unit_pin_verify_cache COMMAND beers-test-pin-dual-simplex)
-  set_tests_properties(beers_unit_pin_verify_cache PROPERTIES TIMEOUT 120
-    ENVIRONMENT "BEERS_TEST_PIN_PARTS=hand,random,cost,rows;BEERS_TEST_PIN_VERIFY_CROSSCHECK=1")
-  if(BEERS_PIN_FIXTURE_SOURCE)
-  add_test(NAME beers_unit_pin_verify_cache_fixture COMMAND beers-test-pin-dual-simplex)
-  set_tests_properties(beers_unit_pin_verify_cache_fixture PROPERTIES
+  add_test(NAME beers_unit_lp_verify_cache COMMAND beers-test-lp-dual-simplex)
+  set_tests_properties(beers_unit_lp_verify_cache PROPERTIES TIMEOUT 120
+    ENVIRONMENT "BEERS_TEST_LP_PARTS=hand,random,cost,rows;BEERS_TEST_LP_VERIFY_CROSSCHECK=1")
+  if(BEERS_LP_FIXTURE_SOURCE)
+  add_test(NAME beers_unit_lp_verify_cache_fixture COMMAND beers-test-lp-dual-simplex)
+  set_tests_properties(beers_unit_lp_verify_cache_fixture PROPERTIES
     TIMEOUT 120
-    ENVIRONMENT "BEERS_TEST_PIN_PARTS=workload;BEERS_TEST_PIN_WORKLOADS=bmilplib_110_10;BEERS_TEST_PIN_WORKLOAD_DIR=${_beers_pin_fixture_dir}/workloads;BEERS_TEST_PIN_FIXTURE_REQUIRED=1;BEERS_TEST_PIN_VERIFY_CROSSCHECK=1")
+    ENVIRONMENT "BEERS_TEST_LP_PARTS=workload;BEERS_TEST_LP_WORKLOADS=bmilplib_110_10;BEERS_TEST_LP_WORKLOAD_DIR=${_beers_lp_fixture_dir}/workloads;BEERS_TEST_LP_FIXTURE_REQUIRED=1;BEERS_TEST_LP_VERIFY_CROSSCHECK=1")
   endif()
   # M11b: engines on concurrent threads share no state (bitwise traces).
-  add_executable(beers-test-pin-threads TestPinThreads.cpp)
-  target_link_libraries(beers-test-pin-threads PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(beers-test-pin-threads PRIVATE cxx_std_17)
-  target_link_libraries(beers-test-pin-threads PRIVATE Threads::Threads)
-  add_test(NAME beers_unit_pin_threads COMMAND beers-test-pin-threads)
-  # pin-cleanup-replay replays a lambda-cleanup trace
-  # (BEERS_LAMBDA_CLEANUP_TRACE).  (The node-LP trace tools pin-trace-bases and
-  # pin-lp-bench replayed the tuned-HiGHS node-LP trace; removed with it.)
-  add_executable(pin-cleanup-replay PinCleanupReplay.cpp)
-  target_link_libraries(pin-cleanup-replay PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(pin-cleanup-replay PRIVATE cxx_std_17)
-  set_target_properties(pin-cleanup-replay PROPERTIES UNITY_BUILD OFF)
+  add_executable(beers-test-lp-threads TestBeersLpThreads.cpp)
+  target_link_libraries(beers-test-lp-threads PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-lp-threads PRIVATE cxx_std_17)
+  target_link_libraries(beers-test-lp-threads PRIVATE Threads::Threads)
+  add_test(NAME beers_unit_lp_threads COMMAND beers-test-lp-threads)
+  # beers-lp-cleanup-replay replays a lambda-cleanup trace
+  # (BEERS_LAMBDA_CLEANUP_TRACE).  (The node-LP trace tools beers-lp-trace-bases and
+  # beers-lp-bench replayed the tuned-HiGHS node-LP trace; removed with it.)
+  add_executable(beers-lp-cleanup-replay BeersLpCleanupReplay.cpp)
+  target_link_libraries(beers-lp-cleanup-replay PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-lp-cleanup-replay PRIVATE cxx_std_17)
+  set_target_properties(beers-lp-cleanup-replay PROPERTIES UNITY_BUILD OFF)
   add_executable(beers-test-recovery-budget TestRecoveryBudget.cpp)
   target_link_libraries(beers-test-recovery-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-recovery-budget PRIVATE cxx_std_17)
@@ -695,11 +695,11 @@ if(BUILD_BEERS)
   # report must show engine-accepted probe solves (knobs explicit so every
   # ctest mode exercises the route).
   foreach(_inst bmilplib_110_10 bmilplib_410_8)
-    _beers_test(beers_pin_probe_route_${_inst}
+    _beers_test(beers_lp_probe_route_${_inst}
               "benchmark-mixed-integer/${_inst}" 30 ""
               --require-optimal
               --require "BEERS_LP_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
-    set_tests_properties(beers_pin_probe_route_${_inst}_highs_bnb PROPERTIES
+    set_tests_properties(beers_lp_probe_route_${_inst}_highs_bnb PROPERTIES
       ENVIRONMENT "BEERS_LP_NODE_LP_REPORT=1")
   endforeach()
 
@@ -718,11 +718,11 @@ if(BUILD_BEERS)
     else()
       set(_ratio 1e9)
     endif()
-    _beers_test(beers_pin_probe_guard_${_v}_interKP-400-100-4-3
+    _beers_test(beers_lp_probe_guard_${_v}_interKP-400-100-4-3
               "benchmark-interdiction/interKP-400-100-4-3" 60 ""
               --require-optimal
               --require "BEERS_LP_NODE_PROBE_GUARD verdict=${_v} ")
-    set_tests_properties(beers_pin_probe_guard_${_v}_interKP-400-100-4-3_highs_bnb PROPERTIES
+    set_tests_properties(beers_lp_probe_guard_${_v}_interKP-400-100-4-3_highs_bnb PROPERTIES
       ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_LP_NODE_LP_REPORT=1;BEERS_LP_PROBE_GUARD_ITERS=5;BEERS_LP_PROBE_GUARD_FLOOR_US=0;BEERS_LP_PROBE_GUARD_RATIO=${_ratio}")
   endforeach()
 
@@ -732,12 +732,12 @@ if(BUILD_BEERS)
   # the probe decided 1 side instead of 224 (tree 333 -> 445 nodes, 2.6x
   # wall).  Proven optimum, and the probe must still decide (at least) a
   # three-digit number of sides on the engine route.
-  _beers_test(beers_pin_probe_rebase_interKP-400-100-4-3
+  _beers_test(beers_lp_probe_rebase_interKP-400-100-4-3
             "benchmark-interdiction/interKP-400-100-4-3" 60 ""
             --require-optimal
             --require "Compl. probe +[1-9][0-9][0-9]+ sides decided"
             --require "BEERS_LP_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
-  set_tests_properties(beers_pin_probe_rebase_interKP-400-100-4-3_highs_bnb PROPERTIES
+  set_tests_properties(beers_lp_probe_rebase_interKP-400-100-4-3_highs_bnb PROPERTIES
     ENVIRONMENT "BEERS_LP_NODE_LP_REPORT=1")
 
   # The probe route keeps the fixings of informative idle batches: the
@@ -745,19 +745,19 @@ if(BUILD_BEERS)
   # information (without that rule h80x6320d's decided sides fell from 4294
   # to 867, 4292 of them propagation refutations).  Root-only run; the probe
   # must decide a four-digit number of sides.
-  _beers_test(beers_pin_probe_keeps_idle_fixings_h80x6320d
+  _beers_test(beers_lp_probe_keeps_idle_fixings_h80x6320d
             "benchmark-mixed-integer/h80x6320d_0_100" 12 ""
             --require "Compl. probe +[1-9][0-9][0-9][0-9]+ sides decided")
 
   # The probe route's decision-value gate.  The base re-solves after
   # decisions must hand out verdicts (moving batches > 0) and the gate must
   # keep a productive pass's fixings on interKP-400-100-4-3.
-  _beers_test(beers_pin_probe_value_gate_interKP-400-100-4-3
+  _beers_test(beers_lp_probe_value_gate_interKP-400-100-4-3
             "benchmark-interdiction/interKP-400-100-4-3" 60 ""
             --require-optimal
             --require "Compl. probe +[1-9][0-9][0-9]+ sides decided"
             --require "value-gate=5 idle/moving batches=[0-9]+/[1-9][0-9]*")
-  set_tests_properties(beers_pin_probe_value_gate_interKP-400-100-4-3_highs_bnb PROPERTIES
+  set_tests_properties(beers_lp_probe_value_gate_interKP-400-100-4-3_highs_bnb PROPERTIES
     ENVIRONMENT "BEERS_PROBE_TRACE=1")
 
   # The value gate stops a pass whose decisions are idle in every sense --
@@ -769,11 +769,11 @@ if(BUILD_BEERS)
   # side is aborted at a verdict or by the ordinary stall limit follow the
   # LP pivot path (macOS ARM64 / FMA contraction: 16 decided, gate-aborts 0
   # vs 1 on x86-64).
-  _beers_test(beers_pin_probe_value_gate_ns1688347
+  _beers_test(beers_lp_probe_value_gate_ns1688347
             "benchmark-pure-integer/ns1688347_0_100" 60 ""
             --require-optimal
             --require "value-gate=5 idle/moving batches=[1-9][0-9]*/0 ")
-  set_tests_properties(beers_pin_probe_value_gate_ns1688347_highs_bnb PROPERTIES
+  set_tests_properties(beers_lp_probe_value_gate_ns1688347_highs_bnb PROPERTIES
     ENVIRONMENT "BEERS_PROBE_TRACE=1")
 
   # The route's cap-out run counts misses: a forced side that converges
@@ -793,7 +793,7 @@ if(BUILD_BEERS)
                  "${_beers_neos5050}.mps.gz" COPYONLY)
   configure_file("${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/neos-1337307_50_50.aux"
                  "${_beers_neos5050}.aux" COPYONLY)
-  add_test(NAME beers_pin_probe_capout_missrun_neos-1337307_highs_bnb
+  add_test(NAME beers_lp_probe_capout_missrun_neos-1337307_highs_bnb
     COMMAND ${Python3_EXECUTABLE} "${BEERS_SCRIPT}"
             --kkt-solver     "$<TARGET_FILE:beers>"
             --instance       "${_beers_neos5050}"
@@ -803,7 +803,7 @@ if(BUILD_BEERS)
             --require-optimal
             --require "LP paused again for [0-9]+ evals after a converged miss"
             --require "Compl. probe +[1-9][0-9]* sides? decided")
-  set_tests_properties(beers_pin_probe_capout_missrun_neos-1337307_highs_bnb PROPERTIES
+  set_tests_properties(beers_lp_probe_capout_missrun_neos-1337307_highs_bnb PROPERTIES
     ENVIRONMENT "BEERS_PROBE_TRACE=1;BEERS_LP_PERTURB_MAX_ROWS=10000")
 
   # Brute force (brief Section 6, test 2): small hand-built synthetic
@@ -1267,16 +1267,16 @@ if(BUILD_BEERS)
   # (bilevel_node_lp_engine=off, the native pair-tree path) must prove the same
   # status and objective (and the reference optimum where known); the ON
   # arm must have answered node LPs on the engine.  The parent start is
-  # covered by parentStartWrongSign in beers_unit_pin_node_lp (none of these
+  # covered by parentStartWrongSign in beers_unit_lp_node_lp (none of these
   # small instances triggers it).
   foreach(_case "benchmark-interdiction/interKP-400-100-4-3"
                 "benchmark-interdiction/general20-20-20-20-20-2")
     get_filename_component(_name "${_case}" NAME)
-    add_test(NAME beers_pin_engine_off_matched_${_name}
+    add_test(NAME beers_lp_off_matched_${_name}
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_engine_off_matched.py"
               --solver "$<TARGET_FILE:beers>"
               --instance "${BEERS_INSTANCE_ROOT}/${_case}" --time-limit 60)
-    set_tests_properties(beers_pin_engine_off_matched_${_name} PROPERTIES TIMEOUT 300)
+    set_tests_properties(beers_lp_off_matched_${_name} PROPERTIES TIMEOUT 300)
   endforeach()
 
   add_executable(beers-test-compl-branching TestComplementarityBranching.cpp)

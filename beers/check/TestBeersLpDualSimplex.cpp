@@ -18,22 +18,22 @@
 //            iteration limits 1..5 that must warm-start to the answer,
 //            checkpoint/restore with outstanding shifts (whole state,
 //            eligible partition, next solve vs cold).  Default 160 trials
-//            of one seed; BEERS_TEST_PIN_FUZZ=1 runs 2000 trials x seeds 1..6
-//            (BEERS_TEST_PIN_FUZZ_TRIALS / BEERS_TEST_PIN_FUZZ_SEEDS override).
+//            of one seed; BEERS_TEST_LP_FUZZ=1 runs 2000 trials x seeds 1..6
+//            (BEERS_TEST_LP_FUZZ_TRIALS / BEERS_TEST_LP_FUZZ_SEEDS override).
 //  cost      cost edits + primal phase 2 (M6a): hand cases (Unbounded,
 //            reversal, raw costs on a cold solve) and random cost-edit
 //            sequences (mixed with bound edits, iteration limits, methods
 //            auto / dual / primal) vs native at 1e-7 with the same
 //            certificates; checkpoints across cost edits (lean round trip,
 //            restore of a checkpoint with edited costs, full cost diff back).
-//            BEERS_TEST_PIN_PARTS=costwl: cost-edit sequences on workload LPs with
+//            BEERS_TEST_LP_PARTS=costwl: cost-edit sequences on workload LPs with
 //            per-iteration costs of primal vs dual iterations.
-//  workload  .pinwl replays (from BEERS_TEST_PIN_WORKLOAD_DIR; skipped when
+//  workload  .pinwl replays (from BEERS_TEST_LP_WORKLOAD_DIR; skipped when
 //            unset or absent): per epoch cold seed,
 //            warm tree records, reinstalls via checkpoint or cold restore;
 //            status/objective agreement with the dump's replay outcome.
-//            BEERS_TEST_PIN_WORKLOADS=name1,name2 selects traces;
-//            BEERS_TEST_PIN_WORKLOAD_RECORDS=N caps every trace.
+//            BEERS_TEST_LP_WORKLOADS=name1,name2 selects traces;
+//            BEERS_TEST_LP_WORKLOAD_RECORDS=N caps every trace.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -55,9 +55,9 @@
 #include "beers/lp/Env.h"
 #include "beers/lp/Timers.h"
 #include "beers/lp/DualSimplex.h"
-#include "pin_record_options.h"
-#include "pin_replay.h"
-#include "pin_workload.h"
+#include "lp_record_options.h"
+#include "lp_replay.h"
+#include "lp_workload.h"
 
 using namespace beers::lp;
 
@@ -1159,7 +1159,7 @@ void checkResult(const std::string& tag, const LpModel& md, const DualSimplex& d
                             fmt(cutoff) + " engine " + fmt(r.objective));
       if (refOpt && r.objective > ref.objective + refTol) {
         check(false, tag + " cutoff bound " + fmt(r.objective) + " above native optimum " + fmt(ref.objective));
-        if (const char* path = std::getenv("BEERS_TEST_PIN_DUMP_FAIL")) {
+        if (const char* path = std::getenv("BEERS_TEST_LP_DUMP_FAIL")) {
           FILE* f = std::fopen(path, "w");
           if (f) {
             std::fprintf(f, "n %d m %d offset %.17g cutoff %.17g L %.17g\n", md.num_col, md.num_row, md.offset, cutoff, L);
@@ -1197,7 +1197,7 @@ void checkResult(const std::string& tag, const LpModel& md, const DualSimplex& d
           ++st.toleranceLevel;
         else {
           check(false, tag + " optimal " + fmt(r.objective) + " native " + fmt(ref.objective));
-          if (const char* path = std::getenv("BEERS_TEST_PIN_DUMP_FAIL")) {
+          if (const char* path = std::getenv("BEERS_TEST_LP_DUMP_FAIL")) {
             FILE* f = std::fopen(path, "w");
             if (f) {
               std::vector<double> x, srow, y, d;
@@ -1465,7 +1465,7 @@ void testPhase1Restores() {
     const int before = g_failures;
     int phase1 = 0;
     int64_t freeBoxRuns = 0, resumes = 0, iterations = 0;
-    const int trials = std::getenv("BEERS_TEST_PIN_FUZZ") ? 1500 : 150;
+    const int trials = std::getenv("BEERS_TEST_LP_FUZZ") ? 1500 : 150;
     for (int trial = 0; trial < trials; ++trial) {
       const int m = 2 + int(U(rng) * 40), n = 2 + int(U(rng) * 60);
       RandomLp R = makeRandom(rng, m, n, 0.05 + U(rng) * 0.3, trial % 3 == 2);
@@ -1560,9 +1560,9 @@ void testPhase1Restores() {
   }
 }
 
-// Default: 160 trials of one seed (ctest).  BEERS_TEST_PIN_FUZZ=1: 2000 trials of
-// each of the seeds 1..6 (the review's fuzz); BEERS_TEST_PIN_FUZZ_TRIALS and
-// BEERS_TEST_PIN_FUZZ_SEEDS (comma list) override.
+// Default: 160 trials of one seed (ctest).  BEERS_TEST_LP_FUZZ=1: 2000 trials of
+// each of the seeds 1..6 (the review's fuzz); BEERS_TEST_LP_FUZZ_TRIALS and
+// BEERS_TEST_LP_FUZZ_SEEDS (comma list) override.
 // M4: blocked DSE weight seeding equals unit-BTRAN seeding, and a cold
 // restore through eta exchanges (C1) answers like a refactor restore.
 void testSeedAndExchange() {
@@ -1906,12 +1906,12 @@ void testTiePinnedGate() {
 void testRandom() {
   std::vector<uint32_t> seeds = {20261018u};
   int trials = 160;
-  if (std::getenv("BEERS_TEST_PIN_FUZZ")) {
+  if (std::getenv("BEERS_TEST_LP_FUZZ")) {
     seeds = {1, 2, 3, 4, 5, 6};
     trials = 2000;
   }
-  if (const char* t = std::getenv("BEERS_TEST_PIN_FUZZ_TRIALS")) trials = std::atoi(t);
-  if (const char* sl = std::getenv("BEERS_TEST_PIN_FUZZ_SEEDS")) {
+  if (const char* t = std::getenv("BEERS_TEST_LP_FUZZ_TRIALS")) trials = std::atoi(t);
+  if (const char* sl = std::getenv("BEERS_TEST_LP_FUZZ_SEEDS")) {
     seeds.clear();
     std::stringstream ss(sl);
     std::string item;
@@ -1985,9 +1985,9 @@ void testCostEditSeed(uint32_t seed, int trials, RandomStats& st, CostStats& cs)
     RandomLp R = makeRandom(rng, m, n, 0.05 + U(rng) * 0.3, bad);
     LpModel md = R.md;
     DualSimplex ds;
-    // BEERS_TEST_PIN_FUZZ_LANE=1: the lambda-cleanup lane's configuration:
+    // BEERS_TEST_LP_FUZZ_LANE=1: the lambda-cleanup lane's configuration:
     // approximate DSE update (primal weights follow it), tolP 1e-9.
-    static const bool lane = std::getenv("BEERS_TEST_PIN_FUZZ_LANE") && std::atoi(std::getenv("BEERS_TEST_PIN_FUZZ_LANE")) != 0;
+    static const bool lane = std::getenv("BEERS_TEST_LP_FUZZ_LANE") && std::atoi(std::getenv("BEERS_TEST_LP_FUZZ_LANE")) != 0;
     if (lane) {
       ds.config().weightUpdate = 2;
       ds.tolerances().primal = 1e-9;
@@ -2010,7 +2010,7 @@ void testCostEditSeed(uint32_t seed, int trials, RandomStats& st, CostStats& cs)
       ds.config().perturbColdSolves = true;
       ds.config().perturbFreeAbort = 0;
     }
-    if (std::getenv("BEERS_TEST_PIN_FULL_VERIFY")) ds.config().incrementalVerify = false;
+    if (std::getenv("BEERS_TEST_LP_FULL_VERIFY")) ds.config().incrementalVerify = false;
     Request req;
     LpBasis none;
     const Result r0 = ds.solveFromBasis(none, req);
@@ -2028,13 +2028,13 @@ void testCostEditSeed(uint32_t seed, int trials, RandomStats& st, CostStats& cs)
     const Counters c0 = ds.counters();
     for (int round = 0; round < 8; ++round) {
       const std::string rtag = tag + " round " + std::to_string(round);
-      // BEERS_TEST_PIN_COST_CAPTURE=seed,trial,round,path: the round's start (model,
+      // BEERS_TEST_LP_COST_CAPTURE=seed,trial,round,path: the round's start (model,
       // basis, knobs) and edits as a CostRegression initializer.
       bool capture = false;
       std::string capPath;
       LpModel capMd;
       LpBasis capBasis;
-      if (const char* cap = std::getenv("BEERS_TEST_PIN_COST_CAPTURE")) {
+      if (const char* cap = std::getenv("BEERS_TEST_LP_COST_CAPTURE")) {
         unsigned cs0 = 0;
         int ct = -1, cr = -1;
         char buf[512] = {0};
@@ -2280,9 +2280,9 @@ void testZeroCostRay() {
   std::cout << "zero-cost-ray: ok\n";
 }
 
-// Regressions of the long cost-edit fuzz (BEERS_TEST_PIN_FUZZ=1): seed 1 trial 1745
+// Regressions of the long cost-edit fuzz (BEERS_TEST_LP_FUZZ=1): seed 1 trial 1745
 // round 5 and seed 4 trial 1082 round 7, captured with
-// BEERS_TEST_PIN_COST_CAPTURE=seed,trial,round,path (round start: model, basis,
+// BEERS_TEST_LP_COST_CAPTURE=seed,trial,round,path (round start: model, basis,
 // knobs; then the round's edits).  Both ended Optimal, KKT-clean at 1e-7,
 // but 3.5e-6 / 2.8e-5 relative ABOVE the optimum: a ranged row at a bound
 // whose dual was wrong-signed within tolD (row 13 y = 2.1e-8, range 3.2e4;
@@ -2506,12 +2506,12 @@ void testCostEdits() {
   testCostEditRegressions();
   std::vector<uint32_t> seeds = {20261019u};
   int trials = 160;
-  if (std::getenv("BEERS_TEST_PIN_FUZZ")) {
+  if (std::getenv("BEERS_TEST_LP_FUZZ")) {
     seeds = {1, 2, 3, 4, 5, 6};
     trials = 2000;
   }
-  if (const char* t = std::getenv("BEERS_TEST_PIN_FUZZ_TRIALS")) trials = std::atoi(t);
-  if (const char* sl = std::getenv("BEERS_TEST_PIN_FUZZ_SEEDS")) {
+  if (const char* t = std::getenv("BEERS_TEST_LP_FUZZ_TRIALS")) trials = std::atoi(t);
+  if (const char* sl = std::getenv("BEERS_TEST_LP_FUZZ_SEEDS")) {
     seeds.clear();
     std::stringstream ss(sl);
     std::string item;
@@ -2581,7 +2581,7 @@ void testShiftCheckpoint() {
 // ---- workload replays ----------------------------------------------------------
 
 // Current epoch model (costs/matrix) of a replay; bounds are passed separately.
-const LpModel& toModelRef(pinreplay::Replayer& rp, const pinreplay::Workload& w, size_t k) {
+const LpModel& toModelRef(lpreplay::Replayer& rp, const lpreplay::Workload& w, size_t k) {
   (void)rp;
   // Keyed by path and epoch (a Workload object may be reused at the same
   // address for the next trace).
@@ -2589,7 +2589,7 @@ const LpModel& toModelRef(pinreplay::Replayer& rp, const pinreplay::Workload& w,
   static int lastModel = -1;
   static LpModel cached;
   if (lastPath != w.path || lastModel != w.modelOf[k]) {
-    cached = pinreplay::toLpModel(w.models[size_t(w.modelOf[k])]);
+    cached = lpreplay::toLpModel(w.models[size_t(w.modelOf[k])]);
     lastPath = w.path;
     lastModel = w.modelOf[k];
   }
@@ -2602,7 +2602,7 @@ struct TraceSpec {
 };
 
 std::string workloadDir() {
-  if (const char* env = std::getenv("BEERS_TEST_PIN_WORKLOAD_DIR")) return env;
+  if (const char* env = std::getenv("BEERS_TEST_LP_WORKLOAD_DIR")) return env;
   return "";
 }
 
@@ -2617,37 +2617,37 @@ void testWorkload(const TraceSpec& spec, int64_t capOverride) {
   const std::string path = workloadDir() + "/" + spec.name + ".pinwl";
   if (!fileExists(path)) {
     // Machine-local campaign workloads are OPTIONAL in the default unit run;
-    // the registered fixture test beers_unit_pin_dual_simplex_workload
-    // generates its workload at test time and sets BEERS_TEST_PIN_FIXTURE_REQUIRED=1.
-    const char* req = std::getenv("BEERS_TEST_PIN_FIXTURE_REQUIRED");
+    // the registered fixture test beers_unit_lp_dual_simplex_workload
+    // generates its workload at test time and sets BEERS_TEST_LP_FIXTURE_REQUIRED=1.
+    const char* req = std::getenv("BEERS_TEST_LP_FIXTURE_REQUIRED");
     if (req && std::atoi(req) != 0)
       check(false, std::string("workload ") + spec.name + ": required fixture missing: " + path);
     else
       std::cout << "workload " << spec.name << ": OPTIONAL, skipped (no " << path
-                << "; set BEERS_TEST_PIN_WORKLOAD_DIR or run ctest -R beers_unit_pin_dual_simplex_workload)\n";
+                << "; set BEERS_TEST_LP_WORKLOAD_DIR or run ctest -R beers_unit_lp_dual_simplex_workload)\n";
     return;
   }
   const int64_t cap = capOverride > 0 ? capOverride : spec.maxRecords;
-  pinreplay::Workload w;
-  pinreplay::loadWorkload(path, cap, w);
-  pinreplay::Replayer rp(w);
-  rp.exactWeightsOnRestore = std::getenv("BEERS_TEST_PIN_UNIT_RESTORE") == nullptr;
-  rp.engine().config().debugObjective = std::getenv("BEERS_TEST_PIN_DEBUG_OBJ") != nullptr;
-  if (std::getenv("BEERS_TEST_PIN_FULL_VERIFY")) rp.engine().config().incrementalVerify = false;
-  const int kktEvery = std::getenv("BEERS_TEST_PIN_KKT_EVERY") ? std::atoi(std::getenv("BEERS_TEST_PIN_KKT_EVERY")) : 1;
+  lpreplay::Workload w;
+  lpreplay::loadWorkload(path, cap, w);
+  lpreplay::Replayer rp(w);
+  rp.exactWeightsOnRestore = std::getenv("BEERS_TEST_LP_UNIT_RESTORE") == nullptr;
+  rp.engine().config().debugObjective = std::getenv("BEERS_TEST_LP_DEBUG_OBJ") != nullptr;
+  if (std::getenv("BEERS_TEST_LP_FULL_VERIFY")) rp.engine().config().incrementalVerify = false;
+  const int kktEvery = std::getenv("BEERS_TEST_LP_KKT_EVERY") ? std::atoi(std::getenv("BEERS_TEST_LP_KKT_EVERY")) : 1;
   int64_t required = 0, agree = 0, prune = 0, disagree = 0, unreliable = 0, flagged = 0;
   int64_t uncertifiedCutoffs = 0;
   int64_t refereed = 0, toleranceLevel = 0, uncertified = 0, kktFail = 0, kktChecked = 0, infeasible = 0, cutoffs = 0;
   int64_t ourIt[4] = {}, natIt[4] = {}, calls[4] = {};
-  int64_t paths[pinreplay::kPathCount] = {};
+  int64_t paths[lpreplay::kPathCount] = {};
   std::map<std::string, int64_t> unreliableByReason;
   int reported = 0;
   const auto wall0 = std::chrono::steady_clock::now();
   const uint64_t tsc0 = tsc();
   double engineSeconds = 0;
   for (size_t k = 0; k < w.records.size(); ++k) {
-    const pinwl::Record& rec = w.records[k];
-    const pinreplay::Outcome o = rp.step(k);
+    const lpwl::Record& rec = w.records[k];
+    const lpreplay::Outcome o = rp.step(k);
     if (o.loadFailed) {
       check(false, std::string(spec.name) + ": model load failed at serial " + std::to_string(rec.serial));
       return;
@@ -2689,7 +2689,7 @@ void testWorkload(const TraceSpec& spec, int64_t capOverride) {
         ++kktFail;
         if (reported++ < 10)
           check(false, std::string(spec.name) + ": KKT serial " + std::to_string(rec.serial) +
-                           " path " + pinreplay::pathName(o.path) + " " + kk.str());
+                           " path " + lpreplay::pathName(o.path) + " " + kk.str());
       }
     }
     if (rec.captured_disagrees) {
@@ -2697,13 +2697,13 @@ void testWorkload(const TraceSpec& spec, int64_t capOverride) {
       continue;
     }
     bool pe = false;
-    const int a = pinreplay::agreement(r, rec.model_status, rec.objective, w.cutoff[k], &pe);
+    const int a = lpreplay::agreement(r, rec.model_status, rec.objective, w.cutoff[k], &pe);
     const bool req = rec.model_status == 7 || rec.model_status == 8 || rec.model_status == 11;
     if (!req) continue;
     ++required;
-    if (r.status == Status::kUnreliable || a == pinreplay::kAgreeNotRequired) {
+    if (r.status == Status::kUnreliable || a == lpreplay::kAgreeNotRequired) {
       ++unreliable;
-    } else if (a == pinreplay::kAgree) {
+    } else if (a == lpreplay::kAgree) {
       ++agree;
       prune += pe;
     } else {
@@ -2717,8 +2717,8 @@ void testWorkload(const TraceSpec& spec, int64_t capOverride) {
         md.row_lower = rp.rowLower();
         md.row_upper = rp.rowUpper();
         const Reference ref = referenceSolve(md);
-        const int a2 = pinreplay::agreement(r, int(ref.status), ref.objective, w.cutoff[k], nullptr);
-        if (a2 == pinreplay::kAgree) {
+        const int a2 = lpreplay::agreement(r, int(ref.status), ref.objective, w.cutoff[k], nullptr);
+        if (a2 == lpreplay::kAgree) {
           ++agree;
           ++refereed;
           continue;
@@ -2727,7 +2727,7 @@ void testWorkload(const TraceSpec& spec, int64_t capOverride) {
       // Tolerance-level: both optimal, ours KKT-clean (1e-7), objectives
       // within 1e-6 relative (ill-conditioned bases; general30 has a 6e13
       // coefficient range).  Counted separately, not a failure.
-      if (!std::getenv("BEERS_TEST_PIN_STRICT_TOLERANCE") && r.status == Status::kOptimal && rec.model_status == 7 &&
+      if (!std::getenv("BEERS_TEST_LP_STRICT_TOLERANCE") && r.status == Status::kOptimal && rec.model_status == 7 &&
           std::fabs(r.objective - rec.objective) <= 1e-6 * std::max(1.0, std::fabs(rec.objective))) {
         LpModel md = toModelRef(rp, w, k);
         const Kkt kk = kktCheck(md, rp.colLower(), rp.colUpper(), rp.rowLower(), rp.rowUpper(),
@@ -2740,7 +2740,7 @@ void testWorkload(const TraceSpec& spec, int64_t capOverride) {
       ++disagree;
       if (reported++ < 20)
         check(false, std::string(spec.name) + ": disagree serial " + std::to_string(rec.serial) +
-                         " kind " + pinwl::kindName(kind) + " path " + pinreplay::pathName(o.path) +
+                         " kind " + lpwl::kindName(kind) + " path " + lpreplay::pathName(o.path) +
                          " ours " + statusName(r.status) + " " + fmt(r.objective) + " native " +
                          std::to_string(rec.model_status) + " " + fmt(rec.objective) + " cutoff " +
                          fmt(w.cutoff[k]));
@@ -2755,8 +2755,8 @@ void testWorkload(const TraceSpec& spec, int64_t capOverride) {
             << " uncertified_cutoff=" << uncertifiedCutoffs << " kkt_checked=" << kktChecked
             << " kkt_fail=" << kktFail << '\n';
   std::cout << "  paths:";
-  for (int p = 0; p < pinreplay::kPathCount; ++p)
-    std::cout << ' ' << pinreplay::pathName(p) << '=' << paths[p];
+  for (int p = 0; p < lpreplay::kPathCount; ++p)
+    std::cout << ' ' << lpreplay::pathName(p) << '=' << paths[p];
   {
     // A required fixture must actually exercise the replay: records, solves
     // the native outcome is compared with, and the per-record options
@@ -2764,11 +2764,11 @@ void testWorkload(const TraceSpec& spec, int64_t capOverride) {
     // bmilplib_110_10 fixture reaches no checkpoint restore (its 38 records
     // run warm, cold and epoch paths only); the checkpoint path is covered by
     // the synthetic parts (hand / random / cost / rows).
-    const char* req = std::getenv("BEERS_TEST_PIN_FIXTURE_REQUIRED");
+    const char* req = std::getenv("BEERS_TEST_LP_FIXTURE_REQUIRED");
     if (req && std::atoi(req) != 0) {
       const std::string t = std::string("workload ") + spec.name + ": required fixture ";
       check(!w.records.empty() && required > 0, t + "replayed no record");
-      check(w.haveOptions, t + "has no .pinopt sidecar (run pin-lp-bench --extract-options)");
+      check(w.haveOptions, t + "has no .pinopt sidecar (run beers-lp-bench --extract-options)");
     }
   }
   std::cout << "  checkpoints saved=" << rp.checkpointsSaved() << " hits=" << rp.checkpointHits()
@@ -2776,7 +2776,7 @@ void testWorkload(const TraceSpec& spec, int64_t capOverride) {
   std::cout << "  iterations ours/native:";
   for (int kd = 0; kd < 4; ++kd)
     if (calls[kd])
-      std::cout << ' ' << pinwl::kindName(kd) << '=' << ourIt[kd] << '/' << natIt[kd];
+      std::cout << ' ' << lpwl::kindName(kd) << '=' << ourIt[kd] << '/' << natIt[kd];
   const Counters& c = rp.engine().counters();
   std::cout << "\n  counters: shifts edit=" << c.shiftsEdit << " install=" << c.shiftsInstall
             << " ratio=" << c.shiftsRatio << " removals=" << c.shiftRemovals
@@ -2807,13 +2807,13 @@ void testWorkloads() {
       {"OR30x250-0.50_1.dat-50", 3000}, {"OR5x250-0.50_9.dat-50", 0}, {"OR10x500-0.50_6.dat-0", 0},
   };
   std::set<std::string> only;
-  if (const char* env = std::getenv("BEERS_TEST_PIN_WORKLOADS")) {
+  if (const char* env = std::getenv("BEERS_TEST_LP_WORKLOADS")) {
     std::stringstream ss(env);
     std::string item;
     while (std::getline(ss, item, ',')) only.insert(item);
   }
-  const int64_t cap = std::getenv("BEERS_TEST_PIN_WORKLOAD_RECORDS")
-                          ? std::atoll(std::getenv("BEERS_TEST_PIN_WORKLOAD_RECORDS"))
+  const int64_t cap = std::getenv("BEERS_TEST_LP_WORKLOAD_RECORDS")
+                          ? std::atoll(std::getenv("BEERS_TEST_LP_WORKLOAD_RECORDS"))
                           : 0;
   for (const TraceSpec& s : specs) {
     if (!only.empty() && !only.count(s.name)) continue;
@@ -2823,7 +2823,7 @@ void testWorkloads() {
     std::cout << "  seconds=" << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()
               << '\n';
   }
-  // Names outside the unit set (BEERS_TEST_PIN_WORKLOADS, any trace in the
+  // Names outside the unit set (BEERS_TEST_LP_WORKLOADS, any trace in the
   // workload directory) replay in full.
   for (const std::string& name : only) {
     const TraceSpec s{name.c_str(), 0};
@@ -2847,17 +2847,17 @@ void testWorkloads() {
 // solve of the edited LP (certificates, objective at 1e-7).  Reports
 // iterations and wall per solve and per iteration, and the rdtsc split of
 // the primal iterations against the dual ones.
-// BEERS_TEST_PIN_PARTS=costwl; BEERS_TEST_PIN_COSTWL=name1,...; BEERS_TEST_PIN_COSTWL_ROUNDS.
+// BEERS_TEST_LP_PARTS=costwl; BEERS_TEST_LP_COSTWL=name1,...; BEERS_TEST_LP_COSTWL_ROUNDS.
 void testCostWorkloads() {
   std::vector<std::string> names = {"general30-30-10-20-20-2", "enigma-0.500000", "interKP-300-100-4-1",
                                     "OR5x250-0.50_9.dat-50", "bmilplib_410_10", "cap6000-0.900000"};
-  if (const char* env = std::getenv("BEERS_TEST_PIN_COSTWL")) {
+  if (const char* env = std::getenv("BEERS_TEST_LP_COSTWL")) {
     names.clear();
     std::stringstream ss(env);
     std::string item;
     while (std::getline(ss, item, ',')) names.push_back(item);
   }
-  const int rounds = std::getenv("BEERS_TEST_PIN_COSTWL_ROUNDS") ? std::atoi(std::getenv("BEERS_TEST_PIN_COSTWL_ROUNDS")) : 40;
+  const int rounds = std::getenv("BEERS_TEST_LP_COSTWL_ROUNDS") ? std::atoi(std::getenv("BEERS_TEST_LP_COSTWL_ROUNDS")) : 40;
   for (const std::string& name : names) {
     std::string path = workloadDir() + "/" + name + ".pinwl";
     if (!fileExists(path)) {
@@ -2868,10 +2868,10 @@ void testCostWorkloads() {
       }
       path = alt;
     }
-    pinreplay::Workload w;
-    pinreplay::loadWorkload(path, 1, w);
+    lpreplay::Workload w;
+    lpreplay::loadWorkload(path, 1, w);
     if (w.models.empty()) continue;
-    LpModel md = pinreplay::toLpModel(w.models[0]);
+    LpModel md = lpreplay::toLpModel(w.models[0]);
     if (md.sense == LpSense::kMaximize) {
       std::cout << "costwl " << name << ": maximize, skipped\n";
       continue;
@@ -2879,9 +2879,9 @@ void testCostWorkloads() {
     DualSimplex A, B, C;
     A.config().entryPerturb = false;
     B.config().entryPerturb = false;
-    // BEERS_TEST_PIN_COSTWL_LANE=1: the lambda-cleanup lane's configuration
+    // BEERS_TEST_LP_COSTWL_LANE=1: the lambda-cleanup lane's configuration
     // (approximate DSE update, tolP 1e-9).
-    if (const char* e = std::getenv("BEERS_TEST_PIN_COSTWL_LANE"))
+    if (const char* e = std::getenv("BEERS_TEST_LP_COSTWL_LANE"))
       if (std::atoi(e) != 0)
         for (DualSimplex* x : {&A, &B, &C}) {
           x->config().weightUpdate = 2;
@@ -3017,10 +3017,10 @@ struct EtaConfig {
 const EtaConfig kEtaConfigs[3] = {{"full", 0, FtMode::kOff}, {"compact", 1, FtMode::kOff}, {"ft", 1, FtMode::kOn}};
 
 void loadWithConfig(DualSimplex& ds, const LpModel& md, const EtaConfig& cfg) {
-  // BEERS_TEST_PIN_PFI_FT=on|auto replaces the PFI configs' kOff (e.g. auto:
+  // BEERS_TEST_LP_PFI_FT=on|auto replaces the PFI configs' kOff (e.g. auto:
   // the full/compact epochs then run the FT shadow structure).
   FtMode ft = cfg.ft;
-  if (const char* pfiFt = std::getenv("BEERS_TEST_PIN_PFI_FT"))
+  if (const char* pfiFt = std::getenv("BEERS_TEST_LP_PFI_FT"))
     if (ft == FtMode::kOff)
       ft = std::string(pfiFt) == "on" ? FtMode::kOn : std::string(pfiFt) == "auto" ? FtMode::kAuto : FtMode::kOff;
   ds.config().ftMode = ft;
@@ -3215,11 +3215,11 @@ void compareFresh(const std::string& tag, const RowModel& M, DualSimplex& ds, co
     freshSubTol = f.status == Status::kOptimal && subTolUnboundedWrongSign(M.md, fresh);
     if (f.status == Status::kOptimal && r.status == Status::kOptimal)
       oursPriced = pricedViolations(M.md, ds, fresh);
-    if (std::getenv("BEERS_TEST_PIN_ROW_LOG") && f.status == Status::kOptimal)
+    if (std::getenv("BEERS_TEST_LP_ROW_LOG") && f.status == Status::kOptimal)
       std::printf("LOG fresh kkt %s\n", kktCheck(M.md, M.md.col_lower, M.md.col_upper, M.md.row_lower,
                                                   M.md.row_upper, fresh).str().c_str());
   }
-  if (std::getenv("BEERS_TEST_PIN_ROW_LOG"))
+  if (std::getenv("BEERS_TEST_LP_ROW_LOG"))
     std::printf("LOG fresh %s: ours %s %.12g fresh %s %.12g\n", tag.c_str(), statusName(r.status), r.objective,
                 statusName(f.status), f.objective);
   // The row events must reproduce a fresh seed of the same model.  Where
@@ -3477,9 +3477,9 @@ void rowEventFuzzTrial(std::mt19937& rng, const EtaConfig& cfg, const std::strin
   DualSimplex ds;
   loadWithConfig(ds, M.md, cfg);
   // Compaction refactors after deletes (G2 trigger) in 30% of the trials
-  // (BEERS_TEST_PIN_ROW_NO_GHOST_DRAW: none, and the random sequence of the runs
+  // (BEERS_TEST_LP_ROW_NO_GHOST_DRAW: none, and the random sequence of the runs
   // before the trigger existed).
-  static const bool noDraw = std::getenv("BEERS_TEST_PIN_ROW_NO_GHOST_DRAW") != nullptr;
+  static const bool noDraw = std::getenv("BEERS_TEST_LP_ROW_NO_GHOST_DRAW") != nullptr;
   if (!noDraw && U(rng) < 0.3) ds.config().ghostRefactorMin = 0;
   Request req;
   LpBasis none;
@@ -3491,7 +3491,7 @@ void rowEventFuzzTrial(std::mt19937& rng, const EtaConfig& cfg, const std::strin
     LpModel md;
   };
   std::vector<std::unique_ptr<Saved>> saved;
-  static const char* logTag = std::getenv("BEERS_TEST_PIN_ROW_LOG");
+  static const char* logTag = std::getenv("BEERS_TEST_LP_ROW_LOG");
   const bool log = logTag && tag.find(logTag) != std::string::npos;
   auto rowResidual = [&]() {
     std::vector<double> x, sr;
@@ -3663,18 +3663,18 @@ void testRestoreActiveDeleteDrift() {
 
 void testRowEvents() {
   testRestoreActiveDeleteDrift();
-  const bool fuzz = std::getenv("BEERS_TEST_PIN_FUZZ") != nullptr;
+  const bool fuzz = std::getenv("BEERS_TEST_LP_FUZZ") != nullptr;
   int trials = fuzz ? 1000 : 60;
-  if (const char* t = std::getenv("BEERS_TEST_PIN_FUZZ_TRIALS")) trials = std::atoi(t);
+  if (const char* t = std::getenv("BEERS_TEST_LP_FUZZ_TRIALS")) trials = std::atoi(t);
   std::vector<uint32_t> seeds = {1};
   if (fuzz) seeds = {1, 2, 3, 4, 5, 6};
-  if (const char* sl = std::getenv("BEERS_TEST_PIN_FUZZ_SEEDS")) {
+  if (const char* sl = std::getenv("BEERS_TEST_LP_FUZZ_SEEDS")) {
     seeds.clear();
     std::stringstream ss(sl);
     std::string it;
     while (std::getline(ss, it, ',')) seeds.push_back(uint32_t(std::atoi(it.c_str())));
   }
-  const char* only = std::getenv("BEERS_TEST_PIN_ROW_CONFIGS");
+  const char* only = std::getenv("BEERS_TEST_LP_ROW_CONFIGS");
   for (const EtaConfig& cfg : kEtaConfigs) {
     if (only && std::string(only).find(cfg.name) == std::string::npos) continue;
     RandomStats st;
@@ -3714,12 +3714,12 @@ int main(int argc, char** argv) {
   (void)argc;
   (void)argv;
   // From the PR #49 review fixes (review item S9):
-  // BEERS_TEST_PIN_VERIFY_CROSSCHECK=1 re-runs every answering incremental
+  // BEERS_TEST_LP_VERIFY_CROSSCHECK=1 re-runs every answering incremental
   // verification as a full pass (beers::lp::setVerifyCrossCheck) and fails on an
   // incremental accept the full pass rejects, or when no comparison ran.
-  const bool crossCheck = std::getenv("BEERS_TEST_PIN_VERIFY_CROSSCHECK") != nullptr;
+  const bool crossCheck = std::getenv("BEERS_TEST_LP_VERIFY_CROSSCHECK") != nullptr;
   beers::lp::setVerifyCrossCheck(crossCheck);
-  const char* parts = std::getenv("BEERS_TEST_PIN_PARTS");
+  const char* parts = std::getenv("BEERS_TEST_LP_PARTS");
   const std::string sel = parts ? parts : "hand,random,cost,rows,workload";
   if (sel.find("hand") != std::string::npos) {
     testHand();

@@ -15,7 +15,7 @@
 //           and truncations; a file whose generation counter wraps (row
 //           lists rebuilt) gives bitwise the results and work counts of
 //           one that does not; row path vs dot path agree to rounding.
-//  traces   real bases from the .trace files under BEERS_TEST_PIN_TRACE_DIR;
+//  traces   real bases from the .trace files under BEERS_TEST_LP_TRACE_DIR;
 //           skipped with a message when none exist.
 #include <algorithm>
 #include <chrono>
@@ -30,7 +30,7 @@
 #include <string>
 #include <vector>
 
-#include "PinTraceReader.h"
+#include "LpTraceReader.h"
 #include "beers/lp/Env.h"
 #include "beers/lp/Timers.h"
 #include "beers/lp/BasisFactor.h"
@@ -336,7 +336,7 @@ ResidualStats checkSolves(BasisFactor& f, const LpData& lp,
 // old fixed 1e-13; x86-64 measures 8.9e-14 without and 5.8e-14 with FMA
 // contraction (-mfma -ffp-contract=fast), every case above 4e-14 with
 // kappa_est >= 166: summation-order noise amplified by conditioning, not a
-// path defect.  BEERS_TEST_PIN_PATH_DIAG=1 prints every case.)
+// path defect.  BEERS_TEST_LP_PATH_DIAG=1 prints every case.)
 struct PathDiff {
   double forward = 0;   // max |a_i - b_i| / max(1, ||b||_inf), worst case
   double backward = 0;  // ||B (a - b)|| / (||B|| ||b||), worst case
@@ -418,7 +418,7 @@ double comparePaths(BasisFactor& f, const LpData& lp, const std::vector<int32_t>
                 pd.forward, pd.kappa, pd.where.c_str(), pd.backward);
   check(pd.backward <= 2e-14, label + buf);
   check(fwdOk, label + buf);
-  if (std::getenv("BEERS_TEST_PIN_PATH_DIAG")) std::printf("path %s%s\n", label.c_str(), buf);
+  if (std::getenv("BEERS_TEST_LP_PATH_DIAG")) std::printf("path %s%s\n", label.c_str(), buf);
   if (out) *out = pd;
   return pd.forward;
 }
@@ -1596,21 +1596,21 @@ void testEligibleRows() {
 // ---- traces -----------------------------------------------------------------
 
 // Real-basis cases read node-LP traces (the format of the former tuned-simplex
-// node-LP trace) from BEERS_TEST_PIN_TRACE_DIR, else from the campaign's
+// node-LP trace) from BEERS_TEST_LP_TRACE_DIR, else from the campaign's
 // machine-local directory.  They are OPTIONAL in the default unit run: absent
 // traces print an explicit "OPTIONAL ... skipped" line.  The fixture tests
-// beers_unit_pin_factor_traces_* (registered only with BEERS_PIN_FIXTURE_SOURCE)
+// beers_unit_lp_factor_traces_* (registered only with BEERS_LP_FIXTURE_SOURCE)
 // read a pre-captured fixture directory and set
-// BEERS_TEST_PIN_FIXTURE_REQUIRED=1, which turns "no trace" or "no basis tested"
+// BEERS_TEST_LP_FIXTURE_REQUIRED=1, which turns "no trace" or "no basis tested"
 // into a failure.
 bool fixtureRequired() {
-  const char* e = std::getenv("BEERS_TEST_PIN_FIXTURE_REQUIRED");
+  const char* e = std::getenv("BEERS_TEST_LP_FIXTURE_REQUIRED");
   return e && std::atoi(e) != 0;
 }
 
 std::vector<std::string> traceFiles(const char* section) {
   std::string dir;
-  if (const char* env = std::getenv("BEERS_TEST_PIN_TRACE_DIR")) dir = env;
+  if (const char* env = std::getenv("BEERS_TEST_LP_TRACE_DIR")) dir = env;
   std::vector<std::string> files;
   std::error_code ec;
   if (!dir.empty())
@@ -1623,8 +1623,8 @@ std::vector<std::string> traceFiles(const char* section) {
     if (fixtureRequired())
       check(false, std::string(section) + ": required trace fixture missing under " + dir);
     else
-      std::printf("%s: OPTIONAL real-trace cases skipped (no .trace under %s; set BEERS_TEST_PIN_TRACE_DIR, "
-                  "or run ctest -R beers_unit_pin_factor_traces)\n",
+      std::printf("%s: OPTIONAL real-trace cases skipped (no .trace under %s; set BEERS_TEST_LP_TRACE_DIR, "
+                  "or run ctest -R beers_unit_lp_factor_traces)\n",
                   section, dir.c_str());
   }
   return files;
@@ -1641,15 +1641,15 @@ void testTraces() {
   int testedAll = 0;
   std::mt19937 rng(23);
   Tolerances tol;
-  const int maxBases = std::getenv("BEERS_TEST_PIN_TRACE_BASES") ? std::atoi(std::getenv("BEERS_TEST_PIN_TRACE_BASES")) : 3;
+  const int maxBases = std::getenv("BEERS_TEST_LP_TRACE_BASES") ? std::atoi(std::getenv("BEERS_TEST_LP_TRACE_BASES")) : 3;
   for (const std::string& file : files) {
-    pintrace::Reader reader;
+    lptrace::Reader reader;
     std::string error;
     if (!reader.open(file, &error)) {
       std::printf("trace %s: %s, skipped\n", file.c_str(), error.c_str());
       continue;
     }
-    pintrace::Record rec;
+    lptrace::Record rec;
     int tested = 0;
     LpData lp;
     bool loaded = false;
@@ -1658,7 +1658,7 @@ void testTraces() {
       if (rec.epoch) loaded = false;
       if (!rec.tree || !rec.hasBasis) continue;
       const LpModel& model = reader.model();
-      std::vector<int32_t> head = pintrace::basisHeader(rec, model.num_col, model.num_row);
+      std::vector<int32_t> head = lptrace::basisHeader(rec, model.num_col, model.num_row);
       if (head.empty()) continue;
       if (!loaded) {
         std::string why;
@@ -2102,7 +2102,7 @@ void testMixedEpochs() {
       }
     } else {
       bool compact = rng() % 2;
-      if (const char* f = std::getenv("BEERS_TEST_PIN_MIXED_FORCE")) compact = std::atoi(f) != 0;
+      if (const char* f = std::getenv("BEERS_TEST_LP_MIXED_FORCE")) compact = std::atoi(f) != 0;
       c.setEtaMode(compact ? EtaMode::kCompact : EtaMode::kFull);
       check(c.refactor(head.data(), nullptr, nullptr), "mixed: refactor");
       compactEpochs += compact;
@@ -2110,7 +2110,7 @@ void testMixedEpochs() {
     }
     if (c.numUpdates() > 60) {
       bool compact = rng() % 2;
-      if (const char* f = std::getenv("BEERS_TEST_PIN_MIXED_FORCE")) compact = std::atoi(f) != 0;
+      if (const char* f = std::getenv("BEERS_TEST_LP_MIXED_FORCE")) compact = std::atoi(f) != 0;
       c.setEtaMode(compact ? EtaMode::kCompact : EtaMode::kFull);
       check(c.refactor(head.data(), nullptr, nullptr), "mixed: refactor");
     }
@@ -2152,14 +2152,14 @@ void testCompact() {
   const std::vector<std::string> files = traceFiles("compact traces");
   int testedAll = 0;
   for (const std::string& file : files) {
-    pintrace::Reader reader;
+    lptrace::Reader reader;
     std::string error;
     if (!reader.open(file, &error)) continue;
-    pintrace::Record rec;
+    lptrace::Record rec;
     while (reader.next(rec)) {
       if (!rec.tree || !rec.hasBasis) continue;
       const LpModel& model = reader.model();
-      std::vector<int32_t> head = pintrace::basisHeader(rec, model.num_col, model.num_row);
+      std::vector<int32_t> head = lptrace::basisHeader(rec, model.num_col, model.num_row);
       if (head.empty()) continue;
       LpData lp;
       std::string why;
@@ -2549,14 +2549,14 @@ void testFt() {
   const std::vector<std::string> files = traceFiles("ft traces");
   int testedAll = 0;
   for (const std::string& file : files) {
-    pintrace::Reader reader;
+    lptrace::Reader reader;
     std::string error;
     if (!reader.open(file, &error)) continue;
-    pintrace::Record rec;
+    lptrace::Record rec;
     while (reader.next(rec)) {
       if (!rec.tree || !rec.hasBasis) continue;
       const LpModel& model = reader.model();
-      std::vector<int32_t> head = pintrace::basisHeader(rec, model.num_col, model.num_row);
+      std::vector<int32_t> head = lptrace::basisHeader(rec, model.num_col, model.num_row);
       if (head.empty()) continue;
       LpData lp;
       std::string why;

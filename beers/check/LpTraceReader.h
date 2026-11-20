@@ -3,8 +3,8 @@
 // needs the standard library and the neutral LpModel: epoch records carry
 // the full model, other records bound deltas; any record may carry the input
 // basis.  Options, results and timings are skipped.
-#ifndef CHECK_BILEVEL_PIN_TRACE_READER_H_
-#define CHECK_BILEVEL_PIN_TRACE_READER_H_
+#ifndef CHECK_BILEVEL_LP_TRACE_READER_H_
+#define CHECK_BILEVEL_LP_TRACE_READER_H_
 
 #include <cstdint>
 #include <cstring>
@@ -15,7 +15,7 @@
 
 #include "beers/lp_iface/LpSolverTypes.h"
 
-namespace pintrace {
+namespace lptrace {
 
 struct Record {
   int64_t serial = -1;
@@ -233,6 +233,6 @@ inline std::vector<int32_t> basisHeader(const Record& rec, LpIndex n, LpIndex m)
   return head;
 }
 
-}  // namespace pintrace
+}  // namespace lptrace
 
 #endif

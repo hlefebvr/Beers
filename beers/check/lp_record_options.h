@@ -1,10 +1,10 @@
 // Per-record solver options sidecar (.pinopt) for .pinwl workloads.
-// Plain C++17, no HiGHS includes (the pin tests read it; pin-lp-bench
+// Plain C++17, no HiGHS includes (the pin tests read it; beers-lp-bench
 // writes it from the trace replay).
 //
 // The .pinwl format does not carry the options a record was solved with;
 // the objective cutoff (objective_bound) in particular decides whether a
-// native record ends ObjectiveBound.  `pin-lp-bench --extract-options X.pinwl`
+// native record ends ObjectiveBound.  `beers-lp-bench --extract-options X.pinwl`
 // replays the trace named in the .pinwl header and writes X.pinopt:
 //   "PINOPT01", u32 version (1), u32 len + source string,
 //   per record: i64 serial, f64 objective_bound, f64 primal_tol, f64 dual_tol,
@@ -13,8 +13,8 @@
 //   (0 bool, 1 int, 2 double, 3 string), value (i64 / i64 / f64 / string).
 //   The first record lists every option; later records only those whose
 //   value differs from the previous record.  Terminator: i64 -1.
-#ifndef CHECK_BILEVEL_PIN_RECORD_OPTIONS_H_
-#define CHECK_BILEVEL_PIN_RECORD_OPTIONS_H_
+#ifndef CHECK_BILEVEL_LP_RECORD_OPTIONS_H_
+#define CHECK_BILEVEL_LP_RECORD_OPTIONS_H_
 
 #include <cstdint>
 #include <cstdio>
@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-namespace pinopt {
+namespace lpopt {
 
 struct OptionValue {
   std::string name;
@@ -47,7 +47,7 @@ struct RecordOptions {
 };
 
 namespace detail {
-inline void fail(const std::string& m) { throw std::runtime_error("pin_record_options: " + m); }
+inline void fail(const std::string& m) { throw std::runtime_error("lp_record_options: " + m); }
 }  // namespace detail
 
 class Writer {
@@ -167,6 +167,6 @@ class Reader {
   std::string source_;
 };
 
-}  // namespace pinopt
+}  // namespace lpopt
 
 #endif

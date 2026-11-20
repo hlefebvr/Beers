@@ -38,7 +38,7 @@ namespace beers { namespace lp {
 namespace factor_impl {
 inline uint64_t tsc() { return readTsc(); }
 // The bench-only statistics (FtStats, CompactStats, EtaProfile: read by
-// pin-lp-bench, by no decision and no report line) are kept only while the
+// beers-lp-bench, by no decision and no report line) are kept only while the
 // kernel timers are on (BEERS_LP_TIMERS, setTimers).
 inline bool benchStats() { return timersOn(); }
 }  // namespace factor_impl

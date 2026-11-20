@@ -1440,7 +1440,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     }
     LpSolveResult recheck;
     // trace kind 'f': the full-widening re-check (not modelled by
-    // pin-cleanup-replay, whose rows carry the per-call widening only)
+    // beers-lp-cleanup-replay, whose rows carry the per-call widening only)
     const LpReturn st = solve(LpStart::kCold, recheck, 'f');
     lp_iters_ += lastRunIters(recheck);
     const bool infeasible =

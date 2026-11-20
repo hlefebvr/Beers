@@ -26,9 +26,9 @@
 namespace {
 // The default composite: pinlp over the HiGHS adapter, with the
 // adapter's set-up reachable by name.
-class PinKernel : public BeersLpBackend {
+class BeersLpKernel : public BeersLpBackend {
  public:
-  PinKernel()
+  BeersLpKernel()
       : BeersLpBackend(std::unique_ptr<LpSolverInterface>(new HighsLpBackend())) {}
   HighsLpBackend& native() { return *HighsLpBackend::from(this); }
   const HighsLpBackend& native() const { return *HighsLpBackend::from(this); }
@@ -103,7 +103,7 @@ void scenarios() {
   // Minimize only: the engine refuses maximize models (native answers them).
   {
     auto model=smallModel(LpSense::kMinimize);
-    PinKernel kernel, reference;
+    BeersLpKernel kernel, reference;
     setup(kernel,model,true); setup(reference,model,false);
     compare(kernel,reference,"bootstrap");
     compare(kernel,reference,"seed and zero pivot");
@@ -312,7 +312,7 @@ void compareExports(BeersLpBackend& kernel,BeersLpBackend& reference,const char*
 }
 void sparseScenarios() {
   auto model=smallModel();
-  PinKernel kernel,reference;
+  BeersLpKernel kernel,reference;
   setup(kernel,model,true); setup(reference,model,false);
   compareSparse(kernel,reference,"sparse bootstrap");
   check(kernel.nodeStats().seeds==1,"seed after the native optimum");
@@ -428,7 +428,7 @@ void sparseScenarios() {
   }
   // Raw access synchronizes; structural edits reload the workspace.
   {
-    const PinKernel& readonly=kernel;
+    const BeersLpKernel& readonly=kernel;
     check(std::abs(readonly.highs().getInfo().objective_function_value-kernel.objectiveValue())<1e-7,
           "raw access synchronizes");
     compareSparse(kernel,reference,"sparse after raw access");
@@ -440,7 +440,7 @@ void sparseScenarios() {
   }
   // Maximize: refused by the engine, every solve is native.
   {
-    PinKernel kmax,rmax;
+    BeersLpKernel kmax,rmax;
     setup(kmax,smallModel(LpSense::kMaximize),true); setup(rmax,smallModel(LpSense::kMaximize),false);
     compareSparse(kmax,rmax,"maximize bootstrap"); compareSparse(kmax,rmax,"maximize second");
     check(kmax.nodeStats().accepted==0 && kmax.nodeStats().seed_size_refusals>0,"maximize refused");
@@ -463,7 +463,7 @@ void sparseScaledInfeasible() {
   m.col_lower={1,0,0}; m.col_upper={2,1e-5,1};
   m.row_lower={0,-kLpInf}; m.row_upper={0,3};
   m.a_start={0,2,3,4}; m.a_index={0,1,0,1}; m.a_value={1,1,-1e6,1};
-  PinKernel kernel,reference;
+  BeersLpKernel kernel,reference;
   setup(kernel,m,true); setup(reference,m,false);
   compareSparse(kernel,reference,"scaled bootstrap");
   compareSparse(kernel,reference,"scaled warm");
@@ -506,7 +506,7 @@ void sparseRandomSequences() {
       }
       m.a_start.push_back(m.a_index.size());
     }
-    PinKernel kernel,reference;
+    BeersLpKernel kernel,reference;
     setup(kernel,m,true); setup(reference,m,false);
     compareSparse(kernel,reference,"random bootstrap");
     std::vector<LpBasis> stack;
@@ -554,7 +554,7 @@ void sparseSharedSnapshots() {
       }
       m.a_start.push_back(m.a_index.size());
     }
-    PinKernel kernel,reference;
+    BeersLpKernel kernel,reference;
     setup(kernel,m,true); setup(reference,m,false);
     compareSparse(kernel,reference,"shared bootstrap");
     std::vector<LpBasis> stack;
@@ -599,7 +599,7 @@ void sparseWorkCharge() {
     }
     m.a_start.push_back(m.a_index.size());
   }
-  PinKernel kernel,reference;
+  BeersLpKernel kernel,reference;
   setup(kernel,m,true); setup(reference,m,false);
   compareSparse(kernel,reference,"work bootstrap");
   const double kernel0=kernel.effort(), reference0=reference.effort();
@@ -622,7 +622,7 @@ void sparseWorkCharge() {
   check(native>0 && charged>0.05*native && charged<20*native,
         "engine work charge within 20x of native ticks on the same sequence");
   // Last: the raw accessor synchronizes the native solver.
-  const double nativeTicks=static_cast<const PinKernel&>(kernel).highs().cumulativeSyntheticTick();
+  const double nativeTicks=static_cast<const BeersLpKernel&>(kernel).highs().cumulativeSyntheticTick();
   check(std::fabs(kernel.nodeStats().ticks-(kernel.effort()-nativeTicks))<=
             1e-6*std::max(1.0,kernel.nodeStats().ticks),
         "sparse_ticks reports the charged engine work");
@@ -647,7 +647,7 @@ void sparseCacheTiers() {
     }
     m.a_start.push_back(m.a_index.size());
   }
-  PinKernel kernel,reference;
+  BeersLpKernel kernel,reference;
   setup(kernel,m,true); setup(reference,m,false);
   compareSparse(kernel,reference,"tiers bootstrap");
   LpBasis root, hot; kernel.getBasis(root);
@@ -688,7 +688,7 @@ void sparseCachePlunge() {
     }
     m.a_start.push_back(m.a_index.size());
   }
-  PinKernel kernel,reference;
+  BeersLpKernel kernel,reference;
   setup(kernel,m,true); setup(reference,m,false);
   compareSparse(kernel,reference,"plunge bootstrap");
   auto step=[&](const char* label) {
@@ -725,7 +725,7 @@ void parentStartWrongSign() {
   m.a_start={0,1,2}; m.a_index={0,0}; m.a_value={1,1};
   LpSolveResult results[2];
   for (int prefer=1;prefer>=0;--prefer) {
-    PinKernel kernel,reference;
+    BeersLpKernel kernel,reference;
     setup(kernel,m,true); setup(reference,m,false);
     const std::string arm=prefer ? "parent start" : "parent start control";
     compareSparse(kernel,reference,(arm+": root").c_str());
@@ -894,7 +894,7 @@ LpModel denseModel(int rows) {
 }
 void fixedRelease() {
   auto model=smallModel(); model.col_cost[3]=3;
-  PinKernel kernel,reference;
+  BeersLpKernel kernel,reference;
   setup(kernel,model,true); setup(reference,model,false);
   compare(kernel,reference,"fixed-cost bootstrap");
   compare(kernel,reference,"fixed-cost seed");
@@ -907,7 +907,7 @@ void fixedRelease() {
 }
 
 void finiteIterations() {
-  PinKernel kernel,reference;
+  BeersLpKernel kernel,reference;
   setup(kernel,smallModel(),true); setup(reference,smallModel(),false);
   compare(kernel,reference,"iteration-control bootstrap");
   compare(kernel,reference,"iteration-control seed");
@@ -933,7 +933,7 @@ void iterationOverride() {
   model.col_cost={1,2,1,2}; model.col_lower={0,0,0,0}; model.col_upper={10,10,10,10};
   model.row_lower={1,1}; model.row_upper={kLpInf,kLpInf};
   model.a_start={0,1,2,3,4}; model.a_index={0,0,1,1}; model.a_value={1,1,1,1};
-  PinKernel kernel,reference;
+  BeersLpKernel kernel,reference;
   setup(kernel,model,true); setup(reference,model,false);
   compare(kernel,reference,"override bootstrap"); compare(kernel,reference,"override seed");
   LpSettings sticky; sticky.iteration_limit=1; kernel.configure(sticky);
@@ -949,13 +949,13 @@ void iterationOverride() {
 
 void rawObjectiveEscape() {
   for (bool restore_saved:{false,true}) {
-    PinKernel kernel,reference;
+    BeersLpKernel kernel,reference;
     setup(kernel,smallModel(),true); setup(reference,smallModel(),false);
     compare(kernel,reference,"raw-objective bootstrap");
     compare(kernel,reference,"raw-objective seed");
     LpBasis parent; kernel.getBasis(parent);
     check(kernel.saveIterate()==LpReturn::kOk,"raw-objective save independent parent");
-    const PinKernel& readonly=kernel;
+    const BeersLpKernel& readonly=kernel;
     check(std::abs(readonly.highs().getInfo().objective_function_value-
                    reference.objectiveValue())<1e-7,"const raw access synchronizes objective");
     check(kernel.restoreIterate()==LpReturn::kOk,"const raw access retains independent snapshot");
@@ -977,7 +977,7 @@ void rawObjectiveEscape() {
 }
 
 void routingHints() {
-  PinKernel kernel,reference;
+  BeersLpKernel kernel,reference;
   setup(kernel,smallModel(),true); setup(reference,smallModel(),false);
   LpSolveRequest request; request.method=LpMethod::kDualSimplex;
   request.presolve=LpToggle::kOff;
@@ -1009,7 +1009,7 @@ void routingHints() {
 void denseSequence(int rows,int repetitions,bool benchmark) {
   const auto model=denseModel(rows);
   HighsProfiling candidate_profile,reference_profile;
-  PinKernel candidate,reference;
+  BeersLpKernel candidate,reference;
   highs::parallel::initialize_scheduler();
   candidate.setEntry(HighsLpEntry::kOptimizeLp);
   reference.setEntry(HighsLpEntry::kOptimizeLp);
@@ -1039,7 +1039,7 @@ void denseSequence(int rows,int repetitions,bool benchmark) {
   if (benchmark) {
     const auto& s=candidate.nodeStats();
     std::cout<<"rows="<<rows<<" cols="<<2*rows<<" repetitions="<<repetitions
-      <<" native_seconds="<<seconds[0]<<" pin_seconds="<<seconds[1]
+      <<" native_seconds="<<seconds[0]<<" beers_lp_seconds="<<seconds[1]
       <<" accepted="<<s.accepted<<" declined="<<s.declined
       <<" iterations="<<s.iterations<<"\n";
   }
@@ -1052,7 +1052,7 @@ void denseSequence(int rows,int repetitions,bool benchmark) {
 // the lane answers it and keeps that vertex (the minimum-mass second
 // stage that moved it to (1, 0, 0, 0) is in Removed options).
 void cleanupStartVertex() {
-  PinKernel b;
+  BeersLpKernel b;
   b.enableNodeLp(true);
   b.enableCleanup(true);
   LpSettings settings; settings.method=LpMethod::kDualSimplex;
@@ -1091,7 +1091,7 @@ void neutralRoutes() {
   check(lp != nullptr, "routes: create");
   BeersLpBackend* hb = BeersLpBackend::from(lp.get());  // set-up only
   setup(*hb, smallModel(), true);
-  PinKernel reference;
+  BeersLpKernel reference;
   setup(reference, smallModel(), false);
   LpSolveRequest request; request.method = LpMethod::kDualSimplex;
   request.presolve = LpToggle::kOff;
@@ -1135,7 +1135,7 @@ void neutralRoutes() {
   check(copy->solve(request, res) != LpReturn::kError && res.status == LpStatus::kOptimal,
         "routes: clone solves hinted requests");
   // a backend whose engine is off answers everything with its standard solver
-  PinKernel native;
+  BeersLpKernel native;
   setup(native, smallModel(), false);
   check(native.solve(request, res) != LpReturn::kError && res.route == LpSolveRoute::kStandard,
         "routes: native backend is standard");
@@ -1168,6 +1168,6 @@ int main(int argc,char** argv) {
     sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth(); keptTallyIncremental();
     rawObjectiveEscape(); routingHints(); neutralRoutes(); cleanupStartVertex();
     denseSequence(12,80,false); denseSequence(13,80,false);
-    std::cout<<"Pin-node LP tests passed\n";
+    std::cout<<"Beers LP node-LP tests passed\n";
   }
 }

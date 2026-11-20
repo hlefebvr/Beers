@@ -1,5 +1,5 @@
 // Replay of a .pinwl workload through the pinlp DualSimplex resident engine
-// (shared by beers-test-pin-dual-simplex and pin-lp-bench).  No HiGHS includes.
+// (shared by beers-test-lp-dual-simplex and beers-lp-bench).  No HiGHS includes.
 //
 // Per epoch (model block): load the model and seed with a cold solve from the
 // epoch record's incoming basis (exact DSE weights when m <= 2000).  Per
@@ -13,8 +13,8 @@
 //    exact DSE weights when m <= 2000 unless exactWeightsOnRestore is off);
 //  - otherwise: warm solve with the record's edit list.
 // The cutoff of every record comes from the .pinopt sidecar when present.
-#ifndef CHECK_BILEVEL_PIN_REPLAY_H_
-#define CHECK_BILEVEL_PIN_REPLAY_H_
+#ifndef CHECK_BILEVEL_LP_REPLAY_H_
+#define CHECK_BILEVEL_LP_REPLAY_H_
 
 #include <algorithm>
 #include <cmath>
@@ -28,24 +28,24 @@
 #include <vector>
 
 #include "beers/lp/DualSimplex.h"
-#include "pin_record_options.h"
-#include "pin_workload.h"
+#include "lp_record_options.h"
+#include "lp_workload.h"
 
-namespace pinreplay {
+namespace lpreplay {
 
 struct Workload {
   std::string path;
-  std::vector<pinwl::Model> models;
-  std::vector<pinwl::Record> records;
+  std::vector<lpwl::Model> models;
+  std::vector<lpwl::Record> records;
   std::vector<int> modelOf;              // per record
   std::vector<double> cutoff;            // per record (objective_bound), +inf if unknown
-  std::vector<pinopt::RecordOptions> options;  // per record (empty if no sidecar)
+  std::vector<lpopt::RecordOptions> options;  // per record (empty if no sidecar)
   std::unordered_set<int64_t> referenced;      // serials named by a later reinstall
   bool haveOptions = false;
 };
 
-inline std::string optionsPathFor(const std::string& pinwl) {
-  std::string p = pinwl;
+inline std::string optionsPathFor(const std::string& lpwl) {
+  std::string p = lpwl;
   const size_t dot = p.rfind(".pinwl");
   if (dot != std::string::npos) p.resize(dot);
   return p + ".pinopt";
@@ -56,14 +56,14 @@ inline void loadWorkload(const std::string& path, int64_t maxRecords, Workload& 
                          bool keepSolutions = false) {
   w = Workload();
   w.path = path;
-  pinwl::Reader rd(path);
-  pinwl::Model model;
-  pinwl::Record rec;
+  lpwl::Reader rd(path);
+  lpwl::Model model;
+  lpwl::Record rec;
   for (;;) {
     if (maxRecords > 0 && int64_t(w.records.size()) >= maxRecords) break;
     const auto item = rd.next(model, rec);
-    if (item == pinwl::Reader::kEnd) break;
-    if (item == pinwl::Reader::kModel) {
+    if (item == lpwl::Reader::kEnd) break;
+    if (item == lpwl::Reader::kModel) {
       w.models.push_back(model);
       continue;
     }
@@ -87,9 +87,9 @@ inline void loadWorkload(const std::string& path, int64_t maxRecords, Workload& 
     w.records.push_back(std::move(rec));
   }
   w.cutoff.assign(w.records.size(), kLpInf);
-  pinopt::Reader ord(optionsPathFor(path));
+  lpopt::Reader ord(optionsPathFor(path));
   if (ord.good()) {
-    pinopt::RecordOptions ro;
+    lpopt::RecordOptions ro;
     size_t k = 0;
     while (ord.next(ro) && k < w.records.size()) {
       if (ro.serial != w.records[k].serial) break;
@@ -105,7 +105,7 @@ inline void loadWorkload(const std::string& path, int64_t maxRecords, Workload& 
   }
 }
 
-inline LpModel toLpModel(const pinwl::Model& m) {
+inline LpModel toLpModel(const lpwl::Model& m) {
   LpModel md;
   md.num_col = LpIndex(m.num_col);
   md.num_row = LpIndex(m.num_row);
@@ -147,7 +147,7 @@ struct Outcome {
 class Replayer {
  public:
   explicit Replayer(const Workload& w) : w_(w) {
-    if (const char* e = std::getenv("BEERS_TEST_PIN_REPLAY_FULL_DIFF")) incrementalRestoreDiff = std::atoi(e) == 0;
+    if (const char* e = std::getenv("BEERS_TEST_LP_REPLAY_FULL_DIFF")) incrementalRestoreDiff = std::atoi(e) == 0;
   }
   beers::lp::DualSimplex& engine() { return ds_; }
   const std::vector<double>& colLower() const { return cl_; }
@@ -166,19 +166,19 @@ class Replayer {
   // record are replayed (the union of the edited indices of the records in
   // between, ascending: the same applyBound calls in the same order as the
   // full diff, whose other calls are no-ops) instead of a full diff, when
-  // that union is at most a quarter of n + m (BEERS_TEST_PIN_REPLAY_FULL_DIFF=1:
+  // that union is at most a quarter of n + m (BEERS_TEST_LP_REPLAY_FULL_DIFF=1:
   // always the full diff).
   bool incrementalRestoreDiff = true;
 
   Outcome step(size_t k) {
-    const pinwl::Record& rec = w_.records[k];
+    const lpwl::Record& rec = w_.records[k];
     Outcome out;
     beers::lp::Request req;
     req.cutoff = w_.cutoff[k];
     if (w_.haveOptions && w_.options[k].iteration_limit > 0)
       req.iterationLimit = w_.options[k].iteration_limit;
     if (rec.epoch_start || !ds_.loaded()) {
-      const pinwl::Model& m = w_.models[size_t(w_.modelOf[k])];
+      const lpwl::Model& m = w_.models[size_t(w_.modelOf[k])];
       const LpModel md = toLpModel(m);
       cache_.clear();
       index_.clear();
@@ -274,7 +274,7 @@ class Replayer {
     const size_t cap = size_t(n + m) / 4;
     bool ok = from < to;
     for (size_t r = from + 1; ok && r <= to; ++r) {
-      const pinwl::Record& rec = w_.records[r];
+      const lpwl::Record& rec = w_.records[r];
       if (rec.epoch_start) {
         ok = false;
         break;
@@ -300,7 +300,7 @@ class Replayer {
     for (int32_t i : rows) edits_.rows.push_back({i, rl_[size_t(i)], ru_[size_t(i)]});
     return true;
   }
-  void applyEdits(const pinwl::Record& rec) {
+  void applyEdits(const lpwl::Record& rec) {
     for (const auto& e : rec.col_edits) {
       cl_[size_t(e.index)] = e.lower;
       cu_[size_t(e.index)] = e.upper;
@@ -392,6 +392,6 @@ inline int agreement(const beers::lp::Result& r, int nativeStatus, double native
   return kDisagree;
 }
 
-}  // namespace pinreplay
+}  // namespace lpreplay
 
 #endif

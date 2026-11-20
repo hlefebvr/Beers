@@ -275,6 +275,6 @@ int main(int argc, char** argv) {
                 (long long)w.iterations, (long long)w.snapshots, (long long)w.shared, (long long)w.activations,
                 (unsigned long long)ref[k]);
   }
-  std::printf("pin threads: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
+  std::printf("Beers LP threads: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
   return failures ? 1 : 0;
 }

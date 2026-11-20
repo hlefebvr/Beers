@@ -1023,7 +1023,7 @@ predicts where a frozen tree stays healthy.
 ### Pin node-LP degeneracy handling (2026-10-19)
 
 Same-basis record comparison against the reference dual simplex
-(`pin-iter-cmp`, pin-node-lp report on the remaining node-LP iteration excess)
+(`beers-lp-iter-cmp`, pin-node-lp report on the remaining node-LP iteration excess)
 closed four candidate rules for the remaining iteration excess. **A
 band-limited large-alpha fallback** (fall back only to flipped groups within
 a fraction of the long step) and **a BFRT slope reserve** are neutral
@@ -2177,7 +2177,7 @@ with the epoch on mod010's dense spikes.
 
 Report: pin-node-lp report on engine solve paths outside full mode
 (patches under `r59/scripts/rej-*.patch`).  Bitwise by construction;
-timed by `pin-lp-bench` arm-B replays of the recorded node-LP workloads
+timed by `beers-lp-bench` arm-B replays of the recorded node-LP workloads
 (deterministic, identical iterations, arms rotated per round, medians of
 3-5) and paired rdtsc anatomy.  **An SSE2 select form of the indexed add**
 (`add()`'s stored value -- the sum, kCancelled on cancellation, an
@@ -2288,7 +2288,7 @@ largest per-solve fixed cost on sp9x, 190-300 us each).
 ### Lambda-cleanup lane on small-LP trees (2026-10-25)
 
 Report: pin-node-lp report on the λ-cleanup lane on small-LP trees.
-Replay of seed-0 traces (`pin-cleanup-replay --arms pin`, 8 small-LP
+Replay of seed-0 traces (`beers-lp-cleanup-replay --arms pin`, 8 small-LP
 trees, us per call relative to the default lane): **bound edits before
 cost edits** (dual simplex under the old costs, then primal phase 2 under
 the new ones, instead of shifting the cost-edit wrong signs): iterations

@@ -31,7 +31,7 @@ Where the rest lives:
 |---|---|
 | engine contract: result statuses, LP form, minor LU, epochs, the dual iteration, shifts, phase 1, certificates, edits, checkpoints, engine files | [pin_engine_design.md](pin_engine_design.md) (cited from the code by section number) |
 | neutral interface surface the routes use (hints, route tag, hinted checkpoints, start tags, retained bytes) | [lp_solver_interface.md](lp_solver_interface.md#node-engine-composite) |
-| every knob with its default, its contract and its evidence | [solver_options.md](solver_options.md#node-lp-engine-beers_pin_) |
+| every knob with its default, its contract and its evidence | [solver_options.md](solver_options.md#node-lp-engine-beers_lp_) |
 | every rejected idea with its numbers | [measured_negatives.md](measured_negatives.md) |
 | the audit plan's status and the campaign record | [pin_node_lp_completion.md](pin_node_lp_completion.md) |
 
@@ -112,7 +112,7 @@ MIP-side units that drive the routes: `HighsLpRelaxation` (`setBeersLp*Context`,
 `HighsMipSolverData::probePass` (rebase policy, `ProbeEnvConfig`),
 `HighsSearch` / `HighsNodeQueue` (`LpStartTag` per open node),
 `HighsLambdaCleanup` and `HighsLambdaCleanupTrace` (the cleanup trace for
-`pin-cleanup-replay`).
+`beers-lp-cleanup-replay`).
 
 Configuration: `pinlp::Config` (`pin/Config.h`) holds the engine's 70
 settings with their defaults; `Config::defaults()` parses the `BEERS_LP_*`
@@ -659,7 +659,7 @@ is an `LpSolverInterface` of the selected backend; with
   (`kProbeChainCappedRows`, 2026-10-22).
 - **Copies.** The pre-sniff copy (seeded by one native warm solve against
   the pass base) and the parallel pass's side workers run on engines of
-  their own backends; no engine state is shared (`beers_unit_pin_threads`).
+  their own backends; no engine state is shared (`beers_unit_lp_threads`).
 - **Size gate.** Passes on an LP with at least 500000 nonzeros and 10000 rows
   run natively with the pre-feature mechanics (`kProbeNativeNonzeros`,
   `kProbeNativeRows`): there the engine's losses are path and mechanics (base restarts
@@ -1045,7 +1045,7 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
     every kept state as before and compares all figures; a mismatch
     (`tally_verify_mismatch`, must be 0) takes the walk's figures and
     unseals every group. `checkTally()` and the `keptTallyIncremental`
-    test in `TestPinNodeLp.cpp` recount and compare after random keeps,
+    test in `TestBeersLpNodeLp.cpp` recount and compare after random keeps,
     names, take-ups, prunes, releases and evictions.
   - Measured (2026-11-16, 12 cells x seeds 0-4, node caps of the 2026-11-14 B&B
     anatomy of the landing tip): every run
@@ -1155,7 +1155,7 @@ Four solver options switch the engine and its routes:
 feature-control table of [solver_options.md](solver_options.md#feature-controls)).
 14 environment names act on it besides: 13 `BEERS_LP_*` names and the
 native backend's `BEERS_LP_SLOW_LOG`.
-[solver_options.md](solver_options.md#node-lp-engine-beers_pin_) has a row
+[solver_options.md](solver_options.md#node-lp-engine-beers_lp_) has a row
 for each. Every other engine setting is a constant (a `Config`,
 `Tolerances` or `BasisFactor` default, or a named constant of the adapter
 or the probe route), and the knobs it replaced are in solver_options'
@@ -1236,14 +1236,14 @@ contracts are in the documents named.
 
 | invariant | test |
 |---|---|
-| repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`) | `beers_unit_pin_node_lp` (`beers-test-pin-node-lp`) |
-| minor LU, epochs, marks, restores, the epoch pool, hyper-sparse vs dense paths (backward difference <= 2e-14, forward <= 1e-13 max(1, kappa_est)) | `beers_unit_pin_factor`, `beers_unit_pin_factor_traces_{traces,compact,ft}` |
-| dual simplex contract: certificates (`testFarkasWithinTolerance`, `testToleranceEdges`: absolute and certified rule), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz | `beers_unit_pin_dual_simplex`, `beers_unit_pin_dual_simplex_workload` |
-| no incremental verification accepts what the full pass rejects (cross-check on synthetic sequences and the fixture trace) | `beers_unit_pin_verify_cache`, `_fixture` |
-| no engine state shared across threads | `beers_unit_pin_threads` |
-| reproducible real-data coverage: a native node-LP trace of `bmilplib_110_10` captured at test time, converted by `pin-trace-bases`, with its `.pinopt` sidecar; a missing fixture or zero tested bases fails | `beers_pin_fixture_*` (`BEERS_TEST_PIN_FIXTURE_REQUIRED=1`) |
-| probe route, rebase, idle fixings, guard verdicts, value gate and cap-out miss run | `beers_pin_probe_*` |
-| engine on and off prove the same status and objective (and the reference optimum), the on arm answering node LPs on the engine | `beers_pin_engine_off_matched_*` |
+| repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`) | `beers_unit_lp_node_lp` (`beers-test-lp-node-lp`) |
+| minor LU, epochs, marks, restores, the epoch pool, hyper-sparse vs dense paths (backward difference <= 2e-14, forward <= 1e-13 max(1, kappa_est)) | `beers_unit_lp_factor`, `beers_unit_lp_factor_traces_{traces,compact,ft}` |
+| dual simplex contract: certificates (`testFarkasWithinTolerance`, `testToleranceEdges`: absolute and certified rule), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz | `beers_unit_lp_dual_simplex`, `beers_unit_lp_dual_simplex_workload` |
+| no incremental verification accepts what the full pass rejects (cross-check on synthetic sequences and the fixture trace) | `beers_unit_lp_verify_cache`, `_fixture` |
+| no engine state shared across threads | `beers_unit_lp_threads` |
+| reproducible real-data coverage: a native node-LP trace of `bmilplib_110_10` captured at test time, converted by `beers-lp-trace-bases`, with its `.pinopt` sidecar; a missing fixture or zero tested bases fails | `beers_lp_fixture_*` (`BEERS_TEST_LP_FIXTURE_REQUIRED=1`) |
+| probe route, rebase, idle fixings, guard verdicts, value gate and cap-out miss run | `beers_lp_probe_*` |
+| engine on and off prove the same status and objective (and the reference optimum), the on arm answering node LPs on the engine | `beers_lp_off_matched_*` |
 | ordinary MIPs unchanged with the engine on and off | `beers_plain_mip_identity` (5 MIPs, landing-base counts on x86-64 Linux) |
 | parallel tree with engines on every worker | `beers_general20-20-20-20-20-2_j3_engine` |
 | face lane start rule and iteration fallback | `beers_face_lane_start`, `beers_face_iteration_fallback` |
@@ -1262,11 +1262,11 @@ Platform notes:
   differences (an x86-64 build with FMA contraction reproduces the macOS
   ARM64 counts), so the probe tests compare against the same binary.
 - The real-trace and workload cases of the unit tests read machine-local
-  traces (`BEERS_TEST_PIN_TRACE_DIR`, `BEERS_TEST_PIN_WORKLOAD_DIR`) and print
+  traces (`BEERS_TEST_LP_TRACE_DIR`, `BEERS_TEST_LP_WORKLOAD_DIR`) and print
   `OPTIONAL ... skipped` without them; the fixture chain is the
   reproducible coverage.
-- The bench tools (`pin-lp-bench`, `pin-cleanup-replay`) pin CPUs only on
-  Linux and use `beers/check/pin_bench_platform.h` for the cycle counter.
+- The bench tools (`beers-lp-bench`, `beers-lp-cleanup-replay`) pin CPUs only on
+  Linux and use `beers/check/lp_bench_platform.h` for the cycle counter.
 - The library's forced Apple unity build (batch 8) is exercised on Linux
   with `-DCMAKE_UNITY_BUILD=ON -DCMAKE_UNITY_BUILD_BATCH_SIZE=8`.
 - `highs/CMakeLists.txt` links the shared `highs` target with

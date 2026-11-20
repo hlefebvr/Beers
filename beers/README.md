@@ -252,12 +252,12 @@ Tests live in [`check`](check), every case named `beers_*`:
   `TestSdRootAggDelivery`, and `TestComplementarityBranching` (the branching-policy
   registry, the built-in rules, the engine's candidate contract and the branching-point
   strategies).
-- **Pin engine tests** — `TestPinNodeLp` (adapter routes, neutral route surface, fallback
-  accounting), `TestPinDualSimplex`, `TestPinFactor`, `TestPinThreads`; the fixture cases
-  read a pre-captured fixture directory (CMake `BEERS_PIN_FIXTURE_SOURCE`; not registered
-  without it); the probe tests (`beers_pin_probe_*`) require proven optima and the route's
-  trace lines. The bench tool `PinCleanupReplay` takes CPU pinning and cycle
-  counters from `beers/check/pin_bench_platform.h` (Linux / x86-64 / AArch64 guards).
+- **Pin engine tests** — `TestBeersLpNodeLp` (adapter routes, neutral route surface, fallback
+  accounting), `TestBeersLpDualSimplex`, `TestBeersLpFactor`, `TestBeersLpThreads`; the fixture cases
+  read a pre-captured fixture directory (CMake `BEERS_LP_FIXTURE_SOURCE`; not registered
+  without it); the probe tests (`beers_lp_probe_*`) require proven optima and the route's
+  trace lines. The bench tool `BeersLpCleanupReplay` takes CPU pinning and cycle
+  counters from `beers/check/lp_bench_platform.h` (Linux / x86-64 / AArch64 guards).
 - **End-to-end solves** against `reference_optima.txt` — 21 instances: 10 from four benchmark
   families (interdiction, network interdiction, pure-integer, mixed-integer) and 11 hand-built
   synthetic ones whose optima are *derived* in the test's own comments. Plus malformed `.aux`

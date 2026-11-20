@@ -111,7 +111,7 @@ numbers quoted here are the record.
   179 / 180 in the node-branching-point mode at `f90c65149` (the h80x wall-clock
   test, passing alone) under `-j6` on an idle box;
   `beers_padm_work_wall`, `beers_dvs_nopoint_repro` and
-  `beers_pin_probe_keeps_idle_fixings_h80x6320d` are wall-clock tests that
+  `beers_lp_probe_keeps_idle_fixings_h80x6320d` are wall-clock tests that
   may need a rerun alone under a loaded box).
 - **The trees of the squashed PR #49 review fixes, the structure
   refactor and the timing recovery are confirmed at scale** by campaign
@@ -237,7 +237,7 @@ exact arithmetic and tolP-loosened feasible.
   perturbation costs it 1.50-1.69x (A3).
 - **Face LP work** is not charged to the MIP's deterministic clock (as the
   λ-cleanup LP's is not).
-- **`pin-cleanup-replay`** does not model #41's full-widening re-check
+- **`beers-lp-cleanup-replay`** does not model #41's full-widening re-check
   (trace kind `f`).
 - **Engine selection** stays an internal hybrid of the `highs` backend
   (A2 decision); the option `bilevel_node_lp_engine` is its switch.

@@ -6,8 +6,8 @@
 // AArch64 virtual counter (CNTVCT_EL0) or, on any other target, a
 // steady_clock nanosecond count; callers calibrate it against steady_clock,
 // so only its monotonicity matters.
-#ifndef CHECK_BILEVEL_PIN_BENCH_PLATFORM_H_
-#define CHECK_BILEVEL_PIN_BENCH_PLATFORM_H_
+#ifndef CHECK_BILEVEL_LP_BENCH_PLATFORM_H_
+#define CHECK_BILEVEL_LP_BENCH_PLATFORM_H_
 
 #include <chrono>
 #include <cstdint>
@@ -16,7 +16,7 @@
 #include <sched.h>
 #endif
 
-namespace pinbench {
+namespace lpbench {
 
 // True when this build can pin the process to one CPU.
 inline bool affinitySupported() {
@@ -69,6 +69,6 @@ inline uint64_t cycleCounter() {
 #endif
 }
 
-}  // namespace pinbench
+}  // namespace lpbench
 
 #endif

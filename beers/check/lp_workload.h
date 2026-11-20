@@ -1,13 +1,13 @@
 // Dependency-free reader/writer for the "pin workload" stream (.pinwl) that
-// `pin-trace-bases` produces from a node-LP trace. Plain C++17, no HiGHS
+// `beers-lp-trace-bases` produces from a node-LP trace. Plain C++17, no HiGHS
 // includes: the pin/ kernel tests and benches include this header directly.
 // Format specification: workload-format.md in the campaign reports directory
 // (field-by-field), summarized next to each routine below.
 //
 // All multi-byte values are little-endian. The reader/writer assume an IEEE
 // double and a little-endian host, and refuse to build otherwise.
-#ifndef CHECK_BILEVEL_PIN_WORKLOAD_H_
-#define CHECK_BILEVEL_PIN_WORKLOAD_H_
+#ifndef CHECK_BILEVEL_LP_WORKLOAD_H_
+#define CHECK_BILEVEL_LP_WORKLOAD_H_
 
 #include <cstdint>
 #include <cstdio>
@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace pinwl {
+namespace lpwl {
 
 static_assert(sizeof(double) == 8, "IEEE double required");
 
@@ -121,7 +121,7 @@ struct File {
   std::FILE* f = nullptr;
   ~File() { if (f) std::fclose(f); }
 };
-inline void fail(const std::string& m) { throw std::runtime_error("pin_workload: " + m); }
+inline void fail(const std::string& m) { throw std::runtime_error("lp_workload: " + m); }
 }  // namespace detail
 
 class Writer {
@@ -367,6 +367,6 @@ class Reader {
   uint64_t models_ = 0, records_ = 0, total_models_ = 0, total_records_ = 0;
 };
 
-}  // namespace pinwl
+}  // namespace lpwl
 
 #endif

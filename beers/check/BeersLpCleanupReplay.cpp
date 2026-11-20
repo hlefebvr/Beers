@@ -1,13 +1,13 @@
-// pin-cleanup-replay: open-loop replay of a lambda-cleanup LP trace
+// beers-lp-cleanup-replay: open-loop replay of a lambda-cleanup LP trace
 // (BEERS_LAMBDA_CLEANUP_TRACE, format in beers/mip/HighsLambdaCleanup.cpp)
-// against the resident native solver and the pinlp cleanup lane (M6b).
+// against the resident native solver and the Beers LP cleanup lane (M6b).
 //
-//   pin-cleanup-replay FILE.trace [--cpu C] [--arms native,pin] [--reps R]
+//   beers-lp-cleanup-replay FILE.trace [--cpu C] [--arms native,beers-lp] [--reps R]
 //                      [--tsv FILE] [--max-calls N]
 //
 // Each arm is one LP backend (the default composite) per traced worker LP, configured as
 // buildWorkerLp configures it (output off, presolve off, serial, the traced
-// iteration limit, carried densities / DSE weights); the pin arm enables
+// iteration limit, carried densities / DSE weights); the Beers LP arm enables
 // the cleanup lane (enableCleanup), the native arm does not.  Every call
 // applies the traced sparse edits and then runs run()'s own solve sequence
 // (warm; non-Optimal -> cold retry; Infeasible on a system with mixed rows
@@ -27,7 +27,7 @@
 // tree-impact proxy).
 #include "beers/lp/Env.h"
 #include "beers/lp/Timers.h"
-#include "pin_bench_platform.h"
+#include "lp_bench_platform.h"
 
 #include <algorithm>
 #include <chrono>
@@ -266,7 +266,7 @@ struct CallOut {
   double massAll = 0;             // --cand: sum |x_j| over all columns
   double massFree = 0;            // --cand: sum |x_j| over free columns
   int nzFree = 0, nzBounded = 0;  // --cand: nonzero free / bounded columns
-  // Engine counters of this call (pin arm): dual-loop iterations,
+  // Engine counters of this call (Beers LP arm): dual-loop iterations,
   // primal phase-2 iterations, primal entries, cost-edit solve, lane
   // fallback (native) iterations
   long long dualIt = 0, primIt = 0, nativeIt = 0;
@@ -288,7 +288,7 @@ uint64_t basisHash(LpSolverInterface& lp) {
   return hash;
 }
 
-bool buildArm(ArmLp& arm, const Model& model, bool pin) {
+bool buildArm(ArmLp& arm, const Model& model, bool beersLp) {
   arm.lp = createLpSolver();
   if (!arm.lp) return false;
   LpSettings settings;
@@ -301,9 +301,9 @@ bool buildArm(ArmLp& arm, const Model& model, bool pin) {
   // Before the load (the backend's configuration) and after it (the lane
   // is dropped and re-armed by a model load).
   BeersLpBackend* engine = BeersLpBackend::from(arm.lp.get());
-  if (engine) engine->enableCleanup(pin);
+  if (engine) engine->enableCleanup(beersLp);
   if (arm.lp->loadModel(model.lp) == LpReturn::kError) return false;
-  if (engine) engine->enableCleanup(pin);
+  if (engine) engine->enableCleanup(beersLp);
   arm.model = &model;
   arm.cl = model.lp.col_lower;
   arm.cu = model.lp.col_upper;
@@ -466,7 +466,7 @@ void runCall(ArmLp& arm, const Call& c, CallOut& out, bool measureOnly) {
   int solves = 0;
   long long iters = 0;
   req.start = LpStart::kWarm;
-  // Per-call engine counters (pin arm)
+  // Per-call engine counters (Beers LP arm)
   const beers::lp::DualSimplex* eng = nullptr;
   if (const BeersLpBackend* h = BeersLpBackend::from(arm.lp.get())) eng = h->cleanupEngine();
   long long c0It = 0, c0Prim = 0, c0Entry = 0, c0Cost = 0, l0It = 0;
@@ -612,7 +612,7 @@ void runCall(ArmLp& arm, const Call& c, CallOut& out, bool measureOnly) {
 
 struct ArmRun {
   std::string name;
-  bool pin = false;
+  bool beersLp = false;
   std::vector<CallOut> out;
   BeersLpCleanupStats lane;
   beers::lp::Counters ds;
@@ -663,7 +663,7 @@ void runArm(ArmRun& arm, const std::vector<Model>& models, const std::vector<Cal
         ArmLp& a = armOf(m.wid);
         harvest(a);
         a = ArmLp();
-        if (!buildArm(a, m, arm.pin)) {
+        if (!buildArm(a, m, arm.beersLp)) {
           std::fprintf(stderr, "arm %s: model %zu refused\n", arm.name.c_str(), ev.index);
           std::exit(2);
         }
@@ -698,13 +698,13 @@ int main(int argc, char** argv) {
   // rule, so 0 / off / false / no measure without them.
   beers::lp::setTimers(beers::lp::envOn("BEERS_LP_TIMERS", true));
   if (argc < 2) {
-    std::fprintf(stderr, "usage: %s FILE.trace [--cpu C] [--arms native,pin] [--reps R] [--tsv FILE] [--max-calls N]\n", argv[0]);
+    std::fprintf(stderr, "usage: %s FILE.trace [--cpu C] [--arms native,beers-lp] [--reps R] [--tsv FILE] [--max-calls N]\n", argv[0]);
     return 1;
   }
   const char* path = argv[1];
   int cpu = -1, reps = 1;
   size_t maxCalls = size_t(-1);
-  std::string arms = "native,pin", tsv, candPath;
+  std::string arms = "native,beers-lp", tsv, candPath;
   for (int a = 2; a < argc; ++a) {
     const std::string k = argv[a];
     if (k == "--cpu" && a + 1 < argc) cpu = std::atoi(argv[++a]);
@@ -714,7 +714,7 @@ int main(int argc, char** argv) {
     else if (k == "--max-calls" && a + 1 < argc) maxCalls = size_t(std::atoll(argv[++a]));
     else if (k == "--cand" && a + 1 < argc) candPath = argv[++a];
   }
-  if (cpu >= 0 && !pinbench::pinToCpu(cpu))
+  if (cpu >= 0 && !lpbench::pinToCpu(cpu))
     std::fprintf(stderr, "--cpu %d: CPU affinity not supported on this platform, ignored\n", cpu);
   std::vector<Model> models;
   std::vector<Call> calls;
@@ -732,7 +732,7 @@ int main(int argc, char** argv) {
 
   std::vector<ArmRun> runs;
   if (arms.find("native") != std::string::npos) { runs.emplace_back(); runs.back().name = "native"; }
-  if (arms.find("pin") != std::string::npos) { runs.emplace_back(); runs.back().name = "pin"; runs.back().pin = true; }
+  if (arms.find("beers-lp") != std::string::npos) { runs.emplace_back(); runs.back().name = "beers-lp"; runs.back().beersLp = true; }
   for (ArmRun& r : runs) runArm(r, models, calls, events, ncalls, reps);
 
   for (const ArmRun& r : runs) {
@@ -758,7 +758,7 @@ int main(int argc, char** argv) {
                 r.name.c_str(), ncalls, cnt[1], cnt[0], cnt[2], it, ncalls ? double(it) / ncalls : 0,
                 ncalls ? us / ncalls : 0, median(usv), ncalls ? work / ncalls : 0, farkasOk,
                 farkasOk + farkasBad, viol, maxViol);
-    if (r.pin) {
+    if (r.beersLp) {
       const auto& s = r.lane;
       std::printf("  lane solves=%lld warm=%lld cold=%lld answered=%lld fallbacks=%lld not_shaped=%lld full_edits=%lld status=opt:%lld,cutoff:%lld,infeas:%lld,iterlim:%lld,timelim:%lld,unreliable:%lld,unbounded:%lld unreliable=",
                   (long long)s.solves, (long long)s.warm, (long long)s.cold, (long long)s.answered,
@@ -795,8 +795,8 @@ int main(int argc, char** argv) {
   }
   // G0: native arm vs the capture.
   const ArmRun* nat = nullptr;
-  const ArmRun* pin = nullptr;
-  for (const ArmRun& r : runs) (r.pin ? pin : nat) = &r;
+  const ArmRun* beersLp = nullptr;
+  for (const ArmRun& r : runs) (r.beersLp ? beersLp : nat) = &r;
   if (nat) {
     long long outcome = 0, obj = 0, objN = 0, hash = 0, pick = 0, pickN = 0;
     double capUs = 0;
@@ -831,43 +831,43 @@ int main(int argc, char** argv) {
                 outcome, ncalls, ncalls ? 100.0 * outcome / ncalls : 0, obj, objN, hash, ncalls,
                 pick, pickN, ncalls ? capUs / ncalls : 0, ncalls ? double(capIt) / ncalls : 0);
   }
-  if (nat && pin) {
+  if (nat && beersLp) {
     long long agree = 0, objDis = 0, objN = 0, falsePrune = 0, missedPrune = 0, pick = 0, pickN = 0;
-    long long pinOnlyClean = 0, natOnlyClean = 0;
-    long long refUnknown = 0, refPinExact = 0, refPinBelow = 0, refPinAbove = 0;
+    long long beersLpOnlyClean = 0, natOnlyClean = 0;
+    long long refUnknown = 0, refBeersLpExact = 0, refBeersLpBelow = 0, refBeersLpAbove = 0;
     double maxBelow = 0, maxAbove = 0;
     std::vector<double> ratio;
     int shown = 0;
     for (size_t i = 0; i < ncalls; ++i) {
       const CallOut& a = nat->out[i];
-      const CallOut& b = pin->out[i];
+      const CallOut& b = beersLp->out[i];
       if (a.result == b.result) ++agree;
       if (b.result == 2 && a.result != 2) ++falsePrune;
       if (a.result == 2 && b.result != 2) ++missedPrune;
-      if (b.result == 1 && a.result != 1) ++pinOnlyClean;
+      if (b.result == 1 && a.result != 1) ++beersLpOnlyClean;
       if (a.result == 1 && b.result != 1) ++natOnlyClean;
       if (a.result == 1 && b.result == 1) {
         ++objN;
         if (!sameObjective(b.objective, a.objective)) {
           ++objDis;
           if (std::isnan(b.referee)) ++refUnknown;
-          else if (sameObjective(b.objective, b.referee)) ++refPinExact;
-          else if (b.objective < b.referee) { ++refPinBelow; maxBelow = std::max(maxBelow, b.referee - b.objective); }
-          else { ++refPinAbove; maxAbove = std::max(maxAbove, b.objective - b.referee); }
+          else if (sameObjective(b.objective, b.referee)) ++refBeersLpExact;
+          else if (b.objective < b.referee) { ++refBeersLpBelow; maxBelow = std::max(maxBelow, b.referee - b.objective); }
+          else { ++refBeersLpAbove; maxAbove = std::max(maxAbove, b.objective - b.referee); }
           if (shown++ < 10)
-            std::printf("  objective disagreement call %zu: native %.12g pin %.12g\n", i, a.objective, b.objective);
+            std::printf("  objective disagreement call %zu: native %.12g beers-lp %.12g\n", i, a.objective, b.objective);
         }
         ++pickN;
         if (a.pick == b.pick) ++pick;
       }
     }
     if (objDis)
-      std::printf("  disagreements vs referee (cold native, tol 1e-9): pin_exact(native off) %lld pin_below %lld (max abs %.3g) pin_above %lld (max abs %.3g) no_referee %lld\n",
-                  refPinExact, refPinBelow, maxBelow, refPinAbove, maxAbove, refUnknown);
+      std::printf("  disagreements vs referee (cold native, tol 1e-9): beers_lp_exact(native off) %lld beers_lp_below %lld (max abs %.3g) beers_lp_above %lld (max abs %.3g) no_referee %lld\n",
+                  refBeersLpExact, refBeersLpBelow, maxBelow, refBeersLpAbove, maxAbove, refUnknown);
     double usA = 0, usB = 0;
-    for (size_t i = 0; i < ncalls; ++i) { usA += nat->out[i].us; usB += pin->out[i].us; }
-    std::printf("PIN-vs-NATIVE: outcome %lld/%zu objective_disagree %lld/%lld false_prune %lld missed_prune %lld pin_only_cleaned %lld native_only_cleaned %lld pick %lld/%lld (%.1f%%) us/call %.1f vs %.1f ratio %.3f\n",
-                agree, ncalls, objDis, objN, falsePrune, missedPrune, pinOnlyClean, natOnlyClean,
+    for (size_t i = 0; i < ncalls; ++i) { usA += nat->out[i].us; usB += beersLp->out[i].us; }
+    std::printf("BEERS-LP-vs-NATIVE: outcome %lld/%zu objective_disagree %lld/%lld false_prune %lld missed_prune %lld beers_lp_only_cleaned %lld native_only_cleaned %lld pick %lld/%lld (%.1f%%) us/call %.1f vs %.1f ratio %.3f\n",
+                agree, ncalls, objDis, objN, falsePrune, missedPrune, beersLpOnlyClean, natOnlyClean,
                 pick, pickN, pickN ? 100.0 * pick / pickN : 0, ncalls ? usB / ncalls : 0,
                 ncalls ? usA / ncalls : 0, usA > 0 ? usB / usA : 0);
   }
