@@ -3690,22 +3690,7 @@ DualSimplex::Farkas DualSimplex::farkasTest(int r, double sign) {
   hasPrimalRay_ = false;
   const DualState& s = state_;
   const double* const y = rho_.values();
-  const int32_t* const cs = lp_.colStart();
-  const int32_t* const ri = lp_.rowIndex();
-  const double* const cv = lp_.colValue();
   const int p = s.head[size_t(r)];
-  // The multiplier vector ybar (scaled rows) is fixed FIRST; every quantity
-  // of the check is then computed from it, and exactly this vector is
-  // exported.  Choosing which entries to keep is a
-  // heuristic; soundness only needs the check below to be honest about the
-  // vector it certifies:
-  //  - rows with a basic logical (other than the leaving one) are 0 in
-  //    exact arithmetic (z_{n+i} = -ybar_i must vanish): set to 0;
-  //  - nonbasic logical entries the ratio test rejected as candidates
-  //    (|ahat| <= candidate tolerance) that point at an infinite side are
-  //    set to 0 (they cannot be certified either way).
-  rayIndex_.clear();
-  rayValue_.clear();
   std::vector<double>& yb = rayDense_;
   for (int i = 0; i < m_; ++i) yb[size_t(i)] = sign * y[i];
   rho_.clear();
@@ -3717,6 +3702,28 @@ DualSimplex::Farkas DualSimplex::farkasTest(int r, double sign) {
     for (int q = 0; q < m_; ++q) target[q] = q == r ? sign : 0.0;
     refineRowSolution(yb.data(), target, cfg_.farkasRefineSteps);
   }
+  return farkasCheck(p, sign, nullptr);
+}
+
+DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* keepPos) {
+  const DualState& s = state_;
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  // The multiplier vector ybar (scaled rows) is fixed FIRST; every quantity
+  // of the check is then computed from it, and exactly this vector is
+  // exported.  Choosing which entries to keep is a
+  // heuristic; soundness only needs the check below to be honest about the
+  // vector it certifies:
+  //  - rows with a basic logical (other than the leaving one and those
+  //    keepPos marks) are 0 in exact arithmetic (z_{n+i} = -ybar_i must
+  //    vanish): set to 0;
+  //  - nonbasic logical entries the ratio test rejected as candidates
+  //    (|ahat| <= candidate tolerance) that point at an infinite side are
+  //    set to 0 (they cannot be certified either way).
+  rayIndex_.clear();
+  rayValue_.clear();
+  std::vector<double>& yb = rayDense_;
   double ymax = 0;
   for (int i = 0; i < m_; ++i) ymax = std::max(ymax, std::fabs(yb[size_t(i)]));
   const double yDrop = cfg_.farkasDropRel * ymax;
@@ -3728,7 +3735,7 @@ DualSimplex::Farkas DualSimplex::farkasTest(int r, double sign) {
     if (v != p) {
       const uint8_t st = s.status[size_t(v)];
       if (st == kVarBasic) {
-        keep = false;
+        keep = keepPos && keepPos[size_t(s.pos[size_t(v)])] != 0;
       } else if (std::fabs(yv) <= yDrop) {
         keep = false;
       } else {
@@ -3813,7 +3820,7 @@ DualSimplex::Farkas DualSimplex::farkasTest(int r, double sign) {
   // the proof against their own tolerances.
   const bool finite = claim;
   const double lhs = M.value() + errM + tol_.primal * absSum.value();
-  if (cfg_.debugObjective && finite && !(lhs < 0))
+  if (cfg_.debugObjective && finite && !(lhs < 0) && p >= 0)
     std::fprintf(stderr, "uncertified: M=%.6g err=%.3g abs=%.6g delta=%.6g tolP_p=%.3g cands=%d flips=%zu\n",
                  M.value(), errM, absSum.value(),
                  s.x[size_t(p)] - (sign < 0 ? s.lower[size_t(p)] : s.upper[size_t(p)]), tolP_[size_t(p)],

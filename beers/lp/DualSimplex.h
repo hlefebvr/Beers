@@ -1072,6 +1072,14 @@ class DualSimplex {
   // on an infinite side beyond rounding (no certificate of any kind).
   enum class Farkas { kProven, kMargin, kVoid };
   Farkas farkasTest(int r, double sign);
+  // The check of farkasTest on the multiplier vector in rayDense_ (scaled
+  // rows; the caller fills it, clears rho_ and refines): keeps, filters and
+  // certifies it as described there.  p: the variable whose logical entry
+  // is kept although basic (the leaving one; -1 none), sign its direction
+  // (diagnostics only); keepPos (by basis position, may be null): further
+  // basic logicals whose entries are kept (primal phase 1: the infeasible
+  // basic logicals, whose multipliers are their phase-1 costs).
+  Farkas farkasCheck(int p, double sign, const int8_t* keepPos);
   // -(M + errM) of the last finite farkasTest ray (scaled units of the
   // leaving variable): the violation left with every column at its best
   // true bound, rounding charged.
