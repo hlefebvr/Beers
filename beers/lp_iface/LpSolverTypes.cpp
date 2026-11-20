@@ -119,17 +119,17 @@ const char* lpBackendName(LpBackendKind kind) {
     case LpBackendKind::kDefault:
       return "default";
     case LpBackendKind::kBeersLp:
-      return "pinlp";
+      return "beers-lp";
   }
   return "unknown";
 }
 
 const char* lpNodeEngineName(LpNodeEngine engine) {
-  return engine == LpNodeEngine::kBeersLp ? "pinlp" : "none";
+  return engine == LpNodeEngine::kBeersLp ? "beers-lp" : "none";
 }
 
 bool lpNodeEngineFromString(const std::string& name, LpNodeEngine& engine) {
-  if (name == "pinlp") {
+  if (name == "beers-lp") {
     engine = LpNodeEngine::kBeersLp;
     return true;
   }

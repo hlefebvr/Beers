@@ -264,7 +264,7 @@ if(BUILD_BEERS)
   _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
             "_preset_literature_engine_override"
             --solver-arg=--preset --solver-arg=literature
-            --solver-arg=--lp-node-engine --solver-arg=pinlp
+            --solver-arg=--lp-node-engine --solver-arg=beers-lp
             --require "^  Preset +literature$"
             --require "^  Overrides +bilevel_node_lp_engine=on$"
             --require "^  LP routes +[1-9]")

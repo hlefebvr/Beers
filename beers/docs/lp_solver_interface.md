@@ -1697,7 +1697,7 @@ By default the LPs that carry routed hints are a composite: `BeersLpBackend` own
 standard backend, the HiGHS adapter `HighsLpBackend`, which answers
 everything else. Selection: `createLpSolver(LpNodeEngine)`, from the
 solver option `bilevel_node_lp_engine` (`lpNodeEngineFromOptions`; CLI
-shorthand `--lp-node-engine pinlp | none`): on (the default) is `pinlp`, off
+shorthand `--lp-node-engine beers-lp | none`): on (the default) is `beers-lp`, off
 is `none`. `createRoutedLpSolver(options)` builds the solver of an LP that
 carries routed hints and applies `bilevel_node_lp_cleanup_lane` to the
 composite's cleanup lane. The MIP builds the composite only for LPs that carry routed hints;

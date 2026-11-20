@@ -417,7 +417,7 @@ enum LpExternalChange : uint32_t {
 // The node engine over the standard backend: kBeersLp wraps it in the
 // pinlp composite (BeersLpBackend), kNone builds it alone.
 enum class LpNodeEngine { kNone = 0, kBeersLp };
-// "none" / "pinlp".
+// "none" / "beers-lp".
 const char* lpNodeEngineName(LpNodeEngine engine);
 bool lpNodeEngineFromString(const std::string& name, LpNodeEngine& engine);
 

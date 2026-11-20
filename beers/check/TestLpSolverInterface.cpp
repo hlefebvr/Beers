@@ -595,7 +595,7 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   LpBasis empty;
   REQUIRE(empty.payload_backend == LpBackendKind::kNone);
   REQUIRE(std::string(lpBackendName(LpBackendKind::kDefault)) == "default");
-  REQUIRE(std::string(lpBackendName(LpBackendKind::kBeersLp)) == "pinlp");
+  REQUIRE(std::string(lpBackendName(LpBackendKind::kBeersLp)) == "beers-lp");
 
   // The engine-less instance is the HiGHS adapter itself.
   std::unique_ptr<LpSolverInterface> plain = createLpSolver(LpNodeEngine::kNone);

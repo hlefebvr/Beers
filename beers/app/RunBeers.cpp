@@ -78,7 +78,7 @@ enum BeersLongOpt : int {
   kOptMemoryLimit  = 1011,  // --memory-limit <GB>
   kOptOptionsFile  = 1012,  // --options-file <path>
   kOptVersion      = 1013,  // --version
-  kOptLpNodeEngine = 1014   // --lp-node-engine <pinlp|none>
+  kOptLpNodeEngine = 1014   // --lp-node-engine <beers-lp|none>
 };
 
 static int
@@ -226,7 +226,7 @@ main(int argc, char** argv)
       "      --serial-tree         force the tree SERIAL even at -j >= 2\n"
       "                            (-o bilevel_parallel_tree=off)\n"
       "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
-      "      --lp-node-engine <e>  pinlp (default) | none: the node engine over\n"
+      "      --lp-node-engine <e>  beers-lp (default) | none: the node engine over\n"
       "                            the node, probe, cleanup and face LPs; none\n"
       "                            leaves them to the HiGHS LP solver\n"
       "                            (-o bilevel_node_lp_engine=on | off)\n"
@@ -358,7 +358,7 @@ main(int argc, char** argv)
             if (!lpNodeEngineFromString(std::string(optarg), engine))
               {
                 std::cerr << "Invalid --lp-node-engine '" << optarg
-                          << "': expected pinlp or none\n" << usage_string
+                          << "': expected beers-lp or none\n" << usage_string
                           << std::endl;
                 return kExitError;
               }
