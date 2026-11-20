@@ -246,7 +246,8 @@ Disabling the check or choosing a nondefault budget is reported; `-V` also
 shows the default allowance. A nominal work second is a policy work budget,
 not a wall second: at the default `BEERS_TICKS_PER_SEC` it represents 2.1e8
 work units. The presolve `Unboundedness` outcome carries its own elapsed
-wall time on the same row, including an early bypass.
+wall time on the same row, including an early bypass. The auxiliary check's
+`LP threads` scheduler diagnostic is verbose-only.
 
 Phase-result rows use a trailing dimmed `(0.06s)` for elapsed wall time.
 Root LP iterations remain next to the objective, with their elapsed time in

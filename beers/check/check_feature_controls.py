@@ -201,7 +201,7 @@ assert probe_evals(run(["-o", "bilevel_lambda_probing=off"], env=stats)) == 0
 quiet = run([], verbose=False)
 verbose = run([])
 for label in ("Features", "Env knobs", "Follower check", "Memory stop",
-              "Synthetic ticks", "Budget policy"):
+              "Synthetic ticks", "Budget policy", "LP threads"):
     assert not re.search(r"^  " + label + r" +", quiet, re.M), (label, quiet)
 assert not re.search(r"^  Heuristics +[0-9]+$", quiet, re.M), quiet
 assert re.search(r"^  Synthetic ticks +[1-9][0-9]*$", verbose, re.M), verbose
@@ -209,7 +209,8 @@ assert re.search(r"^  Heuristics +[1-9][0-9]*$", verbose, re.M), verbose
 assert re.search(r"^  Deterministic +yes$", quiet, re.M), quiet
 assert re.search(r"^  Branching +max-product, automatic point$", quiet, re.M), quiet
 assert re.search(r"^    Unboundedness +.* \([0-9.]+s\)$", quiet, re.M), quiet
-assert "Check time" not in quiet, quiet
+assert "Check time" not in quiet and "LP threads" not in quiet, quiet
+assert re.search(r"^    LP threads +1$", verbose, re.M), verbose
 assert re.search(r"^  Relaxation +.* iterations\) \([0-9.]+s\)$", quiet, re.M), quiet
 assert not re.search(r"^  SD root block +.*\[remap", quiet, re.M), quiet
 # The LP-iteration detail must precede ticks, and zero categories add no noise.

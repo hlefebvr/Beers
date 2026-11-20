@@ -61,7 +61,7 @@ def main():
             assert re.search(r'^  Nodes +0$', out, re.M), out
             assert re.search(r'[0-9.]+s \(bilevel presolve\)', out), out
             assert re.search(r'^    Unboundedness +.* \([0-9.]+s\)$', out, re.M), out
-            assert 'Check time' not in out, out
+            assert 'Check time' not in out and 'LP threads' not in out, out
             assert 'Beers ' in out and 'Running HiGHS' not in out, out
         assert improving in run(max_stem, [flag], 2)
         assert improving in run(max_stem, [disable, flag], 2)
@@ -86,7 +86,7 @@ def main():
                               (['-j', '2', '--highs-option', 'threads=1'], '1'),
                               (['-j', '1', '--highs-option', 'threads=2'], '2'),
                               (['--highs-option', 'threads=0'], '0')]:
-            out = run(max_stem, [flag, *args], 2)
+            out = run(max_stem, [flag, '-V', *args], 2)
             assert re.search(r'^    LP threads +' + threads + '$', out, re.M), out
             assert improving in out, out
         mip_stem = instance('mip_lower', 'MAXIMIZE', 1, integer_leader=True)
@@ -126,7 +126,7 @@ def main():
             for enabled in (False, True):
                 for args, threads in thread_args:
                     out = run(row_bounded, ([] if enabled else [disable]) +
-                              ['-r', mode, *args])
+                              ['-r', mode, '-V', *args])
                     assert re.search(r'^  Status +Optimal$', out, re.M), out
                     bound = re.search(r'^  Primal bound +([^\s]+)', out, re.M)
                     assert bound and abs(float(bound[1]) - 1) < 1e-9, out
