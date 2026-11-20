@@ -218,9 +218,8 @@ if(BUILD_BEERS)
                    "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2"
                    "${CMAKE_CURRENT_BINARY_DIR}/feature_controls")
 
-  # Every option a preset sets has a row in the feature-control table of
-  # solver_options.md with the preset's value, so a renamed or deleted
-  # option fails here instead of silently measuring the defaults.
+  # Preset feature controls match the documented table; the literature
+  # branching-point HiGHS option is checked separately by the same script.
   add_test(
     NAME beers_presets_documented
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_presets.py"
@@ -964,6 +963,11 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-scan-work PRIVATE cxx_std_17)
   set_target_properties(beers-test-scan-work PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_scan_work COMMAND beers-test-scan-work)
+  add_executable(beers-test-candidate-logging TestCandidateLogging.cpp)
+  target_link_libraries(beers-test-candidate-logging PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-candidate-logging PRIVATE cxx_std_17)
+  set_target_properties(beers-test-candidate-logging PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_candidate_logging COMMAND beers-test-candidate-logging)
   add_executable(beers-test-lambda-sparse TestLambdaCleanupSparse.cpp)
   target_link_libraries(beers-test-lambda-sparse PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-lambda-sparse PRIVATE cxx_std_17)

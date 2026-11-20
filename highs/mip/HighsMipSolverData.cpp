@@ -40,6 +40,22 @@
 #include "util/HighsIntegers.h"
 
 namespace {
+// The certification hook is also used by Beers' own heuristics. Their
+// routine rejected candidates are diagnostics; an external user's rejection
+// remains visible without verbose logging.
+bool internalHeuristicCandidate(const HighsMipSolver& solver) {
+  if (!solver.callback_) return false;
+  const int src = solver.callback_->data_in.user_solution_source;
+  return src == kSolutionSourceBilevelCompletion ||
+         src == kSolutionSourceBilevelPolish ||
+         src == kSolutionSourceBilevelPadm ||
+         src == kSolutionSourceBilevelVertex;
+}
+
+bool reportCandidate(const HighsMipSolver& solver) {
+  return !internalHeuristicCandidate(solver) || beers::util::beers_verbose();
+}
+
 // LEVERAGE-PROMOTED BRANCHING (see the promotion block at the end of
 // complementarityRootProbe): at most this many pairs are promoted.  The
 // option bilevel_leverage_branching=off turns the feature off entirely (and
@@ -8032,27 +8048,31 @@ void HighsMipSolverData::queryExternalSolution(
       const bool added = addIncumbent(
           user_solution_cert_.reduced, user_solution_objective_value,
           solution_source, print_display_line, is_user_solution);
-      // A repaired candidate must never disappear without a word: it reached
-      // this point only because its duals were discarded and re-solved for,
-      // and whether the incumbent gate then took it is exactly the fact this
-      // path exists to establish.  kInfo, not kWarning, on the accepting
-      // branch -- and neither line is reachable for a candidate that
-      // certified on its own, so a healthy solve stays silent.
+      // A user-submitted repair reports whether the incumbent gate took it.
+      // For built-in heuristic candidates that detail is verbose-only; the
+      // tree table already shows the source of accepted incumbents.
       if (user_solution_cert_.repaired) {
         if (added) {
           ++lambda_cleanup_.repair_accepted_;
-          highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                       "User-supplied solution with objective %g accepted "
-                       "after re-deriving its duals at the fixed primal point "
-                       "(stationarity residual %.4g)\n",
-                       user_solution_objective_value, repair_residual);
-        } else {
+          if (reportCandidate(mipsolver)) {
+            highsLogUser(mipsolver.options_mip_->log_options,
+                         HighsLogType::kInfo,
+                         "%s with objective %g accepted "
+                         "after re-deriving its duals at the fixed primal point "
+                         "(stationarity residual %.4g)\n",
+                         internalHeuristicCandidate(mipsolver)
+                             ? "Heuristic candidate" : "User-supplied solution",
+                         user_solution_objective_value, repair_residual);
+          }
+        } else if (reportCandidate(mipsolver)) {
           highsLogUser(mipsolver.options_mip_->log_options,
                        HighsLogType::kWarning,
-                       "User-supplied solution with objective %g had its duals "
+                       "%s with objective %g had its duals "
                        "re-derived (stationarity residual %.4g) but was not "
                        "taken by the incumbent gate (not improving, or its "
                        "complementarity re-check failed)\n",
+                       internalHeuristicCandidate(mipsolver)
+                           ? "Heuristic candidate" : "User-supplied solution",
                        user_solution_objective_value, repair_residual);
         }
       }
@@ -8219,26 +8239,35 @@ bool HighsMipSolverData::certifyUserSolution(
           // Reported below with the ORIGINAL violations; the repaired
           // point is dropped rather than handed on, so a still-infeasible
           // repair can never be stored as the reported solution.
-          highsLogUser(mipsolver.options_mip_->log_options,
-                       HighsLogType::kWarning,
-                       "User-supplied solution: re-derived duals (stationarity "
-                       "residual %.4g) still violate the original model: bound "
-                       "= %.4g; row = %.4g; complementarity = %.4g\n",
-                       repair_residual, repaired_bound_violation,
-                       repaired_row_violation,
-                       repaired_complementarity_violation);
+          if (reportCandidate(mipsolver)) {
+            highsLogUser(mipsolver.options_mip_->log_options,
+                         HighsLogType::kWarning,
+                         "%s: re-derived duals (stationarity "
+                         "residual %.4g) still violate the original model: bound "
+                         "= %.4g; row = %.4g; complementarity = %.4g\n",
+                         internalHeuristicCandidate(mipsolver)
+                             ? "Heuristic candidate" : "User-supplied solution",
+                         repair_residual, repaired_bound_violation,
+                         repaired_row_violation,
+                         repaired_complementarity_violation);
+          }
         }
       }
     }
     if (!repaired) {
-      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kWarning,
-                   "User-supplied solution has with objective %g has "
-                   "violations: bound = %.4g; integrality = %.4g; row = "
-                   "%.4g; complementarity = %.4g (dual re-derivation: "
-                   "%s)\n",
-                   user_solution_objective_value, bound_violation_,
-                   integrality_violation_, row_violation_,
-                   complementarity_violation_, repair_note);
+      if (reportCandidate(mipsolver)) {
+        highsLogUser(mipsolver.options_mip_->log_options,
+                     HighsLogType::kWarning,
+                     "%s with objective %g has "
+                     "violations: bound = %.4g; integrality = %.4g; row = "
+                     "%.4g; complementarity = %.4g (dual re-derivation: "
+                     "%s)\n",
+                     internalHeuristicCandidate(mipsolver)
+                         ? "Heuristic candidate" : "User-supplied solution",
+                     user_solution_objective_value, bound_violation_,
+                     integrality_violation_, row_violation_,
+                     complementarity_violation_, repair_note);
+      }
       return false;
     }
   }

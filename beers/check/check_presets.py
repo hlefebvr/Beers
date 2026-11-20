@@ -6,7 +6,8 @@ beers/docs/solver_options.md (which ctest
 beers_unit_feature_controls_docs checks against the registered options), and
 the literature preset's value must be the table's `literature` column -- in
 both directions, so a control the column marks for the preset but the
-preset does not set fails too.
+preset does not set fails too. The HiGHS branching-point option is checked
+separately because it is not a registered Beers feature control.
 
 Option changes update that file in the same commit (doc policy), so a name
 that was renamed or deleted loses its row and this test fails.
@@ -57,14 +58,25 @@ def main():
         return 1
     failed = False
     preset = dict(options)
+    # This is a HiGHS option, not a registered Beers feature control. Keep
+    # paper 1's branching point fixed even when the global default changes.
+    extra = {"mip_complementarity_branching_point": "node"}
     for name, value in options:
-        if name not in table:
+        if name in extra:
+            if value != extra[name]:
+                print("FAIL: the literature preset must set", name + "=" + extra[name])
+                failed = True
+        elif name not in table:
             print("FAIL: preset option", name, "has no row in the feature-"
                   "control table of", args.options_doc)
             failed = True
         elif table[name] != value:
             print("FAIL: the preset sets", name + "=" + value,
                   "but its literature column says", repr(table[name]))
+            failed = True
+    for name, value in extra.items():
+        if preset.get(name) != value:
+            print("FAIL: the literature preset must set", name + "=" + value)
             failed = True
     for name, lit in table.items():
         if lit not in ("-", "–", "") and name not in preset:
