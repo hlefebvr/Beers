@@ -770,31 +770,34 @@ void caseCorrectness() {
 }
 
 void caseParallel() {
-  const std::string env = "BEERS_DETERMINISTIC=0";
-  const Run d = runChild("kkt default \"" + kktParallel + "\" mip-lp 4", env);
-  for (unsigned mask : {(unsigned)kAllHandicaps, (unsigned)kAllWithTrials}) {
-    const std::string what =
-        "parallel tree, handicaps " + std::to_string(mask);
-    const Run h = runChild("kkt " + std::to_string(mask) + " \"" +
-                               kktParallel + "\" mip-lp 4",
-                           env);
-    beers_test::check(d.result["status"] == "Optimal" &&
-                          h.result["status"] == "Optimal" &&
-                          sameObjective(h.value("objective"),
-                                        d.value("objective")),
-                      what + ": the default's optimum " +
-                          d.result["objective"] + ", got " +
-                          h.result["status"] + " " + h.result["objective"]);
-    // Clones are made only when the tree goes parallel: for the new workers
-    // and for the master's recreated search.  The asynchronous tree arms on
-    // its frontier (eight open nodes per thread), not on the clock.
-    beers_test::check(h.count("clones") > 0,
-                      what + ": the tree went parallel and the workers' "
-                             "relaxations are clones (" +
-                          h.result["clones"] + ")");
-    beers_test::check(h.count("stale_calls") == 0,
-                      what + ": no call after a generation ended");
-    dumpOnFailure(h);
+  // Both budget policies must actually enter the parallel tree. In work mode,
+  // worker clones prove that tick budgets no longer force serial scheduling.
+  for (const char* env : {"BEERS_DETERMINISTIC=0", "BEERS_DETERMINISTIC=1"}) {
+    const Run d = runChild("kkt default \"" + kktParallel + "\" mip-lp 4", env);
+    for (unsigned mask : {(unsigned)kAllHandicaps, (unsigned)kAllWithTrials}) {
+      const std::string what =
+          "parallel tree (" + std::string(env) + "), handicaps " + std::to_string(mask);
+      const Run h = runChild("kkt " + std::to_string(mask) + " \"" +
+                                 kktParallel + "\" mip-lp 4",
+                             env);
+      beers_test::check(d.result["status"] == "Optimal" &&
+                            h.result["status"] == "Optimal" &&
+                            sameObjective(h.value("objective"),
+                                          d.value("objective")),
+                        what + ": the default's optimum " +
+                            d.result["objective"] + ", got " +
+                            h.result["status"] + " " + h.result["objective"]);
+      // Clones are made only when the tree goes parallel: for the new workers
+      // and for the master's recreated search.  The asynchronous tree arms on
+      // its frontier (eight open nodes per thread), not on the clock.
+      beers_test::check(h.count("clones") > 0,
+                        what + ": the tree went parallel and the workers' "
+                               "relaxations are clones (" +
+                            h.result["clones"] + ")");
+      beers_test::check(h.count("stale_calls") == 0,
+                        what + ": no call after a generation ended");
+      dumpOnFailure(h);
+    }
   }
 }
 

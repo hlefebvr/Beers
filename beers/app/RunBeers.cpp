@@ -219,8 +219,8 @@ main(int argc, char** argv)
       "  -r, --relaxation <mode>   lp-lp (default) | mip-lp\n"
       "  -b, --branching-rule <r>  max-product (default) | pseudocost\n"
       "  -j, --threads <n>         thread count (default 1). At -j >= 2 the\n"
-      "                            deterministic mode is disabled and the root\n"
-      "                            probe and tree run in parallel BY DEFAULT.\n"
+      "                            run is not deterministic; tick budgets remain the default.\n"
+      "                            Root probe and tree are parallel BY DEFAULT.\n"
       "      --serial-tree         force the tree SERIAL even at -j >= 2\n"
       "                            (-o bilevel_parallel_tree=off)\n"
       "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
@@ -534,13 +534,6 @@ main(int argc, char** argv)
           return kExitError;
         }
     }
-
-  // An explicit parallel request takes precedence over the deterministic
-  // single-thread default, including an inherited BEERS_DETERMINISTIC=1.
-  // Set the process policy before usage validation, the banner or any budget
-  // can cache det_effort(); all root/tree workers then see the same policy.
-  if (threads >= 2)
-    setenv("BEERS_DETERMINISTIC", "0", 1);
 
   // Expose -V to the deeper layers (HiGHS MIP core) that have no access to the
   // Options object -- currently the "Src:" legend gate. Unset otherwise so a

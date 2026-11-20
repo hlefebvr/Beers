@@ -1303,13 +1303,11 @@ KktReformulation::configure(Count threads, bool output,
           if (model_.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
             throw std::runtime_error("option: HiGHS rejected '"
                                      + kv.first + "=" + kv.second + "'");
-        // Bilevel deterministic mode serializes algorithm scheduling even when
-        // -j or raw options request parallel work. Ordinary HiGHS is untouched.
-        if (det_effort())
-          {
-            model_.setOptionValue("threads", HighsInt{1});
-            model_.setOptionValue("parallel", "off");
-          }
+        // Work budgets do not constrain the requested thread count. Only a
+        // single-thread run can promise deterministic scheduling; keep that
+        // path serial even if a raw parallel option was supplied.
+        if (det_effort() && model_.getOptions().threads == 1)
+          model_.setOptionValue("parallel", "off");
         // The bilevel layer read the same list before the presolve
         // (set_feature_controls); both readers must agree.
         assert(feature_controls_equal(features_, model_.getOptions()));

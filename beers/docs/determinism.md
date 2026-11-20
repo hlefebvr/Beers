@@ -5,21 +5,22 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 ## Current contract (2026-11-20)
 
-The standalone driver disables deterministic mode when `-j >= 2`, even if
-`BEERS_DETERMINISTIC=1` was explicitly set in the environment. The requested
-parallel run uses wall budgets, and its banner reports `Deterministic no`.
-At `-j 1`, `BEERS_DETERMINISTIC=1` remains the default: it selects a serial
-algorithm schedule and work budgets; `=0` selects wall budgets. Disabling the
-tree with `--serial-tree` does not re-enable determinism at `-j >= 2`, since
-other parallel phases can still run.
+Budget units and execution scheduling are independent. `BEERS_DETERMINISTIC=1`
+(default) selects backend work budgets at every thread count; `=0` explicitly
+selects wall budgets. Neither setting overrides the requested number of threads.
+This applies both to the standalone driver and library callers, including raw
+thread-option overrides.
 
-Library callers retain the environment policy: when deterministic mode is
-enabled, the bilevel solver forces a serial schedule after raw thread/parallel
-options and reports the effective single thread. Ordinary HiGHS outside the
-bilevel driver keeps its existing options and behavior.
+A one-thread run with work budgets uses a serial algorithm schedule and reports
+`Deterministic yes`. At `-j >= 2`, the existing parallel phases are enabled and
+work budgets remain on by default, but the banner reports `Deterministic no`.
+Worker completion and incumbent injection order can change the search trajectory;
+tick budgets do not make parallel execution repeatable. `--serial-tree` only
+serializes the tree, so it does not establish determinism for a multithreaded run.
+Ordinary HiGHS outside the bilevel driver keeps its existing options and behavior.
 
-For a fixed backend, build, seed and settings, work/node-limited runs are
-repeatable before the **global hard wall deadline** binds. Global truncation
+For a fixed backend, build, seed and settings, single-thread work/node-limited
+runs are repeatable before the **global hard wall deadline** binds. Global truncation
 can occur at different points under different load. No cross-backend tree,
 work-unit or wall-performance equivalence is claimed. External heuristic
 callbacks must themselves be deterministic and cooperate with the supplied

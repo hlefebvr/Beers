@@ -182,9 +182,8 @@ Solver::build_reformulation(const Options& options,
           if (option_probe.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
             throw std::runtime_error("option: HiGHS rejected '" +
                                      kv.first + "=" + kv.second + "'");
-        if (det_effort())
+        if (det_effort() && option_probe.getOptions().threads == 1)
           {
-            option_probe.setOptionValue("threads", HighsInt{1});
             option_probe.setOptionValue("parallel", "off");
           }
         // The feature controls of this run, from the same list: the
@@ -480,11 +479,11 @@ same_option_value(const Highs& a, const Highs& b, const std::string& name)
         return false;
       }
 
-// The thread count the run has after deterministic mode (0 = automatic).
+// Thread selection is independent of the work-budget policy (0 = automatic).
 static int
 run_threads(const HighsOptions& resolved)
       {
-        return det_effort() ? 1 : int(resolved.threads);
+        return int(resolved.threads);
       }
 
 // Whether the last setting of `name` in the option list came from the
@@ -581,14 +580,13 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
           }
         const Count effective_threads = run_threads(resolved);
         std::string threads = std::to_string((long long)effective_threads);
-        if (det_effort() && resolved.threads != 1)
-          threads += " (requested " + std::to_string((long long)resolved.threads) +
-                     "; deterministic mode)";
         std::cout << lg::log_row("Threads", threads);
-        std::cout << lg::log_row("Deterministic", det_effort() ? "yes" : "no");
-        if (verbose && det_effort())
+        const bool deterministic = det_effort() && effective_threads == 1;
+        std::cout << lg::log_row("Deterministic", deterministic ? "yes" : "no");
+        if (verbose)
           std::cout << lg::log_row("Budget policy",
-                                  "backend work budgets, serial scheduling");
+            std::string(det_effort() ? "backend work budgets" : "wall time budgets") +
+            (effective_threads == 1 ? ", serial scheduling" : ", parallel scheduling"));
         // Tree parallelism is its own switch (bilevel_parallel_tree);
         // say so whenever there is more than one thread, so a -j run
         // without it cannot be misread as a parallel tree search.
