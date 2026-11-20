@@ -31,7 +31,7 @@ FIELDS = ("Status", "Primal bound", "Dual bound", "Nodes", "LP iterations",
 
 def run(extra, options=()):
     args = [solver, "-i", str(Path(root) / INSTANCE), "-t", "60", "-j", "1",
-            "-r", "lp-lp", "--highs-option",
+            "-r", "lp-lp", "-V", "--highs-option",
             "mip_complementarity_branching_point=face"]
     for o in options:
         args += ["-o", o]

@@ -249,22 +249,25 @@ if(BUILD_BEERS)
   # rows, and a root heuristics table holding PADM alone.  On this instance
   # the defaults also run DVS (root LP), PADM (alt) and CLNS, so the --forbid
   # is not vacuous.  The preset runs the in-tree HiGHS LP solver with no node
-  # engine (bilevel_node_lp_engine=off in the Features rows).
+  # engine (bilevel_node_lp_engine=off): the summary has no LP routes block,
+  # which the engine prints whenever it took a solve.
   _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
             "_preset_literature"
             --solver-arg=--preset --solver-arg=literature
             --require "^  Preset +literature$"
-            --require "^ +(Features +)?bilevel_node_lp_engine=off [(]preset[)]$"
             --require "^  Compl[.] cuts +off$"
+            --forbid  "^  LP routes "
             --require "^ +[*] PADM +-?[0-9]"
             --forbid  "^ +[*]? +(DVS|CLNS|Greedy|Round|PADM [(])")
-  # An explicit engine beats the preset's and the banner names the override.
+  # An explicit engine beats the preset's: the banner names the override and
+  # the engine answers solves.
   _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
             "_preset_literature_engine_override"
             --solver-arg=--preset --solver-arg=literature
             --solver-arg=--lp-node-engine --solver-arg=pinlp
-            --require "^  Preset +literature [(]overridden: bilevel_node_lp_engine[)]$"
-            --forbid  "bilevel_node_lp_engine=off")
+            --require "^  Preset +literature$"
+            --require "^  Overrides +bilevel_node_lp_engine=on$"
+            --require "^  LP routes +[1-9]")
 
   # --memory-limit: a (near-)zero cap on the open-node storage estimate stops
   # the solve at the first node with the dedicated status, reporting bounds
