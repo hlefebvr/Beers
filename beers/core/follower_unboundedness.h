@@ -7,7 +7,7 @@
 #include "beers/data/instance_data.h"
 #include "beers/lp_iface/LpSolverTypes.h"
 
-namespace beers::core {
+namespace beers { namespace core {
 
 enum class FollowerUnboundednessOutcome {
   kBoxed,
@@ -35,5 +35,5 @@ FollowerUnboundednessResult check_follower_unboundedness(
     std::chrono::steady_clock::time_point deadline,
     double work_limit = kLpInf);
 
-}  // namespace beers::core
+}}  // namespace beers::core
 #endif

@@ -17,8 +17,7 @@
 #include <iostream>
 #include <string>
 
-namespace beers::util
-{
+namespace beers { namespace util {
   // True when the variable is set to a recognized OFF word/number.
   // Recognized (case-insensitive): off/false/no/0.  ON words: on/true/yes,
   // or any nonzero integer.  Unrecognized values warn once and count as ON
@@ -141,6 +140,6 @@ namespace beers::util
     return (int)n;
   }
 
-}  // namespace beers::util
+}}  // namespace beers::util
 
 #endif  // BILEVEL_DATA_ENV_FLAG_HPP

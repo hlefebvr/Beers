@@ -35,8 +35,7 @@
 #include <beers/data/instance_data.h>
 #include <beers/data/sparse_vector.hpp>
 
-namespace beers::core::sd_exact
-{
+namespace beers { namespace core { namespace sd_exact {
   using Real         = double;
   using Index        = int;
   using Count        = int;
@@ -101,6 +100,6 @@ namespace beers::core::sd_exact
       SdRowSpec
       build_sd_row_spec(const InstanceData& data,
                         const gated_network::Consensus& S);
-}  // namespace beers::core::sd_exact
+}}}  // namespace beers::core::sd_exact
 
 #endif  // BEERS_SD_EXACT_ROW_H

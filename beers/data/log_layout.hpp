@@ -36,8 +36,7 @@
 #include <unistd.h>
 #endif
 
-namespace beers::util
-{
+namespace beers { namespace util {
   // --------------------------------------------------------------------
   // Styling.  ONLY when stdout is a terminal.  Every benchmark log in this
   // project is a redirected file that scripts grep and diff
@@ -326,6 +325,6 @@ namespace beers::util
     std::unique_ptr<State> st_;
   };
 
-}  // namespace beers::util
+}}  // namespace beers::util
 
 #endif  // BILEVEL_DATA_LOG_LAYOUT_HPP
