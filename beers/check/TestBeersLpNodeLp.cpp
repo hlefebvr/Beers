@@ -19,6 +19,7 @@
 #include "beers/lp_iface/BeersLpCleanupLane.h"
 #include "beers/lp_iface/BeersLpStartStore.h"
 #include "beers/lp_iface/LpRouteTally.h"
+#include "beers/lp/DualSimplex.h"
 #include "beers/lp/Env.h"
 #include "beers/lp/Timers.h"
 #include "mip/HighsLpRelaxation.h"
@@ -225,10 +226,21 @@ void checkFarkas(BeersLpBackend& b,const char* label,bool strict=true) {
     if (wi>0) { check(model.row_upper[i]<kLpInf,std::string(label)+": finite upper"); rhs+=wi*model.row_upper[i]; }
     else if (wi<0) { check(model.row_lower[i]>-kLpInf,std::string(label)+": finite lower"); rhs+=wi*model.row_lower[i]; }
   }
+  std::vector<double> mag(model.num_col,0.0);
   for (int j=0;j<model.num_col;++j)
-    for (int e=model.a_start[j];e<model.a_start[j+1];++e) ap[j]+=w.array[model.a_index[e]]*model.a_value[e];
+    for (int e=model.a_start[j];e<model.a_start[j+1];++e) {
+      ap[j]+=w.array[model.a_index[e]]*model.a_value[e];
+      mag[j]+=std::abs(w.array[model.a_index[e]]*model.a_value[e]);
+    }
   double minimum=0;
   for (int j=0;j<model.num_col;++j) {
+    // An entry on an infinite side within the rounding of its sum,
+    // 2 (nnz_j + 1) 2^-53 sum_i |w_i a_ij|, is zero (the engine's Farkas
+    // rule; free columns meet it); native's rays within 1e-9 of it, as the
+    // tree's consumer skips their small multipliers.
+    double round=2.0*(model.a_start[j+1]-model.a_start[j]+1)*1.1102230246251565e-16*mag[j];
+    if (!strict) round=std::max(round,1e-9*mag[j]);
+    if ((ap[j]>0 ? model.col_lower[j]<=-kLpInf : model.col_upper[j]>=kLpInf) && std::abs(ap[j])<=round) continue;
     if (ap[j]>0) { check(model.col_lower[j]>-kLpInf,std::string(label)+": bounded proof"); minimum+=ap[j]*model.col_lower[j]; }
     else if (ap[j]<0) { check(model.col_upper[j]<kLpInf,std::string(label)+": bounded proof"); minimum+=ap[j]*model.col_upper[j]; }
   }
@@ -1348,6 +1360,194 @@ void neutralRoutes() {
   }
 }
 
+// Cost, column and coefficient edits on a node-route LP: cost edits keep
+// the loaded workspace and its states (a restored state from before a cost
+// edit solves at the current costs); appended and deleted columns and
+// changed coefficients carry the live basis across a reload (deleted basic
+// columns replaced by logicals), and the next solve is the engine's again.
+// Random LPs, every other one degenerate (most costs zero, equality rows,
+// duplicated columns), sequences of mixed edits with bound edits, basis
+// restores and cutoffs.  Every answer is compared with the built-in solver
+// through the neutral interface (compareSparse) and, when the engine
+// answered, with a cold engine solve of the edited model.
+void freshCompare(BeersLpBackend& kernel,const std::string& label) {
+  const LpSolveResult& a=kernel.lastResult();
+  if (a.route!=LpSolveRoute::kSpecialised) return;
+  if (a.status!=LpStatus::kOptimal && a.status!=LpStatus::kInfeasible) return;
+  LpModel m; kernel.getModel(m);
+  beers::lp::DualSimplex fresh;
+  check(fresh.load(m),label+": fresh load");
+  const beers::lp::Result f=fresh.solveFromBasis(LpBasis(),beers::lp::Request());
+  if (f.status==beers::lp::Status::kUnreliable) return;
+  if (a.status==LpStatus::kOptimal) {
+    check(f.status==beers::lp::Status::kOptimal,label+": fresh engine status");
+    check(std::abs(a.objective-f.objective)<1e-7*(1+std::abs(f.objective)),label+": fresh engine objective");
+  } else {
+    check(f.status==beers::lp::Status::kInfeasible,label+": fresh engine infeasible");
+  }
+}
+void columnAndCostEdits() {
+  std::mt19937 rng(20261121);
+  int64_t after_event=0, after_event_engine=0;
+  BeersLpNodeStats total;
+  for (int instance=0;instance<16;++instance) {
+    const bool degenerate=instance%2==1;
+    const int rows=4+instance%6, cols=2*rows+instance%5;
+    std::uniform_real_distribution<double> coef(-1,1), cost(0.1,2);
+    LpModel m; m.num_row=rows; m.num_col=cols; m.sense=LpSense::kMinimize;
+    m.col_lower.assign(cols,0); m.col_upper.assign(cols,5);
+    m.row_lower.assign(rows,1); m.row_upper.assign(rows,kLpInf);
+    if (degenerate) for (int i=0;i<rows;i+=2) m.row_upper[i]=1;
+    m.col_cost.resize(cols); m.a_start.push_back(0);
+    for (int j=0;j<cols;++j) {
+      m.col_cost[j]=degenerate && rng()%3!=0 ? 0.0 : cost(rng);
+      const int src=degenerate && j%5==4 ? j-1 : -1;
+      if (src>=0) {
+        // a duplicated column
+        for (int e=m.a_start[src];e<m.a_start[src+1];++e) {
+          m.a_index.push_back(m.a_index[e]); m.a_value.push_back(m.a_value[e]);
+        }
+        m.col_cost[j]=m.col_cost[src];
+      } else {
+        for (int i=0;i<rows;++i) if ((rng()%3)!=0 || i==j%rows) {
+          double v=coef(rng); if (std::abs(v)<0.1) v=0.5;
+          m.a_index.push_back(i); m.a_value.push_back(i==j%rows ? std::abs(v)+0.5 : v);
+        }
+      }
+      m.a_start.push_back(m.a_index.size());
+    }
+    BeersLpKernel kernel,reference;
+    setup(kernel,m,true); setup(reference,m,false);
+    const std::string tag="edits instance "+std::to_string(instance);
+    compareSparse(kernel,reference,(tag+" bootstrap").c_str());
+    compareSparse(kernel,reference,(tag+" seed").c_str());
+    {
+      // A cost edit keeps the workspace; a state from before it, restored
+      // by its tag, is solved at the current costs.
+      const BeersLpNodeStats& s=kernel.nodeStats();
+      LpBasis before; kernel.getBasis(before);
+      const int64_t loads=s.loads, drops=s.drops_all, hits=s.hit_tag;
+      const LpIndex j=LpIndex(rng()%kernel.numCols()); const double c=-1.0;
+      kernel.changeColCosts(1,&j,&c); reference.changeColCosts(1,&j,&c);
+      compareSparse(kernel,reference,(tag+" cost edit").c_str());
+      check(kernel.lastResult().route==LpSolveRoute::kSpecialised,tag+": cost edit answered by the engine");
+      check(s.loads==loads && s.drops_all==drops,tag+": cost edit keeps the workspace");
+      freshCompare(kernel,tag+" cost edit");
+      check(kernel.setBasis(before)==LpReturn::kOk && reference.setBasis(before)==LpReturn::kOk,tag+": restore");
+      compareSparse(kernel,reference,(tag+" restore across a cost edit").c_str());
+      check(s.hit_tag+s.hit_same>hits || s.cold_restores>0,tag+": restore served by the route");
+      freshCompare(kernel,tag+" restore across a cost edit");
+    }
+    std::vector<LpBasis> stack;
+    bool event=false;
+    for (int step=0;step<60;++step) {
+      const int what=int(rng()%9);
+      const LpIndex n=kernel.numCols(), mr=kernel.numRows();
+      if (what==0) {
+        const LpIndex j=LpIndex(rng()%n); const double lo=kernel.colLowerData()[j], up=(rng()%2) ? lo : 5;
+        kernel.changeColBounds(1,&j,&lo,&up); reference.changeColBounds(1,&j,&lo,&up);
+      } else if (what==1) {
+        const LpIndex i=LpIndex(rng()%mr); const double lo=1+(rng()%3), up=(rng()%2) ? lo : kLpInf;
+        kernel.changeRowBounds(1,&i,&lo,&up); reference.changeRowBounds(1,&i,&lo,&up);
+      } else if (what==2) {
+        // Costs of a few columns (the boxed columns keep the LP bounded,
+        // free columns keep a zero cost).
+        std::vector<LpIndex> idx; std::vector<double> c;
+        for (int k=0;k<1+int(rng()%3);++k) {
+          const LpIndex j=LpIndex(rng()%n);
+          if (std::find(idx.begin(),idx.end(),j)!=idx.end()) continue;
+          idx.push_back(j);
+          const bool free_col=kernel.colLowerData()[j]<=-kLpInfiniteBound;
+          c.push_back(free_col ? 0.0 : degenerate && rng()%2 ? 0.0 : 2*coef(rng));
+        }
+        kernel.changeColCosts(LpIndex(idx.size()),idx.data(),c.data());
+        reference.changeColCosts(LpIndex(idx.size()),idx.data(),c.data());
+      } else if (what==3) {
+        std::vector<double> c(n);
+        for (LpIndex j=0;j<n;++j)
+          c[j]=kernel.colLowerData()[j]<=-kLpInfiniteBound ? 0.0 : kernel.colCostData()[j]+0.25*coef(rng);
+        kernel.changeColCostsRange(0,n-1,c.data()); reference.changeColCostsRange(0,n-1,c.data());
+      } else if (what==4) {
+        // One or two columns: boxed at zero, boxed at a nonzero lower bound,
+        // or free with a zero cost.
+        const LpIndex k=1+LpIndex(rng()%2);
+        std::vector<double> c, lo, up, val; std::vector<LpIndex> start, index;
+        for (LpIndex a=0;a<k;++a) {
+          start.push_back(LpIndex(index.size()));
+          for (LpIndex i=0;i<mr;++i) if (rng()%2==0) { index.push_back(i); val.push_back(coef(rng)+(coef(rng)>0 ? 0.5 : -0.5)); }
+          const int type=int(rng()%3);
+          lo.push_back(type==0 ? 0.0 : type==1 ? 1.0 : -kLpInf);
+          up.push_back(type==2 ? kLpInf : 4.0);
+          c.push_back(type==2 ? 0.0 : degenerate && rng()%2 ? 0.0 : 2*coef(rng));
+        }
+        const LpIndex nnz=LpIndex(index.size());
+        check(kernel.addCols(k,c.data(),lo.data(),up.data(),nnz,start.data(),index.data(),val.data())!=LpReturn::kError &&
+              reference.addCols(k,c.data(),lo.data(),up.data(),nnz,start.data(),index.data(),val.data())!=LpReturn::kError,
+              tag+": columns added");
+        stack.clear(); event=true;
+      } else if (what==5 && n>rows) {
+        // Delete one or two columns, a basic one when there is one.
+        std::vector<LpIndex> mask(n,0);
+        LpIndex j=LpIndex(rng()%n);
+        if (rng()%3!=0)
+          for (LpIndex t=0;t<n;++t)
+            if (kernel.colBasisStatus((j+t)%n)==LpBasisStatus::kBasic) { j=(j+t)%n; break; }
+        mask[j]=1;
+        if (rng()%3==0) mask[(j+1)%n]=1;
+        std::vector<LpIndex> refmask=mask;
+        if (rng()%2==0 && !mask[(j+1)%n]) {
+          check(kernel.deleteColsRange(j,j)!=LpReturn::kError && reference.deleteColsRange(j,j)!=LpReturn::kError,
+                tag+": column range deleted");
+        } else {
+          check(kernel.deleteColsMask(mask.data())!=LpReturn::kError &&
+                reference.deleteColsMask(refmask.data())!=LpReturn::kError,tag+": columns deleted");
+        }
+        stack.clear(); event=true;
+      } else if (what==6) {
+        // A coefficient of a basic column half the time; zero removes it.
+        const LpIndex i=LpIndex(rng()%mr);
+        LpIndex j=LpIndex(rng()%n);
+        if (rng()%2==0)
+          for (LpIndex t=0;t<n;++t)
+            if (kernel.colBasisStatus((j+t)%n)==LpBasisStatus::kBasic) { j=(j+t)%n; break; }
+        const double v=rng()%6==0 ? 0.0 : coef(rng)+(coef(rng)>0 ? 0.5 : -0.5);
+        check(kernel.changeCoefficient(i,j,v)!=LpReturn::kError && reference.changeCoefficient(i,j,v)!=LpReturn::kError,
+              tag+": coefficient changed");
+        stack.clear(); event=true;
+      } else if (what==7 && !stack.empty()) {
+        const LpBasis& b=stack[rng()%stack.size()];
+        kernel.setBasis(b); reference.setBasis(b);
+      } else {
+        LpBasis b; kernel.getBasis(b); stack.push_back(b);
+      }
+      // Edits in a row: a third of the steps solve only after the next one.
+      if (rng()%3==0 && step+1<60) continue;
+      const double cutoff=(rng()%5==0) ? 3.0+(rng()%5) : kLpInf;
+      const std::string label=tag+" step "+std::to_string(step);
+      compareSparse(kernel,reference,label.c_str(),cutoff);
+      if (cutoff==kLpInf) freshCompare(kernel,label);
+      if (event) {
+        ++after_event;
+        if (kernel.lastResult().route==LpSolveRoute::kSpecialised) ++after_event_engine;
+        event=false;
+      }
+    }
+    const BeersLpNodeStats& s=kernel.nodeStats();
+    check(s.drops_all==0,tag+": no edit dropped the workspace");
+    total.cost_edit_batches+=s.cost_edit_batches;
+    total.col_add_events+=s.col_add_events; total.col_delete_events+=s.col_delete_events;
+    total.coef_events+=s.coef_events; total.col_repairs+=s.col_repairs; total.col_fills+=s.col_fills;
+    total.cols_appended+=s.cols_appended; total.cols_deleted+=s.cols_deleted;
+  }
+  std::cout<<"edits: cost batches "<<total.cost_edit_batches<<", column adds "<<total.col_add_events
+           <<" ("<<total.cols_appended<<" columns), deletes "<<total.col_delete_events<<" ("<<total.cols_deleted
+           <<" columns, "<<total.col_repairs<<" repairs, "<<total.col_fills<<" fills), coefficients "
+           <<total.coef_events<<"; solves after an event "<<after_event<<", engine "<<after_event_engine<<"\n";
+  check(total.cost_edit_batches>0 && total.col_add_events>0 && total.col_delete_events>0 &&
+        total.coef_events>0 && total.col_repairs>0,"edits: every edit kind reached the route");
+  check(after_event_engine*10>=after_event*9,"edits: the engine answers the solves after column events");
+}
+
 int main(int argc,char** argv) {
   // Kernel cycle counters on by default here, for the reports (off by
   // default in the solver); BEERS_LP_TIMERS follows the solver's switch
@@ -1360,7 +1560,7 @@ int main(int argc,char** argv) {
     sparseScenarios(); sparseScaledInfeasible(); sparseRandomSequences(); sparseSharedSnapshots(); sparseWorkCharge();
     sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth(); keptTallyIncremental();
     rawObjectiveEscape(); routingHints(); rootCutLoop(); rootHandOver(); neutralRoutes(); cleanupStartVertex();
-    cleanupMaximize();
+    cleanupMaximize(); columnAndCostEdits();
     denseSequence(12,80,false); denseSequence(13,80,false);
     std::cout<<"Beers LP node-LP tests passed\n";
   }
