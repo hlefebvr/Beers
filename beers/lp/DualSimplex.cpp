@@ -317,6 +317,23 @@ bool DualSimplex::load(const LpModel& model, std::string* why) {
   loaded_ = false;
   state_.valid = false;
   if (!lp_.load(model, why, true)) return false;
+  int free = 0;
+  for (int j = 0; j < lp_.numCol(); ++j) free += lp_.colLower()[j] <= -kLpInf && lp_.colUpper()[j] >= kLpInf;
+  return finishLoad(free);
+}
+
+bool DualSimplex::load(const LpData& data, const double* colLower, const double* colUpper) {
+  loaded_ = false;
+  state_.valid = false;
+  if (!data.tableId() || data.numCol() <= 0 || data.numRow() <= 0) return false;
+  lp_ = data;
+  int free = 0;
+  for (int j = 0; j < lp_.numCol(); ++j)
+    free += colLower[j] <= -kLpInfiniteBound && colUpper[j] >= kLpInfiniteBound;
+  return finishLoad(free);
+}
+
+bool DualSimplex::finishLoad(int freeColumns) {
   maximize_ = lp_.maximize();
   n_ = lp_.numCol();
   m_ = lp_.numRow();
@@ -333,8 +350,7 @@ bool DualSimplex::load(const LpModel& model, std::string* why) {
     const double meanAbs = n_ > 0 ? sumAbs / double(n_) : 0.0;
     perturbXiMin_ = std::min(1e-2 * tol_.dual, kPerturbPsi);
     perturbXiMax_ = std::max(1e3 * tol_.dual, 10 * kPerturbPsi * meanAbs);
-    numFreeColumns_ = 0;
-    for (int j = 0; j < n_; ++j) numFreeColumns_ += lp_.colLower()[j] <= -kLpInf && lp_.colUpper()[j] >= kLpInf;
+    numFreeColumns_ = freeColumns;
     perturbFreeStructural_ =
         numFreeColumns_ >= cfg_.perturbFreeMin && double(numFreeColumns_) >= cfg_.perturbFreeShare * double(n_);
     perturbFreeSticky_ = false;

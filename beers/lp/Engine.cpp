@@ -471,7 +471,7 @@ void MemoryTally::clear() {
 }
 
 void MemoryTally::addTable(const LpData& lp) {
-  if (!lp.tableId() || !first(lp.tallyMark())) return;
+  if (!lp.tableId() || lp.tallyMark().exchange(id, std::memory_order_relaxed) == id) return;
   ++tables;
   const size_t b = lp.tableBytes();
   tableBytes += b;

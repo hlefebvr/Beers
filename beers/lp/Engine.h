@@ -53,8 +53,8 @@ struct Workspace;
 // alive through shared pointers; per-engine bytes() charged neither.
 // Each counted object carries the id of the last tally that counted it
 // (tallyMark), so a tally is O(objects) without a hash set.  A tally runs
-// on the thread that owns the engines (objects are not shared across
-// workspaces).
+// on the thread that owns the engines (of the counted objects only an LP
+// table can be shared across workspaces, LpTable::tallyMark_).
 // Epochs are counted at FactorEpoch::bytes(), the figure before epoch
 // sleep existed (a sleeping epoch at its awake bytes), which the cache and
 // kept bounds read; epochResidentBytes holds what the epochs hold

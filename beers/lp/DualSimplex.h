@@ -533,6 +533,15 @@ class DualSimplex {
   // Loads the LP (bounds of the model become the current bounds; either
   // sense).  Bumps the generation; previous checkpoints become foreign.
   bool load(const LpModel& model, std::string* why = nullptr);
+  // The same load on the table another engine built from the same model
+  // (its data(), taken before any row event): the table is shared, not
+  // copied, and everything else is set up as by load(model).  The table
+  // must hold the model's matrix, costs, sense and offset as they are now;
+  // colLower / colUpper are the model's current column bounds (original
+  // units), which a load reads for its count of free columns.  The solver
+  // state's bounds start as the table's: the first solve passes the
+  // current ones in full (solveFromBasis with bounds, or Edits::full).
+  bool load(const LpData& data, const double* colLower, const double* colUpper);
   bool loaded() const { return loaded_; }
   int numCol() const { return n_; }
   int numRow() const { return m_; }
@@ -1220,6 +1229,9 @@ class DualSimplex {
   double scaledObjectiveToOriginal() const;
 
   // Data.
+  // The part of a load after lp_ holds the table; freeColumns: the model's
+  // structural columns without a finite bound.
+  bool finishLoad(int freeColumns);
   bool loaded_ = false;
   int n_ = 0, m_ = 0;
   uint64_t generation_ = 0;
