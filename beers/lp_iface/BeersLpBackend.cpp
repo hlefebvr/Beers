@@ -793,6 +793,7 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
                              std::chrono::steady_clock::now() - start)
                              .count();
   const double native_ticks = standard_->ownEffort() - own_before;
+  lpRouteTallyBlockStandard(result.simplex_iterations);
   native_engine_iterations_ = attempted_engine_pivots;
   if (attempted_engine_pivots > 0 && result.simplex_iterations >= 0)
     result.simplex_iterations += attempted_engine_pivots;

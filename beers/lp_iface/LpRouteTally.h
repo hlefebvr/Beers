@@ -75,6 +75,9 @@ struct LpRouteBlockCounts {
   int64_t mip_solves = 0, mip_us = 0;
   // offered, answered, declined, unshaped, clamped per class
   int64_t cls[kLpRouteClassCount][5] = {};
+  // every solve of the standard solver on a backend with an engine inside
+  // the MIP block solves: unhinted requests (a block MIP's root LP),
+  // unshaped ones and the fallbacks after a decline
   int64_t standard_solves = 0, standard_iterations = 0;
 };
 
@@ -136,6 +139,10 @@ class LpRouteBlockScope {
 // One finished block solve: a MIP, or a continuous model with its simplex
 // iterations.
 void lpRouteTallyBlockSolve(bool mip, int64_t iterations, double seconds);
+// A solve of the standard solver on a route-carrying backend, hinted or
+// not, a fallback after a decline included: counted when the calling
+// thread runs a block solve.
+void lpRouteTallyBlockStandard(int64_t iterations);
 
 // The `standard` row of one LP instance: its standard-solver solves count
 // once the instance has been offered a hinted request (a route-carrying

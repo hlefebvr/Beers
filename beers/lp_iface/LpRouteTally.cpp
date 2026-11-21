@@ -193,10 +193,14 @@ void lpRouteTallyStandard(int64_t iterations, double seconds) {
   t.state[5].fetch_add(1, std::memory_order_relaxed);
   add(t.state[6], iterations > 0 ? iterations : 0);
   add(t.state[7], micros(seconds));
-  if (block_depth > 0) {
-    t.block[5].fetch_add(1, std::memory_order_relaxed);
-    add(t.block[6], iterations > 0 ? iterations : 0);
-  }
+}
+
+void lpRouteTallyBlockStandard(int64_t iterations) {
+  using namespace lp_iface_route_tally;
+  if (block_depth <= 0) return;
+  Tally& t = tally();
+  t.block[5].fetch_add(1, std::memory_order_relaxed);
+  add(t.block[6], iterations > 0 ? iterations : 0);
 }
 
 const char* lpRouteClassName(LpRouteClass cls) {
