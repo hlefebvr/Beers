@@ -801,6 +801,55 @@ void testRatioGroup() {
   check(d[0] - rt.step() * 1.0 < 0 && d[2] - rt.step() * 1.5 > 0, "ratio-group: sign premise");
 }
 
+// A free nonbasic column with a noise reduced cost and a pivot entry
+// between the candidate and the pivot tolerance (1e-9 < |ahat| < 1e-7)
+// pins the Harris bound just below zero: its group holds that column
+// alone, which cannot pivot.  Without passSmall the row is rejected; with
+// it the column is passed (listed in passed()) and the next group, an
+// acceptable pivot, enters.  A row whose candidates are all small stays
+// rejected either way.
+void testRatioPassSmall() {
+  const int dim = 3;
+  IndexedVector row;
+  row.setup(dim, 1.0);
+  row.set(0, -9e-9);
+  row.set(1, 1.0);
+  row.set(2, 0.5);
+  std::vector<uint8_t> status = {kVarFree, kVarLower, kVarLower};
+  std::vector<double> d = {5e-23, 0.0, 1e-6};
+  const std::vector<double> lower = {-inf, 0.0, 0.0}, upper = {inf, inf, inf};
+  const std::vector<double> dualTol(size_t(dim), 1e-7);
+  RatioTest rt;
+  RatioTest::Input in;
+  in.alphaRow = &row;
+  in.status = status.data();
+  in.d = d.data();
+  in.lower = lower.data();
+  in.upper = upper.data();
+  in.dualTol = dualTol.data();
+  in.sign = 1;
+  in.slope = 1.0;
+  in.primalTol = 1e-7;
+  in.harrisFactor = 0.5;
+  in.tieBreak = false;
+  check(rt.run(in) == RatioTest::kRejected, "ratio-pass-small: rejected without passSmall");
+  check(rt.passed().empty(), "ratio-pass-small: passed listed without passSmall");
+  in.passSmall = true;
+  const RatioTest::Result res = rt.run(in);
+  check(res == RatioTest::kEntering && rt.entering() == 1,
+        "ratio-pass-small: entering " + std::to_string(rt.entering()));
+  check(rt.passed().size() == 1 && rt.passed()[0] == 0, "ratio-pass-small: the free column is not the passed one");
+  check(rt.flips().empty(), "ratio-pass-small: a passed candidate was flipped");
+  // Only small candidates: no acceptable pivot anywhere.
+  IndexedVector small;
+  small.setup(dim, 1.0);
+  small.set(0, -9e-9);
+  small.set(1, 5e-8);
+  in.alphaRow = &small;
+  check(rt.run(in) == RatioTest::kRejected, "ratio-pass-small: all-small row not rejected");
+  check(rt.passed().empty(), "ratio-pass-small: passed listed on a rejected row");
+}
+
 // Proposed test 2 (tolerance edges): min x1 + x2, a x1 + a x2 >= 2 a cu +
 // delta, x in [0, cu], at coefficient scale a in {1, 1e6, 1e-6}.  The
 // infeasibility rule is the native solver's absolute one (since 2026-11-15):
@@ -1101,6 +1150,125 @@ RandomLp makeRandom(std::mt19937& rng, int m, int n, double density, bool badSca
   }
   R.md = toModel(R.A, c, cl, cu, rl, ru, U(rng) * 10);
   return R;
+}
+
+// Standalone engines (Config::standalone, no fallback behind a decline)
+// on random dual-degenerate LPs (most costs zero) with a stall window of
+// one iteration, so the stall rule fires constantly.  Odd trials also
+// scale some entries of the free columns to 1e-8 (between the candidate
+// and the pivot tolerance), which makes the ratio test meet groups it
+// cannot pivot on.  The engine with a fallback declines many of these
+// LPs; the standalone one must not decline for a stall or a rejected
+// pivot, its Optimal must pass KKT at 1e-7 and its Infeasible the
+// tolerance-relaxed Farkas check, it must agree with the default engine
+// (no window override) where that one is definitive, and on the
+// well-scaled trials with the native solver where that one is definitive
+// (on the scaled ones the native solver often ends Unknown or takes another
+// point within the tolerances).  A standalone engine with its entry
+// perturbation (every structural) and the default window must give the
+// same statuses, and the same objectives on the well-scaled trials (on a
+// scaled one, both Optimal points can pass KKT at 1e-7 with objectives
+// 0.4 % apart: duals of 1e8 on the 1e-8 entries).  The entry-perturbed engines skip the perturbation where
+// the slack basis is primal feasible.
+void testStandaloneRecovery() {
+  std::mt19937 rng(2611);
+  std::uniform_real_distribution<double> U(0, 1);
+  int lps = 0, declinedA = 0, unreliableB = 0;
+  int64_t stalls = 0, passed = 0, rejectRefactors = 0, harris = 0, perturbed = 0;
+  for (int trial = 0; trial < 300; ++trial) {
+    const int m = 5 + int(U(rng) * 40), n = 5 + int(U(rng) * 60);
+    RandomLp R = makeRandom(rng, m, n, 0.15 + U(rng) * 0.35, false);
+    LpModel md = R.md;
+    const bool scaled = trial % 2 == 1;
+    for (int j = 0; j < n; ++j) {
+      const bool free = !(md.col_lower[size_t(j)] > -inf) && !(md.col_upper[size_t(j)] < inf);
+      if (!free && U(rng) < 0.7) md.col_cost[size_t(j)] = 0;
+      // The first entry stays: the column is bounded through its row.
+      if (free && scaled)
+        for (LpIndex e = md.a_start[size_t(j)] + 1; e < md.a_start[size_t(j) + 1]; ++e)
+          if (U(rng) < 0.5) md.a_value[size_t(e)] *= 1e-8;
+    }
+    DualSimplex a, b, c;
+    for (DualSimplex* ds : {&a, &b, &c}) {
+      ds->config().certifiedInfeasible = true;
+      ds->config().entryPerturb = false;
+    }
+    a.config().stallWindowMin = 1;
+    b.config().stallWindowMin = 1;
+    b.config().standalone = true;
+    if (!a.load(md) || !b.load(md) || !c.load(md)) continue;
+    Request req;
+    LpBasis none;
+    const Result ra = a.solveFromBasis(none, req);
+    const Result rb = b.solveFromBasis(none, req);
+    const Result rc = c.solveFromBasis(none, req);
+    ++lps;
+    declinedA += ra.status == Status::kUnreliable;
+    stalls += b.counters().stalls;
+    passed += b.counters().shiftsPassed;
+    rejectRefactors += b.counters().rejectRefactors;
+    harris += b.counters().shiftsHarris;
+    const std::string tag = "standalone trial " + std::to_string(trial);
+    if (rb.status == Status::kUnreliable) {
+      ++unreliableB;
+      check(rb.reason != Decline::kStall && rb.reason != Decline::kPivotRejected,
+            tag + ": standalone declined " + declineName(rb.reason));
+      continue;
+    }
+    check(rb.status == Status::kOptimal || rb.status == Status::kInfeasible, tag + ": status " + statusName(rb.status));
+    if (rb.status == Status::kOptimal) {
+      const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, b);
+      check(k.ok(1e-7), tag + ": kkt " + k.str());
+    } else if (rb.status == Status::kInfeasible) {
+      check(farkasCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, b), tag + ": farkas certificate");
+    }
+    if (rc.status == Status::kOptimal || rc.status == Status::kInfeasible) {
+      check(rb.status == rc.status, tag + ": " + statusName(rb.status) + " default " + statusName(rc.status));
+      if (rb.status == Status::kOptimal && rc.status == Status::kOptimal)
+        check(std::fabs(rc.objective - rb.objective) <= 1e-7 * std::max(1.0, std::fabs(rc.objective)),
+              tag + ": objective " + fmt(rb.objective) + " default " + fmt(rc.objective));
+    }
+    // The standalone entry perturbation (every structural) on the same LP
+    // and the default stall window: the same answer.
+    DualSimplex e;
+    e.config().certifiedInfeasible = true;
+    e.config().standalone = true;
+    if (e.load(md)) {
+      const Result re = e.solveFromBasis(none, req);
+      perturbed += e.counters().entryPerturbations;
+      check(re.status != Status::kUnreliable || (re.reason != Decline::kStall && re.reason != Decline::kPivotRejected),
+            tag + ": perturbed standalone declined " + declineName(re.reason));
+      if (re.status == Status::kOptimal) {
+        const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, e);
+        check(k.ok(1e-7), tag + ": perturbed kkt " + k.str());
+      }
+      if ((re.status == Status::kOptimal || re.status == Status::kInfeasible) &&
+          (rb.status == Status::kOptimal || rb.status == Status::kInfeasible)) {
+        check(re.status == rb.status, tag + ": perturbed " + statusName(re.status) + " / " + statusName(rb.status));
+        if (re.status == Status::kOptimal && rb.status == Status::kOptimal && !scaled)
+          check(std::fabs(re.objective - rb.objective) <= 1e-7 * std::max(1.0, std::fabs(rb.objective)),
+                tag + ": perturbed objective " + fmt(re.objective) + " / " + fmt(rb.objective));
+      }
+    }
+    if (scaled) continue;
+    const Reference ref = referenceSolve(md);
+    if (ref.status == HighsModelStatus::kOptimal) {
+      check(rb.status == Status::kOptimal, tag + ": native Optimal, standalone " + statusName(rb.status));
+      if (rb.status == Status::kOptimal)
+        check(std::fabs(ref.objective - rb.objective) <= 1e-7 * std::max(1.0, std::fabs(ref.objective)),
+              tag + ": objective " + fmt(rb.objective) + " native " + fmt(ref.objective));
+    } else if (ref.status == HighsModelStatus::kInfeasible) {
+      check(rb.status == Status::kInfeasible, tag + ": native Infeasible, standalone " + statusName(rb.status));
+    }
+  }
+  check(declinedA > 0, "standalone: the engine with a fallback never declined");
+  check(stalls > 0, "standalone: no stall window fired");
+  check(passed > 0, "standalone: no small pivot was passed");
+  check(harris > 0, "standalone: no Harris wrong sign was shifted");
+  check(perturbed > 0, "standalone: no entry perturbation ran");
+  std::cout << "standalone: lps=" << lps << " declined-with-fallback=" << declinedA << " standalone-unreliable="
+            << unreliableB << " stalls=" << stalls << " passed=" << passed << " rejectRefactors=" << rejectRefactors
+            << " harrisShifts=" << harris << " perturbed=" << perturbed << '\n';
 }
 
 // The full state a checkpoint restores (lean checkpoints are expanded).
@@ -4233,6 +4401,8 @@ int main(int argc, char** argv) {
     testPrimalCleanupFault();
     testPhase1Release();
     testRatioGroup();
+    testRatioPassSmall();
+    testStandaloneRecovery();
     testPerturbFreeAbort();
     testPriceRowsBitwise();
     testExportRowwiseBitwise();
