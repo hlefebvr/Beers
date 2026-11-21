@@ -4,8 +4,9 @@
 //   beers-lp-replay DUMP... [--arms A,B,...] [--time-limit S] [--agree]
 //                   [--tolerance T] [--beers-config auto|cold|node|lane]
 //                   [--beers-perturb on|off] [--request-limits on|off]
-//                   [--method dual|dumped] [--start dumped|slack] [--sequence]
-//                   [--roundtrip] [--expect-captured]
+//                   [--method dual|dumped] [--start dumped|slack]
+//                   [--cold-entry route|on|off] [--sequence] [--roundtrip]
+//                   [--expect-captured]
 //
 // Arms (one solve each, one thread):
 //   native             the native solver (the LP interface's standard
@@ -26,8 +27,9 @@
 //            [k_<kernel>= shares of the Beers LP solve's cycles, with
 //            BEERS_LP_TIMERS=1]
 // plus, per dump, LPREPLAY_DUMP (what the file holds), LPREPLAY_AGREE (with
-// --agree or several arms), LPREPLAY_CAPTURED (--expect-captured) and
-// LPREPLAY_ROUNDTRIP (--roundtrip).
+// --agree or several arms), LPREPLAY_VERTEX (the native and the Beers LP arm
+// both Optimal: their vertices compared), LPREPLAY_CAPTURED
+// (--expect-captured) and LPREPLAY_ROUNDTRIP (--roundtrip).
 //
 // Exit status: 0; 1 usage or unreadable dump; 2 a requested check failed.
 #include <algorithm>
@@ -73,6 +75,9 @@ struct Options {
   bool expect_captured = false;
   bool slack = false;     // --start slack: ignore the dumped basis
   bool sequence = false;  // --sequence
+  // --cold-entry: the entry perturbation of the engine's cold entry from a
+  // basis: -1 the node route's rule (root requests only), 0 off, 1 on.
+  int cold_entry = -1;
 };
 
 struct Outcome {
@@ -93,6 +98,11 @@ struct Outcome {
   beers::lp::Status engine_status = beers::lp::Status::kNotSolved;
   double engine_objective = 0;
   bool engine_bound = false;
+  // The optimal vertex (Optimal outcomes of the native and Beers LP arms):
+  // statuses and column values.
+  bool vertex = false;
+  std::vector<LpBasisStatus> col_status, row_status;
+  std::vector<double> x;
 };
 
 void usage() {
@@ -103,8 +113,9 @@ void usage() {
                "       [--beers-config auto|cold|node|lane] "
                "[--beers-perturb on|off]\n"
                "       [--request-limits on|off] [--method dual|dumped]\n"
-               "       [--start dumped|slack] [--sequence] [--roundtrip] "
-               "[--expect-captured]\n");
+               "       [--start dumped|slack] [--cold-entry route|on|off] "
+               "[--sequence]\n"
+               "       [--roundtrip] [--expect-captured]\n");
 }
 
 bool onOff(const char* v, bool& out) {
@@ -183,6 +194,13 @@ bool parseArgs(int argc, char** argv, Options& o) {
       if (!v) return false;
       if (std::strcmp(v, "dumped") == 0) o.slack = false;
       else if (std::strcmp(v, "slack") == 0) o.slack = true;
+      else return false;
+    } else if (a == "--cold-entry") {
+      const char* v = value();
+      if (!v) return false;
+      if (std::strcmp(v, "route") == 0) o.cold_entry = -1;
+      else if (std::strcmp(v, "on") == 0) o.cold_entry = 1;
+      else if (std::strcmp(v, "off") == 0) o.cold_entry = 0;
       else return false;
     } else if (a == "--sequence") {
       o.sequence = true;
@@ -380,6 +398,14 @@ Outcome runNative(const LpRequestDumpFile& d, const Options& o, bool presolve) {
   out.work = r.work;
   out.definitive = r.status == LpStatus::kOptimal || r.status == LpStatus::kInfeasible ||
                    r.status == LpStatus::kUnbounded;
+  LpBasis b;
+  if (r.status == LpStatus::kOptimal && lp->primalValuesValid() &&
+      lp->getBasis(b) == LpReturn::kOk && b.valid) {
+    out.vertex = true;
+    out.col_status = b.col_status;
+    out.row_status = b.row_status;
+    out.x = lp->colValues();
+  }
   return out;
 }
 
@@ -518,6 +544,7 @@ void engineSolve(const LpModel& model, const LpBasis& basis, const LpRequestDump
   // cold entry (BeersLpRoute::solveOnce).
   if (c == BeersConfig::kNode && (d.request.hints & kLpHintBilevelRoot))
     r.perturbColdEntry = true;
+  if (o.cold_entry >= 0) r.perturbColdEntry = o.cold_entry == 1;
   if (c == BeersConfig::kLane && r.iterationLimit > 1000) r.iterationLimit = 1000;
   r.timeLimit = std::max(0.0, time_left - out.load_s);
   beers::lp::Edits bounds;
@@ -558,6 +585,14 @@ void engineSolve(const LpModel& model, const LpBasis& basis, const LpRequestDump
                    res.status == beers::lp::Status::kInfeasible ||
                    res.status == beers::lp::Status::kUnbounded;
   out.kernels = kernelShares(ds, counters0, cycles);
+  if (res.status == beers::lp::Status::kOptimal) {
+    LpBasis b;
+    ds.getBasis(b);
+    out.vertex = b.valid;
+    out.col_status = b.col_status;
+    out.row_status = b.row_status;
+    ds.getColValues(out.x);
+  }
 }
 
 // --sequence: one engine over the dumps of one LP, in the given order.  A
@@ -820,6 +855,44 @@ bool agreement(const std::string& dump, const std::vector<Outcome>& rs, double t
   return ok;
 }
 
+// The optimal vertices of the native and the Beers LP arm: the same basis
+// (statuses), the largest column difference relative to max(1, |x|), and
+// the multiplier mass of each: the sum of the values of the zero-cost
+// columns, which on a KKT model are its dual block (the columns the
+// engine's entry perturbation acts on), and how many of them are positive.
+void vertexComparison(const std::string& dump, const LpRequestDumpFile& d,
+                      const std::vector<Outcome>& rs) {
+  const Outcome* a = nullptr;
+  const Outcome* b = nullptr;
+  for (const Outcome& r : rs) {
+    if (r.arm == "native" && r.vertex) a = &r;
+    if (r.arm == "beers-lp" && r.vertex) b = &r;
+  }
+  if (!a || !b || a->x.size() != size_t(d.model.num_col) ||
+      b->x.size() != size_t(d.model.num_col))
+    return;
+  const bool same_basis =
+      a->col_status == b->col_status && a->row_status == b->row_status;
+  double max_dx = 0, mass_a = 0, mass_b = 0;
+  int64_t positive_a = 0, positive_b = 0;
+  const double tiny = 1e-9;
+  for (size_t j = 0; j < a->x.size(); ++j) {
+    max_dx = std::max(max_dx, std::fabs(a->x[j] - b->x[j]) /
+                                  std::max({1.0, std::fabs(a->x[j]), std::fabs(b->x[j])}));
+    if (d.model.col_cost[j] != 0) continue;
+    mass_a += a->x[j];
+    mass_b += b->x[j];
+    positive_a += a->x[j] > tiny;
+    positive_b += b->x[j] > tiny;
+  }
+  std::printf(
+      "LPREPLAY_VERTEX dump=%s same_basis=%d max_dx=%.3g mass_native=%.10g "
+      "mass_beers=%.10g positive_native=%lld positive_beers=%lld\n",
+      baseName(dump).c_str(), same_basis ? 1 : 0, max_dx, mass_a, mass_b,
+      (long long)positive_a, (long long)positive_b);
+  std::fflush(stdout);
+}
+
 // The Beers LP arm against the in-solver outcome, where the in-solver
 // engine started from the dumped basis on a fresh engine (the only
 // situation a single-request replay reproduces).
@@ -928,6 +1001,7 @@ int main(int argc, char** argv) {
     }
     if ((o.agree || rs.size() > 1) && !agreement(path, rs, o.tolerance) && o.agree)
       failed = true;
+    vertexComparison(path, d, rs);
   }
   if (o.expect_captured) {
     std::printf("LPREPLAY_CAPTURED_TOTAL compared=%d\n", compared_total);
