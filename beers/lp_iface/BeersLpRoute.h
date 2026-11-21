@@ -48,9 +48,8 @@ struct BeersLpNodeStats {
   int64_t finite_iteration_attempts = 0;
   // The Beers LP node engine.
   int64_t loads = 0;          // workspace builds (model load)
-  int64_t seeds = 0;          // eager seeds after a native optimum
-  int64_t seed_failures = 0;  // seed not Optimal / objective mismatch
   int64_t native_starts = 0;  // cold start from the native basis (no engine state)
+  int64_t slack_starts = 0;   // cold start from the slack basis (no basis at all)
   int64_t status[beers::lp::kStatusCount] = {};      // by beers::lp::Status
   int64_t unreliable[beers::lp::kDeclineCount] = {};  // by beers::lp::Decline
   int64_t cold = 0, warm = 0, full_diffs = 0, zero_pivot = 0;
@@ -71,7 +70,7 @@ struct BeersLpNodeStats {
   int64_t iterations = 0, declined_iterations = 0;
   int64_t edits = 0;  // logged bound edits handed to warm solves
   double warm_seconds = 0, cold_seconds = 0, decline_seconds = 0;
-  double derive_seconds = 0, seed_seconds = 0, load_seconds = 0;
+  double derive_seconds = 0, load_seconds = 0;
   // Workspace totals, accumulated when a workspace is dropped.
   int64_t snapshots = 0, activations = 0, activation_failures = 0;
   double snapshot_seconds = 0, activation_seconds = 0, snapshot_mb = 0;
@@ -108,7 +107,7 @@ struct BeersLpNodeStats {
   double minor[10] = {0};  // builds, dim, input, fill, singletons, markowitz,
                            // dense, denseBuilds, denseArea, schur
   // The structural epochs that drop a loaded engine workspace (the next
-  // tree solve reloads and reseeds): rows added (cuts), rows deleted
+  // tree solve reloads and restarts the engine): rows added (cuts), rows deleted
   // (aging), and all drops (model loads, objective sense, raw access,
   // column events without a live state...).
   int64_t drops_all = 0, drops_row_add = 0, drops_row_delete = 0;
@@ -239,26 +238,20 @@ class BeersLpBackend::BeersLpRoute {
                 std::chrono::steady_clock::time_point whole_start,
                 LpSolveResult& result, Attempt& attempt);
   // After the native solve (`seconds`, `native_ticks` of it): the native
-  // ticks-per-iteration sample, the decline counters, the edit log restart,
-  // and the eager seed from a native optimum of a shaped request.
-  void afterNative(const Attempt& attempt, const LpSolveRequest& request,
-                   const LpSolveResult& result, double seconds,
-                   double native_ticks,
-                   std::chrono::steady_clock::time_point whole_start);
+  // ticks-per-iteration sample, the decline counters and the edit log
+  // restart.  No engine state follows a native solve: the next shaped
+  // request starts the engine from the native basis.
+  void afterNative(const Attempt& attempt, const LpSolveResult& result,
+                   double seconds, double native_ticks);
   // Engine solve of a shaped request: true if the engine answered `result`;
   // false with `attempted` = the declined pivots (the native solver
   // continues from the engine's basis).
   bool solve(const LpSolveRequest& request, LpCount iteration_limit,
              std::chrono::steady_clock::time_point whole_start,
              LpSolveResult& result, LpCount& attempted);
-  // Seed from the native optimum just computed (eager, so getBasis tags it).
-  void seed(const LpSolveResult& native, double seconds,
-            const std::atomic<bool>* interrupt);
-  // See BeersLpBackend::saveIterateForHints: with no engine loaded, seed the
-  // engine from the last native Optimal solve (a zero-edit engine solve
-  // from the native basis, kept only on the same objective); true when an
-  // engine holds the current state afterwards.
-  bool seedProbe(bool mip_workspace);
+  // See BeersLpBackend::saveIterateForHints: true when the live engine
+  // holds the current state (the probe pass base the engine solved).
+  bool probeStateHeld() const;
 
   // setBasis on the node route (a workspace is loaded and the basis fits
   // it): the live state when the tag names it, a cached checkpoint by tag,
@@ -334,7 +327,7 @@ class BeersLpBackend::BeersLpRoute {
   int report_level = -1;
   std::shared_ptr<BeersLpNodeState> live;
   std::shared_ptr<BeersLpNodeState> saved;
-  // The answer of the last engine solve or seed holds (current) and is
+  // The answer of the last engine solve holds (current) and is
   // last_result.
   bool current = false;
   LpSolveResult last_result;
@@ -376,14 +369,18 @@ class BeersLpBackend::BeersLpRoute {
   // Method::kPrimalIfFeasible.
   bool carried = false;
   bool post_decline = false;      // the last pair-tree solve was a decline
+  bool decline_optimal = false;   // ... and its native solve ended Optimal
   bool unproven_decline = false;  // last engine attempt: unproven_infeasible
 
  private:
   // The common part of drop and handOverFromRoot.
   void release();
+  // after_decline: the first engine solve after a decline whose native
+  // solve ended Optimal.
   bool solveOnce(const LpSolveRequest& request, LpCount iteration_limit,
                  std::chrono::steady_clock::time_point whole_start,
-                 LpSolveResult& result, LpCount& attempted);
+                 LpSolveResult& result, LpCount& attempted,
+                 bool after_decline);
   void fillResult(const beers::lp::Result& res, LpSolveResult& result) const;
   void chargeEffort(LpCount iterations);
   void buildEdits(bool incremental);

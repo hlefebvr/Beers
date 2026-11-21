@@ -22,6 +22,7 @@
 #include "beers/lp/DualSimplex.h"
 #include "beers/lp/Env.h"
 #include "beers/lp/Timers.h"
+#include "Highs.h"
 #include "mip/HighsLpRelaxation.h"
 #include "parallel/HighsParallel.h"
 
@@ -107,16 +108,16 @@ void scenarios() {
     BeersLpKernel kernel, reference;
     setup(kernel,model,true); setup(reference,model,false);
     compare(kernel,reference,"bootstrap");
-    compare(kernel,reference,"seed and zero pivot");
+    compare(kernel,reference,"zero pivot");
     check(kernel.nodeStats().accepted>0,"kernel gate actually fired");
-    const auto seeds_before_reconfigure=(kernel.nodeStats().seeds+kernel.nodeStats().native_starts);
+    const auto starts_before_reconfigure=(kernel.nodeStats().native_starts+kernel.nodeStats().slack_starts);
     LpSettings repeated_settings; repeated_settings.method=LpMethod::kDualSimplex;
     repeated_settings.presolve=LpToggle::kOff; repeated_settings.threads=LpThreads::kSerial;
     repeated_settings.primal_feasibility_tolerance=1e-7;
     repeated_settings.dual_feasibility_tolerance=1e-7;
     kernel.configure(repeated_settings);
     compare(kernel,reference,"identical settings retain engine state");
-    check((kernel.nodeStats().seeds+kernel.nodeStats().native_starts)==seeds_before_reconfigure,"repeated configure avoids tableau rebuild");
+    check((kernel.nodeStats().native_starts+kernel.nodeStats().slack_starts)==starts_before_reconfigure,"repeated configure avoids tableau rebuild");
     int unchanged_col=0; double unchanged_lo=0, unchanged_up=9;
     kernel.changeColBounds(1,&unchanged_col,&unchanged_lo,&unchanged_up);
     reference.changeColBounds(1,&unchanged_col,&unchanged_lo,&unchanged_up);
@@ -328,10 +329,11 @@ void sparseScenarios() {
   BeersLpKernel kernel,reference;
   setup(kernel,model,true); setup(reference,model,false);
   compareSparse(kernel,reference,"sparse bootstrap");
-  check(kernel.nodeStats().seeds==1,"seed after the native optimum");
+  check(kernel.nodeStats().slack_starts==1 && kernel.nodeStats().accepted==1,
+        "the first solve starts the engine from the slack basis");
   compareSparse(kernel,reference,"sparse zero pivot");
   check(kernel.nodeStats().accepted>0 && kernel.nodeStats().zero_pivot>0,"sparse accepted zero pivot");
-  compareExports(kernel,reference,"exports at seed");
+  compareExports(kernel,reference,"exports after the first solve");
   // Pins, releases and row pins with a nonzero rhs.
   for (int round=0;round<8;++round) {
     const int col=round%2; double lo=0, up=round%3==0 ? 0 : 10;
@@ -1018,17 +1020,17 @@ void routingHints() {
           std::abs(actual.objective-expected.objective)<1e-7,"routing native comparison");
   };
   request.hints=kLpHintNone; run(); run();
-  check(kernel.nodeStats().attempts==0 && (kernel.nodeStats().seeds+kernel.nodeStats().native_starts)==0 &&
+  check(kernel.nodeStats().attempts==0 && (kernel.nodeStats().native_starts+kernel.nodeStats().slack_starts)==0 &&
         kernel.nodeStats().accepted==0,"unhinted warm re-solves cannot prepare or repair independently");
   // The pure-pair tree bit is sufficient on its own.
   request.hints=kLpHintBilevelPairTree; run();
-  check(kernel.nodeStats().accepted>0 && (kernel.nodeStats().seeds+kernel.nodeStats().native_starts)>0,
+  check(kernel.nodeStats().accepted>0 && (kernel.nodeStats().native_starts+kernel.nodeStats().slack_starts)>0,
         "actual pair-tree hint activates independent preparation and repair");
-  const auto attempts=kernel.nodeStats().attempts,seeds=(kernel.nodeStats().seeds+kernel.nodeStats().native_starts);
+  const auto attempts=kernel.nodeStats().attempts,starts=(kernel.nodeStats().native_starts+kernel.nodeStats().slack_starts);
   const auto accepted=kernel.nodeStats().accepted;
   request.hints=kLpHintNone; run();
-  check(kernel.nodeStats().attempts==attempts && (kernel.nodeStats().seeds+kernel.nodeStats().native_starts)==seeds &&
-        kernel.nodeStats().accepted==accepted,"unhinted request cannot reseed after an independent episode");
+  check(kernel.nodeStats().attempts==attempts && (kernel.nodeStats().native_starts+kernel.nodeStats().slack_starts)==starts &&
+        kernel.nodeStats().accepted==accepted,"unhinted request cannot restart the engine after an independent episode");
   request.hints=kLpHintBilevelPairTree; run();
   check(kernel.nodeStats().accepted>accepted,"pair-tree hint routes again after an unhinted solve");
 }
@@ -1307,6 +1309,14 @@ void neutralRoutes() {
   check(reference.solve(request, ref) != LpReturn::kError, "routes: reference");
   check(lp->saveIterateForHints(kLpHintNone) == LpReturn::kWarning &&
         !lp->hintedIterateSaved(), "routes: no route for no hints");
+  check(lp->saveIterateForHints(probe) == LpReturn::kWarning && !lp->hintedIterateSaved(),
+        "routes: no checkpoint without an engine answer");
+  request.hints = probe;
+  check(lp->solve(request, res) != LpReturn::kError &&
+        res.route == LpSolveRoute::kSpecialised &&
+        std::abs(res.objective - ref.objective) < 1e-7,
+        "routes: the probe's first solve starts the engine from the standard basis");
+  request.hints = kLpHintNone;
   check(lp->saveIterateForHints(probe) == LpReturn::kOk && lp->hintedIterateSaved(),
         "routes: probe checkpoint held by the engine");
   const LpIndex col = 0; const double lo = 1.5, up = 10;
@@ -1548,6 +1558,123 @@ void columnAndCostEdits() {
   check(after_event_engine*10>=after_event*9,"edits: the engine answers the solves after column events");
 }
 
+
+// ---- Own bootstrap: engine starts without a native solve ----------------
+// The check LPs of the in-tree solver's agreement test (their LP
+// relaxations), read with the native reader.
+bool readCheckLp(const std::string& name,LpModel& m) {
+  Highs h; h.setOptionValue("output_flag",false);
+  if (h.readModel(std::string(BEERS_CHECK_LP_DIR)+"/"+name+".mps")==HighsStatus::kError) return false;
+  HighsLp lp=h.getLp(); lp.a_matrix_.ensureColwise();
+  m=LpModel();
+  m.num_col=lp.num_col_; m.num_row=lp.num_row_;
+  m.sense=lp.sense_==ObjSense::kMaximize ? LpSense::kMaximize : LpSense::kMinimize;
+  m.offset=lp.offset_;
+  m.col_cost=lp.col_cost_; m.col_lower=lp.col_lower_; m.col_upper=lp.col_upper_;
+  m.row_lower=lp.row_lower_; m.row_upper=lp.row_upper_;
+  m.a_start.assign(lp.a_matrix_.start_.begin(),lp.a_matrix_.start_.end());
+  m.a_index.assign(lp.a_matrix_.index_.begin(),lp.a_matrix_.index_.end());
+  m.a_value=lp.a_matrix_.value_;
+  return true;
+}
+// Same outcome as the native solver: status, and at Optimal the objective
+// within 1e-6 relative and the reported residuals within the tolerances.
+void checkAgainst(const LpSolveResult& a,const LpSolveResult& b,const std::string& l) {
+  check(a.status==b.status,l+": status");
+  if (a.status!=LpStatus::kOptimal) return;
+  check(std::abs(a.objective-b.objective)<=1e-6*std::max(1.0,std::abs(b.objective)),l+": objective");
+  check(a.max_primal_infeasibility<=1e-6 && a.max_dual_infeasibility<=1e-6,l+": residuals");
+}
+// The first hinted solve of a freshly loaded LP has no native basis: the
+// engine starts from the slack basis and answers it on its own (no native
+// solve, no seed); a decline is the only way to the native solver.
+void firstSolveWithoutBasis() {
+  const char* names[]={"adlittle","afiro","25fv47","e226","etamacro","israel",
+      "klein1","perold","scrs8","shell","stair","standata","standmps","sctest",
+      "refinery","forest6","greenbea","80bau3b","woodinfe","lseu","p0548","egout",
+      "bell5","flugpl","gesa2","dcmulti","qap04"};
+  int answered=0, declined=0;
+  for (const char* name:names) {
+    LpModel m;
+    check(readCheckLp(name,m),std::string(name)+": read");
+    BeersLpKernel kernel,reference;
+    setup(kernel,m,true); setup(reference,m,false);
+    check(!kernel.basisValid(),std::string(name)+": no basis before the first solve");
+    const auto a=solveWith(kernel,kLpInf), b=solveWith(reference,kLpInf);
+    const BeersLpNodeStats& s=kernel.nodeStats();
+    check(s.slack_starts==1 && s.native_starts==0,std::string(name)+": slack start");
+    checkAgainst(a,b,std::string("first solve ")+name);
+    if (a.route==LpSolveRoute::kSpecialised) ++answered;
+    else {
+      check(a.route==LpSolveRoute::kStandardAfterDecline && s.declined==1,
+            std::string(name)+": the native solver only after a decline");
+      ++declined;
+    }
+  }
+  std::cout<<"first solves without a basis: "<<answered<<" answered by the engine, "
+           <<declined<<" declined"<<std::endl;
+  check(answered>=24,"first solves without a basis: the engine answers almost all");
+}
+// A restart reloads the model (a structural reload drops the engine and the
+// native basis): the next solve starts the engine from the slack basis.
+void restartReload() {
+  LpModel m;
+  check(readCheckLp("afiro",m),"reload: read");
+  BeersLpKernel kernel,reference;
+  setup(kernel,m,true); setup(reference,m,false);
+  checkAgainst(solveWith(kernel,kLpInf),solveWith(reference,kLpInf),"reload: first solve");
+  const LpBasis before=[&]{ LpBasis b; kernel.getBasis(b); return b; }();
+  check(before.valid,"reload: basis after the first solve");
+  for (int round=0;round<2;++round) {
+    for (int j=0;j<m.num_col;j+=3) m.col_upper[j]=std::min(m.col_upper[j],500.0);
+    check(kernel.loadModel(m)!=LpReturn::kError && reference.loadModel(m)!=LpReturn::kError,
+          "reload: load");
+    const int64_t slack=kernel.nodeStats().slack_starts, loads=kernel.nodeStats().loads;
+    const auto a=solveWith(kernel,kLpInf), b=solveWith(reference,kLpInf);
+    checkAgainst(a,b,"reload: solve after the reload");
+    check(a.route==LpSolveRoute::kSpecialised,"reload: answered by the engine");
+    check(kernel.nodeStats().slack_starts==slack+1 && kernel.nodeStats().loads==loads+1,
+          "reload: a fresh workspace from the slack basis");
+    const int col=1; const double lo=0, up=10;
+    kernel.changeColBounds(1,&col,&lo,&up); reference.changeColBounds(1,&col,&lo,&up);
+    checkAgainst(solveWith(kernel,kLpInf),solveWith(reference,kLpInf),"reload: warm after the reload");
+  }
+}
+// After a decline the native solver answers; the next request starts the
+// engine from the basis that solve left (no seed solve and no agreement
+// check) and the engine answers it.
+void reseedAfterDecline() {
+  // min -x0, x0 - x1 <= 1, x >= 0: unbounded.  The node route does not
+  // answer unboundedness (no cost edits, no primal phase 2 on its LPs) and
+  // declines; the native solver proves it.  Bounding x1 makes it a node LP.
+  LpModel m;
+  m.num_col=2; m.num_row=1; m.sense=LpSense::kMinimize; m.offset=0;
+  m.col_cost={-1,0};
+  m.col_lower={0,0}; m.col_upper={kLpInf,kLpInf};
+  m.row_lower={-kLpInf}; m.row_upper={1};
+  m.a_start={0,1,2}; m.a_index={0,0}; m.a_value={1,-1};
+  BeersLpKernel kernel,reference;
+  setup(kernel,m,true); setup(reference,m,false);
+  const BeersLpNodeStats& s=kernel.nodeStats();
+  const auto a=solveWith(kernel,kLpInf), b=solveWith(reference,kLpInf);
+  check(s.declined==1 && a.route==LpSolveRoute::kStandardAfterDecline,
+        "reseed: the unbounded LP is declined");
+  check(a.status==b.status,"reseed: the native answer");
+  const auto native_starts=s.native_starts, attempts=s.attempts;
+  const int col=1; const double lo=0;
+  double up=5;
+  kernel.changeColBounds(1,&col,&lo,&up); reference.changeColBounds(1,&col,&lo,&up);
+  compareSparse(kernel,reference,"reseed: the next node");
+  check(kernel.lastResult().route==LpSolveRoute::kSpecialised,"reseed: the next node is the engine's");
+  check(s.native_starts==native_starts+1 && s.attempts==attempts+1 && s.post_decline_cold==1,
+        "reseed: the engine starts from the native basis");
+  up=3;
+  kernel.changeColBounds(1,&col,&lo,&up); reference.changeColBounds(1,&col,&lo,&up);
+  compareSparse(kernel,reference,"reseed: warm after the restart");
+  check(s.native_starts==native_starts+1 && kernel.lastResult().route==LpSolveRoute::kSpecialised,
+        "reseed: warm, no further start");
+}
+
 int main(int argc,char** argv) {
   // Kernel cycle counters on by default here, for the reports (off by
   // default in the solver); BEERS_LP_TIMERS follows the solver's switch
@@ -1561,6 +1688,7 @@ int main(int argc,char** argv) {
     sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth(); keptTallyIncremental();
     rawObjectiveEscape(); routingHints(); rootCutLoop(); rootHandOver(); neutralRoutes(); cleanupStartVertex();
     cleanupMaximize(); columnAndCostEdits();
+    firstSolveWithoutBasis(); restartReload(); reseedAfterDecline();
     denseSequence(12,80,false); denseSequence(13,80,false);
     std::cout<<"Beers LP node-LP tests passed\n";
   }

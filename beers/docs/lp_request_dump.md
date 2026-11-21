@@ -158,7 +158,8 @@ beers-lp-replay DUMP... [--arms native,native-presolve,beers-lp,presolve-beers-l
                 [--time-limit S] [--agree] [--tolerance T]
                 [--beers-config auto|cold|node|lane] [--beers-perturb on|off]
                 [--request-limits on|off] [--method dual|dumped]
-                [--start dumped|slack] [--sequence] [--roundtrip] [--expect-captured]
+                [--start dumped|slack] [--cold-entry route|on|off] [--sequence]
+                [--roundtrip] [--expect-captured]
 ```
 
 One solve per arm and dump, on the calling thread. Arms:
@@ -195,7 +196,11 @@ Limits: `--time-limit` (default 600 s) bounds each solve; with
 too (the backend default when the request set none). `--method dumped` runs
 the dumped method on the native arms instead of dual simplex (a zero-cost
 root LP is solved with primal simplex in the solver). `--start slack`
-ignores the dumped basis.
+ignores the dumped basis. `--cold-entry` sets the entry perturbation of the
+Beers LP arm's cold entry from a basis: `route` (default) as the node
+configuration's rule above (root requests), `on` always, `off` never; the
+node route itself also perturbs its slack starts and its first start after
+a decline, which a single dump does not tell apart.
 
 Output, one line per solve:
 
@@ -228,7 +233,12 @@ Per dump also `LPREPLAY_DUMP` (what the file holds, with the captured
 outcome), with several arms or `--agree` `LPREPLAY_AGREE` (definitive
 statuses Optimal / Infeasible / Unbounded must be equal, Optimal objectives
 within `--tolerance`, default 1e-6 relative; `--agree` makes a disagreement
-exit status 2), with `--roundtrip` `LPREPLAY_ROUNDTRIP` (the file reloads and
+exit status 2), when the `native` and the `beers-lp` arm both end Optimal
+`LPREPLAY_VERTEX` (`same_basis`, `max_dx` the largest column difference
+relative to max(1, |x|), `mass_native` / `mass_beers` the multiplier mass:
+the sum of the values of the zero-cost columns, on a KKT model its dual
+block, and `positive_native` / `positive_beers` how many of them exceed
+1e-9), with `--roundtrip` `LPREPLAY_ROUNDTRIP` (the file reloads and
 rewrites byte for byte, and the native backend loaded with the model returns
 it bit for bit) and with `--expect-captured` `LPREPLAY_CAPTURED`.
 

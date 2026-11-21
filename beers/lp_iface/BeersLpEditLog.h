@@ -108,7 +108,7 @@ constexpr double kBeersLpTickScale = 0.59;
 
 // The node route's cap on the raw charge (2026-11-15 tick-clock follow-up
 // report): at most kBeersLpTickCap x (iterations + 1) x
-// the backend's native ticks per iteration (its seed and fallback solves),
+// the backend's native ticks per iteration (its native solves),
 // once kBeersLpTickCapMinIterations native iterations were sampled; applied
 // before kBeersLpTickScale.  It arms only on large-LP trees (seed-0 census, 28
 // cells: nursesched-medium, co-100, supportcase6, h80x6320d; never on the

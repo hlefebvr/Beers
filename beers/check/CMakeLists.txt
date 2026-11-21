@@ -29,6 +29,9 @@ if(BUILD_BEERS)
     Threads::Threads)
   target_compile_features(beers-test-lp-node-lp PRIVATE cxx_std_17)
   set_target_properties(beers-test-lp-node-lp PROPERTIES UNITY_BUILD OFF)
+  # The check LPs of the agreement test (first solves without a basis).
+  target_compile_definitions(beers-test-lp-node-lp PRIVATE
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
   add_test(NAME beers_unit_lp_node_lp COMMAND beers-test-lp-node-lp)
   add_executable(beers-test-lp-factor TestBeersLpFactor.cpp)
   target_link_libraries(beers-test-lp-factor PRIVATE ${PROJECT_NAMESPACE}::highs)

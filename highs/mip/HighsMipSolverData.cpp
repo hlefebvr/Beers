@@ -1421,8 +1421,8 @@ void HighsMipSolverData::complementarityProbeSeedLp(
   // recovery: that recovery costs orders of magnitude more than the probe LP
   // and replaces the warm basis wholesale.
   complprobelp->setNoRecoveryResolve();
-  // Its warm re-solves may run on the node engine (the probe route);
-  // the first solve after the copy stays native.
+  // Its solves may run on the node engine (the probe route), the first
+  // one from the basis the copy inherited.
   complprobelp->setBeersLpProbeContext(true);
   // Cost perturbation stays ON for probe LPs -- it is LOAD-BEARING, not just
   // anti-cycling: the PERTURBED dual objective crossing the cutoff triggers
@@ -2979,9 +2979,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         main_lp->sniffGuardTo(*sniff_lp);
         lp = sniff_lp.get();
         // The probe route on the copy's own engine.  Its first
-        // solve (warm, against the pass base) stays native; its optimum
-        // seeds the engine and becomes the checkpoint every sniff side
-        // starts from.  Without that checkpoint the copy stays native.
+        // solve (warm, against the pass base) starts the engine from the
+        // basis the copy inherited; its optimum becomes the checkpoint
+        // every sniff side starts from.  Without that checkpoint (the
+        // solve declined to the native solver) the copy stays native.
         if (lp->beersLpProbeEnabled() && !size_native) {
           const int64_t census_it0 = lp->getNumLpIterations();
           const auto census_t0 = std::chrono::steady_clock::now();

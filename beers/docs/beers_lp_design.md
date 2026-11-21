@@ -221,9 +221,11 @@ O(column length).
 ## 7. Degeneracy, shifts and their removal
 
 - **Entry perturbation** (Koberstein 2005, section 6.3.1): on warm solves
-  that enter with primal infeasibility, zero-cost structurals get a
-  random cost shift of bounded magnitude, with the sign of their finite
-  lower bound; not on large LPs (`BEERS_LP_PERTURB_MAX_ROWS`) and not on
+  that enter with primal infeasibility, and on a cold entry from a basis
+  when the request asks for it (`Request::perturbColdEntry`; the node
+  adapter asks for it on root requests, slack starts and the first start
+  after a decline), zero-cost structurals get a random cost shift of
+  bounded magnitude, with the sign of their finite lower bound; not on large LPs (`BEERS_LP_PERTURB_MAX_ROWS`) and not on
   LPs with many free structurals (the free-column rule). Wrong signs the
   perturbation creates are repaired by cost shifts only, never by
   flipping a boxed column across its range; those shifts land at a small

@@ -495,15 +495,15 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
            lpsolver->routesHints(kLpHintBilevelRoot)) {
     request.hints |= kLpHintBilevelRoot | kLpHintBilevelPairTree;
   }
-  // The complementarity probe's private LP copy, past its first
-  // (native) solve: each forced side is bound edits since the previous
-  // solve (the release of the last side, decided sides, the new force)
-  // under the probe's cutoff and iteration cap.  Also the pre-sniff
-  // copy and the parallel pass's side workers (setSideThreadMode copies,
-  // own backend and engine per thread), which get the probe context too.
+  // The complementarity probe's private LP copy: its first solve (the
+  // pass base, from the basis the copy inherited) and each forced side,
+  // bound edits since the previous solve (the release of the last side,
+  // decided sides, the new force) under the probe's cutoff and iteration
+  // cap.  Also the pre-sniff copy and the parallel pass's side workers
+  // (setSideThreadMode copies, own backend and engine per thread), which
+  // get the probe context too.
   else if (beers_lp_probe_context_ && beersLpProbeEnabled() &&
-           solves_since_load_ > 0 && lpsolver->basisValid() &&
-           probeGuardRoutes()) {
+           lpsolver->basisValid() && probeGuardRoutes()) {
     request.hints |= kLpHintComplProbe;
     if (pair_model) request.hints |= kLpHintBilevelPairTree;
   }
@@ -512,7 +512,6 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
   // A probe solve the route would carry (specialised route, or the
   // standard solver under the guard's native sample) feeds the guard.
   const bool guard_solve = beers_lp_probe_context_ && beersLpProbeEnabled() &&
-                           solves_since_load_ > 0 &&
                            (probe_hinted || probe_guard_.phase ==
                                                 ProbeRouteGuard::kNativeSample);
   if (probe_guard_release_ && !probe_hinted) {

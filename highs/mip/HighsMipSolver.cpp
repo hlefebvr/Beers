@@ -1507,11 +1507,11 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
         cont(line);
       }
       std::snprintf(line, sizeof(line),
-                    "bootstrap: %lld loads, %lld seeds (%lld refused), %lld "
-                    "cold starts, %lld cold restores, %lld drops",
-                    (long long)rc.workspace_loads, (long long)rc.seeds,
-                    (long long)rc.seed_failures, (long long)rc.cold_starts,
-                    (long long)rc.cold_restores, (long long)rc.drops);
+                    "bootstrap: %lld loads, %lld cold starts (%lld from "
+                    "slack), %lld cold restores, %lld drops",
+                    (long long)rc.workspace_loads, (long long)rc.cold_starts,
+                    (long long)rc.slack_starts, (long long)rc.cold_restores,
+                    (long long)rc.drops);
       cont(line);
       std::snprintf(line, sizeof(line),
                     "standard: %lld solves, %lld it, %.2fs",

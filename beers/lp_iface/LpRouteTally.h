@@ -48,10 +48,11 @@ struct LpRouteClassCounts {
 struct LpRouteCounts {
   LpRouteClassCounts cls[kLpRouteClassCount];
   // Bootstrap and state: specialised-solver workspaces built (model load),
-  // seeds from a standard optimum (and those refused), cold starts from the
-  // standard basis, setBasis misses (cold restore), structural drops.
-  int64_t workspace_loads = 0, seeds = 0, seed_failures = 0;
-  int64_t cold_starts = 0, cold_restores = 0, drops = 0;
+  // cold starts from the standard basis or, without one, from the slack
+  // basis (slack starts are also counted apart), setBasis misses (cold
+  // restore), structural drops.
+  int64_t workspace_loads = 0, cold_starts = 0, slack_starts = 0;
+  int64_t cold_restores = 0, drops = 0;
   // Standard-solver solves on instances that carry a route: unhinted or
   // unshaped requests and bootstrap solves (fallbacks are counted per
   // class above).
@@ -72,7 +73,7 @@ void lpRouteTallyIterations(LpRouteClass cls, int64_t engine,
 void lpRouteTallySeconds(LpRouteClass cls, double engine_seconds,
                          double fallback_seconds);
 enum class LpRouteStateEvent {
-  kWorkspaceLoad = 0, kSeed, kSeedFailure, kColdStart, kColdRestore, kDrop
+  kWorkspaceLoad = 0, kColdStart, kSlackStart, kColdRestore, kDrop
 };
 void lpRouteTallyState(LpRouteStateEvent event);
 void lpRouteTallyStandard(int64_t iterations, double seconds);

@@ -173,10 +173,9 @@ class BeersLpBackend : public LpSolverInterface {
   LpReturn saveIterate() override;
   LpReturn restoreIterate() override;
   void notifyExternalChange(uint32_t changes) override;
-  // saveIterateForHints seeds the engine from the last standard Optimal
-  // solve when none is loaded (the complementarity probe's pass base;
-  // MIP-node workspace settings unless `hints` carries
-  // kLpHintBilevelPairTree) and keeps it as the checkpoint.
+  // saveIterateForHints keeps the live engine's state as the checkpoint
+  // when the engine answered the last solve (the complementarity probe's
+  // pass base); otherwise no checkpoint is held.
   // leaveHintedRoute releases the live engine WITHOUT handing its basis to
   // the standard backend (the probe route guard): the next standard solve
   // continues from that backend's own iterate.
