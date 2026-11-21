@@ -17,8 +17,9 @@
 // warm from the engine's basis.  No entry perturbation below 1000 rows
 // (kLanePerturbRows).  The native model is always kept current (the
 // fallback), its solution is not.  A request with a work limit or work
-// deadline is left to the native solver before any engine work (counted
-// as clamp_native), and the lane restarts cold afterwards.
+// deadline is answered under an engine work limit of what the request may
+// still be charged: a limit that binds ends the solve at the work-limit
+// status with a valid basis, and the next lane solve continues warm.
 #ifndef LP_IFACE_BEERS_LP_CLEANUP_LANE_H_
 #define LP_IFACE_BEERS_LP_CLEANUP_LANE_H_
 
@@ -47,8 +48,14 @@ struct BeersLpCleanupStats {
   int64_t iterations = 0, primal_iterations = 0;
   double seconds = 0, fallback_seconds = 0, ticks = 0;
   // Lane cap: solves stopped by the lane's own iteration cap (then
-  // re-solved natively) and clamped requests left to the native solver.
-  int64_t cap_declines = 0, cap_iterations = 0, clamp_native = 0;
+  // re-solved natively).
+  int64_t cap_declines = 0, cap_iterations = 0;
+  // Work-limited requests: those the limit ended (work-limit status),
+  // those that arrived with nothing left, and the work they were allowed
+  // and charged (the allowance of a request is what its limit or deadline
+  // left at entry).
+  int64_t work_limited = 0, work_stops = 0, no_work = 0;
+  double work_allowed = 0, work_charged = 0;
   // Cold solves that start from the slack basis (no native basis to
   // seed them), their iterations and seconds.
   int64_t cold_slack = 0, cold_slack_iterations = 0;

@@ -905,8 +905,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     Attempt& attempt) {
   const uint32_t routed = kLpHintBilevelPairTree | kLpHintComplProbe |
                           kLpHintBilevelRoot | kLpHintMipTree;
-  // a node LP of a heuristic search on an LP copy; the one class whose
-  // work-limited requests the route takes.
+  // a node LP of a heuristic search on an LP copy.
   attempt.dive = (request.hints & kLpHintDive) != 0 &&
                  !(request.hints & (kLpHintComplProbe | kLpHintBilevelRoot));
   const bool work_limited =
@@ -916,7 +915,6 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
       request.start == LpStart::kWarm && !standard().nativeSolveRequired() &&
       standard().resolvedMethod(request.method) == LpMethod::kDualSimplex &&
       request.presolve != LpToggle::kOn &&
-      (!work_limited || attempt.dive) &&
       iteration_limit > 0 &&
       (request.time_limit < kLpInf ||
        standard().solveDefaults().time_limit == kLpInf) &&
@@ -950,8 +948,6 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     } else {
       const int k =
           request.presolve == LpToggle::kOn ? 0
-          : (request.work_limit < kLpInf || request.work_deadline < kLpInf)
-              ? 1
           : standard().resolvedMethod(request.method) != LpMethod::kDualSimplex
               ? 2
           : request.start != LpStart::kWarm ? 3
@@ -967,8 +963,6 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     } else {
       const int k =
           request.presolve == LpToggle::kOn ? 0
-          : (request.work_limit < kLpInf || request.work_deadline < kLpInf)
-              ? 1
           : standard().resolvedMethod(request.method) != LpMethod::kDualSimplex
               ? 2
           : request.start != LpStart::kWarm ? 3
@@ -994,13 +988,10 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
   if (enabled && (request.hints & routed)) {
     lpRouteTallyEvent(route_class, LpRouteEvent::kOffered);
     if (!attempt.shape) {
-      lpRouteTallyEvent(route_class, work_limited && !attempt.dive
-                                         ? LpRouteEvent::kClamped
-                                         : LpRouteEvent::kUnshaped);
+      lpRouteTallyEvent(route_class, LpRouteEvent::kUnshaped);
       // The first rule of the shape test the request fails.
       const LpRouteRefusal rule =
-          work_limited && !attempt.dive ? LpRouteRefusal::kWorkLimit
-          : request.start != LpStart::kWarm ? LpRouteRefusal::kStart
+          request.start != LpStart::kWarm ? LpRouteRefusal::kStart
           : standard().nativeSolveRequired() ? LpRouteRefusal::kBackend
           : standard().resolvedMethod(request.method) !=
                   LpMethod::kDualSimplex
@@ -1035,10 +1026,10 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     if (attempt.root || attempt.mip || attempt.dive)
       std::copy(stats.unreliable, stats.unreliable + beers::lp::kDeclineCount,
                 unreliable_before);
-    // A work-limited dive request: what the solve may still be charged.
+    // A work-limited request: what the solve may still be charged.
     const bool dive_limited = attempt.dive && work_limited;
-    const double effort_before = dive_limited ? b.effort() : 0.0;
-    work_left = dive_limited ? work_stop - effort_before : kLpInf;
+    const double effort_before = work_limited ? b.effort() : 0.0;
+    work_left = work_limited ? work_stop - effort_before : kLpInf;
     const auto engine_start = std::chrono::steady_clock::now();
     const bool ok =
         solve(request, iteration_limit, whole_start, result, attempt.attempted);

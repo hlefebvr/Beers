@@ -689,7 +689,7 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
                                             : configured_iteration_limit;
 
   // ---- Cleanup lane ----
-  bool clean_declined = false, clean_engine_declined = false;
+  bool clean_declined = false;
   const LpRouteClass clean_class = (request.hints & kLpHintFaceLp)
                                        ? LpRouteClass::kFace
                                        : LpRouteClass::kCleanup;
@@ -702,7 +702,6 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
     ++clean_->stats().solves;
     lpRouteTallyEvent(clean_class, LpRouteEvent::kOffered);
     const LpMethod method = standard_->resolvedMethod(request.method);
-    const int64_t clamped_before = clean_->stats().clamp_native;
     const int64_t iterations_before = clean_->stats().iterations;
     double charged = 0;
     LpRouteRefusal rule = LpRouteRefusal::kBackend;
@@ -730,14 +729,8 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
       if (charged != 0) standard_->addExternalEffort(charged);
       ++clean_->stats().fallbacks;
       clean_declined = true;
-      // A work-limited request (clamp) is left to the standard solver
-      // before any engine work; the tally tells it from an engine decline.
-      clean_engine_declined = clean_->stats().clamp_native == clamped_before;
     }
-    if (clean_declined && !clean_engine_declined) {
-      lpRouteTallyEvent(clean_class, LpRouteEvent::kClamped);
-      lpRouteTallyRefused(clean_class, LpRouteRefusal::kWorkLimit);
-    } else if (clean_engine_declined) {
+    if (clean_declined) {
       lpRouteTallyEvent(clean_class, LpRouteEvent::kDeclined);
       lpRouteTallyIterations(clean_class, 0,
                              clean_->stats().iterations - iterations_before,
@@ -805,7 +798,7 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
     result.simplex_iterations += attempted_engine_pivots;
   if (attempt.declined || clean_declined)
     result.route = LpSolveRoute::kStandardAfterDecline;
-  if (clean_engine_declined) {
+  if (clean_declined) {
     lpRouteTallyIterations(clean_class, 0, 0,
                            std::max<LpCount>(0, result.simplex_iterations));
     lpRouteTallySeconds(clean_class, 0, seconds);

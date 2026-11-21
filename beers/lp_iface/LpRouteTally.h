@@ -37,8 +37,10 @@ constexpr int kLpRouteClassCount = 7;
 // on is `offered`; it is either `answered` by the specialised solver,
 // `declined` (attempted, then solved by the standard solver in the same
 // call), or solved by the standard solver without an attempt (`unshaped`:
-// the request is not the route's shape; `clamped`: it carries a work
-// limit the route does not take).
+// the request is not the route's shape).  `clamped` counted requests
+// refused for their work limit; every route answers those under an engine
+// work limit now, so the column stays 0 and is kept for the report's
+// format.
 struct LpRouteClassCounts {
   int64_t offered = 0, answered = 0, declined = 0, unshaped = 0, clamped = 0;
   int64_t engine_iterations = 0;    // iterations of answered solves
@@ -48,20 +50,19 @@ struct LpRouteClassCounts {
 };
 
 // The first shape rule a request failed when a route or lane did not take
-// it (the `unshaped` and `clamped` counts of its class, by rule).
+// it (the `unshaped` count of its class, by rule).
 enum class LpRouteRefusal {
   kPresolve = 0,     // the request asks for presolve
   kMethod,           // not the route's simplex method
   kStart,            // not a warm start (node route)
   kBackend,          // the standard solver must run (trace, callback chain,
                      // crossed bound) or the route cannot load the model
-  kWorkLimit,        // a work limit or work deadline
   kIterationLimit,   // no iteration left
   kTimeLimit,        // no time left, or a time limit the request does not
                      // carry
   kInterrupt,        // the interrupt flag is already raised
 };
-constexpr int kLpRouteRefusalCount = 8;
+constexpr int kLpRouteRefusalCount = 7;
 
 // Solves of a sub-solver's blocks (the alternating-direction heuristic
 // solves each of its two blocks on a solver object of its own), counted by
@@ -107,7 +108,7 @@ enum class LpRouteEvent {
   kOffered = 0, kAnswered, kDeclined, kUnshaped, kClamped
 };
 void lpRouteTallyEvent(LpRouteClass cls, LpRouteEvent event);
-// The rule behind a kUnshaped or kClamped event.
+// The rule behind a kUnshaped event.
 void lpRouteTallyRefused(LpRouteClass cls, LpRouteRefusal rule);
 const char* lpRouteRefusalName(LpRouteRefusal rule);
 void lpRouteTallyIterations(LpRouteClass cls, int64_t engine,
