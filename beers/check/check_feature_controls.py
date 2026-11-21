@@ -171,6 +171,27 @@ for name in ("bilevel_parallel_tree", "bilevel_root_lp_race",
 out = run(["-j", "2", "-o", "bilevel_parallel_tree=on"])
 assert re.search(r"^  Threads +2$", out, re.M), out
 assert re.search(r"^  Deterministic +no$", out, re.M), out
+# Raw thread settings reach the actual MIP scheduling policy, including when
+# they override -j. Compare the runtime diagnostic with the banner; checking
+# only the latter previously missed a serial tree behind a parallel header.
+for args, threads, parallel in (
+    (["-j", "2"], 2, True),
+    (["-o", "threads=2"], 2, True),
+    (["-j", "2", "-o", "threads=1"], 1, False),
+    (["-o", "threads=2", "-o", "parallel=off"], 2, False),
+    (["-o", "threads=2", "-o", "parallel=choose"], 2, False),
+    (["--serial-tree", "-o", "threads=2"], 2, False),
+    (["--serial-tree", "-o", "threads=2", "-o", "parallel=on"], 2, True),
+):
+    out = run([*args, "-o", "mip_max_nodes=1"], code=4)
+    assert re.search(r"^  Threads +" + str(threads) + r"$", out, re.M), out
+    expected = "on" if parallel else "off"
+    assert re.search(r"\[parallel\] threads=" + str(threads) +
+                     r" +tree-search=" + expected, out), out
+    if threads > 1:
+        expected = "parallel" if parallel else "serial"
+        assert re.search(r"^  Tree search +" + expected + r"$", out, re.M), out
+
 rows = features(run([]))
 assert rows[0] == "all defaults", rows
 assert any(r.startswith("no effect (one thread): ") and
@@ -236,6 +257,11 @@ quiet = run(["-o", "bilevel_lambda_probing=off", "-o", "bilevel_lambda_probing=o
 assert "Overrides" not in quiet, quiet
 quiet = run(["-o", "bilevel_node_cut_globalization=on"], verbose=False)
 assert re.search(r"^  Notice +bilevel_node_cut_globalization=on has no effect", quiet, re.M), quiet
+quiet = run(["-b", "pseudocost"], verbose=False)
+assert re.search(r"^  Branching +pseudocost, automatic point$", quiet, re.M), quiet
+quiet = run(["-b", "pseudocost", "-o", "mip_complementarity_branching_rule=0"],
+            verbose=False)
+assert re.search(r"^  Branching +max-product, automatic point$", quiet, re.M), quiet
 quiet = run(["-o", "mip_complementarity_branching_rule=1",
              "-o", "mip_complementarity_branching_point=node", "--memory-limit", "1"], verbose=False)
 assert re.search(r"^  Branching +pseudocost, node solution$", quiet, re.M), quiet

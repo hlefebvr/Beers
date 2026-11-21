@@ -1285,24 +1285,24 @@ KktReformulation::configure(Count threads, bool output,
         ::beers::util::hgs_param(model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
         ::beers::util::hgs_param(model_, util::SolverIntParam::OUTPUT_FLAG, IntValue(output ? 1 : 0), false);
         ::beers::util::hgs_set_string_option(model_, "presolve", presolve);
-        // Parallel tree search is a SEPARATE switch from the thread count:
-        // HighsMipSolver::getMaxNumWorkers() returns 1 unless the HiGHS
-        // option `parallel` is "on" (its default is "choose", which the MIP
-        // side reads as off).  -j alone therefore never reaches the worker
-        // machinery; the option bilevel_parallel_tree (default on) does.
-        // Meaningless at one thread.
-        if (features_.bilevel_parallel_tree && threads >= 2)
-          ::beers::util::hgs_set_string_option(model_, "parallel", "on");
         if (random_seed != 0)
           ::beers::util::hgs_set_int_option(model_, "random_seed",
                                                      HighsInt(random_seed));
-        // Raw passthrough LAST, so it overrides the values set above.  HiGHS
-        // parses the string into the option's own type; a bad name or value
-        // is a usage error and must not run silently on the defaults.
+        // Raw options override the API settings. Derive the automatic tree
+        // switch only after the last thread override, and preserve any raw
+        // parallel setting (including an explicit "choose").
+        bool parallel_overridden = false;
         for (const auto& kv : highs_options)
-          if (model_.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
-            throw std::runtime_error("option: HiGHS rejected '"
-                                     + kv.first + "=" + kv.second + "'");
+          {
+            if (model_.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
+              throw std::runtime_error("option: HiGHS rejected '"
+                                       + kv.first + "=" + kv.second + "'");
+            parallel_overridden |= kv.first == "parallel";
+          }
+        if (!parallel_overridden)
+          model_.setOptionValue("parallel",
+            features_.bilevel_parallel_tree && model_.getOptions().threads >= 2
+              ? "on" : "off");
         // Work budgets do not constrain the requested thread count. Only a
         // single-thread run can promise deterministic scheduling; keep that
         // path serial even if a raw parallel option was supplied.

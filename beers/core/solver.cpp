@@ -450,8 +450,18 @@ resolved_options(const Options& options)
         probe.setOptionValue("threads", HighsInt(options.threads()));
         probe.setOptionValue("mip_complementarity_branching_rule",
                              HighsInt(options.branching_rule()));
+        bool parallel_overridden = false;
         for (const auto& kv : options.highs_options())
-          probe.setOptionValue(kv.first, kv.second);
+          {
+            probe.setOptionValue(kv.first, kv.second);
+            parallel_overridden |= kv.first == "parallel";
+          }
+        const auto& resolved = probe.getOptions();
+        if (!parallel_overridden)
+          probe.setOptionValue("parallel",
+            resolved.bilevel_parallel_tree && resolved.threads >= 2 ? "on" : "off");
+        if (det_effort() && resolved.threads == 1)
+          probe.setOptionValue("parallel", "off");
         return probe.getOptions();
       }
 
@@ -592,8 +602,7 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
         // without it cannot be misread as a parallel tree search.
         if (effective_threads > 1)
           std::cout << lg::log_row("Tree search",
-                                   resolved.bilevel_parallel_tree ? "parallel"
-                                                           : "serial");
+                                   resolved.parallel == "on" ? "parallel" : "serial");
         // The root LP methods that race at this thread count (one entry:
         // no race); the Relaxation row in the Root block names the winner.
         {

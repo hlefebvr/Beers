@@ -89,13 +89,15 @@ docs/determinism.md, "Auxiliary-LP clock"). Solver LP/certification services
 debit this allowance, with a fixed admission charge for zero-pivot calls; the
 remaining separation/node pool is respected. `should_stop()` also checks the
 global hard wall deadline. Callbacks must use deterministic own iteration limits
-for computation outside those services. Fixed-backend reproducibility assumes
+for computation outside those services. Single-thread, fixed-backend reproducibility assumes
 the callback itself is deterministic and the global deadline does not bind.
 
-`BEERS_DETERMINISTIC=1` serializes the bilevel algorithm even if multiple threads
-are requested. `=0` retains the parallel tree/root probe/root race/PADM lanes and
-wall budgets. See [determinism.md](determinism.md) for backend-local work units,
-limits and the superseded historical wall-pool compromise.
+`BEERS_DETERMINISTIC=1` selects work budgets at every thread count. Multiple
+threads still enable the parallel tree/root probe/root race/PADM lanes; their
+completion and injection order can change the search, so parallel runs are not
+deterministic. `=0` explicitly selects wall budgets without changing the thread
+count. See [determinism.md](determinism.md) for backend-local work units, limits
+and the superseded historical wall-pool compromise.
 
 The context and sink are **not thread-safe**: call services and submissions
 only from the thread running `run()`. In wall mode, `follower_response` uses
