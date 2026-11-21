@@ -305,6 +305,13 @@ struct Config {
   // subtree prunes rather than node-LP statuses, and its unproven declines
   // are rare, so it keeps the certified rule at no measurable cost.
   bool certifiedInfeasible = false;
+  // The engine answers the LP on its own: no fallback solver re-solves a
+  // declined solve (a cold LP solved to the end, as the replay driver's
+  // cold configuration does).  The node route and the cleanup lane leave it
+  // off: there a decline costs one native re-solve, so the engine gives up
+  // early.  With it on, the dual loop recovers where it would otherwise
+  // decline (beers_lp_design.md, sections 6 and 7).
+  bool standalone = false;
   // Farkas ray conditioning (the check itself is exact for the chosen
   // vector, so these only affect how often a ray is certified):
   // one refinement step of ybar on the basic columns, and ray entries

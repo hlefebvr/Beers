@@ -5218,7 +5218,7 @@ DualSimplex::LoopStep DualSimplex::checkStall(IterLoop& L) {
       flushPositionX();
       posCarry_ = false;
       ++counters_.stalls;
-      if (++stallCount_ >= 2) {
+      if (++stallCount_ >= 2 && !cfg_.standalone) {
         finish(res, Status::kUnreliable, Decline::kStall);
         return LoopStep::kReturn;
       }
