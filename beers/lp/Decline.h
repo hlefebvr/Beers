@@ -43,12 +43,25 @@ enum class Decline : int {
   kCount
 };
 
-// Array widths of counters indexed by status / decline reason.
+// Restarts a solve takes by itself before it ends Unreliable
+// (Config::recoverDeclines; beers_lp_design.md, section 7.2), in the order
+// they are tried.
+enum class Recovery : int {
+  kNone = 0,
+  kFreshBasis,  // the basis the declined attempt reached, installed afresh
+  kEntryBasis,  // the basis the solve started from, installed afresh
+  kCount
+};
+
+// Array widths of counters indexed by status / decline reason / recovery
+// step.
 constexpr int kStatusCount = int(Status::kInterrupted) + 1;
 constexpr int kDeclineCount = int(Decline::kCount);
+constexpr int kRecoveryCount = int(Recovery::kCount);
 
 const char* statusName(Status status);
 const char* declineName(Decline reason);
+const char* recoveryName(Recovery step);
 
 }}  // namespace beers::lp
 

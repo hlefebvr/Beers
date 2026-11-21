@@ -99,4 +99,18 @@ const char* declineName(Decline reason) {
   return "?";
 }
 
+const char* recoveryName(Recovery step) {
+  switch (step) {
+    case Recovery::kNone:
+      return "none";
+    case Recovery::kFreshBasis:
+      return "fresh_basis";
+    case Recovery::kEntryBasis:
+      return "entry_basis";
+    case Recovery::kCount:
+      break;
+  }
+  return "?";
+}
+
 }}  // namespace beers::lp
