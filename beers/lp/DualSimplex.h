@@ -1434,7 +1434,12 @@ class DualSimplex {
   double verifyObjErr_ = 0;  // objective error measured by the last verification
   bool polishing_ = false;
   int accuracyFailuresThisSolve_ = 0;
+  // Shift removals (and final dual checks) of this solve that left dual
+  // infeasibility; the solve declines at the fourth.
   int shiftRounds_ = 0;
+  // The Harris tolerance, in units of tolD, of the ratio tests after the
+  // first of them (tieLadder).
+  static constexpr double kHarrisAfterFailedRemoval = 1e-6;
   // Zero-cost ray exemptions.  A nonbasic q whose primal direction
   // (alphaCol_ = B^{-1} a_q) is unblocked, a recession direction (residual
   // checked) and costs nothing up to 1e-9 relative / rayZeroFraction tolD_q

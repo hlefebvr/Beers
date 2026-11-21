@@ -4723,7 +4723,21 @@ void DualSimplex::tieLadder(Pivot& P) {
   const double sign = P.sign;
   // Cost perturbation of tied ratio-test candidates (degeneracy ladder).
   const double candTol = tol_.candidate;
-  const double harrisF = 0.5 + 0.49 * std::min(itersSinceRefactor_, 100) / 100.0;
+  // The Harris tolerance ramps from 0.5 to 0.99 tolD with the iterations
+  // since the refactor.  After a shift removal of this solve left dual
+  // infeasibility the ratio test is the textbook one for the rest of the
+  // solve (a tolerance of kHarrisAfterFailedRemoval tolD): the dual step is
+  // the smallest ratio, so it turns no reduced cost of the group
+  // wrong-signed and needs no cost shift to repair one.  With the slack
+  // the loop can repeat itself: the Harris steps leave wrong signs within
+  // tolD, shifts repair them, the removal of the shifts leaves the same
+  // dual infeasibility, the primal clean-up returns at the first primal
+  // infeasibility, and the dual loop makes the same pivots and the same
+  // shifts again until the removal rounds are used up.  The price is the
+  // pivot size the slack buys; the acceptance threshold of the pivot is
+  // unchanged.
+  const double harrisF =
+      shiftRounds_ > 0 ? kHarrisAfterFailedRemoval : 0.5 + 0.49 * std::min(itersSinceRefactor_, 100) / 100.0;
   bool ties = degenerateSteps_ >= cfg_.perturbAfterDegenerate && !(cfg_.perturbFreeAbort >= 4 && perturbFreeAborted_) &&
               !tieLadderOff_;
   const bool pinGate = ties && cfg_.tiePinnedGate && (cfg_.tiePinnedMinRows <= 0 || m_ >= cfg_.tiePinnedMinRows);

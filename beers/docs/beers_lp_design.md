@@ -203,6 +203,20 @@ a seeded tie-break. The Harris tolerance ramps from 0.5 to 0.99 tolD over
 the first 100 updates after a refactor. A pivot below the acceptance
 threshold rejects the row for the solve.
 
+After a shift removal of the solve left dual infeasibility, the ratio test
+is the textbook one for the rest of the solve (Harris tolerance 1e-6 tolD,
+`kHarrisAfterFailedRemoval`). With the slack the loop can repeat itself:
+Harris steps leave wrong signs within tolD, shifts repair them, their
+removal leaves the same dual infeasibility, the primal clean-up returns at
+the first primal infeasibility, and the dual loop makes the same pivots
+and shifts again until the three removal rounds are used up (measured on
+general20-20-10-20-20-4 under `-r mip-lp`: bit-equal pivots in every
+round, 115 pivots per declined attempt on a 103-row LP). The smallest-ratio
+step turns no reduced cost wrong-signed. Replays of 498 dumped LPs of that
+instance that declined for this reason: 427 still declined before, 247
+with the standalone step of the recovery chain (section 7.2), 50 with this
+rule as well; every answer has the native solver's status and objective.
+
 DSE weights are exact at a cold install (blocked BTRANs) and carried by
 variable across restores; on the cleanup lane an approximate update
 without the tau FTRAN is used.
