@@ -343,6 +343,14 @@ class Engine {
   // 1.  false: no state (pending), another generation or row set.
   bool wrongSignedUnfixes(const double* colLower, const double* colUpper, const double* rowLower,
                           const double* rowUpper, int64_t& wrongUnfix) const;
+  // The variables whose bounds in this state differ from a node's bounds
+  // (original units): the bound edits a solve from this state applies at
+  // the node.  On boxed columns (the binary and integer branchings of an
+  // integer tree) an edit leaves no dual infeasibility, so this count, not
+  // wrongSignedUnfixes, tells two starts of a node apart.  false: no state
+  // (pending), another generation or row set.
+  bool boundDifferences(const double* colLower, const double* colUpper, const double* rowLower,
+                        const double* rowUpper, int64_t& differences) const;
 
  private:
   friend struct MemoryTally;
