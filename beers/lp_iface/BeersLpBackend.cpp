@@ -145,13 +145,16 @@ LpReturn BeersLpBackend::configure(const LpSettings& settings) {
   // The node owner reapplies its sticky recipe on every solve. Bounds,
   // methods, logging and thread policy do not invalidate packed arithmetic.
   // A changed dual tolerance does, including any saved numerical snapshot:
-  // the engines are dropped.  A changed primal tolerance alone keeps the
-  // node route's workspace, its checkpoints and kept starts and the state
-  // of the last solve, which the caller may still read (a caller that
-  // tightens the tolerance for one solve restores it before it reads the
-  // answer); the route's next solve applies the new tolerance to the
-  // workspace in place (BeersLpRoute::solveOnce).  The cleanup lane loads
-  // its own tolerance from the settings and is dropped as before.
+  // the engines are to be dropped.  A changed primal tolerance alone keeps
+  // the node route's workspace, its checkpoints and kept starts; the
+  // route's next solve applies the new tolerance to the workspace in place
+  // (BeersLpRoute::solveOnce).  The cleanup lane loads its own tolerances
+  // from the settings and is to be dropped on either change.
+  // No drop happens here: the answer of the last solve stays the one the
+  // caller reads (a caller that tightens a tolerance for one solve restores
+  // it before it reads the answer).  The drop is recorded and applied
+  // before the next solve, edit, basis change or checkpoint call
+  // (applyPendingDrop).
   const LpSolveDefaults old = standard_->solveDefaults();
   const bool primal_changed = settings.primal_feasibility_tolerance >= 0 &&
                               settings.primal_feasibility_tolerance !=
@@ -160,9 +163,10 @@ LpReturn BeersLpBackend::configure(const LpSettings& settings) {
       settings.dual_feasibility_tolerance >= 0 &&
       settings.dual_feasibility_tolerance != old.dual_feasibility_tolerance;
   if (dual_changed) {
-    dropEngineState();
+    pending_drop_ = PendingDrop::kEngines;
   } else if (primal_changed) {
-    clean_->drop();
+    if (pending_drop_ == PendingDrop::kNone)
+      pending_drop_ = PendingDrop::kCleanupLane;
     route_->primal_tolerance_moved = true;
   }
   return standard_->configure(settings);
@@ -235,9 +239,18 @@ bool BeersLpBackend::honoursInterrupt(LpMethod method) const {
 }
 
 void BeersLpBackend::dropEngineState() {
+  pending_drop_ = PendingDrop::kNone;
   route_->drop();
   clean_->drop();
   handed_.valid = false;
+}
+
+void BeersLpBackend::applyPendingDrop() {
+  if (pending_drop_ == PendingDrop::kEngines)
+    dropEngineState();
+  else if (pending_drop_ == PendingDrop::kCleanupLane)
+    clean_->drop();
+  pending_drop_ = PendingDrop::kNone;
 }
 
 // ---- Model ----------------------------------------------------------------------
@@ -336,6 +349,7 @@ LpReturn BeersLpBackend::changeObjectiveOffset(double offset) {
 
 LpReturn BeersLpBackend::changeColCosts(LpIndex num, const LpIndex* cols,
                                       const double* cost) {
+  applyPendingDrop();
   route_->noteCostEdits();
   clean_->noteEdits(2, num, cols);
   return standard_->changeColCosts(num, cols, cost);
@@ -343,6 +357,7 @@ LpReturn BeersLpBackend::changeColCosts(LpIndex num, const LpIndex* cols,
 
 LpReturn BeersLpBackend::changeColCostsRange(LpIndex from, LpIndex to,
                                            const double* cost) {
+  applyPendingDrop();
   route_->noteCostEdits();
   clean_->noteEditRange(2, from, to);
   return standard_->changeColCostsRange(from, to, cost);
@@ -351,6 +366,7 @@ LpReturn BeersLpBackend::changeColCostsRange(LpIndex from, LpIndex to,
 LpReturn BeersLpBackend::changeColBounds(LpIndex num, const LpIndex* cols,
                                        const double* lower,
                                        const double* upper) {
+  applyPendingDrop();
   route_->invalidateResult();
   route_->noteEdits(true, num, cols);
   clean_->noteEdits(0, num, cols);
@@ -360,6 +376,7 @@ LpReturn BeersLpBackend::changeColBounds(LpIndex num, const LpIndex* cols,
 LpReturn BeersLpBackend::changeColBoundsRange(LpIndex from, LpIndex to,
                                             const double* lower,
                                             const double* upper) {
+  applyPendingDrop();
   route_->invalidateResult();
   route_->noteEditRange(true, from, to);
   clean_->noteEditRange(0, from, to);
@@ -369,6 +386,7 @@ LpReturn BeersLpBackend::changeColBoundsRange(LpIndex from, LpIndex to,
 LpReturn BeersLpBackend::changeRowBounds(LpIndex num, const LpIndex* rows,
                                        const double* lower,
                                        const double* upper) {
+  applyPendingDrop();
   route_->invalidateResult();
   route_->noteEdits(false, num, rows);
   clean_->noteEdits(1, num, rows);
@@ -378,6 +396,7 @@ LpReturn BeersLpBackend::changeRowBounds(LpIndex num, const LpIndex* rows,
 LpReturn BeersLpBackend::changeRowBoundsRange(LpIndex from, LpIndex to,
                                             const double* lower,
                                             const double* upper) {
+  applyPendingDrop();
   route_->invalidateResult();
   route_->noteEditRange(false, from, to);
   clean_->noteEditRange(1, from, to);
@@ -386,6 +405,7 @@ LpReturn BeersLpBackend::changeRowBoundsRange(LpIndex from, LpIndex to,
 
 LpReturn BeersLpBackend::changeCoefficient(LpIndex row, LpIndex col,
                                          double value) {
+  applyPendingDrop();
   // A loaded engine workspace carries its basis across the change (the
   // next engine solve refactors from it on the edited matrix).
   LpBasis carried;
@@ -409,6 +429,7 @@ LpReturn BeersLpBackend::addRows(LpIndex num, const double* lower,
                                const double* upper, LpIndex num_nz,
                                const LpIndex* start, const LpIndex* index,
                                const double* value) {
+  applyPendingDrop();
   // Checked first, as the standard backend checks it: a refused add changes
   // nothing, so the engine does not follow it.
   const bool valid =
@@ -439,6 +460,7 @@ LpReturn BeersLpBackend::addCols(LpIndex num, const double* cost,
                                const double* lower, const double* upper,
                                LpIndex num_nz, const LpIndex* start,
                                const LpIndex* index, const double* value) {
+  applyPendingDrop();
   // Checked first, as the standard backend checks it: a refused add
   // changes nothing.  A loaded engine workspace carries its basis across
   // the add, the new columns nonbasic at a bound.
@@ -471,6 +493,7 @@ LpReturn BeersLpBackend::addCols(LpIndex num, const double* cost,
 }
 
 LpReturn BeersLpBackend::deleteRowsRange(LpIndex from, LpIndex to) {
+  applyPendingDrop();
   const LpIndex m0 = numRows();
   // a loaded engine workspace deletes the rows in place.
   const bool engine =
@@ -495,6 +518,7 @@ LpReturn BeersLpBackend::deleteRowsRange(LpIndex from, LpIndex to) {
 }
 
 LpReturn BeersLpBackend::deleteRowsMask(LpIndex* mask) {
+  applyPendingDrop();
   const LpIndex m0 = numRows();
   const bool engine = route_->rowEventReady();
   LpIndex deleted = 0;
@@ -521,6 +545,7 @@ LpReturn BeersLpBackend::deleteRowsMask(LpIndex* mask) {
 }
 
 LpReturn BeersLpBackend::deleteColsRange(LpIndex from, LpIndex to) {
+  applyPendingDrop();
   const LpIndex n0 = numCols();
   // A loaded engine workspace carries its basis across the delete, with
   // the positions of deleted basic columns given to logicals.
@@ -545,6 +570,7 @@ LpReturn BeersLpBackend::deleteColsRange(LpIndex from, LpIndex to) {
 }
 
 LpReturn BeersLpBackend::deleteColsMask(LpIndex* mask) {
+  applyPendingDrop();
   const LpIndex n0 = numCols();
   LpBasis carried;
   std::vector<uint8_t> del(size_t(n0), 0);
@@ -586,6 +612,7 @@ LpReturn BeersLpBackend::getBasis(LpBasis& basis) const {
 }
 
 LpReturn BeersLpBackend::setBasis(const LpBasis& basis) {
+  applyPendingDrop();
   clean_->markCold();
   clean_->setCurrent(false);
   if (route_->restore(basis)) return LpReturn::kOk;
@@ -646,6 +673,9 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
     return LpReturn::kError;
   }
 
+  // Engine state a settings change made stale goes before any route sees
+  // the request.
+  applyPendingDrop();
   const auto whole_start = std::chrono::steady_clock::now();
   native_engine_iterations_ = 0;
   const LpCount configured_iteration_limit =
@@ -971,6 +1001,7 @@ LpReturn BeersLpBackend::tableauColumn(LpIndex col, LpSparseVector& column) {
 LpReturn BeersLpBackend::setPrimalStart(LpIndex num, const double* col_values) {
   if (col_values == nullptr || num != numCols() || num <= 0)
     return LpReturn::kError;
+  applyPendingDrop();
   route_->abandon();
   return standard_->setPrimalStart(num, col_values);
 }
@@ -982,6 +1013,7 @@ const double* BeersLpBackend::dualEdgeWeights() const {
 }
 
 LpReturn BeersLpBackend::saveIterate() {
+  applyPendingDrop();
   if (route_->live) {
     route_->saved = route_->live;
     return LpReturn::kOk;
@@ -993,6 +1025,7 @@ LpReturn BeersLpBackend::saveIterate() {
 LpReturn BeersLpBackend::saveIterateForHints(uint32_t hints) {
   if (!(hints & (kLpHintBilevelPairTree | kLpHintComplProbe)))
     return LpReturn::kWarning;
+  applyPendingDrop();
   if (!route_->probeStateHeld()) return LpReturn::kWarning;
   if (saveIterate() != LpReturn::kOk || !route_->saved) return LpReturn::kWarning;
   return LpReturn::kOk;
@@ -1007,6 +1040,7 @@ void BeersLpBackend::leaveHintedRoute() {
 bool BeersLpBackend::hintedIterateSaved() const { return route_->saved != nullptr; }
 
 LpReturn BeersLpBackend::restoreIterate() {
+  applyPendingDrop();
   if (route_->saved) {
     route_->live = route_->saved;
     route_->current = false;
@@ -1026,11 +1060,13 @@ void BeersLpBackend::notifyExternalChange(uint32_t changes) {
 // ---- Starts of queued nodes -----------------------------------------------------
 
 void BeersLpBackend::keepStart(LpStartTag& tag) {
+  applyPendingDrop();
   uint64_t serial;
   if (route_->startSerial(tag, serial)) route_->store.keep(serial, tag);
 }
 
 void BeersLpBackend::releaseStart(const LpStartTag& tag) {
+  applyPendingDrop();
   uint64_t serial;
   if (route_->startSerial(tag, serial))
     route_->store.release(serial, tag.holder.get());
@@ -1040,6 +1076,7 @@ void BeersLpBackend::preferStart(const LpStartTag& tag) {
   // The next pair-tree node solve starts from the parent's state
   // when the start the tree reinstalled would leave a dual phase 1
   // (BeersLpRoute::parentStart).
+  applyPendingDrop();
   uint64_t serial;
   if (!route_->startSerial(tag, serial)) return;
   ++route_->stats.parent_requests;
@@ -1090,6 +1127,7 @@ const beers::lp::DualSimplex* BeersLpBackend::cleanupEngine() const {
 }
 
 void BeersLpBackend::enableCleanup(bool on) {
+  applyPendingDrop();
   clean_->drop();
   clean_->setEnabled(on);
 }
