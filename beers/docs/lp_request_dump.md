@@ -173,14 +173,15 @@ One solve per arm and dump, on the calling thread. Arms:
 Beers LP configurations (`--beers-config`, default `auto`: `node` for tree
 and probe dumps, `lane` for cleanup and face dumps, `cold` otherwise):
 
-- `cold`: what a cold solve with no fallback behind it should use. Taken from
-  the cleanup lane's cold start, minus what serves only the cleanup LPs:
+- `cold`: what a cold solve with no fallback behind it should use: a
+  standalone engine (`Config::standalone`, see
+  [beers_lp_design.md, sections 6 to 8](beers_lp_design.md#6-the-dual-simplex-iteration)):
   certified infeasibility (an Infeasible answer is proven with the
-  tolerance-relaxed Farkas test), no entry perturbation (`--beers-perturb on`
-  turns it on, also for the cold solve); the engine's exact DSE update and
-  the native tolerances rather than the lane's approximate update and 1e-9
-  primal tolerance, which the lane chose for the cleanup LPs' conditioning
-  and per-call cost.
+  tolerance-relaxed Farkas test), the standalone recoveries and the
+  standalone entry perturbation (`--beers-perturb off` leaves the solve
+  unperturbed); the engine's exact DSE update and the native tolerances
+  rather than the lane's approximate update and 1e-9 primal tolerance, which
+  the lane chose for the cleanup LPs' conditioning and per-call cost.
 - `node`: the node route's workspace (pair-tree hint: the artificial box as
   the phase-1 side; probe LPs of models without pairs: no entry
   perturbation), the engine defaults otherwise.

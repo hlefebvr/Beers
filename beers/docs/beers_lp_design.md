@@ -192,6 +192,27 @@ DSE weights are exact at a cold install (blocked BTRANs) and carried by
 variable across restores; on the cleanup lane an approximate update
 without the tau FTRAN is used.
 
+**Standalone solves** (`Config::standalone`: no fallback re-solves a
+decline, as for a cold LP solved to the end; the node route and the
+cleanup lane leave it off) keep the iterate dual feasible and recover where
+the engine would otherwise decline:
+
+- Harris group members the step turns wrong-signed are cost-shifted back
+  to the feasible side at once instead of being left for the exit
+  cleanup; left in place they return as candidates with a negative
+  ratio, which clamps the step to zero.
+- Candidates below the pivot threshold that end the step (a free
+  nonbasic with a noise reduced cost and |alpha| between the candidate
+  and the pivot tolerance pins the Harris bound just below zero) are
+  passed without a flip (`RatioTest::Input::passSmall`) and cost-shifted
+  when the step leaves them wrong-signed; a row is rejected only when
+  every candidate is below the threshold.
+- A rejected row after basis updates is retried from a fresh factor;
+  rejections do not decline by count; when only rejected rows are left
+  infeasible, the marks are cleared and the rows retried from a fresh
+  factor, once per pivot made since the last clear, before the solve
+  declines.
+
 The eligible partition (`EligibleRows`) keeps, per row, the entries of
 nonbasic non-fixed columns first; entering and leaving columns move in
 O(column length).
@@ -212,7 +233,15 @@ O(column length).
   rows.
 - **Stall**: a window without objective progress triggers a bounded local
   perturbation, then Unreliable. A solve that keeps making progress ends
-  at the engine's iteration cap (section 1) instead.
+  at the engine's iteration cap (section 1) instead. A standalone solve
+  (section 6) perturbs at every stall window and never declines for a
+  stall: on a degenerate optimal face the dual objective is constant and
+  the primal infeasibility sum is not monotone, so the progress test fails
+  on solves that do converge; the iteration cap bounds them.
+- **Standalone entry perturbation**: a standalone solve takes the entry
+  perturbation on its cold entry, at every size and on every structural
+  (costed columns too, as the recipe specifies); the free-column rule
+  still applies.
 - **Shifts** (a cost shift c_j += -d_j recorded in a list) repair
   wrong-signed reduced costs at install, after releases and in the ratio
   test. At optimality every shift is removed and d recomputed; a dual
