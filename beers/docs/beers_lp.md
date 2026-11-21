@@ -135,6 +135,7 @@ engine answers.
 | node separation and cut-aging re-solves under the tree route | tree hint | with the node route | on |
 | root LP re-solves of a pure-pair model after its first solve (separation rounds, cut aging, bound tightening) | `kLpHintBilevelRoot` + pair-tree hint | `bilevel_node_lp_root_resolves` | on |
 | node LPs of trees with integer columns or without pairs and of sub-MIP trees, their separation / aging / conflict re-solves and strong-branching trials | `kLpHintMipTree` (trials: + `kLpHintTrial`) | `bilevel_node_lp_mip_trees` | on |
+| node LPs of heuristic searches on LP copies (the complementarity neighbourhood search CLNS, the dives of the stock neighbourhood heuristics) and their conflict re-solves, with their work deadline | `kLpHintDive` + the hint of the model's tree nodes | `bilevel_node_lp_dives` | on |
 | root complementarity probe, every solve of the probe LP after the pass's first | `kLpHintComplProbe` (+ pair-tree hint on a pure-pair model) | with the node route | on |
 | probe pre-sniff copy and parallel side workers | `kLpHintComplProbe` | with the node route | on |
 | λ-cleanup LP | `kLpHintBilevelCleanup` | `bilevel_node_lp_cleanup_lane` | on |
@@ -153,7 +154,8 @@ engine answers.
   a route again, behind `bilevel_node_lp_mip_trees` (section 4.2, integer-tree
   route); an earlier one was measured neutral at campaign scale (campaign
   `64a9de5ec`: within 1 % on both families) against the tuned HiGHS LP
-  solver and removed. Heuristic dives stay native. The root re-solves have a route again
+  solver and removed. Heuristic dives and the neighbourhood search have a
+  route behind `bilevel_node_lp_dives` (section 4.2, dive route). The root re-solves have a route again
   (section 4.2); an earlier one, measured against the tuned solver (root
   seconds geomean 1.002), was removed in October 2026.
 - Two prototype engines (a dense tableau and a LAPACK-anchored revised
@@ -720,9 +722,9 @@ zero-cost primal start, the root race, the interior point start), re-solves
 of the first root evaluation while LP presolve is still on (tallied
 `unshaped`), every solve of a model with integer columns or without pairs
 (the tree route does not serve them, and the plain-MIP runs keep the native
-LPs), sub-MIP roots, and every other LP object of the root (CLNS and heuristic
-copies, the race lanes, the SD probe and EF, the recovery LP; the probe
-copies have the probe route from their first solve on). `bilevel_node_lp_root_resolves=off`
+LPs), sub-MIP roots, and every other LP object of the root (the race lanes,
+the SD probe and EF, the recovery LP; the probe copies have the probe route
+from their first solve on, the CLNS and heuristic copies the dive route). `bilevel_node_lp_root_resolves=off`
 drops the hint. `BEERS_LP_NODE_ROOT` reports the route (section 6).
 
 #### Integer-tree route
@@ -739,7 +741,7 @@ aging and conflict contexts of section 4.2 cover the node's other re-solves.
 Under these contexts `solveLpWith` gives the request `kLpHintMipTree`, and
 `kLpHintTrial` inside a trial context, when the option is on and the LP's
 backend routes the hint. Pure-pair main trees keep the pair-tree hint; roots,
-heuristic dives, probes and side workers get no hint.
+probes and side workers get no hint, heuristic searches the dive route's.
 
 - **Shape and workspace.** The shape test is the tree route's. The first
   shaped request builds the workspace with the settings of the probe
@@ -778,6 +780,69 @@ heuristic dives, probes and side workers get no hint.
 `BEERS_LP_NODE_MIP_TREE` reports the route per backend and the tally row
 `mip` of the solving report's `LP routes` block sums it over the run.
 
+#### Dive route
+
+`bilevel_node_lp_dives` (default on) routes the node LPs of heuristic
+searches. Such a search runs on a private copy of a relaxation's LP
+(`HighsLpRelaxation` copy constructor, `clone()` of the backend): the
+complementarity neighbourhood search CLNS at the root
+(`HighsPrimalHeuristics::complementarityLns`, one copy per rung) and the
+dives of the stock neighbourhood heuristics on models without pairs. The
+search sets a dive context on its LP around each node evaluation and around
+the conflict re-solve of an infeasible node
+(`HighsLpRelaxation::setBeersLpDiveContext`, set by `HighsSearch` when the
+search is a heuristic one, also during the root evaluation). Under it
+`solveLpWith` gives the request the class marker `kLpHintDive` together with
+the hint the model's tree nodes carry: the pair-tree hint on a pure-pair
+main model, `kLpHintMipTree` otherwise. The workspace settings, the starts
+and the accessors are those of that tree route; the tally class is `dive`.
+
+- **Work deadline.** In deterministic mode every CLNS node LP carries the
+  rung's work deadline (the budget left, in effort units of the LP). The
+  dive class is the one class whose work-limited requests the node route
+  takes. `trySolve` turns the deadline into the work the request may still
+  be charged, and the engine gets it as `Request::workLimit` in the units of
+  its iteration work, divided by `kBeersLpTickScale`, the rate at which the
+  effort charge books that work (section 4.8; where the charge cap binds the
+  charge is lower, so the limit stays on the safe side). The engine stops at
+  the first iteration that starts with the limit spent (`Result::workStop`;
+  a deterministic stop, no clock), and the route answers
+  `LpStatus::kWorkLimit` with the native status the standard backend reports
+  for a work stop. The charge of a limited solve therefore exceeds its
+  limit by at most the last iteration's work; a request that arrives with no
+  work left is answered as a work stop without a pivot. The search reads the
+  status as it does from the standard solver (the node is closed, the rung
+  ends).
+- **Cheap load of a copy.** A copy has no engine state: its first dive
+  solve builds a workspace and starts cold from the basis the copy inherited.
+  Most of a workspace build is the engine's LP table (scaling the matrix,
+  the row-wise copy: 80-85 % of the load on the dense xuLarge models). A
+  backend and the copies cloned from it share one slot for that table
+  (`BeersLpSharedTable`): the first workspace load of the group builds the
+  table and fills the slot, every later load of the group takes it
+  (`DualSimplex::load(const LpData&, ...)`), and a clone of a backend with a
+  loaded workspace gets that workspace's table. The table is immutable; its
+  holders may run on different threads. Two rules make a workspace on a
+  shared table the workspace a load of the model would have built:
+  - a backend leaves the slot when its matrix, costs, objective sense or
+    offset change (every structural event, every cost edit), and takes a
+    fresh one;
+  - only the table of a load is offered, never one a row event rebuilt
+    (appended rows are scaled by another rule than a load uses), and not
+    after a cost edit.
+
+  The bounds a load reads (its count of free columns) come from the
+  backend's current bounds, and the first solve passes the current bounds in
+  full. The slot serves every route's loads, not only the dive copies': the
+  probe copies and the tree's reload after the root hand-over take the root
+  LP's table too.
+
+`BEERS_LP_NODE_DIVE` reports the route per LP copy (section 6); the tally
+row `dive` sums it over the run. Not on the route: the λ-cleanup LPs of a
+CLNS node, which carry the rung's work deadline and go to the standard
+solver from the cleanup lane (tallied `clamped` in the `cleanup` row,
+section 4.3).
+
 ### 4.3 Cleanup lane
 
 `BeersLpCleanupLane` answers `kLpHintBilevelCleanup` solves with a resident
@@ -787,8 +852,8 @@ engine of its own.
   the cold primal start from a basis the caller just set), no presolve, no
   crossed bound, no trace or callback chain, positive limits, no raised
   interrupt. Requests with
-  a work deadline (clamped root-overlay and deterministic-worker solves) go
-  native.
+  a work deadline (clamped root-overlay, deterministic-worker and
+  neighbourhood-search cleanup solves) go native.
 - **Warm and cold.** Warm solves apply the column-bound, row-side and cost
   edits since the previous lane solve and run kAuto (primal phase 2 after
   cost-only edits, else dual); cold requests, the first solve and every
@@ -1340,6 +1405,7 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_ROOT` | the backend was offered root re-solves | `level`, `solves`, `shaped`, `accepted`, `declined`, `iters` (of the accepted ones), `native_starts`, `loads` (workspace loads by root re-solves; more than one: rebuilt after a reload), `handovers` (first tree solves after root re-solves that restarted the engine from the root's basis), `unreliable` (declines by reason), `unshaped` (by the first shape rule failed: `presolve`, `work`, `method`, `cold`, `other`) |
 | `BEERS_LP_NODE_PROBE_GUARD` | at a guard verdict | `verdict`, sampled iterations and microseconds per iteration of both solvers, `nat_solves`, `ratio`, work per iteration |
 | `BEERS_LP_NODE_MIP_TREE` | the backend was offered integer-tree solves | `level`, `solves`, `shaped`, `accepted`, `declined`, `iters` (of the accepted ones), `native_starts`, `loads`, `load_s` / `solve_s` (workspace loads and engine solves of the backend), `engine_s` / `native_s` (accepted solves; declined or unshaped ones, whole call), `trials`, `trial_accepted`, `trial_declined`, `trial_iters`, `parent_triggers` / `parent_starts` (named parents compared, taken), `warm` / `cold`, `unreliable` (declines by reason), `unshaped` (as for the root route) |
+| `BEERS_LP_NODE_DIVE` | the backend was offered dive solves (an LP copy of a heuristic search) | `level`, `solves`, `shaped`, `accepted`, `declined`, `iters` (of the accepted ones), `native_starts`, `loads`, `shared_loads` (loads on the shared table of the model), `load_s` / `solve_s` (workspace loads and engine solves of the copy), `engine_s` / `native_s`, `work_limited` (shaped solves with a work limit or deadline), `work_stops` (ended by it), `no_work` (arrived with no work left), `work_allowed` / `work_charged` (effort units over the limited solves), `warm` / `cold`, `unreliable` (declines by reason), `unshaped` (as for the root route; a work limit is no shape failure here) |
 | `BEERS_LP_NODE_MIP` | always | `level`, structural `drops`, of which by `row_add` / `row_delete` |
 | `BEERS_LP_NODE_ROWS` | always | append / delete batches and rows, `event_drops` (events that still dropped the engine), `active_deletes`, `block_refactors` (forced by a block slack leaving), reconciliations (`reconciles`, `_appends`, `_drops`, `_active`) |
 | `BEERS_LP_NODE_COLS` | always | `cost_edits` (cost-edit batches a loaded workspace took), column and coefficient events that carried the basis: `add_events` / `cols_appended`, `delete_events` / `cols_deleted`, `repairs` (deleted basic columns replaced by a logical chosen on the live factor), `fills` (positions given to the first nonbasic logicals), `coef_events` |
@@ -1378,12 +1444,13 @@ route:
 
 (lseu-0.900000, `-r lp-lp -t 60 -j 1`.)
 
-Per class (`tree`, `probe`, `cleanup`, `face`, `root`; the root row is the
-root LP's re-solves, section 4.2): `offered` (hinted requests
+Per class (`tree`, `probe`, `cleanup`, `face`, `root`, `mip`, `dive`; the root row is the
+root LP's re-solves, the dive row the heuristic searches' node LPs,
+section 4.2): `offered` (hinted requests
 on an LP whose route is on) = `answered` (the engine's result returned) +
 `declined` (engine attempt, then the standard solver in the same call) +
 `unshaped` (not the route's shape) + `clamped` (a work limit the route does
-not take); iterations of answered solves, of declined attempts and of the
+not take; the dive class takes them); iterations of answered solves, of declined attempts and of the
 fallback solves; wall seconds. `bootstrap`: engine workspaces built (model
 loads, both lanes), engine cold starts from the standard basis or, without
 one, from the slack basis (counted apart), `setBasis` misses (cold restores),
@@ -1436,9 +1503,14 @@ of the timing recovery round (the `-Bsymbolic-functions` link,
 ## 8. Threading
 
 - Each `BeersLpBackend` owns its route, lane, workspace and engines; engine
-  objects are never shared between backends, so concurrent backends (tree
-  workers, probe copies, parallel probe side workers) share nothing.
-  `clone()` copies the engine switches, never engine state.
+  state is never shared between backends, so concurrent backends (tree
+  workers, probe copies, parallel probe side workers, heuristic copies)
+  share no mutable state. `clone()` copies the engine switches, never engine
+  state.
+- The one object backends share is the engine's immutable LP table of a
+  model (section 4.2, dive route): the slot is guarded by a mutex, the
+  table is only read, and its memory-tally mark is atomic (each workspace's
+  tally counts the table).
 - An engine and its checkpoints are used on the thread that owns the
   backend; the epoch sleep and the tally run in the owner's memory check.
 - `retainedBytes()` is the one cross-thread read (a relaxed atomic the
@@ -1499,10 +1571,12 @@ contracts are in the documents named.
 | primal simplex from any basis (`Method::kPrimal`, primal phase 1): 240 generated LPs (feasible, infeasible, unbounded; every bound type, degenerate, scaled, both senses) from the slack basis, a random basis and warm after bound edits against the native dual and primal simplex, with independent KKT, Farkas and primal-ray checks; targeted cases (infeasible slack basis, given infeasible basis, degenerate end, free columns, equality rows, infeasible, unbounded after phase 1, `kPrimalIfFeasible`, limits inside phase 1 and their continuation); a 3000 x 4000 LP by kPrimal and kDual | `beers_unit_lp_primal` |
 | no incremental verification accepts what the full pass rejects (cross-check on synthetic sequences and the fixture trace) | `beers_unit_lp_verify_cache`, `_fixture` |
 | no engine state shared across threads | `beers_unit_lp_threads` |
+| dive route: copies agree with the standard solver; a copy on the shared table solves bitwise as a copy that loaded the model; no sharing after a cost edit or a row event; a work limit or deadline that binds ends at the work-limit status with the charged work within 1.1 x the limit, and the solve continues to the optimum; six copies on six threads on one table reproduce their serial traces bitwise | `beers_unit_lp_node_lp` cases `diveRoute`, `diveWorkCap`, `diveCopiesThreads` |
+| dive route on and off prove the same optimum, the on arm answering dive node LPs under their work deadline on shared tables; at three threads in wall-clock mode | `beers_lp_dives_{bmilplib_110_10,bmilplib_410_8,miplp_bmilplib_110_10,j3_rndgraph-25_1-3-3_002}` |
 | reproducible real-data coverage: a native node-LP trace of `bmilplib_110_10` captured at test time, converted by `beers-lp-trace-bases`, with its `.pinopt` sidecar; a missing fixture or zero tested bases fails | `beers_lp_fixture_*` (`BEERS_TEST_LP_FIXTURE_REQUIRED=1`) |
 | probe route, rebase, idle fixings, guard verdicts, value gate and cap-out miss run | `beers_lp_probe_*` |
 | engine on and off prove the same status and objective (and the reference optimum), the on arm answering node LPs on the engine | `beers_lp_off_matched_*` |
-| ordinary MIPs: the reference optimum by default (integer-tree route), and unchanged trees with `bilevel_node_lp_mip_trees=off` against the engine off | `beers_plain_mip_identity` (5 MIPs, counts of the in-tree LP side on x86-64 Linux) |
+| ordinary MIPs: the reference optimum by default (integer-tree and dive routes), and unchanged trees with `bilevel_node_lp_mip_trees=off` and `bilevel_node_lp_dives=off` against the engine off | `beers_plain_mip_identity` (5 MIPs, counts of the in-tree LP side on x86-64 Linux) |
 | parallel tree with engines on every worker | `beers_general20-20-20-20-20-2_j3_engine` |
 | face lane start rule and iteration fallback | `beers_face_lane_start`, `beers_face_iteration_fallback` |
 
