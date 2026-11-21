@@ -7,7 +7,8 @@
 
 namespace {
 
-void checkRestarts(HighsProfiling& profiling, bool appendInitially) {
+void checkRestarts(HighsProfiling& profiling, bool appendInitially,
+                   HighsInt cutAtRestart) {
   using beers_test::check;
 
   // The original row x + y >= 2 implies the SD row 2x + y >= 2 and
@@ -59,7 +60,7 @@ void checkRestarts(HighsProfiling& profiling, bool appendInitially) {
                                           HighsBasisStatus::kBasic);
     data.firstrootbasis.valid = true;
     data.getLp().loadModel();
-    const bool addCut = restart == (appendInitially ? 1 : 2);
+    const bool addCut = restart == cutAtRestart;
     if (addCut) {
       // Simulate a rolled-in lower-only LP row. Cut-pool storage has to
       // normalize it to -x - 2y <= -2.
@@ -109,6 +110,61 @@ void checkRestarts(HighsProfiling& profiling, bool appendInitially) {
   }
 }
 
+void checkPairBound(HighsProfiling& profiling) {
+  using beers_test::check;
+
+  // Both columns participate in x*y = 0. With y <= 6 and x - y <= 6,
+  // the appended row x + y <= 6 is valid on either complementarity side.
+  // It tightens x's upper bound from 10 in the LP relaxation.
+  HighsLp original;
+  original.num_col_ = 2;
+  original.num_row_ = 1;
+  original.col_cost_ = {-1, 1};
+  original.col_lower_ = {0, 0};
+  original.col_upper_ = {10, 6};
+  original.row_lower_ = {-kHighsInf};
+  original.row_upper_ = {6};
+  original.integrality_.assign(2, HighsVarType::kContinuous);
+  original.a_matrix_.start_ = {0, 1, 2};
+  original.a_matrix_.index_ = {0, 0};
+  original.a_matrix_.value_ = {1, -1};
+  original.setMatrixDimensions();
+  original.bilevel_.pairs.emplace_back(0, 1);
+  auto& sd = original.bilevel_.sd_template;
+  sd.aggregate_root = true;
+  sd.presolve_transform = true;
+  sd.base_index = {0, 1};
+  sd.base_value = {-1, -1};
+  sd.base_const = 6;
+
+  HighsOptions options;
+  options.output_flag = false;
+  options.threads = 1;
+  options.presolve = "off";
+  // Isolate the row-derived bound from probing the complementarity sides.
+  options.bilevel_presolve_compl_probing = false;
+  options.presolve_rule_off = HighsInt{1} << kPresolveRuleProbing;
+  HighsCallback callback(nullptr);
+  const HighsSolution start;
+  HighsMipSolver solver(callback, options, original, start);
+  solver.setProfiling(&profiling);
+  solver.timer_.start();
+  solver.runMipPresolve(-1);
+  HighsMipSolverData& data = *solver.mipdata_;
+  data.getLp().setProfiling(&profiling);
+  check(solver.numRow() == 2 && solver.model_->col_upper_[0] == 10,
+        "the SD row is present before the pair-member bound is tightened");
+
+  options.presolve = "on";
+  data.getLp().loadModel();
+  data.performRestart();
+  check(solver.modelstatus_ == HighsModelStatus::kNotset &&
+            solver.numCol() == 2 && solver.model_->bilevel_.pairs.size() == 1,
+        "the pair remains active after restart presolve");
+  check(solver.numCol() == 2 && beers_test::near(solver.model_->col_upper_[0], 6),
+        "restart presolve writes the SD-derived upper bound to the pair member");
+}
+
 }  // namespace
 
 int main() {
@@ -118,8 +174,10 @@ int main() {
   if (owner.initializeMultiThreading() != HighsStatus::kOk) return 1;
   HighsProfiling profiling;
   owner.initializeSingleThreadedProfiling(&profiling);
-  checkRestarts(profiling, true);
-  checkRestarts(profiling, false);
+  checkRestarts(profiling, true, 1);
+  checkRestarts(profiling, false, 2);
+  checkRestarts(profiling, false, 1);
+  checkPairBound(profiling);
 
   return beers_test::failures ? 1 : 0;
 }

@@ -289,7 +289,7 @@ delivery sites therefore also check `addRow`'s return, validate indices
 against `presolvedModel.num_col_` first, and set `sd_root_agg_rows_done` /
 register with the postsolve stack / log a successful append only once a row
 has actually landed.  The block/corner path needed the same treatment for a
-second reason: `nnew` is what `appendCutsToModel` is told, and it used to
+second reason: `nnew` is what `appendRowsToModel` is told, and it used to
 count append *attempts*, so a rejected `addRow` would desynchronise
 `origRowIndex` for every subsequent row.
 

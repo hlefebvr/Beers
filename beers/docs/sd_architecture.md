@@ -43,8 +43,16 @@ builds any row-indexed structure.
 
 Restart presolve processes the appended SD rows with the original model
 rows. The postsolve stack keeps their indices across restarts, and only
-temporary LP cuts go back to the cut pool. Presolve can remove an SD row
-through its usual reductions, for example when the row is redundant.
+temporary LP cuts go back to the cut pool. Presolve may rescale an SD row
+into `<=` form, change its right-hand side and coefficients as columns are
+fixed or substituted, or remove it when it is redundant or merged with a
+parallel row. SD rows support implied bounds like other model rows. For
+continuous complementarity members, presolve applies the usual tightening
+threshold and writes the bound directly to the column.
+
+After a successful derivation, the one-shot latch stays set across restarts.
+A restart retries a skipped derivation, so the first row delivery can happen
+after restart presolve.
 
 ## Why derivation is post-presolve
 

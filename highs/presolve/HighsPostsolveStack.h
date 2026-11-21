@@ -305,6 +305,7 @@ class HighsPostsolveStack {
   HighsInt origNumCol = -1;
   HighsInt origNumRow = -1;
   // Temporary restart cuts take the final indices after all model rows.
+  // Their indices are reused after removal. Appended model rows keep theirs.
   HighsInt numCutRows = 0;
 
   void reductionAdded(ReductionType type) {

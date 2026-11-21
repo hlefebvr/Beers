@@ -1217,8 +1217,15 @@ HPresolve::Result HPresolve::updateColImpliedBounds(HighsInt row, HighsInt col,
 
     // A temporary cut is removed at the end of restart presolve, so its
     // implied bound cannot be used to identify a column as implied free.
-    const bool useImplBound = mipsolver == nullptr ||
-                              !mipsolver->mipdata_->postSolveStack.isCutRow(row);
+    const auto* stack =
+        mipsolver ? &mipsolver->mipdata_->postSolveStack : nullptr;
+    const bool useImplBound = !stack || !stack->isCutRow(row);
+    // Implied-bound bookkeeping skips complementarity members. Keep the
+    // explicit tightening from an appended model row for those members.
+    const bool writeExplicitBound =
+        !useImplBound ||
+        (stack && isComplMember(col) &&
+         stack->getOrigRowIndex(row) >= mipsolver->orig_model_->num_row_);
 
     if (direction * val > 0) {
       // upper bound
@@ -1228,7 +1235,7 @@ HPresolve::Result HPresolve::updateColImpliedBounds(HighsInt row, HighsInt col,
           mipsolver != nullptr &&
           ((model->integrality_[col] != HighsVarType::kContinuous &&
             impliedBound < model->col_upper_[col] - primal_feastol) ||
-           (!useImplBound &&
+           (writeExplicitBound &&
             impliedBound < model->col_upper_[col] - threshold));
 
       // only tighten bound if it is tighter by a wide enough margin
@@ -1244,7 +1251,7 @@ HPresolve::Result HPresolve::updateColImpliedBounds(HighsInt row, HighsInt col,
           mipsolver != nullptr &&
           ((model->integrality_[col] != HighsVarType::kContinuous &&
             impliedBound > model->col_lower_[col] + primal_feastol) ||
-           (!useImplBound &&
+           (writeExplicitBound &&
             impliedBound > model->col_lower_[col] + threshold));
 
       // only tighten bound if it is tighter by a wide enough margin
