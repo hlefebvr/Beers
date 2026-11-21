@@ -648,7 +648,8 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
                                        : LpRouteClass::kCleanup;
   if ((clean_->enabled() && (request.hints & kLpHintBilevelCleanup)) ||
       (route_->enabled &&
-       (request.hints & (kLpHintBilevelPairTree | kLpHintComplProbe))))
+       (request.hints &
+        (kLpHintBilevelPairTree | kLpHintComplProbe | kLpHintMipTree))))
     route_standard_.routeOffered();
   if (clean_->enabled() && (request.hints & kLpHintBilevelCleanup)) {
     clean_->setCurrent(false);
@@ -1037,10 +1038,10 @@ size_t BeersLpBackend::retainedBytes() const {
 }
 
 bool BeersLpBackend::routesHints(uint32_t hints) const {
-  // The node engine takes pair-tree, root and probe solves, the cleanup lane
-  // the cleanup and face LPs.
-  const uint32_t node =
-      kLpHintBilevelPairTree | kLpHintComplProbe | kLpHintBilevelRoot;
+  // The node engine takes pair-tree, integer-tree, root and probe solves,
+  // the cleanup lane the cleanup and face LPs.
+  const uint32_t node = kLpHintBilevelPairTree | kLpHintComplProbe |
+                        kLpHintBilevelRoot | kLpHintMipTree;
   if ((hints & node) && !route_->enabled) return false;
   if ((hints & kLpHintBilevelCleanup) && !clean_->enabled()) return false;
   return (hints & (node | kLpHintBilevelCleanup)) != 0;

@@ -590,8 +590,10 @@ void dumpOnFailure(const Run& r) {
 
 // The instances: a KKT instance with a reference optimum
 // (reference_optima.txt) for the serial cases, one whose asynchronous tree
-// arms at four threads, and one whose tree restarts (both mip-lp).
-std::string kktSerial, kktParallel, kktRestart;
+// arms at four threads, one whose tree restarts (both mip-lp), and one
+// whose mip-lp tree under a very weak bound accepts leaves with an unfixed
+// integer column.
+std::string kktSerial, kktParallel, kktRestart, kktLeaves;
 const double kKktSerialOptimum = -201.513514;  // general20-20-10-20-20-4
 
 void caseTransparency() {
@@ -753,9 +755,9 @@ void caseCorrectness() {
   {
     const unsigned mask = kVeryWeakBound | kHideJoint | kNoBranchingDuals |
                           kNoStarts;
-    const Run d = runChild("kkt default \"" + kktParallel + "\" mip-lp 1");
+    const Run d = runChild("kkt default \"" + kktLeaves + "\" mip-lp 1");
     const Run h = runChild("kkt " + std::to_string(mask) + " \"" +
-                           kktParallel + "\" mip-lp 1");
+                           kktLeaves + "\" mip-lp 1");
     const std::string what = "very weak bound without a joint LP, mip-lp";
     beers_test::check(d.result["status"] == "Optimal" &&
                           h.result["status"] == "Optimal" &&
@@ -847,15 +849,16 @@ int main(int argc, char** argv) {
       return childKkt(argv[3], argv[4], argv[5], std::atoi(argv[6]));
     return 2;
   }
-  if (argc < 5) {
+  if (argc < 6) {
     std::cerr << "usage: " << argv[0]
               << " transparency|correctness|parallel|restart <serial> "
-                 "<parallel> <restart>\n";
+                 "<parallel> <restart> <leaves>\n";
     return 2;
   }
   kktSerial = argv[2];
   kktParallel = argv[3];
   kktRestart = argv[4];
+  kktLeaves = argv[5];
   const std::string which = argv[1];
   if (which == "transparency")
     caseTransparency();

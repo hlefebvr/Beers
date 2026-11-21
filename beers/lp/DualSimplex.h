@@ -588,6 +588,11 @@ class DualSimplex {
     }
     return dj / tolD_[size_t(v)];
   }
+  // The variables (structurals, then logicals) whose bounds in s differ
+  // from the given ones (original units, as Edits carry them): the bound
+  // edits a solve of s at those bounds applies (Engine::boundDifferences).
+  int64_t boundDifferences(const DualState& s, const double* colLower, const double* colUpper,
+                           const double* rowLower, const double* rowUpper) const;
 
   // ---- exports (original units, the model's sense) ----
   bool hasState() const { return state_.valid; }

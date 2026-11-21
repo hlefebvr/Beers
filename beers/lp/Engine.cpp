@@ -613,4 +613,24 @@ bool Engine::wrongSignedUnfixes(const double* colLower, const double* colUpper, 
   return true;
 }
 
+bool Engine::boundDifferences(const double* colLower, const double* colUpper, const double* rowLower,
+                              const double* rowUpper, int64_t& differences) const {
+  const DualSimplex& ds = ws_->ds;
+  const int n = ds.numCol(), m = ds.numRow();
+  if (kind_ == kLive) {
+    const DualState& st = ds.state();
+    if (st.n != n || st.m != m) return false;
+    differences = ds.boundDifferences(st, colLower, colUpper, rowLower, rowUpper);
+    return true;
+  }
+  if (kind_ != kSnapshot || !cp_ || cp_->generation != ds.generation() || cp_->lp.version() != ds.layoutVersion() ||
+      cp_->state.n != n || cp_->state.m != m)
+    return false;
+  // A lean snapshot is expanded into the workspace's export buffer.
+  const DualState* st = fullState();
+  if (!st) return false;
+  differences = ds.boundDifferences(*st, colLower, colUpper, rowLower, rowUpper);
+  return true;
+}
+
 }}  // namespace beers::lp

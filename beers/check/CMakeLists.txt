@@ -545,9 +545,10 @@ if(BUILD_BEERS)
   set_tests_properties(
     beers_general20-20-20-20-20-2_j3_engine_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_LP_NODE_LP_REPORT=1")
-  # Ordinary MIPs are untouched by the node-LP engine: plain HiGHS on five
-  # MIPs, engine default vs bilevel_node_lp_engine=off, against the counts of the
-  # landing base (check_plain_mip_identity.py).
+  # Ordinary MIPs with and without the node-LP engine: plain HiGHS on five
+  # MIPs, the default (integer-tree route) for the optimum, and
+  # bilevel_node_lp_mip_trees=off vs bilevel_node_lp_engine=off against the
+  # counts of the in-tree LP side (check_plain_mip_identity.py).
   if(TARGET highs-bin)
     set(_beers_highs_exe highs-bin)
   else()
@@ -743,6 +744,40 @@ if(BUILD_BEERS)
             -o bilevel_dvs_seeded=off)
   set_tests_properties(beers_lp_root_resolves_restart_OR10x100-0.50_10.dat-50
     PROPERTIES TIMEOUT 300)
+
+  # The integer-tree route (bilevel_node_lp_mip_trees, check_mip_trees.py):
+  # route on and off must prove the same optimum; the ON arm's LP routes
+  # block must have a mip row with answered node LPs, the OFF arm none.
+  # interdiction55-10 under -r mip-lp branches on its binary leader with
+  # strong-branching trials; bmilplib_110_10 under -r mip-lp restarts twice
+  # (the main tree's workspace is reloaded after each restart);
+  # tree-25_1-3-3_001 (binarized leader, no pairs) runs RINS / RENS
+  # sub-MIPs whose trees take the route; rndgraph-25_1-3-3_002 the same at
+  # three threads in wall-clock mode, sub-MIPs on worker threads.
+  add_test(NAME beers_lp_mip_trees_interdiction55-10
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_mip_trees.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interdiction55-10"
+            -r mip-lp --time-limit 60 --trials)
+  add_test(NAME beers_lp_mip_trees_restart_bmilplib_110_10
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_mip_trees.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+            -r mip-lp --time-limit 60 --trials --restart)
+  add_test(NAME beers_lp_mip_trees_submip_tree-25_1-3-3_001
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_mip_trees.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001"
+            --time-limit 60 --submip --trials)
+  add_test(NAME beers_lp_mip_trees_j3_rndgraph-25_1-3-3_002
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_mip_trees.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/rndgraph-25_1-3-3_002"
+            --time-limit 60 --threads 3 --submip)
+  set_tests_properties(beers_lp_mip_trees_interdiction55-10
+    beers_lp_mip_trees_restart_bmilplib_110_10
+    beers_lp_mip_trees_submip_tree-25_1-3-3_001
+    beers_lp_mip_trees_j3_rndgraph-25_1-3-3_002 PROPERTIES TIMEOUT 400)
 
   # The probe route's wall-rate guard (bilevel_node_lp_probe_guard, default
   # on; it acts in wall mode only, so these runs set BEERS_DETERMINISTIC=0).
@@ -1369,7 +1404,8 @@ if(BUILD_BEERS)
       COMMAND beers-test-node-relaxation-seam ${_case}
         "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
         "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
-        "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+        "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+        "${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/T1-6-2")
     set_tests_properties(beers_node_relaxation_seam_${_case} PROPERTIES
       TIMEOUT 900)
   endforeach()

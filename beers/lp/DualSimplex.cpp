@@ -7531,4 +7531,18 @@ void DualSimplex::checkpointBasis(const Checkpoint& cp, LpBasis& out) const {
   }
 }
 
+int64_t DualSimplex::boundDifferences(const DualState& s, const double* colLower, const double* colUpper,
+                                      const double* rowLower, const double* rowUpper) const {
+  // The scaled bound of an edit, as applying the edit writes it.
+  int64_t count = 0;
+  for (int j = 0; j < n_; ++j)
+    count += int64_t(s.lower[size_t(j)] != normBound(colLower[j]) / scale_[size_t(j)] ||
+                     s.upper[size_t(j)] != normBound(colUpper[j]) / scale_[size_t(j)]);
+  for (int i = 0; i < m_; ++i) {
+    const size_t v = size_t(n_ + i);
+    count += int64_t(s.lower[v] != normBound(rowLower[i]) / scale_[v] || s.upper[v] != normBound(rowUpper[i]) / scale_[v]);
+  }
+  return count;
+}
+
 }}  // namespace beers::lp

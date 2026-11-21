@@ -207,6 +207,46 @@ void BeersLpBackend::reportRoutes() {
         .named("unshaped", kUnshaped, unshaped, 5)
         .emit();
   }
+  if (s.mip_solves > 0) {
+    // The integer-tree route: declines by engine reason, unshaped solves by
+    // the shape rule they fail; this backend's workspace loads and their
+    // wall against the engine's solve wall (warm and cold).
+    const char* reasons[beers::lp::kDeclineCount];
+    long long declines[beers::lp::kDeclineCount];
+    const int nreasons = beers::lp::kDeclineCount - 1;
+    for (int k = 1; k <= nreasons; ++k) {
+      reasons[k - 1] = beers::lp::declineName(beers::lp::Decline(k));
+      declines[k - 1] = s.mip_unreliable[k];
+    }
+    static const char* const kUnshaped[] = {"presolve", "work", "method",
+                                            "cold", "other"};
+    long long unshaped[5];
+    for (int k = 0; k < 5; ++k) unshaped[k] = s.mip_unshaped[k];
+    Line("BEERS_LP_NODE_MIP_TREE")
+        .i("level", route_->report_level)
+        .i("solves", s.mip_solves)
+        .i("shaped", s.mip_shaped)
+        .i("accepted", s.mip_accepted)
+        .i("declined", s.mip_declined)
+        .i("iters", s.mip_iterations)
+        .i("native_starts", s.mip_native_starts)
+        .i("loads", s.loads)
+        .seconds("load_s", s.load_seconds)
+        .seconds("solve_s", s.warm_seconds + s.cold_seconds)
+        .seconds("engine_s", s.mip_engine_seconds)
+        .seconds("native_s", s.mip_native_seconds)
+        .i("trials", s.trial_solves)
+        .i("trial_accepted", s.trial_accepted)
+        .i("trial_declined", s.trial_declined)
+        .i("trial_iters", s.trial_iterations)
+        .i("parent_triggers", s.parent_triggers)
+        .i("parent_starts", s.parent_starts)
+        .i("warm", s.warm)
+        .i("cold", s.cold)
+        .named("unreliable", reasons, declines, nreasons)
+        .named("unshaped", kUnshaped, unshaped, 5)
+        .emit();
+  }
   Line("BEERS_LP_NODE_MIP")
       .i("level", route_->report_level)
       .i("drops", s.drops_all)

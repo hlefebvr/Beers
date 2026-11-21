@@ -303,6 +303,17 @@ enum LpHint : uint32_t {
   // contract as the tree hints.  A backend may tell root re-solves from
   // tree nodes by it.
   kLpHintBilevelRoot = 1u << 10,
+  // A tree node LP the pair-tree hint does not cover: a node of a tree
+  // that branches on integer columns, of a model without complementarity
+  // pairs, or of a sub-MIP's own tree, and that node's separation, aging
+  // and conflict re-solves.  Bound edits (branching, propagation) and row
+  // events (cuts) since the last solve; the same solve contract as the
+  // pair-tree hint.
+  kLpHintMipTree = 1u << 11,
+  // Class marker, with kLpHintMipTree: a strong-branching trial on the
+  // node's LP (a child's bounds from the node's saved iterate) or the
+  // re-solve that restores the node after its trials.
+  kLpHintTrial = 1u << 12,
 };
 
 // Sticky configuration, applied by configure().  Every field has a "leave
