@@ -322,6 +322,8 @@ bool DualSimplex::load(const LpModel& model, std::string* why) {
   m_ = lp_.numRow();
   const int nm = n_ + m_;
   generation_ = g_generation.fetch_add(1);
+  primalTolerances_.assign(1, tol_.primal);
+  toleranceIndex_ = 0;
   {
     // Entry-perturbation bounds (Koberstein 2005, eq. 6.39-6.40):
     // xi_min = min(1e-2 eps_D, psi), xi_max = max(1e3 eps_D, 10 psi
@@ -865,6 +867,28 @@ void DualSimplex::rebuildInfeasibility() {
     s.inList[size_t(r)] = 0;
     s.markPosition(r, tolP_[size_t(s.head[size_t(r)])]);
   }
+}
+
+void DualSimplex::primalToleranceMoved() {
+  posValid_ = false;
+  posCarry_ = false;
+  rebuildInfeasibility();
+  invalidateVerifyBase();
+  polishClean_ = false;
+  polishCheckClean_ = false;
+}
+
+void DualSimplex::setPrimalTolerance(double tolerance) {
+  if (tolerance == tol_.primal) return;
+  tol_.primal = tolerance;
+  if (!loaded_) return;
+  size_t k = 0;
+  while (k < primalTolerances_.size() && primalTolerances_[k] != tolerance) ++k;
+  if (k == primalTolerances_.size()) primalTolerances_.push_back(tolerance);
+  toleranceIndex_ = uint32_t(k);
+  const int nm = n_ + m_;
+  for (int v = 0; v < nm; ++v) tolP_[size_t(v)] = tol_.primal / scale_[size_t(v)];
+  if (state_.valid) primalToleranceMoved();
 }
 
 double DualSimplex::freshReducedCost(const DualState& s, int v) const {
@@ -2764,6 +2788,7 @@ void DualSimplex::checkpoint(Checkpoint& cp) {
   CycleScope scope_(counters_.extraCycles[kXCheckpoint]);
   cp.stamp = ++checkpointStamps_;
   cp.sinceFresh = itersSinceFresh_;
+  cp.toleranceIndex = toleranceIndex_;
   cp.boundIdx.clear();
   cp.boundLower.clear();
   cp.boundUpper.clear();
@@ -3127,6 +3152,9 @@ bool DualSimplex::activateRows(const Checkpoint& cp) {
       itersSinceRefactor_ > tol_.maxUpdates ? std::min(itersSinceRefactor_, cp.sinceFresh) : itersSinceRefactor_;
   itersSinceFresh_ = std::max(itersSinceFresh_, stale);
   lastObjective_ = kLpInf;
+  // The checkpoint's infeasibility set is the one of the tolerance it was
+  // taken under.
+  if (cp.toleranceIndex != toleranceIndex_) primalToleranceMoved();
   return true;
 }
 

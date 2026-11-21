@@ -195,6 +195,10 @@ struct Checkpoint {
   // Iterations since x and d were last computed from a factor, at the
   // checkpoint (activation of an epoch past the update cap).
   int sinceFresh = 0;
+  // The primal tolerance the infeasibility set was built with, as an index
+  // into the DualSimplex's list of tolerances (DualSimplex::setPrimalTolerance).
+  // Activation under another tolerance rebuilds the set.
+  uint32_t toleranceIndex = 0;
   bool valid() const { return state.valid; }
   // Bytes of a lean checkpoint of an n x m LP without difference lists.
   static size_t leanBytes(int n, int m) { return (size_t(n) + size_t(m)) * (1 + 2 * 8) + size_t(m) * (4 + 8); }

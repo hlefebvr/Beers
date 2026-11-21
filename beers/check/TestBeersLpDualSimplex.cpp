@@ -3454,6 +3454,71 @@ void testCostEdits() {
 // cost shifts outstanding at an iteration limit of 0 and 1; checkpoint
 // there, 3 edit rounds, activate, compare the whole state, then the next
 // solve at the checkpoint's bounds must match a cold solve.
+// A primal tolerance changed in place: the loose optimum whose basic
+// column sits 5e-7 outside its bound is accepted at 1e-6 without a pivot;
+// at 1e-9 the same state is re-tested, pivoted and returned feasible at
+// 1e-9, with no reload.  Checkpoints follow the tolerance they are
+// activated under, whichever one they were taken under.
+void testPrimalToleranceInPlace() {
+  // min x + 2 y, x + y >= 3, 0 <= x, y <= 10.
+  LpModel md;
+  md.num_col = 2;
+  md.num_row = 1;
+  md.sense = LpSense::kMinimize;
+  md.col_cost = {1, 2};
+  md.col_lower = {0, 0};
+  md.col_upper = {10, 10};
+  md.row_lower = {3};
+  md.row_upper = {inf};
+  md.a_start = {0, 1, 2};
+  md.a_index = {0, 0};
+  md.a_value = {1, 1};
+  const double loose = 1e-6, tight = 1e-9, gap = 5e-7, ub = 3 - gap;
+  DualSimplex ds;
+  ds.tolerances().primal = loose;
+  check(ds.load(md), "tolerance in place: load");
+  Result r = ds.solveFromBasis(LpBasis(), Request());
+  check(r.status == Status::kOptimal && std::fabs(r.objective - 3) <= 1e-12, "tolerance in place: base solve");
+  Edits ed;
+  ed.cols.push_back({0, 0.0, ub});
+  r = ds.solve(ed, Request());
+  check(r.status == Status::kOptimal && r.zeroPivot && ds.colValue(0) == 3.0,
+        std::string("tolerance in place: the loose tolerance accepts the point ") + statusName(r.status));
+  Checkpoint atLoose;
+  ds.checkpoint(atLoose);
+  const auto feasibleAt = [&](double tol) {
+    return ds.colValue(0) <= ub + tol && ds.colValue(0) >= -tol && ds.colValue(1) >= -tol &&
+           ds.colValue(0) + ds.colValue(1) >= 3 - tol;
+  };
+  const int64_t cold = ds.counters().coldSolves;
+  ds.setPrimalTolerance(tight);
+  check(ds.tolerances().primal == tight && ds.hasState(), "tolerance in place: state kept");
+  r = ds.solve(Edits(), Request());
+  check(r.status == Status::kOptimal && r.iterations >= 1 && !r.zeroPivot,
+        std::string("tolerance in place: the tight solve pivots ") + statusName(r.status));
+  check(feasibleAt(tight), "tolerance in place: feasible at the tight tolerance");
+  check(std::fabs(r.objective - (3 + gap)) <= 1e-9, "tolerance in place: tight objective");
+  Checkpoint atTight;
+  ds.checkpoint(atTight);
+  // The loose checkpoint under the tight tolerance: tested again.
+  check(ds.activate(atLoose), "tolerance in place: activate the loose checkpoint");
+  check(ds.colValue(0) == 3.0, "tolerance in place: the loose checkpoint's point");
+  r = ds.solve(Edits(), Request());
+  check(r.status == Status::kOptimal && r.iterations >= 1 && feasibleAt(tight),
+        "tolerance in place: a loose checkpoint is solved at the tight tolerance");
+  // Back at the loose tolerance both checkpoints are optimal as they are.
+  ds.setPrimalTolerance(loose);
+  check(ds.activate(atTight), "tolerance in place: activate the tight checkpoint");
+  r = ds.solve(Edits(), Request());
+  check(r.status == Status::kOptimal && r.zeroPivot && feasibleAt(tight),
+        "tolerance in place: the tight point stays at the loose tolerance");
+  check(ds.activate(atLoose), "tolerance in place: activate the loose checkpoint again");
+  r = ds.solve(Edits(), Request());
+  check(r.status == Status::kOptimal && r.zeroPivot && ds.colValue(0) == 3.0,
+        "tolerance in place: the loose checkpoint under its own tolerance");
+  check(ds.counters().coldSolves == cold, "tolerance in place: no cold solve");
+}
+
 void testShiftCheckpoint() {
   RandomStats st;
   std::mt19937 rng(7);
@@ -4941,6 +5006,7 @@ int main(int argc, char** argv) {
     testToleranceEdges();
     testFarkasWithinTolerance();
     testTightCutoff();
+    testPrimalToleranceInPlace();
   }
   if (sel.find("limits") != std::string::npos || sel.find("hand") != std::string::npos) {
     testMaximizeTwin();
