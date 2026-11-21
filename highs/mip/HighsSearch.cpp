@@ -387,6 +387,20 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
     return best;
   };
 
+  // The trials and the session's closing re-solve of a tree node (any MIP
+  // level) may take the integer-tree route; the scope ends after the
+  // session (declared first, destroyed last).
+  struct TrialScope {
+    HighsLpRelaxation* lp;
+    explicit TrialScope(HighsLpRelaxation* l) : lp(l) {
+      if (lp) lp->setBeersLpTrialContext(true);
+    }
+    ~TrialScope() {
+      if (lp) lp->setBeersLpTrialContext(false);
+    }
+  } trial_scope(lp && !inheuristic && !mipsolver.mipdata_->root_eval_active_
+                    ? lp
+                    : nullptr);
   std::unique_ptr<beers::TrialSession> trials = relaxation_->openTrials();
 
   while (true) {
@@ -1083,7 +1097,13 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
                     : 0.0,
         !inheuristic && !mipsolver.submip &&
             !mipsolver.mipdata_->root_eval_active_};
+    // A tree node of any MIP level (main or sub-MIP tree): the LP may take
+    // the integer-tree route (HighsLpRelaxation::solveLpWith).
+    const bool tree_node =
+        lp && !inheuristic && !mipsolver.mipdata_->root_eval_active_;
+    if (tree_node) lp->setBeersLpMipTreeContext(true);
     const beers::NodeSolveOutcome& outcome = relaxation_->evaluate(request);
+    if (tree_node) lp->setBeersLpMipTreeContext(false);
     // The relaxation has seen every bound on the changed lists; from here
     // on a non-empty list means "changed since the solve, evaluate again".
     localdom.clearChangedCols();
