@@ -2904,7 +2904,9 @@ pin-node-lp report on the second pruning pass). The numbers:
   re-solves are 5-15 per root and milliseconds in total except on a large
   separation LP (neos-933966 8.8-11.5 -> 6.1-8.0 s); the root cut loop can
   follow another degenerate vertex (general30-10: 11 -> 13 rounds, another
-  tree). Neutral on time, a tree reseed elsewhere; never campaigned.
+  tree). Neutral on time, a tree reseed elsewhere; never campaigned. Measured
+  against the tuned HiGHS LP solver; the route was re-derived against the
+  untuned one as `bilevel_node_lp_root_resolves` (2026-11-20).
 - **Checkpoint-cache path tracking** (M4d; checkpoint-cache class for the live
   state's checkpointed ancestors): removes OR30's misses (475 misses of 78
   plunge starts) like the default plunge tier, but keeps up to 256

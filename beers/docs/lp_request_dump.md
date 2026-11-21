@@ -183,7 +183,8 @@ and probe dumps, `lane` for cleanup and face dumps, `cold` otherwise):
   and per-call cost.
 - `node`: the node route's workspace (pair-tree hint: the artificial box as
   the phase-1 side; probe LPs of models without pairs: no entry
-  perturbation), the engine defaults otherwise.
+  perturbation; root hint: the entry perturbation also on the cold entry,
+  `Request::perturbColdEntry`), the engine defaults otherwise.
 - `lane`: the cleanup lane's engine, with its cold-start iteration cap
   (1000) and, for a primal request from a basis, its cold primal start
   (primal phase 2 from that basis).

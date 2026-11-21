@@ -703,6 +703,41 @@ void testPhase1Release() {
   }
 }
 
+// Request::perturbColdEntry: a solve that enters from a basis
+// (solveFromBasis) takes the entry perturbation only when the request asks
+// for it (or Config::perturbColdSolves is set); both reach the optimum.
+//   min x2; r0: x0 + x1 = 1; r1: x0 + x2 >= 2; x0, x1, x2 in [0, 10],
+// started with x1 and r1 basic: r1 is primal infeasible at entry and x0, x1
+// are zero-cost structurals.
+void testPerturbColdEntry() {
+  Dense A{2, 3, std::vector<double>(6, 0.0)};
+  A.at(0, 0) = 1;
+  A.at(0, 1) = 1;
+  A.at(1, 0) = 1;
+  A.at(1, 2) = 1;
+  LpModel md = toModel(A, {0, 0, 1}, {0, 0, 0}, {10, 10, 10}, {1, 2}, {1, inf});
+  for (int asked = 0; asked < 2; ++asked) {
+    DualSimplex ds;
+    ds.config().entryPerturb = true;
+    ds.config().perturbColdSolves = false;
+    check(ds.load(md), "perturb-cold load");
+    LpBasis bs;
+    bs.valid = true;
+    bs.col_status = {LpBasisStatus::kLower, LpBasisStatus::kBasic, LpBasisStatus::kLower};
+    bs.row_status = {LpBasisStatus::kLower, LpBasisStatus::kBasic};
+    Request req;
+    req.perturbColdEntry = asked != 0;
+    const Result r = ds.solveFromBasis(bs, req);
+    const std::string tag = std::string("perturb-cold ") + (asked ? "asked" : "default");
+    check(r.status == Status::kOptimal && std::fabs(r.objective - 1.0) < 1e-9,
+          tag + ": " + statusName(r.status) + " " + fmt(r.objective));
+    check(ds.counters().entryPerturbations == asked,
+          tag + ": entry perturbations " + std::to_string(ds.counters().entryPerturbations));
+    const Kkt kk = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
+    check(kk.ok(1e-7), tag + ": kkt " + kk.str());
+  }
+}
+
 // Free-column rule (perturbFreeAbort 0, 4, 5): the entry perturbation of the basic zero-cost
 // column x1 moves y_0 and turns the nonbasic free column x0 dual
 // infeasible; with the knob the perturbation is dropped for the solve (the
@@ -4234,6 +4269,7 @@ int main(int argc, char** argv) {
     testPhase1Release();
     testRatioGroup();
     testPerturbFreeAbort();
+    testPerturbColdEntry();
     testPriceRowsBitwise();
     testExportRowwiseBitwise();
     testTieLadderGate();

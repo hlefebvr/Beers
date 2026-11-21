@@ -214,6 +214,23 @@ void BeersLpBackend::BeersLpRoute::accumulateWorkspace() {
 void BeersLpBackend::BeersLpRoute::drop() {
   if (ws) lpRouteTallyState(LpRouteStateEvent::kDrop);
   noteStructuralDrop(&BeersLpNodeStats::drops_all);
+  release();
+}
+
+void BeersLpBackend::BeersLpRoute::handOverFromRoot() {
+  // The engine state the root's re-solves leave behind (edge weights, the
+  // in-place cut rows, the adaptive choices of the solves) is not the state
+  // a tree starting from that basis would build: continuing from it, the
+  // tree's engine solves take other pivots and decline more often (on
+  // degenerate, badly scaled pair models several times as often), which
+  // changes the trees.  The basis goes to the standard backend; the tree's
+  // first solve reloads the workspace and starts from it.
+  if (ws) ++stats.root_handovers;
+  release();
+}
+
+void BeersLpBackend::BeersLpRoute::release() {
+  root_state = false;
   abandon();
   saved.reset();
   store.clear();
@@ -473,6 +490,15 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
                              .count())
           : kLpInf;
   engine_request.interrupt = request.interrupt;
+  // Root re-solves continue the root LP's solve sequence: the first one
+  // after a load starts the engine from the native basis (a cold entry),
+  // after the root's reduced-cost fixing and propagation, typically the
+  // largest re-solve of the root.  It takes the entry perturbation of the
+  // warm solves: unperturbed, the dual ratio test lets the zero-cost
+  // multipliers of a KKT model enter on ties, and the root vertex the tree
+  // starts from carries several times the multiplier mass of the native
+  // solver's (more violated pairs, other branching, larger trees).
+  engine_request.perturbColdEntry = (request.hints & kLpHintBilevelRoot) != 0;
   const auto start = std::chrono::steady_clock::now();
   beers::lp::Result res = engine.solve(edits, engine_request);
   const double seconds =
@@ -680,9 +706,10 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     const LpSolveRequest& request, LpCount iteration_limit,
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
     Attempt& attempt) {
+  const uint32_t routed =
+      kLpHintBilevelPairTree | kLpHintComplProbe | kLpHintBilevelRoot;
   attempt.shape =
-      enabled &&
-      (request.hints & (kLpHintBilevelPairTree | kLpHintComplProbe)) &&
+      enabled && (request.hints & routed) &&
       request.start == LpStart::kWarm && !standard().nativeSolveRequired() &&
       standard().resolvedMethod(request.method) == LpMethod::kDualSimplex &&
       request.presolve != LpToggle::kOn &&
@@ -702,9 +729,29 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     ++stats.probe_solves;
     if (attempt.shape) ++stats.probe_shaped;
   }
-  const LpRouteClass route_class =
-      attempt.probe ? LpRouteClass::kProbe : LpRouteClass::kTree;
-  if (enabled && (request.hints & (kLpHintBilevelPairTree | kLpHintComplProbe))) {
+  // a root LP re-solve (the main MIP's root LP, past its first solve).
+  attempt.root = !attempt.probe && (request.hints & kLpHintBilevelRoot) != 0;
+  if (root_state && !attempt.root && !attempt.probe &&
+      (request.hints & kLpHintBilevelPairTree))
+    handOverFromRoot();
+  if (attempt.root && enabled) {
+    ++stats.root_solves;
+    if (attempt.shape) {
+      ++stats.root_shaped;
+    } else {
+      const int k =
+          request.presolve == LpToggle::kOn ? 0
+          : (request.work_limit < kLpInf || request.work_deadline < kLpInf)
+              ? 1
+          : standard().resolvedMethod(request.method) != LpMethod::kDualSimplex
+              ? 2
+          : request.start != LpStart::kWarm ? 3
+                                            : 4;
+      ++stats.root_unshaped[k];
+    }
+  }
+  const LpRouteClass route_class = routeClass(attempt);
+  if (enabled && (request.hints & routed)) {
     lpRouteTallyEvent(route_class, LpRouteEvent::kOffered);
     if (!attempt.shape)
       lpRouteTallyEvent(route_class,
@@ -723,10 +770,16 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     }
   }
   if (attempt.shape) {
+    if (attempt.root) root_state = true;
     ++stats.attempts;
     if (iteration_limit < kLpCountInf) ++stats.finite_iteration_attempts;
     const int64_t native_starts_before = stats.native_starts;
+    const int64_t loads_before = stats.loads;
     unproven_decline = false;
+    int64_t unreliable_before[beers::lp::kDeclineCount];
+    if (attempt.root)
+      std::copy(stats.unreliable, stats.unreliable + beers::lp::kDeclineCount,
+                unreliable_before);
     const auto engine_start = std::chrono::steady_clock::now();
     const bool ok =
         solve(request, iteration_limit, whole_start, result, attempt.attempted);
@@ -744,6 +797,19 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
       lpRouteTallyIterations(route_class, 0, attempt.attempted, 0);
     }
     lpRouteTallySeconds(route_class, engine_seconds, 0);
+    if (attempt.root) {
+      stats.root_native_starts += stats.native_starts - native_starts_before;
+      stats.root_loads += stats.loads - loads_before;
+      if (ok) {
+        ++stats.root_accepted;
+        stats.root_iterations +=
+            std::max<LpCount>(0, result.simplex_iterations);
+      } else {
+        ++stats.root_declined;
+        for (int k = 0; k < beers::lp::kDeclineCount; ++k)
+          stats.root_unreliable[k] += stats.unreliable[k] - unreliable_before[k];
+      }
+    }
     if (attempt.probe) {
       stats.probe_native_starts += stats.native_starts - native_starts_before;
       if (ok) {
@@ -802,8 +868,7 @@ void BeersLpBackend::BeersLpRoute::afterNative(
     if (attempt.probe) ++stats.unproven_probe;
   }
   if (attempt.declined) {
-    const LpRouteClass route_class =
-        attempt.probe ? LpRouteClass::kProbe : LpRouteClass::kTree;
+    const LpRouteClass route_class = routeClass(attempt);
     lpRouteTallyIterations(
         route_class, 0, 0,
         std::max<LpCount>(0, result.simplex_iterations - attempt.attempted));

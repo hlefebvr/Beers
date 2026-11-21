@@ -7,9 +7,10 @@
 // units and by tests of the route only; BeersLpBackend.h holds the route
 // behind one pointer (BeersLpBackend::route_).
 //
-// The route answers the pair-tree node LPs and the complementarity probe
-// re-solves (hints kLpHintBilevelPairTree / kLpHintComplProbe) with the
-// engine when a request is engine-shaped (warm, dual simplex, no presolve,
+// The route answers the pair-tree node LPs, the root LP's re-solves and the
+// complementarity probe re-solves (hints kLpHintBilevelPairTree,
+// kLpHintBilevelRoot / kLpHintComplProbe) with the engine when a request is
+// engine-shaped (warm, dual simplex, no presolve,
 // no work limit, nothing that needs the standard solver): the live engine state (live), the
 // state saved for restoreIterate (saved), the workspace the states share
 // (ws), the bound edit log since the last engine solve (dirty, with the
@@ -30,6 +31,7 @@
 #include "beers/lp_iface/BeersLpEditLog.h"
 #include "beers/lp_iface/BeersLpNodeState.h"
 #include "beers/lp_iface/BeersLpStartStore.h"
+#include "beers/lp_iface/LpRouteTally.h"
 
 // Counters of the node route (the BEERS_LP_NODE_* report lines, BeersLpBackend
 // ::reportRoutes).
@@ -137,6 +139,20 @@ struct BeersLpNodeStats {
   int64_t probe_iterations = 0, probe_native_starts = 0;
   double probe_engine_seconds = 0, probe_native_seconds = 0;
   int64_t probe_status[5] = {0, 0, 0, 0, 0};
+  // The root route: solves marked kLpHintBilevelRoot: all, engine-shaped,
+  // accepted, declined; engine pivots of the accepted ones; native starts
+  // among them; workspace loads among them (more than one: the route was
+  // rebuilt after a model reload); the declines by engine reason
+  // (beers::lp::Decline); the unshaped ones by the first shape rule they
+  // fail (0 presolve, 1 work limit or deadline, 2 method, 3 cold start,
+  // 4 other).
+  int64_t root_solves = 0, root_shaped = 0, root_accepted = 0,
+          root_declined = 0;
+  int64_t root_iterations = 0, root_native_starts = 0, root_loads = 0;
+  // Hand-overs from the root's workspace to the tree (handOverFromRoot).
+  int64_t root_handovers = 0;
+  int64_t root_unreliable[beers::lp::kDeclineCount] = {};
+  int64_t root_unshaped[5] = {0, 0, 0, 0, 0};
 };
 
 // The composite's environment settings (BEERS_LP_CACHE_MB,
@@ -168,6 +184,11 @@ class BeersLpBackend::BeersLpRoute {
   // abandon, saved and cached states dropped, workspace dropped (its
   // counters accumulated); structural, cost, option or raw changes.
   void drop();
+  // The first tree request after root re-solves: the tree starts from the
+  // root's final basis on a fresh workspace (abandon, then the states and
+  // the workspace dropped as in drop, not counted as a structural drop),
+  // as it does when the root's re-solves ran natively.
+  void handOverFromRoot();
   void accumulateWorkspace();
   // The workspace (built from the incumbent LP on first use); false if the
   // model is refused.
@@ -188,8 +209,15 @@ class BeersLpBackend::BeersLpRoute {
   // whether an accepted probe solve answered.
   struct Attempt {
     bool shape = false, probe = false, declined = false, probe_accepted = false;
+    bool root = false;
     LpCount attempted = 0;
   };
+  // The tally class of a request on the route.
+  static LpRouteClass routeClass(const Attempt& attempt) {
+    return attempt.probe  ? LpRouteClass::kProbe
+           : attempt.root ? LpRouteClass::kRoot
+                          : LpRouteClass::kTree;
+  }
   // Before the native path of solveNative: true if the engine answered
   // `result` (route kSpecialised).  Otherwise the live engine is abandoned
   // (its basis goes to the standard backend) and `attempt` says what the standard solve
@@ -277,6 +305,9 @@ class BeersLpBackend::BeersLpRoute {
   // their workspace runs without the entry cost perturbation (see
   // workspace()).
   bool mip_lp = false;
+  // The workspace has served root re-solves since it was loaded or handed
+  // over (see handOverFromRoot).
+  bool root_state = false;
   // Checkpoint cache and kept states; reads live, saved and ws by reference.
   BeersLpStartStore store;
   BeersLpNodeStats stats;
@@ -298,6 +329,8 @@ class BeersLpBackend::BeersLpRoute {
   bool unproven_decline = false;  // last engine attempt: unproven_infeasible
 
  private:
+  // The common part of drop and handOverFromRoot.
+  void release();
   bool solveOnce(const LpSolveRequest& request, LpCount iteration_limit,
                  std::chrono::steady_clock::time_point whole_start,
                  LpSolveResult& result, LpCount& attempted);

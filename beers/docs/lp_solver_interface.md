@@ -248,7 +248,7 @@ adapter or `nullptr` for any other backend.
 
 | Mechanism | Purpose | Rule |
 |---|---|---|
-| Hints (`LpSolveRequest::hints`) | Neutral performance hints. `kLpHintBilevelPairTree`, `kLpHintComplProbe`, `kLpHintBilevelCleanup` and `kLpHintFaceLp` mark the solve classes a backend may route to a specialised solver ([below](#node-engine-composite)); the HiGHS backend reads no hint | Never change the result contract; unknown hints are ignored |
+| Hints (`LpSolveRequest::hints`) | Neutral performance hints. `kLpHintBilevelPairTree`, `kLpHintBilevelRoot`, `kLpHintComplProbe`, `kLpHintBilevelCleanup` and `kLpHintFaceLp` mark the solve classes a backend may route to a specialised solver ([below](#node-engine-composite)); the HiGHS backend reads no hint | Never change the result contract; unknown hints are ignored |
 | Hinted-route surface | `LpSolveResult::route`, `routesHints`, `saveIterateForHints`, `hintedIterateSaved`, `leaveHintedRoute`, `deferDualExport`, the start calls, `retainedBytes` ([below](#node-engine-composite)) | Neutral, with defaults for backends without a route; never a downcast |
 | HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, `setAuxiliaryWork`, `loadHighsLp`; the static load helper `loadHighsLpInto` (stage 4a: `loadHighsLp` on this adapter, `fromHighsLp` + `loadModel` on any other backend); the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, or as a performance-only option toggled around a single solve (stage 4b: the dual-vertex search's `simplex_scale_strategy` for its presolved dual start), restored afterwards. Must never change what a solve means. The `setOptionValue` writes that apply request fields or settings are *implementation*, not API |
 | Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M9; M8 until the [neutral race](#root-race-on-the-interface)) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall: a newly migrated feature with a neutral meaning gets a neutral form (as the primal start did in stage 4b), never a new hatch. Since stage 4b the count was 1 (M8); since the [neutral root race](#root-race-on-the-interface) it is 0 |
@@ -1714,8 +1714,8 @@ engine's own contract in [beers_lp_design.md](beers_lp_design.md).
 
 - **Hints choose, never change, the result.** A request reaches the
   specialised solver only through its hints: `kLpHintBilevelPairTree`
-  (pair-tree nodes and their separation re-solves) and `kLpHintComplProbe`
-  go to the node route, `kLpHintBilevelCleanup` (with the class marker
+  (pair-tree nodes and their separation re-solves; with `kLpHintBilevelRoot`
+  the root LP's re-solves) and `kLpHintComplProbe` go to the node route, `kLpHintBilevelCleanup` (with the class marker
   `kLpHintFaceLp` for the face LP) to the cleanup lane. Which contexts set
   which hint, with their switches, is tabulated in
   [beers_lp.md](beers_lp.md#13-routes-and-selection). Any request the

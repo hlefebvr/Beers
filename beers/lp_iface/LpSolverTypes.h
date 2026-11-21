@@ -268,8 +268,9 @@ enum LpCapability : uint32_t {
 enum LpHint : uint32_t {
   kLpHintNone = 0,
   // Actual main-tree node of a continuous complementarity model, with no
-  // integer branching: root, probe, heuristic, sub-MIP and side-worker
-  // solves do not set it.
+  // integer branching: probe, heuristic, sub-MIP and side-worker solves do
+  // not set it; the root LP's re-solves set it together with
+  // kLpHintBilevelRoot.
   kLpHintBilevelPairTree = 1u << 1,
   // A persistent auxiliary LP of pair branching re-solved after sparse
   // cost, column-bound and row-side edits: the lambda-cleanup LP and the
@@ -293,6 +294,15 @@ enum LpHint : uint32_t {
   // face-canonical branching point, as opposed to the lambda-cleanup LP.  A
   // backend may size a specialised solver's iteration cap by it.
   kLpHintFaceLp = 1u << 9,
+  // A warm re-solve of the main MIP's root LP after its first solve
+  // since the model was loaded: a separation round's re-solve after cut
+  // rows were appended, a cut-aging re-solve after cut rows were deleted,
+  // or a re-solve after the root's propagation or reduced-cost fixing
+  // tightened column bounds.  Set together with kLpHintBilevelPairTree
+  // (a pure-pair model, whose tree the same LP serves next); the same solve
+  // contract as the tree hints.  A backend may tell root re-solves from
+  // tree nodes by it.
+  kLpHintBilevelRoot = 1u << 10,
 };
 
 // Sticky configuration, applied by configure().  Every field has a "leave

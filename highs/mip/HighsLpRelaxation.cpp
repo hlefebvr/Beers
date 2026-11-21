@@ -484,6 +484,17 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
     if (pair_model && !mipsolver.submip)
       request.hints |= kLpHintBilevelPairTree;
   }
+  // The main MIP's root LP of a pure-pair model, past its first (native)
+  // solve since the model was loaded: the cut loop's re-solves (rows
+  // appended / deleted in place), the aging re-solves and the re-solves
+  // after root bound tightening.
+  else if (beers_lp_root_context_ && !side_thread_mode_ && pair_model &&
+           !mipsolver.submip &&
+           mipsolver.options_mip_->bilevel_node_lp_root_resolves &&
+           solves_since_load_ > 0 && lpsolver->basisValid() &&
+           lpsolver->routesHints(kLpHintBilevelRoot)) {
+    request.hints |= kLpHintBilevelRoot | kLpHintBilevelPairTree;
+  }
   // The complementarity probe's private LP copy, past its first
   // (native) solve: each forced side is bound edits since the previous
   // solve (the release of the last side, decided sides, the new force)

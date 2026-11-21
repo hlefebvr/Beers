@@ -162,6 +162,9 @@ class HighsLpRelaxation {
   // not copied by the copy constructor: the pre-sniff copy and the parallel
   // pass's worker copies get it explicitly).
   bool beers_lp_probe_context_ = false;
+  // This is the main MIP's root LP during the root evaluation (not copied
+  // by the copy constructor).
+  bool beers_lp_root_context_ = false;
   // The last solve's engine outcome under kLpHintComplProbe: 0 not
   // routed, 1 engine accepted, -1 declined to native, 2 routed but not
   // engine-shaped (native).
@@ -254,6 +257,14 @@ class HighsLpRelaxation {
   // native solve.  Set by the tree search around node separation and the
   // conflict-path aging; roots, probes and heuristics stay native.
   void setBeersLpSepaContext(bool on) { beers_lp_sepa_context_ = on; }
+  // The root route: the warm re-solves of the main MIP's root LP after its
+  // first solve since loadModel (separation rounds, cut aging, re-solves
+  // after propagated or reduced-cost-fixed bounds) under the tree route of
+  // a pure-pair model (kLpHintBilevelRoot with kLpHintBilevelPairTree), so
+  // the engine absorbs the cut rows in place and its state carries into the
+  // tree.  Set by evaluateRootNode on the root LP; the option
+  // bilevel_node_lp_root_resolves=off drops the hint.
+  void setBeersLpRootContext(bool on) { beers_lp_root_context_ = on; }
   // The probe route: the complementarity probe's warm re-solves
   // (complprobelp past its first solve, main thread) on the node engine,
   // kLpHintComplProbe.
