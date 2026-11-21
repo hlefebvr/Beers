@@ -243,8 +243,15 @@ O(column length).
   on solves that do converge; the iteration cap bounds them.
 - **Standalone entry perturbation**: a standalone solve takes the entry
   perturbation on its cold entry, at every size and on every structural
-  (costed columns too, as the recipe specifies); the free-column rule
-  still applies.
+  with at least two entries (costed columns too, as the recipe
+  specifies). A structural with a single entry is a scaled logical of
+  its row and stays unperturbed, as the logicals do. Left at d_j = 0, the
+  zero-cost ones enter on degenerate pivots that clear their own row and
+  leave B^-1 a_q a unit vector, a cheap crash from the slack basis on LPs
+  with many of them; perturbed, the ratio test picks among them by the
+  random magnitudes, and the bases built that way give dense FTRAN results
+  (up to 96 % of m on the measured LPs) for the rest of the solve. The
+  free-column rule still applies.
 - **Shifts** (a cost shift c_j += -d_j recorded in a list) repair
   wrong-signed reduced costs at install, after releases and in the ratio
   test. At optimality every shift is removed and d recomputed; a dual
