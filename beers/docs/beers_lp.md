@@ -905,7 +905,11 @@ is an `LpSolverInterface` of the selected backend; with
   A restart that answers is an ordinary engine answer (`route =
   kSpecialised`, no native solve, the state stays live); only a solve
   neither restart answers declines as above, from the basis the last
-  restart reached. The other reasons decline at once.
+  restart reached. The other reasons decline at once. On the 434 set at
+  300 s the restarts cut the declines from 1634 to 1083 of 17.5 M node LPs
+  and change 22 of the 356 trees solved by both sides; total time 1.001,
+  B&B 1.000, no family above 1.003, 356 against 356 solved (2026-11-21).
+  What remains is mostly unproven infeasibility, which no restart answers.
 - Declines are rare: campaign `e27aef395` had 157 of 4.78 M node LPs
   (espresso) and 161 of 8.23 M (lungo). The relaxed Farkas rule (2026-11-10, node
   lanes until 2026-11-15) raised the unproven-infeasibility declines (338 ->
