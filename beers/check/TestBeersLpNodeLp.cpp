@@ -1146,6 +1146,73 @@ void cleanupMaximize() {
     check(std::abs(obj-a.objective)<1e-9*(1+std::abs(obj)),l+": objective of the exported point");
   }
 }
+// A solve without the cleanup hint after an answer of the cleanup lane, with
+// no edit or basis change in between: the reads are those of the latest
+// solve, not the lane's.  The LP is the one of cleanupStartVertex with
+// costs (1, 2, 0, 0), for which the start basis (l2, l4) at (0, 1, 0, 1)
+// is not optimal: the lane moves to (1, 0, 0, 0), the standard backend
+// keeps the start basis.  Case 0: the node route answers the later solve
+// and stops on an objective cutoff below the optimum.  Case 1: the standard
+// backend answers it and stops at the start vertex on an iteration limit
+// of 0.
+void cleanupThenOtherSolve() {
+  for (int which=0;which<2;++which) {
+    const std::string l=which==0 ? "lane then node route" : "lane then standard";
+    BeersLpKernel b;
+    b.enableNodeLp(true); b.enableCleanup(true);
+    LpSettings settings; settings.method=LpMethod::kDualSimplex;
+    settings.presolve=LpToggle::kOff; settings.threads=LpThreads::kSerial;
+    check(b.configure(settings)!=LpReturn::kError,l+": configure");
+    LpModel m; m.num_col=4; m.num_row=2;
+    m.col_cost={1,2,0,0}; m.col_lower={0,0,0,0}; m.col_upper={kLpInf,kLpInf,5,kLpInf};
+    m.row_lower={1-1e-6,-1e-6}; m.row_upper={1+1e-6,1e-6};
+    m.a_start={0,1,3,4,5}; m.a_index={0,0,1,0,1}; m.a_value={1,1,1,-1,-1};
+    check(b.loadModel(m)!=LpReturn::kError,l+": load");
+    LpBasis start; start.valid=true; start.exact=true;
+    start.col_status={LpBasisStatus::kLower,LpBasisStatus::kBasic,LpBasisStatus::kLower,LpBasisStatus::kBasic};
+    start.row_status={LpBasisStatus::kLower,LpBasisStatus::kLower};
+    check(b.setBasis(start)!=LpReturn::kError,l+": basis");
+    LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff;
+    r.hints=kLpHintBilevelCleanup;
+    LpSolveResult lane;
+    check(b.solve(r,lane)!=LpReturn::kError && lane.status==LpStatus::kOptimal &&
+          b.cleanupStats().answered==1,l+": answered by the lane");
+    LpBasis laneBasis; b.getBasis(laneBasis);
+    check(std::fabs(lane.objective-1)<=2e-6 && std::fabs(b.colValues()[0]-1)<=2e-6 &&
+          laneBasis.col_status[0]==LpBasisStatus::kBasic && laneBasis.col_status[1]!=LpBasisStatus::kBasic,
+          l+": the lane's answer");
+    const int64_t accepted=b.nodeStats().accepted;
+    LpSolveResult later;
+    if (which==0) {
+      r.hints=kLpHintBilevelPairTree; r.objective_cutoff=0.5;
+      check(b.solve(r,later)!=LpReturn::kError && later.route==LpSolveRoute::kSpecialised &&
+            b.nodeStats().accepted==accepted+1 && later.status==LpStatus::kObjectiveCutoff,
+            l+": answered by the node route");
+    } else {
+      r.hints=0; r.iteration_limit=0;
+      check(b.solve(r,later)!=LpReturn::kError && later.route==LpSolveRoute::kStandard &&
+            b.nodeStats().accepted==accepted && later.status==LpStatus::kIterationLimit,
+            l+": answered by the standard backend");
+    }
+    check(b.cleanupStats().answered==1,l+": the lane did not run again");
+    LpSolveResult state;
+    check(b.currentSolveState(state)!=LpReturn::kError && state.status==later.status &&
+          state.objective==later.objective,l+": the state read is the later solve's");
+    check(b.objectiveValue()==later.objective,l+": the objective read is the later solve's");
+    LpBasis basis; b.getBasis(basis);
+    if (which==1) {
+      // The standard backend did not move: its start vertex, objective 2.
+      check(std::fabs(later.objective-2)<=4e-6 && std::fabs(b.colValues()[1]-1)<=2e-6 &&
+            std::fabs(b.colValues()[0])<=1e-9,l+": the values read are the later solve's");
+      check(basis.valid && basis.col_status==start.col_status && basis.row_status==start.row_status,
+            l+": the basis read is the later solve's");
+    } else {
+      // The node engine's own state answers the reads.
+      check(b.nodeEngine()!=nullptr && b.hasFactorization() && basis.valid &&
+            basis.payload_backend==LpBackendKind::kBeersLp,l+": the basis read is the node engine's");
+    }
+  }
+}
 // The neutral route surface (LpSolverInterface: LpSolveResult::route,
 // saveIterateForHints / hintedIterateSaved / leaveHintedRoute), exercised
 // through the base class only, as the MIP relaxation uses it; plus clone()
@@ -2139,7 +2206,7 @@ int main(int argc,char** argv) {
     sparseScenarios(); sparseScaledInfeasible(); sparseRandomSequences(); sparseSharedSnapshots(); sparseWorkCharge();
     sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth(); keptTallyIncremental();
     rawObjectiveEscape(); routingHints(); rootCutLoop(); rootHandOver(); neutralRoutes(); cleanupStartVertex();
-    cleanupMaximize(); columnAndCostEdits();
+    cleanupMaximize(); cleanupThenOtherSolve(); columnAndCostEdits();
     firstSolveWithoutBasis(); restartReload(); reseedAfterDecline(); recoveryChain();
     mipTreeRoute(); integerTreeParentStart(); mipTrials(); tightenedSolve();
     denseSequence(12,80,false); denseSequence(13,80,false);

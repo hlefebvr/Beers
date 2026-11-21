@@ -676,6 +676,9 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
   // Engine state a settings change made stale goes before any route sees
   // the request.
   applyPendingDrop();
+  // The answer of this solve replaces the one the cleanup lane may hold
+  // from an earlier solve, whichever route takes the request.
+  clean_->setCurrent(false);
   const auto whole_start = std::chrono::steady_clock::now();
   native_engine_iterations_ = 0;
   const LpCount configured_iteration_limit =
@@ -695,7 +698,6 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
         (kLpHintBilevelPairTree | kLpHintComplProbe | kLpHintMipTree))))
     route_standard_.routeOffered();
   if (clean_->enabled() && (request.hints & kLpHintBilevelCleanup)) {
-    clean_->setCurrent(false);
     ++clean_->stats().solves;
     lpRouteTallyEvent(clean_class, LpRouteEvent::kOffered);
     const LpMethod method = standard_->resolvedMethod(request.method);
