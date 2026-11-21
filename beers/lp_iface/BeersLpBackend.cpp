@@ -737,8 +737,9 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
     }
   } probe_scope{&route_->stats, probe_solve, false, whole_start};
   BeersLpRoute::Attempt attempt;
-  const bool engine_answered = route_->trySolve(
-      request, effective_iteration_limit, whole_start, result, attempt);
+  const bool engine_answered =
+      route_->trySolve(request, effective_iteration_limit, native_work_stop,
+                       whole_start, result, attempt);
   probe_scope.accepted = attempt.probe_accepted;
   if (engine_answered) return LpReturn::kOk;
   const LpCount attempted_engine_pivots = attempt.attempted;
@@ -1051,10 +1052,10 @@ size_t BeersLpBackend::retainedBytes() const {
 }
 
 bool BeersLpBackend::routesHints(uint32_t hints) const {
-  // The node engine takes pair-tree, integer-tree, root and probe solves,
-  // the cleanup lane the cleanup and face LPs.
+  // The node engine takes pair-tree, integer-tree, root, probe and
+  // heuristic-search solves, the cleanup lane the cleanup and face LPs.
   const uint32_t node = kLpHintBilevelPairTree | kLpHintComplProbe |
-                        kLpHintBilevelRoot | kLpHintMipTree;
+                        kLpHintBilevelRoot | kLpHintMipTree | kLpHintDive;
   if ((hints & node) && !route_->enabled) return false;
   if ((hints & kLpHintBilevelCleanup) && !clean_->enabled()) return false;
   return (hints & (node | kLpHintBilevelCleanup)) != 0;

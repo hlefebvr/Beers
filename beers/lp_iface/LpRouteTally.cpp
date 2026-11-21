@@ -135,6 +135,8 @@ const char* lpRouteClassName(LpRouteClass cls) {
       return "root";
     case LpRouteClass::kMipTree:
       return "mip";
+    case LpRouteClass::kDive:
+      return "dive";
   }
   return "?";
 }

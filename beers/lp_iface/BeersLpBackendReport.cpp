@@ -247,6 +247,46 @@ void BeersLpBackend::reportRoutes() {
         .named("unshaped", kUnshaped, unshaped, 5)
         .emit();
   }
+  if (s.dive_solves > 0) {
+    // The dive route (an LP copy of a heuristic search): declines by engine
+    // reason, unshaped solves by the shape rule they fail; the copy's
+    // workspace loads and their wall against the engine's solve wall; the
+    // work-limited solves, the work they were allowed and charged.
+    const char* reasons[beers::lp::kDeclineCount];
+    long long declines[beers::lp::kDeclineCount];
+    const int nreasons = beers::lp::kDeclineCount - 1;
+    for (int k = 1; k <= nreasons; ++k) {
+      reasons[k - 1] = beers::lp::declineName(beers::lp::Decline(k));
+      declines[k - 1] = s.dive_unreliable[k];
+    }
+    static const char* const kUnshaped[] = {"presolve", "work", "method",
+                                            "cold", "other"};
+    long long unshaped[5];
+    for (int k = 0; k < 5; ++k) unshaped[k] = s.dive_unshaped[k];
+    Line("BEERS_LP_NODE_DIVE")
+        .i("level", route_->report_level)
+        .i("solves", s.dive_solves)
+        .i("shaped", s.dive_shaped)
+        .i("accepted", s.dive_accepted)
+        .i("declined", s.dive_declined)
+        .i("iters", s.dive_iterations)
+        .i("native_starts", s.dive_native_starts)
+        .i("loads", s.loads)
+        .seconds("load_s", s.load_seconds)
+        .seconds("solve_s", s.warm_seconds + s.cold_seconds)
+        .seconds("engine_s", s.dive_engine_seconds)
+        .seconds("native_s", s.dive_native_seconds)
+        .i("work_limited", s.dive_work_limited)
+        .i("work_stops", s.dive_work_stops)
+        .i("no_work", s.dive_no_work)
+        .f("work_allowed", s.dive_work_allowed, 0)
+        .f("work_charged", s.dive_work_charged, 0)
+        .i("warm", s.warm)
+        .i("cold", s.cold)
+        .named("unreliable", reasons, declines, nreasons)
+        .named("unshaped", kUnshaped, unshaped, 5)
+        .emit();
+  }
   Line("BEERS_LP_NODE_MIP")
       .i("level", route_->report_level)
       .i("drops", s.drops_all)
