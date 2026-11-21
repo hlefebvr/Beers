@@ -189,13 +189,13 @@ if(BUILD_BEERS)
             --require "^ +[*] PADM +-?[0-9]"
             --forbid  "^ +[*]? +(DVS|CLNS|Greedy|Round|PADM [(])")
 
-  # Two root restarts after the SD root rows were appended (-r mip-lp keeps
-  # the stock restarts, which pure-pair lp-lp models do not take): the
-  # postsolve stack must drop those rows at each restart, or the second
-  # restart leaves row indices past its original row count and every
-  # postsolved incumbent writes past the end of the row vector.  Optimum
-  # -165.947368 (restarts off: -o mip_allow_restart=false).  The --require
-  # keeps the test from passing without the second restart.
+  add_executable(beers-test-sd-root-restart TestSdRootRestart.cpp)
+  target_link_libraries(beers-test-sd-root-restart PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-sd-root-restart PRIVATE cxx_std_17)
+  add_test(NAME beers_unit_sd_root_restart COMMAND beers-test-sd-root-restart)
+
+  # Stock mip-lp restarts after SD delivery exercise the postsolve row map
+  # when rebuilding an incumbent. The optimum was verified with restarts off.
   _beers_test(beers_miblp_20_15_50_0110_10_10 "benchmark-pure-integer/miblp_20_15_50_0110_10_10" 30
             "_miplp_restarts"
             --relaxation mip-lp --threads 1 --require-optimal

@@ -1215,12 +1215,10 @@ HPresolve::Result HPresolve::updateColImpliedBounds(HighsInt row, HighsInt col,
     if (std::abs(impliedBound) * kHighsTiny > primal_feastol)
       return Result::kOk;
 
-    // do not use the implied bound if this a not a model row, since the
-    // row can be removed and should not be used, e.g., to identify a
-    // column as implied free
-    bool useImplBound = mipsolver == nullptr ||
-                        mipsolver->mipdata_->postSolveStack.getOrigRowIndex(
-                            row) < mipsolver->orig_model_->num_row_;
+    // A temporary cut is removed at the end of restart presolve, so its
+    // implied bound cannot be used to identify a column as implied free.
+    const bool useImplBound = mipsolver == nullptr ||
+                              !mipsolver->mipdata_->postSolveStack.isCutRow(row);
 
     if (direction * val > 0) {
       // upper bound
@@ -9903,10 +9901,9 @@ HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
       cutvals.reserve(model->num_col_);
       HighsInt numcuts = 0;
       for (HighsInt i = model->num_row_ - 1; i >= 0; --i) {
-        // check if we already reached the original rows
-        if (postsolve_stack.getOrigRowIndex(i) <
-            mipsolver->orig_model_->num_row_)
-          break;
+        // Presolve compacts rows in order. The temporary cuts follow both
+        // the original and appended model rows.
+        if (!postsolve_stack.isCutRow(i)) break;
 
         // row is a cut, remove it from matrix but add to cutpool
         ++numcuts;
@@ -9918,12 +9915,16 @@ HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
           cutvals.push_back(Avalue[j]);
         }
 
-        mipsolver->mipdata_->getCutPool().addCut(
-            *mipsolver, cutinds.data(), cutvals.data(), cutinds.size(),
-            model->row_upper_[i], HighsCutSense::kLe,
-            rowsizeInteger[i] + rowsizeImplInt[i] == rowsize[i] &&
-                rowCoefficientsIntegral(i, 1.0),
-            true, false, false);
+        const bool hasUpper = std::isfinite(model->row_upper_[i]);
+        const double rhs =
+            hasUpper ? model->row_upper_[i] : model->row_lower_[i];
+        if (std::isfinite(rhs))
+          mipsolver->mipdata_->getCutPool().addCut(
+              *mipsolver, cutinds.data(), cutvals.data(), cutinds.size(), rhs,
+              hasUpper ? HighsCutSense::kLe : HighsCutSense::kGe,
+              rowsizeInteger[i] + rowsizeImplInt[i] == rowsize[i] &&
+                  rowCoefficientsIntegral(i, 1.0),
+              true, false, false);
 
         markRowDeleted(i);
         for (HighsInt j : rowpositions) unlink(j);

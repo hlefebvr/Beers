@@ -335,7 +335,7 @@ struct HighsMipSolverData {
   double rootlpsolobj;
   // Root SD aggregation delivered as permanent model rows at the end of
   // presolve (addSdRootAggregateModelRows).  Never reset: one derivation
-  // per solve, restarts carry the rows as ordinary model rows.
+  // per solve, restart presolve reduces the rows with the rest of the model.
   bool sd_root_agg_rows_done = false;
   // The optimal point of the PLAIN
   // presolved LP that the SD vacuity gate already solves, in

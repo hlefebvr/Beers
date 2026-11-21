@@ -41,6 +41,11 @@ appended rows contribute 0–2 propagation deductions either way
 (measured).  Hence the rows are appended at presolve-end, before runSetup
 builds any row-indexed structure.
 
+Restart presolve processes the appended SD rows with the original model
+rows. The postsolve stack keeps their indices across restarts, and only
+temporary LP cuts go back to the cut pool. Presolve can remove an SD row
+through its usual reductions, for example when the row is redundant.
+
 ## Why derivation is post-presolve
 
 Pre-presolve SD rows change the presolve trajectory itself, and net
