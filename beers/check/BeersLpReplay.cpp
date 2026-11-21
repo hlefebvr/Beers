@@ -418,7 +418,8 @@ BeersConfig resolveConfig(const LpRequestDumpFile& d, BeersConfig c) {
 //        conditioning and per-call cost).
 //  node  the node route's workspace (pair-tree LPs: the artificial box as
 //        the phase-1 side; probe LPs of models without pairs: no entry
-//        perturbation).
+//        perturbation; root requests: the entry perturbation also on the
+//        cold entry).
 //  lane  the cleanup lane's engine.
 void configure(beers::lp::DualSimplex& ds, const LpRequestDumpFile& d, BeersConfig c,
                const Options& o) {
@@ -512,6 +513,10 @@ void engineSolve(const LpModel& model, const LpBasis& basis, const LpRequestDump
   beers::lp::Request r;
   r.cutoff = cutoff;
   r.iterationLimit = iteration_limit;
+  // The node route's root requests take the entry perturbation also on a
+  // cold entry (BeersLpRoute::solveOnce).
+  if (c == BeersConfig::kNode && (d.request.hints & kLpHintBilevelRoot))
+    r.perturbColdEntry = true;
   if (c == BeersConfig::kLane && r.iterationLimit > 1000) r.iterationLimit = 1000;
   r.timeLimit = std::max(0.0, time_left - out.load_s);
   beers::lp::Edits bounds;

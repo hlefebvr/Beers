@@ -473,6 +473,15 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
                              .count())
           : kLpInf;
   engine_request.interrupt = request.interrupt;
+  // Root re-solves continue the root LP's solve sequence: the first one
+  // after a load starts the engine from the native basis (a cold entry),
+  // after the root's reduced-cost fixing and propagation, typically the
+  // largest re-solve of the root.  It takes the entry perturbation of the
+  // warm solves: unperturbed, the dual ratio test lets the zero-cost
+  // multipliers of a KKT model enter on ties, and the root vertex the tree
+  // starts from carries several times the multiplier mass of the native
+  // solver's (more violated pairs, other branching, larger trees).
+  engine_request.perturbColdEntry = (request.hints & kLpHintBilevelRoot) != 0;
   const auto start = std::chrono::steady_clock::now();
   beers::lp::Result res = engine.solve(edits, engine_request);
   const double seconds =
