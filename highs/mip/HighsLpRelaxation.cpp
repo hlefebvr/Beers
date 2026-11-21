@@ -474,10 +474,21 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
   // hint; roots, probes and auxiliary solves do not.
   const bool pair_model = mipsolver.mipdata_->integral_cols.empty() &&
                           mipsolver.mipdata_->numComplementarityPairs() > 0;
-  if (tree_lp_trace_context_ && !side_thread_mode_ && pair_model)
+  // The tree solves the pair-tree route does not cover: the nodes of a
+  // tree with integer columns or without pairs and of every sub-MIP tree,
+  // their separation, aging and conflict re-solves, and their
+  // strong-branching trials (bilevel_node_lp_mip_trees).  Heuristic dive
+  // nodes stay native.
+  const bool mip_tree_solve =
+      !side_thread_mode_ && !(pair_model && !mipsolver.submip) &&
+      (tree_lp_trace_context_ || beers_lp_mip_tree_context_ ||
+       beers_lp_sepa_context_ || beers_lp_trial_context_);
+  if (mip_tree_solve && mipsolver.options_mip_->bilevel_node_lp_mip_trees &&
+      lpsolver->routesHints(kLpHintMipTree)) {
+    request.hints |= kLpHintMipTree;
+    if (beers_lp_trial_context_) request.hints |= kLpHintTrial;
+  } else if (tree_lp_trace_context_ && !side_thread_mode_ && pair_model)
     request.hints |= kLpHintBilevelPairTree;
-  // Tree nodes of models with integer columns or without pairs, sub-MIP
-  // trees, strong-branching trials and heuristic dive nodes stay native.
   // Node separation and aging re-solves of the tree search (the node's LP
   // with cut rows appended / deleted) run under the tree route.
   else if (beers_lp_sepa_context_ && !side_thread_mode_) {

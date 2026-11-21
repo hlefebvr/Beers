@@ -337,6 +337,11 @@ namespace beers::core
              "solve (separation rounds, cut aging, bound tightening) go to "
              "the engine on pure-pair models",
              "", "bilevel_node_lp_engine"),
+      on_off("bilevel_node_lp_mip_trees", &F::bilevel_node_lp_mip_trees,
+             "Node-LP engine: the tree node LPs of models with integer "
+             "columns or without complementarity pairs, of sub-MIP trees, "
+             "and their strong-branching trials go to the engine",
+             "", "bilevel_node_lp_engine"),
       selector("bilevel_node_relaxation", &F::bilevel_node_relaxation,
                "Node relaxation of the tree search: a name registered with "
                "beers::registerNodeRelaxation (beers/node); \"default\" is "
