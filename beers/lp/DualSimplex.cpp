@@ -4285,6 +4285,19 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   bool& afterCleanRemoval = L.afterCleanRemoval;
   const bool unprovenRejected = L.unprovenRejected;
   flushPositionX();
+  if (!s.infeasList.empty() && cfg_.standalone && !unprovenRejected && !rejectedList_.empty() &&
+      solveIterations_ > L.rejectClearAt) {
+    // Every infeasible row left is rejected: the pivots since moved the
+    // rows' tableau entries, so retry them all from a fresh factor.  A
+    // clear needs a pivot since the last one, so a row set that rejects
+    // again unchanged declines below.
+    ++counters_.rejectClears;
+    for (int32_t r : rejectedList_) rejected_[size_t(r)] = 0;
+    rejectedList_.clear();
+    L.rejectClearAt = solveIterations_;
+    if (factor_.numUpdates() > 0) factor_.flagAccuracyFailure();
+    return LoopStep::kContinue;
+  }
   if (!s.infeasList.empty()) {
     finish(res, Status::kUnreliable,
            unprovenRejected ? Decline::kUnprovenInfeasible : Decline::kPivotRejected);
@@ -4713,11 +4726,18 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
   }
   if (rt == RatioTest::kRejected) {
     ++counters_.rejectedRows;
-    rejected_[size_t(r)] = 1;
-    rejectedList_.push_back(r);
     rho_.clear();
     alphaRow_.clear();
-    if (++pivotRejections >= 3) {
+    if (cfg_.standalone && factor_.numUpdates() > 0) {
+      // The small pivots may be error of the updated factor: the same
+      // row again from a fresh factor, x_B and d.
+      ++counters_.rejectRefactors;
+      factor_.flagAccuracyFailure();
+      return LoopStep::kContinue;
+    }
+    rejected_[size_t(r)] = 1;
+    rejectedList_.push_back(r);
+    if (++pivotRejections >= 3 && !cfg_.standalone) {
       finish(res, Status::kUnreliable, Decline::kPivotRejected);
       return LoopStep::kReturn;
     }

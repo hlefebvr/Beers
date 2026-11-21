@@ -307,6 +307,8 @@ struct Counters {
   double ffcMaxDrift = 0;
   int64_t accuracyFailures = 0;
   int64_t rejectedRows = 0;
+  int64_t rejectRefactors = 0;  // standalone: rejected rows retried from a fresh factor
+  int64_t rejectClears = 0;     // standalone: rejection marks cleared with only rejected rows left
   int64_t costShifts = 0;
   int64_t shiftsEdit = 0;        // releases whose d sign wants an infinite side
   int64_t shiftsInstall = 0;     // dual infeasible at install / recompute
@@ -949,6 +951,9 @@ class DualSimplex {
     int absoluteRetries = 0;  // fresh-factor retries for the absolute rule after the first
     bool unprovenRejected = false;
     int pivotRejections = 0;
+    // Standalone solves: solveIterations_ when the rejection marks were
+    // last cleared (-1: never); a clear needs a pivot since.
+    int64_t rejectClearAt = -1;
     // The previous pass ended with a shift removal that found no dual
     // infeasibility; this pass's final dualFeasible() is implied while
     // nothing changed d or a status in between (see optimalityExit).
