@@ -523,7 +523,11 @@ Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-repres
   native basis stay unperturbed (replays of the first tree solves and the
   probe copies' first solves end at the native solver's primal point and
   multiplier mass without it, and the perturbation adds pivots). The
-  report counts `native_starts` and `slack_starts`.
+  report counts `native_starts` and `slack_starts`. On the 434 set at
+  300 s the starts change 18 of the 355 trees solved by both sides (16
+  general instances, air04-0.1 and interKP-500-100-1-6); total time 0.997,
+  B&B 0.998, no family above 1.001, 356 against 355 solved (mod010-0.5)
+  (2026-11-21).
 - **Edit log.** Bound edits fill a `DirtySet`, so a warm solve touches only
   the edited indices; a state reached by a restore takes the edits since its
   epoch from the edit history, else (older than the log, a native solve in
