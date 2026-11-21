@@ -681,6 +681,69 @@ TEST_CASE("LpIfaceRequestRestores", "[lp_iface]") {
   }
 }
 
+// configure() must leave the last solve's results readable: a caller that
+// tightens a tolerance for one solve restores it before it reads the answer
+// (LpSolverInterface.h, Lifecycle).
+TEST_CASE("LpIfaceConfigureKeepsAnswer", "[lp_iface]") {
+  std::unique_ptr<LpSolverInterface> be = createLpSolver();
+  REQUIRE(be->loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
+  LpSettings base;
+  base.primal_feasibility_tolerance = 1e-7;
+  base.dual_feasibility_tolerance = 1e-7;
+  REQUIRE(be->configure(base) == LpReturn::kOk);
+
+  // The tightened solve, as the caller issues it.
+  LpSettings tight;
+  tight.primal_feasibility_tolerance = 1e-10;
+  REQUIRE(be->configure(tight) == LpReturn::kOk);
+  LpSolveRequest request;
+  request.method = LpMethod::kDualSimplex;
+  LpSolveResult result;
+  be->solve(request, result);
+  REQUIRE(result.status == LpStatus::kOptimal);
+
+  const std::vector<double> x = be->colValues(), d = be->colDuals();
+  const std::vector<double> r = be->rowValues(), y = be->rowDuals();
+  const double objective = be->objectiveValue();
+  LpBasis basis;
+  REQUIRE(be->getBasis(basis) == LpReturn::kOk);
+  LpSolveResult state;
+  REQUIRE(be->currentSolveState(state) == LpReturn::kOk);
+
+  auto requireSameAnswer = [&]() {
+    REQUIRE(be->primalValuesValid());
+    REQUIRE(be->dualValuesValid());
+    REQUIRE(be->colValues() == x);
+    REQUIRE(be->colDuals() == d);
+    REQUIRE(be->rowValues() == r);
+    REQUIRE(be->rowDuals() == y);
+    REQUIRE(be->objectiveValue() == objective);
+    LpBasis now;
+    REQUIRE(be->getBasis(now) == LpReturn::kOk);
+    REQUIRE(now.col_status == basis.col_status);
+    REQUIRE(now.row_status == basis.row_status);
+    LpSolveResult current;
+    REQUIRE(be->currentSolveState(current) == LpReturn::kOk);
+    REQUIRE(current.status == state.status);
+    REQUIRE(current.objective == state.objective);
+  };
+
+  // The restore of the primal tolerance.
+  LpSettings restore;
+  restore.primal_feasibility_tolerance = 1e-7;
+  REQUIRE(be->configure(restore) == LpReturn::kOk);
+  requireSameAnswer();
+  // Every other setting.
+  LpSettings other;
+  other.dual_feasibility_tolerance = 1e-9;
+  other.random_seed = 7;
+  other.presolve = LpToggle::kOff;
+  other.method = LpMethod::kPrimalSimplex;
+  other.iteration_limit = 12345;
+  REQUIRE(be->configure(other) == LpReturn::kOk);
+  requireSameAnswer();
+}
+
 TEST_CASE("LpIfaceRequestFailureHygiene", "[lp_iface]") {
   HighsLpBackend be;
   REQUIRE(be.loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
