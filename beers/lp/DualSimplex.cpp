@@ -3949,7 +3949,8 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
     rayValue_.clear();
     return Farkas::kVoid;
   }
-  farkasGap_ = -(M.value() + errM);
+  farkasGap_ = -M.value();
+  farkasGapError_ = errM;
   hasRay_ = lhs < 0;
   return hasRay_ ? Farkas::kProven : Farkas::kMargin;
 }
@@ -4900,23 +4901,49 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
     rho_.clear();
     alphaRow_.clear();
     // The absolute rule (the native dual simplex's infeasibility proof
-    // after a fresh rebuild): once the
-    // artificial bounds are released and a fresh factor has been retried
-    // (below), the LP is infeasible when the leaving row has no ratio-test
-    // candidate (|ahat_j| <= the candidate tolerance on every column that
-    // could move it; the boxed ones flipped and the row still violated),
-    // its violation of its true bounds exceeds tolP, and the ray's gap
-    // -(M + errM) -- the violation left with every column at its best true
-    // bound, rounding charged -- exceeds tolP as well.  Both are measured
-    // in the leaving variable's original units (the engine's feasibility
-    // tolerance) and in the engine's scaled units (equilibrated like the
-    // native solver's, which applies its tolerance there): a row of 1e6
-    // coefficients violated by 1e-6 is 1e-12 off when scaled, feasible to
-    // the native solver, and not claimed.  An absolute gap, not one
-    // relaxed by tolP times the ray's norm: a badly scaled ray (|ybar| ~
-    // 1e6) no longer sends a node LP that the native solver prunes anyway
-    // down the decline path.  A ray on an infinite side (kVoid) never
-    // claims.
+    // after a fresh rebuild).  Once the artificial bounds are released and
+    // a fresh factor has been retried (below), the leaving row r with
+    // basic variable p has no ratio-test candidate (|ahat_j| <= the
+    // candidate tolerance on every column that could move it; the boxed
+    // ones flipped and the row still violated).  With t = tolP_[p], the
+    // tolerance by which the row was selected as infeasible, the LP is
+    // claimed Infeasible when all three hold:
+    //   (1) p violates its true bound beyond t by the row selection's
+    //       own comparison (DualState::violation, x_p against bound -+ t);
+    //   (2) gap  > t:  gap = -M, the violation left with every column at
+    //                  its best true bound, as computed from the ray;
+    //   (3) errM <= kAbsoluteRoundingShare * gap:  the rounding bound of
+    //                  M is a negligible share of the gap.
+    // Why this cannot claim a feasible LP.  The ray ybar is fixed before
+    // the check and z = ybar^T [A, -I] is evaluated from it, so every
+    // point of the LP satisfies sum_j z_j x_j = 0, and no point inside
+    // the true bounds can exceed M* = sum_j z_j b_j (b_j the bound z_j
+    // pairs with).  M is the computed M* and errM bounds |M - M*|: the
+    // rounding of every z_j (tau_j) and of every product, each times its
+    // bound.  (2) and (3) give -M* >= gap - errM >= (1 -
+    // kAbsoluteRoundingShare) t > 0: the maximum of an expression that is
+    // 0 on the LP is negative over the box, with the whole rounding of the
+    // evaluation charged.  Nothing but rounding is charged: the claim is
+    // exact infeasibility of the LP as given, not infeasibility of a
+    // tolerance-relaxed LP (that is the certified test above).
+    // Units.  z_p = +-1, so gap and errM are in p's scaled units, and t =
+    // tolP / scale_p is the feasibility tolerance of p's original units
+    // expressed there.  The scale factors are powers of two, so (1)-(3)
+    // read the same in original units: violation and gap above tolP.
+    // One threshold.  The row selection marks p infeasible beyond t, and
+    // an Optimal answer needs every row within it.  A stricter claim
+    // threshold (the rounding bound subtracted from the gap, or the
+    // tolerance also required in scaled units) leaves rows that are
+    // selected, can never be claimed and can never be accepted: a bound
+    // at v - tolP on a column the LP holds at v is violated by tolP (1 +
+    // 1e-10) after rounding and sent every such node LP down the decline
+    // path.  (3) instead of a subtraction keeps the comparison with t
+    // exact where the gap is resolved to rounding, and refuses where it
+    // is not (large bounds or a large ray, whose errM is no longer small
+    // next to a gap near t).
+    // An absolute gap, not one relaxed by tolP times the ray's norm: a
+    // badly scaled ray (|ybar| ~ 1e6) is no reason to decline.  A ray on
+    // an infinite side (kVoid) never claims.
     // Cost shifts and perturbations do not enter: kNoCandidate depends on
     // the pivotal row and the bounds only, and no bound perturbation is
     // live in the dual loop.  Fresh: the retry's refactor (with x_B and d
@@ -4924,9 +4951,10 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
     const bool absolute = !cfg_.certifiedInfeasible && ray == Farkas::kMargin;
     const bool fresh = infeasRetried && factor_.numUpdates() == 0;
     if (absolute && artCount_ == 0 && fresh) {
-      const double viol = sign < 0 ? trueLower(p) - s.x[size_t(p)] : s.x[size_t(p)] - trueUpper(p);
-      const double tol = std::max(tolP_[size_t(p)], tol_.primal);
-      if (viol > tol && farkasGap_ > tol) {
+      const double tol = tolP_[size_t(p)];
+      const bool violated = sign < 0 ? DualState::violation(s.x[size_t(p)], trueLower(p), kLpInf, tol) > 0
+                                     : DualState::violation(s.x[size_t(p)], -kLpInf, trueUpper(p), tol) > 0;
+      if (violated && farkasGap_ > tol && farkasGapError_ <= kAbsoluteRoundingShare * farkasGap_) {
         ++counters_.absoluteClaims;
         hasRay_ = true;
         finish(res, Status::kInfeasible, Decline::kNone);

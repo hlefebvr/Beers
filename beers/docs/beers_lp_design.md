@@ -410,8 +410,11 @@ M + tolP (sum |z_j| + sum |ybar_i|) < 0 with compensated summation and a
 rigorous rounding margin, i.e. infeasible with every bound relaxed by tolP
 (certified). Otherwise (node LPs, since 2026-11-15), after the artificial bounds are
 released and a fresh factor retried, the claim needs the leaving variable's
-violation and the gap -(M + errM) both above tolP, absolute, in original and
-scaled units (the native dual simplex's standard); the λ-cleanup lane
+violation and the gap -M both above the tolerance the row was selected
+with (tolP in the variable's original units), absolute, and the rounding
+bound errM of M within 1e-6 of the gap, so the ray proves infeasibility of
+the LP as given beyond rounding (the native dual simplex's standard, at
+the row selection's threshold); the λ-cleanup lane
 (`certifiedInfeasible`) and every ray this refuses decline (unproven
 infeasibility). The ray is exported negated as row multipliers with every
 claim; see [beers_lp.md 4.7](beers_lp.md#47-the-infeasibility-rule).

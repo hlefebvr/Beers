@@ -894,18 +894,18 @@ void testRatioPassSmall() {
 // Proposed test 2 (tolerance edges): min x1 + x2, a x1 + a x2 >= 2 a cu +
 // delta, x in [0, cu], at coefficient scale a in {1, 1e6, 1e-6}.  The
 // infeasibility rule is the native solver's absolute one (since 2026-11-15):
-// a claim needs a leaving variable violated by more than tolP = 1e-7 with no
-// ratio-test candidate, and a ray whose gap exceeds tolP, both in the
-// variable's original units and in the engine's scaled units (rows and
-// columns equilibrated, as the native solver applies its tolerance).  So
+// a claim needs a leaving variable violated by more than tolP = 1e-7 (its
+// original units) with no ratio-test candidate, and a ray whose gap exceeds
+// tolP as well and is resolved beyond rounding (the rounding bound of the
+// gap within 1e-6 of it).  So
 //  - delta = -1e-8 (feasible by 1e-8): never Infeasible; Optimal must pass
 //    KKT at 1e-7;
 //  - delta = 1e-8: the row is violated by 1e-8 < tolP, but a structural
 //    basic in it is off by delta / a: never Infeasible at a = 1 and 1e6,
 //    allowed at a = 1e-6 (x off by 1e-2);
 //  - delta = 1e-6: Infeasible allowed (at a = 1e6 the scaled row is off
-//    by about 1e-12 only: native calls it feasible, the engine must not
-//    claim);
+//    by about 1e-12 only, below the rounding of its bounds: native calls
+//    it feasible, the engine must not claim);
 // and every claim is infeasible in exact arithmetic (an exported ray with
 // a positive unrelaxed margin) and Infeasible for the native solver too.
 void testToleranceEdges() {
@@ -943,6 +943,116 @@ void testToleranceEdges() {
     }
   }
   std::cout << "tolerance-edges: runs=" << runs << " infeasible claims=" << claimed << '\n';
+}
+
+// A bound on the tolerance edge (the absolute rule's threshold is the row
+// selection's).  x is tied to a column y fixed at a v by the row
+// a x - y = 0, so the LP holds x at v, and x carries the bound u = v -+
+// tolP: a tree that excludes the value v of a continuous column leaves
+// exactly this.  The row selection compares x against fl(u +- tolP), which
+// resolves the violation v - u to one unit in the last place of the bound,
+// so for each v and side the test walks u over the neighbouring doubles:
+//  - beyond: four doubles past the first bound the selection calls
+//    violated (a violation of tolP (1 + 1e-9 .. 1e-7)).  The engine must
+//    answer by itself, never Unreliable.  On the unit shape (a = 1) the
+//    answer is Infeasible by the absolute rule, as the native solver's; on
+//    every shape an Infeasible answer exports a ray that proves
+//    infeasibility in exact arithmetic;
+//  - within: the bound with the largest violation not above tolP (v - u
+//    is exact in double).  Never Infeasible: Optimal, passing KKT;
+//  - as written: fl(v -+ tolP) falls on either side with the rounding.
+//    Where the two forms of the comparison (x against fl(u +- tolP), and
+//    the row's activity x - y against tolP when the row's logical is the
+//    basic one) disagree in the last place, either answer stands; where
+//    they agree it is the expected one.  Always answered by the engine.
+// The wide shape (a = 1/8, y fixed at v / 8) scales the column x, so the
+// tolerance of x in the engine's scaled units is tolP / 8: a violation of
+// tolP in original units is selected there and must be answerable.
+void testInfeasibleAtTolerance() {
+  const double tolP = 1e-7;  // the engine's default, and the native solver's
+  int beyond = 0, within = 0, writtenBeyond = 0, writtenWithin = 0, writtenEither = 0, claims = 0, nativeAgrees = 0;
+  for (double a : {1.0, 0.125}) {
+    for (double v : {0.5, 1.0, 0.75, 3.0, 0.3, 7.0}) {
+      for (int side : {-1, +1}) {
+        // side -1: x <= u = v - tolP; side +1: x >= u = v + tolP.
+        const auto violation = [&](double u) { return side < 0 ? v - u : u - v; };
+        const auto selected = [&](double u) { return side < 0 ? v > u + tolP : v < u - tolP; };
+        const auto away = [&](double u) { return std::nextafter(u, side < 0 ? -inf : inf); };
+        const auto towards = [&](double u) { return std::nextafter(u, v); };
+        const double written = v + side * tolP;
+        double uWithin = written;
+        while (violation(uWithin) > tolP) uWithin = towards(uWithin);
+        while (!(violation(away(uWithin)) > tolP)) uWithin = away(uWithin);
+        double uBeyond = uWithin;
+        while (!selected(uBeyond)) uBeyond = away(uBeyond);
+        for (int k = 0; k < 4; ++k) uBeyond = away(uBeyond);
+        check(!selected(uWithin) && violation(uBeyond) < tolP * (1 + 1e-6), "infeasible-at-tolerance: edge bounds");
+        enum Kind { kBeyond, kWithin, kWritten };
+        struct Edge {
+          double u;
+          Kind kind;
+        };
+        for (const Edge& e : {Edge{uBeyond, kBeyond}, Edge{uWithin, kWithin}, Edge{written, kWritten}}) {
+          const bool expectInfeasible = selected(e.u) && violation(e.u) > tolP;
+          const bool either = selected(e.u) != (violation(e.u) > tolP);
+          check(!either || e.kind == kWritten, "infeasible-at-tolerance: edge bound in the last-place band");
+          Dense A{1, 2, {a, -1.0}};
+          const std::vector<double> cl{side < 0 ? 0.0 : e.u, a * v}, cu{side < 0 ? e.u : 2 * v + 1, a * v};
+          LpModel md = toModel(A, {1, 0}, cl, cu, {0}, {0});
+          DualSimplex ds;
+          check(ds.tolerances().primal == tolP, "infeasible-at-tolerance: default primal tolerance");
+          check(ds.load(md), "infeasible-at-tolerance load");
+          Request req;
+          LpBasis none;
+          const Result r = ds.solveFromBasis(none, req);
+          char buf[200];
+          std::snprintf(buf, sizeof buf, "infeasible-at-tolerance a=%g v=%g side=%d violation/tolP-1=%.3g%s: %s (%s)", a,
+                        v, side, violation(e.u) / tolP - 1,
+                        e.kind == kWritten ? " [as written]" : e.kind == kBeyond ? " [beyond]" : " [within]",
+                        statusName(r.status), declineName(r.reason));
+          const std::string tag = buf;
+          check(r.status != Status::kUnreliable, tag + ": not answered by the engine");
+          if (r.status == Status::kInfeasible) {
+            std::string why;
+            check(r.hasRay, tag + ": no ray exported");
+            check(farkasCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds, &why, 0.0),
+                  tag + ": farkas (exact) " + why);
+            ++claims;
+          }
+          if (either) {
+            if (r.status == Status::kOptimal) {
+              const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
+              check(k.ok(1e-7 * (1 + 1e-6)), tag + ": kkt " + k.str());
+            }
+            ++writtenEither;
+          } else if (expectInfeasible) {
+            if (a == 1.0) {
+              check(r.status == Status::kInfeasible, tag + ": not claimed");
+              check(ds.counters().absoluteClaims == 1, tag + ": not an absolute claim");
+              const bool native = referenceSolve(md).status == HighsModelStatus::kInfeasible;
+              check(native, tag + ": native does not prune");
+              nativeAgrees += native;
+            }
+            ++(e.kind == kWritten ? writtenBeyond : beyond);
+          } else {
+            check(r.status == Status::kOptimal, tag + ": expected Optimal");
+            check(ds.counters().absoluteClaims == 0, tag + ": absolute claim within tolP");
+            if (r.status == Status::kOptimal) {
+              const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
+              check(k.ok(1e-7), tag + ": kkt " + k.str());
+            }
+            ++(e.kind == kWritten ? writtenWithin : within);
+          }
+        }
+      }
+    }
+  }
+  // Both roundings of the written bound occur.
+  check(writtenBeyond + writtenEither > 0 && writtenWithin > 0, "infeasible-at-tolerance: one rounding direction only");
+  check(beyond == 24 && within == 24 && nativeAgrees == 12, "infeasible-at-tolerance: edge cases not all run");
+  std::cout << "infeasible-at-tolerance: beyond=" << beyond << " within=" << within << " written beyond=" << writtenBeyond
+            << " written within=" << writtenWithin << " written either=" << writtenEither << " infeasible claims=" << claims
+            << " native agrees (unit shape)=" << nativeAgrees << '\n';
 }
 
 // Strict Farkas and absolute infeasibility rule contract.  The LPs are
@@ -5004,6 +5114,7 @@ int main(int argc, char** argv) {
     testTieLadderGate();
     testTiePinnedGate();
     testToleranceEdges();
+    testInfeasibleAtTolerance();
     testFarkasWithinTolerance();
     testTightCutoff();
     testPrimalToleranceInPlace();
