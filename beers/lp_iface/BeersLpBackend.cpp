@@ -306,8 +306,8 @@ LpReturn BeersLpBackend::getModel(LpModel& model) const {
 
 // ---- Edits ----------------------------------------------------------------------
 // Every edit is forwarded; the routes first note it (bound edits: the edit
-// log; costs: the node route drops, the lane logs; structure: both drop or
-// follow in place).
+// log; costs: both routes keep their states and hand the current costs to
+// the next solve; structure: both drop or follow in place).
 
 LpReturn BeersLpBackend::changeObjectiveSense(LpSense sense) {
   dropEngineState();
@@ -321,14 +321,14 @@ LpReturn BeersLpBackend::changeObjectiveOffset(double offset) {
 
 LpReturn BeersLpBackend::changeColCosts(LpIndex num, const LpIndex* cols,
                                       const double* cost) {
-  route_->drop();
+  route_->noteCostEdits();
   clean_->noteEdits(2, num, cols);
   return standard_->changeColCosts(num, cols, cost);
 }
 
 LpReturn BeersLpBackend::changeColCostsRange(LpIndex from, LpIndex to,
                                            const double* cost) {
-  route_->drop();
+  route_->noteCostEdits();
   clean_->noteEditRange(2, from, to);
   return standard_->changeColCostsRange(from, to, cost);
 }

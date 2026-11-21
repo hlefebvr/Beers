@@ -87,6 +87,12 @@ class BeersLpNodeState {
     logEpoch_ = epoch;
     logMark_ = engine_->boundsMark();
   }
+  // The route's cost epoch whose costs this state holds (the route counts
+  // the cost edits on its workspace; 0: the loaded model's costs).  Set
+  // after every solve, and on a derived state from its source: a state's
+  // costs change only by a solve.
+  uint64_t costEpoch() const { return costEpoch_; }
+  void setCostEpoch(uint64_t epoch) { costEpoch_ = epoch; }
   LpBasisStatus colStatus(int j) const { return statusOf(j); }
   LpBasisStatus rowStatus(int i) const { return statusOf(numCols() + i); }
   const LpIndex* header() const {
@@ -233,5 +239,6 @@ class BeersLpNodeState {
   mutable bool hashKnown_ = false;
   uint32_t logMark_ = 0;
   uint64_t logEpoch_ = 0;
+  uint64_t costEpoch_ = 0;
 };
 #endif

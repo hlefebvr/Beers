@@ -117,6 +117,8 @@ struct BeersLpNodeStats {
   int64_t row_append_batches = 0, rows_appended = 0, row_delete_batches = 0,
           rows_deleted = 0;
   int64_t row_event_drops = 0;
+  // Cost-edit batches the loaded workspace took without a drop.
+  int64_t cost_edit_batches = 0;
   // ... engine side (DualSimplex counters): active deletes (exchanges),
   // refactors because a block slack had to leave, checkpoint activations
   // across row sets, rows they appended / dropped / exchanged.
@@ -182,7 +184,7 @@ class BeersLpBackend::BeersLpRoute {
   // differ from its own basis), live state dropped.
   void abandon();
   // abandon, saved and cached states dropped, workspace dropped (its
-  // counters accumulated); structural, cost, option or raw changes.
+  // counters accumulated); structural, option or raw changes.
   void drop();
   // The first tree request after root re-solves: the tree starts from the
   // root's final basis on a fresh workspace (abandon, then the states and
@@ -257,6 +259,10 @@ class BeersLpBackend::BeersLpRoute {
   // ---- Edit log: bound edits since the last solve ----
   void noteEdits(bool cols, LpIndex num, const LpIndex* set);
   void noteEditRange(bool cols, LpIndex from, LpIndex to);
+  // Cost edits on the loaded workspace: every state keeps the costs it was
+  // solved at, and the next solve of a state from before the edit (or of a
+  // pending engine) hands the engine the current costs (see cost_epoch).
+  void noteCostEdits();
   // keepHistory (after engine solves): the closing epoch's edit set joins
   // the workspace's edit history; otherwise the history restarts.
   void clearEditLog(bool keepHistory = false);
@@ -325,6 +331,9 @@ class BeersLpBackend::BeersLpRoute {
   double native_tick_sum = 0, native_iteration_sum = 0;
   double charge_uncapped = 0;  // diagnostics
   WorkMeter work;
+  // Cost edits since the workspace was loaded (0: none): a state whose
+  // costEpoch differs is solved with the current costs (Edits::colCost).
+  uint64_t cost_epoch = 0;
   bool post_decline = false;      // the last pair-tree solve was a decline
   bool unproven_decline = false;  // last engine attempt: unproven_infeasible
 

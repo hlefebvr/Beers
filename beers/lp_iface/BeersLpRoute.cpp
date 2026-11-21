@@ -103,10 +103,12 @@ void BeersLpBackend::BeersLpRoute::makeUnique() {
   // The source's epoch before the derivation detaches it; the derived
   // state has the source's bounds.
   const uint64_t epoch = live->logEpoch();
+  const uint64_t costs = live->costEpoch();
   std::unique_ptr<beers::lp::Engine> next(
       new beers::lp::Engine(engine->workspace(), *engine));
   live = std::make_shared<BeersLpNodeState>(std::move(next));
   live->setLogEpoch(epoch);
+  live->setCostEpoch(costs);
   ++stats.derives;
   stats.derive_seconds +=
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
@@ -238,6 +240,7 @@ void BeersLpBackend::BeersLpRoute::release() {
   ws.reset();
   store.resetRetained();
   ws_refused = false;
+  cost_epoch = 0;
   clearEditLog();
 }
 
@@ -253,6 +256,13 @@ void BeersLpBackend::BeersLpRoute::noteEditRange(bool cols, LpIndex from,
   if (!enabled || !ws) return;
   dirty.noteRange(cols ? 0 : 1, from, to, cols ? b.numCols() : b.numRows(),
                   size_t(b.numCols() + b.numRows()));
+}
+
+void BeersLpBackend::BeersLpRoute::noteCostEdits() {
+  if (!ws) return;
+  invalidateResult();
+  ++cost_epoch;
+  ++stats.cost_edit_batches;
 }
 
 void BeersLpBackend::BeersLpRoute::clearEditLog(bool keepHistory) {
@@ -355,6 +365,7 @@ bool BeersLpBackend::BeersLpRoute::workspace() {
     fresh->ds.config().phase1ArtificialBox = true;
   ws = std::move(fresh);
   work.seen = 0;
+  cost_epoch = 0;
   clearEditLog();
   ++stats.loads;
   lpRouteTallyState(LpRouteStateEvent::kWorkspaceLoad);
@@ -478,6 +489,11 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
     if (!cold) ++stats.full_diffs;
   }
   stats.edits += LpCount(edits.cols.size() + edits.rows.size());
+  // A state solved before the last cost edit, or a pending engine (it
+  // takes the workspace's costs as the previous owner left them), gets the
+  // current costs; the engine applies the columns whose cost differs.
+  if (cost_epoch != 0 && (cold || live->costEpoch() != cost_epoch))
+    edits.colCost = standard().colCostData();
   beers::lp::Request engine_request;
   engine_request.cutoff = request.objective_cutoff;
   engine_request.iterationLimit = iteration_limit;
@@ -506,6 +522,7 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
           .count();
   clearEditLog(true);
   live->setLogEpoch(log_epoch);
+  live->setCostEpoch(cost_epoch);
   chargeEffort(res.iterations);
   // The engine's own iteration cap (not the request's limit) goes to the
   // native solver as a stall decline: the node route answers only the
@@ -520,9 +537,8 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
   else
     ++stats.warm;
   if (res.zeroPivot) ++stats.zero_pivot;
-  // Unbounded (primal phase 2 of a cost-edit solve) and any other status
-  // the node route does not map go to the native solver, not to kError
-  // (unreachable today: the node lane has no cost edits).
+  // Unbounded (primal phase 2 after cost edits) and any other status the
+  // node route does not map go to the native solver, not to kError.
   if (res.status == beers::lp::Status::kUnbounded ||
       res.status == beers::lp::Status::kNotSolved) {
     res.status = beers::lp::Status::kUnreliable;
@@ -588,12 +604,14 @@ void BeersLpBackend::BeersLpRoute::seed(const LpSolveResult& native, double seco
   live = std::make_shared<BeersLpNodeState>(
       std::unique_ptr<beers::lp::Engine>(new beers::lp::Engine(ws, basis)));
   buildEdits(false);
+  if (cost_epoch != 0) edits.colCost = standard().colCostData();
   beers::lp::Request engine_request;
   engine_request.timeLimit = seconds;
   engine_request.interrupt = interrupt;
   const beers::lp::Result res = live->engine()->solve(edits, engine_request);
   clearEditLog(true);
   live->setLogEpoch(log_epoch);
+  live->setCostEpoch(cost_epoch);
   chargeEffort(res.iterations);
   stats.seed_seconds +=
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)

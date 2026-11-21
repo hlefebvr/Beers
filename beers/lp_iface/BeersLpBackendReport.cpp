@@ -230,6 +230,9 @@ void BeersLpBackend::reportRoutes() {
       .i("reconcile_drops", s.row_reconcile_drops)
       .i("reconcile_active", s.row_reconcile_active)
       .emit();
+  Line("BEERS_LP_NODE_COLS")
+      .i("cost_edits", s.cost_edit_batches)
+      .emit();
   Line("BEERS_LP_NODE_ROWS_LAYOUT")
       .i("builds", s.row_layout_builds)
       .i("ftran", s.row_layout_columns)
