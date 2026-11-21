@@ -132,6 +132,7 @@ engine answers.
 | pair-tree node LPs (continuous complementarity model, main tree) | `kLpHintBilevelPairTree` | `bilevel_node_lp_engine` (shorthand `--lp-node-engine`) | Beers LP over `highs` |
 | node separation and cut-aging re-solves under the tree route | tree hint | with the node route | on |
 | root LP re-solves of a pure-pair model after its first solve (separation rounds, cut aging, bound tightening) | `kLpHintBilevelRoot` + pair-tree hint | `bilevel_node_lp_root_resolves` | on |
+| node LPs of trees with integer columns or without pairs and of sub-MIP trees, their separation / aging / conflict re-solves and strong-branching trials | `kLpHintMipTree` (trials: + `kLpHintTrial`) | `bilevel_node_lp_mip_trees` | off |
 | root complementarity probe, every solve of the probe LP after the pass's first | `kLpHintComplProbe` (+ pair-tree hint on a pure-pair model) | with the node route | on |
 | probe pre-sniff copy and parallel side workers | `kLpHintComplProbe` | with the node route | on |
 | λ-cleanup LP | `kLpHintBilevelCleanup` | `bilevel_node_lp_cleanup_lane` | on |
@@ -146,10 +147,11 @@ engine answers.
 - The probe-route rules ask the LP's backend first (`routesHints`):
   without the composite the route and its mechanics are off without any
   environment setting.
-- Integer-branching trees, sub-MIP trees, strong branching and heuristic
-  dives stay native. Their routes were measured neutral at campaign scale
-  (campaign `64a9de5ec`: within 1 % on both families) against the tuned
-  HiGHS LP solver and removed. The root re-solves have a route again
+- Integer-branching trees, sub-MIP trees and their strong branching have
+  a route again, behind `bilevel_node_lp_mip_trees` (section 4.2, integer-tree
+  route); an earlier one was measured neutral at campaign scale (campaign
+  `64a9de5ec`: within 1 % on both families) against the tuned HiGHS LP
+  solver and removed. Heuristic dives stay native. The root re-solves have a route again
   (section 4.2); an earlier one, measured against the tuned solver (root
   seconds geomean 1.002), was removed in October 2026.
 - Two prototype engines (a dense tableau and a LAPACK-anchored revised
@@ -687,6 +689,59 @@ until their own first solve, CLNS and heuristic copies, the race lanes,
 the SD probe and EF, the recovery LP). `bilevel_node_lp_root_resolves=off`
 drops the hint. `BEERS_LP_NODE_ROOT` reports the route (section 6).
 
+#### Integer-tree route
+
+`bilevel_node_lp_mip_trees` (default off) routes the tree node LPs that the
+pair-tree route does not serve: the main tree of a model with integer columns
+(`-r mip-lp`, binarized leaders) or without complementarity pairs (plain
+MIPs, models whose exact SD row dropped the pairs), and the tree of every
+sub-MIP (RINS, RENS and the other heuristics' sub-MIPs, at any level). The
+tree search sets a tree context on the node's LP around each node evaluation
+(`HighsLpRelaxation::setBeersLpMipTreeContext`, any MIP level) and a trial
+context around strong branching (`setBeersLpTrialContext`); the separation,
+aging and conflict contexts of section 4.2 cover the node's other re-solves.
+Under these contexts `solveLpWith` gives the request `kLpHintMipTree`, and
+`kLpHintTrial` inside a trial context, when the option is on and the LP's
+backend routes the hint. Pure-pair main trees keep the pair-tree hint; roots,
+heuristic dives, probes and side workers get no hint.
+
+- **Shape and workspace.** The shape test is the tree route's. The first
+  shaped request builds the workspace with the settings of the probe
+  re-solves of such models (no entry perturbation, which moved
+  integer-branching trees off the native solver's in the earlier route); the
+  first solve starts from the native basis of the root. Cut rows are appended
+  and deleted in place (section 4.1), and engine answers charge their effort
+  as every node solve (section 4.8).
+- **What the tree reads.** Objective, statuses and cutoff answers, values,
+  row duals and reduced costs (reduced-cost fixing, dual proofs), the
+  verified Farkas ray (conflict analysis), the basis and its tag (the
+  children's starts, kept starts) and the factor exports (`basicHeader`,
+  `basisInverseRow`, tableau rows) that the tableau separator and the
+  degenerate-dual computation read are all served from the engine state. The
+  engine exports no dual edge weights: the tableau separator then ranks its
+  candidates without them.
+- **Start rule.** A node taken from the queue starts from the parent state
+  the search named for it (section 5.2) when that state differs from the
+  node's bounds in fewer variables (`Engine::boundDifferences`) than the
+  start the tree reinstalled; otherwise the start stays. On boxed columns an
+  unfix places the column at the bound its reduced cost points to, so no
+  start of an integer tree leaves a dual phase 1, and the pair-tree trigger
+  (wrong-signed unfixes) would never fire; what the start changes is the
+  primal side, one edit per differing bound.
+- **Strong branching.** The trial session saves the node's engine state
+  (`saveIterate`), each trial applies the child's bounds to it and solves
+  under the trial's iteration limit, `restoreIterate` brings the node back,
+  and the session's closing re-solve replays the bound changes since the
+  saved state, which leaves the node's point, duals and objective as they
+  were. Trials skip the start rule.
+- **Sub-MIPs.** Each sub-MIP relaxation is its own backend and loads its own
+  workspace at its first tree node. The load is a small fraction of the
+  sub-MIP's engine wall (`load_s` against `solve_s` on
+  `BEERS_LP_NODE_MIP_TREE`), so the route takes sub-MIP trees of every size.
+
+`BEERS_LP_NODE_MIP_TREE` reports the route per backend and the tally row
+`mip` of the solving report's `LP routes` block sums it over the run.
+
 ### 4.3 Cleanup lane
 
 `BeersLpCleanupLane` answers `kLpHintBilevelCleanup` solves with a resident
@@ -1018,6 +1073,11 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
   its gap): h80x gap at 300 s 0.666 % on 10 seeds against 0.698 before both
   rules and 0.868 with the nearer start; OR 0.50 cells 0.859; 0 objective
   disagreements.
+- On an integer-tree workspace the rule compares bound edits instead
+  (section 4.2, integer-tree route): the named parent is the start when it
+  differs from the node's bounds in fewer variables than the reinstalled
+  start; every named parent of a node solve off the edit log counts as a
+  trigger for the kept budget.
 - On dual-degenerate node LPs (ic97_potential: 81-90 % of the nonbasic
   finite-range variables at zero reduced cost) every start lands on another
   optimal vertex and the choice moves the tree, not its cost; no gate kept
@@ -1221,6 +1281,7 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_PROBE` | probe backends | `solves`, `shaped`, `accepted`, `declined`, `iters`, `native_starts`, `engine_s`, `native_s`, accepted by status `optimal` / `cutoff` / `infeasible` / `limit` / `other` |
 | `BEERS_LP_NODE_ROOT` | the backend was offered root re-solves | `level`, `solves`, `shaped`, `accepted`, `declined`, `iters` (of the accepted ones), `native_starts`, `loads` (workspace loads by root re-solves; more than one: rebuilt after a reload), `handovers` (first tree solves after root re-solves that restarted the engine from the root's basis), `unreliable` (declines by reason), `unshaped` (by the first shape rule failed: `presolve`, `work`, `method`, `cold`, `other`) |
 | `BEERS_LP_NODE_PROBE_GUARD` | at a guard verdict | `verdict`, sampled iterations and microseconds per iteration of both solvers, `nat_solves`, `ratio`, work per iteration |
+| `BEERS_LP_NODE_MIP_TREE` | the backend was offered integer-tree solves | `level`, `solves`, `shaped`, `accepted`, `declined`, `iters` (of the accepted ones), `native_starts`, `loads`, `load_s` / `solve_s` (workspace loads and engine solves of the backend), `engine_s` / `native_s` (accepted solves; declined or unshaped ones, whole call), `trials`, `trial_accepted`, `trial_declined`, `trial_iters`, `parent_triggers` / `parent_starts` (named parents compared, taken), `warm` / `cold`, `unreliable` (declines by reason), `unshaped` (as for the root route) |
 | `BEERS_LP_NODE_MIP` | always | `level`, structural `drops`, of which by `row_add` / `row_delete` |
 | `BEERS_LP_NODE_ROWS` | always | append / delete batches and rows, `event_drops` (events that still dropped the engine), `active_deletes`, `block_refactors` (forced by a block slack leaving), reconciliations (`reconciles`, `_appends`, `_drops`, `_active`) |
 | `BEERS_LP_NODE_COLS` | always | `cost_edits` (cost-edit batches a loaded workspace took), column and coefficient events that carried the basis: `add_events` / `cols_appended`, `delete_events` / `cols_deleted`, `repairs` (deleted basic columns replaced by a logical chosen on the live factor), `fills` (positions given to the first nonbasic logicals), `coef_events` |
