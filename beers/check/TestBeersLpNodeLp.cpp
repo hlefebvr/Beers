@@ -1833,6 +1833,78 @@ void reseedAfterDecline() {
         "reseed: warm, no further start");
 }
 
+// The engine's recovery chain on the node route: a node solve whose first
+// attempt declines (forced through the engine's decline hook) is answered
+// by the engine's restart from the basis it reached, or from the basis it
+// started from, with the native solver's outcome and without a decline or a
+// native solve; only when both restarts decline does the route decline to
+// the native solver, and the next node is the engine's again.
+void recoveryChain() {
+  LpModel m;
+  check(readCheckLp("adlittle",m),"recovery: read");
+  BeersLpKernel kernel,reference;
+  setup(kernel,m,true); setup(reference,m,false);
+  checkAgainst(solveWith(kernel,kLpInf),solveWith(reference,kLpInf),"recovery: first solve");
+  const BeersLpNodeStats& s=kernel.nodeStats();
+  beers::lp::DualSimplex* ds=kernel.nodeEngine();
+  check(ds && ds->config().recoverDeclines,"recovery: the node engine recovers");
+  const int fresh=int(beers::lp::Recovery::kFreshBasis), entry=int(beers::lp::Recovery::kEntryBasis);
+  const int reason=int(beers::lp::Decline::kPivotRejected);
+  int done[4]={0,0,0,0};
+  // Nodes: halve the range of one column after the other below its value.
+  for (int j=0;j<m.num_col && (done[1]<2 || done[2]<2 || done[3]<2);++j) {
+    const double x=kernel.colValues()[j], lo=m.col_lower[j];
+    if (!(lo>-kLpInf) || !(x>lo+1e-3)) continue;
+    const double up=lo+0.5*(x-lo);
+    kernel.changeColBounds(1,&j,&lo,&up); reference.changeColBounds(1,&j,&lo,&up);
+    const int attempts=1+(done[1]+done[2]+done[3])%3;
+    ds=kernel.nodeEngine();
+    check(ds!=nullptr,"recovery: workspace");
+    const beers::lp::Counters before=ds->counters();
+    LpRouteCounts tally0; lpRouteTallyRead(tally0);
+    const int64_t declined=s.declined, accepted=s.accepted;
+    ds->testDeclineReason=beers::lp::Decline::kPivotRejected;
+    ds->testDeclineAttempts=attempts;
+    const auto a=solveWith(kernel,kLpInf), b=solveWith(reference,kLpInf);
+    const int left=ds->testDeclineAttempts;
+    ds->testDeclineAttempts=0;
+    const std::string l="recovery: column "+std::to_string(j)+" attempts "+std::to_string(attempts);
+    checkAgainst(a,b,l);
+    if (left==attempts) continue;  // answered without a pivot
+    check(left==0,l+": every armed attempt declined");
+    const beers::lp::Counters& c=ds->counters();
+    LpRouteCounts tally1; lpRouteTallyRead(tally1);
+    check(c.recoveryTried[fresh][reason]==before.recoveryTried[fresh][reason]+1,l+": fresh basis tried");
+    if (attempts==1) {
+      check(a.route==LpSolveRoute::kSpecialised && s.declined==declined && s.accepted==accepted+1,
+            l+": answered by the engine");
+      check(c.recoveryAnswered[fresh][reason]==before.recoveryAnswered[fresh][reason]+1 &&
+            c.recoveryTried[entry][reason]==before.recoveryTried[entry][reason],l+": by the fresh basis");
+      check(tally1.recovered_fresh==tally0.recovered_fresh+1 && tally1.recovered_entry==tally0.recovered_entry,
+            l+": tally");
+    } else if (attempts==2) {
+      check(a.route==LpSolveRoute::kSpecialised && s.declined==declined && s.accepted==accepted+1,
+            l+": answered by the engine");
+      check(c.recoveryAnswered[fresh][reason]==before.recoveryAnswered[fresh][reason] &&
+            c.recoveryAnswered[entry][reason]==before.recoveryAnswered[entry][reason]+1,l+": by the entry basis");
+      check(tally1.recovered_entry==tally0.recovered_entry+1 && tally1.recovered_fresh==tally0.recovered_fresh,
+            l+": tally");
+    } else {
+      check(a.route==LpSolveRoute::kStandardAfterDecline && s.declined==declined+1 &&
+            s.unreliable[reason]>0,l+": declined to the native solver");
+      check(c.recoveryTried[entry][reason]==before.recoveryTried[entry][reason]+1 &&
+            c.recoveryAnswered[fresh][reason]==before.recoveryAnswered[fresh][reason] &&
+            c.recoveryAnswered[entry][reason]==before.recoveryAnswered[entry][reason],l+": both steps declined");
+      check(tally1.recovered_fresh==tally0.recovered_fresh && tally1.recovered_entry==tally0.recovered_entry,
+            l+": tally");
+    }
+    ++done[attempts];
+  }
+  std::cout<<"recovery chain on the node route: "<<done[1]<<" by the fresh basis, "<<done[2]
+           <<" by the entry basis, "<<done[3]<<" declined"<<std::endl;
+  check(done[1]>=2 && done[2]>=2 && done[3]>=2,"recovery: every outcome reached");
+}
+
 int main(int argc,char** argv) {
   // Kernel cycle counters on by default here, for the reports (off by
   // default in the solver); BEERS_LP_TIMERS follows the solver's switch
@@ -1846,7 +1918,7 @@ int main(int argc,char** argv) {
     sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth(); keptTallyIncremental();
     rawObjectiveEscape(); routingHints(); rootCutLoop(); rootHandOver(); neutralRoutes(); cleanupStartVertex();
     cleanupMaximize(); columnAndCostEdits();
-    firstSolveWithoutBasis(); restartReload(); reseedAfterDecline();
+    firstSolveWithoutBasis(); restartReload(); reseedAfterDecline(); recoveryChain();
     mipTreeRoute(); integerTreeParentStart(); mipTrials();
     denseSequence(12,80,false); denseSequence(13,80,false);
     std::cout<<"Beers LP node-LP tests passed\n";

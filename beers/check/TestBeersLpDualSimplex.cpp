@@ -2677,6 +2677,166 @@ void testIterationCap() {
   }
 }
 
+// The recovery chain (Config::recoverDeclines), each step forced through the
+// decline hook: a warm solve whose own attempt declines is answered by a
+// fresh install of the basis it reached; when that restart declines too, by
+// a fresh install of the basis the solve started from; when both decline
+// the solve ends Unreliable with the first reason.  The answers match a
+// solve without declines, every attempt's iterations are counted against
+// the request's limit, a cold solve takes the first step only, and reasons
+// outside the chain and engines without the setting decline at once.
+void testRecoveryChain() {
+  Result full;
+  const LpModel base = longRandom(123, 30, 40, 30, &full);
+  if (base.num_col == 0) return;
+  const int fresh = int(Recovery::kFreshBasis), entry = int(Recovery::kEntryBasis);
+  for (int sense = 0; sense < 2; ++sense) {
+    const LpModel model = sense ? maximizeTwin(base) : base;
+    const std::string senseTag = sense ? "recovery max" : "recovery min";
+    // A bound edit after which the warm solve needs a few pivots.
+    Edits edit;
+    Result ref;
+    {
+      DualSimplex probe;
+      probe.load(model);
+      probe.solveFromBasis(LpBasis(), Request());
+      std::vector<double> x;
+      probe.getColValues(x);
+      for (int j = 0; j < model.num_col && edit.cols.empty(); ++j) {
+        const double lo = model.col_lower[size_t(j)];
+        if (!(lo > -kLpInf) || !(x[size_t(j)] > lo + 1e-3)) continue;
+        Edits e;
+        e.cols.push_back({j, lo, lo + 0.5 * (x[size_t(j)] - lo)});
+        DualSimplex a;
+        a.load(model);
+        a.solveFromBasis(LpBasis(), Request());
+        const Result w = a.solve(e, Request());
+        if (w.status == Status::kOptimal && w.iterations >= 4) {
+          edit = e;
+          ref = w;
+        }
+      }
+    }
+    check(!edit.cols.empty(), senseTag + ": an edit with a warm solve of several pivots");
+    if (edit.cols.empty()) continue;
+    auto same = [&](const Result& r) {
+      return r.status == Status::kOptimal &&
+             std::fabs(r.objective - ref.objective) <= 1e-9 * std::max(1.0, std::fabs(ref.objective));
+    };
+    struct Run {
+      Result r;
+      Counters c;
+      int left;
+    };
+    auto warm = [&](DualSimplex& ds, bool recover, int attempts, Decline reason, LpCount after, const Request& req) {
+      ds.config().recoverDeclines = recover;
+      ds.load(model);
+      ds.solveFromBasis(LpBasis(), Request());
+      ds.resetCounters();
+      ds.testDeclineAttempts = attempts;
+      ds.testDeclineReason = reason;
+      ds.testDeclineAfter = after;
+      Run out;
+      out.r = ds.solve(edit, req);
+      out.c = ds.counters();
+      out.left = ds.testDeclineAttempts;
+      ds.testDeclineAttempts = 0;
+      return out;
+    };
+    for (Decline reason : {Decline::kPivotRejected, Decline::kDualInfeasibleAfterShift, Decline::kStall}) {
+      const int k = int(reason);
+      const std::string tag = senseTag + " " + declineName(reason);
+      for (LpCount after : {LpCount(0), LpCount(2)}) {
+        const std::string at = tag + " after " + std::to_string((long long)after);
+        {
+          // Step 1: the basis the declined attempt reached.
+          DualSimplex ds;
+          const Run a = warm(ds, true, 1, reason, after, Request());
+          check(same(a.r) && a.r.recovery == Recovery::kFreshBasis && a.r.recoveredFrom == reason && a.left == 0,
+                at + ": fresh basis answers, " + statusName(a.r.status) + " " + recoveryName(a.r.recovery));
+          check(a.c.recoveryTried[fresh][k] == 1 && a.c.recoveryAnswered[fresh][k] == 1 &&
+                    a.c.recoveryTried[entry][k] == 0 && a.r.iterations >= after &&
+                    a.c.recoveryIterations[fresh] == a.r.iterations - after,
+                at + ": fresh basis counters");
+          // The recovered state is an ordinary one: the next warm solve.
+          const Result again = ds.solve(Edits(), Request());
+          check(same(again) && again.recovery == Recovery::kNone, at + ": warm solve after the recovery");
+        }
+        {
+          // Step 2: the basis the solve started from.
+          DualSimplex ds;
+          const Run a = warm(ds, true, 2, reason, after, Request());
+          check(same(a.r) && a.r.recovery == Recovery::kEntryBasis && a.r.recoveredFrom == reason && a.left == 0,
+                at + ": entry basis answers, " + statusName(a.r.status) + " " + recoveryName(a.r.recovery));
+          check(a.c.recoveryTried[fresh][k] == 1 && a.c.recoveryAnswered[fresh][k] == 0 &&
+                    a.c.recoveryTried[entry][k] == 1 && a.c.recoveryAnswered[entry][k] == 1 &&
+                    a.r.iterations >= 2 * after,
+                at + ": entry basis counters");
+        }
+        {
+          // Both steps decline: Unreliable with the first reason; the
+          // caller's cold start still solves the LP.
+          DualSimplex ds;
+          const Run a = warm(ds, true, 3, reason, after, Request());
+          check(a.r.status == Status::kUnreliable && a.r.reason == reason && a.r.recovery == Recovery::kNone &&
+                    a.left == 0 && a.r.iterations == 3 * after,
+                at + ": declines after both steps, " + statusName(a.r.status));
+          check(a.c.recoveryTried[fresh][k] == 1 && a.c.recoveryTried[entry][k] == 1 &&
+                    a.c.recoveryAnswered[fresh][k] + a.c.recoveryAnswered[entry][k] == 0 && !ds.hasState(),
+                at + ": decline counters");
+          const Result cold = ds.solveFromBasis(LpBasis(), Request());
+          check(same(cold), at + ": cold solve after the decline");
+        }
+      }
+      {
+        // The restarts run on what the request's iteration limit has left.
+        DualSimplex ds;
+        Request lim;
+        lim.iterationLimit = 3;
+        const Run a = warm(ds, true, 1, reason, 2, lim);
+        check((a.r.status == Status::kIterationLimit || same(a.r)) && a.r.iterations <= 3 &&
+                  a.r.recovery == Recovery::kFreshBasis,
+              tag + ": limit across the attempts, " + statusName(a.r.status) + " at " +
+                  std::to_string((long long)a.r.iterations));
+      }
+      {
+        // Without the setting the first decline is the result.
+        DualSimplex ds;
+        const Run a = warm(ds, false, 1, reason, 0, Request());
+        check(a.r.status == Status::kUnreliable && a.r.reason == reason && a.c.recoveryTried[fresh][k] == 0,
+              tag + ": no recovery without the setting");
+      }
+      {
+        // A cold solve was installed afresh from its start basis already:
+        // the first step only.
+        DualSimplex ds;
+        ds.config().recoverDeclines = true;
+        ds.load(model);
+        ds.testDeclineReason = reason;
+        ds.testDeclineAttempts = 1;
+        const Result one = ds.solveFromBasis(LpBasis(), Request());
+        check(one.status == Status::kOptimal && one.recovery == Recovery::kFreshBasis &&
+                  std::fabs(one.objective - (sense ? -full.objective : full.objective)) <=
+                      1e-9 * std::max(1.0, std::fabs(full.objective)),
+              tag + ": cold solve recovered, " + statusName(one.status));
+        ds.testDeclineAttempts = 2;
+        const Result two = ds.solveFromBasis(LpBasis(), Request());
+        check(two.status == Status::kUnreliable && two.reason == reason && ds.testDeclineAttempts == 0 &&
+                  ds.counters().recoveryTried[entry][k] == 0,
+              tag + ": cold solve, no entry step");
+      }
+    }
+    for (Decline reason : {Decline::kUnprovenInfeasible, Decline::kAccuracy, Decline::kDrift, Decline::kNoFactor}) {
+      // Reasons outside the chain decline at once.
+      DualSimplex ds;
+      const Run a = warm(ds, true, 1, reason, 0, Request());
+      check(a.r.status == Status::kUnreliable && a.r.reason == reason && a.left == 0 &&
+                a.c.recoveryTried[fresh][int(reason)] == 0 && a.c.recoveryTried[entry][int(reason)] == 0,
+            senseTag + " " + declineName(reason) + ": not recovered");
+    }
+  }
+}
+
 // A slow-iteration LP (a few hundred rows, tens of thousands of dense
 // columns: every PRICE and ratio test touches millions of entries) under a
 // 0.1 s time limit returns TimeLimit with a valid basis, within a bounded
@@ -4786,6 +4946,7 @@ int main(int argc, char** argv) {
     testMaximizeTwin();
     testInterruptStatus();
     testIterationCap();
+    testRecoveryChain();
     testTimeLimitOverrun();
   }
   if (sel.find("random") != std::string::npos) {

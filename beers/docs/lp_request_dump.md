@@ -207,7 +207,7 @@ Output, one line per solve:
 ```
 LPREPLAY dump= class= occurrence= arm= status= objective= iterations=
          cleanup_iterations= engine_iterations= work= refactors= decline=
-         refused= start= wall= load_s= presolve_s= reduced_rows= reduced_cols=
+         recovery= refused= start= wall= load_s= presolve_s= reduced_rows= reduced_cols=
          rows= cols= nnz= [k_refactor= k_chuzr= k_btran= k_price= k_ratio=
          k_ftran= k_tau= k_verify= k_eta= k_weightseed= k_primal=]
 ```
@@ -218,6 +218,9 @@ LPREPLAY dump= class= occurrence= arm= status= objective= iterations=
   `TimeLimit`, `Unbounded`, `Unreliable` with `decline=<reason>`), and
   `Refused` with `refused=<gate>` when the engine does not take the LP
   (`maximise`, `empty`, `load:<why>`).
+- `recovery`: `<step>:<reason>` when a restart of the engine's recovery
+  chain answered after the solve's first attempt declined with `<reason>`
+  (`fresh_basis`, `entry_basis`; the `node` configuration only), else `-`.
 - `work`: native effort units (synthetic ticks) for the native arms, the
   engine's iteration work units (`BasisFactor::iterationWork`) for the
   engine; the two are different clocks.
