@@ -420,6 +420,26 @@ void BeersLpBackend::reportRoutes() {
         .named("unreliable", reasons, declines, nreasons)
         .named("native_after_decline", kNative, after, 4)
         .emit();
+    // The engine's recovery restarts by step, each by the decline reason
+    // of the solve's first attempt: tried and answered, and the restarts'
+    // iterations.
+    long long tried[beers::lp::kRecoveryCount][beers::lp::kDeclineCount];
+    long long answered[beers::lp::kRecoveryCount][beers::lp::kDeclineCount];
+    for (int a = 1; a < beers::lp::kRecoveryCount; ++a)
+      for (int k = 1; k <= nreasons; ++k) {
+        tried[a][k - 1] = s.recovery_tried[a][k];
+        answered[a][k - 1] = s.recovery_answered[a][k];
+      }
+    const int fresh = int(beers::lp::Recovery::kFreshBasis);
+    const int entry = int(beers::lp::Recovery::kEntryBasis);
+    Line("BEERS_LP_NODE_SPARSE_RECOVERY")
+        .named("fresh_tried", reasons, tried[fresh], nreasons)
+        .named("fresh_answered", reasons, answered[fresh], nreasons)
+        .i("fresh_iters", s.recovery_iterations[fresh])
+        .named("entry_tried", reasons, tried[entry], nreasons)
+        .named("entry_answered", reasons, answered[entry], nreasons)
+        .i("entry_iters", s.recovery_iterations[entry])
+        .emit();
   }
   {
     static const char* const kKernels[] = {"refactor", "chuzr",  "btran",

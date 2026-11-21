@@ -15,7 +15,7 @@
 namespace lp_iface_route_tally {
 
 const int kClassFields = 10;
-const int kStateFields = 8;
+const int kStateFields = 10;
 
 struct Tally {
   std::atomic<int64_t> cls[kLpRouteClassCount][kClassFields];
@@ -78,6 +78,8 @@ void lpRouteTallyRead(LpRouteCounts& out) {
   out.standard_solves = st(5);
   out.standard_iterations = st(6);
   out.standard_us = st(7);
+  out.recovered_fresh = st(8);
+  out.recovered_entry = st(9);
 }
 
 void lpRouteTallyEvent(LpRouteClass cls, LpRouteEvent event) {
@@ -102,6 +104,12 @@ void lpRouteTallySeconds(LpRouteClass cls, double engine_seconds,
 
 void lpRouteTallyState(LpRouteStateEvent event) {
   lp_iface_route_tally::tally().state[int(event)].fetch_add(
+      1, std::memory_order_relaxed);
+}
+
+void lpRouteTallyRecovered(int step) {
+  if (step != 1 && step != 2) return;
+  lp_iface_route_tally::tally().state[7 + step].fetch_add(
       1, std::memory_order_relaxed);
 }
 

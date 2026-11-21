@@ -58,6 +58,11 @@ struct LpRouteCounts {
   // unshaped requests and bootstrap solves (fallbacks are counted per
   // class above).
   int64_t standard_solves = 0, standard_iterations = 0, standard_us = 0;
+  // Engine solves answered by a restart of the engine's recovery chain
+  // after their first attempt declined, by the step that answered (a
+  // fresh install of the basis the attempt reached, of the basis the solve
+  // started from).
+  int64_t recovered_fresh = 0, recovered_entry = 0;
   bool any() const;
 };
 
@@ -77,6 +82,9 @@ enum class LpRouteStateEvent {
   kWorkspaceLoad = 0, kColdStart, kSlackStart, kColdRestore, kDrop
 };
 void lpRouteTallyState(LpRouteStateEvent event);
+// An engine solve answered by recovery step `step` (1 fresh basis, 2 entry
+// basis).
+void lpRouteTallyRecovered(int step);
 void lpRouteTallyStandard(int64_t iterations, double seconds);
 
 // The `standard` row of one LP instance: its standard-solver solves count

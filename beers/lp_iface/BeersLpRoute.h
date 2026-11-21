@@ -95,6 +95,14 @@ struct BeersLpNodeStats {
   int64_t refactors = 0, bound_flips = 0, shifts = 0;
   int64_t primal_cleanups = 0, stalls = 0, accuracy = 0, weight_seeds = 0;
   int64_t rejected_rows = 0;
+  // The engine's recovery restarts (engine counters, all workspaces) by
+  // step and by the decline reason of the solve's first attempt: tried,
+  // answered, and the restarts' iterations by step.
+  int64_t recovery_tried[beers::lp::kRecoveryCount][beers::lp::kDeclineCount] =
+      {};
+  int64_t recovery_answered[beers::lp::kRecoveryCount]
+                           [beers::lp::kDeclineCount] = {};
+  int64_t recovery_iterations[beers::lp::kRecoveryCount] = {};
   int64_t boxed_scans = 0, boxed_hits = 0, boxed_flips = 0;
   double boxed_cycles = 0;
   double cycles[beers::lp::kKernelCycleCount] = {};

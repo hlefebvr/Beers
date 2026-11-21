@@ -191,6 +191,9 @@ class BeersLpBackend : public LpSolverInterface {
   // ---- Engine diagnostics and switches -------------------------------------
   // Counters of the node route (BeersLpRoute.h).
   const BeersLpNodeStats& nodeStats() const;
+  // The node route's resident engine, null before its first workspace
+  // (tests arm its fault hooks and read its counters).
+  beers::lp::DualSimplex* nodeEngine();
   // With BEERS_LP_NODE_LP_REPORT set: the lanes' report lines (BEERS_LP_CLEANUP*,
   // BEERS_LP_NODE_*; BeersLpBackendReport.cpp) to stderr, once per backend; the
   // live workspace's counters join the totals.  The destructor reports for
