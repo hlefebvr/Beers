@@ -304,6 +304,9 @@ class HighsPostsolveStack {
   std::vector<Nonzero> colValues;
   HighsInt origNumCol = -1;
   HighsInt origNumRow = -1;
+  // Temporary restart cuts take the final indices after all model rows.
+  // Their indices are reused after removal. Appended model rows keep theirs.
+  HighsInt numCutRows = 0;
 
   void reductionAdded(ReductionType type) {
     size_t position = reductionValues.getCurrentDataSize();
@@ -328,16 +331,28 @@ class HighsPostsolveStack {
   }
 
   void appendCutsToModel(HighsInt numCuts) {
+    appendRowsToModel(numCuts);
+    numCutRows = numCuts;
+  }
+
+  void appendRowsToModel(HighsInt numRows) {
+    assert(numCutRows == 0);
     size_t currNumRow = origRowIndex.size();
-    size_t newNumRow = currNumRow + numCuts;
+    size_t newNumRow = currNumRow + numRows;
     origRowIndex.resize(newNumRow);
     for (size_t i = currNumRow; i != newNumRow; ++i)
       origRowIndex[i] = origNumRow++;
   }
 
-  void removeCutsFromModel(HighsInt numCuts) {
-    origNumRow -= numCuts;
+  bool isCutRow(HighsInt row) const {
+    return getOrigRowIndex(row) >= origNumRow - numCutRows;
+  }
 
+  void removeCutsFromModel() {
+    origNumRow -= numCutRows;
+    numCutRows = 0;
+
+    // Presolve preserves row order when compacting the index map.
     size_t origRowIndexSize = origRowIndex.size();
     for (size_t i = origRowIndex.size(); i > 0; --i) {
       if (origRowIndex[i - 1] < origNumRow) break;
