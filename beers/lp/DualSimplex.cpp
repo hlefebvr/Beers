@@ -3962,8 +3962,11 @@ void DualSimplex::perturbMagEntry(int j) {
   // mu_j is a persistent seeded hash of j, so a column gets the same value
   // in every solve.  eps_D is the engine's dual feasibility tolerance.
   // Units: the costs as stored.  Only zero-cost structurals are perturbed
-  // (the dual block of a KKT model).
-  if (baseCost_[size_t(j)] != 0) {
+  // (the dual block of a KKT model), except on a standalone engine, which
+  // perturbs every structural as the recipe does (a cold LP whose costed
+  // columns tie, such as 0/1 costs on 0/1 rows, is as dual degenerate as
+  // the zero-cost block).
+  if (baseCost_[size_t(j)] != 0 && !cfg_.standalone) {
     perturbMag_[size_t(j)] = 0;
     return;
   }
@@ -4145,8 +4148,9 @@ void DualSimplex::iterateEntry() {
   if (freeSticky && cfg_.entryPerturb && s.valid && !s.infeasList.empty()) {
     perturbFreeAborted_ = true;  // as dropped: no tie ladder either
     ++counters_.perturbFreeSkips;
-  } else if (cfg_.entryPerturb && s.valid && !s.infeasList.empty() && (cfg_.perturbColdSolves || !coldEntry_) &&
-             (cfg_.perturbMaxRows <= 0 || m_ < cfg_.perturbMaxRows)) {
+  } else if (cfg_.entryPerturb && s.valid && !s.infeasList.empty() &&
+             (cfg_.perturbColdSolves || !coldEntry_ || cfg_.standalone) &&
+             (cfg_.perturbMaxRows <= 0 || m_ < cfg_.perturbMaxRows || cfg_.standalone)) {
     perturbAtEntry();
   }
   tieLadderOff_ = cfg_.tiePerturbedMinInfeas > 0 && counters_.entryShifts > logEntryShifts_ && !perturbFreeAborted_ &&
