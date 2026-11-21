@@ -106,16 +106,16 @@ void scenarios() {
     BeersLpKernel kernel, reference;
     setup(kernel,model,true); setup(reference,model,false);
     compare(kernel,reference,"bootstrap");
-    compare(kernel,reference,"seed and zero pivot");
+    compare(kernel,reference,"zero pivot");
     check(kernel.nodeStats().accepted>0,"kernel gate actually fired");
-    const auto seeds_before_reconfigure=(kernel.nodeStats().seeds+kernel.nodeStats().native_starts);
+    const auto starts_before_reconfigure=(kernel.nodeStats().native_starts+kernel.nodeStats().slack_starts);
     LpSettings repeated_settings; repeated_settings.method=LpMethod::kDualSimplex;
     repeated_settings.presolve=LpToggle::kOff; repeated_settings.threads=LpThreads::kSerial;
     repeated_settings.primal_feasibility_tolerance=1e-7;
     repeated_settings.dual_feasibility_tolerance=1e-7;
     kernel.configure(repeated_settings);
     compare(kernel,reference,"identical settings retain engine state");
-    check((kernel.nodeStats().seeds+kernel.nodeStats().native_starts)==seeds_before_reconfigure,"repeated configure avoids tableau rebuild");
+    check((kernel.nodeStats().native_starts+kernel.nodeStats().slack_starts)==starts_before_reconfigure,"repeated configure avoids tableau rebuild");
     int unchanged_col=0; double unchanged_lo=0, unchanged_up=9;
     kernel.changeColBounds(1,&unchanged_col,&unchanged_lo,&unchanged_up);
     reference.changeColBounds(1,&unchanged_col,&unchanged_lo,&unchanged_up);
@@ -316,10 +316,11 @@ void sparseScenarios() {
   BeersLpKernel kernel,reference;
   setup(kernel,model,true); setup(reference,model,false);
   compareSparse(kernel,reference,"sparse bootstrap");
-  check(kernel.nodeStats().seeds==1,"seed after the native optimum");
+  check(kernel.nodeStats().slack_starts==1 && kernel.nodeStats().accepted==1,
+        "the first solve starts the engine from the slack basis");
   compareSparse(kernel,reference,"sparse zero pivot");
   check(kernel.nodeStats().accepted>0 && kernel.nodeStats().zero_pivot>0,"sparse accepted zero pivot");
-  compareExports(kernel,reference,"exports at seed");
+  compareExports(kernel,reference,"exports after the first solve");
   // Pins, releases and row pins with a nonzero rhs.
   for (int round=0;round<8;++round) {
     const int col=round%2; double lo=0, up=round%3==0 ? 0 : 10;
@@ -1006,17 +1007,17 @@ void routingHints() {
           std::abs(actual.objective-expected.objective)<1e-7,"routing native comparison");
   };
   request.hints=kLpHintNone; run(); run();
-  check(kernel.nodeStats().attempts==0 && (kernel.nodeStats().seeds+kernel.nodeStats().native_starts)==0 &&
+  check(kernel.nodeStats().attempts==0 && (kernel.nodeStats().native_starts+kernel.nodeStats().slack_starts)==0 &&
         kernel.nodeStats().accepted==0,"unhinted warm re-solves cannot prepare or repair independently");
   // The pure-pair tree bit is sufficient on its own.
   request.hints=kLpHintBilevelPairTree; run();
-  check(kernel.nodeStats().accepted>0 && (kernel.nodeStats().seeds+kernel.nodeStats().native_starts)>0,
+  check(kernel.nodeStats().accepted>0 && (kernel.nodeStats().native_starts+kernel.nodeStats().slack_starts)>0,
         "actual pair-tree hint activates independent preparation and repair");
-  const auto attempts=kernel.nodeStats().attempts,seeds=(kernel.nodeStats().seeds+kernel.nodeStats().native_starts);
+  const auto attempts=kernel.nodeStats().attempts,starts=(kernel.nodeStats().native_starts+kernel.nodeStats().slack_starts);
   const auto accepted=kernel.nodeStats().accepted;
   request.hints=kLpHintNone; run();
-  check(kernel.nodeStats().attempts==attempts && (kernel.nodeStats().seeds+kernel.nodeStats().native_starts)==seeds &&
-        kernel.nodeStats().accepted==accepted,"unhinted request cannot reseed after an independent episode");
+  check(kernel.nodeStats().attempts==attempts && (kernel.nodeStats().native_starts+kernel.nodeStats().slack_starts)==starts &&
+        kernel.nodeStats().accepted==accepted,"unhinted request cannot restart the engine after an independent episode");
   request.hints=kLpHintBilevelPairTree; run();
   check(kernel.nodeStats().accepted>accepted,"pair-tree hint routes again after an unhinted solve");
 }
@@ -1295,6 +1296,14 @@ void neutralRoutes() {
   check(reference.solve(request, ref) != LpReturn::kError, "routes: reference");
   check(lp->saveIterateForHints(kLpHintNone) == LpReturn::kWarning &&
         !lp->hintedIterateSaved(), "routes: no route for no hints");
+  check(lp->saveIterateForHints(probe) == LpReturn::kWarning && !lp->hintedIterateSaved(),
+        "routes: no checkpoint without an engine answer");
+  request.hints = probe;
+  check(lp->solve(request, res) != LpReturn::kError &&
+        res.route == LpSolveRoute::kSpecialised &&
+        std::abs(res.objective - ref.objective) < 1e-7,
+        "routes: the probe's first solve starts the engine from the standard basis");
+  request.hints = kLpHintNone;
   check(lp->saveIterateForHints(probe) == LpReturn::kOk && lp->hintedIterateSaved(),
         "routes: probe checkpoint held by the engine");
   const LpIndex col = 0; const double lo = 1.5, up = 10;

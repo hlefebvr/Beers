@@ -15,7 +15,7 @@
 namespace lp_iface_route_tally {
 
 const int kClassFields = 10;
-const int kStateFields = 9;
+const int kStateFields = 8;
 
 struct Tally {
   std::atomic<int64_t> cls[kLpRouteClassCount][kClassFields];
@@ -46,7 +46,7 @@ void add(std::atomic<int64_t>& f, int64_t v) {
 bool LpRouteCounts::any() const {
   for (const LpRouteClassCounts& c : cls)
     if (c.offered) return true;
-  return workspace_loads || seeds || standard_solves;
+  return workspace_loads || standard_solves;
 }
 
 void lpRouteTallyReset() { lp_iface_route_tally::tally().reset(); }
@@ -71,14 +71,13 @@ void lpRouteTallyRead(LpRouteCounts& out) {
   }
   auto st = [&](int f) { return t.state[f].load(std::memory_order_relaxed); };
   out.workspace_loads = st(0);
-  out.seeds = st(1);
-  out.seed_failures = st(2);
-  out.cold_starts = st(3);
-  out.cold_restores = st(4);
-  out.drops = st(5);
-  out.standard_solves = st(6);
-  out.standard_iterations = st(7);
-  out.standard_us = st(8);
+  out.cold_starts = st(1);
+  out.slack_starts = st(2);
+  out.cold_restores = st(3);
+  out.drops = st(4);
+  out.standard_solves = st(5);
+  out.standard_iterations = st(6);
+  out.standard_us = st(7);
 }
 
 void lpRouteTallyEvent(LpRouteClass cls, LpRouteEvent event) {
@@ -109,9 +108,9 @@ void lpRouteTallyState(LpRouteStateEvent event) {
 void lpRouteTallyStandard(int64_t iterations, double seconds) {
   using namespace lp_iface_route_tally;
   Tally& t = tally();
-  t.state[6].fetch_add(1, std::memory_order_relaxed);
-  add(t.state[7], iterations > 0 ? iterations : 0);
-  add(t.state[8], micros(seconds));
+  t.state[5].fetch_add(1, std::memory_order_relaxed);
+  add(t.state[6], iterations > 0 ? iterations : 0);
+  add(t.state[7], micros(seconds));
 }
 
 const char* lpRouteClassName(LpRouteClass cls) {

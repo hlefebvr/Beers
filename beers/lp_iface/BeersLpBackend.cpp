@@ -687,8 +687,7 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
     clean_->markCold();
     clean_->clearEditLog();
   }
-  route_->afterNative(attempt, request, result, seconds, native_ticks,
-                    whole_start);
+  route_->afterNative(attempt, result, seconds, native_ticks);
   result.seconds = std::chrono::duration<double>(
                        std::chrono::steady_clock::now() - whole_start)
                        .count();
@@ -899,8 +898,7 @@ LpReturn BeersLpBackend::saveIterate() {
 LpReturn BeersLpBackend::saveIterateForHints(uint32_t hints) {
   if (!(hints & (kLpHintBilevelPairTree | kLpHintComplProbe)))
     return LpReturn::kWarning;
-  if (!route_->seedProbe(!(hints & kLpHintBilevelPairTree)))
-    return LpReturn::kWarning;
+  if (!route_->probeStateHeld()) return LpReturn::kWarning;
   if (saveIterate() != LpReturn::kOk || !route_->saved) return LpReturn::kWarning;
   return LpReturn::kOk;
 }

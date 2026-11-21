@@ -115,7 +115,7 @@ void BeersLpBackend::reportRoutes() {
   if (clean_->stats().solves > 0 && route_->report) clean_->report();
   const BeersLpNodeStats& s = route_->stats;
   if (!route_->enabled || !route_->report ||
-      !(s.attempts > 0 || s.seeds + s.native_starts > 0))
+      !(s.attempts > 0 || s.native_starts + s.slack_starts > 0))
     return;
   // One-line summary; the BEERS_LP_NODE_* lines below carry the detail.
   Line("BEERS_LP_NODE_LP")
@@ -251,9 +251,8 @@ void BeersLpBackend::reportRoutes() {
         s.status[int(beers::lp::Status::kInterrupted)]};
     Line("BEERS_LP_NODE_SPARSE")
         .i("loads", s.loads)
-        .i("seeds", s.seeds)
-        .i("seed_failed", s.seed_failures)
         .i("native_starts", s.native_starts)
+        .i("slack_starts", s.slack_starts)
         .i("cold", s.cold)
         .i("warm", s.warm)
         .i("full_diffs", s.full_diffs)
@@ -363,7 +362,6 @@ void BeersLpBackend::reportRoutes() {
         .seconds("cold", s.cold_seconds)
         .seconds("declined", s.decline_seconds)
         .seconds("native", s.fallback_seconds)
-        .seconds("seed", s.seed_seconds)
         .seconds("load", s.load_seconds)
         .seconds("derive", s.derive_seconds)
         .seconds("snapshot", s.snapshot_seconds)
