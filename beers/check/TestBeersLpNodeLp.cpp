@@ -1290,6 +1290,164 @@ void rootHandOver() {
   check(s.root_handovers==1 && s.loads==loads+1,"handover: once");
 }
 
+// A random boxed LP of an integer tree: columns in [0, ub], covering rows.
+LpModel boxedModel(std::mt19937& rng,int rows,int cols) {
+  std::uniform_real_distribution<double> coef(-1,1), cost(0.1,2);
+  LpModel m; m.num_row=rows; m.num_col=cols; m.sense=LpSense::kMinimize;
+  m.col_lower.assign(cols,0); m.col_upper.assign(cols,1+int(rng()%3));
+  m.row_lower.assign(rows,1); m.row_upper.assign(rows,kLpInf);
+  m.col_cost.resize(cols); m.a_start.push_back(0);
+  for (int j=0;j<cols;++j) {
+    m.col_cost[j]=cost(rng);
+    for (int i=0;i<rows;++i) if ((rng()%3)!=0 || i==j%rows) {
+      double v=coef(rng); if (std::abs(v)<0.1) v=0.5;
+      m.a_index.push_back(i); m.a_value.push_back(i==j%rows ? std::abs(v)+0.5 : v);
+    }
+    m.a_start.push_back(m.a_index.size());
+  }
+  return m;
+}
+
+// The integer-tree route (kLpHintMipTree): branching bound edits on boxed
+// columns, cut rows appended and deleted in place, every solve compared
+// with the native solver; the tally's mip row counts them, the pair-tree
+// row none.
+void mipTreeRoute() {
+  std::mt19937 rng(20261121);
+  lpRouteTallyReset();
+  for (int instance=0;instance<10;++instance) {
+    const int rows=4+instance%5, cols=2*rows+instance%4;
+    const LpModel m=boxedModel(rng,rows,cols);
+    BeersLpKernel kernel,reference;
+    setup(kernel,m,true); setup(reference,m,false);
+    compareSparse(kernel,reference,"mip root",kLpInf,kLpHintNone);
+    for (int node=0;node<16;++node) {
+      // A branching: a column's box halves at an integer point.
+      const int j=int(rng()%cols);
+      double lo=0, up=m.col_upper[j];
+      if (rng()%2) up=std::floor(up/2); else lo=std::ceil(up/2);
+      kernel.changeColBounds(1,&j,&lo,&up); reference.changeColBounds(1,&j,&lo,&up);
+      if (node%4==1) {
+        // A cut x_a + x_b <= 1 (stated as the pool states its rows).
+        const LpIndex start=0, idx[2]={LpIndex(rng()%cols),LpIndex(rng()%cols)};
+        const double val[2]={1,1}, clo=-kLpInf, cup=idx[0]==idx[1] ? 2 : 1;
+        check(kernel.addRows(1,&clo,&cup,2,&start,idx,val)==LpReturn::kOk &&
+              reference.addRows(1,&clo,&cup,2,&start,idx,val)==LpReturn::kOk,"mip: cut row added");
+      } else if (node%4==3 && kernel.numRows()>rows) {
+        std::vector<LpIndex> mask(kernel.numRows(),0), refmask(kernel.numRows(),0);
+        mask[rows]=refmask[rows]=1;
+        check(kernel.deleteRowsMask(mask.data())==LpReturn::kOk &&
+              reference.deleteRowsMask(refmask.data())==LpReturn::kOk,"mip: cut row deleted");
+      }
+      const double cutoff=(rng()%5==0) ? 1.0+(rng()%6) : kLpInf;
+      compareSparse(kernel,reference,"mip node",cutoff,kLpHintMipTree);
+      if (pruned(kernel.lastResult(),cutoff) || kernel.lastResult().status!=LpStatus::kOptimal) {
+        // Backtrack: the root box again.
+        for (int c=0;c<cols;++c) {
+          const double l=0, u=m.col_upper[c];
+          kernel.changeColBounds(1,&c,&l,&u); reference.changeColBounds(1,&c,&l,&u);
+        }
+      }
+    }
+    const BeersLpNodeStats& s=kernel.nodeStats();
+    check(s.mip_solves>0 && s.mip_accepted==s.mip_shaped && s.mip_declined==0,
+          "mip: every shaped node solve answered by the engine");
+    check(s.drops_row_add==0 && s.drops_row_delete==0 && s.row_event_drops==0,
+          "mip: row events taken in place");
+  }
+  LpRouteCounts tally; lpRouteTallyRead(tally);
+  const LpRouteClassCounts& rc=tally.cls[int(LpRouteClass::kMipTree)];
+  check(rc.offered>0 && rc.answered==rc.offered,"mip: the tally's mip row counts the node solves");
+  check(tally.cls[int(LpRouteClass::kTree)].offered==0,"mip: no integer-tree solve is tallied as a pair-tree node");
+  check(std::string(lpRouteClassName(LpRouteClass::kMipTree))=="mip","mip: class name");
+  BeersLpKernel kernel;
+  setup(kernel,smallModel(),true);
+  check(kernel.routesHints(kLpHintMipTree),"mip: routed with the engine on");
+  kernel.enableNodeLp(false);
+  check(!kernel.routesHints(kLpHintMipTree),"mip: not routed with the engine off");
+}
+
+// The integer-tree start rule: a node taken from the queue starts from its
+// parent's kept state when that state differs from the node's bounds in
+// fewer variables than the start the tree reinstalled; boxed unfixes are
+// no wrong-signed unfixes, so the pair-tree trigger would not fire.
+void integerTreeParentStart() {
+  std::mt19937 rng(7);
+  const LpModel m=boxedModel(rng,5,12);
+  for (int prefer=1;prefer>=0;--prefer) {
+    const std::string arm=prefer ? "integer parent start" : "integer parent start control";
+    BeersLpKernel kernel,reference;
+    setup(kernel,m,true); setup(reference,m,false);
+    compareSparse(kernel,reference,(arm+": root").c_str(),kLpInf,kLpHintNone);
+    compareSparse(kernel,reference,(arm+": root node").c_str(),kLpInf,kLpHintMipTree);
+    LpBasis root; kernel.getBasis(root);
+    LpStartTag rootTag(root);
+    check(rootTag.backend!=LpBackendKind::kNone,arm+": root state is tagged");
+    kernel.keepStart(rootTag);
+    // A plunge: four branchings deep.
+    for (int j=0;j<4;++j) {
+      const double lo=0, up=0;
+      kernel.changeColBounds(1,&j,&lo,&up); reference.changeColBounds(1,&j,&lo,&up);
+      compareSparse(kernel,reference,(arm+": plunge").c_str(),kLpInf,kLpHintMipTree);
+    }
+    LpBasis deep; kernel.getBasis(deep);
+    // The queued node: the root's box with one other branching.
+    for (int j=0;j<4;++j) {
+      const double lo=0, up=m.col_upper[j];
+      kernel.changeColBounds(1,&j,&lo,&up); reference.changeColBounds(1,&j,&lo,&up);
+    }
+    const int col=5; const double lo=m.col_upper[col], up=m.col_upper[col];
+    kernel.changeColBounds(1,&col,&lo,&up); reference.changeColBounds(1,&col,&lo,&up);
+    kernel.setBasis(deep);  // the tree reinstalls the plunge's start
+    const BeersLpNodeStats& s=kernel.nodeStats();
+    const int64_t triggers=s.parent_triggers, starts=s.parent_starts;
+    if (prefer) kernel.preferStart(rootTag);
+    compareSparse(kernel,reference,(arm+": queued node").c_str(),kLpInf,kLpHintMipTree);
+    check(s.parent_triggers==triggers+(prefer ? 1 : 0),arm+": a named parent is compared");
+    check(s.parent_starts==starts+(prefer ? 1 : 0),
+          arm+(prefer ? ": the kept root state is the start" : ": no parent start without preferStart"));
+  }
+}
+
+// Strong-branching trials on the integer-tree route: the node's engine
+// state is saved, each trial (a child's bounds, kLpHintTrial) agrees with
+// the native solver, and the re-solve after the session restores the
+// node's point, duals and objective exactly.
+void mipTrials() {
+  std::mt19937 rng(11);
+  for (int instance=0;instance<6;++instance) {
+    const LpModel m=boxedModel(rng,4+instance,10+2*instance);
+    BeersLpKernel kernel,reference;
+    setup(kernel,m,true); setup(reference,m,false);
+    compareSparse(kernel,reference,"trials root",kLpInf,kLpHintNone);
+    compareSparse(kernel,reference,"trials node",kLpInf,kLpHintMipTree);
+    const std::vector<double> x=kernel.colValues(), y=kernel.rowDuals(), d=kernel.colDuals();
+    const double objective=kernel.objectiveValue();
+    const int64_t trials0=kernel.nodeStats().trial_accepted;
+    check(kernel.saveIterate()==LpReturn::kOk,"trials: save");
+    int done=0;
+    for (int j=0;j<m.num_col;++j) {
+      for (int side=0;side<2;++side) {
+        const double lo=side ? std::ceil(x[j]+1e-9) : 0;
+        const double up=side ? m.col_upper[j] : std::floor(x[j]-1e-9);
+        if (lo>up || (lo==0 && up==m.col_upper[j])) continue;
+        if (done++>0) check(kernel.restoreIterate()==LpReturn::kOk,"trials: restore");
+        kernel.changeColBounds(1,&j,&lo,&up); reference.changeColBounds(1,&j,&lo,&up);
+        compareSparse(kernel,reference,"trial",kLpInf,kLpHintMipTree|kLpHintTrial);
+        const double l0=0, u0=m.col_upper[j];
+        kernel.changeColBounds(1,&j,&l0,&u0); reference.changeColBounds(1,&j,&l0,&u0);
+      }
+    }
+    if (done==0) continue;
+    check(kernel.restoreIterate()==LpReturn::kOk,"trials: final restore");
+    const LpSolveResult r=solveWith(kernel,kLpInf,kLpCountInf,kLpHintMipTree|kLpHintTrial);
+    check(r.status==LpStatus::kOptimal && r.simplex_iterations==0,"trials: the node re-solve takes no pivot");
+    check(kernel.objectiveValue()==objective && kernel.colValues()==x && kernel.rowDuals()==y &&
+          kernel.colDuals()==d,"trials: the node's point and duals are restored exactly");
+    check(kernel.nodeStats().trial_accepted>=trials0+done,"trials: answered by the engine");
+  }
+}
+
 void neutralRoutes() {
   const uint32_t probe = kLpHintComplProbe | kLpHintBilevelPairTree;
   std::unique_ptr<LpSolverInterface> lp = createLpSolver();
@@ -1560,7 +1718,7 @@ int main(int argc,char** argv) {
     sparseScenarios(); sparseScaledInfeasible(); sparseRandomSequences(); sparseSharedSnapshots(); sparseWorkCharge();
     sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth(); keptTallyIncremental();
     rawObjectiveEscape(); routingHints(); rootCutLoop(); rootHandOver(); neutralRoutes(); cleanupStartVertex();
-    cleanupMaximize(); columnAndCostEdits();
+    cleanupMaximize(); columnAndCostEdits(); mipTreeRoute(); integerTreeParentStart(); mipTrials();
     denseSequence(12,80,false); denseSequence(13,80,false);
     std::cout<<"Beers LP node-LP tests passed\n";
   }
