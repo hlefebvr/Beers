@@ -413,6 +413,7 @@ bool BeersLpBackend::BeersLpRoute::workspace() {
   // engine restarts by itself first (DualSimplex::recover).
   fresh->ds.config().recoverDeclines = true;
   ws = std::move(fresh);
+  primal_tolerance_moved = false;
   work.seen = 0;
   cost_epoch = 0;
   clearEditLog();
@@ -535,6 +536,14 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
     live = std::make_shared<BeersLpNodeState>(
         std::unique_ptr<beers::lp::Engine>(new beers::lp::Engine(ws, basis)));
     lpRouteTallyState(LpRouteStateEvent::kColdStart);
+  }
+  // A primal tolerance the caller changed since the workspace took it: set
+  // in place before any state is restored or solved (a restored checkpoint
+  // then follows the workspace's tolerance, DualSimplex::activate).
+  if (primal_tolerance_moved) {
+    primal_tolerance_moved = false;
+    const double tolerance = standard().solveDefaults().primal_feasibility_tolerance;
+    if (tolerance >= 0) ws->ds.setPrimalTolerance(tolerance);
   }
   // Probe sides and strong-branching trials start from the checkpoint
   // their caller restored.

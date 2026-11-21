@@ -143,15 +143,28 @@ std::unique_ptr<LpSolverInterface> BeersLpBackend::clone() const {
 
 LpReturn BeersLpBackend::configure(const LpSettings& settings) {
   // The node owner reapplies its sticky recipe on every solve. Bounds,
-  // methods, logging and thread policy do not invalidate packed arithmetic;
-  // changed tolerances do, including any saved numerical snapshot.
+  // methods, logging and thread policy do not invalidate packed arithmetic.
+  // A changed dual tolerance does, including any saved numerical snapshot:
+  // the engines are dropped.  A changed primal tolerance alone keeps the
+  // node route's workspace, its checkpoints and kept starts and the state
+  // of the last solve, which the caller may still read (a caller that
+  // tightens the tolerance for one solve restores it before it reads the
+  // answer); the route's next solve applies the new tolerance to the
+  // workspace in place (BeersLpRoute::solveOnce).  The cleanup lane loads
+  // its own tolerance from the settings and is dropped as before.
   const LpSolveDefaults old = standard_->solveDefaults();
-  if ((settings.primal_feasibility_tolerance >= 0 &&
-       settings.primal_feasibility_tolerance !=
-           old.primal_feasibility_tolerance) ||
-      (settings.dual_feasibility_tolerance >= 0 &&
-       settings.dual_feasibility_tolerance != old.dual_feasibility_tolerance))
+  const bool primal_changed = settings.primal_feasibility_tolerance >= 0 &&
+                              settings.primal_feasibility_tolerance !=
+                                  old.primal_feasibility_tolerance;
+  const bool dual_changed =
+      settings.dual_feasibility_tolerance >= 0 &&
+      settings.dual_feasibility_tolerance != old.dual_feasibility_tolerance;
+  if (dual_changed) {
     dropEngineState();
+  } else if (primal_changed) {
+    clean_->drop();
+    route_->primal_tolerance_moved = true;
+  }
   return standard_->configure(settings);
 }
 

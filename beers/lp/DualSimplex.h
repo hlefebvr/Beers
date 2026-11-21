@@ -707,6 +707,17 @@ class DualSimplex {
   const Counters& counters() const { return counters_; }
   void resetCounters() { counters_ = Counters(); }
   Tolerances& tolerances() { return tol_; }
+  // Changes the primal feasibility tolerance of the loaded LP in place.
+  // Factor, basis, values, duals and weights stay; what was derived from
+  // the old tolerance is rebuilt: the per-variable tolerances, the
+  // infeasibility set of the current state (every basic value is tested
+  // against the new tolerance) and the verification base (the next Optimal
+  // claim runs the full pass).  The next solve then pivots out what the new
+  // tolerance no longer admits, or answers without a pivot when nothing is
+  // outside.  Checkpoints keep the set of the tolerance they were taken
+  // under and rebuild it when activated under another one.  Before load()
+  // this is tolerances().primal = tolerance.
+  void setPrimalTolerance(double tolerance);
   const LpData& data() const { return lp_; }
   const BasisFactor& factor() const { return factor_; }
 
@@ -1296,6 +1307,14 @@ class DualSimplex {
   bool invScaleExact_ = false;
   void refreshInverseScales();
   std::vector<double> tolP_, tolD_;  // n + m scaled tolerances
+  // The primal tolerances this LP was solved under since load() (the load's
+  // first) and the index of the current one (Checkpoint::toleranceIndex).
+  std::vector<double> primalTolerances_;
+  uint32_t toleranceIndex_ = 0;
+  // The infeasibility set and what verified the current state follow the
+  // current primal tolerance (setPrimalTolerance, activation of a
+  // checkpoint taken under another tolerance).
+  void primalToleranceMoved();
   // The basic values, bounds, primal tolerances and costs by basis
   // position (posX_[r] == x[head[r]] etc.), as the reference solver keeps
   // its basic arrays, so the update loop and the infeasibility marks of

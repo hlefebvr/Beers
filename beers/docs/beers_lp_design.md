@@ -81,6 +81,19 @@ under the kept column scaling. Tolerances are per variable
 corresponds to the same absolute tolerance in original units, and every
 export (values, duals, objective, ray, basis) is in original units.
 
+The primal tolerance of a loaded LP can change in place
+(`setPrimalTolerance`). Factor, basis, values, duals and weights stay.
+What was derived from the old tolerance is rebuilt: tolP_j, the
+infeasibility set of the current state (every basic value against the new
+tolerance) and the verification base, so the next Optimal claim runs the
+full pass. A tighter tolerance thus turns basics that were inside the old
+one into leaving candidates of the next solve; with none the solve answers
+without a pivot. A checkpoint records which tolerance its infeasibility set
+was built under (an index into the LP's list of tolerances, in padding of
+`Checkpoint`, whose size the kept-state budget counts) and rebuilds the set
+when it is activated under another one. The dual tolerance has no such
+path: the adapter reloads the workspace when it changes.
+
 ## 3. Basis representation and the minor LU
 
 At each refactor the epoch freezes head0. Rows split into R1 (logical

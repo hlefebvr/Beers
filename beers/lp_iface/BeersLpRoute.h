@@ -387,6 +387,11 @@ class BeersLpBackend::BeersLpRoute {
   double native_tick_sum = 0, native_iteration_sum = 0;
   double charge_uncapped = 0;  // diagnostics
   WorkMeter work;
+  // The standard backend's primal feasibility tolerance changed since the
+  // workspace last took it (BeersLpBackend::configure): the next engine
+  // solve sets it on the workspace in place.  A workspace load reads the
+  // current tolerances itself.
+  bool primal_tolerance_moved = false;
   // Cost edits since the workspace was loaded (0: none): a state whose
   // costEpoch differs is solved with the current costs (Edits::colCost).
   uint64_t cost_epoch = 0;
