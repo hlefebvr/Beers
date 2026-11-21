@@ -366,6 +366,17 @@ current point) gates the full check, which backs off after failures.
   (eliminated outside the epoch until the next refactor); deleted rows are
   exchanged into the basis when active and kept as ghosts by the factor;
   checkpoints of another row set are reconciled by row id at activation.
+- **Column and coefficient edits** are not taken in place: logical
+  variables are numbered after the structurals (v = n + i), so a column
+  event renumbers every logical, and factor epochs and checkpoints hold
+  the old matrix. The caller loads the edited model and starts from the
+  carried basis (appended columns nonbasic at a bound, free ones at zero),
+  with `Method::kPrimalIfFeasible`. For a deleted basic column
+  `replacementLogicals` names the nonbasic logical with the largest entry
+  (scaled) in that basis position's row of B^-1: its column -e_i has the
+  pivot -(B^-1)_{r i} at that position, so the basis stays nonsingular
+  when one column goes; the install's refactor replaces what is still
+  dependent when several go.
 
 ## 11. Checkpoints
 

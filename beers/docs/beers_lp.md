@@ -567,10 +567,52 @@ Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-repres
   next refactor, a compaction refactor past max(8, 0.1 m) ghosts).
   Checkpoints keep their row set and are reconciled by row id on
   activation.
-- **Drops.** Column, coefficient, cost, tolerance and option changes,
-  mutable raw `Highs` access and `notifyExternalChange` drop the engines and
-  the workspace. Const raw access synchronises the native state and keeps
-  the checkpoints.
+- **Cost edits** keep the workspace, the live state, the saved state and
+  the cached and kept states. Each state remembers the cost epoch it was
+  solved at (`BeersLpNodeState::costEpoch`; the route counts the cost edits
+  since the workspace was loaded): the next solve of a state from before
+  the last cost edit, and of every pending engine, passes the current
+  costs (`Edits::colCost`), and the engine applies the columns whose cost
+  differs. That solve runs `Method::kAuto`: a cost change keeps primal
+  feasibility and can break dual feasibility, so when the edited state is
+  primal feasible and a reduced cost turned wrong-signed the engine runs
+  primal phase 2 from it; otherwise (bound edits in the same epoch left
+  the state primal infeasible) the dual path repairs the wrong signs by
+  flips and cost shifts. An Unbounded answer of that primal phase 2 is
+  declined and solved natively, as on every node-route solve.
+- **Column and coefficient events** (`addCols`, `deleteColsRange`,
+  `deleteColsMask`, `changeCoefficient`) carry the live basis across a
+  reload instead of a drop. The engine cannot follow them in place: its
+  logical variables are numbered after the structurals, so a column event
+  renumbers every logical, and the factor, the checkpoints and the kept
+  starts belong to the old matrix. Before the event the route reads the
+  live basis (`BeersLpRoute::carryBasis`); appended columns enter
+  nonbasic at their finite lower bound, else at their finite upper bound,
+  else (free) at zero. A deleted basic column hands its basis position to
+  the nonbasic logical with the largest entry in that position's row of
+  B^-1 on the live factor (`DualSimplex::replacementLogicals`, one BTRAN
+  per deleted basic column; for one deleted column the basis stays
+  nonsingular); positions still open (no live factor, no such logical)
+  go to the first nonbasic logicals in row order, and the next install's
+  refactor replaces whatever is still dependent. The workspace and its
+  states are then released (not counted as a drop), the standard backend
+  applies the event and takes the carried basis, and the next engine solve
+  loads the workspace from the edited model and cold starts from that
+  basis with `Method::kPrimalIfFeasible`: appended columns at a bound keep
+  an optimal basis primal feasible, so primal phase 2 prices in the new
+  columns from the old vertex; where the event broke primal feasibility
+  (a deleted or changed basic column, a column entering at a nonzero
+  bound) the dual path runs as for any cold start. Events in a row before
+  the next solve carry the standard backend's (carried) basis on; a native
+  solve in between ends the carry. A column event on a workspace with no
+  live state still drops. `BEERS_LP_NODE_COLS` counts the events
+  (section 6). On today's routes no LP edits columns, coefficients or costs
+  while a workspace is loaded; these paths serve later routes and are
+  pinned by unit tests (section 10).
+- **Drops.** Objective sense and offset, tolerance and option changes,
+  model loads, mutable raw `Highs` access and `notifyExternalChange` drop
+  the engines and the workspace. Const raw access synchronises the native
+  state and keeps the checkpoints.
 
 ### 4.2 Separation and root routes
 
@@ -1181,6 +1223,7 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_PROBE_GUARD` | at a guard verdict | `verdict`, sampled iterations and microseconds per iteration of both solvers, `nat_solves`, `ratio`, work per iteration |
 | `BEERS_LP_NODE_MIP` | always | `level`, structural `drops`, of which by `row_add` / `row_delete` |
 | `BEERS_LP_NODE_ROWS` | always | append / delete batches and rows, `event_drops` (events that still dropped the engine), `active_deletes`, `block_refactors` (forced by a block slack leaving), reconciliations (`reconciles`, `_appends`, `_drops`, `_active`) |
+| `BEERS_LP_NODE_COLS` | always | `cost_edits` (cost-edit batches a loaded workspace took), column and coefficient events that carried the basis: `add_events` / `cols_appended`, `delete_events` / `cols_deleted`, `repairs` (deleted basic columns replaced by a logical chosen on the live factor), `fills` (positions given to the first nonbasic logicals), `coef_events` |
 | `BEERS_LP_NODE_ROWS_LAYOUT` | always | live row-layout `builds`, `ftran` / `btran` solves through it, `block_entries`, `compaction_refactors` |
 | `BEERS_LP_NODE_SPARSE` | always | `loads`, `seeds`, `seed_failed` (seed did not reproduce the native optimum), `native_starts`, `cold`, `warm`, `full_diffs`, `zero_pivot`, logged `edits`, `status` by engine status, `iters`, `declined_iters`, `log_replays` (restores served by the edit history) |
 | `BEERS_LP_NODE_SPARSE_CACHE` | always | lookups (`hit_self`, `hit_tag`, `hit_same`, `hit_hash`, `cold_restore`), `parent=starts/triggers/held/named`, `kept_peak`, `wrong_unfix`, `derives`, `snapshots` / `snapshot_mb`, `shared_snapshots` / `shared_mb`, `activations`, `activation_failed`; memory: `retained_mb` (last recount), `retained_peak_mb`, `cache_peak_mb`, `kept_peak_mb`, `kept_budget_mb` (the kept budget reached), `peak_epochs`, `peak_tables`, `kept_dead` (released, no holder), `kept_evicted` (live, by the bounds), `kept_released`, `cache_byte_evictions`, `mem_recounts`, `mem_s`; resident: `resident_peak_mb`, `cache_resident_peak_mb`, `epoch_sleeps`, `epoch_wakes`, `sleep_released_mb`, `sleep_gcycles` / `wake_gcycles` (timers only); incremental tally (section 5.4): `tally_walks` (full kept walks: verification and the lean order rule), `tally_verify_mismatch` (must be 0), `tally_sealed_peak` (most kept states counted from the sealed sums) |
@@ -1324,9 +1367,9 @@ contracts are in the documents named.
 
 | invariant | test |
 |---|---|
-| repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`), maximize models on the node route and the cleanup lane against native (`cleanupMaximize`) | `beers_unit_lp_node_lp` (`beers-test-lp-node-lp`) |
+| repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`), maximize models on the node route and the cleanup lane against native (`cleanupMaximize`), cost, column and coefficient edits on node-route LPs in mixed sequences against native and a cold engine solve of the edited model, no drop, a restored state from before a cost edit at the current costs (`columnAndCostEdits`) | `beers_unit_lp_node_lp` (`beers-test-lp-node-lp`) |
 | minor LU, epochs, marks, restores, the epoch pool, hyper-sparse vs dense paths (backward difference <= 2e-14, forward <= 1e-13 max(1, kappa_est)) | `beers_unit_lp_factor`, `beers_unit_lp_factor_traces_{traces,compact,ft}` |
-| dual simplex contract: certificates (`testFarkasWithinTolerance`, `testToleranceEdges`: absolute and certified rule), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz, limits and sense (`testMaximizeTwin`: maximize against its negated twin bit for bit and against native's duals; `testInterruptStatus`; `testIterationCap`: the engine's cap through the `testIterationCap` hook, dual loop and primal phase 2; `testTimeLimitOverrun`: a 0.1 s limit on a 150 x 20000 dense LP) | `beers_unit_lp_dual_simplex`, `beers_unit_lp_dual_simplex_workload` |
+| dual simplex contract: certificates (`testFarkasWithinTolerance`, `testToleranceEdges`: absolute and certified rule), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz, limits and sense (`testMaximizeTwin`: maximize against its negated twin bit for bit and against native's duals; `testInterruptStatus`; `testIterationCap`: the engine's cap through the `testIterationCap` hook, dual loop and primal phase 2; `testTimeLimitOverrun`: a 0.1 s limit on a 150 x 20000 dense LP), column and coefficient edits (`testColumnEdits`: a solved basis carried onto the edited model and solved from with kPrimalIfFeasible, against a cold solve and native; a deleted basic column repaired by `replacementLogicals` installs without a singular column) | `beers_unit_lp_dual_simplex`, `beers_unit_lp_dual_simplex_workload` |
 | primal simplex from any basis (`Method::kPrimal`, primal phase 1): 240 generated LPs (feasible, infeasible, unbounded; every bound type, degenerate, scaled, both senses) from the slack basis, a random basis and warm after bound edits against the native dual and primal simplex, with independent KKT, Farkas and primal-ray checks; targeted cases (infeasible slack basis, given infeasible basis, degenerate end, free columns, equality rows, infeasible, unbounded after phase 1, `kPrimalIfFeasible`, limits inside phase 1 and their continuation); a 3000 x 4000 LP by kPrimal and kDual | `beers_unit_lp_primal` |
 | no incremental verification accepts what the full pass rejects (cross-check on synthetic sequences and the fixture trace) | `beers_unit_lp_verify_cache`, `_fixture` |
 | no engine state shared across threads | `beers_unit_lp_threads` |
