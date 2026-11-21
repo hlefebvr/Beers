@@ -25,6 +25,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 #include "beers/lp_iface/BeersLpBackend.h"
@@ -49,6 +50,8 @@ struct BeersLpNodeStats {
   int64_t finite_iteration_attempts = 0;
   // The Beers LP node engine.
   int64_t loads = 0;          // workspace builds (model load)
+  // ... on the table another backend of the model built (BeersLpSharedTable)
+  int64_t shared_loads = 0;
   int64_t native_starts = 0;  // cold start from the native basis (no engine state)
   int64_t slack_starts = 0;   // cold start from the slack basis (no basis at all)
   int64_t status[beers::lp::kStatusCount] = {};      // by beers::lp::Status
@@ -207,6 +210,21 @@ struct BeersLpNodeStats {
   double dive_work_allowed = 0, dive_work_charged = 0;
 };
 
+// The engine's LP table of one model, offered to every backend that holds
+// that model: a backend and the copies cloned from it while its matrix and
+// costs stayed as they were.  A workspace load builds the table from the
+// model (scaling, the row-wise copy: most of a load's time) unless the
+// slot holds one already; the first load of the group fills it.  The table
+// is immutable, so the holders share it across threads; the mutex guards
+// the slot.  It only ever holds a table as a load of the model builds it
+// (never one that went through a row event), so a workspace on a shared
+// table is set up as one that loaded the model itself.
+struct BeersLpSharedTable {
+  std::mutex mutex;
+  bool set = false;
+  beers::lp::LpData table;
+};
+
 // The composite's environment settings (BEERS_LP_CACHE_MB,
 // BEERS_LP_NODE_LP_REPORT), parsed once per process (thread-safe static
 // initialisation) and copied into each backend at construction: a later
@@ -246,6 +264,13 @@ class BeersLpBackend::BeersLpRoute {
   // The workspace (built from the incumbent LP on first use); false if the
   // model is refused.
   bool workspace();
+  // A clone of the backend holds the same model: it joins this route's
+  // table slot, which first takes the loaded workspace's table when that
+  // is still the table of a load (clone).
+  void shareTableWith(BeersLpRoute& copy);
+  // The model's matrix, costs, sense or offset change: the slot is left to
+  // the backends that still hold the old model.
+  void leaveSharedTable() { shared = std::make_shared<BeersLpSharedTable>(); }
   void invalidateResult() { current = false; }
   // Copy before mutate: a shared or snapshot live state becomes a live
   // engine of its own.
@@ -380,6 +405,14 @@ class BeersLpBackend::BeersLpRoute {
   // or the engine's load).
   std::shared_ptr<beers::lp::Workspace> ws;
   bool ws_refused = false;
+  // The table slot of this backend's model (never null), and whether the
+  // loaded workspace's table is the one its load built or took (no row
+  // event since).
+  std::shared_ptr<BeersLpSharedTable> shared =
+      std::make_shared<BeersLpSharedTable>();
+  bool ws_table_loaded = false;
+  // Fills the empty slot with the loaded workspace's table.
+  void offerTable();
   // This backend's engine solves are root or probe re-solves without
   // the pair-tree hint (a model with integer columns or without pairs);
   // their workspace runs without the entry cost perturbation (see
@@ -434,8 +467,9 @@ class BeersLpBackend::BeersLpRoute {
   bool unproven_decline = false;  // last engine attempt: unproven_infeasible
 
  private:
-  // The common part of drop and handOverFromRoot.
-  void release();
+  // The common part of drop and handOverFromRoot; `model_kept`: the
+  // standard model is unchanged (the table slot stays).
+  void release(bool model_kept = false);
   // after_decline: the first engine solve after a decline whose native
   // solve ended Optimal.
   bool solveOnce(const LpSolveRequest& request, LpCount iteration_limit,

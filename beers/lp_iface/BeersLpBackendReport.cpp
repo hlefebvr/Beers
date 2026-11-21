@@ -272,6 +272,7 @@ void BeersLpBackend::reportRoutes() {
         .i("iters", s.dive_iterations)
         .i("native_starts", s.dive_native_starts)
         .i("loads", s.loads)
+        .i("shared_loads", s.shared_loads)
         .seconds("load_s", s.load_seconds)
         .seconds("solve_s", s.warm_seconds + s.cold_seconds)
         .seconds("engine_s", s.dive_engine_seconds)

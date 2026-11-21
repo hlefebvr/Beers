@@ -273,10 +273,31 @@ void BeersLpBackend::BeersLpRoute::handOverFromRoot() {
   // changes the trees.  The basis goes to the standard backend; the tree's
   // first solve reloads the workspace and starts from it.
   if (ws) ++stats.root_handovers;
-  release();
+  release(true);
 }
 
-void BeersLpBackend::BeersLpRoute::release() {
+void BeersLpBackend::BeersLpRoute::shareTableWith(BeersLpRoute& copy) {
+  offerTable();
+  copy.shared = shared;
+}
+
+void BeersLpBackend::BeersLpRoute::offerTable() {
+  // Only the table of a load, with the costs it was loaded with: a table
+  // rebuilt by a row event scales the new rows by another rule than a load
+  // does, and a later load reads the table's costs.
+  if (!ws || !ws_table_loaded || cost_epoch != 0 || !ws->ds.loaded()) return;
+  std::lock_guard<std::mutex> lock(shared->mutex);
+  if (shared->set) return;
+  shared->table = ws->ds.data();
+  shared->set = true;
+}
+
+void BeersLpBackend::BeersLpRoute::release(bool model_kept) {
+  // Every structural change of the model drops or releases the workspace
+  // (or goes through prepareRowEvent): the slot's table is no longer this
+  // backend's.
+  if (!model_kept) leaveSharedTable();
+  ws_table_loaded = false;
   root_state = false;
   abandon();
   saved.reset();
@@ -305,6 +326,8 @@ void BeersLpBackend::BeersLpRoute::noteEditRange(bool cols, LpIndex from,
 }
 
 void BeersLpBackend::BeersLpRoute::noteCostEdits() {
+  // A workspace load reads the table's costs.
+  leaveSharedTable();
   if (!ws) return;
   invalidateResult();
   ++cost_epoch;
@@ -390,14 +413,32 @@ bool BeersLpBackend::BeersLpRoute::workspace() {
       std::make_shared<beers::lp::Workspace>();
   fresh->ds.tolerances().primal = defaults.primal_feasibility_tolerance;
   fresh->ds.tolerances().dual = defaults.dual_feasibility_tolerance;
-  // One copy of the standard model per workspace build (the engine keeps
-  // its own matrix); solves read bounds through the views.
-  LpModel model;
-  lp.getModel(model);
-  if (!fresh->ds.load(model)) {
-    ws_refused = true;
-    ++stats.load_refusals;
-    return false;
+  // The table another backend of this model built, when the slot holds
+  // one; else one copy of the standard model per workspace build (the
+  // engine keeps its own matrix).  Solves read bounds through the views.
+  beers::lp::LpData table;
+  bool taken = false;
+  {
+    std::lock_guard<std::mutex> lock(shared->mutex);
+    if (shared->set) {
+      table = shared->table;
+      taken = true;
+    }
+  }
+  taken = taken && table.numCol() == num_col && table.numRow() == num_row &&
+          table.numNz() <= int64_t(lp.numNonzeros()) &&
+          table.maximize() == (lp.objectiveSense() == LpSense::kMaximize) &&
+          fresh->ds.load(table, lp.colLowerData(), lp.colUpperData());
+  if (taken) {
+    ++stats.shared_loads;
+  } else {
+    LpModel model;
+    lp.getModel(model);
+    if (!fresh->ds.load(model)) {
+      ws_refused = true;
+      ++stats.load_refusals;
+      return false;
+    }
   }
   // LPs of models outside the pair-tree route (integer branching, sub-MIP
   // trees) run without the zero-cost entry perturbation.  It is tuned for
@@ -416,6 +457,8 @@ bool BeersLpBackend::BeersLpRoute::workspace() {
   primal_tolerance_moved = false;
   work.seen = 0;
   cost_epoch = 0;
+  ws_table_loaded = true;
+  offerTable();
   clearEditLog();
   ++stats.loads;
   lpRouteTallyState(LpRouteStateEvent::kWorkspaceLoad);
@@ -718,6 +761,10 @@ bool BeersLpBackend::BeersLpRoute::rowEventReady() const {
 }
 
 void BeersLpBackend::BeersLpRoute::prepareRowEvent() {
+  // The rows change: the workspace's table is rebuilt, and the slot's
+  // table is no longer this backend's.
+  leaveSharedTable();
+  ws_table_loaded = false;
   invalidateResult();
   if (live && live->engine()->kind() == beers::lp::Engine::kPending) abandon();
   // The cleanup lane runs on its own model (dropped as before).

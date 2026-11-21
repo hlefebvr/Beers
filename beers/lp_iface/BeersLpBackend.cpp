@@ -130,6 +130,7 @@ std::unique_ptr<LpSolverInterface> BeersLpBackend::clone() const {
   // creator's or a test's enableCleanup must carry).
   copy->clean_->setEnabled(clean_->enabled());
   copy->route_->report_level = route_->report_level;
+  route_->shareTableWith(*copy->route_);
   const bool own_state = (clean_->current() && clean_->hasState()) ||
                          route_->live != nullptr;
   LpBasis cloned_basis;
