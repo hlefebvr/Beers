@@ -134,7 +134,7 @@ engine answers.
 | pair-tree node LPs (continuous complementarity model, main tree) | `kLpHintBilevelPairTree` | `bilevel_node_lp_engine` (shorthand `--lp-node-engine`) | Beers LP over `highs` |
 | node separation and cut-aging re-solves under the tree route | tree hint | with the node route | on |
 | root LP re-solves of a pure-pair model after its first solve (separation rounds, cut aging, bound tightening) | `kLpHintBilevelRoot` + pair-tree hint | `bilevel_node_lp_root_resolves` | on |
-| node LPs of trees with integer columns or without pairs and of sub-MIP trees, their separation / aging / conflict re-solves and strong-branching trials | `kLpHintMipTree` (trials: + `kLpHintTrial`) | `bilevel_node_lp_mip_trees` | off |
+| node LPs of trees with integer columns or without pairs and of sub-MIP trees, their separation / aging / conflict re-solves and strong-branching trials | `kLpHintMipTree` (trials: + `kLpHintTrial`) | `bilevel_node_lp_mip_trees` | on |
 | root complementarity probe, every solve of the probe LP after the pass's first | `kLpHintComplProbe` (+ pair-tree hint on a pure-pair model) | with the node route | on |
 | probe pre-sniff copy and parallel side workers | `kLpHintComplProbe` | with the node route | on |
 | λ-cleanup LP | `kLpHintBilevelCleanup` | `bilevel_node_lp_cleanup_lane` | on |
@@ -703,7 +703,7 @@ drops the hint. `BEERS_LP_NODE_ROOT` reports the route (section 6).
 
 #### Integer-tree route
 
-`bilevel_node_lp_mip_trees` (default off) routes the tree node LPs that the
+`bilevel_node_lp_mip_trees` (default on) routes the tree node LPs that the
 pair-tree route does not serve: the main tree of a model with integer columns
 (`-r mip-lp`, binarized leaders) or without complementarity pairs (plain
 MIPs, models whose exact SD row dropped the pairs), and the tree of every
@@ -1456,7 +1456,7 @@ contracts are in the documents named.
 | reproducible real-data coverage: a native node-LP trace of `bmilplib_110_10` captured at test time, converted by `beers-lp-trace-bases`, with its `.pinopt` sidecar; a missing fixture or zero tested bases fails | `beers_lp_fixture_*` (`BEERS_TEST_LP_FIXTURE_REQUIRED=1`) |
 | probe route, rebase, idle fixings, guard verdicts, value gate and cap-out miss run | `beers_lp_probe_*` |
 | engine on and off prove the same status and objective (and the reference optimum), the on arm answering node LPs on the engine | `beers_lp_off_matched_*` |
-| ordinary MIPs unchanged with the engine on and off | `beers_plain_mip_identity` (5 MIPs, landing-base counts on x86-64 Linux) |
+| ordinary MIPs: the reference optimum by default (integer-tree route), and unchanged trees with `bilevel_node_lp_mip_trees=off` against the engine off | `beers_plain_mip_identity` (5 MIPs, counts of the in-tree LP side on x86-64 Linux) |
 | parallel tree with engines on every worker | `beers_general20-20-20-20-20-2_j3_engine` |
 | face lane start rule and iteration fallback | `beers_face_lane_start`, `beers_face_iteration_fallback` |
 

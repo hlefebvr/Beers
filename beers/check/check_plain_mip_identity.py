@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Ordinary MIPs are untouched by the node-LP engine.
+"""Ordinary MIPs with and without the node-LP engine.
 
 Runs the plain `highs` binary on five MIPs of check/instances (threads 1,
-gap 0) twice: with the default options and with bilevel_node_lp_engine off.
-Both arms must end Optimal with the same objective, node count and LP
-iterations (the engine never routes an ordinary MIP's LPs, and the shared
-MIP code it hooks into must behave the same with it on or off).  On x86-64
-Linux the counts must also equal the stored ones, which the in-tree
-(untuned) LP side produced; elsewhere (other compilers
-and FMA contraction move pivot paths) only the objective is compared with them.
+gap 0) three times: with the default options (the tree node LPs go to the
+engine through the integer-tree route), with bilevel_node_lp_mip_trees off
+and with bilevel_node_lp_engine off.  All arms must end Optimal with the
+reference objective.  The two arms without the route must agree in node
+count and LP iterations (without it the engine never routes an ordinary
+MIP's LPs, and the shared MIP code it hooks into must behave the same with
+it on or off).  On x86-64 Linux their counts must also equal the stored
+ones, which the in-tree (untuned) LP side produced; elsewhere (other
+compilers and FMA contraction move pivot paths) only the objective is
+compared with them.
 """
 import argparse
 import os
@@ -53,29 +56,34 @@ def main():
     a = p.parse_args()
     exact = platform.machine() in ("x86_64", "AMD64") and sys.platform.startswith("linux")
     common = "threads = 1\nmip_rel_gap = 0\ntime_limit = 300\n"
-    with tempfile.NamedTemporaryFile("w", suffix=".opt", delete=False) as f:
-        f.write(common)
-        options = f.name
-    with tempfile.NamedTemporaryFile("w", suffix=".opt", delete=False) as f:
-        f.write(common + "bilevel_node_lp_engine = false\n")
-        options_off = f.name
+    files = {}
+    for arm, extra in (("default", ""),
+                       ("route off", "bilevel_node_lp_mip_trees = false\n"),
+                       ("engine off", "bilevel_node_lp_engine = false\n")):
+        with tempfile.NamedTemporaryFile("w", suffix=".opt", delete=False) as f:
+            f.write(common + extra)
+            files[arm] = f.name
     failures = 0
     try:
         for name, (obj, nodes, iters) in REFERENCE.items():
             mps = os.path.join(a.instances, name + ".mps")
-            on = run(a.highs, mps, options)
-            off = run(a.highs, mps, options_off)
-            ok = on == off and on[0] == "Optimal" and on[1] is not None
-            ok = ok and abs(float(on[1]) - obj) <= 1e-6 * max(1.0, abs(obj))
+            runs = {arm: run(a.highs, mps, path) for arm, path in files.items()}
+            ok = runs["route off"] == runs["engine off"]
+            for r in runs.values():
+                ok = ok and r[0] == "Optimal" and r[1] is not None
+                ok = ok and abs(float(r[1]) - obj) <= 1e-6 * max(1.0, abs(obj))
             if exact:
-                ok = ok and on[2] == str(nodes) and on[3] == str(iters)
-            print(f"{name}: engine default {on}, engine off {off}, reference "
-                  f"{(obj, nodes, iters)}{'' if exact else ' (objective only)'}: "
+                off = runs["engine off"]
+                ok = ok and off[2] == str(nodes) and off[3] == str(iters)
+            print(f"{name}: default {runs['default']}, route off "
+                  f"{runs['route off']}, engine off {runs['engine off']}, "
+                  f"reference {(obj, nodes, iters)}"
+                  f"{'' if exact else ' (objective only)'}: "
                   f"{'ok' if ok else 'FAIL'}")
             failures += not ok
     finally:
-        os.unlink(options)
-        os.unlink(options_off)
+        for path in files.values():
+            os.unlink(path)
     return 1 if failures else 0
 
 

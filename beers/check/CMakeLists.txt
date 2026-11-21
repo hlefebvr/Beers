@@ -545,9 +545,10 @@ if(BUILD_BEERS)
   set_tests_properties(
     beers_general20-20-20-20-20-2_j3_engine_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_LP_NODE_LP_REPORT=1")
-  # Ordinary MIPs are untouched by the node-LP engine: plain HiGHS on five
-  # MIPs, engine default vs bilevel_node_lp_engine=off, against the counts of the
-  # landing base (check_plain_mip_identity.py).
+  # Ordinary MIPs with and without the node-LP engine: plain HiGHS on five
+  # MIPs, the default (integer-tree route) for the optimum, and
+  # bilevel_node_lp_mip_trees=off vs bilevel_node_lp_engine=off against the
+  # counts of the in-tree LP side (check_plain_mip_identity.py).
   if(TARGET highs-bin)
     set(_beers_highs_exe highs-bin)
   else()
@@ -1403,7 +1404,8 @@ if(BUILD_BEERS)
       COMMAND beers-test-node-relaxation-seam ${_case}
         "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
         "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
-        "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+        "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+        "${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/T1-6-2")
     set_tests_properties(beers_node_relaxation_seam_${_case} PROPERTIES
       TIMEOUT 900)
   endforeach()
