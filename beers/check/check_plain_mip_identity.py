@@ -3,10 +3,11 @@
 
 Runs the plain `highs` binary on five MIPs of check/instances (threads 1,
 gap 0) three times: with the default options (the tree node LPs go to the
-engine through the integer-tree route), with bilevel_node_lp_mip_trees off
+engine through the integer-tree route, the heuristics' dive LPs through the
+dive route), with bilevel_node_lp_mip_trees and bilevel_node_lp_dives off
 and with bilevel_node_lp_engine off.  All arms must end Optimal with the
-reference objective.  The two arms without the route must agree in node
-count and LP iterations (without it the engine never routes an ordinary
+reference objective.  The two arms without the routes must agree in node
+count and LP iterations (without them the engine never routes an ordinary
 MIP's LPs, and the shared MIP code it hooks into must behave the same with
 it on or off).  On x86-64 Linux their counts must also equal the stored
 ones, which the in-tree (untuned) LP side produced; elsewhere (other
@@ -58,7 +59,8 @@ def main():
     common = "threads = 1\nmip_rel_gap = 0\ntime_limit = 300\n"
     files = {}
     for arm, extra in (("default", ""),
-                       ("route off", "bilevel_node_lp_mip_trees = false\n"),
+                       ("route off", "bilevel_node_lp_mip_trees = false\n"
+                                     "bilevel_node_lp_dives = false\n"),
                        ("engine off", "bilevel_node_lp_engine = false\n")):
         with tempfile.NamedTemporaryFile("w", suffix=".opt", delete=False) as f:
             f.write(common + extra)

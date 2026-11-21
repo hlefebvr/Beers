@@ -233,8 +233,12 @@ void HighsSearch::addInfeasibleConflict() {
   // under the node engine's tree route, as the node's other re-solves do.
   const bool route =
       lp && !inheuristic && !mipsolver.mipdata_->root_eval_active_;
+  // ... and under the dive route on a heuristic search's LP copy.
+  const bool dive = lp && inheuristic;
   if (route) lp->setBeersLpSepaContext(true);
+  if (dive) lp->setBeersLpDiveContext(true);
   relaxation_->infeasibilityConflict(conflictContext());
+  if (dive) lp->setBeersLpDiveContext(false);
   if (route) lp->setBeersLpSepaContext(false);
 }
 
@@ -1101,8 +1105,13 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     // the integer-tree route (HighsLpRelaxation::solveLpWith).
     const bool tree_node =
         lp && !inheuristic && !mipsolver.mipdata_->root_eval_active_;
+    // A node of a heuristic search (a dive on the search's own LP copy,
+    // also during the root evaluation): the LP may take the dive route.
+    const bool dive_node = lp && inheuristic;
     if (tree_node) lp->setBeersLpMipTreeContext(true);
+    if (dive_node) lp->setBeersLpDiveContext(true);
     const beers::NodeSolveOutcome& outcome = relaxation_->evaluate(request);
+    if (dive_node) lp->setBeersLpDiveContext(false);
     if (tree_node) lp->setBeersLpMipTreeContext(false);
     // The relaxation has seen every bound on the changed lists; from here
     // on a non-empty list means "changed since the solve, evaluate again".

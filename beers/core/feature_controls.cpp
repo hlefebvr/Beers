@@ -342,6 +342,11 @@ namespace beers::core
              "columns or without complementarity pairs, of sub-MIP trees, "
              "and their strong-branching trials go to the engine",
              "", "bilevel_node_lp_engine"),
+      on_off("bilevel_node_lp_dives", &F::bilevel_node_lp_dives,
+             "Node-LP engine: the node LPs of heuristic searches on LP "
+             "copies (complementarity neighbourhood search, heuristic "
+             "dives) go to the engine, within their work budget",
+             "", "bilevel_node_lp_engine"),
       selector("bilevel_node_relaxation", &F::bilevel_node_relaxation,
                "Node relaxation of the tree search: a name registered with "
                "beers::registerNodeRelaxation (beers/node); \"default\" is "

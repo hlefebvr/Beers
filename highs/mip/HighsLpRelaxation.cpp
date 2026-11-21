@@ -477,14 +477,24 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
   // The tree solves the pair-tree route does not cover: the nodes of a
   // tree with integer columns or without pairs and of every sub-MIP tree,
   // their separation, aging and conflict re-solves, and their
-  // strong-branching trials (bilevel_node_lp_mip_trees).  Heuristic dive
-  // nodes stay native.
+  // strong-branching trials (bilevel_node_lp_mip_trees).
   const bool mip_tree_solve =
       !side_thread_mode_ && !(pair_model && !mipsolver.submip) &&
       (tree_lp_trace_context_ || beers_lp_mip_tree_context_ ||
        beers_lp_sepa_context_ || beers_lp_trial_context_);
-  if (mip_tree_solve && mipsolver.options_mip_->bilevel_node_lp_mip_trees &&
-      lpsolver->routesHints(kLpHintMipTree)) {
+  // The node LPs of a heuristic search on its LP copy
+  // (bilevel_node_lp_dives): the hint of the model's tree nodes with the
+  // dive marker.  The request keeps the search's work deadline; the
+  // backend answers it within that budget.
+  if (beers_lp_dive_context_ && !side_thread_mode_ &&
+      mipsolver.options_mip_->bilevel_node_lp_dives &&
+      lpsolver->routesHints(kLpHintDive)) {
+    request.hints |= kLpHintDive | (pair_model && !mipsolver.submip
+                                        ? kLpHintBilevelPairTree
+                                        : kLpHintMipTree);
+  } else if (mip_tree_solve &&
+             mipsolver.options_mip_->bilevel_node_lp_mip_trees &&
+             lpsolver->routesHints(kLpHintMipTree)) {
     request.hints |= kLpHintMipTree;
     if (beers_lp_trial_context_) request.hints |= kLpHintTrial;
   } else if (tree_lp_trace_context_ && !side_thread_mode_ && pair_model)

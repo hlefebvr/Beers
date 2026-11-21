@@ -160,6 +160,9 @@ class HighsLpRelaxation {
   // route, bilevel_node_lp_mip_trees).
   bool beers_lp_mip_tree_context_ = false;
   bool beers_lp_trial_context_ = false;
+  // A node's solve of a heuristic search on this LP copy (the dive route,
+  // bilevel_node_lp_dives).
+  bool beers_lp_dive_context_ = false;
   // Solves of this LP since its last loadModel (the probe route starts
   // after the first, native one).
   int64_t solves_since_load_ = 0;
@@ -272,6 +275,14 @@ class HighsLpRelaxation {
   // heuristic searches stay off the route.
   void setBeersLpMipTreeContext(bool on) { beers_lp_mip_tree_context_ = on; }
   void setBeersLpTrialContext(bool on) { beers_lp_trial_context_ = on; }
+  // The dive route (bilevel_node_lp_dives): the node LPs of a heuristic
+  // search on this LP, a private copy of a relaxation's LP (the dives of
+  // the root and node heuristics, the complementarity neighbourhood
+  // search), and those nodes' conflict re-solves.  Under this context
+  // solveLpWith sets kLpHintDive with the hint the model's tree nodes
+  // carry; the request keeps its work deadline (setWorkDeadline).  Set by
+  // the heuristic search around a node evaluation.
+  void setBeersLpDiveContext(bool on) { beers_lp_dive_context_ = on; }
   // The root route: the warm re-solves of the main MIP's root LP after its
   // first solve since loadModel (separation rounds, cut aging, re-solves
   // after propagated or reduced-cost-fixed bounds) under the tree route of
