@@ -2358,22 +2358,23 @@ Result DualSimplex::callerResult(Result res) const {
 Result DualSimplex::solveFromBasis(const LpBasis& basis, const Request& request, WeightMode weights,
                                    const Edits* bounds) {
   if (!cfg_.recoverDeclines) {
-    if (!maximize_) return solveFromBasisMin(basis, request, weights, bounds);
-    return callerResult(
-        solveFromBasisMin(basis, minRequest(request), weights, bounds ? &minEdits(*bounds) : nullptr));
+    if (!maximize_) return workMarked(solveFromBasisMin(basis, request, weights, bounds), request);
+    return callerResult(workMarked(
+        solveFromBasisMin(basis, minRequest(request), weights, bounds ? &minEdits(*bounds) : nullptr), request));
   }
   const Request req = maximize_ ? minRequest(request) : request;
   Result res = solveFromBasisMin(basis, req, weights, bounds && maximize_ ? &minEdits(*bounds) : bounds);
   // The entry basis is the one this start installed afresh: no second
   // start from it.
   if (res.status == Status::kUnreliable) recover(req, res, false);
+  res = workMarked(res, req);
   return maximize_ ? callerResult(res) : res;
 }
 
 Result DualSimplex::solve(const Edits& edits, const Request& request) {
   if (!cfg_.recoverDeclines) {
-    if (!maximize_) return solveMin(edits, request);
-    return callerResult(solveMin(minEdits(edits), minRequest(request)));
+    if (!maximize_) return workMarked(solveMin(edits, request), request);
+    return callerResult(workMarked(solveMin(minEdits(edits), minRequest(request)), request));
   }
   const Request req = maximize_ ? minRequest(request) : request;
   // The statuses the solve starts from, for the chain's second step.
@@ -2381,6 +2382,7 @@ Result DualSimplex::solve(const Edits& edits, const Request& request) {
   if (entry) entryStatus_ = state_.status;
   Result res = solveMin(maximize_ ? minEdits(edits) : edits, req);
   if (res.status == Status::kUnreliable) recover(req, res, entry);
+  res = workMarked(res, req);
   return maximize_ ? callerResult(res) : res;
 }
 
@@ -2408,6 +2410,7 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry) {
   const Decline first = res.reason;
   if (!recoverable(first)) return;
   const auto start = solveStart_;
+  const double workStop = workStop_;
   LpCount used = res.iterations;
   for (int step = int(Recovery::kFreshBasis); step < kRecoveryCount; ++step) {
     LpBasis& basis = recoveryBasis_;
@@ -2421,6 +2424,7 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry) {
     r.method = Method::kAuto;
     r.perturbColdEntry = false;
     if (request.iterationLimit < kLpCountInf) r.iterationLimit = std::max<LpCount>(0, request.iterationLimit - used);
+    if (request.workLimit < kLpInf) r.workLimit = std::max(0.0, workStop - factor_.iterationWork());
     if (request.timeLimit < kLpInf)
       r.timeLimit = std::max(
           0.0, request.timeLimit - std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
@@ -2448,6 +2452,7 @@ Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& reque
   measureDual_ = request.measureDual;
   solveStart_ = std::chrono::steady_clock::now();
   solveIterations_ = 0;
+  workStop_ = request.workLimit < kLpInf ? factor_.iterationWork() + request.workLimit : kLpInf;
   accuracyFailuresThisSolve_ = 0;
   shiftRounds_ = 0;
   noiseRefines_ = 0;
@@ -2554,6 +2559,7 @@ Result DualSimplex::solveMin(const Edits& edits, const Request& request) {
   measureDual_ = request.measureDual;
   solveStart_ = std::chrono::steady_clock::now();
   solveIterations_ = 0;
+  workStop_ = request.workLimit < kLpInf ? factor_.iterationWork() + request.workLimit : kLpInf;
   accuracyFailuresThisSolve_ = 0;
   shiftRounds_ = 0;
   noiseRefines_ = 0;
@@ -4331,7 +4337,7 @@ DualSimplex::LoopStep DualSimplex::passChecks(IterLoop& L) {
   }
   posCarry_ = false;
   // Limits.
-  if (solveIterations_ >= req.iterationLimit) {
+  if (solveIterations_ >= req.iterationLimit || workDue()) {
     finish(res, Status::kIterationLimit, Decline::kNone);
     return LoopStep::kReturn;
   }
@@ -5475,7 +5481,7 @@ int DualSimplex::primalCleanup(const Request& req) {
       faultPrimalCleanupAfter = -1;  // one-shot test hook
       return 2;
     }
-    if (solveIterations_ >= req.iterationLimit) return 3;
+    if (solveIterations_ >= req.iterationLimit || workDue()) return 3;
     if (factor_.refactorReason() != RefactorReason::kNone || updateCapDue()) {
       if (!refactorAndRecompute(true)) return 1;
     }
@@ -6149,7 +6155,7 @@ DualSimplex::LoopStep DualSimplex::primalChecks(PrimalLoop& L) {
   int& code = L.code;
   const int64_t maxIter = L.maxIter;
   const int64_t runIt = L.runIt;
-  if (solveIterations_ >= req.iterationLimit) {
+  if (solveIterations_ >= req.iterationLimit || workDue()) {
     code = 3;
     return LoopStep::kReturn;
   }

@@ -147,6 +147,11 @@ struct Request {
   double cutoff = kLpInf;
   LpCount iterationLimit = kLpCountInf;  // per solve
   double timeLimit = kLpInf;             // seconds per solve
+  // Iteration solve work (the units of BasisFactor::iterationWork) this
+  // solve may spend: the solve ends at the first iteration that starts
+  // with at least this much spent, as at an iteration limit
+  // (Result::workStop).  The stop is deterministic: it reads no clock.
+  double workLimit = kLpInf;
   const std::atomic<bool>* interrupt = nullptr;
   Method method = Method::kAuto;
   // The Optimal exit measures the dual infeasibility for the caller
@@ -202,6 +207,9 @@ struct Result {
   // + 10000 iterations of the dual loop, or of one primal phase-2 run),
   // not Request::iterationLimit.  The basis is valid as at any limit.
   bool internalCap = false;
+  // IterationLimit only: Request::workLimit ended the solve, not its
+  // iteration limit.  The basis is valid as at any limit.
+  bool workStop = false;
   // The solve was answered by a restart after its first attempt declined
   // (Config::recoverDeclines): the step that answered and the reason of
   // the first attempt.  iterations counts every attempt.
@@ -1489,6 +1497,17 @@ class DualSimplex {
   int64_t nextCutoffAt_ = 0;  // first iteration of the next screen / check
   int cutoffBackoff_ = 1;     // ... current back-off after failed full checks (iterations)
   int64_t solveIterations_ = 0;
+  // Request::workLimit as a stop on the factor's cumulative iteration work
+  // (kLpInf: none), set at solve entry; a recovery restart keeps the stop
+  // of the solve's first attempt.
+  double workStop_ = kLpInf;
+  bool workDue() const { return workStop_ < kLpInf && factor_.iterationWork() >= workStop_; }
+  // Marks an iteration-limit result that the work stop ended.
+  Result workMarked(Result res, const Request& request) const {
+    if (res.status == Status::kIterationLimit && !res.internalCap && res.iterations < request.iterationLimit && workDue())
+      res.workStop = true;
+    return res;
+  }
   // Last result (exports).
   double lastObjective_ = kLpInf;
   double lastDualBound_ = -kLpInf;
