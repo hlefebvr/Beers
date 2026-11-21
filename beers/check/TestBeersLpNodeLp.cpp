@@ -11,6 +11,7 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "beers/lp_iface/HighsLpBackend.h"
@@ -2028,6 +2029,232 @@ void tightenedSolve() {
   std::cout<<"tightened solves: "<<tightened<<", "<<pivoted<<" with pivots"<<std::endl;
 }
 
+// ---- The dive route (kLpHintDive): node LPs of heuristic searches on LP copies ----
+
+BeersLpBackend& asKernel(std::unique_ptr<LpSolverInterface>& copy) {
+  BeersLpBackend* k=BeersLpBackend::from(copy.get());
+  check(k!=nullptr,"dive: a clone of the composite is a composite");
+  return *k;
+}
+LpSolveResult diveSolve(LpSolverInterface& b,uint32_t base,double work_limit=kLpInf,double work_deadline=kLpInf) {
+  LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff;
+  r.hints=base|kLpHintDive; r.work_limit=work_limit; r.work_deadline=work_deadline;
+  LpSolveResult result;
+  check(b.solve(r,result)!=LpReturn::kError,"dive: solve call");
+  return result;
+}
+// A dive on a copy: fixings of random columns at a box end, a solve after
+// each; the trace of statuses, objectives and iterations.
+struct DiveTrace {
+  std::vector<int> status; std::vector<double> objective; std::vector<LpCount> iterations;
+  bool operator==(const DiveTrace& o) const {
+    return status==o.status && objective==o.objective && iterations==o.iterations;
+  }
+};
+DiveTrace runDive(LpSolverInterface& lp,const LpModel& m,uint32_t seed,uint32_t base,int nodes,double work_limit=kLpInf) {
+  std::mt19937 rng(seed);
+  DiveTrace t;
+  for (int node=0;node<nodes;++node) {
+    const int j=int(rng()%m.num_col);
+    const double v=(rng()%2) ? m.col_upper[j] : 0.0;
+    lp.changeColBounds(1,&j,&v,&v);
+    const LpSolveResult r=diveSolve(lp,base,work_limit);
+    t.status.push_back(int(r.status)); t.iterations.push_back(r.simplex_iterations);
+    t.objective.push_back(r.status==LpStatus::kOptimal ? r.objective : 0.0);
+    if (r.status!=LpStatus::kOptimal) {
+      // Backtrack: the root box again.
+      for (int c=0;c<m.num_col;++c) { const double l=0, u=m.col_upper[c]; lp.changeColBounds(1,&c,&l,&u); }
+    }
+  }
+  return t;
+}
+
+// Dive solves on copies agree with the standard solver, are tallied as
+// dives, and take the table of their model from the slot they share with
+// their source, unless the model changed in between.
+void diveRoute() {
+  std::mt19937 rng(20261122);
+  lpRouteTallyReset();
+  for (int instance=0;instance<8;++instance) {
+    const int rows=5+instance%5, cols=2*rows+3+instance%4;
+    const LpModel m=boxedModel(rng,rows,cols);
+    const uint32_t base=(instance%2) ? kLpHintMipTree : kLpHintBilevelPairTree;
+    const std::string tag="dive "+std::to_string(instance);
+    BeersLpKernel kernel,reference;
+    setup(kernel,m,true); setup(reference,m,false);
+    compareSparse(kernel,reference,(tag+" root").c_str(),kLpInf,kLpHintNone);
+    // No workspace on the source yet: the first copy loads the model and
+    // fills the slot, the second copy takes the table.
+    std::unique_ptr<LpSolverInterface> c1=kernel.clone(), c2=kernel.clone(), r1=reference.clone();
+    BeersLpBackend& k1=asKernel(c1); BeersLpBackend& k2=asKernel(c2);
+    for (int node=0;node<12;++node) {
+      const int j=int(rng()%cols);
+      const double v=(rng()%2) ? m.col_upper[j] : 0.0;
+      k1.changeColBounds(1,&j,&v,&v); k2.changeColBounds(1,&j,&v,&v); r1->changeColBounds(1,&j,&v,&v);
+      const LpSolveResult a=diveSolve(k1,base), b=diveSolve(k2,base), n=diveSolve(*r1,base);
+      check(a.route==LpSolveRoute::kSpecialised && b.route==LpSolveRoute::kSpecialised,tag+": answered by the engine");
+      check(a.status==b.status && a.simplex_iterations==b.simplex_iterations &&
+            (a.status!=LpStatus::kOptimal || a.objective==b.objective),
+            tag+": a copy on the shared table solves as a copy that loaded the model");
+      check((a.status==LpStatus::kOptimal)==(n.status==LpStatus::kOptimal),tag+": status against the standard solver");
+      if (a.status==LpStatus::kOptimal)
+        check(std::abs(a.objective-n.objective)<1e-7*(1+std::abs(n.objective)),tag+": objective against the standard solver");
+      else
+        for (int c=0;c<cols;++c) {
+          const double l=0, u=m.col_upper[c];
+          k1.changeColBounds(1,&c,&l,&u); k2.changeColBounds(1,&c,&l,&u); r1->changeColBounds(1,&c,&l,&u);
+        }
+    }
+    check(k1.nodeStats().loads==1 && k1.nodeStats().shared_loads==0,tag+": the first copy loads the model");
+    check(k2.nodeStats().loads==1 && k2.nodeStats().shared_loads==1,tag+": the second copy takes the shared table");
+    check(k1.nodeStats().dive_solves==12 && k1.nodeStats().dive_accepted==k1.nodeStats().dive_shaped &&
+          k1.nodeStats().dive_declined==0,tag+": every dive solve answered");
+    // The source loads its workspace on the same table (a tree node), and a
+    // later copy takes it from the source.
+    compareSparse(kernel,reference,(tag+" source node").c_str(),kLpInf,base);
+    check(kernel.nodeStats().loads==1 && kernel.nodeStats().shared_loads==1,tag+": the source takes the copies' table");
+    // A cost edit on a copy before its first solve: the table's costs are
+    // not the copy's, so it loads its own model.
+    {
+      std::unique_ptr<LpSolverInterface> c3=kernel.clone(), r3=reference.clone();
+      BeersLpBackend& k3=asKernel(c3);
+      const int j=0; const double cost=m.col_cost[0]+3.0;
+      k3.changeColCosts(1,&j,&cost); r3->changeColCosts(1,&j,&cost);
+      const LpSolveResult a=diveSolve(k3,base), n=diveSolve(*r3,base);
+      check(k3.nodeStats().loads==1 && k3.nodeStats().shared_loads==0,tag+": a copy with edited costs loads its model");
+      check(a.status==n.status && (a.status!=LpStatus::kOptimal ||
+            std::abs(a.objective-n.objective)<1e-7*(1+std::abs(n.objective))),tag+": edited costs: objective");
+    }
+    // A cut row on the source: its table is rebuilt in place and no longer
+    // offered; a copy made afterwards holds the row and loads its model.
+    {
+      const LpIndex start=0, idx[2]={0,1};
+      const double val[2]={1,1}, clo=-kLpInf, cup=1;
+      check(kernel.addRows(1,&clo,&cup,2,&start,idx,val)==LpReturn::kOk &&
+            reference.addRows(1,&clo,&cup,2,&start,idx,val)==LpReturn::kOk,tag+": cut row added");
+      compareSparse(kernel,reference,(tag+" source after the cut").c_str(),kLpInf,base);
+      check(kernel.nodeStats().drops_row_add==0,tag+": the source took the row in place");
+      std::unique_ptr<LpSolverInterface> c4=kernel.clone(), c5=kernel.clone(), r4=reference.clone();
+      BeersLpBackend& k4=asKernel(c4); BeersLpBackend& k5=asKernel(c5);
+      const LpSolveResult a=diveSolve(k4,base), b=diveSolve(k5,base), n=diveSolve(*r4,base);
+      check(k4.numRows()==rows+1 && k4.nodeStats().shared_loads==0,tag+": a copy after the row event loads its model");
+      check(k5.nodeStats().shared_loads==1,tag+": ... and offers its table to the next copy");
+      check(a.status==n.status && b.status==n.status && (a.status!=LpStatus::kOptimal ||
+            (std::abs(a.objective-n.objective)<1e-7*(1+std::abs(n.objective)) && a.objective==b.objective)),
+            tag+": copies after the row event: objective");
+    }
+  }
+  LpRouteCounts tally; lpRouteTallyRead(tally);
+  const LpRouteClassCounts& rc=tally.cls[int(LpRouteClass::kDive)];
+  check(rc.offered>0 && rc.answered==rc.offered,"dive: the tally's dive row counts the dive solves");
+  check(std::string(lpRouteClassName(LpRouteClass::kDive))=="dive","dive: class name");
+  BeersLpKernel kernel;
+  setup(kernel,smallModel(),true);
+  check(kernel.routesHints(kLpHintDive),"dive: routed with the engine on");
+  kernel.enableNodeLp(false);
+  check(!kernel.routesHints(kLpHintDive),"dive: not routed with the engine off");
+}
+
+// A work limit or deadline on a dive request binds: the engine answers
+// with the work-limit status, the charged work stays within 1.1 times the
+// limit, the basis is valid, and the solve continues to the optimum.
+void diveWorkCap() {
+  std::mt19937 rng(424242);
+  int bound=0;
+  for (int instance=0;instance<6;++instance) {
+    const int rows=60+10*instance, cols=3*rows;
+    const LpModel m=boxedModel(rng,rows,cols);
+    const uint32_t base=(instance%2) ? kLpHintMipTree : kLpHintBilevelPairTree;
+    const std::string tag="dive work cap "+std::to_string(instance);
+    BeersLpKernel kernel;
+    setup(kernel,m,true);
+    solveWith(kernel,kLpInf,kLpCountInf,kLpHintNone);
+    std::unique_ptr<LpSolverInterface> free=kernel.clone(), limited=kernel.clone(), deadline=kernel.clone();
+    // A neighbourhood: a third of the columns fixed at their upper bound.
+    for (int j=0;j<cols;j+=3) {
+      const double v=m.col_upper[j];
+      free->changeColBounds(1,&j,&v,&v); limited->changeColBounds(1,&j,&v,&v); deadline->changeColBounds(1,&j,&v,&v);
+    }
+    const LpSolveResult whole=diveSolve(*free,base);
+    check(whole.route==LpSolveRoute::kSpecialised,tag+": answered by the engine");
+    if (whole.status!=LpStatus::kOptimal || whole.simplex_iterations<40 || whole.work<=0) continue;
+    ++bound;
+    const double cap=whole.work/3;
+    const LpSolveResult a=diveSolve(*limited,base,cap);
+    check(a.route==LpSolveRoute::kSpecialised,tag+": the limited solve is answered by the engine");
+    check(a.status==LpStatus::kWorkLimit,tag+": a limit that binds ends at the work-limit status, got "+
+          lpStatusToString(a.status));
+    check(a.work>0 && a.work<=1.1*cap,tag+": charged work "+std::to_string(a.work)+" within 1.1 x the limit "+
+          std::to_string(cap));
+    check(a.simplex_iterations>0 && a.simplex_iterations<whole.simplex_iterations,tag+": the limited solve stops early");
+    check(a.basis_valid && limited->basisValid(),tag+": basis valid at the work limit");
+    const double effort0=deadline->effort();
+    const LpSolveResult d=diveSolve(*deadline,base,kLpInf,effort0+cap);
+    check(d.status==LpStatus::kWorkLimit && deadline->effort()-effort0<=1.1*cap,tag+": a deadline binds the same way");
+    check(d.simplex_iterations==a.simplex_iterations,tag+": limit and deadline stop at the same iteration");
+    // A deadline already passed: a work stop without a pivot.
+    const LpSolveResult p=diveSolve(*deadline,base,kLpInf,deadline->effort());
+    check(p.status==LpStatus::kWorkLimit && p.simplex_iterations==0,tag+": no work left, no pivot");
+    // The solve continues to the optimum of the unlimited one.
+    const LpSolveResult rest=diveSolve(*limited,base);
+    check(rest.status==LpStatus::kOptimal && std::abs(rest.objective-whole.objective)<1e-7*(1+std::abs(whole.objective)),
+          tag+": continued to the optimum");
+    const BeersLpNodeStats& s=asKernel(limited).nodeStats();
+    check(s.dive_work_limited==1 && s.dive_work_stops==1 && s.dive_work_charged<=1.1*s.dive_work_allowed,
+          tag+": work-limited dive solves counted");
+    // The same request without the dive marker is not the route's: it goes
+    // to the standard solver (tallied clamped).
+    LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff; r.hints=base; r.work_limit=cap;
+    LpSolveResult plain;
+    std::unique_ptr<LpSolverInterface> other=kernel.clone();
+    check(other->solve(r,plain)!=LpReturn::kError && plain.route!=LpSolveRoute::kSpecialised,
+          tag+": a work-limited tree request stays with the standard solver");
+  }
+  check(bound>=3,"dive work cap: limits bound on at least three models");
+  std::cout<<"dive work cap: "<<bound<<" models with a binding limit"<<std::endl;
+}
+
+// Dive copies on threads: each thread drives its own copy; the copies
+// share the source's table.  Every concurrent trace must equal the trace
+// of the same dive run serially.
+void diveCopiesThreads() {
+  std::mt19937 rng(77);
+  const LpModel m=boxedModel(rng,40,110);
+  for (int arm=0;arm<2;++arm) {
+    const uint32_t base=arm ? kLpHintMipTree : kLpHintBilevelPairTree;
+    BeersLpKernel kernel;
+    setup(kernel,m,true);
+    solveWith(kernel,kLpInf,kLpCountInf,kLpHintNone);
+    // The source's own workspace (a tree node): its table is the shared one.
+    solveWith(kernel,kLpInf,kLpCountInf,base);
+    const int threads=6, nodes=60;
+    auto seedOf=[](int t) { return uint32_t(1000+t%3); };  // pairs of threads run the same dive
+    auto limitOf=[](int t) { return t%3==1 ? 4.0e4 : kLpInf; };  // one dive of three under a work limit
+    std::vector<DiveTrace> serial(threads), parallel(threads);
+    for (int t=0;t<threads;++t) {
+      std::unique_ptr<LpSolverInterface> copy=kernel.clone();
+      serial[t]=runDive(*copy,m,seedOf(t),base,nodes,limitOf(t));
+      check(asKernel(copy).nodeStats().shared_loads==1,"dive threads: serial copy on the shared table");
+    }
+    std::vector<std::unique_ptr<LpSolverInterface>> copies;
+    for (int t=0;t<threads;++t) copies.push_back(kernel.clone());
+    std::vector<std::thread> pool;
+    for (int t=0;t<threads;++t)
+      pool.emplace_back([&,t] { parallel[t]=runDive(*copies[t],m,seedOf(t),base,nodes,limitOf(t)); });
+    for (std::thread& th : pool) th.join();
+    int stops=0;
+    for (int t=0;t<threads;++t) {
+      check(parallel[t]==serial[t],"dive threads: thread "+std::to_string(t)+" equals its serial trace");
+      const BeersLpNodeStats& s=asKernel(copies[t]).nodeStats();
+      check(s.shared_loads==1 && s.dive_declined==0,"dive threads: copy on the shared table, no decline");
+      stops+=int(s.dive_work_stops);
+    }
+    check(parallel[0]==parallel[3] && parallel[1]==parallel[4] && parallel[2]==parallel[5],
+          "dive threads: equal dives give equal traces");
+    std::cout<<"dive threads: arm "<<arm<<", work stops "<<stops<<std::endl;
+  }
+}
+
 int main(int argc,char** argv) {
   // Kernel cycle counters on by default here, for the reports (off by
   // default in the solver); BEERS_LP_TIMERS follows the solver's switch
@@ -2043,6 +2270,7 @@ int main(int argc,char** argv) {
     cleanupMaximize(); columnAndCostEdits();
     firstSolveWithoutBasis(); restartReload(); reseedAfterDecline(); recoveryChain();
     mipTreeRoute(); integerTreeParentStart(); mipTrials(); tightenedSolve();
+    diveRoute(); diveWorkCap(); diveCopiesThreads();
     denseSequence(12,80,false); denseSequence(13,80,false);
     std::cout<<"Beers LP node-LP tests passed\n";
   }

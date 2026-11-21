@@ -559,9 +559,9 @@ if(BUILD_BEERS)
     beers_general20-20-20-20-20-2_j3_engine_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_LP_NODE_LP_REPORT=1")
   # Ordinary MIPs with and without the node-LP engine: plain HiGHS on five
-  # MIPs, the default (integer-tree route) for the optimum, and
-  # bilevel_node_lp_mip_trees=off vs bilevel_node_lp_engine=off against the
-  # counts of the in-tree LP side (check_plain_mip_identity.py).
+  # MIPs, the default (integer-tree and dive routes) for the optimum, and
+  # both routes off vs bilevel_node_lp_engine=off against the counts of the
+  # in-tree LP side (check_plain_mip_identity.py).
   if(TARGET highs-bin)
     set(_beers_highs_exe highs-bin)
   else()
@@ -791,6 +791,41 @@ if(BUILD_BEERS)
     beers_lp_mip_trees_restart_bmilplib_110_10
     beers_lp_mip_trees_submip_tree-25_1-3-3_001
     beers_lp_mip_trees_j3_rndgraph-25_1-3-3_002 PROPERTIES TIMEOUT 400)
+
+  # The dive route (bilevel_node_lp_dives, check_dives.py): route on and off
+  # must prove the same optimum; the ON arm's LP routes block must have a
+  # dive row with answered node LPs, the OFF arm none.  bmilplib_110_10 and
+  # bmilplib_410_8 run the complementarity neighbourhood search at the
+  # root: its node LPs carry the search's work deadline, and its LP copies
+  # take the engine's table of the root LP from the shared slot;
+  # bmilplib_110_10 under -r mip-lp runs the same search on a model with
+  # integer columns; rndgraph-25_1-3-3_002 (binarized leader, no pairs)
+  # runs the dives of the stock neighbourhood heuristics, at three threads
+  # in wall-clock mode on worker threads with their own LP copies.
+  add_test(NAME beers_lp_dives_bmilplib_110_10
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_dives.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+            --time-limit 60 --work-limited --shared)
+  add_test(NAME beers_lp_dives_bmilplib_410_8
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_dives.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8"
+            --time-limit 60 --work-limited --shared)
+  add_test(NAME beers_lp_dives_miplp_bmilplib_110_10
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_dives.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+            -r mip-lp --time-limit 60 --work-limited)
+  add_test(NAME beers_lp_dives_j3_rndgraph-25_1-3-3_002
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_dives.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/rndgraph-25_1-3-3_002"
+            --time-limit 60 --threads 3)
+  set_tests_properties(beers_lp_dives_bmilplib_110_10
+    beers_lp_dives_bmilplib_410_8
+    beers_lp_dives_miplp_bmilplib_110_10
+    beers_lp_dives_j3_rndgraph-25_1-3-3_002 PROPERTIES TIMEOUT 400)
 
   # The probe route's wall-rate guard (bilevel_node_lp_probe_guard, default
   # on; it acts in wall mode only, so these runs set BEERS_DETERMINISTIC=0).
