@@ -1905,6 +1905,129 @@ void recoveryChain() {
   check(done[1]>=2 && done[2]>=2 && done[3]>=2,"recovery: every outcome reached");
 }
 
+// A primal tolerance tightened for one solve and restored (the rejected-leaf
+// retry of the tree search): the workspace, its kept starts and the state
+// of the last solve stay; the tightened solve is answered by the engine
+// with a point feasible at the tight tolerance; and the answer is still the
+// one read after the tolerance is restored.  A dual tolerance change drops
+// the engines as before.
+void tightenedSolve() {
+  const auto setPrimal=[](BeersLpBackend& b,double tol) {
+    LpSettings s; s.primal_feasibility_tolerance=tol;
+    check(b.configure(s)!=LpReturn::kError,"tightened: configure");
+  };
+  const auto primalResidual=[](const BeersLpBackend& b,const LpModel& m) {
+    const std::vector<double>& x=b.colValues();
+    double worst=0;
+    for (int j=0;j<m.num_col;++j)
+      worst=std::max(worst,std::max(b.colLowerData()[j]-x[j],x[j]-b.colUpperData()[j]));
+    std::vector<double> act(m.num_row,0.0);
+    for (int j=0;j<m.num_col;++j)
+      for (int k=m.a_start[j];k<m.a_start[j+1];++k) act[m.a_index[k]]+=m.a_value[k]*x[j];
+    for (int i=0;i<m.num_row;++i)
+      worst=std::max(worst,std::max(m.row_lower[i]-act[i],act[i]-m.row_upper[i]));
+    return worst;
+  };
+  const double loose=1e-6, tight=1e-9;
+  // 1. A point the loose tolerance accepts and the tight one does not:
+  //    min x + 2 y, x + y >= 3; x basic at 3, then its upper bound 3 - 5e-7.
+  {
+    LpModel m; m.num_col=2; m.num_row=1; m.sense=LpSense::kMinimize;
+    m.col_cost={1,2}; m.col_lower={0,0}; m.col_upper={10,10};
+    m.row_lower={3}; m.row_upper={kLpInf};
+    m.a_start={0,1,2}; m.a_index={0,0}; m.a_value={1,1};
+    BeersLpKernel kernel;
+    setup(kernel,m,true); setPrimal(kernel,loose);
+    auto r=solveWith(kernel,kLpInf);
+    check(r.route==LpSolveRoute::kSpecialised && r.status==LpStatus::kOptimal,"tightened: base solve by the engine");
+    const int col=0; const double lo=0, up=3-5e-7;
+    kernel.changeColBounds(1,&col,&lo,&up);
+    r=solveWith(kernel,kLpInf);
+    check(r.route==LpSolveRoute::kSpecialised && r.status==LpStatus::kOptimal && r.simplex_iterations==0 &&
+          kernel.colValues()[0]==3.0,"tightened: the loose tolerance accepts the point");
+    const BeersLpNodeStats& s=kernel.nodeStats();
+    const int64_t loads=s.loads, drops=s.drops_all, cold=s.cold;
+    setPrimal(kernel,tight);
+    check(kernel.colValues()[0]==3.0 && kernel.primalValuesValid(),"tightened: the last answer stays readable");
+    r=solveWith(kernel,kLpInf);
+    check(r.route==LpSolveRoute::kSpecialised && r.status==LpStatus::kOptimal && r.simplex_iterations>=1,
+          "tightened: the engine pivots at the tight tolerance");
+    const std::vector<double> answer=kernel.colValues();
+    check(primalResidual(kernel,m)<=tight,"tightened: feasible at the tight tolerance");
+    check(std::abs(r.objective-(3+5e-7))<=1e-9,"tightened: objective");
+    setPrimal(kernel,loose);
+    check(kernel.colValues()==answer && kernel.primalValuesValid() && kernel.objectiveValue()==r.objective,
+          "tightened: the answer survives the restored tolerance");
+    r=solveWith(kernel,kLpInf);
+    check(r.route==LpSolveRoute::kSpecialised && r.status==LpStatus::kOptimal && r.simplex_iterations==0 &&
+          kernel.colValues()==answer,"tightened: the next loose solve continues from it");
+    check(s.loads==loads && s.drops_all==drops && s.cold==cold,"tightened: no workspace drop, load or cold start");
+    // A dual tolerance change still drops the engines.
+    LpSettings d; d.dual_feasibility_tolerance=1e-8;
+    check(kernel.configure(d)!=LpReturn::kError,"tightened: dual configure");
+    check(s.drops_all==drops+1,"tightened: a dual tolerance change drops the workspace");
+    r=solveWith(kernel,kLpInf);
+    check(r.route==LpSolveRoute::kSpecialised && r.status==LpStatus::kOptimal && s.loads==loads+1,
+          "tightened: reloaded after the dual tolerance change");
+  }
+  // 2. Tree sequences with a tightened re-solve at every third node,
+  //    against the standard solver under the same tolerances; kept starts
+  //    taken under one tolerance are restored under the other.
+  std::mt19937 rng(20261122);
+  int64_t tightened=0, pivoted=0;
+  for (int instance=0;instance<8;++instance) {
+    const int rows=5+instance%4, cols=2*rows+instance%3;
+    const LpModel m=boxedModel(rng,rows,cols);
+    BeersLpKernel kernel,reference;
+    setup(kernel,m,true); setup(reference,m,false);
+    setPrimal(kernel,loose); setPrimal(reference,loose);
+    compareSparse(kernel,reference,"tightened root",kLpInf,kLpHintMipTree);
+    const BeersLpNodeStats& s=kernel.nodeStats();
+    const int64_t loads=s.loads, drops=s.drops_all;
+    LpBasis kept; bool have=false;
+    for (int node=0;node<24;++node) {
+      const int j=int(rng()%cols);
+      double lo=0, up=m.col_upper[j];
+      if (rng()%2) up=std::floor(up/2); else lo=std::ceil(up/2);
+      kernel.changeColBounds(1,&j,&lo,&up); reference.changeColBounds(1,&j,&lo,&up);
+      compareSparse(kernel,reference,"tightened node",kLpInf,kLpHintMipTree);
+      const bool optimal=kernel.lastResult().status==LpStatus::kOptimal;
+      if (optimal && node%3==0) {
+        setPrimal(kernel,tight); setPrimal(reference,tight);
+        const auto a=solveWith(kernel,kLpInf,kLpCountInf,kLpHintMipTree);
+        const auto b=solveWith(reference,kLpInf,kLpCountInf,kLpHintMipTree);
+        check(a.status==b.status,"tightened node: status of the tight solve");
+        if (a.status==LpStatus::kOptimal) {
+          check(std::abs(a.objective-b.objective)<=1e-7*std::max(1.0,std::abs(b.objective)),
+                "tightened node: objective of the tight solve");
+          check(a.route!=LpSolveRoute::kSpecialised || primalResidual(kernel,m)<=10*tight,
+                "tightened node: feasible at the tight tolerance");
+        }
+        ++tightened; if (a.simplex_iterations>0) ++pivoted;
+        const std::vector<double> answer=kernel.colValues();
+        if (node%2==0) { kernel.getBasis(kept); have=kept.valid; }
+        setPrimal(kernel,loose); setPrimal(reference,loose);
+        check(kernel.colValues()==answer,"tightened node: the answer survives the restored tolerance");
+      } else if (optimal && node%3==1) {
+        kernel.getBasis(kept); have=kept.valid;
+      } else if (have && node%3==2) {
+        // Back to a kept start (taken under either tolerance).
+        check(kernel.setBasis(kept)!=LpReturn::kError,"tightened node: kept start");
+      }
+      if (!optimal) {
+        for (int c=0;c<cols;++c) {
+          const double l=0, u=m.col_upper[c];
+          kernel.changeColBounds(1,&c,&l,&u); reference.changeColBounds(1,&c,&l,&u);
+        }
+        have=false;
+      }
+    }
+    check(s.loads==loads && s.drops_all==drops,"tightened node: the workspace is never dropped");
+  }
+  check(tightened>=20,"tightened node: tight solves ran");
+  std::cout<<"tightened solves: "<<tightened<<", "<<pivoted<<" with pivots"<<std::endl;
+}
+
 int main(int argc,char** argv) {
   // Kernel cycle counters on by default here, for the reports (off by
   // default in the solver); BEERS_LP_TIMERS follows the solver's switch
@@ -1919,7 +2042,7 @@ int main(int argc,char** argv) {
     rawObjectiveEscape(); routingHints(); rootCutLoop(); rootHandOver(); neutralRoutes(); cleanupStartVertex();
     cleanupMaximize(); columnAndCostEdits();
     firstSolveWithoutBasis(); restartReload(); reseedAfterDecline(); recoveryChain();
-    mipTreeRoute(); integerTreeParentStart(); mipTrials();
+    mipTreeRoute(); integerTreeParentStart(); mipTrials(); tightenedSolve();
     denseSequence(12,80,false); denseSequence(13,80,false);
     std::cout<<"Beers LP node-LP tests passed\n";
   }
