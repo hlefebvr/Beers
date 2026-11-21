@@ -273,10 +273,31 @@ void BeersLpBackend::BeersLpRoute::handOverFromRoot() {
   // changes the trees.  The basis goes to the standard backend; the tree's
   // first solve reloads the workspace and starts from it.
   if (ws) ++stats.root_handovers;
-  release();
+  release(true);
 }
 
-void BeersLpBackend::BeersLpRoute::release() {
+void BeersLpBackend::BeersLpRoute::shareTableWith(BeersLpRoute& copy) {
+  offerTable();
+  copy.shared = shared;
+}
+
+void BeersLpBackend::BeersLpRoute::offerTable() {
+  // Only the table of a load, with the costs it was loaded with: a table
+  // rebuilt by a row event scales the new rows by another rule than a load
+  // does, and a later load reads the table's costs.
+  if (!ws || !ws_table_loaded || cost_epoch != 0 || !ws->ds.loaded()) return;
+  std::lock_guard<std::mutex> lock(shared->mutex);
+  if (shared->set) return;
+  shared->table = ws->ds.data();
+  shared->set = true;
+}
+
+void BeersLpBackend::BeersLpRoute::release(bool model_kept) {
+  // Every structural change of the model drops or releases the workspace
+  // (or goes through prepareRowEvent): the slot's table is no longer this
+  // backend's.
+  if (!model_kept) leaveSharedTable();
+  ws_table_loaded = false;
   root_state = false;
   abandon();
   saved.reset();
@@ -305,6 +326,8 @@ void BeersLpBackend::BeersLpRoute::noteEditRange(bool cols, LpIndex from,
 }
 
 void BeersLpBackend::BeersLpRoute::noteCostEdits() {
+  // A workspace load reads the table's costs.
+  leaveSharedTable();
   if (!ws) return;
   invalidateResult();
   ++cost_epoch;
@@ -390,14 +413,32 @@ bool BeersLpBackend::BeersLpRoute::workspace() {
       std::make_shared<beers::lp::Workspace>();
   fresh->ds.tolerances().primal = defaults.primal_feasibility_tolerance;
   fresh->ds.tolerances().dual = defaults.dual_feasibility_tolerance;
-  // One copy of the standard model per workspace build (the engine keeps
-  // its own matrix); solves read bounds through the views.
-  LpModel model;
-  lp.getModel(model);
-  if (!fresh->ds.load(model)) {
-    ws_refused = true;
-    ++stats.load_refusals;
-    return false;
+  // The table another backend of this model built, when the slot holds
+  // one; else one copy of the standard model per workspace build (the
+  // engine keeps its own matrix).  Solves read bounds through the views.
+  beers::lp::LpData table;
+  bool taken = false;
+  {
+    std::lock_guard<std::mutex> lock(shared->mutex);
+    if (shared->set) {
+      table = shared->table;
+      taken = true;
+    }
+  }
+  taken = taken && table.numCol() == num_col && table.numRow() == num_row &&
+          table.numNz() <= int64_t(lp.numNonzeros()) &&
+          table.maximize() == (lp.objectiveSense() == LpSense::kMaximize) &&
+          fresh->ds.load(table, lp.colLowerData(), lp.colUpperData());
+  if (taken) {
+    ++stats.shared_loads;
+  } else {
+    LpModel model;
+    lp.getModel(model);
+    if (!fresh->ds.load(model)) {
+      ws_refused = true;
+      ++stats.load_refusals;
+      return false;
+    }
   }
   // LPs of models outside the pair-tree route (integer branching, sub-MIP
   // trees) run without the zero-cost entry perturbation.  It is tuned for
@@ -416,6 +457,8 @@ bool BeersLpBackend::BeersLpRoute::workspace() {
   primal_tolerance_moved = false;
   work.seen = 0;
   cost_epoch = 0;
+  ws_table_loaded = true;
+  offerTable();
   clearEditLog();
   ++stats.loads;
   lpRouteTallyState(LpRouteStateEvent::kWorkspaceLoad);
@@ -580,6 +623,11 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
                              .count())
           : kLpInf;
   engine_request.interrupt = request.interrupt;
+  // A work-limited request: the engine stops at the first iteration that
+  // starts with the remaining work spent, at the rate chargeEffort books
+  // its work.
+  if (work_left < kLpInf)
+    engine_request.workLimit = std::max(0.0, work_left) / kBeersLpTickScale;
   // Root requests, a start from the slack basis and the first start after
   // a decline whose native solve ended Optimal take the entry perturbation
   // of the warm solves also on their cold entry.  Unperturbed, the dual
@@ -660,6 +708,12 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
                           : res.iterations <= 16 ? 3
                                                  : 4];
   fillResult(res, result);
+  // The request's work limit ended the solve: the interface's work-limit
+  // status, as the standard backend reports it.
+  if (res.status == beers::lp::Status::kIterationLimit && res.workStop) {
+    result.status = LpStatus::kWorkLimit;
+    result.native_status = standard().nativeStatusCode(LpStatus::kInterrupted);
+  }
   result.seconds = std::chrono::duration<double>(
                        std::chrono::steady_clock::now() - whole_start)
                        .count();
@@ -707,6 +761,10 @@ bool BeersLpBackend::BeersLpRoute::rowEventReady() const {
 }
 
 void BeersLpBackend::BeersLpRoute::prepareRowEvent() {
+  // The rows change: the workspace's table is rebuilt, and the slot's
+  // table is no longer this backend's.
+  leaveSharedTable();
+  ws_table_loaded = false;
   invalidateResult();
   if (live && live->engine()->kind() == beers::lp::Engine::kPending) abandon();
   // The cleanup lane runs on its own model (dropped as before).
@@ -842,17 +900,23 @@ bool BeersLpBackend::BeersLpRoute::probeStateHeld() const {
 }
 
 bool BeersLpBackend::BeersLpRoute::trySolve(
-    const LpSolveRequest& request, LpCount iteration_limit,
+    const LpSolveRequest& request, LpCount iteration_limit, double work_stop,
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
     Attempt& attempt) {
   const uint32_t routed = kLpHintBilevelPairTree | kLpHintComplProbe |
                           kLpHintBilevelRoot | kLpHintMipTree;
+  // a node LP of a heuristic search on an LP copy; the one class whose
+  // work-limited requests the route takes.
+  attempt.dive = (request.hints & kLpHintDive) != 0 &&
+                 !(request.hints & (kLpHintComplProbe | kLpHintBilevelRoot));
+  const bool work_limited =
+      request.work_limit < kLpInf || request.work_deadline < kLpInf;
   attempt.shape =
       enabled && (request.hints & routed) &&
       request.start == LpStart::kWarm && !standard().nativeSolveRequired() &&
       standard().resolvedMethod(request.method) == LpMethod::kDualSimplex &&
       request.presolve != LpToggle::kOn &&
-      request.work_limit == kLpInf && request.work_deadline == kLpInf &&
+      (!work_limited || attempt.dive) &&
       iteration_limit > 0 &&
       (request.time_limit < kLpInf ||
        standard().solveDefaults().time_limit == kLpInf) &&
@@ -871,8 +935,10 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
   // a root LP re-solve (the main MIP's root LP, past its first solve).
   attempt.root = !attempt.probe && (request.hints & kLpHintBilevelRoot) != 0;
   // an integer-tree or sub-MIP-tree node LP, or one of its trials.
-  attempt.mip = !attempt.probe && !attempt.root &&
-                (request.hints & kLpHintMipTree) != 0;
+  // (a dive of such a model counts as a dive.)
+  const bool mip_hint = !attempt.probe && !attempt.root &&
+                        (request.hints & kLpHintMipTree) != 0;
+  attempt.mip = mip_hint && !attempt.dive;
   attempt.trial = attempt.mip && (request.hints & kLpHintTrial) != 0;
   if (root_state && !attempt.root && !attempt.probe &&
       (request.hints & kLpHintBilevelPairTree))
@@ -910,21 +976,33 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
       ++stats.mip_unshaped[k];
     }
   }
+  if (attempt.dive && enabled) {
+    ++stats.dive_solves;
+    if (attempt.shape) {
+      ++stats.dive_shaped;
+    } else {
+      const int k =
+          request.presolve == LpToggle::kOn ? 0
+          : standard().resolvedMethod(request.method) != LpMethod::kDualSimplex
+              ? 2
+          : request.start != LpStart::kWarm ? 3
+                                            : 4;
+      ++stats.dive_unshaped[k];
+    }
+  }
   const LpRouteClass route_class = routeClass(attempt);
   if (enabled && (request.hints & routed)) {
     lpRouteTallyEvent(route_class, LpRouteEvent::kOffered);
     if (!attempt.shape)
-      lpRouteTallyEvent(route_class,
-                        request.work_limit < kLpInf ||
-                                request.work_deadline < kLpInf
-                            ? LpRouteEvent::kClamped
-                            : LpRouteEvent::kUnshaped);
+      lpRouteTallyEvent(route_class, work_limited && !attempt.dive
+                                         ? LpRouteEvent::kClamped
+                                         : LpRouteEvent::kUnshaped);
   }
-  if (mip_workspace || (attempt.mip && attempt.shape)) {
+  if (mip_workspace || (mip_hint && attempt.shape)) {
     // The routing of a backend does not change (a relaxation is either a
     // pair model or not); a workspace built before the first such request
     // is rebuilt with the MIP workspace settings.
-    if (attempt.mip) mip_tree = true;
+    if (mip_hint) mip_tree = true;
     if (!mip_lp) {
       mip_lp = true;
       if (ws) drop();
@@ -938,12 +1016,17 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     const int64_t loads_before = stats.loads;
     unproven_decline = false;
     int64_t unreliable_before[beers::lp::kDeclineCount];
-    if (attempt.root || attempt.mip)
+    if (attempt.root || attempt.mip || attempt.dive)
       std::copy(stats.unreliable, stats.unreliable + beers::lp::kDeclineCount,
                 unreliable_before);
+    // A work-limited dive request: what the solve may still be charged.
+    const bool dive_limited = attempt.dive && work_limited;
+    const double effort_before = dive_limited ? b.effort() : 0.0;
+    work_left = dive_limited ? work_stop - effort_before : kLpInf;
     const auto engine_start = std::chrono::steady_clock::now();
     const bool ok =
         solve(request, iteration_limit, whole_start, result, attempt.attempted);
+    work_left = kLpInf;
     const double engine_seconds = std::chrono::duration<double>(
                                       std::chrono::steady_clock::now() -
                                       engine_start)
@@ -987,6 +1070,27 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
         if (attempt.trial) ++stats.trial_declined;
         for (int k = 0; k < beers::lp::kDeclineCount; ++k)
           stats.mip_unreliable[k] += stats.unreliable[k] - unreliable_before[k];
+      }
+    }
+    if (attempt.dive) {
+      stats.dive_native_starts += stats.native_starts - native_starts_before;
+      if (dive_limited) {
+        ++stats.dive_work_limited;
+        stats.dive_work_allowed += std::max(0.0, work_stop - effort_before);
+        stats.dive_work_charged += b.effort() - effort_before;
+        if (work_stop <= effort_before) ++stats.dive_no_work;
+      }
+      if (ok) {
+        ++stats.dive_accepted;
+        stats.dive_iterations +=
+            std::max<LpCount>(0, result.simplex_iterations);
+        stats.dive_engine_seconds += engine_seconds;
+        if (result.status == LpStatus::kWorkLimit) ++stats.dive_work_stops;
+      } else {
+        ++stats.dive_declined;
+        for (int k = 0; k < beers::lp::kDeclineCount; ++k)
+          stats.dive_unreliable[k] +=
+              stats.unreliable[k] - unreliable_before[k];
       }
     }
     if (attempt.probe) {
@@ -1056,6 +1160,7 @@ void BeersLpBackend::BeersLpRoute::afterNative(const Attempt& attempt,
     lpRouteTallySeconds(route_class, 0, seconds);
   }
   if (attempt.mip) stats.mip_native_seconds += seconds;
+  if (attempt.dive) stats.dive_native_seconds += seconds;
   if (attempt.declined) {
     stats.decline_native_seconds += seconds;
     stats.decline_native_iterations +=

@@ -147,6 +147,11 @@ struct Request {
   double cutoff = kLpInf;
   LpCount iterationLimit = kLpCountInf;  // per solve
   double timeLimit = kLpInf;             // seconds per solve
+  // Iteration solve work (the units of BasisFactor::iterationWork) this
+  // solve may spend: the solve ends at the first iteration that starts
+  // with at least this much spent, as at an iteration limit
+  // (Result::workStop).  The stop is deterministic: it reads no clock.
+  double workLimit = kLpInf;
   const std::atomic<bool>* interrupt = nullptr;
   Method method = Method::kAuto;
   // The Optimal exit measures the dual infeasibility for the caller
@@ -202,6 +207,9 @@ struct Result {
   // + 10000 iterations of the dual loop, or of one primal phase-2 run),
   // not Request::iterationLimit.  The basis is valid as at any limit.
   bool internalCap = false;
+  // IterationLimit only: Request::workLimit ended the solve, not its
+  // iteration limit.  The basis is valid as at any limit.
+  bool workStop = false;
   // The solve was answered by a restart after its first attempt declined
   // (Config::recoverDeclines): the step that answered and the reason of
   // the first attempt.  iterations counts every attempt.
@@ -525,6 +533,15 @@ class DualSimplex {
   // Loads the LP (bounds of the model become the current bounds; either
   // sense).  Bumps the generation; previous checkpoints become foreign.
   bool load(const LpModel& model, std::string* why = nullptr);
+  // The same load on the table another engine built from the same model
+  // (its data(), taken before any row event): the table is shared, not
+  // copied, and everything else is set up as by load(model).  The table
+  // must hold the model's matrix, costs, sense and offset as they are now;
+  // colLower / colUpper are the model's current column bounds (original
+  // units), which a load reads for its count of free columns.  The solver
+  // state's bounds start as the table's: the first solve passes the
+  // current ones in full (solveFromBasis with bounds, or Edits::full).
+  bool load(const LpData& data, const double* colLower, const double* colUpper);
   bool loaded() const { return loaded_; }
   int numCol() const { return n_; }
   int numRow() const { return m_; }
@@ -1212,6 +1229,9 @@ class DualSimplex {
   double scaledObjectiveToOriginal() const;
 
   // Data.
+  // The part of a load after lp_ holds the table; freeColumns: the model's
+  // structural columns without a finite bound.
+  bool finishLoad(int freeColumns);
   bool loaded_ = false;
   int n_ = 0, m_ = 0;
   uint64_t generation_ = 0;
@@ -1489,6 +1509,17 @@ class DualSimplex {
   int64_t nextCutoffAt_ = 0;  // first iteration of the next screen / check
   int cutoffBackoff_ = 1;     // ... current back-off after failed full checks (iterations)
   int64_t solveIterations_ = 0;
+  // Request::workLimit as a stop on the factor's cumulative iteration work
+  // (kLpInf: none), set at solve entry; a recovery restart keeps the stop
+  // of the solve's first attempt.
+  double workStop_ = kLpInf;
+  bool workDue() const { return workStop_ < kLpInf && factor_.iterationWork() >= workStop_; }
+  // Marks an iteration-limit result that the work stop ended.
+  Result workMarked(Result res, const Request& request) const {
+    if (res.status == Status::kIterationLimit && !res.internalCap && res.iterations < request.iterationLimit && workDue())
+      res.workStop = true;
+    return res;
+  }
   // Last result (exports).
   double lastObjective_ = kLpInf;
   double lastDualBound_ = -kLpInf;

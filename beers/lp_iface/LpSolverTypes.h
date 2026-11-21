@@ -314,6 +314,14 @@ enum LpHint : uint32_t {
   // node's LP (a child's bounds from the node's saved iterate) or the
   // re-solve that restores the node after its trials.
   kLpHintTrial = 1u << 12,
+  // Class marker, with kLpHintBilevelPairTree or kLpHintMipTree (the hint
+  // the model's tree nodes carry): a node LP of a heuristic search on a
+  // private copy of the relaxation's LP (a dive of a root or node
+  // heuristic, a neighbourhood search), and that node's conflict
+  // re-solve.  Bound edits since the copy's last solve; the request may
+  // carry a work limit or deadline, and the solve then ends with
+  // kWorkLimit as for any backend.
+  kLpHintDive = 1u << 13,
 };
 
 // Sticky configuration, applied by configure().  Every field has a "leave

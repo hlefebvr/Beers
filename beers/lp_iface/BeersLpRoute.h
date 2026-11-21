@@ -11,7 +11,8 @@
 // complementarity probe re-solves (hints kLpHintBilevelPairTree,
 // kLpHintBilevelRoot / kLpHintComplProbe) with the engine when a request is
 // engine-shaped (warm, dual simplex, no presolve,
-// no work limit, nothing that needs the standard solver): the live engine state (live), the
+// no work limit except on heuristic-search node LPs (kLpHintDive), nothing
+// that needs the standard solver): the live engine state (live), the
 // state saved for restoreIterate (saved), the workspace the states share
 // (ws), the bound edit log since the last engine solve (dirty, with the
 // workspace's edit history for restored states), the checkpoint cache and
@@ -24,6 +25,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 #include "beers/lp_iface/BeersLpBackend.h"
@@ -48,6 +50,8 @@ struct BeersLpNodeStats {
   int64_t finite_iteration_attempts = 0;
   // The Beers LP node engine.
   int64_t loads = 0;          // workspace builds (model load)
+  // ... on the table another backend of the model built (BeersLpSharedTable)
+  int64_t shared_loads = 0;
   int64_t native_starts = 0;  // cold start from the native basis (no engine state)
   int64_t slack_starts = 0;   // cold start from the slack basis (no basis at all)
   int64_t status[beers::lp::kStatusCount] = {};      // by beers::lp::Status
@@ -186,6 +190,39 @@ struct BeersLpNodeStats {
   double mip_engine_seconds = 0, mip_native_seconds = 0;
   int64_t trial_solves = 0, trial_accepted = 0, trial_declined = 0;
   int64_t trial_iterations = 0;
+  // The dive route: solves marked kLpHintDive (node LPs of heuristic
+  // searches on LP copies): all, engine-shaped, accepted, declined; engine
+  // pivots of the accepted ones; native starts among them; the declines by
+  // engine reason; the unshaped ones by the first shape rule they fail (as
+  // for the root route; a work limit is no shape failure here); wall of
+  // the accepted ones and of the native ones.  Requests with a work limit
+  // or deadline among the shaped ones, the ones the work stop ended, and
+  // the ones that arrived with no work left (answered as a work stop
+  // without a solve); the work the limited solves were allowed and the
+  // work they were charged (native effort units).
+  int64_t dive_solves = 0, dive_shaped = 0, dive_accepted = 0,
+          dive_declined = 0;
+  int64_t dive_iterations = 0, dive_native_starts = 0;
+  int64_t dive_unreliable[beers::lp::kDeclineCount] = {};
+  int64_t dive_unshaped[5] = {0, 0, 0, 0, 0};
+  double dive_engine_seconds = 0, dive_native_seconds = 0;
+  int64_t dive_work_limited = 0, dive_work_stops = 0, dive_no_work = 0;
+  double dive_work_allowed = 0, dive_work_charged = 0;
+};
+
+// The engine's LP table of one model, offered to every backend that holds
+// that model: a backend and the copies cloned from it while its matrix and
+// costs stayed as they were.  A workspace load builds the table from the
+// model (scaling, the row-wise copy: most of a load's time) unless the
+// slot holds one already; the first load of the group fills it.  The table
+// is immutable, so the holders share it across threads; the mutex guards
+// the slot.  It only ever holds a table as a load of the model builds it
+// (never one that went through a row event), so a workspace on a shared
+// table is set up as one that loaded the model itself.
+struct BeersLpSharedTable {
+  std::mutex mutex;
+  bool set = false;
+  beers::lp::LpData table;
 };
 
 // The composite's environment settings (BEERS_LP_CACHE_MB,
@@ -227,6 +264,13 @@ class BeersLpBackend::BeersLpRoute {
   // The workspace (built from the incumbent LP on first use); false if the
   // model is refused.
   bool workspace();
+  // A clone of the backend holds the same model: it joins this route's
+  // table slot, which first takes the loaded workspace's table when that
+  // is still the table of a load (clone).
+  void shareTableWith(BeersLpRoute& copy);
+  // The model's matrix, costs, sense or offset change: the slot is left to
+  // the backends that still hold the old model.
+  void leaveSharedTable() { shared = std::make_shared<BeersLpSharedTable>(); }
   void invalidateResult() { current = false; }
   // Copy before mutate: a shared or snapshot live state becomes a live
   // engine of its own.
@@ -243,21 +287,24 @@ class BeersLpBackend::BeersLpRoute {
   // whether an accepted probe solve answered.
   struct Attempt {
     bool shape = false, probe = false, declined = false, probe_accepted = false;
-    bool root = false, mip = false, trial = false;
+    bool root = false, mip = false, trial = false, dive = false;
     LpCount attempted = 0;
   };
   // The tally class of a request on the route.
   static LpRouteClass routeClass(const Attempt& attempt) {
     return attempt.probe  ? LpRouteClass::kProbe
            : attempt.root ? LpRouteClass::kRoot
+           : attempt.dive ? LpRouteClass::kDive
            : attempt.mip  ? LpRouteClass::kMipTree
                           : LpRouteClass::kTree;
   }
   // Before the native path of solveNative: true if the engine answered
   // `result` (route kSpecialised).  Otherwise the live engine is abandoned
   // (its basis goes to the standard backend) and `attempt` says what the standard solve
-  // follows.
+  // follows.  `work_stop` is the request's work limit and deadline as a
+  // stop on the backend's effort (kLpInf: none).
   bool trySolve(const LpSolveRequest& request, LpCount iteration_limit,
+                double work_stop,
                 std::chrono::steady_clock::time_point whole_start,
                 LpSolveResult& result, Attempt& attempt);
   // After the native solve (`seconds`, `native_ticks` of it): the native
@@ -358,6 +405,14 @@ class BeersLpBackend::BeersLpRoute {
   // or the engine's load).
   std::shared_ptr<beers::lp::Workspace> ws;
   bool ws_refused = false;
+  // The table slot of this backend's model (never null), and whether the
+  // loaded workspace's table is the one its load built or took (no row
+  // event since).
+  std::shared_ptr<BeersLpSharedTable> shared =
+      std::make_shared<BeersLpSharedTable>();
+  bool ws_table_loaded = false;
+  // Fills the empty slot with the loaded workspace's table.
+  void offerTable();
   // This backend's engine solves are root or probe re-solves without
   // the pair-tree hint (a model with integer columns or without pairs);
   // their workspace runs without the entry cost perturbation (see
@@ -400,13 +455,21 @@ class BeersLpBackend::BeersLpRoute {
   // on (carryBasis), and the next engine solve starts from it with
   // Method::kPrimalIfFeasible.
   bool carried = false;
+  // The work the request being solved may still be charged (native effort
+  // units; kLpInf: no work limit), set by trySolve for a work-limited dive
+  // request.  The engine gets it as a limit on its iteration work, at the
+  // rate chargeEffort books that work (kBeersLpTickScale effort units per
+  // work unit, or less where the charge cap binds), so the charge of the
+  // solve exceeds it by at most the last iteration's work.
+  double work_left = kLpInf;
   bool post_decline = false;      // the last pair-tree solve was a decline
   bool decline_optimal = false;   // ... and its native solve ended Optimal
   bool unproven_decline = false;  // last engine attempt: unproven_infeasible
 
  private:
-  // The common part of drop and handOverFromRoot.
-  void release();
+  // The common part of drop and handOverFromRoot; `model_kept`: the
+  // standard model is unchanged (the table slot stays).
+  void release(bool model_kept = false);
   // after_decline: the first engine solve after a decline whose native
   // solve ended Optimal.
   bool solveOnce(const LpSolveRequest& request, LpCount iteration_limit,

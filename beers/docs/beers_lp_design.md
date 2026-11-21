@@ -35,7 +35,15 @@ A solve returns one of:
   valid basis, with the bound L(y) where one is known. IterationLimit
   comes from the request's limit or from the engine's own cap of
   50 (n + m) + 10000 iterations per solve (dual loop) or per primal
-  phase-2 run; the cap is marked `Result::internalCap`. Interrupted
+  phase-2 run; the cap is marked `Result::internalCap`. A request may also
+  carry a work limit (`Request::workLimit`, in the units of the factor's
+  iteration work, section 4): the solve stops as at an iteration limit at
+  the first iteration that starts with that much work spent since the solve
+  began, marked `Result::workStop`. The stop reads no clock, so it is
+  deterministic, and it overruns by at most one iteration's work. The
+  dual loop, the primal clean-up and both primal phases test it where they
+  test the iteration limit; a recovery restart (section 7.2) keeps the stop
+  of the solve's first attempt. Interrupted
   comes from the request's interrupt flag, read every 16 iterations
   together with the clock of the time limit, so one stop overruns by at
   most 16 iterations and the exit's L(y) pass.
@@ -76,7 +84,14 @@ of row then column factors, clamped to [2^-30, 2^30]. A block of dense
 rows (more than max(dense x n, minNz) entries, at least a few rows, at most
 a small share of the rows) is left out of the passes and gets its exponent
 from its largest entry afterwards; appended rows follow the same rule
-under the kept column scaling. Tolerances are per variable
+under the kept column scaling. The data sit in an immutable table behind
+the `LpData` handle, and a second engine can be loaded on the table of an
+engine that loaded the same model (`DualSimplex::load(const LpData&,
+colLower, colUpper)`): it shares the table instead of scaling and copying
+the matrix again, and sets up everything else as a load of the model does
+(the count of free columns from the bounds passed in; the first solve then
+passes the current bounds in full). The engines may run on different
+threads: they only read the table. Tolerances are per variable
 (tolP_j = tolP / scale_j, tolD_j = tolD x scale_j), so every check
 corresponds to the same absolute tolerance in original units, and every
 export (values, duals, objective, ray, basis) is in original units.
@@ -476,7 +491,9 @@ changes no decision.
 
 `MemoryTally` counts the bytes the engine objects retain, every engine,
 checkpoint, factor epoch (L/U, eta file, maps, A21 copies) and LP table
-once, however many owners share it; a checkpoint's bytes are by capacity,
+once, however many owners share it (a table shared by two workspaces is
+counted in the tally of each; its mark is atomic, since the two tallies may
+run on different threads); a checkpoint's bytes are by capacity,
 stored at checkpoint time (`Checkpoint::heldBytes`). The tally is const: the
 epoch sleep of section 11 (`Engine::sleepRetiredEpochs`, `SleepStats`)
 runs on each state just before the tally counts it, in the same walk, so an
