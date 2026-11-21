@@ -3980,8 +3980,11 @@ void DualSimplex::perturbMagEntry(int j) {
   // mu_j is a persistent seeded hash of j, so a column gets the same value
   // in every solve.  eps_D is the engine's dual feasibility tolerance.
   // Units: the costs as stored.  Only zero-cost structurals are perturbed
-  // (the dual block of a KKT model).
-  if (baseCost_[size_t(j)] != 0) {
+  // (the dual block of a KKT model), except on a standalone engine, which
+  // perturbs every structural as the recipe does (a cold LP whose costed
+  // columns tie, such as 0/1 costs on 0/1 rows, is as dual degenerate as
+  // the zero-cost block).
+  if (baseCost_[size_t(j)] != 0 && !cfg_.standalone) {
     perturbMag_[size_t(j)] = 0;
     return;
   }
@@ -4164,8 +4167,8 @@ void DualSimplex::iterateEntry(const Request& req) {
     perturbFreeAborted_ = true;  // as dropped: no tie ladder either
     ++counters_.perturbFreeSkips;
   } else if (cfg_.entryPerturb && s.valid && !s.infeasList.empty() &&
-             (cfg_.perturbColdSolves || req.perturbColdEntry || !coldEntry_) &&
-             (cfg_.perturbMaxRows <= 0 || m_ < cfg_.perturbMaxRows)) {
+             (cfg_.perturbColdSolves || req.perturbColdEntry || !coldEntry_ || cfg_.standalone) &&
+             (cfg_.perturbMaxRows <= 0 || m_ < cfg_.perturbMaxRows || cfg_.standalone)) {
     perturbAtEntry();
   }
   tieLadderOff_ = cfg_.tiePerturbedMinInfeas > 0 && counters_.entryShifts > logEntryShifts_ && !perturbFreeAborted_ &&
@@ -4304,6 +4307,19 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   bool& afterCleanRemoval = L.afterCleanRemoval;
   const bool unprovenRejected = L.unprovenRejected;
   flushPositionX();
+  if (!s.infeasList.empty() && cfg_.standalone && !unprovenRejected && !rejectedList_.empty() &&
+      solveIterations_ > L.rejectClearAt) {
+    // Every infeasible row left is rejected: the pivots since moved the
+    // rows' tableau entries, so retry them all from a fresh factor.  A
+    // clear needs a pivot since the last one, so a row set that rejects
+    // again unchanged declines below.
+    ++counters_.rejectClears;
+    for (int32_t r : rejectedList_) rejected_[size_t(r)] = 0;
+    rejectedList_.clear();
+    L.rejectClearAt = solveIterations_;
+    if (factor_.numUpdates() > 0) factor_.flagAccuracyFailure();
+    return LoopStep::kContinue;
+  }
   if (!s.infeasList.empty()) {
     finish(res, Status::kUnreliable,
            unprovenRejected ? Decline::kUnprovenInfeasible : Decline::kPivotRejected);
@@ -4701,6 +4717,7 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
   in.harrisFactor = harrisF;
   in.candidateTol = candTol;
   in.seed = uint64_t(counters_.iterations) * 0x9e3779b97f4a7c15ull + uint64_t(r);
+  in.passSmall = cfg_.standalone;
   const bool largeLp = cfg_.tiePinnedMinRows <= 0 || m_ >= cfg_.tiePinnedMinRows;
   const int tbMode = largeLp && cfg_.tieBreakLarge >= 0 ? cfg_.tieBreakLarge : !cfg_.tieBreak ? 0 : 1;
   in.tieBreak = tbMode != 0;
@@ -4732,11 +4749,18 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
   }
   if (rt == RatioTest::kRejected) {
     ++counters_.rejectedRows;
-    rejected_[size_t(r)] = 1;
-    rejectedList_.push_back(r);
     rho_.clear();
     alphaRow_.clear();
-    if (++pivotRejections >= 3) {
+    if (cfg_.standalone && factor_.numUpdates() > 0) {
+      // The small pivots may be error of the updated factor: the same
+      // row again from a fresh factor, x_B and d.
+      ++counters_.rejectRefactors;
+      factor_.flagAccuracyFailure();
+      return LoopStep::kContinue;
+    }
+    rejected_[size_t(r)] = 1;
+    rejectedList_.push_back(r);
+    if (++pivotRejections >= 3 && !cfg_.standalone) {
       finish(res, Status::kUnreliable, Decline::kPivotRejected);
       return LoopStep::kReturn;
     }
@@ -4999,7 +5023,24 @@ void DualSimplex::updateIterate(IterLoop& L, Pivot& P) {
     for (int32_t j : ratio_.group()) {
       const uint8_t st = s.status[size_t(j)];
       const double dj = s.d[size_t(j)];
-      if ((st == kVarLower && dj < 0) || (st == kVarUpper && dj > 0)) s.wrongSign.push_back(j);
+      if ((st == kVarLower && dj < 0) || (st == kVarUpper && dj > 0)) {
+        // Standalone solves keep the iterate dual feasible: a Harris
+        // wrong sign left in place makes later ratio tests start from a
+        // negative ratio, which clamps their step to zero.
+        if (cfg_.standalone)
+          addShift(j, shiftTarget(j, st) - dj, &counters_.shiftsHarris);
+        else
+          s.wrongSign.push_back(j);
+      }
+    }
+    // Candidates the ratio test passed below the pivot threshold
+    // (standalone solves): a cost shift puts their reduced cost back on
+    // the feasible side; it is removed with every other shift.
+    for (int32_t j : ratio_.passed()) {
+      const uint8_t st = s.status[size_t(j)];
+      const double dj = s.d[size_t(j)];
+      if ((st == kVarLower && dj < 0) || (st == kVarUpper && dj > 0) || (st == kVarFree && dj != 0))
+        addShift(j, shiftTarget(j, st) - dj, &counters_.shiftsPassed);
     }
     // Primal update, DSE weights and the infeasibility marks of the
     // alphaCol positions in one pass (the same
@@ -5237,7 +5278,7 @@ DualSimplex::LoopStep DualSimplex::checkStall(IterLoop& L) {
       flushPositionX();
       posCarry_ = false;
       ++counters_.stalls;
-      if (++stallCount_ >= 2) {
+      if (++stallCount_ >= 2 && !cfg_.standalone) {
         finish(res, Status::kUnreliable, Decline::kStall);
         return LoopStep::kReturn;
       }

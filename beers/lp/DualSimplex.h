@@ -319,10 +319,14 @@ struct Counters {
   double ffcMaxDrift = 0;
   int64_t accuracyFailures = 0;
   int64_t rejectedRows = 0;
+  int64_t rejectRefactors = 0;  // standalone: rejected rows retried from a fresh factor
+  int64_t rejectClears = 0;     // standalone: rejection marks cleared with only rejected rows left
   int64_t costShifts = 0;
   int64_t shiftsEdit = 0;        // releases whose d sign wants an infinite side
   int64_t shiftsInstall = 0;     // dual infeasible at install / recompute
   int64_t shiftsRatio = 0;       // wrong-sign entering reduced cost
+  int64_t shiftsPassed = 0;      // standalone: small-pivot candidates the step passed
+  int64_t shiftsHarris = 0;      // standalone: Harris group members the step turned wrong-signed
   int64_t cleanupFlips = 0;      // boxed wrong-sign duals flipped at optimality
   int64_t boxedScans = 0;        // Optimal-exit boxed wrong-sign scans
   int64_t boxedScanHits = 0;     // scans that found an impact wrong sign
@@ -984,6 +988,9 @@ class DualSimplex {
     int absoluteRetries = 0;  // fresh-factor retries for the absolute rule after the first
     bool unprovenRejected = false;
     int pivotRejections = 0;
+    // Standalone solves: solveIterations_ when the rejection marks were
+    // last cleared (-1: never); a clear needs a pivot since.
+    int64_t rejectClearAt = -1;
     // The previous pass ended with a shift removal that found no dual
     // infeasibility; this pass's final dualFeasible() is implied while
     // nothing changed d or a status in between (see optimalityExit).

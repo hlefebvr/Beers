@@ -14,7 +14,11 @@
 // entering variable is chosen in the current group.  Q exhausted: no candidate (dual unbounded ray).
 //
 // Pivot acceptance: |ahat_q| >= max(1e-7, 1e-9 * max_j |ahat_j|) over the
-// initial candidates; failing that the row is rejected (kRejected).
+// initial candidates; failing that the row is rejected (kRejected), or,
+// with Input::passSmall, the members of G below that threshold leave Q
+// without a flip and the passes go on (passed()): the step then runs past
+// their breakpoints, and the caller repairs the wrong signs it leaves on
+// them.  A Q emptied that way is still kRejected.
 //
 // All quantities are in the solver's scaled space; tolH_j is the Harris
 // tolerance of variable j (the caller passes the scaled dual tolerances and
@@ -60,6 +64,9 @@ class RatioTest {
     // of the constraint column (colNnz[j]; logicals 1), hash on equal
     // counts.
     const int32_t* colNnz = nullptr;
+    // Pass the candidates below the pivot threshold that end the step
+    // instead of rejecting the row (see above).
+    bool passSmall = false;
   };
 
   Result run(const Input& in);
@@ -75,6 +82,9 @@ class RatioTest {
   // is below the step (kEntering): exactly the variables whose reduced
   // cost turns (or already is) wrong-signed, within tolH.
   const std::vector<int32_t>& group() const { return group_; }
+  // Candidates passed below the pivot threshold (Input::passSmall;
+  // kEntering only): their reduced costs may turn wrong-signed by the step.
+  const std::vector<int32_t>& passed() const { return passed_; }
   int passes() const { return passes_; }
   int candidates() const { return numCandidates_; }
 
@@ -83,6 +93,7 @@ class RatioTest {
   std::vector<double> qAhat_, qRatio_, qRelaxed_, qRange_;
   std::vector<int32_t> flips_;
   std::vector<int32_t> group_;
+  std::vector<int32_t> passed_;
   int entering_ = -1;
   double step_ = 0, ratio_ = 0, pivot_ = 0;
   int passes_ = 0;

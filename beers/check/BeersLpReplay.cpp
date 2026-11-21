@@ -66,7 +66,7 @@ struct Options {
   bool agree = false;
   double tolerance = 1e-6;
   BeersConfig beers = BeersConfig::kAuto;
-  bool perturb = false;
+  bool perturb = true;
   bool request_limits = true;
   bool dumped_method = false;
   bool roundtrip = false;
@@ -409,13 +409,13 @@ BeersConfig resolveConfig(const LpRequestDumpFile& d, BeersConfig c) {
 }
 
 // Configures `ds` before its load:
-//  cold  the cleanup lane's cold-start choices that are not specific to the
-//        cleanup LPs: certified infeasibility (no fallback stands behind a
-//        cold answer), no entry perturbation (unless --beers-perturb on,
-//        which also perturbs the cold solve); the engine's exact DSE
-//        update and the native tolerances, not the lane's 1e-9 primal
-//        tolerance and approximate update (those serve the cleanup LPs'
-//        conditioning and per-call cost).
+//  cold  an engine that answers on its own (Config::standalone: no fallback
+//        stands behind a cold answer): certified infeasibility, the
+//        standalone recoveries and the standalone entry perturbation
+//        (--beers-perturb off leaves the solve unperturbed); the engine's
+//        exact DSE update and the native tolerances, not the lane's 1e-9
+//        primal tolerance and approximate update (those serve the cleanup
+//        LPs' conditioning and per-call cost).
 //  node  the node route's workspace (pair-tree LPs: the artificial box as
 //        the phase-1 side; probe LPs of models without pairs: no entry
 //        perturbation; root requests: the entry perturbation also on the
@@ -452,6 +452,7 @@ void configure(beers::lp::DualSimplex& ds, const LpRequestDumpFile& d, BeersConf
       break;
     default:
       cfg.certifiedInfeasible = true;
+      cfg.standalone = true;
       cfg.entryPerturb = o.perturb;
       cfg.perturbColdSolves = o.perturb;
       break;
