@@ -801,7 +801,9 @@ if(BUILD_BEERS)
   # bmilplib_110_10 under -r mip-lp runs the same search on a model with
   # integer columns; rndgraph-25_1-3-3_002 (binarized leader, no pairs)
   # runs the dives of the stock neighbourhood heuristics, at three threads
-  # in wall-clock mode on worker threads with their own LP copies.
+  # in wall-clock mode on worker threads with their own LP copies.  PADM is
+  # off there: its MIP blocks are solver objects with options of their own
+  # (the defaults), so their dives take the route in both arms.
   add_test(NAME beers_lp_dives_bmilplib_110_10
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_dives.py"
             --solver "$<TARGET_FILE:beers>"
@@ -821,7 +823,8 @@ if(BUILD_BEERS)
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_dives.py"
             --solver "$<TARGET_FILE:beers>"
             --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/rndgraph-25_1-3-3_002"
-            --time-limit 60 --threads 3)
+            --time-limit 60 --threads 3
+            -o bilevel_padm_root=off -o bilevel_padm_node=off)
   set_tests_properties(beers_lp_dives_bmilplib_110_10
     beers_lp_dives_bmilplib_410_8
     beers_lp_dives_miplp_bmilplib_110_10
