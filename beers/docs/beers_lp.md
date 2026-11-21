@@ -597,10 +597,33 @@ the time limit; a cutoff answer feeds the dual-bound proof and an infeasible
 one the Farkas proof as at the nodes, and the cut separators read their
 tableau rows from the engine's factor. The engine's state is built at the
 first routed re-solve (workspace load and a cold start from the native basis
-of the first solve), cut rows are appended to and deleted from the loaded
-workspace in place (section 4.1, row events), and the state carries into the
-tree: the tree's first node continues from the root's last engine state.
-Engine answers charge their effort like every node solve (section 4.8). A
+of the first solve), and cut rows are appended to and deleted from the loaded
+workspace in place (section 4.1, row events). Engine answers charge their
+effort like every node solve (section 4.8).
+
+Two rules keep the root's outcome the one the native re-solves give:
+
+- **Entry perturbation on the cold entry.** Every root request asks the
+  engine for the entry perturbation also when the solve enters from a basis
+  (`Request::perturbColdEntry`); tree cold restores keep
+  `Config::perturbColdSolves` off. The first routed re-solve is such a cold
+  entry, after the root's reduced-cost fixing and propagation, and usually
+  the root's largest re-solve. Unperturbed, the dual ratio test lets the
+  zero-cost multipliers of the KKT model enter on ties: on the knapsack
+  interdiction family the root vertex carried 4-110 times the multiplier
+  mass of the native solver's (same objective, same leader and follower
+  primal), its intersection cuts bit where the native vertex's did not, the
+  cut loop ran up to 7 times the rounds, and the trees grew (interKP-500-100-4-3
+  425 -> 39229 nodes; family 1.15x nodes; `beers-lp-root-followup.md`).
+- **Hand-over to the tree.** The first tree request after root re-solves
+  (`BeersLpRoute::handOverFromRoot`) gives the root's final basis to the
+  standard backend and drops the workspace; the tree's first node reloads it
+  and starts from that basis, as it does after native root re-solves.
+  Continuing from the root's engine state (edge weights, in-place cut rows,
+  the solves' adaptive choices) changed the tree's pivots on every instance
+  and raised the tree's declines on the generalized interdiction family
+  sevenfold (228 -> 1592; 1.10x nodes, 1.22x LP iterations).
+  `BEERS_LP_NODE_ROOT handovers=` counts them. A
 `loadModel` (a restart's rebuilt model, the in-root restart) drops the
 workspace; the restarted root's first solve is native again and its
 re-solves rebuild it.
@@ -1145,7 +1168,7 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_CUTOFF` | node backends | `checks` (full L(y) checks), `below`, `noclaim` (no finite bound), `claims`, `screens`, `screen_skips`, `predicted` (skipped by the failure estimate), `refined` (unrefined bound needed the refined y), `passes` |
 | `BEERS_LP_NODE_PROBE_CUTOFF` | probe backends | `level`, `checks`, `below`, `noclaim`, `claims`, `screens`, `screen_skips` |
 | `BEERS_LP_NODE_PROBE` | probe backends | `solves`, `shaped`, `accepted`, `declined`, `iters`, `native_starts`, `engine_s`, `native_s`, accepted by status `optimal` / `cutoff` / `infeasible` / `limit` / `other` |
-| `BEERS_LP_NODE_ROOT` | the backend was offered root re-solves | `level`, `solves`, `shaped`, `accepted`, `declined`, `iters` (of the accepted ones), `native_starts`, `loads` (workspace loads by root re-solves; more than one: rebuilt after a reload), `unreliable` (declines by reason), `unshaped` (by the first shape rule failed: `presolve`, `work`, `method`, `cold`, `other`) |
+| `BEERS_LP_NODE_ROOT` | the backend was offered root re-solves | `level`, `solves`, `shaped`, `accepted`, `declined`, `iters` (of the accepted ones), `native_starts`, `loads` (workspace loads by root re-solves; more than one: rebuilt after a reload), `handovers` (first tree solves after root re-solves that restarted the engine from the root's basis), `unreliable` (declines by reason), `unshaped` (by the first shape rule failed: `presolve`, `work`, `method`, `cold`, `other`) |
 | `BEERS_LP_NODE_PROBE_GUARD` | at a guard verdict | `verdict`, sampled iterations and microseconds per iteration of both solvers, `nat_solves`, `ratio`, work per iteration |
 | `BEERS_LP_NODE_MIP` | always | `level`, structural `drops`, of which by `row_add` / `row_delete` |
 | `BEERS_LP_NODE_ROWS` | always | append / delete batches and rows, `event_drops` (events that still dropped the engine), `active_deletes`, `block_refactors` (forced by a block slack leaving), reconciliations (`reconciles`, `_appends`, `_drops`, `_active`) |
