@@ -145,6 +145,11 @@ struct Request {
   // The Optimal exit measures the dual infeasibility for the caller
   // (Result::dualInfeasibility); false: the caller reads no measure.
   bool measureDual = true;
+  // The entry perturbation (Config::entryPerturb) also when this solve
+  // enters from a basis (solveFromBasis), as Config::perturbColdSolves does
+  // for every solve: for a caller whose cold entry continues a warm
+  // sequence of solves rather than restoring another node's state.
+  bool perturbColdEntry = false;
 };
 
 // objective (original units, offset included, in the model's sense; the
@@ -972,7 +977,7 @@ class DualSimplex {
   // functions each iteration passed its state through IterLoop / Pivot in
   // memory, +0.6-0.9 % of a run on ic97 / sento1 (2026-11-13).  Defined, and
   // called only, in DualSimplex.cpp.
-  BEERS_LP_LOOP_STEP void iterateEntry();
+  BEERS_LP_LOOP_STEP void iterateEntry(const Request& req);
   BEERS_LP_LOOP_STEP LoopStep passChecks(IterLoop& L);
   BEERS_LP_LOOP_STEP LoopStep chooseRow(IterLoop& L, Pivot& P);
   BEERS_LP_LOOP_STEP LoopStep optimalityExit(IterLoop& L);

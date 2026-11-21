@@ -4134,7 +4134,7 @@ void DualSimplex::perturbAtEntry(bool repair) {
 
 // The entry of the dual loop: the entry perturbation, the tie-ladder gate of
 // the solve and the entry diagnostics.
-void DualSimplex::iterateEntry() {
+void DualSimplex::iterateEntry(const Request& req) {
   DualState& s = state_;
   logEntryInfeas_ = int(s.infeasList.size());
   logEntryShifts_ = counters_.entryShifts;
@@ -4145,7 +4145,8 @@ void DualSimplex::iterateEntry() {
   if (freeSticky && cfg_.entryPerturb && s.valid && !s.infeasList.empty()) {
     perturbFreeAborted_ = true;  // as dropped: no tie ladder either
     ++counters_.perturbFreeSkips;
-  } else if (cfg_.entryPerturb && s.valid && !s.infeasList.empty() && (cfg_.perturbColdSolves || !coldEntry_) &&
+  } else if (cfg_.entryPerturb && s.valid && !s.infeasList.empty() &&
+             (cfg_.perturbColdSolves || req.perturbColdEntry || !coldEntry_) &&
              (cfg_.perturbMaxRows <= 0 || m_ < cfg_.perturbMaxRows)) {
     perturbAtEntry();
   }
@@ -5241,7 +5242,7 @@ DualSimplex::LoopStep DualSimplex::checkStall(IterLoop& L) {
 }
 
 Result DualSimplex::iterate(const Request& req, Result res) {
-  iterateEntry();
+  iterateEntry(req);
   DualState& s = state_;
   IterLoop L(req, res);
   L.nm = n_ + m_;
