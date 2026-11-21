@@ -202,6 +202,11 @@ struct Result {
   // + 10000 iterations of the dual loop, or of one primal phase-2 run),
   // not Request::iterationLimit.  The basis is valid as at any limit.
   bool internalCap = false;
+  // The solve was answered by a restart after its first attempt declined
+  // (Config::recoverDeclines): the step that answered and the reason of
+  // the first attempt.  iterations counts every attempt.
+  Recovery recovery = Recovery::kNone;
+  Decline recoveredFrom = Decline::kNone;
 };
 
 // kCarry: the DSE weights of variables that stay basic are carried
@@ -319,6 +324,12 @@ struct Counters {
   double ffcMaxDrift = 0;
   int64_t accuracyFailures = 0;
   int64_t rejectedRows = 0;
+  // Recovery restarts (Config::recoverDeclines) by step and by the
+  // reason of the solve's first attempt: tried, answered (any status but
+  // Unreliable), and the iterations of the restarts by step.
+  int64_t recoveryTried[kRecoveryCount][kDeclineCount] = {};
+  int64_t recoveryAnswered[kRecoveryCount][kDeclineCount] = {};
+  int64_t recoveryIterations[kRecoveryCount] = {};
   int64_t rejectRefactors = 0;  // standalone: rejected rows retried from a fresh factor
   int64_t rejectClears = 0;     // standalone: rejection marks cleared with only rejected rows left
   int64_t costShifts = 0;
@@ -718,6 +729,13 @@ class DualSimplex {
   // 50 (n + m) + 10000 (per solve in the dual loop, per run in primal
   // phase 2).
   int64_t testIterationCap = -1;
+  // Test hook (fault injection): the next testDeclineAttempts attempts
+  // (a solve's own attempt and each recovery restart count one) end
+  // Unreliable with testDeclineReason at the first pass of the dual loop
+  // they reach after testDeclineAfter of their iterations.
+  int testDeclineAttempts = 0;
+  Decline testDeclineReason = Decline::kPivotRejected;
+  LpCount testDeclineAfter = 0;
 
  private:
   Config cfg_;
@@ -732,6 +750,15 @@ class DualSimplex {
   Request minRequest(const Request& request) const;
   // Result in the caller's sense (objective and dualBound negated).
   Result callerResult(Result res) const;
+  // The recovery chain of Config::recoverDeclines for a result that
+  // ended Unreliable (minimisation sense); entry: entryStatus_ holds the
+  // statuses the solve started from.
+  void recover(const Request& request, Result& res, bool entry);
+  static bool recoverable(Decline reason);
+  // basis from a status array of n + m entries (as getBasis from the state).
+  void basisFromStatus(const uint8_t* status, LpBasis& basis) const;
+  std::vector<uint8_t> entryStatus_;
+  LpBasis recoveryBasis_;
   Edits senseEdits_;
   std::vector<double> senseCost_;
   // The solves in the minimisation sense (solve / solveFromBasis convert

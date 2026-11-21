@@ -2333,13 +2333,88 @@ Result DualSimplex::callerResult(Result res) const {
 
 Result DualSimplex::solveFromBasis(const LpBasis& basis, const Request& request, WeightMode weights,
                                    const Edits* bounds) {
-  if (!maximize_) return solveFromBasisMin(basis, request, weights, bounds);
-  return callerResult(solveFromBasisMin(basis, minRequest(request), weights, bounds ? &minEdits(*bounds) : nullptr));
+  if (!cfg_.recoverDeclines) {
+    if (!maximize_) return solveFromBasisMin(basis, request, weights, bounds);
+    return callerResult(
+        solveFromBasisMin(basis, minRequest(request), weights, bounds ? &minEdits(*bounds) : nullptr));
+  }
+  const Request req = maximize_ ? minRequest(request) : request;
+  Result res = solveFromBasisMin(basis, req, weights, bounds && maximize_ ? &minEdits(*bounds) : bounds);
+  // The entry basis is the one this start installed afresh: no second
+  // start from it.
+  if (res.status == Status::kUnreliable) recover(req, res, false);
+  return maximize_ ? callerResult(res) : res;
 }
 
 Result DualSimplex::solve(const Edits& edits, const Request& request) {
-  if (!maximize_) return solveMin(edits, request);
-  return callerResult(solveMin(minEdits(edits), minRequest(request)));
+  if (!cfg_.recoverDeclines) {
+    if (!maximize_) return solveMin(edits, request);
+    return callerResult(solveMin(minEdits(edits), minRequest(request)));
+  }
+  const Request req = maximize_ ? minRequest(request) : request;
+  // The statuses the solve starts from, for the chain's second step.
+  const bool entry = loaded_ && state_.valid;
+  if (entry) entryStatus_ = state_.status;
+  Result res = solveMin(maximize_ ? minEdits(edits) : edits, req);
+  if (res.status == Status::kUnreliable) recover(req, res, entry);
+  return maximize_ ? callerResult(res) : res;
+}
+
+bool DualSimplex::recoverable(Decline reason) {
+  return reason == Decline::kPivotRejected || reason == Decline::kDualInfeasibleAfterShift ||
+         reason == Decline::kStall;
+}
+
+// The recovery chain (beers_lp_design.md, section 7.2).  A declined
+// attempt leaves its basis and the LP's current bounds and costs; what it
+// cannot continue from is the solve's own bookkeeping: cost shifts whose
+// removal leaves wrong signs, rows marked rejected, approximate weights,
+// the perturbation of a warm entry.  Each step installs a basis afresh
+// (refactor, x_B and d recomputed from the unshifted costs, exact weights
+// on small LPs, no entry perturbation) and runs the dual loop again with
+// the iterations and the time the request has left:
+//  1. the basis the declined attempt reached (few pivots from the end);
+//  2. the basis the solve started from (a warm solve only).
+// A step that ends Unreliable itself leaves the next step, or the caller's
+// fallback, the basis it reached.  The reasons outside recoverable() end
+// Unreliable at once: an unproven infeasibility is a property of the LP's
+// tolerances and returns from either basis, and the others were not seen
+// on the measured node LPs.
+void DualSimplex::recover(const Request& request, Result& res, bool entry) {
+  const Decline first = res.reason;
+  if (!recoverable(first)) return;
+  const auto start = solveStart_;
+  LpCount used = res.iterations;
+  for (int step = int(Recovery::kFreshBasis); step < kRecoveryCount; ++step) {
+    LpBasis& basis = recoveryBasis_;
+    if (step == int(Recovery::kFreshBasis)) {
+      basisFromStatus(state_.status.data(), basis);
+    } else {
+      if (!entry || int(entryStatus_.size()) != n_ + m_) continue;
+      basisFromStatus(entryStatus_.data(), basis);
+    }
+    Request r = request;
+    r.method = Method::kAuto;
+    r.perturbColdEntry = false;
+    if (request.iterationLimit < kLpCountInf) r.iterationLimit = std::max<LpCount>(0, request.iterationLimit - used);
+    if (request.timeLimit < kLpInf)
+      r.timeLimit = std::max(
+          0.0, request.timeLimit - std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+    ++counters_.recoveryTried[step][int(first)];
+    Result next = solveFromBasisMin(basis, r, WeightMode::kExactIfSmall, nullptr);
+    used += next.iterations;
+    counters_.recoveryIterations[step] += next.iterations;
+    if (next.status == Status::kUnreliable) continue;
+    ++counters_.recoveryAnswered[step][int(first)];
+    next.iterations = used;
+    next.recovery = Recovery(step);
+    next.recoveredFrom = first;
+    next.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    res = next;
+    return;
+  }
+  res.iterations = used;
+  res.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 }
 
 Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& request, WeightMode weights,
@@ -4215,6 +4290,11 @@ DualSimplex::LoopStep DualSimplex::passChecks(IterLoop& L) {
   const int64_t hardCap = L.hardCap;
   removalHolds = afterCleanRemoval;
   afterCleanRemoval = false;
+  if (testDeclineAttempts > 0 && solveIterations_ >= testDeclineAfter) {
+    --testDeclineAttempts;
+    finish(res, Status::kUnreliable, testDeclineReason);
+    return LoopStep::kReturn;
+  }
   // The position arrays carry over only from an ordinary iteration
   // straight into the next one.
   if (!posCarry_) {
@@ -6698,7 +6778,7 @@ void DualSimplex::getRowDuals(std::vector<double>& out) const {
   for (int i = 0; i < m_; ++i) out[size_t(i)] = rowDual(i);
 }
 
-void DualSimplex::getBasis(LpBasis& basis) const {
+void DualSimplex::basisFromStatus(const uint8_t* status, LpBasis& basis) const {
   basis.clear();
   basis.col_status.resize(size_t(n_));
   basis.row_status.resize(size_t(m_));
@@ -6714,8 +6794,13 @@ void DualSimplex::getBasis(LpBasis& basis) const {
         return LpBasisStatus::kLower;
     }
   };
-  for (int j = 0; j < n_; ++j) basis.col_status[size_t(j)] = map(state_.status[size_t(j)]);
-  for (int i = 0; i < m_; ++i) basis.row_status[size_t(i)] = map(state_.status[size_t(n_ + i)]);
+  for (int j = 0; j < n_; ++j) basis.col_status[size_t(j)] = map(status[j]);
+  for (int i = 0; i < m_; ++i) basis.row_status[size_t(i)] = map(status[n_ + i]);
+  basis.valid = true;
+}
+
+void DualSimplex::getBasis(LpBasis& basis) const {
+  basisFromStatus(state_.status.data(), basis);
   basis.valid = state_.valid;
 }
 

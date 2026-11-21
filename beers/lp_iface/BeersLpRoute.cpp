@@ -210,6 +210,13 @@ void BeersLpBackend::BeersLpRoute::accumulateWorkspace() {
   t.stalls += c.stalls;
   t.accuracy += c.accuracyFailures;
   t.rejected_rows += c.rejectedRows;
+  for (int a = 1; a < beers::lp::kRecoveryCount; ++a) {
+    for (int k = 0; k < beers::lp::kDeclineCount; ++k) {
+      t.recovery_tried[a][k] += c.recoveryTried[a][k];
+      t.recovery_answered[a][k] += c.recoveryAnswered[a][k];
+    }
+    t.recovery_iterations[a] += c.recoveryIterations[a];
+  }
   t.strict_failed += c.absoluteClaims;
   t.absolute_refused += c.absoluteRefused;
   t.weight_seeds += c.weightSeeds;
@@ -402,6 +409,9 @@ bool BeersLpBackend::BeersLpRoute::workspace() {
   // side (see DualSimplex::phase1ArtificialBox).
   else
     fresh->ds.config().phase1ArtificialBox = true;
+  // A decline costs a native re-solve and the engine's next start: the
+  // engine restarts by itself first (DualSimplex::recover).
+  fresh->ds.config().recoverDeclines = true;
   ws = std::move(fresh);
   work.seen = 0;
   cost_epoch = 0;
@@ -611,6 +621,8 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
   else
     ++stats.warm;
   if (res.zeroPivot) ++stats.zero_pivot;
+  if (res.recovery != beers::lp::Recovery::kNone)
+    lpRouteTallyRecovered(int(res.recovery));
   // Unbounded (primal phase 2 after cost edits or from a carried basis)
   // and any other status the node route does not map go to the native
   // solver, not to kError.

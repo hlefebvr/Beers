@@ -1051,6 +1051,10 @@ bool BeersLpBackend::routesHints(uint32_t hints) const {
 
 const BeersLpNodeStats& BeersLpBackend::nodeStats() const { return route_->stats; }
 
+beers::lp::DualSimplex* BeersLpBackend::nodeEngine() {
+  return route_->ws ? &route_->ws->ds : nullptr;
+}
+
 void BeersLpBackend::setReportLevel(int level) { route_->report_level = level; }
 
 int64_t BeersLpBackend::sharedSnapshots() const {

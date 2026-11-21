@@ -42,7 +42,8 @@ A solve returns one of:
 - **Unreliable(reason)**: no claim. The adapter re-solves natively, warm
   from the engine's basis; the engine's state is dropped. The reasons are
   `Decline` (accuracy, stall, unproven infeasibility, unverified
-  Unbounded, bad edit, ...).
+  Unbounded, bad edit, ...). On the node route the engine restarts by
+  itself before it returns three of them (section 7.2).
 
 The engine never returns an unverified Infeasible, Unbounded or Cutoff.
 
@@ -300,6 +301,65 @@ for every primal entry). Primal infeasible: primal phase 1
 - `Method::kPrimalIfFeasible` keeps the earlier entry: phase 2 from a
   primal feasible state, the dual path otherwise (the λ-cleanup lane's
   cold primal start uses it).
+
+## 7.2 Recovery before a decline
+
+With `Config::recoverDeclines` (set by the node route for every workspace
+it builds: pair trees, probe copies, root re-solves, integer trees; off on
+the cleanup lane and for standalone solves) a solve that would end
+Unreliable restarts by itself first (`DualSimplex::recover`). A declined
+attempt leaves a basis and the LP's current bounds and costs. What it
+cannot continue from is its own bookkeeping: cost shifts whose removal
+leaves wrong signs, rows marked rejected, the perturbation of a warm entry.
+Each step installs a basis afresh (refactor at the ordinary Markowitz
+threshold, x_B and d recomputed from the unshifted costs, exact weights on
+small LPs, no entry perturbation) and runs the dual loop again on the
+iterations and the time the request has left:
+
+1. **Reached basis** (`Recovery::kFreshBasis`): the basis of the declined
+   attempt, usually a few pivots from the end.
+2. **Entry basis** (`Recovery::kEntryBasis`): the basis the solve started
+   from, the last Optimal state of this LP that the caller restored or
+   continued. A warm solve only; a cold solve was installed afresh from
+   its start basis already. The statuses are copied at the entry of every
+   warm solve (n + m bytes).
+
+A step that ends with any status but Unreliable answers the solve;
+`Result::recovery` names it, `Result::recoveredFrom` the first attempt's
+reason, and `Result::iterations` counts every attempt. A step that declines
+leaves the next one, and after the last one the caller's fallback, the
+basis it reached; the solve then ends Unreliable with the first reason.
+`Counters::recoveryTried` / `recoveryAnswered` count by step and reason.
+The restarts' iterations go through the same work counter as every other
+iteration; like every basis install, their refactor and weight seeding are
+not iteration work.
+
+The chain takes three reasons: a rejected pivot, dual infeasibility after
+the shift removal, and a stall. On the measured node LPs (30 runs of six
+decline-heavy instances, 5.2 million node-route solves, 1424 declines
+without the chain) the reached basis answered 1319 of the 1505 solves that
+entered the chain and the entry basis 141 of the other 186; 45 declined.
+Left out, by measurement:
+
+- **Unproven infeasibility**: the reason is a property of the LP at its
+  tolerances, not of the path. The two steps answered 3 of 89 such solves;
+  the native solver ends them Infeasible in 0 to 2 iterations.
+- **A raised Markowitz threshold** in the restarts (the accuracy path's
+  step, section 3): no more answers than the ordinary threshold. The
+  measured declines are not factor error; a rejected pivot or a wrong sign
+  after the shift removal returns from a fresh factor of the same state.
+- **The entry perturbation in the restarts**: with it the restart from the
+  entry basis repeats the declined path (6 answers on 45 generalized
+  interdiction instances x 3 seeds, against 262 without). Perturbing only
+  the restart from the reached basis moved neither the declines nor the
+  trees beyond noise (nodes 0.984 of the chain-less engine's, against 0.987
+  unperturbed).
+- **A third restart from the slack basis** with the entry perturbation:
+  it answered 10 of the 126 solves the two steps left, at 130 iterations
+  per try, more than the native re-solve of a decline costs.
+- **Accuracy, drift, factor failure**: not seen on the measured LPs; they
+  decline at once, after their own in-solve steps (refactor and the raised
+  threshold; refactor and recompute; rank repair).
 
 ## 8. Dual phase 1
 

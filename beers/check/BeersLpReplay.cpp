@@ -22,7 +22,8 @@
 //
 // One line per solve, key=value:
 //   LPREPLAY dump= class= occurrence= arm= status= objective= iterations=
-//            cleanup_iterations= work= refactors= decline= refused= wall=
+//            cleanup_iterations= work= refactors= decline= recovery=
+//            refused= wall=
 //            load_s= presolve_s= reduced_rows= reduced_cols= rows= cols= nnz=
 //            [k_<kernel>= shares of the Beers LP solve's cycles, with
 //            BEERS_LP_TIMERS=1]
@@ -81,7 +82,7 @@ struct Options {
 };
 
 struct Outcome {
-  std::string arm, status = "NotRun", decline = "-", refused = "-";
+  std::string arm, status = "NotRun", decline = "-", recovery = "-", refused = "-";
   double objective = std::nan("");
   int64_t iterations = -1, cleanup_iterations = -1, refactors = -1;
   int64_t engine_iterations = -1;
@@ -445,7 +446,7 @@ BeersConfig resolveConfig(const LpRequestDumpFile& d, BeersConfig c) {
 //  node  the node route's workspace (pair-tree LPs: the artificial box as
 //        the phase-1 side; probe LPs of models without pairs: no entry
 //        perturbation; root requests: the entry perturbation also on the
-//        cold entry).
+//        cold entry; the recovery chain before a decline).
 //  lane  the cleanup lane's engine.
 void configure(beers::lp::DualSimplex& ds, const LpRequestDumpFile& d, BeersConfig c,
                const Options& o) {
@@ -464,6 +465,7 @@ void configure(beers::lp::DualSimplex& ds, const LpRequestDumpFile& d, BeersConf
         cfg.phase1ArtificialBox = true;
       else
         cfg.entryPerturb = false;
+      cfg.recoverDeclines = true;
       break;
     case BeersConfig::kLane:
       cfg.certifiedInfeasible = true;
@@ -581,6 +583,9 @@ void engineSolve(const LpModel& model, const LpBasis& basis, const LpRequestDump
   out.work = ds.factor().iterationWork() - work0;
   if (res.status == beers::lp::Status::kUnreliable)
     out.decline = beers::lp::declineName(res.reason);
+  if (res.recovery != beers::lp::Recovery::kNone)
+    out.recovery = std::string(beers::lp::recoveryName(res.recovery)) + ":" +
+                   beers::lp::declineName(res.recoveredFrom);
   out.definitive = res.status == beers::lp::Status::kOptimal ||
                    res.status == beers::lp::Status::kInfeasible ||
                    res.status == beers::lp::Status::kUnbounded;
@@ -752,6 +757,7 @@ Outcome runPresolveBeers(const LpRequestDumpFile& d, const Options& o) {
     out.kernels = eng.kernels;
     out.load_s = eng.load_s;
     out.decline = eng.decline;
+    out.recovery = eng.recovery;
     if (eng.engine_status != beers::lp::Status::kOptimal) {
       // Infeasible / Unbounded of the reduced LP answer the LP; any other
       // ending stops the arm before postsolve.
@@ -814,12 +820,13 @@ void printOutcome(const std::string& dump, const LpRequestDumpFile& d, const Out
   std::printf(
       "LPREPLAY dump=%s class=%s occurrence=%lld arm=%s status=%s objective=%.17g "
       "iterations=%lld cleanup_iterations=%lld engine_iterations=%lld work=%.6g "
-      "refactors=%lld decline=%s refused=%s start=%s wall=%.6f load_s=%.6f presolve_s=%.6f "
+      "refactors=%lld decline=%s recovery=%s refused=%s start=%s wall=%.6f load_s=%.6f "
+      "presolve_s=%.6f "
       "reduced_rows=%lld reduced_cols=%lld rows=%d cols=%d nnz=%lld%s\n",
       baseName(dump).c_str(), d.class_name.c_str(), (long long)d.occurrence, r.arm.c_str(),
       r.status.c_str(), r.objective, (long long)r.iterations, (long long)r.cleanup_iterations,
       (long long)r.engine_iterations, r.work, (long long)r.refactors, r.decline.c_str(),
-      r.refused.c_str(), r.start.c_str(), r.wall, r.load_s, r.presolve_s, (long long)r.reduced_rows,
+      r.recovery.c_str(), r.refused.c_str(), r.start.c_str(), r.wall, r.load_s, r.presolve_s, (long long)r.reduced_rows,
       (long long)r.reduced_cols, int(d.model.num_row),
       int(d.model.num_col), (long long)d.model.a_index.size(), r.kernels.c_str());
   std::fflush(stdout);
