@@ -226,6 +226,10 @@ class BeersLpBackend : public LpSolverInterface {
   // abandon the live engine, drop the node route's states and workspace
   // and the cleanup lane (structural, option or external changes).
   void dropEngineState();
+  // The drop configure() recorded, applied now: called first by every entry
+  // that starts new work on the engine state (solves, edits, basis and
+  // start changes, checkpoints).  Reads of the last answer do not call it.
+  void applyPendingDrop();
   // The payload kind this composite stamps on engine bases (kBeersLp).
   LpBackendKind payloadKind() const;
   // Payload kinds whose tags it reads as its own: kBeersLp, and the standard
@@ -251,6 +255,12 @@ class BeersLpBackend : public LpSolverInterface {
   std::unique_ptr<BeersLpRoute> route_;
   std::unique_ptr<BeersLpCleanupLane> clean_;
   bool reported_ = false;  // reportRoutes ran
+  // Engine state a changed tolerance made stale (configure): the cleanup
+  // lane alone (primal tolerance) or both engines (dual tolerance).  It
+  // still holds the answer of the last solve, so it is dropped only by
+  // applyPendingDrop.
+  enum class PendingDrop : uint8_t { kNone, kCleanupLane, kEngines };
+  PendingDrop pending_drop_ = PendingDrop::kNone;
   // Engine pivots of a declined attempt, added to the standard solve's
   // reported iterations (also by currentSolveState, until the next solve).
   LpCount native_engine_iterations_ = 0;

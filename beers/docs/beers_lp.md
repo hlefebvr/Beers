@@ -644,13 +644,22 @@ Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-repres
   replaced, 1,392 of them outside the node's own column bounds; 2026-11-21).
   Checkpoints taken under one tolerance and restored under the other
   rebuild their infeasibility set. The cleanup lane derives its own
-  tolerance from the settings and is still dropped. Pinned by
+  tolerance from the settings and is dropped, but not at once: an answer it
+  holds stays readable, and the drop is applied before the next solve, edit
+  or basis change. Pinned by
   `tightenedSolve` and `testPrimalToleranceInPlace` (section 10).
-- **Drops.** Objective sense and offset, dual tolerance and option changes,
-  model loads, mutable raw `Highs` access and `notifyExternalChange` drop
-  the engines and the workspace. Const raw access synchronises the native
-  state and keeps the checkpoints. A drop invalidates the answer of the last
-  engine solve: values read after it are the standard backend's.
+- **Drops.** Objective sense and offset, option changes, model loads,
+  mutable raw `Highs` access and `notifyExternalChange` drop the engines
+  and the workspace. Const raw access synchronises the native state and
+  keeps the checkpoints. A drop invalidates the answer of the last engine
+  solve: values read after it are the standard backend's.
+- **Dual tolerance changes.** A changed dual feasibility tolerance
+  (`configure`) drops the engines and the workspace too, but `configure`
+  only records the drop: the status, objective, values and basis of the
+  last solve stay the engine's until the next solve, edit, basis or start
+  change or checkpoint call, which applies the drop first
+  (`BeersLpBackend::applyPendingDrop`). The next solve reloads the
+  workspace at the new tolerance. Pinned by `tightenedSolve`.
 
 ### 4.2 Separation and root routes
 
@@ -1493,7 +1502,7 @@ contracts are in the documents named.
 
 | invariant | test |
 |---|---|
-| repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`), maximize models on the node route and the cleanup lane against native (`cleanupMaximize`), cost, column and coefficient edits on node-route LPs in mixed sequences against native and a cold engine solve of the edited model, no drop, a restored state from before a cost edit at the current costs (`columnAndCostEdits`), the engine's own starts: first solves from the slack basis on the 27 check LPs of the agreement test against native (`firstSolveWithoutBasis`), a model reload (`restartReload`), the start after a decline (`reseedAfterDecline`), a primal tolerance tightened for one solve and restored without a drop, with the answer readable after the restore (`tightenedSolve`) | `beers_unit_lp_node_lp` (`beers-test-lp-node-lp`) |
+| repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`), maximize models on the node route and the cleanup lane against native (`cleanupMaximize`), the reads after a solve without the cleanup hint that follows a lane answer with no edit in between, answered by the node route and by the standard backend (`cleanupThenOtherSolve`), cost, column and coefficient edits on node-route LPs in mixed sequences against native and a cold engine solve of the edited model, no drop, a restored state from before a cost edit at the current costs (`columnAndCostEdits`), the engine's own starts: first solves from the slack basis on the 27 check LPs of the agreement test against native (`firstSolveWithoutBasis`), a model reload (`restartReload`), the start after a decline (`reseedAfterDecline`), a primal tolerance tightened for one solve and restored without a drop, with the answer readable after the restore, and the answer of the node route and of the cleanup lane readable after a dual tolerance change until the next solve drops and reloads the engines (`tightenedSolve`) | `beers_unit_lp_node_lp` (`beers-test-lp-node-lp`) |
 | minor LU, epochs, marks, restores, the epoch pool, hyper-sparse vs dense paths (backward difference <= 2e-14, forward <= 1e-13 max(1, kappa_est)) | `beers_unit_lp_factor`, `beers_unit_lp_factor_traces_{traces,compact,ft}` |
 | dual simplex contract: certificates (`testFarkasWithinTolerance`, `testToleranceEdges`: absolute and certified rule), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz, limits and sense (`testMaximizeTwin`: maximize against its negated twin bit for bit and against native's duals; `testInterruptStatus`; `testIterationCap`: the engine's cap through the `testIterationCap` hook, dual loop and primal phase 2; `testTimeLimitOverrun`: a 0.1 s limit on a 150 x 20000 dense LP), column and coefficient edits (`testColumnEdits`: a solved basis carried onto the edited model and solved from with kPrimalIfFeasible, against a cold solve and native; a deleted basic column repaired by `replacementLogicals` installs without a singular column), the primal tolerance changed in place on a state and across checkpoints (`testPrimalToleranceInPlace`) | `beers_unit_lp_dual_simplex`, `beers_unit_lp_dual_simplex_workload` |
 | primal simplex from any basis (`Method::kPrimal`, primal phase 1): 240 generated LPs (feasible, infeasible, unbounded; every bound type, degenerate, scaled, both senses) from the slack basis, a random basis and warm after bound edits against the native dual and primal simplex, with independent KKT, Farkas and primal-ray checks; targeted cases (infeasible slack basis, given infeasible basis, degenerate end, free columns, equality rows, infeasible, unbounded after phase 1, `kPrimalIfFeasible`, limits inside phase 1 and their continuation); a 3000 x 4000 LP by kPrimal and kDual | `beers_unit_lp_primal` |

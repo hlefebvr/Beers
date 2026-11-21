@@ -1146,6 +1146,73 @@ void cleanupMaximize() {
     check(std::abs(obj-a.objective)<1e-9*(1+std::abs(obj)),l+": objective of the exported point");
   }
 }
+// A solve without the cleanup hint after an answer of the cleanup lane, with
+// no edit or basis change in between: the reads are those of the latest
+// solve, not the lane's.  The LP is the one of cleanupStartVertex with
+// costs (1, 2, 0, 0), for which the start basis (l2, l4) at (0, 1, 0, 1)
+// is not optimal: the lane moves to (1, 0, 0, 0), the standard backend
+// keeps the start basis.  Case 0: the node route answers the later solve
+// and stops on an objective cutoff below the optimum.  Case 1: the standard
+// backend answers it and stops at the start vertex on an iteration limit
+// of 0.
+void cleanupThenOtherSolve() {
+  for (int which=0;which<2;++which) {
+    const std::string l=which==0 ? "lane then node route" : "lane then standard";
+    BeersLpKernel b;
+    b.enableNodeLp(true); b.enableCleanup(true);
+    LpSettings settings; settings.method=LpMethod::kDualSimplex;
+    settings.presolve=LpToggle::kOff; settings.threads=LpThreads::kSerial;
+    check(b.configure(settings)!=LpReturn::kError,l+": configure");
+    LpModel m; m.num_col=4; m.num_row=2;
+    m.col_cost={1,2,0,0}; m.col_lower={0,0,0,0}; m.col_upper={kLpInf,kLpInf,5,kLpInf};
+    m.row_lower={1-1e-6,-1e-6}; m.row_upper={1+1e-6,1e-6};
+    m.a_start={0,1,3,4,5}; m.a_index={0,0,1,0,1}; m.a_value={1,1,1,-1,-1};
+    check(b.loadModel(m)!=LpReturn::kError,l+": load");
+    LpBasis start; start.valid=true; start.exact=true;
+    start.col_status={LpBasisStatus::kLower,LpBasisStatus::kBasic,LpBasisStatus::kLower,LpBasisStatus::kBasic};
+    start.row_status={LpBasisStatus::kLower,LpBasisStatus::kLower};
+    check(b.setBasis(start)!=LpReturn::kError,l+": basis");
+    LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff;
+    r.hints=kLpHintBilevelCleanup;
+    LpSolveResult lane;
+    check(b.solve(r,lane)!=LpReturn::kError && lane.status==LpStatus::kOptimal &&
+          b.cleanupStats().answered==1,l+": answered by the lane");
+    LpBasis laneBasis; b.getBasis(laneBasis);
+    check(std::fabs(lane.objective-1)<=2e-6 && std::fabs(b.colValues()[0]-1)<=2e-6 &&
+          laneBasis.col_status[0]==LpBasisStatus::kBasic && laneBasis.col_status[1]!=LpBasisStatus::kBasic,
+          l+": the lane's answer");
+    const int64_t accepted=b.nodeStats().accepted;
+    LpSolveResult later;
+    if (which==0) {
+      r.hints=kLpHintBilevelPairTree; r.objective_cutoff=0.5;
+      check(b.solve(r,later)!=LpReturn::kError && later.route==LpSolveRoute::kSpecialised &&
+            b.nodeStats().accepted==accepted+1 && later.status==LpStatus::kObjectiveCutoff,
+            l+": answered by the node route");
+    } else {
+      r.hints=0; r.iteration_limit=0;
+      check(b.solve(r,later)!=LpReturn::kError && later.route==LpSolveRoute::kStandard &&
+            b.nodeStats().accepted==accepted && later.status==LpStatus::kIterationLimit,
+            l+": answered by the standard backend");
+    }
+    check(b.cleanupStats().answered==1,l+": the lane did not run again");
+    LpSolveResult state;
+    check(b.currentSolveState(state)!=LpReturn::kError && state.status==later.status &&
+          state.objective==later.objective,l+": the state read is the later solve's");
+    check(b.objectiveValue()==later.objective,l+": the objective read is the later solve's");
+    LpBasis basis; b.getBasis(basis);
+    if (which==1) {
+      // The standard backend did not move: its start vertex, objective 2.
+      check(std::fabs(later.objective-2)<=4e-6 && std::fabs(b.colValues()[1]-1)<=2e-6 &&
+            std::fabs(b.colValues()[0])<=1e-9,l+": the values read are the later solve's");
+      check(basis.valid && basis.col_status==start.col_status && basis.row_status==start.row_status,
+            l+": the basis read is the later solve's");
+    } else {
+      // The node engine's own state answers the reads.
+      check(b.nodeEngine()!=nullptr && b.hasFactorization() && basis.valid &&
+            basis.payload_backend==LpBackendKind::kBeersLp,l+": the basis read is the node engine's");
+    }
+  }
+}
 // The neutral route surface (LpSolverInterface: LpSolveResult::route,
 // saveIterateForHints / hintedIterateSaved / leaveHintedRoute), exercised
 // through the base class only, as the MIP relaxation uses it; plus clone()
@@ -1909,8 +1976,10 @@ void recoveryChain() {
 // retry of the tree search): the workspace, its kept starts and the state
 // of the last solve stay; the tightened solve is answered by the engine
 // with a point feasible at the tight tolerance; and the answer is still the
-// one read after the tolerance is restored.  A dual tolerance change drops
-// the engines as before.
+// one read after the tolerance is restored.  A dual tolerance change leaves
+// the answer of the last solve readable too (node route and cleanup lane);
+// the engines are dropped by the next solve, edit or basis change, and the
+// next solve reloads them at the new tolerance.
 void tightenedSolve() {
   const auto setPrimal=[](BeersLpBackend& b,double tol) {
     LpSettings s; s.primal_feasibility_tolerance=tol;
@@ -1927,6 +1996,31 @@ void tightenedSolve() {
     for (int i=0;i<m.num_row;++i)
       worst=std::max(worst,std::max(m.row_lower[i]-act[i],act[i]-m.row_upper[i]));
     return worst;
+  };
+  const auto setDual=[](BeersLpBackend& b,double tol) {
+    LpSettings s; s.dual_feasibility_tolerance=tol;
+    check(b.configure(s)!=LpReturn::kError,"tightened: dual configure");
+  };
+  // What a caller reads of the last solve.
+  struct Answer {
+    std::vector<double> x,dj,act,y; double objective=0; LpBasis basis; LpSolveResult state;
+    bool primal=false, dual=false;
+    bool operator==(const Answer& o) const {
+      return x==o.x && dj==o.dj && act==o.act && y==o.y && objective==o.objective &&
+             basis.valid==o.basis.valid && basis.col_status==o.basis.col_status &&
+             basis.row_status==o.basis.row_status && state.status==o.state.status &&
+             state.objective==o.state.objective && state.simplex_iterations==o.state.simplex_iterations &&
+             primal==o.primal && dual==o.dual;
+    }
+  };
+  const auto read=[](const BeersLpBackend& b,bool duals) {
+    Answer a;
+    a.x=b.colValues(); a.objective=b.objectiveValue();
+    if (duals) { a.dj=b.colDuals(); a.act=b.rowValues(); a.y=b.rowDuals(); a.dual=b.dualValuesValid(); }
+    a.primal=b.primalValuesValid();
+    check(b.getBasis(a.basis)!=LpReturn::kError,"tightened: basis read");
+    check(b.currentSolveState(a.state)!=LpReturn::kError,"tightened: state read");
+    return a;
   };
   const double loose=1e-6, tight=1e-9;
   // 1. A point the loose tolerance accepts and the tight one does not:
@@ -1962,13 +2056,85 @@ void tightenedSolve() {
     check(r.route==LpSolveRoute::kSpecialised && r.status==LpStatus::kOptimal && r.simplex_iterations==0 &&
           kernel.colValues()==answer,"tightened: the next loose solve continues from it");
     check(s.loads==loads && s.drops_all==drops && s.cold==cold,"tightened: no workspace drop, load or cold start");
-    // A dual tolerance change still drops the engines.
-    LpSettings d; d.dual_feasibility_tolerance=1e-8;
-    check(kernel.configure(d)!=LpReturn::kError,"tightened: dual configure");
-    check(s.drops_all==drops+1,"tightened: a dual tolerance change drops the workspace");
+    // A dual tolerance change: the engine's answer stays the one read (the
+    // standard backend never solved this LP), also through the reads of the
+    // factorization; the next solve drops and reloads the engines.
+    const Answer before=read(kernel,true);
+    check(before.primal && before.dual && before.basis.valid && before.state.status==LpStatus::kOptimal &&
+          before.x==answer,"tightened: the engine's answer before the dual tolerance change");
+    setDual(kernel,1e-8);
+    check(read(kernel,true)==before,"tightened: the answer survives a dual tolerance change");
+    std::vector<double> inverse(m.num_row); LpSparseVector column;
+    check(kernel.hasFactorization() && kernel.basisInverseRowDense(0,inverse.data())==LpReturn::kOk &&
+          kernel.tableauColumn(1,column)==LpReturn::kOk,"tightened: factorization reads after the change");
+    check(read(kernel,true)==before && s.drops_all==drops && s.loads==loads,
+          "tightened: reads do not drop the workspace");
     r=solveWith(kernel,kLpInf);
-    check(r.route==LpSolveRoute::kSpecialised && r.status==LpStatus::kOptimal && s.loads==loads+1,
-          "tightened: reloaded after the dual tolerance change");
+    check(s.drops_all==drops+1 && s.loads==loads+1,"tightened: the next solve drops and reloads the workspace");
+    check(r.route==LpSolveRoute::kSpecialised && r.status==LpStatus::kOptimal &&
+          std::abs(r.objective-(3+5e-7))<=1e-9 && primalResidual(kernel,m)<=loose &&
+          r.max_dual_infeasibility<=1e-8 && kernel.dualFeasibilityTolerance()==1e-8,
+          "tightened: solved at the new dual tolerance");
+    // An edit or a basis change before the next solve drops them as well.
+    const Answer second=read(kernel,true);
+    setDual(kernel,1e-7);
+    check(read(kernel,true)==second && s.drops_all==drops+1,"tightened: second dual tolerance change");
+    kernel.changeColBounds(1,&col,&lo,&up);
+    check(s.drops_all==drops+2,"tightened: an edit drops the stale workspace");
+    r=solveWith(kernel,kLpInf);
+    check(r.route==LpSolveRoute::kSpecialised && r.status==LpStatus::kOptimal && s.loads==loads+2,
+          "tightened: reloaded after the edit");
+    LpBasis basis; kernel.getBasis(basis);
+    setDual(kernel,1e-8);
+    check(kernel.setBasis(basis)!=LpReturn::kError && s.drops_all==drops+3,
+          "tightened: a basis change drops the stale workspace");
+    r=solveWith(kernel,kLpInf);
+    check(r.route==LpSolveRoute::kSpecialised && r.status==LpStatus::kOptimal && s.loads==loads+3 &&
+          std::abs(r.objective-(3+5e-7))<=1e-9,"tightened: reloaded after the basis change");
+  }
+  // 1b. An answer the cleanup lane holds (the LP of cleanupStartVertex; the
+  //     standard backend has the start basis and no solution): it survives
+  //     a change of either tolerance, and the next lane solve starts cold
+  //     on a reloaded engine.
+  for (int which=0;which<2;++which) {
+    BeersLpKernel b;
+    b.enableNodeLp(true); b.enableCleanup(true);
+    LpSettings settings; settings.method=LpMethod::kDualSimplex;
+    settings.presolve=LpToggle::kOff; settings.threads=LpThreads::kSerial;
+    check(b.configure(settings)!=LpReturn::kError,"tightened lane: configure");
+    LpModel m; m.num_col=4; m.num_row=2;
+    m.col_cost={1,1,0,0}; m.col_lower={0,0,0,0}; m.col_upper={kLpInf,kLpInf,5,kLpInf};
+    m.row_lower={1-1e-6,-1e-6}; m.row_upper={1+1e-6,1e-6};
+    m.a_start={0,1,3,4,5}; m.a_index={0,0,1,0,1}; m.a_value={1,1,1,-1,-1};
+    check(b.loadModel(m)!=LpReturn::kError,"tightened lane: load");
+    LpBasis basis; basis.valid=true; basis.exact=true;
+    basis.col_status={LpBasisStatus::kLower,LpBasisStatus::kBasic,LpBasisStatus::kLower,LpBasisStatus::kBasic};
+    basis.row_status={LpBasisStatus::kLower,LpBasisStatus::kLower};
+    check(b.setBasis(basis)!=LpReturn::kError,"tightened lane: basis");
+    const auto run=[&b]() {
+      LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff;
+      r.hints=kLpHintBilevelCleanup;
+      LpSolveResult result;
+      check(b.solve(r,result)!=LpReturn::kError,"tightened lane: solve");
+      return result;
+    };
+    const BeersLpCleanupStats& s=b.cleanupStats();
+    LpSolveResult r=run();
+    check(r.status==LpStatus::kOptimal && s.answered==1 && s.cold==1,"tightened lane: answered by the lane");
+    r=run();
+    check(r.status==LpStatus::kOptimal && s.answered==2 && s.cold==1 && s.warm==1,
+          "tightened lane: the lane continues warm");
+    const Answer before=read(b,false);
+    check(before.primal && before.basis.valid && before.state.status==LpStatus::kOptimal &&
+          before.x.size()==4 && std::fabs(before.x[1]-1)<=2e-6,"tightened lane: the lane's answer");
+    const beers::lp::DualSimplex* engine=b.cleanupEngine();
+    if (which==0) setDual(b,1e-8); else setPrimal(b,1e-8);
+    check(read(b,false)==before && b.cleanupEngine()==engine,
+          which==0 ? "tightened lane: the answer survives a dual tolerance change"
+                   : "tightened lane: the answer survives a primal tolerance change");
+    r=run();
+    check(r.status==LpStatus::kOptimal && s.answered==3 && s.cold==2 && s.warm==1 &&
+          std::fabs(r.objective-1)<=2e-6,"tightened lane: the next solve starts cold at the new tolerance");
   }
   // 2. Tree sequences with a tightened re-solve at every third node,
   //    against the standard solver under the same tolerances; kept starts
@@ -2040,7 +2206,7 @@ int main(int argc,char** argv) {
     sparseScenarios(); sparseScaledInfeasible(); sparseRandomSequences(); sparseSharedSnapshots(); sparseWorkCharge();
     sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth(); keptTallyIncremental();
     rawObjectiveEscape(); routingHints(); rootCutLoop(); rootHandOver(); neutralRoutes(); cleanupStartVertex();
-    cleanupMaximize(); columnAndCostEdits();
+    cleanupMaximize(); cleanupThenOtherSolve(); columnAndCostEdits();
     firstSolveWithoutBasis(); restartReload(); reseedAfterDecline(); recoveryChain();
     mipTreeRoute(); integerTreeParentStart(); mipTrials(); tightenedSolve();
     denseSequence(12,80,false); denseSequence(13,80,false);
