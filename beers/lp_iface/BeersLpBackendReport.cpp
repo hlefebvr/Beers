@@ -232,6 +232,13 @@ void BeersLpBackend::reportRoutes() {
       .emit();
   Line("BEERS_LP_NODE_COLS")
       .i("cost_edits", s.cost_edit_batches)
+      .i("add_events", s.col_add_events)
+      .i("cols_appended", s.cols_appended)
+      .i("delete_events", s.col_delete_events)
+      .i("cols_deleted", s.cols_deleted)
+      .i("repairs", s.col_repairs)
+      .i("fills", s.col_fills)
+      .i("coef_events", s.coef_events)
       .emit();
   Line("BEERS_LP_NODE_ROWS_LAYOUT")
       .i("builds", s.row_layout_builds)

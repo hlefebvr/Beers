@@ -241,6 +241,7 @@ void BeersLpBackend::BeersLpRoute::release() {
   store.resetRetained();
   ws_refused = false;
   cost_epoch = 0;
+  carried = false;
   clearEditLog();
 }
 
@@ -515,6 +516,16 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
   // starts from carries several times the multiplier mass of the native
   // solver's (more violated pairs, other branching, larger trees).
   engine_request.perturbColdEntry = (request.hints & kLpHintBilevelRoot) != 0;
+  // The first start from a basis carried across a column or coefficient
+  // event: appended columns enter nonbasic at a bound, so a basis that was
+  // optimal stays primal feasible and only the new or changed columns can
+  // price out; primal phase 2 continues from that vertex.  Where the event
+  // broke primal feasibility (a deleted basic column, a changed basic
+  // column, a column entering at a nonzero bound) the dual path runs as
+  // for any cold start.
+  if (cold && carried)
+    engine_request.method = beers::lp::Method::kPrimalIfFeasible;
+  carried = false;
   const auto start = std::chrono::steady_clock::now();
   beers::lp::Result res = engine.solve(edits, engine_request);
   const double seconds =
@@ -537,8 +548,9 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
   else
     ++stats.warm;
   if (res.zeroPivot) ++stats.zero_pivot;
-  // Unbounded (primal phase 2 after cost edits) and any other status the
-  // node route does not map go to the native solver, not to kError.
+  // Unbounded (primal phase 2 after cost edits or from a carried basis)
+  // and any other status the node route does not map go to the native
+  // solver, not to kError.
   if (res.status == beers::lp::Status::kUnbounded ||
       res.status == beers::lp::Status::kNotSolved) {
     res.status = beers::lp::Status::kUnreliable;
@@ -708,6 +720,78 @@ bool BeersLpBackend::BeersLpRoute::deleteRows(const std::vector<uint8_t>& del) {
   return true;
 }
 
+bool BeersLpBackend::BeersLpRoute::carryBasis(LpBasis& basis) {
+  if (live && rowEventReady())
+    live->getBasis(basis, b.payloadKind());
+  else if (enabled && carried && !ws && standard().basisValid())
+    standard().getBasis(basis);
+  else
+    return false;
+  // Plain statuses: the carried basis names no engine state.
+  basis.payload_backend = LpBackendKind::kNone;
+  basis.payload_values.clear();
+  basis.payload_tags[0] = basis.payload_tags[1] = -1;
+  return basis.valid;
+}
+
+bool BeersLpBackend::BeersLpRoute::carryBasisWithout(
+    const std::vector<uint8_t>& del, LpBasis& basis) {
+  if (!carryBasis(basis) || del.size() != basis.col_status.size())
+    return false;
+  // The standard backend checks the repaired basis for singularity.
+  basis.exact = false;
+  std::vector<int32_t> cols;
+  for (size_t j = 0; j < del.size(); ++j)
+    if (del[j] && basis.col_status[j] == LpBasisStatus::kBasic)
+      cols.push_back(int32_t(j));
+  int64_t missing = int64_t(cols.size());
+  if (!cols.empty()) {
+    std::vector<int32_t> rows(cols.size(), -1);
+    beers::lp::Engine* engine = live ? live->engine() : nullptr;
+    if (engine && engine->kind() != beers::lp::Engine::kPending &&
+        engine->hasState() && engine->claim() &&
+        ws->ds.replacementLogicals(cols.data(), int(cols.size()),
+                                   rows.data())) {
+      for (int32_t i : rows)
+        if (i >= 0) {
+          basis.row_status[size_t(i)] = LpBasisStatus::kBasic;
+          ++stats.col_repairs;
+          --missing;
+        }
+    }
+  }
+  size_t next = 0;
+  for (size_t j = 0; j < del.size(); ++j)
+    if (!del[j]) basis.col_status[next++] = basis.col_status[j];
+  basis.col_status.resize(next);
+  // Exactly one basic variable per row, as the standard backend takes a
+  // basis: the positions still open go to the first nonbasic logicals.
+  for (size_t i = 0; i < basis.row_status.size() && missing > 0; ++i)
+    if (basis.row_status[i] != LpBasisStatus::kBasic) {
+      basis.row_status[i] = LpBasisStatus::kBasic;
+      ++stats.col_fills;
+      --missing;
+    }
+  return true;
+}
+
+void BeersLpBackend::BeersLpRoute::releaseForColumnEvent() {
+  invalidateResult();
+  release();
+  // The cleanup lane runs on its own model (dropped as before).
+  b.clean_->drop();
+}
+
+bool BeersLpBackend::BeersLpRoute::installCarried(const LpBasis& basis) {
+  if (!basis.valid || basis.col_status.size() != size_t(b.numCols()) ||
+      basis.row_status.size() != size_t(b.numRows()) ||
+      standard().setBasis(basis) == LpReturn::kError ||
+      !standard().basisValid())
+    return false;
+  carried = true;
+  return true;
+}
+
 bool BeersLpBackend::BeersLpRoute::seedProbe(bool mip_workspace) {
   if (!enabled || standard().nativeSolveRequired()) return false;
   if (live) return current;
@@ -868,6 +952,8 @@ void BeersLpBackend::BeersLpRoute::afterNative(
     const Attempt& attempt, const LpSolveRequest& request,
     const LpSolveResult& result, double seconds, double native_ticks,
     std::chrono::steady_clock::time_point whole_start) {
+  // The standard solve started from the carried basis (or replaced it).
+  carried = false;
   stats.fallback_seconds += seconds;
   // Native iterations only (result.simplex_iterations includes the engine's
   // declined pivots).

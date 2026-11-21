@@ -109,7 +109,8 @@ struct BeersLpNodeStats {
                            // dense, denseBuilds, denseArea, schur
   // The structural epochs that drop a loaded engine workspace (the next
   // tree solve reloads and reseeds): rows added (cuts), rows deleted
-  // (aging), and all drops (column add, coefficient, raw access...).
+  // (aging), and all drops (model loads, objective sense, raw access,
+  // column events without a live state...).
   int64_t drops_all = 0, drops_row_add = 0, drops_row_delete = 0;
   // Row adds / deletes applied to the
   // loaded workspace in place instead of a drop: batches and rows, and
@@ -117,7 +118,16 @@ struct BeersLpNodeStats {
   int64_t row_append_batches = 0, rows_appended = 0, row_delete_batches = 0,
           rows_deleted = 0;
   int64_t row_event_drops = 0;
-  // Cost-edit batches the loaded workspace took without a drop.
+  // Column and coefficient events on a loaded workspace that carried the
+  // live basis instead of dropping it (carryBasis): column appends,
+  // column deletes, coefficient changes; the columns appended and
+  // deleted; deleted basic columns whose basis position went to a logical
+  // chosen on the live factor (repairs) or, without a factor or a fitting
+  // logical, to the first nonbasic logical in row order (fills).  Cost-edit
+  // batches the loaded workspace took without a drop.
+  int64_t col_add_events = 0, col_delete_events = 0, coef_events = 0;
+  int64_t cols_appended = 0, cols_deleted = 0, col_repairs = 0,
+          col_fills = 0;
   int64_t cost_edit_batches = 0;
   // ... engine side (DualSimplex counters): active deletes (exchanges),
   // refactors because a block slack had to leave, checkpoint activations
@@ -184,7 +194,8 @@ class BeersLpBackend::BeersLpRoute {
   // differ from its own basis), live state dropped.
   void abandon();
   // abandon, saved and cached states dropped, workspace dropped (its
-  // counters accumulated); structural, option or raw changes.
+  // counters accumulated); model loads, structural events the workspace
+  // cannot follow, option or raw changes.
   void drop();
   // The first tree request after root re-solves: the tree starts from the
   // root's final basis on a fresh workspace (abandon, then the states and
@@ -284,6 +295,31 @@ class BeersLpBackend::BeersLpRoute {
                   LpIndex num_nz, const LpIndex* start, const LpIndex* index,
                   const double* value);
   bool deleteRows(const std::vector<uint8_t>& del);
+  // ---- Column and coefficient events ----
+  // Appended or deleted columns and changed coefficients.  The engine's
+  // state cannot follow them in place: its logical variables are numbered
+  // after the structurals, and the factor, the checkpoints and the kept
+  // starts belong to the old matrix.  The live basis is carried across
+  // instead: before the event carryBasis / carryBasisWithout read it,
+  // releaseForColumnEvent releases the workspace and its states (not
+  // counted as a drop); after the standard backend applied the event,
+  // installCarried hands the carried basis to the standard backend, and
+  // the next engine solve reloads the workspace from the edited model and
+  // cold starts from that basis (the route's start without a live state).
+  // carryBasis reads the live state's basis, or the standard backend's
+  // while it still holds a carried one (events in a row); false: neither
+  // (the event drops).
+  bool carryBasis(LpBasis& basis);
+  // The carried basis without the columns del[j] != 0: a deleted basic
+  // column's position goes to a logical (DualSimplex::
+  // replacementLogicals on the live factor), and a basis still short of
+  // basic variables takes the first nonbasic logicals in row order.
+  bool carryBasisWithout(const std::vector<uint8_t>& del, LpBasis& basis);
+  void releaseForColumnEvent();
+  // `basis` (the carried statuses, appended columns included) to the
+  // standard backend; the next engine solve enters it in primal phase 2
+  // when it is primal feasible.  false: the standard backend refused it.
+  bool installCarried(const LpBasis& basis);
   // Counts a structural drop of a loaded engine workspace.
   void noteStructuralDrop(int64_t BeersLpNodeStats::*counter) {
     if (ws) ++(stats.*counter);
@@ -334,6 +370,11 @@ class BeersLpBackend::BeersLpRoute {
   // Cost edits since the workspace was loaded (0: none): a state whose
   // costEpoch differs is solved with the current costs (Edits::colCost).
   uint64_t cost_epoch = 0;
+  // The standard backend holds a basis carried across a column or
+  // coefficient event and no solve ran since: a further event carries it
+  // on (carryBasis), and the next engine solve starts from it with
+  // Method::kPrimalIfFeasible.
+  bool carried = false;
   bool post_decline = false;      // the last pair-tree solve was a decline
   bool unproven_decline = false;  // last engine attempt: unproven_infeasible
 

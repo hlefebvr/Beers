@@ -307,7 +307,9 @@ LpReturn BeersLpBackend::getModel(LpModel& model) const {
 // ---- Edits ----------------------------------------------------------------------
 // Every edit is forwarded; the routes first note it (bound edits: the edit
 // log; costs: both routes keep their states and hand the current costs to
-// the next solve; structure: both drop or follow in place).
+// the next solve; rows: the node route follows in place; columns and
+// coefficients: the node route carries its basis across a reload; the
+// cleanup lane drops on every structural edit).
 
 LpReturn BeersLpBackend::changeObjectiveSense(LpSense sense) {
   dropEngineState();
@@ -371,8 +373,23 @@ LpReturn BeersLpBackend::changeRowBoundsRange(LpIndex from, LpIndex to,
 
 LpReturn BeersLpBackend::changeCoefficient(LpIndex row, LpIndex col,
                                          double value) {
-  dropEngineState();
-  return standard_->changeCoefficient(row, col, value);
+  // A loaded engine workspace carries its basis across the change (the
+  // next engine solve refactors from it on the edited matrix).
+  LpBasis carried;
+  const bool engine = row >= 0 && row < numRows() && col >= 0 &&
+                      col < numCols() && route_->carryBasis(carried);
+  if (engine) {
+    // A changed basic column may make the basis singular.
+    if (carried.col_status[size_t(col)] == LpBasisStatus::kBasic)
+      carried.exact = false;
+    route_->releaseForColumnEvent();
+  } else {
+    dropEngineState();
+  }
+  const LpReturn status = standard_->changeCoefficient(row, col, value);
+  if (engine && status != LpReturn::kError && route_->installCarried(carried))
+    ++route_->stats.coef_events;
+  return status;
 }
 
 LpReturn BeersLpBackend::addRows(LpIndex num, const double* lower,
@@ -409,9 +426,35 @@ LpReturn BeersLpBackend::addCols(LpIndex num, const double* cost,
                                const double* lower, const double* upper,
                                LpIndex num_nz, const LpIndex* start,
                                const LpIndex* index, const double* value) {
-  dropEngineState();
-  return standard_->addCols(num, cost, lower, upper, num_nz, start, index,
-                            value);
+  // Checked first, as the standard backend checks it: a refused add
+  // changes nothing.  A loaded engine workspace carries its basis across
+  // the add, the new columns nonbasic at a bound.
+  const bool valid = num > 0 && lower && upper &&
+                     validAddVectors(num, num_nz, start, index, value,
+                                     numRows());
+  LpBasis carried;
+  const bool engine = valid && route_->carryBasis(carried);
+  if (engine)
+    route_->releaseForColumnEvent();
+  else
+    dropEngineState();
+  const LpIndex n0 = numCols();
+  const LpReturn status = standard_->addCols(num, cost, lower, upper, num_nz,
+                                             start, index, value);
+  if (engine && status != LpReturn::kError && numCols() == n0 + num) {
+    // At the finite lower bound, else at the finite upper bound, else a
+    // free column at zero.
+    for (LpIndex a = 0; a < num; ++a)
+      carried.col_status.push_back(
+          lower[a] > -kLpInfiniteBound  ? LpBasisStatus::kLower
+          : upper[a] < kLpInfiniteBound ? LpBasisStatus::kUpper
+                                        : LpBasisStatus::kZero);
+    if (route_->installCarried(carried)) {
+      ++route_->stats.col_add_events;
+      route_->stats.cols_appended += num;
+    }
+  }
+  return status;
 }
 
 LpReturn BeersLpBackend::deleteRowsRange(LpIndex from, LpIndex to) {
@@ -465,13 +508,51 @@ LpReturn BeersLpBackend::deleteRowsMask(LpIndex* mask) {
 }
 
 LpReturn BeersLpBackend::deleteColsRange(LpIndex from, LpIndex to) {
-  dropEngineState();
-  return standard_->deleteColsRange(from, to);
+  const LpIndex n0 = numCols();
+  // A loaded engine workspace carries its basis across the delete, with
+  // the positions of deleted basic columns given to logicals.
+  LpBasis carried;
+  bool engine = from >= 0 && to < n0 && from <= to;
+  if (engine) {
+    std::vector<uint8_t> del(size_t(n0), 0);
+    for (LpIndex j = from; j <= to; ++j) del[size_t(j)] = 1;
+    engine = route_->carryBasisWithout(del, carried);
+  }
+  if (engine)
+    route_->releaseForColumnEvent();
+  else
+    dropEngineState();
+  const LpReturn status = standard_->deleteColsRange(from, to);
+  if (engine && status != LpReturn::kError &&
+      numCols() == n0 - (to - from + 1) && route_->installCarried(carried)) {
+    ++route_->stats.col_delete_events;
+    route_->stats.cols_deleted += to - from + 1;
+  }
+  return status;
 }
 
 LpReturn BeersLpBackend::deleteColsMask(LpIndex* mask) {
-  dropEngineState();
-  return standard_->deleteColsMask(mask);
+  const LpIndex n0 = numCols();
+  LpBasis carried;
+  std::vector<uint8_t> del(size_t(n0), 0);
+  LpIndex deleted = 0;
+  for (LpIndex j = 0; j < n0; ++j)
+    if (mask[j]) {
+      del[size_t(j)] = 1;
+      ++deleted;
+    }
+  const bool engine = deleted > 0 && route_->carryBasisWithout(del, carried);
+  if (engine)
+    route_->releaseForColumnEvent();
+  else
+    dropEngineState();
+  const LpReturn status = standard_->deleteColsMask(mask);
+  if (engine && status != LpReturn::kError && numCols() == n0 - deleted &&
+      route_->installCarried(carried)) {
+    ++route_->stats.col_delete_events;
+    route_->stats.cols_deleted += deleted;
+  }
+  return status;
 }
 
 // ---- Basis --------------------------------------------------------------------
