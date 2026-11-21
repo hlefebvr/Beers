@@ -313,6 +313,8 @@ struct Counters {
   int64_t shiftsEdit = 0;        // releases whose d sign wants an infinite side
   int64_t shiftsInstall = 0;     // dual infeasible at install / recompute
   int64_t shiftsRatio = 0;       // wrong-sign entering reduced cost
+  int64_t shiftsPassed = 0;      // standalone: small-pivot candidates the step passed
+  int64_t shiftsHarris = 0;      // standalone: Harris group members the step turned wrong-signed
   int64_t cleanupFlips = 0;      // boxed wrong-sign duals flipped at optimality
   int64_t boxedScans = 0;        // Optimal-exit boxed wrong-sign scans
   int64_t boxedScanHits = 0;     // scans that found an impact wrong sign

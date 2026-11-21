@@ -23,6 +23,7 @@ inline uint64_t mixHash(uint64_t a) {
 RatioTest::Result RatioTest::run(const Input& in) {
   flips_.clear();
   group_.clear();
+  passed_.clear();
   entering_ = -1;
   step_ = ratio_ = pivot_ = 0;
   passes_ = 0;
@@ -130,7 +131,25 @@ RatioTest::Result RatioTest::run(const Input& in) {
     // Entering: largest |ahat| in G; seeded tie-break within 10%.
     double best = 0;
     for (size_t a = 0; a < gn; ++a) best = std::max(best, std::fabs(qAhat_[a]));
-    if (best < pivotMin) return kRejected;
+    if (best < pivotMin) {
+      if (!in.passSmall) return kRejected;
+      // Every member of G is below the threshold: all of them leave Q.
+      for (size_t a = 0; a < gn; ++a) passed_.push_back(qIdx_[a]);
+      size_t k = 0;
+      for (size_t a = gn; a < qn; ++a, ++k) {
+        qIdx_[k] = qIdx_[a];
+        qAhat_[k] = qAhat_[a];
+        qRatio_[k] = qRatio_[a];
+        qRelaxed_[k] = qRelaxed_[a];
+        qRange_[k] = qRange_[a];
+      }
+      qn = k;
+      if (qn == 0) {
+        passed_.clear();
+        return kRejected;
+      }
+      continue;
+    }
     size_t pick = gn;
     if (in.tieBreak) {
       uint64_t bestKey = 0;

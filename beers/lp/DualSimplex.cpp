@@ -4695,6 +4695,7 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
   in.harrisFactor = harrisF;
   in.candidateTol = candTol;
   in.seed = uint64_t(counters_.iterations) * 0x9e3779b97f4a7c15ull + uint64_t(r);
+  in.passSmall = cfg_.standalone;
   const bool largeLp = cfg_.tiePinnedMinRows <= 0 || m_ >= cfg_.tiePinnedMinRows;
   const int tbMode = largeLp && cfg_.tieBreakLarge >= 0 ? cfg_.tieBreakLarge : !cfg_.tieBreak ? 0 : 1;
   in.tieBreak = tbMode != 0;
@@ -5000,7 +5001,24 @@ void DualSimplex::updateIterate(IterLoop& L, Pivot& P) {
     for (int32_t j : ratio_.group()) {
       const uint8_t st = s.status[size_t(j)];
       const double dj = s.d[size_t(j)];
-      if ((st == kVarLower && dj < 0) || (st == kVarUpper && dj > 0)) s.wrongSign.push_back(j);
+      if ((st == kVarLower && dj < 0) || (st == kVarUpper && dj > 0)) {
+        // Standalone solves keep the iterate dual feasible: a Harris
+        // wrong sign left in place makes later ratio tests start from a
+        // negative ratio, which clamps their step to zero.
+        if (cfg_.standalone)
+          addShift(j, shiftTarget(j, st) - dj, &counters_.shiftsHarris);
+        else
+          s.wrongSign.push_back(j);
+      }
+    }
+    // Candidates the ratio test passed below the pivot threshold
+    // (standalone solves): a cost shift puts their reduced cost back on
+    // the feasible side; it is removed with every other shift.
+    for (int32_t j : ratio_.passed()) {
+      const uint8_t st = s.status[size_t(j)];
+      const double dj = s.d[size_t(j)];
+      if ((st == kVarLower && dj < 0) || (st == kVarUpper && dj > 0) || (st == kVarFree && dj != 0))
+        addShift(j, shiftTarget(j, st) - dj, &counters_.shiftsPassed);
     }
     // Primal update, DSE weights and the infeasibility marks of the
     // alphaCol positions in one pass (the same
