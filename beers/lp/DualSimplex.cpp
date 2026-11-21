@@ -3983,8 +3983,17 @@ void DualSimplex::perturbMagEntry(int j) {
   // (the dual block of a KKT model), except on a standalone engine, which
   // perturbs every structural as the recipe does (a cold LP whose costed
   // columns tie, such as 0/1 costs on 0/1 rows, is as dual degenerate as
-  // the zero-cost block).
-  if (baseCost_[size_t(j)] != 0 && !cfg_.standalone) {
+  // the zero-cost block), with one exception: a structural with a single
+  // entry.  Such a column is a scaled logical of its row (d_j = c_j -
+  // a_ij y_i), and the logicals are not perturbed.  Left at d_j = 0, the
+  // zero-cost ones enter on degenerate pivots that clear their own row
+  // only (B^-1 a_q is a unit vector), which on LPs with many of them is a
+  // cheap crash from the slack basis; perturbed, the ratio test picks among
+  // them by the random magnitudes, and the bases those choices build give
+  // dense FTRANs for the rest of the solve (B^-1 a_q at up to 96 % of m on
+  // the measured LPs, against a single entry unperturbed).
+  if ((baseCost_[size_t(j)] != 0 && !cfg_.standalone) ||
+      (cfg_.standalone && lp_.colStart()[j + 1] - lp_.colStart()[j] <= 1)) {
     perturbMag_[size_t(j)] = 0;
     return;
   }
