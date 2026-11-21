@@ -53,8 +53,10 @@ class LpSolverInterface {
   // Changes settings for the solves that follow.  It does not invalidate
   // the results of the last solve: the status, the objective, the solution
   // vectors and the basis read after configure() are the ones read before
-  // it, until the next solve, edit or basis change.  A caller may tighten a
+  // it, until the next other mutating call.  A caller may tighten a
   // tolerance for one solve and restore it before it reads the answer.
+  // This is a promise about the values: references and pointers taken
+  // before configure() are read again after it (validity rule above).
   virtual LpReturn configure(const LpSettings& settings) = 0;
   // The dual feasibility tolerance solves use (whatever set it: configure()
   // or the backend's own set-up).

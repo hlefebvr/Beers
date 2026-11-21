@@ -733,15 +733,40 @@ TEST_CASE("LpIfaceConfigureKeepsAnswer", "[lp_iface]") {
   restore.primal_feasibility_tolerance = 1e-7;
   REQUIRE(be->configure(restore) == LpReturn::kOk);
   requireSameAnswer();
-  // Every other setting.
+  // The other settings.
   LpSettings other;
   other.dual_feasibility_tolerance = 1e-9;
   other.random_seed = 7;
+  other.output = LpToggle::kOff;
   other.presolve = LpToggle::kOff;
-  other.method = LpMethod::kPrimalSimplex;
+  other.threads = LpThreads::kFixed;
+  other.num_threads = 1;
+  other.parallel = LpToggle::kOff;
   other.iteration_limit = 12345;
-  REQUIRE(be->configure(other) == LpReturn::kOk);
-  requireSameAnswer();
+  for (LpMethod method : {LpMethod::kPrimalSimplex, LpMethod::kDualSimplex,
+                          LpMethod::kBarrier, LpMethod::kFirstOrder}) {
+    other.method = method;
+    REQUIRE(be->configure(other) != LpReturn::kError);
+    requireSameAnswer();
+  }
+
+  // An LP without columns: its status is decided by the row bounds at the
+  // tolerance of the solve, not at the one in force when the state is read.
+  std::unique_ptr<LpSolverInterface> empty = createLpSolver();
+  LpModel model;
+  model.num_col = 0;
+  model.num_row = 1;
+  model.row_lower = {1e-8};
+  model.row_upper = {2.0};
+  model.a_start = {0};
+  REQUIRE(empty->loadModel(model) == LpReturn::kOk);
+  REQUIRE(empty->configure(tight) == LpReturn::kOk);
+  empty->solve(LpSolveRequest(), result);
+  REQUIRE(result.status == LpStatus::kInfeasible);
+  REQUIRE(empty->configure(restore) == LpReturn::kOk);
+  LpSolveResult empty_state;
+  empty->currentSolveState(empty_state);
+  REQUIRE(empty_state.status == LpStatus::kInfeasible);
 }
 
 TEST_CASE("LpIfaceRequestFailureHygiene", "[lp_iface]") {
