@@ -6920,6 +6920,40 @@ bool DualSimplex::basisInverseRow(int r, double* out) {
   return true;
 }
 
+bool DualSimplex::replacementLogicals(const int32_t* cols, int k, int32_t* rows) {
+  if (!state_.valid || !factor_.hasFactor() || k < 0 || (k > 0 && (!cols || !rows))) return false;
+  const DualState& s = state_;
+  std::vector<uint8_t> taken(size_t(m_), 0);
+  for (int a = 0; a < k; ++a) {
+    rows[a] = -1;
+    const int j = cols[a];
+    if (unsigned(j) >= unsigned(n_) || s.status[size_t(j)] != kVarBasic) continue;
+    // The logical -e_i replaces the column at position r with the pivot
+    // -(B^{-1})_{r i}: row r of B^{-1} lists every candidate.
+    rowRhs_.clear();
+    rowRhs_.set(s.pos[size_t(j)], 1.0);
+    factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
+    const double* const v = rho_.values();
+    int best = -1;
+    double bestAbs = 0;
+    for (int i = 0; i < m_; ++i) {
+      if (s.status[size_t(n_ + i)] == kVarBasic || taken[size_t(i)]) continue;
+      const double x = std::fabs(v[i]);
+      if (x > kCancelled && x > bestAbs) {
+        bestAbs = x;
+        best = i;
+      }
+    }
+    rho_.clear();
+    rowRhs_.clear();
+    if (best >= 0) {
+      taken[size_t(best)] = 1;
+      rows[a] = best;
+    }
+  }
+  return true;
+}
+
 bool DualSimplex::basisTableauRow(int r, double* out) {
   if (!state_.valid || !factor_.hasFactor() || r < 0 || r >= m_ || !out) return false;
   rowRhs_.clear();

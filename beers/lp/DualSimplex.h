@@ -665,6 +665,16 @@ class DualSimplex {
   bool basisInverseRow(int r, double* out);
   bool basisTableauRow(int r, double* out);
   bool basisTableauColumn(int j, double* out);
+  // Basis repair for deleted columns, on the LIVE state: for each basic
+  // structural cols[a], rows[a] is the row whose logical can take the
+  // column's basis position, the nonbasic logical with the largest entry
+  // (scaled space) in that position's row of B^{-1}, one BTRAN per column;
+  // a logical is given out once, ties go to the lower row.  Taking it keeps
+  // the basis nonsingular when one column goes; for several, the refactor
+  // of the next install replaces what is still dependent.  rows[a] = -1
+  // for a nonbasic column or when that row of B^{-1} has no free logical.
+  // The state is not changed.  false: no factored state.
+  bool replacementLogicals(const int32_t* cols, int k, int32_t* rows);
   // Diagnostics: compares the live DSE weights with exact ones
   // (||e_r^T B^{-1}||^2 on the current factor, scaled space) over all rows
   // (infeasibleOnly: the rows CHUZR currently sees).  Ratios w/exact:
