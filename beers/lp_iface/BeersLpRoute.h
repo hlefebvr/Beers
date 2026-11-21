@@ -165,6 +165,20 @@ struct BeersLpNodeStats {
   int64_t root_handovers = 0;
   int64_t root_unreliable[beers::lp::kDeclineCount] = {};
   int64_t root_unshaped[5] = {0, 0, 0, 0, 0};
+  // The integer-tree route: solves marked kLpHintMipTree: all,
+  // engine-shaped, accepted, declined; engine pivots of the accepted ones;
+  // native starts among them; the declines by engine reason; the unshaped
+  // ones by the first shape rule they fail (as for the root route); wall of
+  // the accepted ones and of the native ones (declined or not shaped: the
+  // whole call).  The strong-branching trials among them (kLpHintTrial):
+  // all, accepted, declined, engine pivots of the accepted ones.
+  int64_t mip_solves = 0, mip_shaped = 0, mip_accepted = 0, mip_declined = 0;
+  int64_t mip_iterations = 0, mip_native_starts = 0;
+  int64_t mip_unreliable[beers::lp::kDeclineCount] = {};
+  int64_t mip_unshaped[5] = {0, 0, 0, 0, 0};
+  double mip_engine_seconds = 0, mip_native_seconds = 0;
+  int64_t trial_solves = 0, trial_accepted = 0, trial_declined = 0;
+  int64_t trial_iterations = 0;
 };
 
 // The composite's environment settings (BEERS_LP_CACHE_MB,
@@ -222,13 +236,14 @@ class BeersLpBackend::BeersLpRoute {
   // whether an accepted probe solve answered.
   struct Attempt {
     bool shape = false, probe = false, declined = false, probe_accepted = false;
-    bool root = false;
+    bool root = false, mip = false, trial = false;
     LpCount attempted = 0;
   };
   // The tally class of a request on the route.
   static LpRouteClass routeClass(const Attempt& attempt) {
     return attempt.probe  ? LpRouteClass::kProbe
            : attempt.root ? LpRouteClass::kRoot
+           : attempt.mip  ? LpRouteClass::kMipTree
                           : LpRouteClass::kTree;
   }
   // Before the native path of solveNative: true if the engine answered
@@ -347,6 +362,10 @@ class BeersLpBackend::BeersLpRoute {
   // their workspace runs without the entry cost perturbation (see
   // workspace()).
   bool mip_lp = false;
+  // This backend has served integer-tree requests (kLpHintMipTree): its
+  // workspace has the settings of mip_lp, and the search's kept starts
+  // apply to it.
+  bool mip_tree = false;
   // The workspace has served root re-solves since it was loaded or handed
   // over (see handOverFromRoot).
   bool root_state = false;
@@ -395,6 +414,10 @@ class BeersLpBackend::BeersLpRoute {
   // current start would leave a dual phase 1 (beers_lp.md, section
   // 5.2).
   void parentStart();
+  // parentStart on an integer-tree workspace (mip_tree): the named parent
+  // (serial `parent`, its state if held) against the current start.
+  void integerTreeStart(uint64_t parent,
+                        const std::shared_ptr<BeersLpNodeState>& parentState);
   void switchStart(const std::shared_ptr<BeersLpNodeState>& state);
 
   DirtySet dirty{2};  // 0 columns, 1 rows

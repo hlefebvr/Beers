@@ -65,6 +65,10 @@ void BeersLpBackend::BeersLpRoute::parentStart() {
   if (int(lp.numCols()) != ws->ds.numCol() ||
       int(lp.numRows()) != ws->ds.numRow())
     return;
+  if (mip_tree) {
+    integerTreeStart(parent, parentState);
+    return;
+  }
   // A cold restore installs the basis the tree asked for at the node's own
   // bounds: it keeps it.
   int64_t wrong = 0;
@@ -78,6 +82,39 @@ void BeersLpBackend::BeersLpRoute::parentStart() {
   stats.parent_wrong += wrong;
   if (!parentState || parentState == live) return;
   // Also on another row set: the activation reconciles the rows.
+  ++stats.parent_starts;
+  switchStart(parentState);
+}
+
+void BeersLpBackend::BeersLpRoute::integerTreeStart(
+    uint64_t parent, const std::shared_ptr<BeersLpNodeState>& parentState) {
+  // On an integer tree the branchings are bound changes on boxed columns:
+  // unfixing a boxed column places it at the bound its reduced cost
+  // points to, so no start leaves a dual phase 1 there, and the node is
+  // dual feasible from any start of the tree.  What differs is the primal
+  // side: every bound the start has and the node has not is an edit that
+  // moves the basic values.  A node taken from the queue (the search named
+  // its parent) starts from the parent state when that state differs from
+  // the node's bounds in fewer variables than the start the tree
+  // reinstalled (the bottom of the last plunge's stack): the parent
+  // differs by the node's own branching and the propagation below it.  A
+  // cold restore installs the basis the tree asked for: it keeps it.
+  beers::lp::Engine* e0 = live->engine();
+  if (parent == 0 || e0->kind() == beers::lp::Engine::kPending) return;
+  ++stats.parent_triggers;
+  store.noteTrigger();
+  if (!parentState || parentState == live) return;
+  const LpSolverInterface& lp = standard();
+  int64_t start_edits = 0, parent_edits = 0;
+  if (!e0->boundDifferences(lp.colLowerData(), lp.colUpperData(),
+                            lp.rowLowerData(), lp.rowUpperData(),
+                            start_edits) ||
+      !parentState->engine()->boundDifferences(
+          lp.colLowerData(), lp.colUpperData(), lp.rowLowerData(),
+          lp.rowUpperData(), parent_edits))
+    return;
+  stats.parent_wrong += start_edits - parent_edits;
+  if (parent_edits >= start_edits) return;
   ++stats.parent_starts;
   switchStart(parentState);
 }
@@ -117,7 +154,8 @@ void BeersLpBackend::BeersLpRoute::makeUnique() {
 
 bool BeersLpBackend::BeersLpRoute::startSerial(const LpStartTag& tag,
                                            uint64_t& serial) {
-  if (!enabled || mip_lp || !ws || !b.ownsPayload(tag.backend) ||
+  if (!enabled || (mip_lp && !mip_tree) || !ws ||
+      !b.ownsPayload(tag.backend) ||
       tag.tags[0] > -2 ||
       tag.tags[1] != static_cast<int64_t>(ws->ds.generation()))
     return false;
@@ -474,7 +512,9 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
     ++stats.native_starts;
     lpRouteTallyState(LpRouteStateEvent::kColdStart);
   }
-  if (!(request.hints & kLpHintComplProbe)) parentStart();
+  // Probe sides and strong-branching trials start from the checkpoint
+  // their caller restored.
+  if (!(request.hints & (kLpHintComplProbe | kLpHintTrial))) parentStart();
   makeUnique();
   beers::lp::Engine& engine = *live->engine();
   const bool cold = engine.kind() == beers::lp::Engine::kPending;
@@ -808,8 +848,8 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     const LpSolveRequest& request, LpCount iteration_limit,
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
     Attempt& attempt) {
-  const uint32_t routed =
-      kLpHintBilevelPairTree | kLpHintComplProbe | kLpHintBilevelRoot;
+  const uint32_t routed = kLpHintBilevelPairTree | kLpHintComplProbe |
+                          kLpHintBilevelRoot | kLpHintMipTree;
   attempt.shape =
       enabled && (request.hints & routed) &&
       request.start == LpStart::kWarm && !standard().nativeSolveRequired() &&
@@ -833,6 +873,10 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
   }
   // a root LP re-solve (the main MIP's root LP, past its first solve).
   attempt.root = !attempt.probe && (request.hints & kLpHintBilevelRoot) != 0;
+  // an integer-tree or sub-MIP-tree node LP, or one of its trials.
+  attempt.mip = !attempt.probe && !attempt.root &&
+                (request.hints & kLpHintMipTree) != 0;
+  attempt.trial = attempt.mip && (request.hints & kLpHintTrial) != 0;
   if (root_state && !attempt.root && !attempt.probe &&
       (request.hints & kLpHintBilevelPairTree))
     handOverFromRoot();
@@ -852,6 +896,23 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
       ++stats.root_unshaped[k];
     }
   }
+  if (attempt.mip && enabled) {
+    ++stats.mip_solves;
+    if (attempt.trial) ++stats.trial_solves;
+    if (attempt.shape) {
+      ++stats.mip_shaped;
+    } else {
+      const int k =
+          request.presolve == LpToggle::kOn ? 0
+          : (request.work_limit < kLpInf || request.work_deadline < kLpInf)
+              ? 1
+          : standard().resolvedMethod(request.method) != LpMethod::kDualSimplex
+              ? 2
+          : request.start != LpStart::kWarm ? 3
+                                            : 4;
+      ++stats.mip_unshaped[k];
+    }
+  }
   const LpRouteClass route_class = routeClass(attempt);
   if (enabled && (request.hints & routed)) {
     lpRouteTallyEvent(route_class, LpRouteEvent::kOffered);
@@ -862,10 +923,11 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
                             ? LpRouteEvent::kClamped
                             : LpRouteEvent::kUnshaped);
   }
-  if (mip_workspace) {
+  if (mip_workspace || (attempt.mip && attempt.shape)) {
     // The routing of a backend does not change (a relaxation is either a
     // pair model or not); a workspace built before the first such request
     // is rebuilt with the MIP workspace settings.
+    if (attempt.mip) mip_tree = true;
     if (!mip_lp) {
       mip_lp = true;
       if (ws) drop();
@@ -879,7 +941,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     const int64_t loads_before = stats.loads;
     unproven_decline = false;
     int64_t unreliable_before[beers::lp::kDeclineCount];
-    if (attempt.root)
+    if (attempt.root || attempt.mip)
       std::copy(stats.unreliable, stats.unreliable + beers::lp::kDeclineCount,
                 unreliable_before);
     const auto engine_start = std::chrono::steady_clock::now();
@@ -910,6 +972,24 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
         ++stats.root_declined;
         for (int k = 0; k < beers::lp::kDeclineCount; ++k)
           stats.root_unreliable[k] += stats.unreliable[k] - unreliable_before[k];
+      }
+    }
+    if (attempt.mip) {
+      stats.mip_native_starts += stats.native_starts - native_starts_before;
+      if (ok) {
+        ++stats.mip_accepted;
+        stats.mip_iterations += std::max<LpCount>(0, result.simplex_iterations);
+        stats.mip_engine_seconds += engine_seconds;
+        if (attempt.trial) {
+          ++stats.trial_accepted;
+          stats.trial_iterations +=
+              std::max<LpCount>(0, result.simplex_iterations);
+        }
+      } else {
+        ++stats.mip_declined;
+        if (attempt.trial) ++stats.trial_declined;
+        for (int k = 0; k < beers::lp::kDeclineCount; ++k)
+          stats.mip_unreliable[k] += stats.unreliable[k] - unreliable_before[k];
       }
     }
     if (attempt.probe) {
@@ -978,6 +1058,7 @@ void BeersLpBackend::BeersLpRoute::afterNative(
         std::max<LpCount>(0, result.simplex_iterations - attempt.attempted));
     lpRouteTallySeconds(route_class, 0, seconds);
   }
+  if (attempt.mip) stats.mip_native_seconds += seconds;
   if (attempt.declined) {
     stats.decline_native_seconds += seconds;
     stats.decline_native_iterations +=

@@ -28,8 +28,9 @@ enum class LpRouteClass {
   kCleanup,   // lambda-cleanup auxiliary LP
   kFace,      // face LP of the branching-point strategy
   kRoot,      // the root LP's re-solves (separation rounds, cut aging)
+  kMipTree,   // integer-tree and sub-MIP-tree node LPs, their trials
 };
-constexpr int kLpRouteClassCount = 5;
+constexpr int kLpRouteClassCount = 6;
 
 // Per-class counters.  Every hinted request of an instance whose route is
 // on is `offered`; it is either `answered` by the specialised solver,
@@ -108,7 +109,7 @@ class LpRouteStandardBuffer {
   double seconds_ = 0;
 };
 // Name of a class for reports ("tree", "probe", "cleanup", "face",
-// "root").
+// "root", "mip").
 const char* lpRouteClassName(LpRouteClass cls);
 
 #endif  // LP_IFACE_LP_ROUTE_TALLY_H_
