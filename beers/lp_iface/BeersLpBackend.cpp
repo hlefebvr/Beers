@@ -705,10 +705,12 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
     const int64_t clamped_before = clean_->stats().clamp_native;
     const int64_t iterations_before = clean_->stats().iterations;
     double charged = 0;
+    LpRouteRefusal rule = LpRouteRefusal::kBackend;
     if (!clean_->shaped(request, effective_iteration_limit, method,
-                        !standard_->nativeSolveRequired())) {
+                        !standard_->nativeSolveRequired(), rule)) {
       ++clean_->stats().not_shaped;
       lpRouteTallyEvent(clean_class, LpRouteEvent::kUnshaped);
+      lpRouteTallyRefused(clean_class, rule);
       clean_->markCold();
     } else if (clean_->solve(request, native_work_stop,
                              effective_iteration_limit, method, result,
@@ -734,6 +736,7 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
     }
     if (clean_declined && !clean_engine_declined) {
       lpRouteTallyEvent(clean_class, LpRouteEvent::kClamped);
+      lpRouteTallyRefused(clean_class, LpRouteRefusal::kWorkLimit);
     } else if (clean_engine_declined) {
       lpRouteTallyEvent(clean_class, LpRouteEvent::kDeclined);
       lpRouteTallyIterations(clean_class, 0,

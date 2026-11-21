@@ -58,20 +58,27 @@ void BeersLpCleanupLane::noteEditRange(int kind, LpIndex from, LpIndex to) {
 
 bool BeersLpCleanupLane::shaped(const LpSolveRequest& request,
                             LpCount iteration_limit, LpMethod method,
-                            bool backend_ok) const {
+                            bool backend_ok, LpRouteRefusal& rule) const {
+  rule = LpRouteRefusal::kBackend;
   if (refused_ || !backend_ok) return false;
   // a primal request is the lane's cold primal start from the basis
   // the caller just set (setBasis marks the lane cold); any other primal
   // request stays native.
+  rule = LpRouteRefusal::kMethod;
   if (method != LpMethod::kDualSimplex &&
       !(method == LpMethod::kPrimalSimplex && ds_ && need_cold_ &&
         request.start != LpStart::kCold && lp_.basisValid()))
     return false;
-  if (request.presolve == LpToggle::kOn || iteration_limit <= 0 ||
-      request.time_limit <= 0)
-    return false;
+  rule = LpRouteRefusal::kPresolve;
+  if (request.presolve == LpToggle::kOn) return false;
+  rule = LpRouteRefusal::kIterationLimit;
+  if (iteration_limit <= 0) return false;
+  rule = LpRouteRefusal::kTimeLimit;
+  if (request.time_limit <= 0) return false;
+  rule = LpRouteRefusal::kInterrupt;
   if (request.interrupt && request.interrupt->load(std::memory_order_relaxed))
     return false;
+  rule = LpRouteRefusal::kBackend;
   const int64_t num_col = lp_.numCols(), num_row = lp_.numRows();
   return num_col > 0 && num_row > 0 && num_col + num_row < (1 << 30);
 }

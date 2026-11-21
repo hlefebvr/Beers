@@ -993,10 +993,26 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
   const LpRouteClass route_class = routeClass(attempt);
   if (enabled && (request.hints & routed)) {
     lpRouteTallyEvent(route_class, LpRouteEvent::kOffered);
-    if (!attempt.shape)
+    if (!attempt.shape) {
       lpRouteTallyEvent(route_class, work_limited && !attempt.dive
                                          ? LpRouteEvent::kClamped
                                          : LpRouteEvent::kUnshaped);
+      // The first rule of the shape test the request fails.
+      const LpRouteRefusal rule =
+          work_limited && !attempt.dive ? LpRouteRefusal::kWorkLimit
+          : request.start != LpStart::kWarm ? LpRouteRefusal::kStart
+          : standard().nativeSolveRequired() ? LpRouteRefusal::kBackend
+          : standard().resolvedMethod(request.method) !=
+                  LpMethod::kDualSimplex
+              ? LpRouteRefusal::kMethod
+          : request.presolve == LpToggle::kOn ? LpRouteRefusal::kPresolve
+          : iteration_limit <= 0 ? LpRouteRefusal::kIterationLimit
+          : request.interrupt &&
+                  request.interrupt->load(std::memory_order_relaxed)
+              ? LpRouteRefusal::kInterrupt
+              : LpRouteRefusal::kTimeLimit;
+      lpRouteTallyRefused(route_class, rule);
+    }
   }
   if (mip_workspace || (mip_hint && attempt.shape)) {
     // The routing of a backend does not change (a relaxation is either a

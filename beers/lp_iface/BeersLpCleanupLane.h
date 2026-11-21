@@ -26,6 +26,7 @@
 #include <memory>
 #include <vector>
 
+#include "beers/lp_iface/LpRouteTally.h"
 #include "beers/lp_iface/LpSolverInterface.h"
 #include "beers/lp_iface/BeersLpEditLog.h"
 #include "beers/lp/DualSimplex.h"
@@ -97,9 +98,10 @@ class BeersLpCleanupLane {
   void noteEdits(int kind, LpIndex num, const LpIndex* set);
   void noteEditRange(int kind, LpIndex from, LpIndex to);
   // The request is one the lane takes (method: the request's effective
-  // method; backend_ok: no trace, callback chain or crossed bound).
+  // method; backend_ok: no trace, callback chain or crossed bound); if
+  // not, `rule` is the first rule it fails.
   bool shaped(const LpSolveRequest& request, LpCount iteration_limit,
-              LpMethod method, bool backend_ok) const;
+              LpMethod method, bool backend_ok, LpRouteRefusal& rule) const;
   // true: `result` is the engine's answer.  false: solve natively (the
   // native basis is then the engine's, when it has one).  The engine's work
   // is added to `effort` (native synthetic ticks).
