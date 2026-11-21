@@ -5132,6 +5132,16 @@ void HighsMipSolverData::performRestart() {
   const auto prev_signature =
       signature_needed ? model_signature(presolvedModel)
                        : decltype(model_signature(presolvedModel))();
+  // Rows appended to the presolved model after presolve (the permanent SD
+  // root rows, addSdRootAggregateModelRows) are registered with the
+  // postsolve stack like cuts, with indices past the original row count.
+  // The restart presolve moves every row without an original index into the
+  // cut pool, so the stack must drop these rows together with the LP cuts:
+  // dropping only numCuts leaves their entries in origRowIndex, the next
+  // restart then appends its cuts behind them, and postsolve writes through
+  // indices past origNumRow.
+  const HighsInt numAppendedRows =
+      postSolveStack.getOrigNumRow() - mipsolver.orig_model_->num_row_;
   if (numCuts > 0) postSolveStack.appendCutsToModel(numCuts);
   auto integrality = std::move(presolvedModel.integrality_);
   auto complementarity_pairs =
@@ -5318,7 +5328,7 @@ void HighsMipSolverData::performRestart() {
   runSetup();
   if (mipsolver.terminate()) return;
 
-  postSolveStack.removeCutsFromModel(numCuts);
+  postSolveStack.removeCutsFromModel(numCuts + numAppendedRows);
 
   // HighsNodeQueue oldNodeQueue;
   // std::swap(nodequeue, oldNodeQueue);
