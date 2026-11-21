@@ -43,7 +43,7 @@ A solve returns one of:
   from the engine's basis; the engine's state is dropped. The reasons are
   `Decline` (accuracy, stall, unproven infeasibility, unverified
   Unbounded, bad edit, ...). On the node route the engine restarts by
-  itself before it returns three of them (section 7.2).
+  itself before it returns one (section 7.2).
 
 The engine never returns an unverified Infeasible, Unbounded or Cutoff.
 
@@ -326,8 +326,8 @@ cannot continue from is its own bookkeeping: cost shifts whose removal
 leaves wrong signs, rows marked rejected, the perturbation of a warm entry.
 Each step installs a basis afresh (refactor at the ordinary Markowitz
 threshold, x_B and d recomputed from the unshifted costs, exact weights on
-small LPs, no entry perturbation) and runs the dual loop again on the
-iterations and the time the request has left:
+small LPs; no entry perturbation in the first two) and runs the dual loop
+again on the iterations and the time the request has left:
 
 1. **Reached basis** (`Recovery::kFreshBasis`): the basis of the declined
    attempt, usually a few pivots from the end.
@@ -336,6 +336,15 @@ iterations and the time the request has left:
    continued. A warm solve only; a cold solve was installed afresh from
    its start basis already. The statuses are copied at the entry of every
    warm solve (n + m bytes).
+3. **Standalone solve** (`Recovery::kStandalone`): the start basis once
+   more (the entry basis of a warm solve, the given basis of a cold one),
+   solved as `Config::standalone` with the entry perturbation, whatever
+   the workspace's perturbation setting and the LP's size. The dual loop
+   then recovers where the node configuration declines early: a rejected
+   row is retried from a fresh factor, the rejected rows are cleared after
+   pivots, a second stall perturbs again, Harris wrong signs are shifted.
+   The workspace's infeasibility rule and tolerances stay, and its
+   configuration is restored after the step.
 
 A step that ends with any status but Unreliable answers the solve;
 `Result::recovery` names it, `Result::recoveredFrom` the first attempt's
@@ -347,8 +356,17 @@ The restarts' iterations go through the same work counter as every other
 iteration; like every basis install, their refactor and weight seeding are
 not iteration work.
 
-The chain takes three reasons: a rejected pivot, dual infeasibility after
-the shift removal, and a stall. On the measured node LPs (30 runs of six
+Steps 1 and 2 take three reasons: a rejected pivot, dual infeasibility
+after the shift removal, and a stall. Step 3 takes every reason of a loaded
+LP (accuracy, drift, unproven infeasibility and no factor as well): it is
+another path through the LP, not the declined one again. The integer-tree
+workspaces run unperturbed, and their declined LPs are the ones step 3
+answers: on a 66661-row LP (sing44) whose unperturbed solve declined for
+accuracy after 2767 pivots, the standalone solve from the entry basis ends
+Optimal in 1574; of 498 small LPs declined for dual infeasibility after
+the shift removal it answers 180, of 44 declined for a rejected pivot or
+that reason 15 (replays of dumped declined requests, every answer the
+native solver's status and objective). On the measured node LPs (30 runs of six
 decline-heavy instances, 5.2 million node-route solves, 1424 declines
 without the chain) the reached basis answered 1319 of the 1505 solves that
 entered the chain and the entry basis 141 of the other 186; 45 declined.
@@ -361,7 +379,8 @@ Left out, by measurement:
   step, section 3): no more answers than the ordinary threshold. The
   measured declines are not factor error; a rejected pivot or a wrong sign
   after the shift removal returns from a fresh factor of the same state.
-- **The entry perturbation in the restarts**: with it the restart from the
+- **The entry perturbation in the first two restarts** (pair trees, whose
+  first attempt is perturbed): with it the restart from the
   entry basis repeats the declined path (6 answers on 45 generalized
   interdiction instances x 3 seeds, against 262 without). Perturbing only
   the restart from the reached basis moved neither the declines nor the

@@ -2366,7 +2366,7 @@ Result DualSimplex::solveFromBasis(const LpBasis& basis, const Request& request,
   Result res = solveFromBasisMin(basis, req, weights, bounds && maximize_ ? &minEdits(*bounds) : bounds);
   // The entry basis is the one this start installed afresh: no second
   // start from it.
-  if (res.status == Status::kUnreliable) recover(req, res, false);
+  if (res.status == Status::kUnreliable) recover(req, res, false, &basis);
   return maximize_ ? callerResult(res) : res;
 }
 
@@ -2380,7 +2380,7 @@ Result DualSimplex::solve(const Edits& edits, const Request& request) {
   const bool entry = loaded_ && state_.valid;
   if (entry) entryStatus_ = state_.status;
   Result res = solveMin(maximize_ ? minEdits(edits) : edits, req);
-  if (res.status == Status::kUnreliable) recover(req, res, entry);
+  if (res.status == Status::kUnreliable) recover(req, res, entry, nullptr);
   return maximize_ ? callerResult(res) : res;
 }
 
@@ -2398,24 +2398,46 @@ bool DualSimplex::recoverable(Decline reason) {
 // on small LPs, no entry perturbation) and runs the dual loop again with
 // the iterations and the time the request has left:
 //  1. the basis the declined attempt reached (few pivots from the end);
-//  2. the basis the solve started from (a warm solve only).
+//  2. the basis the solve started from (a warm solve only);
+//  3. the start basis once more (the entry basis of a warm solve, the
+//     given basis of a cold one), as a standalone solve: the entry
+//     perturbation on whatever the workspace's setting and the LP's size,
+//     and the standalone recoveries of the dual loop in place of its
+//     early declines (a rejected row is retried from a fresh factor, the
+//     rejected rows are cleared after pivots, a second stall perturbs
+//     again, Harris wrong signs are shifted).  The workspace's
+//     infeasibility rule and tolerances stay.
 // A step that ends Unreliable itself leaves the next step, or the caller's
-// fallback, the basis it reached.  The reasons outside recoverable() end
-// Unreliable at once: an unproven infeasibility is a property of the LP's
-// tolerances and returns from either basis, and the others were not seen
-// on the measured node LPs.
-void DualSimplex::recover(const Request& request, Result& res, bool entry) {
+// fallback, the basis it reached.  Steps 1 and 2 take the reasons of
+// recoverable() only: the others are not properties of the attempt's
+// bookkeeping (an unproven infeasibility returns from either basis, an
+// accuracy failure is the path's conditioning).  Step 3 takes every reason
+// that leaves a loaded LP: it is a different path through the LP, not the
+// same one again.
+void DualSimplex::recover(const Request& request, Result& res, bool entry, const LpBasis* given) {
   const Decline first = res.reason;
-  if (!recoverable(first)) return;
+  if (first == Decline::kNoModel || first == Decline::kBadEdit || !loaded_) return;
+  const bool basisSteps = recoverable(first);
+  const bool haveEntry = entry && int(entryStatus_.size()) == n_ + m_;
   const auto start = solveStart_;
   LpCount used = res.iterations;
   for (int step = int(Recovery::kFreshBasis); step < kRecoveryCount; ++step) {
     LpBasis& basis = recoveryBasis_;
+    const bool standalone = step == int(Recovery::kStandalone);
     if (step == int(Recovery::kFreshBasis)) {
+      if (!basisSteps) continue;
+      basisFromStatus(state_.status.data(), basis);
+    } else if (step == int(Recovery::kEntryBasis)) {
+      if (!basisSteps || !haveEntry) continue;
+      basisFromStatus(entryStatus_.data(), basis);
+    } else if (given) {
+      basis = *given;
+    } else if (haveEntry) {
+      basisFromStatus(entryStatus_.data(), basis);
+    } else if (int(state_.status.size()) == n_ + m_) {
       basisFromStatus(state_.status.data(), basis);
     } else {
-      if (!entry || int(entryStatus_.size()) != n_ + m_) continue;
-      basisFromStatus(entryStatus_.data(), basis);
+      continue;
     }
     Request r = request;
     r.method = Method::kAuto;
@@ -2425,7 +2447,19 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry) {
       r.timeLimit = std::max(
           0.0, request.timeLimit - std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
     ++counters_.recoveryTried[step][int(first)];
+    // The perturbation magnitudes depend on the standalone setting.
+    const bool keepStandalone = cfg_.standalone, keepPerturb = cfg_.entryPerturb;
+    if (standalone) {
+      cfg_.standalone = true;
+      cfg_.entryPerturb = true;
+      perturbMagValid_ = false;
+    }
     Result next = solveFromBasisMin(basis, r, WeightMode::kExactIfSmall, nullptr);
+    if (standalone) {
+      cfg_.standalone = keepStandalone;
+      cfg_.entryPerturb = keepPerturb;
+      perturbMagValid_ = false;
+    }
     used += next.iterations;
     counters_.recoveryIterations[step] += next.iterations;
     if (next.status == Status::kUnreliable) continue;

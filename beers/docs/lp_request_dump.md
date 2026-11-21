@@ -220,7 +220,7 @@ LPREPLAY dump= class= occurrence= arm= status= objective= iterations=
   (`maximise`, `empty`, `load:<why>`).
 - `recovery`: `<step>:<reason>` when a restart of the engine's recovery
   chain answered after the solve's first attempt declined with `<reason>`
-  (`fresh_basis`, `entry_basis`; the `node` configuration only), else `-`.
+  (`fresh_basis`, `entry_basis`, `standalone`; the `node` configuration only), else `-`.
 - `work`: native effort units (synthetic ticks) for the native arms, the
   engine's iteration work units (`BasisFactor::iterationWork`) for the
   engine; the two are different clocks.

@@ -432,6 +432,7 @@ void BeersLpBackend::reportRoutes() {
       }
     const int fresh = int(beers::lp::Recovery::kFreshBasis);
     const int entry = int(beers::lp::Recovery::kEntryBasis);
+    const int standalone = int(beers::lp::Recovery::kStandalone);
     Line("BEERS_LP_NODE_SPARSE_RECOVERY")
         .named("fresh_tried", reasons, tried[fresh], nreasons)
         .named("fresh_answered", reasons, answered[fresh], nreasons)
@@ -439,6 +440,9 @@ void BeersLpBackend::reportRoutes() {
         .named("entry_tried", reasons, tried[entry], nreasons)
         .named("entry_answered", reasons, answered[entry], nreasons)
         .i("entry_iters", s.recovery_iterations[entry])
+        .named("standalone_tried", reasons, tried[standalone], nreasons)
+        .named("standalone_answered", reasons, answered[standalone], nreasons)
+        .i("standalone_iters", s.recovery_iterations[standalone])
         .emit();
   }
   {

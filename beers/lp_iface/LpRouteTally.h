@@ -61,8 +61,9 @@ struct LpRouteCounts {
   // Engine solves answered by a restart of the engine's recovery chain
   // after their first attempt declined, by the step that answered (a
   // fresh install of the basis the attempt reached, of the basis the solve
-  // started from).
+  // started from, a standalone solve from the start basis).
   int64_t recovered_fresh = 0, recovered_entry = 0;
+  int64_t recovered_standalone = 0;
   bool any() const;
 };
 
@@ -83,7 +84,7 @@ enum class LpRouteStateEvent {
 };
 void lpRouteTallyState(LpRouteStateEvent event);
 // An engine solve answered by recovery step `step` (1 fresh basis, 2 entry
-// basis).
+// basis, 3 standalone solve).
 void lpRouteTallyRecovered(int step);
 void lpRouteTallyStandard(int64_t iterations, double seconds);
 

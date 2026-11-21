@@ -764,8 +764,9 @@ class DualSimplex {
   Result callerResult(Result res) const;
   // The recovery chain of Config::recoverDeclines for a result that
   // ended Unreliable (minimisation sense); entry: entryStatus_ holds the
-  // statuses the solve started from.
-  void recover(const Request& request, Result& res, bool entry);
+  // statuses the solve started from; given: the basis a cold solve was
+  // started from (null for a warm solve).
+  void recover(const Request& request, Result& res, bool entry, const LpBasis* given);
   static bool recoverable(Decline reason);
   // basis from a status array of n + m entries (as getBasis from the state).
   void basisFromStatus(const uint8_t* status, LpBasis& basis) const;

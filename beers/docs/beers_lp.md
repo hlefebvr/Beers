@@ -929,12 +929,15 @@ is an `LpSolverInterface` of the selected backend; with
 - Before the engine returns Unreliable for a rejected pivot, for dual
   infeasibility after the shift removal or for a stall, it restarts by
   itself: from the basis the attempt reached, then from the basis the solve
-  started from, each installed afresh
+  started from, each installed afresh; then, for every reason, it solves
+  from its start basis once more in the standalone configuration with the
+  entry perturbation
   ([design, section 7.2](beers_lp_design.md#72-recovery-before-a-decline)).
   A restart that answers is an ordinary engine answer (`route =
   kSpecialised`, no native solve, the state stays live); only a solve
-  neither restart answers declines as above, from the basis the last
-  restart reached. The other reasons decline at once. On the 434 set at
+  no step answers declines as above, from the basis the last
+  step reached. Before the third step (2026-11-21) the other reasons
+  declined at once; the numbers that follow are the first two steps'. On the 434 set at
   300 s the restarts cut the declines from 1634 to 1083 of 17.5 M node LPs
   and change 22 of the 356 trees solved by both sides; total time 1.001,
   B&B 1.000, no family above 1.003, 356 against 356 solved (2026-11-21).
@@ -1383,7 +1386,7 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_SPARSE_DECLINE` | always | decline-path seconds (`engine`, `sync`, `native`), `native_iters`, the solves after a decline (`next_solves`, `next_cold`, `next_activation_refactors`, `next_seconds`), `unproven_native` (native statuses of unproven-infeasibility declines), `unproven_probe`, `strict_failed` (absolute-rule claims whose ray fails the relaxed test, i.e. the claims the relaxed rule declined), `absolute_refused` (finite failing rays the absolute rule refused too) |
 | `BEERS_LP_NODE_SPARSE_TICKS` | always | `charged`, `uncapped` (before the cap), `native_iters`, `native_rate` (native ticks per iteration) |
 | `BEERS_LP_NODE_SPARSE_TIME` | always | seconds of `warm`, `cold`, `declined`, `native`, `load`, `derive`, `snapshot`, `activation`, `sync`; `unreliable` by decline reason; `native_after_decline` by native status |
-| `BEERS_LP_NODE_SPARSE_RECOVERY` | always | the engine's recovery restarts before a decline ([design](beers_lp_design.md#72-recovery-before-a-decline)), by the decline reason of the solve's first attempt: `fresh_tried` / `fresh_answered` (restart from the basis the attempt reached), `entry_tried` / `entry_answered` (from the basis the solve started from), and the restarts' iterations `fresh_iters`, `entry_iters`; `unreliable` on `BEERS_LP_NODE_SPARSE_TIME` counts the solves neither step answered |
+| `BEERS_LP_NODE_SPARSE_RECOVERY` | always | the engine's recovery restarts before a decline ([design](beers_lp_design.md#72-recovery-before-a-decline)), by the decline reason of the solve's first attempt: `fresh_tried` / `fresh_answered` (restart from the basis the attempt reached), `entry_tried` / `entry_answered` (from the basis the solve started from), `standalone_tried` / `standalone_answered` (the standalone solve from the start basis), and the restarts' iterations `fresh_iters`, `entry_iters`, `standalone_iters`; `unreliable` on `BEERS_LP_NODE_SPARSE_TIME` counts the solves no step answered |
 | `BEERS_LP_NODE_SPARSE_KERNEL` | always | `refactors`, `bound_flips`, `shifts`, `primal_cleanups`, `stalls`, `accuracy`, `weight_seeds`, kernel `gcycles` (refactor, chuzr, btran, price, ratio, ftran, tau, verify, eta; `BEERS_LP_TIMERS=1`), `rejected_rows` |
 | `BEERS_LP_NODE_SPARSE_REFACTORS` | always | refactors by reason, `extra_gcycles`, `pass_gcycles` |
 | `BEERS_LP_NODE_SPARSE_FACTOR` | always | refactor calls and phase cycles, minor builds and their averages (`k`, `nnz`, `fill`, `singletons`, `markowitz`, `dense`, `schur`), dense builds and area |
@@ -1406,7 +1409,7 @@ route:
                      cleanup: 16588 offered, 16521 answered, 0 declined, 0 unshaped, 67 clamped; it 93334 engine, 0 declined, 0 fallback; 0.43s engine, 0.00s fallback
                      root: 7 offered, 7 answered, 0 declined, 0 unshaped, 0 clamped; it 70 engine, 0 declined, 0 fallback; 0.00s engine, 0.00s fallback
                      bootstrap: 6 loads, 4 cold starts (0 from slack), 0 cold restores, 0 drops
-                     recovery: 0 solves restarted from the reached basis, 0 from the entry basis
+                     recovery: 0 solves restarted from the reached basis, 0 from the entry basis, 0 as a standalone solve
                      standard: 68 solves, 316 it, 0.01s
 ```
 

@@ -2790,16 +2790,20 @@ void testIterationCap() {
 // The recovery chain (Config::recoverDeclines), each step forced through the
 // decline hook: a warm solve whose own attempt declines is answered by a
 // fresh install of the basis it reached; when that restart declines too, by
-// a fresh install of the basis the solve started from; when both decline
-// the solve ends Unreliable with the first reason.  The answers match a
-// solve without declines, every attempt's iterations are counted against
-// the request's limit, a cold solve takes the first step only, and reasons
-// outside the chain and engines without the setting decline at once.
+// a fresh install of the basis the solve started from; when both decline,
+// by a standalone solve from the start basis (which leaves the engine's
+// configuration as it was); when that declines too the solve ends
+// Unreliable with the first reason.  The answers match a solve without
+// declines, every attempt's iterations are counted against the request's
+// limit, a cold solve takes the first and the third step, the reasons
+// outside the basis restarts take the third step only, and engines without
+// the setting decline at once.
 void testRecoveryChain() {
   Result full;
   const LpModel base = longRandom(123, 30, 40, 30, &full);
   if (base.num_col == 0) return;
   const int fresh = int(Recovery::kFreshBasis), entry = int(Recovery::kEntryBasis);
+  const int standalone = int(Recovery::kStandalone);
   for (int sense = 0; sense < 2; ++sense) {
     const LpModel model = sense ? maximizeTwin(base) : base;
     const std::string senseTag = sense ? "recovery max" : "recovery min";
@@ -2884,15 +2888,36 @@ void testRecoveryChain() {
                 at + ": entry basis counters");
         }
         {
-          // Both steps decline: Unreliable with the first reason; the
+          // Step 3: the standalone solve from the entry basis.
+          DualSimplex ds;
+          const bool perturb = ds.config().entryPerturb;
+          const Run a = warm(ds, true, 3, reason, after, Request());
+          check(same(a.r) && a.r.recovery == Recovery::kStandalone && a.r.recoveredFrom == reason && a.left == 0,
+                at + ": standalone solve answers, " + statusName(a.r.status) + " " + recoveryName(a.r.recovery));
+          check(a.c.recoveryTried[fresh][k] == 1 && a.c.recoveryTried[entry][k] == 1 &&
+                    a.c.recoveryAnswered[fresh][k] + a.c.recoveryAnswered[entry][k] == 0 &&
+                    a.c.recoveryTried[standalone][k] == 1 && a.c.recoveryAnswered[standalone][k] == 1 &&
+                    a.r.iterations >= 3 * after,
+                at + ": standalone counters");
+          check(!ds.config().standalone && ds.config().entryPerturb == perturb,
+                at + ": configuration restored after the standalone solve");
+          const Result again = ds.solve(Edits(), Request());
+          check(same(again) && again.recovery == Recovery::kNone, at + ": warm solve after the standalone recovery");
+        }
+        {
+          // Every step declines: Unreliable with the first reason; the
           // caller's cold start still solves the LP.
           DualSimplex ds;
-          const Run a = warm(ds, true, 3, reason, after, Request());
+          const Run a = warm(ds, true, 4, reason, after, Request());
           check(a.r.status == Status::kUnreliable && a.r.reason == reason && a.r.recovery == Recovery::kNone &&
-                    a.left == 0 && a.r.iterations == 3 * after,
-                at + ": declines after both steps, " + statusName(a.r.status));
+                    a.left == 0 && a.r.iterations == 4 * after,
+                at + ": declines after every step, " + statusName(a.r.status));
           check(a.c.recoveryTried[fresh][k] == 1 && a.c.recoveryTried[entry][k] == 1 &&
-                    a.c.recoveryAnswered[fresh][k] + a.c.recoveryAnswered[entry][k] == 0 && !ds.hasState(),
+                    a.c.recoveryTried[standalone][k] == 1 &&
+                    a.c.recoveryAnswered[fresh][k] + a.c.recoveryAnswered[entry][k] +
+                            a.c.recoveryAnswered[standalone][k] ==
+                        0 &&
+                    !ds.hasState() && !ds.config().standalone,
                 at + ": decline counters");
           const Result cold = ds.solveFromBasis(LpBasis(), Request());
           check(same(cold), at + ": cold solve after the decline");
@@ -2918,7 +2943,7 @@ void testRecoveryChain() {
       }
       {
         // A cold solve was installed afresh from its start basis already:
-        // the first step only.
+        // the first step, then the standalone solve from the given basis.
         DualSimplex ds;
         ds.config().recoverDeclines = true;
         ds.load(model);
@@ -2931,18 +2956,33 @@ void testRecoveryChain() {
               tag + ": cold solve recovered, " + statusName(one.status));
         ds.testDeclineAttempts = 2;
         const Result two = ds.solveFromBasis(LpBasis(), Request());
-        check(two.status == Status::kUnreliable && two.reason == reason && ds.testDeclineAttempts == 0 &&
+        check(two.status == Status::kOptimal && two.recovery == Recovery::kStandalone &&
+                  std::fabs(two.objective - (sense ? -full.objective : full.objective)) <=
+                      1e-9 * std::max(1.0, std::fabs(full.objective)) &&
+                  ds.testDeclineAttempts == 0 && ds.counters().recoveryTried[entry][k] == 0,
+              tag + ": cold solve, standalone step, " + statusName(two.status));
+        ds.testDeclineAttempts = 3;
+        const Result three = ds.solveFromBasis(LpBasis(), Request());
+        check(three.status == Status::kUnreliable && three.reason == reason && ds.testDeclineAttempts == 0 &&
                   ds.counters().recoveryTried[entry][k] == 0,
               tag + ": cold solve, no entry step");
       }
     }
     for (Decline reason : {Decline::kUnprovenInfeasible, Decline::kAccuracy, Decline::kDrift, Decline::kNoFactor}) {
-      // Reasons outside the chain decline at once.
+      // Reasons outside the basis restarts: the standalone solve only.
+      const int k = int(reason);
       DualSimplex ds;
       const Run a = warm(ds, true, 1, reason, 0, Request());
-      check(a.r.status == Status::kUnreliable && a.r.reason == reason && a.left == 0 &&
-                a.c.recoveryTried[fresh][int(reason)] == 0 && a.c.recoveryTried[entry][int(reason)] == 0,
-            senseTag + " " + declineName(reason) + ": not recovered");
+      check(same(a.r) && a.r.recovery == Recovery::kStandalone && a.r.recoveredFrom == reason && a.left == 0 &&
+                a.c.recoveryTried[fresh][k] == 0 && a.c.recoveryTried[entry][k] == 0 &&
+                a.c.recoveryAnswered[standalone][k] == 1,
+            senseTag + " " + declineName(reason) + ": answered by the standalone solve");
+      DualSimplex twice;
+      const Run b = warm(twice, true, 2, reason, 0, Request());
+      check(b.r.status == Status::kUnreliable && b.r.reason == reason && b.left == 0 &&
+                b.c.recoveryTried[fresh][k] == 0 && b.c.recoveryTried[entry][k] == 0 &&
+                b.c.recoveryTried[standalone][k] == 1 && b.c.recoveryAnswered[standalone][k] == 0,
+            senseTag + " " + declineName(reason) + ": declines after the standalone solve");
     }
   }
 }
