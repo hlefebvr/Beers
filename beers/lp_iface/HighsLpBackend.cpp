@@ -1205,7 +1205,9 @@ void HighsLpBackend::fillResult(HighsStatus call_status,
     // No columns, so every row activity is 0: infeasible iff some row's
     // bounds exclude 0 (beyond the primal feasibility tolerance).
     const HighsLp& lp = highs_.getLp();
-    const double tol = highs_.getOptions().primal_feasibility_tolerance;
+    const double tol = solved_primal_tolerance_ >= 0
+                           ? solved_primal_tolerance_
+                           : highs_.getOptions().primal_feasibility_tolerance;
     result.status = LpStatus::kOptimal;
     for (HighsInt i = 0; i < lp.num_row_; i++)
       if (lp.row_lower_[i] > tol || lp.row_upper_[i] < -tol) {
@@ -1355,6 +1357,7 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
 
   // HiGHS fixes crossings below the primal feasibility tolerance in place.
   if (num_crossed_ > 0) recountCrossed();
+  solved_primal_tolerance_ = highs_.getOptions().primal_feasibility_tolerance;
   fillResult(call_status, result);
   result.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now()-whole_start).count();
   return result.call_status;

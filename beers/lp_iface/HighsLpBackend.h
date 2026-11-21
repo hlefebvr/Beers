@@ -472,6 +472,10 @@ class HighsLpBackend : public LpSolverInterface {
   const std::atomic<bool>* interrupt_ = nullptr;
   bool work_stop_fired_ = false;
   bool interrupt_fired_ = false;
+  // The primal feasibility tolerance of the last solve: the status of an LP
+  // without columns is decided at it, also when the solve state is read
+  // after the tolerance changed.  < 0: no solve yet.
+  double solved_primal_tolerance_ = -1.0;
 
   // Columns and rows with lower > upper (contract: crossed bounds; a
   // composite owner reads it through nativeSolveRequired()).
