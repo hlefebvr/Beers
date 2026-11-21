@@ -58,8 +58,8 @@ BeersLpBackend             the composite: routing, edit forwarding, solveNative
    |     `-- BeersLpNodeState    one engine state as the composite holds it
    |-- BeersLpCleanupLane    cleanup lane (λ-cleanup and face LPs)
    `-- standard backend  any LpSolverInterface (today HighsLpBackend, the
-                         HiGHS adapter): bootstrap, fallback,
-                         everything else; reached only through the interface
+                         HiGHS adapter): fallback, everything
+                         else; reached only through the interface
         |
 Beers LP (beers/lp)      Engine / Workspace, DualSimplex, BasisFactor, ...
 ```
@@ -79,10 +79,12 @@ Rules of the layering:
   over the HiGHS adapter where the option `bilevel_node_lp_engine` is on
   (the default; `--lp-node-engine none` is the shorthand for off).
 - The standard backend needs the engine for nothing; the engine needs the
-  standard backend for its bootstrap (a standard optimum seeds it), its
-  fallback and the queries it does not serve.
+  standard backend for its fallback, the queries it does not serve and the
+  bounds and basis it reads through the views (it starts from the standard
+  basis, or from the slack basis without one, but needs no standard solve
+  to start).
 - Callers reach it only through hints and the neutral route surface; no
-  caller downcasts to seed, inspect or release it. The probe pass's
+  caller downcasts to start, inspect or release it. The probe pass's
   checkpoint policy and the per-context hint selection live in
   `HighsLpRelaxation`, expressed on that surface, so on a backend without a
   route they reduce to the native warm chain.
@@ -99,7 +101,7 @@ Composite units (`beers/lp_iface/`; all but `BeersLpBackend.h` private to
 | file | contents |
 |---|---|
 | `BeersLpBackend.{h,cpp}` | the composite: forwarding to the standard backend, the engine-state side of every query and edit, the three-lane `solveNative` skeleton (cleanup lane, node route, standard solver), the delegate-owner events |
-| `BeersLpRoute.{h,cpp}` | `BeersLpBackend::BeersLpRoute`: live and saved states, the workspace, edit log and edit history, `trySolve` / `afterNative` / `restore`, seeding, the parent start, the effort charge, row events; `BeersLpNodeStats` (report counters); `BeersLpAdapterConfig` (the composite's knobs, parsed once per process) |
+| `BeersLpRoute.{h,cpp}` | `BeersLpBackend::BeersLpRoute`: live and saved states, the workspace, edit log and edit history, `trySolve` / `afterNative` / `restore`, the engine's own starts, the parent start, the effort charge, row events; `BeersLpNodeStats` (report counters); `BeersLpAdapterConfig` (the composite's knobs, parsed once per process) |
 | `BeersLpBackendReport.cpp` | `BeersLpBackend::reportRoutes()`: the `BEERS_LP_NODE_*` lines (section 6), table-driven, once per backend |
 | `LpRouteTally.{h,cpp}` | the process-wide route tally of the solving report (section 6) |
 | `BeersLpNodeState.h` | `BeersLpNodeState`: one engine state (status mapping, basis tags, exports, the cached status hash and the edit-log epoch; accessor `engine()`); `LpStatusHash`, `lpBasisStatusHash` (the one status hash) |
@@ -507,11 +509,21 @@ Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-repres
   plus a factor mark). A live state still referenced elsewhere is copied
   only when another state is about to overwrite the workspace
   (`BeersLpRoute::makeUnique`, copy before mutate).
-- **Seeding.** After a native Optimal pair-tree solve the engine cold-starts
-  from the native basis and is kept only if it reproduces Optimal with the
-  same objective within 1e-6 relative; a hinted solve with no engine
-  installs the current native basis the same way. Native seed solves are
-  charged in native ticks, installs are not charged.
+- **Starts.** The engine needs no native solve to start. A shaped request
+  with no engine state (the first solve of a workspace, the first after a
+  decline or another native solve) starts the engine cold from the standard
+  backend's basis, or from the slack basis when the standard backend has
+  none (a freshly loaded model), and the engine answers it; the native
+  solver stands behind it only through a decline (section 4.6). No engine
+  state follows a native solve: a native answer is not re-solved by the
+  engine and not checked against it. The cold entry takes the entry
+  perturbation from the slack basis and after a decline whose native solve
+  ended Optimal (that start stands for the native optimum followed by a
+  perturbed warm solve of the next request); the other starts from the
+  native basis stay unperturbed (replays of the first tree solves and the
+  probe copies' first solves end at the native solver's primal point and
+  multiplier mass without it, and the perturbation adds pivots). The
+  report counts `native_starts` and `slack_starts`.
 - **Edit log.** Bound edits fill a `DirtySet`, so a warm solve touches only
   the edited indices; a state reached by a restore takes the edits since its
   epoch from the edit history, else (older than the log, a native solve in
@@ -640,9 +652,9 @@ zero-cost primal start, the root race, the interior point start), re-solves
 of the first root evaluation while LP presolve is still on (tallied
 `unshaped`), every solve of a model with integer columns or without pairs
 (the tree route does not serve them, and the plain-MIP runs keep the native
-LPs), sub-MIP roots, and every other LP object of the root (the probe copies
-until their own first solve, CLNS and heuristic copies, the race lanes,
-the SD probe and EF, the recovery LP). `bilevel_node_lp_root_resolves=off`
+LPs), sub-MIP roots, and every other LP object of the root (CLNS and heuristic
+copies, the race lanes, the SD probe and EF, the recovery LP; the probe
+copies have the probe route from their first solve on). `bilevel_node_lp_root_resolves=off`
 drops the hint. `BEERS_LP_NODE_ROOT` reports the route (section 6).
 
 ### 4.3 Cleanup lane
@@ -715,11 +727,14 @@ is an `LpSolverInterface` of the selected backend; with
 
 ### 4.5 Probe route
 
-- **Pass base.** The probe pass's first (warm) solve stays native; at its
-  Optimal end the pass base is checkpointed through
-  `saveIterateForHints(kLpHintComplProbe | ...)`, which seeds the engine
-  from that native basis. Each forced side restores the checkpoint and
-  replays the bound edits since it.
+- **Pass base.** The probe pass's first (warm) solve carries the probe hint
+  too: on the probe LP copy's first solve the engine starts from the basis
+  the copy inherited (section 4.1, starts). At its Optimal end the pass base
+  is checkpointed through `saveIterateForHints(kLpHintComplProbe | ...)`,
+  which keeps the engine's state; when the native solver answered the base
+  (a decline) no checkpoint is held and the pass chains its sides warm.
+  Each forced side restores the checkpoint and replays the bound edits
+  since it.
 - **Rebase.** Once sides have been decided, the next LP-backed side first
   re-solves the base from the checkpoint and checkpoints it again (its
   effort kept off the probe's gate clock); a capped re-solve keeps its end
@@ -743,9 +758,10 @@ is an `LpSolverInterface` of the selected backend; with
   native pass without them.
 - **Capped sides chain** on LPs with at least 10000 rows
   (`kProbeChainCappedRows`, 2026-10-22).
-- **Copies.** The pre-sniff copy (seeded by one native warm solve against
-  the pass base) and the parallel pass's side workers run on engines of
-  their own backends; no engine state is shared (`beers_unit_lp_threads`).
+- **Copies.** The pre-sniff copy (its first solve, warm against the pass
+  base, starts its engine from the inherited basis and becomes its
+  checkpoint) and the parallel pass's side workers run on engines of their
+  own backends; no engine state is shared (`beers_unit_lp_threads`).
 - **Size gate.** Passes on an LP with at least 500000 nonzeros and 10000 rows
   run natively with the pre-feature mechanics (`kProbeNativeNonzeros`,
   `kProbeNativeRows`): there the engine's losses are path and mechanics (base restarts
@@ -771,7 +787,8 @@ is an `LpSolverInterface` of the selected backend; with
   with the attempted pivots deducted from the iteration limit and the
   elapsed time from the time limit (falling back never resets a budget);
   the result reports `route = kStandardAfterDecline` and its iterations,
-  work and seconds include both parts. A later native Optimal reseeds.
+  work and seconds include both parts. The next shaped request starts the
+  engine from the basis the native solve left (section 4.1, starts).
 - Finite simplex iteration limits are honoured: a finite request overrides
   the sticky configured limit (tree LPs normally carry one of 10000 or
   more); interrupts and wall limits are checked during preparation and
@@ -1172,7 +1189,7 @@ refactor compare every non-timing key of every line.
 
 | line | printed when | keys |
 |---|---|---|
-| `BEERS_LP_NODE_LP` | the backend attempted a node-route solve or seeded | `attempts` (shaped requests), `accepted` (engine answered), `declined` |
+| `BEERS_LP_NODE_LP` | the backend attempted a node-route solve or started an engine | `attempts` (shaped requests), `accepted` (engine answered), `declined` |
 | `BEERS_LP_NODE_DETAIL` | same | `cache_hit` / `cache_miss` (tag lookups of `setBasis`), `size_refused` (workspace refused by shape), `load_refused` (by the engine's load), `accepted_pivots` (buckets 0, 1, 2-4, 5-16, 17+), `no_state_declines`, `finite_iter` (attempts under a finite iteration cap) |
 | `BEERS_LP_NODE_CUTOFF` | node backends | `checks` (full L(y) checks), `below`, `noclaim` (no finite bound), `claims`, `screens`, `screen_skips`, `predicted` (skipped by the failure estimate), `refined` (unrefined bound needed the refined y), `passes` |
 | `BEERS_LP_NODE_PROBE_CUTOFF` | probe backends | `level`, `checks`, `below`, `noclaim`, `claims`, `screens`, `screen_skips` |
@@ -1182,11 +1199,11 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_MIP` | always | `level`, structural `drops`, of which by `row_add` / `row_delete` |
 | `BEERS_LP_NODE_ROWS` | always | append / delete batches and rows, `event_drops` (events that still dropped the engine), `active_deletes`, `block_refactors` (forced by a block slack leaving), reconciliations (`reconciles`, `_appends`, `_drops`, `_active`) |
 | `BEERS_LP_NODE_ROWS_LAYOUT` | always | live row-layout `builds`, `ftran` / `btran` solves through it, `block_entries`, `compaction_refactors` |
-| `BEERS_LP_NODE_SPARSE` | always | `loads`, `seeds`, `seed_failed` (seed did not reproduce the native optimum), `native_starts`, `cold`, `warm`, `full_diffs`, `zero_pivot`, logged `edits`, `status` by engine status, `iters`, `declined_iters`, `log_replays` (restores served by the edit history) |
+| `BEERS_LP_NODE_SPARSE` | always | `loads`, `native_starts` (engine starts from the standard basis), `slack_starts` (from the slack basis), `cold`, `warm`, `full_diffs`, `zero_pivot`, logged `edits`, `status` by engine status, `iters`, `declined_iters`, `log_replays` (restores served by the edit history) |
 | `BEERS_LP_NODE_SPARSE_CACHE` | always | lookups (`hit_self`, `hit_tag`, `hit_same`, `hit_hash`, `cold_restore`), `parent=starts/triggers/held/named`, `kept_peak`, `wrong_unfix`, `derives`, `snapshots` / `snapshot_mb`, `shared_snapshots` / `shared_mb`, `activations`, `activation_failed`; memory: `retained_mb` (last recount), `retained_peak_mb`, `cache_peak_mb`, `kept_peak_mb`, `kept_budget_mb` (the kept budget reached), `peak_epochs`, `peak_tables`, `kept_dead` (released, no holder), `kept_evicted` (live, by the bounds), `kept_released`, `cache_byte_evictions`, `mem_recounts`, `mem_s`; resident: `resident_peak_mb`, `cache_resident_peak_mb`, `epoch_sleeps`, `epoch_wakes`, `sleep_released_mb`, `sleep_gcycles` / `wake_gcycles` (timers only); incremental tally (section 5.4): `tally_walks` (full kept walks: verification and the lean order rule), `tally_verify_mismatch` (must be 0), `tally_sealed_peak` (most kept states counted from the sealed sums) |
 | `BEERS_LP_NODE_SPARSE_DECLINE` | always | decline-path seconds (`engine`, `sync`, `native`), `native_iters`, the solves after a decline (`next_solves`, `next_cold`, `next_activation_refactors`, `next_seconds`), `unproven_native` (native statuses of unproven-infeasibility declines), `unproven_probe`, `strict_failed` (absolute-rule claims whose ray fails the relaxed test, i.e. the claims the relaxed rule declined), `absolute_refused` (finite failing rays the absolute rule refused too) |
 | `BEERS_LP_NODE_SPARSE_TICKS` | always | `charged`, `uncapped` (before the cap), `native_iters`, `native_rate` (native ticks per iteration) |
-| `BEERS_LP_NODE_SPARSE_TIME` | always | seconds of `warm`, `cold`, `declined`, `native`, `seed`, `load`, `derive`, `snapshot`, `activation`, `sync`; `unreliable` by decline reason; `native_after_decline` by native status |
+| `BEERS_LP_NODE_SPARSE_TIME` | always | seconds of `warm`, `cold`, `declined`, `native`, `load`, `derive`, `snapshot`, `activation`, `sync`; `unreliable` by decline reason; `native_after_decline` by native status |
 | `BEERS_LP_NODE_SPARSE_KERNEL` | always | `refactors`, `bound_flips`, `shifts`, `primal_cleanups`, `stalls`, `accuracy`, `weight_seeds`, kernel `gcycles` (refactor, chuzr, btran, price, ratio, ftran, tau, verify, eta; `BEERS_LP_TIMERS=1`), `rejected_rows` |
 | `BEERS_LP_NODE_SPARSE_REFACTORS` | always | refactors by reason, `extra_gcycles`, `pass_gcycles` |
 | `BEERS_LP_NODE_SPARSE_FACTOR` | always | refactor calls and phase cycles, minor builds and their averages (`k`, `nnz`, `fill`, `singletons`, `markowitz`, `dense`, `schur`), dense builds and area |
@@ -1203,15 +1220,16 @@ solving report prints them after `Synthetic ticks` when any LP carried a
 route:
 
 ```
-  LP routes          65223 of 65353 hinted solves answered by the engine, 0 declined
-                     tree: 46218 offered, 46218 answered, 0 declined, 0 unshaped, 0 clamped; it 151077 engine, 0 declined, 0 fallback; 1.80s engine, 0.00s fallback
-                     probe: 200 offered, 200 answered, 0 declined, 0 unshaped, 0 clamped; it 326 engine, 0 declined, 0 fallback; 0.00s engine, 0.00s fallback
-                     cleanup: 18935 offered, 18805 answered, 0 declined, 0 unshaped, 130 clamped; it 115526 engine, 0 declined, 0 fallback; 0.58s engine, 0.00s fallback
-                     bootstrap: 6 loads, 2 seeds (0 refused), 1 cold starts, 0 cold restores, 0 drops
-                     standard: 141 solves, 477 it, 0.01s
+  LP routes          55620 of 55687 hinted solves answered by the engine, 0 declined
+                     tree: 38890 offered, 38890 answered, 0 declined, 0 unshaped, 0 clamped; it 130148 engine, 0 declined, 0 fallback; 1.39s engine, 0.00s fallback
+                     probe: 202 offered, 202 answered, 0 declined, 0 unshaped, 0 clamped; it 329 engine, 0 declined, 0 fallback; 0.00s engine, 0.00s fallback
+                     cleanup: 16588 offered, 16521 answered, 0 declined, 0 unshaped, 67 clamped; it 93334 engine, 0 declined, 0 fallback; 0.43s engine, 0.00s fallback
+                     root: 7 offered, 7 answered, 0 declined, 0 unshaped, 0 clamped; it 70 engine, 0 declined, 0 fallback; 0.00s engine, 0.00s fallback
+                     bootstrap: 6 loads, 4 cold starts (0 from slack), 0 cold restores, 0 drops
+                     standard: 68 solves, 316 it, 0.01s
 ```
 
-(lseu-0.900000, `-r lp-lp -j 1`.)
+(lseu-0.900000, `-r lp-lp -t 60 -j 1`.)
 
 Per class (`tree`, `probe`, `cleanup`, `face`, `root`; the root row is the
 root LP's re-solves, section 4.2): `offered` (hinted requests
@@ -1220,12 +1238,13 @@ on an LP whose route is on) = `answered` (the engine's result returned) +
 `unshaped` (not the route's shape) + `clamped` (a work limit the route does
 not take); iterations of answered solves, of declined attempts and of the
 fallback solves; wall seconds. `bootstrap`: engine workspaces built (model
-loads, both lanes), seeds from a standard optimum and refused seeds, engine
-cold starts from the standard basis, `setBasis` misses (cold restores),
+loads, both lanes), engine cold starts from the standard basis or, without
+one, from the slack basis (counted apart), `setBasis` misses (cold restores),
 structural drops of a loaded workspace. `standard`: every other solve of
 the standard solver on a route-carrying LP, i.e. an LP that was offered at
-least one hinted request (unhinted requests, unshaped requests, the
-bootstrap solves before the first hint); an LP never offered one, such as
+least one hinted request (unhinted requests such as the root LP's first
+solve and the face LP's first solve, unshaped and clamped requests); an LP
+never offered one, such as
 a heuristic's check LP, contributes nothing. Counts and iterations are deterministic in
 serial runs; seconds are wall time. The tally is diagnostics only: nothing
 reads it to decide.
@@ -1324,7 +1343,7 @@ contracts are in the documents named.
 
 | invariant | test |
 |---|---|
-| repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`), maximize models on the node route and the cleanup lane against native (`cleanupMaximize`) | `beers_unit_lp_node_lp` (`beers-test-lp-node-lp`) |
+| repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`), maximize models on the node route and the cleanup lane against native (`cleanupMaximize`), the engine's own starts: first solves from the slack basis on the 27 check LPs of the agreement test against native (`firstSolveWithoutBasis`), a model reload (`restartReload`), the start after a decline (`reseedAfterDecline`) | `beers_unit_lp_node_lp` (`beers-test-lp-node-lp`) |
 | minor LU, epochs, marks, restores, the epoch pool, hyper-sparse vs dense paths (backward difference <= 2e-14, forward <= 1e-13 max(1, kappa_est)) | `beers_unit_lp_factor`, `beers_unit_lp_factor_traces_{traces,compact,ft}` |
 | dual simplex contract: certificates (`testFarkasWithinTolerance`, `testToleranceEdges`: absolute and certified rule), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz, limits and sense (`testMaximizeTwin`: maximize against its negated twin bit for bit and against native's duals; `testInterruptStatus`; `testIterationCap`: the engine's cap through the `testIterationCap` hook, dual loop and primal phase 2; `testTimeLimitOverrun`: a 0.1 s limit on a 150 x 20000 dense LP) | `beers_unit_lp_dual_simplex`, `beers_unit_lp_dual_simplex_workload` |
 | primal simplex from any basis (`Method::kPrimal`, primal phase 1): 240 generated LPs (feasible, infeasible, unbounded; every bound type, degenerate, scaled, both senses) from the slack basis, a random basis and warm after bound edits against the native dual and primal simplex, with independent KKT, Farkas and primal-ray checks; targeted cases (infeasible slack basis, given infeasible basis, degenerate end, free columns, equality rows, infeasible, unbounded after phase 1, `kPrimalIfFeasible`, limits inside phase 1 and their continuation); a 3000 x 4000 LP by kPrimal and kDual | `beers_unit_lp_primal` |
