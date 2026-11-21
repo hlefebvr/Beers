@@ -503,9 +503,11 @@ Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-repres
 ### 4.1 Node lane (pair tree)
 
 - **Shape.** The node engine accepts a request only if it is warm, dual
-  simplex, no presolve, no finite work limit or work deadline, positive
-  iteration and time limits, no raised interrupt, no crossed bound and no
-  node-LP trace armed. Anything else is native.
+  simplex, no presolve, positive iteration and time limits, no raised
+  interrupt, no crossed bound and no node-LP trace armed. Anything else is
+  native. A work limit or work deadline is no shape rule: the engine
+  answers such a request under a work limit of its own (section 4.2, dive
+  route, "Work deadline"; the same rule for every class).
 - **Workspace and states.** One resident workspace per adapter (the model
   loaded once per structural epoch). States in the live slot, the saved
   slot and the cache are pending (a basis to install by a cold start),
@@ -688,8 +690,8 @@ whole root evaluation, in-root restarts included):
 - the re-solve after the iteration-limit recovery installs the interior point
   basis.
 
-The shape test is the tree route's (warm, dual simplex, presolve not on, no
-work limit or deadline, positive limits). The root's requests carry the
+The shape test is the tree route's (warm, dual simplex, presolve not on,
+positive limits). The root's requests carry the
 cutoff (the incumbent's upper limit), the root separation's iteration cap and
 the time limit; a cutoff answer feeds the dual-bound proof and an infeasible
 one the Farkas proof as at the nodes, and the cut separators read their
@@ -808,8 +810,9 @@ and the accessors are those of that tree route; the tally class is `dive`.
 
 - **Work deadline.** In deterministic mode every CLNS node LP carries the
   rung's work deadline (the budget left, in effort units of the LP). The
-  dive class is the one class whose work-limited requests the node route
-  takes. `trySolve` turns the deadline into the work the request may still
+  node route takes a work-limited request of any class the same way (the
+  dive class is the one that sends them in solver runs). `trySolve` turns
+  the deadline into the work the request may still
   be charged, and the engine gets it as `Request::workLimit` in the units of
   its iteration work, divided by `kBeersLpTickScale`, the rate at which the
   effort charge books that work (section 4.8; where the charge cap binds the
@@ -847,10 +850,9 @@ and the accessors are those of that tree route; the tally class is `dive`.
   LP's table too.
 
 `BEERS_LP_NODE_DIVE` reports the route per LP copy (section 6); the tally
-row `dive` sums it over the run. Not on the route: the λ-cleanup LPs of a
-CLNS node, which carry the rung's work deadline and go to the standard
-solver from the cleanup lane (tallied `clamped` in the `cleanup` row,
-section 4.3).
+row `dive` sums it over the run. The λ-cleanup LPs of a CLNS node carry the
+rung's work deadline too; the cleanup lane answers them under the same kind
+of work limit (section 4.3).
 
 ### 4.3 Cleanup lane
 
@@ -860,9 +862,24 @@ engine of its own.
 - **Shape.** Either objective sense, dual simplex (a primal request only as
   the cold primal start from a basis the caller just set), no presolve, no
   crossed bound, no trace or callback chain, positive limits, no raised
-  interrupt. Requests with
-  a work deadline (clamped root-overlay, deterministic-worker and
-  neighbourhood-search cleanup solves) go native.
+  interrupt.
+- **Work limit.** A request with a work limit or work deadline (the root
+  overlay's cleanup LP, the cleanup LPs of a deterministic neighbourhood
+  search, the face LP under its relaxation's deadline) is answered by the
+  lane: the engine gets what the request may still be charged as
+  `Request::workLimit` and stops at the first iteration that starts with it
+  spent. The lane charges the engine's iteration work unscaled (section
+  4.8), so the limit and the charge are in one unit and a limited solve is
+  charged at most its limit plus the last iteration's work. A solve the
+  limit ends is answered `LpStatus::kWorkLimit` with a valid basis, the next
+  lane solve continues warm from it, and a request that arrives with nothing
+  left is a work stop without a pivot. The caller reads the status as it
+  does from the standard solver (the cleanup falls back for that node). A
+  work-limited solve that runs into the lane's iteration cap is finished by
+  the standard solver under the same deadline, like any capped lane solve.
+  (An earlier form, an iteration cap derived from the remaining work, was
+  measured negative in October 2026 and removed: solver_options' Removed
+  options. The limit on the charged work itself needs no rate estimate.)
 - **Warm and cold.** Warm solves apply the column-bound, row-side and cost
   edits since the previous lane solve and run kAuto (primal phase 2 after
   cost-only edits, else dual); cold requests, the first solve and every
@@ -1154,8 +1171,10 @@ LPs, plus an enigma-shaped badly scaled LP), adapter test
   replay traces); against wall at the policy rate the charge is 0.01-5.4x
   (the tick calibration). A wall-fitted model lost at seed-panel scale (the
   tick calibration, removed).
-  Requests with a finite work limit or deadline stay native: the engine's
-  work unit is not the native tick.
+  A request with a finite work limit or deadline is answered under an
+  engine work limit in the units of this charge (node route: the remaining
+  work divided by the scale; cleanup lane: the remaining work), so a
+  deterministic budget binds on the charged quantity itself.
 - The node route's clock is the synthetic ticks plus this charge only. The
   auxiliary-LP terms (scans, presolve, postsolve; `setAuxiliaryWork`, 2026-11-16,
   determinism.md "Auxiliary-LP clock") are set by `make_aux_lp` on the
@@ -1429,7 +1448,7 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_SPARSE_REFACTORS` | always | refactors by reason, `extra_gcycles`, `pass_gcycles` |
 | `BEERS_LP_NODE_SPARSE_FACTOR` | always | refactor calls and phase cycles, minor builds and their averages (`k`, `nnz`, `fill`, `singletons`, `markowitz`, `dense`, `schur`), dense builds and area |
 | `BEERS_LP_NODE_SPARSE_BOXED` | always | Optimal-exit boxed wrong-sign `scans`, `hits`, `flips`, `gcycles` |
-| `BEERS_LP_CLEANUP` | the lane solved | `solves`, `warm`, `cold`, `answered`, `not_shaped`, `fallbacks`, `status` by engine status, `full_edits`, `edits` by kind, `iters`, `primal_iters`, `seconds`, `fallback_seconds`, `ticks`, `unreliable` by reason, `fallback_status`; when non-zero `lane_cap`, `clamp_native`, `cold_slack*`, `primal_start*` |
+| `BEERS_LP_CLEANUP` | the lane solved | `solves`, `warm`, `cold`, `answered`, `not_shaped`, `fallbacks`, `status` by engine status, `full_edits`, `edits` by kind, `iters`, `primal_iters`, `seconds`, `fallback_seconds`, `ticks`, `unreliable` by reason, `fallback_status`; when non-zero `lane_cap`, `work_limited` (solves under a work limit or deadline) with `work_stops` (ended by it), `no_work` (arrived with nothing left), `work_allowed` and `work_charged`, `cold_slack*`, `primal_start*` |
 | `BEERS_LP_CLEANUP_KERNEL` | the lane solved | `refactors`, dual, primal and extra kernel giga-cycles (timers only) |
 
 **Solving-report rows (always on).** Independently of the `BEERS_LP_*` lines,
@@ -1446,20 +1465,26 @@ route:
                      probe: 202 offered, 202 answered, 0 declined, 0 unshaped, 0 clamped; it 329 engine, 0 declined, 0 fallback; 0.00s engine, 0.00s fallback
                      cleanup: 16588 offered, 16521 answered, 0 declined, 0 unshaped, 67 clamped; it 93334 engine, 0 declined, 0 fallback; 0.43s engine, 0.00s fallback
                      root: 7 offered, 7 answered, 0 declined, 0 unshaped, 0 clamped; it 70 engine, 0 declined, 0 fallback; 0.00s engine, 0.00s fallback
+                     not taken by rule: tree time limit 1
+                     padm blocks: 15 continuous solves outside the routes (94 it, 0.00s), 14 MIP solves (0.09s)
+                     padm block LPs: dive 14 offered, 14 answered, 0 declined, 0 unshaped, 0 clamped; standard 1 solves, 0 it
                      bootstrap: 6 loads, 4 cold starts (0 from slack), 0 cold restores, 0 drops
                      recovery: 0 solves restarted from the reached basis, 0 from the entry basis
                      standard: 68 solves, 316 it, 0.01s
 ```
 
-(lseu-0.900000, `-r lp-lp -t 60 -j 1`.)
+(lseu-0.900000, `-r lp-lp -t 60 -j 1`, from before the work-limited
+cleanup solves moved to the engine; the `not taken by rule` and `padm` lines
+are from other runs and appear only when they have something to count.)
 
 Per class (`tree`, `probe`, `cleanup`, `face`, `root`, `mip`, `dive`; the root row is the
 root LP's re-solves, the dive row the heuristic searches' node LPs,
 section 4.2): `offered` (hinted requests
 on an LP whose route is on) = `answered` (the engine's result returned) +
 `declined` (engine attempt, then the standard solver in the same call) +
-`unshaped` (not the route's shape) + `clamped` (a work limit the route does
-not take; the dive class takes them); iterations of answered solves, of declined attempts and of the
+`unshaped` (not the route's shape) + `clamped` (formerly: a work limit the
+route did not take; every route answers work-limited requests now, so the
+column stays 0 and is kept for the format); iterations of answered solves, of declined attempts and of the
 fallback solves; wall seconds. `bootstrap`: engine workspaces built (model
 loads, both lanes), engine cold starts from the standard basis or, without
 one, from the slack basis (counted apart), `setBasis` misses (cold restores),
@@ -1469,9 +1494,25 @@ from the basis the attempt reached or from the basis the solve started from
 (they count as `answered`). `standard`: every other solve of
 the standard solver on a route-carrying LP, i.e. an LP that was offered at
 least one hinted request (unhinted requests such as the root LP's first
-solve and the face LP's first solve, unshaped and clamped requests); an LP
+solve and the face LP's first solve, unshaped requests); an LP
 never offered one, such as
-a heuristic's check LP, contributes nothing. Counts and iterations are deterministic in
+a heuristic's check LP, contributes nothing. `not taken by rule` breaks the
+`unshaped` counts down by class and by the first shape rule the request
+failed: `presolve`, `method`, `start` (not warm, node route), `backend`
+(the standard solver must run: trace, callback chain, crossed bound, or the
+lane could not load the model), `iteration limit` (none left), `time limit`
+(none left, or a configured time limit the request does not carry) and
+`interrupt` (the flag is already raised). `padm blocks` counts the block
+solves of the alternating-direction heuristic, on the thread that runs
+them: continuous blocks are solved outside the routes by the standard
+solver; a MIP block (a binarized leader) is a solver of its own that takes
+the host's node-LP engine controls, and `padm block LPs` repeats, per
+class, the route decisions of the LPs inside those MIP solves (they are
+part of the class rows too) and every solve of the standard solver inside
+them on a backend with an engine: unhinted requests such as a block MIP's
+root LP, unshaped ones and fallbacks. LPs a MIP block
+solves on worker threads (wall-clock mode with several threads) are in the
+class rows only. Counts and iterations are deterministic in
 serial runs; seconds are wall time. The tally is diagnostics only: nothing
 reads it to decide.
 
@@ -1581,7 +1622,9 @@ contracts are in the documents named.
 | no incremental verification accepts what the full pass rejects (cross-check on synthetic sequences and the fixture trace) | `beers_unit_lp_verify_cache`, `_fixture` |
 | no engine state shared across threads | `beers_unit_lp_threads` |
 | dive route: copies agree with the standard solver; a copy on the shared table solves bitwise as a copy that loaded the model; no sharing after a cost edit or a row event; a work limit or deadline that binds ends at the work-limit status with the charged work within 1.1 x the limit, and the solve continues to the optimum; six copies on six threads on one table reproduce their serial traces bitwise | `beers_unit_lp_node_lp` cases `diveRoute`, `diveWorkCap`, `diveCopiesThreads` |
-| dive route on and off prove the same optimum, the on arm answering dive node LPs under their work deadline on shared tables; at three threads in wall-clock mode | `beers_lp_dives_{bmilplib_110_10,bmilplib_410_8,miplp_bmilplib_110_10,j3_rndgraph-25_1-3-3_002}` |
+| dive route on and off prove the same optimum, the on arm answering dive node LPs under their work deadline on shared tables; at three threads in wall-clock mode (PADM on) | `beers_lp_dives_{bmilplib_110_10,bmilplib_410_8,miplp_bmilplib_110_10,j3_rndgraph-25_1-3-3_002}` |
+| cleanup lane under a work limit or deadline: a limit that binds ends at the work-limit status with the charged work within 1.1 x the limit, a valid basis and no standard solve; the next lane solve continues warm to the optimum; a work-limited tree request stops as the dive request does | `beers_unit_lp_node_lp` cases `cleanupWorkCap`, `diveWorkCap` |
+| PADM's MIP blocks take the host's engine controls: their LPs are all attempted by the engine by default, no dive node LP reaches it with `bilevel_node_lp_dives=off`, none at all with the engine off | `beers_lp_padm_blocks_rndgraph-25_1-3-3_002` |
 | reproducible real-data coverage: a native node-LP trace of `bmilplib_110_10` captured at test time, converted by `beers-lp-trace-bases`, with its `.pinopt` sidecar; a missing fixture or zero tested bases fails | `beers_lp_fixture_*` (`BEERS_TEST_LP_FIXTURE_REQUIRED=1`) |
 | probe route, rebase, idle fixings, guard verdicts, value gate and cap-out miss run | `beers_lp_probe_*` |
 | engine on and off prove the same status and objective (and the reference optimum), the on arm answering node LPs on the engine | `beers_lp_off_matched_*` |
