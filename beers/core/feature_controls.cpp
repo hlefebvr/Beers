@@ -446,6 +446,28 @@ namespace beers::core
     return feature_control_value(kDefaults, control);
   }
 
+  std::vector<std::pair<std::string, bool>>
+  node_lp_engine_controls(const FeatureControlFields& fields)
+  {
+    static const std::string kEngine = "bilevel_node_lp_engine";
+    std::vector<std::pair<std::string, bool>> out;
+    for (const FeatureControl& c : feature_controls())
+      {
+        if (c.type != FeatureControlType::kBool) continue;
+        bool engine_control = kEngine == c.name;
+        const std::string needs(c.requires);
+        for (std::size_t start = 0; !engine_control && start < needs.size();)
+          {
+            std::size_t end = needs.find(' ', start);
+            if (end == std::string::npos) end = needs.size();
+            engine_control = needs.compare(start, end - start, kEngine) == 0;
+            start = end + 1;
+          }
+        if (engine_control) out.emplace_back(c.name, fields.*c.bool_field);
+      }
+    return out;
+  }
+
   bool
   feature_controls_equal(const FeatureControlFields& a,
                          const FeatureControlFields& b)

@@ -466,6 +466,19 @@ PadmReformulation::configure_models(IntValue threads, bool output)
       }
 
 void
+PadmReformulation::set_solver_controls(
+  const std::vector<std::pair<std::string, bool>>& controls)
+      {
+	for (const auto& control : controls)
+	  for (Highs* m : {&model_1st_, &model_2nd_})
+	    if (m->setOptionValue(control.first, control.second)
+		!= HighsStatus::kOk)
+	      throw ::beers::util::DefaultException(
+		"PadmReformulation::set_solver_controls",
+		"no on/off solver option '" + control.first + "'");
+      }
+
+void
 PadmReformulation::update_1st(Real penalty_param)
       {
 	// 1. update the linear coeffs, starting from the invariant part

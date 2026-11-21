@@ -1547,7 +1547,8 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
           std::snprintf(line, sizeof(line), "standard %lld solves, %lld it",
                         (long long)rc.block.standard_solves,
                         (long long)rc.block.standard_iterations);
-          cont("padm block LPs: " + rows + line);
+          if (!rows.empty() || rc.block.standard_solves)
+            cont("padm block LPs: " + rows + line);
         }
       }
       std::snprintf(line, sizeof(line),
