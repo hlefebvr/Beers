@@ -214,6 +214,23 @@ void BeersLpBackend::BeersLpRoute::accumulateWorkspace() {
 void BeersLpBackend::BeersLpRoute::drop() {
   if (ws) lpRouteTallyState(LpRouteStateEvent::kDrop);
   noteStructuralDrop(&BeersLpNodeStats::drops_all);
+  release();
+}
+
+void BeersLpBackend::BeersLpRoute::handOverFromRoot() {
+  // The engine state the root's re-solves leave behind (edge weights, the
+  // in-place cut rows, the adaptive choices of the solves) is not the state
+  // a tree starting from that basis would build: continuing from it, the
+  // tree's engine solves take other pivots and decline more often (on
+  // degenerate, badly scaled pair models several times as often), which
+  // changes the trees.  The basis goes to the standard backend; the tree's
+  // first solve reloads the workspace and starts from it.
+  if (ws) ++stats.root_handovers;
+  release();
+}
+
+void BeersLpBackend::BeersLpRoute::release() {
+  root_state = false;
   abandon();
   saved.reset();
   store.clear();
@@ -714,6 +731,9 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
   }
   // a root LP re-solve (the main MIP's root LP, past its first solve).
   attempt.root = !attempt.probe && (request.hints & kLpHintBilevelRoot) != 0;
+  if (root_state && !attempt.root && !attempt.probe &&
+      (request.hints & kLpHintBilevelPairTree))
+    handOverFromRoot();
   if (attempt.root && enabled) {
     ++stats.root_solves;
     if (attempt.shape) {
@@ -750,6 +770,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     }
   }
   if (attempt.shape) {
+    if (attempt.root) root_state = true;
     ++stats.attempts;
     if (iteration_limit < kLpCountInf) ++stats.finite_iteration_attempts;
     const int64_t native_starts_before = stats.native_starts;

@@ -202,6 +202,7 @@ void BeersLpBackend::reportRoutes() {
         .i("iters", s.root_iterations)
         .i("native_starts", s.root_native_starts)
         .i("loads", s.root_loads)
+        .i("handovers", s.root_handovers)
         .named("unreliable", reasons, declines, nreasons)
         .named("unshaped", kUnshaped, unshaped, 5)
         .emit();

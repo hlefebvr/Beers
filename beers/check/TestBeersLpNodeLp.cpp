@@ -1249,6 +1249,35 @@ void rootCutLoop() {
   }
 }
 
+// The hand-over from the root route to the tree: root re-solves keep their
+// workspace; the first tree solve after them starts on a fresh workspace from
+// the root's final basis (one load, one native start), once.
+void rootHandOver() {
+  const uint32_t root=kLpHintBilevelRoot|kLpHintBilevelPairTree;
+  BeersLpKernel kernel,reference;
+  setup(kernel,smallModel(),true); setup(reference,smallModel(),false);
+  compareSparse(kernel,reference,"handover first solve",kLpInf,kLpHintNone);
+  auto tighten=[&](int j,double lo,double up) {
+    kernel.changeColBounds(1,&j,&lo,&up); reference.changeColBounds(1,&j,&lo,&up);
+  };
+  const BeersLpNodeStats& s=kernel.nodeStats();
+  tighten(0,1,10);
+  compareSparse(kernel,reference,"handover root re-solve",kLpInf,root);
+  tighten(1,0,9);
+  compareSparse(kernel,reference,"handover second root re-solve",kLpInf,root);
+  check(s.root_accepted==2 && s.root_handovers==0,"handover: root re-solves keep the workspace");
+  const int64_t loads=s.loads, starts=s.native_starts;
+  tighten(0,1.5,10);
+  compareSparse(kernel,reference,"handover tree solve");
+  check(s.root_handovers==1,"handover: the first tree solve hands over");
+  check(s.loads==loads+1 && s.native_starts==starts+1,
+        "handover: the tree starts on a fresh workspace from the root's basis");
+  check(kernel.lastResult().route==LpSolveRoute::kSpecialised,"handover: the tree solve is the engine's");
+  tighten(1,0.5,9);
+  compareSparse(kernel,reference,"handover second tree solve");
+  check(s.root_handovers==1 && s.loads==loads+1,"handover: once");
+}
+
 void neutralRoutes() {
   const uint32_t probe = kLpHintComplProbe | kLpHintBilevelPairTree;
   std::unique_ptr<LpSolverInterface> lp = createLpSolver();
@@ -1330,7 +1359,7 @@ int main(int argc,char** argv) {
     scenarios(); fixedRelease(); finiteIterations(); iterationOverride();
     sparseScenarios(); sparseScaledInfeasible(); sparseRandomSequences(); sparseSharedSnapshots(); sparseWorkCharge();
     sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth(); keptTallyIncremental();
-    rawObjectiveEscape(); routingHints(); rootCutLoop(); neutralRoutes(); cleanupStartVertex();
+    rawObjectiveEscape(); routingHints(); rootCutLoop(); rootHandOver(); neutralRoutes(); cleanupStartVertex();
     cleanupMaximize();
     denseSequence(12,80,false); denseSequence(13,80,false);
     std::cout<<"Beers LP node-LP tests passed\n";

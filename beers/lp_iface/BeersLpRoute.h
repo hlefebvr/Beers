@@ -149,6 +149,8 @@ struct BeersLpNodeStats {
   int64_t root_solves = 0, root_shaped = 0, root_accepted = 0,
           root_declined = 0;
   int64_t root_iterations = 0, root_native_starts = 0, root_loads = 0;
+  // Hand-overs from the root's workspace to the tree (handOverFromRoot).
+  int64_t root_handovers = 0;
   int64_t root_unreliable[beers::lp::kDeclineCount] = {};
   int64_t root_unshaped[5] = {0, 0, 0, 0, 0};
 };
@@ -182,6 +184,11 @@ class BeersLpBackend::BeersLpRoute {
   // abandon, saved and cached states dropped, workspace dropped (its
   // counters accumulated); structural, cost, option or raw changes.
   void drop();
+  // The first tree request after root re-solves: the tree starts from the
+  // root's final basis on a fresh workspace (abandon, then the states and
+  // the workspace dropped as in drop, not counted as a structural drop),
+  // as it does when the root's re-solves ran natively.
+  void handOverFromRoot();
   void accumulateWorkspace();
   // The workspace (built from the incumbent LP on first use); false if the
   // model is refused.
@@ -298,6 +305,9 @@ class BeersLpBackend::BeersLpRoute {
   // their workspace runs without the entry cost perturbation (see
   // workspace()).
   bool mip_lp = false;
+  // The workspace has served root re-solves since it was loaded or handed
+  // over (see handOverFromRoot).
+  bool root_state = false;
   // Checkpoint cache and kept states; reads live, saved and ws by reference.
   BeersLpStartStore store;
   BeersLpNodeStats stats;
@@ -319,6 +329,8 @@ class BeersLpBackend::BeersLpRoute {
   bool unproven_decline = false;  // last engine attempt: unproven_infeasible
 
  private:
+  // The common part of drop and handOverFromRoot.
+  void release();
   bool solveOnce(const LpSolveRequest& request, LpCount iteration_limit,
                  std::chrono::steady_clock::time_point whole_start,
                  LpSolveResult& result, LpCount& attempted);
