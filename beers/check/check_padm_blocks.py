@@ -1,18 +1,26 @@
 #!/usr/bin/env python3
 """
 CTest helper: the block solvers of PADM take the node-LP engine controls
-of the solve they work for.  The instance must be one whose PADM first
-block is a MIP (a binarized leader), so a block solve has LPs of its own:
-tree nodes, dives of the stock heuristics, sub-MIPs.
+of the solve they work for, and PADM's continuous linear block LPs go to
+the engine (bilevel_node_lp_padm_blocks).  The instance must be one whose
+PADM first block is a MIP (a binarized leader), so a block solve has LPs
+of its own: tree nodes, dives of the stock heuristics, sub-MIPs.  Its
+second block is a continuous LP.
 
-Three runs, one thread, deterministic mode:
+Four runs, one thread, deterministic mode:
 
   default                       the LP routes block must have a
                                 `padm blocks` line with MIP solves and a
                                 `padm block LPs` line whose hinted requests
                                 were all attempted by the engine (answered
                                 + declined = offered > 0, none unshaped or
-                                clamped);
+                                clamped); and a `padm block` class row
+                                whose requests were all attempted by the
+                                engine, most of them answered;
+  bilevel_node_lp_padm_blocks=off
+                                no `padm block` row: no continuous block
+                                LP was offered to the engine; the MIP
+                                blocks' LPs still are;
   bilevel_node_lp_dives=off     no `dive` row anywhere in the run, block
                                 solves included, and no dive entry in the
                                 `padm block LPs` line;
@@ -20,7 +28,7 @@ Three runs, one thread, deterministic mode:
                                 run, block solves included, was offered to
                                 the engine.
 
-All three must prove the same optimum (the reference optimum where
+All four must prove the same optimum (the reference optimum where
 reference_optima.txt knows the instance).
 
 Usage:
@@ -68,9 +76,12 @@ def run(args, options):
     r["objective"] = float(m.group(1)) if m else None
     r["routes"] = re.search(r"^\s+LP routes\s", out, re.M) is not None
     r["dive_row"] = re.search(r"^\s+dive: \d+ offered", out, re.M) is not None
-    m = re.search(r"^\s+padm blocks: (\d+) continuous solves outside the "
-                  r"routes \((\d+) it, [\d.]+s\), (\d+) MIP solves", out, re.M)
+    m = re.search(r"^\s+padm blocks: (\d+) continuous solves "
+                  r"\((\d+) it, [\d.]+s\), (\d+) MIP solves", out, re.M)
     r["blocks"] = tuple(int(x) for x in m.groups()) if m else None
+    m = re.search(r"^\s+padm block: (\d+) offered, (\d+) answered, "
+                  r"(\d+) declined, (\d+) unshaped, (\d+) clamped", out, re.M)
+    r["block_row"] = tuple(int(x) for x in m.groups()) if m else None
     m = re.search(r"^\s+padm block LPs: (.*)$", out, re.M)
     r["block_lps"] = {}
     if m:
@@ -89,16 +100,39 @@ def main():
     args = ap.parse_args()
     runs = [("DEFAULT", run(args, [])),
             ("DIVES-OFF", run(args, ["bilevel_node_lp_dives=off"])),
-            ("ENGINE-OFF", run(args, ["bilevel_node_lp_engine=off"]))]
+            ("ENGINE-OFF", run(args, ["bilevel_node_lp_engine=off"])),
+            ("BLOCKS-OFF", run(args, ["bilevel_node_lp_padm_blocks=off"]))]
     ok = True
     for name, r in runs:
         print(f"{name}: status={r['status']} objective={r['objective']} "
               f"routes={r['routes']} dive_row={r['dive_row']} "
-              f"blocks={r['blocks']} block_lps={r['block_lps']} rc={r['rc']}")
+              f"blocks={r['blocks']} block_row={r['block_row']} "
+              f"block_lps={r['block_lps']} rc={r['rc']}")
         if r["status"] != "Optimal" or r["objective"] is None or r["rc"] != 0:
             print(f"FAIL: {name} did not prove an optimum")
             ok = False
-    on, dives_off, engine_off = (r for _, r in runs)
+    on, dives_off, engine_off, blocks_off = (r for _, r in runs)
+    row = on["block_row"]
+    if not row or row[0] <= 0:
+        print("FAIL: no continuous block LP was offered to the engine "
+              "(no `padm block` row in the default run)")
+        ok = False
+    elif row[1] + row[2] != row[0] or row[3] != 0 or row[4] != 0:
+        print("FAIL: continuous block LPs bypassed the engine "
+              f"(offered {row[0]}, answered {row[1]}, declined {row[2]}, "
+              f"unshaped {row[3]}, clamped {row[4]})")
+        ok = False
+    elif 2 * row[1] < row[0]:
+        print(f"FAIL: the engine answered {row[1]} of {row[0]} continuous "
+              "block LPs")
+        ok = False
+    if blocks_off["block_row"]:
+        print("FAIL: a continuous block LP was offered to the engine with "
+              "bilevel_node_lp_padm_blocks=off")
+        ok = False
+    if not blocks_off["blocks"] or blocks_off["blocks"][0] <= 0:
+        print("FAIL: the blocks-off run solved no continuous block")
+        ok = False
     if not on["blocks"] or on["blocks"][2] <= 0:
         print("FAIL: the default run solved no MIP block (vacuous: the "
               "instance has no MIP first block, or PADM did not run)")

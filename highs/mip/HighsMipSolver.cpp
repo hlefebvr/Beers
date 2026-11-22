@@ -1558,12 +1558,14 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
           cont("heuristic solves answered by a primal second attempt: " +
                retries);
       }
-      // The blocks of the alternating-direction heuristic: its plain-LP
-      // block solves pass no route; the LPs inside its MIP block solves
-      // are part of the class rows above and repeated here.
+      // The blocks of the alternating-direction heuristic: its continuous
+      // block solves (the linear ones are LP-interface solves, in the
+      // `padm block` row above when they are routed; a quadratic block is
+      // a solver object and passes no route); the LPs inside its MIP block
+      // solves are part of the class rows above and repeated here.
       if (rc.block.lp_solves || rc.block.mip_solves) {
         std::snprintf(line, sizeof(line),
-                      "padm blocks: %lld continuous solves outside the routes "
+                      "padm blocks: %lld continuous solves "
                       "(%lld it, %.2fs), %lld MIP solves (%.2fs)",
                       (long long)rc.block.lp_solves,
                       (long long)rc.block.lp_iterations,

@@ -470,6 +470,9 @@ class BeersLpBackend::BeersLpRoute {
   // The solve in progress is a heuristic's auxiliary LP: a verified
   // unbounded answer of the primal simplex after cost edits is its answer.
   bool aux_solve = false;
+  // The solve in progress is an auxiliary LP's warm request for the primal
+  // simplex: the engine's primal simplex runs it.
+  bool primal_request = false;
   // The tally class of this backend's auxiliary requests (the heuristic
   // that owns the LP; BeersLpBackend::setAuxiliaryClass).
   LpRouteClass aux_class = LpRouteClass::kDvs;

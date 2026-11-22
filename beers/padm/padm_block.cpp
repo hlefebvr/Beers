@@ -375,6 +375,8 @@ PadmBlock::solve_lp(Real time_limit, double tick_clamp,
   const bool clamp = tick_clamp > 0.0 || stop;
   if (tick_clamp > 0.0) request.work_limit = tick_clamp;
   request.interrupt = stop;
+  // The engine composite answers the request where the block is routed.
+  request.hints = ::beers::util::aux_lp_hints(*lp_);
 
   const bool tracing = padm_block_detail::subsolve_trace();
   seen_ = ClampObservation();
@@ -388,7 +390,9 @@ PadmBlock::solve_lp(Real time_limit, double tick_clamp,
     HighsLpBackend* backend = nullptr;
     ~ChainScope() { if (backend) backend->setCallbackChain(nullptr, nullptr); }
   } chain;
-  if (tracing && clamp)
+  // (Not on a routed block: a callback chain keeps every solve on the
+  // standard solver.  The trace then prints no readings.)
+  if (tracing && clamp && request.hints == kLpHintNone)
     if (HighsLpBackend* backend = HighsLpBackend::from(lp_.get()))
       {
         PadmBlock* self = this;

@@ -685,6 +685,9 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
       mip_lp && ((request.hints & kLpHintBilevelRoot) != 0 ||
                  (cold_solve && cold && perturb_start));
   if (solve_perturb) ws->ds.config().entryPerturb = true;
+  // An auxiliary LP's primal request: primal phase 2 from a primal
+  // feasible state (after cost edits), primal phase 1 first from any other.
+  if (primal_request) engine_request.method = beers::lp::Method::kPrimal;
   const auto start = std::chrono::steady_clock::now();
   beers::lp::Result res = engine.solve(edits, engine_request);
   if (solve_perturb) ws->ds.config().entryPerturb = false;
@@ -952,10 +955,16 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
                  !(request.hints & (kLpHintComplProbe | kLpHintBilevelRoot));
   const bool work_limited =
       request.work_limit < kLpInf || request.work_deadline < kLpInf;
+  // An auxiliary LP may ask for the primal simplex (the block LPs of the
+  // alternating-direction heuristic re-solve with it after their cost
+  // edits): the engine's primal simplex answers it.
+  const LpMethod resolved_method = standard().resolvedMethod(request.method);
+  const bool aux_primal =
+      attempt.aux && resolved_method == LpMethod::kPrimalSimplex;
   attempt.shape =
       enabled && (request.hints & routed) &&
       request.start == LpStart::kWarm && !standard().nativeSolveRequired() &&
-      standard().resolvedMethod(request.method) == LpMethod::kDualSimplex &&
+      (resolved_method == LpMethod::kDualSimplex || aux_primal) &&
       (attempt.aux || request.presolve != LpToggle::kOn) &&
       iteration_limit > 0 &&
       (request.time_limit < kLpInf ||
@@ -1038,8 +1047,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
       const LpRouteRefusal rule =
           request.start != LpStart::kWarm ? LpRouteRefusal::kStart
           : standard().nativeSolveRequired() ? LpRouteRefusal::kBackend
-          : standard().resolvedMethod(request.method) !=
-                  LpMethod::kDualSimplex
+          : resolved_method != LpMethod::kDualSimplex && !aux_primal
               ? LpRouteRefusal::kMethod
           : request.presolve == LpToggle::kOn && !attempt.aux
               ? LpRouteRefusal::kPresolve
@@ -1088,8 +1096,10 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     work_left = work_limited ? work_stop - effort_before : kLpInf;
     const auto engine_start = std::chrono::steady_clock::now();
     aux_solve = attempt.aux;
+    primal_request = aux_primal;
     bool ok =
         solve(request, iteration_limit, whole_start, result, attempt.attempted);
+    primal_request = false;
     if (!ok && attempt.aux && ws &&
         (iteration_limit == kLpCountInf ||
          attempt.attempted < iteration_limit)) {

@@ -409,9 +409,11 @@ LpReturn HighsLpBackend::reduceModel(double time_limit,
   r->component.init(lp, r->timer);
   r->component.options_ = &r->options;
   const HighsPresolveStatus status = r->component.run();
-  if (config_.work == HighsLpWork::kAuxiliary)
+  if (config_.work == HighsLpWork::kAuxiliary ||
+      config_.work == HighsLpWork::kBlock)
     reduction.work =
-        kAuxTicksPerPresolveWork *
+        (config_.work == HighsLpWork::kBlock ? kPolicyTicksPerPresolveWork
+                                             : kAuxTicksPerPresolveWork) *
         (double(lp.a_matrix_.numNz()) +
          kReductionWorkPerRowCol * double(lp.num_row_ + lp.num_col_) +
          r->component.matrix_edits);

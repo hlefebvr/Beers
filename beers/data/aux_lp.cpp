@@ -113,10 +113,25 @@ aux_lp_hints(const LpSolverInterface& lp)
 std::unique_ptr<LpSolverInterface>
 make_lp_from(const Highs& source, HighsLpWork work)
     {
-      std::unique_ptr<LpSolverInterface> lp =
-          createLpSolver(LpNodeEngine::kNone);
+      // A PADM block (the block clock) with the node-LP engine and its
+      // PADM-block control on in the block's options (the host hands its
+      // engine controls to the block's solver object): the instance is the
+      // engine composite over the same backend, and every solve of it
+      // carries aux_lp_hints.
+      const HighsOptions& options = source.getOptions();
+      const bool routed = work == HighsLpWork::kBlock &&
+                          options.bilevel_node_lp_engine &&
+                          options.bilevel_node_lp_padm_blocks;
+      std::unique_ptr<LpSolverInterface> lp = createLpSolver(
+          routed ? LpNodeEngine::kBeersLp : LpNodeEngine::kNone);
       HighsLpBackend* backend = HighsLpBackend::from(lp.get());
       if (!backend) return nullptr;
+      if (BeersLpBackend* composite = BeersLpBackend::from(lp.get()))
+        {
+          // The node route alone: these LPs carry no cleanup hint.
+          composite->enableCleanup(false);
+          composite->setAuxiliaryClass(LpRouteClass::kPadmBlock);
+        }
       // Everything the solver object was configured with (output, threads,
       // method, tolerances), so the LP solves as that object would have.
       if (backend->passHighsOptions(source.getOptions()) == HighsStatus::kError)

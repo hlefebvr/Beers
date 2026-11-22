@@ -214,8 +214,8 @@ class BeersLpBackend : public LpSolverInterface {
   void enableCleanup(bool on);
   bool cleanupEnabled() const;
   // The tally class of this LP's auxiliary requests (kLpHintAuxiliary):
-  // the heuristic that owns the LP (LpRouteClass::kDvs, kCompletion or
-  // kPolish; any other class is ignored).  clone() keeps it.
+  // the heuristic that owns the LP (LpRouteClass::kDvs, kCompletion,
+  // kPolish or kPadmBlock; any other class is ignored).  clone() keeps it.
   void setAuxiliaryClass(LpRouteClass cls);
   // Test hook (fault injection): the cold route discards the solves of
   // these stages (bit 1 << LpColdStage) as declines.

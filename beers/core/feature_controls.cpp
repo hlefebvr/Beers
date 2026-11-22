@@ -358,6 +358,11 @@ namespace beers::core
              "Node-LP engine: the auxiliary LPs of the dual vertex search, "
              "the completion and the polish heuristic go to the engine",
              "", "bilevel_node_lp_engine"),
+      on_off("bilevel_node_lp_padm_blocks",
+             &F::bilevel_node_lp_padm_blocks,
+             "Node-LP engine: the continuous linear block LPs of the PADM "
+             "heuristic go to the engine",
+             "", "bilevel_node_lp_engine"),
       selector("bilevel_node_relaxation", &F::bilevel_node_relaxation,
                "Node relaxation of the tree search: a name registered with "
                "beers::registerNodeRelaxation (beers/node); \"default\" is "

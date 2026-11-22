@@ -132,7 +132,8 @@ class HighsLpBackend : public LpSolverInterface {
   // postsolve stack undone on the reduced LP's solution and basis, with
   // the basis refined as before the clean-up solve of Highs::run.  The
   // Highs object's solver state is not touched.  On an auxiliary LP
-  // (HighsLpWork::kAuxiliary) the reduction reports its presolve work in ticks.
+  // (HighsLpWork::kAuxiliary) the reduction reports its presolve work in
+  // ticks, on a block LP (HighsLpWork::kBlock) in policy ticks.
   LpReturn reduceModel(double time_limit, LpReduction& reduction) override;
   LpReturn expandReduced(const LpBasis& reduced_basis,
                          const std::vector<double>& col_value_reduced,

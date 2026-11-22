@@ -60,7 +60,8 @@ namespace beers
 
     // The primal heuristics whose auxiliary LPs the node-LP engine answers
     // (bilevel_node_lp_heuristic_lps): the owner of an LP, and its row in
-    // the LP-route tally.
+    // the LP-route tally.  (PADM's block LPs have a control and a factory
+    // of their own: make_lp_from.)
     enum class AuxLpOwner { kDvs, kCompletion, kPolish };
     // make_aux_lp for an LP of `owner` in a solve whose options are those
     // of `host`: with the node-LP engine and its heuristic-LP control on,
@@ -79,6 +80,10 @@ namespace beers
     // its solver state is not carried) whose effort() and request work
     // limits count `work` (HighsLpBackend::setWorkAccounting).  nullptr when
     // the factory is not the HiGHS backend or the options or the load fail.
+    // A PADM block (work kBlock) with the node-LP engine and
+    // bilevel_node_lp_padm_blocks on in the source's options is the engine
+    // composite over that backend (tally class `padm block`), and every
+    // solve of it carries aux_lp_hints.
     std::unique_ptr<LpSolverInterface> make_lp_from(const Highs& source,
                                                     HighsLpWork work);
 
