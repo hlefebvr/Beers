@@ -547,7 +547,9 @@ void engineSolve(const LpModel& model, const LpBasis& basis, const LpRequestDump
   if (c == BeersConfig::kNode && (d.request.hints & kLpHintBilevelRoot))
     r.perturbColdEntry = true;
   if (o.cold_entry >= 0) r.perturbColdEntry = o.cold_entry == 1;
-  if (c == BeersConfig::kLane && r.iterationLimit > 1000) r.iterationLimit = 1000;
+  // The lane's cold solves run the exact weight update
+  // (BeersLpCleanupLane::solve).
+  if (c == BeersConfig::kLane && !warm) r.exactWeightsAfter = 0;
   r.timeLimit = std::max(0.0, time_left - out.load_s);
   beers::lp::Edits bounds;
   bounds.full = true;

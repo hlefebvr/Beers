@@ -292,7 +292,7 @@ enum LpHint : uint32_t {
   kLpHintNoQualityMeasures = 1u << 8,
   // Class marker, with kLpHintBilevelCleanup: the face LP of the
   // face-canonical branching point, as opposed to the lambda-cleanup LP.  A
-  // backend may size a specialised solver's iteration cap by it.
+  // backend may tell the two apart by it (class tallies, solve settings).
   kLpHintFaceLp = 1u << 9,
   // A warm re-solve of the main MIP's root LP after its first solve
   // since the model was loaded: a separation round's re-solve after cut

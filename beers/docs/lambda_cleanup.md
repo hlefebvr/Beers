@@ -503,6 +503,13 @@ tie-break) were removed.
 
 ## The lane cap on warm solves (2026-10-31)
 
+Superseded on 2026-11-22: the lane has no cap any more. The counts below
+are now the points from which a warm lane solve runs exact weights, cold
+solves run them from the start, and the lane finishes every such solve
+itself ([beers_lp.md](beers_lp.md#43-cleanup-lane), cold and long solves).
+The capped calls described here did not converge on the lane because of
+its approximate weight update, not because of the LPs.
+
 Report: pin-node-lp report on the λ-cleanup lane after its 1000-iteration cap.
 The resident lane (Beers LP) hands a solve past its cap -- max(1000, 3 x the
 EWMA of its Optimal iterations) -- to the native solver warm from its

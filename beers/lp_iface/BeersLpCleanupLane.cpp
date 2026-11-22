@@ -10,10 +10,13 @@
 #include "beers/lp_iface/LpRouteTally.h"
 
 namespace {
-// Lane cap (see solve): kLaneCapMult x the iterations of the lane's recent
-// Optimal solves, at least kLaneCapMin.
-constexpr double kLaneCapMult = 3;
-constexpr double kLaneCapMin = 1000;
+// A lane solve counts as long (see solve) from kLongSolveMult x the
+// iterations of the lane's recent short Optimal solves on, at least
+// kLongSolveMin, and at least kLongSolveMinWarm on a warm lambda-cleanup
+// solve.
+constexpr double kLongSolveMult = 3;
+constexpr double kLongSolveMin = 1000;
+constexpr double kLongSolveMinWarm = 5000;
 // The lane's entry perturbation applies on cleanup LPs with at least this
 // many rows.
 constexpr int kLanePerturbRows = 1000;
@@ -161,33 +164,32 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
   const double work_allowed =
       work_limited ? std::max(0.0, native_work_stop - lp_.effort()) : kLpInf;
   if (work_limited) req.workLimit = work_allowed;
-  // Lane cap: a solve that runs past kLaneCapMult x the iterations of the
-  // lane's recent Optimal solves (at least kLaneCapMin) is handed to the native
-  // solver warm from the engine's basis.  Without it one hard call on a
-  // large, dual-degenerate cleanup LP leaves the engine at a far,
-  // half-repaired state, the next warm solves inherit it and run to the
-  // iteration limit, and run()'s cold retry restarts from the slack basis.
-  //
-  // A warm lambda-cleanup solve gets the floor cap_min_warm_ (5000)
-  // instead of 1000: past 1000 iterations those solves are the node-to-node
-  // re-solves of big LPs, which the lane finishes cheaper than the native
-  // solver, while a lower cap hands them over and makes the next call
-  // restart the lane cold.  Cold starts keep 1000: on the huge LPs the
-  // native finish is the better solver after a cold start.  The face LP
-  // keeps 1000 (its decline switch counts caps).
-  LpCount lane_cap = kLpCountInf;
+  // Weights.  The lane's engine runs the approximate weight update: the
+  // cheaper one per iteration, and good over the few hundred pivots of a
+  // warm node-to-node re-solve, which starts from weights the previous
+  // solve left near the edge norms.  Over a cold start and over a long
+  // solve it loses the edge norms and takes a multiple of the exact rule's
+  // iterations (a 33000-row cleanup LP from the slack basis: 101777
+  // iterations against 33476 with exact weights and 34429 on the standard
+  // solver; cold from an optimal basis of the previous node, 11 LPs: 20940
+  // against 7764 and 7043).  So
+  //  - a cold solve (a start from a basis, whose install seeds exact
+  //    weights) runs the exact update from its first iteration;
+  //  - a warm solve that turns out long, i.e. reaches kLongSolveMult x the
+  //    iterations of the lane's recent short Optimal solves (at least
+  //    kLongSolveMin; kLongSolveMinWarm on a warm lambda-cleanup solve:
+  //    below that those are the node-to-node re-solves of big LPs), seeds
+  //    exact weights there and finishes with the exact update
+  // (Request::exactWeightsAfter).  The lane answers every such solve
+  // itself, up to the limits its caller set.
   const bool cold =
       need_cold_ || request.start == LpStart::kCold || !ds.hasState();
-  {
-    const double floor = !cold && !(request.hints & kLpHintFaceLp)
-                             ? std::max(kLaneCapMin, cap_min_warm_)
-                             : kLaneCapMin;
-    const double cap = std::max(floor, kLaneCapMult * it_ewma_);
-    if (cap < double(req.iterationLimit)) {
-      lane_cap = LpCount(std::ceil(cap));
-      req.iterationLimit = lane_cap;
-    }
-  }
+  const double long_floor = !cold && !(request.hints & kLpHintFaceLp)
+                                ? std::max(kLongSolveMin, kLongSolveMinWarm)
+                                : kLongSolveMin;
+  const LpCount long_at =
+      LpCount(std::ceil(std::max(long_floor, kLongSolveMult * it_ewma_)));
+  req.exactWeightsAfter = cold ? 0 : long_at;
   const double* col_cost = lp_.colCostData();
   const double* col_lower = lp_.colLowerData();
   const double* col_upper = lp_.colUpperData();
@@ -331,13 +333,6 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
         result.native_status = lp_.nativeStatusCode(LpStatus::kInterrupted);
         break;
       }
-      if (lane_cap < kLpCountInf && res.iterations >= lane_cap) {
-        // The lane's own cap, not the caller's limit: native finishes.
-        ++stats_.cap_declines;
-        stats_.cap_iterations += res.iterations;
-        answered = false;
-        break;
-      }
       result.status = LpStatus::kIterationLimit;
       result.native_status = lp_.nativeStatusCode(LpStatus::kIterationLimit);
       break;
@@ -357,14 +352,21 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
   if (!res.objectiveIsBound && res.status != beers::lp::Status::kOptimal &&
       res.status != beers::lp::Status::kUnbounded)
     result.objective = ds.maximize() ? kLpInf : -kLpInf;
-  if (res.status == beers::lp::Status::kOptimal && res.iterations >= 0)
+  const bool long_solve = res.iterations >= long_at;
+  if (long_solve) {
+    ++stats_.long_solves;
+    stats_.long_iterations += res.iterations;
+    if (res.status == beers::lp::Status::kOptimal) ++stats_.long_optimal;
+  }
+  // The long-solve count follows the short solves only: a long one would
+  // move it past the solves it is there for.
+  if (res.status == beers::lp::Status::kOptimal && !long_solve)
     it_ewma_ = it_ewma_ > 0 ? 0.875 * it_ewma_ + 0.125 * double(res.iterations)
                             : double(res.iterations);
   if (!answered) {
     // One native solve, warm from the engine's basis; the lane restarts
     // from the native basis afterwards (solveNative clears clean state).
-    if (res.status != beers::lp::Status::kIterationLimit)
-      ++stats_.unreliable[int(res.reason)];
+    ++stats_.unreliable[int(res.reason)];
     need_cold_ = true;
     if (ds.hasState()) {
       LpBasis basis;
@@ -407,9 +409,10 @@ void BeersLpCleanupLane::report() const {
   for (int i = 0; i < kLpStatusCount; ++i)
     std::fprintf(stderr, "%s%lld", i ? "," : "",
                  (long long)s.fallback_status[i]);
-  if (s.cap_declines)
-    std::fprintf(stderr, " lane_cap=declines:%lld,iters:%lld",
-                 (long long)s.cap_declines, (long long)s.cap_iterations);
+  if (s.long_solves)
+    std::fprintf(stderr, " long=solves:%lld,optimal:%lld,iters:%lld",
+                 (long long)s.long_solves, (long long)s.long_optimal,
+                 (long long)s.long_iterations);
   if (s.work_limited)
     std::fprintf(stderr,
                  " work_limited=%lld work_stops=%lld no_work=%lld "

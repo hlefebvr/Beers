@@ -12,9 +12,10 @@
 // costs; either objective sense.  Contract: Optimal (verified), Infeasible
 // only with a Farkas ray verified with every bound relaxed by tolP (as on
 // the node lane), Unbounded only verified, Cutoff, the caller's iteration
-// and time limits and Interrupted; Unreliable / NotSolved, the lane's own
-// iteration cap and the engine's internal cap fall back to ONE native solve
-// warm from the engine's basis.  No entry perturbation below 1000 rows
+// and time limits and Interrupted; Unreliable / NotSolved and the engine's
+// internal cap fall back to ONE native solve warm from the engine's basis.
+// A cold or long solve stays on the lane: cold solves, and warm ones from
+// the long-solve count on (see solve), run the engine's exact weights.  No entry perturbation below 1000 rows
 // (kLanePerturbRows).  The native model is always kept current (the
 // fallback), its solution is not.  A request with a work limit or work
 // deadline is answered under an engine work limit of what the request may
@@ -47,9 +48,10 @@ struct BeersLpCleanupStats {
   int64_t edits_col = 0, edits_row = 0, edits_cost = 0;
   int64_t iterations = 0, primal_iterations = 0;
   double seconds = 0, fallback_seconds = 0, ticks = 0;
-  // Lane cap: solves stopped by the lane's own iteration cap (then
-  // re-solved natively).
-  int64_t cap_declines = 0, cap_iterations = 0;
+  // Long solves: those that reached the lane's long-solve count (warm
+  // ones go on with exact weights from there, cold ones run them from the
+  // start), the Optimal ones among them, their iterations.
+  int64_t long_solves = 0, long_optimal = 0, long_iterations = 0;
   // Work-limited requests: those the limit ended (work-limit status),
   // those that arrived with nothing left, and the work they were allowed
   // and charged (the allowance of a request is what its limit or deadline
@@ -123,10 +125,7 @@ class BeersLpCleanupLane {
 
   LpSolverInterface& lp_;
   std::unique_ptr<beers::lp::DualSimplex> ds_;
-  // The floor for warm lambda-cleanup solves (cold starts and the face LP
-  // keep kLaneCapMin); see solve.
-  double cap_min_warm_ = 5000;
-  double it_ewma_ = 0;  // iterations of Optimal lane solves
+  double it_ewma_ = 0;  // iterations of the short Optimal lane solves
   bool enabled_ = false, current_ = false, refused_ = false;
   bool need_cold_ = true;
   DirtySet dirty_{3};  // columns, rows, costs

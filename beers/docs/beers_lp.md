@@ -185,9 +185,14 @@ this section gives the choice behind each and the number that decided it.
   engines; a cold install seeds exact weights at every size (exact seeds
   paid at every measured size) and restores carry them by variable
   (engine section 6).
-- The cleanup lane runs the approximate update (no tau FTRAN). Its
+- The cleanup lane runs the approximate update (no tau FTRAN) on its warm
+  solves. Its
   iterations are cheap (2-3.5 us on 26-89-row LPs, 2026-10-25) and a dual pivot
-  there is mostly fixed sparse-machinery cost: 5.4k cycles at m = 26.
+  there is mostly fixed sparse-machinery cost: 5.4k cycles at m = 26. Its
+  cold solves and the rest of a warm solve that turns out long run the
+  exact update (`Request::exactWeightsAfter`, section 4.3): over many
+  pivots the approximate weights lose the edge norms and the solve takes a
+  multiple of the exact rule's iterations.
 - PRICE takes the ascending row-wise pass in the column-wise regime when it
   costs less than 0.7 of the column pass (bitwise).
 - The dense-A passes (row-wise reduced costs, the eligible-partition diff,
@@ -881,9 +886,7 @@ engine of its own.
   limit ends is answered `LpStatus::kWorkLimit` with a valid basis, the next
   lane solve continues warm from it, and a request that arrives with nothing
   left is a work stop without a pivot. The caller reads the status as it
-  does from the standard solver (the cleanup falls back for that node). A
-  work-limited solve that runs into the lane's iteration cap is finished by
-  the standard solver under the same deadline, like any capped lane solve.
+  does from the standard solver (the cleanup falls back for that node).
   (An earlier form, an iteration cap derived from the remaining work, was
   measured negative in October 2026 and removed: solver_options' Removed
   options. The limit on the charged work itself needs no rate estimate.)
@@ -898,21 +901,43 @@ engine of its own.
 - **Tolerance.** Primal tolerance min(feastol, 1e-9): at 1e-7 the engine's
   optimum left basic logicals up to tolP outside their feastol-widened
   rows.
-- **Iteration cap.** A lane solve stops at max(floor, 3 x the EWMA of its
-  Optimal iterations) (`kLaneCapMult`, `kLaneCapMin`) and is finished
-  natively. The floor is 5000 for warm λ-cleanup solves and 1000 for cold
-  starts and the face LP: on the medium-hard LPs the native finish reached
-  Optimal and changed the pick on 97-98 % of the capped calls, so the lane
-  finishes them itself (2026-10-31: air05-0.5 nodes 1.16 and gap 8.27 -> 7.90 %,
-  cmflsp50 nodes 1.33; the huge-LP capped calls are cold starts and keep
-  1000).
+- **Cold and long solves.** The lane has no iteration cap of its own: a
+  solve ends at the optimum, at a certificate or at a limit its caller set
+  (iterations, time, work, interrupt). What a long solve needs is the
+  weight rule. The approximate update serves the warm node-to-node
+  re-solves (a few hundred pivots from weights near the edge norms); over
+  a cold start or a long solve it loses the edge norms. Measured on the
+  cleanup LPs of eilA101-2 (32916 rows, replay of dumped requests): from
+  the slack basis 101777 iterations and 94 s with the approximate update,
+  33476 and 41 s with the exact one, 34429 and 39 s on the standard solver;
+  cold from the previous node's optimal basis, 11 requests, 20940
+  iterations against 7764 and 7043. So
+  - a cold solve runs the exact update from its first iteration (its
+    install has just seeded exact weights);
+  - a warm solve that reaches the long-solve count, max(floor, 3 x the
+    EWMA of the iterations of the lane's short Optimal solves)
+    (`kLongSolveMult`, `kLongSolveMin`), seeds exact weights at its current
+    basis and finishes with the exact update. The floor is 5000 for warm
+    λ-cleanup solves and 1000 for the face LP (2026-10-31: below 5000 the
+    warm solves of the medium-hard LPs are ordinary node-to-node re-solves).
+    Re-seeding matters: switching the update without it left 66666
+    iterations on the LP above, with it 33766.
+
+  The engine side is `Request::exactWeightsAfter`; the next solve starts
+  with the approximate update again. Until 2026-11-22 the lane stopped at
+  that count instead and the standard solver finished the solve
+  (`kLaneCapMult`, `kLaneCapMin`). The cap had been set because the lane
+  did not converge on the large cold starts where the standard solver did
+  (co-100: no optimum in 10000 lane iterations where the standard solver
+  needed 5000-7000); the weight rule was the cause.
 - **Results.** Optimal, Infeasible (with a verified ray), Unbounded
   (verified), ObjectiveCutoff, and the caller's IterationLimit, TimeLimit
   and Interrupted are answered.
-- **Fallback.** Unreliable or NotSolved, the lane's iteration cap and the
-  engine's own cap (booked as a stall decline) fall back to one native
-  solve warm from the engine's basis; the λ-cleanup worker's own back-off skips calls
-  after a capped one ([lambda_cleanup.md](lambda_cleanup.md)).
+- **Fallback.** Unreliable or NotSolved and the engine's own cap (booked
+  as a stall decline) fall back to one native solve warm from the engine's
+  basis. No iteration count of the lane's own sends a solve there; the
+  λ-cleanup worker's back-off skips calls after one that ended at the
+  caller's iteration limit ([lambda_cleanup.md](lambda_cleanup.md)).
 - **Vertex.** The lane's answer is the vertex its pivot history reaches
   from the previous call's basis. Every generic tie-break that makes two
   factorisations agree grows the trees by 5-8 % (2026-10-25), so the lane has
@@ -1483,7 +1508,7 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_SPARSE_REFACTORS` | always | refactors by reason, `extra_gcycles`, `pass_gcycles` |
 | `BEERS_LP_NODE_SPARSE_FACTOR` | always | refactor calls and phase cycles, minor builds and their averages (`k`, `nnz`, `fill`, `singletons`, `markowitz`, `dense`, `schur`), dense builds and area |
 | `BEERS_LP_NODE_SPARSE_BOXED` | always | Optimal-exit boxed wrong-sign `scans`, `hits`, `flips`, `gcycles` |
-| `BEERS_LP_CLEANUP` | the lane solved | `solves`, `warm`, `cold`, `answered`, `not_shaped`, `fallbacks`, `status` by engine status, `full_edits`, `edits` by kind, `iters`, `primal_iters`, `seconds`, `fallback_seconds`, `ticks`, `unreliable` by reason, `fallback_status`; when non-zero `lane_cap`, `work_limited` (solves under a work limit or deadline) with `work_stops` (ended by it), `no_work` (arrived with nothing left), `work_allowed` and `work_charged`, `cold_slack*`, `primal_start*` |
+| `BEERS_LP_CLEANUP` | the lane solved | `solves`, `warm`, `cold`, `answered`, `not_shaped`, `fallbacks`, `status` by engine status, `full_edits`, `edits` by kind, `iters`, `primal_iters`, `seconds`, `fallback_seconds`, `ticks`, `unreliable` by reason, `fallback_status`; when non-zero `long` (solves that reached the lane's long-solve count, the Optimal ones among them, their iterations), `work_limited` (solves under a work limit or deadline) with `work_stops` (ended by it), `no_work` (arrived with nothing left), `work_allowed` and `work_charged`, `cold_slack*`, `primal_start*` |
 | `BEERS_LP_CLEANUP_KERNEL` | the lane solved | `refactors`, dual, primal and extra kernel giga-cycles (timers only) |
 
 **Solving-report rows (always on).** Independently of the `BEERS_LP_*` lines,

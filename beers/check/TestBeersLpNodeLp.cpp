@@ -2455,6 +2455,55 @@ void diveWorkCap() {
     check(s.dive_work_limited==1 && s.dive_work_stops==1 && s.dive_work_charged<=1.1*s.dive_work_allowed,
           tag+": work-limited dive solves counted");
     // The same request without the dive marker (a tree node under a work
+// A long solve stays on the cleanup lane.  A cold λ-cleanup or face request
+// that needs more than the 1000 iterations after which the lane counts a
+// cold solve as long is answered by the lane's engine (no standard solve),
+// which switches to exact weights at that count, with the standard
+// solver's optimum; the caller's iteration limit still binds, as the
+// lane's own answer, and the next lane solve continues warm to the optimum.
+void cleanupLongSolve() {
+  std::mt19937 rng(20261122);
+  const LpModel m=boxedModel(rng,560,1900);
+  BeersLpKernel reference;
+  setup(reference,m,false);
+  LpSolveRequest plain; plain.method=LpMethod::kDualSimplex; plain.presolve=LpToggle::kOff;
+  LpSolveResult ref;
+  check(reference.solve(plain,ref)!=LpReturn::kError && ref.status==LpStatus::kOptimal,"long lane solve: reference");
+  for (int face=0;face<2;++face) {
+    const std::string tag=face ? "long face solve" : "long cleanup solve";
+    auto request=[&](LpCount limit) {
+      LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff; r.start=LpStart::kCold;
+      r.hints=kLpHintBilevelCleanup|(face ? uint32_t(kLpHintFaceLp) : 0u); r.iteration_limit=limit;
+      return r;
+    };
+    BeersLpKernel whole,limited;
+    for (BeersLpKernel* b : {&whole,&limited}) { b->enableCleanup(true); setup(*b,m,true); }
+    LpSolveResult a;
+    check(whole.solve(request(kLpCountInf),a)!=LpReturn::kError && a.route==LpSolveRoute::kSpecialised,
+          tag+": answered by the lane");
+    check(a.status==LpStatus::kOptimal && std::abs(a.objective-ref.objective)<1e-7*(1+std::abs(ref.objective)),
+          tag+": the standard solver's optimum, "+lpStatusToString(a.status));
+    check(a.simplex_iterations>1000,tag+": more than 1000 iterations (vacuous otherwise), "+
+          std::to_string((long long)a.simplex_iterations));
+    const BeersLpCleanupStats& s=whole.cleanupStats();
+    check(s.fallbacks==0 && s.answered==s.solves && s.long_solves==1,tag+": no standard solve, one long solve");
+    check(whole.cleanupEngine() && whole.cleanupEngine()->counters().exactWeightSwitches==1,
+          tag+": exact weights from the long-solve count on");
+    // The caller's limit, above the long-solve count: the lane's own answer.
+    LpSolveResult cut;
+    const LpCount limit=1000+(a.simplex_iterations-1000)/2;
+    check(limited.solve(request(limit),cut)!=LpReturn::kError && cut.route==LpSolveRoute::kSpecialised &&
+          cut.status==LpStatus::kIterationLimit && cut.simplex_iterations==limit,
+          tag+": the caller's iteration limit binds on the lane, "+lpStatusToString(cut.status));
+    LpSolveRequest warm=request(kLpCountInf); warm.start=LpStart::kWarm;
+    LpSolveResult rest;
+    check(limited.solve(warm,rest)!=LpReturn::kError && rest.route==LpSolveRoute::kSpecialised &&
+          rest.status==LpStatus::kOptimal && std::abs(rest.objective-ref.objective)<1e-7*(1+std::abs(ref.objective)),
+          tag+": continued warm to the optimum");
+    check(limited.cleanupStats().fallbacks==0,tag+": no standard solve after the limit");
+  }
+}
+
     // limit): the route answers it the same way.
     LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff; r.hints=base; r.work_limit=cap;
     LpSolveResult plain;
@@ -2524,7 +2573,7 @@ int main(int argc,char** argv) {
     sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth(); keptTallyIncremental();
     rawObjectiveEscape(); routingHints(); rootCutLoop(); rootHandOver(); neutralRoutes(); cleanupStartVertex();
     cleanupMaximize(); cleanupThenOtherSolve(); columnAndCostEdits();
-    cleanupWorkCap();
+    cleanupWorkCap(); cleanupLongSolve();
     firstSolveWithoutBasis(); restartReload(); reseedAfterDecline(); recoveryChain();
     mipTreeRoute(); integerTreeParentStart(); mipTrials(); tightenedSolve();
     diveRoute(); diveWorkCap(); diveCopiesThreads();
