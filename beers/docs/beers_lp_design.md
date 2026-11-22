@@ -289,9 +289,14 @@ O(column length).
   on solves that do converge; the iteration cap bounds them.
 - **Standalone entry perturbation**: a standalone solve takes the entry
   perturbation on its cold entry, at every size and on every structural
-  with at least two entries (costed columns too, as the recipe
-  specifies). A structural with a single entry is a scaled logical of
-  its row and stays unperturbed, as the logicals do. Left at d_j = 0, the
+  (costed columns too, as the recipe specifies), except, on LPs with at
+  least `Config::perturbMaxRows` rows, the structurals with a single
+  entry. Below that size they are perturbed too: in a KKT model they are
+  multipliers, and unperturbed they keep the mass the pivot order gave
+  them (bmilplib root LPs: 12 to 20 % more multiplier mass and a quarter
+  fewer violated pairs than the standard solver's vertex; perturbed, both
+  are in its range). A structural with a single entry is a scaled logical of
+  its row; on the large LPs it stays unperturbed, as the logicals do. Left at d_j = 0, the
   zero-cost ones enter on degenerate pivots that clear their own row and
   leave B^-1 a_q a unit vector, a cheap crash from the slack basis on LPs
   with many of them; perturbed, the ratio test picks among them by the

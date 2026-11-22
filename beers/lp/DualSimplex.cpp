@@ -4150,17 +4150,28 @@ void DualSimplex::perturbMagEntry(int j) {
   // (the dual block of a KKT model), except on a standalone engine, which
   // perturbs every structural as the recipe does (a cold LP whose costed
   // columns tie, such as 0/1 costs on 0/1 rows, is as dual degenerate as
-  // the zero-cost block), with one exception: a structural with a single
-  // entry.  Such a column is a scaled logical of its row (d_j = c_j -
-  // a_ij y_i), and the logicals are not perturbed.  Left at d_j = 0, the
-  // zero-cost ones enter on degenerate pivots that clear their own row
-  // only (B^-1 a_q is a unit vector), which on LPs with many of them is a
-  // cheap crash from the slack basis; perturbed, the ratio test picks among
-  // them by the random magnitudes, and the bases those choices build give
-  // dense FTRANs for the rest of the solve (B^-1 a_q at up to 96 % of m on
-  // the measured LPs, against a single entry unperturbed).
-  if ((baseCost_[size_t(j)] != 0 && !cfg_.standalone) ||
-      (cfg_.standalone && lp_.colStart()[j + 1] - lp_.colStart()[j] <= 1)) {
+  // the zero-cost block), with one exception on LPs with at least
+  // Config::perturbMaxRows rows: a structural with a single entry.  Such a
+  // column is a scaled logical of its row (d_j = c_j - a_ij y_i), and the
+  // logicals are not perturbed.  Left at d_j = 0, the zero-cost ones enter
+  // on degenerate pivots that clear their own row only (B^-1 a_q is a unit
+  // vector), which on LPs with many of them is a cheap crash from the slack
+  // basis; perturbed, the ratio test picks among them by the random
+  // magnitudes, and the bases those choices build give dense FTRANs for
+  // the rest of the solve (B^-1 a_q at up to 96 % of m on the measured
+  // LPs, all above 20000 rows, against a single entry unperturbed).
+  // Below that size the single-entry columns are perturbed with the rest:
+  // in a KKT model they are multipliers (the dual of a bound, of a row
+  // with one follower column), and left unperturbed they keep whatever
+  // mass the pivot order gave them.  The cold route's root vertex then
+  // carried 12 to 20 % more multiplier mass than the standard solver's on
+  // the bmilplib models and violated a quarter fewer pairs, which moves
+  // every rule that reads the root vertex (the size bound is the one of
+  // the entry perturbation of the warm solves: the vertex decides trees on
+  // small LPs only).
+  const bool singleEntry = lp_.colStart()[j + 1] - lp_.colStart()[j] <= 1;
+  const bool largeLp = cfg_.perturbMaxRows > 0 && m_ >= cfg_.perturbMaxRows;
+  if ((baseCost_[size_t(j)] != 0 && !cfg_.standalone) || (cfg_.standalone && singleEntry && largeLp)) {
     perturbMag_[size_t(j)] = 0;
     return;
   }

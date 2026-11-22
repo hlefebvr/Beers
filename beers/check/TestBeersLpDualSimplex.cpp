@@ -1562,9 +1562,11 @@ void testStandaloneRecovery() {
             << " harrisShifts=" << harris << " perturbed=" << perturbed << '\n';
 }
 
-// The standalone entry perturbation leaves the structurals with a single
-// entry unperturbed: such a column is a scaled logical of its row, and the
-// logicals are not perturbed.
+// On an LP with at least Config::perturbMaxRows rows the standalone entry
+// perturbation leaves the structurals with a single entry unperturbed: such
+// a column is a scaled logical of its row, and the logicals are not
+// perturbed.  Below that size every structural is perturbed (the vertex
+// rule of the small LPs: least mass on the zero-cost columns).
 //   min x_m; row i (i < m): s_i + 2 d_0 + d_1 >= 1, row 0 also + x_m;
 //   s_i, d_0, d_1, x_m in [0, 10]; every cost zero except x_m's.
 // From the slack basis every row is infeasible.  Only d_0 and d_1 are
@@ -1573,7 +1575,8 @@ void testStandaloneRecovery() {
 // dense columns and enters on a degenerate pivot that clears its own row
 // only: m iterations, objective 0.  With every structural perturbed, the
 // random magnitudes decide, and here d_0 enters first and clears every
-// row in one iteration.
+// row in one iteration.  The test sets the size bound to m for the first
+// solve and leaves the default for the second.
 void testStandaloneSingletons() {
   const int m = 12;
   Dense A{m, m + 3, std::vector<double>(size_t(m) * size_t(m + 3), 0.0)};
@@ -1586,20 +1589,37 @@ void testStandaloneSingletons() {
   A.at(0, m + 2) = 1;
   c[size_t(m + 2)] = 1;
   LpModel md = toModel(A, c, cl, cu, std::vector<double>(size_t(m), 1.0), std::vector<double>(size_t(m), inf));
-  DualSimplex ds;
-  ds.config().certifiedInfeasible = true;
-  ds.config().standalone = true;
-  check(ds.load(md), "standalone singletons load");
   LpBasis none;
   Request req;
-  const Result r = ds.solveFromBasis(none, req);
-  check(r.status == Status::kOptimal && std::fabs(r.objective) < 1e-9,
-        "standalone singletons: " + std::string(statusName(r.status)) + " " + fmt(r.objective));
-  check(ds.counters().entryPerturbations == 1 && ds.counters().entryShifts == 2,
-        "standalone singletons: perturbed columns " + std::to_string(ds.counters().entryShifts));
-  check(r.iterations == m, "standalone singletons: iterations " + std::to_string(r.iterations));
-  const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
-  check(k.ok(1e-7), "standalone singletons: kkt " + k.str());
+  {
+    DualSimplex ds;
+    ds.config().certifiedInfeasible = true;
+    ds.config().standalone = true;
+    ds.config().perturbMaxRows = m;
+    check(ds.load(md), "standalone singletons load");
+    const Result r = ds.solveFromBasis(none, req);
+    check(r.status == Status::kOptimal && std::fabs(r.objective) < 1e-9,
+          "standalone singletons: " + std::string(statusName(r.status)) + " " + fmt(r.objective));
+    check(ds.counters().entryPerturbations == 1 && ds.counters().entryShifts == 2,
+          "standalone singletons: perturbed columns " + std::to_string(ds.counters().entryShifts));
+    check(r.iterations == m, "standalone singletons: iterations " + std::to_string(r.iterations));
+    const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
+    check(k.ok(1e-7), "standalone singletons: kkt " + k.str());
+  }
+  {
+    DualSimplex ds;
+    ds.config().certifiedInfeasible = true;
+    ds.config().standalone = true;
+    check(ds.load(md), "standalone singletons, small LP: load");
+    const Result r = ds.solveFromBasis(none, req);
+    check(r.status == Status::kOptimal && std::fabs(r.objective) < 1e-9,
+          "standalone singletons, small LP: " + std::string(statusName(r.status)) + " " + fmt(r.objective));
+    check(ds.counters().entryPerturbations == 1 && ds.counters().entryShifts == m + 3,
+          "standalone singletons, small LP: perturbed columns " + std::to_string(ds.counters().entryShifts));
+    check(r.iterations < m, "standalone singletons, small LP: iterations " + std::to_string(r.iterations));
+    const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
+    check(k.ok(1e-7), "standalone singletons, small LP: kkt " + k.str());
+  }
 }
 
 // The full state a checkpoint restores (lean checkpoints are expanded).
