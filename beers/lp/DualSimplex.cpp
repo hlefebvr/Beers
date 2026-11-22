@@ -675,15 +675,18 @@ void DualSimplex::recomputeDuals(bool measureDrift) {
   }
   factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
   const double* y = rho_.values();
-  if (dualRefineSteps_ > 0) {
+  const int refineSteps = std::max(dualRefineSteps_, refineFreshDuals_ ? 2 : 0);
+  if (refineSteps > 0) {
     // Iterative refinement of y^T B = c_B (ill-conditioned bases: the
-    // forward error of y ~ 1e6-1e7 leaves d_j noise of many tolD).
+    // forward error of y ~ 1e6-1e7 leaves d_j noise of many tolD; large
+    // costs: the residual of the solve itself exceeds tolD, see
+    // refineFreshDuals_).
     yRefine_.assign(rho_.values(), rho_.values() + m_);
     rho_.clear();
     std::vector<double>& tgt = refineTarget_;
     tgt.resize(size_t(m_));
     for (int r = 0; r < m_; ++r) tgt[size_t(r)] = s.cost[size_t(s.head[size_t(r)])];
-    refineRowSolution(yRefine_.data(), tgt.data(), dualRefineSteps_);
+    refineRowSolution(yRefine_.data(), tgt.data(), refineSteps);
     y = yRefine_.data();
   }
   const int32_t* const cs = lp_.colStart();
@@ -2506,6 +2509,7 @@ Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& reque
   accuracyFailuresThisSolve_ = 0;
   shiftRounds_ = 0;
   noiseRefines_ = 0;
+  refineFreshDuals_ = false;
   clearRayExempt();
   verifyFailuresThisSolve_ = 0;
   stallCount_ = 0;
@@ -2613,6 +2617,7 @@ Result DualSimplex::solveMin(const Edits& edits, const Request& request) {
   accuracyFailuresThisSolve_ = 0;
   shiftRounds_ = 0;
   noiseRefines_ = 0;
+  refineFreshDuals_ = false;
   clearRayExempt();
   verifyFailuresThisSolve_ = 0;
   stallCount_ = 0;
@@ -4658,8 +4663,17 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   }
   if (!verified) {
     if (++verifyFailuresThisSolve_ >= 2) {
-      finish(res, Status::kUnreliable, Decline::kDrift);
-      return LoopStep::kReturn;
+      // The refactor after the first failure did not help: the residual of
+      // y^T B = c_B is the solve's own, not accumulated.  Once per solve
+      // the duals are refined from here on (recomputeDuals); the answer
+      // still has to pass the same verification, and the next failure
+      // declines.
+      if (refineFreshDuals_) {
+        finish(res, Status::kUnreliable, Decline::kDrift);
+        return LoopStep::kReturn;
+      }
+      refineFreshDuals_ = true;
+      ++counters_.verifyRefines;
     }
     const bool okf = refactorAndRecompute(true);
     if (!okf) {

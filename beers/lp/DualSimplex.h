@@ -467,6 +467,7 @@ struct Counters {
   int64_t priceColumnPasses = 0;   // PRICE calls in the column regime (rho >= 10% dense)
   int64_t verifications = 0;       // Optimal verifications from fresh values
   int64_t verifyFailures = 0;      // ... that failed (refactor / Drift decline)
+  int64_t verifyRefines = 0;       // solves that took refined duals after a second failure
   int64_t fullVerifications = 0;   // ... of them the full O(nnz) pass
   // ... by reason (FullVerifyReason).
   int64_t fullVerifyReasons[kFullVerifyReasonCount] = {};
@@ -1478,6 +1479,15 @@ class DualSimplex {
   void refineDuals();
   int dualRefineSteps_ = 0;
   int noiseRefines_ = 0;
+  // Set by the second failed Optimal verification of a solve, for the rest
+  // of the solve: every fresh y takes two refinement steps
+  // (recomputeDuals).  The verification recomputes the reduced costs of
+  // the basic columns from y and holds them to tolD plus the rounding of
+  // that sum.  With large costs the residual of an unrefined y = B^{-T}
+  // c_B exceeds that for every factor of the basis, so the refactor after
+  // the first failure fails the same check again.  The refined y is held
+  // to the unchanged verification; a third failure declines (drift).
+  bool refineFreshDuals_ = false;
   std::vector<double> yRefine_, refineTarget_;
   void clearRayExempt() {
     for (int32_t v : rayExemptList_) rayExemptTol_[size_t(v)] = 0;

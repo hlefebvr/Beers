@@ -319,6 +319,13 @@ this section gives the choice behind each and the number that decided it.
   64 iterations without fresh values, once a recompute measured primal drift
   above 1e-5 relative, or when the verified objective error exceeds 1e-8
   relative (`freshObjError`). Drift is never a refactor trigger.
+- A second failed Optimal verification in one solve switches the solve to
+  refined duals (two refinement steps on every fresh y) instead of
+  declining with drift; the unchanged verification decides, a third failure
+  declines ([design, section 9.1](beers_lp_design.md#91-optimal)). On 92
+  dumped node LPs of mine-166-5_0_100 that the pair tree declined with
+  drift, a fresh engine declined 27 before and none after, with all 92
+  objectives within 2e-14 relative of the native solver's.
 - Full reduced-cost passes run row-wise when the rows with y_i != 0 hold at
   most 0.3 of nnz(A) (`rowwiseDualFraction`).
 - The O(n + m) scans (exit scan, shift removal, repairs, `dualFeasible`)
