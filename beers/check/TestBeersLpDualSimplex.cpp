@@ -611,6 +611,146 @@ void testNoiseColumn() {
   std::cout << "noise-column: runs=" << runs << " infeasible_claims=" << infeasibleClaims << '\n';
 }
 
+// A pair of unbounded columns whose coefficients cancel up to a relative
+// residue of 2e-10 or 1e-11 (decimal data truncated at different digits):
+//   a x_1 - b x_2 = 1,   -b x_1 + a x_2 [- s] = -1 - gap,   b = a (1 + rel),
+//   x >= 0, s in [0, gap / 2].
+// The rows sum to -(b - a) (x_1 + x_2) [- s] = -gap, so the LP is feasible
+// in exact arithmetic, with x_1 + x_2 of gap / (a rel) = 3.6e6 to 7e12:
+// the residue is data, not rounding.  The ratio test cannot pivot on it
+// and the solve may decline, but no rule may call the LP Infeasible: a
+// claim that treats such an entry as zero, or boxes its column at some
+// magnitude, prunes a feasible node.
+void testResiduePairFeasible() {
+  int runs = 0, infeasibleClaims = 0;
+  for (double gap : {1e-3, 1e-2, 1.0, 100.0}) {
+    for (double rel : {2e-10, 1e-11}) {
+      for (int start = 0; start < 3; ++start) {
+        for (int slack = 0; slack < 2; ++slack) {
+          const double a = 1.3969008428125, b = a * (1 + rel);
+          LpModel md;
+          md.num_col = 2 + slack;
+          md.num_row = 2;
+          md.col_cost = {0, 0};
+          md.col_lower = {0, 0};
+          md.col_upper = {inf, inf};
+          md.row_lower = {1.0, -1.0 - gap};
+          md.row_upper = {1.0, -1.0 - gap};
+          md.a_start = {0, 2, 4};
+          md.a_index = {0, 1, 0, 1};
+          md.a_value = {a, -b, -b, a};
+          if (slack) {
+            md.col_cost.push_back(0);
+            md.col_lower.push_back(0);
+            md.col_upper.push_back(0.5 * gap);
+            md.a_start.push_back(5);
+            md.a_index.push_back(1);
+            md.a_value.push_back(-1.0);
+          }
+          DualSimplex ds;
+          std::string why;
+          check(ds.load(md, &why), "residue-pair load " + why);
+          LpBasis bs;
+          if (start > 0) {
+            bs.valid = true;
+            bs.col_status = {start == 1 ? LpBasisStatus::kBasic : LpBasisStatus::kLower, LpBasisStatus::kLower};
+            if (slack) bs.col_status.push_back(LpBasisStatus::kLower);
+            bs.row_status = {start == 1 ? LpBasisStatus::kLower : LpBasisStatus::kBasic, LpBasisStatus::kBasic};
+          }
+          const Result r = ds.solveFromBasis(bs, Request());
+          ++runs;
+          if (r.status == Status::kInfeasible) ++infeasibleClaims;
+          check(r.status != Status::kInfeasible,
+                "residue-pair gap=" + fmt(gap) + " rel=" + fmt(rel) + " start=" + std::to_string(start) +
+                    " slack=" + std::to_string(slack) + ": feasible LP claimed Infeasible");
+        }
+      }
+    }
+  }
+  std::cout << "residue-pair: runs=" << runs << " infeasible_claims=" << infeasibleClaims << '\n';
+}
+
+// Large costs: the Optimal verification recomputes the reduced costs of
+// the basic columns from y and holds them to tolD plus the rounding of that
+// sum.  With costs of 1e9 next to dense rows whose entries span seven
+// orders of magnitude, the residual of an unrefined y = B^{-T} c_B exceeds
+// that on some optimal bases, for every factor of the basis: the
+// verification failed, the refactor changed nothing, it failed again and
+// the solve ended Unreliable (drift).  At the second failure the duals are
+// refined instead (Counters::verifyRefines) and the same verification
+// decides.  No solve of the family may decline with drift, some must take
+// the refined duals, and every Optimal passes the KKT check in original
+// units.
+//   blocks x_j in [0, 1], 50 precedence rows x_a - x_b <= 0, 12 dense
+//   capacity rows with weights 10^[0, 7], costs +-1e9 * 10^[-7, 0].
+void testLargeCostVerification() {
+  int solves = 0, optimal = 0, drift = 0, otherDeclines = 0, kktBad = 0;
+  int64_t refined = 0;
+  for (uint32_t seed = 0; seed < 600; ++seed) {
+    std::mt19937 rng(seed);
+    auto uni = [&](double a, double b) { return a + (b - a) * (double(rng() >> 5) / 134217728.0); };
+    const int n = 40;
+    std::vector<std::vector<std::pair<int, double>>> cols{size_t(n)};
+    LpModel md;
+    md.num_col = n;
+    int m = 0;
+    for (int k = 0; k < 50; ++k) {
+      const int a = int(rng() % uint32_t(n)), b = int(rng() % uint32_t(n));
+      if (a == b) continue;
+      cols[size_t(a)].push_back({m, 1.0});
+      cols[size_t(b)].push_back({m, -1.0});
+      md.row_lower.push_back(-inf);
+      md.row_upper.push_back(0);
+      ++m;
+    }
+    for (int k = 0; k < 12; ++k) {
+      double total = 0;
+      for (int j = 0; j < n; ++j) {
+        const double w = std::pow(10.0, uni(0, 7));
+        cols[size_t(j)].push_back({m, w});
+        total += w;
+      }
+      md.row_lower.push_back(-inf);
+      md.row_upper.push_back(uni(0.2, 0.6) * total);
+      ++m;
+    }
+    md.num_row = m;
+    md.a_start.push_back(0);
+    for (int j = 0; j < n; ++j) {
+      const double sgn = uni(0, 1) < 0.2 ? 1.0 : -1.0;
+      md.col_cost.push_back(sgn * std::pow(10.0, uni(-7, 0)) * 1e9);
+      md.col_lower.push_back(0);
+      md.col_upper.push_back(1);
+      for (const auto& e : cols[size_t(j)]) {
+        md.a_index.push_back(e.first);
+        md.a_value.push_back(e.second);
+      }
+      md.a_start.push_back(LpIndex(md.a_index.size()));
+    }
+    DualSimplex ds;
+    std::string why;
+    check(ds.load(md, &why), "large-cost load " + why);
+    const Result r = ds.solveFromBasis(LpBasis(), Request());
+    ++solves;
+    refined += ds.counters().verifyRefines;
+    if (r.status == Status::kUnreliable) {
+      ++(r.reason == Decline::kDrift ? drift : otherDeclines);
+      check(r.reason != Decline::kDrift, "large-cost seed=" + std::to_string(seed) + ": declined with drift");
+      continue;
+    }
+    check(r.status == Status::kOptimal, "large-cost seed=" + std::to_string(seed) + ": status " +
+                                            std::to_string(int(r.status)) + " of a feasible bounded LP");
+    if (r.status != Status::kOptimal) continue;
+    ++optimal;
+    const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
+    if (!k.ok()) ++kktBad;
+    check(k.ok(), "large-cost seed=" + std::to_string(seed) + ": KKT " + k.str());
+  }
+  check(refined > 0, "large-cost: no solve took the refined duals (the family no longer exercises the rule)");
+  std::cout << "large-cost: solves=" << solves << " optimal=" << optimal << " refined=" << refined
+            << " drift=" << drift << " other_declines=" << otherDeclines << " kkt_bad=" << kktBad << '\n';
+}
+
 // M2-review HIGH 2: primal cleanup after shift removal returns "primal
 // infeasibility appeared" (forced by the fault hook) with dual
 // infeasibilities left.  The engine must repair them before resuming; it
@@ -5141,6 +5281,8 @@ int main(int argc, char** argv) {
   if (sel.find("hand") != std::string::npos) {
     testHand();
     testNoiseColumn();
+    testLargeCostVerification();
+    testResiduePairFeasible();
     testPrimalCleanupFault();
     testPhase1Release();
     testRatioGroup();

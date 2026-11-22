@@ -448,6 +448,33 @@ full after a refactor, a recompute, a cold restore or when the dirty work is
 large; a restore by tag keeps the incremental base and marks the
 differences dirty.
 
+A failed verification refactors, recomputes x_B and d and lets the loop
+finish. When the verification fails a second time in the same solve, the
+refactor did not help: the check that fails is then the reduced cost of a
+basic column, c_j - y^T a_j recomputed from y, which is the residual of
+y^T B = c_B. Its size is the backward error of one solve with this basis
+and these costs, not accumulated update error. With costs of 1e7 the sum
+of the magnitudes of its terms is about 1e7, and a residual of 150 units of
+rounding of that sum is 2e-7: above tolD plus the (nnz + 64) units the
+check allows for the rounding of the sum itself. From the second failure on
+every fresh y of the solve takes two steps of iterative refinement
+(residual on the basic columns in extended precision, correction through
+the current factor), and the loop returns to the same verification. A
+third failure declines (drift).
+
+The refined y is not trusted, only checked. The verification does not look
+at how x and y were obtained: it takes the basis statuses, x and the row
+duals, recomputes every row activity and every reduced cost from the
+matrix, and accepts when every column and row is within its bounds at
+tolP, every nonbasic reduced cost and row dual has the sign of its status
+at tolD and every basic reduced cost is zero at tolD, each in original
+units and with only the rounding of the check's own sum allowed on top.
+Those are the optimality conditions of the LP at the two tolerances, so an
+answer that passes is Optimal by the same standard as any other, and the
+exported duals are the ones that were checked. Only a solve that would
+have declined is touched: the first failure keeps its plain refactor, and
+a solve that passes after it is bitwise what it was.
+
 ### 9.2 Infeasible
 
 With no ratio-test candidate, ybar = sign(delta) rho is unscaled to

@@ -3154,6 +3154,43 @@ behind it is contested: the evidence says "symmetric with the row-pair rules" is
 wrong symmetry. Anyone revisiting this should settle the scaling direction first, rather than
 re-implementing the same margin.
 
+**Infeasible through a cancellation residue on an unbounded column (Beers LP, 2026-11-22): measured unsound, not shipped.**
+On neos-3754480-nidda the pair tree meets node LPs whose violated row can only be repaired through
+a tableau entry of 1e-13 to 1e-8 on a column without an upper bound. Below the candidate tolerance
+the ratio test has no candidate and the ray leans on an infinite side (unproven infeasible); above
+it the pivot fails the threshold (pivot rejected). A prototype treated such an entry as noise: a
+structural ray entry on an infinite side of at most 1e-9 of the sum of the magnitudes of its terms
+was boxed at 1e6 beyond the column's current value, and the absolute rule then claimed. It ended
+52 of 52 dumped declines Infeasible and agreed with the native solver wherever that had an answer.
+It is wrong on the LPs as given:
+
+- The entries are data. The instance holds 32.306376529 in one row and -32.30637653 in its mirror
+  row for a pair of columns that splits a free variable, so the rows sum to a residue of 2e-10
+  relative on both columns, orders of magnitude above the rounding bound of its own evaluation.
+- For 31 of the 52 dumped node LPs a point was computed in exact rational arithmetic that satisfies
+  every row and every bound of the dumped LP exactly, with one pair at 7.7e8 to 2.0e13. Six more
+  have a point within 3e-10. The other 15 stay infeasible when the pairs are rescaled; nothing is
+  proven for them. The native solver calls 27 of the 31 Infeasible and 4 Unknown.
+- A two-row LP of the same shape is feasible in exact arithmetic and the prototype claimed 36 of
+  48 variants Infeasible (`testResiduePairFeasible` in `TestBeersLpDualSimplex.cpp` pins that no
+  ending is Infeasible).
+- A certified variant cannot exist for these LPs: no multiplier vector proves a feasible LP
+  infeasible. The claim rests on the assumption that a column without an upper bound stays within
+  a fixed distance of its current value, and nothing in the LP states that.
+
+Replays and in-solver counts did not show this: on 74 instances under `-r lp-lp` and `-r mip-lp`
+(30 s each) the rule would have claimed in 20 solves of three instances and none of them ended
+Optimal without it, and of 9,100 sampled and 321 declined node LPs replayed against the native
+solver with and without its presolve it would have claimed on 13, all Infeasible for the native
+solver. Agreement with a second floating-point solver that ignores the same entries is not
+evidence here; the exact check is.
+
+What a sound answer needs is a decision outside the LP solver: either the model states a finite
+bound for such columns, and then the existing rules prove infeasibility of the LP that every
+consumer sees, or the engine pivots on a resolved residue entry and returns what the LP as given
+has, an optimum with values of 1e9 and more.
+(report `beers-lp-drift-refinement.md`)
+
 ---
 
 ## 3. Premises measured false
