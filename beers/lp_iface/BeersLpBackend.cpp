@@ -771,6 +771,12 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
   } probe_scope{&route_->stats, probe_solve, false, whole_start};
   BeersLpRoute::Attempt attempt;
   bool engine_answered = false;
+  // A heuristic's auxiliary LP whose edits crossed a bound: infeasible by
+  // the bound contract, answered without a solve.
+  if (route_->enabled && (request.hints & kLpHintAuxiliary) &&
+      standard_->nativeSolveRequired() &&
+      route_->crossedBoundAnswer(whole_start, result))
+    return LpReturn::kOk;
   if (route_->enabled &&
       ((request.hints & kLpHintColdStart) ||
        ((request.hints & kLpHintAuxiliary) && !basisValid()))) {

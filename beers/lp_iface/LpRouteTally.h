@@ -130,6 +130,10 @@ struct LpRouteCounts {
   // Heuristic classes: declines by class (index: class -
   // kLpRouteHeuristicFirst) and the specialised solver's reason code.
   int64_t heuristic_declines[kLpRouteHeuristicCount][kLpColdReasonCount] = {};
+  // Heuristic classes: warm solves the dual path gave up on and the
+  // specialised solver tried again with the primal simplex ([0]), and the
+  // ones that second attempt answered ([1]).
+  int64_t heuristic_retries[kLpRouteHeuristicCount][2] = {};
   bool any() const;
 };
 
@@ -163,6 +167,9 @@ const char* lpRouteColdStageName(LpColdStage stage);
 // A decline of a heuristic class with the specialised solver's reason code
 // `reason` (out of range: counted under 0; another class: not counted).
 void lpRouteTallyHeuristicDecline(LpRouteClass cls, int reason);
+// A second attempt of a heuristic class's solve with the primal simplex,
+// and whether it answered.
+void lpRouteTallyHeuristicRetry(LpRouteClass cls, bool answered);
 // The name of a reason code, defined with the composite backend (which
 // knows its solver's reasons).
 const char* lpRouteColdReasonName(int reason);

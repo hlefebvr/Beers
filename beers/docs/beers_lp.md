@@ -1008,6 +1008,19 @@ backend alone, as before, and no request carries the hint.
   state is still primal feasible (`Method::kAuto`); a basis the heuristic
   installs is a cold restore on the workspace (section 5.1). Work limits
   are handled as on the dive route.
+- **Second attempt.** A warm solve that would decline is tried once more
+  by the engine with the primal simplex, from the basis the declined solve
+  reached (as the cold route tries dual, then primal). The dual path can
+  end with dual infeasibilities left after its shift removal when every
+  cost changed since the last solve; primal phase 2 from the reached basis
+  finishes those. Only a solve that fails both attempts is a decline.
+  `LP routes` reports the second attempts and how many answered.
+- **Crossed bounds.** The pinned LPs cross a bound when a pattern
+  contradicts a column's box. A request on such an LP is answered
+  `kInfeasible` by the composite without a solve when the crossing exceeds
+  the primal feasibility tolerance (the interface's bound contract); the
+  engine state stays for the next solve, which sees the bounds after the
+  next edits.
 - **Unbounded.** A verified unbounded answer (a primal feasible point with
   an improving ray, from primal phase 2) is the answer of an auxiliary
   request; on the tree routes it stays a decline.

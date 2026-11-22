@@ -1544,6 +1544,19 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                 std::to_string((long long)rc.heuristic_declines[k][r]);
           }
         if (!declines.empty()) cont("heuristic declines: " + declines);
+        std::string retries;
+        for (int k = 0; k < kLpRouteHeuristicCount; ++k) {
+          if (!rc.heuristic_retries[k][0]) continue;
+          if (!retries.empty()) retries += ", ";
+          retries += std::string(lpRouteClassName(
+                         LpRouteClass(kLpRouteHeuristicFirst + k))) +
+                     " " + std::to_string((long long)rc.heuristic_retries[k][1]) +
+                     " of " +
+                     std::to_string((long long)rc.heuristic_retries[k][0]);
+        }
+        if (!retries.empty())
+          cont("heuristic solves answered by a primal second attempt: " +
+               retries);
       }
       // The blocks of the alternating-direction heuristic: its plain-LP
       // block solves pass no route; the LPs inside its MIP block solves

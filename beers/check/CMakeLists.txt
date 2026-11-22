@@ -42,6 +42,15 @@ if(BUILD_BEERS)
   target_compile_definitions(beers-test-lp-cold-route PRIVATE
     BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
   add_test(NAME beers_unit_lp_cold_route COMMAND beers-test-lp-cold-route)
+  # The auxiliary LPs of the primal heuristics on the engine composite.
+  add_executable(beers-test-lp-heuristic-lps TestBeersLpHeuristicLps.cpp)
+  target_link_libraries(beers-test-lp-heuristic-lps PRIVATE
+    ${PROJECT_NAMESPACE}::highs Threads::Threads)
+  target_compile_features(beers-test-lp-heuristic-lps PRIVATE cxx_std_17)
+  set_target_properties(beers-test-lp-heuristic-lps PROPERTIES UNITY_BUILD OFF)
+  target_compile_definitions(beers-test-lp-heuristic-lps PRIVATE
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+  add_test(NAME beers_unit_lp_heuristic_lps COMMAND beers-test-lp-heuristic-lps)
   add_executable(beers-test-lp-factor TestBeersLpFactor.cpp)
   target_link_libraries(beers-test-lp-factor PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-lp-factor PRIVATE cxx_std_17)

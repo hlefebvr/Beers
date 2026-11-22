@@ -1078,8 +1078,47 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     work_left = work_limited ? work_stop - effort_before : kLpInf;
     const auto engine_start = std::chrono::steady_clock::now();
     aux_solve = attempt.aux;
-    const bool ok =
+    bool ok =
         solve(request, iteration_limit, whole_start, result, attempt.attempted);
+    if (!ok && attempt.aux && ws &&
+        (iteration_limit == kLpCountInf ||
+         attempt.attempted < iteration_limit)) {
+      // The engine's own second attempt on a heuristic's LP, as on the
+      // cold route: the primal simplex from the basis the declined solve
+      // reached (from the standard basis or the slack basis when it left
+      // none), which answers what the dual path gave up on after a cost
+      // edit of every column.
+      LpBasis reached;
+      if (live) live->getBasis(reached, b.payloadKind());
+      live.reset();
+      current = false;
+      if (reached.valid &&
+          reached.col_status.size() == size_t(b.numCols()) &&
+          reached.row_status.size() == size_t(b.numRows())) {
+        reached.exact = false;
+        live = std::make_shared<BeersLpNodeState>(
+            std::unique_ptr<beers::lp::Engine>(
+                new beers::lp::Engine(ws, reached)));
+      }
+      std::copy(stats.unreliable, stats.unreliable + beers::lp::kDeclineCount,
+                unreliable_before);
+      const LpCount first = attempt.attempted;
+      const LpCount left =
+          iteration_limit < kLpCountInf ? iteration_limit - first : kLpCountInf;
+      if (work_limited) work_left = work_stop - b.effort();
+      cold_primal = cold_solve = true;
+      LpCount second = 0;
+      ok = solve(request, left, whole_start, result, second);
+      cold_primal = cold_solve = false;
+      lpRouteTallyHeuristicRetry(route_class, ok);
+      if (ok) {
+        if (result.simplex_iterations >= 0) result.simplex_iterations += first;
+        last_result = result;
+        attempt.attempted = 0;
+      } else {
+        attempt.attempted = first + second;
+      }
+    }
     aux_solve = false;
     work_left = kLpInf;
     const double engine_seconds = std::chrono::duration<double>(
@@ -1577,6 +1616,46 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
   lpRouteTallyIterations(cls, 0, pivots, 0);
   lpRouteTallySeconds(cls, engine_seconds, 0);
   return false;
+}
+
+bool BeersLpBackend::BeersLpRoute::crossedBoundAnswer(
+    std::chrono::steady_clock::time_point whole_start, LpSolveResult& result) {
+  const LpSolverInterface& lp = standard();
+  const double tolerance = lp.solveDefaults().primal_feasibility_tolerance;
+  if (tolerance < 0) return false;
+  const auto crossed = [&](LpIndex num, const double* lower,
+                           const double* upper) {
+    if (!lower || !upper) return false;
+    for (LpIndex k = 0; k < num; ++k)
+      if (lower[size_t(k)] - upper[size_t(k)] > tolerance) return true;
+    return false;
+  };
+  if (!crossed(lp.numCols(), lp.colLowerData(), lp.colUpperData()) &&
+      !crossed(lp.numRows(), lp.rowLowerData(), lp.rowUpperData()))
+    return false;
+  result = LpSolveResult();
+  result.status = LpStatus::kInfeasible;
+  result.call_status = LpReturn::kOk;
+  result.native_status = lp.nativeStatusCode(LpStatus::kInfeasible);
+  result.objective =
+      lp.objectiveSense() == LpSense::kMaximize ? -kLpInf : kLpInf;
+  result.primal_status = LpSolutionStatus::kInfeasible;
+  result.basis_valid = b.basisValid();
+  result.simplex_iterations = 0;
+  result.ipm_iterations = 0;
+  result.crossover_iterations = 0;
+  result.route = LpSolveRoute::kSpecialised;
+  result.seconds = std::chrono::duration<double>(
+                       std::chrono::steady_clock::now() - whole_start)
+                       .count();
+  // The answer of this solve; the live state is the previous solve's.
+  current = false;
+  last_result = result;
+  cold_current = true;
+  lpRouteTallyEvent(aux_class, LpRouteEvent::kOffered);
+  lpRouteTallyEvent(aux_class, LpRouteEvent::kAnswered);
+  lpRouteTallySeconds(aux_class, result.seconds, 0);
+  return true;
 }
 
 void BeersLpBackend::BeersLpRoute::afterNative(const Attempt& attempt,
