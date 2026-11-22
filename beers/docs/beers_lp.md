@@ -134,6 +134,7 @@ engine answers.
 | pair-tree node LPs (continuous complementarity model, main tree) | `kLpHintBilevelPairTree` | `bilevel_node_lp_engine` (shorthand `--lp-node-engine`) | Beers LP over `highs` |
 | node separation and cut-aging re-solves under the tree route | tree hint | with the node route | on |
 | root LP re-solves of a pure-pair model after its first solve (separation rounds, cut aging, bound tightening) | `kLpHintBilevelRoot` + pair-tree hint | `bilevel_node_lp_root_resolves` | on |
+| the same root re-solves of a model with integer columns or without pairs and of every sub-MIP | `kLpHintBilevelRoot` + `kLpHintMipTree` | `bilevel_node_lp_root_resolves` (with `bilevel_node_lp_mip_trees` on) | on |
 | node LPs of trees with integer columns or without pairs and of sub-MIP trees, their separation / aging / conflict re-solves and strong-branching trials | `kLpHintMipTree` (trials: + `kLpHintTrial`) | `bilevel_node_lp_mip_trees` | on |
 | node LPs of heuristic searches on LP copies (the complementarity neighbourhood search CLNS, the dives of the stock neighbourhood heuristics) and their conflict re-solves, with their work deadline | `kLpHintDive` + the hint of the model's tree nodes | `bilevel_node_lp_dives` | on |
 | root complementarity probe, every solve of the probe LP after the pass's first | `kLpHintComplProbe` (+ pair-tree hint on a pure-pair model) | with the node route | on |
@@ -740,12 +741,30 @@ Two rules keep the root's outcome the one the native re-solves give:
 workspace; the restarted root's first solve is native again and its
 re-solves rebuild it.
 
+**Roots of the other models.** The root of a main MIP with integer columns
+(`-r mip-lp`, binarized leaders) or without complementarity pairs and the
+root of every sub-MIP (RINS, RENS and the other heuristics' sub-MIPs, at any
+level; `evaluateRootNode` sets the context on each MIP's own root LP) carry
+the root hint with the integer-tree hint, `kLpHintBilevelRoot` with
+`kLpHintMipTree`, on the same re-solves, when `bilevel_node_lp_mip_trees` is
+on as well. The route builds their workspace with the integer-tree settings
+(section 4.2, integer-tree route) and tallies them in the `root` row; the
+first node of the integer tree takes the same hand-over. The two rules
+above hold for these roots too: a root re-solve turns the workspace's entry
+perturbation on for that solve (the tree's solves stay unperturbed).
+Without it the root vertex grew the trees as on the pure-pair models
+(mod010-0.1 under `-r mip-lp`, five seeds: nodes 21-142 thousand with the
+standard solver's roots, 85-374 thousand unperturbed, 29-61 thousand
+perturbed; bmilplib_460_1 9.1-10.2 / 10.2-15.2 / 9.8-10.3 thousand). A sub-MIP's
+`BEERS_LP_NODE_ROOT` line carries its level. With
+`bilevel_node_lp_mip_trees=off` these roots send no hint: the workspace
+settings are that route's, and an ordinary MIP run with the tree routes off
+keeps every LP on the standard solver.
+
 Stay native: the first solve after every load (cold, with LP presolve, the
 zero-cost primal start, the root race, the interior point start), re-solves
 of the first root evaluation while LP presolve is still on (tallied
-`unshaped`), every solve of a model with integer columns or without pairs
-(the tree route does not serve them, and the plain-MIP runs keep the native
-LPs), sub-MIP roots, and every other LP object of the root (the race lanes,
+`unshaped`), and every other LP object of the root (the race lanes,
 the SD probe and EF, the recovery LP; the probe copies have the probe route
 from their first solve on, the CLNS and heuristic copies the dive route). `bilevel_node_lp_root_resolves=off`
 drops the hint. `BEERS_LP_NODE_ROOT` reports the route (section 6).
@@ -763,7 +782,8 @@ context around strong branching (`setBeersLpTrialContext`); the separation,
 aging and conflict contexts of section 4.2 cover the node's other re-solves.
 Under these contexts `solveLpWith` gives the request `kLpHintMipTree`, and
 `kLpHintTrial` inside a trial context, when the option is on and the LP's
-backend routes the hint. Pure-pair main trees keep the pair-tree hint; roots,
+backend routes the hint. Pure-pair main trees keep the pair-tree hint; the
+roots of these models carry the root hint with this one (root route above),
 probes and side workers get no hint, heuristic searches the dive route's.
 
 - **Shape and workspace.** The shape test is the tree route's. The first

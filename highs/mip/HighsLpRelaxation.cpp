@@ -505,16 +505,24 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
     if (pair_model && !mipsolver.submip)
       request.hints |= kLpHintBilevelPairTree;
   }
-  // The main MIP's root LP of a pure-pair model, past its first (native)
-  // solve since the model was loaded: the cut loop's re-solves (rows
-  // appended / deleted in place), the aging re-solves and the re-solves
-  // after root bound tightening.
-  else if (beers_lp_root_context_ && !side_thread_mode_ && pair_model &&
-           !mipsolver.submip &&
+  // A root LP past its first solve since the model was loaded: the cut
+  // loop's re-solves (rows appended / deleted in place), the aging
+  // re-solves and the re-solves after root bound tightening.  The main
+  // MIP's root of a pure-pair model carries the pair-tree hint with the
+  // root hint; the root of a model with integer columns or without pairs
+  // and every sub-MIP's root carry the integer-tree hint with it (the
+  // workspace settings of those trees), where the integer-tree route is on.
+  else if (beers_lp_root_context_ && !side_thread_mode_ &&
            mipsolver.options_mip_->bilevel_node_lp_root_resolves &&
+           (pair_model && !mipsolver.submip
+                ? true
+                : mipsolver.options_mip_->bilevel_node_lp_mip_trees &&
+                      lpsolver->routesHints(kLpHintMipTree)) &&
            solves_since_load_ > 0 && lpsolver->basisValid() &&
            lpsolver->routesHints(kLpHintBilevelRoot)) {
-    request.hints |= kLpHintBilevelRoot | kLpHintBilevelPairTree;
+    request.hints |= kLpHintBilevelRoot |
+                     (pair_model && !mipsolver.submip ? kLpHintBilevelPairTree
+                                                      : kLpHintMipTree);
   }
   // The complementarity probe's private LP copy: its first solve (the
   // pass base, from the basis the copy inherited) and each forced side,

@@ -757,6 +757,24 @@ if(BUILD_BEERS)
             -o bilevel_dvs_seeded=off)
   set_tests_properties(beers_lp_root_resolves_restart_OR10x100-0.50_10.dat-50
     PROPERTIES TIMEOUT 300)
+  # Roots of models the pair-tree route does not serve, under the same
+  # control: interdiction55-10 under -r mip-lp (integer columns in the main
+  # MIP: its root re-solves run on the engine and hand the basis over to
+  # the integer tree) and tree-25_1-3-3_001 (binarized leader, RINS / RENS
+  # sub-MIPs: their roots' re-solves).  With bilevel_node_lp_mip_trees=off
+  # such a root sends no hint.
+  add_test(NAME beers_lp_root_resolves_integer_interdiction55-10
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interdiction55-10"
+            -r mip-lp --time-limit 60 --integer-root)
+  add_test(NAME beers_lp_root_resolves_submip_tree-25_1-3-3_001
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001"
+            --time-limit 60 --submip)
+  set_tests_properties(beers_lp_root_resolves_integer_interdiction55-10
+    beers_lp_root_resolves_submip_tree-25_1-3-3_001 PROPERTIES TIMEOUT 400)
 
   # The integer-tree route (bilevel_node_lp_mip_trees, check_mip_trees.py):
   # route on and off must prove the same optimum; the ON arm's LP routes
