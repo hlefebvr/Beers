@@ -10,6 +10,7 @@
 ///         solves.  A block with integer columns or a quadratic objective is
 ///         solved in its solver object.
 ///
+/// @author  Martin Schmidt
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 

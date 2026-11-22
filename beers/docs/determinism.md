@@ -377,8 +377,8 @@ Three things together:
 
 - HEkk keeps a separate `cumulative_build_synthetic_tick_` (the sum of
   `HFactor::build_synthetic_tick` over factorizations). PADM's work measure
-  (`PadmReformulation::synthetic_ticks()`, and the clamp in
-  `arm_tick_clamp`) adds it divided by `kBuildTicksPerPolicyTick = 64`. The
+  (`PadmReformulation::synthetic_ticks()`, and the per-solve clamp of
+  `PadmBlock::solve`) adds it divided by `kBuildTicksPerPolicyTick = 64`. The
   existing HEkk tick counter and every other budget are unchanged.
 - In deterministic mode node PADM tick-clamps every LP block solve
   (`clamp_every_solve`) at `Options::clamp_factor()` x the run's remaining
@@ -710,13 +710,16 @@ seed).
 
 ## PADM block presolve and postsolve (2026-11-16)
 
-PADM's blocks are raw `Highs` models outside `make_aux_lp`; their measure
-is `padm_work` (since 2026-11-10: update + build / 64 + 0.25 x scan entries, priced at
+PADM's blocks are outside `make_aux_lp` (a continuous linear block is an
+LP-interface instance from `make_block_lp`, a MIP or QP block a raw `Highs`
+model); their measure
+is the block work (`HighsLpBackend::blockWorkOf`, formerly `padm_work`; since
+2026-11-10: update + build / 64 + 0.25 x scan entries, priced at
 the policy rate), read by `synthetic_ticks()` (the root and node run
 budgets) and by the per-solve clamp. A block's cold first solve presolves,
 and none of it was counted: nw04-0.1's 1st block spends 0.46 s of its
 0.96 s in presolve; the clamped 2nd blocks of square47 / jarama /
-supportcase12 / square41 spend 3.3 / 1.7 / 2.5 / 1.5 s there. `padm_work`
+supportcase12 / square41 spend 3.3 / 1.7 / 2.5 / 1.5 s there. The block work
 now adds 26 policy ticks per presolve unit and 0.73 per postsolve unit
 (`kPolicyTicksPerPresolveWork`, `kPolicyTicksPerPostsolveWork`; the auxiliary-LP
 clock's units), and a clamped block hands its presolve the clamp as a presolve
