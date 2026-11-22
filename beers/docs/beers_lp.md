@@ -1036,6 +1036,14 @@ backend alone, as before, and no request carries the hint.
   method: on a routed LP the request is a dual simplex solve (cold route
   behind the LP presolve when the LP holds no basis), and the scaling option
   the search sets for that solve on the other solver is left alone.
+- **Effort.** The engine's solves are charged as on the node route
+  (section 4.8): its iteration solve work times `kBeersLpTickScale`, booked
+  into the standard backend's clock, which keeps its auxiliary accounting
+  for the reduction and for any standard solve. The two charges are not
+  calibrated against each other on these LPs, so a heuristic's work budget
+  buys another wall time on a routed LP: the polish LP of eilA101-2_0_100
+  (33,016 rows, 1.5 M nonzeros) ends on the same work deadline after 2.2 s
+  on the standard solver and after 5.9 s on the engine (2026-11-22).
 - **Tally.** Rows `dvs`, `completion` and `polish` of `LP routes`, one per
   owner (`BeersLpBackend::setAuxiliaryClass`). A row's `fallback` columns
   hold every standard solve of the class: after a decline and for a request

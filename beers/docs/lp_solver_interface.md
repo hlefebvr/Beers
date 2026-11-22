@@ -1538,7 +1538,10 @@ but the node-engine choice: MIP-layer sites build with
 `createLpSolver(lpNodeEngineFromOptions(options))` where the LP carries
 routed hints and `createLpSolver(LpNodeEngine::kNone)` elsewhere; the
 bilevel auxiliary LPs with `make_aux_lp(LpSettings)`, which builds with
-`kNone`. There is no backend option (`--highs-option lp_backend=...` is
+`kNone`, except the LPs of the dual vertex search, the completion and the
+polish heuristic: `make_aux_lp(LpSettings, host, owner)` builds those as the
+engine composite when the host's `bilevel_node_lp_engine` and
+`bilevel_node_lp_heuristic_lps` are on. There is no backend option (`--highs-option lp_backend=...` is
 refused like any unknown option). The `Root LP` banner row lists the race lanes at the run's thread
 count.
 
@@ -1550,7 +1553,8 @@ count.
 | M7 barrier recovery | the interface, no engine |
 | M10 repair LP, M12 SD probe, M13 EF | the interface, no engine |
 | M11 λ-cleanup LP | the interface, with the MIP's node-LP engine options (`createRoutedLpSolver`) |
-| B2 Kelley, B3-B6 Slater, B7-B9 greedy, B10 polish, B11-B13 DVS, B14 dual completion, recession check | the interface, no engine (`make_aux_lp`) |
+| B2 Kelley, B3-B6 Slater, B14 dual completion, recession check | the interface, no engine (`make_aux_lp`) |
+| B7-B9 greedy (completion), B10 polish, B11-B13 DVS | the interface, engine composite with `kLpHintAuxiliary` on every solve (`make_aux_lp` with a host; `bilevel_node_lp_heuristic_lps`); no engine with the control off |
 | B1 KKT MIP (the branch and bound) | HiGHS: it is the MIP solver; only its LPs move |
 | B15/B16 PADM | HiGHS. PADM builds its own `Highs` blocks (`hgs_init`, no `passOptions`), so they never see the run's raw options; in `mip-lp` and wherever a block is a MIP, that MIP's node LPs take the default engine |
 | M8 root LP race | interface lanes since the [neutral race](#root-race-on-the-interface) |
