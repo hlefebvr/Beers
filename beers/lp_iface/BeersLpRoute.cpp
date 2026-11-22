@@ -668,19 +668,26 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
   carried = false;
   // The cold route's primal solve from the slack basis.
   if (cold && cold_primal) engine_request.method = beers::lp::Method::kPrimal;
-  // A root re-solve on a workspace with the integer-tree settings takes
-  // the entry perturbation all the same, for this solve only: the root's
-  // vertex decides its cuts and the tree's first branchings as on a
-  // pure-pair model, and the unperturbed vertex grew the trees of models
-  // with integer columns and pairs (mod010-0.1 under -r mip-lp, five
-  // seeds: about three times the nodes; with the perturbation the range of
-  // the standard solver's roots).  The tree's solves stay unperturbed.
-  const bool root_perturb =
-      mip_lp && (request.hints & kLpHintBilevelRoot) != 0;
-  if (root_perturb) ws->ds.config().entryPerturb = true;
+  // Two solves on a workspace with the integer-tree settings take the
+  // entry perturbation all the same, for that solve only; the tree's
+  // solves stay unperturbed.
+  // - A root re-solve: the root's vertex decides its cuts and the tree's
+  //   first branchings as on a pure-pair model, and the unperturbed vertex
+  //   grew the trees of models with integer columns and pairs (mod010-0.1
+  //   under -r mip-lp, five seeds: about three times the nodes; with the
+  //   perturbation the range of the standard solver's roots).
+  // - The cold route's solve from the slack basis: it gives the first
+  //   vertex of a root LP or of an SD root block LP (neither carries the
+  //   root hint), which the standard solver and the cold route's
+  //   reduced-LP solve choose under a cost perturbation (see
+  //   perturbColdEntry above).
+  const bool solve_perturb =
+      mip_lp && ((request.hints & kLpHintBilevelRoot) != 0 ||
+                 (cold_solve && cold && perturb_start));
+  if (solve_perturb) ws->ds.config().entryPerturb = true;
   const auto start = std::chrono::steady_clock::now();
   beers::lp::Result res = engine.solve(edits, engine_request);
-  if (root_perturb) ws->ds.config().entryPerturb = false;
+  if (solve_perturb) ws->ds.config().entryPerturb = false;
   const double seconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
           .count();
