@@ -1026,10 +1026,16 @@ backend alone, as before, and no request carries the hint.
   request; on the tree routes it stays a decline.
 - **Reads.** Values, duals, statuses, the basic header and tableau columns
   come from the live engine state, as for the root LP.
-- **Workspace settings.** Those of the pair-tree workspace (entry
-  perturbation of zero-cost structurals with its size gate, the artificial
-  box as phase-1 side, recovery restarts): these LPs are the KKT model or
-  blocks of it.
+- **Workspace settings.** Those of an LP outside the pair-tree route
+  (section 4.2, integer-tree route): no zero-cost entry perturbation. The
+  perturbation returns the optimal vertex with the least multiplier mass,
+  and the vertex search starts from the support of the vertex its dual LP
+  returns. Measured on the 15 panel instances whose root lane runs
+  (2026-11-22): with the perturbation the lane found no point on 3 where
+  the standard solver's vertex gave one (general20-20-10-20-20-4 and -8,
+  general30-20-10-20-20-5) and a better one on 1; without it the first two
+  are back at the standard solver's point and node count, the third stays
+  lost, the gain stays.
 - **The interior point start of the dual vertex search.** Without a point
   to start from, the search asks for its dual start LP with presolve and an
   interior point method with crossover. The engine has no interior point

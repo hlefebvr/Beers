@@ -1051,6 +1051,16 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
       lpRouteTallyRefused(route_class, rule);
     }
   }
+  // A heuristic's auxiliary LP runs with the settings of an LP outside
+  // the pair-tree route, that is without the zero-cost entry perturbation:
+  // the perturbation returns the optimal vertex with the least multiplier
+  // mass, and the vertex search starts from the support of the vertex its
+  // dual LP returns (with the perturbation its root lane lost the start on
+  // 3 of 15 instances, without it on 1).
+  if (attempt.aux && attempt.shape && !mip_lp) {
+    mip_lp = true;
+    if (ws) drop();
+  }
   if (mip_workspace || ((mip_hint || mip_root) && attempt.shape)) {
     // The routing of a backend does not change (a relaxation is either a
     // pair model or not); a workspace built before the first such request
@@ -1298,10 +1308,9 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
   ++stats.attempts;
   // The workspace settings of the LP's later solves: a model outside the
   // pair-tree route runs without the zero-cost entry perturbation.
-  // An auxiliary LP keeps the default workspace settings: the heuristics'
-  // LPs are the KKT model or blocks of it.
+  // (A heuristic's auxiliary LP is such a model: see trySolve.)
   const bool pair = (request.hints & kLpHintBilevelPairTree) != 0;
-  if (!pair && !aux && !mip_lp) {
+  if (!pair && !mip_lp) {
     mip_lp = true;
     if (ws) drop();
   }
