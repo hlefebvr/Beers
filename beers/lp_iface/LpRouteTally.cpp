@@ -25,6 +25,7 @@ struct Tally {
   std::atomic<int64_t> block_cls[kLpRouteClassCount][5];
   std::atomic<int64_t> block[kBlockFields];
   std::atomic<int64_t> cold[kLpColdStageCount][kLpColdReasonCount];
+  std::atomic<int64_t> heuristic[kLpRouteHeuristicCount][kLpColdReasonCount];
   Tally() { reset(); }
   void reset() {
     for (auto& c : cls)
@@ -36,6 +37,8 @@ struct Tally {
       for (auto& f : c) f.store(0, std::memory_order_relaxed);
     for (auto& f : block) f.store(0, std::memory_order_relaxed);
     for (auto& c : cold)
+      for (auto& f : c) f.store(0, std::memory_order_relaxed);
+    for (auto& c : heuristic)
       for (auto& f : c) f.store(0, std::memory_order_relaxed);
   }
 };
@@ -113,6 +116,18 @@ void lpRouteTallyRead(LpRouteCounts& out) {
   for (int k = 0; k < kLpColdStageCount; ++k)
     for (int r = 0; r < kLpColdReasonCount; ++r)
       out.cold_declines[k][r] = t.cold[k][r].load(std::memory_order_relaxed);
+  for (int k = 0; k < kLpRouteHeuristicCount; ++k)
+    for (int r = 0; r < kLpColdReasonCount; ++r)
+      out.heuristic_declines[k][r] =
+          t.heuristic[k][r].load(std::memory_order_relaxed);
+}
+
+void lpRouteTallyHeuristicDecline(LpRouteClass cls, int reason) {
+  if (!lpRouteHeuristicClass(cls)) return;
+  if (reason < 0 || reason >= kLpColdReasonCount) reason = 0;
+  lp_iface_route_tally::tally()
+      .heuristic[int(cls) - kLpRouteHeuristicFirst][reason]
+      .fetch_add(1, std::memory_order_relaxed);
 }
 
 void lpRouteTallyColdDecline(LpColdStage stage, int reason) {
@@ -246,6 +261,12 @@ const char* lpRouteClassName(LpRouteClass cls) {
       return "dive";
     case LpRouteClass::kCold:
       return "cold";
+    case LpRouteClass::kDvs:
+      return "dvs";
+    case LpRouteClass::kCompletion:
+      return "completion";
+    case LpRouteClass::kPolish:
+      return "polish";
   }
   return "?";
 }

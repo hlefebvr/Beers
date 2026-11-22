@@ -149,8 +149,10 @@ BilevelRounding::build_polish()
           // thread, keep it off the shared work-stealing pool.  A failed load
           // was ignored before (the restore originals below then read past
           // an empty model); now it leaves no polish LP, and run() fails.
-          polish_ = ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(1, /*presolve_off=*/true,
-                                                    /*output=*/debug_));
+          polish_ = ::beers::util::make_aux_lp(
+            ::beers::util::aux_lp_settings(1, /*presolve_off=*/true,
+                                           /*output=*/debug_),
+            src_, ::beers::util::AuxLpOwner::kPolish);
           polish_secs_ = 0.0;
           if (polish_ &&
               ::beers::util::aux_lp_load(*polish_, std::move(lp))
@@ -366,6 +368,8 @@ BilevelRounding::polish_solve(Real effort_left, Real wall_left)
           request.time_limit = det_effort() ? double(wall_left)
                                            : double(std::min(wall_left, effort_left));
           if (det_effort()) request.work_deadline = polish_stop_tick_;
+          // the engine answers the LP where the instance routes it
+          request.hints = ::beers::util::aux_lp_hints(*polish_);
           LpSolveResult result;
           try
             {

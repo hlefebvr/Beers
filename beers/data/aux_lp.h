@@ -57,6 +57,22 @@ namespace beers
     // presolve and postsolve).
     std::unique_ptr<LpSolverInterface> make_aux_lp(const LpSettings& settings);
 
+    // The primal heuristics whose auxiliary LPs the node-LP engine answers
+    // (bilevel_node_lp_heuristic_lps): the owner of an LP, and its row in
+    // the LP-route tally.
+    enum class AuxLpOwner { kDvs, kCompletion, kPolish };
+    // make_aux_lp for an LP of `owner` in a solve whose options are those
+    // of `host`: with the node-LP engine and its heuristic-LP control on,
+    // the instance is the engine composite over the same backend (same
+    // preset, same work accounting), and every solve of it carries
+    // aux_lp_hints.  Otherwise make_aux_lp(settings).
+    std::unique_ptr<LpSolverInterface> make_aux_lp(const LpSettings& settings,
+                                                   const Highs& host,
+                                                   AuxLpOwner owner);
+    // The hints of a solve on `lp`: kLpHintAuxiliary on an instance that
+    // routes it, none on any other.
+    uint32_t aux_lp_hints(const LpSolverInterface& lp);
+
     // Load a HighsLp into any backend (HighsLpBackend::loadHighsLpInto).
     // kError (instance untouched) for a non-continuous integrality_.
     LpReturn aux_lp_load(LpSolverInterface& lp, const HighsLp& model);

@@ -27,6 +27,7 @@ BilevelGreedy::BilevelGreedy(const Highs& src,
           : data_(data)
         {
           dom_shift_ = dom_shift;
+          host_ = &src;
           ok_ = detect(src);
           if (ok_)
             build_follower(src);
@@ -425,7 +426,9 @@ BilevelGreedy::build_follower(const Highs& src)
           // its own async thread, so keep its LP off the shared
           // work-stealing pool).  Presolve: off as configured; THIS site
           // decides it per solve with the mode logic right below.
-          foll_ = ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(1, /*presolve_off=*/true));
+          foll_ = ::beers::util::make_aux_lp(
+            ::beers::util::aux_lp_settings(1, /*presolve_off=*/true), src,
+            ::beers::util::AuxLpOwner::kCompletion);
           if (!foll_)
             {
               ok_ = false;
@@ -602,8 +605,9 @@ BilevelGreedy::ensure_hpr_model()
           const Index n_prim = data_.num_primal_vars;
           {
               // silent, one thread, presolve at the backend's default
-              fc_hpr_ = ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(
-                  1, /*presolve_off=*/false));
+              fc_hpr_ = ::beers::util::make_aux_lp(
+                ::beers::util::aux_lp_settings(1, /*presolve_off=*/false),
+                *host_, ::beers::util::AuxLpOwner::kCompletion);
               if (!fc_hpr_) return false;
               std::vector<double> lbs(n_prim), ubs(n_prim);
               for (Index v = 0; v < n_prim; ++v)
@@ -682,6 +686,8 @@ BilevelGreedy::optimize(LpSolverInterface& m, double time_limit,
           LpSolveRequest request;
           request.time_limit = time_limit;
           request.presolve = presolve;
+          // the engine answers the LP where the instance routes it
+          request.hints = ::beers::util::aux_lp_hints(m);
           // under a tick budget every solve stops at what is left of it
           const bool clamped = tick_budget_ > 0.0;
           if (clamped)
@@ -1053,8 +1059,9 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
                     HighsInt(lp.a_matrix_.index_.size()));
                 }
               // silent, one thread, presolve at the backend's default
-              dual_lp_ = ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(
-                  1, /*presolve_off=*/false));
+              dual_lp_ = ::beers::util::make_aux_lp(
+                ::beers::util::aux_lp_settings(1, /*presolve_off=*/false),
+                *host_, ::beers::util::AuxLpOwner::kCompletion);
               if (!dual_lp_ || ::beers::util::aux_lp_load(
                                  *dual_lp_, std::move(lp)) != LpReturn::kOk)
                 {

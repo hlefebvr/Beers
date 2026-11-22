@@ -310,11 +310,16 @@ class BeersLpBackend::BeersLpRoute {
     bool shape = false, probe = false, declined = false, probe_accepted = false;
     bool root = false, mip = false, trial = false, dive = false;
     bool cold = false;
+    // An auxiliary LP of a primal heuristic (kLpHintAuxiliary) and the
+    // tally class of its owner.
+    bool aux = false;
+    LpRouteClass aux_class = LpRouteClass::kDvs;
     LpCount attempted = 0;
   };
   // The tally class of a request on the route.
   static LpRouteClass routeClass(const Attempt& attempt) {
-    return attempt.cold   ? LpRouteClass::kCold
+    return attempt.aux    ? attempt.aux_class
+           : attempt.cold   ? LpRouteClass::kCold
            : attempt.probe  ? LpRouteClass::kProbe
            : attempt.root ? LpRouteClass::kRoot
            : attempt.dive ? LpRouteClass::kDive
@@ -344,7 +349,14 @@ class BeersLpBackend::BeersLpRoute {
   // shape, or declined (`attempt`); the standard solver then answers the
   // request from the postsolved basis, when the clean-up declined, or as
   // it stands.
+  // The first solve of a heuristic's auxiliary LP (kLpHintAuxiliary on an
+  // LP without a basis) takes the same path under its owner's tally class,
+  // also with a work limit or deadline (`work_stop`, as for trySolve): the
+  // reduced LP's solve and the original LP's solve then stop at what the
+  // request may still be charged, and a stop inside the reduced LP is
+  // answered kWorkLimit without a basis.
   bool coldSolve(const LpSolveRequest& request, LpCount iteration_limit,
+                 double work_stop,
                  std::chrono::steady_clock::time_point whole_start,
                  LpSolveResult& result, Attempt& attempt);
   // After the native solve (`seconds`, `native_ticks` of it): the native
@@ -447,6 +459,12 @@ class BeersLpBackend::BeersLpRoute {
   // The cold route's solve in progress asks for the primal simplex from
   // the slack basis, and takes a verified unbounded answer.
   bool cold_primal = false, cold_solve = false;
+  // The solve in progress is a heuristic's auxiliary LP: a verified
+  // unbounded answer of the primal simplex after cost edits is its answer.
+  bool aux_solve = false;
+  // The tally class of this backend's auxiliary requests (the heuristic
+  // that owns the LP; BeersLpBackend::setAuxiliaryClass).
+  LpRouteClass aux_class = LpRouteClass::kDvs;
   // Test hook (fault injection): the cold-route stages (bit 1 <<
   // LpColdStage) whose solve is discarded as a rejected-pivot decline,
   // whatever it answered.

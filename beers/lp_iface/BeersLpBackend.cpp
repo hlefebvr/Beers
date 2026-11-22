@@ -130,6 +130,7 @@ std::unique_ptr<LpSolverInterface> BeersLpBackend::clone() const {
   // creator's or a test's enableCleanup must carry).
   copy->clean_->setEnabled(clean_->enabled());
   copy->route_->report_level = route_->report_level;
+  copy->route_->aux_class = route_->aux_class;
   route_->shareTableWith(*copy->route_);
   const bool own_state = (clean_->current() && clean_->hasState()) ||
                          route_->live != nullptr;
@@ -698,7 +699,8 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
   if ((clean_->enabled() && (request.hints & kLpHintBilevelCleanup)) ||
       (route_->enabled &&
        (request.hints & (kLpHintBilevelPairTree | kLpHintComplProbe |
-                         kLpHintMipTree | kLpHintColdStart))))
+                         kLpHintMipTree | kLpHintColdStart |
+                         kLpHintAuxiliary))))
     route_standard_.routeOffered();
   if (clean_->enabled() && (request.hints & kLpHintBilevelCleanup)) {
     ++clean_->stats().solves;
@@ -769,14 +771,18 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
   } probe_scope{&route_->stats, probe_solve, false, whole_start};
   BeersLpRoute::Attempt attempt;
   bool engine_answered = false;
-  if (route_->enabled && (request.hints & kLpHintColdStart)) {
+  if (route_->enabled &&
+      ((request.hints & kLpHintColdStart) ||
+       ((request.hints & kLpHintAuxiliary) && !basisValid()))) {
     // ---- Cold route ----
     // A first solve without a basis: behind the standard backend's LP
     // presolve when the request runs with it, from the slack basis
     // otherwise.  A request the route does not take keeps the standard
     // solver's whole cold path (the live engine's basis first, if any).
+    // A heuristic's auxiliary LP that holds no basis takes it as well.
     engine_answered = route_->coldSolve(request, effective_iteration_limit,
-                                        whole_start, result, attempt);
+                                        native_work_stop, whole_start, result,
+                                        attempt);
     if (!engine_answered) route_->abandon();
   } else {
     engine_answered =
@@ -817,7 +823,8 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
     lpRouteTallyIterations(clean_class, 0, 0,
                            std::max<LpCount>(0, result.simplex_iterations));
     lpRouteTallySeconds(clean_class, 0, seconds);
-  } else if (route_->enabled && !attempt.declined) {
+  } else if (route_->enabled && !attempt.declined && !attempt.aux) {
+    // (a heuristic class books its own standard solves, afterNative)
     route_standard_.standardSolve(result.simplex_iterations, seconds);
   }
   if (clean_fallback) {
@@ -1113,7 +1120,7 @@ bool BeersLpBackend::routesHints(uint32_t hints) const {
   // heuristic-search solves, the cleanup lane the cleanup and face LPs.
   const uint32_t node = kLpHintBilevelPairTree | kLpHintComplProbe |
                         kLpHintBilevelRoot | kLpHintMipTree | kLpHintDive |
-                        kLpHintColdStart;
+                        kLpHintColdStart | kLpHintAuxiliary;
   if ((hints & node) && !route_->enabled) return false;
   if ((hints & kLpHintBilevelCleanup) && !clean_->enabled()) return false;
   return (hints & (node | kLpHintBilevelCleanup)) != 0;
@@ -1155,6 +1162,10 @@ void BeersLpBackend::enableCleanup(bool on) {
 }
 
 bool BeersLpBackend::cleanupEnabled() const { return clean_->enabled(); }
+
+void BeersLpBackend::setAuxiliaryClass(LpRouteClass cls) {
+  if (lpRouteHeuristicClass(cls)) route_->aux_class = cls;
+}
 
 void BeersLpBackend::failColdStagesForTesting(int stages) {
   route_->test_cold_fail = stages;

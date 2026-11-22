@@ -1530,6 +1530,21 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
           }
         if (!declines.empty()) cont("cold declines: " + declines);
       }
+      // The heuristic classes' declines, by class and engine reason.
+      {
+        std::string declines;
+        for (int k = 0; k < kLpRouteHeuristicCount; ++k)
+          for (int r = 0; r < kLpColdReasonCount; ++r) {
+            if (!rc.heuristic_declines[k][r]) continue;
+            if (!declines.empty()) declines += ", ";
+            declines +=
+                std::string(lpRouteClassName(
+                    LpRouteClass(kLpRouteHeuristicFirst + k))) +
+                " " + lpRouteColdReasonName(r) + " " +
+                std::to_string((long long)rc.heuristic_declines[k][r]);
+          }
+        if (!declines.empty()) cont("heuristic declines: " + declines);
+      }
       // The blocks of the alternating-direction heuristic: its plain-LP
       // block solves pass no route; the LPs inside its MIP block solves
       // are part of the class rows above and repeated here.

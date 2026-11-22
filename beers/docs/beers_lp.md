@@ -138,6 +138,7 @@ engine answers.
 | the main MIP's root LP without a basis: its first solve after a model load (and after a restart's reload), with LP presolve | `kLpHintColdStart` + the hint of the model's tree nodes | `bilevel_node_lp_cold_solves` | on |
 | node LPs of trees with integer columns or without pairs and of sub-MIP trees, their separation / aging / conflict re-solves and strong-branching trials | `kLpHintMipTree` (trials: + `kLpHintTrial`) | `bilevel_node_lp_mip_trees` | on |
 | node LPs of heuristic searches on LP copies (the complementarity neighbourhood search CLNS, the dives of the stock neighbourhood heuristics) and their conflict re-solves, with their work deadline | `kLpHintDive` + the hint of the model's tree nodes | `bilevel_node_lp_dives` | on |
+| the auxiliary LPs of the dual vertex search, the completion and the polish heuristic: every solve | `kLpHintAuxiliary` | `bilevel_node_lp_heuristic_lps` | on |
 | root complementarity probe, every solve of the probe LP after the pass's first | `kLpHintComplProbe` (+ pair-tree hint on a pure-pair model) | with the node route | on |
 | probe pre-sniff copy and parallel side workers | `kLpHintComplProbe` | with the node route | on |
 | λ-cleanup LP | `kLpHintBilevelCleanup` | `bilevel_node_lp_cleanup_lane` | on |
@@ -972,6 +973,62 @@ and the accessors are those of that tree route; the tally class is `dive`.
 row `dive` sums it over the run. The λ-cleanup LPs of a CLNS node carry the
 rung's work deadline too; the cleanup lane answers them under the same kind
 of work limit (section 4.3).
+
+#### Heuristic LPs
+
+`bilevel_node_lp_heuristic_lps` (default on) routes the auxiliary LPs of
+three primal heuristics. Each of them owns persistent LP objects outside the
+MIP's relaxation:
+
+| heuristic | LPs | solves |
+|---|---|---|
+| dual vertex search (`beers/core/dual_vertex_search.cpp`) | the dual LP D (multiplier columns, the rows that hold only multipliers), the pinned KKT LP, the elastic gap LP | cold start, then a walk: a cost edit of every column and a re-solve, a basis installed by the walk (`setBasis`) and a re-solve, bound edits of the pinned LP per candidate; reads of the basic header, the statuses and tableau columns of D between the solves |
+| completion (`beers/core/bilevel_greedy.cpp`) | the follower LP, the relaxation LP (a feasible point of the high-point relaxation), the selection LP over the follower's multipliers | first solve with LP presolve, then warm solves after leader-bound edits; reads of the row and column duals |
+| polish (`beers/core/bilevel_rounding.cpp`) | the KKT LP with one side of every pair fixed | warm solves after bound edits, under a work deadline |
+
+With the control on, `make_aux_lp(settings, host, owner)`
+(`beers/data/aux_lp.h`) builds these LPs as the engine composite over the
+standard backend, with the auxiliary preset unchanged, and every solve
+carries `kLpHintAuxiliary` (`aux_lp_hints`). Off, the LPs are the standard
+backend alone, as before, and no request carries the hint.
+
+- **First solve.** A hinted request on an LP without a basis takes the cold
+  route (above): behind the standard backend's LP presolve when the request
+  or the LP's setting asks for presolve, from the slack basis otherwise,
+  dual first and primal second. A work limit or deadline on such a request
+  is the engine's work limit in both stages (the reduced LP and the original
+  LP); the reduction's own work is charged before the solve starts. A work
+  stop inside the reduced LP is answered `kWorkLimit` without a basis, like
+  a time limit there.
+- **Later solves.** A hinted request on an LP that holds a basis is a warm
+  solve on the node route's workspace, whatever its presolve field says (a
+  simplex solver with a basis runs no presolve either). Bound and row-side
+  edits reach the engine through the edit log; a cost edit hands the engine
+  the current costs, and the solve continues with primal phase 2 when the
+  state is still primal feasible (`Method::kAuto`); a basis the heuristic
+  installs is a cold restore on the workspace (section 5.1). Work limits
+  are handled as on the dive route.
+- **Unbounded.** A verified unbounded answer (a primal feasible point with
+  an improving ray, from primal phase 2) is the answer of an auxiliary
+  request; on the tree routes it stays a decline.
+- **Reads.** Values, duals, statuses, the basic header and tableau columns
+  come from the live engine state, as for the root LP.
+- **Workspace settings.** Those of the pair-tree workspace (entry
+  perturbation of zero-cost structurals with its size gate, the artificial
+  box as phase-1 side, recovery restarts): these LPs are the KKT model or
+  blocks of it.
+- **The interior point start of the dual vertex search.** Without a point
+  to start from, the search asks for its dual start LP with presolve and an
+  interior point method with crossover. The engine has no interior point
+  method: on a routed LP the request is a dual simplex solve (cold route
+  behind the LP presolve when the LP holds no basis), and the scaling option
+  the search sets for that solve on the other solver is left alone.
+- **Tally.** Rows `dvs`, `completion` and `polish` of `LP routes`, one per
+  owner (`BeersLpBackend::setAuxiliaryClass`). A row's `fallback` columns
+  hold every standard solve of the class: after a decline and for a request
+  the route did not take (`unshaped`, with its rule in `not taken by
+  rule`). `heuristic declines` lists the declines by class and engine
+  reason.
 
 ### 4.3 Cleanup lane
 

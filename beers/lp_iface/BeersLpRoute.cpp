@@ -713,7 +713,8 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
   // Unbounded (primal phase 2 after cost edits or from a carried basis)
   // and any other status the node route does not map go to the native
   // solver, not to kError.
-  if ((res.status == beers::lp::Status::kUnbounded && !cold_solve) ||
+  if ((res.status == beers::lp::Status::kUnbounded && !cold_solve &&
+       !aux_solve) ||
       res.status == beers::lp::Status::kNotSolved) {
     res.status = beers::lp::Status::kUnreliable;
     res.reason = beers::lp::Decline::kUnprovenUnbounded;
@@ -939,7 +940,13 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
     Attempt& attempt) {
   const uint32_t routed = kLpHintBilevelPairTree | kLpHintComplProbe |
-                          kLpHintBilevelRoot | kLpHintMipTree;
+                          kLpHintBilevelRoot | kLpHintMipTree |
+                          kLpHintAuxiliary;
+  // an auxiliary LP of a primal heuristic that holds a basis: a warm
+  // solve, whatever the request's presolve field says (a solver with a
+  // basis runs no presolve either).
+  attempt.aux = enabled && (request.hints & kLpHintAuxiliary) != 0;
+  attempt.aux_class = aux_class;
   // a node LP of a heuristic search on an LP copy.
   attempt.dive = (request.hints & kLpHintDive) != 0 &&
                  !(request.hints & (kLpHintComplProbe | kLpHintBilevelRoot));
@@ -949,7 +956,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
       enabled && (request.hints & routed) &&
       request.start == LpStart::kWarm && !standard().nativeSolveRequired() &&
       standard().resolvedMethod(request.method) == LpMethod::kDualSimplex &&
-      request.presolve != LpToggle::kOn &&
+      (attempt.aux || request.presolve != LpToggle::kOn) &&
       iteration_limit > 0 &&
       (request.time_limit < kLpInf ||
        standard().solveDefaults().time_limit == kLpInf) &&
@@ -1034,7 +1041,8 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
           : standard().resolvedMethod(request.method) !=
                   LpMethod::kDualSimplex
               ? LpRouteRefusal::kMethod
-          : request.presolve == LpToggle::kOn ? LpRouteRefusal::kPresolve
+          : request.presolve == LpToggle::kOn && !attempt.aux
+              ? LpRouteRefusal::kPresolve
           : iteration_limit <= 0 ? LpRouteRefusal::kIterationLimit
           : request.interrupt &&
                   request.interrupt->load(std::memory_order_relaxed)
@@ -1061,7 +1069,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     const int64_t loads_before = stats.loads;
     unproven_decline = false;
     int64_t unreliable_before[beers::lp::kDeclineCount];
-    if (attempt.root || attempt.mip || attempt.dive)
+    if (attempt.root || attempt.mip || attempt.dive || attempt.aux)
       std::copy(stats.unreliable, stats.unreliable + beers::lp::kDeclineCount,
                 unreliable_before);
     // A work-limited request: what the solve may still be charged.
@@ -1069,8 +1077,10 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     const double effort_before = work_limited ? b.effort() : 0.0;
     work_left = work_limited ? work_stop - effort_before : kLpInf;
     const auto engine_start = std::chrono::steady_clock::now();
+    aux_solve = attempt.aux;
     const bool ok =
         solve(request, iteration_limit, whole_start, result, attempt.attempted);
+    aux_solve = false;
     work_left = kLpInf;
     const double engine_seconds = std::chrono::duration<double>(
                                       std::chrono::steady_clock::now() -
@@ -1086,6 +1096,20 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
       lpRouteTallyIterations(route_class, 0, attempt.attempted, 0);
     }
     lpRouteTallySeconds(route_class, engine_seconds, 0);
+    if (attempt.aux && !ok) {
+      // The engine's reason; none recorded: the engine does not load the
+      // model.
+      bool any = false;
+      for (int k = 0; k < beers::lp::kDeclineCount; ++k)
+        for (int64_t n = stats.unreliable[k] - unreliable_before[k]; n > 0;
+             --n) {
+          lpRouteTallyHeuristicDecline(route_class, k);
+          any = true;
+        }
+      if (!any)
+        lpRouteTallyHeuristicDecline(route_class,
+                                     int(beers::lp::Decline::kNoModel));
+    }
     if (attempt.root) {
       stats.root_native_starts += stats.native_starts - native_starts_before;
       stats.root_loads += stats.loads - loads_before;
@@ -1175,11 +1199,15 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
 }
 
 bool BeersLpBackend::BeersLpRoute::coldSolve(
-    const LpSolveRequest& request, LpCount iteration_limit,
+    const LpSolveRequest& request, LpCount iteration_limit, double work_stop,
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
     Attempt& attempt) {
-  const LpRouteClass cls = LpRouteClass::kCold;
+  // The first solve of a heuristic's auxiliary LP counts under its owner.
+  const bool aux = (request.hints & kLpHintAuxiliary) != 0;
+  const LpRouteClass cls = aux ? aux_class : LpRouteClass::kCold;
   attempt.cold = true;
+  attempt.aux = aux;
+  attempt.aux_class = aux_class;
   ++stats.cold_solves;
   lpRouteTallyEvent(cls, LpRouteEvent::kOffered);
   const LpMethod method = standard().resolvedMethod(request.method);
@@ -1214,17 +1242,27 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
     lpRouteTallyRefused(cls, rule);
     return false;
   }
-  if (request.work_limit < kLpInf || request.work_deadline < kLpInf) {
+  const bool work_limited =
+      request.work_limit < kLpInf || request.work_deadline < kLpInf;
+  if (work_limited && !aux) {
     lpRouteTallyEvent(cls, LpRouteEvent::kClamped);
     return false;
   }
+  // What a work-limited request may still be charged (native effort
+  // units; the reduction's work and every engine solve are charged as they
+  // end).
+  const auto work_remaining = [&]() {
+    return work_limited ? work_stop - b.effort() : kLpInf;
+  };
   attempt.shape = true;
   ++stats.cold_shaped;
   ++stats.attempts;
   // The workspace settings of the LP's later solves: a model outside the
   // pair-tree route runs without the zero-cost entry perturbation.
+  // An auxiliary LP keeps the default workspace settings: the heuristics'
+  // LPs are the KKT model or blocks of it.
   const bool pair = (request.hints & kLpHintBilevelPairTree) != 0;
-  if (!pair && !mip_lp) {
+  if (!pair && !aux && !mip_lp) {
     mip_lp = true;
     if (ws) drop();
   }
@@ -1245,7 +1283,10 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
     result = LpSolveResult();
     result.status = status;
     result.call_status = LpReturn::kOk;
-    result.native_status = standard().nativeStatusCode(status);
+    // A work stop carries the standard backend's code of an interrupt, as
+    // every work-limit answer does.
+    result.native_status = standard().nativeStatusCode(
+        status == LpStatus::kWorkLimit ? LpStatus::kInterrupted : status);
     result.objective =
         standard().objectiveSense() == LpSense::kMaximize ? kLpInf : -kLpInf;
     result.simplex_iterations = pivots;
@@ -1271,6 +1312,10 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
     failed_stage = stage;
     failed_reason = reason;
   };
+
+  // A work-limited request that arrives with nothing left.
+  if (work_limited && work_remaining() <= 0)
+    return answer_without_basis(LpStatus::kWorkLimit);
 
   // ---- Reduction, reduced LP, postsolved basis ----
   const bool presolve =
@@ -1330,6 +1375,10 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
         engine_request.iterationLimit = iteration_limit;
         engine_request.timeLimit = time_left();
         engine_request.interrupt = request.interrupt;
+        // The rate chargeWork books the solve's work at.
+        if (work_limited)
+          engine_request.workLimit =
+              std::max(0.0, work_remaining()) / kBeersLpTickScale;
         if (method == LpMethod::kPrimalSimplex)
           engine_request.method = beers::lp::Method::kPrimal;
         beers::lp::Edits bounds;
@@ -1368,6 +1417,10 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
             standard().releaseReduction();
             return answer_without_basis(LpStatus::kInterrupted);
           case beers::lp::Status::kIterationLimit:
+            if (res.workStop) {
+              standard().releaseReduction();
+              return answer_without_basis(LpStatus::kWorkLimit);
+            }
             if (!res.internalCap) {
               standard().releaseReduction();
               return answer_without_basis(LpStatus::kIterationLimit);
@@ -1409,6 +1462,8 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
   // A pure-pair model's root continues with the root route's requests.
   if (iteration_limit < kLpCountInf && pivots >= iteration_limit)
     return answer_without_basis(LpStatus::kIterationLimit);
+  if (work_limited && work_remaining() <= 0)
+    return answer_without_basis(LpStatus::kWorkLimit);
   LpSolveRequest original = request;
   original.start = LpStart::kWarm;
   original.presolve = LpToggle::kOff;
@@ -1451,6 +1506,8 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
     attempted = std::max<LpCount>(0, result.simplex_iterations);
     return false;
   };
+  aux_solve = aux;
+  work_left = work_remaining();
   bool ok = solve(original, original_limit, whole_start, result, attempted);
   if (ok && test_fail) ok = discard();
   if (!ok) {
@@ -1468,6 +1525,7 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
                                        ? original_limit - attempted
                                        : kLpCountInf;
       attempted = 0;
+      work_left = work_remaining();
       ok = solve(original, primal_limit, whole_start, result, attempted);
       if (ok && test_fail) ok = discard();
       if (!ok) {
@@ -1477,6 +1535,8 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
     }
   }
   cold_solve = cold_primal = false;
+  aux_solve = false;
+  work_left = kLpInf;
   carried = false;
   // The workspace of a pure-pair root is the root route's: its load counts
   // with that route's loads.
@@ -1509,7 +1569,10 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
   ++stats.declined;
   attempt.declined = true;
   attempt.attempted = pivots;
-  lpRouteTallyColdDecline(failed_stage, int(failed_reason));
+  if (aux)
+    lpRouteTallyHeuristicDecline(cls, int(failed_reason));
+  else
+    lpRouteTallyColdDecline(failed_stage, int(failed_reason));
   lpRouteTallyEvent(cls, LpRouteEvent::kDeclined);
   lpRouteTallyIterations(cls, 0, pivots, 0);
   lpRouteTallySeconds(cls, engine_seconds, 0);
@@ -1539,7 +1602,9 @@ void BeersLpBackend::BeersLpRoute::afterNative(const Attempt& attempt,
     ++stats.unproven_native[int(result.status)];
     if (attempt.probe) ++stats.unproven_probe;
   }
-  if (attempt.declined) {
+  // A heuristic class also books the standard solves of the requests its
+  // route did not take, so its row shows every solve of the heuristic.
+  if (attempt.declined || attempt.aux) {
     const LpRouteClass route_class = routeClass(attempt);
     lpRouteTallyIterations(
         route_class, 0, 0,

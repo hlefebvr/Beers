@@ -88,6 +88,8 @@ namespace beers
                                            double* t_acc, bool presolved,
                                            LpSolveRequest request)
     {
+      // the engine answers the walk's LPs where the instance routes them
+      request.hints |= ::beers::util::aux_lp_hints(m);
       const double left = cap_ - effort();
       // Every limit is per solve (plp_/dlp_/elp_ persist across solves AND
       // across DVS calls -- lane, seeded walk, fallback).
@@ -151,6 +153,7 @@ namespace beers
                                  const std::vector<double>* col_lb,
                                  const std::vector<double>* col_ub)
     {
+      host_ = &src;
       HighsLp lp = src.getLp();
       // Effective KKT bounds, when supplied, replace the column box for
       // every model built here: plp_ (primal + dual boxes), dlp_ (the dual
@@ -267,7 +270,8 @@ namespace beers
       // Auxiliary LPs (aux_lp): silent, one thread, presolve off.
       const LpSettings aux =
         ::beers::util::aux_lp_settings(1, /*presolve_off=*/true);
-      dlp_ = ::beers::util::make_aux_lp(aux);
+      dlp_ = ::beers::util::make_aux_lp(aux, src,
+                                        ::beers::util::AuxLpOwner::kDvs);
       if (!dlp_) return false;
       set_simplex_scaling(*dlp_, 0);
       if (::beers::util::aux_lp_load(*dlp_, std::move(dl))
@@ -278,7 +282,8 @@ namespace beers
       lp.integrality_.clear();
       lp.bilevel_.pairs.clear();
       lp.bilevel_.row_pairs.clear();
-      plp_ = ::beers::util::make_aux_lp(aux);
+      plp_ = ::beers::util::make_aux_lp(aux, src,
+                                        ::beers::util::AuxLpOwner::kDvs);
       if (!plp_ ||
           ::beers::util::aux_lp_load(*plp_, std::move(lp))
             != LpReturn::kOk)
@@ -404,11 +409,16 @@ namespace beers
         }
       dlp_->changeColCosts(n_dual_, idx.data(), cost.data());
       LpSolveRequest request;
+      // On the engine the presolved dual start is a cold dual simplex solve
+      // behind the LP presolve: the engine has no interior point method,
+      // and the scaling option belongs to the other solver (changing it
+      // would drop the engine's state).
+      const bool engine = ::beers::util::aux_lp_hints(*dlp_) != 0;
       if (dstart_presolve_)
         {
           request.presolve = LpToggle::kOn;
-          set_simplex_scaling(*dlp_, 1);
-          if (dstart_ipm_)
+          if (!engine) set_simplex_scaling(*dlp_, 1);
+          if (dstart_ipm_ && !engine)
             {
               request.method = LpMethod::kBarrier;
               // crossover as configured before (run_crossover "on", the
@@ -421,13 +431,13 @@ namespace beers
       // spent 26-70 s here on supportcase6 / sing326.  An IPM solve accrues
       // no simplex work, so under det its budget is an iteration limit
       // derived from the per-iteration charge.
-      const bool ipm = dstart_presolve_ && dstart_ipm_;
+      const bool ipm = dstart_presolve_ && dstart_ipm_ && !engine;
       if (ipm && det_)
         request.ipm_iteration_limit = LpCount(
           int(std::max(1.0, std::min(1e9, (cap_ - effort()) * tps_
                                               / (kIpm * d_size_)))));
       LpSolveResult r = run_lp(*dlp_, nullptr, dstart_presolve_, request);
-      if (dstart_presolve_)
+      if (dstart_presolve_ && !engine)
         set_simplex_scaling(*dlp_, 0);
       if (r.status != LpStatus::kOptimal) return false;
       std::fill(cost.begin(), cost.end(), 0.0);
@@ -461,7 +471,9 @@ namespace beers
           lp.row_upper = row_hi_;
           lp.col_cost.assign(n_col_, 0.0);
           lp.offset = 0.0;
-          elp_ = ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(1, /*presolve_off=*/true));
+          elp_ = ::beers::util::make_aux_lp(
+            ::beers::util::aux_lp_settings(1, /*presolve_off=*/true), *host_,
+            ::beers::util::AuxLpOwner::kDvs);
           if (!elp_ || elp_->loadModel(std::move(lp)) != LpReturn::kOk)
             {
               elp_.reset();

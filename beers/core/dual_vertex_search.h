@@ -203,6 +203,9 @@ namespace beers
       std::vector<char> e_applied_;
       std::vector<std::vector<std::pair<int, double>>> side_row_;  // kind 2
       std::unique_ptr<LpSolverInterface> dlp_;  // D: dual cols x dual-only rows
+      // The KKT model the search was built from: its options decide which
+      // solver the walk's LPs get (aux_lp: make_aux_lp with a host).
+      const Highs* host_ = nullptr;
       std::vector<int> drow_src_;           // D row -> src row
       // dual state (local indices)
       std::vector<double> lam_;

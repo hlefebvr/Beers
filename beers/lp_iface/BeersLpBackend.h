@@ -14,7 +14,8 @@
  *
  *  - the node route (BeersLpRoute.h): pair-tree node LPs, their separation
  *    re-solves and the complementarity probe re-solves (hints
- *    kLpHintBilevelPairTree / kLpHintComplProbe);
+ *    kLpHintBilevelPairTree / kLpHintComplProbe), and the auxiliary LPs of
+ *    the primal heuristics (kLpHintAuxiliary);
  *  - the cleanup lane (BeersLpCleanupLane.h): the lambda-cleanup and face LPs
  *    (kLpHintBilevelCleanup, with kLpHintFaceLp for the face LP).
  *
@@ -212,6 +213,10 @@ class BeersLpBackend : public LpSolverInterface {
   const beers::lp::DualSimplex* cleanupEngine() const;
   void enableCleanup(bool on);
   bool cleanupEnabled() const;
+  // The tally class of this LP's auxiliary requests (kLpHintAuxiliary):
+  // the heuristic that owns the LP (LpRouteClass::kDvs, kCompletion or
+  // kPolish; any other class is ignored).  clone() keeps it.
+  void setAuxiliaryClass(LpRouteClass cls);
   // Test hook (fault injection): the cold route discards the solves of
   // these stages (bit 1 << LpColdStage) as declines.
   void failColdStagesForTesting(int stages);

@@ -336,6 +336,17 @@ enum LpHint : uint32_t {
   // tree nodes carry (kLpHintBilevelPairTree or kLpHintMipTree), which
   // selects that solver's settings, or alone on an auxiliary LP.
   kLpHintColdStart = 1u << 14,
+  // A persistent auxiliary LP of a primal heuristic (the dual LP and the
+  // pinned LPs of the dual vertex search, the completion's follower and
+  // selection LPs, the polish LP): re-solved after cost, column-bound and
+  // row-side edits or from a basis the caller installed, with basis and
+  // tableau reads between the solves.  Its first solve holds no basis and
+  // may run with LP presolve; a request with a basis is a warm solve
+  // whatever its presolve field says.  The request may carry a work limit
+  // or deadline, and the solve then ends with kWorkLimit as for any
+  // backend.  A backend may answer it with a specialised solver of its
+  // own.  Set alone.
+  kLpHintAuxiliary = 1u << 15,
 };
 
 // Sticky configuration, applied by configure().  Every field has a "leave

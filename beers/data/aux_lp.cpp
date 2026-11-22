@@ -17,6 +17,7 @@
 #include <string>
 #include <utility>
 
+#include "beers/lp_iface/BeersLpBackend.h"
 #include "beers/lp_iface/HighsLpBackend.h"
 
 #include <beers/data/default_exception.hpp>
@@ -50,12 +51,14 @@ aux_lp_settings(int threads, bool presolve_off, bool output)
       return settings;
     }
 
-std::unique_ptr<LpSolverInterface>
-make_aux_lp(const LpSettings& settings)
+// Named, not anonymous: the library is a unity build.
+namespace aux_lp_detail
+{
+// The preset of make_aux_lp on a factory instance (either engine).
+inline std::unique_ptr<LpSolverInterface>
+aux_lp_configure(std::unique_ptr<LpSolverInterface> lp,
+                 const LpSettings& settings)
     {
-      // Auxiliary LPs carry no routed hint: the backend alone.
-      std::unique_ptr<LpSolverInterface> lp =
-          createLpSolver(LpNodeEngine::kNone);
       if (!lp) return lp;
       if (HighsLpBackend* backend = HighsLpBackend::from(lp.get()))
         {
@@ -68,6 +71,43 @@ make_aux_lp(const LpSettings& settings)
         }
       if (lp->configure(settings) == LpReturn::kError) lp.reset();
       return lp;
+    }
+} // namespace aux_lp_detail
+
+std::unique_ptr<LpSolverInterface>
+make_aux_lp(const LpSettings& settings)
+    {
+      // No routed hint: the backend alone.
+      return aux_lp_detail::aux_lp_configure(
+          createLpSolver(LpNodeEngine::kNone), settings);
+    }
+
+std::unique_ptr<LpSolverInterface>
+make_aux_lp(const LpSettings& settings, const Highs& host, AuxLpOwner owner)
+    {
+      const HighsOptions& options = host.getOptions();
+      if (!options.bilevel_node_lp_engine ||
+          !options.bilevel_node_lp_heuristic_lps)
+        return make_aux_lp(settings);
+      std::unique_ptr<LpSolverInterface> lp = aux_lp_detail::aux_lp_configure(
+          createLpSolver(LpNodeEngine::kBeersLp), settings);
+      if (BeersLpBackend* composite = BeersLpBackend::from(lp.get()))
+        {
+          // The node route alone: these LPs carry no cleanup hint.
+          composite->enableCleanup(false);
+          composite->setAuxiliaryClass(
+              owner == AuxLpOwner::kDvs ? LpRouteClass::kDvs
+              : owner == AuxLpOwner::kCompletion ? LpRouteClass::kCompletion
+                                                 : LpRouteClass::kPolish);
+        }
+      return lp;
+    }
+
+uint32_t
+aux_lp_hints(const LpSolverInterface& lp)
+    {
+      return lp.routesHints(kLpHintAuxiliary) ? uint32_t(kLpHintAuxiliary)
+                                              : uint32_t(kLpHintNone);
     }
 
 LpReturn

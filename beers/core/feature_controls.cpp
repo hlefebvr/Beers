@@ -353,6 +353,11 @@ namespace beers::core
              "after a model load goes to the engine, behind the LP presolve "
              "when the solve runs with it",
              "", "bilevel_node_lp_engine"),
+      on_off("bilevel_node_lp_heuristic_lps",
+             &F::bilevel_node_lp_heuristic_lps,
+             "Node-LP engine: the auxiliary LPs of the dual vertex search, "
+             "the completion and the polish heuristic go to the engine",
+             "", "bilevel_node_lp_engine"),
       selector("bilevel_node_relaxation", &F::bilevel_node_relaxation,
                "Node relaxation of the tree search: a name registered with "
                "beers::registerNodeRelaxation (beers/node); \"default\" is "

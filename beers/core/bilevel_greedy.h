@@ -415,6 +415,10 @@ namespace beers
         /// C1.d commits, as handed over (see DomShift).  extract_duals
         /// aggregates the duals; the LP itself is left alone.
         std::vector<DomShift> dom_shift_;
+        // The KKT model the heuristic was built from: its options decide
+        // which solver the heuristic's LPs get (aux_lp: make_aux_lp with a
+        // host).
+        const Highs* host_ = nullptr;
         /// the same, validated and with the witness coefficient resolved off
         /// the row view build_follower built the LP from: `w` = 1/|a|, the
         /// per-unit weight the pinned multiplier moves onto lambda_row with.
