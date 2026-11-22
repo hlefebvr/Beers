@@ -611,6 +611,65 @@ void testNoiseColumn() {
   std::cout << "noise-column: runs=" << runs << " infeasible_claims=" << infeasibleClaims << '\n';
 }
 
+// A pair of unbounded columns whose coefficients cancel up to a relative
+// residue of 2e-10 or 1e-11 (decimal data truncated at different digits):
+//   a x_1 - b x_2 = 1,   -b x_1 + a x_2 [- s] = -1 - gap,   b = a (1 + rel),
+//   x >= 0, s in [0, gap / 2].
+// The rows sum to -(b - a) (x_1 + x_2) [- s] = -gap, so the LP is feasible
+// in exact arithmetic, with x_1 + x_2 of gap / (a rel) = 3.6e6 to 7e12:
+// the residue is data, not rounding.  The ratio test cannot pivot on it
+// and the solve may decline, but no rule may call the LP Infeasible: a
+// claim that treats such an entry as zero, or boxes its column at some
+// magnitude, prunes a feasible node.
+void testResiduePairFeasible() {
+  int runs = 0, infeasibleClaims = 0;
+  for (double gap : {1e-3, 1e-2, 1.0, 100.0}) {
+    for (double rel : {2e-10, 1e-11}) {
+      for (int start = 0; start < 3; ++start) {
+        for (int slack = 0; slack < 2; ++slack) {
+          const double a = 1.3969008428125, b = a * (1 + rel);
+          LpModel md;
+          md.num_col = 2 + slack;
+          md.num_row = 2;
+          md.col_cost = {0, 0};
+          md.col_lower = {0, 0};
+          md.col_upper = {inf, inf};
+          md.row_lower = {1.0, -1.0 - gap};
+          md.row_upper = {1.0, -1.0 - gap};
+          md.a_start = {0, 2, 4};
+          md.a_index = {0, 1, 0, 1};
+          md.a_value = {a, -b, -b, a};
+          if (slack) {
+            md.col_cost.push_back(0);
+            md.col_lower.push_back(0);
+            md.col_upper.push_back(0.5 * gap);
+            md.a_start.push_back(5);
+            md.a_index.push_back(1);
+            md.a_value.push_back(-1.0);
+          }
+          DualSimplex ds;
+          std::string why;
+          check(ds.load(md, &why), "residue-pair load " + why);
+          LpBasis bs;
+          if (start > 0) {
+            bs.valid = true;
+            bs.col_status = {start == 1 ? LpBasisStatus::kBasic : LpBasisStatus::kLower, LpBasisStatus::kLower};
+            if (slack) bs.col_status.push_back(LpBasisStatus::kLower);
+            bs.row_status = {start == 1 ? LpBasisStatus::kLower : LpBasisStatus::kBasic, LpBasisStatus::kBasic};
+          }
+          const Result r = ds.solveFromBasis(bs, Request());
+          ++runs;
+          if (r.status == Status::kInfeasible) ++infeasibleClaims;
+          check(r.status != Status::kInfeasible,
+                "residue-pair gap=" + fmt(gap) + " rel=" + fmt(rel) + " start=" + std::to_string(start) +
+                    " slack=" + std::to_string(slack) + ": feasible LP claimed Infeasible");
+        }
+      }
+    }
+  }
+  std::cout << "residue-pair: runs=" << runs << " infeasible_claims=" << infeasibleClaims << '\n';
+}
+
 // Large costs: the Optimal verification recomputes the reduced costs of
 // the basic columns from y and holds them to tolD plus the rounding of that
 // sum.  With costs of 1e9 next to dense rows whose entries span seven
@@ -5223,6 +5282,7 @@ int main(int argc, char** argv) {
     testHand();
     testNoiseColumn();
     testLargeCostVerification();
+    testResiduePairFeasible();
     testPrimalCleanupFault();
     testPhase1Release();
     testRatioGroup();
