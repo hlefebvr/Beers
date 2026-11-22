@@ -39,6 +39,8 @@
 #include <beers/data/sparse_vector.hpp>
 #include <beers/data/variable_vector.hpp>
 
+#include <beers/padm/padm_block.h>
+
 // ----------------------------------------------------------------------------
 // class definitions
 // ----------------------------------------------------------------------------
@@ -104,49 +106,28 @@ namespace beers
       build_models();
 
       /**
-       *  @brief  Deterministic sub-solve clamp: interrupt the given (LP)
-       *          model once THIS solve has spent more than @p tick_clamp
-       *          synthetic ticks.
-       *
-       *  The progress probe used to clamp early sub-solves by WALL seconds
-       *  (probe ticks converted at the reference rate), which made the
-       *  truncate-or-finish verdict on a cold sub-solve a race against
-       *  machine speed: on a machine slower than the reference rate the
-       *  clamp under-allocates and the whole PADM run lives or dies on
-       *  scheduler noise (measured: xuLarge1000-1 flips 119 <-> 557 B&B
-       *  nodes under load / MALLOC_PERTURB_ / binary relink).  Ticks (update,
-       *  INVERT and PRICE/CHUZC/CHUZR scan work, as synthetic_ticks()) are
-       *  counts accumulated per simplex kernel call and refactorization, and
-       *  the interrupt is evaluated in HEkk::bailout() once per iteration,
-       *  so this stop is exactly reproducible.  A solve's work is
-       *  padm_work (update + build / 64 + scan entries x 0.25 + presolve
-       *  units x 26 + postsolve units x 0.73), the same measure
-       *  synthetic_ticks() books; the clamp also stops the block's LP
-       *  presolve at the clamp.  The resulting kInterrupt maps to
-       *  TIME_LIMIT in hgs_status.
-       */
-      void
-      arm_tick_clamp(Highs& m, double tick_clamp);
-
-      void
-      disarm_tick_clamp(Highs& m);
-
-      /// Record the counters of @p m before a traced sub-solve.
-      void
-      begin_trace(const Highs& m, double time_limit);
-
-      /// BEERS_PADM_SUBSOLVE_TRACE line for a finished LP sub-solve of @p m
-      /// (work since @p ticks0, clamp, wall); print-only.
-      void
-      trace_solve(const Highs& m, double ticks0, const char* block,
-		  double wall_secs, bool clamped, double tick_clamp) const;
-
-      /**
        *  @brief  Solve the 1st model.
        *
        *  @param  time_limit  wall-clock cap handed to the sub-solver
-       *  @param  tick_clamp  if > 0, deterministic synthetic-tick cap for
-       *                      THIS solve (LP only; see arm_tick_clamp)
+       *  @param  tick_clamp  if > 0, deterministic work cap for THIS solve
+       *                      (LP and QP solves only)
+       *
+       *  The tick clamp.  The progress probe used to clamp early
+       *  sub-solves by WALL seconds (probe ticks converted at the reference
+       *  rate), which made the truncate-or-finish verdict on a cold
+       *  sub-solve a race against machine speed: on a machine slower than
+       *  the reference rate the clamp under-allocates and the whole PADM
+       *  run lives or dies on scheduler noise (measured: xuLarge1000-1
+       *  flips 119 <-> 557 B&B nodes under load / MALLOC_PERTURB_ / binary
+       *  relink).  The work a block solve is charged (update, INVERT and
+       *  PRICE/CHUZC/CHUZR scan work, LP presolve and postsolve, as
+       *  synthetic_ticks()) is counted per simplex kernel call and
+       *  refactorization, and the stop is evaluated once per iteration, so
+       *  it is exactly reproducible.  The clamp also stops the block's LP
+       *  presolve.  A continuous linear block is an LP-interface instance
+       *  and the clamp is its request's work limit; a QP block is a solver
+       *  object with the same stop in its callback (PadmBlock).  The stop
+       *  maps to TIME_LIMIT.
        */
       MIPSolverExitCode
       solve_1st(Real time_limit, double tick_clamp = 0.0);
@@ -155,8 +136,8 @@ namespace beers
        *  @brief  Solve the 2nd model.
        *
        *  @param  time_limit  wall-clock cap handed to the sub-solver
-       *  @param  tick_clamp  if > 0, deterministic synthetic-tick cap for
-       *                      THIS solve (see arm_tick_clamp)
+       *  @param  tick_clamp  if > 0, deterministic work cap for THIS solve
+       *                      (see solve_1st)
        */
       MIPSolverExitCode
       solve_2nd(Real time_limit, double tick_clamp = 0.0);
@@ -322,7 +303,7 @@ namespace beers
       Real ul_objective_value()            const { return ul_objective_value_; }
       Real ul_p_objective_value()          const { return ul_p_objective_value_; }
       Real ll_objective_value()            const { return ll_objective_value_; }
-      std::string solver_name()            const { return ::beers::util::hgs_version(model_1st_); }
+      std::string solver_name()            const { return block_1st_.solver_name(); }
       //@}
 
 
@@ -371,8 +352,9 @@ namespace beers
        *          subproblem solvers: update ticks plus INVERT work (build
        *          ticks) plus PRICE/CHUZC/CHUZR work (scan entries) plus
        *          LP presolve and postsolve work, all converted -- see
-       *          padm_work in the .cpp.  The tick clamp
-       *          (arm_tick_clamp) measures the same quantity.
+       *          the block work of the LP backend
+       *          (HighsLpBackend::blockWorkOf).  The tick clamp measures
+       *          the same quantity.
        *
        *  Used instead of the wall clock to bound a PADM run when
        *  BEERS_DETERMINISTIC is set: stopping on elapsed time makes the number
@@ -394,7 +376,7 @@ namespace beers
        */
       bool
       first_model_is_plain_hpr() const
-      { return !has_objective_cut_ && !mip_1st_; }
+      { return !has_objective_cut_ && !block_1st_.is_mip(); }
 
       /**
        *  @brief  Whether the 1st block is solved as a MIP (imposed
@@ -402,7 +384,7 @@ namespace beers
        *          not bounded by the tick clamp -- only by the wall limit.
        */
       bool
-      first_block_is_mip() const { return mip_1st_; }
+      first_block_is_mip() const { return block_1st_.is_mip(); }
 
       /**
        *  @brief  External stop request for a run on this instance.
@@ -410,7 +392,7 @@ namespace beers
        *  Owned by the caller and outliving every solve on this instance
        *  (nullptr = none, the default).  Once it reads true, every LP
        *  sub-solve is interrupted at its next simplex iteration (the
-       *  arm_tick_clamp callback path; the interrupt maps to TIME_LIMIT)
+       *  request's interrupt flag; the interrupt maps to TIME_LIMIT)
        *  and PadmHeuristic's terminator ends the alternation at its next
        *  check.  A MIP 1st block (imposed integrality) is not interrupted
        *  mid-solve -- the stop then lands when that solve returns.  Used by
@@ -419,7 +401,7 @@ namespace beers
        */
       void set_stop_flag(const std::atomic<bool>* flag) { stop_flag_ = flag; }
 
-      /// Block solves interrupted by a positive tick clamp (arm_tick_clamp)
+      /// Block solves interrupted by a positive tick clamp (solve_1st)
       /// so far on this instance; cumulative, callers take deltas.
       long long clamp_hits() const { return clamp_hits_; }
 
@@ -469,7 +451,7 @@ namespace beers
        */
       Real
       first_model_primal_infeasibility() const
-      { return Real(model_1st_.getInfo().max_primal_infeasibility); }
+      { return block_1st_.max_primal_infeasibility(); }
 
     private:
 
@@ -494,12 +476,11 @@ namespace beers
 
       /** @name  PADM models init. */
       //@{
-      Highs model_1st_;
-      Highs model_2nd_;
-      // Certified integrality imposed on the 1st block (impose_integrality):
-      // solves are MIPs; the previous iterate seeds each one as a MIP start.
-      bool mip_1st_ = false;
-      RealVector mip_start_1st_;
+      // The two blocks.  A continuous linear block is solved on the LP
+      // interface; the 1st block with certified integrality imposed
+      // (impose_integrality) is a MIP, seeded with its previous iterate.
+      PadmBlock block_1st_;
+      PadmBlock block_2nd_;
       // A working copy of the shared parsed instance.  NOT a re-parse: it is
       // copied once (in memory) from the single InstanceData the host
       // KktReformulation parsed.  A copy (not a shared ref) is required because
@@ -528,27 +509,11 @@ namespace beers
       bool models_built_ = false;    //< build_models() already ran (persistent reuse)
       const std::atomic<bool>* stop_flag_ = nullptr; //< see set_stop_flag
       long long clamp_hits_ = 0;                     //< see clamp_hits
-      struct ClampObservation
-      {
-        double iterations = -1.0;
-        double work = -1.0;
-        double max_step = 0.0;  //< largest work increment between readings
-      };
-      ClampObservation clamp_seen_;  //< written only while tracing
-      /// Counters at the start of the traced solve (filled only while
-      /// BEERS_PADM_SUBSOLVE_TRACE is set; see begin_trace).
-      struct TraceStart
-      {
-        double update = 0.0, build = 0.0, scan = 0.0;
-        double presolve = 0.0, postsolve = 0.0;
-        double run_time = 0.0, time_limit = 0.0;
-      };
-      TraceStart trace_start_;
       bool quiet_ = false;           //< see set_quiet
       struct WarmState
       {
         bool set = false;
-        HighsBasis basis_1st, basis_2nd;
+        LpBasis basis_1st, basis_2nd;
         RealVector mip_start_1st;
       };
       WarmState warm_state_;         //< see save_warm_state
