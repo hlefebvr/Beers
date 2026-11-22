@@ -1713,6 +1713,11 @@ objective cut, a cold clamped first solve whose presolve the clamp stops, a
 time limit, a serial block on a scheduler thread, infeasible and unbounded
 blocks, and the warm state of the alternate run on a `PadmReformulation`.
 
+With the node-LP engine and `bilevel_node_lp_padm_blocks` on, `make_block_lp`
+returns the engine composite over the same backend and the block's solves
+carry `kLpHintAuxiliary` ([PADM blocks](beers_lp.md#padm-blocks)); the
+bitwise statement above is the control's off state.
+
 ## Open questions
 
 1. **`LpBasis` conversion cost.** Resolved in stage 2: node bases are

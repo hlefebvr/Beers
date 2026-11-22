@@ -1058,6 +1058,59 @@ backend alone, as before, and no request carries the hint.
   rule`). `heuristic declines` lists the declines by class and engine
   reason.
 
+#### PADM blocks
+
+`bilevel_node_lp_padm_blocks` (default on) routes the continuous linear
+block LPs of the PADM heuristic. PADM alternates between two blocks
+(`beers/padm/padm_block.h`): the high-point relaxation with a penalised
+objective and the follower's dual. A block that is continuous and linear is
+an LP-interface instance from its first solve on
+([interface note](lp_solver_interface.md#padm-continuous-blocks-on-the-interface));
+with the control on in the block's options, `make_block_lp` builds it as the
+engine composite, tally class `padm block`, and every solve carries
+`kLpHintAuxiliary`. The host hands its engine controls to the block solvers
+(`node_lp_engine_controls`), so the control of a run decides for its blocks.
+Off, the block is the standard backend alone and no request carries the hint.
+
+| PADM step | request | route |
+|---|---|---|
+| first solve of a block (root run; a node run's instance is persistent) | no basis, LP presolve on, dual simplex (primal for a 1st block first solved after the alternation's method switch), a tick clamp when the run has one | cold route: reduction, reduced LP, clean-up of the original LP; the clamp is the engine's work limit in both stages |
+| alternation: new costs for every column, re-solve | basis held, primal simplex, tick clamp, the lanes' stop flag as interrupt | warm solve on the node route's workspace; the cost edit hands the engine the current costs |
+| objective cut: a new row, later a tighter right-hand side | basis held, primal simplex | the new row is a structural edit of the composite, the right-hand side a row-side edit |
+| warm state of the alternate run (`restore_warm_state`) | `setBasis`, then a solve | a cold restore on the workspace |
+| host column bounds | before the first solve: part of the loaded LP | - |
+
+- **Primal requests.** PADM switches both blocks to the primal simplex once
+  its first solves are done: between alternations only costs change, so the
+  basis stays primal feasible. A warm request of an auxiliary LP whose
+  resolved method is the primal simplex is the node route's shape
+  (`BeersLpRoute::trySolve`) and is run with `Method::kPrimal`: primal phase
+  2 from a primal feasible state, primal phase 1 first from any other (after
+  the objective cut tightened). Requests of the pair-tree and integer-tree
+  routes keep the dual-only shape rule.
+- **Work.** A block's clock is the block work of the standard backend
+  (`HighsLpBackend::setBlockWork`: policy ticks, the unit of PADM's run
+  budgets and of its per-solve clamp). The engine's charge (section 4.8) is
+  booked into that clock unchanged, and the reduction reports its work at
+  the block clock's presolve price. A request's clamp is the engine's work
+  limit; a solve it ends is answered `kWorkLimit`, which PADM reads as its
+  budget stop.
+- **Workspace settings, second attempt, unbounded answers, reads**: as for
+  the heuristic LPs above.
+- **What stays a solver object.** A block with integer columns (the 1st
+  block when the host certifies integrality for linking columns) is a MIP
+  solve of the block's own solver object; its LPs are routed by the other
+  controls (tree, dive, cold). A block with a quadratic objective needs a QP
+  solver and passes no route.
+- **Trace.** `BEERS_PADM_SUBSOLVE_TRACE` prints a routed solve's iterations,
+  status and charged work; the raw counters of the standard solver are 0 for
+  a solve the engine answered, and the callback readings (`cb_*`) are -1 (a
+  callback chain would keep the solve on the standard solver).
+- **Tally.** Row `padm block` of `LP routes`; its declines by engine reason
+  in `heuristic declines`. The line `padm blocks` counts every continuous
+  block solve (routed or not) and every MIP block solve, `padm block LPs`
+  the route decisions inside MIP block solves.
+
 ### 4.3 Cleanup lane
 
 `BeersLpCleanupLane` answers `kLpHintBilevelCleanup` solves with a resident
@@ -1719,7 +1772,8 @@ route:
                      cleanup: 16588 offered, 16521 answered, 0 declined, 0 unshaped, 67 clamped; it 93334 engine, 0 declined, 0 fallback; 0.43s engine, 0.00s fallback
                      root: 7 offered, 7 answered, 0 declined, 0 unshaped, 0 clamped; it 70 engine, 0 declined, 0 fallback; 0.00s engine, 0.00s fallback
                      not taken by rule: tree time limit 1
-                     padm blocks: 15 continuous solves outside the routes (94 it, 0.00s), 14 MIP solves (0.09s)
+                     padm block: 15 offered, 15 answered, 0 declined, 0 unshaped, 0 clamped; it 94 engine, 0 declined, 0 fallback; 0.00s engine, 0.00s fallback
+                     padm blocks: 15 continuous solves (94 it, 0.00s), 14 MIP solves (0.09s)
                      padm block LPs: dive 14 offered, 14 answered, 0 declined, 0 unshaped, 0 clamped; standard 1 solves, 0 it
                      bootstrap: 6 loads, 4 cold starts (0 from slack), 0 cold restores, 0 drops
                      recovery: 0 solves restarted from the reached basis, 0 from the entry basis, 0 as a standalone solve
