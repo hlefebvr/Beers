@@ -623,8 +623,18 @@ class FaceCanonicalStrategy : public ComplementarityBranchingPointStrategy {
 // the model has inequality lower-level rows (row pairs), no free columns
 // (no equality-row duals), at least kAutoMinCandidates violated pairs at the
 // first tree branching, at least kAutoMinCoupledRows coupled follower rows,
-// and a canonical point of that node with at least kAutoFaceRatio x the node
-// point's violated pairs; off otherwise.
+// an incumbent at that node, and a canonical point of that node with at
+// least kAutoFaceRatio x the node point's violated pairs; off otherwise.
+//
+// The incumbent condition: while the face point is used the lambda-cleanup
+// is skipped, and with it the overlay incumbent of a node whose cleaned
+// duals resolve every pair.  On models whose incumbents come from that
+// overlay (integer leader, continuous follower, relaxation mip-lp: the
+// bmilplib and xuLarge families, without an incumbent at the first
+// branching in every measured run) the face rule then finds no incumbent
+// at all.  The violated-pair ratio does not keep the rule off there: it
+// sits within a few pairs of the threshold and crosses it with the LP
+// solver's choice among the optimal vertices.
 constexpr HighsInt kAutoMinCandidates = 30;
 // Coupled follower rows: lower-level inequality rows (row pairs) with at
 // least 3 nonzeros, i.e. not a single-item linking row.  With one such row
@@ -656,6 +666,8 @@ void FaceCanonicalStrategy::decide(const HighsComplBranchPointContext& ctx) {
       ++ndense;
   }
   if (ndense < kAutoMinCoupledRows) on = false;
+  const bool incumbent = ctx.upper_limit < kHighsInf;
+  if (!incumbent) on = false;
   HighsInt nviol_face = -1;
   decided_point_ = false;
   if (on) {
@@ -678,11 +690,12 @@ void FaceCanonicalStrategy::decide(const HighsComplBranchPointContext& ctx) {
   }
   highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                "Face-canonical branching (auto): %s (row pairs %d, free "
-               "columns %d, coupled follower rows %d, violated pairs at "
-               "first branching %d, at its canonical point %d)\n",
+               "columns %d, coupled follower rows %d, incumbent %s, violated "
+               "pairs at first branching %d, at its canonical point %d)\n",
                on ? "on" : "off",
                (int)mipsolver.model_->bilevel_.row_pairs.size(), (int)nfree,
-               (int)ndense, (int)nviol, (int)nviol_face);
+               (int)ndense, incumbent ? "yes" : "no", (int)nviol,
+               (int)nviol_face);
 }
 
 HighsComplBranchPoint FaceCanonicalStrategy::prepare(
@@ -999,7 +1012,8 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
           new JointLpPointService(*joint, getCurrentDepth(), point_tally.lp));
     const HighsComplBranchPointContext pctx{
         mipsolver,   rawsol,         localdom, (HighsInt)getCurrentDepth(),
-        inheuristic, point_lp.get(), mipdata.compl_branch_point_};
+        inheuristic, point_lp.get(), mipdata.compl_branch_point_,
+        getUpperLimit()};
     bpoint = state.point_strategy->prepare(pctx);
   }
   const std::vector<double>* solp = &rawsol;

@@ -226,6 +226,31 @@ if(BUILD_BEERS)
   set_tests_properties(beers_memory_limit_stop PROPERTIES
     PASS_REGULAR_EXPRESSION "Status +Memory limit reached")
 
+  # The automatic branching-point rule (branching_policies.md, section 7)
+  # needs an incumbent at the first tree branching before it may choose the
+  # face point.  bmilplib_410_8 under -r mip-lp has none there, and its
+  # violated-pair ratio (40 against 38) alone would turn the rule on: the
+  # decision must be the node point, taken before the face LP (canonical
+  # point -1).  OR10x100-0.50_10.dat-50 under -r lp-lp has an incumbent: the
+  # ratio test still runs and decides.
+  add_test(
+    NAME beers_branching_point_auto_no_incumbent
+    COMMAND $<TARGET_FILE:beers>
+            -i "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8"
+            -r mip-lp -t 15 -j 1 -V
+  )
+  set_tests_properties(beers_branching_point_auto_no_incumbent PROPERTIES
+    PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): off \\([^\n]*incumbent no, violated pairs at first branching [0-9]+, at its canonical point -1\\)"
+    FAIL_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): on")
+  add_test(
+    NAME beers_branching_point_auto_incumbent
+    COMMAND $<TARGET_FILE:beers>
+            -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x100-0.50_10.dat-50"
+            -r lp-lp -t 60 -j 1 -V
+  )
+  set_tests_properties(beers_branching_point_auto_incumbent PROPERTIES
+    PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): o[nf]+ \\([^\n]*incumbent yes, violated pairs at first branching [0-9]+, at its canonical point [0-9]+\\)")
+
   # The node queue's self-check on a 1,400-node tree: every queued stack
   # against the domain's reduction, every pop against the stack queued, and
   # the per-column index against the open nodes' stacks (it aborts with an

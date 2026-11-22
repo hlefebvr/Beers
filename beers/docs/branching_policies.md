@@ -224,6 +224,27 @@ The option `mip_complementarity_branching_point` is empty by default, which mean
 [solver_options.md](solver_options.md) lists the selector's rules (constants). With `node`, every policy receives exactly the
 inputs it received before strategies existed.
 
+**When `auto` chooses `face`.** All of: the model has row pairs, no free column, at least two
+coupled follower rows (row pairs with at least three nonzeros), at least 30 violated pairs at
+the first tree branching, an incumbent at that node, and a canonical point of that node with
+at least 1.05 times the node point's violated pairs. The incumbent condition (2026-11-22)
+is there because `face` skips the λ-cleanup and with it the overlay incumbent of a node whose
+cleaned duals resolve every pair. On the bmilplib and xuLarge families under `-r mip-lp` that
+overlay is the incumbent source, no run has an incumbent at the first branching, and with
+`face` no run finds one. The violated-pair ratio alone did not keep the rule off there: the
+node point's count belongs to the optimal vertex the LP solver returned and sits within a few
+pairs of the threshold, so the decision changed with the seed. Measured without the condition
+(180 s, seeds 0 to 3): bmilplib_360_4 on seed 2 (41 against 44), xuLarge500-4 on seed 0 and
+xuLarge500-6 on seeds 0 and 2 chose `face` and ended at the time limit without an incumbent;
+with the condition all 16 runs of the four instances (with bmilplib_460_1) solve, and the 12
+runs whose decision was `node` before have the same node counts. Multidimensional knapsack
+interdiction under `-r mip-lp` also has no incumbent at the first branching and goes from
+`face` to `node` (tightness 0.50; 25 run pairs at 300 s: no run solves in either mode, equal
+dual bounds, primal bounds within -1.8 % and +4.0 %, geometric mean 1.000). The ratio test
+itself is unchanged and decides wherever an incumbent exists (`-r lp-lp`); there it still
+depends on the returned vertex. ctests `beers_branching_point_auto_no_incumbent` and
+`beers_branching_point_auto_incumbent`.
+
 **What the strategy decides and what it does not.** `prepare()` returns a point (or none)
 and the cleanup behaviour for it (`kRun`, `kSkip`). The engine keeps the
 rest:

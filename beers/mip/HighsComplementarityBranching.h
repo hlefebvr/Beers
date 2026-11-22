@@ -404,6 +404,9 @@ struct HighsComplBranchPointContext {
   // nullptr when no LP service is available (unit tests).
   HighsComplBranchPointLp* lp;
   HighsComplBranchPointSolveState& solve_state;
+  // The search's upper limit (HighsSearch::getUpperLimit): infinite while
+  // the solve has no incumbent.
+  double upper_limit;
 };
 
 // A strategy's answer.
