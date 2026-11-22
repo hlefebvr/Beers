@@ -68,6 +68,23 @@ make_aux_lp(const LpSettings& settings)
       return lp;
     }
 
+std::unique_ptr<LpSolverInterface>
+make_block_lp(const Highs& block)
+    {
+      std::unique_ptr<LpSolverInterface> lp = createLpSolver();
+      HighsLpBackend* backend = HighsLpBackend::from(lp.get());
+      if (!backend) return nullptr;
+      // Everything the block's solver object was configured with (output,
+      // threads, method, tolerances), so the LP solves as that object
+      // would have.
+      if (backend->passHighsOptions(block.getOptions()) == HighsStatus::kError)
+        return nullptr;
+      backend->setBlockWork(true);
+      if (backend->loadHighsLp(block.getLp()) == LpReturn::kError)
+        return nullptr;
+      return lp;
+    }
+
 LpReturn
 aux_lp_load(LpSolverInterface& lp, const HighsLp& model)
     {

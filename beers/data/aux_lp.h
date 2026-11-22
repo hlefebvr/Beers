@@ -57,6 +57,15 @@ namespace beers
     // presolve and postsolve).
     std::unique_ptr<LpSolverInterface> make_aux_lp(const LpSettings& settings);
 
+    // A continuous linear block of the PADM heuristic as an LP-interface
+    // instance: a factory instance with the options and the LP of `block`
+    // (a solver object the block was built in and that has not solved it)
+    // and the block work accounting (HighsLpBackend::setBlockWork), so
+    // effort() and a request's work limit are in the units of the
+    // heuristic's deterministic clock.  nullptr when the factory, the
+    // options or the load fails.
+    std::unique_ptr<LpSolverInterface> make_block_lp(const Highs& block);
+
     // Load a HighsLp into any backend (HighsLpBackend::loadHighsLpInto).
     // kError (instance untouched) for a non-continuous integrality_.
     LpReturn aux_lp_load(LpSolverInterface& lp, const HighsLp& model);

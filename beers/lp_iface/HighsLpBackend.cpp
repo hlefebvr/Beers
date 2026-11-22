@@ -1198,7 +1198,15 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
       if (highs) highs->setPresolveWorkLimit(kHighsInf);
     }
   } presolve_limit_scope;
-  if (config_.auxiliary_work && native_work_stop < kLpInf) {
+  if (config_.block_work && native_work_stop < kLpInf) {
+    // The request's own limit where that is the stop (no deadline): the
+    // difference to the stop would round.
+    const double left = request.work_deadline < kLpInf
+                            ? std::max(0.0, native_work_stop - nativeEffort())
+                            : request.work_limit;
+    highs_.setPresolveWorkLimit(left / kPolicyTicksPerPresolveWork);
+    presolve_limit_scope.highs = &highs_;
+  } else if (config_.auxiliary_work && native_work_stop < kLpInf) {
     highs_.setPresolveWorkLimit(
         std::max(0.0, native_work_stop - nativeEffort()) /
         kAuxTicksPerPresolveWork);
@@ -1234,6 +1242,17 @@ LpReturn HighsLpBackend::currentSolveState(LpSolveResult& state) const {
   }
   fillResult(HighsStatus::kOk, state);
   return highs_.getInfo().valid ? LpReturn::kOk : LpReturn::kWarning;
+}
+
+HighsLpBackend::NativeWork HighsLpBackend::nativeWork() const {
+  NativeWork work;
+  work.update = highs_.cumulativeSyntheticTick();
+  work.build = highs_.cumulativeBuildSyntheticTick();
+  work.scan = highs_.cumulativeScanWork();
+  work.presolve = highs_.cumulativePresolveWork();
+  work.postsolve = highs_.cumulativePostsolveWork();
+  work.run_time = highs_.getRunTime();
+  return work;
 }
 
 // ---- Results --------------------------------------------------------------------
