@@ -502,8 +502,6 @@ class HighsLpRelaxation {
     // Start rule: solves started from the node basis with primal simplex,
     // their iterations, and the relaxations where a node start failed.
     long long node_starts = 0, node_start_iters = 0, node_start_offs = 0;
-    // Relaxations whose face lane went to the standard solver.
-    long long lane_native = 0;
     void add(const FaceCanonStats& o) {
       calls += o.calls;
       ok += o.ok;
@@ -530,7 +528,6 @@ class HighsLpRelaxation {
       node_starts += o.node_starts;
       node_start_iters += o.node_start_iters;
       node_start_offs += o.node_start_offs;
-      lane_native += o.lane_native;
     }
   };
   // depth: the node's depth in the tree (-1 unknown); a solve whose node is
@@ -588,11 +585,6 @@ class HighsLpRelaxation {
   bool face_start_off_ = false;  // a node start failed: rule off (sticky)
   LpBasis face_node_basis_;
   LpBasis face_prev_basis_;  // the face optimum before a node start
-  // Face solves sent with the specialised-lane hint, and how many of them
-  // the backend's standard solver finished after a decline; past the
-  // threshold the lane is standard-only (sticky).
-  long long face_lane_solves_ = 0, face_lane_declines_ = 0;
-  bool face_lane_native_ = false;
 
  public:
   // Zero-copy view of A, column-wise (model rows, then cut rows, in each

@@ -858,15 +858,8 @@ bool HighsLpRelaxation::faceCanonicalLane(
     if (work_deadline_ < kHighsInf)
       request.work_deadline =
           L.effort() + std::max(0.0, work_deadline_ - lpsolver->effort());
-    // A face lane whose specialised solves keep being declined (the
-    // backend answered with its standard solver after the specialised one
-    // gave up: on the HiGHS backend the cleanup lane's iteration cap) goes
-    // to the standard solver for the rest of this relaxation: capped lane
-    // solves finished natively, and the lane restarting cold after each,
-    // cost more than the native face LP alone.
-    request.hints = lane_hint && !face_lane_native_
-                        ? kLpHintBilevelCleanup | kLpHintFaceLp
-                        : kLpHintNone;
+    request.hints = lane_hint ? kLpHintBilevelCleanup | kLpHintFaceLp
+                              : kLpHintNone;
     // The face code reads statuses, the objective and column values only.
     request.hints |= kLpHintNoQualityMeasures;
     if (first_face_solve) {
@@ -947,15 +940,6 @@ bool HighsLpRelaxation::faceCanonicalLane(
     }
     const auto ts1 = lane_stats ? std::chrono::steady_clock::now() : t0;
     stats.ticks += L.effort() - effort0;
-    if (request.hints & kLpHintBilevelCleanup) {
-      ++face_lane_solves_;
-      if (res.route == LpSolveRoute::kStandardAfterDecline) ++face_lane_declines_;
-      if (face_lane_declines_ >= 3 &&
-          4 * face_lane_declines_ >= face_lane_solves_) {
-        face_lane_native_ = true;
-        ++stats.lane_native;
-      }
-    }
     if (lane_stats) {
       stats.t_edits += std::chrono::duration<double>(ts0 - te0).count();
       stats.t_solve += std::chrono::duration<double>(ts1 - ts0).count();
@@ -1272,8 +1256,6 @@ void HighsLpRelaxation::loadModel() {
   // are re-learned on the new model.
   face_prev_depth_ = -1;
   face_start_off_ = false;
-  face_lane_solves_ = face_lane_declines_ = 0;
-  face_lane_native_ = false;
   HighsLp lpmodel = *mipsolver.model_;
   lpmodel.col_lower_ = worker_ ? worker_->getGlobalDomain().col_lower_
                                : mipsolver.mipdata_->getDomain().col_lower_;

@@ -764,14 +764,12 @@ if (!submip && std::getenv("BEERS_FACE_CANON_STATS")) {
                  "%lld,%lld,%lld edits col %lld row %lld path_cols %lld "
                  "fix_flips %lld row_fix_flips %lld same_point %lld t_bounds "
                  "%.3f t_edits %.3f t_solve %.3f t_extract %.3f node_starts "
-                 "%lld node_start_iters %lld node_start_offs %lld lane_native "
-                 "%lld\n",
+                 "%lld node_start_iters %lld node_start_offs %lld\n",
                  l.warm_solves, l.hist[0], l.hist[1], l.hist[2], l.hist[3],
                  l.hist[4], l.hist[5], l.hist[6], l.hist[7], l.edit_cols,
                  l.edit_rows, l.path_cols, l.fix_flips, l.row_fix_flips,
                  l.same_point, l.t_bounds, l.t_edits, l.t_solve, l.t_extract,
-                 l.node_starts, l.node_start_iters, l.node_start_offs,
-                 l.lane_native);
+                 l.node_starts, l.node_start_iters, l.node_start_offs);
   }
 }
 // Gated like every other diagnostic in cleanupSolve(): now that the feature

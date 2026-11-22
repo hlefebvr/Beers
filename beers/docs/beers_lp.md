@@ -962,10 +962,10 @@ is an `LpSolverInterface` of the selected backend; with
   dual simplex; after one 1000-iteration failure the rule switches itself
   off for the relaxation.
 - The auto selector's face point is the strategy's point (no second solve).
-- A lane whose engine solves keep being declined by the lane cap (at least
-  3, covering a quarter of its solves) sends the face LP native for the rest
-  of the relaxation (neos-933966: 27k-row face LPs, engine 3-4 ms per
-  iteration against native 1 ms).
+- The face LP's long solves stay on the lane (section 4.3, cold and long
+  solves; the long-solve count of a face solve is the cold one). An earlier
+  rule that sent the face LP to the standard solver for the rest of a
+  relaxation after repeated lane-cap declines went with the cap.
 - The relaxation's first face solve runs cold on the native solver
   (neos-933966: 14 -> 7 s).
 
