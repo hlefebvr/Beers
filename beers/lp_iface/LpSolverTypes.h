@@ -261,6 +261,9 @@ enum LpCapability : uint32_t {
   kLpCapabilityFirstOrder = 1u << 8,
   // setPrimalStart(): column values the next solve starts from.
   kLpCapabilityPrimalStart = 1u << 9,
+  // reduceModel() / expandReduced(): the backend's LP presolve and
+  // postsolve as a service, without a solve.
+  kLpCapabilityReduction = 1u << 10,
 };
 
 // Performance hints on a request.  A hint never changes the result
@@ -322,6 +325,15 @@ enum LpHint : uint32_t {
   // carry a work limit or deadline, and the solve then ends with
   // kWorkLimit as for any backend.
   kLpHintDive = 1u << 13,
+  // The first solve of an LP that holds no basis: the main MIP's root LP
+  // after a model load, or an auxiliary LP's first solve.  The request may
+  // run with LP presolve (the configured or the requested one).  A backend
+  // may answer it with a specialised solver of its own: behind the LP
+  // presolve (LpSolverInterface::reduceModel) when presolve is on, from
+  // the slack basis otherwise.  Set together with the hint the model's
+  // tree nodes carry (kLpHintBilevelPairTree or kLpHintMipTree), which
+  // selects that solver's settings, or alone on an auxiliary LP.
+  kLpHintColdStart = 1u << 14,
 };
 
 // Sticky configuration, applied by configure().  Every field has a "leave
@@ -462,6 +474,27 @@ struct LpSolveDefaults {
   double time_limit = kLpInf;
   // Magnitude at or below which addRows / addCols drop a matrix entry.
   double small_matrix_value = -1.0;
+  // LP presolve of a solve whose request leaves it alone: kOn / kOff;
+  // kDefault: the backend cannot tell.
+  LpToggle presolve = LpToggle::kDefault;
+};
+
+// The outcome of LpSolverInterface::reduceModel.
+//  decided  kNotSolved: `model` is the reduced LP (a minimisation, also
+//           for a maximisation model: its objective value is then the
+//           negated one), possibly without rows or columns.
+//           kInfeasible / kUnboundedOrInfeasible: the reduction decided
+//           the LP; no model.  kTimeLimit: the time limit ended it; no
+//           model.
+//  changed  the reduction removed something (false: `model` is the LP as
+//           loaded, in minimisation form).
+//  work     deterministic work of the reduction, in the backend's native
+//           effort (0: not counted).
+struct LpReduction {
+  LpStatus decided = LpStatus::kNotSolved;
+  bool changed = false;
+  LpModel model;
+  double work = 0.0;
 };
 
 // What a backend that serves as another backend's standard (delegate)

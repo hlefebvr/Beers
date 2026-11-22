@@ -24,6 +24,7 @@ struct Tally {
   std::atomic<int64_t> refused[kLpRouteClassCount][kLpRouteRefusalCount];
   std::atomic<int64_t> block_cls[kLpRouteClassCount][5];
   std::atomic<int64_t> block[kBlockFields];
+  std::atomic<int64_t> cold[kLpColdStageCount][kLpColdReasonCount];
   Tally() { reset(); }
   void reset() {
     for (auto& c : cls)
@@ -34,6 +35,8 @@ struct Tally {
     for (auto& c : block_cls)
       for (auto& f : c) f.store(0, std::memory_order_relaxed);
     for (auto& f : block) f.store(0, std::memory_order_relaxed);
+    for (auto& c : cold)
+      for (auto& f : c) f.store(0, std::memory_order_relaxed);
   }
 };
 
@@ -107,6 +110,27 @@ void lpRouteTallyRead(LpRouteCounts& out) {
   out.block.mip_us = bl(4);
   out.block.standard_solves = bl(5);
   out.block.standard_iterations = bl(6);
+  for (int k = 0; k < kLpColdStageCount; ++k)
+    for (int r = 0; r < kLpColdReasonCount; ++r)
+      out.cold_declines[k][r] = t.cold[k][r].load(std::memory_order_relaxed);
+}
+
+void lpRouteTallyColdDecline(LpColdStage stage, int reason) {
+  if (reason < 0 || reason >= kLpColdReasonCount) reason = 0;
+  lp_iface_route_tally::tally().cold[int(stage)][reason].fetch_add(
+      1, std::memory_order_relaxed);
+}
+
+const char* lpRouteColdStageName(LpColdStage stage) {
+  switch (stage) {
+    case LpColdStage::kReduced:
+      return "reduced";
+    case LpColdStage::kCleanup:
+      return "clean-up";
+    case LpColdStage::kDirect:
+      return "direct";
+  }
+  return "?";
 }
 
 void lpRouteTallyEvent(LpRouteClass cls, LpRouteEvent event) {
@@ -220,6 +244,8 @@ const char* lpRouteClassName(LpRouteClass cls) {
       return "mip";
     case LpRouteClass::kDive:
       return "dive";
+    case LpRouteClass::kCold:
+      return "cold";
   }
   return "?";
 }

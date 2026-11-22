@@ -58,6 +58,23 @@ LpReturn LpSolverInterface::solve(const LpSolveRequest& request,
   return status;
 }
 
+LpReturn LpSolverInterface::reduceModel(double, LpReduction& reduction) {
+  reduction = LpReduction();
+  reduction.decided = LpStatus::kError;
+  return LpReturn::kError;
+}
+
+LpReturn LpSolverInterface::expandReduced(const LpBasis&,
+                                          const std::vector<double>&,
+                                          const std::vector<double>&,
+                                          const std::vector<double>&,
+                                          LpBasis& basis,
+                                          std::vector<double>& col_value) {
+  basis.clear();
+  col_value.clear();
+  return LpReturn::kError;
+}
+
 LpReturn LpSolverInterface::getModel(LpModel& model) const {
   model.clear();
   model.num_col = numCols();

@@ -616,6 +616,7 @@ LpReturn BeersLpBackend::setBasis(const LpBasis& basis) {
   applyPendingDrop();
   clean_->markCold();
   clean_->setCurrent(false);
+  route_->cold_current = false;
   if (route_->restore(basis)) return LpReturn::kOk;
   if (route_->live && route_->live->sameBasis(basis)) {
     route_->invalidateResult();
@@ -680,6 +681,7 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
   // The answer of this solve replaces the one the cleanup lane may hold
   // from an earlier solve, whichever route takes the request.
   clean_->setCurrent(false);
+  route_->cold_current = false;
   const auto whole_start = std::chrono::steady_clock::now();
   native_engine_iterations_ = 0;
   const LpCount configured_iteration_limit =
@@ -695,8 +697,8 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
                                        : LpRouteClass::kCleanup;
   if ((clean_->enabled() && (request.hints & kLpHintBilevelCleanup)) ||
       (route_->enabled &&
-       (request.hints &
-        (kLpHintBilevelPairTree | kLpHintComplProbe | kLpHintMipTree))))
+       (request.hints & (kLpHintBilevelPairTree | kLpHintComplProbe |
+                         kLpHintMipTree | kLpHintColdStart))))
     route_standard_.routeOffered();
   if (clean_->enabled() && (request.hints & kLpHintBilevelCleanup)) {
     ++clean_->stats().solves;
@@ -766,9 +768,21 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
     }
   } probe_scope{&route_->stats, probe_solve, false, whole_start};
   BeersLpRoute::Attempt attempt;
-  const bool engine_answered =
-      route_->trySolve(request, effective_iteration_limit, native_work_stop,
-                       whole_start, result, attempt);
+  bool engine_answered = false;
+  if (route_->enabled && (request.hints & kLpHintColdStart)) {
+    // ---- Cold route ----
+    // A first solve without a basis: behind the standard backend's LP
+    // presolve when the request runs with it, from the slack basis
+    // otherwise.  A request the route does not take keeps the standard
+    // solver's whole cold path (the live engine's basis first, if any).
+    engine_answered = route_->coldSolve(request, effective_iteration_limit,
+                                        whole_start, result, attempt);
+    if (!engine_answered) route_->abandon();
+  } else {
+    engine_answered =
+        route_->trySolve(request, effective_iteration_limit, native_work_stop,
+                         whole_start, result, attempt);
+  }
   probe_scope.accepted = attempt.probe_accepted;
   if (engine_answered) return LpReturn::kOk;
   const LpCount attempted_engine_pivots = attempt.attempted;
@@ -824,6 +838,12 @@ LpReturn BeersLpBackend::currentSolveState(LpSolveResult& state) const {
   state = LpSolveResult();
   if (clean_->current()) {
     state = clean_->result();
+    state.work = state.seconds = 0;
+    return LpReturn::kOk;
+  }
+  if (route_->cold_current) {
+    // A cold-route answer without a basis (a limit ended the reduced LP).
+    state = route_->last_result;
     state.work = state.seconds = 0;
     return LpReturn::kOk;
   }
@@ -1092,7 +1112,8 @@ bool BeersLpBackend::routesHints(uint32_t hints) const {
   // The node engine takes pair-tree, integer-tree, root, probe and
   // heuristic-search solves, the cleanup lane the cleanup and face LPs.
   const uint32_t node = kLpHintBilevelPairTree | kLpHintComplProbe |
-                        kLpHintBilevelRoot | kLpHintMipTree | kLpHintDive;
+                        kLpHintBilevelRoot | kLpHintMipTree | kLpHintDive |
+                        kLpHintColdStart;
   if ((hints & node) && !route_->enabled) return false;
   if ((hints & kLpHintBilevelCleanup) && !clean_->enabled()) return false;
   return (hints & (node | kLpHintBilevelCleanup)) != 0;
@@ -1134,3 +1155,7 @@ void BeersLpBackend::enableCleanup(bool on) {
 }
 
 bool BeersLpBackend::cleanupEnabled() const { return clean_->enabled(); }
+
+void BeersLpBackend::failColdStagesForTesting(int stages) {
+  route_->test_cold_fail = stages;
+}

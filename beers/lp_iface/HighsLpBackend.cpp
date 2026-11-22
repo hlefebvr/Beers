@@ -30,6 +30,8 @@
 
 #include "beers/lp_iface/BeersLpBackend.h"
 #include "beers/mip/HighsAuxiliarySolve.h"
+#include "lp_data/HighsSolution.h"
+#include "presolve/PresolveComponent.h"
 #include "simplex/SimplexConst.h"
 
 // ---- Layout compatibility of the neutral types ------------------------------
@@ -320,6 +322,18 @@ void HighsLpBackend::toHighsBasis(const LpBasis& from, HighsBasis& to) {
   // The untuned HighsBasis has no payload slots: any payload is dropped.
 }
 
+// The per-row and per-column term of a presolve run's work
+// (Highs::runPresolve).
+static const double kReductionWorkPerRowCol = 4.0;
+
+// The presolve component of reduceModel, with the options and the clock it
+// ran with.
+struct HighsLpBackend::Reduction {
+  PresolveComponent component;
+  HighsOptions options;
+  HighsTimer timer;
+};
+
 // ---- Lifecycle ------------------------------------------------------------------
 
 HighsLpBackend::HighsLpBackend(const HighsLpBackendConfig& config)
@@ -365,12 +379,138 @@ void HighsLpBackend::nativeResolve() {
     highs_.optimizeLp();
 }
 
+// ---- Model reduction --------------------------------------------------------
+
+void HighsLpBackend::releaseReduction() { reduction_.reset(); }
+
+LpReturn HighsLpBackend::reduceModel(double time_limit,
+                                     LpReduction& reduction) {
+  reduction = LpReduction();
+  reduction.decided = LpStatus::kError;
+  reduction_.reset();
+  const HighsLp& lp = highs_.getLp();
+  if (lp.num_col_ <= 0 || lp.num_row_ <= 0 || !lp.a_matrix_.isColwise() ||
+      lp_iface_highs::hasNonContinuous(lp) || num_crossed_ != 0 ||
+      highs_.getModel().isQp() ||
+      highs_.getModel().needsMods(highs_.getOptions().infinite_cost))
+    return LpReturn::kError;
+  if (time_limit <= 0) {
+    reduction.decided = LpStatus::kTimeLimit;
+    return LpReturn::kOk;
+  }
+  std::unique_ptr<Reduction> r(new Reduction);
+  // The options of a solve with LP presolve on; the time limit counts on
+  // the component's own clock.
+  r->options = highs_.getOptions();
+  r->options.presolve = kHighsOnString;
+  r->options.output_flag = false;
+  r->options.time_limit = time_limit < kLpInf ? time_limit : kHighsInf;
+  r->timer.start();
+  r->component.init(lp, r->timer);
+  r->component.options_ = &r->options;
+  const HighsPresolveStatus status = r->component.run();
+  if (config_.auxiliary_work)
+    reduction.work =
+        kAuxTicksPerPresolveWork *
+        (double(lp.a_matrix_.numNz()) +
+         kReductionWorkPerRowCol * double(lp.num_row_ + lp.num_col_) +
+         r->component.matrix_edits);
+  switch (status) {
+    case HighsPresolveStatus::kInfeasible:
+      reduction.decided = LpStatus::kInfeasible;
+      return LpReturn::kOk;
+    case HighsPresolveStatus::kUnboundedOrInfeasible:
+      reduction.decided = LpStatus::kUnboundedOrInfeasible;
+      return LpReturn::kOk;
+    case HighsPresolveStatus::kTimeout:
+      reduction.decided = LpStatus::kTimeLimit;
+      return LpReturn::kOk;
+    case HighsPresolveStatus::kNotReduced:
+    case HighsPresolveStatus::kReduced:
+    case HighsPresolveStatus::kReducedToEmpty:
+      break;
+    default:
+      return LpReturn::kError;
+  }
+  HighsLp& reduced = r->component.getReducedProblem();
+  if (status == HighsPresolveStatus::kReducedToEmpty) {
+    reduced.clear();
+    reduced.offset_ = 0;
+  }
+  // As Highs::runPresolve leaves it: no scaling, no integrality vector.
+  reduced.clearScale();
+  reduced.integrality_.clear();
+  reduced.setMatrixDimensions();
+  reduced.ensureColwise();
+  // The reduced LP is a minimisation (presolve negates a maximisation's
+  // costs and offset).
+  if (reduced.sense_ != ObjSense::kMinimize ||
+      fromHighsLp(reduced, reduction.model) != LpReturn::kOk)
+    return LpReturn::kError;
+  reduction.changed = status != HighsPresolveStatus::kNotReduced;
+  reduction.decided = LpStatus::kNotSolved;
+  reduction_ = std::move(r);
+  return LpReturn::kOk;
+}
+
+LpReturn HighsLpBackend::expandReduced(
+    const LpBasis& reduced_basis, const std::vector<double>& col_value_reduced,
+    const std::vector<double>& col_dual_reduced,
+    const std::vector<double>& row_dual_reduced, LpBasis& basis,
+    std::vector<double>& col_value) {
+  basis.clear();
+  col_value.clear();
+  if (!reduction_) return LpReturn::kError;
+  PresolveComponentData& data = reduction_->component.data_;
+  const HighsLp& reduced = data.reduced_lp_;
+  const HighsLp& lp = highs_.getLp();
+  const size_t num_col = size_t(reduced.num_col_);
+  const size_t num_row = size_t(reduced.num_row_);
+  if (col_value_reduced.size() != num_col ||
+      col_dual_reduced.size() != num_col ||
+      row_dual_reduced.size() != num_row || !reduced_basis.valid ||
+      reduced_basis.col_status.size() != num_col ||
+      reduced_basis.row_status.size() != num_row)
+    return LpReturn::kError;
+  HighsSolution& solution = data.recovered_solution_;
+  solution.clear();
+  solution.col_value = col_value_reduced;
+  solution.col_dual = col_dual_reduced;
+  solution.row_dual = row_dual_reduced;
+  // The postsolve stack recomputes the activities it needs.
+  solution.row_value.assign(num_row, 0.0);
+  solution.value_valid = true;
+  solution.dual_valid = true;
+  HighsBasis& native = data.recovered_basis_;
+  toHighsBasis(reduced_basis, native);
+  native.valid = true;
+  native.alien = false;
+  native.was_alien = false;
+  native.useful = true;
+  if (!isBasisConsistent(reduced, native)) return LpReturn::kError;
+  data.postSolveStack.undo(reduction_->options, solution, native);
+  if (solution.col_value.size() != size_t(lp.num_col_) ||
+      native.col_status.size() != size_t(lp.num_col_) ||
+      native.row_status.size() != size_t(lp.num_row_) || !native.valid)
+    return LpReturn::kError;
+  calculateRowValuesQuad(lp, solution);
+  // Postsolve tells basic from nonbasic only; the bound of a nonbasic
+  // variable follows from the point.
+  refineBasis(lp, solution, native);
+  fromHighsBasis(native, basis);
+  basis.valid = true;
+  basis.exact = isBasisConsistent(lp, native);
+  col_value = solution.col_value;
+  return LpReturn::kOk;
+}
+
 uint32_t HighsLpBackend::capabilities() const {
   return kLpCapabilityFarkasRay | kLpCapabilityTableau |
          kLpCapabilityIterateSnapshot | kLpCapabilityDualEdgeWeights |
          kLpCapabilityPrimalSimplex |
          kLpCapabilityBarrier | kLpCapabilityCrossover |
-         kLpCapabilityFirstOrder | kLpCapabilityPrimalStart;
+         kLpCapabilityFirstOrder | kLpCapabilityPrimalStart |
+         kLpCapabilityReduction;
 }
 
 std::unique_ptr<LpSolverInterface> HighsLpBackend::clone() const {
@@ -467,6 +607,8 @@ LpSolveDefaults HighsLpBackend::solveDefaults() const {
           : static_cast<LpCount>(options.simplex_iteration_limit);
   defaults.time_limit = options.time_limit;
   defaults.small_matrix_value = options.small_matrix_value;
+  defaults.presolve =
+      options.presolve == kHighsOffString ? LpToggle::kOff : LpToggle::kOn;
   return defaults;
 }
 

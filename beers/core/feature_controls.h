@@ -88,6 +88,7 @@ namespace beers { namespace core {
     bool bilevel_node_lp_root_resolves = true;
     bool bilevel_node_lp_mip_trees = true;
     bool bilevel_node_lp_dives = true;
+    bool bilevel_node_lp_cold_solves = true;
     std::string bilevel_node_relaxation = "default";
     // Cuts.
     bool bilevel_compl_root_cuts = true;

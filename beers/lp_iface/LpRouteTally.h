@@ -30,8 +30,19 @@ enum class LpRouteClass {
   kRoot,      // the root LP's re-solves (separation rounds, cut aging)
   kMipTree,   // integer-tree and sub-MIP-tree node LPs, their trials
   kDive,      // node LPs of heuristic searches on LP copies
+  kCold,      // first solves of an LP without a basis (cold route)
 };
-constexpr int kLpRouteClassCount = 7;
+constexpr int kLpRouteClassCount = 8;
+
+// The stages of a cold-route solve: the reduced LP behind the LP presolve,
+// the clean-up of the original LP from the postsolved basis, the solve of
+// the original LP from the slack basis (no reduction, or after the
+// reduced LP gave no optimal basis).
+enum class LpColdStage { kReduced = 0, kCleanup, kDirect };
+constexpr int kLpColdStageCount = 3;
+// Width of the reason index of a cold decline (at least the specialised
+// solver's number of decline reasons).
+constexpr int kLpColdReasonCount = 16;
 
 // Per-class counters.  Every hinted request of an instance whose route is
 // on is `offered`; it is either `answered` by the specialised solver,
@@ -101,6 +112,9 @@ struct LpRouteCounts {
   // started from, a standalone solve from the start basis).
   int64_t recovered_fresh = 0, recovered_entry = 0;
   int64_t recovered_standalone = 0;
+  // Cold route: declines by the stage that gave up (LpColdStage) and the
+  // specialised solver's reason code (lpRouteColdReasonName).
+  int64_t cold_declines[kLpColdStageCount][kLpColdReasonCount] = {};
   bool any() const;
 };
 
@@ -127,6 +141,13 @@ void lpRouteTallyState(LpRouteStateEvent event);
 // basis, 3 standalone solve).
 void lpRouteTallyRecovered(int step);
 void lpRouteTallyStandard(int64_t iterations, double seconds);
+// A cold-route decline at `stage` with the specialised solver's reason
+// code `reason` (out of range: counted under 0).
+void lpRouteTallyColdDecline(LpColdStage stage, int reason);
+const char* lpRouteColdStageName(LpColdStage stage);
+// The name of a reason code, defined with the composite backend (which
+// knows its solver's reasons).
+const char* lpRouteColdReasonName(int reason);
 
 // Marks the calling thread as running a block solve for its lifetime: the
 // route decisions on this thread are also counted in LpRouteCounts::block.
@@ -176,7 +197,7 @@ class LpRouteStandardBuffer {
   double seconds_ = 0;
 };
 // Name of a class for reports ("tree", "probe", "cleanup", "face",
-// "root", "mip", "dive").
+// "root", "mip", "dive", "cold").
 const char* lpRouteClassName(LpRouteClass cls);
 
 #endif  // LP_IFACE_LP_ROUTE_TALLY_H_

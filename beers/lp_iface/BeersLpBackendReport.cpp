@@ -288,6 +288,39 @@ void BeersLpBackend::reportRoutes() {
         .named("unshaped", kUnshaped, unshaped, 5)
         .emit();
   }
+  if (s.cold_solves > 0) {
+    // The cold route: the stages of its solves and the stages that gave up
+    // by engine reason.
+    const char* reasons[beers::lp::kDeclineCount];
+    const int nreasons = beers::lp::kDeclineCount - 1;
+    for (int k = 1; k <= nreasons; ++k)
+      reasons[k - 1] = beers::lp::declineName(beers::lp::Decline(k));
+    long long failed[kLpColdStageCount][beers::lp::kDeclineCount];
+    for (int a = 0; a < kLpColdStageCount; ++a)
+      for (int k = 1; k <= nreasons; ++k)
+        failed[a][k - 1] = s.cold_unreliable[a][k];
+    Line("BEERS_LP_NODE_COLD")
+        .i("level", route_->report_level)
+        .i("solves", s.cold_solves)
+        .i("shaped", s.cold_shaped)
+        .i("accepted", s.cold_accepted)
+        .i("declined", s.cold_declined)
+        .i("no_basis", s.cold_no_basis)
+        .i("reductions", s.cold_reductions)
+        .i("reduced_optimal", s.cold_reduced_optimal)
+        .i("reduction_skips", s.cold_reduction_skips)
+        .i("reduced_iters", s.cold_reduced_iterations)
+        .i("cleanup_iters", s.cold_cleanup_iterations)
+        .i("direct_iters", s.cold_direct_iterations)
+        .seconds("reduce_s", s.cold_reduce_seconds)
+        .seconds("reduced_s", s.cold_reduced_seconds)
+        .seconds("expand_s", s.cold_expand_seconds)
+        .seconds("original_s", s.cold_original_seconds)
+        .named("failed_reduced", reasons, failed[0], nreasons)
+        .named("failed_cleanup", reasons, failed[1], nreasons)
+        .named("failed_direct", reasons, failed[2], nreasons)
+        .emit();
+  }
   Line("BEERS_LP_NODE_MIP")
       .i("level", route_->report_level)
       .i("drops", s.drops_all)
@@ -531,4 +564,12 @@ void BeersLpBackend::reportRoutes() {
       .i("flips", s.boxed_flips)
       .gcycles("gcycles", s.boxed_cycles)
       .emit();
+}
+
+const char* lpRouteColdReasonName(int reason) {
+  static_assert(beers::lp::kDeclineCount <= kLpColdReasonCount,
+                "the cold-decline tally holds every engine reason");
+  return reason >= 0 && reason < beers::lp::kDeclineCount
+             ? beers::lp::declineName(beers::lp::Decline(reason))
+             : "?";
 }

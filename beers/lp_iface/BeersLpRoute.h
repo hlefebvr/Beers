@@ -208,6 +208,26 @@ struct BeersLpNodeStats {
   double dive_engine_seconds = 0, dive_native_seconds = 0;
   int64_t dive_work_limited = 0, dive_work_stops = 0, dive_no_work = 0;
   double dive_work_allowed = 0, dive_work_charged = 0;
+  // The cold route: solves marked kLpHintColdStart (first solves without a
+  // basis): all, engine-shaped, accepted, declined, answered without a
+  // basis (a limit or the interrupt ended the reduced LP's solve or the
+  // reduction).  Reductions run, the ones whose reduced LP the engine
+  // solved to an optimal basis, and the ones skipped (nothing removed, the
+  // LP decided by the reduction, a reduced LP the engine does not load).
+  // Engine pivots on reduced LPs, of the clean-up solves from the
+  // postsolved basis and of the solves of the original LP from the slack
+  // basis; the walls of the reduction, the reduced solves, the postsolve
+  // and the original-space solves.  Declines and failed stages by stage
+  // (LpColdStage) and engine reason.
+  int64_t cold_solves = 0, cold_shaped = 0, cold_accepted = 0,
+          cold_declined = 0, cold_no_basis = 0;
+  int64_t cold_reductions = 0, cold_reduced_optimal = 0,
+          cold_reduction_skips = 0;
+  int64_t cold_reduced_iterations = 0, cold_cleanup_iterations = 0,
+          cold_direct_iterations = 0;
+  double cold_reduce_seconds = 0, cold_reduced_seconds = 0,
+         cold_expand_seconds = 0, cold_original_seconds = 0;
+  int64_t cold_unreliable[kLpColdStageCount][beers::lp::kDeclineCount] = {};
 };
 
 // The engine's LP table of one model, offered to every backend that holds
@@ -288,11 +308,13 @@ class BeersLpBackend::BeersLpRoute {
   struct Attempt {
     bool shape = false, probe = false, declined = false, probe_accepted = false;
     bool root = false, mip = false, trial = false, dive = false;
+    bool cold = false;
     LpCount attempted = 0;
   };
   // The tally class of a request on the route.
   static LpRouteClass routeClass(const Attempt& attempt) {
-    return attempt.probe  ? LpRouteClass::kProbe
+    return attempt.cold   ? LpRouteClass::kCold
+           : attempt.probe  ? LpRouteClass::kProbe
            : attempt.root ? LpRouteClass::kRoot
            : attempt.dive ? LpRouteClass::kDive
            : attempt.mip  ? LpRouteClass::kMipTree
@@ -307,6 +329,23 @@ class BeersLpBackend::BeersLpRoute {
                 double work_stop,
                 std::chrono::steady_clock::time_point whole_start,
                 LpSolveResult& result, Attempt& attempt);
+  // The cold route: a first solve of the LP without a basis
+  // (kLpHintColdStart).  With LP presolve on and a standard backend that
+  // reduces models: the reduction, an engine of its own on the reduced LP
+  // from the slack basis (the standalone configuration), the postsolved
+  // basis installed in the standard backend, and the clean-up solve of the
+  // original LP from that basis on the workspace.  Without a reduction (or
+  // when the reduced LP gives no optimal basis): the original LP from the
+  // slack basis on the workspace, and once more with the primal simplex
+  // when the dual one declines.  true: the engine answered `result` (the
+  // live state holds the answer; a limit that ended the reduced solve is
+  // answered without a basis, see cold_current).  false: not the route's
+  // shape, or declined (`attempt`); the standard solver then answers the
+  // request from the postsolved basis, when the clean-up declined, or as
+  // it stands.
+  bool coldSolve(const LpSolveRequest& request, LpCount iteration_limit,
+                 std::chrono::steady_clock::time_point whole_start,
+                 LpSolveResult& result, Attempt& attempt);
   // After the native solve (`seconds`, `native_ticks` of it): the native
   // ticks-per-iteration sample, the decline counters and the edit log
   // restart.  No engine state follows a native solve: the next shaped
@@ -401,6 +440,16 @@ class BeersLpBackend::BeersLpRoute {
   // last_result.
   bool current = false;
   LpSolveResult last_result;
+  // The last solve was a cold-route answer without a basis (a limit ended
+  // the reduced LP's solve): last_result holds it, no engine state does.
+  bool cold_current = false;
+  // The cold route's solve in progress asks for the primal simplex from
+  // the slack basis, and takes a verified unbounded answer.
+  bool cold_primal = false, cold_solve = false;
+  // Test hook (fault injection): the cold-route stages (bit 1 <<
+  // LpColdStage) whose solve is discarded as a rejected-pivot decline,
+  // whatever it answered.
+  int test_cold_fail = 0;
   // The resident workspace; refused for this model (shape, infinite_bound
   // or the engine's load).
   std::shared_ptr<beers::lp::Workspace> ws;
@@ -478,6 +527,8 @@ class BeersLpBackend::BeersLpRoute {
                  bool after_decline);
   void fillResult(const beers::lp::Result& res, LpSolveResult& result) const;
   void chargeEffort(LpCount iterations);
+  // The tail of chargeEffort for `units` of iteration solve work.
+  void chargeWork(double units, LpCount iterations);
   void buildEdits(bool incremental);
   // Edits since an older epoch from the edit history; false: not
   // covered (the caller builds a full diff).

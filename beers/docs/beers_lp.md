@@ -134,6 +134,7 @@ engine answers.
 | pair-tree node LPs (continuous complementarity model, main tree) | `kLpHintBilevelPairTree` | `bilevel_node_lp_engine` (shorthand `--lp-node-engine`) | Beers LP over `highs` |
 | node separation and cut-aging re-solves under the tree route | tree hint | with the node route | on |
 | root LP re-solves of a pure-pair model after its first solve (separation rounds, cut aging, bound tightening) | `kLpHintBilevelRoot` + pair-tree hint | `bilevel_node_lp_root_resolves` | on |
+| the main MIP's root LP without a basis: its first solve after a model load (and after a restart's reload), with LP presolve | `kLpHintColdStart` + the hint of the model's tree nodes | `bilevel_node_lp_cold_solves` | on |
 | node LPs of trees with integer columns or without pairs and of sub-MIP trees, their separation / aging / conflict re-solves and strong-branching trials | `kLpHintMipTree` (trials: + `kLpHintTrial`) | `bilevel_node_lp_mip_trees` | on |
 | node LPs of heuristic searches on LP copies (the complementarity neighbourhood search CLNS, the dives of the stock neighbourhood heuristics) and their conflict re-solves, with their work deadline | `kLpHintDive` + the hint of the model's tree nodes | `bilevel_node_lp_dives` | on |
 | root complementarity probe, every solve of the probe LP after the pass's first | `kLpHintComplProbe` (+ pair-tree hint on a pure-pair model) | with the node route | on |
@@ -728,15 +729,88 @@ Two rules keep the root's outcome the one the native re-solves give:
 workspace; the restarted root's first solve is native again and its
 re-solves rebuild it.
 
-Stay native: the first solve after every load (cold, with LP presolve, the
-zero-cost primal start, the root race, the interior point start), re-solves
+The first solve after every load has the cold route (below). Stay native:
+a first solve by the root race or by the interior point start, re-solves
 of the first root evaluation while LP presolve is still on (tallied
-`unshaped`), every solve of a model with integer columns or without pairs
+`unshaped`), every re-solve of a model with integer columns or without pairs
 (the tree route does not serve them, and the plain-MIP runs keep the native
 LPs), sub-MIP roots, and every other LP object of the root (the race lanes,
 the SD probe and EF, the recovery LP; the probe copies have the probe route
 from their first solve on, the CLNS and heuristic copies the dive route). `bilevel_node_lp_root_resolves=off`
 drops the hint. `BEERS_LP_NODE_ROOT` reports the route (section 6).
+
+#### Cold route
+
+The first solve of an LP that holds no basis carries `kLpHintColdStart`:
+the main MIP's root LP after every model load (`HighsLpRelaxation::run`
+without a valid basis; pure-pair models and models with integer columns
+alike, with the hint of the model's tree nodes, which selects the
+workspace settings). A root that starts from a stored basis (the first root
+basis of a restart, the basis of the strong-duality probe LP) is a warm
+solve and does not carry it. `BeersLpRoute::coldSolve` answers it in
+stages:
+
+1. **Reduction.** When the solve runs with LP presolve (the request's
+   toggle, else the configured one, `LpSolveDefaults::presolve`) and the
+   standard backend has `kLpCapabilityReduction`, the backend reduces its
+   model (`reduceModel`): the HiGHS backend runs the LP presolve of HiGHS in
+   a presolve component of its own, with the options and the time left of
+   the solve, and keeps the postsolve stack. No simplex of the standard
+   backend runs, and its solver state is not touched. The reduced LP is a
+   minimisation without scaling.
+2. **Reduced LP.** An engine of its own (not the workspace) solves the
+   reduced LP from the slack basis in the standalone configuration: the
+   certified infeasibility rule, the standalone recoveries and the
+   standalone entry perturbation (design, sections 6 and 7), under the
+   request's iteration limit, time limit and interrupt flag. A primal
+   request (the zero-cost root) runs the engine's primal simplex.
+3. **Postsolve.** `expandReduced` undoes the postsolve stack on the reduced
+   optimum (values, duals, basis) and refines the basis from the postsolved
+   point, as the standard solver does before its own clean-up solve. The
+   basis goes to the standard backend (`setBasis`).
+4. **Clean-up.** The workspace is loaded and starts from that basis like
+   from any standard basis (`native_starts`): primal phase 2 when the basis
+   is primal feasible, the dual path otherwise, with the workspace's
+   recovery chain. The answer is the live engine state of this solve; the
+   caller reads the basis, the values and duals, the row activities, the
+   Farkas ray and the factor's rows from it as after any engine solve.
+   On a pure-pair model the root route's re-solves continue on that state
+   (no second workspace load), and the first tree request hands over as
+   after any root re-solve.
+
+Without a reduction (presolve off, nothing removed, the reduction decides
+the LP, a reduced LP without rows or without columns) and when the reduced
+LP gives no optimal basis (infeasible, unbounded, an engine decline), the
+workspace solves the original LP from the slack basis, so an infeasible
+root gets its Farkas ray from the engine. When that dual solve declines,
+the primal simplex runs from the slack basis once; it is the path that
+answers an unbounded LP (a verified feasible point with a verified ray,
+status `kUnbounded`).
+
+A limit that ends the reduction or the reduced LP's solve (time, the
+request's iterations, the interrupt) is answered without a basis, as the
+standard solver's presolved solve answers it: `kTimeLimit` /
+`kIterationLimit` / `kInterrupted`, `basis_valid = false`
+(`BeersLpRoute::cold_current`).
+
+Shape rules (a request that fails one goes to the standard solver whole,
+tallied `unshaped` by rule): no basis in the backend, dual or primal
+simplex, an iteration and a time limit left, no raised interrupt, nothing
+that needs the standard solver (callback chain, crossed bounds). A
+work-limited request is not taken (`clamped`). A decline (no stage
+answered) hands the request to the standard solver, which starts from the
+postsolved basis when the clean-up declined and runs its own presolved
+solve otherwise; the engine's unfinished basis is not handed over.
+Declines are counted in the tally row `cold` and, by stage and engine
+reason, in the line `cold declines` of `LP routes`; `BEERS_LP_NODE_COLD`
+reports the stages (section 6).
+
+The engine's work is charged like every engine solve (section 4.8): the
+reduced solve's iteration work at the same rate as the workspace's. The
+reduction's own work is counted where the standard backend counts its LP
+presolve (auxiliary LPs), and not on the root LP, whose native presolve is
+not counted either.
+`bilevel_node_lp_cold_solves=off` drops the hint.
 
 #### Integer-tree route
 
@@ -1462,6 +1536,7 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_PROBE_GUARD` | at a guard verdict | `verdict`, sampled iterations and microseconds per iteration of both solvers, `nat_solves`, `ratio`, work per iteration |
 | `BEERS_LP_NODE_MIP_TREE` | the backend was offered integer-tree solves | `level`, `solves`, `shaped`, `accepted`, `declined`, `iters` (of the accepted ones), `native_starts`, `loads`, `load_s` / `solve_s` (workspace loads and engine solves of the backend), `engine_s` / `native_s` (accepted solves; declined or unshaped ones, whole call), `trials`, `trial_accepted`, `trial_declined`, `trial_iters`, `parent_triggers` / `parent_starts` (named parents compared, taken), `warm` / `cold`, `unreliable` (declines by reason), `unshaped` (as for the root route) |
 | `BEERS_LP_NODE_DIVE` | the backend was offered dive solves (an LP copy of a heuristic search) | `level`, `solves`, `shaped`, `accepted`, `declined`, `iters` (of the accepted ones), `native_starts`, `loads`, `shared_loads` (loads on the shared table of the model), `load_s` / `solve_s` (workspace loads and engine solves of the copy), `engine_s` / `native_s`, `work_limited` (shaped solves with a work limit or deadline), `work_stops` (ended by it), `no_work` (arrived with no work left), `work_allowed` / `work_charged` (effort units over the limited solves), `warm` / `cold`, `unreliable` (declines by reason), `unshaped` (as for the root route; a work limit is no shape failure here) |
+| `BEERS_LP_NODE_COLD` | the backend was offered cold solves | `level`, `solves`, `shaped`, `accepted`, `declined`, `no_basis` (answered at a limit without a basis), `reductions` (presolve runs), `reduced_optimal` (reduced LPs solved to an optimal basis), `reduction_skips` (nothing removed, decided by the reduction, or not loadable), `reduced_iters` / `cleanup_iters` / `direct_iters` (engine pivots on reduced LPs, of clean-up solves, of solves of the original LP from slack), `reduce_s` / `reduced_s` / `expand_s` / `original_s` (presolve, reduced solve, postsolve, original-space solves including the workspace load), `failed_reduced` / `failed_cleanup` / `failed_direct` (stages that gave up, by engine reason) |
 | `BEERS_LP_NODE_MIP` | always | `level`, structural `drops`, of which by `row_add` / `row_delete` |
 | `BEERS_LP_NODE_ROWS` | always | append / delete batches and rows, `event_drops` (events that still dropped the engine), `active_deletes`, `block_refactors` (forced by a block slack leaving), reconciliations (`reconciles`, `_appends`, `_drops`, `_active`) |
 | `BEERS_LP_NODE_COLS` | always | `cost_edits` (cost-edit batches a loaded workspace took), column and coefficient events that carried the basis: `add_events` / `cols_appended`, `delete_events` / `cols_deleted`, `repairs` (deleted basic columns replaced by a logical chosen on the live factor), `fills` (positions given to the first nonbasic logicals), `coef_events` |
@@ -1649,6 +1724,7 @@ contracts are in the documents named.
 | primal simplex from any basis (`Method::kPrimal`, primal phase 1): 240 generated LPs (feasible, infeasible, unbounded; every bound type, degenerate, scaled, both senses) from the slack basis, a random basis and warm after bound edits against the native dual and primal simplex, with independent KKT, Farkas and primal-ray checks; targeted cases (infeasible slack basis, given infeasible basis, degenerate end, free columns, equality rows, infeasible, unbounded after phase 1, `kPrimalIfFeasible`, limits inside phase 1 and their continuation); a 3000 x 4000 LP by kPrimal and kDual | `beers_unit_lp_primal` |
 | no incremental verification accepts what the full pass rejects (cross-check on synthetic sequences and the fixture trace) | `beers_unit_lp_verify_cache`, `_fixture` |
 | no engine state shared across threads | `beers_unit_lp_threads` |
+| cold route: the reduction service of the standard backend alone (a smaller minimisation with the LP's optimal value; its optimal basis postsolves to a basis the original LP needs next to no pivot from; no solver state touched); cold solves with presolve on the check LPs against the standard solver (status, objective to 1e-9, a basis with m basic variables, activities within the row bounds, factor rows, a warm re-solve after a bound edit); a maximisation against its minimisation twin, duals in the model's sense; infeasible LPs with a Farkas ray that proves, with and without presolve; an unbounded LP answered with a feasible point, with and without presolve; an iteration limit inside the reduced LP answered without a basis and readable through `currentSolveState`; a primal request; a request on an LP that holds a basis refused by the start rule; the root route continuing on the cold solve's state without a second load; declines by fault injection (a failed reduced solve answered from the slack basis; a failed clean-up answered by the standard solver from the postsolved basis; a failed solve from slack handed over whole; the tally by stage and reason) | `beers_unit_lp_cold_route` (`beers-test-lp-cold-route`) |
 | dive route: copies agree with the standard solver; a copy on the shared table solves bitwise as a copy that loaded the model; no sharing after a cost edit or a row event; a work limit or deadline that binds ends at the work-limit status with the charged work within 1.1 x the limit, and the solve continues to the optimum; six copies on six threads on one table reproduce their serial traces bitwise | `beers_unit_lp_node_lp` cases `diveRoute`, `diveWorkCap`, `diveCopiesThreads` |
 | dive route on and off prove the same optimum, the on arm answering dive node LPs under their work deadline on shared tables; at three threads in wall-clock mode (PADM on) | `beers_lp_dives_{bmilplib_110_10,bmilplib_410_8,miplp_bmilplib_110_10,j3_rndgraph-25_1-3-3_002}` |
 | cleanup lane under a work limit or deadline: a limit that binds ends at the work-limit status with the charged work within 1.1 x the limit, a valid basis and no standard solve; the next lane solve continues warm to the optimum; a work-limited tree request stops as the dive request does | `beers_unit_lp_node_lp` cases `cleanupWorkCap`, `diveWorkCap` |

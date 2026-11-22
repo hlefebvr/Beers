@@ -33,6 +33,15 @@ if(BUILD_BEERS)
   target_compile_definitions(beers-test-lp-node-lp PRIVATE
     BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
   add_test(NAME beers_unit_lp_node_lp COMMAND beers-test-lp-node-lp)
+  # The cold route: first solves without a basis, behind the LP presolve.
+  add_executable(beers-test-lp-cold-route TestBeersLpColdRoute.cpp)
+  target_link_libraries(beers-test-lp-cold-route PRIVATE
+    ${PROJECT_NAMESPACE}::highs Threads::Threads)
+  target_compile_features(beers-test-lp-cold-route PRIVATE cxx_std_17)
+  set_target_properties(beers-test-lp-cold-route PROPERTIES UNITY_BUILD OFF)
+  target_compile_definitions(beers-test-lp-cold-route PRIVATE
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+  add_test(NAME beers_unit_lp_cold_route COMMAND beers-test-lp-cold-route)
   add_executable(beers-test-lp-factor TestBeersLpFactor.cpp)
   target_link_libraries(beers-test-lp-factor PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-lp-factor PRIVATE cxx_std_17)
@@ -559,8 +568,8 @@ if(BUILD_BEERS)
     beers_general20-20-20-20-20-2_j3_engine_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_LP_NODE_LP_REPORT=1")
   # Ordinary MIPs with and without the node-LP engine: plain HiGHS on five
-  # MIPs, the default (integer-tree and dive routes) for the optimum, and
-  # both routes off vs bilevel_node_lp_engine=off against the counts of the
+  # MIPs, the default (integer-tree, dive and cold routes) for the optimum,
+  # and the routes off vs bilevel_node_lp_engine=off against the counts of the
   # in-tree LP side (check_plain_mip_identity.py).
   if(TARGET highs-bin)
     set(_beers_highs_exe highs-bin)
