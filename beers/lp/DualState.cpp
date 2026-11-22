@@ -107,6 +107,8 @@ const char* recoveryName(Recovery step) {
       return "fresh_basis";
     case Recovery::kEntryBasis:
       return "entry_basis";
+    case Recovery::kStandalone:
+      return "standalone";
     case Recovery::kCount:
       break;
   }

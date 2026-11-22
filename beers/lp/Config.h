@@ -312,12 +312,14 @@ struct Config {
   // early.  With it on, the dual loop recovers where it would otherwise
   // decline (beers_lp_design.md, sections 6 and 7).
   bool standalone = false;
-  // A solve that would end Unreliable for a rejected pivot, for dual
-  // infeasibility left after the shift removal or for a stall restarts by
-  // itself first (no environment knob; set by the consumer, the node
-  // route): from the basis it reached, then from the basis it started
-  // from, each installed afresh (DualSimplex::recover; beers_lp_design.md,
-  // section 7.2).  Off, such a solve ends Unreliable at once.
+  // A solve that would end Unreliable restarts by itself first (no
+  // environment knob; set by the consumer, the node route).  For a
+  // rejected pivot, for dual infeasibility left after the shift removal
+  // and for a stall: from the basis it reached, then from the basis it
+  // started from, each installed afresh.  Then, for every reason, from
+  // its start basis once more as a standalone solve with the entry
+  // perturbation (DualSimplex::recover; beers_lp_design.md, section 7.2).
+  // Off, such a solve ends Unreliable at once.
   bool recoverDeclines = false;
   // Farkas ray conditioning (the check itself is exact for the chosen
   // vector, so these only affect how often a ray is certified):

@@ -1560,9 +1560,10 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       cont(line);
       std::snprintf(line, sizeof(line),
                     "recovery: %lld solves restarted from the reached basis, "
-                    "%lld from the entry basis",
+                    "%lld from the entry basis, %lld as a standalone solve",
                     (long long)rc.recovered_fresh,
-                    (long long)rc.recovered_entry);
+                    (long long)rc.recovered_entry,
+                    (long long)rc.recovered_standalone);
       cont(line);
       std::snprintf(line, sizeof(line),
                     "standard: %lld solves, %lld it, %.2fs",

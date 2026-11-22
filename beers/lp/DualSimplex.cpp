@@ -2382,7 +2382,7 @@ Result DualSimplex::solveFromBasis(const LpBasis& basis, const Request& request,
   Result res = solveFromBasisMin(basis, req, weights, bounds && maximize_ ? &minEdits(*bounds) : bounds);
   // The entry basis is the one this start installed afresh: no second
   // start from it.
-  if (res.status == Status::kUnreliable) recover(req, res, false);
+  if (res.status == Status::kUnreliable) recover(req, res, false, &basis);
   res = workMarked(res, req);
   return maximize_ ? callerResult(res) : res;
 }
@@ -2397,7 +2397,7 @@ Result DualSimplex::solve(const Edits& edits, const Request& request) {
   const bool entry = loaded_ && state_.valid;
   if (entry) entryStatus_ = state_.status;
   Result res = solveMin(maximize_ ? minEdits(edits) : edits, req);
-  if (res.status == Status::kUnreliable) recover(req, res, entry);
+  if (res.status == Status::kUnreliable) recover(req, res, entry, nullptr);
   res = workMarked(res, req);
   return maximize_ ? callerResult(res) : res;
 }
@@ -2416,25 +2416,47 @@ bool DualSimplex::recoverable(Decline reason) {
 // on small LPs, no entry perturbation) and runs the dual loop again with
 // the iterations and the time the request has left:
 //  1. the basis the declined attempt reached (few pivots from the end);
-//  2. the basis the solve started from (a warm solve only).
+//  2. the basis the solve started from (a warm solve only);
+//  3. the start basis once more (the entry basis of a warm solve, the
+//     given basis of a cold one), as a standalone solve: the entry
+//     perturbation on whatever the workspace's setting and the LP's size,
+//     and the standalone recoveries of the dual loop in place of its
+//     early declines (a rejected row is retried from a fresh factor, the
+//     rejected rows are cleared after pivots, a second stall perturbs
+//     again, Harris wrong signs are shifted).  The workspace's
+//     infeasibility rule and tolerances stay.
 // A step that ends Unreliable itself leaves the next step, or the caller's
-// fallback, the basis it reached.  The reasons outside recoverable() end
-// Unreliable at once: an unproven infeasibility is a property of the LP's
-// tolerances and returns from either basis, and the others were not seen
-// on the measured node LPs.
-void DualSimplex::recover(const Request& request, Result& res, bool entry) {
+// fallback, the basis it reached.  Steps 1 and 2 take the reasons of
+// recoverable() only: the others are not properties of the attempt's
+// bookkeeping (an unproven infeasibility returns from either basis, an
+// accuracy failure is the path's conditioning).  Step 3 takes every reason
+// that leaves a loaded LP: it is a different path through the LP, not the
+// same one again.
+void DualSimplex::recover(const Request& request, Result& res, bool entry, const LpBasis* given) {
   const Decline first = res.reason;
-  if (!recoverable(first)) return;
+  if (first == Decline::kNoModel || first == Decline::kBadEdit || !loaded_) return;
+  const bool basisSteps = recoverable(first);
+  const bool haveEntry = entry && int(entryStatus_.size()) == n_ + m_;
   const auto start = solveStart_;
   const double workStop = workStop_;
   LpCount used = res.iterations;
   for (int step = int(Recovery::kFreshBasis); step < kRecoveryCount; ++step) {
     LpBasis& basis = recoveryBasis_;
+    const bool standalone = step == int(Recovery::kStandalone);
     if (step == int(Recovery::kFreshBasis)) {
+      if (!basisSteps) continue;
+      basisFromStatus(state_.status.data(), basis);
+    } else if (step == int(Recovery::kEntryBasis)) {
+      if (!basisSteps || !haveEntry) continue;
+      basisFromStatus(entryStatus_.data(), basis);
+    } else if (given) {
+      basis = *given;
+    } else if (haveEntry) {
+      basisFromStatus(entryStatus_.data(), basis);
+    } else if (int(state_.status.size()) == n_ + m_) {
       basisFromStatus(state_.status.data(), basis);
     } else {
-      if (!entry || int(entryStatus_.size()) != n_ + m_) continue;
-      basisFromStatus(entryStatus_.data(), basis);
+      continue;
     }
     Request r = request;
     r.method = Method::kAuto;
@@ -2445,7 +2467,19 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry) {
       r.timeLimit = std::max(
           0.0, request.timeLimit - std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
     ++counters_.recoveryTried[step][int(first)];
+    // The perturbation magnitudes depend on the standalone setting.
+    const bool keepStandalone = cfg_.standalone, keepPerturb = cfg_.entryPerturb;
+    if (standalone) {
+      cfg_.standalone = true;
+      cfg_.entryPerturb = true;
+      perturbMagValid_ = false;
+    }
     Result next = solveFromBasisMin(basis, r, WeightMode::kExactIfSmall, nullptr);
+    if (standalone) {
+      cfg_.standalone = keepStandalone;
+      cfg_.entryPerturb = keepPerturb;
+      perturbMagValid_ = false;
+    }
     used += next.iterations;
     counters_.recoveryIterations[step] += next.iterations;
     if (next.status == Status::kUnreliable) continue;
@@ -3971,7 +4005,8 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
     rayValue_.clear();
     return Farkas::kVoid;
   }
-  farkasGap_ = -(M.value() + errM);
+  farkasGap_ = -M.value();
+  farkasGapError_ = errM;
   hasRay_ = lhs < 0;
   return hasRay_ ? Farkas::kProven : Farkas::kMargin;
 }
@@ -4710,7 +4745,21 @@ void DualSimplex::tieLadder(Pivot& P) {
   const double sign = P.sign;
   // Cost perturbation of tied ratio-test candidates (degeneracy ladder).
   const double candTol = tol_.candidate;
-  const double harrisF = 0.5 + 0.49 * std::min(itersSinceRefactor_, 100) / 100.0;
+  // The Harris tolerance ramps from 0.5 to 0.99 tolD with the iterations
+  // since the refactor.  After a shift removal of this solve left dual
+  // infeasibility the ratio test is the textbook one for the rest of the
+  // solve (a tolerance of kHarrisAfterFailedRemoval tolD): the dual step is
+  // the smallest ratio, so it turns no reduced cost of the group
+  // wrong-signed and needs no cost shift to repair one.  With the slack
+  // the loop can repeat itself: the Harris steps leave wrong signs within
+  // tolD, shifts repair them, the removal of the shifts leaves the same
+  // dual infeasibility, the primal clean-up returns at the first primal
+  // infeasibility, and the dual loop makes the same pivots and the same
+  // shifts again until the removal rounds are used up.  The price is the
+  // pivot size the slack buys; the acceptance threshold of the pivot is
+  // unchanged.
+  const double harrisF =
+      shiftRounds_ > 0 ? kHarrisAfterFailedRemoval : 0.5 + 0.49 * std::min(itersSinceRefactor_, 100) / 100.0;
   bool ties = degenerateSteps_ >= cfg_.perturbAfterDegenerate && !(cfg_.perturbFreeAbort >= 4 && perturbFreeAborted_) &&
               !tieLadderOff_;
   const bool pinGate = ties && cfg_.tiePinnedGate && (cfg_.tiePinnedMinRows <= 0 || m_ >= cfg_.tiePinnedMinRows);
@@ -4922,23 +4971,49 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
     rho_.clear();
     alphaRow_.clear();
     // The absolute rule (the native dual simplex's infeasibility proof
-    // after a fresh rebuild): once the
-    // artificial bounds are released and a fresh factor has been retried
-    // (below), the LP is infeasible when the leaving row has no ratio-test
-    // candidate (|ahat_j| <= the candidate tolerance on every column that
-    // could move it; the boxed ones flipped and the row still violated),
-    // its violation of its true bounds exceeds tolP, and the ray's gap
-    // -(M + errM) -- the violation left with every column at its best true
-    // bound, rounding charged -- exceeds tolP as well.  Both are measured
-    // in the leaving variable's original units (the engine's feasibility
-    // tolerance) and in the engine's scaled units (equilibrated like the
-    // native solver's, which applies its tolerance there): a row of 1e6
-    // coefficients violated by 1e-6 is 1e-12 off when scaled, feasible to
-    // the native solver, and not claimed.  An absolute gap, not one
-    // relaxed by tolP times the ray's norm: a badly scaled ray (|ybar| ~
-    // 1e6) no longer sends a node LP that the native solver prunes anyway
-    // down the decline path.  A ray on an infinite side (kVoid) never
-    // claims.
+    // after a fresh rebuild).  Once the artificial bounds are released and
+    // a fresh factor has been retried (below), the leaving row r with
+    // basic variable p has no ratio-test candidate (|ahat_j| <= the
+    // candidate tolerance on every column that could move it; the boxed
+    // ones flipped and the row still violated).  With t = tolP_[p], the
+    // tolerance by which the row was selected as infeasible, the LP is
+    // claimed Infeasible when all three hold:
+    //   (1) p violates its true bound beyond t by the row selection's
+    //       own comparison (DualState::violation, x_p against bound -+ t);
+    //   (2) gap  > t:  gap = -M, the violation left with every column at
+    //                  its best true bound, as computed from the ray;
+    //   (3) errM <= kAbsoluteRoundingShare * gap:  the rounding bound of
+    //                  M is a negligible share of the gap.
+    // Why this cannot claim a feasible LP.  The ray ybar is fixed before
+    // the check and z = ybar^T [A, -I] is evaluated from it, so every
+    // point of the LP satisfies sum_j z_j x_j = 0, and no point inside
+    // the true bounds can exceed M* = sum_j z_j b_j (b_j the bound z_j
+    // pairs with).  M is the computed M* and errM bounds |M - M*|: the
+    // rounding of every z_j (tau_j) and of every product, each times its
+    // bound.  (2) and (3) give -M* >= gap - errM >= (1 -
+    // kAbsoluteRoundingShare) t > 0: the maximum of an expression that is
+    // 0 on the LP is negative over the box, with the whole rounding of the
+    // evaluation charged.  Nothing but rounding is charged: the claim is
+    // exact infeasibility of the LP as given, not infeasibility of a
+    // tolerance-relaxed LP (that is the certified test above).
+    // Units.  z_p = +-1, so gap and errM are in p's scaled units, and t =
+    // tolP / scale_p is the feasibility tolerance of p's original units
+    // expressed there.  The scale factors are powers of two, so (1)-(3)
+    // read the same in original units: violation and gap above tolP.
+    // One threshold.  The row selection marks p infeasible beyond t, and
+    // an Optimal answer needs every row within it.  A stricter claim
+    // threshold (the rounding bound subtracted from the gap, or the
+    // tolerance also required in scaled units) leaves rows that are
+    // selected, can never be claimed and can never be accepted: a bound
+    // at v - tolP on a column the LP holds at v is violated by tolP (1 +
+    // 1e-10) after rounding and sent every such node LP down the decline
+    // path.  (3) instead of a subtraction keeps the comparison with t
+    // exact where the gap is resolved to rounding, and refuses where it
+    // is not (large bounds or a large ray, whose errM is no longer small
+    // next to a gap near t).
+    // An absolute gap, not one relaxed by tolP times the ray's norm: a
+    // badly scaled ray (|ybar| ~ 1e6) is no reason to decline.  A ray on
+    // an infinite side (kVoid) never claims.
     // Cost shifts and perturbations do not enter: kNoCandidate depends on
     // the pivotal row and the bounds only, and no bound perturbation is
     // live in the dual loop.  Fresh: the retry's refactor (with x_B and d
@@ -4946,9 +5021,10 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
     const bool absolute = !cfg_.certifiedInfeasible && ray == Farkas::kMargin;
     const bool fresh = infeasRetried && factor_.numUpdates() == 0;
     if (absolute && artCount_ == 0 && fresh) {
-      const double viol = sign < 0 ? trueLower(p) - s.x[size_t(p)] : s.x[size_t(p)] - trueUpper(p);
-      const double tol = std::max(tolP_[size_t(p)], tol_.primal);
-      if (viol > tol && farkasGap_ > tol) {
+      const double tol = tolP_[size_t(p)];
+      const bool violated = sign < 0 ? DualState::violation(s.x[size_t(p)], trueLower(p), kLpInf, tol) > 0
+                                     : DualState::violation(s.x[size_t(p)], -kLpInf, trueUpper(p), tol) > 0;
+      if (violated && farkasGap_ > tol && farkasGapError_ <= kAbsoluteRoundingShare * farkasGap_) {
         ++counters_.absoluteClaims;
         hasRay_ = true;
         finish(res, Status::kInfeasible, Decline::kNone);

@@ -894,18 +894,18 @@ void testRatioPassSmall() {
 // Proposed test 2 (tolerance edges): min x1 + x2, a x1 + a x2 >= 2 a cu +
 // delta, x in [0, cu], at coefficient scale a in {1, 1e6, 1e-6}.  The
 // infeasibility rule is the native solver's absolute one (since 2026-11-15):
-// a claim needs a leaving variable violated by more than tolP = 1e-7 with no
-// ratio-test candidate, and a ray whose gap exceeds tolP, both in the
-// variable's original units and in the engine's scaled units (rows and
-// columns equilibrated, as the native solver applies its tolerance).  So
+// a claim needs a leaving variable violated by more than tolP = 1e-7 (its
+// original units) with no ratio-test candidate, and a ray whose gap exceeds
+// tolP as well and is resolved beyond rounding (the rounding bound of the
+// gap within 1e-6 of it).  So
 //  - delta = -1e-8 (feasible by 1e-8): never Infeasible; Optimal must pass
 //    KKT at 1e-7;
 //  - delta = 1e-8: the row is violated by 1e-8 < tolP, but a structural
 //    basic in it is off by delta / a: never Infeasible at a = 1 and 1e6,
 //    allowed at a = 1e-6 (x off by 1e-2);
 //  - delta = 1e-6: Infeasible allowed (at a = 1e6 the scaled row is off
-//    by about 1e-12 only: native calls it feasible, the engine must not
-//    claim);
+//    by about 1e-12 only, below the rounding of its bounds: native calls
+//    it feasible, the engine must not claim);
 // and every claim is infeasible in exact arithmetic (an exported ray with
 // a positive unrelaxed margin) and Infeasible for the native solver too.
 void testToleranceEdges() {
@@ -943,6 +943,116 @@ void testToleranceEdges() {
     }
   }
   std::cout << "tolerance-edges: runs=" << runs << " infeasible claims=" << claimed << '\n';
+}
+
+// A bound on the tolerance edge (the absolute rule's threshold is the row
+// selection's).  x is tied to a column y fixed at a v by the row
+// a x - y = 0, so the LP holds x at v, and x carries the bound u = v -+
+// tolP: a tree that excludes the value v of a continuous column leaves
+// exactly this.  The row selection compares x against fl(u +- tolP), which
+// resolves the violation v - u to one unit in the last place of the bound,
+// so for each v and side the test walks u over the neighbouring doubles:
+//  - beyond: four doubles past the first bound the selection calls
+//    violated (a violation of tolP (1 + 1e-9 .. 1e-7)).  The engine must
+//    answer by itself, never Unreliable.  On the unit shape (a = 1) the
+//    answer is Infeasible by the absolute rule, as the native solver's; on
+//    every shape an Infeasible answer exports a ray that proves
+//    infeasibility in exact arithmetic;
+//  - within: the bound with the largest violation not above tolP (v - u
+//    is exact in double).  Never Infeasible: Optimal, passing KKT;
+//  - as written: fl(v -+ tolP) falls on either side with the rounding.
+//    Where the two forms of the comparison (x against fl(u +- tolP), and
+//    the row's activity x - y against tolP when the row's logical is the
+//    basic one) disagree in the last place, either answer stands; where
+//    they agree it is the expected one.  Always answered by the engine.
+// The wide shape (a = 1/8, y fixed at v / 8) scales the column x, so the
+// tolerance of x in the engine's scaled units is tolP / 8: a violation of
+// tolP in original units is selected there and must be answerable.
+void testInfeasibleAtTolerance() {
+  const double tolP = 1e-7;  // the engine's default, and the native solver's
+  int beyond = 0, within = 0, writtenBeyond = 0, writtenWithin = 0, writtenEither = 0, claims = 0, nativeAgrees = 0;
+  for (double a : {1.0, 0.125}) {
+    for (double v : {0.5, 1.0, 0.75, 3.0, 0.3, 7.0}) {
+      for (int side : {-1, +1}) {
+        // side -1: x <= u = v - tolP; side +1: x >= u = v + tolP.
+        const auto violation = [&](double u) { return side < 0 ? v - u : u - v; };
+        const auto selected = [&](double u) { return side < 0 ? v > u + tolP : v < u - tolP; };
+        const auto away = [&](double u) { return std::nextafter(u, side < 0 ? -inf : inf); };
+        const auto towards = [&](double u) { return std::nextafter(u, v); };
+        const double written = v + side * tolP;
+        double uWithin = written;
+        while (violation(uWithin) > tolP) uWithin = towards(uWithin);
+        while (!(violation(away(uWithin)) > tolP)) uWithin = away(uWithin);
+        double uBeyond = uWithin;
+        while (!selected(uBeyond)) uBeyond = away(uBeyond);
+        for (int k = 0; k < 4; ++k) uBeyond = away(uBeyond);
+        check(!selected(uWithin) && violation(uBeyond) < tolP * (1 + 1e-6), "infeasible-at-tolerance: edge bounds");
+        enum Kind { kBeyond, kWithin, kWritten };
+        struct Edge {
+          double u;
+          Kind kind;
+        };
+        for (const Edge& e : {Edge{uBeyond, kBeyond}, Edge{uWithin, kWithin}, Edge{written, kWritten}}) {
+          const bool expectInfeasible = selected(e.u) && violation(e.u) > tolP;
+          const bool either = selected(e.u) != (violation(e.u) > tolP);
+          check(!either || e.kind == kWritten, "infeasible-at-tolerance: edge bound in the last-place band");
+          Dense A{1, 2, {a, -1.0}};
+          const std::vector<double> cl{side < 0 ? 0.0 : e.u, a * v}, cu{side < 0 ? e.u : 2 * v + 1, a * v};
+          LpModel md = toModel(A, {1, 0}, cl, cu, {0}, {0});
+          DualSimplex ds;
+          check(ds.tolerances().primal == tolP, "infeasible-at-tolerance: default primal tolerance");
+          check(ds.load(md), "infeasible-at-tolerance load");
+          Request req;
+          LpBasis none;
+          const Result r = ds.solveFromBasis(none, req);
+          char buf[200];
+          std::snprintf(buf, sizeof buf, "infeasible-at-tolerance a=%g v=%g side=%d violation/tolP-1=%.3g%s: %s (%s)", a,
+                        v, side, violation(e.u) / tolP - 1,
+                        e.kind == kWritten ? " [as written]" : e.kind == kBeyond ? " [beyond]" : " [within]",
+                        statusName(r.status), declineName(r.reason));
+          const std::string tag = buf;
+          check(r.status != Status::kUnreliable, tag + ": not answered by the engine");
+          if (r.status == Status::kInfeasible) {
+            std::string why;
+            check(r.hasRay, tag + ": no ray exported");
+            check(farkasCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds, &why, 0.0),
+                  tag + ": farkas (exact) " + why);
+            ++claims;
+          }
+          if (either) {
+            if (r.status == Status::kOptimal) {
+              const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
+              check(k.ok(1e-7 * (1 + 1e-6)), tag + ": kkt " + k.str());
+            }
+            ++writtenEither;
+          } else if (expectInfeasible) {
+            if (a == 1.0) {
+              check(r.status == Status::kInfeasible, tag + ": not claimed");
+              check(ds.counters().absoluteClaims == 1, tag + ": not an absolute claim");
+              const bool native = referenceSolve(md).status == HighsModelStatus::kInfeasible;
+              check(native, tag + ": native does not prune");
+              nativeAgrees += native;
+            }
+            ++(e.kind == kWritten ? writtenBeyond : beyond);
+          } else {
+            check(r.status == Status::kOptimal, tag + ": expected Optimal");
+            check(ds.counters().absoluteClaims == 0, tag + ": absolute claim within tolP");
+            if (r.status == Status::kOptimal) {
+              const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
+              check(k.ok(1e-7), tag + ": kkt " + k.str());
+            }
+            ++(e.kind == kWritten ? writtenWithin : within);
+          }
+        }
+      }
+    }
+  }
+  // Both roundings of the written bound occur.
+  check(writtenBeyond + writtenEither > 0 && writtenWithin > 0, "infeasible-at-tolerance: one rounding direction only");
+  check(beyond == 24 && within == 24 && nativeAgrees == 12, "infeasible-at-tolerance: edge cases not all run");
+  std::cout << "infeasible-at-tolerance: beyond=" << beyond << " within=" << within << " written beyond=" << writtenBeyond
+            << " written within=" << writtenWithin << " written either=" << writtenEither << " infeasible claims=" << claims
+            << " native agrees (unit shape)=" << nativeAgrees << '\n';
 }
 
 // Strict Farkas and absolute infeasibility rule contract.  The LPs are
@@ -2680,16 +2790,20 @@ void testIterationCap() {
 // The recovery chain (Config::recoverDeclines), each step forced through the
 // decline hook: a warm solve whose own attempt declines is answered by a
 // fresh install of the basis it reached; when that restart declines too, by
-// a fresh install of the basis the solve started from; when both decline
-// the solve ends Unreliable with the first reason.  The answers match a
-// solve without declines, every attempt's iterations are counted against
-// the request's limit, a cold solve takes the first step only, and reasons
-// outside the chain and engines without the setting decline at once.
+// a fresh install of the basis the solve started from; when both decline,
+// by a standalone solve from the start basis (which leaves the engine's
+// configuration as it was); when that declines too the solve ends
+// Unreliable with the first reason.  The answers match a solve without
+// declines, every attempt's iterations are counted against the request's
+// limit, a cold solve takes the first and the third step, the reasons
+// outside the basis restarts take the third step only, and engines without
+// the setting decline at once.
 void testRecoveryChain() {
   Result full;
   const LpModel base = longRandom(123, 30, 40, 30, &full);
   if (base.num_col == 0) return;
   const int fresh = int(Recovery::kFreshBasis), entry = int(Recovery::kEntryBasis);
+  const int standalone = int(Recovery::kStandalone);
   for (int sense = 0; sense < 2; ++sense) {
     const LpModel model = sense ? maximizeTwin(base) : base;
     const std::string senseTag = sense ? "recovery max" : "recovery min";
@@ -2774,15 +2888,36 @@ void testRecoveryChain() {
                 at + ": entry basis counters");
         }
         {
-          // Both steps decline: Unreliable with the first reason; the
+          // Step 3: the standalone solve from the entry basis.
+          DualSimplex ds;
+          const bool perturb = ds.config().entryPerturb;
+          const Run a = warm(ds, true, 3, reason, after, Request());
+          check(same(a.r) && a.r.recovery == Recovery::kStandalone && a.r.recoveredFrom == reason && a.left == 0,
+                at + ": standalone solve answers, " + statusName(a.r.status) + " " + recoveryName(a.r.recovery));
+          check(a.c.recoveryTried[fresh][k] == 1 && a.c.recoveryTried[entry][k] == 1 &&
+                    a.c.recoveryAnswered[fresh][k] + a.c.recoveryAnswered[entry][k] == 0 &&
+                    a.c.recoveryTried[standalone][k] == 1 && a.c.recoveryAnswered[standalone][k] == 1 &&
+                    a.r.iterations >= 3 * after,
+                at + ": standalone counters");
+          check(!ds.config().standalone && ds.config().entryPerturb == perturb,
+                at + ": configuration restored after the standalone solve");
+          const Result again = ds.solve(Edits(), Request());
+          check(same(again) && again.recovery == Recovery::kNone, at + ": warm solve after the standalone recovery");
+        }
+        {
+          // Every step declines: Unreliable with the first reason; the
           // caller's cold start still solves the LP.
           DualSimplex ds;
-          const Run a = warm(ds, true, 3, reason, after, Request());
+          const Run a = warm(ds, true, 4, reason, after, Request());
           check(a.r.status == Status::kUnreliable && a.r.reason == reason && a.r.recovery == Recovery::kNone &&
-                    a.left == 0 && a.r.iterations == 3 * after,
-                at + ": declines after both steps, " + statusName(a.r.status));
+                    a.left == 0 && a.r.iterations == 4 * after,
+                at + ": declines after every step, " + statusName(a.r.status));
           check(a.c.recoveryTried[fresh][k] == 1 && a.c.recoveryTried[entry][k] == 1 &&
-                    a.c.recoveryAnswered[fresh][k] + a.c.recoveryAnswered[entry][k] == 0 && !ds.hasState(),
+                    a.c.recoveryTried[standalone][k] == 1 &&
+                    a.c.recoveryAnswered[fresh][k] + a.c.recoveryAnswered[entry][k] +
+                            a.c.recoveryAnswered[standalone][k] ==
+                        0 &&
+                    !ds.hasState() && !ds.config().standalone,
                 at + ": decline counters");
           const Result cold = ds.solveFromBasis(LpBasis(), Request());
           check(same(cold), at + ": cold solve after the decline");
@@ -2808,7 +2943,7 @@ void testRecoveryChain() {
       }
       {
         // A cold solve was installed afresh from its start basis already:
-        // the first step only.
+        // the first step, then the standalone solve from the given basis.
         DualSimplex ds;
         ds.config().recoverDeclines = true;
         ds.load(model);
@@ -2821,18 +2956,33 @@ void testRecoveryChain() {
               tag + ": cold solve recovered, " + statusName(one.status));
         ds.testDeclineAttempts = 2;
         const Result two = ds.solveFromBasis(LpBasis(), Request());
-        check(two.status == Status::kUnreliable && two.reason == reason && ds.testDeclineAttempts == 0 &&
+        check(two.status == Status::kOptimal && two.recovery == Recovery::kStandalone &&
+                  std::fabs(two.objective - (sense ? -full.objective : full.objective)) <=
+                      1e-9 * std::max(1.0, std::fabs(full.objective)) &&
+                  ds.testDeclineAttempts == 0 && ds.counters().recoveryTried[entry][k] == 0,
+              tag + ": cold solve, standalone step, " + statusName(two.status));
+        ds.testDeclineAttempts = 3;
+        const Result three = ds.solveFromBasis(LpBasis(), Request());
+        check(three.status == Status::kUnreliable && three.reason == reason && ds.testDeclineAttempts == 0 &&
                   ds.counters().recoveryTried[entry][k] == 0,
               tag + ": cold solve, no entry step");
       }
     }
     for (Decline reason : {Decline::kUnprovenInfeasible, Decline::kAccuracy, Decline::kDrift, Decline::kNoFactor}) {
-      // Reasons outside the chain decline at once.
+      // Reasons outside the basis restarts: the standalone solve only.
+      const int k = int(reason);
       DualSimplex ds;
       const Run a = warm(ds, true, 1, reason, 0, Request());
-      check(a.r.status == Status::kUnreliable && a.r.reason == reason && a.left == 0 &&
-                a.c.recoveryTried[fresh][int(reason)] == 0 && a.c.recoveryTried[entry][int(reason)] == 0,
-            senseTag + " " + declineName(reason) + ": not recovered");
+      check(same(a.r) && a.r.recovery == Recovery::kStandalone && a.r.recoveredFrom == reason && a.left == 0 &&
+                a.c.recoveryTried[fresh][k] == 0 && a.c.recoveryTried[entry][k] == 0 &&
+                a.c.recoveryAnswered[standalone][k] == 1,
+            senseTag + " " + declineName(reason) + ": answered by the standalone solve");
+      DualSimplex twice;
+      const Run b = warm(twice, true, 2, reason, 0, Request());
+      check(b.r.status == Status::kUnreliable && b.r.reason == reason && b.left == 0 &&
+                b.c.recoveryTried[fresh][k] == 0 && b.c.recoveryTried[entry][k] == 0 &&
+                b.c.recoveryTried[standalone][k] == 1 && b.c.recoveryAnswered[standalone][k] == 0,
+            senseTag + " " + declineName(reason) + ": declines after the standalone solve");
     }
   }
 }
@@ -5004,6 +5154,7 @@ int main(int argc, char** argv) {
     testTieLadderGate();
     testTiePinnedGate();
     testToleranceEdges();
+    testInfeasibleAtTolerance();
     testFarkasWithinTolerance();
     testTightCutoff();
     testPrimalToleranceInPlace();

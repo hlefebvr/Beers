@@ -355,7 +355,8 @@ struct Counters {
   // Infeasible claims by the absolute rule whose ray failed the
   // tolP-relaxed Farkas test (the claims the certified rule declines), and
   // finite failing rays the absolute rule refused too (violation or gap
-  // within tolP): those rows are rejected as unproven.
+  // within the row's tolerance, or a gap not resolved beyond rounding):
+  // those rows are rejected as unproven.
   int64_t absoluteClaims = 0;
   int64_t absoluteRefused = 0;
   int64_t primalCleanups = 0;    // primal phase-2 runs after shift removal
@@ -780,8 +781,9 @@ class DualSimplex {
   Result callerResult(Result res) const;
   // The recovery chain of Config::recoverDeclines for a result that
   // ended Unreliable (minimisation sense); entry: entryStatus_ holds the
-  // statuses the solve started from.
-  void recover(const Request& request, Result& res, bool entry);
+  // statuses the solve started from; given: the basis a cold solve was
+  // started from (null for a warm solve).
+  void recover(const Request& request, Result& res, bool entry, const LpBasis* given);
   static bool recoverable(Decline reason);
   // basis from a status array of n + m entries (as getBasis from the state).
   void basisFromStatus(const uint8_t* status, LpBasis& basis) const;
@@ -1221,10 +1223,16 @@ class DualSimplex {
   // basic logicals whose entries are kept (primal phase 1: the infeasible
   // basic logicals, whose multipliers are their phase-1 costs).
   Farkas farkasCheck(int p, double sign, const int8_t* keepPos);
-  // -(M + errM) of the last finite farkasTest ray (scaled units of the
-  // leaving variable): the violation left with every column at its best
-  // true bound, rounding charged.
+  // Of the last finite farkasTest ray, in scaled units of the leaving
+  // variable: farkasGap_ = -M, the violation left with every column at
+  // its best true bound as computed, and farkasGapError_ = errM, the
+  // bound on the rounding of that value (the exact gap is at least
+  // farkasGap_ - farkasGapError_).
   double farkasGap_ = 0;
+  double farkasGapError_ = 0;
+  // The largest share of the gap the rounding bound may take for a claim
+  // by the absolute rule (chooseColumn).
+  static constexpr double kAbsoluteRoundingShare = 1e-6;
   void finish(Result& result, Status status, Decline reason);
   double scaledObjectiveToOriginal() const;
 
@@ -1446,7 +1454,12 @@ class DualSimplex {
   double verifyObjErr_ = 0;  // objective error measured by the last verification
   bool polishing_ = false;
   int accuracyFailuresThisSolve_ = 0;
+  // Shift removals (and final dual checks) of this solve that left dual
+  // infeasibility; the solve declines at the fourth.
   int shiftRounds_ = 0;
+  // The Harris tolerance, in units of tolD, of the ratio tests after the
+  // first of them (tieLadder).
+  static constexpr double kHarrisAfterFailedRemoval = 1e-6;
   // Zero-cost ray exemptions.  A nonbasic q whose primal direction
   // (alphaCol_ = B^{-1} a_q) is unblocked, a recession direction (residual
   // checked) and costs nothing up to 1e-9 relative / rayZeroFraction tolD_q

@@ -1011,12 +1011,15 @@ is an `LpSolverInterface` of the selected backend; with
 - Before the engine returns Unreliable for a rejected pivot, for dual
   infeasibility after the shift removal or for a stall, it restarts by
   itself: from the basis the attempt reached, then from the basis the solve
-  started from, each installed afresh
+  started from, each installed afresh; then, for every reason, it solves
+  from its start basis once more in the standalone configuration with the
+  entry perturbation
   ([design, section 7.2](beers_lp_design.md#72-recovery-before-a-decline)).
   A restart that answers is an ordinary engine answer (`route =
   kSpecialised`, no native solve, the state stays live); only a solve
-  neither restart answers declines as above, from the basis the last
-  restart reached. The other reasons decline at once. On the 434 set at
+  no step answers declines as above, from the basis the last
+  step reached. Before the third step (2026-11-21) the other reasons
+  declined at once; the numbers that follow are the first two steps'. On the 434 set at
   300 s the restarts cut the declines from 1634 to 1083 of 17.5 M node LPs
   and change 22 of the 356 trees solved by both sides; total time 1.001,
   B&B 1.000, no family above 1.003, 356 against 356 solved (2026-11-21).
@@ -1048,24 +1051,47 @@ step, tiny entries dropped), computes z = ybar^T A in long double and, with
 b_j the bound each z_j pairs with,
 
     M = sum_j z_j b_j,  errM = the rigorous rounding bound of M,
-    gap = -(M + errM)   (the violation left with every column at its best
-                         true bound).
+    gap = -M            (the violation left with every column at its best
+                         true bound, as computed; the exact gap is at
+                         least gap - errM).
 
 - **Certified** (every lane): M + errM + tolP sum_j |z_j| / scale_j < 0,
   i.e. infeasible with every bound, structural and row, moved by tolP in
   original units, as in the cutoff bound. Infeasible with this ray.
 - **Absolute** (node lanes; the native dual simplex's standard): if the
   certified test fails, the artificial bounds are released and a fresh
-  factor is retried (x_B and d recomputed, no update since); then the
-  claim needs p's violation of its true bounds AND the gap to exceed tolP,
-  both in p's original units and in the engine's equilibrated scaled units
-  (where native applies its tolerance; a row of 1e6 coefficients off by
-  1e-6 is 1e-12 when scaled and not claimed). An absolute gap, not one
+  factor is retried (x_B and d recomputed, no update since); then, with
+  t = tolP / scale_p the tolerance by which the row was selected, the claim
+  needs (1) p beyond its true bound by the row selection's own comparison,
+  (2) gap > t and (3) errM <= 1e-6 gap. An absolute gap, not one
   charged tolP times the ray's norm. A ray on an infinite side beyond
   rounding never claims. Cost shifts and perturbations do not enter: the
   no-candidate outcome depends on the pivotal row and the bounds only.
+  - *Sound for the LP as given.* z = ybar^T [A, -I] is evaluated from the
+    fixed ybar, so sum_j z_j x_j = 0 on the LP and at most M* (the exact M)
+    inside the true bounds. (2) and (3) give -M* >= gap - errM >=
+    (1 - 1e-6) t > 0 with the whole rounding of the evaluation charged: no
+    point satisfies the rows and the bounds exactly. Only rounding is
+    charged; infeasibility of the tolP-relaxed LP is the certified test.
+  - *Units.* z_p = +-1, so gap and errM are in p's scaled units and t is
+    tolP of p's original units expressed there; the scale factors are
+    powers of two, so the test reads the same in original units.
+  - *One threshold.* A row is selected beyond t and an Optimal answer needs
+    every row within t, so a stricter claim leaves rows that can be neither
+    claimed nor accepted. Until 2026-11-21 the claim compared gap - errM
+    with max(t, tolP): a continuous column bounded at v - tolP that the LP
+    holds at v is violated by tolP (1 + 1e-10) after rounding, errM (1e-14)
+    exceeded that sliver, and every such node LP declined (97 % of the
+    integer-tree declines of the 434 under `-r mip-lp`, 1.23 M, on clique
+    interdiction; the native solver claims the same LPs). A column scaled
+    by more than 1 had t < tolP and a band (t, tolP] that was selected but
+    never claimable. (3) keeps the comparison with t exact where the gap is
+    resolved to rounding and refuses where it is not: a row of 1e6
+    coefficients off by 1e-6 at bounds of order 1 is 1e-12 when scaled,
+    below the rounding bound of M, and is not claimed.
 - Neither: the row is rejected for the solve (`absolute_refused=` counts
-  the finite rays the absolute rule refused); with no row left the solve
+  the finite rays the absolute rule refused: gap within t, or not resolved
+  beyond rounding); with no row left the solve
   ends `Unreliable(unproven_infeasible)` and the adapter declines to
   native.
 - **λ-cleanup lane: certified only** (`Config::certifiedInfeasible`, set
@@ -1107,8 +1133,10 @@ The exact-inequality form the strict Farkas study replaced pruned nodes
 infeasible by 1e-8 but tolerance-feasible (32 on that study's panel, all
 enigma-0.9); the absolute rule
 does not: both the violation and the gap must exceed tolP. Unit tests
-`testToleranceEdges`, `testFarkasWithinTolerance` (both rules on the same
-LPs, plus an enigma-shaped badly scaled LP), adapter test
+`testToleranceEdges`, `testInfeasibleAtTolerance` (a column bound at v -+
+tolP on a column held at v: claimed a few units in the last place beyond
+the tolerance, Optimal just within it), `testFarkasWithinTolerance` (both
+rules on the same LPs, plus an enigma-shaped badly scaled LP), adapter test
 `sparseScaledInfeasible`.
 
 ### 4.8 Effort charge
@@ -1443,7 +1471,7 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_SPARSE_DECLINE` | always | decline-path seconds (`engine`, `sync`, `native`), `native_iters`, the solves after a decline (`next_solves`, `next_cold`, `next_activation_refactors`, `next_seconds`), `unproven_native` (native statuses of unproven-infeasibility declines), `unproven_probe`, `strict_failed` (absolute-rule claims whose ray fails the relaxed test, i.e. the claims the relaxed rule declined), `absolute_refused` (finite failing rays the absolute rule refused too) |
 | `BEERS_LP_NODE_SPARSE_TICKS` | always | `charged`, `uncapped` (before the cap), `native_iters`, `native_rate` (native ticks per iteration) |
 | `BEERS_LP_NODE_SPARSE_TIME` | always | seconds of `warm`, `cold`, `declined`, `native`, `load`, `derive`, `snapshot`, `activation`, `sync`; `unreliable` by decline reason; `native_after_decline` by native status |
-| `BEERS_LP_NODE_SPARSE_RECOVERY` | always | the engine's recovery restarts before a decline ([design](beers_lp_design.md#72-recovery-before-a-decline)), by the decline reason of the solve's first attempt: `fresh_tried` / `fresh_answered` (restart from the basis the attempt reached), `entry_tried` / `entry_answered` (from the basis the solve started from), and the restarts' iterations `fresh_iters`, `entry_iters`; `unreliable` on `BEERS_LP_NODE_SPARSE_TIME` counts the solves neither step answered |
+| `BEERS_LP_NODE_SPARSE_RECOVERY` | always | the engine's recovery restarts before a decline ([design](beers_lp_design.md#72-recovery-before-a-decline)), by the decline reason of the solve's first attempt: `fresh_tried` / `fresh_answered` (restart from the basis the attempt reached), `entry_tried` / `entry_answered` (from the basis the solve started from), `standalone_tried` / `standalone_answered` (the standalone solve from the start basis), and the restarts' iterations `fresh_iters`, `entry_iters`, `standalone_iters`; `unreliable` on `BEERS_LP_NODE_SPARSE_TIME` counts the solves no step answered |
 | `BEERS_LP_NODE_SPARSE_KERNEL` | always | `refactors`, `bound_flips`, `shifts`, `primal_cleanups`, `stalls`, `accuracy`, `weight_seeds`, kernel `gcycles` (refactor, chuzr, btran, price, ratio, ftran, tau, verify, eta; `BEERS_LP_TIMERS=1`), `rejected_rows` |
 | `BEERS_LP_NODE_SPARSE_REFACTORS` | always | refactors by reason, `extra_gcycles`, `pass_gcycles` |
 | `BEERS_LP_NODE_SPARSE_FACTOR` | always | refactor calls and phase cycles, minor builds and their averages (`k`, `nnz`, `fill`, `singletons`, `markowitz`, `dense`, `schur`), dense builds and area |
@@ -1469,7 +1497,7 @@ route:
                      padm blocks: 15 continuous solves outside the routes (94 it, 0.00s), 14 MIP solves (0.09s)
                      padm block LPs: dive 14 offered, 14 answered, 0 declined, 0 unshaped, 0 clamped; standard 1 solves, 0 it
                      bootstrap: 6 loads, 4 cold starts (0 from slack), 0 cold restores, 0 drops
-                     recovery: 0 solves restarted from the reached basis, 0 from the entry basis
+                     recovery: 0 solves restarted from the reached basis, 0 from the entry basis, 0 as a standalone solve
                      standard: 68 solves, 316 it, 0.01s
 ```
 
@@ -1617,7 +1645,7 @@ contracts are in the documents named.
 |---|---|
 | repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`), maximize models on the node route and the cleanup lane against native (`cleanupMaximize`), the reads after a solve without the cleanup hint that follows a lane answer with no edit in between, answered by the node route and by the standard backend (`cleanupThenOtherSolve`), cost, column and coefficient edits on node-route LPs in mixed sequences against native and a cold engine solve of the edited model, no drop, a restored state from before a cost edit at the current costs (`columnAndCostEdits`), the engine's own starts: first solves from the slack basis on the 27 check LPs of the agreement test against native (`firstSolveWithoutBasis`), a model reload (`restartReload`), the start after a decline (`reseedAfterDecline`), a primal tolerance tightened for one solve and restored without a drop, with the answer readable after the restore, and the answer of the node route and of the cleanup lane readable after a dual tolerance change until the next solve drops and reloads the engines (`tightenedSolve`) | `beers_unit_lp_node_lp` (`beers-test-lp-node-lp`) |
 | minor LU, epochs, marks, restores, the epoch pool, hyper-sparse vs dense paths (backward difference <= 2e-14, forward <= 1e-13 max(1, kappa_est)) | `beers_unit_lp_factor`, `beers_unit_lp_factor_traces_{traces,compact,ft}` |
-| dual simplex contract: certificates (`testFarkasWithinTolerance`, `testToleranceEdges`: absolute and certified rule), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz, limits and sense (`testMaximizeTwin`: maximize against its negated twin bit for bit and against native's duals; `testInterruptStatus`; `testIterationCap`: the engine's cap through the `testIterationCap` hook, dual loop and primal phase 2; `testTimeLimitOverrun`: a 0.1 s limit on a 150 x 20000 dense LP), column and coefficient edits (`testColumnEdits`: a solved basis carried onto the edited model and solved from with kPrimalIfFeasible, against a cold solve and native; a deleted basic column repaired by `replacementLogicals` installs without a singular column), the primal tolerance changed in place on a state and across checkpoints (`testPrimalToleranceInPlace`) | `beers_unit_lp_dual_simplex`, `beers_unit_lp_dual_simplex_workload` |
+| dual simplex contract: certificates (`testFarkasWithinTolerance`, `testToleranceEdges`, `testInfeasibleAtTolerance`: absolute and certified rule), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz, limits and sense (`testMaximizeTwin`: maximize against its negated twin bit for bit and against native's duals; `testInterruptStatus`; `testIterationCap`: the engine's cap through the `testIterationCap` hook, dual loop and primal phase 2; `testTimeLimitOverrun`: a 0.1 s limit on a 150 x 20000 dense LP), column and coefficient edits (`testColumnEdits`: a solved basis carried onto the edited model and solved from with kPrimalIfFeasible, against a cold solve and native; a deleted basic column repaired by `replacementLogicals` installs without a singular column), the primal tolerance changed in place on a state and across checkpoints (`testPrimalToleranceInPlace`) | `beers_unit_lp_dual_simplex`, `beers_unit_lp_dual_simplex_workload` |
 | primal simplex from any basis (`Method::kPrimal`, primal phase 1): 240 generated LPs (feasible, infeasible, unbounded; every bound type, degenerate, scaled, both senses) from the slack basis, a random basis and warm after bound edits against the native dual and primal simplex, with independent KKT, Farkas and primal-ray checks; targeted cases (infeasible slack basis, given infeasible basis, degenerate end, free columns, equality rows, infeasible, unbounded after phase 1, `kPrimalIfFeasible`, limits inside phase 1 and their continuation); a 3000 x 4000 LP by kPrimal and kDual | `beers_unit_lp_primal` |
 | no incremental verification accepts what the full pass rejects (cross-check on synthetic sequences and the fixture trace) | `beers_unit_lp_verify_cache`, `_fixture` |
 | no engine state shared across threads | `beers_unit_lp_threads` |

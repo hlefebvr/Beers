@@ -50,6 +50,7 @@ enum class Recovery : int {
   kNone = 0,
   kFreshBasis,  // the basis the declined attempt reached, installed afresh
   kEntryBasis,  // the basis the solve started from, installed afresh
+  kStandalone,  // the start basis again, solved in the standalone configuration
   kCount
 };
 
