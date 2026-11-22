@@ -1227,9 +1227,11 @@ void cleanupThenOtherSolve() {
 // out (basic rows deleted and the compacted basis reinstalled, or tight rows
 // deleted without a basis), or column bounds were tightened, some under a
 // cutoff.  Every answer is checked against native; the engine must answer
-// the re-solves and take every row event in place.
-void rootCutLoop() {
-  const uint32_t root=kLpHintBilevelRoot|kLpHintBilevelPairTree;
+// the re-solves and take every row event in place.  `tree_hint`: the hint
+// of the tree the root's LP serves next (the pair-tree hint, or the
+// integer-tree hint of a model with integer columns or of a sub-MIP).
+void rootCutLoop(uint32_t tree_hint) {
+  const uint32_t root=kLpHintBilevelRoot|tree_hint;
   std::mt19937 rng(20261120);
   lpRouteTallyReset();
   for (int instance=0;instance<10;++instance) {
@@ -1324,7 +1326,8 @@ void rootCutLoop() {
   const LpRouteClassCounts& rc=tally.cls[int(LpRouteClass::kRoot)];
   check(rc.offered>0 && rc.answered==rc.offered && rc.declined==0,
         "root: the tally's root row counts the answered re-solves");
-  check(tally.cls[int(LpRouteClass::kTree)].offered==0,"root: no root re-solve is tallied as a tree node");
+  check(tally.cls[int(LpRouteClass::kTree)].offered==0 && tally.cls[int(LpRouteClass::kMipTree)].offered==0,
+        "root: no root re-solve is tallied as a tree node");
   {
     BeersLpKernel kernel;
     setup(kernel,smallModel(),true);
@@ -1361,6 +1364,51 @@ void rootHandOver() {
   tighten(1,0.5,9);
   compareSparse(kernel,reference,"handover second tree solve");
   check(s.root_handovers==1 && s.loads==loads+1,"handover: once");
+}
+
+// The root re-solves of a model with integer columns or of a sub-MIP
+// (kLpHintBilevelRoot with kLpHintMipTree): answered by the engine on a
+// workspace with the integer-tree settings (the entry perturbation on for
+// the root re-solve only, off again after it), and the first node of the
+// integer tree starts on a fresh workspace from the root's final basis, as
+// a pair tree does.
+void integerRootHandOver() {
+  const uint32_t root=kLpHintBilevelRoot|kLpHintMipTree;
+  BeersLpKernel kernel,reference;
+  setup(kernel,smallModel(),true); setup(reference,smallModel(),false);
+  compareSparse(kernel,reference,"integer root first solve",kLpInf,kLpHintNone);
+  auto tighten=[&](int j,double lo,double up) {
+    kernel.changeColBounds(1,&j,&lo,&up); reference.changeColBounds(1,&j,&lo,&up);
+  };
+  const BeersLpNodeStats& s=kernel.nodeStats();
+  lpRouteTallyReset();
+  tighten(0,1,10);
+  compareSparse(kernel,reference,"integer root re-solve",kLpInf,root);
+  check(kernel.lastResult().route==LpSolveRoute::kSpecialised,"integer root: the re-solve is the engine's");
+  check(kernel.nodeEngine()!=nullptr && !kernel.nodeEngine()->config().entryPerturb,
+        "integer root: the workspace has the integer-tree settings");
+  tighten(1,0,9);
+  compareSparse(kernel,reference,"integer root second re-solve",kLpInf,root);
+  check(s.root_solves==2 && s.root_accepted==2 && s.root_handovers==0 && s.mip_solves==0,
+        "integer root: root re-solves keep the workspace and are no tree solves");
+  const int64_t loads=s.loads, starts=s.native_starts;
+  tighten(0,1.5,10);
+  compareSparse(kernel,reference,"integer root tree solve",kLpInf,kLpHintMipTree);
+  check(s.root_handovers==1 && s.loads==loads+1 && s.native_starts==starts+1,
+        "integer root: the tree starts on a fresh workspace from the root's basis");
+  check(kernel.lastResult().route==LpSolveRoute::kSpecialised && s.mip_accepted==1,
+        "integer root: the tree solve is the engine's");
+  check(!kernel.nodeEngine()->config().entryPerturb,"integer root: the tree's workspace keeps the settings");
+  tighten(1,0.5,9);
+  compareSparse(kernel,reference,"integer root second tree solve",kLpInf,kLpHintMipTree);
+  check(s.root_handovers==1 && s.loads==loads+1,"integer root: one hand-over");
+  // A root re-solve after the tree (a restart's root without a reload).
+  tighten(1,0.5,8);
+  compareSparse(kernel,reference,"integer root re-solve after the tree",kLpInf,root);
+  check(s.root_accepted==3,"integer root: answered after the tree");
+  LpRouteCounts tally; lpRouteTallyRead(tally);
+  check(tally.cls[int(LpRouteClass::kRoot)].answered==3 && tally.cls[int(LpRouteClass::kMipTree)].answered==2,
+        "integer root: the tally's root and mip rows");
 }
 
 // A random boxed LP of an integer tree: columns in [0, ub], covering rows.
@@ -2407,54 +2455,6 @@ void cleanupWorkCap() {
   std::cout<<"cleanup work cap: "<<bound<<" models with a binding limit"<<std::endl;
 }
 
-// A work limit or deadline on a dive request binds: the engine answers
-// with the work-limit status, the charged work stays within 1.1 times the
-// limit, the basis is valid, and the solve continues to the optimum.
-void diveWorkCap() {
-  std::mt19937 rng(424242);
-  int bound=0;
-  for (int instance=0;instance<6;++instance) {
-    const int rows=60+10*instance, cols=3*rows;
-    const LpModel m=boxedModel(rng,rows,cols);
-    const uint32_t base=(instance%2) ? kLpHintMipTree : kLpHintBilevelPairTree;
-    const std::string tag="dive work cap "+std::to_string(instance);
-    BeersLpKernel kernel;
-    setup(kernel,m,true);
-    solveWith(kernel,kLpInf,kLpCountInf,kLpHintNone);
-    std::unique_ptr<LpSolverInterface> free=kernel.clone(), limited=kernel.clone(), deadline=kernel.clone();
-    // A neighbourhood: a third of the columns fixed at their upper bound.
-    for (int j=0;j<cols;j+=3) {
-      const double v=m.col_upper[j];
-      free->changeColBounds(1,&j,&v,&v); limited->changeColBounds(1,&j,&v,&v); deadline->changeColBounds(1,&j,&v,&v);
-    }
-    const LpSolveResult whole=diveSolve(*free,base);
-    check(whole.route==LpSolveRoute::kSpecialised,tag+": answered by the engine");
-    if (whole.status!=LpStatus::kOptimal || whole.simplex_iterations<40 || whole.work<=0) continue;
-    ++bound;
-    const double cap=whole.work/3;
-    const LpSolveResult a=diveSolve(*limited,base,cap);
-    check(a.route==LpSolveRoute::kSpecialised,tag+": the limited solve is answered by the engine");
-    check(a.status==LpStatus::kWorkLimit,tag+": a limit that binds ends at the work-limit status, got "+
-          lpStatusToString(a.status));
-    check(a.work>0 && a.work<=1.1*cap,tag+": charged work "+std::to_string(a.work)+" within 1.1 x the limit "+
-          std::to_string(cap));
-    check(a.simplex_iterations>0 && a.simplex_iterations<whole.simplex_iterations,tag+": the limited solve stops early");
-    check(a.basis_valid && limited->basisValid(),tag+": basis valid at the work limit");
-    const double effort0=deadline->effort();
-    const LpSolveResult d=diveSolve(*deadline,base,kLpInf,effort0+cap);
-    check(d.status==LpStatus::kWorkLimit && deadline->effort()-effort0<=1.1*cap,tag+": a deadline binds the same way");
-    check(d.simplex_iterations==a.simplex_iterations,tag+": limit and deadline stop at the same iteration");
-    // A deadline already passed: a work stop without a pivot.
-    const LpSolveResult p=diveSolve(*deadline,base,kLpInf,deadline->effort());
-    check(p.status==LpStatus::kWorkLimit && p.simplex_iterations==0,tag+": no work left, no pivot");
-    // The solve continues to the optimum of the unlimited one.
-    const LpSolveResult rest=diveSolve(*limited,base);
-    check(rest.status==LpStatus::kOptimal && std::abs(rest.objective-whole.objective)<1e-7*(1+std::abs(whole.objective)),
-          tag+": continued to the optimum");
-    const BeersLpNodeStats& s=asKernel(limited).nodeStats();
-    check(s.dive_work_limited==1 && s.dive_work_stops==1 && s.dive_work_charged<=1.1*s.dive_work_allowed,
-          tag+": work-limited dive solves counted");
-    // The same request without the dive marker (a tree node under a work
 // A long solve stays on the cleanup lane.  A cold λ-cleanup or face request
 // that needs more than the 1000 iterations after which the lane counts a
 // cold solve as long is answered by the lane's engine (no standard solve),
@@ -2504,6 +2504,54 @@ void cleanupLongSolve() {
   }
 }
 
+// A work limit or deadline on a dive request binds: the engine answers
+// with the work-limit status, the charged work stays within 1.1 times the
+// limit, the basis is valid, and the solve continues to the optimum.
+void diveWorkCap() {
+  std::mt19937 rng(424242);
+  int bound=0;
+  for (int instance=0;instance<6;++instance) {
+    const int rows=60+10*instance, cols=3*rows;
+    const LpModel m=boxedModel(rng,rows,cols);
+    const uint32_t base=(instance%2) ? kLpHintMipTree : kLpHintBilevelPairTree;
+    const std::string tag="dive work cap "+std::to_string(instance);
+    BeersLpKernel kernel;
+    setup(kernel,m,true);
+    solveWith(kernel,kLpInf,kLpCountInf,kLpHintNone);
+    std::unique_ptr<LpSolverInterface> free=kernel.clone(), limited=kernel.clone(), deadline=kernel.clone();
+    // A neighbourhood: a third of the columns fixed at their upper bound.
+    for (int j=0;j<cols;j+=3) {
+      const double v=m.col_upper[j];
+      free->changeColBounds(1,&j,&v,&v); limited->changeColBounds(1,&j,&v,&v); deadline->changeColBounds(1,&j,&v,&v);
+    }
+    const LpSolveResult whole=diveSolve(*free,base);
+    check(whole.route==LpSolveRoute::kSpecialised,tag+": answered by the engine");
+    if (whole.status!=LpStatus::kOptimal || whole.simplex_iterations<40 || whole.work<=0) continue;
+    ++bound;
+    const double cap=whole.work/3;
+    const LpSolveResult a=diveSolve(*limited,base,cap);
+    check(a.route==LpSolveRoute::kSpecialised,tag+": the limited solve is answered by the engine");
+    check(a.status==LpStatus::kWorkLimit,tag+": a limit that binds ends at the work-limit status, got "+
+          lpStatusToString(a.status));
+    check(a.work>0 && a.work<=1.1*cap,tag+": charged work "+std::to_string(a.work)+" within 1.1 x the limit "+
+          std::to_string(cap));
+    check(a.simplex_iterations>0 && a.simplex_iterations<whole.simplex_iterations,tag+": the limited solve stops early");
+    check(a.basis_valid && limited->basisValid(),tag+": basis valid at the work limit");
+    const double effort0=deadline->effort();
+    const LpSolveResult d=diveSolve(*deadline,base,kLpInf,effort0+cap);
+    check(d.status==LpStatus::kWorkLimit && deadline->effort()-effort0<=1.1*cap,tag+": a deadline binds the same way");
+    check(d.simplex_iterations==a.simplex_iterations,tag+": limit and deadline stop at the same iteration");
+    // A deadline already passed: a work stop without a pivot.
+    const LpSolveResult p=diveSolve(*deadline,base,kLpInf,deadline->effort());
+    check(p.status==LpStatus::kWorkLimit && p.simplex_iterations==0,tag+": no work left, no pivot");
+    // The solve continues to the optimum of the unlimited one.
+    const LpSolveResult rest=diveSolve(*limited,base);
+    check(rest.status==LpStatus::kOptimal && std::abs(rest.objective-whole.objective)<1e-7*(1+std::abs(whole.objective)),
+          tag+": continued to the optimum");
+    const BeersLpNodeStats& s=asKernel(limited).nodeStats();
+    check(s.dive_work_limited==1 && s.dive_work_stops==1 && s.dive_work_charged<=1.1*s.dive_work_allowed,
+          tag+": work-limited dive solves counted");
+    // The same request without the dive marker (a tree node under a work
     // limit): the route answers it the same way.
     LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff; r.hints=base; r.work_limit=cap;
     LpSolveResult plain;
@@ -2571,7 +2619,8 @@ int main(int argc,char** argv) {
     scenarios(); fixedRelease(); finiteIterations(); iterationOverride();
     sparseScenarios(); sparseScaledInfeasible(); sparseRandomSequences(); sparseSharedSnapshots(); sparseWorkCharge();
     sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth(); keptTallyIncremental();
-    rawObjectiveEscape(); routingHints(); rootCutLoop(); rootHandOver(); neutralRoutes(); cleanupStartVertex();
+    rawObjectiveEscape(); routingHints(); rootCutLoop(kLpHintBilevelPairTree); rootCutLoop(kLpHintMipTree);
+    rootHandOver(); integerRootHandOver(); neutralRoutes(); cleanupStartVertex();
     cleanupMaximize(); cleanupThenOtherSolve(); columnAndCostEdits();
     cleanupWorkCap(); cleanupLongSolve();
     firstSolveWithoutBasis(); restartReload(); reseedAfterDecline(); recoveryChain();

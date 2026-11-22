@@ -269,7 +269,7 @@ enum LpHint : uint32_t {
   kLpHintNone = 0,
   // Actual main-tree node of a continuous complementarity model, with no
   // integer branching: probe, heuristic, sub-MIP and side-worker solves do
-  // not set it; the root LP's re-solves set it together with
+  // not set it; that model's root re-solves set it together with
   // kLpHintBilevelRoot.
   kLpHintBilevelPairTree = 1u << 1,
   // A persistent auxiliary LP of pair branching re-solved after sparse
@@ -294,21 +294,23 @@ enum LpHint : uint32_t {
   // face-canonical branching point, as opposed to the lambda-cleanup LP.  A
   // backend may tell the two apart by it (class tallies, solve settings).
   kLpHintFaceLp = 1u << 9,
-  // A warm re-solve of the main MIP's root LP after its first solve
-  // since the model was loaded: a separation round's re-solve after cut
-  // rows were appended, a cut-aging re-solve after cut rows were deleted,
-  // or a re-solve after the root's propagation or reduced-cost fixing
-  // tightened column bounds.  Set together with kLpHintBilevelPairTree
-  // (a pure-pair model, whose tree the same LP serves next); the same solve
-  // contract as the tree hints.  A backend may tell root re-solves from
-  // tree nodes by it.
+  // A warm re-solve of a root LP after its first solve since the model
+  // was loaded: a separation round's re-solve after cut rows were appended,
+  // a cut-aging re-solve after cut rows were deleted, or a re-solve after
+  // the root's propagation or reduced-cost fixing tightened column bounds.
+  // Set together with the hint of the tree the same LP serves next:
+  // kLpHintBilevelPairTree (the main MIP of a pure-pair model) or
+  // kLpHintMipTree (a model with integer columns or without pairs, a
+  // sub-MIP); the same solve contract as the tree hints.  A backend may
+  // tell root re-solves from tree nodes by it.
   kLpHintBilevelRoot = 1u << 10,
   // A tree node LP the pair-tree hint does not cover: a node of a tree
   // that branches on integer columns, of a model without complementarity
   // pairs, or of a sub-MIP's own tree, and that node's separation, aging
-  // and conflict re-solves.  Bound edits (branching, propagation) and row
-  // events (cuts) since the last solve; the same solve contract as the
-  // pair-tree hint.
+  // and conflict re-solves; with kLpHintBilevelRoot, the root re-solves of
+  // such a model.  Bound edits (branching, propagation) and row events
+  // (cuts) since the last solve; the same solve contract as the pair-tree
+  // hint.
   kLpHintMipTree = 1u << 11,
   // Class marker, with kLpHintMipTree: a strong-branching trial on the
   // node's LP (a child's bounds from the node's saved iterate) or the

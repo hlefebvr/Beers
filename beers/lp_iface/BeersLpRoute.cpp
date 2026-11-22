@@ -656,8 +656,19 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
   if (cold && carried)
     engine_request.method = beers::lp::Method::kPrimalIfFeasible;
   carried = false;
+  // A root re-solve on a workspace with the integer-tree settings takes
+  // the entry perturbation all the same, for this solve only: the root's
+  // vertex decides its cuts and the tree's first branchings as on a
+  // pure-pair model, and the unperturbed vertex grew the trees of models
+  // with integer columns and pairs (mod010-0.1 under -r mip-lp, five
+  // seeds: about three times the nodes; with the perturbation the range of
+  // the standard solver's roots).  The tree's solves stay unperturbed.
+  const bool root_perturb =
+      mip_lp && (request.hints & kLpHintBilevelRoot) != 0;
+  if (root_perturb) ws->ds.config().entryPerturb = true;
   const auto start = std::chrono::steady_clock::now();
   beers::lp::Result res = engine.solve(edits, engine_request);
+  if (root_perturb) ws->ds.config().entryPerturb = false;
   const double seconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
           .count();
@@ -930,8 +941,11 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     ++stats.probe_solves;
     if (attempt.shape) ++stats.probe_shaped;
   }
-  // a root LP re-solve (the main MIP's root LP, past its first solve).
+  // a root LP re-solve (a root LP past its first solve); with the
+  // integer-tree hint it runs with the MIP workspace settings.
   attempt.root = !attempt.probe && (request.hints & kLpHintBilevelRoot) != 0;
+  const bool mip_root =
+      attempt.root && (request.hints & kLpHintMipTree) != 0;
   // an integer-tree or sub-MIP-tree node LP, or one of its trials.
   // (a dive of such a model counts as a dive.)
   const bool mip_hint = !attempt.probe && !attempt.root &&
@@ -939,7 +953,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
   attempt.mip = mip_hint && !attempt.dive;
   attempt.trial = attempt.mip && (request.hints & kLpHintTrial) != 0;
   if (root_state && !attempt.root && !attempt.probe &&
-      (request.hints & kLpHintBilevelPairTree))
+      (request.hints & (kLpHintBilevelPairTree | kLpHintMipTree)))
     handOverFromRoot();
   if (attempt.root && enabled) {
     ++stats.root_solves;
@@ -1005,7 +1019,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
       lpRouteTallyRefused(route_class, rule);
     }
   }
-  if (mip_workspace || (mip_hint && attempt.shape)) {
+  if (mip_workspace || ((mip_hint || mip_root) && attempt.shape)) {
     // The routing of a backend does not change (a relaxation is either a
     // pair model or not); a workspace built before the first such request
     // is rebuilt with the MIP workspace settings.
