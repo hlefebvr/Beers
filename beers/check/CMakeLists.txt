@@ -801,9 +801,9 @@ if(BUILD_BEERS)
   # bmilplib_110_10 under -r mip-lp runs the same search on a model with
   # integer columns; rndgraph-25_1-3-3_002 (binarized leader, no pairs)
   # runs the dives of the stock neighbourhood heuristics, at three threads
-  # in wall-clock mode on worker threads with their own LP copies.  PADM is
-  # off there: its MIP blocks are solver objects with options of their own
-  # (the defaults), so their dives take the route in both arms.
+  # in wall-clock mode on worker threads with their own LP copies; PADM
+  # is on there, and its MIP blocks take the host's controls, so their dives
+  # leave the route in the OFF arm too.
   add_test(NAME beers_lp_dives_bmilplib_110_10
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_dives.py"
             --solver "$<TARGET_FILE:beers>"
@@ -823,12 +823,26 @@ if(BUILD_BEERS)
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_dives.py"
             --solver "$<TARGET_FILE:beers>"
             --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/rndgraph-25_1-3-3_002"
-            --time-limit 60 --threads 3
-            -o bilevel_padm_root=off -o bilevel_padm_node=off)
+            --time-limit 60 --threads 3)
   set_tests_properties(beers_lp_dives_bmilplib_110_10
     beers_lp_dives_bmilplib_410_8
     beers_lp_dives_miplp_bmilplib_110_10
     beers_lp_dives_j3_rndgraph-25_1-3-3_002 PROPERTIES TIMEOUT 400)
+
+  # PADM's block solvers take the node-LP engine controls of their host
+  # (check_padm_blocks.py).  rndgraph-25_1-3-3_002 has a binarized leader,
+  # so PADM's first block is a MIP with LPs of its own.  The default run
+  # must show them attempted by the engine in the LP routes block (`padm
+  # block LPs`, none refused); with bilevel_node_lp_dives=off no dive node
+  # LP of the run, block solves included, may reach the engine; with
+  # bilevel_node_lp_engine=off the run has no LP routes block.
+  add_test(NAME beers_lp_padm_blocks_rndgraph-25_1-3-3_002
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_padm_blocks.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/rndgraph-25_1-3-3_002"
+            --time-limit 60)
+  set_tests_properties(beers_lp_padm_blocks_rndgraph-25_1-3-3_002
+    PROPERTIES TIMEOUT 400)
 
   # The probe route's wall-rate guard (bilevel_node_lp_probe_guard, default
   # on; it acts in wall mode only, so these runs set BEERS_DETERMINISTIC=0).

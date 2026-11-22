@@ -16,17 +16,29 @@ namespace lp_iface_route_tally {
 
 const int kClassFields = 10;
 const int kStateFields = 10;
+const int kBlockFields = 7;
 
 struct Tally {
   std::atomic<int64_t> cls[kLpRouteClassCount][kClassFields];
   std::atomic<int64_t> state[kStateFields];
+  std::atomic<int64_t> refused[kLpRouteClassCount][kLpRouteRefusalCount];
+  std::atomic<int64_t> block_cls[kLpRouteClassCount][5];
+  std::atomic<int64_t> block[kBlockFields];
   Tally() { reset(); }
   void reset() {
     for (auto& c : cls)
       for (auto& f : c) f.store(0, std::memory_order_relaxed);
     for (auto& f : state) f.store(0, std::memory_order_relaxed);
+    for (auto& c : refused)
+      for (auto& f : c) f.store(0, std::memory_order_relaxed);
+    for (auto& c : block_cls)
+      for (auto& f : c) f.store(0, std::memory_order_relaxed);
+    for (auto& f : block) f.store(0, std::memory_order_relaxed);
   }
 };
+
+// Block solves running on this thread (LpRouteBlockScope).
+thread_local int block_depth = 0;
 
 Tally& tally() {
   static Tally t;
@@ -80,11 +92,73 @@ void lpRouteTallyRead(LpRouteCounts& out) {
   out.standard_us = st(7);
   out.recovered_fresh = st(8);
   out.recovered_entry = st(9);
+  for (int k = 0; k < kLpRouteClassCount; ++k) {
+    for (int r = 0; r < kLpRouteRefusalCount; ++r)
+      out.refused[k][r] = t.refused[k][r].load(std::memory_order_relaxed);
+    for (int e = 0; e < 5; ++e)
+      out.block.cls[k][e] = t.block_cls[k][e].load(std::memory_order_relaxed);
+  }
+  auto bl = [&](int f) { return t.block[f].load(std::memory_order_relaxed); };
+  out.block.lp_solves = bl(0);
+  out.block.lp_iterations = bl(1);
+  out.block.lp_us = bl(2);
+  out.block.mip_solves = bl(3);
+  out.block.mip_us = bl(4);
+  out.block.standard_solves = bl(5);
+  out.block.standard_iterations = bl(6);
 }
 
 void lpRouteTallyEvent(LpRouteClass cls, LpRouteEvent event) {
-  lp_iface_route_tally::tally().cls[int(cls)][int(event)].fetch_add(
+  using namespace lp_iface_route_tally;
+  tally().cls[int(cls)][int(event)].fetch_add(1, std::memory_order_relaxed);
+  if (block_depth > 0)
+    tally().block_cls[int(cls)][int(event)].fetch_add(
+        1, std::memory_order_relaxed);
+}
+
+void lpRouteTallyRefused(LpRouteClass cls, LpRouteRefusal rule) {
+  lp_iface_route_tally::tally().refused[int(cls)][int(rule)].fetch_add(
       1, std::memory_order_relaxed);
+}
+
+const char* lpRouteRefusalName(LpRouteRefusal rule) {
+  switch (rule) {
+    case LpRouteRefusal::kPresolve:
+      return "presolve";
+    case LpRouteRefusal::kMethod:
+      return "method";
+    case LpRouteRefusal::kStart:
+      return "start";
+    case LpRouteRefusal::kBackend:
+      return "backend";
+    case LpRouteRefusal::kIterationLimit:
+      return "iteration limit";
+    case LpRouteRefusal::kTimeLimit:
+      return "time limit";
+    case LpRouteRefusal::kInterrupt:
+      return "interrupt";
+  }
+  return "?";
+}
+
+LpRouteBlockScope::LpRouteBlockScope() {
+  ++lp_iface_route_tally::block_depth;
+}
+LpRouteBlockScope::~LpRouteBlockScope() {
+  --lp_iface_route_tally::block_depth;
+}
+
+void lpRouteTallyBlockSolve(bool mip, int64_t iterations, double seconds) {
+  using namespace lp_iface_route_tally;
+  Tally& t = tally();
+  if (mip) {
+    t.block[3].fetch_add(1, std::memory_order_relaxed);
+    add(t.block[4], micros(seconds));
+  } else {
+    t.block[0].fetch_add(1, std::memory_order_relaxed);
+    add(t.block[1], iterations > 0 ? iterations : 0);
+    add(t.block[2], micros(seconds));
+  }
 }
 
 void lpRouteTallyIterations(LpRouteClass cls, int64_t engine,
@@ -119,6 +193,14 @@ void lpRouteTallyStandard(int64_t iterations, double seconds) {
   t.state[5].fetch_add(1, std::memory_order_relaxed);
   add(t.state[6], iterations > 0 ? iterations : 0);
   add(t.state[7], micros(seconds));
+}
+
+void lpRouteTallyBlockStandard(int64_t iterations) {
+  using namespace lp_iface_route_tally;
+  if (block_depth <= 0) return;
+  Tally& t = tally();
+  t.block[5].fetch_add(1, std::memory_order_relaxed);
+  add(t.block[6], iterations > 0 ? iterations : 0);
 }
 
 const char* lpRouteClassName(LpRouteClass cls) {

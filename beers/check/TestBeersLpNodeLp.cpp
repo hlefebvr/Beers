@@ -181,9 +181,12 @@ void scenarios() {
     LpSolveRequest limited; limited.hints=kLpHintBilevelPairTree;
     limited.method=LpMethod::kDualSimplex; limited.work_limit=0;
     LpSolveResult limited_result;
-    const auto accepted=kernel.nodeStats().accepted;
+    auto accepted=kernel.nodeStats().accepted;
     kernel.solve(limited,limited_result);
-    check(kernel.nodeStats().accepted==accepted,"finite work bypasses kernel");
+    // (no pivot is due at this optimum, so the spent limit ends nothing)
+    check(kernel.nodeStats().accepted==accepted+1 && limited_result.status==LpStatus::kOptimal &&
+          limited_result.simplex_iterations==0,"a work-limited request is the kernel's");
+    accepted=kernel.nodeStats().accepted;
     limited.work_limit=kLpInf; limited.iteration_limit=0;
     kernel.solve(limited,limited_result);
     check(kernel.nodeStats().accepted==accepted,"finite iteration bypasses kernel");
@@ -2321,6 +2324,74 @@ void diveRoute() {
   check(!kernel.routesHints(kLpHintDive),"dive: not routed with the engine off");
 }
 
+// A work limit or deadline on a cleanup-lane request binds: the lane
+// answers with the work-limit status (no standard solve), the charged work
+// stays within 1.1 times the limit, the basis is valid, and the next lane
+// solve continues warm to the optimum of the unlimited solve.
+void cleanupWorkCap() {
+  std::mt19937 rng(515151);
+  int bound=0;
+  for (int instance=0;instance<6;++instance) {
+    const int rows=60+10*instance, cols=3*rows;
+    const LpModel m=boxedModel(rng,rows,cols);
+    const std::string tag="cleanup work cap "+std::to_string(instance);
+    auto request=[](double limit,double deadline) {
+      LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff;
+      r.hints=kLpHintBilevelCleanup; r.work_limit=limit; r.work_deadline=deadline;
+      return r;
+    };
+    // Three lanes at the same optimum, then the same bound edits on each.
+    BeersLpKernel lanes[3];
+    for (BeersLpKernel& b : lanes) {
+      b.enableCleanup(true);
+      setup(b,m,true);
+      LpSolveResult first;
+      check(b.solve(request(kLpInf,kLpInf),first)!=LpReturn::kError && first.status==LpStatus::kOptimal &&
+            first.route==LpSolveRoute::kSpecialised,tag+": first lane solve");
+      for (int j=0;j<cols;j+=3) { const double v=m.col_upper[j]; b.changeColBounds(1,&j,&v,&v); }
+    }
+    BeersLpKernel &free=lanes[0], &limited=lanes[1], &deadline=lanes[2];
+    LpSolveResult whole;
+    check(free.solve(request(kLpInf,kLpInf),whole)!=LpReturn::kError && whole.route==LpSolveRoute::kSpecialised,
+          tag+": answered by the lane");
+    if (whole.status!=LpStatus::kOptimal || whole.simplex_iterations<40 || whole.work<=0) continue;
+    ++bound;
+    const double cap=whole.work/3;
+    LpSolveResult a;
+    check(limited.solve(request(cap,kLpInf),a)!=LpReturn::kError && a.route==LpSolveRoute::kSpecialised,
+          tag+": the limited solve is answered by the lane");
+    check(a.status==LpStatus::kWorkLimit,tag+": a limit that binds ends at the work-limit status, got "+
+          lpStatusToString(a.status));
+    check(a.work>0 && a.work<=1.1*cap,tag+": charged work "+std::to_string(a.work)+" within 1.1 x the limit "+
+          std::to_string(cap));
+    check(a.simplex_iterations>0 && a.simplex_iterations<whole.simplex_iterations,tag+": the limited solve stops early");
+    LpBasis stopped;
+    check(a.basis_valid && limited.getBasis(stopped)!=LpReturn::kError && stopped.valid,
+          tag+": basis valid at the work limit");
+    const double effort0=deadline.effort();
+    LpSolveResult d;
+    check(deadline.solve(request(kLpInf,effort0+cap),d)!=LpReturn::kError && d.status==LpStatus::kWorkLimit &&
+          deadline.effort()-effort0<=1.1*cap,tag+": a deadline binds the same way");
+    check(d.simplex_iterations==a.simplex_iterations,tag+": limit and deadline stop at the same iteration");
+    // A deadline already passed: a work stop without a pivot.
+    LpSolveResult p;
+    check(deadline.solve(request(kLpInf,deadline.effort()),p)!=LpReturn::kError && p.status==LpStatus::kWorkLimit &&
+          p.simplex_iterations==0,tag+": no work left, no pivot");
+    // The next lane solve continues to the optimum of the unlimited one.
+    LpSolveResult rest;
+    check(limited.solve(request(kLpInf,kLpInf),rest)!=LpReturn::kError && rest.status==LpStatus::kOptimal &&
+          std::abs(rest.objective-whole.objective)<1e-7*(1+std::abs(whole.objective)),tag+": continued to the optimum");
+    check(a.simplex_iterations+rest.simplex_iterations<=whole.simplex_iterations+5,tag+": the continuation is warm");
+    const BeersLpCleanupStats& s=limited.cleanupStats();
+    check(s.work_limited==1 && s.work_stops==1 && s.work_charged<=1.1*s.work_allowed && s.fallbacks==0 &&
+          s.not_shaped==0 && s.answered==s.solves,tag+": work-limited lane solves counted, none left to the standard solver");
+    const BeersLpCleanupStats& sd=deadline.cleanupStats();
+    check(sd.work_limited==2 && sd.work_stops==2 && sd.no_work==1 && sd.fallbacks==0,tag+": deadline solves counted");
+  }
+  check(bound>=3,"cleanup work cap: limits bound on at least three models");
+  std::cout<<"cleanup work cap: "<<bound<<" models with a binding limit"<<std::endl;
+}
+
 // A work limit or deadline on a dive request binds: the engine answers
 // with the work-limit status, the charged work stays within 1.1 times the
 // limit, the basis is valid, and the solve continues to the optimum.
@@ -2368,13 +2439,17 @@ void diveWorkCap() {
     const BeersLpNodeStats& s=asKernel(limited).nodeStats();
     check(s.dive_work_limited==1 && s.dive_work_stops==1 && s.dive_work_charged<=1.1*s.dive_work_allowed,
           tag+": work-limited dive solves counted");
-    // The same request without the dive marker is not the route's: it goes
-    // to the standard solver (tallied clamped).
+    // The same request without the dive marker (a tree node under a work
+    // limit): the route answers it the same way.
     LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff; r.hints=base; r.work_limit=cap;
     LpSolveResult plain;
     std::unique_ptr<LpSolverInterface> other=kernel.clone();
-    check(other->solve(r,plain)!=LpReturn::kError && plain.route!=LpSolveRoute::kSpecialised,
-          tag+": a work-limited tree request stays with the standard solver");
+    for (int j=0;j<cols;j+=3) { const double v=m.col_upper[j]; other->changeColBounds(1,&j,&v,&v); }
+    check(other->solve(r,plain)!=LpReturn::kError && plain.route==LpSolveRoute::kSpecialised,
+          tag+": a work-limited tree request is answered by the engine");
+    check(plain.status==LpStatus::kWorkLimit && plain.work>0 && plain.work<=1.1*cap &&
+          plain.simplex_iterations==a.simplex_iterations,
+          tag+": a work-limited tree request stops as the dive request does");
   }
   check(bound>=3,"dive work cap: limits bound on at least three models");
   std::cout<<"dive work cap: "<<bound<<" models with a binding limit"<<std::endl;
@@ -2434,6 +2509,7 @@ int main(int argc,char** argv) {
     sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth(); keptTallyIncremental();
     rawObjectiveEscape(); routingHints(); rootCutLoop(); rootHandOver(); neutralRoutes(); cleanupStartVertex();
     cleanupMaximize(); cleanupThenOtherSolve(); columnAndCostEdits();
+    cleanupWorkCap();
     firstSolveWithoutBasis(); restartReload(); reseedAfterDecline(); recoveryChain();
     mipTreeRoute(); integerTreeParentStart(); mipTrials(); tightenedSolve();
     diveRoute(); diveWorkCap(); diveCopiesThreads();

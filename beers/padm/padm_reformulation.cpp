@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <beers/padm/padm_reformulation.h>
+#include <beers/lp_iface/LpRouteTally.h>
 
 #include <limits>
 
@@ -75,6 +76,19 @@ padm_work(const Highs& m)
     + m.cumulativeScanWork() * kPolicyTicksPerScanEntry
     + m.cumulativePresolveWork() * kPolicyTicksPerPresolveWork
     + m.cumulativePostsolveWork() * kPolicyTicksPerPostsolveWork;
+}
+
+// One finished block solve in the route tally: a MIP block's LPs pass the
+// routes of its own solver, a continuous block is solved outside them.
+void
+tally_block_solve(const Highs& m,
+		  std::chrono::steady_clock::time_point wall0)
+{
+  lpRouteTallyBlockSolve(
+    m.getLp().isMip(),
+    std::max<HighsInt>(0, m.getInfo().simplex_iteration_count),
+    std::chrono::duration<double>(
+      std::chrono::steady_clock::now() - wall0).count());
 }
 } // namespace
 
@@ -295,6 +309,8 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	const auto wall0 = std::chrono::steady_clock::now();
 	try
 	  {
+	    // the route tally's block rows (diagnostics)
+	    LpRouteBlockScope tally_scope;
 	    ::beers::util::hgs_optimize(model_1st_,
 						 mip_1st_ ? mip_start_1st_
 							  : RealVector());
@@ -304,6 +320,7 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	    if (clamp_1st) disarm_tick_clamp(model_1st_);
 	    throw;
 	  }
+	tally_block_solve(model_1st_, wall0);
 	if (clamp_1st) disarm_tick_clamp(model_1st_);
 	if (clamp_1st && tick_clamp > 0.0 && !stop_requested()
 	    && model_1st_.getModelStatus() == HighsModelStatus::kInterrupt)
@@ -345,6 +362,7 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	const auto wall0 = std::chrono::steady_clock::now();
 	try
 	  {
+	    LpRouteBlockScope tally_scope;
 	    ::beers::util::hgs_optimize(model_2nd_);
 	  }
 	catch (...)
@@ -352,6 +370,7 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	    if (clamp_2nd) disarm_tick_clamp(model_2nd_);
 	    throw;
 	  }
+	tally_block_solve(model_2nd_, wall0);
 	if (clamp_2nd) disarm_tick_clamp(model_2nd_);
 	if (tick_clamp > 0.0 && !stop_requested()
 	    && model_2nd_.getModelStatus() == HighsModelStatus::kInterrupt)
@@ -444,6 +463,19 @@ PadmReformulation::configure_models(IntValue threads, bool output)
 	::beers::util::hgs_param(model_2nd_, util::SolverIntParam::NUM_THREADS, threads, false);
 	::beers::util::hgs_param(model_2nd_, util::SolverIntParam::OUTPUT_FLAG,
 			  IntValue(output ? 1 : 0), false);
+      }
+
+void
+PadmReformulation::set_solver_controls(
+  const std::vector<std::pair<std::string, bool>>& controls)
+      {
+	for (const auto& control : controls)
+	  for (Highs* m : {&model_1st_, &model_2nd_})
+	    if (m->setOptionValue(control.first, control.second)
+		!= HighsStatus::kOk)
+	      throw ::beers::util::DefaultException(
+		"PadmReformulation::set_solver_controls",
+		"no on/off solver option '" + control.first + "'");
       }
 
 void

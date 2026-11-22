@@ -243,6 +243,10 @@ namespace beers
         // build_models() applies after this call and so still wins -- unless
         // `quiet` (a run off the MIP thread, see set_quiet).
         p->configure_models(threads, false);
+        // The LPs inside a block solve go to the solver the host's node-LP
+        // engine controls select, as the host's own LPs do.
+        p->set_solver_controls(
+          node_lp_engine_controls(r_.feature_controls()));
         p->set_quiet(quiet);
         p->build_models();
         if (!in)

@@ -1506,6 +1506,51 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
             c.fallback_us * 1e-6);
         cont(line);
       }
+      // The shape rules that kept requests from the engine, where any did.
+      {
+        std::string rules;
+        for (int k = 0; k < kLpRouteClassCount; ++k)
+          for (int r = 0; r < kLpRouteRefusalCount; ++r) {
+            if (!rc.refused[k][r]) continue;
+            if (!rules.empty()) rules += ", ";
+            rules += std::string(lpRouteClassName(LpRouteClass(k))) + " " +
+                     lpRouteRefusalName(LpRouteRefusal(r)) + " " +
+                     std::to_string((long long)rc.refused[k][r]);
+          }
+        if (!rules.empty()) cont("not taken by rule: " + rules);
+      }
+      // The blocks of the alternating-direction heuristic: its plain-LP
+      // block solves pass no route; the LPs inside its MIP block solves
+      // are part of the class rows above and repeated here.
+      if (rc.block.lp_solves || rc.block.mip_solves) {
+        std::snprintf(line, sizeof(line),
+                      "padm blocks: %lld continuous solves outside the routes "
+                      "(%lld it, %.2fs), %lld MIP solves (%.2fs)",
+                      (long long)rc.block.lp_solves,
+                      (long long)rc.block.lp_iterations,
+                      rc.block.lp_us * 1e-6, (long long)rc.block.mip_solves,
+                      rc.block.mip_us * 1e-6);
+        cont(line);
+        if (rc.block.mip_solves) {
+          std::string rows;
+          for (int k = 0; k < kLpRouteClassCount; ++k) {
+            const int64_t* c = rc.block.cls[k];
+            if (!c[0]) continue;
+            std::snprintf(line, sizeof(line),
+                          "%s %lld offered, %lld answered, %lld declined, "
+                          "%lld unshaped, %lld clamped; ",
+                          lpRouteClassName(LpRouteClass(k)), (long long)c[0],
+                          (long long)c[1], (long long)c[2], (long long)c[3],
+                          (long long)c[4]);
+            rows += line;
+          }
+          std::snprintf(line, sizeof(line), "standard %lld solves, %lld it",
+                        (long long)rc.block.standard_solves,
+                        (long long)rc.block.standard_iterations);
+          if (!rows.empty() || rc.block.standard_solves)
+            cont("padm block LPs: " + rows + line);
+        }
+      }
       std::snprintf(line, sizeof(line),
                     "bootstrap: %lld loads, %lld cold starts (%lld from "
                     "slack), %lld cold restores, %lld drops",

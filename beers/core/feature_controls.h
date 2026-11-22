@@ -163,6 +163,13 @@ namespace beers { namespace core {
   /// The default value of `control`, in the same form.
   std::string feature_control_default(const FeatureControl& control);
 
+  /// The node-LP engine controls of `fields` by option name: the engine
+  /// switch and every on/off control that needs it.  A solver object the
+  /// solve builds for a sub-problem takes them from its host, so the LPs
+  /// inside it are routed as the host's.
+  std::vector<std::pair<std::string, bool>>
+  node_lp_engine_controls(const FeatureControlFields& fields);
+
   /// True iff every control has the same value in `a` and `b`.
   bool feature_controls_equal(const FeatureControlFields& a,
                               const FeatureControlFields& b);

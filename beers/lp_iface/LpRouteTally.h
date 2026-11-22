@@ -37,8 +37,10 @@ constexpr int kLpRouteClassCount = 7;
 // on is `offered`; it is either `answered` by the specialised solver,
 // `declined` (attempted, then solved by the standard solver in the same
 // call), or solved by the standard solver without an attempt (`unshaped`:
-// the request is not the route's shape; `clamped`: it carries a work
-// limit the route does not take).
+// the request is not the route's shape).  `clamped` counted requests
+// refused for their work limit; every route answers those under an engine
+// work limit now, so the column stays 0 and is kept for the report's
+// format.
 struct LpRouteClassCounts {
   int64_t offered = 0, answered = 0, declined = 0, unshaped = 0, clamped = 0;
   int64_t engine_iterations = 0;    // iterations of answered solves
@@ -47,8 +49,42 @@ struct LpRouteClassCounts {
   int64_t engine_us = 0, fallback_us = 0;
 };
 
+// The first shape rule a request failed when a route or lane did not take
+// it (the `unshaped` count of its class, by rule).
+enum class LpRouteRefusal {
+  kPresolve = 0,     // the request asks for presolve
+  kMethod,           // not the route's simplex method
+  kStart,            // not a warm start (node route)
+  kBackend,          // the standard solver must run (trace, callback chain,
+                     // crossed bound) or the route cannot load the model
+  kIterationLimit,   // no iteration left
+  kTimeLimit,        // no time left, or a time limit the request does not
+                     // carry
+  kInterrupt,        // the interrupt flag is already raised
+};
+constexpr int kLpRouteRefusalCount = 7;
+
+// Solves of a sub-solver's blocks (the alternating-direction heuristic
+// solves each of its two blocks on a solver object of its own), counted by
+// the thread that runs the block solve: continuous block solves (they
+// do not pass a route: the standard solver answers them), block solves
+// that are MIPs, and the route decisions of the LPs inside those
+// MIPs, which the class rows above also contain.
+struct LpRouteBlockCounts {
+  int64_t lp_solves = 0, lp_iterations = 0, lp_us = 0;
+  int64_t mip_solves = 0, mip_us = 0;
+  // offered, answered, declined, unshaped, clamped per class
+  int64_t cls[kLpRouteClassCount][5] = {};
+  // every solve of the standard solver on a backend with an engine inside
+  // the MIP block solves: unhinted requests (a block MIP's root LP),
+  // unshaped ones and the fallbacks after a decline
+  int64_t standard_solves = 0, standard_iterations = 0;
+};
+
 struct LpRouteCounts {
   LpRouteClassCounts cls[kLpRouteClassCount];
+  int64_t refused[kLpRouteClassCount][kLpRouteRefusalCount] = {};
+  LpRouteBlockCounts block;
   // Bootstrap and state: specialised-solver workspaces built (model load),
   // cold starts from the standard basis or, without one, from the slack
   // basis (slack starts are also counted apart), setBasis misses (cold
@@ -75,6 +111,9 @@ enum class LpRouteEvent {
   kOffered = 0, kAnswered, kDeclined, kUnshaped, kClamped
 };
 void lpRouteTallyEvent(LpRouteClass cls, LpRouteEvent event);
+// The rule behind a kUnshaped event.
+void lpRouteTallyRefused(LpRouteClass cls, LpRouteRefusal rule);
+const char* lpRouteRefusalName(LpRouteRefusal rule);
 void lpRouteTallyIterations(LpRouteClass cls, int64_t engine,
                             int64_t declined, int64_t fallback);
 void lpRouteTallySeconds(LpRouteClass cls, double engine_seconds,
@@ -87,6 +126,23 @@ void lpRouteTallyState(LpRouteStateEvent event);
 // basis).
 void lpRouteTallyRecovered(int step);
 void lpRouteTallyStandard(int64_t iterations, double seconds);
+
+// Marks the calling thread as running a block solve for its lifetime: the
+// route decisions on this thread are also counted in LpRouteCounts::block.
+class LpRouteBlockScope {
+ public:
+  LpRouteBlockScope();
+  ~LpRouteBlockScope();
+  LpRouteBlockScope(const LpRouteBlockScope&) = delete;
+  LpRouteBlockScope& operator=(const LpRouteBlockScope&) = delete;
+};
+// One finished block solve: a MIP, or a continuous model with its simplex
+// iterations.
+void lpRouteTallyBlockSolve(bool mip, int64_t iterations, double seconds);
+// A solve of the standard solver on a route-carrying backend, hinted or
+// not, a fallback after a decline included: counted when the calling
+// thread runs a block solve.
+void lpRouteTallyBlockStandard(int64_t iterations);
 
 // The `standard` row of one LP instance: its standard-solver solves count
 // once the instance has been offered a hinted request (a route-carrying

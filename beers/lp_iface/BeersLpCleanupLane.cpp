@@ -58,20 +58,27 @@ void BeersLpCleanupLane::noteEditRange(int kind, LpIndex from, LpIndex to) {
 
 bool BeersLpCleanupLane::shaped(const LpSolveRequest& request,
                             LpCount iteration_limit, LpMethod method,
-                            bool backend_ok) const {
+                            bool backend_ok, LpRouteRefusal& rule) const {
+  rule = LpRouteRefusal::kBackend;
   if (refused_ || !backend_ok) return false;
   // a primal request is the lane's cold primal start from the basis
   // the caller just set (setBasis marks the lane cold); any other primal
   // request stays native.
+  rule = LpRouteRefusal::kMethod;
   if (method != LpMethod::kDualSimplex &&
       !(method == LpMethod::kPrimalSimplex && ds_ && need_cold_ &&
         request.start != LpStart::kCold && lp_.basisValid()))
     return false;
-  if (request.presolve == LpToggle::kOn || iteration_limit <= 0 ||
-      request.time_limit <= 0)
-    return false;
+  rule = LpRouteRefusal::kPresolve;
+  if (request.presolve == LpToggle::kOn) return false;
+  rule = LpRouteRefusal::kIterationLimit;
+  if (iteration_limit <= 0) return false;
+  rule = LpRouteRefusal::kTimeLimit;
+  if (request.time_limit <= 0) return false;
+  rule = LpRouteRefusal::kInterrupt;
   if (request.interrupt && request.interrupt->load(std::memory_order_relaxed))
     return false;
+  rule = LpRouteRefusal::kBackend;
   const int64_t num_col = lp_.numCols(), num_row = lp_.numRows();
   return num_col > 0 && num_row > 0 && num_col + num_row < (1 << 30);
 }
@@ -145,15 +152,15 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
   req.interrupt = request.interrupt;
   req.measureDual = !(request.hints & kLpHintNoQualityMeasures);
   req.method = beers::lp::Method::kAuto;
-  if (native_work_stop < kLpInf) {
-    // Clamped requests (root overlay, deterministic workers) stay on
-    // the native solver; the lane restarts cold afterwards.  Under a derived
-    // iteration cap the engine (charged less native work per iteration)
-    // ran out of iterations short of Optimal on most clamped calls.
-    ++stats_.clamp_native;
-    need_cold_ = true;
-    return false;
-  }
+  // A work-limited request (root overlay, the cleanup LPs of a
+  // deterministic neighbourhood search): the engine takes what the request
+  // may still be charged as a work limit of its own and stops at the first
+  // iteration that starts with it spent.  The lane charges the engine's
+  // iteration work unscaled, so the limit is in the units of the charge.
+  const bool work_limited = native_work_stop < kLpInf;
+  const double work_allowed =
+      work_limited ? std::max(0.0, native_work_stop - lp_.effort()) : kLpInf;
+  if (work_limited) req.workLimit = work_allowed;
   // Lane cap: a solve that runs past kLaneCapMult x the iterations of the
   // lane's recent Optimal solves (at least kLaneCapMin) is handed to the native
   // solver warm from the engine's basis.  Without it one hard call on a
@@ -254,6 +261,12 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
   const double ticks = work_.charge(ds.factor().iterationWork());
   effort += ticks;
   stats_.ticks += ticks;
+  if (work_limited) {
+    ++stats_.work_limited;
+    stats_.work_allowed += work_allowed;
+    stats_.work_charged += ticks;
+    if (work_allowed <= 0) ++stats_.no_work;
+  }
   stats_.iterations += res.iterations;
   stats_.primal_iterations += ds.counters().primalPhase2Iterations - primal0;
   // The engine's own iteration cap (not the request's limit) falls back
@@ -310,6 +323,14 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
       result.dual_status = LpSolutionStatus::kFeasible;
       break;
     case beers::lp::Status::kIterationLimit:
+      if (res.workStop) {
+        // The request's work limit ended the solve: the interface's
+        // work-limit status, as the standard backend reports it.
+        ++stats_.work_stops;
+        result.status = LpStatus::kWorkLimit;
+        result.native_status = lp_.nativeStatusCode(LpStatus::kInterrupted);
+        break;
+      }
       if (lane_cap < kLpCountInf && res.iterations >= lane_cap) {
         // The lane's own cap, not the caller's limit: native finishes.
         ++stats_.cap_declines;
@@ -386,10 +407,15 @@ void BeersLpCleanupLane::report() const {
   for (int i = 0; i < kLpStatusCount; ++i)
     std::fprintf(stderr, "%s%lld", i ? "," : "",
                  (long long)s.fallback_status[i]);
-  if (s.cap_declines || s.clamp_native)
-    std::fprintf(stderr, " lane_cap=declines:%lld,iters:%lld clamp_native=%lld",
-                 (long long)s.cap_declines, (long long)s.cap_iterations,
-                 (long long)s.clamp_native);
+  if (s.cap_declines)
+    std::fprintf(stderr, " lane_cap=declines:%lld,iters:%lld",
+                 (long long)s.cap_declines, (long long)s.cap_iterations);
+  if (s.work_limited)
+    std::fprintf(stderr,
+                 " work_limited=%lld work_stops=%lld no_work=%lld "
+                 "work_allowed=%.0f work_charged=%.0f",
+                 (long long)s.work_limited, (long long)s.work_stops,
+                 (long long)s.no_work, s.work_allowed, s.work_charged);
   if (s.cold_slack)
     std::fprintf(
         stderr,

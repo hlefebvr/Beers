@@ -2918,7 +2918,10 @@ pin-node-lp report on the second pruning pass). The numbers:
   eilB101 the engine ran 2.9x native's iterations per clamped call and
   stopped short of Optimal on 174 of 191 solves (11.3 s vs native 2.1 s);
   B&B 21.5 s vs 12.2 s geo (4 seeds) with native routing, the default
-  since the cleanup-lane study of the air05 / eilB101 pathology (2026-10-20).
+  from the cleanup-lane study of the air05 / eilB101 pathology (2026-10-20)
+  until 2026-11-22. The negative is the derived iteration cap, not the
+  routing: since 2026-11-22 the lane answers these requests under a limit
+  on the engine's charged work itself (beers_lp.md, section 4.3).
 - **Rotating exploration, a growing deep exploration and deep probing
   until a hit** (the OR tree study's variants of the λ-probe deep gate,
   pin-node-lp report on the OR trees): against the then default deep share 0.05,

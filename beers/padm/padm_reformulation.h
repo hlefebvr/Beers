@@ -259,6 +259,19 @@ namespace beers
       configure_models(IntValue threads, bool output);
 
       /**
+       *  @brief  Set on/off solver options of the host on both models.
+       *
+       *  The block models are solver objects of their own with default
+       *  options.  The host passes the controls that decide which solver
+       *  answers the LPs inside a block solve (the node-LP engine and its
+       *  routes), so a MIP block's tree, dive and sub-MIP LPs are routed
+       *  as the host's own.  May be called before build_models().
+       */
+      void
+      set_solver_controls(
+	const std::vector<std::pair<std::string, bool>>& controls);
+
+      /**
        *  @brief  Update the objective of the 1st padm model.
        */
       void
