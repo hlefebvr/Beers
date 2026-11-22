@@ -1026,6 +1026,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
             break;
           }
       }
+      // The time left now: loading the model and appending the z columns
+      // and block rows above is not part of the solve's allowance.
+      if (tl < kHighsInf)
+        ef_request.time_limit = std::max(0.0, tl - mipsolver.timer_.read());
       LpSolveResult ef_result;
       if (ef_ok && ef->solve(ef_request, ef_result) == LpReturn::kOk &&
           ef_result.status == LpStatus::kOptimal) {
