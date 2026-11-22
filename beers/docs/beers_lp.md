@@ -812,6 +812,13 @@ presolve (auxiliary LPs), and not on the root LP, whose native presolve is
 not counted either.
 `bilevel_node_lp_cold_solves=off` drops the hint.
 
+The same control routes the two LPs of the strong-duality root block
+(`HighsSdRootAggregate.cpp`), each built as a routed LP when it is on and
+solved once with the cold hint alone (the workspace settings of models
+outside the pair-tree route): the plain probe LP, whose optimum decides
+the gate and whose basis may seed the root LP, and the extended
+formulation LP, whose row duals give the aggregated row.
+
 #### Integer-tree route
 
 `bilevel_node_lp_mip_trees` (default on) routes the tree node LPs that the

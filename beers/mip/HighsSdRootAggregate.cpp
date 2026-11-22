@@ -882,8 +882,13 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // calling thread: a pinned threads=1 made this probe fail on every
     // -j >= 2 run -- no EF row, a weaker root bound (interKP-500-100-4-3:
     // 2415 vs 4212) and a 5x larger tree.
+    // With the cold route on (bilevel_node_lp_cold_solves), both LPs of
+    // this block are routed LPs and their one solve carries the cold hint:
+    // the node engine answers it behind the LP presolve.
+    const bool cold_route = mipsolver.options_mip_->bilevel_node_lp_cold_solves;
     std::unique_ptr<LpSolverInterface> probe =
-        createLpSolver(LpNodeEngine::kNone);
+        cold_route ? createRoutedLpSolver(*mipsolver.options_mip_)
+                   : createLpSolver(LpNodeEngine::kNone);
     LpSettings probe_settings =
         HighsLpRelaxation::relaxationSettings(*mipsolver.options_mip_);
     probe_settings.threads = LpThreads::kSerial;
@@ -894,6 +899,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       if (probe->configure(probe_settings) == LpReturn::kError) probe.reset();
     }
     LpSolveRequest probe_request;
+    if (cold_route && probe && probe->routesHints(kLpHintColdStart))
+      probe_request.hints = kLpHintColdStart;
     if (tl < kHighsInf) {
       const double remaining = tl - t0;
       if (remaining <= 0) {
@@ -978,13 +985,16 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       // The extended formulation: solved cold with its own presolve, serial
       // on the calling thread; every other setting is the backend's default.
       std::unique_ptr<LpSolverInterface> ef =
-          createLpSolver(LpNodeEngine::kNone);
+          cold_route ? createRoutedLpSolver(*mipsolver.options_mip_)
+                     : createLpSolver(LpNodeEngine::kNone);
       LpSettings ef_settings;
       ef_settings.output = LpToggle::kOff;
       ef_settings.presolve = LpToggle::kOn;
       ef_settings.threads = LpThreads::kSerial;
       bool ef_ok = ef && ef->configure(ef_settings) != LpReturn::kError;
       LpSolveRequest ef_request;
+      if (cold_route && ef && ef->routesHints(kLpHintColdStart))
+        ef_request.hints = kLpHintColdStart;
       if (tl < kHighsInf) {
         const double remaining = tl - ta;
         if (remaining <= 0) {
