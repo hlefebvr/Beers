@@ -117,7 +117,10 @@ def root_padm_mode():
     inst = root / "benchmark-pure-integer" / "nursesched-sprint02_0_100"
     # -t 300: the PADM cap, and with it the first-alternation probe, scales
     # with the time limit; the measured case is the 300 s run's root.
-    text = solve(inst, args=["--seed", "0", "--highs-option", "mip_max_nodes=1"],
+    # The stored value is the PADM point from the standard solver's root
+    # vertex (cold route off).
+    text = solve(inst, args=["--seed", "0", "--highs-option", "mip_max_nodes=1",
+                             "-o", "bilevel_node_lp_cold_solves=off"],
                  time_limit=300)
     found = re.search(r"^\s*\*?\s*PADM\s+(\S+)\s+\S+\s*$", text, re.M)
     assert found and found.group(1) == "1089.5", (found and found.group(0), text)
