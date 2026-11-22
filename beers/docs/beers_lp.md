@@ -819,6 +819,12 @@ outside the pair-tree route): the plain probe LP, whose optimum decides
 the gate and whose basis may seed the root LP, and the extended
 formulation LP, whose row duals give the aggregated row.
 
+So does the repair LP of a new integer-feasible point
+(`HighsMipSolverData::transformNewIntegerFeasibleSolution`): the first
+solve of a new repair LP carries the cold hint when it has no work cap.
+Its later warm solves and every capped solve stay with the standard
+solver.
+
 #### Integer-tree route
 
 `bilevel_node_lp_mip_trees` (default on) routes the tree node LPs that the

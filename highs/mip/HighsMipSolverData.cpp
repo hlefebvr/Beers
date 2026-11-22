@@ -4585,8 +4585,12 @@ static std::unique_ptr<LpSolverInterface> newRepairLp(
     const HighsMipSolver& mipsolver, const std::vector<double>& col_lower,
     const std::vector<double>& col_upper, const std::vector<double>& row_lower,
     const std::vector<double>& row_upper) {
+  // With the cold route on (bilevel_node_lp_cold_solves) the repair LP is a
+  // routed LP: its cold solve carries the cold hint (solve_repair).
   std::unique_ptr<LpSolverInterface> lp =
-      createLpSolver(LpNodeEngine::kNone);
+      mipsolver.options_mip_->bilevel_node_lp_cold_solves
+          ? createRoutedLpSolver(*mipsolver.options_mip_)
+          : createLpSolver(LpNodeEngine::kNone);
   if (!lp) return lp;
   // HiGHS-only set-up: the MIP's minimal solve entry (optimizeLp) and the
   // profiling target it dereferences.
@@ -4748,6 +4752,12 @@ try_again:
       request.time_limit = std::max(
           mipsolver.options_mip_->time_limit - mipsolver.timer_.read(), 0.1);
       request.work_limit = tick_cap;
+      // The first solve of a new repair LP without a work cap: the cold
+      // route (a capped one stays with the standard solver).
+      if (!lp.basisValid() && tick_cap == kHighsInf &&
+          mipsolver.options_mip_->bilevel_node_lp_cold_solves &&
+          lp.routesHints(kLpHintColdStart))
+        request.hints = kLpHintColdStart;
       LpSolveResult result;
       lp.solve(request, result);
       repair_ticks += result.work;
