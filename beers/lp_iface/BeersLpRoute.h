@@ -164,8 +164,9 @@ struct BeersLpNodeStats {
   int64_t probe_status[5] = {0, 0, 0, 0, 0};
   // The root route: solves marked kLpHintBilevelRoot: all, engine-shaped,
   // accepted, declined; engine pivots of the accepted ones; native starts
-  // among them; workspace loads among them (more than one: the route was
-  // rebuilt after a model reload); the declines by engine reason
+  // among them; workspace loads among them and by the cold first solve of
+  // the root (more than one: the route was rebuilt after a model reload);
+  // the declines by engine reason
   // (beers::lp::Decline); the unshaped ones by the first shape rule they
   // fail (0 presolve, 1 work limit or deadline, 2 method, 3 cold start,
   // 4 other).

@@ -1416,6 +1416,7 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
               unreliable_before);
   };
   LpCount attempted = 0;
+  const int64_t loads_before = stats.loads;
   cold_solve = true;
   cold_primal = !basis_installed && method == LpMethod::kPrimalSimplex;
   carried = basis_installed;
@@ -1456,6 +1457,9 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
   }
   cold_solve = cold_primal = false;
   carried = false;
+  // The workspace of a pure-pair root is the root route's: its load counts
+  // with that route's loads.
+  if (pair) stats.root_loads += stats.loads - loads_before;
   stats.cold_original_seconds += seconds_since(original_start);
   const double engine_seconds = seconds_since(whole_start);
   if (ok) {
