@@ -162,6 +162,18 @@ struct Request {
   // for every solve: for a caller whose cold entry continues a warm
   // sequence of solves rather than restoring another node's state.
   bool perturbColdEntry = false;
+  // A solve of an engine with the approximate weight update
+  // (Config::weightUpdate 2) that reaches this many iterations of the dual
+  // loop continues with the exact dual steepest-edge update (the tau
+  // FTRAN) to its end, from exact weights seeded at its current basis.  At
+  // 0 the whole solve runs the exact update from the weights it enters
+  // with (no seeding: a start from a basis has just seeded them).  The
+  // approximate update is the cheaper one per iteration and prices well
+  // over the few hundred pivots of a warm re-solve; over a cold start or a
+  // long solve its weights lose the edge norms and the solve takes a
+  // multiple of the exact rule's iterations.  The next solve starts with
+  // the approximate update again, from the weights this one leaves.
+  LpCount exactWeightsAfter = kLpCountInf;
 };
 
 // objective (original units, offset included, in the model's sense; the
@@ -463,6 +475,9 @@ struct Counters {
   int64_t rowwiseDualPasses = 0;     // full reduced-cost passes run row-wise (sparse y)
   int64_t columnwiseDualPasses = 0;  // ... column-wise (L(y) and verification only)
   int64_t weightSeeds = 0;
+  // Solves that switched to the exact weight update
+  // (Request::exactWeightsAfter).
+  int64_t exactWeightSwitches = 0;
   int64_t priceRowsAscending = 0;  // dense-rho PRICE taken row-wise (bitwise column result)
   int64_t priceColumnPasses = 0;   // PRICE calls in the column regime (rho >= 10% dense)
   int64_t verifications = 0;       // Optimal verifications from fresh values
@@ -1498,6 +1513,8 @@ class DualSimplex {
   }
   int verifyFailuresThisSolve_ = 0;
   int stallCount_ = 0;
+  // This solve runs the exact weight update (Request::exactWeightsAfter).
+  bool exactWeightsSolve_ = false;
   double shiftObjective_ = 0;
   // Entry-perturbation magnitude bounds (load; Koberstein eq. 6.39-6.40).
   double perturbXiMin_ = 0, perturbXiMax_ = 0;

@@ -2853,6 +2853,62 @@ void testInterruptStatus() {
   }
 }
 
+// Request::exactWeightsAfter: an engine with the approximate weight update
+// that reaches the count seeds exact weights and continues with the exact
+// update.  The weights at the end are then the edge norms (the approximate
+// update leaves them off), the optimum is the unlimited solve's, a solve
+// that ends before the count and an engine with the exact update are not
+// touched (bitwise the solve without the field), and the next solve starts
+// with the approximate update again.
+void testExactWeightsAfter() {
+  Result full;
+  const LpModel md = longRandom(123, 60, 90, 60, &full);
+  if (md.num_col == 0) return;
+  auto solve = [&](int update, LpCount after, DualSimplex& ds) {
+    ds.config().weightUpdate = update;
+    ds.config().entryPerturb = false;
+    ds.load(md);
+    Request req;
+    req.exactWeightsAfter = after;
+    return ds.solveFromBasis(LpBasis(), req);
+  };
+  DualSimplex approx, switched, late, exact, exactField;
+  const Result ra = solve(2, kLpCountInf, approx);
+  const LpCount at = ra.iterations / 3;
+  const Result rs = solve(2, at, switched);
+  const Result rl = solve(2, ra.iterations + 1, late);
+  const Result re = solve(1, kLpCountInf, exact);
+  const Result rf = solve(1, at, exactField);
+  const std::string tag = "exact weights after " + std::to_string((long long)at);
+  for (const Result* r : {&ra, &rs, &rl, &re, &rf})
+    check(r->status == Status::kOptimal &&
+              std::fabs(r->objective - full.objective) <= 1e-9 * std::max(1.0, std::fabs(full.objective)),
+          tag + ": optimum " + statusName(r->status) + " " + fmt(r->objective));
+  check(at > 0 && approx.counters().exactWeightSwitches == 0 && switched.counters().exactWeightSwitches == 1,
+        tag + ": one switch, " + std::to_string((long long)switched.counters().exactWeightSwitches));
+  check(late.counters().exactWeightSwitches == 0 && rl.iterations == ra.iterations &&
+            statesEqual(late.state(), approx.state()),
+        tag + ": a solve that ends before the count is the solve without it");
+  check(exactField.counters().exactWeightSwitches == 0 && rf.iterations == re.iterations &&
+            statesEqual(exactField.state(), exact.state()),
+        tag + ": an engine with the exact update is not touched");
+  DualSimplex::WeightAccuracy ws, wa;
+  check(switched.weightAccuracy(false, ws) && approx.weightAccuracy(false, wa), tag + ": weights measured");
+  check(ws.maxRatio <= 1 + 1e-6 && ws.minRatio >= 1 - 1e-6,
+        tag + ": exact weights at the end, ratio " + fmt(ws.minRatio) + " .. " + fmt(ws.maxRatio));
+  check(wa.maxRatio > 1 + 1e-6 || wa.minRatio < 1 - 1e-6, tag + ": the approximate update leaves other weights (vacuous)");
+  // The next solve of the switched engine: the approximate update again.
+  Edits edit;
+  edit.cols.push_back({0, md.col_lower[0], md.col_lower[0]});
+  const int64_t seeds = switched.counters().weightSeeds;
+  const Result next = switched.solve(edit, Request());
+  check(next.status != Status::kUnreliable && switched.counters().exactWeightSwitches == 1 &&
+            switched.counters().weightSeeds == seeds,
+        tag + ": the next solve does not switch");
+  std::cout << "exact weights after: iterations approximate " << ra.iterations << ", switched at " << at << " "
+            << rs.iterations << ", exact " << re.iterations << '\n';
+}
+
 // The engine's own iteration cap (lowered through the test hook) ends the
 // solve as IterationLimit with internalCap and a valid basis, from which a
 // continued solve, warm and cold, reaches the optimum; the request's limit
@@ -5305,6 +5361,7 @@ int main(int argc, char** argv) {
     testMaximizeTwin();
     testInterruptStatus();
     testIterationCap();
+    testExactWeightsAfter();
     testRecoveryChain();
     testTimeLimitOverrun();
   }

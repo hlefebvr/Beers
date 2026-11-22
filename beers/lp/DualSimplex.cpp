@@ -2513,6 +2513,7 @@ Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& reque
   clearRayExempt();
   verifyFailuresThisSolve_ = 0;
   stallCount_ = 0;
+  exactWeightsSolve_ = false;
   lastCutoffCheck_ = -1000000;
   nextCutoffAt_ = 0;
   cutoffBackoff_ = 1;
@@ -2621,6 +2622,7 @@ Result DualSimplex::solveMin(const Edits& edits, const Request& request) {
   clearRayExempt();
   verifyFailuresThisSolve_ = 0;
   stallCount_ = 0;
+  exactWeightsSolve_ = false;
   lastCutoffCheck_ = -1000000;
   nextCutoffAt_ = 0;
   cutoffBackoff_ = 1;
@@ -4415,6 +4417,15 @@ DualSimplex::LoopStep DualSimplex::passChecks(IterLoop& L) {
     finish(res, Status::kIterationLimit, Decline::kNone);
     return LoopStep::kReturn;
   }
+  // A long solve under the approximate weight update: exact weights from
+  // here on (Request::exactWeightsAfter).
+  if (!exactWeightsSolve_ && solveIterations_ >= req.exactWeightsAfter) {
+    exactWeightsSolve_ = true;
+    if (!(cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows))) {
+      ++counters_.exactWeightSwitches;
+      if (solveIterations_ > 0) computeExactWeights();
+    }
+  }
   // Refactor trigger (5.4): recompute x_B and d from scratch.
   if (factor_.refactorReason() != RefactorReason::kNone || updateCapDue()) {
     flushPositionX();
@@ -5139,7 +5150,8 @@ void DualSimplex::prepareUpdate(Pivot& P) {
   const int q = P.q;
   const double sign = P.sign;
   // DSE FTRAN tau = B^{-1} rho (exact update only).
-  const bool exactUpdate = cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows);
+  const bool exactUpdate =
+      exactWeightsSolve_ || cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows);
   if (exactUpdate) {
     CycleScope cs_(counters_.cycles[kCycTau]);
     factor_.solveColumn(rho_, tau_, SolveClass::kTau);

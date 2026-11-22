@@ -234,7 +234,10 @@ rule as well; every answer has the native solver's status and objective.
 
 DSE weights are exact at a cold install (blocked BTRANs) and carried by
 variable across restores; on the cleanup lane an approximate update
-without the tau FTRAN is used.
+without the tau FTRAN is used on warm solves, until a solve turns out long
+(`Request::exactWeightsAfter`: exact weights are seeded at the current
+basis and the exact update finishes the solve; the lane's cold solves run
+it from the start).
 
 **Standalone solves** (`Config::standalone`: no fallback re-solves a
 decline, as for a cold LP solved to the end; the node route and the
