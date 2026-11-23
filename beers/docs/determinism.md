@@ -19,8 +19,8 @@ tick budgets do not make parallel execution repeatable. `--serial-tree` only
 serializes the tree, so it does not establish determinism for a multithreaded run.
 The same holds for the serial tree that a model with complementarity pairs and
 integer columns gets by default at `-j >= 2` while the parallel tree has no
-restarts (issue #82, [parallel_tree_search.md](parallel_tree_search.md)): its
-tree is the `-j 1` tree, but the parallel root phases still run and can change
+restarts (issue #82, [parallel_tree_search.md](parallel_tree_search.md)): the
+tree search is serial, but the parallel root phases still run and can change
 the trajectory, so such a run also reports `Deterministic no`.
 Ordinary HiGHS outside the bilevel driver keeps its existing options and behavior.
 

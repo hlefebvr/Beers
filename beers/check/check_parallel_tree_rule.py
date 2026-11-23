@@ -3,8 +3,9 @@
 CTest helper: which tree a -j 2 run gets.
 
   * a model with complementarity pairs and integer columns (hp1.dat-100
-    under -r mip-lp) keeps the serial tree by default, and its run
-    reproduces the -j 1 run (status, bounds, nodes, LP iterations);
+    under -r mip-lp) keeps the serial tree by default and finds the -j 1
+    optimum.  Node counts are not compared: the parallel root phases still
+    run at -j 2 and can change the trajectory (determinism.md);
   * the same model with --parallel-tree gets the asynchronous tree, and a
     second worker processes nodes;
   * a pure-pair model (OR10x100-0.50_10.dat-50 under -r lp-lp) gets the
@@ -55,7 +56,7 @@ def asynchronous(out):
     assert second_worker_busy(out) > 0, out
 
 
-# Pairs and integer columns: the serial tree, identical to -j 1.
+# Pairs and integer columns: the serial tree and the -j 1 optimum.
 mixed = "benchmark-interdiction/hp1.dat-100"
 _, reference = run(mixed, "mip-lp", 1)
 out, actual = run(mixed, "mip-lp", 2)
@@ -65,8 +66,8 @@ assert re.search(r"^\[parallel\] threads=2 +tree-search=off \(serial: pairs "
 assert re.search(r"^  Tree search +serial: pairs and integer columns$",
                  out, re.M), out
 assert "[worker-profile]" not in out, out
-assert actual == reference, (reference, actual)
-print("pairs and integer columns, -j 2: serial tree, same run as -j 1", actual)
+assert actual[1] == reference[1], (reference, actual)
+print("pairs and integer columns, -j 2: serial tree, the -j 1 optimum", actual)
 
 # An explicit request keeps the parallel tree on the same model.
 out, actual = run(mixed, "mip-lp", 2, "--parallel-tree")

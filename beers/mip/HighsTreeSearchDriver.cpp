@@ -121,8 +121,9 @@ struct DrvTimer {
 // stall at the time limit where the serial tree finishes in seconds.  Such a
 // model keeps one worker (the --serial-tree tree) unless the run asked for
 // the parallel tree by name.  Pure-pair models never take the stock restarts
-// and models without pairs run the barrier loop, which keeps its restart
-// vote, so both keep the parallel tree; so does a run that selects the
+// and keep the parallel tree, which costs them only the pure-pair incumbent
+// restart (bilevel_pair_restarts, serial tree only); models without pairs run
+// the barrier loop, which keeps its restart vote, and keep it too; so does a run that selects the
 // barrier loop for pair models (mip_search_simulate_concurrency).  Only the
 // tree is affected: the root probe, the root LP race and the root PADM lanes
 // keep their threads.  Delete this rule once the asynchronous tree restarts.

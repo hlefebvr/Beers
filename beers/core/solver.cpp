@@ -603,6 +603,9 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
                   "parallel (parallel=on overrides bilevel_parallel_tree=off)");
             else if (scheduling.requested)
               std::cout << lg::log_row("Tree search", "parallel (requested)");
+            else if (resolved.mip_search_simulate_concurrency)
+              // The barrier loop keeps its restart vote: the rule exempts it.
+              std::cout << lg::log_row("Tree search", "parallel (barrier loop)");
             else
               {
                 std::cout << lg::log_row("Tree search",

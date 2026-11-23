@@ -1224,7 +1224,9 @@ class Highs {
 
   /**
    * @brief Bilevel wrapper: the run asked for the parallel tree by name.
-   * See HighsBilevelAnnotations::parallel_tree_requested.
+   * Without it, a model with complementarity pairs and integer columns runs
+   * the serial tree even with parallel=on.  See
+   * HighsBilevelAnnotations::parallel_tree_requested.
    */
   HighsStatus setBilevelParallelTreeRequest(const bool requested);
 

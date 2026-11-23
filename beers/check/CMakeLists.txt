@@ -495,8 +495,8 @@ if(BUILD_BEERS)
     PROPERTIES ENVIRONMENT "BEERS_LAMBDA_CLEANUP_STATS=1;BEERS_DETERMINISTIC=0")
 
   # The tree a -j 2 run gets (parallel_tree_search.md, interim rule): a
-  # model with pairs and integer columns keeps the serial tree and repeats
-  # the -j 1 run exactly, --parallel-tree gives it the asynchronous tree, and
+  # model with pairs and integer columns keeps the serial tree and finds the
+  # -j 1 optimum, --parallel-tree gives it the asynchronous tree, and
   # a pure-pair model gets the asynchronous tree by default.  Worker 1's busy
   # time in the [worker-profile] line proves that the tree really fanned out.
   add_test(NAME beers_parallel_tree_rule

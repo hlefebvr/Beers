@@ -87,16 +87,24 @@ against the async tree at `-j 2` / `-j 3`): K5050W12.KNP 0.76 s against
 unsolved at the 60 s and 300 s time limits; OR30x100-0.75_4.dat-0 4.17 s
 against unsolved at 60 s; weish10.dat-100 1.70 s against 15 s;
 plusBCPIns_8_7_1 4.33 s against 24 s.  So by default such a
-model keeps one worker (the `--serial-tree` tree, which reproduces the `-j 1`
-tree) at any `-j`.  Pure-pair models (every pair model under `-r lp-lp`) never
-take the stock restarts and keep the async tree; models without pairs keep the
+model keeps one worker (the `--serial-tree` tree) at any `-j`.  That tree
+search is the serial one, restarts included, but the run is not a `-j 1` run:
+the parallel root phases still run and can change the trajectory
+([determinism.md](determinism.md); general20-30-10-20-20-9 `-r mip-lp` at
+`-j 2`: 3648 nodes against 3666 at `-j 1`).  Pure-pair models (every pair
+model under `-r lp-lp`) never take the stock restarts and keep the async tree,
+which costs them only the pure-pair incumbent restart (`bilevel_pair_restarts`,
+serial tree only); models without pairs keep the
 barrier loop, which has its restart vote; so does a run with
 `mip_search_simulate_concurrency=true`.  The decision is taken once, on the
 model of the first root (after the first presolve:
 `HighsTreeSearchDriver::serialTreeReason`, latched in `runSetup`), and holds
 across restarts.  A run that names the parallel tree (`--parallel-tree`,
-`-o bilevel_parallel_tree=on`, a raw `parallel=on`) keeps it on every model:
-2AP05-6 under `-r mip-lp` takes 33.8 s at `-j 1` (its restarts cost 1.7x)
+`-o bilevel_parallel_tree=on`, a raw `parallel=on`) keeps it on every model.  The request reaches the MIP solver with the model
+(`Highs::setBilevelParallelTreeRequest`, set by the bilevel driver): a direct
+user of the pair API who sets `parallel=on` on a `Highs` object gets the
+serial tree on such a model unless it also calls
+`setBilevelParallelTreeRequest(true)`.  2AP05-6 under `-r mip-lp` takes 33.8 s at `-j 1` (its restarts cost 1.7x)
 and 10.6 s / 6.8 s with the async tree at `-j 2` / `-j 3`.  Only the tree is
 affected: the parallel root probe, the root LP race and the root PADM lanes
 keep their threads.  The Configuration block states the rule; the
