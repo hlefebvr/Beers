@@ -4916,8 +4916,12 @@ void DualSimplex::tieLadder(Pivot& P) {
   const double harrisF = shiftRounds_ > 0     ? kHarrisAfterFailedRemoval
                          : cfg_.standalone    ? kHarrisStandalone
                                               : 0.5 + 0.49 * std::min(itersSinceRefactor_, 100) / 100.0;
-  bool ties = degenerateSteps_ >= cfg_.perturbAfterDegenerate && !(cfg_.perturbFreeAbort >= 4 && perturbFreeAborted_) &&
-              !tieLadderOff_;
+  // The free-column rule drops the tie ladder with the entry perturbation
+  // (the reference solver's tree outcome on such LPs); a standalone solve
+  // keeps the ladder: without both it runs wholly unperturbed (93 % zero
+  // steps on a measured root LP with many free columns).
+  bool ties = degenerateSteps_ >= cfg_.perturbAfterDegenerate &&
+              (cfg_.standalone || !(cfg_.perturbFreeAbort >= 4 && perturbFreeAborted_)) && !tieLadderOff_;
   const bool pinGate = ties && cfg_.tiePinnedGate && (cfg_.tiePinnedMinRows <= 0 || m_ >= cfg_.tiePinnedMinRows);
   bool ladderDone = false;
   if (pinGate) {

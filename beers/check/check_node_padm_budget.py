@@ -307,10 +307,11 @@ ALT_WARM_RE = re.compile(r'^\[padm-alt-warm\] installed=(\d)$', re.M)
 ALT_ROW_RE = re.compile(r'^\s+\*?\s*PADM \(alt\)\s+(-?[0-9][0-9.e+-]*)\s', re.M)
 
 
-def root_runs(env, args=()):
+def root_runs(env, args=(), standard_clock=None):
     _, log = solve(env, ['--seed', '1'] + list(args), 1, 120, need_runs=False)
     subs = subsolves(log)
-    check_measure(subs, 'root', standard_clock=bool(args))
+    check_measure(subs, 'root',
+                  standard_clock=bool(args) if standard_clock is None else standard_clock)
     runs = [dict(iters=int(i), exit=ex, limit=lim, used=float(u), budget=float(b),
                  factor=float(c)) for i, ex, lim, u, b, c in ROOT_RE.findall(log)]
     assert runs, ('no root PADM run', log)
@@ -376,9 +377,13 @@ def root_mode():
                            warm, log)
     print('root PADM within budget, stall stops early:', runs)
     # the progress probe (0.4 x the budget) would stop the first
-    # alternation before the budget does: disarm it
+    # alternation before the budget does: disarm it.  The completion runs
+    # off: where its cold solve finds a point, the polish that follows spends
+    # the tiny pool and the chain stops before PADM, so the case would test
+    # nothing (the completion's vertex decides it).
     clamped, _ = root_runs(dict(trace, BEERS_TICKS_PER_SEC='1000000',
-                                BEERS_PADM_PROBE='0'))
+                                BEERS_PADM_PROBE='0'),
+                           ['-o', 'bilevel_greedy=off'], standard_clock=False)
     assert any(r['limit'] == 'ticks' for r in clamped), ('clamp never bound', clamped)
     print('root PADM clamp at a tiny budget:', clamped)
 

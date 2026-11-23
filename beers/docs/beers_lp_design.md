@@ -291,7 +291,9 @@ O(column length).
 - **Tie ladder**: after a few zero dual steps, tied ratio-test candidates
   get small cost shifts; it is skipped while a free column pins the step
   (the pinned gate) and on solves whose perturbation already moved enough
-  rows.
+  rows. The free-column rule that drops the entry perturbation drops the
+  ladder too, except in a standalone solve, which would otherwise run
+  wholly unperturbed.
 - **Stall**: a window without objective progress triggers a bounded local
   perturbation, then Unreliable. A solve that keeps making progress ends
   at the engine's iteration cap (section 1) instead. A standalone solve

@@ -53,6 +53,15 @@ shipped, all on the standalone (cold) configuration:
   fallen (16.7k -> 41.4k iterations, 2.7x the seconds); keeping the exact weights as the
   start of the max-rule update instead of unit weights sent the mushroom-best PADM block
   (node configuration) from 14.7k to 35.7k iterations (unit weights: 11.3k).
+- *The tie ladder in every standalone solve* (also where the entry perturbation took effect): ex9
+  root behind presolve to the 120 s limit (33.6k iterations against 10.5k), eilA101-2's polish LP
+  40.5 -> 48.9 s. Shipped instead: standalone solves keep the ladder only where the free-column
+  rule dropped the entry perturbation (neos-934278 root 38.4k -> 20.6k iterations).
+- *A per-solve Harris ramp* (0.5 -> 0.99 tolD over the solve's first 100 iterations, never reset):
+  the neos-933966 SD block behind presolve 57.2k iterations (constant 0.5 tolD: 16.1k).
+- eilA101-2's polish LP pays 18 % with the constant tolerance at equal iterations: 2.5x the zero
+  steps (6.6k -> 16.5k) and denser FTRANs (24 % -> 31 % of the time), 71 -> 108 cost-rule
+  refactors; neither the per-solve ramp nor the ladder removes it.
 
 ### Auxiliary-LP clock leftovers: what the follow-up measured and did not ship (2026-11-16)
 
