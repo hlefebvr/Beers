@@ -7,6 +7,7 @@
 // same model, the same edits and the callback clamp a solver-object block
 // uses.
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -324,16 +325,34 @@ static void clampedFirstSolve() {
   same(block, ref, code, ref_code, "cold clamped solve");
 }
 
-// A wall time limit far below what the solve needs stops it.
+// A wall time limit far below what the solve needs stops it.  The limit
+// is a fiftieth of the same cold solve's wall time on this machine, so the
+// margin does not depend on its speed; load only slows the limited solve
+// down, which makes the limit easier to hit (the safe direction).
 static void timeLimit() {
+  double full = 0;
+  {
+    PadmBlock unlimited;
+    buildLarge(unlimited.model());
+    unlimited.set_threads(1);
+    const auto t0 = std::chrono::steady_clock::now();
+    check(unlimited.solve(1e6, 0.0, nullptr, PadmBlock::TraceTag()) ==
+              beers::MIPSolverExitCode::OPTIMAL,
+          "unlimited solve");
+    full = std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                         t0).count();
+  }
+  const double limit = full / 50;
   PadmBlock block;
   buildLarge(block.model());
   block.set_threads(1);
   const beers::MIPSolverExitCode code =
-      block.solve(1e-3, 0.0, nullptr, PadmBlock::TraceTag());
+      block.solve(limit, 0.0, nullptr, PadmBlock::TraceTag());
   check(block.on_lp_interface(), "time-limit block left off the interface");
   check(code == beers::MIPSolverExitCode::TIME_LIMIT,
-        "time limit ignored (exit code " + std::to_string(int(code)) + ")");
+        "time limit " + std::to_string(limit) + " s ignored (exit code " +
+            std::to_string(int(code)) + ", unlimited solve " +
+            std::to_string(full) + " s)");
   // ... and is per solve: the next one, with room, finishes
   check(block.solve(1e6, 0.0, nullptr, PadmBlock::TraceTag()) ==
             beers::MIPSolverExitCode::OPTIMAL,
@@ -448,19 +467,31 @@ static void reformulationWarmState(const std::string& stem) {
   check(ok(p.solve_1st(1e6)), "PADM: 1st-block solve after the record");
   p.update_2nd();
   check(ok(p.solve_2nd(1e6)), "PADM: 2nd-block solve after the record");
-  // without a restore a re-solve starts optimal ...
-  double w0 = p.synthetic_ticks();
-  check(ok(p.solve_1st(1e6)) && ok(p.solve_2nd(1e6)), "PADM: re-solve");
-  const double warm = p.synthetic_ticks() - w0;
-  // ... after it from the recorded bases, which must be re-factored
+  // The work of one block's re-solve (synthetic_ticks() is the sum over
+  // both blocks, so each solve is measured on its own).
+  const auto work_of = [&p, &ok](bool first, const char* what) {
+    const double w0 = p.synthetic_ticks();
+    check(ok(first ? p.solve_1st(1e6) : p.solve_2nd(1e6)), what);
+    return p.synthetic_ticks() - w0;
+  };
+  // without a restore each block's re-solve starts optimal ...
+  const double warm_1st = work_of(true, "PADM: 1st-block re-solve");
+  const double warm_2nd = work_of(false, "PADM: 2nd-block re-solve");
+  // ... after it each starts from its recorded basis, which must be
+  // re-factored
   check(p.restore_warm_state(), "PADM: warm state not restored");
-  w0 = p.synthetic_ticks();
-  check(ok(p.solve_1st(1e6)) && ok(p.solve_2nd(1e6)),
-        "PADM: solve after the restore");
-  const double restored = p.synthetic_ticks() - w0;
-  check(restored > warm, "PADM: the restore installed no basis (work " +
-                             std::to_string(restored) + " against " +
-                             std::to_string(warm) + ")");
+  const double restored_1st =
+      work_of(true, "PADM: 1st-block solve after the restore");
+  const double restored_2nd =
+      work_of(false, "PADM: 2nd-block solve after the restore");
+  check(restored_1st > warm_1st,
+        "PADM: the restore installed no 1st-block basis (work " +
+            std::to_string(restored_1st) + " against " +
+            std::to_string(warm_1st) + ")");
+  check(restored_2nd > warm_2nd,
+        "PADM: the restore installed no 2nd-block basis (work " +
+            std::to_string(restored_2nd) + " against " +
+            std::to_string(warm_2nd) + ")");
 }
 
 // Integer columns: a solver object from the start; integrality on a block
