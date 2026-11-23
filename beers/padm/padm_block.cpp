@@ -402,26 +402,50 @@ PadmBlock::solve_lp(Real time_limit, double tick_clamp,
   const auto wall0 = std::chrono::steady_clock::now();
   LpSolveResult result;
   lp_->solve(request, result);
+  const double wall_secs = std::chrono::duration<double>(
+    std::chrono::steady_clock::now() - wall0).count();
   // A failed solver call throws, as it does out of a solver-object solve
   // (hgs_optimize): the solver's own solve-error verdict alone is an
-  // outcome (NUMERIC).
-  if (result.call_status == LpReturn::kError)
-    {
-      if (result.native_status == int(HighsModelStatus::kSolveError))
-        return MIPSolverExitCode::NUMERIC;
-      throw ::beers::util::DefaultException(
-        "PadmBlock::solve", "the LP backend returned an error status");
-    }
+  // outcome (NUMERIC), traced like any other.
+  const bool solve_error = result.call_status == LpReturn::kError
+    && result.native_status == int(HighsModelStatus::kSolveError);
+  if (result.call_status == LpReturn::kError && !solve_error)
+    throw ::beers::util::DefaultException(
+      "PadmBlock::solve", "the LP backend returned an error status");
+  // Only the request's own callback interrupts a block solve, and a stop
+  // request is not a clamp hit: what is left is the work stop.
   clamp_hit_ = tick_clamp > 0.0
     && !(stop && stop->load(std::memory_order_relaxed))
-    && (result.status == LpStatus::kWorkLimit
-        || result.status == LpStatus::kInterrupted);
+    && result.native_status == int(HighsModelStatus::kInterrupt);
   if (tracing)
-    trace(tag, start, work0, time_limit, result.native_status,
-          double(std::max<LpCount>(0, result.simplex_iterations)),
-          std::chrono::duration<double>(
-            std::chrono::steady_clock::now() - wall0).count(),
-          clamp, tick_clamp);
+    {
+      // A failed call reports no iteration count; the solver still holds
+      // the solve's own.
+      LpSolveResult state;
+      if (solve_error) lp_->currentSolveState(state);
+      const LpSolveResult& counted = solve_error ? state : result;
+      trace(tag, start, work0, time_limit, result.native_status,
+            double(std::max<LpCount>(0, counted.simplex_iterations)),
+            wall_secs, clamp, tick_clamp);
+    }
+  if (solve_error) return MIPSolverExitCode::NUMERIC;
+  // The statuses the solver-object mapping (hgs_status_or) takes apart from
+  // the interface's: a memory stop, a solution limit, an objective target,
+  // the solver's own interrupt and an LP without columns.
+  switch (HighsModelStatus(result.native_status))
+    {
+    case HighsModelStatus::kMemoryStop:
+      return MIPSolverExitCode::MEMORY_STOP;
+    case HighsModelStatus::kSolutionLimit:
+      return MIPSolverExitCode::SOLUTION_LIMIT;
+    case HighsModelStatus::kObjectiveTarget:
+      return MIPSolverExitCode::USER_OBJ_LIMIT;
+    case HighsModelStatus::kHighsInterrupt:
+    case HighsModelStatus::kModelEmpty:
+      return MIPSolverExitCode::NUMERIC;
+    default:
+      break;
+    }
   return ::beers::util::aux_lp_exit_code(*lp_, result, "PADM block");
 }
 

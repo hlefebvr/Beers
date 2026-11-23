@@ -1670,8 +1670,8 @@ model through `getModel`, the charged work carried).
 | warm state of the alternate run | `getBasis` / `setBasis(HighsBasis)` | `getBasis` / `setBasis(LpBasis)` (appended rows enter basic, as before) |
 | point, objective, primal infeasibility | `getSolution().col_value`, `getObjectiveValue()`, `getInfo().max_primal_infeasibility` | `colValues()`, `objectiveValue()`, `currentSolveState()` |
 | run budget (`synthetic_ticks`) | `padm_work` of both objects | `effort()` of the instance (plus the work of a representation the block left) |
-| status | `hgs_status_or(..., NUMERIC)`; `hgs_optimize` throws on a failed call | `aux_lp_exit_code`; a failed call throws; a work stop or interrupt is `TIME_LIMIT` as the clamp's `kInterrupt` was |
-| `BEERS_PADM_SUBSOLVE_TRACE` | counters of the `Highs` object, the lambda's readings | `HighsLpBackend::nativeWork()` (the same counters, `nativeWorkOf` of its solver object), the readings through `setCallbackChain` while the trace is on |
+| status | `hgs_status_or(..., NUMERIC)`; `hgs_optimize` throws on a failed call | `aux_lp_exit_code`, with the native statuses it maps differently taken as before (memory stop, solution limit, objective target, the solver's own interrupt, an LP without columns); a failed call throws; a work stop or interrupt is `TIME_LIMIT` as the clamp's `kInterrupt` was; a clamp hit is the native `kInterrupt` without a stop request, as before |
+| `BEERS_PADM_SUBSOLVE_TRACE` | counters of the `Highs` object, the lambda's readings | `HighsLpBackend::nativeWork()` (the same counters, `nativeWorkOf` of its solver object), the readings through `setCallbackChain` while the trace is on; a solve error is traced as before |
 
 The block work accounting (`HighsLpWork::kBlock`) is the PADM clock:
 update ticks + build ticks / 64 + 0.25 x scan entries + 26 x presolve units +
@@ -1683,10 +1683,10 @@ block charges the same expression on its own object
 
 Behaviour is unchanged: the instance is the built-in backend with the block
 object's options, the edits reach the same `Highs` calls in the same order,
-and the clamp stops at the same iteration. Status mapping differs only for
-statuses no block solve produces: an LP without columns (`kModelEmpty` was
-`NUMERIC`, is now optimal or infeasible by its rows), `kObjectiveTarget`,
-`kSolutionLimit` and a solver-level interrupt.
+the clamp stops at the same iteration, every model status maps to the exit
+code it mapped to before, and a solve error is traced as before. The one new
+path: a request the backend refuses before solving (a capability it lacks; no
+block request asks for one) throws, as a failed solver call does.
 
 Unit test: `beers_padm_block` (`TestPadmBlock.cpp`) runs a block and a
 reference `Highs` object through every edit above and compares objective,
