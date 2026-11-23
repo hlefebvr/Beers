@@ -438,9 +438,13 @@ artificial bounds on the original LP, or the auxiliary problem (boxed and
 fixed variables to [0, 0], free ones boxed); the adaptive mode learns from
 the primal cleanup after shift-path solves and runs the auxiliary problem
 on every large wrong sign on LPs with at least phase1LargeRows rows, where a
-phase 1 cut by a limit resumes at the next warm solve. Pair-tree node LPs
-take the artificial box as the phase-1 side below that size. Artificial
-bounds are released before any return and never checkpointed.
+phase 1 cut by a limit resumes at the next warm solve. A start from the
+slack basis takes phase 1 at every size: it has no history, its large
+wrong signs are the LP's own costs, and shifting them away runs the dual
+loop on another LP whose shift removal leaves the LP to the primal
+cleanup. Pair-tree node LPs take the artificial box as the phase-1 side
+below that size. Artificial bounds are released before any return and
+never checkpointed.
 
 ## 9. Verification and certificates
 

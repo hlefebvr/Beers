@@ -2537,7 +2537,12 @@ Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& reque
   if (phase1Active_) endPhase1(false);
   needPhase1_ = false;
   artM_ = 0;
-  solvePhase1Choice_ = -1;
+  // A start from the slack basis carries no history: its large wrong signs
+  // are the LP's own costs, not the small edits of a warm or restored
+  // solve that the adaptive choice measures, and shifting them away runs
+  // the dual loop on another LP.  Dual phase 1 there, as for any LP the
+  // adaptive choice sends to phase 1.
+  solvePhase1Choice_ = basis.valid ? -1 : 1;
   primalIters0_ = counters_.primalIterations;
   costEditSolve_ = false;
   primalPhase2Ran_ = false;

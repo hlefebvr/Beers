@@ -174,7 +174,9 @@ struct Config {
   // iterations plus a different phase-2 start.  The engine keeps an EWMA
   // of the primal-cleanup iterations of shift-path solves; above
   // phase1SwitchIters (after 8 samples) such solves run phase 1 instead,
-  // except every 16th, which keeps measuring the shift path.
+  // except every 16th, which keeps measuring the shift path.  A start
+  // from the slack basis takes phase 1 (its wrong signs are the LP's own
+  // costs, not the edits the adaptive choice measures).
   // The engine always runs 3; 0 and 2 are test setters.
   int dualPhase1 = 3;
   // The phase-1 side of mode 3 below phase1LargeRows: the artificial
