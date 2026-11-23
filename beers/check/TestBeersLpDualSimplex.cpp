@@ -916,6 +916,64 @@ void testPerturbCosted() {
   }
 }
 
+// refinePrimal: one refinement step of the basic values does not raise the
+// row residual |A x - r| (compensated, original units) of an optimum, keeps
+// it optimal, and counts when it moves x_B.  The LP: equality rows of
+// magnitude ~1e10 (one column with coefficients ~1e8 per row), the kind of
+// row on which an unrefined residual exceeds an absolute 1e-6.
+void testRefinePrimal() {
+  const int m = 12, n = 30;
+  Dense A{m, n, std::vector<double>(size_t(m * n), 0.0)};
+  uint64_t h = 0x243F6A8885A308D3ull;
+  auto rnd = [&]() {
+    h ^= h << 13;
+    h ^= h >> 7;
+    h ^= h << 17;
+    return double(h >> 11) * (1.0 / 9007199254740992.0);
+  };
+  std::vector<double> xs(n, 0.0);
+  for (int j = 0; j < n; ++j) xs[size_t(j)] = 10 * rnd();
+  for (int i = 0; i < m; ++i)
+    for (int j = 0; j < n; ++j)
+      if (j == i || rnd() < 0.3) A.at(i, j) = j == i ? 1e8 * (1 + rnd()) : 1 + 1e4 * rnd();
+  std::vector<double> rhs(size_t(m), 0.0);
+  for (int i = 0; i < m; ++i)
+    for (int j = 0; j < n; ++j) rhs[size_t(i)] += A.at(i, j) * xs[size_t(j)];
+  std::vector<double> c(n, 0.0);
+  for (int j = 0; j < n; ++j) c[size_t(j)] = 1 + rnd();
+  LpModel md = toModel(A, c, std::vector<double>(size_t(n), 0.0), std::vector<double>(size_t(n), 100.0), rhs, rhs);
+  auto residual = [&](DualSimplex& ds) {
+    std::vector<double> x, r;
+    ds.getColValues(x);
+    ds.getRowValues(r);
+    double worst = 0;
+    for (int i = 0; i < m; ++i) {
+      long double a = 0;
+      for (int j = 0; j < n; ++j) a += static_cast<long double>(A.at(i, j)) * x[size_t(j)];
+      worst = std::max(worst, std::fabs(double(a - static_cast<long double>(rhs[size_t(i)]))));
+    }
+    return worst;
+  };
+  DualSimplex ds;
+  check(ds.load(md), "refine-primal load");
+  const Result r = ds.solveFromBasis(LpBasis(), Request());
+  check(r.status == Status::kOptimal, "refine-primal: " + std::string(statusName(r.status)));
+  const double before = residual(ds);
+  const bool moved = ds.refinePrimal();
+  const double after = residual(ds);
+  check(after <= before, "refine-primal: residual " + fmt(before) + " -> " + fmt(after));
+  check(ds.counters().primalRefines == (moved ? 1 : 0), "refine-primal: counted");
+  const Kkt kk = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
+  check(kk.ok(1e-7), "refine-primal: kkt " + kk.str());
+  // The state stays a warm start: a re-solve without edits is optimal at
+  // once, with the same objective.
+  const Result w = ds.solve(Edits(), Request());
+  check(w.status == Status::kOptimal && w.iterations == 0 &&
+            std::fabs(w.objective - r.objective) <= 1e-9 * std::max(1.0, std::fabs(r.objective)),
+        "refine-primal: warm re-solve " + std::string(statusName(w.status)) + " it " + std::to_string(w.iterations));
+  std::printf("refine-primal: residual %.3g -> %.3g (moved %d)\n", before, after, int(moved));
+}
+
 // Free-column rule (perturbFreeAbort 0, 4, 5): the entry perturbation of the basic zero-cost
 // column x1 moves y_0 and turns the nonbasic free column x0 dual
 // infeasible; with the knob the perturbation is dropped for the solve (the
@@ -5456,6 +5514,7 @@ int main(int argc, char** argv) {
     testPerturbFreeAbort();
     testPerturbColdEntry();
     testPerturbCosted();
+    testRefinePrimal();
     testPriceRowsBitwise();
     testExportRowwiseBitwise();
     testTieLadderGate();

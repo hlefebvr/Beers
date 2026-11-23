@@ -7038,6 +7038,64 @@ int DualSimplex::primalPhase2(const Request& req) {
 // ---------------------------------------------------------------------------
 // Exports (original units).
 
+bool DualSimplex::refinePrimal() {
+  // As refineRowSolution for y: the residual is tiny and the solve kernels
+  // drop entries below an absolute tolerance, so it is scaled up by a power
+  // of two (exact) and the correction scaled back.
+  DualState& s = state_;
+  if (!s.valid || !factor_.hasFactor() || m_ <= 0) return false;
+  flushPositionX();
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  std::vector<long double> res(size_t(m_), 0.0L);
+  for (int j = 0; j < n_; ++j) {
+    const double xj = s.x[size_t(j)];
+    if (xj == 0) continue;
+    for (int32_t e = cs[j]; e < cs[j + 1]; ++e) res[size_t(ri[e])] += static_cast<long double>(cv[e]) * xj;
+  }
+  double resMax = 0;
+  for (int i = 0; i < m_; ++i) {
+    res[size_t(i)] -= s.x[size_t(n_ + i)];
+    resMax = std::max(resMax, std::fabs(double(res[size_t(i)])));
+  }
+  if (!(resMax > 0) || !std::isfinite(resMax)) return false;
+  int ex = 0;
+  std::frexp(resMax, &ex);
+  colRhs_.clear();
+  for (int i = 0; i < m_; ++i) {
+    const double r = double(res[size_t(i)]);
+    if (r != 0) colRhs_.set(i, std::ldexp(-r, -ex));
+  }
+  factor_.solveColumn(colRhs_, flipCol_, SolveClass::kOther);
+  colRhs_.clear();
+  const double* const dx = flipCol_.values();
+  bool moved = false;
+  for (int r = 0; r < m_; ++r) {
+    if (dx[r] == 0) continue;
+    s.x[size_t(s.head[size_t(r)])] += std::ldexp(dx[r], ex);
+    moved = true;
+  }
+  flipCol_.clear();
+  if (moved) {
+    // As after a primal tolerance change: the position store and the
+    // infeasibility marks follow the new values, the next verification is
+    // a full pass.
+    posValid_ = false;
+    posCarry_ = false;
+    rebuildInfeasibility();
+    invalidateVerifyBase();
+    polishClean_ = false;
+    polishCheckClean_ = false;
+    CompSum obj;
+    for (int v = 0, nm = n_ + m_; v < nm; ++v)
+      if (s.cost[size_t(v)] != 0) obj.add(s.cost[size_t(v)] * s.x[size_t(v)]);
+    s.objective = obj.value();
+    ++counters_.primalRefines;
+  }
+  return moved;
+}
+
 double DualSimplex::colValue(int j) const { return state_.x[size_t(j)] * scale_[size_t(j)]; }
 
 double DualSimplex::rowValue(int i) const { return state_.x[size_t(n_ + i)] * scale_[size_t(n_ + i)]; }

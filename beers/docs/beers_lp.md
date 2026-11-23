@@ -1041,6 +1041,17 @@ backend alone, as before, and no request carries the hint.
   request; on the tree routes it stays a decline.
 - **Reads.** Values, duals, statuses, the basic header and tableau columns
   come from the live engine state, as for the root LP.
+- **Refined values.** An Optimal answer of an auxiliary request takes one
+  step of iterative refinement of its basic values first
+  (`DualSimplex::refinePrimal`: the residual of every row in long double,
+  solved back through the current factor; counted as `aux_refines` on
+  `BEERS_LP_NODE_SPARSE_KERNEL`). The heuristic's point goes to the
+  incumbent gate, which checks rows against an absolute 1e-6 in original
+  units; on trento1 and biella1 the follower LP of the root completion
+  has an equality row of magnitude 1e10 (terms up to 9e9), where the
+  solve's own residual (1e-10 in the engine's units) was 2e-5 and the
+  point was refused at every root completion; refined, it is accepted
+  (2026-11-23).
 - **Workspace settings.** Those of an LP outside the pair-tree route
   (section 4.2, integer-tree route): no zero-cost entry perturbation. The
   perturbation returns the optimal vertex with the least multiplier mass,
@@ -1779,7 +1790,7 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_SPARSE_TICKS` | always | `charged`, `uncapped` (before the cap), `native_iters`, `native_rate` (native ticks per iteration) |
 | `BEERS_LP_NODE_SPARSE_TIME` | always | seconds of `warm`, `cold`, `declined`, `native`, `load`, `derive`, `snapshot`, `activation`, `sync`; `unreliable` by decline reason; `native_after_decline` by native status |
 | `BEERS_LP_NODE_SPARSE_RECOVERY` | always | the engine's recovery restarts before a decline ([design](beers_lp_design.md#72-recovery-before-a-decline)), by the decline reason of the solve's first attempt: `fresh_tried` / `fresh_answered` (restart from the basis the attempt reached), `entry_tried` / `entry_answered` (from the basis the solve started from), `standalone_tried` / `standalone_answered` (the standalone solve from the start basis), and the restarts' iterations `fresh_iters`, `entry_iters`, `standalone_iters`; `unreliable` on `BEERS_LP_NODE_SPARSE_TIME` counts the solves no step answered |
-| `BEERS_LP_NODE_SPARSE_KERNEL` | always | `refactors`, `bound_flips`, `shifts`, `primal_cleanups`, `stalls`, `accuracy`, `weight_seeds`, kernel `gcycles` (refactor, chuzr, btran, price, ratio, ftran, tau, verify, eta; `BEERS_LP_TIMERS=1`), `rejected_rows` |
+| `BEERS_LP_NODE_SPARSE_KERNEL` | always | `refactors`, `bound_flips`, `shifts`, `primal_cleanups`, `stalls`, `accuracy`, `weight_seeds`, kernel `gcycles` (refactor, chuzr, btran, price, ratio, ftran, tau, verify, eta; `BEERS_LP_TIMERS=1`), `rejected_rows`, `aux_refines` (auxiliary LP answers whose basic values one refinement step moved, [heuristic LPs](#heuristic-lps)) |
 | `BEERS_LP_NODE_SPARSE_REFACTORS` | always | refactors by reason, `extra_gcycles`, `pass_gcycles` |
 | `BEERS_LP_NODE_SPARSE_FACTOR` | always | refactor calls and phase cycles, minor builds and their averages (`k`, `nnz`, `fill`, `singletons`, `markowitz`, `dense`, `schur`), dense builds and area |
 | `BEERS_LP_NODE_SPARSE_BOXED` | always | Optimal-exit boxed wrong-sign `scans`, `hits`, `flips`, `gcycles` |

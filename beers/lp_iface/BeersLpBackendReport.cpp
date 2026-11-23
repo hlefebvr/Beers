@@ -533,6 +533,7 @@ void BeersLpBackend::reportRoutes() {
         .i("weight_seeds", s.weight_seeds)
         .namedGcycles("gcycles", kKernels, s.cycles, 9)
         .i("rejected_rows", s.rejected_rows)
+        .i("aux_refines", s.aux_refines)
         .emit();
   }
   Line("BEERS_LP_NODE_SPARSE_REFACTORS")

@@ -450,6 +450,7 @@ struct Counters {
   int64_t perturbFreeSkips = 0;     // solves left unperturbed by the sticky free-column rule
   int64_t entryPerturbations = 0;   // solves perturbed at entry
   int64_t entryShifts = 0;          // ... columns shifted
+  int64_t primalRefines = 0;        // refinePrimal steps that moved x_B
   int64_t cutoffChecks = 0;
   int64_t cutoffNoClaim = 0;      // ... L(y) not finite (infinite side)
   int64_t cutoffBelow = 0;        // ... finite L(y) at or below the cutoff
@@ -660,6 +661,13 @@ class DualSimplex {
   // shifts / perturbations excluded).
   double colCost(int j) const { return toCaller(baseCost_[size_t(j)] / scale_[size_t(j)]); }
   double rowDual(int i) const;  // y_i
+  // One step of iterative refinement of the basic primal values after a
+  // solve: the residual of every row (A x - s, structurals and logicals at
+  // their current values) in long double, solved back through the current
+  // factor, x_B corrected.  For an answer whose point is checked against
+  // absolute tolerances in original units (an auxiliary LP's).  false
+  // without a factor or a valid state, or when nothing moved.
+  bool refinePrimal();
   void getColValues(std::vector<double>& out) const;
   void getRowValues(std::vector<double>& out) const;
   void getColDuals(std::vector<double>& out) const;

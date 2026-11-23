@@ -749,6 +749,15 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
     stats.cold_seconds += seconds;
   else
     stats.warm_seconds += seconds;
+  // An auxiliary LP's optimum is a heuristic's point, which the incumbent
+  // gate checks against absolute tolerances in original units: one step
+  // of iterative refinement of the basic values first.  On an equality
+  // row of magnitude 1e10 (trento1, biella1: terms up to 9e9) the solve's
+  // own residual, 1e-10 in the engine's units, was 2e-5 there, and the
+  // root completion's point was refused at 1e-6; refined, it is accepted.
+  if (aux_solve && res.status == beers::lp::Status::kOptimal && ws &&
+      ws->ds.refinePrimal())
+    ++stats.aux_refines;
   ++stats.accepted;
   ++stats.accepted_pivots[res.iterations == 0    ? 0
                           : res.iterations == 1  ? 1

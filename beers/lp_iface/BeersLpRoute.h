@@ -209,6 +209,9 @@ struct BeersLpNodeStats {
   double dive_engine_seconds = 0, dive_native_seconds = 0;
   int64_t dive_work_limited = 0, dive_work_stops = 0, dive_no_work = 0;
   double dive_work_allowed = 0, dive_work_charged = 0;
+  // Auxiliary LP answers whose basic primal values were refined
+  // (DualSimplex::refinePrimal).
+  int64_t aux_refines = 0;
   // The cold route: solves marked kLpHintColdStart (first solves without a
   // basis): all, engine-shaped, accepted, declined, answered without a
   // basis (a limit or the interrupt ended the reduced LP's solve or the
