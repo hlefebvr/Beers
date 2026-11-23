@@ -475,6 +475,9 @@ struct Counters {
   int64_t rowwiseDualPasses = 0;     // full reduced-cost passes run row-wise (sparse y)
   int64_t columnwiseDualPasses = 0;  // ... column-wise (L(y) and verification only)
   int64_t weightSeeds = 0;
+  // Solves finished by primal phase 2 where the cleanup rounds of the
+  // Optimal exit were used up (primalFinish).
+  int64_t primalFinishes = 0;
   // Solves that switched to the exact weight update
   // (Request::exactWeightsAfter).
   int64_t exactWeightSwitches = 0;
@@ -801,6 +804,7 @@ class DualSimplex {
   // started from (null for a warm solve).
   void recover(const Request& request, Result& res, bool entry, const LpBasis* given);
   static bool recoverable(Decline reason);
+  bool primalFinish(const Request& request, Result& res, bool& done);
   // basis from a status array of n + m entries (as getBasis from the state).
   void basisFromStatus(const uint8_t* status, LpBasis& basis) const;
   std::vector<uint8_t> entryStatus_;
@@ -998,7 +1002,7 @@ class DualSimplex {
   // Primal simplex phase 2 from a primal feasible basis until dual feasible
   // (after shift removal).  0 done, 1 numerical trouble, 2 primal
   // infeasibility appeared (back to the dual loop), 3 iteration limit.
-  int primalCleanup(const Request& request);
+  int primalCleanup(const Request& request, bool boxedImpact = false);
   bool removeShifts();
   // Nonbasic reduced costs have the sign their status demands (tolD).
   bool dualFeasible() const;
@@ -1513,6 +1517,8 @@ class DualSimplex {
   }
   int verifyFailuresThisSolve_ = 0;
   int stallCount_ = 0;
+  // This solve has run primalFinish.
+  bool primalFinishTried_ = false;
   // This solve runs the exact weight update (Request::exactWeightsAfter).
   bool exactWeightsSolve_ = false;
   double shiftObjective_ = 0;

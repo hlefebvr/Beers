@@ -2514,6 +2514,7 @@ Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& reque
   verifyFailuresThisSolve_ = 0;
   stallCount_ = 0;
   exactWeightsSolve_ = false;
+  primalFinishTried_ = false;
   lastCutoffCheck_ = -1000000;
   nextCutoffAt_ = 0;
   cutoffBackoff_ = 1;
@@ -2623,6 +2624,7 @@ Result DualSimplex::solveMin(const Edits& edits, const Request& request) {
   verifyFailuresThisSolve_ = 0;
   stallCount_ = 0;
   exactWeightsSolve_ = false;
+  primalFinishTried_ = false;
   lastCutoffCheck_ = -1000000;
   nextCutoffAt_ = 0;
   cutoffBackoff_ = 1;
@@ -4500,6 +4502,42 @@ DualSimplex::LoopStep DualSimplex::chooseRow(IterLoop& L, Pivot& P) {
 // No leaving row: the phase-1 and artificial-bound endings, shift removal,
 // the wrong-sign cleanups, polish, fresh values, the final dual check and
 // the Optimal verification.  Never kNext.
+// The last step before the Optimal exit gives up on wrong-signed reduced
+// costs (the round caps of the shift removal and of the flip cleanup): the
+// point is primal feasible and carries no shift, so primal phase 2 over
+// every candidate finishes the solve as the textbook does, once per solve,
+// followed by a ratio-tested primal clean-up under the exit's own rule for
+// boxed columns (a wrong sign whose impact |d_j| * range exceeds
+// cleanupImpact, also inside tolD): a bound flip there keeps the point
+// primal feasible, where the exit's plain flips do not.
+// The rounds before it pair a short primal cleanup or bound flips with
+// more dual iterations, and on a dual degenerate vertex with boxed
+// columns those can return to the same pivots until the caps are used up:
+// the vertex is optimal within the tolerances, the flips of sub-tolerance
+// wrong signs make it primal infeasible, and the dual iterations bring it
+// back.  The restarts of the recovery chain reach the same vertex and the
+// same flips (strong-branching trials of network interdiction models: 21
+// of 21 declined requests of one run end Optimal here, at the standard
+// solver's objective).
+// false: not applicable or already tried (the caller declines); true:
+// `done` says whether the solve ended inside (a limit, a failure) or the
+// loop continues to the exit checks.
+bool DualSimplex::primalFinish(const Request& req, Result& res, bool& done) {
+  DualState& s = state_;
+  done = false;
+  if (primalFinishTried_ || !s.shifted.empty() || !s.infeasList.empty() || artCount_ != 0 || phase1Active_)
+    return false;
+  primalFinishTried_ = true;
+  ++counters_.primalFinishes;
+  s.wrongSign.clear();
+  primalFailReason_ = Decline::kDualInfeasibleAfterShift;
+  pCandComplete_ = false;
+  int pc = primalPhase2(req);
+  if (pc == 0) pc = primalCleanup(req, true);
+  done = endPrimal(pc, res);
+  return true;
+}
+
 DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   DualState& s = state_;
   const Request& req = L.req;
@@ -4507,6 +4545,7 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   bool& removalHolds = L.removalHolds;
   bool& afterCleanRemoval = L.afterCleanRemoval;
   const bool unprovenRejected = L.unprovenRejected;
+  bool done = false;
   flushPositionX();
   if (!s.infeasList.empty() && cfg_.standalone && !unprovenRejected && !rejectedList_.empty() &&
       solveIterations_ > L.rejectClearAt) {
@@ -4546,6 +4585,7 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
     }
     const bool dualInfeasible = removeShifts();
     if (dualInfeasible) {
+      if (shiftRounds_ >= 3 && primalFinish(req, res, done)) return done ? LoopStep::kReturn : LoopStep::kContinue;
       if (shiftRounds_ >= 3) {
         finish(res, Status::kUnreliable, Decline::kDualInfeasibleAfterShift);
         return LoopStep::kReturn;
@@ -4733,6 +4773,7 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   if ((cleanupRounds_ >= 4 && xs.boxed && collectBoxedWrongSign()) ||
       (unboxedRounds_ >= 2 && xs.unboxed && unboxedWrongSign())) {
     s.wrongSign.clear();
+    if (primalFinish(req, res, done)) return done ? LoopStep::kReturn : LoopStep::kContinue;
     finish(res, Status::kUnreliable, Decline::kDualInfeasibleAfterShift);
     return LoopStep::kReturn;
   }
@@ -5597,7 +5638,7 @@ Result DualSimplex::iterate(const Request& req, Result res) {
   }
 }
 
-int DualSimplex::primalCleanup(const Request& req) {
+int DualSimplex::primalCleanup(const Request& req, bool boxedImpact) {
   CycleScope scope_(counters_.extraCycles[kXPrimalCleanup]);
   DualState& s = state_;
   ++counters_.primalCleanups;
@@ -5605,6 +5646,7 @@ int DualSimplex::primalCleanup(const Request& req) {
   const int nm = n_ + m_;
   const int maxIter = 10 * (m_ + 10);
   const double* const colNorm2 = lp_.colNorm2();
+  const double impact = cfg_.cleanupImpact * std::max(1.0, std::fabs(lp_.offset() + s.objective));
   for (int it = 0; it < maxIter; ++it) {
     if (faultPrimalCleanupAfter >= 0 && it >= faultPrimalCleanupAfter) {
       faultPrimalCleanupAfter = -1;  // one-shot test hook
@@ -5631,6 +5673,13 @@ int DualSimplex::primalCleanup(const Request& req) {
       else if (st == kVarUpper && dj > tol)
         viol = dj;
       else if (st == kVarFree && std::fabs(dj) > tol)
+        viol = std::fabs(dj);
+      // The exit's rule for boxed columns: a wrong sign against 0 whose
+      // objective impact |d_j| * range exceeds cleanupImpact, also inside
+      // tolD.
+      else if (boxedImpact && boxed &&
+               ((st == kVarLower && dj < 0) || (st == kVarUpper && dj > 0)) &&
+               std::fabs(dj) * (s.upper[size_t(v)] - s.lower[size_t(v)]) > impact)
         viol = std::fabs(dj);
       if (viol > 0 && !rayExempt(v, dj)) {
         viol /= tol;

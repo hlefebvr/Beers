@@ -1490,6 +1490,17 @@ if(BUILD_BEERS)
       "${BEERS_INSTANCE_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/lp_request_dump")
   set_tests_properties(beers_lp_request_dump_replay PROPERTIES TIMEOUT 600)
 
+  # The primal finish of the engine's Optimal exit: a dumped
+  # strong-branching trial that the engine declined (dual infeasible after
+  # the shift removal, in every restart of the recovery chain) is answered
+  # Optimal in the first attempt, at the standard solver's objective.
+  add_test(NAME beers_lp_primal_finish_replay
+    COMMAND ${Python3_EXECUTABLE}
+      "${CMAKE_CURRENT_SOURCE_DIR}/check_lp_primal_finish.py"
+      --replay "$<TARGET_FILE:beers-lp-replay>"
+      --dump "${CMAKE_CURRENT_SOURCE_DIR}/lp_dumps/trial-rndgraph-80_1-3-3_007.blpd")
+  set_tests_properties(beers_lp_primal_finish_replay PROPERTIES TIMEOUT 300)
+
   # Face-canonical LP lane: BEERS_FACE_CANON_STATS keeps forced-face
   # solves bit-identical; the node-basis start rule fires on the cleanup
   # lane and natively and keeps the optimum.
