@@ -307,9 +307,10 @@ void maximisation() {
 }
 
 // An infeasible LP: the engine's answer carries a Farkas ray of the
-// original LP, whether or not presolve decides the LP.
+// original LP, except behind presolve when the reduced LP is proven
+// infeasible (answered without a basis, as the standard solver does).
 void infeasibleRoot() {
-  int answered = 0;
+  int answered = 0, no_basis = 0;
   for (const char* name : {"klein1", "woodinfe", "galenet", "bgetam", "box1",
                            "ex72a"}) {
     LpModel m;
@@ -326,6 +327,13 @@ void infeasibleRoot() {
       check(a.status == LpStatus::kInfeasible, label + ": status");
       if (a.route != LpSolveRoute::kSpecialised) continue;
       ++answered;
+      // An infeasible reduced LP is answered without a basis and without a
+      // ray, as the standard solver's presolved solve answers it.
+      if (!a.basis_valid) {
+        check(presolve, label + ": no basis only behind presolve");
+        ++no_basis;
+        continue;
+      }
       bool has_ray = false;
       LpSparseVector ray;
       check(engine.getFarkasRay(has_ray, ray) == LpReturn::kOk && has_ray,
@@ -354,7 +362,8 @@ void infeasibleRoot() {
     }
   }
   std::cout << "cold route, infeasible LPs: " << answered
-            << " answered by the engine" << std::endl;
+            << " answered by the engine, " << no_basis
+            << " from the reduced LP without a basis" << std::endl;
   check(answered >= 6, "the engine answers infeasible cold solves");
 }
 

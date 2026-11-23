@@ -308,6 +308,7 @@ void BeersLpBackend::reportRoutes() {
         .i("no_basis", s.cold_no_basis)
         .i("reductions", s.cold_reductions)
         .i("reduced_optimal", s.cold_reduced_optimal)
+        .i("reduced_infeasible", s.cold_reduced_infeasible)
         .i("reduction_skips", s.cold_reduction_skips)
         .i("reduced_iters", s.cold_reduced_iterations)
         .i("cleanup_iters", s.cold_cleanup_iterations)

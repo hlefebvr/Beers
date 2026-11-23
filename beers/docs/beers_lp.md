@@ -817,11 +817,19 @@ stages:
    (no second workspace load), and the first tree request hands over as
    after any root re-solve.
 
-Without a reduction (presolve off, nothing removed, the reduction decides
-the LP, a reduced LP without rows or without columns) and when the reduced
-LP gives no optimal basis (infeasible, unbounded, an engine decline), the
-workspace solves the original LP from the slack basis, so an infeasible
-root gets its Farkas ray from the engine. When that dual solve declines,
+A reduced LP the engine proves infeasible (the standalone engine's
+certified rule) is answered `kInfeasible` without a basis and without a
+Farkas ray, as the standard solver's presolved solve answers it (the MIP's
+dual proof needs a basis and is skipped); `reduced_infeasible` on the
+`BEERS_LP_NODE_COLD` line. Re-solving the original LP from the slack basis
+for its ray cost supportcase19_50_50's root (2.1M columns) about 230k
+pivots and the time limit after 15k pivots had proven the reduced LP
+infeasible (2026-11-23). Without a reduction (presolve off, nothing
+removed, the reduction decides the LP, a reduced LP without rows or
+without columns) and when the reduced LP gives no optimal basis otherwise
+(unbounded, an engine decline), the workspace solves the original LP from
+the slack basis, so an infeasible LP there gets its Farkas ray from the
+engine. When that dual solve declines,
 the primal simplex runs from the slack basis once; it is the path that
 answers an unbounded LP (a verified feasible point with a verified ray,
 status `kUnbounded`).
@@ -1779,7 +1787,7 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_PROBE_GUARD` | at a guard verdict | `verdict`, sampled iterations and microseconds per iteration of both solvers, `nat_solves`, `ratio`, work per iteration |
 | `BEERS_LP_NODE_MIP_TREE` | the backend was offered integer-tree solves | `level`, `solves`, `shaped`, `accepted`, `declined`, `iters` (of the accepted ones), `native_starts`, `loads`, `load_s` / `solve_s` (workspace loads and engine solves of the backend), `engine_s` / `native_s` (accepted solves; declined or unshaped ones, whole call), `trials`, `trial_accepted`, `trial_declined`, `trial_iters`, `parent_triggers` / `parent_starts` (named parents compared, taken), `warm` / `cold`, `unreliable` (declines by reason), `unshaped` (as for the root route) |
 | `BEERS_LP_NODE_DIVE` | the backend was offered dive solves (an LP copy of a heuristic search) | `level`, `solves`, `shaped`, `accepted`, `declined`, `iters` (of the accepted ones), `native_starts`, `loads`, `shared_loads` (loads on the shared table of the model), `load_s` / `solve_s` (workspace loads and engine solves of the copy), `engine_s` / `native_s`, `work_limited` (shaped solves with a work limit or deadline), `work_stops` (ended by it), `no_work` (arrived with no work left), `work_allowed` / `work_charged` (effort units over the limited solves), `warm` / `cold`, `unreliable` (declines by reason), `unshaped` (as for the root route; a work limit is no shape failure here) |
-| `BEERS_LP_NODE_COLD` | the backend was offered cold solves | `level`, `solves`, `shaped`, `accepted`, `declined`, `no_basis` (answered at a limit without a basis), `reductions` (presolve runs), `reduced_optimal` (reduced LPs solved to an optimal basis), `reduction_skips` (nothing removed, decided by the reduction, or not loadable), `reduced_iters` / `cleanup_iters` / `direct_iters` (engine pivots on reduced LPs, of clean-up solves, of solves of the original LP from slack), `reduce_s` / `reduced_s` / `expand_s` / `original_s` (presolve, reduced solve, postsolve, original-space solves including the workspace load), `failed_reduced` / `failed_cleanup` / `failed_direct` (stages that gave up, by engine reason) |
+| `BEERS_LP_NODE_COLD` | the backend was offered cold solves | `level`, `solves`, `shaped`, `accepted`, `declined`, `no_basis` (answered without a basis: at a limit, or infeasible from the reduced LP), `reductions` (presolve runs), `reduced_optimal` (reduced LPs solved to an optimal basis), `reduced_infeasible` (reduced LPs proven infeasible, answered without a basis), `reduction_skips` (nothing removed, decided by the reduction, or not loadable), `reduced_iters` / `cleanup_iters` / `direct_iters` (engine pivots on reduced LPs, of clean-up solves, of solves of the original LP from slack), `reduce_s` / `reduced_s` / `expand_s` / `original_s` (presolve, reduced solve, postsolve, original-space solves including the workspace load), `failed_reduced` / `failed_cleanup` / `failed_direct` (stages that gave up, by engine reason) |
 | `BEERS_LP_NODE_MIP` | always | `level`, structural `drops`, of which by `row_add` / `row_delete` |
 | `BEERS_LP_NODE_ROWS` | always | append / delete batches and rows, `event_drops` (events that still dropped the engine), `active_deletes`, `block_refactors` (forced by a block slack leaving), reconciliations (`reconciles`, `_appends`, `_drops`, `_active`) |
 | `BEERS_LP_NODE_COLS` | always | `cost_edits` (cost-edit batches a loaded workspace took), column and coefficient events that carried the basis: `add_events` / `cols_appended`, `delete_events` / `cols_deleted`, `repairs` (deleted basic columns replaced by a logical chosen on the live factor), `fills` (positions given to the first nonbasic logicals), `coef_events` |

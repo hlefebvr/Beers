@@ -1370,6 +1370,7 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
         status == LpStatus::kWorkLimit ? LpStatus::kInterrupted : status);
     result.objective =
         standard().objectiveSense() == LpSense::kMaximize ? kLpInf : -kLpInf;
+    if (status == LpStatus::kInfeasible) result.objective = -result.objective;
     result.simplex_iterations = pivots;
     result.ipm_iterations = 0;
     result.crossover_iterations = 0;
@@ -1526,9 +1527,21 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
           case beers::lp::Status::kUnreliable:
             note_failure(LpColdStage::kReduced, reduced_reason);
             break;
+          case beers::lp::Status::kInfeasible:
+            // Proven by the standalone engine's certified rule, and a
+            // reduction keeps infeasibility: answered without a basis, as
+            // the standard solver's presolved solve answers an infeasible
+            // reduced LP (no basis, no ray; the caller's dual proof needs
+            // a basis).  Solving the original LP from the slack basis for
+            // its Farkas ray cost supportcase19_50_50's root (2.1M
+            // columns) 230k pivots and the time limit after the reduced
+            // LP was proven infeasible in 15k.
+            ++stats.cold_reduced_infeasible;
+            standard().releaseReduction();
+            return answer_without_basis(LpStatus::kInfeasible);
           default:
-            // Infeasible or unbounded: the original LP's solve below gives
-            // the status with its certificate.
+            // Unbounded: the original LP's solve below gives the status
+            // with its certificate.
             break;
         }
       }
