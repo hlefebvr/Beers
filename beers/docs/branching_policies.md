@@ -224,6 +224,22 @@ The option `mip_complementarity_branching_point` is empty by default, which mean
 [solver_options.md](solver_options.md) lists the selector's rules (constants). With `node`, every policy receives exactly the
 inputs it received before strategies existed.
 
+**When `auto` chooses `face`.** All of: the model has row pairs, no free column, at least two
+coupled follower rows (row pairs with at least three nonzeros), at least 30 violated pairs at
+the first tree branching, an incumbent at that node, and a canonical point of that node with
+at least 1.05 times the node point's violated pairs. The incumbent condition is there because
+`face` skips the λ-cleanup and with it the overlay incumbent of a node whose cleaned duals
+resolve every pair; on models whose incumbents come from that overlay, `face` without an
+incumbent finds none. "An incumbent" is read as a finite upper limit, so an objective cutoff
+set by the user counts as one. The decision is taken once per solve: an incumbent found later
+does not turn `face` on. So a model whose root heuristics find nothing branches on the node
+point for the whole solve, even if the overlay delivers an incumbent at that very node, and
+on models whose root heuristics succeed only on some seeds the choice varies with the seed.
+Deferring the decision until an incumbent exists is the alternative; it is not measured. The
+ratio test still depends on the vertex the LP solver returned.
+The measurements are in [solver_options.md](solver_options.md); ctests
+`beers_branching_point_auto_no_incumbent` and `beers_branching_point_auto_incumbent`.
+
 **What the strategy decides and what it does not.** `prepare()` returns a point (or none)
 and the cleanup behaviour for it (`kRun`, `kSkip`). The engine keeps the
 rest:
