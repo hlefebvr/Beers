@@ -1547,6 +1547,8 @@ class DualSimplex {
   void perturbMagRefresh();
   int degenerateSteps_ = 0;
   bool tieLadderEngaged_ = false;
+  // The entry perturbation waits for the end of a pending dual phase 1.
+  bool perturbAfterPhase1_ = false;
   bool perturbFreeAborted_ = false;     // this solve's entry perturbation was dropped
   bool perturbFreeSticky_ = false;      // a per-solve drop happened in this LP (mode 4)
   bool perturbFreeStructural_ = false;  // free-column density rule holds (modes 4, 5)

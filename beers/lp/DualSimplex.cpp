@@ -4355,6 +4355,7 @@ void DualSimplex::iterateEntry(const Request& req) {
   logEntryShifts_ = counters_.entryShifts;
   logEntryCold_ = coldEntry_;
   perturbFreeAborted_ = false;
+  perturbAfterPhase1_ = false;
   const bool freeSticky =
       (cfg_.perturbFreeAbort >= 4 && perturbFreeStructural_) || (cfg_.perturbFreeAbort == 4 && perturbFreeSticky_);
   if (freeSticky && cfg_.entryPerturb && s.valid && !s.infeasList.empty()) {
@@ -4363,7 +4364,14 @@ void DualSimplex::iterateEntry(const Request& req) {
   } else if (cfg_.entryPerturb && s.valid && !s.infeasList.empty() &&
              (cfg_.perturbColdSolves || req.perturbColdEntry || !coldEntry_ || cfg_.standalone) &&
              (cfg_.perturbMaxRows <= 0 || m_ < cfg_.perturbMaxRows || cfg_.standalone)) {
-    perturbAtEntry();
+    // With a dual phase 1 pending, the perturbation waits for its end:
+    // its repair turns every wrong sign into a cost shift, the pending
+    // phase 1's as well, and the dual loop then runs on distorted costs
+    // whose removal leaves a long primal cleanup.
+    if (needPhase1_)
+      perturbAfterPhase1_ = true;
+    else
+      perturbAtEntry();
   }
   tieLadderOff_ = cfg_.tiePerturbedMinInfeas > 0 && counters_.entryShifts > logEntryShifts_ && !perturbFreeAborted_ &&
                   logEntryInfeas_ >= cfg_.tiePerturbedMinInfeas;
@@ -4573,6 +4581,20 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   if (phase1Active_) {
     // Optimal for the auxiliary LP: true bounds, phase 2.
     endPhase1(true);
+    // The entry perturbation deferred by iterateEntry, now on the dual
+    // feasible basis phase 1 reached.
+    if (perturbAfterPhase1_) {
+      perturbAfterPhase1_ = false;
+      if (!s.infeasList.empty()) {
+        perturbAtEntry();
+        // The tie-ladder gate of iterateEntry, for the perturbation taken.
+        if (!tieLadderOff_ && cfg_.tiePerturbedMinInfeas > 0 && counters_.entryShifts > logEntryShifts_ &&
+            !perturbFreeAborted_ && logEntryInfeas_ >= cfg_.tiePerturbedMinInfeas) {
+          tieLadderOff_ = true;
+          ++counters_.tieLadderGated;
+        }
+      }
+    }
     return LoopStep::kContinue;
   }
   if (artCount_ != 0) {

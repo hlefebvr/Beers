@@ -1622,6 +1622,63 @@ void testStandaloneSingletons() {
   }
 }
 
+// A cold solve from the slack basis whose costs are dual infeasible beyond
+// the shift limit (a free column with cost 1, as the continuous PADM blocks
+// have): dual phase 1 runs, and the entry perturbation waits for its end.
+// Shifting the wrong signs away instead (the adaptive choice's default on a
+// fresh engine), or letting the perturbation's repair shift them, runs
+// phase 2 on other costs and leaves the whole LP to the primal cleanup.
+//   min x0 + sum_i (1 + 0.1 i) z_i
+//   r_i: x0 - y_i + z_i + z_{i-1} = 1 + i, x0 free, y, z >= 0.
+void testColdSlackPhase1() {
+  const int m = 30;
+  const int n = 1 + 2 * m;
+  Dense A{m, n, std::vector<double>(size_t(m) * size_t(n), 0.0)};
+  std::vector<double> c(size_t(n), 0.0), cl(size_t(n), 0.0), cu(size_t(n), inf), rhs(size_t(m), 0.0);
+  c[0] = 1;
+  cl[0] = -inf;
+  for (int i = 0; i < m; ++i) {
+    A.at(i, 0) = 1;
+    A.at(i, 1 + i) = -1;
+    A.at(i, 1 + m + i) = 1;
+    A.at(i, 1 + m + (i + m - 1) % m) = 1;
+    c[size_t(1 + m + i)] = 1 + 0.1 * i;
+    rhs[size_t(i)] = 1 + i;
+  }
+  LpModel md = toModel(A, c, cl, cu, rhs, rhs);
+  for (int standalone = 0; standalone < 2; ++standalone) {
+    const std::string tag = std::string("cold slack phase 1 ") + (standalone ? "standalone" : "workspace");
+    DualSimplex ds;
+    ds.config().standalone = standalone != 0;
+    ds.config().certifiedInfeasible = standalone != 0;
+    ds.config().entryPerturb = true;
+    ds.config().perturbColdSolves = true;
+    check(ds.load(md), tag + ": load");
+    const Result r = ds.solveFromBasis(LpBasis(), Request());
+    check(r.status == Status::kOptimal, tag + ": " + statusName(r.status));
+    const Kkt k = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
+    check(k.ok(1e-7), tag + ": kkt " + k.str());
+    const Counters& cs = ds.counters();
+    check(cs.phase1Runs + cs.artificialSolves >= 1,
+          tag + ": phase 1 runs " + std::to_string(cs.phase1Runs) + ", boxed " + std::to_string(cs.artificialSolves));
+    check(cs.shiftsInstall == 0, tag + ": install shifts " + std::to_string(cs.shiftsInstall));
+    check(cs.entryPerturbations == 1, tag + ": entry perturbations " + std::to_string(cs.entryPerturbations));
+    check(cs.perturbRepairShifts == 0 && cs.primalIterations == 0,
+          tag + ": perturbation repairs " + std::to_string(cs.perturbRepairShifts) + ", primal cleanup " +
+              std::to_string(cs.primalIterations));
+    // From the optimal basis: no iteration.
+    LpBasis bs;
+    ds.getBasis(bs);
+    DualSimplex dw;
+    dw.config() = ds.config();
+    check(dw.load(md), tag + ": reload");
+    const Result rw = dw.solveFromBasis(bs, Request());
+    check(rw.status == Status::kOptimal && std::fabs(rw.objective - r.objective) <= 1e-9 * (1 + std::fabs(r.objective)),
+          tag + ": from the optimal basis " + statusName(rw.status) + " " + fmt(rw.objective) + " vs " + fmt(r.objective));
+    check(rw.iterations == 0, tag + ": from the optimal basis, iterations " + std::to_string(rw.iterations));
+  }
+}
+
 // The full state a checkpoint restores (lean checkpoints are expanded).
 DualState expanded(const DualSimplex& ds, const Checkpoint& cp) {
   DualState out;
@@ -5365,6 +5422,7 @@ int main(int argc, char** argv) {
     testRatioPassSmall();
     testStandaloneRecovery();
     testStandaloneSingletons();
+    testColdSlackPhase1();
     testPerturbFreeAbort();
     testPerturbColdEntry();
     testPriceRowsBitwise();

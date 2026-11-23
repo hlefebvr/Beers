@@ -442,8 +442,11 @@ phase 1 cut by a limit resumes at the next warm solve. A start from the
 slack basis takes phase 1 at every size: it has no history, its large
 wrong signs are the LP's own costs, and shifting them away runs the dual
 loop on another LP whose shift removal leaves the LP to the primal
-cleanup. Pair-tree node LPs take the artificial box as the phase-1 side
-below that size. Artificial bounds are released before any return and
+cleanup. The entry perturbation of a solve that enters with the
+auxiliary phase 1 pending is applied when that phase 1 ends: its repair
+would shift the pending wrong signs away (the reference solver also
+perturbs only in phase 2). Pair-tree node LPs take the artificial box as
+the phase-1 side below that size. Artificial bounds are released before any return and
 never checkpointed.
 
 ## 9. Verification and certificates
