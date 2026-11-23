@@ -515,6 +515,9 @@ int childKkt(const std::string& mask, const std::string& path,
   Solver::Options options;
   options.time_limit(300);
   options.threads(threads);
+  // The parallel case's mip-lp model has pairs and integer columns, which
+  // keep the serial tree unless the run asks for the parallel one by name.
+  if (threads > 1) options.add_highs_option("bilevel_parallel_tree", "on");
   if (mask != "default") {
     g_handicaps = (unsigned)std::stoul(mask);
     options.add_highs_option("bilevel_node_relaxation", "test-handicapped");
