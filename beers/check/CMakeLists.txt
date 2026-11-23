@@ -33,6 +33,15 @@ if(BUILD_BEERS)
   target_compile_definitions(beers-test-lp-node-lp PRIVATE
     BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
   add_test(NAME beers_unit_lp_node_lp COMMAND beers-test-lp-node-lp)
+  # The cold route: first solves without a basis, behind the LP presolve.
+  add_executable(beers-test-lp-cold-route TestBeersLpColdRoute.cpp)
+  target_link_libraries(beers-test-lp-cold-route PRIVATE
+    ${PROJECT_NAMESPACE}::highs Threads::Threads)
+  target_compile_features(beers-test-lp-cold-route PRIVATE cxx_std_17)
+  set_target_properties(beers-test-lp-cold-route PROPERTIES UNITY_BUILD OFF)
+  target_compile_definitions(beers-test-lp-cold-route PRIVATE
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+  add_test(NAME beers_unit_lp_cold_route COMMAND beers-test-lp-cold-route)
   add_executable(beers-test-lp-factor TestBeersLpFactor.cpp)
   target_link_libraries(beers-test-lp-factor PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-lp-factor PRIVATE cxx_std_17)
@@ -292,10 +301,13 @@ if(BUILD_BEERS)
   # Stock mip-lp restarts after SD delivery exercise the postsolve row map
   # when rebuilding an incumbent. The optimum was verified with restarts off.
   # Require restart #2 so a solve with only one restart cannot pass.
+  # With the engine's root vertex seeds 0 and 1 restart once and seeds 2 to 5
+  # twice, hence seed 2.
   _beers_test(beers_miblp_20_15_50_0110_10_10 "benchmark-pure-integer/miblp_20_15_50_0110_10_10" 30
             "_miplp_restarts"
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum -165.947368
+            --solver-arg=--seed --solver-arg=2
             --require "^.pair-restart. #2 ")
 
   # Restart presolve merges parallel SD rows on this instance. Require SD
@@ -595,8 +607,8 @@ if(BUILD_BEERS)
     beers_general20-20-20-20-20-2_j3_engine_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_LP_NODE_LP_REPORT=1")
   # Ordinary MIPs with and without the node-LP engine: plain HiGHS on five
-  # MIPs, the default (integer-tree and dive routes) for the optimum, and
-  # both routes off vs bilevel_node_lp_engine=off against the counts of the
+  # MIPs, the default (integer-tree, dive and cold routes) for the optimum,
+  # and the routes off vs bilevel_node_lp_engine=off against the counts of the
   # in-tree LP side (check_plain_mip_identity.py).
   if(TARGET highs-bin)
     set(_beers_highs_exe highs-bin)
@@ -812,6 +824,20 @@ if(BUILD_BEERS)
   set_tests_properties(beers_lp_root_resolves_integer_interdiction55-10
     beers_lp_root_resolves_submip_tree-25_1-3-3_001 PROPERTIES TIMEOUT 400)
 
+  # The cold route (bilevel_node_lp_cold_solves): the root LP's first solve,
+  # the strong-duality block's LPs and the repair LP's cold solve on the
+  # engine, under both relaxations; the reference optimum, at least one
+  # cold solve answered and none declined.
+  _beers_test(beers_lp_cold_solves_general20-20-10-20-20-4
+            "benchmark-interdiction/general20-20-10-20-20-4" 60 "_lp-lp"
+            --threads 1 --require-optimal --solver-arg=-V
+            --require "^ +cold: [0-9]+ offered, [1-9][0-9]* answered, 0 declined")
+  _beers_test(beers_lp_cold_solves_miblp_20_15_50_0110_10_10
+            "benchmark-pure-integer/miblp_20_15_50_0110_10_10" 60 "_mip-lp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum -165.947368 --solver-arg=-V
+            --require "^ +cold: [0-9]+ offered, [1-9][0-9]* answered, 0 declined")
+
   # The integer-tree route (bilevel_node_lp_mip_trees, check_mip_trees.py):
   # route on and off must prove the same optimum; the ON arm's LP routes
   # block must have a mip row with answered node LPs, the OFF arm none.
@@ -996,6 +1022,7 @@ if(BUILD_BEERS)
             --time-limit     60
             --relaxation     lp-lp
             --require-optimal
+            --solver-arg=-o --solver-arg=bilevel_node_lp_cold_solves=off
             --require "LP paused again for [0-9]+ evals after a converged miss"
             --require "Compl. probe +[1-9][0-9]* sides? decided")
   set_tests_properties(beers_lp_probe_capout_missrun_neos-1337307_highs_bnb PROPERTIES
@@ -1218,7 +1245,8 @@ if(BUILD_BEERS)
             --kkt-solver "$<TARGET_FILE:beers>"
             --instance "${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/mine-90-10_50_50"
             --time-limit 12 --expect-exit 2 --expect-tag "[dvs-nopoint]"
-            --repeat 4
+            --repeat 4 --solver-arg=-o
+            --solver-arg=bilevel_node_lp_cold_solves=off
   )
   set_tests_properties(beers_dvs_nopoint_repro
     PROPERTIES ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1;BEERS_DVS_TIME=0.02")
@@ -1524,7 +1552,8 @@ if(BUILD_BEERS)
         "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
         "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
         "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
-        "${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/T1-6-2")
+        "${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/T1-6-2"
+        standard-root)
     set_tests_properties(beers_node_relaxation_seam_${_case} PROPERTIES
       TIMEOUT 900)
   endforeach()

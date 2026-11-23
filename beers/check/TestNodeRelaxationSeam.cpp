@@ -509,12 +509,15 @@ int childLeaf(const std::string& mask, int items) {
 // `child kkt <mask|default> <instance> <lp-lp|mip-lp> <threads>`: a bilevel
 // instance through the Beers solver.
 int childKkt(const std::string& mask, const std::string& path,
-             const std::string& mode, int threads) {
+             const std::string& mode, int threads, bool standardRoot) {
   using Problem = beers::core::KktReformulation;
   using Solver = beers::core::Solver;
   Solver::Options options;
   options.time_limit(300);
   options.threads(threads);
+  // The leaf-recovery scenario is pinned on the tree that follows the
+  // standard solver's root vertex.
+  if (standardRoot) options.add_highs_option("bilevel_node_lp_cold_solves", "off");
   if (mask != "default") {
     g_handicaps = (unsigned)std::stoul(mask);
     options.add_highs_option("bilevel_node_relaxation", "test-handicapped");
@@ -594,6 +597,8 @@ void dumpOnFailure(const Run& r) {
 // whose mip-lp tree under a very weak bound accepts leaves with an unfixed
 // integer column.
 std::string kktSerial, kktParallel, kktRestart, kktLeaves;
+// " standard-root" when the leaf scenario runs with the cold route off.
+std::string kktLeavesRoot;
 const double kKktSerialOptimum = -201.513514;  // general20-20-10-20-20-4
 
 void caseTransparency() {
@@ -755,9 +760,10 @@ void caseCorrectness() {
   {
     const unsigned mask = kVeryWeakBound | kHideJoint | kNoBranchingDuals |
                           kNoStarts;
-    const Run d = runChild("kkt default \"" + kktLeaves + "\" mip-lp 1");
+    const Run d = runChild("kkt default \"" + kktLeaves + "\" mip-lp 1" +
+                           kktLeavesRoot);
     const Run h = runChild("kkt " + std::to_string(mask) + " \"" +
-                           kktLeaves + "\" mip-lp 1");
+                           kktLeaves + "\" mip-lp 1" + kktLeavesRoot);
     const std::string what = "very weak bound without a joint LP, mip-lp";
     beers_test::check(d.result["status"] == "Optimal" &&
                           h.result["status"] == "Optimal" &&
@@ -846,19 +852,22 @@ int main(int argc, char** argv) {
     if (std::string(argv[2]) == "leaf")
       return childLeaf(argv[3], argc > 4 ? std::atoi(argv[4]) : 12);
     if (std::string(argv[2]) == "kkt" && argc >= 7)
-      return childKkt(argv[3], argv[4], argv[5], std::atoi(argv[6]));
+      return childKkt(argv[3], argv[4], argv[5], std::atoi(argv[6]),
+                      argc > 7 && std::string(argv[7]) == "standard-root");
     return 2;
   }
   if (argc < 6) {
     std::cerr << "usage: " << argv[0]
               << " transparency|correctness|parallel|restart <serial> "
-                 "<parallel> <restart> <leaves>\n";
+                 "<parallel> <restart> <leaves> [standard-root]\n";
     return 2;
   }
   kktSerial = argv[2];
   kktParallel = argv[3];
   kktRestart = argv[4];
   kktLeaves = argv[5];
+  if (argc > 6 && std::string(argv[6]) == "standard-root")
+    kktLeavesRoot = " standard-root";
   const std::string which = argv[1];
   if (which == "transparency")
     caseTransparency();

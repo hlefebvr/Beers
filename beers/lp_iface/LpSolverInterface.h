@@ -291,6 +291,29 @@ class LpSolverInterface {
   // part of a method (honoursWorkLimit) may not be counted (it may add 0).
   double effort() const { return nativeEffort() / nativeEffortPerUnit(); }
 
+  // ---- Optional: model reduction (kLpCapabilityReduction) ----------------
+  // The backend's LP presolve and postsolve without a solve, for a
+  // composite whose own solver answers a cold request behind them.
+  // reduceModel reduces the current model within `time_limit` wall seconds
+  // (kLpInf: none) and keeps what expandReduced needs until the next
+  // reduceModel, releaseReduction or model change; the model, the basis
+  // and the solver state stay as they are.  expandReduced maps an optimal
+  // primal-dual solution and basis of the reduced model (duals and
+  // statuses in the reduced model's minimisation sense) back: `basis` is a
+  // basis of the current model (valid, statuses refined to the bounds the
+  // values sit at; not installed), `col_value` its column values.  The
+  // basis is the one an exact solve would call optimal; rounding may
+  // leave it short of that, so the caller re-solves from it.  Without
+  // the capability both return kError.
+  virtual LpReturn reduceModel(double time_limit, LpReduction& reduction);
+  virtual LpReturn expandReduced(const LpBasis& reduced_basis,
+                                 const std::vector<double>& col_value_reduced,
+                                 const std::vector<double>& col_dual_reduced,
+                                 const std::vector<double>& row_dual_reduced,
+                                 LpBasis& basis,
+                                 std::vector<double>& col_value);
+  virtual void releaseReduction() {}
+
   // ---- Optional: Farkas ray (kLpCapabilityFarkasRay) ---------------------
   // After kInfeasible: multipliers w over rows such that the aggregated row
   // (w^T A) x <= sum_i w_i * (w_i > 0 ? row_upper_i : row_lower_i) has no

@@ -347,6 +347,12 @@ namespace beers::core
              "copies (complementarity neighbourhood search, heuristic "
              "dives) go to the engine, within their work budget",
              "", "bilevel_node_lp_engine"),
+      on_off("bilevel_node_lp_cold_solves",
+             &F::bilevel_node_lp_cold_solves,
+             "Node-LP engine: the first solve of the main MIP's root LP "
+             "after a model load goes to the engine, behind the LP presolve "
+             "when the solve runs with it",
+             "", "bilevel_node_lp_engine"),
       selector("bilevel_node_relaxation", &F::bilevel_node_relaxation,
                "Node relaxation of the tree search: a name registered with "
                "beers::registerNodeRelaxation (beers/node); \"default\" is "

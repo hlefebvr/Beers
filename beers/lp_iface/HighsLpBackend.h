@@ -114,6 +114,20 @@ class HighsLpBackend : public LpSolverInterface {
   // The HighsModelStatus of an Optimal, Infeasible, Unbounded, cutoff
   // (kObjectiveBound), iteration- or time-limit outcome; -1 otherwise.
   int nativeStatusCode(LpStatus status) const override;
+  // The LP presolve of HiGHS run on the incumbent LP by a presolve
+  // component of this backend (no Highs::run, no simplex), and its
+  // postsolve stack undone on the reduced LP's solution and basis, with
+  // the basis refined as before the clean-up solve of Highs::run.  The
+  // Highs object's solver state is not touched.  On an auxiliary LP
+  // (setAuxiliaryWork) the reduction reports its presolve work in ticks.
+  LpReturn reduceModel(double time_limit, LpReduction& reduction) override;
+  LpReturn expandReduced(const LpBasis& reduced_basis,
+                         const std::vector<double>& col_value_reduced,
+                         const std::vector<double>& col_dual_reduced,
+                         const std::vector<double>& row_dual_reduced,
+                         LpBasis& basis,
+                         std::vector<double>& col_value) override;
+  void releaseReduction() override;
   // A callback chain armed, or a crossed bound.
   bool nativeSolveRequired() const override {
     return chain_ != nullptr || num_crossed_ != 0;
@@ -481,6 +495,10 @@ class HighsLpBackend : public LpSolverInterface {
   // composite owner reads it through nativeSolveRequired()).
   HighsInt num_crossed_ = 0;
 
+
+  // The presolve component of the last reduceModel (its postsolve stack).
+  struct Reduction;
+  std::unique_ptr<Reduction> reduction_;
 
   // setBasis's HighsBasis (every field toHighsBasis writes is overwritten).
   HighsBasis basis_scratch_;

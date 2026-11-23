@@ -212,6 +212,9 @@ class BeersLpBackend : public LpSolverInterface {
   const beers::lp::DualSimplex* cleanupEngine() const;
   void enableCleanup(bool on);
   bool cleanupEnabled() const;
+  // Test hook (fault injection): the cold route discards the solves of
+  // these stages (bit 1 << LpColdStage) as declines.
+  void failColdStagesForTesting(int stages);
 
  protected:
   LpReturn solveNative(const LpSolveRequest& request, double native_work_stop,

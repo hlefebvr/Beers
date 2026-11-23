@@ -474,6 +474,18 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
   // hint; roots, probes and auxiliary solves do not.
   const bool pair_model = mipsolver.mipdata_->integral_cols.empty() &&
                           mipsolver.mipdata_->numComplementarityPairs() > 0;
+  // The main MIP's root LP without a basis (its first solve after a model
+  // load): the cold route (bilevel_node_lp_cold_solves), with the hint of
+  // the model's tree nodes for the engine's settings.
+  const bool cold_solve =
+      (hints & kLpHintColdStart) != 0 &&
+      mipsolver.options_mip_->bilevel_node_lp_cold_solves &&
+      !side_thread_mode_ && !mipsolver.submip && !lpsolver->basisValid() &&
+      lpsolver->routesHints(kLpHintColdStart);
+  request.hints &= ~uint32_t(kLpHintColdStart);
+  if (cold_solve)
+    request.hints |= kLpHintColdStart | (pair_model ? kLpHintBilevelPairTree
+                                                    : kLpHintMipTree);
   // The tree solves the pair-tree route does not cover: the nodes of a
   // tree with integer columns or without pairs and of every sub-MIP tree,
   // their separation, aging and conflict re-solves, and their
@@ -486,7 +498,9 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
   // (bilevel_node_lp_dives): the hint of the model's tree nodes with the
   // dive marker.  The request keeps the search's work deadline; the
   // backend answers it within that budget.
-  if (beers_lp_dive_context_ && !side_thread_mode_ &&
+  if (cold_solve) {
+    // (no other route hint)
+  } else if (beers_lp_dive_context_ && !side_thread_mode_ &&
       mipsolver.options_mip_->bilevel_node_lp_dives &&
       lpsolver->routesHints(kLpHintDive)) {
     request.hints |= kLpHintDive | (pair_model && !mipsolver.submip
@@ -2619,8 +2633,10 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     if (rootRaceEligible(valid_basis, use_simplex))
       callstatus = runRootRace(makeRequest(simplex_method)).call_status;
     else
-      callstatus =
-          solveLpWith(simplex_method, kLpHintNone, /*trace=*/true).call_status;
+      callstatus = solveLpWith(simplex_method,
+                               valid_basis ? kLpHintNone : kLpHintColdStart,
+                               /*trace=*/true)
+                       .call_status;
     // Before any status warning below can print into a live Root row.
     if (root_lp_done_hook_) {
       root_lp_done_hook_();
