@@ -45,11 +45,15 @@ if(BUILD_BEERS)
   # A PADM block (beers/padm/padm_block.h): a continuous linear block on
   # the LP interface solves, edits and stops under a tick clamp as the
   # solver object it was built in; integer and quadratic blocks stay
-  # solver objects.
+  # solver objects; the warm state of a PadmReformulation on one instance.
   add_executable(beers-test-padm-block TestPadmBlock.cpp)
-  target_link_libraries(beers-test-padm-block PRIVATE ${PROJECT_NAMESPACE}::highs)
+  # The test starts a std::thread (the scheduler case).
+  find_package(Threads REQUIRED)
+  target_link_libraries(beers-test-padm-block PRIVATE ${PROJECT_NAMESPACE}::highs
+    Threads::Threads)
   target_compile_features(beers-test-padm-block PRIVATE cxx_std_17)
-  add_test(NAME beers_padm_block COMMAND beers-test-padm-block)
+  add_test(NAME beers_padm_block COMMAND beers-test-padm-block
+    "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
 
   add_executable(beers-test-rounding-budget TestRoundingBudget.cpp)
   target_link_libraries(beers-test-rounding-budget PRIVATE ${PROJECT_NAMESPACE}::highs)

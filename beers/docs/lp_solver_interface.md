@@ -1691,7 +1691,10 @@ block request asks for one) throws, as a failed solver call does.
 
 Unit test: `beers_padm_block` (`TestPadmBlock.cpp`) runs a block and a
 reference `Highs` object through every edit above and compares objective,
-point and charged work after each solve, bitwise.
+point and charged work after each solve, bitwise; it also covers a binding
+objective cut, a cold clamped first solve whose presolve the clamp stops, a
+time limit, a serial block on a scheduler thread, infeasible and unbounded
+blocks, and the warm state of the alternate run on a `PadmReformulation`.
 
 ## Open questions
 
