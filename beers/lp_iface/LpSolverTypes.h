@@ -454,6 +454,11 @@ struct LpSolveResult {
   // fallback alike).
   double work = 0.0;
   double seconds = 0.0;
+  // The largest work (LP work units) one iteration of this solve was
+  // charged, where the backend measures it (0 = not measured).  A
+  // work-limited solve stops at the first iteration that starts with its
+  // limit spent, so it can pass the limit by up to this much.
+  double max_step_work = 0.0;
   LpSolveRoute route = LpSolveRoute::kStandard;
 };
 

@@ -453,6 +453,9 @@ class BeersLpBackend::BeersLpRoute {
   // BEERS_LP_NODE_LP_REPORT; the owning MIP's sub-MIP level of the report
   // lines (-1: not set).
   bool enabled = false;
+  // The largest iteration work of the engine solves of the current request
+  // (BasisFactor::iterationWork units; reset by the backend per request).
+  double step_max = 0;
   bool report = false;
   int report_level = -1;
   std::shared_ptr<BeersLpNodeState> live;

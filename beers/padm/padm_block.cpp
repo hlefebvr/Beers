@@ -441,7 +441,7 @@ PadmBlock::solve_lp(Real time_limit, double tick_clamp,
       const LpSolveResult& counted = solve_error ? state : result;
       trace(tag, start, work0, time_limit, result.native_status,
             double(std::max<LpCount>(0, counted.simplex_iterations)),
-            wall_secs, clamp, tick_clamp);
+            wall_secs, clamp, tick_clamp, result.max_step_work);
     }
   if (solve_error) return MIPSolverExitCode::NUMERIC;
   // The statuses the solver-object mapping (hgs_status_or) takes apart from
@@ -539,7 +539,8 @@ PadmBlock::observe(double iterations, double work_since_start)
 void
 PadmBlock::trace(const TraceTag& tag, const Counters& start, double work0,
                  double time_limit, int native_status, double iterations,
-                 double wall_secs, bool clamped, double tick_clamp) const
+                 double wall_secs, bool clamped, double tick_clamp,
+                 double engine_max_step) const
 {
   // BEERS_PADM_SUBSOLVE_TRACE: one line per LP or QP block solve.  A
   // solve's work is update ticks + build ticks / 64 + scan entries x 0.25
@@ -547,7 +548,8 @@ PadmBlock::trace(const TraceTag& tag, const Counters& start, double work0,
   // LP backend) plus, on a routed block, the engine's charge; it is the
   // measure work() and the clamp both use.  update, build (already / 64),
   // scan, presolve and postsolve (raw units) and the engine's charge are
-  // printed apart.  (A per-iteration pricing floor in place of the scan term was
+  // printed apart; engine_max_step is the largest charge of one engine
+  // iteration (0 when no engine answered).  (A per-iteration pricing floor in place of the scan term was
   // measured and dropped: docs/measured_negatives.md.)
   const Counters now = counters();
   // What the standard solver's counters account for, and the rest: the
@@ -567,7 +569,8 @@ PadmBlock::trace(const TraceTag& tag, const Counters& start, double work0,
       "[padm-sub] %s m=%d n=%d nz=%lld status=%d it=%.17g "
       "update=%.17g build=%.17g scan=%.17g presolve=%.17g "
       "postsolve=%.17g engine=%.17g work=%.17g clamp=%.17g "
-      "cb_it=%.17g cb_work=%.17g cb_max_step=%.17g time_limit=%.17g "
+      "cb_it=%.17g cb_work=%.17g cb_max_step=%.17g engine_max_step=%.17g "
+      "time_limit=%.17g "
       "run_time0=%.17g "
       "wall=%.17g inst=%p total=%.17g\n", tag.block,
       int(num_constrs()), int(num_vars()), nz, native_status, iterations,
@@ -579,7 +582,7 @@ PadmBlock::trace(const TraceTag& tag, const Counters& start, double work0,
       solve_work - standard_work, solve_work, clamped ? tick_clamp : 0.0,
       clamped ? seen_.iterations : -1.0,
       clamped ? seen_.work : -1.0,
-      clamped ? seen_.max_step : -1.0, time_limit, start.run_time,
+      clamped ? seen_.max_step : -1.0, engine_max_step, time_limit, start.run_time,
       wall_secs, tag.owner, tag.other_work + work());
 }
 

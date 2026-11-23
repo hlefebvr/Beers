@@ -60,6 +60,7 @@
 #ifndef BEERS_LP_DUAL_SIMPLEX_H_
 #define BEERS_LP_DUAL_SIMPLEX_H_
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -741,6 +742,11 @@ class DualSimplex {
   const std::vector<int32_t>& basicHeader() const { return state_.head; }
   const DualState& state() const { return state_; }
 
+  // The largest iteration solve work (BasisFactor::iterationWork units)
+  // one iteration of the last solve spent between two work-limit checks: a
+  // work-limited solve ends at the first iteration that starts with its
+  // limit spent, so it can pass the limit by at most this much.
+  double maxStepWork() const { return maxStepWork_; }
   const Counters& counters() const { return counters_; }
   void resetCounters() { counters_ = Counters(); }
   Tolerances& tolerances() { return tol_; }
@@ -1580,6 +1586,15 @@ class DualSimplex {
   // of the solve's first attempt.
   double workStop_ = kLpInf;
   bool workDue() const { return workStop_ < kLpInf && factor_.iterationWork() >= workStop_; }
+  // The work limit's check at an iteration start: also records the work of
+  // the iteration that ended there (maxStepWork).
+  bool stepWorkDue() {
+    const double w = factor_.iterationWork();
+    maxStepWork_ = std::max(maxStepWork_, w - stepWork0_);
+    stepWork0_ = w;
+    return workDue();
+  }
+  double stepWork0_ = 0, maxStepWork_ = 0;
   // Marks an iteration-limit result that the work stop ended.
   Result workMarked(Result res, const Request& request) const {
     if (res.status == Status::kIterationLimit && !res.internalCap && res.iterations < request.iterationLimit && workDue())

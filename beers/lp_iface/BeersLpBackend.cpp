@@ -771,6 +771,7 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
   } probe_scope{&route_->stats, probe_solve, false, whole_start};
   BeersLpRoute::Attempt attempt;
   bool engine_answered = false;
+  route_->step_max = 0;
   // A heuristic's auxiliary LP whose edits crossed a bound: infeasible by
   // the bound contract, answered without a solve.
   if (route_->enabled && (request.hints & kLpHintAuxiliary) &&
@@ -796,7 +797,11 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
                          whole_start, result, attempt);
   }
   probe_scope.accepted = attempt.probe_accepted;
-  if (engine_answered) return LpReturn::kOk;
+  if (engine_answered) {
+    // In the effort units the engine's work is charged at (chargeWork).
+    result.max_step_work = route_->step_max * kBeersLpTickScale;
+    return LpReturn::kOk;
+  }
   const LpCount attempted_engine_pivots = attempt.attempted;
 
   // ---- Standard solver ----

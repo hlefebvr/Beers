@@ -845,7 +845,10 @@ scale and was removed in the first pruning pass (2026-10-25); see
 [measured negatives](measured_negatives.md#tick-calibration-engine-work-model-and-padm-floor-2026-10-24).
 `BEERS_PADM_SUBSOLVE_TRACE` prints one `[padm-sub]` line per LP block solve
 (update, build and scan terms, the charge, the callback's last reading, the
-clamp, the per-call time limit and the run clock at its start).
+clamp, the per-call time limit and the run clock at its start; on a block
+the engine answered, `engine_max_step`, the largest charge of one engine
+iteration: the engine stops at the first iteration that starts with its work
+limit spent, so it can pass a clamp by up to that much).
 ctest (current measure): `beers_padm_work_measure` (deterministic; every
 traced solve obeys the formula, callback and charge agree,
 `synthetic_ticks()` grows by the charge, per-solve iteration counts; an

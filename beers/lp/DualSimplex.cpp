@@ -2540,6 +2540,8 @@ Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& reque
   solveStart_ = std::chrono::steady_clock::now();
   solveIterations_ = 0;
   workStop_ = request.workLimit < kLpInf ? factor_.iterationWork() + request.workLimit : kLpInf;
+  stepWork0_ = factor_.iterationWork();
+  maxStepWork_ = 0;
   accuracyFailuresThisSolve_ = 0;
   shiftRounds_ = 0;
   noiseRefines_ = 0;
@@ -2657,6 +2659,8 @@ Result DualSimplex::solveMin(const Edits& edits, const Request& request) {
   solveStart_ = std::chrono::steady_clock::now();
   solveIterations_ = 0;
   workStop_ = request.workLimit < kLpInf ? factor_.iterationWork() + request.workLimit : kLpInf;
+  stepWork0_ = factor_.iterationWork();
+  maxStepWork_ = 0;
   accuracyFailuresThisSolve_ = 0;
   shiftRounds_ = 0;
   noiseRefines_ = 0;
@@ -4459,7 +4463,7 @@ DualSimplex::LoopStep DualSimplex::passChecks(IterLoop& L) {
   }
   posCarry_ = false;
   // Limits.
-  if (solveIterations_ >= req.iterationLimit || workDue()) {
+  if (solveIterations_ >= req.iterationLimit || stepWorkDue()) {
     finish(res, Status::kIterationLimit, Decline::kNone);
     return LoopStep::kReturn;
   }
@@ -5726,7 +5730,7 @@ int DualSimplex::primalCleanup(const Request& req, bool boxedImpact) {
       faultPrimalCleanupAfter = -1;  // one-shot test hook
       return 2;
     }
-    if (solveIterations_ >= req.iterationLimit || workDue()) return 3;
+    if (solveIterations_ >= req.iterationLimit || stepWorkDue()) return 3;
     if (factor_.refactorReason() != RefactorReason::kNone || updateCapDue()) {
       if (!refactorAndRecompute(true)) return 1;
     }
@@ -6407,7 +6411,7 @@ DualSimplex::LoopStep DualSimplex::primalChecks(PrimalLoop& L) {
   int& code = L.code;
   const int64_t maxIter = L.maxIter;
   const int64_t runIt = L.runIt;
-  if (solveIterations_ >= req.iterationLimit || workDue()) {
+  if (solveIterations_ >= req.iterationLimit || stepWorkDue()) {
     code = 3;
     return LoopStep::kReturn;
   }

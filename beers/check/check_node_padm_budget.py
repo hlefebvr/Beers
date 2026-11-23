@@ -53,7 +53,9 @@ policy rate so low that the budget is smaller than the first block solve
 (progress probe disarmed): the clamp must stop a run on its ticks.  A run
 over its limit must be over by exactly its interrupted last block solve's
 overshoot of that solve's clamp, and by at most that solve's own step (not
-the largest step of any solve).
+the largest step of any solve): its mean iteration, or its largest reading
+(the interrupt callback's, or on an engine-answered solve the engine's
+largest one-iteration charge, engine_max_step).
 (docs/heuristics.md, "PADM penalty stall")
 
 Mode `wall`: wall mode (BEERS_DETERMINISTIC=0) node PADM with and without an
@@ -134,9 +136,12 @@ def clamp_step(s):
     # larger of the solve's mean and the largest step the interrupt
     # callback saw: the untuned simplex's per-iteration work is lumpier
     # than the former tuned kernels', so the last step before the
-    # interrupt can exceed the mean.
+    # interrupt can exceed the mean.  An engine-answered solve stops at the
+    # first iteration that starts with its limit spent (Request::workLimit),
+    # so its last iteration can pass the clamp by its own charge: the
+    # largest one-iteration charge the engine measured (engine_max_step).
     step = (s['update'] + SCAN_WEIGHT * s['scan'] + s.get('engine', 0.0)) / s['it']
-    step = max(step, s.get('cb_max_step', 0.0))
+    step = max(step, s.get('cb_max_step', 0.0), s.get('engine_max_step', 0.0))
     return (s['build'] + step
             + SCAN_WEIGHT * 2 * (s['nz'] + s['m'] + s['n']))
 

@@ -691,6 +691,7 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
   const auto start = std::chrono::steady_clock::now();
   beers::lp::Result res = engine.solve(edits, engine_request);
   if (solve_perturb) ws->ds.config().entryPerturb = false;
+  if (ws) step_max = std::max(step_max, ws->ds.maxStepWork());
   const double seconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
           .count();
@@ -1449,6 +1450,7 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
             LpBasis(), engine_request, beers::lp::WeightMode::kExactIfSmall,
             &bounds);
         chargeWork(ds->factor().iterationWork(), res.iterations);
+        step_max = std::max(step_max, ds->maxStepWork());
         pivots += res.iterations;
         stats.cold_reduced_iterations += res.iterations;
         stats.cold_reduced_seconds += seconds_since(solve_start);
