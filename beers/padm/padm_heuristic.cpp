@@ -518,7 +518,7 @@ void
 PadmHeuristic::eval_bilevel_feasible()
       {
 	is_bilevel_feasible_ = (std::fabs(rel_strong_duality_error_) <= strong_duality_error_tol_);
-	// The gap alone is a certificate only because model_1st_ is the
+	// The gap alone is a certificate only because the 1st block is the
 	// high-point relaxation with every UL and LL primal row HARD: that is
 	// what makes each lambda_i * slack_i term non-negative, so a zero gap
 	// forces every term to zero rather than letting a positive and a

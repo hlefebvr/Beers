@@ -204,7 +204,7 @@ namespace beers
       /**
        *  @brief  Intersect the 1st (primal, HPR) model's column bounds with
        *          `lb`/`ub`, indexed like the KKT model's primal columns
-       *          (column k of model_1st_ for k in [0, lb.size())).
+       *          (column k of block_1st_ for k in [0, lb.size())).
        *
        *  The host hands over the EFFECTIVE primal boxes -- the presolved
        *  model's bounds mapped back to original space -- which hold at every
@@ -441,7 +441,7 @@ namespace beers
        *          current solution.
        *
        *  The strong-duality gap is only a feasibility certificate BECAUSE
-       *  model_1st_ is the high-point relaxation with every upper- and
+       *  block_1st_ is the high-point relaxation with every upper- and
        *  lower-level primal row hard: that is what makes each
        *  lambda_i * slack_i term non-negative, so a gap of zero forces every
        *  term to zero instead of letting them cancel.  A sub-solve that came

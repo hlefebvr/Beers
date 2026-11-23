@@ -10,12 +10,7 @@
 // -----------------------------------------------------------------------------
 
 #include <algorithm>
-#include <chrono>
-#include <cstdio>
-#include <cstdlib>
 #include <beers/padm/padm_reformulation.h>
-
-#include <limits>
 
 namespace beers
 {
@@ -604,7 +599,7 @@ PadmReformulation::build_1st()
       {
 	// build the first PADM models.  INVARIANT: ModelBuilder::hpr adds the
 	// primal columns in data_.primal_vars order, exactly as it does for the
-	// KKT model, so model_1st_ column k IS KKT column k for every
+	// KKT model, so block_1st_ column k IS KKT column k for every
 	// k < num_primal_vars (restrict_primal_columns relies on it).
 	Highs& model = block_1st_.model();
 	ModelBuilder::hpr(model, data_);
