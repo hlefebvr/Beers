@@ -955,6 +955,40 @@ void DualSimplex::addShift(int v, double amount, int64_t* source) {
   ++counters_.costShifts;
 }
 
+// The DSE weight update of a cold solve (standalone, or from the slack
+// basis) pays one tau FTRAN per iteration.  On LPs whose tau results run
+// dense while the iteration's other vectors (alphaCol, rho, the pivotal
+// row) stay sparse, that FTRAN is most of the solve (73 % on a measured
+// heuristic LP, 54 % on another).  Running averages of the densities mark
+// an iteration costly when the tau density exceeds kTauDenseRatio times
+// the largest of the others (and 1 %); once costly iterations make up
+// kTauCostlyShare of a solve past kTauMinShare (n + m) iterations, the
+// solve switches to the approximate (Devex-type max-rule) update, from a
+// fresh reference framework of unit weights, for its remaining iterations.
+// Warm solves keep the exact update (their weights carry across solves).
+void DualSimplex::noteTauDensity() {
+  const auto dens = [](const IndexedVector& v, int dim) {
+    return v.indexed() ? double(v.count()) / double(std::max(1, dim)) : 1.0;
+  };
+  tauDens_ = (1 - kTauAverage) * tauDens_ + kTauAverage * dens(tau_, m_);
+  otherDens_ = (1 - kTauAverage) * otherDens_ +
+               kTauAverage * std::max(std::max(dens(alphaCol_, m_), dens(rho_, m_)), dens(alphaRow_, n_));
+  if (!(tauDens_ > kTauMinDensity && tauDens_ > kTauDenseRatio * otherDens_)) return;
+  ++costlyTau_;
+  if (double(costlyTau_) > kTauCostlyShare * double(solveIterations_) &&
+      double(solveIterations_) > kTauMinShare * double(n_ + m_)) {
+    tauOff_ = true;
+    ++counters_.tauSwitches;
+    for (int i = 0; i < m_; ++i) state_.w[size_t(i)] = 1.0;
+  }
+}
+
+void DualSimplex::resetTauSwitch() {
+  tauOff_ = false;
+  tauDens_ = otherDens_ = 0;
+  costlyTau_ = 0;
+}
+
 double DualSimplex::drawUniform(int /*v*/, uint64_t /*purpose*/) {
   return double(nextRandom(rng_) >> 11) * (1.0 / 9007199254740992.0);
 }
@@ -2543,6 +2577,8 @@ Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& reque
   // the dual loop on another LP.  Dual phase 1 there, as for any LP the
   // adaptive choice sends to phase 1.
   solvePhase1Choice_ = basis.valid ? -1 : 1;
+  slackStart_ = !basis.valid;
+  resetTauSwitch();
   primalIters0_ = counters_.primalIterations;
   costEditSolve_ = false;
   primalPhase2Ran_ = false;
@@ -2641,6 +2677,8 @@ Result DualSimplex::solveMin(const Edits& edits, const Request& request) {
   ++counters_.warmSolves;
   artM_ = 0;
   solvePhase1Choice_ = -1;
+  slackStart_ = false;
+  resetTauSwitch();
   primalIters0_ = counters_.primalIterations;
   costEditSolve_ = false;
   primalPhase2Ran_ = false;
@@ -5239,11 +5277,16 @@ void DualSimplex::prepareUpdate(Pivot& P) {
   const int q = P.q;
   const double sign = P.sign;
   // DSE FTRAN tau = B^{-1} rho (exact update only).
+  // A solve under Request::exactWeightsAfter keeps the exact update to its
+  // end; the dense-tau switch of a cold solve applies to the configured
+  // exact update only.
   const bool exactUpdate =
-      exactWeightsSolve_ || cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows);
+      exactWeightsSolve_ ||
+      ((cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows)) && !tauOff_);
   if (exactUpdate) {
     CycleScope cs_(counters_.cycles[kCycTau]);
     factor_.solveColumn(rho_, tau_, SolveClass::kTau);
+    if (!exactWeightsSolve_ && (cfg_.standalone || slackStart_)) noteTauDensity();
   }
   // Wrong-sign entering reduced cost: shift its cost (6.3).
   if (ratio_.ratio() < 0) addShift(q, -s.d[size_t(q)], &counters_.shiftsRatio);
@@ -6952,7 +6995,7 @@ int DualSimplex::primalPhase2(const Request& req) {
   L.colNorm2 = lp_.colNorm2();
   L.exactWeights = cfg_.primalExactWeights > 0 ||
                    (cfg_.primalExactWeights < 0 &&
-                    (cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows)));
+                    (cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows)) && !tauOff_);
   if (!pCandComplete_) primalRebuild();
   pCandComplete_ = false;  // maintained only inside this run
   primalClearRejected();

@@ -330,7 +330,8 @@ int DualSimplex::primalPhase1(const Request& req) {
   const double* const colNorm2 = lp_.colNorm2();
   const bool exactWeights = cfg_.primalExactWeights > 0 ||
                             (cfg_.primalExactWeights < 0 &&
-                             (cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows)));
+                             (cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows)) &&
+                             !tauOff_);
   clearRejected();
   if (++pwRun_ == 0) {
     std::fill(pwStamp_.begin(), pwStamp_.end(), 0u);

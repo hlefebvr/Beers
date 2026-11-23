@@ -237,7 +237,15 @@ variable across restores; on the cleanup lane an approximate update
 without the tau FTRAN is used on warm solves, until a solve turns out long
 (`Request::exactWeightsAfter`: exact weights are seeded at the current
 basis and the exact update finishes the solve; the lane's cold solves run
-it from the start).
+it from the start). A cold solve (standalone, or from the slack
+basis) whose tau FTRAN results run dense while the iteration's other
+vectors stay sparse (running averages: tau density above 1 % and above
+sqrt(1000) times the largest of alphaCol, rho and the pivotal row; such
+iterations at least 5 % of the solve, past 0.1 (n + m) iterations)
+switches to the approximate update for the rest of the solve, from unit
+weights; a solve under `Request::exactWeightsAfter` (the cleanup lane)
+keeps the exact update. There the tau FTRAN was most of the solve (73 % and 54 % on two
+measured heuristic LPs). Warm solves keep the exact update.
 
 **Standalone solves** (`Config::standalone`: no fallback re-solves a
 decline, as for a cold LP solved to the end; the node route and the

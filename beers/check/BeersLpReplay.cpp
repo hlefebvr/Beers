@@ -560,7 +560,7 @@ std::string anatomy(const beers::lp::DualSimplex& ds, const beers::lp::Counters&
   std::snprintf(buf, sizeof buf,
                 " a_p1runs=%lld a_p1trig=%lld a_sh_install=%lld a_sh_ratio=%lld a_sh_repair=%lld "
                 "a_sh_leftover=%lld a_sideflips=%lld a_sh_passed=%lld a_sh_edit=%lld "
-                "a_p1samples=%lld a_shsamples=%lld a_dualrefines=%lld a_verifyfail=%lld",
+                "a_p1samples=%lld a_shsamples=%lld a_dualrefines=%lld a_verifyfail=%lld a_tauswitch=%lld",
                 (long long)(c.phase1Runs - b.phase1Runs), (long long)(c.phase1Triggers - b.phase1Triggers),
                 (long long)(c.shiftsInstall - b.shiftsInstall), (long long)(c.shiftsRatio - b.shiftsRatio),
                 (long long)(c.perturbRepairShifts - b.perturbRepairShifts),
@@ -569,7 +569,8 @@ std::string anatomy(const beers::lp::DualSimplex& ds, const beers::lp::Counters&
                 (long long)(c.shiftsPassed - b.shiftsPassed),
                 (long long)(c.shiftsEdit - b.shiftsEdit), (long long)(c.phase1Samples - b.phase1Samples),
                 (long long)(c.phase1ShiftSamples - b.phase1ShiftSamples),
-                (long long)(c.dualRefines - b.dualRefines), (long long)(c.verifyFailures - b.verifyFailures));
+                (long long)(c.dualRefines - b.dualRefines), (long long)(c.verifyFailures - b.verifyFailures),
+                (long long)(c.tauSwitches - b.tauSwitches));
   return out + buf;
 }
 

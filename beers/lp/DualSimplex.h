@@ -408,6 +408,7 @@ struct Counters {
   // degenerate), with a zero primal step (primal degenerate), with at
   // least one BFRT flip; boxed columns moved by the entry perturbation's
   // dual-feasibility repair.
+  int64_t tauSwitches = 0;  // cold solves switched to the approximate DSE update
   int64_t dualDegenerate = 0;
   int64_t primalDegenerate = 0;
   int64_t flipIterations = 0;
@@ -1550,6 +1551,22 @@ class DualSimplex {
   bool tieLadderEngaged_ = false;
   // The entry perturbation waits for the end of a pending dual phase 1.
   bool perturbAfterPhase1_ = false;
+  // The solve started from the slack basis (solveFromBasis without a
+  // basis); false for warm solves.
+  bool slackStart_ = false;
+  // The cold solve's switch from the exact to the approximate DSE update
+  // (noteTauDensity): switched, the running tau and other densities, the
+  // costly iterations.
+  bool tauOff_ = false;
+  double tauDens_ = 0, otherDens_ = 0;
+  int64_t costlyTau_ = 0;
+  static constexpr double kTauAverage = 0.05;
+  static constexpr double kTauMinDensity = 0.01;
+  static constexpr double kTauDenseRatio = 31.6227766;  // sqrt(1000)
+  static constexpr double kTauCostlyShare = 0.05;
+  static constexpr double kTauMinShare = 0.1;
+  void noteTauDensity();
+  void resetTauSwitch();
   bool perturbFreeAborted_ = false;     // this solve's entry perturbation was dropped
   bool perturbFreeSticky_ = false;      // a per-solve drop happened in this LP (mode 4)
   bool perturbFreeStructural_ = false;  // free-column density rule holds (modes 4, 5)

@@ -21,6 +21,39 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Cold solves: Harris wrong signs, phase-1 order, weight switch (2026-11-23)
+
+Report: pin-node-lp report on the engine's cold solves (`beers-lp-cold-kernel.md`); panel of
+65 dumped cold LPs (root LPs, SD block LPs, heuristic and PADM first solves, cleanup first
+solves; 1k-43k rows), `beers-lp-replay` from slack, iterations exact, seconds on a loaded
+machine. Shipped: phase 1 for the wrong signs of a slack start, the entry perturbation after a
+pending phase 1, a constant Harris tolerance (0.5 tolD) in standalone solves. Measured and not
+shipped, all on the standalone (cold) configuration:
+
+- *No cost shift of Harris wrong signs, ramp kept* (0.5 -> 0.99 tolD after each refactor):
+  geometric-mean iterations 0.968 -> 0.932 of the built-in solver's behind the LP presolve,
+  but ex9 and neos-934278 run to the 120 s limit (105k and 190k iterations against 14k and
+  22k). The wrong signs made at 0.99 tolD give negative relaxed ratios once the ramp restarts
+  at 0.5: zero steps.
+- *Shifting only the Harris wrong signs beyond 0.5 tolD*: the neos-933966 SD block 34.7k
+  iterations (constant tolerance: 16.1k), nexp 15.9k (14.5k).
+- *A constant 0.99 tolD tolerance without shifts*: ex9 11.2k (good), but the neos-933966 SD
+  block 74.5k and neos-934278 41.2k iterations behind presolve (0.5 tolD: 16.1k and 38.4k).
+- *Repairing the wrong signs beyond 0.5 tolD at each refactor* (ramp kept, no per-iteration
+  shift): neos-933966 63.0k, neos-934278 32.0k, ex9 11.2k iterations; between the variants
+  above, not better than the constant 0.5 tolD.
+- *The constant 0.5 tolD tolerance also on slack starts of the node workspace* (not
+  standalone): geometric-mean seconds 0.820 -> 0.838 of the built-in solver's, ex9 still at
+  the limit there (its cause there is not the ramp); not shipped.
+- *Exact-to-approximate DSE switch of cold solves*, shipped with a costly-iteration gate and a
+  unit-weight restart. Variants: a work-unit rule (tau FTRAN work above 3x the column and
+  row solves' work) misses eilA101-2's heuristic LP (ratio 2.3) while switching LPs where tau
+  is a small share of the time; the switch tested on every iteration instead of only on a
+  costly one switched satellites2-40's root LP behind presolve after its tau density had
+  fallen (16.7k -> 41.4k iterations, 2.7x the seconds); keeping the exact weights as the
+  start of the max-rule update instead of unit weights sent the mushroom-best PADM block
+  (node configuration) from 14.7k to 35.7k iterations (unit weights: 11.3k).
+
 ### Auxiliary-LP clock leftovers: what the follow-up measured and did not ship (2026-11-16)
 
 Report: pin-node-lp report on the auxiliary-LP clock leftovers (census: 32 cells + 190 root-only DVS
