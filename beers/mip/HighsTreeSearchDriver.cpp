@@ -114,6 +114,31 @@ struct DrvTimer {
 };
 
 
+// Interim rule: the asynchronous tree has no tree restarts (neither the
+// stock huge-tree restart nor the pure-pair incumbent trigger).  A model
+// with integer columns AND complementarity pairs is the class that the
+// serial tree solves through those restarts, and in the parallel tree it can
+// stall at the time limit where the serial tree finishes in seconds.  Such a
+// model keeps one worker (the --serial-tree tree) unless the run asked for
+// the parallel tree by name.  Pure-pair models never take the stock restarts
+// and models without pairs run the barrier loop, which keeps its restart
+// vote, so both keep the parallel tree; so does a run that selects the
+// barrier loop for pair models (mip_search_simulate_concurrency).  Only the
+// tree is affected: the root probe, the root LP race and the root PADM lanes
+// keep their threads.  Delete this rule once the asynchronous tree restarts.
+const char* HighsTreeSearchDriver::serialTreeReason(
+    const HighsMipSolver& mipsolver) {
+  const HighsLp& model = *mipsolver.model_;
+  const bool has_pairs =
+      !model.bilevel_.pairs.empty() || !model.bilevel_.row_pairs.empty();
+  if (mipsolver.submip || mipsolver.getMaxNumWorkers() <= 1 || !has_pairs ||
+      mipsolver.mipdata_->numintegercols == 0 ||
+      mipsolver.options_mip_->mip_search_simulate_concurrency ||
+      mipsolver.orig_model_->bilevel_.parallel_tree_requested)
+    return nullptr;
+  return "pairs and integer columns";
+}
+
 HighsTreeSearchDriver::HighsTreeSearchDriver(HighsMipSolver& mipsolver,
                                              HighsMipWorker& master_worker_)
     : mip_(mipsolver),
@@ -127,7 +152,8 @@ HighsTreeSearchDriver::HighsTreeSearchDriver(HighsMipSolver& mipsolver,
       submip(mipsolver.submip),
       master_worker(master_worker_) {
   // Worker count (incl. the complementarity nthreads+1 cap) is decided in
-  // mip_.getMaxNumWorkers().
+  // mip_.getMaxNumWorkers().  It is 1 when serialTreeReason() kept the tree
+  // serial at the first setup, so async_tree below is false too.
   max_num_workers = mip_.getMaxNumWorkers();
   num_workers = 1;
   // Asynchronous tree search for pair models (the second half of run()).

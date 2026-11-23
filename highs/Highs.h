@@ -1223,6 +1223,12 @@ class Highs {
   HighsStatus setBilevelDriverModel(const bool from_driver);
 
   /**
+   * @brief Bilevel wrapper: the run asked for the parallel tree by name.
+   * See HighsBilevelAnnotations::parallel_tree_requested.
+   */
+  HighsStatus setBilevelParallelTreeRequest(const bool requested);
+
+  /**
    * @brief Registers a row-based complementarity pair (row, lam_col): the
    * residual of inequality `row` from one of its own bounds is complementary
    * to dual column `lam_col`.  Branching forces the row active at that bound

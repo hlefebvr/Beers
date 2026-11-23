@@ -1278,6 +1278,7 @@ apply_run_options(Highs& highs,
         // only after the last thread override, and a raw `parallel` (an
         // explicit "choose" included) is kept as set.
         TreeScheduling tree;
+        bool tree_switch_named = false;
         for (const auto& kv : highs_options)
           {
             if (highs.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
@@ -1287,8 +1288,15 @@ apply_run_options(Highs& highs,
                                          + kv.first + "=" + kv.second + "'");
               }
             tree.raw_parallel |= kv.first == "parallel";
+            tree_switch_named |= kv.first == "bilevel_parallel_tree";
           }
         const HighsOptions& options = highs.getOptions();
+        // HighsOptions keeps no record of which values were set, so a request
+        // is read off the list: a value equal to the default counts once it
+        // is named.
+        tree.requested = tree.raw_parallel
+                             ? options.parallel == kHighsOnString
+                             : tree_switch_named && options.bilevel_parallel_tree;
         // threads = 0 is HiGHS's automatic count.  Every decision below and
         // the banner need the count the run really gets: the size of the
         // scheduler this thread already belongs to, else the size a new
@@ -1332,7 +1340,9 @@ KktReformulation::configure(Count threads, bool output,
         if (random_seed != 0)
           ::beers::util::hgs_set_int_option(model_, "random_seed",
                                                      HighsInt(random_seed));
-        apply_run_options(model_, highs_options, /*strict=*/true);
+        const TreeScheduling tree =
+            apply_run_options(model_, highs_options, /*strict=*/true);
+        model_.setBilevelParallelTreeRequest(tree.requested);
         // The bilevel layer read the same list before the presolve
         // (set_feature_controls); both readers must agree.
         assert(feature_controls_equal(features_, model_.getOptions()));

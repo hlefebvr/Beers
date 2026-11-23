@@ -96,6 +96,13 @@ namespace beers
       /// The run asked for threads = 0, HiGHS's automatic count; the
       /// `threads` option now holds the count the scheduler will have.
       bool threads_automatic = false;
+      /// The parallel tree was asked for by name, not taken by default: the
+      /// list's `parallel` is "on", or without a raw `parallel` its last
+      /// bilevel_parallel_tree is on (--parallel-tree, -o, an options file,
+      /// a preset, an API caller's add_highs_option).  Only such a request
+      /// keeps the parallel tree on a model with pairs and integer columns
+      /// (HighsTreeSearchDriver::serialTreeReason).
+      bool requested = false;
     };
 
     /// Applies the run's option list to `highs` after the caller's own

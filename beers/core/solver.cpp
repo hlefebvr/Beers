@@ -587,10 +587,25 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
             (effective_threads == 1 ? ", serial scheduling" : ", parallel scheduling"));
         // Tree parallelism is its own switch (bilevel_parallel_tree);
         // say so whenever there is more than one thread, so a -j run
-        // without it cannot be misread as a parallel tree search.
+        // without it cannot be misread as a parallel tree search.  By
+        // default the parallel tree
+        // is not used on a model with pairs and integer columns, which the
+        // model decides after this banner: the Branch-and-bound block then
+        // names the tree that runs (HighsTreeSearchDriver::serialTreeReason).
         if (effective_threads > 1)
-          std::cout << lg::log_row("Tree search",
-                                   resolved.parallel == "on" ? "parallel" : "serial");
+          {
+            if (resolved.parallel != kHighsOnString)
+              std::cout << lg::log_row("Tree search", "serial");
+            else if (scheduling.requested)
+              std::cout << lg::log_row("Tree search", "parallel (requested)");
+            else
+              {
+                std::cout << lg::log_row("Tree search",
+                    "parallel; serial with pairs and integer columns");
+                std::cout << lg::log_row_cont(
+                    "(the parallel tree has no restarts yet)");
+              }
+          }
         // The root LP methods that race at this thread count (one entry:
         // no race); the Relaxation row in the Root block names the winner.
         {

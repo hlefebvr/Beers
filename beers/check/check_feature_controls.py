@@ -174,23 +174,25 @@ assert re.search(r"^  Deterministic +no$", out, re.M), out
 # Raw thread settings reach the actual MIP scheduling policy, including when
 # they override -j. Compare the runtime diagnostic with the banner; checking
 # only the latter previously missed a serial tree behind a parallel header.
-for args, threads, parallel in (
-    (["-j", "2"], 2, True),
-    (["-o", "threads=2"], 2, True),
-    (["-j", "2", "-o", "threads=1"], 1, False),
-    (["-o", "threads=2", "-o", "parallel=off"], 2, False),
-    (["-o", "threads=2", "-o", "parallel=choose"], 2, False),
-    (["--serial-tree", "-o", "threads=2"], 2, False),
-    (["--serial-tree", "-o", "threads=2", "-o", "parallel=on"], 2, True),
+for args, threads, parallel, row in (
+    (["-j", "2"], 2, True, "parallel; serial with pairs and integer columns"),
+    (["-o", "threads=2"], 2, True, "parallel; serial with pairs and integer columns"),
+    (["-j", "2", "-o", "threads=1"], 1, False, None),
+    (["-o", "threads=2", "-o", "parallel=off"], 2, False, "serial"),
+    (["-o", "threads=2", "-o", "parallel=choose"], 2, False, "serial"),
+    (["--serial-tree", "-o", "threads=2"], 2, False, "serial"),
+    (["--serial-tree", "-o", "threads=2", "-o", "parallel=on"], 2, True,
+     "parallel (requested)"),
+    (["--parallel-tree", "-o", "threads=2"], 2, True, "parallel (requested)"),
+    (["-o", "threads=2", "-o", "parallel=on"], 2, True, "parallel (requested)"),
 ):
     out = run([*args, "-o", "mip_max_nodes=1"], code=4)
     assert re.search(r"^  Threads +" + str(threads) + r"$", out, re.M), out
     expected = "on" if parallel else "off"
     assert re.search(r"\[parallel\] threads=" + str(threads) +
                      r" +tree-search=" + expected, out), out
-    if threads > 1:
-        expected = "parallel" if parallel else "serial"
-        assert re.search(r"^  Tree search +" + expected + r"$", out, re.M), out
+    if row:
+        assert re.search(r"^  Tree search +" + re.escape(row) + r"$", out, re.M), out
 
 rows = features(run([]))
 assert rows[0] == "all defaults", rows
