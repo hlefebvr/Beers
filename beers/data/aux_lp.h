@@ -28,6 +28,7 @@
 
 class Highs;
 class HighsLp;
+enum class HighsLpWork;  // beers/lp_iface/HighsLpBackend.h
 
 namespace beers
 {
@@ -53,9 +54,17 @@ namespace beers
     // A configured factory instance (createLpSolver), or
     // nullptr when the factory or configure() fails.  On the HiGHS backend it also
     // gets log_to_console = output and the auxiliary-LP work accounting
-    // (HighsLpBackend::setAuxiliaryWork: effort() also counts scans,
+    // (HighsLpWork::kAuxiliary: effort() also counts scans,
     // presolve and postsolve).
     std::unique_ptr<LpSolverInterface> make_aux_lp(const LpSettings& settings);
+
+    // A model built in a solver object, as an LP-interface instance: a
+    // factory instance with the options and the LP of `source` (continuous;
+    // its solver state is not carried) whose effort() and request work
+    // limits count `work` (HighsLpBackend::setWorkAccounting).  nullptr when
+    // the factory is not the HiGHS backend or the options or the load fail.
+    std::unique_ptr<LpSolverInterface> make_lp_from(const Highs& source,
+                                                    HighsLpWork work);
 
     // Load a HighsLp into any backend (HighsLpBackend::loadHighsLpInto).
     // kError (instance untouched) for a non-continuous integrality_.

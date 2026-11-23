@@ -10,7 +10,8 @@ aggregate's probe and EF LPs (M12, M13) run on the interface; every MIP-layer
 LP solve does except the out-of-scope M9 (M8, the root race, joined with the
 [neutral race](#root-race-on-the-interface)). So do the bilevel
 auxiliary LPs (B2-B14 and the follower recession check); the KKT MIP (B1) and
-PADM (B15/B16) stay on `Highs`. Where the implementation departs from the
+PADM's MIP and QP blocks (B15/B16) stay on `Highs`; PADM's continuous linear
+blocks run on the interface ([PADM blocks](#padm-continuous-blocks-on-the-interface)). Where the implementation departs from the
 briefs below, see [Stage 1 deviations](#stage-1-deviations),
 [Stage 2](#stage-2-node-lp-on-the-interface),
 [Stage 3](#stage-3-λ-cleanup-lp-on-the-interface),
@@ -246,7 +247,7 @@ adapter or `nullptr` for any other backend.
 | Mechanism | Purpose | Rule |
 |---|---|---|
 | Hints (`LpSolveRequest::hints`) | Neutral performance hints. `LpSolverTypes.h` defines only `kLpHintNone`; the HiGHS backend reads no hint | Never change the result contract; unknown hints are ignored |
-| HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, `setAuxiliaryWork`, `loadHighsLp`; the static load helper `loadHighsLpInto` (stage 4a: `loadHighsLp` on this adapter, `fromHighsLp` + `loadModel` on any other backend); the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, or as a performance-only option toggled around a single solve (stage 4b: the dual-vertex search's `simplex_scale_strategy` for its presolved dual start), restored afterwards. Must never change what a solve means. The `setOptionValue` writes that apply request fields or settings are *implementation*, not API |
+| HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, `setWorkAccounting` (`HighsLpWork`: ticks, auxiliary or PADM block clock), `loadHighsLp`; the static load helper `loadHighsLpInto` (stage 4a: `loadHighsLp` on this adapter, `fromHighsLp` + `loadModel` on any other backend); the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, or as a performance-only option toggled around a single solve (stage 4b: the dual-vertex search's `simplex_scale_strategy` for its presolved dual start), restored afterwards. Must never change what a solve means. The `setOptionValue` writes that apply request fields or settings are *implementation*, not API |
 | Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M9; M8 until the [neutral race](#root-race-on-the-interface)) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall: a newly migrated feature with a neutral meaning gets a neutral form (as the primal start did in stage 4b), never a new hatch. Since stage 4b the count was 1 (M8); since the [neutral root race](#root-race-on-the-interface) it is 0 |
 
 ## Ownership and lifetime
@@ -1111,7 +1112,9 @@ thread swap and `hgs_status` the status mapping. They become:
 | `passModel(HighsLp)` | `aux_lp_load` = `HighsLpBackend::loadHighsLpInto` | load path (stage 4a decision 1) |
 
 `hgs_optimize` and `hgs_status` stay, unchanged, for the KKT MIP (B1) and
-the PADM blocks (B15/B16), which are out of scope.
+the PADM blocks that are MIPs or QPs (B15/B16), which are out of scope; a
+continuous linear PADM block is an interface LP
+([PADM blocks](#padm-continuous-blocks-on-the-interface)).
 
 ### Per-site option and call audit
 
@@ -1317,7 +1320,7 @@ and its tests without a solver caller), which first went through a tagged
 `Highs::setSolution` cast, used the optional capability `kLpCapabilityPrimalStart` /
 `setPrimalStart` (decision 7; on HiGHS exactly that `setSolution`). Other `HighsLpBackend` uses in `beers`, none with a neutral
 meaning: `make_aux_lp`'s set-up (`log_to_console` and
-`setAuxiliaryWork`), DVS's `simplex_scale_strategy`, and the static
+the auxiliary work accounting, `setWorkAccounting`), DVS's `simplex_scale_strategy`, and the static
 `loadHighsLpInto`.
 
 Raw `Highs` left in `beers`, none of which solves an LP:
@@ -1325,7 +1328,7 @@ Raw `Highs` left in `beers`, none of which solves an LP:
 | Where | Why it stays |
 |---|---|
 | `KktReformulation::model_` (B1) | The KKT MIP: out of scope |
-| `PadmReformulation::model_1st_` / `model_2nd_` (B15/B16) | PADM's LP/QP/MIP blocks: out of scope (`hgs_optimize`, `hgs_status_or` unchanged) |
+| `PadmBlock::model_` (B15/B16) | The solver object a PADM block is built in, and solved in while it is a MIP or QP (`hgs_optimize`, `hgs_status_or` unchanged). A continuous linear block leaves it at its first solve ([PADM blocks](#padm-continuous-blocks-on-the-interface)) |
 | `KktReformulation::add_strategy_value_root_cuts` `Highs hpr`, `slater::build_slater_hpr_lp` `Highs model` | `ModelBuilder::hpr` output, loaded into the aux LP; never solved |
 | `InstanceLoader::mps_model_` | MPS read (`hgs_read` = `readModel`); no solve |
 | `solver.cpp` `option_probe` | Resolves `-j` / `--highs-option` thread settings; no model |
@@ -1539,7 +1542,7 @@ count.
 | M10 repair LP, M11 λ-cleanup LP, M12 SD probe, M13 EF | the interface |
 | B2 Kelley, B3-B6 Slater, B7-B9 greedy, B10 polish, B11-B13 DVS, B14 dual completion, recession check | the interface (`make_aux_lp`) |
 | B1 KKT MIP (the branch and bound) | HiGHS: it is the MIP solver; only its LPs move |
-| B15/B16 PADM | HiGHS. PADM builds its own `Highs` blocks (`hgs_init`, no `passOptions`), so they never see the run's raw options; in `mip-lp` and wherever a block is a MIP, that MIP's node LPs are interface LPs as everywhere |
+| B15/B16 PADM | Continuous linear blocks: the interface (`make_lp_from`, [PADM blocks](#padm-continuous-blocks-on-the-interface)). MIP and QP blocks: HiGHS. PADM builds its blocks in `Highs` objects of its own (`hgs_init`, no `passOptions`), so they never see the run's raw options; in `mip-lp` and wherever a block is a MIP, that MIP's node LPs are interface LPs as everywhere |
 | M8 root LP race | interface lanes since the [neutral race](#root-race-on-the-interface) |
 | M9 analytic centre | HiGHS: its own `Highs` IPM with `run_centring`, not an interface site; it reads the MIP's model, not the LP backend |
 | A plain LP through `Highs::run` | HiGHS (not an interface site) |
@@ -1636,6 +1639,62 @@ physical cores, `-t 300`, `-V`) the neutral HiGHS race was compared with
 the earlier raw-`Highs` race on 12 root-heavy instances: the same statuses,
 objectives, winners (IPX on ex9/ex10/neos-631710/s250r10, dual elsewhere)
 and wall times within 2 % (shifted geomean 1.004x, 9 common solved).
+
+## PADM continuous blocks on the interface
+
+PADM alternates between two blocks (`beers/padm/padm_block.h`): the 1st is
+the high-point relaxation with a penalised objective, the 2nd the follower's
+dual. `ModelBuilder` builds each in a `Highs` object. A block that is
+continuous and linear at its first solve (no integer column, no quadratic
+objective now or announced) is moved onto the interface there and stays:
+`make_lp_from` (`beers/data/aux_lp.h`) creates a factory instance, passes the
+block object's options (`passHighsOptions`), loads its LP and selects the
+block work accounting (`setWorkAccounting(HighsLpWork::kBlock)`); the block
+object keeps its options and drops the model. A block with integer columns
+(the 1st block with certified integrality imposed, a `mip-lp` relaxation
+mode) or a quadratic objective is solved in its `Highs` object as before.
+Integrality is imposed before the first solve only (the host does it on a
+freshly built problem); `PadmBlock::impose_integrality` requires it, so a
+block never moves back from the interface.
+
+| PADM operation | Before (on the block's `Highs`) | On the interface |
+|---|---|---|
+| solve | `hgs_optimize` (`Highs::run`) | `solve(LpSolveRequest)`, entry `kRun`, warm start |
+| time limit | `time_limit = getRunTime() + limit` written before each solve | `LpSolveRequest::time_limit` (the same offset, restored after the solve) |
+| tick clamp | a `kCallbackSimplexInterrupt` lambda comparing the block work with its value at the arm plus the clamp; `setPresolveWorkLimit(clamp / 26)` | `LpSolveRequest::work_limit` on an instance with `HighsLpWork::kBlock`: `effort()` is the same measure (`blockWorkOf`), the stop is `effort at the start + limit`, and the presolve limit is `work_limit / 26` |
+| stop flag of the root lanes | read by the same lambda | `LpSolveRequest::interrupt` |
+| serial block on a scheduler thread | `hgs_optimize`'s swap (`threads = attached`, `parallel = off` for the call) | `LpThreads::kSerial` for `threads == 1`, `kInherit` otherwise |
+| objective update per alternation | `hgs_obj_coeffs` (`changeColsCost(0, n - 1)`) | `aux_lp_set_costs` (`changeColCostsRange`) |
+| objective cut: new row, later its right-hand side | `hgs_add_constr`, `hgs_rhs` | `aux_lp_add_constr`, `aux_lp_set_rhs` (the row name is not passed) |
+| host column bounds (set-up) | `hgs_lb` / `hgs_ub` setters, `changeColBounds` | the same calls on the block object when made before the first solve, `aux_lp_set_lb` / `aux_lp_set_ub` / `changeColBounds` after it |
+| primal simplex for the re-solves | `solver = simplex`, `simplex_strategy = 4` | `LpSettings::method = kPrimalSimplex` through `configure` (the same two options) |
+| warm state of the alternate run | `getBasis` / `setBasis(HighsBasis)` | `getBasis` / `setBasis(LpBasis)` (appended rows enter basic, as before) |
+| point, objective, primal infeasibility | `getSolution().col_value`, `getObjectiveValue()`, `getInfo().max_primal_infeasibility` | `colValues()`, `objectiveValue()`, `currentSolveState()` |
+| run budget (`synthetic_ticks`) | the block work of both objects | `effort()` of the instance |
+| status | `hgs_status_or(..., NUMERIC)`; `hgs_optimize` throws on a failed call | `aux_lp_exit_code`, with the native statuses it maps differently taken as before (memory stop, solution limit, objective target, the solver's own interrupt, an LP without columns); a failed call throws; a work stop or interrupt is `TIME_LIMIT` as the clamp's `kInterrupt` was; a clamp hit is the native `kInterrupt` without a stop request, as before |
+| `BEERS_PADM_SUBSOLVE_TRACE` | counters of the `Highs` object, the lambda's readings | `HighsLpBackend::nativeWork()` (the same counters, `nativeWorkOf` of its solver object), the readings through `setCallbackChain` while the trace is on; a solve error is traced as before |
+
+The block work accounting (`HighsLpWork::kBlock`) is the PADM clock:
+update ticks + build ticks / 64 + 0.25 x scan entries + 26 x presolve units +
+0.73 x postsolve units, the constants `padm_reformulation.cpp` held before
+(`kBuildTicksPerPolicyTick`, `kPolicyTicksPerScanEntry`,
+`kPolicyTicksPerPresolveWork`, `kPolicyTicksPerPostsolveWork`). A MIP or QP
+block charges the same expression on its own object
+(`HighsLpBackend::blockWorkOf`).
+
+Behaviour is unchanged: the instance is the built-in backend with the block
+object's options, the edits reach the same `Highs` calls in the same order,
+the clamp stops at the same iteration, every model status maps to the exit
+code it mapped to before, and a solve error is traced as before. The one new
+path: a request the backend refuses before solving (a capability it lacks; no
+block request asks for one) throws, as a failed solver call does.
+
+Unit test: `beers_padm_block` (`TestPadmBlock.cpp`) runs a block and a
+reference `Highs` object through every edit above and compares objective,
+point and charged work after each solve, bitwise; it also covers a binding
+objective cut, a cold clamped first solve whose presolve the clamp stops, a
+time limit, a serial block on a scheduler thread, infeasible and unbounded
+blocks, and the warm state of the alternate run on a `PadmReformulation`.
 
 ## Open questions
 

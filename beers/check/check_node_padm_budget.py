@@ -71,10 +71,10 @@ import sys
 
 SAFETY_FACTOR = 5.0
 SLACK = 1.05
-# policy ticks per scan entry (kPolicyTicksPerScanEntry, padm_reformulation.cpp)
+# policy ticks per scan entry (kPolicyTicksPerScanEntry, HighsLpBackend.h)
 SCAN_WEIGHT = 0.25
 # policy ticks per LP presolve / postsolve unit (kPolicyTicksPerPresolveWork,
-# kPolicyTicksPerPostsolveWork, padm_reformulation.cpp)
+# kPolicyTicksPerPostsolveWork, HighsLpBackend.h)
 PRESOLVE_WEIGHT = 26.0
 POSTSOLVE_WEIGHT = 0.73
 

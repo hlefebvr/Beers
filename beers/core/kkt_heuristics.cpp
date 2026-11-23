@@ -2367,7 +2367,7 @@ namespace beers
         //
         // The fraction was 0.25 while PADM work counted only factor ticks.
         // Since 2026-11 the measure also charges PRICE/CHUZC/CHUZR scan work
-        // (padm_reformulation.cpp), so a policy second is a wall second on
+        // (the block work of the LP backend), so a policy second is a wall second on
         // scan-heavy blocks too, and 0.25 no longer bought the wall the
         // probe was sized for: nursesched-sprint02_0_100's first
         // alternation (a 3523 x 10250 1st block, 15450 iterations) was cut

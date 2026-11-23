@@ -1,4 +1,4 @@
-// The auxiliary-LP clock (HighsLpBackend::setAuxiliaryWork, make_aux_lp):
+// The auxiliary-LP clock (HighsLpWork::kAuxiliary, make_aux_lp):
 // an LP that presolve reduces to empty books its presolve and postsolve
 // work, an unmarked backend keeps the synthetic ticks only, a work limit
 // stops the presolve itself (also when that leaves rows but no columns),
@@ -59,8 +59,9 @@ static std::unique_ptr<LpSolverInterface> make(bool aux, bool presolve_off,
   check(lp != nullptr, "make_aux_lp failed");
   HighsLpBackend* backend = HighsLpBackend::from(lp.get());
   check(backend != nullptr, "not the HiGHS backend");
-  check(backend->auxiliaryWork(), "make_aux_lp did not mark the LP auxiliary");
-  if (!aux) backend->setAuxiliaryWork(false);
+  check(backend->workAccounting() == HighsLpWork::kAuxiliary,
+        "make_aux_lp did not mark the LP auxiliary");
+  if (!aux) backend->setWorkAccounting(HighsLpWork::kTicks);
   check(util::aux_lp_load(*lp, model(n)) != LpReturn::kError, "load failed");
   return lp;
 }
