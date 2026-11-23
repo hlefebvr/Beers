@@ -59,8 +59,9 @@ namespace beers
       /// carry one yet): it is never moved onto the LP interface.
       void set_quadratic() { quadratic_ = true; }
       /// Integrality on `cols`: every later solve is a MIP solve of the
-      /// solver object, seeded with mip_start().  A block that is on the LP
-      /// interface is moved back.
+      /// solver object, seeded with mip_start().  Before the first solve
+      /// only (a block on the LP interface is not moved back; non-empty
+      /// `cols` there fail the precondition).
       void impose_integrality(const std::vector<Index>& cols);
       bool is_mip() const { return mip_; }
       //@}
@@ -151,7 +152,6 @@ namespace beers
       /// Continuous and linear as it stands, and not marked otherwise.
       bool lp_eligible() const;
       void to_lp_interface();
-      void to_solver_object();
       MIPSolverExitCode solve_model(Real time_limit, double tick_clamp,
                                     const std::atomic<bool>* stop,
                                     const TraceTag& tag);
@@ -162,8 +162,6 @@ namespace beers
       /// Raw work counters, for the trace line.
       using Counters = HighsLpBackend::NativeWork;
       Counters counters() const;
-      /// work() of the current representation alone.
-      double own_work() const;
       /// The readings of the stop callback during a traced solve.
       struct ClampObservation
       {
@@ -184,8 +182,6 @@ namespace beers
       bool primal_simplex_ = false;
       RealVector mip_start_;
       bool clamp_hit_ = false;
-      /// Work done on a representation the block has left.
-      double work_carried_ = 0.0;
       ClampObservation seen_;        //< written only while tracing
     };
   } // namespace padm_heuristic

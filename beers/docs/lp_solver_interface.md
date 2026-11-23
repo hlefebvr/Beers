@@ -1653,8 +1653,9 @@ block work accounting (`setWorkAccounting(HighsLpWork::kBlock)`); the block
 object keeps its options and drops the model. A block with integer columns
 (the 1st block with certified integrality imposed, a `mip-lp` relaxation
 mode) or a quadratic objective is solved in its `Highs` object as before.
-A block that is on the interface when integrality is imposed moves back (the
-model through `getModel`, the charged work carried).
+Integrality is imposed before the first solve only (the host does it on a
+freshly built problem); `PadmBlock::impose_integrality` requires it, so a
+block never moves back from the interface.
 
 | PADM operation | Before (on the block's `Highs`) | On the interface |
 |---|---|---|
@@ -1669,7 +1670,7 @@ model through `getModel`, the charged work carried).
 | primal simplex for the re-solves | `solver = simplex`, `simplex_strategy = 4` | `LpSettings::method = kPrimalSimplex` through `configure` (the same two options) |
 | warm state of the alternate run | `getBasis` / `setBasis(HighsBasis)` | `getBasis` / `setBasis(LpBasis)` (appended rows enter basic, as before) |
 | point, objective, primal infeasibility | `getSolution().col_value`, `getObjectiveValue()`, `getInfo().max_primal_infeasibility` | `colValues()`, `objectiveValue()`, `currentSolveState()` |
-| run budget (`synthetic_ticks`) | `padm_work` of both objects | `effort()` of the instance (plus the work of a representation the block left) |
+| run budget (`synthetic_ticks`) | the block work of both objects | `effort()` of the instance |
 | status | `hgs_status_or(..., NUMERIC)`; `hgs_optimize` throws on a failed call | `aux_lp_exit_code`, with the native statuses it maps differently taken as before (memory stop, solution limit, objective target, the solver's own interrupt, an LP without columns); a failed call throws; a work stop or interrupt is `TIME_LIMIT` as the clamp's `kInterrupt` was; a clamp hit is the native `kInterrupt` without a stop request, as before |
 | `BEERS_PADM_SUBSOLVE_TRACE` | counters of the `Highs` object, the lambda's readings | `HighsLpBackend::nativeWork()` (the same counters, `nativeWorkOf` of its solver object), the readings through `setCallbackChain` while the trace is on; a solve error is traced as before |
 

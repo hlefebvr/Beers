@@ -247,8 +247,8 @@ static void continuousBlock(unsigned seed) {
   check(!block.clamp_hit(), "a stop request counted as a clamp hit");
 }
 
-// Integer columns: a solver object from the start, and a block that is
-// already on the interface comes back when integrality is imposed.
+// Integer columns: a solver object from the start; integrality on a block
+// already on the interface is refused.
 static void integerBlock() {
   const Model d = model(30, 20, 7u);
   PadmBlock::TraceTag tag;
@@ -268,23 +268,18 @@ static void integerBlock() {
   }
   PadmBlock block;
   build(block.model(), d);
-  beers::MIPSolverExitCode code = block.solve(1e6, 0.0, nullptr, tag);
+  const beers::MIPSolverExitCode code = block.solve(1e6, 0.0, nullptr, tag);
   check(code == beers::MIPSolverExitCode::OPTIMAL && block.on_lp_interface(),
         "continuous solve");
-  const double lp_objective = block.objective_value();
-  const double lp_work = block.work();
-  block.set_ub(7, 3.5);
-  block.impose_integrality({0, 1, 2, 3, 4});
-  check(!block.on_lp_interface(), "still on the interface as a MIP");
-  check(block.num_vars() == d.n && block.num_constrs() == d.m &&
-            block.ub(7) == 3.5,
-        "model lost on the way back");
-  check(block.work() == lp_work, "charged work lost on the way back");
-  code = block.solve(1e6, 0.0, nullptr, tag);
-  check(code == beers::MIPSolverExitCode::OPTIMAL, "MIP solve after the move");
-  check(block.objective_value() >= lp_objective - 1e-9,
-        "MIP optimum below the relaxation");
-  check(block.work() >= lp_work, "charged work went down");
+  block.impose_integrality({});
+  check(!block.is_mip(), "empty integrality made a MIP");
+  bool refused = false;
+  try {
+    block.impose_integrality({0, 1, 2, 3, 4});
+  } catch (const std::exception&) {
+    refused = true;
+  }
+  check(refused, "integrality imposed on a block on the LP interface");
 }
 
 // A block that will get a quadratic objective is never an interface block.

@@ -91,29 +91,18 @@ PadmBlock::to_lp_interface()
   if (lp_->configure(lp_settings_) == LpReturn::kError)
     throw ::beers::util::DefaultException(
       "PadmBlock::to_lp_interface", "the LP backend refused the settings");
-  // The options stay with the solver object (a block that turns MIP comes
-  // back to it); the model lives in the LP instance from here on.
+  // The options stay with the solver object (set-up calls write them
+  // there too); the model lives in the LP instance from here on.
   model_.clearModel();
-}
-
-void
-PadmBlock::to_solver_object()
-{
-  LpModel lp_model;
-  if (lp_->getModel(lp_model) == LpReturn::kError)
-    throw ::beers::util::DefaultException(
-      "PadmBlock::to_solver_object", "the LP backend returned no model");
-  HighsLp lp;
-  HighsLpBackend::toHighsLp(std::move(lp_model), lp);
-  ::beers::util::hgs_check(model_.passModel(std::move(lp)), "passModel");
-  work_carried_ += lp_->effort();
-  lp_.reset();
 }
 
 void
 PadmBlock::impose_integrality(const std::vector<Index>& cols)
 {
-  if (lp_ && !cols.empty()) to_solver_object();
+  // Before the block's first solve only: the host imposes integrality on a
+  // freshly built problem, and a continuous block, once on the LP
+  // interface, never moves back to its solver object.
+  require(cols.empty() || !lp_);
   // batched: the per-column setter is O(num_col) inside the solver
   if (!lp_)
     ::beers::util::hgs_vtype_set(model_, cols, ::beers::util::hgs_integer());
@@ -473,12 +462,6 @@ PadmBlock::max_primal_infeasibility() const
 double
 PadmBlock::work() const
 {
-  return work_carried_ + own_work();
-}
-
-double
-PadmBlock::own_work() const
-{
   return lp_ ? lp_->effort() : HighsLpBackend::blockWorkOf(model_);
 }
 
@@ -555,7 +538,7 @@ PadmBlock::trace(const TraceTag& tag, const Counters& start, double work0,
       now.scan - start.scan,
       now.presolve - start.presolve,
       now.postsolve - start.postsolve,
-      own_work() - work0, clamped ? tick_clamp : 0.0,
+      work() - work0, clamped ? tick_clamp : 0.0,
       clamped ? seen_.iterations : -1.0,
       clamped ? seen_.work : -1.0,
       clamped ? seen_.max_step : -1.0, time_limit, start.run_time,
