@@ -102,6 +102,6 @@ they are; a refit is a measured change of its own.
 | `kBeersLpTickCap`, `kBeersLpTickCapMinIterations` | see header | `BeersLpEditLog.h`, `BeersLpRoute.cpp` `chargeEffort` (cap against the backend's observed native ticks per iteration) | tuned native ticks per iteration |
 | cleanup-lane charge (`WorkMeter`, unscaled) | -- | `BeersLpCleanupLane.cpp` | tuned native ticks per wall second on the median cleanup tree |
 | `kAuxTicksPerScanEntry`, `kAuxTicksPerPresolveWork`, `kAuxTicksPerPostsolveWork`, `kAuxTicksPerLoadEntry`, `kAuxTicksPerLoadCall` | 0.36, 39, 0.85, 15, 980 | `HighsLpBackend.h` (`auxiliaryExtraWork`, `noteLoad`) | tuned ticks the auxiliary LPs book per wall second |
-| PADM policy weights (`kBuildTicksPerPolicyTick`, `kPolicyTicksPerScanEntry`, `kPolicyTicksPerPresolveWork`, `kPolicyTicksPerPostsolveWork`) | 64, 0.25, 26, 0.73 | `beers/padm/padm_reformulation.cpp` (`padm_work`) | tuned PADM block-solve wall |
+| PADM policy weights (`kBuildTicksPerPolicyTick`, `kPolicyTicksPerScanEntry`, `kPolicyTicksPerPresolveWork`, `kPolicyTicksPerPostsolveWork`) | 64, 0.25, 26, 0.73 | `beers/lp_iface/HighsLpBackend.h` (`blockWorkOf`) | tuned PADM block-solve wall |
 | `det_ticks_per_sec()` (`BEERS_TICKS_PER_SEC`) | 2.1e8 | `beers/core/det_effort.hpp`: every deterministic budget | historical HEkk calibration |
 | DVS tick weight and the λ-probe work units | 0.23, see source | `beers/core/dual_vertex_search.cpp`, `beers/mip/HighsLambdaProbe.cpp` | tuned trajectories |

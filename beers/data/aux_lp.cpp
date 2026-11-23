@@ -65,7 +65,7 @@ aux_lp_configure(std::unique_ptr<LpSolverInterface> lp,
           // Console logging follows output_flag.  Its effort() counts the
           // scans, presolve and postsolve too, so the work budgets every
           // auxiliary LP is clamped by see them.
-          backend->setAuxiliaryWork(true);
+          backend->setWorkAccounting(HighsLpWork::kAuxiliary);
           backend->setHighsOptionValue("log_to_console",
                                        settings.output == LpToggle::kOn);
         }
@@ -108,6 +108,23 @@ aux_lp_hints(const LpSolverInterface& lp)
     {
       return lp.routesHints(kLpHintAuxiliary) ? uint32_t(kLpHintAuxiliary)
                                               : uint32_t(kLpHintNone);
+    }
+
+std::unique_ptr<LpSolverInterface>
+make_lp_from(const Highs& source, HighsLpWork work)
+    {
+      std::unique_ptr<LpSolverInterface> lp =
+          createLpSolver(LpNodeEngine::kNone);
+      HighsLpBackend* backend = HighsLpBackend::from(lp.get());
+      if (!backend) return nullptr;
+      // Everything the solver object was configured with (output, threads,
+      // method, tolerances), so the LP solves as that object would have.
+      if (backend->passHighsOptions(source.getOptions()) == HighsStatus::kError)
+        return nullptr;
+      backend->setWorkAccounting(work);
+      if (backend->loadHighsLp(source.getLp()) == LpReturn::kError)
+        return nullptr;
+      return lp;
     }
 
 LpReturn

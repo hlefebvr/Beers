@@ -125,7 +125,7 @@ namespace beers
         /// DETERMINISTIC budget of the next run(), in simplex ticks summed
         /// over every LP it solves (0 = none, the default): each solve is
         /// interrupted once the run's ticks reach it (a simplex-interrupt
-        /// callback, as PadmReformulation::arm_tick_clamp), and the wall
+        /// callback, as the tick clamp of a PADM block solve), and the wall
         /// limit then only carries the run()'s time_cap / deadline safety
         /// net.  ticks_used() is what the last run() spent.
         void set_tick_budget(double ticks) { tick_budget_ = ticks; }

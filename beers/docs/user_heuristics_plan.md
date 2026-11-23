@@ -310,7 +310,7 @@ iteration counts and treat the cap as a safety net. (`ctest beers_user_heur_det`
 heuristic with the machine loaded and requires identical verdicts, objective and nodes.)
   Implementation: `BilevelGreedy::set_tick_budget` interrupts each of the response's LPs with a
   simplex-interrupt callback once the run's ticks reach the budget (as
-  `PadmReformulation::arm_tick_clamp`), the wall limit kept as the built-ins' safety net (the
+  `PadmBlock::solve`), the wall limit kept as the built-ins' safety net (the
   `-t` deadline and `kHeurWallFactor` x the budget, floored at 1 s); the certifier reports the
   dual-repair LP's ticks (its `HighsLambdaCleanupWorker::ticks()` delta) back through
   `HighsCallbackInput::user_solution_cert_ticks`. The per-nonzero floor exists because a

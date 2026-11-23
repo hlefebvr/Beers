@@ -512,7 +512,7 @@ void factory() {
     check(!BeersLpBackend::from(lp.get())->cleanupEnabled(),
           "factory: no cleanup lane");
     const HighsLpBackend* standard = HighsLpBackend::from(lp.get());
-    check(standard && standard->auxiliaryWork(),
+    check(standard && standard->workAccounting() == HighsLpWork::kAuxiliary,
           "factory: auxiliary work accounting");
     // The owner's row.
     LpModel m;

@@ -47,6 +47,20 @@
 //  kOptimizeLp  Highs::optimizeLp(), the MIP layer's minimal LP solve
 enum class HighsLpEntry { kRun = 0, kOptimizeLp };
 
+// What effort() counts on an instance (HighsLpBackend::setWorkAccounting).
+// One mode per instance; the modes do not combine.
+//  kTicks      HEkk's cumulative synthetic ticks only: the MIP's node-LP
+//              route and every LP not marked otherwise (the default).
+//  kAuxiliary  the auxiliary-LP clock (make_aux_lp): the ticks plus the
+//              scan, presolve, postsolve and model-load terms at the kAux*
+//              constants, in synthetic ticks.
+//  kBlock      the PADM block clock: blockWorkOf(), in policy ticks.  Model
+//              loads are not booked (the block was loaded once, before its
+//              first solve, as a solver object it booked none either).
+// Under kAuxiliary and kBlock a request with a work stop also stops its LP
+// presolve on that stop.
+enum class HighsLpWork { kTicks = 0, kAuxiliary, kBlock };
+
 struct HighsLpBackendConfig {
   HighsLpEntry entry = HighsLpEntry::kRun;
   // Passed with Highs::passOptions before anything else, if non-null.
@@ -69,9 +83,8 @@ struct HighsLpBackendConfig {
   // `solver` value for LpMethod::kBarrier: kIpmString (HiGHS chooses),
   // kIpxString or kHipoString (HighsLpRelaxation picks from mip_ipm_solver).
   std::string barrier_solver = kIpmString;
-  // Auxiliary-LP work accounting (setAuxiliaryWork): effort() also counts
-  // the PRICE / CHUZC / CHUZR scans and the LP presolve and postsolve.
-  bool auxiliary_work = false;
+  // What effort() counts (setWorkAccounting).
+  HighsLpWork work = HighsLpWork::kTicks;
 };
 
 class HighsLpBackend : public LpSolverInterface {
@@ -119,7 +132,7 @@ class HighsLpBackend : public LpSolverInterface {
   // postsolve stack undone on the reduced LP's solution and basis, with
   // the basis refined as before the clean-up solve of Highs::run.  The
   // Highs object's solver state is not touched.  On an auxiliary LP
-  // (setAuxiliaryWork) the reduction reports its presolve work in ticks.
+  // (HighsLpWork::kAuxiliary) the reduction reports its presolve work in ticks.
   LpReturn reduceModel(double time_limit, LpReduction& reduction) override;
   LpReturn expandReduced(const LpBasis& reduced_basis,
                          const std::vector<double>& col_value_reduced,
@@ -139,8 +152,15 @@ class HighsLpBackend : public LpSolverInterface {
     return true;
   }
   double ownEffort() const override {
-    return highs_.cumulativeSyntheticTick() +
-           (config_.auxiliary_work ? auxiliaryExtraWork() : 0.0);
+    switch (config_.work) {
+      case HighsLpWork::kAuxiliary:
+        return highs_.cumulativeSyntheticTick() + auxiliaryExtraWork();
+      case HighsLpWork::kBlock:
+        return blockWorkOf(highs_);
+      case HighsLpWork::kTicks:
+        break;
+    }
+    return highs_.cumulativeSyntheticTick();
   }
   // Simplex (dual or primal) honours both; it is also what kDefault means
   // when `solver` is "simplex" or "choose" (HiGHS's LP path takes simplex
@@ -361,34 +381,72 @@ class HighsLpBackend : public LpSolverInterface {
   Highs& highs();
   const Highs& highs() const;
 
-  // ---- Auxiliary-LP work accounting ----------------------------------
-  // On an auxiliary LP (the bilevel heuristics' and services' LPs,
-  // make_aux_lp) effort() counts the work the synthetic ticks leave out:
-  // the PRICE / CHUZC / CHUZR scan entries (Highs::cumulativeScanWork),
-  // the LP presolve's and postsolve's work (Highs::cumulativePresolveWork /
-  // cumulativePostsolveWork) and the model loads (loadWork(): the
-  // nonzeros, rows and columns every load, addRows and addCols hands over,
-  // and the calls), each at a constant number of ticks per unit
-  // calibrated against the ticks these LPs already book per wall second
-  // (kAux* below; measurement in docs/determinism.md).  The PADM block
-  // clock prices the same presolve and postsolve units separately, against
-  // its own policy ticks (kPolicyTicksPerPresolveWork 26 and
-  // kPolicyTicksPerPostsolveWork 0.73, padm_reformulation.cpp).  A request
-  // with a work stop also stops its presolve on that stop.  Off (the
-  // default), effort() is the synthetic ticks only: the MIP's node-LP route
-  // and every other LP keep their clock.  Set before the first solve;
-  // clone() keeps it.
-  void setAuxiliaryWork(bool on) { config_.auxiliary_work = on; }
-  bool auxiliaryWork() const { return config_.auxiliary_work; }
+  // ---- Work accounting --------------------------------------------------
+  // Selects what effort() and a request's work limit count (HighsLpWork).
+  // Set before the first solve; clone() keeps it.
+  void setWorkAccounting(HighsLpWork work) { config_.work = work; }
+  HighsLpWork workAccounting() const { return config_.work; }
+
+  // The auxiliary-LP clock (kAuxiliary; the bilevel heuristics' and
+  // services' LPs, make_aux_lp) adds the work the synthetic ticks leave
+  // out, each at a constant number of ticks per unit calibrated against
+  // the ticks these LPs already book per wall second (measurement:
+  // docs/determinism.md, "Auxiliary-LP clock"):
+  //   synthetic ticks
+  //   + scan entries x kAuxTicksPerScanEntry     (Highs::cumulativeScanWork:
+  //                                               PRICE / CHUZC / CHUZR)
+  //   + presolve units x kAuxTicksPerPresolveWork
+  //   + postsolve units x kAuxTicksPerPostsolveWork
+  //   + loadWork().
   static constexpr double kAuxTicksPerScanEntry = 0.36;
   static constexpr double kAuxTicksPerPresolveWork = 39.0;
   static constexpr double kAuxTicksPerPostsolveWork = 0.85;
   static constexpr double kAuxTicksPerLoadEntry = 15.0;
   static constexpr double kAuxTicksPerLoadCall = 980.0;
-  // Model-load work booked so far, in ticks (0 on an unmarked backend):
+  // Model-load work booked so far, in ticks (0 unless kAuxiliary):
   // kAuxTicksPerLoadEntry per nonzero, row and column loaded plus
   // kAuxTicksPerLoadCall per load / addRows / addCols call.
   double loadWork() const { return load_work_; }
+
+  // The PADM block clock (kBlock; make_lp_from in beers/data/aux_lp.h),
+  // the deterministic clock the heuristic's budgets and its per-solve clamp
+  // are denominated in, in policy ticks (det_ticks_per_sec()):
+  //   update ticks
+  //   + build ticks / kBuildTicksPerPolicyTick
+  //   + scan entries x kPolicyTicksPerScanEntry
+  //   + presolve units x kPolicyTicksPerPresolveWork
+  //   + postsolve units x kPolicyTicksPerPostsolveWork.
+  // Update ticks are HEkk's synthetic ticks (FTRAN / BTRAN / DSE updates);
+  // build ticks the HFactor builds that leave no update tick; scan entries
+  // the PRICE / CHUZC / CHUZR entries visited; presolve and postsolve units
+  // those of Highs::cumulativePresolveWork / cumulativePostsolveWork.  The
+  // calibration of each constant (instances, timings) is in
+  // docs/determinism.md: "Node-PADM work budget inside block solves"
+  // (build ticks), "PADM block solves: PRICE/CHUZC/CHUZR scan work" and
+  // "PADM block presolve and postsolve".
+  static constexpr double kBuildTicksPerPolicyTick = 64.0;
+  static constexpr double kPolicyTicksPerScanEntry = 0.25;
+  static constexpr double kPolicyTicksPerPresolveWork = 26.0;
+  static constexpr double kPolicyTicksPerPostsolveWork = 0.73;
+  // The block work of a solver object: of this backend's own (kBlock), and
+  // of a PADM block that is solved as a whole solver object (a MIP or QP
+  // block).
+  static double blockWorkOf(const Highs& solver) {
+    return solver.cumulativeSyntheticTick() +
+           solver.cumulativeBuildSyntheticTick() / kBuildTicksPerPolicyTick +
+           solver.cumulativeScanWork() * kPolicyTicksPerScanEntry +
+           solver.cumulativePresolveWork() * kPolicyTicksPerPresolveWork +
+           solver.cumulativePostsolveWork() * kPolicyTicksPerPostsolveWork;
+  }
+  // The raw counters behind the work measures and the run clock, of this
+  // instance or of a solver object, for diagnostics (the PADM block trace).
+  struct NativeWork {
+    double update = 0.0, build = 0.0, scan = 0.0;
+    double presolve = 0.0, postsolve = 0.0;
+    double run_time = 0.0;
+  };
+  static NativeWork nativeWorkOf(const Highs& solver);
+  NativeWork nativeWork() const { return nativeWorkOf(highs_); }
 
   // ---- Conversions ---------------------------------------------------------
   // HighsLp -> LpModel (column-wise copy).  kError for a non-continuous
@@ -406,12 +464,19 @@ class HighsLpBackend : public LpSolverInterface {
  protected:
   LpReturn solveNative(const LpSolveRequest& request, double native_work_stop,
                        LpSolveResult& result) override;
-  // Native effort: HEkk's cumulative synthetic tick count, plus on an
-  // auxiliary LP the scan, presolve and postsolve terms (setAuxiliaryWork);
-  // one LP work unit is one tick exactly.
+  // Native effort, as the work accounting selects (HighsLpWork).  One LP
+  // work unit is one unit of that clock exactly.
   double nativeEffort() const override {
-    return highs_.cumulativeSyntheticTick() + external_effort_ +
-           (config_.auxiliary_work ? auxiliaryExtraWork() : 0.0);
+    switch (config_.work) {
+      case HighsLpWork::kAuxiliary:
+        return highs_.cumulativeSyntheticTick() + external_effort_ +
+               auxiliaryExtraWork();
+      case HighsLpWork::kBlock:
+        return blockWorkOf(highs_) + external_effort_;
+      case HighsLpWork::kTicks:
+        break;
+    }
+    return highs_.cumulativeSyntheticTick() + external_effort_;
   }
   double auxiliaryExtraWork() const {
     return kAuxTicksPerScanEntry * highs_.cumulativeScanWork() +
@@ -420,9 +485,9 @@ class HighsLpBackend : public LpSolverInterface {
            load_work_;
   }
   // Book one model load of `entries` nonzeros, rows and columns
-  // (auxiliary LPs only).
+  // (kAuxiliary only).
   void noteLoad(double entries) {
-    if (config_.auxiliary_work)
+    if (config_.work == HighsLpWork::kAuxiliary)
       load_work_ += kAuxTicksPerLoadEntry * entries + kAuxTicksPerLoadCall;
   }
   double nativeEffortPerUnit() const override { return 1.0; }

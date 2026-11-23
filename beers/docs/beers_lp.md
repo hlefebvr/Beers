@@ -1427,7 +1427,7 @@ rules on the same LPs, plus an enigma-shaped badly scaled LP), adapter test
   work divided by the scale; cleanup lane: the remaining work), so a
   deterministic budget binds on the charged quantity itself.
 - The node route's clock is the synthetic ticks plus this charge only. The
-  auxiliary-LP terms (scans, presolve, postsolve; `setAuxiliaryWork`, 2026-11-16,
+  auxiliary-LP terms (scans, presolve, postsolve; `HighsLpWork::kAuxiliary`, 2026-11-16,
   determinism.md "Auxiliary-LP clock") are set by `make_aux_lp` on the
   bilevel heuristics' LPs and are off on the node-LP backend and the
   λ-cleanup lane's instance.

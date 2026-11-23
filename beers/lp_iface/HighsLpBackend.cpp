@@ -409,7 +409,7 @@ LpReturn HighsLpBackend::reduceModel(double time_limit,
   r->component.init(lp, r->timer);
   r->component.options_ = &r->options;
   const HighsPresolveStatus status = r->component.run();
-  if (config_.auxiliary_work)
+  if (config_.work == HighsLpWork::kAuxiliary)
     reduction.work =
         kAuxTicksPerPresolveWork *
         (double(lp.a_matrix_.numNz()) +
@@ -1478,15 +1478,25 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
   // After the options are in, so a refused request leaves the basis alone.
   if (request.start == LpStart::kCold) highs_.clearSolver();
   armCallback(native_request, native_work_stop);
-  // An auxiliary LP's presolve is counted work, so a work stop bounds it
-  // too: what is left of the stop, in presolve units.
+  // Under the auxiliary and the block clock the presolve is counted work,
+  // so a work stop bounds it too: what is left of the stop, in presolve
+  // units.
   struct PresolveLimitScope {
     Highs* highs = nullptr;
     ~PresolveLimitScope() {
       if (highs) highs->setPresolveWorkLimit(kHighsInf);
     }
   } presolve_limit_scope;
-  if (config_.auxiliary_work && native_work_stop < kLpInf) {
+  if (config_.work == HighsLpWork::kBlock && native_work_stop < kLpInf) {
+    // The request's own limit where that is the stop (no deadline): the
+    // difference to the stop would round.
+    const double left = request.work_deadline < kLpInf
+                            ? std::max(0.0, native_work_stop - nativeEffort())
+                            : request.work_limit;
+    highs_.setPresolveWorkLimit(left / kPolicyTicksPerPresolveWork);
+    presolve_limit_scope.highs = &highs_;
+  } else if (config_.work == HighsLpWork::kAuxiliary &&
+             native_work_stop < kLpInf) {
     highs_.setPresolveWorkLimit(
         std::max(0.0, native_work_stop - nativeEffort()) /
         kAuxTicksPerPresolveWork);
@@ -1517,6 +1527,17 @@ LpReturn HighsLpBackend::currentSolveState(LpSolveResult& state) const {
   }
   fillResult(HighsStatus::kOk, state);
   return highs_.getInfo().valid ? LpReturn::kOk : LpReturn::kWarning;
+}
+
+HighsLpBackend::NativeWork HighsLpBackend::nativeWorkOf(const Highs& solver) {
+  NativeWork work;
+  work.update = solver.cumulativeSyntheticTick();
+  work.build = solver.cumulativeBuildSyntheticTick();
+  work.scan = solver.cumulativeScanWork();
+  work.presolve = solver.cumulativePresolveWork();
+  work.postsolve = solver.cumulativePostsolveWork();
+  work.run_time = solver.getRunTime();
+  return work;
 }
 
 // ---- Results --------------------------------------------------------------------

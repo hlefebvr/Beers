@@ -464,6 +464,7 @@ set(highs_sources
     ../beers/data/model_builder.cpp
     ../beers/data/solution_handler.cpp
     ../beers/padm/padm_heuristic.cpp
+    ../beers/padm/padm_block.cpp
     ../beers/padm/padm_reformulation.cpp
     model/HighsHessian.cpp
     model/HighsHessianUtils.cpp
@@ -667,6 +668,7 @@ set(highs_headers
     ../beers/data/model_builder.h
     ../beers/data/solution_handler.h
     ../beers/padm/padm_heuristic.h
+    ../beers/padm/padm_block.h
     ../beers/padm/padm_reformulation.h
     model/HighsHessian.h
     model/HighsHessianUtils.h

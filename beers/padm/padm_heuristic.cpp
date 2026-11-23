@@ -518,7 +518,7 @@ void
 PadmHeuristic::eval_bilevel_feasible()
       {
 	is_bilevel_feasible_ = (std::fabs(rel_strong_duality_error_) <= strong_duality_error_tol_);
-	// The gap alone is a certificate only because model_1st_ is the
+	// The gap alone is a certificate only because the 1st block is the
 	// high-point relaxation with every UL and LL primal row HARD: that is
 	// what makes each lambda_i * slack_i term non-negative, so a zero gap
 	// forces every term to zero rather than letting a positive and a
@@ -737,7 +737,7 @@ PadmHeuristic::remaining_time(const Options& options)
 	// verdict into a budget that actually bites.
 	//
 	// Under BEERS_DETERMINISTIC the clamp is enforced in TICKS instead
-	// (solve_tick_clamp -> PadmReformulation::arm_tick_clamp): converting
+	// (solve_tick_clamp -> the work limit of PadmBlock::solve): converting
 	// probe ticks to seconds at the reference rate makes the truncation
 	// point a race against machine speed, and on xuLarge1000-1 that race
 	// alone flipped the whole B&B tree between 119 and 557 nodes
