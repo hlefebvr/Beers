@@ -544,17 +544,29 @@ PadmBlock::trace(const TraceTag& tag, const Counters& start, double work0,
   // BEERS_PADM_SUBSOLVE_TRACE: one line per LP or QP block solve.  A
   // solve's work is update ticks + build ticks / 64 + scan entries x 0.25
   // + presolve units x 26 + postsolve units x 0.73 (the block work of the
-  // LP backend), the measure work() and the clamp both use; update, build
-  // (already / 64), scan, presolve and postsolve (raw units) are printed
-  // apart.  (A per-iteration pricing floor in place of the scan term was
+  // LP backend) plus, on a routed block, the engine's charge; it is the
+  // measure work() and the clamp both use.  update, build (already / 64),
+  // scan, presolve and postsolve (raw units) and the engine's charge are
+  // printed apart.  (A per-iteration pricing floor in place of the scan term was
   // measured and dropped: docs/measured_negatives.md.)
   const Counters now = counters();
+  // What the standard solver's counters account for, and the rest: the
+  // charge of the engine on a routed block (0 on any other).
+  const double solve_work = work() - work0;
+  const double standard_work =
+    (now.update - start.update)
+    + (now.build - start.build) / HighsLpBackend::kBuildTicksPerPolicyTick
+    + (now.scan - start.scan) * HighsLpBackend::kPolicyTicksPerScanEntry
+    + (now.presolve - start.presolve)
+        * HighsLpBackend::kPolicyTicksPerPresolveWork
+    + (now.postsolve - start.postsolve)
+        * HighsLpBackend::kPolicyTicksPerPostsolveWork;
   const long long nz = lp_ ? (long long)lp_->numNonzeros()
                            : (long long)model_.getLp().a_matrix_.numNz();
   std::fprintf(stderr,
       "[padm-sub] %s m=%d n=%d nz=%lld status=%d it=%.17g "
       "update=%.17g build=%.17g scan=%.17g presolve=%.17g "
-      "postsolve=%.17g work=%.17g clamp=%.17g "
+      "postsolve=%.17g engine=%.17g work=%.17g clamp=%.17g "
       "cb_it=%.17g cb_work=%.17g cb_max_step=%.17g time_limit=%.17g "
       "run_time0=%.17g "
       "wall=%.17g inst=%p total=%.17g\n", tag.block,
@@ -564,7 +576,7 @@ PadmBlock::trace(const TraceTag& tag, const Counters& start, double work0,
       now.scan - start.scan,
       now.presolve - start.presolve,
       now.postsolve - start.postsolve,
-      work() - work0, clamped ? tick_clamp : 0.0,
+      solve_work - standard_work, solve_work, clamped ? tick_clamp : 0.0,
       clamped ? seen_.iterations : -1.0,
       clamped ? seen_.work : -1.0,
       clamped ? seen_.max_step : -1.0, time_limit, start.run_time,
