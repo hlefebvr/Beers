@@ -3233,6 +3233,32 @@ they are not re-reported.
   the row state is cache-resident (40-82 KB) and the best record cuts the entry loop's cycles
   by 5-15 %, i.e. 3-10 % of apply + undo. The loop is bound by its own dependent arithmetic
   and checks, not by the layout.
+- **"The engine's integer-root re-solves reach a worse vertex than the standard solver's"**
+  (the trees that the root hint, `bilevel_node_lp_root_resolves` on integer and sub-MIP roots,
+  grew on general30-20-20-20-20-3, 2AP05-22, tree-50_1-5-5_007; 2026-11-23). Measured with a
+  per-round dump of the root LP (point, duals, basis) under `-r mip-lp`: the engine and the
+  standard solver reach the same objective in every separation round. On general30 the
+  primal point is also the same through six rounds after the first pair restart. At the
+  sixth round's primal-degenerate vertex the two bases differ in two columns (one degenerate
+  basic swapped for a nonbasic), so the duals differ by up to 22. The engine's basis yields
+  one more complementarity cut, and the root bound goes to 58.76 against 53.43. CLNS pins
+  41 pairs at that point instead of 44, finds no incumbent, the 34 % reduced-cost restart
+  does not fire, and the tree runs without an incumbent. The root does not depend on the
+  seed there, so the five-seed loss is one decision. On tree-50 and rndgraph-80_1 the first
+  re-solve lands on another optimal vertex of the same objective, with a higher final root
+  bound and fewer fractional columns on the engine. Over 43 roots the engine's root bound
+  and incumbent are better and worse about equally often. The standard solver repeats the
+  loss under a changed cost-perturbation multiplier
+  (`dual_simplex_cost_perturbation_multiplier=0.5`, root route off): general30 takes the
+  engine's path to 58.76 with CLNS dry and solves 3 of 5 against 5 of 5. Five seeds, nodes,
+  geometric mean against the reference (233d665f66): engine roots ap 0.98 / net 1.12 /
+  mkp 0.99; standard roots at multiplier 0.5: 0.97 / 0.98 / 1.16; at multiplier 2:
+  0.95 / 1.00 / 1.11. At multiplier 2 mod010-0.1 takes 2.4x the nodes and 2AP05-22 0.53x;
+  the engine roots give 0.70x and 4.5x. The moved trees are the spread among equally
+  optimal root bases. No exit clean-up or basis defect was found, so no engine change was
+  made. Per-instance seed panels cannot separate a root rule from this spread on instances
+  whose root is seed-invariant.
+  (pin-node-lp report on lane caps and root hints, section 9)
 
 ---
 
