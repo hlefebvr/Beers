@@ -696,12 +696,6 @@ void caseCorrectness() {
                         what + ": recoveries with the joint LP ran (" +
                             std::to_string(k.nodeRelaxation("recoveries")) +
                             ")");
-    if (c.mask & kScrambleDuals)
-      beers_test::check(k.nodeRelaxation("lambda completions") > 0,
-                        what + ": lambda completions ran (" +
-                            std::to_string(k.nodeRelaxation(
-                                "lambda completions")) +
-                            ")");
     if (c.mask & kHideJoint)
       beers_test::check(k.nodeRelaxation("pool separations") > 0,
                         what + ": pool-only separations ran (" +
@@ -739,6 +733,30 @@ void caseCorrectness() {
     dumpOnFailure(h);
   }
 
+  // Scrambled lambda: the lambda completion runs before a leaf claim.  On
+  // the serial KKT instance under -r lp-lp a completion succeeds on about one
+  // leaf in 400 (the scrambled points rarely admit a KKT completion), so the
+  // rule is checked on bmilplib_110_10 under -r mip-lp: 10 completions of
+  // about 2550 attempts there, the default's optimum.
+  {
+    const Run d = runChild("kkt default \"" + kktRestart + "\" mip-lp 1");
+    const Run h = runChild("kkt " + std::to_string(kScrambleDuals) + " \"" +
+                           kktRestart + "\" mip-lp 1", "BEERS_VERBOSE=1");
+    const std::string what = "scrambled lambda, mip-lp";
+    beers_test::check(d.result["status"] == "Optimal" &&
+                          h.result["status"] == "Optimal" &&
+                          sameObjective(h.value("objective"),
+                                        d.value("objective")),
+                      what + ": the default's optimum " +
+                          d.result["objective"] + ", got " +
+                          h.result["status"] + " " + h.result["objective"]);
+    beers_test::check(h.nodeRelaxation("lambda completions") > 0,
+                      what + ": lambda completions ran (" +
+                          std::to_string(h.nodeRelaxation(
+                              "lambda completions")) +
+                          ")");
+    dumpOnFailure(h);
+  }
   // -r mip-lp, integer leader columns: the default's optimum in this run.
   {
     const Run d = runChild("kkt default \"" + kktRestart + "\" mip-lp 1");
