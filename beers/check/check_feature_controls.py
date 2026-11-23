@@ -174,15 +174,16 @@ assert re.search(r"^  Deterministic +no$", out, re.M), out
 # Raw thread settings reach the actual MIP scheduling policy, including when
 # they override -j. Compare the runtime diagnostic with the banner; checking
 # only the latter previously missed a serial tree behind a parallel header.
+# The Tree search row names the setting that decided the tree.
 for args, threads, parallel, row in (
     (["-j", "2"], 2, True, "parallel; serial with pairs and integer columns"),
     (["-o", "threads=2"], 2, True, "parallel; serial with pairs and integer columns"),
     (["-j", "2", "-o", "threads=1"], 1, False, None),
-    (["-o", "threads=2", "-o", "parallel=off"], 2, False, "serial"),
-    (["-o", "threads=2", "-o", "parallel=choose"], 2, False, "serial"),
+    (["-o", "threads=2", "-o", "parallel=off"], 2, False, "serial (parallel=off)"),
+    (["-o", "threads=2", "-o", "parallel=choose"], 2, False, "serial (parallel=choose)"),
     (["--serial-tree", "-o", "threads=2"], 2, False, "serial"),
     (["--serial-tree", "-o", "threads=2", "-o", "parallel=on"], 2, True,
-     "parallel (requested)"),
+     "parallel (parallel=on overrides bilevel_parallel_tree=off)"),
     (["--parallel-tree", "-o", "threads=2"], 2, True, "parallel (requested)"),
     (["-o", "threads=2", "-o", "parallel=on"], 2, True, "parallel (requested)"),
 ):
@@ -193,6 +194,9 @@ for args, threads, parallel, row in (
                      r" +tree-search=" + expected, out), out
     if row:
         assert re.search(r"^  Tree search +" + re.escape(row) + r"$", out, re.M), out
+    if "--serial-tree" in args and "parallel=on" in args:
+        assert ("bilevel_parallel_tree=off (explicit; overridden by parallel=on)"
+                in features(out)), out
 
 rows = features(run([]))
 assert rows[0] == "all defaults", rows

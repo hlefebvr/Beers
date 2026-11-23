@@ -587,15 +587,20 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
             (effective_threads == 1 ? ", serial scheduling" : ", parallel scheduling"));
         // Tree parallelism is its own switch (bilevel_parallel_tree);
         // say so whenever there is more than one thread, so a -j run
-        // without it cannot be misread as a parallel tree search.  By
-        // default the parallel tree
+        // without it cannot be misread as a parallel tree search.  The row
+        // names the setting that decided it.  By default the parallel tree
         // is not used on a model with pairs and integer columns, which the
         // model decides after this banner: the Branch-and-bound block then
         // names the tree that runs (HighsTreeSearchDriver::serialTreeReason).
         if (effective_threads > 1)
           {
             if (resolved.parallel != kHighsOnString)
-              std::cout << lg::log_row("Tree search", "serial");
+              std::cout << lg::log_row("Tree search", scheduling.raw_parallel
+                  ? "serial (parallel=" + resolved.parallel + ")"
+                  : std::string("serial"));
+            else if (scheduling.raw_parallel && !resolved.bilevel_parallel_tree)
+              std::cout << lg::log_row("Tree search",
+                  "parallel (parallel=on overrides bilevel_parallel_tree=off)");
             else if (scheduling.requested)
               std::cout << lg::log_row("Tree search", "parallel (requested)");
             else
@@ -697,8 +702,17 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
         // only final explicit settings that differ from the preset baseline.
         if (verbose)
           {
-            const std::vector<std::string> rows = feature_control_banner_rows(
+            std::vector<std::string> rows = feature_control_banner_rows(
                 resolved, run_threads(resolved), set_by_preset, &options);
+            // A raw `parallel` decides the tree over bilevel_parallel_tree;
+            // the row of a switch it contradicts says so.
+            const bool tree_on = resolved.parallel == kHighsOnString;
+            if (scheduling.raw_parallel && run_threads(resolved) > 1 &&
+                tree_on != bool(resolved.bilevel_parallel_tree))
+              for (std::string& row : rows)
+                if (row.rfind("bilevel_parallel_tree=", 0) == 0 && row.back() == ')')
+                  row.insert(row.size() - 1,
+                             "; overridden by parallel=" + resolved.parallel);
             for (std::size_t i = 0; i < rows.size(); ++i)
               std::cout << (i == 0 ? lg::log_row("Features", rows[i])
                                    : lg::log_row_cont(rows[i]));
