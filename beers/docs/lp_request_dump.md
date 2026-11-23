@@ -231,9 +231,18 @@ LPREPLAY dump= class= occurrence= arm= status= objective= iterations=
 - `k_*`: shares of the engine solve's cycles per kernel, with
   `BEERS_LP_TIMERS=1` (x86-64; the counters cost a few percent of the
   engine's wall).
+- `a_*` (engine arms): the solve's iteration anatomy from the engine's
+  counters: dual and primal iterations (`a_dual`, `a_primal`, of which
+  primal phase 1 `a_p1prim`; dual phase-1 iterations `a_p1dual` and runs
+  `a_p1runs`), zero dual / primal steps (`a_ddegen`, `a_pdegen`), bound
+  flips, cost shifts by source (all `a_shifts`; install, ratio test,
+  entry-perturbation repair, phase-1 leftovers, Harris group, passed
+  candidates), entry and tie-ladder perturbation, stalls, rejected rows,
+  recovery iterations, refactors by reason (`a_ref_*`).
 
 Per dump also `LPREPLAY_DUMP` (what the file holds, with the captured
-outcome), with several arms or `--agree` `LPREPLAY_AGREE` (definitive
+outcome and seconds, and `presolve`: the LP presolve the request runs with,
+from its toggle or the backend default; -1 when neither tells), with several arms or `--agree` `LPREPLAY_AGREE` (definitive
 statuses Optimal / Infeasible / Unbounded must be equal, Optimal objectives
 within `--tolerance`, default 1e-6 relative; `--agree` makes a disagreement
 exit status 2), when the `native` and the `beers-lp` arm both end Optimal

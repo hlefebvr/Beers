@@ -26,7 +26,8 @@
 //            refused= wall=
 //            load_s= presolve_s= reduced_rows= reduced_cols= rows= cols= nnz=
 //            [k_<kernel>= shares of the Beers LP solve's cycles, with
-//            BEERS_LP_TIMERS=1]
+//            BEERS_LP_TIMERS=1] [a_<counter>= the engine solve's iteration
+//            anatomy, engine arms]
 // plus, per dump, LPREPLAY_DUMP (what the file holds), LPREPLAY_AGREE (with
 // --agree or several arms), LPREPLAY_VERTEX (the native and the Beers LP arm
 // both Optimal: their vertices compared), LPREPLAY_CAPTURED
@@ -509,6 +510,69 @@ std::string kernelShares(const beers::lp::DualSimplex& ds, const beers::lp::Coun
   return s;
 }
 
+// The solve's iteration anatomy (counter deltas): dual and primal
+// iterations by kind, degenerate steps, bound flips, shifts, phase 1,
+// refactors by reason, recoveries.
+std::string anatomy(const beers::lp::DualSimplex& ds, const beers::lp::Counters& b) {
+  const auto& c = ds.counters();
+  int64_t recovery = 0;
+  for (int k = 0; k < beers::lp::kRecoveryCount; ++k)
+    recovery += c.recoveryIterations[k] - b.recoveryIterations[k];
+  char buf[768];
+  std::snprintf(
+      buf, sizeof buf,
+      " a_dual=%lld a_primal=%lld a_p1prim=%lld a_p1dual=%lld a_ddegen=%lld a_pdegen=%lld "
+      "a_flipit=%lld a_flips=%lld a_shifts=%lld a_shiftremovals=%lld a_cleanups=%lld "
+      "a_tiepert=%lld a_ladderit=%lld a_entrypert=%lld a_entryshifts=%lld a_stalls=%lld "
+      "a_rejected=%lld a_accfail=%lld a_recovery_it=%lld a_artif=%lld a_weightseeds=%lld "
+      "a_ref_count=%lld a_ref_eta=%lld a_ref_acc=%lld a_ref_rej=%lld a_ref_cost=%lld a_ref_ft=%lld",
+      (long long)(c.iterations - b.iterations),
+      (long long)(c.primalIterations - b.primalIterations),
+      (long long)(c.primalPhase1Iterations - b.primalPhase1Iterations),
+      (long long)(c.phase1Iterations - b.phase1Iterations),
+      (long long)(c.dualDegenerate - b.dualDegenerate),
+      (long long)(c.primalDegenerate - b.primalDegenerate),
+      (long long)(c.flipIterations - b.flipIterations),
+      (long long)(c.boundFlips - b.boundFlips), (long long)(c.costShifts - b.costShifts),
+      (long long)(c.shiftRemovals - b.shiftRemovals),
+      (long long)(c.primalCleanups - b.primalCleanups),
+      (long long)(c.tiePerturbations - b.tiePerturbations),
+      (long long)(c.tieLadderIterations - b.tieLadderIterations),
+      (long long)(c.entryPerturbations - b.entryPerturbations),
+      (long long)(c.entryShifts - b.entryShifts), (long long)(c.stalls - b.stalls),
+      (long long)(c.rejectedRows - b.rejectedRows),
+      (long long)(c.accuracyFailures - b.accuracyFailures), (long long)recovery,
+      (long long)(c.artificialBounds - b.artificialBounds),
+      (long long)(c.weightSeeds - b.weightSeeds),
+      (long long)(c.refactorReasons[int(beers::lp::RefactorReason::kUpdateCount)] -
+                  b.refactorReasons[int(beers::lp::RefactorReason::kUpdateCount)]),
+      (long long)(c.refactorReasons[int(beers::lp::RefactorReason::kEtaWork)] -
+                  b.refactorReasons[int(beers::lp::RefactorReason::kEtaWork)]),
+      (long long)(c.refactorReasons[int(beers::lp::RefactorReason::kAccuracy)] -
+                  b.refactorReasons[int(beers::lp::RefactorReason::kAccuracy)]),
+      (long long)(c.refactorReasons[int(beers::lp::RefactorReason::kUpdateRejected)] -
+                  b.refactorReasons[int(beers::lp::RefactorReason::kUpdateRejected)]),
+      (long long)(c.refactorReasons[int(beers::lp::RefactorReason::kCost)] -
+                  b.refactorReasons[int(beers::lp::RefactorReason::kCost)]),
+      (long long)(c.refactorReasons[int(beers::lp::RefactorReason::kFtLimit)] -
+                  b.refactorReasons[int(beers::lp::RefactorReason::kFtLimit)]));
+  std::string out = buf;
+  std::snprintf(buf, sizeof buf,
+                " a_p1runs=%lld a_p1trig=%lld a_sh_install=%lld a_sh_ratio=%lld a_sh_repair=%lld "
+                "a_sh_leftover=%lld a_sideflips=%lld a_sh_passed=%lld a_sh_harris=%lld a_sh_edit=%lld "
+                "a_p1samples=%lld a_shsamples=%lld a_dualrefines=%lld a_verifyfail=%lld",
+                (long long)(c.phase1Runs - b.phase1Runs), (long long)(c.phase1Triggers - b.phase1Triggers),
+                (long long)(c.shiftsInstall - b.shiftsInstall), (long long)(c.shiftsRatio - b.shiftsRatio),
+                (long long)(c.perturbRepairShifts - b.perturbRepairShifts),
+                (long long)(c.phase1Leftovers - b.phase1Leftovers),
+                (long long)(c.sideFlipsAtStart - b.sideFlipsAtStart),
+                (long long)(c.shiftsPassed - b.shiftsPassed), (long long)(c.shiftsHarris - b.shiftsHarris),
+                (long long)(c.shiftsEdit - b.shiftsEdit), (long long)(c.phase1Samples - b.phase1Samples),
+                (long long)(c.phase1ShiftSamples - b.phase1ShiftSamples),
+                (long long)(c.dualRefines - b.dualRefines), (long long)(c.verifyFailures - b.verifyFailures));
+  return out + buf;
+}
+
 // One Beers LP solve of `model`: from `basis` (invalid: slack) after a
 // fresh configure and load, or (`warm`) as a warm solve of the state `ds`
 // holds, with the full bound diff against that state (the order in which
@@ -591,7 +655,7 @@ void engineSolve(const LpModel& model, const LpBasis& basis, const LpRequestDump
   out.definitive = res.status == beers::lp::Status::kOptimal ||
                    res.status == beers::lp::Status::kInfeasible ||
                    res.status == beers::lp::Status::kUnbounded;
-  out.kernels = kernelShares(ds, counters0, cycles);
+  out.kernels = kernelShares(ds, counters0, cycles) + anatomy(ds, counters0);
   if (res.status == beers::lp::Status::kOptimal) {
     LpBasis b;
     ds.getBasis(b);
@@ -981,7 +1045,7 @@ int main(int argc, char** argv) {
         "LPREPLAY_DUMP dump=%s version=%u class=%s occurrence=%lld serial=%lld backend=%s "
         "rows=%d cols=%d nnz=%lld basis=%d start=%s method=%d hints=%u cutoff=%.17g "
         "iteration_limit=%lld outcome=%s captured_status=%s captured_iterations=%lld "
-        "captured_route=%d engine_flags=%u complete=%d\n",
+        "captured_route=%d engine_flags=%u complete=%d presolve=%d captured_seconds=%.6f\n",
         baseName(path).c_str(), d.version, d.class_name.c_str(), (long long)d.occurrence,
         (long long)d.serial, lpBackendName(d.backend), int(d.model.num_row), int(d.model.num_col),
         (long long)d.model.a_index.size(), d.basis.valid ? 1 : 0,
@@ -990,7 +1054,15 @@ int main(int argc, char** argv) {
         d.has_outcome ? "yes" : "no", d.has_outcome ? lpStatusKey(d.outcome.status) : "-",
         (long long)(d.has_outcome ? d.outcome.simplex_iterations : -1),
         d.has_outcome ? int(d.outcome.route) : -1, d.has_outcome ? d.outcome.engine_flags : 0u,
-        d.complete ? 1 : 0);
+        d.complete ? 1 : 0,
+        // The LP presolve the request runs with: the request's toggle, else
+        // the backend's default (0 off, 1 on, -1 unknown).
+        d.request.presolve == LpToggle::kOn    ? 1
+        : d.request.presolve == LpToggle::kOff ? 0
+        : d.defaults.presolve == LpToggle::kOn ? 1
+        : d.defaults.presolve == LpToggle::kOff ? 0
+                                                : -1,
+        d.has_outcome ? d.outcome.seconds : -1.0);
     std::fflush(stdout);
     if (o.roundtrip && !roundtrip(path, d)) failed = true;
     std::vector<Outcome> rs;
