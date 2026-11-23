@@ -232,7 +232,11 @@ at least 1.05 times the node point's violated pairs. The incumbent condition is 
 resolve every pair; on models whose incumbents come from that overlay, `face` without an
 incumbent finds none. "An incumbent" is read as a finite upper limit, so an objective cutoff
 set by the user counts as one. The decision is taken once per solve: an incumbent found later
-does not turn `face` on. The ratio test still depends on the vertex the LP solver returned.
+does not turn `face` on. So a model whose root heuristics find nothing branches on the node
+point for the whole solve, even if the overlay delivers an incumbent at that very node, and
+on models whose root heuristics succeed only on some seeds the choice varies with the seed.
+Deferring the decision until an incumbent exists is the alternative; it is not measured. The
+ratio test still depends on the vertex the LP solver returned.
 The measurements are in [solver_options.md](solver_options.md); ctests
 `beers_branching_point_auto_no_incumbent` and `beers_branching_point_auto_incumbent`.
 

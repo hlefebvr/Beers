@@ -339,17 +339,19 @@ if(BUILD_BEERS)
   # The automatic branching-point rule (branching_policies.md, section 7)
   # needs an incumbent at the first tree branching before it may choose the
   # face point.  bmilplib_410_8 under -r mip-lp has none there, and its
-  # violated-pair ratio (40 against 38) alone would turn the rule on: the
+  # violated-pair ratio (40 at the canonical point against 38 at the node
+  # point) alone would turn the rule on: the
   # decision must be the node point, taken before the face LP (canonical
   # point -1).  The run stops on a node limit, not on the clock.  The test
   # tells the incumbent condition from the ratio test only while that ratio
   # stays at or above 1.05 on this instance.  OR10x500-0.50_6.dat-0 under
-  # -r lp-lp has an incumbent: the ratio test still runs and decides.
-  # This branch's cold route (bilevel_node_lp_cold_solves) gives
-  # OR10x100-0.50_10.dat-50, the instance of this test on main, 29 violated
-  # pairs at the first branching, below the 30 the rule needs, and its run
-  # decides before the face LP; OR10x500-0.50_6.dat-0 has 130 there (139 at
-  # the canonical point) from either root vertex.
+  # -r lp-lp has an incumbent: the ratio test still runs and decides (130
+  # violated pairs at the node point, 139 at the canonical point, from either
+  # root vertex; below 30 the rule would decide before the face LP and this
+  # test would fail).  The cold route (bilevel_node_lp_cold_solves) gives
+  # OR10x100-0.50_10.dat-50, the instance main used for this test, 29
+  # violated pairs at the first branching, and its run decides before the
+  # face LP.
   add_test(
     NAME beers_branching_point_auto_no_incumbent
     COMMAND $<TARGET_FILE:beers>
@@ -366,7 +368,7 @@ if(BUILD_BEERS)
             -r lp-lp -t 60 -j 1 -V
   )
   set_tests_properties(beers_branching_point_auto_incumbent PROPERTIES
-    PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): o[nf]+ \\([^\n]*incumbent yes, violated pairs at first branching [0-9]+, at its canonical point [0-9]+\\)")
+    PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): (on|off) \\([^\n]*incumbent yes, violated pairs at first branching [0-9]+, at its canonical point [0-9]+\\)")
 
   # The node queue's self-check on a 1,400-node tree: every queued stack
   # against the domain's reduction, every pop against the stack queued, and
