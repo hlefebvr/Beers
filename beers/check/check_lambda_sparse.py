@@ -101,8 +101,7 @@ def main():
     parser.add_argument("--parallel", action="store_true")
     args = parser.parse_args()
     if args.parallel:
-        # BEERS_DETERMINISTIC=1 (the default) schedules -j 2 serially; the
-        # parallel worker schedule is its =0 arm.
+        # An explicit -j 2 selects the parallel worker schedule.
         run(args.solver, args.instance, 2, deterministic="0")
     else:
         sparse = run(args.solver, args.instance, 1)

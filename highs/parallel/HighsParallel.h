@@ -17,18 +17,21 @@ namespace parallel {
 
 using mutex = HighsMutex;
 
-inline void initialize_scheduler(int numThreads = 0) {
-  if (numThreads == 0) {
+// The size of a scheduler started for threads = 0 (automatic).
+inline int default_num_threads() {
 #ifdef HIGHS_NO_DEFAULT_THREADS
-    numThreads = 1;
+  return 1;
 #else
-    // hardware_concurrency() reads /sys on glibc (three syscalls);
-    // this runs on every Highs::run() call, so query it once
-    static const int default_threads =
-        (std::thread::hardware_concurrency() + 1) / 2;
-    numThreads = default_threads;
+  // hardware_concurrency() reads /sys on glibc (three syscalls);
+  // this runs on every Highs::run() call, so query it once
+  static const int default_threads =
+      (std::thread::hardware_concurrency() + 1) / 2;
+  return default_threads;
 #endif
-  }
+}
+
+inline void initialize_scheduler(int numThreads = 0) {
+  if (numThreads == 0) numThreads = default_num_threads();
   HighsTaskExecutor::initialize(numThreads);
 }
 

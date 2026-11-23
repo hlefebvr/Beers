@@ -656,6 +656,15 @@ if(BUILD_BEERS)
             --instances "${PROJECT_SOURCE_DIR}/check/instances")
   set_tests_properties(beers_plain_mip_identity PROPERTIES TIMEOUT 600)
 
+  # The tree a -j 2 run gets (parallel_tree_search.md, interim rule): a
+  # model with pairs and integer columns keeps the serial tree and finds the
+  # -j 1 optimum, --parallel-tree gives it the asynchronous tree, and
+  # a pure-pair model gets the asynchronous tree by default.  Worker 1's busy
+  # time in the [worker-profile] line proves that the tree really fanned out.
+  add_test(NAME beers_parallel_tree_rule
+           COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_parallel_tree_rule.py"
+                   "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+
   # The three feature controls that have no former variable, each switched
   # off, must keep the reference optimum: the complementarity tightening in
   # presolve (the pair release still runs), the parallel root probe and the
