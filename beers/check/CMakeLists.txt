@@ -301,13 +301,14 @@ if(BUILD_BEERS)
   # Stock mip-lp restarts after SD delivery exercise the postsolve row map
   # when rebuilding an incumbent. The optimum was verified with restarts off.
   # Require restart #2 so a solve with only one restart cannot pass.
-  # With the engine's root vertex seeds 0 and 1 restart once and seeds 2 to 5
-  # twice, hence seed 2.
+  # The scenario belongs to the standard solver's root vertex: with the cold
+  # route's root (bilevel_node_lp_cold_solves) no seed from 0 to 5 restarts
+  # this instance, so the test runs with the cold route off.
   _beers_test(beers_miblp_20_15_50_0110_10_10 "benchmark-pure-integer/miblp_20_15_50_0110_10_10" 30
             "_miplp_restarts"
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum -165.947368
-            --solver-arg=--seed --solver-arg=2
+            --solver-arg=-o --solver-arg=bilevel_node_lp_cold_solves=false
             --require "^.pair-restart. #2 ")
 
   # Restart presolve merges parallel SD rows on this instance. Require SD
@@ -338,7 +339,9 @@ if(BUILD_BEERS)
   # violated-pair ratio (40 against 38) alone would turn the rule on: the
   # decision must be the node point, taken before the face LP (canonical
   # point -1).  OR10x100-0.50_10.dat-50 under -r lp-lp has an incumbent: the
-  # ratio test still runs and decides.
+  # other conditions decide (with the cold route's root vertex the count of
+  # violated pairs is 29, below the 30 the rule needs, and no face LP runs;
+  # with the standard solver's it is 34 and the ratio test runs).
   add_test(
     NAME beers_branching_point_auto_no_incumbent
     COMMAND $<TARGET_FILE:beers>
@@ -355,7 +358,7 @@ if(BUILD_BEERS)
             -r lp-lp -t 60 -j 1 -V
   )
   set_tests_properties(beers_branching_point_auto_incumbent PROPERTIES
-    PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): o[nf]+ \\([^\n]*incumbent yes, violated pairs at first branching [0-9]+, at its canonical point [0-9]+\\)")
+    PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): o[nf]+ \\([^\n]*incumbent yes, violated pairs at first branching [0-9]+, at its canonical point -?[0-9]+\\)")
 
   # The node queue's self-check on a 1,400-node tree: every queued stack
   # against the domain's reduction, every pop against the stack queued, and
@@ -806,22 +809,24 @@ if(BUILD_BEERS)
   set_tests_properties(beers_lp_root_resolves_restart_OR10x100-0.50_10.dat-50
     PROPERTIES TIMEOUT 300)
   # Roots of models the pair-tree route does not serve, under the same
-  # control: interdiction55-10 under -r mip-lp (integer columns in the main
+  # control: hp1.dat-100 under -r mip-lp (integer columns in the main
   # MIP: its root re-solves run on the engine and hand the basis over to
   # the integer tree) and tree-25_1-3-3_001 (binarized leader, RINS / RENS
   # sub-MIPs: their roots' re-solves).  With bilevel_node_lp_mip_trees=off
   # such a root sends no hint.
-  add_test(NAME beers_lp_root_resolves_integer_interdiction55-10
+  # (hp1.dat-100, not interdiction55-10: from the cold route's root vertex
+  # the root of interdiction55-10 separates no cut and has no re-solve.)
+  add_test(NAME beers_lp_root_resolves_integer_hp1.dat-100
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
             --solver "$<TARGET_FILE:beers>"
-            --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interdiction55-10"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
             -r mip-lp --time-limit 60 --integer-root)
   add_test(NAME beers_lp_root_resolves_submip_tree-25_1-3-3_001
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
             --solver "$<TARGET_FILE:beers>"
             --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001"
             --time-limit 60 --submip)
-  set_tests_properties(beers_lp_root_resolves_integer_interdiction55-10
+  set_tests_properties(beers_lp_root_resolves_integer_hp1.dat-100
     beers_lp_root_resolves_submip_tree-25_1-3-3_001 PROPERTIES TIMEOUT 400)
 
   # The cold route (bilevel_node_lp_cold_solves): the root LP's first solve,
