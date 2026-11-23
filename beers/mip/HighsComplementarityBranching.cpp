@@ -625,6 +625,9 @@ class FaceCanonicalStrategy : public ComplementarityBranchingPointStrategy {
 // first tree branching, at least kAutoMinCoupledRows coupled follower rows,
 // an incumbent at that node, and a canonical point of that node with at
 // least kAutoFaceRatio x the node point's violated pairs; off otherwise.
+// "An incumbent" is read as a finite upper limit, which an objective cutoff
+// set by the user also gives.  The decision is taken once: an incumbent
+// found later does not turn the face rule on.
 //
 // The incumbent condition: while the face point is used the lambda-cleanup
 // is skipped, and with it the overlay incumbent of a node whose cleaned

@@ -231,13 +231,15 @@ if(BUILD_BEERS)
   # face point.  bmilplib_410_8 under -r mip-lp has none there, and its
   # violated-pair ratio (40 against 38) alone would turn the rule on: the
   # decision must be the node point, taken before the face LP (canonical
-  # point -1).  OR10x100-0.50_10.dat-50 under -r lp-lp has an incumbent: the
-  # ratio test still runs and decides.
+  # point -1).  The run stops on a node limit, not on the clock.  The test
+  # tells the incumbent condition from the ratio test only while that ratio
+  # stays at or above 1.05 on this instance.  OR10x100-0.50_10.dat-50 under
+  # -r lp-lp has an incumbent: the ratio test still runs and decides.
   add_test(
     NAME beers_branching_point_auto_no_incumbent
     COMMAND $<TARGET_FILE:beers>
             -i "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8"
-            -r mip-lp -t 15 -j 1 -V
+            -r mip-lp -t 120 -j 1 -V --highs-option mip_max_nodes=5
   )
   set_tests_properties(beers_branching_point_auto_no_incumbent PROPERTIES
     PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): off \\([^\n]*incumbent no, violated pairs at first branching [0-9]+, at its canonical point -1\\)"
