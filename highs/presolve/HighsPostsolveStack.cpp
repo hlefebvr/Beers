@@ -22,6 +22,7 @@ namespace presolve {
 void HighsPostsolveStack::initializeIndexMaps(HighsInt numRow,
                                               HighsInt numCol) {
   origNumRow = numRow;
+  numCutRows = 0;
   origNumCol = numCol;
 
   origRowIndex.resize(numRow);

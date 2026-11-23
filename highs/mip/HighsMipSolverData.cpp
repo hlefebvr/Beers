@@ -558,7 +558,7 @@ bool HighsMipSolverData::complementarityVerdict(
 void HighsMipSolverData::notePresolveRowScale(HighsInt orig_row,
                                               double scale) {
   const HighsInt num_orig_row = mipsolver.orig_model_->num_row_;
-  if (orig_row < 0 || orig_row >= num_orig_row) return;  // appended cut row
+  if (orig_row < 0 || orig_row >= num_orig_row) return;
   if (orig_row_scale_.empty()) orig_row_scale_.assign(num_orig_row, 1.0);
   orig_row_scale_[orig_row] *= scale;
 }
@@ -3926,13 +3926,7 @@ void HighsMipSolverData::remapComplementarityPairs() {
     const HighsInt* orig_row = postSolveStack.getOrigRowsIndex();
     std::vector<HighsInt> presolved_row_of(n_orig_row, -1);
     for (HighsInt i = 0; i < n_pres_row; ++i) {
-      // Bounds-guard the scatter, exactly as buildPresolvedColMap does for the
-      // sibling column map.  origRowIndex is NOT bounded by the original row
-      // count: HighsPostsolveStack::appendCutsToModel hands appended rows
-      // indices origNumRow++, and both the restart cut roll-in and
-      // addSdRootAggregateModelRows call it -- so from the second presolve
-      // onward any surviving appended row indexes past the end here and
-      // writes out of bounds on the heap.
+      // Only original model rows can be members of original row pairs.
       const HighsInt orow = orig_row[i];
       if (orow >= 0 && orow < n_orig_row) presolved_row_of[orow] = i;
     }
@@ -5132,16 +5126,6 @@ void HighsMipSolverData::performRestart() {
   const auto prev_signature =
       signature_needed ? model_signature(presolvedModel)
                        : decltype(model_signature(presolvedModel))();
-  // Rows appended to the presolved model after presolve (the permanent SD
-  // root rows, addSdRootAggregateModelRows) are registered with the
-  // postsolve stack like cuts, with indices past the original row count.
-  // The restart presolve moves every row without an original index into the
-  // cut pool, so the stack must drop these rows together with the LP cuts:
-  // dropping only numCuts leaves their entries in origRowIndex, the next
-  // restart then appends its cuts behind them, and postsolve writes through
-  // indices past origNumRow.
-  const HighsInt numAppendedRows =
-      postSolveStack.getOrigNumRow() - mipsolver.orig_model_->num_row_;
   if (numCuts > 0) postSolveStack.appendCutsToModel(numCuts);
   auto integrality = std::move(presolvedModel.integrality_);
   auto complementarity_pairs =
@@ -5253,6 +5237,12 @@ void HighsMipSolverData::performRestart() {
           ? num_reductions + restart_presolve_reduction_limit
           : -1;
   runMipPresolve(further_presolve_reduction_limit);
+  if (mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
+    // Presolve has returned the temporary cuts to the pool. Synchronize the
+    // row map before finalization can append permanent rows to the model.
+    postSolveStack.removeCutsFromModel();
+    assert(postSolveStack.getNumRowIndex() == presolvedModel.num_row_);
+  }
   // Restart rebuild: same finalization tail the first presolve gets (it moved
   // out of runMipPresolve so the solve path can print the presolve line
   // first).  Self-gates, so a restart after the rows were already delivered
@@ -5328,8 +5318,6 @@ void HighsMipSolverData::performRestart() {
   runSetup();
   if (mipsolver.terminate()) return;
 
-  postSolveStack.removeCutsFromModel(numCuts + numAppendedRows);
-
   // HighsNodeQueue oldNodeQueue;
   // std::swap(nodequeue, oldNodeQueue);
 
@@ -5356,15 +5344,17 @@ void HighsMipSolverData::basisTransfer() {
     const HighsInt numRow = mipsolver.numRow();
     const HighsInt numCol = mipsolver.numCol();
     firstrootbasis.col_status.assign(numCol, HighsBasisStatus::kNonbasic);
-    firstrootbasis.row_status.assign(numRow, HighsBasisStatus::kNonbasic);
+    firstrootbasis.row_status.assign(numRow, HighsBasisStatus::kBasic);
     firstrootbasis.valid = true;
     firstrootbasis.alien = true;
     firstrootbasis.useful = true;
 
+    // A row first appended during this restart has a basic slack.
+    const auto& originalRowStatus = mipsolver.rootbasis->row_status;
     for (HighsInt i = 0; i < numRow; ++i) {
-      HighsBasisStatus status =
-          mipsolver.rootbasis->row_status[postSolveStack.getOrigRowIndex(i)];
-      firstrootbasis.row_status[i] = status;
+      const HighsInt origRow = postSolveStack.getOrigRowIndex(i);
+      if (origRow < static_cast<HighsInt>(originalRowStatus.size()))
+        firstrootbasis.row_status[i] = originalRowStatus[origRow];
     }
 
     for (HighsInt i = 0; i < numCol; ++i) {

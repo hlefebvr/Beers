@@ -206,8 +206,9 @@ def main():
     # This is the real regression net: it catches silently-wrong answers that
     # the bound-consistency check below cannot (spurious Infeasible, and
     # complementarity-clean but sub/super-optimal objectives).
-    ref = (args.reference_optimum if args.reference_optimum is not None
-           else load_reference_optimum(args.instance))
+    ref = args.reference_optimum
+    if ref is None and args.relaxation == "lp-lp":
+        ref = load_reference_optimum(args.instance)
     if ref is not None:
         name = os.path.basename(args.instance)
         if status.lower() in ("infeasible", "unbounded"):

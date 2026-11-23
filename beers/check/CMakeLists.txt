@@ -283,18 +283,29 @@ if(BUILD_BEERS)
             --require "^  Overrides +bilevel_node_lp_engine=on$"
             --require "^  LP routes +[1-9]")
 
-  # Two root restarts after the SD root rows were appended (-r mip-lp keeps
-  # the stock restarts, which pure-pair lp-lp models do not take): the
-  # postsolve stack must drop those rows at each restart, or the second
-  # restart leaves row indices past its original row count and every
-  # postsolved incumbent writes past the end of the row vector.  Optimum
-  # -165.947368 (restarts off: -o mip_allow_restart=false).  The --require
-  # keeps the test from passing without the second restart.
+  add_executable(beers-test-sd-root-restart TestSdRootRestart.cpp)
+  target_link_libraries(beers-test-sd-root-restart PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-sd-root-restart PRIVATE cxx_std_17)
+  set_target_properties(beers-test-sd-root-restart PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_sd_root_restart COMMAND beers-test-sd-root-restart)
+
+  # Stock mip-lp restarts after SD delivery exercise the postsolve row map
+  # when rebuilding an incumbent. The optimum was verified with restarts off.
+  # Require restart #2 so a solve with only one restart cannot pass.
   _beers_test(beers_miblp_20_15_50_0110_10_10 "benchmark-pure-integer/miblp_20_15_50_0110_10_10" 30
             "_miplp_restarts"
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum -165.947368
             --require "^.pair-restart. #2 ")
+
+  # Restart presolve merges parallel SD rows on this instance. Require SD
+  # delivery, a restart and a feasible reported incumbent.
+  _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 10
+            "_miplp_sd_parallel_restart"
+            --relaxation mip-lp --threads 1
+            --require "^  SD root block .*aggregated row derived.*[1-9] corner rows? appended"
+            --require "^.pair-restart. #1 "
+            --require "^  Solution status +feasible")
 
   # --memory-limit: a (near-)zero cap on the open-node storage estimate stops
   # the solve at the first node with the dedicated status, reporting bounds
@@ -308,6 +319,31 @@ if(BUILD_BEERS)
   )
   set_tests_properties(beers_memory_limit_stop PROPERTIES
     PASS_REGULAR_EXPRESSION "Status +Memory limit reached")
+
+  # The automatic branching-point rule (branching_policies.md, section 7)
+  # needs an incumbent at the first tree branching before it may choose the
+  # face point.  bmilplib_410_8 under -r mip-lp has none there, and its
+  # violated-pair ratio (40 against 38) alone would turn the rule on: the
+  # decision must be the node point, taken before the face LP (canonical
+  # point -1).  OR10x100-0.50_10.dat-50 under -r lp-lp has an incumbent: the
+  # ratio test still runs and decides.
+  add_test(
+    NAME beers_branching_point_auto_no_incumbent
+    COMMAND $<TARGET_FILE:beers>
+            -i "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8"
+            -r mip-lp -t 15 -j 1 -V
+  )
+  set_tests_properties(beers_branching_point_auto_no_incumbent PROPERTIES
+    PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): off \\([^\n]*incumbent no, violated pairs at first branching [0-9]+, at its canonical point -1\\)"
+    FAIL_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): on")
+  add_test(
+    NAME beers_branching_point_auto_incumbent
+    COMMAND $<TARGET_FILE:beers>
+            -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x100-0.50_10.dat-50"
+            -r lp-lp -t 60 -j 1 -V
+  )
+  set_tests_properties(beers_branching_point_auto_incumbent PROPERTIES
+    PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): o[nf]+ \\([^\n]*incumbent yes, violated pairs at first branching [0-9]+, at its canonical point [0-9]+\\)")
 
   # The node queue's self-check on a 1,400-node tree: every queued stack
   # against the domain's reduction, every pop against the stack queued, and

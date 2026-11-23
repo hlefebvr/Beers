@@ -756,13 +756,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // Only NOW is the delivery real: latch the one-shot, adopt the model.
     mipdata.sd_root_agg_rows_done = true;
     mipdata.presolvedModel = h.getLp();
-    // Register the appended row with the CUMULATIVE postsolve stack: a
-    // restart re-presolve translates rows through origRowIndex, which
-    // presolve sized WITHOUT this row -- unregistered appends shift every
-    // subsequent row's original-row attribution and read out of bounds
-    // (review finding C2).  appendCutsToModel gives it the same
-    // no-original-row bookkeeping as LP cuts rolled in by a restart.
-    mipdata.postSolveStack.appendCutsToModel(1);
+    // Keep a stable postsolve index for the appended model row across restarts.
+    mipdata.postSolveStack.appendRowsToModel(1);
     // Same domain-rebuild rule as below: presolve already sized the
     // propagation state for the row count without this row.
     mipdata.setupDomainPropagation();
@@ -1058,7 +1053,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // Same delivery guard and same return check as the degenerate path.  The
     // rows here are derived from the presolved model directly, so a stale
     // index is not expected -- but `nnew` is what gets handed to
-    // appendCutsToModel, and counting an append that addRow rejected would
+    // appendRowsToModel, and counting an append that addRow rejected would
     // desynchronise origRowIndex for every subsequent row (the very review
     // finding C2 hazard the registration below exists to avoid).  So count
     // only what actually landed, and never count a row we refused.
@@ -1094,10 +1089,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // the parts that are idempotent".
     if (nnew > 0) {
       mipdata.presolvedModel = h.getLp();
-      // Register the appended rows with the CUMULATIVE postsolve stack so a
-      // restart re-presolve keeps origRowIndex aligned (review finding C2;
-      // same bookkeeping as LP cuts rolled in by a restart).
-      mipdata.postSolveStack.appendCutsToModel(nnew);
+      // Keep stable postsolve indices for the appended model rows.
+      mipdata.postSolveStack.appendRowsToModel(nnew);
       // The domain, row-wise matrix and propagation coefficients were built
       // INSIDE presolve (HPresolve calls setupDomainPropagation before this
       // hook runs), sized for the row count WITHOUT these rows; runSetup
