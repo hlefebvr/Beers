@@ -1066,7 +1066,7 @@ block LPs of the PADM heuristic. PADM alternates between two blocks
 objective and the follower's dual. A block that is continuous and linear is
 an LP-interface instance from its first solve on
 ([interface note](lp_solver_interface.md#padm-continuous-blocks-on-the-interface));
-with the control on in the block's options, `make_block_lp` builds it as the
+with the control on in the block's options, `make_lp_from` builds it as the
 engine composite, tally class `padm block`, and every solve carries
 `kLpHintAuxiliary`. The host hands its engine controls to the block solvers
 (`node_lp_engine_controls`), so the control of a run decides for its blocks.
@@ -1089,7 +1089,7 @@ Off, the block is the standard backend alone and no request carries the hint.
   the objective cut tightened). Requests of the pair-tree and integer-tree
   routes keep the dual-only shape rule.
 - **Work.** A block's clock is the block work of the standard backend
-  (`HighsLpBackend::setBlockWork`: policy ticks, the unit of PADM's run
+  (`HighsLpWork::kBlock`: policy ticks, the unit of PADM's run
   budgets and of its per-solve clamp). The engine's charge (section 4.8) is
   booked into that clock unchanged, and the reduction reports its work at
   the block clock's presolve price. A request's clamp is the engine's work
