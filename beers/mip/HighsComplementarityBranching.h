@@ -405,7 +405,8 @@ struct HighsComplBranchPointContext {
   HighsComplBranchPointLp* lp;
   HighsComplBranchPointSolveState& solve_state;
   // The search's upper limit (HighsSearch::getUpperLimit): infinite while
-  // the solve has no incumbent.
+  // the solve has neither an incumbent nor an objective cutoff set by the
+  // user.
   double upper_limit;
 };
 
