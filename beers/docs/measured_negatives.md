@@ -21,6 +21,37 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Cold route: the -r lp-lp losses of its 434 campaign (2026-11-23)
+
+Report: `beers-lp-cold-losses.md` (pin-node-lp reports). Shipped: the engine's dual simplex for a
+cold reduced LP without costs, the standalone entry perturbation for an auxiliary LP's slack
+start, the root overlay from 4 effort s, one refinement step of an auxiliary LP's optimum.
+Measured and not shipped, or not a fix:
+
+- *The cold route's reduced root LP unperturbed* (trento1, biella1): the reduced solve takes
+  2.0k / 2.4k iterations instead of 6.8k / 3.8k (the standard solver 1.9k / 1.4k) and trento1's
+  root vertex is near-integral (1 fractional leader value against 407; the standard solver 0-3),
+  but the root completion's point is still refused (row 0, magnitude 1e10: 3.8e-6 over 1e-6).
+  The refusal is the follower LP's residual, not the vertex; the refinement fixes it. An
+  unperturbed reduced solve would also undo the perturbation the trees report needed.
+- *Reseeding the engine's perturbation* is not a fix but a measurement: trento1 accepts the
+  root completion at 1 of 5 engine seeds before the refinement and 4 of 4 after (the standard
+  solver 6 of 6); biella1 1 of 5 / 4 of 4 (the standard solver 1 of 6: a lottery there too).
+- *Stage 4's root PADM Unbounded on nursesched-sprint02*: the 2nd block after a penalty update
+  is unbounded on the double data (a ray with c^T r = -1.06e-7 over sum |c_j r_j| = 31, from
+  cost noise of 2.6e-8 in the penalty-edited costs; A r = 0 exact on all 559 rows), where the
+  standard solver ends Optimal 1073 from the previous basis. Not an engine error; raising the
+  improvement threshold of rayCertificate to drop it would be tuning to one ray. The tip's PADM
+  path no longer meets it. nursesched's root is a vertex lottery: 1 node at 5 of 7 engine seeds
+  (the standard solver 4 of 6).
+- *n3seq24_0_100 (a gain that shrank)*: stage 4's switch to the approximate DSE update fires
+  on the reduced root (66k rows; tau share 34 % of the exact solve): 92k -> 144k iterations,
+  89 -> 161 s in the replay (the run 100 -> 193 s; the standard solver 243 s). Not changed: the
+  switch rule's alternatives are in the cold-solve entry below.
+- enigma-0.5 and rndgraph-80_3-3-3_002: no mechanism beyond the vertex. enigma, engine seeds
+  0-6: 17.3k-37.8k nodes (geometric mean 27.2k), the standard solver seeds 0-5: 20.8k-47.4k
+  (26.9k); rndgraph, seeds 1-5: 977-1714 nodes against 1142-2207.
+
 ### Cold solves: Harris wrong signs, phase-1 order, weight switch (2026-11-23)
 
 Report: pin-node-lp report on the engine's cold solves (`beers-lp-cold-kernel.md`); panel of
