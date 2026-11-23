@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpSolverInterface.h"
 
 #include <beers/data/highs_model_ops.h>
@@ -159,12 +160,7 @@ namespace beers
                                  const TraceTag& tag);
 
       /// Raw work counters, for the trace line.
-      struct Counters
-      {
-        double update = 0.0, build = 0.0, scan = 0.0;
-        double presolve = 0.0, postsolve = 0.0;
-        double run_time = 0.0;
-      };
+      using Counters = HighsLpBackend::NativeWork;
       Counters counters() const;
       /// work() of the current representation alone.
       double own_work() const;

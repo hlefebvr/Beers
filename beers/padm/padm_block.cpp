@@ -79,7 +79,7 @@ void
 PadmBlock::to_lp_interface()
 {
   // The solver object's options and its LP, the block work accounting.
-  lp_ = ::beers::util::make_block_lp(model_);
+  lp_ = ::beers::util::make_lp_from(model_, HighsLpWork::kBlock);
   if (!lp_)
     throw ::beers::util::DefaultException(
       "PadmBlock::to_lp_interface", "the LP backend refused the block");
@@ -488,27 +488,9 @@ PadmBlock::solver_name() const
 PadmBlock::Counters
 PadmBlock::counters() const
 {
-  Counters c;
-  if (lp_)
-    {
-      const HighsLpBackend* backend = HighsLpBackend::from(lp_.get());
-      if (!backend) return c;
-      const HighsLpBackend::NativeWork w = backend->nativeWork();
-      c.update = w.update;
-      c.build = w.build;
-      c.scan = w.scan;
-      c.presolve = w.presolve;
-      c.postsolve = w.postsolve;
-      c.run_time = w.run_time;
-      return c;
-    }
-  c.update = model_.cumulativeSyntheticTick();
-  c.build = model_.cumulativeBuildSyntheticTick();
-  c.scan = model_.cumulativeScanWork();
-  c.presolve = model_.cumulativePresolveWork();
-  c.postsolve = model_.cumulativePostsolveWork();
-  c.run_time = model_.getRunTime();
-  return c;
+  if (!lp_) return HighsLpBackend::nativeWorkOf(model_);
+  const HighsLpBackend* backend = HighsLpBackend::from(lp_.get());
+  return backend ? backend->nativeWork() : Counters();
 }
 
 void

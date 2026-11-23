@@ -141,7 +141,7 @@ The counter feeds no reinversion decision and no existing budget: `cumulativeSyn
 | OR10x500 1st | 511 x 1000 | 1.1 | ~1.3 | 3.8e8 | 4.5e8 |
 | typical 2nd blocks | | 0.08-0.5 | | 3.3e7-5.6e8 | +2-13 % |
 
-At the policy rate (`det_ticks_per_sec()` = 2.1e8) the scan-bound nw04 block costs 0.26 ticks per entry; the Mac figures in T1 and the PR #53 policy bisect give 0.28 (nw04) and 0.31 (sprint02). Over all blocks the work/wall log-sd falls from 1.71 (factor only) to 0.91 and is flat for 0.25-0.5. One constant, 0.25, is used.
+At the policy rate (`det_ticks_per_sec()` = 2.1e8) the scan-bound nw04 block costs 0.26 ticks per entry; the Mac figures in T1 and the PR #53 policy bisect give 0.28 (nw04) and 0.31 (sprint02). Over all blocks the work/wall log-sd falls from 1.71 (factor only) to 0.91 and is flat for 0.25-0.5. One constant, 0.25, is used (`kPolicyTicksPerScanEntry`). Ordinary blocks get +2-50 % (scan/factor 0.1-1.9 x 0.25); the sprint02 root 1st block is charged 2.3e8 per wall second, about its measured Mac wall equivalent, below its probe clamp.
 
 **Effect** (pin-node-lp report on the honest PADM tick measure, 2026-11-10; seeds 0-4, both launch orders, same L3 group, `-t 300`). The clamp now stops the wide nw04 block (largest single node-PADM solve 15 s instead of 28 s; PADM block wall per 300 s run 18-28 s instead of 20-71 s, against a 6 s node pool), and the honest charge moves the two instances whose PADM success relied on uncharged work: nursesched-sprint02's root first-alternation probe clamp (0.25 x cap, 7.85e8) now interrupts the 1st block (15450 iterations here, 4.1 s with the 2nd block; base passes with 11 % to spare only because the factor measure counts 4.9e8 of its 8.3e8), so B&B is 5.2x the branch before (8 of 10 runs worse), and nw04's 300 s gap is 1.13x (2 of 5 seeds lose the 16595.3 incumbent that the over-budget node runs found). mod010, cap6000, OR10x500 and interKP are unchanged (nodes 1.000-1.002, same primal on 10/10). Diagnostics with the existing knobs (same binary): `BEERS_PADM_PROBE=0.4` restores the branch-before result on sprint02 exactly (nodes 1/1/286/1/176 on seeds 0-4, B&B 0.195x of the honest default) and leaves OR10x500 and interKP identical; the node heuristic pool raised from 2 % to 5 % of the B&B time limit recovers nw04 only partly (gap 0.95x, 1 of 5 seeds). nw04's honest-default gap also varies across panels for the same binary and seed (seed 2: 1.42 vs 1.93), so its cost is 1.13-1.5x. **Probe resized (second round, 2026-11-11).** The root probe fraction was 0.25 of the PADM cap while scan work was free; with the scan-charged measure it is **0.4** (`padm_root_options`). Panel (`-t 300`, seeds 0-4, both launch orders, same binary, `BEERS_PADM_PROBE` 0.25/0.33/0.4/0.5): sprint02 nodes per seed 767/45/632/1/289 at 0.25, 1/45/286/1/176 at 0.33, 1/1/286/1/176 at 0.4 and 0.5 (= the branch before). On every espresso instance whose root probe fires (`-t 60` trace screen: air04-0.1, co-100, irp, mushroom-best, neos-950242, nexp-150-20-8-5, nursesched-medium-hint03, supportcase6; plus neos-5104907-jarama) 0.4 keeps every incumbent; B&B 0.98-1.01, nodes 0.97-1.01. The dead runs pay more root-PADM wall: air04 2.3 -> 3.8 s, co-100 2.0 -> 3.0 s, nursesched-medium 2.5 -> 3.8 s, supportcase6 3.5 -> 5.5 s; jarama, mushroom and neos-950242 are unchanged (their probe binds below the fraction or the ceiling). The 10 s ceiling stays. The node pool stays at 2 %: nw04's gap cost is accepted (measured_negatives.md).
 
@@ -599,7 +599,7 @@ one L3 group; pin-node-lp report on the auxiliary-LP clock):
   (`cumulativePostsolveWork`): the reductions undone, the 8-byte words of
   reduction data read back and the nonzeros of the row-activity recompute.
   Counted, never timed; no HiGHS decision reads them.
-- `HighsLpBackend::setAuxiliaryWork` (set by `make_aux_lp`): `effort()` adds
+- `HighsLpWork::kAuxiliary` (`HighsLpBackend::setWorkAccounting`, set by `make_aux_lp`): `effort()` adds
   0.36 ticks per scan entry (`Highs::cumulativeScanWork`, the PADM scan-work counter of 2026-11-10),
   39 per presolve unit and 0.85 per postsolve unit
   (`kAuxTicksPerScanEntry`, `kAuxTicksPerPresolveWork`,
@@ -711,7 +711,7 @@ seed).
 ## PADM block presolve and postsolve (2026-11-16)
 
 PADM's blocks are outside `make_aux_lp` (a continuous linear block is an
-LP-interface instance from `make_block_lp`, a MIP or QP block a raw `Highs`
+LP-interface instance from `make_lp_from` with `HighsLpWork::kBlock`, a MIP or QP block a raw `Highs`
 model); their measure
 is the block work (`HighsLpBackend::blockWorkOf`, formerly `padm_work`; since
 2026-11-10: update + build / 64 + 0.25 x scan entries, priced at

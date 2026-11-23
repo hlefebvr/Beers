@@ -34,7 +34,7 @@ if(BUILD_BEERS)
   set_tests_properties(beers_heuristic_nominal_budget PROPERTIES
     ENVIRONMENT "BEERS_DETERMINISTIC=1")
 
-  # The auxiliary-LP clock (HighsLpBackend::setAuxiliaryWork): presolve,
+  # The auxiliary-LP clock (HighsLpWork::kAuxiliary): presolve,
   # postsolve and scans are booked on make_aux_lp's LPs only, and a work
   # limit stops the presolve (docs/determinism.md, "Auxiliary-LP clock").
   add_executable(beers-test-aux-lp-work TestAuxLpWork.cpp)
