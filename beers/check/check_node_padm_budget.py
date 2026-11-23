@@ -390,8 +390,13 @@ def root_mode():
 
 def budget_mode():
     # With an incumbent (the default root heuristics find one): 1x the budget.
+    # The completion runs off: where its cold solve finds the point, the
+    # polish after it spends the tiny pool and no node PADM run follows (the
+    # completion's vertex decides it); the incumbent then comes from the
+    # rest of the chain.
     trace = {'BEERS_PADM_SUBSOLVE_TRACE': '1'}
-    with_inc, log = solve(dict(trace, BEERS_TICKS_PER_SEC='1000000'), [], 200)
+    with_inc, log = solve(dict(trace, BEERS_TICKS_PER_SEC='1000000'),
+                          ['-o', 'bilevel_greedy=off'], 200)
     subs = subsolves(log)
     check_measure(subs, 'budget, incumbent')
     # a block's LP presolve is booked whole past the clamp up to its next
