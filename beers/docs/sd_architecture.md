@@ -52,7 +52,9 @@ threshold and writes the bound directly to the column.
 
 After a successful derivation, the one-shot latch stays set across restarts.
 A restart retries a skipped derivation, so the first row delivery can happen
-after restart presolve.
+after restart presolve. Repeat derivation on changed restart models was
+measured but not adopted; the results and the counterexamples are recorded
+in [measured negatives](measured_negatives.md#re-deriving-sd-rows-at-mip-restarts-2026-11-23).
 
 ## Why derivation is post-presolve
 

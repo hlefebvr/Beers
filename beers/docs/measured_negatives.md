@@ -21,6 +21,82 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Re-deriving SD rows at MIP restarts (2026-11-23)
+
+**Decision: keep the existing one-shot policy.** Re-derivation produced real
+wins, but neither the unconditional nor the guarded experiment established
+a sufficiently consistent overall benefit to justify changing the default.
+This is a performance decision, not a claim that re-derived rows are invalid
+or that a different trigger cannot help.
+
+The [baseline](https://github.com/thkleinert/Beers/commit/b69da30ecdec8a3d38052a9e91537c5f33fb61d6)
+was PR #75: existing SD rows remain
+model rows across restart presolve, and a skipped initial derivation can be
+retried. Both experimental arms kept those rows. The
+[unconditional arm](https://github.com/thkleinert/Beers/commit/e708fe25ec027069af5152ed3b3ce1b833ae89fc)
+re-derived on every restart; the
+[guarded arm](https://github.com/thkleinert/Beers/commit/99892e71662431429b152a6c2cc981c6c35498a0)
+skipped a repeat when the rebuilt
+model and postsolve reduction count were unchanged, or when a successful
+plain-LP probe found the SD block satisfied at its optimum. The latter gate
+does not imply that corner rows are redundant elsewhere in the tree. The
+guarded arm also left repeat derivation off when `bilevel_sd_root_ef=off`.
+
+On motherbase, the three arms ran sequentially on the curated 434, seeds
+0–2, `-r mip-lp -j 1 -t 60 -V`, with three jobs. Executables and libraries
+were pinned separately. Four instances in every arm and seed were externally
+stopped at 180 seconds without a solver report; all four stopped before any
+repeat derivation. Excluding those 12 paired instance-seed runs leaves 1,290
+eligible pairs. Internal agreement is not independent proof of correctness:
+the reported optima and finite primal/dual bounds showed no contradictions
+between arms at 0.02% relative tolerance.
+
+| Compared with baseline | Guarded | Unconditional |
+| --- | ---: | ---: |
+| Solved runs (optimal or infeasible) | 611 → 612 | 611 → 614 |
+| Gained / lost solves | 7 / 6 | 10 / 7 |
+| Common-solved shifted geometric mean, shift 1 | 2.297 → 2.263 s (605 runs) | 2.280 → 2.172 s (604 runs) |
+| Common-solved shifted geometric mean, shift 10 | 4.263 → 4.201 s (605 runs) | 4.222 → 4.045 s (604 runs) |
+
+The guarded arm's 645 common timeouts had a higher final dual bound in 115
+runs, a lower bound in 160, and equal bounds in 370 (absolute tolerance
+`1e-6`). These are time-limited progress measurements, not paired proof
+outcomes. The guarded arm ran with higher system load: median logged
+start/end load 4.43 vs 3.14, and 90th percentile 5.67 vs 3.66. Its small
+aggregate time difference is therefore not conclusive. Three of its seven
+gained runs are the three seeds of `K5050W15.KNP`; across the other
+instances it gained four runs and lost six.
+
+The effect can be substantial in either direction. On `K5050W15.KNP`, the
+guarded arm solved all three seeds in under a second while the baseline hit
+60 seconds on all three. On `interKP-400-100-5-5` seed 0, the baseline
+solved in 9.77 seconds and 5,830 nodes; both re-derivation arms hit 60
+seconds after more than 70,000 nodes. The other two seeds solved in both
+arms. A [first-restart-only prototype](https://github.com/thkleinert/Beers/commit/fd28dbbab20c55c63a85cb1fb67a7c3b5c092fe3)
+solved that seed in 8,920 nodes. On the 155-instance espresso subset and
+three seeds, it gained four runs and lost three against the baseline; the
+common-solved shift-1 mean was 7.814 → 7.879 seconds over 159 runs. Nine
+paired runs were externally stopped. Selection and timing details are in
+the retained campaign logs.
+
+A quiet-mode check used the espresso subset plus nine outcome-selected
+diagnostic instances, one seed, the same limit and concurrency. On the 152
+eligible espresso instances, the guarded arm had one extra reported solve
+and no losses; common-solved shifted means were 8.006 → 7.535 seconds at
+shift 1 (52 instances). That apparent gain was `supportcase19_50_50`, which
+the baseline also reported infeasible at 90 seconds; neither run delivered
+SD rows or reached a restart. The quiet candidate also had lower median load
+(4.07 vs 4.37), so this single-seed check does not settle the default choice.
+The nine selected extras are diagnostic, not a representative sample.
+
+Raw logs, pins, exact commands and analysis are retained on motherbase in
+`/home/tkleinert/issue76-curated434-60s-3seeds-20261121`,
+`/home/tkleinert/issue76-vacuity-full434`,
+`/home/tkleinert/issue76-first-restart-study`,
+`/home/tkleinert/issue76-vacuity-study`, and
+`/home/tkleinert/issue76-quiet-check`. The prototype and its tests remain
+experimental; they are not solver defaults.
+
 ### Auxiliary-LP clock leftovers: what the follow-up measured and did not ship (2026-11-16)
 
 Report: pin-node-lp report on the auxiliary-LP clock leftovers (census: 32 cells + 190 root-only DVS
