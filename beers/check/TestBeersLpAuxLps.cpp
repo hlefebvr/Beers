@@ -1,9 +1,10 @@
 // Tests of the auxiliary LPs of the model build on the node-LP engine
 // composite (kLpHintAuxiliary): the Kelley LP of the strategy-value root
-// cuts (bilevel_node_lp_strategy_cut_lps).  Each case runs the request
-// sequence of its site on the engine and on the standard solver and
-// compares the answers, and checks the factory's control and the tally
-// row of the owner.
+// cuts (bilevel_node_lp_strategy_cut_lps) and the direction LP of the
+// follower unboundedness check (bilevel_node_lp_follower_check).  Each
+// case runs the request sequence of its site on the engine and on the
+// standard solver and compares the answers, and checks the factory's
+// control and the tally row of the owner.
 // Available under the MIT License; see LICENSE.
 #include <algorithm>
 #include <cmath>
@@ -132,6 +133,100 @@ void strategyCuts() {
   check(answered == rounds && rounds >= 40, "Kelley solves answered");
 }
 
+// The direction LP of the follower unboundedness check: the recession cone
+// of an LP (every finite row side and column bound moved to 0, an infinite
+// bound replaced by -1 or 1) maximised over the box, presolve on, dual
+// simplex, `threads` fixed; and LPs over bounds alone (no rows), bounded
+// and unbounded.  The engine (make_owned_lp with the control on) and the
+// standard solver (control off) must agree on status, objective and the
+// optimal values' objective.
+void followerCheck() {
+  using namespace beers::util;
+  beers::core::FeatureControlFields on;
+  beers::core::FeatureControlFields off;
+  off.bilevel_node_lp_follower_check = false;
+  LpSettings settings;
+  settings.output = LpToggle::kOff;
+  settings.presolve = LpToggle::kOn;
+  settings.method = LpMethod::kDualSimplex;
+  settings.threads = LpThreads::kFixed;
+  settings.num_threads = 1;
+  std::vector<LpModel> models;
+  for (const char* name : {"afiro", "adlittle", "sctest", "e226", "israel",
+                           "scrs8", "25fv47", "stair", "shell", "standata",
+                           "refinery"}) {
+    LpModel m;
+    check(readCheckLp(name, m), std::string(name) + ": read");
+    m.sense = LpSense::kMaximize;
+    for (LpIndex j = 0; j < m.num_col; ++j) {
+      const bool lower = std::isfinite(m.col_lower[size_t(j)]) &&
+                         m.col_lower[size_t(j)] > -kLpInf;
+      const bool upper = std::isfinite(m.col_upper[size_t(j)]) &&
+                         m.col_upper[size_t(j)] < kLpInf;
+      m.col_lower[size_t(j)] = lower ? 0.0 : -1.0;
+      m.col_upper[size_t(j)] = upper ? 0.0 : 1.0;
+    }
+    for (LpIndex i = 0; i < m.num_row; ++i) {
+      if (m.row_lower[size_t(i)] > -kLpInf) m.row_lower[size_t(i)] = 0.0;
+      if (m.row_upper[size_t(i)] < kLpInf) m.row_upper[size_t(i)] = 0.0;
+    }
+    models.push_back(m);
+  }
+  // Over bounds alone: one bounded, one unbounded (a free column with a
+  // cost), one with a zero-cost free column.
+  for (int variant = 0; variant < 3; ++variant) {
+    LpModel m;
+    m.sense = LpSense::kMaximize;
+    m.num_col = 4;
+    m.num_row = 0;
+    m.col_cost = {1.0, -2.0, 0.5, variant == 2 ? 0.0 : 3.0};
+    m.col_lower = {0.0, -1.0, -1.0, variant == 0 ? -1.0 : -kLpInf};
+    m.col_upper = {1.0, 0.0, 1.0, variant == 0 ? 1.0 : kLpInf};
+    m.a_start = {0, 0, 0, 0, 0};
+    models.push_back(m);
+  }
+  int answered = 0, solves = 0;
+  for (size_t k = 0; k < models.size(); ++k) {
+    const std::string label = "model " + std::to_string(k);
+    auto engine = make_owned_lp(on, AuxLpOwner::kFollowerCheck);
+    auto reference = make_owned_lp(off, AuxLpOwner::kFollowerCheck);
+    check(engine && BeersLpBackend::from(engine.get()) &&
+              reference && !BeersLpBackend::from(reference.get()),
+          label + ": instances");
+    check(engine->configure(settings) != LpReturn::kError &&
+              reference->configure(settings) != LpReturn::kError,
+          label + ": configure");
+    check(engine->loadModel(models[k]) == LpReturn::kOk &&
+              reference->loadModel(models[k]) == LpReturn::kOk,
+          label + ": load");
+    const LpRouteClassCounts before = row(LpRouteClass::kFollowerCheck);
+    const LpSolveResult a = solve(*engine, LpSolveRequest());
+    const Delta d = delta(before, row(LpRouteClass::kFollowerCheck));
+    const LpSolveResult b = solve(*reference, LpSolveRequest());
+    ++solves;
+    check(d.offered == 1 && d.unshaped == 0, label + ": offered");
+    if (d.answered == 1 && a.route == LpSolveRoute::kSpecialised) ++answered;
+    const bool unbounded = a.status == LpStatus::kUnbounded ||
+                           a.status == LpStatus::kUnboundedOrInfeasible;
+    check(a.status == b.status ||
+              (unbounded && (b.status == LpStatus::kUnbounded ||
+                             b.status == LpStatus::kUnboundedOrInfeasible)),
+          label + ": status");
+    if (a.status != LpStatus::kOptimal) continue;
+    check(near(a.objective, b.objective, 1e-7), label + ": objective");
+    // The values the check certifies give the answer's objective.
+    check(engine->primalValuesValid(), label + ": values");
+    double value = models[k].offset;
+    const std::vector<double>& x = engine->colValues();
+    for (LpIndex j = 0; j < models[k].num_col; ++j)
+      value += models[k].col_cost[size_t(j)] * x[size_t(j)];
+    check(near(value, a.objective, 1e-7), label + ": objective of the values");
+  }
+  std::cout << "  follower check: " << answered << " of " << solves
+            << " direction LPs answered by the engine\n";
+  check(answered == solves, "direction LPs answered");
+}
+
 // The factory: the owner's control and the engine switch decide the
 // instance; the class name of the tally row.
 void factory() {
@@ -178,6 +273,31 @@ void factory() {
   check(std::string(lpRouteClassName(LpRouteClass::kStrategyCuts)) ==
             "strategy cuts",
         "class name");
+  // The follower check's factory instance: unconfigured, routed by its own
+  // control.
+  beers::core::FeatureControlFields defaults;
+  {
+    auto lp = make_owned_lp(defaults, AuxLpOwner::kFollowerCheck);
+    check(lp && BeersLpBackend::from(lp.get()) != nullptr &&
+              aux_lp_hints(*lp) == uint32_t(kLpHintAuxiliary),
+          "factory: the follower check's LP is the composite");
+    const HighsLpBackend* standard = HighsLpBackend::from(lp.get());
+    check(standard && standard->workAccounting() != HighsLpWork::kAuxiliary,
+          "factory: the follower check's LP keeps the backend's accounting");
+  }
+  defaults.bilevel_node_lp_follower_check = false;
+  {
+    auto lp = make_owned_lp(defaults, AuxLpOwner::kFollowerCheck);
+    check(lp && BeersLpBackend::from(lp.get()) == nullptr &&
+              aux_lp_hints(*lp) == uint32_t(kLpHintNone),
+          "factory: follower check control off");
+  }
+  check(host.setOptionValue("bilevel_node_lp_follower_check", false) ==
+            HighsStatus::kOk,
+        "factory: the follower check control is an option");
+  check(std::string(lpRouteClassName(LpRouteClass::kFollowerCheck)) ==
+            "follower check",
+        "follower check class name");
 }
 }  // namespace
 
@@ -186,7 +306,9 @@ int main() {
     const char* name;
     void (*run)();
   };
-  const Case cases[] = {{"strategyCuts", strategyCuts}, {"factory", factory}};
+  const Case cases[] = {{"strategyCuts", strategyCuts},
+                        {"followerCheck", followerCheck},
+                        {"factory", factory}};
   int failed = 0;
   for (const Case& c : cases) {
     try {

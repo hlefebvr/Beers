@@ -1557,7 +1557,8 @@ count.
 | M10 repair LP, M12 SD probe, M13 EF | the interface, no engine |
 | M11 λ-cleanup LP | the interface, with the MIP's node-LP engine options (`createRoutedLpSolver`) |
 | B2 Kelley | the interface, engine composite with `kLpHintAuxiliary` on every solve (`make_aux_lp` with the run's feature controls; `bilevel_node_lp_strategy_cut_lps`); no engine with the control off |
-| B14 dual completion, recession check | the interface, no engine (`make_aux_lp`) |
+| recession check | the interface, engine composite with `kLpHintAuxiliary` (`make_owned_lp` with the run's feature controls; `bilevel_node_lp_follower_check`); no engine with the control off |
+| B14 dual completion | the interface, no engine (`make_aux_lp`) |
 | B7-B9 greedy (completion), B10 polish, B11-B13 DVS | the interface, engine composite with `kLpHintAuxiliary` on every solve (`make_aux_lp` with a host; `bilevel_node_lp_heuristic_lps`); no engine with the control off |
 | B1 KKT MIP (the branch and bound) | HiGHS: it is the MIP solver; only its LPs move |
 | B15/B16 PADM | Continuous linear blocks: the interface (`make_lp_from`, [PADM blocks](#padm-continuous-blocks-on-the-interface)). MIP and QP blocks: HiGHS. PADM builds its blocks in `Highs` objects of its own (`hgs_init`, no `passOptions`), which take the node-LP engine controls of the host; in `mip-lp` and wherever a block is a MIP, that MIP's node LPs are routed as the host's |

@@ -1175,8 +1175,20 @@ backend alone and no request carries the hint.
 | LP | control | site | requests | the caller reads |
 |---|---|---|---|---|
 | Kelley LP of the strategy-value root cuts | `bilevel_node_lp_strategy_cut_lps` | `strategy_cuts::add_root_cuts` (`beers/core/strategy_cuts.cpp`) | the high-point relaxation without integrality, presolve off: a first solve from the slack basis, then up to 400 rounds that append one or more cut rows (`addRows`) and re-solve warm, all under the closure's work deadline | status (it stops at anything but Optimal), objective, column values |
+| direction LP of the follower unboundedness check | `bilevel_node_lp_follower_check` | `check_follower_unboundedness` (`beers/core/follower_unboundedness.cpp`) | one solve: the follower's recession cone over the box [-1, 1] (0 on a finite side), maximising the follower objective, LP presolve on, dual simplex, the run's thread count, the check's work and time limit | status, objective (an exact 0 is the "no improving direction" verdict), column values (the direction, certified in exact arithmetic by the caller) |
 
-- **Tally.** One row per LP in `LP routes` (`strategy cuts`), its declines
+- **Factory.** The Kelley LP takes the auxiliary preset
+  (`make_aux_lp(settings, controls, owner)`); the follower check's LP is
+  configured by its site, so it takes the unconfigured instance
+  (`make_owned_lp(controls, owner)`) and keeps the backend's work
+  accounting.
+- **No rows.** A follower without rows of its own gives a direction LP
+  over bounds alone. The node route's workspace refuses a model without
+  rows for every other request; for an auxiliary request it loads it, and
+  the engine solves it with an empty basis matrix (a column with an
+  improving cost and an infinite bound is a verified unbounded answer).
+- **Tally.** One row per LP in `LP routes` (`strategy cuts`,
+  `follower check`), its declines
   in `heuristic declines`. The model build runs inside the solve, so its
   rows are part of the run's report.
 

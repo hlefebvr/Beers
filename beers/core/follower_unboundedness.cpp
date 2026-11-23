@@ -164,7 +164,7 @@ bool rational_direction(const std::vector<double>& direction,
 
 FollowerUnboundednessResult check_follower_unboundedness(
     const util::InstanceData& data, int threads, Clock::time_point deadline,
-    double work_limit) {
+    double work_limit, const FeatureControlFields& controls) {
   FollowerUnboundednessResult result;
 #if defined(__FAST_MATH__) || \
     (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
@@ -294,6 +294,8 @@ FollowerUnboundednessResult check_follower_unboundedness(
   // HiGHS tuning, presolve on, dual simplex, `threads` exactly as given (it
   // runs on the main thread in the bilevel presolve, possibly its first
   // solve, so it must not create that thread's scheduler at another size).
+  // With the node-LP engine and its control on, the engine answers it: the
+  // cold route behind the LP presolve.
   LpSettings settings;
   settings.output = LpToggle::kOff;
   settings.presolve = LpToggle::kOn;
@@ -301,7 +303,7 @@ FollowerUnboundednessResult check_follower_unboundedness(
   settings.threads = LpThreads::kFixed;
   settings.num_threads = threads;
   std::unique_ptr<LpSolverInterface> aux =
-      createLpSolver(LpNodeEngine::kNone);
+      util::make_owned_lp(controls, util::AuxLpOwner::kFollowerCheck);
   if (!aux || threads < 0 || aux->configure(settings) == LpReturn::kError) {
     result.reason = "inconclusive: auxiliary options rejected";
     return result;
@@ -313,6 +315,7 @@ FollowerUnboundednessResult check_follower_unboundedness(
   const double remaining = std::chrono::duration<double>(deadline - Clock::now()).count();
   if (remaining <= 0) return result;
   LpSolveRequest request;
+  request.hints = util::aux_lp_hints(*aux);
   request.time_limit = remaining;
   if (work_limit < kLpInf) request.work_limit = work_limit - structural_work;
   result.lp_solved = true;

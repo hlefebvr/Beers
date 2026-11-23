@@ -395,7 +395,11 @@ bool BeersLpBackend::BeersLpRoute::workspace() {
   const auto start = std::chrono::steady_clock::now();
   const LpSolverInterface& lp = standard();
   const int64_t num_col = lp.numCols(), num_row = lp.numRows();
-  if (num_col <= 0 || num_row <= 0 || num_col + num_row >= (1 << 30)) {
+  // An auxiliary LP may have no rows (a direction LP over bounds alone):
+  // the engine solves it with an empty basis matrix.  The routes of the
+  // tree keep their rule of at least one row.
+  const int64_t min_rows = aux_solve ? 0 : 1;
+  if (num_col <= 0 || num_row < min_rows || num_col + num_row >= (1 << 30)) {
     ws_refused = true;
     ++stats.seed_size_refusals;
     return false;

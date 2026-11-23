@@ -62,7 +62,8 @@ LLPresolve::run(InstanceData& data, const LLPresolveOptions& options)
                     data, options.threads, check_deadline,
                     options.deterministic_recession
                       ? options.follower_unboundedness_time_limit * det_ticks_per_sec()
-                      : kLpInf);
+                      : kLpInf,
+                    features);
               }
             const auto now = std::chrono::steady_clock::now();
             stats_.recession_secs = std::chrono::duration<double>(now - check_start).count();

@@ -99,6 +99,8 @@ aux_lp_owner_routed(const ::beers::core::FeatureControlFields& controls,
           return controls.bilevel_node_lp_heuristic_lps;
         case AuxLpOwner::kStrategyCuts:
           return controls.bilevel_node_lp_strategy_cut_lps;
+        case AuxLpOwner::kFollowerCheck:
+          return controls.bilevel_node_lp_follower_check;
         }
       return false;
     }
@@ -113,6 +115,7 @@ aux_lp_owner_class(AuxLpOwner owner)
         case AuxLpOwner::kCompletion: return LpRouteClass::kCompletion;
         case AuxLpOwner::kPolish: return LpRouteClass::kPolish;
         case AuxLpOwner::kStrategyCuts: return LpRouteClass::kStrategyCuts;
+        case AuxLpOwner::kFollowerCheck: return LpRouteClass::kFollowerCheck;
         }
       return LpRouteClass::kDvs;
     }
@@ -127,6 +130,22 @@ make_aux_lp(const LpSettings& settings,
         return make_aux_lp(settings);
       std::unique_ptr<LpSolverInterface> lp = aux_lp_detail::aux_lp_configure(
           createLpSolver(LpNodeEngine::kBeersLp), settings);
+      if (BeersLpBackend* composite = BeersLpBackend::from(lp.get()))
+        {
+          // The node route alone: these LPs carry no cleanup hint.
+          composite->enableCleanup(false);
+          composite->setAuxiliaryClass(aux_lp_detail::aux_lp_owner_class(owner));
+        }
+      return lp;
+    }
+
+std::unique_ptr<LpSolverInterface>
+make_owned_lp(const ::beers::core::FeatureControlFields& controls,
+              AuxLpOwner owner)
+    {
+      const bool routed = aux_lp_detail::aux_lp_owner_routed(controls, owner);
+      std::unique_ptr<LpSolverInterface> lp = createLpSolver(
+          routed ? LpNodeEngine::kBeersLp : LpNodeEngine::kNone);
       if (BeersLpBackend* composite = BeersLpBackend::from(lp.get()))
         {
           // The node route alone: these LPs carry no cleanup hint.

@@ -63,9 +63,18 @@ namespace beers
     // an LP selects the control that routes it and its row in the LP-route
     // tally.  The three primal heuristics share
     // bilevel_node_lp_heuristic_lps; the Kelley LP of the strategy-value
-    // root cuts has bilevel_node_lp_strategy_cut_lps.  (PADM's block LPs
-    // have a control and a factory of their own: make_lp_from.)
-    enum class AuxLpOwner { kDvs, kCompletion, kPolish, kStrategyCuts };
+    // root cuts has bilevel_node_lp_strategy_cut_lps, the direction LP of
+    // the follower unboundedness check bilevel_node_lp_follower_check.
+    // (PADM's block LPs have a control and a factory of their own:
+    // make_lp_from.)
+    enum class AuxLpOwner
+    {
+      kDvs,
+      kCompletion,
+      kPolish,
+      kStrategyCuts,
+      kFollowerCheck
+    };
     // make_aux_lp for an LP of `owner` in a solve whose feature controls
     // are `controls`: with the node-LP engine and the owner's control on,
     // the instance is the engine composite over the same backend (same
@@ -73,6 +82,14 @@ namespace beers
     // aux_lp_hints.  Otherwise make_aux_lp(settings).
     std::unique_ptr<LpSolverInterface> make_aux_lp(
         const LpSettings& settings,
+        const ::beers::core::FeatureControlFields& controls,
+        AuxLpOwner owner);
+    // An unconfigured factory instance for an LP of `owner` that is not
+    // built with the auxiliary preset (the site configures it): the engine
+    // composite (no cleanup lane, the owner's tally class) when the
+    // node-LP engine and the owner's control are on in `controls`, the
+    // standard backend alone otherwise.  Solves carry aux_lp_hints.
+    std::unique_ptr<LpSolverInterface> make_owned_lp(
         const ::beers::core::FeatureControlFields& controls,
         AuxLpOwner owner);
     // The same with the feature controls of `host`'s options.
