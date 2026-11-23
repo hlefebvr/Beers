@@ -884,6 +884,38 @@ void testPerturbColdEntry() {
   }
 }
 
+// perturbCosted: the entry perturbation of a standalone engine on a
+// workspace engine, for an LP whose structurals all carry a cost.  The
+// workspace perturbation leaves costed columns alone; with the flag they are
+// shifted, also above perturbMaxRows (where single-entry columns stay
+// exempt).  Both reach the optimum.
+//   min x0 + x1 + x2; r0: x0 + x1 = 1; r1: x0 + x2 >= 2; x in [0, 10].
+void testPerturbCosted() {
+  Dense A{2, 3, std::vector<double>(6, 0.0)};
+  A.at(0, 0) = 1;
+  A.at(0, 1) = 1;
+  A.at(1, 0) = 1;
+  A.at(1, 2) = 1;
+  LpModel md = toModel(A, {1, 1, 1}, {0, 0, 0}, {10, 10, 10}, {1, 2}, {1, inf});
+  for (int variant = 0; variant < 3; ++variant) {
+    DualSimplex ds;
+    ds.config().entryPerturb = true;
+    ds.config().perturbCosted = variant != 0;
+    if (variant == 2) ds.config().perturbMaxRows = 1;  // a "large" LP
+    check(ds.load(md), "perturb-costed load");
+    Request req;
+    req.perturbColdEntry = true;
+    const Result r = ds.solveFromBasis(LpBasis(), req);
+    const std::string tag = "perturb-costed " + std::to_string(variant);
+    check(r.status == Status::kOptimal && std::fabs(r.objective - 2.0) < 1e-9,
+          tag + ": " + statusName(r.status) + " " + fmt(r.objective));
+    const int64_t shifts = ds.counters().entryShifts;
+    check(variant == 0 ? shifts == 0 : shifts >= 1, tag + ": entry shifts " + std::to_string(shifts));
+    const Kkt kk = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
+    check(kk.ok(1e-7), tag + ": kkt " + kk.str());
+  }
+}
+
 // Free-column rule (perturbFreeAbort 0, 4, 5): the entry perturbation of the basic zero-cost
 // column x1 moves y_0 and turns the nonbasic free column x0 dual
 // infeasible; with the knob the perturbation is dropped for the solve (the
@@ -5423,6 +5455,7 @@ int main(int argc, char** argv) {
     testColdSlackPhase1();
     testPerturbFreeAbort();
     testPerturbColdEntry();
+    testPerturbCosted();
     testPriceRowsBitwise();
     testExportRowwiseBitwise();
     testTieLadderGate();

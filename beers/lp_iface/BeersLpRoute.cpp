@@ -685,12 +685,25 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
       mip_lp && ((request.hints & kLpHintBilevelRoot) != 0 ||
                  (cold_solve && cold && perturb_start));
   if (solve_perturb) ws->ds.config().entryPerturb = true;
+  // The cold route's solve of an auxiliary LP from the slack basis (its
+  // first solve without LP presolve, or with a reduction that removed
+  // nothing) takes the standalone engine's entry perturbation: every
+  // structural, the costed ones as well, at every size, as the reduced
+  // LP's standalone solve and the standard solver perturb.  The workspace
+  // perturbation leaves costed columns alone, so a heuristic LP whose
+  // costed columns tie (unit costs on unit rows: ex9's completion LP,
+  // 40962 rows) ran unperturbed: 20.5k iterations, 8.6k of them
+  // degenerate, 22 s, against 6.4k iterations, 3.3 s with every
+  // structural perturbed (the standard solver: 5.9k, 8.9 s).
+  const bool aux_slack = aux_solve && cold_solve && cold && perturb_start;
+  if (aux_slack) ws->ds.config().perturbCosted = true;
   // An auxiliary LP's primal request: primal phase 2 from a primal
   // feasible state (after cost edits), primal phase 1 first from any other.
   if (primal_request) engine_request.method = beers::lp::Method::kPrimal;
   const auto start = std::chrono::steady_clock::now();
   beers::lp::Result res = engine.solve(edits, engine_request);
   if (solve_perturb) ws->ds.config().entryPerturb = false;
+  if (aux_slack) ws->ds.config().perturbCosted = false;
   if (ws) step_max = std::max(step_max, ws->ds.maxStepWork());
   const double seconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)

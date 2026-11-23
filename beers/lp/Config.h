@@ -118,6 +118,13 @@ struct Config {
   // the warm iterations without a node-count gain, which is found on small
   // LPs only.
   int perturbMaxRows = 5000;
+  // The entry perturbation of a standalone engine (every structural, also
+  // the costed ones, with its single-entry exemption on LPs of at least
+  // perturbMaxRows rows, and no size gate) without the rest of the
+  // standalone configuration.  Set programmatically only, for one solve:
+  // the cold route's solve of an auxiliary LP from the slack basis on the
+  // workspace (BeersLpRoute::solveOnce).
+  bool perturbCosted = false;
   // Free-column rule (perturbFreeAbort 5; 4 and 0 stay as the programmatic
   // settings the cleanup lane and the tests use).
   // 4 = no entry perturbation and no tie ladder in a solve where the

@@ -1539,6 +1539,7 @@ class DualSimplex {
   std::vector<double> perturbMag_;
   bool perturbMagValid_ = false;
   double perturbMagKey_[2] = {0, 0};  // xi_max, multiplier of the cache
+  bool perturbMagEvery_ = false;      // the cache holds every structural (standalone / perturbCosted)
   int64_t perturbMagNnz_ = -1;
   void perturbMagEntry(int j);
   // The structurals with perturbMag_ != 0 in ascending order (the

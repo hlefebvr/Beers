@@ -1006,7 +1006,15 @@ backend alone, as before, and no request carries the hint.
   is the engine's work limit in both stages (the reduced LP and the original
   LP); the reduction's own work is charged before the solve starts. A work
   stop inside the reduced LP is answered `kWorkLimit` without a basis, like
-  a time limit there.
+  a time limit there. The solve from the slack basis on the workspace takes
+  the standalone engine's entry perturbation for that solve
+  (`Config::perturbCosted`: every structural, the costed ones as well, at
+  every size), as the reduced LP's standalone solve and the standard solver
+  perturb: the workspace perturbation leaves costed columns alone, and a
+  heuristic LP whose costed columns tie ran unperturbed (ex9_0_100's
+  completion follower LP, 40,962 rows, unit costs on unit rows: 20.5k
+  iterations, 8.6k of them degenerate, 22.6 s; perturbed 6.0k, 3.2 s; the
+  standard solver without presolve 5.9k, 8.9 s; 2026-11-23).
 - **Later solves.** A hinted request on an LP that holds a basis is a warm
   solve on the node route's workspace, whatever its presolve field says (a
   simplex solver with a basis runs no presolve either). Bound and row-side

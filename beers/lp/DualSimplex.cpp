@@ -4220,7 +4220,8 @@ void DualSimplex::perturbMagEntry(int j) {
   // small LPs only).
   const bool singleEntry = lp_.colStart()[j + 1] - lp_.colStart()[j] <= 1;
   const bool largeLp = cfg_.perturbMaxRows > 0 && m_ >= cfg_.perturbMaxRows;
-  if ((baseCost_[size_t(j)] != 0 && !cfg_.standalone) || (cfg_.standalone && singleEntry && largeLp)) {
+  const bool every = cfg_.standalone || cfg_.perturbCosted;
+  if ((baseCost_[size_t(j)] != 0 && !every) || (every && singleEntry && largeLp)) {
     perturbMag_[size_t(j)] = 0;
     return;
   }
@@ -4237,8 +4238,10 @@ void DualSimplex::perturbMagEntry(int j) {
 }
 
 void DualSimplex::perturbMagRefresh() {
+  const bool every = cfg_.standalone || cfg_.perturbCosted;
   if (perturbMagValid_ && perturbMag_.size() == size_t(n_) && perturbMagKey_[0] == perturbXiMax_ &&
-      perturbMagKey_[1] == cfg_.entryPerturbMultiplier && perturbMagNnz_ == lp_.numNz()) {
+      perturbMagKey_[1] == cfg_.entryPerturbMultiplier && perturbMagEvery_ == every &&
+      perturbMagNnz_ == lp_.numNz()) {
     if (!perturbCandValid_) {
       perturbCand_.clear();
       for (int j = 0; j < n_; ++j)
@@ -4251,6 +4254,7 @@ void DualSimplex::perturbMagRefresh() {
   for (int j = 0; j < n_; ++j) perturbMagEntry(j);
   perturbMagKey_[0] = perturbXiMax_;
   perturbMagKey_[1] = cfg_.entryPerturbMultiplier;
+  perturbMagEvery_ = every;
   perturbMagNnz_ = lp_.numNz();
   perturbMagValid_ = true;
   perturbCand_.clear();
@@ -4405,7 +4409,7 @@ void DualSimplex::iterateEntry(const Request& req) {
     ++counters_.perturbFreeSkips;
   } else if (cfg_.entryPerturb && s.valid && !s.infeasList.empty() &&
              (cfg_.perturbColdSolves || req.perturbColdEntry || !coldEntry_ || cfg_.standalone) &&
-             (cfg_.perturbMaxRows <= 0 || m_ < cfg_.perturbMaxRows || cfg_.standalone)) {
+             (cfg_.perturbMaxRows <= 0 || m_ < cfg_.perturbMaxRows || cfg_.standalone || cfg_.perturbCosted)) {
     // With a dual phase 1 pending, the perturbation waits for its end:
     // its repair turns every wrong sign into a cost shift, the pending
     // phase 1's as well, and the dual loop then runs on distorted costs
