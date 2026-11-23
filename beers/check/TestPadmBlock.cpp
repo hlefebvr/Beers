@@ -267,10 +267,14 @@ static void continuousBlock(unsigned seed) {
   for (int j = 0; j < d.n; ++j) cost[j] = d.cost[j] * (1.0 + 0.5 * (j % 4));
   block.set_costs(cost);
   const std::atomic<bool> stop(true);
+  const double work_before_stop = block.work();
   code = block.solve(1e6, clamp, &stop, tag);
   check(code == beers::MIPSolverExitCode::TIME_LIMIT,
         "stop request ignored (exit code " + std::to_string(int(code)) + ")");
   check(!block.clamp_hit(), "a stop request counted as a clamp hit");
+  // at once: at the first reading, well before the clamp would stop it
+  check(block.work() - work_before_stop < clamp,
+        "a stop request ran on to the clamp");
 }
 
 // A larger packing LP, built in a solver object, with every other column
