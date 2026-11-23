@@ -1353,8 +1353,9 @@ if(BUILD_BEERS)
   # (bmilplib_410_8), anchored long-row lookups equal full scans
   # (nexp-150-20-8-5_0_100, BEERS_PROP_ROW_ANCHOR_SHADOW), the probe survivor
   # skip skips (OR10x100-0.50_10.dat-50), a gated probe evaluation probes at
-  # most 256 candidates (h80x6320d_0_100), and root PADM finds the optimum of
-  # nursesched-sprint02_0_100 on seed 0.
+  # most 256 candidates (h80x6320d_0_100), and root PADM on
+  # nursesched-sprint02_0_100 (seed 0) gets past its blocks' first solves into
+  # the alternation and returns a point.
   foreach(_mode IN ITEMS dense anchor survivor gated-cap root-padm)
     add_test(NAME "beers_policy_gate_${_mode}"
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_policy_gates.py"
