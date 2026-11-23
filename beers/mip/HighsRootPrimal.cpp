@@ -133,7 +133,20 @@ void HighsMipSolverData::rootLambdaOverlayAtHook(
   // nothing).  The end-of-root call (no incumbent yet) is not gated: it
   // then preempts the no-point fallback (with a point the tree's node 0
   // repeats it anyway).
-  const double min_root = 20.0;
+  //
+  // "Expensive" is the threshold at which the root heuristic pass skips
+  // its root-LP DVS lane and runs the no-point fallback early (4 effort s,
+  // RootHeuristicPass::run_dvs_lane: 4 x the lane's 1 s cap): above it
+  // the pass goes to the fallback (up to 30 s) or the completion, so the
+  // overlay (clamped to 2 % of the root LP's ticks, its repair to 10 %)
+  // comes first.  At 20 effort s, an LP solver that answers the root LP
+  // faster moved roots into the band in between, where the overlay did
+  // not run and the pass spent its expensive lanes: ex9 under the Beers LP
+  // cold route, root LP 15 effort s (the standard solver's 37.5), then
+  // the no-point fallback (12 s) or the completion (3 to 22 s) where the
+  // overlay closes the root at once (ex9_0_100 36.9 -> 13.1 s, ex9_50_50
+  // 25.5 -> 12.7 s, 2026-11-23).
+  const double min_root = 4.0;
   const size_t n = static_cast<size_t>(mipsolver.numCol());
   // Only a point of an LP that finished: one that did not (time limit,
   // iteration limit, error) leaves an interrupted simplex iterate in
