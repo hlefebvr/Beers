@@ -41,6 +41,21 @@ appended rows contribute 0–2 propagation deductions either way
 (measured).  Hence the rows are appended at presolve-end, before runSetup
 builds any row-indexed structure.
 
+Restart presolve processes the appended SD rows with the original model
+rows. The postsolve stack keeps their indices across restarts, and only
+temporary LP cuts go back to the cut pool. Presolve may rescale an SD row
+into `<=` form, change its right-hand side and coefficients as columns are
+fixed or substituted, or remove it when it is redundant or merged with a
+parallel row. SD rows support implied bounds like other model rows. For
+continuous complementarity members, presolve applies the usual tightening
+threshold and writes the bound directly to the column.
+
+After a successful derivation, the one-shot latch stays set across restarts.
+A restart retries a skipped derivation, so the first row delivery can happen
+after restart presolve. Repeat derivation on changed restart models was
+measured but not adopted; the results and the counterexamples are recorded
+in [measured negatives](measured_negatives.md#re-deriving-sd-rows-at-mip-restarts-2026-11-23).
+
 ## Why derivation is post-presolve
 
 Pre-presolve SD rows change the presolve trajectory itself, and net

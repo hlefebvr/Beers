@@ -77,6 +77,9 @@ def parse_args():
     # that the code a --forbid pattern watches actually ran, so the test
     # cannot pass vacuously.
     p.add_argument("--require", action="append", default=[])
+    # Known optimum for this run, in place of the reference_optima.txt entry
+    # (which holds lp-lp optima): for a -r mip-lp run, whose optimum differs.
+    p.add_argument("--reference-optimum", type=float, default=None)
     return p.parse_args()
 
 
@@ -120,9 +123,9 @@ def run_solver(kkt_solver, instance, solver_backend, time_limit, relaxation,
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True,
                               timeout=time_limit + 30)
-        return proc.stdout + proc.stderr
+        return proc.stdout + proc.stderr, proc.returncode
     except subprocess.TimeoutExpired:
-        return None
+        return None, None
 
 
 def parse_output(output: str) -> dict:
@@ -156,13 +159,21 @@ def main():
     print(f"TL:        {args.time_limit}s  relaxation: {args.relaxation}"
           + (f"  threads: {args.threads}" if args.threads is not None else ""))
 
-    output = run_solver(args.kkt_solver, args.instance,
-                        args.solver_backend, args.time_limit, args.relaxation,
-                        branching_rule=args.branching_rule,
-                        threads=args.threads, extra_args=args.solver_arg)
+    output, returncode = run_solver(args.kkt_solver, args.instance,
+                                    args.solver_backend, args.time_limit,
+                                    args.relaxation,
+                                    branching_rule=args.branching_rule,
+                                    threads=args.threads,
+                                    extra_args=args.solver_arg)
 
     if output is None:
         print("FAIL: subprocess wall-clock timeout")
+        sys.exit(1)
+    # A solver killed by a signal (an abort on heap corruption, say) can
+    # already have printed a complete, correct solving report.
+    if returncode < 0:
+        print(f"FAIL: solver killed by signal {-returncode}")
+        print(output[-800:])
         sys.exit(1)
 
     for pat in args.forbid:
@@ -195,7 +206,9 @@ def main():
     # This is the real regression net: it catches silently-wrong answers that
     # the bound-consistency check below cannot (spurious Infeasible, and
     # complementarity-clean but sub/super-optimal objectives).
-    ref = load_reference_optimum(args.instance)
+    ref = args.reference_optimum
+    if ref is None and args.relaxation == "lp-lp":
+        ref = load_reference_optimum(args.instance)
     if ref is not None:
         name = os.path.basename(args.instance)
         if status.lower() in ("infeasible", "unbounded"):
