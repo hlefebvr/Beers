@@ -1103,9 +1103,24 @@ Off, the block is the standard backend alone and no request carries the hint.
   controls (tree, dive, cold). A block with a quadratic objective needs a QP
   solver and passes no route.
 - **Trace.** `BEERS_PADM_SUBSOLVE_TRACE` prints a routed solve's iterations,
-  status and charged work; the raw counters of the standard solver are 0 for
-  a solve the engine answered, and the callback readings (`cb_*`) are -1 (a
+  status and charged work, and as `engine=` the part of the work the
+  standard solver's counters do not account for (the engine's charge; 0 on
+  an unrouted block). The raw counters of the standard solver are 0 for a
+  solve the engine answered, and the callback readings (`cb_*`) are -1 (a
   callback chain would keep the solve on the standard solver).
+- **Reduction under a clamp.** The reduction in front of a cold solve is
+  not interrupted by the clamp; its work is charged whole before the reduced
+  solve starts, so a clamp below it is overshot by it (2.6e6 policy ticks on
+  the budget ctest's instance, 12 ms at the default rate).
+- **Measured (2026-11-22/23, 92 instances, `-r lp-lp -t 60 -j 1`, seed 0).**
+  5,529 of 5,529 block requests answered, 0 declined; no wrong result;
+  control off bitwise equal to the build without the route. Charged work
+  per wall second 2.7e8 against 3.0e8 on the standard backend over the
+  panel (0.28x to 1.7x per instance). PADM rows 36.5 -> 34.4 s. Root rows
+  with a point 105 -> 101: the engine's cold solve of
+  drayage-25-23_0_100's 2nd block (5,545 x 15,655) ends on its clamp after
+  19,721 iterations where the standard solver needs 5,366, and four 2AP05
+  main runs stop at another partial minimum.
 - **Tally.** Row `padm block` of `LP routes`; its declines by engine reason
   in `heuristic declines`. The line `padm blocks` counts every continuous
   block solve (routed or not) and every MIP block solve, `padm block LPs`
