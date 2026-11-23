@@ -796,7 +796,13 @@ stages:
    certified infeasibility rule, the standalone recoveries and the
    standalone entry perturbation (design, sections 6 and 7), under the
    request's iteration limit, time limit and interrupt flag. A primal
-   request (the zero-cost root) runs the engine's primal simplex.
+   request runs the engine's primal simplex, except on a reduced LP
+   without costs, which the engine's dual simplex solves: the MIP asks
+   for the primal simplex on a cold zero-cost root because the standard
+   dual simplex has no descent measure there, while the standalone entry
+   perturbation gives every structural a cost (neos-873061's reduced root,
+   4846 rows: dual 10.4k iterations, 0.6 s; primal 75.7k, 16 s; the
+   standard solver's presolved primal 8.0k, 2.1 s; 2026-11-23).
 3. **Postsolve.** `expandReduced` undoes the postsolve stack on the reduced
    optimum (values, duals, basis) and refines the basis from the postsolved
    point, as the standard solver does before its own clean-up solve. The

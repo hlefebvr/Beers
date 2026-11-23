@@ -399,8 +399,8 @@ void unboundedRoot() {
 
 // Limits and the method: an iteration limit that ends the reduced LP's
 // solve is answered without a basis; a primal request is answered by the
-// engine's primal simplex; a request on an LP that holds a basis is not a
-// cold solve.
+// engine's primal simplex (its dual simplex on an LP without costs); a
+// request on an LP that holds a basis is not a cold solve.
 void limitsAndShape() {
   LpModel m;
   check(readCheckLp("25fv47", m), "read");
@@ -449,6 +449,28 @@ void limitsAndShape() {
               after.refused[k][int(LpRouteRefusal::kStart)] ==
                   before.refused[k][int(LpRouteRefusal::kStart)] + 1,
           "a request with a basis is refused by the start rule");
+  }
+  {
+    // A primal request on an LP without costs (the MIP's request for a
+    // cold zero-cost root): the reduced LP is solved by the engine's dual
+    // simplex, pivot for pivot the dual request's solve, and any feasible
+    // basis is the optimum.
+    LpModel z = m;
+    std::fill(z.col_cost.begin(), z.col_cost.end(), 0.0);
+    Composite primal, dual;
+    setup(primal, z, true);
+    setup(dual, z, true);
+    const LpSolveResult a = coldSolve(primal, kLpHintColdStart | kLpHintMipTree,
+                                      LpMethod::kPrimalSimplex),
+                        b = coldSolve(dual);
+    const BeersLpNodeStats &sa = primal.nodeStats(), &sb = dual.nodeStats();
+    check(a.status == LpStatus::kOptimal && a.objective == 0 &&
+              a.route == LpSolveRoute::kSpecialised && sa.cold_reductions == 1,
+          "zero-cost primal request answered behind presolve");
+    check(sa.cold_reduced_iterations > 0 &&
+              sa.cold_reduced_iterations == sb.cold_reduced_iterations,
+          "zero-cost primal request: the dual simplex's reduced solve");
+    checkVertex(primal, a, "zero-cost primal request");
   }
   {
     // Without presolve: the original LP from the slack basis.

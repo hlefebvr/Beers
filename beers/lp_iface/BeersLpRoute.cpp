@@ -1438,7 +1438,21 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
         if (work_limited)
           engine_request.workLimit =
               std::max(0.0, work_remaining()) / kBeersLpTickScale;
-        if (method == LpMethod::kPrimalSimplex)
+        // A primal request runs the engine's primal simplex, except on a
+        // reduced LP without costs.  The MIP asks for the primal simplex on
+        // a cold zero-cost root because the standard dual simplex has no
+        // descent measure there (every basis is dual feasible and every
+        // ratio ties at zero).  The standalone engine perturbs every
+        // structural at entry, so its dual simplex has one; from the slack
+        // basis it is the faster of the two here (neos-873061's reduced
+        // root, 4846 rows: dual 10.4k iterations, 0.8 s; primal 75.7k,
+        // 16 s; the standard solver's presolved primal 8.0k, 2.1 s).  Any
+        // feasible basis of such an LP is optimal, so the answer is the
+        // same LP optimum.
+        const bool costed =
+            std::any_of(model.col_cost.begin(), model.col_cost.end(),
+                        [](double c) { return c != 0; });
+        if (method == LpMethod::kPrimalSimplex && costed)
           engine_request.method = beers::lp::Method::kPrimal;
         beers::lp::Edits bounds;
         bounds.full = true;
