@@ -9,9 +9,10 @@
 This diagnostic is the first measurement step in the
 [node LP performance plan](node_lp_performance_plan.md). It changes no pivot,
 pricing, cutoff or recovery policy. It is off unless an environment variable (now
-removed) names an output file. Capture requires a serial tree (`threads=1`, `parallel` off,
-which `BEERS_DETERMINISTIC=1`, the default, also gives a `-j 2` request); a
-parallel request prints a refusal and creates no trace. Capture is a feature
+removed) names an output file. Capture requires a one-thread run (`threads=1`,
+`parallel` off, as `-j 1` gives); `BEERS_DETERMINISTIC=1` selects work budgets
+only and leaves a `-j 2` run parallel. A parallel request prints a refusal and
+creates no trace. Capture is a feature
 of the tuned `highs` LP backend: with another backend
 the request is refused with `[node-lp-trace] disabled: requires the highs LP
 backend` and no file is written. On `highs` the relaxation arms

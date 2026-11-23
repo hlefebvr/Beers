@@ -429,6 +429,16 @@ class HighsLp {
     // pairs to exist.
     bool from_driver = false;
 
+    // The bilevel driver's run asked for the parallel tree by name (the
+    // option bilevel_parallel_tree=on or parallel=on in its option list)
+    // instead of taking the default.  Set by the driver
+    // (Highs::setBilevelParallelTreeRequest from KktReformulation::configure)
+    // because HighsOptions cannot tell a value that was set from the
+    // default.  Read once, at the first setup, by the tree rule
+    // (HighsTreeSearchDriver::serialTreeReason).  It carries no indices,
+    // so it is not part of empty().
+    bool parallel_tree_requested = false;
+
     bool from_bilevel_driver() const {
       return from_driver || !pairs.empty() || !row_pairs.empty();
     }
@@ -450,6 +460,7 @@ class HighsLp {
       follower_free_duals.clear();
       prep_time.clear();
       from_driver = false;
+      parallel_tree_requested = false;
     }
   };
 

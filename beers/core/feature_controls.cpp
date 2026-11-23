@@ -490,8 +490,8 @@ namespace beers::core
     for (const FeatureControl& c : feature_controls())
       if (c.parallel && control_on(fields, c) && explicitly_on(c.name, ctx))
         msg += std::string("Error: ") + c.name +
-               "=on has no effect in a run with one thread; it needs -j >= 2 "
-               "and BEERS_DETERMINISTIC=0 (or leave it at its default).\n";
+               "=on has no effect in a run with one thread; use -j >= 2 "
+               "(or leave the control at its default).\n";
     return msg;
   }
 

@@ -86,6 +86,41 @@ namespace beers
     // existed only to break that include cycle).
     class KktHeuristics;
 
+    /// What the run's option list said about the tree search, as
+    /// apply_run_options() derived it.
+    struct TreeScheduling
+    {
+      /// The list set the HiGHS option `parallel` itself; it then decides
+      /// the tree over bilevel_parallel_tree.
+      bool raw_parallel = false;
+      /// The run asked for threads = 0, HiGHS's automatic count; the
+      /// `threads` option now holds the count the scheduler will have.
+      bool threads_automatic = false;
+      /// The parallel tree was asked for by name, not taken by default: the
+      /// list's `parallel` is "on", or without a raw `parallel` its last
+      /// bilevel_parallel_tree is on (--parallel-tree, -o, an options file,
+      /// a preset, an API caller's add_highs_option).  Only such a request
+      /// keeps the parallel tree on a model with pairs and integer columns
+      /// (HighsTreeSearchDriver::serialTreeReason).
+      bool requested = false;
+    };
+
+    /// Applies the run's option list to `highs` after the caller's own
+    /// settings (the thread count first), replaces threads = 0 by the
+    /// scheduler's actual size, then derives the tree switch from the final
+    /// values: `parallel` follows bilevel_parallel_tree at two or
+    /// more threads unless the list set `parallel` itself, and a one-thread
+    /// run under work budgets keeps `parallel` off.  The KKT model
+    /// (configure), the preparation phase and the banner all resolve the
+    /// options here, so they cannot disagree.  A setting HiGHS rejects
+    /// throws std::runtime_error when `strict`, else it is skipped (the
+    /// banner path: usage_error() reports it).
+    TreeScheduling
+    apply_run_options(Highs& highs,
+                      const std::vector<std::pair<std::string, std::string>>&
+                        highs_options,
+                      bool strict);
+
     class KktReformulation
     {
       // heuristics component (kkt_heuristics.h): stateless, works on this

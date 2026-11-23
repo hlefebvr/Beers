@@ -172,21 +172,13 @@ Solver::build_reformulation(const Options& options,
         LLPresolveOptions ll_options;
         // Resolve the run's last-wins HiGHS settings exactly as configure()
         // will apply them (the raw --highs-option list last): the thread
-        // count.  No optimization starts here.  Done before any LP is built,
+        // count and the tree switch.  No optimization starts here.  Done before any LP is built,
         // so a rejected option is a clean error up front.
         Highs option_probe;
         option_probe.setOptionValue("output_flag", false);
         if (option_probe.setOptionValue("threads", options.threads()) != HighsStatus::kOk)
           throw std::invalid_argument("invalid thread count");
-        for (const auto& kv : options.highs_options())
-          if (option_probe.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
-            throw std::runtime_error("option: HiGHS rejected '" +
-                                     kv.first + "=" + kv.second + "'");
-        if (det_effort())
-          {
-            option_probe.setOptionValue("threads", HighsInt{1});
-            option_probe.setOptionValue("parallel", "off");
-          }
+        apply_run_options(option_probe, options.highs_options(), /*strict=*/true);
         // The feature controls of this run, from the same list: the
         // presolve and the model build below read them before configure()
         // applies the list to the KKT model.
@@ -442,17 +434,19 @@ Solver::algorithm_info()
 
 // The run's options as configure() will apply them: the thread count and
 // the option list on a fresh Highs.  A setting HiGHS rejects is skipped
-// here; usage_error() reports it before the run starts.
+// here; usage_error() reports it before the run starts.  `tree`, if given,
+// receives what the list said about the tree search.
 static HighsOptions
-resolved_options(const Options& options)
+resolved_options(const Options& options, TreeScheduling* tree = nullptr)
       {
         Highs probe;
         probe.setOptionValue("output_flag", false);
         probe.setOptionValue("threads", HighsInt(options.threads()));
         probe.setOptionValue("mip_complementarity_branching_rule",
                              HighsInt(options.branching_rule()));
-        for (const auto& kv : options.highs_options())
-          probe.setOptionValue(kv.first, kv.second);
+        const TreeScheduling scheduling =
+            apply_run_options(probe, options.highs_options(), /*strict=*/false);
+        if (tree) *tree = scheduling;
         return probe.getOptions();
       }
 
@@ -480,11 +474,12 @@ same_option_value(const Highs& a, const Highs& b, const std::string& name)
         return false;
       }
 
-// The thread count the run has after deterministic mode (0 = automatic).
+// Thread selection is independent of the work-budget policy.  An automatic
+// request (threads = 0) is already resolved to the scheduler's size.
 static int
 run_threads(const HighsOptions& resolved)
       {
-        return det_effort() ? 1 : int(resolved.threads);
+        return int(resolved.threads);
       }
 
 // Whether the last setting of `name` in the option list came from the
@@ -558,7 +553,8 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
             : options.padm_mode() == 2 ? "stationary"
                                        : "objective-cut improvement";
 
-        const HighsOptions resolved = resolved_options(options);
+        TreeScheduling scheduling;
+        const HighsOptions resolved = resolved_options(options, &scheduling);
         const bool verbose = lg::beers_verbose();
         lg::log_footer_time_limit(double(options.time_limit()));
         std::cout << lg::log_title("Configuration");
@@ -581,21 +577,43 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
           }
         const Count effective_threads = run_threads(resolved);
         std::string threads = std::to_string((long long)effective_threads);
-        if (det_effort() && resolved.threads != 1)
-          threads += " (requested " + std::to_string((long long)resolved.threads) +
-                     "; deterministic mode)";
+        if (scheduling.threads_automatic) threads += " (automatic)";
         std::cout << lg::log_row("Threads", threads);
-        std::cout << lg::log_row("Deterministic", det_effort() ? "yes" : "no");
-        if (verbose && det_effort())
+        const bool deterministic = det_effort() && effective_threads == 1;
+        std::cout << lg::log_row("Deterministic", deterministic ? "yes" : "no");
+        if (verbose)
           std::cout << lg::log_row("Budget policy",
-                                  "backend work budgets, serial scheduling");
+            std::string(det_effort() ? "backend work budgets" : "wall time budgets") +
+            (effective_threads == 1 ? ", serial scheduling" : ", parallel scheduling"));
         // Tree parallelism is its own switch (bilevel_parallel_tree);
         // say so whenever there is more than one thread, so a -j run
-        // without it cannot be misread as a parallel tree search.
+        // without it cannot be misread as a parallel tree search.  The row
+        // names the setting that decided it.  By default the parallel tree
+        // is not used on a model with pairs and integer columns, which the
+        // model decides after this banner: the Branch-and-bound block then
+        // names the tree that runs (HighsTreeSearchDriver::serialTreeReason).
         if (effective_threads > 1)
-          std::cout << lg::log_row("Tree search",
-                                   resolved.bilevel_parallel_tree ? "parallel"
-                                                           : "serial");
+          {
+            if (resolved.parallel != kHighsOnString)
+              std::cout << lg::log_row("Tree search", scheduling.raw_parallel
+                  ? "serial (parallel=" + resolved.parallel + ")"
+                  : std::string("serial"));
+            else if (scheduling.raw_parallel && !resolved.bilevel_parallel_tree)
+              std::cout << lg::log_row("Tree search",
+                  "parallel (parallel=on overrides bilevel_parallel_tree=off)");
+            else if (scheduling.requested)
+              std::cout << lg::log_row("Tree search", "parallel (requested)");
+            else if (resolved.mip_search_simulate_concurrency)
+              // The barrier loop keeps its restart vote: the rule exempts it.
+              std::cout << lg::log_row("Tree search", "parallel (barrier loop)");
+            else
+              {
+                std::cout << lg::log_row("Tree search",
+                    "parallel; serial with pairs and integer columns");
+                std::cout << lg::log_row_cont(
+                    "(the parallel tree has no restarts yet)");
+              }
+          }
         // The root LP methods that race at this thread count (one entry:
         // no race); the Relaxation row in the Root block names the winner.
         {
@@ -687,8 +705,17 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
         // only final explicit settings that differ from the preset baseline.
         if (verbose)
           {
-            const std::vector<std::string> rows = feature_control_banner_rows(
+            std::vector<std::string> rows = feature_control_banner_rows(
                 resolved, run_threads(resolved), set_by_preset, &options);
+            // A raw `parallel` decides the tree over bilevel_parallel_tree;
+            // the row of a switch it contradicts says so.
+            const bool tree_on = resolved.parallel == kHighsOnString;
+            if (scheduling.raw_parallel && run_threads(resolved) > 1 &&
+                tree_on != bool(resolved.bilevel_parallel_tree))
+              for (std::string& row : rows)
+                if (row.rfind("bilevel_parallel_tree=", 0) == 0 && row.back() == ')')
+                  row.insert(row.size() - 1,
+                             "; overridden by parallel=" + resolved.parallel);
             for (std::size_t i = 0; i < rows.size(); ++i)
               std::cout << (i == 0 ? lg::log_row("Features", rows[i])
                                    : lg::log_row_cont(rows[i]));

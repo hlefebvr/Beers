@@ -77,7 +77,8 @@ enum BeersLongOpt : int {
   kOptNoCheckFollowerUnboundedness = 1009,
   kOptMemoryLimit  = 1011,  // --memory-limit <GB>
   kOptOptionsFile  = 1012,  // --options-file <path>
-  kOptVersion      = 1013   // --version
+  kOptVersion      = 1013,  // --version
+  kOptParallelTree = 1014   // --parallel-tree (parallel tree on every model)
 };
 
 static int
@@ -144,6 +145,7 @@ main(int argc, char** argv)
     { "presolve",             required_argument, nullptr, 'p' },
     // long-only options (no short letter): values above the char range
     { "serial-tree",          no_argument,       nullptr, kOptSerialTree },
+    { "parallel-tree",        no_argument,       nullptr, kOptParallelTree },
     { "seed",                 required_argument, nullptr, kOptSeed },
     { "option",               required_argument, nullptr, 'o' },
     { "highs-option",         required_argument, nullptr, kOptHighsOption },
@@ -219,9 +221,15 @@ main(int argc, char** argv)
       "  -r, --relaxation <mode>   lp-lp (default) | mip-lp\n"
       "  -b, --branching-rule <r>  max-product (default) | pseudocost\n"
       "  -j, --threads <n>         thread count (default 1). At -j >= 2 the\n"
-      "                            root probe and tree run in parallel BY DEFAULT.\n"
+      "                            run is not deterministic; tick budgets remain the default.\n"
+      "                            Root probe and tree are parallel BY DEFAULT,\n"
+      "                            except the tree of a model with pairs AND\n"
+      "                            integer columns (no restarts in the parallel\n"
+      "                            tree yet).\n"
       "      --serial-tree         force the tree SERIAL even at -j >= 2\n"
       "                            (-o bilevel_parallel_tree=off)\n"
+      "      --parallel-tree       request the parallel tree on every model at\n"
+      "                            -j >= 2 (-o bilevel_parallel_tree=on)\n"
       "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
       "  -o, --option k=v          solver option for the KKT model: a feature\n"
       "                            control (bilevel_*, solver_options.md) or any\n"
@@ -337,6 +345,9 @@ main(int argc, char** argv)
         case 'j': threads       = std::max(1, parse_int(optarg, "thread count (-j)")); break;
         case kOptSerialTree:
           highs_options.emplace_back("bilevel_parallel_tree", "off");
+          break;
+        case kOptParallelTree:
+          highs_options.emplace_back("bilevel_parallel_tree", "on");
           break;
         case kOptMemoryLimit:
           memory_limit_gb = parse_double(optarg, "memory limit in GB (--memory-limit)");
@@ -542,7 +553,10 @@ main(int argc, char** argv)
   else
     unsetenv("BEERS_VERBOSE");
   // The parallel tree (option bilevel_parallel_tree, on by default) runs
-  // at -j >= 2; --serial-tree switches it off.  It parallelises the TREE.  The parallel root probe and the
+  // at -j >= 2; --serial-tree switches it off.  A model with pairs and
+  // integer columns keeps the serial tree unless the run names the option
+  // (--parallel-tree), because the parallel tree has no restarts yet.  It
+  // parallelises the TREE.  The parallel root probe and the
   // root LP race are on at -j >= 2.  The root heuristic chain is the same
   // at every thread count.
 

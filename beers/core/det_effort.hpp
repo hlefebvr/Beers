@@ -6,7 +6,8 @@
  *  backend work, independently of elapsed preparation or phase wall time.
  *  The policy conversion below retains historical nominal budget constants.
  *  The work unit is the HiGHS backend's HEkk tick.  The bilevel driver
- *  serializes scheduling; only the global wall deadline can truncate
+ *  retains the requested thread count: work budgets alone do not make
+ *  parallel scheduling deterministic. The global wall deadline can truncate
  *  work. See docs/determinism.md for the precise repeatability scope.
  */
 #ifndef BEERS_CORE_DET_EFFORT_HPP_
@@ -20,7 +21,8 @@
 namespace beers { namespace core {
 
 /// DEFAULT ON.  Every heuristic budget is denominated in work rather than wall
-/// clock; BEERS_DETERMINISTIC=0 restores the old wall-clock behaviour.
+/// clock, at every thread count. This does not serialize parallel scheduling.
+/// BEERS_DETERMINISTIC=0 restores the old wall-clock behaviour.
 /// (default-flip measurement + known calibration limitation:
 /// docs/determinism.md)
 inline bool

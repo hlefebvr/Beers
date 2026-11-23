@@ -5,7 +5,8 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 ## The asynchronous loop (2026-09-22, pair models)
 
-Engaged at `-j N >= 2` (option `bilevel_parallel_tree`, on by default) on any model with complementarity pairs;
+Engaged at `-j N >= 2` (option `bilevel_parallel_tree`, on by default) on a model with complementarity pairs,
+except, by default, a model that also has integer columns (see "Not in this mode" below);
 plain MIPs keep upstream's barrier loop, and
 `--highs-option mip_search_simulate_concurrency=true` selects it for pair
 models too.  Code: `HighsTreeSearchDriver::run` (`beers/mip/HighsTreeSearchDriver.cpp`;
@@ -71,11 +72,45 @@ at their next plunge end; the pause waits for `parked >= running`.
 
 **Not in this mode:** tree restarts (pure-pair models restart only via the
 serial-tree incumbent trigger `bilevel_pair_restarts`, which the async tree skips,
-its single-worker pre-phase included; the stock huge-tree estimator would
-need aggregated per-worker statistics),
+its single-worker pre-phase included; the stock huge-tree vote is not
+evaluated in the async loop, see issue #82 for the design),
 determinism (who steals what depends on timing -- measure with several
 seeds), per-node publication of LP points to the heuristic hook (the hook
 runs at pauses only).
+
+**Interim rule: serial tree for pairs with integer columns** (until the async
+tree restarts, issue #82).  Models with complementarity pairs AND integer
+columns (in practice `-r mip-lp`) are the class the serial tree solves through
+stock tree restarts, each followed by a re-presolve under the incumbent and a
+new root.  Without them the async tree stalls (issue #82, `-r mip-lp`, `-j 1`
+against the async tree at `-j 2` / `-j 3`): K5050W12.KNP 0.76 s against
+unsolved at the 60 s and 300 s time limits; OR30x100-0.75_4.dat-0 4.17 s
+against unsolved at 60 s; weish10.dat-100 1.70 s against 15 s;
+plusBCPIns_8_7_1 4.33 s against 24 s.  So by default such a
+model keeps one worker (the `--serial-tree` tree) at any `-j`.  That tree
+search is the serial one, restarts included, but the run is not a `-j 1` run:
+the parallel root phases still run and can change the trajectory
+([determinism.md](determinism.md); general20-30-10-20-20-9 `-r mip-lp` at
+`-j 2`: 3648 nodes against 3666 at `-j 1`).  Pure-pair models (every pair
+model under `-r lp-lp`) never take the stock restarts and keep the async tree,
+which costs them only the pure-pair incumbent restart (`bilevel_pair_restarts`,
+serial tree only); models without pairs keep the
+barrier loop, which has its restart vote; so does a run with
+`mip_search_simulate_concurrency=true`.  The decision is taken once, on the
+model of the first root (after the first presolve:
+`HighsTreeSearchDriver::serialTreeReason`, latched in `runSetup`), and holds
+across restarts.  A run that names the parallel tree (`--parallel-tree`,
+`-o bilevel_parallel_tree=on`, a raw `parallel=on`) keeps it on every model.  The request reaches the MIP solver with the model
+(`Highs::setBilevelParallelTreeRequest`, set by the bilevel driver): a direct
+user of the pair API who sets `parallel=on` on a `Highs` object gets the
+serial tree on such a model unless it also calls
+`setBilevelParallelTreeRequest(true)`.  2AP05-6 under `-r mip-lp` takes 33.8 s at `-j 1` (its restarts cost 1.7x)
+and 10.6 s / 6.8 s with the async tree at `-j 2` / `-j 3`.  Only the tree is
+affected: the parallel root probe, the root LP race and the root PADM lanes
+keep their threads.  The Configuration block states the rule; the
+Branch-and-bound block names the tree that runs (`Tree search  serial: pairs
+and integer columns`), and `-V` adds it to the `[parallel]` line.  Delete the
+rule when the async tree restarts.
 
 **Measured** (4 P-cores, `-j 4`, B&B seconds; serial = 4-seed campaign
 median; barrier = the pre-2026-09-22 loop on the same binary):

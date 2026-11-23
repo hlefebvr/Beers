@@ -2813,9 +2813,11 @@ namespace beers
                 spec.time_cap = L.time_cap;
                 spec.wall_anchor = L.wall_anchor;
                 spec.wall_left = L.wall_left;
-                // The opt-in sequential lane remains reachable in Det1 at
-                // effective j1. Only the global deadline can truncate it;
-                // the historical relative wall guard remains in wall mode.
+                // Under work budgets a lane has no wall cap of its own,
+                // whether it runs beside the chain at -j >= 2 or as the
+                // opt-in sequential lane at -j 1: only the global deadline
+                // can truncate it.  Wall mode keeps the historical relative
+                // wall guard.
                 const Real lane_cap = det_effort()
                   ? std::numeric_limits<Real>::infinity()
                   : std::max(Real(1), kLaneWallFactor * L.time_cap);

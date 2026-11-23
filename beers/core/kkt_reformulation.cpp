@@ -17,6 +17,7 @@
 #include <beers/data/log_layout.hpp>
 
 #include "beers/mip/HighsSdRootAggregate.h"
+#include "parallel/HighsParallel.h"
 
 namespace beers
 {
@@ -1267,6 +1268,57 @@ KktReformulation::prepare_sd_corners()
         sd_corners_ready_ = true;
       }
 
+TreeScheduling
+apply_run_options(Highs& highs,
+                  const std::vector<std::pair<std::string, std::string>>&
+                    highs_options,
+                  bool strict)
+      {
+        // Raw options override the API settings.  The tree switch is derived
+        // only after the last thread override, and a raw `parallel` (an
+        // explicit "choose" included) is kept as set.
+        TreeScheduling tree;
+        bool tree_switch_named = false;
+        for (const auto& kv : highs_options)
+          {
+            if (highs.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
+              {
+                if (!strict) continue;
+                throw std::runtime_error("option: HiGHS rejected '"
+                                         + kv.first + "=" + kv.second + "'");
+              }
+            tree.raw_parallel |= kv.first == "parallel";
+            tree_switch_named |= kv.first == "bilevel_parallel_tree";
+          }
+        const HighsOptions& options = highs.getOptions();
+        // HighsOptions keeps no record of which values were set, so a request
+        // is read off the list: a value equal to the default counts once it
+        // is named.
+        tree.requested = tree.raw_parallel
+                             ? options.parallel == kHighsOnString
+                             : tree_switch_named && options.bilevel_parallel_tree;
+        // threads = 0 is HiGHS's automatic count.  Every decision below and
+        // the banner need the count the run really gets: the size of the
+        // scheduler this thread already belongs to, else the size a new
+        // one gets for 0.  Neither looks at the CPU affinity.
+        if (options.threads == 0)
+          {
+            const int attached = highs::parallel::attached_num_threads();
+            highs.setOptionValue("threads", HighsInt(
+                attached > 0 ? attached : highs::parallel::default_num_threads()));
+            tree.threads_automatic = true;
+          }
+        if (!tree.raw_parallel)
+          highs.setOptionValue("parallel",
+            options.bilevel_parallel_tree && options.threads >= 2 ? "on" : "off");
+        // Work budgets do not constrain the requested thread count.  Only a
+        // single-thread run can promise deterministic scheduling; keep that
+        // path serial even if a raw parallel option was supplied.
+        if (det_effort() && options.threads == 1)
+          highs.setOptionValue("parallel", "off");
+        return tree;
+      }
+
 void
 KktReformulation::configure(Count threads, bool output,
                 const std::string& presolve, int random_seed,
@@ -1285,31 +1337,12 @@ KktReformulation::configure(Count threads, bool output,
         ::beers::util::hgs_param(model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
         ::beers::util::hgs_param(model_, util::SolverIntParam::OUTPUT_FLAG, IntValue(output ? 1 : 0), false);
         ::beers::util::hgs_set_string_option(model_, "presolve", presolve);
-        // Parallel tree search is a SEPARATE switch from the thread count:
-        // HighsMipSolver::getMaxNumWorkers() returns 1 unless the HiGHS
-        // option `parallel` is "on" (its default is "choose", which the MIP
-        // side reads as off).  -j alone therefore never reaches the worker
-        // machinery; the option bilevel_parallel_tree (default on) does.
-        // Meaningless at one thread.
-        if (features_.bilevel_parallel_tree && threads >= 2)
-          ::beers::util::hgs_set_string_option(model_, "parallel", "on");
         if (random_seed != 0)
           ::beers::util::hgs_set_int_option(model_, "random_seed",
                                                      HighsInt(random_seed));
-        // Raw passthrough LAST, so it overrides the values set above.  HiGHS
-        // parses the string into the option's own type; a bad name or value
-        // is a usage error and must not run silently on the defaults.
-        for (const auto& kv : highs_options)
-          if (model_.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
-            throw std::runtime_error("option: HiGHS rejected '"
-                                     + kv.first + "=" + kv.second + "'");
-        // Bilevel deterministic mode serializes algorithm scheduling even when
-        // -j or raw options request parallel work. Ordinary HiGHS is untouched.
-        if (det_effort())
-          {
-            model_.setOptionValue("threads", HighsInt{1});
-            model_.setOptionValue("parallel", "off");
-          }
+        const TreeScheduling tree =
+            apply_run_options(model_, highs_options, /*strict=*/true);
+        model_.setBilevelParallelTreeRequest(tree.requested);
         // The bilevel layer read the same list before the presolve
         // (set_feature_controls); both readers must agree.
         assert(feature_controls_equal(features_, model_.getOptions()));
