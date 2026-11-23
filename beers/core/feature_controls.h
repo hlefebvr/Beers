@@ -93,6 +93,7 @@ namespace beers { namespace core {
     bool bilevel_node_lp_padm_blocks = true;
     bool bilevel_node_lp_strategy_cut_lps = true;
     bool bilevel_node_lp_follower_check = true;
+    bool bilevel_node_lp_user_duals = true;
     std::string bilevel_node_relaxation = "default";
     // Cuts.
     bool bilevel_compl_root_cuts = true;

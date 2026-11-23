@@ -101,6 +101,8 @@ aux_lp_owner_routed(const ::beers::core::FeatureControlFields& controls,
           return controls.bilevel_node_lp_strategy_cut_lps;
         case AuxLpOwner::kFollowerCheck:
           return controls.bilevel_node_lp_follower_check;
+        case AuxLpOwner::kUserDuals:
+          return controls.bilevel_node_lp_user_duals;
         }
       return false;
     }
@@ -116,6 +118,7 @@ aux_lp_owner_class(AuxLpOwner owner)
         case AuxLpOwner::kPolish: return LpRouteClass::kPolish;
         case AuxLpOwner::kStrategyCuts: return LpRouteClass::kStrategyCuts;
         case AuxLpOwner::kFollowerCheck: return LpRouteClass::kFollowerCheck;
+        case AuxLpOwner::kUserDuals: return LpRouteClass::kUserDuals;
         }
       return LpRouteClass::kDvs;
     }

@@ -288,6 +288,8 @@ const char* lpRouteClassName(LpRouteClass cls) {
       return "strategy cuts";
     case LpRouteClass::kFollowerCheck:
       return "follower check";
+    case LpRouteClass::kUserDuals:
+      return "user duals";
   }
   return "?";
 }

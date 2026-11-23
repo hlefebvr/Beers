@@ -71,6 +71,7 @@
 #include <beers/data/file_handling.hpp>
 
 #include "TestUtil.hpp"
+#include "beers/lp_iface/LpRouteTally.h"
 
 namespace hb = beers;
 using hb::BilevelCandidateSink;
@@ -1148,6 +1149,15 @@ namespace
     hog_stop.store(true);
     for (std::thread& t : hogs) t.join();
     std::cout << notes;
+    {
+      // The dual completion LP's route (bilevel_node_lp_user_duals): its
+      // requests of this solve, answered by the engine / offered.
+      LpRouteCounts routes;
+      lpRouteTallyRead(routes);
+      const LpRouteClassCounts& ud = routes.cls[int(LpRouteClass::kUserDuals)];
+      std::cout << "RESULT user_duals=" << ud.answered << "/" << ud.offered
+                << "\n";
+    }
     std::cout << "RESULT sepa_total=" << sepa_total << "\n";
     std::cout << "RESULT root_calls=" << root_calls << "\n"
               << "RESULT node_calls=" << node_calls << "\n"
@@ -1483,6 +1493,13 @@ namespace
         check(result(out, "huge") == "Invalid",
               "primal: a value at infinite_bound is invalid, not the previous "
               "point queued again (" + result(out, "huge") + ")");
+        // The completions' LP is the engine's (bilevel_node_lp_user_duals
+        // on by default): every request offered to it, every one answered.
+        const std::string ud = result(out, "user_duals");
+        const std::size_t slash = ud.find('/');
+        check(slash != std::string::npos && ud.substr(0, slash) == ud.substr(slash + 1)
+                && num(ud.substr(0, slash)) >= 1,
+              "primal: the engine answers the dual completion LP (" + ud + ")");
       }
     else if (which == "primaldeadline")
       {

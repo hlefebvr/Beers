@@ -1162,7 +1162,8 @@ Off, the block is the standard backend alone and no request carries the hint.
 #### Model-build LPs
 
 The model build solves a few auxiliary LPs of its own before the branch and
-bound starts. Each of them has one control (default on, needs
+bound starts, and the services of user heuristics one during it. Each of
+them has one control (default on, needs
 `bilevel_node_lp_engine`); with it on, the LP is built as the engine
 composite (`make_aux_lp` with the run's feature controls,
 `beers/data/aux_lp.h`), every solve carries `kLpHintAuxiliary` and the
@@ -1175,10 +1176,12 @@ backend alone and no request carries the hint.
 | LP | control | site | requests | the caller reads |
 |---|---|---|---|---|
 | Kelley LP of the strategy-value root cuts | `bilevel_node_lp_strategy_cut_lps` | `strategy_cuts::add_root_cuts` (`beers/core/strategy_cuts.cpp`) | the high-point relaxation without integrality, presolve off: a first solve from the slack basis, then up to 400 rounds that append one or more cut rows (`addRows`) and re-solve warm, all under the closure's work deadline | status (it stops at anything but Optimal), objective, column values |
+| dual completion LP of the user-heuristic services | `bilevel_node_lp_user_duals` | `KktHeuristics::user_complete_duals` (`beers/core/kkt_heuristics.cpp`), behind `submit_primal` and the other completions of a user heuristic's points | the KKT LP with zero costs, loaded once (auxiliary preset, one thread, presolve off); each completion sets the bounds of every column (the primal block fixed at the point, the multipliers of slack sides pinned at 0) and solves once on a thread of its own under its work limit | status (only Optimal completes), column values |
 | direction LP of the follower unboundedness check | `bilevel_node_lp_follower_check` | `check_follower_unboundedness` (`beers/core/follower_unboundedness.cpp`) | one solve: the follower's recession cone over the box [-1, 1] (0 on a finite side), maximising the follower objective, LP presolve on, dual simplex, the run's thread count, the check's work and time limit | status, objective (an exact 0 is the "no improving direction" verdict), column values (the direction, certified in exact arithmetic by the caller) |
 
 - **Factory.** The Kelley LP takes the auxiliary preset
-  (`make_aux_lp(settings, controls, owner)`); the follower check's LP is
+  (`make_aux_lp(settings, controls, owner)`), the dual completion LP the
+  same with the model's options as host; the follower check's LP is
   configured by its site, so it takes the unconfigured instance
   (`make_owned_lp(controls, owner)`) and keeps the backend's work
   accounting.
@@ -1188,7 +1191,7 @@ backend alone and no request carries the hint.
   the engine solves it with an empty basis matrix (a column with an
   improving cost and an infinite bound is a verified unbounded answer).
 - **Tally.** One row per LP in `LP routes` (`strategy cuts`,
-  `follower check`), its declines
+  `follower check`, `user duals`), its declines
   in `heuristic declines`. The model build runs inside the solve, so its
   rows are part of the run's report.
 

@@ -3987,9 +3987,11 @@ namespace beers
             m.user_dual_lb0_ = lp.col_lower_;
             m.user_dual_ub0_ = lp.col_upper_;
             // silent, one thread (it is solved on its own thread below),
-            // presolve off
-            m.user_dual_lp_ = ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(1,
-                                                      /*presolve_off=*/true));
+            // presolve off; with the node-LP engine and its control on in
+            // the model's options, the engine answers it
+            m.user_dual_lp_ = ::beers::util::make_aux_lp(
+                ::beers::util::aux_lp_settings(1, /*presolve_off=*/true),
+                r_.model_, ::beers::util::AuxLpOwner::kUserDuals);
             if (!m.user_dual_lp_ ||
                 ::beers::util::aux_lp_load(*m.user_dual_lp_,
                                                     std::move(lp))
@@ -4054,6 +4056,7 @@ namespace beers
         // budget: work units (det) with the built-ins' wall safety net, or
         // wall; both per solve
         LpSolveRequest request;
+        request.hints = ::beers::util::aux_lp_hints(lp);
         double wall = double(budget);
         const double t0 = lp.effort();
         if (tick_mode)

@@ -1,13 +1,16 @@
 // Tests of the auxiliary LPs of the model build on the node-LP engine
 // composite (kLpHintAuxiliary): the Kelley LP of the strategy-value root
-// cuts (bilevel_node_lp_strategy_cut_lps) and the direction LP of the
-// follower unboundedness check (bilevel_node_lp_follower_check).  Each
+// cuts (bilevel_node_lp_strategy_cut_lps), the direction LP of the
+// follower unboundedness check (bilevel_node_lp_follower_check) and the
+// dual completion LP of the user-heuristic services
+// (bilevel_node_lp_user_duals).  Each
 // case runs the request sequence of its site on the engine and on the
 // standard solver and compares the answers, and checks the factory's
 // control and the tally row of the owner.
 // Available under the MIT License; see LICENSE.
 #include <algorithm>
 #include <cmath>
+#include <future>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -227,6 +230,114 @@ void followerCheck() {
   check(answered == solves, "direction LPs answered");
 }
 
+// The dual completion LP of the user-heuristic services: the LP with its
+// costs zeroed, loaded once (auxiliary preset, one thread, presolve off);
+// every completion sets the bounds of every column (a block of columns
+// fixed at a point, the rest at their box, some pinned at 0) and solves
+// once on a thread of its own, under a work limit.  The engine and the
+// standard solver must agree on every status; an Optimal answer's values
+// keep the fixed columns and the rows.
+void userDuals() {
+  using namespace beers::util;
+  Highs on, off;
+  on.setOptionValue("output_flag", false);
+  off.setOptionValue("output_flag", false);
+  check(off.setOptionValue("bilevel_node_lp_user_duals", false) ==
+            HighsStatus::kOk,
+        "user duals: the control is an option");
+  int answered = 0, solves = 0, optimal = 0;
+  for (const char* name : {"afiro", "adlittle", "sctest", "e226", "israel",
+                           "scrs8", "stair", "shell", "standata"}) {
+    LpModel m;
+    check(readCheckLp(name, m), std::string(name) + ": read");
+    // The points to fix: the LP's optimum, then points moved off it.
+    Highs h;
+    h.setOptionValue("output_flag", false);
+    h.readModel(std::string(BEERS_CHECK_LP_DIR) + "/" + name + ".mps");
+    h.run();
+    const std::vector<double> x0 = h.getSolution().col_value;
+    LpModel z = m;
+    std::fill(z.col_cost.begin(), z.col_cost.end(), 0.0);
+    z.offset = 0.0;
+    const LpSettings settings = aux_lp_settings(1, /*presolve_off=*/true);
+    auto engine = make_aux_lp(settings, on, AuxLpOwner::kUserDuals);
+    auto reference = make_aux_lp(settings, off, AuxLpOwner::kUserDuals);
+    check(engine && BeersLpBackend::from(engine.get()) && reference &&
+              !BeersLpBackend::from(reference.get()),
+          std::string(name) + ": instances");
+    check(engine->loadModel(z) == LpReturn::kOk &&
+              reference->loadModel(z) == LpReturn::kOk,
+          std::string(name) + ": load");
+    const LpIndex n = z.num_col;
+    for (int round = 0; round < 6; ++round) {
+      const std::string label =
+          std::string(name) + " completion " + std::to_string(round);
+      std::vector<double> lb(z.col_lower), ub(z.col_upper);
+      // A block of columns fixed at the point (the first third; a sixth in
+      // round 1; rounds 4+: the point moved by 1 %, which may leave no
+      // completion); in rounds 2 and 5 every other column at 0 in the
+      // point pinned at 0, as the services pin multipliers of slack sides.
+      const LpIndex fixed = round == 1 ? n / 6 : n / 3;
+      for (LpIndex j = 0; j < n; ++j) {
+        if (j < fixed) {
+          const double v = x0[size_t(j)] * (round >= 4 ? 1.01 : 1.0);
+          lb[size_t(j)] = ub[size_t(j)] = v;
+        } else if ((round == 2 || round == 5) && x0[size_t(j)] == 0.0 &&
+                   lb[size_t(j)] <= 0 && ub[size_t(j)] >= 0) {
+          lb[size_t(j)] = ub[size_t(j)] = 0.0;
+        }
+      }
+      LpSolveResult a, b;
+      const LpRouteClassCounts before = row(LpRouteClass::kUserDuals);
+      for (int arm = 0; arm < 2; ++arm) {
+        LpSolverInterface* lp = arm == 0 ? engine.get() : reference.get();
+        check(lp->changeColBoundsRange(0, n - 1, lb.data(), ub.data()) ==
+                  LpReturn::kOk,
+              label + ": bounds");
+        LpSolveRequest request;
+        request.hints = aux_lp_hints(*lp);
+        request.work_limit = 1e9;
+        request.time_limit = 60;
+        LpSolveResult& result = arm == 0 ? a : b;
+        result.status = LpStatus::kError;
+        // On a thread of its own, as the services solve it.
+        auto fut = std::async(std::launch::async, [lp, &request, &result] {
+          lp->solve(request, result);
+        });
+        fut.get();
+      }
+      const Delta d = delta(before, row(LpRouteClass::kUserDuals));
+      ++solves;
+      check(d.offered == 1 && d.unshaped == 0, label + ": offered");
+      if (d.answered == 1 && a.route == LpSolveRoute::kSpecialised)
+        ++answered;
+      check(a.status == b.status, label + ": status");
+      if (a.status != LpStatus::kOptimal) continue;
+      ++optimal;
+      const std::vector<double>& x = engine->colValues();
+      // A fixed column the solve made basic carries the residual of its
+      // row solve (as on the standard solver).
+      for (LpIndex j = 0; j < fixed; ++j)
+        check(near(x[size_t(j)], lb[size_t(j)], 1e-9),
+              label + ": fixed column kept");
+      const std::vector<double>& r = engine->rowValues();
+      for (LpIndex i = 0; i < z.num_row; ++i)
+        check(r[size_t(i)] >= z.row_lower[size_t(i)] -
+                                  1e-6 * std::max(1.0, std::fabs(z.row_lower[size_t(i)])) &&
+                  r[size_t(i)] <= z.row_upper[size_t(i)] +
+                                      1e-6 * std::max(1.0, std::fabs(z.row_upper[size_t(i)])),
+              label + ": rows hold");
+    }
+  }
+  std::cout << "  user duals: " << answered << " of " << solves
+            << " completions answered by the engine (" << optimal
+            << " optimal)\n";
+  check(answered == solves && optimal >= 15, "completions answered");
+  check(std::string(lpRouteClassName(LpRouteClass::kUserDuals)) ==
+            "user duals",
+        "user duals class name");
+}
+
 // The factory: the owner's control and the engine switch decide the
 // instance; the class name of the tally row.
 void factory() {
@@ -308,6 +419,7 @@ int main() {
   };
   const Case cases[] = {{"strategyCuts", strategyCuts},
                         {"followerCheck", followerCheck},
+                        {"userDuals", userDuals},
                         {"factory", factory}};
   int failed = 0;
   for (const Case& c : cases) {

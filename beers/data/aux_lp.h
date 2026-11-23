@@ -64,16 +64,18 @@ namespace beers
     // tally.  The three primal heuristics share
     // bilevel_node_lp_heuristic_lps; the Kelley LP of the strategy-value
     // root cuts has bilevel_node_lp_strategy_cut_lps, the direction LP of
-    // the follower unboundedness check bilevel_node_lp_follower_check.
-    // (PADM's block LPs have a control and a factory of their own:
-    // make_lp_from.)
+    // the follower unboundedness check bilevel_node_lp_follower_check, the
+    // dual completion LP of the user-heuristic services
+    // bilevel_node_lp_user_duals.  (PADM's block LPs have a control and a
+    // factory of their own: make_lp_from.)
     enum class AuxLpOwner
     {
       kDvs,
       kCompletion,
       kPolish,
       kStrategyCuts,
-      kFollowerCheck
+      kFollowerCheck,
+      kUserDuals
     };
     // make_aux_lp for an LP of `owner` in a solve whose feature controls
     // are `controls`: with the node-LP engine and the owner's control on,

@@ -373,6 +373,11 @@ namespace beers::core
              "Node-LP engine: the direction LP of the follower unboundedness "
              "check goes to the engine",
              "", "bilevel_node_lp_engine"),
+      on_off("bilevel_node_lp_user_duals",
+             &F::bilevel_node_lp_user_duals,
+             "Node-LP engine: the dual completion LP of the user-heuristic "
+             "services goes to the engine",
+             "", "bilevel_node_lp_engine"),
       selector("bilevel_node_relaxation", &F::bilevel_node_relaxation,
                "Node relaxation of the tree search: a name registered with "
                "beers::registerNodeRelaxation (beers/node); \"default\" is "

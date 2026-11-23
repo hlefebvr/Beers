@@ -41,11 +41,13 @@ enum class LpRouteClass {
   // Auxiliary LPs of the model build (kLpHintAuxiliary as well):
   kStrategyCuts,  // Kelley LP of the strategy-value root cuts
   kFollowerCheck, // direction LP of the follower unboundedness check
+  // The dual completion LP of the user-heuristic services:
+  kUserDuals,
 };
-constexpr int kLpRouteClassCount = 14;
-// The auxiliary classes: kDvs .. kFollowerCheck.
+constexpr int kLpRouteClassCount = 15;
+// The auxiliary classes: kDvs .. kUserDuals.
 constexpr int kLpRouteHeuristicFirst = int(LpRouteClass::kDvs);
-constexpr int kLpRouteHeuristicCount = 6;
+constexpr int kLpRouteHeuristicCount = 7;
 inline bool lpRouteHeuristicClass(LpRouteClass cls) {
   return int(cls) >= kLpRouteHeuristicFirst &&
          int(cls) < kLpRouteHeuristicFirst + kLpRouteHeuristicCount;
