@@ -8,6 +8,16 @@ import sys
 import tempfile
 
 
+def lp_threads(out, threads):
+    """The expected LP thread count: `threads`, or for threads=0 (None) the
+    automatic count the banner resolved it to."""
+    if threads is not None:
+        return threads
+    m = re.search(r'^  Threads +([1-9][0-9]*) \(automatic\)$', out, re.M)
+    assert m, out
+    return m.group(1)
+
+
 def main():
     solver = sys.argv[1]
     env = {k: v for k, v in os.environ.items()
@@ -85,9 +95,10 @@ def main():
         for args, threads in [(['-j', '2'], '2'),
                               (['-j', '2', '--highs-option', 'threads=1'], '1'),
                               (['-j', '1', '--highs-option', 'threads=2'], '2'),
-                              (['--highs-option', 'threads=0'], '0')]:
+                              (['--highs-option', 'threads=0'], None)]:
             out = run(max_stem, [flag, '-V', *args], 2)
-            assert re.search(r'^    LP threads +' + threads + '$', out, re.M), out
+            assert re.search(r'^    LP threads +' + lp_threads(out, threads) + '$',
+                             out, re.M), out
             assert improving in out, out
         mip_stem = instance('mip_lower', 'MAXIMIZE', 1, integer_leader=True)
         assert improving in run(mip_stem, ['-r', 'mip-lp'], 2)
@@ -119,7 +130,7 @@ def main():
                                integer_leader=True)
         thread_args = [(['-j', '2', '--highs-option', 'threads=1'], '1'),
                        (['-j', '1', '--highs-option', 'threads=2'], '2'),
-                       (['-j', '2', '--highs-option', 'threads=0'], '0'),
+                       (['-j', '2', '--highs-option', 'threads=0'], None),
                        (['-j', '2', '--highs-option', 'threads=2',
                          '--highs-option', 'threads=1'], '1')]
         for mode in ('lp-lp', 'mip-lp'):
@@ -132,7 +143,8 @@ def main():
                     assert bound and abs(float(bound[1]) - 1) < 1e-9, out
                     if enabled:
                         assert 'auxiliary optimum zero' in out, out
-                        assert re.search(r'^    LP threads +' + threads + '$', out, re.M), out
+                        assert re.search(r'^    LP threads +' + lp_threads(out, threads) + '$',
+                                         out, re.M), out
                     else:
                         assert '    Unboundedness' not in out, out
 

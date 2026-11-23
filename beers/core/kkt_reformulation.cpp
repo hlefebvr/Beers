@@ -17,6 +17,7 @@
 #include <beers/data/log_layout.hpp>
 
 #include "beers/mip/HighsSdRootAggregate.h"
+#include "parallel/HighsParallel.h"
 
 namespace beers
 {
@@ -1288,6 +1289,17 @@ apply_run_options(Highs& highs,
             tree.raw_parallel |= kv.first == "parallel";
           }
         const HighsOptions& options = highs.getOptions();
+        // threads = 0 is HiGHS's automatic count.  Every decision below and
+        // the banner need the count the run really gets: the size of the
+        // scheduler this thread already belongs to, else the size a new
+        // one gets for 0.  Neither looks at the CPU affinity.
+        if (options.threads == 0)
+          {
+            const int attached = highs::parallel::attached_num_threads();
+            highs.setOptionValue("threads", HighsInt(
+                attached > 0 ? attached : highs::parallel::default_num_threads()));
+            tree.threads_automatic = true;
+          }
         if (!tree.raw_parallel)
           highs.setOptionValue("parallel",
             options.bilevel_parallel_tree && options.threads >= 2 ? "on" : "off");

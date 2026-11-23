@@ -93,11 +93,15 @@ namespace beers
       /// The list set the HiGHS option `parallel` itself; it then decides
       /// the tree over bilevel_parallel_tree.
       bool raw_parallel = false;
+      /// The run asked for threads = 0, HiGHS's automatic count; the
+      /// `threads` option now holds the count the scheduler will have.
+      bool threads_automatic = false;
     };
 
     /// Applies the run's option list to `highs` after the caller's own
-    /// settings (the thread count first), then derives the tree switch from
-    /// the final values: `parallel` follows bilevel_parallel_tree at two or
+    /// settings (the thread count first), replaces threads = 0 by the
+    /// scheduler's actual size, then derives the tree switch from the final
+    /// values: `parallel` follows bilevel_parallel_tree at two or
     /// more threads unless the list set `parallel` itself, and a one-thread
     /// run under work budgets keeps `parallel` off.  The KKT model
     /// (configure), the preparation phase and the banner all resolve the

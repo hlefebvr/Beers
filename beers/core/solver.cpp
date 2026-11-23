@@ -434,16 +434,19 @@ Solver::algorithm_info()
 
 // The run's options as configure() will apply them: the thread count and
 // the option list on a fresh Highs.  A setting HiGHS rejects is skipped
-// here; usage_error() reports it before the run starts.
+// here; usage_error() reports it before the run starts.  `tree`, if given,
+// receives what the list said about the tree search.
 static HighsOptions
-resolved_options(const Options& options)
+resolved_options(const Options& options, TreeScheduling* tree = nullptr)
       {
         Highs probe;
         probe.setOptionValue("output_flag", false);
         probe.setOptionValue("threads", HighsInt(options.threads()));
         probe.setOptionValue("mip_complementarity_branching_rule",
                              HighsInt(options.branching_rule()));
-        apply_run_options(probe, options.highs_options(), /*strict=*/false);
+        const TreeScheduling scheduling =
+            apply_run_options(probe, options.highs_options(), /*strict=*/false);
+        if (tree) *tree = scheduling;
         return probe.getOptions();
       }
 
@@ -471,7 +474,8 @@ same_option_value(const Highs& a, const Highs& b, const std::string& name)
         return false;
       }
 
-// Thread selection is independent of the work-budget policy (0 = automatic).
+// Thread selection is independent of the work-budget policy.  An automatic
+// request (threads = 0) is already resolved to the scheduler's size.
 static int
 run_threads(const HighsOptions& resolved)
       {
@@ -549,7 +553,8 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
             : options.padm_mode() == 2 ? "stationary"
                                        : "objective-cut improvement";
 
-        const HighsOptions resolved = resolved_options(options);
+        TreeScheduling scheduling;
+        const HighsOptions resolved = resolved_options(options, &scheduling);
         const bool verbose = lg::beers_verbose();
         lg::log_footer_time_limit(double(options.time_limit()));
         std::cout << lg::log_title("Configuration");
@@ -572,6 +577,7 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
           }
         const Count effective_threads = run_threads(resolved);
         std::string threads = std::to_string((long long)effective_threads);
+        if (scheduling.threads_automatic) threads += " (automatic)";
         std::cout << lg::log_row("Threads", threads);
         const bool deterministic = det_effort() && effective_threads == 1;
         std::cout << lg::log_row("Deterministic", deterministic ? "yes" : "no");
