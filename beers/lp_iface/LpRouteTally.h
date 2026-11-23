@@ -38,11 +38,13 @@ enum class LpRouteClass {
   kPolish,      // polish LP of the rounding heuristic
   kPadmBlock,   // continuous linear block LPs of the alternating-direction
                 // heuristic
+  // Auxiliary LPs of the model build (kLpHintAuxiliary as well):
+  kStrategyCuts,  // Kelley LP of the strategy-value root cuts
 };
-constexpr int kLpRouteClassCount = 12;
-// The heuristic classes: kDvs .. kPadmBlock.
+constexpr int kLpRouteClassCount = 13;
+// The auxiliary classes: kDvs .. kStrategyCuts.
 constexpr int kLpRouteHeuristicFirst = int(LpRouteClass::kDvs);
-constexpr int kLpRouteHeuristicCount = 4;
+constexpr int kLpRouteHeuristicCount = 5;
 inline bool lpRouteHeuristicClass(LpRouteClass cls) {
   return int(cls) >= kLpRouteHeuristicFirst &&
          int(cls) < kLpRouteHeuristicFirst + kLpRouteHeuristicCount;

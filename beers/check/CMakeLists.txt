@@ -51,6 +51,15 @@ if(BUILD_BEERS)
   target_compile_definitions(beers-test-lp-heuristic-lps PRIVATE
     BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
   add_test(NAME beers_unit_lp_heuristic_lps COMMAND beers-test-lp-heuristic-lps)
+  # The auxiliary LPs of the model build on the engine composite.
+  add_executable(beers-test-lp-aux-lps TestBeersLpAuxLps.cpp)
+  target_link_libraries(beers-test-lp-aux-lps PRIVATE
+    ${PROJECT_NAMESPACE}::highs Threads::Threads)
+  target_compile_features(beers-test-lp-aux-lps PRIVATE cxx_std_17)
+  set_target_properties(beers-test-lp-aux-lps PROPERTIES UNITY_BUILD OFF)
+  target_compile_definitions(beers-test-lp-aux-lps PRIVATE
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+  add_test(NAME beers_unit_lp_aux_lps COMMAND beers-test-lp-aux-lps)
   add_executable(beers-test-lp-factor TestBeersLpFactor.cpp)
   target_link_libraries(beers-test-lp-factor PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-lp-factor PRIVATE cxx_std_17)

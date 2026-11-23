@@ -1159,6 +1159,27 @@ Off, the block is the standard backend alone and no request carries the hint.
   block solve (routed or not) and every MIP block solve, `padm block LPs`
   the route decisions inside MIP block solves.
 
+#### Model-build LPs
+
+The model build solves a few auxiliary LPs of its own before the branch and
+bound starts. Each of them has one control (default on, needs
+`bilevel_node_lp_engine`); with it on, the LP is built as the engine
+composite (`make_aux_lp` with the run's feature controls,
+`beers/data/aux_lp.h`), every solve carries `kLpHintAuxiliary` and the
+requests take the routes of the heuristic LPs above: a first solve without
+a basis the cold route, every later solve a warm solve on the node route's
+workspace, with the same workspace settings, second attempt, unbounded
+answer, refined values and effort charge. Off, the LP is the standard
+backend alone and no request carries the hint.
+
+| LP | control | site | requests | the caller reads |
+|---|---|---|---|---|
+| Kelley LP of the strategy-value root cuts | `bilevel_node_lp_strategy_cut_lps` | `strategy_cuts::add_root_cuts` (`beers/core/strategy_cuts.cpp`) | the high-point relaxation without integrality, presolve off: a first solve from the slack basis, then up to 400 rounds that append one or more cut rows (`addRows`) and re-solve warm, all under the closure's work deadline | status (it stops at anything but Optimal), objective, column values |
+
+- **Tally.** One row per LP in `LP routes` (`strategy cuts`), its declines
+  in `heuristic declines`. The model build runs inside the solve, so its
+  rows are part of the run's report.
+
 ### 4.3 Cleanup lane
 
 `BeersLpCleanupLane` answers `kLpHintBilevelCleanup` solves with a resident

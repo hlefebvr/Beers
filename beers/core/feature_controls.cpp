@@ -363,6 +363,11 @@ namespace beers::core
              "Node-LP engine: the continuous linear block LPs of the PADM "
              "heuristic go to the engine",
              "", "bilevel_node_lp_engine"),
+      on_off("bilevel_node_lp_strategy_cut_lps",
+             &F::bilevel_node_lp_strategy_cut_lps,
+             "Node-LP engine: the Kelley LP of the strategy-value root cuts "
+             "goes to the engine",
+             "", "bilevel_node_lp_engine"),
       selector("bilevel_node_relaxation", &F::bilevel_node_relaxation,
                "Node relaxation of the tree search: a name registered with "
                "beers::registerNodeRelaxation (beers/node); \"default\" is "

@@ -284,6 +284,8 @@ const char* lpRouteClassName(LpRouteClass cls) {
       return "polish";
     case LpRouteClass::kPadmBlock:
       return "padm block";
+    case LpRouteClass::kStrategyCuts:
+      return "strategy cuts";
   }
   return "?";
 }

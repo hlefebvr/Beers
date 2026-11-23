@@ -82,12 +82,48 @@ make_aux_lp(const LpSettings& settings)
           createLpSolver(LpNodeEngine::kNone), settings);
     }
 
-std::unique_ptr<LpSolverInterface>
-make_aux_lp(const LpSettings& settings, const Highs& host, AuxLpOwner owner)
+// Named, not anonymous: the library is a unity build.
+namespace aux_lp_detail
+{
+// The control that routes an LP of `owner` (with the node-LP engine on).
+inline bool
+aux_lp_owner_routed(const ::beers::core::FeatureControlFields& controls,
+                    AuxLpOwner owner)
     {
-      const HighsOptions& options = host.getOptions();
-      if (!options.bilevel_node_lp_engine ||
-          !options.bilevel_node_lp_heuristic_lps)
+      if (!controls.bilevel_node_lp_engine) return false;
+      switch (owner)
+        {
+        case AuxLpOwner::kDvs:
+        case AuxLpOwner::kCompletion:
+        case AuxLpOwner::kPolish:
+          return controls.bilevel_node_lp_heuristic_lps;
+        case AuxLpOwner::kStrategyCuts:
+          return controls.bilevel_node_lp_strategy_cut_lps;
+        }
+      return false;
+    }
+
+// The tally class of an LP of `owner`.
+inline LpRouteClass
+aux_lp_owner_class(AuxLpOwner owner)
+    {
+      switch (owner)
+        {
+        case AuxLpOwner::kDvs: return LpRouteClass::kDvs;
+        case AuxLpOwner::kCompletion: return LpRouteClass::kCompletion;
+        case AuxLpOwner::kPolish: return LpRouteClass::kPolish;
+        case AuxLpOwner::kStrategyCuts: return LpRouteClass::kStrategyCuts;
+        }
+      return LpRouteClass::kDvs;
+    }
+} // namespace aux_lp_detail
+
+std::unique_ptr<LpSolverInterface>
+make_aux_lp(const LpSettings& settings,
+            const ::beers::core::FeatureControlFields& controls,
+            AuxLpOwner owner)
+    {
+      if (!aux_lp_detail::aux_lp_owner_routed(controls, owner))
         return make_aux_lp(settings);
       std::unique_ptr<LpSolverInterface> lp = aux_lp_detail::aux_lp_configure(
           createLpSolver(LpNodeEngine::kBeersLp), settings);
@@ -95,12 +131,15 @@ make_aux_lp(const LpSettings& settings, const Highs& host, AuxLpOwner owner)
         {
           // The node route alone: these LPs carry no cleanup hint.
           composite->enableCleanup(false);
-          composite->setAuxiliaryClass(
-              owner == AuxLpOwner::kDvs ? LpRouteClass::kDvs
-              : owner == AuxLpOwner::kCompletion ? LpRouteClass::kCompletion
-                                                 : LpRouteClass::kPolish);
+          composite->setAuxiliaryClass(aux_lp_detail::aux_lp_owner_class(owner));
         }
       return lp;
+    }
+
+std::unique_ptr<LpSolverInterface>
+make_aux_lp(const LpSettings& settings, const Highs& host, AuxLpOwner owner)
+    {
+      return make_aux_lp(settings, host.getOptions(), owner);
     }
 
 uint32_t

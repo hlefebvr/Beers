@@ -29,6 +29,7 @@
 class Highs;
 class HighsLp;
 enum class HighsLpWork;  // beers/lp_iface/HighsLpBackend.h
+namespace beers { namespace core { struct FeatureControlFields; } }
 
 namespace beers
 {
@@ -58,16 +59,23 @@ namespace beers
     // presolve and postsolve).
     std::unique_ptr<LpSolverInterface> make_aux_lp(const LpSettings& settings);
 
-    // The primal heuristics whose auxiliary LPs the node-LP engine answers
-    // (bilevel_node_lp_heuristic_lps): the owner of an LP, and its row in
-    // the LP-route tally.  (PADM's block LPs have a control and a factory
-    // of their own: make_lp_from.)
-    enum class AuxLpOwner { kDvs, kCompletion, kPolish };
-    // make_aux_lp for an LP of `owner` in a solve whose options are those
-    // of `host`: with the node-LP engine and its heuristic-LP control on,
+    // The auxiliary LPs the node-LP engine answers, by owner: the owner of
+    // an LP selects the control that routes it and its row in the LP-route
+    // tally.  The three primal heuristics share
+    // bilevel_node_lp_heuristic_lps; the Kelley LP of the strategy-value
+    // root cuts has bilevel_node_lp_strategy_cut_lps.  (PADM's block LPs
+    // have a control and a factory of their own: make_lp_from.)
+    enum class AuxLpOwner { kDvs, kCompletion, kPolish, kStrategyCuts };
+    // make_aux_lp for an LP of `owner` in a solve whose feature controls
+    // are `controls`: with the node-LP engine and the owner's control on,
     // the instance is the engine composite over the same backend (same
     // preset, same work accounting), and every solve of it carries
     // aux_lp_hints.  Otherwise make_aux_lp(settings).
+    std::unique_ptr<LpSolverInterface> make_aux_lp(
+        const LpSettings& settings,
+        const ::beers::core::FeatureControlFields& controls,
+        AuxLpOwner owner);
+    // The same with the feature controls of `host`'s options.
     std::unique_ptr<LpSolverInterface> make_aux_lp(const LpSettings& settings,
                                                    const Highs& host,
                                                    AuxLpOwner owner);
