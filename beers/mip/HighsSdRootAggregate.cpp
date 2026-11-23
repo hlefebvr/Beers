@@ -894,7 +894,6 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
         reportRoot("time limit reached before the plain probe");
         return 0;
       }
-      probe_request.time_limit = remaining;
     }
     HighsLp plainlp = mipdata.presolvedModel;
     plainlp.integrality_.clear();
@@ -902,10 +901,14 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     bool gate_violated = false;
     double margin = 0.0;
     LpSolveResult probe_result;
-    const bool probe_errored =
+    bool probe_errored =
         !probe ||
-        HighsLpBackend::loadHighsLpInto(*probe, plainlp) != LpReturn::kOk ||
-        probe->solve(probe_request, probe_result) == LpReturn::kError;
+        HighsLpBackend::loadHighsLpInto(*probe, plainlp) != LpReturn::kOk;
+    // The time left now, after the model copy and load.
+    if (tl < kHighsInf)
+      probe_request.time_limit = std::max(0.0, tl - mipsolver.timer_.read());
+    probe_errored = probe_errored ||
+                    probe->solve(probe_request, probe_result) == LpReturn::kError;
     probe_secs = mipsolver.timer_.read() - t0;
     if (!probe_errored && probe_result.status == LpStatus::kOptimal) {
       double scale = 1.0;
@@ -978,13 +981,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       ef_settings.threads = LpThreads::kSerial;
       bool ef_ok = ef && ef->configure(ef_settings) != LpReturn::kError;
       LpSolveRequest ef_request;
-      if (tl < kHighsInf) {
-        const double remaining = tl - ta;
-        if (remaining <= 0) {
-          reportRoot("time limit reached before the EF");
-          return 0;
-        }
-        ef_request.time_limit = remaining;
+      if (tl < kHighsInf && tl - ta <= 0) {
+        reportRoot("time limit reached before the EF");
+        return 0;
       }
       // The plain probe model is reused as the EF base; z columns + block
       // rows on top.
@@ -1001,14 +1000,29 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
                             nullptr) == LpReturn::kOk;
       }
       if (ef_ok) {
-        const LpIndex row_start = 0;
-        for (const BlockRow& r : d.block)
-          if (ef->addRows(1, &r.lo, &r.up, (LpIndex)r.index.size(), &row_start,
-                          r.index.data(), r.value.data()) != LpReturn::kOk) {
-            ef_ok = false;
-            break;
-          }
+        // One call for the whole block: appended one by one, the 6,625 rows
+        // of neos-933966_0_100 took 1.9 s, in one call 0.004 s.
+        std::vector<double> row_lo, row_up, row_value;
+        std::vector<LpIndex> row_start, row_index;
+        row_lo.reserve(d.block.size());
+        row_up.reserve(d.block.size());
+        row_start.reserve(d.block.size());
+        for (const BlockRow& r : d.block) {
+          row_lo.push_back(r.lo);
+          row_up.push_back(r.up);
+          row_start.push_back((LpIndex)row_index.size());
+          row_index.insert(row_index.end(), r.index.begin(), r.index.end());
+          row_value.insert(row_value.end(), r.value.begin(), r.value.end());
+        }
+        ef_ok = ef->addRows((LpIndex)d.block.size(), row_lo.data(),
+                            row_up.data(), (LpIndex)row_index.size(),
+                            row_start.data(), row_index.data(),
+                            row_value.data()) == LpReturn::kOk;
       }
+      // The time left now: loading the model and appending the z columns
+      // and block rows above is not part of the solve's allowance.
+      if (tl < kHighsInf)
+        ef_request.time_limit = std::max(0.0, tl - mipsolver.timer_.read());
       LpSolveResult ef_result;
       if (ef_ok && ef->solve(ef_request, ef_result) == LpReturn::kOk &&
           ef_result.status == LpStatus::kOptimal) {
