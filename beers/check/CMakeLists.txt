@@ -301,14 +301,17 @@ if(BUILD_BEERS)
   # Stock mip-lp restarts after SD delivery exercise the postsolve row map
   # when rebuilding an incumbent. The optimum was verified with restarts off.
   # Require restart #2 so a solve with only one restart cannot pass.
-  # The scenario belongs to the standard solver's root vertex: with the cold
-  # route's root (bilevel_node_lp_cold_solves) no seed from 0 to 5 restarts
-  # this instance, so the test runs with the cold route off.
-  _beers_test(beers_miblp_20_15_50_0110_10_10 "benchmark-pure-integer/miblp_20_15_50_0110_10_10" 30
+  # miblp_20_20_50_0110_15_5 restarts four times under the default
+  # configuration, with the standard solver's root vertex as with the cold
+  # route's (bilevel_node_lp_cold_solves).  (miblp_20_15_50_0110_10_10, used
+  # before, restarts twice from the standard solver's root and not at all
+  # from the cold route's, for every seed: the cold route's tree does not
+  # depend on the seed there.)  -274.985580 is the -r mip-lp optimum (the
+  # -r lp-lp optimum is -285.819983).
+  _beers_test(beers_miblp_20_20_50_0110_15_5 "benchmark-pure-integer/miblp_20_20_50_0110_15_5" 30
             "_miplp_restarts"
             --relaxation mip-lp --threads 1 --require-optimal
-            --reference-optimum -165.947368
-            --solver-arg=-o --solver-arg=bilevel_node_lp_cold_solves=false
+            --reference-optimum -274.985580
             --require "^.pair-restart. #2 ")
 
   # Restart presolve merges parallel SD rows on this instance. Require SD
@@ -336,12 +339,15 @@ if(BUILD_BEERS)
   # The automatic branching-point rule (branching_policies.md, section 7)
   # needs an incumbent at the first tree branching before it may choose the
   # face point.  bmilplib_410_8 under -r mip-lp has none there, and its
-  # violated-pair ratio (40 against 38) alone would turn the rule on: the
+  # violated-pair ratio (40 against 38 from the standard solver's root
+  # vertex) alone would turn the rule on: the
   # decision must be the node point, taken before the face LP (canonical
-  # point -1).  OR10x100-0.50_10.dat-50 under -r lp-lp has an incumbent: the
-  # other conditions decide (with the cold route's root vertex the count of
-  # violated pairs is 29, below the 30 the rule needs, and no face LP runs;
-  # with the standard solver's it is 34 and the ratio test runs).
+  # point -1).  OR10x500-0.50_6.dat-0 under -r lp-lp has an incumbent: the
+  # ratio test still runs and decides (130 violated pairs at the first
+  # branching from the cold route's root vertex, 139 at the canonical point).
+  # (OR10x100-0.50_10.dat-50, used before, has 29 violated pairs from the
+  # cold route's root vertex, below the 30 the rule needs, and no face LP
+  # runs.)
   add_test(
     NAME beers_branching_point_auto_no_incumbent
     COMMAND $<TARGET_FILE:beers>
@@ -354,11 +360,11 @@ if(BUILD_BEERS)
   add_test(
     NAME beers_branching_point_auto_incumbent
     COMMAND $<TARGET_FILE:beers>
-            -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x100-0.50_10.dat-50"
+            -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x500-0.50_6.dat-0"
             -r lp-lp -t 60 -j 1 -V
   )
   set_tests_properties(beers_branching_point_auto_incumbent PROPERTIES
-    PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): o[nf]+ \\([^\n]*incumbent yes, violated pairs at first branching [0-9]+, at its canonical point -?[0-9]+\\)")
+    PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): o[nf]+ \\([^\n]*incumbent yes, violated pairs at first branching [0-9]+, at its canonical point [0-9]+\\)")
 
   # The node queue's self-check on a 1,400-node tree: every queued stack
   # against the domain's reduction, every pop against the stack queued, and
