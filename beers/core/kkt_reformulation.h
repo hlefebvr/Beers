@@ -86,6 +86,30 @@ namespace beers
     // existed only to break that include cycle).
     class KktHeuristics;
 
+    /// What the run's option list said about the tree search, as
+    /// apply_run_options() derived it.
+    struct TreeScheduling
+    {
+      /// The list set the HiGHS option `parallel` itself; it then decides
+      /// the tree over bilevel_parallel_tree.
+      bool raw_parallel = false;
+    };
+
+    /// Applies the run's option list to `highs` after the caller's own
+    /// settings (the thread count first), then derives the tree switch from
+    /// the final values: `parallel` follows bilevel_parallel_tree at two or
+    /// more threads unless the list set `parallel` itself, and a one-thread
+    /// run under work budgets keeps `parallel` off.  The KKT model
+    /// (configure), the preparation phase and the banner all resolve the
+    /// options here, so they cannot disagree.  A setting HiGHS rejects
+    /// throws std::runtime_error when `strict`, else it is skipped (the
+    /// banner path: usage_error() reports it).
+    TreeScheduling
+    apply_run_options(Highs& highs,
+                      const std::vector<std::pair<std::string, std::string>>&
+                        highs_options,
+                      bool strict);
+
     class KktReformulation
     {
       // heuristics component (kkt_heuristics.h): stateless, works on this

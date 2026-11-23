@@ -1267,6 +1267,38 @@ KktReformulation::prepare_sd_corners()
         sd_corners_ready_ = true;
       }
 
+TreeScheduling
+apply_run_options(Highs& highs,
+                  const std::vector<std::pair<std::string, std::string>>&
+                    highs_options,
+                  bool strict)
+      {
+        // Raw options override the API settings.  The tree switch is derived
+        // only after the last thread override, and a raw `parallel` (an
+        // explicit "choose" included) is kept as set.
+        TreeScheduling tree;
+        for (const auto& kv : highs_options)
+          {
+            if (highs.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
+              {
+                if (!strict) continue;
+                throw std::runtime_error("option: HiGHS rejected '"
+                                         + kv.first + "=" + kv.second + "'");
+              }
+            tree.raw_parallel |= kv.first == "parallel";
+          }
+        const HighsOptions& options = highs.getOptions();
+        if (!tree.raw_parallel)
+          highs.setOptionValue("parallel",
+            options.bilevel_parallel_tree && options.threads >= 2 ? "on" : "off");
+        // Work budgets do not constrain the requested thread count.  Only a
+        // single-thread run can promise deterministic scheduling; keep that
+        // path serial even if a raw parallel option was supplied.
+        if (det_effort() && options.threads == 1)
+          highs.setOptionValue("parallel", "off");
+        return tree;
+      }
+
 void
 KktReformulation::configure(Count threads, bool output,
                 const std::string& presolve, int random_seed,
@@ -1288,26 +1320,7 @@ KktReformulation::configure(Count threads, bool output,
         if (random_seed != 0)
           ::beers::util::hgs_set_int_option(model_, "random_seed",
                                                      HighsInt(random_seed));
-        // Raw options override the API settings. Derive the automatic tree
-        // switch only after the last thread override, and preserve any raw
-        // parallel setting (including an explicit "choose").
-        bool parallel_overridden = false;
-        for (const auto& kv : highs_options)
-          {
-            if (model_.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
-              throw std::runtime_error("option: HiGHS rejected '"
-                                       + kv.first + "=" + kv.second + "'");
-            parallel_overridden |= kv.first == "parallel";
-          }
-        if (!parallel_overridden)
-          model_.setOptionValue("parallel",
-            features_.bilevel_parallel_tree && model_.getOptions().threads >= 2
-              ? "on" : "off");
-        // Work budgets do not constrain the requested thread count. Only a
-        // single-thread run can promise deterministic scheduling; keep that
-        // path serial even if a raw parallel option was supplied.
-        if (det_effort() && model_.getOptions().threads == 1)
-          model_.setOptionValue("parallel", "off");
+        apply_run_options(model_, highs_options, /*strict=*/true);
         // The bilevel layer read the same list before the presolve
         // (set_feature_controls); both readers must agree.
         assert(feature_controls_equal(features_, model_.getOptions()));

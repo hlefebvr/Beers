@@ -172,20 +172,13 @@ Solver::build_reformulation(const Options& options,
         LLPresolveOptions ll_options;
         // Resolve the run's last-wins HiGHS settings exactly as configure()
         // will apply them (the raw --highs-option list last): the thread
-        // count.  No optimization starts here.  Done before any LP is built,
+        // count and the tree switch.  No optimization starts here.  Done before any LP is built,
         // so a rejected option is a clean error up front.
         Highs option_probe;
         option_probe.setOptionValue("output_flag", false);
         if (option_probe.setOptionValue("threads", options.threads()) != HighsStatus::kOk)
           throw std::invalid_argument("invalid thread count");
-        for (const auto& kv : options.highs_options())
-          if (option_probe.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
-            throw std::runtime_error("option: HiGHS rejected '" +
-                                     kv.first + "=" + kv.second + "'");
-        if (det_effort() && option_probe.getOptions().threads == 1)
-          {
-            option_probe.setOptionValue("parallel", "off");
-          }
+        apply_run_options(option_probe, options.highs_options(), /*strict=*/true);
         // The feature controls of this run, from the same list: the
         // presolve and the model build below read them before configure()
         // applies the list to the KKT model.
@@ -450,18 +443,7 @@ resolved_options(const Options& options)
         probe.setOptionValue("threads", HighsInt(options.threads()));
         probe.setOptionValue("mip_complementarity_branching_rule",
                              HighsInt(options.branching_rule()));
-        bool parallel_overridden = false;
-        for (const auto& kv : options.highs_options())
-          {
-            probe.setOptionValue(kv.first, kv.second);
-            parallel_overridden |= kv.first == "parallel";
-          }
-        const auto& resolved = probe.getOptions();
-        if (!parallel_overridden)
-          probe.setOptionValue("parallel",
-            resolved.bilevel_parallel_tree && resolved.threads >= 2 ? "on" : "off");
-        if (det_effort() && resolved.threads == 1)
-          probe.setOptionValue("parallel", "off");
+        apply_run_options(probe, options.highs_options(), /*strict=*/false);
         return probe.getOptions();
       }
 
