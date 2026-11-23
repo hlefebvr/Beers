@@ -236,8 +236,7 @@ LPREPLAY dump= class= occurrence= arm= status= objective= iterations=
   primal phase 1 `a_p1prim`; dual phase-1 iterations `a_p1dual` and runs
   `a_p1runs`), zero dual / primal steps (`a_ddegen`, `a_pdegen`), bound
   flips, cost shifts by source (all `a_shifts`; install, ratio test,
-  entry-perturbation repair, phase-1 leftovers, Harris group, passed
-  candidates), entry and tie-ladder perturbation, stalls, rejected rows,
+  entry-perturbation repair, phase-1 leftovers, passed candidates), entry and tie-ladder perturbation, stalls, rejected rows,
   recovery iterations, refactors by reason (`a_ref_*`).
 
 Per dump also `LPREPLAY_DUMP` (what the file holds, with the captured

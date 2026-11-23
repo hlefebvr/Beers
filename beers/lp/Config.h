@@ -215,7 +215,7 @@ struct Config {
   // re-enters its dual phase 1.  Installs, restores and loads drop the mark
   // (phase1Resume_).
   // The Harris ratio-test tolerance ramps 0.5 -> 0.99 tolD over the first
-  // 100 updates after a refactor.
+  // 100 updates after a refactor (a standalone solve keeps 0.5 tolD).
   // Wrong-signed reduced costs created by the entry perturbation (basic
   // perturbed costs move y, hence every d_j) are repaired by cost shifts
   // only, as the reference solver does after its perturbation (it forces

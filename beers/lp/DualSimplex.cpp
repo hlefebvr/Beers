@@ -2426,7 +2426,7 @@ bool DualSimplex::recoverable(Decline reason) {
 //     and the standalone recoveries of the dual loop in place of its
 //     early declines (a rejected row is retried from a fresh factor, the
 //     rejected rows are cleared after pivots, a second stall perturbs
-//     again, Harris wrong signs are shifted).  The workspace's
+//     again, a constant Harris tolerance).  The workspace's
 //     infeasibility rule and tolerances stay.
 // A step that ends Unreliable itself leaves the next step, or the caller's
 // fallback, the basis it reached.  Steps 1 and 2 take the reasons of
@@ -4862,8 +4862,18 @@ void DualSimplex::tieLadder(Pivot& P) {
   // shifts again until the removal rounds are used up.  The price is the
   // pivot size the slack buys; the acceptance threshold of the pivot is
   // unchanged.
-  const double harrisF =
-      shiftRounds_ > 0 ? kHarrisAfterFailedRemoval : 0.5 + 0.49 * std::min(itersSinceRefactor_, 100) / 100.0;
+  // A standalone solve keeps the factor at the ramp's start, 0.5, for the
+  // whole solve: a member the step leaves wrong-signed sits within
+  // harrisF tolD, and with a factor that never falls below the one that
+  // admitted it its relaxed ratio stays non-negative, so it does not pin
+  // later steps at zero.  With the ramp, the wrong signs made at 0.99 tolD
+  // before a refactor give negative relaxed ratios after it (zero steps on
+  // degenerate LPs); shifting each of them back at once instead costs a
+  // cost shift per group member and iteration (millions on the measured
+  // degenerate LPs) and distorts the costs the solve runs on.
+  const double harrisF = shiftRounds_ > 0     ? kHarrisAfterFailedRemoval
+                         : cfg_.standalone    ? kHarrisStandalone
+                                              : 0.5 + 0.49 * std::min(itersSinceRefactor_, 100) / 100.0;
   bool ties = degenerateSteps_ >= cfg_.perturbAfterDegenerate && !(cfg_.perturbFreeAbort >= 4 && perturbFreeAborted_) &&
               !tieLadderOff_;
   const bool pinGate = ties && cfg_.tiePinnedGate && (cfg_.tiePinnedMinRows <= 0 || m_ >= cfg_.tiePinnedMinRows);
@@ -5344,13 +5354,7 @@ void DualSimplex::updateIterate(IterLoop& L, Pivot& P) {
       const uint8_t st = s.status[size_t(j)];
       const double dj = s.d[size_t(j)];
       if ((st == kVarLower && dj < 0) || (st == kVarUpper && dj > 0)) {
-        // Standalone solves keep the iterate dual feasible: a Harris
-        // wrong sign left in place makes later ratio tests start from a
-        // negative ratio, which clamps their step to zero.
-        if (cfg_.standalone)
-          addShift(j, shiftTarget(j, st) - dj, &counters_.shiftsHarris);
-        else
-          s.wrongSign.push_back(j);
+        s.wrongSign.push_back(j);
       }
     }
     // Candidates the ratio test passed below the pivot threshold

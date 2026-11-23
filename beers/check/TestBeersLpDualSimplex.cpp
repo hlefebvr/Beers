@@ -1465,7 +1465,7 @@ void testStandaloneRecovery() {
   std::mt19937 rng(2611);
   std::uniform_real_distribution<double> U(0, 1);
   int lps = 0, declinedA = 0, unreliableB = 0;
-  int64_t stalls = 0, passed = 0, rejectRefactors = 0, harris = 0, perturbed = 0;
+  int64_t stalls = 0, passed = 0, rejectRefactors = 0, perturbed = 0;
   for (int trial = 0; trial < 300; ++trial) {
     const int m = 5 + int(U(rng) * 40), n = 5 + int(U(rng) * 60);
     RandomLp R = makeRandom(rng, m, n, 0.15 + U(rng) * 0.35, false);
@@ -1498,7 +1498,6 @@ void testStandaloneRecovery() {
     stalls += b.counters().stalls;
     passed += b.counters().shiftsPassed;
     rejectRefactors += b.counters().rejectRefactors;
-    harris += b.counters().shiftsHarris;
     const std::string tag = "standalone trial " + std::to_string(trial);
     if (rb.status == Status::kUnreliable) {
       ++unreliableB;
@@ -1555,11 +1554,10 @@ void testStandaloneRecovery() {
   check(declinedA > 0, "standalone: the engine with a fallback never declined");
   check(stalls > 0, "standalone: no stall window fired");
   check(passed > 0, "standalone: no small pivot was passed");
-  check(harris > 0, "standalone: no Harris wrong sign was shifted");
   check(perturbed > 0, "standalone: no entry perturbation ran");
   std::cout << "standalone: lps=" << lps << " declined-with-fallback=" << declinedA << " standalone-unreliable="
             << unreliableB << " stalls=" << stalls << " passed=" << passed << " rejectRefactors=" << rejectRefactors
-            << " harrisShifts=" << harris << " perturbed=" << perturbed << '\n';
+            << " perturbed=" << perturbed << '\n';
 }
 
 // On an LP with at least Config::perturbMaxRows rows the standalone entry

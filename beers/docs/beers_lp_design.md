@@ -244,10 +244,14 @@ decline, as for a cold LP solved to the end; the node route and the
 cleanup lane leave it off) keep the iterate dual feasible and recover where
 the engine would otherwise decline:
 
-- Harris group members the step turns wrong-signed are cost-shifted back
-  to the feasible side at once instead of being left for the exit
-  cleanup; left in place they return as candidates with a negative
-  ratio, which clamps the step to zero.
+- The Harris tolerance stays at 0.5 tolD for the whole solve instead of
+  ramping from 0.5 to 0.99 tolD after each refactor. A group member the
+  step turns wrong-signed then stays within the tolerance that later
+  ratio tests relax by, so it never returns with a negative relaxed ratio
+  that clamps the step to zero; with the ramp, the wrong signs made at
+  0.99 tolD do after the next refactor. They are left for the exit
+  cleanup, as in the node configuration (cost-shifting each of them at
+  once cost millions of shifts on degenerate LPs).
 - Candidates below the pivot threshold that end the step (a free
   nonbasic with a noise reduced cost and |alpha| between the candidate
   and the pivot tolerance pins the Harris bound just below zero) are
@@ -379,7 +383,8 @@ again on the iterations and the time the request has left:
    the workspace's perturbation setting and the LP's size. The dual loop
    then recovers where the node configuration declines early: a rejected
    row is retried from a fresh factor, the rejected rows are cleared after
-   pivots, a second stall perturbs again, Harris wrong signs are shifted.
+   pivots, a second stall perturbs again, the Harris tolerance is
+   constant.
    The workspace's infeasibility rule and tolerances stay, and its
    configuration is restored after the step.
 
