@@ -1021,7 +1021,10 @@ if(BUILD_BEERS)
   # sides and optimum, no trigger line), so the size gate is pinned.
   # The 50_50 split differs from the vendored neos-1337307_0_100 only in its
   # .aux: the model is that fixture's .mps.gz, copied next to the .aux in the
-  # build tree.
+  # build tree.  The run keeps the cold route (bilevel_node_lp_cold_solves)
+  # off: from its root vertex the probe does not cap out on seeds 0 to 3
+  # (one tree for all four), nor on neos-1337307_0_100, ns1688347_0_100,
+  # nursesched-sprint02_0_100 or mine-90-10_50_50.
   set(_beers_neos5050 "${CMAKE_CURRENT_BINARY_DIR}/instances/neos-1337307_50_50")
   configure_file("${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/neos-1337307_0_100.mps.gz"
                  "${_beers_neos5050}.mps.gz" COPYONLY)
@@ -1241,9 +1244,13 @@ if(BUILD_BEERS)
   #    work.  Four runs must give the same fingerprint (lp_iters, ticks,
   #    effort): the cap used to be sized from -t minus the WALL preparation
   #    time, which moved that last LP's stop with machine load (#27).
-  #    BEERS_DVS_TIME=0.02 makes the root LP (~0.1 effort s) "too expensive"
-  #    for the root-LP DVS lane (> 4 x its cap), so the lane is skipped and
-  #    the EARLY no-point fallback runs on every platform.  Without it the
+  #    BEERS_DVS_TIME=0.005 makes the root LP "too expensive" for the
+  #    root-LP DVS lane (> 4 x its cap, 0.02 effort s), so the lane is
+  #    skipped and the EARLY no-point fallback runs on every platform.  The
+  #    root LP costs 0.036 effort s from the cold route
+  #    (bilevel_node_lp_cold_solves, the default) and ~0.1 from the standard
+  #    solver; the 0.02 used before (threshold 0.08) let the lane run on the
+  #    cold route's root, and no fallback ran.  Without it the
   #    fallback ran only where the lane ended on gap-lp-fail (macOS arm64);
   #    on Linux x86-64 the lane ends time-nofeas, the root then proves
   #    infeasibility and no fallback runs at all.  The expect-tag makes a
@@ -1258,11 +1265,10 @@ if(BUILD_BEERS)
             --kkt-solver "$<TARGET_FILE:beers>"
             --instance "${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/mine-90-10_50_50"
             --time-limit 12 --expect-exit 2 --expect-tag "[dvs-nopoint]"
-            --repeat 4 --solver-arg=-o
-            --solver-arg=bilevel_node_lp_cold_solves=off
+            --repeat 4
   )
   set_tests_properties(beers_dvs_nopoint_repro
-    PROPERTIES ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1;BEERS_DVS_TIME=0.02")
+    PROPERTIES ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1;BEERS_DVS_TIME=0.005")
   # Node PADM stops on its WORK budget under BEERS_DETERMINISTIC
   # (check_node_padm_budget.py; docs/determinism.md, "Node-PADM work
   # budget").  neos-1337307_0_100's node-PADM 1st block refactorizes every

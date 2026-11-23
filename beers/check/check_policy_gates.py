@@ -118,7 +118,8 @@ def root_padm_mode():
     # -t 300: the PADM cap, and with it the first-alternation probe, scales
     # with the time limit; the measured case is the 300 s run's root.
     # The stored value is the PADM point from the standard solver's root
-    # vertex (cold route off).
+    # vertex (cold route off).  From the cold route's root vertex root PADM
+    # ends at 1091 on seeds 0 to 3 (the root does not depend on the seed).
     text = solve(inst, args=["--seed", "0", "--highs-option", "mip_max_nodes=1",
                              "-o", "bilevel_node_lp_cold_solves=off"],
                  time_limit=300)
