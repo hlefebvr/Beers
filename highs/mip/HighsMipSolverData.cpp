@@ -2984,7 +2984,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         // solve (warm, against the pass base) starts the engine from the
         // basis the copy inherited; its optimum becomes the checkpoint
         // every sniff side starts from.  Without that checkpoint (the
-        // solve declined to the native solver) the copy stays native.
+        // solve ended at the copy's iteration cap or declined) the sides
+        // stay on the engine and chain warm, as the native sides do.
         if (lp->beersLpProbeEnabled() && !size_native) {
           const int64_t census_it0 = lp->getNumLpIterations();
           const auto census_t0 = std::chrono::steady_clock::now();
@@ -3001,9 +3002,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                                                      : -kHighsInf,
                         false);
           lp->beersLpProbeResetCheckpoint();
-          if (st != HighsLpRelaxation::Status::kOptimal ||
-              !lp->beersLpProbeCheckpoint())
-            lp->setBeersLpProbeContext(false);
+          if (st == HighsLpRelaxation::Status::kOptimal)
+            lp->beersLpProbeCheckpoint();
         }
       }
       scan_phase = 4;

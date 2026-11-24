@@ -1380,7 +1380,10 @@ is an `LpSolverInterface` of the selected backend; with
 - **Copies.** The pre-sniff copy (its first solve, warm against the pass
   base, starts its engine from the inherited basis and becomes its
   checkpoint) and the parallel pass's side workers run on engines of their
-  own backends; no engine state is shared (`beers_unit_lp_threads`).
+  own backends; no engine state is shared (`beers_unit_lp_threads`). A
+  pre-sniff copy whose first solve ends at the copy's iteration cap (or
+  without a checkpoint) keeps the route: its sides chain warm on the
+  engine, as the native sides do.
 - **Size gate.** Passes on an LP with at least 500000 nonzeros and 10000 rows
   run natively with the pre-feature mechanics (`kProbeNativeNonzeros`,
   `kProbeNativeRows`): there the engine's losses are path and mechanics (base restarts
