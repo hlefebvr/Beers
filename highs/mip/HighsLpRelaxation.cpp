@@ -519,9 +519,11 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
     if (pair_model && !mipsolver.submip)
       request.hints |= kLpHintBilevelPairTree;
   }
-  // A root LP past its first solve since the model was loaded: the cut
-  // loop's re-solves (rows appended / deleted in place), the aging
-  // re-solves and the re-solves after root bound tightening.  The main
+  // A root LP that holds a basis: the cut loop's re-solves (rows appended
+  // / deleted in place), the aging re-solves, the re-solves after root
+  // bound tightening, and the first solve after a model load that starts
+  // from a basis (a restarted root's, a sub-MIP root's from the parent
+  // LP's basis); the engine starts from that basis.  The main
   // MIP's root of a pure-pair model carries the pair-tree hint with the
   // root hint; the root of a model with integer columns or without pairs
   // and every sub-MIP's root carry the integer-tree hint with it (the
@@ -532,7 +534,7 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
                 ? true
                 : mipsolver.options_mip_->bilevel_node_lp_mip_trees &&
                       lpsolver->routesHints(kLpHintMipTree)) &&
-           solves_since_load_ > 0 && lpsolver->basisValid() &&
+           lpsolver->basisValid() &&
            lpsolver->routesHints(kLpHintBilevelRoot)) {
     request.hints |= kLpHintBilevelRoot |
                      (pair_model && !mipsolver.submip ? kLpHintBilevelPairTree
@@ -568,7 +570,6 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
     solveTraced(request, result);
   else
     lpsolver->solve(request, result);
-  ++solves_since_load_;
   last_probe_engine_ = 0;
   if (probe_hinted) {
     switch (lpsolver->lastResult().route) {
@@ -1272,7 +1273,6 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsLpRelaxation& other)
 }
 
 void HighsLpRelaxation::loadModel() {
-  solves_since_load_ = 0;
   // A reload (a restart's presolved model) starts the face lane afresh: its
   // first face solve is cold again and its sticky start / lane decisions
   // are re-learned on the new model.
@@ -2652,7 +2652,6 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
                  mipsolver.timer_.read());
   }
   this->solved_first_lp = true;
-  ++solves_since_load_;  // also after a root race (not through solveLpWith)
   // The outcome as the LP reports it (raw counts and maxima, also after a
   // failed call).
   LpSolveResult info;

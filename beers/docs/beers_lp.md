@@ -133,7 +133,7 @@ engine answers.
 |---|---|---|---|
 | pair-tree node LPs (continuous complementarity model, main tree) | `kLpHintBilevelPairTree` | `bilevel_node_lp_engine` (shorthand `--lp-node-engine`) | Beers LP over `highs` |
 | node separation and cut-aging re-solves under the tree route | tree hint | with the node route | on |
-| root LP re-solves of a pure-pair model after its first solve (separation rounds, cut aging, bound tightening) | `kLpHintBilevelRoot` + pair-tree hint | `bilevel_node_lp_root_resolves` | on |
+| root LP solves of a pure-pair model from a basis (separation rounds, cut aging, bound tightening, the first solve after a model load from a basis) | `kLpHintBilevelRoot` + pair-tree hint | `bilevel_node_lp_root_resolves` | on |
 | the same root re-solves of a model with integer columns or without pairs and of every sub-MIP | `kLpHintBilevelRoot` + `kLpHintMipTree` | `bilevel_node_lp_root_resolves` (with `bilevel_node_lp_mip_trees` on) | on |
 | the main MIP's root LP without a basis: its first solve after a model load (and after a restart's reload), with LP presolve | `kLpHintColdStart` + the hint of the model's tree nodes | `bilevel_node_lp_cold_solves` | on |
 | node LPs of trees with integer columns or without pairs and of sub-MIP trees, their separation / aging / conflict re-solves and strong-branching trials | `kLpHintMipTree` (trials: + `kLpHintTrial`) | `bilevel_node_lp_mip_trees` | on |
@@ -692,8 +692,10 @@ above; native re-solves there would evict the engine after most cut rounds
 
 The main MIP's root LP of a pure-pair model (no integer columns, at least one
 complementarity pair; the models the tree route serves) carries the root
-hint, `kLpHintBilevelRoot` with the pair-tree hint, on every re-solve after
-its first solve since the model was loaded
+hint, `kLpHintBilevelRoot` with the pair-tree hint, on every solve from a
+basis: its re-solves, and the first solve after a model load when the root
+starts from a basis (a restart's root that keeps the basis of the model it
+replaces)
 (`HighsLpRelaxation::setBeersLpRootContext`, set by `evaluateRootNode` for the
 whole root evaluation, in-root restarts included):
 
@@ -712,8 +714,9 @@ cutoff (the incumbent's upper limit), the root separation's iteration cap and
 the time limit; a cutoff answer feeds the dual-bound proof and an infeasible
 one the Farkas proof as at the nodes, and the cut separators read their
 tableau rows from the engine's factor. The engine's state is built at the
-first routed re-solve (workspace load and a cold start from the native basis
-of the first solve), and cut rows are appended to and deleted from the loaded
+first routed solve (workspace load and a cold start from the basis the LP
+holds: the native basis of the first solve, or the basis a reload started
+from), and cut rows are appended to and deleted from the loaded
 workspace in place (section 4.1, row events). Engine answers charge their
 effort like every node solve (section 4.8).
 
@@ -741,16 +744,19 @@ Two rules keep the root's outcome the one the native re-solves give:
   sevenfold (228 -> 1592; 1.10x nodes, 1.22x LP iterations).
   `BEERS_LP_NODE_ROOT handovers=` counts them. A
 `loadModel` (a restart's rebuilt model, the in-root restart) drops the
-workspace; the restarted root's first solve is native again and its
-re-solves rebuild it.
+workspace; the restarted root's first solve rebuilds it: from the basis the
+root starts from, or on the cold route (`bilevel_node_lp_cold_solves`) when
+it has none.
 
 **Roots of the other models.** The root of a main MIP with integer columns
 (`-r mip-lp`, binarized leaders) or without complementarity pairs and the
 root of every sub-MIP (RINS, RENS and the other heuristics' sub-MIPs, at any
 level; `evaluateRootNode` sets the context on each MIP's own root LP) carry
 the root hint with the integer-tree hint, `kLpHintBilevelRoot` with
-`kLpHintMipTree`, on the same re-solves, when `bilevel_node_lp_mip_trees` is
-on as well. The route builds their workspace with the integer-tree settings
+`kLpHintMipTree`, on the same solves, when `bilevel_node_lp_mip_trees` is
+on as well. A sub-MIP's root LP starts from its parent LP's basis
+(`solveSubMip`), so its first solve is a cold entry of the engine from that
+basis. The route builds their workspace with the integer-tree settings
 (section 4.2, integer-tree route) and tallies them in the `root` row; the
 first node of the integer tree takes the same hand-over. The two rules
 above hold for these roots too: a root re-solve turns the workspace's entry

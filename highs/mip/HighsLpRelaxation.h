@@ -163,9 +163,6 @@ class HighsLpRelaxation {
   // A node's solve of a heuristic search on this LP copy (the dive route,
   // bilevel_node_lp_dives).
   bool beers_lp_dive_context_ = false;
-  // Solves of this LP since its last loadModel (the probe route starts
-  // after the first, native one).
-  int64_t solves_since_load_ = 0;
   // This is the complementarity probe's private LP copy (complprobelp;
   // not copied by the copy constructor: the pre-sniff copy and the parallel
   // pass's worker copies get it explicitly).
@@ -283,16 +280,16 @@ class HighsLpRelaxation {
   // carry; the request keeps its work deadline (setWorkDeadline).  Set by
   // the heuristic search around a node evaluation.
   void setBeersLpDiveContext(bool on) { beers_lp_dive_context_ = on; }
-  // The root route: the warm re-solves of a root LP after its first solve
-  // since loadModel (separation rounds, cut aging, re-solves after
-  // propagated or reduced-cost-fixed bounds), so the engine absorbs the cut
-  // rows in place.  The main MIP's root of a pure-pair model runs under the
-  // pair-tree route's settings (kLpHintBilevelRoot with
-  // kLpHintBilevelPairTree); the root of a model with integer columns or
-  // without pairs and every sub-MIP's root under the integer-tree route's
-  // (kLpHintBilevelRoot with kLpHintMipTree; needs
-  // bilevel_node_lp_mip_trees).  Set by evaluateRootNode on the root LP;
-  // the option bilevel_node_lp_root_resolves=off drops the hint.
+  // The root route: the warm solves of a root LP that holds a basis
+  // (separation rounds, cut aging, re-solves after propagated or
+  // reduced-cost-fixed bounds, and a first solve after loadModel from a
+  // basis), so the engine absorbs the cut rows in place.  The main MIP's root
+  // of a pure-pair model runs under the pair-tree route's settings
+  // (kLpHintBilevelRoot with kLpHintBilevelPairTree); the root of a model with
+  // integer columns or without pairs and every sub-MIP's root under the
+  // integer-tree route's (kLpHintBilevelRoot with kLpHintMipTree; needs
+  // bilevel_node_lp_mip_trees).  Set by evaluateRootNode on the root LP; the
+  // option bilevel_node_lp_root_resolves=off drops the hint.
   void setBeersLpRootContext(bool on) { beers_lp_root_context_ = on; }
   // The probe route: the complementarity probe's warm re-solves
   // (complprobelp past its first solve, main thread) on the node engine,
