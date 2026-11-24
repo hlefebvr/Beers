@@ -408,7 +408,7 @@ again on the iterations and the time the request has left:
    constant.
    The workspace's infeasibility rule and tolerances stay, and its
    configuration is restored after the step.
-   In this step only (`DualSimplex::lastResort_`) the engine takes three
+   In this step only (`DualSimplex::lastResort_`) the engine takes four
    last resorts where every earlier attempt declined:
    - **A pivot below the pivot threshold.** A leaving row whose ratio-test
      candidates are all below the pivot threshold (1e-7) is pivoted, from a
@@ -436,6 +436,16 @@ again on the iterations and the time the request has left:
      row met 2 to 5 updates after its refactor; with the recheck all 18
      dumped declines end Infeasible (the native solver: Infeasible on 6,
      Unknown on 12).
+   - **The absolute rule's guarantee as the claim.** The absolute rule
+     claims with (2) gap > t and (3) errM <= 1e-6 gap, two sufficient
+     conditions for -M* >= gap - errM >= (1 - 1e-6) t (section 4.7 of
+     [beers_lp.md](beers_lp.md)). The step claims with that inequality
+     itself: (2) fails on a gap equal to t up to rounding, which the row
+     selection calls violated (plusBCPIns_8_7_9, general20-30-10-20-20-1
+     `-r mip-lp`: x = 2 + 2e-6 against the bound 2, x = 8 + 8.97e-6 against
+     8), and (3) on a gap far above t whose rounding bound exceeds the share
+     (satellites1-25_50_50: gap 3.75, errM 2.9e-5, tolerance 1e-6). Each LP
+     is infeasible in exact arithmetic; the native solver claims them.
    - **Primal ratio-test entries below the pivot tolerance do not block**
      (the primal cleanup after a shift removal, primal phase 2). An
      entering column blocked only by such a row ended the cleanup (|alpha|

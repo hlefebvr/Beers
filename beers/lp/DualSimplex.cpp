@@ -5473,7 +5473,16 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
       const double tol = tolP_[size_t(p)];
       const bool violated = sign < 0 ? DualState::violation(s.x[size_t(p)], trueLower(p), kLpInf, tol) > 0
                                      : DualState::violation(s.x[size_t(p)], -kLpInf, trueUpper(p), tol) > 0;
-      if (violated && farkasGap_ > tol && farkasGapError_ <= kAbsoluteRoundingShare * farkasGap_) {
+      // In the recovery chain's standalone step the claim takes the
+      // guarantee itself, -M* >= gap - errM >= (1 - kAbsoluteRoundingShare)
+      // t, in place of its two sufficient conditions (2) and (3): (2) fails
+      // on a gap equal to t up to rounding (a bound at v - tolP on a value
+      // v the LP holds, selected by the comparison of (1)), and (3) on a
+      // gap far above t whose rounding bound exceeds the share of it.  The
+      // LP is infeasible in exact arithmetic either way.
+      const bool claim = lastResort_ ? farkasGap_ - farkasGapError_ >= (1 - kAbsoluteRoundingShare) * tol
+                                     : farkasGap_ > tol && farkasGapError_ <= kAbsoluteRoundingShare * farkasGap_;
+      if (violated && claim) {
         ++counters_.absoluteClaims;
         hasRay_ = true;
         finish(res, Status::kInfeasible, Decline::kNone);
