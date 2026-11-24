@@ -792,11 +792,13 @@ perturbed; bmilplib_460_1 9.1-10.2 / 10.2-15.2 / 9.8-10.3 thousand). A sub-MIP's
 settings are that route's, and an ordinary MIP run with the tree routes off
 keeps every LP on the standard solver.
 
-The first solve after every load has the cold route (below). Stay native:
-a first solve by the root race or by the interior point start, re-solves
+The first solve after every load has the cold route (below), also when
+the root LP race runs it (`-j >= 2`: the race's dual simplex solve is that
+first solve, and a winning lane's basis is re-solved on this route). Stay
+native: a first solve by the interior point start, re-solves
 of the first root evaluation while LP presolve is still on (tallied
-`unshaped`), and every other LP object of the root (the race lanes,
-the SD probe and EF, the recovery LP; the probe copies have the probe route
+`unshaped`), and every other LP object of the root (the race's interior
+point lanes, the SD probe and EF, the recovery LP; the probe copies have the probe route
 from their first solve on, the CLNS and heuristic copies the dive route). `bilevel_node_lp_root_resolves=off`
 drops the hint. `BEERS_LP_NODE_ROOT` reports the route (section 6).
 

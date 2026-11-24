@@ -926,6 +926,23 @@ if(BUILD_BEERS)
                 --forbid "^  LP routes ")
     endforeach()
   endforeach()
+  # Two threads: the root LP race runs the root's first solve (on these
+  # roots the dual simplex ends inside the race's grace, so no lane starts);
+  # it is the engine's as at one thread.
+  foreach(_split_case
+      "hp1.dat-100:benchmark-interdiction/hp1.dat-100"
+      "miblp_20_15_50_0110_10_10:benchmark-pure-integer/miblp_20_15_50_0110_10_10")
+    string(REPLACE ":" ";" _split_parts "${_split_case}")
+    list(GET _split_parts 0 _split_name)
+    list(GET _split_parts 1 _split_path)
+    foreach(_split_relax lp-lp mip-lp)
+      _beers_test(beers_lp_builtin_simplex_${_split_name} "${_split_path}" 60
+                "_${_split_relax}_j2"
+                --relaxation ${_split_relax} --threads 2 --require-optimal
+                --solver-arg=-V
+                --require "^ +built-in simplex: 0 solves, 0 it$")
+    endforeach()
+  endforeach()
 
   # The integer-tree route (bilevel_node_lp_mip_trees, check_mip_trees.py):
   # route on and off must prove the same optimum; the ON arm's LP routes

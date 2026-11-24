@@ -236,9 +236,11 @@ class HighsLpRelaxation {
   // configure(lp_settings_).
   void applySettings();
   // One solve of the LP with makeRequest(method) and `hints`; `trace`
-  // routes it through solveTraced.
-  const LpSolveResult& solveLpWith(LpMethod method, uint32_t hints = 0,
-                                   bool trace = false);
+  // routes it through solveTraced; `interrupt`, when given, is the
+  // request's interrupt flag.
+  const LpSolveResult& solveLpWith(
+      LpMethod method, uint32_t hints = 0, bool trace = false,
+      const std::atomic<bool>* interrupt = nullptr);
 
   double dualFeasibilityTolerance() const {
     return lpsolver->dualFeasibilityTolerance();

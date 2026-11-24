@@ -465,11 +465,12 @@ LpSolveRequest HighsLpRelaxation::makeRequest(LpMethod method) const {
   return request;
 }
 
-const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
-                                                    uint32_t hints,
-                                                    bool trace) {
+const LpSolveResult& HighsLpRelaxation::solveLpWith(
+    LpMethod method, uint32_t hints, bool trace,
+    const std::atomic<bool>* interrupt) {
   LpSolveRequest request = makeRequest(method);
   request.hints = hints;
+  if (interrupt) request.interrupt = interrupt;
   // Only solves of the actual pure-pair tree carry the node engine's tree
   // hint; roots, probes and auxiliary solves do not.
   const bool pair_model = mipsolver.mipdata_->integral_cols.empty() &&
@@ -3130,11 +3131,12 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
     if (!lanes.empty() && lpsolver->getModel(lp_copy) != LpReturn::kOk)
       lanes.clear();
   }
-  if (lanes.empty()) {  // nothing to race
-    LpSolveResult result;
-    solveTraced(request, result);
-    return lpsolver->lastResult();
-  }
+  // The dual simplex solve is the root's first solve without a basis, as
+  // without a race: it carries the cold hint (the node-LP engine's cold
+  // route where bilevel_node_lp_cold_solves is on), and the winner's warm
+  // re-solve below the hints of the root LP's re-solves.
+  if (lanes.empty())  // nothing to race
+    return solveLpWith(request.method, kLpHintColdStart, /*trace=*/true);
   // The launcher starts the lanes once the grace period has passed with the
   // dual still running (a dual that finishes first cancels it, and the root
   // pays only the copy above), then watches the MIP deadline until every
@@ -3283,10 +3285,8 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
       if (armed) shared.lane_stop.store(true, std::memory_order_release);
     }
   } stop_on_unwind(*shared);
-  LpSolveRequest dual_request = request;
-  dual_request.interrupt = &shared->dual_stop;
-  LpSolveResult dual_result;
-  solveTraced(dual_request, dual_result);
+  const LpSolveResult dual_result = solveLpWith(
+      request.method, kLpHintColdStart, /*trace=*/true, &shared->dual_stop);
   stop_on_unwind.armed = false;
   const double dual_wall = mipsolver.timer_.read() - race_t0;
   const LpStatus dual_status = dual_result.status;
@@ -3378,8 +3378,8 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
     LpBasis basis;
     lane.lp->getBasis(basis);
     lpsolver->setBasis(basis);
-    LpSolveResult warm_result;
-    solveTraced(request, warm_result);
+    const LpSolveResult warm_result =
+        solveLpWith(request.method, kLpHintNone, /*trace=*/true);
     if (rootRaceLog())
       highsLogUser(mo.log_options, HighsLogType::kInfo,
                    "[root-race] winner %s installed: warm re-solve %s, %d "
