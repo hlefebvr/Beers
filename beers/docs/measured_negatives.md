@@ -21,6 +21,30 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Tree-node declines: last resorts of the recovery's standalone step (2026-11-24)
+
+Report: `beers-lp-tree-declines.md` (pin-node-lp reports). Shipped: in the standalone step of
+the recovery chain, a pivot below the pivot threshold from a fresh factor, the unproven rows met
+again right after a refactor, primal ratio-test entries below the pivot tolerance passed over.
+Measured and not shipped (replays of dumped declined requests, node configuration):
+
+- *The small pivot in the primal cleanup* (the dual loop's rule applied to the cleanup's blocking
+  row, |alpha| down to 1e-9 from a fresh factor): it answered the two general30-30-30-20-20-3
+  reproducers at the standard solver's objective, but on four dumped λ-cleanup LPs of
+  neos-3754480-nidda_0_100 replayed in the node configuration it ended a verified Optimal
+  4e-4 relative below the standard solver's optimum (both standard arms agree). Passing the row
+  over answers the same reproducers and keeps those four declined.
+- *A fourth recovery step, the primal simplex from the reached basis* (composite phase 1, then
+  phase 2), for every reason: 0 of 52 solves answered on the nidda dumps that reached it; the
+  basis is phase-1 optimal at once (the reduced cost that would move the void column is 7.5e-10,
+  below tolD) and phase 1's ray is the dual loop's.
+- *The nidda unproven class is not an engine defect to fix by a rule*: the void entry is genuine.
+  Exact rational arithmetic on the dumped basis gives z_j = 1.87e-10 (relative 9.6e-11) on a
+  column with an infinite upper bound; columns 284 and 334 of that LP are parallel to 1e-10
+  relative in three rows, so the rows can be met with both near 1e10. The standard solver calls
+  these LPs Infeasible by its tolerances (or Unknown, 156 of 211 lp-lp dumps); a claim would
+  need a tolerance-relaxed or box-bounded rule, not the exact one of `beers_lp.md` section 4.7.
+
 ### Engine stalls: a warm cost-edit block, a zero-cost LP, a large probe pass (2026-11-24)
 
 Report: `beers-lp-stalls.md` (pin-node-lp reports). Shipped: dual phase 1 when a repair meets
