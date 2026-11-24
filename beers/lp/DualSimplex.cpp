@@ -5542,7 +5542,19 @@ DualSimplex::LoopStep DualSimplex::ftranColumn(IterLoop& L, Pivot& P) {
   const double arq = alphaRow_[q];
   const bool small = smallPivotTaken_;
   smallPivotTaken_ = false;
-  if (!(std::fabs(acr - arq) <= tol_.alphaConsistency * (small ? std::fabs(acr) : 1 + std::fabs(acr))) ||
+  if (small && !(std::fabs(acr - arq) <= tol_.alphaConsistency * std::fabs(acr))) {
+    // The pivot below the threshold is not resolved by the factor: the row
+    // is rejected as the ratio test would have rejected it (no accuracy
+    // failure: the factor is fresh, the entries are only small).
+    rho_.clear();
+    alphaRow_.clear();
+    alphaCol_.clear();
+    ++counters_.rejectedRows;
+    rejected_[size_t(r)] = 1;
+    rejectedList_.push_back(r);
+    return LoopStep::kContinue;
+  }
+  if (!(std::fabs(acr - arq) <= tol_.alphaConsistency * (1 + std::fabs(acr))) ||
       !(std::fabs(acr) >= tol_.updatePivot)) {
     ++counters_.accuracyFailures;
     ++accuracyFailuresThisSolve_;

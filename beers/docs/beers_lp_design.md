@@ -415,7 +415,10 @@ again on the iterations and the time the request has left:
      fresh factor, on its largest candidate down to the update tolerance
      (1e-9); the row and column values of that pivot must agree to 1e-7
      relative (the ordinary check is absolute and would pass any two
-     values of that size). The native dual simplex accepts candidates down
+     values of that size); a pivot the factor does not resolve to that
+     agreement rejects the row as the ratio test would have, without an
+     accuracy failure (three of those declined satellites1-25_50_50 node
+     LPs for accuracy). The native dual simplex accepts candidates down
      to 1e-9 at a fresh factor as well. Measured on general30-20-20-20-20-6
      `-r mip-lp`: the leaving row's only candidate was a free difference
      column reached through cut rows with coefficients near 1e-6, |alpha|
