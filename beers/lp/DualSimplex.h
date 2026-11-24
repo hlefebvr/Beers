@@ -913,6 +913,10 @@ class DualSimplex {
   // (dual phase 1, see dualPhase1): cost shift when small, else an
   // artificial bound with the primal move added to g.
   void repairUnboxed(int v, double dj, int64_t* shiftSource, IndexedVector& g);
+  // Mode 3: decides the solve's phase-1 choice for phase 1 when more than
+  // phase1SwitchIters large wrong signs on infinite sides wait for a repair
+  // (all nonbasics, or the candidates cand).
+  void choosePhase1ByCount(const std::vector<int32_t>* cand);
   double shiftTarget(int v, uint8_t status);
   void placeArtificial(int v, bool wantUpper, IndexedVector& g);
   // Restores the true (infinite) bound of v; its status and value stay.

@@ -306,7 +306,16 @@ this section gives the choice behind each and the number that decided it.
 - Mode 3 (adaptive, the only engine mode): wrong signs up to 100 tolD are
   shifted; larger ones run a phase 1 when the EWMA of the primal-cleanup
   iterations of shift-path solves exceeds 16 (after 8 samples, every 16th
-  such solve keeps measuring the shift path).
+  such solve keeps measuring the shift path), and at once when a repair
+  pass meets more than 16 large wrong signs: every one the dual loop does
+  not pivot into the basis is dual infeasible again after the shift
+  removal. A warm re-solve of mushroom-best's PADM block (8581 rows, new
+  costs for every column, 5635 primal infeasibilities at entry) shifted
+  3200 wrong signs of up to 1.2e3 on the shift path, whose removal left
+  2946 dual infeasibilities to the primal cleanup and the solve to two
+  stall declines and the recovery chain (58094 iterations, 9.9 s, in the
+  node configuration); phase 1 answers it in 3097 iterations, 0.37 s (the
+  standard dual simplex from the same basis 3570, 0.58 s; 2026-11-24).
 - The phase-1 side is the auxiliary problem (Fourer 1994; Koberstein,
   section 4.2.1, free box F = 1e4, `phase1FreeBound`) by default
   and the artificial box (M = 1000 max|x|) on the pair-tree node workspace

@@ -468,7 +468,12 @@ phase 1 cut by a limit resumes at the next warm solve. A start from the
 slack basis takes phase 1 at every size: it has no history, its large
 wrong signs are the LP's own costs, and shifting them away runs the dual
 loop on another LP whose shift removal leaves the LP to the primal
-cleanup. The entry perturbation of a solve that enters with the
+cleanup. For the same reason a solve that meets more than
+phase1SwitchIters large wrong signs at once takes phase 1 whatever the
+LP's history: each shifted column that stays nonbasic is dual infeasible
+after the shift removal and costs the cleanup at least one pivot, so the
+count alone predicts a cleanup above the switch level (a warm re-solve
+after new costs for every column). The entry perturbation of a solve that enters with the
 auxiliary phase 1 pending is applied when that phase 1 ends: its repair
 would shift the pending wrong signs away (the reference solver also
 perturbs only in phase 2). Pair-tree node LPs take the artificial box as

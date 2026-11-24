@@ -1352,6 +1352,47 @@ void testFarkasRayRepair() {
 #endif
 }
 
+// A dumped warm re-solve of a PADM block LP (mushroom-best_0_100, -r lp-lp:
+// 8581 rows, new costs for every column, 5635 primal infeasibilities at
+// entry, thousands of large wrong signs on infinite sides).  The shift
+// path shifted them away, and their removal left the primal cleanup about
+// 2900 dual infeasibilities: two stall declines and the recovery chain,
+// 58094 iterations.  More than phase1SwitchIters large wrong signs in one
+// repair take dual phase 1 at once: Optimal at the standard solver's
+// objective in at most 1.5 times its 3570 iterations from the same basis,
+// without a recovery restart.
+void testWarmCostEditPhase1() {
+#ifdef BEERS_CHECK_LP_DUMP_DIR
+  const char* name = "padm-block-mushroom-best_0_100.blpd";
+  LpRequestDumpFile d;
+  std::string why;
+  const std::string path = std::string(BEERS_CHECK_LP_DUMP_DIR) + "/" + name;
+  check(lpRequestDumpRead(path, d, &why), "cost-edit phase 1: read " + path + ": " + why);
+  const LpModel& md = d.model;
+  DualSimplex ds;
+  ds.tolerances().primal = d.defaults.primal_feasibility_tolerance > 0 ? d.defaults.primal_feasibility_tolerance : 1e-7;
+  ds.tolerances().dual = d.defaults.dual_feasibility_tolerance > 0 ? d.defaults.dual_feasibility_tolerance : 1e-7;
+  ds.config().entryPerturb = false;
+  ds.config().recoverDeclines = true;
+  check(ds.load(md, &why), "cost-edit phase 1: load " + why);
+  Edits bounds;
+  bounds.full = true;
+  bounds.colLower = md.col_lower.data();
+  bounds.colUpper = md.col_upper.data();
+  bounds.rowLower = md.row_lower.data();
+  bounds.rowUpper = md.row_upper.data();
+  Request req;
+  const Result r = ds.solveFromBasis(d.basis, req, WeightMode::kExactIfSmall, &bounds);
+  const double ref = -4229.5770031694638;  // the standard dual simplex from the same basis
+  check(r.status == Status::kOptimal, std::string("cost-edit phase 1: ") + statusName(r.status));
+  check(std::fabs(r.objective - ref) <= 1e-9 * std::fabs(ref), "cost-edit phase 1: objective");
+  check(r.recovery == Recovery::kNone, "cost-edit phase 1: answered without a recovery restart");
+  check(r.iterations <= 5355, "cost-edit phase 1: " + std::to_string(r.iterations) + " iterations (at most 5355)");
+  check(ds.counters().phase1Runs > 0, "cost-edit phase 1: no phase 1");
+  std::cout << "cost-edit phase 1 " << name << ": Optimal in " << r.iterations << " iterations\n";
+#endif
+}
+
 void testFarkasWithinTolerance() {
   struct Case {
     const char* name;
@@ -5616,6 +5657,7 @@ int main(int argc, char** argv) {
     testInfeasibleAtTolerance();
     testFarkasWithinTolerance();
     testFarkasRayRepair();
+    testWarmCostEditPhase1();
     testTightCutoff();
     testPrimalToleranceInPlace();
   }

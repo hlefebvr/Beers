@@ -1977,9 +1977,47 @@ void DualSimplex::applyColumnDelta(IndexedVector& g) {
   flipCol_.clear();
 }
 
+// The adaptive phase-1 choice of a solve that meets many large wrong signs
+// at once.  The shift path leaves every shifted column that stays nonbasic
+// dual infeasible at the shift removal, and each costs the primal cleanup
+// at least a pivot: more than phase1SwitchIters of them predict a cleanup
+// above the switch level whatever the LP's earlier solves measured (a
+// warm solve after new costs for every column, where the wrong signs are
+// the LP's own costs, as from the slack basis).
+void DualSimplex::choosePhase1ByCount(const std::vector<int32_t>* cand) {
+  if (cfg_.dualPhase1 != 3 || phase1Active_ || solvePhase1Choice_ >= 0) return;
+  if (cfg_.phase1LargeRows > 0 && m_ >= cfg_.phase1LargeRows) return;  // phase 1 on every large wrong sign
+  const DualState& s = state_;
+  const double limit = cfg_.phase1SwitchIters;
+  int64_t count = 0;
+  auto one = [&](int v) {
+    const uint8_t st = s.status[size_t(v)];
+    const double dj = s.d[size_t(v)], tol = cfg_.phase1ShiftLimit * tolD_[size_t(v)];
+    if (st == kVarLower ? (dj < -tol && !(s.upper[size_t(v)] < kLpInf))
+                        : st == kVarUpper ? (dj > tol && !(s.lower[size_t(v)] > -kLpInf))
+                                          : (st == kVarFree && std::fabs(dj) > tol))
+      count += !rayExempt(v, dj);
+  };
+  if (cand) {
+    for (int32_t v : *cand)
+      if (varEligible(s.status[size_t(v)])) one(v);
+  } else {
+    const bool all = !(tol_.dual >= 0);
+    for (int v0 = 0, nm = n_ + m_; v0 < nm && double(count) <= limit; v0 += 64) {
+      uint64_t b = scanBits(s.status.data() + v0, s.d.data() + v0, std::min(64, nm - v0), all);
+      while (b) {
+        one(v0 + lowestBit(b));
+        b &= b - 1;
+      }
+    }
+  }
+  if (double(count) > limit) solvePhase1Choice_ = 1;
+}
+
 void DualSimplex::fixDualInfeasibility(bool allowShift) {
   CycleScope scope_(counters_.extraCycles[kXFixDualInfeasibility]);
   const DualState& s = state_;
+  if (allowShift) choosePhase1ByCount(nullptr);
   colRhs_.clear();
   // a repair needs a wrong sign against 0 (wrongSignBits); fixDualOne
   // changes only v itself.
@@ -2005,6 +2043,7 @@ void DualSimplex::fixDualInfeasibilityIn(const std::vector<int32_t>& cand, bool 
     if (dualFixDue(s.status[size_t(v)], s.d[size_t(v)], tolD_[size_t(v)])) fixCand_.push_back(v);
   }
   std::sort(fixCand_.begin(), fixCand_.end());
+  if (allowShift) choosePhase1ByCount(&fixCand_);
   colRhs_.clear();
   for (int32_t v : fixCand_) fixDualOne(v, allowShift);
   applyColumnDelta(colRhs_);
