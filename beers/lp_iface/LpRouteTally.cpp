@@ -15,7 +15,7 @@
 namespace lp_iface_route_tally {
 
 const int kClassFields = 10;
-const int kStateFields = 11;
+const int kStateFields = 13;
 const int kBlockFields = 7;
 
 struct Tally {
@@ -102,6 +102,8 @@ void lpRouteTallyRead(LpRouteCounts& out) {
   out.recovered_fresh = st(8);
   out.recovered_entry = st(9);
   out.recovered_standalone = st(10);
+  out.builtin_simplex_solves = st(11);
+  out.builtin_simplex_iterations = st(12);
   for (int k = 0; k < kLpRouteClassCount; ++k) {
     for (int r = 0; r < kLpRouteRefusalCount; ++r)
       out.refused[k][r] = t.refused[k][r].load(std::memory_order_relaxed);
@@ -248,6 +250,13 @@ void lpRouteTallyStandard(int64_t iterations, double seconds) {
   t.state[5].fetch_add(1, std::memory_order_relaxed);
   add(t.state[6], iterations > 0 ? iterations : 0);
   add(t.state[7], micros(seconds));
+}
+
+void lpRouteTallyBuiltinSimplex(int64_t iterations) {
+  using namespace lp_iface_route_tally;
+  Tally& t = tally();
+  t.state[11].fetch_add(1, std::memory_order_relaxed);
+  add(t.state[12], iterations > 0 ? iterations : 0);
 }
 
 void lpRouteTallyBlockStandard(int64_t iterations) {

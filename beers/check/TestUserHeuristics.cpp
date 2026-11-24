@@ -1229,6 +1229,8 @@ namespace
         if (line.find("uh-") != std::string::npos) continue;
         // the gate's own report on a rejected user point
         if (line.find("User-supplied solution") != std::string::npos) continue;
+        // the solves of the gate's dual repair LP for a rejected user point
+        if (line.find("built-in simplex:") != std::string::npos) continue;
         if (line.find("User heuristics") != std::string::npos) continue;
         if (line.rfind("RESULT", 0) == 0) continue;
         if (line.find("P-D integral") != std::string::npos) continue;

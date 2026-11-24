@@ -895,6 +895,38 @@ if(BUILD_BEERS)
             --reference-optimum -165.947368 --solver-arg=-V
             --require "^ +cold: [0-9]+ offered, [1-9][0-9]* answered, 0 declined")
 
+  # The split between the built-in simplex and the node-LP engine.  With the
+  # engine on and every per-class control at its default, the solving
+  # report's `built-in simplex` row (every solve of the built-in simplex in
+  # the process, on any solver object) must show the count recorded here:
+  # 0 on each case today.  A later change that sends a solve class back to
+  # the built-in simplex fails these cases; one that moves a class to the
+  # engine lowers a recorded count.  With bilevel_node_lp_engine=off the
+  # engine answers no request: the report has no LP routes block.
+  # rndgraph-25_1-3-3_002 runs RENS / RINS sub-MIPs.
+  foreach(_split_case
+      "T1-6-2:benchmark-pure-integer/T1-6-2"
+      "bmilplib_110_10:benchmark-mixed-integer/bmilplib_110_10"
+      "miblp_20_15_50_0110_10_10:benchmark-pure-integer/miblp_20_15_50_0110_10_10"
+      "rndgraph-25_1-3-3_002:benchmark-network-interdiction/rndgraph-25_1-3-3_002")
+    string(REPLACE ":" ";" _split_parts "${_split_case}")
+    list(GET _split_parts 0 _split_name)
+    list(GET _split_parts 1 _split_path)
+    foreach(_split_relax lp-lp mip-lp)
+      _beers_test(beers_lp_builtin_simplex_${_split_name} "${_split_path}" 60
+                "_${_split_relax}"
+                --relaxation ${_split_relax} --threads 1 --require-optimal
+                --solver-arg=-V
+                --require "^ +built-in simplex: 0 solves, 0 it$")
+      _beers_test(beers_lp_builtin_simplex_${_split_name} "${_split_path}" 60
+                "_${_split_relax}_engine_off"
+                --relaxation ${_split_relax} --threads 1 --require-optimal
+                --solver-arg=-V
+                --solver-arg=--lp-node-engine --solver-arg=none
+                --forbid "^  LP routes ")
+    endforeach()
+  endforeach()
+
   # The integer-tree route (bilevel_node_lp_mip_trees, check_mip_trees.py):
   # route on and off must prove the same optimum; the ON arm's LP routes
   # block must have a mip row with answered node LPs, the OFF arm none.

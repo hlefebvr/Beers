@@ -14,6 +14,7 @@
 #include "lp_data/HighsSolutionDebug.h"
 #include "pdlp/CupdlpWrapper.h"
 #include "pdlp/HiPdlpWrapper.h"
+#include "beers/lp_iface/LpRouteTally.h"
 #include "simplex/HApp.h"
 
 // The method below runs the simplex, IPX, HiPO or PDLP solver on the LP
@@ -47,7 +48,13 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object, const string message) {
   // lambda for solving LP by simplex
   auto simplexSolve = [&]() -> HighsStatus {
     return_status = HighsStatus::kOk;
+    // The one entry into the built-in simplex: every solve is counted in
+    // the route tally (the solving report's built-in simplex row).
+    const HighsInt iterations_before =
+        solver_object.highs_info_.simplex_iteration_count;
     call_status = solveLpSimplex(solver_object);
+    lpRouteTallyBuiltinSimplex(
+        solver_object.highs_info_.simplex_iteration_count - iterations_before);
     return_status = interpretCallStatus(options.log_options, call_status,
                                         return_status, "solveLpSimplex");
     if (return_status == HighsStatus::kError) return return_status;

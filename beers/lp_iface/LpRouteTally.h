@@ -131,6 +131,11 @@ struct LpRouteCounts {
   // unshaped requests and bootstrap solves (fallbacks are counted per
   // class above).
   int64_t standard_solves = 0, standard_iterations = 0, standard_us = 0;
+  // Every solve of the built-in simplex in the process, on any solver
+  // object (route-carrying or not): the standard solver's fallbacks and
+  // unrouted LPs, the simplex clean-up after LP postsolve or after an
+  // interior point solve, the auxiliary solver objects; with iterations.
+  int64_t builtin_simplex_solves = 0, builtin_simplex_iterations = 0;
   // Engine solves answered by a restart of the engine's recovery chain
   // after their first attempt declined, by the step that answered (a
   // fresh install of the basis the attempt reached, of the basis the solve
@@ -173,6 +178,9 @@ void lpRouteTallyState(LpRouteStateEvent event);
 // basis, 3 standalone solve).
 void lpRouteTallyRecovered(int step);
 void lpRouteTallyStandard(int64_t iterations, double seconds);
+// One solve of the built-in simplex (counted where that solver is entered,
+// whichever solver object runs it).
+void lpRouteTallyBuiltinSimplex(int64_t iterations);
 // A cold-route decline at `stage` with the specialised solver's reason
 // code `reason` (out of range: counted under 0).
 void lpRouteTallyColdDecline(LpColdStage stage, int reason);

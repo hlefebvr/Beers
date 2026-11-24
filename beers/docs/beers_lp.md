@@ -1976,7 +1976,8 @@ route:
 
 (lseu-0.900000, `-r lp-lp -t 60 -j 1`, from before the work-limited
 cleanup solves moved to the engine; the `not taken by rule` and `padm` lines
-are from other runs and appear only when they have something to count.)
+are from other runs and appear only when they have something to count; the
+block now ends with a `built-in simplex: <solves> solves, <it> it` row.)
 
 Per class (`tree`, `probe`, `cleanup`, `face`, `root`, `mip`, `dive`; the root row is the
 root LP's re-solves, the dive row the heuristic searches' node LPs,
@@ -2013,9 +2014,21 @@ part of the class rows too) and every solve of the standard solver inside
 them on a backend with an engine: unhinted requests such as a block MIP's
 root LP, unshaped ones and fallbacks. LPs a MIP block
 solves on worker threads (wall-clock mode with several threads) are in the
-class rows only. Counts and iterations are deterministic in
-serial runs; seconds are wall time. The tally is diagnostics only: nothing
-reads it to decide.
+class rows only. `built-in simplex`: every solve of the built-in simplex
+in the process during the solve, counted where that solver is entered
+(`solveLp` in `highs/lp_data/HighsSolve.cpp`), on any solver object: the
+standard solver's solves on a route-carrying LP, the LPs created without
+the engine (interior point recovery, the root LP race's interior point
+lanes, a heuristic's unrouted LP), the simplex clean-up after an LP
+postsolve or after an interior point solve, and the solver objects of
+sub-solvers; with their iterations. An interior point solve without a
+simplex clean-up (the analytic centre) and the LP presolve in front of the
+cold route are not simplex solves and are not counted. The ctests
+`beers_lp_builtin_simplex_*` require the count recorded in
+`beers/check/CMakeLists.txt` (0 on every case) with the engine on, and no
+`LP routes` block with `bilevel_node_lp_engine=off`. Counts and iterations
+are deterministic in serial runs; seconds are wall time. The tally is
+diagnostics only: nothing reads it to decide.
 
 The report parsers of the evaluation repository read `BEERS_LP_NODE_LP`
 (attempts / accepted / declined) and the `BEERS_LP_NODE_SPARSE` statuses; the

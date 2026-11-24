@@ -1640,6 +1640,11 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                     (long long)rc.standard_solves,
                     (long long)rc.standard_iterations, rc.standard_us * 1e-6);
       cont(line);
+      // Every built-in simplex solve of the run, on any solver object.
+      std::snprintf(line, sizeof(line), "built-in simplex: %lld solves, %lld it",
+                    (long long)rc.builtin_simplex_solves,
+                    (long long)rc.builtin_simplex_iterations);
+      cont(line);
     }
   }
   // Cuts added, per separator family (flushed from the workers in
