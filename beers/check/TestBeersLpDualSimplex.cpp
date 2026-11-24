@@ -1449,6 +1449,8 @@ void testFarkasWithinTolerance() {
           check(referenceSolve(md).status == HighsModelStatus::kInfeasible, tag + ": native does not prune");
         }
         check(ds.counters().absoluteClaims == (c.certified ? 0 : 1), tag + ": absolute claims counted");
+        check(r.proof == (c.certified ? InfeasibleProof::kCertified : InfeasibleProof::kExact),
+              tag + ": proof kind " + proofName(r.proof));
         if (!c.certified) ++absolute;
         ++claimed;
         continue;
@@ -1458,6 +1460,49 @@ void testFarkasWithinTolerance() {
             tag + ": expected unproven_infeasible");
       check(ds.counters().unprovenRows > 0 && ds.counters().absoluteClaims == 0, tag + ": unproven rows counted");
       ++unproven;
+    }
+    // The recovery chain with the certified rule (the cleanup lane's
+    // engine): without the tolerance claim (the lane's solves at its own
+    // tolerance) the solve still declines; with it (the lane's re-solve at
+    // the standard tolerance) a ray the certified rule refused is claimed
+    // after the chain, as an exact proof of the LP as given; an LP within
+    // tolP is never claimed.
+    for (bool tolerance : {false, true}) {
+      DualSimplex ds;
+      ds.config().certifiedInfeasible = true;
+      ds.config().recoverDeclines = true;
+      ds.config().toleranceClaim = tolerance;
+      check(ds.load(c.md), "farkas-within-tol chain load");
+      Request req;
+      LpBasis none;
+      const Result r = ds.solveFromBasis(none, req);
+      const std::string tag = std::string("farkas-within-tol chain ") + c.name + " n=" +
+                              std::to_string(c.md.num_col) + " ub0=" + fmt(c.md.col_upper[0]) +
+                              (tolerance ? " [tolerance claim]" : " [no tolerance claim]") + ": " +
+                              statusName(r.status) + " (" + declineName(r.reason) + ", " + proofName(r.proof) + ")";
+      const LpModel& md = c.md;
+      if (!c.beyondTolP) {
+        check(r.status != Status::kInfeasible, tag + ": claimed Infeasible within tolP");
+        continue;
+      }
+      if (c.certified) {
+        check(r.status == Status::kInfeasible && r.proof == InfeasibleProof::kCertified, tag + ": not certified");
+        continue;
+      }
+      if (!tolerance) {
+        check(r.status == Status::kUnreliable && r.reason == Decline::kUnprovenInfeasible,
+              tag + ": expected unproven_infeasible");
+        check(ds.counters().toleranceClaims == 0, tag + ": tolerance claim counted");
+        continue;
+      }
+      std::string why;
+      check(r.status == Status::kInfeasible && r.hasRay && r.proof == InfeasibleProof::kExact &&
+                r.recovery == Recovery::kStandalone && ds.counters().toleranceClaims == 1,
+            tag + ": not claimed after the chain");
+      if (r.status == Status::kInfeasible)
+        check(farkasCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds, &why, 0.0),
+              tag + ": farkas " + why);
+      check(ds.hasState(), tag + ": no live state after the claim");
     }
   }
   std::cout << "farkas-within-tolerance: claimed=" << claimed << " absolute=" << absolute

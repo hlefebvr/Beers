@@ -115,4 +115,18 @@ const char* recoveryName(Recovery step) {
   return "?";
 }
 
+const char* proofName(InfeasibleProof proof) {
+  switch (proof) {
+    case InfeasibleProof::kNone:
+      return "none";
+    case InfeasibleProof::kCertified:
+      return "certified";
+    case InfeasibleProof::kExact:
+      return "exact";
+    case InfeasibleProof::kTolerance:
+      return "tolerance";
+  }
+  return "?";
+}
+
 }}  // namespace beers::lp

@@ -465,6 +465,19 @@ again on the iterations and the time the request has left:
    Every one of them acts only in a solve that the two basis restarts left
    Unreliable, so a run whose solves never reach the step is unchanged.
 
+After the last step (with `Config::toleranceClaim`, on by default; the
+λ-cleanup lane clears it at its own primal tolerance): a solve no step
+answered whose standalone step met a leaving row with no ratio-test
+candidate from a fresh factor, refused by every exact rule, whose
+multiplier vector passes the tolerance test (unbounded entries summed into
+a mass mu <= 1e-9 instead of voiding the vector, gap - errM >= (1 - 1e-6)
+t, radius (gap - errM) / mu >= t / 2^-53; [beers_lp.md 4.7](beers_lp.md#47-the-infeasibility-rule))
+is answered Infeasible with that ray (`Result::proof` `tolerance`, or
+`exact` when mu = 0), from the step's reached basis installed afresh. The
+ray does not depend on the basis, so the row met first and the row
+claimed may be pivots apart; the claim waits for the whole chain, so a row
+the step pivots or resolves later never reaches it.
+
 A step that ends with any status but Unreliable answers the solve;
 `Result::recovery` names it, `Result::recoveredFrom` the first attempt's
 reason, and `Result::iterations` counts every attempt. A step that declines
@@ -593,7 +606,8 @@ bound errM of M within 1e-6 of the gap, so the ray proves infeasibility of
 the LP as given beyond rounding (the native dual simplex's standard, at
 the row selection's threshold); the λ-cleanup lane
 (`certifiedInfeasible`) and every ray this refuses decline (unproven
-infeasibility). The ray is exported negated as row multipliers with every
+infeasibility), unless the recovery chain's tolerance claim answers them
+after the chain (section 7.2). The ray is exported negated as row multipliers with every
 claim; see [beers_lp.md 4.7](beers_lp.md#47-the-infeasibility-rule).
 
 ### 9.3 Unbounded

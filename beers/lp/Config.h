@@ -319,7 +319,9 @@ struct Config {
   // is rejected and, with no other row resolving, the solve ends
   // Unreliable(kUnprovenInfeasible).  The lane's Infeasible answers are
   // subtree prunes rather than node-LP statuses, and its unproven declines
-  // are rare, so it keeps the certified rule at no measurable cost.
+  // are rare, so it keeps the certified rule at no measurable cost.  With
+  // recoverDeclines and toleranceClaim, what either rule leaves unproven
+  // may still be answered by the recovery chain's tolerance claim.
   bool certifiedInfeasible = false;
   // The engine answers the LP on its own: no fallback solver re-solves a
   // declined solve (a cold LP solved to the end, as the replay driver's
@@ -337,6 +339,13 @@ struct Config {
   // perturbation (DualSimplex::recover; beers_lp_design.md, section 7.2).
   // Off, such a solve ends Unreliable at once.
   bool recoverDeclines = false;
+  // With recoverDeclines: a solve the chain leaves Unreliable is answered
+  // Infeasible by the tolerance claim when its standalone step met a
+  // leaving row that passes the tolerance test (DualSimplex::recover;
+  // beers_lp.md, section 4.7).  The lambda-cleanup lane clears it for its
+  // solves at the lane's own primal tolerance and sets it for the re-solve
+  // at the standard one.
+  bool toleranceClaim = true;
   // Farkas ray conditioning (the check itself is exact for the chosen
   // vector, so these only affect how often a ray is certified):
   // one refinement step of ybar on the basic columns, and ray entries

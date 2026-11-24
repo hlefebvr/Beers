@@ -2563,8 +2563,10 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
       perturbMagValid_ = false;
     }
     lastResort_ = standalone;
+    tolClaim_.valid = false;
     Result next = solveFromBasisMin(basis, r, WeightMode::kExactIfSmall, nullptr);
     lastResort_ = false;
+    tolRayY_.clear();
     if (standalone) {
       cfg_.standalone = keepStandalone;
       cfg_.entryPerturb = keepPerturb;
@@ -2582,6 +2584,28 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
     return;
   }
   res.iterations = used;
+  // Last resort after the chain: the standalone step met a leaving row with
+  // no ratio-test candidate from a fresh factor that passed the tolerance
+  // test (toleranceCandidate) but no exact rule.  The ray does not depend on
+  // the basis the step ended at; that basis is installed afresh, so the
+  // answer leaves a live state as any other (the declined step left none).
+  LpBasis& reached = recoveryBasis_;
+  if (tolClaim_.valid && cfg_.toleranceClaim && int(state_.status.size()) == n_ + m_ &&
+      (basisFromStatus(state_.status.data(), reached), installBasis(reached, WeightMode::kExactIfSmall))) {
+    tolClaim_.valid = false;
+    rayIndex_.swap(tolClaim_.index);
+    rayValue_.swap(tolClaim_.value);
+    hasRay_ = true;
+    // Without an entry on an unbounded side the ray is the absolute rule's
+    // exact proof (a workspace with the certified rule refused it).
+    proofKind_ = tolClaim_.radius < kLpInf ? InfeasibleProof::kTolerance : InfeasibleProof::kExact;
+    ++counters_.toleranceClaims;
+    finish(res, Status::kInfeasible, Decline::kNone);
+    res.iterations = used;
+    res.recovery = Recovery::kStandalone;
+    res.recoveredFrom = first;
+  }
+  tolClaim_.valid = false;
   res.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 }
 
@@ -4061,6 +4085,9 @@ DualSimplex::Farkas DualSimplex::farkasTest(int r, double sign) {
     for (int q = 0; q < m_; ++q) target[q] = q == r ? sign : 0.0;
     refineRowSolution(yb.data(), target, cfg_.farkasRefineSteps);
   }
+  // The standalone step keeps the fixed vector for the tolerance test
+  // (toleranceCandidate), which checks it again after the exact rules.
+  if (lastResort_ && cfg_.toleranceClaim) tolRayY_.assign(yb.begin(), yb.end());
   return farkasCheck(p, sign, nullptr);
 }
 
@@ -4167,7 +4194,7 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
       } else {
         const double z = -yv;
         const double b = z > 0 ? trueUpper(v) : trueLower(v);
-        if (std::isinf(b) && std::fabs(yv) <= tol_.candidate) keep = false;
+        if (std::isinf(b) && (farkasTolerant_ || std::fabs(yv) <= tol_.candidate)) keep = false;
       }
     }
     if (keep)
@@ -4196,6 +4223,7 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
     M = CompSum();
     absSum = CompSum();
     errM = 0;
+    farkasInfMass_ = 0;
     claim = true;
     int voidCol = -1;
     double voidZ = 0;
@@ -4224,6 +4252,12 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
       const double b = zd > 0 ? trueUpper(j) : trueLower(j);
       if (std::isinf(b)) {
         if (std::fabs(zd) <= tau) continue;
+        if (farkasTolerant_) {
+          // The tolerance test: the entry is not charged, its mass is
+          // summed (toleranceCandidate bounds it).
+          farkasInfMass_ += std::fabs(zd);
+          continue;
+        }
         claim = false;
         voidCol = j;
         voidZ = zd;
@@ -4276,8 +4310,70 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   }
   farkasGap_ = -M.value();
   farkasGapError_ = errM;
+  if (farkasTolerant_) {
+    // Not a certificate of any kind by itself (toleranceCandidate decides).
+    hasRay_ = false;
+    return Farkas::kMargin;
+  }
   hasRay_ = lhs < 0;
+  if (hasRay_) proofKind_ = InfeasibleProof::kCertified;
   return hasRay_ ? Farkas::kProven : Farkas::kMargin;
+}
+
+// The tolerance test of a leaving row r (basic variable p) that has no
+// ratio-test candidate from a fresh factor and no exact proof (the
+// standalone step of the recovery chain only).  The multiplier vector the
+// exact tests checked (tolRayY_) is checked again with farkasTolerant_:
+// logical entries pointing at an infinite row side are dropped (z is then
+// evaluated from the vector without them) and structurals on an infinite
+// side are not charged but their |z_j| summed into the mass mu.  With
+// t = tolP_[p], the candidate needs
+//   (1) p beyond its true bound by the row selection's comparison;
+//   (2) mu <= the candidate tolerance (1e-9): every column that could move
+//       the row on an unbounded side has |alpha_j| below the tolerance the
+//       ratio test used, in sum (the dual simplex's tolerance-based
+//       dual-ray test);
+//   (3) gap - errM >= (1 - kAbsoluteRoundingShare) t over the finite part.
+// What it proves: on the LP, sum_j z_j x_j = 0, the finite part is at most
+// -(gap - errM) inside the true bounds, so sum over the unbounded columns
+// of |z_j| |x_j| >= gap - errM: every point satisfying the rows and every
+// finite bound has some such column with |x_j| >= R = (gap - errM) / mu
+// (scaled units), and the claim needs (4) R >= t / u below.  With mu = 0
+// (a finite ray that the certified rule refused) it is the absolute rule's
+// guarantee, an exact proof.  The candidate with the largest R is kept in
+// tolClaim_.
+void DualSimplex::toleranceCandidate(int p, double sign) {
+  if (tolRayY_.size() != size_t(m_)) return;
+  const double tol = tolP_[size_t(p)];
+  const DualState& s = state_;
+  const bool violated = sign < 0 ? DualState::violation(s.x[size_t(p)], trueLower(p), kLpInf, tol) > 0
+                                 : DualState::violation(s.x[size_t(p)], -kLpInf, trueUpper(p), tol) > 0;
+  if (!violated) return;
+  std::copy(tolRayY_.begin(), tolRayY_.end(), rayDense_.begin());
+  tolRayY_.clear();
+  // farkasCheck replaces the exact test's ray and gap: keep them.
+  const double gap0 = farkasGap_, err0 = farkasGapError_;
+  farkasTolerant_ = true;
+  const Farkas f = farkasCheck(p, sign, nullptr);
+  farkasTolerant_ = false;
+  const double gap = farkasGap_, err = farkasGapError_, mu = farkasInfMass_;
+  farkasGap_ = gap0;
+  farkasGapError_ = err0;
+  // (4) R >= t / u (u = 2^-53): a point that the claim excludes has a
+  // column at a magnitude where the rounding of one product a_ij x_j alone
+  // exceeds the tolerance t, i.e. beyond what a feasibility check at t
+  // resolves in double precision.
+  constexpr double kU = 1.1102230246251565e-16;  // 2^-53
+  if (f == Farkas::kVoid || !(mu <= tol_.candidate) || !(gap - err >= (1 - kAbsoluteRoundingShare) * tol) ||
+      !(gap - err >= mu * (tol / kU)))
+    return;
+  const double radius = mu > 0 ? (gap - err) / mu : kLpInf;
+  ++counters_.toleranceCandidates;
+  if (tolClaim_.valid && !(radius > tolClaim_.radius)) return;
+  tolClaim_.valid = true;
+  tolClaim_.radius = radius;
+  tolClaim_.index = rayIndex_;
+  tolClaim_.value = rayValue_;
 }
 
 double DualSimplex::scaledObjectiveToOriginal() const { return lp_.offset() + state_.objective; }
@@ -4317,6 +4413,7 @@ void DualSimplex::finish(Result& res, Status status, Decline reason) {
   exitDualClean_ = exitScanned_ && status == Status::kOptimal && !exitScanPlain_;
   exitScanned_ = false;
   res.hasRay = status == Status::kInfeasible && hasRay_;
+  res.proof = res.hasRay ? proofKind_ : InfeasibleProof::kNone;
   res.objective = state_.valid ? scaledObjectiveToOriginal() : kLpInf;
   res.objectiveIsBound = false;
   res.dualBound = -kLpInf;
@@ -5485,11 +5582,15 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
       if (violated && claim) {
         ++counters_.absoluteClaims;
         hasRay_ = true;
+        proofKind_ = InfeasibleProof::kExact;
         finish(res, Status::kInfeasible, Decline::kNone);
         return LoopStep::kReturn;
       }
       ++counters_.absoluteRefused;
     }
+    // The standalone step: no exact proof from a fresh factor; the row's
+    // vector is tested by the tolerance rule and kept for recover().
+    if (lastResort_ && cfg_.toleranceClaim && artCount_ == 0 && fresh) toleranceCandidate(p, sign);
     rayIndex_.clear();
     rayValue_.clear();
     if (artCount_ != 0) {

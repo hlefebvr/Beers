@@ -29,9 +29,18 @@ standard solver gives and, for Optimal, its objective.
       8 + 8.97e-6 against the bound 8 at a tolerance of 8e-6 (scaled), the
       rounding bound 2e-11 above the ordinary rule's share of the gap; the
       standard solver: Infeasible.
+  tree-neos-3754480-nidda_0_100.blpd          unproven infeasibility (-r
+      lp-lp pair-tree node LP): no exact proof exists, the leaving row's ray
+      carries an entry of about 2e-10 on a column with an infinite bound;
+      the recovery chain leaves it unanswered and the tolerance claim after
+      the chain answers it (proof=tolerance: no point within a radius of
+      about 1e12 of the unbounded sides); the standard solver: Infeasible.
+
+The exact rules answer the first five (proof=exact or certified), the
+tolerance claim the last one.
 
 Usage: check_lp_last_resort.py --replay <beers-lp-replay> --dumps <dir>
-       [--case <file>:<status>:<reason> ...]
+       [--case <file>:<status>:<reason>[:<proof>] ...]
 """
 import argparse
 import os
@@ -45,10 +54,11 @@ CASES = [
     ("integer-tree-general30-30-30-20-20-3.blpd", "Optimal", "dual_infeasible_after_shift"),
     ("integer-tree-satellites1-25_50_50.blpd", "Infeasible", "unproven_infeasible"),
     ("integer-tree-general20-30-10-20-20-1.blpd", "Infeasible", "unproven_infeasible"),
+    ("tree-neos-3754480-nidda_0_100.blpd", "Infeasible", "unproven_infeasible", "tolerance"),
 ]
 
 
-def check(replay, path, status, reason):
+def check(replay, path, status, reason, proof=None):
     p = subprocess.run([replay, path, "--arms", "native,beers-lp",
                         "--beers-config", "node", "--agree"],
                        capture_output=True, text=True, timeout=600)
@@ -65,6 +75,10 @@ def check(replay, path, status, reason):
         errors.append(f"the engine did not answer {status}")
     elif f" recovery=standalone:{reason} " not in engine[0] or " decline=- " not in engine[0]:
         errors.append(f"not answered by the standalone step after {reason}")
+    elif status == "Infeasible" and proof is None and not re.search(r" proof=(exact|certified) ", engine[0]):
+        errors.append("not answered by an exact rule")
+    elif proof is not None and f" proof={proof} " not in engine[0]:
+        errors.append(f"not answered with proof={proof}")
     if len(native) != 1 or f" status={status} " not in native[0]:
         errors.append(f"the standard solver did not answer {status}")
     if not agree or agree.group(1) != "2" or agree.group(3) != "1":
@@ -74,7 +88,7 @@ def check(replay, path, status, reason):
     if errors:
         print(out[-3000:])
     else:
-        print(f"ok {name}: {status} by the standalone step after {reason}")
+        print(f"ok {name}: {status} by the standalone step after {reason}" + (f" ({proof})" if proof else ""))
     return not errors
 
 
@@ -86,8 +100,10 @@ def main():
     args = ap.parse_args()
     cases = [tuple(c.split(":")) for c in args.case] or CASES
     ok = True
-    for name, status, reason in cases:
-        ok = check(args.replay, os.path.join(args.dumps, name), status, reason) and ok
+    for case in cases:
+        name, status, reason = case[:3]
+        proof = case[3] if len(case) > 3 else None
+        ok = check(args.replay, os.path.join(args.dumps, name), status, reason, proof) and ok
     print("PASS" if ok else "FAILED")
     return 0 if ok else 1
 

@@ -96,6 +96,9 @@ struct BeersLpNodeStats {
   // tolP-relaxed Farkas test (declined before 2026-11-15), and failing rays the
   // absolute rule refused as well (engine counters, all workspaces).
   int64_t strict_failed = 0, absolute_refused = 0;
+  // Infeasible answers of the recovery chain's tolerance claim (engine
+  // counters, all workspaces; beers_lp.md, section 4.7).
+  int64_t tolerance_claims = 0;
   int64_t refactors = 0, bound_flips = 0, shifts = 0;
   int64_t primal_cleanups = 0, stalls = 0, accuracy = 0, weight_seeds = 0;
   int64_t rejected_rows = 0;

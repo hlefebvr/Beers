@@ -106,7 +106,9 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
     // feastol-widened rows of the correctness contract), so it must survive
     // the tolP relaxation; and the lane's unproven declines are rare
     // (2026-11-15 panel: 8 / 19 per 5 enigma-0.9 runs, none elsewhere), so
-    // the certified rule costs nothing.
+    // the certified rule costs nothing.  The rays it refuses are claimed
+    // by the recovery chain's tolerance claim only in the re-solve at the
+    // standard tolerance (below).
     ds->config().certifiedInfeasible = true;
     // A zero-cost perturbation would act on the unweighted lambdas, i.e.
     // change which point of the optimal face is returned.
@@ -133,6 +135,10 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
     // A decline costs a standard solve and the lane's next cold start:
     // the engine restarts by itself first (DualSimplex::recover).
     ds->config().recoverDeclines = true;
+    // No tolerance claim at the lane's own primal tolerance (below the
+    // standard one): such an LP is often feasible at the standard
+    // tolerance.  The re-solve at the standard tolerance below takes it.
+    ds->config().toleranceClaim = false;
     ds->config().seed = uint64_t(uint32_t(options.random_seed));
     // One copy of the standard model per lane engine; solves read the
     // bounds and costs through the views.  The engine's infinity is
@@ -292,10 +298,17 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
             std::max(0.0, work_allowed - std::max(0.0, ds.factor().iterationWork() -
                                                             work_.seen));
       ds.setPrimalTolerance(standard_tolerance);
+      // At the standard tolerance the solve may end Infeasible by the
+      // tolerance claim of the recovery chain (beers_lp.md, section 4.7):
+      // the standard solver's own test on the same LP.
+      ds.config().toleranceClaim = true;
+      const int64_t claims0 = ds.counters().toleranceClaims;
       const LpCount first = res.iterations;
       res = ds.solveFromBasis(reached, again,
                               beers::lp::WeightMode::kExactIfSmall, nullptr);
+      ds.config().toleranceClaim = false;
       ds.setPrimalTolerance(lane_tolerance);
+      stats_.tolerance_claims += ds.counters().toleranceClaims - claims0;
       res.iterations += first;
       ++stats_.tolerance_retries;
       if (res.status == beers::lp::Status::kOptimal ||
@@ -354,8 +367,9 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
       break;
     }
     case beers::lp::Status::kInfeasible:
-      // Only with a verified ray (tolP-relaxed Farkas test): anything else is a
-      // decline.
+      // Only with a ray: the certified test at the lane's tolerance or, in
+      // the re-solve at the standard tolerance, the recovery chain's
+      // tolerance claim (res.proof); anything else is a decline.
       answered = res.hasRay;
       result.status = LpStatus::kInfeasible;
       result.native_status = lp_.nativeStatusCode(LpStatus::kInfeasible);
@@ -474,9 +488,12 @@ void BeersLpCleanupLane::report() const {
         (long long)s.cold_slack, (long long)s.cold_slack_iterations,
         s.cold_slack_seconds);
   if (s.tolerance_retries)
-    std::fprintf(stderr, " tolerance_retries=%lld tolerance_answered=%lld",
+    std::fprintf(stderr,
+                 " tolerance_retries=%lld tolerance_answered=%lld "
+                 "tolerance_claims=%lld",
                  (long long)s.tolerance_retries,
-                 (long long)s.tolerance_answered);
+                 (long long)s.tolerance_answered,
+                 (long long)s.tolerance_claims);
   if (s.primal_starts)
     std::fprintf(stderr,
                  " primal_starts=%lld primal_start_iters=%lld "

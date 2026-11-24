@@ -1562,6 +1562,11 @@ is an `LpSolverInterface` of the selected backend; with
   (2026-11-24, 300 s, seed 0) the built-in solves fall from 330 to 83, and
   from 271 to 10 without enigma-0.900000 `-r lp-lp`, whose remaining ones
   are cleanup-lane LPs the certified rule leaves unproven (section 4.7).
+- After the chain, a solve that no step answered but whose standalone step
+  met a leaving row passing the tolerance test is answered Infeasible by
+  the tolerance claim (section 4.7, `Result::recovery = kStandalone`,
+  `Result::proof = tolerance`, or `exact` for a finite ray a certified
+  workspace refused); only the rest declines.
 - Declines are rare: campaign `e27aef395` had 157 of 4.78 M node LPs
   (espresso) and 161 of 8.23 M (lungo). The relaxed Farkas rule (2026-11-10, node
   lanes until 2026-11-15) raised the unproven-infeasibility declines (338 ->
@@ -1647,11 +1652,79 @@ b_j the bound each z_j pairs with,
   beyond rounding); with no row left the solve
   ends `Unreliable(unproven_infeasible)` and the adapter declines to
   native.
-- **λ-cleanup lane: certified only** (`Config::certifiedInfeasible`, set
-  by `BeersLpCleanupLane`). Its Infeasible answers are subtree prunes on
-  feastol-widened rows, not node-LP statuses, and its unproven declines are
-  rare (2026-11-15 panel: 8 base / 19 new over five enigma-0.9 runs, none on the
-  other 11 cells).
+- **Tolerance claim, the last resort after the recovery chain**
+  (`DualSimplex::toleranceCandidate`, `DualSimplex::recover`; owner
+  decision 2026-11-24: a tolerance-based claim where no exact proof
+  exists). Only when every step of the chain (section 4.6) left the solve
+  Unreliable. During the chain's standalone step every leaving row r
+  (basic variable p) that has no ratio-test candidate from a fresh factor
+  (candidate tolerance 1e-9, the boxed candidates flipped, the artificial
+  bounds released) and that no exact rule claimed is tested once more on
+  the multiplier vector the exact tests fixed: logical entries pointing at
+  an infinite row side are dropped (z is evaluated from the vector without
+  them), and for the structurals on an infinite side the mass
+  mu = sum |z_j| is summed instead of voiding the ray. With t = tolP in
+  p's units, a candidate needs
+  1. p beyond its true bound by the row selection's comparison;
+  2. mu <= 1e-9 (the candidate tolerance): the columns that could move the
+     row on an unbounded side have |alpha_j| below the ratio test's
+     tolerance, in sum;
+  3. gap - errM >= (1 - 1e-6) t over the finite part (rounding charged);
+  4. R = (gap - errM) / mu >= t / u, u = 2^-53.
+  The candidate with the largest R answers the solve Infeasible after the
+  chain, from the basis the standalone step reached, installed afresh (a
+  live state, as after any answer); its ray is exported.
+  - *What it proves.* On the LP sum_j z_j x_j = 0 and the finite part is
+    at most -(gap - errM) inside the true bounds, so every point that
+    satisfies the rows and the finite bounds exactly has a column on an
+    unbounded side with |x_j| >= R (scaled units). By (4) one rounding of
+    a product a_ij x_j at that magnitude already exceeds t: the claim
+    excludes only points whose feasibility a check at tolP cannot decide
+    in double precision. It is not a proof for the LP as given. With mu = 0
+    (a finite ray: on a workspace with the certified rule) it is the
+    absolute rule's exact proof.
+  - *The standard dual simplex* claims from a fresh rebuild with the
+    same kind of test: row multipliers below 1e-9 and those on infinite row
+    sides dropped, the coefficient mass on infinite column sides at most
+    1e-9 (`small_matrix_value`), gap > tolP, no rounding charged, no (4).
+    The claim here is stricter in (3) and (4) and is tried only after the
+    exact rules and the whole chain.
+  - *Kinds* (`beers::lp::InfeasibleProof`, `Result::proof`): `certified`,
+    `exact` (absolute rule; or this claim with mu = 0), `tolerance`.
+    No consumer treats them differently (next items); the lane counts its
+    claims (`tolerance_claims=` on `BEERS_LP_CLEANUP`, the node routes on
+    `BEERS_LP_NODE_SPARSE_DECLINE`).
+  - *Measured* (2026-11-24, replay of the dumped declines of
+    neos-3754480-nidda_0_100, node configuration): lp-lp 201 dumps, 132
+    answered by the claim (34 pair-tree node LPs: the standard solver
+    Infeasible on all; 97 heuristic auxiliary LPs: the standard solver
+    Infeasible 12, Unknown 85, of which its presolved solve finds 41
+    Infeasible, 33 Optimal and 11 Unknown; 1 cleanup LP: Unknown). The 33
+    have optima with |x| of 1.1e12 on two columns that are negatives of
+    each other to 1e-10, the radii of their claims are 1e12-1e13; the
+    heuristic gets no point either way (Unknown before). R over all claims
+    1e11-1e15. mip-lp 287 dumps: 2 pair-tree node LPs, both the standard
+    solver's Infeasible.
+- **λ-cleanup lane: certified, then the chain's claim at the standard
+  tolerance** (`Config::certifiedInfeasible`, set by
+  `BeersLpCleanupLane`). Its Infeasible answers are subtree prunes on
+  feastol-widened rows, not node-LP statuses. At the lane's own primal
+  tolerance (1e-9) only the certified rule claims (`Config::toleranceClaim`
+  off: such LPs are often feasible at the standard tolerance); the lane's
+  re-solve of an unproven infeasibility at the standard tolerance (section
+  4.3) takes the chain's claim as well. On enigma-0.900000 `-r lp-lp` that
+  answers every decline left by the certified rule (rows with gaps of
+  about 7.7e-6 against tolerances of 2e-6 whose finite rays fail the
+  relaxed test; the standard solver, warm from the engine's basis, answers
+  these LPs Infeasible as well: 256 of 258 such fallbacks over six runs
+  of the previous round, 2 Optimal). Until 2026-11-24 they declined (16-73
+  per run). Replayed open loop on the traced cleanup LPs of seeds 0 and 2
+  (835472 and 860283 calls, `beers-lp-cleanup-replay`, against the
+  standard solver on its own path): the lane prunes 9 more times than
+  before on seed 0, all 9 prunes the standard solver makes as well (missed
+  prunes 9 -> 0); the 31 and 5 prunes the standard solver does not make
+  are the same before this rule (the lane's own certified answers); seed 2
+  identical.
 - **The ray is exported for every claim.** Its only node-LP consumer,
   `HighsLpRelaxation::storeDualInfProof`, aggregates rows by sign (w > 0
   with the upper side, w < 0 with the lower, infinite sides skipped) and
@@ -2028,7 +2101,7 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_ROWS_LAYOUT` | always | live row-layout `builds`, `ftran` / `btran` solves through it, `block_entries`, `compaction_refactors` |
 | `BEERS_LP_NODE_SPARSE` | always | `loads`, `native_starts` (engine starts from the standard basis), `slack_starts` (from the slack basis), `cold`, `warm`, `full_diffs`, `zero_pivot`, logged `edits`, `status` by engine status, `iters`, `declined_iters`, `log_replays` (restores served by the edit history) |
 | `BEERS_LP_NODE_SPARSE_CACHE` | always | lookups (`hit_self`, `hit_tag`, `hit_same`, `hit_hash`, `cold_restore`), `parent=starts/triggers/held/named`, `kept_peak`, `wrong_unfix`, `derives`, `snapshots` / `snapshot_mb`, `shared_snapshots` / `shared_mb`, `activations`, `activation_failed`; memory: `retained_mb` (last recount), `retained_peak_mb`, `cache_peak_mb`, `kept_peak_mb`, `kept_budget_mb` (the kept budget reached), `peak_epochs`, `peak_tables`, `kept_dead` (released, no holder), `kept_evicted` (live, by the bounds), `kept_released`, `cache_byte_evictions`, `mem_recounts`, `mem_s`; resident: `resident_peak_mb`, `cache_resident_peak_mb`, `epoch_sleeps`, `epoch_wakes`, `sleep_released_mb`, `sleep_gcycles` / `wake_gcycles` (timers only); incremental tally (section 5.4): `tally_walks` (full kept walks: verification and the lean order rule), `tally_verify_mismatch` (must be 0), `tally_sealed_peak` (most kept states counted from the sealed sums) |
-| `BEERS_LP_NODE_SPARSE_DECLINE` | always | decline-path seconds (`engine`, `sync`, `native`), `native_iters`, the solves after a decline (`next_solves`, `next_cold`, `next_activation_refactors`, `next_seconds`), `unproven_native` (native statuses of unproven-infeasibility declines), `unproven_probe`, `strict_failed` (absolute-rule claims whose ray fails the relaxed test, i.e. the claims the relaxed rule declined), `absolute_refused` (finite failing rays the absolute rule refused too) |
+| `BEERS_LP_NODE_SPARSE_DECLINE` | always | decline-path seconds (`engine`, `sync`, `native`), `native_iters`, the solves after a decline (`next_solves`, `next_cold`, `next_activation_refactors`, `next_seconds`), `unproven_native` (native statuses of unproven-infeasibility declines), `unproven_probe`, `strict_failed` (absolute-rule claims whose ray fails the relaxed test, i.e. the claims the relaxed rule declined), `absolute_refused` (finite failing rays the absolute rule refused too), `tolerance_claims` (solves answered by the recovery chain's tolerance claim, section 4.7) |
 | `BEERS_LP_NODE_SPARSE_TICKS` | always | `charged`, `uncapped` (before the cap), `native_iters`, `native_rate` (native ticks per iteration) |
 | `BEERS_LP_NODE_SPARSE_TIME` | always | seconds of `warm`, `cold`, `declined`, `native`, `load`, `derive`, `snapshot`, `activation`, `sync`; `unreliable` by decline reason; `native_after_decline` by native status |
 | `BEERS_LP_NODE_SPARSE_RECOVERY` | always | the engine's recovery restarts before a decline ([design](beers_lp_design.md#72-recovery-before-a-decline)), by the decline reason of the solve's first attempt: `fresh_tried` / `fresh_answered` (restart from the basis the attempt reached), `entry_tried` / `entry_answered` (from the basis the solve started from), `standalone_tried` / `standalone_answered` (the standalone solve from the start basis), and the restarts' iterations `fresh_iters`, `entry_iters`, `standalone_iters`; `unreliable` on `BEERS_LP_NODE_SPARSE_TIME` counts the solves no step answered |
@@ -2036,7 +2109,7 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_SPARSE_REFACTORS` | always | refactors by reason, `extra_gcycles`, `pass_gcycles` |
 | `BEERS_LP_NODE_SPARSE_FACTOR` | always | refactor calls and phase cycles, minor builds and their averages (`k`, `nnz`, `fill`, `singletons`, `markowitz`, `dense`, `schur`), dense builds and area |
 | `BEERS_LP_NODE_SPARSE_BOXED` | always | Optimal-exit boxed wrong-sign `scans`, `hits`, `flips`, `gcycles` |
-| `BEERS_LP_CLEANUP` | the lane solved | `solves`, `warm`, `cold`, `answered`, `not_shaped`, `fallbacks`, `status` by engine status, `full_edits`, `edits` by kind, `iters`, `primal_iters`, `seconds`, `fallback_seconds`, `ticks`, `unreliable` by reason, `fallback_status`; when non-zero `long` (solves that reached the lane's long-solve count, the Optimal ones among them, their iterations), `work_limited` (solves under a work limit or deadline) with `work_stops` (ended by it), `no_work` (arrived with nothing left), `work_allowed` and `work_charged`, `cold_slack*`, `tolerance_retries` / `tolerance_answered` (unproven infeasibilities solved again at the standard primal tolerance, those that ended Optimal or Infeasible), `primal_start*` |
+| `BEERS_LP_CLEANUP` | the lane solved | `solves`, `warm`, `cold`, `answered`, `not_shaped`, `fallbacks`, `status` by engine status, `full_edits`, `edits` by kind, `iters`, `primal_iters`, `seconds`, `fallback_seconds`, `ticks`, `unreliable` by reason, `fallback_status`; when non-zero `long` (solves that reached the lane's long-solve count, the Optimal ones among them, their iterations), `work_limited` (solves under a work limit or deadline) with `work_stops` (ended by it), `no_work` (arrived with nothing left), `work_allowed` and `work_charged`, `cold_slack*`, `tolerance_retries` / `tolerance_answered` (unproven infeasibilities solved again at the standard primal tolerance, those that ended Optimal or Infeasible) / `tolerance_claims` (those answered by the recovery chain's tolerance claim, section 4.7), `primal_start*` |
 | `BEERS_LP_CLEANUP_KERNEL` | the lane solved | `refactors`, dual, primal and extra kernel giga-cycles (timers only) |
 
 **Solving-report rows (always on).** Independently of the `BEERS_LP_*` lines,

@@ -22,7 +22,7 @@
 //
 // One line per solve, key=value:
 //   LPREPLAY dump= class= occurrence= arm= status= objective= iterations=
-//            cleanup_iterations= work= refactors= decline= recovery=
+//            cleanup_iterations= work= refactors= decline= recovery= proof=
 //            refused= wall=
 //            load_s= presolve_s= reduced_rows= reduced_cols= rows= cols= nnz=
 //            [k_<kernel>= shares of the Beers LP solve's cycles, with
@@ -83,7 +83,7 @@ struct Options {
 };
 
 struct Outcome {
-  std::string arm, status = "NotRun", decline = "-", recovery = "-", refused = "-";
+  std::string arm, status = "NotRun", decline = "-", recovery = "-", refused = "-", proof = "-";
   double objective = std::nan("");
   int64_t iterations = -1, cleanup_iterations = -1, refactors = -1;
   int64_t engine_iterations = -1;
@@ -653,6 +653,7 @@ void engineSolve(const LpModel& model, const LpBasis& basis, const LpRequestDump
   if (res.recovery != beers::lp::Recovery::kNone)
     out.recovery = std::string(beers::lp::recoveryName(res.recovery)) + ":" +
                    beers::lp::declineName(res.recoveredFrom);
+  if (res.proof != beers::lp::InfeasibleProof::kNone) out.proof = beers::lp::proofName(res.proof);
   out.definitive = res.status == beers::lp::Status::kOptimal ||
                    res.status == beers::lp::Status::kInfeasible ||
                    res.status == beers::lp::Status::kUnbounded;
@@ -825,6 +826,7 @@ Outcome runPresolveBeers(const LpRequestDumpFile& d, const Options& o) {
     out.load_s = eng.load_s;
     out.decline = eng.decline;
     out.recovery = eng.recovery;
+    out.proof = eng.proof;
     if (eng.engine_status != beers::lp::Status::kOptimal) {
       // Infeasible / Unbounded of the reduced LP answer the LP; any other
       // ending stops the arm before postsolve.
@@ -887,13 +889,13 @@ void printOutcome(const std::string& dump, const LpRequestDumpFile& d, const Out
   std::printf(
       "LPREPLAY dump=%s class=%s occurrence=%lld arm=%s status=%s objective=%.17g "
       "iterations=%lld cleanup_iterations=%lld engine_iterations=%lld work=%.6g "
-      "refactors=%lld decline=%s recovery=%s refused=%s start=%s wall=%.6f load_s=%.6f "
+      "refactors=%lld decline=%s recovery=%s proof=%s refused=%s start=%s wall=%.6f load_s=%.6f "
       "presolve_s=%.6f "
       "reduced_rows=%lld reduced_cols=%lld rows=%d cols=%d nnz=%lld%s\n",
       baseName(dump).c_str(), d.class_name.c_str(), (long long)d.occurrence, r.arm.c_str(),
       r.status.c_str(), r.objective, (long long)r.iterations, (long long)r.cleanup_iterations,
       (long long)r.engine_iterations, r.work, (long long)r.refactors, r.decline.c_str(),
-      r.recovery.c_str(), r.refused.c_str(), r.start.c_str(), r.wall, r.load_s, r.presolve_s, (long long)r.reduced_rows,
+      r.recovery.c_str(), r.proof.c_str(), r.refused.c_str(), r.start.c_str(), r.wall, r.load_s, r.presolve_s, (long long)r.reduced_rows,
       (long long)r.reduced_cols, int(d.model.num_row),
       int(d.model.num_col), (long long)d.model.a_index.size(), r.kernels.c_str());
   std::fflush(stdout);

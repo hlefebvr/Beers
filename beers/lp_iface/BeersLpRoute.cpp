@@ -221,6 +221,7 @@ void BeersLpBackend::BeersLpRoute::accumulateWorkspace() {
   }
   t.strict_failed += c.absoluteClaims;
   t.absolute_refused += c.absoluteRefused;
+  t.tolerance_claims += c.toleranceClaims;
   t.weight_seeds += c.weightSeeds;
   t.row_active_deletes += c.activeDeletes;
   t.row_block_refactors += c.blockRefactors;

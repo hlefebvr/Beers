@@ -455,6 +455,7 @@ void BeersLpBackend::reportRoutes() {
         .i("unproven_probe", s.unproven_probe)
         .i("strict_failed", s.strict_failed)
         .i("absolute_refused", s.absolute_refused)
+        .i("tolerance_claims", s.tolerance_claims)
         .emit();
     Line("BEERS_LP_NODE_SPARSE_TICKS")
         .f("charged", s.ticks, 0)

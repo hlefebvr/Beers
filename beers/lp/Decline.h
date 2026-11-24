@@ -54,6 +54,20 @@ enum class Recovery : int {
   kCount
 };
 
+// What an Infeasible answer with a ray stands on (Result::proof;
+// beers_lp.md, section 4.7).
+//  - kCertified: the ray proves the LP infeasible with every bound, row and
+//    column, relaxed by tolP (the certified Farkas test).
+//  - kExact: the ray proves the LP as given infeasible in exact arithmetic,
+//    the whole rounding of its evaluation charged (the absolute rule).
+//  - kTolerance: the dual simplex's tolerance test, taken only after the
+//    recovery chain ended without an answer: a leaving row with no ratio-test
+//    candidate from a fresh factor, whose ray leans on infinite sides only
+//    through entries below the candidate tolerance in sum, proves no point
+//    exists within a radius of those sides (DualSimplex::recover).  Not a
+//    proof for the LP as given.
+enum class InfeasibleProof : int { kNone = 0, kCertified, kExact, kTolerance };
+
 // Array widths of counters indexed by status / decline reason / recovery
 // step.
 constexpr int kStatusCount = int(Status::kInterrupted) + 1;
@@ -63,6 +77,7 @@ constexpr int kRecoveryCount = int(Recovery::kCount);
 const char* statusName(Status status);
 const char* declineName(Decline reason);
 const char* recoveryName(Recovery step);
+const char* proofName(InfeasibleProof proof);
 
 }}  // namespace beers::lp
 

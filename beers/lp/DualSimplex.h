@@ -228,6 +228,10 @@ struct Result {
   // the first attempt.  iterations counts every attempt.
   Recovery recovery = Recovery::kNone;
   Decline recoveredFrom = Decline::kNone;
+  // Infeasible with a ray (hasRay): what the ray proves (InfeasibleProof);
+  // kNone otherwise.  A tolerance claim (kTolerance) answers a solve the
+  // recovery chain left without an answer; recovery is then kStandalone.
+  InfeasibleProof proof = InfeasibleProof::kNone;
 };
 
 // kCarry: the DSE weights of variables that stay basic are carried
@@ -354,6 +358,13 @@ struct Counters {
   int64_t rejectRefactors = 0;  // standalone: rejected rows retried from a fresh factor
   int64_t smallPivots = 0;      // recovery standalone step: pivots below the pivot threshold
   int64_t unprovenRechecks = 0;  // recovery standalone step: unproven rows met again from a fresh factor
+  // The tolerance claim (DualSimplex::recover): no-candidate rows of the
+  // standalone step whose ray passed the tolerance test (candidates), and
+  // solves the chain left Unreliable that were answered Infeasible by one
+  // (Result::proof kTolerance, or kExact for a ray without an entry on an
+  // unbounded side that the certified rule had refused).
+  int64_t toleranceCandidates = 0;
+  int64_t toleranceClaims = 0;
   int64_t rejectClears = 0;     // standalone: rejection marks cleared with only rejected rows left
   int64_t costShifts = 0;
   int64_t shiftsEdit = 0;        // releases whose d sign wants an infinite side
@@ -1295,6 +1306,26 @@ class DualSimplex {
   // farkasGap_ - farkasGapError_).
   double farkasGap_ = 0;
   double farkasGapError_ = 0;
+  // The tolerance test (toleranceCandidate): farkasCheck with
+  // farkasTolerant_ drops the logical entries that point at an infinite row
+  // side and sums |z_j| over the structurals on an infinite side into
+  // farkasInfMass_ instead of voiding the vector; tolRayY_ holds the
+  // standalone step's multiplier vector of the row under test (scaled rows,
+  // as farkasTest fixed it).  tolClaim_ keeps the best candidate of the
+  // step (largest radius), claimed in recover() when the chain has no
+  // answer.
+  bool farkasTolerant_ = false;
+  double farkasInfMass_ = 0;
+  std::vector<double> tolRayY_;
+  struct ToleranceClaim {
+    bool valid = false;
+    double radius = 0;  // kLpInf: no unbounded entry (an exact proof)
+    std::vector<int32_t> index;
+    std::vector<double> value;
+  } tolClaim_;
+  void toleranceCandidate(int p, double sign);
+  // What the next Infeasible answer with a ray stands on (Result::proof).
+  InfeasibleProof proofKind_ = InfeasibleProof::kNone;
   // The largest share of the gap the rounding bound may take for a claim
   // by the absolute rule (chooseColumn).
   static constexpr double kAbsoluteRoundingShare = 1e-6;

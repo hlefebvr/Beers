@@ -71,6 +71,9 @@ struct BeersLpCleanupStats {
   // Unproven infeasibilities solved again at the standard backend's primal
   // tolerance, and those that solve ended Optimal or Infeasible.
   int64_t tolerance_retries = 0, tolerance_answered = 0;
+  // Infeasible answers by the recovery chain's tolerance claim (in those
+  // re-solves only; beers_lp.md, section 4.7).
+  int64_t tolerance_claims = 0;
   // The lane engines' rdtsc kernel counters (BEERS_LP_TIMERS=1),
   // accumulated over every lane engine of this backend: dual kernels
   // (DualSimplex::Counters::cycles), primal phase 2 (primalCycles) and the
