@@ -107,6 +107,13 @@ struct Config {
   // entryPerturbMultiplier is a test setter.
   bool entryPerturb = true;
   double entryPerturbMultiplier = 1.0;
+  // The caller's random seed.  0 keeps the engine's fixed sequences; any
+  // other value salts every random choice of the engine with a hash of it:
+  // the entry perturbation's magnitudes (mu_j of perturbMagEntry), the
+  // ratio test's tie-break and the draws of the repair margin, the tie
+  // ladder and the stall perturbation.  Read at load (the draws) and at
+  // every solve (the rest); set before load.
+  uint64_t seed = 0;
   // Entry perturbation also on cold solves (solveFromBasis: restores by
   // refactor or exchange, epochs).  Off by default: the perturbation
   // doubled the cold-restore iterations without changing the node counts.

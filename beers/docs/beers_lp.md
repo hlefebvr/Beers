@@ -237,6 +237,13 @@ this section gives the choice behind each and the number that decided it.
   5 seeds, A3) the shipped form is B&B 1.056, Koberstein's published sign
   with his density weights 1.316, the shipped sign with density weights
   1.128.
+- **Seed**: the run's `random_seed` (`--seed`, through `LpSettings` /
+  `LpSolveDefaults`) salts the perturbation's magnitudes, the ratio test's
+  tie-break and the engine's random draws (repair margin, tie ladder, stall
+  perturbation) on every engine the adapter builds (node-route workspace,
+  cold route, cleanup lane). Seed 0 keeps the fixed sequences, so a seed
+  panel samples the engine's vertex choice as it samples the native
+  solver's.
 - **Size gate**: no entry perturbation on LPs with at least 5000 rows
   (`BEERS_LP_PERTURB_MAX_ROWS`): node solves 33-45 % faster on sp97ar /
   sp98ic / h80x6320d, panels B&B 0.945-0.969, neos-686190 0.626 on 5 / 5

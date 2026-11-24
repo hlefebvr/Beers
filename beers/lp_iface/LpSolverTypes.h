@@ -495,6 +495,9 @@ struct LpSolveDefaults {
   // LP presolve of a solve whose request leaves it alone: kOn / kOff;
   // kDefault: the backend cannot tell.
   LpToggle presolve = LpToggle::kDefault;
+  // The random seed configure() set (LpSettings::random_seed); 0: the
+  // backend's default sequence.
+  int random_seed = 0;
 };
 
 // The outcome of LpSolverInterface::reduceModel.

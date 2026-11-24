@@ -611,6 +611,7 @@ LpSolveDefaults HighsLpBackend::solveDefaults() const {
   defaults.small_matrix_value = options.small_matrix_value;
   defaults.presolve =
       options.presolve == kHighsOffString ? LpToggle::kOff : LpToggle::kOn;
+  defaults.random_seed = static_cast<int>(options.random_seed);
   return defaults;
 }
 

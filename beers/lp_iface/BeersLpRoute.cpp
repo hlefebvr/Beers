@@ -418,6 +418,9 @@ bool BeersLpBackend::BeersLpRoute::workspace() {
       std::make_shared<beers::lp::Workspace>();
   fresh->ds.tolerances().primal = defaults.primal_feasibility_tolerance;
   fresh->ds.tolerances().dual = defaults.dual_feasibility_tolerance;
+  // The run's seed salts the engine's random choices (seed 0: the fixed
+  // ones), so a seed panel samples the engine's vertex choice too.
+  fresh->ds.config().seed = uint64_t(uint32_t(defaults.random_seed));
   // The table another backend of this model built, when the slot holds
   // one; else one copy of the standard model per workspace build (the
   // engine keeps its own matrix).  Solves read bounds through the views.
@@ -1457,6 +1460,7 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
       ds->config().standalone = true;
       ds->config().entryPerturb = true;
       ds->config().perturbColdSolves = true;
+      ds->config().seed = uint64_t(uint32_t(defaults.random_seed));
       if (!ds->load(model)) {
         note_failure(LpColdStage::kReduced, beers::lp::Decline::kNoModel);
       } else {

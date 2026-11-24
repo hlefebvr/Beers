@@ -5484,6 +5484,52 @@ void testColumnEdits() {
 }
 
 
+// Config::seed: the engine's random choices follow the caller's seed.  An
+// all-ties assignment LP (every permutation optimal, costs all 1) solved
+// cold by a standalone engine with the entry perturbation: seed 0 twice is
+// the same solve bit for bit, every seed reaches the same optimum, and the
+// seeds reach more than one vertex.
+void testEngineSeed() {
+  const int k = 6;
+  Dense A{2 * k, k * k, std::vector<double>(size_t(2 * k * k * k), 0.0)};
+  for (int i = 0; i < k; ++i)
+    for (int j = 0; j < k; ++j) {
+      A.at(i, i * k + j) = 1;
+      A.at(k + j, i * k + j) = 1;
+    }
+  LpModel md = toModel(A, std::vector<double>(size_t(k * k), 1.0), std::vector<double>(size_t(k * k), 0.0),
+                       std::vector<double>(size_t(k * k), 1.0), std::vector<double>(size_t(2 * k), 1.0),
+                       std::vector<double>(size_t(2 * k), 1.0));
+  auto solveAt = [&](uint64_t seed, std::vector<double>& x, int64_t& iters) {
+    DualSimplex ds;
+    ds.config().standalone = true;
+    ds.config().entryPerturb = true;
+    ds.config().perturbColdSolves = true;
+    ds.config().seed = seed;
+    check(ds.load(md), "engine-seed load");
+    Request req;
+    const Result r = ds.solveFromBasis(LpBasis(), req);
+    check(r.status == Status::kOptimal && std::fabs(r.objective - k) < 1e-9,
+          "engine-seed " + std::to_string(seed) + ": " + statusName(r.status) + " " + fmt(r.objective));
+    ds.getColValues(x);
+    iters = r.iterations;
+  };
+  std::vector<double> x0, x0b;
+  int64_t i0 = 0, i0b = 0;
+  solveAt(0, x0, i0);
+  solveAt(0, x0b, i0b);
+  check(x0 == x0b && i0 == i0b, "engine-seed: seed 0 not reproducible");
+  int distinct = 0;
+  for (uint64_t seed = 1; seed <= 8; ++seed) {
+    std::vector<double> x;
+    int64_t it = 0;
+    solveAt(seed, x, it);
+    if (x != x0) ++distinct;
+  }
+  check(distinct > 0, "engine-seed: seeds 1-8 all reach seed 0's vertex");
+  std::cout << "engine-seed: seeds 1-8 at another vertex than seed 0: " << distinct << '\n';
+}
+
 int main(int argc, char** argv) {
   // Kernel cycle counters on by default here, for the reports (off by
   // default in the solver); BEERS_LP_TIMERS follows the solver's switch
@@ -5512,6 +5558,7 @@ int main(int argc, char** argv) {
     testStandaloneSingletons();
     testColdSlackPhase1();
     testPerturbFreeAbort();
+    testEngineSeed();
     testPerturbColdEntry();
     testPerturbCosted();
     testRefinePrimal();

@@ -304,6 +304,17 @@ inline uint64_t nextRandom(uint64_t& x) {
   return x * 0x2545F4914F6CDD1Dull;
 }
 
+// The salt of Config::seed: 0 for seed 0 (the fixed sequences), else a
+// splitmix64 hash of it, never 0.
+inline uint64_t seedSalt(uint64_t seed) {
+  if (seed == 0) return 0;
+  uint64_t z = seed + 0x9e3779b97f4a7c15ull;
+  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+  z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+  z ^= z >> 31;
+  return z != 0 ? z : 1;
+}
+
 }  // namespace
 
 namespace {
@@ -358,7 +369,8 @@ bool DualSimplex::finishLoad(int freeColumns) {
       std::fprintf(stderr, "Beers LP perturbation xi in [%.6g, %.6g] (mean |c| %.6g) m=%d n=%d\n", perturbXiMin_,
                    perturbXiMax_, meanAbs, m_, n_);
   }
-  rng_ = 0x2545F4914F6CDD1Dull;
+  rng_ = 0x2545F4914F6CDD1Dull ^ seedSalt(cfg_.seed);
+  if (rng_ == 0) rng_ = 0x2545F4914F6CDD1Dull;
   primalDrifted_ = false;
   factor_.setup(lp_, tol_, true);
   // The auto rule picks compact epochs only for engines without the
@@ -4193,8 +4205,9 @@ void DualSimplex::perturbMagEntry(int j) {
   //   3. (the column-density weight w[nu_j], eq. 6.37-6.38, is not applied);
   //   4. scaled by powers of 10 into [xi_min, xi_max] (eq. 6.39-6.40, set
   //      at load).
-  // mu_j is a persistent seeded hash of j, so a column gets the same value
-  // in every solve.  eps_D is the engine's dual feasibility tolerance.
+  // mu_j is a persistent seeded hash of j (salted by Config::seed), so a
+  // column gets the same value in every solve.  eps_D is the engine's dual
+  // feasibility tolerance.
   // Units: the costs as stored.  Only zero-cost structurals are perturbed
   // (the dual block of a KKT model), except on a standalone engine, which
   // perturbs every structural as the recipe does (a cold LP whose costed
@@ -4226,7 +4239,7 @@ void DualSimplex::perturbMagEntry(int j) {
     return;
   }
   const double c = std::fabs(baseCost_[size_t(j)]);
-  uint64_t h = 0x9e3779b97f4a7c15ull ^ (uint64_t(j) * 0xbf58476d1ce4e5b9ull);
+  uint64_t h = 0x9e3779b97f4a7c15ull ^ (uint64_t(j) * 0xbf58476d1ce4e5b9ull) ^ seedSalt(cfg_.seed);
   h ^= h >> 31;
   h *= 0x94d049bb133111ebull;
   h ^= h >> 29;
@@ -4241,7 +4254,7 @@ void DualSimplex::perturbMagRefresh() {
   const bool every = cfg_.standalone || cfg_.perturbCosted;
   if (perturbMagValid_ && perturbMag_.size() == size_t(n_) && perturbMagKey_[0] == perturbXiMax_ &&
       perturbMagKey_[1] == cfg_.entryPerturbMultiplier && perturbMagEvery_ == every &&
-      perturbMagNnz_ == lp_.numNz()) {
+      perturbMagNnz_ == lp_.numNz() && perturbMagSeed_ == cfg_.seed) {
     if (!perturbCandValid_) {
       perturbCand_.clear();
       for (int j = 0; j < n_; ++j)
@@ -4256,6 +4269,7 @@ void DualSimplex::perturbMagRefresh() {
   perturbMagKey_[1] = cfg_.entryPerturbMultiplier;
   perturbMagEvery_ = every;
   perturbMagNnz_ = lp_.numNz();
+  perturbMagSeed_ = cfg_.seed;
   perturbMagValid_ = true;
   perturbCand_.clear();
   for (int j = 0; j < n_; ++j)
@@ -5083,7 +5097,7 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
   in.primalTol = tolP_[size_t(p)];
   in.harrisFactor = harrisF;
   in.candidateTol = candTol;
-  in.seed = uint64_t(counters_.iterations) * 0x9e3779b97f4a7c15ull + uint64_t(r);
+  in.seed = (uint64_t(counters_.iterations) * 0x9e3779b97f4a7c15ull + uint64_t(r)) ^ seedSalt(cfg_.seed);
   in.passSmall = cfg_.standalone;
   const bool largeLp = cfg_.tiePinnedMinRows <= 0 || m_ >= cfg_.tiePinnedMinRows;
   const int tbMode = largeLp && cfg_.tieBreakLarge >= 0 ? cfg_.tieBreakLarge : !cfg_.tieBreak ? 0 : 1;
