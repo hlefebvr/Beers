@@ -1168,6 +1168,21 @@ Off, the block is the standard backend alone and no request carries the hint.
   solve of the block's own solver object; its LPs are routed by the other
   controls (tree, dive, cold). A block with a quadratic objective needs a QP
   solver and passes no route.
+- **MIP start of a MIP block.** The previous solve's point seeds the next
+  MIP solve. When an edit made it infeasible while its discrete values stay
+  integral, the solver object would complete it by an LP over the
+  continuous columns with the discrete ones fixed, on the built-in simplex
+  inside its own run. With the control on that LP is built here instead
+  (`complete_mip_start` in `padm_block.cpp`: `make_lp_from` with the fixed
+  model, tally class `padm block`, a cold request with the block's time
+  limit and stop flag) and the solver object gets the completed point,
+  which it accepts without an LP of its own; an LP without an optimum gives
+  no start, as the solver object's completion does. A feasible start, one
+  with fractional discrete values (completed by a MIP of the solver
+  object) and one without continuous columns are passed on unchanged.
+  Panel of 2026-11-24 (54 instances, `-r lp-lp`, 60 s): 7 completion LPs
+  on 4 instances, all answered Optimal by the engine, none left to the
+  solver object; every finished tree unchanged.
 - **Trace.** `BEERS_PADM_SUBSOLVE_TRACE` prints a routed solve's iterations,
   status and charged work, and as `engine=` the part of the work the
   standard solver's counters do not account for (the engine's charge; 0 on

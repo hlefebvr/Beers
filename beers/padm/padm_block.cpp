@@ -15,6 +15,7 @@
 
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpRouteTally.h"
+#include "lp_data/HighsLpUtils.h"
 
 #include <beers/data/aux_lp.h>
 #include <beers/data/default_exception.hpp>
@@ -45,6 +46,80 @@ thread_policy(LpSettings& settings, int threads)
 {
   settings.threads = threads == 1 ? LpThreads::kSerial : LpThreads::kInherit;
   settings.num_threads = 0;
+}
+
+// The MIP start of a MIP block, completed on the block's LP route.  The
+// block's solver object completes an infeasible start whose discrete values
+// are all integral by an LP over the continuous columns with the discrete
+// ones fixed (Highs::completeSolutionFromDiscreteAssignment).  With the
+// node-LP engine and bilevel_node_lp_padm_blocks on in the block's options
+// that LP is solved here, as an LP-interface instance of the block (the
+// engine composite, tally class `padm block`), and the solver object gets
+// the completed point, which it accepts without an LP of its own; an LP
+// without an optimum gives no start, as the solver object's completion
+// does.  Any other start is returned unchanged: a feasible one, one with
+// fractional discrete values (completed by a MIP), one without continuous
+// columns (discarded), and every start with the controls off.
+inline std::vector<double>
+complete_mip_start(const Highs& m, const std::vector<double>& start,
+                   double time_limit, const std::atomic<bool>* stop)
+{
+  const HighsOptions& options = m.getOptions();
+  const HighsLp& lp = m.getLp();
+  if (!options.bilevel_node_lp_engine || !options.bilevel_node_lp_padm_blocks
+      || start.empty() || HighsInt(start.size()) != lp.num_col_
+      || HighsInt(lp.integrality_.size()) != lp.num_col_)
+    return start;
+  HighsSolution point;
+  point.col_value = start;
+  point.value_valid = true;
+  if (point.hasUndefined()) return start;
+  if (calculateRowValuesQuad(lp, point) != HighsStatus::kOk) return start;
+  bool valid = false, integral = false, feasible = false;
+  if (assessLpPrimalSolution("", options, lp, point, valid, integral, feasible)
+        == HighsStatus::kError
+      || !valid || feasible)
+    return start;
+  HighsLp fixed = lp;
+  HighsInt num_continuous = 0;
+  for (HighsInt j = 0; j < lp.num_col_; ++j)
+    {
+      if (lp.integrality_[j] == HighsVarType::kContinuous)
+        {
+          ++num_continuous;
+          continue;
+        }
+      double col_infeasibility = 0, integer_infeasibility = 0;
+      assessColPrimalSolution(options, start[j], lp.col_lower_[j],
+                              lp.col_upper_[j], lp.integrality_[j],
+                              col_infeasibility, integer_infeasibility);
+      if (integer_infeasibility > options.mip_feasibility_tolerance)
+        return start;
+      fixed.col_lower_[j] = start[j];
+      fixed.col_upper_[j] = start[j];
+    }
+  if (num_continuous == 0) return start;
+  fixed.integrality_.clear();
+  std::unique_ptr<LpSolverInterface> completion =
+    ::beers::util::make_lp_from(m, fixed, HighsLpWork::kBlock);
+  if (!completion) return start;
+  LpSettings settings;
+  settings.output = LpToggle::kOff;
+  HighsInt threads = 0;
+  m.getOptionValue("threads", threads);
+  thread_policy(settings, int(threads));
+  if (completion->configure(settings) == LpReturn::kError) return start;
+  LpSolveRequest request;
+  request.time_limit = time_limit;
+  request.interrupt = stop;
+  request.hints = ::beers::util::aux_lp_hints(*completion);
+  LpSolveResult result;
+  if (completion->solve(request, result) == LpReturn::kError
+      || result.status != LpStatus::kOptimal)
+    return std::vector<double>();
+  const std::vector<double>& x = completion->colValues();
+  if (HighsInt(x.size()) != lp.num_col_) return std::vector<double>();
+  return x;
 }
 } // namespace padm_block_detail
 
@@ -328,7 +403,10 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
       // to re-solve warm from, so the previous iterate seeds it as a MIP
       // start.  An infeasible seed (e.g. cut off by a new objective cut)
       // is silently discarded by the solver, never accepted.
-      ::beers::util::hgs_optimize(m, mip_ ? mip_start_ : RealVector());
+      ::beers::util::hgs_optimize(
+        m, mip_ ? padm_block_detail::complete_mip_start(m, mip_start_,
+                                                        time_limit, stop)
+                : RealVector());
     }
   catch (...)
     {

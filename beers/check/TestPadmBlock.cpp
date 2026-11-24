@@ -682,6 +682,52 @@ static void quadraticBlock() {
   check(!block.on_lp_interface(), "a QP block on the LP interface");
 }
 
+// The MIP start of a MIP block whose discrete values stay integral but
+// which an edit made infeasible: its completion LP (continuous columns, the
+// discrete ones fixed) is a request of the tally class `padm block` with
+// the control on, answered by the engine; the block reaches the optimum of
+// the control-off block, whose solver object completes the start itself.
+static void mipStartCompletion() {
+  const Model d = model(30, 20, 7u);
+  const std::vector<int> ints = {0, 1, 2, 3, 4};
+  PadmBlock::TraceTag tag;
+  PadmBlock on, off;
+  build(on.model(), d);
+  build(off.model(), d);
+  standardBackend(off);
+  on.impose_integrality(ints);
+  off.impose_integrality(ints);
+  check(on.solve(1e6, 0.0, nullptr, tag) == beers::MIPSolverExitCode::OPTIMAL &&
+            off.solve(1e6, 0.0, nullptr, tag) ==
+                beers::MIPSolverExitCode::OPTIMAL,
+        "completion: first solves");
+  check(on.mip_start() == off.mip_start(), "completion: first starts differ");
+  // halve the upper bound of every continuous column the start uses
+  int cut = 0;
+  for (int j = 5; j < d.n; ++j)
+    if (on.mip_start()[j] > 1e-3) {
+      on.set_ub(j, 0.5 * on.mip_start()[j]);
+      off.set_ub(j, 0.5 * off.mip_start()[j]);
+      ++cut;
+    }
+  check(cut > 0, "completion: no continuous column in the start");
+  lpRouteTallyReset();
+  const beers::MIPSolverExitCode on_code = on.solve(1e6, 0.0, nullptr, tag);
+  LpRouteCounts counts;
+  lpRouteTallyRead(counts);
+  const beers::MIPSolverExitCode off_code = off.solve(1e6, 0.0, nullptr, tag);
+  check(on_code == off_code && on_code == beers::MIPSolverExitCode::OPTIMAL,
+        "completion: exit codes");
+  check(close(on.objective_value(), off.objective_value()),
+        "completion: objective " + std::to_string(on.objective_value()) +
+            " against " + std::to_string(off.objective_value()));
+  const auto& row = counts.cls[int(LpRouteClass::kPadmBlock)];
+  check(row.offered == 1 && row.answered == 1,
+        "completion: padm block requests offered " +
+            std::to_string(row.offered) + ", answered " +
+            std::to_string(row.answered));
+}
+
 int main(int argc, char** argv) {
   if (argc != 2) {
     std::cerr << "usage: " << argv[0] << " <instance stem>\n";
@@ -699,6 +745,7 @@ int main(int argc, char** argv) {
       routedBlock(seed, false);
     }
     integerBlock();
+    mipStartCompletion();
     quadraticBlock();
   } catch (const std::exception& e) {
     std::cerr << "FAILED: " << e.what() << "\n";

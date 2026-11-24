@@ -113,6 +113,10 @@ namespace beers
     // solve of it carries aux_lp_hints.
     std::unique_ptr<LpSolverInterface> make_lp_from(const Highs& source,
                                                     HighsLpWork work);
+    // The same with `model` (continuous) in place of the source's LP.
+    std::unique_ptr<LpSolverInterface> make_lp_from(const Highs& source,
+                                                    const HighsLp& model,
+                                                    HighsLpWork work);
 
     // Load a HighsLp into any backend (HighsLpBackend::loadHighsLpInto).
     // kError (instance untouched) for a non-continuous integrality_.

@@ -174,6 +174,12 @@ aux_lp_hints(const LpSolverInterface& lp)
 std::unique_ptr<LpSolverInterface>
 make_lp_from(const Highs& source, HighsLpWork work)
     {
+      return make_lp_from(source, source.getLp(), work);
+    }
+
+std::unique_ptr<LpSolverInterface>
+make_lp_from(const Highs& source, const HighsLp& model, HighsLpWork work)
+    {
       // A PADM block (the block clock) with the node-LP engine and its
       // PADM-block control on in the block's options (the host hands its
       // engine controls to the block's solver object): the instance is the
@@ -198,7 +204,7 @@ make_lp_from(const Highs& source, HighsLpWork work)
       if (backend->passHighsOptions(source.getOptions()) == HighsStatus::kError)
         return nullptr;
       backend->setWorkAccounting(work);
-      if (backend->loadHighsLp(source.getLp()) == LpReturn::kError)
+      if (backend->loadHighsLp(model) == LpReturn::kError)
         return nullptr;
       return lp;
     }
