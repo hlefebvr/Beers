@@ -242,8 +242,10 @@ this section gives the choice behind each and the number that decided it.
   when its lower bound is finite. It concerns costed columns only
   (standalone engines, `perturbCosted` solves). trento1_0_100 `-r mip-lp`
   root: 393-409 fractional integer columns with the lower-bound sign,
-  0-5 with this one (seeds 0-3); ic97_potential_0_100 `-r lp-lp` is
-  slower at 2 of 4 seeds (2026-11-24).
+  0-5 with this one (seeds 0-3); ic97_potential_0_100 `-r lp-lp` solves
+  11 of 12 seeds within 300 s with it against 7 of 12 without, at 0.59x
+  the synthetic ticks (2026-11-24; seeds 0-3 alone had shown it slower at
+  2 of 4, the pure-pair tree lottery).
 - **Seed**: the run's `random_seed` (`--seed`, through `LpSettings` /
   `LpSolveDefaults`) salts the perturbation's magnitudes, the ratio test's
   tie-break and the engine's random draws (repair margin, tie ladder, stall
