@@ -321,8 +321,19 @@ O(column length).
   wrong-signed reduced costs at install, after releases and in the ratio
   test. At optimality every shift is removed and d recomputed; a dual
   infeasibility that appears is cleaned by primal iterations (primal phase
-  2 in solves with cost edits, a Dantzig cleanup otherwise) or, after the
-  round limits, ends the solve Unreliable.
+  2 in solves with cost edits, a Dantzig cleanup otherwise). After the
+  round limits the solve finishes in primal phase 2 over every candidate
+  (the primal finish). A finish that ends primal infeasible (the removal of
+  its bound perturbation leaves basics beyond their bounds) returns to the
+  dual loop from its dual feasible basis, and the next failed removal
+  finishes in primal phase 2 again, up to ten finishes per solve; from the
+  first finish on the tie ladder is off, since its shifts are what the next
+  removal leaves wrong-signed. Only then does the solve end Unreliable.
+  Measured on 16 declined cleanup LPs of drayage-25-23 (5545 rows,
+  feastol-widened equality rows, the lane's tolP 1e-9; lane configuration
+  without the recovery chain): one finish answers 6, three 10, ten 12, a
+  hundred no more; with the recovery chain (node configuration) 15; every
+  answer at the standard solver's objective within 1e-10.
 
 ## 7.1 Primal simplex from any basis (primal phase 1)
 

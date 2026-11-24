@@ -2550,7 +2550,7 @@ Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& reque
   verifyFailuresThisSolve_ = 0;
   stallCount_ = 0;
   exactWeightsSolve_ = false;
-  primalFinishTried_ = false;
+  primalFinishesThisSolve_ = 0;
   lastCutoffCheck_ = -1000000;
   nextCutoffAt_ = 0;
   cutoffBackoff_ = 1;
@@ -2669,7 +2669,7 @@ Result DualSimplex::solveMin(const Edits& edits, const Request& request) {
   verifyFailuresThisSolve_ = 0;
   stallCount_ = 0;
   exactWeightsSolve_ = false;
-  primalFinishTried_ = false;
+  primalFinishesThisSolve_ = 0;
   lastCutoffCheck_ = -1000000;
   nextCutoffAt_ = 0;
   cutoffBackoff_ = 1;
@@ -4564,7 +4564,7 @@ DualSimplex::LoopStep DualSimplex::chooseRow(IterLoop& L, Pivot& P) {
 // The last step before the Optimal exit gives up on wrong-signed reduced
 // costs (the round caps of the shift removal and of the flip cleanup): the
 // point is primal feasible and carries no shift, so primal phase 2 over
-// every candidate finishes the solve as the textbook does, once per solve,
+// every candidate finishes the solve as the textbook does,
 // followed by a ratio-tested primal clean-up under the exit's own rule for
 // boxed columns (a wrong sign whose impact |d_j| * range exceeds
 // cleanupImpact, also inside tolD): a bound flip there keeps the point
@@ -4578,15 +4578,27 @@ DualSimplex::LoopStep DualSimplex::chooseRow(IterLoop& L, Pivot& P) {
 // same flips (strong-branching trials of network interdiction models: 21
 // of 21 declined requests of one run end Optimal here, at the standard
 // solver's objective).
-// false: not applicable or already tried (the caller declines); true:
+// The finish can end primal infeasible (the removal of its bound
+// perturbation leaves basics beyond their bounds, code 2): the dual loop
+// then continues from its dual feasible basis, and when that run's shift
+// removal fails again the solve finishes in primal phase 2 once more, up to
+// kPrimalFinishes times.  From the first finish on, the dual ratio test runs
+// without the tie ladder (tieLadder): the ladder's cost shifts are what the
+// next removal leaves wrong-signed.  On the cleanup LPs of drayage-25-23
+// (5545 rows, feastol-widened equality rows, tolP 1e-9) each round removes
+// a part of the wrong signs: of 16 dumped declined requests one finish
+// answers 6, three 10, ten 12 (a hundred no more), every answer at the
+// standard solver's objective (1e-10 relative).
+// false: not applicable or used up (the caller declines); true:
 // `done` says whether the solve ended inside (a limit, a failure) or the
 // loop continues to the exit checks.
 bool DualSimplex::primalFinish(const Request& req, Result& res, bool& done) {
   DualState& s = state_;
   done = false;
-  if (primalFinishTried_ || !s.shifted.empty() || !s.infeasList.empty() || artCount_ != 0 || phase1Active_)
+  if (primalFinishesThisSolve_ >= kPrimalFinishes || !s.shifted.empty() || !s.infeasList.empty() || artCount_ != 0 ||
+      phase1Active_)
     return false;
-  primalFinishTried_ = true;
+  ++primalFinishesThisSolve_;
   ++counters_.primalFinishes;
   s.wrongSign.clear();
   primalFailReason_ = Decline::kDualInfeasibleAfterShift;
@@ -4924,8 +4936,11 @@ void DualSimplex::tieLadder(Pivot& P) {
   // (the reference solver's tree outcome on such LPs); a standalone solve
   // keeps the ladder: without both it runs wholly unperturbed (93 % zero
   // steps on a measured root LP with many free columns).
+  // No ladder after a primal finish (primalFinish): its shifts are the
+  // wrong signs the next removal would leave.
   bool ties = degenerateSteps_ >= cfg_.perturbAfterDegenerate &&
-              (cfg_.standalone || !(cfg_.perturbFreeAbort >= 4 && perturbFreeAborted_)) && !tieLadderOff_;
+              (cfg_.standalone || !(cfg_.perturbFreeAbort >= 4 && perturbFreeAborted_)) && !tieLadderOff_ &&
+              primalFinishesThisSolve_ == 0;
   const bool pinGate = ties && cfg_.tiePinnedGate && (cfg_.tiePinnedMinRows <= 0 || m_ >= cfg_.tiePinnedMinRows);
   bool ladderDone = false;
   if (pinGate) {

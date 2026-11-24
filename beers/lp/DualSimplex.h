@@ -1533,8 +1533,10 @@ class DualSimplex {
   }
   int verifyFailuresThisSolve_ = 0;
   int stallCount_ = 0;
-  // This solve has run primalFinish.
-  bool primalFinishTried_ = false;
+  // The primal finishes of this solve (primalFinish), at most
+  // kPrimalFinishes.
+  static constexpr int kPrimalFinishes = 10;
+  int primalFinishesThisSolve_ = 0;
   // This solve runs the exact weight update (Request::exactWeightsAfter).
   bool exactWeightsSolve_ = false;
   double shiftObjective_ = 0;
