@@ -274,7 +274,12 @@ this section gives the choice behind each and the number that decided it.
   wrong-signed beyond 0.01 tolD are repaired (0.001 on LPs with at least
   10000 rows, `unboxedCleanupTolLarge`); boxed wrong signs with an
   objective impact above 1e-9 are flipped at every Optimal exit (the exit
-  scan).
+  scan). The Dantzig cleanup has no anti-degeneracy measure: after 50 zero
+  steps in a row it hands the reached basis to primal phase 2, whose
+  bound perturbation ends the stall (neos-4387871-tavua_0_100 `-r lp-lp`:
+  a node LP's cleanup reached the optimum's objective within 100 pivots and
+  then circled the degenerate vertex to the 10k iteration limit, which sent
+  the node LP to the interior point recovery; 2026-11-24).
 - **Primal phase 2**: Devex reference weights, Harris with flips, lazy
   bound perturbation after 3 zero steps (100 tolP, `primalPerturb`),
   exact or approximate DSE following the dual loop's mode. Its kernels run a

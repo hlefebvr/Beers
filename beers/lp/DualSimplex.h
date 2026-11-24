@@ -363,6 +363,7 @@ struct Counters {
   int64_t boxedScanHits = 0;     // scans that found an impact wrong sign
   int64_t boxedScanFlips = 0;    // flips made from those scans
   uint64_t boxedScanCycles = 0;  // scan cycles (excluding the flips)
+  int64_t cleanupHandovers = 0;   // primal cleanups handed to primal phase 2 after a zero-step run
   int64_t farkasRepairs = 0;      // ray entries cancelled through a row (farkasRepairColumn)
   int64_t unprovenRows = 0;      // rows rejected with a failing ray (certified rule only)
   // Infeasible claims by the absolute rule whose ray failed the
@@ -1017,6 +1018,11 @@ class DualSimplex {
   // Primal simplex phase 2 from a primal feasible basis until dual feasible
   // (after shift removal).  0 done, 1 numerical trouble, 2 primal
   // infeasibility appeared (back to the dual loop), 3 iteration limit.
+  // Zero steps in a row after which primalCleanup hands over to
+  // primalPhase2 (neos-4387871-tavua_0_100 -r lp-lp: a node LP's cleanup
+  // reached the optimum's objective in under 100 pivots and circled the
+  // degenerate vertex for 9.9k more, to the 10k iteration limit).
+  static constexpr int kCleanupZeroRun = 50;
   int primalCleanup(const Request& request, bool boxedImpact = false);
   bool removeShifts();
   // Nonbasic reduced costs have the sign their status demands (tolD).

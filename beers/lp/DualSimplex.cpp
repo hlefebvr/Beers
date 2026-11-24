@@ -5853,7 +5853,18 @@ int DualSimplex::primalCleanup(const Request& req, bool boxedImpact) {
   const int maxIter = 10 * (m_ + 10);
   const double* const colNorm2 = lp_.colNorm2();
   const double impact = cfg_.cleanupImpact * std::max(1.0, std::fabs(lp_.offset() + s.objective));
+  // Dantzig pricing without an anti-degeneracy measure: a run of zero
+  // steps can circle a primal degenerate vertex until the iteration limit.
+  // After kCleanupZeroRun of them in a row the engine's primal phase 2
+  // takes over from the reached basis (its lazy bound perturbation acts
+  // after primalPerturbAfter zero steps).
+  int zeroRun = 0;
   for (int it = 0; it < maxIter; ++it) {
+    if (zeroRun >= kCleanupZeroRun) {
+      ++counters_.cleanupHandovers;
+      pCandComplete_ = false;
+      return primalPhase2(req);
+    }
     if (faultPrimalCleanupAfter >= 0 && it >= faultPrimalCleanupAfter) {
       faultPrimalCleanupAfter = -1;  // one-shot test hook
       return 2;
@@ -6063,6 +6074,7 @@ int DualSimplex::primalCleanup(const Request& req, bool boxedImpact) {
     ++itersSinceRefactor_;
     ++itersSinceFresh_;
     ++counters_.primalIterations;
+    zeroRun = theta == 0 ? zeroRun + 1 : 0;
   }
   return 1;
 }
