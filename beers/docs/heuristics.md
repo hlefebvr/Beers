@@ -1407,20 +1407,24 @@ own time where it buys nothing, without touching what the hits need:
   first repair 7 s on neos-2746589-doon_0_100; the cap covers the warm
   solve and any cold redo of the persistent repair LP; at 0.1 the clamped
   cleanups of noprim24's huge models still summed to 95 s for nothing).  At the first root LP it only runs after a root LP
-  of >= 4 effort seconds (2026-11-23; 20 before): below 20 the portfolio
-  found such points cheaply with the standard solver's root LPs and the
-  overlay was pure cost (5.1 s own time on easy.txt, 10.1 s on rest60,
-  e.g. +2 s on bab2_0_100 for a root the completion closes).  4 effort s
-  is the root LP at which the root pass skips its root-LP DVS lane and
-  runs the no-point fallback early: with the Beers LP cold route ex9's
-  root LP books 15 effort s (the standard solver's 37.5), fell below the
-  old gate, and the pass then spent the fallback (12 s) or the completion
-  (3 to 22 s) where the overlay closes the root at once (ex9_0_100
-  36.9 -> 13.1 s, ex9_50_50 25.5 -> 12.7 s).  Panel of the instances with
-  a first root LP between 4 and 20 effort s below 50k rows
-  (`beers-lp-cold-losses.md`): atlanta-ip, satellites2-40_50_50 equal or
-  faster, neos-934278_0_100 +1.6 s (an overlay point refused at a row
-  violation of 1e-6).
+  of >= 4 effort seconds (2026-11-24; 20 before).  The gate was 20
+  because below it the portfolio found such points cheaply and the
+  overlay was cost (5.1 s own time on easy.txt, 10.1 s on rest60, e.g.
+  +2 s on bab2_0_100 for a root the completion closes).  4 effort s is
+  the root LP above which the root pass, where its root-LP DVS lane can
+  run, skips that lane and, with no point in hand, runs the no-point
+  fallback early (the overlay runs before the pass, so its point
+  suppresses the fallback; 4 x the
+  lane's default 1 s cap; the two numbers are separate and agree at the
+  default); where the completion runs the pass does not change at 4.
+  434 campaigns of 2026-11-24 (300 s, one thread): no solved tree changes
+  (`-r lp-lp` 351 of 351, `-r mip-lp` 220 of 220 identical in nodes and
+  LP iterations).  Under `-r lp-lp` the root heuristic time moves both
+  ways: +1 to +2 s on bab2, sing326, sing44_0_100 and neos-934278_0_100,
+  -6 to -10 s on neos-957323_0_100 and neos-631710, -40 s summed over
+  the set.  The lower gate is for root LPs that are answered faster: a
+  root that drops from above 20 to between 4 and 20 effort s lost the
+  overlay and paid the fallback or the completion instead.
 
 Measured on the M2 (`-j 1`, 3 parallel jobs, nothing else running;
 primal-lab `runs/bud-*`, scored with `bud_score.py` / `bud_pair.py`).

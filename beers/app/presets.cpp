@@ -33,8 +33,10 @@ namespace beers::app
           {"bilevel_clns",                    "off"},
           {"bilevel_root_dual_overlay",       "off"},
           {"bilevel_padm_lanes",              "off"},
-          // Root probing, pair propagation, reduced-cost tightening (at
-          // the root, which includes the probe's own fixing, and at nodes).
+          // Probing on complementarity pairs in presolve and at the root,
+          // pair propagation, reduced-cost tightening (at the root, which
+          // includes the probe's own fixing, and at nodes).
+          {"bilevel_presolve_compl_probing",  "off"},
           {"bilevel_root_probing",            "off"},
           {"bilevel_compl_propagation",       "0"},
           {"bilevel_reduced_cost_tightening", "0"},
