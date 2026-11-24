@@ -495,6 +495,7 @@ struct Counters {
   int64_t fullVerifyReasons[kFullVerifyReasonCount] = {};
   uint64_t fullVerifyCycles = 0;  // part of cycles[7] spent in full passes
   int64_t coldExchanges = 0;      // cold restores done by eta exchanges
+  int64_t crashSwaps = 0;         // logicals replaced by the singleton crash at slack starts
   int64_t exchangeSwaps = 0;      // ... exchanges appended
   // Exchange attempts declined (ExchangeDecline).
   int64_t exchangeDeclines[kExchangeDeclineCount] = {};
@@ -825,6 +826,12 @@ class DualSimplex {
   void basisFromStatus(const uint8_t* status, LpBasis& basis) const;
   std::vector<uint8_t> entryStatus_;
   LpBasis recoveryBasis_;
+  // The crash basis of a dual start from the slack basis on an LP without
+  // costs (singletonCrash) and its scratch.
+  bool singletonCrash(LpBasis& out);
+  LpBasis crashBasis_;
+  std::vector<double> crashActivity_;
+  std::vector<int32_t> crashPick_;
   Edits senseEdits_;
   std::vector<double> senseCost_;
   // The solves in the minimisation sense (solve / solveFromBasis convert

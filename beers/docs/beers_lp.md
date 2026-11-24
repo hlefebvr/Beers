@@ -204,6 +204,21 @@ this section gives the choice behind each and the number that decided it.
   the verification estimate) run only when nnz(A) >= 32 (n + m)
   (`Config::denseRatio`); on sparse LPs their gain is small and their order
   moves pivot paths.
+- **Singleton crash of an LP without costs** (`singletonCrash`): a dual
+  start from the slack basis on an LP whose structurals all have zero cost
+  (a pure feasibility problem: every basis is dual feasible with y = 0,
+  every dual ratio ties at zero) first makes, in every row the slack basis
+  leaves infeasible, a single-entry structural basic in place of the
+  row's logical, at the value that puts the row at its violated bound
+  (the one of largest |a| whose value lies within its bounds). The column
+  has zero cost, so y and every reduced cost stay those of the slack
+  basis; the dual simplex would make the same pivots one by one at zero
+  steps. s250r10_0_100's dual selection LP of the completion (reduced
+  129250 x 136737, 129135 single-entry columns, 116644 rows infeasible at
+  slack): 112776 swaps, then 13055 iterations, 18 s, against 610891
+  iterations, 873 s without the crash (the standard dual simplex behind
+  its presolve 121732, 67 s; 2026-11-24). An LP with a cost keeps the
+  slack start.
 
 ### 2.2 Ratio test: Harris with bound flipping
 

@@ -2685,11 +2685,91 @@ Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& reque
     finishExchangeInstall(basis);
     return (counters_.extraCycles[kXColdEntry] += cycles() - entry0_, coldEntry_ = true, iterate(request, res));
   }
-  if (!installBasis(basis, weights)) {
+  // From the slack basis an LP without costs starts from the singleton
+  // crash basis (singletonCrash) when it has one.
+  const LpBasis& start = !basis.valid && singletonCrash(crashBasis_) ? crashBasis_ : basis;
+  if (!installBasis(start, weights)) {
     finish(res, Status::kUnreliable, Decline::kNoFactor);
     return res;
   }
   return (counters_.extraCycles[kXColdEntry] += cycles() - entry0_, coldEntry_ = true, iterate(request, res));
+}
+
+// The crash of a dual start from the slack basis on an LP whose structurals
+// all have zero cost.  Such an LP is a pure feasibility problem: every
+// basis is dual feasible with y = 0 and every ratio of the dual ratio test
+// ties at zero.  A structural with a single entry is a scaled logical of
+// its row; made basic in place of the logical of a row the slack basis
+// leaves infeasible, at the value that puts the row at its violated bound,
+// it keeps y = 0 and every reduced cost (its cost is zero) and leaves the
+// row feasible.  The dual simplex makes these pivots one by one at zero
+// steps (each row's single-entry column wins the tie, its alpha is a unit
+// vector); the crash makes them at once, each row with the single-entry
+// column of the largest |a| whose new value lies within its bounds.
+// s250r10_0_100's dual selection LP (reduced: 129250 rows, 136737 columns,
+// 129135 of them single-entry, 116644 rows infeasible at slack): 112776
+// swaps, then 13055 dual iterations, 19 s, against 610891 iterations,
+// 873 s from the slack basis (the standard dual simplex: 121732, 67 s;
+// 2026-11-24).  false: costs, no swap, or no structural with a single entry.
+bool DualSimplex::singletonCrash(LpBasis& out) {
+  const DualState& s = state_;
+  for (int j = 0; j < n_; ++j)
+    if (baseCost_[size_t(j)] != 0) return false;
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  // The slack start's nonbasic values (placeNonbasic from the lower side).
+  auto slackValue = [&](int v) {
+    const double l = s.lower[size_t(v)], u = s.upper[size_t(v)];
+    return l > -kLpInf ? l : u < kLpInf ? u : 0.0;
+  };
+  bool any = false;
+  for (int j = 0; j < n_ && !any; ++j) any = cs[j + 1] - cs[j] == 1;
+  if (!any) return false;
+  std::vector<double>& act = crashActivity_;
+  act.assign(size_t(m_), 0.0);
+  for (int j = 0; j < n_; ++j) {
+    const double xj = slackValue(j);
+    if (xj == 0) continue;
+    for (int32_t e = cs[j]; e < cs[j + 1]; ++e) act[size_t(ri[e])] += cv[e] * xj;
+  }
+  std::vector<int32_t>& pick = crashPick_;
+  pick.assign(size_t(m_), -1);
+  for (int j = 0; j < n_; ++j) {
+    if (cs[j + 1] - cs[j] != 1) continue;
+    const int r = ri[cs[j]];
+    const double a = cv[cs[j]];
+    if (a == 0) continue;
+    const int v = n_ + r;
+    const double lo = s.lower[size_t(v)], up = s.upper[size_t(v)], tol = tolP_[size_t(v)];
+    const double ar = act[size_t(r)];
+    double target;
+    if (ar < lo - tol)
+      target = lo;
+    else if (ar > up + tol)
+      target = up;
+    else
+      continue;
+    const double xj = slackValue(j) + (target - ar) / a;
+    if (!(xj >= s.lower[size_t(j)] && xj <= s.upper[size_t(j)])) continue;
+    const int32_t k = pick[size_t(r)];
+    if (k < 0 || std::fabs(a) > std::fabs(cv[cs[k]])) pick[size_t(r)] = j;
+  }
+  out.clear();
+  out.col_status.assign(size_t(n_), LpBasisStatus::kLower);
+  out.row_status.assign(size_t(m_), LpBasisStatus::kBasic);  // nonbasic structurals placed as at slack
+  int swaps = 0;
+  for (int r = 0; r < m_; ++r) {
+    const int32_t j = pick[size_t(r)];
+    if (j < 0) continue;
+    out.col_status[size_t(j)] = LpBasisStatus::kBasic;
+    out.row_status[size_t(r)] = act[size_t(r)] < s.lower[size_t(n_ + r)] ? LpBasisStatus::kLower : LpBasisStatus::kUpper;
+    ++swaps;
+  }
+  if (swaps == 0) return false;
+  counters_.crashSwaps += swaps;
+  out.valid = true;
+  return true;
 }
 
 // A cost edit the engine cannot take (non-finite).  The solve declines and

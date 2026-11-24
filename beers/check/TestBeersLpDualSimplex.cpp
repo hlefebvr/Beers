@@ -1805,6 +1805,71 @@ void testStandaloneSingletons() {
 // phase 2 on other costs and leaves the whole LP to the primal cleanup.
 //   min x0 + sum_i (1 + 0.1 i) z_i
 //   r_i: x0 - y_i + z_i + z_{i-1} = 1 + i, x0 free, y, z >= 0.
+// The singleton crash of a dual start from the slack basis on an LP without
+// costs, in the shape of a heuristic's dual selection LP: k free columns y
+// in every row and one single-entry column s_i >= 0 per row, a_i y + s_i =
+// b_i, b = A y* + t (t >= 0, so y* gives a feasible point).  At the slack
+// basis every row with b_i != 0 is infeasible; the crash makes s_i basic in
+// every row with b_i > 0 (s_i = b_i), the dual simplex is left the rows
+// with b_i < 0.  From the slack basis it would pivot every infeasible row
+// (each s_i enters at a zero step).  With a cost the LP keeps the slack
+// start.
+void testSingletonCrash() {
+  const int m = 400, k = 12, n = k + m;
+  std::mt19937 rng(20261124);
+  std::uniform_real_distribution<double> u(-1.0, 1.0);
+  Dense A{m, n, std::vector<double>(size_t(m) * size_t(n), 0.0)};
+  std::vector<double> c(size_t(n), 0.0), cl(size_t(n), 0.0), cu(size_t(n), inf), b(size_t(m), 0.0);
+  std::vector<double> ys(static_cast<size_t>(k), 0.0);
+  for (int j = 0; j < k; ++j) {
+    cl[size_t(j)] = -inf;
+    ys[size_t(j)] = u(rng);
+  }
+  int positive = 0, infeasible = 0;
+  for (int i = 0; i < m; ++i) {
+    double v = 0;
+    for (int j = 0; j < k; ++j) {
+      A.at(i, j) = u(rng);
+      v += A.at(i, j) * ys[size_t(j)];
+    }
+    A.at(i, k + i) = 1;
+    b[size_t(i)] = v + 0.25 * (1 + u(rng));
+    positive += b[size_t(i)] > 0;
+    infeasible += b[size_t(i)] != 0;
+  }
+  const LpModel md = toModel(A, c, cl, cu, b, b);
+  for (int standalone = 0; standalone < 2; ++standalone) {
+    const std::string tag = std::string("singleton crash ") + (standalone ? "standalone" : "workspace");
+    DualSimplex ds;
+    ds.config().standalone = standalone != 0;
+    ds.config().certifiedInfeasible = standalone != 0;
+    ds.config().entryPerturb = standalone != 0;
+    ds.config().perturbColdSolves = standalone != 0;
+    check(ds.load(md), tag + ": load");
+    const Result r = ds.solveFromBasis(LpBasis(), Request());
+    check(r.status == Status::kOptimal, tag + ": " + statusName(r.status));
+    const Kkt kk = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
+    check(kk.ok(1e-7), tag + ": kkt " + kk.str());
+    check(ds.counters().crashSwaps == positive,
+          tag + ": swaps " + std::to_string(ds.counters().crashSwaps) + " of " + std::to_string(positive));
+    check(r.iterations <= infeasible - positive + k,
+          tag + ": " + std::to_string(r.iterations) + " iterations for " + std::to_string(infeasible - positive) +
+              " rows left infeasible");
+    std::cout << tag << ": " << ds.counters().crashSwaps << " swaps, Optimal in " << r.iterations << " iterations ("
+              << infeasible << " rows infeasible at slack)\n";
+  }
+  {
+    // A cost on one column: the slack start, no crash.
+    std::vector<double> c1 = c;
+    c1[0] = 1e-3;
+    const LpModel mc = toModel(A, c1, cl, cu, b, b);
+    DualSimplex ds;
+    check(ds.load(mc), "singleton crash costed: load");
+    ds.solveFromBasis(LpBasis(), Request());
+    check(ds.counters().crashSwaps == 0, "singleton crash costed: no crash");
+  }
+}
+
 void testColdSlackPhase1() {
   const int m = 30;
   const int n = 1 + 2 * m;
@@ -5644,6 +5709,7 @@ int main(int argc, char** argv) {
     testStandaloneRecovery();
     testStandaloneSingletons();
     testColdSlackPhase1();
+    testSingletonCrash();
     testPerturbFreeAbort();
     testEngineSeed();
     testPerturbColdEntry();
