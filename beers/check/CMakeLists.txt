@@ -68,6 +68,8 @@ if(BUILD_BEERS)
   target_link_libraries(beers-test-lp-dual-simplex PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-lp-dual-simplex PRIVATE cxx_std_17)
   set_target_properties(beers-test-lp-dual-simplex PROPERTIES UNITY_BUILD OFF)
+  target_compile_definitions(beers-test-lp-dual-simplex PRIVATE
+    BEERS_CHECK_LP_DUMP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/lp_dumps")
   add_test(NAME beers_unit_lp_dual_simplex COMMAND beers-test-lp-dual-simplex)
   set_tests_properties(beers_unit_lp_dual_simplex PROPERTIES TIMEOUT 3000)
   add_executable(beers-test-lp-primal TestBeersLpPrimal.cpp)

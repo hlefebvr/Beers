@@ -3943,6 +3943,73 @@ DualSimplex::Farkas DualSimplex::farkasTest(int r, double sign) {
   return farkasCheck(p, sign, nullptr);
 }
 
+// A structural j with an infinite side whose z_j = ybar^T a_j is beyond
+// the rounding bound voids the ray (farkasCheck).  When z_j is the
+// residue of a cancellation between rows (BTRAN error of ybar on a
+// nonbasic column the ratio test passed over), moving one multiplier of
+// a row through j cancels it: ybar_i -= z_j / a_ij.  The result is just
+// another multiplier vector, which farkasCheck then evaluates and certifies
+// exactly as any other, so the repair cannot make an unsound claim; it
+// only gives the check a vector without the residue.  The row is chosen
+// among j's rows whose logical then pairs with a finite row bound,
+// preferring rows whose other columns the change leaves off their infinite
+// sides (any such column would void the new vector), then rows already in
+// the ray, then the largest |a_ij| (the smallest change).  false: no such
+// row.
+bool DualSimplex::farkasRepairColumn(int j, double zj) {
+  constexpr double kRepairU = 1.1102230246251565e-16;  // 2^-53
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  const int32_t* const rs = lp_.rowStart();
+  const int32_t* const ci = lp_.colIndex();
+  const double* const rv = lp_.rowValue();
+  std::vector<double>& yb = rayDense_;
+  int best = -1;
+  double bestA = 0, bestY = 0;
+  int bestScore = 0;
+  for (int32_t e = cs[j]; e < cs[j + 1]; ++e) {
+    const int i = ri[e];
+    const double a = cv[e];
+    if (a == 0) continue;
+    const double yi = yb[size_t(i)] - zj / a;
+    const int v = n_ + i;
+    if (yi != 0 && std::isinf(-yi > 0 ? trueUpper(v) : trueLower(v))) continue;
+    // Columns of row i that the change ybar_i += delta leaves on an
+    // infinite side beyond their rounding bound (z_k + delta a_ik, z_k
+    // evaluated as in farkasCheck): each would void the new vector.
+    const double delta = yi - yb[size_t(i)];
+    int unbounded = 0;
+    for (int32_t f = rs[i]; f < rs[i + 1]; ++f) {
+      const int k = ci[f];
+      if (k == j || (trueLower(k) > -kLpInf && trueUpper(k) < kLpInf)) continue;
+      long double z = static_cast<long double>(delta) * rv[f];
+      double zabs = std::fabs(delta * rv[f]);
+      for (int32_t e = cs[k]; e < cs[k + 1]; ++e) {
+        const double yv = yb[size_t(ri[e])];
+        if (yv == 0) continue;
+        z += static_cast<long double>(yv) * cv[e];
+        zabs += std::fabs(yv * cv[e]);
+      }
+      const double zd = double(z);
+      const double tau = 2.0 * double(cs[k + 1] - cs[k] + 2) * kRepairU * zabs;
+      if (std::fabs(zd) > tau && std::isinf(zd > 0 ? trueUpper(k) : trueLower(k))) ++unbounded;
+    }
+    const int score = 2 * unbounded + (yb[size_t(i)] == 0 ? 1 : 0);
+    if (best < 0 || score < bestScore || (score == bestScore && std::fabs(a) > std::fabs(bestA))) {
+      best = i;
+      bestA = a;
+      bestY = yi;
+      bestScore = score;
+    }
+  }
+  if (best < 0) return false;
+  if (yb[size_t(best)] == 0) rayIndex_.push_back(best);
+  yb[size_t(best)] = bestY;
+  ++counters_.farkasRepairs;
+  return true;
+}
+
 DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* keepPos) {
   const DualState& s = state_;
   const int32_t* const cs = lp_.colStart();
@@ -4002,52 +4069,65 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   CompSum M, absSum;
   double errM = 0;
   bool claim = true;
-  // Sparse ybar -> row-wise sums (0 - sum = -z exactly).
   long double* const zRow = dlRowScratch_.data();
   double* const zabsRow = magRowScratch_.data();
-  const bool rowwise = rowwiseReducedCosts(lp_, yb.data(), nullptr, zeroCost_.data(), rowwiseFraction(), zRow, zabsRow);
-  ++(rowwise ? counters_.rowwiseDualPasses : counters_.columnwiseDualPasses);
-  for (int j = 0; j < n_ && claim; ++j) {
-    long double z = 0;
-    double zabs = 0;
-    if (rowwise) {
-      z = -zRow[j];
-      zabs = zabsRow[j];
-    } else {
-      for (int32_t e = cs[j]; e < cs[j + 1]; ++e) {
-        const double yv = yb[size_t(ri[e])];
-        if (yv == 0) continue;
-        z += static_cast<long double>(yv) * cv[e];
-        zabs += std::fabs(yv * cv[e]);
+  for (int repairs = 0;; ++repairs) {
+    M = CompSum();
+    absSum = CompSum();
+    errM = 0;
+    claim = true;
+    int voidCol = -1;
+    double voidZ = 0;
+    // Sparse ybar -> row-wise sums (0 - sum = -z exactly).
+    const bool rowwise =
+        rowwiseReducedCosts(lp_, yb.data(), nullptr, zeroCost_.data(), rowwiseFraction(), zRow, zabsRow);
+    ++(rowwise ? counters_.rowwiseDualPasses : counters_.columnwiseDualPasses);
+    for (int j = 0; j < n_ && claim; ++j) {
+      long double z = 0;
+      double zabs = 0;
+      if (rowwise) {
+        z = -zRow[j];
+        zabs = zabsRow[j];
+      } else {
+        for (int32_t e = cs[j]; e < cs[j + 1]; ++e) {
+          const double yv = yb[size_t(ri[e])];
+          if (yv == 0) continue;
+          z += static_cast<long double>(yv) * cv[e];
+          zabs += std::fabs(yv * cv[e]);
+        }
       }
+      if (zabs == 0) continue;
+      const double zd = double(z);
+      const double tau = 2.0 * double(cs[j + 1] - cs[j] + 1) * kU * zabs;
+      if (zd == 0) continue;
+      const double b = zd > 0 ? trueUpper(j) : trueLower(j);
+      if (std::isinf(b)) {
+        if (std::fabs(zd) <= tau) continue;
+        claim = false;
+        voidCol = j;
+        voidZ = zd;
+        break;
+      }
+      M.add(zd * b);
+      errM += (tau + 2 * kU * std::fabs(zd)) * std::fabs(b);
+      absSum.add(std::fabs(zd) / scale_[size_t(j)]);
     }
-    if (zabs == 0) continue;
-    const double zd = double(z);
-    const double tau = 2.0 * double(cs[j + 1] - cs[j] + 1) * kU * zabs;
-    if (zd == 0) continue;
-    const double b = zd > 0 ? trueUpper(j) : trueLower(j);
-    if (std::isinf(b)) {
-      if (std::fabs(zd) <= tau) continue;
-      claim = false;
-      break;
+    // Logical columns: z_{n+i} = -ybar_i exactly.
+    for (size_t a = 0; a < rayIndex_.size() && claim; ++a) {
+      const int i = rayIndex_[a];
+      const int v = n_ + i;
+      const double z = -yb[size_t(i)];
+      if (z == 0) continue;
+      const double b = z > 0 ? trueUpper(v) : trueLower(v);
+      if (std::isinf(b)) {
+        claim = false;
+        break;
+      }
+      M.add(z * b);
+      errM += 2 * kU * std::fabs(z * b);
+      absSum.add(std::fabs(z) / scale_[size_t(v)]);
     }
-    M.add(zd * b);
-    errM += (tau + 2 * kU * std::fabs(zd)) * std::fabs(b);
-    absSum.add(std::fabs(zd) / scale_[size_t(j)]);
-  }
-  // Logical columns: z_{n+i} = -ybar_i exactly.
-  for (size_t a = 0; a < rayIndex_.size() && claim; ++a) {
-    const int i = rayIndex_[a];
-    const int v = n_ + i;
-    const double z = -yb[size_t(i)];
-    const double b = z > 0 ? trueUpper(v) : trueLower(v);
-    if (std::isinf(b)) {
-      claim = false;
-      break;
-    }
-    M.add(z * b);
-    errM += 2 * kU * std::fabs(z * b);
-    absSum.add(std::fabs(z) / scale_[size_t(v)]);
+    if (claim || voidCol < 0 || repairs >= kFarkasRepairs || !farkasRepairColumn(voidCol, voidZ)) break;
   }
   // Certified: infeasible even with every bound relaxed by tolP.
   // Relaxing bound b_j by tolP in original units (tolP_j = tolP / scale_j

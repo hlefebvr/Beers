@@ -363,6 +363,7 @@ struct Counters {
   int64_t boxedScanHits = 0;     // scans that found an impact wrong sign
   int64_t boxedScanFlips = 0;    // flips made from those scans
   uint64_t boxedScanCycles = 0;  // scan cycles (excluding the flips)
+  int64_t farkasRepairs = 0;      // ray entries cancelled through a row (farkasRepairColumn)
   int64_t unprovenRows = 0;      // rows rejected with a failing ray (certified rule only)
   // Infeasible claims by the absolute rule whose ray failed the
   // tolP-relaxed Farkas test (the claims the certified rule declines), and
@@ -1255,8 +1256,14 @@ class DualSimplex {
   // is kept although basic (the leaving one; -1 none), sign its direction
   // (diagnostics only); keepPos (by basis position, may be null): further
   // basic logicals whose entries are kept (primal phase 1: the infeasible
-  // basic logicals, whose multipliers are their phase-1 costs).
+  // basic logicals, whose multipliers are their phase-1 costs).  A
+  // column that voids the vector by a residue is first cancelled through
+  // one of its rows (farkasRepairColumn), and the repaired vector checked.
   Farkas farkasCheck(int p, double sign, const int8_t* keepPos);
+  // Cancels z_j of a voiding column through one of its rows (see the
+  // definition); at most kFarkasRepairs per check.
+  bool farkasRepairColumn(int j, double zj);
+  static constexpr int kFarkasRepairs = 4;
   // Of the last finite farkasTest ray, in scaled units of the leaving
   // variable: farkasGap_ = -M, the violation left with every column at
   // its best true bound as computed, and farkasGapError_ = errM, the

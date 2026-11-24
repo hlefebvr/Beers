@@ -1538,6 +1538,23 @@ b_j the bound each z_j pairs with,
     resolved to rounding and refuses where it is not: a row of 1e6
     coefficients off by 1e-6 at bounds of order 1 is 1e-12 when scaled,
     below the rounding bound of M, and is not claimed.
+- **Ray repair.** A structural with an infinite side whose z_j is beyond
+  the rounding bound of its evaluation voids the ray. When z_j is the
+  residue of a cancellation between rows (BTRAN error of ybar on a
+  nonbasic column the ratio test passed over), one of j's rows takes it:
+  ybar_i -= z_j / a_ij, on a row whose logical then pairs with a finite
+  bound (rows whose other columns the change leaves off their infinite
+  sides first, then rows already in the ray, then the largest |a_ij|), at
+  most four times per check.
+  The repaired vector is evaluated and tested exactly as any other ray, so
+  the repair changes which vector is tested, never the test: a feasible LP
+  has no vector that passes. lseu-0.900000 under `-r mip-lp`: 12 integer-tree
+  node LPs whose ray carried 2.5e-11 on a multiplier column (200 times the
+  rounding bound, z_j / sum |ybar_i a_ij| = 3e-13) were declined as
+  unproven; with one repair each all 12 are claimed with a ray that proves
+  them in exact arithmetic, and the 19 of seed 3 (z_j = 4.8e-15 on a basic
+  column, 2.2 times its rounding bound, where the first row choice moved
+  the residue onto a free column) as well (2026-11-24).
 - Neither: the row is rejected for the solve (`absolute_refused=` counts
   the finite rays the absolute rule refused: gap within t, or not resolved
   beyond rounding); with no row left the solve

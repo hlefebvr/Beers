@@ -69,6 +69,7 @@
 #include "beers/lp/Env.h"
 #include "beers/lp/Timers.h"
 #include "beers/lp/DualSimplex.h"
+#include "beers/lp_iface/LpRequestDump.h"
 #include "lp_record_options.h"
 #include "lp_replay.h"
 #include "lp_workload.h"
@@ -1306,6 +1307,51 @@ void testInfeasibleAtTolerance() {
 // the ones within tolP are never claimed.  Certified rule
 // (certifiedInfeasible, the cleanup lane): only rays passing the relaxed
 // test claim; the others end Unreliable(kUnprovenInfeasible).
+// Dumped integer-tree node LPs of lseu-0.900000 (-r mip-lp) that the
+// standard solver answers Infeasible and whose leaving row's ray was void:
+//  - seed 0: on a multiplier column at its lower bound 0 with an infinite
+//    upper bound, z_j = 2 ybar_41 - 8 ybar_104 = 2.5e-11 (terms of 44.14):
+//    BTRAN residue on a column the ratio test passed over, 200 times the
+//    rounding bound of the evaluation;
+//  - seed 3: z_j = 4.8e-15 on a basic column (two terms of 1), 2.2 times
+//    its rounding bound; cancelled through the first row of the column the
+//    residue moved onto a free column of that row.
+// The engine declined both after rejecting every row.  The ray repair
+// (farkasRepairColumn) must give a claim whose exported ray proves the LP
+// infeasible in exact arithmetic (margin > 0 with no relaxation), from the
+// dumped basis.
+void testFarkasRayRepair() {
+#ifdef BEERS_CHECK_LP_DUMP_DIR
+  for (const char* name : {"integer-tree-lseu-0.900000.blpd", "integer-tree-lseu-0.900000-seed3.blpd"}) {
+    LpRequestDumpFile d;
+    std::string why;
+    const std::string path = std::string(BEERS_CHECK_LP_DUMP_DIR) + "/" + name;
+    check(lpRequestDumpRead(path, d, &why), "ray-repair: read " + path + ": " + why);
+    const LpModel& md = d.model;
+    DualSimplex ds;
+    ds.tolerances().primal = d.defaults.primal_feasibility_tolerance > 0 ? d.defaults.primal_feasibility_tolerance : 1e-7;
+    ds.tolerances().dual = d.defaults.dual_feasibility_tolerance > 0 ? d.defaults.dual_feasibility_tolerance : 1e-7;
+    ds.config().entryPerturb = false;
+    ds.config().recoverDeclines = true;
+    check(ds.load(md, &why), "ray-repair load " + why);
+    Edits bounds;
+    bounds.full = true;
+    bounds.colLower = md.col_lower.data();
+    bounds.colUpper = md.col_upper.data();
+    bounds.rowLower = md.row_lower.data();
+    bounds.rowUpper = md.row_upper.data();
+    Request req;
+    const Result r = ds.solveFromBasis(d.basis, req, WeightMode::kExactIfSmall, &bounds);
+    check(r.status == Status::kInfeasible, std::string("ray-repair ") + name + ": " + statusName(r.status));
+    check(ds.counters().farkasRepairs > 0, std::string("ray-repair ") + name + ": no ray entry repaired");
+    check(farkasCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds, &why, 0.0),
+          std::string("ray-repair ") + name + ": exported ray does not prove the LP infeasible: " + why);
+    std::cout << "ray-repair " << name << ": Infeasible in " << r.iterations << " iterations, "
+              << ds.counters().farkasRepairs << " repairs, ray exact\n";
+  }
+#endif
+}
+
 void testFarkasWithinTolerance() {
   struct Case {
     const char* name;
@@ -5569,6 +5615,7 @@ int main(int argc, char** argv) {
     testToleranceEdges();
     testInfeasibleAtTolerance();
     testFarkasWithinTolerance();
+    testFarkasRayRepair();
     testTightCutoff();
     testPrimalToleranceInPlace();
   }
