@@ -983,7 +983,7 @@ void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
                            });
       lastSwappedIndex = 0;
     }
-    if (mipsolver &&
+    if (mipsolver && mipsolver->options_mip_->time_limit < kHighsInf &&
         mipsolver->timer_.read() >= mipsolver->options_mip_->time_limit) {
       // Out of time: the solve stops at its next limit check, so give up the
       // partition and return the trivial one instead of finishing the scan.

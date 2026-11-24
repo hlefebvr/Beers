@@ -3,8 +3,10 @@
 // partition it opens, so a model whose binaries all sit in small cliques costs
 // time quadratic in their number.  On this chain of overlapping set-packing
 // triples (40000 binaries, x_j + x_{j+1} + x_{j+2} <= 1, all with a nonzero
-// cost) the scan runs for minutes after a 2 s limit unless it checks the
-// clock; with the check the solve ends near the limit.
+// cost) the scan runs for minutes after a 5 s limit unless it checks the
+// clock; with the check the solve ends near the limit.  The limit leaves
+// presolve (well under 1 s on this model) room to finish: a solve that is out
+// of time before runSetup returns without reaching the partition.
 #include <chrono>
 #include <cstdio>
 #include <vector>
@@ -44,7 +46,7 @@ HighsLp chainModel(HighsInt n) {
 
 int main() {
   using beers_test::check;
-  const double time_limit = 2.0;
+  const double time_limit = 5.0;
   // Generous: the unchecked partition overran this limit by minutes.
   const double max_overrun = 10.0;
   Highs highs;
