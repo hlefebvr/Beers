@@ -124,16 +124,35 @@ void HighsMipSolverData::rootLambdaOverlayAtHook(
   if (!mipsolver.options_mip_->bilevel_root_dual_overlay ||
       !mipsolver.options_mip_->bilevel_root_heuristics)
     return;
-  // At the first root LP only after an expensive root LP (min_root effort
-  // seconds) -- the regime where the root portfolio / lane / fallback cost
-  // tens of seconds too (ex9_50_50: root LP 35 effort s, ex10_50_50 ~130).
-  // Below it the portfolio finds such a point cheaply itself and the
-  // overlay was pure cost on easy.txt / rest60 (root LP 1-17 effort s:
-  // neos-2746589-doon_0_100 +1.1 s, sing326/sing44_0_100 +0.8/+1.0 s for
-  // nothing).  The end-of-root call (no incumbent yet) is not gated: it
+  // At the first root LP only after a root LP of at least min_root effort
+  // seconds.  The end-of-root call (no incumbent yet) is not gated: it
   // then preempts the no-point fallback (with a point the tree's node 0
   // repeats it anyway).
-  const double min_root = 20.0;
+  //
+  // min_root is the root LP above which the root heuristic pass, where its
+  // root-LP DVS lane can run (no completion, bilevel_dvs_root_lp on), skips
+  // that lane and, with no point in hand, runs the no-point fallback (up
+  // to 30 s) early:
+  // RootHeuristicPass::run_dvs_lane, 4 x the lane's default 1 s cap.  The
+  // two numbers are separate literals and agree at the default only, and
+  // at the first root LP the lane reads the root LP's effort without the
+  // seed solve's ticks that firstlp_ticks_ includes.  The overlay is
+  // limited to 2 % of the root LP's ticks in simplex ticks (its repair
+  // 10 %) and runs before the pass: a point it finds is in hand when the
+  // lane decides, so the fallback does not run.
+  //
+  // Where the completion runs, the pass does not change at min_root and
+  // the overlay is cost when the completion closes the root anyway.  The
+  // gate was 20 effort s for that reason (roots of 1-17 effort s:
+  // neos-2746589-doon_0_100 +1.1 s, sing326/sing44_0_100 +0.8/+1.0 s).
+  // At 4, the 434 set under -r lp-lp (2026-11-24) keeps every solved tree
+  // and moves the root heuristic time both ways: +1 to +2 s on bab2,
+  // sing326, sing44_0_100 and neos-934278_0_100, -6 to -10 s on
+  // neos-957323_0_100 and neos-631710, -40 s summed over the set.  A root
+  // LP that is answered faster (ex9: 37.5 -> 15 effort s with another LP
+  // solver) falls below a gate of 20 and then pays the fallback or the
+  // completion (12 to 24 s) for a root the overlay closes at once.
+  const double min_root = 4.0;
   const size_t n = static_cast<size_t>(mipsolver.numCol());
   // Only a point of an LP that finished: one that did not (time limit,
   // iteration limit, error) leaves an interrupted simplex iterate in
