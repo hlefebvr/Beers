@@ -1867,7 +1867,6 @@ entry has a default):
 | `nativeStatusCode(s)` | the backend's raw status code for outcome `s` | `-1` |
 | `standardSolver()` | the standard backend of a composite; `HighsLpBackend::from` looks through it | `this` |
 | `nativeSolveRequired()` | the next solve must be the backend's own (an armed trace or callback, crossed bounds) | `false` |
-| `addExternalEffort(w)` / `ownEffort()` | book a specialised solver's work into this backend's clock / the clock without it | refuse / `effort()` |
 | `setDelegateOwner(o)` / `onDelegateEvent(e)` | the composite owning this backend hears of backend-specific option changes, model loads and raw hand-outs of the native solver (`LpDelegateEvent`); for a raw hand-out it may ask for a native re-solve first | no owner / `false` |
 
 The start calls choose starts only: they never change what is optimal,

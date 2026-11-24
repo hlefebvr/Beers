@@ -73,7 +73,9 @@ Rules of the layering:
   names no HiGHS type, function or option: it reads the standard
   backend's model through the zero-copy views, its tolerances, limits and
   add-time drop threshold through `solveDefaults()`, books the engine's
-  charge with `addExternalEffort()`, and hears of the standard backend's
+  charge in a clock of its own (its `effort()` is the standard backend's
+  plus that charge; the standard backend's clock counts only its own
+  solver's work), and hears of the standard backend's
   own set-up changes and raw hand-outs through the delegate-owner hook
   (lp_solver_interface.md, composition surface). The factory builds it
   over the HiGHS adapter where the option `bilevel_node_lp_engine` is on
@@ -1690,6 +1692,13 @@ rules on the same LPs, plus an enigma-shaped badly scaled LP), adapter test
   It clips 65-82 % of the raw charge on co-100 / supportcase6, whose uncapped
   charge would run 1.85x / 3.39x native's ticks per wall second (0.64x /
   0.61x capped).
+- The composite books the charge (the node and cold routes', the cleanup
+  lane's, the cold route's presolve work) in a clock of its own:
+  `effort()` is the standard backend's clock, which counts only its own
+  solver's work, plus the charge. The native ticks per iteration the cap
+  uses are sampled from the standard solver's own solves on the same
+  instance (a declined request's fallback); without one the cap does not
+  arm.
 - No floor (dropped 2026-11-15). The former floor at 0.7 x the same unit (M8b: the work
   counter under-charged native's ticks per iteration 2-3x) aimed at native's
   ticks per iteration, which is no wall measure once the engine runs those

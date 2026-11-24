@@ -22,8 +22,9 @@
  * It owns the routing, the engine checkpoints and kept starts, the edit
  * log, the fallback protocol (a declined request is answered by the
  * standard backend in the same call, warm from the engine's basis) and the
- * engine's effort charge (booked into the standard backend's clock,
- * addExternalEffort).  Every edit is forwarded to the standard backend, so
+ * engine's effort charge (a clock of its own: effort() is the standard
+ * backend's clock plus that charge).  Every edit is forwarded to the
+ * standard backend, so
  * its model is always current; the engine reads that model through the
  * neutral views (no copy per solve).  The standard backend reports changes
  * made through its own backend-specific set-up to this composite
@@ -78,8 +79,6 @@ class BeersLpBackend : public LpSolverInterface {
   LpSolverInterface* standardSolver() override;
   const LpSolverInterface* standardSolver() const override;
   bool nativeSolveRequired() const override;
-  bool addExternalEffort(double native_effort) override;
-  double ownEffort() const override;
   bool onDelegateEvent(LpDelegateEvent event) override;
   bool honoursWorkLimit(LpMethod method,
                         LpToggle crossover = LpToggle::kDefault) const override;
@@ -224,8 +223,11 @@ class BeersLpBackend : public LpSolverInterface {
  protected:
   LpReturn solveNative(const LpSolveRequest& request, double native_work_stop,
                        LpSolveResult& result) override;
-  // The standard backend's clock, which books the engine's charge too.
-  double nativeEffort() const override { return standard_->effort(); }
+  // The standard backend's clock (its own solver's work) plus the
+  // engine's charge, which this composite books itself (chargeEngine).
+  double nativeEffort() const override {
+    return standard_->effort() + engine_effort_;
+  }
   double nativeEffortPerUnit() const override { return 1.0; }
 
  private:
@@ -271,7 +273,13 @@ class BeersLpBackend : public LpSolverInterface {
   void rememberHanded(const LpBasis& basis);
   void restampHanded(LpBasis& basis) const;
 
+  // Book work of the engine (the routes, the cleanup lane, the cold
+  // route's reduction) in the units of the standard backend's clock.
+  void chargeEngine(double native_effort) { engine_effort_ += native_effort; }
+
   std::unique_ptr<LpSolverInterface> standard_;
+  // The engine's charge since construction, part of nativeEffort().
+  double engine_effort_ = 0;
   // The node route and the cleanup lane; both always exist.
   std::unique_ptr<BeersLpRoute> route_;
   std::unique_ptr<BeersLpCleanupLane> clean_;

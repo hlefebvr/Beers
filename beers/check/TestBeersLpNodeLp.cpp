@@ -661,6 +661,13 @@ void sparseWorkCharge() {
   check(std::fabs(kernel.nodeStats().ticks-(kernel.effort()-nativeTicks))<=
             1e-6*std::max(1.0,kernel.nodeStats().ticks),
         "sparse_ticks reports the charged engine work");
+  // The composite keeps the charge in its own clock: the standard
+  // backend's counts only its own solver's work.
+  check(std::fabs(kernel.native().effort()-nativeTicks)<=1e-9*std::max(1.0,nativeTicks),
+        "the standard backend's clock holds no engine work");
+  check(std::fabs(kernel.effort()-(kernel.native().effort()+kernel.nodeStats().ticks))<=
+            1e-6*std::max(1.0,kernel.effort()),
+        "the composite's clock is the standard backend's plus the engine's charge");
 }
 
 // Checkpoint cache policy (M4d): the root checkpoint (first of its

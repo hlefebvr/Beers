@@ -164,7 +164,7 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
   // iteration work unscaled, so the limit is in the units of the charge.
   const bool work_limited = native_work_stop < kLpInf;
   const double work_allowed =
-      work_limited ? std::max(0.0, native_work_stop - lp_.effort()) : kLpInf;
+      work_limited ? std::max(0.0, native_work_stop - clock_.effort()) : kLpInf;
   if (work_limited) req.workLimit = work_allowed;
   // Weights.  The lane's engine runs the approximate weight update: the
   // cheaper one per iteration, and good over the few hundred pivots of a

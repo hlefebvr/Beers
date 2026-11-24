@@ -86,12 +86,6 @@ class LpSolverInterface {
   // instrument or callback is armed on it, or its model has crossed
   // bounds.  Default: false.
   virtual bool nativeSolveRequired() const { return false; }
-  // Work another solver did for this instance (a composite's specialised
-  // solver), in this backend's native effort: part of effort() from now
-  // on.  false: the backend books no external work (the caller keeps it).
-  virtual bool addExternalEffort(double native_effort);
-  // effort() without the external work booked with addExternalEffort().
-  virtual double ownEffort() const { return effort(); }
   // The composite that owns this backend as its standard solver (nullptr:
   // none).  The backend reports changes made through its backend-specific
   // set-up, and raw hand-outs of its native solver, to the owner

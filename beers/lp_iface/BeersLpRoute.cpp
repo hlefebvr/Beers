@@ -812,7 +812,7 @@ void BeersLpBackend::BeersLpRoute::chargeWork(double ticks,
   // Wall calibration (kBeersLpTickScale): every tick budget sees the
   // wall it was tuned for on native.
   ticks *= kBeersLpTickScale;
-  standard().addExternalEffort(ticks);
+  b.chargeEngine(ticks);
   stats.ticks += ticks;
 }
 
@@ -1426,7 +1426,7 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
         standard().reduceModel(time_left(), reduction);
     stats.cold_reduce_seconds += seconds_since(reduce_start);
     if (reduction.work > 0) {
-      standard().addExternalEffort(reduction.work);
+      b.chargeEngine(reduction.work);
       stats.ticks += reduction.work;
     }
     if (reduced_status == LpReturn::kOk &&

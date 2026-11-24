@@ -197,8 +197,6 @@ LpSolveDefaults LpSolverInterface::solveDefaults() const {
   return defaults;
 }
 
-bool LpSolverInterface::addExternalEffort(double) { return false; }
-
 bool LpSolverInterface::onDelegateEvent(LpDelegateEvent) { return false; }
 
 void LpSolverInterface::notifyExternalChange(uint32_t changes) {

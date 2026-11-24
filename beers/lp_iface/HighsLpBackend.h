@@ -146,23 +146,6 @@ class HighsLpBackend : public LpSolverInterface {
   bool nativeSolveRequired() const override {
     return chain_ != nullptr || num_crossed_ != 0;
   }
-  // An owning composite's engine charge (BeersLpBackend), its own term of
-  // nativeEffort().
-  bool addExternalEffort(double native_effort) override {
-    external_effort_ += native_effort;
-    return true;
-  }
-  double ownEffort() const override {
-    switch (config_.work) {
-      case HighsLpWork::kAuxiliary:
-        return highs_.cumulativeSyntheticTick() + auxiliaryExtraWork();
-      case HighsLpWork::kBlock:
-        return blockWorkOf(highs_);
-      case HighsLpWork::kTicks:
-        break;
-    }
-    return highs_.cumulativeSyntheticTick();
-  }
   // Simplex (dual or primal) honours both; it is also what kDefault means
   // when `solver` is "simplex" or "choose" (HiGHS's LP path takes simplex
   // for "choose": solveLp's useIpm).  Barrier (IPX, HiPO) polls
@@ -473,14 +456,13 @@ class HighsLpBackend : public LpSolverInterface {
   double nativeEffort() const override {
     switch (config_.work) {
       case HighsLpWork::kAuxiliary:
-        return highs_.cumulativeSyntheticTick() + external_effort_ +
-               auxiliaryExtraWork();
+        return highs_.cumulativeSyntheticTick() + auxiliaryExtraWork();
       case HighsLpWork::kBlock:
-        return blockWorkOf(highs_) + external_effort_;
+        return blockWorkOf(highs_);
       case HighsLpWork::kTicks:
         break;
     }
-    return highs_.cumulativeSyntheticTick() + external_effort_;
+    return highs_.cumulativeSyntheticTick();
   }
   double auxiliaryExtraWork() const {
     return kAuxTicksPerScanEntry * highs_.cumulativeScanWork() +
@@ -535,9 +517,6 @@ class HighsLpBackend : public LpSolverInterface {
 
   // The native warm re-solve of a raw hand-out (highs()).
   void nativeResolve();
-  // Effort charged by an owning composite's engine (native synthetic
-  // ticks, addExternalEffort), part of nativeEffort().
-  double external_effort_ = 0;
   // Auxiliary-LP model-load work, in ticks (noteLoad), part of
   // nativeEffort().
   double load_work_ = 0;

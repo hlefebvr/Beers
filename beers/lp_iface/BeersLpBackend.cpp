@@ -43,7 +43,7 @@ BeersLpBackend::BeersLpBackend(std::unique_ptr<LpSolverInterface> standard)
   const BeersLpAdapterConfig& env = BeersLpAdapterConfig::get();
   route_.reset(new BeersLpRoute(*this));
   route_->enabled = true;
-  clean_.reset(new BeersLpCleanupLane(*standard_));
+  clean_.reset(new BeersLpCleanupLane(*standard_, *this));
   clean_->setEnabled(route_->enabled);
   route_->report = env.report;
   route_->store.configure(env.cache_bytes);
@@ -230,12 +230,6 @@ const LpSolverInterface* BeersLpBackend::standardSolver() const {
 bool BeersLpBackend::nativeSolveRequired() const {
   return standard_->nativeSolveRequired();
 }
-
-bool BeersLpBackend::addExternalEffort(double native_effort) {
-  return standard_->addExternalEffort(native_effort);
-}
-
-double BeersLpBackend::ownEffort() const { return standard_->ownEffort(); }
 
 bool BeersLpBackend::onDelegateEvent(LpDelegateEvent event) {
   switch (event) {
@@ -747,7 +741,7 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
     } else if (clean_->solve(request, native_work_stop,
                              effective_iteration_limit, method, result,
                              charged)) {
-      if (charged != 0) standard_->addExternalEffort(charged);
+      if (charged != 0) chargeEngine(charged);
       result.seconds = std::chrono::duration<double>(
                            std::chrono::steady_clock::now() - whole_start)
                            .count();
@@ -759,7 +753,7 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
       lpRouteTallySeconds(clean_class, result.seconds, 0);
       return LpReturn::kOk;
     } else {
-      if (charged != 0) standard_->addExternalEffort(charged);
+      if (charged != 0) chargeEngine(charged);
       ++clean_->stats().fallbacks;
       clean_declined = true;
     }
@@ -858,14 +852,14 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
                  std::chrono::duration<double>(
                      std::chrono::steady_clock::now() - whole_start)
                      .count());
-  const double own_before = standard_->ownEffort();
+  const double own_before = standard_->effort();
   const std::chrono::steady_clock::time_point start =
       std::chrono::steady_clock::now();
   standard_->solve(native_request, result);
   const double seconds = std::chrono::duration<double>(
                              std::chrono::steady_clock::now() - start)
                              .count();
-  const double native_ticks = standard_->ownEffort() - own_before;
+  const double native_ticks = standard_->effort() - own_before;
   lpRouteTallyBlockStandard(result.simplex_iterations);
   native_engine_iterations_ = attempted_engine_pivots;
   if (attempted_engine_pivots > 0 && result.simplex_iterations >= 0)
