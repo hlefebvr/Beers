@@ -4,9 +4,11 @@
 Runs the plain `highs` binary on five MIPs of check/instances (threads 1,
 gap 0) three times: with the default options (the tree node LPs go to the
 engine through the integer-tree route, the heuristics' dive LPs through the
-dive route, the root LP's first solve through the cold route), with
-bilevel_node_lp_mip_trees, bilevel_node_lp_dives and
-bilevel_node_lp_cold_solves off and with bilevel_node_lp_engine off.  All arms must end Optimal with the
+dive route, the root LP's first solve through the cold route, the stock
+rounding heuristics' LPs through the heuristic-LP route), with
+bilevel_node_lp_mip_trees, bilevel_node_lp_dives,
+bilevel_node_lp_cold_solves, bilevel_node_lp_heuristic_lps and
+bilevel_node_lp_repair_lps off and with bilevel_node_lp_engine off.  All arms must end Optimal with the
 reference objective.  The two arms without the routes must agree in node
 count and LP iterations (without them the engine never routes an ordinary
 MIP's LPs, and the shared MIP code it hooks into must behave the same with
@@ -62,7 +64,9 @@ def main():
     for arm, extra in (("default", ""),
                        ("route off", "bilevel_node_lp_mip_trees = false\n"
                                      "bilevel_node_lp_dives = false\n"
-                                     "bilevel_node_lp_cold_solves = false\n"),
+                                     "bilevel_node_lp_cold_solves = false\n"
+                                     "bilevel_node_lp_heuristic_lps = false\n"
+                                     "bilevel_node_lp_repair_lps = false\n"),
                        ("engine off", "bilevel_node_lp_engine = false\n")):
         with tempfile.NamedTemporaryFile("w", suffix=".opt", delete=False) as f:
             f.write(common + extra)
