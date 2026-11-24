@@ -85,12 +85,13 @@ make_aux_lp(const LpSettings& settings)
 // Named, not anonymous: the library is a unity build.
 namespace aux_lp_detail
 {
-// The control that routes an LP of `owner` (with the node-LP engine on).
+// The control that routes an LP of `owner` (with
+// bilevel_simplex_solver=beers-lp).
 inline bool
 aux_lp_owner_routed(const ::beers::core::FeatureControlFields& controls,
                     AuxLpOwner owner)
     {
-      if (!controls.bilevel_node_lp_engine) return false;
+      if (!::beers::core::beers_lp_selected(controls)) return false;
       switch (owner)
         {
         case AuxLpOwner::kDvs:
@@ -180,14 +181,15 @@ make_lp_from(const Highs& source, HighsLpWork work)
 std::unique_ptr<LpSolverInterface>
 make_lp_from(const Highs& source, const HighsLp& model, HighsLpWork work)
     {
-      // A PADM block (the block clock) with the node-LP engine and its
-      // PADM-block control on in the block's options (the host hands its
-      // engine controls to the block's solver object): the instance is the
+      // A PADM block (the block clock) with bilevel_simplex_solver=beers-lp
+      // and the PADM-block control on in the block's options (the host
+      // hands its simplex solver controls to the block's solver object):
+      // the instance is the
       // engine composite over the same backend, and every solve of it
       // carries aux_lp_hints.
       const HighsOptions& options = source.getOptions();
       const bool routed = work == HighsLpWork::kBlock &&
-                          options.bilevel_node_lp_engine &&
+                          ::beers::core::beers_lp_selected(options) &&
                           options.bilevel_node_lp_padm_blocks;
       std::unique_ptr<LpSolverInterface> lp = createLpSolver(
           routed ? LpNodeEngine::kBeersLp : LpNodeEngine::kNone);

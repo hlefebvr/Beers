@@ -272,7 +272,7 @@ class HighsLpRelaxation {
   // kLpHintComplProbe.
   // The pre-sniff copy and the parallel side workers route too.  Asks
   // this LP's backend (routesHints): a backend that routes no probe solves
-  // (the engine off) keeps the route and its mechanics (pre-sniff warm
+  // (bilevel_simplex_solver=highs) keeps the route and its mechanics (pre-sniff warm
   // solve, cap-out miss run) off.
   bool beersLpProbeEnabled() const;
   void setBeersLpProbeContext(bool on) { beers_lp_probe_context_ = on; }
@@ -508,7 +508,7 @@ class HighsLpRelaxation {
   // across nodes.  Solved under kLpHintBilevelCleanup
   // (bilevel_node_lp_face_lane, default on), so the HiGHS backend's resident
   // Beers LP cleanup lane answers it when that lane is on
-  // (bilevel_node_lp_engine, bilevel_node_lp_cleanup_lane); every other
+  // (bilevel_simplex_solver=beers-lp, bilevel_node_lp_cleanup_lane); every other
   // backend and route solves it natively.  No raw solver is involved.
   std::unique_ptr<LpSolverInterface> face_lp_;
   std::vector<LpIndex> face_edit_index_, face_redit_index_;

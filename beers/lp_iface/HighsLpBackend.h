@@ -565,8 +565,8 @@ class HighsLpBackend : public LpSolverInterface {
 };
 
 // ---- Selection from HiGHS options ------------------------------------------
-// The node engine the solver option bilevel_node_lp_engine selects: kBeersLp
-// when on (the default), kNone when off.  Every LP that carries routed
+// The node engine the solver option bilevel_simplex_solver selects: kBeersLp
+// for beers-lp (the default), kNone for highs.  Every LP that carries routed
 // hints takes it from the options of the model it serves, so the choice is
 // per solver instance, not process-wide.
 LpNodeEngine lpNodeEngineFromOptions(const HighsOptions& options);

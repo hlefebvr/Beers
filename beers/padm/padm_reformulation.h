@@ -250,7 +250,7 @@ namespace beers
        */
       void
       set_solver_controls(
-	const std::vector<std::pair<std::string, bool>>& controls);
+	const std::vector<std::pair<std::string, std::string>>& controls);
 
       /**
        *  @brief  Update the objective of the 1st padm model.

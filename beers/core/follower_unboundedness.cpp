@@ -294,8 +294,8 @@ FollowerUnboundednessResult check_follower_unboundedness(
   // HiGHS tuning, presolve on, dual simplex, `threads` exactly as given (it
   // runs on the main thread in the bilevel presolve, possibly its first
   // solve, so it must not create that thread's scheduler at another size).
-  // With the node-LP engine and its control on, the engine answers it: the
-  // cold route behind the LP presolve.
+  // With bilevel_simplex_solver=beers-lp and its control on, the engine
+  // answers it: the cold route behind the LP presolve.
   LpSettings settings;
   settings.output = LpToggle::kOff;
   settings.presolve = LpToggle::kOn;

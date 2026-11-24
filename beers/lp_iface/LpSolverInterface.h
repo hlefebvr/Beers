@@ -488,8 +488,8 @@ class LpSolverInterface {
 std::unique_ptr<LpSolverInterface> createLpSolver(LpNodeEngine engine);
 // The same with defaultLpNodeEngine().
 std::unique_ptr<LpSolverInterface> createLpSolver();
-// The node engine of a solver created without a selection: kBeersLp, the
-// default of the solver option bilevel_node_lp_engine.
+// The node engine of a solver created without a selection: kBeersLp, as
+// the default of the solver's simplex solver option.
 LpNodeEngine defaultLpNodeEngine();
 
 #endif  // LP_IFACE_LP_SOLVER_INTERFACE_H_

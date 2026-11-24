@@ -91,9 +91,9 @@ namespace beers
       //@{
       void set_threads(int threads);
       void set_output(bool output);
-      /// An on/off solver option of the host; false if the solver has none
-      /// of that name.
-      bool set_control(const std::string& name, bool value);
+      /// A solver option of the host, by its value as an option string;
+      /// false if the solver has none of that name or refuses the value.
+      bool set_control(const std::string& name, const std::string& value);
       /// Primal simplex for every later LP solve.
       void use_primal_simplex();
       //@}

@@ -24,7 +24,7 @@ Four runs, one thread, deterministic mode:
   bilevel_node_lp_dives=off     no `dive` row anywhere in the run, block
                                 solves included, and no dive entry in the
                                 `padm block LPs` line;
-  bilevel_node_lp_engine=off    no LP routes block at all: no LP of the
+  bilevel_simplex_solver=highs  no LP routes block at all: no LP of the
                                 run, block solves included, was offered to
                                 the engine.
 
@@ -100,7 +100,7 @@ def main():
     args = ap.parse_args()
     runs = [("DEFAULT", run(args, [])),
             ("DIVES-OFF", run(args, ["bilevel_node_lp_dives=off"])),
-            ("ENGINE-OFF", run(args, ["bilevel_node_lp_engine=off"])),
+            ("SIMPLEX-HIGHS", run(args, ["bilevel_simplex_solver=highs"])),
             ("BLOCKS-OFF", run(args, ["bilevel_node_lp_padm_blocks=off"]))]
     ok = True
     for name, r in runs:
@@ -111,7 +111,7 @@ def main():
         if r["status"] != "Optimal" or r["objective"] is None or r["rc"] != 0:
             print(f"FAIL: {name} did not prove an optimum")
             ok = False
-    on, dives_off, engine_off, blocks_off = (r for _, r in runs)
+    on, dives_off, simplex_highs, blocks_off = (r for _, r in runs)
     row = on["block_row"]
     if not row or row[0] <= 0:
         print("FAIL: no continuous block LP was offered to the engine "
@@ -159,9 +159,9 @@ def main():
     if not dives_off["blocks"] or dives_off["blocks"][2] <= 0:
         print("FAIL: the dives-off run solved no MIP block")
         ok = False
-    if engine_off["routes"]:
+    if simplex_highs["routes"]:
         print("FAIL: an LP was offered to the engine with "
-              "bilevel_node_lp_engine=off")
+              "bilevel_simplex_solver=highs")
         ok = False
     if ok:
         for name, r in runs[1:]:

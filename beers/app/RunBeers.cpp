@@ -79,7 +79,7 @@ enum BeersLongOpt : int {
   kOptMemoryLimit  = 1011,  // --memory-limit <GB>
   kOptOptionsFile  = 1012,  // --options-file <path>
   kOptVersion      = 1013,  // --version
-  kOptLpNodeEngine = 1014,  // --lp-node-engine <beers-lp|none>
+  kOptSimplex      = 1014,  // --simplex <beers-lp|highs>
   kOptParallelTree = 1015   // --parallel-tree (parallel tree on every model)
 };
 
@@ -160,7 +160,7 @@ main(int argc, char** argv)
     { "seed",                 required_argument, nullptr, kOptSeed },
     { "option",               required_argument, nullptr, 'o' },
     { "highs-option",         required_argument, nullptr, kOptHighsOption },
-    { "lp-node-engine",       required_argument, nullptr, kOptLpNodeEngine },
+    { "simplex",              required_argument, nullptr, kOptSimplex },
     { "options-file",         required_argument, nullptr, kOptOptionsFile },
     { "preset",               required_argument, nullptr, kOptPreset },
     { "no-builtin-root-heur", no_argument,       nullptr, kOptNoBuiltinRootHeur },
@@ -192,7 +192,7 @@ main(int argc, char** argv)
   int         threads = 1;         // >1 enables parallel heuristics + probing
   int         random_seed = 0;     // HiGHS random_seed for the KKT model (0 = default)
   // --preset <name>: a list of option settings from beers/app/presets.cpp.  An
-  // explicit setting of the same option (-o, -C, --lp-node-engine, ...)
+  // explicit setting of the same option (-o, -C, --simplex, ...)
   // beats the preset's.
   std::string preset_name;
   // -o / --option / --highs-option name=value and --options-file, in command
@@ -244,10 +244,11 @@ main(int argc, char** argv)
       "      --parallel-tree       request the parallel tree on every model at\n"
       "                            -j >= 2 (-o bilevel_parallel_tree=on)\n"
       "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
-      "      --lp-node-engine <e>  beers-lp (default) | none: the node engine over\n"
-      "                            the node, probe, cleanup and face LPs; none\n"
-      "                            leaves them to the HiGHS LP solver\n"
-      "                            (-o bilevel_node_lp_engine=on | off)\n"
+      "      --simplex <s>         beers-lp (default) | highs: the simplex solver;\n"
+      "                            beers-lp is the Beers LP engine beside the\n"
+      "                            HiGHS LP solver, highs leaves every LP to the\n"
+      "                            built-in HiGHS simplex\n"
+      "                            (-o bilevel_simplex_solver=beers-lp | highs)\n"
       "  -o, --option k=v          solver option for the KKT model: a feature\n"
       "                            control (bilevel_*, solver_options.md) or any\n"
       "                            HiGHS option; repeatable, the last setting of\n"
@@ -371,21 +372,20 @@ main(int argc, char** argv)
           if (memory_limit_gb < 0.0) { std::cerr << "--memory-limit must be >= 0\n" << usage_string << std::endl; return kExitError; }
           break;
         case kOptSeed: random_seed = parse_int(optarg, "random seed (--seed)"); break;
-        case kOptLpNodeEngine:
+        case kOptSimplex:
           {
-            // Shorthand for the option bilevel_node_lp_engine, appended to
+            // Shorthand for the option bilevel_simplex_solver, appended to
             // the option list in place.
-            LpNodeEngine engine = LpNodeEngine::kNone;
-            if (!lpNodeEngineFromString(std::string(optarg), engine))
+            const beers::core::FeatureControl* control =
+                beers::core::find_feature_control("bilevel_simplex_solver");
+            if (!beers::core::feature_control_value_allowed(*control, optarg))
               {
-                std::cerr << "Invalid --lp-node-engine '" << optarg
-                          << "': expected beers-lp or none\n" << usage_string
+                std::cerr << "Invalid --simplex '" << optarg
+                          << "': expected beers-lp or highs\n" << usage_string
                           << std::endl;
                 return kExitError;
               }
-            highs_options.emplace_back(
-                "bilevel_node_lp_engine",
-                engine == LpNodeEngine::kBeersLp ? "on" : "off");
+            highs_options.emplace_back("bilevel_simplex_solver", optarg);
           }
           break;
         case 'o':

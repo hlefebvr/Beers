@@ -539,11 +539,11 @@ void factory() {
     check(aux_lp_hints(*lp) == uint32_t(kLpHintNone), "factory: no hint");
   }
   host.setOptionValue("bilevel_node_lp_heuristic_lps", true);
-  host.setOptionValue("bilevel_node_lp_engine", false);
+  host.setOptionValue("bilevel_simplex_solver", "highs");
   {
     auto lp = make_aux_lp(settings, host, AuxLpOwner::kDvs);
     check(lp && BeersLpBackend::from(lp.get()) == nullptr,
-          "factory: engine off is the standard backend alone");
+          "factory: the HiGHS simplex is the standard backend alone");
   }
   check(std::string(lpRouteClassName(LpRouteClass::kDvs)) == "dvs" &&
             std::string(lpRouteClassName(LpRouteClass::kCompletion)) ==

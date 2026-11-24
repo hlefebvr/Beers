@@ -7097,7 +7097,7 @@ bool HighsMipSolverData::memoryStop() const {
   // state the workers' LP backends retain for the tree (the node-LP
   // engine's checkpoint cache and kept parent states, each shared factor
   // epoch / LP table once; LpSolverInterface::retainedBytes, 0 for plain
-  // MIP and with the engine off), recounted at deterministic points.
+  // MIP and with bilevel_simplex_solver=highs), recounted at deterministic points.
   if (options.mip_max_tree_memory < kHighsInf) {
     double retained = 0;
     for (const HighsMipWorker& w : workers) retained += double(w.getLpRelaxation().retainedBytes());

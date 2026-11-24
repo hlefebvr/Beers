@@ -124,20 +124,5 @@ const char* lpBackendName(LpBackendKind kind) {
   return "unknown";
 }
 
-const char* lpNodeEngineName(LpNodeEngine engine) {
-  return engine == LpNodeEngine::kBeersLp ? "beers-lp" : "none";
-}
-
-bool lpNodeEngineFromString(const std::string& name, LpNodeEngine& engine) {
-  if (name == "beers-lp") {
-    engine = LpNodeEngine::kBeersLp;
-    return true;
-  }
-  if (name == "none") {
-    engine = LpNodeEngine::kNone;
-    return true;
-  }
-  return false;
-}
 
 

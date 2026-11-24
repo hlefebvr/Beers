@@ -373,11 +373,11 @@ void factory() {
           "factory: the heuristic LPs keep their own control");
   }
   controls.bilevel_node_lp_strategy_cut_lps = true;
-  controls.bilevel_node_lp_engine = false;
+  controls.bilevel_simplex_solver = "highs";
   {
     auto lp = make_aux_lp(settings, controls, AuxLpOwner::kStrategyCuts);
     check(lp && BeersLpBackend::from(lp.get()) == nullptr,
-          "factory: engine off is the standard backend alone");
+          "factory: the HiGHS simplex is the standard backend alone");
   }
   Highs host;
   host.setOptionValue("output_flag", false);
