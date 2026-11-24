@@ -59,7 +59,7 @@ numbers quoted here are the record.
   pre-squash engine branch tip on its 15 same-tree cells.
 - **Default.** The engine answers the pair-tree node LPs with their
   separation re-solves, the root probe, and the λ-cleanup and face LPs
-  (`bilevel_node_lp_engine`, on).
+  (`bilevel_simplex_solver=beers-lp`, the default).
 - **Last accepted campaign** `f90c65149` (2026-11-17, the landing tip:
   `9a374f605` plus the PADM (alt) decoupling and the auxiliary-LP clock
   follow-up, against `9a374f605`, idle box):
@@ -240,7 +240,7 @@ exact arithmetic and tolP-loosened feasible.
 - **`beers-lp-cleanup-replay`** does not model #41's full-widening re-check
   (trace kind `f`).
 - **Engine selection** stays an internal hybrid of the `highs` backend
-  (A2 decision); the option `bilevel_node_lp_engine` is its switch.
+  (A2 decision); the option `bilevel_simplex_solver` selects it.
 - **Recovery checks (2026-11-07)**: the active-row exchange repair
   (`9d69becb1`) is in; the H-only cleanup-guard diagnostic stayed
   unaccepted (it reduced native cleanup effort on supportcase6 and s250r10
@@ -1308,7 +1308,7 @@ branch for every arm here. Results:
 
 | arm | configuration | role |
 |---|---|---|
-| A `OFF` | `bilevel_node_lp_engine=off` | native LPs, current policy (pure native since `27bb8cd58`) |
+| A `OFF` | `bilevel_simplex_solver=highs` | native LPs, current policy (pure native since `27bb8cd58`) |
 | B `ON` | default | the branch as shipped |
 | L0 `LEGACY-OFF` | the knobs of the former `--preset legacy-search` (removed 2026-11-14) with the engine off | the pre-feature integration (`237ecd43d`) |
 | L1 `LEGACY-ON` | the knobs of the former `--preset legacy-search` | engine with the pre-feature policy |

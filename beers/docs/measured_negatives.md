@@ -466,7 +466,7 @@ root PADM block solve at 1x the remaining budget (determinism.md,
 
 Report: pin-node-lp report on the tick-clock follow-up. Census: seed 0, the
 same binary with
-the engine on and the engine off (`bilevel_node_lp_engine=off`) (28 cells) or the cleanup lane off
+the Beers LP engine and the HiGHS simplex (`bilevel_simplex_solver=highs`) (28 cells) or the cleanup lane off
 (10 lane cells); rate = charged ticks per wall second of the node-LP (or
 cleanup) solves over native's on the same cell. What shipped: the node
 route's tick floor is deleted, its cap stays as a constant (`kBeersLpTickCap`,

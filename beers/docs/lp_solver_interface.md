@@ -316,7 +316,7 @@ backend, wrapped in the node-engine composite for `LpNodeEngine::kBeersLp`;
 backend, so nothing selects it: every site, including the per-site
 exceptions listed in [Stage 5b](#stage-5b-one-factory-for-every-site),
 builds on it. The only choice is the
-node engine is a separate choice (the option `bilevel_node_lp_engine`,
+node engine is a separate choice (the option `bilevel_simplex_solver`,
 [Node engine composite](#node-engine-composite)).
 
 ## Stage plan
@@ -1543,8 +1543,8 @@ routed hints and `createLpSolver(LpNodeEngine::kNone)` elsewhere; the
 bilevel auxiliary LPs with `make_aux_lp(LpSettings)`, which builds with
 `kNone`, except the LPs of the dual vertex search, the completion and the
 polish heuristic: `make_aux_lp(LpSettings, host, owner)` builds those as the
-engine composite when the host's `bilevel_node_lp_engine` and
-`bilevel_node_lp_heuristic_lps` are on. There is no backend option (`--highs-option lp_backend=...` is
+engine composite when the host selects `bilevel_simplex_solver=beers-lp`
+and has `bilevel_node_lp_heuristic_lps` on. There is no backend option (`--highs-option lp_backend=...` is
 refused like any unknown option). The `Root LP` banner row lists the race lanes at the run's thread
 count.
 
@@ -1770,9 +1770,10 @@ By default the LPs that carry routed hints are a composite: `BeersLpBackend` own
 Beers LP dual simplex, which answers certain hinted requests, and one
 standard backend, the HiGHS adapter `HighsLpBackend`, which answers
 everything else. Selection: `createLpSolver(LpNodeEngine)`, from the
-solver option `bilevel_node_lp_engine` (`lpNodeEngineFromOptions`; CLI
-shorthand `--lp-node-engine beers-lp | none`): on (the default) is `beers-lp`, off
-is `none`. `createRoutedLpSolver(options)` builds the solver of an LP that
+solver option `bilevel_simplex_solver` (`lpNodeEngineFromOptions`; CLI
+shorthand `--simplex beers-lp | highs`): `beers-lp` (the default) is
+`LpNodeEngine::kBeersLp`, `highs` (the built-in HiGHS simplex alone) is
+`LpNodeEngine::kNone`. `createRoutedLpSolver(options)` builds the solver of an LP that
 carries routed hints and applies `bilevel_node_lp_cleanup_lane` to the
 composite's cleanup lane. The MIP builds the composite only for LPs that carry routed hints;
 its other interface LPs are built on the backend alone. The composite reaches its standard backend only through

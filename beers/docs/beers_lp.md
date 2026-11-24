@@ -6,12 +6,13 @@ HiGHS adapter `HighsLpBackend`. The engine answers the warm LPs of
 the bilevel KKT workload: the pair tree's node LPs and their separation
 re-solves, the root LP's re-solves after its first solve, the root
 complementarity probe, and the λ-cleanup and face auxiliary LPs. Everything else, and every solve the engine declines, is
-answered by the standard backend inside the same call. The engine is on by
-default (`bilevel_node_lp_engine=off` builds the standard backend alone).
+answered by the standard backend inside the same call. The engine is the
+default simplex solver (`bilevel_simplex_solver=beers-lp`;
+`bilevel_simplex_solver=highs` builds the standard backend alone).
 
 Whole-solver effect, last accepted campaign `f90c65149` (300 s, `-j 1`;
 record in [beers_lp_completion.md, section 6](beers_lp_completion.md#6-campaign-record)):
-engine off / on total 1.214 espresso (155 instances), 1.277 lungo (264);
+HiGHS simplex / Beers LP total 1.214 espresso (155 instances), 1.277 lungo (264);
 B&B 1.202 / 1.252; solved 140 / 155 and 244 / 264; 0 wrong results. The
 later rounds kept every tree of their identity panels, except that the
 smaller tallied objects of the squashed PR #49 review fixes move
@@ -78,8 +79,9 @@ Rules of the layering:
   solver's work), and hears of the standard backend's
   own set-up changes and raw hand-outs through the delegate-owner hook
   (lp_solver_interface.md, composition surface). The factory builds it
-  over the HiGHS adapter where the option `bilevel_node_lp_engine` is on
-  (the default; `--lp-node-engine none` is the shorthand for off).
+  over the HiGHS adapter where the option `bilevel_simplex_solver` is
+  `beers-lp` (the default; `--simplex highs` selects the built-in HiGHS
+  simplex instead).
 - The composite does not have the standard backend repair a basis its
   engine state produced. Such a basis (`engineBasisForStandard`: the
   carried basis after a column or coefficient event, the postsolved basis
@@ -152,7 +154,7 @@ engine answers.
 
 | solve | hint | switch | default |
 |---|---|---|---|
-| pair-tree node LPs (continuous complementarity model, main tree) | `kLpHintBilevelPairTree` | `bilevel_node_lp_engine` (shorthand `--lp-node-engine`) | Beers LP over `highs` |
+| pair-tree node LPs (continuous complementarity model, main tree) | `kLpHintBilevelPairTree` | `bilevel_simplex_solver` (shorthand `--simplex`) | Beers LP over `highs` |
 | node separation and cut-aging re-solves under the tree route | tree hint | with the node route | on |
 | root LP solves of a pure-pair model from a basis (separation rounds, cut aging, bound tightening, the first solve after a model load from a basis) | `kLpHintBilevelRoot` + pair-tree hint | `bilevel_node_lp_root_resolves` | on |
 | the same root re-solves of a model with integer columns or without pairs and of every sub-MIP | `kLpHintBilevelRoot` + `kLpHintMipTree` | `bilevel_node_lp_root_resolves` (with `bilevel_node_lp_mip_trees` on) | on |
@@ -168,10 +170,11 @@ engine answers.
 | face LP of the `face` / `auto` branching-point strategy | `kLpHintBilevelCleanup` + `kLpHintFaceLp` | `bilevel_node_lp_face_lane` | on |
 
 - The composite exists only where the engine is selected
-  (`bilevel_node_lp_engine`, solver_options.md): on the LPs that carry
-  routed hints (relaxation and its copies, face LP, λ-cleanup LPs). Every
-  control below is inert when the engine is off. The controls are solver
-  options (feature controls): `on` / `off`, set with `-o`, an options file
+  (`bilevel_simplex_solver=beers-lp`, solver_options.md): on the LPs that
+  carry routed hints (relaxation and its copies, face LP, λ-cleanup LPs).
+  Every control below is inert with `bilevel_simplex_solver=highs`. The
+  controls are solver options (feature controls): `on` / `off`, set with
+  `-o`, an options file
   or the C++ API, read from the options of the model the LP serves.
 - The probe-route rules ask the LP's backend first (`routesHints`):
   without the composite the route and its mechanics are off without any
@@ -196,8 +199,8 @@ its converged-miss cap-out, both on the engine route only. The inventory of
 both classes and the evidence are in
 [solver_options.md](solver_options.md#engine-choice-vs-search-policy-audit-item-7-2026-10-23).
 An engine-only comparison is the default with and without
-`bilevel_node_lp_engine=off` (the two probe-route rules are inert with the
-engine off).
+`bilevel_simplex_solver=highs` (the two probe-route rules are inert with the
+HiGHS simplex).
 
 ## 2. Algorithm: what the engine does and why
 
@@ -1202,8 +1205,8 @@ an LP-interface instance from its first solve on
 ([interface note](lp_solver_interface.md#padm-continuous-blocks-on-the-interface));
 with the control on in the block's options, `make_lp_from` builds it as the
 engine composite, tally class `padm block`, and every solve carries
-`kLpHintAuxiliary`. The host hands its engine controls to the block solvers
-(`node_lp_engine_controls`), so the control of a run decides for its blocks.
+`kLpHintAuxiliary`. The host hands its simplex solver controls to the block solvers
+(`simplex_solver_controls`), so the controls of a run decide for its blocks.
 Off, the block is the standard backend alone and no request carries the hint.
 
 | PADM step | request | route |
@@ -1280,7 +1283,7 @@ Off, the block is the standard backend alone and no request carries the hint.
 The model build solves a few auxiliary LPs of its own before the branch and
 bound starts, and the services of user heuristics one during it. Each of
 them has one control (default on, needs
-`bilevel_node_lp_engine`); with it on, the LP is built as the engine
+`bilevel_simplex_solver=beers-lp`); with it on, the LP is built as the engine
 composite (`make_aux_lp` with the run's feature controls,
 `beers/data/aux_lp.h`), every solve carries `kLpHintAuxiliary` and the
 requests take the routes of the heuristic LPs above: a first solve without
@@ -1481,7 +1484,7 @@ is an `LpSolverInterface` of the selected backend; with
   sides count as misses (2026-10-21, 2026-10-22). The cap-out miss run: the
   cap-out run is a run of misses, so the restored sides' alternating
   converged misses and cap-outs still pause the LP (2026-10-22). Both are
-  constants of the engine route; `bilevel_node_lp_engine=off` gives the
+  constants of the engine route; `bilevel_simplex_solver=highs` gives the
   native pass without them.
 - **Capped sides chain** on LPs with at least 10000 rows
   (`kProbeChainCappedRows`, 2026-10-22).
@@ -2108,7 +2111,7 @@ in the process during the solve, counted where that solver is entered
 standard solver's solves on a route-carrying LP, the LPs created without
 the engine (a heuristic's unrouted LP), the simplex clean-up after an LP
 postsolve or after an interior point solve, and the solver objects of
-sub-solvers; with their iterations. With the engine on, the interior point
+sub-solvers; with their iterations. With `bilevel_simplex_solver=beers-lp`, the interior point
 solves of the iteration-limit recovery of a node LP and of the root LP
 race's lanes run without that clean-up (`crossover_cleanup` off in the
 request): the engine finishes from their crossover basis (the recovery's
@@ -2117,8 +2120,8 @@ solve without a
 simplex clean-up (the analytic centre) and the LP presolve in front of the
 cold route are not simplex solves and are not counted. The ctests
 `beers_lp_builtin_simplex_*` require the count recorded in
-`beers/check/CMakeLists.txt` (0 on every case) with the engine on, and no
-`LP routes` block with `bilevel_node_lp_engine=off`. Counts and iterations
+`beers/check/CMakeLists.txt` (0 on every case) with `beers-lp`, and no
+`LP routes` block with `bilevel_simplex_solver=highs`. Counts and iterations
 are deterministic in serial runs; seconds are wall time. The tally is
 diagnostics only: nothing reads it to decide.
 
@@ -2129,8 +2132,8 @@ ctests read `BEERS_LP_NODE_PROBE` and the
 
 ## 7. Knobs
 
-Three solver options switch the engine and its first routes:
-`bilevel_node_lp_engine`, `bilevel_node_lp_cleanup_lane` and
+Three solver options select the engine and switch its first routes:
+`bilevel_simplex_solver`, `bilevel_node_lp_cleanup_lane` and
 `bilevel_node_lp_face_lane` (the feature-control table of
 [solver_options.md](solver_options.md#feature-controls)).
 11 environment names act on it besides: 10 engine names (`BEERS_LP_*`) and
@@ -2143,7 +2146,7 @@ Removed options with their numbers. By kind:
 
 | kind | names | contract |
 |---|---|---|
-| route controls (options) | `bilevel_node_lp_engine` (every route), `bilevel_node_lp_cleanup_lane`, `bilevel_node_lp_face_lane` | select the native path (section 1.3); default on |
+| route controls (options) | `bilevel_simplex_solver` (every route: `beers-lp` / `highs`), `bilevel_node_lp_cleanup_lane`, `bilevel_node_lp_face_lane` | select the native path (section 1.3); default `beers-lp` and on |
 | memory and size bounds | `BEERS_LP_CACHE_MB` (scaled by default), `BEERS_LP_PERTURB_MAX_ROWS` 5000 (a ctest sets it) | sections 2.3, 5.1 |
 | diagnostics | `BEERS_LP_NODE_LP_REPORT`, `_TIMERS`, `_SOLVE_LOG`, `_ITLOG`, `_ITLOG_VARS`, `_DRIFT_LOG`, `_PERTURB_LOG`, `_PROBE_LOG`, `BEERS_LP_SLOW_LOG` | print or capture only; never change a result |
 
@@ -2230,19 +2233,19 @@ contracts are in the documents named.
 | dive route: copies agree with the standard solver; a copy on the shared table solves bitwise as a copy that loaded the model; no sharing after a cost edit or a row event; a work limit or deadline that binds ends at the work-limit status with the charged work within 1.1 x the limit, and the solve continues to the optimum; six copies on six threads on one table reproduce their serial traces bitwise | `beers_unit_lp_node_lp` cases `diveRoute`, `diveWorkCap`, `diveCopiesThreads` |
 | dive route on and off prove the same optimum, the on arm answering dive node LPs under their work deadline on shared tables; at three threads in wall-clock mode (PADM on) | `beers_lp_dives_{bmilplib_110_10,bmilplib_410_8,miplp_bmilplib_110_10,j3_rndgraph-25_1-3-3_002}` |
 | cleanup lane under a work limit or deadline: a limit that binds ends at the work-limit status with the charged work within 1.1 x the limit, a valid basis and no standard solve; the next lane solve continues warm to the optimum; a work-limited tree request stops as the dive request does | `beers_unit_lp_node_lp` cases `cleanupWorkCap`, `diveWorkCap` |
-| PADM's MIP blocks take the host's engine controls: their LPs are all attempted by the engine by default, no dive node LP reaches it with `bilevel_node_lp_dives=off`, none at all with the engine off | `beers_lp_padm_blocks_rndgraph-25_1-3-3_002` |
+| PADM's MIP blocks take the host's simplex solver controls: their LPs are all attempted by the engine by default, no dive node LP reaches it with `bilevel_node_lp_dives=off`, none at all with `bilevel_simplex_solver=highs` | `beers_lp_padm_blocks_rndgraph-25_1-3-3_002` |
 | reproducible real-data coverage: a native node-LP trace of `bmilplib_110_10` captured at test time, converted by `beers-lp-trace-bases`, with its `.pinopt` sidecar; a missing fixture or zero tested bases fails | `beers_lp_fixture_*` (`BEERS_TEST_LP_FIXTURE_REQUIRED=1`) |
 | probe route, rebase, idle fixings, guard verdicts, value gate and cap-out miss run | `beers_lp_probe_*` |
-| engine on and off prove the same status and objective (and the reference optimum), the on arm answering node LPs on the engine | `beers_lp_off_matched_*` |
-| ordinary MIPs: the reference optimum by default (integer-tree and dive routes), and unchanged trees with `bilevel_node_lp_mip_trees=off` and `bilevel_node_lp_dives=off` against the engine off | `beers_plain_mip_identity` (5 MIPs, counts of the in-tree LP side on x86-64 Linux) |
+| both simplex solvers (`beers-lp`, `highs`) prove the same status and objective (and the reference optimum), the `beers-lp` arm answering node LPs on the engine | `beers_lp_simplex_highs_matched_*` |
+| ordinary MIPs: the reference optimum by default (integer-tree and dive routes), and unchanged trees with `bilevel_node_lp_mip_trees=off` and `bilevel_node_lp_dives=off` against `bilevel_simplex_solver=highs` | `beers_plain_mip_identity` (5 MIPs, counts of the in-tree LP side on x86-64 Linux) |
 | parallel tree with engines on every worker | `beers_general20-20-20-20-20-2_j3_engine` |
 | face lane start rule and iteration fallback | `beers_face_lane_start`, `beers_face_iteration_fallback` |
 
 At the landing form of PR #49 (2026-11-13) every ctest mode was run three
 ways: default, with the engine switched off by environment for the whole
 suite, and the node branching point (179 tests, all passing in each mode).
-Neither environment switch exists now: the engine is the option
-`bilevel_node_lp_engine` and the node point is
+Neither environment switch exists now: the simplex solver is the option
+`bilevel_simplex_solver` and the node point is
 `--highs-option mip_complementarity_branching_point=node`, and an option
 cannot be set for the whole suite from the environment.
 
