@@ -363,14 +363,15 @@ class BeersLpBackend::BeersLpRoute {
                  double work_stop,
                  std::chrono::steady_clock::time_point whole_start,
                  LpSolveResult& result, Attempt& attempt);
-  // A heuristic's auxiliary request on a model with a crossed bound: when
-  // a column or row crosses by more than the primal feasibility tolerance
-  // the LP is infeasible by the interface's bound contract, and the route
-  // answers kInfeasible without a solve (no ray, no iterations, no work;
+  // An auxiliary request or a cold first solve on a model with a crossed
+  // bound: when a column or row crosses by more than the primal
+  // feasibility tolerance the LP is infeasible by the interface's bound
+  // contract, and the route answers kInfeasible without a solve (no ray, no iterations, no work;
   // the engine state stays as it is, no longer current).  false: no such
   // crossing (a narrower one is the standard solver's to make consistent).
+  // `cls`: the tally class of the request.
   bool crossedBoundAnswer(std::chrono::steady_clock::time_point whole_start,
-                          LpSolveResult& result);
+                          LpRouteClass cls, LpSolveResult& result);
   // After the native solve (`seconds`, `native_ticks` of it): the native
   // ticks-per-iteration sample, the decline counters and the edit log
   // restart.  No engine state follows a native solve: the next shaped

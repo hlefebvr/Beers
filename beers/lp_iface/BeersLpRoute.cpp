@@ -1696,7 +1696,8 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
 }
 
 bool BeersLpBackend::BeersLpRoute::crossedBoundAnswer(
-    std::chrono::steady_clock::time_point whole_start, LpSolveResult& result) {
+    std::chrono::steady_clock::time_point whole_start, LpRouteClass cls,
+    LpSolveResult& result) {
   const LpSolverInterface& lp = standard();
   const double tolerance = lp.solveDefaults().primal_feasibility_tolerance;
   if (tolerance < 0) return false;
@@ -1729,9 +1730,9 @@ bool BeersLpBackend::BeersLpRoute::crossedBoundAnswer(
   current = false;
   last_result = result;
   cold_current = true;
-  lpRouteTallyEvent(aux_class, LpRouteEvent::kOffered);
-  lpRouteTallyEvent(aux_class, LpRouteEvent::kAnswered);
-  lpRouteTallySeconds(aux_class, result.seconds, 0);
+  lpRouteTallyEvent(cls, LpRouteEvent::kOffered);
+  lpRouteTallyEvent(cls, LpRouteEvent::kAnswered);
+  lpRouteTallySeconds(cls, result.seconds, 0);
   return true;
 }
 

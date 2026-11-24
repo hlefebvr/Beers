@@ -852,7 +852,9 @@ standard solver's presolved solve answers it: `kTimeLimit` /
 Shape rules (a request that fails one goes to the standard solver whole,
 tallied `unshaped` by rule): no basis in the backend, dual or primal
 simplex, an iteration limit left, no raised interrupt, nothing that needs
-the standard solver (callback chain, crossed bounds). A request whose time is used up is answered
+the standard solver (a callback chain; a crossed bound wider than the
+primal feasibility tolerance is answered Infeasible without a solve, as on
+the auxiliary routes). A request whose time is used up is answered
 TimeLimit without a basis, as the standard solver's presolved solve ends. A
 work-limited request is not taken (`clamped`). A decline (no stage
 answered) hands the request to the standard solver, which starts from the

@@ -772,11 +772,17 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
   BeersLpRoute::Attempt attempt;
   bool engine_answered = false;
   route_->step_max = 0;
-  // A heuristic's auxiliary LP whose edits crossed a bound: infeasible by
-  // the bound contract, answered without a solve.
-  if (route_->enabled && (request.hints & kLpHintAuxiliary) &&
+  // A heuristic's auxiliary LP whose edits crossed a bound, or a first
+  // solve without a basis of an LP with a crossed bound: infeasible by the
+  // bound contract, answered without a solve.
+  if (route_->enabled &&
+      (request.hints & (kLpHintAuxiliary | kLpHintColdStart)) &&
       standard_->nativeSolveRequired() &&
-      route_->crossedBoundAnswer(whole_start, result))
+      route_->crossedBoundAnswer(
+          whole_start,
+          (request.hints & kLpHintAuxiliary) ? route_->aux_class
+                                             : LpRouteClass::kCold,
+          result))
     return LpReturn::kOk;
   if (route_->enabled &&
       ((request.hints & kLpHintColdStart) ||
