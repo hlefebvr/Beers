@@ -4283,7 +4283,17 @@ void DualSimplex::perturbAtEntry(bool repair) {
   // perturbMagEntry): c~_j = c_j + sigma_j |xi_j| on every perturbable
   // structural (not fixed, not free, cost not already shifted).  Sign: +1
   // iff l_j is finite (not Koberstein's eq. 6.36, -1 iff u_j is finite,
-  // which measured slower).  Applied as cost shifts: nonbasic ones move their own d_j,
+  // which measured slower), except on a boxed column with a negative cost,
+  // which gets -1: the perturbation then adds to |c_j| in the direction of
+  // the bound the cost sends the column to (its dual feasible side), as
+  // for every other costed column, instead of taking part of its cost
+  // away.  Only costed columns are concerned (standalone engines and
+  // perturbCosted solves); the zero-cost block keeps +1.  On cold roots
+  // whose optimal face is degenerate in the costed columns the lower-bound
+  // sign led the dual path to a vertex with many basic integer columns at
+  // fractional values (trento1_0_100 under -r mip-lp: about 400 against 0
+  // to 5 with the cost sign, the standard solver's rule for boxed columns).
+  // Applied as cost shifts: nonbasic ones move their own d_j,
   // basic ones move y (one BTRAN of dc_B + PRICE).  Dual infeasibility this
   // creates is repaired as at install (boxed columns move to their other
   // bound, others are shifted); here by shifts only.
@@ -4303,6 +4313,7 @@ void DualSimplex::perturbAtEntry(bool repair) {
     const bool lf = lo > -kLpInf, uf = up < kLpInf;
     if (!lf && !uf) return 0;
     if (lf && uf && lo == up) return 0;
+    if (lf && uf && baseCost_[size_t(j)] < 0) return -mag;
     return lf ? mag : -mag;
   };
   rowRhs_.clear();

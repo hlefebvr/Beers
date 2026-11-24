@@ -237,6 +237,13 @@ this section gives the choice behind each and the number that decided it.
   5 seeds, A3) the shipped form is B&B 1.056, Koberstein's published sign
   with his density weights 1.316, the shipped sign with density weights
   1.128.
+- **Sign on costed boxed columns**: a boxed column with a negative cost
+  is perturbed towards its upper bound (-1), every other column keeps +1
+  when its lower bound is finite. It concerns costed columns only
+  (standalone engines, `perturbCosted` solves). trento1_0_100 `-r mip-lp`
+  root: 393-409 fractional integer columns with the lower-bound sign,
+  0-5 with this one (seeds 0-3); ic97_potential_0_100 `-r lp-lp` is
+  slower at 2 of 4 seeds (2026-11-24).
 - **Seed**: the run's `random_seed` (`--seed`, through `LpSettings` /
   `LpSolveDefaults`) salts the perturbation's magnitudes, the ratio test's
   tie-break and the engine's random draws (repair margin, tie ladder, stall
