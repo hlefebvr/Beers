@@ -1229,8 +1229,14 @@ namespace
         if (line.find("uh-") != std::string::npos) continue;
         // the gate's own report on a rejected user point
         if (line.find("User-supplied solution") != std::string::npos) continue;
-        // the solves of the gate's dual repair LP for a rejected user point
-        if (line.find("built-in simplex:") != std::string::npos) continue;
+        // the engine's solves of the gate's dual repair LP for a rejected
+        // user point (bilevel_node_lp_user_duals): the routes block's
+        // request count, its user-duals row and its workspace loads
+        if (line.find("hinted solves answered by the engine") !=
+            std::string::npos)
+          continue;
+        if (line.find("user duals:") != std::string::npos) continue;
+        if (line.find(" bootstrap: ") != std::string::npos) continue;
         if (line.find("User heuristics") != std::string::npos) continue;
         if (line.rfind("RESULT", 0) == 0) continue;
         if (line.find("P-D integral") != std::string::npos) continue;
@@ -1417,6 +1423,18 @@ namespace
       {
         check(result(out, "below_bound") == "1", "bogus: the point beats the root bound");
         check(result(out, "bogus") == "Queued", "bogus: queued at the root");
+        // The gate's dual repair LP of the rejected point is the engine's
+        // (bilevel_node_lp_user_duals): its solves answered, none on the
+        // built-in simplex (the log comparison below keeps that row).
+        const std::string ud = result(out, "user_duals");
+        const std::size_t slash = ud.find('/');
+        check(slash != std::string::npos
+                && ud.substr(0, slash) == ud.substr(slash + 1)
+                && num(ud.substr(0, slash)) >= 1,
+              "bogus: the engine answers the repair LP (" + ud + ")");
+        check(std::regex_search(out,
+                                std::regex(R"(\n +built-in simplex: 0 solves, 0 it\n)")),
+              "bogus: no built-in simplex solve");
         const std::string ref = beers_test::run_capture(
           "\"" + binary + "\" -i \"" + inst + "\" -t 60 2>&1");
         const std::vector<std::string> a = normalized(ref, true);

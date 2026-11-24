@@ -19,6 +19,7 @@
 #include <emmintrin.h>
 #endif
 
+#include "beers/data/aux_lp.h"
 #include "beers/data/env_flag.hpp"
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpSolverInterface.h"
@@ -749,7 +750,13 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
                           HighsLambdaCleanupWorker& worker, bool elastic,
                           LpCount iteration_limit) {
   if (worker.lp) worker.ticks_retired += worker.lp->effort();
-  worker.lp = createRoutedLpSolver(*mipdata.mipsolver.options_mip_);
+  // The elastic LP is the dual repair LP of repairAtFixedPrimal: an LP of
+  // the user-heuristic services' dual completion (the engine answers it
+  // under bilevel_node_lp_user_duals, its solves carrying aux_lp_hints).
+  worker.lp = elastic ? ::beers::util::make_owned_lp(
+                            *mipdata.mipsolver.options_mip_,
+                            ::beers::util::AuxLpOwner::kUserDuals)
+                      : createRoutedLpSolver(*mipdata.mipsolver.options_mip_);
   worker.generation = -1;
   if (!worker.lp) return false;
   // the fresh LP's counter starts at 0, so the clamp's stop is the budget
@@ -1751,14 +1758,18 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
   }
 
   LpSolveResult result;
-  lp.solve(cleanupRequest(mipdata, worker, LpStart::kWarm), result);
+  const uint32_t repair_hints = ::beers::util::aux_lp_hints(lp);
+  LpSolveRequest warm = cleanupRequest(mipdata, worker, LpStart::kWarm);
+  warm.hints |= repair_hints;
+  lp.solve(warm, result);
   repair_lp_iters_ += lastRunIters(result);
   if (result.status != LpStatus::kOptimal) {
     // Same warm-basis degradation run() documents under streams of exact
     // ub=0 fixings; these LPs are tiny, so a cold re-solve is cheap.
     ++repair_retries_cold_;
-    if (lp.solve(cleanupRequest(mipdata, worker, LpStart::kCold), result) ==
-        LpReturn::kError) {
+    LpSolveRequest cold = cleanupRequest(mipdata, worker, LpStart::kCold);
+    cold.hints |= repair_hints;
+    if (lp.solve(cold, result) == LpReturn::kError) {
       last_repair_verdict = RepairVerdict::kNoVerdict;
       ++repair_lp_failed_;
       repair_time_ += mipdata.mipsolver.timer_.read() - t0;
