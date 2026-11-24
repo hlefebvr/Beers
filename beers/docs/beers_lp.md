@@ -1190,6 +1190,19 @@ backend alone and no request carries the hint.
   rows for every other request; for an auxiliary request it loads it, and
   the engine solves it with an empty basis matrix (a column with an
   improving cost and an infinite bound is a verified unbounded answer).
+- **Measured (2026-11-23, 54 instances across the families, `-r lp-lp`
+  and `-r mip-lp`, `-t 60 -j 1`, seed 0).** Kelley LP: 43 of 43 requests
+  answered (4 instances), 0 declined. Direction LP: 11 of 11 answered, 0
+  declined, every verdict as on the standard solver; on these 11 the LP
+  presolve decides the LP and the engine's clean-up takes 0 iterations.
+  The dual completion LP does not run without a user heuristic (unit test
+  and `beers_user_heur_primal` only). With the three controls off, every
+  finished cell is bitwise the build without the routes (41 lp-lp, 21
+  mip-lp). With them on, two trees move, both from the Kelley LP: the
+  engine's vertices separate another cut set with the same closure bound
+  (tree-50_1-5-5_007: 25 instead of 32 cuts, bound 10.8356, 392 -> 338
+  nodes in lp-lp, 355 -> 338 in mip-lp; tree-80_2-2-2_002: 11 instead of
+  13 cuts, bound 55.8644, 9 -> 5 nodes). Same optimum everywhere.
 - **Tally.** One row per LP in `LP routes` (`strategy cuts`,
   `follower check`, `user duals`), its declines
   in `heuristic declines`. The model build runs inside the solve, so its
