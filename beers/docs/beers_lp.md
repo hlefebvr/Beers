@@ -137,7 +137,7 @@ engine answers.
 | the same root re-solves of a model with integer columns or without pairs and of every sub-MIP | `kLpHintBilevelRoot` + `kLpHintMipTree` | `bilevel_node_lp_root_resolves` (with `bilevel_node_lp_mip_trees` on) | on |
 | the main MIP's root LP without a basis: its first solve after a model load (and after a restart's reload), with LP presolve | `kLpHintColdStart` + the hint of the model's tree nodes | `bilevel_node_lp_cold_solves` | on |
 | node LPs of trees with integer columns or without pairs and of sub-MIP trees, their separation / aging / conflict re-solves and strong-branching trials | `kLpHintMipTree` (trials: + `kLpHintTrial`) | `bilevel_node_lp_mip_trees` | on |
-| node LPs of heuristic searches on LP copies (the complementarity neighbourhood search CLNS, the dives of the stock neighbourhood heuristics) and their conflict re-solves, with their work deadline | `kLpHintDive` + the hint of the model's tree nodes | `bilevel_node_lp_dives` | on |
+| node LPs of heuristic searches on LP copies (the complementarity neighbourhood search CLNS, the dives of the stock neighbourhood heuristics), their conflict re-solves and the aging re-solve of RENS / RINS on the copy, with their work deadline | `kLpHintDive` + the hint of the model's tree nodes | `bilevel_node_lp_dives` | on |
 | the auxiliary LPs of the dual vertex search, the completion and the polish heuristic: every solve | `kLpHintAuxiliary` | `bilevel_node_lp_heuristic_lps` | on |
 | the continuous linear block LPs of the PADM heuristic: every solve | `kLpHintAuxiliary` | `bilevel_node_lp_padm_blocks` | on |
 | root complementarity probe, every solve of the probe LP after the pass's first | `kLpHintComplProbe` (+ pair-tree hint on a pure-pair model) | with the node route | on |
@@ -943,7 +943,9 @@ dives of the stock neighbourhood heuristics on models without pairs. The
 search sets a dive context on its LP around each node evaluation and around
 the conflict re-solve of an infeasible node
 (`HighsLpRelaxation::setBeersLpDiveContext`, set by `HighsSearch` when the
-search is a heuristic one, also during the root evaluation). Under it
+search is a heuristic one, also during the root evaluation), and RENS and
+RINS set it around the aging re-solve (`removeObsoleteRows`) on the
+search's copy before they build their sub-MIP from it. Under it
 `solveLpWith` gives the request the class marker `kLpHintDive` together with
 the hint the model's tree nodes carry: the pair-tree hint on a pure-pair
 main model, `kLpHintMipTree` otherwise. The workspace settings, the starts

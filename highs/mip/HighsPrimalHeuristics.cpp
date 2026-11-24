@@ -635,7 +635,11 @@ retry:
     return;
   }
 
+  // The aging re-solve on the search's LP copy takes the dive route of the
+  // search's node LPs (bilevel_node_lp_dives).
+  heurlp.setBeersLpDiveContext(true);
   heurlp.removeObsoleteRows(false);
+  heurlp.setBeersLpDiveContext(false);
   HighsInt node_reduction_factor =
       mipsolver.mipdata_->parallelLockActive()
           ? std::max(
@@ -952,7 +956,11 @@ retry:
     return;
   }
 
+  // The aging re-solve on the search's LP copy takes the dive route of the
+  // search's node LPs (bilevel_node_lp_dives).
+  heurlp.setBeersLpDiveContext(true);
   heurlp.removeObsoleteRows(false);
+  heurlp.setBeersLpDiveContext(false);
   HighsInt node_reduction_factor =
       mipsolver.mipdata_->parallelLockActive()
           ? std::max(
