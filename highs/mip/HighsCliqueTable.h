@@ -253,9 +253,15 @@ class HighsCliqueTable {
   void cliquePartition(std::vector<CliqueVar>& clqVars,
                        std::vector<HighsInt>& partitionStart);
 
+  // The greedy partition queries every remaining variable once per partition
+  // it opens, which is quadratic in the number of variables when their
+  // cliques are small.  With a mipsolver it stops at the solve's time limit
+  // and returns the trivial partition (every variable on its own), which is
+  // always valid.
   void cliquePartition(const std::vector<double>& objective,
                        std::vector<CliqueVar>& clqVars,
-                       std::vector<HighsInt>& partitionStart);
+                       std::vector<HighsInt>& partitionStart,
+                       const HighsMipSolver* mipsolver = nullptr);
 
   bool foundCover(HighsDomain& globaldom, CliqueVar v1, CliqueVar v2);
 

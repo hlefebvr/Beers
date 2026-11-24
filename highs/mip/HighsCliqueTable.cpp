@@ -951,7 +951,8 @@ void HighsCliqueTable::cliquePartition(std::vector<CliqueVar>& clqVars,
 
 void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
                                        std::vector<CliqueVar>& clqVars,
-                                       std::vector<HighsInt>& partitionStart) {
+                                       std::vector<HighsInt>& partitionStart,
+                                       const HighsMipSolver* mipsolver) {
   randgen.shuffle(clqVars.data(), clqVars.size());
 
   pdqsort_branchless(clqVars.begin(), clqVars.end(),
@@ -981,6 +982,14 @@ void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
                                     (2 * v2.val - 1) * objective[v2.col];
                            });
       lastSwappedIndex = 0;
+    }
+    if (mipsolver &&
+        mipsolver->timer_.read() >= mipsolver->options_mip_->time_limit) {
+      // Out of time: the solve stops at its next limit check, so give up the
+      // partition and return the trivial one instead of finishing the scan.
+      partitionStart.resize(numClqVars + 1);
+      std::iota(partitionStart.begin(), partitionStart.end(), 0);
+      return;
     }
     CliqueVar v = clqVars[i];
     HighsInt extensionStart = i + 1;
