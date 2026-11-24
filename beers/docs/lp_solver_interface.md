@@ -1554,7 +1554,8 @@ count.
 |---|---|
 | M1 node LP, M2 dive, M5 complementarity LNS, M6 root probing, sub-MIP node LPs | the interface, with the MIP's node-LP engine options (`createRoutedLpSolver` in the `HighsLpRelaxation` constructor; copies through `clone()`; sub-MIPs copy the options) |
 | M7 barrier recovery | the interface, no engine |
-| M10 repair LP, M12 SD probe, M13 EF | the interface, no engine |
+| M10 repair LP | the interface, with the MIP's node-LP engine options (`createRoutedLpSolver`) when `bilevel_node_lp_cold_solves` or `bilevel_node_lp_repair_lps` is on: the first uncapped solve with `kLpHintColdStart`, every other solve with `kLpHintAuxiliary` (tally row `repair`); no engine with both off |
+| M12 SD probe, M13 EF | the interface, no engine |
 | M11 λ-cleanup LP | the interface, with the MIP's node-LP engine options (`createRoutedLpSolver`) |
 | B2 Kelley | the interface, engine composite with `kLpHintAuxiliary` on every solve (`make_aux_lp` with the run's feature controls; `bilevel_node_lp_strategy_cut_lps`); no engine with the control off |
 | recession check | the interface, engine composite with `kLpHintAuxiliary` (`make_owned_lp` with the run's feature controls; `bilevel_node_lp_follower_check`); no engine with the control off |

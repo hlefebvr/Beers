@@ -139,6 +139,7 @@ engine answers.
 | node LPs of trees with integer columns or without pairs and of sub-MIP trees, their separation / aging / conflict re-solves and strong-branching trials | `kLpHintMipTree` (trials: + `kLpHintTrial`) | `bilevel_node_lp_mip_trees` | on |
 | node LPs of heuristic searches on LP copies (the complementarity neighbourhood search CLNS, the dives of the stock neighbourhood heuristics), their conflict re-solves and the aging re-solve of RENS / RINS on the copy, with their work deadline | `kLpHintDive` + the hint of the model's tree nodes | `bilevel_node_lp_dives` | on |
 | the auxiliary LPs of the dual vertex search, the completion and the polish heuristic: every solve | `kLpHintAuxiliary` | `bilevel_node_lp_heuristic_lps` | on |
+| the repair LP of a new integer-feasible point: every solve but the first uncapped one (warm re-solves, capped cold redos) | `kLpHintAuxiliary` | `bilevel_node_lp_repair_lps` | on |
 | the continuous linear block LPs of the PADM heuristic: every solve | `kLpHintAuxiliary` | `bilevel_node_lp_padm_blocks` | on |
 | root complementarity probe, every solve of the probe LP after the pass's first | `kLpHintComplProbe` (+ pair-tree hint on a pure-pair model) | with the node route | on |
 | probe pre-sniff copy and parallel side workers | `kLpHintComplProbe` | with the node route | on |
@@ -875,8 +876,16 @@ formulation LP, whose row duals give the aggregated row.
 So does the repair LP of a new integer-feasible point
 (`HighsMipSolverData::transformNewIntegerFeasibleSolution`): the first
 solve of a new repair LP carries the cold hint when it has no work cap.
-Its later warm solves and every capped solve stay with the standard
-solver.
+Its other solves are the repair route's (`bilevel_node_lp_repair_lps`,
+default on): the warm re-solve from the held basis after the bound edits
+that fix the next candidate's integer columns and pair sides, and the cold
+redo under the tick cap the warm solve left, both carry
+`kLpHintAuxiliary` and take the routes of the heuristic LPs (a solve
+without a basis the cold route, the others a warm solve on the node route's
+workspace), with the warm or remaining tick cap as the engine's work limit.
+The repair LP is built as a routed LP when either control is on; its
+composite has no cleanup lane and tallies its auxiliary requests in the
+`repair` row of `LP routes`.
 
 #### Integer-tree route
 

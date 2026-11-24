@@ -290,6 +290,8 @@ const char* lpRouteClassName(LpRouteClass cls) {
       return "follower check";
     case LpRouteClass::kUserDuals:
       return "user duals";
+    case LpRouteClass::kRepair:
+      return "repair";
   }
   return "?";
 }

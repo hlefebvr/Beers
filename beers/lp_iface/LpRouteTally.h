@@ -43,11 +43,13 @@ enum class LpRouteClass {
   kFollowerCheck, // direction LP of the follower unboundedness check
   // The dual completion LP of the user-heuristic services:
   kUserDuals,
+  // The repair LP of a rejected incumbent candidate (its re-solves):
+  kRepair,
 };
-constexpr int kLpRouteClassCount = 15;
-// The auxiliary classes: kDvs .. kUserDuals.
+constexpr int kLpRouteClassCount = 16;
+// The auxiliary classes: kDvs .. kRepair.
 constexpr int kLpRouteHeuristicFirst = int(LpRouteClass::kDvs);
-constexpr int kLpRouteHeuristicCount = 7;
+constexpr int kLpRouteHeuristicCount = 8;
 inline bool lpRouteHeuristicClass(LpRouteClass cls) {
   return int(cls) >= kLpRouteHeuristicFirst &&
          int(cls) < kLpRouteHeuristicFirst + kLpRouteHeuristicCount;

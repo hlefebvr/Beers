@@ -29,6 +29,7 @@
 #include "beers/data/env_flag.hpp"
 #include "beers/data/log_layout.hpp"
 #include "lp_data/HighsModelUtils.h"
+#include "beers/lp_iface/BeersLpBackend.h"
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpSolverInterface.h"
 #include "beers/mip/HighsComplementarityBranching.h"
@@ -4585,13 +4586,21 @@ static std::unique_ptr<LpSolverInterface> newRepairLp(
     const HighsMipSolver& mipsolver, const std::vector<double>& col_lower,
     const std::vector<double>& col_upper, const std::vector<double>& row_lower,
     const std::vector<double>& row_upper) {
-  // With the cold route on (bilevel_node_lp_cold_solves) the repair LP is a
-  // routed LP: its cold solve carries the cold hint (solve_repair).
+  // With the cold route (bilevel_node_lp_cold_solves) or the repair route
+  // (bilevel_node_lp_repair_lps) on, the repair LP is a routed LP: its cold
+  // solve carries the cold hint, its re-solves the auxiliary hint
+  // (solve_repair), tallied in the repair row.
+  const HighsOptions& options = *mipsolver.options_mip_;
   std::unique_ptr<LpSolverInterface> lp =
-      mipsolver.options_mip_->bilevel_node_lp_cold_solves
-          ? createRoutedLpSolver(*mipsolver.options_mip_)
+      options.bilevel_node_lp_cold_solves || options.bilevel_node_lp_repair_lps
+          ? createRoutedLpSolver(options)
           : createLpSolver(LpNodeEngine::kNone);
   if (!lp) return lp;
+  if (BeersLpBackend* composite = BeersLpBackend::from(lp.get())) {
+    // The node route alone: the repair LP carries no cleanup hint.
+    composite->enableCleanup(false);
+    composite->setAuxiliaryClass(LpRouteClass::kRepair);
+  }
   // HiGHS-only set-up: the MIP's minimal solve entry (optimizeLp) and the
   // profiling target it dereferences.
   if (HighsLpBackend* backend = HighsLpBackend::from(lp.get())) {
@@ -4753,11 +4762,18 @@ try_again:
           mipsolver.options_mip_->time_limit - mipsolver.timer_.read(), 0.1);
       request.work_limit = tick_cap;
       // The first solve of a new repair LP without a work cap: the cold
-      // route (a capped one stays with the standard solver).
-      if (!lp.basisValid() && tick_cap == kHighsInf &&
-          mipsolver.options_mip_->bilevel_node_lp_cold_solves &&
-          lp.routesHints(kLpHintColdStart))
-        request.hints = kLpHintColdStart;
+      // route.  Every other solve (a warm re-solve from the held basis
+      // after the bound edits, a cold redo under the remaining tick cap):
+      // the repair route, the engine's auxiliary route under the cap as
+      // its work limit.
+      if (!lp.basisValid() && tick_cap == kHighsInf) {
+        if (mipsolver.options_mip_->bilevel_node_lp_cold_solves &&
+            lp.routesHints(kLpHintColdStart))
+          request.hints = kLpHintColdStart;
+      } else if (mipsolver.options_mip_->bilevel_node_lp_repair_lps &&
+                 lp.routesHints(kLpHintAuxiliary)) {
+        request.hints = kLpHintAuxiliary;
+      }
       LpSolveResult result;
       lp.solve(request, result);
       repair_ticks += result.work;
