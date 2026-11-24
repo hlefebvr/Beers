@@ -408,6 +408,22 @@ again on the iterations and the time the request has left:
    constant.
    The workspace's infeasibility rule and tolerances stay, and its
    configuration is restored after the step.
+   In this step only (`DualSimplex::lastResort_`) the engine takes a
+   last resort where every earlier attempt declined:
+   - **A pivot below the pivot threshold.** A leaving row whose ratio-test
+     candidates are all below the pivot threshold (1e-7) is pivoted, from a
+     fresh factor, on its largest candidate down to the update tolerance
+     (1e-9); the row and column values of that pivot must agree to 1e-7
+     relative (the ordinary check is absolute and would pass any two
+     values of that size). The native dual simplex accepts candidates down
+     to 1e-9 at a fresh factor as well. Measured on general30-20-20-20-20-6
+     `-r mip-lp`: the leaving row's only candidate was a free difference
+     column reached through cut rows with coefficients near 1e-6, |alpha|
+     = 2e-8; the declined node LPs end Infeasible two pivots later, as the
+     native solver's (replay of 47 dumped declines: 25 of them declined in
+     every step from the dumped basis, all 47 are answered).
+   It acts only in a solve that the two basis restarts left Unreliable,
+   so a run whose solves never reach the step is unchanged.
 
 A step that ends with any status but Unreliable answers the solve;
 `Result::recovery` names it, `Result::recoveredFrom` the first attempt's

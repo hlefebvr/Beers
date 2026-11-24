@@ -2562,7 +2562,9 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
       cfg_.entryPerturb = true;
       perturbMagValid_ = false;
     }
+    lastResort_ = standalone;
     Result next = solveFromBasisMin(basis, r, WeightMode::kExactIfSmall, nullptr);
+    lastResort_ = false;
     if (standalone) {
       cfg_.standalone = keepStandalone;
       cfg_.entryPerturb = keepPerturb;
@@ -5338,6 +5340,20 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
     rebuildInfeasibility();
     return LoopStep::kContinue;
   }
+  if (rt == RatioTest::kRejected && lastResort_ && factor_.numUpdates() == 0) {
+    // The recovery chain's standalone step, from a fresh factor: the row's
+    // candidates are all below the pivot threshold, so take its largest one
+    // down to the update tolerance rather than leave the row unresolved.
+    in.pivotAbs = tol_.updatePivot;
+    in.pivotRel = 0;
+    in.passSmall = false;
+    if (ratio_.run(in) == RatioTest::kEntering) {
+      ++counters_.smallPivots;
+      smallPivotTaken_ = true;
+      return LoopStep::kNext;
+    }
+    rt = RatioTest::kRejected;
+  }
   if (rt == RatioTest::kRejected) {
     ++counters_.rejectedRows;
     rho_.clear();
@@ -5484,7 +5500,9 @@ DualSimplex::LoopStep DualSimplex::ftranColumn(IterLoop& L, Pivot& P) {
   }
   const double acr = alphaCol_[r];
   const double arq = alphaRow_[q];
-  if (!(std::fabs(acr - arq) <= tol_.alphaConsistency * (1 + std::fabs(acr))) ||
+  const bool small = smallPivotTaken_;
+  smallPivotTaken_ = false;
+  if (!(std::fabs(acr - arq) <= tol_.alphaConsistency * (small ? std::fabs(acr) : 1 + std::fabs(acr))) ||
       !(std::fabs(acr) >= tol_.updatePivot)) {
     ++counters_.accuracyFailures;
     ++accuracyFailuresThisSolve_;

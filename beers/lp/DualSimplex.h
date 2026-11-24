@@ -352,6 +352,7 @@ struct Counters {
   int64_t recoveryAnswered[kRecoveryCount][kDeclineCount] = {};
   int64_t recoveryIterations[kRecoveryCount] = {};
   int64_t rejectRefactors = 0;  // standalone: rejected rows retried from a fresh factor
+  int64_t smallPivots = 0;      // recovery standalone step: pivots below the pivot threshold
   int64_t rejectClears = 0;     // standalone: rejection marks cleared with only rejected rows left
   int64_t costShifts = 0;
   int64_t shiftsEdit = 0;        // releases whose d sign wants an infinite side
@@ -1515,6 +1516,11 @@ class DualSimplex {
   // Shift removals (and final dual checks) of this solve that left dual
   // infeasibility; the solve declines at the fourth.
   int shiftRounds_ = 0;
+  // The recovery chain's standalone step (recover) runs, with its last
+  // resort: a dual row whose ratio-test candidates are all below the pivot
+  // threshold pivots on the largest one from a fresh factor (chooseColumn).
+  bool lastResort_ = false;
+  bool smallPivotTaken_ = false;  // that pivot is the current one (ftranColumn)
   // The Harris tolerance, in units of tolD, of the ratio tests after the
   // first of them (tieLadder).
   static constexpr double kHarrisAfterFailedRemoval = 1e-6;
