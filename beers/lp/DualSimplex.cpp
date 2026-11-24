@@ -2562,7 +2562,9 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
       cfg_.entryPerturb = true;
       perturbMagValid_ = false;
     }
+    lastResort_ = standalone;
     Result next = solveFromBasisMin(basis, r, WeightMode::kExactIfSmall, nullptr);
+    lastResort_ = false;
     if (standalone) {
       cfg_.standalone = keepStandalone;
       cfg_.entryPerturb = keepPerturb;
@@ -4761,7 +4763,18 @@ DualSimplex::LoopStep DualSimplex::chooseRow(IterLoop& L, Pivot& P) {
   Result& res = L.res;
   int& r = P.r;
   // CHUZR.
-  {
+  r = -1;
+  // Last resort before an unproven decline: the queued rows, each right
+  // after a refactor while it is still beyond its bound.
+  while (!L.recheckRows.empty() && factor_.numUpdates() == 0) {
+    const int32_t q = L.recheckRows.back();
+    L.recheckRows.pop_back();
+    if (!rejected_[size_t(q)] && s.infeasVal[size_t(q)] > 0) {
+      r = q;
+      break;
+    }
+  }
+  if (r < 0) {
     CycleScope cs_(counters_.cycles[kCycChuzr]);
     r = selectLeavingRow();
   }
@@ -4833,6 +4846,24 @@ bool DualSimplex::primalFinish(const Request& req, Result& res, bool& done) {
   return true;
 }
 
+// The last resort before an unproven decline (lastResort_, once per
+// solve): the unproven rows were met after pivots since the last refactor
+// (the retries of chooseColumn refactor, but CHUZR then picks other rows
+// first), where the absolute rule cannot claim.  Every rejected row is
+// queued for CHUZR right after a refactor, so each is met again from a
+// fresh factor: claimed, pivoted or rejected once more.
+bool DualSimplex::recheckRejected(IterLoop& L) {
+  if (!lastResort_ || L.recheckDone || rejectedList_.empty()) return false;
+  L.recheckDone = true;
+  ++counters_.unprovenRechecks;
+  L.recheckRows.assign(rejectedList_.rbegin(), rejectedList_.rend());
+  for (int32_t q : rejectedList_) rejected_[size_t(q)] = 0;
+  rejectedList_.clear();
+  L.unprovenRejected = false;
+  factor_.flagAccuracyFailure();
+  return true;
+}
+
 DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   DualState& s = state_;
   const Request& req = L.req;
@@ -4855,6 +4886,7 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
     if (factor_.numUpdates() > 0) factor_.flagAccuracyFailure();
     return LoopStep::kContinue;
   }
+  if (!s.infeasList.empty() && unprovenRejected && recheckRejected(L)) return LoopStep::kContinue;
   if (!s.infeasList.empty()) {
     finish(res, Status::kUnreliable,
            unprovenRejected ? Decline::kUnprovenInfeasible : Decline::kPivotRejected);
@@ -5338,6 +5370,20 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
     rebuildInfeasibility();
     return LoopStep::kContinue;
   }
+  if (rt == RatioTest::kRejected && lastResort_ && factor_.numUpdates() == 0) {
+    // The recovery chain's standalone step, from a fresh factor: the row's
+    // candidates are all below the pivot threshold, so take its largest one
+    // down to the update tolerance rather than leave the row unresolved.
+    in.pivotAbs = tol_.updatePivot;
+    in.pivotRel = 0;
+    in.passSmall = false;
+    if (ratio_.run(in) == RatioTest::kEntering) {
+      ++counters_.smallPivots;
+      smallPivotTaken_ = true;
+      return LoopStep::kNext;
+    }
+    rt = RatioTest::kRejected;
+  }
   if (rt == RatioTest::kRejected) {
     ++counters_.rejectedRows;
     rho_.clear();
@@ -5427,7 +5473,16 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
       const double tol = tolP_[size_t(p)];
       const bool violated = sign < 0 ? DualState::violation(s.x[size_t(p)], trueLower(p), kLpInf, tol) > 0
                                      : DualState::violation(s.x[size_t(p)], -kLpInf, trueUpper(p), tol) > 0;
-      if (violated && farkasGap_ > tol && farkasGapError_ <= kAbsoluteRoundingShare * farkasGap_) {
+      // In the recovery chain's standalone step the claim takes the
+      // guarantee itself, -M* >= gap - errM >= (1 - kAbsoluteRoundingShare)
+      // t, in place of its two sufficient conditions (2) and (3): (2) fails
+      // on a gap equal to t up to rounding (a bound at v - tolP on a value
+      // v the LP holds, selected by the comparison of (1)), and (3) on a
+      // gap far above t whose rounding bound exceeds the share of it.  The
+      // LP is infeasible in exact arithmetic either way.
+      const bool claim = lastResort_ ? farkasGap_ - farkasGapError_ >= (1 - kAbsoluteRoundingShare) * tol
+                                     : farkasGap_ > tol && farkasGapError_ <= kAbsoluteRoundingShare * farkasGap_;
+      if (violated && claim) {
         ++counters_.absoluteClaims;
         hasRay_ = true;
         finish(res, Status::kInfeasible, Decline::kNone);
@@ -5459,6 +5514,7 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
     unprovenRejected = true;
     rejected_[size_t(r)] = 1;
     rejectedList_.push_back(r);
+    if (rejectedList_.size() >= 8 && recheckRejected(L)) return LoopStep::kContinue;
     if (rejectedList_.size() >= 8) {
       finish(res, Status::kUnreliable, Decline::kUnprovenInfeasible);
       return LoopStep::kReturn;
@@ -5484,6 +5540,20 @@ DualSimplex::LoopStep DualSimplex::ftranColumn(IterLoop& L, Pivot& P) {
   }
   const double acr = alphaCol_[r];
   const double arq = alphaRow_[q];
+  const bool small = smallPivotTaken_;
+  smallPivotTaken_ = false;
+  if (small && !(std::fabs(acr - arq) <= tol_.alphaConsistency * std::fabs(acr))) {
+    // The pivot below the threshold is not resolved by the factor: the row
+    // is rejected as the ratio test would have rejected it (no accuracy
+    // failure: the factor is fresh, the entries are only small).
+    rho_.clear();
+    alphaRow_.clear();
+    alphaCol_.clear();
+    ++counters_.rejectedRows;
+    rejected_[size_t(r)] = 1;
+    rejectedList_.push_back(r);
+    return LoopStep::kContinue;
+  }
   if (!(std::fabs(acr - arq) <= tol_.alphaConsistency * (1 + std::fabs(acr))) ||
       !(std::fabs(acr) >= tol_.updatePivot)) {
     ++counters_.accuracyFailures;
@@ -6029,6 +6099,12 @@ int DualSimplex::primalCleanup(const Request& req, bool boxedImpact) {
     const double dir = s.d[size_t(q)] < 0 ? 1.0 : -1.0;  // x_q moves this way
     factor_.solveVariable(q, alphaCol_, SolveClass::kColumn);
     // Harris two-pass primal ratio test: x_B(theta) = x_B - theta*dir*alpha.
+    // In the recovery chain's standalone step rows with |alpha| below the
+    // pivot tolerance do not block: when only such rows block, the pivot
+    // check below ends the cleanup and the solve declines.  Passed over,
+    // the rows the step leaves beyond their bounds return the solve to the
+    // dual loop (code 2), which pivots them out.
+    const double rateMin = lastResort_ ? 1e-7 : 1e-9;
     const double* const av = alphaCol_.values();
     const int32_t* const ai = alphaCol_.index();
     const int ac = alphaCol_.count();
@@ -6036,7 +6112,7 @@ int DualSimplex::primalCleanup(const Request& req, bool boxedImpact) {
     for (int a = 0; a < ac; ++a) {
       const int i = ai[a];
       const double rate = dir * av[i];
-      if (std::fabs(rate) <= 1e-9) continue;
+      if (std::fabs(rate) <= rateMin) continue;
       const int v = s.head[size_t(i)];
       const double tol = tolP_[size_t(v)];
       double t;
@@ -6062,7 +6138,7 @@ int DualSimplex::primalCleanup(const Request& req, bool boxedImpact) {
     for (int a = 0; a < ac; ++a) {
       const int i = ai[a];
       const double rate = dir * av[i];
-      if (std::fabs(rate) <= 1e-9) continue;
+      if (std::fabs(rate) <= rateMin) continue;
       const int v = s.head[size_t(i)];
       double t;
       if (rate > 0) {
@@ -6805,8 +6881,12 @@ void DualSimplex::primalRatio(PrimalLoop& L, PrimalPivot& P) {
     // The branch-free form counts the sign changes; it runs while they
     // exceed 0.4 per entry (where it starts to pay) and on every
     // 16th scan to re-measure.
+    // In the recovery chain's standalone step rows with |alpha| below the
+    // pivot tolerance do not block (as in primalCleanup); only the
+    // branching scan has that threshold.
     int signChanges = 0;
-    const bool branchFree = prBranchFree_ || (++prScans_ & 15) == 0;
+    const bool branchFree = (prBranchFree_ || (++prScans_ & 15) == 0) && !lastResort_;
+    const double rateMin = lastResort_ ? 1e-7 : 1e-9;
     if (branchFree) {
       if (prPert_.size() < size_t(ac)) prPert_.resize(size_t(ac));
       int np = 0;
@@ -6839,7 +6919,7 @@ void DualSimplex::primalRatio(PrimalLoop& L, PrimalPivot& P) {
       for (int a = 0; a < ac; ++a) {
         const int i = ai[a];
         const double rate = dir * av[i];
-        if (std::fabs(rate) <= 1e-9) continue;
+        if (std::fabs(rate) <= rateMin) continue;
         const int v = head[i];
         const double tol = tolP[v];
         double t;

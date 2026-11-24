@@ -1589,6 +1589,17 @@ if(BUILD_BEERS)
       --dump "${CMAKE_CURRENT_SOURCE_DIR}/lp_dumps/trial-rndgraph-80_1-3-3_007.blpd")
   set_tests_properties(beers_lp_primal_finish_replay PROPERTIES TIMEOUT 300)
 
+  # The last resorts of the recovery chain's standalone step: dumped
+  # integer-tree node LPs that the engine declined in every step of the
+  # chain are answered by the standalone step, with the standard solver's
+  # status (and objective).
+  add_test(NAME beers_lp_last_resort_replay
+    COMMAND ${Python3_EXECUTABLE}
+      "${CMAKE_CURRENT_SOURCE_DIR}/check_lp_last_resort.py"
+      --replay "$<TARGET_FILE:beers-lp-replay>"
+      --dumps "${CMAKE_CURRENT_SOURCE_DIR}/lp_dumps")
+  set_tests_properties(beers_lp_last_resort_replay PROPERTIES TIMEOUT 600)
+
   # Face-canonical LP lane: BEERS_FACE_CANON_STATS keeps forced-face
   # solves bit-identical; the node-basis start rule fires on the cleanup
   # lane and natively and keeps the optimum.

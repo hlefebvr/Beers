@@ -408,6 +408,62 @@ again on the iterations and the time the request has left:
    constant.
    The workspace's infeasibility rule and tolerances stay, and its
    configuration is restored after the step.
+   In this step only (`DualSimplex::lastResort_`) the engine takes four
+   last resorts where every earlier attempt declined:
+   - **A pivot below the pivot threshold.** A leaving row whose ratio-test
+     candidates are all below the pivot threshold (1e-7) is pivoted, from a
+     fresh factor, on its largest candidate down to the update tolerance
+     (1e-9); the row and column values of that pivot must agree to 1e-7
+     relative (the ordinary check is absolute and would pass any two
+     values of that size); a pivot the factor does not resolve to that
+     agreement rejects the row as the ratio test would have, without an
+     accuracy failure (three of those declined satellites1-25_50_50 node
+     LPs for accuracy). The native dual simplex accepts candidates down
+     to 1e-9 at a fresh factor as well. Measured on general30-20-20-20-20-6
+     `-r mip-lp`: the leaving row's only candidate was a free difference
+     column reached through cut rows with coefficients near 1e-6, |alpha|
+     = 2e-8; the declined node LPs end Infeasible two pivots later, as the
+     native solver's (replay of 47 dumped declines: 25 of them declined in
+     every step from the dumped basis, all 47 are answered).
+   - **The unproven rows met again from a fresh factor.** A row without a
+     ratio-test candidate whose ray passes the absolute rule's tests except
+     freshness (section 4.7 of [beers_lp.md](beers_lp.md)) is retried from
+     a refactor, but CHUZR then picks other rows first, so the row comes
+     back after a few pivots and is never met fresh; after eight such rows
+     the solve declined. Before that decline (and before the Optimal exit's
+     decline with only unproven rows left) the rejected rows are queued
+     once and CHUZR takes them first after a refactor, each while it is
+     still beyond its bound: claimed, pivoted or rejected again.
+     cmflsp50-24-8-8_0_100 `-r mip-lp` (11166 rows): gaps of 64 to 560
+     against tolerances of 1e-6 to 4e-6, rounding bounds below 4e-7, every
+     row met 2 to 5 updates after its refactor; with the recheck all 18
+     dumped declines end Infeasible (the native solver: Infeasible on 6,
+     Unknown on 12).
+   - **The absolute rule's guarantee as the claim.** The absolute rule
+     claims with (2) gap > t and (3) errM <= 1e-6 gap, two sufficient
+     conditions for -M* >= gap - errM >= (1 - 1e-6) t (section 4.7 of
+     [beers_lp.md](beers_lp.md)). The step claims with that inequality
+     itself: (2) fails on a gap equal to t up to rounding, which the row
+     selection calls violated (plusBCPIns_8_7_9, general20-30-10-20-20-1
+     `-r mip-lp`: x = 2 + 2e-6 against the bound 2, x = 8 + 8.97e-6 against
+     8), and (3) on a gap far above t whose rounding bound exceeds the share
+     (satellites1-25_50_50: gap 3.75, errM 2.9e-5, tolerance 1e-6). Each LP
+     is infeasible in exact arithmetic; the native solver claims them.
+   - **Primal ratio-test entries below the pivot tolerance do not block**
+     (the primal cleanup after a shift removal, primal phase 2). An
+     entering column blocked only by such a row ended the cleanup (|alpha|
+     < 1e-7, code 1) and the solve declined for dual infeasibility after the
+     shift removal. Passed over, the row ends beyond its bound by the step
+     times its tiny rate, the cleanup returns to the dual loop (code 2),
+     which pivots it out. general30-30-30-20-20-3 `-r mip-lp`: the entering
+     column was blocked by a row with |alpha| = 3.3e-8 at a primal slack of
+     2.7e-5; the two reproducing dumps end Optimal at the native solver's
+     objective. Taking the small pivot instead (as in the dual loop) also
+     answered them, but on dumped cleanup-lane LPs replayed in the node
+     configuration it reached a verified Optimal 4e-4 below the native
+     optimum: the passed-over row is the safer rule.
+   Every one of them acts only in a solve that the two basis restarts left
+   Unreliable, so a run whose solves never reach the step is unchanged.
 
 A step that ends with any status but Unreliable answers the solve;
 `Result::recovery` names it, `Result::recoveredFrom` the first attempt's

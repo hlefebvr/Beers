@@ -1548,6 +1548,20 @@ is an `LpSolverInterface` of the selected backend; with
   instances), 245 unproven infeasibility, 144 pivot rejected and 10 dual
   infeasible after the shift removal; drift and unproven infeasibility
   are outside the restarts.
+- The standalone step has four last resorts of its own (design, section
+  7.2): a leaving row whose ratio-test candidates are all below the pivot
+  threshold pivots on the largest one down to the update tolerance, from a
+  fresh factor; the rows rejected as unproven are met once more right after
+  a refactor, where the absolute rule (section 4.7) can claim, before the
+  solve declines; the absolute rule claims by its guarantee, gap - errM >=
+  (1 - 1e-6) t, in place of its two sufficient conditions; in the primal ratio tests of the cleanup after the shift
+  removal and of primal phase 2 entries below the pivot tolerance do not
+  block. They act only inside the step, so trees without a solve that
+  reaches it are unchanged. On the 32 instances whose integer-tree, tree,
+  probe and root solves reached the built-in solver in the 434 campaigns
+  (2026-11-24, 300 s, seed 0) the built-in solves fall from 330 to 83, and
+  from 271 to 10 without enigma-0.900000 `-r lp-lp`, whose remaining ones
+  are cleanup-lane LPs the certified rule leaves unproven (section 4.7).
 - Declines are rare: campaign `e27aef395` had 157 of 4.78 M node LPs
   (espresso) and 161 of 8.23 M (lungo). The relaxed Farkas rule (2026-11-10, node
   lanes until 2026-11-15) raised the unproven-infeasibility declines (338 ->
@@ -1583,7 +1597,9 @@ b_j the bound each z_j pairs with,
   factor is retried (x_B and d recomputed, no update since); then, with
   t = tolP / scale_p the tolerance by which the row was selected, the claim
   needs (1) p beyond its true bound by the row selection's own comparison,
-  (2) gap > t and (3) errM <= 1e-6 gap. An absolute gap, not one
+  (2) gap > t and (3) errM <= 1e-6 gap (in the recovery chain's standalone
+  step (1) and gap - errM >= (1 - 1e-6) t, the guarantee (2) and (3)
+  give; design, section 7.2). An absolute gap, not one
   charged tolP times the ray's norm. A ray on an infinite side beyond
   rounding never claims. Cost shifts and perturbations do not enter: the
   no-candidate outcome depends on the pivotal row and the bounds only.
