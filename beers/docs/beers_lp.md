@@ -520,9 +520,11 @@ Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-repres
 ### 4.1 Node lane (pair tree)
 
 - **Shape.** The node engine accepts a request only if it is warm, dual
-  simplex, no presolve, positive iteration and time limits, no raised
-  interrupt, no crossed bound and no node-LP trace armed. Anything else is
-  native. A work limit or work deadline is no shape rule: the engine
+  simplex, no presolve, a positive iteration limit, no raised interrupt, no
+  crossed bound and no node-LP trace armed. Anything else is native. A
+  request whose time is used up (time limit 0, the last solves of a run at
+  its time limit) is the engine's: it answers the time limit at its first
+  time check, or the optimum when the solve ends before it. A work limit or work deadline is no shape rule: the engine
   answers such a request under a work limit of its own (section 4.2, dive
   route, "Work deadline"; the same rule for every class).
 - **Workspace and states.** One resident workspace per adapter (the model
@@ -849,8 +851,9 @@ standard solver's presolved solve answers it: `kTimeLimit` /
 
 Shape rules (a request that fails one goes to the standard solver whole,
 tallied `unshaped` by rule): no basis in the backend, dual or primal
-simplex, an iteration and a time limit left, no raised interrupt, nothing
-that needs the standard solver (callback chain, crossed bounds). A
+simplex, an iteration limit left, no raised interrupt, nothing that needs
+the standard solver (callback chain, crossed bounds). A request whose time is used up is answered
+TimeLimit without a basis, as the standard solver's presolved solve ends. A
 work-limited request is not taken (`clamped`). A decline (no stage
 answered) hands the request to the standard solver, which starts from the
 postsolved basis when the clean-up declined and runs its own presolved
@@ -1232,8 +1235,9 @@ engine of its own.
 
 - **Shape.** Either objective sense, dual simplex (a primal request only as
   the cold primal start from a basis the caller just set), no presolve, no
-  crossed bound, no trace or callback chain, positive limits, no raised
-  interrupt.
+  crossed bound, no trace or callback chain, a positive iteration limit,
+  no raised interrupt (a request whose time is used up runs into the
+  engine's first time check).
 - **Work limit.** A request with a work limit or work deadline (the root
   overlay's cleanup LP, the cleanup LPs of a deterministic neighbourhood
   search, the face LP under its relaxation's deadline) is answered by the

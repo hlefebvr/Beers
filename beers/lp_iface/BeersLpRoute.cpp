@@ -994,9 +994,11 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
       (resolved_method == LpMethod::kDualSimplex || aux_primal) &&
       (attempt.aux || request.presolve != LpToggle::kOn) &&
       iteration_limit > 0 &&
+      // (a request whose time is used up is the engine's as well: it
+      // answers the time limit, or the optimum it reaches before its
+      // first time check)
       (request.time_limit < kLpInf ||
        standard().solveDefaults().time_limit == kLpInf) &&
-      request.time_limit > 0 &&
       (!request.interrupt ||
        !request.interrupt->load(std::memory_order_relaxed));
   // a complementarity probe re-solve (its own LP object); without the
@@ -1318,8 +1320,7 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
   else if (request.interrupt &&
            request.interrupt->load(std::memory_order_relaxed))
     rule = LpRouteRefusal::kInterrupt;
-  else if (request.time_limit <= 0 ||
-           (request.time_limit == kLpInf && defaults.time_limit < kLpInf))
+  else if (request.time_limit == kLpInf && defaults.time_limit < kLpInf)
     rule = LpRouteRefusal::kTimeLimit;
   else
     refused = false;
@@ -1399,9 +1400,11 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
     failed_reason = reason;
   };
 
-  // A work-limited request that arrives with nothing left.
+  // A work-limited request that arrives with nothing left, and a request
+  // whose time is used up (the standard solver's answer to both).
   if (work_limited && work_remaining() <= 0)
     return answer_without_basis(LpStatus::kWorkLimit);
+  if (request.time_limit <= 0) return answer_without_basis(LpStatus::kTimeLimit);
 
   // ---- Reduction, reduced LP, postsolved basis ----
   const bool presolve =

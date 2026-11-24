@@ -76,8 +76,6 @@ bool BeersLpCleanupLane::shaped(const LpSolveRequest& request,
   if (request.presolve == LpToggle::kOn) return false;
   rule = LpRouteRefusal::kIterationLimit;
   if (iteration_limit <= 0) return false;
-  rule = LpRouteRefusal::kTimeLimit;
-  if (request.time_limit <= 0) return false;
   rule = LpRouteRefusal::kInterrupt;
   if (request.interrupt && request.interrupt->load(std::memory_order_relaxed))
     return false;
