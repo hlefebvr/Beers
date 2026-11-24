@@ -12,8 +12,10 @@
 // costs; either objective sense.  Contract: Optimal (verified), Infeasible
 // only with a Farkas ray verified with every bound relaxed by tolP (as on
 // the node lane), Unbounded only verified, Cutoff, the caller's iteration
-// and time limits and Interrupted; Unreliable / NotSolved and the engine's
-// internal cap fall back to ONE native solve warm from the engine's basis.
+// and time limits and Interrupted; a solve that would end Unreliable runs
+// the engine's recovery chain first (Config::recoverDeclines), and what is
+// left, Unreliable / NotSolved and the engine's internal cap, falls back
+// to ONE native solve warm from the engine's basis.
 // A cold or long solve stays on the lane: cold solves, and warm ones from
 // the long-solve count on (see solve), run the engine's exact weights.  No entry perturbation below 1000 rows
 // (kLanePerturbRows).  The native model is always kept current (the

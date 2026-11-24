@@ -132,6 +132,9 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
       ds->config().perturbColdSolves = true;
       ds->config().perturbFreeAbort = 0;
     }
+    // A decline costs a standard solve and the lane's next cold start:
+    // the engine restarts by itself first (DualSimplex::recover).
+    ds->config().recoverDeclines = true;
     // One copy of the standard model per lane engine; solves read the
     // bounds and costs through the views.  The engine's infinity is
     // kLpInfiniteBound, the interface's bound contract.

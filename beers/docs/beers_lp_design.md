@@ -369,8 +369,8 @@ for every primal entry). Primal infeasible: primal phase 1
 ## 7.2 Recovery before a decline
 
 With `Config::recoverDeclines` (set by the node route for every workspace
-it builds: pair trees, probe copies, root re-solves, integer trees; off on
-the cleanup lane and for standalone solves) a solve that would end
+it builds: pair trees, probe copies, root re-solves, integer trees, and by
+the cleanup lane for its engine; off for standalone solves) a solve that would end
 Unreliable restarts by itself first (`DualSimplex::recover`). A declined
 attempt leaves a basis and the LP's current bounds and costs. What it
 cannot continue from is its own bookkeeping: cost shifts whose removal

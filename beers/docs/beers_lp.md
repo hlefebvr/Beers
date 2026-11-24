@@ -1292,9 +1292,15 @@ engine of its own.
 - **Results.** Optimal, Infeasible (with a verified ray), Unbounded
   (verified), ObjectiveCutoff, and the caller's IterationLimit, TimeLimit
   and Interrupted are answered.
-- **Fallback.** Unreliable or NotSolved and the engine's own cap (booked
-  as a stall decline) fall back to one native solve warm from the engine's
-  basis. No iteration count of the lane's own sends a solve there; the
+- **Recovery, then fallback.** A solve that would end Unreliable restarts
+  by itself first, through the engine's recovery chain (the reached basis,
+  the entry basis, a standalone solve;
+  [design, section 7.2](beers_lp_design.md#72-recovery-before-a-decline)),
+  as on the node route. What is left, Unreliable or NotSolved after the
+  chain and the engine's own cap (booked as a stall decline), falls back
+  to one native solve warm from the engine's basis. The chain's
+  standalone step perturbs the costs as the native fallback does; the
+  lane's own solves keep their perturbation rule. No iteration count of the lane's own sends a solve there; the
   λ-cleanup worker's back-off skips calls after one that ended at the
   caller's iteration limit ([lambda_cleanup.md](lambda_cleanup.md)).
 - **Vertex.** The lane's answer is the vertex its pivot history reaches
