@@ -298,6 +298,9 @@ void userDuals() {
         request.hints = aux_lp_hints(*lp);
         request.work_limit = 1e9;
         request.time_limit = 60;
+        // Odd rounds start cold, as the repair LP re-solves a warm solve
+        // without an optimum: the engine answers that request as well.
+        request.start = round % 2 ? LpStart::kCold : LpStart::kWarm;
         LpSolveResult& result = arm == 0 ? a : b;
         result.status = LpStatus::kError;
         // On a thread of its own, as the services solve it.

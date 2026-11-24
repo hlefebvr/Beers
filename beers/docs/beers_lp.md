@@ -1250,6 +1250,13 @@ backend alone and no request carries the hint.
   configured by its site, so it takes the unconfigured instance
   (`make_owned_lp(controls, owner)`) and keeps the backend's work
   accounting.
+- **Cold start.** A request with `LpStart::kCold` on an LP that holds a
+  basis (the repair LP's re-solve after a warm solve without an optimum)
+  drops the basis and the factorization, as the standard solver does for
+  it, and takes the cold route from the slack basis; it used to fail the
+  node route's start rule and ran on the built-in simplex
+  (s250r10_0_100 `-r lp-lp`: one such re-solve, the run's only built-in
+  simplex solve; 2026-11-24).
 - **No rows.** A follower without rows of its own gives a direction LP
   over bounds alone. The node route's workspace refuses a model without
   rows for every other request; for an auxiliary request it loads it, and

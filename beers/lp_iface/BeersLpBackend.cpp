@@ -784,6 +784,13 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
                                              : LpRouteClass::kCold,
           result))
     return LpReturn::kOk;
+  // A heuristic's auxiliary LP asked to start cold (the repair LP's
+  // re-solve after a warm solve without an optimum): the basis and the
+  // factorization go, as the standard solver drops them for such a
+  // request, and the cold route answers it from the slack basis.
+  if (route_->enabled && (request.hints & kLpHintAuxiliary) &&
+      request.start == LpStart::kCold && basisValid())
+    clearSolverState();
   if (route_->enabled &&
       ((request.hints & kLpHintColdStart) ||
        ((request.hints & kLpHintAuxiliary) && !basisValid()))) {
