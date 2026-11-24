@@ -1472,22 +1472,19 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
         if (work_limited)
           engine_request.workLimit =
               std::max(0.0, work_remaining()) / kBeersLpTickScale;
-        // A primal request runs the engine's primal simplex, except on a
-        // reduced LP without costs.  The MIP asks for the primal simplex on
-        // a cold zero-cost root because the standard dual simplex has no
-        // descent measure there (every basis is dual feasible and every
-        // ratio ties at zero).  The standalone engine perturbs every
-        // structural at entry, so its dual simplex has one; from the slack
-        // basis it is the faster of the two here (neos-873061's reduced
-        // root, 4846 rows: dual 10.4k iterations, 0.8 s; primal 75.7k,
-        // 16 s; the standard solver's presolved primal 8.0k, 2.1 s).  Any
-        // feasible basis of such an LP is optimal, so the answer is the
-        // same LP optimum.
-        const bool costed =
-            std::any_of(model.col_cost.begin(), model.col_cost.end(),
-                        [](double c) { return c != 0; });
-        if (method == LpMethod::kPrimalSimplex && costed)
-          engine_request.method = beers::lp::Method::kPrimal;
+        // The reduced LP is solved from the slack basis by the engine's
+        // dual simplex whatever the requested method: a request asks for
+        // the primal simplex for a start it holds primal feasible (the
+        // alternation of PADM, which only changes costs) or because the
+        // standard dual simplex has no descent measure on a cold zero-cost
+        // root, and neither holds here: the slack basis is no primal
+        // feasible start, and the standalone engine perturbs every
+        // structural at entry.  The answer is the same LP optimum.  From
+        // the slack basis the engine's primal simplex (phase 1, then phase
+        // 2) took a multiple of the dual's iterations on every measured
+        // LP: neos-873061's zero-cost reduced root (4846 rows) 75.7k
+        // against 10.4k, mushroom-best's PADM 1st block (8577 reduced
+        // rows) 10734 against 5617 and 12819 against 218 (2026-11-24).
         beers::lp::Edits bounds;
         bounds.full = true;
         bounds.colLower = model.col_lower.data();
@@ -1614,7 +1611,9 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
   LpCount attempted = 0;
   const int64_t loads_before = stats.loads;
   cold_solve = true;
-  cold_primal = !basis_installed && method == LpMethod::kPrimalSimplex;
+  // From the slack basis the dual simplex first, whatever the method (see
+  // the reduced LP above); the primal simplex answers what it gives up on.
+  cold_primal = false;
   carried = basis_installed;
   // (test hook: an answered solve of a failing stage is discarded as a
   // rejected-pivot decline)

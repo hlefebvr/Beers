@@ -836,14 +836,19 @@ stages:
    reduced LP from the slack basis in the standalone configuration: the
    certified infeasibility rule, the standalone recoveries and the
    standalone entry perturbation (design, sections 6 and 7), under the
-   request's iteration limit, time limit and interrupt flag. A primal
-   request runs the engine's primal simplex, except on a reduced LP
-   without costs, which the engine's dual simplex solves: the MIP asks
-   for the primal simplex on a cold zero-cost root because the standard
-   dual simplex has no descent measure there, while the standalone entry
-   perturbation gives every structural a cost (neos-873061's reduced root,
-   4846 rows: dual 10.4k iterations, 0.6 s; primal 75.7k, 16 s; the
-   standard solver's presolved primal 8.0k, 2.1 s; 2026-11-23).
+   request's iteration limit, time limit and interrupt flag, with the
+   dual simplex whatever the requested method. A request asks for the
+   primal simplex for a start it holds primal feasible (PADM's
+   alternation) or because the standard dual simplex has no descent
+   measure on a cold zero-cost root; the slack basis is no such start, and
+   the standalone entry perturbation gives every structural a cost. From
+   the slack basis the engine's primal simplex took a multiple of the
+   dual's iterations on every measured LP: neos-873061's zero-cost reduced
+   root (4846 rows) 75.7k iterations, 16 s against 10.4k, 0.6 s (the
+   standard solver's presolved primal 8.0k, 2.1 s; 2026-11-23);
+   mushroom-best's PADM 1st block (8577 reduced rows), whose first solves
+   of the two PADM runs are primal requests, 10734 against 5617 and 12819
+   against 218 (2026-11-24).
 3. **Postsolve.** `expandReduced` undoes the postsolve stack on the reduced
    optimum (values, duals, basis) and refines the basis from the postsolved
    point, as the standard solver does before its own clean-up solve. The
@@ -870,7 +875,8 @@ removed, the reduction decides the LP, a reduced LP without rows or
 without columns) and when the reduced LP gives no optimal basis otherwise
 (unbounded, an engine decline), the workspace solves the original LP from
 the slack basis, so an infeasible LP there gets its Farkas ray from the
-engine. When that dual solve declines,
+engine. That solve is the dual simplex for a primal request too (as
+the reduced LP's); when it declines,
 the primal simplex runs from the slack basis once; it is the path that
 answers an unbounded LP (a verified feasible point with a verified ray,
 status `kUnbounded`).
@@ -1165,7 +1171,7 @@ Off, the block is the standard backend alone and no request carries the hint.
 
 | PADM step | request | route |
 |---|---|---|
-| first solve of a block (root run; a node run's instance is persistent) | no basis, LP presolve on, dual simplex (primal for a 1st block first solved after the alternation's method switch), a tick clamp when the run has one | cold route: reduction, reduced LP, clean-up of the original LP; the clamp is the engine's work limit in both stages |
+| first solve of a block (root run; a node run's instance is persistent) | no basis, LP presolve on, dual simplex (primal for a 1st block first solved after the alternation's method switch), a tick clamp when the run has one | cold route: reduction, reduced LP (the dual simplex for a primal request too), clean-up of the original LP; the clamp is the engine's work limit in both stages |
 | alternation: new costs for every column, re-solve | basis held, primal simplex, tick clamp, the lanes' stop flag as interrupt | warm solve on the node route's workspace; the cost edit hands the engine the current costs |
 | objective cut: a new row, later a tighter right-hand side | basis held, primal simplex | the new row is a structural edit of the composite, the right-hand side a row-side edit |
 | warm state of the alternate run (`restore_warm_state`) | `setBasis`, then a solve | a cold restore on the workspace |
@@ -2160,7 +2166,7 @@ contracts are in the documents named.
 | primal simplex from any basis (`Method::kPrimal`, primal phase 1): 240 generated LPs (feasible, infeasible, unbounded; every bound type, degenerate, scaled, both senses) from the slack basis, a random basis and warm after bound edits against the native dual and primal simplex, with independent KKT, Farkas and primal-ray checks; targeted cases (infeasible slack basis, given infeasible basis, degenerate end, free columns, equality rows, infeasible, unbounded after phase 1, `kPrimalIfFeasible`, limits inside phase 1 and their continuation); a 3000 x 4000 LP by kPrimal and kDual | `beers_unit_lp_primal` |
 | no incremental verification accepts what the full pass rejects (cross-check on synthetic sequences and the fixture trace) | `beers_unit_lp_verify_cache`, `_fixture` |
 | no engine state shared across threads | `beers_unit_lp_threads` |
-| cold route: the reduction service of the standard backend alone (a smaller minimisation with the LP's optimal value; its optimal basis postsolves to a basis the original LP needs next to no pivot from; no solver state touched); cold solves with presolve on the check LPs against the standard solver (status, objective to 1e-9, a basis with m basic variables, activities within the row bounds, factor rows, a warm re-solve after a bound edit); a maximisation against its minimisation twin, duals in the model's sense; infeasible LPs with a Farkas ray that proves, with and without presolve; an unbounded LP answered with a feasible point, with and without presolve; an iteration limit inside the reduced LP answered without a basis and readable through `currentSolveState`; a primal request; a request on an LP that holds a basis refused by the start rule; the root route continuing on the cold solve's state without a second load; declines by fault injection (a failed reduced solve answered from the slack basis; a failed clean-up answered by the standard solver from the postsolved basis; a failed solve from slack handed over whole; the tally by stage and reason) | `beers_unit_lp_cold_route` (`beers-test-lp-cold-route`) |
+| cold route: the reduction service of the standard backend alone (a smaller minimisation with the LP's optimal value; its optimal basis postsolves to a basis the original LP needs next to no pivot from; no solver state touched); cold solves with presolve on the check LPs against the standard solver (status, objective to 1e-9, a basis with m basic variables, activities within the row bounds, factor rows, a warm re-solve after a bound edit); a maximisation against its minimisation twin, duals in the model's sense; infeasible LPs with a Farkas ray that proves, with and without presolve; an unbounded LP answered with a feasible point, with and without presolve; an iteration limit inside the reduced LP answered without a basis and readable through `currentSolveState`; a primal request answered by the dual simplex's solve; a request on an LP that holds a basis refused by the start rule; the root route continuing on the cold solve's state without a second load; declines by fault injection (a failed reduced solve answered from the slack basis; a failed clean-up answered by the standard solver from the postsolved basis; a failed solve from slack handed over whole; the tally by stage and reason) | `beers_unit_lp_cold_route` (`beers-test-lp-cold-route`) |
 | dive route: copies agree with the standard solver; a copy on the shared table solves bitwise as a copy that loaded the model; no sharing after a cost edit or a row event; a work limit or deadline that binds ends at the work-limit status with the charged work within 1.1 x the limit, and the solve continues to the optimum; six copies on six threads on one table reproduce their serial traces bitwise | `beers_unit_lp_node_lp` cases `diveRoute`, `diveWorkCap`, `diveCopiesThreads` |
 | dive route on and off prove the same optimum, the on arm answering dive node LPs under their work deadline on shared tables; at three threads in wall-clock mode (PADM on) | `beers_lp_dives_{bmilplib_110_10,bmilplib_410_8,miplp_bmilplib_110_10,j3_rndgraph-25_1-3-3_002}` |
 | cleanup lane under a work limit or deadline: a limit that binds ends at the work-limit status with the charged work within 1.1 x the limit, a valid basis and no standard solve; the next lane solve continues warm to the optimum; a work-limited tree request stops as the dive request does | `beers_unit_lp_node_lp` cases `cleanupWorkCap`, `diveWorkCap` |

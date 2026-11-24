@@ -407,9 +407,9 @@ void unboundedRoot() {
 }
 
 // Limits and the method: an iteration limit that ends the reduced LP's
-// solve is answered without a basis; a primal request is answered by the
-// engine's primal simplex (its dual simplex on an LP without costs); a
-// request on an LP that holds a basis is not a cold solve.
+// solve is answered without a basis; a primal request is answered from the
+// slack basis by the engine's dual simplex, as a dual request; a request on
+// an LP that holds a basis is not a cold solve.
 void limitsAndShape() {
   LpModel m;
   check(readCheckLp("25fv47", m), "read");
@@ -435,18 +435,25 @@ void limitsAndShape() {
           "solved after the limit");
   }
   {
-    Composite engine, reference;
+    Composite engine, reference, dual;
     setup(engine, m, true);
     setup(reference, m, true);
+    setup(dual, m, true);
     reference.enableNodeLp(false);
     const LpSolveResult a = coldSolve(engine, kLpHintColdStart | kLpHintMipTree,
                                       LpMethod::kPrimalSimplex),
                         b = coldSolve(reference,
                                       kLpHintColdStart | kLpHintMipTree,
-                                      LpMethod::kPrimalSimplex);
+                                      LpMethod::kPrimalSimplex),
+                        d = coldSolve(dual, kLpHintColdStart | kLpHintMipTree);
     check(a.status == LpStatus::kOptimal && near(a.objective, b.objective, 1e-9),
           "primal request");
     check(a.route == LpSolveRoute::kSpecialised, "primal request answered");
+    check(engine.nodeStats().cold_reduced_iterations > 0 &&
+              engine.nodeStats().cold_reduced_iterations ==
+                  dual.nodeStats().cold_reduced_iterations &&
+              a.simplex_iterations == d.simplex_iterations,
+          "primal request: the dual simplex's solve");
     // A second request with the hint: the LP holds a basis now.
     LpRouteCounts before, after;
     lpRouteTallyRead(before);
