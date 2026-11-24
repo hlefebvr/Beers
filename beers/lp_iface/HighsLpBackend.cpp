@@ -1163,6 +1163,7 @@ LpReturn HighsLpBackend::applyRequest(const LpSolveRequest& request,
   saved.solver_set = false;
   saved.presolve_set = false;
   saved.run_crossover_set = false;
+  saved.ipm_basis_cleanup_set = false;
 
   if (request.time_limit < kLpInf) {
     saved.time_limit = options.time_limit;
@@ -1207,6 +1208,11 @@ LpReturn HighsLpBackend::applyRequest(const LpSolveRequest& request,
     status = worseStatus(
         status, highs_.setOptionValue("run_crossover",
                                       lp_iface_highs::toggleString(request.crossover)));
+  }
+  if (request.crossover_cleanup == LpToggle::kOff &&
+      highs_.ipmBasisCleanup()) {
+    saved.ipm_basis_cleanup_set = true;
+    highs_.setIpmBasisCleanup(false);
   }
   if (request.method != LpMethod::kDefault) {
     saved.solver = options.solver;
@@ -1274,6 +1280,7 @@ void HighsLpBackend::restoreRequest(const SavedOptions& saved) {
   if (saved.presolve_set) highs_.setOptionValue("presolve", saved.presolve);
   if (saved.run_crossover_set)
     highs_.setOptionValue("run_crossover", saved.run_crossover);
+  if (saved.ipm_basis_cleanup_set) highs_.setIpmBasisCleanup(true);
   if (saved.simplex_strategy_set)
     highs_.setOptionValue("simplex_strategy", saved.simplex_strategy);
   if (saved.solver_set) highs_.setOptionValue("solver", saved.solver);

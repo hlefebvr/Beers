@@ -1735,7 +1735,8 @@ HighsStatus Highs::calledOptimizeModel() {
             "Problem status detected on presolve: %s\n",
             modelStatusToString(HighsModelStatus::kUnboundedOrInfeasible)
                 .c_str());
-        if (options_.allow_unbounded_or_infeasible) {
+        if (options_.allow_unbounded_or_infeasible ||
+            (!ipm_basis_cleanup_ && useIpm(options_.solver))) {
           setHighsModelStatusAndClearSolutionAndBasis(
               HighsModelStatus::kUnboundedOrInfeasible);
           return returnFromOptimizeModel(return_status, undo_mods);
@@ -1889,49 +1890,61 @@ HighsStatus Highs::calledOptimizeModel() {
               return returnFromOptimizeModel(HighsStatus::kError, undo_mods);
             options_.highs_debug_level = save_highs_debug_level;
           }
-          // Save the options to allow the best simplex strategy to
-          // be used
-          HighsOptions save_options = options_;
-          const bool full_logging = false;
-          if (full_logging) options_.log_dev_level = kHighsLogDevLevelVerbose;
-          // Force the use of simplex to clean up
-          options_.solver = kSimplexString;
-          options_.simplex_strategy = kSimplexStrategyChoose;
-          // Ensure that the parallel solver isn't used
-          options_.simplex_min_concurrency = 1;
-          options_.simplex_max_concurrency = 1;
-          // Use any pivot threshold resulting from solving the presolved LP
-          if (factor_pivot_threshold > 0)
-            options_.factor_pivot_threshold = factor_pivot_threshold;
-          // The basis returned from postsolve is just basic/nonbasic
-          // and EKK expects a refined basis, so set it up now
-          refineBasis(incumbent_lp, solution_, basis_);
-          // Scrap the EKK data from solving the presolved LP
-          ekk_instance_.invalidate();
-          ekk_instance_.lp_name_ = "Postsolve LP";
-          // Set up the iteration count and timing records so that
-          // adding the corresponding values after callSolveLp gives
-          // difference
-          postsolve_iteration_count = -info_.simplex_iteration_count;
-          solveLp(incumbent_lp,
-                  "Solving the original LP from the solution after postsolve",
-                  this_solve_original_lp_time);
-          // Determine the iteration count
-          postsolve_iteration_count += info_.simplex_iteration_count;
-          //
-          return_status = HighsStatus::kOk;
-          return_status = interpretCallStatus(options_.log_options, call_status,
-                                              return_status, "callSolveLp");
-          // Recover the options
-          options_ = save_options;
-          if (return_status == HighsStatus::kError)
-            return returnFromOptimizeModel(return_status, undo_mods);
-          this->run_data_.num_simplex_iterations_after_postsolve =
-              postsolve_iteration_count;
-          if (postsolve_iteration_count > 0)
-            highsLogUser(options_.log_options, HighsLogType::kInfo,
-                         "Required %d simplex iterations after postsolve\n",
-                         int(postsolve_iteration_count));
+          if (!ipm_basis_cleanup_ && useIpm(options_.solver)) {
+            // The caller finishes the solve (setIpmBasisCleanup): the
+            // postsolved crossover basis as it stands, refined, with the
+            // solution postsolve recovered; optimality is not confirmed.
+            refineBasis(incumbent_lp, solution_, basis_);
+            ekk_instance_.invalidate();
+            model_status_ = HighsModelStatus::kUnknown;
+            this->run_data_.num_simplex_iterations_after_postsolve = 0;
+          } else {
+            // Save the options to allow the best simplex strategy to
+            // be used
+            HighsOptions save_options = options_;
+            const bool full_logging = false;
+            if (full_logging)
+              options_.log_dev_level = kHighsLogDevLevelVerbose;
+            // Force the use of simplex to clean up
+            options_.solver = kSimplexString;
+            options_.simplex_strategy = kSimplexStrategyChoose;
+            // Ensure that the parallel solver isn't used
+            options_.simplex_min_concurrency = 1;
+            options_.simplex_max_concurrency = 1;
+            // Use any pivot threshold resulting from solving the presolved LP
+            if (factor_pivot_threshold > 0)
+              options_.factor_pivot_threshold = factor_pivot_threshold;
+            // The basis returned from postsolve is just basic/nonbasic
+            // and EKK expects a refined basis, so set it up now
+            refineBasis(incumbent_lp, solution_, basis_);
+            // Scrap the EKK data from solving the presolved LP
+            ekk_instance_.invalidate();
+            ekk_instance_.lp_name_ = "Postsolve LP";
+            // Set up the iteration count and timing records so that
+            // adding the corresponding values after callSolveLp gives
+            // difference
+            postsolve_iteration_count = -info_.simplex_iteration_count;
+            solveLp(incumbent_lp,
+                    "Solving the original LP from the solution after postsolve",
+                    this_solve_original_lp_time);
+            // Determine the iteration count
+            postsolve_iteration_count += info_.simplex_iteration_count;
+            //
+            return_status = HighsStatus::kOk;
+            return_status =
+                interpretCallStatus(options_.log_options, call_status,
+                                    return_status, "callSolveLp");
+            // Recover the options
+            options_ = save_options;
+            if (return_status == HighsStatus::kError)
+              return returnFromOptimizeModel(return_status, undo_mods);
+            this->run_data_.num_simplex_iterations_after_postsolve =
+                postsolve_iteration_count;
+            if (postsolve_iteration_count > 0)
+              highsLogUser(options_.log_options, HighsLogType::kInfo,
+                           "Required %d simplex iterations after postsolve\n",
+                           int(postsolve_iteration_count));
+          }
         }
       } else {
         highsLogUser(log_options, HighsLogType::kError,
@@ -4338,6 +4351,7 @@ HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message) {
   HighsLpSolverObject solver_object(lp, basis_, solution_, info_, ekk_instance_,
                                     callback_, options_, timer_);
   solver_object.setProfiling(this->profiling_);
+  solver_object.ipm_basis_cleanup_ = ipm_basis_cleanup_;
 
   // Check that the model is column-wise
   assert(model_.lp_.a_matrix_.isColwise());

@@ -1508,6 +1508,17 @@ class Highs {
   void setPresolveWorkLimit(const double limit) {
     presolve_work_limit_ = limit;
   }
+  // Whether an LP solve by an interior point method finishes with the
+  // simplex solver (true, the default): the clean-up of the crossover basis
+  // after postsolve, the clean-up after an unwelcome interior point status,
+  // the primal simplex solve that settles presolve's unbounded-or-infeasible.
+  // Off, such a solve runs no simplex: it returns the crossover basis of the
+  // incumbent LP as postsolve leaves it for the caller's own solver to
+  // finish, with model status kUnknown unless the KKT check of the
+  // postsolved solution confirms optimality (kUnboundedOrInfeasible from
+  // presolve is returned as it stands).
+  void setIpmBasisCleanup(const bool on) { ipm_basis_cleanup_ = on; }
+  bool ipmBasisCleanup() const { return ipm_basis_cleanup_; }
   const HighsSimplexStats& getSimplexStats() const {
     return ekk_instance_.getSimplexStats();
   }
@@ -1817,6 +1828,8 @@ class Highs {
   double cumulative_presolve_work_ = 0.0;
   double cumulative_postsolve_work_ = 0.0;
   double presolve_work_limit_ = kHighsInf;
+  // setIpmBasisCleanup
+  bool ipm_basis_cleanup_ = true;
   HighsPresolveStatus runPresolve(const bool force_lp_presolve,
                                   const bool force_presolve = false);
   HighsPostsolveStatus runPostsolve();

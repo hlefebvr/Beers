@@ -382,6 +382,13 @@ struct LpSolveRequest {
   LpMethod method = LpMethod::kDefault;     // overrides LpSettings::method
   LpToggle presolve = LpToggle::kDefault;   // overrides LpSettings::presolve
   LpToggle crossover = LpToggle::kDefault;  // barrier/first-order only
+  // Barrier with crossover only.  kOff: the backend returns the crossover
+  // basis of the model as it stands (after its LP presolve's postsolve)
+  // and leaves the solve's finish to the caller's own simplex: status
+  // kUnknown with a valid basis unless the backend confirmed optimality
+  // (or the barrier solve decided the LP) without a simplex.  A backend may
+  // ignore it and finish the solve as usual.
+  LpToggle crossover_cleanup = LpToggle::kDefault;
 
   // Wall seconds for this solve.  kLpInf = none; <= 0 = stop at once (the
   // backend never passes its solver a negative limit, which some methods

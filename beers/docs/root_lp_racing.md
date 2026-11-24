@@ -53,7 +53,16 @@ first solve also arrives through `resolveLp` with that flag armed.
    the solver, so it cannot be copied from another thread -- and each lane
    loads it on its own thread after the grace.
 4. **Finish**: first lane at Optimal with a valid basis wins (CAS); dual
-   wins if it terminates first.  Losers stop through the request's
+   wins if it terminates first.  With the node-LP engine
+   (`bilevel_node_lp_engine`) a barrier lane runs no simplex clean-up of
+   its own (`LpSolveRequest::crossover_cleanup` off,
+   `Highs::setIpmBasisCleanup`): when the KKT check after postsolve does
+   not confirm its crossover basis optimal, an engine instance on the
+   lane's thread finishes the solve from that basis under the hints of the
+   root LP's re-solves, so the lane wins only once the engine has an
+   optimal basis (`+ <n> engine iterations` in the lane's `-V` line).
+   Without the engine the lane's own simplex clean-up finishes it.
+   Losers stop through the request's
    interrupt flag, which the launcher thread also raises when the MIP's own
    deadline passes.  A lane stops only where it polls, though: HiGHS LP
    presolve and HiPO's analyse / factorisation steps never do, so the

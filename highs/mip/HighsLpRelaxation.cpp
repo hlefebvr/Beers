@@ -2826,6 +2826,12 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         }
         LpSolveRequest ipm_request;
         ipm_request.ipm_iteration_limit = 200;
+        // With the node-LP engine the re-solve below (run(false)) is the
+        // engine's, so it finishes the solve from the crossover basis: the
+        // interior point instance runs no simplex clean-up of its own.
+        if (lpNodeEngineFromOptions(*mipsolver.options_mip_) ==
+            LpNodeEngine::kBeersLp)
+          ipm_request.crossover_cleanup = LpToggle::kOff;
         // Each recovery solve gets the time the MIP has left, as every other
         // solve of the relaxation (makeRequest); false when none is left.
         // Without it, an iteration limit hit late in the run started an
@@ -2856,7 +2862,10 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         if (ipm_result.status == LpStatus::kTimeLimit) return Status::kError;
         LpBasis ipm_basis;
         ipm->getBasis(ipm_basis);
-        lpsolver->setBasis(ipm_basis);
+        // (without its clean-up, an interior point solve that ended without
+        // a basis leaves the relaxation's own basis to start from)
+        if (ipm_basis.valid || ipm_request.crossover_cleanup != LpToggle::kOff)
+          lpsolver->setBasis(ipm_basis);
         return run(false);
       }
 
@@ -2921,6 +2930,10 @@ struct RootRaceLane {
   LpMethod method = LpMethod::kBarrier;
   HighsInt threads = 1;
   std::unique_ptr<LpSolverInterface> lp;
+  // The engine instance that finished a barrier lane's crossover basis
+  // (nullptr: the lane's own answer), and its simplex iterations.
+  std::unique_ptr<LpSolverInterface> finish;
+  LpCount finish_iterations = 0;
   std::shared_ptr<RootRaceLaneClock> clock =
       std::make_shared<RootRaceLaneClock>();
   std::unique_ptr<HighsProfiling> profiling;
@@ -3057,6 +3070,23 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
   // it cannot be read from another thread later.  Each lane loads the copy
   // on its own thread once the grace has passed.
   auto shared = std::make_shared<RootRaceShared>();
+  // With the node-LP engine a barrier lane runs no simplex clean-up of its
+  // own: its crossover basis, when the backend cannot confirm it optimal,
+  // is finished on the lane's thread by an engine instance under the
+  // hints of the root LP's re-solves (those of the winner's re-solve
+  // below), so a lane still wins only with an optimal basis.
+  const bool lane_basis_only =
+      lpNodeEngineFromOptions(mo) == LpNodeEngine::kBeersLp;
+  uint32_t finish_hints = kLpHintNone;
+  {
+    const bool pair_model = mipsolver.mipdata_->integral_cols.empty() &&
+                            mipsolver.mipdata_->numComplementarityPairs() > 0;
+    if (lane_basis_only && mo.bilevel_node_lp_root_resolves &&
+        (pair_model || mo.bilevel_node_lp_mip_trees))
+      finish_hints = kLpHintBilevelRoot | (pair_model ? kLpHintBilevelPairTree
+                                                      : kLpHintMipTree);
+  }
+  const LpSettings finish_settings = lp_settings_;
   // The lanes stop when another has won AND when the MIP's own deadline
   // has passed: on netdiversion_0_100 at j = 2 both HiGHS lanes reported
   // their own "time limit reached" only after 477 s of a 300 s limit -- each
@@ -3175,7 +3205,8 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
         try {
           lane.thread = std::thread([&lane, &lp_copy, &failLane, shared, id,
                                      remaining_wall, &request, &lanes_running,
-                                     this]() {
+                                     lane_basis_only, finish_hints,
+                                     &finish_settings, &mo, this]() {
             struct Done {
               std::atomic<int>& n;
               ~Done() { n.fetch_sub(1); }
@@ -3201,8 +3232,11 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
               LpSolveRequest lane_request;
               lane_request.start = LpStart::kCold;
               lane_request.method = lane.method;
-              if (lane.method == LpMethod::kBarrier)
+              if (lane.method == LpMethod::kBarrier) {
                 lane_request.crossover = LpToggle::kOn;
+                if (lane_basis_only)
+                  lane_request.crossover_cleanup = LpToggle::kOff;
+              }
               lane_request.objective_cutoff = request.objective_cutoff;
               if (remaining_wall > 0) lane_request.time_limit = remaining_wall;
               lane_request.interrupt = &shared->lane_stop;
@@ -3218,9 +3252,56 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
                   lane.method != LpMethod::kBarrier
                       ? 0.0
                       : std::max(0.0, lane.wall - lane.ipm_wall);
+              if (lane_basis_only && !decided() &&
+                  lane.result.call_status != LpReturn::kError &&
+                  lane.result.status == LpStatus::kUnknown &&
+                  lane.result.basis_valid && lane.lp->basisValid()) {
+                // The engine finishes the crossover basis.
+                LpBasis crossover_basis;
+                lane.lp->getBasis(crossover_basis);
+                lane.finish = createRoutedLpSolver(mo);
+                if (HighsLpBackend* hb =
+                        HighsLpBackend::from(lane.finish.get())) {
+                  hb->setEntry(HighsLpEntry::kRun);
+                  applyRelaxationTuning(*hb, mo);
+                  hb->initializeSingleThreadedProfiling(lane.profiling.get());
+                }
+                LpSettings settings = finish_settings;
+                settings.output = LpToggle::kOff;
+                settings.threads = LpThreads::kFixed;
+                settings.num_threads = (int)lane.threads;
+                LpSolveRequest finish_request;
+                finish_request.method = LpMethod::kDualSimplex;
+                finish_request.presolve = LpToggle::kOff;
+                finish_request.objective_cutoff = request.objective_cutoff;
+                if (remaining_wall > 0)
+                  finish_request.time_limit =
+                      std::max(0.0, remaining_wall - lane.wall);
+                finish_request.interrupt = &shared->lane_stop;
+                finish_request.hints = finish_hints;
+                LpSolveResult finished;
+                if (lane.finish->configure(settings) != LpReturn::kError &&
+                    lane.finish->loadModel(lp_copy) == LpReturn::kOk &&
+                    lane.finish->setBasis(crossover_basis) !=
+                        LpReturn::kError &&
+                    lane.finish->solve(finish_request, finished) !=
+                        LpReturn::kError) {
+                  lane.finish_iterations =
+                      std::max<LpCount>(0, finished.simplex_iterations);
+                  lane.result.status = finished.status;
+                  lane.result.objective = finished.objective;
+                  lane.result.basis_valid = finished.basis_valid;
+                  lane.result.simplex_iterations = finished.simplex_iterations;
+                } else {
+                  lane.finish.reset();
+                }
+                lane.wall = mipsolver.timer_.read() - t0;
+              }
+              LpSolverInterface* answer =
+                  lane.finish ? lane.finish.get() : lane.lp.get();
               if (lane.result.call_status != LpReturn::kError &&
                   lane.result.status == LpStatus::kOptimal &&
-                  lane.result.basis_valid && lane.lp->basisValid()) {
+                  lane.result.basis_valid && answer->basisValid()) {
                 int expected = -1;
                 if (shared->winner.compare_exchange_strong(expected, id)) {
                   shared->lane_stop.store(true, std::memory_order_release);
@@ -3337,7 +3418,12 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
                     std::to_string((long long)std::max<LpCount>(
                         0, lane.result.crossover_iterations)) +
                     " crossover iterations (" + raceSecs(lane.crossover_wall) +
-                    ")"
+                    ")" +
+                    (lane.finish ? " + " +
+                                       std::to_string(
+                                           (long long)lane.finish_iterations) +
+                                       " engine iterations"
+                                 : std::string())
               : std::to_string((long long)std::max<LpCount>(
                     0, lane.result.simplex_iterations)) +
                     " iterations";
@@ -3371,12 +3457,18 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
     // The dual's discarded iterations and the winner's own pivots are the
     // simplex work behind this root; the warm re-solve below is ~0.
     const LpCount lane_pivots =
-        lane.method == LpMethod::kBarrier ? lane.result.crossover_iterations
-                                          : lane.result.simplex_iterations;
+        lane.method == LpMethod::kBarrier
+            ? lane.result.crossover_iterations + lane.finish_iterations
+            : lane.result.simplex_iterations;
     creditRootWork((HighsInt)dual_iters +
                    (HighsInt)std::max<LpCount>(0, lane_pivots));
     LpBasis basis;
-    lane.lp->getBasis(basis);
+    (lane.finish ? lane.finish : lane.lp)->getBasis(basis);
+    // Statuses only: a payload of the lane's own engine instance means
+    // nothing to the relaxation's.
+    basis.payload_backend = LpBackendKind::kNone;
+    basis.payload_values.clear();
+    basis.payload_tags[0] = basis.payload_tags[1] = -1;
     lpsolver->setBasis(basis);
     const LpSolveResult warm_result =
         solveLpWith(request.method, kLpHintNone, /*trace=*/true);

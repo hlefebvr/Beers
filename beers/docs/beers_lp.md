@@ -2022,10 +2022,14 @@ class rows only. `built-in simplex`: every solve of the built-in simplex
 in the process during the solve, counted where that solver is entered
 (`solveLp` in `highs/lp_data/HighsSolve.cpp`), on any solver object: the
 standard solver's solves on a route-carrying LP, the LPs created without
-the engine (interior point recovery, the root LP race's interior point
-lanes, a heuristic's unrouted LP), the simplex clean-up after an LP
+the engine (a heuristic's unrouted LP), the simplex clean-up after an LP
 postsolve or after an interior point solve, and the solver objects of
-sub-solvers; with their iterations. An interior point solve without a
+sub-solvers; with their iterations. With the engine on, the interior point
+solves of the iteration-limit recovery of a node LP and of the root LP
+race's lanes run without that clean-up (`crossover_cleanup` off in the
+request): the engine finishes from their crossover basis (the recovery's
+re-solve, an engine instance on the lane's thread). An interior point
+solve without a
 simplex clean-up (the analytic centre) and the LP presolve in front of the
 cold route are not simplex solves and are not counted. The ctests
 `beers_lp_builtin_simplex_*` require the count recorded in

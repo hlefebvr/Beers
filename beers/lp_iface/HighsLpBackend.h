@@ -179,7 +179,10 @@ class HighsLpBackend : public LpSolverInterface {
   // (2) after postsolve of a presolved LP that recovered a valid basis
   // (crossover ran): a simplex solve of the original LP from that basis,
   // often 0 iterations (Highs.cpp, "Solving the original LP from the
-  // solution after postsolve").  Otherwise a barrier solve does no counted
+  // solution after postsolve").  A request with crossover_cleanup kOff
+  // runs neither (Highs::setIpmBasisCleanup): it returns the postsolved
+  // crossover basis (kUnknown unless the KKT check confirms optimality).
+  // Otherwise a barrier solve does no counted
   // work, and the limit never binds.  First order (PDLP) polls no callback and
   // counts no ticks: neither.  Any other `solver` value: neither.  Two
   // options override every method, explicit ones included: run_centring
@@ -508,7 +511,8 @@ class HighsLpBackend : public LpSolverInterface {
     bool time_limit_set = false, objective_bound_set = false,
          simplex_iteration_limit_set = false, ipm_iteration_limit_set = false,
          simplex_strategy_set = false, solver_set = false,
-         presolve_set = false, run_crossover_set = false;
+         presolve_set = false, run_crossover_set = false,
+         ipm_basis_cleanup_set = false;
   };
   LpReturn applyRequest(const LpSolveRequest& request, SavedOptions& saved);
   void restoreRequest(const SavedOptions& saved);

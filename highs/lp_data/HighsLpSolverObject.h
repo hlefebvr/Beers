@@ -40,6 +40,9 @@ class HighsLpSolverObject {
   HighsTimer& timer_;
   HighsProfiling* profiling_ = nullptr;
   HighsModelStatus model_status_ = HighsModelStatus::kNotset;
+  // Highs::setIpmBasisCleanup: false leaves an unwelcome interior point
+  // status without the simplex clean-up.
+  bool ipm_basis_cleanup_ = true;
   void setProfiling(HighsProfiling* profiling) {
     assert(profiling);
     profiling_ = profiling;

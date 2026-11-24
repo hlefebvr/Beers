@@ -150,7 +150,8 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object, const string message) {
             options.run_centring ? kHighsOffString.c_str()
                                  : options.run_crossover.c_str());
         const bool allow_simplex_cleanup =
-            options.run_crossover != kHighsOffString && !options.run_centring;
+            options.run_crossover != kHighsOffString &&
+            !options.run_centring && solver_object.ipm_basis_cleanup_;
         if (allow_simplex_cleanup) {
           // IPX has returned a model status that HiGHS would rather
           // avoid, so perform simplex clean-up if crossover was allowed.

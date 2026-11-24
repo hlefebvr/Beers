@@ -622,6 +622,83 @@ void declines() {
           "all fail: tally");
   }
 }
+// The finish of an interior point solve on the engine: a barrier solve with
+// crossover whose clean-up is left to the caller (crossover_cleanup kOff)
+// runs no built-in simplex and returns the postsolved crossover basis; the
+// engine re-solves the LP from it to the optimum of the barrier solve that
+// finishes on its own.
+int64_t builtinSimplexSolves() {
+  LpRouteCounts c;
+  lpRouteTallyRead(c);
+  return c.builtin_simplex_solves;
+}
+void crossoverBasisToEngine() {
+  const char* names[] = {"adlittle", "afiro", "25fv47", "e226", "israel",
+                         "scrs8",    "shell", "stair", "greenbea", "80bau3b"};
+  LpSolveRequest barrier;
+  barrier.method = LpMethod::kBarrier;
+  barrier.crossover = LpToggle::kOn;
+  int own_cleanups = 0, unknown = 0;
+  for (const char* name : names) {
+    const std::string label(name);
+    LpModel m;
+    check(readCheckLp(name, m), label + ": read");
+    HighsLpBackend reference, ipm;
+    setup(reference, m, true);
+    setup(ipm, m, true);
+    LpSolveResult r;
+    int64_t before = builtinSimplexSolves();
+    check(reference.solve(barrier, r) != LpReturn::kError &&
+              r.status == LpStatus::kOptimal,
+          label + ": reference barrier solve");
+    const bool own_cleanup = builtinSimplexSolves() > before;
+    own_cleanups += own_cleanup;
+    const double optimum = r.objective;
+    LpSolveRequest basis_only = barrier;
+    basis_only.crossover_cleanup = LpToggle::kOff;
+    LpSolveResult a;
+    before = builtinSimplexSolves();
+    check(ipm.solve(basis_only, a) != LpReturn::kError, label + ": solve");
+    check(builtinSimplexSolves() == before, label + ": no built-in simplex");
+    check(a.status == LpStatus::kOptimal || a.status == LpStatus::kUnknown,
+          label + ": status " + lpStatusToString(a.status));
+    unknown += a.status == LpStatus::kUnknown;
+    LpBasis basis;
+    check(a.basis_valid && ipm.getBasis(basis) == LpReturn::kOk && basis.valid,
+          label + ": crossover basis");
+    // The request's setting does not outlive it: the next barrier solve
+    // from scratch finishes on its own again.
+    LpSolveResult again;
+    check(ipm.clearSolverState() != LpReturn::kError, label + ": clear");
+    before = builtinSimplexSolves();
+    check(ipm.solve(barrier, again) != LpReturn::kError &&
+              again.status == LpStatus::kOptimal &&
+              near(again.objective, optimum, 1e-9) &&
+              (builtinSimplexSolves() > before) == own_cleanup,
+          label + ": the next barrier solve finishes on its own");
+    // The engine finishes the solve from the crossover basis.
+    Composite engine;
+    setup(engine, m, false);
+    check(engine.setBasis(basis) != LpReturn::kError, label + ": install");
+    before = builtinSimplexSolves();
+    const LpSolveResult e = coldSolve(engine, kLpHintMipTree);
+    check(builtinSimplexSolves() == before,
+          label + ": the engine's finish runs no built-in simplex");
+    check(e.status == LpStatus::kOptimal &&
+              e.route == LpSolveRoute::kSpecialised,
+          label + ": engine finish " + lpStatusToString(e.status));
+    check(near(e.objective, optimum, 1e-7), label + ": objective");
+    checkVertex(engine, e, label);
+  }
+  std::cout << "crossover basis to the engine: "
+            << sizeof(names) / sizeof(names[0]) << " LPs, " << unknown
+            << " handed over unconfirmed, " << own_cleanups
+            << " reference solves with a built-in clean-up"
+            << std::endl;
+  // The instrument is live: the backend's own finish runs the built-in
+  // simplex after postsolve.
+  check(own_cleanups > 0, "reference clean-ups counted");
+}
 }  // namespace
 
 int main() {
@@ -633,6 +710,7 @@ int main() {
     unboundedRoot();
     limitsAndShape();
     declines();
+    crossoverBasisToEngine();
   } catch (const std::exception& e) {
     std::cerr << "FAILED: " << e.what() << std::endl;
     return 1;
