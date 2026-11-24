@@ -1310,7 +1310,13 @@ engine of its own.
   chain and the engine's own cap (booked as a stall decline), falls back
   to one native solve warm from the engine's basis. The chain's
   standalone step perturbs the costs as the native fallback does; the
-  lane's own solves keep their perturbation rule. No iteration count of the lane's own sends a solve there; the
+  lane's own solves keep their perturbation rule. A solve that ends
+  unproven infeasible is solved once more at the standard backend's
+  primal tolerance (the native fallback's), from the statuses it reached,
+  before it falls back: the lane's 1e-9 can leave a row infeasible that
+  the standard tolerance admits, and the certified rule never claims it
+  (enigma-0.9 under `-r lp-lp`: 14 of 14 such solves answered Optimal;
+  `tolerance_retries` / `tolerance_answered` on `BEERS_LP_CLEANUP`). No iteration count of the lane's own sends a solve there; the
   λ-cleanup worker's back-off skips calls after one that ended at the
   caller's iteration limit ([lambda_cleanup.md](lambda_cleanup.md)).
 - **Vertex.** The lane's answer is the vertex its pivot history reaches
@@ -1891,7 +1897,7 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_SPARSE_REFACTORS` | always | refactors by reason, `extra_gcycles`, `pass_gcycles` |
 | `BEERS_LP_NODE_SPARSE_FACTOR` | always | refactor calls and phase cycles, minor builds and their averages (`k`, `nnz`, `fill`, `singletons`, `markowitz`, `dense`, `schur`), dense builds and area |
 | `BEERS_LP_NODE_SPARSE_BOXED` | always | Optimal-exit boxed wrong-sign `scans`, `hits`, `flips`, `gcycles` |
-| `BEERS_LP_CLEANUP` | the lane solved | `solves`, `warm`, `cold`, `answered`, `not_shaped`, `fallbacks`, `status` by engine status, `full_edits`, `edits` by kind, `iters`, `primal_iters`, `seconds`, `fallback_seconds`, `ticks`, `unreliable` by reason, `fallback_status`; when non-zero `long` (solves that reached the lane's long-solve count, the Optimal ones among them, their iterations), `work_limited` (solves under a work limit or deadline) with `work_stops` (ended by it), `no_work` (arrived with nothing left), `work_allowed` and `work_charged`, `cold_slack*`, `primal_start*` |
+| `BEERS_LP_CLEANUP` | the lane solved | `solves`, `warm`, `cold`, `answered`, `not_shaped`, `fallbacks`, `status` by engine status, `full_edits`, `edits` by kind, `iters`, `primal_iters`, `seconds`, `fallback_seconds`, `ticks`, `unreliable` by reason, `fallback_status`; when non-zero `long` (solves that reached the lane's long-solve count, the Optimal ones among them, their iterations), `work_limited` (solves under a work limit or deadline) with `work_stops` (ended by it), `no_work` (arrived with nothing left), `work_allowed` and `work_charged`, `cold_slack*`, `tolerance_retries` / `tolerance_answered` (unproven infeasibilities solved again at the standard primal tolerance, those that ended Optimal or Infeasible), `primal_start*` |
 | `BEERS_LP_CLEANUP_KERNEL` | the lane solved | `refactors`, dual, primal and extra kernel giga-cycles (timers only) |
 
 **Solving-report rows (always on).** Independently of the `BEERS_LP_*` lines,

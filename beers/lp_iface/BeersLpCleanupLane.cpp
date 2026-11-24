@@ -256,6 +256,52 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
     res = ds.solve(edits_, req);
     ++stats_.warm;
   }
+  // An infeasibility the lane's primal tolerance (below the standard
+  // backend's, see the load above) leaves unproven: the LP is often
+  // feasible at the standard tolerance and infeasible only at the lane's
+  // (enigma-0.9 under lp-lp: 21 of 21 such declines feasible on the
+  // standard solver, 8 of 8 dumped ones answered Optimal by the engine at
+  // the standard tolerance).  Once per solve the engine solves it again
+  // at the standard tolerance, from the statuses it reached (a declined
+  // solve keeps no valid state: the statuses are installed afresh), with
+  // what the request's limits leave; the lane's tolerance is restored
+  // after it.
+  if (res.status == beers::lp::Status::kUnreliable &&
+      res.reason == beers::lp::Decline::kUnprovenInfeasible) {
+    const double lane_tolerance = ds.tolerances().primal;
+    const double standard_tolerance =
+        lp_.solveDefaults().primal_feasibility_tolerance;
+    LpBasis reached;
+    ds.getBasis(reached);
+    reached.valid = reached.col_status.size() == size_t(lp_.numCols()) &&
+                    reached.row_status.size() == size_t(lp_.numRows());
+    reached.exact = false;
+    if (standard_tolerance > lane_tolerance && reached.valid) {
+      beers::lp::Request again = req;
+      if (again.iterationLimit < kLpCountInf)
+        again.iterationLimit =
+            std::max<LpCount>(0, again.iterationLimit - res.iterations);
+      if (again.timeLimit < kLpInf)
+        again.timeLimit = std::max(
+            0.0, again.timeLimit - std::chrono::duration<double>(
+                                       std::chrono::steady_clock::now() - start)
+                                       .count());
+      if (work_limited)
+        again.workLimit =
+            std::max(0.0, work_allowed - std::max(0.0, ds.factor().iterationWork() -
+                                                            work_.seen));
+      ds.setPrimalTolerance(standard_tolerance);
+      const LpCount first = res.iterations;
+      res = ds.solveFromBasis(reached, again,
+                              beers::lp::WeightMode::kExactIfSmall, nullptr);
+      ds.setPrimalTolerance(lane_tolerance);
+      res.iterations += first;
+      ++stats_.tolerance_retries;
+      if (res.status == beers::lp::Status::kOptimal ||
+          res.status == beers::lp::Status::kInfeasible)
+        ++stats_.tolerance_answered;
+    }
+  }
   need_cold_ = false;
   clearEditLog();
   // Charge the engine's work to the deterministic effort clock, unscaled:
@@ -426,6 +472,10 @@ void BeersLpCleanupLane::report() const {
         " cold_slack=%lld cold_slack_iters=%lld cold_slack_seconds=%.6f",
         (long long)s.cold_slack, (long long)s.cold_slack_iterations,
         s.cold_slack_seconds);
+  if (s.tolerance_retries)
+    std::fprintf(stderr, " tolerance_retries=%lld tolerance_answered=%lld",
+                 (long long)s.tolerance_retries,
+                 (long long)s.tolerance_answered);
   if (s.primal_starts)
     std::fprintf(stderr,
                  " primal_starts=%lld primal_start_iters=%lld "
