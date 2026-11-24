@@ -408,7 +408,7 @@ again on the iterations and the time the request has left:
    constant.
    The workspace's infeasibility rule and tolerances stay, and its
    configuration is restored after the step.
-   In this step only (`DualSimplex::lastResort_`) the engine takes two
+   In this step only (`DualSimplex::lastResort_`) the engine takes three
    last resorts where every earlier attempt declined:
    - **A pivot below the pivot threshold.** A leaving row whose ratio-test
      candidates are all below the pivot threshold (1e-7) is pivoted, from a
@@ -436,8 +436,21 @@ again on the iterations and the time the request has left:
      row met 2 to 5 updates after its refactor; with the recheck all 18
      dumped declines end Infeasible (the native solver: Infeasible on 6,
      Unknown on 12).
-   Both act only in a solve that the two basis restarts left Unreliable,
-   so a run whose solves never reach the step is unchanged.
+   - **Primal ratio-test entries below the pivot tolerance do not block**
+     (the primal cleanup after a shift removal, primal phase 2). An
+     entering column blocked only by such a row ended the cleanup (|alpha|
+     < 1e-7, code 1) and the solve declined for dual infeasibility after the
+     shift removal. Passed over, the row ends beyond its bound by the step
+     times its tiny rate, the cleanup returns to the dual loop (code 2),
+     which pivots it out. general30-30-30-20-20-3 `-r mip-lp`: the entering
+     column was blocked by a row with |alpha| = 3.3e-8 at a primal slack of
+     2.7e-5; the two reproducing dumps end Optimal at the native solver's
+     objective. Taking the small pivot instead (as in the dual loop) also
+     answered them, but on dumped cleanup-lane LPs replayed in the node
+     configuration it reached a verified Optimal 4e-4 below the native
+     optimum: the passed-over row is the safer rule.
+   Every one of them acts only in a solve that the two basis restarts left
+   Unreliable, so a run whose solves never reach the step is unchanged.
 
 A step that ends with any status but Unreliable answers the solve;
 `Result::recovery` names it, `Result::recoveredFrom` the first attempt's

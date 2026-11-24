@@ -1526,7 +1526,8 @@ class DualSimplex {
   // resorts: a dual row whose ratio-test candidates are all below the pivot
   // threshold pivots on the largest one from a fresh factor (chooseColumn);
   // the unproven rows are met once more from a fresh factor before the
-  // solve declines (recheckRejected).
+  // solve declines (recheckRejected); in the primal ratio tests (cleanup,
+  // phase 2) entries below the pivot tolerance do not block.
   bool lastResort_ = false;
   bool smallPivotTaken_ = false;  // that pivot is the current one (ftranColumn)
   // The Harris tolerance, in units of tolD, of the ratio tests after the

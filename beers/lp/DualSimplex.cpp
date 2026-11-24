@@ -6078,6 +6078,12 @@ int DualSimplex::primalCleanup(const Request& req, bool boxedImpact) {
     const double dir = s.d[size_t(q)] < 0 ? 1.0 : -1.0;  // x_q moves this way
     factor_.solveVariable(q, alphaCol_, SolveClass::kColumn);
     // Harris two-pass primal ratio test: x_B(theta) = x_B - theta*dir*alpha.
+    // In the recovery chain's standalone step rows with |alpha| below the
+    // pivot tolerance do not block: when only such rows block, the pivot
+    // check below ends the cleanup and the solve declines.  Passed over,
+    // the rows the step leaves beyond their bounds return the solve to the
+    // dual loop (code 2), which pivots them out.
+    const double rateMin = lastResort_ ? 1e-7 : 1e-9;
     const double* const av = alphaCol_.values();
     const int32_t* const ai = alphaCol_.index();
     const int ac = alphaCol_.count();
@@ -6085,7 +6091,7 @@ int DualSimplex::primalCleanup(const Request& req, bool boxedImpact) {
     for (int a = 0; a < ac; ++a) {
       const int i = ai[a];
       const double rate = dir * av[i];
-      if (std::fabs(rate) <= 1e-9) continue;
+      if (std::fabs(rate) <= rateMin) continue;
       const int v = s.head[size_t(i)];
       const double tol = tolP_[size_t(v)];
       double t;
@@ -6111,7 +6117,7 @@ int DualSimplex::primalCleanup(const Request& req, bool boxedImpact) {
     for (int a = 0; a < ac; ++a) {
       const int i = ai[a];
       const double rate = dir * av[i];
-      if (std::fabs(rate) <= 1e-9) continue;
+      if (std::fabs(rate) <= rateMin) continue;
       const int v = s.head[size_t(i)];
       double t;
       if (rate > 0) {
@@ -6854,8 +6860,12 @@ void DualSimplex::primalRatio(PrimalLoop& L, PrimalPivot& P) {
     // The branch-free form counts the sign changes; it runs while they
     // exceed 0.4 per entry (where it starts to pay) and on every
     // 16th scan to re-measure.
+    // In the recovery chain's standalone step rows with |alpha| below the
+    // pivot tolerance do not block (as in primalCleanup); only the
+    // branching scan has that threshold.
     int signChanges = 0;
-    const bool branchFree = prBranchFree_ || (++prScans_ & 15) == 0;
+    const bool branchFree = (prBranchFree_ || (++prScans_ & 15) == 0) && !lastResort_;
+    const double rateMin = lastResort_ ? 1e-7 : 1e-9;
     if (branchFree) {
       if (prPert_.size() < size_t(ac)) prPert_.resize(size_t(ac));
       int np = 0;
@@ -6888,7 +6898,7 @@ void DualSimplex::primalRatio(PrimalLoop& L, PrimalPivot& P) {
       for (int a = 0; a < ac; ++a) {
         const int i = ai[a];
         const double rate = dir * av[i];
-        if (std::fabs(rate) <= 1e-9) continue;
+        if (std::fabs(rate) <= rateMin) continue;
         const int v = head[i];
         const double tol = tolP[v];
         double t;

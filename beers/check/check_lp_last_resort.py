@@ -17,6 +17,9 @@ standard solver gives and, for Optimal, its objective.
       rows without a ratio-test candidate, each met a few pivots after the
       refactor of its retry, where the absolute rule cannot claim;
       the standard solver: Infeasible.
+  integer-tree-general30-30-30-20-20-3.blpd   dual infeasible after the
+      shift removal: the primal cleanup's entering column is blocked only by
+      a row with |alpha| = 3e-8; the standard solver: Optimal.
 
 Usage: check_lp_last_resort.py --replay <beers-lp-replay> --dumps <dir>
        [--case <file>:<status>:<reason> ...]
@@ -30,6 +33,7 @@ import sys
 CASES = [
     ("integer-tree-general30-20-20-20-20-6.blpd", "Infeasible", "pivot_rejected"),
     ("integer-tree-cmflsp50-24-8-8_0_100.blpd", "Infeasible", "unproven_infeasible"),
+    ("integer-tree-general30-30-30-20-20-3.blpd", "Optimal", "dual_infeasible_after_shift"),
 ]
 
 
