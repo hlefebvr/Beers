@@ -1331,8 +1331,12 @@ is an `LpSolverInterface` of the selected backend; with
   solves; the long-solve count of a face solve is the cold one). An earlier
   rule that sent the face LP to the standard solver for the rest of a
   relaxation after repeated lane-cap declines went with the cap.
-- The relaxation's first face solve runs cold on the native solver
-  (neos-933966: 14 -> 7 s).
+- The relaxation's first face solve runs cold, from the slack basis
+  (neos-933966: 14 -> 7 s against the node basis). It carries the lane
+  hint, so the lane's cold solve (exact weights from the start, no lane
+  cap) answers it; neos-933966_0_100 (2026-11-24, `-r lp-lp`, 30 nodes):
+  15,596 lane iterations in 7.8 s, the same `auto` decision and counts as
+  with the standard solver's cold solve.
 
 ### 4.5 Probe route
 

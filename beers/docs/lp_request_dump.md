@@ -30,7 +30,7 @@ BEERS_LP_DUMP=<directory>,<class>:<occurrences>[,<class>:<occurrences>...][,stop
   | `probe` | complementarity probe re-solves (`kLpHintComplProbe`) |
   | `cleanup` | lambda-cleanup LPs (`kLpHintBilevelCleanup` without `kLpHintFaceLp`) |
   | `face` | face LPs of the face-canonical branching point (`kLpHintFaceLp`) |
-  | `other` | every other request (auxiliary LPs, the face LP's first, unhinted solve, root cut-loop re-solves, ...) |
+  | `other` | every other request (auxiliary LPs, solves without a route hint, ...) |
   | `any` | every request, counted by the process-wide request serial |
 
   The hints decide the class, except `root`, which the caller marks with an

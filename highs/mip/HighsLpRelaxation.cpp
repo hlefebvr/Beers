@@ -779,8 +779,8 @@ bool HighsLpRelaxation::faceCanonicalLane(
   const auto te0 = lane_stats ? std::chrono::steady_clock::now() : t0;
   bool ready = false;
   HighsInt num_edits = 0;  // bound edits sent on a warm call
-  // The relaxation's first face solve (the auto selector's) runs cold on
-  // the standard solver: from the node basis, dual simplex faces every
+  // The relaxation's first face solve (the auto selector's) runs cold, from
+  // the slack basis: from the node basis, dual simplex faces every
   // dual-degenerate nonbasic of the optimal face with the face objective's
   // wrong signs, which a cold start avoids.  Later rebuilds keep the node
   // basis.
@@ -885,10 +885,9 @@ bool HighsLpRelaxation::faceCanonicalLane(
                               : kLpHintNone;
     // The face code reads statuses, the objective and column values only.
     request.hints |= kLpHintNoQualityMeasures;
-    if (first_face_solve) {
-      request.start = LpStart::kCold;
-      request.hints = kLpHintNoQualityMeasures;
-    }
+    // The first solve keeps the lane hint: the lane's cold solve from the
+    // slack basis (exact weights) answers it.
+    if (first_face_solve) request.start = LpStart::kCold;
     // Start rule: a warm solve starts from the previous face optimum (dual
     // simplex; the cost does not change between rebuilds, so that basis
     // stays dual feasible), except that a solve whose node
