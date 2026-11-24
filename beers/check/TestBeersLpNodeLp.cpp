@@ -1892,6 +1892,60 @@ void firstSolveWithoutBasis() {
            <<declined<<" declined"<<std::endl;
   check(answered>=24,"first solves without a basis: the engine answers almost all");
 }
+// A basis the engine's state produced reaches the standard backend
+// unrepaired, as statuses with exactly num_row basic variables, and the
+// engine's factor repairs a singular one when the next solve installs it.
+// A caller's inexact basis is repaired by the standard backend, behind the
+// composite as on its own (the control: the repair is live).
+void singularBasisToEngine() {
+  const LpModel m=smallModel();
+  // Columns 2 and 3 are both e_2: basic together they are dependent.
+  LpBasis singular;
+  singular.valid=true; singular.exact=false;
+  singular.col_status={LpBasisStatus::kLower,LpBasisStatus::kLower,
+                       LpBasisStatus::kBasic,LpBasisStatus::kBasic};
+  singular.row_status={LpBasisStatus::kBasic,LpBasisStatus::kBasic,
+                       LpBasisStatus::kLower,LpBasisStatus::kLower};
+  {
+    HighsLpBackend alone;
+    LpSettings settings; settings.method=LpMethod::kDualSimplex;
+    settings.presolve=LpToggle::kOff; settings.threads=LpThreads::kSerial;
+    check(alone.configure(settings)!=LpReturn::kError && alone.loadModel(m)!=LpReturn::kError,
+          "singular basis: standard load");
+    check(alone.setBasis(singular)==LpReturn::kOk,"singular basis: standard set");
+    LpBasis held; alone.getBasis(held);
+    check(held.col_status!=singular.col_status || held.row_status!=singular.row_status,
+          "singular basis: the standard backend alone repairs it when it is set");
+    BeersLpKernel kernel;
+    setup(kernel,m,true);
+    check(kernel.setBasis(singular)==LpReturn::kOk,"singular basis: composite set");
+    LpBasis via; kernel.native().getBasis(via);
+    check(via.col_status==held.col_status && via.row_status==held.row_status,
+          "singular basis: a caller's inexact basis is repaired as on the standard backend");
+  }
+  // A coefficient event on the basic columns of the engine's optimal basis
+  // that makes two basic columns equal: the carried basis is singular.
+  BeersLpKernel kernel,reference;
+  setup(kernel,m,true); setup(reference,m,false);
+  checkAgainst(solve(kernel),solve(reference),"carried singular basis: first solve");
+  check(kernel.colBasisStatus(0)==LpBasisStatus::kBasic &&
+        kernel.colBasisStatus(1)==LpBasisStatus::kBasic,
+        "carried singular basis: columns 0 and 1 basic at the optimum");
+  LpBasis before; kernel.getBasis(before);
+  // Column 1 becomes column 0: rows 1 and 3 take column 0's entries.
+  check(kernel.changeCoefficient(1,1,1.0)!=LpReturn::kError &&
+        reference.changeCoefficient(1,1,1.0)!=LpReturn::kError &&
+        kernel.changeCoefficient(3,1,2.0)!=LpReturn::kError &&
+        reference.changeCoefficient(3,1,2.0)!=LpReturn::kError,
+        "carried singular basis: coefficients changed");
+  check(kernel.nodeStats().coef_events==2,"carried singular basis: both events carried the basis");
+  LpBasis held; kernel.native().getBasis(held);
+  check(held.exact && held.col_status==before.col_status && held.row_status==before.row_status,
+        "carried singular basis: the standard backend holds the carried statuses unrepaired");
+  const LpSolveResult a=solve(kernel), b=solve(reference);
+  check(a.route==LpSolveRoute::kSpecialised,"carried singular basis: the engine answers from it");
+  checkAgainst(a,b,"carried singular basis");
+}
 // A restart reloads the model (a structural reload drops the engine and the
 // native basis): the next solve starts the engine from the slack basis.
 void restartReload() {
@@ -2623,7 +2677,7 @@ int main(int argc,char** argv) {
     rootHandOver(); integerRootHandOver(); neutralRoutes(); cleanupStartVertex();
     cleanupMaximize(); cleanupThenOtherSolve(); columnAndCostEdits();
     cleanupWorkCap(); cleanupLongSolve();
-    firstSolveWithoutBasis(); restartReload(); reseedAfterDecline(); recoveryChain();
+    firstSolveWithoutBasis(); singularBasisToEngine(); restartReload(); reseedAfterDecline(); recoveryChain();
     mipTreeRoute(); integerTreeParentStart(); mipTrials(); tightenedSolve();
     diveRoute(); diveWorkCap(); diveCopiesThreads();
     denseSequence(12,80,false); denseSequence(13,80,false);

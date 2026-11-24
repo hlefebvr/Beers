@@ -246,8 +246,21 @@ class BeersLpBackend : public LpSolverInterface {
   bool ownsPayload(LpBackendKind kind) const;
   // `basis` as the standard backend takes it: a kBeersLp payload relabelled
   // with the standard backend's kind (a copy in forward_scratch_), any
-  // other basis as it is.
+  // other basis as it is.  A caller's inexact basis keeps its flag: the
+  // standard backend repairs it as it would on its own.
   const LpBasis& forStandard(const LpBasis& basis);
+  // forStandard for a basis the engine's state produced (the carried basis
+  // of a column or coefficient event, a pending engine's statuses, the
+  // cold route's postsolved basis), which the next engine solve installs:
+  // an inexact one of the current model's size goes over square and marked
+  // exact, and a singular one is repaired by the engine's factor at that
+  // install (or by the standard solver at its own solve), not by the
+  // standard backend's repair.  Square: the first num_row basic variables
+  // in column-then-row order stay basic, the others become kNonbasic (the
+  // solver places them at a bound), and a basis short of basic variables
+  // takes the first nonbasic logicals in row order (the engine's own rule
+  // for a basis it installs).
+  const LpBasis& engineBasisForStandard(const LpBasis& basis);
   // Start tags across the standard backend.  A standard backend whose
   // basis carries no payload drops the engine tag of a
   // basis handed to it.  The composite remembers the tag of the last

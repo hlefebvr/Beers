@@ -78,6 +78,25 @@ Rules of the layering:
   (lp_solver_interface.md, composition surface). The factory builds it
   over the HiGHS adapter where the option `bilevel_node_lp_engine` is on
   (the default; `--lp-node-engine none` is the shorthand for off).
+- The composite does not have the standard backend repair a basis its
+  engine state produced. Such a basis (`engineBasisForStandard`: the
+  carried basis after a column or coefficient event, the postsolved basis
+  of the cold route, a pending engine's statuses) goes over as statuses
+  with exactly `num_row` basic variables, marked exact: the first
+  `num_row` basic variables in column-then-row order stay basic, the rest
+  become `kNonbasic`, and a basis short of basic variables takes the first
+  nonbasic logicals in row order (the engine's own rule when it installs a
+  basis). A singular one is repaired by the engine's factor when the next
+  engine solve installs it (dependent columns replaced by the logicals of
+  the dependent rows), or by the standard solver at its own solve; the
+  standard backend's own repair at `setBasis` (an LU of the basic columns
+  that replaces dependent ones by logicals) is not run on it. A caller's
+  basis with `exact = false` (a restart's root basis, the dual vertex
+  search's pivot basis) is still repaired by the standard backend, as on
+  its own: at `setBasis` the composite cannot tell whether the next solve
+  is the engine's, and a composite whose routes take nothing must behave
+  as the standard backend (`beers_plain_mip_identity`). Unit case
+  `singularBasisToEngine` in `beers-test-lp-node-lp`.
 - The standard backend needs the engine for nothing; the engine needs the
   standard backend for its fallback, the queries it does not serve and the
   bounds and basis it reads through the views (it starts from the standard
@@ -682,7 +701,8 @@ Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-repres
   go to the first nonbasic logicals in row order, and the next install's
   refactor replaces whatever is still dependent. The workspace and its
   states are then released (not counted as a drop), the standard backend
-  applies the event and takes the carried basis, and the next engine solve
+  applies the event and takes the carried basis as statuses (unrepaired,
+  see the layering rules in 1.1), and the next engine solve
   loads the workspace from the edited model and cold starts from that
   basis with `Method::kPrimalIfFeasible`: appended columns at a bound keep
   an optimal basis primal feasible, so primal phase 2 prices in the new

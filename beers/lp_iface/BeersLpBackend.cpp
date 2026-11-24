@@ -115,6 +115,35 @@ const LpBasis& BeersLpBackend::forStandard(const LpBasis& basis) {
   return forward_scratch_;
 }
 
+const LpBasis& BeersLpBackend::engineBasisForStandard(const LpBasis& basis) {
+  const LpIndex num_col = numCols();
+  const LpIndex num_row = numRows();
+  if (basis.exact || !basis.valid ||
+      basis.col_status.size() != size_t(num_col) ||
+      basis.row_status.size() != size_t(num_row))
+    return forStandard(basis);
+  // The scratch keeps its capacity.
+  forward_scratch_ = basis;
+  if (forward_scratch_.payload_backend == LpBackendKind::kBeersLp)
+    forward_scratch_.payload_backend = standard_->kind();
+  LpIndex basic = 0;
+  for (LpBasisStatus& status : forward_scratch_.col_status)
+    if (status == LpBasisStatus::kBasic && ++basic > num_row)
+      status = LpBasisStatus::kNonbasic;
+  for (LpBasisStatus& status : forward_scratch_.row_status)
+    if (status == LpBasisStatus::kBasic && ++basic > num_row)
+      status = LpBasisStatus::kNonbasic;
+  for (LpBasisStatus& status : forward_scratch_.row_status) {
+    if (basic >= num_row) break;
+    if (status != LpBasisStatus::kBasic) {
+      status = LpBasisStatus::kBasic;
+      ++basic;
+    }
+  }
+  forward_scratch_.exact = true;
+  return forward_scratch_;
+}
+
 uint32_t BeersLpBackend::capabilities() const {
   return standard_->capabilities();
 }

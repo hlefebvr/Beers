@@ -174,10 +174,12 @@ void BeersLpBackend::BeersLpRoute::abandon() {
   // A prepared-but-unmodified tableau must not invalidate a native invert
   // or alter its warm-start trajectory merely because a caller reconfigures.
   if (!live->sameBasis(native_basis)) {
-    // The engine tag rides on under the standard backend's payload kind.
+    // The engine tag rides on under the standard backend's payload kind
+    // (a pending engine's inexact statuses go over square,
+    // engineBasisForStandard).
     basis.payload_backend = standard().kind();
     b.rememberHanded(basis);
-    standard().setBasis(basis);
+    standard().setBasis(b.engineBasisForStandard(basis));
   }
   live.reset();
   current = false;
@@ -910,7 +912,8 @@ bool BeersLpBackend::BeersLpRoute::carryBasisWithout(
     const std::vector<uint8_t>& del, LpBasis& basis) {
   if (!carryBasis(basis) || del.size() != basis.col_status.size())
     return false;
-  // The standard backend checks the repaired basis for singularity.
+  // Possibly singular: the engine's factor repairs it when it installs
+  // the basis.
   basis.exact = false;
   std::vector<int32_t> cols;
   for (size_t j = 0; j < del.size(); ++j)
@@ -957,7 +960,7 @@ void BeersLpBackend::BeersLpRoute::releaseForColumnEvent() {
 bool BeersLpBackend::BeersLpRoute::installCarried(const LpBasis& basis) {
   if (!basis.valid || basis.col_status.size() != size_t(b.numCols()) ||
       basis.row_status.size() != size_t(b.numRows()) ||
-      standard().setBasis(basis) == LpReturn::kError ||
+      standard().setBasis(b.engineBasisForStandard(basis)) == LpReturn::kError ||
       !standard().basisValid())
     return false;
   carried = true;
@@ -1564,7 +1567,7 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
               LpReturn::kOk &&
           basis.col_status.size() == size_t(b.numCols()) &&
           basis.row_status.size() == size_t(b.numRows()) &&
-          standard().setBasis(basis) != LpReturn::kError &&
+          standard().setBasis(b.engineBasisForStandard(basis)) != LpReturn::kError &&
           standard().basisValid();
       stats.cold_expand_seconds += seconds_since(expand_start);
       if (!basis_installed)
