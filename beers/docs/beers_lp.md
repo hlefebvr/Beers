@@ -110,7 +110,7 @@ Composite units (`beers/lp_iface/`; all but `BeersLpBackend.h` private to
 | `BeersLpEditLog.h` | `DirtySet` (the edit log of both lanes), `WorkMeter` (charged work per solve), `kLpStatusCount` |
 
 MIP-side units that drive the routes: `HighsLpRelaxation` (`setBeersLp*Context`,
-`beersLpProbe*`, `ProbeRouteGuard`, the face lane `FaceLaneEnv`),
+`beersLpProbe*`, the face lane `FaceLaneEnv`),
 `HighsMipSolverData::probePass` (rebase policy, `ProbeEnvConfig`),
 `HighsSearch` / `HighsNodeQueue` (`LpStartTag` per open node),
 `HighsLambdaCleanup` and `HighsLambdaCleanupTrace` (the cleanup trace for
@@ -1433,21 +1433,23 @@ is an `LpSolverInterface` of the selected backend; with
   pre-sniff copy whose first solve ends at the copy's iteration cap (or
   without a checkpoint) keeps the route: its sides chain warm on the
   engine, as the native sides do.
-- **Size gate.** Passes on an LP with at least 500000 nonzeros and 10000 rows
-  run natively with the pre-feature mechanics (`kProbeNativeNonzeros`,
-  `kProbeNativeRows`): there the engine's losses are path and mechanics (base restarts
-  with dense first pivots, capped base re-solves, more LP solves), not
-  kernel cost. 2026-10-24: the gated pass equals the native pass at 25 / 25
-  instance-seeds; probe time 0.69-1.10 of the engine's.
-- **Wall-rate guard** (`bilevel_node_lp_probe_guard`, on by default; it acts
-  in wall mode only, `BEERS_DETERMINISTIC=0`): once an engine probe solve caps out, the next
-  probe solves run natively (`leaveHintedRoute()`, no basis hand-over) until
-  a native one caps out; if the engine's wall per capped iteration exceeds
-  1.2x native's (`BEERS_LP_PROBE_GUARD_RATIO`, sampled over 200 iterations,
-  `BEERS_LP_PROBE_GUARD_ITERS`) the LP
-  stays native, else the engine resumes. Engine samples below 200 us per
-  capped iteration (`BEERS_LP_PROBE_GUARD_FLOOR_US`) keep the engine without a native sample.
-  The capped side is the unit because it is the same work on both solvers.
+- **No hand-over to the standard solver.** Every probe pass runs on the
+  engine route, whatever the LP's size and in either clock mode
+  (2026-11-24). Two rules that kept a pass native were removed: a size
+  gate (passes on LPs with at least 500000 nonzeros and 10000 rows ran the
+  pre-feature native pass; 2026-10-24 measurement: square47, co-100,
+  s250r10, supportcase6, nursesched-medium-hint03 probe 0.69-1.10 of the
+  engine's, every gated instance time-limited either way) and the wall-mode
+  rate guard (`bilevel_node_lp_probe_guard`: after a capped engine side,
+  native capped sides were sampled and the LP stayed native when the
+  engine's wall per capped iteration exceeded 1.2x native's; 2026-10-20:
+  capped engine sides 1.4-6.5x native's on square47 / supportcase6 /
+  co-100 / irp / nursesched). Both protected against the engine's cost on
+  very large probe LPs (sides restarted from the pass base with dense first
+  pivots and column-wise PRICE over the whole matrix, capped base
+  re-solves, per-copy load and weight seeding, refactoring every ~60
+  updates on dense bases), not against a wrong answer; those instances are
+  to be measured again on the current engine.
 - The probe workspace takes no zero-cost entry perturbation outside the
   pure-pair case (MIP-node workspace settings).
 
@@ -1935,7 +1937,6 @@ refactor compare every non-timing key of every line.
 | `BEERS_LP_NODE_PROBE_CUTOFF` | probe backends | `level`, `checks`, `below`, `noclaim`, `claims`, `screens`, `screen_skips` |
 | `BEERS_LP_NODE_PROBE` | probe backends | `solves`, `shaped`, `accepted`, `declined`, `iters`, `native_starts`, `engine_s`, `native_s`, accepted by status `optimal` / `cutoff` / `infeasible` / `limit` / `other` |
 | `BEERS_LP_NODE_ROOT` | the backend was offered root re-solves | `level`, `solves`, `shaped`, `accepted`, `declined`, `iters` (of the accepted ones), `native_starts`, `loads` (workspace loads by root re-solves and by the root's cold first solve; more than one: rebuilt after a reload), `handovers` (first tree solves after root re-solves that restarted the engine from the root's basis), `unreliable` (declines by reason), `unshaped` (by the first shape rule failed: `presolve`, `work`, `method`, `cold`, `other`) |
-| `BEERS_LP_NODE_PROBE_GUARD` | at a guard verdict | `verdict`, sampled iterations and microseconds per iteration of both solvers, `nat_solves`, `ratio`, work per iteration |
 | `BEERS_LP_NODE_MIP_TREE` | the backend was offered integer-tree solves | `level`, `solves`, `shaped`, `accepted`, `declined`, `iters` (of the accepted ones), `native_starts`, `loads`, `load_s` / `solve_s` (workspace loads and engine solves of the backend), `engine_s` / `native_s` (accepted solves; declined or unshaped ones, whole call), `trials`, `trial_accepted`, `trial_declined`, `trial_iters`, `parent_triggers` / `parent_starts` (named parents compared, taken), `warm` / `cold`, `unreliable` (declines by reason), `unshaped` (as for the root route) |
 | `BEERS_LP_NODE_DIVE` | the backend was offered dive solves (an LP copy of a heuristic search) | `level`, `solves`, `shaped`, `accepted`, `declined`, `iters` (of the accepted ones), `native_starts`, `loads`, `shared_loads` (loads on the shared table of the model), `load_s` / `solve_s` (workspace loads and engine solves of the copy), `engine_s` / `native_s`, `work_limited` (shaped solves with a work limit or deadline), `work_stops` (ended by it), `no_work` (arrived with no work left), `work_allowed` / `work_charged` (effort units over the limited solves), `warm` / `cold`, `unreliable` (declines by reason), `unshaped` (as for the root route; a work limit is no shape failure here) |
 | `BEERS_LP_NODE_COLD` | the backend was offered cold solves | `level`, `solves`, `shaped`, `accepted`, `declined`, `no_basis` (answered without a basis: at a limit, or infeasible from the reduced LP), `reductions` (presolve runs), `reduced_optimal` (reduced LPs solved to an optimal basis), `reduced_infeasible` (reduced LPs proven infeasible, answered without a basis), `reduction_skips` (nothing removed, decided by the reduction, or not loadable), `reduced_iters` / `cleanup_iters` / `direct_iters` (engine pivots on reduced LPs, of clean-up solves, of solves of the original LP from slack), `reduce_s` / `reduced_s` / `expand_s` / `original_s` (presolve, reduced solve, postsolve, original-space solves including the workspace load), `failed_reduced` / `failed_cleanup` / `failed_direct` (stages that gave up, by engine reason) |
@@ -2041,16 +2042,16 @@ diagnostics only: nothing reads it to decide.
 
 The report parsers of the evaluation repository read `BEERS_LP_NODE_LP`
 (attempts / accepted / declined) and the `BEERS_LP_NODE_SPARSE` statuses; the
-ctests read `BEERS_LP_NODE_PROBE`, `BEERS_LP_NODE_PROBE_GUARD` and the
+ctests read `BEERS_LP_NODE_PROBE` and the
 `BEERS_LP_NODE_SPARSE` loads.
 
 ## 7. Knobs
 
-Four solver options switch the engine and its routes:
-`bilevel_node_lp_engine`, `bilevel_node_lp_cleanup_lane`,
-`bilevel_node_lp_face_lane` and `bilevel_node_lp_probe_guard` (the
-feature-control table of [solver_options.md](solver_options.md#feature-controls)).
-14 environment names act on it besides: 13 engine names (`BEERS_LP_*`) and
+Three solver options switch the engine and its first routes:
+`bilevel_node_lp_engine`, `bilevel_node_lp_cleanup_lane` and
+`bilevel_node_lp_face_lane` (the feature-control table of
+[solver_options.md](solver_options.md#feature-controls)).
+11 environment names act on it besides: 10 engine names (`BEERS_LP_*`) and
 the native backend's `BEERS_LP_SLOW_LOG`.
 [solver_options.md](solver_options.md#node-lp-engine-beers_lp_) has a row
 for each. Every other engine setting is a constant (a `Config`,
@@ -2061,7 +2062,6 @@ Removed options with their numbers. By kind:
 | kind | names | contract |
 |---|---|---|
 | route controls (options) | `bilevel_node_lp_engine` (every route), `bilevel_node_lp_cleanup_lane`, `bilevel_node_lp_face_lane` | select the native path (section 1.3); default on |
-| probe route guard | `bilevel_node_lp_probe_guard` (option); `BEERS_LP_PROBE_GUARD_RATIO`, `_ITERS`, `_FLOOR_US`, which the guard ctests set to force each verdict | section 4.5; default on, acts in wall mode only |
 | memory and size bounds | `BEERS_LP_CACHE_MB` (scaled by default), `BEERS_LP_PERTURB_MAX_ROWS` 5000 (a ctest sets it) | sections 2.3, 5.1 |
 | diagnostics | `BEERS_LP_NODE_LP_REPORT`, `_TIMERS`, `_SOLVE_LOG`, `_ITLOG`, `_ITLOG_VARS`, `_DRIFT_LOG`, `_PERTURB_LOG`, `_PROBE_LOG`, `BEERS_LP_SLOW_LOG` | print or capture only; never change a result |
 

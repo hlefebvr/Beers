@@ -84,7 +84,6 @@ namespace beers { namespace core {
     bool bilevel_node_lp_engine = true;
     bool bilevel_node_lp_cleanup_lane = true;
     bool bilevel_node_lp_face_lane = true;
-    bool bilevel_node_lp_probe_guard = true;
     bool bilevel_node_lp_root_resolves = true;
     bool bilevel_node_lp_mip_trees = true;
     bool bilevel_node_lp_dives = true;

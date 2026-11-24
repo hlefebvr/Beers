@@ -1635,13 +1635,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   applyRootRedcostCaps(dom, cutoff);
   if (dom.infeasible()) return true;
   const bool use_lp = lp != nullptr;
-  // HighsLpRelaxation::beersLpProbeSizeNative: a large LP's pass runs
-  // natively with the pre-feature mechanics; the copy loses its probe
-  // context (complprobelp: for the rest of the run).
-  const bool size_native =
-      use_lp && lp->beersLpProbeEnabled() &&
-      lp->beersLpProbeSizeNative();
-  if (size_native) lp->setBeersLpProbeContext(false);
   HighsLpRelaxation::Status warm_status = HighsLpRelaxation::Status::kNotSet;
   FILE* const census = probeCensusFile();
   static std::atomic<int> census_pass_seq{0};
@@ -1855,9 +1848,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // re-solves the base (from the checkpoint) and checkpoints it again, so
   // forced sides do not replay a growing list of decisions.  The re-solve's effort is kept off the gate
   // clock (it is checkpoint upkeep, not a probe).
-  const bool rebase_mode =
-      use_lp && lp->beersLpProbeEnabled() &&
-      !size_native;
+  const bool rebase_mode = use_lp && lp->beersLpProbeEnabled();
   // Cap-out miss run (rebase mode only,
   // native passes unchanged): the cap-out run is a run of MISSES, not of
   // consecutive cap-outs.  A forced side that converges without refuting
@@ -2978,7 +2969,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         // 200 mushroom's aggregate pair capped out on the copy, lost its
         // promotion and the tree went 5 -> 1257 nodes (7.2 -> 11.0 s).
         sniff_lp->setIterationLimit(kPresniffIterLimit);
-        main_lp->sniffGuardTo(*sniff_lp);
         lp = sniff_lp.get();
         // The probe route on the copy's own engine.  Its first
         // solve (warm, against the pass base) starts the engine from the
@@ -2986,7 +2976,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         // every sniff side starts from.  Without that checkpoint (the
         // solve ended at the copy's iteration cap or declined) the sides
         // stay on the engine and chain warm, as the native sides do.
-        if (lp->beersLpProbeEnabled() && !size_native) {
+        if (lp->beersLpProbeEnabled()) {
           const int64_t census_it0 = lp->getNumLpIterations();
           const auto census_t0 = std::chrono::steady_clock::now();
           census_e0 = lp->effort();
@@ -3014,8 +3004,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       force_eval_prop = false;
       presniff_decisions = out.size();
       {
-        // The copy's route-guard samples and verdict (sniff regime).
-        main_lp->sniffGuardFrom(*sniff_lp);
         lp = main_lp;
         if (!proved) {
           const HighsInt ncol = (HighsInt)dom.col_lower_.size();
@@ -3142,14 +3130,14 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                  "PROBEPASS pass=%d par=%d evals=%zu lp_solves=%zu iters=%lld "
                  "lp_s=%.6f pass_s=%.6f prop_ref=%zu lp_ref=%zu decisions=%zu "
                  "proved=%d cutoff=%.10g idle_batches=%zu moving_batches=%zu "
-                 "cascade=%zu capout_pauses=%zu miss_repauses=%zu chained=%zu "
-                 "size_native=%d\n",
+                 "cascade=%zu capout_pauses=%zu miss_repauses=%zu "
+                 "chained=%zu\n",
                  census_pass, share ? 1 : 0, dbg_scanned, census_solves,
                  (long long)census_iters, census_lp_s,
                  mipsolver.timer_.read() - census_pass_t0, dbg_prop, dbg_lpref,
                  out.size(), int(proved), cutoff, value_idle_batches,
                  value_eff_batches, dec_cascade, capout_pauses,
-                 capout_miss_repauses, chained_sides, int(size_native));
+                 capout_miss_repauses, chained_sides);
   // Signal closure to the peer workers of a parallel pass (their drains and
   // the shared cancel pick it up).
   if (share && proved) share->proved.store(true, std::memory_order_relaxed);

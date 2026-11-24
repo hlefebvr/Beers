@@ -117,6 +117,10 @@ namespace beers::core
       "HBS_PIN_TIE_SCALE", "HBS_PIN_TIE_SCALE_LARGE", "HBS_PIN_UNBOXED_TOL",
       "HBS_PIN_UNBOXED_TOL_LARGE", "HBS_PROBE_CAPOUT_MISSRUN",
       "HBS_PROBE_VALUE_GATE",
+      // The probe route's wall-rate guard (removed with the option
+      // bilevel_node_lp_probe_guard): the engine answers every probe LP.
+      "HBS_PIN_PROBE_GUARD", "BEERS_LP_PROBE_GUARD_RATIO",
+      "BEERS_LP_PROBE_GUARD_ITERS", "BEERS_LP_PROBE_GUARD_FLOOR_US",
     };
 
     // What the retired-variable error adds for a variable whose value meant
@@ -325,12 +329,6 @@ namespace beers::core
              "points goes to the cleanup lane",
              "HBS_PIN_FACE_LP",
              "bilevel_node_lp_engine bilevel_node_lp_cleanup_lane"),
-      on_off("bilevel_node_lp_probe_guard", &F::bilevel_node_lp_probe_guard,
-             "Node-LP engine: wall-rate guard of the root probe's engine "
-             "route, which keeps the faster of engine and HiGHS LP solver "
-             "for capped probe solves; acts in wall-clock mode only "
-             "(BEERS_DETERMINISTIC=0)",
-             "HBS_PIN_PROBE_GUARD", "bilevel_node_lp_engine"),
       on_off("bilevel_node_lp_root_resolves",
              &F::bilevel_node_lp_root_resolves,
              "Node-LP engine: the root LP's warm re-solves after its first "

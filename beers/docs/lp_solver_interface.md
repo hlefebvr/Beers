@@ -1876,9 +1876,10 @@ though on a degenerate LP another start may end at another optimal basis.
 LPs to the open-node estimate it compares with `mip_max_tree_memory`.
 
 **Callers.** The complementarity probe uses the hinted checkpoint for its
-pass base, `route` for its engine-side bookkeeping and `leaveHintedRoute`
-for the wall-mode route guard (`HighsLpRelaxation::beersLpProbe*`,
-`ProbeRouteGuard`): probing policy expressed on the neutral surface, which
+pass base and `route` for its engine-side bookkeeping
+(`HighsLpRelaxation::beersLpProbe*`; `leaveHintedRoute` has no solver
+caller since the wall-mode route guard was removed): probing policy
+expressed on the neutral surface, which
 on a backend without a route reduces to the native warm chain.
 `HighsLpRelaxation::beersLpProbeEnabled` asks the LP's backend
 (`routesHints`) before the environment switches, so without the composite

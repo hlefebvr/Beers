@@ -1033,29 +1033,6 @@ if(BUILD_BEERS)
   set_tests_properties(beers_lp_padm_blocks_rndgraph-25_1-3-3_002
     PROPERTIES TIMEOUT 400)
 
-  # The probe route's wall-rate guard (bilevel_node_lp_probe_guard, default
-  # on; it acts in wall mode only, so these runs set BEERS_DETERMINISTIC=0).
-  # The guard samples capped probe solves only; on
-  # interKP-400-100-4-3 sides cap out at the probe's 200-iteration cap
-  # (kProbeIterLimit).  Floor 0 and a 5-iteration sample force the native
-  # sample; ratio 0 forces the native verdict (the engine is released
-  # mid-pass, the native solver continues from its own iterate, no
-  # rebase), ratio 1e9 the engine verdict (the engine resumes from its
-  # checkpoint).  Proven optimum both ways.
-  foreach(_v native engine)
-    if(_v STREQUAL "native")
-      set(_ratio 0)
-    else()
-      set(_ratio 1e9)
-    endif()
-    _beers_test(beers_lp_probe_guard_${_v}_interKP-400-100-4-3
-              "benchmark-interdiction/interKP-400-100-4-3" 60 ""
-              --require-optimal
-              --require "BEERS_LP_NODE_PROBE_GUARD verdict=${_v} ")
-    set_tests_properties(beers_lp_probe_guard_${_v}_interKP-400-100-4-3_highs_bnb PROPERTIES
-      ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_LP_NODE_LP_REPORT=1;BEERS_LP_PROBE_GUARD_ITERS=5;BEERS_LP_PROBE_GUARD_FLOOR_US=0;BEERS_LP_PROBE_GUARD_RATIO=${_ratio}")
-  endforeach()
-
   # M11c: the route's base re-solve (rebase) keeps its progress across a
   # capped-out solve.  Without it interKP-400-100-4-3 re-solved the base
   # 474 times at the 200-iteration cap, every side then capped out too and
