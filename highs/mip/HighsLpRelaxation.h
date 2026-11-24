@@ -163,6 +163,10 @@ class HighsLpRelaxation {
   // A node's solve of a heuristic search on this LP copy (the dive route,
   // bilevel_node_lp_dives).
   bool beers_lp_dive_context_ = false;
+  // This LP is a primal heuristic's own LP (setBeersLpHeuristicLp): every
+  // solve is an auxiliary request (bilevel_node_lp_heuristic_lps).  Not
+  // copied by the copy constructor.
+  bool beers_lp_heuristic_lp_ = false;
   // This is the complementarity probe's private LP copy (complprobelp;
   // not copied by the copy constructor: the pre-sniff copy and the parallel
   // pass's worker copies get it explicitly).
@@ -280,6 +284,13 @@ class HighsLpRelaxation {
   // carry; the request keeps its work deadline (setWorkDeadline).  Set by
   // the heuristic search around a node evaluation.
   void setBeersLpDiveContext(bool on) { beers_lp_dive_context_ = on; }
+  // The LP of a stock rounding heuristic (randomized rounding, the
+  // line-search rounding's rounded point): an LP of its own over the
+  // continuous columns once the integer columns are fixed.  Its solves
+  // carry kLpHintAuxiliary under bilevel_node_lp_heuristic_lps (tally row
+  // `rounding`): the first one the cold route, behind the LP presolve when
+  // the LP runs with it, or a warm solve from the root basis it was given.
+  void setBeersLpHeuristicLp();
   // The root route: the warm solves of a root LP that holds a basis
   // (separation rounds, cut aging, re-solves after propagated or
   // reduced-cost-fixed bounds, and a first solve after loadModel from a

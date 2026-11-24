@@ -138,7 +138,7 @@ engine answers.
 | the main MIP's root LP without a basis: its first solve after a model load (and after a restart's reload), with LP presolve | `kLpHintColdStart` + the hint of the model's tree nodes | `bilevel_node_lp_cold_solves` | on |
 | node LPs of trees with integer columns or without pairs and of sub-MIP trees, their separation / aging / conflict re-solves and strong-branching trials | `kLpHintMipTree` (trials: + `kLpHintTrial`) | `bilevel_node_lp_mip_trees` | on |
 | node LPs of heuristic searches on LP copies (the complementarity neighbourhood search CLNS, the dives of the stock neighbourhood heuristics), their conflict re-solves and the aging re-solve of RENS / RINS on the copy, with their work deadline | `kLpHintDive` + the hint of the model's tree nodes | `bilevel_node_lp_dives` | on |
-| the auxiliary LPs of the dual vertex search, the completion and the polish heuristic: every solve | `kLpHintAuxiliary` | `bilevel_node_lp_heuristic_lps` | on |
+| the auxiliary LPs of the dual vertex search, the completion and the polish heuristic, and the LP of the stock rounding heuristics: every solve | `kLpHintAuxiliary` | `bilevel_node_lp_heuristic_lps` | on |
 | the repair LP of a new integer-feasible point: every solve but the first uncapped one (warm re-solves, capped cold redos) | `kLpHintAuxiliary` | `bilevel_node_lp_repair_lps` | on |
 | the continuous linear block LPs of the PADM heuristic: every solve | `kLpHintAuxiliary` | `bilevel_node_lp_padm_blocks` | on |
 | root complementarity probe, every solve of the probe LP after the pass's first | `kLpHintComplProbe` (+ pair-tree hint on a pure-pair model) | with the node route | on |
@@ -1014,20 +1014,24 @@ of work limit (section 4.3).
 #### Heuristic LPs
 
 `bilevel_node_lp_heuristic_lps` (default on) routes the auxiliary LPs of
-three primal heuristics. Each of them owns persistent LP objects outside the
-MIP's relaxation:
+three primal heuristics and the LP of the stock rounding heuristics. Each
+of them owns LP objects outside the MIP's relaxation:
 
 | heuristic | LPs | solves |
 |---|---|---|
 | dual vertex search (`beers/core/dual_vertex_search.cpp`) | the dual LP D (multiplier columns, the rows that hold only multipliers), the pinned KKT LP, the elastic gap LP | cold start, then a walk: a cost edit of every column and a re-solve, a basis installed by the walk (`setBasis`) and a re-solve, bound edits of the pinned LP per candidate; reads of the basic header, the statuses and tableau columns of D between the solves |
 | completion (`beers/core/bilevel_greedy.cpp`) | the follower LP, the relaxation LP (a feasible point of the high-point relaxation), the selection LP over the follower's multipliers | first solve with LP presolve, then warm solves after leader-bound edits; reads of the row and column duals |
 | polish (`beers/core/bilevel_rounding.cpp`) | the KKT LP with one side of every pair fixed | warm solves after bound edits, under a work deadline |
+| stock rounding (`HighsPrimalHeuristics::randomizedRounding`, `tryRoundedPoint` of the line-search rounding; any MIP level) | a `HighsLpRelaxation` of its own over the MIP's model with the rounded integer columns fixed (`setBeersLpHeuristicLp`, tally row `rounding`) | one solve: with LP presolve when few integer columns are left free (the cold route behind the presolve), else warm from the MIP's first root basis |
 
 With the control on, `make_aux_lp(settings, host, owner)`
-(`beers/data/aux_lp.h`) builds these LPs as the engine composite over the
+(`beers/data/aux_lp.h`) builds the first three heuristics' LPs as the engine
+composite over the
 standard backend, with the auxiliary preset unchanged, and every solve
 carries `kLpHintAuxiliary` (`aux_lp_hints`). Off, the LPs are the standard
-backend alone, as before, and no request carries the hint.
+backend alone, as before, and no request carries the hint. The rounding
+LP is a relaxation LP (the engine composite whenever the engine is on); its
+solves carry the hint with the control on and none with it off.
 
 - **First solve.** A hinted request on an LP without a basis takes the cold
   route (above): behind the standard backend's LP presolve when the request

@@ -45,11 +45,14 @@ enum class LpRouteClass {
   kUserDuals,
   // The repair LP of a rejected incumbent candidate (its re-solves):
   kRepair,
+  // The LP of the stock rounding heuristics (randomized rounding, the
+  // line-search rounding's rounded point):
+  kRounding,
 };
-constexpr int kLpRouteClassCount = 16;
-// The auxiliary classes: kDvs .. kRepair.
+constexpr int kLpRouteClassCount = 17;
+// The auxiliary classes: kDvs .. kRounding.
 constexpr int kLpRouteHeuristicFirst = int(LpRouteClass::kDvs);
-constexpr int kLpRouteHeuristicCount = 8;
+constexpr int kLpRouteHeuristicCount = 9;
 inline bool lpRouteHeuristicClass(LpRouteClass cls) {
   return int(cls) >= kLpRouteHeuristicFirst &&
          int(cls) < kLpRouteHeuristicFirst + kLpRouteHeuristicCount;

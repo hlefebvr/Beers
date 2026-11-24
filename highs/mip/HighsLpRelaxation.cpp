@@ -477,8 +477,14 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
   // The main MIP's root LP without a basis (its first solve after a model
   // load): the cold route (bilevel_node_lp_cold_solves), with the hint of
   // the model's tree nodes for the engine's settings.
+  // A primal heuristic's own LP (setBeersLpHeuristicLp): the auxiliary
+  // routes, cold or warm by whether the LP holds a basis.
+  const bool heuristic_lp =
+      beers_lp_heuristic_lp_ && !side_thread_mode_ &&
+      mipsolver.options_mip_->bilevel_node_lp_heuristic_lps &&
+      lpsolver->routesHints(kLpHintAuxiliary);
   const bool cold_solve =
-      (hints & kLpHintColdStart) != 0 &&
+      !heuristic_lp && (hints & kLpHintColdStart) != 0 &&
       mipsolver.options_mip_->bilevel_node_lp_cold_solves &&
       !side_thread_mode_ && !mipsolver.submip && !lpsolver->basisValid() &&
       lpsolver->routesHints(kLpHintColdStart);
@@ -498,7 +504,9 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
   // (bilevel_node_lp_dives): the hint of the model's tree nodes with the
   // dive marker.  The request keeps the search's work deadline; the
   // backend answers it within that budget.
-  if (cold_solve) {
+  if (heuristic_lp) {
+    request.hints |= kLpHintAuxiliary;
+  } else if (cold_solve) {
     // (no other route hint)
   } else if (beers_lp_dive_context_ && !side_thread_mode_ &&
       mipsolver.options_mip_->bilevel_node_lp_dives &&
@@ -1269,6 +1277,12 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsLpRelaxation& other)
   lastAgeCall = 0;
   objective = -kHighsInf;
   solved_first_lp = true;
+}
+
+void HighsLpRelaxation::setBeersLpHeuristicLp() {
+  beers_lp_heuristic_lp_ = true;
+  if (BeersLpBackend* composite = BeersLpBackend::from(lpsolver.get()))
+    composite->setAuxiliaryClass(LpRouteClass::kRounding);
 }
 
 void HighsLpRelaxation::loadModel() {

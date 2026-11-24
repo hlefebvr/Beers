@@ -292,6 +292,8 @@ const char* lpRouteClassName(LpRouteClass cls) {
       return "user duals";
     case LpRouteClass::kRepair:
       return "repair";
+    case LpRouteClass::kRounding:
+      return "rounding";
   }
   return "?";
 }

@@ -1048,6 +1048,7 @@ bool HighsPrimalHeuristics::tryRoundedPoint(HighsMipWorker& worker,
     HighsLpRelaxation lprelax(mipsolver);
     lprelax.setMipWorker(worker);
     lprelax.setProfiling(mipsolver.profiling_);
+    lprelax.setBeersLpHeuristicLp();
     lprelax.loadModel();
     lprelax.setIterationLimit(
         std::max(int64_t{10000}, 2 * mipsolver.mipdata_->firstrootlpiters));
@@ -1193,6 +1194,7 @@ void HighsPrimalHeuristics::randomizedRounding(
     HighsLpRelaxation lprelax(mipsolver);
     lprelax.setMipWorker(worker);
     lprelax.setProfiling(mipsolver.profiling_);
+    lprelax.setBeersLpHeuristicLp();
     lprelax.loadModel();
     lprelax.setIterationLimit(
         std::max(int64_t{10000}, 2 * mipsolver.mipdata_->firstrootlpiters));
