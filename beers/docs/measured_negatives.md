@@ -21,6 +21,31 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Engine stalls: a warm cost-edit block, a zero-cost LP, a large probe pass (2026-11-24)
+
+Report: `beers-lp-stalls.md` (pin-node-lp reports). Shipped: dual phase 1 when a repair meets
+more than 16 large wrong signs, the dual simplex for a cold solve from the slack basis whatever
+the requested method, the singleton crash of a zero-cost LP's slack start. Measured and not
+shipped (replays of the dumped requests):
+
+- *The stall window restarted after every primal cleanup* (mushroom-best's warm PADM block LP,
+  whose stall declines were measured across the cleanup's iterations): 68092 iterations against
+  58094; the cost was the shift path, not the stall rule.
+- *The primal simplex (composite phase 1) for the zero-cost dual selection LP* of
+  s250r10_0_100 (reduced 129250 rows): 133631 phase-1 iterations at the 400 s limit,
+  3 ms each (full pricing); the dual without the crash 610891 iterations, 873 s.
+- *The entry perturbation for that LP despite the free-column rule* (3640 free columns):
+  185645 iterations, 116 s without the crash; with the crash 13359 iterations, 13 s against
+  13055, 18 s unperturbed. Not shipped: the crash alone is 3.7x the standard solver's speed
+  there, and the free-column rule is what the trees measured. Variants of it: the single-entry
+  columns perturbed too (time limit 300 s at 191k iterations: dense FTRANs), the magnitudes
+  times 10 (time limit at 217k) and times 100 (283k iterations, 234 s); unperturbed without the
+  tie ladder: time limit 400 s at 280k.
+- *The approximate (max-rule) weight update on the probe sides* of opm2-z10-s4_0_100's second
+  pass (163759 rows; the exact update's tau FTRAN is 30 % of the pass): two dumped sides that
+  reach the cutoff in 134 and 122 iterations with the exact weights end at the 200-iteration cap
+  without it.
+
 ### Cold route: the -r lp-lp losses of its 434 campaign (2026-11-23)
 
 Report: `beers-lp-cold-losses.md` (pin-node-lp reports). Shipped: the engine's dual simplex for a
