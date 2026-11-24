@@ -4763,7 +4763,18 @@ DualSimplex::LoopStep DualSimplex::chooseRow(IterLoop& L, Pivot& P) {
   Result& res = L.res;
   int& r = P.r;
   // CHUZR.
-  {
+  r = -1;
+  // Last resort before an unproven decline: the queued rows, each right
+  // after a refactor while it is still beyond its bound.
+  while (!L.recheckRows.empty() && factor_.numUpdates() == 0) {
+    const int32_t q = L.recheckRows.back();
+    L.recheckRows.pop_back();
+    if (!rejected_[size_t(q)] && s.infeasVal[size_t(q)] > 0) {
+      r = q;
+      break;
+    }
+  }
+  if (r < 0) {
     CycleScope cs_(counters_.cycles[kCycChuzr]);
     r = selectLeavingRow();
   }
@@ -4835,6 +4846,24 @@ bool DualSimplex::primalFinish(const Request& req, Result& res, bool& done) {
   return true;
 }
 
+// The last resort before an unproven decline (lastResort_, once per
+// solve): the unproven rows were met after pivots since the last refactor
+// (the retries of chooseColumn refactor, but CHUZR then picks other rows
+// first), where the absolute rule cannot claim.  Every rejected row is
+// queued for CHUZR right after a refactor, so each is met again from a
+// fresh factor: claimed, pivoted or rejected once more.
+bool DualSimplex::recheckRejected(IterLoop& L) {
+  if (!lastResort_ || L.recheckDone || rejectedList_.empty()) return false;
+  L.recheckDone = true;
+  ++counters_.unprovenRechecks;
+  L.recheckRows.assign(rejectedList_.rbegin(), rejectedList_.rend());
+  for (int32_t q : rejectedList_) rejected_[size_t(q)] = 0;
+  rejectedList_.clear();
+  L.unprovenRejected = false;
+  factor_.flagAccuracyFailure();
+  return true;
+}
+
 DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   DualState& s = state_;
   const Request& req = L.req;
@@ -4857,6 +4886,7 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
     if (factor_.numUpdates() > 0) factor_.flagAccuracyFailure();
     return LoopStep::kContinue;
   }
+  if (!s.infeasList.empty() && unprovenRejected && recheckRejected(L)) return LoopStep::kContinue;
   if (!s.infeasList.empty()) {
     finish(res, Status::kUnreliable,
            unprovenRejected ? Decline::kUnprovenInfeasible : Decline::kPivotRejected);
@@ -5475,6 +5505,7 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
     unprovenRejected = true;
     rejected_[size_t(r)] = 1;
     rejectedList_.push_back(r);
+    if (rejectedList_.size() >= 8 && recheckRejected(L)) return LoopStep::kContinue;
     if (rejectedList_.size() >= 8) {
       finish(res, Status::kUnreliable, Decline::kUnprovenInfeasible);
       return LoopStep::kReturn;

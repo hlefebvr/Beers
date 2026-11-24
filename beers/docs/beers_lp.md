@@ -1526,11 +1526,13 @@ is an `LpSolverInterface` of the selected backend; with
   instances), 245 unproven infeasibility, 144 pivot rejected and 10 dual
   infeasible after the shift removal; drift and unproven infeasibility
   are outside the restarts.
-- The standalone step has a last resort of its own (design, section
+- The standalone step has two last resorts of its own (design, section
   7.2): a leaving row whose ratio-test candidates are all below the pivot
   threshold pivots on the largest one down to the update tolerance, from a
-  fresh factor. It acts only inside the step, so trees without a solve that
-  reaches it are unchanged.
+  fresh factor; the rows rejected as unproven are met once more right after
+  a refactor, where the absolute rule (section 4.7) can claim, before the
+  solve declines. They act only inside the step, so trees without a solve
+  that reaches it are unchanged.
 - Declines are rare: campaign `e27aef395` had 157 of 4.78 M node LPs
   (espresso) and 161 of 8.23 M (lungo). The relaxed Farkas rule (2026-11-10, node
   lanes until 2026-11-15) raised the unproven-infeasibility declines (338 ->

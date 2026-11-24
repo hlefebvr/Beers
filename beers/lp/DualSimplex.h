@@ -353,6 +353,7 @@ struct Counters {
   int64_t recoveryIterations[kRecoveryCount] = {};
   int64_t rejectRefactors = 0;  // standalone: rejected rows retried from a fresh factor
   int64_t smallPivots = 0;      // recovery standalone step: pivots below the pivot threshold
+  int64_t unprovenRechecks = 0;  // recovery standalone step: unproven rows met again from a fresh factor
   int64_t rejectClears = 0;     // standalone: rejection marks cleared with only rejected rows left
   int64_t costShifts = 0;
   int64_t shiftsEdit = 0;        // releases whose d sign wants an infinite side
@@ -1111,6 +1112,10 @@ class DualSimplex {
     double windowInfeas = kLpInf;
     bool infeasRetried = false;
     int absoluteRetries = 0;  // fresh-factor retries for the absolute rule after the first
+    // Last resort (lastResort_): the unproven rows queued for CHUZR right
+    // after a refactor, each to be met with a fresh factor.
+    std::vector<int32_t> recheckRows;
+    bool recheckDone = false;
     bool unprovenRejected = false;
     int pivotRejections = 0;
     // Standalone solves: solveIterations_ when the rejection marks were
@@ -1142,6 +1147,7 @@ class DualSimplex {
   BEERS_LP_LOOP_STEP void iterateEntry(const Request& req);
   BEERS_LP_LOOP_STEP LoopStep passChecks(IterLoop& L);
   BEERS_LP_LOOP_STEP LoopStep chooseRow(IterLoop& L, Pivot& P);
+  bool recheckRejected(IterLoop& L);
   BEERS_LP_LOOP_STEP LoopStep optimalityExit(IterLoop& L);
   BEERS_LP_LOOP_STEP void prepareRow(Pivot& P);
   BEERS_LP_LOOP_STEP void tieLadder(Pivot& P);
@@ -1517,8 +1523,10 @@ class DualSimplex {
   // infeasibility; the solve declines at the fourth.
   int shiftRounds_ = 0;
   // The recovery chain's standalone step (recover) runs, with its last
-  // resort: a dual row whose ratio-test candidates are all below the pivot
-  // threshold pivots on the largest one from a fresh factor (chooseColumn).
+  // resorts: a dual row whose ratio-test candidates are all below the pivot
+  // threshold pivots on the largest one from a fresh factor (chooseColumn);
+  // the unproven rows are met once more from a fresh factor before the
+  // solve declines (recheckRejected).
   bool lastResort_ = false;
   bool smallPivotTaken_ = false;  // that pivot is the current one (ftranColumn)
   // The Harris tolerance, in units of tolD, of the ratio tests after the

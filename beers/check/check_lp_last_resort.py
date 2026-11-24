@@ -13,6 +13,10 @@ standard solver gives and, for Optimal, its objective.
   integer-tree-general30-20-20-20-20-6.blpd   pivot rejected: the leaving
       row's only ratio-test candidate has |alpha| = 2e-8, below the pivot
       threshold, from a fresh factor; the standard solver: Infeasible.
+  integer-tree-cmflsp50-24-8-8_0_100.blpd     unproven infeasibility: eight
+      rows without a ratio-test candidate, each met a few pivots after the
+      refactor of its retry, where the absolute rule cannot claim;
+      the standard solver: Infeasible.
 
 Usage: check_lp_last_resort.py --replay <beers-lp-replay> --dumps <dir>
        [--case <file>:<status>:<reason> ...]
@@ -25,6 +29,7 @@ import sys
 
 CASES = [
     ("integer-tree-general30-20-20-20-20-6.blpd", "Infeasible", "pivot_rejected"),
+    ("integer-tree-cmflsp50-24-8-8_0_100.blpd", "Infeasible", "unproven_infeasible"),
 ]
 
 

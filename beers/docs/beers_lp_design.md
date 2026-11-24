@@ -408,8 +408,8 @@ again on the iterations and the time the request has left:
    constant.
    The workspace's infeasibility rule and tolerances stay, and its
    configuration is restored after the step.
-   In this step only (`DualSimplex::lastResort_`) the engine takes a
-   last resort where every earlier attempt declined:
+   In this step only (`DualSimplex::lastResort_`) the engine takes two
+   last resorts where every earlier attempt declined:
    - **A pivot below the pivot threshold.** A leaving row whose ratio-test
      candidates are all below the pivot threshold (1e-7) is pivoted, from a
      fresh factor, on its largest candidate down to the update tolerance
@@ -422,7 +422,21 @@ again on the iterations and the time the request has left:
      = 2e-8; the declined node LPs end Infeasible two pivots later, as the
      native solver's (replay of 47 dumped declines: 25 of them declined in
      every step from the dumped basis, all 47 are answered).
-   It acts only in a solve that the two basis restarts left Unreliable,
+   - **The unproven rows met again from a fresh factor.** A row without a
+     ratio-test candidate whose ray passes the absolute rule's tests except
+     freshness (section 4.7 of [beers_lp.md](beers_lp.md)) is retried from
+     a refactor, but CHUZR then picks other rows first, so the row comes
+     back after a few pivots and is never met fresh; after eight such rows
+     the solve declined. Before that decline (and before the Optimal exit's
+     decline with only unproven rows left) the rejected rows are queued
+     once and CHUZR takes them first after a refactor, each while it is
+     still beyond its bound: claimed, pivoted or rejected again.
+     cmflsp50-24-8-8_0_100 `-r mip-lp` (11166 rows): gaps of 64 to 560
+     against tolerances of 1e-6 to 4e-6, rounding bounds below 4e-7, every
+     row met 2 to 5 updates after its refactor; with the recheck all 18
+     dumped declines end Infeasible (the native solver: Infeasible on 6,
+     Unknown on 12).
+   Both act only in a solve that the two basis restarts left Unreliable,
    so a run whose solves never reach the step is unchanged.
 
 A step that ends with any status but Unreliable answers the solve;
