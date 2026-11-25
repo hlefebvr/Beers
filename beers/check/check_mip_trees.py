@@ -71,7 +71,7 @@ def run(args, options):
     r["status"] = m.group(1) if m else None
     m = re.search(r"^\s+Primal bound\s+(\S+)", out, re.M)
     r["objective"] = float(m.group(1)) if m else None
-    m = re.search(r"^\s+mip: (\d+) offered, (\d+) answered, (\d+) declined",
+    m = re.search(r"^\s+mip: (\d+) offered, (\d+) answered, (\d+) unanswered",
                   out, re.M)
     r["mip_row"] = tuple(int(x) for x in m.groups()) if m else None
     lines = re.findall(r"^BEERS_LP_NODE_MIP_TREE .*$", out, re.M)

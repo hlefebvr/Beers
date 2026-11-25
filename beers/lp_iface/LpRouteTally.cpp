@@ -86,9 +86,9 @@ void lpRouteTallyRead(LpRouteCounts& out) {
     c.clamped = get(4);
     c.engine_iterations = get(5);
     c.declined_iterations = get(6);
-    c.fallback_iterations = get(7);
+    c.standard_iterations = get(7);
     c.engine_us = get(8);
-    c.fallback_us = get(9);
+    c.standard_us = get(9);
   }
   auto st = [&](int f) { return t.state[f].load(std::memory_order_relaxed); };
   out.workspace_loads = st(0);
@@ -219,18 +219,18 @@ void lpRouteTallyBlockSolve(bool mip, int64_t iterations, double seconds) {
 }
 
 void lpRouteTallyIterations(LpRouteClass cls, int64_t engine,
-                            int64_t declined, int64_t fallback) {
+                            int64_t declined, int64_t standard) {
   using namespace lp_iface_route_tally;
   add(tally().cls[int(cls)][5], engine);
   add(tally().cls[int(cls)][6], declined);
-  add(tally().cls[int(cls)][7], fallback);
+  add(tally().cls[int(cls)][7], standard);
 }
 
 void lpRouteTallySeconds(LpRouteClass cls, double engine_seconds,
-                         double fallback_seconds) {
+                         double standard_seconds) {
   using namespace lp_iface_route_tally;
   add(tally().cls[int(cls)][8], micros(engine_seconds));
-  add(tally().cls[int(cls)][9], micros(fallback_seconds));
+  add(tally().cls[int(cls)][9], micros(standard_seconds));
 }
 
 void lpRouteTallyState(LpRouteStateEvent event) {

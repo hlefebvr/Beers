@@ -662,6 +662,18 @@ struct HighsMipSolverData {
   // > this value). Folded into every updateLowerBound call; offset
   // round-trips through runSetup like lower_bound itself.
   double compl_probe_improving_lb_ = -kHighsInf;
+  // The smallest lower bound of a node the tree closed without an LP answer
+  // (a fully fixed node that no LP solve answered, bilevel_simplex_solver
+  // =beers-lp: HighsSearch::branch); the global lower bound never exceeds
+  // it, and an exhausted tree with an incumbent above it does not end
+  // Optimal (HighsMipSolver::cleanupSolve).  kHighsInf: none.
+  std::atomic<double> unsolved_node_lb_{kHighsInf};
+  void noteUnsolvedNode(double lb) {
+    double cur = unsolved_node_lb_.load(std::memory_order_relaxed);
+    while (lb < cur && !unsolved_node_lb_.compare_exchange_weak(
+                           cur, lb, std::memory_order_relaxed)) {
+    }
+  }
   // Strong-branching scores harvested from LP-backed probing: for each column,
   // the root-LP objective degradation from forcing that column to zero (a
   // free by-product of the probe LP solves, valid because a non-refuted probe

@@ -1019,6 +1019,26 @@ if (pair_model && modelstatus_ == HighsModelStatus::kOptimal &&
     !search_incumbent && !feasible)
   modelstatus_ = HighsModelStatus::kNotset;
 
+// A node the tree closed without an LP answer (HighsSearch::branch,
+// bilevel_simplex_solver=beers-lp): an exhausted tree proves neither
+// optimality nor infeasibility unless the incumbent is within the
+// optimality limit of that node's bound.
+{
+  const double unsolved_lb =
+      mipdata_->unsolved_node_lb_.load(std::memory_order_relaxed);
+  if (unsolved_lb < kHighsInf &&
+      (modelstatus_ == HighsModelStatus::kNotset ||
+       modelstatus_ == HighsModelStatus::kInfeasible) &&
+      !(feasible && havesolution &&
+        unsolved_lb >= mipdata_->optimality_limit)) {
+    highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
+                 "A node with lower bound %g was closed without an LP "
+                 "answer: the search is incomplete\n",
+                 unsolved_lb + model_->offset_);
+    modelstatus_ = HighsModelStatus::kUnknown;
+  }
+}
+
 if (modelstatus_ == HighsModelStatus::kNotset ||
     modelstatus_ == HighsModelStatus::kInfeasible) {
   if (feasible && havesolution)
@@ -1513,7 +1533,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       char line[320];
       std::snprintf(line, sizeof(line),
                     "%lld of %lld hinted solves answered by the engine, "
-                    "%lld declined",
+                    "%lld unanswered",
                     (long long)answered, (long long)offered,
                     (long long)declined);
       row("LP routes", line);
@@ -1522,15 +1542,15 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
         if (!c.offered) continue;
         std::snprintf(
             line, sizeof(line),
-            "%s: %lld offered, %lld answered, %lld declined, %lld unshaped, "
-            "%lld clamped; it %lld engine, %lld declined, %lld fallback; "
-            "%.2fs engine, %.2fs fallback",
+            "%s: %lld offered, %lld answered, %lld unanswered, %lld unshaped, "
+            "%lld clamped; it %lld engine, %lld unanswered, %lld standard; "
+            "%.2fs engine, %.2fs standard",
             lpRouteClassName(LpRouteClass(k)), (long long)c.offered,
             (long long)c.answered, (long long)c.declined,
             (long long)c.unshaped, (long long)c.clamped,
             (long long)c.engine_iterations, (long long)c.declined_iterations,
-            (long long)c.fallback_iterations, c.engine_us * 1e-6,
-            c.fallback_us * 1e-6);
+            (long long)c.standard_iterations, c.engine_us * 1e-6,
+            c.standard_us * 1e-6);
         cont(line);
       }
       // The shape rules that kept requests from the engine, where any did.
@@ -1607,7 +1627,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
             const int64_t* c = rc.block.cls[k];
             if (!c[0]) continue;
             std::snprintf(line, sizeof(line),
-                          "%s %lld offered, %lld answered, %lld declined, "
+                          "%s %lld offered, %lld answered, %lld unanswered, "
                           "%lld unshaped, %lld clamped; ",
                           lpRouteClassName(LpRouteClass(k)), (long long)c[0],
                           (long long)c[1], (long long)c[2], (long long)c[3],

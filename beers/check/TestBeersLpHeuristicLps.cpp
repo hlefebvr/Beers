@@ -54,7 +54,10 @@ void setup(LpSolverInterface& lp, const LpModel& model, bool presolve) {
 LpSolveResult solve(LpSolverInterface& lp, LpSolveRequest r = LpSolveRequest()) {
   r.hints = kLpHintAuxiliary;
   LpSolveResult result;
-  check(lp.solve(r, result) != LpReturn::kError, "solve call");
+  // A declined request comes back unanswered with call status kError.
+  check(lp.solve(r, result) != LpReturn::kError ||
+            result.route == LpSolveRoute::kDeclined,
+        "solve call");
   return result;
 }
 bool near(double a, double b, double tolerance) {

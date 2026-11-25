@@ -11,6 +11,7 @@
 #include <cstring>
 #include <numeric>
 
+#include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/node/default_node_relaxation.h"
 #include "lp_data/HConst.h"
 #include "mip/HighsCutGeneration.h"
@@ -1128,7 +1129,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
             lp ? lp->lastSolveRoute() : LpSolveRoute::kStandard;
         lambdaProbeStatsLp(
             r == LpSolveRoute::kSpecialised            ? 1
-            : r == LpSolveRoute::kStandardAfterDecline ? 2
+            : r == LpSolveRoute::kDeclined ? 2
                                                        : 0,
             !lprobe_reeval, outcome.work,
             std::chrono::duration<double>(std::chrono::steady_clock::now() -
@@ -1769,6 +1770,22 @@ HighsSearch::NodeResult HighsSearch::branch() {
     pseudocost.setDegeneracyFactor(1);
   }
 
+  // A node LP the engine left unanswered (bilevel_simplex_solver=beers-lp)
+  // has no point to select a pair from: every branchable pair is offered
+  // as a rejected-leaf pair, so the node is branched on one of them, which
+  // loses no solution, instead of being closed.
+  const bool engine_lp =
+      lpNodeEngineFromOptions(*mipsolver.options_mip_) == LpNodeEngine::kBeersLp;
+  if (engine_lp && currnode.branchingdecision.column == -1 &&
+      relaxation_->lastOutcome().status == beers::NodeSolveStatus::kNotSolved &&
+      relaxation_->lastOutcome().point) {
+    const HighsInt numpairs =
+        mipsolver.mipdata_->numComplementarityPairs();
+    rejectedLeafPairs_.resize(size_t(numpairs));
+    std::iota(rejectedLeafPairs_.begin(), rejectedLeafPairs_.end(), 0);
+    filterBranchableRejectedPairs(*relaxation_->lastOutcome().point);
+  }
+
   // Complementarity branching: if no integer column was selected but
   // complementarity pairs are present, branch on the pair the configured
   // policy picks (beers/mip/HighsComplementarityBranching.h).
@@ -1853,11 +1870,24 @@ HighsSearch::NodeResult HighsSearch::branch() {
         result = evaluateNode();
 
         if (result == NodeResult::kOpen) {
-          highsLogUser(mipsolver.options_mip_->log_options,
-                       HighsLogType::kWarning,
-                       "Failed to solve node with all integer columns "
-                       "fixed. Declaring node infeasible.\n");
-          // LP still not solved, give up and declare as infeasible
+          // LP still not solved.  With bilevel_simplex_solver=beers-lp the
+          // node is closed without a proof, so its bound stays in the
+          // global lower bound (noteUnsolvedNode): the tree cannot end
+          // Optimal above it.  The built-in simplex keeps the stock rule.
+          if (engine_lp && !inheuristic) {
+            highsLogUser(mipsolver.options_mip_->log_options,
+                         HighsLogType::kWarning,
+                         "Failed to solve node with all integer columns "
+                         "fixed. Closing it with its bound %g kept.\n",
+                         currnode.lower_bound);
+            mipsolver.mipdata_->noteUnsolvedNode(currnode.lower_bound);
+          } else {
+            highsLogUser(mipsolver.options_mip_->log_options,
+                         HighsLogType::kWarning,
+                         "Failed to solve node with all integer columns "
+                         "fixed. Declaring node infeasible.\n");
+          }
+          // give up and close the node
           currnode.opensubtrees = 0;
           result = NodeResult::kLpInfeasible;
         }

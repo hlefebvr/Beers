@@ -80,13 +80,13 @@ def run(args, options):
                   r"\((\d+) it, [\d.]+s\), (\d+) MIP solves", out, re.M)
     r["blocks"] = tuple(int(x) for x in m.groups()) if m else None
     m = re.search(r"^\s+padm block: (\d+) offered, (\d+) answered, "
-                  r"(\d+) declined, (\d+) unshaped, (\d+) clamped", out, re.M)
+                  r"(\d+) unanswered, (\d+) unshaped, (\d+) clamped", out, re.M)
     r["block_row"] = tuple(int(x) for x in m.groups()) if m else None
     m = re.search(r"^\s+padm block LPs: (.*)$", out, re.M)
     r["block_lps"] = {}
     if m:
         for cls, *counts in re.findall(
-                r"(\w+) (\d+) offered, (\d+) answered, (\d+) declined, "
+                r"(\w+) (\d+) offered, (\d+) answered, (\d+) unanswered, "
                 r"(\d+) unshaped, (\d+) clamped", m.group(1)):
             r["block_lps"][cls] = tuple(int(x) for x in counts)
     return r

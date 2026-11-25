@@ -57,9 +57,14 @@ LpSolveResult coldSolve(LpSolverInterface& lp,
   r.hints = hints;
   r.iteration_limit = iterations;
   LpSolveResult result;
-  check(lp.solve(r, result) != LpReturn::kError, "solve call");
+  // A declined request comes back unanswered with call status kError.
+  check(lp.solve(r, result) != LpReturn::kError ||
+            result.route == LpSolveRoute::kDeclined,
+        "solve call");
   return result;
 }
+int64_t builtinSimplexSolves();
+
 bool near(double a, double b, double tolerance) {
   return std::fabs(a - b) <= tolerance * std::max(1.0, std::fabs(b));
 }
@@ -125,6 +130,16 @@ void presolvedColdSolves() {
     check(b.route == LpSolveRoute::kStandard, std::string(name) + ": ref");
     check(s.cold_solves == 1 && s.cold_shaped == 1,
           std::string(name) + ": offered and shaped");
+    if (a.route == LpSolveRoute::kDeclined) {
+      // No other simplex stands behind the engine: the request comes back
+      // unanswered.
+      check(a.status == LpStatus::kUnknown &&
+                a.call_status == LpReturn::kError && s.cold_declined == 1 &&
+                !engine.primalValuesValid(),
+            std::string(name) + ": a decline is returned unanswered");
+      std::cout << "  " << name << ": declined" << std::endl;
+      continue;
+    }
     check(a.status == b.status,
           std::string(name) + ": status " + lpStatusToString(a.status) +
               " against " + lpStatusToString(b.status));
@@ -142,13 +157,8 @@ void presolvedColdSolves() {
     }
     check(near(a.objective, b.objective, 1e-9),
           std::string(name) + ": objective");
-    if (a.route != LpSolveRoute::kSpecialised) {
-      check(a.route == LpSolveRoute::kStandardAfterDecline &&
-                s.cold_declined == 1,
-            std::string(name) + ": the native solver only after a decline");
-      std::cout << "  " << name << ": declined" << std::endl;
-      continue;
-    }
+    check(a.route == LpSolveRoute::kSpecialised,
+          std::string(name) + ": answered by the engine");
     ++answered;
     check(s.cold_accepted == 1 && s.cold_reductions == 1,
           std::string(name) + ": one reduction");
@@ -580,19 +590,17 @@ void declines() {
     engine.failColdStagesForTesting(cleanup);
     LpRouteCounts t0, t1;
     lpRouteTallyRead(t0);
+    const int64_t builtin0 = builtinSimplexSolves();
     const LpSolveResult a = coldSolve(engine);
     lpRouteTallyRead(t1);
     const BeersLpNodeStats& s = engine.nodeStats();
-    check(a.status == LpStatus::kOptimal && near(a.objective, b.objective, 1e-9),
-          "clean-up fails: answer");
-    check(a.route == LpSolveRoute::kStandardAfterDecline &&
-              s.cold_declined == 1 && s.cold_reduced_optimal == 1,
-          "clean-up fails: the standard solver after a decline");
-    // The standard solver continued from the postsolved basis: its own
-    // iterations are the result's minus the reduced solve's.
-    check(a.simplex_iterations - s.cold_reduced_iterations <=
-              b.simplex_iterations / 10,
-          "clean-up fails: standard solve from the postsolved basis");
+    check(a.status == LpStatus::kUnknown && a.call_status == LpReturn::kError &&
+              !engine.primalValuesValid() && !engine.dualValuesValid(),
+          "clean-up fails: unanswered");
+    check(a.route == LpSolveRoute::kDeclined &&
+              s.cold_declined == 1 && s.cold_reduced_optimal == 1 &&
+              builtinSimplexSolves() == builtin0,
+          "clean-up fails: no built-in simplex after a decline");
     check(t1.cls[k].declined == t0.cls[k].declined + 1 &&
               t1.cold_declines[int(LpColdStage::kCleanup)][reason] ==
                   t0.cold_declines[int(LpColdStage::kCleanup)][reason] + 1,
@@ -603,9 +611,11 @@ void declines() {
                   beers::lp::declineName(beers::lp::Decline::kPivotRejected),
           "names");
     // The LP continues on the engine afterwards.
+    engine.failColdStagesForTesting(0);
     const LpSolveResult c = coldSolve(engine, kLpHintMipTree);
     check(c.status == LpStatus::kOptimal &&
-              c.route == LpSolveRoute::kSpecialised,
+              c.route == LpSolveRoute::kSpecialised &&
+              near(c.objective, b.objective, 1e-9),
           "clean-up fails: next solve on the engine");
   }
   {
@@ -614,18 +624,21 @@ void declines() {
     engine.failColdStagesForTesting(reduced | direct);
     LpRouteCounts t0, t1;
     lpRouteTallyRead(t0);
+    const int64_t builtin0 = builtinSimplexSolves();
     const LpSolveResult a = coldSolve(engine);
     lpRouteTallyRead(t1);
     const BeersLpNodeStats& s = engine.nodeStats();
-    check(a.status == LpStatus::kOptimal && near(a.objective, b.objective, 1e-9),
-          "all fail: answer");
-    check(a.route == LpSolveRoute::kStandardAfterDecline &&
+    check(a.status == LpStatus::kUnknown && a.call_status == LpReturn::kError &&
+              builtinSimplexSolves() == builtin0,
+          "all fail: unanswered, no built-in simplex");
+    check(a.route == LpSolveRoute::kDeclined &&
               s.cold_declined == 1 &&
               s.cold_unreliable[int(LpColdStage::kDirect)][reason] == 2,
           "all fail: dual and primal solve from slack tried");
     check(t1.cold_declines[int(LpColdStage::kDirect)][reason] ==
               t0.cold_declines[int(LpColdStage::kDirect)][reason] + 1 &&
-              t1.cls[k].fallback_iterations > t0.cls[k].fallback_iterations,
+              t1.cls[k].declined_iterations > t0.cls[k].declined_iterations &&
+              t1.cls[k].standard_iterations == t0.cls[k].standard_iterations,
           "all fail: tally");
   }
 }

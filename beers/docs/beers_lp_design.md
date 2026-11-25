@@ -247,9 +247,10 @@ weights; a solve under `Request::exactWeightsAfter` (the cleanup lane)
 keeps the exact update. There the tau FTRAN was most of the solve (73 % and 54 % on two
 measured heuristic LPs). Warm solves keep the exact update.
 
-**Standalone solves** (`Config::standalone`: no fallback re-solves a
-decline, as for a cold LP solved to the end; the node route and the
-cleanup lane leave it off) keep the iterate dual feasible and recover where
+**Standalone solves** (`Config::standalone`: the configuration of a solve
+that must end with an answer, as for a cold LP solved to the end; the node
+route and the cleanup lane leave it off and run it as the recovery chain's
+last step) keep the iterate dual feasible and recover where
 the engine would otherwise decline:
 
 - The Harris tolerance stays at 0.5 tolD for the whole solve instead of
@@ -481,8 +482,8 @@ the step pivots or resolves later never reaches it.
 A step that ends with any status but Unreliable answers the solve;
 `Result::recovery` names it, `Result::recoveredFrom` the first attempt's
 reason, and `Result::iterations` counts every attempt. A step that declines
-leaves the next one, and after the last one the caller's fallback, the
-basis it reached; the solve then ends Unreliable with the first reason.
+leaves the next one, and after the last one the caller (which returns the
+request unanswered), the basis it reached; the solve then ends Unreliable with the first reason.
 `Counters::recoveryTried` / `recoveryAnswered` count by step and reason.
 The restarts' iterations go through the same work counter as every other
 iteration; like every basis install, their refactor and weight seeding are

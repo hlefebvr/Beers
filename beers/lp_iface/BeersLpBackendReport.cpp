@@ -99,12 +99,6 @@ class Line {
   std::string text_;
 };
 
-// The count of the LpStatus slots other than optimal, infeasible and cutoff.
-inline long long otherStatuses(const int64_t* by_status, long long total) {
-  return total - by_status[int(LpStatus::kOptimal)] -
-         by_status[int(LpStatus::kInfeasible)] -
-         by_status[int(LpStatus::kObjectiveCutoff)];
-}
 
 }  // namespace lp_iface_beers_lp_report
 
@@ -433,43 +427,19 @@ void BeersLpBackend::reportRoutes() {
       .i("tally_sealed_peak", st.tally_sealed_peak)
       .emit();
   {
-    static const char* const kNative[] = {"opt", "infeas", "cutoff", "other"};
-    long long unproven_total = 0;
-    for (int k = 0; k < kLpStatusCount; ++k) unproven_total += s.unproven_native[k];
-    const long long unproven[] = {
-        s.unproven_native[int(LpStatus::kOptimal)],
-        s.unproven_native[int(LpStatus::kInfeasible)],
-        s.unproven_native[int(LpStatus::kObjectiveCutoff)],
-        lp_iface_beers_lp_report::otherStatuses(s.unproven_native,
-                                             unproven_total)};
     Line("BEERS_LP_NODE_SPARSE_DECLINE")
         .seconds("engine", s.decline_seconds)
         .seconds("sync", s.decline_sync_seconds)
-        .seconds("native", s.decline_native_seconds)
-        .i("native_iters", s.decline_native_iterations)
         .i("next_solves", s.post_decline)
         .i("next_cold", s.post_decline_cold)
         .i("next_activation_refactors", s.post_decline_refactors)
         .seconds("next_seconds", s.post_decline_seconds)
-        .named("unproven_native", kNative, unproven, 4)
-        .i("unproven_probe", s.unproven_probe)
         .i("strict_failed", s.strict_failed)
         .i("absolute_refused", s.absolute_refused)
         .i("tolerance_claims", s.tolerance_claims)
         .emit();
-    Line("BEERS_LP_NODE_SPARSE_TICKS")
-        .f("charged", s.ticks, 0)
-        .f("uncapped", route_->charge_uncapped, 0)
-        .f("native_iters", route_->native_iteration_sum, 0)
-        .f("native_rate",
-           route_->native_iteration_sum > 0
-               ? route_->native_tick_sum / route_->native_iteration_sum
-               : 0.0,
-           1)
-        .emit();
-    // Declines by reason (beers::lp::Decline), and the native status of the
-    // solve after a decline (other: every attempt not accepted and not one
-    // of the three, so it also counts non-shaped native solves).
+    Line("BEERS_LP_NODE_SPARSE_TICKS").f("charged", s.ticks, 0).emit();
+    // Declines by reason (beers::lp::Decline).
     const char* reasons[beers::lp::kDeclineCount];
     long long declines[beers::lp::kDeclineCount];
     const int nreasons = beers::lp::kDeclineCount - 1;
@@ -477,24 +447,17 @@ void BeersLpBackend::reportRoutes() {
       reasons[k - 1] = beers::lp::declineName(beers::lp::Decline(k));
       declines[k - 1] = s.unreliable[k];
     }
-    const long long after[] = {
-        s.decline_native[int(LpStatus::kOptimal)],
-        s.decline_native[int(LpStatus::kInfeasible)],
-        s.decline_native[int(LpStatus::kObjectiveCutoff)],
-        lp_iface_beers_lp_report::otherStatuses(s.decline_native,
-                                             s.attempts - s.accepted)};
     Line("BEERS_LP_NODE_SPARSE_TIME")
         .seconds("warm", s.warm_seconds)
         .seconds("cold", s.cold_seconds)
         .seconds("declined", s.decline_seconds)
-        .seconds("native", s.fallback_seconds)
+        .seconds("standard", s.standard_seconds)
         .seconds("load", s.load_seconds)
         .seconds("derive", s.derive_seconds)
         .seconds("snapshot", s.snapshot_seconds)
         .seconds("activation", s.activation_seconds)
         .seconds("sync", s.synchronize_seconds)
         .named("unreliable", reasons, declines, nreasons)
-        .named("native_after_decline", kNative, after, 4)
         .emit();
     // The engine's recovery restarts by step, each by the decline reason
     // of the solve's first attempt: tried and answered, and the restarts'

@@ -39,7 +39,7 @@
 // ::reportRoutes).
 struct BeersLpNodeStats {
   int64_t attempts = 0, accepted = 0, declined = 0;
-  double synchronize_seconds = 0, fallback_seconds = 0;
+  double synchronize_seconds = 0, standard_seconds = 0;
   int64_t cache_hits = 0, cache_misses = 0;
   // Workspace builds refused by shape / infinite_bound, and by the engine's
   // load.
@@ -69,7 +69,6 @@ struct BeersLpNodeStats {
   // Factor epoch wakes and their giga-cycles (BEERS_LP_TIMERS=1 only).
   int64_t epoch_wakes = 0;
   double wake_gcycles = 0;
-  int64_t decline_native[kLpStatusCount] = {};  // native LpStatus after a decline
   int64_t derives = 0;  // live engines derived (copy before mutate)
   int64_t iterations = 0, declined_iterations = 0;
   int64_t edits = 0;  // logged bound edits handed to warm solves
@@ -81,17 +80,12 @@ struct BeersLpNodeStats {
   int64_t shared_snapshots = 0;
   double shared_mb = 0;
   double ticks = 0;  // synthetic ticks charged for engine solves
-  // Decline path (engine Unreliable -> native): native sync, native solve,
-  // and the next engine solve after it (derive/activation included).
-  double decline_sync_seconds = 0, decline_native_seconds = 0;
-  int64_t decline_native_iterations = 0;
+  // Decline path (engine Unreliable, the request returned unanswered): the
+  // hand-over of the reached basis to the standard backend's store, and the
+  // next engine solve after it (derive/activation included).
+  double decline_sync_seconds = 0;
   int64_t post_decline = 0, post_decline_cold = 0, post_decline_refactors = 0;
   double post_decline_seconds = 0;
-  // Native LpStatus of the solves declined as unproven_infeasible (no
-  // claim by the absolute rule either: violation or ray gap within tolP),
-  // tree / probe route.
-  int64_t unproven_native[kLpStatusCount] = {};
-  int64_t unproven_probe = 0;
   // Infeasible claims by the absolute rule whose ray fails the
   // tolP-relaxed Farkas test (declined before 2026-11-15), and failing rays the
   // absolute rule refused as well (engine counters, all workspaces).
@@ -375,12 +369,15 @@ class BeersLpBackend::BeersLpRoute {
   // `cls`: the tally class of the request.
   bool crossedBoundAnswer(std::chrono::steady_clock::time_point whole_start,
                           LpRouteClass cls, LpSolveResult& result);
-  // After the native solve (`seconds`, `native_ticks` of it): the native
-  // ticks-per-iteration sample, the decline counters and the edit log
-  // restart.  No engine state follows a native solve: the next shaped
-  // request starts the engine from the native basis.
+  // After a standard solve of a request the route did not take (`seconds`
+  // of it): the class tally and the edit log restart.  No engine state
+  // follows a standard solve: the next shaped request starts the engine
+  // from the standard backend's basis.
   void afterNative(const Attempt& attempt, const LpSolveResult& result,
-                   double seconds, double native_ticks);
+                   double seconds);
+  // After a declined attempt, returned unanswered: the edit log restarts
+  // and the next engine solve is counted as the one after a decline.
+  void afterDecline();
   // Engine solve of a shaped request: true if the engine answered `result`;
   // false with `attempted` = the declined pivots (the native solver
   // continues from the engine's basis).
@@ -468,6 +465,11 @@ class BeersLpBackend::BeersLpRoute {
   int report_level = -1;
   std::shared_ptr<BeersLpNodeState> live;
   std::shared_ptr<BeersLpNodeState> saved;
+  // The state a decline abandoned, kept until the next decline or release:
+  // a caller may still hold a reference to its values (a node outcome's
+  // point read after the strong-branching session's restoring re-solve
+  // declined); no standard solve refills the values after a decline.
+  std::shared_ptr<BeersLpNodeState> retired;
   // The answer of the last engine solve holds (current) and is
   // last_result.
   bool current = false;
@@ -523,14 +525,9 @@ class BeersLpBackend::BeersLpRoute {
   // synthetic ticks.  Without it the deterministic work clock (synthetic
   // ticks: heuristic warm-up and pools, tick budgets) would stand still
   // while the engine serves the tree.  Ticks = the engine's iteration solve
-  // work (BasisFactor::iterationWork) since the last charge, capped at
-  // kBeersLpTickCap times (iterations + 1) times the native ticks per simplex
-  // iteration observed on this backend, once kBeersLpTickCapMinIterations
-  // native iterations were seen; the result is scaled by kBeersLpTickScale
-  // (BeersLpEditLog.h, all three) so that a charged tick costs about the wall
-  // of a native tick (2026-11-15).
-  double native_tick_sum = 0, native_iteration_sum = 0;
-  double charge_uncapped = 0;  // diagnostics
+  // work (BasisFactor::iterationWork) since the last charge, scaled by
+  // kBeersLpTickScale (BeersLpEditLog.h) so that a charged tick costs about
+  // the wall of a native tick (2026-11-15).
   WorkMeter work;
   // The standard backend's primal feasibility tolerance changed since the
   // workspace last took it (BeersLpBackend::configure): the next engine
@@ -549,27 +546,22 @@ class BeersLpBackend::BeersLpRoute {
   // units; kLpInf: no work limit), set by trySolve for a work-limited dive
   // request.  The engine gets it as a limit on its iteration work, at the
   // rate chargeEffort books that work (kBeersLpTickScale effort units per
-  // work unit, or less where the charge cap binds), so the charge of the
+  // work unit), so the charge of the
   // solve exceeds it by at most the last iteration's work.
   double work_left = kLpInf;
-  bool post_decline = false;      // the last pair-tree solve was a decline
-  bool decline_optimal = false;   // ... and its native solve ended Optimal
-  bool unproven_decline = false;  // last engine attempt: unproven_infeasible
+  bool post_decline = false;  // the last pair-tree solve was a decline
 
  private:
   // The common part of drop and handOverFromRoot; `model_kept`: the
   // standard model is unchanged (the table slot stays).
   void release(bool model_kept = false);
-  // after_decline: the first engine solve after a decline whose native
-  // solve ended Optimal.
   bool solveOnce(const LpSolveRequest& request, LpCount iteration_limit,
                  std::chrono::steady_clock::time_point whole_start,
-                 LpSolveResult& result, LpCount& attempted,
-                 bool after_decline);
+                 LpSolveResult& result, LpCount& attempted);
   void fillResult(const beers::lp::Result& res, LpSolveResult& result) const;
-  void chargeEffort(LpCount iterations);
+  void chargeEffort();
   // The tail of chargeEffort for `units` of iteration solve work.
-  void chargeWork(double units, LpCount iterations);
+  void chargeWork(double units);
   void buildEdits(bool incremental);
   // Edits since an older epoch from the edit history; false: not
   // covered (the caller builds a full diff).

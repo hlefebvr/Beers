@@ -4,7 +4,8 @@
 // Contract (beers_lp_design.md, section 1): Optimal, Cutoff (verified
 // Lagrangian bound), Infeasible (verified Farkas ray), IterationLimit,
 // TimeLimit and Interrupted are returned directly with a valid basis;
-// Unreliable means "re-solve with the fallback" and carries a reason.
+// Unreliable means "no answer" and carries a reason (the caller returns the
+// request unanswered).
 #ifndef BEERS_LP_DECLINE_H_
 #define BEERS_LP_DECLINE_H_
 
