@@ -49,12 +49,16 @@ HighsStatus HighsSimplex::resolve(BeersSimplexResolveState& state,
                                   const BeersSimplexRequest& request) {
   // The built-in's wrapper is the object's own skeleton: its limits are
   // in the options, and every part of its answer is written.
+  resolve_count_++;
+  last_request_ = request;
+  last_direct_path_admissible_ = state.direct_path_admissible;
   return request.entry == BeersSimplexEntry::kRun ? state.highs.run()
                                                   : state.highs.optimizeLp();
 }
 
 void HighsSimplex::exportParts(uint8_t /*parts*/, HighsSolution& /*solution*/,
                                HighsBasis& /*basis*/) {
+  export_count_++;
   assert(false);
 }
 

@@ -159,9 +159,10 @@ bool slowLogBacktrace() { return slowLog().backtrace; }
 
 // Whether a solve with this method and these options runs the simplex,
 // which goes through the object's warm re-solve entry; interior point,
-// first order and centring solves keep run() / optimizeLp().
+// first order, centring and iCrash solves keep run() / optimizeLp().
+// iCrash overrides any method (effectiveMethod).
 static bool solvesBySimplex(LpMethod method, const HighsOptions& options) {
-  if (options.run_centring) return false;
+  if (options.run_centring || options.icrash) return false;
   if (method == LpMethod::kDualSimplex || method == LpMethod::kPrimalSimplex)
     return true;
   if (method != LpMethod::kDefault) return false;
@@ -170,7 +171,9 @@ static bool solvesBySimplex(LpMethod method, const HighsOptions& options) {
 }
 
 // The object's per-solve request for one solve of the request through the
-// given entry. Its limits are also in the options (applyRequest).
+// given entry. Its limits are also in the options (applyRequest), and the
+// object completes them with the options it holds; the work stop and the
+// interrupt flag act through the callback (armCallback).
 static BeersSimplexRequest simplexRequest(HighsLpEntry entry,
                                           const LpSolveRequest& request) {
   BeersSimplexRequest simplex_request;
@@ -179,12 +182,9 @@ static BeersSimplexRequest simplexRequest(HighsLpEntry entry,
                               : BeersSimplexEntry::kOptimizeLp;
   simplex_request.hints = request.hints;
   simplex_request.time_limit = request.time_limit;
-  simplex_request.work_limit = request.work_limit;
-  simplex_request.work_deadline = request.work_deadline;
   if (request.iteration_limit < kLpCountInf)
     simplex_request.iteration_limit = request.iteration_limit;
   simplex_request.objective_cutoff = request.objective_cutoff;
-  simplex_request.interrupt = request.interrupt;
   return simplex_request;
 }
 

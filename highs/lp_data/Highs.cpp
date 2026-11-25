@@ -1157,19 +1157,111 @@ HighsStatus Highs::run() {
 }
 
 HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
-  BeersSimplexResolveState state{*this,
-                                 model_.lp_,
-                                 options_,
-                                 timer_,
-                                 callback_,
-                                 model_status_,
-                                 info_,
-                                 run_data_,
-                                 solution_,
-                                 basis_,
-                                 simplex_pending_,
-                                 called_return_from_optimize_model};
-  return simplex_->resolve(state, request);
+  const BeersSimplexRequest effective = effectiveSimplexRequest(request);
+  BeersSimplexResolveState state{
+      *this,
+      model_.lp_,
+      options_,
+      timer_,
+      callback_,
+      model_status_,
+      info_,
+      solution_,
+      basis_,
+      simplex_pending_,
+      simplex_->mayAnswerDirectly() &&
+          directSimplexPathAdmissible(effective.entry),
+      false};
+  HighsStatus status = simplex_->resolve(state, effective);
+  if (state.answered_directly) {
+    // The skeleton's duties after the solve that stay the object's
+    assert(state.direct_path_admissible);
+    invalidateRunData();
+    if (effective.entry == BeersSimplexEntry::kRun) run_data_.valid = true;
+    called_return_from_optimize_model = true;
+    status = returnFromHighs(status);
+  }
+  return status;
+}
+
+BeersSimplexRequest Highs::effectiveSimplexRequest(
+    const BeersSimplexRequest& request) const {
+  BeersSimplexRequest effective = request;
+  // time_limit is on the object's run time (the built-in's bailout test)
+  if (options_.time_limit < kHighsInf)
+    effective.time_limit = std::min(
+        effective.time_limit, std::max(0.0, options_.time_limit - timer_.read()));
+  if (options_.simplex_iteration_limit < kHighsIInf)
+    effective.iteration_limit =
+        std::min(effective.iteration_limit,
+                 int64_t{options_.simplex_iteration_limit});
+  // The tighter cutoff in the model's sense: the smaller one when
+  // minimising, the larger one when maximising
+  const double bound = options_.objective_bound;
+  if (bound < kHighsInf) {
+    if (effective.objective_cutoff >= kHighsInf)
+      effective.objective_cutoff = bound;
+    else
+      effective.objective_cutoff =
+          model_.lp_.sense_ == ObjSense::kMinimize
+              ? std::min(effective.objective_cutoff, bound)
+              : std::max(effective.objective_cutoff, bound);
+  }
+  return effective;
+}
+
+// The direct path is admissible when the skeleton of entry (run() /
+// optimizeLp() reaching calledOptimizeModel) would do nothing on this
+// call but solve the incumbent LP from its useful basis by simplex and
+// check the answer. Each condition names a skeleton duty it excludes:
+bool Highs::directSimplexPathAdmissible(const BeersSimplexEntry entry) {
+  const HighsLp& lp = model_.lp_;
+  // Log lines: model statistics, solve reports and every skeleton
+  // message are written only with output on
+  if (options_.output_flag) return false;
+  // run() alone: file actions, user objective and bound scaling, and
+  // multi-objective solves
+  if (entry == BeersSimplexEntry::kRun &&
+      (options_.read_solution_file != "" || options_.read_basis_file != "" ||
+       options_.write_model_file != "" || options_.write_iis_model_file != "" ||
+       options_.solution_file != "" || options_.write_basis_file != "" ||
+       options_.user_objective_scale || options_.user_bound_scale ||
+       multi_linear_objective_.size()))
+    return false;
+  // The solver would be cleared first
+  if (!options_.use_warm_start) return false;
+  // Debug-level assessment of the LP and the options
+  if (options_.highs_debug_level > kHighsDebugLevelMin) return false;
+  // Another method: interior point, first order, centring, iCrash
+  if (options_.solver != kSimplexString &&
+      options_.solver != kHighsChooseString)
+    return false;
+  if (options_.run_centring || options_.icrash) return false;
+  // Infinite costs are removed and restored around the solve
+  if (lp.has_infinite_cost_) return false;
+  // QP, MIP and semi-variables take another route
+  if (model_.isQp() || lp.isMip()) return false;
+  // An empty model is answered without a solve
+  if (lp.num_col_ == 0) return false;
+  // Presolve, or a basis built from a solution, when there is no
+  // useful basis
+  if (!basis_.valid || !basis_.useful) return false;
+  // Orientation is ensured by the skeleton
+  if (!lp.a_matrix_.isColwise()) return false;
+  // Crossed bounds are fixed or answered infeasible by the skeleton
+  // (infeasibleBoundsOk)
+  for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
+    if (lp.col_lower_[iCol] > lp.col_upper_[iCol]) return false;
+  for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
+    if (lp.row_lower_[iRow] > lp.row_upper_[iRow]) return false;
+  // A matrix value too large for the current option is an error
+  if (model_.lp_.a_matrix_.hasLargeValue(options_.large_matrix_value))
+    return false;
+  // Not excluded, because the direct path does not need them: the
+  // model's vectors are kept at their exact sizes by every load and
+  // edit (exactResizeModel), and no task scheduler or profiling is set
+  // up (an implementation that needs either takes the skeleton).
+  return true;
 }
 
 void Highs::exportSimplexAnswer(const uint8_t parts) const {

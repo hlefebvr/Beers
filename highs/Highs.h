@@ -259,6 +259,11 @@ class Highs {
   HighsStatus resolve(const BeersSimplexRequest& request);
 
   /**
+   * @brief The object's simplex solver, for inspection
+   */
+  const BeersSimplexSolver& simplexSolver() const { return *simplex_; }
+
+  /**
    * @brief Postsolve the incumbent model using a solution
    */
   HighsStatus postsolve(const HighsSolution& solution);
@@ -1811,7 +1816,7 @@ class Highs {
   // built-in implementation refers to
   std::unique_ptr<BeersSimplexSolver> simplex_;
   // BeersSimplexPart bits of the answer parts the simplex solver holds
-  // back after a warm re-solve (never set under the built-in)
+  // back after a direct answer (never set under the built-in)
   mutable uint8_t simplex_pending_ = kBeersSimplexPartNone;
   // Have the simplex solver write the pending ones of parts into
   // solution_ / basis_ before the object reads or rewrites them in place
@@ -1819,6 +1824,12 @@ class Highs {
     if (simplex_pending_ & parts) exportSimplexAnswer(parts);
   }
   void exportSimplexAnswer(const uint8_t parts) const;
+  // The request with its limits completed by the current options
+  BeersSimplexRequest effectiveSimplexRequest(
+      const BeersSimplexRequest& request) const;
+  // Whether the skeleton of entry would only solve the incumbent LP
+  // from its useful basis by simplex and check the answer
+  bool directSimplexPathAdmissible(const BeersSimplexEntry entry);
   // Forget pending parts that the object's code replaces as a whole
   void dropSimplexAnswer(const uint8_t parts) {
     simplex_pending_ &= static_cast<uint8_t>(~parts);
