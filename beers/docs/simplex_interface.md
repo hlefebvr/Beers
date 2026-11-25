@@ -35,6 +35,8 @@ will be `BeersSimplex`.
 | `invalidate()` | keep retained data allocated but mark it unusable | `HEkk::invalidate` |
 | `setLpName(name)` | name of the LP the next solve works on (logging) | `HEkk::lp_name_` |
 | `pivotThresholdAfterSolve(threshold)` | the factor pivot threshold the last solve ended with; `false` if the last solve did not set one | `HEkk::info_.factor_pivot_threshold` when initialised for a solve |
+| `resolve(state, request)` | the implementation's whole per-solve wrapper of a warm re-solve (`Highs::resolve`); see below | the object's `run()` or `optimizeLp()` |
+| `exportParts(parts, solution, basis)` | write held-back answer parts into the object; see below | never called |
 
 ### Model edits
 
@@ -156,6 +158,160 @@ Still built-in-shaped, for the second implementation to honour or change:
 - `stats()` and `hotStart()` return the built-in's own structures
   (`HighsSimplexStats`, `HotStart`).
 
+## Warm re-solve entry and lazy export
+
+`Highs::resolve(const BeersSimplexRequest&)` is the object's warm
+re-solve of its incumbent LP. It builds a `BeersSimplexResolveState` (the
+object itself plus references to the members a per-solve wrapper answers
+into) and calls `BeersSimplexSolver::resolve(state, request)`: each
+implementation brings its own per-solve wrapper. The name says what the
+caller asks for, a re-solve of the LP as edited since the last solve from
+the object's retained state, without naming a method or an entry of the
+built-in; `run()` and `optimizeLp()` stay what they are.
+
+The built-in (`HighsSimplex::resolve`) is exactly `state.highs.run()` or
+`state.highs.optimizeLp()`, as `request.entry` says, so results, info, log
+lines and clocks are those of that call. It never holds a part back.
+
+### The request
+
+| type | field | meaning |
+|---|---|---|
+| `BeersSimplexRequest` | `entry` | `BeersSimplexEntry::kRun` or `kOptimizeLp`: the entry the caller would call otherwise |
+| | `hints` | the caller's class and context bits (the upper interface's hint bits), opaque to the object |
+| | `start` | `BeersSimplexStart`: tags and a non-owning handle of a solved state of this object's implementation the caller prefers as the start (none by default) |
+| | `time_limit` | wall seconds for this solve, from the call |
+| | `work_limit`, `work_deadline` | work for this solve and an absolute stop on the caller's work clock, in the caller's work units |
+| | `iteration_limit` | simplex iterations for this solve |
+| | `objective_cutoff` | in the model's sense |
+| | `interrupt` | flag polled during the solve, not owned |
+
+Every limit is also in the object's options wherever the caller set it
+there, so the built-in, which runs the object's skeleton, ignores the
+request; an implementation that answers on its own takes its limits from
+it. What stays outside the request: the object-level class of an LP
+object, the kept-state bookkeeping (keep / release), the retained-bytes
+read, the probe checkpoint slot and the deferred dual export; they are
+methods of their own, to be added with the engine implementation.
+
+### Who sets what
+
+An implementation that answers without the skeleton owns the object's
+answer state for the call and leaves each field as the skeleton would for
+the same answer on its warm path (useful basis, presolve not used):
+
+| field (in `BeersSimplexResolveState`) | the wrapper sets |
+|---|---|
+| `model_status` | the solve's status |
+| `info` | invalidated, then `valid`, `objective_function_value`, `simplex_iteration_count` (this solve's; the other counts 0), `primal_solution_status`, `dual_solution_status`, `basis_validity`, the primal and dual infeasibility counts, maxima and sums as the object's KKT check measures them |
+| validity flags of `solution` and `basis` | `value_valid`, `dual_valid`; `valid`, `alien`, `useful`, `was_alien`; always eagerly |
+| the vectors | written at the LP's dimensions, or reported in `pending_parts` |
+| `run_data` | as the entry leaves it (invalidated; valid after `kRun`) |
+| `called_return_from_optimize_model` | `true` (`returnFromHighs` checks it) |
+| `timer` | the run clock (`getRunTime`) advanced by the wrapper's wall time |
+| limits and callbacks | the request's limits, work stops and interrupt flag honoured; a user callback active for the simplex interrupt polled with the built-in's semantics, or the skeleton run instead |
+
+The object, for every implementation: `resolve` builds the state and
+delegates, nothing else. The options, the model and its edits (with their
+hooks and the invalidations of model status, info and solution), ranging,
+IIS and presolve data, the materialisation rules below and the checks of
+`returnFromHighs` on later calls stay the object's. Info is always written
+eagerly, so no reader of `info_` needs a hook.
+
+### Held-back parts and when they are exported
+
+`BeersSimplexPart`: primal (`col_value`, `row_value`), dual (`col_dual`,
+`row_dual`), basis (`col_status`, `row_status`): vectors only, never
+validity flags. Only an answer of `resolve` given without the skeleton may
+leave parts pending; every answer of `run()` / `optimizeLp()` and of every
+solve inside them is written. The object keeps the pending bits
+(`Highs::simplex_pending_`) and, before any of its code reads a pending
+part or rewrites it in place, calls `exportParts(parts, solution, basis)`:
+the implementation writes exactly those vectors, at the dimensions of the
+LP the answer was solved on, with the values an export right after the
+solve would have written. The test is inline (`materialiseSimplexAnswer`),
+so under the built-in each hook is a test of a bit that is never set. The
+implementation keeps a pending part unchanged until the object exports or
+drops it: no edit hook, `onNewBasis`, `invalidate()` or later solve attempt
+releases it. `clear()` may discard it, because the object exports
+everything pending before calling `clear()`. The object drops a pending
+part, without an export, where its own code replaces that part as a whole.
+
+Two decisions keep every existing getter's HiGHS semantics:
+
+- **(a) A model edit keeps what HiGHS keeps.** HiGHS lowers the validity
+  flags on an edit but keeps the vectors: after a bound change
+  `getSolution()` still returns the last answer's values with
+  `value_valid = false`. So a part stays pending across an edit that only
+  invalidates it (costs, objective sense and offset, integrality, and the
+  solution across bound and coefficient edits), and the implementation
+  still owes it. The object exports first where the edit reads or rewrites
+  the part in place: the basis before bound, coefficient and scaling edits
+  (changed nonbasic statuses are rewritten, a basic column is tested, the
+  bound hooks receive the basis), the primal values when a bound edit
+  without a useful basis tests them for feasibility. Before an edit that
+  changes the LP's dimensions (adding or deleting columns or rows) it
+  exports every pending part, so a pending part always has the LP's
+  dimensions and `forceHighsSolutionBasisSize` can leave it alone;
+  `clearModel` / `passModel` drop pending parts, since the vectors are
+  resized to the new model anyway. Dropping a pending part on an edit
+  instead would make the getters return an older answer than HiGHS
+  does.
+- **(b) A basis or solution set from outside.** `setBasis` replaces the
+  basis as a whole, so it drops a pending basis (the alien basis of an LP
+  without rows is written in place: exported first); it keeps pending
+  solution parts, because HiGHS keeps the solution across `setBasis`: the
+  implementation still owes them after `onNewBasis`, whatever start it
+  takes from the new basis. `getIterate` drops a pending basis once it has
+  replaced it. `setSolution` merges (a primal-only solution keeps the old
+  duals), so it exports everything first, as do `readBasis`,
+  `readSolution`, `crossover` and `postsolve`.
+
+The cost of (a) for a lazy implementation: the basis is exported before
+every bound edit that follows a solve (a node's branching edit). Keeping it
+pending would need the implementation to apply the object's nonbasic status
+rule for changed bounds itself, bit for bit; that is left to the engine
+implementation to measure and, if it pays, to propose as a separate
+contract change.
+
+### Reader list (`Highs` members that touch `solution_` or `basis_`)
+
+54 functions: 52 out of line (`Highs.cpp`, `HighsInterface.cpp`,
+`HighsDeprecated.cpp`) and the inline getters `getSolution` and `getBasis`.
+
+| class | functions | hook |
+|---|---|---|
+| getters and exports (11) | `getSolution`, `getBasis`, `getFixedLp`, `getDualObjectiveValue`, `assessPrimalSolution`, `writeSolution` (both), `writeBasis`, `getBasicVariablesInterface`, `getRangingInterface`, `getIllConditioning` | export the parts read |
+| in-place edits (10) | `addColsInterface`, `addRowsInterface`, `deleteColsInterface`, `deleteRowsInterface` (all parts), `changeColBoundsInterface`, `changeRowBoundsInterface`, `changeCoefficientInterface`, `scaleColInterface`, `scaleRowInterface` (basis), plus `feasibleWrtBounds` (primal) | export first |
+| set / replace (7) | `setSolution`, `readBasis`, `readSolution`, `crossover` (export all), `setBasis`, `getIterate` (drop the basis), `getIisInterface` (export all) | as listed |
+| skeleton entry (1) | `calledOptimizeModel` (also `run`, `presolve`, `postsolve`, `feasibilityRelaxation`, which touch the parts only through it) | export all |
+| return checks (2) | `forceHighsSolutionBasisSize` (leaves pending parts alone), `returnFromHighs` (exports the basis before its debug consistency check; everything before `clear()`) | as listed |
+| inside an entry (15) | `runPresolve`, `completeSolutionFromDiscreteAssignment`, `basisForSolution`, `callSolveLp`, `callSolveQp`, `callSolveMip`, `callRunPostsolve`, `returnFromOptimizeModel`, `reportSolvedLpQpStats`, `callLpKktCheck`, `restoreInfCost`, `userScaleSolution`, `elasticityFilterReturn`, `returnFromLexicographicOptimization`, `multiobjectiveSolve` | none: their entry exported everything |
+| through a hooked caller (6) | `setNonbasicStatusInterface` (bound edits), `appendNonbasicColsToBasisInterface`, `appendBasicRowsToBasisInterface` (adds), `formIllConditioningLp0`, `formIllConditioningLp1` (`getIllConditioning`), `releaseMemory` (`clearModel` drops first) | none |
+| flags only (2) | `invalidateSolution`, `invalidateBasis` | none |
+
+`clearModel` (drop) and `clearSolver` (export before `clear()`) carry a
+hook as well without touching the vectors themselves. The 15 functions
+that touch only `info_` need none.
+
+### Callers
+
+`HighsLpBackend` builds the request from its `LpSolveRequest` (entry from
+its configuration, hints, time left after its set-up, work limit and
+deadline, iteration limit, cutoff, interrupt flag) and calls
+`resolve` wherever it solves an LP by simplex: an explicit dual or primal
+simplex method, or the default method with `solver` = `simplex` or
+`choose` and no centring; interior point and first-order solves keep
+`run()` / `optimizeLp()`. The raw hand-out's native re-solve does the same.
+The composite above it (`BeersLpBackend`) is unchanged and keeps answering
+hinted solves itself, so under `beers-lp` no hinted solve reaches the new
+entry yet; under `highs` every simplex solve of the adapter does.
+
+A test-only way to install another implementation does not exist (the
+object builds its simplex solver in its constructor), so the lazy contract
+has no fake implementation under test yet; the conformance test belongs
+with the mechanism that selects an implementation.
+
 ## Ownership and lifetime
 
 - The object owns the model, `basis_`, `solution_`, `info_`,
@@ -200,4 +356,6 @@ fails on any other use. The field can go once the built-in owns its
 
 The change is a forwarding layer: trees, iteration counts, tick clocks and
 log lines are unchanged under `bilevel_simplex_solver=highs` and
-`beers-lp`. The only new cost is one virtual call per forwarded site.
+`beers-lp`. The only new cost is one virtual call per forwarded site, the
+request built per simplex solve of the adapter, and an inline test of a
+never-set bit at each materialisation hook.
