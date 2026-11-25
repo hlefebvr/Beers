@@ -1815,6 +1815,15 @@ class Highs {
   // The simplex solver; declared after ekk_instance_, which the
   // built-in implementation refers to
   std::unique_ptr<BeersSimplexSolver> simplex_;
+  // Whether simplex_ is the engine implementation (registered factory)
+  bool simplex_is_engine_ = false;
+  // Builds the simplex solver options_.bilevel_simplex_solver selects
+  // when it is not the current one: the built-in for "highs", the
+  // registered engine implementation for "beers-lp". The current one
+  // exports what it still owes and is cleared first; the new one starts
+  // without retained data. Called at construction and after every option
+  // change.
+  void selectSimplexSolver();
   // BeersSimplexPart bits of the answer parts the simplex solver holds
   // back after a direct answer (never set under the built-in)
   mutable uint8_t simplex_pending_ = kBeersSimplexPartNone;

@@ -3118,6 +3118,7 @@ HighsStatus Highs::handleInfCost() {
 HighsStatus Highs::optionChangeAction() {
   if (this->iis_.valid_ && options_.iis_strategy != this->iis_.strategy_)
     this->iis_.clear();
+  selectSimplexSolver();
   return HighsStatus::kOk;
 }
 

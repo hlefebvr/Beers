@@ -4584,6 +4584,7 @@ static std::unique_ptr<LpSolverInterface> newRepairLp(
           ? createRoutedLpSolver(options)
           : createLpSolver(LpNodeEngine::kNone);
   if (!lp) return lp;
+  selectHostSimplexSolver(*lp, options);
   if (BeersLpBackend* composite = BeersLpBackend::from(lp.get())) {
     // The node route alone: the repair LP carries no cleanup hint.
     composite->enableCleanup(false);

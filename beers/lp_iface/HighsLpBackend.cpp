@@ -1872,5 +1872,19 @@ std::unique_ptr<LpSolverInterface> createRoutedLpSolver(
   if (BeersLpBackend* composite = BeersLpBackend::from(lp.get()))
     if (!options.bilevel_node_lp_cleanup_lane)
       composite->enableCleanup(false);
+  selectHostSimplexSolver(*lp, options);
   return lp;
+}
+
+void selectHostSimplexSolver(LpSolverInterface& lp,
+                             const beers::core::FeatureControlFields& controls) {
+  HighsLpBackend* backend = HighsLpBackend::from(&lp);
+  if (!backend)
+    if (BeersLpBackend* composite = BeersLpBackend::from(&lp))
+      backend = HighsLpBackend::from(&composite->standard());
+  if (!backend) return;
+  if (backend->highs().getOptions().bilevel_simplex_solver !=
+      controls.bilevel_simplex_solver)
+    backend->setHighsOptionValue("bilevel_simplex_solver",
+                                 controls.bilevel_simplex_solver);
 }

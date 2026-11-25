@@ -51,9 +51,19 @@ HighsInt highsVersionPatch() { return HIGHS_VERSION_PATCH; }
 const char* highsGithash() { return HIGHS_GITHASH; }
 const char* highsCompilationDate() { return "deprecated"; }
 
-Highs::Highs()
-    : callback_(this),
-      simplex_(new HighsSimplex(ekk_instance_)) {}
+Highs::Highs() : callback_(this) { selectSimplexSolver(); }
+
+void Highs::selectSimplexSolver() {
+  const BeersSimplexFactory factory = beersSimplexFactory();
+  const bool engine = beers::core::beers_lp_selected(options_) && factory;
+  if (simplex_ && engine == simplex_is_engine_) return;
+  if (simplex_) {
+    materialiseSimplexAnswer(kBeersSimplexPartAll);
+    simplex_->clear();
+  }
+  simplex_.reset(engine ? factory() : new HighsSimplex(ekk_instance_));
+  simplex_is_engine_ = engine;
+}
 
 std::string Highs::getThirdPartyNotice() const {
   return HighsExternalApi::getThirdPartyNotice<HighsExtras::all>();

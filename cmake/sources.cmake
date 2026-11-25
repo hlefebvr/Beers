@@ -352,6 +352,7 @@ set(highs_sources
     io/LoadOptions.cpp
     io/filereaderlp/reader.cpp
     ipm/IpxWrapper.cpp
+    lp_data/BeersSimplexSolver.cpp
     lp_data/Highs.cpp
     lp_data/HighsCallback.cpp
     lp_data/HighsDebug.cpp

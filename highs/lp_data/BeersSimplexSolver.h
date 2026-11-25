@@ -410,4 +410,17 @@ class BeersSimplexSolver {
   virtual bool factorRowCompatible(HighsInt num_row) const = 0;
 };
 
+// The factory of the engine implementation (BeersSimplex), which the
+// Beers LP layer registers when the library is loaded
+// (beers/lp_iface/LpSolverFactory.cpp), so that highs/ names no engine
+// header: highs/ depends on this hook only, and the engine layer on the
+// interface. A Highs object builds its simplex solver from its
+// bilevel_simplex_solver option (Highs::selectSimplexSolver): the built-in
+// HighsSimplex for "highs", the registered factory for "beers-lp". The
+// engine layer is part of every build of this library, so the factory is
+// always registered; were it not, "beers-lp" would build the built-in.
+using BeersSimplexFactory = BeersSimplexSolver* (*)();
+void setBeersSimplexFactory(BeersSimplexFactory factory);
+BeersSimplexFactory beersSimplexFactory();
+
 #endif  // LP_DATA_BEERS_SIMPLEX_SOLVER_H_

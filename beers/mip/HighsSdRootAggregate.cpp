@@ -884,6 +884,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     std::unique_ptr<LpSolverInterface> probe =
         cold_route ? createRoutedLpSolver(*mipsolver.options_mip_)
                    : createLpSolver(LpNodeEngine::kNone);
+    if (probe) selectHostSimplexSolver(*probe, *mipsolver.options_mip_);
     LpSettings probe_settings =
         HighsLpRelaxation::relaxationSettings(*mipsolver.options_mip_);
     probe_settings.threads = LpThreads::kSerial;
@@ -985,6 +986,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       std::unique_ptr<LpSolverInterface> ef =
           cold_route ? createRoutedLpSolver(*mipsolver.options_mip_)
                      : createLpSolver(LpNodeEngine::kNone);
+      if (ef) selectHostSimplexSolver(*ef, *mipsolver.options_mip_);
       LpSettings ef_settings;
       ef_settings.output = LpToggle::kOff;
       ef_settings.presolve = LpToggle::kOn;
