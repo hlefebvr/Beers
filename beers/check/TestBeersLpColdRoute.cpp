@@ -193,77 +193,6 @@ void presolvedColdSolves() {
   check(reduced >= 15, "presolve reduces most of the LPs");
 }
 
-// The reduction service alone: the reduced LP is smaller, has the LP's
-// optimal value, and its optimal basis postsolves to a basis from which the
-// original LP needs (next to) no pivot.
-void reductionService() {
-  const char* names[] = {"adlittle", "25fv47", "greenbea", "80bau3b", "shell"};
-  for (const char* name : names) {
-    LpModel m;
-    check(readCheckLp(name, m), std::string(name) + ": read");
-    HighsLpBackend original, small, plain;
-    setup(original, m, false);
-    setup(plain, m, false);
-    check((original.capabilities() & kLpCapabilityReduction) != 0,
-          "capability");
-    LpReduction reduction;
-    check(original.reduceModel(kLpInf, reduction) == LpReturn::kOk &&
-              reduction.decided == LpStatus::kNotSolved,
-          std::string(name) + ": reduce");
-    check(reduction.changed && reduction.model.consistent() &&
-              reduction.model.num_row < m.num_row &&
-              reduction.model.num_col <= m.num_col &&
-              reduction.model.sense == LpSense::kMinimize,
-          std::string(name) + ": reduced LP is smaller");
-    check(!original.basisValid(),
-          std::string(name) + ": the reduction leaves the solver state");
-    setup(small, reduction.model, false);
-    LpSolveRequest r;
-    r.method = LpMethod::kDualSimplex;
-    r.presolve = LpToggle::kOff;
-    LpSolveResult rs, ps, os;
-    small.solve(r, rs);
-    plain.solve(r, ps);
-    check(rs.status == LpStatus::kOptimal && ps.status == LpStatus::kOptimal,
-          std::string(name) + ": solves");
-    check(near(rs.objective, ps.objective, 1e-9),
-          std::string(name) + ": reduced objective");
-    LpBasis reduced_basis, basis;
-    small.getBasis(reduced_basis);
-    std::vector<double> x;
-    check(original.expandReduced(reduced_basis, small.colValues(),
-                                 small.colDuals(), small.rowDuals(), basis,
-                                 x) == LpReturn::kOk,
-          std::string(name) + ": expand");
-    check(basis.valid && int(basis.col_status.size()) == m.num_col &&
-              int(basis.row_status.size()) == m.num_row &&
-              int(x.size()) == m.num_col,
-          std::string(name) + ": postsolved basis");
-    LpIndex basic = 0;
-    for (LpBasisStatus s : basis.col_status)
-      basic += s == LpBasisStatus::kBasic;
-    for (LpBasisStatus s : basis.row_status)
-      basic += s == LpBasisStatus::kBasic;
-    check(basic == m.num_row, std::string(name) + ": basic count");
-    double objective = m.offset;
-    for (LpIndex j = 0; j < m.num_col; ++j)
-      objective += m.col_cost[size_t(j)] * x[size_t(j)];
-    check(near(objective, ps.objective, 1e-7),
-          std::string(name) + ": postsolved point");
-    check(original.setBasis(basis) != LpReturn::kError, "set basis");
-    original.solve(r, os);
-    check(os.status == LpStatus::kOptimal &&
-              near(os.objective, ps.objective, 1e-9),
-          std::string(name) + ": clean-up objective");
-    check(os.simplex_iterations <= ps.simplex_iterations / 10,
-          std::string(name) + ": the postsolved basis is (nearly) optimal");
-    original.releaseReduction();
-    check(original.expandReduced(reduced_basis, small.colValues(),
-                                 small.colDuals(), small.rowDuals(), basis,
-                                 x) == LpReturn::kError,
-          std::string(name) + ": no reduction held");
-  }
-}
 
 // A maximisation: the reduced LP is the minimisation form, the answer the
 // original's.
@@ -723,7 +652,6 @@ int main() {
   // selects it, the routes above it are those of beers-lp as configured.
   beers::core::set_simplex_solver_process_default("highs");
   try {
-    reductionService();
     presolvedColdSolves();
     maximisation();
     infeasibleRoot();

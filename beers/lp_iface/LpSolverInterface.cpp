@@ -33,10 +33,9 @@ LpReturn LpSolverInterface::solve(const LpSolveRequest& request,
                                    ? request.work_deadline * per_unit
                                    : kLpInf;
   const double native_work_stop = std::min(stop_relative, stop_absolute);
-  // Diagnostic (BEERS_LP_DUMP): the outermost backend writes the selected
-  // requests; a composite's standard backend is not outermost.
+  // Diagnostic (BEERS_LP_DUMP): every backend writes the selected requests.
   LpRequestDumpTicket dump;
-  if (delegate_owner_ == nullptr && lpRequestDumpActive())
+  if (lpRequestDumpActive())
     lpRequestDumpBefore(*this, request, dump);
   result = LpSolveResult();
   const bool work_limited =
@@ -56,23 +55,6 @@ LpReturn LpSolverInterface::solve(const LpSolveRequest& request,
   last_result_ = result;
   if (dump.selected) lpRequestDumpAfter(*this, result, dump);
   return status;
-}
-
-LpReturn LpSolverInterface::reduceModel(double, LpReduction& reduction) {
-  reduction = LpReduction();
-  reduction.decided = LpStatus::kError;
-  return LpReturn::kError;
-}
-
-LpReturn LpSolverInterface::expandReduced(const LpBasis&,
-                                          const std::vector<double>&,
-                                          const std::vector<double>&,
-                                          const std::vector<double>&,
-                                          LpBasis& basis,
-                                          std::vector<double>& col_value) {
-  basis.clear();
-  col_value.clear();
-  return LpReturn::kError;
 }
 
 LpReturn LpSolverInterface::getModel(LpModel& model) const {
@@ -197,7 +179,6 @@ LpSolveDefaults LpSolverInterface::solveDefaults() const {
   return defaults;
 }
 
-bool LpSolverInterface::onDelegateEvent(LpDelegateEvent) { return false; }
 
 void LpSolverInterface::notifyExternalChange(uint32_t changes) {
   if (changes & kLpExternalChangeStructure) dropEmulatedIterate();
@@ -272,7 +253,6 @@ LpReturn LpSolverInterface::saveIterateForHints(uint32_t) {
 
 bool LpSolverInterface::hintedIterateSaved() const { return false; }
 
-void LpSolverInterface::leaveHintedRoute() {}
 
 void LpSolverInterface::keepStart(LpStartTag&) {}
 

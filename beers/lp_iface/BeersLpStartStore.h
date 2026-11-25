@@ -1,4 +1,4 @@
-// Private to BeersLpBackend: the store of node-engine start states.
+// Private to BeersLpRoutes: the store of node-engine start states.
 // MIT License.
 //
 // Two collections of BeersLpNodeState handles, both bounded by the honest

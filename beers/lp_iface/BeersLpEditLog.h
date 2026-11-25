@@ -1,4 +1,4 @@
-// Private to BeersLpBackend: the edit bookkeeping both engine lanes
+// Private to BeersLpRoutes: the edit bookkeeping both engine lanes
 // share -- the node route (cols, rows) and the cleanup lane (cols, rows,
 // costs).  MIT License.
 #ifndef LP_IFACE_BEERS_LP_EDIT_LOG_H_
@@ -11,7 +11,7 @@
 
 #include "beers/lp_iface/LpSolverTypes.h"
 
-// Width of the composite's counters indexed by LpStatus.
+// Width of the routes' counters indexed by LpStatus.
 constexpr int kLpStatusCount = int(LpStatus::kError) + 1;
 
 // The indices edited since the last solve, per kind, each once (a mark per

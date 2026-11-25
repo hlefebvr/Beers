@@ -449,15 +449,7 @@ void BeersLpRoutes::abandonLive() {
   route_->abandon();
 }
 
-void BeersLpRoutes::leaveLive() {
-  if (!route_->live) return;
-  route_->live.reset();
-  route_->current = false;
-}
 
-bool BeersLpRoutes::synchronizeForRawAccess() {
-  return route_->synchronizeForRawAccess();
-}
 
 LpBasisStatus BeersLpRoutes::colBasisStatus(LpIndex col) const {
   return route_->live->colStatus(col);

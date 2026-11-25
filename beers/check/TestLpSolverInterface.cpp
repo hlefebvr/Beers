@@ -603,7 +603,6 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   std::unique_ptr<LpSolverInterface> plain = createLpSolver(LpNodeEngine::kNone);
   REQUIRE(plain != nullptr);
   REQUIRE(plain->kind() == LpBackendKind::kDefault);
-  REQUIRE(plain->standardSolver() == plain.get());
   // With the node engine it is the adapter too, its solver object's class
   // taking the engine's routes.
   std::unique_ptr<LpSolverInterface> routed =
@@ -4269,7 +4268,6 @@ TEST_CASE("LpIfaceConformanceClone", "[lp_iface]") {
     std::unique_ptr<LpSolverInterface> copy = be->clone();
     REQUIRE(copy != nullptr);
     REQUIRE(copy->kind() == be->kind());
-    REQUIRE(copy->standardSolver()->kind() == kind);
     REQUIRE(copy->effort() == 0.0);
     REQUIRE(copy->dualFeasibilityTolerance() == 1e-8);
     LpModel a, b;

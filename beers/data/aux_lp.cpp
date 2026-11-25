@@ -191,9 +191,8 @@ make_lp_from(const Highs& source, const HighsLp& model, HighsLpWork work)
       // A PADM block (the block clock) with bilevel_simplex_solver=beers-lp
       // and the PADM-block control on in the block's options (the host
       // hands its simplex solver controls to the block's solver object):
-      // the instance is the
-      // engine composite over the same backend, and every solve of it
-      // carries aux_lp_hints.
+      // the instance takes the
+      // engine's routes, and every solve of it carries aux_lp_hints.
       const HighsOptions& options = source.getOptions();
       const bool routed = work == HighsLpWork::kBlock &&
                           ::beers::core::beers_lp_selected(options) &&

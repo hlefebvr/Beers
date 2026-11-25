@@ -252,15 +252,9 @@ class BeersLpRoutes {
   // `basis` as the host's store takes it: a kBeersLp payload relabelled
   // with the host's kind, any other as it is.
   const LpBasis& forHost(const LpBasis& basis);
-  // The live engine state goes to the host's store (setPrimalStart).
+  // The live engine state goes to the host's store (a host solve outside
+  // the routes).
   void abandonLive();
-  // The live engine state goes without handing its basis to the host's
-  // store (the probe route guard).
-  void leaveLive();
-  // The host hands its own solver out: the live state's basis goes to its
-  // store; true when the engine answered the last solve (the host then
-  // re-solves natively, so its factors and statuses are truthful).
-  bool synchronizeForRawAccess();
   LpBasisStatus colBasisStatus(LpIndex col) const;  // hasLive() only
   LpBasisStatus rowBasisStatus(LpIndex row) const;
   // Remembers the tag of a tagged basis the host now holds (the routes

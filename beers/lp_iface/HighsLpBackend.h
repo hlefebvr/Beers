@@ -96,16 +96,14 @@ class HighsLpBackend : public LpSolverInterface {
       const HighsLpBackendConfig& config = HighsLpBackendConfig());
   ~HighsLpBackend() override;
 
-  // The concrete adapter behind `solver` (its standard solver, for a
-  // composite), or nullptr if that is another backend (checks kind()).
+  // The concrete adapter behind `solver`, or nullptr if that is another
+  // backend (checks kind()).
   static HighsLpBackend* from(LpSolverInterface* solver) {
-    if (solver != nullptr) solver = solver->standardSolver();
     return solver != nullptr && solver->kind() == LpBackendKind::kDefault
                ? static_cast<HighsLpBackend*>(solver)
                : nullptr;
   }
   static const HighsLpBackend* from(const LpSolverInterface* solver) {
-    if (solver != nullptr) solver = solver->standardSolver();
     return solver != nullptr && solver->kind() == LpBackendKind::kDefault
                ? static_cast<const HighsLpBackend*>(solver)
                : nullptr;
@@ -126,28 +124,6 @@ class HighsLpBackend : public LpSolverInterface {
   // run_centring overriding any method.
   LpMethod resolvedMethod(LpMethod method) const override {
     return effectiveMethod(method);
-  }
-  // The HighsModelStatus of an Optimal, Infeasible, Unbounded, cutoff
-  // (kObjectiveBound), iteration- or time-limit outcome; -1 otherwise.
-  int nativeStatusCode(LpStatus status) const override;
-  // The LP presolve of HiGHS run on the incumbent LP by a presolve
-  // component of this backend (no Highs::run, no simplex), and its
-  // postsolve stack undone on the reduced LP's solution and basis, with
-  // the basis refined as before the clean-up solve of Highs::run.  The
-  // Highs object's solver state is not touched.  On an auxiliary LP
-  // (HighsLpWork::kAuxiliary) the reduction reports its presolve work in
-  // ticks, on a block LP (HighsLpWork::kBlock) in policy ticks.
-  LpReturn reduceModel(double time_limit, LpReduction& reduction) override;
-  LpReturn expandReduced(const LpBasis& reduced_basis,
-                         const std::vector<double>& col_value_reduced,
-                         const std::vector<double>& col_dual_reduced,
-                         const std::vector<double>& row_dual_reduced,
-                         LpBasis& basis,
-                         std::vector<double>& col_value) override;
-  void releaseReduction() override;
-  // A callback chain armed, or a crossed bound.
-  bool nativeSolveRequired() const override {
-    return chain_ != nullptr || num_crossed_ != 0;
   }
   // Simplex (dual or primal) honours both; it is also what kDefault means
   // when `solver` is "simplex" or "choose" (HiGHS's LP path takes simplex
@@ -391,10 +367,6 @@ class HighsLpBackend : public LpSolverInterface {
   // ---- Raw solver (migration and out-of-scope features only) -------------
   // Every use is tagged LPIFACE-HATCH(<site id>) and reports mutations with
   // notifyExternalChange().  Nobody may call setCallback on it.
-  // An owning composite (setDelegateOwner) first hands its specialised
-  // solver's state to this backend (a native warm re-solve when that solver
-  // answered last); mutable access also makes it drop its independent
-  // state, const access keeps it.
   Highs& highs();
   const Highs& highs() const;
 
@@ -547,8 +519,6 @@ class HighsLpBackend : public LpSolverInterface {
   const HighsInt* highsIndex(const LpIndex* data, LpIndex num,
                              std::vector<HighsInt>& buffer) const;
 
-  // The native warm re-solve of a raw hand-out (highs()).
-  void nativeResolve();
   // Auxiliary-LP model-load work, in ticks (noteLoad), part of
   // nativeEffort().
   double load_work_ = 0;
@@ -572,14 +542,9 @@ class HighsLpBackend : public LpSolverInterface {
   // after the tolerance changed.  < 0: no solve yet.
   double solved_primal_tolerance_ = -1.0;
 
-  // Columns and rows with lower > upper (contract: crossed bounds; a
-  // composite owner reads it through nativeSolveRequired()).
+  // Columns and rows with lower > upper (contract: crossed bounds).
   HighsInt num_crossed_ = 0;
 
-
-  // The presolve component of the last reduceModel (its postsolve stack).
-  struct Reduction;
-  std::unique_ptr<Reduction> reduction_;
 
   // setBasis's HighsBasis (every field toHighsBasis writes is overwritten).
   HighsBasis basis_scratch_;
@@ -603,15 +568,14 @@ class HighsLpBackend : public LpSolverInterface {
 // per solver instance, not process-wide.
 LpNodeEngine lpNodeEngineFromOptions(const HighsOptions& options);
 // A fresh solver for an LP that carries routed hints:
-// createLpSolver(lpNodeEngineFromOptions(options)), with the composite's
+// createLpSolver(lpNodeEngineFromOptions(options)), with the routes'
 // cleanup lane as bilevel_node_lp_cleanup_lane says, and the solver
 // object selecting the host's simplex solver (selectHostSimplexSolver).
 std::unique_ptr<LpSolverInterface> createRoutedLpSolver(
     const HighsOptions& options);
-// The solver object behind `lp` (the adapter, or the composite's standard
-// backend) selects the simplex solver of its host (bilevel_simplex_solver
-// of `controls`): an LP built for a host solves with the host's simplex
-// solver whatever routes sit above it, so that under "highs" no object of
+// The solver object behind `lp` (the adapter) selects the simplex solver of
+// its host (bilevel_simplex_solver of `controls`): an LP built for a host
+// solves with the host's simplex solver, so that under "highs" no object of
 // the run builds the engine and under "beers-lp" none the built-in.
 void selectHostSimplexSolver(LpSolverInterface& lp,
                              const beers::core::FeatureControlFields& controls);

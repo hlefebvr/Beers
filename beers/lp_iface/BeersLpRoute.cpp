@@ -6,7 +6,7 @@
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /**@file lp_iface/BeersLpRoute.cpp
- * @brief The composite's node-engine route (BeersLpRoute.h): the
+ * @brief The routes' node-engine route (BeersLpRoute.h): the
  * engine states, the edit log, engine solves and starts, the effort charge
  * and row events on the loaded workspace.
  */
@@ -797,15 +797,6 @@ void BeersLpRoutes::BeersLpRoute::chargeWork(double ticks) {
   ticks *= kBeersLpTickScale;
   host().chargeEngine(ticks);
   stats.ticks += ticks;
-}
-
-bool BeersLpRoutes::BeersLpRoute::synchronizeForRawAccess() {
-  const bool solved = live && current;
-  abandon();
-  // Native factors and scalar statuses must be truthful on the raw escape
-  // hatch too: this uncommon path pays for a native warm solve, which the
-  // standard backend runs when it is told so (onDelegateEvent).
-  return solved;
 }
 
 bool BeersLpRoutes::BeersLpRoute::rowEventReady(LpIndex num_row,

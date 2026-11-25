@@ -11,8 +11,6 @@
  */
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpSolverInterface.h"
-#include "beers/lp_iface/BeersLpCleanupLane.h"
-#include "beers/lp_iface/BeersLpBackend.h"
 #include "beers/lp_iface/BeersSimplex.h"
 
 namespace {

@@ -68,8 +68,8 @@ enum class LpSense { kMinimize = 0, kMaximize };
 // Which implementation sits behind an LpSolverInterface, for identity and
 // basis payloads.  The enumerators name the implementations; nothing else
 // in the neutral layer does.  kNone names none (an LpBasis without
-// payload); kDefault is the default backend; kBeersLp is the node-engine
-// composite (BeersLpBackend) over it.
+// payload); kDefault is the default backend; kBeersLp labels the bases and
+// start tags of the engine's routes (BeersLpRoutes) behind it.
 enum class LpBackendKind { kNone = 0, kDefault, kBeersLp };
 
 // Outcome of one solve.  The mapping from each backend's native statuses is
@@ -261,9 +261,7 @@ enum LpCapability : uint32_t {
   kLpCapabilityFirstOrder = 1u << 8,
   // setPrimalStart(): column values the next solve starts from.
   kLpCapabilityPrimalStart = 1u << 9,
-  // reduceModel() / expandReduced(): the backend's LP presolve and
-  // postsolve as a service, without a solve.
-  kLpCapabilityReduction = 1u << 10,
+  // 1u << 10 is unused.
 };
 
 // Performance hints on a request.  A hint never changes the result
@@ -480,8 +478,8 @@ enum LpExternalChange : uint32_t {
   kLpExternalChangeOptions = 1u << 4,
 };
 
-// The node engine over the standard backend: kBeersLp wraps it in the
-// Beers LP composite (BeersLpBackend), kNone builds it alone.
+// The node engine behind the standard backend: kBeersLp gives its solver
+// object the class of the engine's routes, kNone builds it without.
 enum class LpNodeEngine { kNone = 0, kBeersLp };
 
 // The values a solve uses where a request sets none (the backend's
@@ -504,7 +502,8 @@ struct LpSolveDefaults {
   int random_seed = 0;
 };
 
-// The outcome of LpSolverInterface::reduceModel.
+// The outcome of an LP presolve run as a service without a solve
+// (BeersLpRouteHost::reduceModel).
 //  decided  kNotSolved: `model` is the reduced LP (a minimisation, also
 //           for a maximisation model: its objective value is then the
 //           negated one), possibly without rows or columns.
@@ -520,16 +519,6 @@ struct LpReduction {
   bool changed = false;
   LpModel model;
   double work = 0.0;
-};
-
-// What a backend that serves as another backend's standard (delegate)
-// solver tells its owner when it is changed or handed out outside the
-// owner's calls (LpSolverInterface::setDelegateOwner).
-enum class LpDelegateEvent {
-  kOptions = 0,  // backend-specific configuration changed
-  kModel,        // model replaced through a backend-specific load
-  kRawRead,      // the native solver is handed out read-only
-  kRawWrite      // the native solver is handed out mutable
 };
 
 const char* lpStatusToString(LpStatus status);

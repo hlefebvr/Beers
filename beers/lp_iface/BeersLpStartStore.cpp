@@ -1,4 +1,4 @@
-// Private to BeersLpBackend: the store of node-engine start states
+// Private to BeersLpRoutes: the store of node-engine start states
 // (see BeersLpStartStore.h).  MIT License.
 #include "beers/lp_iface/BeersLpStartStore.h"
 

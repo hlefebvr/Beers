@@ -9,8 +9,8 @@
  * @brief The BEERS_LP_DUMP hook and the dump file format (LpRequestDump.h).
  *
  * The hook reads two backend-specific facts through the concrete classes
- * (the standard backend's option deviations and solve entry, the
- * composite's route counters), both through side-effect-free const
+ * (the backend's option deviations and solve entry, the engine routes'
+ * counters), both through side-effect-free const
  * accessors; everything else goes through the neutral interface.
  */
 #include "beers/lp_iface/LpRequestDump.h"

@@ -1215,7 +1215,7 @@ void cleanupThenOtherSolve() {
   }
 }
 // The neutral route surface (LpSolverInterface: LpSolveResult::route,
-// saveIterateForHints / hintedIterateSaved / leaveHintedRoute), exercised
+// saveIterateForHints / hintedIterateSaved), exercised
 // through the base class only, as the MIP relaxation uses it; plus clone()
 // carrying the engine switches and a native backend answering nothing.
 // The root route: a root cut loop on random bounded LPs.  The first solve
@@ -1607,7 +1607,6 @@ void neutralRoutes() {
   check(lp->solve(request, res) != LpReturn::kError &&
         res.route == LpSolveRoute::kSpecialised &&
         std::abs(res.objective - ref.objective) < 1e-7, "routes: re-solve from the checkpoint");
-  lp->leaveHintedRoute();
   request.hints = kLpHintNone;
   check(lp->solve(request, res) != LpReturn::kError && res.route == LpSolveRoute::kStandard &&
         res.status == LpStatus::kOptimal && std::abs(res.objective - ref.objective) < 1e-7,
@@ -1630,7 +1629,6 @@ void neutralRoutes() {
         "routes: native backend is standard");
   check(native.saveIterateForHints(probe) == LpReturn::kWarning && !native.hintedIterateSaved(),
         "routes: native backend saves no hinted checkpoint");
-  native.leaveHintedRoute();  // no-op
   {
     // the backend without the engine composite routes nothing
     std::unique_ptr<LpSolverInterface> plain =

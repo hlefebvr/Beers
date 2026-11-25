@@ -8,8 +8,8 @@
 /**@file beers/lp_iface/LpRequestDump.h
  * @brief LP request dumps: the BEERS_LP_DUMP diagnostic and its file format.
  *
- * With BEERS_LP_DUMP set, LpSolverInterface::solve() of the outermost
- * backend (the one no composite owns) writes selected solve requests to
+ * With BEERS_LP_DUMP set, LpSolverInterface::solve() of a backend writes
+ * selected solve requests to
  * self-contained files: the model as the backend holds it, the start
  * basis, the request and the solve defaults, the standard backend's own
  * option deviations, and, after the solve, its outcome.  beers-lp-replay
@@ -82,7 +82,7 @@ struct LpRequestDumpTicket {
   int64_t occurrence = 0;
   int64_t serial = 0;
   bool by_any = false;  // selected by the class-less "any" counter only
-  // Engine counters before the solve (composite backends only).
+  // Engine counters before the solve (LPs with the engine's routes only).
   int64_t node_accepted = 0, node_cold = 0, node_loads = 0;
   int64_t lane_answered = 0, lane_cold = 0;
   bool lane_fresh = false;  // the lane's engine had not solved yet
@@ -106,7 +106,7 @@ constexpr uint32_t kLpRequestDumpVersion = 1;
 
 // Outcome engine flags (LpRequestDumpOutcome::engine_flags).
 enum LpRequestDumpEngineFlag : uint32_t {
-  kLpDumpComposite = 1u << 0,        // the backend is the node-engine composite
+  kLpDumpComposite = 1u << 0,        // the LP has the engine's routes
   kLpDumpNodeAnswered = 1u << 1,     // the node route answered
   kLpDumpNodeCold = 1u << 2,         // ... from a cold engine start (basis install)
   kLpDumpNodeLoaded = 1u << 3,       // the node workspace was built in this solve
