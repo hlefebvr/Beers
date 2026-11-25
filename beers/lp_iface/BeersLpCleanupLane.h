@@ -33,7 +33,7 @@
 #include <vector>
 
 #include "beers/lp_iface/LpRouteTally.h"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/BeersLpRoutes.h"
 #include "beers/lp_iface/BeersLpEditLog.h"
 #include "beers/lp/DualSimplex.h"
 
@@ -89,7 +89,7 @@ class BeersLpCleanupLane {
   // `standard`: the model, its settings and its basis; `clock`: the
   // effort the lane's work limits are measured against (the composite's,
   // which books the lane's charge).
-  BeersLpCleanupLane(LpSolverInterface& standard, const LpSolverInterface& clock)
+  BeersLpCleanupLane(BeersLpRouteHost& standard, const BeersLpRouteHost& clock)
       : lp_(standard), clock_(clock) {}
   BeersLpCleanupLane(const BeersLpCleanupLane&) = delete;
   BeersLpCleanupLane& operator=(const BeersLpCleanupLane&) = delete;
@@ -134,8 +134,8 @@ class BeersLpCleanupLane {
  private:
   void accumulateKernel();
 
-  LpSolverInterface& lp_;
-  const LpSolverInterface& clock_;
+  BeersLpRouteHost& lp_;
+  const BeersLpRouteHost& clock_;
   std::unique_ptr<beers::lp::DualSimplex> ds_;
   double it_ewma_ = 0;  // iterations of the short Optimal lane solves
   bool enabled_ = false, current_ = false, refused_ = false;

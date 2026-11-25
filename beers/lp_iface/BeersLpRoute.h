@@ -28,7 +28,7 @@
 #include <mutex>
 #include <vector>
 
-#include "beers/lp_iface/BeersLpBackend.h"
+#include "beers/lp_iface/BeersLpRoutes.h"
 #include "beers/lp_iface/BeersLpCleanupLane.h"
 #include "beers/lp_iface/BeersLpEditLog.h"
 #include "beers/lp_iface/BeersLpNodeState.h"
@@ -259,15 +259,15 @@ struct BeersLpAdapterConfig {
   static const BeersLpAdapterConfig& get();
 };
 
-class BeersLpBackend::BeersLpRoute {
+class BeersLpRoutes::BeersLpRoute {
  public:
-  explicit BeersLpRoute(BeersLpBackend& backend)
-      : b(backend), store(live, saved, ws) {}
+  explicit BeersLpRoute(BeersLpRoutes& routes)
+      : b(routes), store(live, saved, ws) {}
   BeersLpRoute(const BeersLpRoute&) = delete;
   BeersLpRoute& operator=(const BeersLpRoute&) = delete;
 
-  // The composite's standard backend (bootstrap, fallback, model views).
-  LpSolverInterface& standard() const { return *b.standard_; }
+  // The LP's owner (model views, settings, the basis store, LP presolve).
+  BeersLpRouteHost& host() const { return b.host_; }
 
   // ---- States ----
   // The live state's statuses back to the standard backend (when they
@@ -417,7 +417,9 @@ class BeersLpBackend::BeersLpRoute {
   // at activation; a pending engine (a basis to install) is abandoned
   // first (its statuses go to the standard basis, which that backend extends /
   // shrinks itself).
-  bool rowEventReady() const;
+  // The loaded workspace has the model's dimensions as of before the
+  // event (num_row rows, num_col columns).
+  bool rowEventReady(LpIndex num_row, LpIndex num_col) const;
   void prepareRowEvent();
   bool appendRows(LpIndex num, const double* lower, const double* upper,
                   LpIndex num_nz, const LpIndex* start, const LpIndex* index,
@@ -453,7 +455,7 @@ class BeersLpBackend::BeersLpRoute {
     if (ws) ++(stats.*counter);
   }
 
-  BeersLpBackend& b;
+  BeersLpRoutes& b;
   // The node route (on in a composite; enableNodeLp overrides);
   // BEERS_LP_NODE_LP_REPORT; the owning MIP's sub-MIP level of the report
   // lines (-1: not set).

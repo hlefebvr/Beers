@@ -9,8 +9,9 @@
  * @brief The node-engine composite: Beers LP over one standard backend.
  *
  * BeersLpBackend is an LpSolverInterface that owns a standard backend (any
- * LpSolverInterface: the bootstrap, the fallback and every solve the
- * engine does not take) and Beers LP's two routes:
+ * LpSolverInterface: the bootstrap and every solve the engine does not
+ * take) and Beers LP's routes of the LP (BeersLpRoutes, with the standard
+ * backend as their host):
  *
  *  - the node route (BeersLpRoute.h): pair-tree node LPs, their separation
  *    re-solves and the complementarity probe re-solves (hints
@@ -38,19 +39,12 @@
 #define LP_IFACE_BEERS_LP_BACKEND_H_
 
 #include <cstdint>
-#include <chrono>
 #include <memory>
 #include <vector>
 
+#include "beers/lp_iface/BeersLpRoutes.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "beers/lp_iface/LpSolverInterface.h"
-
-class BeersLpCleanupLane;
-struct BeersLpCleanupStats;
-struct BeersLpNodeStats;
-namespace beers { namespace lp {
-class DualSimplex;
-}}
 
 class BeersLpBackend : public LpSolverInterface {
  public:
@@ -189,37 +183,27 @@ class BeersLpBackend : public LpSolverInterface {
   size_t retainedBytes() const override;
   bool routesHints(uint32_t hints) const override;
 
-  // ---- Engine diagnostics and switches -------------------------------------
-  // Counters of the node route (BeersLpRoute.h).
-  const BeersLpNodeStats& nodeStats() const;
-  // The node route's resident engine, null before its first workspace
-  // (tests arm its fault hooks and read its counters).
-  beers::lp::DualSimplex* nodeEngine();
-  // With BEERS_LP_NODE_LP_REPORT set: the lanes' report lines (BEERS_LP_CLEANUP*,
-  // BEERS_LP_NODE_*; BeersLpBackendReport.cpp) to stderr, once per backend; the
-  // live workspace's counters join the totals.  The destructor reports for
-  // an owner that did not call it.
-  void reportRoutes();
-  // Label of the BEERS_LP_NODE_* report lines: the owning MIP's sub-MIP level
-  // (0 = main MIP), -1 when not set.
-  void setReportLevel(int level);
-  // Node engine: snapshots that shared their base checkpoint so far.
-  int64_t sharedSnapshots() const;
-  // The node route and the cleanup lane switched on or off (tests and the
-  // creator: createRoutedLpSolver applies bilevel_node_lp_cleanup_lane).
-  void enableNodeLp(bool on);
-  const BeersLpCleanupStats& cleanupStats() const;
-  // The lane's engine (nullptr before its first solve); counters only.
-  const beers::lp::DualSimplex* cleanupEngine() const;
-  void enableCleanup(bool on);
-  bool cleanupEnabled() const;
-  // The tally class of this LP's auxiliary requests (kLpHintAuxiliary):
-  // the heuristic or model-build step that owns the LP (LpRouteClass::kDvs
-  // .. kRounding; any other class is ignored).  clone() keeps it.
-  void setAuxiliaryClass(LpRouteClass cls);
-  // Test hook (fault injection): the cold route discards the solves of
-  // these stages (bit 1 << LpColdStage) as declines.
-  void failColdStagesForTesting(int stages);
+  // ---- Engine diagnostics and switches (BeersLpRoutes) ---------------------
+  BeersLpRoutes& routes() { return routes_; }
+  const BeersLpRoutes& routes() const { return routes_; }
+  const BeersLpNodeStats& nodeStats() const { return routes_.nodeStats(); }
+  beers::lp::DualSimplex* nodeEngine() { return routes_.nodeEngine(); }
+  void reportRoutes() { routes_.reportRoutes(); }
+  void setReportLevel(int level) { routes_.setReportLevel(level); }
+  int64_t sharedSnapshots() const { return routes_.sharedSnapshots(); }
+  void enableNodeLp(bool on) { routes_.enableNodeLp(on); }
+  const BeersLpCleanupStats& cleanupStats() const {
+    return routes_.cleanupStats();
+  }
+  const beers::lp::DualSimplex* cleanupEngine() const {
+    return routes_.cleanupEngine();
+  }
+  void enableCleanup(bool on) { routes_.enableCleanup(on); }
+  bool cleanupEnabled() const { return routes_.cleanupEnabled(); }
+  void setAuxiliaryClass(LpRouteClass cls) { routes_.setAuxiliaryClass(cls); }
+  void failColdStagesForTesting(int stages) {
+    routes_.failColdStagesForTesting(stages);
+  }
 
  protected:
   LpReturn solveNative(const LpSolveRequest& request, double native_work_stop,
@@ -232,82 +216,77 @@ class BeersLpBackend : public LpSolverInterface {
   double nativeEffortPerUnit() const override { return 1.0; }
 
  private:
-  class BeersLpRoute;
-  friend class BeersLpRoute;
-  // abandon the live engine, drop the node route's states and workspace
-  // and the cleanup lane (structural, option or external changes).
-  void dropEngineState();
-  // The drop configure() recorded, applied now: called first by every entry
-  // that starts new work on the engine state (solves, edits, basis and
-  // start changes, checkpoints).  Reads of the last answer do not call it.
-  void applyPendingDrop();
-  // The payload kind this composite stamps on engine bases (kBeersLp).
-  LpBackendKind payloadKind() const;
-  // Payload kinds whose tags it reads as its own: kBeersLp, and the standard
-  // backend's kind (the tree stores bases in the standard layout and
-  // returns them under that kind).
-  bool ownsPayload(LpBackendKind kind) const;
-  // `basis` as the standard backend takes it: a kBeersLp payload relabelled
-  // with the standard backend's kind (a copy in forward_scratch_), any
-  // other basis as it is.  A caller's inexact basis keeps its flag: the
-  // standard backend repairs it as it would on its own.
-  const LpBasis& forStandard(const LpBasis& basis);
-  // forStandard for a basis the engine's state produced (the carried basis
-  // of a column or coefficient event, a pending engine's statuses, the
-  // cold route's postsolved basis), which the next engine solve installs:
-  // an inexact one of the current model's size goes over square and marked
-  // exact, and a singular one is repaired by the engine's factor at that
-  // install (or by the standard solver at its own solve), not by the
-  // standard backend's repair.  Square: the first num_row basic variables
-  // in column-then-row order stay basic, the others become kNonbasic (the
-  // solver places them at a bound), and a basis short of basic variables
-  // takes the first nonbasic logicals in row order (the engine's own rule
-  // for a basis it installs).
-  const LpBasis& engineBasisForStandard(const LpBasis& basis);
-  // Start tags across the standard backend.  A standard backend whose
-  // basis carries no payload drops the engine tag of a
-  // basis handed to it.  The composite remembers the tag of the last
-  // tagged basis it handed over and, while the standard backend's basis
-  // still has exactly those statuses, stamps it back on what getBasis
-  // returns.  A standard backend that keeps payloads
-  // returns its own and is left alone.
-  void rememberHanded(const LpBasis& basis);
-  void restampHanded(LpBasis& basis) const;
+  // The routes' host: the standard backend (model views, settings, its
+  // basis as the store between engine states, LP presolve) and this
+  // composite's clock.
+  class Host final : public BeersLpRouteHost {
+   public:
+    explicit Host(BeersLpBackend& backend) : b_(backend) {}
+    LpIndex numCols() const override { return s().numCols(); }
+    LpIndex numRows() const override { return s().numRows(); }
+    LpSense objectiveSense() const override { return s().objectiveSense(); }
+    LpCount numNonzeros() const override { return s().numNonzeros(); }
+    const double* colCostData() const override { return s().colCostData(); }
+    const double* colLowerData() const override { return s().colLowerData(); }
+    const double* colUpperData() const override { return s().colUpperData(); }
+    const double* rowLowerData() const override { return s().rowLowerData(); }
+    const double* rowUpperData() const override { return s().rowUpperData(); }
+    LpReturn getModel(LpModel& model) const override {
+      return s().getModel(model);
+    }
+    LpSolveDefaults solveDefaults() const override {
+      return s().solveDefaults();
+    }
+    LpMethod resolvedMethod(LpMethod method) const override {
+      return s().resolvedMethod(method);
+    }
+    bool nativeSolveRequired() const override {
+      return s().nativeSolveRequired();
+    }
+    int nativeStatusCode(LpStatus status) const override {
+      return s().nativeStatusCode(status);
+    }
+    LpBackendKind kind() const override { return s().kind(); }
+    bool basisValid() const override { return s().basisValid(); }
+    LpReturn getBasis(LpBasis& basis) const override {
+      return s().getBasis(basis);
+    }
+    LpReturn setBasis(const LpBasis& basis) override {
+      return b_.standard_->setBasis(basis);
+    }
+    bool reducesModels() const override {
+      return (s().capabilities() & kLpCapabilityReduction) != 0;
+    }
+    LpReturn reduceModel(double time_limit, LpReduction& reduction) override {
+      return b_.standard_->reduceModel(time_limit, reduction);
+    }
+    LpReturn expandReduced(const LpBasis& reduced_basis,
+                           const std::vector<double>& col_value_reduced,
+                           const std::vector<double>& col_dual_reduced,
+                           const std::vector<double>& row_dual_reduced,
+                           LpBasis& basis,
+                           std::vector<double>& col_value) override {
+      return b_.standard_->expandReduced(reduced_basis, col_value_reduced,
+                                         col_dual_reduced, row_dual_reduced,
+                                         basis, col_value);
+    }
+    void releaseReduction() override { b_.standard_->releaseReduction(); }
+    void clearSolverState() override { b_.standard_->clearSolverState(); }
+    double effort() const override { return b_.effort(); }
+    void chargeEngine(double native_effort) override {
+      b_.engine_effort_ += native_effort;
+    }
 
-  // Book work of the engine (the routes, the cleanup lane, the cold
-  // route's reduction) in the units of the standard backend's clock.
-  void chargeEngine(double native_effort) { engine_effort_ += native_effort; }
+   private:
+    const LpSolverInterface& s() const { return *b_.standard_; }
+    BeersLpBackend& b_;
+  };
 
   std::unique_ptr<LpSolverInterface> standard_;
   // The engine's charge since construction, part of nativeEffort().
   double engine_effort_ = 0;
-  // The node route and the cleanup lane; both always exist.
-  std::unique_ptr<BeersLpRoute> route_;
-  std::unique_ptr<BeersLpCleanupLane> clean_;
-  bool reported_ = false;  // reportRoutes ran
-  // Engine state a changed tolerance made stale (configure): the cleanup
-  // lane alone (primal tolerance) or both engines (dual tolerance).  It
-  // still holds the answer of the last solve, so it is dropped only by
-  // applyPendingDrop.
-  enum class PendingDrop : uint8_t { kNone, kCleanupLane, kEngines };
-  PendingDrop pending_drop_ = PendingDrop::kNone;
-  // A request the engine declined is returned unanswered (answerDeclined):
-  // status kUnknown, call status kError, no solution.  Until the next solve
-  // the results read as invalid, sized to the current model (zero vectors),
-  // and currentSolveState() returns that outcome.
-  bool unanswered_ = false;
-  LpSolveResult unanswered_result_;
-  mutable std::vector<double> unanswered_cols_, unanswered_rows_;
-  LpReturn answerDeclined(LpCount pivots,
-                          std::chrono::steady_clock::time_point whole_start,
-                          LpSolveResult& result);
-  const std::vector<double>& unansweredVector(bool cols) const;
-  // The `standard` row of the route tally for this LP (LpRouteTally.h).
-  LpRouteStandardBuffer route_standard_;
-  LpBasis forward_scratch_;  // forStandard's copy
-  // rememberHanded: the statuses and tag of the last tagged basis handed to
-  // the standard backend (handed_.valid false: none).
-  LpBasis handed_;
+  Host host_;
+  BeersLpRoutes routes_;
 };
 
 #endif  // LP_IFACE_BEERS_LP_BACKEND_H_

@@ -10,10 +10,12 @@
 
 #include "Highs.h"
 #include "beers/lp/DualSimplex.h"
+#include "beers/lp_iface/BeersLpRoute.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "lp_data/HighsLpSolverObject.h"
 #include "lp_data/HighsModelUtils.h"
 #include "lp_data/HighsSolution.h"
+#include "presolve/PresolveComponent.h"
 #include "util/HighsUtils.h"
 
 // What one engine solve gave: the result of the attempt that ended it,
@@ -159,6 +161,116 @@ int methodFor(const BeersSimplexSolveKind kind, const HighsOptions& options,
 }
 
 }  // namespace
+
+// ---- The routes over the object ----------------------------------------------
+
+namespace beers_simplex_detail {
+
+// The object's rule for the nonbasic statuses of entries whose bounds
+// changed, applied to a basis the object does not hold itself.
+void nonbasicStatusRule(const HighsLp& lp,
+                        const HighsIndexCollection& changed, bool cols,
+                        HighsBasis& basis);
+
+LpBasisStatus toLpStatus(const HighsBasisStatus status) {
+  return static_cast<LpBasisStatus>(status);
+}
+
+// The object's basis as the neutral one (the adapter's conversion: exact
+// unless alien, no payload).
+void fromHighsBasis(const HighsBasis& from, LpBasis& to) {
+  to.valid = from.valid;
+  to.exact = !from.alien;
+  to.col_status.resize(from.col_status.size());
+  for (size_t j = 0; j < from.col_status.size(); j++)
+    to.col_status[j] = static_cast<LpBasisStatus>(from.col_status[j]);
+  to.row_status.resize(from.row_status.size());
+  for (size_t i = 0; i < from.row_status.size(); i++)
+    to.row_status[i] = static_cast<LpBasisStatus>(from.row_status[i]);
+  to.payload_backend = LpBackendKind::kNone;
+  to.payload_values.clear();
+  to.payload_tags[0] = to.payload_tags[1] = -1;
+}
+
+// The neutral basis as the object's (the adapter's conversion).
+void toHighsBasis(const LpBasis& from, HighsBasis& to) {
+  to.valid = from.valid;
+  to.alien = !from.exact;
+  to.was_alien = !from.exact;
+  to.col_status.resize(from.col_status.size());
+  for (size_t j = 0; j < from.col_status.size(); j++)
+    to.col_status[j] = static_cast<HighsBasisStatus>(from.col_status[j]);
+  to.row_status.resize(from.row_status.size());
+  for (size_t i = 0; i < from.row_status.size(); i++)
+    to.row_status[i] = static_cast<HighsBasisStatus>(from.row_status[i]);
+}
+
+// The deletion mask of an index collection (num entries before the
+// deletion).
+void deletionMask(const HighsIndexCollection& c, HighsInt num,
+                  std::vector<uint8_t>& del) {
+  del.assign(size_t(num), 0);
+  if (c.is_interval_) {
+    for (HighsInt i = std::max<HighsInt>(c.from_, 0);
+         i <= c.to_ && i < num; ++i)
+      del[size_t(i)] = 1;
+  } else if (c.is_set_) {
+    for (HighsInt k = 0; k < c.set_num_entries_; ++k) {
+      const HighsInt i = c.set_[size_t(k)];
+      if (i >= 0 && i < num) del[size_t(i)] = 1;
+    }
+  } else if (c.is_mask_) {
+    for (HighsInt i = 0; i < num && i < HighsInt(c.mask_.size()); ++i)
+      if (c.mask_[size_t(i)]) del[size_t(i)] = 1;
+  }
+}
+
+LpStatus lpStatusOf(const HighsModelStatus status) {
+  switch (status) {
+    case HighsModelStatus::kOptimal:
+      return LpStatus::kOptimal;
+    case HighsModelStatus::kObjectiveBound:
+      return LpStatus::kObjectiveCutoff;
+    case HighsModelStatus::kInfeasible:
+      return LpStatus::kInfeasible;
+    case HighsModelStatus::kUnbounded:
+      return LpStatus::kUnbounded;
+    case HighsModelStatus::kIterationLimit:
+      return LpStatus::kIterationLimit;
+    case HighsModelStatus::kTimeLimit:
+      return LpStatus::kTimeLimit;
+    case HighsModelStatus::kInterrupt:
+      return LpStatus::kInterrupted;
+    default:
+      return LpStatus::kUnknown;
+  }
+}
+
+HighsModelStatus modelStatusOfRoute(const LpStatus status) {
+  switch (status) {
+    case LpStatus::kOptimal:
+      return HighsModelStatus::kOptimal;
+    case LpStatus::kObjectiveCutoff:
+      return HighsModelStatus::kObjectiveBound;
+    case LpStatus::kInfeasible:
+      return HighsModelStatus::kInfeasible;
+    case LpStatus::kUnbounded:
+      return HighsModelStatus::kUnbounded;
+    case LpStatus::kIterationLimit:
+      return HighsModelStatus::kIterationLimit;
+    case LpStatus::kTimeLimit:
+      return HighsModelStatus::kTimeLimit;
+    case LpStatus::kInterrupted:
+    case LpStatus::kWorkLimit:
+      return HighsModelStatus::kInterrupt;
+    case LpStatus::kError:
+      return HighsModelStatus::kSolveError;
+    default:
+      return HighsModelStatus::kUnknown;
+  }
+}
+
+}  // namespace beers_simplex_detail
 
 BeersSimplex::BeersSimplex() {
   dual_ray_.clear();
@@ -427,6 +539,12 @@ void BeersSimplex::exportAnswer(const HighsLp& lp, const Outcome& outcome,
 
 HighsStatus BeersSimplex::solve(HighsLpSolverObject& solver_object,
                                 const BeersSimplexSolveKind kind) {
+  // A skeleton solve outside resolve on an LP whose routes hold a state:
+  // they hand it over first (as for any request they do not take)
+  if (routes_ && routes_->hasLive()) {
+    routes_->abandonLive();
+    syncObject();
+  }
   ++counts_.solves;
   ++counts_.kinds[int(kind)];
   // Ray records describe the last answer only
@@ -511,6 +629,9 @@ HighsStatus BeersSimplex::solve(HighsLpSolverObject& solver_object,
 
 HighsStatus BeersSimplex::resolve(BeersSimplexResolveState& state,
                                   const BeersSimplexRequest& request) {
+  note_ = BeersSimplexAnswerNote();
+  // An LP object with routes: they see every request first
+  if (routes_) return ownResolve(state, request);
   // Ray records describe the last answer only (the skeleton's solve
   // clears them again)
   clearRayRecords();
@@ -519,6 +640,12 @@ HighsStatus BeersSimplex::resolve(BeersSimplexResolveState& state,
     return request.entry == BeersSimplexEntry::kRun ? state.highs.run()
                                                     : state.highs.optimizeLp();
   }
+  return directResolve(state, request);
+}
+
+HighsStatus BeersSimplex::directResolve(BeersSimplexResolveState& state,
+                                        const BeersSimplexRequest& request) {
+  clearRayRecords();
   // The direct path: the incumbent LP from its useful basis (or the
   // engine's own state), with the completed request's limits. The
   // previous answer stays exportable while the engine runs (a callback
@@ -606,9 +733,34 @@ HighsStatus BeersSimplex::resolve(BeersSimplexResolveState& state,
   return highsStatusFromHighsModelStatus(state.model_status);
 }
 
-void BeersSimplex::exportParts(const uint8_t parts, HighsSolution& solution,
+void BeersSimplex::exportParts(uint8_t parts, HighsSolution& solution,
                                HighsBasis& basis) {
   ++counts_.exports;
+  // The parts the routes answer: their current state's
+  const uint8_t routed = routes_ ? uint8_t(parts & routes_pending_) : 0;
+  if (routed) {
+    const std::vector<double>* v;
+    if (routed & kBeersSimplexPartPrimal) {
+      if ((v = routes_->vector(0))) solution.col_value = *v;
+      if ((v = routes_->vector(2))) solution.row_value = *v;
+    }
+    if (routed & kBeersSimplexPartDual) {
+      if ((v = routes_->vector(1))) solution.col_dual = *v;
+      if ((v = routes_->vector(3))) solution.row_dual = *v;
+    }
+    if ((routed & kBeersSimplexPartBasis) && routes_->holdsBasis()) {
+      LpBasis held;
+      routes_->exportBasis(held);
+      basis.col_status.resize(held.col_status.size());
+      for (size_t j = 0; j < held.col_status.size(); ++j)
+        basis.col_status[j] = static_cast<HighsBasisStatus>(held.col_status[j]);
+      basis.row_status.resize(held.row_status.size());
+      for (size_t i = 0; i < held.row_status.size(); ++i)
+        basis.row_status[i] = static_cast<HighsBasisStatus>(held.row_status[i]);
+    }
+    routes_pending_ &= static_cast<uint8_t>(~routed);
+    parts &= static_cast<uint8_t>(~routed);
+  }
   if (parts & kBeersSimplexPartPrimal) {
     solution.col_value = held_solution_.col_value;
     solution.row_value = held_solution_.row_value;
@@ -686,16 +838,88 @@ void BeersSimplex::structuralEdit() {
   clearRayRecords();
 }
 
-void BeersSimplex::onAddCols(const HighsLp&, const HighsBasis&,
-                             const HighsSparseMatrix&) {
+// Routes and the object's index types coincide (LpIndex is HighsInt in
+// this build), so index arrays pass without a copy.
+static_assert(sizeof(LpIndex) == sizeof(HighsInt),
+              "the routes read the object's index arrays in place");
+
+namespace beers_simplex_detail {
+// An index collection as the routes take an edit: a range, or a set in the
+// caller's order (order, when the edit came as a set), or a mask's set.
+template <typename Range, typename Set>
+void forEdit(const HighsIndexCollection& c, HighsInt dim,
+             const HighsInt* order, Range range, Set set) {
+  if (c.is_interval_) {
+    range(LpIndex(c.from_), LpIndex(c.to_));
+  } else if (c.is_set_) {
+    set(LpIndex(c.set_num_entries_),
+        reinterpret_cast<const LpIndex*>(order ? order : c.set_.data()));
+  } else if (c.is_mask_) {
+    std::vector<LpIndex> list;
+    for (HighsInt k = 0; k < HighsInt(c.mask_.size()); ++k)
+      if (c.mask_[size_t(k)]) list.push_back(LpIndex(k));
+    set(LpIndex(list.size()), list.data());
+  } else {
+    range(0, LpIndex(dim - 1));
+  }
+}
+}  // namespace beers_simplex_detail
+
+void BeersSimplex::onAddCols(const HighsLp& lp, const HighsBasis&,
+                             const HighsSparseMatrix& new_cols) {
   structuralEdit();
+  if (!routes_) return;
+  syncTolerances();
+  const HighsInt k = new_cols.num_col_;
+  const HighsInt n0 = lp.num_col_ - k;
+  // The object applied its basis rule to its own basis; the store, kept
+  // apart while the routes hold the basis, takes the same rule
+  if (routes_hold_basis_ && store_.useful) {
+    for (HighsInt j = n0; j < lp.num_col_; ++j) {
+      const double lower = lp.col_lower_[size_t(j)];
+      const double upper = lp.col_upper_[size_t(j)];
+      HighsBasisStatus status = HighsBasisStatus::kZero;
+      if (lower == upper)
+        status = HighsBasisStatus::kLower;
+      else if (!highs_isInfinity(-lower))
+        status = !highs_isInfinity(upper) && std::fabs(lower) >= std::fabs(upper)
+                     ? HighsBasisStatus::kUpper
+                     : HighsBasisStatus::kLower;
+      else if (!highs_isInfinity(upper))
+        status = HighsBasisStatus::kUpper;
+      store_.col_status.push_back(status);
+    }
+  }
+  LpBasis carried;
+  const bool engine =
+      routes_->beforeColAdd(true, LpIndex(lp.num_row_), LpIndex(n0), carried);
+  routes_->afterColAdd(engine, true, carried, LpIndex(k),
+                       lp.col_lower_.data() + n0, lp.col_upper_.data() + n0);
+  syncObject();
 }
 void BeersSimplex::onAddRows(const HighsLp& lp, const HighsBasis&,
                              const HighsSparseMatrix& new_rows) {
+  const HighsInt k = new_rows.num_row_;
+  if (routes_) {
+    syncTolerances();
+    const HighsInt m0 = lp.num_row_ - k;
+    storeRowsAdded(k);
+    const bool engine =
+        routes_->beforeRowAdd(true, LpIndex(m0), LpIndex(lp.num_col_));
+    // The routes take the rows as the caller gave them (unscaled,
+    // row-wise); a scaled LP's rows are not theirs to append
+    const bool ok = new_rows.isRowwise() && !lp.scale_.has_scaling;
+    routes_->afterRowAdd(
+        engine, ok, LpIndex(k), lp.row_lower_.data() + m0,
+        lp.row_upper_.data() + m0, LpIndex(ok ? new_rows.start_[size_t(k)] : 0),
+        reinterpret_cast<const LpIndex*>(new_rows.start_.data()),
+        reinterpret_cast<const LpIndex*>(new_rows.index_.data()),
+        new_rows.value_.data());
+    syncObject();
+  }
   // Appended in place to the loaded LP when the engine holds the state of
   // the incumbent LP: the new logicals are basic, as in the object's
   // basis, and the state stays warm. Otherwise the LP is reloaded.
-  const HighsInt k = new_rows.num_row_;
   const bool appendable = ds_ && !stale_ && !foreign_ && state_ok_ &&
                           ds_->hasState() && loaded_lp_ == &lp &&
                           !lp.scale_.has_scaling && new_rows.isRowwise() &&
@@ -718,33 +942,125 @@ void BeersSimplex::onAddRows(const HighsLp& lp, const HighsBasis&,
   }
   ++counts_.row_appends;
 }
-void BeersSimplex::onDeleteCols(const HighsLp&, const HighsIndexCollection&) {
+void BeersSimplex::onDeleteCols(const HighsLp& lp,
+                                const HighsIndexCollection& deleted) {
   structuralEdit();
+  if (!routes_) return;
+  syncTolerances();
+  std::vector<uint8_t> del;
+  beers_simplex_detail::deletionMask(deleted, deleted.dimension_, del);
+  LpIndex count = 0;
+  for (uint8_t d : del) count += d != 0;
+  if (routes_hold_basis_ && store_.useful &&
+      store_.col_status.size() == del.size()) {
+    size_t next = 0;
+    for (size_t j = 0; j < del.size(); ++j) {
+      if (del[j]) {
+        if (store_.col_status[j] == HighsBasisStatus::kBasic)
+          store_.valid = false;
+        continue;
+      }
+      store_.col_status[next++] = store_.col_status[j];
+    }
+    store_.col_status.resize(next);
+  }
+  LpBasis carried;
+  const bool engine =
+      routes_->beforeColDelete(LpIndex(lp.num_row_), del, carried);
+  routes_->afterColDelete(engine, true, carried, count);
+  syncObject();
 }
-void BeersSimplex::onDeleteRows(const HighsLp&, const HighsIndexCollection&) {
+void BeersSimplex::onDeleteRows(const HighsLp& lp,
+                                const HighsIndexCollection& deleted) {
   structuralEdit();
+  if (!routes_) return;
+  syncTolerances();
+  std::vector<uint8_t> del;
+  beers_simplex_detail::deletionMask(deleted, deleted.dimension_, del);
+  storeRowsDeleted(del);
+  const bool engine = routes_->beforeRowDelete(LpIndex(deleted.dimension_),
+                                               LpIndex(lp.num_col_), del);
+  routes_->afterRowDelete(engine, true);
+  syncObject();
 }
-void BeersSimplex::onChangeCoefficient(const HighsLp&, HighsInt, HighsInt,
-                                       double) {
+void BeersSimplex::onChangeCoefficient(const HighsLp& lp, HighsInt row,
+                                       HighsInt col, double) {
   structuralEdit();
+  if (!routes_) return;
+  syncTolerances();
+  if (routes_hold_basis_ && size_t(col) < store_.col_status.size() &&
+      store_.col_status[size_t(col)] == HighsBasisStatus::kBasic) {
+    store_.alien = true;
+    store_.was_alien = true;
+  }
+  LpBasis carried;
+  const bool engine = routes_->beforeCoefficient(
+      row >= 0 && row < lp.num_row_ && col >= 0 && col < lp.num_col_,
+      LpIndex(lp.num_row_), LpIndex(lp.num_col_), LpIndex(col), carried);
+  routes_->afterCoefficient(engine, true, carried);
+  syncObject();
 }
 void BeersSimplex::onScaleCol(const HighsLp&, HighsInt, double) {
   structuralEdit();
+  if (!routes_) return;
+  routes_->dropEngineState();
+  syncObject();
 }
 void BeersSimplex::onScaleRow(const HighsLp&, HighsInt, double) {
   structuralEdit();
+  if (!routes_) return;
+  routes_->dropEngineState();
+  syncObject();
 }
 void BeersSimplex::onChangeCosts(const HighsLp& lp,
-                                 const HighsIndexCollection& changed) {
+                                 const HighsIndexCollection& changed,
+                                 const HighsInt* order) {
   noteEdits(2, lp, changed);
+  if (!routes_) return;
+  syncTolerances();
+  beers_simplex_detail::forEdit(
+      changed, lp.num_col_, order,
+      [&](LpIndex from, LpIndex to) { routes_->noteCostEditRange(from, to); },
+      [&](LpIndex num, const LpIndex* set) {
+        routes_->noteCostEdits(num, set);
+      });
+  syncObject();
 }
 void BeersSimplex::onChangeColBounds(const HighsLp& lp, const HighsBasis&,
-                                     const HighsIndexCollection& changed) {
+                                     const HighsIndexCollection& changed,
+                                     const HighsInt* order) {
   noteEdits(0, lp, changed);
+  heldBoundEdit(changed, true);
+  if (!routes_) return;
+  syncTolerances();
+  storeBoundEdit(changed, true);
+  beers_simplex_detail::forEdit(
+      changed, lp.num_col_, order,
+      [&](LpIndex from, LpIndex to) {
+        routes_->noteBoundEditRange(true, from, to);
+      },
+      [&](LpIndex num, const LpIndex* set) {
+        routes_->noteBoundEdits(true, num, set);
+      });
+  syncObject();
 }
 void BeersSimplex::onChangeRowBounds(const HighsLp& lp, const HighsBasis&,
-                                     const HighsIndexCollection& changed) {
+                                     const HighsIndexCollection& changed,
+                                     const HighsInt* order) {
   noteEdits(1, lp, changed);
+  heldBoundEdit(changed, false);
+  if (!routes_) return;
+  syncTolerances();
+  storeBoundEdit(changed, false);
+  beers_simplex_detail::forEdit(
+      changed, lp.num_row_, order,
+      [&](LpIndex from, LpIndex to) {
+        routes_->noteBoundEditRange(false, from, to);
+      },
+      [&](LpIndex num, const LpIndex* set) {
+        routes_->noteBoundEdits(false, num, set);
+      });
+  syncObject();
 }
 void BeersSimplex::onLpRewritten() {
   // A reload, keeping the ray records: the object's rewrites around a
@@ -753,18 +1069,56 @@ void BeersSimplex::onLpRewritten() {
   state_ok_ = false;
   has_saved_ = false;
   dirty_.clear();
+  // The routes' states belong to the LP as it was (a sense or offset
+  // change drops them, as any model change)
+  if (routes_ && !keep_retained_) {
+    routes_->dropEngineState();
+    syncObject();
+  }
 }
 
 void BeersSimplex::onNewBasis() {
   basis_replaced_ = true;
   clearRayRecords();
+  if (!routes_ || keep_retained_ || store_writes_void_) return;
+  // A basis set from outside without an offer first (a caller of the
+  // plain setBasis): offered now, the object's own basis kept as the store
+  // if the routes take it
+  if (!basis_offered_) {
+    syncTolerances();
+    store_writes_void_ = true;
+    offerBasisToRoutes(*basis_);
+    store_writes_void_ = false;
+  }
+  basis_offered_ = false;
+  syncObject();
 }
 
 HighsStatus BeersSimplex::formBasisAndFactor(HighsLpSolverObject& solver_object,
-                                             const bool /*only_from_known_basis*/) {
-  HighsBasis& basis = solver_object.basis_;
-  const HighsLp& lp = solver_object.lp_;
-  if (!prepare(lp, solver_object.options_, false)) return HighsStatus::kError;
+                                             const bool only_from_known_basis) {
+  // An alien basis set from outside: the routes are offered it first; a
+  // pending engine of theirs repairs it at its next solve
+  if (routes_ && !only_from_known_basis && !keep_retained_ &&
+      !store_writes_void_) {
+    if (basis_offered_) {
+      if (basis_taken_) return HighsStatus::kOk;
+    } else {
+      syncTolerances();
+      store_writes_void_ = true;
+      const bool taken = offerBasisToRoutes(solver_object.basis_);
+      store_writes_void_ = false;
+      basis_taken_ = taken;
+      if (taken) return HighsStatus::kOk;
+    }
+  }
+  return installBasis(solver_object.lp_, solver_object.options_,
+                      solver_object.basis_);
+}
+
+HighsStatus BeersSimplex::installBasis(const HighsLp& lp,
+                                       const HighsOptions& options,
+                                       HighsBasis& basis) {
+  if (!prepare(lp, options, false)) return HighsStatus::kError;
   const bool repair = basis.alien || !basis.valid;
   // The statuses as given: an alien basis (any statuses of the LP's
   // dimensions, for example without a single basic variable) is a start
@@ -815,21 +1169,36 @@ HighsStatus BeersSimplex::formBasisAndFactor(HighsLpSolverObject& solver_object,
   return HighsStatus::kOk;
 }
 
-bool BeersSimplex::hasInvert() const {
+bool BeersSimplex::ownInvert() const {
   // A factor of the presolved LP (foreign) is never served for the
   // object's incumbent LP
   return ds_ && !stale_ && !foreign_ && state_ok_ && ds_->hasState();
 }
 
+bool BeersSimplex::hasInvert() const {
+  // The routes' live state, while they hold one
+  bool has = false;
+  if (routes_ && routes_->hasFactorization(has)) return has;
+  return ownInvert();
+}
+
 const HighsInt* BeersSimplex::basicIndex() const {
-  if (!hasInvert()) return nullptr;
+  if (routes_ && routes_->hasLive())
+    return reinterpret_cast<const HighsInt*>(routes_->basicHeader());
+  if (!ownInvert()) return nullptr;
   const std::vector<int32_t>& head = ds_->basicHeader();
   basic_index_.assign(head.begin(), head.end());
   return basic_index_.data();
 }
 
 bool BeersSimplex::isNonbasic(const HighsInt var) const {
-  if (!hasInvert()) return false;
+  if (routes_ && routes_->hasLive()) {
+    const HighsInt n = lp_->num_col_;
+    return (var < n ? routes_->colBasisStatus(LpIndex(var))
+                    : routes_->rowBasisStatus(LpIndex(var - n))) !=
+           LpBasisStatus::kBasic;
+  }
+  if (!ownInvert()) return false;
   return ds_->state().status[size_t(var)] != beers::lp::kVarBasic;
 }
 
@@ -839,7 +1208,7 @@ void BeersSimplex::basisSolve(const HighsLp& lp, HVector& vector,
   std::vector<double> rhs(static_cast<size_t>(m)), out(static_cast<size_t>(m), 0.0);
   for (HighsInt i = 0; i < m; ++i) rhs[size_t(i)] = vector.array[size_t(i)];
   vector.clear();
-  if (!hasInvert()) return;
+  if (!ownInvert()) return;
   // The object's basis matrix has the logical column +e_i, the engine's
   // -e_i: B = B_engine D with D = -1 at the positions of basic logicals.
   const std::vector<int32_t>& head = ds_->basicHeader();
@@ -862,7 +1231,20 @@ void BeersSimplex::basisInverseRow(const HighsLp& lp, const HighsInt row,
                                    const double value, HVector& row_ep) {
   const HighsInt m = lp.num_row_;
   row_ep.clear();
-  if (!hasInvert() || row < 0 || row >= m) return;
+  if (routes_ && routes_->hasLive()) {
+    // The live state's row of B^-1, in the object's convention
+    LpSparseVector out;
+    LpReturn status = LpReturn::kOk;
+    routes_->basisInverseRow(LpIndex(row), out, status);
+    if (status != LpReturn::kOk) return;
+    for (LpIndex k = 0; k < out.count; ++k) {
+      const LpIndex i = out.index[size_t(k)];
+      row_ep.array[size_t(i)] = value * out.array[size_t(i)];
+      row_ep.index[size_t(row_ep.count++)] = HighsInt(i);
+    }
+    return;
+  }
+  if (!ownInvert() || row < 0 || row >= m) return;
   std::vector<double> out(size_t(m), 0);
   if (!ds_->basisInverseRow(int(row), out.data())) return;
   const double sign =
@@ -874,9 +1256,37 @@ void BeersSimplex::basisInverseRow(const HighsLp& lp, const HighsInt row,
     }
 }
 
+HighsRayRecord& BeersSimplex::dualRayRecord() {
+  // The routes' answer: their Farkas multipliers w (the object's dual ray
+  // is -w), read now; the record only marks that there is one
+  if (routes_) {
+    bool has_ray = false;
+    if (routes_->getFarkasRay(has_ray, route_ray_)) {
+      dual_ray_.clear();
+      if (has_ray) {
+        dual_ray_.index = 0;
+        dual_ray_.sign = 1;
+      }
+      route_ray_held_ = has_ray;
+      return dual_ray_;
+    }
+  }
+  route_ray_held_ = false;
+  return dual_ray_;
+}
+
 void BeersSimplex::dualRaySparse(const HighsLp& lp, HVector& row_ep) {
   const HighsInt m = lp.num_row_;
   row_ep.clear();
+  if (route_ray_held_) {
+    // In the order the engine listed the multipliers
+    for (LpIndex k = 0; k < route_ray_.count; ++k) {
+      const LpIndex i = route_ray_.index[size_t(k)];
+      row_ep.array[size_t(i)] = -route_ray_.array[size_t(i)];
+      row_ep.index[size_t(row_ep.count++)] = HighsInt(i);
+    }
+    return;
+  }
   if (dual_ray_.value.size() != size_t(m)) return;
   for (HighsInt i = 0; i < m; ++i)
     if (dual_ray_.value[size_t(i)] != 0) {
@@ -887,7 +1297,7 @@ void BeersSimplex::dualRaySparse(const HighsLp& lp, HVector& row_ep) {
 
 double BeersSimplex::basisCondition(const HighsLp& lp, const bool exact,
                                     const bool /*report*/) const {
-  if (!hasInvert()) return kHighsInf;
+  if (!ownInvert()) return kHighsInf;
   beers::lp::DualSimplex& ds = *ds_;
   const int m = int(lp.num_row_), n = int(lp.num_col_);
   if (m == 0) return 1;
@@ -952,10 +1362,17 @@ void BeersSimplex::clearRayRecords() {
   primal_ray_.clear();
 }
 
-bool BeersSimplex::hasIterateToGet() const { return has_saved_; }
+bool BeersSimplex::hasIterateToGet() const {
+  return (routes_ && routes_->hintedIterateSaved()) || has_saved_;
+}
 
 void BeersSimplex::putIterate() {
-  if (!hasInvert()) return;
+  // The routes keep their live state as the saved one
+  if (routes_) {
+    syncTolerances();
+    if (routes_->saveIterate()) return;
+  }
+  if (!ownInvert()) return;
   if (!saved_) saved_.reset(new beers::lp::Checkpoint);
   ds_->checkpoint(*saved_);
   ds_->getBasis(saved_basis_);
@@ -964,6 +1381,13 @@ void BeersSimplex::putIterate() {
 }
 
 HighsStatus BeersSimplex::getIterate(HighsLp& lp, HighsBasis& basis) {
+  if (routes_) {
+    syncTolerances();
+    const bool restored = routes_->restoreIterate();
+    syncObject();
+    // The saved state is live again: the object's basis is its (pending)
+    if (restored) return HighsStatus::kOk;
+  }
   if (!has_saved_) return HighsStatus::kError;
   const bool same_lp = ds_ && !stale_ && !foreign_ && loaded_lp_ == &lp &&
                        ds_->generation() == saved_generation_;
@@ -1004,7 +1428,882 @@ void BeersSimplex::reportStats(FILE* file) const {
 bool BeersSimplex::retainedDataOk(const HighsLp& /*lp*/) const { return true; }
 
 bool BeersSimplex::factorRowCompatible(const HighsInt num_row) const {
-  return !hasInvert() || ds_->numRow() == int(num_row);
+  // The routes' workspace follows the LP's rows itself
+  return !ownInvert() || ds_->numRow() == int(num_row);
+}
+
+
+// The presolve component of the cold route's reduction (reduceModel), with
+// the options and the clock it ran with.
+struct BeersSimplex::Reduction {
+  PresolveComponent component;
+  HighsOptions options;
+  HighsTimer timer;
+};
+
+// The routes' host: the object's incumbent LP (views without copies), its
+// options, the basis store (storeBasis), the LP presolve as a service and
+// the caller's work clock.
+class BeersSimplex::Host final : public BeersLpRouteHost {
+ public:
+  explicit Host(BeersSimplex& simplex) : s_(simplex) {}
+
+  LpIndex numCols() const override { return LpIndex(lp().num_col_); }
+  LpIndex numRows() const override { return LpIndex(lp().num_row_); }
+  LpSense objectiveSense() const override {
+    return lp().sense_ == ObjSense::kMaximize ? LpSense::kMaximize
+                                              : LpSense::kMinimize;
+  }
+  LpCount numNonzeros() const override {
+    return LpCount(lp().a_matrix_.numNz());
+  }
+  const double* colCostData() const override { return lp().col_cost_.data(); }
+  const double* colLowerData() const override {
+    return lp().col_lower_.data();
+  }
+  const double* colUpperData() const override {
+    return lp().col_upper_.data();
+  }
+  const double* rowLowerData() const override {
+    return lp().row_lower_.data();
+  }
+  const double* rowUpperData() const override {
+    return lp().row_upper_.data();
+  }
+  LpReturn getModel(LpModel& model) const override {
+    lpModelOf(lp(), model);
+    return LpReturn::kOk;
+  }
+  LpSolveDefaults solveDefaults() const override {
+    const HighsOptions& options = *s_.options_;
+    LpSolveDefaults defaults;
+    defaults.primal_feasibility_tolerance =
+        options.primal_feasibility_tolerance;
+    defaults.dual_feasibility_tolerance = options.dual_feasibility_tolerance;
+    defaults.iteration_limit =
+        options.simplex_iteration_limit >= kHighsIInf
+            ? kLpCountInf
+            : static_cast<LpCount>(options.simplex_iteration_limit);
+    defaults.time_limit = options.time_limit;
+    defaults.small_matrix_value = options.small_matrix_value;
+    defaults.presolve =
+        options.presolve == kHighsOffString ? LpToggle::kOff : LpToggle::kOn;
+    defaults.random_seed = static_cast<int>(options.random_seed);
+    return defaults;
+  }
+  LpMethod resolvedMethod(LpMethod method) const override {
+    const HighsOptions& options = *s_.options_;
+    // Options that override any method choice (iCrash, centring), then
+    // the request's, then the one solver / simplex_strategy select.
+    if (options.icrash) return LpMethod::kDefault;
+    if (options.run_centring) return LpMethod::kBarrier;
+    if (method != LpMethod::kDefault) return method;
+    const std::string& solver = options.solver;
+    if (solver == kSimplexString || solver == kHighsChooseString)
+      return options.simplex_strategy == kSimplexStrategyPrimal
+                 ? LpMethod::kPrimalSimplex
+                 : LpMethod::kDualSimplex;
+    if (solver == kIpmString || solver == kIpxString || solver == kHipoString)
+      return LpMethod::kBarrier;
+    if (solver == kPdlpString) return LpMethod::kFirstOrder;
+    return LpMethod::kDefault;
+  }
+  bool nativeSolveRequired() const override {
+    return s_.highs_->simplexCrossedBounds() || !s_.own_path_;
+  }
+  int nativeStatusCode(LpStatus status) const override {
+    switch (status) {
+      case LpStatus::kOptimal:
+        return static_cast<int>(HighsModelStatus::kOptimal);
+      case LpStatus::kInfeasible:
+        return static_cast<int>(HighsModelStatus::kInfeasible);
+      case LpStatus::kUnbounded:
+        return static_cast<int>(HighsModelStatus::kUnbounded);
+      case LpStatus::kObjectiveCutoff:
+        return static_cast<int>(HighsModelStatus::kObjectiveBound);
+      case LpStatus::kIterationLimit:
+        return static_cast<int>(HighsModelStatus::kIterationLimit);
+      case LpStatus::kTimeLimit:
+        return static_cast<int>(HighsModelStatus::kTimeLimit);
+      case LpStatus::kInterrupted:
+        return static_cast<int>(HighsModelStatus::kInterrupt);
+      case LpStatus::kError:
+        return static_cast<int>(HighsModelStatus::kSolveError);
+      default:
+        return -1;
+    }
+  }
+  // The payload kind of the object's own bases, as the adapter's.
+  LpBackendKind kind() const override { return LpBackendKind::kDefault; }
+  bool basisValid() const override { return s_.storeBasis().valid; }
+  LpReturn getBasis(LpBasis& basis) const override {
+    beers_simplex_detail::fromHighsBasis(s_.storeBasis(), basis);
+    return LpReturn::kOk;
+  }
+  LpReturn setBasis(const LpBasis& basis) override {
+    return s_.setStoreBasis(basis);
+  }
+  bool reducesModels() const override { return true; }
+  LpReturn reduceModel(double time_limit, LpReduction& reduction) override;
+  LpReturn expandReduced(const LpBasis& reduced_basis,
+                         const std::vector<double>& col_value_reduced,
+                         const std::vector<double>& col_dual_reduced,
+                         const std::vector<double>& row_dual_reduced,
+                         LpBasis& basis,
+                         std::vector<double>& col_value) override;
+  void releaseReduction() override { s_.reduction_.reset(); }
+  void clearSolverState() override {
+    // The object's solver state and basis go; the routes dropped theirs
+    // already (BeersLpRoutes::solve)
+    s_.keep_retained_ = true;
+    s_.highs_->clearSolver();
+    s_.keep_retained_ = false;
+    // The store is the object's cleared basis; nothing is pending
+    s_.routes_hold_basis_ = false;
+    s_.routes_pending_ = 0;
+  }
+  double effort() const override {
+    const BeersSimplexRequest* r = s_.request_;
+    if (r && r->work_clock) return r->work_clock(r->work_clock_data);
+    return s_.cumulativeSyntheticTick();
+  }
+  void chargeEngine(double effort) override { s_.route_ticks_ += effort; }
+
+ private:
+  const HighsLp& lp() const { return *s_.lp_; }
+  BeersSimplex& s_;
+};
+
+// The per-row and per-column term of a presolve run's work
+// (Highs::runPresolve), as the adapter books its reductions.
+static const double kBeersReductionWorkPerRowCol = 4.0;
+
+LpReturn BeersSimplex::Host::reduceModel(double time_limit,
+                                         LpReduction& reduction) {
+  reduction = LpReduction();
+  reduction.decided = LpStatus::kError;
+  s_.reduction_.reset();
+  const HighsLp& lp = this->lp();
+  bool integral = false;
+  for (const HighsVarType t : lp.integrality_)
+    if (t != HighsVarType::kContinuous) integral = true;
+  if (lp.num_col_ <= 0 || lp.num_row_ <= 0 || !lp.a_matrix_.isColwise() ||
+      integral || s_.highs_->simplexCrossedBounds() ||
+      s_.highs_->getModel().isQp() ||
+      s_.highs_->getModel().needsMods(s_.options_->infinite_cost))
+    return LpReturn::kError;
+  if (time_limit <= 0) {
+    reduction.decided = LpStatus::kTimeLimit;
+    return LpReturn::kOk;
+  }
+  std::unique_ptr<Reduction> r(new Reduction);
+  // The options of a solve with LP presolve on; the time limit counts on
+  // the component's own clock.
+  r->options = *s_.options_;
+  r->options.presolve = kHighsOnString;
+  r->options.output_flag = false;
+  r->options.time_limit = time_limit < kLpInf ? time_limit : kHighsInf;
+  r->timer.start();
+  r->component.init(lp, r->timer);
+  r->component.options_ = &r->options;
+  const HighsPresolveStatus status = r->component.run();
+  // The reduction's work goes to the object's presolve work, which the
+  // clocks that count presolve work read (as for the object's own
+  // presolve); the routes charge none of it themselves.
+  *s_.presolve_work_ +=
+      double(lp.a_matrix_.numNz()) +
+      kBeersReductionWorkPerRowCol * double(lp.num_row_ + lp.num_col_) +
+      r->component.matrix_edits;
+  switch (status) {
+    case HighsPresolveStatus::kInfeasible:
+      reduction.decided = LpStatus::kInfeasible;
+      return LpReturn::kOk;
+    case HighsPresolveStatus::kUnboundedOrInfeasible:
+      reduction.decided = LpStatus::kUnboundedOrInfeasible;
+      return LpReturn::kOk;
+    case HighsPresolveStatus::kTimeout:
+      reduction.decided = LpStatus::kTimeLimit;
+      return LpReturn::kOk;
+    case HighsPresolveStatus::kNotReduced:
+    case HighsPresolveStatus::kReduced:
+    case HighsPresolveStatus::kReducedToEmpty:
+      break;
+    default:
+      return LpReturn::kError;
+  }
+  HighsLp& reduced = r->component.getReducedProblem();
+  if (status == HighsPresolveStatus::kReducedToEmpty) {
+    reduced.clear();
+    reduced.offset_ = 0;
+  }
+  // As Highs::runPresolve leaves it: no scaling, no integrality vector.
+  reduced.clearScale();
+  reduced.integrality_.clear();
+  reduced.setMatrixDimensions();
+  reduced.ensureColwise();
+  // The reduced LP is a minimisation (presolve negates a maximisation's
+  // costs and offset).
+  if (reduced.sense_ != ObjSense::kMinimize) return LpReturn::kError;
+  lpModelOf(reduced, reduction.model);
+  reduction.changed = status != HighsPresolveStatus::kNotReduced;
+  reduction.decided = LpStatus::kNotSolved;
+  s_.reduction_ = std::move(r);
+  return LpReturn::kOk;
+}
+
+LpReturn BeersSimplex::Host::expandReduced(
+    const LpBasis& reduced_basis, const std::vector<double>& col_value_reduced,
+    const std::vector<double>& col_dual_reduced,
+    const std::vector<double>& row_dual_reduced, LpBasis& basis,
+    std::vector<double>& col_value) {
+  basis.clear();
+  col_value.clear();
+  if (!s_.reduction_) return LpReturn::kError;
+  PresolveComponentData& data = s_.reduction_->component.data_;
+  const HighsLp& reduced = data.reduced_lp_;
+  const HighsLp& lp = this->lp();
+  const size_t num_col = size_t(reduced.num_col_);
+  const size_t num_row = size_t(reduced.num_row_);
+  if (col_value_reduced.size() != num_col ||
+      col_dual_reduced.size() != num_col ||
+      row_dual_reduced.size() != num_row || !reduced_basis.valid ||
+      reduced_basis.col_status.size() != num_col ||
+      reduced_basis.row_status.size() != num_row)
+    return LpReturn::kError;
+  HighsSolution& solution = data.recovered_solution_;
+  solution.clear();
+  solution.col_value = col_value_reduced;
+  solution.col_dual = col_dual_reduced;
+  solution.row_dual = row_dual_reduced;
+  // The postsolve stack recomputes the activities it needs.
+  solution.row_value.assign(num_row, 0.0);
+  solution.value_valid = true;
+  solution.dual_valid = true;
+  HighsBasis& native = data.recovered_basis_;
+  beers_simplex_detail::toHighsBasis(reduced_basis, native);
+  native.valid = true;
+  native.alien = false;
+  native.was_alien = false;
+  native.useful = true;
+  if (!isBasisConsistent(reduced, native)) return LpReturn::kError;
+  data.postSolveStack.undo(s_.reduction_->options, solution, native);
+  if (solution.col_value.size() != size_t(lp.num_col_) ||
+      native.col_status.size() != size_t(lp.num_col_) ||
+      native.row_status.size() != size_t(lp.num_row_) || !native.valid)
+    return LpReturn::kError;
+  calculateRowValuesQuad(lp, solution);
+  // Postsolve tells basic from nonbasic only; the bound of a nonbasic
+  // variable follows from the point.
+  refineBasis(lp, solution, native);
+  beers_simplex_detail::fromHighsBasis(native, basis);
+  basis.valid = true;
+  basis.exact = isBasisConsistent(lp, native);
+  col_value = solution.col_value;
+  return LpReturn::kOk;
+}
+
+// ---- Binding, class, settings ---------------------------------------------------
+
+void BeersSimplex::bind(const BeersSimplexObject& object) {
+  highs_ = &object.highs;
+  lp_ = &object.lp;
+  options_ = &object.options;
+  model_status_ = &object.model_status;
+  solution_ = &object.solution;
+  basis_ = &object.basis;
+  pending_ = &object.pending_parts;
+  presolve_work_ = &object.presolve_work;
+}
+
+void BeersSimplex::setClass(const BeersSimplexClass& cls) {
+  class_ = cls;
+  if (!highs_) return;
+  const bool states = (cls.lanes & kBeersSimplexLaneStates) != 0;
+  if (!states) {
+    if (routes_ && routes_->nodeLpEnabled()) {
+      routes_->enableNodeLp(false);
+      syncObject();
+    }
+    return;
+  }
+  if (!routes_) {
+    host_.reset(new Host(*this));
+    routes_.reset(new BeersLpRoutes(*host_));
+    seen_primal_tolerance_ = options_->primal_feasibility_tolerance;
+    seen_dual_tolerance_ = options_->dual_feasibility_tolerance;
+  } else if (!routes_->nodeLpEnabled()) {
+    routes_->enableNodeLp(true);
+    routes_->enableCleanup(true);
+  }
+  const bool cleanup = (cls.lanes & kBeersSimplexLaneCleanup) != 0;
+  if (cleanup != routes_->cleanupEnabled()) routes_->enableCleanup(cleanup);
+  if (cls.owner >= 0) routes_->setAuxiliaryClass(LpRouteClass(cls.owner));
+  routes_->setReportLevel(cls.report_level);
+}
+
+bool BeersSimplex::takesHints(const uint32_t hints) const {
+  return routes_ && routes_->routesHints(hints);
+}
+
+void BeersSimplex::syncTolerances() {
+  if (!routes_) return;
+  const double primal = options_->primal_feasibility_tolerance;
+  const double dual = options_->dual_feasibility_tolerance;
+  if (primal == seen_primal_tolerance_ && dual == seen_dual_tolerance_)
+    return;
+  routes_->noteTolerances(seen_primal_tolerance_, primal, seen_dual_tolerance_,
+                          dual);
+  seen_primal_tolerance_ = primal;
+  seen_dual_tolerance_ = dual;
+}
+
+// ---- The object's parts and the routes' state -------------------------------
+
+void BeersSimplex::syncObject() {
+  if (!routes_) return;
+  // Parts the object exported or dropped meanwhile are its own
+  routes_pending_ &= *pending_;
+  const bool hold = routes_->holdsBasis();
+  if (hold) {
+    if (!routes_hold_basis_) {
+      // The object's basis is the host's store until now: kept apart
+      if (*pending_ & kBeersSimplexPartBasis) {
+        exportParts(kBeersSimplexPartBasis, *solution_, *basis_);
+        *pending_ &= static_cast<uint8_t>(~kBeersSimplexPartBasis);
+      }
+      store_ = *basis_;
+      routes_hold_basis_ = true;
+    }
+    // While held, the object's copy only needs the LP's dimensions (the
+    // object's edits apply to it; its content is exported before a read)
+    basis_->col_status.resize(size_t(lp_->num_col_), HighsBasisStatus::kLower);
+    basis_->row_status.resize(size_t(lp_->num_row_), HighsBasisStatus::kBasic);
+    basis_->valid = true;
+    basis_->alien = false;
+    basis_->useful = true;
+    basis_->was_alien = false;
+    basis_->debug_origin_name = "Beers LP routes";
+    routes_pending_ |= kBeersSimplexPartBasis;
+  } else if (routes_hold_basis_) {
+    // The routes let go: the host's store is the object's basis again
+    routes_pending_ &= static_cast<uint8_t>(~kBeersSimplexPartBasis);
+    *pending_ &= static_cast<uint8_t>(~kBeersSimplexPartBasis);
+    *basis_ = store_;
+    routes_hold_basis_ = false;
+  }
+  const struct {
+    uint8_t part;
+    int a, b;
+  } vectors[2] = {{kBeersSimplexPartPrimal, 0, 2},
+                  {kBeersSimplexPartDual, 1, 3}};
+  for (const auto& v : vectors) {
+    if (routes_->vector(v.a) || routes_->vector(v.b)) {
+      routes_pending_ |= v.part;
+    } else if (routes_pending_ & v.part) {
+      // The object's own vectors are the answer again (at the LP's
+      // dimensions: they stayed as they were across the edits the routes
+      // followed)
+      routes_pending_ &= static_cast<uint8_t>(~v.part);
+      *pending_ &= static_cast<uint8_t>(~v.part);
+      std::vector<double>& col =
+          v.part == kBeersSimplexPartPrimal ? solution_->col_value
+                                            : solution_->col_dual;
+      std::vector<double>& row =
+          v.part == kBeersSimplexPartPrimal ? solution_->row_value
+                                            : solution_->row_dual;
+      col.resize(size_t(lp_->num_col_), 0.0);
+      row.resize(size_t(lp_->num_row_), 0.0);
+    }
+  }
+  bool valid = false;
+  if (routes_->primalValuesValid(valid)) solution_->value_valid = valid;
+  if (routes_->dualValuesValid(valid)) solution_->dual_valid = valid;
+  // The routes' answer is no longer current: the object's solve state
+  // reads as after an edit
+  if (routes_->solveStateStale()) *model_status_ = HighsModelStatus::kNotset;
+  // Written last (exportParts may run inside a callback meanwhile)
+  *pending_ |= routes_pending_;
+}
+
+LpReturn BeersSimplex::setStoreBasis(const LpBasis& basis) {
+  // Superseded by the object's own write (a basis set from outside)
+  if (store_writes_void_) return LpReturn::kOk;
+  const HighsLp& lp = *lp_;
+  if (!basis.valid || basis.col_status.size() != size_t(lp.num_col_) ||
+      basis.row_status.size() != size_t(lp.num_row_))
+    return LpReturn::kError;
+  HighsBasis install;
+  beers_simplex_detail::toHighsBasis(basis, install);
+  if (install.alien) {
+    // As the object installs an alien basis: completed and repaired by
+    // the engine's factor
+    install.was_alien = true;
+    if (installBasis(lp, *options_, install) != HighsStatus::kOk)
+      return LpReturn::kError;
+  } else if (!isBasisConsistent(lp, install)) {
+    return LpReturn::kError;
+  }
+  install.valid = true;
+  install.useful = true;
+  install.alien = false;
+  install.debug_origin_name = "Beers LP store";
+  // What the object's onNewBasis tells this implementation
+  basis_replaced_ = true;
+  clearRayRecords();
+  if (routes_hold_basis_) {
+    store_ = std::move(install);
+  } else {
+    // The object's basis is the store: a pending basis is replaced
+    if (*pending_ & kBeersSimplexPartBasis)
+      *pending_ &= static_cast<uint8_t>(~kBeersSimplexPartBasis);
+    *basis_ = std::move(install);
+  }
+  return LpReturn::kOk;
+}
+
+void BeersSimplex::storeBoundEdit(const HighsIndexCollection& changed,
+                                  const bool cols) {
+  if (!routes_hold_basis_ || !store_.valid) return;
+  beers_simplex_detail::nonbasicStatusRule(*lp_, changed, cols, store_);
+}
+
+void beers_simplex_detail::nonbasicStatusRule(
+    const HighsLp& lp, const HighsIndexCollection& changed, const bool cols,
+    HighsBasis& basis) {
+  // The object's nonbasic status rule (Highs::setNonbasicStatusInterface)
+  const std::vector<double>& lower = cols ? lp.col_lower_ : lp.row_lower_;
+  const std::vector<double>& upper = cols ? lp.col_upper_ : lp.row_upper_;
+  std::vector<HighsBasisStatus>& status =
+      cols ? basis.col_status : basis.row_status;
+  const HighsInt dim = cols ? lp.num_col_ : lp.num_row_;
+  if (HighsInt(status.size()) != dim) return;
+  HighsInt from_k, to_k;
+  limits(changed, from_k, to_k);
+  HighsInt set_from_ix, set_to_ix, ignore_from_ix, ignore_to_ix = -1;
+  HighsInt current_set_entry = 0;
+  for (HighsInt k = from_k; k <= to_k; k++) {
+    updateOutInIndex(changed, set_from_ix, set_to_ix, ignore_from_ix,
+                     ignore_to_ix, current_set_entry);
+    for (HighsInt i = set_from_ix; i <= set_to_ix; i++) {
+      if (status[i] == HighsBasisStatus::kBasic) continue;
+      const double lo = lower[i], up = upper[i];
+      HighsBasisStatus st = status[i];
+      if (lo == up) {
+        if (st == HighsBasisStatus::kNonbasic) st = HighsBasisStatus::kLower;
+      } else if (!highs_isInfinity(-lo)) {
+        if (!highs_isInfinity(up)) {
+          if (st == HighsBasisStatus::kNonbasic)
+            st = std::fabs(lo) < std::fabs(up) ? HighsBasisStatus::kLower
+                                               : HighsBasisStatus::kUpper;
+        } else {
+          st = HighsBasisStatus::kLower;
+        }
+      } else if (!highs_isInfinity(up)) {
+        st = HighsBasisStatus::kUpper;
+      } else {
+        st = HighsBasisStatus::kZero;
+      }
+      status[i] = st;
+    }
+    if (ignore_to_ix >= dim - 1) break;
+  }
+}
+
+void BeersSimplex::heldBoundEdit(const HighsIndexCollection& changed,
+                                 const bool cols) {
+  // A basis the direct path holds back takes the object's rule for the
+  // new bounds, as the object's own basis would (it leaves a pending basis
+  // to this implementation)
+  if (!pending_ || !(*pending_ & kBeersSimplexPartBasis) ||
+      (routes_pending_ & kBeersSimplexPartBasis) || !held_basis_.valid)
+    return;
+  beers_simplex_detail::nonbasicStatusRule(*lp_, changed, cols, held_basis_);
+}
+
+void BeersSimplex::storeRowsAdded(const HighsInt num_new_row) {
+  // The object's rule: new rows basic in a useful basis
+  if (!routes_hold_basis_ || !store_.useful) return;
+  store_.row_status.resize(store_.row_status.size() + size_t(num_new_row),
+                           HighsBasisStatus::kBasic);
+}
+
+void BeersSimplex::storeRowsDeleted(const std::vector<uint8_t>& del) {
+  // The object's rule: the entries go; deleting a nonbasic row
+  // invalidates the basis
+  if (!routes_hold_basis_ || !store_.useful ||
+      store_.row_status.size() != del.size())
+    return;
+  size_t next = 0;
+  bool nonbasic = false;
+  for (size_t i = 0; i < del.size(); ++i) {
+    if (del[i]) {
+      if (store_.row_status[i] != HighsBasisStatus::kBasic) nonbasic = true;
+      continue;
+    }
+    store_.row_status[next++] = store_.row_status[i];
+  }
+  store_.row_status.resize(next);
+  if (nonbasic) store_.valid = false;
+}
+
+// ---- Solves -------------------------------------------------------------------
+
+void BeersSimplex::writeRouteAnswer(const BeersLpRoutes::Outcome outcome,
+                                    const LpSolveResult& result,
+                                    BeersSimplexResolveState& state) {
+  HighsInfo& info = state.info;
+  info.invalidate();
+  state.model_status = beers_simplex_detail::modelStatusOfRoute(result.status);
+  info.objective_function_value = result.objective;
+  info.simplex_iteration_count =
+      HighsInt(std::max<LpCount>(0, result.simplex_iterations));
+  info.ipm_iteration_count = HighsInt(std::max<LpCount>(0, result.ipm_iterations));
+  info.crossover_iteration_count =
+      HighsInt(std::max<LpCount>(0, result.crossover_iterations));
+  info.pdlp_iteration_count = 0;
+  info.qp_iteration_count = 0;
+  info.primal_solution_status = HighsInt(result.primal_status);
+  info.dual_solution_status = HighsInt(result.dual_status);
+  info.basis_validity =
+      result.basis_valid ? kBasisValidityValid : kBasisValidityInvalid;
+  info.max_primal_infeasibility = result.max_primal_infeasibility;
+  info.max_dual_infeasibility = result.max_dual_infeasibility;
+  info.valid = true;
+  note_.path = outcome == BeersLpRoutes::Outcome::kAnswered
+                   ? BeersSimplexAnswerNote::kOwn
+                   : BeersSimplexAnswerNote::kUnanswered;
+  note_.work_stop = result.status == LpStatus::kWorkLimit;
+  note_.max_step_work = result.max_step_work;
+  syncObject();
+  state.answered_directly = true;
+}
+
+HighsStatus BeersSimplex::ownResolve(BeersSimplexResolveState& state,
+                                     const BeersSimplexRequest& request) {
+  syncTolerances();
+  clearRayRecords();
+  const BeersSimplexRequest& caller = state.caller_request;
+  LpSolveRequest routed;
+  routed.start = caller.start == BeersSimplexStart::kCold ? LpStart::kCold
+                                                          : LpStart::kWarm;
+  routed.method = caller.method == BeersSimplexMethod::kDual
+                      ? LpMethod::kDualSimplex
+                  : caller.method == BeersSimplexMethod::kPrimal
+                      ? LpMethod::kPrimalSimplex
+                      : LpMethod::kDefault;
+  routed.presolve = caller.presolve == BeersSimplexToggle::kOn ? LpToggle::kOn
+                    : caller.presolve == BeersSimplexToggle::kOff
+                        ? LpToggle::kOff
+                        : LpToggle::kDefault;
+  routed.time_limit = caller.time_limit;
+  routed.iteration_limit =
+      caller.iteration_limit == BeersSimplexRequest::kNoIterationLimit
+          ? kLpCountInf
+          : LpCount(caller.iteration_limit);
+  routed.objective_cutoff = caller.objective_cutoff;
+  routed.interrupt = caller.interrupt;
+  routed.hints = caller.hints;
+  // A work stop marks the request work-limited; the stop itself is on the
+  // caller's clock (Host::effort)
+  if (caller.work_stop < kHighsInf) routed.work_deadline = caller.work_stop;
+  struct Scope {
+    BeersSimplex& s;
+    ~Scope() {
+      s.request_ = nullptr;
+      s.own_path_ = true;
+    }
+  } scope{*this};
+  request_ = &caller;
+  own_path_ = state.own_path_admissible;
+  BeersLpRoutes::HostSolve host_solve;
+  LpSolveResult result;
+  const bool timer_started = !state.timer.running();
+  if (timer_started) state.timer.start();
+  const BeersLpRoutes::Outcome outcome =
+      routes_->solve(routed, caller.work_stop, result, host_solve);
+  if (outcome != BeersLpRoutes::Outcome::kNotTaken) {
+    ++counts_.routed;
+    writeRouteAnswer(outcome, result, state);
+    return outcome == BeersLpRoutes::Outcome::kAnswered
+               ? highsStatusFromHighsModelStatus(state.model_status)
+               : HighsStatus::kWarning;
+  }
+  if (timer_started) state.timer.stop();
+  // Not the routes': they let go of their state (abandon), so the object's
+  // basis is the store again, and the object's own solve answers.
+  syncObject();
+  ++counts_.route_passes;
+  return hostSolve(state, request, host_solve);
+}
+
+HighsStatus BeersSimplex::hostSolve(BeersSimplexResolveState& state,
+                                    const BeersSimplexRequest& request,
+                                    const BeersLpRoutes::HostSolve& host_solve) {
+  const auto start = std::chrono::steady_clock::now();
+  // A cold start: the object's solver state goes, the routes keep theirs
+  if (state.caller_request.start == BeersSimplexStart::kCold) {
+    keep_retained_ = true;
+    state.highs.clearSolver();
+    keep_retained_ = false;
+  }
+  HighsStatus status;
+  if (state.own_path_admissible &&
+      state.highs.directSimplexPathAdmissible(request.entry)) {
+    status = directResolve(state, request);
+  } else {
+    ++counts_.skeleton;
+    status = request.entry == BeersSimplexEntry::kRun ? state.highs.run()
+                                                      : state.highs.optimizeLp();
+  }
+  const double seconds = std::chrono::duration<double>(
+                             std::chrono::steady_clock::now() - start)
+                             .count();
+  LpSolveResult result;
+  result.simplex_iterations =
+      status == HighsStatus::kError ? -1 : state.info.simplex_iteration_count;
+  routes_->afterHostSolve(host_solve, result, seconds);
+  syncObject();
+  return status;
+}
+
+// ---- Reads of the routes' answer ------------------------------------------------
+
+const std::vector<double>* BeersSimplex::answerVector(const int which) const {
+  const uint8_t part = which == 0 || which == 2 ? kBeersSimplexPartPrimal
+                                                : kBeersSimplexPartDual;
+  if (routes_ && (routes_pending_ & part)) return routes_->vector(which);
+  switch (which) {
+    case 0:
+      return &held_solution_.col_value;
+    case 1:
+      return &held_solution_.col_dual;
+    case 2:
+      return &held_solution_.row_value;
+    default:
+      return &held_solution_.row_dual;
+  }
+}
+
+std::vector<double>* BeersSimplex::mutableAnswerVector(const int which) {
+  // The routes' live vector itself (copy before mutate on a shared state),
+  // as the readers of answerVector hold it
+  const uint8_t part = which == 0 || which == 2 ? kBeersSimplexPartPrimal
+                                                : kBeersSimplexPartDual;
+  if (!routes_ || !(routes_pending_ & part) || (which != 0 && which != 1))
+    return nullptr;
+  return routes_->mutableVector(which);
+}
+
+bool BeersSimplex::answerObjective(double& value) const {
+  return routes_ && routes_->objectiveValue(value);
+}
+
+bool BeersSimplex::basisTag(BeersSimplexStartTag& tag, bool& held) {
+  if (!routes_) return false;
+  LpBackendKind kind = LpBackendKind::kNone;
+  int64_t tags[2] = {-1, -1};
+  if (routes_->heldBasisTag(kind, tags)) {
+    held = true;
+  } else {
+    // The store: the routes' tag while it is the basis they handed over
+    LpBasis basis;
+    beers_simplex_detail::fromHighsBasis(*basis_, basis);
+    routes_->restampHanded(basis);
+    kind = basis.payload_backend;
+    tags[0] = basis.payload_tags[0];
+    tags[1] = basis.payload_tags[1];
+  }
+  tag.kind = int32_t(kind);
+  tag.tags[0] = tags[0];
+  tag.tags[1] = tags[1];
+  return held || kind != LpBackendKind::kNone;
+}
+
+void BeersSimplex::beginBasisOffer(const BeersSimplexStartTag& tag,
+                                   const HighsBasis& basis) {
+  offered_tag_ = tag;
+  basis_offered_ = false;
+  basis_taken_ = false;
+  if (!routes_ || keep_retained_) return;
+  syncTolerances();
+  // Offered before the object checks and installs it: what the routes
+  // hand over meanwhile (an abandoned state) goes to the store, which the
+  // object's install then replaces, or keeps when it refuses the basis
+  basis_taken_ = offerBasisToRoutes(basis);
+}
+
+void BeersSimplex::endBasisOffer() {
+  offered_tag_ = BeersSimplexStartTag();
+  basis_offered_ = false;
+  basis_taken_ = false;
+  if (routes_) syncObject();
+}
+
+bool BeersSimplex::offerBasisToRoutes(const HighsBasis& basis) {
+  LpBasis offered;
+  beers_simplex_detail::fromHighsBasis(basis, offered);
+  if (offered_tag_.kind != 0) {
+    offered.payload_backend = LpBackendKind(offered_tag_.kind);
+    offered.payload_tags[0] = offered_tag_.tags[0];
+    offered.payload_tags[1] = offered_tag_.tags[1];
+  }
+  // The store as it is before this basis: taken, the routes hold the
+  // basis and the store stays the object's present basis
+  if (!routes_hold_basis_) {
+    if (*pending_ & kBeersSimplexPartBasis) {
+      exportParts(kBeersSimplexPartBasis, *solution_, *basis_);
+      *pending_ &= static_cast<uint8_t>(~kBeersSimplexPartBasis);
+    }
+    store_ = *basis_;
+  }
+  routes_hold_basis_ = true;
+  const bool taken = routes_->setBasis(offered);
+  basis_offered_ = true;
+  if (!taken) {
+    // The routes handed their state over (into store_): it is the object's
+    // basis until the object installs the new one
+    routes_pending_ &= static_cast<uint8_t>(~kBeersSimplexPartBasis);
+    *pending_ &= static_cast<uint8_t>(~kBeersSimplexPartBasis);
+    *basis_ = store_;
+    routes_hold_basis_ = false;
+  }
+  return taken;
+}
+
+// ---- Starts, iterates and the routes' other services ---------------------------
+
+namespace beers_simplex_detail {
+// The routes' start tag of the caller's, with the caller's holder moved in
+// (HolderScope moves it back): its count stays the caller's, which the
+// start store reads as the liveness of the kept state.
+struct HolderScope {
+  LpStartTag tag;
+  std::shared_ptr<void>* slot;
+  explicit HolderScope(const BeersSimplexStartTag& from) : slot(from.holder) {
+    tag.backend = LpBackendKind(from.kind);
+    tag.tags[0] = from.tags[0];
+    tag.tags[1] = from.tags[1];
+    if (slot) tag.holder = std::move(*slot);
+  }
+  ~HolderScope() {
+    if (slot) *slot = std::move(tag.holder);
+  }
+};
+}  // namespace beers_simplex_detail
+
+void BeersSimplex::keepStart(BeersSimplexStartTag& tag) {
+  if (!routes_) return;
+  syncTolerances();
+  beers_simplex_detail::HolderScope scope(tag);
+  routes_->keepStart(scope.tag);
+}
+
+void BeersSimplex::releaseStart(const BeersSimplexStartTag& tag) {
+  if (!routes_) return;
+  syncTolerances();
+  beers_simplex_detail::HolderScope scope(tag);
+  routes_->releaseStart(scope.tag);
+}
+
+void BeersSimplex::preferStart(const BeersSimplexStartTag& tag) {
+  if (!routes_) return;
+  syncTolerances();
+  beers_simplex_detail::HolderScope scope(tag);
+  routes_->preferStart(scope.tag);
+}
+
+size_t BeersSimplex::retainedBytes() const {
+  return routes_ ? routes_->retainedBytes() : 0;
+}
+
+HighsStatus BeersSimplex::putRetainedIterate(const uint32_t hints) {
+  if (!routes_) return HighsStatus::kWarning;
+  syncTolerances();
+  return routes_->saveIterateForHints(hints) == LpReturn::kOk
+             ? HighsStatus::kOk
+             : HighsStatus::kWarning;
+}
+
+bool BeersSimplex::retainedIterateSaved() const {
+  return routes_ && routes_->hintedIterateSaved();
+}
+
+void BeersSimplex::deferDualExport() {
+  if (routes_) routes_->deferDualExport();
+}
+
+void BeersSimplex::shareFrom(BeersSimplexSolver& source) {
+  BeersSimplex* other = dynamic_cast<BeersSimplex*>(&source);
+  if (!other || !other->routes_ || !routes_) return;
+  other->routes_->copySwitchesTo(*routes_);
+}
+
+void BeersSimplex::dropRetainedStates() {
+  if (!routes_ || keep_retained_) return;
+  syncTolerances();
+  // The live state hands its basis to the store, then the object's parts
+  // are its own again
+  routes_->dropEngineState();
+  syncObject();
+}
+
+bool BeersSimplex::hasIterateToPut() const {
+  return (routes_ && routes_->hasLive()) || hasInvert();
+}
+
+bool BeersSimplex::basisInverseRowDense(const HighsLp& /*lp*/,
+                                        const HighsInt row,
+                                        double* row_vector,
+                                        HighsStatus& status) {
+  if (!routes_ || !routes_->hasLive()) return false;
+  LpReturn lp_status = LpReturn::kOk;
+  routes_->basisInverseRowDense(LpIndex(row), row_vector, lp_status);
+  status = lp_status == LpReturn::kOk ? HighsStatus::kOk : HighsStatus::kError;
+  return true;
+}
+
+bool BeersSimplex::reducedRow(const HighsLp& lp, const HighsInt row,
+                              const double* basis_inverse_row,
+                              double* row_vector, HighsInt* num_nz,
+                              HighsInt* indices, HighsStatus& status) {
+  if (!routes_ || !routes_->hasLive()) return false;
+  LpReturn lp_status = LpReturn::kOk;
+  routes_->tableauRowDense(LpIndex(row), row_vector, basis_inverse_row,
+                           lp_status);
+  status = lp_status == LpReturn::kOk ? HighsStatus::kOk : HighsStatus::kError;
+  if (lp_status != LpReturn::kOk) {
+    if (num_nz) *num_nz = 0;
+    return true;
+  }
+  if (num_nz) {
+    *num_nz = 0;
+    for (HighsInt j = 0; j < lp.num_col_; ++j)
+      if (row_vector[j] != 0) {
+        if (indices) indices[*num_nz] = j;
+        ++*num_nz;
+      }
+  }
+  return true;
+}
+
+bool BeersSimplex::reducedColumn(const HighsLp& lp, const HighsInt col,
+                                 double* col_vector, HighsInt* num_nz,
+                                 HighsInt* indices, HighsStatus& status) {
+  if (!routes_ || !routes_->hasLive()) return false;
+  LpSparseVector column;
+  LpReturn lp_status = LpReturn::kOk;
+  routes_->tableauColumn(LpIndex(col), column, lp_status);
+  status = lp_status == LpReturn::kOk ? HighsStatus::kOk : HighsStatus::kError;
+  if (lp_status != LpReturn::kOk) return true;
+  for (HighsInt i = 0; i < lp.num_row_; ++i)
+    col_vector[i] = column.array[size_t(i)];
+  if (num_nz) {
+    *num_nz = column.count;
+    if (indices)
+      for (HighsInt k = 0; k < column.count; ++k)
+        indices[k] = column.index[size_t(k)];
+  }
+  return true;
 }
 
 // The factory the object builds its simplex solver with under

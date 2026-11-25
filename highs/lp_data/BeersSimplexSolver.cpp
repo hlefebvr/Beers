@@ -14,3 +14,8 @@ void setBeersSimplexFactory(BeersSimplexFactory factory) {
 }
 
 BeersSimplexFactory beersSimplexFactory() { return registered_factory; }
+
+const BeersSimplexAnswerNote& BeersSimplexSolver::answerNote() const {
+  static const BeersSimplexAnswerNote generic;
+  return generic;
+}

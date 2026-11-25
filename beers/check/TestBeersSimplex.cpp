@@ -20,6 +20,7 @@
 
 #include "HCheckConfig.h"
 #include "Highs.h"
+#include "util/HighsUtils.h"
 #include "beers/lp_iface/BeersSimplex.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "catch.hpp"
@@ -638,16 +639,73 @@ class LazyBuiltin : public BeersSimplexSolver {
   void onDeleteRows(const HighsLp& lp, const HighsIndexCollection& c) override {
     inner_.onDeleteRows(lp, c);
   }
-  void onChangeCosts(const HighsLp& lp, const HighsIndexCollection& c) override {
-    inner_.onChangeCosts(lp, c);
+  void onChangeCosts(const HighsLp& lp, const HighsIndexCollection& c,
+                     const HighsInt* order) override {
+    inner_.onChangeCosts(lp, c, order);
   }
+  // A basis held back is this implementation's to keep current across
+  // bound edits (the object leaves it pending): the object's nonbasic
+  // status rule on the held statuses, which the built-in then reads.
   void onChangeColBounds(const HighsLp& lp, const HighsBasis& b,
-                         const HighsIndexCollection& c) override {
-    inner_.onChangeColBounds(lp, b, c);
+                         const HighsIndexCollection& c,
+                         const HighsInt* order) override {
+    if (pending_ && (*pending_ & kBeersSimplexPartBasis)) {
+      boundRule(lp, c, true, held_basis_);
+      inner_.onChangeColBounds(lp, held_basis_, c, order);
+      return;
+    }
+    inner_.onChangeColBounds(lp, b, c, order);
   }
   void onChangeRowBounds(const HighsLp& lp, const HighsBasis& b,
-                         const HighsIndexCollection& c) override {
-    inner_.onChangeRowBounds(lp, b, c);
+                         const HighsIndexCollection& c,
+                         const HighsInt* order) override {
+    if (pending_ && (*pending_ & kBeersSimplexPartBasis)) {
+      boundRule(lp, c, false, held_basis_);
+      inner_.onChangeRowBounds(lp, held_basis_, c, order);
+      return;
+    }
+    inner_.onChangeRowBounds(lp, b, c, order);
+  }
+  void bind(const BeersSimplexObject& object) override {
+    pending_ = &object.pending_parts;
+  }
+  // Highs::setNonbasicStatusInterface on a basis of its own
+  static void boundRule(const HighsLp& lp, const HighsIndexCollection& c,
+                        bool cols, HighsBasis& basis) {
+    if (!basis.valid) return;
+    const std::vector<double>& lower = cols ? lp.col_lower_ : lp.row_lower_;
+    const std::vector<double>& upper = cols ? lp.col_upper_ : lp.row_upper_;
+    std::vector<HighsBasisStatus>& status =
+        cols ? basis.col_status : basis.row_status;
+    const HighsInt dim = cols ? lp.num_col_ : lp.num_row_;
+    HighsInt from_k, to_k;
+    limits(c, from_k, to_k);
+    HighsInt set_from, set_to, ignore_from, ignore_to = -1, entry = 0;
+    for (HighsInt k = from_k; k <= to_k; k++) {
+      updateOutInIndex(c, set_from, set_to, ignore_from, ignore_to, entry);
+      for (HighsInt i = set_from; i <= set_to; i++) {
+        if (status[i] == HighsBasisStatus::kBasic) continue;
+        const double lo = lower[i], up = upper[i];
+        HighsBasisStatus st = status[i];
+        if (lo == up) {
+          if (st == HighsBasisStatus::kNonbasic) st = HighsBasisStatus::kLower;
+        } else if (!highs_isInfinity(-lo)) {
+          if (!highs_isInfinity(up)) {
+            if (st == HighsBasisStatus::kNonbasic)
+              st = std::fabs(lo) < std::fabs(up) ? HighsBasisStatus::kLower
+                                                 : HighsBasisStatus::kUpper;
+          } else {
+            st = HighsBasisStatus::kLower;
+          }
+        } else if (!highs_isInfinity(up)) {
+          st = HighsBasisStatus::kUpper;
+        } else {
+          st = HighsBasisStatus::kZero;
+        }
+        status[i] = st;
+      }
+      if (ignore_to >= dim - 1) break;
+    }
   }
   void onChangeCoefficient(const HighsLp& lp, HighsInt r, HighsInt c,
                            double v) override {
@@ -726,6 +784,7 @@ class LazyBuiltin : public BeersSimplexSolver {
   HighsProfiling profiling_;
   HighsSolution held_solution_;
   HighsBasis held_basis_;
+  const uint8_t* pending_ = nullptr;
 };
 
 BeersSimplexSolver* makeLazyBuiltin() { return new LazyBuiltin(); }

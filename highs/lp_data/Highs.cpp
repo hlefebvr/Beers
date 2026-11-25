@@ -79,6 +79,140 @@ void Highs::selectSimplexSolver() {
       break;
   }
   simplex_kind_ = want;
+  simplexScansStale();
+  simplex_->bind(BeersSimplexObject{*this, model_.lp_, options_, model_status_,
+                                    solution_, basis_, simplex_pending_,
+                                    cumulative_presolve_work_});
+  simplex_->setClass(simplex_class_);
+}
+
+void Highs::setSimplexClass(const BeersSimplexClass& cls) {
+  if (cls == simplex_class_) return;
+  simplex_class_ = cls;
+  simplex_->setClass(simplex_class_);
+}
+
+void Highs::shareSimplexDataFrom(Highs& source) {
+  selectSimplexSolver();
+  source.selectSimplexSolver();
+  setSimplexClass(source.simplex_class_);
+  simplex_->shareFrom(*source.simplex_);
+}
+
+const std::vector<double>& Highs::getSolutionVector(
+    const BeersSimplexVector which) const {
+  const uint8_t part = which == BeersSimplexVector::kColValue ||
+                               which == BeersSimplexVector::kRowValue
+                           ? kBeersSimplexPartPrimal
+                           : kBeersSimplexPartDual;
+  if (simplex_pending_ & part) {
+    const std::vector<double>* view = simplex_->answerVector(int(which));
+    if (view) return *view;
+    exportSimplexAnswer(part);
+  }
+  switch (which) {
+    case BeersSimplexVector::kColValue:
+      return solution_.col_value;
+    case BeersSimplexVector::kColDual:
+      return solution_.col_dual;
+    case BeersSimplexVector::kRowValue:
+      return solution_.row_value;
+    default:
+      return solution_.row_dual;
+  }
+}
+
+std::vector<double>& Highs::mutableSolutionVector(
+    const BeersSimplexVector which) {
+  const uint8_t part = which == BeersSimplexVector::kColValue ||
+                               which == BeersSimplexVector::kRowValue
+                           ? kBeersSimplexPartPrimal
+                           : kBeersSimplexPartDual;
+  if (simplex_pending_ & part) {
+    std::vector<double>* own = simplex_->mutableAnswerVector(int(which));
+    if (own) return *own;
+  }
+  materialiseSimplexAnswer(part);
+  switch (which) {
+    case BeersSimplexVector::kColValue:
+      return solution_.col_value;
+    case BeersSimplexVector::kColDual:
+      return solution_.col_dual;
+    case BeersSimplexVector::kRowValue:
+      return solution_.row_value;
+    default:
+      return solution_.row_dual;
+  }
+}
+
+bool Highs::getBasisTag(BeersSimplexStartTag& tag, bool& held) {
+  tag = BeersSimplexStartTag();
+  held = false;
+  return simplex_->basisTag(tag, held);
+}
+
+HighsStatus Highs::setBasis(const HighsBasis& basis,
+                            const BeersSimplexStartTag& tag) {
+  selectSimplexSolver();
+  simplex_->beginBasisOffer(tag, basis);
+  const HighsStatus status = setBasis(basis);
+  // An unconsumed tag (a refused basis) is not carried to a later one
+  simplex_->endBasisOffer();
+  return status;
+}
+
+void Highs::keepSimplexStart(BeersSimplexStartTag& tag) {
+  simplex_->keepStart(tag);
+}
+
+void Highs::releaseSimplexStart(const BeersSimplexStartTag& tag) {
+  simplex_->releaseStart(tag);
+}
+
+void Highs::preferSimplexStart(const BeersSimplexStartTag& tag) {
+  simplex_->preferStart(tag);
+}
+
+HighsStatus Highs::putRetainedIterate(const uint32_t hints) {
+  return simplex_->putRetainedIterate(hints);
+}
+
+HighsInt Highs::simplexCrossedAmong(
+    const HighsIndexCollection& index_collection, const bool cols) const {
+  const HighsLp& lp = model_.lp_;
+  const std::vector<double>& lower = cols ? lp.col_lower_ : lp.row_lower_;
+  const std::vector<double>& upper = cols ? lp.col_upper_ : lp.row_upper_;
+  const HighsInt dim = HighsInt(lower.size());
+  HighsInt count = 0;
+  const auto test = [&](HighsInt i) {
+    if (i >= 0 && i < dim && lower[i] > upper[i]) ++count;
+  };
+  if (index_collection.is_interval_) {
+    for (HighsInt i = index_collection.from_; i <= index_collection.to_; ++i)
+      test(i);
+  } else if (index_collection.is_set_) {
+    for (HighsInt k = 0; k < index_collection.set_num_entries_; ++k)
+      test(index_collection.set_[k]);
+  } else if (index_collection.is_mask_) {
+    for (HighsInt i = 0; i < HighsInt(index_collection.mask_.size()); ++i)
+      if (index_collection.mask_[i]) test(i);
+  } else {
+    for (HighsInt i = 0; i < dim; ++i) test(i);
+  }
+  return count;
+}
+
+bool Highs::simplexCrossedBounds() const {
+  if (simplex_crossed_ < 0) {
+    const HighsLp& lp = model_.lp_;
+    HighsInt count = 0;
+    for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
+      if (lp.col_lower_[iCol] > lp.col_upper_[iCol]) ++count;
+    for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
+      if (lp.row_lower_[iRow] > lp.row_upper_[iRow]) ++count;
+    simplex_crossed_ = count;
+  }
+  return simplex_crossed_ > 0;
 }
 
 std::string Highs::getThirdPartyNotice() const {
@@ -93,6 +227,7 @@ HighsStatus Highs::clear() {
 HighsStatus Highs::clearModel() {
   // The model goes, and the vectors are resized to the new one
   dropSimplexAnswer(kBeersSimplexPartAll);
+  simplexScansStale();
   model_.clear();
   multi_linear_objective_.clear();
   saved_objective_and_solution_.clear();
@@ -101,11 +236,16 @@ HighsStatus Highs::clearModel() {
 
 HighsStatus Highs::clearSolver() {
   HighsStatus return_status = HighsStatus::kOk;
+  // The owner's clear also ends every retained state of the simplex
+  // solver (the object's own clears inside a solve keep them), which
+  // hands over what it holds before the object clears it all
+  simplex_->dropRetainedStates();
   clearDerivedModelProperties();
   invalidateSolverData();
   // clear() may discard what the simplex solver still owes
   materialiseSimplexAnswer(kBeersSimplexPartAll);
   simplex_->clear();
+  simplexScansStale();
   return returnFromHighs(return_status);
 }
 
@@ -1187,6 +1327,8 @@ HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
   // registered after this object was built)
   selectSimplexSolver();
   const BeersSimplexRequest effective = effectiveSimplexRequest(request);
+  const bool own_path = simplex_->mayAnswerDirectly() &&
+                        ownSimplexPathAdmissible(effective.entry);
   BeersSimplexResolveState state{
       *this,
       model_.lp_,
@@ -1198,8 +1340,12 @@ HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
       solution_,
       basis_,
       simplex_pending_,
-      simplex_->mayAnswerDirectly() &&
+      // (an implementation that takes the hints decides on the direct
+      // path itself, once its own path has passed)
+      own_path && !simplex_->takesHints(effective.hints) &&
           directSimplexPathAdmissible(effective.entry),
+      own_path,
+      request,
       false};
   HighsStatus status;
   {
@@ -1208,7 +1354,7 @@ HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
   }
   if (state.answered_directly) {
     // The skeleton's duties after the solve that stay the object's
-    assert(state.direct_path_admissible);
+    assert(state.own_path_admissible);
     invalidateRunData();
     if (effective.entry == BeersSimplexEntry::kRun) run_data_.valid = true;
     called_return_from_optimize_model = true;
@@ -1247,7 +1393,7 @@ BeersSimplexRequest Highs::effectiveSimplexRequest(
 // optimizeLp() reaching calledOptimizeModel) would do nothing on this
 // call but solve the incumbent LP from its useful basis by simplex and
 // check the answer. Each condition names a skeleton duty it excludes:
-bool Highs::directSimplexPathAdmissible(const BeersSimplexEntry entry) {
+bool Highs::ownSimplexPathAdmissible(const BeersSimplexEntry entry) const {
   const HighsLp& lp = model_.lp_;
   // Log lines: model statistics, solve reports and every skeleton
   // message are written only with output on
@@ -1271,31 +1417,47 @@ bool Highs::directSimplexPathAdmissible(const BeersSimplexEntry entry) {
   if (!options_.use_warm_start) return false;
   // Debug-level assessment of the LP and the options
   if (options_.highs_debug_level > kHighsDebugLevelMin) return false;
+  // Infinite costs are removed and restored around the solve
+  if (lp.has_infinite_cost_) return false;
+  // QP, MIP and semi-variables take another route
+  if (model_.isQp() || lp.isMip()) return false;
+  // Not excluded: the method (an implementation's own path tests the
+  // method it is asked for itself), an empty model, the basis and the
+  // bounds (its own path answers those as the skeleton would).
+  return true;
+}
+
+// The direct path is admissible when, in addition, the skeleton would
+// solve the incumbent LP by simplex from its useful basis (no presolve,
+// no basis built from a solution) and has nothing to repair or refuse.
+bool Highs::directSimplexPathAdmissible(const BeersSimplexEntry entry) {
+  if (!ownSimplexPathAdmissible(entry)) return false;
+  const HighsLp& lp = model_.lp_;
   // Another method: interior point, first order, centring, iCrash
   if (options_.solver != kSimplexString &&
       options_.solver != kHighsChooseString)
     return false;
   if (options_.run_centring || options_.icrash) return false;
-  // Infinite costs are removed and restored around the solve
-  if (lp.has_infinite_cost_) return false;
-  // QP, MIP and semi-variables take another route
-  if (model_.isQp() || lp.isMip()) return false;
   // An empty model is answered without a solve
   if (lp.num_col_ == 0) return false;
+  // Orientation is ensured by the skeleton
+  if (!lp.a_matrix_.isColwise()) return false;
   // Presolve, or a basis built from a solution, when there is no
   // useful basis
   if (!basis_.valid || !basis_.useful) return false;
-  // Orientation is ensured by the skeleton
-  if (!lp.a_matrix_.isColwise()) return false;
   // Crossed bounds are fixed or answered infeasible by the skeleton
-  // (infeasibleBoundsOk)
-  for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
-    if (lp.col_lower_[iCol] > lp.col_upper_[iCol]) return false;
-  for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
-    if (lp.row_lower_[iRow] > lp.row_upper_[iRow]) return false;
-  // A matrix value too large for the current option is an error
-  if (model_.lp_.a_matrix_.hasLargeValue(options_.large_matrix_value))
-    return false;
+  // (infeasibleBoundsOk); the count is kept across bound edits
+  if (simplexCrossedBounds()) return false;
+  // A matrix value too large for the current option is an error; the
+  // scan is kept until the matrix or the option changes
+  if (simplex_large_ < 0 ||
+      simplex_large_value_ != options_.large_matrix_value) {
+    simplex_large_ =
+        model_.lp_.a_matrix_.hasLargeValue(options_.large_matrix_value) ? 1
+                                                                        : 0;
+    simplex_large_value_ = options_.large_matrix_value;
+  }
+  if (simplex_large_) return false;
   // Not excluded, because the direct path does not need them: the
   // model's vectors are kept at their exact sizes by every load and
   // edit (exactResizeModel), and no task scheduler or profiling is set
@@ -1515,7 +1677,7 @@ HighsStatus Highs::calledOptimizeModel() {
     call_status =
         assessSemiVariables(model_.lp_, options_, made_semi_variable_mods);
     undo_mods = undo_mods || made_semi_variable_mods;
-    if (made_semi_variable_mods) simplex_->onLpRewritten();
+    if (made_semi_variable_mods) simplexLpRewritten();
     if (call_status == HighsStatus::kError) {
       setHighsModelStatusAndClearSolutionAndBasis(
           HighsModelStatus::kSolveError);
@@ -1530,7 +1692,7 @@ HighsStatus Highs::calledOptimizeModel() {
         bool made_semi_variable_mods = false;
         relaxSemiVariables(model_.lp_, made_semi_variable_mods);
         undo_mods = undo_mods || made_semi_variable_mods;
-    if (made_semi_variable_mods) simplex_->onLpRewritten();
+    if (made_semi_variable_mods) simplexLpRewritten();
       } else {
         highsLogUser(options_.log_options, HighsLogType::kError,
                      "Cannot solve MIQP problems with HiGHS\n");
@@ -1557,7 +1719,7 @@ HighsStatus Highs::calledOptimizeModel() {
       bool made_semi_variable_mods = false;
       relaxSemiVariables(model_.lp_, made_semi_variable_mods);
       undo_mods = undo_mods || made_semi_variable_mods;
-    if (made_semi_variable_mods) simplex_->onLpRewritten();
+    if (made_semi_variable_mods) simplexLpRewritten();
       highsLogUser(options_.log_options, HighsLogType::kInfo,
                    "Solving LP relaxation since solve_relaxation is true\n");
     } else {
@@ -2492,6 +2654,11 @@ HighsStatus Highs::getBasisInverseRow(const HighsInt row, double* row_vector,
   }
   if (!simplex_->hasInvert())
     return invertRequirementError("getBasisInverseRow");
+  // The simplex solver's own row, when it answers it
+  HighsStatus own_status = HighsStatus::kOk;
+  if (row_num_nz == NULL && row_indices == NULL &&
+      simplex_->basisInverseRowDense(model_.lp_, row, row_vector, own_status))
+    return own_status;
   // Compute a row i of the inverse of the basis matrix by solving B^Tx=e_i
   vector<double> rhs;
   rhs.assign(num_row, 0);
@@ -2605,6 +2772,11 @@ HighsStatus Highs::getReducedRow(const HighsInt row, double* row_vector,
   }
   if (!simplex_->hasInvert())
     return invertRequirementError("getReducedRow");
+  // The simplex solver's own row, when it answers it
+  HighsStatus own_status = HighsStatus::kOk;
+  if (simplex_->reducedRow(lp, row, pass_basis_inverse_row_vector, row_vector,
+                           row_num_nz, row_indices, own_status))
+    return own_status;
   HighsInt num_row = lp.num_row_;
   vector<double> basis_inverse_row;
   double* basis_inverse_row_vector = (double*)pass_basis_inverse_row_vector;
@@ -2659,6 +2831,11 @@ HighsStatus Highs::getReducedColumn(const HighsInt col, double* col_vector,
   }
   if (!simplex_->hasInvert())
     return invertRequirementError("getReducedColumn");
+  // The simplex solver's own column, when it answers it
+  HighsStatus own_status = HighsStatus::kOk;
+  if (simplex_->reducedColumn(lp, col, col_vector, col_num_nz, col_indices,
+                              own_status))
+    return own_status;
   HighsInt num_row = lp.num_row_;
   vector<double> rhs;
   rhs.assign(num_row, 0);
@@ -3017,7 +3194,7 @@ HighsStatus Highs::setBasis() {
 
 HighsStatus Highs::putIterate() {
   // Check that there is a simplex iterate to put
-  if (!simplex_->hasInvert()) {
+  if (!simplex_->hasIterateToPut()) {
     highsLogUser(options_.log_options, HighsLogType::kError,
                  "putIterate: no simplex iterate to put\n");
     return HighsStatus::kError;
@@ -3033,10 +3210,11 @@ HighsStatus Highs::getIterate() {
                  "getIterate: no simplex iterate to get\n");
     return HighsStatus::kError;
   }
-  // Get the iterate and the corresponding HiGHS basis
+  // Get the iterate and the corresponding HiGHS basis (which replaces a
+  // pending one; the simplex solver may hold the new one back)
+  dropSimplexAnswer(kBeersSimplexPartBasis);
   HighsStatus call_status = simplex_->getIterate(model_.lp_, basis_);
   if (call_status != HighsStatus::kOk) return call_status;
-  dropSimplexAnswer(kBeersSimplexPartBasis);
   // Clear everything else
   invalidateModelStatusSolutionAndInfo();
   return returnFromHighs(HighsStatus::kOk);
@@ -3286,7 +3464,7 @@ HighsStatus Highs::changeObjectiveSense(const ObjSense sense) {
   if ((sense == ObjSense::kMinimize) !=
       (model_.lp_.sense_ == ObjSense::kMinimize)) {
     model_.lp_.sense_ = sense;
-    simplex_->onLpRewritten();
+    simplexLpRewritten();
     // Nontrivial change
     clearDerivedModelProperties();
     invalidateModelStatusSolutionAndInfo();
@@ -3298,7 +3476,7 @@ HighsStatus Highs::changeObjectiveOffset(const double offset) {
   // Update the objective value
   info_.objective_function_value += (offset - model_.lp_.offset_);
   model_.lp_.offset_ = offset;
-  simplex_->onLpRewritten();
+  simplexLpRewritten();
   presolved_model_.lp_.offset_ += offset;
   return returnFromHighs(HighsStatus::kOk);
 }
@@ -3458,7 +3636,7 @@ HighsStatus Highs::changeColsCost(const HighsInt num_set_entries,
                                  create_error, true, num_set_entries,
                                  local_set.data(), model_.lp_.num_col_);
   HighsStatus call_status =
-      changeCostsInterface(index_collection, local_cost.data());
+      changeCostsInterface(index_collection, local_cost.data(), set);
   HighsStatus return_status = HighsStatus::kOk;
   return_status = interpretCallStatus(options_.log_options, call_status,
                                       return_status, "changeCosts");
@@ -3537,7 +3715,7 @@ HighsStatus Highs::changeColsBounds(const HighsInt num_set_entries,
                                  create_error, true, num_set_entries,
                                  local_set.data(), model_.lp_.num_col_);
   HighsStatus call_status = changeColBoundsInterface(
-      index_collection, local_lower.data(), local_upper.data());
+      index_collection, local_lower.data(), local_upper.data(), set);
   HighsStatus return_status = HighsStatus::kOk;
   return_status = interpretCallStatus(options_.log_options, call_status,
                                       return_status, "changeColBounds");
@@ -3618,7 +3796,7 @@ HighsStatus Highs::changeRowsBounds(const HighsInt num_set_entries,
                                  create_error, true, num_set_entries,
                                  local_set.data(), model_.lp_.num_row_);
   HighsStatus call_status = changeRowBoundsInterface(
-      index_collection, local_lower.data(), local_upper.data());
+      index_collection, local_lower.data(), local_upper.data(), set);
   HighsStatus return_status = HighsStatus::kOk;
   return_status = interpretCallStatus(options_.log_options, call_status,
                                       return_status, "changeRowBounds");
@@ -4435,7 +4613,7 @@ HighsStatus Highs::completeSolutionFromDiscreteAssignment() {
         lp.col_lower_[iCol] = primal;
         lp.col_upper_[iCol] = primal;
         lp.integrality_[iCol] = HighsVarType::kContinuous;
-        simplex_->onLpRewritten();
+        simplexLpRewritten();
       }
     }
   }
@@ -4511,7 +4689,7 @@ HighsStatus Highs::completeSolutionFromDiscreteAssignment() {
   lp.col_lower_ = save_col_lower;
   lp.col_upper_ = save_col_upper;
   lp.integrality_ = save_integrality;
-  simplex_->onLpRewritten();
+  simplexLpRewritten();
   // Handle the error return
   if (return_status == HighsStatus::kError) {
     highsLogUser(
@@ -5447,7 +5625,7 @@ HighsStatus Highs::returnFromOptimizeModel(const HighsStatus run_return_status,
     // Unapply any modifications that have not yet been unapplied
     const bool had_mods = this->model_.lp_.hasMods();
     this->model_.lp_.unapplyMods();
-    if (had_mods) simplex_->onLpRewritten();
+    if (had_mods) simplexLpRewritten();
     //    undo_mods = false;
   }
 

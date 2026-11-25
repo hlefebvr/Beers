@@ -46,12 +46,14 @@ class HighsSimplex : public BeersSimplexSolver {
                     const HighsIndexCollection& deleted) override;
   void onDeleteRows(const HighsLp& lp,
                     const HighsIndexCollection& deleted) override;
-  void onChangeCosts(const HighsLp& lp,
-                     const HighsIndexCollection& changed) override;
+  void onChangeCosts(const HighsLp& lp, const HighsIndexCollection& changed,
+                     const HighsInt* order) override;
   void onChangeColBounds(const HighsLp& lp, const HighsBasis& basis,
-                         const HighsIndexCollection& changed) override;
+                         const HighsIndexCollection& changed,
+                         const HighsInt* order) override;
   void onChangeRowBounds(const HighsLp& lp, const HighsBasis& basis,
-                         const HighsIndexCollection& changed) override;
+                         const HighsIndexCollection& changed,
+                         const HighsInt* order) override;
   void onChangeCoefficient(const HighsLp& lp, HighsInt row, HighsInt col,
                            double value) override;
   void onScaleCol(const HighsLp& lp, HighsInt col,
