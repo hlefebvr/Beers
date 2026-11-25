@@ -3,6 +3,8 @@
 #include "lp_data/HighsSimplex.h"
 
 #include "beers/lp_iface/LpRouteTally.h"
+#include "lp_data/HighsRanging.h"
+#include "lp_data/HighsSolution.h"
 #include "simplex/HApp.h"
 #include "util/HighsUtils.h"
 
@@ -212,4 +214,194 @@ void HighsSimplex::setNonbasicMoves(const HighsLp& lp,
     }
     if (ignore_to_ix >= ix_dim - 1) break;
   }
+}
+
+// The built-in's basis install and factor (declared in HighsSolution.h,
+// where solveLpSimplex finds it)
+HighsStatus formSimplexLpBasisAndFactorReturn(
+    const HighsStatus return_status, HighsLpSolverObject& solver_object) {
+  HighsLp& lp = solver_object.lp_;
+  HighsLp& ekk_lp = solver_object.ekk_instance_.lp_;
+  if (lp.is_moved_) lp.moveBackLpAndUnapplyScaling(ekk_lp);
+  return return_status;
+}
+
+HighsStatus formSimplexLpBasisAndFactor(HighsLpSolverObject& solver_object,
+                                        const bool only_from_known_basis) {
+  // Ideally, forms a SimplexBasis from the HighsBasis in the
+  // HighsLpSolverObject
+  //
+  // If only_from_known_basis is true and
+  // initialiseSimplexLpBasisAndFactor finds that there is no simplex
+  // basis, then its error return is passed down
+  //
+  // If only_from_known_basis is false, then the basis is completed
+  // with logicals if it is rank deficient (from singularity or being
+  // incomplete)
+  //
+  HighsStatus return_status = HighsStatus::kOk;
+  HighsStatus call_status;
+  HighsLp& lp = solver_object.lp_;
+  HighsBasis& basis = solver_object.basis_;
+  HighsOptions& options = solver_object.options_;
+  HEkk& ekk_instance = solver_object.ekk_instance_;
+  HighsSimplexStatus& ekk_status = ekk_instance.status_;
+  lp.ensureColwise();
+  const bool passed_scaled = lp.is_scaled_;
+  // Consider scaling the LP
+  if (!passed_scaled) considerScaling(options, lp);
+  const bool check_basis = basis.alien || (!basis.valid && basis.useful);
+  if (check_basis) {
+    // The basis needs to be checked for rank deficiency, and possibly
+    // completed if it is rectangular
+    //
+    // If it's not valid but useful, but not alien,
+    // accommodateAlienBasis will assert, so make the basis alien
+    basis.alien = true;
+    assert(!only_from_known_basis);
+    accommodateAlienBasis(solver_object);
+    basis.alien = false;
+    // Unapply any scaling used only for factorization to check and
+    // complete the basis
+    if (!passed_scaled) lp.unapplyScale();
+    // Check that any scaling the LP arrived with has not been removed
+    assert(lp.is_scaled_ == passed_scaled);
+    return HighsStatus::kOk;
+  }
+  // Move the HighsLpSolverObject's LP to EKK
+  ekk_instance.moveLp(solver_object);
+  if (!ekk_status.has_basis) {
+    // The Ekk instance has no simplex basis, so pass the HiGHS basis
+    HighsStatus call_status = ekk_instance.setBasis(basis);
+    return_status = interpretCallStatus(options.log_options, call_status,
+                                        return_status, "setBasis");
+    if (return_status == HighsStatus::kError)
+      return formSimplexLpBasisAndFactorReturn(return_status, solver_object);
+  }
+  // Now form the invert
+  assert(ekk_status.has_basis);
+  call_status =
+      ekk_instance.initialiseSimplexLpBasisAndFactor(only_from_known_basis);
+  // If the current basis cannot be inverted, return an error
+  if (call_status != HighsStatus::kOk)
+    return formSimplexLpBasisAndFactorReturn(HighsStatus::kError,
+                                             solver_object);
+  // Once the invert is formed, move back the LP and remove any scaling.
+  return formSimplexLpBasisAndFactorReturn(HighsStatus::kOk, solver_object);
+}
+
+HighsStatus HighsSimplex::formBasisAndFactor(HighsLpSolverObject& solver_object,
+                                             bool only_from_known_basis) {
+  assert(&solver_object.ekk_instance_ == &ekk_instance_);
+  return formSimplexLpBasisAndFactor(solver_object, only_from_known_basis);
+}
+
+bool HighsSimplex::hasInvert() const {
+  return ekk_instance_.status_.has_invert;
+}
+
+const HighsInt* HighsSimplex::basicIndex() const {
+  assert(ekk_instance_.status_.has_invert);
+  return ekk_instance_.basis_.basicIndex_.data();
+}
+
+void HighsSimplex::basisSolve(const HighsLp& lp, HVector& vector,
+                              bool transpose) {
+  // The simplex NLA may need the pointer to its LP to be refreshed so
+  // that it can use its scale factors
+  ekk_instance_.setNlaPointersForLpAndScale(lp);
+  const double expected_density = 1;
+  if (transpose) {
+    ekk_instance_.btran(vector, expected_density);
+  } else {
+    ekk_instance_.ftran(vector, expected_density);
+  }
+}
+
+void HighsSimplex::basisInverseRow(const HighsLp& lp, HighsInt row,
+                                   double value, HVector& row_ep) {
+  ekk_instance_.setNlaPointersForLpAndScale(lp);
+  row_ep.clear();
+  row_ep.count = 1;
+  row_ep.index[0] = row;
+  row_ep.array[row] = value;
+  row_ep.packFlag = true;
+  ekk_instance_.btran(row_ep, ekk_instance_.info_.row_ep_density);
+}
+
+double HighsSimplex::basisCondition(const HighsLp& lp, bool exact,
+                                    bool report) const {
+  return ekk_instance_.computeBasisCondition(lp, exact, report);
+}
+
+HighsRayRecord& HighsSimplex::dualRayRecord() {
+  return ekk_instance_.dual_ray_record_;
+}
+
+HighsRayRecord& HighsSimplex::primalRayRecord() {
+  return ekk_instance_.primal_ray_record_;
+}
+
+void HighsSimplex::clearRayRecords() { ekk_instance_.clearRayRecords(); }
+
+bool HighsSimplex::hasIterateToGet() const {
+  return ekk_instance_.status_.initialised_for_new_lp;
+}
+
+void HighsSimplex::putIterate() { ekk_instance_.putIterate(); }
+
+HighsStatus HighsSimplex::getIterate(HighsLp& lp, HighsBasis& basis) {
+  HighsStatus call_status = ekk_instance_.getIterate();
+  if (call_status != HighsStatus::kOk) return call_status;
+  basis = ekk_instance_.getHighsBasis(lp);
+  return HighsStatus::kOk;
+}
+
+const double* HighsSimplex::dualEdgeWeights() const {
+  return ekk_instance_.status_.has_dual_steepest_edge_weights
+             ? ekk_instance_.dual_edge_weight_.data()
+             : nullptr;
+}
+
+const std::vector<double>& HighsSimplex::primalPhase1Dual() const {
+  return ekk_instance_.primal_phase1_dual_;
+}
+
+const HotStart& HighsSimplex::hotStart() const {
+  return ekk_instance_.hot_start_;
+}
+
+HighsStatus HighsSimplex::ranging(HighsLpSolverObject& solver_object,
+                                  HighsRanging& ranging) {
+  return getRangingData(ranging, solver_object, ekk_instance_);
+}
+
+double HighsSimplex::cumulativeSyntheticTick() const {
+  return ekk_instance_.cumulativeSyntheticTick();
+}
+
+double HighsSimplex::cumulativeBuildSyntheticTick() const {
+  return ekk_instance_.cumulativeBuildSyntheticTick();
+}
+
+double HighsSimplex::cumulativeScanWork() const {
+  return ekk_instance_.cumulativeScanWork();
+}
+
+const HighsSimplexStats& HighsSimplex::stats() const {
+  return ekk_instance_.getSimplexStats();
+}
+
+void HighsSimplex::reportStats(FILE* file) const {
+  ekk_instance_.reportSimplexStats(file);
+}
+
+bool HighsSimplex::retainedDataOk(const HighsLp& lp) const {
+  return ekk_instance_.debugRetainedDataOk(lp) !=
+         HighsDebugStatus::kLogicalError;
+}
+
+bool HighsSimplex::factorRowCompatible(HighsInt num_row) const {
+  return !ekk_instance_.status_.has_nla ||
+         ekk_instance_.lpFactorRowCompatible(num_row);
 }

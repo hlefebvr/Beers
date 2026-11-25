@@ -34,8 +34,11 @@ struct HighsRanging {
   void clear();
 };
 
+// The built-in simplex's ranging (HighsSimplex::ranging), from the
+// state ekk_instance kept of its last solve of solver_object.lp_
 HighsStatus getRangingData(HighsRanging& ranging,
-                           HighsLpSolverObject& solver_object);
+                           HighsLpSolverObject& solver_object,
+                           HEkk& ekk_instance);
 void writeRangingFile(FILE* file, const HighsLp& lp,
                       const double objective_function_value,
                       const HighsBasis& basis, const HighsSolution& solution,

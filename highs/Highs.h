@@ -1494,17 +1494,17 @@ class Highs {
   // Cumulative deterministic simplex work (see HEkk::cumulative_synthetic_tick_).
   // A machine-independent stand-in for elapsed solve time.
   double cumulativeSyntheticTick() const {
-    return ekk_instance_.cumulativeSyntheticTick();
+    return simplex_->cumulativeSyntheticTick();
   }
   // Cumulative INVERT work in HFactor build ticks (see
   // HEkk::cumulative_build_synthetic_tick_); not part of the value above.
   double cumulativeBuildSyntheticTick() const {
-    return ekk_instance_.cumulativeBuildSyntheticTick();
+    return simplex_->cumulativeBuildSyntheticTick();
   }
   // Cumulative PRICE/CHUZC/CHUZR work in entries visited (see
   // HEkk::cumulative_scan_work_); not part of either value above.
   double cumulativeScanWork() const {
-    return ekk_instance_.cumulativeScanWork();
+    return simplex_->cumulativeScanWork();
   }
   // Cumulative LP presolve and postsolve work of this instance (see
   // cumulative_presolve_work_); not part of any value above.
@@ -1528,10 +1528,10 @@ class Highs {
   void setIpmBasisCleanup(const bool on) { ipm_basis_cleanup_ = on; }
   bool ipmBasisCleanup() const { return ipm_basis_cleanup_; }
   const HighsSimplexStats& getSimplexStats() const {
-    return ekk_instance_.getSimplexStats();
+    return simplex_->stats();
   }
   void reportSimplexStats(FILE* file) const {
-    ekk_instance_.reportSimplexStats(file);
+    simplex_->reportStats(file);
   }
 
   /**
@@ -1553,9 +1553,7 @@ class Highs {
    * the basic indices or nullptr when they are not available.
    */
   const double* getDualEdgeWeights() const {
-    return ekk_instance_.status_.has_dual_steepest_edge_weights
-               ? ekk_instance_.dual_edge_weight_.data()
-               : nullptr;
+    return simplex_->dualEdgeWeights();
   }
 
   /**
@@ -1581,7 +1579,7 @@ class Highs {
    * method: for HiGHS IIS calculation
    */
   const std::vector<double>& getPrimalPhase1Dual() const {
-    return ekk_instance_.primal_phase1_dual_;
+    return simplex_->primalPhase1Dual();
   }
 
   /**
@@ -1724,7 +1722,7 @@ class Highs {
    * @brief Get the hot start basis data from the most recent simplex
    * solve. Advanced method: for HiGHS MIP solver
    */
-  const HotStart& getHotStart() const { return ekk_instance_.hot_start_; }
+  const HotStart& getHotStart() const { return simplex_->hotStart(); }
 
   /**
    * @brief Set up for simplex using the supplied hot start
@@ -1873,7 +1871,7 @@ class Highs {
   void clearStandardFormLp();
 
   // Clears the ray records
-  void clearRayRecords() { this->ekk_instance_.clearRayRecords(); }
+  void clearRayRecords() { simplex_->clearRayRecords(); }
   //
   // Methods to clear solver data for users in Highs class members
   // before (possibly) updating them with data from trying to solve

@@ -1218,8 +1218,7 @@ HighsStatus Highs::calledOptimizeModel() {
   }
 
   if (!options_.use_warm_start) this->clearSolver();
-  if (ekk_instance_.status_.has_nla)
-    assert(ekk_instance_.lpFactorRowCompatible(model_.lp_.num_row_));
+  assert(simplex_->factorRowCompatible(model_.lp_.num_row_));
 
   // returnFromOptimizeModel() is a common exit method to ensure
   // consistency of values set by optimizeModel() and many other
@@ -2174,18 +2173,11 @@ HighsStatus Highs::getDualRay(bool& has_dual_ray, double* dual_ray_value) {
 
 HighsStatus Highs::getDualRaySparse(bool& has_dual_ray,
                                     HVector& row_ep_buffer) {
-  has_dual_ray = ekk_instance_.dual_ray_record_.index != kNoRayIndex;
-  if (has_dual_ray) {
-    ekk_instance_.setNlaPointersForLpAndScale(model_.lp_);
-    row_ep_buffer.clear();
-    row_ep_buffer.count = 1;
-    row_ep_buffer.packFlag = true;
-    HighsInt iRow = ekk_instance_.dual_ray_record_.index;
-    row_ep_buffer.index[0] = iRow;
-    row_ep_buffer.array[iRow] = ekk_instance_.dual_ray_record_.sign;
-
-    ekk_instance_.btran(row_ep_buffer, ekk_instance_.info_.row_ep_density);
-  }
+  const HighsRayRecord& dual_ray = simplex_->dualRayRecord();
+  has_dual_ray = dual_ray.index != kNoRayIndex;
+  if (has_dual_ray)
+    simplex_->basisInverseRow(model_.lp_, dual_ray.index, dual_ray.sign,
+                              row_ep_buffer);
 
   return HighsStatus::kOk;
 }
@@ -2277,11 +2269,10 @@ HighsStatus Highs::getDualObjectiveValue(
   return have_dual_objective_value ? HighsStatus::kOk : HighsStatus::kError;
 }
 
-bool Highs::hasInvert() const { return ekk_instance_.status_.has_invert; }
+bool Highs::hasInvert() const { return simplex_->hasInvert(); }
 
 const HighsInt* Highs::getBasicVariablesArray() const {
-  assert(ekk_instance_.status_.has_invert);
-  return ekk_instance_.basis_.basicIndex_.data();
+  return simplex_->basicIndex();
 }
 
 HighsStatus Highs::getBasicVariables(HighsInt* basic_variables) {
@@ -2300,14 +2291,7 @@ HighsStatus Highs::getBasicVariables(HighsInt* basic_variables) {
 
 HighsStatus Highs::getBasisInverseRowSparse(const HighsInt row,
                                             HVector& row_ep_buffer) {
-  ekk_instance_.setNlaPointersForLpAndScale(model_.lp_);
-  row_ep_buffer.clear();
-  row_ep_buffer.count = 1;
-  row_ep_buffer.index[0] = row;
-  row_ep_buffer.array[row] = 1;
-  row_ep_buffer.packFlag = true;
-
-  ekk_instance_.btran(row_ep_buffer, ekk_instance_.info_.row_ep_density);
+  simplex_->basisInverseRow(model_.lp_, row, 1, row_ep_buffer);
 
   return HighsStatus::kOk;
 }
@@ -2331,7 +2315,7 @@ HighsStatus Highs::getBasisInverseRow(const HighsInt row, double* row_vector,
                  row, num_row - 1);
     return HighsStatus::kError;
   }
-  if (!ekk_instance_.status_.has_invert)
+  if (!simplex_->hasInvert())
     return invertRequirementError("getBasisInverseRow");
   // Compute a row i of the inverse of the basis matrix by solving B^Tx=e_i
   vector<double> rhs;
@@ -2360,7 +2344,7 @@ HighsStatus Highs::getBasisInverseCol(const HighsInt col, double* col_vector,
                  col, num_row - 1);
     return HighsStatus::kError;
   }
-  if (!ekk_instance_.status_.has_invert)
+  if (!simplex_->hasInvert())
     return invertRequirementError("getBasisInverseCol");
   // Compute a col i of the inverse of the basis matrix by solving Bx=e_i
   vector<double> rhs;
@@ -2385,7 +2369,7 @@ HighsStatus Highs::getBasisSolve(const double* Xrhs, double* solution_vector,
   }
   // solution_indices can be NULL - it's the trigger that determines
   // whether they are identified or not
-  if (!ekk_instance_.status_.has_invert)
+  if (!simplex_->hasInvert())
     return invertRequirementError("getBasisSolve");
   HighsInt num_row = model_.lp_.num_row_;
   vector<double> rhs;
@@ -2412,7 +2396,7 @@ HighsStatus Highs::getBasisTransposeSolve(const double* Xrhs,
   }
   // solution_indices can be NULL - it's the trigger that determines
   // whether they are identified or not
-  if (!ekk_instance_.status_.has_invert)
+  if (!simplex_->hasInvert())
     return invertRequirementError("getBasisTransposeSolve");
   HighsInt num_row = model_.lp_.num_row_;
   vector<double> rhs;
@@ -2444,7 +2428,7 @@ HighsStatus Highs::getReducedRow(const HighsInt row, double* row_vector,
                  row, lp.num_row_ - 1);
     return HighsStatus::kError;
   }
-  if (!ekk_instance_.status_.has_invert)
+  if (!simplex_->hasInvert())
     return invertRequirementError("getReducedRow");
   HighsInt num_row = lp.num_row_;
   vector<double> basis_inverse_row;
@@ -2498,7 +2482,7 @@ HighsStatus Highs::getReducedColumn(const HighsInt col, double* col_vector,
                  col, lp.num_col_ - 1);
     return HighsStatus::kError;
   }
-  if (!ekk_instance_.status_.has_invert)
+  if (!simplex_->hasInvert())
     return invertRequirementError("getReducedColumn");
   HighsInt num_row = lp.num_row_;
   vector<double> rhs;
@@ -2512,9 +2496,9 @@ HighsStatus Highs::getReducedColumn(const HighsInt col, double* col_vector,
 
 HighsStatus Highs::getKappa(double& kappa, const bool exact,
                             const bool report) const {
-  if (!ekk_instance_.status_.has_invert)
+  if (!simplex_->hasInvert())
     return invertRequirementError("getKappa");
-  kappa = ekk_instance_.computeBasisCondition(this->model_.lp_, exact, report);
+  kappa = simplex_->basisCondition(this->model_.lp_, exact, report);
   return HighsStatus::kOk;
 }
 
@@ -2802,7 +2786,8 @@ HighsStatus Highs::setBasis(const HighsBasis& basis,
                                         info_, ekk_instance_, *simplex_,
                                         callback_, options_, timer_);
       solver_object.setProfiling(this->profiling_);
-      HighsStatus return_status = formSimplexLpBasisAndFactor(solver_object);
+      HighsStatus return_status =
+          simplex_->formBasisAndFactor(solver_object, false);
       if (!already_profiling) this->clearProfiling();
       if (return_status != HighsStatus::kOk) return HighsStatus::kError;
       // Update the HiGHS basis
@@ -2852,26 +2837,25 @@ HighsStatus Highs::setBasis() {
 
 HighsStatus Highs::putIterate() {
   // Check that there is a simplex iterate to put
-  if (!ekk_instance_.status_.has_invert) {
+  if (!simplex_->hasInvert()) {
     highsLogUser(options_.log_options, HighsLogType::kError,
                  "putIterate: no simplex iterate to put\n");
     return HighsStatus::kError;
   }
-  ekk_instance_.putIterate();
+  simplex_->putIterate();
   return returnFromHighs(HighsStatus::kOk);
 }
 
 HighsStatus Highs::getIterate() {
   // Check that there is a simplex iterate to get
-  if (!ekk_instance_.status_.initialised_for_new_lp) {
+  if (!simplex_->hasIterateToGet()) {
     highsLogUser(options_.log_options, HighsLogType::kError,
                  "getIterate: no simplex iterate to get\n");
     return HighsStatus::kError;
   }
-  HighsStatus call_status = ekk_instance_.getIterate();
+  // Get the iterate and the corresponding HiGHS basis
+  HighsStatus call_status = simplex_->getIterate(model_.lp_, basis_);
   if (call_status != HighsStatus::kOk) return call_status;
-  // Get the corresponding HiGHS basis
-  basis_ = ekk_instance_.getHighsBasis(model_.lp_);
   // Clear everything else
   invalidateModelStatusSolutionAndInfo();
   return returnFromHighs(HighsStatus::kOk);
@@ -5284,9 +5268,8 @@ HighsStatus Highs::returnFromHighs(HighsStatus highs_return_status) {
     assert(consistent);
     return_status = HighsStatus::kError;
   }
-  // Check that any retained Ekk data - basis and NLA - are OK
-  bool retained_ekk_data_ok = ekk_instance_.debugRetainedDataOk(model_.lp_) !=
-                              HighsDebugStatus::kLogicalError;
+  // Check that any retained simplex data - basis and NLA - are OK
+  bool retained_ekk_data_ok = simplex_->retainedDataOk(model_.lp_);
   if (!retained_ekk_data_ok) {
     highsLogUser(options_.log_options, HighsLogType::kError,
                  "returnFromHighs: Retained Ekk data not OK\n");
@@ -5310,17 +5293,15 @@ HighsStatus Highs::returnFromHighs(HighsStatus highs_return_status) {
     return_status = HighsStatus::kError;
   }
   assert(dimensions_ok);
-  if (ekk_instance_.status_.has_nla) {
-    const bool lp_factor_row_compatible =
-        ekk_instance_.lpFactorRowCompatible(model_.lp_.num_row_);
-    if (!lp_factor_row_compatible) {
-      highsLogDev(options_.log_options, HighsLogType::kWarning,
-                  "Highs::returnFromHighs(): LP and HFactor have inconsistent "
-                  "numbers of rows\n");
-      assert(lp_factor_row_compatible);
-      // Clear Ekk entirely
-      ekk_instance_.clear();
-    }
+  const bool lp_factor_row_compatible =
+      simplex_->factorRowCompatible(model_.lp_.num_row_);
+  if (!lp_factor_row_compatible) {
+    highsLogDev(options_.log_options, HighsLogType::kWarning,
+                "Highs::returnFromHighs(): LP and HFactor have inconsistent "
+                "numbers of rows\n");
+    assert(lp_factor_row_compatible);
+    // Clear the simplex data entirely
+    simplex_->clear();
   }
   return return_status;
 }

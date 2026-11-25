@@ -8,6 +8,7 @@
 /**@file lp_data/HighsInterface.cpp
  * @brief
  */
+#include <algorithm>
 #include <sstream>
 #include <unordered_set>
 
@@ -1498,7 +1499,6 @@ HighsStatus Highs::getBasicVariablesInterface(HighsInt* basic_variables) {
   HighsLp& lp = model_.lp_;
   HighsInt num_row = lp.num_row_;
   HighsInt num_col = lp.num_col_;
-  HighsSimplexStatus& ekk_status = ekk_instance_.status_;
   // For an LP with no rows the solution is vacuous
   if (num_row == 0) return return_status;
   if (!basis_.valid) {
@@ -1506,7 +1506,7 @@ HighsStatus Highs::getBasicVariablesInterface(HighsInt* basic_variables) {
                  "getBasicVariables called without a HiGHS basis\n");
     return HighsStatus::kError;
   }
-  if (!ekk_status.has_invert) {
+  if (!simplex_->hasInvert()) {
     // The LP has no invert to use, so have to set one up, but only
     // for the current basis, so return_value is the rank deficiency.
     HighsLpSolverObject solver_object(lp, basis_, solution_, info_,
@@ -1516,14 +1516,13 @@ HighsStatus Highs::getBasicVariablesInterface(HighsInt* basic_variables) {
     const bool only_from_known_basis = true;
     return_status = interpretCallStatus(
         options_.log_options,
-        formSimplexLpBasisAndFactor(solver_object, only_from_known_basis),
+        simplex_->formBasisAndFactor(solver_object, only_from_known_basis),
         return_status, "formSimplexLpBasisAndFactor");
     if (return_status != HighsStatus::kOk) return return_status;
   }
-  assert(ekk_status.has_invert);
-
+  const HighsInt* basic_index = simplex_->basicIndex();
   for (HighsInt row = 0; row < num_row; row++) {
-    HighsInt var = ekk_instance_.basis_.basicIndex_[row];
+    HighsInt var = basic_index[row];
     if (var < num_col) {
       basic_variables[row] = var;
     } else {
@@ -1545,11 +1544,8 @@ HighsStatus Highs::basisSolveInterface(const vector<double>& rhs,
   HighsInt num_row = lp.num_row_;
   // For an LP with no rows the solution is vacuous
   if (num_row == 0) return return_status;
-  // EKK must have an INVERT, but simplex NLA may need the pointer to
-  // its LP to be refreshed so that it can use its scale factors
-  assert(ekk_instance_.status_.has_invert);
-  // Reset the simplex NLA LP and scale pointers for the unscaled LP
-  ekk_instance_.setNlaPointersForLpAndScale(lp);
+  // The simplex solver must have an INVERT
+  assert(simplex_->hasInvert());
   assert(!lp.is_moved_);
   // Set up solve vector with suitably scaled RHS
   HVector solve_vector;
@@ -1569,13 +1565,7 @@ HighsStatus Highs::basisSolveInterface(const vector<double>& rhs,
   // in the solution are always accumulated. There's no switch (such
   // as setting solve_vector.count = num_row+1) to not do this.
   //
-  // Get expected_density from analysis during simplex solve.
-  const double expected_density = 1;
-  if (transpose) {
-    ekk_instance_.btran(solve_vector, expected_density);
-  } else {
-    ekk_instance_.ftran(solve_vector, expected_density);
-  }
+  simplex_->basisSolve(lp, solve_vector, transpose);
   // Extract the solution
   if (solution_indices == NULL) {
     // Nonzeros in the solution not required
@@ -1633,9 +1623,9 @@ HighsStatus Highs::getDualRayInterface(bool& has_dual_ray,
   HighsInt num_row = lp.num_row_;
   // For an LP with no rows the dual ray is vacuous
   if (num_row == 0) return return_status;
-  bool has_invert = ekk_instance_.status_.has_invert;
+  bool has_invert = simplex_->hasInvert();
   assert(!lp.is_moved_);
-  has_dual_ray = ekk_instance_.dual_ray_record_.index != kNoRayIndex;
+  has_dual_ray = simplex_->dualRayRecord().index != kNoRayIndex;
 
   // Declare identifiers to save column costs, integrality, any
   // Hessian and the presolve setting, and a flag to know when they
@@ -1674,12 +1664,12 @@ HighsStatus Highs::getDualRayInterface(bool& has_dual_ray,
       // Take a copy of the primal ray record, since this will be
       // cleared by calling changeColsCost
       HighsRayRecord primal_ray_record =
-          this->ekk_instance_.primal_ray_record_.getRayRecord();
+          this->simplex_->primalRayRecord().getRayRecord();
       HighsStatus status =
           this->changeColsCost(0, lp.num_col_ - 1, zero_costs.data());
       assert(status == HighsStatus::kOk);
       // Reinstate the primal ray record
-      this->ekk_instance_.primal_ray_record_.setRayRecord(primal_ray_record);
+      this->simplex_->primalRayRecord().setRayRecord(primal_ray_record);
       if (is_qp) {
         HighsHessian zero_hessian;
         this->passHessian(zero_hessian);
@@ -1688,31 +1678,31 @@ HighsStatus Highs::getDualRayInterface(bool& has_dual_ray,
       this->setOptionValue("solve_relaxation", true);
       HighsStatus call_status = this->run();
       if (call_status != HighsStatus::kOk) return_status = call_status;
-      has_dual_ray = ekk_instance_.dual_ray_record_.index != kNoRayIndex;
-      has_invert = ekk_instance_.status_.has_invert;
+      has_dual_ray = simplex_->dualRayRecord().index != kNoRayIndex;
+      has_invert = simplex_->hasInvert();
       assert(has_invert);
     }
     if (has_dual_ray) {
-      if (ekk_instance_.dual_ray_record_.value.size()) {
+      if (simplex_->dualRayRecord().value.size()) {
         // Dual ray is already computed
         highsLogUser(options_.log_options, HighsLogType::kInfo,
                      "Copying known dual ray\n");
         for (HighsInt iRow = 0; iRow < num_row; iRow++)
-          dual_ray_value[iRow] = ekk_instance_.dual_ray_record_.value[iRow];
+          dual_ray_value[iRow] = simplex_->dualRayRecord().value[iRow];
       } else if (has_invert) {
         // Dual ray is known and can be calculated
         highsLogUser(options_.log_options, HighsLogType::kInfo,
                      "Solving linear system to compute dual ray\n");
         vector<double> rhs;
-        HighsInt iRow = ekk_instance_.dual_ray_record_.index;
+        HighsInt iRow = simplex_->dualRayRecord().index;
         rhs.assign(num_row, 0);
-        rhs[iRow] = ekk_instance_.dual_ray_record_.sign;
+        rhs[iRow] = simplex_->dualRayRecord().sign;
         HighsInt* dual_ray_num_nz = 0;
         basisSolveInterface(rhs, dual_ray_value, dual_ray_num_nz, NULL, true);
         // Now save the dual ray itself
-        ekk_instance_.dual_ray_record_.value.resize(num_row);
+        simplex_->dualRayRecord().value.resize(num_row);
         for (HighsInt iRow = 0; iRow < num_row; iRow++)
-          ekk_instance_.dual_ray_record_.value[iRow] = dual_ray_value[iRow];
+          simplex_->dualRayRecord().value[iRow] = dual_ray_value[iRow];
       } else {
         assert(!has_invert);
         // Dual ray is known but cannot be calculated
@@ -1770,9 +1760,9 @@ HighsStatus Highs::getPrimalRayInterface(bool& has_primal_ray,
                  "Cannot find primal ray for unbounded QP\n");
     return HighsStatus::kError;
   }
-  bool has_invert = ekk_instance_.status_.has_invert;
+  bool has_invert = simplex_->hasInvert();
   assert(!lp.is_moved_);
-  has_primal_ray = ekk_instance_.primal_ray_record_.index != kNoRayIndex;
+  has_primal_ray = simplex_->primalRayRecord().index != kNoRayIndex;
 
   std::string presolve;
   bool solve_relaxation;
@@ -1804,31 +1794,34 @@ HighsStatus Highs::getPrimalRayInterface(bool& has_primal_ray,
       this->setOptionValue("allow_unbounded_or_infeasible", false);
       HighsStatus call_status = this->run();
       if (call_status != HighsStatus::kOk) return_status = call_status;
-      has_primal_ray = ekk_instance_.primal_ray_record_.index != kNoRayIndex;
-      has_invert = ekk_instance_.status_.has_invert;
+      has_primal_ray = simplex_->primalRayRecord().index != kNoRayIndex;
+      has_invert = simplex_->hasInvert();
       assert(has_invert);
     }
     if (has_primal_ray) {
-      if (ekk_instance_.primal_ray_record_.value.size()) {
+      if (simplex_->primalRayRecord().value.size()) {
         // Primal ray is already computed
         highsLogUser(options_.log_options, HighsLogType::kInfo,
                      "Copying known primal ray\n");
         for (HighsInt iCol = 0; iCol < num_col; iCol++)
-          primal_ray_value[iCol] = ekk_instance_.primal_ray_record_.value[iCol];
+          primal_ray_value[iCol] = simplex_->primalRayRecord().value[iCol];
         return return_status;
       } else if (has_invert) {
         // Primal ray is known and can be calculated
         highsLogUser(options_.log_options, HighsLogType::kInfo,
                      "Solving linear system to compute primal ray\n");
-        HighsInt col = ekk_instance_.primal_ray_record_.index;
-        assert(ekk_instance_.basis_.nonbasicFlag_[col] == kNonbasicFlagTrue);
+        HighsInt col = simplex_->primalRayRecord().index;
+        // The ray's entering variable is nonbasic
+        assert(std::find(simplex_->basicIndex(),
+                         simplex_->basicIndex() + num_row,
+                         col) == simplex_->basicIndex() + num_row);
         // Get this pivotal column
         vector<double> rhs;
         vector<double> column;
         column.assign(num_row, 0);
         rhs.assign(num_row, 0);
         lp.ensureColwise();
-        HighsInt primal_ray_sign = ekk_instance_.primal_ray_record_.sign;
+        HighsInt primal_ray_sign = simplex_->primalRayRecord().sign;
         if (col < num_col) {
           for (HighsInt iEl = lp.a_matrix_.start_[col];
                iEl < lp.a_matrix_.start_[col + 1]; iEl++)
@@ -1844,14 +1837,14 @@ HighsStatus Highs::getPrimalRayInterface(bool& has_primal_ray,
         for (HighsInt iCol = 0; iCol < num_col; iCol++)
           primal_ray_value[iCol] = 0;
         for (HighsInt iRow = 0; iRow < num_row; iRow++) {
-          HighsInt iCol = ekk_instance_.basis_.basicIndex_[iRow];
+          HighsInt iCol = simplex_->basicIndex()[iRow];
           if (iCol < num_col) primal_ray_value[iCol] = column[iRow];
         }
         if (col < num_col) primal_ray_value[col] = -primal_ray_sign;
         // Now save the primal ray itself
-        ekk_instance_.primal_ray_record_.value.resize(num_col);
+        simplex_->primalRayRecord().value.resize(num_col);
         for (HighsInt iCol = 0; iCol < num_col; iCol++)
-          ekk_instance_.primal_ray_record_.value[iCol] = primal_ray_value[iCol];
+          simplex_->primalRayRecord().value[iCol] = primal_ray_value[iCol];
       }
     } else {
       highsLogUser(options_.log_options, HighsLogType::kInfo,
@@ -1886,7 +1879,7 @@ HighsStatus Highs::getRangingInterface() {
                                     options_, timer_);
   solver_object.setProfiling(this->profiling_);
   solver_object.model_status_ = model_status_;
-  return getRangingData(this->ranging_, solver_object);
+  return simplex_->ranging(solver_object, this->ranging_);
 }
 
 HighsStatus Highs::getIisInterfaceReturn(
@@ -2103,7 +2096,7 @@ HighsStatus Highs::getIisInterface() {
       // kIisStrategyFromRay & options_.iis_strategy;
       false;
   const bool lp_option = kIisStrategyFromLp & options_.iis_strategy;
-  if (ray_option && !ekk_instance_.status_.has_invert) {
+  if (ray_option && !simplex_->hasInvert()) {
     // Model is known to be infeasible, and a dual ray option is
     // chosen, but it has no INVERT, presumably because infeasibility
     // detected in presolve, so solve without presolve
@@ -2135,7 +2128,7 @@ HighsStatus Highs::getIisInterface() {
                                          original_callback_active);
     }
   }
-  const bool has_dual_ray = ekk_instance_.dual_ray_record_.index != kNoRayIndex;
+  const bool has_dual_ray = simplex_->dualRayRecord().index != kNoRayIndex;
   if (ray_option && !has_dual_ray)
     highsLogUser(options_.log_options, HighsLogType::kWarning,
                  "No known dual ray from which to compute IIS\n");
@@ -2144,10 +2137,10 @@ HighsStatus Highs::getIisInterface() {
   if (ray_option) {
     assert(has_dual_ray);
     // Compute the dual ray to identify an infeasible subset of rows
-    assert(ekk_instance_.status_.has_invert);
+    assert(simplex_->hasInvert());
     assert(!lp.is_moved_);
     std::vector<double> rhs;
-    HighsInt iRow = ekk_instance_.dual_ray_record_.index;
+    HighsInt iRow = simplex_->dualRayRecord().index;
     rhs.assign(num_row, 0);
     rhs[iRow] = 1;
     std::vector<double> dual_ray_value(num_row);
@@ -3010,7 +3003,7 @@ void Highs::callLpKktCheck(const HighsLp& lp, const std::string& message) {
 }
 
 HighsStatus Highs::invertRequirementError(std::string method_name) const {
-  assert(!ekk_instance_.status_.has_invert);
+  assert(!simplex_->hasInvert());
   highsLogUser(options_.log_options, HighsLogType::kError,
                "No invertible representation for %s\n", method_name.c_str());
   return HighsStatus::kError;
