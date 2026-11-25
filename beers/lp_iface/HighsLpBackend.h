@@ -499,6 +499,22 @@ class HighsLpBackend : public LpSolverInterface {
          ipm_basis_cleanup_set = false;
   };
   LpReturn applyRequest(const LpSolveRequest& request, SavedOptions& saved);
+  // The thread policy of the settings (written only when it changes, not
+  // restored): every solve applies it first.
+  LpReturn applyThreadPolicy();
+  // The set-up of one solve: the request's options and the callback
+  // (applyRequest, armCallback), made by solveNative or, for a routed
+  // request, by the object when a solve reads them (BeersSimplexRequest::
+  // set_up); undone by the same call with begin false or when solveNative
+  // returns.
+  struct SetUp {
+    const LpSolveRequest* request = nullptr;
+    double work_stop = kLpInf;
+    SavedOptions* saved = nullptr;
+    bool applied = false;
+  };
+  SetUp set_up_;
+  static bool setUpOf(void* data, bool begin);
   void restoreRequest(const SavedOptions& saved);
   void armCallback(const LpSolveRequest& request, double native_work_stop);
   void disarmCallback();

@@ -1326,6 +1326,21 @@ HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
   // A rebuild that waited (option changed during a solve, or an engine
   // registered after this object was built)
   selectSimplexSolver();
+  // The caller's option set-up, here unless the implementation takes the
+  // request's hints by its own paths (it then sets up only a solve that
+  // reads the options)
+  struct SetUpScope {
+    const BeersSimplexRequest& request;
+    bool begun;
+    explicit SetUpScope(const BeersSimplexRequest& r) : request(r), begun(false) {}
+    ~SetUpScope() {
+      if (begun) request.set_up(request.set_up_data, false);
+    }
+  } set_up(request);
+  if (request.set_up && !simplex_->takesHints(request.hints)) {
+    if (!request.set_up(request.set_up_data, true)) return HighsStatus::kError;
+    set_up.begun = true;
+  }
   const BeersSimplexRequest effective = effectiveSimplexRequest(request);
   const bool own_path = simplex_->mayAnswerDirectly() &&
                         ownSimplexPathAdmissible(effective.entry);

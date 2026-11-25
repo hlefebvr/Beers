@@ -129,6 +129,15 @@ struct BeersSimplexRequest {
   // clock of its own): an own path that does not poll it leaves the
   // request to the skeleton.
   bool callback_required = false;
+  // The caller's set-up of the object for a solve that reads the options
+  // (nullptr: the caller made it before the call): an implementation that
+  // hands the request to the skeleton or to a path that reads its limits
+  // from the options calls set_up(set_up_data, true) first and
+  // set_up(set_up_data, false) after; an answer by its own path needs
+  // neither, the request carries the limits.  false back from the first
+  // call: the set-up failed, the request is not solved.
+  bool (*set_up)(void* data, bool begin) = nullptr;
+  void* set_up_data = nullptr;
 };
 
 // How the last solve was answered, beyond the object's model status and

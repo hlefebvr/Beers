@@ -280,6 +280,9 @@ class BeersLpRoutes {
   // Which vector: 0 column values, 1 column duals, 2 row values, 3 row
   // duals.
   const std::vector<double>* vector(int which) const;
+  // Whether vector(which) has an answer, without exporting it (the engine
+  // forms its duals and row values only when they are read).
+  bool holdsVector(int which) const;
   bool objectiveValue(double& value) const;
   // Mutable access (copy before mutate on a shared engine state): nullptr
   // when the host's own vector is the answer.
@@ -300,7 +303,8 @@ class BeersLpRoutes {
                   const LpSparseVector* binv_row, LpReturn& status);
   bool tableauRowDense(LpIndex position, double* row, const double* binv_row,
                        LpReturn& status);
-  bool tableauColumn(LpIndex col, LpSparseVector& column, LpReturn& status);
+  // The dense column (num_row entries, every one written).
+  bool tableauColumnDense(LpIndex col, double* column, LpReturn& status);
   // The engine makes no steepest-edge claim: true (no weights) while the
   // routes hold the live state.
   bool noDualEdgeWeights() const;

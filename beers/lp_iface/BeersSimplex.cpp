@@ -749,7 +749,7 @@ void BeersSimplex::exportParts(uint8_t parts, HighsSolution& solution,
       if ((v = routes_->vector(3))) solution.row_dual = *v;
     }
     if ((routed & kBeersSimplexPartBasis) && routes_->holdsBasis()) {
-      LpBasis held;
+      LpBasis& held = exported_;
       routes_->exportBasis(held);
       basis.col_status.resize(held.col_status.size());
       for (size_t j = 0; j < held.col_status.size(); ++j)
@@ -1797,7 +1797,7 @@ void BeersSimplex::syncObject() {
   } vectors[2] = {{kBeersSimplexPartPrimal, 0, 2},
                   {kBeersSimplexPartDual, 1, 3}};
   for (const auto& v : vectors) {
-    if (routes_->vector(v.a) || routes_->vector(v.b)) {
+    if (routes_->holdsVector(v.a) || routes_->holdsVector(v.b)) {
       routes_pending_ |= v.part;
     } else if (routes_pending_ & v.part) {
       // The object's own vectors are the answer again (at the LP's
@@ -2040,6 +2040,24 @@ HighsStatus BeersSimplex::hostSolve(BeersSimplexResolveState& state,
                                     const BeersSimplexRequest& request,
                                     const BeersLpRoutes::HostSolve& host_solve) {
   const auto start = std::chrono::steady_clock::now();
+  // The caller's set-up of the options this solve reads, undone on every
+  // exit
+  struct SetUpScope {
+    const BeersSimplexRequest& caller;
+    bool begun;
+    explicit SetUpScope(const BeersSimplexRequest& r) : caller(r), begun(false) {}
+    ~SetUpScope() {
+      if (begun) caller.set_up(caller.set_up_data, false);
+    }
+  } set_up(state.caller_request);
+  if (state.caller_request.set_up) {
+    if (!state.caller_request.set_up(state.caller_request.set_up_data, true)) {
+      routes_->afterHostSolve(host_solve, LpSolveResult(), 0.0);
+      syncObject();
+      return HighsStatus::kError;
+    }
+    set_up.begun = true;
+  }
   // A cold start: the object's solver state goes, the routes keep theirs
   if (state.caller_request.start == BeersSimplexStart::kCold) {
     keep_retained_ = true;
@@ -2140,7 +2158,7 @@ void BeersSimplex::endBasisOffer() {
 }
 
 bool BeersSimplex::offerBasisToRoutes(const HighsBasis& basis) {
-  LpBasis offered;
+  LpBasis& offered = offered_;
   beers_simplex_detail::fromHighsBasis(basis, offered);
   if (offered_tag_.kind != 0) {
     offered.payload_backend = LpBackendKind(offered_tag_.kind);
@@ -2290,18 +2308,17 @@ bool BeersSimplex::reducedColumn(const HighsLp& lp, const HighsInt col,
                                  double* col_vector, HighsInt* num_nz,
                                  HighsInt* indices, HighsStatus& status) {
   if (!routes_ || !routes_->hasLive()) return false;
-  LpSparseVector column;
   LpReturn lp_status = LpReturn::kOk;
-  routes_->tableauColumn(LpIndex(col), column, lp_status);
+  routes_->tableauColumnDense(LpIndex(col), col_vector, lp_status);
   status = lp_status == LpReturn::kOk ? HighsStatus::kOk : HighsStatus::kError;
-  if (lp_status != LpReturn::kOk) return true;
-  for (HighsInt i = 0; i < lp.num_row_; ++i)
-    col_vector[i] = column.array[size_t(i)];
   if (num_nz) {
-    *num_nz = column.count;
-    if (indices)
-      for (HighsInt k = 0; k < column.count; ++k)
-        indices[k] = column.index[size_t(k)];
+    *num_nz = 0;
+    if (lp_status == LpReturn::kOk)
+      for (HighsInt i = 0; i < lp.num_row_; ++i)
+        if (col_vector[i] != 0) {
+          if (indices) indices[*num_nz] = i;
+          ++*num_nz;
+        }
   }
   return true;
 }

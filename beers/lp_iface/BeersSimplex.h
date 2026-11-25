@@ -306,6 +306,12 @@ class BeersSimplex : public BeersSimplexSolver {
   // is store_ then.
   bool routes_hold_basis_ = false;
   HighsBasis store_;
+  // The neutral form of a basis offered to the routes (capacity kept
+  // between offers)
+  LpBasis offered_;
+  // The routes' basis on its way to the object's (exportParts; capacity
+  // kept between exports)
+  LpBasis exported_;
   // Parts pending because the routes answer them (the others pending are
   // the direct path's held parts).
   uint8_t routes_pending_ = 0;

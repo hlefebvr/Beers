@@ -171,9 +171,10 @@ static bool solvesBySimplex(LpMethod method, const HighsOptions& options) {
 }
 
 // The object's per-solve request for one solve of the request through the
-// given entry. Its limits are also in the options (applyRequest), and the
-// object completes them with the options it holds; the work stop and the
-// interrupt flag act through the callback (armCallback).
+// given entry. Its limits are also in the options (applyRequest) once the
+// solve is set up, and the object completes them with the options it
+// holds; on the object's paths that read the options, the work stop and
+// the interrupt flag act through the callback (armCallback).
 static BeersSimplexRequest simplexRequest(HighsLpEntry entry,
                                           const LpSolveRequest& request) {
   BeersSimplexRequest simplex_request;
@@ -1229,6 +1230,12 @@ LpReturn HighsLpBackend::applyRequest(const LpSolveRequest& request,
         break;
     }
   }
+  return returnFromHighs(status);
+}
+
+LpReturn HighsLpBackend::applyThreadPolicy() {
+  const HighsOptions& options = highs_.getOptions();
+  HighsStatus status = HighsStatus::kOk;
   // Thread policy: applied at solve time, not restored (the next solve sets
   // it again; beers/mip/HighsAuxiliarySolve.h).  Only an actual change is
   // written: setOptionValue is a linear option-name scan, and the λ-cleanup
@@ -1480,6 +1487,7 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
     ~RequestScope() {
       self.disarmCallback();
       self.restoreRequest(saved);
+      self.set_up_ = SetUp();
       self.interrupt_ = nullptr;
       self.work_stop_ = kLpInf;
     }
@@ -1493,19 +1501,35 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
                  std::chrono::duration<double>(
                      std::chrono::steady_clock::now() - whole_start)
                      .count());
-  if (applyRequest(native_request, scope.saved) == LpReturn::kError) {
+  // An LP whose simplex solver has routes of its own: every request goes
+  // to them first (they take the start, the method and the limits from
+  // the request, and leave what they do not take to the object).  Such a
+  // request, when it carries everything it sets (a simplex solve), leaves
+  // the options and the callback to the object's set-up call (setUpOf),
+  // made only for a solve that reads them; any other request sets them up
+  // here.
+  const bool routed = lp_iface_highs::takesAnyHints(highs_);
+  const bool deferred_set_up =
+      routed &&
+      lp_iface_highs::solvesBySimplex(request.method, highs_.getOptions()) &&
+      request.crossover == LpToggle::kDefault &&
+      request.crossover_cleanup != LpToggle::kOff &&
+      request.ipm_iteration_limit >= kLpCountInf;
+  const bool threads_ok = applyThreadPolicy() != LpReturn::kError;
+  set_up_.request = &native_request;
+  set_up_.work_stop = native_work_stop;
+  set_up_.saved = &scope.saved;
+  set_up_.applied = false;
+  if (!threads_ok || (!deferred_set_up && !setUpOf(this, true))) {
     result.status = LpStatus::kError;
     result.call_status = LpReturn::kError;
     result.native_status = -1;
     return LpReturn::kError;
   }
-  // An LP whose simplex solver has routes of its own: every request goes
-  // to them first (they take the start, the method and the limits from
-  // the request, and leave what they do not take to the object).
-  const bool routed = lp_iface_highs::takesAnyHints(highs_);
   // After the options are in, so a refused request leaves the basis alone.
   if (request.start == LpStart::kCold && !routed) highs_.clearSolver();
-  armCallback(native_request, native_work_stop);
+  work_stop_fired_ = false;
+  interrupt_fired_ = false;
   // Under the auxiliary and the block clock the presolve is counted work,
   // so a work stop bounds it too: what is left of the stop, in presolve
   // units.
@@ -1541,10 +1565,14 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
     // A callback chain must see every iteration: the routes leave the
     // request to the object's own solve
     simplex_request.callback_required = bool(chain_);
-    if (routed && native_work_stop < kLpInf) {
-      simplex_request.work_stop = native_work_stop;
-      simplex_request.work_clock = &HighsLpBackend::workClockOf;
-      simplex_request.work_clock_data = this;
+    if (deferred_set_up) {
+      simplex_request.set_up = &HighsLpBackend::setUpOf;
+      simplex_request.set_up_data = this;
+      if (native_work_stop < kLpInf) {
+        simplex_request.work_stop = native_work_stop;
+        simplex_request.work_clock = &HighsLpBackend::workClockOf;
+        simplex_request.work_clock_data = this;
+      }
     }
     call_status = highs_.resolve(simplex_request);
   } else {
@@ -1558,6 +1586,24 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
   fillResult(call_status, result);
   result.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now()-whole_start).count();
   return result.call_status;
+}
+
+bool HighsLpBackend::setUpOf(void* data, const bool begin) {
+  HighsLpBackend& self = *static_cast<HighsLpBackend*>(data);
+  SetUp& set_up = self.set_up_;
+  if (set_up.request == nullptr || set_up.applied == begin) return true;
+  if (begin) {
+    set_up.applied = true;
+    if (self.applyRequest(*set_up.request, *set_up.saved) == LpReturn::kError)
+      return false;
+    self.armCallback(*set_up.request, set_up.work_stop);
+  } else {
+    set_up.applied = false;
+    self.disarmCallback();
+    self.restoreRequest(*set_up.saved);
+    *set_up.saved = SavedOptions();
+  }
+  return true;
 }
 
 double HighsLpBackend::workClockOf(const void* data) {

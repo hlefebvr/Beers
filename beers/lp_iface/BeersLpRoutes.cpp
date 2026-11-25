@@ -778,6 +778,11 @@ const std::vector<double>* BeersLpRoutes::vector(int which) const {
   }
 }
 
+bool BeersLpRoutes::holdsVector(int which) const {
+  return unanswered_ || (which == 0 && clean_->current()) ||
+         bool(route_->live);
+}
+
 bool BeersLpRoutes::objectiveValue(double& value) const {
   if (unanswered_) {
     value = unanswered_result_.objective;
@@ -899,18 +904,16 @@ bool BeersLpRoutes::tableauRowDense(LpIndex position, double* row,
   return true;
 }
 
-bool BeersLpRoutes::tableauColumn(LpIndex col, LpSparseVector& column,
-                                  LpReturn& status) {
+bool BeersLpRoutes::tableauColumnDense(LpIndex col, double* column,
+                                       LpReturn& status) {
   if (!route_->live) return false;
   const LpIndex num_row = host_.numRows();
-  lp_iface_beers_routes::prepareDense(num_row, column);
-  if (!route_->live->tableauColumn(col, column.array.data())) {
-    std::fill(column.array.begin(), column.array.end(), 0);
+  std::fill(column, column + num_row, 0.0);
+  if (!route_->live->tableauColumn(col, column)) {
+    std::fill(column, column + num_row, 0.0);
     status = LpReturn::kError;
     return true;
   }
-  for (int i = 0; i < num_row; ++i)
-    if (column.array[i] != 0) column.index[column.count++] = i;
   status = LpReturn::kOk;
   return true;
 }
