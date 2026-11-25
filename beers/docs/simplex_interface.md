@@ -38,15 +38,22 @@ will be `BeersSimplex`.
 
 ### Model edits
 
-The object calls exactly one hook after each edit of its LP, once its
-model and its `HighsBasis` are edited: `lp` has the new dimensions and
-data. Index collections name the edited entries; for deletions they are
-in the index space before the edit (`dimension_` = the old size; a mask
-is still the deletion mask, the object rewrites it to new indices only
-after the hook). Added data is the tail of `lp`; the new matrix entries
-are passed on their own as well, column-wise for columns and row-wise for
-rows, scaled by `lp.scale_` when `lp.scale_.has_scaling` (only the
-built-in ever sets that record).
+After each edit of its LP that changes columns, rows, bounds, costs, a
+coefficient or scaling, the object calls one hook, once its model and its
+`HighsBasis` are edited: `lp` has the new dimensions and data. Index
+collections name the edited entries; for deletions they are in the index
+space before the edit (`dimension_` = the old size). A deletion mask is
+valid during the call only: the object rewrites `mask_` to new indices
+right after the hook, so an implementation copies it and keeps no
+pointer. Added data is the tail of `lp`; the new matrix entries are passed
+on their own as well, column-wise for columns and row-wise for rows,
+scaled by `lp.scale_` when `lp.scale_.has_scaling` (only the built-in ever
+sets that record). `onChangeCoefficient` instead gets the value as stored
+in `lp`, unscaled (0 when dropped as small), and no basis: when the column
+is basic the object has already marked its basis alien (`alien`,
+`was_alien`). The bound hooks get the object's basis with the statuses of
+the changed nonbasic entries set for the new bounds only when that basis is
+valid; otherwise it is passed unchanged.
 
 | hook | object edit | built-in |
 |---|---|---|
@@ -70,10 +77,17 @@ derivation is the same function of bounds and status that the object's
 loops used to apply, so the moves are unchanged. `clearSolver` calls
 `clear()`, `invalidateEkk` calls `invalidate()`.
 
-Objective sense and offset changes have no hook: no simplex is told of
-them today (the built-in reads the sense when the LP is moved in for a
-solve). A second implementation reads them from `solver_object.lp_` at
-the next solve.
+Edits without a hook today, because the built-in needs none:
+`changeObjectiveSense` and `changeObjectiveOffset` (the built-in rebuilds
+its costs from the LP, sense included, when the LP is moved in for the
+next solve; the offset never enters the simplex), `changeColsIntegrality`
+(no simplex reads integrality) and `passHessian` (QP data; it calls
+`clearSolver`, which reaches the solver as `clear()`). A second
+implementation with an incremental edit log needs hooks for the first
+three before it can keep state across them: a sense flip negates its
+costs and so its duals (the composite above the object drops its engine
+state on a sense or offset change today). They are to be added with that
+implementation, not before.
 
 #### What an implementation with an edit log gets
 

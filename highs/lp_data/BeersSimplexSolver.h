@@ -61,14 +61,22 @@ class BeersSimplexSolver {
   // the last solve did not set one
   virtual bool pivotThresholdAfterSolve(double& threshold) const = 0;
 
-  // Model edits. The object calls exactly one of these after each
-  // edit of its LP, once the LP and the object's basis are edited, so
-  // lp has the new dimensions and data. Index collections name the
-  // edited entries; for deletions they are in the index space before
-  // the edit, with dimension_ the old size. Added data is the full
-  // LP's tail, with the new matrix entries also passed on their own
-  // (column-wise for columns, row-wise for rows; scaled by lp.scale_
-  // when lp.scale_.has_scaling).
+  // Model edits. After each edit of its LP that changes columns, rows,
+  // bounds, costs, a coefficient or scaling, the object calls one of
+  // these, once the LP and the object's basis are edited, so lp has
+  // the new dimensions and data. Not notified (the built-in reads them
+  // from the LP when it is moved in for the next solve): objective sense
+  // and offset changes and integrality changes; passHessian clears the
+  // solver through clear(). An implementation keeping an incremental
+  // edit log needs hooks for those first (see simplex_interface.md).
+  //
+  // Index collections name the edited entries. For deletions they are
+  // in the index space before the edit, with dimension_ the old size;
+  // a mask is the deletion mask during the call only (the object
+  // rewrites mask_ to new indices right after it), so copy it, do not
+  // keep a pointer. Added data is the tail of lp; the new matrix entries
+  // are also passed on their own (column-wise for columns, row-wise for
+  // rows), scaled by lp.scale_ when lp.scale_.has_scaling.
   virtual void onAddCols(const HighsLp& lp, const HighsBasis& basis,
                          const HighsSparseMatrix& new_cols) = 0;
   virtual void onAddRows(const HighsLp& lp, const HighsBasis& basis,
@@ -79,13 +87,18 @@ class BeersSimplexSolver {
                             const HighsIndexCollection& deleted) = 0;
   virtual void onChangeCosts(const HighsLp& lp,
                              const HighsIndexCollection& changed) = 0;
-  // Bound changes; nonbasic entries of basis have their status for the
-  // new bounds already
+  // Bound changes. When the object's basis is valid, its nonbasic
+  // entries in changed already have their status for the new bounds;
+  // otherwise basis is passed unchanged.
   virtual void onChangeColBounds(const HighsLp& lp, const HighsBasis& basis,
                                  const HighsIndexCollection& changed) = 0;
   virtual void onChangeRowBounds(const HighsLp& lp, const HighsBasis& basis,
                                  const HighsIndexCollection& changed) = 0;
-  // value is the coefficient as stored (0 when it was dropped as small)
+  // value is the coefficient as stored in lp (unscaled, unlike the add
+  // hooks' entries; 0 when it was dropped as small). No basis is
+  // passed: when col is basic the object has already marked its basis
+  // alien (basis_.alien, basis_.was_alien), since the basis matrix
+  // changed.
   virtual void onChangeCoefficient(const HighsLp& lp, HighsInt row,
                                    HighsInt col, double value) = 0;
   // A column or row multiplied by scale_value (nonzero; a negative
