@@ -884,16 +884,16 @@ if(BUILD_BEERS)
   # The cold route (bilevel_node_lp_cold_solves): the root LP's first solve,
   # the strong-duality block's LPs and the repair LP's cold solve on the
   # engine, under both relaxations; the reference optimum, at least one
-  # cold solve answered and none declined.
+  # cold solve answered and none unanswered.
   _beers_test(beers_lp_cold_solves_general20-20-10-20-20-4
             "benchmark-interdiction/general20-20-10-20-20-4" 60 "_lp-lp"
             --threads 1 --require-optimal --solver-arg=-V
-            --require "^ +cold: [0-9]+ offered, [1-9][0-9]* answered, 0 declined")
+            --require "^ +cold: [0-9]+ offered, [1-9][0-9]* answered, 0 unanswered")
   _beers_test(beers_lp_cold_solves_miblp_20_15_50_0110_10_10
             "benchmark-pure-integer/miblp_20_15_50_0110_10_10" 60 "_mip-lp"
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum -165.947368 --solver-arg=-V
-            --require "^ +cold: [0-9]+ offered, [1-9][0-9]* answered, 0 declined")
+            --require "^ +cold: [0-9]+ offered, [1-9][0-9]* answered, 0 unanswered")
 
   # The split between the built-in simplex and the node-LP engine.  With
   # bilevel_simplex_solver=beers-lp and every per-class control at its

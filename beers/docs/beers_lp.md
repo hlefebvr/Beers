@@ -1551,6 +1551,9 @@ is an `LpSolverInterface` of the selected backend; with
   backend's basis store, so the next shaped request starts the engine from
   it (section 4.1, starts). Until 2026-11-25 the built-in simplex solved
   the request in the same call (the fallback).
+- An LP without rows is the engine's too (an empty basis matrix): until
+  2026-11-25 the tree routes refused a workspace for it and the built-in
+  simplex answered (a unit model of `beers_unit_compl_branching`).
 - What the callers do with it (checked 2026-11-25 by runs that drop a share
   of the engine's answers, both modes): the node LP (`HighsLpRelaxation::run`)
   takes the error path: once more from scratch with LP presolve (the cold
