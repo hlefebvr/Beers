@@ -126,6 +126,15 @@ namespace beers { namespace core {
   inline bool beers_lp_selected(const FeatureControlFields& f)
   { return f.bilevel_simplex_solver == "beers-lp"; }
 
+  /// The default of bilevel_simplex_solver for the option sets created
+  /// from now on in this process: the built-in default ("beers-lp")
+  /// unless a test harness pins its whole process to another value before
+  /// it creates any (the HiGHS check/ suite pins "highs" in
+  /// check/TestMain.cpp, so that it tests the built-in simplex).  Not an
+  /// option: no solver entry or environment sets it, and the documented
+  /// default (feature_control_default) stays the built-in one.
+  void set_simplex_solver_process_default(const std::string& value);
+
   enum class FeatureControlType
   {
     kBool,

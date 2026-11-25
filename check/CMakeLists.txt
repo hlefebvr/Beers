@@ -22,9 +22,15 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
 
   configure_file(${PROJECT_SOURCE_DIR}/check/HCheckConfig.h.in ${HIGHS_BINARY_DIR}/HCheckConfig.h)
 
+  # The instance tests check the built-in simplex (iteration counts
+  # included): they pin bilevel_simplex_solver to highs, as TestMain.cpp
+  # pins the unit tests.
   FILE(WRITE ${CMAKE_BINARY_DIR}/testoptions.txt
   "mip_rel_gap=0.0
-  mip_abs_gap=0.0")
+  mip_abs_gap=0.0
+  bilevel_simplex_solver=highs")
+  FILE(WRITE ${CMAKE_BINARY_DIR}/testoptions-lp.txt
+  "bilevel_simplex_solver=highs")
 
   # Make test executable
   set(TEST_SOURCES
@@ -427,10 +433,10 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       foreach(setting ${settings})
           if (FAST_BUILD)
             add_test(NAME ${name}${setting} COMMAND $<TARGET_FILE:highs-bin> ${setting}
-                ${inst})
+                --options_file ${CMAKE_BINARY_DIR}/testoptions-lp.txt ${inst})
           else()
             add_test(NAME ${name}${setting} COMMAND $<TARGET_FILE:highs> ${setting}
-                ${inst})
+                --options_file ${CMAKE_BINARY_DIR}/testoptions-lp.txt ${inst})
           endif()
 
           set_tests_properties (${name}${setting} PROPERTIES
