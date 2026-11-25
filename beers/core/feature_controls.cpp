@@ -35,7 +35,7 @@ namespace beers::core
            bool parallel = false)
     {
       return {name, FeatureControlType::kBool, field, nullptr, nullptr, 0,
-              description, replaces, requires, parallel, nullptr};
+              description, replaces, requires, parallel, nullptr, false};
     }
 
     FeatureControl
@@ -44,7 +44,7 @@ namespace beers::core
          const char* requires = "")
     {
       return {name, FeatureControlType::kMask, nullptr, field, nullptr, max,
-              description, replaces, requires, false, nullptr};
+              description, replaces, requires, false, nullptr, false};
     }
 
     FeatureControl
@@ -52,8 +52,28 @@ namespace beers::core
              std::vector<std::string> (*known_values)())
     {
       return {name, FeatureControlType::kString, nullptr, nullptr, field, 0,
-              description, "", "", false, known_values};
+              description, "", "", false, known_values, false};
     }
+
+    // A string control whose values are exactly `values()`: any other
+    // value is an options error.
+    FeatureControl
+    choice(const char* name, std::string F::*field, const char* description,
+           std::vector<std::string> (*values)())
+    {
+      return {name, FeatureControlType::kString, nullptr, nullptr, field, 0,
+              description, "", "", false, values, true};
+    }
+
+    std::vector<std::string>
+    simplex_solvers()
+    {
+      return {"beers-lp", "highs"};
+    }
+
+    // What a node-LP control needs: the Beers LP engine as the simplex
+    // solver.
+    const char* const kNeedsBeersLp = "bilevel_simplex_solver=beers-lp";
 
     // Environment variables removed earlier without a replacement option:
     // their value is fixed in the code now.  They stay here so that a
@@ -117,10 +137,10 @@ namespace beers::core
       "HBS_PIN_TIE_SCALE", "HBS_PIN_TIE_SCALE_LARGE", "HBS_PIN_UNBOXED_TOL",
       "HBS_PIN_UNBOXED_TOL_LARGE", "HBS_PROBE_CAPOUT_MISSRUN",
       "HBS_PROBE_VALUE_GATE",
-      // The probe route's wall-rate guard (removed with the option
-      // bilevel_node_lp_probe_guard): the engine answers every probe LP.
-      "HBS_PIN_PROBE_GUARD", "BEERS_LP_PROBE_GUARD_RATIO",
-      "BEERS_LP_PROBE_GUARD_ITERS", "BEERS_LP_PROBE_GUARD_FLOOR_US",
+      // The sample parameters of the probe route's removed wall-rate
+      // guard: the engine answers every probe LP.
+      "BEERS_LP_PROBE_GUARD_RATIO", "BEERS_LP_PROBE_GUARD_ITERS",
+      "BEERS_LP_PROBE_GUARD_FLOOR_US",
     };
 
     // What the retired-variable error adds for a variable whose value meant
@@ -313,74 +333,76 @@ namespace beers::core
       on_off("bilevel_parallel_tree", &F::bilevel_parallel_tree,
              "Parallel tree search on spare threads",
              "--serial-tree --parallel-tree", "", true),
-      // Node-LP engine.
-      on_off("bilevel_node_lp_engine", &F::bilevel_node_lp_engine,
-             "Node-LP engine: the sparse dual simplex engine answers the "
-             "pair-tree node LPs and the root probe's LPs, beside the HiGHS "
-             "LP solver; off leaves every LP to the HiGHS LP solver",
-             "HBS_PIN_NODE_LP --lp-node-engine"),
+      // Simplex solver.
+      choice("bilevel_simplex_solver", &F::bilevel_simplex_solver,
+             "Simplex solver: \"beers-lp\" (the Beers LP engine, a sparse "
+             "dual simplex, answers the pair-tree node LPs, the root probe's "
+             "LPs and the LP classes of the bilevel_node_lp_* controls, "
+             "beside the HiGHS LP solver) or \"highs\" (every LP goes to "
+             "the built-in HiGHS simplex alone)",
+             &simplex_solvers),
       on_off("bilevel_node_lp_cleanup_lane",
              &F::bilevel_node_lp_cleanup_lane,
              "Node-LP engine: the cleanup lane answers the dual clean-up's "
              "LPs (and the face LP of the face branching point)",
-             "HBS_PIN_CLEANUP", "bilevel_node_lp_engine"),
+             "", kNeedsBeersLp),
       on_off("bilevel_node_lp_face_lane", &F::bilevel_node_lp_face_lane,
              "Node-LP engine: the face LP of the face and auto branching "
              "points goes to the cleanup lane",
-             "HBS_PIN_FACE_LP",
-             "bilevel_node_lp_engine bilevel_node_lp_cleanup_lane"),
+             "",
+             "bilevel_simplex_solver=beers-lp bilevel_node_lp_cleanup_lane"),
       on_off("bilevel_node_lp_root_resolves",
              &F::bilevel_node_lp_root_resolves,
              "Node-LP engine: the root LP's warm re-solves after its first "
              "solve (separation rounds, cut aging, bound tightening) go to "
              "the engine on pure-pair models",
-             "", "bilevel_node_lp_engine"),
+             "", kNeedsBeersLp),
       on_off("bilevel_node_lp_mip_trees", &F::bilevel_node_lp_mip_trees,
              "Node-LP engine: the tree node LPs of models with integer "
              "columns or without complementarity pairs, of sub-MIP trees, "
              "and their strong-branching trials go to the engine",
-             "", "bilevel_node_lp_engine"),
+             "", kNeedsBeersLp),
       on_off("bilevel_node_lp_dives", &F::bilevel_node_lp_dives,
              "Node-LP engine: the node LPs of heuristic searches on LP "
              "copies (complementarity neighbourhood search, heuristic "
              "dives) go to the engine, within their work budget",
-             "", "bilevel_node_lp_engine"),
+             "", kNeedsBeersLp),
       on_off("bilevel_node_lp_cold_solves",
              &F::bilevel_node_lp_cold_solves,
              "Node-LP engine: the first solve of the main MIP's root LP "
              "after a model load goes to the engine, behind the LP presolve "
              "when the solve runs with it",
-             "", "bilevel_node_lp_engine"),
+             "", kNeedsBeersLp),
       on_off("bilevel_node_lp_heuristic_lps",
              &F::bilevel_node_lp_heuristic_lps,
              "Node-LP engine: the auxiliary LPs of the dual vertex search, "
              "the completion and the polish heuristic go to the engine",
-             "", "bilevel_node_lp_engine"),
+             "", kNeedsBeersLp),
       on_off("bilevel_node_lp_padm_blocks",
              &F::bilevel_node_lp_padm_blocks,
              "Node-LP engine: the continuous linear block LPs of the PADM "
              "heuristic go to the engine",
-             "", "bilevel_node_lp_engine"),
+             "", kNeedsBeersLp),
       on_off("bilevel_node_lp_strategy_cut_lps",
              &F::bilevel_node_lp_strategy_cut_lps,
              "Node-LP engine: the Kelley LP of the strategy-value root cuts "
              "goes to the engine",
-             "", "bilevel_node_lp_engine"),
+             "", kNeedsBeersLp),
       on_off("bilevel_node_lp_follower_check",
              &F::bilevel_node_lp_follower_check,
              "Node-LP engine: the direction LP of the follower unboundedness "
              "check goes to the engine",
-             "", "bilevel_node_lp_engine"),
+             "", kNeedsBeersLp),
       on_off("bilevel_node_lp_user_duals",
              &F::bilevel_node_lp_user_duals,
              "Node-LP engine: the dual completion LP of the user-heuristic "
              "services goes to the engine",
-             "", "bilevel_node_lp_engine"),
+             "", kNeedsBeersLp),
       on_off("bilevel_node_lp_repair_lps",
              &F::bilevel_node_lp_repair_lps,
              "Node-LP engine: the re-solves of the repair LP of a rejected "
              "incumbent candidate go to the engine",
-             "", "bilevel_node_lp_engine"),
+             "", kNeedsBeersLp),
       selector("bilevel_node_relaxation", &F::bilevel_node_relaxation,
                "Node relaxation of the tree search: a name registered with "
                "beers::registerNodeRelaxation (beers/node); \"default\" is "
@@ -480,25 +502,49 @@ namespace beers::core
     return feature_control_value(kDefaults, control);
   }
 
-  std::vector<std::pair<std::string, bool>>
-  node_lp_engine_controls(const FeatureControlFields& fields)
+  std::vector<std::pair<std::string, std::string>>
+  simplex_solver_controls(const FeatureControlFields& fields)
   {
-    static const std::string kEngine = "bilevel_node_lp_engine";
-    std::vector<std::pair<std::string, bool>> out;
+    static const std::string kSolver = "bilevel_simplex_solver";
+    std::vector<std::pair<std::string, std::string>> out;
     for (const FeatureControl& c : feature_controls())
       {
-        if (c.type != FeatureControlType::kBool) continue;
-        bool engine_control = kEngine == c.name;
+        bool solver_control = kSolver == c.name;
         const std::string needs(c.requires);
-        for (std::size_t start = 0; !engine_control && start < needs.size();)
+        for (std::size_t start = 0; !solver_control && start < needs.size();)
           {
             std::size_t end = needs.find(' ', start);
             if (end == std::string::npos) end = needs.size();
-            engine_control = needs.compare(start, end - start, kEngine) == 0;
+            const std::string need = needs.substr(start, end - start);
+            solver_control = need.substr(0, need.find('=')) == kSolver;
             start = end + 1;
           }
-        if (engine_control) out.emplace_back(c.name, fields.*c.bool_field);
+        if (solver_control)
+          out.emplace_back(c.name, feature_control_value(fields, c));
       }
+    return out;
+  }
+
+  bool
+  feature_control_value_allowed(const FeatureControl& control,
+                                const std::string& value)
+  {
+    if (control.type != FeatureControlType::kString || !control.closed ||
+        !control.known_values)
+      return true;
+    const std::vector<std::string> values = control.known_values();
+    return std::find(values.begin(), values.end(), value) != values.end();
+  }
+
+  std::string
+  feature_control_values_text(const FeatureControl& control)
+  {
+    if (!control.known_values) return "";
+    const std::vector<std::string> values = control.known_values();
+    std::string out;
+    for (std::size_t i = 0; i < values.size(); ++i)
+      out += std::string(i == 0 ? "" : i + 1 == values.size() ? " or " : ", ") +
+             "\"" + values[i] + "\"";
     return out;
   }
 
@@ -548,8 +594,14 @@ namespace beers::core
     if (!control_on(fields, c)) return "";
     for (const std::string& r : split_names(c.requires))
       {
-        const FeatureControl* dep = find_feature_control(r);
-        if (dep && !control_on(fields, *dep)) return "needs " + r;
+        // `name=value`: a string control that must have that value.
+        const std::size_t eq = r.find('=');
+        const FeatureControl* dep = find_feature_control(r.substr(0, eq));
+        if (!dep) continue;
+        if (eq != std::string::npos
+                ? feature_control_value(fields, *dep) != r.substr(eq + 1)
+                : !control_on(fields, *dep))
+          return "needs " + r;
       }
     return "";
   }

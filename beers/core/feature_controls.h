@@ -1,7 +1,8 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  The solver's feature controls: one on/off option (or bit mask,
-///         or the name of a registered implementation) per feature,
+///         or the name of a registered implementation, or one of a fixed
+///         list of values) per feature,
 ///         registered as ordinary HiGHS options.
 ///
 ///         FeatureControlFields is a base of HighsOptionsStruct, so every
@@ -80,8 +81,9 @@ namespace beers { namespace core {
     bool bilevel_pair_restarts = true;
     bool bilevel_root_lp_race = true;
     bool bilevel_parallel_tree = true;
-    // Node-LP engine.
-    bool bilevel_node_lp_engine = true;
+    // Simplex solver: "beers-lp" (the Beers LP engine) or "highs" (the
+    // built-in HiGHS simplex alone).
+    std::string bilevel_simplex_solver = "beers-lp";
     bool bilevel_node_lp_cleanup_lane = true;
     bool bilevel_node_lp_face_lane = true;
     bool bilevel_node_lp_root_resolves = true;
@@ -119,6 +121,11 @@ namespace beers { namespace core {
   inline bool compl_node_cuts_lane(const FeatureControlFields& f)
   { return f.bilevel_compl_node_cuts; }
 
+  /// True iff the run selects the Beers LP engine as its simplex solver
+  /// (bilevel_simplex_solver=beers-lp).
+  inline bool beers_lp_selected(const FeatureControlFields& f)
+  { return f.bilevel_simplex_solver == "beers-lp"; }
+
   enum class FeatureControlType
   {
     kBool,
@@ -140,14 +147,18 @@ namespace beers { namespace core {
     /// it is an error that names this control (retired_environment_error).
     const char* replaces;
     /// Controls this one needs on (nonzero), space-separated: with one of
-    /// them off it has no effect, and the banner says so.
+    /// them off it has no effect, and the banner says so.  A string control
+    /// is named with the value it needs (`name=value`).
     const char* requires;
     /// A parallel control: it acts only when the run has more than one
     /// thread.  An explicit `on` in a single-threaded run is a usage error.
     bool parallel;
     /// kString only: the names the run can use (nullptr: any).  A value not
-    /// among them falls back to the default, and the banner says so.
+    /// among them falls back to the default, and the banner says so; for a
+    /// `closed` control it is an options error instead.
     std::vector<std::string> (*known_values)();
+    /// kString only: known_values is the complete list of values.
+    bool closed;
   };
 
   /// Every control, in the order the options list them.
@@ -169,12 +180,22 @@ namespace beers { namespace core {
   /// The default value of `control`, in the same form.
   std::string feature_control_default(const FeatureControl& control);
 
-  /// The node-LP engine controls of `fields` by option name: the engine
-  /// switch and every on/off control that needs it.  A solver object the
-  /// solve builds for a sub-problem takes them from its host, so the LPs
-  /// inside it are routed as the host's.
-  std::vector<std::pair<std::string, bool>>
-  node_lp_engine_controls(const FeatureControlFields& fields);
+  /// The simplex solver controls of `fields` by option name, with their
+  /// values as option strings: bilevel_simplex_solver and every on/off
+  /// control that needs it.  A solver object the solve builds for a
+  /// sub-problem takes them from its host, so the LPs inside it are routed
+  /// as the host's.
+  std::vector<std::pair<std::string, std::string>>
+  simplex_solver_controls(const FeatureControlFields& fields);
+
+  /// False iff `value` is not one of the values of the closed string
+  /// control `control` (an options error); true for any other control.
+  bool feature_control_value_allowed(const FeatureControl& control,
+                                     const std::string& value);
+
+  /// The values of a closed string control, for an error message:
+  /// `"a" or "b"`.
+  std::string feature_control_values_text(const FeatureControl& control);
 
   /// True iff every control has the same value in `a` and `b`.
   bool feature_controls_equal(const FeatureControlFields& a,

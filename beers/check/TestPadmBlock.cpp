@@ -132,7 +132,7 @@ static void same(const PadmBlock& block, const Highs& ref,
 // The standard backend alone for `block` (no request offered to the
 // engine): the cases that compare against a solver object bitwise.
 static void standardBackend(PadmBlock& block) {
-  check(block.set_control("bilevel_node_lp_padm_blocks", false),
+  check(block.set_control("bilevel_node_lp_padm_blocks", "off"),
         "no control bilevel_node_lp_padm_blocks");
 }
 
@@ -147,7 +147,7 @@ static void continuousBlock(unsigned seed) {
   util::hgs_param(ref, util::SolverIntParam::NUM_THREADS, 1, false);
   check(!block.on_lp_interface(), "on the interface before its first solve");
   // the standard backend alone: no request is offered to the engine
-  check(block.set_control("bilevel_node_lp_padm_blocks", false),
+  check(block.set_control("bilevel_node_lp_padm_blocks", "off"),
         "no control bilevel_node_lp_padm_blocks");
   lpRouteTallyReset();
 
@@ -582,7 +582,7 @@ static void reformulationWarmState(const std::string& stem) {
   const beers::util::InstanceData data = loader.get_instance_data();
   PadmReformulation p(data, beers::padm_heuristic::RelaxationMode::LP_LP);
   p.configure_models(1, false);
-  p.set_solver_controls({{"bilevel_node_lp_padm_blocks", false}});
+  p.set_solver_controls({{"bilevel_node_lp_padm_blocks", "off"}});
   p.set_quiet(true);
   p.build_models();
   const auto ok = [](beers::MIPSolverExitCode code) {

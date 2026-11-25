@@ -623,16 +623,17 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   REQUIRE(highs->numCols() == 0);
 }
 
-// The solver options bilevel_node_lp_engine and bilevel_node_lp_cleanup_lane
-// select the node engine of the LPs that carry routed hints and its cleanup
-// lane; they are read per Highs instance.  There is no LP-backend option
-// and no node-engine string option.
-TEST_CASE("LpIfaceNodeEngineOption", "[lp_iface]") {
+// The solver options bilevel_simplex_solver and bilevel_node_lp_cleanup_lane
+// select the simplex solver of the LPs that carry routed hints and the
+// engine's cleanup lane; they are read per Highs instance.  There is no
+// LP-backend option, and the simplex solver takes no value but its two.
+TEST_CASE("LpIfaceSimplexSolverOption", "[lp_iface]") {
   Highs highs;
   highs.setOptionValue("output_flag", false);
   REQUIRE(highs.setOptionValue("lp_backend", "highs") == HighsStatus::kError);
-  REQUIRE(highs.setOptionValue("lp_node_engine", "none") == HighsStatus::kError);
-  REQUIRE(highs.getOptions().bilevel_node_lp_engine);
+  REQUIRE(highs.setOptionValue("bilevel_simplex_solver", "none") ==
+          HighsStatus::kError);
+  REQUIRE(highs.getOptions().bilevel_simplex_solver == "beers-lp");
   REQUIRE(lpNodeEngineFromOptions(highs.getOptions()) == defaultLpNodeEngine());
   REQUIRE(lpNodeEngineFromOptions(highs.getOptions()) == LpNodeEngine::kBeersLp);
   {
@@ -649,7 +650,7 @@ TEST_CASE("LpIfaceNodeEngineOption", "[lp_iface]") {
     REQUIRE(lp->kind() == LpBackendKind::kBeersLp);
     REQUIRE(!BeersLpBackend::from(lp.get())->cleanupEnabled());
   }
-  REQUIRE(highs.setOptionValue("bilevel_node_lp_engine", false) ==
+  REQUIRE(highs.setOptionValue("bilevel_simplex_solver", "highs") ==
           HighsStatus::kOk);
   REQUIRE(lpNodeEngineFromOptions(highs.getOptions()) == LpNodeEngine::kNone);
   REQUIRE(createRoutedLpSolver(highs.getOptions())->kind() ==

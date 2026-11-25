@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ordinary MIPs with and without the node-LP engine.
+"""Ordinary MIPs with each simplex solver.
 
 Runs the plain `highs` binary on five MIPs of check/instances (threads 1,
 gap 0) three times: with the default options (the tree node LPs go to the
@@ -8,11 +8,12 @@ dive route, the root LP's first solve through the cold route, the stock
 rounding heuristics' LPs through the heuristic-LP route), with
 bilevel_node_lp_mip_trees, bilevel_node_lp_dives,
 bilevel_node_lp_cold_solves, bilevel_node_lp_heuristic_lps and
-bilevel_node_lp_repair_lps off and with bilevel_node_lp_engine off.  All arms must end Optimal with the
+bilevel_node_lp_repair_lps off and with bilevel_simplex_solver=highs.  All
+arms must end Optimal with the
 reference objective.  The two arms without the routes must agree in node
 count and LP iterations (without them the engine never routes an ordinary
 MIP's LPs, and the shared MIP code it hooks into must behave the same with
-it on or off).  On x86-64 Linux their counts must also equal the stored
+either simplex solver selected).  On x86-64 Linux their counts must also equal the stored
 ones, which the in-tree (untuned) LP side produced; elsewhere (other
 compilers and FMA contraction move pivot paths) only the objective is
 compared with them.
@@ -67,7 +68,7 @@ def main():
                                      "bilevel_node_lp_cold_solves = false\n"
                                      "bilevel_node_lp_heuristic_lps = false\n"
                                      "bilevel_node_lp_repair_lps = false\n"),
-                       ("engine off", "bilevel_node_lp_engine = false\n")):
+                       ("highs simplex", "bilevel_simplex_solver = highs\n")):
         with tempfile.NamedTemporaryFile("w", suffix=".opt", delete=False) as f:
             f.write(common + extra)
             files[arm] = f.name
@@ -76,15 +77,15 @@ def main():
         for name, (obj, nodes, iters) in REFERENCE.items():
             mps = os.path.join(a.instances, name + ".mps")
             runs = {arm: run(a.highs, mps, path) for arm, path in files.items()}
-            ok = runs["route off"] == runs["engine off"]
+            ok = runs["route off"] == runs["highs simplex"]
             for r in runs.values():
                 ok = ok and r[0] == "Optimal" and r[1] is not None
                 ok = ok and abs(float(r[1]) - obj) <= 1e-6 * max(1.0, abs(obj))
             if exact:
-                off = runs["engine off"]
+                off = runs["highs simplex"]
                 ok = ok and off[2] == str(nodes) and off[3] == str(iters)
             print(f"{name}: default {runs['default']}, route off "
-                  f"{runs['route off']}, engine off {runs['engine off']}, "
+                  f"{runs['route off']}, highs simplex {runs['highs simplex']}, "
                   f"reference {(obj, nodes, iters)}"
                   f"{'' if exact else ' (objective only)'}: "
                   f"{'ok' if ok else 'FAIL'}")

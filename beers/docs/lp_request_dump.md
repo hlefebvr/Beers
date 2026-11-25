@@ -34,8 +34,9 @@ BEERS_LP_DUMP=<directory>,<class>:<occurrences>[,<class>:<occurrences>...][,stop
   | `any` | every request, counted by the process-wide request serial |
 
   The hints decide the class, except `root`, which the caller marks with an
-  `LpRequestDumpScope` (no hint names it). Classes are the same with the
-  node engine on or off and under `--preset literature`.
+  `LpRequestDumpScope` (no hint names it). Classes are the same with
+  either simplex solver (`bilevel_simplex_solver`) and under
+  `--preset literature`.
 - `<occurrences>` counts the requests of that class from 1 in the order the
   process issues them: `N` (the N-th), `N-M` (N to M), `%K` (every K-th),
   `all`.
@@ -60,9 +61,10 @@ occurrence= serial= cols= rows= nnz= basis=`.
 
 `LpSolverInterface::solve()` is the one non-virtual entry every backend's
 solve passes through. The hook runs there for the **outermost** backend only,
-the one no composite owns: with the node engine on that is the Beers LP
-composite (it sees every request, routed or not, before its routing), with
-the engine off, or for an LP built without it, the native backend. A
+the one no composite owns: with `bilevel_simplex_solver=beers-lp` that is
+the Beers LP composite (it sees every request, routed or not, before its
+routing), with `bilevel_simplex_solver=highs`, or for an LP built without
+the engine, the native backend. A
 composite's standard backend is never outermost, so a request is dumped
 once. Before the solve the hook writes the request part; after it, it
 appends the outcome.

@@ -304,8 +304,8 @@ if(BUILD_BEERS)
   # --preset literature (beers/app/presets.cpp): the reference optimum, the banner
   # rows, and a root heuristics table holding PADM alone.  On this instance
   # the defaults also run DVS (root LP), PADM (alt) and CLNS, so the --forbid
-  # is not vacuous.  The preset runs the in-tree HiGHS LP solver with no node
-  # engine (bilevel_node_lp_engine=off): the summary has no LP routes block,
+  # is not vacuous.  The preset selects the built-in HiGHS simplex
+  # (bilevel_simplex_solver=highs): the summary has no LP routes block,
   # which the engine prints whenever it took a solve.
   _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
             "_preset_literature"
@@ -315,14 +315,14 @@ if(BUILD_BEERS)
             --forbid  "^  LP routes "
             --require "^ +[*] PADM +-?[0-9]"
             --forbid  "^ +[*]? +(DVS|CLNS|Greedy|Round|PADM [(])")
-  # An explicit engine beats the preset's: the banner names the override and
-  # the engine answers solves.
+  # An explicit simplex solver beats the preset's: the banner names the
+  # override and the engine answers solves.
   _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
-            "_preset_literature_engine_override"
+            "_preset_literature_simplex_override"
             --solver-arg=--preset --solver-arg=literature
-            --solver-arg=--lp-node-engine --solver-arg=beers-lp
+            --solver-arg=--simplex --solver-arg=beers-lp
             --require "^  Preset +literature$"
-            --require "^  Overrides +bilevel_node_lp_engine=on$"
+            --require "^  Overrides +bilevel_simplex_solver=beers-lp$"
             --require "^  LP routes +[1-9]")
 
   add_executable(beers-test-sd-root-restart TestSdRootRestart.cpp)
@@ -652,9 +652,9 @@ if(BUILD_BEERS)
   set_tests_properties(
     beers_general20-20-20-20-20-2_j3_engine_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_LP_NODE_LP_REPORT=1")
-  # Ordinary MIPs with and without the node-LP engine: plain HiGHS on five
-  # MIPs, the default (integer-tree, dive and cold routes) for the optimum,
-  # and the routes off vs bilevel_node_lp_engine=off against the counts of the
+  # Ordinary MIPs with each simplex solver: plain HiGHS on five MIPs, the
+  # default (integer-tree, dive and cold routes) for the optimum, and the
+  # routes off vs bilevel_simplex_solver=highs against the counts of the
   # in-tree LP side (check_plain_mip_identity.py).
   if(TARGET highs-bin)
     set(_beers_highs_exe highs-bin)
@@ -895,13 +895,14 @@ if(BUILD_BEERS)
             --reference-optimum -165.947368 --solver-arg=-V
             --require "^ +cold: [0-9]+ offered, [1-9][0-9]* answered, 0 declined")
 
-  # The split between the built-in simplex and the node-LP engine.  With the
-  # engine on and every per-class control at its default, the solving
+  # The split between the built-in simplex and the node-LP engine.  With
+  # bilevel_simplex_solver=beers-lp and every per-class control at its
+  # default, the solving
   # report's `built-in simplex` row (every solve of the built-in simplex in
   # the process, on any solver object) must show the count recorded here:
   # 0 on each case today.  A later change that sends a solve class back to
   # the built-in simplex fails these cases; one that moves a class to the
-  # engine lowers a recorded count.  With bilevel_node_lp_engine=off the
+  # engine lowers a recorded count.  With bilevel_simplex_solver=highs the
   # engine answers no request: the report has no LP routes block.
   # rndgraph-25_1-3-3_002 runs RENS / RINS sub-MIPs.
   foreach(_split_case
@@ -919,10 +920,10 @@ if(BUILD_BEERS)
                 --solver-arg=-V
                 --require "^ +built-in simplex: 0 solves, 0 it$")
       _beers_test(beers_lp_builtin_simplex_${_split_name} "${_split_path}" 60
-                "_${_split_relax}_engine_off"
+                "_${_split_relax}_simplex_highs"
                 --relaxation ${_split_relax} --threads 1 --require-optimal
                 --solver-arg=-V
-                --solver-arg=--lp-node-engine --solver-arg=none
+                --solver-arg=--simplex --solver-arg=highs
                 --forbid "^  LP routes ")
     endforeach()
   endforeach()
@@ -1015,13 +1016,13 @@ if(BUILD_BEERS)
     beers_lp_dives_miplp_bmilplib_110_10
     beers_lp_dives_j3_rndgraph-25_1-3-3_002 PROPERTIES TIMEOUT 400)
 
-  # PADM's block solvers take the node-LP engine controls of their host
+  # PADM's block solvers take the simplex solver controls of their host
   # (check_padm_blocks.py).  rndgraph-25_1-3-3_002 has a binarized leader,
   # so PADM's first block is a MIP with LPs of its own.  The default run
   # must show them attempted by the engine in the LP routes block (`padm
   # block LPs`, none refused); with bilevel_node_lp_dives=off no dive node
   # LP of the run, block solves included, may reach the engine; with
-  # bilevel_node_lp_engine=off the run has no LP routes block.  The second
+  # bilevel_simplex_solver=highs the run has no LP routes block.  The second
   # block is a continuous LP: the default run must show the `padm block`
   # row with every request attempted by the engine, and with
   # bilevel_node_lp_padm_blocks=off the row must be absent.
@@ -1610,21 +1611,21 @@ if(BUILD_BEERS)
       "${CMAKE_CURRENT_SOURCE_DIR}/reference_optima.txt")
   set_tests_properties(beers_face_lane_start PROPERTIES TIMEOUT 600)
 
-  # From the PR #49 review fixes (review item S9): an engine-off arm.  The
-  # same instance with the node-LP engine on (default) and off
-  # (bilevel_node_lp_engine=off, the native pair-tree path) must prove the same
-  # status and objective (and the reference optimum where known); the ON
-  # arm must have answered node LPs on the engine.  The parent start is
+  # Each simplex solver on the same instance: the Beers LP engine (default)
+  # and the built-in HiGHS simplex (bilevel_simplex_solver=highs, the native
+  # pair-tree path) must prove the same status and objective (and the
+  # reference optimum where known); the Beers LP arm must have answered node
+  # LPs on the engine.  The parent start is
   # covered by parentStartWrongSign in beers_unit_lp_node_lp (none of these
   # small instances triggers it).
   foreach(_case "benchmark-interdiction/interKP-400-100-4-3"
                 "benchmark-interdiction/general20-20-20-20-20-2")
     get_filename_component(_name "${_case}" NAME)
-    add_test(NAME beers_lp_off_matched_${_name}
-      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_engine_off_matched.py"
+    add_test(NAME beers_lp_simplex_highs_matched_${_name}
+      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_simplex_highs_matched.py"
               --solver "$<TARGET_FILE:beers>"
               --instance "${BEERS_INSTANCE_ROOT}/${_case}" --time-limit 60)
-    set_tests_properties(beers_lp_off_matched_${_name} PROPERTIES TIMEOUT 300)
+    set_tests_properties(beers_lp_simplex_highs_matched_${_name} PROPERTIES TIMEOUT 300)
   endforeach()
 
   add_executable(beers-test-compl-branching TestComplementarityBranching.cpp)

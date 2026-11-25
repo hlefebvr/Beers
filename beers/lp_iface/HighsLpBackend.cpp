@@ -1813,8 +1813,8 @@ void HighsLpBackend::setCallbackChain(HighsCallbackFunctionType chain,
 void HighsLpBackend::forceIndexConversionForTesting() { convert_index_ = true; }
 
 LpNodeEngine lpNodeEngineFromOptions(const HighsOptions& options) {
-  return options.bilevel_node_lp_engine ? LpNodeEngine::kBeersLp
-                                        : LpNodeEngine::kNone;
+  return beers::core::beers_lp_selected(options) ? LpNodeEngine::kBeersLp
+                                                 : LpNodeEngine::kNone;
 }
 
 std::unique_ptr<LpSolverInterface> createRoutedLpSolver(

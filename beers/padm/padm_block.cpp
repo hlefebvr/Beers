@@ -51,8 +51,9 @@ thread_policy(LpSettings& settings, int threads)
 // The MIP start of a MIP block, completed on the block's LP route.  The
 // block's solver object completes an infeasible start whose discrete values
 // are all integral by an LP over the continuous columns with the discrete
-// ones fixed (Highs::completeSolutionFromDiscreteAssignment).  With the
-// node-LP engine and bilevel_node_lp_padm_blocks on in the block's options
+// ones fixed (Highs::completeSolutionFromDiscreteAssignment).  With
+// bilevel_simplex_solver=beers-lp and bilevel_node_lp_padm_blocks on in the
+// block's options
 // that LP is solved here, as an LP-interface instance of the block (the
 // engine composite, tally class `padm block`), and the solver object gets
 // the completed point, which it accepts without an LP of its own; an LP
@@ -66,7 +67,8 @@ complete_mip_start(const Highs& m, const std::vector<double>& start,
 {
   const HighsOptions& options = m.getOptions();
   const HighsLp& lp = m.getLp();
-  if (!options.bilevel_node_lp_engine || !options.bilevel_node_lp_padm_blocks
+  if (!::beers::core::beers_lp_selected(options)
+      || !options.bilevel_node_lp_padm_blocks
       || start.empty() || HighsInt(start.size()) != lp.num_col_
       || HighsInt(lp.integrality_.size()) != lp.num_col_)
     return start;
@@ -303,7 +305,7 @@ PadmBlock::set_output(bool output)
 }
 
 bool
-PadmBlock::set_control(const std::string& name, bool value)
+PadmBlock::set_control(const std::string& name, const std::string& value)
 {
   const bool ok = model_.setOptionValue(name, value) == HighsStatus::kOk;
   if (ok && lp_)

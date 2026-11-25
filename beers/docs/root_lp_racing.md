@@ -53,8 +53,8 @@ first solve also arrives through `resolveLp` with that flag armed.
    the solver, so it cannot be copied from another thread -- and each lane
    loads it on its own thread after the grace.
 4. **Finish**: first lane at Optimal with a valid basis wins (CAS); dual
-   wins if it terminates first.  With the node-LP engine
-   (`bilevel_node_lp_engine`) a barrier lane runs no simplex clean-up of
+   wins if it terminates first.  With the Beers LP engine as the simplex
+   solver (`bilevel_simplex_solver=beers-lp`) a barrier lane runs no simplex clean-up of
    its own (`LpSolveRequest::crossover_cleanup` off,
    `Highs::setIpmBasisCleanup`): when the KKT check after postsolve does
    not confirm its crossover basis optimal, an engine instance on the

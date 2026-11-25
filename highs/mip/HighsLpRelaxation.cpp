@@ -187,13 +187,13 @@ void HighsLpRelaxation::setSerialNodeLps() {
 }
 
 // The probe route: the complementarity probe's warm re-solves on the
-// engine (off with the node-LP engine off).  Restore policy: every probe side
+// engine (off with bilevel_simplex_solver=highs).  Restore policy: every probe side
 // starts from the engine checkpoint of the pass base, which is re-solved
 // and re-taken before the next probe once sides were decided (rebase).  The measured-worse alternatives are in
 // solver_options.md, Removed options.
 bool HighsLpRelaxation::beersLpProbeEnabled() const {
   // Only a backend that routes probe solves carries the route: on any
-  // other one (the engine switched off) the route's
+  // other one (bilevel_simplex_solver=highs) the route's
   // mechanics -- the pre-sniff copy's extra warm solve, the probe hints --
   // must not change the native probe pass.  The probe's other LP copies
   // -- the pre-sniff copy (after its native warm solve) and the parallel

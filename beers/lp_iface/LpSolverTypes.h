@@ -483,9 +483,6 @@ enum LpExternalChange : uint32_t {
 // The node engine over the standard backend: kBeersLp wraps it in the
 // Beers LP composite (BeersLpBackend), kNone builds it alone.
 enum class LpNodeEngine { kNone = 0, kBeersLp };
-// "none" / "beers-lp".
-const char* lpNodeEngineName(LpNodeEngine engine);
-bool lpNodeEngineFromString(const std::string& name, LpNodeEngine& engine);
 
 // The values a solve uses where a request sets none (the backend's
 // configuration as it stands, however it was set).  A negative tolerance
