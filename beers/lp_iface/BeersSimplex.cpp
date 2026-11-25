@@ -393,9 +393,9 @@ void BeersSimplex::exportAnswer(const HighsLp& lp, const Outcome& outcome,
   if (outcome.answered &&
       outcome.res.status == beers::lp::Status::kInfeasible) {
     // The object's dual ray is the engine's Farkas multipliers negated
-    // (the engine exports w = -ybar). The record's index and sign are
-    // those of the first row; basisInverseRow answers that query with the
-    // ray itself (see there).
+    // (the engine exports w = -ybar), recorded by value: the object reads
+    // it through dualRaySparse and the values, never as a row of B^-1
+    // (the index and sign only mark the record as holding a ray).
     LpSparseVector ray;
     if (ds_->farkasRay(ray)) {
       dual_ray_.index = 0;
@@ -422,6 +422,8 @@ HighsStatus BeersSimplex::solve(HighsLpSolverObject& solver_object,
                                 const BeersSimplexSolveKind kind) {
   ++counts_.solves;
   ++counts_.kinds[int(kind)];
+  // Ray records describe the last answer only
+  clearRayRecords();
   HighsLp& lp = solver_object.lp_;
   const HighsOptions& options = solver_object.options_;
   HighsBasis& basis = solver_object.basis_;
@@ -502,6 +504,9 @@ HighsStatus BeersSimplex::solve(HighsLpSolverObject& solver_object,
 
 HighsStatus BeersSimplex::resolve(BeersSimplexResolveState& state,
                                   const BeersSimplexRequest& request) {
+  // Ray records describe the last answer only (the skeleton's solve
+  // clears them again)
+  clearRayRecords();
   if (!state.direct_path_admissible) {
     ++counts_.skeleton;
     return request.entry == BeersSimplexEntry::kRun ? state.highs.run()
@@ -811,17 +816,6 @@ void BeersSimplex::basisInverseRow(const HighsLp& lp, const HighsInt row,
                                    const double value, HVector& row_ep) {
   const HighsInt m = lp.num_row_;
   row_ep.clear();
-  // The dual ray's own query (Highs::getDualRaySparse asks for the row and
-  // sign of the ray record): the engine's verified ray, not a row of B^-1.
-  if (dual_ray_.index != kNoRayIndex && row == dual_ray_.index &&
-      value == dual_ray_.sign && dual_ray_.value.size() == size_t(m)) {
-    for (HighsInt i = 0; i < m; ++i)
-      if (dual_ray_.value[size_t(i)] != 0) {
-        row_ep.array[size_t(i)] = dual_ray_.value[size_t(i)];
-        row_ep.index[size_t(row_ep.count++)] = i;
-      }
-    return;
-  }
   if (!hasInvert() || row < 0 || row >= m) return;
   std::vector<double> out(size_t(m), 0);
   if (!ds_->basisInverseRow(int(row), out.data())) return;
@@ -830,6 +824,17 @@ void BeersSimplex::basisInverseRow(const HighsLp& lp, const HighsInt row,
   for (HighsInt i = 0; i < m; ++i)
     if (out[size_t(i)] != 0) {
       row_ep.array[size_t(i)] = sign * out[size_t(i)];
+      row_ep.index[size_t(row_ep.count++)] = i;
+    }
+}
+
+void BeersSimplex::dualRaySparse(const HighsLp& lp, HVector& row_ep) {
+  const HighsInt m = lp.num_row_;
+  row_ep.clear();
+  if (dual_ray_.value.size() != size_t(m)) return;
+  for (HighsInt i = 0; i < m; ++i)
+    if (dual_ray_.value[size_t(i)] != 0) {
+      row_ep.array[size_t(i)] = dual_ray_.value[size_t(i)];
       row_ep.index[size_t(row_ep.count++)] = i;
     }
 }

@@ -371,6 +371,11 @@ class BeersSimplexSolver {
   // row_ep := value times row `row` of B^-1 (a BTRAN of value * e_row)
   virtual void basisInverseRow(const HighsLp& lp, HighsInt row, double value,
                                HVector& row_ep) = 0;
+  // row_ep := the dual ray of the record (dualRayRecord), sparse; only
+  // called when the record holds a ray. The built-in computes it as
+  // basisInverseRow(lp, index, sign, row_ep); an implementation whose ray
+  // is not a row of B^-1 answers its own ray.
+  virtual void dualRaySparse(const HighsLp& lp, HVector& row_ep) = 0;
   // An estimate of the condition of B (exact: computed with B^-1)
   virtual double basisCondition(const HighsLp& lp, bool exact,
                                 bool report) const = 0;

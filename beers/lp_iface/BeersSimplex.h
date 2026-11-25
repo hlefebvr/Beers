@@ -97,6 +97,7 @@ class BeersSimplex : public BeersSimplexSolver {
   void basisSolve(const HighsLp& lp, HVector& vector, bool transpose) override;
   void basisInverseRow(const HighsLp& lp, HighsInt row, double value,
                        HVector& row_ep) override;
+  void dualRaySparse(const HighsLp& lp, HVector& row_ep) override;
   double basisCondition(const HighsLp& lp, bool exact,
                         bool report) const override;
 

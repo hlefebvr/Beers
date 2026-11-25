@@ -1680,8 +1680,6 @@ HighsStatus Highs::getDualRayInterface(bool& has_dual_ray,
       HighsStatus status =
           this->changeColsCost(0, lp.num_col_ - 1, zero_costs.data());
       assert(status == HighsStatus::kOk);
-      // Reinstate the primal ray record
-      this->simplex_->primalRayRecord().setRayRecord(primal_ray_record);
       if (is_qp) {
         HighsHessian zero_hessian;
         this->passHessian(zero_hessian);
@@ -1690,6 +1688,9 @@ HighsStatus Highs::getDualRayInterface(bool& has_dual_ray,
       this->setOptionValue("solve_relaxation", true);
       HighsStatus call_status = this->run();
       if (call_status != HighsStatus::kOk) return_status = call_status;
+      // Reinstate the primal ray record, which the zero-cost solve does
+      // not describe (a simplex solver clears its records at a solve)
+      this->simplex_->primalRayRecord().setRayRecord(primal_ray_record);
       has_dual_ray = simplex_->dualRayRecord().index != kNoRayIndex;
       has_invert = simplex_->hasInvert();
       // A simplex solver that leaves the solve unanswered may hold no

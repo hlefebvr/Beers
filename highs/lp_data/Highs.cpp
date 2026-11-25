@@ -2323,9 +2323,7 @@ HighsStatus Highs::getDualRaySparse(bool& has_dual_ray,
                                     HVector& row_ep_buffer) {
   const HighsRayRecord& dual_ray = simplex_->dualRayRecord();
   has_dual_ray = dual_ray.index != kNoRayIndex;
-  if (has_dual_ray)
-    simplex_->basisInverseRow(model_.lp_, dual_ray.index, dual_ray.sign,
-                              row_ep_buffer);
+  if (has_dual_ray) simplex_->dualRaySparse(model_.lp_, row_ep_buffer);
 
   return HighsStatus::kOk;
 }
