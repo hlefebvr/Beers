@@ -1815,14 +1815,26 @@ class Highs {
   // The simplex solver; declared after ekk_instance_, which the
   // built-in implementation refers to
   std::unique_ptr<BeersSimplexSolver> simplex_;
-  // Whether simplex_ is the engine implementation (registered factory)
-  bool simplex_is_engine_ = false;
+  // What simplex_ is: the built-in, the engine (registered factory), or
+  // the failing placeholder of "beers-lp" without a registered factory
+  enum class SimplexKind : uint8_t { kNone, kBuiltin, kEngine, kUnregistered };
+  SimplexKind simplex_kind_ = SimplexKind::kNone;
+  // Calls into simplex_ in progress (a callback inside one may change
+  // options): no rebuild while it is nonzero
+  int simplex_busy_ = 0;
+  struct SimplexBusy {
+    Highs& h;
+    explicit SimplexBusy(Highs& highs) : h(highs) { ++h.simplex_busy_; }
+    ~SimplexBusy() { --h.simplex_busy_; }
+  };
   // Builds the simplex solver options_.bilevel_simplex_solver selects
   // when it is not the current one: the built-in for "highs", the
-  // registered engine implementation for "beers-lp". The current one
-  // exports what it still owes and is cleared first; the new one starts
-  // without retained data. Called at construction and after every option
-  // change.
+  // registered engine implementation for "beers-lp" (the failing
+  // placeholder while none is registered). The current one exports what
+  // it still owes and is cleared first; the new one starts without
+  // retained data. Called at construction, after every option change and
+  // at every solve entry; while a call into the simplex solver is in
+  // progress the rebuild waits for the next solve entry.
   void selectSimplexSolver();
   // BeersSimplexPart bits of the answer parts the simplex solver holds
   // back after a direct answer (never set under the built-in)

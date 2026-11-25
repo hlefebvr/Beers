@@ -1518,6 +1518,7 @@ HighsStatus Highs::getBasicVariablesInterface(HighsInt* basic_variables) {
                  "getBasicVariables called without a HiGHS basis\n");
     return HighsStatus::kError;
   }
+  selectSimplexSolver();
   if (!simplex_->hasInvert()) {
     // The LP has no invert to use, so have to set one up, but only
     // for the current basis, so return_value is the rank deficiency.

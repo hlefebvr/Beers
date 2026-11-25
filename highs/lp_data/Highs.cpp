@@ -55,14 +55,30 @@ Highs::Highs() : callback_(this) { selectSimplexSolver(); }
 
 void Highs::selectSimplexSolver() {
   const BeersSimplexFactory factory = beersSimplexFactory();
-  const bool engine = beers::core::beers_lp_selected(options_) && factory;
-  if (simplex_ && engine == simplex_is_engine_) return;
+  const SimplexKind want = !beers::core::beers_lp_selected(options_)
+                               ? SimplexKind::kBuiltin
+                           : factory ? SimplexKind::kEngine
+                                     : SimplexKind::kUnregistered;
+  if (simplex_ && want == simplex_kind_) return;
+  // Never under a running call of the current one (a user callback
+  // changing the option): the next solve entry rebuilds
+  if (simplex_busy_) return;
   if (simplex_) {
     materialiseSimplexAnswer(kBeersSimplexPartAll);
     simplex_->clear();
   }
-  simplex_.reset(engine ? factory() : new HighsSimplex(ekk_instance_));
-  simplex_is_engine_ = engine;
+  switch (want) {
+    case SimplexKind::kEngine:
+      simplex_.reset(factory());
+      break;
+    case SimplexKind::kUnregistered:
+      simplex_.reset(new BeersSimplexUnregistered(ekk_instance_));
+      break;
+    default:
+      simplex_.reset(new HighsSimplex(ekk_instance_));
+      break;
+  }
+  simplex_kind_ = want;
 }
 
 std::string Highs::getThirdPartyNotice() const {
@@ -1167,6 +1183,9 @@ HighsStatus Highs::run() {
 }
 
 HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
+  // A rebuild that waited (option changed during a solve, or an engine
+  // registered after this object was built)
+  selectSimplexSolver();
   const BeersSimplexRequest effective = effectiveSimplexRequest(request);
   BeersSimplexResolveState state{
       *this,
@@ -1182,7 +1201,11 @@ HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
       simplex_->mayAnswerDirectly() &&
           directSimplexPathAdmissible(effective.entry),
       false};
-  HighsStatus status = simplex_->resolve(state, effective);
+  HighsStatus status;
+  {
+    SimplexBusy busy(*this);
+    status = simplex_->resolve(state, effective);
+  }
   if (state.answered_directly) {
     // The skeleton's duties after the solve that stay the object's
     assert(state.direct_path_admissible);
@@ -2933,6 +2956,7 @@ HighsStatus Highs::setBasis(const HighsBasis& basis,
       const bool already_profiling = this->profiling_;
       if (!already_profiling)
         this->initializeSingleThreadedProfiling(&profiling);
+      selectSimplexSolver();
       HighsLpSolverObject solver_object(model_.lp_, modifiable_basis, solution_,
                                         info_, ekk_instance_, *simplex_,
                                         callback_, options_, timer_);
@@ -4500,6 +4524,7 @@ HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message,
                                const BeersSimplexSolveKind kind) {
   HighsStatus return_status = HighsStatus::kOk;
 
+  selectSimplexSolver();
   HighsLpSolverObject solver_object(lp, basis_, solution_, info_, ekk_instance_,
                                     *simplex_, callback_, options_, timer_);
   solver_object.setProfiling(this->profiling_);
@@ -4510,7 +4535,10 @@ HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message,
   assert(model_.lp_.a_matrix_.isColwise());
 
   // Solve the LP
-  return_status = solveLp(solver_object, message);
+  {
+    SimplexBusy busy(*this);
+    return_status = solveLp(solver_object, message);
+  }
   // Extract the model status
   model_status_ = solver_object.model_status_;
   return return_status;

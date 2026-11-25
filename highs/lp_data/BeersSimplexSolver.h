@@ -431,9 +431,10 @@ class BeersSimplexSolver {
 // header: highs/ depends on this hook only, and the engine layer on the
 // interface. A Highs object builds its simplex solver from its
 // bilevel_simplex_solver option (Highs::selectSimplexSolver): the built-in
-// HighsSimplex for "highs", the registered factory for "beers-lp". The
-// engine layer is part of every build of this library, so the factory is
-// always registered; were it not, "beers-lp" would build the built-in.
+// HighsSimplex for "highs", the registered factory for "beers-lp". Without
+// a registered factory "beers-lp" builds no simplex at all: every solve
+// fails with an error (never a silent built-in solve), and an object built
+// before the registration takes the engine at its next solve.
 using BeersSimplexFactory = BeersSimplexSolver* (*)();
 void setBeersSimplexFactory(BeersSimplexFactory factory);
 BeersSimplexFactory beersSimplexFactory();
