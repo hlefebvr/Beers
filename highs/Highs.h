@@ -11,6 +11,7 @@
 #ifndef HIGHS_H_
 #define HIGHS_H_
 
+#include <memory>
 #include <sstream>
 
 #include "lp_data/HighsCallback.h"
@@ -18,6 +19,7 @@
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsRanging.h"
 #include "lp_data/HighsRunData.h"
+#include "lp_data/HighsSimplexSolver.h"
 #include "lp_data/HighsSolutionDebug.h"
 #include "model/HighsModel.h"
 #include "presolve/ICrash.h"
@@ -43,6 +45,12 @@ const char* highsGithash();
 class Highs {
  public:
   Highs();
+  // The simplex solver refers to this object's own members, so an
+  // object is neither copied nor moved
+  Highs(const Highs&) = delete;
+  Highs& operator=(const Highs&) = delete;
+  Highs(Highs&&) = delete;
+  Highs& operator=(Highs&&) = delete;
   virtual ~Highs() { this->closeLogFile(); }
 
   /**
@@ -1787,6 +1795,9 @@ class Highs {
   HighsSparseMatrix standard_form_matrix_;
 
   HEkk ekk_instance_;
+  // The simplex solver; declared after ekk_instance_, which the
+  // built-in implementation refers to
+  std::unique_ptr<HighsSimplexSolver> simplex_;
 
   HighsPresolveLog presolve_log_;
 
@@ -1811,7 +1822,9 @@ class Highs {
 
   HighsStatus completeSolutionFromDiscreteAssignment();
 
-  HighsStatus callSolveLp(HighsLp& lp, const std::string& message);
+  HighsStatus callSolveLp(
+      HighsLp& lp, const std::string& message,
+      HighsSimplexSolveKind kind = HighsSimplexSolveKind::kIncumbent);
   HighsStatus callSolveQp();
   HighsStatus callSolveMip();
   HighsStatus callRunPostsolve(const HighsSolution& solution,
