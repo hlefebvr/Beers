@@ -8,6 +8,8 @@
 #ifndef __SRC_LIB_SETTINGS_HPP__
 #define __SRC_LIB_SETTINGS_HPP__
 
+#include <string>
+
 #include "eventhandler.hpp"
 #include "qpconst.hpp"
 #include "statistics.hpp"
@@ -19,6 +21,8 @@ enum class PricingStrategy { SteepestEdge, DantzigWolfe, Devex };
 enum class Phase1Strategy { HIGHS, QUASS, BOUNDED };
 
 struct Settings {
+  // The host's bilevel_simplex_solver, for the LP of the phase-1 start
+  std::string simplex_solver = "beers-lp";
   RatiotestStrategy ratiotest = RatiotestStrategy::TwoPass;
   double ratiotest_t = 1e-9;
   double ratiotest_d = 1e-8;

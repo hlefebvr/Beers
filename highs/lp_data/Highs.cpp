@@ -4687,6 +4687,7 @@ HighsStatus Highs::callSolveQp() {
         });
 
     settings.time_limit = options_.time_limit;
+    settings.simplex_solver = options_.bilevel_simplex_solver;
     settings.lambda_zero_threshold = options_.dual_feasibility_tolerance;
 
     switch (options_.simplex_primal_edge_weight_strategy) {

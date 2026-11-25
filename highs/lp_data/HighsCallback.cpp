@@ -287,6 +287,9 @@ HighsStatus HighsCallbackInput::repairSolution() {
     // solve another MIP after fixing variables
     Highs clone;
     clone.setOptionValue("output_flag", false);
+    // The host's simplex solver
+    clone.setOptionValue("bilevel_simplex_solver",
+                         highs->getOptions().bilevel_simplex_solver);
     clone.passModel(highs->getModel());
 
     HighsVarType vtype = HighsVarType::kContinuous;

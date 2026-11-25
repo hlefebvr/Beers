@@ -68,6 +68,8 @@ static void computeStartingPointHighs(
 
     // set HiGHS to be silent
     highs.setOptionValue("output_flag", false);
+    // the host's simplex solver
+    highs.setOptionValue("bilevel_simplex_solver", settings.simplex_solver);
     highs.setOptionValue("presolve", kHighsOnString);
     // Set the residual time limit
     const double use_time_limit =
