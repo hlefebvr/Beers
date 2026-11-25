@@ -25,7 +25,6 @@
 #include <utility>
 #include <vector>
 
-#include "beers/core/feature_controls.h"
 #include "Highs.h"
 #include "beers/data/highs_model_ops.h"
 #include "beers/data/instance_loader.h"
@@ -583,7 +582,9 @@ static void reformulationWarmState(const std::string& stem) {
   const beers::util::InstanceData data = loader.get_instance_data();
   PadmReformulation p(data, beers::padm_heuristic::RelaxationMode::LP_LP);
   p.configure_models(1, false);
-  p.set_solver_controls({{"bilevel_node_lp_padm_blocks", "off"}});
+  // The built-in simplex's block clock: a restore must show its refactor
+  // (the engine books no factor-build work of its own)
+  p.set_solver_controls({{"bilevel_simplex_solver", "highs"}});
   p.set_quiet(true);
   p.build_models();
   const auto ok = [](beers::MIPSolverExitCode code) {
@@ -730,10 +731,6 @@ static void mipStartCompletion() {
 }
 
 int main(int argc, char** argv) {
-  // The built-in simplex is this test's reference (its solver objects'
-  // own answers, clocks and clean-ups): every option set of the process
-  // selects it, the routes above it are those of beers-lp as configured.
-  beers::core::set_simplex_solver_process_default("highs");
   if (argc != 2) {
     std::cerr << "usage: " << argv[0] << " <instance stem>\n";
     return 2;

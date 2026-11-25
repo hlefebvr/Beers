@@ -216,15 +216,17 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
   # index order and solution-status bookkeeping, the built-in itself
   # (simplex-resolve-*), and gas11, whose unboundedness the engine leaves
   # unanswered.
-  set(_beers_lp_not_conforming
-      "~user-small-cost-scale" "~LP-gas11" "~simplex-resolve-matches-run"
-      "~simplex-resolve-matches-optimizelp" "~Rays" "~Rays-gas11"
-      "~Rays-galenet" "~Rays-464a" "~Rays-2415-primal" "~Ranging-min"
-      "~Ranging-max" "~get-fixed-lp" "~simplex-stats" "~LpIfaceLimits"
-      "~LpIfaceTableau" "~LpIfaceDualVertexPattern"
-      "~LpIfaceConformanceTableau" "~lp-get-iis-time-limit-deletion"
-      "~filereader-edge-cases" "~check-set-lp-solution")
-  string(REPLACE ";" "," _beers_lp_spec "${_beers_lp_not_conforming}")
+  set(_beers_lp_spec "")
+  foreach(_case
+      user-small-cost-scale LP-gas11 simplex-resolve-matches-run
+      simplex-resolve-matches-optimizelp Rays Rays-gas11 Rays-galenet
+      Rays-464a Rays-2415-primal Ranging-min Ranging-max get-fixed-lp
+      simplex-stats LpIfaceLimits LpIfaceTableau LpIfaceDualVertexPattern
+      LpIfaceConformanceTableau lp-get-iis-time-limit-deletion
+      filereader-edge-cases check-set-lp-solution)
+    string(APPEND _beers_lp_spec " ~\"${_case}\"")
+  endforeach()
+  string(STRIP "${_beers_lp_spec}" _beers_lp_spec)
   add_test(NAME beers_lp_conformance_highs_suite
            COMMAND unit_tests --simplex-solver beers-lp "${_beers_lp_spec}")
   set_tests_properties(beers_lp_conformance_highs_suite PROPERTIES
