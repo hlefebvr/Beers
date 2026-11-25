@@ -1532,6 +1532,18 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-scan-work PRIVATE cxx_std_17)
   set_target_properties(beers-test-scan-work PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_scan_work COMMAND beers-test-scan-work)
+  # The objective clique partition stops at the time limit
+  # (HighsCliqueTable::cliquePartition); without the check this solve overran
+  # its 2 s limit by minutes, so the timeout catches a regression.
+  add_executable(beers-test-clique-partition-time-limit
+    TestCliquePartitionTimeLimit.cpp)
+  target_link_libraries(beers-test-clique-partition-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-clique-partition-time-limit PRIVATE cxx_std_17)
+  set_target_properties(beers-test-clique-partition-time-limit PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_clique_partition_time_limit
+           COMMAND beers-test-clique-partition-time-limit)
+  set_tests_properties(beers_unit_clique_partition_time_limit PROPERTIES
+    TIMEOUT 60)
   add_executable(beers-test-candidate-logging TestCandidateLogging.cpp)
   target_link_libraries(beers-test-candidate-logging PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-candidate-logging PRIVATE cxx_std_17)

@@ -20,6 +20,7 @@ class HighsLp;
 class HighsMipSolver;
 
 class HighsObjectiveFunction {
+  const HighsMipSolver* mipsolver;
   const HighsLp* model;
   double objIntScale;
   HighsInt numIntegral;

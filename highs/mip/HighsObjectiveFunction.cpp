@@ -18,7 +18,7 @@
 #include "util/HighsIntegers.h"
 
 HighsObjectiveFunction::HighsObjectiveFunction(const HighsMipSolver& mipsolver)
-    : model(mipsolver.model_) {
+    : mipsolver(&mipsolver), model(mipsolver.model_) {
   objectiveNonzeros.reserve(model->num_col_);
 
   for (HighsInt i = 0; i < model->num_col_; ++i) {
@@ -75,7 +75,8 @@ void HighsObjectiveFunction::setupCliquePartition(
     clqvars.emplace_back(col, model->col_cost_[col] < 0.0);
   }
 
-  cliqueTable.cliquePartition(model->col_cost_, clqvars, cliquePartitionStart);
+  cliqueTable.cliquePartition(model->col_cost_, clqvars, cliquePartitionStart,
+                              mipsolver);
   HighsInt numPartitions = cliquePartitionStart.size() - 1;
   if (numPartitions == numBinary)
     cliquePartitionStart.resize(1);
