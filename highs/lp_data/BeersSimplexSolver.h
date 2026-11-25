@@ -1,0 +1,114 @@
+// The simplex solver of a Highs object, as an abstract interface
+//
+// A Highs object holds exactly one simplex solver and reaches it only
+// through this interface. The object owns the model, basis, solution,
+// info, options and the presolve flow; the implementation owns what a
+// simplex keeps between solves (factor, its own basis representation,
+// edge weights and so on). The built-in implementation is
+// HighsSimplex. See beers/docs/simplex_interface.md.
+// Available under the MIT License; see LICENSE.
+#ifndef LP_DATA_BEERS_SIMPLEX_SOLVER_H_
+#define LP_DATA_BEERS_SIMPLEX_SOLVER_H_
+
+#include <string>
+
+#include "lp_data/HighsStatus.h"
+#include "util/HighsInt.h"
+
+class HighsLpSolverObject;
+class HighsLp;
+struct HighsBasis;
+struct HighsIndexCollection;
+class HighsSparseMatrix;
+
+// What a simplex solve is for, as the object knows it at the call
+// site. An implementation may use it to choose its start and method;
+// the built-in simplex ignores it.
+enum class BeersSimplexSolveKind {
+  // The object's incumbent LP (with or without a basis)
+  kIncumbent = 0,
+  // The LP reduced by presolve, with strictly smaller dimensions
+  kReduced,
+  // The incumbent LP after postsolve, from the postsolved basis
+  kPostsolveCleanup,
+  // Clean-up after an unwelcome interior point status
+  kIpmCleanup,
+  // Primal simplex on the incumbent LP to settle presolve's
+  // unbounded-or-infeasible verdict
+  kPrimalSettle,
+};
+
+class BeersSimplexSolver {
+ public:
+  BeersSimplexSolver() = default;
+  BeersSimplexSolver(const BeersSimplexSolver&) = delete;
+  BeersSimplexSolver& operator=(const BeersSimplexSolver&) = delete;
+  virtual ~BeersSimplexSolver() = default;
+
+  // Solve solver_object.lp_. On return the object's model_status_,
+  // basis_, solution_ and highs_info_ are set as the built-in simplex
+  // sets them.
+  virtual HighsStatus solve(HighsLpSolverObject& solver_object,
+                            BeersSimplexSolveKind kind) = 0;
+
+  // Discard all retained data (the next LP may have other dimensions)
+  virtual void clear() = 0;
+  // Keep the retained data allocated but mark it unusable
+  virtual void invalidate() = 0;
+  // Name of the LP the next solve works on, for logging
+  virtual void setLpName(const std::string& name) = 0;
+  // The factor pivot threshold the last solve ended with; false when
+  // the last solve did not set one
+  virtual bool pivotThresholdAfterSolve(double& threshold) const = 0;
+
+  // Model edits. After each edit of its LP that changes columns, rows,
+  // bounds, costs, a coefficient or scaling, the object calls one of
+  // these, once the LP and the object's basis are edited, so lp has
+  // the new dimensions and data. Not notified (the built-in reads them
+  // from the LP when it is moved in for the next solve): objective sense
+  // and offset changes and integrality changes; passHessian clears the
+  // solver through clear(). An implementation keeping an incremental
+  // edit log needs hooks for those first (see simplex_interface.md).
+  //
+  // Index collections name the edited entries. For deletions they are
+  // in the index space before the edit, with dimension_ the old size;
+  // a mask is the deletion mask during the call only (the object
+  // rewrites mask_ to new indices right after it), so copy it, do not
+  // keep a pointer. Added data is the tail of lp; the new matrix entries
+  // are also passed on their own (column-wise for columns, row-wise for
+  // rows), scaled by lp.scale_ when lp.scale_.has_scaling.
+  virtual void onAddCols(const HighsLp& lp, const HighsBasis& basis,
+                         const HighsSparseMatrix& new_cols) = 0;
+  virtual void onAddRows(const HighsLp& lp, const HighsBasis& basis,
+                         const HighsSparseMatrix& new_rows) = 0;
+  virtual void onDeleteCols(const HighsLp& lp,
+                            const HighsIndexCollection& deleted) = 0;
+  virtual void onDeleteRows(const HighsLp& lp,
+                            const HighsIndexCollection& deleted) = 0;
+  virtual void onChangeCosts(const HighsLp& lp,
+                             const HighsIndexCollection& changed) = 0;
+  // Bound changes. When the object's basis is valid, its nonbasic
+  // entries in changed already have their status for the new bounds;
+  // otherwise basis is passed unchanged.
+  virtual void onChangeColBounds(const HighsLp& lp, const HighsBasis& basis,
+                                 const HighsIndexCollection& changed) = 0;
+  virtual void onChangeRowBounds(const HighsLp& lp, const HighsBasis& basis,
+                                 const HighsIndexCollection& changed) = 0;
+  // value is the coefficient as stored in lp (unscaled, unlike the add
+  // hooks' entries; 0 when it was dropped as small). No basis is
+  // passed: when col is basic the object has already marked its basis
+  // alien (basis_.alien, basis_.was_alien), since the basis matrix
+  // changed.
+  virtual void onChangeCoefficient(const HighsLp& lp, HighsInt row,
+                                   HighsInt col, double value) = 0;
+  // A column or row multiplied by scale_value (nonzero; a negative
+  // value swaps the bounds and the basis status at a bound)
+  virtual void onScaleCol(const HighsLp& lp, HighsInt col,
+                          double scale_value) = 0;
+  virtual void onScaleRow(const HighsLp& lp, HighsInt row,
+                          double scale_value) = 0;
+  // The object's basis was replaced (set, read or invalidated)
+  virtual void onNewBasis() = 0;
+};
+
+#endif  // LP_DATA_BEERS_SIMPLEX_SOLVER_H_

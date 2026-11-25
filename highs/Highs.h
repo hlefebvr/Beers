@@ -19,7 +19,7 @@
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsRanging.h"
 #include "lp_data/HighsRunData.h"
-#include "lp_data/HighsSimplexSolver.h"
+#include "lp_data/BeersSimplexSolver.h"
 #include "lp_data/HighsSolutionDebug.h"
 #include "model/HighsModel.h"
 #include "presolve/ICrash.h"
@@ -1797,7 +1797,7 @@ class Highs {
   HEkk ekk_instance_;
   // The simplex solver; declared after ekk_instance_, which the
   // built-in implementation refers to
-  std::unique_ptr<HighsSimplexSolver> simplex_;
+  std::unique_ptr<BeersSimplexSolver> simplex_;
 
   HighsPresolveLog presolve_log_;
 
@@ -1824,7 +1824,7 @@ class Highs {
 
   HighsStatus callSolveLp(
       HighsLp& lp, const std::string& message,
-      HighsSimplexSolveKind kind = HighsSimplexSolveKind::kIncumbent);
+      BeersSimplexSolveKind kind = BeersSimplexSolveKind::kIncumbent);
   HighsStatus callSolveQp();
   HighsStatus callSolveMip();
   HighsStatus callRunPostsolve(const HighsSolution& solution,
@@ -1915,7 +1915,7 @@ class Highs {
   // Invalidates ranging_
   void invalidateRanging();
 
-  // Invalidates ekk_instance_
+  // Invalidates the simplex solver's retained data
   void invalidateEkk();
 
   // Clears iis_

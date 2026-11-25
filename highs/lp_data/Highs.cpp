@@ -25,7 +25,7 @@
 #include "beers/data/env_flag.hpp"
 #include "lp_data/HighsCallbackStruct.h"
 #include "lp_data/HighsInfoDebug.h"
-#include "lp_data/HighsBuiltinSimplex.h"
+#include "lp_data/HighsSimplex.h"
 #include "lp_data/HighsLpSolverObject.h"
 #include "lp_data/HighsSolve.h"
 #include "mip/HighsMipSolver.h"
@@ -53,7 +53,7 @@ const char* highsCompilationDate() { return "deprecated"; }
 
 Highs::Highs()
     : callback_(this),
-      simplex_(new HighsBuiltinSimplex(ekk_instance_)) {}
+      simplex_(new HighsSimplex(ekk_instance_)) {}
 
 std::string Highs::getThirdPartyNotice() const {
   return HighsExternalApi::getThirdPartyNotice<HighsExtras::all>();
@@ -75,7 +75,7 @@ HighsStatus Highs::clearSolver() {
   HighsStatus return_status = HighsStatus::kOk;
   clearDerivedModelProperties();
   invalidateSolverData();
-  ekk_instance_.clear();
+  simplex_->clear();
   return returnFromHighs(return_status);
 }
 
@@ -1505,8 +1505,8 @@ HighsStatus Highs::calledOptimizeModel() {
   // lambda for Lp solving
   auto solveLp = [&](HighsLp& lp, const std::string& lpSolveDescription,
                      double& time,
-                     const HighsSimplexSolveKind kind =
-                         HighsSimplexSolveKind::kIncumbent) {
+                     const BeersSimplexSolveKind kind =
+                         BeersSimplexSolveKind::kIncumbent) {
     time = -timer_.read(timer_.solve_clock);
     if (possibly_use_log_dev_level_2) {
       options_.log_dev_level = use_log_dev_level;
@@ -1678,7 +1678,7 @@ HighsStatus Highs::calledOptimizeModel() {
         const double save_objective_bound = options_.objective_bound;
         options_.objective_bound = kHighsInf;
         solveLp(reduced_lp, "Solving the presolved LP",
-                this_solve_presolved_lp_time, HighsSimplexSolveKind::kReduced);
+                this_solve_presolved_lp_time, BeersSimplexSolveKind::kReduced);
         this->run_data_.solve_time = this_solve_presolved_lp_time;
         // Record the pivot threshold resulting from solving the presolved LP
         // with simplex
@@ -1754,7 +1754,7 @@ HighsStatus Highs::calledOptimizeModel() {
                 "Solving the original LP with primal simplex "
                 "to determine infeasible or unbounded",
                 this_solve_original_lp_time,
-                HighsSimplexSolveKind::kPrimalSettle);
+                BeersSimplexSolveKind::kPrimalSettle);
         // Recover the options
         options_ = save_options;
         if (return_status == HighsStatus::kError)
@@ -1931,7 +1931,7 @@ HighsStatus Highs::calledOptimizeModel() {
             solveLp(incumbent_lp,
                     "Solving the original LP from the solution after postsolve",
                     this_solve_original_lp_time,
-                    HighsSimplexSolveKind::kPostsolveCleanup);
+                    BeersSimplexSolveKind::kPostsolveCleanup);
             // Determine the iteration count
             postsolve_iteration_count += info_.simplex_iteration_count;
             //
@@ -4200,7 +4200,7 @@ void Highs::invalidateRunData() { run_data_.invalidate(); }
 
 void Highs::invalidateRanging() { ranging_.invalidate(); }
 
-void Highs::invalidateEkk() { ekk_instance_.invalidate(); }
+void Highs::invalidateEkk() { simplex_->invalidate(); }
 
 void Highs::clearIis() { iis_.clear(); }
 
@@ -4351,7 +4351,7 @@ HighsStatus Highs::completeSolutionFromDiscreteAssignment() {
 
 // The method below runs calls solveLp for the given LP
 HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message,
-                               const HighsSimplexSolveKind kind) {
+                               const BeersSimplexSolveKind kind) {
   HighsStatus return_status = HighsStatus::kOk;
 
   HighsLpSolverObject solver_object(lp, basis_, solution_, info_, ekk_instance_,
@@ -4914,7 +4914,7 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
         call_status = callSolveLp(
             incumbent_lp,
             "Solving the original LP from the solution after postsolve",
-            HighsSimplexSolveKind::kPostsolveCleanup);
+            BeersSimplexSolveKind::kPostsolveCleanup);
         // Determine the timing record
         timer_.stop(timer_.solve_clock);
         return_status = interpretCallStatus(options_.log_options, call_status,
@@ -5000,7 +5000,7 @@ void Highs::reportModel(const HighsModel& model) {
 // Actions to take if there is a new Highs basis
 void Highs::newHighsBasis() {
   // Clear any simplex basis
-  ekk_instance_.updateStatus(LpAction::kNewBasis);
+  simplex_->onNewBasis();
 }
 
 // Ensure that the HiGHS solution and basis have the same size as the

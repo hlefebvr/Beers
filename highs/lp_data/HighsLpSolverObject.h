@@ -13,14 +13,14 @@
 
 #include "lp_data/HighsInfo.h"
 #include "lp_data/HighsOptions.h"
-#include "lp_data/HighsSimplexSolver.h"
+#include "lp_data/BeersSimplexSolver.h"
 #include "simplex/HEkk.h"
 
 class HighsLpSolverObject {
  public:
   HighsLpSolverObject(HighsLp& lp, HighsBasis& basis, HighsSolution& solution,
                       HighsInfo& highs_info, HEkk& ekk_instance,
-                      HighsSimplexSolver& simplex, HighsCallback& callback,
+                      BeersSimplexSolver& simplex, HighsCallback& callback,
                       HighsOptions& options, HighsTimer& timer)
       : lp_(lp),
         basis_(basis),
@@ -40,14 +40,14 @@ class HighsLpSolverObject {
   // simplex_
   HEkk& ekk_instance_;
   // The object's simplex solver: every simplex solve goes through it
-  HighsSimplexSolver& simplex_;
+  BeersSimplexSolver& simplex_;
   HighsCallback& callback_;
   HighsOptions& options_;
   HighsTimer& timer_;
   HighsProfiling* profiling_ = nullptr;
   HighsModelStatus model_status_ = HighsModelStatus::kNotset;
   // What the object's simplex solve is for (Highs::callSolveLp)
-  HighsSimplexSolveKind simplex_solve_kind_ = HighsSimplexSolveKind::kIncumbent;
+  BeersSimplexSolveKind simplex_solve_kind_ = BeersSimplexSolveKind::kIncumbent;
   // Highs::setIpmBasisCleanup: false leaves an unwelcome interior point
   // status without the simplex clean-up.
   bool ipm_basis_cleanup_ = true;
