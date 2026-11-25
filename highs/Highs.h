@@ -251,6 +251,19 @@ class Highs {
   HighsStatus run();
 
   /**
+   * @brief Re-solve the incumbent LP from the object's retained state:
+   * the per-solve wrapper of the simplex implementation, with the
+   * request travelling along. Under the built-in simplex it is exactly
+   * run() or optimizeLp(), as request.entry says
+   */
+  HighsStatus resolve(const BeersSimplexRequest& request);
+
+  /**
+   * @brief The object's simplex solver, for inspection
+   */
+  const BeersSimplexSolver& simplexSolver() const { return *simplex_; }
+
+  /**
    * @brief Postsolve the incumbent model using a solution
    */
   HighsStatus postsolve(const HighsSolution& solution);
@@ -559,7 +572,10 @@ class Highs {
    * @brief Return a const reference to the internal HighsSolution
    * instance
    */
-  const HighsSolution& getSolution() const { return solution_; }
+  const HighsSolution& getSolution() const {
+    materialiseSimplexAnswer(kBeersSimplexPartSolution);
+    return solution_;
+  }
 
   /**
    * @brief Return a const reference to the internal IIS LP instance
@@ -587,7 +603,10 @@ class Highs {
   /**
    * @brief Return a const reference to the internal HighsBasis instance
    */
-  const HighsBasis& getBasis() const { return basis_; }
+  const HighsBasis& getBasis() const {
+    materialiseSimplexAnswer(kBeersSimplexPartBasis);
+    return basis_;
+  }
 
   /**
    * @brief Return the status for the incumbent model.
@@ -1796,6 +1815,25 @@ class Highs {
   // The simplex solver; declared after ekk_instance_, which the
   // built-in implementation refers to
   std::unique_ptr<BeersSimplexSolver> simplex_;
+  // BeersSimplexPart bits of the answer parts the simplex solver holds
+  // back after a direct answer (never set under the built-in)
+  mutable uint8_t simplex_pending_ = kBeersSimplexPartNone;
+  // Have the simplex solver write the pending ones of parts into
+  // solution_ / basis_ before the object reads or rewrites them in place
+  void materialiseSimplexAnswer(const uint8_t parts) const {
+    if (simplex_pending_ & parts) exportSimplexAnswer(parts);
+  }
+  void exportSimplexAnswer(const uint8_t parts) const;
+  // The request with its limits completed by the current options
+  BeersSimplexRequest effectiveSimplexRequest(
+      const BeersSimplexRequest& request) const;
+  // Whether the skeleton of entry would only solve the incumbent LP
+  // from its useful basis by simplex and check the answer
+  bool directSimplexPathAdmissible(const BeersSimplexEntry entry);
+  // Forget pending parts that the object's code replaces as a whole
+  void dropSimplexAnswer(const uint8_t parts) {
+    simplex_pending_ &= static_cast<uint8_t>(~parts);
+  }
 
   HighsPresolveLog presolve_log_;
 

@@ -403,6 +403,7 @@ HighsStatus Highs::addColsInterface(
     const double* ext_col_lower, const double* ext_col_upper,
     HighsInt ext_num_new_nz, const HighsInt* ext_a_start,
     const HighsInt* ext_a_index, const double* ext_a_value) {
+  materialiseSimplexAnswer(kBeersSimplexPartAll);
   HighsStatus return_status = HighsStatus::kOk;
   HighsOptions& options = options_;
   if (ext_num_new_col < 0) return HighsStatus::kError;
@@ -536,6 +537,7 @@ HighsStatus Highs::addRowsInterface(HighsInt ext_num_new_row,
                                     const HighsInt* ext_ar_start,
                                     const HighsInt* ext_ar_index,
                                     const double* ext_ar_value) {
+  materialiseSimplexAnswer(kBeersSimplexPartAll);
   // addRows is fundamentally different from addCols, since the new
   // matrix data are held row-wise, so we have to insert data into the
   // column-wise matrix of the LP.
@@ -853,6 +855,7 @@ static void deleteBilevelAnnotations(HighsLp& lp,
 }
 
 void Highs::deleteColsInterface(HighsIndexCollection& index_collection) {
+  materialiseSimplexAnswer(kBeersSimplexPartAll);
   HighsLp& lp = model_.lp_;
   HighsBasis& basis = basis_;
   lp.ensureColwise();
@@ -920,6 +923,7 @@ void Highs::deleteColsInterface(HighsIndexCollection& index_collection) {
 }
 
 void Highs::deleteRowsInterface(HighsIndexCollection& index_collection) {
+  materialiseSimplexAnswer(kBeersSimplexPartAll);
   HighsLp& lp = model_.lp_;
   HighsBasis& basis = basis_;
   lp.ensureColwise();
@@ -1101,6 +1105,7 @@ HighsStatus Highs::changeCostsInterface(HighsIndexCollection& index_collection,
 bool Highs::feasibleWrtBounds(const bool columns) const {
   if (this->info_.primal_solution_status != kSolutionStatusFeasible)
     return false;
+  materialiseSimplexAnswer(kBeersSimplexPartPrimal);
   const HighsLp& lp = model_.lp_;
   const double primal_feasibility_tolerance =
       this->options_.primal_feasibility_tolerance;
@@ -1151,7 +1156,9 @@ HighsStatus Highs::changeColBoundsInterface(
 
   changeLpColBounds(lp, index_collection, local_colLower, local_colUpper);
   // Update HiGHS basis status and (any) simplex move status of
-  // nonbasic variables whose bounds have changed
+  // nonbasic variables whose bounds have changed; the bound hook
+  // receives the basis
+  materialiseSimplexAnswer(kBeersSimplexPartBasis);
   setNonbasicStatusInterface(index_collection, true);
   // Deduce the consequences of new col bounds
   if (!this->basis_.useful && feasibleWrtBounds()) {
@@ -1202,7 +1209,9 @@ HighsStatus Highs::changeRowBoundsInterface(
 
   changeLpRowBounds(lp, index_collection, local_rowLower, local_rowUpper);
   // Update HiGHS basis status and (any) simplex move status of
-  // nonbasic variables whose bounds have changed
+  // nonbasic variables whose bounds have changed; the bound hook
+  // receives the basis
+  materialiseSimplexAnswer(kBeersSimplexPartBasis);
   setNonbasicStatusInterface(index_collection, false);
   // Deduce the consequences of new row bounds
   if (!this->basis_.useful && feasibleWrtBounds(false)) {
@@ -1222,6 +1231,7 @@ HighsStatus Highs::changeRowBoundsInterface(
 void Highs::changeCoefficientInterface(const HighsInt ext_row,
                                        const HighsInt ext_col,
                                        const double ext_new_value) {
+  materialiseSimplexAnswer(kBeersSimplexPartBasis);
   HighsLp& lp = model_.lp_;
   // Ensure that the LP is column-wise
   lp.ensureColwise();
@@ -1256,6 +1266,7 @@ void Highs::changeCoefficientInterface(const HighsInt ext_row,
 
 HighsStatus Highs::scaleColInterface(const HighsInt col,
                                      const double scale_value) {
+  materialiseSimplexAnswer(kBeersSimplexPartBasis);
   HighsStatus return_status = HighsStatus::kOk;
   HighsLp& lp = model_.lp_;
   HighsBasis& basis = basis_;
@@ -1289,6 +1300,7 @@ HighsStatus Highs::scaleColInterface(const HighsInt col,
 
 HighsStatus Highs::scaleRowInterface(const HighsInt row,
                                      const double scale_value) {
+  materialiseSimplexAnswer(kBeersSimplexPartBasis);
   HighsStatus return_status = HighsStatus::kOk;
   HighsLp& lp = model_.lp_;
   HighsBasis& basis = basis_;
@@ -1494,6 +1506,7 @@ void Highs::appendBasicRowsToBasisInterface(const HighsInt ext_num_new_row) {
 
 // Get the basic variables, performing INVERT if necessary
 HighsStatus Highs::getBasicVariablesInterface(HighsInt* basic_variables) {
+  materialiseSimplexAnswer(kBeersSimplexPartBasis);
   HighsStatus return_status = HighsStatus::kOk;
   HighsLp& lp = model_.lp_;
   HighsInt num_row = lp.num_row_;
@@ -1870,6 +1883,7 @@ HighsStatus Highs::getPrimalRayInterface(bool& has_primal_ray,
 }
 
 HighsStatus Highs::getRangingInterface() {
+  materialiseSimplexAnswer(kBeersSimplexPartAll);
   HighsLpSolverObject solver_object(model_.lp_, basis_, solution_, info_,
                                     ekk_instance_, *simplex_, callback_,
                                     options_, timer_);
@@ -1975,6 +1989,7 @@ HighsStatus Highs::getIisInterfaceReturn(
 }
 
 HighsStatus Highs::getIisInterface() {
+  materialiseSimplexAnswer(kBeersSimplexPartAll);
   if (this->model_status_ == HighsModelStatus::kOptimal ||
       this->model_status_ == HighsModelStatus::kUnbounded) {
     // Strange to call getIis for a model that's known to be feasible

@@ -16,6 +16,23 @@ class HighsSimplex : public BeersSimplexSolver {
 
   HighsStatus solve(HighsLpSolverObject& solver_object,
                     BeersSimplexSolveKind kind) override;
+  bool mayAnswerDirectly() const override { return false; }
+  // Exactly the object's run() or optimizeLp(), as request.entry says
+  HighsStatus resolve(BeersSimplexResolveState& state,
+                      const BeersSimplexRequest& request) override;
+  // Never called: the built-in holds no part back (counted, so that a
+  // test sees a hook that fires wrongly)
+  void exportParts(uint8_t parts, HighsSolution& solution,
+                   HighsBasis& basis) override;
+
+  // For inspection: the calls of resolve and exportParts so far, and
+  // the last completed request and direct-path decision resolve got
+  int64_t resolveCount() const { return resolve_count_; }
+  int64_t exportCount() const { return export_count_; }
+  const BeersSimplexRequest& lastRequest() const { return last_request_; }
+  bool lastDirectPathAdmissible() const {
+    return last_direct_path_admissible_;
+  }
   void clear() override;
   void invalidate() override;
   void setLpName(const std::string& name) override;
@@ -84,6 +101,10 @@ class HighsSimplex : public BeersSimplexSolver {
                         const HighsIndexCollection& changed, bool columns);
 
   HEkk& ekk_instance_;
+  int64_t resolve_count_ = 0;
+  int64_t export_count_ = 0;
+  BeersSimplexRequest last_request_;
+  bool last_direct_path_admissible_ = false;
 };
 
 #endif  // LP_DATA_HIGHS_SIMPLEX_H_

@@ -157,6 +157,37 @@ const SlowLogConfig& slowLog() {
 double slowLogSeconds() { return slowLog().seconds; }
 bool slowLogBacktrace() { return slowLog().backtrace; }
 
+// Whether a solve with this method and these options runs the simplex,
+// which goes through the object's warm re-solve entry; interior point,
+// first order, centring and iCrash solves keep run() / optimizeLp().
+// iCrash overrides any method (effectiveMethod).
+static bool solvesBySimplex(LpMethod method, const HighsOptions& options) {
+  if (options.run_centring || options.icrash) return false;
+  if (method == LpMethod::kDualSimplex || method == LpMethod::kPrimalSimplex)
+    return true;
+  if (method != LpMethod::kDefault) return false;
+  return options.solver == kSimplexString ||
+         options.solver == kHighsChooseString;
+}
+
+// The object's per-solve request for one solve of the request through the
+// given entry. Its limits are also in the options (applyRequest), and the
+// object completes them with the options it holds; the work stop and the
+// interrupt flag act through the callback (armCallback).
+static BeersSimplexRequest simplexRequest(HighsLpEntry entry,
+                                          const LpSolveRequest& request) {
+  BeersSimplexRequest simplex_request;
+  simplex_request.entry = entry == HighsLpEntry::kRun
+                              ? BeersSimplexEntry::kRun
+                              : BeersSimplexEntry::kOptimizeLp;
+  simplex_request.hints = request.hints;
+  simplex_request.time_limit = request.time_limit;
+  if (request.iteration_limit < kLpCountInf)
+    simplex_request.iteration_limit = request.iteration_limit;
+  simplex_request.objective_cutoff = request.objective_cutoff;
+  return simplex_request;
+}
+
 }  // namespace lp_iface_highs
 
 // ---- Mappings -----------------------------------------------------------------
@@ -379,7 +410,10 @@ const Highs& HighsLpBackend::highs() const {
 }
 
 void HighsLpBackend::nativeResolve() {
-  if (config_.entry == HighsLpEntry::kRun)
+  if (lp_iface_highs::solvesBySimplex(LpMethod::kDefault, highs_.getOptions()))
+    highs_.resolve(
+        lp_iface_highs::simplexRequest(config_.entry, LpSolveRequest()));
+  else if (config_.entry == HighsLpEntry::kRun)
     highs_.run();
   else
     highs_.optimizeLp();
@@ -1522,9 +1556,14 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
     presolve_limit_scope.highs = &highs_;
   }
 
-  const HighsStatus call_status = config_.entry == HighsLpEntry::kRun
-                                      ? highs_.run()
-                                      : highs_.optimizeLp();
+  // A simplex solve goes through the object's warm re-solve entry, with
+  // the request (the time left after the set-up above) travelling along.
+  const HighsStatus call_status =
+      lp_iface_highs::solvesBySimplex(request.method, highs_.getOptions())
+          ? highs_.resolve(
+                lp_iface_highs::simplexRequest(config_.entry, native_request))
+      : config_.entry == HighsLpEntry::kRun ? highs_.run()
+                                            : highs_.optimizeLp();
 
   // HiGHS fixes crossings below the primal feasibility tolerance in place.
   if (num_crossed_ > 0) recountCrossed();

@@ -10,17 +10,26 @@
 #ifndef LP_DATA_BEERS_SIMPLEX_SOLVER_H_
 #define LP_DATA_BEERS_SIMPLEX_SOLVER_H_
 
+#include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <string>
 #include <vector>
 
+#include "lp_data/HConst.h"
 #include "lp_data/HighsStatus.h"
 #include "util/HVector.h"
 #include "util/HighsInt.h"
 
+class Highs;
 class HighsLpSolverObject;
 class HighsLp;
+class HighsInfo;
+class HighsOptions;
+class HighsTimer;
 struct HighsBasis;
+struct HighsCallback;
+struct HighsSolution;
 struct HighsIndexCollection;
 struct HighsRanging;
 struct HighsRayRecord;
@@ -45,6 +54,75 @@ enum class BeersSimplexSolveKind {
   kPrimalSettle,
 };
 
+// Which of the object's solve entries a caller of Highs::resolve
+// would otherwise call: run() (file actions, user scaling, then the
+// model solve) or optimizeLp() (the model solve alone, the MIP layer's
+// LP entry)
+enum class BeersSimplexEntry { kRun = 0, kOptimizeLp };
+
+// What travels with one warm re-solve (Highs::resolve). The caller
+// fills what it has; Highs::resolve completes the limits to the
+// effective ones (the tighter of the caller's value and the object's
+// current option) before it hands the request to the implementation,
+// which reads its limits from the completed request only.
+struct BeersSimplexRequest {
+  BeersSimplexEntry entry = BeersSimplexEntry::kRun;
+  // The caller's class and context bits, opaque to the object. The
+  // upper LP interface's adapter fills them; no implementation reads
+  // them yet (they are for an implementation that chooses its start
+  // and method by the kind of LP).
+  uint32_t hints = 0;
+  // Wall seconds left for this solve (kHighsInf: none). Completed with
+  // what the time_limit option leaves of the object's run time.
+  double time_limit = kHighsInf;
+  // Simplex iterations for this solve (kNoIterationLimit: none).
+  // Completed with the simplex_iteration_limit option.
+  static constexpr int64_t kNoIterationLimit =
+      std::numeric_limits<int64_t>::max();
+  int64_t iteration_limit = kNoIterationLimit;
+  // Objective cutoff in the model's sense (kHighsInf: none). Completed
+  // with the objective_bound option.
+  double objective_cutoff = kHighsInf;
+};
+
+// The parts of an answer an implementation may hold back after a
+// direct answer and export only when the object reads them: the
+// vectors only, never the validity flags or the basis's other fields
+enum BeersSimplexPart : uint8_t {
+  kBeersSimplexPartNone = 0,
+  // solution_.col_value, solution_.row_value
+  kBeersSimplexPartPrimal = 1,
+  // solution_.col_dual, solution_.row_dual
+  kBeersSimplexPartDual = 2,
+  // basis_.col_status, basis_.row_status
+  kBeersSimplexPartBasis = 4,
+  kBeersSimplexPartSolution = kBeersSimplexPartPrimal | kBeersSimplexPartDual,
+  kBeersSimplexPartAll = kBeersSimplexPartSolution | kBeersSimplexPartBasis,
+};
+
+// The object's state a per-solve wrapper answers into, built by
+// Highs::resolve for each call. highs is the object itself, whose
+// run() and optimizeLp() are its full solve skeleton; the references
+// are its members of the same names.
+struct BeersSimplexResolveState {
+  Highs& highs;
+  HighsLp& lp;
+  const HighsOptions& options;
+  HighsTimer& timer;
+  HighsCallback& callback;
+  HighsModelStatus& model_status;
+  HighsInfo& info;
+  HighsSolution& solution;
+  HighsBasis& basis;
+  // BeersSimplexPart bits of the parts the implementation holds back
+  uint8_t& pending_parts;
+  // The object's decision whether this call may be answered without
+  // the skeleton (Highs::resolve, directSimplexPathAdmissible)
+  const bool direct_path_admissible;
+  // Set by the implementation when it answered without the skeleton
+  bool answered_directly;
+};
+
 class BeersSimplexSolver {
  public:
   BeersSimplexSolver() = default;
@@ -62,6 +140,143 @@ class BeersSimplexSolver {
   // be removed when the second implementation arrives.
   virtual HighsStatus solve(HighsLpSolverObject& solver_object,
                             BeersSimplexSolveKind kind) = 0;
+
+  // Whether this implementation can ever answer a warm re-solve
+  // without the object's skeleton. The built-in cannot; for it the
+  // object does not even evaluate whether the direct path is
+  // admissible.
+  virtual bool mayAnswerDirectly() const = 0;
+
+  // Warm re-solve of the object's incumbent LP (state.lp, as edited
+  // since the last solve), reached through Highs::resolve: the
+  // implementation's whole per-solve wrapper. The built-in runs the
+  // object's skeleton for request.entry (state.highs.run() or
+  // optimizeLp()), so its results, info, logs and clocks are those of
+  // that call. Any implementation may do the same for any request, and
+  // must when state.direct_path_admissible is false.
+  //
+  // Direct path. When the object found it admissible (the conditions
+  // are listed at Highs::directSimplexPathAdmissible), the skeleton
+  // would do nothing but solve the incumbent LP from its useful basis
+  // by simplex and check the answer, so an implementation may answer
+  // itself; the object sets up no task scheduler and no profiling for
+  // it. It then sets state.answered_directly and, before it
+  // returns, leaves every field below as the skeleton would for the
+  // same answer:
+  //  - model_status;
+  //  - info: invalidated, then valid = true, objective_function_value,
+  //    simplex_iteration_count (this solve's iterations; the other
+  //    iteration counts 0), primal_solution_status,
+  //    dual_solution_status, basis_validity, and every measure the
+  //    object's KKT check (lpKktCheck / getKktFailures) writes for the
+  //    unscaled answer: the counts, maxima and sums of primal and dual
+  //    infeasibilities, the counts and maxima of relative primal and
+  //    dual infeasibilities, of primal and dual residual errors
+  //    (absolute and relative), of complementarity violations, and
+  //    primal_dual_objective_error. The semi-variable measures and the
+  //    MIP fields keep the values info.invalidate() gives them (the
+  //    direct path never sees semi-variables or integers);
+  //  - the validity flags of solution (value_valid, dual_valid) and of
+  //    basis (valid, alien = false, useful, was_alien), and the basis's
+  //    debug fields: debug_origin_name non-empty (setBasis and the
+  //    built-in assert it when the basis is handed back), debug_id and
+  //    debug_update_count free (only dev logs, prints and the built-in's
+  //    own debug report read them, and none compares them across
+  //    implementations); all written eagerly;
+  //  - each part (BeersSimplexPart) either written into solution and
+  //    basis at the LP's dimensions or reported in pending_parts, with
+  //    no basis status kNonbasic (the skeleton refines those before it
+  //    solves). A part the answer does not replace keeps its previous
+  //    content: if it was pending, the wrapper exports it first
+  //    (exportParts) and clears its bit. pending_parts is written last,
+  //    once the answer is complete (see exportParts);
+  //  - the run clock of timer (getRunTime) advanced by the wrapper's
+  //    wall time, started and stopped as the skeleton does;
+  //  - the completed request's limits honoured;
+  //  - the object's callback polled at kCallbackSimplexInterrupt at the
+  //    built-in's cadence (once per simplex iteration, with
+  //    data_out.simplex_iteration_count set), with the work
+  //    counters this interface reports (cumulativeSyntheticTick,
+  //    cumulativeBuildSyntheticTick, cumulativeScanWork) current at each
+  //    poll: a caller's work stop and interrupt flag act through that
+  //    callback, as under the built-in; a user interrupt ends the solve
+  //    with kInterrupt.
+  // The object does the rest of the skeleton's duties on a direct
+  // answer, after the call: run data invalidated (valid after the kRun
+  // entry), called_return_from_optimize_model set, and returnFromHighs
+  // (sizes, consistency and retained-data checks, run clock stopped).
+  // Everything else stays the object's, for every implementation: the
+  // options, the model and its edits (with the hooks and the
+  // invalidations of model status, info and solution they cause),
+  // ranging, IIS and presolve data, and the materialisation rules
+  // below.
+  virtual HighsStatus resolve(BeersSimplexResolveState& state,
+                              const BeersSimplexRequest& request) = 0;
+
+  // Lazy export. Only a direct answer may leave parts pending; the
+  // skeleton's answers (run, optimizeLp and every solve inside them) are
+  // always written, so the built-in never holds a part back and this is
+  // never called on it. The object calls exportParts(parts, solution,
+  // basis) before any of its code reads, or rewrites in place, a pending
+  // part (each getter of the solution or the basis included). It writes
+  // exactly the vectors of those parts, at the dimensions of the LP the
+  // answer was solved on, with the values an export right after the
+  // solve would have written, and touches nothing else.
+  //
+  // An implementation keeps every part it reported pending, unchanged
+  // and exportable, until its next resolve or clear(): no edit hook,
+  // onNewBasis or invalidate() releases it. The object does not notify
+  // it when it drops a part; at the next resolve, state.pending_parts
+  // shows which of the reported parts the object still holds pending
+  // (a cleared bit was exported or dropped). The object exports
+  // everything pending before calling clear(), so clear() may discard
+  // it.
+  //
+  // Re-entrancy: exportParts may be called while the implementation's
+  // own resolve runs (a fallback into the skeleton exports everything
+  // at its entry; a user callback may call a getter). The previous
+  // answer must stay exportable until the wrapper writes pending_parts
+  // for the new one, which is why it writes them last.
+  //
+  // Threads: the object is not thread-safe, and with parts pending its
+  // const getters write (they export through mutable state), so no two
+  // threads may read an object's solution or basis at the same time
+  // while anything is pending.
+  //
+  // Reference validity: getSolution() and getBasis() return references
+  // to the object's members, valid for the object's life; their content
+  // is the current answer only as of the getter call. A holder that
+  // keeps the reference across a later solve and reads it without
+  // calling the getter again may see an older answer while parts are
+  // pending (under the built-in it sees the new one), so it calls the
+  // getter again after each solve.
+  //
+  // (a) Model edits keep what HiGHS keeps: the validity flags fall as
+  // before and the vectors stay the last answer's. A part therefore
+  // stays pending across an edit that only invalidates it (cost,
+  // objective sense and offset, integrality edits, and the solution
+  // across bound and coefficient edits). The object exports a part
+  // first where the edit reads it or rewrites it in place: the basis
+  // before bound, coefficient and scaling edits (the statuses of changed
+  // nonbasic entries are rewritten, a basic column is tested, and the
+  // bound hooks receive the basis), the primal values when a bound edit
+  // without a useful basis tests them for feasibility. Before an edit
+  // that changes the LP's dimensions (adding or deleting columns or
+  // rows) it exports every pending part, so a pending part always has
+  // the LP's dimensions; clearModel and passModel drop them instead, as
+  // the vectors are resized to the new model.
+  // (b) Setting from outside. setBasis drops a pending basis, which the
+  // new basis replaces as a whole (the alien basis of an LP without rows
+  // is written in place, so there the basis is exported first), and
+  // keeps pending solution parts, because HiGHS keeps the solution
+  // across setBasis: the implementation still owes them after
+  // onNewBasis, whatever start it takes from the new basis. getIterate
+  // drops a pending basis once it has replaced it. readBasis exports
+  // the basis first (it starts from the current one); setSolution,
+  // readSolution, crossover, postsolve and the other entries that merge
+  // into or read what they then replace export everything first.
+  virtual void exportParts(uint8_t parts, HighsSolution& solution,
+                           HighsBasis& basis) = 0;
 
   // Discard all retained data (the next LP may have other dimensions)
   virtual void clear() = 0;
