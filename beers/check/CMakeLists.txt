@@ -440,6 +440,15 @@ if(BUILD_BEERS)
                    "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2"
                    "${CMAKE_CURRENT_BINARY_DIR}/feature_controls")
 
+  # Outside highs/simplex/ the Highs object reaches its simplex only
+  # through the simplex interface (beers/docs/simplex_interface.md).
+  add_test(
+    NAME beers_simplex_interface_access
+    COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/check_simplex_access.py"
+            --root "${PROJECT_SOURCE_DIR}"
+  )
+
   # Preset feature controls match the documented table; the literature
   # branching-point HiGHS option is checked separately by the same script.
   add_test(
