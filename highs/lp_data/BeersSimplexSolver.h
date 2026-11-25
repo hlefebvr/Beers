@@ -55,6 +55,11 @@ class BeersSimplexSolver {
   // Solve solver_object.lp_. On return the object's model_status_,
   // basis_, solution_ and highs_info_ are set as the built-in simplex
   // sets them.
+  //
+  // Built-in-shaped for now: solve, formBasisAndFactor and ranging take
+  // the HighsLpSolverObject, which still carries the built-in's
+  // instance (ekk_instance_, read by solveLpSimplex). That field is to
+  // be removed when the second implementation arrives.
   virtual HighsStatus solve(HighsLpSolverObject& solver_object,
                             BeersSimplexSolveKind kind) = 0;
 
@@ -117,17 +122,24 @@ class BeersSimplexSolver {
   // The object's basis was replaced (set, read or invalidated)
   virtual void onNewBasis() = 0;
 
-  // Basis and factor. formBasisAndFactor installs the object's basis
-  // (solver_object.basis_) and factors it; an alien or incomplete
-  // basis is first made a nonsingular one (only_from_known_basis =
-  // false), else a rank deficiency is an error. The basic variables
-  // are in the order of the factor: j < num_col a column, num_col + i
-  // the logical of row i. The solves use the factor of the last solve
-  // or install, for the LP lp.
+  // Basis and factor. formBasisAndFactor takes the object's basis
+  // (solver_object.basis_). When that basis is alien, or not valid but
+  // useful, it only repairs it (rank deficiency and missing basics
+  // completed by logicals, which only_from_known_basis = false allows)
+  // and returns ok without leaving a factor; otherwise it installs the
+  // basis and factors it, and a basis that cannot be factored is an
+  // error. The basic variables are in the order of the factor: j <
+  // num_col a column, num_col + i the logical of row i. The pointer
+  // basicIndex() returns, like that of dualEdgeWeights(), stays valid
+  // until the next solve, factor, edit or clear. The solves use the
+  // factor of the last solve or install, for the LP lp.
   virtual HighsStatus formBasisAndFactor(HighsLpSolverObject& solver_object,
                                          bool only_from_known_basis) = 0;
   virtual bool hasInvert() const = 0;
   virtual const HighsInt* basicIndex() const = 0;
+  // Whether variable var (column, or num_col + row for a logical) is
+  // nonbasic in the factored basis
+  virtual bool isNonbasic(HighsInt var) const = 0;
   // vector := B^-1 vector, or B^-T vector when transpose
   virtual void basisSolve(const HighsLp& lp, HVector& vector,
                           bool transpose) = 0;
@@ -139,21 +151,27 @@ class BeersSimplexSolver {
                                 bool report) const = 0;
 
   // Ray records of the last solve: index (kNoRayIndex: none), sign and,
-  // once computed by the object, the ray's values, which the object
-  // stores back into the record
+  // once computed by the object, the ray's values. They are returned as
+  // mutable references the object writes into (the computed values;
+  // around the cost change of its dual ray re-solve it saves and
+  // restores the primal ray record, because the built-in clears its ray
+  // records on new costs). HighsRayRecord is the built-in's structure.
   virtual HighsRayRecord& dualRayRecord() = 0;
   virtual HighsRayRecord& primalRayRecord() = 0;
   virtual void clearRayRecords() = 0;
 
   // The saved iterate (basis, factor and edge weights) of the
   // implementation: putIterate saves the current one, getIterate makes
-  // the saved one current and sets basis to it
+  // the saved one current and sets basis to it. hasIterateToGet() means
+  // "initialised for a new LP" (the built-in's condition for trying
+  // getIterate), not "an iterate was put"; getIterate reports an error
+  // when there is none.
   virtual bool hasIterateToGet() const = 0;
   virtual void putIterate() = 0;
   virtual HighsStatus getIterate(HighsLp& lp, HighsBasis& basis) = 0;
   // Warm data of the last solve: dual edge weights in the order of the
   // basic variables (nullptr when there are none), the primal phase 1
-  // duals, the hot start record
+  // duals, the hot start record (HotStart is the built-in's structure)
   virtual const double* dualEdgeWeights() const = 0;
   virtual const std::vector<double>& primalPhase1Dual() const = 0;
   virtual const HotStart& hotStart() const = 0;
@@ -164,6 +182,7 @@ class BeersSimplexSolver {
                               HighsRanging& ranging) = 0;
 
   // Work clocks (cumulative over the object's life) and statistics
+  // (HighsSimplexStats is the built-in's structure)
   virtual double cumulativeSyntheticTick() const = 0;
   virtual double cumulativeBuildSyntheticTick() const = 0;
   virtual double cumulativeScanWork() const = 0;

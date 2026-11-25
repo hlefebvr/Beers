@@ -305,6 +305,10 @@ const HighsInt* HighsSimplex::basicIndex() const {
   return ekk_instance_.basis_.basicIndex_.data();
 }
 
+bool HighsSimplex::isNonbasic(HighsInt var) const {
+  return ekk_instance_.basis_.nonbasicFlag_[var] == kNonbasicFlagTrue;
+}
+
 void HighsSimplex::basisSolve(const HighsLp& lp, HVector& vector,
                               bool transpose) {
   // The simplex NLA may need the pointer to its LP to be refreshed so

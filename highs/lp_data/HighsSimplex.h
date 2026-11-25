@@ -47,6 +47,7 @@ class HighsSimplex : public BeersSimplexSolver {
                                  bool only_from_known_basis) override;
   bool hasInvert() const override;
   const HighsInt* basicIndex() const override;
+  bool isNonbasic(HighsInt var) const override;
   void basisSolve(const HighsLp& lp, HVector& vector, bool transpose) override;
   void basisInverseRow(const HighsLp& lp, HighsInt row, double value,
                        HVector& row_ep) override;

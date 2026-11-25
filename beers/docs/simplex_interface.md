@@ -121,9 +121,10 @@ unbounded-or-infeasible verdict). The built-in ignores the kind.
 
 | family | method | object caller | built-in |
 |---|---|---|---|
-| basis and factor | `formBasisAndFactor(solver_object, only_from_known_basis)` | alien `setBasis`, `getBasicVariablesInterface` (without an invert) | `formSimplexLpBasisAndFactor`, now defined in `HighsSimplex.cpp` (still declared in `HighsSolution.h`, where `solveLpSimplex` calls it) |
+| basis and factor | `formBasisAndFactor(solver_object, only_from_known_basis)`: for an alien (or invalid but useful) basis it only repairs the object's basis and returns ok without a factor; otherwise it installs and factors the basis | alien `setBasis` (repair), `getBasicVariablesInterface` without an invert (install and factor) | `formSimplexLpBasisAndFactor`, now defined in `HighsSimplex.cpp` (still declared in `HighsSolution.h`, where `solveLpSimplex` calls it) |
 | | `hasInvert()` | `hasInvert`, the invert gates of the basis-inverse, basis-solve, reduced row / column and `getKappa` calls, `putIterate`, the rays, IIS | `status_.has_invert` |
 | | `basicIndex()` | `getBasicVariablesArray`, `getBasicVariablesInterface`, the primal ray | `basis_.basicIndex_` |
+| | `isNonbasic(var)` | the primal ray's debug check of its entering variable | `basis_.nonbasicFlag_` |
 | factor solves | `basisSolve(lp, vector, transpose)` | `basisSolveInterface` (all dense basis solves, the ray computations) | NLA pointers for `lp`, then `btran` / `ftran` with expected density 1 |
 | | `basisInverseRow(lp, row, value, row_ep)` | `getBasisInverseRowSparse` (value 1), `getDualRaySparse` (the ray's row and sign) | `btran` of `value * e_row` with the built-in's own row density estimate |
 | | `basisCondition(lp, exact, report)` | `getKappa` | `computeBasisCondition` |
@@ -135,10 +136,25 @@ unbounded-or-infeasible verdict). The built-in ignores the kind.
 | consistency checks | `retainedDataOk(lp)`, `factorRowCompatible(num_row)` | `optimizeModel` (assert), `returnFromHighs` | `debugRetainedDataOk`; `lpFactorRowCompatible` when a factor is held (true otherwise) |
 
 The basis solves keep their densities: the dense solves use 1 as before,
-the unit-vector row solves the built-in's own estimate. One debug-only
-assert changed form: the primal ray's check that its entering variable is
-nonbasic reads the basic index instead of the built-in's nonbasic flags
-(equivalent for a consistent basis).
+the unit-vector row solves the built-in's own estimate.
+
+Still built-in-shaped, for the second implementation to honour or change:
+
+- `solve`, `formBasisAndFactor` and `ranging` take the
+  `HighsLpSolverObject`, which still carries the built-in's instance
+  (`ekk_instance_`, read by `solveLpSimplex`); that field is to be removed
+  when the second implementation arrives.
+- The ray records are the built-in's `HighsRayRecord`, returned as mutable
+  references that the object writes computed ray values into; around the
+  cost change of the dual-ray re-solve the object saves and restores the
+  primal ray record, because the built-in clears its ray records on new
+  costs.
+- `hasIterateToGet()` means "initialised for a new LP" (the built-in's
+  gate for `getIterate`), not "an iterate was put".
+- The pointers from `basicIndex()` and `dualEdgeWeights()` stay valid until
+  the next solve, factor, edit or clear.
+- `stats()` and `hotStart()` return the built-in's own structures
+  (`HighsSimplexStats`, `HotStart`).
 
 ## Ownership and lifetime
 

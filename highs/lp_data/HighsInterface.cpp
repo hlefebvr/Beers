@@ -8,7 +8,6 @@
 /**@file lp_data/HighsInterface.cpp
  * @brief
  */
-#include <algorithm>
 #include <sstream>
 #include <unordered_set>
 
@@ -1811,10 +1810,7 @@ HighsStatus Highs::getPrimalRayInterface(bool& has_primal_ray,
         highsLogUser(options_.log_options, HighsLogType::kInfo,
                      "Solving linear system to compute primal ray\n");
         HighsInt col = simplex_->primalRayRecord().index;
-        // The ray's entering variable is nonbasic
-        assert(std::find(simplex_->basicIndex(),
-                         simplex_->basicIndex() + num_row,
-                         col) == simplex_->basicIndex() + num_row);
+        assert(simplex_->isNonbasic(col));
         // Get this pivotal column
         vector<double> rhs;
         vector<double> column;
