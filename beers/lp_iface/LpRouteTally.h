@@ -137,6 +137,13 @@ struct LpRouteCounts {
   // the simplex clean-up after LP postsolve or after an
   // interior point solve, the auxiliary solver objects; with iterations.
   int64_t builtin_simplex_solves = 0, builtin_simplex_iterations = 0;
+  // Every solve of the engine as the simplex solver of a solver object
+  // (bilevel_simplex_solver = beers-lp: the object's own solves that no
+  // route above it answered), those left unanswered, their iterations,
+  // and the bases it installed or repaired for an object (a basis set
+  // from outside, a factor asked for).
+  int64_t seam_simplex_solves = 0, seam_simplex_unanswered = 0;
+  int64_t seam_simplex_iterations = 0, seam_basis_installs = 0;
   // Engine solves answered by a restart of the engine's recovery chain
   // after their first attempt declined, by the step that answered (a
   // fresh install of the basis the attempt reached, of the basis the solve
@@ -182,6 +189,11 @@ void lpRouteTallyStandard(int64_t iterations, double seconds);
 // One solve of the built-in simplex (counted where that solver is entered,
 // whichever solver object runs it).
 void lpRouteTallyBuiltinSimplex(int64_t iterations);
+// One solve of the engine as a solver object's simplex solver, and
+// whether it was answered; one basis it installed or repaired for the
+// object.
+void lpRouteTallySeamSimplex(int64_t iterations, bool answered);
+void lpRouteTallySeamRepair();
 // A cold-route decline at `stage` with the specialised solver's reason
 // code `reason` (out of range: counted under 0).
 void lpRouteTallyColdDecline(LpColdStage stage, int reason);

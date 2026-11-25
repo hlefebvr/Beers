@@ -7,7 +7,9 @@ beers/docs/simplex_interface.md). The built-in simplex instance
 
   - highs/Highs.h: the member declaration `HEkk ekk_instance_;`
   - highs/lp_data/Highs.cpp: the built-in's construction
-    `new HighsSimplex(ekk_instance_)`
+    `new HighsSimplex(ekk_instance_)`, and that of its failing placeholder
+    for an unregistered engine, `new BeersSimplexUnregistered(ekk_instance_)`
+    (a subclass of the built-in in HighsSimplex.{h,cpp})
   - highs/lp_data/HighsSimplex.{h,cpp}: the built-in itself (any use)
   - highs/lp_data/HighsLpSolverObject.h: the field `HEkk& ekk_instance_;`
     and its binding `ekk_instance_(ekk_instance)`
@@ -35,7 +37,7 @@ BUILTIN = {"highs/lp_data/HighsSimplex.h", "highs/lp_data/HighsSimplex.cpp"}
 # (file, construct) -> exact count
 EXPECTED = {
     ("highs/Highs.h", "member"): 1,
-    ("highs/lp_data/Highs.cpp", "construction"): 1,
+    ("highs/lp_data/Highs.cpp", "construction"): 2,
     ("highs/lp_data/HighsLpSolverObject.h", "field"): 1,
     ("highs/lp_data/HighsLpSolverObject.h", "binding"): 1,
     ("highs/lp_data/Highs.cpp", "solver-object"): 2,
@@ -111,7 +113,7 @@ def classify(rel, code, offset):
     line = code[line_start:line_end if line_end >= 0 else len(code)]
     if rel == "highs/Highs.h" and re.fullmatch(r"\s*HEkk\s+ekk_instance_\s*;\s*", line):
         return "member"
-    if rel == "highs/lp_data/Highs.cpp" and re.search(r"\bnew\s+HighsSimplex\s*\(\s*ekk_instance_\s*\)", line):
+    if rel == "highs/lp_data/Highs.cpp" and re.search(r"\bnew\s+(HighsSimplex|BeersSimplexUnregistered)\s*\(\s*ekk_instance_\s*\)", line):
         return "construction"
     if rel == "highs/lp_data/HighsLpSolverObject.h":
         if re.fullmatch(r"\s*HEkk\s*&\s*ekk_instance_\s*;\s*", line):

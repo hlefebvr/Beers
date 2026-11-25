@@ -59,6 +59,7 @@ class HighsSimplex : public BeersSimplexSolver {
   void onScaleRow(const HighsLp& lp, HighsInt row,
                   double scale_value) override;
   void onNewBasis() override;
+  void onLpRewritten() override {}
 
   HighsStatus formBasisAndFactor(HighsLpSolverObject& solver_object,
                                  bool only_from_known_basis) override;
@@ -68,6 +69,7 @@ class HighsSimplex : public BeersSimplexSolver {
   void basisSolve(const HighsLp& lp, HVector& vector, bool transpose) override;
   void basisInverseRow(const HighsLp& lp, HighsInt row, double value,
                        HVector& row_ep) override;
+  void dualRaySparse(const HighsLp& lp, HVector& row_ep) override;
   double basisCondition(const HighsLp& lp, bool exact,
                         bool report) const override;
 
@@ -105,6 +107,22 @@ class HighsSimplex : public BeersSimplexSolver {
   int64_t export_count_ = 0;
   BeersSimplexRequest last_request_;
   bool last_direct_path_admissible_ = false;
+};
+
+// The simplex solver of an object whose bilevel_simplex_solver selects
+// the engine while no engine factory is registered: every solve, resolve
+// and basis install fails with an error and a log line, so that no solve
+// silently goes to the built-in simplex. The object replaces it with the
+// engine at its next solve once a factory is registered.
+class BeersSimplexUnregistered : public HighsSimplex {
+ public:
+  using HighsSimplex::HighsSimplex;
+  HighsStatus solve(HighsLpSolverObject& solver_object,
+                    BeersSimplexSolveKind kind) override;
+  HighsStatus resolve(BeersSimplexResolveState& state,
+                      const BeersSimplexRequest& request) override;
+  HighsStatus formBasisAndFactor(HighsLpSolverObject& solver_object,
+                                 bool only_from_known_basis) override;
 };
 
 #endif  // LP_DATA_HIGHS_SIMPLEX_H_

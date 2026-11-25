@@ -572,8 +572,16 @@ class HighsLpBackend : public LpSolverInterface {
 LpNodeEngine lpNodeEngineFromOptions(const HighsOptions& options);
 // A fresh solver for an LP that carries routed hints:
 // createLpSolver(lpNodeEngineFromOptions(options)), with the composite's
-// cleanup lane as bilevel_node_lp_cleanup_lane says.
+// cleanup lane as bilevel_node_lp_cleanup_lane says, and the solver
+// object selecting the host's simplex solver (selectHostSimplexSolver).
 std::unique_ptr<LpSolverInterface> createRoutedLpSolver(
     const HighsOptions& options);
+// The solver object behind `lp` (the adapter, or the composite's standard
+// backend) selects the simplex solver of its host (bilevel_simplex_solver
+// of `controls`): an LP built for a host solves with the host's simplex
+// solver whatever routes sit above it, so that under "highs" no object of
+// the run builds the engine and under "beers-lp" none the built-in.
+void selectHostSimplexSolver(LpSolverInterface& lp,
+                             const beers::core::FeatureControlFields& controls);
 
 #endif  // LP_IFACE_HIGHS_LP_BACKEND_H_

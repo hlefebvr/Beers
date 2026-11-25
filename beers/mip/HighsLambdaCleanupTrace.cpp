@@ -120,9 +120,9 @@ Call::~Call() {
   detail::putInt(text_, result);
   detail::putInt(text_, (long long)cand_.size());
   for (const auto& pc : cand_)
-    detail::putDouble(text_, cleaned && pc.second >= 0 &&
-                                     pc.second < (HighsInt)cleaned->size()
-                                 ? (*cleaned)[pc.second]
+    detail::putDouble(text_, has_cleaned && pc.second >= 0 &&
+                                     pc.second < (HighsInt)cleaned.size()
+                                 ? cleaned[pc.second]
                                  : std::nan(""));
   text_ += "\n";
   detail::write(text_);

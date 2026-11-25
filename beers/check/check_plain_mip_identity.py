@@ -9,14 +9,14 @@ rounding heuristics' LPs through the heuristic-LP route), with
 bilevel_node_lp_mip_trees, bilevel_node_lp_dives,
 bilevel_node_lp_cold_solves, bilevel_node_lp_heuristic_lps and
 bilevel_node_lp_repair_lps off and with bilevel_simplex_solver=highs.  All
-arms must end Optimal with the
-reference objective.  The two arms without the routes must agree in node
-count and LP iterations (without them the engine never routes an ordinary
-MIP's LPs, and the shared MIP code it hooks into must behave the same with
-either simplex solver selected).  On x86-64 Linux their counts must also equal the stored
-ones, which the in-tree (untuned) LP side produced; elsewhere (other
-compilers and FMA contraction move pivot paths) only the objective is
-compared with them.
+arms must end Optimal with the reference objective.  With
+bilevel_simplex_solver=highs the run must also agree in node count and LP
+iterations with the stored ones, which the in-tree (untuned) LP side
+produced, on x86-64 Linux (elsewhere other compilers and FMA contraction
+move pivot paths, so only the objective is compared).  The two beers-lp
+arms take their own trees: with beers-lp every simplex solve goes to the
+engine, the routes' and the solver objects' own (the root LP, sub-MIPs),
+so even without the routes the pivot paths are the engine's.
 """
 import argparse
 import os
@@ -77,7 +77,7 @@ def main():
         for name, (obj, nodes, iters) in REFERENCE.items():
             mps = os.path.join(a.instances, name + ".mps")
             runs = {arm: run(a.highs, mps, path) for arm, path in files.items()}
-            ok = runs["route off"] == runs["highs simplex"]
+            ok = True
             for r in runs.values():
                 ok = ok and r[0] == "Optimal" and r[1] is not None
                 ok = ok and abs(float(r[1]) - obj) <= 1e-6 * max(1.0, abs(obj))

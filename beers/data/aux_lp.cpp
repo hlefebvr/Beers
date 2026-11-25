@@ -131,9 +131,14 @@ make_aux_lp(const LpSettings& settings,
             AuxLpOwner owner)
     {
       if (!aux_lp_detail::aux_lp_owner_routed(controls, owner))
-        return make_aux_lp(settings);
+        {
+          std::unique_ptr<LpSolverInterface> lp = make_aux_lp(settings);
+          if (lp) selectHostSimplexSolver(*lp, controls);
+          return lp;
+        }
       std::unique_ptr<LpSolverInterface> lp = aux_lp_detail::aux_lp_configure(
           createLpSolver(LpNodeEngine::kBeersLp), settings);
+      if (lp) selectHostSimplexSolver(*lp, controls);
       if (BeersLpBackend* composite = BeersLpBackend::from(lp.get()))
         {
           // The node route alone: these LPs carry no cleanup hint.
@@ -156,6 +161,7 @@ make_owned_lp(const ::beers::core::FeatureControlFields& controls,
           composite->enableCleanup(false);
           composite->setAuxiliaryClass(aux_lp_detail::aux_lp_owner_class(owner));
         }
+      selectHostSimplexSolver(*lp, controls);
       return lp;
     }
 

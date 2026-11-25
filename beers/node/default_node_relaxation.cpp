@@ -64,7 +64,12 @@ class DefaultTrialSession : public TrialSession {
     engine_lp_ = lpNodeEngineFromOptions(*lp_.getMipSolver().options_mip_) ==
                  LpNodeEngine::kBeersLp;
     point_ = owner_.outcome_.point;
-    if (engine_lp_ && point_) owner_.trial_point_ = *point_;
+    // The LP's vector is current only as of its getter call (a solver
+    // object may hold its answer back until it is read): the copy is taken
+    // through the getter when the point is that vector.
+    if (engine_lp_ && point_)
+      owner_.trial_point_ =
+          point_ == &lp_.colValues() ? lp_.colValues() : *point_;
   }
   ~DefaultTrialSession() override {
     playground_.reset();  // restores the node's iterate and re-solves

@@ -923,6 +923,10 @@ void HighsMipSolverData::startAnalyticCenterComputation(
     Highs ipm;
     ipm.setProfiling(mipsolver.profiling_);
     ipm.setOptionValue("output_flag", false);
+    // The host's simplex solver (the analytic centre never reaches one,
+    // but every solver object of a run takes the run's)
+    ipm.setOptionValue("bilevel_simplex_solver",
+                       mipsolver.options_mip_->bilevel_simplex_solver);
     const std::vector<double>& sol = ipm.getSolution().col_value;
     // Don't use presolve - because this can lead to postsolve putting
     // integer variables onto bounds. This is not just a "less good"
@@ -4584,6 +4588,7 @@ static std::unique_ptr<LpSolverInterface> newRepairLp(
           ? createRoutedLpSolver(options)
           : createLpSolver(LpNodeEngine::kNone);
   if (!lp) return lp;
+  selectHostSimplexSolver(*lp, options);
   if (BeersLpBackend* composite = BeersLpBackend::from(lp.get())) {
     // The node route alone: the repair LP carries no cleanup hint.
     composite->enableCleanup(false);

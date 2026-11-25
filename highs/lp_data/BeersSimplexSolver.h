@@ -336,6 +336,16 @@ class BeersSimplexSolver {
                           double scale_value) = 0;
   // The object's basis was replaced (set, read or invalidated)
   virtual void onNewBasis() = 0;
+  // The object rewrote its LP in place outside the edit hooks above: any
+  // of the bounds, costs, matrix values, objective sense and offset may
+  // differ from what the implementation saw (user objective and bound
+  // scaling and unscaling, infinite-cost handling and its restore, the
+  // repair of crossed bounds, semi-variable modifications, the fixed
+  // discrete columns of a solution's completion and their restore, a
+  // multi-objective blend, the dual-ray re-solve's costs restored, a sense
+  // or offset change). An implementation keeping a copy of the LP treats
+  // it as stale; the built-in reads the LP at every solve.
+  virtual void onLpRewritten() = 0;
 
   // Basis and factor. formBasisAndFactor takes the object's basis
   // (solver_object.basis_). When that basis is alien, or not valid but
@@ -361,6 +371,11 @@ class BeersSimplexSolver {
   // row_ep := value times row `row` of B^-1 (a BTRAN of value * e_row)
   virtual void basisInverseRow(const HighsLp& lp, HighsInt row, double value,
                                HVector& row_ep) = 0;
+  // row_ep := the dual ray of the record (dualRayRecord), sparse; only
+  // called when the record holds a ray. The built-in computes it as
+  // basisInverseRow(lp, index, sign, row_ep); an implementation whose ray
+  // is not a row of B^-1 answers its own ray.
+  virtual void dualRaySparse(const HighsLp& lp, HVector& row_ep) = 0;
   // An estimate of the condition of B (exact: computed with B^-1)
   virtual double basisCondition(const HighsLp& lp, bool exact,
                                 bool report) const = 0;
@@ -409,5 +424,19 @@ class BeersSimplexSolver {
   // false when a retained factor has another number of rows
   virtual bool factorRowCompatible(HighsInt num_row) const = 0;
 };
+
+// The factory of the engine implementation (BeersSimplex), which the
+// Beers LP layer registers when the library is loaded
+// (beers/lp_iface/LpSolverFactory.cpp), so that highs/ names no engine
+// header: highs/ depends on this hook only, and the engine layer on the
+// interface. A Highs object builds its simplex solver from its
+// bilevel_simplex_solver option (Highs::selectSimplexSolver): the built-in
+// HighsSimplex for "highs", the registered factory for "beers-lp". Without
+// a registered factory "beers-lp" builds no simplex at all: every solve
+// fails with an error (never a silent built-in solve), and an object built
+// before the registration takes the engine at its next solve.
+using BeersSimplexFactory = BeersSimplexSolver* (*)();
+void setBeersSimplexFactory(BeersSimplexFactory factory);
+BeersSimplexFactory beersSimplexFactory();
 
 #endif  // LP_DATA_BEERS_SIMPLEX_SOLVER_H_

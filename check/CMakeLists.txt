@@ -22,9 +22,15 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
 
   configure_file(${PROJECT_SOURCE_DIR}/check/HCheckConfig.h.in ${HIGHS_BINARY_DIR}/HCheckConfig.h)
 
+  # The instance tests check the built-in simplex (iteration counts
+  # included): they pin bilevel_simplex_solver to highs, as TestMain.cpp
+  # pins the unit tests.
   FILE(WRITE ${CMAKE_BINARY_DIR}/testoptions.txt
   "mip_rel_gap=0.0
-  mip_abs_gap=0.0")
+  mip_abs_gap=0.0
+  bilevel_simplex_solver=highs")
+  FILE(WRITE ${CMAKE_BINARY_DIR}/testoptions-lp.txt
+  "bilevel_simplex_solver=highs")
 
   # Make test executable
   set(TEST_SOURCES
@@ -81,6 +87,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       TestSemiVariables.cpp
       TestSetup.cpp
       ../beers/check/TestSimplexResolve.cpp
+      ../beers/check/TestBeersSimplex.cpp
       TestSort.cpp
       TestSpecialLps.cpp
       TestThrow.cpp
@@ -163,7 +170,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
 
 
   # check the C API
-  add_executable(capi_unit_tests TestCAPI.c)
+  add_executable(capi_unit_tests TestCAPI.c TestCAPIPin.cpp)
 
   if (FAST_BUILD)
     target_link_libraries(capi_unit_tests highs)
@@ -199,6 +206,31 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
     add_test(NAME unit_tests_all COMMAND unit_tests --success)
     set_tests_properties(unit_tests_all PROPERTIES TIMEOUT 10000) 
   endif()
+
+  # The same unit tests against the Beers LP engine (the solver objects'
+  # simplex solver under bilevel_simplex_solver=beers-lp, TestMain.cpp),
+  # without the cases that check what only the built-in simplex does
+  # (beers/docs/simplex_interface.md, "The HiGHS check/ suite"):
+  # unavailable services (ranging, simplex statistics, dual edge weights),
+  # the built-in's own iteration counts, pivot paths, ray construction,
+  # index order and solution-status bookkeeping, the built-in itself
+  # (simplex-resolve-*), and gas11, whose unboundedness the engine leaves
+  # unanswered.
+  set(_beers_lp_spec "")
+  foreach(_case
+      user-small-cost-scale LP-gas11 simplex-resolve-matches-run
+      simplex-resolve-matches-optimizelp Rays Rays-gas11 Rays-galenet
+      Rays-464a Rays-2415-primal Ranging-min Ranging-max get-fixed-lp
+      simplex-stats LpIfaceLimits LpIfaceTableau LpIfaceDualVertexPattern
+      LpIfaceConformanceTableau lp-get-iis-time-limit-deletion
+      filereader-edge-cases check-set-lp-solution)
+    string(APPEND _beers_lp_spec " ~\"${_case}\"")
+  endforeach()
+  string(STRIP "${_beers_lp_spec}" _beers_lp_spec)
+  add_test(NAME beers_lp_conformance_highs_suite
+           COMMAND unit_tests --simplex-solver beers-lp "${_beers_lp_spec}")
+  set_tests_properties(beers_lp_conformance_highs_suite PROPERTIES
+                       TIMEOUT 10000 LABELS beers_lp_conformance)
 
   # An individual test can be added with the command below but the approach
   # above with a single add_test for all the unit tests automatically detects all
@@ -427,10 +459,10 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       foreach(setting ${settings})
           if (FAST_BUILD)
             add_test(NAME ${name}${setting} COMMAND $<TARGET_FILE:highs-bin> ${setting}
-                ${inst})
+                --options_file ${CMAKE_BINARY_DIR}/testoptions-lp.txt ${inst})
           else()
             add_test(NAME ${name}${setting} COMMAND $<TARGET_FILE:highs> ${setting}
-                ${inst})
+                --options_file ${CMAKE_BINARY_DIR}/testoptions-lp.txt ${inst})
           endif()
 
           set_tests_properties (${name}${setting} PROPERTIES

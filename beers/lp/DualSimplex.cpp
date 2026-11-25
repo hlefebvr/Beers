@@ -4794,6 +4794,10 @@ DualSimplex::LoopStep DualSimplex::passChecks(IterLoop& L) {
     finish(res, Status::kIterationLimit, Decline::kNone);
     return LoopStep::kReturn;
   }
+  if (req.poll && req.poll(req.pollData, solveIterations_)) {
+    finish(res, Status::kInterrupted, Decline::kNone);
+    return LoopStep::kReturn;
+  }
   if ((solveIterations_ & 15) == 15) {
     if (req.interrupt && req.interrupt->load(std::memory_order_relaxed)) {
       finish(res, Status::kInterrupted, Decline::kNone);
@@ -6870,6 +6874,10 @@ DualSimplex::LoopStep DualSimplex::primalChecks(PrimalLoop& L) {
     code = 3;
     return LoopStep::kReturn;
   }
+  if (req.poll && req.poll(req.pollData, solveIterations_)) {
+    code = 7;
+    return LoopStep::kReturn;
+  }
   if ((runIt & 15) == 15) {
     if (req.interrupt && req.interrupt->load(std::memory_order_relaxed)) {
       code = 7;
@@ -7876,6 +7884,38 @@ bool DualSimplex::basisTableauRow(int r, double* out) {
     double sum = 0;
     for (int32_t e = cs[j]; e < cs[j + 1]; ++e) sum += v[ri[e]] * cv[e];
     out[j] = std::fabs(sum) <= kCancelled ? 0.0 : sum * pr / scale_[size_t(j)];
+  }
+  rho_.clear();
+  rowRhs_.clear();
+  return true;
+}
+
+bool DualSimplex::basisSolve(const double* rhs, double* out, bool transpose) {
+  if (!state_.valid || !factor_.hasFactor() || !rhs || !out) return false;
+  // B (original units) = R^{-1} B_s S^{-1}, with R the row scales and S the
+  // scales of the basic variables by position, so B^{-1} = S B_s^{-1} R and
+  // B^{-T} = R B_s^{-T} S.
+  rowRhs_.clear();
+  if (!transpose) {
+    for (int i = 0; i < m_; ++i)
+      if (rhs[i] != 0) rowRhs_.set(i, rhs[i] * lp_.rowScale(i));
+    factor_.solveColumn(rowRhs_, alphaCol_, SolveClass::kOther);
+    const double* const v = alphaCol_.values();
+    for (int r = 0; r < m_; ++r) {
+      const double x = std::fabs(v[r]) <= kCancelled ? 0.0 : v[r];
+      out[r] = x * scale_[size_t(state_.head[size_t(r)])];
+    }
+    alphaCol_.clear();
+    rowRhs_.clear();
+    return true;
+  }
+  for (int r = 0; r < m_; ++r)
+    if (rhs[r] != 0) rowRhs_.set(r, rhs[r] * scale_[size_t(state_.head[size_t(r)])]);
+  factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
+  const double* const v = rho_.values();
+  for (int i = 0; i < m_; ++i) {
+    const double x = std::fabs(v[i]) <= kCancelled ? 0.0 : v[i];
+    out[i] = x * lp_.rowScale(i);
   }
   rho_.clear();
   rowRhs_.clear();

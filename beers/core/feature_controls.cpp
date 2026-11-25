@@ -461,6 +461,21 @@ namespace beers::core
     return nullptr;
   }
 
+  namespace
+  {
+    // set_simplex_solver_process_default ("": the built-in default)
+    std::string& simplex_solver_process_default()
+    {
+      static std::string value;
+      return value;
+    }
+  }  // namespace
+
+  void set_simplex_solver_process_default(const std::string& value)
+  {
+    simplex_solver_process_default() = value;
+  }
+
   void
   register_feature_control_records(std::vector<OptionRecord*>& records,
                                    FeatureControlFields& fields)
@@ -474,9 +489,15 @@ namespace beers::core
               c.name, c.description, advanced, &(fields.*c.bool_field),
               kDefaults.*c.bool_field));
         else if (c.type == FeatureControlType::kString)
-          records.push_back(new OptionRecordString(
-              c.name, c.description, advanced, &(fields.*c.string_field),
-              kDefaults.*c.string_field));
+          {
+            const std::string& pinned = simplex_solver_process_default();
+            const bool solver =
+                c.string_field == &FeatureControlFields::bilevel_simplex_solver;
+            records.push_back(new OptionRecordString(
+                c.name, c.description, advanced, &(fields.*c.string_field),
+                solver && !pinned.empty() ? pinned
+                                          : kDefaults.*c.string_field));
+          }
         else
           records.push_back(new OptionRecordInt(
               c.name, c.description, advanced, &(fields.*c.mask_field),

@@ -2608,6 +2608,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         std::unique_ptr<LpSolverInterface> ipm =
             createLpSolver(LpNodeEngine::kNone);
         assert(ipm);
+        selectHostSimplexSolver(*ipm, *mipsolver.options_mip_);
         // check if only root presolve is allowed
         const bool use_presolve =
             !mipsolver.options_mip_->mip_root_presolve_only;
@@ -2948,6 +2949,7 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
         lane.threads = std::max<HighsInt>(1, spare - std::min(singles, spare - 1));
       lane.lp = createLpSolver(LpNodeEngine::kNone);
       if (!lane.lp) continue;
+      selectHostSimplexSolver(*lane.lp, *mipsolver.options_mip_);
       // The lane solves in the relaxation's environment: its LpSettings
       // (tolerances, seed, LP presolve: the relaxation's first root solve
       // runs with presolve as configured, and on ex10_0_100 IPX costs

@@ -13,6 +13,17 @@
 #include "beers/lp_iface/LpSolverInterface.h"
 #include "beers/lp_iface/BeersLpCleanupLane.h"
 #include "beers/lp_iface/BeersLpBackend.h"
+#include "beers/lp_iface/BeersSimplex.h"
+
+namespace {
+// The engine's simplex solver for the solver objects that select it
+// (bilevel_simplex_solver = beers-lp), registered with the object's hook
+// when the library is loaded. This translation unit is linked whenever the
+// MIP layer is (it builds every routed LP), so a static build keeps it.
+struct BeersSimplexRegistration {
+  BeersSimplexRegistration() { setBeersSimplexFactory(&createBeersSimplex); }
+} beers_simplex_registration;
+}  // namespace
 
 LpNodeEngine defaultLpNodeEngine() { return LpNodeEngine::kBeersLp; }
 

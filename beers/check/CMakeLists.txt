@@ -1639,6 +1639,27 @@ if(BUILD_BEERS)
   # LPs on the engine.  The parent start is
   # covered by parentStartWrongSign in beers_unit_lp_node_lp (none of these
   # small instances triggers it).
+  # Under beers-lp no simplex solve enters the built-in simplex: the
+  # interior point clean-up (mip_lp_solver=ipm, which reaches the solver
+  # object's own simplex solver), mip-lp, and two threads (race arms, probe
+  # side workers, parallel tree).
+  add_test(NAME beers_simplex_never_builtin_ipm
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_builtin_simplex_zero.py"
+            --solver "$<TARGET_FILE:beers>" --relaxation mip-lp --seam
+            --option mip_lp_solver=ipm
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2")
+  add_test(NAME beers_simplex_never_builtin_miplp
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_builtin_simplex_zero.py"
+            --solver "$<TARGET_FILE:beers>" --relaxation mip-lp
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+  add_test(NAME beers_simplex_never_builtin_j2
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_builtin_simplex_zero.py"
+            --solver "$<TARGET_FILE:beers>" --threads 2
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interKP-400-100-4-3")
+  set_tests_properties(beers_simplex_never_builtin_ipm
+                       beers_simplex_never_builtin_miplp
+                       beers_simplex_never_builtin_j2 PROPERTIES TIMEOUT 300)
+
   foreach(_case "benchmark-interdiction/interKP-400-100-4-3"
                 "benchmark-interdiction/general20-20-20-20-20-2")
     get_filename_component(_name "${_case}" NAME)
@@ -1683,13 +1704,18 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-node-relaxation-seam PRIVATE cxx_std_17)
   set_target_properties(beers-test-node-relaxation-seam PROPERTIES
     UNITY_BUILD OFF)
+  # The leaves case (the last instance) needs accepted unattained leaves
+  # with an unfixed integer column under the handicapped relaxation:
+  # hp1.dat-100 mip-lp with the standard root has them (10 leaves, 15
+  # recoveries); T1-6-2 had them only with the built-in simplex in its
+  # solver objects.
   foreach(_case transparency correctness parallel restart)
     add_test(NAME beers_node_relaxation_seam_${_case}
       COMMAND beers-test-node-relaxation-seam ${_case}
         "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
         "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
         "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
-        "${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/T1-6-2"
+        "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
         standard-root)
     set_tests_properties(beers_node_relaxation_seam_${_case} PROPERTIES
       TIMEOUT 900)

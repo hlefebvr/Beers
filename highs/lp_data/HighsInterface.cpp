@@ -1518,6 +1518,7 @@ HighsStatus Highs::getBasicVariablesInterface(HighsInt* basic_variables) {
                  "getBasicVariables called without a HiGHS basis\n");
     return HighsStatus::kError;
   }
+  selectSimplexSolver();
   if (!simplex_->hasInvert()) {
     // The LP has no invert to use, so have to set one up, but only
     // for the current basis, so return_value is the rank deficiency.
@@ -1680,8 +1681,6 @@ HighsStatus Highs::getDualRayInterface(bool& has_dual_ray,
       HighsStatus status =
           this->changeColsCost(0, lp.num_col_ - 1, zero_costs.data());
       assert(status == HighsStatus::kOk);
-      // Reinstate the primal ray record
-      this->simplex_->primalRayRecord().setRayRecord(primal_ray_record);
       if (is_qp) {
         HighsHessian zero_hessian;
         this->passHessian(zero_hessian);
@@ -1690,9 +1689,14 @@ HighsStatus Highs::getDualRayInterface(bool& has_dual_ray,
       this->setOptionValue("solve_relaxation", true);
       HighsStatus call_status = this->run();
       if (call_status != HighsStatus::kOk) return_status = call_status;
+      // Reinstate the primal ray record, which the zero-cost solve does
+      // not describe (a simplex solver clears its records at a solve)
+      this->simplex_->primalRayRecord().setRayRecord(primal_ray_record);
       has_dual_ray = simplex_->dualRayRecord().index != kNoRayIndex;
       has_invert = simplex_->hasInvert();
-      assert(has_invert);
+      // A simplex solver that leaves the solve unanswered may hold no
+      // factor
+      assert(has_invert || model_status_ == HighsModelStatus::kUnknown);
     }
     if (has_dual_ray) {
       if (simplex_->dualRayRecord().value.size()) {
@@ -1734,6 +1738,8 @@ HighsStatus Highs::getDualRayInterface(bool& has_dual_ray,
     // Highs calls clears info_, so better to just copy the data
     // directly and set the info_ entries that are no longer valid
     lp.col_cost_ = col_cost;
+    // The costs were restored in place
+    simplex_->onLpRewritten();
     if (is_qp) model_.hessian_ = hessian;
     this->setOptionValue("presolve", presolve);
     this->setOptionValue("solve_relaxation", solve_relaxation);
@@ -1808,7 +1814,7 @@ HighsStatus Highs::getPrimalRayInterface(bool& has_primal_ray,
       if (call_status != HighsStatus::kOk) return_status = call_status;
       has_primal_ray = simplex_->primalRayRecord().index != kNoRayIndex;
       has_invert = simplex_->hasInvert();
-      assert(has_invert);
+      assert(has_invert || model_status_ == HighsModelStatus::kUnknown);
     }
     if (has_primal_ray) {
       if (simplex_->primalRayRecord().value.size()) {
@@ -2156,8 +2162,14 @@ HighsStatus Highs::getIisInterface() {
     rhs[iRow] = 1;
     std::vector<double> dual_ray_value(num_row);
     HighsInt* dual_ray_num_nz = 0;
-    basisSolveInterface(rhs, dual_ray_value.data(), dual_ray_num_nz, NULL,
-                        true);
+    // A simplex solver that records the ray's values (the engine's
+    // verified ray is no row of B^-1) gives its nonzeros; otherwise the
+    // ray is the record's row of B^-T
+    if (simplex_->dualRayRecord().value.size() == size_t(num_row))
+      dual_ray_value = simplex_->dualRayRecord().value;
+    else
+      basisSolveInterface(rhs, dual_ray_value.data(), dual_ray_num_nz, NULL,
+                          true);
     for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
       if (dual_ray_value[iRow]) this->iis_.row_index_.push_back(iRow);
   } else if (lp_option) {
@@ -3103,6 +3115,8 @@ HighsStatus Highs::handleInfCost() {
   // set lp.has_infinite_cost_ to be false to avoid assert when run()
   // is called using copy of model in MIP solver (See #1446)
   lp.has_infinite_cost_ = false;
+  // Costs and bounds were rewritten in place
+  simplex_->onLpRewritten();
 
   return HighsStatus::kOk;
 }
@@ -3110,6 +3124,7 @@ HighsStatus Highs::handleInfCost() {
 HighsStatus Highs::optionChangeAction() {
   if (this->iis_.valid_ && options_.iis_strategy != this->iis_.strategy_)
     this->iis_.clear();
+  selectSimplexSolver();
   return HighsStatus::kOk;
 }
 
@@ -3143,6 +3158,8 @@ void Highs::restoreInfCost(HighsStatus& return_status) {
   // Infinite costs have been reintroduced, so reset to true the flag
   // that was set false in Highs::handleInfCost() (See #1446)
   lp.has_infinite_cost_ = true;
+  // Costs and bounds were restored in place
+  simplex_->onLpRewritten();
 
   if (this->model_status_ == HighsModelStatus::kInfeasible) {
     // Model is infeasible with the infinite cost variables fixed at
@@ -3218,6 +3235,9 @@ HighsStatus Highs::userScaleModel(HighsUserScaleData& data) {
   // ... and, if not, actually apply the scaling
   userScaleLp(this->model_.lp_, data);
   userScaleHessian(this->model_.hessian_, data);
+  // The matrix, costs and bounds were rewritten in place
+  if (data.user_objective_scale || data.user_bound_scale)
+    simplex_->onLpRewritten();
   return return_status;
 }
 
@@ -3275,6 +3295,9 @@ HighsStatus Highs::computeIllConditioning(
   Highs conditioning;
   const bool dev_conditioning = false;
   conditioning.setOptionValue("output_flag", false);  // dev_conditioning);
+  // The host's simplex solver
+  conditioning.setOptionValue("bilevel_simplex_solver",
+                              this->options_.bilevel_simplex_solver);
   std::vector<HighsInt> basic_var;
   HighsLp& ill_conditioning_lp = conditioning.model_.lp_;
   // Form the ill-conditioning LP according to method
@@ -3916,10 +3939,13 @@ bool Highs::infeasibleBoundsOk() {
     if (lp.row_lower_[iRow] > lp.row_upper_[iRow])
       infeasibleBoundOk("Row", iRow, lp.row_lower_[iRow], lp.row_upper_[iRow]);
   }
-  if (num_ok_infeasible_bound > 0)
+  if (num_ok_infeasible_bound > 0) {
     highsLogUser(log_options, HighsLogType::kInfo,
                  "Model has %d small inconsistent bound(s): rectified\n",
                  int(num_ok_infeasible_bound));
+    // The bounds were rewritten in place
+    simplex_->onLpRewritten();
+  }
   if (num_true_infeasible_bound > 0)
     highsLogUser(log_options, HighsLogType::kInfo,
                  "Model has %d significant inconsistent bound(s): infeasible\n",
@@ -3996,6 +4022,7 @@ HighsStatus Highs::returnFromLexicographicOptimization(
     info_.invalidateDualKkt();
     this->solution_.value_valid = true;
     this->model_.lp_.col_cost_.assign(this->model_.lp_.num_col_, 0);
+    simplex_->onLpRewritten();
   }
   return return_status;
 }
@@ -4070,6 +4097,7 @@ HighsStatus Highs::multiobjectiveSolve() {
                               multi_linear_objective.coefficients[iCol];
     }
     lp.sense_ = ObjSense::kMinimize;
+    simplex_->onLpRewritten();
 
     multi_objective_log =
         std::unique_ptr<std::stringstream>(new std::stringstream());
@@ -4130,6 +4158,7 @@ HighsStatus Highs::multiobjectiveSolve() {
     lp.col_cost_ = linear_objective.coefficients;
     lp.sense_ =
         linear_objective.weight > 0 ? ObjSense::kMinimize : ObjSense::kMaximize;
+    simplex_->onLpRewritten();
     if (lp.isMip() && solution.value_valid) {
       HighsStatus set_solution_status = this->setSolution(solution);
       if (set_solution_status == HighsStatus::kError) {

@@ -2516,7 +2516,10 @@ void testFixedLp() {
   Highs_destroy(highs);
 }
 
+void pinBuiltinSimplexForTests(void);
+
 int main() {
+  pinBuiltinSimplexForTests();
   minimalApiIllegalLp();
   testCallback();
   versionApi();

@@ -347,6 +347,7 @@ int DualSimplex::primalPhase1(const Request& req) {
   for (;;) {
     // Limits and the refactor trigger.
     if (solveIterations_ >= req.iterationLimit || stepWorkDue()) return phase1Exit(3);
+    if (req.poll && req.poll(req.pollData, solveIterations_)) return phase1Exit(7);
     if ((runIt & 15) == 15) {
       if (req.interrupt && req.interrupt->load(std::memory_order_relaxed)) return phase1Exit(7);
       if (req.timeLimit < kLpInf &&

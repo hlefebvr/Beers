@@ -427,3 +427,35 @@ bool HighsSimplex::factorRowCompatible(HighsInt num_row) const {
   return !ekk_instance_.status_.has_nla ||
          ekk_instance_.lpFactorRowCompatible(num_row);
 }
+
+void HighsSimplex::dualRaySparse(const HighsLp& lp, HVector& row_ep) {
+  const HighsRayRecord& dual_ray = ekk_instance_.dual_ray_record_;
+  basisInverseRow(lp, dual_ray.index, dual_ray.sign, row_ep);
+}
+
+namespace {
+HighsStatus engineUnregistered(const HighsOptions& options) {
+  highsLogUser(options.log_options, HighsLogType::kError,
+               "bilevel_simplex_solver = beers-lp, but no Beers LP engine is "
+               "registered with this library: no simplex solve\n");
+  return HighsStatus::kError;
+}
+}  // namespace
+
+HighsStatus BeersSimplexUnregistered::solve(HighsLpSolverObject& solver_object,
+                                            BeersSimplexSolveKind /*kind*/) {
+  solver_object.model_status_ = HighsModelStatus::kSolveError;
+  return engineUnregistered(solver_object.options_);
+}
+
+HighsStatus BeersSimplexUnregistered::resolve(
+    BeersSimplexResolveState& state, const BeersSimplexRequest& request) {
+  // The skeleton reaches solve(), which fails; a direct answer is never
+  // offered (mayAnswerDirectly is the built-in's: false)
+  return HighsSimplex::resolve(state, request);
+}
+
+HighsStatus BeersSimplexUnregistered::formBasisAndFactor(
+    HighsLpSolverObject& solver_object, bool /*only_from_known_basis*/) {
+  return engineUnregistered(solver_object.options_);
+}
