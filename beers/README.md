@@ -186,6 +186,7 @@ Reference material — read these before changing the corresponding subsystem.
 | [`propagation_hardening.md`](docs/propagation_hardening.md) | Propagation soundness work (the longest doc here) |
 | [`lp_groundwork.md`](docs/lp_groundwork.md) | Fork changes below the MIP layer other than the LP solver's: tick counter, debug gate, cut lifetime, build flag, MPS reader |
 | [`lp_solver_interface.md`](docs/lp_solver_interface.md) | Solver-neutral LP interface: contract, capabilities, effort units, stage plan |
+| [`simplex_interface.md`](docs/simplex_interface.md) | The simplex interface inside the `Highs` object: methods, ownership, what is routed through it |
 | [`untuned_lp_side.md`](docs/untuned_lp_side.md) | The in-tree HiGHS LP solver: pristine 1.15.1 plus work counters, correctness fixes and bilevel code; the pristine agreement check |
 | [`beers_lp.md`](docs/beers_lp.md) | Node-LP engine over the HiGHS backend (the default simplex solver, `bilevel_simplex_solver=beers-lp`; `-o bilevel_simplex_solver=highs`, shorthand `--simplex highs`, selects the built-in HiGHS simplex and disables every route): architecture and file map, design choices with their evidence, adapter routes, kept starts and memory bounds, report lines, knobs, threading, invariants and tests |
 | [`beers_lp_design.md`](docs/beers_lp_design.md) | Contract of the Beers LP sparse dual simplex: result statuses, LP form, minor LU, updates and epochs, dual iteration, shifts, phase 1, certificates, edits, checkpoints, memory accounting, engine files |
