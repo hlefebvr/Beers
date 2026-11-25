@@ -88,7 +88,11 @@ class Call {
 
   bool on = false;
   int result = 0;  // E: 0 fallback, 1 cleaned, 2 prune
-  const std::vector<double>* cleaned = nullptr;  // E: the cleaned duals
+  // E: the cleaned duals, a copy taken when they are known (the LP's
+  // vector is current only as of its getter call: a later solve may hold
+  // its answer back)
+  std::vector<double> cleaned;
+  bool has_cleaned = false;
 
  private:
   std::string text_;

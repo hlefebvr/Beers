@@ -1573,7 +1573,10 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   const std::vector<double>& cf = lp.colValues();
   if (cleaned_float) *cleaned_float = cf;
   trace.result = 1;
-  trace.cleaned = &cf;
+  if (trace.on) {
+    trace.cleaned = cf;
+    trace.has_cleaned = true;
+  }
   cleaned_dual.resize(numpairs);
   {
     const HighsInt* const pdc = pair_dual_col.data();
