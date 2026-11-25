@@ -428,6 +428,24 @@ this section gives the choice behind each and the number that decided it.
   that cannot be decided, including under fast-math, declines. Zero-cost
   rays whose wrong sign is rounding noise of y are exempted within tolD
   after at most 2 refined recomputes (`rayExemptOn`, `maxNoiseRefines`).
+- **Small-pivot exemption** (primal cleanup and primal phase 2): an
+  entering column whose wrong sign is within tolD (flagged only by the
+  unboxed rule's tighter threshold, `unboxedCleanupTol`) and whose
+  direction has no pivot at or above the pivot tolerance 1e-7 (blocked only
+  by smaller entries of B^-1 a_q, or unblocked once those are dropped) is
+  exempted for the rest of the solve, as a zero-cost ray is, instead of
+  ending the solve Unreliable (`DualSimplex::exemptSmallPivot`, counter
+  `smallPivotExempts`). The point is then Optimal by the solver's own
+  criterion (dual feasible within tolD, verified); the pivots refused are
+  the ones every pivot test of both solvers treats as zero. Measured on
+  neos-3754480-nidda_0_100 `-r mip-lp`: two λ columns are negatives of each
+  other to 3e-11, B^-1 a_q has entries of 5e-9, d_q = 0.027 tolD; the
+  λ-cleanup lane declined these 1,755 times per 300 s run (seed 0), the
+  standard solver answered them Optimal; with the exemption the lane answers
+  them at the standard solver's objective (60 of 60 dumped declines, relative
+  difference at most 1.3e-14) and the run's lane declines fall to 80. Unit
+  case: `cleanup-neos-3754480-nidda_0_100.blpd` in
+  `beers_lp_last_resort_replay` (lane configuration).
 - The engine never returns an unverified Infeasible, Unbounded or Cutoff.
 
 ### 2.8 Bitwise kernel work

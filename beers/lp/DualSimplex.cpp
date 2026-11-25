@@ -6227,7 +6227,7 @@ int DualSimplex::primalCleanup(const Request& req, bool boxedImpact) {
       thetaMax = std::min(thetaMax, t);
     }
     if (!(thetaMax < kLpInf)) {
-      if (noiseRay(q, dir) != 0) {
+      if (noiseRay(q, dir) != 0 || exemptSmallPivot(q)) {
         alphaCol_.clear();
         continue;
       }
@@ -6282,8 +6282,9 @@ int DualSimplex::primalCleanup(const Request& req, bool boxedImpact) {
     }
     const double acr = av[r];
     if (std::fabs(acr) < 1e-7) {
-      // Blocked only below the pivot tolerance: a zero-cost ray?
-      if (noiseRay(q, dir) != 0) {
+      // Blocked only below the pivot tolerance: a zero-cost ray, or a
+      // wrong sign within tolD (exemptSmallPivot)?
+      if (noiseRay(q, dir) != 0 || exemptSmallPivot(q)) {
         alphaCol_.clear();
         continue;
       }
@@ -6674,6 +6675,24 @@ int DualSimplex::noiseRay(int q, double dir) {
   return 1;
 }
 
+bool DualSimplex::exemptSmallPivot(int q) {
+  // The only improving pivots of q are below the pivot tolerance, which
+  // every simplex pivot test treats as zero (the dual ratio test's
+  // pivotAbs, the update's updatePivot).  They come from columns that are
+  // near-dependent up to the rounding of the input data: on the
+  // lambda-cleanup LPs of neos-3754480-nidda two lambda columns are
+  // negatives of each other to 3e-11, so B^-1 a_q has entries of 5e-9 and
+  // d_q = -1.35e-9 (0.027 tolD).  Pivoting there needs x_q ~ 1e7 and gains
+  // objective only through that rounding residue; the standard solver
+  // stops at the same point (objective equal to 1e-12 on 60 of 60 dumped
+  // declines).  Within tolD the point is optimal by the solver's own
+  // criterion, so the tighter unboxed rule stops asking for q.
+  if (!cfg_.rayExemptOn || !(std::fabs(state_.d[size_t(q)]) <= tolD_[size_t(q)])) return false;
+  exemptRay(q, 0);
+  ++counters_.smallPivotExempts;
+  return true;
+}
+
 bool DualSimplex::exemptRay(int q, double dir) {
   (void)dir;
   const double dq = state_.d[size_t(q)];
@@ -6920,7 +6939,13 @@ DualSimplex::LoopStep DualSimplex::primalPrice(PrimalLoop& L, PrimalPivot& P) {
     pCand_.resize(k);
   }
   if (q < 0) {
-    if (!pRejList_.empty()) {
+    // Only candidates whose pivots were below the pivot tolerance are left
+    // (primalPivotRow): the run ends there when each one's wrong sign is
+    // within tolD (exemptSmallPivot), else it declines.
+    bool rejected = false;
+    for (int32_t v : pRejList_)
+      if (phase2Violated(v) && !exemptSmallPivot(v)) rejected = true;
+    if (rejected) {
       primalFailReason_ = Decline::kPivotRejected;
       code = 1;
     } else {
@@ -7188,6 +7213,7 @@ DualSimplex::LoopStep DualSimplex::primalPivotRow(PrimalLoop& L, PrimalPivot& P)
   }
   if (std::fabs(acr) < 1e-7) {
     alphaCol_.clear();
+    if (exemptSmallPivot(q)) return LoopStep::kContinue;
     primalFailReason_ = Decline::kPivotRejected;
     code = 1;
     return LoopStep::kReturn;

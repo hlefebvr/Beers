@@ -617,7 +617,12 @@ and every row activity have exact signs (`ExactSign.h`: error-free
 products in a floating-point expansion). Any sign that cannot be decided,
 including under fast-math or a non-default rounding mode, declines.
 Zero-cost rays whose wrong sign is rounding noise of y are re-checked with
-refined duals and exempted within tolD.
+refined duals and exempted within tolD. An entering column of the primal
+cleanup or primal phase 2 whose wrong sign is within tolD and whose only
+pivots are below the pivot tolerance is exempted the same way
+(`exemptSmallPivot`; [beers_lp.md 2.7](beers_lp.md#27-certificates)): within tolD the point
+is optimal by the exit's own criterion, and the unboxed rule's tighter
+threshold stops asking for that column instead of declining the solve.
 
 ### 9.4 Cutoff
 
