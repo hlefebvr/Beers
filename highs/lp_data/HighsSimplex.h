@@ -16,6 +16,12 @@ class HighsSimplex : public BeersSimplexSolver {
 
   HighsStatus solve(HighsLpSolverObject& solver_object,
                     BeersSimplexSolveKind kind) override;
+  // Exactly the object's run() or optimizeLp(), as request.entry says
+  HighsStatus resolve(BeersSimplexResolveState& state,
+                      const BeersSimplexRequest& request) override;
+  // Never called: the built-in holds no part back
+  void exportParts(uint8_t parts, HighsSolution& solution,
+                   HighsBasis& basis) override;
   void clear() override;
   void invalidate() override;
   void setLpName(const std::string& name) override;
