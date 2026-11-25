@@ -703,11 +703,12 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
   // the request.
   applyPendingDrop();
   // The answer of this solve replaces the one the cleanup lane may hold
-  // from an earlier solve, whichever route takes the request.
+  // from an earlier solve, whichever route takes the request, and an
+  // earlier unanswered outcome.
   clean_->setCurrent(false);
   route_->cold_current = false;
+  unanswered_ = false;
   const auto whole_start = std::chrono::steady_clock::now();
-  native_engine_iterations_ = 0;
   const LpCount configured_iteration_limit =
       standard_->solveDefaults().iteration_limit;
   const LpCount effective_iteration_limit =
@@ -715,7 +716,6 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
                                             : configured_iteration_limit;
 
   // ---- Cleanup lane ----
-  bool clean_declined = false;
   const LpRouteClass clean_class = (request.hints & kLpHintFaceLp)
                                        ? LpRouteClass::kFace
                                        : LpRouteClass::kCleanup;
@@ -753,24 +753,24 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
       lpRouteTallySeconds(clean_class, result.seconds, 0);
       return LpReturn::kOk;
     } else {
+      // Declined: the engine's answer is that it has none (answerDeclined).
+      // The lane restarts cold from the basis it reached (handed to the
+      // standard backend's basis store) at its next solve.
       if (charged != 0) chargeEngine(charged);
-      ++clean_->stats().fallbacks;
-      clean_declined = true;
-    }
-    if (clean_declined) {
+      ++clean_->stats().unanswered;
+      const LpCount pivots = clean_->stats().iterations - iterations_before;
       lpRouteTallyEvent(clean_class, LpRouteEvent::kDeclined);
-      lpRouteTallyIterations(clean_class, 0,
-                             clean_->stats().iterations - iterations_before,
-                             0);
+      lpRouteTallyIterations(clean_class, 0, pivots, 0);
       lpRouteTallySeconds(clean_class,
                           std::chrono::duration<double>(
                               std::chrono::steady_clock::now() - whole_start)
                               .count(),
                           0);
+      clean_->markCold();
+      clean_->clearEditLog();
+      return answerDeclined(pivots, whole_start, result);
     }
   }
-  const bool clean_fallback =
-      clean_->enabled() && (request.hints & kLpHintBilevelCleanup);
 
   // ---- Node route ----
   // It answers a shaped pair-tree / probe request, or hands it to the
@@ -838,58 +838,96 @@ LpReturn BeersLpBackend::solveNative(const LpSolveRequest& request,
     result.max_step_work = route_->step_max * kBeersLpTickScale;
     return LpReturn::kOk;
   }
-  const LpCount attempted_engine_pivots = attempt.attempted;
+  if (attempt.declined) {
+    // Declined: no other simplex stands behind the engine.  The reached
+    // basis went to the standard backend's basis store (abandon), so the
+    // next solve can start from it.
+    route_->afterDecline();
+    return answerDeclined(attempt.attempted, whole_start, result);
+  }
 
   // ---- Standard solver ----
-  // The declined attempt's pivots and wall come off the request's limits.
+  // A request no route takes (an unhinted solve, a request a shape rule
+  // keeps from the engine, an interior point solve).
+  const bool clean_unshaped =
+      clean_->enabled() && (request.hints & kLpHintBilevelCleanup);
+  // The wall the routes spent comes off the request's time limit.
   LpSolveRequest native_request = request;
-  if (attempted_engine_pivots > 0)
-    native_request.iteration_limit = std::max<LpCount>(
-        0, effective_iteration_limit - attempted_engine_pivots);
   if (native_request.time_limit < kLpInf)
     native_request.time_limit = std::max(
         0.0, native_request.time_limit -
                  std::chrono::duration<double>(
                      std::chrono::steady_clock::now() - whole_start)
                      .count());
-  const double own_before = standard_->effort();
   const std::chrono::steady_clock::time_point start =
       std::chrono::steady_clock::now();
   standard_->solve(native_request, result);
   const double seconds = std::chrono::duration<double>(
                              std::chrono::steady_clock::now() - start)
                              .count();
-  const double native_ticks = standard_->effort() - own_before;
   lpRouteTallyBlockStandard(result.simplex_iterations);
-  native_engine_iterations_ = attempted_engine_pivots;
-  if (attempted_engine_pivots > 0 && result.simplex_iterations >= 0)
-    result.simplex_iterations += attempted_engine_pivots;
-  if (attempt.declined || clean_declined)
-    result.route = LpSolveRoute::kStandardAfterDecline;
-  if (clean_declined) {
+  if (clean_unshaped) {
     lpRouteTallyIterations(clean_class, 0, 0,
                            std::max<LpCount>(0, result.simplex_iterations));
     lpRouteTallySeconds(clean_class, 0, seconds);
-  } else if (route_->enabled && !attempt.declined && !attempt.aux) {
+    // The lane restarts from this standard basis with full bounds and costs.
+    clean_->markCold();
+    clean_->clearEditLog();
+  } else if (route_->enabled && !attempt.aux) {
     // (a heuristic class books its own standard solves, afterNative)
     route_standard_.standardSolve(result.simplex_iterations, seconds);
   }
-  if (clean_fallback) {
-    // The lane restarts from this standard basis with full bounds and costs.
-    ++clean_->stats().fallback_status[int(result.status)];
-    clean_->stats().fallback_seconds += seconds;
-    clean_->markCold();
-    clean_->clearEditLog();
-  }
-  route_->afterNative(attempt, result, seconds, native_ticks);
+  route_->afterNative(attempt, result, seconds);
   result.seconds = std::chrono::duration<double>(
                        std::chrono::steady_clock::now() - whole_start)
                        .count();
   return result.call_status;
 }
 
+// The engine's answer to a request it declined: none.  The caller sees
+// status kUnknown with call status kError (the standard backend's
+// solve-error code as the native status), no solution, the trivial bound
+// of the model's sense, and the engine's pivots as the iteration count;
+// the values read as invalid until the next solve (unansweredVector).
+LpReturn BeersLpBackend::answerDeclined(
+    LpCount pivots, std::chrono::steady_clock::time_point whole_start,
+    LpSolveResult& result) {
+  result = LpSolveResult();
+  result.status = LpStatus::kUnknown;
+  result.call_status = LpReturn::kError;
+  result.native_status = standard_->nativeStatusCode(LpStatus::kError);
+  result.objective =
+      objectiveSense() == LpSense::kMaximize ? kLpInf : -kLpInf;
+  result.basis_valid = basisValid();
+  result.simplex_iterations = std::max<LpCount>(0, pivots);
+  result.ipm_iterations = 0;
+  result.crossover_iterations = 0;
+  result.primal_status = LpSolutionStatus::kNone;
+  result.dual_status = LpSolutionStatus::kNone;
+  result.max_primal_infeasibility = kLpInf;
+  result.max_dual_infeasibility = kLpInf;
+  result.route = LpSolveRoute::kDeclined;
+  result.seconds = std::chrono::duration<double>(
+                       std::chrono::steady_clock::now() - whole_start)
+                       .count();
+  unanswered_ = true;
+  unanswered_result_ = result;
+  return result.call_status;
+}
+
+const std::vector<double>& BeersLpBackend::unansweredVector(bool cols) const {
+  std::vector<double>& v = cols ? unanswered_cols_ : unanswered_rows_;
+  v.assign(size_t(cols ? numCols() : numRows()), 0.0);
+  return v;
+}
+
 LpReturn BeersLpBackend::currentSolveState(LpSolveResult& state) const {
   state = LpSolveResult();
+  if (unanswered_) {
+    state = unanswered_result_;
+    state.work = state.seconds = 0;
+    return LpReturn::kOk;
+  }
   if (clean_->current()) {
     state = clean_->result();
     state.work = state.seconds = 0;
@@ -907,43 +945,45 @@ LpReturn BeersLpBackend::currentSolveState(LpSolveResult& state) const {
     state.work = state.seconds = 0;
     return LpReturn::kOk;
   }
-  const LpReturn status = standard_->currentSolveState(state);
-  // The standard outcome of a declined request counts the engine's pivots
-  // too, as the solve's result did.
-  if (state.status != LpStatus::kNotSolved && state.simplex_iterations >= 0)
-    state.simplex_iterations += native_engine_iterations_;
-  return status;
+  return standard_->currentSolveState(state);
 }
 
 // ---- Results --------------------------------------------------------------------
 
 bool BeersLpBackend::primalValuesValid() const {
+  if (unanswered_) return false;
   if (clean_->current()) return true;
   return route_->live ? route_->current : standard_->primalValuesValid();
 }
 
 bool BeersLpBackend::dualValuesValid() const {
+  if (unanswered_) return false;
   return route_->live ? route_->current : standard_->dualValuesValid();
 }
 
 const std::vector<double>& BeersLpBackend::colValues() const {
+  if (unanswered_) return unansweredVector(true);
   if (clean_->current()) return clean_->colValues();
   return route_->live ? route_->live->colValues() : standard_->colValues();
 }
 
 const std::vector<double>& BeersLpBackend::colDuals() const {
+  if (unanswered_) return unansweredVector(true);
   return route_->live ? route_->live->colDuals() : standard_->colDuals();
 }
 
 const std::vector<double>& BeersLpBackend::rowValues() const {
+  if (unanswered_) return unansweredVector(false);
   return route_->live ? route_->live->rowValues() : standard_->rowValues();
 }
 
 const std::vector<double>& BeersLpBackend::rowDuals() const {
+  if (unanswered_) return unansweredVector(false);
   return route_->live ? route_->live->rowDuals() : standard_->rowDuals();
 }
 
 double BeersLpBackend::objectiveValue() const {
+  if (unanswered_) return unanswered_result_.objective;
   if (clean_->current()) return clean_->result().objective;
   if (route_->live) return route_->current ? route_->live->objective() : kLpInf;
   return standard_->objectiveValue();
@@ -977,6 +1017,11 @@ std::vector<double>& BeersLpBackend::mutableColDuals() {
 LpReturn BeersLpBackend::getFarkasRay(bool& has_ray,
                                     LpSparseVector& multipliers) {
   const LpIndex num_row = numRows();
+  if (unanswered_) {
+    has_ray = false;
+    lp_iface_beers_lp::prepareDense(num_row, multipliers);
+    return LpReturn::kOk;
+  }
   if (clean_->current()) {
     has_ray = false;
     lp_iface_beers_lp::prepareDense(num_row, multipliers);

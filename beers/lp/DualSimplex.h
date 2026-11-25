@@ -417,6 +417,9 @@ struct Counters {
   // y ~ 1e6-1e7): duals recomputed with iterative refinement (dualRefines),
   // exempted when still wrong-signed within tolD (rayExempts).
   int64_t rayExempts = 0;
+  // Unboxed wrong signs within tolD whose only pivots are below the pivot
+  // tolerance, exempted instead of a decline (exemptSmallPivot).
+  int64_t smallPivotExempts = 0;
   int64_t dualRefines = 0;
   // rdtsc cycles of primal phase 2 (PrimalCycle).
   uint64_t primalCycles[kPrimalCycleCount] = {};
@@ -1580,6 +1583,14 @@ class DualSimplex {
   // 0 not a ray (blocked / residual), 1 strictly improving, 2 zero-cost.
   int rayCertificate(int q, double dir);
   bool exemptRay(int q, double dir);
+  // An entering candidate of the primal cleanup or primal phase 2 whose
+  // direction has no pivot at or above the pivot tolerance (blocked only
+  // by |alpha| < 1e-7, or unblocked once those are dropped): when its wrong
+  // sign is within tolD -- flagged only by the unboxed rule's tighter
+  // threshold, so the point is dual feasible at the solver's tolerance --
+  // it is exempted for the rest of the solve, as a zero-cost ray is, and
+  // the caller goes on; false: beyond tolD (the caller declines).
+  bool exemptSmallPivot(int q);
   int noiseRay(int q, double dir);
   void refineDuals();
   int dualRefineSteps_ = 0;

@@ -8,7 +8,9 @@
 #include "beers/node/default_node_relaxation.h"
 
 #include <cassert>
+#include <memory>
 
+#include "beers/lp_iface/HighsLpBackend.h"
 #include "mip/HighsCutGeneration.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
@@ -46,17 +48,35 @@ NodeSolveStatus nodeSolveStatus(HighsLpRelaxation::Status status) {
   return NodeSolveStatus::kNotSolved;
 }
 
+}  // namespace
+
 // Strong branching on the joint LP: a Playground keeps the node's iterate,
-// which the destructor restores (and re-solves).
+// which the destructor restores (and re-solves).  The node's point is
+// copied at the start: when the LP does not hold it at the end (the
+// restoring re-solve declined, or the vector behind the point was released
+// with the engine state), the outcome's point shows the copy.
 class DefaultTrialSession : public TrialSession {
  public:
-  explicit DefaultTrialSession(HighsLpRelaxation& lp)
-      : lp_(lp), playground_(lp.playground()) {}
+  explicit DefaultTrialSession(DefaultNodeRelaxation& owner)
+      : owner_(owner),
+        lp_(*owner.lp_),
+        playground_(new HighsLpRelaxation::Playground(lp_.playground())) {
+    engine_lp_ = lpNodeEngineFromOptions(*lp_.getMipSolver().options_mip_) ==
+                 LpNodeEngine::kBeersLp;
+    point_ = owner_.outcome_.point;
+    if (engine_lp_ && point_) owner_.trial_point_ = *point_;
+  }
+  ~DefaultTrialSession() override {
+    playground_.reset();  // restores the node's iterate and re-solves
+    if (engine_lp_ && point_ && owner_.outcome_.point == point_ &&
+        (&lp_.colValues() != point_ || !lp_.getSolution().value_valid))
+      owner_.outcome_.point = &owner_.trial_point_;
+  }
 
   const NodeSolveOutcome& solve(HighsDomain& localdom) override {
     const int64_t iterations0 = lp_.getNumLpIterations();
     const double work0 = lp_.effort();
-    const HighsLpRelaxation::Status status = playground_.solveLp(localdom);
+    const HighsLpRelaxation::Status status = playground_->solveLp(localdom);
     outcome_.iterations = lp_.getNumLpIterations() - iterations0;
     if (HighsLpRelaxation::scaledOptimal(status)) lp_.performAging();
     outcome_.work = lp_.effort() - work0;
@@ -83,12 +103,14 @@ class DefaultTrialSession : public TrialSession {
   }
 
  private:
+  DefaultNodeRelaxation& owner_;
   HighsLpRelaxation& lp_;
-  HighsLpRelaxation::Playground playground_;
+  std::unique_ptr<HighsLpRelaxation::Playground> playground_;
+  bool engine_lp_ = false;
+  const std::vector<double>* point_ = nullptr;
   NodeSolveOutcome outcome_;
 };
 
-}  // namespace
 
 DefaultNodeRelaxation::DefaultNodeRelaxation(HighsLpRelaxation& lp)
     : lp_(&lp) {}
@@ -297,7 +319,7 @@ void DefaultNodeRelaxation::acceptCuts(HighsCutSet& cuts) {
 }
 
 std::unique_ptr<TrialSession> DefaultNodeRelaxation::openTrials() {
-  return std::unique_ptr<TrialSession>(new DefaultTrialSession(*lp_));
+  return std::unique_ptr<TrialSession>(new DefaultTrialSession(*this));
 }
 
 BranchingDuals DefaultNodeRelaxation::branchingDuals(

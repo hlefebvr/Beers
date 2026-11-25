@@ -8099,6 +8099,9 @@ void HighsMipSolverData::updateLowerBound(double new_lower_bound,
   // queue each iteration, so the fold must happen here, not at harvest time.
   if (compl_probe_improving_lb_ > new_lower_bound)
     new_lower_bound = compl_probe_improving_lb_;
+  // A node closed without an LP answer keeps its bound (noteUnsolvedNode).
+  const double unsolved_lb = unsolved_node_lb_.load(std::memory_order_relaxed);
+  if (unsolved_lb < new_lower_bound) new_lower_bound = unsolved_lb;
   // Update lower bound
   double prev_lower_bound = lower_bound;
   lower_bound = new_lower_bound;

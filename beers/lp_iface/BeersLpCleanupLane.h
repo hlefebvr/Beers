@@ -7,19 +7,21 @@
 // node-LP engine and its cleanup lane are on: warm solves apply the column-bound, row-side and
 // cost edits since the previous lane solve (lp::Edits, costs included) and
 // run kAuto (primal phase 2 after cost-only edits, else dual); cold
-// requests, the first solve and every solve after a fallback start from a
-// basis (slack for kCold, else the native one) with the full bounds and
-// costs; either objective sense.  Contract: Optimal (verified), Infeasible
+// requests, the first solve and every solve after a decline start from a
+// basis (slack for kCold, else the standard backend's: after a decline the
+// basis the lane reached) with the full bounds and costs; either objective
+// sense.  Contract: Optimal (verified), Infeasible
 // only with a Farkas ray verified with every bound relaxed by tolP (as on
 // the node lane), Unbounded only verified, Cutoff, the caller's iteration
 // and time limits and Interrupted; a solve that would end Unreliable runs
 // the engine's recovery chain first (Config::recoverDeclines), and what is
-// left, Unreliable / NotSolved and the engine's internal cap, falls back
-// to ONE native solve warm from the engine's basis.
+// left, Unreliable / NotSolved and the engine's internal cap, is a decline:
+// the composite returns the request unanswered (BeersLpBackend::
+// answerDeclined).
 // A cold or long solve stays on the lane: cold solves, and warm ones from
 // the long-solve count on (see solve), run the engine's exact weights.  No entry perturbation below 1000 rows
-// (kLanePerturbRows).  The native model is always kept current (the
-// fallback), its solution is not.  A request with a work limit or work
+// (kLanePerturbRows).  The standard backend's model is always kept current
+// (the lane loads from it), its solution is not.  A request with a work limit or work
 // deadline is answered under an engine work limit of what the request may
 // still be charged: a limit that binds ends the solve at the work-limit
 // status with a valid basis, and the next lane solve continues warm.
@@ -43,13 +45,12 @@ struct BeersLpCleanupStats {
   int64_t answered = 0;                          // returned the engine's result
   int64_t status[beers::lp::kStatusCount] = {};      // by beers::lp::Status
   int64_t unreliable[beers::lp::kDeclineCount] = {};  // by beers::lp::Decline
-  int64_t fallbacks = 0;  // native solves after Unreliable / NotSolved
-  int64_t fallback_status[kLpStatusCount] = {};  // by LpStatus
+  int64_t unanswered = 0;  // declines returned unanswered (Unreliable / NotSolved)
   int64_t not_shaped = 0;  // hinted requests the lane refused (shape)
   int64_t full_edits = 0;  // warm solves with a full bound/cost diff
   int64_t edits_col = 0, edits_row = 0, edits_cost = 0;
   int64_t iterations = 0, primal_iterations = 0;
-  double seconds = 0, fallback_seconds = 0, ticks = 0;
+  double seconds = 0, ticks = 0;
   // Long solves: those that reached the lane's long-solve count (warm
   // ones go on with exact weights from there, cold ones run them from the
   // start), the Optimal ones among them, their iterations.
@@ -85,8 +86,6 @@ struct BeersLpCleanupStats {
 
 class BeersLpCleanupLane {
  public:
-  // `standard`: the composite's standard backend (model views, basis,
-  // fallback).
   // `standard`: the model, its settings and its basis; `clock`: the
   // effort the lane's work limits are measured against (the composite's,
   // which books the lane's charge).

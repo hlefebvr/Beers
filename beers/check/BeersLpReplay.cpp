@@ -473,6 +473,10 @@ void configure(beers::lp::DualSimplex& ds, const LpRequestDumpFile& d, BeersConf
       cfg.entryPerturb = false;
       ds.tolerances().primal = std::min(tolP, 1e-9);
       cfg.weightUpdate = 2;
+      // The lane's restarts before a decline, without the tolerance claim
+      // at its own primal tolerance (BeersLpCleanupLane::solve).
+      cfg.recoverDeclines = true;
+      cfg.toleranceClaim = false;
       if (d.model.num_row >= 1000) {
         cfg.entryPerturb = true;
         cfg.perturbColdSolves = true;

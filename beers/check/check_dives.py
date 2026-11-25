@@ -72,7 +72,7 @@ def run(args, options):
     r["status"] = m.group(1) if m else None
     m = re.search(r"^\s+Primal bound\s+(\S+)", out, re.M)
     r["objective"] = float(m.group(1)) if m else None
-    m = re.search(r"^\s+dive: (\d+) offered, (\d+) answered, (\d+) declined",
+    m = re.search(r"^\s+dive: (\d+) offered, (\d+) answered, (\d+) unanswered",
                   out, re.M)
     r["dive_row"] = tuple(int(x) for x in m.groups()) if m else None
     lines = re.findall(r"^BEERS_LP_NODE_DIVE .*$", out, re.M)

@@ -73,8 +73,15 @@ class DefaultNodeRelaxation : public NodeRelaxation {
   HighsLambdaCleanupWorker& cleanupWorker() { return cleanup_; }
 
  private:
+  friend class DefaultTrialSession;
   HighsLpRelaxation* lp_;
   NodeSolveOutcome outcome_;
+  // The node point while a trial session is open (DefaultTrialSession): if
+  // the session's restoring re-solve leaves the LP without the node's
+  // values (a declined solve, bilevel_simplex_solver=beers-lp; the engine
+  // state behind the point may be released with it), the outcome's point
+  // shows this copy, so it stays valid and unchanged.
+  std::vector<double> trial_point_;
   // Proof buffers of the conflicts.
   std::vector<HighsInt> inds_;
   std::vector<double> vals_;

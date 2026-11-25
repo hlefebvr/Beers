@@ -80,8 +80,9 @@ struct LpRouteClassCounts {
   int64_t offered = 0, answered = 0, declined = 0, unshaped = 0, clamped = 0;
   int64_t engine_iterations = 0;    // iterations of answered solves
   int64_t declined_iterations = 0;  // engine pivots of declined attempts
-  int64_t fallback_iterations = 0;  // standard iterations after a decline
-  int64_t engine_us = 0, fallback_us = 0;
+  // standard iterations of the class's requests no route took
+  int64_t standard_iterations = 0;
+  int64_t engine_us = 0, standard_us = 0;
 };
 
 // The first shape rule a request failed when a route or lane did not take
@@ -112,8 +113,8 @@ struct LpRouteBlockCounts {
   // offered, answered, declined, unshaped, clamped per class
   int64_t cls[kLpRouteClassCount][5] = {};
   // every solve of the standard solver on a backend with an engine inside
-  // the MIP block solves: unhinted requests (a block MIP's root LP),
-  // unshaped ones and the fallbacks after a decline
+  // the MIP block solves: unhinted requests (a block MIP's root LP) and
+  // unshaped ones
   int64_t standard_solves = 0, standard_iterations = 0;
 };
 
@@ -128,12 +129,12 @@ struct LpRouteCounts {
   int64_t workspace_loads = 0, cold_starts = 0, slack_starts = 0;
   int64_t cold_restores = 0, drops = 0;
   // Standard-solver solves on instances that carry a route: unhinted or
-  // unshaped requests and bootstrap solves (fallbacks are counted per
-  // class above).
+  // unshaped requests and bootstrap solves (a declined request is returned
+  // unanswered, with no standard solve).
   int64_t standard_solves = 0, standard_iterations = 0, standard_us = 0;
   // Every solve of the built-in simplex in the process, on any solver
-  // object (route-carrying or not): the standard solver's fallbacks and
-  // unrouted LPs, the simplex clean-up after LP postsolve or after an
+  // object (route-carrying or not): the standard solver's unrouted LPs,
+  // the simplex clean-up after LP postsolve or after an
   // interior point solve, the auxiliary solver objects; with iterations.
   int64_t builtin_simplex_solves = 0, builtin_simplex_iterations = 0;
   // Engine solves answered by a restart of the engine's recovery chain
@@ -167,9 +168,9 @@ void lpRouteTallyEvent(LpRouteClass cls, LpRouteEvent event);
 void lpRouteTallyRefused(LpRouteClass cls, LpRouteRefusal rule);
 const char* lpRouteRefusalName(LpRouteRefusal rule);
 void lpRouteTallyIterations(LpRouteClass cls, int64_t engine,
-                            int64_t declined, int64_t fallback);
+                            int64_t declined, int64_t standard);
 void lpRouteTallySeconds(LpRouteClass cls, double engine_seconds,
-                         double fallback_seconds);
+                         double standard_seconds);
 enum class LpRouteStateEvent {
   kWorkspaceLoad = 0, kColdStart, kSlackStart, kColdRestore, kDrop
 };
@@ -208,8 +209,7 @@ class LpRouteBlockScope {
 // iterations.
 void lpRouteTallyBlockSolve(bool mip, int64_t iterations, double seconds);
 // A solve of the standard solver on a route-carrying backend, hinted or
-// not, a fallback after a decline included: counted when the calling
-// thread runs a block solve.
+// not: counted when the calling thread runs a block solve.
 void lpRouteTallyBlockStandard(int64_t iterations);
 
 // The `standard` row of one LP instance: its standard-solver solves count

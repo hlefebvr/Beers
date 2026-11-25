@@ -248,6 +248,12 @@ LpReturn HighsLpBackend::fromHighsLp(const HighsLp& from, LpModel& to) {
   if (to.a_start.empty()) to.a_start.assign(1, 0);
   lp_iface_highs::convertVector(matrix->index_, to.a_index);
   to.a_value = matrix->value_;
+  // The solver object may keep entries past start_[num_col] after a column
+  // deletion; the model holds exactly the matrix's entries
+  // (LpModel::consistent).
+  const size_t nnz = size_t(to.a_start.back());
+  if (to.a_index.size() > nnz) to.a_index.resize(nnz);
+  if (to.a_value.size() > nnz) to.a_value.resize(nnz);
   return LpReturn::kOk;
 }
 
@@ -631,6 +637,9 @@ int HighsLpBackend::nativeStatusCode(LpStatus status) const {
       return static_cast<int>(HighsModelStatus::kTimeLimit);
     case LpStatus::kInterrupted:
       return static_cast<int>(HighsModelStatus::kInterrupt);
+    // A solve that produced no answer (a composite's declined request).
+    case LpStatus::kError:
+      return static_cast<int>(HighsModelStatus::kSolveError);
     default:
       return -1;
   }

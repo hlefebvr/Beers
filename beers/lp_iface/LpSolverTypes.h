@@ -428,7 +428,7 @@ struct LpSolveRequest {
 enum class LpSolveRoute {
   kStandard = 0,         // the backend's standard solver (also: no route)
   kSpecialised,          // the specialised solver the hints selected
-  kStandardAfterDecline  // that solver declined; the standard one answered
+  kDeclined  // that solver declined; the request is unanswered
 };
 
 // What a solve produced.  Vectors are not copied here; read them through

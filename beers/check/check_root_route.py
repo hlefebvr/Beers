@@ -60,7 +60,7 @@ def run(args, options):
     r["status"] = m.group(1) if m else None
     m = re.search(r"^\s+Primal bound\s+(\S+)", out, re.M)
     r["objective"] = float(m.group(1)) if m else None
-    m = re.search(r"^\s+root: (\d+) offered, (\d+) answered, (\d+) declined",
+    m = re.search(r"^\s+root: (\d+) offered, (\d+) answered, (\d+) unanswered",
                   out, re.M)
     r["root_row"] = (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
     loads = [int(x) for x in re.findall(r"^BEERS_LP_NODE_ROOT .* loads=(\d+)", out, re.M)]

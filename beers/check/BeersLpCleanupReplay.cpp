@@ -633,13 +633,12 @@ void runArm(ArmRun& arm, const std::vector<Model>& models, const std::vector<Cal
       if (!h) return;
       const auto& s = h->cleanupStats();
       arm.lane.solves += s.solves; arm.lane.warm += s.warm; arm.lane.cold += s.cold;
-      arm.lane.answered += s.answered; arm.lane.fallbacks += s.fallbacks;
+      arm.lane.answered += s.answered; arm.lane.unanswered += s.unanswered;
       arm.lane.not_shaped += s.not_shaped; arm.lane.full_edits += s.full_edits;
       arm.lane.iterations += s.iterations; arm.lane.primal_iterations += s.primal_iterations;
-      arm.lane.seconds += s.seconds; arm.lane.fallback_seconds += s.fallback_seconds;
+      arm.lane.seconds += s.seconds;
       for (int i = 0; i < beers::lp::kStatusCount; ++i) arm.lane.status[i] += s.status[i];
       for (int i = 0; i < beers::lp::kDeclineCount; ++i) arm.lane.unreliable[i] += s.unreliable[i];
-      for (int i = 0; i < kLpStatusCount; ++i) arm.lane.fallback_status[i] += s.fallback_status[i];
       if (const beers::lp::DualSimplex* ds = h->cleanupEngine()) {
         const beers::lp::Counters& c = ds->counters();
         arm.ds.solves += c.solves; arm.ds.coldSolves += c.coldSolves; arm.ds.warmSolves += c.warmSolves;
@@ -760,16 +759,14 @@ int main(int argc, char** argv) {
                 farkasOk + farkasBad, viol, maxViol);
     if (r.beersLp) {
       const auto& s = r.lane;
-      std::printf("  lane solves=%lld warm=%lld cold=%lld answered=%lld fallbacks=%lld not_shaped=%lld full_edits=%lld status=opt:%lld,cutoff:%lld,infeas:%lld,iterlim:%lld,timelim:%lld,unreliable:%lld,unbounded:%lld unreliable=",
+      std::printf("  lane solves=%lld warm=%lld cold=%lld answered=%lld unanswered=%lld not_shaped=%lld full_edits=%lld status=opt:%lld,cutoff:%lld,infeas:%lld,iterlim:%lld,timelim:%lld,unreliable:%lld,unbounded:%lld unreliable=",
                   (long long)s.solves, (long long)s.warm, (long long)s.cold, (long long)s.answered,
-                  (long long)s.fallbacks, (long long)s.not_shaped, (long long)s.full_edits,
+                  (long long)s.unanswered, (long long)s.not_shaped, (long long)s.full_edits,
                   (long long)s.status[1], (long long)s.status[2], (long long)s.status[3],
                   (long long)s.status[4], (long long)s.status[5], (long long)s.status[6],
                   (long long)s.status[7]);
       for (int i = 1; i < int(beers::lp::Decline::kCount); ++i)
         if (s.unreliable[i]) std::printf("%s:%lld,", beers::lp::declineName(beers::lp::Decline(i)), (long long)s.unreliable[i]);
-      std::printf(" fallback_native_by_status=");
-      for (int i = 0; i < kLpStatusCount; ++i) std::printf("%s%lld", i ? "," : "", (long long)s.fallback_status[i]);
       std::printf("\n");
       const auto& d = r.ds;
       std::printf("  engine solves=%lld cold=%lld warm=%lld zero_pivot=%lld iters=%lld primal_entries=%lld primal_runs=%lld primal_iters=%lld cost_edit_solves=%lld refactors=%lld shifts=%lld primal_cleanups=%lld bound_perturb=%lld unbounded=%lld dual_refines=%lld ray_exempts=%lld\n",

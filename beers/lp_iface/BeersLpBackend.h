@@ -38,6 +38,7 @@
 #define LP_IFACE_BEERS_LP_BACKEND_H_
 
 #include <cstdint>
+#include <chrono>
 #include <memory>
 #include <vector>
 
@@ -290,9 +291,17 @@ class BeersLpBackend : public LpSolverInterface {
   // applyPendingDrop.
   enum class PendingDrop : uint8_t { kNone, kCleanupLane, kEngines };
   PendingDrop pending_drop_ = PendingDrop::kNone;
-  // Engine pivots of a declined attempt, added to the standard solve's
-  // reported iterations (also by currentSolveState, until the next solve).
-  LpCount native_engine_iterations_ = 0;
+  // A request the engine declined is returned unanswered (answerDeclined):
+  // status kUnknown, call status kError, no solution.  Until the next solve
+  // the results read as invalid, sized to the current model (zero vectors),
+  // and currentSolveState() returns that outcome.
+  bool unanswered_ = false;
+  LpSolveResult unanswered_result_;
+  mutable std::vector<double> unanswered_cols_, unanswered_rows_;
+  LpReturn answerDeclined(LpCount pivots,
+                          std::chrono::steady_clock::time_point whole_start,
+                          LpSolveResult& result);
+  const std::vector<double>& unansweredVector(bool cols) const;
   // The `standard` row of the route tally for this LP (LpRouteTally.h).
   LpRouteStandardBuffer route_standard_;
   LpBasis forward_scratch_;  // forStandard's copy

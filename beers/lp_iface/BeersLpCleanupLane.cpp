@@ -132,8 +132,9 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
       ds->config().perturbColdSolves = true;
       ds->config().perturbFreeAbort = 0;
     }
-    // A decline costs a standard solve and the lane's next cold start:
-    // the engine restarts by itself first (DualSimplex::recover).
+    // A decline leaves the request unanswered and costs the lane's next
+    // cold start: the engine restarts by itself first
+    // (DualSimplex::recover).
     ds->config().recoverDeclines = true;
     // No tolerance claim at the lane's own primal tolerance (below the
     // standard one): such an LP is often feasible at the standard
@@ -332,8 +333,8 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
   }
   stats_.iterations += res.iterations;
   stats_.primal_iterations += ds.counters().primalPhase2Iterations - primal0;
-  // The engine's own iteration cap (not the request's limit) falls back
-  // like a stall decline: the lane answers only the limits its caller set.
+  // The engine's own iteration cap (not the request's limit) is a decline
+  // like a stall: the lane answers only the limits its caller set.
   if (res.status == beers::lp::Status::kIterationLimit && res.internalCap) {
     res.status = beers::lp::Status::kUnreliable;
     res.reason = beers::lp::Decline::kStall;
@@ -426,8 +427,9 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
     it_ewma_ = it_ewma_ > 0 ? 0.875 * it_ewma_ + 0.125 * double(res.iterations)
                             : double(res.iterations);
   if (!answered) {
-    // One native solve, warm from the engine's basis; the lane restarts
-    // from the native basis afterwards (solveNative clears clean state).
+    // Unanswered (the composite returns the request without a solution);
+    // the lane restarts cold at its next solve, from the basis it reached
+    // when it holds one.
     ++stats_.unreliable[int(res.reason)];
     need_cold_ = true;
     if (ds.hasState()) {
@@ -450,27 +452,23 @@ void BeersLpCleanupLane::report() const {
       stderr,
       "BEERS_LP_CLEANUP solves=%lld warm=%lld cold=%lld answered=%lld "
       "not_shaped=%lld "
-      "fallbacks=%lld "
+      "unanswered=%lld "
       "status=opt:%lld,cutoff:%lld,infeas:%lld,iterlim:%lld,timelim:%lld,"
       "unreliable:%lld,unbounded:%lld,interrupted:%lld full_edits=%lld "
       "edits=col:%lld,row:%lld,cost:%lld iters=%lld primal_iters=%lld "
       "seconds=%.6f "
-      "fallback_seconds=%.6f ticks=%.0f unreliable=",
+      "ticks=%.0f unreliable=",
       (long long)s.solves, (long long)s.warm, (long long)s.cold,
-      (long long)s.answered, (long long)s.not_shaped, (long long)s.fallbacks,
+      (long long)s.answered, (long long)s.not_shaped, (long long)s.unanswered,
       (long long)s.status[1], (long long)s.status[2], (long long)s.status[3],
       (long long)s.status[4], (long long)s.status[5], (long long)s.status[6],
       (long long)s.status[7], (long long)s.status[8], (long long)s.full_edits, (long long)s.edits_col,
       (long long)s.edits_row, (long long)s.edits_cost, (long long)s.iterations,
-      (long long)s.primal_iterations, s.seconds, s.fallback_seconds, s.ticks);
+      (long long)s.primal_iterations, s.seconds, s.ticks);
   for (int i = 1; i < beers::lp::kDeclineCount; ++i)
     std::fprintf(stderr, "%s%s:%lld", i > 1 ? "," : "",
                  beers::lp::declineName(beers::lp::Decline(i)),
                  (long long)s.unreliable[i]);
-  std::fprintf(stderr, " fallback_status=");
-  for (int i = 0; i < kLpStatusCount; ++i)
-    std::fprintf(stderr, "%s%lld", i ? "," : "",
-                 (long long)s.fallback_status[i]);
   if (s.long_solves)
     std::fprintf(stderr, " long=solves:%lld,optimal:%lld,iters:%lld",
                  (long long)s.long_solves, (long long)s.long_optimal,

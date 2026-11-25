@@ -305,6 +305,7 @@ void BeersLpBackend::BeersLpRoute::release(bool model_kept) {
   cold_current = false;
   abandon();
   saved.reset();
+  retired.reset();
   store.clear();
   accumulateWorkspace();
   ws.reset();
@@ -398,11 +399,10 @@ bool BeersLpBackend::BeersLpRoute::workspace() {
   const auto start = std::chrono::steady_clock::now();
   const LpSolverInterface& lp = standard();
   const int64_t num_col = lp.numCols(), num_row = lp.numRows();
-  // An auxiliary LP may have no rows (a direction LP over bounds alone):
-  // the engine solves it with an empty basis matrix.  The routes of the
-  // tree keep their rule of at least one row.
-  const int64_t min_rows = aux_solve ? 0 : 1;
-  if (num_col <= 0 || num_row < min_rows || num_col + num_row >= (1 << 30)) {
+  // An LP may have no rows (a direction LP over bounds alone, a node LP of
+  // a model whose rows presolve removed): the engine solves it with an
+  // empty basis matrix.  No other solver stands behind a refusal.
+  if (num_col <= 0 || num_col + num_row >= (1 << 30)) {
     ws_refused = true;
     ++stats.seed_size_refusals;
     return false;
@@ -551,18 +551,15 @@ bool BeersLpBackend::BeersLpRoute::solve(
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
     LpCount& attempted) {
   if (!post_decline)
-    return solveOnce(request, iteration_limit, whole_start, result, attempted,
-                     false);
+    return solveOnce(request, iteration_limit, whole_start, result, attempted);
   // The first engine solve after a decline: what it costs to get going again.
   post_decline = false;
-  const bool after_optimum = decline_optimal;
-  decline_optimal = false;
   const bool cold =
       !live || live->engine()->kind() == beers::lp::Engine::kPending;
   const int64_t refactors = ws ? ws->ds.counters().activationRefactors : 0;
   const auto start = std::chrono::steady_clock::now();
-  const bool ok = solveOnce(request, iteration_limit, whole_start, result,
-                            attempted, after_optimum);
+  const bool ok =
+      solveOnce(request, iteration_limit, whole_start, result, attempted);
   ++stats.post_decline;
   if (cold) ++stats.post_decline_cold;
   if (ws)
@@ -577,15 +574,14 @@ bool BeersLpBackend::BeersLpRoute::solve(
 bool BeersLpBackend::BeersLpRoute::solveOnce(
     const LpSolveRequest& request, LpCount iteration_limit,
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
-    LpCount& attempted, bool after_decline) {
-  // The engine starts from the slack basis, or from the native optimum a
-  // decline's native solve left (see perturbColdEntry below).
+    LpCount& attempted) {
+  // The engine starts from the slack basis (see perturbColdEntry below).
   bool perturb_start = false;
   if (!live) {
     // No engine (the first solve of the LP, or after a decline or another
-    // native solve): cold start from the standard backend's basis, or from
-    // the slack basis when it has none.  The engine answers on its own; the
-    // standard solver stands behind it only through a decline.
+    // standard solve): cold start from the standard backend's basis (after
+    // a decline the basis the declined attempt reached), or from the slack
+    // basis when it has none.  The engine answers on its own.
     if (!workspace()) return false;
     LpBasis basis;
     if (standard().basisValid()) {
@@ -595,7 +591,7 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
       ++stats.slack_starts;
       lpRouteTallyState(LpRouteStateEvent::kSlackStart);
     }
-    perturb_start = after_decline || !basis.valid;
+    perturb_start = !basis.valid;
     live = std::make_shared<BeersLpNodeState>(
         std::unique_ptr<beers::lp::Engine>(new beers::lp::Engine(ws, basis)));
     lpRouteTallyState(LpRouteStateEvent::kColdStart);
@@ -721,7 +717,7 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
   clearEditLog(true);
   live->setLogEpoch(log_epoch);
   live->setCostEpoch(cost_epoch);
-  chargeEffort(res.iterations);
+  chargeEffort();
   // The engine's own iteration cap (not the request's limit) goes to the
   // native solver as a stall decline: the node route answers only the
   // limits its caller set.
@@ -748,7 +744,6 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
   }
   if (res.status == beers::lp::Status::kUnreliable) {
     ++stats.unreliable[int(res.reason)];
-    unproven_decline = res.reason == beers::lp::Decline::kUnprovenInfeasible;
     stats.declined_iterations += res.iterations;
     stats.decline_seconds += seconds;
     attempted = res.iterations;
@@ -789,27 +784,14 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
   return true;
 }
 
-void BeersLpBackend::BeersLpRoute::chargeEffort(LpCount iterations) {
+void BeersLpBackend::BeersLpRoute::chargeEffort() {
   // The engine's own iteration solve work since the last charge
   // (work units of BasisFactor::iterationWork, calibrated to native
   // synthetic ticks).
-  chargeWork(work.charge(ws ? ws->ds.factor().iterationWork() : work.seen),
-             iterations);
+  chargeWork(work.charge(ws ? ws->ds.factor().iterationWork() : work.seen));
 }
 
-void BeersLpBackend::BeersLpRoute::chargeWork(double ticks,
-                                              LpCount iterations) {
-  // Cap at kBeersLpTickCap x the running native ticks-per-iteration mean (the
-  // native solves on this backend) once kBeersLpTickCapMinIterations
-  // native iterations were sampled; no estimate, no cap.  No floor (dropped
-  // 2026-11-15).
-  charge_uncapped += ticks;
-  if (native_iteration_sum > 0 &&
-      native_iteration_sum >= kBeersLpTickCapMinIterations) {
-    const double unit =
-        (native_tick_sum / native_iteration_sum) * double(iterations + 1);
-    ticks = std::min(ticks, kBeersLpTickCap * unit);
-  }
+void BeersLpBackend::BeersLpRoute::chargeWork(double ticks) {
   // Wall calibration (kBeersLpTickScale): every tick budget sees the
   // wall it was tuned for on native.
   ticks *= kBeersLpTickScale;
@@ -823,7 +805,6 @@ bool BeersLpBackend::BeersLpRoute::synchronizeForRawAccess() {
   // Native factors and scalar statuses must be truthful on the raw escape
   // hatch too: this uncommon path pays for a native warm solve, which the
   // standard backend runs when it is told so (onDelegateEvent).
-  if (solved) b.native_engine_iterations_ = 0;
   return solved;
 }
 
@@ -1121,7 +1102,6 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     if (iteration_limit < kLpCountInf) ++stats.finite_iteration_attempts;
     const int64_t native_starts_before = stats.native_starts;
     const int64_t loads_before = stats.loads;
-    unproven_decline = false;
     int64_t unreliable_before[beers::lp::kDeclineCount];
     if (attempt.root || attempt.mip || attempt.dive || attempt.aux)
       std::copy(stats.unreliable, stats.unreliable + beers::lp::kDeclineCount,
@@ -1286,6 +1266,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
   }
   {
     const double sync_before = stats.synchronize_seconds;
+    if (attempt.declined) retired = live;
     abandon();
     if (attempt.declined)
       stats.decline_sync_seconds += stats.synchronize_seconds - sync_before;
@@ -1498,7 +1479,7 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
         const beers::lp::Result res = ds->solveFromBasis(
             LpBasis(), engine_request, beers::lp::WeightMode::kExactIfSmall,
             &bounds);
-        chargeWork(ds->factor().iterationWork(), res.iterations);
+        chargeWork(ds->factor().iterationWork());
         step_max = std::max(step_max, ds->maxStepWork());
         pivots += res.iterations;
         stats.cold_reduced_iterations += res.iterations;
@@ -1686,7 +1667,7 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
   // Declined.  The standard backend keeps the postsolved basis (the
   // clean-up declined) or none; the engine's unfinished basis is not
   // handed over.
-  live.reset();
+  retired = std::move(live);
   current = false;
   ++stats.cold_declined;
   ++stats.declined;
@@ -1745,45 +1726,31 @@ bool BeersLpBackend::BeersLpRoute::crossedBoundAnswer(
 
 void BeersLpBackend::BeersLpRoute::afterNative(const Attempt& attempt,
                                                const LpSolveResult& result,
-                                               double seconds,
-                                               double native_ticks) {
+                                               double seconds) {
   // The standard solve started from the carried basis (or replaced it).
   carried = false;
-  stats.fallback_seconds += seconds;
-  // Native iterations only (result.simplex_iterations includes the engine's
-  // declined pivots).
-  if (result.simplex_iterations > attempt.attempted) {
-    native_tick_sum += native_ticks;
-    native_iteration_sum +=
-        double(result.simplex_iterations - attempt.attempted);
-  }
-  // A native solve may change bounds in place (crossed-bound repair): no
+  stats.standard_seconds += seconds;
+  // A standard solve may change bounds in place (crossed-bound repair): no
   // engine state stays relative to the edit log across it.
   if (ws) clearEditLog();
-  if (attempt.shape && stats.attempts > 0)
-    ++stats.decline_native[int(result.status)];
-  if (attempt.declined && unproven_decline) {
-    ++stats.unproven_native[int(result.status)];
-    if (attempt.probe) ++stats.unproven_probe;
-  }
   // A heuristic class also books the standard solves of the requests its
   // route did not take, so its row shows every solve of the heuristic.
-  if (attempt.declined || attempt.aux) {
+  if (attempt.aux) {
     const LpRouteClass route_class = routeClass(attempt);
-    lpRouteTallyIterations(
-        route_class, 0, 0,
-        std::max<LpCount>(0, result.simplex_iterations - attempt.attempted));
+    lpRouteTallyIterations(route_class, 0, 0,
+                           std::max<LpCount>(0, result.simplex_iterations));
     lpRouteTallySeconds(route_class, 0, seconds);
   }
   if (attempt.mip) stats.mip_native_seconds += seconds;
   if (attempt.dive) stats.dive_native_seconds += seconds;
-  if (attempt.declined) {
-    stats.decline_native_seconds += seconds;
-    stats.decline_native_iterations +=
-        result.simplex_iterations - attempt.attempted;
-    post_decline = true;
-    decline_optimal = result.status == LpStatus::kOptimal;
-  }
+}
+
+void BeersLpBackend::BeersLpRoute::afterDecline() {
+  // No engine state follows a decline (abandon); the next shaped request
+  // starts the engine from the basis the declined attempt reached.
+  carried = false;
+  if (ws) clearEditLog();
+  post_decline = true;
 }
 
 bool BeersLpBackend::BeersLpRoute::restore(const LpBasis& basis) {

@@ -106,29 +106,6 @@ class DirtySet {
 // cleanup LPs, cancelling its 2.8-3.4x per-iteration speed.
 constexpr double kBeersLpTickScale = 0.59;
 
-// The node route's cap on the raw charge (2026-11-15 tick-clock follow-up
-// report): at most kBeersLpTickCap x (iterations + 1) x
-// the backend's native ticks per iteration (its native solves),
-// once kBeersLpTickCapMinIterations native iterations were sampled; applied
-// before kBeersLpTickScale.  It arms only on large-LP trees (seed-0 census, 28
-// cells: nursesched-medium, co-100, supportcase6, h80x6320d; never on the
-// lambda-probe's OR / sento / pb6 / general30 / lseu / interKP trees, which
-// sample under 2000 native iterations).  There it clips 65-82 % of the raw
-// charge on co-100 / supportcase6, whose unclamped charge runs 1.85x /
-// 3.39x native's ticks per wall second (0.64x / 0.61x capped), so the cap
-// stays.  The former floor (0.7 x the same unit, M8b: the work counter
-// under-charged native's ticks per iteration 2-3x) is gone: a native-tick
-// parity per iteration is no wall measure once the engine runs those
-// iterations faster.  On h80x6320d it bound on 99 % of the charges,
-// doubled them and held the clock at 2.29x native's ticks per wall second
-// (1.14x without it); on nursesched-medium it added 13 % (0.56x -> 0.49x
-// without it).  Panel without the floor (20 cells x seeds 0-4, node caps):
-// B&B geomean 0.999, trees identical everywhere but h80x6320d (lambda-probe
-// pins 89 -> 47 per run, B&B 0.989; at 300 s nodes +0.3-1.5 % and gap
-// 0.625 -> 0.622 % on every seed).
-constexpr double kBeersLpTickCap = 1.5;
-constexpr double kBeersLpTickCapMinIterations = 2000;
-
 // An engine's iteration solve work (BasisFactor::iterationWork, cumulative
 // per workspace) charged since the last charge; a smaller figure than the
 // last one is a new workspace.

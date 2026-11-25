@@ -1778,7 +1778,7 @@ carries routed hints and applies `bilevel_node_lp_cleanup_lane` to the
 composite's cleanup lane. The MIP builds the composite only for LPs that carry routed hints;
 its other interface LPs are built on the backend alone. The composite reaches its standard backend only through
 `LpSolverInterface` (the composition surface above): bootstrap (a standard
-optimum seeds the engine), fallback, the queries the engine does not serve,
+optimum seeds the engine), the queries the engine does not serve,
 and the model, which the engine reads through the zero-copy views. This
 section is the interface contract of the routes; the composite's mechanics
 (which requests the engine accepts, seeding, the edit log, kept starts, the
@@ -1802,13 +1802,16 @@ engine's own contract in [beers_lp_design.md](beers_lp_design.md).
   in the model's objective sense; the result contract is the native one,
   certificates included. A finite cutoff on a maximisation model is still
   refused (`kError`) before any route, as the HiGHS backend refuses it.
-- **Fallback in the same call.** When the specialised solver declines, the
-  request is solved natively in the same `solve()`, warm from its basis;
-  `LpSolveResult::route` is then `kStandardAfterDecline`. Iteration and
-  time budgets are not reset: the declined attempt's pivots and time are
-  deducted first, and the result's `simplex_iterations`, `work` and
-  `seconds` include both parts. Requests with a finite work limit or work
-  deadline are not routed.
+- **A decline is unanswered.** When the specialised solver declines, the
+  request is returned without an answer: `status = kUnknown`,
+  `call_status = kError`, `route = kDeclined`, no primal or dual solution
+  (the validity queries are false, the vectors read as zeros of the model's
+  size until the next solve), the trivial bound as the objective, the
+  declined attempt's pivots as `simplex_iterations`. No other simplex
+  re-solves it (until 2026-11-25 the standard solver did, in the same
+  `solve()`). The basis the attempt reached is the one the next solve
+  starts from. Callers handle the status as any failed solve
+  ([beers_lp.md, section 4.6](beers_lp.md#46-decline-the-request-is-returned-unanswered)).
 - **Effort.** `effort()` stays in native ticks: native work plus the
   specialised solver's charged work, clamped to the adapter's native ticks
   per iteration ([beers_lp.md](beers_lp.md#48-effort-charge)).
@@ -1845,7 +1848,7 @@ other backends behave as before):
 
 | surface | meaning | default (any backend) |
 |---|---|---|
-| `LpSolveResult::route` | `kStandard`, `kSpecialised` (the hinted solver answered), `kStandardAfterDecline` | `kStandard` |
+| `LpSolveResult::route` | `kStandard`, `kSpecialised` (the hinted solver answered), `kDeclined` (it declined; the request is unanswered) | `kStandard` |
 | `routesHints(hints)` | solves carrying all these hints may be answered by a specialised solver (the route is configured on), so a caller may skip a route's bookkeeping | `false` |
 | `saveIterateForHints(hints)` | `saveIterate()` held by the solver that answers `hints`; seeds it from the last native optimum if needed | `kWarning`, nothing saved |
 | `hintedIterateSaved()` | that checkpoint is still held (edits that invalidate it, raw access or a reload drop it) | `false` |

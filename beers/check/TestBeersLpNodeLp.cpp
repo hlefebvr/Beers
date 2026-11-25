@@ -74,7 +74,8 @@ LpSolveResult solve(BeersLpBackend& b, bool hint=true) {
   r.presolve=LpToggle::kOff;
   if (hint) r.hints=kLpHintBilevelPairTree;
   LpSolveResult result;
-  check(b.solve(r,result)!=LpReturn::kError,"solve call");
+  // A declined request comes back unanswered with call status kError.
+  check(b.solve(r,result)!=LpReturn::kError || result.route==LpSolveRoute::kDeclined,"solve call");
   return result;
 }
 void compare(BeersLpBackend& kernel, BeersLpBackend& reference, const char* label) {
@@ -211,7 +212,8 @@ LpSolveResult solveWith(BeersLpBackend& b,double cutoff,LpCount iterations=kLpCo
   r.hints=hints;
   r.objective_cutoff=cutoff; r.iteration_limit=iterations;
   LpSolveResult result;
-  check(b.solve(r,result)!=LpReturn::kError,"solve call");
+  // A declined request comes back unanswered with call status kError.
+  check(b.solve(r,result)!=LpReturn::kError || result.route==LpSolveRoute::kDeclined,"solve call");
   return result;
 }
 // The tree's Farkas consumer (HighsLpRelaxation::storeDualInfProof): w > 0
@@ -264,6 +266,16 @@ void compareSparse(BeersLpBackend& kernel,BeersLpBackend& reference,const char* 
       if (kernel.nodeStats().status[2]>0)
         check(a.objective>cutoff,l+": cutoff objective is the verified bound above the cutoff");
     }
+    return;
+  }
+  if (a.route==LpSolveRoute::kDeclined) {
+    // No other simplex stands behind the engine: a decline is returned
+    // unanswered, with no solution.  The node route declines an unbounded
+    // LP (it does not answer unboundedness); any other decline fails.
+    check(a.status==LpStatus::kUnknown && a.call_status==LpReturn::kError &&
+              !kernel.primalValuesValid() && !kernel.dualValuesValid(),
+          l+": a decline is returned unanswered");
+    check(b.status==LpStatus::kUnbounded,l+": only an unbounded LP is declined");
     return;
   }
   check(a.status==b.status,l+": status");
@@ -1871,7 +1883,7 @@ void checkAgainst(const LpSolveResult& a,const LpSolveResult& b,const std::strin
 }
 // The first hinted solve of a freshly loaded LP has no native basis: the
 // engine starts from the slack basis and answers it on its own (no native
-// solve, no seed); a decline is the only way to the native solver.
+// solve, no seed); a decline comes back unanswered.
 void firstSolveWithoutBasis() {
   const char* names[]={"adlittle","afiro","25fv47","e226","etamacro","israel",
       "klein1","perold","scrs8","shell","stair","standata","standmps","sctest",
@@ -1887,11 +1899,16 @@ void firstSolveWithoutBasis() {
     const auto a=solveWith(kernel,kLpInf), b=solveWith(reference,kLpInf);
     const BeersLpNodeStats& s=kernel.nodeStats();
     check(s.slack_starts==1 && s.native_starts==0,std::string(name)+": slack start");
-    checkAgainst(a,b,std::string("first solve ")+name);
-    if (a.route==LpSolveRoute::kSpecialised) ++answered;
-    else {
-      check(a.route==LpSolveRoute::kStandardAfterDecline && s.declined==1,
-            std::string(name)+": the native solver only after a decline");
+    if (a.route==LpSolveRoute::kSpecialised) {
+      checkAgainst(a,b,std::string("first solve ")+name);
+      ++answered;
+    } else {
+      // No other simplex stands behind the engine: a decline is returned
+      // unanswered.
+      check(a.route==LpSolveRoute::kDeclined && s.declined==1 &&
+                a.status==LpStatus::kUnknown && a.call_status==LpReturn::kError &&
+                !kernel.primalValuesValid(),
+            std::string(name)+": a decline is returned unanswered");
       ++declined;
     }
   }
@@ -1978,13 +1995,13 @@ void restartReload() {
     checkAgainst(solveWith(kernel,kLpInf),solveWith(reference,kLpInf),"reload: warm after the reload");
   }
 }
-// After a decline the native solver answers; the next request starts the
-// engine from the basis that solve left (no seed solve and no agreement
-// check) and the engine answers it.
+// A decline is returned unanswered; the next request starts the engine
+// from the basis the declined attempt reached (no seed solve and no
+// agreement check) and the engine answers it.
 void reseedAfterDecline() {
   // min -x0, x0 - x1 <= 1, x >= 0: unbounded.  The node route does not
   // answer unboundedness (no cost edits, no primal phase 2 on its LPs) and
-  // declines; the native solver proves it.  Bounding x1 makes it a node LP.
+  // declines.  Bounding x1 makes it a node LP.
   LpModel m;
   m.num_col=2; m.num_row=1; m.sense=LpSense::kMinimize; m.offset=0;
   m.col_cost={-1,0};
@@ -1995,9 +2012,12 @@ void reseedAfterDecline() {
   setup(kernel,m,true); setup(reference,m,false);
   const BeersLpNodeStats& s=kernel.nodeStats();
   const auto a=solveWith(kernel,kLpInf), b=solveWith(reference,kLpInf);
-  check(s.declined==1 && a.route==LpSolveRoute::kStandardAfterDecline,
+  check(s.declined==1 && a.route==LpSolveRoute::kDeclined,
         "reseed: the unbounded LP is declined");
-  check(a.status==b.status,"reseed: the native answer");
+  check(b.status==LpStatus::kUnbounded && a.status==LpStatus::kUnknown &&
+            a.call_status==LpReturn::kError && !kernel.primalValuesValid() &&
+            kernel.colValues().size()==size_t(m.num_col),
+        "reseed: the decline is unanswered, no solution");
   const auto native_starts=s.native_starts, attempts=s.attempts;
   const int col=1; const double lo=0;
   double up=5;
@@ -2005,7 +2025,7 @@ void reseedAfterDecline() {
   compareSparse(kernel,reference,"reseed: the next node");
   check(kernel.lastResult().route==LpSolveRoute::kSpecialised,"reseed: the next node is the engine's");
   check(s.native_starts==native_starts+1 && s.attempts==attempts+1 && s.post_decline_cold==1,
-        "reseed: the engine starts from the native basis");
+        "reseed: the engine starts from the reached basis");
   up=3;
   kernel.changeColBounds(1,&col,&lo,&up); reference.changeColBounds(1,&col,&lo,&up);
   compareSparse(kernel,reference,"reseed: warm after the restart");
@@ -2018,8 +2038,8 @@ void reseedAfterDecline() {
 // by the engine's restart from the basis it reached, or from the basis it
 // started from, or by its standalone solve from that basis, with the native
 // solver's outcome and without a decline or a native solve; only when all
-// three decline does the route decline to the native solver, and the next
-// node is the engine's again.
+// three decline does the route decline (the request is returned
+// unanswered), and the next solve is the engine's again.
 void recoveryChain() {
   LpModel m;
   check(readCheckLp("adlittle",m),"recovery: read");
@@ -2051,7 +2071,7 @@ void recoveryChain() {
     const int left=ds->testDeclineAttempts;
     ds->testDeclineAttempts=0;
     const std::string l="recovery: column "+std::to_string(j)+" attempts "+std::to_string(attempts);
-    checkAgainst(a,b,l);
+    if (a.route!=LpSolveRoute::kDeclined) checkAgainst(a,b,l);
     if (left==attempts) continue;  // answered without a pivot
     check(left==0,l+": every armed attempt declined");
     const beers::lp::Counters& c=ds->counters();
@@ -2082,8 +2102,8 @@ void recoveryChain() {
             tally1.recovered_entry==tally0.recovered_entry && tally1.recovered_fresh==tally0.recovered_fresh,
             l+": tally");
     } else {
-      check(a.route==LpSolveRoute::kStandardAfterDecline && s.declined==declined+1 &&
-            s.unreliable[reason]>0,l+": declined to the native solver");
+      check(a.route==LpSolveRoute::kDeclined && s.declined==declined+1 &&
+            s.unreliable[reason]>0 && a.status==LpStatus::kUnknown,l+": declined, unanswered");
       check(c.recoveryTried[entry][reason]==before.recoveryTried[entry][reason]+1 &&
             c.recoveryAnswered[fresh][reason]==before.recoveryAnswered[fresh][reason] &&
             c.recoveryAnswered[entry][reason]==before.recoveryAnswered[entry][reason] &&
@@ -2092,6 +2112,11 @@ void recoveryChain() {
             l+": every step declined");
       check(tally1.recovered_fresh==tally0.recovered_fresh && tally1.recovered_entry==tally0.recovered_entry &&
             tally1.recovered_standalone==tally0.recovered_standalone,l+": tally");
+      // The same node again: the engine answers it from the basis the
+      // declined attempt reached.
+      const auto c=solveWith(kernel,kLpInf);
+      check(c.route==LpSolveRoute::kSpecialised,l+": the next solve is the engine's");
+      checkAgainst(c,b,l+": next solve");
     }
     ++done[attempts];
   }
@@ -2333,7 +2358,7 @@ LpSolveResult diveSolve(LpSolverInterface& b,uint32_t base,double work_limit=kLp
   LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff;
   r.hints=base|kLpHintDive; r.work_limit=work_limit; r.work_deadline=work_deadline;
   LpSolveResult result;
-  check(b.solve(r,result)!=LpReturn::kError,"dive: solve call");
+  check(b.solve(r,result)!=LpReturn::kError || result.route==LpSolveRoute::kDeclined,"dive: solve call");
   return result;
 }
 // A dive on a copy: fixings of random columns at a box end, a solve after
@@ -2507,10 +2532,10 @@ void cleanupWorkCap() {
           std::abs(rest.objective-whole.objective)<1e-7*(1+std::abs(whole.objective)),tag+": continued to the optimum");
     check(a.simplex_iterations+rest.simplex_iterations<=whole.simplex_iterations+5,tag+": the continuation is warm");
     const BeersLpCleanupStats& s=limited.cleanupStats();
-    check(s.work_limited==1 && s.work_stops==1 && s.work_charged<=1.1*s.work_allowed && s.fallbacks==0 &&
+    check(s.work_limited==1 && s.work_stops==1 && s.work_charged<=1.1*s.work_allowed && s.unanswered==0 &&
           s.not_shaped==0 && s.answered==s.solves,tag+": work-limited lane solves counted, none left to the standard solver");
     const BeersLpCleanupStats& sd=deadline.cleanupStats();
-    check(sd.work_limited==2 && sd.work_stops==2 && sd.no_work==1 && sd.fallbacks==0,tag+": deadline solves counted");
+    check(sd.work_limited==2 && sd.work_stops==2 && sd.no_work==1 && sd.unanswered==0,tag+": deadline solves counted");
   }
   check(bound>=3,"cleanup work cap: limits bound on at least three models");
   std::cout<<"cleanup work cap: "<<bound<<" models with a binding limit"<<std::endl;
@@ -2547,7 +2572,7 @@ void cleanupLongSolve() {
     check(a.simplex_iterations>1000,tag+": more than 1000 iterations (vacuous otherwise), "+
           std::to_string((long long)a.simplex_iterations));
     const BeersLpCleanupStats& s=whole.cleanupStats();
-    check(s.fallbacks==0 && s.answered==s.solves && s.long_solves==1,tag+": no standard solve, one long solve");
+    check(s.unanswered==0 && s.answered==s.solves && s.long_solves==1,tag+": no standard solve, one long solve");
     check(whole.cleanupEngine() && whole.cleanupEngine()->counters().exactWeightSwitches==1,
           tag+": exact weights from the long-solve count on");
     // The caller's limit, above the long-solve count: the lane's own answer.
@@ -2561,7 +2586,7 @@ void cleanupLongSolve() {
     check(limited.solve(warm,rest)!=LpReturn::kError && rest.route==LpSolveRoute::kSpecialised &&
           rest.status==LpStatus::kOptimal && std::abs(rest.objective-ref.objective)<1e-7*(1+std::abs(ref.objective)),
           tag+": continued warm to the optimum");
-    check(limited.cleanupStats().fallbacks==0,tag+": no standard solve after the limit");
+    check(limited.cleanupStats().unanswered==0,tag+": no standard solve after the limit");
   }
 }
 

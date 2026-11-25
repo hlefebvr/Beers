@@ -418,7 +418,7 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(
   if (probe_hinted) {
     switch (lpsolver->lastResult().route) {
       case LpSolveRoute::kSpecialised: last_probe_engine_ = 1; break;
-      case LpSolveRoute::kStandardAfterDecline: last_probe_engine_ = -1; break;
+      case LpSolveRoute::kDeclined: last_probe_engine_ = -1; break;
       default: last_probe_engine_ = 2;  // routed, not engine-shaped (native)
     }
   }

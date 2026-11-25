@@ -55,7 +55,10 @@ Delta delta(const LpRouteClassCounts& a, const LpRouteClassCounts& b) {
 LpSolveResult solve(LpSolverInterface& lp, LpSolveRequest r) {
   r.hints = beers::util::aux_lp_hints(lp);
   LpSolveResult result;
-  check(lp.solve(r, result) != LpReturn::kError, "solve call");
+  // A declined request comes back unanswered with call status kError.
+  check(lp.solve(r, result) != LpReturn::kError ||
+            result.route == LpSolveRoute::kDeclined,
+        "solve call");
   return result;
 }
 

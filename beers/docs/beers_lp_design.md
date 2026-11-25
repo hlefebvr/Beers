@@ -247,9 +247,10 @@ weights; a solve under `Request::exactWeightsAfter` (the cleanup lane)
 keeps the exact update. There the tau FTRAN was most of the solve (73 % and 54 % on two
 measured heuristic LPs). Warm solves keep the exact update.
 
-**Standalone solves** (`Config::standalone`: no fallback re-solves a
-decline, as for a cold LP solved to the end; the node route and the
-cleanup lane leave it off) keep the iterate dual feasible and recover where
+**Standalone solves** (`Config::standalone`: the configuration of a solve
+that must end with an answer, as for a cold LP solved to the end; the node
+route and the cleanup lane leave it off and run it as the recovery chain's
+last step) keep the iterate dual feasible and recover where
 the engine would otherwise decline:
 
 - The Harris tolerance stays at 0.5 tolD for the whole solve instead of
@@ -481,8 +482,8 @@ the step pivots or resolves later never reaches it.
 A step that ends with any status but Unreliable answers the solve;
 `Result::recovery` names it, `Result::recoveredFrom` the first attempt's
 reason, and `Result::iterations` counts every attempt. A step that declines
-leaves the next one, and after the last one the caller's fallback, the
-basis it reached; the solve then ends Unreliable with the first reason.
+leaves the next one, and after the last one the caller (which returns the
+request unanswered), the basis it reached; the solve then ends Unreliable with the first reason.
 `Counters::recoveryTried` / `recoveryAnswered` count by step and reason.
 The restarts' iterations go through the same work counter as every other
 iteration; like every basis install, their refactor and weight seeding are
@@ -617,7 +618,12 @@ and every row activity have exact signs (`ExactSign.h`: error-free
 products in a floating-point expansion). Any sign that cannot be decided,
 including under fast-math or a non-default rounding mode, declines.
 Zero-cost rays whose wrong sign is rounding noise of y are re-checked with
-refined duals and exempted within tolD.
+refined duals and exempted within tolD. An entering column of the primal
+cleanup or primal phase 2 whose wrong sign is within tolD and whose only
+pivots are below the pivot tolerance is exempted the same way
+(`exemptSmallPivot`; [beers_lp.md 2.7](beers_lp.md#27-certificates)): within tolD the point
+is optimal by the exit's own criterion, and the unboxed rule's tighter
+threshold stops asking for that column instead of declining the solve.
 
 ### 9.4 Cutoff
 
