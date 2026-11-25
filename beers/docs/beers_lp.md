@@ -9,6 +9,15 @@ complementarity probe, and the λ-cleanup and face auxiliary LPs. Everything els
 answered by the standard backend inside the same call. The engine is the
 default simplex solver (`bilevel_simplex_solver=beers-lp`;
 `bilevel_simplex_solver=highs` builds the standard backend alone).
+With `beers-lp` the standard backend's own solver object solves by the
+engine as well: its simplex solver is `BeersSimplex`
+([simplex_interface.md](simplex_interface.md#the-engine-implementation-beerssimplex)),
+so what the composite passes down (unhinted and unshaped requests, the
+simplex clean-up after an interior point solve, the solves inside the
+object's presolve flow) and every other solver object of the run (sub-MIPs,
+auxiliary objects) is answered by the engine too, or left unanswered; no
+solve enters the built-in simplex. The routes block's row
+`engine simplex in solver objects` counts those solves.
 
 Whole-solver effect, last accepted campaign `f90c65149` (300 s, `-j 1`;
 record in [beers_lp_completion.md, section 6](beers_lp_completion.md#6-campaign-record)):

@@ -1,13 +1,16 @@
 # Simplex interface inside the `Highs` object
 
 A `Highs` object reaches its simplex solver through one abstract class,
-`BeersSimplexSolver` (`highs/lp_data/BeersSimplexSolver.h`). Today the
-built-in simplex is its only implementation; the interface is the place
-where a second implementation (the Beers LP engine) will answer the
-object's simplex solves directly, instead of through the composite LP
-backend above the object (`beers/lp_iface/`, see
-[lp_solver_interface.md](lp_solver_interface.md) and
-[beers_lp.md](beers_lp.md)).
+`BeersSimplexSolver` (`highs/lp_data/BeersSimplexSolver.h`). It has two
+implementations: the built-in HiGHS simplex (`HighsSimplex`) and the Beers
+LP engine (`BeersSimplex`, `beers/lp_iface/BeersSimplex.{h,cpp}`). The
+object builds the one its `bilevel_simplex_solver` option selects
+([Selection](#selection)), so with `beers-lp` every simplex solve of every
+solver object goes to the engine, and with `highs` every one goes to the
+built-in. Above the object the composite LP backend (`beers/lp_iface/`,
+see [lp_solver_interface.md](lp_solver_interface.md) and
+[beers_lp.md](beers_lp.md)) still answers the hinted LP classes itself;
+what it passes down now reaches the object's own simplex solver.
 
 ## Classes
 
@@ -16,12 +19,13 @@ backend above the object (`beers/lp_iface/`, see
 | `BeersSimplexSolver` | `highs/lp_data/BeersSimplexSolver.h` | abstract interface, non-copyable |
 | `BeersSimplexSolveKind` | same | what a solve is for, as the object knows it at the call site |
 | `HighsSimplex` | `highs/lp_data/HighsSimplex.{h,cpp}` | the built-in simplex (`HEkk`, `solveLpSimplex`) behind the interface |
+| `BeersSimplex` | `beers/lp_iface/BeersSimplex.{h,cpp}` | the Beers LP engine (`beers/lp`) behind the interface: the translating adapter between the object's types and the engine's neutral ones |
+| `BeersSimplexFactory` | `highs/lp_data/BeersSimplexSolver.{h,cpp}` | the registration hook through which the object builds a `BeersSimplex` without naming an engine header |
 
 The interface and its types carry the Beers name, while
 the files sit in `highs/lp_data/` because they speak the object's types
 and `Highs.h` includes the interface. The built-in HiGHS simplex
-behind it is `HighsSimplex`; the engine's implementation, when it comes,
-will be `BeersSimplex`.
+behind it is `HighsSimplex`; the engine's implementation is `BeersSimplex`.
 
 `highs/simplex/` itself is unchanged: the built-in implementation calls
 `solveLpSimplex` exactly as `solveLp` did before.
@@ -80,17 +84,23 @@ derivation is the same function of bounds and status that the object's
 loops used to apply, so the moves are unchanged. `clearSolver` calls
 `clear()`, `invalidateEkk` calls `invalidate()`.
 
-Edits without a hook today, because the built-in needs none:
+Edits without a hook, because neither implementation needs one:
 `changeObjectiveSense` and `changeObjectiveOffset` (the built-in rebuilds
 its costs from the LP, sense included, when the LP is moved in for the
-next solve; the offset never enters the simplex), `changeColsIntegrality`
-(no simplex reads integrality) and `passHessian` (QP data; it calls
-`clearSolver`, which reaches the solver as `clear()`). A second
-implementation with an incremental edit log needs hooks for the first
-three before it can keep state across them: a sense flip negates its
-costs and so its duals (the composite above the object drops its engine
-state on a sense or offset change today). They are to be added with that
-implementation, not before.
+next solve; the engine implementation compares the LP's sense and offset
+with those of its load at every solve and reloads on a change, O(1), since
+a sense flip negates its costs and duals), `changeColsIntegrality` (no
+simplex reads integrality: an LP solve ignores it) and `passHessian` (QP
+data; it calls `clearSolver`, which reaches the solver as `clear()`).
+
+The object also writes its LP in place without a hook inside some of its
+entries: infinite-cost handling around a solve, user objective and bound
+scaling, the fixed-discrete solve of a solution's completion, the
+multi-objective blend, the dual-ray re-solve's zero costs restored after
+it. Each of those entries solves through the skeleton, so the engine
+implementation compares every bound and cost with its state on skeleton
+solves and on the first direct answer after one; its edit log is trusted
+only between direct answers.
 
 #### What an implementation with an edit log gets
 
@@ -210,6 +220,7 @@ condition excludes a skeleton duty:
 |---|---|
 | `output_flag` off | model statistics, solve reports, every skeleton log line |
 | `kRun` only: no read or write file option, no user objective or bound scale, no multi-objective | file actions, user scaling, `multiobjectiveSolve` |
+| `kRun` only: `threads` 0 or the size of the scheduler the calling thread is attached to (or none attached) | the thread-count error of `initializeMultiThreading` |
 | `use_warm_start` on | the solver cleared first |
 | `highs_debug_level` at its minimum | the debug-level assessment of the LP and the options |
 | `solver` = `simplex` or `choose`, no centring, no iCrash | another method |
@@ -351,16 +362,14 @@ explicit dual or primal simplex method, or the default method with
 `solver` = `simplex` or `choose`, without centring or iCrash (which
 overrides any method); interior point, first-order and iCrash solves keep
 `run()` / `optimizeLp()`. The raw hand-out's native re-solve does the same.
-The composite above it (`BeersLpBackend`) is unchanged and keeps answering
-hinted solves itself, so under `beers-lp` no hinted solve reaches the new
-entry yet; under `highs` every simplex solve of the adapter does.
+The composite above it (`BeersLpBackend`) keeps answering hinted solves
+itself; what it passes down (unhinted and unshaped requests) reaches
+`resolve` on the adapter's object, whose simplex solver under `beers-lp` is
+`BeersSimplex`, which answers directly when the object admits it.
 
-A way to install another implementation does not exist (the object
-builds its simplex solver in its constructor), so the lazy contract has no
-fake implementation under test yet; the conformance test belongs with the
-mechanism that selects an implementation. `Highs::simplexSolver()` gives
-const access for inspection: the unit test reads the built-in's call
-counts, the completed request and the direct-path decision through it.
+`Highs::simplexSolver()` gives const access for inspection: the unit tests
+read the built-in's call counts, the completed request and the direct-path
+decision, and `BeersSimplex::counts()`, through it.
 
 ## Ownership and lifetime
 
@@ -368,19 +377,115 @@ counts, the completed request and the direct-path decision through it.
   `model_status_`, options, callback, timer, the presolve flow and the
   postsolve stack. The implementation owns what a simplex keeps between
   solves (for the built-in: the `HEkk` instance's factor, simplex basis,
-  edge weights, ray records, saved iterate, tick counters and statistics).
-- `Highs::simplex_` is a `std::unique_ptr<BeersSimplexSolver>`, created in
-  the constructor. The built-in holds a reference to the object's
-  `ekk_instance_` member, which stays where it was; `simplex_` is declared
-  after it.
+  edge weights, ray records, saved iterate, tick counters and statistics;
+  for the engine: its `DualSimplex` with the loaded LP and state, the edit
+  log, the held-back answer, the saved iterate and its work clock).
+- `Highs::simplex_` is a `std::unique_ptr<BeersSimplexSolver>`, built by
+  `Highs::selectSimplexSolver` ([Selection](#selection)). The built-in
+  holds a reference to the object's `ekk_instance_` member, which stays
+  where it was; `simplex_` is declared after it.
 - Because the implementation refers to members of its object, `Highs` is
-  neither copyable nor movable (copy and move are deleted). The tree
-  contained no copy or move of a `Highs` object, so nothing had to change.
-  Clones of an LP stay recipes (options, model and basis passed to a
-  fresh object), as `HighsLpBackend::clone` does.
+  neither copyable nor movable (copy and move are deleted). Clones of an
+  LP stay recipes (options, model and basis passed to a fresh object), as
+  `HighsLpBackend::clone` does; the fresh object builds its simplex solver
+  from the options it is passed.
 - `HighsLpSolverObject` carries `simplex_` (the object's solver) next to
   `ekk_instance_`, and `simplex_solve_kind_`, which `Highs::callSolveLp`
   sets from its `kind` argument (default `kIncumbent`).
+
+## Selection
+
+The object builds its simplex solver from `bilevel_simplex_solver`:
+`highs` builds `HighsSimplex` over its `ekk_instance_`, `beers-lp` (the
+default) builds a `BeersSimplex` through the registered factory. It does so
+at construction and after every option change (`setOptionValue`,
+`passOptions`, `readOptions`, `resetOptions` all end in
+`optionChangeAction`, which calls `selectSimplexSolver`); when the value
+selects the implementation it already has, nothing happens (one string
+compare). On a switch the current implementation first exports what it
+still holds back and is cleared; the new one starts without retained data.
+The object's own state (model, basis, solution, info) is kept.
+
+**Layering.** `highs/` names no engine header. The interface header
+declares the hook `setBeersSimplexFactory` / `beersSimplexFactory`
+(`BeersSimplexFactory`, a plain function pointer, constant-initialised to
+none, `highs/lp_data/BeersSimplexSolver.cpp`); the engine layer registers
+`createBeersSimplex` when the library is loaded, from a static object in
+`beers/lp_iface/LpSolverFactory.cpp`, the translation unit that already
+knows the concrete backends. So the engine layer depends on the interface,
+`highs/` on the hook only. That translation unit is linked whenever the
+MIP layer is (it builds every routed LP), so a static library keeps the
+registration as well. The engine layer is compiled into every build of the
+library; were the factory not registered, `beers-lp` would build the
+built-in.
+
+**Objects inside a run.** Every solver object takes the selector of its
+host: options passed on (`passOptions`, sub-MIPs, clones, PADM blocks) carry
+it, and the LP factories that build an object for a host without passing
+its options (`createRoutedLpSolver`, the auxiliary-LP factories, the SD
+root probe and extended formulation, the root race and recovery lanes, the
+repair LP) give the object the host's value (`selectHostSimplexSolver`,
+`HighsLpBackend.h`). The route tally checks it: under `highs` the LP routes
+block shows no engine solve in a solver object (ctests
+`beers_lp_builtin_simplex_*_highs_bnb`, which forbid the block), under
+`beers-lp` no built-in solve (`beers_simplex_never_builtin_*`).
+
+**The HiGHS `check/` suite** tests the built-in simplex (iteration counts,
+ranging, edge weights): its unit-test main (`check/TestMain.cpp`) pins every
+option set of its process to `highs` through
+`beers::core::set_simplex_solver_process_default`, the C API tests call
+the same through a helper (`check/TestCAPIPin.cpp`), and the instance tests
+pass `bilevel_simplex_solver=highs` in their options file. The same unit
+tests run against the engine with `unit_tests --simplex-solver beers-lp`
+(ctest `beers_lp_conformance_highs_suite`, label `beers_lp_conformance`):
+375 of the 395 cases conform; the 20 left out check what only the built-in
+does: unavailable services (`Ranging-min`, `Ranging-max`, `simplex-stats`,
+`LpIfaceTableau`, `LpIfaceConformanceTableau`), the built-in's iteration
+counts (`filereader-edge-cases`, `get-fixed-lp`, `check-set-lp-solution`),
+its vertex among optimal ones with costs below the dual tolerance
+(`user-small-cost-scale`), its ray construction (a ray that is a row of
+`B^-1` of the final basis, known only on demand, none for a primal and dual
+infeasible LP: `Rays`, `Rays-galenet`, `Rays-464a`, `Rays-2415-primal`), its
+cutoff only in dual phase 2 (`LpIfaceLimits`), its unsorted column index
+order (`LpIfaceDualVertexPattern`), its time to an IIS deletion
+(`lp-get-iis-time-limit-deletion`), the built-in itself
+(`simplex-resolve-matches-*`), and gas11, whose unboundedness the engine
+leaves unanswered (`LP-gas11`, `Rays-gas11`: the primal phase 2 ray fails
+the exact certificate on costs up to 2e10, the dual path ends dual
+infeasible after its shifts). The
+Beers test binaries that use the built-in simplex as their reference (the
+cold route's reference clean-ups, the primal engine's native reference,
+the built-in's work clocks) pin their process the same way.
+
+## The engine implementation (`BeersSimplex`)
+
+| method | answer |
+|---|---|
+| `solve(kind)` | every kind of the skeleton. The LP is loaded into an engine of its own (the configuration of an engine that answers alone: certified infeasibility, the standalone recoveries, entry perturbation, the engine's own restarts before a decline), reloaded when the LP object, a structure edit, the sense, the offset, a tolerance or the seed changed. Start: the engine's own state of its last answer (warm, every bound and cost compared with the state), else the object's basis (an alien one repaired by the engine's factor), else the slack basis. Method: primal phase 1 and 2 for the primal settle; primal phase 2 from a primal feasible start, else the dual path, for the two clean-ups and for a primal request with a start; the dual path otherwise. A dual path that gives up is tried once more by the primal simplex (an unbounded LP ends there with a verified ray). Limits as the built-in reads them: `simplex_iteration_limit` (cumulative over the run), `time_limit` on the run clock, `objective_bound` as a cutoff when minimising; the object's simplex interrupt callback is polled once per iteration. Results into `basis_`, `solution_`, `info_` (iteration count, objective of the end point, every KKT measure, solution statuses) and the model status |
+| unanswered | what the engine leaves without an answer (a decline after its recoveries, the engine's iteration cap, an LP it refuses to load such as one with non-finite costs) is model status `kUnknown`, solve status `kWarning`, the basis the attempt reached, no valid solution. Of the presolved LP the values stay valid, so postsolve and the clean-up solve of the original LP from the postsolved basis run (the object's second chance) |
+| `resolve` | the direct path when `direct_path_admissible`: warm from its own state with the bound and cost edits of its edit log (complete only from a direct answer on: the skeleton's entries write the LP in place without a hook, so the first direct answer after one compares every bound and cost), else from the object's basis; limits of the completed request; the run clock started; info written as the skeleton writes it (`lpKktCheck` on the answer's vectors); every part held back and exported on demand. Otherwise the skeleton (`run()` / `optimizeLp()`), whose solves reach `solve(kind)` |
+| edit hooks | bound and cost edits feed the edit log (`DirtySet`); adds, deletes, a coefficient and scaling mark the LP for a reload (start from the object's basis, which the object keeps in step); sense and offset are compared at each solve (no hook needed), integrality is not part of an LP solve |
+| `onNewBasis` | the next solve starts from the object's basis unless it has the engine state's statuses |
+| `clear` / `invalidate` | drop the engine (and the held answer, the saved iterate) / mark its state unusable |
+| `formBasisAndFactor` | installs the object's basis in the engine; an alien basis (any statuses of the LP's dimensions, also one without a basic variable or a singular one) is completed and repaired by the engine's factor and written back; an exact basis must factor as it is |
+| `hasInvert`, `basicIndex`, `isNonbasic` | from the engine's live state |
+| `basisSolve`, `basisInverseRow` | the engine's solves in original units, mapped to the object's basis matrix (logical column `+e_i` against the engine's `-e_i`: the entries of basic logicals change sign) |
+| `basisCondition` | Hager's estimate of `||B^-1||_1` times `||B||_1` (exact: one solve per column), as the built-in computes it, on the unscaled basis matrix |
+| rays | an Infeasible answer records the engine's verified Farkas ray as the dual ray's values (the object's convention: the engine's multipliers negated), an Unbounded answer the engine's certified primal ray; `basisInverseRow` answers the dual ray record's own query with the ray, and the IIS reads the recorded values. The rays are not a row of `B^-1` of the final basis |
+| `putIterate` / `getIterate` | an engine checkpoint of the live state; restored as the live state when the LP is unchanged in structure, else its basis is the start of the next solve |
+| clocks | `cumulativeSyntheticTick` = the engine's iteration solve work at the node route's calibration (`kBeersLpTickScale`); factor builds and pricing scans are not booked apart (`cumulativeBuildSyntheticTick` and `cumulativeScanWork` stay 0) |
+| `retainedDataOk`, `factorRowCompatible` | true unless a live factor has another row count |
+
+Unavailable, answered as such:
+
+| service | caller's observable behaviour |
+|---|---|
+| ranging (`getRanging`) | `kError` with the log line "Ranging is not available with bilevel_simplex_solver = beers-lp" |
+| dual edge weights (`getDualEdgeWeights`) | `nullptr`, as the composite answers when the engine holds the state |
+| primal phase 1 duals (`getPrimalPhase1Dual`) | an empty vector (its only reader, in `HighsIis`, sits behind a constant-false assertion) |
+| hot start (`getHotStart`) | a record with `valid = false` |
+| simplex statistics (`getSimplexStats`, `reportSimplexStats`) | a record with `valid = false`; the report says statistics are not available |
+| the factor pivot threshold handed to the post-postsolve clean-up | none (`pivotThresholdAfterSolve` false) |
 
 ## What goes through the interface so far
 
@@ -404,8 +509,13 @@ fails on any other use. The field can go once the built-in owns its
 
 ## Behaviour
 
-The change is a forwarding layer: trees, iteration counts, tick clocks and
-log lines are unchanged under `bilevel_simplex_solver=highs` and
-`beers-lp`. The only new cost is one virtual call per forwarded site, the
-request built per simplex solve of the adapter, and an inline test of a
-never-set bit at each materialisation hook.
+Under `bilevel_simplex_solver=highs` the interface is a forwarding layer:
+trees, iteration counts, tick clocks and log lines are unchanged. Under
+`beers-lp` every solve that reaches a solver object's simplex solver is an
+engine solve: the solves the composite passes down, the interior point
+clean-ups (`mip_lp_solver=ipm`), sub-MIP and auxiliary objects, plain LPs
+and MIPs through the `highs` binary, and the bases a caller sets with
+`setBasis` that need a repair. Where such solves or repairs occur the trees
+may differ from the built-in's; the solving report's LP routes block counts
+them (`engine simplex in solver objects: N solves (U unanswered), I it, R
+basis installs`) next to the built-in simplex row, which reads 0.
