@@ -75,7 +75,7 @@ HighsStatus Highs::clearSolver() {
   HighsStatus return_status = HighsStatus::kOk;
   clearDerivedModelProperties();
   invalidateSolverData();
-  ekk_instance_.clear();
+  simplex_->clear();
   return returnFromHighs(return_status);
 }
 
@@ -4200,7 +4200,7 @@ void Highs::invalidateRunData() { run_data_.invalidate(); }
 
 void Highs::invalidateRanging() { ranging_.invalidate(); }
 
-void Highs::invalidateEkk() { ekk_instance_.invalidate(); }
+void Highs::invalidateEkk() { simplex_->invalidate(); }
 
 void Highs::clearIis() { iis_.clear(); }
 
@@ -5000,7 +5000,7 @@ void Highs::reportModel(const HighsModel& model) {
 // Actions to take if there is a new Highs basis
 void Highs::newHighsBasis() {
   // Clear any simplex basis
-  ekk_instance_.updateStatus(LpAction::kNewBasis);
+  simplex_->onNewBasis();
 }
 
 // Ensure that the HiGHS solution and basis have the same size as the

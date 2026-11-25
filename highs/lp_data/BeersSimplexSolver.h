@@ -13,8 +13,13 @@
 #include <string>
 
 #include "lp_data/HighsStatus.h"
+#include "util/HighsInt.h"
 
 class HighsLpSolverObject;
+class HighsLp;
+struct HighsBasis;
+struct HighsIndexCollection;
+class HighsSparseMatrix;
 
 // What a simplex solve is for, as the object knows it at the call
 // site. An implementation may use it to choose its start and method;
@@ -55,6 +60,42 @@ class BeersSimplexSolver {
   // The factor pivot threshold the last solve ended with; false when
   // the last solve did not set one
   virtual bool pivotThresholdAfterSolve(double& threshold) const = 0;
+
+  // Model edits. The object calls exactly one of these after each
+  // edit of its LP, once the LP and the object's basis are edited, so
+  // lp has the new dimensions and data. Index collections name the
+  // edited entries; for deletions they are in the index space before
+  // the edit, with dimension_ the old size. Added data is the full
+  // LP's tail, with the new matrix entries also passed on their own
+  // (column-wise for columns, row-wise for rows; scaled by lp.scale_
+  // when lp.scale_.has_scaling).
+  virtual void onAddCols(const HighsLp& lp, const HighsBasis& basis,
+                         const HighsSparseMatrix& new_cols) = 0;
+  virtual void onAddRows(const HighsLp& lp, const HighsBasis& basis,
+                         const HighsSparseMatrix& new_rows) = 0;
+  virtual void onDeleteCols(const HighsLp& lp,
+                            const HighsIndexCollection& deleted) = 0;
+  virtual void onDeleteRows(const HighsLp& lp,
+                            const HighsIndexCollection& deleted) = 0;
+  virtual void onChangeCosts(const HighsLp& lp,
+                             const HighsIndexCollection& changed) = 0;
+  // Bound changes; nonbasic entries of basis have their status for the
+  // new bounds already
+  virtual void onChangeColBounds(const HighsLp& lp, const HighsBasis& basis,
+                                 const HighsIndexCollection& changed) = 0;
+  virtual void onChangeRowBounds(const HighsLp& lp, const HighsBasis& basis,
+                                 const HighsIndexCollection& changed) = 0;
+  // value is the coefficient as stored (0 when it was dropped as small)
+  virtual void onChangeCoefficient(const HighsLp& lp, HighsInt row,
+                                   HighsInt col, double value) = 0;
+  // A column or row multiplied by scale_value (nonzero; a negative
+  // value swaps the bounds and the basis status at a bound)
+  virtual void onScaleCol(const HighsLp& lp, HighsInt col,
+                          double scale_value) = 0;
+  virtual void onScaleRow(const HighsLp& lp, HighsInt row,
+                          double scale_value) = 0;
+  // The object's basis was replaced (set, read or invalidated)
+  virtual void onNewBasis() = 0;
 };
 
 #endif  // LP_DATA_BEERS_SIMPLEX_SOLVER_H_

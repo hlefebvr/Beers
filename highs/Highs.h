@@ -1915,7 +1915,7 @@ class Highs {
   // Invalidates ranging_
   void invalidateRanging();
 
-  // Invalidates ekk_instance_
+  // Invalidates the simplex solver's retained data
   void invalidateEkk();
 
   // Clears iis_
