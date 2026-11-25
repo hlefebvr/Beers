@@ -118,7 +118,7 @@ class BeersSimplex : public BeersSimplexSolver {
                       HighsRanging& ranging) override;
 
   double cumulativeSyntheticTick() const override { return ticks_; }
-  double cumulativeBuildSyntheticTick() const override { return 0; }
+  double cumulativeBuildSyntheticTick() const override { return build_ticks_; }
   double cumulativeScanWork() const override { return 0; }
   const HighsSimplexStats& stats() const override { return no_stats_; }
   void reportStats(FILE* file) const override;
@@ -136,6 +136,7 @@ class BeersSimplex : public BeersSimplexSolver {
     int64_t unanswered = 0;  // solves and direct answers left unanswered
     int64_t exports = 0;     // exportParts calls
     int64_t loads = 0;       // engine loads of an LP
+    int64_t row_appends = 0;  // added rows appended to the loaded LP
     int64_t warm = 0;        // solves from the engine's own state
     int64_t from_basis = 0;  // solves from the object's (or a given) basis
     int64_t from_slack = 0;  // solves from the slack basis
@@ -198,6 +199,9 @@ class BeersSimplex : public BeersSimplexSolver {
   bool log_complete_ = false;
   WorkMeter meter_;
   double ticks_ = 0;
+  // Basis installs for the object (formBasisAndFactor), in the units of a
+  // factor build: the entries of the basis matrix factored
+  double build_ticks_ = 0;
   // Held-back parts of the last direct answer: written here when the
   // answer is complete, exported by exportParts until the next resolve
   // or clear().

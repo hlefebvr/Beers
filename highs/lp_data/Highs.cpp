@@ -1837,7 +1837,9 @@ HighsStatus Highs::calledOptimizeModel() {
                                 "cleanBounds") == HighsStatus::kError)
           return HighsStatus::kError;
         // Solving the presolved LP with strictly reduced dimensions
-        // so ensure that the Ekk instance is cleared
+        // so ensure that the Ekk instance is cleared (clear() may discard
+        // what the simplex solver still owes)
+        materialiseSimplexAnswer(kBeersSimplexPartAll);
         simplex_->clear();
         simplex_->setLpName("Presolved LP");
         // Don't try dual cut-off when solving the presolved LP, as the
@@ -1868,6 +1870,7 @@ HighsStatus Highs::calledOptimizeModel() {
         if (no_incumbent_lp_solution_or_basis) {
           // Postsolve won't be performed, so clear the HEkk data
           // corresponding to the (strictly reduced) presolved LP here
+          materialiseSimplexAnswer(kBeersSimplexPartAll);
           simplex_->clear();
           setHighsModelStatusAndClearSolutionAndBasis(model_status_);
         }

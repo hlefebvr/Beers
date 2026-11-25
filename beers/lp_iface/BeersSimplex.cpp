@@ -242,6 +242,7 @@ void BeersSimplex::runEngine(const HighsLp& lp, const HighsBasis* start,
                              const beers::lp::Request& request,
                              Outcome& outcome) {
   beers::lp::DualSimplex& ds = *ds_;
+  const auto start_time = std::chrono::steady_clock::now();
   beers::lp::Request req = request;
   req.method = beers::lp::Method(method);
   beers::lp::Edits edits;
@@ -299,6 +300,12 @@ void BeersSimplex::runEngine(const HighsLp& lp, const HighsBasis* start,
     again.method = beers::lp::Method::kPrimal;
     if (again.iterationLimit < kLpCountInf)
       again.iterationLimit = req.iterationLimit - outcome.iterations;
+    // ... and what the time limit leaves
+    if (again.timeLimit < kLpInf)
+      again.timeLimit = std::max(
+          0.0, req.timeLimit - std::chrono::duration<double>(
+                                   std::chrono::steady_clock::now() - start_time)
+                                   .count());
     edits.clear();
     edits.full = true;
     edits.colLower = lp.col_lower_.data();
@@ -683,9 +690,33 @@ void BeersSimplex::onAddCols(const HighsLp&, const HighsBasis&,
                              const HighsSparseMatrix&) {
   structuralEdit();
 }
-void BeersSimplex::onAddRows(const HighsLp&, const HighsBasis&,
-                             const HighsSparseMatrix&) {
-  structuralEdit();
+void BeersSimplex::onAddRows(const HighsLp& lp, const HighsBasis&,
+                             const HighsSparseMatrix& new_rows) {
+  // Appended in place to the loaded LP when the engine holds the state of
+  // the incumbent LP: the new logicals are basic, as in the object's
+  // basis, and the state stays warm. Otherwise the LP is reloaded.
+  const HighsInt k = new_rows.num_row_;
+  const bool appendable = ds_ && !stale_ && !foreign_ && state_ok_ &&
+                          ds_->hasState() && loaded_lp_ == &lp &&
+                          !lp.scale_.has_scaling && new_rows.isRowwise() &&
+                          ds_->numRow() + int(k) == int(lp.num_row_);
+  if (!appendable) {
+    structuralEdit();
+    return;
+  }
+  clearRayRecords();
+  const size_t first = size_t(lp.num_row_ - k);
+  std::vector<LpIndex> start(new_rows.start_.begin(),
+                             new_rows.start_.begin() + k + 1);
+  std::vector<LpIndex> index(new_rows.index_.begin(),
+                             new_rows.index_.begin() + start.back());
+  if (!ds_->appendRows(int(k), lp.row_lower_.data() + first,
+                       lp.row_upper_.data() + first, start.data(),
+                       index.data(), new_rows.value_.data())) {
+    structuralEdit();
+    return;
+  }
+  ++counts_.row_appends;
 }
 void BeersSimplex::onDeleteCols(const HighsLp&, const HighsIndexCollection&) {
   structuralEdit();
@@ -752,6 +783,19 @@ HighsStatus BeersSimplex::formBasisAndFactor(HighsLpSolverObject& solver_object,
   }
   ++counts_.repairs;
   lpRouteTallySeamRepair();
+  {
+    // The install's factor build, booked on the build clock: the entries
+    // of the basis matrix (the engine counts no build work of its own)
+    const std::vector<int32_t>& head = ds_->basicHeader();
+    double entries = 0;
+    if (lp.a_matrix_.isColwise())
+      for (const int32_t v : head)
+      entries += v < int32_t(lp.num_col_)
+                     ? double(lp.a_matrix_.start_[size_t(v) + 1] -
+                              lp.a_matrix_.start_[size_t(v)])
+                     : 1.0;
+    build_ticks_ += entries;
+  }
   dirty_.clear();
   // The installed state has the bounds and costs of the load: the next
   // solve compares them all with the LP.
@@ -772,7 +816,9 @@ HighsStatus BeersSimplex::formBasisAndFactor(HighsLpSolverObject& solver_object,
 }
 
 bool BeersSimplex::hasInvert() const {
-  return ds_ && !stale_ && state_ok_ && ds_->hasState();
+  // A factor of the presolved LP (foreign) is never served for the
+  // object's incumbent LP
+  return ds_ && !stale_ && !foreign_ && state_ok_ && ds_->hasState();
 }
 
 const HighsInt* BeersSimplex::basicIndex() const {
@@ -783,7 +829,7 @@ const HighsInt* BeersSimplex::basicIndex() const {
 }
 
 bool BeersSimplex::isNonbasic(const HighsInt var) const {
-  if (!ds_ || !ds_->hasState()) return false;
+  if (!hasInvert()) return false;
   return ds_->state().status[size_t(var)] != beers::lp::kVarBasic;
 }
 
