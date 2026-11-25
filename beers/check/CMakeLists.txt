@@ -446,7 +446,7 @@ if(BUILD_BEERS)
     NAME beers_simplex_interface_access
     COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/check_simplex_access.py"
-            --root "${PROJECT_SOURCE_DIR}"
+            --root "${PROJECT_SOURCE_DIR}" --self-test
   )
 
   # Preset feature controls match the documented table; the literature
