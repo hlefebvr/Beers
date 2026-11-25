@@ -353,7 +353,6 @@ set(highs_sources
     io/filereaderlp/reader.cpp
     ipm/IpxWrapper.cpp
     lp_data/Highs.cpp
-    lp_data/HighsBuiltinSimplex.cpp
     lp_data/HighsCallback.cpp
     lp_data/HighsDebug.cpp
     lp_data/HighsIis.cpp
@@ -367,6 +366,7 @@ set(highs_sources
     lp_data/HighsOptions.cpp
     lp_data/HighsRanging.cpp
     lp_data/HighsRunData.cpp
+    lp_data/HighsSimplex.cpp
     lp_data/HighsSolution.cpp
     lp_data/HighsSolutionDebug.cpp
     lp_data/HighsSolve.cpp
@@ -551,9 +551,9 @@ set(highs_headers
     io/filereaderlp/reader.hpp
     ipm/IpxSolution.h
     ipm/IpxWrapper.h
+    lp_data/BeersSimplexSolver.h
     lp_data/HConst.h
     lp_data/HighsAnalysis.h
-    lp_data/HighsBuiltinSimplex.h
     lp_data/HighsCallback.h
     lp_data/HighsCallbackStruct.h
     lp_data/HighsDebug.h
@@ -567,9 +567,9 @@ set(highs_headers
     lp_data/HighsOptions.h
     lp_data/HighsRanging.h
     lp_data/HighsRunData.h
+    lp_data/HighsSimplex.h
     lp_data/HighsSolution.h
     lp_data/HighsSolutionDebug.h
-    lp_data/HighsSimplexSolver.h
     lp_data/HighsSolve.h
     lp_data/HighsStatus.h
     lp_data/HStruct.h

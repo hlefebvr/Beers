@@ -1,7 +1,7 @@
 # Simplex interface inside the `Highs` object
 
 A `Highs` object reaches its simplex solver through one abstract class,
-`HighsSimplexSolver` (`highs/lp_data/HighsSimplexSolver.h`). Today the
+`BeersSimplexSolver` (`highs/lp_data/BeersSimplexSolver.h`). Today the
 built-in simplex is its only implementation; the interface is the place
 where a second implementation (the Beers LP engine) will answer the
 object's simplex solves directly, instead of through the composite LP
@@ -13,9 +13,15 @@ backend above the object (`beers/lp_iface/`, see
 
 | class | file | role |
 |---|---|---|
-| `HighsSimplexSolver` | `highs/lp_data/HighsSimplexSolver.h` | abstract interface, non-copyable |
-| `HighsSimplexSolveKind` | same | what a solve is for, as the object knows it at the call site |
-| `HighsBuiltinSimplex` | `highs/lp_data/HighsBuiltinSimplex.{h,cpp}` | the built-in simplex (`HEkk`, `solveLpSimplex`) behind the interface |
+| `BeersSimplexSolver` | `highs/lp_data/BeersSimplexSolver.h` | abstract interface, non-copyable |
+| `BeersSimplexSolveKind` | same | what a solve is for, as the object knows it at the call site |
+| `HighsSimplex` | `highs/lp_data/HighsSimplex.{h,cpp}` | the built-in simplex (`HEkk`, `solveLpSimplex`) behind the interface |
+
+The interface and its types carry the Beers name, while
+the files sit in `highs/lp_data/` because they speak the object's types
+and `Highs.h` includes the interface. The built-in HiGHS simplex
+behind it is `HighsSimplex`; the engine's implementation, when it comes,
+will be `BeersSimplex`.
 
 `highs/simplex/` itself is unchanged: the built-in implementation calls
 `solveLpSimplex` exactly as `solveLp` did before.
@@ -44,7 +50,7 @@ unbounded-or-infeasible verdict). The built-in ignores the kind.
   postsolve stack. The implementation owns what a simplex keeps between
   solves (for the built-in: the `HEkk` instance's factor, simplex basis,
   edge weights, ray records, saved iterate, tick counters and statistics).
-- `Highs::simplex_` is a `std::unique_ptr<HighsSimplexSolver>`, created in
+- `Highs::simplex_` is a `std::unique_ptr<BeersSimplexSolver>`, created in
   the constructor. The built-in holds a reference to the object's
   `ekk_instance_` member, which stays where it was; `simplex_` is declared
   after it.

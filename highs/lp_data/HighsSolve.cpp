@@ -45,7 +45,7 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object, const string message) {
   // Now actually solve LPs!
   //
   // lambda for solving LP by simplex
-  auto simplexSolve = [&](const HighsSimplexSolveKind kind) -> HighsStatus {
+  auto simplexSolve = [&](const BeersSimplexSolveKind kind) -> HighsStatus {
     return_status = HighsStatus::kOk;
     // The one entry into the object's simplex solver
     call_status = solver_object.simplex_.solve(solver_object, kind);
@@ -158,7 +158,7 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object, const string message) {
           // returned by HiPO/IPX
           highsLogUser(options.log_options, HighsLogType::kWarning,
                        "IPM solution is imprecise, so clean up with simplex\n");
-          return_status = simplexSolve(HighsSimplexSolveKind::kIpmCleanup);
+          return_status = simplexSolve(BeersSimplexSolveKind::kIpmCleanup);
           if (return_status == HighsStatus::kError) return return_status;
         }  // options.run_crossover == kHighsOnString
            // clang-format off
