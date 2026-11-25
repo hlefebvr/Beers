@@ -87,6 +87,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       TestSemiVariables.cpp
       TestSetup.cpp
       ../beers/check/TestSimplexResolve.cpp
+      ../beers/check/TestBeersSimplex.cpp
       TestSort.cpp
       TestSpecialLps.cpp
       TestThrow.cpp
@@ -205,6 +206,29 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
     add_test(NAME unit_tests_all COMMAND unit_tests --success)
     set_tests_properties(unit_tests_all PROPERTIES TIMEOUT 10000) 
   endif()
+
+  # The same unit tests against the Beers LP engine (the solver objects'
+  # simplex solver under bilevel_simplex_solver=beers-lp, TestMain.cpp),
+  # without the cases that check what only the built-in simplex does
+  # (beers/docs/simplex_interface.md, "The HiGHS check/ suite"):
+  # unavailable services (ranging, simplex statistics, dual edge weights),
+  # the built-in's own iteration counts, pivot paths, ray construction,
+  # index order and solution-status bookkeeping, the built-in itself
+  # (simplex-resolve-*), and gas11, whose unboundedness the engine leaves
+  # unanswered.
+  set(_beers_lp_not_conforming
+      "~user-small-cost-scale" "~LP-gas11" "~simplex-resolve-matches-run"
+      "~simplex-resolve-matches-optimizelp" "~Rays" "~Rays-gas11"
+      "~Rays-galenet" "~Rays-464a" "~Rays-2415-primal" "~Ranging-min"
+      "~Ranging-max" "~get-fixed-lp" "~simplex-stats" "~LpIfaceLimits"
+      "~LpIfaceTableau" "~LpIfaceDualVertexPattern"
+      "~LpIfaceConformanceTableau" "~lp-get-iis-time-limit-deletion"
+      "~filereader-edge-cases" "~check-set-lp-solution")
+  string(REPLACE ";" "," _beers_lp_spec "${_beers_lp_not_conforming}")
+  add_test(NAME beers_lp_conformance_highs_suite
+           COMMAND unit_tests --simplex-solver beers-lp "${_beers_lp_spec}")
+  set_tests_properties(beers_lp_conformance_highs_suite PROPERTIES
+                       TIMEOUT 10000 LABELS beers_lp_conformance)
 
   # An individual test can be added with the command below but the approach
   # above with a single add_test for all the unit tests automatically detects all

@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "beers/core/feature_controls.h"
 #include "Highs.h"
 #include "beers/data/aux_lp.h"
 #include "beers/lp_iface/HighsLpBackend.h"
@@ -67,6 +68,10 @@ static std::unique_ptr<LpSolverInterface> make(bool aux, bool presolve_off,
 }
 
 int main() {
+  // The built-in simplex is this test's reference (its solver objects'
+  // own answers, clocks and clean-ups): every option set of the process
+  // selects it, the routes above it are those of beers-lp as configured.
+  beers::core::set_simplex_solver_process_default("highs");
   try {
     const int n = 20000;
     LpSolveRequest request;

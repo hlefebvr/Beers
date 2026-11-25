@@ -30,6 +30,7 @@
 #include <string>
 #include <vector>
 
+#include "beers/core/feature_controls.h"
 #include "Highs.h"
 #include "beers/lp/DualSimplex.h"
 
@@ -1023,6 +1024,10 @@ void testLarge() {
 }  // namespace
 
 int main() {
+  // The built-in simplex is this test's reference (its solver objects'
+  // own answers, clocks and clean-ups): every option set of the process
+  // selects it, the routes above it are those of beers-lp as configured.
+  beers::core::set_simplex_solver_process_default("highs");
   std::cout.setf(std::ios::unitbuf);
   Tally t;
   testTargeted();

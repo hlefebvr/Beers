@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "beers/core/feature_controls.h"
 #include "Highs.h"
 #include "beers/data/highs_model_ops.h"
 #include "beers/data/instance_loader.h"
@@ -729,6 +730,10 @@ static void mipStartCompletion() {
 }
 
 int main(int argc, char** argv) {
+  // The built-in simplex is this test's reference (its solver objects'
+  // own answers, clocks and clean-ups): every option set of the process
+  // selects it, the routes above it are those of beers-lp as configured.
+  beers::core::set_simplex_solver_process_default("highs");
   if (argc != 2) {
     std::cerr << "usage: " << argv[0] << " <instance stem>\n";
     return 2;
