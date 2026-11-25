@@ -1,8 +1,11 @@
 // The object's warm re-solve entry (Highs::resolve) under the built-in
 // simplex: an edit / re-solve sequence gives exactly what run() or
 // optimizeLp() give on a twin object, field by field, including the
-// work clocks, and the request's own limits do not reach the built-in.
+// work clocks, and the request's own limits do not reach the built-in;
+// the request the built-in receives is completed with the options, the
+// direct path is never offered to it, and no export hook fires.
 // Available under the MIT License; see LICENSE.
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -10,6 +13,7 @@
 #include "HCheckConfig.h"
 #include "Highs.h"
 #include "catch.hpp"
+#include "lp_data/HighsSimplex.h"
 #include "parallel/HighsParallel.h"
 
 namespace {
@@ -39,6 +43,33 @@ void requireSameState(const Highs& reference, const Highs& candidate,
   REQUIRE(a.num_dual_infeasibilities == b.num_dual_infeasibilities);
   REQUIRE(a.max_dual_infeasibility == b.max_dual_infeasibility);
   REQUIRE(a.sum_dual_infeasibilities == b.sum_dual_infeasibilities);
+  REQUIRE(a.num_semi_infeasibilities == b.num_semi_infeasibilities);
+  REQUIRE(a.max_semi_infeasibility == b.max_semi_infeasibility);
+  REQUIRE(a.sum_semi_infeasibilities == b.sum_semi_infeasibilities);
+  REQUIRE(a.num_relative_primal_infeasibilities ==
+          b.num_relative_primal_infeasibilities);
+  REQUIRE(a.max_relative_primal_infeasibility ==
+          b.max_relative_primal_infeasibility);
+  REQUIRE(a.num_relative_dual_infeasibilities ==
+          b.num_relative_dual_infeasibilities);
+  REQUIRE(a.max_relative_dual_infeasibility ==
+          b.max_relative_dual_infeasibility);
+  REQUIRE(a.num_primal_residual_errors == b.num_primal_residual_errors);
+  REQUIRE(a.max_primal_residual_error == b.max_primal_residual_error);
+  REQUIRE(a.num_dual_residual_errors == b.num_dual_residual_errors);
+  REQUIRE(a.max_dual_residual_error == b.max_dual_residual_error);
+  REQUIRE(a.num_relative_primal_residual_errors ==
+          b.num_relative_primal_residual_errors);
+  REQUIRE(a.max_relative_primal_residual_error ==
+          b.max_relative_primal_residual_error);
+  REQUIRE(a.num_relative_dual_residual_errors ==
+          b.num_relative_dual_residual_errors);
+  REQUIRE(a.max_relative_dual_residual_error ==
+          b.max_relative_dual_residual_error);
+  REQUIRE(a.num_complementarity_violations ==
+          b.num_complementarity_violations);
+  REQUIRE(a.max_complementarity_violation == b.max_complementarity_violation);
+  REQUIRE(a.primal_dual_objective_error == b.primal_dual_objective_error);
   const HighsSolution& x = reference.getSolution();
   const HighsSolution& y = candidate.getSolution();
   REQUIRE(x.value_valid == y.value_valid);
@@ -53,6 +84,9 @@ void requireSameState(const Highs& reference, const Highs& candidate,
   REQUIRE(p.alien == q.alien);
   REQUIRE(p.useful == q.useful);
   REQUIRE(p.was_alien == q.was_alien);
+  REQUIRE(p.debug_id == q.debug_id);
+  REQUIRE(p.debug_update_count == q.debug_update_count);
+  REQUIRE(p.debug_origin_name == q.debug_origin_name);
   REQUIRE(p.col_status == q.col_status);
   REQUIRE(p.row_status == q.row_status);
   REQUIRE(reference.cumulativeSyntheticTick() ==
@@ -77,13 +111,36 @@ struct Twin {
     edit(candidate);
   }
 
+  const HighsSimplex& builtin() const {
+    return dynamic_cast<const HighsSimplex&>(candidate.simplexSolver());
+  }
+
   void solve(const std::string& step) {
+    const int64_t resolves = builtin().resolveCount();
     const HighsStatus reference_call =
         request.entry == BeersSimplexEntry::kRun ? reference.run()
                                                  : reference.optimizeLp();
     const HighsStatus candidate_call = candidate.resolve(request);
     requireSameState(reference, candidate, reference_call, candidate_call,
                      step);
+    INFO("step " << step);
+    REQUIRE(builtin().resolveCount() == resolves + 1);
+    REQUIRE(builtin().exportCount() == 0);
+    REQUIRE(!builtin().lastDirectPathAdmissible());
+    REQUIRE(builtin().lastRequest().entry == request.entry);
+    REQUIRE(builtin().lastRequest().hints == request.hints);
+    // Completed: never looser than the caller's value or the option
+    const HighsOptions& options = candidate.getOptions();
+    REQUIRE(builtin().lastRequest().iteration_limit <=
+            request.iteration_limit);
+    if (options.simplex_iteration_limit < kHighsIInf)
+      REQUIRE(builtin().lastRequest().iteration_limit <=
+              int64_t{options.simplex_iteration_limit});
+    REQUIRE(builtin().lastRequest().objective_cutoff <=
+            request.objective_cutoff);
+    REQUIRE(builtin().lastRequest().objective_cutoff <=
+            options.objective_bound);
+    REQUIRE(builtin().lastRequest().time_limit <= request.time_limit);
   }
 };
 
@@ -117,7 +174,6 @@ void runSequence(const std::string& model, const BeersSimplexEntry entry,
     // built-in takes its limits from the options only
     twin.request.iteration_limit = 1;
     twin.request.time_limit = 0;
-    twin.request.work_limit = 0;
     twin.request.objective_cutoff = -kHighsInf;
     twin.request.hints = ~0u;
   }
@@ -151,6 +207,14 @@ void runSequence(const std::string& model, const BeersSimplexEntry entry,
     tighten(h, HighsInt((29 * n) / 31 % n));
   });
   twin.solve("cutoff");
+  {
+    // The cutoff is set only as an option, yet the completed request
+    // carries it (or the tighter one of the request)
+    const double bound = twin.candidate.getOptions().objective_bound;
+    REQUIRE(bound < kHighsInf);
+    REQUIRE(twin.builtin().lastRequest().objective_cutoff ==
+            std::min(bound, twin.request.objective_cutoff));
+  }
   twin.both([&](Highs& h) { h.setOptionValue("objective_bound", kHighsInf); });
   twin.solve("uncut");
   twin.both(
@@ -188,11 +252,51 @@ void runSequence(const std::string& model, const BeersSimplexEntry entry,
     h.deleteRows(h.getLp().num_row_ - 1, h.getLp().num_row_ - 1);
   });
   twin.solve("delete row, iteration limit");
+  REQUIRE(twin.builtin().lastRequest().iteration_limit ==
+          std::min<int64_t>(3, twin.request.iteration_limit));
   twin.both([&](Highs& h) {
     h.setOptionValue("simplex_iteration_limit", kHighsIInf);
     h.clearSolver();
   });
   twin.solve("cold again");
+  // A presolved solve: no basis, presolve on
+  twin.both([&](Highs& h) {
+    h.setOptionValue("presolve", "on");
+    h.clearSolver();
+  });
+  twin.solve("presolve");
+  twin.both([&](Highs& h) { h.setOptionValue("presolve", "off"); });
+  // A time limit hit at once: the run time is past it
+  twin.both([&](Highs& h) {
+    h.setOptionValue("time_limit", 1e-9);
+    h.clearSolver();
+  });
+  twin.solve("time limit");
+  REQUIRE(twin.reference.getModelStatus() == HighsModelStatus::kTimeLimit);
+  REQUIRE(twin.builtin().lastRequest().time_limit == 0);
+  twin.both([&](Highs& h) { h.setOptionValue("time_limit", kHighsInf); });
+  // An interrupt by the user's simplex interrupt callback after two
+  // iterations of a cold solve
+  twin.both([&](Highs& h) {
+    h.setCallback(
+        [](int callback_type, const std::string&,
+           const HighsCallbackOutput* data_out, HighsCallbackInput* data_in,
+           void*) {
+          if (callback_type == kCallbackSimplexInterrupt &&
+              data_out->simplex_iteration_count >= 2)
+            data_in->user_interrupt = true;
+        },
+        nullptr);
+    h.startCallback(kCallbackSimplexInterrupt);
+    h.clearSolver();
+  });
+  twin.solve("interrupt");
+  REQUIRE(twin.reference.getModelStatus() == HighsModelStatus::kInterrupt);
+  twin.both([&](Highs& h) {
+    h.stopCallback(kCallbackSimplexInterrupt);
+    h.clearSolver();
+  });
+  twin.solve("after interrupt");
 }
 
 }  // namespace
