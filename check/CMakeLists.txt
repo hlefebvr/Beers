@@ -170,7 +170,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
 
 
   # check the C API
-  add_executable(capi_unit_tests TestCAPI.c)
+  add_executable(capi_unit_tests TestCAPI.c TestCAPIPin.cpp)
 
   if (FAST_BUILD)
     target_link_libraries(capi_unit_tests highs)
