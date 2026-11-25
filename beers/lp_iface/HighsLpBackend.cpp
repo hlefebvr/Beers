@@ -29,6 +29,7 @@
 #include <utility>
 
 #include "beers/lp_iface/BeersLpBackend.h"
+#include "beers/lp_iface/BeersSimplex.h"
 #include "beers/mip/HighsAuxiliarySolve.h"
 #include "lp_data/HighsSolution.h"
 #include "presolve/PresolveComponent.h"
@@ -181,11 +182,30 @@ static BeersSimplexRequest simplexRequest(HighsLpEntry entry,
                               ? BeersSimplexEntry::kRun
                               : BeersSimplexEntry::kOptimizeLp;
   simplex_request.hints = request.hints;
+  simplex_request.start = request.start == LpStart::kCold
+                              ? BeersSimplexStart::kCold
+                              : BeersSimplexStart::kWarm;
+  simplex_request.presolve =
+      request.presolve == LpToggle::kOn    ? BeersSimplexToggle::kOn
+      : request.presolve == LpToggle::kOff ? BeersSimplexToggle::kOff
+                                           : BeersSimplexToggle::kDefault;
+  simplex_request.method =
+      request.method == LpMethod::kDualSimplex     ? BeersSimplexMethod::kDual
+      : request.method == LpMethod::kPrimalSimplex ? BeersSimplexMethod::kPrimal
+                                                   : BeersSimplexMethod::kDefault;
   simplex_request.time_limit = request.time_limit;
   if (request.iteration_limit < kLpCountInf)
     simplex_request.iteration_limit = request.iteration_limit;
   simplex_request.objective_cutoff = request.objective_cutoff;
+  simplex_request.interrupt = request.interrupt;
   return simplex_request;
+}
+
+// Whether the object's simplex solver takes hinted requests by its own
+// paths (its LP object has a route or lane on): any of its classes.
+static bool takesAnyHints(const Highs& highs) {
+  return highs.simplexTakesHints(kLpHintBilevelPairTree) ||
+         highs.simplexTakesHints(kLpHintBilevelCleanup);
 }
 
 }  // namespace lp_iface_highs
@@ -564,10 +584,18 @@ std::unique_ptr<LpSolverInterface> HighsLpBackend::clone() const {
   copy->highs_.setOptionValue("output_flag", false);
   copy->highs_.passOptions(highs_.getOptions());
   copy->highs_.passModel(highs_.getLp());
+  // The LP's class and the simplex solver's immutable LP data; the copy's
+  // basis is this one's current basis, with its tag while it is the
+  // simplex solver's own state (the copy then knows it as handed over)
+  copy->highs_.shareSimplexDataFrom(const_cast<Highs&>(highs_));
   LpBasis cloned_basis;
   getBasis(cloned_basis);
+  BeersSimplexStartTag tag;
+  bool held = false;
+  const_cast<Highs&>(highs_).getBasisTag(tag, held);
   toHighsBasis(cloned_basis, copy->basis_scratch_);
-  copy->highs_.setBasis(copy->basis_scratch_);
+  copy->highs_.setBasis(copy->basis_scratch_,
+                        held ? tag : BeersSimplexStartTag());
   copy->settings_ = settings_;
   copy->convert_index_ = convert_index_;
   copy->recountCrossed();
@@ -1168,6 +1196,15 @@ LpReturn HighsLpBackend::deleteColsMask(LpIndex* mask) {
 
 LpReturn HighsLpBackend::getBasis(LpBasis& basis) const {
   fromHighsBasis(highs_.getBasis(), basis);
+  // The tag the simplex solver knows the basis by (its retained state):
+  // the payload a later setBasis hands back
+  BeersSimplexStartTag tag;
+  bool held = false;
+  if (const_cast<Highs&>(highs_).getBasisTag(tag, held) && tag.kind != 0) {
+    basis.payload_backend = LpBackendKind(tag.kind);
+    basis.payload_tags[0] = tag.tags[0];
+    basis.payload_tags[1] = tag.tags[1];
+  }
   return LpReturn::kOk;
 }
 
@@ -1175,10 +1212,16 @@ LpReturn HighsLpBackend::setBasis(const LpBasis& basis) {
   // A member scratch keeps its capacity, so installing a stored basis (once
   // per backtrack) allocates nothing; Highs::setBasis copies it in.
   toHighsBasis(basis, basis_scratch_);
-  return returnFromHighs(highs_.setBasis(basis_scratch_));
+  BeersSimplexStartTag tag;
+  if (basis.payload_backend != LpBackendKind::kNone) {
+    tag.kind = int32_t(basis.payload_backend);
+    tag.tags[0] = basis.payload_tags[0];
+    tag.tags[1] = basis.payload_tags[1];
+  }
+  return returnFromHighs(highs_.setBasis(basis_scratch_, tag));
 }
 
-bool HighsLpBackend::basisValid() const { return highs_.getBasis().valid; }
+bool HighsLpBackend::basisValid() const { return highs_.basisValid(); }
 
 LpBasisStatus HighsLpBackend::colBasisStatus(LpIndex col) const {
   return static_cast<LpBasisStatus>(highs_.getBasis().col_status[col]);
@@ -1189,7 +1232,93 @@ LpBasisStatus HighsLpBackend::rowBasisStatus(LpIndex row) const {
 }
 
 LpReturn HighsLpBackend::clearSolverState() {
+  // (the simplex solver's retained states go too, Highs::clearSolver)
   return returnFromHighs(highs_.clearSolver());
+}
+
+// ---- Retained states of the object's simplex solver --------------------------
+
+namespace lp_iface_highs {
+// (the holder slot is the caller's: moved in and back, never copied)
+static BeersSimplexStartTag startTag(const LpStartTag& tag) {
+  BeersSimplexStartTag out;
+  out.kind = int32_t(tag.backend);
+  out.tags[0] = tag.tags[0];
+  out.tags[1] = tag.tags[1];
+  out.holder = const_cast<std::shared_ptr<void>*>(&tag.holder);
+  return out;
+}
+}  // namespace lp_iface_highs
+
+LpReturn HighsLpBackend::saveIterateForHints(uint32_t hints) {
+  return highs_.putRetainedIterate(hints) == HighsStatus::kOk
+             ? LpReturn::kOk
+             : LpReturn::kWarning;
+}
+
+bool HighsLpBackend::hintedIterateSaved() const {
+  return highs_.retainedIterateSaved();
+}
+
+void HighsLpBackend::keepStart(LpStartTag& tag) {
+  BeersSimplexStartTag start = lp_iface_highs::startTag(tag);
+  highs_.keepSimplexStart(start);
+}
+
+void HighsLpBackend::releaseStart(const LpStartTag& tag) {
+  highs_.releaseSimplexStart(lp_iface_highs::startTag(tag));
+}
+
+void HighsLpBackend::preferStart(const LpStartTag& tag) {
+  highs_.preferSimplexStart(lp_iface_highs::startTag(tag));
+}
+
+size_t HighsLpBackend::retainedBytes() const {
+  return highs_.simplexRetainedBytes();
+}
+
+bool HighsLpBackend::routesHints(uint32_t hints) const {
+  return highs_.simplexTakesHints(hints);
+}
+
+void HighsLpBackend::setRouteClass(const BeersSimplexClass& cls) {
+  highs_.setSimplexClass(cls);
+}
+
+const BeersSimplexClass& HighsLpBackend::routeClass() const {
+  return highs_.simplexClass();
+}
+
+void HighsLpBackend::enableCleanupLane(bool on) {
+  BeersSimplexClass cls = highs_.simplexClass();
+  if (on)
+    cls.lanes |= kBeersSimplexLaneCleanup;
+  else
+    cls.lanes &= ~uint32_t(kBeersSimplexLaneCleanup);
+  highs_.setSimplexClass(cls);
+}
+
+void HighsLpBackend::setAuxiliaryClass(LpRouteClass cls) {
+  BeersSimplexClass c = highs_.simplexClass();
+  c.owner = int32_t(cls);
+  highs_.setSimplexClass(c);
+}
+
+void HighsLpBackend::setReportLevel(int level) {
+  BeersSimplexClass c = highs_.simplexClass();
+  c.report_level = level;
+  highs_.setSimplexClass(c);
+}
+
+const BeersLpRoutes* HighsLpBackend::routes() const {
+  const BeersSimplex* engine =
+      dynamic_cast<const BeersSimplex*>(&highs_.simplexSolver());
+  return engine ? engine->routes() : nullptr;
+}
+
+BeersLpRoutes* HighsLpBackend::routes() {
+  return const_cast<BeersLpRoutes*>(
+      static_cast<const HighsLpBackend*>(this)->routes());
 }
 
 // ---- Solve ----------------------------------------------------------------------
@@ -1391,6 +1520,29 @@ void HighsLpBackend::disarmCallback() {
 
 void HighsLpBackend::fillResult(HighsStatus call_status,
                                 LpSolveResult& result) const {
+  const BeersSimplexAnswerNote& note = highs_.simplexAnswerNote();
+  if (note.path == BeersSimplexAnswerNote::kUnanswered) {
+    // The simplex solver's own path left the request unanswered: no
+    // status, no solution, the trivial bound of the model's sense, and the
+    // iterations it spent (until the next solve)
+    result = LpSolveResult();
+    result.status = LpStatus::kUnknown;
+    result.call_status = LpReturn::kError;
+    result.native_status = static_cast<int>(HighsModelStatus::kSolveError);
+    result.objective =
+        highs_.getLp().sense_ == ObjSense::kMaximize ? kLpInf : -kLpInf;
+    result.basis_valid = highs_.basisValid();
+    result.simplex_iterations =
+        std::max<LpCount>(0, highs_.getInfo().simplex_iteration_count);
+    result.ipm_iterations = 0;
+    result.crossover_iterations = 0;
+    result.primal_status = LpSolutionStatus::kNone;
+    result.dual_status = LpSolutionStatus::kNone;
+    result.max_primal_infeasibility = kLpInf;
+    result.max_dual_infeasibility = kLpInf;
+    result.route = LpSolveRoute::kDeclined;
+    return;
+  }
   const HighsModelStatus model_status = highs_.getModelStatus();
   const HighsInfo& info = highs_.getInfo();
   result.call_status = returnFromHighs(call_status);
@@ -1441,6 +1593,14 @@ void HighsLpBackend::fillResult(HighsStatus call_status,
     result.simplex_iterations = -1;
     result.ipm_iterations = -1;
     result.crossover_iterations = -1;
+  }
+  if (note.path == BeersSimplexAnswerNote::kOwn) {
+    // Answered by the simplex solver's own path: a stop at the request's
+    // work stop is the interface's work limit
+    if (note.work_stop && model_status == HighsModelStatus::kInterrupt)
+      result.status = LpStatus::kWorkLimit;
+    result.max_step_work = note.max_step_work;
+    result.route = LpSolveRoute::kSpecialised;
   }
 }
 
@@ -1528,8 +1688,12 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
     result.native_status = -1;
     return LpReturn::kError;
   }
+  // An LP whose simplex solver has routes of its own: every request goes
+  // to them first (they take the start, the method and the limits from
+  // the request, and leave what they do not take to the object).
+  const bool routed = lp_iface_highs::takesAnyHints(highs_);
   // After the options are in, so a refused request leaves the basis alone.
-  if (request.start == LpStart::kCold) highs_.clearSolver();
+  if (request.start == LpStart::kCold && !routed) highs_.clearSolver();
   armCallback(native_request, native_work_stop);
   // Under the auxiliary and the block clock the presolve is counted work,
   // so a work stop bounds it too: what is left of the stop, in presolve
@@ -1558,12 +1722,24 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
 
   // A simplex solve goes through the object's warm re-solve entry, with
   // the request (the time left after the set-up above) travelling along.
-  const HighsStatus call_status =
-      lp_iface_highs::solvesBySimplex(request.method, highs_.getOptions())
-          ? highs_.resolve(
-                lp_iface_highs::simplexRequest(config_.entry, native_request))
-      : config_.entry == HighsLpEntry::kRun ? highs_.run()
-                                            : highs_.optimizeLp();
+  HighsStatus call_status;
+  if (routed ||
+      lp_iface_highs::solvesBySimplex(request.method, highs_.getOptions())) {
+    BeersSimplexRequest simplex_request =
+        lp_iface_highs::simplexRequest(config_.entry, native_request);
+    // A callback chain must see every iteration: the routes leave the
+    // request to the object's own solve
+    simplex_request.callback_required = bool(chain_);
+    if (routed && native_work_stop < kLpInf) {
+      simplex_request.work_stop = native_work_stop;
+      simplex_request.work_clock = &HighsLpBackend::workClockOf;
+      simplex_request.work_clock_data = this;
+    }
+    call_status = highs_.resolve(simplex_request);
+  } else {
+    call_status = config_.entry == HighsLpEntry::kRun ? highs_.run()
+                                                      : highs_.optimizeLp();
+  }
 
   // HiGHS fixes crossings below the primal feasibility tolerance in place.
   if (num_crossed_ > 0) recountCrossed();
@@ -1573,8 +1749,17 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
   return result.call_status;
 }
 
+double HighsLpBackend::workClockOf(const void* data) {
+  return static_cast<const HighsLpBackend*>(data)->nativeEffort();
+}
+
 LpReturn HighsLpBackend::currentSolveState(LpSolveResult& state) const {
   state = LpSolveResult();
+  // An unanswered request reads so until the next solve
+  if (highs_.simplexAnswerNote().path == BeersSimplexAnswerNote::kUnanswered) {
+    fillResult(HighsStatus::kOk, state);
+    return LpReturn::kOk;
+  }
   // No solve outcome (nothing loaded, never solved, or invalidated by an
   // edit): report nothing.  This also avoids HighsInfo::valid, which HiGHS
   // leaves uninitialised until the first model load.
@@ -1601,30 +1786,35 @@ HighsLpBackend::NativeWork HighsLpBackend::nativeWorkOf(const Highs& solver) {
 // ---- Results --------------------------------------------------------------------
 
 bool HighsLpBackend::primalValuesValid() const {
-  return highs_.getSolution().value_valid;
+  return highs_.primalValuesValid();
 }
 
 bool HighsLpBackend::dualValuesValid() const {
-  return highs_.getSolution().dual_valid;
+  return highs_.dualValuesValid();
 }
 
+// One vector at a time, without a copy while the simplex solver holds the
+// answer (Highs::getSolutionVector)
 const std::vector<double>& HighsLpBackend::colValues() const {
-  return highs_.getSolution().col_value;
+  return highs_.getSolutionVector(BeersSimplexVector::kColValue);
 }
 
 const std::vector<double>& HighsLpBackend::colDuals() const {
-  return highs_.getSolution().col_dual;
+  return highs_.getSolutionVector(BeersSimplexVector::kColDual);
 }
 
 const std::vector<double>& HighsLpBackend::rowValues() const {
-  return highs_.getSolution().row_value;
+  return highs_.getSolutionVector(BeersSimplexVector::kRowValue);
 }
 
 const std::vector<double>& HighsLpBackend::rowDuals() const {
-  return highs_.getSolution().row_dual;
+  return highs_.getSolutionVector(BeersSimplexVector::kRowDual);
 }
 
 double HighsLpBackend::objectiveValue() const {
+  // The simplex solver's own report of its answer, when it holds one
+  double value = 0;
+  if (highs_.simplexAnswerObjective(value)) return value;
   // An LP without columns (kModelEmpty): the offset, as fillResult reports.
   if (highs_.getModelStatus() == HighsModelStatus::kModelEmpty)
     return highs_.getLp().offset_;
@@ -1632,12 +1822,14 @@ double HighsLpBackend::objectiveValue() const {
 }
 
 std::vector<double>& HighsLpBackend::mutableColValues() {
-  return const_cast<std::vector<double>&>(highs_.getSolution().col_value);
+  return highs_.mutableSolutionVector(BeersSimplexVector::kColValue);
 }
 
 std::vector<double>& HighsLpBackend::mutableColDuals() {
-  return const_cast<std::vector<double>&>(highs_.getSolution().col_dual);
+  return highs_.mutableSolutionVector(BeersSimplexVector::kColDual);
 }
+
+void HighsLpBackend::deferDualExport() { highs_.deferSimplexDualExport(); }
 
 // ---- Optional queries ---------------------------------------------------------
 
@@ -1784,6 +1976,7 @@ LpReturn HighsLpBackend::restoreIterate() {
 }
 
 void HighsLpBackend::notifyExternalChange(uint32_t changes) {
+  if (changes) highs_.dropSimplexRetainedStates();
   LpSolverInterface::notifyExternalChange(changes);
   if (changes & (kLpExternalChangeBounds | kLpExternalChangeStructure))
     recountCrossed();
@@ -1793,6 +1986,7 @@ void HighsLpBackend::notifyExternalChange(uint32_t changes) {
 
 HighsStatus HighsLpBackend::passHighsOptions(const HighsOptions& options) {
   notifyDelegateOwner(LpDelegateEvent::kOptions);
+  highs_.dropSimplexRetainedStates();
   const HighsStatus status = highs_.passOptions(options);
   return worseStatus(status, enforceInfiniteBound());
 }
@@ -1817,6 +2011,7 @@ HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
                                                 bool value) {
   if (name == "infinite_bound") return HighsStatus::kError;
   notifyDelegateOwner(LpDelegateEvent::kOptions);
+  highs_.dropSimplexRetainedStates();
   return highs_.setOptionValue(name, value);
 }
 
@@ -1824,6 +2019,7 @@ HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
                                                 HighsInt value) {
   if (name == "infinite_bound") return HighsStatus::kError;
   notifyDelegateOwner(LpDelegateEvent::kOptions);
+  highs_.dropSimplexRetainedStates();
   return highs_.setOptionValue(name, value);
 }
 
@@ -1831,6 +2027,7 @@ HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
                                                 double value) {
   if (name == "infinite_bound") return HighsStatus::kError;
   notifyDelegateOwner(LpDelegateEvent::kOptions);
+  highs_.dropSimplexRetainedStates();
   return highs_.setOptionValue(name, value);
 }
 
@@ -1838,6 +2035,7 @@ HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
                                                 const std::string& value) {
   if (name == "infinite_bound") return HighsStatus::kError;
   notifyDelegateOwner(LpDelegateEvent::kOptions);
+  highs_.dropSimplexRetainedStates();
   return highs_.setOptionValue(name, value);
 }
 
@@ -1867,11 +2065,11 @@ LpNodeEngine lpNodeEngineFromOptions(const HighsOptions& options) {
 
 std::unique_ptr<LpSolverInterface> createRoutedLpSolver(
     const HighsOptions& options) {
-  std::unique_ptr<LpSolverInterface> lp =
-      createLpSolver(lpNodeEngineFromOptions(options));
-  if (BeersLpBackend* composite = BeersLpBackend::from(lp.get()))
-    if (!options.bilevel_node_lp_cleanup_lane)
-      composite->enableCleanup(false);
+  const LpNodeEngine engine = lpNodeEngineFromOptions(options);
+  std::unique_ptr<LpSolverInterface> lp = createLpSolver(engine);
+  if (engine == LpNodeEngine::kBeersLp && !options.bilevel_node_lp_cleanup_lane)
+    if (HighsLpBackend* backend = HighsLpBackend::from(lp.get()))
+      backend->enableCleanupLane(false);
   selectHostSimplexSolver(*lp, options);
   return lp;
 }
@@ -1879,9 +2077,6 @@ std::unique_ptr<LpSolverInterface> createRoutedLpSolver(
 void selectHostSimplexSolver(LpSolverInterface& lp,
                              const beers::core::FeatureControlFields& controls) {
   HighsLpBackend* backend = HighsLpBackend::from(&lp);
-  if (!backend)
-    if (BeersLpBackend* composite = BeersLpBackend::from(&lp))
-      backend = HighsLpBackend::from(&composite->standard());
   if (!backend) return;
   if (backend->highs().getOptions().bilevel_simplex_solver !=
       controls.bilevel_simplex_solver)

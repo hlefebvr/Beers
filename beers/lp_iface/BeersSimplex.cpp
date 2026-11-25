@@ -2014,7 +2014,7 @@ HighsStatus BeersSimplex::ownResolve(BeersSimplexResolveState& state,
     }
   } scope{*this};
   request_ = &caller;
-  own_path_ = state.own_path_admissible;
+  own_path_ = state.own_path_admissible && !caller.callback_required;
   BeersLpRoutes::HostSolve host_solve;
   LpSolveResult result;
   const bool timer_started = !state.timer.running();

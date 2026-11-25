@@ -17,7 +17,6 @@
 #include <string>
 #include <utility>
 
-#include "beers/lp_iface/BeersLpBackend.h"
 #include "beers/lp_iface/HighsLpBackend.h"
 
 #include <beers/data/default_exception.hpp>
@@ -139,12 +138,13 @@ make_aux_lp(const LpSettings& settings,
       std::unique_ptr<LpSolverInterface> lp = aux_lp_detail::aux_lp_configure(
           createLpSolver(LpNodeEngine::kBeersLp), settings);
       if (lp) selectHostSimplexSolver(*lp, controls);
-      if (BeersLpBackend* composite = BeersLpBackend::from(lp.get()))
-        {
-          // The node route alone: these LPs carry no cleanup hint.
-          composite->enableCleanup(false);
-          composite->setAuxiliaryClass(aux_lp_detail::aux_lp_owner_class(owner));
-        }
+      if (HighsLpBackend* routed = HighsLpBackend::from(lp.get()))
+        if (routed->routeClass().lanes != kBeersSimplexLaneNone)
+          {
+            // The node route alone: these LPs carry no cleanup hint.
+            routed->enableCleanupLane(false);
+            routed->setAuxiliaryClass(aux_lp_detail::aux_lp_owner_class(owner));
+          }
       return lp;
     }
 
@@ -155,12 +155,13 @@ make_owned_lp(const ::beers::core::FeatureControlFields& controls,
       const bool routed = aux_lp_detail::aux_lp_owner_routed(controls, owner);
       std::unique_ptr<LpSolverInterface> lp = createLpSolver(
           routed ? LpNodeEngine::kBeersLp : LpNodeEngine::kNone);
-      if (BeersLpBackend* composite = BeersLpBackend::from(lp.get()))
-        {
-          // The node route alone: these LPs carry no cleanup hint.
-          composite->enableCleanup(false);
-          composite->setAuxiliaryClass(aux_lp_detail::aux_lp_owner_class(owner));
-        }
+      if (HighsLpBackend* routed = HighsLpBackend::from(lp.get()))
+        if (routed->routeClass().lanes != kBeersSimplexLaneNone)
+          {
+            // The node route alone: these LPs carry no cleanup hint.
+            routed->enableCleanupLane(false);
+            routed->setAuxiliaryClass(aux_lp_detail::aux_lp_owner_class(owner));
+          }
       selectHostSimplexSolver(*lp, controls);
       return lp;
     }
@@ -201,12 +202,13 @@ make_lp_from(const Highs& source, const HighsLp& model, HighsLpWork work)
           routed ? LpNodeEngine::kBeersLp : LpNodeEngine::kNone);
       HighsLpBackend* backend = HighsLpBackend::from(lp.get());
       if (!backend) return nullptr;
-      if (BeersLpBackend* composite = BeersLpBackend::from(lp.get()))
-        {
-          // The node route alone: these LPs carry no cleanup hint.
-          composite->enableCleanup(false);
-          composite->setAuxiliaryClass(LpRouteClass::kPadmBlock);
-        }
+      if (HighsLpBackend* routed = HighsLpBackend::from(lp.get()))
+        if (routed->routeClass().lanes != kBeersSimplexLaneNone)
+          {
+            // The node route alone: these LPs carry no cleanup hint.
+            routed->enableCleanupLane(false);
+            routed->setAuxiliaryClass(LpRouteClass::kPadmBlock);
+          }
       // Everything the solver object was configured with (output, threads,
       // method, tolerances), so the LP solves as that object would have.
       if (backend->passHighsOptions(source.getOptions()) == HighsStatus::kError)
@@ -381,7 +383,7 @@ aux_lp_exit_code(const LpSolverInterface& lp, const LpSolveResult& result,
           }
           if (first)
             std::cerr << "[aux-lp] " << site << ": LP solve failed (backend "
-                      << lpBackendName(lp.standardSolver()->kind()) << ", native status "
+                      << lpBackendName(lp.kind()) << ", native status "
                       << result.native_status << "); treated as not optimal\n";
         }
       switch (result.status)

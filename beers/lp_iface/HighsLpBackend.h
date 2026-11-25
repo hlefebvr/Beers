@@ -37,7 +37,10 @@
 #include <vector>
 
 #include "Highs.h"
+#include "beers/lp_iface/LpRouteTally.h"
 #include "beers/lp_iface/LpSolverInterface.h"
+
+class BeersLpRoutes;
 #include "util/HVector.h"
 
 
@@ -271,6 +274,7 @@ class HighsLpBackend : public LpSolverInterface {
   // basis from them (basisForSolution) when the basis is not valid.
   std::vector<double>& mutableColValues() override;
   std::vector<double>& mutableColDuals() override;
+  void deferDualExport() override;
 
   LpReturn getFarkasRay(bool& has_ray, LpSparseVector& multipliers) override;
   bool hasFactorization() const override;
@@ -294,6 +298,32 @@ class HighsLpBackend : public LpSolverInterface {
   LpReturn saveIterate() override;
   LpReturn restoreIterate() override;
   void notifyExternalChange(uint32_t changes) override;
+  // The retained states of the object's simplex solver (the engine's
+  // routes under bilevel_simplex_solver = beers-lp, none under highs):
+  // the probe's saved iterate, kept starts, their bytes, whether the
+  // routes take a hinted request.
+  LpReturn saveIterateForHints(uint32_t hints) override;
+  bool hintedIterateSaved() const override;
+  void keepStart(LpStartTag& tag) override;
+  void releaseStart(const LpStartTag& tag) override;
+  void preferStart(const LpStartTag& tag) override;
+  size_t retainedBytes() const override;
+  bool routesHints(uint32_t hints) const override;
+
+  // ---- The LP's class for the object's simplex solver ---------------------
+  // Which routes of the engine implementation the LP takes
+  // (Highs::setSimplexClass): the node route's states and the cleanup lane
+  // (createRoutedLpSolver sets them), the tally class of its auxiliary
+  // requests, the label of its report lines.
+  void setRouteClass(const BeersSimplexClass& cls);
+  const BeersSimplexClass& routeClass() const;
+  void enableCleanupLane(bool on);
+  void setAuxiliaryClass(LpRouteClass cls);
+  void setReportLevel(int level);
+  // The engine's routes of the object (null under highs, or while the LP's
+  // class takes no route): counters for the request dump and tests.
+  const BeersLpRoutes* routes() const;
+  BeersLpRoutes* routes();
 
   // ---- HiGHS-only set-up (reached through from()) ------------------------
   // kLpInfiniteBound holds as long as the HiGHS option infinite_bound keeps
@@ -501,6 +531,8 @@ class HighsLpBackend : public LpSolverInterface {
   void armCallback(const LpSolveRequest& request, double native_work_stop);
   void disarmCallback();
   void fillResult(HighsStatus call_status, LpSolveResult& result) const;
+  // This backend's clock (nativeEffort), as the request's work clock.
+  static double workClockOf(const void* data);
   // The method a request runs: request.method, or the one `solver` selects.
   LpMethod effectiveMethod(LpMethod method) const;
   // Crossed-bound tracker (num_crossed_): crossed entries among a set or a

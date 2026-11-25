@@ -19,7 +19,7 @@
 #include "Highs.h"
 #include "beers/core/feature_controls.h"
 #include "beers/data/aux_lp.h"
-#include "beers/lp_iface/BeersLpBackend.h"
+#include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpRouteTally.h"
 
@@ -80,10 +80,10 @@ void strategyCuts() {
     const LpSettings settings = aux_lp_settings(1, /*presolve_off=*/true);
     auto engine = make_aux_lp(settings, on, AuxLpOwner::kStrategyCuts);
     auto reference = make_aux_lp(settings, off, AuxLpOwner::kStrategyCuts);
-    check(engine && BeersLpBackend::from(engine.get()) &&
+    check(engine && routesOf(engine.get()) &&
               aux_lp_hints(*engine) == uint32_t(kLpHintAuxiliary),
           std::string(name) + ": routed instance");
-    check(reference && !BeersLpBackend::from(reference.get()) &&
+    check(reference && !routesOf(reference.get()) &&
               aux_lp_hints(*reference) == uint32_t(kLpHintNone),
           std::string(name) + ": standard instance");
     check(engine->loadModel(m) == LpReturn::kOk &&
@@ -196,8 +196,8 @@ void followerCheck() {
     const std::string label = "model " + std::to_string(k);
     auto engine = make_owned_lp(on, AuxLpOwner::kFollowerCheck);
     auto reference = make_owned_lp(off, AuxLpOwner::kFollowerCheck);
-    check(engine && BeersLpBackend::from(engine.get()) &&
-              reference && !BeersLpBackend::from(reference.get()),
+    check(engine && routesOf(engine.get()) &&
+              reference && !routesOf(reference.get()),
           label + ": instances");
     check(engine->configure(settings) != LpReturn::kError &&
               reference->configure(settings) != LpReturn::kError,
@@ -265,8 +265,8 @@ void userDuals() {
     const LpSettings settings = aux_lp_settings(1, /*presolve_off=*/true);
     auto engine = make_aux_lp(settings, on, AuxLpOwner::kUserDuals);
     auto reference = make_aux_lp(settings, off, AuxLpOwner::kUserDuals);
-    check(engine && BeersLpBackend::from(engine.get()) && reference &&
-              !BeersLpBackend::from(reference.get()),
+    check(engine && routesOf(engine.get()) && reference &&
+              !routesOf(reference.get()),
           std::string(name) + ": instances");
     check(engine->loadModel(z) == LpReturn::kOk &&
               reference->loadModel(z) == LpReturn::kOk,
@@ -352,8 +352,8 @@ void factory() {
   beers::core::FeatureControlFields controls;
   {
     auto lp = make_aux_lp(settings, controls, AuxLpOwner::kStrategyCuts);
-    check(lp && BeersLpBackend::from(lp.get()) != nullptr &&
-              !BeersLpBackend::from(lp.get())->cleanupEnabled(),
+    check(lp && routesOf(lp.get()) != nullptr &&
+              !routesOf(lp.get())->cleanupEnabled(),
           "factory: default is the composite without the cleanup lane");
     const HighsLpBackend* standard = HighsLpBackend::from(lp.get());
     check(standard && standard->workAccounting() == HighsLpWork::kAuxiliary,
@@ -361,25 +361,25 @@ void factory() {
     // The heuristic control does not route this owner's LP.
     controls.bilevel_node_lp_heuristic_lps = false;
     auto still = make_aux_lp(settings, controls, AuxLpOwner::kStrategyCuts);
-    check(still && BeersLpBackend::from(still.get()) != nullptr,
+    check(still && routesOf(still.get()) != nullptr,
           "factory: the owner's control alone decides");
     controls.bilevel_node_lp_heuristic_lps = true;
   }
   controls.bilevel_node_lp_strategy_cut_lps = false;
   {
     auto lp = make_aux_lp(settings, controls, AuxLpOwner::kStrategyCuts);
-    check(lp && BeersLpBackend::from(lp.get()) == nullptr &&
+    check(lp && routesOf(lp.get()) == nullptr &&
               aux_lp_hints(*lp) == uint32_t(kLpHintNone),
           "factory: control off is the standard backend alone");
     auto dvs = make_aux_lp(settings, controls, AuxLpOwner::kDvs);
-    check(dvs && BeersLpBackend::from(dvs.get()) != nullptr,
+    check(dvs && routesOf(dvs.get()) != nullptr,
           "factory: the heuristic LPs keep their own control");
   }
   controls.bilevel_node_lp_strategy_cut_lps = true;
   controls.bilevel_simplex_solver = "highs";
   {
     auto lp = make_aux_lp(settings, controls, AuxLpOwner::kStrategyCuts);
-    check(lp && BeersLpBackend::from(lp.get()) == nullptr,
+    check(lp && routesOf(lp.get()) == nullptr,
           "factory: the HiGHS simplex is the standard backend alone");
   }
   Highs host;
@@ -395,7 +395,7 @@ void factory() {
   beers::core::FeatureControlFields defaults;
   {
     auto lp = make_owned_lp(defaults, AuxLpOwner::kFollowerCheck);
-    check(lp && BeersLpBackend::from(lp.get()) != nullptr &&
+    check(lp && routesOf(lp.get()) != nullptr &&
               aux_lp_hints(*lp) == uint32_t(kLpHintAuxiliary),
           "factory: the follower check's LP is the composite");
     const HighsLpBackend* standard = HighsLpBackend::from(lp.get());
@@ -405,7 +405,7 @@ void factory() {
   defaults.bilevel_node_lp_follower_check = false;
   {
     auto lp = make_owned_lp(defaults, AuxLpOwner::kFollowerCheck);
-    check(lp && BeersLpBackend::from(lp.get()) == nullptr &&
+    check(lp && routesOf(lp.get()) == nullptr &&
               aux_lp_hints(*lp) == uint32_t(kLpHintNone),
           "factory: follower check control off");
   }

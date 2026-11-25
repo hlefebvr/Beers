@@ -18,7 +18,7 @@
 #include "catch.hpp"
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpSolverInterface.h"
-#include "beers/lp_iface/BeersLpBackend.h"
+#include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersSimplex.h"
 #include "lp_data/HighsSimplex.h"
 #include "beers/mip/HighsAuxiliarySolve.h"
@@ -604,20 +604,22 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   REQUIRE(plain != nullptr);
   REQUIRE(plain->kind() == LpBackendKind::kDefault);
   REQUIRE(plain->standardSolver() == plain.get());
-  // The engine composite reports its own kind over the adapter.
-  std::unique_ptr<LpSolverInterface> composite =
+  // With the node engine it is the adapter too, its solver object's class
+  // taking the engine's routes.
+  std::unique_ptr<LpSolverInterface> routed =
       createLpSolver(LpNodeEngine::kBeersLp);
-  REQUIRE(composite != nullptr);
-  REQUIRE(composite->kind() == LpBackendKind::kBeersLp);
-  REQUIRE(composite->standardSolver()->kind() == LpBackendKind::kDefault);
+  REQUIRE(routed != nullptr);
+  REQUIRE(routed->kind() == LpBackendKind::kDefault);
+  REQUIRE(HighsLpBackend::from(routed.get())->routeClass().lanes ==
+          (kBeersSimplexLaneStates | kBeersSimplexLaneCleanup));
+  REQUIRE(HighsLpBackend::from(plain.get())->routeClass().lanes ==
+          kBeersSimplexLaneNone);
 
   std::unique_ptr<LpSolverInterface> highs =
       createLpSolver();
   REQUIRE(highs != nullptr);
-  // The default wraps the adapter in the node-engine composite; its
-  // standard backend is the adapter.
-  REQUIRE(highs->kind() == LpBackendKind::kBeersLp);
-  REQUIRE(highs->standardSolver()->kind() == LpBackendKind::kDefault);
+  // The default is the adapter with the node engine's class.
+  REQUIRE(highs->kind() == LpBackendKind::kDefault);
   // Backend-specific access goes through kind() and the concrete class.
   REQUIRE(HighsLpBackend::from(highs.get()) != nullptr);
   REQUIRE(HighsLpBackend::from(static_cast<LpSolverInterface*>(nullptr)) ==
@@ -653,16 +655,16 @@ TEST_CASE("LpIfaceSimplexSolverOption", "[lp_iface]") {
   {
     std::unique_ptr<LpSolverInterface> lp =
         createRoutedLpSolver(highs.getOptions());
-    REQUIRE(lp->kind() == LpBackendKind::kBeersLp);
-    REQUIRE(BeersLpBackend::from(lp.get())->cleanupEnabled());
+    REQUIRE(lp->kind() == LpBackendKind::kDefault);
+    REQUIRE(routesOf(lp.get())->cleanupEnabled());
   }
   REQUIRE(highs.setOptionValue("bilevel_node_lp_cleanup_lane", false) ==
           HighsStatus::kOk);
   {
     std::unique_ptr<LpSolverInterface> lp =
         createRoutedLpSolver(highs.getOptions());
-    REQUIRE(lp->kind() == LpBackendKind::kBeersLp);
-    REQUIRE(!BeersLpBackend::from(lp.get())->cleanupEnabled());
+    REQUIRE(lp->kind() == LpBackendKind::kDefault);
+    REQUIRE(!routesOf(lp.get())->cleanupEnabled());
   }
   REQUIRE(highs.setOptionValue("bilevel_simplex_solver", "highs") ==
           HighsStatus::kOk);

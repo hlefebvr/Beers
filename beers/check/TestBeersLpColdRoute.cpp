@@ -1,4 +1,4 @@
-// Tests of the cold route of the node-LP engine composite (BeersLpBackend
+// Tests of the cold route of the node-LP engine composite (BeersLpKernel
 // over the HiGHS LP backend): a first solve without a basis, behind the LP
 // presolve when the solve runs with it (reduction, reduced LP on the
 // engine, postsolved basis, clean-up on the original LP) and from the
@@ -15,19 +15,14 @@
 
 #include "beers/core/feature_controls.h"
 #include "Highs.h"
-#include "beers/lp_iface/BeersLpBackend.h"
+#include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersLpRoute.h"
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "beers/lp/Decline.h"
 
 namespace {
-class Composite : public BeersLpBackend {
- public:
-  Composite()
-      : BeersLpBackend(
-            std::unique_ptr<LpSolverInterface>(new HighsLpBackend())) {}
-};
+using Composite = BeersLpKernel;
 void check(bool condition, const std::string& message) {
   if (!condition) throw std::runtime_error(message);
 }
@@ -71,7 +66,7 @@ bool near(double a, double b, double tolerance) {
 }
 // The answer of the engine as a caller reads it: a basis with m basic
 // variables, a point within the tolerances, the factor's rows.
-void checkVertex(BeersLpBackend& b, const LpSolveResult& r,
+void checkVertex(BeersLpKernel& b, const LpSolveResult& r,
                  const std::string& label) {
   check(r.basis_valid && b.basisValid(), label + ": basis");
   check(b.primalValuesValid() && b.dualValuesValid(), label + ": solution");

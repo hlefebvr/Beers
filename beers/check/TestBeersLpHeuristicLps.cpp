@@ -15,17 +15,15 @@
 
 #include "Highs.h"
 #include "beers/data/aux_lp.h"
-#include "beers/lp_iface/BeersLpBackend.h"
+#include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersLpRoute.h"
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpRouteTally.h"
 
 namespace {
-class Composite : public BeersLpBackend {
+class Composite : public BeersLpKernel {
  public:
-  explicit Composite(LpRouteClass cls = LpRouteClass::kDvs)
-      : BeersLpBackend(
-            std::unique_ptr<LpSolverInterface>(new HighsLpBackend())) {
+  explicit Composite(LpRouteClass cls = LpRouteClass::kDvs) {
     enableCleanup(false);
     setAuxiliaryClass(cls);
   }
@@ -509,10 +507,10 @@ void factory() {
   host.setOptionValue("output_flag", false);
   {
     auto lp = make_aux_lp(settings, host, AuxLpOwner::kPolish);
-    check(lp && BeersLpBackend::from(lp.get()) != nullptr,
+    check(lp && routesOf(lp.get()) != nullptr,
           "factory: default is the composite");
     check(aux_lp_hints(*lp) == uint32_t(kLpHintAuxiliary), "factory: hint");
-    check(!BeersLpBackend::from(lp.get())->cleanupEnabled(),
+    check(!routesOf(lp.get())->cleanupEnabled(),
           "factory: no cleanup lane");
     const HighsLpBackend* standard = HighsLpBackend::from(lp.get());
     check(standard && standard->workAccounting() == HighsLpWork::kAuxiliary,
@@ -537,7 +535,7 @@ void factory() {
         "factory: the control is an option");
   {
     auto lp = make_aux_lp(settings, host, AuxLpOwner::kPolish);
-    check(lp && BeersLpBackend::from(lp.get()) == nullptr,
+    check(lp && routesOf(lp.get()) == nullptr,
           "factory: control off is the standard backend alone");
     check(aux_lp_hints(*lp) == uint32_t(kLpHintNone), "factory: no hint");
   }
@@ -545,7 +543,7 @@ void factory() {
   host.setOptionValue("bilevel_simplex_solver", "highs");
   {
     auto lp = make_aux_lp(settings, host, AuxLpOwner::kDvs);
-    check(lp && BeersLpBackend::from(lp.get()) == nullptr,
+    check(lp && routesOf(lp.get()) == nullptr,
           "factory: the HiGHS simplex is the standard backend alone");
   }
   check(std::string(lpRouteClassName(LpRouteClass::kDvs)) == "dvs" &&

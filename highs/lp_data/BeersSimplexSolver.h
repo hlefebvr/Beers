@@ -125,6 +125,10 @@ struct BeersSimplexRequest {
   // A flag another thread raises to stop the solve (nullptr: none); as
   // work_stop, read only by an implementation's own path.
   const std::atomic<bool>* interrupt = nullptr;
+  // The caller's callback must see the solve's iterations (a chained
+  // clock of its own): an own path that does not poll it leaves the
+  // request to the skeleton.
+  bool callback_required = false;
 };
 
 // How the last solve was answered, beyond the object's model status and

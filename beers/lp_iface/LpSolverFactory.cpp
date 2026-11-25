@@ -32,9 +32,14 @@ std::unique_ptr<LpSolverInterface> createLpSolver() {
 }
 
 std::unique_ptr<LpSolverInterface> createLpSolver(LpNodeEngine engine) {
-  // Beers LP over the default backend (BeersLpBackend), or the adapter alone.
-  std::unique_ptr<LpSolverInterface> standard(new HighsLpBackend());
-  if (engine != LpNodeEngine::kBeersLp) return standard;
-  return std::unique_ptr<LpSolverInterface>(
-      new BeersLpBackend(std::move(standard)));
+  // The adapter alone; with the node engine its solver object's class
+  // takes the engine's routes (the node route's states and the cleanup
+  // lane), which its simplex solver runs under beers-lp.
+  std::unique_ptr<HighsLpBackend> backend(new HighsLpBackend());
+  if (engine == LpNodeEngine::kBeersLp) {
+    BeersSimplexClass cls;
+    cls.lanes = kBeersSimplexLaneStates | kBeersSimplexLaneCleanup;
+    backend->setRouteClass(cls);
+  }
+  return std::unique_ptr<LpSolverInterface>(backend.release());
 }
