@@ -35,8 +35,9 @@ will be `BeersSimplex`.
 | `invalidate()` | keep retained data allocated but mark it unusable | `HEkk::invalidate` |
 | `setLpName(name)` | name of the LP the next solve works on (logging) | `HEkk::lp_name_` |
 | `pivotThresholdAfterSolve(threshold)` | the factor pivot threshold the last solve ended with; `false` if the last solve did not set one | `HEkk::info_.factor_pivot_threshold` when initialised for a solve |
+| `mayAnswerDirectly()` | whether the implementation can ever answer without the skeleton | `false` |
 | `resolve(state, request)` | the implementation's whole per-solve wrapper of a warm re-solve (`Highs::resolve`); see below | the object's `run()` or `optimizeLp()` |
-| `exportParts(parts, solution, basis)` | write held-back answer parts into the object; see below | never called |
+| `exportParts(parts, solution, basis)` | write held-back answer parts into the object; see below | never called (counted) |
 
 ### Model edits
 
@@ -161,81 +162,127 @@ Still built-in-shaped, for the second implementation to honour or change:
 ## Warm re-solve entry and lazy export
 
 `Highs::resolve(const BeersSimplexRequest&)` is the object's warm
-re-solve of its incumbent LP. It builds a `BeersSimplexResolveState` (the
-object itself plus references to the members a per-solve wrapper answers
-into) and calls `BeersSimplexSolver::resolve(state, request)`: each
-implementation brings its own per-solve wrapper. The name says what the
-caller asks for, a re-solve of the LP as edited since the last solve from
-the object's retained state, without naming a method or an entry of the
-built-in; `run()` and `optimizeLp()` stay what they are.
+re-solve of its incumbent LP. It completes the request's limits, decides
+whether the call may be answered without the skeleton, builds a
+`BeersSimplexResolveState` (the object itself plus references to the
+members a per-solve wrapper answers into) and calls
+`BeersSimplexSolver::resolve(state, request)`: each implementation brings
+its own per-solve wrapper. The name says what the caller asks for, a
+re-solve of the LP as edited since the last solve from the object's
+retained state, without naming a method or an entry of the built-in;
+`run()` and `optimizeLp()` stay what they are.
 
 The built-in (`HighsSimplex::resolve`) is exactly `state.highs.run()` or
 `state.highs.optimizeLp()`, as `request.entry` says, so results, info, log
-lines and clocks are those of that call. It never holds a part back.
+lines and clocks are those of that call. It never holds a part back, and
+`mayAnswerDirectly()` is false, so the object does not evaluate the
+direct-path predicate for it.
 
 ### The request
 
-| type | field | meaning |
+| field | meaning | completed by `Highs::resolve` with |
 |---|---|---|
-| `BeersSimplexRequest` | `entry` | `BeersSimplexEntry::kRun` or `kOptimizeLp`: the entry the caller would call otherwise |
-| | `hints` | the caller's class and context bits (the upper interface's hint bits), opaque to the object |
-| | `start` | `BeersSimplexStart`: tags and a non-owning handle of a solved state of this object's implementation the caller prefers as the start (none by default) |
-| | `time_limit` | wall seconds for this solve, from the call |
-| | `work_limit`, `work_deadline` | work for this solve and an absolute stop on the caller's work clock, in the caller's work units |
-| | `iteration_limit` | simplex iterations for this solve |
-| | `objective_cutoff` | in the model's sense |
-| | `interrupt` | flag polled during the solve, not owned |
+| `entry` | `BeersSimplexEntry::kRun` or `kOptimizeLp`: the entry the caller would call otherwise | - |
+| `hints` | the caller's class and context bits (the upper interface's hint bits), opaque to the object; filled by the adapter, read by no implementation yet | - |
+| `time_limit` | wall seconds left for this solve | what `time_limit` leaves of the object's run time |
+| `iteration_limit` | simplex iterations for this solve | `simplex_iteration_limit` |
+| `objective_cutoff` | in the model's sense | `objective_bound` (the smaller when minimising, the larger when maximising) |
 
-Every limit is also in the object's options wherever the caller set it
-there, so the built-in, which runs the object's skeleton, ignores the
-request; an implementation that answers on its own takes its limits from
-it. What stays outside the request: the object-level class of an LP
-object, the kept-state bookkeeping (keep / release), the retained-bytes
-read, the probe checkpoint slot and the deferred dual export; they are
-methods of their own, to be added with the engine implementation.
+The completed request is the single truth for an implementation's
+limits: it reads its limits from it only, whether the caller set them in
+the request or only as options. Other options (tolerances, strategy,
+`objective_target`) it reads from `state.options`. The work stop and the
+interrupt flag are not request fields: they act through the object's
+simplex interrupt callback (the adapter's `armCallback`), which an
+implementation polls (below). A preferred start is not a field either:
+the adapter has no producer for one; it comes with the kept-state methods
+of the engine implementation.
 
-### Who sets what
+### When the skeleton may be skipped
 
-An implementation that answers without the skeleton owns the object's
-answer state for the call and leaves each field as the skeleton would for
-the same answer on its warm path (useful basis, presolve not used):
+The object decides, once per call, in
+`Highs::directSimplexPathAdmissible(entry)`: the direct path is admissible
+only when the skeleton would do nothing on this call but solve the
+incumbent LP from its useful basis by simplex and check the answer. Every
+condition excludes a skeleton duty:
 
-| field (in `BeersSimplexResolveState`) | the wrapper sets |
+| condition | duty it excludes |
 |---|---|
-| `model_status` | the solve's status |
-| `info` | invalidated, then `valid`, `objective_function_value`, `simplex_iteration_count` (this solve's; the other counts 0), `primal_solution_status`, `dual_solution_status`, `basis_validity`, the primal and dual infeasibility counts, maxima and sums as the object's KKT check measures them |
-| validity flags of `solution` and `basis` | `value_valid`, `dual_valid`; `valid`, `alien`, `useful`, `was_alien`; always eagerly |
-| the vectors | written at the LP's dimensions, or reported in `pending_parts` |
-| `run_data` | as the entry leaves it (invalidated; valid after `kRun`) |
-| `called_return_from_optimize_model` | `true` (`returnFromHighs` checks it) |
-| `timer` | the run clock (`getRunTime`) advanced by the wrapper's wall time |
-| limits and callbacks | the request's limits, work stops and interrupt flag honoured; a user callback active for the simplex interrupt polled with the built-in's semantics, or the skeleton run instead |
+| `output_flag` off | model statistics, solve reports, every skeleton log line |
+| `kRun` only: no read or write file option, no user objective or bound scale, no multi-objective | file actions, user scaling, `multiobjectiveSolve` |
+| `use_warm_start` on | the solver cleared first |
+| `highs_debug_level` at its minimum | the debug-level assessment of the LP and the options |
+| `solver` = `simplex` or `choose`, no centring, no iCrash | another method |
+| no infinite costs | `handleInfCost` / `restoreInfCost` |
+| not QP, not MIP (semi-variables included) | the QP, MIP and semi-variable routes |
+| at least one column | the empty-model answer |
+| valid and useful basis | presolve, or a basis built from a solution (`basisForSolution`) |
+| column-wise matrix | `ensureColwise` |
+| no crossed bounds (scan) | `infeasibleBoundsOk` (it fixes tiny crossings or answers infeasible) |
+| no matrix value too large for the current option (scan) | the `hasLargeValue` error |
 
-The object, for every implementation: `resolve` builds the state and
-delegates, nothing else. The options, the model and its edits (with their
-hooks and the invalidations of model status, info and solution), ranging,
-IIS and presolve data, the materialisation rules below and the checks of
-`returnFromHighs` on later calls stay the object's. Info is always written
-eagerly, so no reader of `info_` needs a hook.
+Not excluded, because the direct path does not need them: the model's
+vectors are kept at their exact sizes by every load and edit
+(`exactResizeModel`), and no task scheduler or profiling is set up (an
+implementation that needs either takes the skeleton). When the predicate
+is false the implementation must go through the skeleton. The two scans
+are O(n + m + nnz) per call; they are evaluated only for an implementation
+that may answer directly, and caching them across edits is the engine
+implementation's measurement to make.
+
+### Who sets what on a direct answer
+
+| field | who |
+|---|---|
+| `model_status` | the wrapper |
+| `info`: invalidated, then `valid`, objective, this solve's simplex count (others 0), primal and dual solution status, `basis_validity` | the wrapper |
+| `info`: every KKT measure (`getKktFailures`): primal and dual infeasibility counts, maxima and sums; relative primal and dual infeasibility counts and maxima; primal and dual residual error counts and maxima, absolute and relative; complementarity violation count and maximum; `primal_dual_objective_error` | the wrapper |
+| `info`: semi-variable measures and MIP fields | left as `info.invalidate()` sets them (the direct path never sees semi-variables or integers) |
+| solution and basis validity flags; basis `debug_origin_name` (non-empty: `setBasis` and the built-in assert it when the basis comes back), `debug_id` and `debug_update_count` (free: read only by dev logs, prints and the built-in's own debug report, never compared across implementations) | the wrapper, eagerly |
+| the vectors | the wrapper: written at the LP's dimensions, or reported in `pending_parts` (written last); no basis status `kNonbasic` (the skeleton refines those before it solves) |
+| run clock (`getRunTime`) | the wrapper: advanced by its wall time |
+| limits | the wrapper: those of the completed request |
+| callbacks and work | the wrapper polls the object's callback at `kCallbackSimplexInterrupt` once per simplex iteration (as the built-in's `bailout`, with `data_out.simplex_iteration_count`), with `cumulativeSyntheticTick`, `cumulativeBuildSyntheticTick` and `cumulativeScanWork` current at each poll; the caller's work stop and interrupt flag act there |
+| run data (invalidated; valid after `kRun`), `called_return_from_optimize_model`, `returnFromHighs` (sizes, consistency and retained-data checks, run clock stopped) | the object, after the call |
+| options, model, edits and their invalidations, ranging, IIS, presolve data, the materialisation rules | the object, for every implementation |
 
 ### Held-back parts and when they are exported
 
 `BeersSimplexPart`: primal (`col_value`, `row_value`), dual (`col_dual`,
-`row_dual`), basis (`col_status`, `row_status`): vectors only, never
-validity flags. Only an answer of `resolve` given without the skeleton may
-leave parts pending; every answer of `run()` / `optimizeLp()` and of every
-solve inside them is written. The object keeps the pending bits
-(`Highs::simplex_pending_`) and, before any of its code reads a pending
-part or rewrites it in place, calls `exportParts(parts, solution, basis)`:
-the implementation writes exactly those vectors, at the dimensions of the
-LP the answer was solved on, with the values an export right after the
-solve would have written. The test is inline (`materialiseSimplexAnswer`),
-so under the built-in each hook is a test of a bit that is never set. The
-implementation keeps a pending part unchanged until the object exports or
-drops it: no edit hook, `onNewBasis`, `invalidate()` or later solve attempt
-releases it. `clear()` may discard it, because the object exports
-everything pending before calling `clear()`. The object drops a pending
-part, without an export, where its own code replaces that part as a whole.
+`row_dual`), basis (`col_status`, `row_status`): vectors only. Only a
+direct answer may leave parts pending; every answer of `run()` /
+`optimizeLp()` and of every solve inside them is written. The object keeps
+the pending bits (`Highs::simplex_pending_`) and, before any of its code
+reads a pending part or rewrites it in place, calls
+`exportParts(parts, solution, basis)`: the implementation writes exactly
+those vectors, at the dimensions of the LP the answer was solved on, with
+the values an export right after the solve would have written. The test is
+inline (`materialiseSimplexAnswer`), so under the built-in each hook is a
+test of a bit that is never set (the built-in counts `exportParts` calls,
+and the unit test requires the count to stay 0).
+
+- **Keeping and dropping.** The implementation keeps every part it
+  reported, unchanged and exportable, until its next `resolve` or
+  `clear()`: no edit hook, `onNewBasis` or `invalidate()` releases it. The
+  object does not notify it of a drop; at the next `resolve`,
+  `state.pending_parts` shows which reported parts are still pending (a
+  cleared bit was exported or dropped). The object exports everything
+  pending before calling `clear()`.
+- **Re-entrancy.** `exportParts` may be called while the implementation's
+  own `resolve` runs (a fallback into the skeleton exports everything at
+  its entry; a user callback may call a getter), so the previous answer
+  stays exportable until the wrapper writes `pending_parts` for the new
+  one, which it does last.
+- **Threads.** The object is not thread-safe; with parts pending its const
+  getters write through mutable state, so no two threads may read an
+  object's solution or basis at the same time while anything is pending.
+- **Reference validity.** `getSolution()` and `getBasis()` return
+  references to the object's members, valid for its life; their content is
+  the current answer only as of the getter call. A holder that keeps the
+  reference across a later solve and reads it without calling the getter
+  again may see an older answer while parts are pending (under the
+  built-in it sees the new one), so it calls the getter again after each
+  solve.
 
 Two decisions keep every existing getter's HiGHS semantics:
 
@@ -263,9 +310,10 @@ Two decisions keep every existing getter's HiGHS semantics:
   solution parts, because HiGHS keeps the solution across `setBasis`: the
   implementation still owes them after `onNewBasis`, whatever start it
   takes from the new basis. `getIterate` drops a pending basis once it has
-  replaced it. `setSolution` merges (a primal-only solution keeps the old
-  duals), so it exports everything first, as do `readBasis`,
-  `readSolution`, `crossover` and `postsolve`.
+  replaced it. `readBasis` exports the basis first (it starts from the
+  current one). `setSolution` merges (a primal-only solution keeps the old
+  duals), so it exports everything first, as do `readSolution`,
+  `crossover` and `postsolve`.
 
 The cost of (a) for a lazy implementation: the basis is exported before
 every bound edit that follows a solve (a node's branching edit). Keeping it
@@ -283,7 +331,7 @@ contract change.
 |---|---|---|
 | getters and exports (11) | `getSolution`, `getBasis`, `getFixedLp`, `getDualObjectiveValue`, `assessPrimalSolution`, `writeSolution` (both), `writeBasis`, `getBasicVariablesInterface`, `getRangingInterface`, `getIllConditioning` | export the parts read |
 | in-place edits (10) | `addColsInterface`, `addRowsInterface`, `deleteColsInterface`, `deleteRowsInterface` (all parts), `changeColBoundsInterface`, `changeRowBoundsInterface`, `changeCoefficientInterface`, `scaleColInterface`, `scaleRowInterface` (basis), plus `feasibleWrtBounds` (primal) | export first |
-| set / replace (7) | `setSolution`, `readBasis`, `readSolution`, `crossover` (export all), `setBasis`, `getIterate` (drop the basis), `getIisInterface` (export all) | as listed |
+| set / replace (7) | `setSolution`, `readSolution`, `crossover`, `getIisInterface` (export all), `readBasis` (export the basis), `setBasis`, `getIterate` (drop the basis) | as listed |
 | skeleton entry (1) | `calledOptimizeModel` (also `run`, `presolve`, `postsolve`, `feasibilityRelaxation`, which touch the parts only through it) | export all |
 | return checks (2) | `forceHighsSolutionBasisSize` (leaves pending parts alone), `returnFromHighs` (exports the basis before its debug consistency check; everything before `clear()`) | as listed |
 | inside an entry (15) | `runPresolve`, `completeSolutionFromDiscreteAssignment`, `basisForSolution`, `callSolveLp`, `callSolveQp`, `callSolveMip`, `callRunPostsolve`, `returnFromOptimizeModel`, `reportSolvedLpQpStats`, `callLpKktCheck`, `restoreInfCost`, `userScaleSolution`, `elasticityFilterReturn`, `returnFromLexicographicOptimization`, `multiobjectiveSolve` | none: their entry exported everything |
@@ -297,20 +345,22 @@ that touch only `info_` need none.
 ### Callers
 
 `HighsLpBackend` builds the request from its `LpSolveRequest` (entry from
-its configuration, hints, time left after its set-up, work limit and
-deadline, iteration limit, cutoff, interrupt flag) and calls
-`resolve` wherever it solves an LP by simplex: an explicit dual or primal
-simplex method, or the default method with `solver` = `simplex` or
-`choose` and no centring; interior point and first-order solves keep
+its configuration, hints, time left after its set-up, iteration limit,
+cutoff) and calls `resolve` wherever it solves an LP by simplex: an
+explicit dual or primal simplex method, or the default method with
+`solver` = `simplex` or `choose`, without centring or iCrash (which
+overrides any method); interior point, first-order and iCrash solves keep
 `run()` / `optimizeLp()`. The raw hand-out's native re-solve does the same.
 The composite above it (`BeersLpBackend`) is unchanged and keeps answering
 hinted solves itself, so under `beers-lp` no hinted solve reaches the new
 entry yet; under `highs` every simplex solve of the adapter does.
 
-A test-only way to install another implementation does not exist (the
-object builds its simplex solver in its constructor), so the lazy contract
-has no fake implementation under test yet; the conformance test belongs
-with the mechanism that selects an implementation.
+A way to install another implementation does not exist (the object
+builds its simplex solver in its constructor), so the lazy contract has no
+fake implementation under test yet; the conformance test belongs with the
+mechanism that selects an implementation. `Highs::simplexSolver()` gives
+const access for inspection: the unit test reads the built-in's call
+counts, the completed request and the direct-path decision through it.
 
 ## Ownership and lifetime
 
