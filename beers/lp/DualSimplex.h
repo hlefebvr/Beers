@@ -175,6 +175,14 @@ struct Request {
   // multiple of the exact rule's iterations.  The next solve starts with
   // the approximate update again, from the weights this one leaves.
   LpCount exactWeightsAfter = kLpCountInf;
+  // A poll of the caller's own interrupt protocol, called once per
+  // iteration at the iteration's limit checks (dual loop, primal phase 1
+  // and phase 2) with the iterations of this solve so far: true ends the
+  // solve as Interrupted at that check, as the interrupt flag does.
+  // nullptr: no poll.  The engine's own work counters (BasisFactor::
+  // iterationWork) are current when it is called.
+  bool (*poll)(void* data, LpCount iterations) = nullptr;
+  void* pollData = nullptr;
 };
 
 // objective (original units, offset included, in the model's sense; the
@@ -746,6 +754,11 @@ class DualSimplex {
   bool basisInverseRow(int r, double* out);
   bool basisTableauRow(int r, double* out);
   bool basisTableauColumn(int j, double* out);
+  // A general basis solve on the LIVE state, original units, logical
+  // column -e_i: out (by position) = B^{-1} rhs (rhs by row), or with
+  // transpose out (by row) = B^{-T} rhs (rhs by position); m entries
+  // each.  false: no factored state.
+  bool basisSolve(const double* rhs, double* out, bool transpose);
   // Basis repair for deleted columns, on the LIVE state: for each basic
   // structural cols[a], rows[a] is the row whose logical can take the
   // column's basis position, the nonbasic logical with the largest entry

@@ -15,7 +15,7 @@
 namespace lp_iface_route_tally {
 
 const int kClassFields = 10;
-const int kStateFields = 13;
+const int kStateFields = 17;
 const int kBlockFields = 7;
 
 struct Tally {
@@ -67,7 +67,8 @@ void add(std::atomic<int64_t>& f, int64_t v) {
 bool LpRouteCounts::any() const {
   for (const LpRouteClassCounts& c : cls)
     if (c.offered) return true;
-  return workspace_loads || standard_solves;
+  return workspace_loads || standard_solves || seam_simplex_solves ||
+         seam_basis_installs;
 }
 
 void lpRouteTallyReset() { lp_iface_route_tally::tally().reset(); }
@@ -104,6 +105,10 @@ void lpRouteTallyRead(LpRouteCounts& out) {
   out.recovered_standalone = st(10);
   out.builtin_simplex_solves = st(11);
   out.builtin_simplex_iterations = st(12);
+  out.seam_simplex_solves = st(13);
+  out.seam_simplex_unanswered = st(14);
+  out.seam_simplex_iterations = st(15);
+  out.seam_basis_installs = st(16);
   for (int k = 0; k < kLpRouteClassCount; ++k) {
     for (int r = 0; r < kLpRouteRefusalCount; ++r)
       out.refused[k][r] = t.refused[k][r].load(std::memory_order_relaxed);
@@ -257,6 +262,19 @@ void lpRouteTallyBuiltinSimplex(int64_t iterations) {
   Tally& t = tally();
   t.state[11].fetch_add(1, std::memory_order_relaxed);
   add(t.state[12], iterations > 0 ? iterations : 0);
+}
+
+void lpRouteTallySeamSimplex(int64_t iterations, bool answered) {
+  using namespace lp_iface_route_tally;
+  Tally& t = tally();
+  t.state[13].fetch_add(1, std::memory_order_relaxed);
+  if (!answered) t.state[14].fetch_add(1, std::memory_order_relaxed);
+  add(t.state[15], iterations > 0 ? iterations : 0);
+}
+
+void lpRouteTallySeamRepair() {
+  lp_iface_route_tally::tally().state[16].fetch_add(1,
+                                                    std::memory_order_relaxed);
 }
 
 void lpRouteTallyBlockStandard(int64_t iterations) {

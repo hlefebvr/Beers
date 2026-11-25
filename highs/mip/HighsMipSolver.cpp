@@ -1665,6 +1665,18 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                     (long long)rc.builtin_simplex_solves,
                     (long long)rc.builtin_simplex_iterations);
       cont(line);
+      // Every solve of the engine as a solver object's own simplex solver
+      // (bilevel_simplex_solver = beers-lp), on any solver object.
+      if (rc.seam_simplex_solves || rc.seam_basis_installs) {
+        std::snprintf(line, sizeof(line),
+                      "engine simplex in solver objects: %lld solves "
+                      "(%lld unanswered), %lld it, %lld basis installs",
+                      (long long)rc.seam_simplex_solves,
+                      (long long)rc.seam_simplex_unanswered,
+                      (long long)rc.seam_simplex_iterations,
+                      (long long)rc.seam_basis_installs);
+        cont(line);
+      }
     }
   }
   // Cuts added, per separator family (flushed from the workers in

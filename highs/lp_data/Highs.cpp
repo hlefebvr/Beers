@@ -1228,6 +1228,12 @@ bool Highs::directSimplexPathAdmissible(const BeersSimplexEntry entry) {
        options_.user_objective_scale || options_.user_bound_scale ||
        multi_linear_objective_.size()))
     return false;
+  // run() alone: a thread count the scheduler this thread is attached to
+  // cannot serve is the skeleton's error (initializeMultiThreading)
+  if (entry == BeersSimplexEntry::kRun && options_.threads != 0) {
+    const int attached = highs::parallel::attached_num_threads();
+    if (attached != 0 && attached != options_.threads) return false;
+  }
   // The solver would be cleared first
   if (!options_.use_warm_start) return false;
   // Debug-level assessment of the LP and the options
@@ -1885,8 +1891,10 @@ HighsStatus Highs::calledOptimizeModel() {
         if (return_status == HighsStatus::kError)
           return returnFromOptimizeModel(return_status, undo_mods);
         info_.valid = true;
+        // A simplex solver that leaves the solve unanswered says so
         assert(model_status_ == HighsModelStatus::kInfeasible ||
-               model_status_ == HighsModelStatus::kUnbounded);
+               model_status_ == HighsModelStatus::kUnbounded ||
+               model_status_ == HighsModelStatus::kUnknown);
         return returnFromOptimizeModel(return_status, undo_mods);
       }
       case HighsPresolveStatus::kTimeout: {

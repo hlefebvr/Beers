@@ -1692,7 +1692,9 @@ HighsStatus Highs::getDualRayInterface(bool& has_dual_ray,
       if (call_status != HighsStatus::kOk) return_status = call_status;
       has_dual_ray = simplex_->dualRayRecord().index != kNoRayIndex;
       has_invert = simplex_->hasInvert();
-      assert(has_invert);
+      // A simplex solver that leaves the solve unanswered may hold no
+      // factor
+      assert(has_invert || model_status_ == HighsModelStatus::kUnknown);
     }
     if (has_dual_ray) {
       if (simplex_->dualRayRecord().value.size()) {
@@ -1808,7 +1810,7 @@ HighsStatus Highs::getPrimalRayInterface(bool& has_primal_ray,
       if (call_status != HighsStatus::kOk) return_status = call_status;
       has_primal_ray = simplex_->primalRayRecord().index != kNoRayIndex;
       has_invert = simplex_->hasInvert();
-      assert(has_invert);
+      assert(has_invert || model_status_ == HighsModelStatus::kUnknown);
     }
     if (has_primal_ray) {
       if (simplex_->primalRayRecord().value.size()) {
@@ -2156,8 +2158,14 @@ HighsStatus Highs::getIisInterface() {
     rhs[iRow] = 1;
     std::vector<double> dual_ray_value(num_row);
     HighsInt* dual_ray_num_nz = 0;
-    basisSolveInterface(rhs, dual_ray_value.data(), dual_ray_num_nz, NULL,
-                        true);
+    // A simplex solver that records the ray's values (the engine's
+    // verified ray is no row of B^-1) gives its nonzeros; otherwise the
+    // ray is the record's row of B^-T
+    if (simplex_->dualRayRecord().value.size() == size_t(num_row))
+      dual_ray_value = simplex_->dualRayRecord().value;
+    else
+      basisSolveInterface(rhs, dual_ray_value.data(), dual_ray_num_nz, NULL,
+                          true);
     for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
       if (dual_ray_value[iRow]) this->iis_.row_index_.push_back(iRow);
   } else if (lp_option) {
