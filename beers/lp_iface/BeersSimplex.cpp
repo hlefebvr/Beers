@@ -642,7 +642,8 @@ bool BeersSimplex::pivotThresholdAfterSolve(double& /*threshold*/) const {
 
 void BeersSimplex::noteEdits(const int kind, const HighsLp& lp,
                              const HighsIndexCollection& changed) {
-  clearRayRecords();
+  // Ray records stay until the next solve, as the built-in keeps its own
+  // across bound and cost edits
   if (!state_ok_ || dirty_.overflow()) return;
   const LpIndex dim = LpIndex(kind == 1 ? lp.num_row_ : lp.num_col_);
   const size_t total = size_t(lp.num_col_) + size_t(lp.num_row_);
@@ -709,6 +710,15 @@ void BeersSimplex::onChangeRowBounds(const HighsLp& lp, const HighsBasis&,
                                      const HighsIndexCollection& changed) {
   noteEdits(1, lp, changed);
 }
+void BeersSimplex::onLpRewritten() {
+  // A reload, keeping the ray records: the object's rewrites around a
+  // solve (restoring infinite costs, unscaling) leave its answer standing
+  stale_ = true;
+  state_ok_ = false;
+  has_saved_ = false;
+  dirty_.clear();
+}
+
 void BeersSimplex::onNewBasis() {
   basis_replaced_ = true;
   clearRayRecords();

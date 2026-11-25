@@ -336,6 +336,16 @@ class BeersSimplexSolver {
                           double scale_value) = 0;
   // The object's basis was replaced (set, read or invalidated)
   virtual void onNewBasis() = 0;
+  // The object rewrote its LP in place outside the edit hooks above: any
+  // of the bounds, costs, matrix values, objective sense and offset may
+  // differ from what the implementation saw (user objective and bound
+  // scaling and unscaling, infinite-cost handling and its restore, the
+  // repair of crossed bounds, semi-variable modifications, the fixed
+  // discrete columns of a solution's completion and their restore, a
+  // multi-objective blend, the dual-ray re-solve's costs restored, a sense
+  // or offset change). An implementation keeping a copy of the LP treats
+  // it as stale; the built-in reads the LP at every solve.
+  virtual void onLpRewritten() = 0;
 
   // Basis and factor. formBasisAndFactor takes the object's basis
   // (solver_object.basis_). When that basis is alien, or not valid but

@@ -1736,6 +1736,8 @@ HighsStatus Highs::getDualRayInterface(bool& has_dual_ray,
     // Highs calls clears info_, so better to just copy the data
     // directly and set the info_ entries that are no longer valid
     lp.col_cost_ = col_cost;
+    // The costs were restored in place
+    simplex_->onLpRewritten();
     if (is_qp) model_.hessian_ = hessian;
     this->setOptionValue("presolve", presolve);
     this->setOptionValue("solve_relaxation", solve_relaxation);
@@ -3111,6 +3113,8 @@ HighsStatus Highs::handleInfCost() {
   // set lp.has_infinite_cost_ to be false to avoid assert when run()
   // is called using copy of model in MIP solver (See #1446)
   lp.has_infinite_cost_ = false;
+  // Costs and bounds were rewritten in place
+  simplex_->onLpRewritten();
 
   return HighsStatus::kOk;
 }
@@ -3152,6 +3156,8 @@ void Highs::restoreInfCost(HighsStatus& return_status) {
   // Infinite costs have been reintroduced, so reset to true the flag
   // that was set false in Highs::handleInfCost() (See #1446)
   lp.has_infinite_cost_ = true;
+  // Costs and bounds were restored in place
+  simplex_->onLpRewritten();
 
   if (this->model_status_ == HighsModelStatus::kInfeasible) {
     // Model is infeasible with the infinite cost variables fixed at
@@ -3227,6 +3233,9 @@ HighsStatus Highs::userScaleModel(HighsUserScaleData& data) {
   // ... and, if not, actually apply the scaling
   userScaleLp(this->model_.lp_, data);
   userScaleHessian(this->model_.hessian_, data);
+  // The matrix, costs and bounds were rewritten in place
+  if (data.user_objective_scale || data.user_bound_scale)
+    simplex_->onLpRewritten();
   return return_status;
 }
 
@@ -3925,10 +3934,13 @@ bool Highs::infeasibleBoundsOk() {
     if (lp.row_lower_[iRow] > lp.row_upper_[iRow])
       infeasibleBoundOk("Row", iRow, lp.row_lower_[iRow], lp.row_upper_[iRow]);
   }
-  if (num_ok_infeasible_bound > 0)
+  if (num_ok_infeasible_bound > 0) {
     highsLogUser(log_options, HighsLogType::kInfo,
                  "Model has %d small inconsistent bound(s): rectified\n",
                  int(num_ok_infeasible_bound));
+    // The bounds were rewritten in place
+    simplex_->onLpRewritten();
+  }
   if (num_true_infeasible_bound > 0)
     highsLogUser(log_options, HighsLogType::kInfo,
                  "Model has %d significant inconsistent bound(s): infeasible\n",
@@ -4005,6 +4017,7 @@ HighsStatus Highs::returnFromLexicographicOptimization(
     info_.invalidateDualKkt();
     this->solution_.value_valid = true;
     this->model_.lp_.col_cost_.assign(this->model_.lp_.num_col_, 0);
+    simplex_->onLpRewritten();
   }
   return return_status;
 }
@@ -4079,6 +4092,7 @@ HighsStatus Highs::multiobjectiveSolve() {
                               multi_linear_objective.coefficients[iCol];
     }
     lp.sense_ = ObjSense::kMinimize;
+    simplex_->onLpRewritten();
 
     multi_objective_log =
         std::unique_ptr<std::stringstream>(new std::stringstream());
@@ -4139,6 +4153,7 @@ HighsStatus Highs::multiobjectiveSolve() {
     lp.col_cost_ = linear_objective.coefficients;
     lp.sense_ =
         linear_objective.weight > 0 ? ObjSense::kMinimize : ObjSense::kMaximize;
+    simplex_->onLpRewritten();
     if (lp.isMip() && solution.value_valid) {
       HighsStatus set_solution_status = this->setSolution(solution);
       if (set_solution_status == HighsStatus::kError) {

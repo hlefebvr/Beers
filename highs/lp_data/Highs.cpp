@@ -1492,6 +1492,7 @@ HighsStatus Highs::calledOptimizeModel() {
     call_status =
         assessSemiVariables(model_.lp_, options_, made_semi_variable_mods);
     undo_mods = undo_mods || made_semi_variable_mods;
+    if (made_semi_variable_mods) simplex_->onLpRewritten();
     if (call_status == HighsStatus::kError) {
       setHighsModelStatusAndClearSolutionAndBasis(
           HighsModelStatus::kSolveError);
@@ -1506,6 +1507,7 @@ HighsStatus Highs::calledOptimizeModel() {
         bool made_semi_variable_mods = false;
         relaxSemiVariables(model_.lp_, made_semi_variable_mods);
         undo_mods = undo_mods || made_semi_variable_mods;
+    if (made_semi_variable_mods) simplex_->onLpRewritten();
       } else {
         highsLogUser(options_.log_options, HighsLogType::kError,
                      "Cannot solve MIQP problems with HiGHS\n");
@@ -1532,6 +1534,7 @@ HighsStatus Highs::calledOptimizeModel() {
       bool made_semi_variable_mods = false;
       relaxSemiVariables(model_.lp_, made_semi_variable_mods);
       undo_mods = undo_mods || made_semi_variable_mods;
+    if (made_semi_variable_mods) simplex_->onLpRewritten();
       highsLogUser(options_.log_options, HighsLogType::kInfo,
                    "Solving LP relaxation since solve_relaxation is true\n");
     } else {
@@ -3258,6 +3261,7 @@ HighsStatus Highs::changeObjectiveSense(const ObjSense sense) {
   if ((sense == ObjSense::kMinimize) !=
       (model_.lp_.sense_ == ObjSense::kMinimize)) {
     model_.lp_.sense_ = sense;
+    simplex_->onLpRewritten();
     // Nontrivial change
     clearDerivedModelProperties();
     invalidateModelStatusSolutionAndInfo();
@@ -3269,6 +3273,7 @@ HighsStatus Highs::changeObjectiveOffset(const double offset) {
   // Update the objective value
   info_.objective_function_value += (offset - model_.lp_.offset_);
   model_.lp_.offset_ = offset;
+  simplex_->onLpRewritten();
   presolved_model_.lp_.offset_ += offset;
   return returnFromHighs(HighsStatus::kOk);
 }
@@ -4405,6 +4410,7 @@ HighsStatus Highs::completeSolutionFromDiscreteAssignment() {
         lp.col_lower_[iCol] = primal;
         lp.col_upper_[iCol] = primal;
         lp.integrality_[iCol] = HighsVarType::kContinuous;
+        simplex_->onLpRewritten();
       }
     }
   }
@@ -4480,6 +4486,7 @@ HighsStatus Highs::completeSolutionFromDiscreteAssignment() {
   lp.col_lower_ = save_col_lower;
   lp.col_upper_ = save_col_upper;
   lp.integrality_ = save_integrality;
+  simplex_->onLpRewritten();
   // Handle the error return
   if (return_status == HighsStatus::kError) {
     highsLogUser(
@@ -5408,7 +5415,9 @@ HighsStatus Highs::returnFromOptimizeModel(const HighsStatus run_return_status,
     this->restoreInfCost(return_status);
 
     // Unapply any modifications that have not yet been unapplied
+    const bool had_mods = this->model_.lp_.hasMods();
     this->model_.lp_.unapplyMods();
+    if (had_mods) simplex_->onLpRewritten();
     //    undo_mods = false;
   }
 

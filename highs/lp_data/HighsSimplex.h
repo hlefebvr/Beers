@@ -59,6 +59,7 @@ class HighsSimplex : public BeersSimplexSolver {
   void onScaleRow(const HighsLp& lp, HighsInt row,
                   double scale_value) override;
   void onNewBasis() override;
+  void onLpRewritten() override {}
 
   HighsStatus formBasisAndFactor(HighsLpSolverObject& solver_object,
                                  bool only_from_known_basis) override;
