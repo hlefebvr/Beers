@@ -18,6 +18,7 @@
 #include "catch.hpp"
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpRouteTally.h"
 #include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersSimplex.h"
 #include "lp_data/HighsSimplex.h"
@@ -672,6 +673,93 @@ TEST_CASE("LpIfaceSimplexSolverOption", "[lp_iface]") {
   REQUIRE(lpNodeEngineFromOptions(highs.getOptions()) == LpNodeEngine::kNone);
   REQUIRE(createRoutedLpSolver(highs.getOptions())->kind() ==
           LpBackendKind::kDefault);
+}
+
+// A routed LP (createRoutedLpSolver) solves by the engine alone under
+// beers-lp and by the built-in alone under highs: the process tally's
+// built-in count stays 0 under the first, its engine counts (route offers,
+// engine workspaces, engine solves in solver objects) stay 0 under the
+// second.  A routed request leaves the options as they were.
+TEST_CASE("LpIfaceRoutedSolveCounts", "[lp_iface]") {
+  for (const char* selector : {"beers-lp", "highs"}) {
+    INFO("selector " << selector);
+    const bool engine = std::string(selector) == "beers-lp";
+    Highs host;
+    host.setOptionValue("output_flag", false);
+    REQUIRE(host.setOptionValue("bilevel_simplex_solver", selector) ==
+            HighsStatus::kOk);
+    std::unique_ptr<LpSolverInterface> lp =
+        createRoutedLpSolver(host.getOptions());
+    REQUIRE(lp->loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
+    const HighsOptions before = HighsLpBackend::from(lp.get())->highs().getOptions();
+    LpRouteCounts c0, c1;
+    lpRouteTallyRead(c0);
+    LpSolveResult result;
+    LpSolveRequest request;
+    request.hints = kLpHintBilevelPairTree;
+    request.time_limit = 100.0;
+    request.iteration_limit = 100000;
+    request.objective_cutoff = 1e9;
+    request.method = LpMethod::kDualSimplex;
+    REQUIRE(lp->solve(request, result) == LpReturn::kOk);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    const double optimum = result.objective;
+    for (LpIndex j = 0; j < 8; ++j) {
+      // a node's bound change and its re-solve, then the parent's bounds
+      LpModel model;
+      REQUIRE(lp->getModel(model) == LpReturn::kOk);
+      const double lower = model.col_lower[j], upper = model.col_upper[j];
+      const double mid = std::isfinite(upper) ? 0.5 * (lower + upper)
+                                              : lower + 1.0;
+      REQUIRE(lp->changeColBounds(1, &j, &lower, &mid) == LpReturn::kOk);
+      REQUIRE(lp->solve(request, result) != LpReturn::kError);
+      REQUIRE(lp->changeColBounds(1, &j, &lower, &upper) == LpReturn::kOk);
+      REQUIRE(lp->solve(request, result) == LpReturn::kOk);
+      REQUIRE(result.status == LpStatus::kOptimal);
+      REQUIRE(std::abs(result.objective - optimum) <=
+              1e-7 * (1.0 + std::abs(optimum)));
+    }
+    // A reader's reference stays valid and unchanged while the other
+    // vectors are read, the duals formed or made mutable (the lazy export
+    // never moves a vector a reader holds)
+    {
+      const std::vector<double>& x = lp->colValues();
+      const std::vector<double> x_copy = x;
+      const std::vector<double>& y = lp->rowDuals();
+      const std::vector<double> y_copy = y;
+      (void)lp->colDuals();
+      (void)lp->rowValues();
+      std::vector<double>& z = lp->mutableColDuals();
+      REQUIRE(z.size() == size_t(lp->numCols()));
+      REQUIRE(x == x_copy);
+      REQUIRE(y == y_copy);
+      REQUIRE(lp->colValues() == x_copy);
+    }
+    lpRouteTallyRead(c1);
+    int64_t offered = 0;
+    for (int k = 0; k < kLpRouteClassCount; ++k)
+      offered += c1.cls[k].offered - c0.cls[k].offered;
+    const int64_t builtin = c1.builtin_simplex_solves - c0.builtin_simplex_solves;
+    const int64_t seam = c1.seam_simplex_solves - c0.seam_simplex_solves;
+    const int64_t loads = c1.workspace_loads - c0.workspace_loads;
+    if (engine) {
+      REQUIRE(builtin == 0);
+      REQUIRE(offered > 0);
+    } else {
+      REQUIRE(builtin > 0);
+      REQUIRE(offered == 0);
+      REQUIRE(seam == 0);
+      REQUIRE(loads == 0);
+    }
+    // The request's limits, method and cutoff never reached the options
+    const HighsOptions& after = HighsLpBackend::from(lp.get())->highs().getOptions();
+    REQUIRE(after.time_limit == before.time_limit);
+    REQUIRE(after.objective_bound == before.objective_bound);
+    REQUIRE(after.simplex_iteration_limit == before.simplex_iteration_limit);
+    REQUIRE(after.simplex_strategy == before.simplex_strategy);
+    REQUIRE(after.solver == before.solver);
+    REQUIRE(after.presolve == before.presolve);
+  }
 }
 
 TEST_CASE("LpIfaceForwardingBitwise", "[lp_iface]") {

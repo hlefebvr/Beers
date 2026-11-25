@@ -7,10 +7,12 @@ LP engine (`BeersSimplex`, `beers/lp_iface/BeersSimplex.{h,cpp}`). The
 object builds the one its `bilevel_simplex_solver` option selects
 ([Selection](#selection)), so with `beers-lp` every simplex solve of every
 solver object goes to the engine, and with `highs` every one goes to the
-built-in. Above the object the composite LP backend (`beers/lp_iface/`,
-see [lp_solver_interface.md](lp_solver_interface.md) and
-[beers_lp.md](beers_lp.md)) still answers the hinted LP classes itself;
-what it passes down now reaches the object's own simplex solver.
+built-in. The engine implementation also holds the engine's routes
+(`BeersLpRoutes`, [Routes at the seam](#routes-at-the-seam)): an LP whose
+solver object has a route class set answers the hinted LP classes of
+[beers_lp.md](beers_lp.md) inside `Highs::resolve`, and the LP interface
+above it ([lp_solver_interface.md](lp_solver_interface.md)) is the HiGHS
+adapter alone for both selector values.
 
 ## Classes
 
@@ -118,13 +120,17 @@ for a writer missed in this table (the matrix it cannot compare).
 
 #### What an implementation with an edit log gets
 
-The composite above the object (`BeersLpBackend`) keeps its edit log in
-`DirtySet` (`beers/lp_iface/BeersLpEditLog.h`): per kind (columns, rows,
-costs) the indices edited since the last solve, the values read from the
-model at the next solve, an overflow past a quarter of `n + m`, and a
-remap on row deletion. The hooks carry everything it records today:
+The engine's routes keep their edit log in `DirtySet`
+(`beers/lp_iface/BeersLpEditLog.h`): per kind (columns, rows, costs) the
+indices edited since the last solve, the values read from the model at the
+next solve, an overflow past a quarter of `n + m`, and a remap on row
+deletion. The engine implementation feeds it from the hooks (until the
+routes moved behind the object, the composite LP backend above it fed it
+from its own edit calls, named in the middle column). A set of entries
+reaches the cost and bound hooks in the caller's order (`order`), so the
+log lists them as the caller wrote them:
 
-| hook | composite call today | what the hook gives |
+| hook | the routes' call | what the hook gives |
 |---|---|---|
 | `onChangeColBounds`, `onChangeRowBounds` | `changeColBounds[Range]` / `changeRowBounds[Range]`: `noteEdits(cols/rows, set)` or `noteEditRange(from, to)` on the node route and the cleanup lane | the index collection (set, interval or mask) and the new bounds in `lp` |
 | `onChangeCosts` | `changeColCosts[Range]`: `noteCostEdits()` and the lane's cost kind | the index collection and the new costs in `lp` |
@@ -133,7 +139,7 @@ remap on row deletion. The hooks carry everything it records today:
 | `onAddCols` | `addCols`: carry the basis, new columns nonbasic at a bound | costs and bounds as the tail of `lp`, the new columns in `new_cols`, the object's statuses for them in `basis` |
 | `onDeleteRows` | `deleteRows{Range,Mask}`: delete in place, `DirtySet::remap` | the deleted rows in the old index space and the old row count (`dimension_`) |
 | `onDeleteCols` | `deleteCols{Range,Mask}`: carry the basis without the deleted columns | the deleted columns in the old index space |
-| `onScaleCol`, `onScaleRow` | no composite call (not in its interface) | index and factor |
+| `onScaleCol`, `onScaleRow` | none (not in the LP interface) | index and factor |
 | `onNewBasis` | `setBasis`: mark the lanes cold, restore a kept state or abandon | the new basis is the object's `basis_` |
 | `clear`, `invalidate` | `clearSolverState`: drop the engine state | - |
 
@@ -207,20 +213,33 @@ direct-path predicate for it.
 | field | meaning | completed by `Highs::resolve` with |
 |---|---|---|
 | `entry` | `BeersSimplexEntry::kRun` or `kOptimizeLp`: the entry the caller would call otherwise | - |
-| `hints` | the caller's class and context bits (the upper interface's hint bits), opaque to the object; filled by the adapter, read by no implementation yet | - |
+| `hints` | the caller's class and context bits (the upper interface's hint bits), opaque to the object; the engine implementation's routes choose by them | - |
+| `start`, `presolve`, `method` | the caller's start (`kWarm`, or `kCold`: basis and solver state discarded first), explicit presolve choice and simplex method; under the built-in they act through the options the caller set | - |
 | `time_limit` | wall seconds left for this solve | what `time_limit` leaves of the object's run time |
 | `iteration_limit` | simplex iterations for this solve | `simplex_iteration_limit` |
 | `objective_cutoff` | in the model's sense | `objective_bound` (the smaller when minimising, the larger when maximising) |
+| `work_stop`, `work_clock`, `work_clock_data` | a stop on the caller's work clock, read through `work_clock` (the object's work counters included) | - |
+| `interrupt` | a flag another thread raises | - |
+| `callback_required` | the caller's callback must see every iteration: an own path that does not poll it leaves the request to the skeleton | - |
+| `set_up`, `set_up_data` | the caller's set-up of the options and the callback for a solve that reads them (below) | - |
 
 The completed request is the single truth for an implementation's
 limits: it reads its limits from it only, whether the caller set them in
 the request or only as options. Other options (tolerances, strategy,
-`objective_target`) it reads from `state.options`. The work stop and the
-interrupt flag are not request fields: they act through the object's
-simplex interrupt callback (the adapter's `armCallback`), which an
-implementation polls (below). A preferred start is not a field either:
-the adapter has no producer for one; it comes with the kept-state methods
-of the engine implementation.
+`objective_target`) it reads from `state.options`. On the skeleton and
+the direct path the work stop and the interrupt flag act through the
+object's simplex interrupt callback (the adapter's `armCallback`), which
+an implementation polls (below); the routes read them from the request.
+
+`set_up` lets a caller leave the options alone for a solve that does not
+read them. The adapter passes it for a routed simplex request instead of
+writing the request's limits, method and presolve choice into the options
+and arming its callback (two option-name scans per field and solve,
+restored after): `Highs::resolve` calls it (begin, then end on every exit)
+before an implementation that does not take the request's hints, and the
+engine implementation calls it only around a solve by the skeleton or the
+direct path, never for an answer of its routes. A failed set-up is a
+`kError` solve with no side effect.
 
 ### When the skeleton may be skipped
 
@@ -251,9 +270,10 @@ vectors are kept at their exact sizes by every load and edit
 (`exactResizeModel`), and no task scheduler or profiling is set up (an
 implementation that needs either takes the skeleton). When the predicate
 is false the implementation must go through the skeleton. The two scans
-are O(n + m + nnz) per call; they are evaluated only for an implementation
-that may answer directly, and caching them across edits is the engine
-implementation's measurement to make.
+are evaluated only for an implementation that may answer directly; the
+object keeps both across solves (the crossed count updated by each bound
+edit, the large-value result dropped by a matrix edit or a change of
+`large_matrix_value`), so a call costs O(1) after the first.
 
 ### Who sets what on a direct answer
 
@@ -375,15 +395,67 @@ cutoff) and calls `resolve` wherever it solves an LP by simplex: an
 explicit dual or primal simplex method, or the default method with
 `solver` = `simplex` or `choose`, without centring or iCrash (which
 overrides any method); interior point, first-order and iCrash solves keep
-`run()` / `optimizeLp()`. The raw hand-out's native re-solve does the same.
-The composite above it (`BeersLpBackend`) keeps answering hinted solves
-itself; what it passes down (unhinted and unshaped requests) reaches
-`resolve` on the adapter's object, whose simplex solver under `beers-lp` is
-`BeersSimplex`, which answers directly when the object admits it.
+`run()` / `optimizeLp()`. On an LP whose solver object takes hinted
+requests (a route class set, [Routes at the seam](#routes-at-the-seam))
+every request goes to `resolve`, whatever its method, so the routes see
+it first; under `beers-lp` the object's simplex solver is `BeersSimplex`,
+which answers by its routes, directly when the object admits it, or
+through the skeleton.
 
 `Highs::simplexSolver()` gives const access for inspection: the unit tests
 read the built-in's call counts, the completed request and the direct-path
 decision, and `BeersSimplex::counts()`, through it.
+
+## Routes at the seam
+
+The engine's routes (`BeersLpRoutes`, `beers/lp_iface/BeersLpRoutes.{h,cpp}`:
+the node route with its kept states and start store, the edit log, the
+cleanup and face lanes, the cold and heuristic classes, the recovery
+chain, the tolerance claims and the unanswered contract of
+[beers_lp.md](beers_lp.md)) live inside the engine implementation, one
+instance per solver object. They exist only on an object whose class asks
+for them:
+
+| type | meaning |
+|---|---|
+| `BeersSimplexClass` | the object's class: `lanes` (`kBeersSimplexLaneStates` = the node route's states, `kBeersSimplexLaneCleanup` = the cleanup lane), `owner` (the tally class of an auxiliary LP), `report_level`. `Highs::setSimplexClass` hands it to the implementation (`setClass`); the built-in ignores it, so under `highs` no class builds anything |
+| `BeersSimplexObject` | what `bind` gives the implementation once: the object, its LP, options, model status, solution, basis, the held-back parts and the presolve work counter, so the routes' host reads and writes the object between solves (edits, basis reads, services) |
+| `BeersSimplexAnswerNote` | how the last solve was answered: `kGeneric` (skeleton or direct path), `kOwn` (the routes answered; `work_stop` when a work stop ended it, `max_step_work`) or `kUnanswered` (no status, no solution until the next solve) |
+| `BeersSimplexStartTag` | the tag a kept engine state is known by (`kind`, `tags[2]`) and a pointer to the caller's holder, moved in and out around the call (never copied: the start store reads the holder's count as the state's liveness) |
+
+The routes reach the object through `BeersLpRouteHost`, which the engine
+implementation provides: model views, solve defaults and the resolved
+method, the object's basis as the routes' store (`store_`, kept apart
+while the routes hold the basis), the LP presolve and postsolve of the
+cold route as a service without a solve (its work booked into the
+object's presolve work counter), the clear of the object's solver state
+and the caller's effort clock. On `Highs::resolve` the engine
+implementation hands every request to the routes first; what they do not
+take (`kNotTaken`) goes to the direct path or the skeleton (with the
+caller's set-up, above), and the routes follow its answer. Edits reach
+the routes from the hooks as before and after pairs with the dimensions
+passed explicitly.
+
+### Object methods
+
+| method | caller |
+|---|---|
+| `setSimplexClass` / `simplexClass` / `simplexTakesHints(hints)` | the adapter's route set-up (`setRouteClass`, `enableCleanupLane`, `setAuxiliaryClass`, `setReportLevel`) and its routing query (`routesHints`) |
+| `simplexAnswerNote` | the adapter's `fillResult` (route, work limit, unanswered) and `currentSolveState` |
+| `getSolutionVector(which)` / `mutableSolutionVector(which)` | the adapter's vector getters: a view of the routes' or the held answer, no export, no copy |
+| `primalValuesValid`, `dualValuesValid`, `basisValid` | flag reads that export nothing |
+| `simplexAnswerObjective` | the adapter's `objectiveValue` while the routes hold the answer |
+| `getBasisTag` / `setBasis(basis, tag)` | the adapter's `getBasis` / `setBasis`: the basis payload a later `setBasis` hands back; the routes restore a kept state by its tag before the object checks and installs the basis |
+| `keepSimplexStart`, `releaseSimplexStart`, `preferSimplexStart` | the adapter's `keepStart`, `releaseStart`, `preferStart` (the tree search's queued nodes) |
+| `simplexRetainedBytes` | the adapter's `retainedBytes` (the tree-memory limit; read from other threads) |
+| `putRetainedIterate(hints)` / `retainedIterateSaved` | the adapter's `saveIterateForHints` / `hintedIterateSaved` (the probe's checkpoint) |
+| `deferSimplexDualExport` | the adapter's `deferDualExport` |
+| `shareSimplexDataFrom` | the adapter's `clone`: the copy shares the engine's LP table |
+| `dropSimplexRetainedStates` | the adapter's option setters and `notifyExternalChange` |
+| `simplexCrossedBounds`, `directSimplexPathAdmissible` | the routes' host (the crossed count is kept exact across bound edits; the large-value scan is cached until a matrix edit) |
+
+`HighsLpBackend::routes()` gives the routes to tests and diagnostics (the
+request dump's engine counters, the routes report); no solve path uses it.
 
 ## Ownership and lifetime
 
@@ -505,7 +577,7 @@ the built-in's work clocks) pin their process the same way.
 | `basisCondition` | Hager's estimate of `||B^-1||_1` times `||B||_1` (exact: one solve per column), as the built-in computes it, on the unscaled basis matrix |
 | rays | both records are cleared at the start of every `solve` and `resolve`; an Infeasible answer records the engine's verified Farkas ray as the dual ray's values (the object's convention: the engine's multipliers negated), an Unbounded answer the engine's certified primal ray. The object reads the dual ray through `dualRaySparse` (never through `basisInverseRow`, which always gives a row of `B^-1`) and the values; the IIS reads the values. The rays are not a row of `B^-1` of the final basis |
 | `putIterate` / `getIterate` | an engine checkpoint of the live state; restored as the live state when the LP is unchanged in structure, else its basis is the start of the next solve |
-| clocks | `cumulativeSyntheticTick` = the engine's iteration solve work at the node route's calibration (`kBeersLpTickScale`); `cumulativeBuildSyntheticTick` = the basis-matrix entries of each basis installed for the object (`formBasisAndFactor`); refactors inside a solve and pricing scans are not booked apart (`cumulativeScanWork` stays 0) |
+| clocks | `cumulativeSyntheticTick` = the engine's iteration solve work at the node route's calibration (`kBeersLpTickScale`), its own solves' and the routes' answers' together (the routes charge each answer all-in: its iterations, refactors and pricing at that scale, the same charge the caller's effort clock books); `cumulativeBuildSyntheticTick` = the basis-matrix entries of each basis installed for the object (`formBasisAndFactor`); refactors inside a solve and pricing scans are not booked apart (`cumulativeScanWork` stays 0) |
 | `hasInvert` and the services on it | never for the presolved LP: a factor of the presolved LP (after a presolved solve whose postsolve fails, say) is not served for the incumbent LP |
 | `retainedDataOk`, `factorRowCompatible` | true unless a live factor has another row count |
 
@@ -514,7 +586,7 @@ Unavailable, answered as such:
 | service | caller's observable behaviour |
 |---|---|
 | ranging (`getRanging`) | `kError` with the log line "Ranging is not available with bilevel_simplex_solver = beers-lp" |
-| dual edge weights (`getDualEdgeWeights`) | `nullptr`, as the composite answers when the engine holds the state |
+| dual edge weights (`getDualEdgeWeights`) | `nullptr`, as the routes answer when the engine holds the state |
 | primal phase 1 duals (`getPrimalPhase1Dual`) | an empty vector (its only reader, in `HighsIis`, sits behind a constant-false assertion) |
 | hot start (`getHotStart`) | a record with `valid = false` |
 | simplex statistics (`getSimplexStats`, `reportSimplexStats`) | a record with `valid = false`; the report says statistics are not available |
@@ -545,7 +617,7 @@ fails on any other use. The field can go once the built-in owns its
 Under `bilevel_simplex_solver=highs` the interface is a forwarding layer:
 trees, iteration counts, tick clocks and log lines are unchanged. Under
 `beers-lp` every solve that reaches a solver object's simplex solver is an
-engine solve: the solves the composite passes down, the interior point
+engine solve: the routes' answers, the solves they leave to the object, the interior point
 clean-ups (`mip_lp_solver=ipm`), sub-MIP and auxiliary objects, plain LPs
 and MIPs through the `highs` binary, and the bases a caller sets with
 `setBasis` that need a repair. Where such solves or repairs occur the trees

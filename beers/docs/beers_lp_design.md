@@ -724,6 +724,6 @@ direct. Both change the call path only (bitwise); together B&B 0.991
 against the out-of-line form (2026-11-13). The `primalPhase2()` and
 `MinorBuilder::run` steps stay out of line: they measured no cost.
 
-Composite units (`beers/lp_iface/`, private to `BeersLpBackend`, the adapter
-that drives the engine) and the MIP-side
+Route units (`beers/lp_iface/`, private to `BeersLpRoutes`, the routes
+that drive the engine behind the solver object) and the MIP-side
 units that drive the routes: [beers_lp.md, section 1.2](beers_lp.md#12-files-and-classes).

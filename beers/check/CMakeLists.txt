@@ -1656,9 +1656,24 @@ if(BUILD_BEERS)
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_builtin_simplex_zero.py"
             --solver "$<TARGET_FILE:beers>" --threads 2
             --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interKP-400-100-4-3")
+  # Under highs the converse: no LP of the run reaches the engine (no route
+  # offer, no engine workspace, no engine solve in a solver object), with
+  # the LPs that carry routed hints (both relaxations, two threads).
+  add_test(NAME beers_simplex_never_engine_highs_miplp
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_builtin_simplex_zero.py"
+            --solver "$<TARGET_FILE:beers>" --relaxation mip-lp
+            --simplex-solver highs
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+  add_test(NAME beers_simplex_never_engine_highs_j2
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_builtin_simplex_zero.py"
+            --solver "$<TARGET_FILE:beers>" --threads 2 --simplex-solver highs
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interKP-400-100-4-3")
   set_tests_properties(beers_simplex_never_builtin_ipm
                        beers_simplex_never_builtin_miplp
-                       beers_simplex_never_builtin_j2 PROPERTIES TIMEOUT 300)
+                       beers_simplex_never_builtin_j2
+                       beers_simplex_never_engine_highs_miplp
+                       beers_simplex_never_engine_highs_j2
+                       PROPERTIES TIMEOUT 300)
 
   foreach(_case "benchmark-interdiction/interKP-400-100-4-3"
                 "benchmark-interdiction/general20-20-20-20-20-2")
