@@ -68,14 +68,14 @@ static double possInfProduct(double poss_inf, double value) {
 }
 
 HighsStatus getRangingData(HighsRanging& ranging,
-                           HighsLpSolverObject& solver_object) {
+                           HighsLpSolverObject& solver_object,
+                           HEkk& ekk_instance) {
   ranging.clear();
   if (solver_object.model_status_ != HighsModelStatus::kOptimal) {
     highsLogUser(solver_object.options_.log_options, HighsLogType::kError,
                  "Cannot get ranging without an optimal solution\n");
     return HighsStatus::kError;
   }
-  HEkk& ekk_instance = solver_object.ekk_instance_;
   if (!ekk_instance.status_.initialised_for_solve) {
     highsLogUser(solver_object.options_.log_options, HighsLogType::kError,
                  "Cannot get ranging without a valid Simplex instance\n");

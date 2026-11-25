@@ -43,6 +43,40 @@ class HighsSimplex : public BeersSimplexSolver {
                   double scale_value) override;
   void onNewBasis() override;
 
+  HighsStatus formBasisAndFactor(HighsLpSolverObject& solver_object,
+                                 bool only_from_known_basis) override;
+  bool hasInvert() const override;
+  const HighsInt* basicIndex() const override;
+  bool isNonbasic(HighsInt var) const override;
+  void basisSolve(const HighsLp& lp, HVector& vector, bool transpose) override;
+  void basisInverseRow(const HighsLp& lp, HighsInt row, double value,
+                       HVector& row_ep) override;
+  double basisCondition(const HighsLp& lp, bool exact,
+                        bool report) const override;
+
+  HighsRayRecord& dualRayRecord() override;
+  HighsRayRecord& primalRayRecord() override;
+  void clearRayRecords() override;
+
+  bool hasIterateToGet() const override;
+  void putIterate() override;
+  HighsStatus getIterate(HighsLp& lp, HighsBasis& basis) override;
+  const double* dualEdgeWeights() const override;
+  const std::vector<double>& primalPhase1Dual() const override;
+  const HotStart& hotStart() const override;
+
+  HighsStatus ranging(HighsLpSolverObject& solver_object,
+                      HighsRanging& ranging) override;
+
+  double cumulativeSyntheticTick() const override;
+  double cumulativeBuildSyntheticTick() const override;
+  double cumulativeScanWork() const override;
+  const HighsSimplexStats& stats() const override;
+  void reportStats(FILE* file) const override;
+
+  bool retainedDataOk(const HighsLp& lp) const override;
+  bool factorRowCompatible(HighsInt num_row) const override;
+
  private:
   // Keeps the simplex basis's nonbasic moves in step with the object's
   // basis statuses after a bound change

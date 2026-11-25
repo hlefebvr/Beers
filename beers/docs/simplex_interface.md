@@ -117,6 +117,45 @@ postsolve, in `optimizeModel` and `callRunPostsolve`), `kIpmCleanup`
 `kPrimalSettle` (the primal solve that settles presolve's
 unbounded-or-infeasible verdict). The built-in ignores the kind.
 
+### Services: factor, rays, iterate, ranging, clocks, checks
+
+| family | method | object caller | built-in |
+|---|---|---|---|
+| basis and factor | `formBasisAndFactor(solver_object, only_from_known_basis)`: for an alien (or invalid but useful) basis it only repairs the object's basis and returns ok without a factor; otherwise it installs and factors the basis | alien `setBasis` (repair), `getBasicVariablesInterface` without an invert (install and factor) | `formSimplexLpBasisAndFactor`, now defined in `HighsSimplex.cpp` (still declared in `HighsSolution.h`, where `solveLpSimplex` calls it) |
+| | `hasInvert()` | `hasInvert`, the invert gates of the basis-inverse, basis-solve, reduced row / column and `getKappa` calls, `putIterate`, the rays, IIS | `status_.has_invert` |
+| | `basicIndex()` | `getBasicVariablesArray`, `getBasicVariablesInterface`, the primal ray | `basis_.basicIndex_` |
+| | `isNonbasic(var)` | the primal ray's debug check of its entering variable | `basis_.nonbasicFlag_` |
+| factor solves | `basisSolve(lp, vector, transpose)` | `basisSolveInterface` (all dense basis solves, the ray computations) | NLA pointers for `lp`, then `btran` / `ftran` with expected density 1 |
+| | `basisInverseRow(lp, row, value, row_ep)` | `getBasisInverseRowSparse` (value 1), `getDualRaySparse` (the ray's row and sign) | `btran` of `value * e_row` with the built-in's own row density estimate |
+| | `basisCondition(lp, exact, report)` | `getKappa` | `computeBasisCondition` |
+| rays | `dualRayRecord()`, `primalRayRecord()` (records by reference), `clearRayRecords()` | `getDualRaySparse`, `getDualRayInterface`, `getPrimalRayInterface`, IIS, `clearRayRecords` | `dual_ray_record_`, `primal_ray_record_` |
+| iterate and warm data | `hasIterateToGet()`, `putIterate()`, `getIterate(lp, basis)` | `putIterate`, `getIterate` | `initialised_for_new_lp`, `putIterate`, `getIterate` + `getHighsBasis` |
+| | `dualEdgeWeights()`, `primalPhase1Dual()`, `hotStart()` | `getDualEdgeWeights`, `getPrimalPhase1Dual`, `getHotStart` | as before |
+| ranging | `ranging(solver_object, ranging)` | `getRangingInterface` | `getRangingData`, which now takes the built-in's `HEkk` as an argument |
+| clocks and statistics | `cumulativeSyntheticTick()`, `cumulativeBuildSyntheticTick()`, `cumulativeScanWork()`, `stats()`, `reportStats(file)` | the `Highs` getters of the same names | HEkk's counters |
+| consistency checks | `retainedDataOk(lp)`, `factorRowCompatible(num_row)` | `optimizeModel` (assert), `returnFromHighs` | `debugRetainedDataOk`; `lpFactorRowCompatible` when a factor is held (true otherwise) |
+
+The basis solves keep their densities: the dense solves use 1 as before,
+the unit-vector row solves the built-in's own estimate.
+
+Still built-in-shaped, for the second implementation to honour or change:
+
+- `solve`, `formBasisAndFactor` and `ranging` take the
+  `HighsLpSolverObject`, which still carries the built-in's instance
+  (`ekk_instance_`, read by `solveLpSimplex`); that field is to be removed
+  when the second implementation arrives.
+- The ray records are the built-in's `HighsRayRecord`, returned as mutable
+  references that the object writes computed ray values into; around the
+  cost change of the dual-ray re-solve the object saves and restores the
+  primal ray record, because the built-in clears its ray records on new
+  costs.
+- `hasIterateToGet()` means "initialised for a new LP" (the built-in's
+  gate for `getIterate`), not "an iterate was put".
+- The pointers from `basicIndex()` and `dualEdgeWeights()` stay valid until
+  the next solve, factor, edit or clear.
+- `stats()` and `hotStart()` return the built-in's own structures
+  (`HighsSimplexStats`, `HotStart`).
+
 ## Ownership and lifetime
 
 - The object owns the model, `basis_`, `solution_`, `info_`,
@@ -145,14 +184,17 @@ unbounded-or-infeasible verdict). The built-in ignores the kind.
 | retained-data lifecycle around the presolved LP | `Highs::optimizeModel`: the LP names, `clear` before the presolved LP and when no postsolve follows, the pivot threshold handed to the clean-up solve, `invalidate` before the clean-up solve and when the caller finishes an interior point solve; `Highs::callRunPostsolve`: `invalidate` and the LP name |
 | solver object | the four `HighsLpSolverObject` constructions (`callSolveLp`, alien `setBasis`, `getBasicVariablesInterface`, `getRangingInterface`) |
 | model edits and the simplex basis | every edit in `HighsInterface.cpp` (adds, deletes, costs, bounds, coefficient, scaling), `clearSolver`, `invalidateEkk`, `newHighsBasis` |
+| factor, rays, iterate, ranging, clocks, checks | every remaining use, see the services table |
 
-Still direct `ekk_instance_` accesses, to move later: basis install and factor
-(`formSimplexLpBasisAndFactor`, `hasInvert`, basic index), factor solves
-and the tableau gates, basis condition; ray records; iterate and warm data
-(`putIterate` / `getIterate`, edge weights, phase-1 duals, hot start);
-ranging; tick clocks and simplex statistics; the debug consistency checks.
-Each of these keeps its current body when it moves; the interface grows
-one method family at a time.
+Outside `highs/simplex/`, `ekk_instance_` is now named only where the
+built-in needs it: the member of `Highs`, the built-in's construction and
+the built-in itself (`HighsSimplex.{h,cpp}`), and the
+`HighsLpSolverObject` field with the object's four constructions of the
+solver object, because `solveLpSimplex` (`highs/simplex/HApp.h`) and
+`formSimplexLpBasisAndFactor` read the instance from it. The ctest
+`beers_simplex_interface_access` (`beers/check/check_simplex_access.py`)
+fails on any other use. The field can go once the built-in owns its
+`HEkk`.
 
 ## Behaviour
 
