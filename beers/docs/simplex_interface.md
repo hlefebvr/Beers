@@ -93,14 +93,28 @@ a sense flip negates its costs and duals), `changeColsIntegrality` (no
 simplex reads integrality: an LP solve ignores it) and `passHessian` (QP
 data; it calls `clearSolver`, which reaches the solver as `clear()`).
 
-The object also writes its LP in place without a hook inside some of its
-entries: infinite-cost handling around a solve, user objective and bound
-scaling, the fixed-discrete solve of a solution's completion, the
-multi-objective blend, the dual-ray re-solve's zero costs restored after
-it. Each of those entries solves through the skeleton, so the engine
-implementation compares every bound and cost with its state on skeleton
-solves and on the first direct answer after one; its edit log is trusted
-only between direct answers.
+The object also rewrites its LP in place outside the edit functions. Each
+such writer calls `onLpRewritten()` (an implementation with a copy of the
+LP reloads it; the built-in, which reads the LP at every solve, ignores it):
+
+| writer | what it rewrites |
+|---|---|
+| `userScaleModel` (user objective / bound scaling and unscaling around `run`) | matrix values, costs, bounds |
+| `handleInfCost`, `restoreInfCost` | costs and bounds of infinite-cost columns |
+| `infeasibleBoundsOk` | bounds crossed within the tolerance |
+| `assessSemiVariables` (its three call sites), `unapplyMods` | semi-variable bounds and types |
+| `completeSolutionFromDiscreteAssignment` (fix and restore) | bounds and types of the fixed columns |
+| `multiobjectiveSolve` (blend; each lexicographic objective), `returnFromLexicographicOptimization` | costs, offset, sense |
+| `getDualRayInterface` (costs restored after the zero-cost re-solve) | costs |
+| `changeObjectiveSense`, `changeObjectiveOffset` | sense, offset |
+
+Not writers of the incumbent LP: `passModel` / `clearModel` (they reach the
+solver through `clear()`), presolve and postsolve (the presolved LP is a
+separate object; postsolve writes the solution and basis), `getFixedLp`
+(a copy), `removeRowsOfCountOne` (a model about to be passed). The edit
+functions themselves reach their hooks. The engine implementation also
+compares every bound and cost with its state on skeleton solves, as a net
+for a writer missed in this table (the matrix it cannot compare).
 
 #### What an implementation with an edit log gets
 
@@ -416,8 +430,21 @@ knows the concrete backends. So the engine layer depends on the interface,
 `highs/` on the hook only. That translation unit is linked whenever the
 MIP layer is (it builds every routed LP), so a static library keeps the
 registration as well. The engine layer is compiled into every build of the
-library; were the factory not registered, `beers-lp` would build the
-built-in.
+library: the `highs` binary links `libhighs` (shared by default), and the
+Python module (`highspy`, `HIPO_PYTHON`) links the same `highs` target;
+in a static link the registration's translation unit is pulled in through
+the MIP layer (not built or checked here). Without a registered factory `beers-lp` builds
+`BeersSimplexUnregistered`: every solve and basis install fails with
+`kError` and the log line "no Beers LP engine is registered", never a
+built-in solve; an object built before the registration (during static
+initialisation, say) re-selects at every solve entry and so takes the
+engine at its first solve after it.
+
+**While a solve runs.** A user callback may change the option during a
+call into the simplex solver; the object does not rebuild then (it would
+delete the running solver): the rebuild happens at the next solve entry
+(`callSolveLp`, `resolve`, a basis install). Rejecting the change was not
+chosen: `setOptionValue` from a callback is legal for every other option.
 
 **Objects inside a run.** Every solver object takes the selector of its
 host: options passed on (`passOptions`, sub-MIPs, clones, PADM blocks) carry
@@ -425,7 +452,10 @@ it, and the LP factories that build an object for a host without passing
 its options (`createRoutedLpSolver`, the auxiliary-LP factories, the SD
 root probe and extended formulation, the root race and recovery lanes, the
 repair LP) give the object the host's value (`selectHostSimplexSolver`,
-`HighsLpBackend.h`). The route tally checks it: under `highs` the LP routes
+`HighsLpBackend.h`); so do the object's own helper objects (the
+ill-conditioning LP, the `repairSolution` clone of the callback, the
+analytic centre's object, the QP solver's phase-1 LP through its
+settings). The route tally checks it: under `highs` the LP routes
 block shows no engine solve in a solver object (ctests
 `beers_lp_builtin_simplex_*_highs_bnb`, which forbid the block), under
 `beers-lp` no built-in solve (`beers_simplex_never_builtin_*`).
@@ -438,8 +468,8 @@ the same through a helper (`check/TestCAPIPin.cpp`), and the instance tests
 pass `bilevel_simplex_solver=highs` in their options file. The same unit
 tests run against the engine with `unit_tests --simplex-solver beers-lp`
 (ctest `beers_lp_conformance_highs_suite`, label `beers_lp_conformance`):
-375 of the 395 cases conform; the 20 left out check what only the built-in
-does: unavailable services (`Ranging-min`, `Ranging-max`, `simplex-stats`,
+375 of the 395 cases conform (the 16 ray cases: 11); the 20 left out check
+what only the built-in does: unavailable services (`Ranging-min`, `Ranging-max`, `simplex-stats`,
 `LpIfaceTableau`, `LpIfaceConformanceTableau`), the built-in's iteration
 counts (`filereader-edge-cases`, `get-fixed-lp`, `check-set-lp-solution`),
 its vertex among optimal ones with costs below the dual tolerance
@@ -466,14 +496,17 @@ the built-in's work clocks) pin their process the same way.
 | `resolve` | the direct path when `direct_path_admissible`: warm from its own state with the bound and cost edits of its edit log (complete only from a direct answer on: the skeleton's entries write the LP in place without a hook, so the first direct answer after one compares every bound and cost), else from the object's basis; limits of the completed request; the run clock started; info written as the skeleton writes it (`lpKktCheck` on the answer's vectors); every part held back and exported on demand. Otherwise the skeleton (`run()` / `optimizeLp()`), whose solves reach `solve(kind)` |
 | edit hooks | bound and cost edits feed the edit log (`DirtySet`); adds, deletes, a coefficient and scaling mark the LP for a reload (start from the object's basis, which the object keeps in step); sense and offset are compared at each solve (no hook needed), integrality is not part of an LP solve |
 | `onNewBasis` | the next solve starts from the object's basis unless it has the engine state's statuses |
+| `onLpRewritten` | reload at the next solve (the ray records stay: the rewrites around a solve leave its answer standing) |
+| `onAddRows` | the rows are appended to the loaded LP in place (`DualSimplex::appendRows`: new basic logicals, the state stays warm) when the engine holds the incumbent's state; otherwise a reload |
 | `clear` / `invalidate` | drop the engine (and the held answer, the saved iterate) / mark its state unusable |
 | `formBasisAndFactor` | installs the object's basis in the engine; an alien basis (any statuses of the LP's dimensions, also one without a basic variable or a singular one) is completed and repaired by the engine's factor and written back; an exact basis must factor as it is |
 | `hasInvert`, `basicIndex`, `isNonbasic` | from the engine's live state |
 | `basisSolve`, `basisInverseRow` | the engine's solves in original units, mapped to the object's basis matrix (logical column `+e_i` against the engine's `-e_i`: the entries of basic logicals change sign) |
 | `basisCondition` | Hager's estimate of `||B^-1||_1` times `||B||_1` (exact: one solve per column), as the built-in computes it, on the unscaled basis matrix |
-| rays | an Infeasible answer records the engine's verified Farkas ray as the dual ray's values (the object's convention: the engine's multipliers negated), an Unbounded answer the engine's certified primal ray; `basisInverseRow` answers the dual ray record's own query with the ray, and the IIS reads the recorded values. The rays are not a row of `B^-1` of the final basis |
+| rays | both records are cleared at the start of every `solve` and `resolve`; an Infeasible answer records the engine's verified Farkas ray as the dual ray's values (the object's convention: the engine's multipliers negated), an Unbounded answer the engine's certified primal ray. The object reads the dual ray through `dualRaySparse` (never through `basisInverseRow`, which always gives a row of `B^-1`) and the values; the IIS reads the values. The rays are not a row of `B^-1` of the final basis |
 | `putIterate` / `getIterate` | an engine checkpoint of the live state; restored as the live state when the LP is unchanged in structure, else its basis is the start of the next solve |
-| clocks | `cumulativeSyntheticTick` = the engine's iteration solve work at the node route's calibration (`kBeersLpTickScale`); factor builds and pricing scans are not booked apart (`cumulativeBuildSyntheticTick` and `cumulativeScanWork` stay 0) |
+| clocks | `cumulativeSyntheticTick` = the engine's iteration solve work at the node route's calibration (`kBeersLpTickScale`); `cumulativeBuildSyntheticTick` = the basis-matrix entries of each basis installed for the object (`formBasisAndFactor`); refactors inside a solve and pricing scans are not booked apart (`cumulativeScanWork` stays 0) |
+| `hasInvert` and the services on it | never for the presolved LP: a factor of the presolved LP (after a presolved solve whose postsolve fails, say) is not served for the incumbent LP |
 | `retainedDataOk`, `factorRowCompatible` | true unless a live factor has another row count |
 
 Unavailable, answered as such:
