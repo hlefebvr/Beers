@@ -706,19 +706,36 @@ the same through a helper (`check/TestCAPIPin.cpp`), and the instance tests
 pass `bilevel_simplex_solver=highs` in their options file. The same unit
 tests run against the engine with `unit_tests --simplex-solver beers-lp`
 (ctest `beers_lp_conformance_highs_suite`, label `beers_lp_conformance`):
-404 of the 417 cases conform (the 16 ray cases: 13); the 13 left out check
-what only the built-in does: the densities of the simplex statistics, which
-the engine does not measure (`simplex-stats`), the built-in's iteration
-counts (`filereader-edge-cases`, `get-fixed-lp`, `check-set-lp-solution`),
-its vertex among optimal ones with costs below the dual tolerance
-(`user-small-cost-scale`), its ray construction (a ray that is a row of
-`B^-1` of the final basis, known only on demand, none for a primal and dual
-infeasible LP: `Rays`, `Rays-galenet`, `Rays-464a`), its
-cutoff only in dual phase 2 (`LpIfaceLimits`), its unsorted column index
-order (`LpIfaceDualVertexPattern`), its time to an IIS deletion
-(`lp-get-iis-time-limit-deletion`), and the built-in itself
-(`simplex-resolve-matches-*`). gas11 (`LP-gas11`, `Rays-gas11`) conforms
-since the engine's Unbounded tolerance claim
+of the 417 cases of the HiGHS suite and the project's object-LP cases, 406
+conform (the 16 ray cases: 13), and the 13 cases of the engine's own
+services and implementation-neutral forms (`[beers_simplex_services]`,
+`[beers_simplex_neutral]`) run there too. The 11 left out assert what only
+the built-in does, each with the assertion that fails under the engine:
+
+| case | assertion | what the engine does |
+|---|---|---|
+| `simplex-stats` | `col_aq_density > 0` (and the other three densities) | the record is kept, the densities are not measured (0) |
+| `filereader-edge-cases` | adlittle `simplex_iteration_count == 87` | 97 |
+| `check-set-lp-solution` | from the saved optimal solution fewer iterations than from scratch (98 < 97) | the basis the object builds from the solution (`basisForSolution`) is completed by the engine's factor, not the built-in's, and the engine takes about as many iterations from it as from scratch (adlittle 98 against 97); the answer is optimal with the same objective |
+| `get-fixed-lp` | the fixed LP from the retained MIP solution in 0 iterations | 4, from the engine's completion of the same basis |
+| `user-small-cost-scale` | the slack vertex `(0, 0)` with costs scaled by `2^-30` | `(40, 20)`, the vertex of the unscaled optimum; both optimal within the dual tolerance of the scaled LP |
+| `Rays` | no immediate dual ray for a primal and dual infeasible LP | the engine proves infeasibility with its verified ray at once |
+| `Rays-galenet` | the ray satisfies the sign rules of the final basis's statuses | a valid Farkas ray that is not a row of `B^-1` of the final basis |
+| `Rays-464a` | the primal ray known only on the second request | known at once (certified) |
+| `lp-get-iis-time-limit-deletion` | cplex1's IIS deletion runs into `iis_time_limit = 1` | completes within the second |
+| `simplex-resolve-matches-run`, `-optimizelp` | the solver is `HighsSimplex` (`dynamic_cast`) | tests of the built-in's resolve; the engine's direct path has `beers-simplex-lazy-contract` |
+
+The neutral forms (`beers/check/TestBeersSimplexNeutral.cpp`, under both
+simplex solvers) keep what holds for any correct simplex: the answers'
+status and objective (`user-small-cost-scale`, `get-fixed-lp`,
+`check-set-lp-solution`), rays that prove what they claim whichever basis
+they came with (a Farkas test without the basis; `checkPrimalRayValue`),
+and an IIS deletion ended by a time limit far below any simplex's IIS
+time. The project's `LpIfaceLimits` (the cutoff in the clean-up solve
+after presolve) and `LpIfaceDualVertexPattern` (the built-in's unsorted
+FTRAN index order) check the built-in's behaviour under `highs` and the
+neutral property under `beers-lp`. gas11 (`LP-gas11`, `Rays-gas11`)
+conforms since the engine's Unbounded tolerance claim
 ([beers_lp.md 2.7](beers_lp.md#27-certificates)). The
 Beers test binaries that use the built-in simplex as their reference (the
 cold route's reference clean-ups, the primal engine's native reference,

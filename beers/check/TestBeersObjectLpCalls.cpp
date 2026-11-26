@@ -1134,7 +1134,10 @@ TEST_CASE("LpIfaceLimits", "[lp_iface]") {
   // Cutoff below the optimum, cold.  The cutoff is advisory: HiGHS applies
   // it in dual simplex phase 2 of the LP it solves, and clears it while
   // solving a presolved LP (Highs.cpp, "Don't try dual cut-off when solving
-  // the presolved LP"), so with presolve on the solve runs to Optimal.
+  // the presolved LP"), so with presolve on the built-in runs to Optimal;
+  // the engine (bilevel_simplex_solver = beers-lp) may apply it in the
+  // clean-up solve of the original LP after postsolve and answer Cutoff,
+  // which is as correct.
   {
     double optimum = 0;
     {
@@ -1154,9 +1157,19 @@ TEST_CASE("LpIfaceLimits", "[lp_iface]") {
       request.objective_cutoff = optimum - 0.5 * std::fabs(optimum);
       LpSolveResult result;
       be.solve(request, result);
-      REQUIRE(result.status == (presolve == LpToggle::kOff
-                                    ? LpStatus::kObjectiveCutoff
-                                    : LpStatus::kOptimal));
+      const bool builtin =
+          be.highs().getOptions().bilevel_simplex_solver == "highs";
+      if (presolve == LpToggle::kOff || builtin) {
+        REQUIRE(result.status == (presolve == LpToggle::kOff
+                                      ? LpStatus::kObjectiveCutoff
+                                      : LpStatus::kOptimal));
+      } else {
+        REQUIRE((result.status == LpStatus::kOptimal ||
+                 result.status == LpStatus::kObjectiveCutoff));
+        if (result.status == LpStatus::kOptimal)
+          REQUIRE(std::fabs(result.objective - optimum) <=
+                  1e-9 * (1 + std::fabs(optimum)));
+      }
       REQUIRE(be.highs().getOptions().objective_bound == kHighsInf);
     }
   }
@@ -2732,6 +2745,9 @@ TEST_CASE("LpIfaceExtendedFormulationPattern", "[lp_iface]") {
 TEST_CASE("LpIfaceDualVertexPattern", "[lp_iface]") {
   ensureScheduler();
   size_t unsorted_columns = 0;
+  // The engine's sparse columns come from a dense scan, so their indices
+  // are always in position order (bilevel_simplex_solver = beers-lp)
+  bool builtin_order = true;
   for (const char* name : {"adlittle", "25fv47"}) {
     INFO("fixture " << name);
     const HighsLp lp = ifaceMpsLp(name);
@@ -2755,6 +2771,7 @@ TEST_CASE("LpIfaceDualVertexPattern", "[lp_iface]") {
     REQUIRE(hb->setHighsOptionValue("simplex_scale_strategy", HighsInt{0}) ==
             HighsStatus::kOk);
     REQUIRE(be->loadLp(lp) == LpReturn::kOk);
+    builtin_order = raw.getOptions().bilevel_simplex_solver == "highs";
 
     // The start: costs replaced through the set form, then solved.
     std::vector<double> cost(lp.col_cost_);
@@ -2888,8 +2905,9 @@ TEST_CASE("LpIfaceDualVertexPattern", "[lp_iface]") {
     }
     REQUIRE(pivots > 0);
   }
-  // The order is exercised: some column's nonzeros are not in position order.
-  REQUIRE(unsorted_columns > 0);
+  // The order is exercised: some column's nonzeros are not in position
+  // order (the built-in's FTRAN order).
+  if (builtin_order) REQUIRE(unsorted_columns > 0);
 }
 
 // Stage 4b review: the primal start (kLpCapabilityPrimalStart), greedy's
