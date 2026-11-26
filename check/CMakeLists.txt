@@ -214,13 +214,12 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
   # (beers/docs/simplex_interface.md, "The HiGHS check/ suite"):
   # unavailable services (ranging, simplex statistics, dual edge weights),
   # the built-in's own iteration counts, pivot paths, ray construction,
-  # index order and solution-status bookkeeping, the built-in itself
-  # (simplex-resolve-*), and gas11, whose unboundedness the engine leaves
-  # unanswered.
+  # index order and solution-status bookkeeping, and the built-in itself
+  # (simplex-resolve-*).
   set(_beers_lp_spec "")
   foreach(_case
-      user-small-cost-scale LP-gas11 simplex-resolve-matches-run
-      simplex-resolve-matches-optimizelp Rays Rays-gas11 Rays-galenet
+      user-small-cost-scale simplex-resolve-matches-run
+      simplex-resolve-matches-optimizelp Rays Rays-galenet
       Rays-464a Rays-2415-primal Ranging-min Ranging-max get-fixed-lp
       simplex-stats LpIfaceLimits LpIfaceTableau LpIfaceDualVertexPattern
       LpIfaceConformanceTableau lp-get-iis-time-limit-deletion

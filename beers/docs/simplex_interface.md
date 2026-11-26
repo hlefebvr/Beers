@@ -629,7 +629,7 @@ the same through a helper (`check/TestCAPIPin.cpp`), and the instance tests
 pass `bilevel_simplex_solver=highs` in their options file. The same unit
 tests run against the engine with `unit_tests --simplex-solver beers-lp`
 (ctest `beers_lp_conformance_highs_suite`, label `beers_lp_conformance`):
-375 of the 395 cases conform (the 16 ray cases: 11); the 20 left out check
+399 of the 417 cases conform (the 16 ray cases: 12); the 18 left out check
 what only the built-in does: unavailable services (`Ranging-min`, `Ranging-max`, `simplex-stats`,
 `LpIfaceTableau`, `LpIfaceConformanceTableau`), the built-in's iteration
 counts (`filereader-edge-cases`, `get-fixed-lp`, `check-set-lp-solution`),
@@ -639,11 +639,10 @@ its vertex among optimal ones with costs below the dual tolerance
 infeasible LP: `Rays`, `Rays-galenet`, `Rays-464a`, `Rays-2415-primal`), its
 cutoff only in dual phase 2 (`LpIfaceLimits`), its unsorted column index
 order (`LpIfaceDualVertexPattern`), its time to an IIS deletion
-(`lp-get-iis-time-limit-deletion`), the built-in itself
-(`simplex-resolve-matches-*`), and gas11, whose unboundedness the engine
-leaves unanswered (`LP-gas11`, `Rays-gas11`: the primal phase 2 ray fails
-the exact certificate on costs up to 2e10, the dual path ends dual
-infeasible after its shifts). The
+(`lp-get-iis-time-limit-deletion`), and the built-in itself
+(`simplex-resolve-matches-*`). gas11 (`LP-gas11`, `Rays-gas11`) conforms
+since the engine's Unbounded tolerance claim
+([beers_lp.md 2.7](beers_lp.md#27-certificates)). The
 Beers test binaries that use the built-in simplex as their reference (the
 cold route's reference clean-ups, the primal engine's native reference,
 the built-in's work clocks) pin their process the same way.
