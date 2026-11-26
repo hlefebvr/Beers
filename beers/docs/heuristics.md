@@ -53,8 +53,9 @@ otherwise the kNode user heuristics own it: K = the smallest `node_freq` among t
 nodes have passed since its last fire (so `node_freq` 3 and 6 fire every 3rd and 6th node).
 Under the parallel tree with more than one worker the cadence counts the open nodes of all
 workers; the workers defer their points and the main thread replays them at the next sync
-(the asynchronous loop's pauses, the barrier loop's round tops), at most 1024 per sync with
-the oldest dropped; a dropped or never-replayed point does not count toward `node_freq`
+(the asynchronous loop's pauses, the barrier loop's round tops), newest first. The queue keeps
+the newest 16 points (fewer when 16 would exceed 2^22 doubles); an evicted or never-replayed
+point does not count toward `node_freq`
 ([parallel_tree_search.md](parallel_tree_search.md), "The node-heuristic hook"). The user-owned cadence's `BEERS_USERSOL_NODE_FREQ` is
 restored to its previous value (or unset) when the solve returns.
 

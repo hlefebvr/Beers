@@ -92,37 +92,62 @@ hook call point: the hook saw node points only in the serial pre-phase.
 
 Now the cadence (`BEERS_USERSOL_NODE_FREQ`, every K-th evaluated open node)
 counts the open nodes of ALL workers, as one tree.  A worker that hits it
-under the lock copies its own node LP point and depth into a queue in
-`HighsMipSolverData` (one mutex, taken once per K nodes), and the main thread
-replays the queue, oldest first, through the ordinary `Dive` origin
-(`runDeferredNodeQueries`): at every pause of this loop, right after the
-buffered solutions (the hook's objective cut is then the synced incumbent,
-and an incumbent it finds is bounded into the public queues and broadcast in
-the same pause), and at the top of every barrier-loop round.  The hook's own
-gates -- warm-up, the publication cadence, pools, backoff, dry streak --
-decide what runs, exactly as at `-j 1`; a candidate is certified and
-accepted serially.  The queue holds at most 1024 points and 2^22 doubles
-(32 MB; one point on a model above 4M columns); when full the oldest point
-is dropped.  Points still queued when the tree ends are not replayed, and a
-restart discards the queue (other column space).  Without a hook installed
-(a plain user solution callback) nothing changed: the node query is skipped
-under the lock.  `-V` prints `[node-hook] deferred node points: buffered=B
-replayed=R dropped=D unreplayed=U`; ctests `beers_node_hook_parallel_async`
-and `beers_node_hook_parallel_barrier`.
+under the lock copies its own node LP point and depth (a heuristic dive: its
+own LP's column values, which is what the serial search publishes there)
+into a queue in `HighsMipSolverData` (one mutex, taken once per K nodes,
+after the copy), and the main thread replays the queue, newest first,
+through the ordinary `Dive` origin (`runDeferredNodeQueries`): at every
+pause of this loop, right after the buffered solutions (the hook's
+objective cut is then the synced incumbent, and an incumbent it finds is
+bounded into the public queues and broadcast in the same pause), and at the
+top of every barrier-loop round.  The hook's own gates -- warm-up, the
+publication cadence, pools, backoff, dry streak -- decide what runs, as at
+`-j 1`; a candidate is certified and accepted serially.  Without a hook
+installed (a plain user solution callback) nothing changed: the node query
+is skipped under the lock.
+
+**Bound on the work per sync.**  Each replayed point costs a full
+`undoPrimal` and a hook entry before the hook's gates can refuse it, and
+every worker waits meanwhile.  So the queue keeps only the NEWEST 16 points
+(`kMaxDeferredNodeQueries`; fewer when 16 would exceed 2^22 doubles,
+`kMaxDeferredNodeDoubles`: one point above 4M columns); an arriving point
+evicts the oldest, which is the stalest anyway.  One sync therefore replays
+at most 16 points, and never more than the cadence hits since the previous
+sync: per evaluated node the parallel path never makes more hook calls than
+`-j 1`, and per sync at most 16 whatever the worker count or the pause
+interval.  The first version kept 1024 points: enigma-0.500000 `-j 4` at
+cadence 1 replayed 15360 points in 15 full queues (review under TSan).
+Measured counts, before (1024 points) and after (16):
+| run (`BEERS_NODE_HEUR_START=0`, `-j 4`) | node calls | replayed | syncs | largest replay of one sync | node-PADM runs |
+|---|---|---|---|---|---|
+| enigma-0.500000, cadence 1, `-t 30`: before | 1090 | 1024 | 1 pause | 1024 | 8 |
+| same, after | 82 | 16 | 1 | 16 | 8 |
+| OR30x250-0.25_9.dat-0, `-t 60`: before | 441 | 438 | 8 pauses | ~55 on average | 10 |
+| same, after | 115 | 112 | 7 | 16 | 9 |
+
+(Four runs at once on motherbase, beside a build: counts, not timings.  The
+OR30x250 runs found 4 and 2 improving incumbents through node PADM; one run
+each, so that difference is not a measurement.)
+
+**What is never replayed.**  Points still queued when the tree ends: the
+async loop's last pause interval, and in the barrier loop the points of the
+last round before the loop exits (a limit, or the queue running empty).
+A limit reached during a replay ends it (`discarded`), and a restart
+discards the queue (other column space).  `-V` prints `[node-hook] deferred
+node points: buffered= evicted= replayed= discarded= unreplayed= syncs=
+max-per-sync=` (`buffered` = the sum of the other four); ctests
+`beers_node_hook_parallel_async` and `beers_node_hook_parallel_barrier`.
 
 What the hook sees: the node point of whichever worker hit the cadence, up
 to one pause interval old (its node may have branched or been pruned since:
-a warm start only).  How many calls, against `-j 1`: per evaluated node the
-same cadence, so on a long run the count grows with the node rate -- OR30x250-0.25_9.dat-0,
-`-t 60`, `BEERS_NODE_HEUR_START=0`: 417 calls at `-j 1`, 818 at `-j 2`
-(44k nodes), 1512 at `-j 4` (81k nodes), nothing dropped; the PADM runs
-stay at the backoff's count (12 / 10 / 11).  The pauses come with a buffered
-worker solution or the 5 s heartbeat, so a tree that ends before its first
-pause replays nothing (2AP05-6 at `-j 2`: 207 points deferred, 0 replayed);
-with the default warm-up `BEERS_NODE_HEUR_START` (5 s) the hook skips such
-short trees at `-j 1` as well.  In the barrier loop, which syncs every
-round, every deferred point is replayed (rndgraph-80_3-3-3_002 `-j 2`: 13
-of 13).
+a warm start only).  The pauses come with a buffered worker solution or the
+5 s wall heartbeat, so an asynchronous tree that ends before its first
+pause replays nothing (2AP05-6 at `-j 2`: 207 points deferred, 0
+replayed).  Kept as a known limit: an early pause would have to fall after
+the hook's warm-up, which only the hook knows (`BEERS_NODE_HEUR_START`, 5 s
+by default, in ticks of the master's LP under work budgets), and with the
+default warm-up the hook skips such short trees at `-j 1` as well (enigma
+and 2AP05-6: 0 node-PADM runs at `-j 1`).
 
 Rejected: mapping `BeforeDive` to the node call point at the pause.  There
 is no node LP point at a pause (the master LP holds worker 0's last
@@ -133,7 +158,11 @@ reproduce the serial latency but turn the rare pause into a per-K-nodes
 barrier on every pair model with node PADM on (the default), during the
 warm-up too, when the hook skips every call.  Rejected: running the hook on
 the worker that hit the cadence -- not thread-safe against the shared data,
-and its incumbents would bypass the serial acceptance.
+and its incumbents would bypass the serial acceptance.  Not done: asking
+the hook whether it would act before paying the postsolve.  Its backoff
+counts every published point, so a query would have to replicate (and
+advance) the gate state of node PADM and of every user `kNode` heuristic;
+the 16-point cap bounds the same work without a second copy of the gates.
 
 **Interim rule: serial tree for pairs with integer columns** (until the async
 tree restarts, issue #82).  Models with complementarity pairs AND integer
