@@ -17,7 +17,7 @@ export function GET() {
     quickStart,
     "```",
     "",
-    "Instances: an .mps.gz model plus an .aux file (BOBILib format) naming the follower's rows,",
+    "Instances: an .mps.gz model plus an .aux file (BOBILib format, https://bobilib.org) naming the follower's rows,",
     "columns and objective. Pass the path without the extension.",
     "",
     "## Flags",
