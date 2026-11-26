@@ -1,8 +1,10 @@
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+
 #include "HCheckConfig.h"
 #include "Highs.h"
 #include "SpecialLps.h"
-#include <cstdio>
-
 #include "catch.hpp"
 #include "lp_data/HConst.h"
 
@@ -39,21 +41,40 @@ TEST_CASE("Ranging-min", "[highs_test_ranging]") {
 }
 
 TEST_CASE("Ranging-write-solution", "[highs_test_ranging]") {
-  // Writing a solution with ranging computes the ranging outside a run
+  // Writing a solution with ranging computes the ranging outside a run,
+  // both from writeSolution and from the end of run
+  const std::string test_name = Catch::getResultCapture().getCurrentTestName();
+  const std::string model_file =
+      std::string(HIGHS_DIR) + "/check/instances/adlittle.mps";
+  auto fileHasRanging = [](const std::string& file_name) {
+    std::ifstream file(file_name);
+    std::stringstream contents;
+    contents << file.rdbuf();
+    const std::string text = contents.str();
+    return text.find("\n# Ranging\nValid\n") != std::string::npos &&
+           text.find("\n# Cost ranging\n") != std::string::npos &&
+           text.find("\n# Bound ranging\n") != std::string::npos;
+  };
   Highs highs;
   if (!dev_run) highs.setOptionValue("output_flag", false);
-  std::string model_file =
-      std::string(HIGHS_DIR) + "/check/instances/adlittle.mps";
   REQUIRE(highs.readModel(model_file) == HighsStatus::kOk);
   REQUIRE(highs.run() == HighsStatus::kOk);
   REQUIRE(highs.setOptionValue("ranging", "on") == HighsStatus::kOk);
-  const std::string solution_file = "Ranging-write-solution.sol";
-  REQUIRE(highs.writeSolution(solution_file, kSolutionStylePretty) ==
+
+  const std::string write_file = test_name + "-write.sol";
+  REQUIRE(highs.writeSolution(write_file, kSolutionStyleRaw) ==
           HighsStatus::kOk);
-  HighsRanging ranging;
-  REQUIRE(highs.getRanging(ranging) == HighsStatus::kOk);
-  REQUIRE(ranging.valid);
-  std::remove(solution_file.c_str());
+  REQUIRE(fileHasRanging(write_file));
+  std::remove(write_file.c_str());
+
+  const std::string run_file = test_name + "-run.sol";
+  highs.clearSolver();
+  REQUIRE(highs.setOptionValue("solution_file", run_file) == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("write_solution_style", kSolutionStyleRaw) ==
+          HighsStatus::kOk);
+  REQUIRE(highs.run() == HighsStatus::kOk);
+  REQUIRE(fileHasRanging(run_file));
+  std::remove(run_file.c_str());
 }
 
 TEST_CASE("Ranging-max", "[highs_test_ranging]") {
