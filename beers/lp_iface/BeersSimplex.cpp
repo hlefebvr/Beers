@@ -2125,9 +2125,15 @@ HighsStatus BeersSimplex::ownResolve(BeersSimplexResolveState& state,
   callback_required_ = caller.callback_required;
   BeersLpRoutes::HostSolve host_solve;
   LpSolveResult result;
-  // The routes keep their own clock: an answer of theirs does not run the
-  // object's run clock (the object's time limits are relative to it, and
-  // only a solve the routes leave reads them)
+  // The object's run clock runs while the routes work when the caller set
+  // the request's options up before the call (no deferred set-up): its
+  // time_limit option is the run time at that set-up plus the time left,
+  // so a solve the routes leave must see the routes' wall on that clock.
+  // A deferred set-up takes the routes' wall off the time left itself
+  // (the caller's set-up call), so the hot path reads no clock here.
+  const bool timer_started =
+      caller.set_up == nullptr && !state.timer.running();
+  if (timer_started) state.timer.start();
   const BeersLpRoutes::Outcome outcome =
       routes_->solve(routed, caller.work_stop, result, host_solve);
   if (outcome != BeersLpRoutes::Outcome::kNotTaken) {
@@ -2137,6 +2143,7 @@ HighsStatus BeersSimplex::ownResolve(BeersSimplexResolveState& state,
                ? highsStatusFromHighsModelStatus(state.model_status)
                : HighsStatus::kWarning;
   }
+  if (timer_started) state.timer.stop();
   // Not the routes': they let go of their state (abandon), so the object's
   // basis is the store again, and the object's own solve answers.
   syncObject();
@@ -2176,9 +2183,9 @@ HighsStatus BeersSimplex::hostSolve(BeersSimplexResolveState& state,
   if (state.own_path_admissible &&
       state.highs.directSimplexPathAdmissible(request.entry)) {
     // The wall the routes spent comes off the request's time limit (the
-    // skeleton's limit is the option the caller's set-up wrote, on the
-    // run clock that ran during the routes, or written now from the time
-    // left)
+    // skeleton's limit is the option the caller's set-up wrote: before the
+    // call, on the run clock that ran during the routes (ownResolve), or
+    // now, from the time left after the routes)
     BeersSimplexRequest left = request;
     if (left.time_limit < kHighsInf) {
       LpSolveRequest routed;
