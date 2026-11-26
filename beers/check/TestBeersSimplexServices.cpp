@@ -248,6 +248,75 @@ TEST_CASE("beers-simplex-ranging-file-and-install",
   }
 }
 
+// Ranging of a routed LP (a hinted solve; the routes hold the live state):
+// the object's basis is installed in the engine's own state for it, the
+// ranges equal those of an engine that solved from the same basis and
+// pass the re-solve check, and the LP goes on solving through the routes
+// afterwards, also after a bound edit.
+TEST_CASE("beers-simplex-ranging-routed", "[beers_simplex_services]") {
+  Highs host;
+  select(host, "beers-lp");
+  std::unique_ptr<BeersTestLp> lp = makeRoutedTestLp(host.getOptions());
+  Highs reader;
+  select(reader, "beers-lp");
+  load(reader, "adlittle", false);
+  REQUIRE(lp->loadHighsLp(reader.getLp()) == LpReturn::kOk);
+  LpSolveRequest request;
+  request.hints = kLpHintBilevelPairTree;
+  request.method = LpMethod::kDualSimplex;
+  LpSolveResult result;
+  REQUIRE(lp->solve(request, result) == LpReturn::kOk);
+  REQUIRE(result.status == LpStatus::kOptimal);
+  const double optimum = result.objective;
+  const BeersSimplex* routed =
+      dynamic_cast<const BeersSimplex*>(&lp->highs().simplexSolver());
+  REQUIRE(routed != nullptr);
+  REQUIRE(routed->routes() != nullptr);
+  REQUIRE(routed->routes()->hasLive());
+  HighsRanging ranging;
+  REQUIRE(lp->highs().getRanging(ranging) == HighsStatus::kOk);
+  REQUIRE(ranging.valid);
+  // The same basis solved by an engine of its own
+  Highs own;
+  select(own, "beers-lp");
+  load(own, "adlittle", false);
+  REQUIRE(own.setOptionValue("presolve", "off") == HighsStatus::kOk);
+  REQUIRE(own.setBasis(lp->highs().getBasis()) == HighsStatus::kOk);
+  own.run();
+  REQUIRE(own.getBasis().col_status == lp->highs().getBasis().col_status);
+  REQUIRE(own.getBasis().row_status == lp->highs().getBasis().row_status);
+  HighsRanging reference;
+  REQUIRE(own.getRanging(reference) == HighsStatus::kOk);
+  RecordDiff diff;
+  const double tol = 1e-9;
+  compareRecord(ranging.col_cost_up, reference.col_cost_up, tol, diff);
+  compareRecord(ranging.col_cost_dn, reference.col_cost_dn, tol, diff);
+  compareRecord(ranging.col_bound_up, reference.col_bound_up, tol, diff);
+  compareRecord(ranging.col_bound_dn, reference.col_bound_dn, tol, diff);
+  compareRecord(ranging.row_bound_up, reference.row_bound_up, tol, diff);
+  compareRecord(ranging.row_bound_dn, reference.row_bound_dn, tol, diff);
+  REQUIRE(diff.values == 0);
+  REQUIRE(diff.objectives == 0);
+  testRanging(lp->highs());
+  // Still the routes' LP: the same optimum through them
+  REQUIRE(lp->solve(request, result) == LpReturn::kOk);
+  REQUIRE(result.status == LpStatus::kOptimal);
+  REQUIRE(std::fabs(result.objective - optimum) <=
+          1e-9 * (1 + std::fabs(optimum)));
+  REQUIRE(routed->routes()->hasLive());
+  // A bound edit, a routed re-solve, its ranging
+  const LpIndex col = 0;
+  const double lower = lp->highs().getLp().col_lower_[0];
+  const double upper =
+      std::max(lower, 0.5 * lp->highs().getSolution().col_value[0]);
+  REQUIRE(lp->changeColBounds(1, &col, &lower, &upper) == LpReturn::kOk);
+  REQUIRE(lp->solve(request, result) == LpReturn::kOk);
+  REQUIRE(result.status == LpStatus::kOptimal);
+  REQUIRE(routed->routes()->hasLive());
+  REQUIRE(lp->highs().getRanging(ranging) == HighsStatus::kOk);
+  testRanging(lp->highs());
+}
+
 // The basis condition (getKappa) on the same basis: the exact value
 // ||B^-1||_1 ||B||_1 equals the built-in's within rounding, and Hager's
 // estimate is at most the exact value. The routes' live factor (a routed
