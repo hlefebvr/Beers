@@ -1216,18 +1216,25 @@ void BeersSimplex::onNewBasis() {
 HighsStatus BeersSimplex::formBasisAndFactor(HighsLpSolverObject& solver_object,
                                              const bool only_from_known_basis) {
   // An alien basis set from outside: the routes are offered it first; a
-  // pending engine of theirs repairs it at its next solve
+  // pending engine of theirs repairs it at its next solve. Taken, the
+  // object's copy is no longer alien: the routes hold the basis, and the
+  // copy is the stand-in that syncObject resets (as an install's repair
+  // clears the flag)
   if (routes_ && !only_from_known_basis && !keep_retained_ &&
       !store_writes_void_) {
+    bool taken = false;
     if (basis_offered_) {
-      if (basis_taken_) return HighsStatus::kOk;
+      taken = basis_taken_;
     } else {
       syncTolerances();
       store_writes_void_ = true;
-      const bool taken = offerBasisToRoutes(solver_object.basis_);
+      taken = offerBasisToRoutes(solver_object.basis_);
       store_writes_void_ = false;
       basis_taken_ = taken;
-      if (taken) return HighsStatus::kOk;
+    }
+    if (taken) {
+      solver_object.basis_.alien = false;
+      return HighsStatus::kOk;
     }
   }
   return installBasis(solver_object.lp_, solver_object.options_,
