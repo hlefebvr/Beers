@@ -22,8 +22,12 @@ import sys
 
 solver, instance = sys.argv[1], sys.argv[2]
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("BEERS_")}
-REFUSAL = ("Error: -r mip-lp: the mip-lp relaxation is internal and "
-           "experimental")
+# The refusal is "Error: -r mip-lp: " + [what was not understood; ] +
+# the reason, on one line.
+REFUSAL = re.compile(r"^Error: -r mip-lp: (BEERS_ALLOW_MIP_LP='[^']*' is not "
+                     r"understood; )?the mip-lp relaxation is internal and "
+                     r"experimental .*; set BEERS_ALLOW_MIP_LP=1 to run it$",
+                     re.M)
 
 
 def run(relaxation, allow=None):
@@ -39,7 +43,7 @@ def run(relaxation, allow=None):
 for allow in (None, "0", "", "garbage"):
     code, out = run("mip-lp", allow)
     assert code == 1, (allow, code, out)
-    assert REFUSAL in out and "BEERS_ALLOW_MIP_LP=1" in out, (allow, out)
+    assert REFUSAL.search(out), (allow, out)
     assert "Instance" not in out and "Status" not in out, (allow, out)
     understood = allow in (None, "0")
     assert (("BEERS_ALLOW_MIP_LP='%s' is not understood" % allow) in out
