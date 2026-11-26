@@ -1331,8 +1331,9 @@ void BeersSimplex::basisInverseRow(const HighsLp& lp, const HighsInt row,
   const HighsInt m = lp.num_row_;
   row_ep.clear();
   if (routes_ && routes_->hasLive()) {
-    // The live state's row of B^-1, in the object's convention
-    LpSparseVector out;
+    // The live state's row of B^-1, in the object's convention (a member
+    // scratch: its dense array is set up once per dimension)
+    LpSparseVector& out = inverse_row_scratch_;
     LpReturn status = LpReturn::kOk;
     routes_->basisInverseRow(LpIndex(row), out, status);
     if (status != LpReturn::kOk) return;

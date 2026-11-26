@@ -1702,23 +1702,26 @@ double HighsLpRelaxation::computeLPDegneracy(
   HighsInt numFixedRows = 0;
   HighsInt numInequalities = 0;
   HighsInt numBasicEqualities = 0;
+  // Every status is read: once, in bulk
+  std::vector<LpBasisStatus>& cstat = degeneracy_cstat_;
+  std::vector<LpBasisStatus>& rstat = degeneracy_rstat_;
+  getBasisStatuses(cstat, rstat);
 
   for (HighsInt i = 0; i < numRows(); ++i) {
     if (lp.row_lower[i] != lp.row_upper[i]) {
       ++numInequalities;
 
-      if (rowBasisStatus(i) != LpBasisStatus::kBasic) {
+      if (rstat[i] != LpBasisStatus::kBasic) {
         if (std::abs(row_dual[i]) > dualFeasTol) ++numFixedRows;
       }
     } else
-      numBasicEqualities +=
-          rowBasisStatus(i) == LpBasisStatus::kBasic;
+      numBasicEqualities += rstat[i] == LpBasisStatus::kBasic;
   }
 
   HighsInt numAlreadyFixedCols = 0;
   HighsInt numFixedCols = 0;
   for (HighsInt i = 0; i < numCols(); ++i) {
-    if (colBasisStatus(i) != LpBasisStatus::kBasic) {
+    if (cstat[i] != LpBasisStatus::kBasic) {
       if (std::abs(col_dual[i]) > dualFeasTol)
         ++numFixedCols;
       else if (localdomain.col_lower_[i] == localdomain.col_upper_[i])

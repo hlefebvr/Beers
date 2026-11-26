@@ -235,6 +235,8 @@ class HighsLpRelaxation {
   HighsBasis basis_scratch_;
   // computeBasicDegenerateDuals' basis statuses.
   std::vector<LpBasisStatus> degenerate_cstat_, degenerate_rstat_;
+  // computeLPDegneracy's basis statuses (the method is const).
+  mutable std::vector<LpBasisStatus> degeneracy_cstat_, degeneracy_rstat_;
   // getBasisStatuses' read of a basis the simplex solver holds.
   mutable LpBasis status_scratch_;
   // getMatrixView's column-wise copy of a row-wise matrix.

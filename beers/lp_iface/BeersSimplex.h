@@ -335,6 +335,8 @@ class BeersSimplex : public BeersSimplexSolver {
   // The neutral form of a basis offered to the routes (capacity kept
   // between offers)
   LpBasis offered_;
+  // basisInverseRow's row of the live state.
+  LpSparseVector inverse_row_scratch_;
   // The routes' basis on its way to the object's (exportParts; capacity
   // kept between exports)
   LpBasis exported_;
