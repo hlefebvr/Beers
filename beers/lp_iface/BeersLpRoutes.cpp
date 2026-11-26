@@ -787,6 +787,21 @@ bool BeersLpRoutes::holdsVector(int which) const {
          bool(route_->live);
 }
 
+void BeersLpRoutes::answerFlags(AnswerFlags& flags) const {
+  const bool live = route_->live != nullptr;
+  const bool clean_current = clean_->current();
+  for (int which = 0; which < 4; ++which)
+    flags.holds_vector[which] =
+        unanswered_ || (which == 0 && clean_current) || live;
+  flags.primal_answered = unanswered_ || clean_current || live;
+  flags.primal_valid =
+      unanswered_ ? false : clean_current ? true : live && route_->current;
+  flags.dual_answered = unanswered_ || live;
+  flags.dual_valid = unanswered_ ? false : live && route_->current;
+  flags.stale = !unanswered_ && !clean_current && !route_->cold_current &&
+                live && !route_->current;
+}
+
 bool BeersLpRoutes::objectiveValue(double& value) const {
   if (unanswered_) {
     value = unanswered_result_.objective;

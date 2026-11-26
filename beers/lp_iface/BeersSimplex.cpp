@@ -270,6 +270,22 @@ HighsModelStatus modelStatusOfRoute(const LpStatus status) {
   }
 }
 
+// highsStatusFromHighsModelStatus(modelStatusOfRoute(status)) without the
+// call (once per routes answer)
+HighsStatus callStatusOfRoute(const LpStatus status) {
+  switch (status) {
+    case LpStatus::kOptimal:
+    case LpStatus::kObjectiveCutoff:
+    case LpStatus::kInfeasible:
+    case LpStatus::kUnbounded:
+      return HighsStatus::kOk;
+    case LpStatus::kError:
+      return HighsStatus::kError;
+    default:
+      return HighsStatus::kWarning;
+  }
+}
+
 }  // namespace beers_simplex_detail
 
 BeersSimplex::BeersSimplex() {
@@ -1906,13 +1922,16 @@ void BeersSimplex::syncObject() {
     *basis_ = store_;
     routes_hold_basis_ = false;
   }
+  // (read after the basis: its export above may run the routes' code)
+  BeersLpRoutes::AnswerFlags flags;
+  routes_->answerFlags(flags);
   const struct {
     uint8_t part;
     int a, b;
   } vectors[2] = {{kBeersSimplexPartPrimal, 0, 2},
                   {kBeersSimplexPartDual, 1, 3}};
   for (const auto& v : vectors) {
-    if (routes_->holdsVector(v.a) || routes_->holdsVector(v.b)) {
+    if (flags.holds_vector[v.a] || flags.holds_vector[v.b]) {
       routes_pending_ |= v.part;
     } else if (routes_pending_ & v.part) {
       // The routes let go of an answer the object never received (a drop
@@ -1937,12 +1956,11 @@ void BeersSimplex::syncObject() {
       row.resize(size_t(lp_->num_row_), 0.0);
     }
   }
-  bool valid = false;
-  if (routes_->primalValuesValid(valid)) solution_->value_valid = valid;
-  if (routes_->dualValuesValid(valid)) solution_->dual_valid = valid;
+  if (flags.primal_answered) solution_->value_valid = flags.primal_valid;
+  if (flags.dual_answered) solution_->dual_valid = flags.dual_valid;
   // The routes' answer is no longer current: the object's solve state
   // reads as after an edit
-  if (routes_->solveStateStale()) *model_status_ = HighsModelStatus::kNotset;
+  if (flags.stale) *model_status_ = HighsModelStatus::kNotset;
   // Written last (exportParts may run inside a callback meanwhile)
   *pending_ |= routes_pending_;
 }
@@ -2137,9 +2155,13 @@ HighsStatus BeersSimplex::ownResolve(BeersSimplexResolveState& state,
   if (outcome != BeersLpRoutes::Outcome::kNotTaken) {
     ++counts_.routed;
     writeRouteAnswer(outcome, result, state);
-    return outcome == BeersLpRoutes::Outcome::kAnswered
-               ? highsStatusFromHighsModelStatus(state.model_status)
-               : HighsStatus::kWarning;
+    if (outcome != BeersLpRoutes::Outcome::kAnswered)
+      return HighsStatus::kWarning;
+    // (the object's bookkeeping may have marked the answer stale)
+    return state.model_status ==
+                   beers_simplex_detail::modelStatusOfRoute(result.status)
+               ? beers_simplex_detail::callStatusOfRoute(result.status)
+               : highsStatusFromHighsModelStatus(state.model_status);
   }
   if (timer_started) state.timer.stop();
   // Not the routes': they let go of their state (abandon), so the object's
