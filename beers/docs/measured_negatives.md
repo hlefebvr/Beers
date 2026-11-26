@@ -436,8 +436,9 @@ appended ones.
 **LP-futility and cap-out probe rules cost time.** Measured +10% geomean. With the probe LP
 switched off, the propagation-only remainder finds more fixings, the root LP lands on a
 different vertex, and the root cut loop then grinds hundreds of rounds at the same bound. Both
-rules are opt-in. (Status since changed: both are unconditional constants now, `kProbeFutilitySecs`
-= 30 and `kProbeCapout` = 3 in `HighsMipSolverData.cpp`, `8dcbc408f0`; their later calibration
+rules are opt-in. (Status since changed: both are unconditional constants now in
+`HighsMipSolverData.cpp`, `kProbeFutilitySecs` = 30 since `8dcbc408f0` and `kProbeCapout` = 3
+since `717b82b359`; their later calibration
 is in [compl_probe.md](compl_probe.md).) (The root separation loop running hundreds of rounds without moving the bound
 is a real finding in its own right — see [Open cautions](#4-open-cautions).)
 
