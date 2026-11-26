@@ -17,7 +17,6 @@
 #include "beers/data/aux_lp.h"
 #include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersLpRoute.h"
-#include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpRouteTally.h"
 
 namespace {
@@ -25,7 +24,7 @@ class Composite : public BeersLpKernel {
  public:
   explicit Composite(LpRouteClass cls = LpRouteClass::kDvs) {
     enableCleanup(false);
-    setAuxiliaryClass(cls);
+    setAuxiliaryRoutes(cls);
   }
 };
 void check(bool condition, const std::string& message) {
@@ -39,9 +38,9 @@ bool readCheckLp(const std::string& name, LpModel& m) {
     return false;
   HighsLp lp = h.getLp();
   lp.integrality_.clear();
-  return HighsLpBackend::fromHighsLp(lp, m) == LpReturn::kOk;
+  return BeersObjectLp::fromHighsLp(lp, m) == LpReturn::kOk;
 }
-void setup(LpSolverInterface& lp, const LpModel& model, bool presolve) {
+void setup(BeersTestLp& lp, const LpModel& model, bool presolve) {
   LpSettings settings;
   settings.method = LpMethod::kDualSimplex;
   settings.presolve = presolve ? LpToggle::kOn : LpToggle::kOff;
@@ -49,7 +48,7 @@ void setup(LpSolverInterface& lp, const LpModel& model, bool presolve) {
   check(lp.configure(settings) != LpReturn::kError, "configure");
   check(lp.loadModel(model) != LpReturn::kError, "load");
 }
-LpSolveResult solve(LpSolverInterface& lp, LpSolveRequest r = LpSolveRequest()) {
+LpSolveResult solve(BeersTestLp& lp, LpSolveRequest r = LpSolveRequest()) {
   r.hints = kLpHintAuxiliary;
   LpSolveResult result;
   // A declined request comes back unanswered with call status kError.
@@ -171,8 +170,8 @@ void editsAndResolves() {
         const double scale = 1.0 + double((j * 7 + round * 13) % 5);
         cost[size_t(j)] = m.col_cost[size_t(j)] * scale;
       }
-      for (LpSolverInterface* lp : {static_cast<LpSolverInterface*>(&engine),
-                                    static_cast<LpSolverInterface*>(&reference)})
+      for (BeersTestLp* lp : {static_cast<BeersTestLp*>(&engine),
+                                    static_cast<BeersTestLp*>(&reference)})
         check(lp->changeColCosts(m.num_col, idx.data(), cost.data()) !=
                   LpReturn::kError,
               label + ": cost edit");
@@ -186,9 +185,9 @@ void editsAndResolves() {
       // rows tightened to their activity at it.
       for (LpIndex j = round; j < m.num_col; j += 9) {
         const double v = x0[size_t(j)];
-        for (LpSolverInterface* lp :
-             {static_cast<LpSolverInterface*>(&engine),
-              static_cast<LpSolverInterface*>(&reference)})
+        for (BeersTestLp* lp :
+             {static_cast<BeersTestLp*>(&engine),
+              static_cast<BeersTestLp*>(&reference)})
           check(lp->changeColBounds(1, &j, &v, &v) != LpReturn::kError,
                 label + ": bound edit");
       }
@@ -201,9 +200,9 @@ void editsAndResolves() {
               label + ": objective after the bound edit");
       // and released again
       for (LpIndex j = round; j < m.num_col; j += 9)
-        for (LpSolverInterface* lp :
-             {static_cast<LpSolverInterface*>(&engine),
-              static_cast<LpSolverInterface*>(&reference)})
+        for (BeersTestLp* lp :
+             {static_cast<BeersTestLp*>(&engine),
+              static_cast<BeersTestLp*>(&reference)})
           check(lp->changeColBounds(1, &j, &m.col_lower[size_t(j)],
                                     &m.col_upper[size_t(j)]) !=
                     LpReturn::kError,

@@ -4,7 +4,7 @@
 #include "beers/core/solver.h"
 #include "Highs.h"
 #include "TestUtil.hpp"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpSolverTypes.h"
 #include "beers/lp_iface/LpRouteTally.h"
 
 #include <cfenv>

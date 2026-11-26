@@ -8,16 +8,16 @@
 /**@file beers/lp_iface/LpRequestDump.h
  * @brief LP request dumps: the BEERS_LP_DUMP diagnostic and its file format.
  *
- * With BEERS_LP_DUMP set, LpSolverInterface::solve() of a backend writes
- * selected solve requests to
- * self-contained files: the model as the backend holds it, the start
- * basis, the request and the solve defaults, the standard backend's own
- * option deviations, and, after the solve, its outcome.  beers-lp-replay
- * (beers/check) reads them back.  Syntax, classes and the format:
- * beers/docs/lp_request_dump.md.
+ * With BEERS_LP_DUMP set, BeersObjectLp::solve() writes selected solve
+ * requests to self-contained files: the model as the LP's solver object
+ * holds it, the start basis, the request and the solve defaults, the
+ * object's own option deviations and entry, and, after the solve, its
+ * outcome.  beers-lp-replay (beers/check) reads them back.  Syntax,
+ * classes and the format: beers/docs/lp_request_dump.md.
  *
  * Unset, the hook costs one load and branch per solve and changes nothing.
- * This header depends on the interface types and the standard library only.
+ * This header depends on the neutral LP types and the standard library
+ * only.
  */
 #ifndef LP_IFACE_LP_REQUEST_DUMP_H_
 #define LP_IFACE_LP_REQUEST_DUMP_H_
@@ -29,7 +29,7 @@
 
 #include "beers/lp_iface/LpSolverTypes.h"
 
-class LpSolverInterface;
+class BeersObjectLp;
 
 // Class of a solve request.  The hook derives it from the request's hints;
 // kRoot is set by the caller through LpRequestDumpScope (no hint names it).
@@ -88,19 +88,17 @@ struct LpRequestDumpTicket {
   bool lane_fresh = false;  // the lane's engine had not solved yet
   bool composite = false;
 };
-// Called by LpSolverInterface::solve() for the outermost backend: counts
-// the request and, when the selection names it, writes the request part of
-// its dump.
-void lpRequestDumpBefore(const LpSolverInterface& lp,
+// Called by BeersObjectLp::solve(): counts the request and, when the
+// selection names it, writes the request part of its dump (the model, the
+// basis and the options as the LP's solver object holds them, the entry
+// and the effort on the LP's clock).
+void lpRequestDumpBefore(const BeersObjectLp& lp,
                          const LpSolveRequest& request,
                          LpRequestDumpTicket& ticket);
 // Appends the outcome to the dump the ticket names (and ends the process
 // when the selection asked for it).
-void lpRequestDumpAfter(const LpSolverInterface& lp,
-                        const LpSolveResult& result,
+void lpRequestDumpAfter(const BeersObjectLp& lp, const LpSolveResult& result,
                         const LpRequestDumpTicket& ticket);
-// The same for an LP that is a solver object itself, without the interface
-// (declared with the HiGHS adapter, HighsLpBackend.h).
 
 // BEERS_LP_SLOW_LOG (diagnostic): whether it is set, and one stderr line for
 // a solve of the request that took longer than its threshold.

@@ -546,9 +546,9 @@ bool HighsLpRelaxation::faceMoved(HighsInt num_edits, HighsInt ncol,
 // since its previous solve, or the whole LP on a rebuild with the node basis
 // as its start.  Every solve carries the MIP's remaining time and, when this
 // relaxation has one, its remaining work deadline; kLpHintBilevelCleanup
-// lets a backend with a resident cleanup solver answer it (the HiGHS
-// backend's Beers LP lane: sparse beers::lp::Edits, native fallback inside the
-// adapter); bilevel_node_lp_face_lane=off drops the hint.
+// lets a simplex solver with a resident cleanup solver answer it (the
+// engine's cleanup lane: sparse beers::lp::Edits, the object's own solve
+// otherwise); bilevel_node_lp_face_lane=off drops the hint.
 bool HighsLpRelaxation::faceCanonicalLane(
     const std::vector<double>& cost, double obj0, const double* model_cost,
     std::vector<double>& out, FaceCanonStats& stats,

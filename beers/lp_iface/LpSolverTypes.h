@@ -6,10 +6,10 @@
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /**@file beers/lp_iface/LpSolverTypes.h
- * @brief Value types of the solver-neutral LP interface.
+ * @brief Neutral value types of the LPs on their solver objects
+ * (BeersObjectLp), the engine's routes and the request dump.
  *
- * Design, conventions and the per-backend mappings:
- * beers/docs/lp_solver_interface.md.
+ * Design and conventions: beers/docs/simplex_interface.md.
  *
  * This header depends on the standard library only.
  *
@@ -57,7 +57,7 @@ LpReturn lpWorseReturn(LpReturn a, LpReturn b);
 // A bound pair is invalid when lower is +infinity or upper is -infinity
 // (|v| >= kLpInfiniteBound counts as infinite): no point satisfies it, and
 // loads and edits refuse it (kError, model unchanged).  Crossed finite
-// bounds are valid input (LpSolverInterface, "Crossed bounds").
+// bounds are valid input (the solve reports the LP infeasible).
 bool lpBoundsValid(double lower, double upper);
 // Every pair of the two arrays (num entries) is valid.
 bool lpBoundsValid(LpIndex num, const double* lower, const double* upper);
@@ -65,8 +65,8 @@ bool lpBoundsValid(LpIndex num, const double* lower, const double* upper);
 // Objective sense.
 enum class LpSense { kMinimize = 0, kMaximize };
 
-// Which implementation sits behind an LpSolverInterface, for identity and
-// basis payloads.  The enumerators name the implementations; nothing else
+// Which implementation an LP's basis or start tag comes from, for identity
+// and basis payloads.  The enumerators name the implementations; nothing else
 // in the neutral layer does.  kNone names none (an LpBasis without
 // payload); kDefault is the default backend; kBeersLp labels the bases and
 // start tags of the engine's routes (BeersLpRoutes) behind it.
@@ -240,8 +240,8 @@ struct LpSparseVector {
   void clear();
 };
 
-// Optional capabilities, declared by the backend (LpSolverInterface::
-// capabilities()).  Everything not listed here is required core.
+// Optional capabilities of an LP, as the request dump records them
+// (BeersObjectLp::kCapabilities).  Everything not listed here is core.
 enum LpCapability : uint32_t {
   // getFarkasRay(): proof multipliers for an infeasible LP.
   kLpCapabilityFarkasRay = 1u << 0,
@@ -329,7 +329,7 @@ enum LpHint : uint32_t {
   // after a model load, or an auxiliary LP's first solve.  The request may
   // run with LP presolve (the configured or the requested one).  A backend
   // may answer it with a specialised solver of its own: behind the LP
-  // presolve (LpSolverInterface::reduceModel) when presolve is on, from
+  // presolve (the routes' host reduces the model) when presolve is on, from
   // the slack basis otherwise.  Set together with the hint the model's
   // tree nodes carry (kLpHintBilevelPairTree or kLpHintMipTree), which
   // selects that solver's settings, or alone on an auxiliary LP.
@@ -392,11 +392,11 @@ struct LpSolveRequest {
   // backend never passes its solver a negative limit, which some methods
   // read as "none").
   double time_limit = kLpInf;
-  // Work for this solve, in LP work units (see LpSolverInterface::effort()).
+  // Work for this solve, in LP work units (see BeersObjectLp::effort()).
   // kLpInf = none.  May bound only the counted part of the method's work;
-  // see LpSolverInterface::honoursWorkLimit() and countsAllWork().
+  // see BeersObjectLp::honoursWorkLimit().
   double work_limit = kLpInf;
-  // Absolute stop on LpSolverInterface::effort() of THIS instance; the
+  // Absolute stop on BeersObjectLp::effort() of THIS LP; the
   // tighter of work_limit and work_deadline applies.  Lets a migrated work
   // clamp keep its cumulative stop value without a subtract/add round trip.
   double work_deadline = kLpInf;
@@ -466,21 +466,6 @@ struct LpSolveResult {
   double max_step_work = 0.0;
   LpSolveRoute route = LpSolveRoute::kStandard;
 };
-
-// Mutations made directly on a backend's native solver (outside this
-// interface) that the interface did not see.  Bit mask.
-enum LpExternalChange : uint32_t {
-  kLpExternalChangeNone = 0,
-  kLpExternalChangeBounds = 1u << 0,
-  kLpExternalChangeCosts = 1u << 1,
-  kLpExternalChangeStructure = 1u << 2,  // rows/cols/coefficients/model
-  kLpExternalChangeBasis = 1u << 3,      // basis set or solver state cleared
-  kLpExternalChangeOptions = 1u << 4,
-};
-
-// The node engine behind the standard backend: kBeersLp gives its solver
-// object the class of the engine's routes, kNone builds it without.
-enum class LpNodeEngine { kNone = 0, kBeersLp };
 
 // The values a solve uses where a request sets none (the backend's
 // configuration as it stands, however it was set).  A negative tolerance

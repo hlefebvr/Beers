@@ -15,7 +15,7 @@
 #include <cmath>
 
 #include "beers/core/feature_controls.h"
-#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/BeersSimplex.h"
 #include "beers/lp_iface/LpRequestDump.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "beers/mip/HighsAuxiliarySolve.h"
@@ -106,6 +106,106 @@ bool loadableLp(const HighsLp& lp) {
          lpBoundsValid(m, lp.row_lower_.data(), lp.row_upper_.data());
 }
 }  // namespace
+
+namespace {
+// The engine's simplex solver for the solver objects that select it
+// (bilevel_simplex_solver = beers-lp), registered with the object's hook
+// when the library is loaded.  This translation unit is linked whenever an
+// LP of the MIP or the bilevel layer is (each is a BeersObjectLp), so a
+// static build keeps the registration.
+struct BeersSimplexRegistration {
+  BeersSimplexRegistration() { setBeersSimplexFactory(&createBeersSimplex); }
+} beers_simplex_registration;
+}  // namespace
+
+// ---- Mappings ----------------------------------------------------------------------
+
+LpStatus BeersObjectLp::statusFromHighs(const HighsModelStatus model_status) {
+  switch (model_status) {
+    case HighsModelStatus::kNotset:
+      return LpStatus::kNotSolved;
+    case HighsModelStatus::kOptimal:
+      return LpStatus::kOptimal;
+    // An LP without columns: optimal or infeasible depending on its row
+    // bounds, which this mapping does not see (mapResult decides).
+    case HighsModelStatus::kModelEmpty:
+      return LpStatus::kUnknown;
+    case HighsModelStatus::kInfeasible:
+      return LpStatus::kInfeasible;
+    case HighsModelStatus::kUnbounded:
+      return LpStatus::kUnbounded;
+    case HighsModelStatus::kUnboundedOrInfeasible:
+      return LpStatus::kUnboundedOrInfeasible;
+    case HighsModelStatus::kObjectiveBound:
+      return LpStatus::kObjectiveCutoff;
+    case HighsModelStatus::kIterationLimit:
+      return LpStatus::kIterationLimit;
+    case HighsModelStatus::kTimeLimit:
+      return LpStatus::kTimeLimit;
+    // kWorkLimit is told apart by the object LP, which knows whether its
+    // own work stop fired.
+    case HighsModelStatus::kInterrupt:
+    case HighsModelStatus::kHighsInterrupt:
+      return LpStatus::kInterrupted;
+    case HighsModelStatus::kUnknown:
+    case HighsModelStatus::kObjectiveTarget:
+      return LpStatus::kUnknown;
+    case HighsModelStatus::kLoadError:
+    case HighsModelStatus::kModelError:
+    case HighsModelStatus::kPresolveError:
+    case HighsModelStatus::kSolveError:
+    case HighsModelStatus::kPostsolveError:
+    case HighsModelStatus::kMemoryLimit:
+    case HighsModelStatus::kSolutionLimit:
+    // A MIP-only stop (the open-node memory check); no LP solve reports it.
+    case HighsModelStatus::kMemoryStop:
+      return LpStatus::kError;
+  }
+  return LpStatus::kError;
+}
+
+LpMethod BeersObjectLp::effectiveMethodOf(const HighsOptions& options,
+                                          const LpMethod method) {
+  // Options that override any method choice, explicit ones included (a
+  // request's method only sets `solver`):
+  //  icrash        calledOptimizeModel runs ICrash first, which polls no
+  //                callback and counts no ticks: honours nothing
+  //  run_centring  solveLp runs IPX (HighsSolve.cpp, use_only_ipm)
+  if (options.icrash) return LpMethod::kDefault;
+  if (options.run_centring) return LpMethod::kBarrier;
+  if (method != LpMethod::kDefault) return method;
+  const std::string& solver = options.solver;
+  if (solver == kSimplexString || solver == kHighsChooseString)
+    return options.simplex_strategy == kSimplexStrategyPrimal
+               ? LpMethod::kPrimalSimplex
+               : LpMethod::kDualSimplex;
+  if (solver == kIpmString || solver == kIpxString || solver == kHipoString)
+    return LpMethod::kBarrier;
+  if (solver == kPdlpString) return LpMethod::kFirstOrder;
+  return LpMethod::kDefault;  // unknown: honours nothing
+}
+
+LpSolveDefaults BeersObjectLp::solveDefaultsOf(const HighsOptions& options) {
+  LpSolveDefaults defaults;
+  defaults.primal_feasibility_tolerance = options.primal_feasibility_tolerance;
+  defaults.dual_feasibility_tolerance = options.dual_feasibility_tolerance;
+  defaults.iteration_limit =
+      options.simplex_iteration_limit >= kHighsIInf
+          ? kLpCountInf
+          : static_cast<LpCount>(options.simplex_iteration_limit);
+  defaults.time_limit = options.time_limit;
+  defaults.small_matrix_value = options.small_matrix_value;
+  defaults.presolve =
+      options.presolve == kHighsOffString ? LpToggle::kOff : LpToggle::kOn;
+  defaults.random_seed = static_cast<int>(options.random_seed);
+  return defaults;
+}
+
+const uint32_t BeersObjectLp::kCapabilities =
+    kLpCapabilityFarkasRay | kLpCapabilityTableau |
+    kLpCapabilityIterateSnapshot | kLpCapabilityDualEdgeWeights |
+    kLpCapabilityPrimalSimplex | kLpCapabilityBarrier | kLpCapabilityCrossover |
+    kLpCapabilityFirstOrder | kLpCapabilityPrimalStart;
 
 // ---- Model and basis conversions --------------------------------------------------
 
@@ -450,7 +550,7 @@ LpReturn BeersObjectLp::configure(const LpSettings& settings) {
 // ---- Methods the request may name -------------------------------------------------
 
 LpMethod BeersObjectLp::effectiveMethod(const LpMethod method) const {
-  return HighsLpBackend::effectiveMethodOf(lp_.getOptions(), method);
+  return effectiveMethodOf(lp_.getOptions(), method);
 }
 
 bool BeersObjectLp::honoursWorkLimit(const LpMethod method,
@@ -705,7 +805,7 @@ void BeersObjectLp::mapResult(const ResultInputs& in, LpSolveResult& result) {
   const HighsInfo& info = *in.info;
   result.call_status = lpReturn(in.call_status);
   result.native_status = static_cast<int>(model_status);
-  result.status = HighsLpBackend::statusFromHighs(model_status);
+  result.status = statusFromHighs(model_status);
   if (model_status == HighsModelStatus::kModelEmpty) {
     // No columns, so every row activity is 0: infeasible iff some row's
     // bounds exclude 0 (beyond the primal feasibility tolerance).
@@ -799,7 +899,7 @@ LpStatus BeersObjectLp::currentStatus() const {
   if (note.path == BeersSimplexAnswerNote::kUnanswered) return LpStatus::kUnknown;
   const HighsModelStatus model_status = lp_.getModelStatus();
   if (model_status == HighsModelStatus::kNotset) return LpStatus::kNotSolved;
-  LpStatus status = HighsLpBackend::statusFromHighs(model_status);
+  LpStatus status = statusFromHighs(model_status);
   if (model_status == HighsModelStatus::kModelEmpty) {
     const HighsLp& lp = lp_.getLp();
     const double tol = solved_primal_tolerance_ >= 0
@@ -844,7 +944,7 @@ void BeersObjectLp::finish(const LpSolveRequest& request, LpSolveResult& result,
                          std::chrono::steady_clock::now() - start)
                          .count();
   last_result_ = result;
-  if (dump.selected) lpRequestDumpAfter(lp_, result, dump);
+  if (dump.selected) lpRequestDumpAfter(*this, result, dump);
   if (slow_log) lpSlowLogNote(request, result, result.seconds);
 }
 
@@ -859,7 +959,7 @@ LpReturn BeersObjectLp::solve(const LpSolveRequest& request,
       request.work_deadline < kLpInf ? request.work_deadline : kLpInf);
   // Diagnostic (BEERS_LP_DUMP): the selected requests of this LP.
   LpRequestDumpTicket dump;
-  if (lpRequestDumpActive()) lpRequestDumpBefore(lp_, request, dump);
+  if (lpRequestDumpActive()) lpRequestDumpBefore(*this, request, dump);
   result = LpSolveResult();
   // Refused before any work, with no side effect: a work limit for a
   // method that counts none of its work, an interrupt flag for one that
@@ -1072,7 +1172,7 @@ bool BeersObjectLp::validAddVectors(const HighsInt num, const HighsInt num_nz,
                                     const HighsInt* start,
                                     const HighsInt* index,
                                     const double* value, const HighsInt dim) {
-  // The adapter's check (LpSolverInterface::validAddVectors): HiGHS can
+  // Checked before the add: HiGHS can
   // refuse a bad call after appending part of it.
   if (num < 0 || num_nz < 0) return false;
   if (num_nz == 0) return true;

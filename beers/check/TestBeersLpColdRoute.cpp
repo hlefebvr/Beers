@@ -17,7 +17,6 @@
 #include "Highs.h"
 #include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersLpRoute.h"
-#include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "beers/lp/Decline.h"
 #include "lp_data/HighsSimplex.h"
@@ -35,9 +34,9 @@ bool readCheckLp(const std::string& name, LpModel& m) {
     return false;
   HighsLp lp = h.getLp();
   lp.integrality_.clear();
-  return HighsLpBackend::fromHighsLp(lp, m) == LpReturn::kOk;
+  return BeersObjectLp::fromHighsLp(lp, m) == LpReturn::kOk;
 }
-void setup(LpSolverInterface& lp, const LpModel& model, bool presolve) {
+void setup(BeersTestLp& lp, const LpModel& model, bool presolve) {
   LpSettings settings;
   settings.method = LpMethod::kDualSimplex;
   settings.presolve = presolve ? LpToggle::kOn : LpToggle::kOff;
@@ -45,7 +44,7 @@ void setup(LpSolverInterface& lp, const LpModel& model, bool presolve) {
   check(lp.configure(settings) != LpReturn::kError, "configure");
   check(lp.loadModel(model) != LpReturn::kError, "load");
 }
-LpSolveResult coldSolve(LpSolverInterface& lp,
+LpSolveResult coldSolve(BeersTestLp& lp,
                         uint32_t hints = kLpHintColdStart | kLpHintMipTree,
                         LpMethod method = LpMethod::kDualSimplex,
                         LpCount iterations = kLpCountInf) {
@@ -109,7 +108,7 @@ void reductionService() {
     LpModel m;
     check(readCheckLp(name, m), std::string(name) + ": read");
     Composite original;
-    HighsLpBackend small, plain;
+    BeersTestLp small, plain;
     setup(original, m, false);
     setup(small, m, false);
     setup(plain, m, false);
@@ -192,7 +191,7 @@ void presolvedColdSolves() {
     check(readCheckLp(name, m), std::string(name) + ": read");
     // The reference is the built-in HiGHS simplex, explicitly
     Composite engine;
-    HighsLpBackend reference;
+    BeersTestLp reference;
     check(reference.setHighsOptionValue("bilevel_simplex_solver", "highs") ==
                   HighsStatus::kOk &&
               dynamic_cast<const HighsSimplex*>(
@@ -668,7 +667,7 @@ void crossoverBasisToEngine() {
     const std::string label(name);
     LpModel m;
     check(readCheckLp(name, m), label + ": read");
-    HighsLpBackend reference, ipm;
+    BeersTestLp reference, ipm;
     setup(reference, m, true);
     setup(ipm, m, true);
     LpSolveResult r;

@@ -14,7 +14,6 @@
 #include <thread>
 #include <vector>
 
-#include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersLpRoute.h"
 #include "beers/lp_iface/BeersLpCleanupLane.h"
@@ -1043,8 +1042,8 @@ void denseSequence(int rows,int repetitions,bool benchmark) {
   HighsProfiling candidate_profile,reference_profile;
   BeersLpKernel candidate,reference;
   highs::parallel::initialize_scheduler();
-  candidate.setEntry(HighsLpEntry::kOptimizeLp);
-  reference.setEntry(HighsLpEntry::kOptimizeLp);
+  candidate.setRunEntry(false);
+  reference.setRunEntry(false);
   candidate.initializeSingleThreadedProfiling(&candidate_profile);
   reference.initializeSingleThreadedProfiling(&reference_profile);
   HighsOptions options;
@@ -1214,7 +1213,7 @@ void cleanupThenOtherSolve() {
     }
   }
 }
-// The neutral route surface (LpSolverInterface: LpSolveResult::route,
+// The neutral route surface (LpSolveResult::route,
 // saveIterateForHints / hintedIterateSaved), exercised
 // through the base class only, as the MIP relaxation uses it; plus clone()
 // carrying the engine switches and a native backend answering nothing.
@@ -1568,9 +1567,9 @@ void mipTrials() {
 
 void neutralRoutes() {
   const uint32_t probe = kLpHintComplProbe | kLpHintBilevelPairTree;
-  std::unique_ptr<LpSolverInterface> lp = createLpSolver();
+  std::unique_ptr<BeersTestLp> lp = makeTestLp(true);
   check(lp != nullptr, "routes: create");
-  BeersLpKernel* hb = static_cast<BeersLpKernel*>(HighsLpBackend::from(lp.get()));  // set-up only
+  BeersLpKernel* hb = static_cast<BeersLpKernel*>(lp.get());  // set-up only
   setup(*hb, smallModel(), true);
   BeersLpKernel reference;
   setup(reference, smallModel(), false);
@@ -1614,7 +1613,7 @@ void neutralRoutes() {
   check(lp->hintedIterateSaved(), "routes: checkpoint survives leaving the route");
   // clone: same switches (cleanup lane off carries), no checkpoint
   hb->enableCleanup(false);
-  std::unique_ptr<LpSolverInterface> copy = lp->clone();
+  std::unique_ptr<BeersTestLp> copy = lp->clone();
   check(copy != nullptr && !copy->hintedIterateSaved(), "routes: clone has no checkpoint");
   request.hints = kLpHintBilevelCleanup;
   check(copy->solve(request, res) != LpReturn::kError && res.route == LpSolveRoute::kStandard &&
@@ -1631,8 +1630,8 @@ void neutralRoutes() {
         "routes: native backend saves no hinted checkpoint");
   {
     // the backend without the engine composite routes nothing
-    std::unique_ptr<LpSolverInterface> plain =
-        createLpSolver(LpNodeEngine::kNone);
+    std::unique_ptr<BeersTestLp> plain =
+        makeTestLp(false);
     check(plain != nullptr && plain->loadModel(smallModel()) != LpReturn::kError,
           "routes: engine-less backend load");
     check(plain->solve(request, res) != LpReturn::kError && res.route == LpSolveRoute::kStandard,
@@ -1907,7 +1906,7 @@ void singularBasisToEngine() {
   singular.row_status={LpBasisStatus::kBasic,LpBasisStatus::kBasic,
                        LpBasisStatus::kLower,LpBasisStatus::kLower};
   {
-    HighsLpBackend alone;
+    BeersTestLp alone;
     LpSettings settings; settings.method=LpMethod::kDualSimplex;
     settings.presolve=LpToggle::kOff; settings.threads=LpThreads::kSerial;
     check(alone.configure(settings)!=LpReturn::kError && alone.loadModel(m)!=LpReturn::kError,
@@ -2325,13 +2324,13 @@ void tightenedSolve() {
 
 // ---- The dive route (kLpHintDive): node LPs of heuristic searches on LP copies ----
 
-BeersLpKernel& asKernel(std::unique_ptr<LpSolverInterface>& copy) {
+BeersLpKernel& asKernel(std::unique_ptr<BeersTestLp>& copy) {
   // A clone is an adapter of the same class; the kernel adds no state, so
   // its accessors view the clone's routes.
   check(routesOf(copy.get())!=nullptr,"dive: a clone of a routed LP has routes");
-  return static_cast<BeersLpKernel&>(*HighsLpBackend::from(copy.get()));
+  return static_cast<BeersLpKernel&>(*copy);
 }
-LpSolveResult diveSolve(LpSolverInterface& b,uint32_t base,double work_limit=kLpInf,double work_deadline=kLpInf) {
+LpSolveResult diveSolve(BeersTestLp& b,uint32_t base,double work_limit=kLpInf,double work_deadline=kLpInf) {
   LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff;
   r.hints=base|kLpHintDive; r.work_limit=work_limit; r.work_deadline=work_deadline;
   LpSolveResult result;
@@ -2346,7 +2345,7 @@ struct DiveTrace {
     return status==o.status && objective==o.objective && iterations==o.iterations;
   }
 };
-DiveTrace runDive(LpSolverInterface& lp,const LpModel& m,uint32_t seed,uint32_t base,int nodes,double work_limit=kLpInf) {
+DiveTrace runDive(BeersTestLp& lp,const LpModel& m,uint32_t seed,uint32_t base,int nodes,double work_limit=kLpInf) {
   std::mt19937 rng(seed);
   DiveTrace t;
   for (int node=0;node<nodes;++node) {
@@ -2380,7 +2379,7 @@ void diveRoute() {
     compareSparse(kernel,reference,(tag+" root").c_str(),kLpInf,kLpHintNone);
     // No workspace on the source yet: the first copy loads the model and
     // fills the slot, the second copy takes the table.
-    std::unique_ptr<LpSolverInterface> c1=kernel.clone(), c2=kernel.clone(), r1=reference.clone();
+    std::unique_ptr<BeersTestLp> c1=kernel.clone(), c2=kernel.clone(), r1=reference.clone();
     BeersLpKernel& k1=asKernel(c1); BeersLpKernel& k2=asKernel(c2);
     for (int node=0;node<12;++node) {
       const int j=int(rng()%cols);
@@ -2411,7 +2410,7 @@ void diveRoute() {
     // A cost edit on a copy before its first solve: the table's costs are
     // not the copy's, so it loads its own model.
     {
-      std::unique_ptr<LpSolverInterface> c3=kernel.clone(), r3=reference.clone();
+      std::unique_ptr<BeersTestLp> c3=kernel.clone(), r3=reference.clone();
       BeersLpKernel& k3=asKernel(c3);
       const int j=0; const double cost=m.col_cost[0]+3.0;
       k3.changeColCosts(1,&j,&cost); r3->changeColCosts(1,&j,&cost);
@@ -2429,7 +2428,7 @@ void diveRoute() {
             reference.addRows(1,&clo,&cup,2,&start,idx,val)==LpReturn::kOk,tag+": cut row added");
       compareSparse(kernel,reference,(tag+" source after the cut").c_str(),kLpInf,base);
       check(kernel.nodeStats().drops_row_add==0,tag+": the source took the row in place");
-      std::unique_ptr<LpSolverInterface> c4=kernel.clone(), c5=kernel.clone(), r4=reference.clone();
+      std::unique_ptr<BeersTestLp> c4=kernel.clone(), c5=kernel.clone(), r4=reference.clone();
       BeersLpKernel& k4=asKernel(c4); BeersLpKernel& k5=asKernel(c5);
       const LpSolveResult a=diveSolve(k4,base), b=diveSolve(k5,base), n=diveSolve(*r4,base);
       check(k4.numRows()==rows+1 && k4.nodeStats().shared_loads==0,tag+": a copy after the row event loads its model");
@@ -2581,7 +2580,7 @@ void diveWorkCap() {
     BeersLpKernel kernel;
     setup(kernel,m,true);
     solveWith(kernel,kLpInf,kLpCountInf,kLpHintNone);
-    std::unique_ptr<LpSolverInterface> free=kernel.clone(), limited=kernel.clone(), deadline=kernel.clone();
+    std::unique_ptr<BeersTestLp> free=kernel.clone(), limited=kernel.clone(), deadline=kernel.clone();
     // A neighbourhood: a third of the columns fixed at their upper bound.
     for (int j=0;j<cols;j+=3) {
       const double v=m.col_upper[j];
@@ -2618,7 +2617,7 @@ void diveWorkCap() {
     // limit): the route answers it the same way.
     LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff; r.hints=base; r.work_limit=cap;
     LpSolveResult plain;
-    std::unique_ptr<LpSolverInterface> other=kernel.clone();
+    std::unique_ptr<BeersTestLp> other=kernel.clone();
     for (int j=0;j<cols;j+=3) { const double v=m.col_upper[j]; other->changeColBounds(1,&j,&v,&v); }
     check(other->solve(r,plain)!=LpReturn::kError && plain.route==LpSolveRoute::kSpecialised,
           tag+": a work-limited tree request is answered by the engine");
@@ -2648,11 +2647,11 @@ void diveCopiesThreads() {
     auto limitOf=[](int t) { return t%3==1 ? 4.0e4 : kLpInf; };  // one dive of three under a work limit
     std::vector<DiveTrace> serial(threads), parallel(threads);
     for (int t=0;t<threads;++t) {
-      std::unique_ptr<LpSolverInterface> copy=kernel.clone();
+      std::unique_ptr<BeersTestLp> copy=kernel.clone();
       serial[t]=runDive(*copy,m,seedOf(t),base,nodes,limitOf(t));
       check(asKernel(copy).nodeStats().shared_loads==1,"dive threads: serial copy on the shared table");
     }
-    std::vector<std::unique_ptr<LpSolverInterface>> copies;
+    std::vector<std::unique_ptr<BeersTestLp>> copies;
     for (int t=0;t<threads;++t) copies.push_back(kernel.clone());
     std::vector<std::thread> pool;
     for (int t=0;t<threads;++t)

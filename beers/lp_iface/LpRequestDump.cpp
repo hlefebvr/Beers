@@ -8,10 +8,9 @@
 /**@file beers/lp_iface/LpRequestDump.cpp
  * @brief The BEERS_LP_DUMP hook and the dump file format (LpRequestDump.h).
  *
- * The hook reads two backend-specific facts through the concrete classes
- * (the backend's option deviations and solve entry, the engine routes'
- * counters), both through side-effect-free const
- * accessors; everything else goes through the neutral interface.
+ * The hook reads the LP's solver object (model, basis, options), the
+ * object LP's entry and clock, and the engine routes' counters, all through
+ * side-effect-free const accessors.
  */
 #include "beers/lp_iface/LpRequestDump.h"
 
@@ -32,8 +31,7 @@
 #include "beers/lp_iface/BeersSimplex.h"
 #include "beers/lp_iface/BeersLpCleanupLane.h"
 #include "beers/lp_iface/BeersLpRoute.h"
-#include "beers/lp_iface/HighsLpBackend.h"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 
 static_assert(sizeof(double) == 8, "IEEE double required");
 
@@ -489,41 +487,6 @@ static void decodeOutcome(In& in, LpRequestDumpOutcome& r) {
   r.engine_flags = in.u32();
 }
 
-// The model as `lp` holds it: its data views when it has them, else the
-// per-column queries.
-static void captureModel(const LpSolverInterface& lp, LpModel& m) {
-  const LpIndex* start = nullptr;
-  const LpIndex* index = nullptr;
-  const double* value = nullptr;
-  const double* cost = lp.colCostData();
-  const double* cl = lp.colLowerData();
-  const double* cu = lp.colUpperData();
-  const double* rl = lp.rowLowerData();
-  const double* ru = lp.rowUpperData();
-  const LpIndex n = lp.numCols(), r = lp.numRows();
-  if ((n > 0 && (!cost || !cl || !cu)) || (r > 0 && (!rl || !ru)) ||
-      !lp.colwiseMatrixData(start, index, value) || !start) {
-    lp.getModel(m);
-    return;
-  }
-  m.clear();
-  m.num_col = n;
-  m.num_row = r;
-  m.sense = lp.objectiveSense();
-  m.offset = lp.objectiveOffset();
-  m.col_cost.assign(cost, cost + n);
-  m.col_lower.assign(cl, cl + n);
-  m.col_upper.assign(cu, cu + n);
-  m.row_lower.assign(rl, rl + r);
-  m.row_upper.assign(ru, ru + r);
-  m.a_start.assign(start, start + n + 1);
-  const LpIndex nnz = start[n] - start[0];
-  if (start[0] != 0) {
-    for (LpIndex& s : m.a_start) s -= start[0];
-  }
-  m.a_index.assign(index + start[0], index + start[0] + nnz);
-  m.a_value.assign(value + start[0], value + start[0] + nnz);
-}
 
 static void captureOptions(const HighsOptions& options, const bool optimize_lp,
                            LpRequestDumpFile& d) {
@@ -623,20 +586,14 @@ std::string lpRequestDumpConfigError() {
   return c.set && !c.valid ? c.error : std::string();
 }
 
-// What the hook reads of the LP: an LP behind the interface, or a solver
-// object that is the LP itself (the MIP's LP relaxation).
+// What the hook reads of the LP: its solver object, its entry and its
+// clock.
 struct BeersDumpSource {
-  const LpSolverInterface* lp = nullptr;
-  const Highs* highs = nullptr;
-  bool optimize_lp = false;
+  const BeersObjectLp* lp = nullptr;
   const BeersLpRoutes* routes() const {
-    if (highs) {
-      const BeersSimplex* engine =
-          dynamic_cast<const BeersSimplex*>(&highs->simplexSolver());
-      return engine ? engine->routes() : nullptr;
-    }
-    const HighsLpBackend* backend = HighsLpBackend::from(lp);
-    return backend ? backend->routes() : nullptr;
+    const BeersSimplex* engine =
+        dynamic_cast<const BeersSimplex*>(&lp->highs().simplexSolver());
+    return engine ? engine->routes() : nullptr;
   }
 };
 
@@ -666,16 +623,15 @@ static void dumpBefore(const BeersDumpSource& src, const LpSolveRequest& request
   d.request = request;
   d.request.interrupt = nullptr;
   d.interrupt_set = request.interrupt != nullptr;
-  if (src.highs) {
-    // The solver object as the HiGHS adapter would describe it
-    const Highs& h = *src.highs;
+  {
+    const Highs& h = src.lp->highs();
     d.backend = LpBackendKind::kDefault;
     d.resolved_method =
-        HighsLpBackend::effectiveMethodOf(h.getOptions(), request.method);
-    d.effort_at_start = h.cumulativeSyntheticTick();
-    d.defaults = HighsLpBackend::solveDefaultsOf(h.getOptions());
-    d.capabilities = HighsLpBackend::kCapabilities;
-    HighsLpBackend::fromHighsLp(h.getLp(), d.model);
+        BeersObjectLp::effectiveMethodOf(h.getOptions(), request.method);
+    d.effort_at_start = src.lp->effort();
+    d.defaults = BeersObjectLp::solveDefaultsOf(h.getOptions());
+    d.capabilities = BeersObjectLp::kCapabilities;
+    BeersObjectLp::fromHighsLp(h.getLp(), d.model);
     // The basis as the object holds it, read without changing what the
     // object or its simplex solver keep: a basis the simplex solver holds
     // back is read in its own form (statuses and tag, nothing exported,
@@ -697,19 +653,7 @@ static void dumpBefore(const BeersDumpSource& src, const LpSolveRequest& request
         d.basis.row_status[size_t(i)] =
             static_cast<LpBasisStatus>(h.getBasisStatus(num_col + i));
     }
-    captureOptions(h.getOptions(), src.optimize_lp, d);
-  } else {
-    const LpSolverInterface& lp = *src.lp;
-    d.backend = lp.kind();
-    d.resolved_method = lp.resolvedMethod(request.method);
-    d.effort_at_start = lp.effort();
-    d.defaults = lp.solveDefaults();
-    d.capabilities = lp.capabilities();
-    captureModel(lp, d.model);
-    if (lp.basisValid()) lp.getBasis(d.basis);
-    if (const HighsLpBackend* h = HighsLpBackend::from(&lp))
-      captureOptions(h->nativeOptions(), h->entry() == HighsLpEntry::kOptimizeLp,
-                     d);
+    captureOptions(h.getOptions(), !src.lp->runEntry(), d);
   }
   d.provenance = std::string("BEERS_LP_DUMP=") + config().value +
                  " backend=" + lpBackendName(d.backend);
@@ -797,7 +741,7 @@ static void dumpAfter(const BeersDumpSource& src, const LpSolveResult& result,
   }
 }
 
-void lpRequestDumpBefore(const LpSolverInterface& lp,
+void lpRequestDumpBefore(const BeersObjectLp& lp,
                          const LpSolveRequest& request,
                          LpRequestDumpTicket& ticket) {
   BeersDumpSource src;
@@ -805,27 +749,10 @@ void lpRequestDumpBefore(const LpSolverInterface& lp,
   dumpBefore(src, request, ticket);
 }
 
-void lpRequestDumpAfter(const LpSolverInterface& lp,
-                        const LpSolveResult& result,
+void lpRequestDumpAfter(const BeersObjectLp& lp, const LpSolveResult& result,
                         const LpRequestDumpTicket& ticket) {
   BeersDumpSource src;
   src.lp = &lp;
-  dumpAfter(src, result, ticket);
-}
-
-void lpRequestDumpBefore(const Highs& lp, const LpSolveRequest& request,
-                         LpRequestDumpTicket& ticket) {
-  BeersDumpSource src;
-  src.highs = &lp;
-  src.optimize_lp = true;
-  dumpBefore(src, request, ticket);
-}
-
-void lpRequestDumpAfter(const Highs& lp, const LpSolveResult& result,
-                        const LpRequestDumpTicket& ticket) {
-  BeersDumpSource src;
-  src.highs = &lp;
-  src.optimize_lp = true;
   dumpAfter(src, result, ticket);
 }
 

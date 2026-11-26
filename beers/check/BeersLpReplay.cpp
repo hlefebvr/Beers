@@ -49,9 +49,8 @@
 #include "beers/lp/DualSimplex.h"
 #include "beers/lp/Env.h"
 #include "beers/lp/Timers.h"
-#include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpRequestDump.h"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/check/BeersTestLp.h"
 
 namespace {
 
@@ -283,7 +282,7 @@ bool roundtrip(const std::string& path, const LpRequestDumpFile& d) {
   // The native solver holds exactly the dumped model.
   bool native = false;
   {
-    std::unique_ptr<LpSolverInterface> lp = createLpSolver(LpNodeEngine::kNone);
+    std::unique_ptr<BeersTestLp> lp = makeTestLp(false);
     LpModel back;
     std::string nwhy;
     native = lp->loadModel(d.model) != LpReturn::kError &&
@@ -362,9 +361,8 @@ const char* lpStatusKey(LpStatus s) {
 Outcome runNative(const LpRequestDumpFile& d, const Options& o, bool presolve) {
   Outcome out;
   out.arm = presolve ? "native-presolve" : "native";
-  std::unique_ptr<LpSolverInterface> lp = createLpSolver(LpNodeEngine::kNone);
-  HighsLpBackend* h = HighsLpBackend::from(lp.get());
-  if (h) applyNativeOptions(h->highs(), d);
+  std::unique_ptr<BeersTestLp> lp = makeTestLp(false);
+  applyNativeOptions(lp->highs(), d);
   LpSettings s;
   s.output = LpToggle::kOff;
   s.threads = LpThreads::kSerial;

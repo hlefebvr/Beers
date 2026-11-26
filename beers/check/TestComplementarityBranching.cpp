@@ -36,7 +36,7 @@
 
 #include "Highs.h"
 #include "catch.hpp"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpSolverTypes.h"
 #include "ComplTestModels.hpp"
 #include "beers/mip/HighsComplementarityBranching.h"
 #include "mip/HighsMipSolver.h"

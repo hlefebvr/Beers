@@ -9,21 +9,21 @@
  * @brief An LP that is a solver object itself, with the per-solve recipe.
  *
  * The owner holds the Highs object (the MIP's LP relaxation holds it as a
- * member, as upstream does) and solves it through this class, which
- * carries what the LP interface's HiGHS adapter did around each solve:
- * the request's option overrides and their restore, the callback for its
- * work stop and interrupt flag, the deferred set-up of a request the
- * engine's routes may answer, the refusals of requests the object cannot
- * honour, the status mapping, the copy recipe of a clone, the request dump
- * and the slow-solve log; and the reads and sets of the basis in the
- * tree's form (LpBasis) through the object's own-form methods.  The rules
- * are the adapter's (beers/docs/lp_solver_interface.md).  An owner that
- * holds the object elsewhere passes it in; an LP of the bilevel layer that
- * owns its object (the default constructor) gets it silent, with the
- * infinite bound enforced, run() as its entry and every solve timed.  The
- * work clock is the object's synthetic tick counter unless the owner
- * selects the auxiliary or the block clock (BeersLpWorkClock), the entry
- * optimizeLp() for a borrowed object unless the owner selects run().  Not
+ * member, as upstream does) or lets this class own one, and solves it
+ * through this class, which carries what is done around each solve: the
+ * request's option overrides and their restore, the callback for its work
+ * stop, interrupt flag and an owner's callback chain, the deferred set-up
+ * of a request the engine's routes may answer, the refusals of requests
+ * the object cannot honour, the status mapping, the work clocks, the copy
+ * recipe of a clone, the request dump and the slow-solve log; the checked
+ * loads and adds; and the reads and sets of the basis in the tree's form
+ * (LpBasis) through the object's own-form methods.  The rules:
+ * beers/docs/simplex_interface.md, "LPs on their solver objects".  An LP
+ * that owns its object (the default constructor) gets it silent, with the
+ * infinite bound enforced, run() as its entry and every solve timed; a
+ * borrowed object solves through optimizeLp() unless the owner selects
+ * run().  The work clock is the object's synthetic tick counter unless the
+ * owner selects the auxiliary or the block clock (BeersLpWorkClock).  Not
  * thread-safe; one per solver object.
  */
 #ifndef LP_IFACE_BEERS_OBJECT_LP_H_
@@ -133,7 +133,7 @@ class BeersObjectLp {
   // basis (with its tag while it is the source's retained state), its
   // entry, barrier solver and settings.  No callback, no profiling.
   void copyFrom(BeersObjectLp& source);
-  // The sticky settings as options (LpSolverInterface::configure).  A
+  // The sticky settings as options.  A
   // thread policy other than kInherit is applied at each solve
   // (applyThreadPolicy).
   LpReturn configure(const LpSettings& settings);
@@ -145,7 +145,7 @@ class BeersObjectLp {
   void setRunEntry(bool run) { run_entry_ = run; }
   bool runEntry() const { return run_entry_; }
   // A HiGHS option set from outside: the simplex solver's retained states
-  // go first (the adapter's setHighsOptionValue).
+  // go first.
   // infinite_bound is refused (kError): it stays at kLpInfiniteBound.
   HighsStatus setOption(const std::string& name, bool value);
   HighsStatus setOption(const std::string& name, HighsInt value);
@@ -175,7 +175,7 @@ class BeersObjectLp {
   bool routesHints(uint32_t hints) const { return lp_.simplexTakesHints(hints); }
 
   // ---- Model loads ---------------------------------------------------------
-  // The adapter's loads: a model with crossed or invalid bounds, an
+  // The checked loads: a model with invalid bounds, an
   // inconsistent LpModel or a non-continuous HighsLp is refused (kError,
   // object untouched); the auxiliary clock counts each load.
   LpReturn loadModel(const LpModel& model);
@@ -184,14 +184,14 @@ class BeersObjectLp {
   LpReturn loadLp(HighsLp&& lp);
 
   // ---- Solve -----------------------------------------------------------
-  // One solve with `request` (LpSolverInterface::solve on the adapter):
+  // One solve with `request`:
   // refused before any work (kError, native_status -1) when a work limit
   // or deadline is set for a method that does not honour it, an interrupt
   // flag for one that does not poll it, or a cutoff when maximising.
   LpReturn solve(const LpSolveRequest& request, LpSolveResult& result);
   const LpSolveResult& lastResult() const { return last_result_; }
   // The last solve's outcome as the object reports it now
-  // (LpSolverInterface::currentSolveState).
+  // (an edit or basis change may have invalidated it: kNotSolved).
   LpReturn solveState(LpSolveResult& state) const;
   // Its status alone, and whether it is still current.
   LpStatus currentStatus() const;
@@ -237,7 +237,8 @@ class BeersObjectLp {
     return lp_.mutableSolutionVector(BeersSimplexVector::kColDual);
   }
   // Whether a method honours a work limit / an interrupt flag here.
-  bool honoursWorkLimit(LpMethod method, LpToggle crossover) const;
+  bool honoursWorkLimit(LpMethod method,
+                        LpToggle crossover = LpToggle::kDefault) const;
   bool honoursInterrupt(LpMethod method) const;
 
   // The status mapping of a solve's outcome, as a pure function of what
@@ -256,7 +257,8 @@ class BeersObjectLp {
   static void mapResult(const ResultInputs& in, LpSolveResult& result);
 
   // ---- Basis in the tree's form ----------------------------------------
-  // getBasis / setBasis with the payload tag, as the adapter's; a basis the
+  // getBasis / setBasis with the payload tag (the state the basis was
+  // handed out from); a basis the
   // simplex solver holds in this form is read and set without the
   // object's HighsBasis (Highs::getSimplexOwnBasis with the form id
   // kBeersSimplexOwnBasisNeutralLp; any other form takes the plain path).
@@ -277,7 +279,7 @@ class BeersObjectLp {
   void preferStart(const LpStartTag& tag);
 
   // ---- Edits that need checking ----------------------------------------
-  // addRows with the adapter's check of the added vectors (starts tiling
+  // addRows with a check of the added vectors (starts tiling
   // [0, num_nz], indices in range and not repeated in a row, finite values
   // below kLpLargeMatrixValue); kError and nothing added when it fails.
   LpReturn addRows(HighsInt num, const double* lower, const double* upper,
@@ -294,9 +296,9 @@ class BeersObjectLp {
   LpReturn basisInverseRow(HighsInt position, LpSparseVector& row);
   LpReturn basisInverseRowDense(HighsInt position, double* row);
   LpReturn tableauRow(HighsInt position, LpSparseVector& row,
-                      const LpSparseVector* binv_row);
+                      const LpSparseVector* binv_row = nullptr);
   LpReturn tableauRowDense(HighsInt position, double* row,
-                           const double* binv_row);
+                           const double* binv_row = nullptr);
   // A tableau column B^-1 a_col, its nonzeros in the order the solve
   // produced them.
   LpReturn tableauColumn(HighsInt col, LpSparseVector& column);
@@ -313,6 +315,17 @@ class BeersObjectLp {
   static LpReturn fromHighsLp(const HighsLp& from, LpModel& to);
   static void toHighsLp(const LpModel& from, HighsLp& to);
   static void toHighsLp(LpModel&& from, HighsLp& to);
+  // The neutral status of a model status (kModelEmpty is decided by the
+  // row bounds and kWorkLimit by the work stop: mapResult).
+  static LpStatus statusFromHighs(HighsModelStatus status);
+  // The method a solve with these options and the request's method runs:
+  // iCrash and the analytic centre override any method.
+  static LpMethod effectiveMethodOf(const HighsOptions& options,
+                                    LpMethod method);
+  // The option values a request leaves in force.
+  static LpSolveDefaults solveDefaultsOf(const HighsOptions& options);
+  // What an LP on a solver object offers, as the request dump records it.
+  static const uint32_t kCapabilities;
   // A HighsBasis as the tree's basis (no payload) and back (any payload
   // dropped).
   static void fromHighsBasis(const HighsBasis& from, LpBasis& to);

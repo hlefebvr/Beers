@@ -20,8 +20,7 @@
 #include "HCheckConfig.h"
 #include "Highs.h"
 #include "catch.hpp"
-#include "beers/lp_iface/HighsLpBackend.h"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/check/BeersTestLp.h"
 #include "beers/mip/HighsAuxiliarySolve.h"
 #include "parallel/HighsParallel.h"
 
@@ -62,22 +61,20 @@ struct AuxOutcome {
 AuxOutcome solveSerialAux() {
   AuxOutcome out;
   out.attached = highs::parallel::attached_num_threads();
-  std::unique_ptr<LpSolverInterface> aux = createLpSolver();
-  const HighsLpBackend* backend = HighsLpBackend::from(aux.get());
-  if (!backend) return out;
+  std::unique_ptr<BeersTestLp> aux = makeTestLp(true);
   LpSettings settings;
   settings.output = LpToggle::kOff;
   settings.threads = LpThreads::kSerial;
   out.set_up =
       aux->configure(settings) == LpReturn::kOk &&
-      HighsLpBackend::loadHighsLpInto(*aux, tinyLp()) == LpReturn::kOk;
+      aux->loadLp(tinyLp()) == LpReturn::kOk;
   if (!out.set_up) return out;
   LpSolveResult result;
   out.call = aux->solve(LpSolveRequest(), result);
   out.optimal = result.status == LpStatus::kOptimal &&
                 std::abs(result.objective - 1.0) < 1e-9;
-  out.threads = backend->highs().getOptions().threads;
-  out.parallel = backend->highs().getOptions().parallel;
+  out.threads = aux->highs().getOptions().threads;
+  out.parallel = aux->highs().getOptions().parallel;
   return out;
 }
 

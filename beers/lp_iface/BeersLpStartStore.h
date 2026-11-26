@@ -20,7 +20,7 @@
 // "basis still held".  All tiers share the byte bound, evicting recent,
 // frequent, plunge, then root entries.
 //
-// Kept states (keep / release / prefer: LpSolverInterface::keepStart and
+// Kept states (keep / release / prefer: Highs::keepSimplexStart and
 // friends).  A node the search sets aside is taken up hundreds to
 // thousands of cache records later, long after the cache dropped its
 // parent's checkpoint.  Kept states sit outside the cache (whose scans

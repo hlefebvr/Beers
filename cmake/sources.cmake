@@ -388,7 +388,6 @@ set(highs_sources
     ../beers/lp/Engine.cpp
     ../beers/lp/Env.cpp
     ../beers/lp/RatioTest.cpp
-    ../beers/lp_iface/HighsLpBackend.cpp
     ../beers/lp_iface/BeersLpRoutes.cpp
     ../beers/lp_iface/BeersLpRoutesReport.cpp
     ../beers/lp_iface/BeersLpRoute.cpp
@@ -396,9 +395,7 @@ set(highs_sources
     ../beers/lp_iface/BeersLpStartStore.cpp
     ../beers/lp_iface/BeersSimplex.cpp
     ../beers/lp_iface/BeersObjectLp.cpp
-    ../beers/lp_iface/LpSolverFactory.cpp
     ../beers/lp_iface/LpRequestDump.cpp
-    ../beers/lp_iface/LpSolverInterface.cpp
     ../beers/lp_iface/LpSolverTypes.cpp
     ../beers/lp_iface/LpRouteTally.cpp
     mip/HighsCliqueTable.cpp
@@ -601,11 +598,9 @@ set(highs_headers
     ../beers/lp/RatioTest.h
     ../beers/lp/SolvePathModel.h
     ../beers/lp/Tolerances.h
-    ../beers/lp_iface/HighsLpBackend.h
     ../beers/lp_iface/BeersLpRoute.h
     ../beers/lp_iface/BeersLpRoutes.h
     ../beers/lp_iface/LpRequestDump.h
-    ../beers/lp_iface/LpSolverInterface.h
     ../beers/lp_iface/LpSolverTypes.h
     ../beers/lp_iface/LpRouteTally.h
     mip/feasibilityjump.hh

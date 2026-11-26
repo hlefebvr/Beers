@@ -67,7 +67,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       TestLPFileFormat.cpp
       TestLpModification.cpp
       TestLpOrientation.cpp
-      ../beers/check/TestLpSolverInterface.cpp
+      ../beers/check/TestBeersObjectLpCalls.cpp
       TestLpSolvers.cpp
       TestLpValidation.cpp
       TestMain.cpp
@@ -121,7 +121,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
 
   set_target_properties(unit_tests PROPERTIES UNITY_BUILD OFF)
 
-  # TestAuxiliarySolve.cpp and TestLpSolverInterface.cpp construct
+  # TestAuxiliarySolve.cpp and TestBeersObjectLpCalls.cpp construct
   # std::thread themselves, so unit_tests references pthread_create directly.
   # highs links Threads::Threads PRIVATE; before glibc 2.34 pthread_create
   # lives in libpthread, and GNU ld will not resolve it through libhighs's

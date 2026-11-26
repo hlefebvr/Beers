@@ -95,8 +95,8 @@ class HighsRelaxedStat {
 // is on.  See
 // HighsLambdaCleanup::repairAtFixedPrimal.
 
-// Per-search solver state: a persistent LP (lp_iface, design note
-// beers/docs/lp_solver_interface.md) so the warm basis survives
+// Per-search solver state: a persistent LP on its own solver object
+// (BeersObjectLp) so the warm basis survives
 // across nodes (per call only costs and bounds change).  Owned by the
 // search's node relaxation (beers::DefaultNodeRelaxation), not the shared
 // mipdata, so concurrent workers never share an LP.

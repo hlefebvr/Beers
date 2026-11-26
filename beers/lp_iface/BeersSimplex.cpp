@@ -2525,5 +2525,5 @@ bool BeersSimplex::reducedColumn(const HighsLp& lp, const HighsInt col,
 }
 
 // The factory the object builds its simplex solver with under
-// bilevel_simplex_solver = beers-lp (registered by LpSolverFactory.cpp).
+// bilevel_simplex_solver = beers-lp (registered by BeersObjectLp.cpp).
 BeersSimplexSolver* createBeersSimplex() { return new BeersSimplex(); }
