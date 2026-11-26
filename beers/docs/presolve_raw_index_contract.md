@@ -33,10 +33,10 @@ option path — could break it again.
 |---|---|---|---|---|
 | `bilevel_.sd_capbound` | `bilevel_sd_capacity_bounds` | `HighsMipSolverData::remapCapBoundLinks()` | **ON** | `published_num_col` width check + `submip` refusal |
 | `bilevel_.product` (deleted) | the product propagator switch / auto-SD mode 3 | `HighsMipSolverData::remapProductTriples()` | **ON** | `published_num_col` width check (both consumers) |
-| `sd_template_` mapped column-list | `setup_sd_aggregate_root_template` (`-R`, the only producer since 2026-09) | `remapSdTemplate()` affine transform | **ON** | reads the solving model only |
-| ~~`sd_template_` row-carried~~ | ~~lazy-SD mode 3~~ | was maintained inside presolve (protected carrier rows) | **DELETED** | producer deleted 2026-09, the channel itself 2026-10: `base_row`, `base_shift`, `expr_row`, the carrier protection, the in-place remap, the scale exemption and `sdCarrierShift` are gone |
+| `bilevel_.sd_template` mapped column-list | `setup_sd_aggregate_root_template` (`-R`, the only producer since 2026-09) | `remapSdTemplate()` affine transform | **ON** | reads the solving model only |
+| ~~`bilevel_.sd_template` row-carried~~ | ~~lazy-SD mode 3~~ | was maintained inside presolve (protected carrier rows) | **DELETED** | producer deleted 2026-09, the channel itself 2026-10: `base_row`, `base_shift`, `expr_row`, the carrier protection, the in-place remap, the scale exemption and `sdCarrierShift` are gone |
 
-The legacy `sd_template_` column-list mode (lazy-SD mode 5) is **deleted**, not
+The legacy `sd_template` column-list mode (lazy-SD mode 5) is **deleted**, not
 remapped — see the audit below.
 
 ## The contract for new publishers
@@ -96,7 +96,7 @@ remapped — see the audit below.
    fallback. It is for the capacity bound (each link independently strengthens a
    McCormick row that stays installed with its globally valid `M_reach`) and for
    the product links (each triple only ever tightens `z`, which otherwise keeps
-   its weaker static bounds). It is **false** for `sd_template_`, whose channels
+   its weaker static bounds). It is **false** for `bilevel_.sd_template`, whose channels
    partition a single summed identity, so losing one term invalidates the whole
    inequality.
 

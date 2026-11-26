@@ -169,7 +169,7 @@ briefs, plans and records of removed code are in [`docs/internal/`](docs/interna
 
 | Doc | Covers |
 |---|---|
-| [`ll_presolve_spec.md`](docs/ll_presolve_spec.md) | Lower-level presolve rules C1–C4, sign conventions, the regime rule |
+| [`ll_presolve_spec.md`](docs/ll_presolve_spec.md) | Lower-level presolve rules C1–C6, sign conventions, the regime rule |
 | [`presolve_raw_index_contract.md`](docs/presolve_raw_index_contract.md) | **Read before touching `HPresolve.cpp`.** How each annotation channel survives presolve |
 | [`implementation_details.md`](docs/implementation_details.md) | The two pair kinds, row-active branching, and its correctness guards |
 | [`follower_unboundedness.md`](docs/follower_unboundedness.md) | The follower-unboundedness check of lower-level presolve: the auxiliary LP, its scope and budget |
@@ -247,7 +247,7 @@ ctest --test-dir build -R beers        # the bilevel test cases
 
 Tests live in [`check`](check), every case named `beers_*`:
 
-- **Unit-test binaries** (24 in `check/CMakeLists.txt`), among them `TestUserHeuristics`
+- **Unit-test binaries** (`add_executable` in `check/CMakeLists.txt`), among them `TestUserHeuristics`
   (user-defined heuristics: registration order and slots, node dispatch, the per-call cap,
   exception isolation, accepted / rejected / invalid candidates, an unchanged built-in log
   with no-op registrations; `beers_user_heur_*`),
@@ -258,10 +258,12 @@ Tests live in [`check`](check), every case named `beers_*`:
   against verified bilevel-feasible points, with a vacuity guard),
   `TestSdRootAggDelivery`, and `TestComplementarityBranching` (the branching-policy
   registry, the built-in rules, and the engine's candidate contract).
-- **End-to-end solves** against `reference_optima.txt` — 21 instances: 10 from four benchmark
-  families (interdiction, network interdiction, pure-integer, mixed-integer) and 11 hand-built
-  synthetic ones whose optima are *derived* in the test's own comments. Plus malformed `.aux`
-  files that must be refused rather than silently reinterpreted.
+- **End-to-end solves** on instances from four benchmark families (interdiction, network
+  interdiction, pure-integer, mixed-integer) and on hand-built synthetic ones. Every solve's
+  bounds are checked for consistency; where `reference_optima.txt` holds the instance's
+  optimum, the objective must match it (the synthetic optima are *derived* in that file's and
+  the tests' comments). Plus malformed `.aux` files that must be refused rather than silently
+  reinterpreted.
 - **Off-arms.** Most reductions run a second time with their gate off (`_llpoff`, `_sdoff`,
   `_classicgate`, `rootprimal_off`), so a reduction is proven to change no optimum rather than
   merely to not crash. Several arms also `--require` a log pattern, so they cannot pass

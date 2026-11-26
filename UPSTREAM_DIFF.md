@@ -125,7 +125,7 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
 
    What is left in the docs needs decisions, not a rename. Three cite the pre-internalization
    wrapper repo's layout — `incl/highs_bilevel/`, `incl/util/model_builder.hpp`,
-   `mps_aux_problem.hpp`, `tests/reference_optima.txt` (`bilevel_internalization_plan.md`,
+   `mps_aux_problem.hpp`, `tests/reference_optima.txt` (`internal/bilevel_internalization_plan.md`,
    `intersection_cuts.md`, `presolve_paper_analysis.md`); three cite a `scripts/` directory
    that is not in this repository (`ll_presolve_spec.md`, `presolve_paper_analysis.md`,
    `solver_options.md`). Both groups are historically accurate where they describe past work,
