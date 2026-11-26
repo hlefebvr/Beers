@@ -865,6 +865,95 @@ void forEdit(const HighsIndexCollection& c, HighsInt dim,
 }
 }  // namespace beers_simplex_detail
 
+namespace beers_simplex_detail {
+// The object's basis rules for its structural edits, on a basis of the
+// dimensions before the edit
+void rowsAdded(HighsBasis& b, const HighsInt num_new_row) {
+  // New rows basic in a useful basis
+  if (!b.useful) return;
+  b.row_status.resize(b.row_status.size() + size_t(num_new_row),
+                      HighsBasisStatus::kBasic);
+}
+void rowsDeleted(HighsBasis& b, const std::vector<uint8_t>& del) {
+  // The entries go; deleting a nonbasic row invalidates the basis
+  if (!b.useful || b.row_status.size() != del.size()) return;
+  size_t next = 0;
+  bool nonbasic = false;
+  for (size_t i = 0; i < del.size(); ++i) {
+    if (del[i]) {
+      if (b.row_status[i] != HighsBasisStatus::kBasic) nonbasic = true;
+      continue;
+    }
+    b.row_status[next++] = b.row_status[i];
+  }
+  b.row_status.resize(next);
+  if (nonbasic) b.valid = false;
+}
+void colsAdded(HighsBasis& b, const HighsLp& lp, const HighsInt n0) {
+  // New columns nonbasic at a bound (the object's rule)
+  if (!b.useful) return;
+  for (HighsInt j = n0; j < lp.num_col_; ++j) {
+    const double lower = lp.col_lower_[size_t(j)];
+    const double upper = lp.col_upper_[size_t(j)];
+    HighsBasisStatus status = HighsBasisStatus::kZero;
+    if (lower == upper)
+      status = HighsBasisStatus::kLower;
+    else if (!highs_isInfinity(-lower))
+      status = !highs_isInfinity(upper) && std::fabs(lower) >= std::fabs(upper)
+                   ? HighsBasisStatus::kUpper
+                   : HighsBasisStatus::kLower;
+    else if (!highs_isInfinity(upper))
+      status = HighsBasisStatus::kUpper;
+    b.col_status.push_back(status);
+  }
+}
+void colsDeleted(HighsBasis& b, const std::vector<uint8_t>& del) {
+  // The entries go; deleting a basic column invalidates the basis
+  if (!b.useful || b.col_status.size() != del.size()) return;
+  size_t next = 0;
+  for (size_t j = 0; j < del.size(); ++j) {
+    if (del[j]) {
+      if (b.col_status[j] == HighsBasisStatus::kBasic) b.valid = false;
+      continue;
+    }
+    b.col_status[next++] = b.col_status[j];
+  }
+  b.col_status.resize(next);
+}
+}  // namespace beers_simplex_detail
+
+void BeersSimplex::beginEdit(const HighsInt rows, const HighsInt cols) {
+  edit_rows_ = rows;
+  edit_cols_ = cols;
+  handed_in_edit_ = false;
+}
+
+template <class Rule>
+void BeersSimplex::endEdit(Rule rule) {
+  edit_rows_ = edit_cols_ = -1;
+  // The store, kept apart while the routes hold the basis, takes the
+  // object's rule for the edit
+  if (routes_hold_basis_) rule(store_);
+  if (!handed_in_edit_) return;
+  handed_in_edit_ = false;
+  // A basis the routes handed over during the edit (of the dimensions
+  // before it): the same rule makes it the store's at the new dimensions
+  HighsBasis edited;
+  beers_simplex_detail::toHighsBasis(handed_, edited);
+  edited.useful = true;
+  rule(edited);
+  LpBasis neutral;
+  beers_simplex_detail::fromHighsBasis(edited, neutral);
+  neutral.exact = handed_.exact;
+  if (setStoreBasis(neutral) != LpReturn::kOk) {
+    // As the object's rule left it: no valid basis
+    if (routes_hold_basis_)
+      store_.valid = false;
+    else
+      basis_->valid = false;
+  }
+}
+
 void BeersSimplex::onAddCols(const HighsLp& lp, const HighsBasis&,
                              const HighsSparseMatrix& new_cols) {
   structuralEdit();
@@ -872,27 +961,13 @@ void BeersSimplex::onAddCols(const HighsLp& lp, const HighsBasis&,
   syncTolerances();
   const HighsInt k = new_cols.num_col_;
   const HighsInt n0 = lp.num_col_ - k;
-  // The object applied its basis rule to its own basis; the store, kept
-  // apart while the routes hold the basis, takes the same rule
-  if (routes_hold_basis_ && store_.useful) {
-    for (HighsInt j = n0; j < lp.num_col_; ++j) {
-      const double lower = lp.col_lower_[size_t(j)];
-      const double upper = lp.col_upper_[size_t(j)];
-      HighsBasisStatus status = HighsBasisStatus::kZero;
-      if (lower == upper)
-        status = HighsBasisStatus::kLower;
-      else if (!highs_isInfinity(-lower))
-        status = !highs_isInfinity(upper) && std::fabs(lower) >= std::fabs(upper)
-                     ? HighsBasisStatus::kUpper
-                     : HighsBasisStatus::kLower;
-      else if (!highs_isInfinity(upper))
-        status = HighsBasisStatus::kUpper;
-      store_.col_status.push_back(status);
-    }
-  }
+  // The object applied its basis rule to its own basis; the store and a
+  // basis the routes hand over take the same rule (endEdit)
   LpBasis carried;
+  beginEdit(lp.num_row_, n0);
   const bool engine =
       routes_->beforeColAdd(true, LpIndex(lp.num_row_), LpIndex(n0), carried);
+  endEdit([&lp, n0](HighsBasis& b) { beers_simplex_detail::colsAdded(b, lp, n0); });
   routes_->afterColAdd(engine, true, carried, LpIndex(k),
                        lp.col_lower_.data() + n0, lp.col_upper_.data() + n0);
   syncObject();
@@ -903,9 +978,10 @@ void BeersSimplex::onAddRows(const HighsLp& lp, const HighsBasis&,
   if (routes_) {
     syncTolerances();
     const HighsInt m0 = lp.num_row_ - k;
-    storeRowsAdded(k);
+    beginEdit(m0, lp.num_col_);
     const bool engine =
         routes_->beforeRowAdd(true, LpIndex(m0), LpIndex(lp.num_col_));
+    endEdit([k](HighsBasis& b) { beers_simplex_detail::rowsAdded(b, k); });
     // The routes take the rows as the caller gave them (unscaled,
     // row-wise); a scaled LP's rows are not theirs to append
     const bool ok = new_rows.isRowwise() && !lp.scale_.has_scaling;
@@ -951,22 +1027,11 @@ void BeersSimplex::onDeleteCols(const HighsLp& lp,
   beers_simplex_detail::deletionMask(deleted, deleted.dimension_, del);
   LpIndex count = 0;
   for (uint8_t d : del) count += d != 0;
-  if (routes_hold_basis_ && store_.useful &&
-      store_.col_status.size() == del.size()) {
-    size_t next = 0;
-    for (size_t j = 0; j < del.size(); ++j) {
-      if (del[j]) {
-        if (store_.col_status[j] == HighsBasisStatus::kBasic)
-          store_.valid = false;
-        continue;
-      }
-      store_.col_status[next++] = store_.col_status[j];
-    }
-    store_.col_status.resize(next);
-  }
   LpBasis carried;
+  beginEdit(lp.num_row_, HighsInt(del.size()));
   const bool engine =
       routes_->beforeColDelete(LpIndex(lp.num_row_), del, carried);
+  endEdit([&del](HighsBasis& b) { beers_simplex_detail::colsDeleted(b, del); });
   routes_->afterColDelete(engine, true, carried, count);
   syncObject();
 }
@@ -977,9 +1042,10 @@ void BeersSimplex::onDeleteRows(const HighsLp& lp,
   syncTolerances();
   std::vector<uint8_t> del;
   beers_simplex_detail::deletionMask(deleted, deleted.dimension_, del);
-  storeRowsDeleted(del);
+  beginEdit(deleted.dimension_, lp.num_col_);
   const bool engine = routes_->beforeRowDelete(LpIndex(deleted.dimension_),
                                                LpIndex(lp.num_col_), del);
+  endEdit([&del](HighsBasis& b) { beers_simplex_detail::rowsDeleted(b, del); });
   routes_->afterRowDelete(engine, true);
   syncObject();
 }
@@ -1003,12 +1069,14 @@ void BeersSimplex::onChangeCoefficient(const HighsLp& lp, HighsInt row,
 void BeersSimplex::onScaleCol(const HighsLp&, HighsInt, double) {
   structuralEdit();
   if (!routes_) return;
+  keepRoutedAnswer();
   routes_->dropEngineState();
   syncObject();
 }
 void BeersSimplex::onScaleRow(const HighsLp&, HighsInt, double) {
   structuralEdit();
   if (!routes_) return;
+  keepRoutedAnswer();
   routes_->dropEngineState();
   syncObject();
 }
@@ -1062,6 +1130,36 @@ void BeersSimplex::onChangeRowBounds(const HighsLp& lp, const HighsBasis&,
       });
   syncObject();
 }
+void BeersSimplex::onBoundsRepaired(const HighsLp& lp, const HighsBasis& basis,
+                                    const std::vector<HighsInt>& cols,
+                                    const std::vector<HighsInt>& rows) {
+  // Bound edits of the repaired entries: the routes' states, kept starts
+  // and saved iterate stay, as for any bound edit
+  if (!cols.empty()) {
+    HighsIndexCollection changed;
+    create(changed, HighsInt(cols.size()), cols.data(), lp.num_col_);
+    onChangeColBounds(lp, basis, changed, cols.data());
+  }
+  if (!rows.empty()) {
+    HighsIndexCollection changed;
+    create(changed, HighsInt(rows.size()), rows.data(), lp.num_row_);
+    onChangeRowBounds(lp, basis, changed, rows.data());
+  }
+}
+
+void BeersSimplex::keepRoutedAnswer() {
+  // The routes' vectors of the last answer become the object's before the
+  // routes drop their states, so a reader after the drop sees what it
+  // would see with the built-in: the answer, valid as it was
+  if (!routes_) return;
+  const uint8_t parts = uint8_t(
+      routes_pending_ & *pending_ &
+      (kBeersSimplexPartPrimal | kBeersSimplexPartDual));
+  if (!parts) return;
+  exportParts(parts, *solution_, *basis_);
+  *pending_ &= static_cast<uint8_t>(~parts);
+}
+
 void BeersSimplex::onLpRewritten() {
   // A reload, keeping the ray records: the object's rewrites around a
   // solve (restoring infinite costs, unscaling) leave its answer standing
@@ -1072,6 +1170,7 @@ void BeersSimplex::onLpRewritten() {
   // The routes' states belong to the LP as it was (a sense or offset
   // change drops them, as any model change)
   if (routes_ && !keep_retained_) {
+    keepRoutedAnswer();
     routes_->dropEngineState();
     syncObject();
   }
@@ -1814,11 +1913,18 @@ void BeersSimplex::syncObject() {
     if (routes_->holdsVector(v.a) || routes_->holdsVector(v.b)) {
       routes_pending_ |= v.part;
     } else if (routes_pending_ & v.part) {
-      // The object's own vectors are the answer again (at the LP's
-      // dimensions: they stayed as they were across the edits the routes
-      // followed)
+      // The routes let go of an answer the object never received (a drop
+      // the object did not announce first, keepRoutedAnswer): its own
+      // vectors are older, so they read as no solution, as after an edit
+      // (at the LP's dimensions: they stayed as they were across the
+      // edits the routes followed)
       routes_pending_ &= static_cast<uint8_t>(~v.part);
       *pending_ &= static_cast<uint8_t>(~v.part);
+      if (v.part == kBeersSimplexPartPrimal)
+        solution_->value_valid = false;
+      else
+        solution_->dual_valid = false;
+      *model_status_ = HighsModelStatus::kNotset;
       std::vector<double>& col =
           v.part == kBeersSimplexPartPrimal ? solution_->col_value
                                             : solution_->col_dual;
@@ -1843,6 +1949,16 @@ LpReturn BeersSimplex::setStoreBasis(const LpBasis& basis) {
   // Superseded by the object's own write (a basis set from outside)
   if (store_writes_void_) return LpReturn::kOk;
   const HighsLp& lp = *lp_;
+  // During an edit hook (the object has already edited its LP) a basis of
+  // the dimensions before the edit waits for the edit's rule (endEdit)
+  if (edit_rows_ >= 0 && basis.valid &&
+      basis.col_status.size() == size_t(edit_cols_) &&
+      basis.row_status.size() == size_t(edit_rows_) &&
+      (edit_rows_ != lp.num_row_ || edit_cols_ != lp.num_col_)) {
+    handed_ = basis;
+    handed_in_edit_ = true;
+    return LpReturn::kOk;
+  }
   if (!basis.valid || basis.col_status.size() != size_t(lp.num_col_) ||
       basis.row_status.size() != size_t(lp.num_row_))
     return LpReturn::kError;
@@ -1934,31 +2050,6 @@ void BeersSimplex::heldBoundEdit(const HighsIndexCollection& changed,
   beers_simplex_detail::nonbasicStatusRule(*lp_, changed, cols, held_basis_);
 }
 
-void BeersSimplex::storeRowsAdded(const HighsInt num_new_row) {
-  // The object's rule: new rows basic in a useful basis
-  if (!routes_hold_basis_ || !store_.useful) return;
-  store_.row_status.resize(store_.row_status.size() + size_t(num_new_row),
-                           HighsBasisStatus::kBasic);
-}
-
-void BeersSimplex::storeRowsDeleted(const std::vector<uint8_t>& del) {
-  // The object's rule: the entries go; deleting a nonbasic row
-  // invalidates the basis
-  if (!routes_hold_basis_ || !store_.useful ||
-      store_.row_status.size() != del.size())
-    return;
-  size_t next = 0;
-  bool nonbasic = false;
-  for (size_t i = 0; i < del.size(); ++i) {
-    if (del[i]) {
-      if (store_.row_status[i] != HighsBasisStatus::kBasic) nonbasic = true;
-      continue;
-    }
-    store_.row_status[next++] = store_.row_status[i];
-  }
-  store_.row_status.resize(next);
-  if (nonbasic) store_.valid = false;
-}
 
 // ---- Solves -------------------------------------------------------------------
 
@@ -2284,6 +2375,7 @@ void BeersSimplex::dropRetainedStates() {
   syncTolerances();
   // The live state hands its basis to the store, then the object's parts
   // are its own again
+  keepRoutedAnswer();
   routes_->dropEngineState();
   syncObject();
 }

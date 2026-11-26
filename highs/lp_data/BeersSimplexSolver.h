@@ -496,13 +496,24 @@ class BeersSimplexSolver {
   // The object rewrote its LP in place outside the edit hooks above: any
   // of the bounds, costs, matrix values, objective sense and offset may
   // differ from what the implementation saw (user objective and bound
-  // scaling and unscaling, infinite-cost handling and its restore, the
-  // repair of crossed bounds, semi-variable modifications, the fixed
+  // scaling and unscaling, infinite-cost handling and its restore,
+  // semi-variable modifications, the fixed
   // discrete columns of a solution's completion and their restore, a
   // multi-objective blend, the dual-ray re-solve's costs restored, a sense
   // or offset change). An implementation keeping a copy of the LP treats
   // it as stale; the built-in reads the LP at every solve.
   virtual void onLpRewritten() = 0;
+  // The object rectified crossings below the primal feasibility tolerance
+  // in place (infeasibleBoundsOk): the columns and rows listed, in
+  // ascending order, have new bounds. A bound repair, not a new LP: an
+  // implementation that follows bound edits may treat it as such. The
+  // default is the rewrite notice (the built-in does nothing on either).
+  virtual void onBoundsRepaired(const HighsLp& /*lp*/,
+                                const HighsBasis& /*basis*/,
+                                const std::vector<HighsInt>& /*cols*/,
+                                const std::vector<HighsInt>& /*rows*/) {
+    onLpRewritten();
+  }
 
   // Basis and factor. formBasisAndFactor takes the object's basis
   // (solver_object.basis_). When that basis is alien, or not valid but

@@ -3926,6 +3926,9 @@ bool Highs::infeasibleBoundsOk() {
   };
 
   const bool perform_inward_integer_rounding = !this->options_.solve_relaxation;
+  // The entries rectified in place, told to the simplex solver as bound
+  // edits (a repair of bounds is a bound edit, not a new LP)
+  std::vector<HighsInt> fixed_cols, fixed_rows;
   for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) {
     performed_inward_integer_rounding = false;
     double lower = lp.col_lower_[iCol];
@@ -3956,6 +3959,7 @@ bool Highs::infeasibleBoundsOk() {
         // change the model data
         lp.col_lower_[iCol] = lower;
         lp.col_upper_[iCol] = upper;
+        if (!(lower > upper)) fixed_cols.push_back(iCol);
       }
     }
     // Note that any inward integer rounding can't be used to change
@@ -3967,15 +3971,19 @@ bool Highs::infeasibleBoundsOk() {
   }
   performed_inward_integer_rounding = false;
   for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++) {
-    if (lp.row_lower_[iRow] > lp.row_upper_[iRow])
-      infeasibleBoundOk("Row", iRow, lp.row_lower_[iRow], lp.row_upper_[iRow]);
+    if (lp.row_lower_[iRow] > lp.row_upper_[iRow] &&
+        infeasibleBoundOk("Row", iRow, lp.row_lower_[iRow],
+                          lp.row_upper_[iRow]))
+      fixed_rows.push_back(iRow);
   }
   if (num_ok_infeasible_bound > 0) {
     highsLogUser(log_options, HighsLogType::kInfo,
                  "Model has %d small inconsistent bound(s): rectified\n",
                  int(num_ok_infeasible_bound));
-    // The bounds were rewritten in place
-    simplexLpRewritten();
+    // The bounds were rewritten in place: bound edits of those entries
+    // (the crossed count is recounted at its next read)
+    simplex_crossed_ = -1;
+    simplex_->onBoundsRepaired(lp, basis_, fixed_cols, fixed_rows);
   }
   if (num_true_infeasible_bound > 0)
     highsLogUser(log_options, HighsLogType::kInfo,

@@ -272,8 +272,6 @@ class BeersSimplex : public BeersSimplexSolver {
   // is kept apart (the object applies them to its own basis).
   void storeBoundEdit(const HighsIndexCollection& changed, bool cols);
   void heldBoundEdit(const HighsIndexCollection& changed, bool cols);
-  void storeRowsAdded(HighsInt num_new_row);
-  void storeRowsDeleted(const std::vector<uint8_t>& del);
   // The object's skeleton or direct path for a request the routes did not
   // take (the host's own solve), with its tallies.
   HighsStatus hostSolve(BeersSimplexResolveState& state,
@@ -299,6 +297,25 @@ class BeersSimplex : public BeersSimplexSolver {
   // iteration.
   const BeersSimplexRequest* request_ = nullptr;
   bool callback_required_ = false;
+  // Export the routes' vectors of the last answer into the object before
+  // a drop of their states the object announces.
+  void keepRoutedAnswer();
+  // A structural edit hook in progress: the dimensions before the edit
+  // (-1: none) and a basis the routes handed over meanwhile, which waits
+  // for the edit's basis rule (beginEdit / endEdit)
+  HighsInt edit_rows_ = -1, edit_cols_ = -1;
+  bool handed_in_edit_ = false;
+  LpBasis handed_;
+  void beginEdit(HighsInt rows, HighsInt cols);
+  template <class Rule>
+  void endEdit(Rule rule);
+
+ public:
+  void onBoundsRepaired(const HighsLp& lp, const HighsBasis& basis,
+                        const std::vector<HighsInt>& cols,
+                        const std::vector<HighsInt>& rows) override;
+
+ private:
   // The engine's charge for the routes' work (part of the tick clock).
   double route_ticks_ = 0;
   double seen_primal_tolerance_ = -1, seen_dual_tolerance_ = -1;
