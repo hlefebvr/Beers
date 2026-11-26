@@ -1511,14 +1511,6 @@ HighsStatus BeersSimplex::getIterate(HighsLp& lp, HighsBasis& basis) {
   return HighsStatus::kOk;
 }
 
-HighsStatus BeersSimplex::ranging(HighsLpSolverObject& solver_object,
-                                  HighsRanging& /*ranging*/) {
-  highsLogUser(solver_object.options_.log_options, HighsLogType::kError,
-               "Ranging is not available with bilevel_simplex_solver = "
-               "beers-lp\n");
-  return HighsStatus::kError;
-}
-
 void BeersSimplex::reportStats(FILE* file) const {
   if (file)
     std::fprintf(file, "Simplex statistics: not available with "

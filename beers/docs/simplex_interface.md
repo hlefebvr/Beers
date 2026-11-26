@@ -170,7 +170,7 @@ unbounded-or-infeasible verdict). The built-in ignores the kind.
 | rays | `dualRayRecord()`, `primalRayRecord()` (records by reference), `clearRayRecords()` | `getDualRaySparse`, `getDualRayInterface`, `getPrimalRayInterface`, IIS, `clearRayRecords` | `dual_ray_record_`, `primal_ray_record_` |
 | iterate and warm data | `hasIterateToGet()`, `putIterate()`, `getIterate(lp, basis)` | `putIterate`, `getIterate` | `initialised_for_new_lp`, `putIterate`, `getIterate` + `getHighsBasis` |
 | | `dualEdgeWeights()`, `primalPhase1Dual()`, `hotStart()` | `getDualEdgeWeights`, `getPrimalPhase1Dual`, `getHotStart` | as before |
-| ranging | `ranging(solver_object, ranging)` | `getRangingInterface` | `getRangingData`, which now takes the built-in's `HEkk` as an argument |
+| ranging | `ranging(solver_object, ranging)` | `getRangingInterface` (`getRanging`, `writeSolution` with `ranging = on`) | `getRangingData`, which now takes the built-in's `HEkk` as an argument and hands its basis to the shared computation `computeRangingData` (`HighsRanging.h`: the basis as `BeersRangingBasis`, in the built-in's variable convention, with an FTRAN callback) |
 | clocks and statistics | `cumulativeSyntheticTick()`, `cumulativeBuildSyntheticTick()`, `cumulativeScanWork()`, `stats()`, `reportStats(file)` | the `Highs` getters of the same names | HEkk's counters |
 | consistency checks | `retainedDataOk(lp)`, `factorRowCompatible(num_row)` | `optimizeModel` (assert), `returnFromHighs` | `debugRetainedDataOk`; `lpFactorRowCompatible` when a factor is held (true otherwise) |
 
@@ -699,15 +699,15 @@ block shows no engine solve in a solver object (ctests
 `beers-lp` no built-in solve (`beers_simplex_never_builtin_*`).
 
 **The HiGHS `check/` suite** tests the built-in simplex (iteration counts,
-ranging, edge weights): its unit-test main (`check/TestMain.cpp`) pins every
+edge weights): its unit-test main (`check/TestMain.cpp`) pins every
 option set of its process to `highs` through
 `beers::core::set_simplex_solver_process_default`, the C API tests call
 the same through a helper (`check/TestCAPIPin.cpp`), and the instance tests
 pass `bilevel_simplex_solver=highs` in their options file. The same unit
 tests run against the engine with `unit_tests --simplex-solver beers-lp`
 (ctest `beers_lp_conformance_highs_suite`, label `beers_lp_conformance`):
-399 of the 417 cases conform (the 16 ray cases: 12); the 18 left out check
-what only the built-in does: unavailable services (`Ranging-min`, `Ranging-max`, `simplex-stats`,
+401 of the 417 cases conform (the 16 ray cases: 12); the 16 left out check
+what only the built-in does: unavailable services (`simplex-stats`,
 `LpIfaceTableau`, `LpIfaceConformanceTableau`), the built-in's iteration
 counts (`filereader-edge-cases`, `get-fixed-lp`, `check-set-lp-solution`),
 its vertex among optimal ones with costs below the dual tolerance
@@ -739,6 +739,7 @@ the built-in's work clocks) pin their process the same way.
 | `formBasisAndFactor` | installs the object's basis in the engine; an alien basis (any statuses of the LP's dimensions, also one without a basic variable or a singular one) is completed and repaired by the engine's factor and written back; an exact basis must factor as it is |
 | `hasInvert`, `basicIndex`, `isNonbasic` | from the engine's live state |
 | `basisSolve`, `basisInverseRow` | the engine's solves in original units, mapped to the object's basis matrix (logical column `+e_i` against the engine's `-e_i`: the entries of basic logicals change sign) |
+| `ranging` | the object's own computation (`computeRangingData`) on the object's optimal basis and solution: nonbasic values placed exactly at the bound their status names, basic values and all duals from the solution, `B^-1` from the engine's factor (its own state when that has the basis's basic set, else the basis installed as a start the factor completes; a basic set the factor changes is an error). On the same basis the ranges equal the built-in's within rounding (relative 3e-10 at most on 20 LPs of `check/instances`, both senses, `beers-simplex-ranging-agrees-with-builtin`); where a ratio test of the ranging ties, the entering or leaving variable, and in a dual-degenerate tie the range itself, follows the last bits of the factor solves (avgas, israel, stair: the engine's ranges pass the HiGHS re-solve check, `beers-simplex-ranging-check`). Errors as the built-in's: no optimal solution, and a basis that cannot be factored |
 | `basisCondition` | Hager's estimate of `||B^-1||_1` times `||B||_1` (exact: one solve per column), as the built-in computes it, on the unscaled basis matrix |
 | rays | both records are cleared at the start of every `solve` and `resolve`; an Infeasible answer records the engine's verified Farkas ray as the dual ray's values (the object's convention: the engine's multipliers negated), an Unbounded answer the engine's certified primal ray. The object reads the dual ray through `dualRaySparse` (never through `basisInverseRow`, which always gives a row of `B^-1`) and the values; the IIS reads the values. The rays are not a row of `B^-1` of the final basis |
 | `putIterate` / `getIterate` | an engine checkpoint of the live state; restored as the live state when the LP is unchanged in structure, else its basis is the start of the next solve |
@@ -750,7 +751,6 @@ Unavailable, answered as such:
 
 | service | caller's observable behaviour |
 |---|---|
-| ranging (`getRanging`) | `kError` with the log line "Ranging is not available with bilevel_simplex_solver = beers-lp" |
 | dual edge weights (`getDualEdgeWeights`) | `nullptr`, as the routes answer when the engine holds the state |
 | primal phase 1 duals (`getPrimalPhase1Dual`) | an empty vector (its only reader, in `HighsIis`, sits behind a constant-false assertion) |
 | hot start (`getHotStart`) | a record with `valid = false` |

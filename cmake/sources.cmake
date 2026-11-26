@@ -394,6 +394,7 @@ set(highs_sources
     ../beers/lp_iface/BeersLpCleanupLane.cpp
     ../beers/lp_iface/BeersLpStartStore.cpp
     ../beers/lp_iface/BeersSimplex.cpp
+    ../beers/lp_iface/BeersSimplexServices.cpp
     ../beers/lp_iface/BeersObjectLp.cpp
     ../beers/lp_iface/LpRequestDump.cpp
     ../beers/lp_iface/LpSolverTypes.cpp

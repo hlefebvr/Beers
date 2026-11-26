@@ -30,9 +30,10 @@
 //    answer back, exported on demand), else the object's skeleton.
 //  - basis install and repair (an alien or inexact basis is repaired by
 //    the engine's factor), basis solves, rows of B^-1, the basis
-//    condition, Farkas and primal rays, the saved iterate, work clocks.
-// Unavailable (answered as such, see the doc): ranging, primal phase 1
-// duals, dual edge weights, the hot start record, simplex statistics.
+//    condition, Farkas and primal rays, the saved iterate, work clocks,
+//    ranging of the optimal basis (BeersSimplexServices.cpp).
+// Unavailable (answered as such, see the doc): primal phase 1 duals, dual
+// edge weights, the hot start record, simplex statistics.
 #ifndef LP_IFACE_BEERS_SIMPLEX_H_
 #define LP_IFACE_BEERS_SIMPLEX_H_
 

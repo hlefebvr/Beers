@@ -88,6 +88,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       TestSetup.cpp
       ../beers/check/TestSimplexResolve.cpp
       ../beers/check/TestBeersSimplex.cpp
+      ../beers/check/TestBeersSimplexServices.cpp
       ../beers/check/TestBeersObjectLp.cpp
       TestSort.cpp
       TestSpecialLps.cpp
@@ -212,7 +213,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
   # simplex solver under bilevel_simplex_solver=beers-lp, TestMain.cpp),
   # without the cases that check what only the built-in simplex does
   # (beers/docs/simplex_interface.md, "The HiGHS check/ suite"):
-  # unavailable services (ranging, simplex statistics, dual edge weights),
+  # unavailable services (simplex statistics, dual edge weights),
   # the built-in's own iteration counts, pivot paths, ray construction,
   # index order and solution-status bookkeeping, and the built-in itself
   # (simplex-resolve-*).
@@ -220,7 +221,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
   foreach(_case
       user-small-cost-scale simplex-resolve-matches-run
       simplex-resolve-matches-optimizelp Rays Rays-galenet
-      Rays-464a Rays-2415-primal Ranging-min Ranging-max get-fixed-lp
+      Rays-464a Rays-2415-primal get-fixed-lp
       simplex-stats LpIfaceLimits LpIfaceTableau LpIfaceDualVertexPattern
       LpIfaceConformanceTableau lp-get-iis-time-limit-deletion
       filereader-edge-cases check-set-lp-solution)
