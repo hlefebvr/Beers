@@ -1,5 +1,8 @@
 <h1 align="center">
-  🍻 BEERS 🍻<br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="website/public/logo-dark.svg">
+    <img src="website/public/logo-light.svg" alt="BEERS" width="300">
+  </picture><br>
   <sub>A Bilevel Exact and Extensible Research Solver</sub>
 </h1>
 
