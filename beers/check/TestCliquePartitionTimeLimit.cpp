@@ -1,12 +1,23 @@
 // The objective clique partition in HighsMipSolverData::runSetup stops at the
 // time limit.  The greedy partition queries every remaining binary once per
 // partition it opens, so a model whose binaries all sit in small cliques costs
-// time quadratic in their number.  On this chain of overlapping set-packing
-// triples (40000 binaries, x_j + x_{j+1} + x_{j+2} <= 1, all with a nonzero
-// cost) the scan runs for minutes after a 5 s limit unless it checks the
-// clock; with the check the solve ends near the limit.  The limit leaves
-// presolve (well under 1 s on this model) room to finish: a solve that is out
-// of time before runSetup returns without reaching the partition.
+// time quadratic in their number.  This chain of overlapping set-packing
+// triples (x_j + x_{j+1} + x_{j+2} <= 1, all with a nonzero cost) keeps its
+// cliques through presolve.
+//
+// Sizes, measured on an i7-11700K (2026-11): with 130000 binaries the
+// unchecked partition takes 63-116 s (16x the 4 s limit or more; the scan
+// grows faster than quadratic: 4 s at 40000, 31-46 s at 100000), while
+// everything before it (presolve, clique table, setup) takes 0.41 s, 10x
+// inside the limit, so a machine half as fast still reaches the partition
+// with a 5x margin instead of running out of time in an earlier phase.  Two
+// options pin these sizes down: enumeration presolve is off (it is half of
+// the time before the partition and finds nothing here), and the clique
+// queries stay serial, so the partition's cost does not depend on the
+// machine's thread count.  With the check the solve ends at the limit; without
+// it the solve ends far past the overrun bound (the assertion, or the ctest
+// timeout, fails).  The status assertion guards the test itself: a solve that
+// ends before its limit did not exercise the check.
 #include <chrono>
 #include <cstdio>
 #include <vector>
@@ -46,13 +57,20 @@ HighsLp chainModel(HighsInt n) {
 
 int main() {
   using beers_test::check;
-  const double time_limit = 5.0;
-  // Generous: the unchecked partition overran this limit by minutes.
-  const double max_overrun = 10.0;
+  const double time_limit = 4.0;
+  // Generous for a loaded machine, yet far below the unchecked partition.
+  const double max_overrun = 5.0;
   Highs highs;
   highs.setOptionValue("output_flag", false);
   highs.setOptionValue("time_limit", time_limit);
-  check(highs.passModel(chainModel(40000)) == HighsStatus::kOk,
+  check(highs.setOptionValue("presolve_rule_off",
+                             HighsInt{1} << kPresolveRuleEnumeration) ==
+            HighsStatus::kOk,
+        "enumeration presolve is off");
+  check(highs.setOptionValue("mip_min_cliquetable_entries_for_parallelism",
+                             kHighsIInf) == HighsStatus::kOk,
+        "the clique queries are serial");
+  check(highs.passModel(chainModel(130000)) == HighsStatus::kOk,
         "the chain model loads");
   const auto t0 = std::chrono::steady_clock::now();
   highs.run();

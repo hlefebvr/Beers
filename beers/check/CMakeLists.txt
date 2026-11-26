@@ -1086,8 +1086,11 @@ if(BUILD_BEERS)
   set_target_properties(beers-test-scan-work PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_scan_work COMMAND beers-test-scan-work)
   # The objective clique partition stops at the time limit
-  # (HighsCliqueTable::cliquePartition); without the check this solve overran
-  # its 2 s limit by minutes, so the timeout catches a regression.
+  # (HighsCliqueTable::cliquePartition).  Asserts kTimeLimit and a wall time
+  # within 4 s + 5 s.  The 130000-binary chain is sized so the unchecked
+  # partition runs 16x the 4 s limit or more on a fast machine (63-116 s on an
+  # i7-11700K) while the phases before it take 0.41 s there; without the
+  # check the overrun assertion or the 60 s timeout fails.
   add_executable(beers-test-clique-partition-time-limit
     TestCliquePartitionTimeLimit.cpp)
   target_link_libraries(beers-test-clique-partition-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
