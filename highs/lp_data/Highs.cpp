@@ -169,6 +169,41 @@ HighsStatus Highs::setBasis(const HighsBasis& basis,
   return status;
 }
 
+HighsStatus Highs::setSimplexOwnBasis(const void* basis, bool& done) {
+  selectSimplexSolver();
+  done = simplex_->ownBasisForm() != 0;
+  if (!done) return HighsStatus::kOk;
+  bool consistent = false;
+  const bool taken =
+      simplex_->beginOwnBasisOffer(basis, own_basis_scratch_, consistent);
+  HighsStatus status = HighsStatus::kOk;
+  if (!taken) {
+    // The object's install of the converted basis, as setBasis(basis, tag)
+    status = setBasis(own_basis_scratch_);
+  } else if (!consistent) {
+    // (isBasisConsistent failed for the offered statuses)
+    highsLogUser(options_.log_options, HighsLogType::kError,
+                 "setBasis: invalid basis\n");
+    status = HighsStatus::kError;
+  } else {
+    // An exact basis a retained state took: installed as setBasis installs
+    // it, with the statuses left to that state (pending)
+    dropSimplexAnswer(kBeersSimplexPartBasis);
+    basis_.valid = true;
+    basis_.alien = false;
+    basis_.was_alien = false;
+    basis_.useful = true;
+    basis_.debug_id = own_basis_scratch_.debug_id;
+    basis_.debug_update_count = own_basis_scratch_.debug_update_count;
+    basis_.debug_origin_name = own_basis_scratch_.debug_origin_name;
+    assert(basis_.debug_origin_name != "");
+    newHighsBasis();
+  }
+  // An unconsumed tag (a refused basis) is not carried to a later one
+  simplex_->endBasisOffer();
+  return status;
+}
+
 void Highs::keepSimplexStart(BeersSimplexStartTag& tag) {
   simplex_->keepStart(tag);
 }

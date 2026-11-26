@@ -451,6 +451,10 @@ void BeersLpRoutes::abandonLive() {
 
 
 
+bool BeersLpRoutes::liveHoldsBasis() const {
+  return !(clean_->current() && clean_->hasState()) && route_->live != nullptr;
+}
+
 LpBasisStatus BeersLpRoutes::colBasisStatus(LpIndex col) const {
   return route_->live->colStatus(col);
 }

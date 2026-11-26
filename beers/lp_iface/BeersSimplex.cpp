@@ -2271,6 +2271,77 @@ void BeersSimplex::endBasisOffer() {
   if (routes_) syncObject();
 }
 
+bool BeersSimplex::readOwnBasis(void* out, const bool handed_out) {
+  // Only where the object would export the routes' basis: its basis is
+  // pending with the routes, which still hold one
+  if (!routes_ || !routes_hold_basis_ ||
+      !(routes_pending_ & kBeersSimplexPartBasis) || !routes_->holdsBasis())
+    return false;
+  LpBasis& basis = *static_cast<LpBasis*>(out);
+  // The statuses the export writes, the tag basisTag gives (the live state
+  // remembered as handed out), and the object's flags of a held basis
+  if (handed_out)
+    routes_->getBasis(basis);
+  else
+    routes_->exportBasis(basis);
+  basis.valid = true;
+  basis.exact = true;
+  if (basis.payload_backend == LpBackendKind::kNone) {
+    basis.payload_values.clear();
+    basis.payload_tags[0] = basis.payload_tags[1] = -1;
+  }
+  return true;
+}
+
+bool BeersSimplex::ownBasisStatus(const HighsInt var,
+                                  HighsBasisStatus& status) const {
+  // Where the export would write the live node state's statuses
+  if (!routes_ || !routes_hold_basis_ ||
+      !(routes_pending_ & kBeersSimplexPartBasis) || !routes_->liveHoldsBasis())
+    return false;
+  const HighsInt num_col = lp_->num_col_;
+  status = static_cast<HighsBasisStatus>(
+      var < num_col ? routes_->colBasisStatus(var)
+                    : routes_->rowBasisStatus(var - num_col));
+  return true;
+}
+
+bool BeersSimplex::beginOwnBasisOffer(const void* in, HighsBasis& converted,
+                                      bool& consistent) {
+  const LpBasis& basis = *static_cast<const LpBasis*>(in);
+  // beginBasisOffer with the basis's own tag
+  BeersSimplexStartTag tag;
+  if (basis.payload_backend != LpBackendKind::kNone) {
+    tag.kind = int32_t(basis.payload_backend);
+    tag.tags[0] = basis.payload_tags[0];
+    tag.tags[1] = basis.payload_tags[1];
+  }
+  offered_tag_ = tag;
+  basis_offered_ = false;
+  basis_taken_ = false;
+  if (routes_ && !keep_retained_) {
+    syncTolerances();
+    basis_taken_ = offerToRoutes(basis);
+  }
+  if (basis_taken_ && basis.exact) {
+    // isBasisConsistent of the statuses the object would install
+    const HighsLp& lp = *lp_;
+    consistent = basis.col_status.size() == size_t(lp.num_col_) &&
+                 basis.row_status.size() == size_t(lp.num_row_);
+    if (consistent) {
+      HighsInt num_basic = 0;
+      for (const LpBasisStatus st : basis.col_status)
+        num_basic += st == LpBasisStatus::kBasic;
+      for (const LpBasisStatus st : basis.row_status)
+        num_basic += st == LpBasisStatus::kBasic;
+      consistent = num_basic == lp.num_row_;
+    }
+    return true;
+  }
+  beers_simplex_detail::toHighsBasis(basis, converted);
+  return false;
+}
+
 bool BeersSimplex::offerBasisToRoutes(const HighsBasis& basis) {
   LpBasis& offered = offered_;
   beers_simplex_detail::fromHighsBasis(basis, offered);
@@ -2279,6 +2350,10 @@ bool BeersSimplex::offerBasisToRoutes(const HighsBasis& basis) {
     offered.payload_tags[0] = offered_tag_.tags[0];
     offered.payload_tags[1] = offered_tag_.tags[1];
   }
+  return offerToRoutes(offered);
+}
+
+bool BeersSimplex::offerToRoutes(const LpBasis& offered) {
   // The store as it is before this basis: taken, the routes hold the
   // basis and the store stays the object's present basis
   if (!routes_hold_basis_) {

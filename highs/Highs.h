@@ -320,6 +320,43 @@ class Highs {
    */
   HighsStatus setBasis(const HighsBasis& basis, const BeersSimplexStartTag& tag);
   /**
+   * @brief The current basis, with its tag, in the simplex solver's own
+   * form (BeersSimplexSolver::ownBasisForm), for a caller that keeps its
+   * bases in that form: written into `basis` (opaque to the object) when a
+   * retained state of the simplex solver holds the basis, without the
+   * object's HighsBasis; false: nothing written, the caller reads
+   * getBasis() and getBasisTag() (the same answer)
+   */
+  bool getSimplexOwnBasis(void* basis, const bool handed_out = true) const {
+    return (simplex_pending_ & kBeersSimplexPartBasis) &&
+           simplex_->readOwnBasis(basis, handed_out);
+  }
+  /**
+   * @brief setBasis with the tag for a basis in the simplex solver's own
+   * form (with the tag it carries). done false: the simplex solver has no
+   * own form and nothing was done, the caller sets a HighsBasis. done
+   * true: the basis was offered to the retained states and installed as
+   * setBasis(basis, tag) installs it; while a state that took it holds an
+   * exact basis, the object keeps its statuses pending instead of copying
+   * them
+   */
+  HighsStatus setSimplexOwnBasis(const void* basis, bool& done);
+  /**
+   * @brief The status of variable var (column, or num_col + row for a
+   * logical) in the current basis, without exporting a basis the simplex
+   * solver holds back where it can read the status itself
+   */
+  HighsBasisStatus getBasisStatus(const HighsInt var) const {
+    if (simplex_pending_ & kBeersSimplexPartBasis) {
+      HighsBasisStatus status;
+      if (simplex_->ownBasisStatus(var, status)) return status;
+    }
+    const HighsBasis& basis = getBasis();
+    const HighsInt num_col = model_.lp_.num_col_;
+    return var < num_col ? basis.col_status[var]
+                         : basis.row_status[var - num_col];
+  }
+  /**
    * @brief Keep, let go of, or prefer a retained state of the simplex
    * solver for a later start (no-ops under the built-in)
    */
@@ -1944,6 +1981,8 @@ class Highs {
   // BeersSimplexPart bits of the answer parts the simplex solver holds
   // back after a direct answer (never set under the built-in)
   mutable uint8_t simplex_pending_ = kBeersSimplexPartNone;
+  // setSimplexOwnBasis's HighsBasis for the object's own install
+  HighsBasis own_basis_scratch_;
   // The LP object's class, handed to every simplex solver it builds
   BeersSimplexClass simplex_class_;
   // The direct path's scans of the incumbent LP, kept between calls: the

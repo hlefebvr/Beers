@@ -102,6 +102,13 @@ void HighsLpRelaxation::exportLp(HighsLp& lp) const {
 void HighsLpRelaxation::getBasisStatuses(
     std::vector<LpBasisStatus>& col_status,
     std::vector<LpBasisStatus>& row_status) const {
+  // The statuses the simplex solver's retained state holds, in the
+  // tree's form (BeersSimplexSolver::ownBasisForm)
+  if (lpsolver.getSimplexOwnBasis(&status_scratch_, false)) {
+    col_status = status_scratch_.col_status;
+    row_status = status_scratch_.row_status;
+    return;
+  }
   const HighsInt num_col = lpsolver.getNumCol();
   const HighsInt num_row = lpsolver.getNumRow();
   const HighsBasis& basis = lpsolver.getBasis();
@@ -165,6 +172,9 @@ void copySparse(const HVector& from, const HighsInt dim, const double sign,
 }  // namespace
 
 void HighsLpRelaxation::getBasis(LpBasis& basis) const {
+  // While the simplex solver's retained state holds the basis, in the
+  // form the tree keeps (BeersSimplexSolver::ownBasisForm): no HighsBasis
+  if (lpsolver.getSimplexOwnBasis(&basis)) return;
   const HighsBasis& from = lpsolver.getBasis();
   basis.valid = from.valid;
   basis.exact = !from.alien;
@@ -203,6 +213,10 @@ void HighsLpRelaxation::getBasis(HighsBasis& basis) const {
 }
 
 LpReturn HighsLpRelaxation::setBasis(const LpBasis& basis) {
+  // The tree's basis as it is, to a simplex solver whose own form it is
+  bool done = false;
+  const HighsStatus own = lpsolver.setSimplexOwnBasis(&basis, done);
+  if (done) return lpReturn(own);
   // A member scratch keeps its capacity, so installing a stored basis (once
   // per backtrack) allocates nothing; Highs::setBasis copies it in.
   HighsBasis& to = basis_scratch_;
@@ -1477,8 +1491,12 @@ void HighsLpRelaxation::computeBasicDegenerateDuals(
   // most calls (no degenerate basic integral column) do not need.
   const std::vector<double>& col_value = colValues();
   degenerateCands_.clear();
+  // The column statuses read once (in the tree's form while the simplex
+  // solver's retained state holds the basis)
+  if (!mipsolver.mipdata_->integral_cols.empty())
+    getBasisStatuses(degenerate_cstat_, degenerate_rstat_);
   for (HighsInt col : mipsolver.mipdata_->integral_cols) {
-    if (colBasisStatus(col) != LpBasisStatus::kBasic) continue;
+    if (degenerate_cstat_[col] != LpBasisStatus::kBasic) continue;
     const double lb = lp.col_lower[col];
     const double ub = lp.col_upper[col];
     if (ub - lb < mipsolver.mipdata_->feastol) continue;

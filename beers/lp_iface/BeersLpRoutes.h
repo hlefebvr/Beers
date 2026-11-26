@@ -255,6 +255,9 @@ class BeersLpRoutes {
   // The live engine state goes to the host's store (a host solve outside
   // the routes).
   void abandonLive();
+  // The live node state is what exportBasis() writes (no current cleanup
+  // lane state takes precedence).
+  bool liveHoldsBasis() const;
   LpBasisStatus colBasisStatus(LpIndex col) const;  // hasLive() only
   LpBasisStatus rowBasisStatus(LpIndex row) const;
   // Remembers the tag of a tagged basis the host now holds (the routes

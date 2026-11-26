@@ -233,6 +233,10 @@ class HighsLpRelaxation {
   HVector hvector_scratch_;
   // setBasis's HighsBasis.
   HighsBasis basis_scratch_;
+  // computeBasicDegenerateDuals' basis statuses.
+  std::vector<LpBasisStatus> degenerate_cstat_, degenerate_rstat_;
+  // getBasisStatuses' read of a basis the simplex solver holds.
+  mutable LpBasis status_scratch_;
   // getMatrixView's column-wise copy of a row-wise matrix.
   mutable HighsSparseMatrix matrix_scratch_;
   // The solver object's set-up shared by both constructors.
@@ -817,10 +821,11 @@ class HighsLpRelaxation {
   // Statuses of the current basis, without copying it (precondition: a
   // basis of the LP's dimensions is held).
   LpBasisStatus colBasisStatus(HighsInt col) const {
-    return static_cast<LpBasisStatus>(lpsolver.getBasis().col_status[col]);
+    return static_cast<LpBasisStatus>(lpsolver.getBasisStatus(col));
   }
   LpBasisStatus rowBasisStatus(HighsInt row) const {
-    return static_cast<LpBasisStatus>(lpsolver.getBasis().row_status[row]);
+    return static_cast<LpBasisStatus>(
+        lpsolver.getBasisStatus(lpsolver.getNumCol() + row));
   }
   // Just the statuses of the current basis (no payload), into reused
   // vectors.
