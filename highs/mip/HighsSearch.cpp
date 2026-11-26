@@ -11,7 +11,7 @@
 #include <cstring>
 #include <numeric>
 
-#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/core/feature_controls.h"
 #include "beers/node/default_node_relaxation.h"
 #include "lp_data/HConst.h"
 #include "mip/HighsCutGeneration.h"
@@ -1775,7 +1775,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
   // as a rejected-leaf pair, so the node is branched on one of them, which
   // loses no solution, instead of being closed.
   const bool engine_lp =
-      lpNodeEngineFromOptions(*mipsolver.options_mip_) == LpNodeEngine::kBeersLp;
+      ::beers::core::beers_lp_selected(*mipsolver.options_mip_);
   if (engine_lp && currnode.branchingdecision.column == -1 &&
       relaxation_->lastOutcome().status == beers::NodeSolveStatus::kNotSolved &&
       relaxation_->lastOutcome().point) {

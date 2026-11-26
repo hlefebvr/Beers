@@ -21,8 +21,7 @@
 
 #include "beers/data/aux_lp.h"
 #include "beers/data/env_flag.hpp"
-#include "beers/lp_iface/HighsLpBackend.h"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 #include "mip/HighsDomain.h"
 #include "beers/mip/HighsLambdaCleanupTrace.h"
 #include "mip/HighsMipSolver.h"
@@ -753,12 +752,13 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
   // The elastic LP is the dual repair LP of repairAtFixedPrimal: an LP of
   // the user-heuristic services' dual completion (the engine answers it
   // under bilevel_node_lp_user_duals, its solves carrying aux_lp_hints).
-  worker.lp = elastic ? ::beers::util::make_owned_lp(
-                            *mipdata.mipsolver.options_mip_,
-                            ::beers::util::AuxLpOwner::kUserDuals)
-                      : createRoutedLpSolver(*mipdata.mipsolver.options_mip_);
+  worker.lp.reset(new BeersObjectLp());
+  if (elastic)
+    ::beers::util::set_up_owned_lp(*worker.lp, *mipdata.mipsolver.options_mip_,
+                                   ::beers::util::AuxLpOwner::kUserDuals);
+  else
+    worker.lp->setUpRouted(*mipdata.mipsolver.options_mip_);
   worker.generation = -1;
-  if (!worker.lp) return false;
   // the fresh LP's counter starts at 0, so the clamp's stop is the budget
   if (worker.clamp && worker.tick_budget > 0.0)
     worker.stop_tick = worker.tick_budget;
@@ -770,7 +770,7 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
   worker.applied_cost.clear();
   worker.applied_rl.clear();
   worker.applied_ru.clear();
-  LpSolverInterface& lp = *worker.lp;
+  BeersObjectLp& lp = *worker.lp;
   LpSettings settings;
   settings.output = LpToggle::kOff;
   // Presolve off keeps the warm basis meaningful across cost/bound changes.
@@ -783,11 +783,9 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
     worker.lp.reset();
     return false;
   }
-  if (HighsLpBackend* highs_lp = HighsLpBackend::from(&lp)) {
-    // Fresh Highs instances need the profiling pointer re-attached (solveLp
-    // dereferences it unconditionally; see complementarityProbeSeedLp).
-    highs_lp->setProfiling(mipdata.mipsolver.profiling_);
-  }
+  // Fresh Highs instances need the profiling pointer re-attached (solveLp
+  // dereferences it unconditionally; see complementarityProbeSeedLp).
+  lp.highs().setProfiling(mipdata.mipsolver.profiling_);
 
   const HighsLp& full = *mipdata.mipsolver.model_;
   LpModel model;
@@ -973,7 +971,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       return Result::kFallback;
     }
   }
-  LpSolverInterface& lp = *worker.lp;
+  BeersObjectLp& lp = *worker.lp;
   const HighsInt n = (HighsInt)float_cols.size();
   HighsLambdaCleanupWorker::Scratch& sc = *worker.scratch;
   // BEERS_LAMBDA_CLEANUP_TRACE (HighsLambdaCleanupTrace.h): this call's
@@ -1080,9 +1078,9 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     }
     traceEdits("b", true);
     if (!sc.idx.empty())
-      lp_desc_ok &= lp.changeColBounds((LpIndex)sc.idx.size(), sc.idx.data(),
+      lp_desc_ok &= lp.highs().changeColsBounds((HighsInt)sc.idx.size(), sc.idx.data(),
                                        sc.v1.data(), sc.v2.data()) !=
-                    LpReturn::kError;
+                    HighsStatus::kError;
   }
 
   // Sparse objective swap: send the weights that changed since the last call.
@@ -1199,8 +1197,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       trace.node(worker.node_iters, weighted);
     }
     if (!sc.idx.empty())
-      lp_desc_ok &= lp.changeColCosts((LpIndex)sc.idx.size(), sc.idx.data(),
-                                      sc.v1.data()) != LpReturn::kError;
+      lp_desc_ok &= lp.highs().changeColsCost((HighsInt)sc.idx.size(), sc.idx.data(),
+                                      sc.v1.data()) != HighsStatus::kError;
   }
 
   // Rows with fixed support get the node solution folded into the RHS; rows
@@ -1358,7 +1356,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
         double rl, ru;
         rowSides(r, full_widen, rl, ru);
         const LpIndex ri = (LpIndex)r;
-        desc_ok &= lp.changeRowBounds(1, &ri, &rl, &ru) != LpReturn::kError;
+        desc_ok &= lp.highs().changeRowsBounds(1, &ri, &rl, &ru) != HighsStatus::kError;
         worker.applied_rl[r] = rl;
         worker.applied_ru[r] = ru;
       }
@@ -1370,9 +1368,9 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       }
       traceEdits("r", true);
       if (!sc.idx.empty())
-        desc_ok &= lp.changeRowBounds((LpIndex)sc.idx.size(), sc.idx.data(),
+        desc_ok &= lp.highs().changeRowsBounds((HighsInt)sc.idx.size(), sc.idx.data(),
                                       sc.v1.data(), sc.v2.data()) !=
-                   LpReturn::kError;
+                   HighsStatus::kError;
     }
     return desc_ok;
   };
@@ -1489,8 +1487,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
         if (row.is_row_pair || !row.fixed_entries.empty()) {
           const LpIndex ri = (LpIndex)r;
           const double free_lo = -kLpInf, free_up = kLpInf;
-          probe_desc_ok &= lp.changeRowBounds(1, &ri, &free_lo, &free_up) !=
-                           LpReturn::kError;
+          probe_desc_ok &= lp.highs().changeRowsBounds(1, &ri, &free_lo, &free_up) !=
+                           HighsStatus::kError;
           // Force the next sparse call to restore every row freed here.
           worker.applied_rl[r] = -kLpInf;
           worker.applied_ru[r] = kLpInf;
@@ -1521,8 +1519,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
               if (rows[r].is_row_pair || !rows[r].fixed_entries.empty()) {
                 const LpIndex ri = (LpIndex)r;
                 const double free_lo = -kLpInf, free_up = kLpInf;
-                desc_ok &= lp.changeRowBounds(1, &ri, &free_lo, &free_up) !=
-                           LpReturn::kError;
+                desc_ok &= lp.highs().changeRowsBounds(1, &ri, &free_lo, &free_up) !=
+                           HighsStatus::kError;
                 worker.applied_rl[r] = -kLpInf;
                 worker.applied_ru[r] = kLpInf;
                 sc.rows_valid = false;
@@ -1672,7 +1670,7 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
       return false;
     }
   }
-  LpSolverInterface& lp = *worker.lp;
+  BeersObjectLp& lp = *worker.lp;
   // Same wall-time bound as run() (cleanupRequest): this caller's cold
   // solves can be very large (float set seeded from every pair), so an
   // uncapped or high iteration cap must not let one solve run past -t.  A
@@ -1726,8 +1724,8 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     }
   }
   bool ok_desc =
-      lp.changeColBoundsRange(0, n - 1, lb.data(), ub.data()) !=
-      LpReturn::kError;
+      lp.highs().changeColsBounds(0, n - 1, lb.data(), ub.data()) !=
+      HighsStatus::kError;
 
   // The objective is the elastic columns' unit costs, installed at build time
   // and never changed (run() edits costs only on its own non-elastic LP).
@@ -1750,7 +1748,7 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     if (rl != -kHighsInf) rl -= shift;
     if (ru != kHighsInf) ru -= shift;
     const LpIndex ri = (LpIndex)r;
-    ok_desc &= lp.changeRowBounds(1, &ri, &rl, &ru) != LpReturn::kError;
+    ok_desc &= lp.highs().changeRowsBounds(1, &ri, &rl, &ru) != HighsStatus::kError;
   }
   if (!ok_desc) {
     worker.generation = -1;  // LP no longer describes the system; rebuild
@@ -1800,7 +1798,7 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
   }
 
   const std::vector<double>& v = lp.colValues();
-  if ((LpIndex)v.size() < lp.numCols()) {
+  if ((HighsInt)v.size() < lp.highs().getNumCol()) {
     last_repair_verdict = RepairVerdict::kNoVerdict;
     ++repair_lp_failed_;
     repair_time_ += mipdata.mipsolver.timer_.read() - t0;

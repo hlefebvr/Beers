@@ -17,6 +17,7 @@
 #include <string>
 #include <utility>
 
+#include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/lp_iface/HighsLpBackend.h"
 
 #include <beers/data/default_exception.hpp>
@@ -166,6 +167,17 @@ make_owned_lp(const ::beers::core::FeatureControlFields& controls,
       return lp;
     }
 
+void
+set_up_owned_lp(BeersObjectLp& lp,
+                const ::beers::core::FeatureControlFields& controls,
+                AuxLpOwner owner)
+    {
+      if (aux_lp_detail::aux_lp_owner_routed(controls, owner))
+        lp.takeEngineRoutes();
+      lp.setAuxiliaryRoutes(aux_lp_detail::aux_lp_owner_class(owner));
+      lp.selectSimplexSolver(controls);
+    }
+
 std::unique_ptr<LpSolverInterface>
 make_aux_lp(const LpSettings& settings, const Highs& host, AuxLpOwner owner)
     {
@@ -174,6 +186,13 @@ make_aux_lp(const LpSettings& settings, const Highs& host, AuxLpOwner owner)
 
 uint32_t
 aux_lp_hints(const LpSolverInterface& lp)
+    {
+      return lp.routesHints(kLpHintAuxiliary) ? uint32_t(kLpHintAuxiliary)
+                                              : uint32_t(kLpHintNone);
+    }
+
+uint32_t
+aux_lp_hints(const BeersObjectLp& lp)
     {
       return lp.routesHints(kLpHintAuxiliary) ? uint32_t(kLpHintAuxiliary)
                                               : uint32_t(kLpHintNone);

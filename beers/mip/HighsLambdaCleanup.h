@@ -17,7 +17,7 @@
 #include "beers/lp_iface/LpSolverTypes.h"
 #include "util/HighsInt.h"
 
-class LpSolverInterface;
+class BeersObjectLp;
 class HighsDomain;
 struct HighsMipSolverData;
 struct HighsComplementarityPairValue;
@@ -101,11 +101,11 @@ class HighsRelaxedStat {
 // search's node relaxation (beers::DefaultNodeRelaxation), not the shared
 // mipdata, so concurrent workers never share an LP.
 struct HighsLambdaCleanupWorker {
-  std::unique_ptr<LpSolverInterface> lp;
+  std::unique_ptr<BeersObjectLp> lp;
   // Effort clamp for a search that owns this worker (the root overlay;
   // complementarityLns under BEERS_DETERMINISTIC): while `clamp` is set, every
   // solve carries `stop_tick` as its work deadline and stops once the LP's
-  // cumulative work (LpSolverInterface::effort(), simplex ticks on HiGHS)
+  // cumulative work (BeersObjectLp::effort(), the simplex ticks)
   // passes it (a stopped solve falls back to the raw values, as an
   // iteration-limit out does).  The tree search never sets it.
   bool clamp = false;

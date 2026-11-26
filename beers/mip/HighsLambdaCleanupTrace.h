@@ -41,7 +41,7 @@
 #include "beers/lp_iface/LpSolverTypes.h"
 #include "mip/HighsMipSolverData.h"
 
-class LpSolverInterface;
+class BeersObjectLp;
 struct HighsLambdaCleanupWorker;
 
 namespace lambda_cleanup_trace {
@@ -70,7 +70,7 @@ class Call {
   // Starts the record (on is set): call id, parent by depth, the LP's
   // basis hash, the raw-violated pairs.
   void begin(
-      HighsLambdaCleanupWorker& worker, LpSolverInterface& lp,
+      HighsLambdaCleanupWorker& worker, BeersObjectLp& lp,
       const std::vector<HighsMipSolverData::ComplementarityPairValue>& pv,
       HighsInt numpairs, const std::vector<HighsInt>& pair_dual_col,
       double feastol);

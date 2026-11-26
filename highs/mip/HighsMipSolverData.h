@@ -516,9 +516,8 @@ struct HighsMipSolverData {
   // (set once in init(), restarts re-presolve model_ only), so the LP never
   // goes stale; each repair sets its bounds and re-solves warm from the
   // held basis.
-  // On the solver-neutral LP interface (lp_iface/; design note
-  // beers/docs/lp_solver_interface.md, stage 4a).
-  std::unique_ptr<LpSolverInterface> repair_lp_;
+  // An LP on its own solver object (beers/lp_iface/BeersObjectLp.h).
+  std::unique_ptr<BeersObjectLp> repair_lp_;
   // ticks of repair_lp_'s last optimal cold solve, the yardstick of its warm
   // solves
   double repair_cold_ticks_ = 0.0;

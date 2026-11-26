@@ -27,7 +27,7 @@
 
 #include "lp_data/HighsSolve.h"  // For useIpm()
 #include "simplex/SimplexConst.h"
-#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/core/feature_controls.h"
 #include "beers/lp_iface/LpRequestDump.h"
 #include "parallel/HighsParallel.h"
 #include "mip/HighsCutPool.h"
@@ -79,8 +79,8 @@ HighsLpRelaxation::MatrixView HighsLpRelaxation::getMatrixView() const {
 
 void HighsLpRelaxation::exportLp(HighsLp& lp) const {
   LpModel model;
-  HighsLpBackend::fromHighsLp(lpsolver.getLp(), model);
-  HighsLpBackend::toHighsLp(std::move(model), lp);
+  BeersObjectLp::fromHighsLp(lpsolver.getLp(), model);
+  BeersObjectLp::toHighsLp(std::move(model), lp);
   // What loadModel passed besides the structure: the source model's names
   // (cut rows got blank names from addRows), its model and objective names,
   // and the bilevel_ annotations after loadModel's clear().
@@ -106,7 +106,7 @@ LpReturn HighsLpRelaxation::setBasis(const HighsBasis& basis) {
 }
 
 void HighsLpRelaxation::toLpBasis(const HighsBasis& from, LpBasis& to) {
-  HighsLpBackend::fromHighsBasis(from, to);
+  BeersObjectLp::fromHighsBasis(from, to);
 }
 
 bool HighsLpRelaxation::basisConsistent(const LpBasis& basis) const {
@@ -200,8 +200,8 @@ bool HighsLpRelaxation::beersLpProbeCheckpoint() {
   probe_ckpt_ = false;
   if (!beers_lp_probe_context_ || !beersLpProbeEnabled()) return false;
   // A checkpoint held by the solver that answers the probe's hinted
-  // re-solves (LpSolverInterface::saveIterateForHints); a backend without
-  // such a route saves nothing and the probe chains warm as natively.
+  // re-solves (Highs::putRetainedIterate); a simplex solver without such a
+  // route saves nothing and the probe chains warm as natively.
   const bool pair_model = mipsolver.mipdata_->integral_cols.empty() &&
                           mipsolver.mipdata_->numComplementarityPairs() > 0;
   probe_ckpt_ =
@@ -491,19 +491,15 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
                           .count();
   }
 
-  // Persistent face LP on the interface (the node engine the options
-  // select, createRoutedLpSolver): rebuilt from the node LP (with the node
+  // Persistent face LP on its own solver object (the node engine the
+  // options select, BeersObjectLp::setUpRouted): rebuilt from the node LP (with the node
   // basis as its start) only when the LP's rows change or its previous solve was not Optimal; otherwise only the
   // bounds that moved are sent and the previous face optimum's basis --
   // dual feasible for the unchanged cost on every column it kept fixed --
   // starts the solve.
   if (!face_lp_) {
-    std::unique_ptr<LpSolverInterface> lane =
-        createRoutedLpSolver(*mipsolver.options_mip_);
-    if (!lane) {
-      ++stats.fail_status;
-      return false;
-    }
+    std::unique_ptr<BeersObjectLp> lane(new BeersObjectLp());
+    lane->setUpRouted(*mipsolver.options_mip_);
     LpSettings settings;
     settings.output = LpToggle::kOff;
     settings.presolve = LpToggle::kOff;
@@ -557,7 +553,8 @@ bool HighsLpRelaxation::faceCanonicalLane(
     const std::vector<double>& cost, double obj0, const double* model_cost,
     std::vector<double>& out, FaceCanonStats& stats,
     std::chrono::steady_clock::time_point t0, HighsInt depth) {
-  LpSolverInterface& L = *face_lp_;
+  BeersObjectLp& L = *face_lp_;
+  Highs& face = L.highs();
   const HighsInt ncol = lpsolver.getNumCol(), nrow = lpsolver.getNumRow();
   const std::vector<double>& cl = face_col_lower_;
   const std::vector<double>& cu = face_col_upper_;
@@ -572,7 +569,7 @@ bool HighsLpRelaxation::faceCanonicalLane(
                      .getSlotGeneration(lr.index)
                : 0;
   };
-  bool rebuild = L.numCols() != ncol || L.numRows() != nrow ||
+  bool rebuild = face.getNumCol() != ncol || face.getNumRow() != nrow ||
                  face_sig_rows_.size() != (size_t)nrow ||
                  face_sig_gen_.size() != (size_t)nrow ||
                  face_sig_restarts_ != mipsolver.mipdata_->numRestarts ||
@@ -622,9 +619,9 @@ bool HighsLpRelaxation::faceCanonicalLane(
     }
     face_sig_restarts_ = mipsolver.mipdata_->numRestarts;
     face_sig_nnz_ = (int64_t)lpsolver.getNumNz();
-    if (HighsLpBackend::loadHighsLpInto(L, std::move(hlp)) != LpReturn::kError) {
+    if (L.loadLp(std::move(hlp)) != LpReturn::kError) {
       if (first_face_solve) {
-        ready = L.clearSolverState() != LpReturn::kError;  // cold, see below
+        ready = face.clearSolver() != HighsStatus::kError;  // cold, see below
       } else {
         LpBasis lb;
         getBasis(lb);
@@ -637,8 +634,11 @@ bool HighsLpRelaxation::faceCanonicalLane(
     ready = true;
     for (int pass = 0; pass < 2; ++pass) {
       const HighsInt dim = pass == 0 ? ncol : nrow;
-      const double* lo0 = pass == 0 ? L.colLowerData() : L.rowLowerData();
-      const double* up0 = pass == 0 ? L.colUpperData() : L.rowUpperData();
+      const HighsLp& face_lp = face.getLp();
+      const double* lo0 = pass == 0 ? face_lp.col_lower_.data()
+                                    : face_lp.row_lower_.data();
+      const double* up0 = pass == 0 ? face_lp.col_upper_.data()
+                                    : face_lp.row_upper_.data();
       const std::vector<double>& lo = pass == 0 ? cl : rl;
       const std::vector<double>& up = pass == 0 ? cu : ru;
       std::vector<LpIndex>& ix = pass == 0 ? face_edit_index_ : face_redit_index_;
@@ -664,19 +664,21 @@ bool HighsLpRelaxation::faceCanonicalLane(
         (faceJump(depth) || faceMoved(num_edits, ncol, nrow)))
       L.getBasis(face_prev_basis_);
     if (!face_edit_index_.empty())
-      ready = L.changeColBounds((LpIndex)face_edit_index_.size(),
-                                face_edit_index_.data(), face_edit_lower_.data(),
-                                face_edit_upper_.data()) != LpReturn::kError;
+      ready = face.changeColsBounds((HighsInt)face_edit_index_.size(),
+                                    face_edit_index_.data(),
+                                    face_edit_lower_.data(),
+                                    face_edit_upper_.data()) != HighsStatus::kError;
     if (ready && !face_redit_index_.empty())
-      ready = L.changeRowBounds((LpIndex)face_redit_index_.size(),
-                                face_redit_index_.data(), face_redit_lower_.data(),
-                                face_redit_upper_.data()) != LpReturn::kError;
+      ready = face.changeRowsBounds((HighsInt)face_redit_index_.size(),
+                                    face_redit_index_.data(),
+                                    face_redit_lower_.data(),
+                                    face_redit_upper_.data()) != HighsStatus::kError;
     // The caller's cost changes when its cache re-keys (restart, pair or
     // row counts): the warm LP must solve the current objective.
     if (ready && ncol > 0 &&
-        !std::equal(cost.begin(), cost.end(), L.colCostData()))
-      ready = L.changeColCostsRange(0, (LpIndex)ncol - 1, cost.data()) !=
-              LpReturn::kError;
+        !std::equal(cost.begin(), cost.end(), face.getLp().col_cost_.data()))
+      ready = face.changeColsCost(0, ncol - 1, cost.data()) !=
+              HighsStatus::kError;
   }
   bool ok = false;
   if (ready) {
@@ -786,7 +788,7 @@ bool HighsLpRelaxation::faceCanonicalLane(
                  : it <= 10 ? 4 : it <= 20 ? 5 : it <= 50 ? 6 : 7]++;
     }
     if (rs != LpReturn::kError && res.status == LpStatus::kOptimal &&
-        L.primalValuesValid()) {
+        face.primalValuesValid()) {
       const std::vector<double>& z = L.colValues();
       double obj1 = 0.0;
       for (HighsInt j = 0; j < ncol; ++j) obj1 += model_cost[j] * z[j];
@@ -993,8 +995,8 @@ double HighsLpRelaxation::slackUpper(HighsInt row,
 // here: they reach every backend through LpSettings (relaxationSettings).
 void HighsLpRelaxation::applyRelaxationTuning(Highs& lp,
                                               const HighsOptions& mo) {
-  // As the HighsLpBackend overload below: each option set from outside
-  // drops the simplex solver's retained states first.
+  // Each option set from outside drops the simplex solver's retained
+  // states first (BeersObjectLp::setOption).
   lp.dropSimplexRetainedStates();
   lp.setOptionValue("simplex_dual_edge_weight_strategy",
                     mo.simplex_dual_edge_weight_strategy);
@@ -1007,20 +1009,6 @@ void HighsLpRelaxation::applyRelaxationTuning(Highs& lp,
   lp.setOptionValue("simplex_update_limit", mo.simplex_update_limit);
   lp.dropSimplexRetainedStates();
   lp.setOptionValue("simplex_scale_strategy", mo.simplex_scale_strategy);
-}
-
-void HighsLpRelaxation::applyRelaxationTuning(HighsLpBackend& lpsolver,
-                                              const HighsOptions& mo) {
-  // Forward the simplex options to the node LP solver: they are set on the
-  // MIP-level Highs instance, which otherwise only passes logging, seed and
-  // tolerances through.
-  lpsolver.setHighsOptionValue("simplex_dual_edge_weight_strategy",
-                               mo.simplex_dual_edge_weight_strategy);
-  lpsolver.setHighsOptionValue("dual_simplex_cost_perturbation_multiplier",
-                               mo.dual_simplex_cost_perturbation_multiplier);
-  lpsolver.setHighsOptionValue("simplex_price_strategy", mo.simplex_price_strategy);
-  lpsolver.setHighsOptionValue("simplex_update_limit", mo.simplex_update_limit);
-  lpsolver.setHighsOptionValue("simplex_scale_strategy", mo.simplex_scale_strategy);
 }
 
 LpSettings HighsLpRelaxation::relaxationSettings(const HighsOptions& mo) {
@@ -2635,10 +2623,8 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         // M7: recover from the iteration limit with an interior point solve
         // of the same LP on a second instance of the same backend, then
         // re-solve from its basis.
-        std::unique_ptr<LpSolverInterface> ipm =
-            createLpSolver(LpNodeEngine::kNone);
-        assert(ipm);
-        selectHostSimplexSolver(*ipm, *mipsolver.options_mip_);
+        std::unique_ptr<BeersObjectLp> ipm(new BeersObjectLp());
+        ipm->selectSimplexSolver(*mipsolver.options_mip_);
         // check if only root presolve is allowed
         const bool use_presolve =
             !mipsolver.options_mip_->mip_root_presolve_only;
@@ -2659,12 +2645,9 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         // HiGHS-only set-up: profiling target, the MIP's solve entry, and
         // which barrier solver (Later still, pass mip_ipm_solver and take
         // action on failure in solveLp).
-        HighsLpBackend* ipm_backend = HighsLpBackend::from(ipm.get());
-        if (ipm_backend) {
-          ipm_backend->setProfiling(mipsolver.profiling_);
-          ipm_backend->setEntry(HighsLpEntry::kOptimizeLp);
-          ipm_backend->setBarrierSolver(use_hipo ? kHipoString : kIpxString);
-        }
+        ipm->highs().setProfiling(mipsolver.profiling_);
+        ipm->setRunEntry(false);
+        ipm->setBarrierSolver(use_hipo ? kHipoString : kIpxString);
         LpSettings ipm_settings;
         // Silent on every backend, not only by the HiGHS backend's default.
         ipm_settings.output = LpToggle::kOff;
@@ -2678,7 +2661,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         ipm->configure(ipm_settings);
         {
           LpModel model;
-          HighsLpBackend::fromHighsLp(lpsolver.getLp(), model);
+          BeersObjectLp::fromHighsLp(lpsolver.getLp(), model);
           ipm->loadModel(std::move(model));
         }
         LpSolveRequest ipm_request;
@@ -2686,8 +2669,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         // With the node-LP engine the re-solve below (run(false)) is the
         // engine's, so it finishes the solve from the crossover basis: the
         // interior point instance runs no simplex clean-up of its own.
-        if (lpNodeEngineFromOptions(*mipsolver.options_mip_) ==
-            LpNodeEngine::kBeersLp)
+        if (::beers::core::beers_lp_selected(*mipsolver.options_mip_))
           ipm_request.crossover_cleanup = LpToggle::kOff;
         // Each recovery solve gets the time the MIP has left, as every other
         // solve of the relaxation (makeRequest); false when none is left.
@@ -2702,13 +2684,13 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         LpSolveResult ipm_result;
         mipsolver.profiling_->solveCall("LP3", mipsolver.submip);
         ipm->solve(ipm_request, ipm_result);
-        if (use_hipo && !ipm->basisValid()) {
+        if (use_hipo && !ipm->highs().basisValid()) {
           // HiPO has failed to get a solution, so try IPX
           highsLogDev(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                       "HighsLpRelaxation::run HiPO has failed to get a valid "
                       "basis: status = %s Try IPX\n",
                       lpStatusToString(ipm_result.status));
-          if (ipm_backend) ipm_backend->setBarrierSolver(kIpxString);
+          ipm->setBarrierSolver(kIpxString);
           ipm->configure(ipm_settings);
           mipsolver.profiling_->solveCall("LP4", mipsolver.submip);
           if (!setRecoveryTimeLimit()) return Status::kError;
@@ -2778,18 +2760,17 @@ struct RootRaceShared {
 struct RootRaceLaneClock {
   std::atomic<double> ipm_end{-1.0};
 };
-// A lane is an LpSolverInterface of the relaxation's backend, created
-// through the factory and configured like the relaxation (its LpSettings,
-// plus the HiGHS relaxation tuning on the HiGHS backend), that solves a copy
-// of the LP by its own method.
+// A lane is an LP on its own solver object, configured like the relaxation
+// (its LpSettings plus the relaxation tuning), that solves a copy of the LP
+// by its own method.
 struct RootRaceLane {
   std::string name;
   LpMethod method = LpMethod::kBarrier;
   HighsInt threads = 1;
-  std::unique_ptr<LpSolverInterface> lp;
+  std::unique_ptr<BeersObjectLp> lp;
   // The engine instance that finished a barrier lane's crossover basis
   // (nullptr: the lane's own answer), and its simplex iterations.
-  std::unique_ptr<LpSolverInterface> finish;
+  std::unique_ptr<BeersObjectLp> finish;
   LpCount finish_iterations = 0;
   std::shared_ptr<RootRaceLaneClock> clock =
       std::make_shared<RootRaceLaneClock>();
@@ -2837,7 +2818,11 @@ const std::vector<std::string>& rootRaceLaneNames() {
 bool rootRaceLaneAvailable(const std::string& name) {
   if (name == "ipx") return true;
   if (name == "hipo") {
-    static const bool ok = HighsLpBackend::barrierSolverAvailable(kHipoString);
+    static const bool ok = [] {
+      Highs probe;
+      probe.setOptionValue("output_flag", false);
+      return probe.setOptionValue("solver", kHipoString) == HighsStatus::kOk;
+    }();
     return ok;
   }
   return false;
@@ -2915,8 +2900,7 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
       mo.threads > 0 ? mo.threads : (HighsInt)highs::parallel::num_threads();
   const double race_t0 = mipsolver.timer_.read();
   const double grace = kRootRaceGraceSecs;
-  // Every lane is an LpSolverInterface of the relaxation's backend: no raw
-  // solver access.  Dual simplex runs ONCE, start to finish, on this
+  // Every lane is an LP on its own solver object.  Dual simplex runs ONCE, start to finish, on this
   // thread; the lanes join it after the grace period if it is still going.
   // Stopping it at the grace point and re-entering the solve looked free
   // but is not: on supportcase19_50_50 the re-entered dual ran ~93
@@ -2932,8 +2916,7 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
   // is finished on the lane's thread by an engine instance under the
   // hints of the root LP's re-solves (those of the winner's re-solve
   // below), so a lane still wins only with an optimal basis.
-  const bool lane_basis_only =
-      lpNodeEngineFromOptions(mo) == LpNodeEngine::kBeersLp;
+  const bool lane_basis_only = ::beers::core::beers_lp_selected(mo);
   uint32_t finish_hints = kLpHintNone;
   {
     const bool pair_model = mipsolver.mipdata_->integral_cols.empty() &&
@@ -2977,9 +2960,8 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
       // single-thread lanes; every lane gets at least one.
       if (rootRaceLaneMultithreaded(name))
         lane.threads = std::max<HighsInt>(1, spare - std::min(singles, spare - 1));
-      lane.lp = createLpSolver(LpNodeEngine::kNone);
-      if (!lane.lp) continue;
-      selectHostSimplexSolver(*lane.lp, *mipsolver.options_mip_);
+      lane.lp.reset(new BeersObjectLp());
+      lane.lp->selectSimplexSolver(*mipsolver.options_mip_);
       // The lane solves in the relaxation's environment: its LpSettings
       // (tolerances, seed, LP presolve: the relaxation's first root solve
       // runs with presolve as configured, and on ex10_0_100 IPX costs
@@ -2990,13 +2972,13 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
       settings.threads = LpThreads::kFixed;
       settings.num_threads = (int)lane.threads;
       if (name == "hipo") settings.parallel = LpToggle::kOn;
-      if (HighsLpBackend* hb = HighsLpBackend::from(lane.lp.get())) {
-        hb->setEntry(HighsLpEntry::kRun);
-        hb->setBarrierSolver(name == "hipo" ? kHipoString : kIpxString);
-        applyRelaxationTuning(*hb, mo);
+      {
+        lane.lp->setRunEntry(true);
+        lane.lp->setBarrierSolver(name == "hipo" ? kHipoString : kIpxString);
+        applyRelaxationTuning(lane.lp->highs(), mo);
         std::shared_ptr<RootRaceLaneClock> clock = lane.clock;
         const HighsTimer* timer = &mipsolver.timer_;
-        hb->setCallbackChain(
+        lane.lp->setCallbackChain(
             [clock, timer](int type, const std::string&,
                            const HighsCallbackOutput* out,
                            HighsCallbackInput*, void*) {
@@ -3016,7 +2998,8 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
       lanes.push_back(std::move(lane));
       used += 1;
     }
-    if (!lanes.empty() && HighsLpBackend::fromHighsLp(lpsolver.getLp(), lp_copy) != LpReturn::kOk)
+    if (!lanes.empty() &&
+        BeersObjectLp::fromHighsLp(lpsolver.getLp(), lp_copy) != LpReturn::kOk)
       lanes.clear();
   }
   // The dual simplex solve is the root's first solve without a basis, as
@@ -3074,8 +3057,8 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
               // the lane's size, and a profiling target of its own.
               highs::parallel::initialize_scheduler(lane.threads);
               lane.profiling.reset(new HighsProfiling());
-              if (HighsLpBackend* hb = HighsLpBackend::from(lane.lp.get()))
-                hb->initializeSingleThreadedProfiling(lane.profiling.get());
+              lane.lp->highs().initializeSingleThreadedProfiling(
+                  lane.profiling.get());
               // LP presolve and HiPO's analyse/factorise do not poll the
               // interrupt, so a lane that has entered them keeps the joining
               // thread waiting until they finish.  Do not enter them at all
@@ -3113,17 +3096,16 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
               if (lane_basis_only && !decided() &&
                   lane.result.call_status != LpReturn::kError &&
                   lane.result.status == LpStatus::kUnknown &&
-                  lane.result.basis_valid && lane.lp->basisValid()) {
+                  lane.result.basis_valid && lane.lp->highs().basisValid()) {
                 // The engine finishes the crossover basis.
                 LpBasis crossover_basis;
                 lane.lp->getBasis(crossover_basis);
-                lane.finish = createRoutedLpSolver(mo);
-                if (HighsLpBackend* hb =
-                        HighsLpBackend::from(lane.finish.get())) {
-                  hb->setEntry(HighsLpEntry::kRun);
-                  applyRelaxationTuning(*hb, mo);
-                  hb->initializeSingleThreadedProfiling(lane.profiling.get());
-                }
+                lane.finish.reset(new BeersObjectLp());
+                lane.finish->setUpRouted(mo);
+                lane.finish->setRunEntry(true);
+                applyRelaxationTuning(lane.finish->highs(), mo);
+                lane.finish->highs().initializeSingleThreadedProfiling(
+                    lane.profiling.get());
                 LpSettings settings = finish_settings;
                 settings.output = LpToggle::kOff;
                 settings.threads = LpThreads::kFixed;
@@ -3155,11 +3137,11 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
                 }
                 lane.wall = mipsolver.timer_.read() - t0;
               }
-              LpSolverInterface* answer =
+              BeersObjectLp* answer =
                   lane.finish ? lane.finish.get() : lane.lp.get();
               if (lane.result.call_status != LpReturn::kError &&
                   lane.result.status == LpStatus::kOptimal &&
-                  lane.result.basis_valid && answer->basisValid()) {
+                  lane.result.basis_valid && answer->highs().basisValid()) {
                 int expected = -1;
                 if (shared->winner.compare_exchange_strong(expected, id)) {
                   shared->lane_stop.store(true, std::memory_order_release);

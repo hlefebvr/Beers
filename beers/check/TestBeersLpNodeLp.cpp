@@ -1048,8 +1048,8 @@ void denseSequence(int rows,int repetitions,bool benchmark) {
   candidate.initializeSingleThreadedProfiling(&candidate_profile);
   reference.initializeSingleThreadedProfiling(&reference_profile);
   HighsOptions options;
-  HighsLpRelaxation::applyRelaxationTuning(candidate.native(),options);
-  HighsLpRelaxation::applyRelaxationTuning(reference.native(),options);
+  HighsLpRelaxation::applyRelaxationTuning(candidate.native().highs(),options);
+  HighsLpRelaxation::applyRelaxationTuning(reference.native().highs(),options);
   setup(candidate,model,true); setup(reference,model,false);
   compare(candidate,reference,"dense bootstrap");
   compare(candidate,reference,"dense seed");

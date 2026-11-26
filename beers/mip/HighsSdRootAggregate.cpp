@@ -7,8 +7,7 @@
 
 #include "beers/data/env_flag.hpp"
 #include "beers/data/log_layout.hpp"
-#include "beers/lp_iface/HighsLpBackend.h"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 
 #include <algorithm>
 #include <cmath>
@@ -881,19 +880,17 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // this block are routed LPs and their one solve carries the cold hint:
     // the node engine answers it behind the LP presolve.
     const bool cold_route = mipsolver.options_mip_->bilevel_node_lp_cold_solves;
-    std::unique_ptr<LpSolverInterface> probe =
-        cold_route ? createRoutedLpSolver(*mipsolver.options_mip_)
-                   : createLpSolver(LpNodeEngine::kNone);
-    if (probe) selectHostSimplexSolver(*probe, *mipsolver.options_mip_);
+    std::unique_ptr<BeersObjectLp> probe(new BeersObjectLp());
+    if (cold_route)
+      probe->setUpRouted(*mipsolver.options_mip_);
+    else
+      probe->selectSimplexSolver(*mipsolver.options_mip_);
     LpSettings probe_settings =
         HighsLpRelaxation::relaxationSettings(*mipsolver.options_mip_);
     probe_settings.threads = LpThreads::kSerial;
-    if (probe) {
-      if (HighsLpBackend* backend = HighsLpBackend::from(probe.get()))
-        HighsLpRelaxation::applyRelaxationTuning(*backend,
-                                                 *mipsolver.options_mip_);
-      if (probe->configure(probe_settings) == LpReturn::kError) probe.reset();
-    }
+    HighsLpRelaxation::applyRelaxationTuning(probe->highs(),
+                                             *mipsolver.options_mip_);
+    if (probe->configure(probe_settings) == LpReturn::kError) probe.reset();
     LpSolveRequest probe_request;
     if (cold_route && probe && probe->routesHints(kLpHintColdStart))
       probe_request.hints = kLpHintColdStart;
@@ -912,7 +909,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     LpSolveResult probe_result;
     bool probe_errored =
         !probe ||
-        HighsLpBackend::loadHighsLpInto(*probe, plainlp) != LpReturn::kOk;
+        probe->loadLp(plainlp) != LpReturn::kOk;
     // The time left now, after the model copy and load.
     if (tl < kHighsInf)
       probe_request.time_limit = std::max(0.0, tl - mipsolver.timer_.read());
@@ -939,12 +936,12 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       // (HighsMipSolverData::seedRootLpFromVacuousProbe).  The MIP keeps it
       // as a HighsBasis (the restart code edits it in HiGHS's index space);
       // the conversion works for any backend.
-      mipdata.sd_gate_vacuous = !gate_violated && probe->basisValid();
+      mipdata.sd_gate_vacuous = !gate_violated && probe->highs().basisValid();
       if (mipdata.sd_gate_vacuous) {
         LpBasis basis;
         probe->getBasis(basis);
         mipdata.sd_probe_basis = HighsBasis();
-        HighsLpBackend::toHighsBasis(basis, mipdata.sd_probe_basis);
+        BeersObjectLp::toHighsBasis(basis, mipdata.sd_probe_basis);
         // A valid HiGHS basis is always "useful"; the neutral basis has no
         // such flag (as HighsLpRelaxation::getBasis).
         mipdata.sd_probe_basis.useful = mipdata.sd_probe_basis.valid;
@@ -983,10 +980,11 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       const double ta = mipsolver.timer_.read();
       // The extended formulation: solved cold with its own presolve, serial
       // on the calling thread; every other setting is the backend's default.
-      std::unique_ptr<LpSolverInterface> ef =
-          cold_route ? createRoutedLpSolver(*mipsolver.options_mip_)
-                     : createLpSolver(LpNodeEngine::kNone);
-      if (ef) selectHostSimplexSolver(*ef, *mipsolver.options_mip_);
+      std::unique_ptr<BeersObjectLp> ef(new BeersObjectLp());
+      if (cold_route)
+        ef->setUpRouted(*mipsolver.options_mip_);
+      else
+        ef->selectSimplexSolver(*mipsolver.options_mip_);
       LpSettings ef_settings;
       ef_settings.output = LpToggle::kOff;
       ef_settings.presolve = LpToggle::kOn;
@@ -1002,14 +1000,13 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       // The plain probe model is reused as the EF base; z columns + block
       // rows on top.
       if (ef_ok)
-        ef_ok = HighsLpBackend::loadHighsLpInto(*ef, std::move(plainlp)) ==
-                LpReturn::kOk;
+        ef_ok = ef->loadLp(std::move(plainlp)) == LpReturn::kOk;
       if (ef_ok) {
         const std::vector<double> zeros(d.nl, 0.0);
         const std::vector<double> lbs(d.nl, -kHighsInf), ubs(d.nl, kHighsInf);
         // no nonzeros: the z columns enter A through the block rows
-        const std::vector<LpIndex> starts(d.nl, 0);
-        ef_ok = ef->addCols((LpIndex)d.nl, zeros.data(), lbs.data(),
+        const std::vector<HighsInt> starts(d.nl, 0);
+        ef_ok = ef->addCols((HighsInt)d.nl, zeros.data(), lbs.data(),
                             ubs.data(), 0, starts.data(), nullptr,
                             nullptr) == LpReturn::kOk;
       }

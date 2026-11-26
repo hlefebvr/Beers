@@ -26,6 +26,7 @@
 
 #include <beers/data/mip_solver_exit_codes.hpp>
 
+class BeersObjectLp;
 class Highs;
 class HighsLp;
 enum class HighsLpWork;  // beers/lp_iface/HighsLpBackend.h
@@ -93,6 +94,10 @@ namespace beers
     std::unique_ptr<LpSolverInterface> make_owned_lp(
         const ::beers::core::FeatureControlFields& controls,
         AuxLpOwner owner);
+    // The set-up of make_owned_lp on an LP the owner holds.
+    void set_up_owned_lp(BeersObjectLp& lp,
+                         const ::beers::core::FeatureControlFields& controls,
+                         AuxLpOwner owner);
     // The same with the feature controls of `host`'s options.
     std::unique_ptr<LpSolverInterface> make_aux_lp(const LpSettings& settings,
                                                    const Highs& host,
@@ -100,6 +105,7 @@ namespace beers
     // The hints of a solve on `lp`: kLpHintAuxiliary on an instance that
     // routes it, none on any other.
     uint32_t aux_lp_hints(const LpSolverInterface& lp);
+    uint32_t aux_lp_hints(const BeersObjectLp& lp);
 
     // A model built in a solver object, as an LP-interface instance: a
     // factory instance with the options and the LP of `source` (continuous;
