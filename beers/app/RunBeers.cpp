@@ -449,7 +449,13 @@ main(int argc, char** argv)
                   }
                 relaxation = RelaxationMode::MIP_LP;
               }
-            // default: LP_LP
+            else
+              {
+                // Used to mean lp-lp silently: a typo ran the default.
+                std::cerr << "Invalid relaxation mode (-r): '" << r
+                          << "' (lp-lp is the only relaxation)\n";
+                return kExitError;
+              }
           }
           break;
         case 'V': verbose = true; break;

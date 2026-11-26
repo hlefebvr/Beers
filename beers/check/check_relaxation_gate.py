@@ -7,6 +7,8 @@ CTest helper: the relaxation gate of the beers command line (issue #105).
   * the matched control: the same command with BEERS_ALLOW_MIP_LP=1 runs
     the mip-lp relaxation to Optimal;
   * an explicit `-r lp-lp` (the evaluation harness passes it) still runs;
+  * an unknown `-r` value is a usage error, with and without the switch
+    (it used to mean lp-lp silently);
   * the help text does not list -r.
 
 usage: check_relaxation_gate.py <beers> <instance>
@@ -38,6 +40,13 @@ for allow in (None, "0"):
     assert REFUSAL in out and "BEERS_ALLOW_MIP_LP=1" in out, (allow, out)
     assert "Instance" not in out and "Status" not in out, (allow, out)
 
+for allow in (None, "1"):
+    code, out = run("lp-lpp", allow)
+    assert code == 1, (allow, code, out)
+    assert ("Invalid relaxation mode (-r): 'lp-lpp' (lp-lp is the only "
+            "relaxation)") in out, (allow, out)
+    assert "Instance" not in out and "Status" not in out, (allow, out)
+
 for relaxation, allow in (("mip-lp", "1"), ("lp-lp", None)):
     code, out = run(relaxation, allow)
     assert code == 0, (relaxation, code, out)
@@ -49,5 +58,5 @@ help_text = subprocess.run([solver, "--help"], env=ENV, text=True,
                            stderr=subprocess.STDOUT, timeout=30).stdout
 assert "-i, --instance" in help_text, help_text
 assert "--relaxation" not in help_text and "mip-lp" not in help_text, help_text
-print("relaxation gate: refused without the switch (unset, =0), mip-lp "
-      "runs with it, -r lp-lp runs, help silent")
+print("relaxation gate: refused without the switch (unset, =0), unknown "
+      "value refused, mip-lp runs with it, -r lp-lp runs, help silent")

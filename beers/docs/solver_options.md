@@ -163,7 +163,9 @@ Usage: `beers -i <instance> [options]`
 **The relaxation is `lp-lp`, not a user choice (2026-11-26, issue #105).**
 `-r`/`--relaxation` is no longer in the help or in the table above.  An
 explicit `-r lp-lp` is still accepted and changes nothing (the evaluation
-harness passes it).  `-r mip-lp` (the leader keeps its integrality) is
+harness passes it); any other value but `mip-lp` is a usage error (exit 1,
+`Invalid relaxation mode (-r): '<value>' (lp-lp is the only relaxation)`;
+until 2026-11-26 an unknown value meant `lp-lp` silently).  `-r mip-lp` (the leader keeps its integrality) is
 **internal and experimental**: never benchmarked (below), no primal
 heuristics (issue #104), a serial-tree rule in the parallel tree (issue #82),
 and known base-solver bugs.  It runs only with the internal switch

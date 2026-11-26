@@ -233,8 +233,9 @@ if(BUILD_BEERS)
 
   # The relaxation gate (KktReformulation::mip_lp_allowed): -r mip-lp
   # without BEERS_ALLOW_MIP_LP is a usage error before the instance load;
-  # with it the run solves (the matched control); an explicit -r lp-lp
-  # (the evaluation harness passes it) still runs.
+  # with it the run solves (the matched control); an unknown -r value is
+  # an error; an explicit -r lp-lp (the evaluation harness passes it)
+  # still runs.
   add_test(NAME beers_relaxation_gate
     COMMAND ${Python3_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/check_relaxation_gate.py"
