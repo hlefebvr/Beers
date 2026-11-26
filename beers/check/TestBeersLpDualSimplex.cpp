@@ -1393,6 +1393,47 @@ void testWarmCostEditPhase1() {
 #endif
 }
 
+// The proof kind of a Farkas ray that leans on a free column.  Rows
+// a_1 f + x_1 >= 1 and -a_2 f + x_2 >= 1, f free, x in [0, 1/4]: the ray
+// eliminates f, so z_f = ybar_1 a_1 - ybar_2 a_2 is zero in exact
+// arithmetic only when ybar and the coefficients allow it.  With a = (1, 1)
+// the products cancel exactly: an exact (or certified) proof.  With
+// a = (0.1, 0.3) and the second row's x_2 coefficient 3 (the ray (3, 1)),
+// 3 * 0.1 - 0.3 is 2.8e-17 in the stored doubles, within the rounding bound
+// of the evaluation: the check ignores it, and the proof built on it is a
+// tolerance proof (DualSimplex::farkasCheck).
+void testFarkasRoundingSkip() {
+  struct Case {
+    const char* name;
+    double a1, a2, b2;
+    bool skip;  // an infinite-side entry within its rounding bound is ignored
+  };
+  for (const Case& c : {Case{"exact-zero", 1.0, 1.0, 1.0, false}, Case{"rounding-skip", 0.1, 0.3, 3.0, true}}) {
+    Dense A{2, 3, {c.a1, 1.0, 0.0, -c.a2, 0.0, c.b2}};
+    const LpModel md = toModel(A, {0, 0, 0}, {-inf, 0, 0}, {inf, 0.25, 0.25}, {1, c.b2}, {inf, inf});
+    for (bool certifiedRule : {false, true}) {
+      DualSimplex ds;
+      ds.config().certifiedInfeasible = certifiedRule;
+      check(ds.load(md), "farkas-rounding-skip load");
+      Request req;
+      LpBasis none;
+      const Result r = ds.solveFromBasis(none, req);
+      const std::string tag = std::string("farkas-rounding-skip ") + c.name +
+                              (certifiedRule ? " [certified]" : " [absolute]") + ": " + statusName(r.status) +
+                              " (" + declineName(r.reason) + ", " + proofName(r.proof) + ")";
+      std::cout << tag << '\n';
+      check(r.status == Status::kInfeasible && r.hasRay, tag + ": not claimed");
+      check(referenceSolve(md).status == HighsModelStatus::kInfeasible, tag + ": native does not prune");
+      if (c.skip)
+        check(r.proof == ProofKind::kTolerance, tag + ": expected a tolerance proof");
+      else
+        check(r.proof == ProofKind::kCertified || r.proof == ProofKind::kExact, tag + ": expected an exact proof");
+      if (r.status == Status::kInfeasible)
+        check(ds.counters().proofs[0][int(r.proof)] == 1, tag + ": proof not counted");
+    }
+  }
+}
+
 void testFarkasWithinTolerance() {
   struct Case {
     const char* name;
@@ -5767,6 +5808,7 @@ int main(int argc, char** argv) {
     testToleranceEdges();
     testInfeasibleAtTolerance();
     testFarkasWithinTolerance();
+    testFarkasRoundingSkip();
     testFarkasRayRepair();
     testWarmCostEditPhase1();
     testTightCutoff();

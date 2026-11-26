@@ -222,6 +222,9 @@ void BeersLpRoutes::BeersLpRoute::accumulateWorkspace() {
   t.strict_failed += c.absoluteClaims;
   t.absolute_refused += c.absoluteRefused;
   t.tolerance_claims += c.toleranceClaims;
+  for (int u = 0; u < 2; ++u)
+    for (int k = 0; k < beers::lp::kProofKindCount; ++k) t.proofs[u][k] += c.proofs[u][k];
+  t.rounding_skip_proofs += c.roundingSkipProofs;
   t.weight_seeds += c.weightSeeds;
   t.row_active_deletes += c.activeDeletes;
   t.row_block_refactors += c.blockRefactors;

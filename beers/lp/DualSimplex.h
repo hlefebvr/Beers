@@ -239,7 +239,9 @@ struct Result {
   // Infeasible with a ray (hasRay), or Unbounded: what the ray proves
   // (ProofKind); kNone otherwise.  A tolerance claim (kTolerance) answers
   // a solve the recovery chain left without an answer; recovery is then
-  // kStandalone.
+  // kStandalone.  An Infeasible claim of any rule whose ray needed an
+  // infinite-side entry ignored by its rounding bound is kTolerance as well
+  // (a label only: the claim is the same).
   ProofKind proof = ProofKind::kNone;
 };
 
@@ -374,6 +376,13 @@ struct Counters {
   // unbounded side that the certified rule had refused).
   int64_t toleranceCandidates = 0;
   int64_t toleranceClaims = 0;
+  // Answers with a proof (Result::proof) by kind: [0] Infeasible with a
+  // ray, [1] Unbounded; indexed by ProofKind.
+  int64_t proofs[2][kProofKindCount] = {};
+  // Of those, the Infeasible answers reported kTolerance only because an
+  // infinite-side entry was ignored by its rounding bound without being
+  // exactly zero (certified or exact otherwise; farkasCheck).
+  int64_t roundingSkipProofs = 0;
   int64_t rejectClears = 0;     // standalone: rejection marks cleared with only rejected rows left
   int64_t costShifts = 0;
   int64_t shiftsEdit = 0;        // releases whose d sign wants an infinite side
@@ -1353,10 +1362,19 @@ class DualSimplex {
   // answer.
   bool farkasTolerant_ = false;
   double farkasInfMass_ = 0;
+  // The last farkasCheck ignored an entry on an infinite side by its
+  // rounding bound tau_j whose exact value is not zero (see there): a
+  // proof on that vector is a tolerance proof (Result::proof).
+  bool farkasRoundingSkip_ = false;
+  // proofKind_ is kTolerance by farkasRoundingSkip_ alone.
+  bool proofSkipLabel_ = false;
+  // z_j = ybar^T a_j (rayDense_) is exactly zero (ExactSum).
+  bool farkasExactZero(int j) const;
   std::vector<double> tolRayY_;
   struct ToleranceClaim {
     bool valid = false;
     double radius = 0;  // kLpInf: no unbounded entry (an exact proof)
+    bool roundingSkip = false;  // farkasRoundingSkip_ of its check
     std::vector<int32_t> index;
     std::vector<double> value;
   } tolClaim_;

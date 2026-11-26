@@ -93,6 +93,11 @@ struct BeersLpNodeStats {
   // Infeasible answers of the recovery chain's tolerance claim (engine
   // counters, all workspaces; beers_lp.md, section 4.7).
   int64_t tolerance_claims = 0;
+  // Engine answers with a proof by kind (beers::lp::Result::proof; engine
+  // counters, all workspaces): [0] Infeasible with a ray, [1] Unbounded;
+  // indexed by beers::lp::ProofKind.
+  int64_t proofs[2][beers::lp::kProofKindCount] = {};
+  int64_t rounding_skip_proofs = 0;  // of the tolerance ones: by an ignored entry alone
   int64_t refactors = 0, bound_flips = 0, shifts = 0;
   int64_t primal_cleanups = 0, stalls = 0, accuracy = 0, weight_seeds = 0;
   int64_t rejected_rows = 0;
