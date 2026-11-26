@@ -995,8 +995,12 @@ LpReturn BeersObjectLp::solve(const LpSolveRequest& request,
     BeersObjectLp& self;
     ~Scope() {
       self.disarmCallback();
-      self.restoreRequest(self.set_up_.saved);
-      self.set_up_ = SolveSetUp();
+      if (self.set_up_.saved.any()) self.restoreRequest(self.set_up_.saved);
+      // (as set_up_ = SolveSetUp(), without rewriting the saved strings)
+      self.set_up_.request = nullptr;
+      self.set_up_.work_stop = kHighsInf;
+      self.set_up_.saved.clearFlags();
+      self.set_up_.applied = false;
       self.stop_flag_ = nullptr;
       self.stop_work_ = kLpInf;
     }

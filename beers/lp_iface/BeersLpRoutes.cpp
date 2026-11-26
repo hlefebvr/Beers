@@ -17,10 +17,14 @@
 
 #include "beers/lp_iface/BeersLpCleanupLane.h"
 #include "beers/lp_iface/BeersLpRoute.h"
+#include "beers/lp_iface/BeersLpRoutesTestHook.h"
 #include "beers/lp_iface/LpRouteTally.h"
 
 // Named, not anonymous: the library is built as a unity build.
 namespace lp_iface_beers_routes {
+
+BeersLpRoutesTestHook routes_test_hook = nullptr;
+
 
 void prepareDense(LpIndex dim, LpSparseVector& v) {
   if (v.dim != dim || static_cast<LpIndex>(v.array.size()) != dim)
@@ -463,6 +467,14 @@ LpBasisStatus BeersLpRoutes::rowBasisStatus(LpIndex row) const {
   return route_->live->rowStatus(row);
 }
 
+bool BeersLpRoutes::colIsBasic(LpIndex col) const {
+  return route_->live->colIsBasic(col);
+}
+
+bool BeersLpRoutes::rowIsBasic(LpIndex row) const {
+  return route_->live->rowIsBasic(row);
+}
+
 // ---- Solve ----------------------------------------------------------------------
 
 double BeersLpRoutes::hostTimeLimit(const LpSolveRequest& request,
@@ -491,6 +503,8 @@ BeersLpRoutes::Outcome BeersLpRoutes::solve(const LpSolveRequest& request,
   const auto whole_start = std::chrono::steady_clock::now();
   host_solve = HostSolve();
   host_solve.whole_start = whole_start;
+  if (lp_iface_beers_routes::routes_test_hook)
+    lp_iface_beers_routes::routes_test_hook();
   const LpCount configured_iteration_limit =
       host_.solveDefaults().iteration_limit;
   const LpCount effective_iteration_limit =
@@ -787,6 +801,21 @@ bool BeersLpRoutes::holdsVector(int which) const {
          bool(route_->live);
 }
 
+void BeersLpRoutes::answerFlags(AnswerFlags& flags) const {
+  const bool live = route_->live != nullptr;
+  const bool clean_current = clean_->current();
+  for (int which = 0; which < 4; ++which)
+    flags.holds_vector[which] =
+        unanswered_ || (which == 0 && clean_current) || live;
+  flags.primal_answered = unanswered_ || clean_current || live;
+  flags.primal_valid =
+      unanswered_ ? false : clean_current ? true : live && route_->current;
+  flags.dual_answered = unanswered_ || live;
+  flags.dual_valid = unanswered_ ? false : live && route_->current;
+  flags.stale = !unanswered_ && !clean_current && !route_->cold_current &&
+                live && !route_->current;
+}
+
 bool BeersLpRoutes::objectiveValue(double& value) const {
   if (unanswered_) {
     value = unanswered_result_.objective;
@@ -1020,4 +1049,11 @@ const beers::lp::DualSimplex* BeersLpRoutes::cleanupEngine() const {
 
 void BeersLpRoutes::failColdStagesForTesting(int stages) {
   route_->test_cold_fail = stages;
+}
+
+BeersLpRoutesTestHook setBeersLpRoutesTestHook(BeersLpRoutesTestHook hook) {
+  using lp_iface_beers_routes::routes_test_hook;
+  const BeersLpRoutesTestHook previous = routes_test_hook;
+  routes_test_hook = hook;
+  return previous;
 }

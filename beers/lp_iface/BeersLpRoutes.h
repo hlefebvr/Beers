@@ -260,6 +260,9 @@ class BeersLpRoutes {
   bool liveHoldsBasis() const;
   LpBasisStatus colBasisStatus(LpIndex col) const;  // hasLive() only
   LpBasisStatus rowBasisStatus(LpIndex row) const;
+  // Whether colBasisStatus / rowBasisStatus is kBasic (hasLive() only)
+  bool colIsBasic(LpIndex col) const;
+  bool rowIsBasic(LpIndex row) const;
   // Remembers the tag of a tagged basis the host now holds (the routes
   // gave it to the host's store, or a copy's store took it).
   void rememberHanded(const LpBasis& basis);
@@ -286,6 +289,16 @@ class BeersLpRoutes {
   // Whether vector(which) has an answer, without exporting it (the engine
   // forms its duals and row values only when they are read).
   bool holdsVector(int which) const;
+  // holdsVector of each vector, primalValuesValid, dualValuesValid and
+  // solveStateStale in one read (the solver object's bookkeeping after
+  // every answer and edit)
+  struct AnswerFlags {
+    bool holds_vector[4] = {false, false, false, false};
+    bool primal_answered = false, primal_valid = false;
+    bool dual_answered = false, dual_valid = false;
+    bool stale = false;
+  };
+  void answerFlags(AnswerFlags& flags) const;
   bool objectiveValue(double& value) const;
   // Mutable access (copy before mutate on a shared engine state): nullptr
   // when the host's own vector is the answer.

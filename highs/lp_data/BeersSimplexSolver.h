@@ -256,7 +256,10 @@ struct BeersSimplexResolveState {
   // BeersSimplexPart bits of the parts the implementation holds back
   uint8_t& pending_parts;
   // The object's decision whether this call may be answered without
-  // the skeleton (Highs::resolve, directSimplexPathAdmissible)
+  // the skeleton (Highs::resolve, directSimplexPathAdmissible). Neither
+  // decision is made for a request whose hints the implementation takes
+  // (both read false): its own paths answer it, and where they leave it
+  // the implementation asks directSimplexPathAdmissible itself.
   const bool direct_path_admissible;
   // The weaker decision for an answer by the implementation's own path
   // for the request's hints: the skeleton would do nothing on this call
@@ -270,6 +273,13 @@ struct BeersSimplexResolveState {
   // limits: an own path follows the caller's limits, as the skeleton
   // follows the options
   const BeersSimplexRequest& caller_request;
+  // The request's options were set up before the implementation was
+  // called: by the caller (no set_up in the request) or by the object (an
+  // implementation that does not take the request's hints). A solve that
+  // reads them has its time limit on the object's run clock from that
+  // set-up on, so time the implementation spends before it must run on
+  // that clock.
+  const bool set_up_before_call;
   // Set by the implementation when it answered without the skeleton
   bool answered_directly;
 };
@@ -678,6 +688,12 @@ class BeersSimplexSolver {
   // retained state without the export; false: the object exports.
   virtual bool ownBasisStatus(HighsInt /*var*/,
                               HighsBasisStatus& /*status*/) const {
+    return false;
+  }
+  // Whether that status is kBasic, read as ownBasisStatus reads it but
+  // without what only a nonbasic status needs (the side of a fixed
+  // variable); false: the object exports.
+  virtual bool ownBasisBasic(HighsInt /*var*/, bool& /*basic*/) const {
     return false;
   }
   // beginBasisOffer for a basis in the own form, which carries its tag:

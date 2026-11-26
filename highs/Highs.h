@@ -364,6 +364,16 @@ class Highs {
                          : basis.row_status[var - num_col];
   }
   /**
+   * @brief Whether getBasisStatus(var) is kBasic
+   */
+  bool basisStatusIsBasic(const HighsInt var) const {
+    if (simplex_pending_ & kBeersSimplexPartBasis) {
+      bool basic;
+      if (simplex_->ownBasisBasic(var, basic)) return basic;
+    }
+    return getBasisStatus(var) == HighsBasisStatus::kBasic;
+  }
+  /**
    * @brief Keep, let go of, or prefer a retained state of the simplex
    * solver for a later start (no-ops under the built-in)
    */

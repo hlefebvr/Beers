@@ -1172,12 +1172,10 @@ void HighsLpRelaxation::computeBasicDegenerateDuals(
   // most calls (no degenerate basic integral column) do not need.
   const std::vector<double>& col_value = colValues();
   degenerateCands_.clear();
-  // The column statuses read once (in the tree's form while the simplex
-  // solver's retained state holds the basis)
-  if (!mipsolver.mipdata_->integral_cols.empty())
-    getBasisStatuses(degenerate_cstat_, degenerate_rstat_);
+  // Only whether each integral column is basic: read one at a time, it
+  // needs neither the rest of the basis nor a nonbasic column's side
   for (HighsInt col : mipsolver.mipdata_->integral_cols) {
-    if (degenerate_cstat_[col] != LpBasisStatus::kBasic) continue;
+    if (!lpsolver.basisStatusIsBasic(col)) continue;
     const double lb = lp.col_lower[col];
     const double ub = lp.col_upper[col];
     if (ub - lb < mipsolver.mipdata_->feastol) continue;

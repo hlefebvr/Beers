@@ -4,14 +4,19 @@
 // interrupt, unanswered, failed call), the basis in the tree's form
 // through the object's own-form methods (taken, inconsistent and alien
 // bases; a basis the cleanup lane holds; a form id the solver does not
-// have), the checked row add, and the copy recipe.
+// have), the checked row add, the copy recipe, and the time the routes
+// spend before they leave a request: it comes off the request's time
+// limit for a request set up before the call and for a deferred set-up.
 // Available under the MIT License; see LICENSE.
+#include <chrono>
 #include <cmath>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "HCheckConfig.h"
 #include "Highs.h"
+#include "beers/lp_iface/BeersLpRoutesTestHook.h"
 #include "beers/lp_iface/BeersObjectLp.h"
 #include "catch.hpp"
 
@@ -430,4 +435,68 @@ TEST_CASE("BeersObjectLp-copy-clock", "[beers_object_lp]") {
   REQUIRE(copy.solve(refused, r) == LpReturn::kError);
   REQUIRE(r.native_status == -1);
   REQUIRE(r.seconds == 0.0);
+}
+
+namespace {
+// The routes' wall a test injects: longer than the request's time limit
+constexpr double kRoutesWall = 0.4;
+constexpr double kRequestTimeLimit = 0.2;
+void routesSpendWall() {
+  std::this_thread::sleep_for(std::chrono::duration<double>(kRoutesWall));
+}
+struct RoutesHookScope {
+  BeersLpRoutesTestHook previous;
+  explicit RoutesHookScope(BeersLpRoutesTestHook hook)
+      : previous(setBeersLpRoutesTestHook(hook)) {}
+  ~RoutesHookScope() { setBeersLpRoutesTestHook(previous); }
+};
+// How the request's options are set up: by the caller before the call
+// (a crossover choice, which only the options carry), by the object before
+// the call (a request whose hints the routes do not take), or deferred to
+// the solve that reads them (a request with the routes' hints, which they
+// leave because it asks for presolve).
+enum class SetUp { kCaller, kObject, kDeferred };
+// A cold dual simplex solve of adlittle that the routes leave, so the
+// object's own solve answers it from the slack basis (more than the 16
+// iterations after which the engine first reads its clock).
+LpSolveResult leftColdSolve(Fixture& f, SetUp set_up) {
+  LpSolveRequest request;
+  request.method = LpMethod::kDualSimplex;
+  request.start = LpStart::kCold;
+  request.presolve = LpToggle::kOff;
+  request.time_limit = kRequestTimeLimit;
+  if (set_up == SetUp::kCaller) request.crossover = LpToggle::kOn;
+  if (set_up == SetUp::kDeferred) {
+    request.hints = kLpHintBilevelPairTree;
+    request.presolve = LpToggle::kOn;
+  }
+  f.highs.clearSolver();
+  LpSolveResult result;
+  f.lp.solve(request, result);
+  return result;
+}
+}  // namespace
+
+TEST_CASE("BeersObjectLp-routes-wall-on-time-limit", "[beers_object_lp]") {
+  for (const SetUp set_up : {SetUp::kCaller, SetUp::kObject, SetUp::kDeferred}) {
+    INFO("set-up " << int(set_up));
+    Fixture f("beers-lp");
+    // Control: without the routes' wall the solve ends optimal well within
+    // the time limit
+    LpSolveResult control = leftColdSolve(f, set_up);
+    REQUIRE(control.route != LpSolveRoute::kSpecialised);
+    REQUIRE(control.status == LpStatus::kOptimal);
+    REQUIRE(control.simplex_iterations > 16);
+    // The routes spend more than the time limit before they leave the
+    // request: the object's solve has no time left
+    RoutesHookScope hook(&routesSpendWall);
+    const double run_time_before = f.highs.getRunTime();
+    LpSolveResult result = leftColdSolve(f, set_up);
+    REQUIRE(result.route != LpSolveRoute::kSpecialised);
+    CHECK(result.status == LpStatus::kTimeLimit);
+    // Set up before the call: the time limit is on the object's run clock,
+    // which ran while the routes worked
+    if (set_up != SetUp::kDeferred)
+      CHECK(f.highs.getRunTime() - run_time_before >= kRoutesWall);
+  }
 }
