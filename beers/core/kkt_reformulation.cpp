@@ -737,7 +737,8 @@ KktReformulation::add_complementarity_pairs()
         // Variable-bound complementarities sit directly on y's column as
         // bound-aware pairs -- the core measures the residual from y's own
         // model bound (lower or upper), so no slack column and no defining
-        // row is ever materialized.  (history + size impact: docs/misc.md)
+        // row is ever materialized.
+        // (history + size impact: docs/internal/misc.md)
 
         // ---- variable lower bounds -------------------------------------------
         // y_j at its lower bound  perp  lambda_lb_j >= 0.  lb == 0 is the

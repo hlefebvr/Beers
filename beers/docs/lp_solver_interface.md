@@ -1735,7 +1735,7 @@ blocks, and the warm state of the alternate run on a `PadmReformulation`.
    left to a matched sweep.
 
 Related: [lp_groundwork.md](lp_groundwork.md),
-[node_lp_fast_lanes.md](node_lp_fast_lanes.md) (record of removed code),
+[node_lp_fast_lanes.md](internal/node_lp_fast_lanes.md) (record of removed code),
 [root_lp_racing.md](root_lp_racing.md),
 [parallel_tree_search.md](parallel_tree_search.md),
 [determinism.md](determinism.md),

@@ -367,7 +367,7 @@ if(BUILD_BEERS)
                      "AUX_FILE_PARSER: Trailing characters in objective coefficient")
 
   # ---------------------------------------------------------------------------
-  # Lower-level presolve (beers/core/ll_presolve.hpp, spec in
+  # Lower-level presolve (beers/core/ll_presolve.h, spec in
   # beers/docs/ll_presolve_spec.md).  Hand-built synthetic instances
   # with exactly known optimistic optima (listed in reference_optima.txt), so
   # a presolve reduction that changes the optimum fails hard.  Each instance
@@ -966,7 +966,7 @@ if(BUILD_BEERS)
   # ---------------------------------------------------------------------------
   # User-defined bilevel heuristics (beers/core/bilevel_heuristic.h,
   # Solver::add_heuristic; design record
-  # beers/docs/user_heuristics_plan.md).  TestUserHeuristics.cpp runs
+  # beers/docs/internal/user_heuristics_plan.md).  TestUserHeuristics.cpp runs
   # each case's solve in a child process and asserts on what its heuristics
   # observed AND on the log (table row order, injection star, Src letter).
   # ---------------------------------------------------------------------------

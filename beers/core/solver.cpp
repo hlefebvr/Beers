@@ -307,7 +307,7 @@ Solver::build_reformulation(const Options& options,
         // Skipped when bilevel_sd_exact_row fired: the exact persistent row already
         // supersedes the root aggregation, and combining them produced a
         // wrong Infeasible verdict.  (rationale + measurements:
-        // docs/sd_lazy_modes.md)
+        // docs/internal/sd_lazy_modes.md)
         if (problem_.sd_exact_mode())
           {
             // Detail behind the "implied-binary leader" line the SD-exact
@@ -666,7 +666,7 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
         // Root aggregation is the ONLY surviving SD cut mechanism.
         // bilevel_sd_exact_row outranks it where its certificate holds, but that is
         // per-instance STATE decided after this banner -- the firing path
-        // prints its own line.  (docs/sd_lazy_modes.md)
+        // prints its own line.  (docs/internal/sd_lazy_modes.md)
         std::cout << lg::log_row("Strong duality",
                                  resolved.bilevel_sd_root_block
                                      ? (verbose ? "root aggregation (permanent model rows)"

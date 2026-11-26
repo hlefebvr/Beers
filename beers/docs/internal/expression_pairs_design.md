@@ -496,7 +496,7 @@ limitations become load-bearing and must be finished first:
    carrier-row design pair soundness depends only on row activities. The
    piecewise-recovery poison (`AffinePrimalMap` flags both merge members,
    `HighsPostsolveStack.cpp:1643-1648`; the separation-model incident in
-   `docs/separation_model_presolve.md`) is a *recovery* problem, which pairs
+   `docs/internal/separation_model_presolve.md`) is a *recovery* problem, which pairs
    under encoding (iii) never perform. Today these merges are blocked
    whenever a member is involved (`:3492`, `:7362`); after repointing there
    is no column member to block.

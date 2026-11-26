@@ -3,9 +3,9 @@
 Status: **implemented** (branch `feat/user-heuristics`). This file was the implementation plan;
 sections 1-4 are kept as agreed, and section 5 records how the implementation realised them,
 where it had to decide something the plan left open, and how it was verified. The user-facing
-guide is [`heuristics.md`, "User-defined heuristics"](heuristics.md#user-defined-heuristics-issue-3-2026-10);
+guide is [`heuristics.md`, "User-defined heuristics"](../heuristics.md#user-defined-heuristics-issue-3-2026-10);
 the interface is `core/bilevel_heuristic.h`; the example is
-[`examples/bilevel_user_heuristic.cpp`](../examples/bilevel_user_heuristic.cpp).
+[`examples/bilevel_user_heuristic.cpp`](../../examples/bilevel_user_heuristic.cpp).
 
 ## 1. Where we are
 

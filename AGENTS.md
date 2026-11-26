@@ -14,7 +14,7 @@ operating procedure. Later explicit user instructions take precedence.
 - The evaluation repository owns benchmark operations and current baselines.
   Its local name is `highs-bilevel-evaluation`; on `ssh motherbase` it is
   `/home/tkleinert/repositories/bilevel-benchmarks`.
-- [Reconciled notes](beers/docs/agent_guidance_reconciliation.md)
+- [Reconciled notes](beers/docs/internal/agent_guidance_reconciliation.md)
   explains which older instructions were superseded.
 
 ## Branches and shared work

@@ -389,7 +389,9 @@ single-child domain reduction on refuted sides, not from re-picking — strong b
 *agrees* with max-product's ranking, which is a confirmation of the rule. On tree/rndgraph it
 is null outright: dual bounds bit-identical with and without, in 8 of 8 runs. Separately, a
 rerun on tree-heavy instances found node throughput down 3–10× for an exit gap equal or worse
-on every instance. Kept opt-in. The one untried refinement is an *adaptive* trigger (fire when
+on every instance. Kept opt-in (status since corrected: its knob, `HBS_PAIR_STRONG`, lived only
+on the experiment branch and was never merged, `ec16f4241b`; the tree has no pair
+strong-branching option). The one untried refinement is an *adaptive* trigger (fire when
 the tree explodes or the gap stagnates) rather than a static depth gate.
 
 **Anchored strong-branching trials: do not re-propose.** Reusing an anchor basis across trials
@@ -403,7 +405,8 @@ hypersensitive instances.
 **Dual-degeneracy tie-breaks are family-specific.** Re-picking within a product-tie window by
 tableau-row-norm-rescaled product measured negative at a wide tie window (nodes +7.3% sgm,
 some instances +80%) and a wash at a narrow one, with one real family win on
-knapsack-interdiction. A family-portfolio knob at best, gated off. The related cloud-diameter
+knapsack-interdiction. A family-portfolio knob at best, gated off (no such knob is in the tree:
+max-product breaks equal products by list order, test `compl-branching-product-tiebreak`). The related cloud-diameter
 variant was not built, because this family split is itself evidence that geometric tie-breaks
 do not generalize here.
 
@@ -433,7 +436,10 @@ appended ones.
 **LP-futility and cap-out probe rules cost time.** Measured +10% geomean. With the probe LP
 switched off, the propagation-only remainder finds more fixings, the root LP lands on a
 different vertex, and the root cut loop then grinds hundreds of rounds at the same bound. Both
-rules are opt-in. (The root separation loop running hundreds of rounds without moving the bound
+rules are opt-in. (Status since changed: both are unconditional constants now in
+`HighsMipSolverData.cpp`, `kProbeFutilitySecs` = 30 since `8dcbc408f0` and `kProbeCapout` = 3
+since `717b82b359`; their later calibration
+is in [compl_probe.md](compl_probe.md).) (The root separation loop running hundreds of rounds without moving the bound
 is a real finding in its own right — see [Open cautions](#4-open-cautions).)
 
 **Complementarity probing is sound but inert without finite λ bounds — and this is
@@ -489,7 +495,8 @@ derives dual bounds the gate never imports.
 **Slater-type aggregate dual bounds measured negative** on the curated set in both their apply
 and certificate-row forms (the row form inert, identical on every common instance). The
 measurement predates both a deadline fix and a later default change, so it is no longer a
-measurement of current code — but it is the reason the mechanism is opt-in.
+measurement of current code — but it is the reason the mechanism is opt-in. (The mechanism has
+since been deleted, `93a32d42ea`, 2026-11-08; `solver_options.md` lists it under Removed options.)
 
 ### Heuristics
 
@@ -571,7 +578,7 @@ time from 8.7 ms to 17.0 ms. The added dependent CSC-to-canonical lookup is
 worth avoiding on short rows. Use canonical identities only for long-row
 matrices; retain direct CSC identities otherwise. These loaded-Mac kernel
 measurements do not establish an aggregate solver speedup. See the
-[position-map contract](node_lp_ar_position_update.md#row-local-map-identities).
+[position-map contract](internal/node_lp_ar_position_update.md#row-local-map-identities).
 
 **Rounding-changing warm re-solve persistence: removed as inert.** Two
 default-off gates from the persistent-HEkk branch were measured seed-paired
@@ -627,8 +634,7 @@ predicts where a frozen tree stays healthy.
 
 Shipped (bitwise, no knob): the global-bound deduction of
 `HighsNodeQueue::pruneInfeasibleNodes` from one open node's sides with a
-hold position per side (see
-[pin_node_lp.md](pin_node_lp.md#9-mip-side-changes-shipped-with-the-engine);
+hold position per side (see `HighsNodeQueue::deduceGlobalBounds`;
 pin-node-lp report on MIP-side driver costs). Measured and dropped:
 **The finiteness pass of `HighsLpRelaxation::lpObjectiveSum` as a
 vectorisable bit test** (or of exponent field + one over the columns, the
