@@ -193,10 +193,8 @@ HighsStatus Highs::setSimplexOwnBasis(const void* basis, bool& done) {
     basis_.alien = false;
     basis_.was_alien = false;
     basis_.useful = true;
-    basis_.debug_id = own_basis_scratch_.debug_id;
-    basis_.debug_update_count = own_basis_scratch_.debug_update_count;
-    basis_.debug_origin_name = own_basis_scratch_.debug_origin_name;
-    assert(basis_.debug_origin_name != "");
+    // (the debug fields are the state's, written by the simplex solver
+    // while it holds the basis)
     newHighsBasis();
   }
   // An unconsumed tag (a refused basis) is not carried to a later one
@@ -1418,7 +1416,15 @@ HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
     invalidateRunData();
     if (effective.entry == BeersSimplexEntry::kRun) run_data_.valid = true;
     called_return_from_optimize_model = true;
-    status = returnFromHighs(status);
+    if (simplex_->answerNote().path == BeersSimplexAnswerNote::kGeneric) {
+      status = returnFromHighs(status);
+    } else {
+      // An answer from the implementation's retained states neither
+      // touched the incumbent LP nor the object's factor: of
+      // returnFromHighs' checks only the sizes and the run clock apply
+      forceHighsSolutionBasisSize();
+      if (timer_.running()) timer_.stop();
+    }
   }
   return status;
 }

@@ -255,6 +255,8 @@ class HighsLpRelaxation {
   // The last solve's outcome as the object reports it now; kOk while it
   // is current (LpSolverInterface::currentSolveState semantics).
   LpReturn solveState(LpSolveResult& state) const;
+  // fillResult's status of a call that returned without error.
+  LpStatus resultStatus() const;
 
   bool node_resolve_active_ = false;  // true only inside resolveLp's run() call
 
@@ -651,16 +653,10 @@ class HighsLpRelaxation {
   bool currentSolveState(LpSolveResult& state) const {
     return solveState(state) == LpReturn::kOk;
   }
-  LpStatus currentLpStatus() const {
-    LpSolveResult state;
-    solveState(state);
-    return state.status;
-  }
+  // The status alone (currentSolveState's status, without the record).
+  LpStatus currentLpStatus() const;
   // The solve information is still current (no invalidating change since).
-  bool solveInfoCurrent() const {
-    LpSolveResult state;
-    return currentSolveState(state);
-  }
+  bool solveInfoCurrent() const;
   // The last solve was stopped by its work deadline or an interrupt.
   bool lastSolveInterrupted() const {
     const LpStatus status = currentLpStatus();

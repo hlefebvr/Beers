@@ -1928,6 +1928,8 @@ void HighsLpRelaxation::performAging(bool deleteRows) {
   const double dual_feasibility_tolerance = dualFeasibilityTolerance();
 
   HighsInt ndelcuts = 0;
+  // (read at the first nonbasic cut row: once per call)
+  const std::vector<double>* row_dual = nullptr;
   for (HighsInt i = nummodelrows; i != nlprows; ++i) {
     assert(lprows[i].origin == LpRow::Origin::kCutPool);
     if (rowBasisStatus(i) == LpBasisStatus::kBasic) {
@@ -1939,7 +1941,7 @@ void HighsLpRelaxation::performAging(bool deleteRows) {
         mipsolver.mipdata_->cutpools[lprows[i].cutpoolindex].lpCutRemoved(
             lprows[i].index, mipsolver.mipdata_->parallelLockActive());
       }
-    } else if (std::abs(rowDuals()[i]) >
+    } else if (std::abs((row_dual ? *row_dual : *(row_dual = &rowDuals()))[i]) >
                dual_feasibility_tolerance) {
       lprows[i].age = 0;
     }
@@ -2922,6 +2924,44 @@ void HighsLpRelaxation::fillResult(const HighsStatus call_status,
   }
 }
 
+LpStatus HighsLpRelaxation::resultStatus() const {
+  const BeersSimplexAnswerNote& note = lpsolver.simplexAnswerNote();
+  if (note.path == BeersSimplexAnswerNote::kUnanswered) return LpStatus::kUnknown;
+  const HighsModelStatus model_status = lpsolver.getModelStatus();
+  LpStatus status = HighsLpBackend::statusFromHighs(model_status);
+  if (model_status == HighsModelStatus::kModelEmpty) {
+    const HighsLp& lp = lpsolver.getLp();
+    const double tol = solved_primal_tolerance_ >= 0
+                           ? solved_primal_tolerance_
+                           : lpsolver.getOptions().primal_feasibility_tolerance;
+    status = LpStatus::kOptimal;
+    for (HighsInt i = 0; i < lp.num_row_; i++)
+      if (lp.row_lower_[i] > tol || lp.row_upper_[i] < -tol) {
+        status = LpStatus::kInfeasible;
+        break;
+      }
+  }
+  if (model_status == HighsModelStatus::kInterrupt &&
+      ((stop_work_fired_ && !stop_flag_fired_) ||
+       (note.path == BeersSimplexAnswerNote::kOwn && note.work_stop)))
+    status = LpStatus::kWorkLimit;
+  return status;
+}
+
+LpStatus HighsLpRelaxation::currentLpStatus() const {
+  if (lpsolver.simplexAnswerNote().path != BeersSimplexAnswerNote::kUnanswered &&
+      lpsolver.getModelStatus() == HighsModelStatus::kNotset)
+    return LpStatus::kNotSolved;
+  return resultStatus();
+}
+
+bool HighsLpRelaxation::solveInfoCurrent() const {
+  if (lpsolver.simplexAnswerNote().path == BeersSimplexAnswerNote::kUnanswered)
+    return true;
+  if (lpsolver.getModelStatus() == HighsModelStatus::kNotset) return false;
+  return lpsolver.getInfo().valid;
+}
+
 LpReturn HighsLpRelaxation::solveState(LpSolveResult& state) const {
   state = LpSolveResult();
   // An unanswered request reads so until the next solve
@@ -2966,6 +3006,8 @@ LpReturn HighsLpRelaxation::solveRequest(const LpSolveRequest& request,
     if (dump.selected) lpRequestDumpAfter(lpsolver, result, dump);
     return LpReturn::kError;
   }
+  // One clock read per solve: the set-up of a solve that reads the
+  // options takes the time since off the request's time limit.
   const auto whole_start = std::chrono::steady_clock::now();
   // Restores the request's option overrides and stops the callback on
   // every exit.
@@ -2979,14 +3021,7 @@ LpReturn HighsLpRelaxation::solveRequest(const LpSolveRequest& request,
       self.stop_work_ = kLpInf;
     }
   } scope{*this};
-  // The time spent before the call comes off the request's time limit.
-  LpSolveRequest native_request = request;
-  if (native_request.time_limit < kLpInf)
-    native_request.time_limit = std::max(
-        0.0, native_request.time_limit -
-                 std::chrono::duration<double>(
-                     std::chrono::steady_clock::now() - whole_start)
-                     .count());
+  const LpSolveRequest& native_request = request;
   // An LP whose simplex solver takes hinted requests by its own routes:
   // every request goes to them first.  A simplex request leaves the
   // options and the callback to the object's set-up call (setUpOf), made
@@ -2998,7 +3033,7 @@ LpReturn HighsLpRelaxation::solveRequest(const LpSolveRequest& request,
       solvesBySimplex(request.method, lpsolver.getOptions());
   const bool deferred_set_up = routed && by_simplex;
   set_up_.request = &native_request;
-  set_up_.since = std::chrono::steady_clock::now();
+  set_up_.since = whole_start;
   set_up_.work_stop = work_stop;
   set_up_.applied = false;
   if (!deferred_set_up && !setUpOf(this, true)) {
@@ -3045,12 +3080,16 @@ LpReturn HighsLpRelaxation::solveRequest(const LpSolveRequest& request,
   }
   solved_primal_tolerance_ = lpsolver.getOptions().primal_feasibility_tolerance;
   fillResult(call_status, result);
-  result.seconds = std::chrono::duration<double>(
-                       std::chrono::steady_clock::now() - whole_start)
-                       .count();
   result.work = lpsolver.cumulativeSyntheticTick() - effort_now;
+  // The wall time only for the diagnostics that read it
+  static const bool slow_log = lpSlowLogActive();
+  if (dump.selected || slow_log)
+    result.seconds = std::chrono::duration<double>(
+                         std::chrono::steady_clock::now() - whole_start)
+                         .count();
   last_result_ = result;
   if (dump.selected) lpRequestDumpAfter(lpsolver, result, dump);
+  if (slow_log) lpSlowLogNote(request, result, result.seconds);
   return result.call_status;
 }
 
@@ -3209,7 +3248,12 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
   // The outcome as the LP reports it (raw counts and maxima, also after a
   // failed call).
   LpSolveResult info;
-  solveState(info);
+  // The solve's result is the state the object reports after it, except
+  // after a failed call (the state then reports the object's own status)
+  if (callstatus != LpReturn::kError)
+    info = last_result_;
+  else
+    solveState(info);
   HighsInt itercount = -1;
   if (use_simplex) {
     itercount = std::max(HighsInt{0}, (HighsInt)info.simplex_iterations) +

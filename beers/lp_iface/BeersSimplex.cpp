@@ -1895,7 +1895,10 @@ void BeersSimplex::syncObject() {
     basis_->alien = false;
     basis_->useful = true;
     basis_->was_alien = false;
-    basis_->debug_origin_name = "Beers LP routes";
+    // (compared first: syncObject follows every hook and answer)
+    static const std::string kRoutesOrigin = "Beers LP routes";
+    if (basis_->debug_origin_name != kRoutesOrigin)
+      basis_->debug_origin_name = kRoutesOrigin;
     routes_pending_ |= kBeersSimplexPartBasis;
   } else if (routes_hold_basis_) {
     // The routes let go: the host's store is the object's basis again
@@ -2121,8 +2124,9 @@ HighsStatus BeersSimplex::ownResolve(BeersSimplexResolveState& state,
   callback_required_ = caller.callback_required;
   BeersLpRoutes::HostSolve host_solve;
   LpSolveResult result;
-  const bool timer_started = !state.timer.running();
-  if (timer_started) state.timer.start();
+  // The routes keep their own clock: an answer of theirs does not run the
+  // object's run clock (the object's time limits are relative to it, and
+  // only a solve the routes leave reads them)
   const BeersLpRoutes::Outcome outcome =
       routes_->solve(routed, caller.work_stop, result, host_solve);
   if (outcome != BeersLpRoutes::Outcome::kNotTaken) {
@@ -2132,7 +2136,6 @@ HighsStatus BeersSimplex::ownResolve(BeersSimplexResolveState& state,
                ? highsStatusFromHighsModelStatus(state.model_status)
                : HighsStatus::kWarning;
   }
-  if (timer_started) state.timer.stop();
   // Not the routes': they let go of their state (abandon), so the object's
   // basis is the store again, and the object's own solve answers.
   syncObject();
