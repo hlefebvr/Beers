@@ -17,9 +17,14 @@
  * honour, the status mapping, the copy recipe of a clone, the request dump
  * and the slow-solve log; and the reads and sets of the basis in the
  * tree's form (LpBasis) through the object's own-form methods.  The rules
- * are the adapter's (beers/docs/lp_solver_interface.md); the work clock is
- * the object's synthetic tick counter, the entry optimizeLp() unless the
- * owner selects run().  Not thread-safe; one per solver object.
+ * are the adapter's (beers/docs/lp_solver_interface.md).  An owner that
+ * holds the object elsewhere passes it in; an LP of the bilevel layer that
+ * owns its object (the default constructor) gets it silent, with the
+ * infinite bound enforced, run() as its entry and every solve timed.  The
+ * work clock is the object's synthetic tick counter unless the owner
+ * selects the auxiliary or the block clock (BeersLpWorkClock), the entry
+ * optimizeLp() for a borrowed object unless the owner selects run().  Not
+ * thread-safe; one per solver object.
  */
 #ifndef LP_IFACE_BEERS_OBJECT_LP_H_
 #define LP_IFACE_BEERS_OBJECT_LP_H_
@@ -32,19 +37,69 @@
 #include <vector>
 
 #include "Highs.h"
+#include "beers/lp_iface/LpRouteTally.h"
 #include "beers/lp_iface/LpSolverTypes.h"
 #include "util/HVector.h"
 
 struct LpRequestDumpTicket;
+namespace beers {
+namespace core {
+struct FeatureControlFields;
+}
+}  // namespace beers
+
+// The clock an LP's work is counted on: effort(), the request's work limit
+// and deadline, and the work the routes report.
+//  kTicks      the object's synthetic tick counter (the MIP's node LPs).
+//  kAuxiliary  the auxiliary-LP clock: the ticks plus the scans, presolve
+//              and postsolve the ticks leave out, and the model loads
+//              (the primal heuristics' and the model build's LPs).
+//  kBlock      the block clock of the alternating-direction heuristic's
+//              block LPs: the ticks plus the factor builds, scans,
+//              presolve and postsolve in policy-tick units.
+// Under the auxiliary and the block clock a work stop bounds the LP
+// presolve too.
+enum class BeersLpWorkClock { kTicks = 0, kAuxiliary, kBlock };
 
 class BeersObjectLp {
  public:
   explicit BeersObjectLp(Highs& lp);
+  // An LP that owns its solver object (see the file comment).
+  BeersObjectLp();
   BeersObjectLp(const BeersObjectLp&) = delete;
   BeersObjectLp& operator=(const BeersObjectLp&) = delete;
 
   Highs& highs() { return lp_; }
   const Highs& highs() const { return lp_; }
+
+  // ---- Clocks --------------------------------------------------------------
+  void setWorkClock(BeersLpWorkClock clock) { work_clock_ = clock; }
+  BeersLpWorkClock workClock() const { return work_clock_; }
+  // The auxiliary clock's terms: per scanned entry, per presolve and
+  // postsolve work unit, per loaded entry and per load call.
+  static constexpr double kAuxTicksPerScanEntry = 0.36;
+  static constexpr double kAuxTicksPerPresolveWork = 39.0;
+  static constexpr double kAuxTicksPerPostsolveWork = 0.85;
+  static constexpr double kAuxTicksPerLoadEntry = 15.0;
+  static constexpr double kAuxTicksPerLoadCall = 980.0;
+  // The block clock's terms: build ticks per policy tick, policy ticks per
+  // scanned entry, per presolve and per postsolve work unit.
+  static constexpr double kBuildTicksPerPolicyTick = 64.0;
+  static constexpr double kPolicyTicksPerScanEntry = 0.25;
+  static constexpr double kPolicyTicksPerPresolveWork = 26.0;
+  static constexpr double kPolicyTicksPerPostsolveWork = 0.73;
+  static double blockWorkOf(const Highs& solver) {
+    return solver.cumulativeSyntheticTick() +
+           solver.cumulativeBuildSyntheticTick() / kBuildTicksPerPolicyTick +
+           solver.cumulativeScanWork() * kPolicyTicksPerScanEntry +
+           solver.cumulativePresolveWork() * kPolicyTicksPerPresolveWork +
+           solver.cumulativePostsolveWork() * kPolicyTicksPerPostsolveWork;
+  }
+  // The load work the auxiliary clock has counted so far.
+  double loadWork() const { return load_work_; }
+  // Every solve's wall time in its result (`seconds`); otherwise only for
+  // the diagnostics that read it.
+  void setTimedSolves(bool timed) { timed_solves_ = timed; }
 
   // ---- Set-up ------------------------------------------------------------
   // Silent, bounds of magnitude kLpInfiniteBound and above infinite; with
@@ -52,6 +107,10 @@ class BeersObjectLp {
   // node route's states and, unless bilevel_node_lp_cleanup_lane is off,
   // the cleanup lane); and the host's simplex solver.
   void setUpRouted(const HighsOptions& host);
+  // The host's simplex solver (bilevel_simplex_solver), written only when
+  // it differs: under "highs" no object of the run builds the engine,
+  // under "beers-lp" none the built-in.
+  void selectSimplexSolver(const beers::core::FeatureControlFields& host);
   // The copy recipe of a clone: silent, the source's options and model,
   // its class and the simplex solver's immutable LP data, its current
   // basis (with its tag while it is the source's retained state), its
@@ -67,12 +126,45 @@ class BeersObjectLp {
   const std::string& barrierSolver() const { return barrier_solver_; }
   // run() instead of optimizeLp() as the solve entry.
   void setRunEntry(bool run) { run_entry_ = run; }
+  bool runEntry() const { return run_entry_; }
   // A HiGHS option set from outside: the simplex solver's retained states
   // go first (the adapter's setHighsOptionValue).
-  void setOption(const std::string& name, bool value);
-  void setOption(const std::string& name, HighsInt value);
-  void setOption(const std::string& name, double value);
-  void setOption(const std::string& name, const std::string& value);
+  // infinite_bound is refused (kError): it stays at kLpInfiniteBound.
+  HighsStatus setOption(const std::string& name, bool value);
+  HighsStatus setOption(const std::string& name, HighsInt value);
+  HighsStatus setOption(const std::string& name, double value);
+  HighsStatus setOption(const std::string& name, const std::string& value);
+  HighsStatus setOption(const std::string& name, const char* value) {
+    return setOption(name, std::string(value));
+  }
+  // Options passed in whole (retained states first), the infinite bound
+  // enforced again.
+  HighsStatus passOptions(const HighsOptions& options);
+  // A callback run after this LP's own at every callback point it arms
+  // (both interrupt points stay armed while it is set); an interrupt it
+  // raises is the caller's interrupt.  Routed requests then leave the
+  // routes (the chain must see every iteration).
+  void setCallbackChain(HighsCallbackFunctionType chain, void* chain_data);
+
+  // ---- The routes' class -------------------------------------------------
+  // The class of an LP with the engine's routes: the node route's states
+  // and the cleanup lane (which the simplex solver runs under beers-lp).
+  void takeEngineRoutes();
+  // The node route alone, counted under `cls` in the LP-route tally (an
+  // auxiliary LP's routes); nothing on an LP without routes.
+  void setAuxiliaryRoutes(LpRouteClass cls);
+  void enableCleanupLane(bool on);
+  void setReportLevel(int level);
+  bool routesHints(uint32_t hints) const { return lp_.simplexTakesHints(hints); }
+
+  // ---- Model loads ---------------------------------------------------------
+  // The adapter's loads: a model with crossed or invalid bounds, an
+  // inconsistent LpModel or a non-continuous HighsLp is refused (kError,
+  // object untouched); the auxiliary clock counts each load.
+  LpReturn loadModel(const LpModel& model);
+  LpReturn loadModel(LpModel&& model);
+  LpReturn loadLp(const HighsLp& lp);
+  LpReturn loadLp(HighsLp&& lp);
 
   // ---- Solve -----------------------------------------------------------
   // One solve with `request` (LpSolverInterface::solve on the adapter):
@@ -89,8 +181,44 @@ class BeersObjectLp {
   bool solveInfoCurrent() const;
   // The objective of the current answer.
   double objectiveValue() const;
-  // Cumulative work in LP work units: the synthetic tick counter.
-  double effort() const { return lp_.cumulativeSyntheticTick(); }
+  // Cumulative work in LP work units on the LP's clock.
+  double effort() const {
+    switch (work_clock_) {
+      case BeersLpWorkClock::kAuxiliary:
+        return lp_.cumulativeSyntheticTick() +
+               kAuxTicksPerScanEntry * lp_.cumulativeScanWork() +
+               kAuxTicksPerPresolveWork * lp_.cumulativePresolveWork() +
+               kAuxTicksPerPostsolveWork * lp_.cumulativePostsolveWork() +
+               load_work_;
+      case BeersLpWorkClock::kBlock:
+        return blockWorkOf(lp_);
+      case BeersLpWorkClock::kTicks:
+        break;
+    }
+    return lp_.cumulativeSyntheticTick();
+  }
+
+  // ---- Answer views --------------------------------------------------------
+  // One vector at a time, without a copy while the simplex solver holds the
+  // answer (Highs::getSolutionVector).
+  const std::vector<double>& colValues() const {
+    return lp_.getSolutionVector(BeersSimplexVector::kColValue);
+  }
+  const std::vector<double>& colDuals() const {
+    return lp_.getSolutionVector(BeersSimplexVector::kColDual);
+  }
+  const std::vector<double>& rowValues() const {
+    return lp_.getSolutionVector(BeersSimplexVector::kRowValue);
+  }
+  const std::vector<double>& rowDuals() const {
+    return lp_.getSolutionVector(BeersSimplexVector::kRowDual);
+  }
+  std::vector<double>& mutableColValues() {
+    return lp_.mutableSolutionVector(BeersSimplexVector::kColValue);
+  }
+  std::vector<double>& mutableColDuals() {
+    return lp_.mutableSolutionVector(BeersSimplexVector::kColDual);
+  }
   // Whether a method honours a work limit / an interrupt flag here.
   bool honoursWorkLimit(LpMethod method, LpToggle crossover) const;
   bool honoursInterrupt(LpMethod method) const;
@@ -138,6 +266,12 @@ class BeersObjectLp {
   LpReturn addRows(HighsInt num, const double* lower, const double* upper,
                    HighsInt num_nz, const HighsInt* start,
                    const HighsInt* index, const double* value);
+  // addCols with the same check against the row count.
+  LpReturn addCols(HighsInt num, const double* cost, const double* lower,
+                   const double* upper, HighsInt num_nz, const HighsInt* start,
+                   const HighsInt* index, const double* value);
+  // A primal start for the next solve (col_values of all numCol columns).
+  LpReturn setPrimalStart(HighsInt num, const double* col_values);
 
   // ---- Tableau and ray ---------------------------------------------------
   LpReturn basisInverseRow(HighsInt position, LpSparseVector& row);
@@ -146,10 +280,26 @@ class BeersObjectLp {
                       const LpSparseVector* binv_row);
   LpReturn tableauRowDense(HighsInt position, double* row,
                            const double* binv_row);
+  // A tableau column B^-1 a_col, its nonzeros in the order the solve
+  // produced them.
+  LpReturn tableauColumn(HighsInt col, LpSparseVector& column);
+  // The basic variable of each basis position, nullptr without a factor.
+  const HighsInt* basicHeader() const {
+    return lp_.hasInvert() ? lp_.getBasicVariablesArray() : nullptr;
+  }
   // The Farkas multipliers of an infeasible LP (the negated dual ray).
   LpReturn farkasRay(bool& has_ray, LpSparseVector& multipliers);
 
   static LpReturn lpReturn(HighsStatus status);
+  // The neutral model of a continuous HighsLp (kError for any other) and
+  // back; the rvalue form moves the vectors.
+  static LpReturn fromHighsLp(const HighsLp& from, LpModel& to);
+  static void toHighsLp(const LpModel& from, HighsLp& to);
+  static void toHighsLp(LpModel&& from, HighsLp& to);
+  // A HighsBasis as the tree's basis (no payload) and back (any payload
+  // dropped).
+  static void fromHighsBasis(const HighsBasis& from, LpBasis& to);
+  static void toHighsBasis(const LpBasis& from, HighsBasis& to);
 
  private:
   // The request's per-solve option overrides with the values they
@@ -180,6 +330,17 @@ class BeersObjectLp {
   void armCallback(const LpSolveRequest& request, double work_stop);
   void disarmCallback();
   static bool setUpOf(void* data, bool begin);
+  bool validAddVectors(HighsInt num, HighsInt num_nz, const HighsInt* start,
+                       const HighsInt* index, const double* value,
+                       HighsInt dim);
+  void noteLoad(double entries) {
+    if (work_clock_ == BeersLpWorkClock::kAuxiliary)
+      load_work_ += kAuxTicksPerLoadEntry * entries + kAuxTicksPerLoadCall;
+  }
+  void noteLoad() {
+    noteLoad(double(lp_.getNumNz()) + double(lp_.getNumRow()) +
+             double(lp_.getNumCol()));
+  }
   static double workClockOf(const void* data);
   LpMethod effectiveMethod(LpMethod method) const;
   void fillResult(HighsStatus call_status, LpSolveResult& result) const;
@@ -187,7 +348,14 @@ class BeersObjectLp {
               const LpRequestDumpTicket& dump,
               std::chrono::steady_clock::time_point start);
 
+  // The object of an LP that owns it (declared first: lp_ refers to it).
+  std::unique_ptr<Highs> owned_;
   Highs& lp_;
+  BeersLpWorkClock work_clock_ = BeersLpWorkClock::kTicks;
+  double load_work_ = 0;
+  bool timed_solves_ = false;
+  HighsCallbackFunctionType chain_;
+  void* chain_data_ = nullptr;
   LpSettings settings_;
   std::string barrier_solver_ = kIpmString;
   bool run_entry_ = false;
