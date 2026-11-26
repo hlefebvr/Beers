@@ -63,8 +63,12 @@ void Highs::selectSimplexSolver() {
   // Never under a running call of the current one (a user callback
   // changing the option): the next solve entry rebuilds
   if (simplex_busy_) return;
+  double before[3] = {0, 0, 0};
   if (simplex_) {
     materialiseSimplexAnswer(kBeersSimplexPartAll);
+    before[0] = cumulativeSyntheticTick();
+    before[1] = cumulativeBuildSyntheticTick();
+    before[2] = cumulativeScanWork();
     simplex_->clear();
   }
   switch (want) {
@@ -78,6 +82,10 @@ void Highs::selectSimplexSolver() {
       simplex_.reset(new HighsSimplex(ekk_instance_));
       break;
   }
+  // The work counters continue where the previous solver left them
+  simplex_tick_base_[0] = before[0] - simplex_->cumulativeSyntheticTick();
+  simplex_tick_base_[1] = before[1] - simplex_->cumulativeBuildSyntheticTick();
+  simplex_tick_base_[2] = before[2] - simplex_->cumulativeScanWork();
   simplex_kind_ = want;
   simplexScansStale();
   simplex_->bind(BeersSimplexObject{*this, model_.lp_, options_, model_status_,

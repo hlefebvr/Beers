@@ -519,6 +519,9 @@ struct LpReduction {
   bool changed = false;
   LpModel model;
   double work = 0.0;
+  // The host booked `work` on its clock itself (the caller only reports
+  // it, it does not charge it again).
+  bool booked = false;
 };
 
 const char* lpStatusToString(LpStatus status);

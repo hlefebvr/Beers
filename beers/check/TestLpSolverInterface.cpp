@@ -820,6 +820,32 @@ TEST_CASE("LpIfaceRoutesAnswerWithoutTheDirectPath", "[lp_iface]") {
   }
 }
 
+// The object's simplex work counters stay monotone when the selector
+// rebuilds its simplex solver.
+TEST_CASE("LpIfaceWorkCountersAcrossRebuild", "[lp_iface]") {
+  ensureScheduler();
+  ProfilingHolder holder;
+  Highs h;
+  h.setOptionValue("output_flag", false);
+  REQUIRE(h.setOptionValue("bilevel_simplex_solver", "beers-lp") ==
+          HighsStatus::kOk);
+  REQUIRE(h.passModel(ifaceAdlittle()) != HighsStatus::kError);
+  REQUIRE(h.run() == HighsStatus::kOk);
+  const double t1 = h.cumulativeSyntheticTick();
+  REQUIRE(t1 > 0);
+  REQUIRE(h.setOptionValue("bilevel_simplex_solver", "highs") ==
+          HighsStatus::kOk);
+  REQUIRE(h.cumulativeSyntheticTick() >= t1);
+  h.clearSolver();
+  REQUIRE(h.run() == HighsStatus::kOk);
+  const double t2 = h.cumulativeSyntheticTick();
+  REQUIRE(t2 >= t1);
+  REQUIRE(h.setOptionValue("bilevel_simplex_solver", "beers-lp") ==
+          HighsStatus::kOk);
+  REQUIRE(h.cumulativeSyntheticTick() >= t2);
+  (void)holder;
+}
+
 TEST_CASE("LpIfaceForwardingBitwise", "[lp_iface]") {
   std::vector<HighsLp> fixtures;
   fixtures.push_back(ifaceTinyLp());

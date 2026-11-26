@@ -1400,7 +1400,7 @@ bool BeersLpRoutes::BeersLpRoute::coldSolve(
         host().reduceModel(time_left(), reduction);
     stats.cold_reduce_seconds += seconds_since(reduce_start);
     if (reduction.work > 0) {
-      host().chargeEngine(reduction.work);
+      if (!reduction.booked) host().chargeEngine(reduction.work);
       stats.ticks += reduction.work;
     }
     if (reduced_status == LpReturn::kOk &&

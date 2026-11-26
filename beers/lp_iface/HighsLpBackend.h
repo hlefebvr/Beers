@@ -32,6 +32,7 @@
 #define LP_IFACE_HIGHS_LP_BACKEND_H_
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -512,6 +513,8 @@ class HighsLpBackend : public LpSolverInterface {
     double work_stop = kLpInf;
     SavedOptions* saved = nullptr;
     bool applied = false;
+    // When native_request's time limit was taken
+    std::chrono::steady_clock::time_point since;
   };
   SetUp set_up_;
   static bool setUpOf(void* data, bool begin);

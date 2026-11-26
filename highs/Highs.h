@@ -1615,18 +1615,20 @@ class Highs {
 
   // Cumulative deterministic simplex work (see HEkk::cumulative_synthetic_tick_).
   // A machine-independent stand-in for elapsed solve time.
+  // The three counters stay monotone across a rebuild of the simplex
+  // solver (selectSimplexSolver keeps them continuous at the switch).
   double cumulativeSyntheticTick() const {
-    return simplex_->cumulativeSyntheticTick();
+    return simplex_tick_base_[0] + simplex_->cumulativeSyntheticTick();
   }
   // Cumulative INVERT work in HFactor build ticks (see
   // HEkk::cumulative_build_synthetic_tick_); not part of the value above.
   double cumulativeBuildSyntheticTick() const {
-    return simplex_->cumulativeBuildSyntheticTick();
+    return simplex_tick_base_[1] + simplex_->cumulativeBuildSyntheticTick();
   }
   // Cumulative PRICE/CHUZC/CHUZR work in entries visited (see
   // HEkk::cumulative_scan_work_); not part of either value above.
   double cumulativeScanWork() const {
-    return simplex_->cumulativeScanWork();
+    return simplex_tick_base_[2] + simplex_->cumulativeScanWork();
   }
   // Cumulative LP presolve and postsolve work of this instance (see
   // cumulative_presolve_work_); not part of any value above.
@@ -1952,6 +1954,9 @@ class Highs {
   mutable HighsInt simplex_crossed_ = -1;
   mutable int8_t simplex_large_ = -1;
   mutable double simplex_large_value_ = -1;
+  // The offsets that keep the simplex work counters continuous across a
+  // rebuild of the simplex solver
+  double simplex_tick_base_[3] = {0, 0, 0};
   void simplexScansStale() {
     simplex_crossed_ = -1;
     simplex_large_ = -1;

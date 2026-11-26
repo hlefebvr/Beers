@@ -1620,10 +1620,14 @@ LpReturn BeersSimplex::Host::reduceModel(double time_limit,
   // The reduction's work goes to the object's presolve work, which the
   // clocks that count presolve work read (as for the object's own
   // presolve); the routes charge none of it themselves.
+  // Reported in the caller's effort units (the clock's increase), booked
+  const double effort_before = effort();
   *s_.presolve_work_ +=
       double(lp.a_matrix_.numNz()) +
       kBeersReductionWorkPerRowCol * double(lp.num_row_ + lp.num_col_) +
       r->component.matrix_edits;
+  reduction.work = effort() - effort_before;
+  reduction.booked = true;
   switch (status) {
     case HighsPresolveStatus::kInfeasible:
       reduction.decided = LpStatus::kInfeasible;
@@ -2076,7 +2080,17 @@ HighsStatus BeersSimplex::hostSolve(BeersSimplexResolveState& state,
   HighsStatus status;
   if (state.own_path_admissible &&
       state.highs.directSimplexPathAdmissible(request.entry)) {
-    status = directResolve(state, request);
+    // The wall the routes spent comes off the request's time limit (the
+    // skeleton's limit is the option the caller's set-up wrote, on the
+    // run clock that ran during the routes, or written now from the time
+    // left)
+    BeersSimplexRequest left = request;
+    if (left.time_limit < kHighsInf) {
+      LpSolveRequest routed;
+      routed.time_limit = left.time_limit;
+      left.time_limit = BeersLpRoutes::hostTimeLimit(routed, host_solve);
+    }
+    status = directResolve(state, left);
   } else {
     ++counts_.skeleton;
     status = request.entry == BeersSimplexEntry::kRun ? state.highs.run()
