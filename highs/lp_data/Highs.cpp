@@ -1420,11 +1420,19 @@ HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
     if (simplex_->answerNote().path == BeersSimplexAnswerNote::kGeneric) {
       status = returnFromHighs(status);
     } else {
-      // An answer from the implementation's retained states neither
-      // touched the incumbent LP nor the object's factor: of
-      // returnFromHighs' checks only the sizes and the run clock apply
+      // An answer from the implementation's retained states touches
+      // neither the incumbent LP nor the object's basis statuses (they stay
+      // pending with that state), so returnFromHighs' debug basis check and
+      // retained-data check do not apply; the sizes, the run clock, the
+      // LP's dimensions and the factor's row count are checked as there.
       forceHighsSolutionBasisSize();
       if (timer_.running()) timer_.stop();
+      if (!lpDimensionsOk("returnFromHighs", model_.lp_, options_.log_options))
+        status = HighsStatus::kError;
+      if (!simplex_->factorRowCompatible(model_.lp_.num_row_)) {
+        materialiseSimplexAnswer(kBeersSimplexPartAll);
+        simplex_->clear();
+      }
     }
   }
   return status;
