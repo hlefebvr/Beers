@@ -1368,9 +1368,13 @@ HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
   // A rebuild that waited (option changed during a solve, or an engine
   // registered after this object was built)
   selectSimplexSolver();
+  // An implementation that takes the request's hints answers them by its
+  // own paths and sets up only a solve that reads the options; it decides
+  // on the direct path itself where its paths leave the request
+  // (directSimplexPathAdmissible), so neither path decision is made here
+  const bool hinted = simplex_->takesHints(request.hints);
   // The caller's option set-up, here unless the implementation takes the
-  // request's hints by its own paths (it then sets up only a solve that
-  // reads the options)
+  // request's hints
   struct SetUpScope {
     const BeersSimplexRequest& request;
     bool begun;
@@ -1379,12 +1383,12 @@ HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
       if (begun) request.set_up(request.set_up_data, false);
     }
   } set_up(request);
-  if (request.set_up && !simplex_->takesHints(request.hints)) {
+  if (request.set_up && !hinted) {
     if (!request.set_up(request.set_up_data, true)) return HighsStatus::kError;
     set_up.begun = true;
   }
   const BeersSimplexRequest effective = effectiveSimplexRequest(request);
-  const bool own_path = simplex_->mayAnswerDirectly() &&
+  const bool own_path = !hinted && simplex_->mayAnswerDirectly() &&
                         ownSimplexPathAdmissible(effective.entry);
   BeersSimplexResolveState state{
       *this,
@@ -1397,10 +1401,7 @@ HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
       solution_,
       basis_,
       simplex_pending_,
-      // (an implementation that takes the hints decides on the direct
-      // path itself, once its own path has passed)
-      own_path && !simplex_->takesHints(effective.hints) &&
-          directSimplexPathAdmissible(effective.entry),
+      own_path && directSimplexPathAdmissible(effective.entry),
       own_path,
       request,
       false};
@@ -1427,7 +1428,8 @@ HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
       // LP's dimensions and the factor's row count are checked as there.
       forceHighsSolutionBasisSize();
       if (timer_.running()) timer_.stop();
-      if (!lpDimensionsOk("returnFromHighs", model_.lp_, options_.log_options))
+      static const std::string kReturnFromHighs = "returnFromHighs";
+      if (!lpDimensionsOk(kReturnFromHighs, model_.lp_, options_.log_options))
         status = HighsStatus::kError;
       if (!simplex_->factorRowCompatible(model_.lp_.num_row_)) {
         materialiseSimplexAnswer(kBeersSimplexPartAll);
@@ -1476,9 +1478,10 @@ bool Highs::ownSimplexPathAdmissible(const BeersSimplexEntry entry) const {
   // run() alone: file actions, user objective and bound scaling, and
   // multi-objective solves
   if (entry == BeersSimplexEntry::kRun &&
-      (options_.read_solution_file != "" || options_.read_basis_file != "" ||
-       options_.write_model_file != "" || options_.write_iis_model_file != "" ||
-       options_.solution_file != "" || options_.write_basis_file != "" ||
+      (!options_.read_solution_file.empty() ||
+       !options_.read_basis_file.empty() || !options_.write_model_file.empty() ||
+       !options_.write_iis_model_file.empty() ||
+       !options_.solution_file.empty() || !options_.write_basis_file.empty() ||
        options_.user_objective_scale || options_.user_bound_scale ||
        multi_linear_objective_.size()))
     return false;

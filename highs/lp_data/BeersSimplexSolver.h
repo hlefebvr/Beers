@@ -256,7 +256,10 @@ struct BeersSimplexResolveState {
   // BeersSimplexPart bits of the parts the implementation holds back
   uint8_t& pending_parts;
   // The object's decision whether this call may be answered without
-  // the skeleton (Highs::resolve, directSimplexPathAdmissible)
+  // the skeleton (Highs::resolve, directSimplexPathAdmissible). Neither
+  // decision is made for a request whose hints the implementation takes
+  // (both read false): its own paths answer it, and where they leave it
+  // the implementation asks directSimplexPathAdmissible itself.
   const bool direct_path_admissible;
   // The weaker decision for an answer by the implementation's own path
   // for the request's hints: the skeleton would do nothing on this call

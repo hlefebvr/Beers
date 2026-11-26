@@ -477,6 +477,12 @@ wall on that clock. A request with a deferred set-up takes the routes'
 wall off the time left in the set-up call itself, and an answer of the
 routes then reads no clock.
 
+For a request whose hints the implementation takes, `Highs::resolve`
+makes no path decision (`direct_path_admissible` and
+`own_path_admissible` read false): the routes answer it, and where they
+leave it the engine implementation asks `directSimplexPathAdmissible`
+itself before its direct path.
+
 A drop of the routes' states the object announces (an in-place rewrite,
 an option or external change, scaling) first exports the routes' vectors
 of the last answer into the object, so a reader sees the answer and its

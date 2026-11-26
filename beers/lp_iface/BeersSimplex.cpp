@@ -2178,8 +2178,9 @@ HighsStatus BeersSimplex::hostSolve(BeersSimplexResolveState& state,
     keep_retained_ = false;
   }
   HighsStatus status;
-  if (state.own_path_admissible &&
-      state.highs.directSimplexPathAdmissible(request.entry)) {
+  // (the object made no path decision for a request whose hints the
+  // routes take; directSimplexPathAdmissible implies the own path's)
+  if (state.highs.directSimplexPathAdmissible(request.entry)) {
     // The wall the routes spent comes off the request's time limit (the
     // skeleton's limit is the option the caller's set-up wrote: before the
     // call, on the run clock that ran during the routes (ownResolve), or
