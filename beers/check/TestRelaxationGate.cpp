@@ -106,6 +106,19 @@ int main(int argc, char** argv) {
           label + ": LP_LP constructs");
     checkNonKkt(path, label);
   }
+  // The echoed value: control characters replaced, a long value cut.
+  {
+    const std::string value = "a\nb\x7f" + std::string(100000, 'x');
+    setenv("BEERS_ALLOW_MIP_LP", value.c_str(), 1);
+    const std::string msg = construct(path, RelaxationMode::MIP_LP);
+    const std::string shown = "a?b?" + std::string(28, 'x') + "...";
+    check(contains(msg, "BEERS_ALLOW_MIP_LP='" + shown + "' is not understood"),
+          "long value with control characters: got '" + msg.substr(0, 200) +
+              "'");
+    check(msg.find('\n') == std::string::npos && msg.size() < 300,
+          "long value: one short line, got " + std::to_string(msg.size()) +
+              " characters");
+  }
   for (const char* on : {"1", "on", "TRUE", "-1", "+2"}) {
     setenv("BEERS_ALLOW_MIP_LP", on, 1);
     const std::string label = std::string("BEERS_ALLOW_MIP_LP=") + on;
@@ -117,7 +130,8 @@ int main(int argc, char** argv) {
   if (failures) return 1;
   std::cout << "relaxation gate: MIP_LP refused unset, =0, =off; refused as "
                "not understood for '', garbage, surrounding whitespace, "
-               "trailing characters and an out-of-range integer; constructs "
+               "trailing characters and an out-of-range integer; a long value "
+               "with control characters echoed cut and cleaned; constructs "
                "with =1, =on, =TRUE, =-1, =+2; NONE and an out-of-range mode "
                "always refused; LP_LP always\n";
   return 0;
