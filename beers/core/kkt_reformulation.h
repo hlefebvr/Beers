@@ -576,8 +576,8 @@ namespace beers
       //
       // The consumers are still pre-run -- the SD corners and template
       // facets, and the heuristics' dual spaces, all read these bounds off
-      // the built model before Highs::run().  (open item: the extension
-      // overlay in docs/architecture_flow.html)
+      // the built model before Highs::run().  (open items: issue #106, the
+      // extension list carried over from the old architecture_flow.html)
       // ---------------------------------------------------------------------
       void
       derive_dual_facts();
