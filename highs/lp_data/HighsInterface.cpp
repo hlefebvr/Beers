@@ -1854,7 +1854,8 @@ HighsStatus Highs::getPrimalRayInterface(bool& has_primal_ray,
                      "Copying known primal ray\n");
         for (HighsInt iCol = 0; iCol < num_col; iCol++)
           primal_ray_value[iCol] = simplex_->primalRayRecord().value[iCol];
-        return return_status;
+        // No return here: after the solve above the options and the
+        // solution status are restored below
       } else if (has_invert) {
         // Primal ray is known and can be calculated
         highsLogUser(options_.log_options, HighsLogType::kInfo,

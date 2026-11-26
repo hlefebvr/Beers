@@ -409,6 +409,7 @@ bool BasisFactor::refactor(int32_t* head, const double* rowLower, const double* 
     if (e.compact && !e.ft) rebuildCompactState();
     ++builds_;
     buildFill_ += e.minor.fill();
+    lastFill_ = e.minor.fill();
     const uint64_t r1 = tsc();
     rprof_.cycles[0] += (rRest0 - r0) - rMinor - rMaps;
     rprof_.cycles[1] += rMinor;

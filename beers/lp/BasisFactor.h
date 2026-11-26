@@ -413,6 +413,8 @@ class BasisFactor {
   };
   const SleepStats& sleepStats() const { return sleepStats_; }
   int64_t refactorFill() const { return buildFill_; }
+  // The fill of the last successful refactor.
+  int64_t lastRefactorFill() const { return lastFill_; }
   const MinorWorkspace::BuildProfile& minorProfile() const { return ws_.profile; }
 
   // Cold-restore exchange primitive: replaces the basic
@@ -654,6 +656,7 @@ class BasisFactor {
   static int64_t nonzeros(const IndexedVector& v);
   SolveWork work_stats_[kSolveClassCount];
   int64_t builds_ = 0, buildFill_ = 0, epochAllocs_ = 0;
+  int64_t lastFill_ = 0;
   int64_t lastPivots_ = 0;  // minor pivots reached by the current solve
   void noteMinor() { lastPivots_ = work_.indexed() ? work_.count() : current_->k; }
   bool workPaused_ = false;

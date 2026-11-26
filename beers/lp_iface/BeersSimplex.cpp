@@ -275,8 +275,8 @@ HighsModelStatus modelStatusOfRoute(const LpStatus status) {
 BeersSimplex::BeersSimplex() {
   dual_ray_.clear();
   primal_ray_.clear();
-  no_stats_.initialise();
-  no_stats_.valid = false;
+  stats_.initialise();
+  stats_.valid = false;
 }
 
 BeersSimplex::~BeersSimplex() = default;
@@ -335,6 +335,7 @@ void BeersSimplex::chargeWork() {
   // The node route's calibration: one engine tick costs about the wall of
   // one built-in tick.
   ticks_ += meter_.charge(ds_->factor().iterationWork()) * kBeersLpTickScale;
+  noteSolveStats();
 }
 
 bool BeersSimplex::pollCallback(void* data, LpCount iterations) {
@@ -790,12 +791,15 @@ void BeersSimplex::clear() {
   has_saved_ = false;
   basic_index_.clear();
   clearRayRecords();
+  // The statistics record goes with the solver data, as the built-in's
+  stats_.initialise();
 }
 
 void BeersSimplex::invalidate() {
   state_ok_ = false;
   log_complete_ = false;
   dirty_.clear();
+  stats_.initialise();
 }
 
 void BeersSimplex::setLpName(const std::string& /*name*/) {}
@@ -1397,6 +1401,10 @@ void BeersSimplex::dualRaySparse(const HighsLp& lp, HVector& row_ep) {
 
 double BeersSimplex::basisCondition(const HighsLp& lp, const bool exact,
                                     const bool /*report*/) const {
+  // The routes' live factor, while they hold one (as hasInvert)
+  bool routes_factor = false;
+  if (routes_ && routes_->hasFactorization(routes_factor))
+    return routes_factor ? routesBasisCondition(lp) : kHighsInf;
   if (!ownInvert()) return kHighsInf;
   beers::lp::DualSimplex& ds = *ds_;
   const int m = int(lp.num_row_), n = int(lp.num_col_);
@@ -1511,18 +1519,8 @@ HighsStatus BeersSimplex::getIterate(HighsLp& lp, HighsBasis& basis) {
   return HighsStatus::kOk;
 }
 
-HighsStatus BeersSimplex::ranging(HighsLpSolverObject& solver_object,
-                                  HighsRanging& /*ranging*/) {
-  highsLogUser(solver_object.options_.log_options, HighsLogType::kError,
-               "Ranging is not available with bilevel_simplex_solver = "
-               "beers-lp\n");
-  return HighsStatus::kError;
-}
-
 void BeersSimplex::reportStats(FILE* file) const {
-  if (file)
-    std::fprintf(file, "Simplex statistics: not available with "
-                       "bilevel_simplex_solver = beers-lp\n");
+  if (file) stats_.report(file, "Beers LP engine");
 }
 
 bool BeersSimplex::retainedDataOk(const HighsLp& /*lp*/) const { return true; }

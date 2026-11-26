@@ -308,9 +308,10 @@ class BeersLpRoutes {
                        LpReturn& status);
   // The dense column (num_row entries, every one written).
   bool tableauColumnDense(LpIndex col, double* column, LpReturn& status);
-  // The engine makes no steepest-edge claim: true (no weights) while the
-  // routes hold the live state.
-  bool noDualEdgeWeights() const;
+  // The dual steepest-edge weights of the live state, by basis position
+  // (the order of basicHeader()), in the engine's own scaled units; nullptr
+  // while the live state is pending.  false: the routes hold no live state.
+  bool dualEdgeWeights(const double*& weights) const;
 
   // ---- Iterates and starts ----
   // saveIterate: the live state is kept (true), else the host saves its

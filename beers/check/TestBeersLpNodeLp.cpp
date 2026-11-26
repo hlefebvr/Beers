@@ -72,11 +72,15 @@ void compare(BeersLpKernel& kernel, BeersLpKernel& reference, const char* label)
     if (kernel.nodeStats().accepted>accepted_before && kernel.hasFactorization()) {
       const double* weights=kernel.dualEdgeWeights();
       if (weights) {
+        // One positive weight per basis position. They are the engine's
+        // own (its scaled units, exact or updated as its weight rule keeps
+        // them), so they equal the squared norms of the exported rows of
+        // B^-1 only on an LP it does not scale, right after an install
+        // (beers-simplex-dual-edge-weights checks the order there).
         std::vector<double> copy(weights,weights+kernel.numRows()), inverse(kernel.numRows());
         for (int i=0;i<kernel.numRows();++i) {
           check(kernel.basisInverseRowDense(i,inverse.data())==LpReturn::kOk,"verified inverse export");
-          double norm=0; for (double v:inverse) norm+=v*v;
-          check(std::abs(norm-copy[i])<1e-6*(1+norm),"DSE weights use basis-position order");
+          check(std::isfinite(copy[i]) && copy[i]>0,"one positive DSE weight per basis position");
         }
         LpSparseVector column;
         for (int j=0;j<kernel.numCols();++j)

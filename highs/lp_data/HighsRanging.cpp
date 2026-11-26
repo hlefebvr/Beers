@@ -86,20 +86,51 @@ HighsStatus getRangingData(HighsRanging& ranging,
   // Unscale the simplex data if the LP has been solved in the scaled space
   ekk_instance.unscaleSimplex(use_lp);
 
-  // Aliases
   const HighsSimplexInfo& simplex_info = ekk_instance.info_;
   const SimplexBasis& simplex_basis = ekk_instance.basis_;
-  const vector<double>& value_ = simplex_info.workValue_;
-  const vector<double>& dual_ = simplex_info.workDual_;
-  const vector<double>& cost_ = simplex_info.workCost_;
-  const vector<double>& lower_ = simplex_info.workLower_;
-  const vector<double>& upper_ = simplex_info.workUpper_;
-  const vector<double>& Bvalue_ = simplex_info.baseValue_;
-  const vector<double>& Blower_ = simplex_info.baseLower_;
-  const vector<double>& Bupper_ = simplex_info.baseUpper_;
-  const vector<int8_t>& Nflag_ = simplex_basis.nonbasicFlag_;
-  const vector<int8_t>& Nmove_ = simplex_basis.nonbasicMove_;
-  const vector<HighsInt>& Bindex_ = simplex_basis.basicIndex_;
+  BeersRangingBasis basis;
+  basis.value = &simplex_info.workValue_;
+  basis.dual = &simplex_info.workDual_;
+  basis.cost = &simplex_info.workCost_;
+  basis.lower = &simplex_info.workLower_;
+  basis.upper = &simplex_info.workUpper_;
+  basis.base_value = &simplex_info.baseValue_;
+  basis.base_lower = &simplex_info.baseLower_;
+  basis.base_upper = &simplex_info.baseUpper_;
+  basis.nonbasic_flag = &simplex_basis.nonbasicFlag_;
+  basis.nonbasic_move = &simplex_basis.nonbasicMove_;
+  basis.basic_index = &simplex_basis.basicIndex_;
+  basis.ftran = [&ekk_instance](HVector& column) {
+    const double expected_density = ekk_instance.info_.col_aq_density;
+    ekk_instance.ftran(column, expected_density);
+  };
+  computeRangingData(ranging, use_lp,
+                     solver_object.highs_info_.objective_function_value,
+                     basis);
+  if (solver_object.options_.log_dev_level)
+    writeRangingFile(stdout, use_lp,
+                     solver_object.highs_info_.objective_function_value,
+                     solver_object.basis_, solver_object.solution_, ranging,
+                     kSolutionStylePretty);
+  return HighsStatus::kOk;
+}
+
+void computeRangingData(HighsRanging& ranging, const HighsLp& use_lp,
+                        const double objective,
+                        const BeersRangingBasis& basis) {
+  ranging.clear();
+  // Aliases
+  const vector<double>& value_ = *basis.value;
+  const vector<double>& dual_ = *basis.dual;
+  const vector<double>& cost_ = *basis.cost;
+  const vector<double>& lower_ = *basis.lower;
+  const vector<double>& upper_ = *basis.upper;
+  const vector<double>& Bvalue_ = *basis.base_value;
+  const vector<double>& Blower_ = *basis.base_lower;
+  const vector<double>& Bupper_ = *basis.base_upper;
+  const vector<int8_t>& Nflag_ = *basis.nonbasic_flag;
+  const vector<int8_t>& Nmove_ = *basis.nonbasic_move;
+  const vector<HighsInt>& Bindex_ = *basis.basic_index;
   const HighsSparseMatrix& matrix = use_lp.a_matrix_;
 
   // Local copies of scalars
@@ -109,7 +140,6 @@ HighsStatus getRangingData(HighsRanging& ranging,
   const HighsInt numTotal = numCol + numRow;
   const double H_TT = 1e-13;
   const double H_INF = kHighsInf;
-  const double objective = solver_object.highs_info_.objective_function_value;
 
   // Code written for minimization problems. Maximization problems are
   // solved by using negated costs in the simplex solver and
@@ -192,8 +222,7 @@ HighsStatus getRangingData(HighsRanging& ranging,
     column.clear();
     matrix.collectAj(column, j, 1);
 
-    const double expected_density = ekk_instance.info_.col_aq_density;
-    ekk_instance.ftran(column, expected_density);
+    basis.ftran(column);
     HighsInt nWork = 0;
     for (HighsInt k = 0; k < column.count; k++) {
       HighsInt iRow = column.index[k];
@@ -592,12 +621,6 @@ HighsStatus getRangingData(HighsRanging& ranging,
                                   b_up_l.begin() + numTotal};
 
   ranging.valid = true;
-  if (solver_object.options_.log_dev_level)
-    writeRangingFile(stdout, use_lp,
-                     solver_object.highs_info_.objective_function_value,
-                     solver_object.basis_, solver_object.solution_, ranging,
-                     kSolutionStylePretty);
-  return HighsStatus::kOk;
 }
 
 void writeRangingFile(FILE* file, const HighsLp& lp,

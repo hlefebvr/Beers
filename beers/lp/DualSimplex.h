@@ -604,6 +604,9 @@ class DualSimplex {
   int numRow() const { return m_; }
   bool maximize() const { return maximize_; }
   uint64_t generation() const { return generation_; }
+  // A number of this engine unique in the process (distinct engines never
+  // share one, unlike their addresses over time).
+  uint64_t serial() const { return serial_; }
 
   // Cold start from statuses (LpBasis col/row status; an invalid basis
   // means the slack basis).  bounds (optional) are installed first without
@@ -1374,6 +1377,7 @@ class DualSimplex {
   bool loaded_ = false;
   int n_ = 0, m_ = 0;
   uint64_t generation_ = 0;
+  uint64_t serial_ = 0;
   // checkpoint() stamps, per instance (a stamp is only compared with
   // the export cache of this workspace, Workspace::exportStamp), so
   // engines on different threads share no counter.

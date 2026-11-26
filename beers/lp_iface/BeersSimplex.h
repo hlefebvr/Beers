@@ -30,9 +30,14 @@
 //    answer back, exported on demand), else the object's skeleton.
 //  - basis install and repair (an alien or inexact basis is repaired by
 //    the engine's factor), basis solves, rows of B^-1, the basis
-//    condition, Farkas and primal rays, the saved iterate, work clocks.
-// Unavailable (answered as such, see the doc): ranging, primal phase 1
-// duals, dual edge weights, the hot start record, simplex statistics.
+//    condition, Farkas and primal rays, the saved iterate, work clocks,
+//    ranging of the optimal basis (BeersSimplexServices.cpp).
+//  - the statistics record of the last solve (its iterations, factor
+//    builds, last fill and basis matrix entries; densities are not
+//    measured).
+//  - the dual steepest-edge weights of the live factor.
+// Unavailable (answered as such, see the doc): primal phase 1 duals, the
+// hot start record.
 #ifndef LP_IFACE_BEERS_SIMPLEX_H_
 #define LP_IFACE_BEERS_SIMPLEX_H_
 
@@ -115,8 +120,10 @@ class BeersSimplex : public BeersSimplexSolver {
   bool hasIterateToGet() const override;
   void putIterate() override;
   HighsStatus getIterate(HighsLp& lp, HighsBasis& basis) override;
-  const double* dualEdgeWeights() const override { return nullptr; }
-  // (no steepest-edge claim of the engine: the routes' states hold none)
+  // The dual steepest-edge weights of the live factor (the routes', else
+  // the engine's own), by basis position, in the engine's scaled units
+  // (BeersSimplexServices.cpp)
+  const double* dualEdgeWeights() const override;
   const std::vector<double>& primalPhase1Dual() const override {
     return no_phase1_dual_;
   }
@@ -130,7 +137,7 @@ class BeersSimplex : public BeersSimplexSolver {
   }
   double cumulativeBuildSyntheticTick() const override { return build_ticks_; }
   double cumulativeScanWork() const override { return 0; }
-  const HighsSimplexStats& stats() const override { return no_stats_; }
+  const HighsSimplexStats& stats() const override { return stats_; }
   void reportStats(FILE* file) const override;
 
   bool retainedDataOk(const HighsLp& lp) const override;
@@ -245,6 +252,10 @@ class BeersSimplex : public BeersSimplexSolver {
                            HighsBasis& basis);
   // The engine's own factor of the object's incumbent LP (not the routes').
   bool ownInvert() const;
+  // basisCondition of the routes' live factor: ||B^-1||_1 exactly, from
+  // every row of B^-1 (the routes serve rows, not solves with B), times
+  // ||B||_1 (BeersSimplexServices.cpp)
+  double routesBasisCondition(const HighsLp& lp) const;
   // A basis set from outside offered to the routes (the object installs
   // it when they do not take it).
   bool offerBasisToRoutes(const HighsBasis& basis);
@@ -399,7 +410,17 @@ class BeersSimplex : public BeersSimplexSolver {
   HighsRayRecord dual_ray_, primal_ray_;
   std::vector<double> no_phase1_dual_;
   HotStart no_hot_start_;
-  HighsSimplexStats no_stats_;
+  // The statistics of the last solve (noteSolveStats): the engine's
+  // totals at the last work charge, and at the end of the solve before
+  // the current one (its base)
+  struct StatsTotals {
+    int64_t iterations = 0, builds = 0;
+  };
+  void noteSolveStats();
+  HighsSimplexStats stats_;
+  uint64_t stats_engine_ = 0;  // the engine's serial
+  int64_t stats_key_ = -1;
+  StatsTotals stats_seen_, stats_base_;
   Counts counts_;
 };
 
