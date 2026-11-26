@@ -355,6 +355,18 @@ class BeersObjectLp {
          simplex_strategy_set = false, solver_set = false,
          presolve_set = false, run_crossover_set = false,
          ipm_basis_cleanup_set = false;
+    bool any() const {
+      return time_limit_set || objective_bound_set ||
+             simplex_iteration_limit_set || ipm_iteration_limit_set ||
+             simplex_strategy_set || solver_set || presolve_set ||
+             run_crossover_set || ipm_basis_cleanup_set;
+    }
+    // Nothing saved (the values are read only under their flags)
+    void clearFlags() {
+      time_limit_set = objective_bound_set = simplex_iteration_limit_set =
+          ipm_iteration_limit_set = simplex_strategy_set = solver_set =
+              presolve_set = run_crossover_set = ipm_basis_cleanup_set = false;
+    }
   };
   // The set-up of one solve: made before the solve or, for a request the
   // routes may answer, by the object when a solve reads it (setUpOf).
