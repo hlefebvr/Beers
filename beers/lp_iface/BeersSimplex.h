@@ -149,7 +149,7 @@ class BeersSimplex : public BeersSimplexSolver {
   void endBasisOffer() override;
   // The own basis form is the neutral LpBasis of beers/lp_iface, which
   // the routes keep their states in.
-  int ownBasisForm() const override { return 1; }
+  int ownBasisForm() const override { return kBeersSimplexOwnBasisNeutralLp; }
   bool readOwnBasis(void* basis, bool handed_out) override;
   bool ownBasisStatus(HighsInt var, HighsBasisStatus& status) const override;
   bool beginOwnBasisOffer(const void* basis, HighsBasis& converted,

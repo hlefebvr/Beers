@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "Highs.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/lp_iface/LpSolverInterface.h"
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsMipSolver.h"
@@ -73,6 +74,9 @@ class HighsLpRelaxation {
   // bilevel_simplex_solver selects; with the engine, the LP's class takes
   // the engine's routes (setUpSolver).
   Highs lpsolver;
+  // Its per-solve recipe (request set-up and restore, status mapping, the
+  // copy recipe, the basis in the tree's form).
+  BeersObjectLp lp_object_;
   // Sticky LP configuration the relaxation owns, written into the solver
   // object's options (applySettings); the members below are the per-solve
   // request fields run() passes to every solve (see makeRequest()).
@@ -190,75 +194,14 @@ class HighsLpRelaxation {
   // solveRequest.  Nothing records the solve here: the node-LP trace
   // that did was removed with the fork's simplex tuning.
   LpReturn solveTraced(const LpSolveRequest& request, LpSolveResult& result);
-
-  // ---- One solve on the solver object ----------------------------------
-  // The barrier solver kBarrier selects (mip_lp_solver: IPX or HiPO).
-  std::string barrier_solver_ = kIpxString;
-  // The outcome of the last solve as it returned (lastResult()).
-  LpSolveResult last_result_;
-  // The per-solve option overrides of a request, with the values they
-  // replace (restored after the solve).
-  struct SavedOptions {
-    double time_limit = 0;
-    double objective_bound = 0;
-    HighsInt simplex_strategy = 0;
-    std::string solver;
-    bool time_limit_set = false, objective_bound_set = false,
-         simplex_strategy_set = false, solver_set = false;
-  };
-  // The set-up of one solve (the request's options and the callback):
-  // made before the solve or, for a request the engine's routes may
-  // answer, by the solver object when a solve reads them (setUpOf).
-  struct SolveSetUp {
-    const LpSolveRequest* request = nullptr;
-    double work_stop = kHighsInf;
-    SavedOptions saved;
-    bool applied = false;
-    std::chrono::steady_clock::time_point since;
-  };
-  SolveSetUp set_up_;
-  // State of the object's callback during a solve: the work stop on the
-  // synthetic tick clock and the interrupt flag of the request, and which
-  // of the two stopped it.
-  double stop_work_ = kHighsInf;
-  const std::atomic<bool>* stop_flag_ = nullptr;
-  bool stop_work_fired_ = false;
-  bool stop_flag_fired_ = false;
-  bool callback_installed_ = false;
-  bool callback_started_ = false;
-  // The primal feasibility tolerance of the last solve (the status of an
-  // LP without columns is decided at it); < 0: no solve yet.
-  double solved_primal_tolerance_ = -1.0;
-  // Scratch of the sparse tableau and ray queries.
-  HVector hvector_scratch_;
-  // setBasis's HighsBasis.
-  HighsBasis basis_scratch_;
-  // computeBasicDegenerateDuals' basis statuses.
-  std::vector<LpBasisStatus> degenerate_cstat_, degenerate_rstat_;
-  // computeLPDegneracy's basis statuses (the method is const).
-  mutable std::vector<LpBasisStatus> degeneracy_cstat_, degeneracy_rstat_;
-  // getBasisStatuses' read of a basis the simplex solver holds.
-  mutable LpBasis status_scratch_;
+  // The solver object's set-up of the main constructor.
+  void setUpSolver();
   // getMatrixView's column-wise copy of a row-wise matrix.
   mutable HighsSparseMatrix matrix_scratch_;
-  // The solver object's set-up shared by both constructors.
-  void setUpSolver();
-  // One solve with `request` (time limit, cutoff, method, work deadline,
-  // interrupt, hints) through the object's per-solve entry.
-  LpReturn solveRequest(const LpSolveRequest& request, LpSolveResult& result);
-  LpReturn applyRequest(const LpSolveRequest& request, SavedOptions& saved);
-  void restoreRequest(const SavedOptions& saved);
-  void armCallback(const LpSolveRequest& request, double work_stop);
-  void disarmCallback();
-  static bool setUpOf(void* data, bool begin);
-  static double workClockOf(const void* data);
-  // The result record of the object's state after a solve.
-  void fillResult(HighsStatus call_status, LpSolveResult& result) const;
-  // The last solve's outcome as the object reports it now; kOk while it
-  // is current (LpSolverInterface::currentSolveState semantics).
-  LpReturn solveState(LpSolveResult& state) const;
-  // fillResult's status of a call that returned without error.
-  LpStatus resultStatus() const;
+  // computeBasicDegenerateDuals' and computeLPDegneracy's basis statuses.
+  std::vector<LpBasisStatus> degenerate_cstat_, degenerate_rstat_;
+  mutable std::vector<LpBasisStatus> degeneracy_cstat_, degeneracy_rstat_;
+
 
   bool node_resolve_active_ = false;  // true only inside resolveLp's run() call
 
@@ -276,6 +219,9 @@ class HighsLpRelaxation {
 
   double dualFeasibilityTolerance() const {
     return lpsolver.getOptions().dual_feasibility_tolerance;
+  }
+  LpReturn solveState(LpSolveResult& state) const {
+    return lp_object_.solveState(state);
   }
 
   void storeDualInfProof();
@@ -656,9 +602,9 @@ class HighsLpRelaxation {
     return solveState(state) == LpReturn::kOk;
   }
   // The status alone (currentSolveState's status, without the record).
-  LpStatus currentLpStatus() const;
+  LpStatus currentLpStatus() const { return lp_object_.currentStatus(); }
   // The solve information is still current (no invalidating change since).
-  bool solveInfoCurrent() const;
+  bool solveInfoCurrent() const { return lp_object_.solveInfoCurrent(); }
   // The last solve was stopped by its work deadline or an interrupt.
   bool lastSolveInterrupted() const {
     const LpStatus status = currentLpStatus();
@@ -666,9 +612,9 @@ class HighsLpRelaxation {
   }
   // Cumulative work of this LP in LP work units (one HEkk synthetic tick on
   // the HiGHS backend); never reset.
-  double effort() const { return lpsolver.cumulativeSyntheticTick(); }
+  double effort() const { return lp_object_.effort(); }
   // Which solver of the backend answered the last solve.
-  LpSolveRoute lastSolveRoute() const { return last_result_.route; }
+  LpSolveRoute lastSolveRoute() const { return lp_object_.lastResult().route; }
 
   double slackUpper(HighsInt row, const HighsDomain& globaldom) const;
 
@@ -808,9 +754,9 @@ class HighsLpRelaxation {
 
   // Starts of queued nodes, kept by the solver object's simplex solver
   // (Highs::keepSimplexStart and the calls beside it).
-  void keepStart(LpStartTag& tag);
-  void releaseStart(const LpStartTag& tag);
-  void preferStart(const LpStartTag& tag);
+  void keepStart(LpStartTag& tag) { lp_object_.keepStart(tag); }
+  void releaseStart(const LpStartTag& tag) { lp_object_.releaseStart(tag); }
+  void preferStart(const LpStartTag& tag) { lp_object_.preferStart(tag); }
   // Solver state the simplex solver retains (Highs::simplexRetainedBytes;
   // safe to read from another thread).
   size_t retainedBytes() const { return lpsolver.simplexRetainedBytes(); }
@@ -819,22 +765,23 @@ class HighsLpRelaxation {
   // Statuses of the current basis, without copying it (precondition: a
   // basis of the LP's dimensions is held).
   LpBasisStatus colBasisStatus(HighsInt col) const {
-    return static_cast<LpBasisStatus>(lpsolver.getBasisStatus(col));
+    return lp_object_.colBasisStatus(col);
   }
   LpBasisStatus rowBasisStatus(HighsInt row) const {
-    return static_cast<LpBasisStatus>(
-        lpsolver.getBasisStatus(lpsolver.getNumCol() + row));
+    return lp_object_.rowBasisStatus(row);
   }
   // Just the statuses of the current basis (no payload), into reused
   // vectors.
   void getBasisStatuses(std::vector<LpBasisStatus>& col_status,
-                        std::vector<LpBasisStatus>& row_status) const;
+                        std::vector<LpBasisStatus>& row_status) const {
+    lp_object_.getBasisStatuses(col_status, row_status);
+  }
   // The current basis in either form, with the tag the simplex solver
   // knows it by (LpBasis payload).  The HighsBasis forms serve the MIP data
   // that keeps HighsBasis (firstrootbasis, the SD probe basis).
-  void getBasis(LpBasis& basis) const;
-  void getBasis(HighsBasis& basis) const;
-  LpReturn setBasis(const LpBasis& basis);
+  void getBasis(LpBasis& basis) const { lp_object_.getBasis(basis); }
+  void getBasis(HighsBasis& basis) const { lp_object_.getBasis(basis); }
+  LpReturn setBasis(const LpBasis& basis) { return lp_object_.setBasis(basis); }
   LpReturn setBasis(const HighsBasis& basis);
   static void toLpBasis(const HighsBasis& from, LpBasis& to);
   // The HiGHS isBasisConsistent test: right dimensions, num_row basics.
@@ -847,12 +794,20 @@ class HighsLpRelaxation {
   const HighsInt* basicHeader() const {
     return lpsolver.hasInvert() ? lpsolver.getBasicVariablesArray() : nullptr;
   }
-  LpReturn basisInverseRow(HighsInt position, LpSparseVector& row);
-  LpReturn basisInverseRowDense(HighsInt position, double* row);
+  LpReturn basisInverseRow(HighsInt position, LpSparseVector& row) {
+    return lp_object_.basisInverseRow(position, row);
+  }
+  LpReturn basisInverseRowDense(HighsInt position, double* row) {
+    return lp_object_.basisInverseRowDense(position, row);
+  }
   LpReturn tableauRow(HighsInt position, LpSparseVector& row,
-                      const LpSparseVector* binv_row = nullptr);
+                      const LpSparseVector* binv_row = nullptr) {
+    return lp_object_.tableauRow(position, row, binv_row);
+  }
   LpReturn tableauRowDense(HighsInt position, double* row,
-                           const double* binv_row = nullptr);
+                           const double* binv_row = nullptr) {
+    return lp_object_.tableauRowDense(position, row, binv_row);
+  }
   const double* dualEdgeWeights() const {
     return lpsolver.getDualEdgeWeights();
   }
@@ -1036,7 +991,7 @@ class HighsLpRelaxation {
 
   double getObjective() const { return objective; }
   // The LP solver's objective of its last solve (diagnostics).
-  double lastLpObjective() const;
+  double lastLpObjective() const { return lp_object_.objectiveValue(); }
 
   HighsInt iterationLimit() const {
     return lp_settings_.iteration_limit >= kLpCountInf

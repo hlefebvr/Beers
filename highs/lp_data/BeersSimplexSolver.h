@@ -274,6 +274,19 @@ struct BeersSimplexResolveState {
   bool answered_directly;
 };
 
+// Ids of an implementation's own basis form (ownBasisForm). A caller
+// passes the id of the form its pointer points to; the object hands the
+// pointer on only when the implementation's form has that id.
+//  kBeersSimplexOwnBasisNone       no own form (the built-in)
+//  kBeersSimplexOwnBasisNeutralLp  the neutral LpBasis of beers/lp_iface
+//                                  (beers/lp_iface/LpSolverTypes.h), with
+//                                  the tag in its payload fields (the
+//                                  engine implementation)
+enum : int {
+  kBeersSimplexOwnBasisNone = 0,
+  kBeersSimplexOwnBasisNeutralLp = 1,
+};
+
 class BeersSimplexSolver {
  public:
   BeersSimplexSolver() = default;
@@ -646,10 +659,11 @@ class BeersSimplexSolver {
                                const HighsBasis& /*basis*/) {}
   virtual void endBasisOffer() {}
   // The implementation's own basis form, for callers that keep their bases
-  // in it (Highs::getSimplexOwnBasis, setSimplexOwnBasis): an opaque id of
-  // the form (0: none; every call below declines). The object never reads
-  // a basis in that form.
-  virtual int ownBasisForm() const { return 0; }
+  // in it (Highs::getSimplexOwnBasis, setSimplexOwnBasis): the id of the
+  // form (kBeersSimplexOwnBasisNone: none, every call below declines). The
+  // object never reads a basis in that form, and passes one only to an
+  // implementation whose form id is the one the caller names.
+  virtual int ownBasisForm() const { return kBeersSimplexOwnBasisNone; }
   // Write the current basis with its tag into `basis`, when a retained
   // state holds it and the object's basis is pending (as the object's
   // getBasis and getBasisTag would read it: valid, exact); false: nothing

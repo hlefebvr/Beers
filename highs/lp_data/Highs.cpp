@@ -169,9 +169,10 @@ HighsStatus Highs::setBasis(const HighsBasis& basis,
   return status;
 }
 
-HighsStatus Highs::setSimplexOwnBasis(const void* basis, bool& done) {
+HighsStatus Highs::setSimplexOwnBasis(const int form, const void* basis,
+                                      bool& done) {
   selectSimplexSolver();
-  done = simplex_->ownBasisForm() != 0;
+  done = form != kBeersSimplexOwnBasisNone && simplex_->ownBasisForm() == form;
   if (!done) return HighsStatus::kOk;
   bool consistent = false;
   const bool taken =

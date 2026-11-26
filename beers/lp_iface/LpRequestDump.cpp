@@ -625,7 +625,7 @@ std::string lpRequestDumpConfigError() {
 
 // What the hook reads of the LP: an LP behind the interface, or a solver
 // object that is the LP itself (the MIP's LP relaxation).
-struct DumpSource {
+struct BeersDumpSource {
   const LpSolverInterface* lp = nullptr;
   const Highs* highs = nullptr;
   bool optimize_lp = false;
@@ -640,7 +640,7 @@ struct DumpSource {
   }
 };
 
-static void dumpBefore(const DumpSource& src, const LpSolveRequest& request,
+static void dumpBefore(const BeersDumpSource& src, const LpSolveRequest& request,
                        LpRequestDumpTicket& ticket) {
   const LpRequestClass cls = classOf(request);
   const int64_t occurrence =
@@ -676,15 +676,26 @@ static void dumpBefore(const DumpSource& src, const LpSolveRequest& request,
     d.defaults = HighsLpBackend::solveDefaultsOf(h.getOptions());
     d.capabilities = HighsLpBackend::kCapabilities;
     HighsLpBackend::fromHighsLp(h.getLp(), d.model);
-    if (h.basisValid()) {
-      HighsLpBackend::fromHighsBasis(h.getBasis(), d.basis);
-      BeersSimplexStartTag tag;
-      bool held = false;
-      if (const_cast<Highs&>(h).getBasisTag(tag, held) && tag.kind != 0) {
-        d.basis.payload_backend = LpBackendKind(tag.kind);
-        d.basis.payload_tags[0] = tag.tags[0];
-        d.basis.payload_tags[1] = tag.tags[1];
-      }
+    // The basis as the object holds it, read without changing what the
+    // object or its simplex solver keep: a basis the simplex solver holds
+    // back is read in its own form (statuses and tag, nothing exported,
+    // nothing remembered as handed out) or status by status; the object's
+    // own basis carries no tag here (reading one may mark a retained state
+    // as handed out).
+    if (h.basisValid() &&
+        !h.getSimplexOwnBasis(kBeersSimplexOwnBasisNeutralLp, &d.basis, false)) {
+      const HighsInt num_col = h.getNumCol(), num_row = h.getNumRow();
+      d.basis.clear();
+      d.basis.valid = true;
+      d.basis.exact = !h.basisAlien();  // a flag read, no export
+      d.basis.col_status.resize(size_t(num_col));
+      d.basis.row_status.resize(size_t(num_row));
+      for (HighsInt j = 0; j < num_col; ++j)
+        d.basis.col_status[size_t(j)] =
+            static_cast<LpBasisStatus>(h.getBasisStatus(j));
+      for (HighsInt i = 0; i < num_row; ++i)
+        d.basis.row_status[size_t(i)] =
+            static_cast<LpBasisStatus>(h.getBasisStatus(num_col + i));
     }
     captureOptions(h.getOptions(), src.optimize_lp, d);
   } else {
@@ -733,7 +744,7 @@ static void dumpBefore(const DumpSource& src, const LpSolveRequest& request,
   }
 }
 
-static void dumpAfter(const DumpSource& src, const LpSolveResult& result,
+static void dumpAfter(const BeersDumpSource& src, const LpSolveResult& result,
                       const LpRequestDumpTicket& ticket) {
   if (!ticket.selected) return;
   LpRequestDumpOutcome o;
@@ -789,7 +800,7 @@ static void dumpAfter(const DumpSource& src, const LpSolveResult& result,
 void lpRequestDumpBefore(const LpSolverInterface& lp,
                          const LpSolveRequest& request,
                          LpRequestDumpTicket& ticket) {
-  DumpSource src;
+  BeersDumpSource src;
   src.lp = &lp;
   dumpBefore(src, request, ticket);
 }
@@ -797,14 +808,14 @@ void lpRequestDumpBefore(const LpSolverInterface& lp,
 void lpRequestDumpAfter(const LpSolverInterface& lp,
                         const LpSolveResult& result,
                         const LpRequestDumpTicket& ticket) {
-  DumpSource src;
+  BeersDumpSource src;
   src.lp = &lp;
   dumpAfter(src, result, ticket);
 }
 
 void lpRequestDumpBefore(const Highs& lp, const LpSolveRequest& request,
                          LpRequestDumpTicket& ticket) {
-  DumpSource src;
+  BeersDumpSource src;
   src.highs = &lp;
   src.optimize_lp = true;
   dumpBefore(src, request, ticket);
@@ -812,7 +823,7 @@ void lpRequestDumpBefore(const Highs& lp, const LpSolveRequest& request,
 
 void lpRequestDumpAfter(const Highs& lp, const LpSolveResult& result,
                         const LpRequestDumpTicket& ticket) {
-  DumpSource src;
+  BeersDumpSource src;
   src.highs = &lp;
   src.optimize_lp = true;
   dumpAfter(src, result, ticket);
