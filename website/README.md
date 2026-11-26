@@ -24,7 +24,7 @@ npm run preview    # serves dist/
 | Brewing history | `data/runs/<set>/<tag>.json`, one file per instance set and release ([format](data/README.md)) |
 | How it's brewed | `src/data/brewed.js`, a condensed version of `beers/docs/solver_flow.md`; change both together |
 | Spilled batches, flags, exit codes | `src/data/site.js` |
-| Bar staff, Cite | the page files in `src/pages/` |
+| Bar staff (with the citation) | `src/pages/bar-staff.astro` |
 
 The build fails if `src/data/taps.js` has a note for an option that
 `solver_options.md` no longer lists. A new option in `solver_options.md` shows up

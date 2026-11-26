@@ -24,8 +24,7 @@ const pages = [
   { href: "/tap-list/", name: "Tap list", price: `${options.length} taps`, desc: "Every feature switch with its default and evidence. Presets, flags and exit codes." },
   { href: "/brewing-history/", name: "Brewing history", price: `${batches} batches`, desc: "Benchmarks for every release on one machine, wrong answers counted first." },
   { href: "/spilled-batches/", name: "Spilled batches", price: `${spills.length} spills`, desc: "Ideas we built, measured and dropped. Brew at your own risk." },
-  { href: "/bar-staff/", name: "Bar staff", price: "3 brewers", desc: "Who builds Beers, who runs the benchmarks, how to contribute." },
-  { href: "/cite/", name: "Cite", price: "1 round", desc: "The paper to cite, and the HiGHS paper underneath." },
+  { href: "/bar-staff/", name: "Bar staff", price: "3 brewers", desc: "Who builds Beers, who runs the benchmarks, how to cite it and how to contribute." },
 ];
 const here = pages.find((p) => p.href === path)?.name ?? "Empty pint";
 const pageTitle = path === "/" ? "BEERS · Bilevel Exact and Extensible Research Solver" : `${title} · BEERS`;
@@ -80,6 +79,7 @@ const pageTitle = path === "/" ? "BEERS · Bilevel Exact and Extensible Research
     <div class="wrap">
       <span class="badge">Brewed on HiGHS</span>
       <span>MIT licence</span>
+      <a href="/bar-staff/#cite">Cite</a>
       <a href="/llms.txt">llms.txt</a>
       <span>Optimize responsibly.</span>
     </div>

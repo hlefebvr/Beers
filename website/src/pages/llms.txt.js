@@ -52,8 +52,7 @@ export function GET() {
     "- /tap-list/: options, presets, flags, exit codes",
     "- /brewing-history/: benchmark results per release",
     "- /spilled-batches/: measured negative results",
-    "- /bar-staff/: contributors",
-    "- /cite/: citation",
+    "- /bar-staff/: contributors, citation, how to contribute",
     "",
   ];
   return new Response(lines.join("\n"), { headers: { "Content-Type": "text/plain; charset=utf-8" } });
