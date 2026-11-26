@@ -3479,9 +3479,13 @@ bool HPresolve::checkFillin(HighsHashTable<HighsInt, HighsInt>& fillinCache,
 
 void HPresolve::reinsertEquation(HighsInt row) {
   if (complTiming.enabled) ++complTiming.nReinsertEq;
-  // check if this is an equation row and it now has a different size
+  // check if this is an equation row and it now has a different size: the
+  // key to compare is the one the eager path would hold, which is a queued
+  // re-key while one is pending
   if (isEquation(row) && eqiters[row] != equations.end() &&
-      eqiters[row]->first != rowsize[row]) {
+      (eqDeferActive && eqReinsertPending[row] ? pendingEqKey[row]
+                                               : eqiters[row]->first) !=
+          rowsize[row]) {
     // Outside a reader, only remember that this row's key is stale: the same
     // dense row is re-keyed thousands of times while a column batch is being
     // removed, and only the last state is ever observed.  See the comment on
