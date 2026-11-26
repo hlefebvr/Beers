@@ -77,7 +77,12 @@ int main(int argc, char** argv) {
     bool understood;
   };
   for (const Off off : {Off{nullptr, true}, Off{"0", true}, Off{"off", true},
-                        Off{"", false}, Off{"garbage", false}}) {
+                        Off{"", false}, Off{"garbage", false},
+                        // Strict: whitespace on either side, trailing
+                        // characters and an out-of-range integer.
+                        Off{" 1", false}, Off{"1 ", false}, Off{" on", false},
+                        Off{"on\t", false}, Off{"1x", false},
+                        Off{"99999999999999999999999", false}}) {
     if (off.value)
       setenv("BEERS_ALLOW_MIP_LP", off.value, 1);
     else
@@ -101,7 +106,7 @@ int main(int argc, char** argv) {
           label + ": LP_LP constructs");
     checkNonKkt(path, label);
   }
-  for (const char* on : {"1", "on", "TRUE"}) {
+  for (const char* on : {"1", "on", "TRUE", "-1", "+2"}) {
     setenv("BEERS_ALLOW_MIP_LP", on, 1);
     const std::string label = std::string("BEERS_ALLOW_MIP_LP=") + on;
     check(Problem::mip_lp_allowed(), label + ": allowed");
@@ -110,9 +115,10 @@ int main(int argc, char** argv) {
     checkNonKkt(path, label);
   }
   if (failures) return 1;
-  std::cout << "relaxation gate: MIP_LP refused unset, =0, =off, ='' and "
-               "=garbage (the last two not understood); constructs with =1, "
-               "=on, =TRUE; NONE and an out-of-range mode always refused; "
-               "LP_LP always\n";
+  std::cout << "relaxation gate: MIP_LP refused unset, =0, =off; refused as "
+               "not understood for '', garbage, surrounding whitespace, "
+               "trailing characters and an out-of-range integer; constructs "
+               "with =1, =on, =TRUE, =-1, =+2; NONE and an out-of-range mode "
+               "always refused; LP_LP always\n";
   return 0;
 }
