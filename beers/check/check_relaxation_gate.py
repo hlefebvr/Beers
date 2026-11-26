@@ -9,8 +9,8 @@ CTest helper: the relaxation gate of the beers command line (issue #105).
   * the matched control: the same command with BEERS_ALLOW_MIP_LP=1 runs
     the mip-lp relaxation to Optimal;
   * an explicit `-r lp-lp` (the evaluation harness passes it) still runs;
-  * an unknown `-r` value is a usage error, with and without the switch
-    (it used to mean lp-lp silently);
+  * an unknown `-r` value, the empty one included, is a usage error, with
+    and without the switch (it used to mean lp-lp silently);
   * the help text does not list -r, and --help wins over a refused -r.
 
 usage: check_relaxation_gate.py <beers> <instance>
@@ -50,12 +50,14 @@ for allow in (None, "0", "", "garbage"):
             ) != understood, (allow, out)
     assert "[env] warning" not in out, (allow, out)
 
-for allow in (None, "1"):
-    code, out = run("lp-lpp", allow)
-    assert code == 1, (allow, code, out)
-    assert ("Invalid relaxation mode (-r): 'lp-lpp' (lp-lp is the only "
-            "relaxation)") in out, (allow, out)
-    assert "Instance" not in out and "Status" not in out, (allow, out)
+for value in ("lp-lpp", ""):
+    for allow in (None, "1"):
+        code, out = run(value, allow)
+        assert code == 1, (value, allow, code, out)
+        assert ("Invalid relaxation mode (-r): '%s' (lp-lp is the only "
+                "relaxation)" % value) in out, (value, allow, out)
+        assert "Instance" not in out and "Status" not in out, (value, allow,
+                                                               out)
 
 for relaxation, allow in (("mip-lp", "1"), ("lp-lp", None)):
     code, out = run(relaxation, allow)

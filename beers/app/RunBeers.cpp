@@ -197,7 +197,8 @@ main(int argc, char** argv)
   double      padm_penalty = 0.0;  // 0 = scale-aware default
   int         padm_node_freq = 50;     // node-level PADM every K-th open node
   RelaxationMode relaxation = RelaxationMode::LP_LP;
-  std::string relaxation_arg;  // the last -r value; "" = not given
+  std::string relaxation_arg;     // the last -r value
+  bool        relaxation_given = false;  // -r appeared (`-r ""` is an error)
   // HiGHS presolve for the main KKT model; "off" restores the
   // original-column-space debugging route (BEERS_COMPL_CUT_CHECK_SOL,
   // presolve A/B), which used to need a separate environment switch.
@@ -434,6 +435,7 @@ main(int argc, char** argv)
         case 'r':
           // Checked after the loop, so that --help still wins.
           relaxation_arg = optarg;
+          relaxation_given = true;
           break;
         case 'V': verbose = true; break;
         case 'C':
@@ -499,7 +501,7 @@ main(int argc, char** argv)
         }
       relaxation = RelaxationMode::MIP_LP;
     }
-  else if (!relaxation_arg.empty() && relaxation_arg != "lp-lp")
+  else if (relaxation_given && relaxation_arg != "lp-lp")
     {
       std::cerr << "Invalid relaxation mode (-r): '" << relaxation_arg
                 << "' (lp-lp is the only relaxation)\n";
