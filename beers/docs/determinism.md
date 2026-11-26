@@ -471,6 +471,11 @@ budget). Before the fix it ran to the deadline.
 
 ## Remaining gaps
 
+> **Internal relaxation.** `mip-lp` (`-r mip-lp`) here is internal and experimental: since
+> 2026-11-26 (issue #105) it runs only with `BEERS_ALLOW_MIP_LP=1`
+> ([solver_options.md](solver_options.md#diagnostics-and-internal-transport)). The
+> runs of it recorded in this file predate the switch; to repeat one, set it.
+
 - Only PADM counts INVERT work. The other tick-stopped auxiliary LPs (DVS,
   rounding polish, greedy follower LPs, user dual completion,
   lambda-cleanup, root-primal workers, the tree's own work clocks) still

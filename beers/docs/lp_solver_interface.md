@@ -312,6 +312,11 @@ builds on it.
 
 ## Stage plan
 
+> **Internal relaxation.** `mip-lp` (`-r mip-lp`) here is internal and experimental: since
+> 2026-11-26 (issue #105) it runs only with `BEERS_ALLOW_MIP_LP=1`
+> ([solver_options.md](solver_options.md#diagnostics-and-internal-transport)). The
+> runs of it recorded in this file predate the switch; to repeat one, set it.
+
 | Stage | Content | Validation |
 |---|---|---|
 | 0 | This note and the headers | Headers compile at `-std=c++11` and `-std=c++17` with `-fsyntax-only`; links checked |

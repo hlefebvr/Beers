@@ -78,6 +78,11 @@ determinism (who steals what depends on timing -- measure with several
 seeds), per-node publication of LP points to the heuristic hook (the hook
 runs at pauses only).
 
+> **Internal relaxation.** `mip-lp` (`-r mip-lp`) here is internal and experimental: since
+> 2026-11-26 (issue #105) it runs only with `BEERS_ALLOW_MIP_LP=1`
+> ([solver_options.md](solver_options.md#diagnostics-and-internal-transport)). The
+> runs of it recorded in this file predate the switch; to repeat one, set it.
+
 **Interim rule: serial tree for pairs with integer columns** (until the async
 tree restarts, issue #82).  Models with complementarity pairs AND integer
 columns (in practice `-r mip-lp`) are the class the serial tree solves through

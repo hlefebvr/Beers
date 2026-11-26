@@ -202,6 +202,11 @@ cost there because restore solves dominate that tree.
 
 ## Correctness
 
+> **Internal relaxation.** `mip-lp` (`-r mip-lp`) here is internal and experimental: since
+> 2026-11-26 (issue #105) it runs only with `BEERS_ALLOW_MIP_LP=1`
+> ([solver_options.md](solver_options.md#diagnostics-and-internal-transport)). The
+> runs of it recorded in this file predate the switch; to repeat one, set it.
+
 - 25 solved instances (10 xuLarge, enigma-0.5, 2AP05-1, interdiction40-7,
   interdiction35-1, bmilplib_410_8, general20-20-20-20-20-2, T1-6-2 and
   tree-25_1-3-3_001 in `mip-lp`, 7 plain MIPs) agree on status and objective

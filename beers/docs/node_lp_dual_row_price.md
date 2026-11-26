@@ -105,6 +105,11 @@ The header slot of the removed gate is reported and ignored on replay.
 All measurements are local, with machine load averages between about 4 and
 18 from other processes; they are not benchmark claims.
 
+> **Internal relaxation.** `mip-lp` (`-r mip-lp`) here is internal and experimental: since
+> 2026-11-26 (issue #105) it runs only with `BEERS_ALLOW_MIP_LP=1`
+> ([solver_options.md](solver_options.md#diagnostics-and-internal-transport)). The
+> runs of it recorded in this file predate the switch; to repeat one, set it.
+
 Outcome identity (same binary, `-t 300 -j 1 --highs-option mip_max_nodes=300`,
 `lp-lp` except T1-6-2 with `mip-lp`): ON, OFF and SHADOW agree exactly on
 status, primal and dual bound, nodes, LP iterations and synthetic ticks for
