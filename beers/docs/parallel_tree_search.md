@@ -22,7 +22,7 @@ primitives, restart vote, barrier loop and async loop -- lives there and
 |---|---|---|
 | every node, lock-free | the incumbent OBJECTIVE (upper limit, optimality limit) | the accepting worker CAS-mins two atomics the moment its `addIncumbent` accepts a point that `complementarityFeasible` (the serial acceptance's test) also passes; every worker's `getUpperLimit()` returns the min of its own copy and the atomic. At every sync the atomics and all worker copies are re-based from mipdata's accepted limits (`rebaseWorkerLimits`), which also covers the restart offset re-basing |
 | on demand | open nodes | each worker has a LIVE queue (`worker.nodequeue`, written by `HighsSearch` during a plunge, owner-only) and a PUBLIC queue it drains into at every plunge end; refill from the own public queue by estimate, every `mip_best_bound_node_interval` refills the node with the smallest lower bound over ALL public queues, idle workers steal the best-bound node of the fullest public queue.  ONE mutex for all public-queue traffic and the idle count -- a few operations per 100-node plunge |
-| at a pause (rare) | the solutions themselves (serial `addIncumbent`: broadcast, root reduced-cost tightenings), cut pools, pseudocosts, worker global-domain copies (`syncGlobalDomain` up, `resetGlobalDomain` down), bounding of every public queue against the new cutoff, display, limits, the bilevel node-heuristic hook | triggered by a buffered solution or a 5 s heartbeat; workers park at their next plunge end, the main thread (worker 0) does the serial work with the parallel lock off, then releases them |
+| at a pause (rare) | the solutions themselves (serial `addIncumbent`: broadcast, root reduced-cost tightenings), cut pools, pseudocosts, worker global-domain copies (`syncGlobalDomain` up, `resetGlobalDomain` down), bounding of every public queue against the new cutoff, display, limits, the bilevel node-heuristic hook on the node points deferred since the last pause | triggered by a buffered solution or a 5 s heartbeat; workers park at their next plunge end, the main thread (worker 0) does the serial work with the parallel lock off, then releases them |
 | never | conflict clauses (analysis is disabled on pair models, the pool is empty), λ-cleanup state, node estimates, reliability counters, subroot solution, dual proofs under row-active pins (subtree-valid), any private tightening of a worker's global-domain copy | -- |
 
 **Node relaxations.** Every worker's search owns its node relaxation
@@ -75,8 +75,65 @@ serial-tree incumbent trigger `bilevel_pair_restarts`, which the async tree skip
 its single-worker pre-phase included; the stock huge-tree vote is not
 evaluated in the async loop, see issue #82 for the design),
 determinism (who steals what depends on timing -- measure with several
-seeds), per-node publication of LP points to the heuristic hook (the hook
-runs at pauses only).
+seeds).  The heuristic hook's node call point does not run inside a dive
+either: the points are deferred to the next pause (next section).
+
+**The node-heuristic hook (issue #102, 2026-11-26).**  The hook (node PADM,
+user `kNode` heuristics) is main-thread-only: it reads and writes the shared
+solver data, and its incumbents must enter through the serial `addIncumbent`.
+With more than one worker every dive -- worker 0's included -- runs under the
+parallel lock, in this loop and in the barrier loop.  Until 2026-11-26
+`possiblyQueryExternalSolutionAtNode` simply returned under the lock, and the
+lock-off main-thread calls (this loop's pause, the top of each barrier-loop
+round) use the `BeforeDive` origin, which the dispatcher does not map to a
+hook call point: the hook saw node points only in the serial pre-phase.
+`enigma-0.500000` (`BEERS_NODE_HEUR_START=0`, `-t 30`): 427 node calls at
+`-j 1`, 1 at `-j 2`; `rndgraph-80_3-3-3_002` (barrier loop): 13 against 0.
+
+Now the cadence (`BEERS_USERSOL_NODE_FREQ`, every K-th evaluated open node)
+counts the open nodes of ALL workers, as one tree.  A worker that hits it
+under the lock copies its own node LP point and depth into a queue in
+`HighsMipSolverData` (one mutex, taken once per K nodes), and the main thread
+replays the queue, oldest first, through the ordinary `Dive` origin
+(`runDeferredNodeQueries`): at every pause of this loop, right after the
+buffered solutions (the hook's objective cut is then the synced incumbent,
+and an incumbent it finds is bounded into the public queues and broadcast in
+the same pause), and at the top of every barrier-loop round.  The hook's own
+gates -- warm-up, the publication cadence, pools, backoff, dry streak --
+decide what runs, exactly as at `-j 1`; a candidate is certified and
+accepted serially.  The queue holds at most 1024 points and 2^22 doubles
+(32 MB; one point on a model above 4M columns); when full the oldest point
+is dropped.  Points still queued when the tree ends are not replayed, and a
+restart discards the queue (other column space).  Without a hook installed
+(a plain user solution callback) nothing changed: the node query is skipped
+under the lock.  `-V` prints `[node-hook] deferred node points: buffered=B
+replayed=R dropped=D unreplayed=U`; ctests `beers_node_hook_parallel_async`
+and `beers_node_hook_parallel_barrier`.
+
+What the hook sees: the node point of whichever worker hit the cadence, up
+to one pause interval old (its node may have branched or been pruned since:
+a warm start only).  How many calls, against `-j 1`: per evaluated node the
+same cadence, so on a long run the count grows with the node rate -- OR30x250-0.25_9.dat-0,
+`-t 60`, `BEERS_NODE_HEUR_START=0`: 417 calls at `-j 1`, 818 at `-j 2`
+(44k nodes), 1512 at `-j 4` (81k nodes), nothing dropped; the PADM runs
+stay at the backoff's count (12 / 10 / 11).  The pauses come with a buffered
+worker solution or the 5 s heartbeat, so a tree that ends before its first
+pause replays nothing (2AP05-6 at `-j 2`: 207 points deferred, 0 replayed);
+with the default warm-up `BEERS_NODE_HEUR_START` (5 s) the hook skips such
+short trees at `-j 1` as well.  In the barrier loop, which syncs every
+round, every deferred point is replayed (rndgraph-80_3-3-3_002 `-j 2`: 13
+of 13).
+
+Rejected: mapping `BeforeDive` to the node call point at the pause.  There
+is no node LP point at a pause (the master LP holds worker 0's last
+relaxation), it gives one call per pause instead of one per K nodes, and in
+the barrier loop it would fire at every round top regardless of the
+cadence.  Rejected: requesting a pause whenever points are queued.  It would
+reproduce the serial latency but turn the rare pause into a per-K-nodes
+barrier on every pair model with node PADM on (the default), during the
+warm-up too, when the hook skips every call.  Rejected: running the hook on
+the worker that hit the cadence -- not thread-safe against the shared data,
+and its incumbents would bypass the serial acceptance.
 
 **Interim rule: serial tree for pairs with integer columns** (until the async
 tree restarts, issue #82).  Models with complementarity pairs AND integer
