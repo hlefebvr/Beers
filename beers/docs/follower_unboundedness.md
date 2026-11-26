@@ -89,7 +89,7 @@ and PADM setup.
 With the node-LP engine and `bilevel_node_lp_follower_check` on (the
 default) the engine answers this LP: the cold route behind the LP presolve
 ([Model-build LPs](beers_lp.md#model-build-lps)); the certificate below
-checks its direction exactly as it checks the standard solver's.
+checks its direction exactly as it checks the solver object's.
 
 Infeasibility requires a finite direction whose original direction bounds
 hold exactly, whose original inequalities have nonpositive residuals, and

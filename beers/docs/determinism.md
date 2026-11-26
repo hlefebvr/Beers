@@ -6,7 +6,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 ## Current contract (2026-11-20)
 
 Budget units and execution scheduling are independent. `BEERS_DETERMINISTIC=1`
-(default) selects backend work budgets at every thread count; `=0` explicitly
+(default) selects LP work budgets at every thread count; `=0` explicitly
 selects wall budgets. Neither setting overrides the requested number of threads.
 This applies both to the standalone driver and library callers, including raw
 thread-option overrides.

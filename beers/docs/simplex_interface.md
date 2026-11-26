@@ -458,7 +458,7 @@ passed explicitly; a basis the routes hand over during a structural edit
 hook, still of the old dimensions, takes the edit's basis rule first.
 
 The routes leave a request to the object exactly where the composite LP
-backend left it to its standard solver (`Host::nativeSolveRequired`): the
+backend left it to its solver object's own solve (`Host::nativeSolveRequired`): the
 caller's callback must see every iteration, or the LP has a crossed bound.
 Whether the object may skip its skeleton for a request the routes leave is
 the separate, strict predicate above. A routed answer does without these

@@ -65,7 +65,7 @@ it, [simplex_interface.md](simplex_interface.md#lps-on-their-solver-objects)):
 an LP with the engine's routes is one too (the routes sit behind its
 solver object and see every request, routed or not, inside the object's
 `resolve`), so a request is dumped once. (Until 2026-11-25 a composite LP
-backend held the routes and only the outermost backend dumped; until
+backend held the routes and only the outermost LP dumped; until
 2026-11-26 the LPs other than the relaxation went through the LP
 interface's HiGHS adapter, whose `solve()` called the hook.) The hook
 (`lpRequestDumpBefore` / `lpRequestDumpAfter` taking the `BeersObjectLp`)
@@ -76,6 +76,19 @@ form, status by status otherwise, nothing exported and no state remembered
 as handed out), so a dumping run solves as a plain one; the object's own
 basis is dumped without its tag. Before the solve the hook writes the
 request part; after it, it appends the outcome.
+
+**Since 2026-11-26** this holds for every LP, not only the relaxation.
+Until then the dump of an LP behind the adapter read its basis through the
+adapter's `getBasis`, which read the basis tag and with it could mark a
+retained state as handed out, so turning the dump on could change a later
+basis install of that LP; and its basis block was the adapter's view. Now
+every dump is written by the same entry: the basis block holds the
+statuses as the object or its simplex solver holds them, without a payload
+or tag (the block never stored one), and a dump-on run solves exactly as a
+dump-off run. The file format (version 1) is unchanged: `beers-lp-replay`
+reads dumps written before and after the change alike. Only the free-text
+provenance string names its field `source=` (was `backend=`), and the
+replay's `LPREPLAY_DUMP` line prints `source=` likewise.
 
 Unset, the hook costs one load and branch per solve (a function-local
 static); the root marker costs the same per `run()`. Nothing else changes:
@@ -125,7 +138,7 @@ heuristics).
 Little-endian, IEEE doubles stored as their 8 bytes (no decimal round trip:
 a reload is bit-exact). Enumerations are stored as the numeric values of
 their `LpSolverTypes.h` declarations (`LpStatus`, `LpMethod`, `LpToggle`,
-`LpStart`, `LpBackendKind`, `LpBasisStatus`, `LpSolutionStatus`,
+`LpStart`, `BeersLpSource`, `LpBasisStatus`, `LpSolutionStatus`,
 `LpReturn`, `LpSolveRoute`) at format version 1; a renumbering of those
 enumerations needs a new version.
 
@@ -251,7 +264,7 @@ LPREPLAY dump= class= occurrence= arm= status= objective= iterations=
 
 Per dump also `LPREPLAY_DUMP` (what the file holds, with the captured
 outcome and seconds, and `presolve`: the LP presolve the request runs with,
-from its toggle or the backend default; -1 when neither tells), with several arms or `--agree` `LPREPLAY_AGREE` (definitive
+from its toggle or the solver object's default; -1 when neither tells), with several arms or `--agree` `LPREPLAY_AGREE` (definitive
 statuses Optimal / Infeasible / Unbounded must be equal, Optimal objectives
 within `--tolerance`, default 1e-6 relative; `--agree` makes a disagreement
 exit status 2), when the `native` and the `beers-lp` arm both end Optimal
