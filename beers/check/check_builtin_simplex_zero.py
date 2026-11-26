@@ -14,7 +14,9 @@ With --simplex-solver highs the converse: no LP of the run reaches the
 engine.  The routes block counts every engine route offer, engine
 workspace load and engine solve in a solver object, and it is printed
 only when one of them is nonzero, so the run must finish with a solving
-report and no routes block.
+report and no routes block.  The positive control is the same run under
+beers-lp first: it must print the routes block with its engine answers
+and its built-in row, so a renamed or lost block cannot pass as "0".
 
 Usage:
   check_builtin_simplex_zero.py --solver <beers> --instance <path>
@@ -51,6 +53,21 @@ def main():
            "-o", "bilevel_simplex_solver=" + args.simplex_solver]
     for o in args.option:
         cmd += ["-o", o]
+    if args.simplex_solver == "highs":
+        control = [c if c != "bilevel_simplex_solver=highs"
+                   else "bilevel_simplex_solver=beers-lp" for c in cmd]
+        q = subprocess.run(control, capture_output=True, text=True, env=env,
+                           timeout=args.time_limit * 4 + 60)
+        cout = q.stdout + q.stderr
+        answered = re.search(r"(\d+) of (\d+) hinted solves answered by the "
+                             r"engine", cout)
+        if (re.search(r"built-in simplex: 0 solves", cout) is None or
+                answered is None or int(answered.group(1)) == 0):
+            print(cout[-3000:])
+            print("FAIL: positive control: under beers-lp the routes block "
+                  "with engine answers and the built-in row is missing")
+            return 1
+        print("control:", answered.group(0))
     p = subprocess.run(cmd, capture_output=True, text=True, env=env,
                        timeout=args.time_limit * 4 + 60)
     out = p.stdout + p.stderr

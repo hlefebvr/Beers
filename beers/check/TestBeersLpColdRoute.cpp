@@ -20,6 +20,7 @@
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "beers/lp/Decline.h"
+#include "lp_data/HighsSimplex.h"
 
 namespace {
 using Composite = BeersLpKernel;
@@ -99,6 +100,81 @@ void checkVertex(BeersLpKernel& b, const LpSolveResult& r,
         label + ": inverse row");
 }
 
+// The reduction service of the routes' host alone: the reduced LP is
+// smaller, has the LP's optimal value, and its optimal basis postsolves to
+// a basis from which the original LP needs (next to) no pivot.
+void reductionService() {
+  const char* names[] = {"adlittle", "25fv47", "greenbea", "80bau3b", "shell"};
+  for (const char* name : names) {
+    LpModel m;
+    check(readCheckLp(name, m), std::string(name) + ": read");
+    Composite original;
+    HighsLpBackend small, plain;
+    setup(original, m, false);
+    setup(small, m, false);
+    setup(plain, m, false);
+    BeersLpRouteHost& host = original.routes().host();
+    check(host.reducesModels(), "the host reduces models");
+    LpReduction reduction;
+    check(host.reduceModel(kLpInf, reduction) == LpReturn::kOk &&
+              reduction.decided == LpStatus::kNotSolved,
+          std::string(name) + ": reduce");
+    check(reduction.changed && reduction.model.consistent() &&
+              reduction.model.num_row < m.num_row &&
+              reduction.model.num_col <= m.num_col &&
+              reduction.model.sense == LpSense::kMinimize,
+          std::string(name) + ": reduced LP is smaller");
+    check(reduction.booked, std::string(name) + ": work booked by the host");
+    check(!original.basisValid(),
+          std::string(name) + ": the reduction leaves the solver state");
+    check(small.loadModel(reduction.model) != LpReturn::kError, "load");
+    LpSolveRequest r;
+    r.method = LpMethod::kDualSimplex;
+    r.presolve = LpToggle::kOff;
+    LpSolveResult rs, ps, os;
+    small.solve(r, rs);
+    plain.solve(r, ps);
+    check(rs.status == LpStatus::kOptimal && ps.status == LpStatus::kOptimal,
+          std::string(name) + ": solves");
+    check(near(rs.objective, ps.objective, 1e-9),
+          std::string(name) + ": reduced objective");
+    LpBasis reduced_basis, basis;
+    small.getBasis(reduced_basis);
+    std::vector<double> x;
+    check(host.expandReduced(reduced_basis, small.colValues(),
+                             small.colDuals(), small.rowDuals(), basis,
+                             x) == LpReturn::kOk,
+          std::string(name) + ": expand");
+    check(basis.valid && int(basis.col_status.size()) == m.num_col &&
+              int(basis.row_status.size()) == m.num_row &&
+              int(x.size()) == m.num_col,
+          std::string(name) + ": postsolved basis");
+    LpIndex basic = 0;
+    for (LpBasisStatus st : basis.col_status)
+      basic += st == LpBasisStatus::kBasic;
+    for (LpBasisStatus st : basis.row_status)
+      basic += st == LpBasisStatus::kBasic;
+    check(basic == m.num_row, std::string(name) + ": basic count");
+    double objective = m.offset;
+    for (LpIndex j = 0; j < m.num_col; ++j)
+      objective += m.col_cost[size_t(j)] * x[size_t(j)];
+    check(near(objective, ps.objective, 1e-7),
+          std::string(name) + ": postsolved point");
+    check(original.setBasis(basis) != LpReturn::kError, "set basis");
+    original.solve(r, os);
+    check(os.status == LpStatus::kOptimal &&
+              near(os.objective, ps.objective, 1e-9),
+          std::string(name) + ": clean-up objective");
+    check(os.simplex_iterations <= ps.simplex_iterations / 10,
+          std::string(name) + ": the postsolved basis is (nearly) optimal");
+    host.releaseReduction();
+    check(host.expandReduced(reduced_basis, small.colValues(),
+                             small.colDuals(), small.rowDuals(), basis,
+                             x) == LpReturn::kError,
+          std::string(name) + ": no reduction held");
+  }
+}
+
 // With LP presolve on: the reduction removes rows and columns, the engine
 // solves the reduced LP, the postsolved basis is cleaned up on the original
 // LP by the engine, and the answer is the native solver's.
@@ -114,15 +190,19 @@ void presolvedColdSolves() {
   for (const char* name : names) {
     LpModel m;
     check(readCheckLp(name, m), std::string(name) + ": read");
-    Composite engine, reference;
+    // The reference is the built-in HiGHS simplex, explicitly
+    Composite engine;
+    HighsLpBackend reference;
+    check(reference.setHighsOptionValue("bilevel_simplex_solver", "highs") ==
+                  HighsStatus::kOk &&
+              dynamic_cast<const HighsSimplex*>(
+                  &reference.highs().simplexSolver()) != nullptr,
+          std::string(name) + ": the reference is the built-in simplex");
     setup(engine, m, true);
     setup(reference, m, true);
-    reference.enableNodeLp(false);
     check(!engine.basisValid(), std::string(name) + ": no basis");
     const LpSolveResult a = coldSolve(engine), b = coldSolve(reference);
     const BeersLpNodeStats& s = engine.nodeStats();
-    check(reference.nodeStats().cold_solves == 0,
-          std::string(name) + ": engine off takes no cold request");
     check(b.route == LpSolveRoute::kStandard, std::string(name) + ": ref");
     check(s.cold_solves == 1 && s.cold_shaped == 1,
           std::string(name) + ": offered and shaped");
@@ -652,6 +732,7 @@ int main() {
   // selects it, the routes above it are those of beers-lp as configured.
   beers::core::set_simplex_solver_process_default("highs");
   try {
+    reductionService();
     presolvedColdSolves();
     maximisation();
     infeasibleRoot();
