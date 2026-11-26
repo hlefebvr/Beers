@@ -300,7 +300,7 @@ edit, the large-value result dropped by a matrix edit or a change of
 | run clock (`getRunTime`) | the wrapper: advanced by its wall time |
 | limits | the wrapper: those of the completed request |
 | callbacks and work | the wrapper polls the object's callback at `kCallbackSimplexInterrupt` once per simplex iteration (as the built-in's `bailout`, with `data_out.simplex_iteration_count`), with `cumulativeSyntheticTick`, `cumulativeBuildSyntheticTick` and `cumulativeScanWork` current at each poll; the caller's work stop and interrupt flag act there |
-| run data (invalidated; valid after `kRun`), `called_return_from_optimize_model`, `returnFromHighs` (sizes, consistency and retained-data checks, run clock stopped) | the object, after the call |
+| run data (invalidated; valid after `kRun`), `called_return_from_optimize_model`, `returnFromHighs` (sizes, consistency and retained-data checks, run clock stopped) | the object, after the call; after an answer by the implementation's retained states (answer note `kOwn` or `kUnanswered`) only the size check and the run clock stop of `returnFromHighs` (such an answer touches neither the incumbent LP nor the object's factor) |
 | options, model, edits and their invalidations, ranging, IIS, presolve data, the materialisation rules | the object, for every implementation |
 
 ### Held-back parts and when they are exported
@@ -401,6 +401,17 @@ that touch only `info_` need none.
 
 ### Callers
 
+The MIP's LP relaxation (`HighsLpRelaxation`) holds its `Highs` object
+itself, as upstream does, and builds the request directly: entry
+`kOptimizeLp`, the hints of the solve's class, the start, method, time left,
+cutoff, interrupt flag and, on an LP with routes, its work stop and its
+clock (the object's synthetic ticks). Its per-solve set-up (the option
+overrides of the request and their restore, the callback for the work
+deadline and the interrupt flag) is the request's `set_up` call on an LP
+with routes and is made before the call otherwise, exactly as the adapter
+makes it; its status mapping is the adapter's. Every other LP still goes
+through the adapter:
+
 `HighsLpBackend` builds the request from its `LpSolveRequest` (entry from
 its configuration, hints, time left after its set-up, iteration limit,
 cutoff) and calls `resolve` wherever it solves an LP by simplex: an
@@ -460,6 +471,11 @@ the debug-level assessment and run()'s thread-count check. An LP with an
 infinite cost is refused by the engine's load and solved by the skeleton
 (`handleInfCost`).
 
+The routes keep their own clock: an answer of theirs does not run the
+object's run clock (`getRunTime`); the object's time limits are relative
+to that clock (the set-up writes `time_limit` as the run time plus the time
+left), and only a solve the routes leave reads them.
+
 A drop of the routes' states the object announces (an in-place rewrite,
 an option or external change, scaling) first exports the routes' vectors
 of the last answer into the object, so a reader sees the answer and its
@@ -484,6 +500,27 @@ stay continuous across a rebuild of the simplex solver.
 | `shareSimplexDataFrom` | the adapter's `clone`: the copy shares the engine's LP table |
 | `dropSimplexRetainedStates` | the adapter's option setters and `notifyExternalChange` |
 | `simplexCrossedBounds`, `directSimplexPathAdmissible` | the routes' host (the crossed count is kept exact across bound edits; the large-value scan is cached until a matrix edit) |
+| `getSimplexOwnBasis(basis, handed_out)`, `setSimplexOwnBasis(basis, done)`, `getBasisStatus(var)` | the LP relaxation's basis reads and sets: the tree's bases in the engine's form (below) |
+
+### The implementation's own basis form
+
+The tree keeps its node bases in the neutral `LpBasis`, the form the
+engine's retained states use. Through the object's `HighsBasis` a read cost
+an export and two conversions and a set two conversions, a consistency scan
+and a copy. The interface therefore lets an implementation name an own
+basis form (`ownBasisForm`, an opaque id; the built-in has none), which the
+object hands through as an opaque pointer and never reads:
+
+| call | answer |
+|---|---|
+| `readOwnBasis(basis, handed_out)` | while a retained state holds the object's basis and the object's basis is pending: the statuses the export would write, `valid`, `exact`, and the tag `getBasisTag` would give, written into the caller's basis (handed out: the state is remembered as handed out, as after `getBasisTag`; otherwise a read of the statuses alone, as from `getBasis`); false otherwise, and the caller reads `getBasis()` |
+| `ownBasisStatus(var, status)` | the same, one status, without an export |
+| `beginOwnBasisOffer(basis, converted, consistent)` | `beginBasisOffer` with the tag the basis carries; true when a retained state took an exact basis (with `isBasisConsistent` of its statuses in `consistent`): the object then installs it as `setBasis` installs an exact basis (the consistency check, the flags, `newHighsBasis`) without copying the statuses, which stay pending with the state; false: `converted` holds the basis as a `HighsBasis`, which the object installs as before. `endBasisOffer` follows either way |
+
+Where the implementation has no own form, does not hold the basis or the
+object's basis is not pending, every call falls back to the object's basis,
+so the answers are the same as through `getBasis`, `getBasisTag` and
+`setBasis(basis, tag)`.
 
 `HighsLpBackend::routes()` gives the routes to tests and diagnostics (the
 request dump's engine counters, the routes report); no solve path uses it.
