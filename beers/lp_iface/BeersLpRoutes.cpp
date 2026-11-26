@@ -17,14 +17,10 @@
 
 #include "beers/lp_iface/BeersLpCleanupLane.h"
 #include "beers/lp_iface/BeersLpRoute.h"
-#include "beers/lp_iface/BeersLpRoutesTestHook.h"
 #include "beers/lp_iface/LpRouteTally.h"
 
 // Named, not anonymous: the library is built as a unity build.
 namespace lp_iface_beers_routes {
-
-BeersLpRoutesTestHook routes_test_hook = nullptr;
-
 
 void prepareDense(LpIndex dim, LpSparseVector& v) {
   if (v.dim != dim || static_cast<LpIndex>(v.array.size()) != dim)
@@ -503,8 +499,7 @@ BeersLpRoutes::Outcome BeersLpRoutes::solve(const LpSolveRequest& request,
   const auto whole_start = std::chrono::steady_clock::now();
   host_solve = HostSolve();
   host_solve.whole_start = whole_start;
-  if (lp_iface_beers_routes::routes_test_hook)
-    lp_iface_beers_routes::routes_test_hook();
+  if (test_before_routes_) test_before_routes_();
   const LpCount configured_iteration_limit =
       host_.solveDefaults().iteration_limit;
   const LpCount effective_iteration_limit =
@@ -1051,9 +1046,6 @@ void BeersLpRoutes::failColdStagesForTesting(int stages) {
   route_->test_cold_fail = stages;
 }
 
-BeersLpRoutesTestHook setBeersLpRoutesTestHook(BeersLpRoutesTestHook hook) {
-  using lp_iface_beers_routes::routes_test_hook;
-  const BeersLpRoutesTestHook previous = routes_test_hook;
-  routes_test_hook = hook;
-  return previous;
+void BeersLpRoutes::beforeRoutesForTesting(void (*hook)()) {
+  test_before_routes_ = hook;
 }

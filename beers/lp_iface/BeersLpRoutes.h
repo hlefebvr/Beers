@@ -354,6 +354,11 @@ class BeersLpRoutes {
   // Test hook (fault injection): the cold route discards the solves of
   // these stages (bit 1 << LpColdStage) as declines.
   void failColdStagesForTesting(int stages);
+  // Test hook: `hook` is called by solve after it has taken its start
+  // time, before any route sees the request, so a test can make the
+  // routes spend wall time before they leave or answer it (nullptr, the
+  // default, calls nothing).
+  void beforeRoutesForTesting(void (*hook)());
   // With BEERS_LP_NODE_LP_REPORT set: the lanes' report lines
   // (BEERS_LP_CLEANUP*, BEERS_LP_NODE_*; BeersLpRoutesReport.cpp) to
   // stderr, once; the live workspace's counters join the totals.  The
@@ -404,6 +409,7 @@ class BeersLpRoutes {
   std::unique_ptr<BeersLpRoute> route_;
   std::unique_ptr<BeersLpCleanupLane> clean_;
   bool reported_ = false;
+  void (*test_before_routes_)() = nullptr;
   enum class PendingDrop : uint8_t { kNone, kCleanupLane, kEngines };
   PendingDrop pending_drop_ = PendingDrop::kNone;
   // A declined request is returned unanswered (answerDeclined): status

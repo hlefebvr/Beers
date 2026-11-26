@@ -480,8 +480,8 @@ leave sees their wall on that clock. A request with a deferred set-up takes the 
 wall off the time left in the set-up call itself, and an answer of the
 routes then reads no clock.
 All three set-ups are tested (`BeersObjectLp-routes-wall-on-time-limit`):
-a test-only hook (`setBeersLpRoutesTestHook`,
-`beers/lp_iface/BeersLpRoutesTestHook.h`; no option sets it) makes the
+the test hook `BeersLpRoutes::beforeRoutesForTesting` (per routes
+object, reached through the test's LP; no option sets it) makes the
 routes spend more than the request's time limit before they leave a cold
 request, which then ends at the time limit instead of optimal.
 
