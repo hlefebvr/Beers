@@ -61,9 +61,9 @@ const stepCount = phases.reduce((a, p) => a + p.steps.length, 0);
       </div>
 
       <div>
-        <div class="sec-head"><h2>House rules</h2><p class="lede">The choices that shape everything else, and the conventions that bite anyone reading the code.</p></div>
+        <div class="sec-head"><h2>House rules</h2><p class="lede">What Beers promises, and where it draws the line.</p></div>
         <div class="decisions">
-          {decisions.map(([h, p]) => <div class="decision"><h3>{h}</h3><p>{p}</p></div>)}
+          {decisions.map(([h, p]) => <div class="decision"><h3>{h}</h3><p set:html={p} /></div>)}
         </div>
       </div>
     </div>

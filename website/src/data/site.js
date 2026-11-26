@@ -1,12 +1,10 @@
 // Hand-written site content that is not generated from the repository.
 
 export const decisions = [
-  ["Branch on pairs, never on big-M binaries", "A big-M indicator per follower row gives a weak relaxation and numerics that depend on M. Branching on the pair keeps the LP relaxation exact and the model free of guessed constants."],
-  ["Bilevel presolve never shrinks the instance", "Bilevel reductions pin bounds, change row senses and skip pair registration. Indices stay valid downstream, so there is no bilevel postsolve to get wrong."],
-  ["Budgets in simplex ticks, not seconds", "Heuristic, probe and phase budgets count simplex work instead of wall-clock time, so a serial run reproduces from its seed on any machine and load. The overall time limit stays wall clock, and the parallel tree is not deterministic."],
-  ["A solver-neutral LP layer", "Auxiliary LPs go through an interface with no HiGHS names in it, so another LP solver (CPLEX today) can be plugged in for comparison."],
-  ["Follower rows are internally ≤", "The loader negates ≥ rows. Every sign test taken from the literature has to be flipped."],
-  ["Leader rows never enter a follower certificate", "Leader variable boxes are admissible in a follower certificate; leader rows are not. This is the regime rule."],
+  ["Exact, and checked before it's served", "Each complementarity condition is branched on directly, never linearized with a binary and a guessed big-M constant, so the answer does not depend on a constant you picked. The final point is checked again against the original model; a point that fails is never reported as a solution."],
+  ["Integer variables are relaxed", "Beers solves the continuous linear bilevel problem: integer variables of both levels are treated as continuous. On an instance with integers, the result is the optimum of that continuous problem, not of the integer one, and in general not a bound on it."],
+  ["Serial runs repeat exactly", "Heuristic, probe and phase budgets count simplex work instead of seconds, so a one-thread run repeats exactly from its seed, however loaded the machine is. The time limit stays wall clock, and a run with two or more threads is not deterministic."],
+  ["Open to extension", "The node relaxation and the primal heuristics can be replaced or extended through the C++ API (<code>bilevel_node_relaxation</code>, <code>Solver::add_heuristic</code>) without changing the solver."],
 ];
 
 export const spills = [
