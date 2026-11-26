@@ -428,6 +428,13 @@ again on the iterations and the time the request has left:
      = 2e-8; the declined node LPs end Infeasible two pivots later, as the
      native solver's (replay of 47 dumped declines: 25 of them declined in
      every step from the dumped basis, all 47 are answered).
+     The step's ratio test passes candidates below the threshold
+     (`Input::passSmall`) and goes on flipping. A passed candidate with an
+     infinite range is never flipped, so when the flips take every other
+     candidate the row ends without one although it has one, and its ray
+     leans on that infinite side and proves nothing: such a row takes the
+     same small pivot, from a fresh factor only. A row whose passed
+     candidates are all boxed ends without a candidate as before.
    - **The unproven rows met again from a fresh factor.** A row without a
      ratio-test candidate whose ray passes the absolute rule's tests except
      freshness (section 4.7 of [beers_lp.md](beers_lp.md)) is retried from

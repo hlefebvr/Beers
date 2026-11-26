@@ -5498,10 +5498,20 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
     rebuildInfeasibility();
     return LoopStep::kContinue;
   }
-  if (rt == RatioTest::kRejected && lastResort_ && factor_.numUpdates() == 0) {
+  // The standalone step passes the candidates below the pivot threshold;
+  // when one of them has an infinite range, the bound flips can take every
+  // other candidate and the row ends without one although it has one (its
+  // ray leans on that infinite side and proves nothing).  Such a row takes
+  // the small pivot of a rejected row below.
+  bool passedUnbounded = false;
+  if (rt == RatioTest::kNoCandidate && lastResort_ && factor_.numUpdates() == 0)
+    for (int32_t j : ratio_.passed())
+      if (!(s.upper[size_t(j)] - s.lower[size_t(j)] < kLpInf)) passedUnbounded = true;
+  if ((rt == RatioTest::kRejected || passedUnbounded) && lastResort_ && factor_.numUpdates() == 0) {
     // The recovery chain's standalone step, from a fresh factor: the row's
     // candidates are all below the pivot threshold, so take its largest one
     // down to the update tolerance rather than leave the row unresolved.
+    const RatioTest::Input first = in;
     in.pivotAbs = tol_.updatePivot;
     in.pivotRel = 0;
     in.passSmall = false;
@@ -5510,7 +5520,8 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
       smallPivotTaken_ = true;
       return LoopStep::kNext;
     }
-    rt = RatioTest::kRejected;
+    // Otherwise the row ends as the first ratio test left it.
+    rt = passedUnbounded ? ratio_.run(first) : RatioTest::kRejected;
   }
   if (rt == RatioTest::kRejected) {
     ++counters_.rejectedRows;

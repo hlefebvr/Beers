@@ -83,7 +83,8 @@ class RatioTest {
   // cost turns (or already is) wrong-signed, within tolH.
   const std::vector<int32_t>& group() const { return group_; }
   // Candidates passed below the pivot threshold (Input::passSmall;
-  // kEntering only): their reduced costs may turn wrong-signed by the step.
+  // kEntering and kNoCandidate): on kEntering their reduced costs may turn
+  // wrong-signed by the step.
   const std::vector<int32_t>& passed() const { return passed_; }
   int passes() const { return passes_; }
   int candidates() const { return numCandidates_; }

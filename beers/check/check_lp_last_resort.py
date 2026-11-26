@@ -35,9 +35,16 @@ standard solver gives and, for Optimal, its objective.
       the recovery chain leaves it unanswered and the tolerance claim after
       the chain answers it (proof=tolerance: no point within a radius of
       about 1e12 of the unbounded sides); the standard solver: Infeasible.
+  integer-tree-enigma-0.500000-seed1.blpd     pivot rejected: a fixed
+      basic column 4.4e-6 above its bound at an optimal vertex; the leaving
+      row's candidates are below the pivot threshold, the largest one (the
+      logical of a row with an infinite side, |alpha| = 9.5e-8 scaled) among
+      them; the standalone step passed it, flipped the bounded rest and was
+      left without a candidate; it takes the small pivot instead; the standard
+      solver: Optimal, the same objective.
 
-The exact rules answer the first five (proof=exact or certified), the
-tolerance claim the last one.
+The exact rules answer the Infeasible cases (proof=exact or certified)
+except tree-neos-3754480-nidda_0_100, which the tolerance claim answers.
 
 One case is a lambda-cleanup LP, replayed in the cleanup lane's
 configuration and answered by the first attempt (no recovery step):
@@ -68,6 +75,7 @@ CASES = [
     ("integer-tree-satellites1-25_50_50.blpd", "Infeasible", "unproven_infeasible"),
     ("integer-tree-general20-30-10-20-20-1.blpd", "Infeasible", "unproven_infeasible"),
     ("tree-neos-3754480-nidda_0_100.blpd", "Infeasible", "unproven_infeasible", "tolerance"),
+    ("integer-tree-enigma-0.500000-seed1.blpd", "Optimal", "pivot_rejected"),
     ("cleanup-neos-3754480-nidda_0_100.blpd", "Optimal", "-", "-", "lane"),
 ]
 
