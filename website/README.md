@@ -47,13 +47,19 @@ pick this repository, then:
 | Build command | `npm run build` |
 | Build output directory | `dist` |
 | Build watch paths, include | `website/*`, `beers/docs/*` |
+| Environment variable (production and preview) | `NODE_VERSION` = an exact version ≥ 22.23.4, e.g. `22.23.5` |
+
+`.node-version` says only `22`; without `NODE_VERSION` the build image may pick an
+older 22.x than `package.json` allows.
 
 The build reads `beers/docs/` from outside the root directory; Cloudflare checks
 out the whole repository, so this works. The watch paths keep solver-only commits
 from triggering site builds. Every other branch gets a preview URL.
 
 To keep the site private until the paper is submitted, put
-*Zero Trust → Access → Applications* in front of the `*.pages.dev` hostname with a
+a self-hosted *Zero Trust → Access → Applications* app in front of both
+`<project>.pages.dev` and `*.<project>.pages.dev` (the wildcard alone leaves the
+production hostname open; the bare hostname alone leaves previews open), with a
 policy that allows only your group's email addresses. Remove it, and add a custom
 domain, when the repository goes public.
 
