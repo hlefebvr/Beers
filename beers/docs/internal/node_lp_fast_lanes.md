@@ -6,7 +6,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 > **Record of removed code.** The mechanisms this note describes lived in the fork's
 > former simplex tuning and are gone: the in-tree LP solver is pristine HiGHS 1.15.1 plus
 > work counters, three correctness fixes and the bilevel/MIP functionality
-> ([untuned_lp_side.md](untuned_lp_side.md)). The tuning-specific symbols, options and
+> ([untuned_lp_side.md](../untuned_lp_side.md)). The tuning-specific symbols, options and
 > environment knobs it names no longer exist.
 
 # node_lp_fast_lanes narrative moved from core lp_data/simplex source comments
@@ -112,7 +112,7 @@ backstop off for that one solver. It kept freezing alive on cap6000 and
 ic97, but end-to-end it measured within noise (set50 time 1.001, tl43
 time-limit node rate 1.019 with seed spread 0.990-1.075, nothing newly solved;
 neos-950242 slower on every seed) and was removed on 2026-10-17; see
-[measured negatives](measured_negatives.md#node-lp-matrix-bookkeeping).
+[measured negatives](../measured_negatives.md#node-lp-matrix-bookkeeping).
 Both remaining guards belong to the tuned `highs` LP backend: the relaxation
 feeds the warm `resolveLp` re-solves to
 `HighsLpBackend::sampleNodeResolveIterations`, and the backstop runs in

@@ -7,7 +7,7 @@ speedup or a commitment to replace HiGHS's simplex implementation.
 Everything this plan built sat inside the tuned `highs` LP backend (the
 fork's `HEkk`/`Highs`) and is gone: the in-tree LP solver is pristine HiGHS
 1.15.1 plus work counters, three correctness fixes and the bilevel/MIP
-functionality ([untuned_lp_side.md](untuned_lp_side.md)).
+functionality ([untuned_lp_side.md](../untuned_lp_side.md)).
 
 ## First milestone: capture, replay, and scoped measurement
 
@@ -99,7 +99,7 @@ per-solve work (solve-error checks, basic-value computations, row-wise matrix
 rebuilds) behind separate gates, with measured applicability; its two
 rounding-changing gates (primal delta, perturbed-dual reuse) were removed on
 2026-10-16 as inert in a seed-paired set50 evaluation
-([measured negatives](measured_negatives.md#node-lp-matrix-bookkeeping)).
+([measured negatives](../measured_negatives.md#node-lp-matrix-bookkeeping)).
 [Ordered row PRICE in `computeDual`](node_lp_dual_row_price.md) prices
 reconstruction through the resident row matrix, and the
 [positioned partition update](node_lp_ar_position_update.md) removes the
@@ -159,7 +159,7 @@ triggered by measured workload properties. The removed explicit-inverse
 dense kernel in [dense_kernel.md](dense_kernel.md) never recorded a win;
 revisiting a different dense kernel needs a stated difference and measurement.
 The rejected node-block decomposition and other negatives in
-[measured_negatives.md](measured_negatives.md) remain relevant.
+[measured_negatives.md](../measured_negatives.md) remain relevant.
 
 Build a separate node-LP backend only if the measurements show substantial
 remaining costs that incremental changes cannot reasonably remove. Its
@@ -190,7 +190,7 @@ optimizations. The first PR establishes the measurement tool; it makes no
 solver speedup claim. Subsequent PRs each contain one measured optimization
 or a separately justified backend experiment.
 
-Related: [LP groundwork](lp_groundwork.md),
+Related: [LP groundwork](../lp_groundwork.md),
 [node-LP fast lanes](node_lp_fast_lanes.md),
-[solver options](solver_options.md), and
-[row-active branching contracts](implementation_details.md).
+[solver options](../solver_options.md), and
+[row-active branching contracts](../implementation_details.md).

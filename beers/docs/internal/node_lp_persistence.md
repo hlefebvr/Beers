@@ -3,13 +3,13 @@
 > **Record of removed code.** The mechanism this note describes lived in the fork's
 > former simplex tuning and is gone: the in-tree LP solver is pristine HiGHS 1.15.1 plus
 > work counters, three correctness fixes and the bilevel/MIP functionality
-> ([untuned_lp_side.md](untuned_lp_side.md)). The tuning-specific symbols, options and
+> ([untuned_lp_side.md](../untuned_lp_side.md)). The tuning-specific symbols, options and
 > environment knobs it names no longer exist.
 
 This is the "specialize incrementally inside HiGHS" step of the
 [node-LP performance plan](node_lp_performance_plan.md): fixed per-solve work
 in `HEkk` that a bounds-only warm re-solve of the resident node LP repeats
-although its inputs have not changed. Each mechanism has a separate environment gate; [solver options](solver_options.md) has the
+although its inputs have not changed. Each mechanism has a separate environment gate; [solver options](../solver_options.md) has the
 rows. Measurements are local (2026-10-15, Mac, heavily loaded by other jobs)
 and are not a curated-benchmark result.
 
@@ -94,7 +94,7 @@ final rebuild's perturbed duals), changed rounding and were removed on
 2026-10-16 after a seed-paired set50 evaluation found them neutral or inert
 (pooled 0.997 and 1.001; the latter left 40/40 trees identical). The
 measurements below still name them as historical evidence; see
-[measured negatives](measured_negatives.md#node-lp-matrix-bookkeeping).
+[measured negatives](../measured_negatives.md#node-lp-matrix-bookkeeping).
 The opt-in tree-wide freeze guard (sample the frozen-randvec guard on warm
 tree solves only, with no HEkk backstop on the resident LP; it changed
 tie-breaking) was removed on 2026-10-17 after the set50 and tl43
@@ -204,7 +204,7 @@ cost there because restore solves dominate that tree.
 
 > **Internal relaxation.** `mip-lp` (`-r mip-lp`) here is internal and experimental: since
 > 2026-11-26 (issue #105) it runs only with `BEERS_ALLOW_MIP_LP=1`
-> ([solver_options.md](solver_options.md#diagnostics-and-internal-transport)). The
+> ([solver_options.md](../solver_options.md#diagnostics-and-internal-transport)). The
 > runs of it recorded in this file predate the switch; to repeat one, set it.
 
 - 25 solved instances (10 xuLarge, enigma-0.5, 2AP05-1, interdiction40-7,
@@ -235,7 +235,7 @@ noise). The tree freeze guard measured a pooled time-limit node-rate gain
 of 7.8% with solved-instance time neutral (1.001), driven by one instance;
 the time-limit-heavy tl43 check found 1.019 (seed spread 0.990-1.075) and no
 newly solved instance, and the knob was removed on 2026-10-17
-([measured negatives](measured_negatives.md#node-lp-matrix-bookkeeping)).
+([measured negatives](../measured_negatives.md#node-lp-matrix-bookkeeping)).
 
 ## Not done
 
