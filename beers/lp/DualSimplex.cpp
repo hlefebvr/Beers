@@ -322,7 +322,11 @@ namespace {
 constexpr double kPerturbPsi = 1e-5;
 }  // namespace
 
-DualSimplex::DualSimplex() : cfg_(Config::defaults()) {}
+namespace {
+std::atomic<uint64_t> engineSerials{0};
+}
+
+DualSimplex::DualSimplex() : cfg_(Config::defaults()) { serial_ = ++engineSerials; }
 
 bool DualSimplex::load(const LpModel& model, std::string* why) {
   loaded_ = false;

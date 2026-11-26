@@ -312,3 +312,72 @@ TEST_CASE("beers-simplex-basis-condition", "[beers_simplex_services]") {
   REQUIRE(std::isfinite(live_exact));
   REQUIRE(std::fabs(live_exact - own_exact) <= 1e-6 * own_exact);
 }
+
+// The statistics record of the last solve: valid after a solve, the
+// solve's own iterations (a second solve does not add the first one's),
+// factor builds, fill and basis matrix entries; the engine measures no
+// densities. The report prints the record.
+TEST_CASE("beers-simplex-stats", "[beers_simplex_services]") {
+  Highs h;
+  select(h, "beers-lp");
+  const HighsSimplexStats& stats = h.getSimplexStats();
+  REQUIRE(!stats.valid);
+  load(h, "adlittle", false);
+  REQUIRE(h.setOptionValue("presolve", "off") == HighsStatus::kOk);
+  REQUIRE(h.run() == HighsStatus::kOk);
+  REQUIRE(stats.valid);
+  REQUIRE(stats.iteration_count > 0);
+  REQUIRE(stats.iteration_count == h.getInfo().simplex_iteration_count);
+  REQUIRE(stats.num_invert > 0);
+  REQUIRE(stats.last_invert_num_el > 0);
+  REQUIRE(stats.last_factored_basis_num_el >= h.getNumRow());
+  REQUIRE(stats.col_aq_density == 0);
+  REQUIRE(stats.row_DSE_density == 0);
+  // A warm re-solve after a cost change: its own iterations only
+  const double cost = h.getLp().col_cost_[0];
+  REQUIRE(h.changeColCost(0, cost + 100) == HighsStatus::kOk);
+  REQUIRE(h.run() == HighsStatus::kOk);
+  REQUIRE(stats.valid);
+  REQUIRE(stats.iteration_count == h.getInfo().simplex_iteration_count);
+  // The presolved run: the record is of the clean-up solve of the
+  // original LP, the last solve
+  Highs p;
+  select(p, "beers-lp");
+  load(p, "adlittle", false);
+  REQUIRE(p.run() == HighsStatus::kOk);
+  REQUIRE(p.getSimplexStats().valid);
+  REQUIRE(p.getSimplexStats().iteration_count <=
+          p.getInfo().simplex_iteration_count);
+  const std::string file = "beers-simplex-stats.txt";
+  std::FILE* f = std::fopen(file.c_str(), "w");
+  REQUIRE(f != nullptr);
+  h.reportSimplexStats(f);
+  std::fclose(f);
+  f = std::fopen(file.c_str(), "r");
+  REQUIRE(f != nullptr);
+  char buffer[4096];
+  const size_t got = std::fread(buffer, 1, sizeof(buffer) - 1, f);
+  std::fclose(f);
+  std::remove(file.c_str());
+  buffer[got] = 0;
+  REQUIRE(std::string(buffer).find("iteration_count") != std::string::npos);
+  REQUIRE(std::string(buffer).find("valid                      = 1") !=
+          std::string::npos);
+}
+
+// Under simplex_strategy = primal the record counts the solve's
+// iterations whichever loop made them (the engine counts its primal
+// iterations apart from its dual ones).
+TEST_CASE("beers-simplex-stats-primal", "[beers_simplex_services]") {
+  Highs h;
+  select(h, "beers-lp");
+  load(h, "afiro", false);
+  REQUIRE(h.setOptionValue("presolve", "off") == HighsStatus::kOk);
+  REQUIRE(h.setOptionValue("simplex_strategy", kSimplexStrategyPrimal) ==
+          HighsStatus::kOk);
+  REQUIRE(h.run() == HighsStatus::kOk);
+  REQUIRE(h.getSimplexStats().valid);
+  REQUIRE(h.getInfo().simplex_iteration_count > 0);
+  REQUIRE(h.getSimplexStats().iteration_count ==
+          h.getInfo().simplex_iteration_count);
+}

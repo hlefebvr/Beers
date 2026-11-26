@@ -745,6 +745,7 @@ the built-in's work clocks) pin their process the same way.
 | `putIterate` / `getIterate` | an engine checkpoint of the live state; restored as the live state when the LP is unchanged in structure, else its basis is the start of the next solve |
 | clocks | `cumulativeSyntheticTick` = the engine's iteration solve work at the node route's calibration (`kBeersLpTickScale`), its own solves' and the routes' answers' together (the routes charge each answer all-in: its iterations, refactors and pricing at that scale, the same charge the caller's effort clock books); `cumulativeBuildSyntheticTick` = the basis-matrix entries of each basis installed for the object (`formBasisAndFactor`); refactors inside a solve and pricing scans are not booked apart (`cumulativeScanWork` stays 0) |
 | `hasInvert` and the services on it | never for the presolved LP: a factor of the presolved LP (after a presolved solve whose postsolve fails, say) is not served for the incumbent LP |
+| statistics (`stats`, `reportStats`) | the record of the last solve of this implementation (`HighsSimplexStats`, as the built-in keeps one per simplex solve): `valid`, the solve's iterations (its attempts together), its factor builds (a basis install's build counts to the next solve), the fill of the last build (entries of L and U and the pivots), the entries of the basis matrix it ended with; the four densities are 0 (the engine does not measure the densities of its FTRAN, BTRAN, PRICE and DSE results). The routes' answers are solves of their own engines and are not in the record. Updated at each work charge, so a reference to the record taken before a solve reads the solve after it. The report prints the record (`HighsSimplexStats::report`) |
 | `retainedDataOk`, `factorRowCompatible` | true unless a live factor has another row count |
 
 Unavailable, answered as such:
@@ -754,7 +755,6 @@ Unavailable, answered as such:
 | dual edge weights (`getDualEdgeWeights`) | `nullptr`, as the routes answer when the engine holds the state |
 | primal phase 1 duals (`getPrimalPhase1Dual`) | an empty vector (its only reader, in `HighsIis`, sits behind a constant-false assertion) |
 | hot start (`getHotStart`) | a record with `valid = false` |
-| simplex statistics (`getSimplexStats`, `reportSimplexStats`) | a record with `valid = false`; the report says statistics are not available |
 | the factor pivot threshold handed to the post-postsolve clean-up | none (`pivotThresholdAfterSolve` false) |
 
 ## What goes through the interface so far

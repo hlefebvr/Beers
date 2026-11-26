@@ -275,8 +275,8 @@ HighsModelStatus modelStatusOfRoute(const LpStatus status) {
 BeersSimplex::BeersSimplex() {
   dual_ray_.clear();
   primal_ray_.clear();
-  no_stats_.initialise();
-  no_stats_.valid = false;
+  stats_.initialise();
+  stats_.valid = false;
 }
 
 BeersSimplex::~BeersSimplex() = default;
@@ -335,6 +335,7 @@ void BeersSimplex::chargeWork() {
   // The node route's calibration: one engine tick costs about the wall of
   // one built-in tick.
   ticks_ += meter_.charge(ds_->factor().iterationWork()) * kBeersLpTickScale;
+  noteSolveStats();
 }
 
 bool BeersSimplex::pollCallback(void* data, LpCount iterations) {
@@ -1516,9 +1517,7 @@ HighsStatus BeersSimplex::getIterate(HighsLp& lp, HighsBasis& basis) {
 }
 
 void BeersSimplex::reportStats(FILE* file) const {
-  if (file)
-    std::fprintf(file, "Simplex statistics: not available with "
-                       "bilevel_simplex_solver = beers-lp\n");
+  if (file) stats_.report(file, "Beers LP engine");
 }
 
 bool BeersSimplex::retainedDataOk(const HighsLp& /*lp*/) const { return true; }

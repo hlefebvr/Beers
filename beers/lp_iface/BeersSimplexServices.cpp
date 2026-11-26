@@ -219,3 +219,52 @@ double BeersSimplex::routesBasisCondition(const HighsLp& lp) const {
   }
   return norm_b * *std::max_element(column_sum.begin(), column_sum.end());
 }
+
+// The statistics record of the last solve, as the built-in keeps it of
+// each simplex solve: valid, its iterations, its factor builds, the fill
+// of the last build (entries of L and U and the pivots) and the entries of
+// the basis matrix at the last build. The engine measures no densities of
+// its solves; those stay 0 (as initialised). Called at every work charge,
+// which is at the end of every engine solve of this implementation (and
+// at its polls): the
+// first charge of a solve takes as its base the totals of the solve
+// before, which no engine work separates from it but basis installs,
+// whose builds count to the next solve. The routes' answers are solves of
+// the routes' own engines and are not in the record.
+void BeersSimplex::noteSolveStats() {
+  StatsTotals now;
+  // Dual and primal iterations (primal phase 1 counts with the primal)
+  now.iterations = int64_t(ds_->counters().iterations) +
+                   int64_t(ds_->counters().primalIterations);
+  now.builds = int64_t(ds_->factor().refactorBuilds());
+  if (stats_engine_ != ds_->serial()) {
+    // A new engine (the old one was dropped): its totals start at 0
+    stats_engine_ = ds_->serial();
+    stats_seen_ = StatsTotals();
+    stats_key_ = -1;
+  }
+  const int64_t key = counts_.solves + counts_.direct;
+  if (key != stats_key_) {
+    stats_key_ = key;
+    stats_base_ = stats_seen_;
+  }
+  // The basis matrix entries are those of the last build: counted again
+  // only when there was one (a poll charges once per iteration)
+  const bool built = now.builds != stats_seen_.builds || !stats_.valid;
+  stats_seen_ = now;
+  stats_.valid = true;
+  stats_.iteration_count = HighsInt(now.iterations - stats_base_.iterations);
+  stats_.num_invert = HighsInt(now.builds - stats_base_.builds);
+  stats_.last_invert_num_el = HighsInt(ds_->factor().lastRefactorFill());
+  if (!built) return;
+  double entries = 0;
+  if (loaded_lp_ && loaded_lp_->a_matrix_.isColwise()) {
+    const HighsLp& lp = *loaded_lp_;
+    for (const int32_t v : ds_->basicHeader())
+      entries += v < int32_t(lp.num_col_)
+                     ? double(lp.a_matrix_.start_[size_t(v) + 1] -
+                              lp.a_matrix_.start_[size_t(v)])
+                     : 1.0;
+  }
+  stats_.last_factored_basis_num_el = HighsInt(entries);
+}
