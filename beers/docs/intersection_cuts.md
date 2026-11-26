@@ -532,19 +532,6 @@ capture this without paying interKP's 1.23x or OR's 1.26x -- OR loses
 115% more nodes when node cuts are removed, so the two halves of such a
 gate must fire independently.  Not built or measured.
 
-### 6.6 Backlog
-
-Carried over from the extension list of the former `architecture_flow.html`
-(issue #106); not built or measured.
-
-- **Row ⊥ dual intersection cuts: the remaining row-pair configurations.**
-  The item asked to extend the Balas separator to the row-pair
-  configurations it does not cover, without naming them. What it covers
-  today: a violated row pair (its logical is basic, since a nonbasic logical
-  means a zero residual) with the dual basic or nonbasic at a committed upper
-  bound (the violated-pair collection in `HighsComplementarityCuts.cpp`).
-  Establish which configurations remain before building anything.
-
 ---
 
 ## References

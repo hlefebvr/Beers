@@ -600,8 +600,8 @@ namespace beers
       // the built model before Highs::run().  (open items: the backlog in
       // docs/ll_presolve_spec.md, section 8; the rest of the extension list
       // of the old architecture_flow.html went to the backlogs of
-      // sd_architecture.md, compl_probe.md, intersection_cuts.md and
-      // branching_policies.md, issue #106)
+      // sd_architecture.md, compl_probe.md and branching_policies.md,
+      // issue #106)
       // ---------------------------------------------------------------------
       void
       derive_dual_facts();
