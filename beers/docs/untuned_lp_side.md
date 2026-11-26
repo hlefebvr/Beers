@@ -3,7 +3,8 @@
 The in-tree HiGHS LP solver (`highs/simplex`, `highs/lp_data`, `highs/util`
 and `highs/Highs.h`) is pristine HiGHS 1.15.1 (`04024d701f`) plus exactly the
 fork code below. It carries none of the fork's former simplex tuning. Every
-LP of the solver runs on it through the HiGHS adapter `HighsLpBackend`; the
+LP of the solver is a solver object of its own, solved through the
+per-solve recipe `BeersObjectLp`; the
 LPs that carry routed hints are by default answered in part by Beers LP, the
 node engine on top ([beers_lp.md](beers_lp.md)), and
 `bilevel_simplex_solver=highs` (`--simplex highs`, or `--preset literature`) leaves every LP to this
@@ -38,7 +39,7 @@ option the two tests are not registered.
 
 ## What this means outside the LP side
 
-- `HighsLpBackend` uses `optimizeLp()` for every `kOptimizeLp` request and
+- `BeersObjectLp` uses `optimizeLp()` for an LP with that entry and
   `setOptionValue` for options; `HighsBasis` carries no payload, so
   `fromHighsBasis` returns none and `toHighsBasis` drops any.
 - There are no simplex tuning options or environment knobs: `highs/simplex`,
@@ -102,7 +103,7 @@ they are; a refit is a measured change of its own.
 | `kBeersLpTickScale` | 0.59 | `lp_iface/BeersLpEditLog.h`, `BeersLpRoute.cpp` `chargeEffort` | native wall per tick |
 | `kBeersLpTickCap`, `kBeersLpTickCapMinIterations` | see header | `BeersLpEditLog.h`, `BeersLpRoute.cpp` `chargeEffort` (cap against the backend's observed native ticks per iteration) | tuned native ticks per iteration |
 | cleanup-lane charge (`WorkMeter`, unscaled) | -- | `BeersLpCleanupLane.cpp` | tuned native ticks per wall second on the median cleanup tree |
-| `kAuxTicksPerScanEntry`, `kAuxTicksPerPresolveWork`, `kAuxTicksPerPostsolveWork`, `kAuxTicksPerLoadEntry`, `kAuxTicksPerLoadCall` | 0.36, 39, 0.85, 15, 980 | `HighsLpBackend.h` (`auxiliaryExtraWork`, `noteLoad`) | tuned ticks the auxiliary LPs book per wall second |
-| PADM policy weights (`kBuildTicksPerPolicyTick`, `kPolicyTicksPerScanEntry`, `kPolicyTicksPerPresolveWork`, `kPolicyTicksPerPostsolveWork`) | 64, 0.25, 26, 0.73 | `beers/lp_iface/HighsLpBackend.h` (`blockWorkOf`) | tuned PADM block-solve wall |
+| `kAuxTicksPerScanEntry`, `kAuxTicksPerPresolveWork`, `kAuxTicksPerPostsolveWork`, `kAuxTicksPerLoadEntry`, `kAuxTicksPerLoadCall` | 0.36, 39, 0.85, 15, 980 | `BeersObjectLp.h` (`effort`, `noteLoad`) | tuned ticks the auxiliary LPs book per wall second |
+| PADM policy weights (`kBuildTicksPerPolicyTick`, `kPolicyTicksPerScanEntry`, `kPolicyTicksPerPresolveWork`, `kPolicyTicksPerPostsolveWork`) | 64, 0.25, 26, 0.73 | `beers/lp_iface/BeersObjectLp.h` (`blockWorkOf`) | tuned PADM block-solve wall |
 | `det_ticks_per_sec()` (`BEERS_TICKS_PER_SEC`) | 2.1e8 | `beers/core/det_effort.hpp`: every deterministic budget | historical HEkk calibration |
 | DVS tick weight and the λ-probe work units | 0.23, see source | `beers/core/dual_vertex_search.cpp`, `beers/mip/HighsLambdaProbe.cpp` | tuned trajectories |

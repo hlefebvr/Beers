@@ -156,7 +156,7 @@ it.
 ## 4. Clocks
 
 `outcome.work` is the work of every LP the solve ran for the node's bound and point, in LP
-work units (`LpSolverInterface::effort()`; on the HiGHS backend the synthetic tick,
+work units (`BeersObjectLp::effort()`; the solver object's synthetic tick,
 [determinism.md](determinism.md)). The lambda probe's gates read it. Work spent in
 `branchingDuals` is not part of it. `cumulativeWork()` is monotone over the instance's life;
 the barrier loop's deterministic ramp-up gate reads the master's. Iterations go to the
@@ -313,7 +313,7 @@ Register it before the solve. A program that links the library calls
 handicaps, registered the same way.
 
 **Stage B, your own branching lambda.** Replace `branchingDuals` with your own lambda solve
-(an LP from `createLpSolver()`, the neutral layer in `beers/lp_iface/`) and return `kRanked`.
+(an LP on its own solver object, `BeersObjectLp` in `beers/lp_iface/`) and return `kRanked`.
 This changes only the choice of pairs: the tree changes but stays correct.
 
 **Stage C, your own point lambda.** After the inner `evaluate`, copy the point, overwrite

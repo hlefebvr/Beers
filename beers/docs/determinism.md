@@ -188,8 +188,8 @@ A wall-calibrated engine model (the tick calibration) and a separate gate clock 
 **Merged into the LP-interface tree (#25, 2026-10-18).**  #27's fixes were
 written against the raw `Highs` polish of the bilevel branch (PR #31).  In
 this tree the polish is an auxiliary LP behind the solver-neutral
-`LpSolverInterface`, so they now apply through the interface on every
-backend:
+LP interface of that time (since 2026-11-26 an LP on its own solver
+object), so they apply to it on every simplex solver:
 
 - every `LpSolveRequest` limit is relative to that solve (the HiGHS backends
   offset `time_limit` by the instance's run clock and restore it), so the
@@ -620,7 +620,7 @@ one L3 group; pin-node-lp report on the auxiliary-LP clock):
   (`cumulativePostsolveWork`): the reductions undone, the 8-byte words of
   reduction data read back and the nonzeros of the row-activity recompute.
   Counted, never timed; no HiGHS decision reads them.
-- `HighsLpWork::kAuxiliary` (`HighsLpBackend::setWorkAccounting`, set by `make_aux_lp`): `effort()` adds
+- `BeersLpWorkClock::kAuxiliary` (`BeersObjectLp::setWorkClock`, set by `make_aux_lp`): `effort()` adds
   0.36 ticks per scan entry (`Highs::cumulativeScanWork`, the PADM scan-work counter of 2026-11-10),
   39 per presolve unit and 0.85 per postsolve unit
   (`kAuxTicksPerScanEntry`, `kAuxTicksPerPresolveWork`,
@@ -685,7 +685,7 @@ Panel P1 (2026-11-16), `-t 300 -j 1`, seeds 0-4, paired base `817a93496` vs fix,
 Every load into an auxiliary LP (`passModel` of a whole model, `addRows`,
 `addCols`, `clone`) now books `kAuxTicksPerLoadEntry` = 15 ticks per
 nonzero, row and column handed over plus `kAuxTicksPerLoadCall` = 980 per
-call (`HighsLpBackend::noteLoad`, `loadWork()`). A load happens between
+call (`BeersObjectLp::noteLoad`, `loadWork()`). A load happens between
 solves, so no solve's own work changes; a budget sees it where its
 baseline predates the load:
 
@@ -732,9 +732,9 @@ seed).
 ## PADM block presolve and postsolve (2026-11-16)
 
 PADM's blocks are outside `make_aux_lp` (a continuous linear block is an
-LP-interface instance from `make_lp_from` with `HighsLpWork::kBlock`, a MIP or QP block a raw `Highs`
+LP on its own solver object from `make_lp_from` with `BeersLpWorkClock::kBlock`, a MIP or QP block a raw `Highs`
 model); their measure
-is the block work (`HighsLpBackend::blockWorkOf`, formerly `padm_work`; since
+is the block work (`BeersObjectLp::blockWorkOf`, formerly `padm_work`; since
 2026-11-10: update + build / 64 + 0.25 x scan entries, priced at
 the policy rate), read by `synthetic_ticks()` (the root and node run
 budgets) and by the per-solve clamp. A block's cold first solve presolves,

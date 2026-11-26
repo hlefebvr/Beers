@@ -267,7 +267,7 @@ implements over the node relaxation's joint LP (`JointLpPointService`,
 `HighsLpRelaxation::faceCanonicalPoint`). A node relaxation without a joint LP
 ([node_relaxation.md](node_relaxation.md)) gives the strategy no LP service, and the strategy
 proposes the node point. The face
-LP is an `LpSolverInterface` instance built with the MIP's node-LP engine options (`createRoutedLpSolver`). Every solve carries the MIP's remaining time, the
+LP is an LP on its own solver object built with the MIP's node-LP engine options (`BeersObjectLp::setUpRouted`). Every solve carries the MIP's remaining time, the
 relaxation's remaining work deadline and an iteration limit (`BEERS_FACE_CANON_ITERS`,
 20000). On `highs` it is hinted so that the backend's Beers LP cleanup lane may answer it.
 

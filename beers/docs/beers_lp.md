@@ -5,21 +5,22 @@ Beers LP is a sparse bounded dual simplex of our own. Its routes
 tree's node LPs and their separation re-solves, the root LP's re-solves
 after its first solve, the root complementarity probe, the λ-cleanup and
 face auxiliary LPs, and the hinted classes of the controls below. They
-live behind the solver object of the HiGHS adapter `HighsLpBackend`, inside
-the engine implementation of its simplex solver (`BeersSimplex`,
-[simplex_interface.md, Routes at the
+live behind an LP's solver object, inside the engine implementation of its
+simplex solver (`BeersSimplex`, [simplex_interface.md, Routes at the
 seam](simplex_interface.md#routes-at-the-seam)): an LP that carries routed
-hints is an adapter whose solver object has the routes' class, and every
-request of it goes through `Highs::resolve`, where the routes see it
-first. What they do not take, and every solve of every other solver object
+hints is a solver object with the routes' class, solved through the
+per-solve recipe `BeersObjectLp`, and every request of it goes through
+`Highs::resolve`, where the routes see it first. What they do not take, and every solve of every other solver object
 of the run (the simplex clean-up after an interior point solve, the solves
 inside the object's presolve flow, sub-MIPs, auxiliary objects), is
 answered by the engine as the object's own simplex solver, or left
 unanswered; no solve enters the built-in simplex. The engine is the
 default simplex solver (`bilevel_simplex_solver=beers-lp`;
-`bilevel_simplex_solver=highs` builds the adapter without a class and the
+`bilevel_simplex_solver=highs` builds every LP without a class and the
 built-in simplex in every object). Until 2026-11-25 the routes sat in a
-composite LP backend (`BeersLpBackend`) over the adapter; this document's
+composite LP backend (`BeersLpBackend`) over the HiGHS adapter of the
+former LP interface (both deleted; every LP is now a solver object of its
+own); this document's
 "standard backend" or "standard solver" is the object's own solve, and
 "the composite" in the history below names those routes. The routes
 block's row `engine simplex in solver objects` counts the object's own
@@ -46,7 +47,7 @@ Where the rest lives:
 | topic | document |
 |---|---|
 | engine contract: result statuses, LP form, minor LU, epochs, the dual iteration, shifts, phase 1, certificates, edits, checkpoints, engine files | [beers_lp_design.md](beers_lp_design.md) (cited from the code by section number) |
-| neutral interface surface the routes use (hints, route tag, hinted checkpoints, start tags, retained bytes) | [lp_solver_interface.md](lp_solver_interface.md#node-engine-routes) |
+| neutral surface the routes use (hints, route tag, hinted checkpoints, start tags, retained bytes) | [simplex_interface.md](simplex_interface.md#object-methods) |
 | every knob with its default, its contract and its evidence | [solver_options.md](solver_options.md#node-lp-engine-beers_lp_) |
 | every rejected idea with its numbers | [measured_negatives.md](measured_negatives.md) |
 | the audit plan's status and the campaign record | [beers_lp_completion.md](beers_lp_completion.md) |
@@ -63,12 +64,11 @@ repository and are not part of this repository.
 ### 1.1 Layers
 
 ```
-MIP / bilevel layer      HighsLpRelaxation, HighsLambdaCleanup, face lane, probe
-        |  request hints, LpSolveResult::route, saveIterateForHints,
-        |  keepStart / releaseStart / preferStart, retainedBytes, deferDualExport
-LpSolverInterface        neutral surface, no-op defaults for other backends
-        |
-HighsLpBackend           the HiGHS adapter: the request in a BeersSimplexRequest
+MIP / bilevel layer      HighsLpRelaxation, HighsLambdaCleanup, face lane, probe,
+        |                auxiliary and PADM block LPs
+        |  request hints, LpSolveResult::route, retained iterate,
+        |  keepStart / releaseStart / preferStart, retainedBytes, deferred duals
+BeersObjectLp            the per-solve recipe: the request in a BeersSimplexRequest
         |                (start, method, limits, work stop, set-up call)
 Highs (solver object)    Highs::resolve, edits, basis, services
         |
@@ -94,9 +94,9 @@ Rules of the layering:
   through the zero-copy views of their host, its tolerances, limits and
   add-time drop threshold through `solveDefaults()`, and book the engine's
   charge on the caller's clock through the host (`chargeEngine`: the
-  adapter's `effort()` is the object's work counters, the engine's answers
+  object LP's `effort()` is the object's work counters, the engine's answers
   included). The host (`BeersSimplex::Host`) is the only place that
-  translates. The factory sets their class where the option
+  translates. The object LP's set-up sets their class where the option
   `bilevel_simplex_solver` is `beers-lp` (the default; `--simplex highs`
   selects the built-in HiGHS simplex instead).
 - The routes do not have the object repair a basis their
@@ -130,9 +130,9 @@ Rules of the layering:
   route they reduce to the native warm chain.
 - `BeersLpRoutes.h` holds the route and the lane behind
   `std::unique_ptr<BeersLpRoute>` / `std::unique_ptr<BeersLpCleanupLane>` and
-  includes no engine header. `HighsLpBackend` knows nothing of the engine;
+  includes no engine header. `BeersObjectLp` knows nothing of the engine;
   it reaches the routes through the object's methods only
-  (`routes()` serves tests and diagnostics).
+  (`BeersSimplex::routes()` serves tests and diagnostics).
 
 ### 1.2 Files and classes
 
@@ -1274,7 +1274,7 @@ solves carry the hint with the control on and none with it off.
   (33,016 rows, 1.5 M nonzeros) ends on the same work deadline after 2.2 s
   on the standard solver and after 5.9 s on the engine (2026-11-22).
 - **Tally.** Rows `dvs`, `completion` and `polish` of `LP routes`, one per
-  owner (`HighsLpBackend::setAuxiliaryClass`). A row's `standard` columns
+  owner (`BeersObjectLp::setAuxiliaryRoutes`). A row's `standard` columns
   hold every standard solve of the class: a request the route did not take
   (`unshaped`, with its rule in `not taken by rule`); a declined request is
   returned unanswered (section 4.6). `heuristic declines` lists the
@@ -1286,10 +1286,10 @@ solves carry the hint with the control on and none with it off.
 block LPs of the PADM heuristic. PADM alternates between two blocks
 (`beers/padm/padm_block.h`): the high-point relaxation with a penalised
 objective and the follower's dual. A block that is continuous and linear is
-an LP-interface instance from its first solve on
-([interface note](lp_solver_interface.md#padm-continuous-blocks-on-the-interface));
-with the control on in the block's options, `make_lp_from` builds it as the
-engine composite, tally class `padm block`, and every solve carries
+an LP on its own solver object from its first solve on
+([simplex_interface.md](simplex_interface.md#lps-on-their-solver-objects));
+with the control on in the block's options, `make_lp_from` builds it with
+the engine's routes, tally class `padm block`, and every solve carries
 `kLpHintAuxiliary`. The host hands its simplex solver controls to the block solvers
 (`simplex_solver_controls`), so the controls of a run decide for its blocks.
 Off, the block is the standard backend alone and no request carries the hint.
@@ -1515,7 +1515,7 @@ engine of its own.
 
 The face LP of the face-canonical branching point
 ([branching_policies.md](branching_policies.md#7-branching-point-strategies))
-is an `LpSolverInterface` of the selected backend; with
+is an LP on its own solver object (`BeersObjectLp::setUpRouted`); with
 `bilevel_node_lp_face_lane` on it carries the cleanup hint and
 `kLpHintFaceLp`.
 
