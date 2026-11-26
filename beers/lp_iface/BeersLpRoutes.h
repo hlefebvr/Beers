@@ -84,7 +84,7 @@ class BeersLpRouteHost {
   virtual int nativeStatusCode(LpStatus status) const = 0;
   // The payload kind the host's own bases carry (kNone: none); a basis of
   // that kind handed back with the routes' tags is the routes' own.
-  virtual LpBackendKind kind() const = 0;
+  virtual BeersLpSource kind() const = 0;
   // ---- The basis store between engine states ----
   // The basis the engine starts from when it holds no state, and where an
   // engine state it gives up goes (abandon).  setBasis may refuse a basis
@@ -238,7 +238,7 @@ class BeersLpRoutes {
   // The payload kind and tags getBasis stamps on the basis the routes hold
   // (none for the lane's), with the live state remembered as handed out,
   // as getBasis does; false: they hold no basis
-  bool heldBasisTag(LpBackendKind& kind, int64_t tags[2]) const;
+  bool heldBasisTag(BeersLpSource& kind, int64_t tags[2]) const;
   void restampHanded(LpBasis& basis) const;
   // A basis set from outside: true when the node route takes it (a held
   // state by tag or statuses, or a pending engine); false: the host
@@ -350,10 +350,10 @@ class BeersLpRoutes {
   class BeersLpRoute;
   friend class BeersLpRoute;
   // The payload kind the routes stamp on engine bases (kBeersLp).
-  LpBackendKind payloadKind() const { return LpBackendKind::kBeersLp; }
+  BeersLpSource payloadKind() const { return BeersLpSource::kBeersLp; }
   // Payload kinds whose tags they read as their own: kBeersLp, and the
   // host's kind (the tree stores bases in the host's layout).
-  bool ownsPayload(LpBackendKind kind) const;
+  bool ownsPayload(BeersLpSource kind) const;
   // forHost for a basis the engine's state produced (the carried basis of a
   // column or coefficient event, a pending engine's statuses, the cold
   // route's postsolved basis), which the next engine solve installs: an

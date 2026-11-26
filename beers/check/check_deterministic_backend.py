@@ -28,7 +28,7 @@ def execute(instance, mode, threads, active_budget=False, sequential_lanes=False
     # Node-limited solves use the driver's limit exit code.
     assert run.returncode in (0, 4), run.stdout
     assert re.search(r'^  Threads +' + str(threads) + r'$', run.stdout, re.M), run.stdout
-    assert 'backend work budgets' in run.stdout, run.stdout
+    assert 'LP work budgets' in run.stdout, run.stdout
     expected = 'yes' if threads == 1 else 'no'
     assert re.search(r'^  Deterministic +' + expected + r'$', run.stdout, re.M), run.stdout
     if threads > 1:
@@ -85,7 +85,7 @@ for deterministic in (None, '0', '1'):
         assert re.search(r'^  Threads +' + str(threads) + r'$', run.stdout, re.M), run.stdout
         want = 'yes' if threads == 1 and deterministic != '0' else 'no'
         assert re.search(r'^  Deterministic +' + want + r'$', run.stdout, re.M), run.stdout
-        policy = 'wall time budgets' if deterministic == '0' else 'backend work budgets'
+        policy = 'wall time budgets' if deterministic == '0' else 'LP work budgets'
         assert policy in run.stdout, run.stdout
         assert re.search(r'^  Status +Optimal$', run.stdout, re.M), run.stdout
         primal = re.findall(r'^  Primal bound +(\S+)', run.stdout, re.M)[-1]
@@ -111,7 +111,7 @@ def answer(instance, mode, threads, active_budget=False, sequential_lanes=False)
                           '-t', '120', '-j', str(threads), '-V'], env=env, text=True,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
     assert run.returncode == 0, run.stdout
-    assert 'backend work budgets' in run.stdout, run.stdout
+    assert 'LP work budgets' in run.stdout, run.stdout
     report = run.stdout.rsplit('Solving report', 1)[-1]
     assert re.search(r'^  Status +Optimal$', report, re.M), run.stdout
     primal = float(re.search(r'^  Primal bound +(\S+)', report, re.M).group(1))

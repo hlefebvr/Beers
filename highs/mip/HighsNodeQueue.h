@@ -41,7 +41,7 @@ class HighsNodeQueue {
     HighsInt stackSize;
     highs::RbTreeLinks<int64_t> lowerLinks;
     highs::RbTreeLinks<int64_t> hybridEstimLinks;
-    // The state the parent's basis came from (LpSolverInterface::preferStart).
+    // The state the parent's basis came from (Highs::preferSimplexStart).
     LpStartTag start;
 
     OpenNode()
@@ -370,7 +370,7 @@ class HighsNodeQueue {
   // slack), per segment a header (~160 with its vectors), and per node an
   // OpenNode slot, its vector headers and its NodePath.  The slot is
   // counted without its LpStartTag; the state a tag keeps alive is the LP
-  // backend's (LpSolverInterface::retainedBytes, added by
+  // solver object's (Highs::simplexRetainedBytes, added by
   // HighsMipSolverData::memoryStop).  The estimate depends only on queue
   // contents, so a limit on it (mip_max_tree_memory) is deterministic.
   double estimatedBytes() const {

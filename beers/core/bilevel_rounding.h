@@ -44,7 +44,7 @@
 #include <beers/data/pbc.hpp>
 #include <beers/data/highs_model_ops.h>
 #include "beers/core/det_effort.hpp"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 
 namespace beers
 {
@@ -193,7 +193,7 @@ namespace beers
         // lockstep with col_pairs_: pair side + reference bound (see ctor)
         const std::vector<char>& col_at_upper_;
         const std::vector<Real>& col_bound_;
-        std::unique_ptr<LpSolverInterface> polish_;
+        std::unique_ptr<BeersObjectLp> polish_;
         // Seconds polish_ has solved for.  Each polish solve's time_cap was
         // written as an absolute HiGHS time_limit on this persistent
         // instance, read against its accumulated run clock; the per-solve

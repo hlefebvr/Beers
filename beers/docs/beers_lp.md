@@ -5,22 +5,23 @@ Beers LP is a sparse bounded dual simplex of our own. Its routes
 tree's node LPs and their separation re-solves, the root LP's re-solves
 after its first solve, the root complementarity probe, the λ-cleanup and
 face auxiliary LPs, and the hinted classes of the controls below. They
-live behind the solver object of the HiGHS adapter `HighsLpBackend`, inside
-the engine implementation of its simplex solver (`BeersSimplex`,
-[simplex_interface.md, Routes at the
+live behind an LP's solver object, inside the engine implementation of its
+simplex solver (`BeersSimplex`, [simplex_interface.md, Routes at the
 seam](simplex_interface.md#routes-at-the-seam)): an LP that carries routed
-hints is an adapter whose solver object has the routes' class, and every
-request of it goes through `Highs::resolve`, where the routes see it
-first. What they do not take, and every solve of every other solver object
+hints is a solver object with the routes' class, solved through the
+per-solve recipe `BeersObjectLp`, and every request of it goes through
+`Highs::resolve`, where the routes see it first. What they do not take, and every solve of every other solver object
 of the run (the simplex clean-up after an interior point solve, the solves
 inside the object's presolve flow, sub-MIPs, auxiliary objects), is
 answered by the engine as the object's own simplex solver, or left
 unanswered; no solve enters the built-in simplex. The engine is the
 default simplex solver (`bilevel_simplex_solver=beers-lp`;
-`bilevel_simplex_solver=highs` builds the adapter without a class and the
+`bilevel_simplex_solver=highs` builds every LP without a class and the
 built-in simplex in every object). Until 2026-11-25 the routes sat in a
-composite LP backend (`BeersLpBackend`) over the adapter; this document's
-"standard backend" or "standard solver" is the object's own solve, and
+composite LP backend (`BeersLpBackend`) over the HiGHS adapter of the
+former LP interface (both deleted; every LP is now a solver object of its
+own); this document's
+"solver object" or "solver object's own solve" is the object's own solve, and
 "the composite" in the history below names those routes. The routes
 block's row `engine simplex in solver objects` counts the object's own
 engine solves.
@@ -46,7 +47,7 @@ Where the rest lives:
 | topic | document |
 |---|---|
 | engine contract: result statuses, LP form, minor LU, epochs, the dual iteration, shifts, phase 1, certificates, edits, checkpoints, engine files | [beers_lp_design.md](beers_lp_design.md) (cited from the code by section number) |
-| neutral interface surface the routes use (hints, route tag, hinted checkpoints, start tags, retained bytes) | [lp_solver_interface.md](lp_solver_interface.md#node-engine-routes) |
+| neutral surface the routes use (hints, route tag, hinted checkpoints, start tags, retained bytes) | [simplex_interface.md](simplex_interface.md#object-methods) |
 | every knob with its default, its contract and its evidence | [solver_options.md](solver_options.md#node-lp-engine-beers_lp_) |
 | every rejected idea with its numbers | [measured_negatives.md](measured_negatives.md) |
 | the audit plan's status and the campaign record | [beers_lp_completion.md](beers_lp_completion.md) |
@@ -63,12 +64,11 @@ repository and are not part of this repository.
 ### 1.1 Layers
 
 ```
-MIP / bilevel layer      HighsLpRelaxation, HighsLambdaCleanup, face lane, probe
-        |  request hints, LpSolveResult::route, saveIterateForHints,
-        |  keepStart / releaseStart / preferStart, retainedBytes, deferDualExport
-LpSolverInterface        neutral surface, no-op defaults for other backends
-        |
-HighsLpBackend           the HiGHS adapter: the request in a BeersSimplexRequest
+MIP / bilevel layer      HighsLpRelaxation, HighsLambdaCleanup, face lane, probe,
+        |                auxiliary and PADM block LPs
+        |  request hints, LpSolveResult::route, retained iterate,
+        |  keepStart / releaseStart / preferStart, retainedBytes, deferred duals
+BeersObjectLp            the per-solve recipe: the request in a BeersSimplexRequest
         |                (start, method, limits, work stop, set-up call)
 Highs (solver object)    Highs::resolve, edits, basis, services
         |
@@ -94,9 +94,9 @@ Rules of the layering:
   through the zero-copy views of their host, its tolerances, limits and
   add-time drop threshold through `solveDefaults()`, and book the engine's
   charge on the caller's clock through the host (`chargeEngine`: the
-  adapter's `effort()` is the object's work counters, the engine's answers
+  object LP's `effort()` is the object's work counters, the engine's answers
   included). The host (`BeersSimplex::Host`) is the only place that
-  translates. The factory sets their class where the option
+  translates. The object LP's set-up sets their class where the option
   `bilevel_simplex_solver` is `beers-lp` (the default; `--simplex highs`
   selects the built-in HiGHS simplex instead).
 - The routes do not have the object repair a basis their
@@ -109,17 +109,17 @@ Rules of the layering:
   nonbasic logicals in row order (the engine's own rule when it installs a
   basis). A singular one is repaired by the engine's factor when the next
   engine solve installs it (dependent columns replaced by the logicals of
-  the dependent rows), or by the standard solver at its own solve; the
-  standard backend's own repair at `setBasis` (an LU of the basic columns
+  the dependent rows), or by the solver object's own solve at its own solve; the
+  solver object's own repair at `setBasis` (an LU of the basic columns
   that replaces dependent ones by logicals) is not run on it. A caller's
   basis with `exact = false` (a restart's root basis, the dual vertex
-  search's pivot basis) is still repaired by the standard backend, as on
+  search's pivot basis) is still repaired by the solver object, as on
   its own: at `setBasis` the routes cannot tell whether the next solve
   is theirs, and routes that take nothing must behave as the object alone
   (`beers_plain_mip_identity`). Unit case
   `singularBasisToEngine` in `beers-test-lp-node-lp`.
-- The standard backend needs the engine for nothing; the engine needs the
-  standard backend for the queries it does not serve and the
+- The solver object needs the engine for nothing; the engine needs the
+  solver object for the queries it does not serve and the
   bounds and basis it reads through the views (it starts from the standard
   basis, or from the slack basis without one, but needs no standard solve
   to start).
@@ -130,9 +130,9 @@ Rules of the layering:
   route they reduce to the native warm chain.
 - `BeersLpRoutes.h` holds the route and the lane behind
   `std::unique_ptr<BeersLpRoute>` / `std::unique_ptr<BeersLpCleanupLane>` and
-  includes no engine header. `HighsLpBackend` knows nothing of the engine;
+  includes no engine header. `BeersObjectLp` knows nothing of the engine;
   it reaches the routes through the object's methods only
-  (`routes()` serves tests and diagnostics).
+  (`BeersSimplex::routes()` serves tests and diagnostics).
 
 ### 1.2 Files and classes
 
@@ -493,7 +493,7 @@ this section gives the choice behind each and the number that decided it.
     63.999999999999815, 13 ulps); one refinement step leaves every residue
     within gamma_k; the chain's standalone step declines again and the
     claim answers Unbounded (presolve on and off, simplex and IPM with
-    crossover). The standard solver answers Unbounded on all four.
+    crossover). The solver object's own solve answers Unbounded on all four.
 - **Small-pivot exemption** (primal cleanup and primal phase 2): an
   entering column whose wrong sign is within tolD (flagged only by the
   unboxed rule's tighter threshold, `unboxedCleanupTol`) and whose
@@ -507,8 +507,8 @@ this section gives the choice behind each and the number that decided it.
   neos-3754480-nidda_0_100 `-r mip-lp`: two λ columns are negatives of each
   other to 3e-11, B^-1 a_q has entries of 5e-9, d_q = 0.027 tolD; the
   λ-cleanup lane declined these 1,755 times per 300 s run (seed 0), the
-  standard solver answered them Optimal; with the exemption the lane answers
-  them at the standard solver's objective (60 of 60 dumped declines, relative
+  solver object's own solve answered them Optimal; with the exemption the lane answers
+  them at the solver object's objective (60 of 60 dumped declines, relative
   difference at most 1.3e-14) and the run's lane declines fall to 80. Unit
   case: `cleanup-neos-3754480-nidda_0_100.blpd` in
   `beers_lp_last_resort_replay` (lane configuration).
@@ -690,7 +690,7 @@ Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-repres
 - **Starts.** The engine needs no native solve to start. A shaped request
   with no engine state (the first solve of a workspace, the first after a
   decline or another native solve) starts the engine cold from the standard
-  backend's basis, or from the slack basis when the standard backend has
+  backend's basis, or from the slack basis when the solver object has
   none (a freshly loaded model), and the engine answers it; the native
   solver stands behind it only through a decline (section 4.6). No engine
   state follows a native solve: a native answer is not re-solved by the
@@ -789,7 +789,7 @@ Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-repres
   nonsingular); positions still open (no live factor, no such logical)
   go to the first nonbasic logicals in row order, and the next install's
   refactor replaces whatever is still dependent. The workspace and its
-  states are then released (not counted as a drop), the standard backend
+  states are then released (not counted as a drop), the solver object
   applies the event and takes the carried basis as statuses (unrepaired,
   see the layering rules in 1.1), and the next engine solve
   loads the workspace from the edited model and cold starts from that
@@ -798,7 +798,7 @@ Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-repres
   columns from the old vertex; where the event broke primal feasibility
   (a deleted or changed basic column, a column entering at a nonzero
   bound) the dual path runs as for any cold start. Events in a row before
-  the next solve carry the standard backend's (carried) basis on; a native
+  the next solve carry the solver object's (carried) basis on; a native
   solve in between ends the carry. A column event on a workspace with no
   live state still drops. `BEERS_LP_NODE_COLS` counts the events
   (section 6). On today's routes no LP edits columns, coefficients or costs
@@ -815,7 +815,7 @@ Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-repres
   rejected-leaf retry, which re-solves one node at 1e-3 of the MIP
   feasibility tolerance (at least 1e-10) and restores the tolerance before
   it reads the answer. Before this rule the restore dropped the state that
-  held the answer, and the search read the standard backend's values of an
+  held the answer, and the search read the solver object's values of an
   earlier solve next to the status and objective of the tight solve
   (enigma-0.900000, `-r mip-lp`, 10 s: 1,396 of 1,396 retried points
   replaced, 1,392 of them outside the node's own column bounds; 2026-11-21).
@@ -829,7 +829,7 @@ Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-repres
   mutable raw `Highs` access and `notifyExternalChange` drop the engines
   and the workspace. Const raw access synchronises the native state and
   keeps the checkpoints. A drop invalidates the answer of the last engine
-  solve: values read after it are the standard backend's.
+  solve: values read after it are the solver object's.
 - **Dual tolerance changes.** A changed dual feasibility tolerance
   (`configure`) drops the engines and the workspace too, but `configure`
   only records the drop: the status, objective, values and basis of the
@@ -893,7 +893,7 @@ Two rules keep the root's outcome the one the native re-solves give:
   425 -> 39229 nodes; family 1.15x nodes; `beers-lp-root-followup.md`).
 - **Hand-over to the tree.** The first tree request after root re-solves
   (`BeersLpRoute::handOverFromRoot`) gives the root's final basis to the
-  standard backend and drops the workspace; the tree's first node reloads it
+  solver object and drops the workspace; the tree's first node reloads it
   and starts from that basis, as it does after native root re-solves.
   Continuing from the root's engine state (edge weights, in-place cut rows,
   the solves' adaptive choices) changed the tree's pivots on every instance
@@ -920,12 +920,12 @@ above hold for these roots too: a root re-solve turns the workspace's entry
 perturbation on for that solve (the tree's solves stay unperturbed).
 Without it the root vertex grew the trees as on the pure-pair models
 (mod010-0.1 under `-r mip-lp`, five seeds: nodes 21-142 thousand with the
-standard solver's roots, 85-374 thousand unperturbed, 29-61 thousand
+solver object's own solve's roots, 85-374 thousand unperturbed, 29-61 thousand
 perturbed; bmilplib_460_1 9.1-10.2 / 10.2-15.2 / 9.8-10.3 thousand). A sub-MIP's
 `BEERS_LP_NODE_ROOT` line carries its level. With
 `bilevel_node_lp_mip_trees=off` these roots send no hint: the workspace
 settings are that route's, and an ordinary MIP run with the tree routes off
-keeps every LP on the standard solver.
+keeps every LP on the solver object's own solve.
 
 The first solve after every load has the cold route (below), also when
 the root LP race runs it (`-j >= 2`: the race's dual simplex solve is that
@@ -970,14 +970,14 @@ stages:
    the slack basis the engine's primal simplex took a multiple of the
    dual's iterations on every measured LP: neos-873061's zero-cost reduced
    root (4846 rows) 75.7k iterations, 16 s against 10.4k, 0.6 s (the
-   standard solver's presolved primal 8.0k, 2.1 s; 2026-11-23);
+   solver object's own solve's presolved primal 8.0k, 2.1 s; 2026-11-23);
    mushroom-best's PADM 1st block (8577 reduced rows), whose first solves
    of the two PADM runs are primal requests, 10734 against 5617 and 12819
    against 218 (2026-11-24).
 3. **Postsolve.** `expandReduced` undoes the postsolve stack on the reduced
    optimum (values, duals, basis) and refines the basis from the postsolved
-   point, as the standard solver does before its own clean-up solve. The
-   basis goes to the standard backend (`setBasis`).
+   point, as the solver object's own solve does before its own clean-up solve. The
+   basis goes to the solver object (`setBasis`).
 4. **Clean-up.** The workspace is loaded and starts from that basis like
    from any standard basis (`native_starts`): primal phase 2 when the basis
    is primal feasible, the dual path otherwise, with the workspace's
@@ -990,7 +990,7 @@ stages:
 
 A reduced LP the engine proves infeasible (the standalone engine's
 certified rule) is answered `kInfeasible` without a basis and without a
-Farkas ray, as the standard solver's presolved solve answers it (the MIP's
+Farkas ray, as the solver object's presolved solve answers it (the MIP's
 dual proof needs a basis and is skipped); `reduced_infeasible` on the
 `BEERS_LP_NODE_COLD` line. Re-solving the original LP from the slack basis
 for its ray cost supportcase19_50_50's root (2.1M columns) about 230k
@@ -1008,19 +1008,19 @@ status `kUnbounded`).
 
 A limit that ends the reduction or the reduced LP's solve (time, the
 request's iterations, the interrupt) is answered without a basis, as the
-standard solver's presolved solve answers it: `kTimeLimit` /
+solver object's own solve's presolved solve answers it: `kTimeLimit` /
 `kIterationLimit` / `kInterrupted`, `basis_valid = false`
 (`BeersLpRoute::cold_current`).
 
-Shape rules (a request that fails one goes to the standard solver whole,
+Shape rules (a request that fails one goes to the solver object's own solve whole,
 tallied `unshaped` by rule): no basis in the backend, dual or primal
 simplex, an iteration limit left, no raised interrupt, nothing that needs
-the standard solver (a callback chain; a crossed bound wider than the
+the solver object's own solve (a callback chain; a crossed bound wider than the
 primal feasibility tolerance is answered Infeasible without a solve, as on
 the auxiliary routes). A request whose time is used up is answered
-TimeLimit without a basis, as the standard solver's presolved solve ends. A
+TimeLimit without a basis, as the solver object's presolved solve ends. A
 work-limited request is not taken (`clamped`). A decline (no stage
-answered) hands the request to the standard solver, which starts from the
+answered) hands the request to the solver object's own solve, which starts from the
 postsolved basis when the clean-up declined and runs its own presolved
 solve otherwise; the engine's unfinished basis is not handed over.
 Declines are counted in the tally row `cold` and, by stage and engine
@@ -1029,7 +1029,7 @@ reports the stages (section 6).
 
 The engine's work is charged like every engine solve (section 4.8): the
 reduced solve's iteration work at the same rate as the workspace's. The
-reduction's own work is counted where the standard backend counts its LP
+reduction's own work is counted where the solver object counts its LP
 presolve (auxiliary LPs), and not on the root LP, whose native presolve is
 not counted either.
 `bilevel_node_lp_cold_solves=off` drops the hint.
@@ -1139,11 +1139,11 @@ and the accessors are those of that tree route; the tally class is `dive`.
   charge is lower, so the limit stays on the safe side). The engine stops at
   the first iteration that starts with the limit spent (`Result::workStop`;
   a deterministic stop, no clock), and the route answers
-  `LpStatus::kWorkLimit` with the native status the standard backend reports
+  `LpStatus::kWorkLimit` with the native status the solver object reports
   for a work stop. The charge of a limited solve therefore exceeds its
   limit by at most the last iteration's work; a request that arrives with no
   work left is answered as a work stop without a pivot. The search reads the
-  status as it does from the standard solver (the node is closed, the rung
+  status as it does from the solver object's own solve (the node is closed, the rung
   ends).
 - **Cheap load of a copy.** A copy has no engine state: its first dive
   solve builds a workspace and starts cold from the basis the copy inherited.
@@ -1190,14 +1190,14 @@ of them owns LP objects outside the MIP's relaxation:
 With the control on, `make_aux_lp(settings, host, owner)`
 (`beers/data/aux_lp.h`) builds the first three heuristics' LPs as the engine
 composite over the
-standard backend, with the auxiliary preset unchanged, and every solve
+solver object, with the auxiliary preset unchanged, and every solve
 carries `kLpHintAuxiliary` (`aux_lp_hints`). Off, the LPs are the standard
 backend alone, as before, and no request carries the hint. The rounding
 LP is a relaxation LP (the engine composite whenever the engine is on); its
 solves carry the hint with the control on and none with it off.
 
 - **First solve.** A hinted request on an LP without a basis takes the cold
-  route (above): behind the standard backend's LP presolve when the request
+  route (above): behind the solver object's LP presolve when the request
   or the LP's setting asks for presolve, from the slack basis otherwise,
   dual first and primal second. A work limit or deadline on such a request
   is the engine's work limit in both stages (the reduced LP and the original
@@ -1206,12 +1206,12 @@ solves carry the hint with the control on and none with it off.
   a time limit there. The solve from the slack basis on the workspace takes
   the standalone engine's entry perturbation for that solve
   (`Config::perturbCosted`: every structural, the costed ones as well, at
-  every size), as the reduced LP's standalone solve and the standard solver
+  every size), as the reduced LP's standalone solve and the solver object's own solve
   perturb: the workspace perturbation leaves costed columns alone, and a
   heuristic LP whose costed columns tie ran unperturbed (ex9_0_100's
   completion follower LP, 40,962 rows, unit costs on unit rows: 20.5k
   iterations, 8.6k of them degenerate, 22.6 s; perturbed 6.0k, 3.2 s; the
-  standard solver without presolve 5.9k, 8.9 s; 2026-11-23).
+  solver object's own solve without presolve 5.9k, 8.9 s; 2026-11-23).
 - **Later solves.** A hinted request on an LP that holds a basis is a warm
   solve on the node route's workspace, whatever its presolve field says (a
   simplex solver with a basis runs no presolve either). Bound and row-side
@@ -1255,9 +1255,9 @@ solves carry the hint with the control on and none with it off.
   and the vertex search starts from the support of the vertex its dual LP
   returns. Measured on the 15 panel instances whose root lane runs
   (2026-11-22): with the perturbation the lane found no point on 3 where
-  the standard solver's vertex gave one (general20-20-10-20-20-4 and -8,
+  the solver object's vertex gave one (general20-20-10-20-20-4 and -8,
   general30-20-10-20-20-5) and a better one on 1; without it the first two
-  are back at the standard solver's point and node count, the third stays
+  are back at the solver object's point and node count, the third stays
   lost, the gain stays.
 - **The interior point start of the dual vertex search.** Without a point
   to start from, the search asks for its dual start LP with presolve and an
@@ -1267,14 +1267,14 @@ solves carry the hint with the control on and none with it off.
   the search sets for that solve on the other solver is left alone.
 - **Effort.** The engine's solves are charged as on the node route
   (section 4.8): its iteration solve work times `kBeersLpTickScale`, booked
-  into the standard backend's clock, which keeps its auxiliary accounting
+  into the solver object's clock, which keeps its auxiliary accounting
   for the reduction and for any standard solve. The two charges are not
   calibrated against each other on these LPs, so a heuristic's work budget
   buys another wall time on a routed LP: the polish LP of eilA101-2_0_100
   (33,016 rows, 1.5 M nonzeros) ends on the same work deadline after 2.2 s
-  on the standard solver and after 5.9 s on the engine (2026-11-22).
+  on the solver object's own solve and after 5.9 s on the engine (2026-11-22).
 - **Tally.** Rows `dvs`, `completion` and `polish` of `LP routes`, one per
-  owner (`HighsLpBackend::setAuxiliaryClass`). A row's `standard` columns
+  owner (`BeersObjectLp::setAuxiliaryRoutes`). A row's `standard` columns
   hold every standard solve of the class: a request the route did not take
   (`unshaped`, with its rule in `not taken by rule`); a declined request is
   returned unanswered (section 4.6). `heuristic declines` lists the
@@ -1286,13 +1286,13 @@ solves carry the hint with the control on and none with it off.
 block LPs of the PADM heuristic. PADM alternates between two blocks
 (`beers/padm/padm_block.h`): the high-point relaxation with a penalised
 objective and the follower's dual. A block that is continuous and linear is
-an LP-interface instance from its first solve on
-([interface note](lp_solver_interface.md#padm-continuous-blocks-on-the-interface));
-with the control on in the block's options, `make_lp_from` builds it as the
-engine composite, tally class `padm block`, and every solve carries
+an LP on its own solver object from its first solve on
+([simplex_interface.md](simplex_interface.md#lps-on-their-solver-objects));
+with the control on in the block's options, `make_lp_from` builds it with
+the engine's routes, tally class `padm block`, and every solve carries
 `kLpHintAuxiliary`. The host hands its simplex solver controls to the block solvers
 (`simplex_solver_controls`), so the controls of a run decide for its blocks.
-Off, the block is the standard backend alone and no request carries the hint.
+Off, the block is the solver object alone and no request carries the hint.
 
 | PADM step | request | route |
 |---|---|---|
@@ -1310,7 +1310,7 @@ Off, the block is the standard backend alone and no request carries the hint.
   2 from a primal feasible state, primal phase 1 first from any other (after
   the objective cut tightened). Requests of the pair-tree and integer-tree
   routes keep the dual-only shape rule.
-- **Work.** A block's clock is the block work of the standard backend
+- **Work.** A block's clock is the block work of the solver object
   (`HighsLpWork::kBlock`: policy ticks, the unit of PADM's run
   budgets and of its per-solve clamp). The engine's charge (section 4.8) is
   booked into that clock unchanged, and the reduction reports its work at
@@ -1341,10 +1341,10 @@ Off, the block is the standard backend alone and no request carries the hint.
   solver object; every finished tree unchanged.
 - **Trace.** `BEERS_PADM_SUBSOLVE_TRACE` prints a routed solve's iterations,
   status and charged work, and as `engine=` the part of the work the
-  standard solver's counters do not account for (the engine's charge; 0 on
-  an unrouted block). The raw counters of the standard solver are 0 for a
+  solver object's own solve's counters do not account for (the engine's charge; 0 on
+  an unrouted block). The raw counters of the solver object's own solve are 0 for a
   solve the engine answered, and the callback readings (`cb_*`) are -1 (a
-  callback chain would keep the solve on the standard solver).
+  callback chain would keep the solve on the solver object's own solve).
 - **Reduction under a clamp.** The reduction in front of a cold solve is
   not interrupted by the clamp; its work is charged whole before the reduced
   solve starts, so a clamp below it is overshot by it (2.6e6 policy ticks on
@@ -1352,11 +1352,11 @@ Off, the block is the standard backend alone and no request carries the hint.
 - **Measured (2026-11-22/23, 92 instances, `-r lp-lp -t 60 -j 1`, seed 0).**
   5,529 of 5,529 block requests answered, 0 declined; no wrong result;
   control off bitwise equal to the build without the route. Charged work
-  per wall second 2.7e8 against 3.0e8 on the standard backend over the
+  per wall second 2.7e8 against 3.0e8 on the solver object over the
   panel (0.28x to 1.7x per instance). PADM rows 36.5 -> 34.4 s. Root rows
   with a point 105 -> 101: the engine's cold solve of
   drayage-25-23_0_100's 2nd block (5,545 x 15,655) ends on its clamp after
-  19,721 iterations where the standard solver needs 5,366, and four 2AP05
+  19,721 iterations where the solver object's own solve needs 5,366, and four 2AP05
   main runs stop at another partial minimum.
 - **Tally.** Row `padm block` of `LP routes`; its declines by engine reason
   in `heuristic declines`. The line `padm blocks` counts every continuous
@@ -1392,7 +1392,7 @@ backend alone and no request carries the hint.
   accounting.
 - **Cold start.** A request with `LpStart::kCold` on an LP that holds a
   basis (the repair LP's re-solve after a warm solve without an optimum)
-  drops the basis and the factorization, as the standard solver does for
+  drops the basis and the factorization, as the solver object's own solve does for
   it, and takes the cold route from the slack basis; it used to fail the
   node route's start rule and ran on the built-in simplex
   (s250r10_0_100 `-r lp-lp`: one such re-solve, the run's only built-in
@@ -1405,7 +1405,7 @@ backend alone and no request carries the hint.
 - **Measured (2026-11-23, 54 instances across the families, `-r lp-lp`
   and `-r mip-lp`, `-t 60 -j 1`, seed 0).** Kelley LP: 43 of 43 requests
   answered (4 instances), 0 declined. Direction LP: 11 of 11 answered, 0
-  declined, every verdict as on the standard solver; on these 11 the LP
+  declined, every verdict as on the solver object's own solve; on these 11 the LP
   presolve decides the LP and the engine's clean-up takes 0 iterations.
   The dual completion LP does not run without a user heuristic (unit test
   and `beers_user_heur_primal` only). With the three controls off, every
@@ -1441,7 +1441,7 @@ engine of its own.
   limit ends is answered `LpStatus::kWorkLimit` with a valid basis, the next
   lane solve continues warm from it, and a request that arrives with nothing
   left is a work stop without a pivot. The caller reads the status as it
-  does from the standard solver (the cleanup falls back for that node).
+  does from the solver object's own solve (the cleanup falls back for that node).
   (An earlier form, an iteration cap derived from the remaining work, was
   measured negative in October 2026 and removed: solver_options' Removed
   options. The limit on the charged work itself needs no rate estimate.)
@@ -1465,7 +1465,7 @@ engine of its own.
   a cold start or a long solve it loses the edge norms. Measured on the
   cleanup LPs of eilA101-2 (32916 rows, replay of dumped requests): from
   the slack basis 101777 iterations and 94 s with the approximate update,
-  33476 and 41 s with the exact one, 34429 and 39 s on the standard solver;
+  33476 and 41 s with the exact one, 34429 and 39 s on the solver object's own solve;
   cold from the previous node's optimal basis, 11 requests, 20940
   iterations against 7764 and 7043. So
   - a cold solve runs the exact update from its first iteration (its
@@ -1481,10 +1481,10 @@ engine of its own.
 
   The engine side is `Request::exactWeightsAfter`; the next solve starts
   with the approximate update again. Until 2026-11-22 the lane stopped at
-  that count instead and the standard solver finished the solve
+  that count instead and the solver object's own solve finished the solve
   (`kLaneCapMult`, `kLaneCapMin`). The cap had been set because the lane
-  did not converge on the large cold starts where the standard solver did
-  (co-100: no optimum in 10000 lane iterations where the standard solver
+  did not converge on the large cold starts where the solver object's own solve did
+  (co-100: no optimum in 10000 lane iterations where the solver object's own solve
   needed 5000-7000); the weight rule was the cause.
 - **Results.** Optimal, Infeasible (with a verified ray), Unbounded
   (verified), ObjectiveCutoff, and the caller's IterationLimit, TimeLimit
@@ -1499,7 +1499,7 @@ engine of its own.
   λ-cleanup caller keeps the raw values ([lambda_cleanup.md](lambda_cleanup.md)).
   The chain's standalone step perturbs the costs; the lane's own solves
   keep their perturbation rule. A solve that ends unproven infeasible is
-  solved once more at the standard backend's primal tolerance, from the
+  solved once more at the solver object's primal tolerance, from the
   statuses it reached, before it declines: the lane's 1e-9 can leave a row infeasible that
   the standard tolerance admits, and the certified rule never claims it
   (enigma-0.9 under `-r lp-lp`: 14 of 14 such solves answered Optimal;
@@ -1515,7 +1515,7 @@ engine of its own.
 
 The face LP of the face-canonical branching point
 ([branching_policies.md](branching_policies.md#7-branching-point-strategies))
-is an `LpSolverInterface` of the selected backend; with
+is an LP on its own solver object (`BeersObjectLp::setUpRouted`); with
 `bilevel_node_lp_face_lane` on it carries the cleanup hint and
 `kLpHintFaceLp`.
 
@@ -1532,14 +1532,14 @@ is an `LpSolverInterface` of the selected backend; with
 - The auto selector's face point is the strategy's point (no second solve).
 - The face LP's long solves stay on the lane (section 4.3, cold and long
   solves; the long-solve count of a face solve is the cold one). An earlier
-  rule that sent the face LP to the standard solver for the rest of a
+  rule that sent the face LP to the solver object's own solve for the rest of a
   relaxation after repeated lane-cap declines went with the cap.
 - The relaxation's first face solve runs cold, from the slack basis
   (neos-933966: 14 -> 7 s against the node basis). It carries the lane
   hint, so the lane's cold solve (exact weights from the start, no lane
   cap) answers it; neos-933966_0_100 (2026-11-24, `-r lp-lp`, 30 nodes):
   15,596 lane iterations in 7.8 s, the same `auto` decision and counts as
-  with the standard solver's cold solve.
+  with the solver object's cold solve.
 
 ### 4.5 Probe route
 
@@ -1581,7 +1581,7 @@ is an `LpSolverInterface` of the selected backend; with
   pre-sniff copy whose first solve ends at the copy's iteration cap (or
   without a checkpoint) keeps the route: its sides chain warm on the
   engine, as the native sides do.
-- **No hand-over to the standard solver.** Every probe pass runs on the
+- **No hand-over to the solver object's own solve.** Every probe pass runs on the
   engine route, whatever the LP's size and in either clock mode
   (2026-11-24). Two rules that kept a pass native were removed: a size
   gate (passes on LPs with at least 500000 nonzeros and 10000 rows ran the
@@ -1607,12 +1607,12 @@ is an `LpSolverInterface` of the selected backend; with
   `bilevel_simplex_solver=beers-lp` no other simplex stands behind the
   engine: the composite returns the request unanswered
   (`BeersLpRoutes::answerDeclined`): status `kUnknown`, call status
-  `kError` (native status: the standard backend's solve-error code), no
+  `kError` (native status: the solver object's solve-error code), no
   primal or dual solution (`primalValuesValid()` / `dualValuesValid()`
   false, the value and dual vectors read as zeros of the model's current
   size, `currentSolveState()` returns the same outcome, no Farkas ray),
   the trivial bound of the model's sense as the objective, the engine's
-  pivots as the iteration count and `route = kDeclined`, until the next
+  pivots as the iteration count and `route = kUnanswered`, until the next
   solve. The basis the declined attempt reached goes to the standard
   backend's basis store, so the next shaped request starts the engine from
   it (section 4.1, starts). Until 2026-11-25 the built-in simplex solved
@@ -1812,8 +1812,8 @@ b_j the bound each z_j pairs with,
     `BEERS_LP_NODE_SPARSE_DECLINE`).
   - *Measured* (2026-11-24, replay of the dumped declines of
     neos-3754480-nidda_0_100, node configuration): lp-lp 201 dumps, 132
-    answered by the claim (34 pair-tree node LPs: the standard solver
-    Infeasible on all; 97 heuristic auxiliary LPs: the standard solver
+    answered by the claim (34 pair-tree node LPs: the solver object's own solve
+    Infeasible on all; 97 heuristic auxiliary LPs: the solver object's own solve
     Infeasible 12, Unknown 85, of which its presolved solve finds 41
     Infeasible, 33 Optimal and 11 Unknown; 1 cleanup LP: Unknown). The 33
     have optima with |x| of 1.1e12 on two columns that are negatives of
@@ -1831,14 +1831,14 @@ b_j the bound each z_j pairs with,
   4.3) takes the chain's claim as well. On enigma-0.900000 `-r lp-lp` that
   answers every decline left by the certified rule (rows with gaps of
   about 7.7e-6 against tolerances of 2e-6 whose finite rays fail the
-  relaxed test; the standard solver, warm from the engine's basis, answers
+  relaxed test; the solver object's own solve, warm from the engine's basis, answers
   these LPs Infeasible as well: 256 of 258 such fallbacks over six runs
   of the previous round, 2 Optimal). Until 2026-11-24 they declined (16-73
   per run). Replayed open loop on the traced cleanup LPs of seeds 0 and 2
   (835472 and 860283 calls, `beers-lp-cleanup-replay`, against the
-  standard solver on its own path): the lane prunes 9 more times than
-  before on seed 0, all 9 prunes the standard solver makes as well (missed
-  prunes 9 -> 0); the 31 and 5 prunes the standard solver does not make
+  solver object's own solve on its own path): the lane prunes 9 more times than
+  before on seed 0, all 9 prunes the solver object's own solve makes as well (missed
+  prunes 9 -> 0); the 31 and 5 prunes the solver object's own solve does not make
   are the same before this rule (the lane's own certified answers); seed 2
   identical.
 - **The ray is exported for every claim.** Its only node-LP consumer,
@@ -1890,7 +1890,7 @@ rules on the same LPs, plus an enigma-shaped badly scaled LP), adapter test
   INVERT is not), scaled by the constant 0.59 (`kBeersLpTickScale`,
   2026-11-15, `lp_iface/BeersLpEditLog.h`). Until 2026-11-25 the charge was
   capped at 1.5 x (iterations + 1) x the native ticks per iteration of the
-  standard solver's solves on the same instance once 2000 of them were
+  solver object's own solve's solves on the same instance once 2000 of them were
   sampled; those solves were the declines' fallback solves, so without the
   fallback the cap could no longer arm and was removed (in the 434
   campaigns of 2026-11-25 only neos-3754480-nidda_0_100 and sing44_0_100
@@ -2275,14 +2275,14 @@ structural drops of a loaded workspace. `recovery`: node-route solves whose
 first attempt would have declined and that a restart of the engine answered,
 from the basis the attempt reached or from the basis the solve started from
 (they count as `answered`). `standard`: every other solve of
-the standard solver on a route-carrying LP, i.e. an LP that was offered at
+the solver object's own solve on a route-carrying LP, i.e. an LP that was offered at
 least one hinted request (unhinted requests such as the root LP's first
 solve and the face LP's first solve, unshaped requests); an LP
 never offered one, such as
 a heuristic's check LP, contributes nothing. `not taken by rule` breaks the
 `unshaped` counts down by class and by the first shape rule the request
 failed: `presolve`, `method`, `start` (not warm, node route), `backend`
-(the standard solver must run: trace, callback chain, crossed bound, or the
+(the solver object's own solve must run: trace, callback chain, crossed bound, or the
 lane could not load the model), `iteration limit` (none left), `time limit`
 (none left, or a configured time limit the request does not carry) and
 `interrupt` (the flag is already raised). `padm blocks` counts the block
@@ -2291,14 +2291,14 @@ them: continuous blocks are solved outside the routes by the standard
 solver; a MIP block (a binarized leader) is a solver of its own that takes
 the host's node-LP engine controls, and `padm block LPs` repeats, per
 class, the route decisions of the LPs inside those MIP solves (they are
-part of the class rows too) and every solve of the standard solver inside
+part of the class rows too) and every solve of the solver object's own solve inside
 them on a backend with an engine: unhinted requests such as a block MIP's
 root LP and unshaped ones. LPs a MIP block
 solves on worker threads (wall-clock mode with several threads) are in the
 class rows only. `built-in simplex`: every solve of the built-in simplex
 in the process during the solve, counted where that solver is entered
 (`solveLp` in `highs/lp_data/HighsSolve.cpp`), on any solver object: the
-standard solver's solves on a route-carrying LP (requests no route takes;
+solver object's own solve's solves on a route-carrying LP (requests no route takes;
 with `bilevel_simplex_solver=beers-lp` a declined request no longer reaches
 it, so the row reads 0 wherever every simplex request is routed), the LPs created without
 the engine (a heuristic's unrouted LP), the simplex clean-up after an LP
@@ -2416,14 +2416,14 @@ contracts are in the documents named.
 
 | invariant | test |
 |---|---|
-| repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`), maximize models on the node route and the cleanup lane against native (`cleanupMaximize`), the reads after a solve without the cleanup hint that follows a lane answer with no edit in between, answered by the node route and by the standard backend (`cleanupThenOtherSolve`), cost, column and coefficient edits on node-route LPs in mixed sequences against native and a cold engine solve of the edited model, no drop, a restored state from before a cost edit at the current costs (`columnAndCostEdits`), the engine's own starts: first solves from the slack basis on the 27 check LPs of the agreement test against native (`firstSolveWithoutBasis`), a model reload (`restartReload`), the start after a decline (`reseedAfterDecline`), a primal tolerance tightened for one solve and restored without a drop, with the answer readable after the restore, and the answer of the node route and of the cleanup lane readable after a dual tolerance change until the next solve drops and reloads the engines (`tightenedSolve`) | `beers_unit_lp_node_lp` (`beers-test-lp-node-lp`) |
+| repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`), maximize models on the node route and the cleanup lane against native (`cleanupMaximize`), the reads after a solve without the cleanup hint that follows a lane answer with no edit in between, answered by the node route and by the solver object (`cleanupThenOtherSolve`), cost, column and coefficient edits on node-route LPs in mixed sequences against native and a cold engine solve of the edited model, no drop, a restored state from before a cost edit at the current costs (`columnAndCostEdits`), the engine's own starts: first solves from the slack basis on the 27 check LPs of the agreement test against native (`firstSolveWithoutBasis`), a model reload (`restartReload`), the start after a decline (`reseedAfterDecline`), a primal tolerance tightened for one solve and restored without a drop, with the answer readable after the restore, and the answer of the node route and of the cleanup lane readable after a dual tolerance change until the next solve drops and reloads the engines (`tightenedSolve`) | `beers_unit_lp_node_lp` (`beers-test-lp-node-lp`) |
 | minor LU, epochs, marks, restores, the epoch pool, hyper-sparse vs dense paths (backward difference <= 2e-14, forward <= 1e-13 max(1, kappa_est)) | `beers_unit_lp_factor`, `beers_unit_lp_factor_traces_{traces,compact,ft}` |
-| dual simplex contract: certificates (`testFarkasWithinTolerance`, `testToleranceEdges`, `testInfeasibleAtTolerance`: absolute and certified rule), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz, limits and sense (`testMaximizeTwin`: maximize against its negated twin bit for bit and against native's duals; `testInterruptStatus`; `testIterationCap`: the engine's cap through the `testIterationCap` hook, dual loop and primal phase 2; `testTimeLimitOverrun`: a 0.1 s limit on a 150 x 20000 dense LP), column and coefficient edits (`testColumnEdits`: a solved basis carried onto the edited model and solved from with kPrimalIfFeasible, against a cold solve and native; a deleted basic column repaired by `replacementLogicals` installs without a singular column), the primal tolerance changed in place on a state and across checkpoints (`testPrimalToleranceInPlace`), the dual phase 1 of a warm re-solve after new costs for every column (`testWarmCostEditPhase1`: the dumped PADM block LP of mushroom-best_0_100, `lp_dumps/padm-block-mushroom-best_0_100.blpd`, Optimal at the standard solver's objective within 1.5 times its iterations), the singleton crash of a zero-cost LP (`testSingletonCrash`: the swaps, the iterations left, no crash with a cost) | `beers_unit_lp_dual_simplex`, `beers_unit_lp_dual_simplex_workload` |
+| dual simplex contract: certificates (`testFarkasWithinTolerance`, `testToleranceEdges`, `testInfeasibleAtTolerance`: absolute and certified rule), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz, limits and sense (`testMaximizeTwin`: maximize against its negated twin bit for bit and against native's duals; `testInterruptStatus`; `testIterationCap`: the engine's cap through the `testIterationCap` hook, dual loop and primal phase 2; `testTimeLimitOverrun`: a 0.1 s limit on a 150 x 20000 dense LP), column and coefficient edits (`testColumnEdits`: a solved basis carried onto the edited model and solved from with kPrimalIfFeasible, against a cold solve and native; a deleted basic column repaired by `replacementLogicals` installs without a singular column), the primal tolerance changed in place on a state and across checkpoints (`testPrimalToleranceInPlace`), the dual phase 1 of a warm re-solve after new costs for every column (`testWarmCostEditPhase1`: the dumped PADM block LP of mushroom-best_0_100, `lp_dumps/padm-block-mushroom-best_0_100.blpd`, Optimal at the solver object's objective within 1.5 times its iterations), the singleton crash of a zero-cost LP (`testSingletonCrash`: the swaps, the iterations left, no crash with a cost) | `beers_unit_lp_dual_simplex`, `beers_unit_lp_dual_simplex_workload` |
 | primal simplex from any basis (`Method::kPrimal`, primal phase 1): 240 generated LPs (feasible, infeasible, unbounded; every bound type, degenerate, scaled, both senses) from the slack basis, a random basis and warm after bound edits against the native dual and primal simplex, with independent KKT, Farkas and primal-ray checks; targeted cases (infeasible slack basis, given infeasible basis, degenerate end, free columns, equality rows, infeasible, unbounded after phase 1, `kPrimalIfFeasible`, limits inside phase 1 and their continuation); gas11 by kPrimal in the solver object's configuration answered Unbounded by the tolerance claim with an independently checked ray, and its controls (tolerance claim off, recovery off: `unproven_unbounded`, no ray); a 3000 x 4000 LP by kPrimal and kDual | `beers_unit_lp_primal` |
 | no incremental verification accepts what the full pass rejects (cross-check on synthetic sequences and the fixture trace) | `beers_unit_lp_verify_cache`, `_fixture` |
 | no engine state shared across threads | `beers_unit_lp_threads` |
-| cold route: the reduction service of the standard backend alone (a smaller minimisation with the LP's optimal value; its optimal basis postsolves to a basis the original LP needs next to no pivot from; no solver state touched); cold solves with presolve on the check LPs against the standard solver (status, objective to 1e-9, a basis with m basic variables, activities within the row bounds, factor rows, a warm re-solve after a bound edit); a maximisation against its minimisation twin, duals in the model's sense; infeasible LPs with a Farkas ray that proves, with and without presolve; an unbounded LP answered with a feasible point, with and without presolve; an iteration limit inside the reduced LP answered without a basis and readable through `currentSolveState`; a primal request answered by the dual simplex's solve; a request on an LP that holds a basis refused by the start rule; the root route continuing on the cold solve's state without a second load; declines by fault injection (a failed reduced solve answered from the slack basis; a failed clean-up answered by the standard solver from the postsolved basis; a failed solve from slack handed over whole; the tally by stage and reason) | `beers_unit_lp_cold_route` (`beers-test-lp-cold-route`) |
-| dive route: copies agree with the standard solver; a copy on the shared table solves bitwise as a copy that loaded the model; no sharing after a cost edit or a row event; a work limit or deadline that binds ends at the work-limit status with the charged work within 1.1 x the limit, and the solve continues to the optimum; six copies on six threads on one table reproduce their serial traces bitwise | `beers_unit_lp_node_lp` cases `diveRoute`, `diveWorkCap`, `diveCopiesThreads` |
+| cold route: the reduction service of the solver object alone (a smaller minimisation with the LP's optimal value; its optimal basis postsolves to a basis the original LP needs next to no pivot from; no solver state touched); cold solves with presolve on the check LPs against the solver object's own solve (status, objective to 1e-9, a basis with m basic variables, activities within the row bounds, factor rows, a warm re-solve after a bound edit); a maximisation against its minimisation twin, duals in the model's sense; infeasible LPs with a Farkas ray that proves, with and without presolve; an unbounded LP answered with a feasible point, with and without presolve; an iteration limit inside the reduced LP answered without a basis and readable through `currentSolveState`; a primal request answered by the dual simplex's solve; a request on an LP that holds a basis refused by the start rule; the root route continuing on the cold solve's state without a second load; declines by fault injection (a failed reduced solve answered from the slack basis; a failed clean-up answered by the solver object's own solve from the postsolved basis; a failed solve from slack handed over whole; the tally by stage and reason) | `beers_unit_lp_cold_route` (`beers-test-lp-cold-route`) |
+| dive route: copies agree with the solver object's own solve; a copy on the shared table solves bitwise as a copy that loaded the model; no sharing after a cost edit or a row event; a work limit or deadline that binds ends at the work-limit status with the charged work within 1.1 x the limit, and the solve continues to the optimum; six copies on six threads on one table reproduce their serial traces bitwise | `beers_unit_lp_node_lp` cases `diveRoute`, `diveWorkCap`, `diveCopiesThreads` |
 | dive route on and off prove the same optimum, the on arm answering dive node LPs under their work deadline on shared tables; at three threads in wall-clock mode (PADM on) | `beers_lp_dives_{bmilplib_110_10,bmilplib_410_8,miplp_bmilplib_110_10,j3_rndgraph-25_1-3-3_002}` |
 | cleanup lane under a work limit or deadline: a limit that binds ends at the work-limit status with the charged work within 1.1 x the limit, a valid basis and no standard solve; the next lane solve continues warm to the optimum; a work-limited tree request stops as the dive request does | `beers_unit_lp_node_lp` cases `cleanupWorkCap`, `diveWorkCap` |
 | PADM's MIP blocks take the host's simplex solver controls: their LPs are all attempted by the engine by default, no dive node LP reaches it with `bilevel_node_lp_dives=off`, none at all with `bilevel_simplex_solver=highs` | `beers_lp_padm_blocks_rndgraph-25_1-3-3_002` |

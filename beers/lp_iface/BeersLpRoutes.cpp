@@ -50,13 +50,13 @@ BeersLpRoutes::~BeersLpRoutes() {
   clean_.reset();
 }
 
-bool BeersLpRoutes::ownsPayload(LpBackendKind kind) const {
-  return kind == LpBackendKind::kBeersLp || kind == host_.kind();
+bool BeersLpRoutes::ownsPayload(BeersLpSource kind) const {
+  return kind == BeersLpSource::kBeersLp || kind == host_.kind();
 }
 
 void BeersLpRoutes::rememberHanded(const LpBasis& basis) {
   if (!basis.valid || basis.payload_tags[0] > -2 ||
-      !ownsPayload(basis.payload_backend)) {
+      !ownsPayload(basis.payload_source)) {
     handed_.valid = false;
     return;
   }
@@ -70,22 +70,22 @@ void BeersLpRoutes::rememberHanded(const LpBasis& basis) {
 
 void BeersLpRoutes::restampHanded(LpBasis& basis) const {
   if (!handed_.valid || !basis.valid ||
-      basis.payload_backend != LpBackendKind::kNone ||
+      basis.payload_source != BeersLpSource::kNone ||
       basis.col_status != handed_.col_status ||
       basis.row_status != handed_.row_status)
     return;
-  basis.payload_backend = host_.kind();
+  basis.payload_source = host_.kind();
   basis.payload_values.clear();
   basis.payload_tags[0] = handed_.payload_tags[0];
   basis.payload_tags[1] = handed_.payload_tags[1];
 }
 
 const LpBasis& BeersLpRoutes::forHost(const LpBasis& basis) {
-  if (basis.payload_backend != LpBackendKind::kBeersLp) return basis;
+  if (basis.payload_source != BeersLpSource::kBeersLp) return basis;
   // An engine tag rides on to the host's store under its payload kind (the
   // tree's stored bases bring it back).  The scratch keeps its capacity.
   forward_scratch_ = basis;
-  forward_scratch_.payload_backend = host_.kind();
+  forward_scratch_.payload_source = host_.kind();
   return forward_scratch_;
 }
 
@@ -98,8 +98,8 @@ const LpBasis& BeersLpRoutes::engineBasisForHost(const LpBasis& basis) {
     return forHost(basis);
   // The scratch keeps its capacity.
   forward_scratch_ = basis;
-  if (forward_scratch_.payload_backend == LpBackendKind::kBeersLp)
-    forward_scratch_.payload_backend = host_.kind();
+  if (forward_scratch_.payload_source == BeersLpSource::kBeersLp)
+    forward_scratch_.payload_source = host_.kind();
   LpIndex basic = 0;
   for (LpBasisStatus& status : forward_scratch_.col_status)
     if (status == LpBasisStatus::kBasic && ++basic > num_row)
@@ -147,7 +147,7 @@ void BeersLpRoutes::setReportLevel(int level) { route_->report_level = level; }
 int BeersLpRoutes::reportLevel() const { return route_->report_level; }
 
 bool BeersLpRoutes::routesHints(uint32_t hints) const {
-  // The node engine takes pair-tree, integer-tree, root, probe and
+  // The engine takes pair-tree, integer-tree, root, probe and
   // heuristic-search solves, the cleanup lane the cleanup and face LPs.
   const uint32_t node = kLpHintBilevelPairTree | kLpHintComplProbe |
                         kLpHintBilevelRoot | kLpHintMipTree | kLpHintDive |
@@ -402,11 +402,11 @@ void BeersLpRoutes::exportBasis(LpBasis& basis) const {
   route_->live->getBasis(basis, payloadKind());
 }
 
-bool BeersLpRoutes::heldBasisTag(LpBackendKind& kind, int64_t tags[2]) const {
+bool BeersLpRoutes::heldBasisTag(BeersLpSource& kind, int64_t tags[2]) const {
   if (clean_->current() && clean_->hasState()) {
     LpBasis basis;
     clean_->getBasis(basis);
-    kind = basis.payload_backend;
+    kind = basis.payload_source;
     tags[0] = basis.payload_tags[0];
     tags[1] = basis.payload_tags[1];
     return true;
@@ -513,7 +513,7 @@ BeersLpRoutes::Outcome BeersLpRoutes::solve(const LpSolveRequest& request,
     const LpMethod method = host_.resolvedMethod(request.method);
     const int64_t iterations_before = clean_->stats().iterations;
     double charged = 0;
-    LpRouteRefusal rule = LpRouteRefusal::kBackend;
+    LpRouteRefusal rule = LpRouteRefusal::kObjectSolve;
     if (!clean_->shaped(request, effective_iteration_limit, method,
                         !host_.nativeSolveRequired(), rule)) {
       ++clean_->stats().not_shaped;
@@ -698,7 +698,7 @@ LpReturn BeersLpRoutes::answerDeclined(
   result.dual_status = LpSolutionStatus::kNone;
   result.max_primal_infeasibility = kLpInf;
   result.max_dual_infeasibility = kLpInf;
-  result.route = LpSolveRoute::kDeclined;
+  result.route = LpSolveRoute::kUnanswered;
   result.seconds = std::chrono::duration<double>(
                        std::chrono::steady_clock::now() - whole_start)
                        .count();

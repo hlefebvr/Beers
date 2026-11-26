@@ -11,7 +11,7 @@
 
 #include "Highs.h"
 #include "beers/data/aux_lp.h"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 
 namespace beers::core {
 namespace {
@@ -302,7 +302,7 @@ FollowerUnboundednessResult check_follower_unboundedness(
   settings.method = LpMethod::kDualSimplex;
   settings.threads = LpThreads::kFixed;
   settings.num_threads = threads;
-  std::unique_ptr<LpSolverInterface> aux =
+  std::unique_ptr<BeersObjectLp> aux =
       util::make_owned_lp(controls, util::AuxLpOwner::kFollowerCheck);
   if (!aux || threads < 0 || aux->configure(settings) == LpReturn::kError) {
     result.reason = "inconclusive: auxiliary options rejected";
@@ -323,7 +323,7 @@ FollowerUnboundednessResult check_follower_unboundedness(
   const LpReturn rc = aux->solve(request, solved);
   result.work += solved.work;
   bool certified = false;
-  if (rc != LpReturn::kError && aux->primalValuesValid()) {
+  if (rc != LpReturn::kError && aux->highs().primalValuesValid()) {
     const auto& direction = aux->colValues();
     certified = certificate(lp, direction, deadline, result.improvement);
     if (!certified && !expired() && aux->objectiveValue() > 0) {

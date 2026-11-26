@@ -176,7 +176,7 @@ TEST_CASE("BeersObjectLp-status-mapping", "[beers_object_lp]") {
   REQUIRE(r.call_status == LpReturn::kError);
   REQUIRE(r.objective == -kLpInf);
   REQUIRE(r.simplex_iterations == 7);
-  REQUIRE(r.route == LpSolveRoute::kDeclined);
+  REQUIRE(r.route == LpSolveRoute::kUnanswered);
   // A failed call reports none of the previous solve.
   in.note = BeersSimplexAnswerNote();
   in.model_status = HighsModelStatus::kOptimal;
@@ -230,7 +230,7 @@ TEST_CASE("BeersObjectLp-own-basis", "[beers_object_lp]") {
   REQUIRE(f.highs.getSimplexOwnBasis(kBeersSimplexOwnBasisNeutralLp, &held));
   REQUIRE(held.valid);
   REQUIRE(held.exact);
-  REQUIRE(held.payload_backend != LpBackendKind::kNone);
+  REQUIRE(held.payload_source != BeersLpSource::kNone);
   // A form id the simplex solver does not have is never handed on.
   LpBasis other;
   REQUIRE(!f.highs.getSimplexOwnBasis(kBeersSimplexOwnBasisNone, &other));
@@ -262,7 +262,7 @@ TEST_CASE("BeersObjectLp-own-basis", "[beers_object_lp]") {
   // repaired, valid.
   LpBasis alien = held;
   alien.exact = false;
-  alien.payload_backend = LpBackendKind::kNone;
+  alien.payload_source = BeersLpSource::kNone;
   alien.payload_tags[0] = alien.payload_tags[1] = -1;
   REQUIRE(f.lp.setBasis(alien) != LpReturn::kError);
   REQUIRE(f.highs.basisValid());
@@ -355,4 +355,79 @@ TEST_CASE("BeersObjectLp-copy-recipe", "[beers_object_lp]") {
             1e-9 * std::max(1.0, std::fabs(result.objective)));
     REQUIRE(copied.simplex_iterations == 0);
   }
+}
+
+// The column-wise view of a row-wise HighsLp whose matrix leaves its own
+// dimensions unset (the follower recession check builds such an LP): the
+// transpose takes the LP's dimensions and keeps every entry; a column-wise
+// matrix is returned as it is.
+TEST_CASE("BeersObjectLp-colwise-matrix", "[beers_object_lp]") {
+  // rows: x0 + 2 x2 ; 3 x1 ; 4 x0 + 5 x1 + 6 x2
+  HighsLp lp;
+  lp.num_col_ = 3;
+  lp.num_row_ = 3;
+  lp.a_matrix_.format_ = MatrixFormat::kRowwise;
+  lp.a_matrix_.start_ = {0, 2, 3, 6};
+  lp.a_matrix_.index_ = {0, 2, 1, 0, 1, 2};
+  lp.a_matrix_.value_ = {1, 2, 3, 4, 5, 6};
+  REQUIRE(lp.a_matrix_.num_col_ == 0);
+  HighsSparseMatrix scratch;
+  const HighsSparseMatrix& a = BeersObjectLp::colwiseMatrix(lp, scratch);
+  REQUIRE(&a == &scratch);
+  REQUIRE(a.isColwise());
+  REQUIRE(a.num_col_ == 3);
+  REQUIRE(a.num_row_ == 3);
+  REQUIRE(a.start_ == std::vector<HighsInt>({0, 2, 4, 6}));
+  REQUIRE(a.index_ == std::vector<HighsInt>({0, 2, 1, 2, 0, 2}));
+  REQUIRE(a.value_ == std::vector<double>({1, 4, 3, 5, 2, 6}));
+  HighsLp colwise = lp;
+  colwise.a_matrix_ = scratch;
+  HighsSparseMatrix unused;
+  REQUIRE(&BeersObjectLp::colwiseMatrix(colwise, unused) ==
+          &colwise.a_matrix_);
+}
+
+// The copy recipe keeps the source's clock and timing and books the copied
+// model's load on the copy's auxiliary clock (entries + one call), as a
+// fresh load would; a request refused before any work is not timed.
+TEST_CASE("BeersObjectLp-copy-clock", "[beers_object_lp]") {
+  BeersObjectLp source;
+  source.setWorkClock(BeersLpWorkClock::kAuxiliary);
+  HighsLp lp;
+  lp.num_col_ = 2;
+  lp.num_row_ = 1;
+  lp.col_cost_ = {1, 1};
+  lp.col_lower_ = {0, 0};
+  lp.col_upper_ = {10, 10};
+  lp.row_lower_ = {1};
+  lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.start_ = {0, 1, 2};
+  lp.a_matrix_.index_ = {0, 0};
+  lp.a_matrix_.value_ = {1, 1};
+  REQUIRE(source.loadLp(lp) == LpReturn::kOk);
+  const double one_load = BeersObjectLp::kAuxTicksPerLoadEntry * (2 + 1 + 2) +
+                          BeersObjectLp::kAuxTicksPerLoadCall;
+  REQUIRE(source.loadWork() == one_load);
+  LpSolveResult result;
+  REQUIRE(source.solve(LpSolveRequest(), result) == LpReturn::kOk);
+  BeersObjectLp copy;
+  copy.copyFrom(source);
+  REQUIRE(copy.workClock() == BeersLpWorkClock::kAuxiliary);
+  REQUIRE(copy.loadWork() == one_load);
+  REQUIRE(copy.effort() >= one_load);
+  // A work limit the copy's clock counts: the copy stops where a fresh
+  // auxiliary LP with the same load would.
+  BeersObjectLp ticks;
+  ticks.copyFrom(source);
+  ticks.setWorkClock(BeersLpWorkClock::kTicks);
+  REQUIRE(ticks.effort() == 0.0);
+  // Refused (cutoff when maximising): no time, no work.
+  copy.highs().changeObjectiveSense(ObjSense::kMaximize);
+  LpSolveRequest refused;
+  refused.objective_cutoff = 1.0;
+  LpSolveResult r;
+  REQUIRE(copy.solve(refused, r) == LpReturn::kError);
+  REQUIRE(r.native_status == -1);
+  REQUIRE(r.seconds == 0.0);
 }

@@ -158,8 +158,8 @@ re-measured rather than compared against pre-branch runs.
   plain-LP probe ran in a default `Highs`.  The relaxation's option block is
   now shared with the probe: `HighsLpRelaxation::relaxationSettings` (log,
   seed, tolerances; any backend) plus `applyRelaxationTuning` (HiGHS
-  simplex tuning), on the LP interface since stage 4a of
-  [lp_solver_interface.md](lp_solver_interface.md).
+  simplex tuning), on the probe's own solver object
+  ([simplex_interface.md](simplex_interface.md#lps-on-their-solver-objects)).
 * **Seed the root LP on vacuous gates.**  On a VACUOUS verdict the plain
   optimum already satisfies the appended corner rows, so the probe's basis,
   extended with those rows basic, seeds the first root LP

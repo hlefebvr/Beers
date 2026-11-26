@@ -1,5 +1,5 @@
 // A PADM block (beers/padm/padm_block.h): a continuous linear block moves
-// onto the LP interface at its first solve and from then on behaves as the
+// onto its LP at its first solve and from then on behaves as the
 // solver object it was built in did -- same optimum, same point, same
 // charged work after every edit and re-solve, the same stop under a tick
 // clamp -- while a block with integer columns or a quadratic objective
@@ -28,7 +28,7 @@
 #include "Highs.h"
 #include "beers/data/highs_model_ops.h"
 #include "beers/data/instance_loader.h"
-#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "beers/padm/padm_block.h"
 #include "beers/padm/padm_reformulation.h"
@@ -90,14 +90,14 @@ static beers::MIPSolverExitCode solveReference(Highs& h, double tick_clamp,
   util::hgs_param(h, util::SolverRealParam::TIME_LIMIT,
                   h.getRunTime() + time_limit, false);
   if (tick_clamp > 0) {
-    const double stop = HighsLpBackend::blockWorkOf(h) + tick_clamp;
+    const double stop = BeersObjectLp::blockWorkOf(h) + tick_clamp;
     Highs* hp = &h;
     h.setPresolveWorkLimit(tick_clamp /
-                           HighsLpBackend::kPolicyTicksPerPresolveWork);
+                           BeersObjectLp::kPolicyTicksPerPresolveWork);
     h.setCallback(
         [hp, stop](int, const std::string&, const HighsCallbackOutput*,
                    HighsCallbackInput* in, void*) {
-          if (HighsLpBackend::blockWorkOf(*hp) > stop)
+          if (BeersObjectLp::blockWorkOf(*hp) > stop)
             in->user_interrupt = true;
         },
         nullptr);
@@ -115,9 +115,9 @@ static void same(const PadmBlock& block, const Highs& ref,
                  beers::MIPSolverExitCode block_code,
                  beers::MIPSolverExitCode ref_code, const std::string& step) {
   check(block_code == ref_code, step + ": exit code");
-  check(block.work() == HighsLpBackend::blockWorkOf(ref),
+  check(block.work() == BeersObjectLp::blockWorkOf(ref),
         step + ": charged work " + std::to_string(block.work()) + " against " +
-            std::to_string(HighsLpBackend::blockWorkOf(ref)));
+            std::to_string(BeersObjectLp::blockWorkOf(ref)));
   if (ref_code != beers::MIPSolverExitCode::OPTIMAL) return;
   check(block.objective_value() == ref.getInfo().objective_function_value,
         step + ": objective");
@@ -129,7 +129,7 @@ static void same(const PadmBlock& block, const Highs& ref,
 
 // Every edit PADM makes between alternations, on a block and on the
 // reference, compared after each solve.
-// The standard backend alone for `block` (no request offered to the
+// The solver object alone for `block` (no request offered to the
 // engine): the cases that compare against a solver object bitwise.
 static void standardBackend(PadmBlock& block) {
   check(block.set_control("bilevel_node_lp_padm_blocks", "off"),
@@ -145,8 +145,8 @@ static void continuousBlock(unsigned seed) {
   for (Highs* h : {&block.model(), &ref}) build(*h, d);
   block.set_threads(1);
   util::hgs_param(ref, util::SolverIntParam::NUM_THREADS, 1, false);
-  check(!block.on_lp_interface(), "on the interface before its first solve");
-  // the standard backend alone: no request is offered to the engine
+  check(!block.on_block_lp(), "on its LP before its first solve");
+  // the solver object alone: no request is offered to the engine
   check(block.set_control("bilevel_node_lp_padm_blocks", "off"),
         "no control bilevel_node_lp_padm_blocks");
   lpRouteTallyReset();
@@ -154,7 +154,7 @@ static void continuousBlock(unsigned seed) {
   // cold first solve (with the LP presolve), default method
   beers::MIPSolverExitCode code = block.solve(1e6, 0.0, nullptr, tag);
   beers::MIPSolverExitCode ref_code = solveReference(ref, 0.0);
-  check(block.on_lp_interface(), "a continuous block left off the interface");
+  check(block.on_block_lp(), "a continuous block left off its LP");
   check(code == beers::MIPSolverExitCode::OPTIMAL, "first solve not optimal");
   check(block.work() > 0, "no work charged");
   same(block, ref, code, ref_code, "first solve");
@@ -178,7 +178,7 @@ static void continuousBlock(unsigned seed) {
   }
   const HighsBasis ref_recorded = [&]() {
     HighsBasis b;
-    HighsLpBackend::toHighsBasis(recorded, b);
+    BeersObjectLp::toHighsBasis(recorded, b);
     return b;
   }();
 
@@ -260,9 +260,9 @@ static void continuousBlock(unsigned seed) {
     probe.passModel(ref.getLp());
     probe.setBasis(ref.getBasis());
     util::hgs_obj_coeffs(probe, cost);
-    const double before = HighsLpBackend::blockWorkOf(probe);
+    const double before = BeersObjectLp::blockWorkOf(probe);
     solveReference(probe, 0.0);
-    full = HighsLpBackend::blockWorkOf(probe) - before;
+    full = BeersObjectLp::blockWorkOf(probe) - before;
   }
   check(full > 0, "the clamp case needs a solve that does work");
   const double clamp = full / 3;
@@ -324,7 +324,7 @@ static void clampedFirstSolve() {
     check(solveReference(probe, 0.0) == beers::MIPSolverExitCode::OPTIMAL,
           "large LP not optimal");
     presolve_work = probe.cumulativePresolveWork() *
-                    HighsLpBackend::kPolicyTicksPerPresolveWork;
+                    BeersObjectLp::kPolicyTicksPerPresolveWork;
     check(presolve_work > 0, "the large LP was not presolved");
   }
   const double clamp = presolve_work / 4;
@@ -338,12 +338,12 @@ static void clampedFirstSolve() {
   const beers::MIPSolverExitCode code =
       block.solve(1e6, clamp, nullptr, PadmBlock::TraceTag());
   const beers::MIPSolverExitCode ref_code = solveReference(ref, clamp);
-  check(block.on_lp_interface(), "large block left off the interface");
+  check(block.on_block_lp(), "large block left off its LP");
   check(code == beers::MIPSolverExitCode::TIME_LIMIT,
         "a clamp inside the presolve did not stop the solve");
   check(block.clamp_hit(), "clamp hit not reported (cold)");
   check(ref.cumulativePresolveWork() *
-                HighsLpBackend::kPolicyTicksPerPresolveWork <
+                BeersObjectLp::kPolicyTicksPerPresolveWork <
             presolve_work,
         "the reference presolve was not stopped");
   same(block, ref, code, ref_code, "cold clamped solve");
@@ -374,7 +374,7 @@ static void timeLimit() {
   standardBackend(block);
   const beers::MIPSolverExitCode code =
       block.solve(limit, 0.0, nullptr, PadmBlock::TraceTag());
-  check(block.on_lp_interface(), "time-limit block left off the interface");
+  check(block.on_block_lp(), "time-limit block left off its LP");
   check(code == beers::MIPSolverExitCode::TIME_LIMIT,
         "time limit " + std::to_string(limit) + " s ignored (exit code " +
             std::to_string(int(code)) + ", unlimited solve " +
@@ -431,7 +431,7 @@ static void routedBlock(unsigned seed, bool primal) {
               std::to_string(solves) + " solves");
   };
   step("first solve");
-  check(block.on_lp_interface(), "a continuous block left off the interface");
+  check(block.on_block_lp(), "a continuous block left off its LP");
   check(block.work() > 0, "no work charged");
   if (primal) {
     block.use_primal_simplex();
@@ -510,7 +510,7 @@ static void serialOnSchedulerThread() {
       standardBackend(block);
       check(block.solve(1e6, 0.0, nullptr, PadmBlock::TraceTag()) ==
                     beers::MIPSolverExitCode::OPTIMAL &&
-                block.on_lp_interface(),
+                block.on_block_lp(),
             "serial block on a 2-thread scheduler not solved");
       check(block.objective_value() == outer.getInfo().objective_function_value,
             "serial block objective");
@@ -524,7 +524,7 @@ static void serialOnSchedulerThread() {
 }
 
 // Infeasible column bounds and an unbounded block: the exit code the
-// solver object reports, on the interface.
+// solver object reports, on its LP.
 static void infeasibleAndUnbounded() {
   const Model d = model(30, 20, 13u);
   {
@@ -564,7 +564,7 @@ static void infeasibleAndUnbounded() {
     const beers::MIPSolverExitCode code =
         block.solve(1e6, 0.0, nullptr, PadmBlock::TraceTag());
     const beers::MIPSolverExitCode ref_code = solveReference(ref, 0.0);
-    check(block.on_lp_interface(), "unbounded block left off the interface");
+    check(block.on_block_lp(), "unbounded block left off its LP");
     check(code == beers::MIPSolverExitCode::UNBOUNDED ||
               code == beers::MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED,
           "unbounded: exit code " + std::to_string(int(code)));
@@ -573,7 +573,7 @@ static void infeasibleAndUnbounded() {
 }
 
 // The alternate run's warm state on a PadmReformulation whose blocks are
-// on the LP interface: save_warm_state() records both bases and
+// on its LP: save_warm_state() records both bases and
 // restore_warm_state() installs them, so a re-solve after the restore
 // starts from the recorded bases, not from the current optimal ones.
 static void reformulationWarmState(const std::string& stem) {
@@ -631,7 +631,7 @@ static void reformulationWarmState(const std::string& stem) {
 }
 
 // Integer columns: a solver object from the start; integrality on a block
-// already on the interface is refused.
+// already on its LP is refused.
 static void integerBlock() {
   const Model d = model(30, 20, 7u);
   PadmBlock::TraceTag tag;
@@ -642,7 +642,7 @@ static void integerBlock() {
     check(block.is_mip(), "not a MIP after imposed integrality");
     const beers::MIPSolverExitCode code = block.solve(1e6, 0.0, nullptr, tag);
     check(code == beers::MIPSolverExitCode::OPTIMAL, "MIP block not optimal");
-    check(!block.on_lp_interface(), "a MIP block on the LP interface");
+    check(!block.on_block_lp(), "a MIP block on its LP");
     check(!block.mip_start().empty(), "no MIP start kept");
     for (int j = 0; j < 5; ++j)
       check(std::fabs(block.solution()[j] - std::round(block.solution()[j])) <
@@ -652,7 +652,7 @@ static void integerBlock() {
   PadmBlock block;
   build(block.model(), d);
   const beers::MIPSolverExitCode code = block.solve(1e6, 0.0, nullptr, tag);
-  check(code == beers::MIPSolverExitCode::OPTIMAL && block.on_lp_interface(),
+  check(code == beers::MIPSolverExitCode::OPTIMAL && block.on_block_lp(),
         "continuous solve");
   block.impose_integrality({});
   check(!block.is_mip(), "empty integrality made a MIP");
@@ -662,10 +662,10 @@ static void integerBlock() {
   } catch (const std::exception&) {
     refused = true;
   }
-  check(refused, "integrality imposed on a block on the LP interface");
+  check(refused, "integrality imposed on a block on its LP");
 }
 
-// A block that will get a quadratic objective is never an interface block.
+// A block that will get a quadratic objective is never moved onto an LP.
 static void quadraticBlock() {
   const Model d = model(20, 12, 11u);
   PadmBlock block;
@@ -674,14 +674,14 @@ static void quadraticBlock() {
   const beers::MIPSolverExitCode code =
       block.solve(1e6, 0.0, nullptr, PadmBlock::TraceTag());
   check(code == beers::MIPSolverExitCode::OPTIMAL, "solve");
-  check(!block.on_lp_interface(), "a quadratic block on the LP interface");
+  check(!block.on_block_lp(), "a quadratic block on its LP");
   std::map<std::pair<HighsInt, HighsInt>, double> hess;
   for (int j = 0; j < d.n; ++j) hess[{j, j}] = 1.0;
   block.pass_hessian(hess);
   check(block.solve(1e6, 0.0, nullptr, PadmBlock::TraceTag()) ==
             beers::MIPSolverExitCode::OPTIMAL,
         "QP solve");
-  check(!block.on_lp_interface(), "a QP block on the LP interface");
+  check(!block.on_block_lp(), "a QP block on its LP");
 }
 
 // The MIP start of a MIP block whose discrete values stay integral but

@@ -1,9 +1,9 @@
 // Tests of the cold route of the node-LP engine composite (BeersLpKernel
-// over the HiGHS LP backend): a first solve without a basis, behind the LP
+// over the HiGHS solver object): a first solve without a basis, behind the LP
 // presolve when the solve runs with it (reduction, reduced LP on the
 // engine, postsolved basis, clean-up on the original LP) and from the
 // slack basis otherwise; each compared with the native solver on the same
-// LP.  Also the reduction service of the HiGHS backend on its own.
+// LP.  Also the reduction service of the solver object on its own.
 // Available under the MIT License; see LICENSE.
 #include <algorithm>
 #include <atomic>
@@ -17,7 +17,6 @@
 #include "Highs.h"
 #include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersLpRoute.h"
-#include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "beers/lp/Decline.h"
 #include "lp_data/HighsSimplex.h"
@@ -35,9 +34,9 @@ bool readCheckLp(const std::string& name, LpModel& m) {
     return false;
   HighsLp lp = h.getLp();
   lp.integrality_.clear();
-  return HighsLpBackend::fromHighsLp(lp, m) == LpReturn::kOk;
+  return BeersObjectLp::fromHighsLp(lp, m) == LpReturn::kOk;
 }
-void setup(LpSolverInterface& lp, const LpModel& model, bool presolve) {
+void setup(BeersTestLp& lp, const LpModel& model, bool presolve) {
   LpSettings settings;
   settings.method = LpMethod::kDualSimplex;
   settings.presolve = presolve ? LpToggle::kOn : LpToggle::kOff;
@@ -45,7 +44,7 @@ void setup(LpSolverInterface& lp, const LpModel& model, bool presolve) {
   check(lp.configure(settings) != LpReturn::kError, "configure");
   check(lp.loadModel(model) != LpReturn::kError, "load");
 }
-LpSolveResult coldSolve(LpSolverInterface& lp,
+LpSolveResult coldSolve(BeersTestLp& lp,
                         uint32_t hints = kLpHintColdStart | kLpHintMipTree,
                         LpMethod method = LpMethod::kDualSimplex,
                         LpCount iterations = kLpCountInf) {
@@ -56,7 +55,7 @@ LpSolveResult coldSolve(LpSolverInterface& lp,
   LpSolveResult result;
   // A declined request comes back unanswered with call status kError.
   check(lp.solve(r, result) != LpReturn::kError ||
-            result.route == LpSolveRoute::kDeclined,
+            result.route == LpSolveRoute::kUnanswered,
         "solve call");
   return result;
 }
@@ -74,7 +73,7 @@ void checkVertex(BeersLpKernel& b, const LpSolveResult& r,
   check(r.max_primal_infeasibility <= 1e-6 && r.max_dual_infeasibility <= 1e-6,
         label + ": residuals");
   LpBasis basis;
-  check(b.getBasis(basis) == LpReturn::kOk && basis.valid, label + ": get");
+  check((b.getBasis(basis), true) && basis.valid, label + ": get");
   LpIndex basic = 0;
   for (LpBasisStatus s : basis.col_status) basic += s == LpBasisStatus::kBasic;
   for (LpBasisStatus s : basis.row_status) basic += s == LpBasisStatus::kBasic;
@@ -86,7 +85,8 @@ void checkVertex(BeersLpKernel& b, const LpSolveResult& r,
         label + ": vector sizes");
   // Row activities and bounds.
   std::vector<double> lower(size_t(b.numRows())), upper(size_t(b.numRows()));
-  b.getRowBounds(0, b.numRows() - 1, lower.data(), upper.data());
+  lower.assign(b.highs().getLp().row_lower_.begin(), b.highs().getLp().row_lower_.end());
+  upper.assign(b.highs().getLp().row_upper_.begin(), b.highs().getLp().row_upper_.end());
   for (LpIndex i = 0; i < b.numRows(); ++i) {
     const double v = b.rowValues()[size_t(i)];
     check(v >= lower[size_t(i)] - 1e-6 * (1 + std::fabs(lower[size_t(i)])) &&
@@ -109,7 +109,7 @@ void reductionService() {
     LpModel m;
     check(readCheckLp(name, m), std::string(name) + ": read");
     Composite original;
-    HighsLpBackend small, plain;
+    BeersTestLp small, plain;
     setup(original, m, false);
     setup(small, m, false);
     setup(plain, m, false);
@@ -192,7 +192,7 @@ void presolvedColdSolves() {
     check(readCheckLp(name, m), std::string(name) + ": read");
     // The reference is the built-in HiGHS simplex, explicitly
     Composite engine;
-    HighsLpBackend reference;
+    BeersTestLp reference;
     check(reference.setHighsOptionValue("bilevel_simplex_solver", "highs") ==
                   HighsStatus::kOk &&
               dynamic_cast<const HighsSimplex*>(
@@ -203,10 +203,10 @@ void presolvedColdSolves() {
     check(!engine.basisValid(), std::string(name) + ": no basis");
     const LpSolveResult a = coldSolve(engine), b = coldSolve(reference);
     const BeersLpNodeStats& s = engine.nodeStats();
-    check(b.route == LpSolveRoute::kStandard, std::string(name) + ": ref");
+    check(b.route == LpSolveRoute::kObject, std::string(name) + ": ref");
     check(s.cold_solves == 1 && s.cold_shaped == 1,
           std::string(name) + ": offered and shaped");
-    if (a.route == LpSolveRoute::kDeclined) {
+    if (a.route == LpSolveRoute::kUnanswered) {
       // No other simplex stands behind the engine: the request comes back
       // unanswered.
       check(a.status == LpStatus::kUnknown &&
@@ -223,7 +223,7 @@ void presolvedColdSolves() {
       std::cout << "  " << name << ": " << lpStatusToString(a.status)
                 << (a.route == LpSolveRoute::kSpecialised
                         ? " (engine)"
-                        : " (standard solver)")
+                        : " (object's own solve)")
                 << std::endl;
       // (an LP of the set that is not feasible and bounded)
       check(a.status == LpStatus::kInfeasible ||
@@ -251,7 +251,8 @@ void presolvedColdSolves() {
     // The LP continues warm on the engine: one column bound tightened.
     const double x0 = engine.colValues()[0];
     double lower = 0, upper = 0;
-    engine.getColBounds(0, 0, &lower, &upper);
+    lower = engine.highs().getLp().col_lower_[0];
+    upper = engine.highs().getLp().col_upper_[0];
     if (x0 > lower + 1e-3) {
       const LpIndex col = 0;
       const double fixed = lower > -kLpInfiniteBound ? lower : x0 - 1.0;
@@ -305,7 +306,8 @@ void maximisation() {
     // Duals in the model's sense, as the native solver reports them.
     double la = max.offset, lb = max.offset;
     std::vector<double> lower(size_t(m.num_row)), upper(size_t(m.num_row));
-    engine.getRowBounds(0, m.num_row - 1, lower.data(), upper.data());
+    lower.assign(engine.highs().getLp().row_lower_.begin(), engine.highs().getLp().row_lower_.end());
+    upper.assign(engine.highs().getLp().row_upper_.begin(), engine.highs().getLp().row_upper_.end());
     for (LpIndex i = 0; i < m.num_row; ++i) {
       const double ya = engine.rowDuals()[size_t(i)];
       const double yb = reference.rowDuals()[size_t(i)];
@@ -323,7 +325,7 @@ void maximisation() {
 
 // An infeasible LP: the engine's answer carries a Farkas ray of the
 // original LP, except behind presolve when the reduced LP is proven
-// infeasible (answered without a basis, as the standard solver does).
+// infeasible (answered without a basis, as the object's own solve does).
 void infeasibleRoot() {
   int answered = 0, no_basis = 0;
   for (const char* name : {"klein1", "woodinfe", "galenet", "bgetam", "box1",
@@ -343,7 +345,7 @@ void infeasibleRoot() {
       if (a.route != LpSolveRoute::kSpecialised) continue;
       ++answered;
       // An infeasible reduced LP is answered without a basis and without a
-      // ray, as the standard solver's presolved solve answers it.
+      // ray, as the solver object's presolved solve answers it.
       if (!a.basis_valid) {
         check(presolve, label + ": no basis only behind presolve");
         ++no_basis;
@@ -356,7 +358,8 @@ void infeasibleRoot() {
       // w^T A x <= sum_i w_i (w_i > 0 ? upper_i : lower_i) has no solution
       // in the column box.
       std::vector<double> lower(size_t(m.num_row)), upper(size_t(m.num_row));
-      engine.getRowBounds(0, m.num_row - 1, lower.data(), upper.data());
+      lower.assign(engine.highs().getLp().row_lower_.begin(), engine.highs().getLp().row_lower_.end());
+    upper.assign(engine.highs().getLp().row_upper_.begin(), engine.highs().getLp().row_upper_.end());
       double rhs = 0;
       for (LpIndex i = 0; i < m.num_row; ++i) {
         const double w = ray.array[size_t(i)];
@@ -554,7 +557,7 @@ void limitsAndShape() {
 }
 // Declines, by fault injection: a failed reduced solve is answered from
 // the slack basis on the original LP; a failed clean-up hands the request
-// to the standard solver, which starts from the postsolved basis; a failed
+// to the object's own solve, which starts from the postsolved basis; a failed
 // solve from slack hands it over whole.  The tally counts each decline by
 // stage and reason.
 void declines() {
@@ -602,7 +605,7 @@ void declines() {
     check(a.status == LpStatus::kUnknown && a.call_status == LpReturn::kError &&
               !engine.primalValuesValid() && !engine.dualValuesValid(),
           "clean-up fails: unanswered");
-    check(a.route == LpSolveRoute::kDeclined &&
+    check(a.route == LpSolveRoute::kUnanswered &&
               s.cold_declined == 1 && s.cold_reduced_optimal == 1 &&
               builtinSimplexSolves() == builtin0,
           "clean-up fails: no built-in simplex after a decline");
@@ -636,7 +639,7 @@ void declines() {
     check(a.status == LpStatus::kUnknown && a.call_status == LpReturn::kError &&
               builtinSimplexSolves() == builtin0,
           "all fail: unanswered, no built-in simplex");
-    check(a.route == LpSolveRoute::kDeclined &&
+    check(a.route == LpSolveRoute::kUnanswered &&
               s.cold_declined == 1 &&
               s.cold_unreliable[int(LpColdStage::kDirect)][reason] == 2,
           "all fail: dual and primal solve from slack tried");
@@ -668,7 +671,7 @@ void crossoverBasisToEngine() {
     const std::string label(name);
     LpModel m;
     check(readCheckLp(name, m), label + ": read");
-    HighsLpBackend reference, ipm;
+    BeersTestLp reference, ipm;
     setup(reference, m, true);
     setup(ipm, m, true);
     LpSolveResult r;
@@ -689,7 +692,7 @@ void crossoverBasisToEngine() {
           label + ": status " + lpStatusToString(a.status));
     unknown += a.status == LpStatus::kUnknown;
     LpBasis basis;
-    check(a.basis_valid && ipm.getBasis(basis) == LpReturn::kOk && basis.valid,
+    check(a.basis_valid && (ipm.getBasis(basis), true) && basis.valid,
           label + ": crossover basis");
     // The request's setting does not outlive it: the next barrier solve
     // from scratch finishes on its own again.
@@ -720,7 +723,7 @@ void crossoverBasisToEngine() {
             << " handed over unconfirmed, " << own_cleanups
             << " reference solves with a built-in clean-up"
             << std::endl;
-  // The instrument is live: the backend's own finish runs the built-in
+  // The instrument is live: the LP's own finish runs the built-in
   // simplex after postsolve.
   check(own_cleanups > 0, "reference clean-ups counted");
 }

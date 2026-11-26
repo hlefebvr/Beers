@@ -68,13 +68,13 @@ BilevelGreedy::apply_column_bounds(const std::vector<Real>& lb,
           if (foll_)
             for (Index v = 0; v < n_cols; ++v)
               {
-                const Real cl = foll_->colLowerData()[v];
-                const Real cu = foll_->colUpperData()[v];
+                const Real cl = foll_->highs().getLp().col_lower_[v];
+                const Real cu = foll_->highs().getLp().col_upper_[v];
                 if (lb[v] == cl && ub[v] == cu) continue;
                 // leader columns are re-pinned per solve; their effective box
                 // is enforced through lb_/ub_ (solve_follower_on)
                 if (v >= n_ul) ++n_follower;
-                foll_->changeColBounds(1, &v, &lb[v], &ub[v]);
+                foll_->highs().changeColsBounds(1, &v, &lb[v], &ub[v]);
               }
           if (Index(src_lb_.size()) == n_prim)
             for (Index v = 0; v < n_cols; ++v)
@@ -82,7 +82,7 @@ BilevelGreedy::apply_column_bounds(const std::vector<Real>& lb,
                 src_lb_[v] = lb[v];
                 src_ub_[v] = ub[v];
                 if (fc_hpr_)
-                  fc_hpr_->changeColBounds(1, &v, &lb[v], &ub[v]);
+                  fc_hpr_->highs().changeColsBounds(1, &v, &lb[v], &ub[v]);
               }
           const Index n_duals = data_.num_ll_duals();
           if (first_dual >= 0 && first_dual + n_duals <= Index(lb.size()) &&
@@ -604,7 +604,7 @@ BilevelGreedy::ensure_hpr_model()
           const Index n_ll   = data_.ll_num_primal_constraints;
           const Index n_prim = data_.num_primal_vars;
           {
-              // silent, one thread, presolve at the backend's default
+              // silent, one thread, presolve at the solver object's default
               fc_hpr_ = ::beers::util::make_aux_lp(
                 ::beers::util::aux_lp_settings(1, /*presolve_off=*/false),
                 *host_, ::beers::util::AuxLpOwner::kCompletion);
@@ -680,7 +680,7 @@ BilevelGreedy::hpr_leader(Real time_limit, std::vector<Real>& out)
         }
 
 MIPSolverExitCode
-BilevelGreedy::optimize(LpSolverInterface& m, double time_limit,
+BilevelGreedy::optimize(BeersObjectLp& m, double time_limit,
                         LpToggle presolve, Real effort_cap) const
         {
           LpSolveRequest request;
@@ -704,7 +704,7 @@ BilevelGreedy::optimize(LpSolverInterface& m, double time_limit,
           t.ticks += m.effort() - t0;
           t.secs += result.seconds;
           if (result.status == LpStatus::kWorkLimit) ++t.work_stops;
-          if (result.route != LpSolveRoute::kStandard) ++t.specialised;
+          if (result.route != LpSolveRoute::kObject) ++t.specialised;
           return ::beers::util::aux_lp_exit_code(m, result, "greedy");
         }
 
@@ -726,7 +726,7 @@ BilevelGreedy::solve_time_limit(Real budget) const
         }
 
 BilevelGreedy::FollowerStatus
-BilevelGreedy::solve_follower_on(LpSolverInterface& m, const std::vector<Real>& leader,
+BilevelGreedy::solve_follower_on(BeersObjectLp& m, const std::vector<Real>& leader,
                          std::vector<Real>& foll_out, Real& F_out, bool& feas,
                          Real time_limit)
         {
@@ -1058,7 +1058,7 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
                   lp.a_matrix_.start_.push_back(
                     HighsInt(lp.a_matrix_.index_.size()));
                 }
-              // silent, one thread, presolve at the backend's default
+              // silent, one thread, presolve at the solver object's default
               dual_lp_ = ::beers::util::make_aux_lp(
                 ::beers::util::aux_lp_settings(1, /*presolve_off=*/false),
                 *host_, ::beers::util::AuxLpOwner::kCompletion);
@@ -1103,8 +1103,8 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
               lo[k] = std::max(lo[k], 0.0);
               hi[k] = std::min(hi[k], 0.0);
             };
-            const double* row_up = foll_->rowUpperData();
-            const double* row_dn = foll_->rowLowerData();
+            const double* row_up = foll_->highs().getLp().row_upper_.data();
+            const double* row_dn = foll_->highs().getLp().row_lower_.data();
             for (Index r = 0; r < n_ll && r < Index(rv.size()); ++r)
               {
                 const double up = row_up[r], dn = row_dn[r];
@@ -1134,8 +1134,8 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
                                  "box excludes 0; unselected duals ship\n";
                   return false;
                 }
-            dual_lp_->changeColBoundsRange(0, n_duals - 1, lo.data(),
-                                           hi.data());
+            dual_lp_->highs().changeColsBounds(0, n_duals - 1, lo.data(),
+                                               hi.data());
           }
           const auto t_sel = std::chrono::steady_clock::now();
           optimize(*dual_lp_, solve_time_limit(time_limit),
@@ -1178,7 +1178,7 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
         }
 
 void
-BilevelGreedy::package_duals(const LpSolverInterface& m, std::vector<Real>& out) const
+BilevelGreedy::package_duals(const BeersObjectLp& m, std::vector<Real>& out) const
         {
           const std::vector<double>& row_dual = m.rowDuals();
           const std::vector<double>& col_dual = m.colDuals();

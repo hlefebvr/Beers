@@ -61,9 +61,9 @@ void BeersLpCleanupLane::noteEditRange(int kind, LpIndex from, LpIndex to) {
 
 bool BeersLpCleanupLane::shaped(const LpSolveRequest& request,
                             LpCount iteration_limit, LpMethod method,
-                            bool backend_ok, LpRouteRefusal& rule) const {
-  rule = LpRouteRefusal::kBackend;
-  if (refused_ || !backend_ok) return false;
+                            bool object_ok, LpRouteRefusal& rule) const {
+  rule = LpRouteRefusal::kObjectSolve;
+  if (refused_ || !object_ok) return false;
   // a primal request is the lane's cold primal start from the basis
   // the caller just set (setBasis marks the lane cold); any other primal
   // request stays native.
@@ -79,7 +79,7 @@ bool BeersLpCleanupLane::shaped(const LpSolveRequest& request,
   rule = LpRouteRefusal::kInterrupt;
   if (request.interrupt && request.interrupt->load(std::memory_order_relaxed))
     return false;
-  rule = LpRouteRefusal::kBackend;
+  rule = LpRouteRefusal::kObjectSolve;
   const int64_t num_col = lp_.numCols(), num_row = lp_.numRows();
   return num_col > 0 && num_row > 0 && num_col + num_row < (1 << 30);
 }
@@ -265,10 +265,10 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
     ++stats_.warm;
   }
   // An infeasibility the lane's primal tolerance (below the standard
-  // backend's, see the load above) leaves unproven: the LP is often
+  // LP's, see the load above) leaves unproven: the LP is often
   // feasible at the standard tolerance and infeasible only at the lane's
   // (enigma-0.9 under lp-lp: 21 of 21 such declines feasible on the
-  // standard solver, 8 of 8 dumped ones answered Optimal by the engine at
+  // object's own solve, 8 of 8 dumped ones answered Optimal by the engine at
   // the standard tolerance).  Once per solve the engine solves it again
   // at the standard tolerance, from the statuses it reached (a declined
   // solve keeps no valid state: the statuses are installed afresh), with
@@ -301,7 +301,7 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
       ds.setPrimalTolerance(standard_tolerance);
       // At the standard tolerance the solve may end Infeasible by the
       // tolerance claim of the recovery chain (beers_lp.md, section 4.7):
-      // the standard solver's own test on the same LP.
+      // the solver object's own test on the same LP.
       ds.config().toleranceClaim = true;
       const int64_t claims0 = ds.counters().toleranceClaims;
       const LpCount first = res.iterations;
@@ -390,7 +390,7 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
     case beers::lp::Status::kIterationLimit:
       if (res.workStop) {
         // The request's work limit ended the solve: the interface's
-        // work-limit status, as the standard backend reports it.
+        // work-limit status, as the solver object reports it.
         ++stats_.work_stops;
         result.status = LpStatus::kWorkLimit;
         result.native_status = lp_.nativeStatusCode(LpStatus::kInterrupted);

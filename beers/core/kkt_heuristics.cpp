@@ -2371,7 +2371,7 @@ namespace beers
         //
         // The fraction was 0.25 while PADM work counted only factor ticks.
         // Since 2026-11 the measure also charges PRICE/CHUZC/CHUZR scan work
-        // (the block work of the LP backend), so a policy second is a wall second on
+        // (the block clock of the block LPs), so a policy second is a wall second on
         // scan-heavy blocks too, and 0.25 no longer bought the wall the
         // probe was sized for: nursesched-sprint02_0_100's first
         // alternation (a 3523 x 10250 1st block, 15450 iterations) was cut
@@ -4001,7 +4001,7 @@ namespace beers
                 return false;
               }
           }
-        LpSolverInterface& lp = *m.user_dual_lp_;
+        BeersObjectLp& lp = *m.user_dual_lp_;
         std::vector<double> lb(m.user_dual_lb0_), ub(m.user_dual_ub0_);
         for (Index j = 0; j < n_primal; ++j)
           lb[j] = ub[j] = xy[j];
@@ -4050,8 +4050,8 @@ namespace beers
           if (lb[j] > ub[j]) return false;   // fixed primal outside its box
         // A refused update leaves the LP at the PREVIOUS request's bounds:
         // solving it would hand back that earlier point as this one.
-        if (lp.changeColBoundsRange(0, LpIndex(lb.size()) - 1, lb.data(),
-                                    ub.data()) != LpReturn::kOk)
+        if (lp.highs().changeColsBounds(0, HighsInt(lb.size()) - 1, lb.data(),
+                                        ub.data()) != HighsStatus::kOk)
           return false;
         // budget: work units (det) with the built-ins' wall safety net, or
         // wall; both per solve
@@ -4068,7 +4068,7 @@ namespace beers
         request.time_limit = std::min(wall, double(wall_limit));
         LpSolveResult result;
         result.status = LpStatus::kError;
-        LpSolverInterface* lpp = &lp;
+        BeersObjectLp* lpp = &lp;
         // own thread: never an aux solve on the engine thread
         auto fut = std::async(std::launch::async, [lpp, &request, &result] {
           lpp->solve(request, result);
@@ -4182,7 +4182,7 @@ namespace beers
         catch (const std::exception&) { ok = false; }
         if (tick_mode && effort_used)
           // A policy admission charge also bounds repeated zero-pivot services.
-          // It is not a calibration of wall time or a cross-backend unit.
+          // It is not a calibration of wall time or a cross-solver unit.
           *effort_used = Real((g->ticks_used() + kUserCertFixedTicks)
                              / det_ticks_per_sec());
         m.user_greedy_->set_tick_budget(0.0);

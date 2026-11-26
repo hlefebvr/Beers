@@ -23,7 +23,6 @@
 #include "beers/data/log_layout.hpp"
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsModelUtils.h"
-#include "beers/lp_iface/HighsLpBackend.h"
 #include "mip/HighsCliqueTable.h"
 #include "beers/mip/HighsComplementarityBranching.h"
 #include "mip/HighsCutPool.h"

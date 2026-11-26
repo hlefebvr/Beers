@@ -33,7 +33,6 @@
 #include <beers/data/default_exception.hpp>
 
 #include "beers/lp_iface/LpRequestDump.h"
-#include "beers/lp_iface/LpSolverInterface.h"
 #include "presets.h"
 
 // Process exit status.  Every non-throwing path used to return 0, so a

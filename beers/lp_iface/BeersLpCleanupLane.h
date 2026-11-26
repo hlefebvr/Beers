@@ -3,12 +3,12 @@
 //
 // Solves carrying kLpHintBilevelCleanup (the lambda-cleanup auxiliary LP)
 // are answered by a resident Beers LP instance of the lane's own (a
-// DualSimplex loaded lazily from the standard backend's model) when the
+// DualSimplex loaded lazily from the solver object's model) when the
 // node-LP engine and its cleanup lane are on: warm solves apply the column-bound, row-side and
 // cost edits since the previous lane solve (lp::Edits, costs included) and
 // run kAuto (primal phase 2 after cost-only edits, else dual); cold
 // requests, the first solve and every solve after a decline start from a
-// basis (slack for kCold, else the standard backend's: after a decline the
+// basis (slack for kCold, else the solver object's: after a decline the
 // basis the lane reached) with the full bounds and costs; either objective
 // sense.  Contract: Optimal (verified), Infeasible
 // only with a Farkas ray verified with every bound relaxed by tolP (as on
@@ -20,7 +20,7 @@
 // answerDeclined).
 // A cold or long solve stays on the lane: cold solves, and warm ones from
 // the long-solve count on (see solve), run the engine's exact weights.  No entry perturbation below 1000 rows
-// (kLanePerturbRows).  The standard backend's model is always kept current
+// (kLanePerturbRows).  The solver object's model is always kept current
 // (the lane loads from it), its solution is not.  A request with a work limit or work
 // deadline is answered under an engine work limit of what the request may
 // still be charged: a limit that binds ends the solve at the work-limit
@@ -69,14 +69,14 @@ struct BeersLpCleanupStats {
   // iterations, and those whose installed vertex was primal infeasible.
   int64_t primal_starts = 0, primal_start_iterations = 0,
           primal_start_infeasible = 0;
-  // Unproven infeasibilities solved again at the standard backend's primal
+  // Unproven infeasibilities solved again at the solver object's primal
   // tolerance, and those that solve ended Optimal or Infeasible.
   int64_t tolerance_retries = 0, tolerance_answered = 0;
   // Infeasible answers by the recovery chain's tolerance claim (in those
   // re-solves only; beers_lp.md, section 4.7).
   int64_t tolerance_claims = 0;
   // The lane engines' rdtsc kernel counters (BEERS_LP_TIMERS=1),
-  // accumulated over every lane engine of this backend: dual kernels
+  // accumulated over every lane engine of this LP: dual kernels
   // (DualSimplex::Counters::cycles), primal phase 2 (primalCycles) and the
   // out-of-kernel blocks (extraCycles); printed as BEERS_LP_CLEANUP_KERNEL.
   double cycles[beers::lp::kKernelCycleCount] = {}, primal_cycles[beers::lp::kPrimalCycleCount] = {},
@@ -118,10 +118,10 @@ class BeersLpCleanupLane {
   void noteEdits(int kind, LpIndex num, const LpIndex* set);
   void noteEditRange(int kind, LpIndex from, LpIndex to);
   // The request is one the lane takes (method: the request's effective
-  // method; backend_ok: no trace, callback chain or crossed bound); if
+  // method; object_ok: no trace, callback chain or crossed bound); if
   // not, `rule` is the first rule it fails.
   bool shaped(const LpSolveRequest& request, LpCount iteration_limit,
-              LpMethod method, bool backend_ok, LpRouteRefusal& rule) const;
+              LpMethod method, bool object_ok, LpRouteRefusal& rule) const;
   // true: `result` is the engine's answer.  false: solve natively (the
   // native basis is then the engine's, when it has one).  The engine's work
   // is added to `effort` (native synthetic ticks).

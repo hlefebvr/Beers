@@ -11,7 +11,7 @@
 #include <beers/data/aux_lp.h>
 #include <beers/data/highs_model_ops.h>
 
-#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 
 namespace beers
 {
@@ -24,18 +24,16 @@ namespace beers
         h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
         return h * 1099511628211ULL;
       }
-      double lp_size(const LpSolverInterface& m)
+      double lp_size(const BeersObjectLp& m)
       {
-        return double(m.numNonzeros() + m.numRows() + m.numCols());
+        const Highs& h = m.highs();
+        return double(h.getNumNz() + h.getNumRow() + h.getNumCol());
       }
-      // HiGHS-only scaling for the walk's dual LP (performance only): off
-      // for the walk, the default (1) for a presolved dual start.  No
-      // effect on another backend.
-      void set_simplex_scaling(LpSolverInterface& m, int strategy)
+      // The scaling for the walk's dual LP (performance only): off for the
+      // walk, the default (1) for a presolved dual start.
+      void set_simplex_scaling(BeersObjectLp& m, int strategy)
       {
-        if (HighsLpBackend* backend = HighsLpBackend::from(&m))
-          backend->setHighsOptionValue("simplex_scale_strategy",
-                                       HighsInt(strategy));
+        m.setOption("simplex_scale_strategy", HighsInt(strategy));
       }
       // DETERMINISTIC WORK MODEL of a DVS call, in tick-equivalents (one
       // effort second = det_ticks_per_sec() of them).  Simplex ticks alone
@@ -84,7 +82,7 @@ namespace beers
       return det_ ? work_ / tps_ : wall();
     }
 
-    LpSolveResult DualVertexSearch::run_lp(LpSolverInterface& m,
+    LpSolveResult DualVertexSearch::run_lp(BeersObjectLp& m,
                                            double* t_acc, bool presolved,
                                            LpSolveRequest request)
     {
@@ -133,7 +131,7 @@ namespace beers
         {
           work_ += kIterRow
                      * double(std::max<LpCount>(0, result.simplex_iterations))
-                     * double(m.numRows())
+                     * double(m.highs().getNumRow())
                    + kIpm * sz
                      * double(std::max<LpCount>(0, result.ipm_iterations));
         }
@@ -313,7 +311,7 @@ namespace beers
             if (side_[k].at_upper) lo = std::max(lo, side_[k].bound);
             else hi = std::min(hi, side_[k].bound);
           }
-      plp_->changeColBounds(1, &col, &lo, &hi);
+      plp_->highs().changeColsBounds(1, &col, &lo, &hi);
     }
 
     void DualVertexSearch::apply(const std::vector<char>& in)
@@ -325,7 +323,7 @@ namespace beers
           if (s.kind == 0 || applied_[k] == in[k]) continue;
           applied_[k] = in[k];
           const int dc = first_dual_ + k;
-          if (in[k]) plp_->changeColBounds(1, &dc, &dlo_[k], &dhi_[k]);
+          if (in[k]) plp_->highs().changeColsBounds(1, &dc, &dlo_[k], &dhi_[k]);
           else {
             // Out of support the dual is ZERO by complementarity, so pin it
             // there -- projected onto the column's own range so a dual that
@@ -336,7 +334,7 @@ namespace beers
             // at all, so V(S) could return a non-complementary point that
             // only addIncumbent's certification rejects later.
             const double z = std::max(dlo_[k], std::min(dhi_[k], 0.0));
-            plp_->changeColBounds(1, &dc, &z, &z);
+            plp_->highs().changeColsBounds(1, &dc, &z, &z);
           }
           if (s.kind == 1)
             dirty.push_back(s.idx);
@@ -348,7 +346,7 @@ namespace beers
                   if (s.at_upper) lo = s.bound;
                   else hi = s.bound;
                 }
-              plp_->changeRowBounds(1, &s.idx, &lo, &hi);
+              plp_->highs().changeRowsBounds(1, &s.idx, &lo, &hi);
             }
         }
       for (int c : dirty) set_col_bounds(c);
@@ -371,8 +369,8 @@ namespace beers
     {
       lam_ = dlp_->colValues();
       drow_act_ = dlp_->rowValues();
-      if (!dlp_->basisValid()) return false;
-      const int nc = dlp_->numCols(), nr = dlp_->numRows();
+      if (!dlp_->highs().basisValid()) return false;
+      const int nc = dlp_->highs().getNumCol(), nr = dlp_->highs().getNumRow();
       cstat_.resize(nc);
       for (int j = 0; j < nc; ++j) cstat_[j] = dlp_->colBasisStatus(j);
       rstat_.resize(nr);
@@ -383,7 +381,7 @@ namespace beers
       // No rows, no header (getBasicVariables returned kOk for an empty
       // basis); build() never makes such a D, but keep the semantics.
       if (nr == 0) return (int)lam_.size() == n_dual_;
-      const LpIndex* header = dlp_->basicHeader();
+      const HighsInt* header = dlp_->basicHeader();
       if (!header) return false;
       for (size_t p = 0; p < basic_.size(); ++p)
         basic_[p] = header[p] < nc ? header[p] : -(1 + header[p] - nc);
@@ -393,12 +391,16 @@ namespace beers
     bool DualVertexSearch::dual_start(const std::vector<double>& z)
     {
       std::vector<double> row_act(n_row_, 0.0);
-      const LpIndex* st = nullptr;
-      const LpIndex* ix = nullptr;
-      const double* vl = nullptr;
-      if (!plp_->colwiseMatrixData(st, ix, vl)) return false;
+      // The column-wise matrix (a converted copy, should the object hold
+      // it row-wise).
+      HighsSparseMatrix colwise;
+      const HighsSparseMatrix* a =
+        &BeersObjectLp::colwiseMatrix(plp_->highs().getLp(), colwise);
+      const HighsInt* st = a->start_.data();
+      const HighsInt* ix = a->index_.data();
+      const double* vl = a->value_.data();
       for (int j = 0; j < n_col_; ++j)
-        for (LpIndex p = st[j]; p < st[j + 1]; ++p)
+        for (HighsInt p = st[j]; p < st[j + 1]; ++p)
           row_act[ix[p]] += vl[p] * z[j];
       std::vector<double> cost(n_dual_, 0.0);
       std::vector<LpIndex> idx(n_dual_);
@@ -407,7 +409,7 @@ namespace beers
           idx[k] = k;
           cost[k] = residual(k, z, row_act);
         }
-      dlp_->changeColCosts(n_dual_, idx.data(), cost.data());
+      dlp_->highs().changeColsCost(n_dual_, idx.data(), cost.data());
       LpSolveRequest request;
       // On the engine the presolved dual start is a cold dual simplex solve
       // behind the LP presolve: the engine has no interior point method,
@@ -441,7 +443,7 @@ namespace beers
         set_simplex_scaling(*dlp_, 0);
       if (r.status != LpStatus::kOptimal) return false;
       std::fill(cost.begin(), cost.end(), 0.0);
-      dlp_->changeColCosts(n_dual_, idx.data(), cost.data());
+      dlp_->highs().changeColsCost(n_dual_, idx.data(), cost.data());
       // the zero-cost re-solve shares the budget instead of getting a
       // second full one
       r = run_lp(*dlp_, nullptr);
@@ -464,7 +466,9 @@ namespace beers
         {
           // plp_'s model, original boxes, zero objective
           LpModel lp;
-          if (plp_->getModel(lp) == LpReturn::kError) return kHighsInf;
+          if (BeersObjectLp::fromHighsLp(plp_->highs().getLp(), lp) ==
+              LpReturn::kError)
+            return kHighsInf;
           lp.col_lower = col_lo_;
           lp.col_upper = col_hi_;
           lp.row_lower = row_lo_;
@@ -487,11 +491,11 @@ namespace beers
           if (side_[k].kind == 0 || e_applied_[k] == in[k]) continue;
           e_applied_[k] = in[k];
           const int dc = first_dual_ + k;
-          if (in[k]) elp_->changeColBounds(1, &dc, &dlo_[k], &dhi_[k]);
+          if (in[k]) elp_->highs().changeColsBounds(1, &dc, &dlo_[k], &dhi_[k]);
           else {
             // mirror of the pinned-LP branch above
             const double z = std::max(dlo_[k], std::min(dhi_[k], 0.0));
-            elp_->changeColBounds(1, &dc, &z, &z);
+            elp_->highs().changeColsBounds(1, &dc, &z, &z);
           }
         }
       std::vector<double> cost(n_col_, 0.0);
@@ -508,7 +512,7 @@ namespace beers
         }
       std::vector<LpIndex> idx(n_col_);
       for (int j = 0; j < n_col_; ++j) idx[j] = j;
-      elp_->changeColCosts(n_col_, idx.data(), cost.data());
+      elp_->highs().changeColsCost(n_col_, idx.data(), cost.data());
       ++stats_.lps;
       ++stats_.feas_lps;
       const LpSolveResult r = run_lp(*elp_, &stats_.t_lp);
@@ -729,7 +733,7 @@ namespace beers
               const double dir =
                 cstat_[j] == LpBasisStatus::kUpper ? -1.0 : 1.0;
               const auto tf0 = std::chrono::steady_clock::now();
-              // the tableau column B^{-1} a_j, nonzeros in the backend's
+              // the tableau column B^{-1} a_j, nonzeros in the LP's
               // order (the ties below break in that order)
               const LpReturn fst = dlp_->tableauColumn(j, w);
               stats_.t_ftran += std::chrono::duration<double>(
@@ -890,7 +894,7 @@ namespace beers
             }
           ++stall;
           // take the move on D
-          // the pivoted basis, inexact: the backend repairs it if needed
+          // the pivoted basis, inexact: the LP repairs it if needed
           // (an alien HighsBasis on HiGHS, as the fresh one built here was)
           LpBasis b;
           b.valid = true;

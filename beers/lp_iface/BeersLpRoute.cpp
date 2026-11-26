@@ -155,7 +155,7 @@ void BeersLpRoutes::BeersLpRoute::makeUnique() {
 bool BeersLpRoutes::BeersLpRoute::startSerial(const LpStartTag& tag,
                                            uint64_t& serial) {
   if (!enabled || (mip_lp && !mip_tree) || !ws ||
-      !b.ownsPayload(tag.backend) ||
+      !b.ownsPayload(tag.source) ||
       tag.tags[0] > -2 ||
       tag.tags[1] != static_cast<int64_t>(ws->ds.generation()))
     return false;
@@ -174,10 +174,10 @@ void BeersLpRoutes::BeersLpRoute::abandon() {
   // A prepared-but-unmodified tableau must not invalidate a native invert
   // or alter its warm-start trajectory merely because a caller reconfigures.
   if (!live->sameBasis(native_basis)) {
-    // The engine tag rides on under the standard backend's payload kind
+    // The engine tag rides on under the solver object's payload kind
     // (a pending engine's inexact statuses go over square,
     // engineBasisForStandard).
-    basis.payload_backend = host().kind();
+    basis.payload_source = host().kind();
     b.rememberHanded(basis);
     host().setBasis(b.engineBasisForHost(basis));
   }
@@ -273,7 +273,7 @@ void BeersLpRoutes::BeersLpRoute::handOverFromRoot() {
   // a tree starting from that basis would build: continuing from it, the
   // tree's engine solves take other pivots and decline more often (on
   // degenerate, badly scaled pair models several times as often), which
-  // changes the trees.  The basis goes to the standard backend; the tree's
+  // changes the trees.  The basis goes to the solver object; the tree's
   // first solve reloads the workspace and starts from it.
   if (ws) ++stats.root_handovers;
   release(true);
@@ -298,7 +298,7 @@ void BeersLpRoutes::BeersLpRoute::offerTable() {
 void BeersLpRoutes::BeersLpRoute::release(bool model_kept) {
   // Every structural change of the model drops or releases the workspace
   // (or goes through prepareRowEvent): the slot's table is no longer this
-  // backend's.
+  // LP's.
   if (!model_kept) leaveSharedTable();
   ws_table_loaded = false;
   root_state = false;
@@ -353,7 +353,7 @@ void BeersLpRoutes::BeersLpRoute::clearEditLog(bool keepHistory) {
 }
 
 void BeersLpRoutes::BeersLpRoute::buildEdits(bool incremental) {
-  // The standard backend's model views (no copy; valid until its next
+  // The solver object's model views (no copy; valid until its next
   // mutating call, which comes after the engine solve).
   const BeersLpRouteHost& lp = host();
   const double* col_lower = lp.colLowerData();
@@ -408,8 +408,8 @@ bool BeersLpRoutes::BeersLpRoute::workspace() {
     return false;
   }
   // The engine reads |bound| >= kLpInfiniteBound as infinite (normBound),
-  // the interface's bound contract.  It needs the standard backend's
-  // feasibility tolerances; a backend that cannot tell gets no engine.
+  // the interface's bound contract.  It needs the solver object's
+  // feasibility tolerances; an LP that cannot tell gets no engine.
   const LpSolveDefaults defaults = lp.solveDefaults();
   if (defaults.primal_feasibility_tolerance < 0 ||
       defaults.dual_feasibility_tolerance < 0) {
@@ -424,7 +424,7 @@ bool BeersLpRoutes::BeersLpRoute::workspace() {
   // The run's seed salts the engine's random choices (seed 0: the fixed
   // ones), so a seed panel samples the engine's vertex choice too.
   fresh->ds.config().seed = uint64_t(uint32_t(defaults.random_seed));
-  // The table another backend of this model built, when the slot holds
+  // The table another LP of this model built, when the slot holds
   // one; else one copy of the standard model per workspace build (the
   // engine keeps its own matrix).  Solves read bounds through the views.
   beers::lp::LpData table;
@@ -579,7 +579,7 @@ bool BeersLpRoutes::BeersLpRoute::solveOnce(
   bool perturb_start = false;
   if (!live) {
     // No engine (the first solve of the LP, or after a decline or another
-    // standard solve): cold start from the standard backend's basis (after
+    // standard solve): cold start from the solver object's basis (after
     // a decline the basis the declined attempt reached), or from the slack
     // basis when it has none.  The engine answers on its own.
     if (!workspace()) return false;
@@ -681,10 +681,10 @@ bool BeersLpRoutes::BeersLpRoute::solveOnce(
   //   first branchings as on a pure-pair model, and the unperturbed vertex
   //   grew the trees of models with integer columns and pairs (mod010-0.1
   //   under -r mip-lp, five seeds: about three times the nodes; with the
-  //   perturbation the range of the standard solver's roots).
+  //   perturbation the range of the solver object's roots).
   // - The cold route's solve from the slack basis: it gives the first
   //   vertex of a root LP or of an SD root block LP (neither carries the
-  //   root hint), which the standard solver and the cold route's
+  //   root hint), which the object's own solve and the cold route's
   //   reduced-LP solve choose under a cost perturbation (see
   //   perturbColdEntry above).
   const bool solve_perturb =
@@ -695,12 +695,12 @@ bool BeersLpRoutes::BeersLpRoute::solveOnce(
   // first solve without LP presolve, or with a reduction that removed
   // nothing) takes the standalone engine's entry perturbation: every
   // structural, the costed ones as well, at every size, as the reduced
-  // LP's standalone solve and the standard solver perturb.  The workspace
+  // LP's standalone solve and the object's own solve perturb.  The workspace
   // perturbation leaves costed columns alone, so a heuristic LP whose
   // costed columns tie (unit costs on unit rows: ex9's completion LP,
   // 40962 rows) ran unperturbed: 20.5k iterations, 8.6k of them
   // degenerate, 22 s, against 6.4k iterations, 3.3 s with every
-  // structural perturbed (the standard solver: 5.9k, 8.9 s).
+  // structural perturbed (the object's own solve: 5.9k, 8.9 s).
   const bool aux_slack = aux_solve && cold_solve && cold && perturb_start;
   if (aux_slack) ws->ds.config().perturbCosted = true;
   // An auxiliary LP's primal request: primal phase 2 from a primal
@@ -771,7 +771,7 @@ bool BeersLpRoutes::BeersLpRoute::solveOnce(
                                                  : 4];
   fillResult(res, result);
   // The request's work limit ended the solve: the interface's work-limit
-  // status, as the standard backend reports it.
+  // status, as the solver object reports it.
   if (res.status == beers::lp::Status::kIterationLimit && res.workStop) {
     result.status = LpStatus::kWorkLimit;
     result.native_status = host().nativeStatusCode(LpStatus::kInterrupted);
@@ -807,7 +807,7 @@ bool BeersLpRoutes::BeersLpRoute::rowEventReady(LpIndex num_row,
 
 void BeersLpRoutes::BeersLpRoute::prepareRowEvent() {
   // The rows change: the workspace's table is rebuilt, and the slot's
-  // table is no longer this backend's.
+  // table is no longer this LP's.
   leaveSharedTable();
   ws_table_loaded = false;
   invalidateResult();
@@ -822,7 +822,7 @@ bool BeersLpRoutes::BeersLpRoute::appendRows(LpIndex num, const double* lower,
                                           const LpIndex* index,
                                           const double* value) {
   beers::lp::DualSimplex& ds = ws->ds;
-  // Row-wise with an end entry; entries the standard backend drops as
+  // Row-wise with an end entry; entries the solver object drops as
   // small are dropped.
   const double small = host().solveDefaults().small_matrix_value;
   std::vector<LpIndex> st(size_t(num) + 1, 0), idx;
@@ -876,7 +876,7 @@ bool BeersLpRoutes::BeersLpRoute::carryBasis(LpBasis& basis) {
   else
     return false;
   // Plain statuses: the carried basis names no engine state.
-  basis.payload_backend = LpBackendKind::kNone;
+  basis.payload_source = BeersLpSource::kNone;
   basis.payload_values.clear();
   basis.payload_tags[0] = basis.payload_tags[1] = -1;
   return basis.valid;
@@ -913,7 +913,7 @@ bool BeersLpRoutes::BeersLpRoute::carryBasisWithout(
   for (size_t j = 0; j < del.size(); ++j)
     if (!del[j]) basis.col_status[next++] = basis.col_status[j];
   basis.col_status.resize(next);
-  // Exactly one basic variable per row, as the standard backend takes a
+  // Exactly one basic variable per row, as the solver object takes a
   // basis: the positions still open go to the first nonbasic logicals.
   for (size_t i = 0; i < basis.row_status.size() && missing > 0; ++i)
     if (basis.row_status[i] != LpBasisStatus::kBasic) {
@@ -1055,7 +1055,7 @@ bool BeersLpRoutes::BeersLpRoute::trySolve(
       // The first rule of the shape test the request fails.
       const LpRouteRefusal rule =
           request.start != LpStart::kWarm ? LpRouteRefusal::kStart
-          : host().nativeSolveRequired() ? LpRouteRefusal::kBackend
+          : host().nativeSolveRequired() ? LpRouteRefusal::kObjectSolve
           : resolved_method != LpMethod::kDualSimplex && !aux_primal
               ? LpRouteRefusal::kMethod
           : request.presolve == LpToggle::kOn && !attempt.aux
@@ -1079,7 +1079,7 @@ bool BeersLpRoutes::BeersLpRoute::trySolve(
     if (ws) drop();
   }
   if (mip_workspace || ((mip_hint || mip_root) && attempt.shape)) {
-    // The routing of a backend does not change (a relaxation is either a
+    // The routing of an LP does not change (a relaxation is either a
     // pair model or not); a workspace built before the first such request
     // is rebuilt with the MIP workspace settings.
     if (mip_hint) mip_tree = true;
@@ -1283,13 +1283,13 @@ bool BeersLpRoutes::BeersLpRoute::coldSolve(
   // ---- Shape ----
   // No basis anywhere (a request with one is a warm solve, whatever its
   // start field says), a simplex method, limits left, nothing that needs
-  // the standard solver.
+  // the object's own solve.
   bool refused = true;
-  LpRouteRefusal rule = LpRouteRefusal::kBackend;
+  LpRouteRefusal rule = LpRouteRefusal::kObjectSolve;
   if (host().nativeSolveRequired() ||
       defaults.primal_feasibility_tolerance < 0 ||
       defaults.dual_feasibility_tolerance < 0)
-    rule = LpRouteRefusal::kBackend;
+    rule = LpRouteRefusal::kObjectSolve;
   else if (method != LpMethod::kDualSimplex &&
            method != LpMethod::kPrimalSimplex)
     rule = LpRouteRefusal::kMethod;
@@ -1342,14 +1342,14 @@ bool BeersLpRoutes::BeersLpRoute::coldSolve(
                : kLpInf;
   };
   // An answer without a basis: a limit or the interrupt ended the
-  // reduction or the reduced LP's solve, as it ends the standard solver's
+  // reduction or the reduced LP's solve, as it ends the solver object's
   // presolved solve.
   LpCount pivots = 0;
   const auto answer_without_basis = [&](LpStatus status) {
     result = LpSolveResult();
     result.status = status;
     result.call_status = LpReturn::kOk;
-    // A work stop carries the standard backend's code of an interrupt, as
+    // A work stop carries the solver object's code of an interrupt, as
     // every work-limit answer does.
     result.native_status = host().nativeStatusCode(
         status == LpStatus::kWorkLimit ? LpStatus::kInterrupted : status);
@@ -1381,7 +1381,7 @@ bool BeersLpRoutes::BeersLpRoute::coldSolve(
   };
 
   // A work-limited request that arrives with nothing left, and a request
-  // whose time is used up (the standard solver's answer to both).
+  // whose time is used up (the solver object's answer to both).
   if (work_limited && work_remaining() <= 0)
     return answer_without_basis(LpStatus::kWorkLimit);
   if (request.time_limit <= 0) return answer_without_basis(LpStatus::kTimeLimit);
@@ -1515,7 +1515,7 @@ bool BeersLpRoutes::BeersLpRoute::coldSolve(
           case beers::lp::Status::kInfeasible:
             // Proven by the standalone engine's certified rule, and a
             // reduction keeps infeasibility: answered without a basis, as
-            // the standard solver's presolved solve answers an infeasible
+            // the solver object's presolved solve answers an infeasible
             // reduced LP (no basis, no ray; the caller's dual proof needs
             // a basis).  Solving the original LP from the slack basis for
             // its Farkas ray cost supportcase19_50_50's root (2.1M
@@ -1656,7 +1656,7 @@ bool BeersLpRoutes::BeersLpRoute::coldSolve(
     lpRouteTallySeconds(cls, engine_seconds, 0);
     return true;
   }
-  // Declined.  The standard backend keeps the postsolved basis (the
+  // Declined.  The solver object keeps the postsolved basis (the
   // clean-up declined) or none; the engine's unfinished basis is not
   // handed over.
   retired = std::move(live);
@@ -1755,7 +1755,7 @@ bool BeersLpRoutes::BeersLpRoute::restore(const LpBasis& basis) {
   // reinstalling a plunge start; the next record starts the next plunge.
   store.setPlungeNext(false);
   const bool tagged =
-      b.ownsPayload(basis.payload_backend) &&
+      b.ownsPayload(basis.payload_source) &&
       basis.payload_tags[0] <= -2 &&
       basis.payload_tags[1] == static_cast<int64_t>(ws->ds.generation());
   const uint64_t serial =

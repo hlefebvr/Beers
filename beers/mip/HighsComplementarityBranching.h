@@ -368,7 +368,7 @@ class ComplementarityBranchingPolicyRegistrar {
 //
 // LP work a strategy needs goes through HighsComplBranchPointLp, a service
 // the engine implements over the node relaxation (the face LP runs on the
-// MIP's selected LP backend; HighsLpRelaxation::faceCanonicalPoint).
+// MIP's selected solver object; HighsLpRelaxation::faceCanonicalPoint).
 
 // The LP service of a branching-point strategy.
 class HighsComplBranchPointLp {

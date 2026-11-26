@@ -44,7 +44,7 @@
 #include <beers/data/highs_model_ops.h>
 #include <beers/data/ll_row_view.hpp>
 
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 
 namespace beers
 {
@@ -324,7 +324,7 @@ namespace beers
         // the duals and the primal can be traced to a NAMED solve, which is
         // what the optimal-follower completion's pairing argument rests on.
         FollowerStatus
-        solve_follower_on(LpSolverInterface& m, const std::vector<Real>& leader,
+        solve_follower_on(BeersObjectLp& m, const std::vector<Real>& leader,
                          std::vector<Real>& foll_out, Real& F_out, bool& feas,
                          Real time_limit);
 
@@ -352,7 +352,7 @@ namespace beers
         // soundness note on run_follower_completion.  The caller owns the
         // contract that foll_ currently holds the solve whose duals it wants.
         void
-        package_duals(const LpSolverInterface& m, std::vector<Real>& out) const;
+        package_duals(const BeersObjectLp& m, std::vector<Real>& out) const;
 
         struct ULRow
         {
@@ -368,7 +368,7 @@ namespace beers
         bool               eff_bounds_ = false; // apply_column_bounds ran
         // effective DUAL box (KKT dual-block order), empty = none adopted
         std::vector<Real>  eff_dlo_, eff_dhi_;
-        std::unique_ptr<LpSolverInterface> dual_lp_;  // select_duals, persistent
+        std::unique_ptr<BeersObjectLp> dual_lp_;  // select_duals, persistent
         std::vector<Real>  sel_cost_;           // its TRUE objective (see there)
         Real               gate_tol_ = Real(1e-6);
         bool               hpr_fallback_ = true;
@@ -387,7 +387,7 @@ namespace beers
         // One solve of `m` with `time_limit` (seconds, this solve) under the
         // tick budget (as work_limit; none without one).  Returns the
         // hgs_status-style outcome; m.lastResult() holds the rest.
-        MIPSolverExitCode optimize(LpSolverInterface& m, double time_limit,
+        MIPSolverExitCode optimize(BeersObjectLp& m, double time_limit,
                                    LpToggle presolve = LpToggle::kDefault,
                                    Real effort_cap = std::numeric_limits<Real>::infinity()) const;
   public:
@@ -406,7 +406,7 @@ namespace beers
         mutable SolveTally tally_[3];
         Count sel_checked_ = 0, sel_violated_ = 0, sel_ok_ = 0,
               sel_fallback_ = 0;
-        std::unique_ptr<LpSolverInterface> foll_;
+        std::unique_ptr<BeersObjectLp> foll_;
         /// follower-LP solves done so far on foll_ -- the FIRST one is the
         /// cold one, and both first-solve levers below key off it
         Count foll_solves_ = Count(0);
@@ -455,7 +455,7 @@ namespace beers
         std::vector<char> ll_sense_;
         /// zero-objective LP over the full high-point relaxation; supplies
         /// the fallback leader seed.  Built and solved at most once, lazily.
-        std::unique_ptr<LpSolverInterface> fc_hpr_;
+        std::unique_ptr<BeersObjectLp> fc_hpr_;
         bool fc_hpr_done_ = false;
         std::vector<Real> fc_hpr_leader_;
         Real fc_hpr_secs_ = Real(0);

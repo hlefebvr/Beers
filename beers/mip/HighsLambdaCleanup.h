@@ -17,7 +17,7 @@
 #include "beers/lp_iface/LpSolverTypes.h"
 #include "util/HighsInt.h"
 
-class LpSolverInterface;
+class BeersObjectLp;
 class HighsDomain;
 struct HighsMipSolverData;
 struct HighsComplementarityPairValue;
@@ -95,17 +95,17 @@ class HighsRelaxedStat {
 // is on.  See
 // HighsLambdaCleanup::repairAtFixedPrimal.
 
-// Per-search solver state: a persistent LP (lp_iface, design note
-// beers/docs/lp_solver_interface.md) so the warm basis survives
+// Per-search solver state: a persistent LP on its own solver object
+// (BeersObjectLp) so the warm basis survives
 // across nodes (per call only costs and bounds change).  Owned by the
 // search's node relaxation (beers::DefaultNodeRelaxation), not the shared
 // mipdata, so concurrent workers never share an LP.
 struct HighsLambdaCleanupWorker {
-  std::unique_ptr<LpSolverInterface> lp;
+  std::unique_ptr<BeersObjectLp> lp;
   // Effort clamp for a search that owns this worker (the root overlay;
   // complementarityLns under BEERS_DETERMINISTIC): while `clamp` is set, every
   // solve carries `stop_tick` as its work deadline and stops once the LP's
-  // cumulative work (LpSolverInterface::effort(), simplex ticks on HiGHS)
+  // cumulative work (BeersObjectLp::effort(), the simplex ticks)
   // passes it (a stopped solve falls back to the raw values, as an
   // iteration-limit out does).  The tree search never sets it.
   bool clamp = false;
@@ -264,7 +264,7 @@ struct HighsLambdaCleanup {
   HighsRelaxedStat<double> time_ = 0.0;
   // Collected only when BEERS_LAMBDA_CLEANUP_STATS is set.  Disjoint from
   // main-node LP timing: update_time_ is description/options
-  // work after worker construction; solve_time_ includes the backend's
+  // work after worker construction; solve_time_ includes the LP's
   // full solve and final validation for warm/cold/probe solves.
   // Their sum excludes construction, scoring, and result extraction.
   HighsRelaxedStat<double> update_time_ = 0.0;

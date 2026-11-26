@@ -1308,7 +1308,7 @@ void testInfeasibleAtTolerance() {
 // (certifiedInfeasible, the cleanup lane): only rays passing the relaxed
 // test claim; the others end Unreliable(kUnprovenInfeasible).
 // Dumped integer-tree node LPs of lseu-0.900000 (-r mip-lp) that the
-// standard solver answers Infeasible and whose leaving row's ray was void:
+// object's own solve answers Infeasible and whose leaving row's ray was void:
 //  - seed 0: on a multiplier column at its lower bound 0 with an infinite
 //    upper bound, z_j = 2 ybar_41 - 8 ybar_104 = 2.5e-11 (terms of 44.14):
 //    BTRAN residue on a column the ratio test passed over, 200 times the
@@ -1358,7 +1358,7 @@ void testFarkasRayRepair() {
 // path shifted them away, and their removal left the primal cleanup about
 // 2900 dual infeasibilities: two stall declines and the recovery chain,
 // 58094 iterations.  More than phase1SwitchIters large wrong signs in one
-// repair take dual phase 1 at once: Optimal at the standard solver's
+// repair take dual phase 1 at once: Optimal at the solver object's
 // objective in at most 1.5 times its 3570 iterations from the same basis,
 // without a recovery restart.
 void testWarmCostEditPhase1() {

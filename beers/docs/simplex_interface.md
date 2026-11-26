@@ -10,9 +10,10 @@ solver object goes to the engine, and with `highs` every one goes to the
 built-in. The engine implementation also holds the engine's routes
 (`BeersLpRoutes`, [Routes at the seam](#routes-at-the-seam)): an LP whose
 solver object has a route class set answers the hinted LP classes of
-[beers_lp.md](beers_lp.md) inside `Highs::resolve`, and the LP interface
-above it ([lp_solver_interface.md](lp_solver_interface.md)) is the HiGHS
-adapter alone for both selector values.
+[beers_lp.md](beers_lp.md) inside `Highs::resolve`. Every LP of the MIP and
+bilevel layers is a solver object of its own, solved through the per-solve
+recipe `BeersObjectLp` ([LPs on their solver objects](#lps-on-their-solver-objects));
+there is no LP interface above the object any more.
 
 ## Classes
 
@@ -233,11 +234,11 @@ limits: it reads its limits from it only, whether the caller set them in
 the request or only as options. Other options (tolerances, strategy,
 `objective_target`) it reads from `state.options`. On the skeleton and
 the direct path the work stop and the interrupt flag act through the
-object's simplex interrupt callback (the adapter's `armCallback`), which
+object's simplex interrupt callback (the object LP's `armCallback`), which
 an implementation polls (below); the routes read them from the request.
 
 `set_up` lets a caller leave the options alone for a solve that does not
-read them. The adapter passes it for every routed simplex request
+read them. The object LP passes it for every routed simplex request
 instead of writing the request's limits, method and presolve choice into
 the options and arming its callback (two option-name scans per field and
 solve, restored after); a routed request with an interior point or
@@ -401,35 +402,25 @@ that touch only `info_` need none.
 
 ### Callers
 
-The MIP's LP relaxation (`HighsLpRelaxation`) holds its `Highs` object
-itself, as upstream does, and solves it through `BeersObjectLp`
-(`beers/lp_iface/BeersObjectLp.{h,cpp}`), the recipe of an LP that is a
-solver object: the adapter's per-solve set-up and restore, refusals,
-status mapping, copy recipe, dump and slow-log hooks, and the basis in the
-tree's form, in a unit the other callers can share. It builds the request
-directly: entry
-`kOptimizeLp`, the hints of the solve's class, the start, method, time left,
-cutoff, interrupt flag and, on an LP with routes, its work stop and its
-clock (the object's synthetic ticks). Its per-solve set-up (the option
-overrides of the request and their restore, the callback for the work
-deadline and the interrupt flag) is the request's `set_up` call on an LP
-with routes and is made before the call otherwise, exactly as the adapter
-makes it; its status mapping, its refusals and every request field it
-honours are the adapter's. Every other LP still goes
-through the adapter:
-
-`HighsLpBackend` builds the request from its `LpSolveRequest` (entry from
-its configuration, hints, time left after its set-up, iteration limit,
-cutoff) and calls `resolve` wherever it solves an LP by simplex: an
-explicit dual or primal simplex method, or the default method with
-`solver` = `simplex` or `choose`, without centring or iCrash (which
-overrides any method); interior point, first-order and iCrash solves keep
-`run()` / `optimizeLp()`. On an LP whose solver object takes hinted
-requests (a route class set, [Routes at the seam](#routes-at-the-seam))
-every request goes to `resolve`, whatever its method, so the routes see
-it first; under `beers-lp` the object's simplex solver is `BeersSimplex`,
-which answers by its routes, directly when the object admits it, or
-through the skeleton.
+Every LP of the MIP and bilevel layers holds its `Highs` object (the MIP's
+LP relaxation as a member, as upstream does; every other LP through an
+owning `BeersObjectLp`) and solves it through `BeersObjectLp`
+(`beers/lp_iface/BeersObjectLp.{h,cpp}`,
+[LPs on their solver objects](#lps-on-their-solver-objects)). The object
+LP builds the request from its `LpSolveRequest` (entry, hints, start,
+method, time left after its set-up, iteration limit, cutoff, interrupt
+flag and, on an LP with routes, its work stop and its clock) and calls
+`resolve` wherever it solves an LP by simplex: an explicit dual or primal
+simplex method, or the default method with `solver` = `simplex` or
+`choose`, without centring or iCrash (which overrides any method);
+interior point, first-order and iCrash solves keep `run()` /
+`optimizeLp()`. On an LP whose solver object takes hinted requests (a
+route class set, [Routes at the seam](#routes-at-the-seam)) every request
+goes to `resolve`, whatever its method, so the routes see it first; under
+`beers-lp` the object's simplex solver is `BeersSimplex`, which answers by
+its routes, directly when the object admits it, or through the skeleton.
+Edits, views, basis status reads, tableau and ray queries are the
+object's own calls.
 
 `Highs::simplexSolver()` gives const access for inspection: the unit tests
 read the built-in's call counts, the completed request and the direct-path
@@ -447,7 +438,7 @@ for them:
 
 | type | meaning |
 |---|---|
-| `BeersSimplexClass` | the object's class: `lanes` (`kBeersSimplexLaneStates` = the node route's states, `kBeersSimplexLaneCleanup` = the cleanup lane), `class_id` (an opaque id; the adapter puts the tally class of an auxiliary LP there), `nesting_level` (the sub-MIP level of the owner, for reports). `Highs::setSimplexClass` hands it to the implementation (`setClass`); the built-in ignores it, so under `highs` no class builds anything |
+| `BeersSimplexClass` | the object's class: `lanes` (`kBeersSimplexLaneStates` = the node route's states, `kBeersSimplexLaneCleanup` = the cleanup lane), `class_id` (an opaque id; the object LP puts the tally class of an auxiliary LP there, `setAuxiliaryRoutes`), `nesting_level` (the sub-MIP level of the owner, for reports). `Highs::setSimplexClass` hands it to the implementation (`setClass`); the built-in ignores it, so under `highs` no class builds anything |
 | `BeersSimplexObject` | what `bind` gives the implementation once: the object, its LP, options, model status, solution, basis, the held-back parts and the presolve work counter, so the routes' host reads and writes the object between solves (edits, basis reads, services) |
 | `BeersSimplexAnswerNote` | how the last solve was answered: `kGeneric` (skeleton or direct path), `kOwn` (the routes answered; `work_stop` when a work stop ended it, `max_step_work`) or `kUnanswered` (no status, no solution until the next solve) |
 | `BeersSimplexStartTag` | the tag a kept engine state is known by (`kind`, `tags[2]`) and a pointer to the caller's holder, moved in and out around the call (never copied: the start store reads the holder's count as the state's liveness) |
@@ -467,7 +458,7 @@ passed explicitly; a basis the routes hand over during a structural edit
 hook, still of the old dimensions, takes the edit's basis rule first.
 
 The routes leave a request to the object exactly where the composite LP
-backend left it to its standard solver (`Host::nativeSolveRequired`): the
+backend left it to its solver object's own solve (`Host::nativeSolveRequired`): the
 caller's callback must see every iteration, or the LP has a crossed bound.
 Whether the object may skip its skeleton for a request the routes leave is
 the separate, strict predicate above. A routed answer does without these
@@ -497,18 +488,18 @@ stay continuous across a rebuild of the simplex solver.
 
 | method | caller |
 |---|---|
-| `setSimplexClass` / `simplexClass` / `simplexTakesHints(hints)` | the adapter's route set-up (`setRouteClass`, `enableCleanupLane`, `setAuxiliaryClass`, `setReportLevel`) and its routing query (`routesHints`) |
-| `simplexAnswerNote` | the adapter's `fillResult` (route, work limit, unanswered) and `currentSolveState` |
-| `getSolutionVector(which)` / `mutableSolutionVector(which)` | the adapter's vector getters: a view of the routes' or the held answer, no export, no copy |
+| `setSimplexClass` / `simplexClass` / `simplexTakesHints(hints)` | the object LP's route set-up (`takeEngineRoutes`, `enableCleanupLane`, `setAuxiliaryRoutes`, `setReportLevel`) and its routing query (`routesHints`) |
+| `simplexAnswerNote` | the object LP's status mapping (route, work limit, unanswered) and `solveState` |
+| `getSolutionVector(which)` / `mutableSolutionVector(which)` | the object LP's answer views (`colValues` ...): a view of the routes' or the held answer, no export, no copy |
 | `primalValuesValid`, `dualValuesValid`, `basisValid` | flag reads that export nothing |
-| `simplexAnswerObjective` | the adapter's `objectiveValue` while the routes hold the answer |
-| `getBasisTag` / `setBasis(basis, tag)` | the adapter's `getBasis` / `setBasis`: the basis payload a later `setBasis` hands back; the routes restore a kept state by its tag before the object checks and installs the basis |
-| `keepSimplexStart`, `releaseSimplexStart`, `preferSimplexStart` | the adapter's `keepStart`, `releaseStart`, `preferStart` (the tree search's queued nodes) |
-| `simplexRetainedBytes` | the adapter's `retainedBytes` (the tree-memory limit; read from other threads) |
-| `putRetainedIterate(hints)` / `retainedIterateSaved` | the adapter's `saveIterateForHints` / `hintedIterateSaved` (the probe's checkpoint) |
-| `deferSimplexDualExport` | the adapter's `deferDualExport` |
-| `shareSimplexDataFrom` | the adapter's `clone`: the copy shares the engine's LP table |
-| `dropSimplexRetainedStates` | the adapter's option setters and `notifyExternalChange` |
+| `simplexAnswerObjective` | the object LP's `objectiveValue` while the routes hold the answer |
+| `getBasisTag` / `setBasis(basis, tag)` | the object LP's `getBasis` / `setBasis`: the basis payload a later `setBasis` hands back; the routes restore a kept state by its tag before the object checks and installs the basis |
+| `keepSimplexStart`, `releaseSimplexStart`, `preferSimplexStart` | the object LP's `keepStart`, `releaseStart`, `preferStart` (the tree search's queued nodes) |
+| `simplexRetainedBytes` | the relaxation's `retainedBytes` (the tree-memory limit; read from other threads) |
+| `putRetainedIterate(hints)` / `retainedIterateSaved` | the relaxation's probe checkpoint |
+| `deferSimplexDualExport` | the relaxation's deferred dual export |
+| `shareSimplexDataFrom` | the object LP's copy recipe (`copyFrom`): the copy shares the engine's LP table |
+| `dropSimplexRetainedStates` | the object LP's option setters (`setOption`, `passOptions`) and every option written from outside |
 | `simplexCrossedBounds`, `directSimplexPathAdmissible` | the routes' host (the crossed count is kept exact across bound edits; the large-value scan is cached until a matrix edit) |
 | `getSimplexOwnBasis(basis, handed_out)`, `setSimplexOwnBasis(basis, done)`, `getBasisStatus(var)` | the LP relaxation's basis reads and sets: the tree's bases in the engine's form (below) |
 
@@ -543,8 +534,95 @@ object's basis is not pending, every call falls back to the object's basis,
 so the answers are the same as through `getBasis`, `getBasisTag` and
 `setBasis(basis, tag)`.
 
-`HighsLpBackend::routes()` gives the routes to tests and diagnostics (the
-request dump's engine counters, the routes report); no solve path uses it.
+`BeersSimplex::routes()` (through `Highs::simplexSolver()`) gives the routes
+to tests and diagnostics (the request dump's engine counters, the routes
+report); no solve path uses it.
+
+## LPs on their solver objects
+
+`BeersObjectLp` is the per-solve recipe every LP of the MIP and bilevel
+layers shares. It either borrows the owner's `Highs` (the LP relaxation:
+`optimizeLp()` as entry, solves untimed unless a diagnostic reads the wall)
+or owns one (every other LP: silent, `infinite_bound` = `kLpInfiniteBound`,
+`run()` as entry, every solve timed in `LpSolveResult::seconds`).
+
+| LP | file | set-up | entry | clock |
+|---|---|---|---|---|
+| LP relaxation | `highs/mip/HighsLpRelaxation.cpp` | `setUpRouted` (host's options), barrier solver, simplex tuning | `optimizeLp` | ticks |
+| face LP | same | `setUpRouted` | `run` | ticks |
+| root race lane / its engine finish | same | host simplex solver, tuning, callback chain (end of IPM) / `setUpRouted`, tuning | `run` | ticks |
+| interior point recovery | same | host simplex solver, profiling, barrier solver | `optimizeLp` | ticks |
+| SD root probe, extended formulation | `beers/mip/HighsSdRootAggregate.cpp` | `setUpRouted` with the cold route on, the host simplex solver otherwise | `run` | ticks |
+| repair LP | `highs/mip/HighsMipSolverData.cpp` | as the SD LPs, class `repair` | `optimizeLp` | ticks |
+| λ-cleanup LP / its elastic repair LP | `beers/mip/HighsLambdaCleanup.cpp` | `setUpRouted` / `set_up_owned_lp` (class `user duals`) | `run` | ticks |
+| auxiliary LPs (DVS, completion, polish, strategy cuts, user duals) | `beers/data/aux_lp.*` (`make_aux_lp`) | engine routes when the owner's control routes it, auxiliary preset, host simplex solver, owner's class | `run` | auxiliary |
+| follower unboundedness direction LP | same (`make_owned_lp`) | as above without the preset | `run` | ticks |
+| PADM continuous blocks | same (`make_lp_from`), `beers/padm/padm_block.cpp` | engine routes with `bilevel_node_lp_padm_blocks`, class `padm block`, the block's options | `run` | block |
+
+Each set-up keeps the order in which the LP interface's HiGHS adapter made
+it (class, cleanup lane, auxiliary class, host simplex solver, entry,
+profiling), so every LP is set up as before.
+
+**One solve** (`BeersObjectLp::solve`):
+
+1. The work stop on the LP's clock: `effort()` at the call plus the
+   request's `work_limit`, or its `work_deadline`, whichever is tighter.
+2. Refused before any work (`kError`, native status -1): a work limit for a
+   method that counts none of its work (`honoursWorkLimit`: dual and primal
+   simplex, barrier only through its crossover clean-up, never the analytic
+   centre), an interrupt flag for a method that polls none
+   (`honoursInterrupt`), a cutoff when maximising.
+3. The thread policy of the settings (`kSerial`: `threads` =
+   `auxiliarySolveThreads()`, `parallel` off; `kFixed`: the given count),
+   written only when it changes.
+4. The request's option overrides (time limit after the time already
+   spent, cutoff, iteration limits, presolve, crossover and its clean-up,
+   method) with their restore, and the callback for the work stop, the
+   interrupt flag and an owner's callback chain: made before the call, or,
+   for a simplex request on an LP with routes, by the object when a solve
+   reads them (`BeersSimplexRequest::set_up`).
+5. Under the auxiliary and the block clock a work stop also bounds the LP
+   presolve (`setPresolveWorkLimit`, what is left of the stop in presolve
+   units).
+6. `Highs::resolve` for a simplex solve or any request of an LP with
+   routes, `run()` / `optimizeLp()` otherwise.
+7. The status mapping (`mapResult`): `kModelEmpty` is optimal or
+   infeasible by the row bounds, an interrupt by the object LP's own work
+   stop is `kWorkLimit`, a failed call reports nothing, an unanswered
+   request is `kUnknown` with the trivial bound, an answer of the engine's
+   own path carries its route and largest step.
+8. `LpSolveResult::work` = the clock's difference; the request dump and
+   the slow-solve log see every exit.
+
+**Clocks** (`BeersLpWorkClock`): `kTicks` is the object's synthetic tick
+counter; `kAuxiliary` adds 0.36 per scanned entry, 39 per presolve and 0.85
+per postsolve work unit and, per model load or add, 15 per entry plus 980
+per call; `kBlock` (`blockWorkOf`) is the ticks plus the build ticks / 64,
+0.25 per scanned entry, 26 per presolve and 0.73 per postsolve work unit.
+The engine's routes charge their work into the object's tick counter, so
+every clock sees it once.
+
+**Checked edits and loads**: `addRows` / `addCols` refuse vectors whose
+starts do not tile the entries, whose indices are out of range or repeated
+within a vector, or whose values are not below `kLpLargeMatrixValue`
+(nothing is added); `loadModel` (`LpModel`) and `loadLp` (`HighsLp`)
+refuse an inconsistent model, invalid bounds or a non-continuous HighsLp.
+Options set from outside (`setOption`, `passOptions`) drop the simplex
+solver's retained states first and keep `infinite_bound`.
+
+**Basis exchange** in the tree's form (`LpBasis`, with the payload tag of
+the state it was handed out from) goes through the simplex solver's own
+form where it holds the basis (`getSimplexOwnBasis` /
+`setSimplexOwnBasis`), the object's `HighsBasis` otherwise
+([The implementation's own basis form](#the-implementations-own-basis-form)).
+
+**Tests**: `beers/check/TestBeersObjectLp.cpp` (the recipe on synthetic
+and real solves under both selectors), `beers/check/TestBeersObjectLpCalls.cpp`
+(every edit, view and solve against a raw `Highs`, limits, clocks,
+refusals, the call patterns of the MIP's and the heuristics' LPs; through
+the test fixture `BeersTestLp`, which gives the tests their call forms),
+`TestAuxLpWork.cpp` (the auxiliary clock), `TestPadmBlock.cpp` (the block
+clock).
 
 ## Ownership and lifetime
 
@@ -562,7 +640,7 @@ request dump's engine counters, the routes report); no solve path uses it.
 - Because the implementation refers to members of its object, `Highs` is
   neither copyable nor movable (copy and move are deleted). Clones of an
   LP stay recipes (options, model and basis passed to a fresh object), as
-  `HighsLpBackend::clone` does; the fresh object builds its simplex solver
+  `BeersObjectLp::copyFrom` does; the fresh object builds its simplex solver
   from the options it is passed.
 - `HighsLpSolverObject` carries `simplex_` (the object's solver) next to
   `ekk_instance_`, and `simplex_solve_kind_`, which `Highs::callSolveLp`
@@ -586,11 +664,10 @@ declares the hook `setBeersSimplexFactory` / `beersSimplexFactory`
 (`BeersSimplexFactory`, a plain function pointer, constant-initialised to
 none, `highs/lp_data/BeersSimplexSolver.cpp`); the engine layer registers
 `createBeersSimplex` when the library is loaded, from a static object in
-`beers/lp_iface/LpSolverFactory.cpp`, the translation unit that already
-knows the concrete backends. So the engine layer depends on the interface,
-`highs/` on the hook only. That translation unit is linked whenever the
-MIP layer is (it builds every routed LP), so a static library keeps the
-registration as well. The engine layer is compiled into every build of the
+`beers/lp_iface/BeersObjectLp.cpp`. So the engine layer depends on the
+interface, `highs/` on the hook only. That translation unit is linked
+whenever an LP of the MIP or bilevel layer is (each is a `BeersObjectLp`),
+so a static library keeps the registration as well. The engine layer is compiled into every build of the
 library: the `highs` binary links `libhighs` (shared by default), and the
 Python module (`highspy`, `HIPO_PYTHON`) links the same `highs` target;
 in a static link the registration's translation unit is pulled in through
@@ -610,10 +687,10 @@ chosen: `setOptionValue` from a callback is legal for every other option.
 **Objects inside a run.** Every solver object takes the selector of its
 host: options passed on (`passOptions`, sub-MIPs, clones, PADM blocks) carry
 it, and the LP factories that build an object for a host without passing
-its options (`createRoutedLpSolver`, the auxiliary-LP factories, the SD
-root probe and extended formulation, the root race and recovery lanes, the
-repair LP) give the object the host's value (`selectHostSimplexSolver`,
-`HighsLpBackend.h`); so do the object's own helper objects (the
+its options (`BeersObjectLp::setUpRouted`, the auxiliary-LP factories, the
+SD root probe and extended formulation, the root race and recovery lanes,
+the repair LP) give the object the host's value
+(`BeersObjectLp::selectSimplexSolver`); so do the object's own helper objects (the
 ill-conditioning LP, the `repairSolution` clone of the callback, the
 analytic centre's object, the QP solver's phase-1 LP through its
 settings). The route tally checks it: under `highs` the LP routes

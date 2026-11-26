@@ -11,7 +11,7 @@
 #include <cstring>
 #include <numeric>
 
-#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/core/feature_controls.h"
 #include "beers/node/default_node_relaxation.h"
 #include "lp_data/HConst.h"
 #include "mip/HighsCutGeneration.h"
@@ -231,7 +231,7 @@ void HighsSearch::addBoundExceedingConflict() {
 
 void HighsSearch::addInfeasibleConflict() {
   // The aging re-solve inside the conflict (a node LP at the cutoff) runs
-  // under the node engine's tree route, as the node's other re-solves do.
+  // under the engine's tree route, as the node's other re-solves do.
   const bool route =
       lp && !inheuristic && !mipsolver.mipdata_->root_eval_active_;
   // ... and under the dive route on a heuristic search's LP copy.
@@ -945,7 +945,7 @@ void HighsSearch::installNode(HighsNodeQueue::OpenNode&& node) {
   subrootsol.clear();
   depthoffset = node.depth - 1;
   // Offer the parent's state as the start of the node's first
-  // solve (the Beers LP backend takes it when the start the tree reinstalled
+  // solve (the Beers solver object takes it when the start the tree reinstalled
   // would leave a dual phase 1).  The node is taken up: its start tag goes
   // with this call (the queue slot `node` refers to outlives it), so a
   // state kept for the node is held by no copy once the solve takes it.
@@ -955,7 +955,7 @@ void HighsSearch::installNode(HighsNodeQueue::OpenNode&& node) {
 
 LpStartTag HighsSearch::queuedStart(const LpBasis* basis, NodeData* parent) {
   if (parent && parent->opensubtrees == 0 &&
-      parent->kept.backend != LpBackendKind::kNone) {
+      parent->kept.source != BeersLpSource::kNone) {
     LpStartTag start = parent->kept;
     parent->kept = LpStartTag();
     return start;
@@ -967,7 +967,7 @@ LpStartTag HighsSearch::queuedStart(const LpBasis* basis, NodeData* parent) {
 }
 
 void HighsSearch::releaseKept(NodeData& node) {
-  if (node.kept.backend == LpBackendKind::kNone) return;
+  if (node.kept.source == BeersLpSource::kNone) return;
   if (lp) lp->releaseStart(node.kept);
   node.kept = LpStartTag();
 }
@@ -1126,10 +1126,10 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
       lambdaProbeWorker_.lp_ticks_all += outcome.work;
       if (_lpp_stats) {
         const LpSolveRoute r =
-            lp ? lp->lastSolveRoute() : LpSolveRoute::kStandard;
+            lp ? lp->lastSolveRoute() : LpSolveRoute::kObject;
         lambdaProbeStatsLp(
             r == LpSolveRoute::kSpecialised            ? 1
-            : r == LpSolveRoute::kDeclined ? 2
+            : r == LpSolveRoute::kUnanswered ? 2
                                                        : 0,
             !lprobe_reeval, outcome.work,
             std::chrono::duration<double>(std::chrono::steady_clock::now() -
@@ -1775,7 +1775,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
   // as a rejected-leaf pair, so the node is branched on one of them, which
   // loses no solution, instead of being closed.
   const bool engine_lp =
-      lpNodeEngineFromOptions(*mipsolver.options_mip_) == LpNodeEngine::kBeersLp;
+      ::beers::core::beers_lp_selected(*mipsolver.options_mip_);
   if (engine_lp && currnode.branchingdecision.column == -1 &&
       relaxation_->lastOutcome().status == beers::NodeSolveStatus::kNotSolved &&
       relaxation_->lastOutcome().point) {

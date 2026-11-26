@@ -19,12 +19,10 @@
 
 #include "Highs.h"
 #include "beers/lp_iface/BeersObjectLp.h"
-#include "beers/lp_iface/LpSolverInterface.h"
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsMipSolver.h"
 
 class HighsDomain;
-class HighsLpBackend;
 struct HighsCutSet;
 class HighsPseudocost;
 class HighsMipWorker;
@@ -242,7 +240,7 @@ class HighsLpRelaxation {
   // The separation route: the re-solves of a tree node's separation
   // rounds (resolveLp after addCuts, the re-solve inside
   // performAging / removeCuts) under the tree route of the model, so the
-  // node engine absorbs the row events instead of being evicted by a
+  // engine absorbs the row events instead of being evicted by a
   // native solve.  Set by the tree search around node separation and the
   // conflict-path aging; roots, probes and heuristics stay native.
   void setBeersLpSepaContext(bool on) { beers_lp_sepa_context_ = on; }
@@ -283,10 +281,10 @@ class HighsLpRelaxation {
   // option bilevel_node_lp_root_resolves=off drops the hint.
   void setBeersLpRootContext(bool on) { beers_lp_root_context_ = on; }
   // The probe route: the complementarity probe's warm re-solves
-  // (complprobelp past its first solve, main thread) on the node engine,
+  // (complprobelp past its first solve, main thread) on the engine,
   // kLpHintComplProbe.
   // The pre-sniff copy and the parallel side workers route too.  Asks
-  // this LP's backend (routesHints): a backend that routes no probe solves
+  // this LP's LP (routesHints): an LP that routes no probe solves
   // (bilevel_simplex_solver=highs) keeps the route and its mechanics (pre-sniff warm
   // solve, cap-out miss run) off.
   bool beersLpProbeEnabled() const;
@@ -518,14 +516,14 @@ class HighsLpRelaxation {
                          std::chrono::steady_clock::time_point t0,
                          HighsInt depth);
   // faceCanonicalPoint's own LP (a copy of the node LP with face bounds) and
-  // its warm-start state: an LpSolverInterface (with the MIP's node-LP
-  // engine options, createRoutedLpSolver), created on first use and kept
-  // across nodes.  Solved under kLpHintBilevelCleanup
-  // (bilevel_node_lp_face_lane, default on), so the HiGHS backend's resident
+  // its warm-start state: an LP on its own solver object (with the MIP's
+  // node-LP engine options, BeersObjectLp::setUpRouted), created on first
+  // use and kept across nodes.  Solved under kLpHintBilevelCleanup
+  // (bilevel_node_lp_face_lane, default on), so the solver object's resident
   // Beers LP cleanup lane answers it when that lane is on
   // (bilevel_simplex_solver=beers-lp, bilevel_node_lp_cleanup_lane); every other
-  // backend and route solves it natively.  No raw solver is involved.
-  std::unique_ptr<LpSolverInterface> face_lp_;
+  // LP and route solves it natively.  No raw solver is involved.
+  std::unique_ptr<BeersObjectLp> face_lp_;
   std::vector<LpIndex> face_edit_index_, face_redit_index_;
   std::vector<double> face_edit_lower_, face_edit_upper_;
   std::vector<double> face_redit_lower_, face_redit_upper_;
@@ -559,7 +557,7 @@ class HighsLpRelaxation {
   };
   MatrixView getMatrixView() const;
   // The LP as a HighsLp: structure from the interface, the metadata the
-  // backend does not carry (names, model name, the bilevel_ residue of
+  // LP does not carry (names, model name, the bilevel_ residue of
   // loadModel's clear) from the model the LP was loaded from -- the copy
   // getLp() used to return.
   void exportLp(HighsLp& lp) const;
@@ -597,7 +595,7 @@ class HighsLpRelaxation {
   // ---- Solve state ---------------------------------------------------------
   // The last solve's outcome as the LP reports it now (an edit or basis
   // change may have invalidated it: status kNotSolved).  False once
-  // invalidated (LpSolverInterface::currentSolveState).
+  // invalidated (BeersObjectLp::solveState).
   bool currentSolveState(LpSolveResult& state) const {
     return solveState(state) == LpReturn::kOk;
   }
@@ -611,9 +609,9 @@ class HighsLpRelaxation {
     return status == LpStatus::kWorkLimit || status == LpStatus::kInterrupted;
   }
   // Cumulative work of this LP in LP work units (one HEkk synthetic tick on
-  // the HiGHS backend); never reset.
+  // the solver object); never reset.
   double effort() const { return lp_object_.effort(); }
-  // Which solver of the backend answered the last solve.
+  // Which solver of the LP answered the last solve.
   LpSolveRoute lastSolveRoute() const { return lp_object_.lastResult().route; }
 
   double slackUpper(HighsInt row, const HighsDomain& globaldom) const;
@@ -858,7 +856,7 @@ class HighsLpRelaxation {
   // (LpSettings::parallel off, sticky).
   void setSerialNodeLps();
   // HiGHS-only, path and performance only: no bound perturbation in primal
-  // simplex (the feasibility pump's LP).  A no-op on other backends.
+  // simplex (the feasibility pump's LP).  A no-op on other LPs.
   void disablePrimalBoundPerturbation();
   // Absolute stop on effort() for the following simplex solves (sticky);
   // kHighsInf = none.  A stopped solve has status kWorkLimit (run() returns
@@ -932,15 +930,13 @@ class HighsLpRelaxation {
   // the root LP is (docs/root_lp_racing.md: opm2-z10-s4 probe 62 s vs root
   // LP 19 s on the same LP under a default Highs).
   // The neutral part (output off, seed, feasibility tolerances), for any
-  // backend.
+  // LP.
   static LpSettings relaxationSettings(const HighsOptions& mip_options);
-  // The HiGHS-only part, through the backend's set-up: it forwards the
-  // MIP's simplex_dual_edge_weight_strategy,
+  // The HiGHS-only part, on the LP's solver object: it forwards the MIP's
+  // simplex_dual_edge_weight_strategy,
   // dual_simplex_cost_perturbation_multiplier, simplex_price_strategy,
-  // simplex_update_limit and simplex_scale_strategy to the LP.
-  static void applyRelaxationTuning(HighsLpBackend& backend,
-                                    const HighsOptions& mip_options);
-  // The same on a solver object (the relaxation's own LP).
+  // simplex_update_limit and simplex_scale_strategy to the LP, each after
+  // dropping the simplex solver's retained states.
   static void applyRelaxationTuning(Highs& lp, const HighsOptions& mip_options);
 
   Status run(bool resolve_on_error = true);

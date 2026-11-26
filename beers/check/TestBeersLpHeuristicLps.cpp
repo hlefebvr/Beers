@@ -4,7 +4,7 @@
 // after cost, bound and row-side edits, a re-solve from an installed
 // basis with tableau reads, work limits, an unbounded answer, a crossed
 // bound, the tally class of the LP's owner and the factory's control.
-// Each answer is compared with the standard solver on the same LP.
+// Each answer is compared with the object's own solve on the same LP.
 // Available under the MIT License; see LICENSE.
 #include <algorithm>
 #include <cmath>
@@ -17,7 +17,6 @@
 #include "beers/data/aux_lp.h"
 #include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersLpRoute.h"
-#include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpRouteTally.h"
 
 namespace {
@@ -25,7 +24,7 @@ class Composite : public BeersLpKernel {
  public:
   explicit Composite(LpRouteClass cls = LpRouteClass::kDvs) {
     enableCleanup(false);
-    setAuxiliaryClass(cls);
+    setAuxiliaryRoutes(cls);
   }
 };
 void check(bool condition, const std::string& message) {
@@ -39,9 +38,9 @@ bool readCheckLp(const std::string& name, LpModel& m) {
     return false;
   HighsLp lp = h.getLp();
   lp.integrality_.clear();
-  return HighsLpBackend::fromHighsLp(lp, m) == LpReturn::kOk;
+  return BeersObjectLp::fromHighsLp(lp, m) == LpReturn::kOk;
 }
-void setup(LpSolverInterface& lp, const LpModel& model, bool presolve) {
+void setup(BeersTestLp& lp, const LpModel& model, bool presolve) {
   LpSettings settings;
   settings.method = LpMethod::kDualSimplex;
   settings.presolve = presolve ? LpToggle::kOn : LpToggle::kOff;
@@ -49,12 +48,12 @@ void setup(LpSolverInterface& lp, const LpModel& model, bool presolve) {
   check(lp.configure(settings) != LpReturn::kError, "configure");
   check(lp.loadModel(model) != LpReturn::kError, "load");
 }
-LpSolveResult solve(LpSolverInterface& lp, LpSolveRequest r = LpSolveRequest()) {
+LpSolveResult solve(BeersTestLp& lp, LpSolveRequest r = LpSolveRequest()) {
   r.hints = kLpHintAuxiliary;
   LpSolveResult result;
   // A declined request comes back unanswered with call status kError.
   check(lp.solve(r, result) != LpReturn::kError ||
-            result.route == LpSolveRoute::kDeclined,
+            result.route == LpSolveRoute::kUnanswered,
         "solve call");
   return result;
 }
@@ -108,7 +107,7 @@ void firstSolves() {
                 d.unshaped == 0,
             label + ": one request offered and answered under the owner");
       check(a.route == LpSolveRoute::kSpecialised &&
-                b.route == LpSolveRoute::kStandard,
+                b.route == LpSolveRoute::kObject,
             label + ": routes");
       check(a.status == b.status, label + ": status");
       if (a.status != LpStatus::kOptimal) {
@@ -171,8 +170,8 @@ void editsAndResolves() {
         const double scale = 1.0 + double((j * 7 + round * 13) % 5);
         cost[size_t(j)] = m.col_cost[size_t(j)] * scale;
       }
-      for (LpSolverInterface* lp : {static_cast<LpSolverInterface*>(&engine),
-                                    static_cast<LpSolverInterface*>(&reference)})
+      for (BeersTestLp* lp : {static_cast<BeersTestLp*>(&engine),
+                                    static_cast<BeersTestLp*>(&reference)})
         check(lp->changeColCosts(m.num_col, idx.data(), cost.data()) !=
                   LpReturn::kError,
               label + ": cost edit");
@@ -186,9 +185,9 @@ void editsAndResolves() {
       // rows tightened to their activity at it.
       for (LpIndex j = round; j < m.num_col; j += 9) {
         const double v = x0[size_t(j)];
-        for (LpSolverInterface* lp :
-             {static_cast<LpSolverInterface*>(&engine),
-              static_cast<LpSolverInterface*>(&reference)})
+        for (BeersTestLp* lp :
+             {static_cast<BeersTestLp*>(&engine),
+              static_cast<BeersTestLp*>(&reference)})
           check(lp->changeColBounds(1, &j, &v, &v) != LpReturn::kError,
                 label + ": bound edit");
       }
@@ -201,9 +200,9 @@ void editsAndResolves() {
               label + ": objective after the bound edit");
       // and released again
       for (LpIndex j = round; j < m.num_col; j += 9)
-        for (LpSolverInterface* lp :
-             {static_cast<LpSolverInterface*>(&engine),
-              static_cast<LpSolverInterface*>(&reference)})
+        for (BeersTestLp* lp :
+             {static_cast<BeersTestLp*>(&engine),
+              static_cast<BeersTestLp*>(&reference)})
           check(lp->changeColBounds(1, &j, &m.col_lower[size_t(j)],
                                     &m.col_upper[size_t(j)]) !=
                     LpReturn::kError,
@@ -228,7 +227,7 @@ void editsAndResolves() {
       std::cout << " (reasons so far)\n";
     }
   }
-  // No re-solve goes back to the standard solver; the ones the dual path
+  // No re-solve goes back to the object's own solve; the ones the dual path
   // gives up on after a cost edit (25fv47) are answered by the engine's
   // primal second attempt.
   LpRouteCounts counts;
@@ -260,7 +259,7 @@ void basisAndTableau() {
       const std::string label =
           std::string(name) + " step " + std::to_string(step);
       LpBasis basis;
-      check(engine.getBasis(basis) == LpReturn::kOk && basis.valid,
+      check((engine.getBasis(basis), true) && basis.valid,
             label + ": basis");
       const LpIndex* header = engine.basicHeader();
       check(header != nullptr, label + ": header");
@@ -302,7 +301,7 @@ void basisAndTableau() {
           rhs[size_t(m.a_index[size_t(e)])] = m.a_value[size_t(e)];
           scale = std::max(scale, std::fabs(m.a_value[size_t(e)]));
         }
-        // The sign convention of the logicals is the backend's: accept the
+        // The sign convention of the logicals is the LP's: accept the
         // identity up to the sign of the logical columns by checking the
         // structural part only when a logical is involved.
         bool logical = false;
@@ -328,7 +327,7 @@ void basisAndTableau() {
       if (enter < 0) break;
       LpBasis next = basis;
       next.exact = false;
-      next.payload_backend = LpBackendKind::kNone;
+      next.payload_source = BeersLpSource::kNone;
       next.payload_tags[0] = next.payload_tags[1] = -1;
       next.col_status[size_t(enter)] = LpBasisStatus::kBasic;
       const LpIndex out = head[size_t(leave)];
@@ -487,14 +486,14 @@ void statuses() {
   check(r.status == LpStatus::kOptimal && near(r.objective, 0.0, 1e-9) &&
             r.route == LpSolveRoute::kSpecialised,
         "after the crossing");
-  // A barrier request stays with the standard solver and is counted.
+  // A barrier request stays with the object's own solve and is counted.
   LpSolveRequest barrier;
   barrier.method = LpMethod::kBarrier;
   before = row(LpRouteClass::kCompletion);
   r = solve(engine, barrier);
   d = delta(before, row(LpRouteClass::kCompletion));
-  check(r.status == LpStatus::kOptimal && r.route == LpSolveRoute::kStandard,
-        "barrier request: standard solver");
+  check(r.status == LpStatus::kOptimal && r.route == LpSolveRoute::kObject,
+        "barrier request: object's own solve");
   check(d.offered == 1 && d.unshaped == 1 && d.answered == 0,
         "barrier request: counted as not taken");
 }
@@ -512,9 +511,8 @@ void factory() {
     check(aux_lp_hints(*lp) == uint32_t(kLpHintAuxiliary), "factory: hint");
     check(!routesOf(lp.get())->cleanupEnabled(),
           "factory: no cleanup lane");
-    const HighsLpBackend* standard = HighsLpBackend::from(lp.get());
-    check(standard && standard->workAccounting() == HighsLpWork::kAuxiliary,
-          "factory: auxiliary work accounting");
+    check(lp->workClock() == BeersLpWorkClock::kAuxiliary,
+          "factory: auxiliary work clock");
     // The owner's row.
     LpModel m;
     check(readCheckLp("afiro", m), "read");
@@ -536,7 +534,7 @@ void factory() {
   {
     auto lp = make_aux_lp(settings, host, AuxLpOwner::kPolish);
     check(lp && routesOf(lp.get()) == nullptr,
-          "factory: control off is the standard backend alone");
+          "factory: control off is the solver object alone");
     check(aux_lp_hints(*lp) == uint32_t(kLpHintNone), "factory: no hint");
   }
   host.setOptionValue("bilevel_node_lp_heuristic_lps", true);
@@ -544,7 +542,7 @@ void factory() {
   {
     auto lp = make_aux_lp(settings, host, AuxLpOwner::kDvs);
     check(lp && routesOf(lp.get()) == nullptr,
-          "factory: the HiGHS simplex is the standard backend alone");
+          "factory: the HiGHS simplex is the solver object alone");
   }
   check(std::string(lpRouteClassName(LpRouteClass::kDvs)) == "dvs" &&
             std::string(lpRouteClassName(LpRouteClass::kCompletion)) ==

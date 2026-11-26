@@ -16,7 +16,6 @@
 #include <utility>
 
 #include <beers/data/log_layout.hpp>
-#include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "mip/HighsLpRelaxation.h"
 #include "beers/mip/HighsComplementarityBranching.h"
@@ -586,7 +585,7 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
         std::cout << lg::log_row("Deterministic", deterministic ? "yes" : "no");
         if (verbose)
           std::cout << lg::log_row("Budget policy",
-            std::string(det_effort() ? "backend work budgets" : "wall time budgets") +
+            std::string(det_effort() ? "LP work budgets" : "wall time budgets") +
             (effective_threads == 1 ? ", serial scheduling" : ", parallel scheduling"));
         // Tree parallelism is its own switch (bilevel_parallel_tree);
         // say so whenever there is more than one thread, so a -j run

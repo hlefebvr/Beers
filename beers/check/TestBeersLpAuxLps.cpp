@@ -5,7 +5,7 @@
 // dual completion LP of the user-heuristic services
 // (bilevel_node_lp_user_duals).  Each
 // case runs the request sequence of its site on the engine and on the
-// standard solver and compares the answers, and checks the factory's
+// object's own solve and compares the answers, and checks the factory's
 // control and the tally row of the owner.
 // Available under the MIT License; see LICENSE.
 #include <algorithm>
@@ -20,7 +20,7 @@
 #include "beers/core/feature_controls.h"
 #include "beers/data/aux_lp.h"
 #include "beers/check/BeersLpTestKernel.h"
-#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/lp_iface/LpRouteTally.h"
 
 namespace {
@@ -35,7 +35,7 @@ bool readCheckLp(const std::string& name, LpModel& m) {
     return false;
   HighsLp lp = h.getLp();
   lp.integrality_.clear();
-  return HighsLpBackend::fromHighsLp(lp, m) == LpReturn::kOk;
+  return BeersObjectLp::fromHighsLp(lp, m) == LpReturn::kOk;
 }
 bool near(double a, double b, double tolerance) {
   return std::fabs(a - b) <= tolerance * std::max(1.0, std::fabs(b));
@@ -52,12 +52,12 @@ Delta delta(const LpRouteClassCounts& a, const LpRouteClassCounts& b) {
   return {b.offered - a.offered, b.answered - a.answered,
           b.declined - a.declined, b.unshaped - a.unshaped};
 }
-LpSolveResult solve(LpSolverInterface& lp, LpSolveRequest r) {
+LpSolveResult solve(BeersObjectLp& lp, LpSolveRequest r) {
   r.hints = beers::util::aux_lp_hints(lp);
   LpSolveResult result;
   // A declined request comes back unanswered with call status kError.
   check(lp.solve(r, result) != LpReturn::kError ||
-            result.route == LpSolveRoute::kDeclined,
+            result.route == LpSolveRoute::kUnanswered,
         "solve call");
   return result;
 }
@@ -65,7 +65,7 @@ LpSolveResult solve(LpSolverInterface& lp, LpSolveRequest r) {
 // The Kelley closure: the HPR loaded once (presolve off), a first solve
 // from no basis, then rounds that append rows cutting off the current
 // point and re-solve under the closure's work deadline.  The engine and
-// the standard solver get the same rows (cut at the standard solver's
+// the object's own solve get the same rows (cut at the solver object's
 // point) and must agree on every status and objective.
 void strategyCuts() {
   using namespace beers::util;
@@ -103,7 +103,7 @@ void strategyCuts() {
       plain.work_deadline = reference->effort() + 1e12;
       const LpSolveResult b = solve(*reference, plain);
       check(d.offered == 1 && d.unshaped == 0, label + ": offered");
-      // The rows of the sequence may make an LP that the standard solver
+      // The rows of the sequence may make an LP that the object's own solve
       // cannot settle (kUnknown): the sequence ends there.
       if (b.status == LpStatus::kUnknown) break;
       check(a.status == b.status, label + ": status");
@@ -144,7 +144,7 @@ void strategyCuts() {
 // bound replaced by -1 or 1) maximised over the box, presolve on, dual
 // simplex, `threads` fixed; and LPs over bounds alone (no rows), bounded
 // and unbounded.  The engine (make_owned_lp with the control on) and the
-// standard solver (control off) must agree on status, objective and the
+// object's own solve (control off) must agree on status, objective and the
 // optimal values' objective.
 void followerCheck() {
   using namespace beers::util;
@@ -221,7 +221,7 @@ void followerCheck() {
     if (a.status != LpStatus::kOptimal) continue;
     check(near(a.objective, b.objective, 1e-7), label + ": objective");
     // The values the check certifies give the answer's objective.
-    check(engine->primalValuesValid(), label + ": values");
+    check(engine->highs().primalValuesValid(), label + ": values");
     double value = models[k].offset;
     const std::vector<double>& x = engine->colValues();
     for (LpIndex j = 0; j < models[k].num_col; ++j)
@@ -238,7 +238,7 @@ void followerCheck() {
 // every completion sets the bounds of every column (a block of columns
 // fixed at a point, the rest at their box, some pinned at 0) and solves
 // once on a thread of its own, under a work limit.  The engine and the
-// standard solver must agree on every status; an Optimal answer's values
+// object's own solve must agree on every status; an Optimal answer's values
 // keep the fixed columns and the rows.
 void userDuals() {
   using namespace beers::util;
@@ -293,9 +293,9 @@ void userDuals() {
       LpSolveResult a, b;
       const LpRouteClassCounts before = row(LpRouteClass::kUserDuals);
       for (int arm = 0; arm < 2; ++arm) {
-        LpSolverInterface* lp = arm == 0 ? engine.get() : reference.get();
-        check(lp->changeColBoundsRange(0, n - 1, lb.data(), ub.data()) ==
-                  LpReturn::kOk,
+        BeersObjectLp* lp = arm == 0 ? engine.get() : reference.get();
+        check(lp->highs().changeColsBounds(0, n - 1, lb.data(), ub.data()) ==
+                  HighsStatus::kOk,
               label + ": bounds");
         LpSolveRequest request;
         request.hints = aux_lp_hints(*lp);
@@ -322,7 +322,7 @@ void userDuals() {
       ++optimal;
       const std::vector<double>& x = engine->colValues();
       // A fixed column the solve made basic carries the residual of its
-      // row solve (as on the standard solver).
+      // row solve (as on the object's own solve).
       for (LpIndex j = 0; j < fixed; ++j)
         check(near(x[size_t(j)], lb[size_t(j)], 1e-9),
               label + ": fixed column kept");
@@ -355,9 +355,8 @@ void factory() {
     check(lp && routesOf(lp.get()) != nullptr &&
               !routesOf(lp.get())->cleanupEnabled(),
           "factory: default is the composite without the cleanup lane");
-    const HighsLpBackend* standard = HighsLpBackend::from(lp.get());
-    check(standard && standard->workAccounting() == HighsLpWork::kAuxiliary,
-          "factory: auxiliary work accounting");
+    check(lp->workClock() == BeersLpWorkClock::kAuxiliary,
+          "factory: auxiliary work clock");
     // The heuristic control does not route this owner's LP.
     controls.bilevel_node_lp_heuristic_lps = false;
     auto still = make_aux_lp(settings, controls, AuxLpOwner::kStrategyCuts);
@@ -370,7 +369,7 @@ void factory() {
     auto lp = make_aux_lp(settings, controls, AuxLpOwner::kStrategyCuts);
     check(lp && routesOf(lp.get()) == nullptr &&
               aux_lp_hints(*lp) == uint32_t(kLpHintNone),
-          "factory: control off is the standard backend alone");
+          "factory: control off is the solver object alone");
     auto dvs = make_aux_lp(settings, controls, AuxLpOwner::kDvs);
     check(dvs && routesOf(dvs.get()) != nullptr,
           "factory: the heuristic LPs keep their own control");
@@ -380,7 +379,7 @@ void factory() {
   {
     auto lp = make_aux_lp(settings, controls, AuxLpOwner::kStrategyCuts);
     check(lp && routesOf(lp.get()) == nullptr,
-          "factory: the HiGHS simplex is the standard backend alone");
+          "factory: the HiGHS simplex is the solver object alone");
   }
   Highs host;
   host.setOptionValue("output_flag", false);
@@ -398,9 +397,8 @@ void factory() {
     check(lp && routesOf(lp.get()) != nullptr &&
               aux_lp_hints(*lp) == uint32_t(kLpHintAuxiliary),
           "factory: the follower check's LP is the composite");
-    const HighsLpBackend* standard = HighsLpBackend::from(lp.get());
-    check(standard && standard->workAccounting() != HighsLpWork::kAuxiliary,
-          "factory: the follower check's LP keeps the backend's accounting");
+    check(lp->workClock() == BeersLpWorkClock::kTicks,
+          "factory: the follower check's LP keeps the tick clock");
   }
   defaults.bilevel_node_lp_follower_check = false;
   {

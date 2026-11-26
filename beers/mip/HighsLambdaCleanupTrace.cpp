@@ -15,7 +15,7 @@
 #include <cstdlib>
 #include <mutex>
 
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/mip/HighsLambdaCleanup.h"
 
 namespace lambda_cleanup_trace {
@@ -129,7 +129,7 @@ Call::~Call() {
 }
 
 void Call::begin(
-    HighsLambdaCleanupWorker& worker, LpSolverInterface& lp,
+    HighsLambdaCleanupWorker& worker, BeersObjectLp& lp,
     const std::vector<HighsMipSolverData::ComplementarityPairValue>& pv,
     HighsInt numpairs, const std::vector<HighsInt>& pair_dual_col,
     double feastol) {
@@ -152,7 +152,8 @@ void Call::begin(
   }
   LpBasis basis;
   uint64_t hash = 1469598103934665603ULL;
-  if (lp.getBasis(basis) != LpReturn::kError && basis.valid) {
+  lp.getBasis(basis);
+  if (basis.valid) {
     for (LpBasisStatus st : basis.col_status) {
       hash ^= (uint64_t)st + 1;
       hash *= 1099511628211ULL;

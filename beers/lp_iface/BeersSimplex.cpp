@@ -187,7 +187,7 @@ void fromHighsBasis(const HighsBasis& from, LpBasis& to) {
   to.row_status.resize(from.row_status.size());
   for (size_t i = 0; i < from.row_status.size(); i++)
     to.row_status[i] = static_cast<LpBasisStatus>(from.row_status[i]);
-  to.payload_backend = LpBackendKind::kNone;
+  to.payload_source = BeersLpSource::kNone;
   to.payload_values.clear();
   to.payload_tags[0] = to.payload_tags[1] = -1;
 }
@@ -1644,7 +1644,7 @@ class BeersSimplex::Host final : public BeersLpRouteHost {
     }
   }
   // The payload kind of the object's own bases, as the adapter's.
-  LpBackendKind kind() const override { return LpBackendKind::kDefault; }
+  BeersLpSource kind() const override { return BeersLpSource::kDefault; }
   bool basisValid() const override { return s_.storeBasis().valid; }
   LpReturn getBasis(LpBasis& basis) const override {
     beers_simplex_detail::fromHighsBasis(s_.storeBasis(), basis);
@@ -2243,7 +2243,7 @@ bool BeersSimplex::answerObjective(double& value) const {
 
 bool BeersSimplex::basisTag(BeersSimplexStartTag& tag, bool& held) {
   if (!routes_) return false;
-  LpBackendKind kind = LpBackendKind::kNone;
+  BeersLpSource kind = BeersLpSource::kNone;
   int64_t tags[2] = {-1, -1};
   if (routes_->heldBasisTag(kind, tags)) {
     held = true;
@@ -2252,14 +2252,14 @@ bool BeersSimplex::basisTag(BeersSimplexStartTag& tag, bool& held) {
     LpBasis basis;
     beers_simplex_detail::fromHighsBasis(*basis_, basis);
     routes_->restampHanded(basis);
-    kind = basis.payload_backend;
+    kind = basis.payload_source;
     tags[0] = basis.payload_tags[0];
     tags[1] = basis.payload_tags[1];
   }
   tag.kind = int32_t(kind);
   tag.tags[0] = tags[0];
   tag.tags[1] = tags[1];
-  return held || kind != LpBackendKind::kNone;
+  return held || kind != BeersLpSource::kNone;
 }
 
 void BeersSimplex::beginBasisOffer(const BeersSimplexStartTag& tag,
@@ -2297,7 +2297,7 @@ bool BeersSimplex::readOwnBasis(void* out, const bool handed_out) {
     routes_->exportBasis(basis);
   basis.valid = true;
   basis.exact = true;
-  if (basis.payload_backend == LpBackendKind::kNone) {
+  if (basis.payload_source == BeersLpSource::kNone) {
     basis.payload_values.clear();
     basis.payload_tags[0] = basis.payload_tags[1] = -1;
   }
@@ -2322,8 +2322,8 @@ bool BeersSimplex::beginOwnBasisOffer(const void* in, HighsBasis& converted,
   const LpBasis& basis = *static_cast<const LpBasis*>(in);
   // beginBasisOffer with the basis's own tag
   BeersSimplexStartTag tag;
-  if (basis.payload_backend != LpBackendKind::kNone) {
-    tag.kind = int32_t(basis.payload_backend);
+  if (basis.payload_source != BeersLpSource::kNone) {
+    tag.kind = int32_t(basis.payload_source);
     tag.tags[0] = basis.payload_tags[0];
     tag.tags[1] = basis.payload_tags[1];
   }
@@ -2357,7 +2357,7 @@ bool BeersSimplex::offerBasisToRoutes(const HighsBasis& basis) {
   LpBasis& offered = offered_;
   beers_simplex_detail::fromHighsBasis(basis, offered);
   if (offered_tag_.kind != 0) {
-    offered.payload_backend = LpBackendKind(offered_tag_.kind);
+    offered.payload_source = BeersLpSource(offered_tag_.kind);
     offered.payload_tags[0] = offered_tag_.tags[0];
     offered.payload_tags[1] = offered_tag_.tags[1];
   }
@@ -2398,7 +2398,7 @@ struct HolderScope {
   LpStartTag tag;
   std::shared_ptr<void>* slot;
   explicit HolderScope(const BeersSimplexStartTag& from) : slot(from.holder) {
-    tag.backend = LpBackendKind(from.kind);
+    tag.source = BeersLpSource(from.kind);
     tag.tags[0] = from.tags[0];
     tag.tags[1] = from.tags[1];
     if (slot) tag.holder = std::move(*slot);
@@ -2525,5 +2525,5 @@ bool BeersSimplex::reducedColumn(const HighsLp& lp, const HighsInt col,
 }
 
 // The factory the object builds its simplex solver with under
-// bilevel_simplex_solver = beers-lp (registered by LpSolverFactory.cpp).
+// bilevel_simplex_solver = beers-lp (registered by BeersObjectLp.cpp).
 BeersSimplexSolver* createBeersSimplex() { return new BeersSimplex(); }

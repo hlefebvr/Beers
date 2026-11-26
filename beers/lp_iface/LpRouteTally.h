@@ -7,7 +7,7 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /**@file lp_iface/LpRouteTally.h
  * @brief Process-wide tally of hinted-route decisions (specialised solver
- * answered, declined to the standard solver, request not taken), summed
+ * answered, declined and returned unanswered, request not taken), summed
  * over every LP instance and thread: the main relaxation, its worker and
  * probe clones, the lambda-cleanup and face LPs, sub-MIPs.
  *
@@ -70,8 +70,8 @@ constexpr int kLpColdReasonCount = 16;
 
 // Per-class counters.  Every hinted request of an instance whose route is
 // on is `offered`; it is either `answered` by the specialised solver,
-// `declined` (attempted, then solved by the standard solver in the same
-// call), or solved by the standard solver without an attempt (`unshaped`:
+// `declined` (attempted, then returned unanswered; printed as unanswered),
+// or solved by the solver object without an attempt (`unshaped`:
 // the request is not the route's shape).  `clamped` counted requests
 // refused for their work limit; every route answers those under an engine
 // work limit now, so the column stays 0 and is kept for the report's
@@ -91,8 +91,9 @@ enum class LpRouteRefusal {
   kPresolve = 0,     // the request asks for presolve
   kMethod,           // not the route's simplex method
   kStart,            // not a warm start (node route)
-  kBackend,          // the standard solver must run (trace, callback chain,
-                     // crossed bound) or the route cannot load the model
+  kObjectSolve,      // the solver object's own solve must run (trace,
+                     // callback chain, crossed bound) or the route cannot
+                     // load the model
   kIterationLimit,   // no iteration left
   kTimeLimit,        // no time left, or a time limit the request does not
                      // carry
@@ -112,7 +113,7 @@ struct LpRouteBlockCounts {
   int64_t mip_solves = 0, mip_us = 0;
   // offered, answered, declined, unshaped, clamped per class
   int64_t cls[kLpRouteClassCount][5] = {};
-  // every solve of the standard solver on a backend with an engine inside
+  // every solve by the solver object on an LP with an engine inside
   // the MIP block solves: unhinted requests (a block MIP's root LP) and
   // unshaped ones
   int64_t standard_solves = 0, standard_iterations = 0;
@@ -133,7 +134,7 @@ struct LpRouteCounts {
   // unanswered, with no standard solve).
   int64_t standard_solves = 0, standard_iterations = 0, standard_us = 0;
   // Every solve of the built-in simplex in the process, on any solver
-  // object (route-carrying or not): the standard solver's unrouted LPs,
+  // object (route-carrying or not): the solver object's unrouted LPs,
   // the simplex clean-up after LP postsolve or after an
   // interior point solve, the auxiliary solver objects; with iterations.
   int64_t builtin_simplex_solves = 0, builtin_simplex_iterations = 0;
@@ -220,7 +221,7 @@ class LpRouteBlockScope {
 // One finished block solve: a MIP, or a continuous model with its simplex
 // iterations.
 void lpRouteTallyBlockSolve(bool mip, int64_t iterations, double seconds);
-// A solve of the standard solver on a route-carrying backend, hinted or
+// A solve by the solver object itself on an LP with routes, hinted or
 // not: counted when the calling thread runs a block solve.
 void lpRouteTallyBlockStandard(int64_t iterations);
 

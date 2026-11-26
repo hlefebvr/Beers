@@ -29,8 +29,7 @@
 #include "beers/data/env_flag.hpp"
 #include "beers/data/log_layout.hpp"
 #include "lp_data/HighsModelUtils.h"
-#include "beers/lp_iface/HighsLpBackend.h"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/mip/HighsComplementarityBranching.h"
 #include "beers/mip/HighsCutSafety.h"
 #include "beers/mip/HighsMipHeuristicHook.h"
@@ -1426,7 +1425,7 @@ void HighsMipSolverData::complementarityProbeSeedLp(
   // recovery: that recovery costs orders of magnitude more than the probe LP
   // and replaces the warm basis wholesale.
   complprobelp->setNoRecoveryResolve();
-  // Its solves may run on the node engine (the probe route), the first
+  // Its solves may run on the engine (the probe route), the first
   // one from the basis the copy inherited.
   complprobelp->setBeersLpProbeContext(true);
   // Cost perturbation stays ON for probe LPs -- it is LOAD-BEARING, not just
@@ -3359,7 +3358,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       workers[w].dom->detachFromPools();
       workers[w].lp.reset(new HighsLpRelaxation(*complprobelp));
       workers[w].lp->setSideThreadMode();
-      // Each side worker's copy on its own engine (own backend), as
+      // Each side worker's copy on its own engine (own LP), as
       // worker 0's complprobelp; its warm solve in probePass stays native.
       if (complprobelp->beersLpProbeEnabled())
         workers[w].lp->setBeersLpProbeContext(true);
@@ -3520,7 +3519,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   {
     const double _probe_dt = mipsolver.timer_.read() - probe_t0;
     if (det_budget) {
-      // One propagation work unit is one backend policy work unit here.
+      // One propagation work unit is one LP policy work unit here.
       // This is a deterministic admission proxy, not a wall calibration.
       const double work = (use_lp ? complprobelp->effort() - probe_work0 : 0.0) +
                           double(probedom.getPropWork() - probe_prop0);
@@ -4557,7 +4556,7 @@ static LpSettings repairLpSettings(const HighsMipSolver& mipsolver) {
     mip_primal_feasibility_tolerance =
         std::min(mip_primal_feasibility_tolerance, 1e-7);
   settings.primal_feasibility_tolerance = mip_primal_feasibility_tolerance;
-  // Presolve is the backend's choice (HiGHS: "choose") unless only root
+  // Presolve is the LP's choice (HiGHS: "choose") unless only root
   // presolve is allowed.
   if (mipsolver.options_mip_->mip_root_presolve_only)
     settings.presolve = LpToggle::kOff;
@@ -4573,7 +4572,7 @@ static LpSettings repairLpSettings(const HighsMipSolver& mipsolver) {
 // pairs cleared (the repair enforces complementarity through its pinned
 // bounds, and solutionFeasible re-checks it on the result) and the given
 // bounds.  nullptr when no LP could be set up (the repair then fails).
-static std::unique_ptr<LpSolverInterface> newRepairLp(
+static std::unique_ptr<BeersObjectLp> newRepairLp(
     const HighsMipSolver& mipsolver, const std::vector<double>& col_lower,
     const std::vector<double>& col_upper, const std::vector<double>& row_lower,
     const std::vector<double>& row_upper) {
@@ -4582,24 +4581,17 @@ static std::unique_ptr<LpSolverInterface> newRepairLp(
   // solve carries the cold hint, its re-solves the auxiliary hint
   // (solve_repair), tallied in the repair row.
   const HighsOptions& options = *mipsolver.options_mip_;
-  std::unique_ptr<LpSolverInterface> lp =
-      options.bilevel_node_lp_cold_solves || options.bilevel_node_lp_repair_lps
-          ? createRoutedLpSolver(options)
-          : createLpSolver(LpNodeEngine::kNone);
-  if (!lp) return lp;
-  selectHostSimplexSolver(*lp, options);
-  if (HighsLpBackend* routed = HighsLpBackend::from(lp.get()))
-    if (routed->routeClass().lanes != kBeersSimplexLaneNone) {
-      // The node route alone: the repair LP carries no cleanup hint.
-      routed->enableCleanupLane(false);
-      routed->setAuxiliaryClass(LpRouteClass::kRepair);
-    }
-  // HiGHS-only set-up: the MIP's minimal solve entry (optimizeLp) and the
-  // profiling target it dereferences.
-  if (HighsLpBackend* backend = HighsLpBackend::from(lp.get())) {
-    backend->setEntry(HighsLpEntry::kOptimizeLp);
-    backend->setProfiling(mipsolver.profiling_);
-  }
+  std::unique_ptr<BeersObjectLp> lp(new BeersObjectLp());
+  if (options.bilevel_node_lp_cold_solves || options.bilevel_node_lp_repair_lps)
+    lp->setUpRouted(options);
+  else
+    lp->selectSimplexSolver(options);
+  // The node route alone: the repair LP carries no cleanup hint.
+  lp->setAuxiliaryRoutes(LpRouteClass::kRepair);
+  // The MIP's minimal solve entry (optimizeLp) and the profiling target it
+  // dereferences.
+  lp->setRunEntry(false);
+  lp->highs().setProfiling(mipsolver.profiling_);
   if (lp->configure(repairLpSettings(mipsolver)) == LpReturn::kError)
     return nullptr;
   HighsLp model = *mipsolver.orig_model_;
@@ -4610,9 +4602,7 @@ static std::unique_ptr<LpSolverInterface> newRepairLp(
   model.col_upper_ = col_upper;
   model.row_lower_ = row_lower;
   model.row_upper_ = row_upper;
-  if (HighsLpBackend::loadHighsLpInto(*lp, std::move(model)) ==
-      LpReturn::kError)
-    return nullptr;
+  if (lp->loadLp(std::move(model)) == LpReturn::kError) return nullptr;
   return lp;
 }
 
@@ -4749,7 +4739,7 @@ try_again:
     HighsInt repair_iters = 0;
     // One solve of `lp` under a work cap (kHighsInf = none) and the MIP's
     // remaining wall time (at least 0.1 s); returns its result.
-    auto solve_repair = [&](LpSolverInterface& lp, const double tick_cap) {
+    auto solve_repair = [&](BeersObjectLp& lp, const double tick_cap) {
       LpSolveRequest request;
       request.time_limit = std::max(
           mipsolver.options_mip_->time_limit - mipsolver.timer_.read(), 0.1);
@@ -4759,7 +4749,7 @@ try_again:
       // after the bound edits, a cold redo under the remaining tick cap):
       // the repair route, the engine's auxiliary route under the cap as
       // its work limit.
-      if (!lp.basisValid() && tick_cap == kHighsInf) {
+      if (!lp.highs().basisValid() && tick_cap == kHighsInf) {
         if (mipsolver.options_mip_->bilevel_node_lp_cold_solves &&
             lp.routesHints(kLpHintColdStart))
           request.hints = kLpHintColdStart;
@@ -4779,23 +4769,23 @@ try_again:
     // A held LP without a basis (a presolved solve that ends infeasible,
     // interrupted or at the time limit clears it) would only presolve
     // again under the warm cap: rebuild it for a cold solve.
-    if (repair_lp_ && !repair_lp_->basisValid()) {
+    if (repair_lp_ && !repair_lp_->highs().basisValid()) {
       repair_lp_.reset();
       ++repair_no_basis_;
     }
     if (repair_lp_) {
-      assert(repair_lp_->numCols() == orig_lp.num_col_ &&
-             repair_lp_->numRows() == orig_lp.num_row_);
+      assert(repair_lp_->highs().getNumCol() == orig_lp.num_col_ &&
+             repair_lp_->highs().getNumRow() == orig_lp.num_row_);
       const bool bounds_ok =
-          repair_lp_->changeColBoundsRange(0, orig_lp.num_col_ - 1,
-                                           col_lower.data(),
-                                           col_upper.data()) ==
-              LpReturn::kOk &&
+          repair_lp_->highs().changeColsBounds(0, orig_lp.num_col_ - 1,
+                                               col_lower.data(),
+                                               col_upper.data()) ==
+              HighsStatus::kOk &&
           (orig_lp.num_row_ == 0 ||
-           repair_lp_->changeRowBoundsRange(0, orig_lp.num_row_ - 1,
-                                            row_lower.data(),
-                                            row_upper.data()) ==
-               LpReturn::kOk);
+           repair_lp_->highs().changeRowsBounds(0, orig_lp.num_row_ - 1,
+                                                row_lower.data(),
+                                                row_upper.data()) ==
+               HighsStatus::kOk);
       if (!bounds_ok) repair_lp_.reset();
     }
     if (repair_lp_) {
@@ -4839,7 +4829,7 @@ try_again:
           repair_cold_ticks_ = result.work;
       }
     }
-    LpSolverInterface* repair = repair_lp_.get();
+    BeersObjectLp* repair = repair_lp_.get();
     repair_ticks_ += repair_ticks;
     this->total_repair_lp_iterations += repair_iters;
     if (beers::util::beers_verbose())
@@ -4855,8 +4845,8 @@ try_again:
     if (repair && repair->lastResult().primal_status ==
                       LpSolutionStatus::kFeasible) {
       this->total_repair_lp_feasible++;
-      solution.value_valid = repair->primalValuesValid();
-      solution.dual_valid = repair->dualValuesValid();
+      solution.value_valid = repair->highs().primalValuesValid();
+      solution.dual_valid = repair->highs().dualValuesValid();
       solution.col_value = repair->colValues();
       solution.col_dual = repair->colDuals();
       solution.row_value = repair->rowValues();
@@ -7099,9 +7089,9 @@ bool HighsMipSolverData::memoryStop() const {
 
   // (1) Explicit cap on the open-node storage estimate.  Depends only on the
   // queue contents, so it is deterministic.  Plus the solver
-  // state the workers' LP backends retain for the tree (the node-LP
+  // state the workers' LP LPs retain for the tree (the node-LP
   // engine's checkpoint cache and kept parent states, each shared factor
-  // epoch / LP table once; LpSolverInterface::retainedBytes, 0 for plain
+  // epoch / LP table once; Highs::simplexRetainedBytes, 0 for plain
   // MIP and with bilevel_simplex_solver=highs), recounted at deterministic points.
   if (options.mip_max_tree_memory < kHighsInf) {
     double retained = 0;

@@ -4,11 +4,11 @@
 ///         model, its edits between alternations, and its solves.
 ///
 ///         A block is built in a solver object (ModelBuilder works on one).
-///         A continuous linear block is moved onto the solver-neutral LP
-///         interface (beers/lp_iface/) at its first solve and stays there:
-///         its edits are interface edits and its re-solves warm interface
-///         solves.  A block with integer columns or a quadratic objective is
-///         solved in its solver object.
+///         A continuous linear block is moved onto an LP of its own (a
+///         solver object with the per-solve recipe, BeersObjectLp) at its
+///         first solve and stays there: its edits are that LP's edits and
+///         its re-solves warm solves of it.  A block with integer columns
+///         or a quadratic objective is solved in its solver object.
 ///
 /// @author  Martin Schmidt
 /// @author  Thomas Kleinert
@@ -24,8 +24,7 @@
 #include <utility>
 #include <vector>
 
-#include "beers/lp_iface/HighsLpBackend.h"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 
 #include <beers/data/highs_model_ops.h>
 #include <beers/data/mip_solver_exit_codes.hpp>
@@ -49,18 +48,18 @@ namespace beers
       /** @name  Representation. */
       //@{
       /// The solver object the block is built in.  Only before the block
-      /// moves onto the LP interface (the model builders and checks).
+      /// moves onto its LP (the model builders and checks).
       Highs& model();
       const Highs& model() const;
-      /// The block is an LP-interface instance (after its first solve as a
-      /// continuous linear block).
-      bool on_lp_interface() const { return bool(lp_); }
+      /// The block is on its LP (after its first solve as a continuous
+      /// linear block).
+      bool on_block_lp() const { return bool(lp_); }
       /// The block gets a quadratic objective at some point (it may not
-      /// carry one yet): it is never moved onto the LP interface.
+      /// carry one yet): it is never moved onto an LP.
       void set_quadratic() { quadratic_ = true; }
       /// Integrality on `cols`: every later solve is a MIP solve of the
       /// solver object, seeded with mip_start().  Before the first solve
-      /// only (a block on the LP interface is not moved back; non-empty
+      /// only (a block on its LP is not moved back; non-empty
       /// `cols` there fail the precondition).
       void impose_integrality(const std::vector<Index>& cols);
       bool is_mip() const { return mip_; }
@@ -133,7 +132,7 @@ namespace beers
       Real max_primal_infeasibility() const;
       /// Cumulative deterministic work of this block's solves: update
       /// ticks, build ticks, scan entries, LP presolve and postsolve
-      /// units, as priced for block solves by the LP backend.
+      /// units, as priced for block solves by the block LP.
       double work() const;
       /// The point a MIP solve is seeded with (the previous optimal one).
       const RealVector& mip_start() const { return mip_start_; }
@@ -154,7 +153,7 @@ namespace beers
     private:
       /// Continuous and linear as it stands, and not marked otherwise.
       bool lp_eligible() const;
-      void to_lp_interface();
+      void to_block_lp();
       MIPSolverExitCode solve_model(Real time_limit, double tick_clamp,
                                     const std::atomic<bool>* stop,
                                     const TraceTag& tag);
@@ -163,7 +162,7 @@ namespace beers
                                  const TraceTag& tag);
 
       /// Raw work counters, for the trace line.
-      using Counters = HighsLpBackend::NativeWork;
+      using Counters = BeersLpWorkCounters;
       Counters counters() const;
       /// The readings of the stop callback during a traced solve.
       struct ClampObservation
@@ -179,7 +178,7 @@ namespace beers
                  double engine_max_step = 0.0) const;
 
       Highs model_;
-      std::unique_ptr<LpSolverInterface> lp_;
+      std::unique_ptr<BeersObjectLp> lp_;
       LpSettings lp_settings_;       //< of lp_: thread policy, method, output
       bool quadratic_ = false;
       bool mip_ = false;

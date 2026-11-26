@@ -5,7 +5,7 @@
 //   beers-lp-cleanup-replay FILE.trace [--cpu C] [--arms native,beers-lp] [--reps R]
 //                      [--tsv FILE] [--max-calls N]
 //
-// Each arm is one LP backend (the default composite) per traced worker LP, configured as
+// Each arm is one solver object (the default composite) per traced worker LP, configured as
 // buildWorkerLp configures it (output off, presolve off, serial, the traced
 // iteration limit, carried densities / DSE weights); the Beers LP arm enables
 // the cleanup lane (enableCleanup), the native arm does not.  Every call
@@ -44,10 +44,9 @@
 #include <vector>
 
 #include "Highs.h"
-#include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersLpCleanupLane.h"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/check/BeersTestLp.h"
 
 namespace {
 
@@ -243,7 +242,7 @@ bool readTrace(const char* path, std::vector<Model>& models, std::vector<Call>& 
 }
 
 struct ArmLp {
-  std::unique_ptr<LpSolverInterface> lp;
+  std::unique_ptr<BeersTestLp> lp;
   const Model* model = nullptr;
   std::vector<double> cl, cu, rl, ru, cost;
 };
@@ -273,9 +272,9 @@ struct CallOut {
   int primEntry = 0, costEdit = 0;
 };
 
-uint64_t basisHash(LpSolverInterface& lp) {
+uint64_t basisHash(BeersTestLp& lp) {
   LpBasis basis;
-  if (lp.getBasis(basis) == LpReturn::kError || !basis.valid) return 0;
+  if ((lp.getBasis(basis), false) || !basis.valid) return 0;
   uint64_t hash = 1469598103934665603ULL;
   for (LpBasisStatus st : basis.col_status) {
     hash ^= (uint64_t)st + 1;
@@ -289,7 +288,7 @@ uint64_t basisHash(LpSolverInterface& lp) {
 }
 
 bool buildArm(ArmLp& arm, const Model& model, bool beersLp) {
-  arm.lp = createLpSolver();
+  arm.lp = makeTestLp(true);
   if (!arm.lp) return false;
   LpSettings settings;
   settings.output = LpToggle::kOff;
@@ -297,13 +296,12 @@ bool buildArm(ArmLp& arm, const Model& model, bool beersLp) {
   settings.threads = LpThreads::kSerial;
   settings.iteration_limit = model.iterlimit < 0 ? kLpCountInf : LpCount(model.iterlimit);
   if (arm.lp->configure(settings) == LpReturn::kError) return false;
-  HighsLpBackend* h = HighsLpBackend::from(arm.lp.get());
-  // Before the load (the backend's configuration) and after it (the lane
+  // Before the load (the LP's configuration) and after it (the lane
   // is dropped and re-armed by a model load).
   const bool engine = routesOf(arm.lp.get()) != nullptr;
-  if (engine) h->enableCleanupLane(beersLp);
+  if (engine) arm.lp->enableCleanupLane(beersLp);
   if (arm.lp->loadModel(model.lp) == LpReturn::kError) return false;
-  if (engine) h->enableCleanupLane(beersLp);
+  if (engine) arm.lp->enableCleanupLane(beersLp);
   arm.model = &model;
   arm.cl = model.lp.col_lower;
   arm.cu = model.lp.col_upper;
@@ -419,7 +417,7 @@ double refereeObjective(const ArmLp& arm) {
   model.row_lower = arm.rl;
   model.row_upper = arm.ru;
   model.col_cost = arm.cost;
-  std::unique_ptr<LpSolverInterface> lp = createLpSolver();
+  std::unique_ptr<BeersTestLp> lp = makeTestLp(true);
   LpSettings settings;
   settings.output = LpToggle::kOff;
   settings.presolve = LpToggle::kOff;
@@ -436,7 +434,7 @@ double refereeObjective(const ArmLp& arm) {
 
 // run()'s solve sequence on one arm.  Edits are applied inside the timing.
 void runCall(ArmLp& arm, const Call& c, CallOut& out, bool measureOnly) {
-  LpSolverInterface& lp = *arm.lp;
+  BeersTestLp& lp = *arm.lp;
   if (!measureOnly) out.inHash = basisHash(lp);
   std::vector<LpIndex> idx;
   std::vector<double> v1, v2;

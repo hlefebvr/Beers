@@ -4,7 +4,7 @@
 // BeersSimplex implements BeersSimplexSolver (highs/lp_data/
 // BeersSimplexSolver.h) over the engine (beers/lp): a Highs object whose
 // bilevel_simplex_solver is beers-lp builds one (Highs::selectSimplexSolver,
-// through the factory LpSolverFactory.cpp registers), and every simplex
+// through the factory BeersObjectLp.cpp registers), and every simplex
 // solve of the object then goes to the engine. It is the translating
 // adapter between the object's types (HighsLp, HighsBasis, HighsSolution,
 // HighsInfo, HighsOptions) and the engine's neutral ones; the engine and
@@ -405,7 +405,7 @@ class BeersSimplex : public BeersSimplexSolver {
 
 // A new BeersSimplex: the factory the object builds its simplex solver
 // with under bilevel_simplex_solver = beers-lp (registered with the object
-// by LpSolverFactory.cpp, see setBeersSimplexFactory).
+// by BeersObjectLp.cpp, see setBeersSimplexFactory).
 BeersSimplexSolver* createBeersSimplex();
 
 #endif  // LP_IFACE_BEERS_SIMPLEX_H_

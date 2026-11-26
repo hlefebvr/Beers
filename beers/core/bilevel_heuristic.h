@@ -263,7 +263,7 @@ namespace beers
     virtual bool is_integer(int kkt_col) const = 0;
 
     // ---- budget (cooperative: the solver cannot preempt run()) --------------
-    /// Remaining call allowance: backend work seconds in deterministic mode,
+    /// Remaining call allowance: LP work seconds in deterministic mode,
     /// wall seconds otherwise. The global wall deadline is also checked by
     /// should_stop(). Services debit this account, including zero-pivot calls.
     virtual double time_left() const = 0;

@@ -101,7 +101,7 @@ int main(int argc, char** argv) {
             "recovered polish disagrees with independent solve");
     } else if (mode == "retry-budget") {
       // Default tick rate (2.1e8/s), so a floor in the fire's budget would
-      // hand the polish enough work to finish.  W = the backend's own work
+      // hand the polish enough work to finish.  W = the LP's own work
       // for one cold solve of this LP, measured on an independent instance;
       // the fire gets half of it.  The polish must stop on work, and the
       // fire then reports no point.  A renewed 0.05 s floor in remaining()
