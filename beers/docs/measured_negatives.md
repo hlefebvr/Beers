@@ -627,8 +627,7 @@ predicts where a frozen tree stays healthy.
 
 Shipped (bitwise, no knob): the global-bound deduction of
 `HighsNodeQueue::pruneInfeasibleNodes` from one open node's sides with a
-hold position per side (see
-[pin_node_lp.md](pin_node_lp.md#9-mip-side-changes-shipped-with-the-engine);
+hold position per side (see `HighsNodeQueue::deduceGlobalBounds`;
 pin-node-lp report on MIP-side driver costs). Measured and dropped:
 **The finiteness pass of `HighsLpRelaxation::lpObjectiveSum` as a
 vectorisable bit test** (or of exponent field + one over the columns, the

@@ -128,7 +128,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 > `padm_heuristic.cpp` returns `"(c) Martin Schmidt, Thomas Kleinert"` as its citation
 > string. He is credited in 22 files in this tree in total — `padm/` and much of `data/`,
 > including `instance_loader`, `model_builder`, `solution_handler` and the container types.
-> `AUTHORS` lists only upstream's five authors; see `../../UPSTREAM_DIFF.md`.
+> `AUTHORS` lists only upstream's five authors; see `../UPSTREAM_DIFF.md`.
 
 ---
 
@@ -237,9 +237,10 @@ ctest --test-dir build -R beers        # the bilevel test cases
 
 Tests live in [`check`](check), every case named `beers_*`:
 
-- **Eight unit-test binaries** — `TestUserHeuristics` (user-defined heuristics: registration
-  order and slots, node dispatch, the per-call cap, exception isolation, accepted / rejected /
-  invalid candidates, an unchanged built-in log with no-op registrations; `beers_user_heur_*`),
+- **Unit-test binaries** (24 in `check/CMakeLists.txt`), among them `TestUserHeuristics`
+  (user-defined heuristics: registration order and slots, node dispatch, the per-call cap,
+  exception isolation, accepted / rejected / invalid candidates, an unchanged built-in log
+  with no-op registrations; `beers_user_heur_*`),
   `TestLLPresolve` (the presolve sign conventions and rules C1.b
   through C1.e, plus `ULPresolve`), `TestSdBound` (strong duality and M-validity on two real
   gated-network instances), `TestSdCertRefusal` (five near-miss variants that must make the
@@ -268,6 +269,9 @@ Tests live in [`check`](check), every case named `beers_*`:
   exists.
 - **Leader rows never enter a follower certificate** (the regime rule). Leader variable
   *boxes* are admissible; leader *rows* are not.
-- **Configuration is mostly environment variables.** Around two hundred, documented in
-  `solver_options.md`. They are read through `env_flag.hpp`; a misspelled name is silently
-  ignored, so check the spelling against the doc when a flag appears to do nothing.
+- **Configuration is solver options, plus environment variables for diagnostics.** Every
+  feature switch is a solver option (`-o bilevel_*=...`, about fifty); about eighty `BEERS_*`
+  environment variables remain, for diagnostics, test hooks and the determinism controls.
+  Both are documented in `solver_options.md`. An unknown option name stops the run with an
+  error, but a misspelled environment variable is silently ignored, so check its spelling
+  against the doc when it appears to do nothing.

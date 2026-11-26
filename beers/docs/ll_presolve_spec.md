@@ -45,7 +45,7 @@ API and a `colProtected` mechanism, the rules below are implemented directly
   postsolve; every downstream index formula stays valid; the reported
   solution contains the value directly. Its bound pair(s) are not registered:
   fix the corresponding dual columns' ub to 0 after `dual_lower_level`
-  (the existing `ub <= 1e-8` guard in `add_complementarity_slacks`
+  (the existing `ub <= 1e-8` guard in `add_complementarity_pairs`
   then skips registration).
 - Dead LL row (never binding) — fix its λ column ub to 0 after
   `dual_lower_level`; the row pair is skipped by the same guard. The primal
@@ -53,7 +53,7 @@ API and a `colProtected` mechanism, the rules below are implemented directly
   redundant on its own).
 - Pinned-active LL row (elastic chain) — flip the row's sense to equality in
   `data_.constraint_sense` before `hpr`; equality LL rows get free duals and
-  no row pair (existing behaviour in `add_complementarity_slacks`).
+  no row pair (existing behaviour in `add_complementarity_pairs`).
 
 Rationale: the recon showed every downstream consumer (solution handler,
 checker, pair indexing) derives offsets from `data_` sizes and the
@@ -278,7 +278,8 @@ pass fires on 8 instances (159 bounds).  (internal/presolve_ownership_brief.md)
 1. Unit: duality-fixing sign convention (both senses, both bound sides,
    `d_j = 0` must NOT fix — the optimism catch).
 2. Synthetic ctests (port the old branch's pattern: tiny instance + strict
-   `--expect-obj`): `synth_dualfix`, `synth_deadrow`, new `synth_elastic`
+   known optimum, now in `beers/check/reference_optima.txt`): `synth_dualfix`,
+   `synth_deadrow`, new `synth_elastic`
    (elastic row whose λ pins positive → row must flip to equality and the
    optimum must be preserved).
 3. Full existing `beers_` ctest suite green, gates on AND off.

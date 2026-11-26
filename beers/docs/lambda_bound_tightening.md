@@ -213,7 +213,7 @@ behaviour and should be made explicit:
   depends on. `sd_exact` binarizes the leader and McCormicks `lambda * x`;
   `M` is a big-M there and smaller is *strictly* better with no downside,
   because `sd_exact` leaves `compl_pairs_` / `compl_row_pairs_` **empty**
-  (`add_complementarity_slacks` returns early on `sd_exact_mode_`), so the
+  (`add_complementarity_pairs` returns early on `sd_exact_mode_`), so the
   harm channel measured below does not exist on those instances. Never
   suppressed by the flag.
 * **Discretionary tightening** -- instances with live complementarity pairs,

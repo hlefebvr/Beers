@@ -43,10 +43,9 @@ remapped — see the audit below.
 
 1. **Publish into `HighsLp::bilevel_`**, not as a loose `HighsLp` field. See the
    comment block above `HighsBilevelAnnotations` in `highs/lp_data/HighsLp.h`.
-   `complementarity_pairs_`, `complementarity_row_pairs_` and `sd_template_` are
-   still loose and still need migrating (one field per commit; ~235 references
-   across 25 files). `product_triples_` has already moved and is now
-   `bilevel_.product`.
+   The migration is complete: the pairs, the row pairs and the SD template sit
+   there as `bilevel_.pairs`, `bilevel_.row_pairs` and `bilevel_.sd_template`
+   (history at the end of this file).
 
    Publishing into `bilevel_` also buys the sub-MIP fix for free:
    `HighsLpRelaxation::loadModel()` clears `bilevel_` wholesale, so annotations
