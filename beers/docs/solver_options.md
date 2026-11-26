@@ -542,9 +542,9 @@ grouped by subsystem below and follow the same column convention.
 
 Everything in this section is additionally gated on `-r lp-lp`:
 `KktReformulation::setup_root_heuristics` disables greedy, rounding and root
-PADM outright under the internal `-r mip-lp` (`BEERS_ALLOW_MIP_LP=1`).  **No run in
-`runs.db` uses `-r mip-lp`**, so that gate has never removed anything in the runs this
-file's columns measure.
+PADM outright under the internal `-r mip-lp` (`BEERS_ALLOW_MIP_LP=1`).
+**No run in `runs.db` uses `-r mip-lp`**, so that gate has never removed
+anything in the runs this file's columns measure.
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
 |---|---|---|---|---|---|
