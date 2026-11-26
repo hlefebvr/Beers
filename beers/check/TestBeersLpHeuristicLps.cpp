@@ -512,9 +512,8 @@ void factory() {
     check(aux_lp_hints(*lp) == uint32_t(kLpHintAuxiliary), "factory: hint");
     check(!routesOf(lp.get())->cleanupEnabled(),
           "factory: no cleanup lane");
-    const HighsLpBackend* standard = HighsLpBackend::from(lp.get());
-    check(standard && standard->workAccounting() == HighsLpWork::kAuxiliary,
-          "factory: auxiliary work accounting");
+    check(lp->workClock() == BeersLpWorkClock::kAuxiliary,
+          "factory: auxiliary work clock");
     // The owner's row.
     LpModel m;
     check(readCheckLp("afiro", m), "read");

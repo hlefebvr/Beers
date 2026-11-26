@@ -275,7 +275,7 @@ add_root_cuts(Highs& target, Highs& hpr,
         // off).  With the node-LP engine and its control on, the engine
         // answers the first solve from the slack basis and every re-solve
         // after the appended rows.
-        std::unique_ptr<LpSolverInterface> kel =
+        std::unique_ptr<BeersObjectLp> kel =
           ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(threads,
                                                     /*presolve_off=*/true),
                                      controls,

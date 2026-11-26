@@ -16,7 +16,6 @@
 #include <utility>
 
 #include <beers/data/log_layout.hpp>
-#include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "mip/HighsLpRelaxation.h"
 #include "beers/mip/HighsComplementarityBranching.h"

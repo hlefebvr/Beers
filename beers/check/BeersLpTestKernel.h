@@ -9,6 +9,8 @@
 #include "beers/lp_iface/BeersLpCleanupLane.h"
 #include "beers/lp_iface/BeersLpRoute.h"
 #include "beers/lp_iface/BeersLpRoutes.h"
+#include "beers/lp_iface/BeersObjectLp.h"
+#include "beers/lp_iface/BeersSimplex.h"
 #include "beers/lp_iface/HighsLpBackend.h"
 
 // The routes of an LP built by the factories (null: the LP takes none).
@@ -19,6 +21,14 @@ inline BeersLpRoutes* routesOf(LpSolverInterface* lp) {
 inline const BeersLpRoutes* routesOf(const LpSolverInterface* lp) {
   const HighsLpBackend* backend = HighsLpBackend::from(lp);
   return backend ? backend->routes() : nullptr;
+}
+// The routes of an LP on its solver object (nullptr: its simplex solver is
+// not the engine, or it has none).
+inline const BeersLpRoutes* routesOf(const BeersObjectLp* lp) {
+  if (lp == nullptr) return nullptr;
+  const BeersSimplex* engine =
+      dynamic_cast<const BeersSimplex*>(&lp->highs().simplexSolver());
+  return engine ? engine->routes() : nullptr;
 }
 
 class BeersLpKernel : public HighsLpBackend {

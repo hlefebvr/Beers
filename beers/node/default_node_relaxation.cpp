@@ -10,7 +10,7 @@
 #include <cassert>
 #include <memory>
 
-#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/core/feature_controls.h"
 #include "mip/HighsCutGeneration.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
@@ -61,8 +61,8 @@ class DefaultTrialSession : public TrialSession {
       : owner_(owner),
         lp_(*owner.lp_),
         playground_(new HighsLpRelaxation::Playground(lp_.playground())) {
-    engine_lp_ = lpNodeEngineFromOptions(*lp_.getMipSolver().options_mip_) ==
-                 LpNodeEngine::kBeersLp;
+    engine_lp_ =
+        ::beers::core::beers_lp_selected(*lp_.getMipSolver().options_mip_);
     point_ = owner_.outcome_.point;
     // The LP's vector is current only as of its getter call (a solver
     // object may hold its answer back until it is read): the copy is taken

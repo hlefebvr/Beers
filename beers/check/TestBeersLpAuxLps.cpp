@@ -20,7 +20,7 @@
 #include "beers/core/feature_controls.h"
 #include "beers/data/aux_lp.h"
 #include "beers/check/BeersLpTestKernel.h"
-#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/lp_iface/LpRouteTally.h"
 
 namespace {
@@ -35,7 +35,7 @@ bool readCheckLp(const std::string& name, LpModel& m) {
     return false;
   HighsLp lp = h.getLp();
   lp.integrality_.clear();
-  return HighsLpBackend::fromHighsLp(lp, m) == LpReturn::kOk;
+  return BeersObjectLp::fromHighsLp(lp, m) == LpReturn::kOk;
 }
 bool near(double a, double b, double tolerance) {
   return std::fabs(a - b) <= tolerance * std::max(1.0, std::fabs(b));
@@ -52,7 +52,7 @@ Delta delta(const LpRouteClassCounts& a, const LpRouteClassCounts& b) {
   return {b.offered - a.offered, b.answered - a.answered,
           b.declined - a.declined, b.unshaped - a.unshaped};
 }
-LpSolveResult solve(LpSolverInterface& lp, LpSolveRequest r) {
+LpSolveResult solve(BeersObjectLp& lp, LpSolveRequest r) {
   r.hints = beers::util::aux_lp_hints(lp);
   LpSolveResult result;
   // A declined request comes back unanswered with call status kError.
@@ -221,7 +221,7 @@ void followerCheck() {
     if (a.status != LpStatus::kOptimal) continue;
     check(near(a.objective, b.objective, 1e-7), label + ": objective");
     // The values the check certifies give the answer's objective.
-    check(engine->primalValuesValid(), label + ": values");
+    check(engine->highs().primalValuesValid(), label + ": values");
     double value = models[k].offset;
     const std::vector<double>& x = engine->colValues();
     for (LpIndex j = 0; j < models[k].num_col; ++j)
@@ -293,9 +293,9 @@ void userDuals() {
       LpSolveResult a, b;
       const LpRouteClassCounts before = row(LpRouteClass::kUserDuals);
       for (int arm = 0; arm < 2; ++arm) {
-        LpSolverInterface* lp = arm == 0 ? engine.get() : reference.get();
-        check(lp->changeColBoundsRange(0, n - 1, lb.data(), ub.data()) ==
-                  LpReturn::kOk,
+        BeersObjectLp* lp = arm == 0 ? engine.get() : reference.get();
+        check(lp->highs().changeColsBounds(0, n - 1, lb.data(), ub.data()) ==
+                  HighsStatus::kOk,
               label + ": bounds");
         LpSolveRequest request;
         request.hints = aux_lp_hints(*lp);
@@ -355,9 +355,8 @@ void factory() {
     check(lp && routesOf(lp.get()) != nullptr &&
               !routesOf(lp.get())->cleanupEnabled(),
           "factory: default is the composite without the cleanup lane");
-    const HighsLpBackend* standard = HighsLpBackend::from(lp.get());
-    check(standard && standard->workAccounting() == HighsLpWork::kAuxiliary,
-          "factory: auxiliary work accounting");
+    check(lp->workClock() == BeersLpWorkClock::kAuxiliary,
+          "factory: auxiliary work clock");
     // The heuristic control does not route this owner's LP.
     controls.bilevel_node_lp_heuristic_lps = false;
     auto still = make_aux_lp(settings, controls, AuxLpOwner::kStrategyCuts);
@@ -398,9 +397,8 @@ void factory() {
     check(lp && routesOf(lp.get()) != nullptr &&
               aux_lp_hints(*lp) == uint32_t(kLpHintAuxiliary),
           "factory: the follower check's LP is the composite");
-    const HighsLpBackend* standard = HighsLpBackend::from(lp.get());
-    check(standard && standard->workAccounting() != HighsLpWork::kAuxiliary,
-          "factory: the follower check's LP keeps the backend's accounting");
+    check(lp->workClock() == BeersLpWorkClock::kTicks,
+          "factory: the follower check's LP keeps the tick clock");
   }
   defaults.bilevel_node_lp_follower_check = false;
   {

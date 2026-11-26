@@ -61,6 +61,7 @@ struct FeatureControlFields;
 // presolve too.
 enum class BeersLpWorkClock { kTicks = 0, kAuxiliary, kBlock };
 
+
 class BeersObjectLp {
  public:
   explicit BeersObjectLp(Highs& lp);

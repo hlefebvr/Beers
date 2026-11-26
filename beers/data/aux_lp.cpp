@@ -1,9 +1,7 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  Out-of-line bodies for aux_lp.h: the auxiliary-LP preset and the
-///         shared edits and reads on the solver-neutral LP interface.  The
-///         only HiGHS-specific code is the backend tuning in make_aux_lp and
-///         the HighsLp load, both through HighsLpBackend.
+///         shared edits and reads of an LP on its solver object.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -54,32 +52,26 @@ aux_lp_settings(int threads, bool presolve_off, bool output)
 // Named, not anonymous: the library is a unity build.
 namespace aux_lp_detail
 {
-// The preset of make_aux_lp on a factory instance (either engine).
-inline std::unique_ptr<LpSolverInterface>
-aux_lp_configure(std::unique_ptr<LpSolverInterface> lp,
-                 const LpSettings& settings)
+// The preset of make_aux_lp on a new LP (either engine): console logging
+// follows output_flag, and its effort() counts the scans, presolve,
+// postsolve and loads too, so the work budgets every auxiliary LP is
+// clamped by see them.
+inline std::unique_ptr<BeersObjectLp>
+aux_lp_configure(std::unique_ptr<BeersObjectLp> lp, const LpSettings& settings)
     {
-      if (!lp) return lp;
-      if (HighsLpBackend* backend = HighsLpBackend::from(lp.get()))
-        {
-          // Console logging follows output_flag.  Its effort() counts the
-          // scans, presolve and postsolve too, so the work budgets every
-          // auxiliary LP is clamped by see them.
-          backend->setWorkAccounting(HighsLpWork::kAuxiliary);
-          backend->setHighsOptionValue("log_to_console",
-                                       settings.output == LpToggle::kOn);
-        }
+      lp->setWorkClock(BeersLpWorkClock::kAuxiliary);
+      lp->setOption("log_to_console", settings.output == LpToggle::kOn);
       if (lp->configure(settings) == LpReturn::kError) lp.reset();
       return lp;
     }
 } // namespace aux_lp_detail
 
-std::unique_ptr<LpSolverInterface>
+std::unique_ptr<BeersObjectLp>
 make_aux_lp(const LpSettings& settings)
     {
-      // No routed hint: the backend alone.
+      // No routed hint: the plain LP.
       return aux_lp_detail::aux_lp_configure(
-          createLpSolver(LpNodeEngine::kNone), settings);
+          std::unique_ptr<BeersObjectLp>(new BeersObjectLp()), settings);
     }
 
 // Named, not anonymous: the library is a unity build.
@@ -125,45 +117,32 @@ aux_lp_owner_class(AuxLpOwner owner)
     }
 } // namespace aux_lp_detail
 
-std::unique_ptr<LpSolverInterface>
+std::unique_ptr<BeersObjectLp>
 make_aux_lp(const LpSettings& settings,
             const ::beers::core::FeatureControlFields& controls,
             AuxLpOwner owner)
     {
       if (!aux_lp_detail::aux_lp_owner_routed(controls, owner))
         {
-          std::unique_ptr<LpSolverInterface> lp = make_aux_lp(settings);
-          if (lp) selectHostSimplexSolver(*lp, controls);
+          std::unique_ptr<BeersObjectLp> lp = make_aux_lp(settings);
+          if (lp) lp->selectSimplexSolver(controls);
           return lp;
         }
-      std::unique_ptr<LpSolverInterface> lp = aux_lp_detail::aux_lp_configure(
-          createLpSolver(LpNodeEngine::kBeersLp), settings);
-      if (lp) selectHostSimplexSolver(*lp, controls);
-      if (HighsLpBackend* routed = HighsLpBackend::from(lp.get()))
-        if (routed->routeClass().lanes != kBeersSimplexLaneNone)
-          {
-            // The node route alone: these LPs carry no cleanup hint.
-            routed->enableCleanupLane(false);
-            routed->setAuxiliaryClass(aux_lp_detail::aux_lp_owner_class(owner));
-          }
+      std::unique_ptr<BeersObjectLp> lp(new BeersObjectLp());
+      lp->takeEngineRoutes();
+      lp = aux_lp_detail::aux_lp_configure(std::move(lp), settings);
+      if (!lp) return lp;
+      lp->selectSimplexSolver(controls);
+      lp->setAuxiliaryRoutes(aux_lp_detail::aux_lp_owner_class(owner));
       return lp;
     }
 
-std::unique_ptr<LpSolverInterface>
+std::unique_ptr<BeersObjectLp>
 make_owned_lp(const ::beers::core::FeatureControlFields& controls,
               AuxLpOwner owner)
     {
-      const bool routed = aux_lp_detail::aux_lp_owner_routed(controls, owner);
-      std::unique_ptr<LpSolverInterface> lp = createLpSolver(
-          routed ? LpNodeEngine::kBeersLp : LpNodeEngine::kNone);
-      if (HighsLpBackend* routed = HighsLpBackend::from(lp.get()))
-        if (routed->routeClass().lanes != kBeersSimplexLaneNone)
-          {
-            // The node route alone: these LPs carry no cleanup hint.
-            routed->enableCleanupLane(false);
-            routed->setAuxiliaryClass(aux_lp_detail::aux_lp_owner_class(owner));
-          }
-      selectHostSimplexSolver(*lp, controls);
+      std::unique_ptr<BeersObjectLp> lp(new BeersObjectLp());
+      set_up_owned_lp(*lp, controls, owner);
       return lp;
     }
 
@@ -178,17 +157,10 @@ set_up_owned_lp(BeersObjectLp& lp,
       lp.selectSimplexSolver(controls);
     }
 
-std::unique_ptr<LpSolverInterface>
+std::unique_ptr<BeersObjectLp>
 make_aux_lp(const LpSettings& settings, const Highs& host, AuxLpOwner owner)
     {
       return make_aux_lp(settings, host.getOptions(), owner);
-    }
-
-uint32_t
-aux_lp_hints(const LpSolverInterface& lp)
-    {
-      return lp.routesHints(kLpHintAuxiliary) ? uint32_t(kLpHintAuxiliary)
-                                              : uint32_t(kLpHintNone);
     }
 
 uint32_t
@@ -238,15 +210,15 @@ make_lp_from(const Highs& source, const HighsLp& model, HighsLpWork work)
     }
 
 LpReturn
-aux_lp_load(LpSolverInterface& lp, const HighsLp& model)
+aux_lp_load(BeersObjectLp& lp, const HighsLp& model)
     {
-      return HighsLpBackend::loadHighsLpInto(lp, model);
+      return lp.loadLp(model);
     }
 
 LpReturn
-aux_lp_load(LpSolverInterface& lp, HighsLp&& model)
+aux_lp_load(BeersObjectLp& lp, HighsLp&& model)
     {
-      return HighsLpBackend::loadHighsLpInto(lp, std::move(model));
+      return lp.loadLp(std::move(model));
     }
 
 // Named, not anonymous: the library is a unity build.
@@ -273,37 +245,37 @@ using aux_lp_detail::aux_lp_check;
 using aux_lp_detail::aux_lp_sense_to_bounds;
 
 void
-aux_lp_add_var(LpSolverInterface& lp, double lb, double ub, double obj)
+aux_lp_add_var(BeersObjectLp& lp, double lb, double ub, double obj)
     {
-      const LpIndex start = 0;
+      const HighsInt start = 0;
       aux_lp_check(lp.addCols(1, &obj, &lb, &ub, 0, &start, nullptr, nullptr),
                    "addVar");
     }
 
 void
-aux_lp_add_vars(LpSolverInterface& lp, int num, const std::vector<double>& lbs,
+aux_lp_add_vars(BeersObjectLp& lp, int num, const std::vector<double>& lbs,
                 const std::vector<double>& ubs)
     {
       const std::vector<double> costs(num, 0.0);
-      const std::vector<LpIndex> starts(num, 0);
+      const std::vector<HighsInt> starts(num, 0);
       aux_lp_check(lp.addCols(num, costs.data(), lbs.data(), ubs.data(), 0,
                               starts.data(), nullptr, nullptr),
                    "addVars");
     }
 
 void
-aux_lp_add_constr(LpSolverInterface& lp, int numnz, const int* idx,
+aux_lp_add_constr(BeersObjectLp& lp, int numnz, const int* idx,
                   const double* val, char sense, double rhs)
     {
       double lb, ub;
       aux_lp_sense_to_bounds(sense, rhs, lb, ub);
-      const LpIndex start = 0;
+      const HighsInt start = 0;
       aux_lp_check(lp.addRows(1, &lb, &ub, numnz, &start, idx, val),
                    "addConstr");
     }
 
 void
-aux_lp_add_constrs(LpSolverInterface& lp, int num, int numnz,
+aux_lp_add_constrs(BeersObjectLp& lp, int num, int numnz,
                    const std::vector<int>& starts, const std::vector<int>& idx,
                    const std::vector<double>& val,
                    const std::vector<char>& senses,
@@ -315,6 +287,141 @@ aux_lp_add_constrs(LpSolverInterface& lp, int num, int numnz,
       aux_lp_check(lp.addRows(num, lbs.data(), ubs.data(), numnz,
                               starts.data(), idx.data(), val.data()),
                    "addConstrs");
+    }
+
+void
+aux_lp_set_lb(BeersObjectLp& lp, int col, double value)
+    {
+      const double upper = lp.highs().getLp().col_upper_[col];
+      aux_lp_check(BeersObjectLp::lpReturn(
+                       lp.highs().changeColsBounds(1, &col, &value, &upper)),
+                   "LB set");
+    }
+
+void
+aux_lp_set_ub(BeersObjectLp& lp, int col, double value)
+    {
+      const double lower = lp.highs().getLp().col_lower_[col];
+      aux_lp_check(BeersObjectLp::lpReturn(
+                       lp.highs().changeColsBounds(1, &col, &lower, &value)),
+                   "UB set");
+    }
+
+char
+aux_lp_constr_sense(const BeersObjectLp& lp, int row)
+    {
+      const double lo = lp.highs().getLp().row_lower_[row];
+      const double hi = lp.highs().getLp().row_upper_[row];
+      const bool lo_inf = lo <= -kLpInf / 2;
+      const bool hi_inf = hi >=  kLpInf / 2;
+      // A free row has no (sense, rhs) representation (hgs_constr_sense).
+      if (lo_inf && hi_inf)
+        throw DefaultException("AUX_LP::constr_sense",
+                               "free row " + std::to_string(row) +
+                                 " has no sense/rhs representation");
+      if (lo_inf)   return '<';
+      if (hi_inf)   return '>';
+      if (lo == hi) return '=';
+      return '<';
+    }
+
+void
+aux_lp_set_rhs(BeersObjectLp& lp, int row, double rhs)
+    {
+      const char sense = aux_lp_constr_sense(lp, row);
+      double lb, ub;
+      aux_lp_sense_to_bounds(sense, rhs, lb, ub);
+      aux_lp_check(BeersObjectLp::lpReturn(
+                       lp.highs().changeRowsBounds(1, &row, &lb, &ub)),
+                   "RHS set");
+    }
+
+void
+aux_lp_set_costs(BeersObjectLp& lp, const std::vector<double>& cost)
+    {
+      HighsInt num_col = lp.highs().getNumCol();
+      if (HighsInt(cost.size()) < num_col) num_col = HighsInt(cost.size());
+      if (num_col == 0) return;
+      aux_lp_check(BeersObjectLp::lpReturn(
+                       lp.highs().changeColsCost(0, num_col - 1, cost.data())),
+                   "ObjCoeffs set");
+    }
+
+void
+aux_lp_set_cost(BeersObjectLp& lp, int col, double cost)
+    {
+      aux_lp_check(BeersObjectLp::lpReturn(
+                       lp.highs().changeColsCost(1, &col, &cost)),
+                   "ObjCoeff set");
+    }
+
+double
+aux_lp_x(const BeersObjectLp& lp, int col)
+    {
+      const std::vector<double>& x = lp.colValues();
+      if (col >= int(x.size()))
+        throw DefaultException("AUX_LP", "X: index out of range");
+      return x[col];
+    }
+
+MIPSolverExitCode
+aux_lp_exit_code(const BeersObjectLp& lp, const LpSolveResult& result,
+                 const char* site)
+    {
+      if (result.status == LpStatus::kError)
+        {
+          // Once per instance (by address; the reports are diagnostics, and
+          // an instance freed and replaced at the same address would only
+          // lose a repeat).
+          static std::mutex mutex;
+          static std::unordered_set<const BeersObjectLp*> reported;
+          bool first;
+          {
+            std::lock_guard<std::mutex> lock(mutex);
+            first = reported.insert(&lp).second;
+          }
+          if (first)
+            std::cerr << "[aux-lp] " << site << ": LP solve failed (backend "
+                      << lpBackendName(LpBackendKind::kDefault) << ", native status "
+                      << result.native_status << "); treated as not optimal\n";
+        }
+      switch (result.status)
+        {
+        case LpStatus::kNotSolved:              return MIPSolverExitCode::LOADED;
+        case LpStatus::kOptimal:                return MIPSolverExitCode::OPTIMAL;
+        case LpStatus::kInfeasible:             return MIPSolverExitCode::INFEASIBLE;
+        case LpStatus::kUnboundedOrInfeasible:  return MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED;
+        case LpStatus::kUnbounded:              return MIPSolverExitCode::UNBOUNDED;
+        case LpStatus::kObjectiveCutoff:        return MIPSolverExitCode::USER_OBJ_LIMIT;
+        case LpStatus::kIterationLimit:         return MIPSolverExitCode::ITERATION_LIMIT;
+        case LpStatus::kTimeLimit:              return MIPSolverExitCode::TIME_LIMIT;
+        // the old tick clamp's kInterrupt mapped to TIME_LIMIT too: a budget
+        // stop in work units instead of wall seconds
+        case LpStatus::kWorkLimit:              return MIPSolverExitCode::TIME_LIMIT;
+        case LpStatus::kInterrupted:            return MIPSolverExitCode::TIME_LIMIT;
+        case LpStatus::kUnknown:                return MIPSolverExitCode::SUBOPTIMAL;
+        case LpStatus::kError:                  return MIPSolverExitCode::NUMERIC;
+        }
+      return MIPSolverExitCode::NUMERIC;
+    }
+
+// The same on an LpSolverInterface (the PADM block LPs).
+uint32_t
+aux_lp_hints(const LpSolverInterface& lp)
+    {
+      return lp.routesHints(kLpHintAuxiliary) ? uint32_t(kLpHintAuxiliary)
+                                              : uint32_t(kLpHintNone);
+    }
+
+void
+aux_lp_add_constr(LpSolverInterface& lp, int numnz, const int* idx,
+                  const double* val, char sense, double rhs)
+    {
+      double lb, ub;
+      aux_lp_sense_to_bounds(sense, rhs, lb, ub);
+      const LpIndex start = 0;
+      aux_lp_check(lp.addRows(1, &lb, &ub, numnz, &start, idx, val),
+                   "addConstr");
     }
 
 void
@@ -366,21 +473,6 @@ aux_lp_set_costs(LpSolverInterface& lp, const std::vector<double>& cost)
       if (num_col == 0) return;
       aux_lp_check(lp.changeColCostsRange(0, num_col - 1, cost.data()),
                    "ObjCoeffs set");
-    }
-
-void
-aux_lp_set_cost(LpSolverInterface& lp, int col, double cost)
-    {
-      aux_lp_check(lp.changeColCosts(1, &col, &cost), "ObjCoeff set");
-    }
-
-double
-aux_lp_x(const LpSolverInterface& lp, int col)
-    {
-      const std::vector<double>& x = lp.colValues();
-      if (col >= int(x.size()))
-        throw DefaultException("AUX_LP", "X: index out of range");
-      return x[col];
     }
 
 MIPSolverExitCode

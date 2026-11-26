@@ -41,7 +41,7 @@
 #include <vector>
 
 #include "Highs.h"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 
 #include <beers/core/bilevel_greedy.h>
 #include <beers/core/bilevel_heuristic.h>
@@ -505,7 +505,7 @@ namespace beers { namespace core {
       // stripped, zero objective) with the primal block fixed per request;
       // built on the first request.  Original column bounds kept for reset.
       // An auxiliary LP on the LP interface (aux_lp).
-      std::unique_ptr<LpSolverInterface> user_dual_lp_;
+      std::unique_ptr<BeersObjectLp> user_dual_lp_;
       std::vector<double> user_dual_lb0_, user_dual_ub0_;
 
       // bilevel_root_heuristics: false switches the built-in ROOT
