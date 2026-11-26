@@ -706,14 +706,14 @@ the same through a helper (`check/TestCAPIPin.cpp`), and the instance tests
 pass `bilevel_simplex_solver=highs` in their options file. The same unit
 tests run against the engine with `unit_tests --simplex-solver beers-lp`
 (ctest `beers_lp_conformance_highs_suite`, label `beers_lp_conformance`):
-403 of the 417 cases conform (the 16 ray cases: 12); the 14 left out check
+404 of the 417 cases conform (the 16 ray cases: 13); the 13 left out check
 what only the built-in does: the densities of the simplex statistics, which
 the engine does not measure (`simplex-stats`), the built-in's iteration
 counts (`filereader-edge-cases`, `get-fixed-lp`, `check-set-lp-solution`),
 its vertex among optimal ones with costs below the dual tolerance
 (`user-small-cost-scale`), its ray construction (a ray that is a row of
 `B^-1` of the final basis, known only on demand, none for a primal and dual
-infeasible LP: `Rays`, `Rays-galenet`, `Rays-464a`, `Rays-2415-primal`), its
+infeasible LP: `Rays`, `Rays-galenet`, `Rays-464a`), its
 cutoff only in dual phase 2 (`LpIfaceLimits`), its unsorted column index
 order (`LpIfaceDualVertexPattern`), its time to an IIS deletion
 (`lp-get-iis-time-limit-deletion`), and the built-in itself

@@ -222,7 +222,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
   foreach(_case
       user-small-cost-scale simplex-resolve-matches-run
       simplex-resolve-matches-optimizelp Rays Rays-galenet
-      Rays-464a Rays-2415-primal get-fixed-lp
+      Rays-464a get-fixed-lp
       simplex-stats LpIfaceLimits LpIfaceDualVertexPattern
       lp-get-iis-time-limit-deletion
       filereader-edge-cases check-set-lp-solution)
