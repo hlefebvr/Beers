@@ -2338,6 +2338,17 @@ bool BeersSimplex::ownBasisStatus(const HighsInt var,
   return true;
 }
 
+bool BeersSimplex::ownBasisBasic(const HighsInt var, bool& basic) const {
+  // Where ownBasisStatus reads the live node state's statuses
+  if (!routes_ || !routes_hold_basis_ ||
+      !(routes_pending_ & kBeersSimplexPartBasis) || !routes_->liveHoldsBasis())
+    return false;
+  const HighsInt num_col = lp_->num_col_;
+  basic = var < num_col ? routes_->colIsBasic(LpIndex(var))
+                        : routes_->rowIsBasic(LpIndex(var - num_col));
+  return true;
+}
+
 bool BeersSimplex::beginOwnBasisOffer(const void* in, HighsBasis& converted,
                                       bool& consistent) {
   const LpBasis& basis = *static_cast<const LpBasis*>(in);

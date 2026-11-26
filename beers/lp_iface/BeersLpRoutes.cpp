@@ -463,6 +463,14 @@ LpBasisStatus BeersLpRoutes::rowBasisStatus(LpIndex row) const {
   return route_->live->rowStatus(row);
 }
 
+bool BeersLpRoutes::colIsBasic(LpIndex col) const {
+  return route_->live->colIsBasic(col);
+}
+
+bool BeersLpRoutes::rowIsBasic(LpIndex row) const {
+  return route_->live->rowIsBasic(row);
+}
+
 // ---- Solve ----------------------------------------------------------------------
 
 double BeersLpRoutes::hostTimeLimit(const LpSolveRequest& request,

@@ -95,6 +95,10 @@ class BeersLpNodeState {
   void setCostEpoch(uint64_t epoch) { costEpoch_ = epoch; }
   LpBasisStatus colStatus(int j) const { return statusOf(j); }
   LpBasisStatus rowStatus(int i) const { return statusOf(numCols() + i); }
+  // colStatus / rowStatus == kBasic, without the dual sign a fixed
+  // variable's status needs
+  bool colIsBasic(int j) const { return isBasic(j); }
+  bool rowIsBasic(int i) const { return isBasic(numCols() + i); }
   const LpIndex* header() const {
     const beers::lp::DualState* s = engine_->state();
     return s ? reinterpret_cast<const LpIndex*>(s->head.data()) : nullptr;
@@ -119,6 +123,19 @@ class BeersLpNodeState {
   double objective() const { return engine_->objective(); }
 
  private:
+  // Whether statusOf(v) is kBasic.
+  bool isBasic(int v) const {
+    if (engine_->kind() == beers::lp::Engine::kPending) {
+      const LpBasis& b = engine_->pendingBasis();
+      const int n = numCols();
+      if (v < n)
+        return size_t(v) < b.col_status.size() &&
+               b.col_status[v] == LpBasisStatus::kBasic;
+      return size_t(v - n) >= b.row_status.size() ||
+             b.row_status[v - n] == LpBasisStatus::kBasic;
+    }
+    return engine_->state()->status[size_t(v)] == beers::lp::kVarBasic;
+  }
   // Native status of variable v (v >= numCols(): row v - numCols()).
   LpBasisStatus statusOf(int v) const {
     const int n = numCols();

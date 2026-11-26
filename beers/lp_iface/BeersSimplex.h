@@ -159,6 +159,7 @@ class BeersSimplex : public BeersSimplexSolver {
   int ownBasisForm() const override { return kBeersSimplexOwnBasisNeutralLp; }
   bool readOwnBasis(void* basis, bool handed_out) override;
   bool ownBasisStatus(HighsInt var, HighsBasisStatus& status) const override;
+  bool ownBasisBasic(HighsInt var, bool& basic) const override;
   bool beginOwnBasisOffer(const void* basis, HighsBasis& converted,
                           bool& consistent) override;
   void keepStart(BeersSimplexStartTag& tag) override;

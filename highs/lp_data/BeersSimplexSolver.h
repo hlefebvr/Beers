@@ -683,6 +683,12 @@ class BeersSimplexSolver {
                               HighsBasisStatus& /*status*/) const {
     return false;
   }
+  // Whether that status is kBasic, read as ownBasisStatus reads it but
+  // without what only a nonbasic status needs (the side of a fixed
+  // variable); false: the object exports.
+  virtual bool ownBasisBasic(HighsInt /*var*/, bool& /*basic*/) const {
+    return false;
+  }
   // beginBasisOffer for a basis in the own form, which carries its tag:
   // true when a retained state took it and it is exact, with consistent
   // what the object's consistency check (isBasisConsistent) says of it, so

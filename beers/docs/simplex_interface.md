@@ -507,7 +507,7 @@ stay continuous across a rebuild of the simplex solver.
 | `shareSimplexDataFrom` | the object LP's copy recipe (`copyFrom`): the copy shares the engine's LP table |
 | `dropSimplexRetainedStates` | the object LP's option setters (`setOption`, `passOptions`) and every option written from outside |
 | `simplexCrossedBounds`, `directSimplexPathAdmissible` | the routes' host (the crossed count is kept exact across bound edits; the large-value scan is cached until a matrix edit) |
-| `getSimplexOwnBasis(basis, handed_out)`, `setSimplexOwnBasis(basis, done)`, `getBasisStatus(var)` | the LP relaxation's basis reads and sets: the tree's bases in the engine's form (below) |
+| `getSimplexOwnBasis(basis, handed_out)`, `setSimplexOwnBasis(basis, done)`, `getBasisStatus(var)`, `basisStatusIsBasic(var)` | the LP relaxation's basis reads and sets: the tree's bases in the engine's form (below) |
 
 ### The implementation's own basis form
 
@@ -533,6 +533,7 @@ takes the plain path. The calls of the implementation:
 |---|---|
 | `readOwnBasis(basis, handed_out)` | while a retained state holds the object's basis and the object's basis is pending: the statuses the export would write, `valid`, `exact`, and the tag `getBasisTag` would give, written into the caller's basis (handed out: the state is remembered as handed out, as after `getBasisTag`; otherwise a read of the statuses alone, as from `getBasis`); false otherwise, and the caller reads `getBasis()` |
 | `ownBasisStatus(var, status)` | the same, one status, without an export |
+| `ownBasisBasic(var, basic)` | whether that status is `kBasic`, without what only a nonbasic status needs (the side of a fixed variable, from its dual); `Highs::basisStatusIsBasic(var)` uses it, else `getBasisStatus(var) == kBasic` |
 | `beginOwnBasisOffer(basis, converted, consistent)` | `beginBasisOffer` with the tag the basis carries; true when a retained state took an exact basis (with `isBasisConsistent` of its statuses in `consistent`): the object then installs it as `setBasis` installs an exact basis (the consistency check, the flags, `newHighsBasis`) without copying the statuses, which stay pending with the state; false: `converted` holds the basis as a `HighsBasis`, which the object installs as before. `endBasisOffer` follows either way |
 
 Where the implementation has no own form, does not hold the basis or the

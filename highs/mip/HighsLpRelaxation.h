@@ -196,8 +196,7 @@ class HighsLpRelaxation {
   void setUpSolver();
   // getMatrixView's column-wise copy of a row-wise matrix.
   mutable HighsSparseMatrix matrix_scratch_;
-  // computeBasicDegenerateDuals' and computeLPDegneracy's basis statuses.
-  std::vector<LpBasisStatus> degenerate_cstat_, degenerate_rstat_;
+  // computeLPDegneracy's basis statuses.
   mutable std::vector<LpBasisStatus> degeneracy_cstat_, degeneracy_rstat_;
 
 

@@ -260,6 +260,9 @@ class BeersLpRoutes {
   bool liveHoldsBasis() const;
   LpBasisStatus colBasisStatus(LpIndex col) const;  // hasLive() only
   LpBasisStatus rowBasisStatus(LpIndex row) const;
+  // Whether colBasisStatus / rowBasisStatus is kBasic (hasLive() only)
+  bool colIsBasic(LpIndex col) const;
+  bool rowIsBasic(LpIndex row) const;
   // Remembers the tag of a tagged basis the host now holds (the routes
   // gave it to the host's store, or a copy's store took it).
   void rememberHanded(const LpBasis& basis);
