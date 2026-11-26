@@ -1401,14 +1401,18 @@ void testWarmCostEditPhase1() {
 // a = (0.1, 0.3) and the second row's x_2 coefficient 3 (the ray (3, 1)),
 // 3 * 0.1 - 0.3 is 2.8e-17 in the stored doubles, within the rounding bound
 // of the evaluation: the check ignores it, and the proof built on it is a
-// tolerance proof (DualSimplex::farkasCheck).
+// tolerance proof (DualSimplex::farkasCheck).  With a_1 = x_2's coefficient
+// = 1 + 2^-52 and a_2 = 1 + 2^-51, z_f is 2^-104: the long double sum
+// rounds it to 0, and the exact test still makes the proof a tolerance
+// proof.
 void testFarkasRoundingSkip() {
   struct Case {
     const char* name;
     double a1, a2, b2;
     bool skip;  // an infinite-side entry within its rounding bound is ignored
   };
-  for (const Case& c : {Case{"exact-zero", 1.0, 1.0, 1.0, false}, Case{"rounding-skip", 0.1, 0.3, 3.0, true}}) {
+  for (const Case& c : {Case{"exact-zero", 1.0, 1.0, 1.0, false}, Case{"rounding-skip", 0.1, 0.3, 3.0, true},
+                        Case{"long-double-zero", 1 + 0x1p-52, 1 + 0x1p-51, 1 + 0x1p-52, true}}) {
     Dense A{2, 3, {c.a1, 1.0, 0.0, -c.a2, 0.0, c.b2}};
     const LpModel md = toModel(A, {0, 0, 0}, {-inf, 0, 0}, {inf, 0.25, 0.25}, {1, c.b2}, {inf, inf});
     for (bool certifiedRule : {false, true}) {
