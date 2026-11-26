@@ -1718,8 +1718,12 @@ LpReturn BeersSimplex::Host::reduceModel(double time_limit,
   bool integral = false;
   for (const HighsVarType t : lp.integrality_)
     if (t != HighsVarType::kContinuous) integral = true;
+  // An LP whose rows have no nonzeros is not reduced: presolve expects a
+  // matrix with entries when the LP has rows (the solver object's own run
+  // never presolves such an LP), and the engine solves it directly.
   if (lp.num_col_ <= 0 || lp.num_row_ <= 0 || !lp.a_matrix_.isColwise() ||
-      integral || s_.highs_->simplexCrossedBounds() ||
+      lp.a_matrix_.numNz() == 0 || integral ||
+      s_.highs_->simplexCrossedBounds() ||
       s_.highs_->getModel().isQp() ||
       s_.highs_->getModel().needsMods(s_.options_->infinite_cost))
     return LpReturn::kError;

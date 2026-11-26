@@ -957,7 +957,9 @@ stages:
    options and the time left of the solve, keeps the postsolve stack and
    books the presolve work into the object's presolve work counter. No
    simplex runs, and the object's solver state is not touched. The reduced
-   LP is a minimisation without scaling.
+   LP is a minimisation without scaling. An LP with rows and no nonzeros
+   is not reduced (the presolve expects entries in a matrix with rows);
+   the workspace solves it unreduced from the slack basis (stage 4).
 2. **Reduced LP.** An engine of its own (not the workspace) solves the
    reduced LP from the slack basis in the standalone configuration: the
    certified infeasibility rule, the standalone recoveries and the
