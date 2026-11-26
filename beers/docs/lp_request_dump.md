@@ -60,20 +60,17 @@ occurrence= serial= cols= rows= nnz= basis=`.
 ### Where the hook sits, and its cost
 
 `LpSolverInterface::solve()` is the one non-virtual entry every backend's
-solve passes through. The hook runs there for the **outermost** backend only,
-the one no composite owns: with `bilevel_simplex_solver=beers-lp` that is
-the Beers LP composite (it sees every request, routed or not, before its
-routing), with `bilevel_simplex_solver=highs`, or for an LP built without
-the engine, the native backend. A
-composite's standard backend is never outermost, so a request is dumped
-once. Before the solve the hook writes the request part; after it, it
-appends the outcome.
+solve passes through. The hook runs there for every backend: an LP with the
+engine's routes is the HiGHS adapter too (the routes sit behind its solver
+object and see every request, routed or not, inside the adapter's solve),
+so a request is dumped once. (Until 2026-11-25 a composite LP backend held
+the routes and only the outermost backend dumped.) Before the solve the
+hook writes the request part; after it, it appends the outcome.
 
 Unset, the hook costs one load and branch per solve (a function-local
 static); the root marker costs the same per `run()`. Nothing else changes:
 the dump reads the backend through const queries only (the native options
-through `HighsLpBackend::nativeOptions()`, which, unlike `highs()`, sends no
-delegate event). The test checks that a dumping run and a plain run agree on
+through `HighsLpBackend::nativeOptions()`, a const view). The test checks that a dumping run and a plain run agree on
 status, bounds, nodes, LP iterations and synthetic ticks.
 
 What the hook does not see: solves that do not go through the interface
@@ -97,18 +94,18 @@ hand-outs, the root race lanes, which run at `-j >= 2` only).
   bounds, the column-wise matrix.
 - **Basis**: the statuses `getBasis()` reports at the request, when the
   backend has a valid basis (with `start == cold` the solve ignores it). A
-  backend payload (edge weights, engine tags) is not dumped. For the
-  composite this is the interface view: while the node route's engine holds
+  backend payload (edge weights, engine tags) is not dumped. For an LP
+  with the engine's routes this is the interface view: while the node route's engine holds
   the LP it is the engine's basis, after a cleanup-lane or face-lane answer it
   is that lane's, otherwise the native one. A warm node-route solve
   continues from the engine's own live state, which can differ.
-- **Native options**: every option of the standard (native) backend that
+- **Native options**: every option of the adapter's solver object that
   differs from its default, typed, and its solve entry point (full run or the
   minimal LP solve).
 - **Outcome** (after the solve): status, call status, native status code,
   objective, primal and dual solution status, basis validity, maximum
   infeasibilities, simplex / barrier / crossover iterations, work, seconds,
-  route, and engine flags (composite; node route answered, from a cold
+  route, and engine flags (the LP has the engine's routes; node route answered, from a cold
   engine start, workspace built in this solve; cleanup lane answered, from a
   cold start, lane engine without an earlier solve).
 

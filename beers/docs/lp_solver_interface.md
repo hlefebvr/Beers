@@ -31,7 +31,7 @@ discipline.
 
 | Driver | What the interface buys |
 |---|---|
-| Backend independence | Every LP solve in scope goes through one neutral class, so a backend can be added or swapped without touching the caller. The node-engine composite ([below](#node-engine-composite)) is built on the same interface. |
+| Backend independence | Every LP solve in scope goes through one neutral class, so a backend can be added or swapped without touching the caller. The node engine's routes ([below](#node-engine-routes)) sit behind the adapter's solver object and use the same neutral types. |
 | Upstream isolation | Callers stop reaching into `Highs` internals (about 105 `getLpSolver()` calls outside `HighsLpRelaxation`, in 11 files of `highs/mip`). HiGHS-only set-up stays behind one class. |
 | Boilerplate | The same three blocks are written out at every site: the tick clamp (a `kCallbackSimplexInterrupt` lambda comparing `cumulativeSyntheticTick()`, 14 sites), the cumulative time limit (`time_limit = getRunTime() + remaining`, about 22), and the thread swap (`runAuxiliary` / the `hgs_optimize` swap, about 20). Each becomes one field of a per-solve request. |
 
@@ -73,8 +73,8 @@ document that covers a shared layer lives in this directory.
 | `LpSolverFactory.cpp` | The selection functions. The only neutral-API translation unit that knows the concrete backends |
 | `HighsLpBackend.h` | `HighsLpBackend` (the HiGHS adapter: forwarding, conversions, status mapping, HiGHS-only set-up), `HighsLpBackendConfig`, `HighsLpEntry` |
 | `HighsLpBackend.cpp` | The adapter's bodies: forwarding, callback, request apply/restore, conversions, `statusFromHighs`, layout `static_assert`s |
-| `BeersLpBackend.{h,cpp}` | `BeersLpBackend`, the node-engine composite: Beers LP over one standard backend (section [Node engine composite](#node-engine-composite)) |
-| `BeersLpRoute.{h,cpp}`, `BeersLpBackendReport.cpp`, `BeersLpNodeState.h`, `BeersLpStartStore.{h,cpp}`, `BeersLpCleanupLane.{h,cpp}`, `BeersLpEditLog.h` | The composite's private node-engine route and cleanup lane (map: [beers_lp.md, section 1.2](beers_lp.md#12-files-and-classes)); `BeersLpBackend.h` holds them behind pointers |
+| `BeersLpRoutes.{h,cpp}`, `BeersLpRoutesReport.cpp` | `BeersLpRoutes`, the node engine's routes over a host (`BeersLpRouteHost`), held by the engine implementation of the simplex solver (`BeersSimplex.{h,cpp}`; section [Node engine routes](#node-engine-routes)) |
+| `BeersLpRoute.{h,cpp}`, `BeersLpNodeState.h`, `BeersLpStartStore.{h,cpp}`, `BeersLpCleanupLane.{h,cpp}`, `BeersLpEditLog.h` | The routes' private node-engine route and cleanup lane (map: [beers_lp.md, section 1.2](beers_lp.md#12-files-and-classes)); `BeersLpRoutes.h` holds them behind pointers |
 | `LpRouteTally.{h,cpp}` | The process-wide tally of route decisions (diagnostics; the solving report's `LP routes` rows) |
 
 ## Contract
@@ -177,7 +177,6 @@ the request limits; results; effort. Everything else is a bit in
 | `kLpCapabilityIterateSnapshot` | **Emulate** in the base class: save an `LpBasis`, restore with `setBasis` (same vertex, refactorised) | Correct; only performance and the trajectory change |
 | `kLpCapabilityDualEdgeWeights` | `dualEdgeWeights()` returns `nullptr`; callers already handle that (`HighsTableauSeparator` falls back to fractionality order) | Scoring aid only |
 | `kLpCapabilityPrimalStart` (stage 4b) | `setPrimalStart` returns `kWarning` and does nothing; the solve starts as it would | A start hint changes the path, never the result contract |
-| `kLpCapabilityReduction` | `reduceModel` / `expandReduced` return `kError`; a composite that wanted to solve behind the reduction solves the LP as loaded, or leaves the request to the backend's own solver | A reduction is an optimisation of a cold solve, never part of its result contract |
 | Methods (`kLpCapabilityPrimalSimplex`, `Barrier`, `Crossover`, `FirstOrder`) | **Refuse** before any work: `kError`, `native_status = -1`; the caller retries with `kDefault` | Never substitute silently, or a measurement would be confounded |
 
 General rule: fall back to HiGHS only for queries that are pure functions of
@@ -250,8 +249,8 @@ adapter or `nullptr` for any other backend.
 
 | Mechanism | Purpose | Rule |
 |---|---|---|
-| Hints (`LpSolveRequest::hints`) | Neutral performance hints. `kLpHintBilevelPairTree`, `kLpHintBilevelRoot`, `kLpHintComplProbe`, `kLpHintBilevelCleanup`, `kLpHintFaceLp`, `kLpHintMipTree`, `kLpHintTrial`, `kLpHintDive`, `kLpHintColdStart` (a first solve without a basis) and `kLpHintAuxiliary` (a persistent auxiliary LP of a primal heuristic or of the model build) mark the solve classes a backend may route to a specialised solver ([below](#node-engine-composite)); the HiGHS backend reads no hint | Never change the result contract; unknown hints are ignored |
-| Hinted-route surface | `LpSolveResult::route`, `routesHints`, `saveIterateForHints`, `hintedIterateSaved`, `leaveHintedRoute`, `deferDualExport`, the start calls, `retainedBytes` ([below](#node-engine-composite)) | Neutral, with defaults for backends without a route; never a downcast |
+| Hints (`LpSolveRequest::hints`) | Neutral performance hints. `kLpHintBilevelPairTree`, `kLpHintBilevelRoot`, `kLpHintComplProbe`, `kLpHintBilevelCleanup`, `kLpHintFaceLp`, `kLpHintMipTree`, `kLpHintTrial`, `kLpHintDive`, `kLpHintColdStart` (a first solve without a basis) and `kLpHintAuxiliary` (a persistent auxiliary LP of a primal heuristic or of the model build) mark the solve classes a backend may route to a specialised solver ([below](#node-engine-routes)); the HiGHS backend reads no hint | Never change the result contract; unknown hints are ignored |
+| Hinted-route surface | `LpSolveResult::route`, `routesHints`, `saveIterateForHints`, `hintedIterateSaved`, `leaveHintedRoute`, `deferDualExport`, the start calls, `retainedBytes` ([below](#node-engine-routes)) | Neutral, with defaults for backends without a route; never a downcast |
 | HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, `setWorkAccounting` (`HighsLpWork`: ticks, auxiliary or PADM block clock), `loadHighsLp`; the static load helper `loadHighsLpInto` (stage 4a: `loadHighsLp` on this adapter, `fromHighsLp` + `loadModel` on any other backend); the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, or as a performance-only option toggled around a single solve (stage 4b: the dual-vertex search's `simplex_scale_strategy` for its presolved dual start), restored afterwards. Must never change what a solve means. The `setOptionValue` writes that apply request fields or settings are *implementation*, not API |
 | Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M9; M8 until the [neutral race](#root-race-on-the-interface)) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall: a newly migrated feature with a neutral meaning gets a neutral form (as the primal start did in stage 4b), never a new hatch. Since stage 4b the count was 1 (M8); since the [neutral root race](#root-race-on-the-interface) it is 0 |
 
@@ -311,13 +310,14 @@ adapter or `nullptr` for any other backend.
 ## Selection
 
 `createLpSolver(engine)` returns a fresh, empty instance of the HiGHS
-backend, wrapped in the node-engine composite for `LpNodeEngine::kBeersLp`;
+backend, with the node engine's route class on its solver object for
+`LpNodeEngine::kBeersLp`;
 `createLpSolver()` takes `defaultLpNodeEngine()`. There is one standard
 backend, so nothing selects it: every site, including the per-site
 exceptions listed in [Stage 5b](#stage-5b-one-factory-for-every-site),
 builds on it. The only choice is the
 node engine is a separate choice (the option `bilevel_simplex_solver`,
-[Node engine composite](#node-engine-composite)).
+[Node engine routes](#node-engine-routes)).
 
 ## Stage plan
 
@@ -1543,7 +1543,7 @@ routed hints and `createLpSolver(LpNodeEngine::kNone)` elsewhere; the
 bilevel auxiliary LPs with `make_aux_lp(LpSettings)`, which builds with
 `kNone`, except the LPs of the dual vertex search, the completion and the
 polish heuristic: `make_aux_lp(LpSettings, host, owner)` builds those as the
-engine composite when the host selects `bilevel_simplex_solver=beers-lp`
+LPs with the engine's routes when the host selects `bilevel_simplex_solver=beers-lp`
 and has `bilevel_node_lp_heuristic_lps` on. There is no backend option (`--highs-option lp_backend=...` is
 refused like any unknown option). The `Root LP` banner row lists the race lanes at the run's thread
 count.
@@ -1557,10 +1557,10 @@ count.
 | M10 repair LP | the interface, with the MIP's node-LP engine options (`createRoutedLpSolver`) when `bilevel_node_lp_cold_solves` or `bilevel_node_lp_repair_lps` is on: the first uncapped solve with `kLpHintColdStart`, every other solve with `kLpHintAuxiliary` (tally row `repair`); no engine with both off |
 | M12 SD probe, M13 EF | the interface, no engine |
 | M11 λ-cleanup LP | the interface, with the MIP's node-LP engine options (`createRoutedLpSolver`) |
-| B2 Kelley | the interface, engine composite with `kLpHintAuxiliary` on every solve (`make_aux_lp` with the run's feature controls; `bilevel_node_lp_strategy_cut_lps`); no engine with the control off |
-| recession check | the interface, engine composite with `kLpHintAuxiliary` (`make_owned_lp` with the run's feature controls; `bilevel_node_lp_follower_check`); no engine with the control off |
-| B14 dual completion | the interface, engine composite with `kLpHintAuxiliary` on every solve (`make_aux_lp` with the model's options as host; `bilevel_node_lp_user_duals`); no engine with the control off |
-| B7-B9 greedy (completion), B10 polish, B11-B13 DVS | the interface, engine composite with `kLpHintAuxiliary` on every solve (`make_aux_lp` with a host; `bilevel_node_lp_heuristic_lps`); no engine with the control off |
+| B2 Kelley | the interface, the engine's routes with `kLpHintAuxiliary` on every solve (`make_aux_lp` with the run's feature controls; `bilevel_node_lp_strategy_cut_lps`); no engine with the control off |
+| recession check | the interface, the engine's routes with `kLpHintAuxiliary` (`make_owned_lp` with the run's feature controls; `bilevel_node_lp_follower_check`); no engine with the control off |
+| B14 dual completion | the interface, the engine's routes with `kLpHintAuxiliary` on every solve (`make_aux_lp` with the model's options as host; `bilevel_node_lp_user_duals`); no engine with the control off |
+| B7-B9 greedy (completion), B10 polish, B11-B13 DVS | the interface, the engine's routes with `kLpHintAuxiliary` on every solve (`make_aux_lp` with a host; `bilevel_node_lp_heuristic_lps`); no engine with the control off |
 | B1 KKT MIP (the branch and bound) | HiGHS: it is the MIP solver; only its LPs move |
 | B15/B16 PADM | Continuous linear blocks: the interface (`make_lp_from`, [PADM blocks](#padm-continuous-blocks-on-the-interface)). MIP and QP blocks: HiGHS. PADM builds its blocks in `Highs` objects of its own (`hgs_init`, no `passOptions`), which take the node-LP engine controls of the host; in `mip-lp` and wherever a block is a MIP, that MIP's node LPs are routed as the host's |
 | M8 root LP race | interface lanes since the [neutral race](#root-race-on-the-interface) |
@@ -1717,7 +1717,7 @@ time limit, a serial block on a scheduler thread, infeasible and unbounded
 blocks, and the warm state of the alternate run on a `PadmReformulation`.
 
 With the node-LP engine and `bilevel_node_lp_padm_blocks` on, `make_lp_from`
-returns the engine composite over the same backend for a block
+returns an adapter with the engine's routes for a block
 (`HighsLpWork::kBlock`), and the block's solves carry `kLpHintAuxiliary`
 ([PADM blocks](beers_lp.md#padm-blocks)); the bitwise statement above is
 the control's off state, which the unit test's solver-object comparisons
@@ -1764,26 +1764,35 @@ Related: [lp_groundwork.md](lp_groundwork.md),
 [solver_options.md](solver_options.md),
 [measured_negatives.md](measured_negatives.md).
 
-## Node engine composite
+## Node engine routes
 
-By default the LPs that carry routed hints are a composite: `BeersLpBackend` owns the
-Beers LP dual simplex, which answers certain hinted requests, and one
-standard backend, the HiGHS adapter `HighsLpBackend`, which answers
-everything else. Selection: `createLpSolver(LpNodeEngine)`, from the
-solver option `bilevel_simplex_solver` (`lpNodeEngineFromOptions`; CLI
-shorthand `--simplex beers-lp | highs`): `beers-lp` (the default) is
+By default the LPs that carry routed hints have the Beers LP engine's
+routes behind their solver object: the factory builds the HiGHS adapter
+`HighsLpBackend` for both selector values, and with the engine it sets the
+solver object's route class (the node route's states and the cleanup
+lane), which the engine implementation of the object's simplex solver
+(`BeersSimplex`, [simplex_interface.md, Routes at the
+seam](simplex_interface.md#routes-at-the-seam)) runs under
+`bilevel_simplex_solver=beers-lp`. Selection: `createLpSolver(LpNodeEngine)`,
+from the solver option `bilevel_simplex_solver` (`lpNodeEngineFromOptions`;
+CLI shorthand `--simplex beers-lp | highs`): `beers-lp` (the default) is
 `LpNodeEngine::kBeersLp`, `highs` (the built-in HiGHS simplex alone) is
-`LpNodeEngine::kNone`. `createRoutedLpSolver(options)` builds the solver of an LP that
-carries routed hints and applies `bilevel_node_lp_cleanup_lane` to the
-composite's cleanup lane. The MIP builds the composite only for LPs that carry routed hints;
-its other interface LPs are built on the backend alone. The composite reaches its standard backend only through
-`LpSolverInterface` (the composition surface above): bootstrap (a standard
-optimum seeds the engine), the queries the engine does not serve,
-and the model, which the engine reads through the zero-copy views. This
-section is the interface contract of the routes; the composite's mechanics
-(which requests the engine accepts, seeding, the edit log, kept starts, the
-effort charge, the report) are in [beers_lp.md](beers_lp.md), the
-engine's own contract in [beers_lp_design.md](beers_lp_design.md).
+`LpNodeEngine::kNone`, an adapter without a class.
+`createRoutedLpSolver(options)` builds the solver of an LP that carries
+routed hints and applies `bilevel_node_lp_cleanup_lane` to the cleanup
+lane. The MIP sets the class only for LPs that carry routed hints; its
+other interface LPs are adapters without one. The adapter sends every
+request of an LP with a class through `Highs::resolve`, with the start,
+presolve choice, method, limits, work stop and interrupt in the request,
+and reads the answer note for the route; the routes take what they answer
+and leave the rest to the object's own solve. Until 2026-11-25 the routes
+lived in a composite LP backend (`BeersLpBackend`) over the adapter, with
+a composition surface of its own (standard solver, delegate owner, native
+status codes, a model-reduction service); that composite and its surface
+are gone. This section is the interface contract of the routes; their
+mechanics (which requests the engine accepts, seeding, the edit log, kept
+starts, the effort charge, the report) are in [beers_lp.md](beers_lp.md),
+the engine's own contract in [beers_lp_design.md](beers_lp_design.md).
 
 **Contract for callers.**
 
@@ -1817,31 +1826,26 @@ engine's own contract in [beers_lp_design.md](beers_lp_design.md).
   per iteration ([beers_lp.md](beers_lp.md#48-effort-charge)).
 - **Capabilities** are the same with and without the route. Tableau and
   basis queries (`basicHeader`, `basisInverseRow`, `tableauRow`,
-  `tableauColumn`) are served from the specialised solver's factor while
-  its state is current; it exports no edge weights; raw `Highs` access on
-  the standard adapter first synchronises the native state through the
-  delegate-owner hook (mutable access drops the specialised solver's state
-  and checkpoints).
-- **Identity and payload.** The composite's `kind()` is `kBeersLp`, a kind
-  for identity and payloads only (`BeersLpBackend::from()` checks it).
-  Backend-specific set-up reaches the standard backend through
-  `standardSolver()`; the MIP's second instances of "the same backend"
-  (the IPM recovery LP, the root race lanes) and the race's lane list use
-  `standardSolver()->kind()`: the factory builds for that kind what it
-  builds for the relaxation (the composite again, by default, whose engine
-  never answers their unhinted solves), as before the composite had a kind
-  of its own.
-- **State.** The specialised solver's states, checkpoint cache and basis
-  tags (in the `LpBasis` payload under `kBeersLp`, `tags[0] <= -2`, which no
-  standard backend's own payload uses) are private to the composite. A
-  basis forwarded to the standard backend is relabelled with that
-  backend's kind, so it keeps the tag in its basis; the MIP's
-  `HighsBasis` store keeps `kBeersLp` tags in the same slots as HiGHS
-  payloads (`HighsLpBackend::toHighsBasis`) and returns them as `kDefault`;
-  the composite reads tags under `kBeersLp` and under its standard
-  backend's kind. `clone()` clones the standard backend
-  and copies the route switches, never engine state; concurrent instances
-  share nothing.
+  `tableauColumn`) are served from the engine's factor while its state is
+  current (the object's services ask the implementation first); it exports
+  no edge weights. Raw `Highs` access hands out the object, whose reads
+  see the routes' answer through the same services.
+- **Identity and payload.** An LP with routes is the adapter
+  (`kind() == kDefault`, `HighsLpBackend::from()` applies); the route
+  set-up goes through the adapter (`setRouteClass`, `enableCleanupLane`,
+  `setAuxiliaryClass`, `setReportLevel`). The MIP's second instances of
+  "the same backend" (the IPM recovery LP, the root race lanes) are
+  adapters too and take a class only where they carry routed hints.
+- **State.** The engine's states, checkpoint cache and basis tags (in the
+  `LpBasis` payload under `kBeersLp`, `tags[0] <= -2`, which no other
+  payload uses) are private to the routes inside the solver object;
+  `getBasis` adds the tag of the state the basis came from
+  (`Highs::getBasisTag`) and `setBasis` hands it back
+  (`Highs::setBasis(basis, tag)`); the MIP's `HighsBasis` store keeps the
+  tags in the same slots as HiGHS payloads (`HighsLpBackend::toHighsBasis`).
+  `clone()` copies the class and shares the engine's LP table
+  (`Highs::shareSimplexDataFrom`), never engine state; concurrent instances
+  share nothing else.
 
 **Neutral surface** (`LpSolverInterface`; every entry has a default, so
 other backends behave as before):
@@ -1852,26 +1856,18 @@ other backends behave as before):
 | `routesHints(hints)` | solves carrying all these hints may be answered by a specialised solver (the route is configured on), so a caller may skip a route's bookkeeping | `false` |
 | `saveIterateForHints(hints)` | `saveIterate()` held by the solver that answers `hints`; seeds it from the last native optimum if needed | `kWarning`, nothing saved |
 | `hintedIterateSaved()` | that checkpoint is still held (edits that invalidate it, raw access or a reload drop it) | `false` |
-| `leaveHintedRoute()` | the caller stops hinting; the next solve continues from the standard solver's own iterate (no basis hand-over); a hinted checkpoint stays | no-op |
 | `deferDualExport()` | the caller reads the primal values of the last solve and may not read its duals; a lazy backend may postpone the dual export to the first `colDuals()` / `rowDuals()`, which return what an immediate export would have | no-op |
 | `keepStart(tag)` | a later `preferStart` may name the state this tag (`LpStartTag`, from the basis) came from; the backend may keep it and may set `tag.holder`, after which the state is released once every copy of the tag is gone | no-op |
 | `releaseStart(tag)` | the node that named the state is gone | no-op |
 | `preferStart(tag)` | the next node solve may start from the named state if the backend still holds it and judges it the better start; that solve ends the keep | no-op |
 | `retainedBytes()` | bytes of solver state retained for later solves (checkpoint caches, kept starts), each shared object once; readable from another thread | `0` |
 
-**Composition surface** (for a composite backend that answers some
-solves with a specialised solver over a standard backend it owns; every
-entry has a default):
+**Defaults surface** (every entry has a default):
 
 | surface | meaning | default |
 |---|---|---|
 | `solveDefaults()` | `LpSolveDefaults`: primal and dual tolerance, iteration limit, time limit, add-time drop threshold and LP presolve toggle a solve uses where its request sets none | dual tolerance; the rest unknown / none |
 | `resolvedMethod(m)` | the method a solve with `m` runs (`kDefault` resolved) | `m` |
-| `reduceModel(time_limit, reduction)`, `expandReduced(...)`, `releaseReduction()` | the backend's LP presolve and postsolve as a service (`kLpCapabilityReduction`): the reduced LP of the current model as an `LpModel` in minimisation form (or the reduction's verdict: infeasible, unbounded or infeasible, time limit), and an optimal primal-dual solution and basis of that LP mapped back to a refined basis and column values of the current model. Nothing is installed and no solver state changes; the caller re-solves from the basis. HiGHS: a presolve component of the backend (`PresolveComponent`, its postsolve stack), with the options of a presolved solve | `kError` |
-| `nativeStatusCode(s)` | the backend's raw status code for outcome `s` | `-1` |
-| `standardSolver()` | the standard backend of a composite; `HighsLpBackend::from` looks through it | `this` |
-| `nativeSolveRequired()` | the next solve must be the backend's own (an armed trace or callback, crossed bounds) | `false` |
-| `setDelegateOwner(o)` / `onDelegateEvent(e)` | the composite owning this backend hears of backend-specific option changes, model loads and raw hand-outs of the native solver (`LpDelegateEvent`); for a raw hand-out it may ask for a native re-solve first | no owner / `false` |
 
 The start calls choose starts only: they never change what is optimal,
 though on a degenerate LP another start may end at another optimal basis.
@@ -1880,12 +1876,11 @@ LPs to the open-node estimate it compares with `mip_max_tree_memory`.
 
 **Callers.** The complementarity probe uses the hinted checkpoint for its
 pass base and `route` for its engine-side bookkeeping
-(`HighsLpRelaxation::beersLpProbe*`; `leaveHintedRoute` has no solver
-caller since the wall-mode route guard was removed): probing policy
+(`HighsLpRelaxation::beersLpProbe*`): probing policy
 expressed on the neutral surface, which
 on a backend without a route reduces to the native warm chain.
 `HighsLpRelaxation::beersLpProbeEnabled` asks the LP's backend
-(`routesHints`) before the environment switches, so without the composite
+(`routesHints`) before the environment switches, so without the routes
 the probe route and its mechanics are off without any environment setting
 ([inventory](solver_options.md#engine-choice-vs-search-policy-audit-item-7-2026-10-23)).
 The search keeps an `LpStartTag` per open node (`HighsNodeQueue`) and calls

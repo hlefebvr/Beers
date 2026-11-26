@@ -6,7 +6,7 @@
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /**@file lp_iface/BeersLpRoute.cpp
- * @brief The composite's node-engine route (BeersLpRoute.h): the
+ * @brief The routes' node-engine route (BeersLpRoute.h): the
  * engine states, the edit log, engine solves and starts, the effort charge
  * and row events on the loaded workspace.
  */
@@ -39,7 +39,7 @@ const BeersLpAdapterConfig& BeersLpAdapterConfig::get() {
   return config;
 }
 
-void BeersLpBackend::BeersLpRoute::parentStart() {
+void BeersLpRoutes::BeersLpRoute::parentStart() {
   // A solve that continues the edit log starts where the tree left the
   // state.  Any other one (a restored checkpoint, a cold restore, a state
   // older than the log) diffs its bounds against the node in full: on pair
@@ -61,7 +61,7 @@ void BeersLpBackend::BeersLpRoute::parentStart() {
   if (!ws || (e0->kind() != beers::lp::Engine::kPending &&
               live->logEpoch() == log_epoch && !dirty.overflow()))
     return;
-  const LpSolverInterface& lp = standard();
+  const BeersLpRouteHost& lp = host();
   if (int(lp.numCols()) != ws->ds.numCol() ||
       int(lp.numRows()) != ws->ds.numRow())
     return;
@@ -86,7 +86,7 @@ void BeersLpBackend::BeersLpRoute::parentStart() {
   switchStart(parentState);
 }
 
-void BeersLpBackend::BeersLpRoute::integerTreeStart(
+void BeersLpRoutes::BeersLpRoute::integerTreeStart(
     uint64_t parent, const std::shared_ptr<BeersLpNodeState>& parentState) {
   // On an integer tree the branchings are bound changes on boxed columns:
   // unfixing a boxed column places it at the bound its reduced cost
@@ -104,7 +104,7 @@ void BeersLpBackend::BeersLpRoute::integerTreeStart(
   ++stats.parent_triggers;
   store.noteTrigger();
   if (!parentState || parentState == live) return;
-  const LpSolverInterface& lp = standard();
+  const BeersLpRouteHost& lp = host();
   int64_t start_edits = 0, parent_edits = 0;
   if (!e0->boundDifferences(lp.colLowerData(), lp.colUpperData(),
                             lp.rowLowerData(), lp.rowUpperData(),
@@ -119,7 +119,7 @@ void BeersLpBackend::BeersLpRoute::integerTreeStart(
   switchStart(parentState);
 }
 
-void BeersLpBackend::BeersLpRoute::switchStart(
+void BeersLpRoutes::BeersLpRoute::switchStart(
     const std::shared_ptr<BeersLpNodeState>& state) {
   // As a tag hit of setBasis: the next record starts a plunge when the state
   // is far back (or held outside the cache).
@@ -129,7 +129,7 @@ void BeersLpBackend::BeersLpRoute::switchStart(
   store.switchTo(state);
 }
 
-void BeersLpBackend::BeersLpRoute::makeUnique() {
+void BeersLpRoutes::BeersLpRoute::makeUnique() {
   if (!live) return;
   // Copy before mutate: a shared or snapshot engine is replaced
   // by a live engine with its state; a live source that is still
@@ -152,7 +152,7 @@ void BeersLpBackend::BeersLpRoute::makeUnique() {
           .count();
 }
 
-bool BeersLpBackend::BeersLpRoute::startSerial(const LpStartTag& tag,
+bool BeersLpRoutes::BeersLpRoute::startSerial(const LpStartTag& tag,
                                            uint64_t& serial) {
   if (!enabled || (mip_lp && !mip_tree) || !ws ||
       !b.ownsPayload(tag.backend) ||
@@ -164,22 +164,22 @@ bool BeersLpBackend::BeersLpRoute::startSerial(const LpStartTag& tag,
   return true;
 }
 
-void BeersLpBackend::BeersLpRoute::abandon() {
+void BeersLpRoutes::BeersLpRoute::abandon() {
   if (!live) return;
   const auto start = std::chrono::steady_clock::now();
   LpBasis basis;
   live->getBasis(basis, b.payloadKind());
   LpBasis native_basis;
-  standard().getBasis(native_basis);
+  host().getBasis(native_basis);
   // A prepared-but-unmodified tableau must not invalidate a native invert
   // or alter its warm-start trajectory merely because a caller reconfigures.
   if (!live->sameBasis(native_basis)) {
     // The engine tag rides on under the standard backend's payload kind
     // (a pending engine's inexact statuses go over square,
     // engineBasisForStandard).
-    basis.payload_backend = standard().kind();
+    basis.payload_backend = host().kind();
     b.rememberHanded(basis);
-    standard().setBasis(b.engineBasisForStandard(basis));
+    host().setBasis(b.engineBasisForHost(basis));
   }
   live.reset();
   current = false;
@@ -188,7 +188,7 @@ void BeersLpBackend::BeersLpRoute::abandon() {
           .count();
 }
 
-void BeersLpBackend::BeersLpRoute::accumulateWorkspace() {
+void BeersLpRoutes::BeersLpRoute::accumulateWorkspace() {
   if (!ws) return;
   BeersLpNodeStats& t = stats;
   const beers::lp::Workspace& w = *ws;
@@ -261,13 +261,13 @@ void BeersLpBackend::BeersLpRoute::accumulateWorkspace() {
   }
 }
 
-void BeersLpBackend::BeersLpRoute::drop() {
+void BeersLpRoutes::BeersLpRoute::drop() {
   if (ws) lpRouteTallyState(LpRouteStateEvent::kDrop);
   noteStructuralDrop(&BeersLpNodeStats::drops_all);
   release();
 }
 
-void BeersLpBackend::BeersLpRoute::handOverFromRoot() {
+void BeersLpRoutes::BeersLpRoute::handOverFromRoot() {
   // The engine state the root's re-solves leave behind (edge weights, the
   // in-place cut rows, the adaptive choices of the solves) is not the state
   // a tree starting from that basis would build: continuing from it, the
@@ -279,12 +279,12 @@ void BeersLpBackend::BeersLpRoute::handOverFromRoot() {
   release(true);
 }
 
-void BeersLpBackend::BeersLpRoute::shareTableWith(BeersLpRoute& copy) {
+void BeersLpRoutes::BeersLpRoute::shareTableWith(BeersLpRoute& copy) {
   offerTable();
   copy.shared = shared;
 }
 
-void BeersLpBackend::BeersLpRoute::offerTable() {
+void BeersLpRoutes::BeersLpRoute::offerTable() {
   // Only the table of a load, with the costs it was loaded with: a table
   // rebuilt by a row event scales the new rows by another rule than a load
   // does, and a later load reads the table's costs.
@@ -295,7 +295,7 @@ void BeersLpBackend::BeersLpRoute::offerTable() {
   shared->set = true;
 }
 
-void BeersLpBackend::BeersLpRoute::release(bool model_kept) {
+void BeersLpRoutes::BeersLpRoute::release(bool model_kept) {
   // Every structural change of the model drops or releases the workspace
   // (or goes through prepareRowEvent): the slot's table is no longer this
   // backend's.
@@ -316,21 +316,21 @@ void BeersLpBackend::BeersLpRoute::release(bool model_kept) {
   clearEditLog();
 }
 
-void BeersLpBackend::BeersLpRoute::noteEdits(bool cols, LpIndex num,
+void BeersLpRoutes::BeersLpRoute::noteEdits(bool cols, LpIndex num,
                                          const LpIndex* set) {
   if (!enabled || !ws) return;
-  dirty.note(cols ? 0 : 1, num, set, cols ? b.numCols() : b.numRows(),
-             size_t(b.numCols() + b.numRows()));
+  dirty.note(cols ? 0 : 1, num, set, cols ? b.modelCols() : b.modelRows(),
+             size_t(b.modelCols() + b.modelRows()));
 }
 
-void BeersLpBackend::BeersLpRoute::noteEditRange(bool cols, LpIndex from,
+void BeersLpRoutes::BeersLpRoute::noteEditRange(bool cols, LpIndex from,
                                              LpIndex to) {
   if (!enabled || !ws) return;
-  dirty.noteRange(cols ? 0 : 1, from, to, cols ? b.numCols() : b.numRows(),
-                  size_t(b.numCols() + b.numRows()));
+  dirty.noteRange(cols ? 0 : 1, from, to, cols ? b.modelCols() : b.modelRows(),
+                  size_t(b.modelCols() + b.modelRows()));
 }
 
-void BeersLpBackend::BeersLpRoute::noteCostEdits() {
+void BeersLpRoutes::BeersLpRoute::noteCostEdits() {
   // A workspace load reads the table's costs.
   leaveSharedTable();
   if (!ws) return;
@@ -339,12 +339,12 @@ void BeersLpBackend::BeersLpRoute::noteCostEdits() {
   ++stats.cost_edit_batches;
 }
 
-void BeersLpBackend::BeersLpRoute::clearEditLog(bool keepHistory) {
+void BeersLpRoutes::BeersLpRoute::clearEditLog(bool keepHistory) {
   if (ws) {
     if (keepHistory)
       ws->editHistory.push(log_epoch, dirty.list(0), dirty.list(1),
                            dirty.overflow(),
-                           size_t(b.numCols() + b.numRows()) / 4);
+                           size_t(b.modelCols() + b.modelRows()) / 4);
     else
       ws->editHistory.reset(log_epoch + 1);
   }
@@ -352,10 +352,10 @@ void BeersLpBackend::BeersLpRoute::clearEditLog(bool keepHistory) {
   ++log_epoch;
 }
 
-void BeersLpBackend::BeersLpRoute::buildEdits(bool incremental) {
+void BeersLpRoutes::BeersLpRoute::buildEdits(bool incremental) {
   // The standard backend's model views (no copy; valid until its next
   // mutating call, which comes after the engine solve).
-  const LpSolverInterface& lp = standard();
+  const BeersLpRouteHost& lp = host();
   const double* col_lower = lp.colLowerData();
   const double* col_upper = lp.colUpperData();
   const double* row_lower = lp.rowLowerData();
@@ -375,13 +375,13 @@ void BeersLpBackend::BeersLpRoute::buildEdits(bool incremental) {
     edits.rows.push_back({i, row_lower[size_t(i)], row_upper[size_t(i)]});
 }
 
-bool BeersLpBackend::BeersLpRoute::buildEditsSince(uint64_t epoch) {
+bool BeersLpRoutes::BeersLpRoute::buildEditsSince(uint64_t epoch) {
   if (!ws || epoch == 0 || dirty.overflow()) return false;
   std::vector<LpIndex>& cols = since[0];
   std::vector<LpIndex>& rows = since[1];
   if (!ws->editHistory.collect(
-          epoch, log_epoch, dirty.list(0), dirty.list(1), b.numCols(),
-          b.numRows(), size_t(b.numCols() + b.numRows()) / 4, cols, rows))
+          epoch, log_epoch, dirty.list(0), dirty.list(1), b.modelCols(),
+          b.modelRows(), size_t(b.modelCols() + b.modelRows()) / 4, cols, rows))
     return false;
   buildEdits(true);
   edits.cols.clear();
@@ -393,11 +393,11 @@ bool BeersLpBackend::BeersLpRoute::buildEditsSince(uint64_t epoch) {
   return true;
 }
 
-bool BeersLpBackend::BeersLpRoute::workspace() {
+bool BeersLpRoutes::BeersLpRoute::workspace() {
   if (ws) return true;
   if (ws_refused) return false;
   const auto start = std::chrono::steady_clock::now();
-  const LpSolverInterface& lp = standard();
+  const BeersLpRouteHost& lp = host();
   const int64_t num_col = lp.numCols(), num_row = lp.numRows();
   // An LP may have no rows (a direction LP over bounds alone, a node LP of
   // a model whose rows presolve removed): the engine solves it with an
@@ -479,7 +479,7 @@ bool BeersLpBackend::BeersLpRoute::workspace() {
   return true;
 }
 
-void BeersLpBackend::BeersLpRoute::fillResult(const beers::lp::Result& res,
+void BeersLpRoutes::BeersLpRoute::fillResult(const beers::lp::Result& res,
                                           LpSolveResult& result) const {
   const beers::lp::Engine& engine = *live->engine();
   result.call_status = LpReturn::kOk;
@@ -495,39 +495,39 @@ void BeersLpBackend::BeersLpRoute::fillResult(const beers::lp::Result& res,
   switch (res.status) {
     case beers::lp::Status::kOptimal:
       result.status = LpStatus::kOptimal;
-      result.native_status = standard().nativeStatusCode(LpStatus::kOptimal);
+      result.native_status = host().nativeStatusCode(LpStatus::kOptimal);
       result.primal_status = LpSolutionStatus::kFeasible;
       result.max_primal_infeasibility = engine.maxPrimalInfeasibility();
       break;
     case beers::lp::Status::kCutoff:
       result.status = LpStatus::kObjectiveCutoff;
       result.native_status =
-          standard().nativeStatusCode(LpStatus::kObjectiveCutoff);
+          host().nativeStatusCode(LpStatus::kObjectiveCutoff);
       break;
     case beers::lp::Status::kInfeasible:
       result.status = LpStatus::kInfeasible;
-      result.native_status = standard().nativeStatusCode(LpStatus::kInfeasible);
+      result.native_status = host().nativeStatusCode(LpStatus::kInfeasible);
       result.primal_status = LpSolutionStatus::kInfeasible;
       break;
     case beers::lp::Status::kIterationLimit:
       result.status = LpStatus::kIterationLimit;
       result.native_status =
-          standard().nativeStatusCode(LpStatus::kIterationLimit);
+          host().nativeStatusCode(LpStatus::kIterationLimit);
       break;
     case beers::lp::Status::kTimeLimit:
       result.status = LpStatus::kTimeLimit;
-      result.native_status = standard().nativeStatusCode(LpStatus::kTimeLimit);
+      result.native_status = host().nativeStatusCode(LpStatus::kTimeLimit);
       break;
     case beers::lp::Status::kInterrupted:
       result.status = LpStatus::kInterrupted;
       result.native_status =
-          standard().nativeStatusCode(LpStatus::kInterrupted);
+          host().nativeStatusCode(LpStatus::kInterrupted);
       break;
     case beers::lp::Status::kUnbounded:
       // The cold route only: a verified primal feasible point with a
       // verified improving ray.
       result.status = LpStatus::kUnbounded;
-      result.native_status = standard().nativeStatusCode(LpStatus::kUnbounded);
+      result.native_status = host().nativeStatusCode(LpStatus::kUnbounded);
       result.primal_status = LpSolutionStatus::kFeasible;
       result.dual_status = LpSolutionStatus::kNone;
       result.max_primal_infeasibility = engine.maxPrimalInfeasibility();
@@ -546,7 +546,7 @@ void BeersLpBackend::BeersLpRoute::fillResult(const beers::lp::Result& res,
     result.objective = ws->ds.maximize() ? kLpInf : -kLpInf;
 }
 
-bool BeersLpBackend::BeersLpRoute::solve(
+bool BeersLpRoutes::BeersLpRoute::solve(
     const LpSolveRequest& request, LpCount iteration_limit,
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
     LpCount& attempted) {
@@ -571,7 +571,7 @@ bool BeersLpBackend::BeersLpRoute::solve(
   return ok;
 }
 
-bool BeersLpBackend::BeersLpRoute::solveOnce(
+bool BeersLpRoutes::BeersLpRoute::solveOnce(
     const LpSolveRequest& request, LpCount iteration_limit,
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
     LpCount& attempted) {
@@ -584,8 +584,8 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
     // basis when it has none.  The engine answers on its own.
     if (!workspace()) return false;
     LpBasis basis;
-    if (standard().basisValid()) {
-      standard().getBasis(basis);
+    if (host().basisValid()) {
+      host().getBasis(basis);
       ++stats.native_starts;
     } else {
       ++stats.slack_starts;
@@ -601,7 +601,7 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
   // then follows the workspace's tolerance, DualSimplex::activate).
   if (primal_tolerance_moved) {
     primal_tolerance_moved = false;
-    const double tolerance = standard().solveDefaults().primal_feasibility_tolerance;
+    const double tolerance = host().solveDefaults().primal_feasibility_tolerance;
     if (tolerance >= 0) ws->ds.setPrimalTolerance(tolerance);
   }
   // Probe sides and strong-branching trials start from the checkpoint
@@ -626,7 +626,7 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
   // takes the workspace's costs as the previous owner left them), gets the
   // current costs; the engine applies the columns whose cost differs.
   if (cost_epoch != 0 && (cold || live->costEpoch() != cost_epoch))
-    edits.colCost = standard().colCostData();
+    edits.colCost = host().colCostData();
   beers::lp::Request engine_request;
   engine_request.cutoff = request.objective_cutoff;
   engine_request.iterationLimit = iteration_limit;
@@ -774,7 +774,7 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
   // status, as the standard backend reports it.
   if (res.status == beers::lp::Status::kIterationLimit && res.workStop) {
     result.status = LpStatus::kWorkLimit;
-    result.native_status = standard().nativeStatusCode(LpStatus::kInterrupted);
+    result.native_status = host().nativeStatusCode(LpStatus::kInterrupted);
   }
   result.seconds = std::chrono::duration<double>(
                        std::chrono::steady_clock::now() - whole_start)
@@ -784,36 +784,28 @@ bool BeersLpBackend::BeersLpRoute::solveOnce(
   return true;
 }
 
-void BeersLpBackend::BeersLpRoute::chargeEffort() {
+void BeersLpRoutes::BeersLpRoute::chargeEffort() {
   // The engine's own iteration solve work since the last charge
   // (work units of BasisFactor::iterationWork, calibrated to native
   // synthetic ticks).
   chargeWork(work.charge(ws ? ws->ds.factor().iterationWork() : work.seen));
 }
 
-void BeersLpBackend::BeersLpRoute::chargeWork(double ticks) {
+void BeersLpRoutes::BeersLpRoute::chargeWork(double ticks) {
   // Wall calibration (kBeersLpTickScale): every tick budget sees the
   // wall it was tuned for on native.
   ticks *= kBeersLpTickScale;
-  b.chargeEngine(ticks);
+  host().chargeEngine(ticks);
   stats.ticks += ticks;
 }
 
-bool BeersLpBackend::BeersLpRoute::synchronizeForRawAccess() {
-  const bool solved = live && current;
-  abandon();
-  // Native factors and scalar statuses must be truthful on the raw escape
-  // hatch too: this uncommon path pays for a native warm solve, which the
-  // standard backend runs when it is told so (onDelegateEvent).
-  return solved;
+bool BeersLpRoutes::BeersLpRoute::rowEventReady(LpIndex num_row,
+                                                 LpIndex num_col) const {
+  return enabled && ws && ws->ds.loaded() && ws->ds.numRow() == num_row &&
+         ws->ds.numCol() == num_col;
 }
 
-bool BeersLpBackend::BeersLpRoute::rowEventReady() const {
-  return enabled && ws && ws->ds.loaded() && ws->ds.numRow() == b.numRows() &&
-         ws->ds.numCol() == b.numCols();
-}
-
-void BeersLpBackend::BeersLpRoute::prepareRowEvent() {
+void BeersLpRoutes::BeersLpRoute::prepareRowEvent() {
   // The rows change: the workspace's table is rebuilt, and the slot's
   // table is no longer this backend's.
   leaveSharedTable();
@@ -824,7 +816,7 @@ void BeersLpBackend::BeersLpRoute::prepareRowEvent() {
   b.clean_->drop();
 }
 
-bool BeersLpBackend::BeersLpRoute::appendRows(LpIndex num, const double* lower,
+bool BeersLpRoutes::BeersLpRoute::appendRows(LpIndex num, const double* lower,
                                           const double* upper, LpIndex num_nz,
                                           const LpIndex* start,
                                           const LpIndex* index,
@@ -832,7 +824,7 @@ bool BeersLpBackend::BeersLpRoute::appendRows(LpIndex num, const double* lower,
   beers::lp::DualSimplex& ds = ws->ds;
   // Row-wise with an end entry; entries the standard backend drops as
   // small are dropped.
-  const double small = standard().solveDefaults().small_matrix_value;
+  const double small = host().solveDefaults().small_matrix_value;
   std::vector<LpIndex> st(size_t(num) + 1, 0), idx;
   std::vector<double> val;
   idx.reserve(size_t(num_nz));
@@ -848,17 +840,17 @@ bool BeersLpBackend::BeersLpRoute::appendRows(LpIndex num, const double* lower,
   }
   if (!ds.appendRows(int(num), lower, upper, st.data(), idx.data(), val.data()))
     return false;
-  if (ds.numRow() != b.numRows()) return false;
+  if (ds.numRow() != b.modelRows()) return false;
   if (ws->owner) ws->owner->noteRowEvent();
   ++stats.row_append_batches;
   stats.rows_appended += num;
   return true;
 }
 
-bool BeersLpBackend::BeersLpRoute::deleteRows(const std::vector<uint8_t>& del) {
+bool BeersLpRoutes::BeersLpRoute::deleteRows(const std::vector<uint8_t>& del) {
   beers::lp::DualSimplex& ds = ws->ds;
   const bool ok = ds.deleteRows(del.data());
-  if (ds.numRow() != b.numRows() || !ok) return false;
+  if (ds.numRow() != b.modelRows() || !ok) return false;
   if (ws->owner) ws->owner->noteRowEvent();
   // Edit log: row indices shift (the current epoch's set is remapped; the
   // history of older epochs is no longer covered: their restores diff).
@@ -866,7 +858,7 @@ bool BeersLpBackend::BeersLpRoute::deleteRows(const std::vector<uint8_t>& del) {
     std::vector<LpIndex> newIndex(del.size());
     LpIndex next = 0;
     for (size_t i = 0; i < del.size(); ++i) newIndex[i] = del[i] ? -1 : next++;
-    dirty.remap(1, newIndex, b.numRows());
+    dirty.remap(1, newIndex, b.modelRows());
     ws->editHistory.reset(log_epoch);
   }
   int64_t count = 0;
@@ -876,11 +868,11 @@ bool BeersLpBackend::BeersLpRoute::deleteRows(const std::vector<uint8_t>& del) {
   return true;
 }
 
-bool BeersLpBackend::BeersLpRoute::carryBasis(LpBasis& basis) {
-  if (live && rowEventReady())
+bool BeersLpRoutes::BeersLpRoute::carryBasis(LpBasis& basis) {
+  if (live && rowEventReady(b.modelRows(), b.modelCols()))
     live->getBasis(basis, b.payloadKind());
-  else if (enabled && carried && !ws && standard().basisValid())
-    standard().getBasis(basis);
+  else if (enabled && carried && !ws && host().basisValid())
+    host().getBasis(basis);
   else
     return false;
   // Plain statuses: the carried basis names no engine state.
@@ -890,7 +882,7 @@ bool BeersLpBackend::BeersLpRoute::carryBasis(LpBasis& basis) {
   return basis.valid;
 }
 
-bool BeersLpBackend::BeersLpRoute::carryBasisWithout(
+bool BeersLpRoutes::BeersLpRoute::carryBasisWithout(
     const std::vector<uint8_t>& del, LpBasis& basis) {
   if (!carryBasis(basis) || del.size() != basis.col_status.size())
     return false;
@@ -932,28 +924,28 @@ bool BeersLpBackend::BeersLpRoute::carryBasisWithout(
   return true;
 }
 
-void BeersLpBackend::BeersLpRoute::releaseForColumnEvent() {
+void BeersLpRoutes::BeersLpRoute::releaseForColumnEvent() {
   invalidateResult();
   release();
   // The cleanup lane runs on its own model (dropped as before).
   b.clean_->drop();
 }
 
-bool BeersLpBackend::BeersLpRoute::installCarried(const LpBasis& basis) {
-  if (!basis.valid || basis.col_status.size() != size_t(b.numCols()) ||
-      basis.row_status.size() != size_t(b.numRows()) ||
-      standard().setBasis(b.engineBasisForStandard(basis)) == LpReturn::kError ||
-      !standard().basisValid())
+bool BeersLpRoutes::BeersLpRoute::installCarried(const LpBasis& basis) {
+  if (!basis.valid || basis.col_status.size() != size_t(b.modelCols()) ||
+      basis.row_status.size() != size_t(b.modelRows()) ||
+      host().setBasis(b.engineBasisForHost(basis)) == LpReturn::kError ||
+      !host().basisValid())
     return false;
   carried = true;
   return true;
 }
 
-bool BeersLpBackend::BeersLpRoute::probeStateHeld() const {
-  return enabled && live && current && !standard().nativeSolveRequired();
+bool BeersLpRoutes::BeersLpRoute::probeStateHeld() const {
+  return enabled && live && current && !host().nativeSolveRequired();
 }
 
-bool BeersLpBackend::BeersLpRoute::trySolve(
+bool BeersLpRoutes::BeersLpRoute::trySolve(
     const LpSolveRequest& request, LpCount iteration_limit, double work_stop,
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
     Attempt& attempt) {
@@ -973,12 +965,12 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
   // An auxiliary LP may ask for the primal simplex (the block LPs of the
   // alternating-direction heuristic re-solve with it after their cost
   // edits): the engine's primal simplex answers it.
-  const LpMethod resolved_method = standard().resolvedMethod(request.method);
+  const LpMethod resolved_method = host().resolvedMethod(request.method);
   const bool aux_primal =
       attempt.aux && resolved_method == LpMethod::kPrimalSimplex;
   attempt.shape =
       enabled && (request.hints & routed) &&
-      request.start == LpStart::kWarm && !standard().nativeSolveRequired() &&
+      request.start == LpStart::kWarm && !host().nativeSolveRequired() &&
       (resolved_method == LpMethod::kDualSimplex || aux_primal) &&
       (attempt.aux || request.presolve != LpToggle::kOn) &&
       iteration_limit > 0 &&
@@ -986,7 +978,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
       // answers the time limit, or the optimum it reaches before its
       // first time check)
       (request.time_limit < kLpInf ||
-       standard().solveDefaults().time_limit == kLpInf) &&
+       host().solveDefaults().time_limit == kLpInf) &&
       (!request.interrupt ||
        !request.interrupt->load(std::memory_order_relaxed));
   // a complementarity probe re-solve (its own LP object); without the
@@ -1019,7 +1011,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     } else {
       const int k =
           request.presolve == LpToggle::kOn ? 0
-          : standard().resolvedMethod(request.method) != LpMethod::kDualSimplex
+          : host().resolvedMethod(request.method) != LpMethod::kDualSimplex
               ? 2
           : request.start != LpStart::kWarm ? 3
                                             : 4;
@@ -1034,7 +1026,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     } else {
       const int k =
           request.presolve == LpToggle::kOn ? 0
-          : standard().resolvedMethod(request.method) != LpMethod::kDualSimplex
+          : host().resolvedMethod(request.method) != LpMethod::kDualSimplex
               ? 2
           : request.start != LpStart::kWarm ? 3
                                             : 4;
@@ -1048,7 +1040,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
     } else {
       const int k =
           request.presolve == LpToggle::kOn ? 0
-          : standard().resolvedMethod(request.method) != LpMethod::kDualSimplex
+          : host().resolvedMethod(request.method) != LpMethod::kDualSimplex
               ? 2
           : request.start != LpStart::kWarm ? 3
                                             : 4;
@@ -1063,7 +1055,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
       // The first rule of the shape test the request fails.
       const LpRouteRefusal rule =
           request.start != LpStart::kWarm ? LpRouteRefusal::kStart
-          : standard().nativeSolveRequired() ? LpRouteRefusal::kBackend
+          : host().nativeSolveRequired() ? LpRouteRefusal::kBackend
           : resolved_method != LpMethod::kDualSimplex && !aux_primal
               ? LpRouteRefusal::kMethod
           : request.presolve == LpToggle::kOn && !attempt.aux
@@ -1108,7 +1100,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
                 unreliable_before);
     // A work-limited request: what the solve may still be charged.
     const bool dive_limited = attempt.dive && work_limited;
-    const double effort_before = work_limited ? b.effort() : 0.0;
+    const double effort_before = work_limited ? host().effort() : 0.0;
     work_left = work_limited ? work_stop - effort_before : kLpInf;
     const auto engine_start = std::chrono::steady_clock::now();
     aux_solve = attempt.aux;
@@ -1129,8 +1121,8 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
       live.reset();
       current = false;
       if (reached.valid &&
-          reached.col_status.size() == size_t(b.numCols()) &&
-          reached.row_status.size() == size_t(b.numRows())) {
+          reached.col_status.size() == size_t(b.modelCols()) &&
+          reached.row_status.size() == size_t(b.modelRows())) {
         reached.exact = false;
         live = std::make_shared<BeersLpNodeState>(
             std::unique_ptr<beers::lp::Engine>(
@@ -1141,7 +1133,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
       const LpCount first = attempt.attempted;
       const LpCount left =
           iteration_limit < kLpCountInf ? iteration_limit - first : kLpCountInf;
-      if (work_limited) work_left = work_stop - b.effort();
+      if (work_limited) work_left = work_stop - host().effort();
       cold_primal = cold_solve = true;
       LpCount second = 0;
       ok = solve(request, left, whole_start, result, second);
@@ -1221,7 +1213,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
       if (dive_limited) {
         ++stats.dive_work_limited;
         stats.dive_work_allowed += std::max(0.0, work_stop - effort_before);
-        stats.dive_work_charged += b.effort() - effort_before;
+        stats.dive_work_charged += host().effort() - effort_before;
         if (work_stop <= effort_before) ++stats.dive_no_work;
       }
       if (ok) {
@@ -1274,7 +1266,7 @@ bool BeersLpBackend::BeersLpRoute::trySolve(
   return false;
 }
 
-bool BeersLpBackend::BeersLpRoute::coldSolve(
+bool BeersLpRoutes::BeersLpRoute::coldSolve(
     const LpSolveRequest& request, LpCount iteration_limit, double work_stop,
     std::chrono::steady_clock::time_point whole_start, LpSolveResult& result,
     Attempt& attempt) {
@@ -1286,15 +1278,15 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
   attempt.aux_class = aux_class;
   ++stats.cold_solves;
   lpRouteTallyEvent(cls, LpRouteEvent::kOffered);
-  const LpMethod method = standard().resolvedMethod(request.method);
-  const LpSolveDefaults defaults = standard().solveDefaults();
+  const LpMethod method = host().resolvedMethod(request.method);
+  const LpSolveDefaults defaults = host().solveDefaults();
   // ---- Shape ----
   // No basis anywhere (a request with one is a warm solve, whatever its
   // start field says), a simplex method, limits left, nothing that needs
   // the standard solver.
   bool refused = true;
   LpRouteRefusal rule = LpRouteRefusal::kBackend;
-  if (standard().nativeSolveRequired() ||
+  if (host().nativeSolveRequired() ||
       defaults.primal_feasibility_tolerance < 0 ||
       defaults.dual_feasibility_tolerance < 0)
     rule = LpRouteRefusal::kBackend;
@@ -1327,7 +1319,7 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
   // units; the reduction's work and every engine solve are charged as they
   // end).
   const auto work_remaining = [&]() {
-    return work_limited ? work_stop - b.effort() : kLpInf;
+    return work_limited ? work_stop - host().effort() : kLpInf;
   };
   attempt.shape = true;
   ++stats.cold_shaped;
@@ -1359,10 +1351,10 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
     result.call_status = LpReturn::kOk;
     // A work stop carries the standard backend's code of an interrupt, as
     // every work-limit answer does.
-    result.native_status = standard().nativeStatusCode(
+    result.native_status = host().nativeStatusCode(
         status == LpStatus::kWorkLimit ? LpStatus::kInterrupted : status);
     result.objective =
-        standard().objectiveSense() == LpSense::kMaximize ? kLpInf : -kLpInf;
+        host().objectiveSense() == LpSense::kMaximize ? kLpInf : -kLpInf;
     if (status == LpStatus::kInfeasible) result.objective = -result.objective;
     result.simplex_iterations = pivots;
     result.ipm_iterations = 0;
@@ -1400,20 +1392,20 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
       (request.presolve == LpToggle::kDefault &&
        defaults.presolve == LpToggle::kOn);
   bool basis_installed = false;
-  if (presolve && (standard().capabilities() & kLpCapabilityReduction)) {
+  if (presolve && host().reducesModels()) {
     ++stats.cold_reductions;
     const auto reduce_start = std::chrono::steady_clock::now();
     LpReduction reduction;
     const LpReturn reduced_status =
-        standard().reduceModel(time_left(), reduction);
+        host().reduceModel(time_left(), reduction);
     stats.cold_reduce_seconds += seconds_since(reduce_start);
     if (reduction.work > 0) {
-      b.chargeEngine(reduction.work);
+      if (!reduction.booked) host().chargeEngine(reduction.work);
       stats.ticks += reduction.work;
     }
     if (reduced_status == LpReturn::kOk &&
         reduction.decided == LpStatus::kTimeLimit) {
-      standard().releaseReduction();
+      host().releaseReduction();
       return answer_without_basis(LpStatus::kTimeLimit);
     }
     const LpModel& model = reduction.model;
@@ -1501,18 +1493,18 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
             optimal = reduced_basis.valid;
             break;
           case beers::lp::Status::kTimeLimit:
-            standard().releaseReduction();
+            host().releaseReduction();
             return answer_without_basis(LpStatus::kTimeLimit);
           case beers::lp::Status::kInterrupted:
-            standard().releaseReduction();
+            host().releaseReduction();
             return answer_without_basis(LpStatus::kInterrupted);
           case beers::lp::Status::kIterationLimit:
             if (res.workStop) {
-              standard().releaseReduction();
+              host().releaseReduction();
               return answer_without_basis(LpStatus::kWorkLimit);
             }
             if (!res.internalCap) {
-              standard().releaseReduction();
+              host().releaseReduction();
               return answer_without_basis(LpStatus::kIterationLimit);
             }
             note_failure(LpColdStage::kReduced, beers::lp::Decline::kStall);
@@ -1530,7 +1522,7 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
             // columns) 230k pivots and the time limit after the reduced
             // LP was proven infeasible in 15k.
             ++stats.cold_reduced_infeasible;
-            standard().releaseReduction();
+            host().releaseReduction();
             return answer_without_basis(LpStatus::kInfeasible);
           default:
             // Unbounded: the original LP's solve below gives the status
@@ -1545,17 +1537,17 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
       LpBasis basis;
       std::vector<double> col_value;
       basis_installed =
-          standard().expandReduced(reduced_basis, x, d, y, basis, col_value) ==
+          host().expandReduced(reduced_basis, x, d, y, basis, col_value) ==
               LpReturn::kOk &&
-          basis.col_status.size() == size_t(b.numCols()) &&
-          basis.row_status.size() == size_t(b.numRows()) &&
-          standard().setBasis(b.engineBasisForStandard(basis)) != LpReturn::kError &&
-          standard().basisValid();
+          basis.col_status.size() == size_t(b.modelCols()) &&
+          basis.row_status.size() == size_t(b.modelRows()) &&
+          host().setBasis(b.engineBasisForHost(basis)) != LpReturn::kError &&
+          host().basisValid();
       stats.cold_expand_seconds += seconds_since(expand_start);
       if (!basis_installed)
         note_failure(LpColdStage::kReduced, beers::lp::Decline::kNoFactor);
     }
-    standard().releaseReduction();
+    host().releaseReduction();
   }
 
   // ---- The original LP on the workspace ----
@@ -1683,10 +1675,10 @@ bool BeersLpBackend::BeersLpRoute::coldSolve(
   return false;
 }
 
-bool BeersLpBackend::BeersLpRoute::crossedBoundAnswer(
+bool BeersLpRoutes::BeersLpRoute::crossedBoundAnswer(
     std::chrono::steady_clock::time_point whole_start, LpRouteClass cls,
     LpSolveResult& result) {
-  const LpSolverInterface& lp = standard();
+  const BeersLpRouteHost& lp = host();
   const double tolerance = lp.solveDefaults().primal_feasibility_tolerance;
   if (tolerance < 0) return false;
   const auto crossed = [&](LpIndex num, const double* lower,
@@ -1724,7 +1716,7 @@ bool BeersLpBackend::BeersLpRoute::crossedBoundAnswer(
   return true;
 }
 
-void BeersLpBackend::BeersLpRoute::afterNative(const Attempt& attempt,
+void BeersLpRoutes::BeersLpRoute::afterNative(const Attempt& attempt,
                                                const LpSolveResult& result,
                                                double seconds) {
   // The standard solve started from the carried basis (or replaced it).
@@ -1745,7 +1737,7 @@ void BeersLpBackend::BeersLpRoute::afterNative(const Attempt& attempt,
   if (attempt.dive) stats.dive_native_seconds += seconds;
 }
 
-void BeersLpBackend::BeersLpRoute::afterDecline() {
+void BeersLpRoutes::BeersLpRoute::afterDecline() {
   // No engine state follows a decline (abandon); the next shaped request
   // starts the engine from the basis the declined attempt reached.
   carried = false;
@@ -1753,10 +1745,10 @@ void BeersLpBackend::BeersLpRoute::afterDecline() {
   post_decline = true;
 }
 
-bool BeersLpBackend::BeersLpRoute::restore(const LpBasis& basis) {
+bool BeersLpRoutes::BeersLpRoute::restore(const LpBasis& basis) {
   if (!(enabled && ws && basis.valid &&
-        basis.col_status.size() == size_t(b.numCols()) &&
-        basis.row_status.size() == size_t(b.numRows())))
+        basis.col_status.size() == size_t(b.modelCols()) &&
+        basis.row_status.size() == size_t(b.modelRows())))
     return false;
   // Tag -> checkpoint, then the status hash, else a cold start.
   // A restore far back (an old checkpoint, or a cold start) is the tree

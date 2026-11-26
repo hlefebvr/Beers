@@ -45,7 +45,7 @@
 
 #include "Highs.h"
 #include "beers/lp_iface/HighsLpBackend.h"
-#include "beers/lp_iface/BeersLpBackend.h"
+#include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersLpCleanupLane.h"
 #include "beers/lp_iface/LpSolverInterface.h"
 
@@ -300,10 +300,10 @@ bool buildArm(ArmLp& arm, const Model& model, bool beersLp) {
   HighsLpBackend* h = HighsLpBackend::from(arm.lp.get());
   // Before the load (the backend's configuration) and after it (the lane
   // is dropped and re-armed by a model load).
-  BeersLpBackend* engine = BeersLpBackend::from(arm.lp.get());
-  if (engine) engine->enableCleanup(beersLp);
+  const bool engine = routesOf(arm.lp.get()) != nullptr;
+  if (engine) h->enableCleanupLane(beersLp);
   if (arm.lp->loadModel(model.lp) == LpReturn::kError) return false;
-  if (engine) engine->enableCleanup(beersLp);
+  if (engine) h->enableCleanupLane(beersLp);
   arm.model = &model;
   arm.cl = model.lp.col_lower;
   arm.cu = model.lp.col_upper;
@@ -468,10 +468,10 @@ void runCall(ArmLp& arm, const Call& c, CallOut& out, bool measureOnly) {
   req.start = LpStart::kWarm;
   // Per-call engine counters (Beers LP arm)
   const beers::lp::DualSimplex* eng = nullptr;
-  if (const BeersLpBackend* h = BeersLpBackend::from(arm.lp.get())) eng = h->cleanupEngine();
+  if (const BeersLpRoutes* h = routesOf(arm.lp.get())) eng = h->cleanupEngine();
   long long c0It = 0, c0Prim = 0, c0Entry = 0, c0Cost = 0, l0It = 0;
   auto laneIts = [&]() -> long long {
-    const BeersLpBackend* h = BeersLpBackend::from(arm.lp.get());
+    const BeersLpRoutes* h = routesOf(arm.lp.get());
     return h ? (long long)h->cleanupStats().iterations : 0;
   };
   if (eng) {
@@ -565,7 +565,7 @@ void runCall(ArmLp& arm, const Call& c, CallOut& out, bool measureOnly) {
       double cx = 0;
       for (size_t j = 0; j < x.size(); ++j) cx += arm.cost[j] * x[j];
       std::fprintf(stderr, "  reported obj %.12g  c^T x (mirror costs) %.12g\n", res.objective, cx);
-      if (const BeersLpBackend* h = BeersLpBackend::from(arm.lp.get()))
+      if (const BeersLpRoutes* h = routesOf(arm.lp.get()))
         if (const beers::lp::DualSimplex* ds = h->cleanupEngine())
           for (int j = 0; j < ds->numCol(); ++j)
             if (ds->colCost(j) != arm.cost[size_t(j)])
@@ -629,7 +629,7 @@ void runArm(ArmRun& arm, const std::vector<Model>& models, const std::vector<Cal
     };
     auto harvest = [&](ArmLp& a) {
       if (!a.lp || rep != 0) return;
-      const BeersLpBackend* h = BeersLpBackend::from(a.lp.get());
+      const BeersLpRoutes* h = routesOf(a.lp.get());
       if (!h) return;
       const auto& s = h->cleanupStats();
       arm.lane.solves += s.solves; arm.lane.warm += s.warm; arm.lane.cold += s.cold;

@@ -18,7 +18,8 @@
 #include "catch.hpp"
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpSolverInterface.h"
-#include "beers/lp_iface/BeersLpBackend.h"
+#include "beers/lp_iface/LpRouteTally.h"
+#include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersSimplex.h"
 #include "lp_data/HighsSimplex.h"
 #include "beers/mip/HighsAuxiliarySolve.h"
@@ -603,21 +604,22 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   std::unique_ptr<LpSolverInterface> plain = createLpSolver(LpNodeEngine::kNone);
   REQUIRE(plain != nullptr);
   REQUIRE(plain->kind() == LpBackendKind::kDefault);
-  REQUIRE(plain->standardSolver() == plain.get());
-  // The engine composite reports its own kind over the adapter.
-  std::unique_ptr<LpSolverInterface> composite =
+  // With the node engine it is the adapter too, its solver object's class
+  // taking the engine's routes.
+  std::unique_ptr<LpSolverInterface> routed =
       createLpSolver(LpNodeEngine::kBeersLp);
-  REQUIRE(composite != nullptr);
-  REQUIRE(composite->kind() == LpBackendKind::kBeersLp);
-  REQUIRE(composite->standardSolver()->kind() == LpBackendKind::kDefault);
+  REQUIRE(routed != nullptr);
+  REQUIRE(routed->kind() == LpBackendKind::kDefault);
+  REQUIRE(HighsLpBackend::from(routed.get())->routeClass().lanes ==
+          (kBeersSimplexLaneStates | kBeersSimplexLaneCleanup));
+  REQUIRE(HighsLpBackend::from(plain.get())->routeClass().lanes ==
+          kBeersSimplexLaneNone);
 
   std::unique_ptr<LpSolverInterface> highs =
       createLpSolver();
   REQUIRE(highs != nullptr);
-  // The default wraps the adapter in the node-engine composite; its
-  // standard backend is the adapter.
-  REQUIRE(highs->kind() == LpBackendKind::kBeersLp);
-  REQUIRE(highs->standardSolver()->kind() == LpBackendKind::kDefault);
+  // The default is the adapter with the node engine's class.
+  REQUIRE(highs->kind() == LpBackendKind::kDefault);
   // Backend-specific access goes through kind() and the concrete class.
   REQUIRE(HighsLpBackend::from(highs.get()) != nullptr);
   REQUIRE(HighsLpBackend::from(static_cast<LpSolverInterface*>(nullptr)) ==
@@ -653,16 +655,16 @@ TEST_CASE("LpIfaceSimplexSolverOption", "[lp_iface]") {
   {
     std::unique_ptr<LpSolverInterface> lp =
         createRoutedLpSolver(highs.getOptions());
-    REQUIRE(lp->kind() == LpBackendKind::kBeersLp);
-    REQUIRE(BeersLpBackend::from(lp.get())->cleanupEnabled());
+    REQUIRE(lp->kind() == LpBackendKind::kDefault);
+    REQUIRE(routesOf(lp.get())->cleanupEnabled());
   }
   REQUIRE(highs.setOptionValue("bilevel_node_lp_cleanup_lane", false) ==
           HighsStatus::kOk);
   {
     std::unique_ptr<LpSolverInterface> lp =
         createRoutedLpSolver(highs.getOptions());
-    REQUIRE(lp->kind() == LpBackendKind::kBeersLp);
-    REQUIRE(!BeersLpBackend::from(lp.get())->cleanupEnabled());
+    REQUIRE(lp->kind() == LpBackendKind::kDefault);
+    REQUIRE(!routesOf(lp.get())->cleanupEnabled());
   }
   REQUIRE(highs.setOptionValue("bilevel_simplex_solver", "highs") ==
           HighsStatus::kOk);
@@ -671,6 +673,293 @@ TEST_CASE("LpIfaceSimplexSolverOption", "[lp_iface]") {
   REQUIRE(lpNodeEngineFromOptions(highs.getOptions()) == LpNodeEngine::kNone);
   REQUIRE(createRoutedLpSolver(highs.getOptions())->kind() ==
           LpBackendKind::kDefault);
+}
+
+// A routed LP (createRoutedLpSolver) solves by the engine alone under
+// beers-lp and by the built-in alone under highs: the process tally's
+// built-in count stays 0 under the first, its engine counts (route offers,
+// engine workspaces, engine solves in solver objects) stay 0 under the
+// second.  A routed request leaves the options as they were.
+TEST_CASE("LpIfaceRoutedSolveCounts", "[lp_iface]") {
+  for (const char* selector : {"beers-lp", "highs"}) {
+    INFO("selector " << selector);
+    const bool engine = std::string(selector) == "beers-lp";
+    Highs host;
+    host.setOptionValue("output_flag", false);
+    REQUIRE(host.setOptionValue("bilevel_simplex_solver", selector) ==
+            HighsStatus::kOk);
+    std::unique_ptr<LpSolverInterface> lp =
+        createRoutedLpSolver(host.getOptions());
+    REQUIRE(lp->loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
+    const HighsOptions before = HighsLpBackend::from(lp.get())->highs().getOptions();
+    LpRouteCounts c0, c1;
+    lpRouteTallyRead(c0);
+    LpSolveResult result;
+    LpSolveRequest request;
+    request.hints = kLpHintBilevelPairTree;
+    request.time_limit = 100.0;
+    request.iteration_limit = 100000;
+    request.objective_cutoff = 1e9;
+    request.method = LpMethod::kDualSimplex;
+    REQUIRE(lp->solve(request, result) == LpReturn::kOk);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    const double optimum = result.objective;
+    for (LpIndex j = 0; j < 8; ++j) {
+      // a node's bound change and its re-solve, then the parent's bounds
+      LpModel model;
+      REQUIRE(lp->getModel(model) == LpReturn::kOk);
+      const double lower = model.col_lower[j], upper = model.col_upper[j];
+      const double mid = std::isfinite(upper) ? 0.5 * (lower + upper)
+                                              : lower + 1.0;
+      REQUIRE(lp->changeColBounds(1, &j, &lower, &mid) == LpReturn::kOk);
+      REQUIRE(lp->solve(request, result) != LpReturn::kError);
+      REQUIRE(lp->changeColBounds(1, &j, &lower, &upper) == LpReturn::kOk);
+      REQUIRE(lp->solve(request, result) == LpReturn::kOk);
+      REQUIRE(result.status == LpStatus::kOptimal);
+      REQUIRE(std::abs(result.objective - optimum) <=
+              1e-7 * (1.0 + std::abs(optimum)));
+    }
+    // A reader's reference stays valid and unchanged while the other
+    // vectors are read, the duals formed or made mutable (the lazy export
+    // never moves a vector a reader holds)
+    {
+      const std::vector<double>& x = lp->colValues();
+      const std::vector<double> x_copy = x;
+      const std::vector<double>& y = lp->rowDuals();
+      const std::vector<double> y_copy = y;
+      (void)lp->colDuals();
+      (void)lp->rowValues();
+      std::vector<double>& z = lp->mutableColDuals();
+      REQUIRE(z.size() == size_t(lp->numCols()));
+      REQUIRE(x == x_copy);
+      REQUIRE(y == y_copy);
+      REQUIRE(lp->colValues() == x_copy);
+    }
+    lpRouteTallyRead(c1);
+    int64_t offered = 0;
+    for (int k = 0; k < kLpRouteClassCount; ++k)
+      offered += c1.cls[k].offered - c0.cls[k].offered;
+    const int64_t builtin = c1.builtin_simplex_solves - c0.builtin_simplex_solves;
+    const int64_t seam = c1.seam_simplex_solves - c0.seam_simplex_solves;
+    const int64_t loads = c1.workspace_loads - c0.workspace_loads;
+    if (engine) {
+      REQUIRE(builtin == 0);
+      REQUIRE(offered > 0);
+    } else {
+      REQUIRE(builtin > 0);
+      REQUIRE(offered == 0);
+      REQUIRE(seam == 0);
+      REQUIRE(loads == 0);
+    }
+    // The request's limits, method and cutoff never reached the options
+    const HighsOptions& after = HighsLpBackend::from(lp.get())->highs().getOptions();
+    REQUIRE(after.time_limit == before.time_limit);
+    REQUIRE(after.objective_bound == before.objective_bound);
+    REQUIRE(after.simplex_iteration_limit == before.simplex_iteration_limit);
+    REQUIRE(after.simplex_strategy == before.simplex_strategy);
+    REQUIRE(after.solver == before.solver);
+    REQUIRE(after.presolve == before.presolve);
+  }
+}
+
+// After a routed answer the engine's routes may drop their states without
+// a new solve (an in-place rewrite of the LP, an option change, an
+// external change).  What a reader then sees must be what the built-in's
+// reader sees: the answer of the last solve with its validity and status,
+// never an older solve's vectors under the last answer's flags.
+TEST_CASE("LpIfaceRoutedAnswerSurvivesDrop", "[lp_iface]") {
+  struct Seen {
+    bool primal, dual;
+    LpStatus status;
+    std::vector<double> x, y, x_solved;
+  };
+  auto run = [](const char* selector, int how) {
+    Highs host;
+    host.setOptionValue("output_flag", false);
+    REQUIRE(host.setOptionValue("bilevel_simplex_solver", selector) ==
+            HighsStatus::kOk);
+    std::unique_ptr<LpSolverInterface> lp =
+        createRoutedLpSolver(host.getOptions());
+    REQUIRE(lp->loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
+    LpSolveRequest request;
+    request.hints = kLpHintBilevelPairTree;
+    request.method = LpMethod::kDualSimplex;
+    LpSolveResult result;
+    REQUIRE(lp->solve(request, result) == LpReturn::kOk);
+    // a node: one bound moved, re-solved warm (the routes answer it)
+    LpModel model;
+    REQUIRE(lp->getModel(model) == LpReturn::kOk);
+    const LpIndex j = 0;
+    const double lower = model.col_lower[j];
+    const double upper = lower + 1.0;
+    REQUIRE(lp->changeColBounds(1, &j, &lower, &upper) == LpReturn::kOk);
+    REQUIRE(lp->solve(request, result) == LpReturn::kOk);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    const std::vector<double> x_solved = lp->colValues();
+    HighsLpBackend* hb = HighsLpBackend::from(lp.get());
+    if (how == 0) {
+      // an in-place rewrite of the objective offset, reported
+      hb->highs().changeObjectiveOffset(hb->highs().getLp().offset_);
+      lp->notifyExternalChange(kLpExternalChangeCosts);
+    } else if (how == 1) {
+      REQUIRE(hb->setHighsOptionValue("random_seed", HighsInt{7}) ==
+              HighsStatus::kOk);
+    } else {
+      lp->notifyExternalChange(kLpExternalChangeOptions);
+    }
+    Seen seen;
+    seen.primal = lp->primalValuesValid();
+    seen.dual = lp->dualValuesValid();
+    LpSolveResult state;
+    lp->currentSolveState(state);
+    seen.status = state.status;
+    seen.x = lp->colValues();
+    seen.y = lp->rowDuals();
+    seen.x_solved = x_solved;
+    return seen;
+  };
+  for (int how = 0; how < 3; ++how) {
+    INFO("change " << how);
+    const Seen engine = run("beers-lp", how);
+    const Seen builtin = run("highs", how);
+    REQUIRE(engine.primal == builtin.primal);
+    REQUIRE(engine.dual == builtin.dual);
+    REQUIRE(engine.status == builtin.status);
+    REQUIRE(engine.x.size() == builtin.x.size());
+    // where the built-in still reads its answer, the engine's reader reads
+    // the answer of the same solve (the two may be different optimal
+    // vertices)
+    if (builtin.primal) {
+      REQUIRE(builtin.x == builtin.x_solved);
+      REQUIRE(engine.x == engine.x_solved);
+    }
+  }
+}
+
+// The routes refuse only what the composite LP backend refused (a callback
+// chain, a crossed bound): an object that would not skip its skeleton for
+// another reason (log output on, no warm start, a run() whose thread count
+// is not the calling thread's scheduler size, as a fixed-thread auxiliary
+// LP at more than one thread) still has its hinted re-solves answered by
+// the engine's routes.
+TEST_CASE("LpIfaceRoutesAnswerWithoutTheDirectPath", "[lp_iface]") {
+  ensureScheduler();
+  const int attached = highs::parallel::attached_num_threads();
+  for (int variant = 0; variant < 3; ++variant) {
+    if (variant == 2 && attached <= 1) continue;
+    INFO("variant " << variant);
+    Highs host;
+    host.setOptionValue("output_flag", false);
+    REQUIRE(host.setOptionValue("bilevel_simplex_solver", "beers-lp") ==
+            HighsStatus::kOk);
+    std::unique_ptr<LpSolverInterface> lp =
+        createRoutedLpSolver(host.getOptions());
+    HighsLpBackend* hb = HighsLpBackend::from(lp.get());
+    REQUIRE(hb != nullptr);
+    if (variant == 0) {
+      LpSettings settings;
+      settings.output = LpToggle::kOn;
+      REQUIRE(lp->configure(settings) == LpReturn::kOk);
+      hb->setHighsOptionValue("log_to_console", false);
+    } else if (variant == 1) {
+      REQUIRE(hb->setHighsOptionValue("use_warm_start", false) ==
+              HighsStatus::kOk);
+    } else {
+      LpSettings settings;
+      settings.threads = LpThreads::kFixed;
+      settings.num_threads = attached == 2 ? 3 : 2;
+      REQUIRE(lp->configure(settings) == LpReturn::kOk);
+      hb->setEntry(HighsLpEntry::kRun);
+    }
+    REQUIRE(lp->loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
+    LpSolveRequest request;
+    request.hints = kLpHintBilevelPairTree;
+    request.method = LpMethod::kDualSimplex;
+    LpSolveResult result;
+    LpRouteCounts c0, c1;
+    lpRouteTallyRead(c0);
+    // the first solve and three node re-solves after a bound change
+    REQUIRE(lp->solve(request, result) != LpReturn::kError);
+    for (LpIndex j = 0; j < 3; ++j) {
+      LpModel model;
+      REQUIRE(lp->getModel(model) == LpReturn::kOk);
+      const double lower = model.col_lower[j];
+      const double upper = lower + 2.0;
+      REQUIRE(lp->changeColBounds(1, &j, &lower, &upper) == LpReturn::kOk);
+      REQUIRE(lp->solve(request, result) != LpReturn::kError);
+      REQUIRE(result.route == LpSolveRoute::kSpecialised);
+    }
+    lpRouteTallyRead(c1);
+    REQUIRE(c1.builtin_simplex_solves == c0.builtin_simplex_solves);
+  }
+}
+
+// A repair of sub-tolerance bound crossings by the object's solve is a
+// bound edit, not a new LP: the engine's routes keep their workspace (no
+// reload at the next routed solve).
+TEST_CASE("LpIfaceBoundRepairKeepsRouteState", "[lp_iface]") {
+  Highs host;
+  host.setOptionValue("output_flag", false);
+  REQUIRE(host.setOptionValue("bilevel_simplex_solver", "beers-lp") ==
+          HighsStatus::kOk);
+  std::unique_ptr<LpSolverInterface> lp =
+      createRoutedLpSolver(host.getOptions());
+  REQUIRE(lp->loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
+  LpSolveRequest request;
+  request.hints = kLpHintBilevelPairTree;
+  request.method = LpMethod::kDualSimplex;
+  LpSolveResult result;
+  REQUIRE(lp->solve(request, result) == LpReturn::kOk);
+  LpModel model;
+  REQUIRE(lp->getModel(model) == LpReturn::kOk);
+  LpIndex j = 0;
+  while (j < model.num_col && !(std::isfinite(model.col_lower[j]))) ++j;
+  REQUIRE(j < model.num_col);
+  const double lower = model.col_lower[j], upper = model.col_upper[j];
+  // a node solve that settles the routes' workspace
+  const double up1 = lower + 1.0;
+  REQUIRE(lp->changeColBounds(1, &j, &lower, &up1) == LpReturn::kOk);
+  REQUIRE(lp->solve(request, result) == LpReturn::kOk);
+  LpRouteCounts c0, c1;
+  lpRouteTallyRead(c0);
+  // a crossing below the primal feasibility tolerance: the object's solve
+  // repairs it in place
+  const double crossed = lower - 1e-9;
+  REQUIRE(lp->changeColBounds(1, &j, &lower, &crossed) == LpReturn::kOk);
+  REQUIRE(lp->solve(request, result) != LpReturn::kError);
+  // back to the node's bounds: a warm routed solve on the same workspace
+  REQUIRE(lp->changeColBounds(1, &j, &lower, &up1) == LpReturn::kOk);
+  REQUIRE(lp->solve(request, result) == LpReturn::kOk);
+  REQUIRE(result.route == LpSolveRoute::kSpecialised);
+  lpRouteTallyRead(c1);
+  REQUIRE(c1.workspace_loads == c0.workspace_loads);
+  (void)upper;
+}
+
+// The object's simplex work counters stay monotone when the selector
+// rebuilds its simplex solver.
+TEST_CASE("LpIfaceWorkCountersAcrossRebuild", "[lp_iface]") {
+  ensureScheduler();
+  ProfilingHolder holder;
+  Highs h;
+  h.setOptionValue("output_flag", false);
+  REQUIRE(h.setOptionValue("bilevel_simplex_solver", "beers-lp") ==
+          HighsStatus::kOk);
+  REQUIRE(h.passModel(ifaceAdlittle()) != HighsStatus::kError);
+  REQUIRE(h.run() == HighsStatus::kOk);
+  const double t1 = h.cumulativeSyntheticTick();
+  REQUIRE(t1 > 0);
+  REQUIRE(h.setOptionValue("bilevel_simplex_solver", "highs") ==
+          HighsStatus::kOk);
+  REQUIRE(h.cumulativeSyntheticTick() >= t1);
+  h.clearSolver();
+  REQUIRE(h.run() == HighsStatus::kOk);
+  const double t2 = h.cumulativeSyntheticTick();
+  REQUIRE(t2 >= t1);
+  REQUIRE(h.setOptionValue("bilevel_simplex_solver", "beers-lp") ==
+          HighsStatus::kOk);
+  REQUIRE(h.cumulativeSyntheticTick() >= t2);
+  (void)holder;
 }
 
 TEST_CASE("LpIfaceForwardingBitwise", "[lp_iface]") {
@@ -4267,7 +4556,6 @@ TEST_CASE("LpIfaceConformanceClone", "[lp_iface]") {
     std::unique_ptr<LpSolverInterface> copy = be->clone();
     REQUIRE(copy != nullptr);
     REQUIRE(copy->kind() == be->kind());
-    REQUIRE(copy->standardSolver()->kind() == kind);
     REQUIRE(copy->effort() == 0.0);
     REQUIRE(copy->dualFeasibilityTolerance() == 1e-8);
     LpModel a, b;

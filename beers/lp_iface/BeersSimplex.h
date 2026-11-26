@@ -21,9 +21,13 @@
 //    phase 1 and 2). A dual path that gives up is tried once more by the
 //    primal simplex; what is still not answered comes back unanswered
 //    (model status kUnknown), never from another solver.
-//  - resolve: the direct path when the object admits it (a lean wrapper
-//    that holds every part of the answer back, exported on demand), else
-//    the object's skeleton.
+//  - resolve: a hinted request of an LP object whose class takes it goes
+//    to the engine's routes (BeersLpRoutes: the node route with its kept
+//    states, start store and edit log, the cleanup lane, the cold route
+//    behind the LP presolve), which answer it from their retained states
+//    or leave it unanswered; any other request takes the direct path when
+//    the object admits it (a lean wrapper that holds every part of the
+//    answer back, exported on demand), else the object's skeleton.
 //  - basis install and repair (an alien or inexact basis is repaired by
 //    the engine's factor), basis solves, rows of B^-1, the basis
 //    condition, Farkas and primal rays, the saved iterate, work clocks.
@@ -37,6 +41,7 @@
 #include <vector>
 
 #include "beers/lp_iface/BeersLpEditLog.h"
+#include "beers/lp_iface/BeersLpRoutes.h"
 #include "beers/lp_iface/LpSolverTypes.h"
 #include "lp_data/BeersSimplexSolver.h"
 #include "lp_data/HStruct.h"
@@ -74,12 +79,14 @@ class BeersSimplex : public BeersSimplexSolver {
                     const HighsIndexCollection& deleted) override;
   void onDeleteRows(const HighsLp& lp,
                     const HighsIndexCollection& deleted) override;
-  void onChangeCosts(const HighsLp& lp,
-                     const HighsIndexCollection& changed) override;
+  void onChangeCosts(const HighsLp& lp, const HighsIndexCollection& changed,
+                     const HighsInt* order) override;
   void onChangeColBounds(const HighsLp& lp, const HighsBasis& basis,
-                         const HighsIndexCollection& changed) override;
+                         const HighsIndexCollection& changed,
+                         const HighsInt* order) override;
   void onChangeRowBounds(const HighsLp& lp, const HighsBasis& basis,
-                         const HighsIndexCollection& changed) override;
+                         const HighsIndexCollection& changed,
+                         const HighsInt* order) override;
   void onChangeCoefficient(const HighsLp& lp, HighsInt row, HighsInt col,
                            double value) override;
   void onScaleCol(const HighsLp& lp, HighsInt col,
@@ -101,7 +108,7 @@ class BeersSimplex : public BeersSimplexSolver {
   double basisCondition(const HighsLp& lp, bool exact,
                         bool report) const override;
 
-  HighsRayRecord& dualRayRecord() override { return dual_ray_; }
+  HighsRayRecord& dualRayRecord() override;
   HighsRayRecord& primalRayRecord() override { return primal_ray_; }
   void clearRayRecords() override;
 
@@ -109,6 +116,7 @@ class BeersSimplex : public BeersSimplexSolver {
   void putIterate() override;
   HighsStatus getIterate(HighsLp& lp, HighsBasis& basis) override;
   const double* dualEdgeWeights() const override { return nullptr; }
+  // (no steepest-edge claim of the engine: the routes' states hold none)
   const std::vector<double>& primalPhase1Dual() const override {
     return no_phase1_dual_;
   }
@@ -117,7 +125,9 @@ class BeersSimplex : public BeersSimplexSolver {
   HighsStatus ranging(HighsLpSolverObject& solver_object,
                       HighsRanging& ranging) override;
 
-  double cumulativeSyntheticTick() const override { return ticks_; }
+  double cumulativeSyntheticTick() const override {
+    return ticks_ + route_ticks_;
+  }
   double cumulativeBuildSyntheticTick() const override { return build_ticks_; }
   double cumulativeScanWork() const override { return 0; }
   const HighsSimplexStats& stats() const override { return no_stats_; }
@@ -125,6 +135,44 @@ class BeersSimplex : public BeersSimplexSolver {
 
   bool retainedDataOk(const HighsLp& lp) const override;
   bool factorRowCompatible(HighsInt num_row) const override;
+
+  void bind(const BeersSimplexObject& object) override;
+  void setClass(const BeersSimplexClass& cls) override;
+  bool takesHints(uint32_t hints) const override;
+  const BeersSimplexAnswerNote& answerNote() const override { return note_; }
+  const std::vector<double>* answerVector(int which) const override;
+  bool answerObjective(double& value) const override;
+  std::vector<double>* mutableAnswerVector(int which) override;
+  bool basisTag(BeersSimplexStartTag& tag, bool& held) override;
+  void beginBasisOffer(const BeersSimplexStartTag& tag,
+                       const HighsBasis& basis) override;
+  void endBasisOffer() override;
+  void keepStart(BeersSimplexStartTag& tag) override;
+  void releaseStart(const BeersSimplexStartTag& tag) override;
+  void preferStart(const BeersSimplexStartTag& tag) override;
+  size_t retainedBytes() const override;
+  HighsStatus putRetainedIterate(uint32_t hints) override;
+  bool retainedIterateSaved() const override;
+  void deferDualExport() override;
+  void shareFrom(BeersSimplexSolver& source) override;
+  void dropRetainedStates() override;
+  bool hasIterateToPut() const override;
+  uint8_t partsKeptAcrossEdits() const override { return routes_pending_; }
+  bool basisInverseRowDense(const HighsLp& lp, HighsInt row,
+                            double* row_vector, HighsStatus& status) override;
+  bool reducedRow(const HighsLp& lp, HighsInt row,
+                  const double* basis_inverse_row, double* row_vector,
+                  HighsInt* num_nz, HighsInt* indices,
+                  HighsStatus& status) override;
+  bool reducedColumn(const HighsLp& lp, HighsInt col, double* col_vector,
+                     HighsInt* num_nz, HighsInt* indices,
+                     HighsStatus& status) override;
+
+  // The engine's routes of this LP object (null while its class takes no
+  // hinted request); for the adapter's reports, the request dump and
+  // tests.
+  BeersLpRoutes* routes() { return routes_.get(); }
+  const BeersLpRoutes* routes() const { return routes_.get(); }
 
   // For inspection (tests and the route tally): what this implementation
   // did so far.
@@ -143,6 +191,8 @@ class BeersSimplex : public BeersSimplexSolver {
     int64_t primal_retries = 0;  // dual paths retried by the primal simplex
     int64_t repairs = 0;     // bases installed or repaired for the object
     int64_t iterations = 0;
+    int64_t routed = 0;      // resolves the routes answered or declined
+    int64_t route_passes = 0;  // hinted resolves the routes left to this one
   };
   const Counts& counts() const { return counts_; }
 
@@ -177,9 +227,130 @@ class BeersSimplex : public BeersSimplexSolver {
   bool basisIsEngineState(const HighsBasis& basis) const;
   // The work clock follows the engine's iteration work.
   void chargeWork();
+  // The direct path of resolve (a lean wrapper that holds every part of
+  // the answer back).
+  HighsStatus directResolve(BeersSimplexResolveState& state,
+                            const BeersSimplexRequest& request);
+  // A basis installed on the engine for the object: an alien or inexact
+  // one completed and repaired by the engine's factor (statuses written
+  // back), an exact one factored as it is.
+  HighsStatus installBasis(const HighsLp& lp, const HighsOptions& options,
+                           HighsBasis& basis);
+  // The engine's own factor of the object's incumbent LP (not the routes').
+  bool ownInvert() const;
+  // A basis set from outside offered to the routes (the object installs
+  // it when they do not take it).
+  bool offerBasisToRoutes(const HighsBasis& basis);
   void noteEdits(int kind, const HighsLp& lp,
                  const HighsIndexCollection& changed);
   void structuralEdit();
+
+  // ---- The routes (BeersLpRoutes) over the object ----
+  class Host;
+  friend class Host;
+  // The routes' tolerance bookkeeping: a change of the object's
+  // feasibility tolerances since the last call is a settings change
+  // (BeersLpRoutes::noteTolerances), applied before the next routed work.
+  void syncTolerances();
+  // The object's parts follow the routes' state: the basis the routes
+  // hold is pending (the host's store kept apart, store_), the vectors and
+  // validity flags they answer are pending; what they let go of is the
+  // object's own again (the store written back into the basis).
+  void syncObject();
+  // The routes answered or declined: the object's model status, info and
+  // flags from their result.
+  void writeRouteAnswer(BeersLpRoutes::Outcome outcome,
+                        const LpSolveResult& result,
+                        BeersSimplexResolveState& state);
+  // The host's basis store: the object's basis, or store_ while the routes
+  // hold the object's basis.
+  const HighsBasis& storeBasis() const {
+    return routes_hold_basis_ ? store_ : *basis_;
+  }
+  LpReturn setStoreBasis(const LpBasis& basis);
+  // The HiGHS rules an edit applies to a basis, applied to store_ while it
+  // is kept apart (the object applies them to its own basis).
+  void storeBoundEdit(const HighsIndexCollection& changed, bool cols);
+  void heldBoundEdit(const HighsIndexCollection& changed, bool cols);
+  // The object's skeleton or direct path for a request the routes did not
+  // take (the host's own solve), with its tallies.
+  HighsStatus hostSolve(BeersSimplexResolveState& state,
+                        const BeersSimplexRequest& request,
+                        const BeersLpRoutes::HostSolve& host_solve);
+  HighsStatus ownResolve(BeersSimplexResolveState& state,
+                         const BeersSimplexRequest& request);
+  // The object's members (bind).
+  Highs* highs_ = nullptr;
+  HighsLp* lp_ = nullptr;
+  const HighsOptions* options_ = nullptr;
+  HighsModelStatus* model_status_ = nullptr;
+  HighsSolution* solution_ = nullptr;
+  HighsBasis* basis_ = nullptr;
+  uint8_t* pending_ = nullptr;
+  double* presolve_work_ = nullptr;
+  BeersSimplexClass class_;
+  std::unique_ptr<Host> host_;
+  std::unique_ptr<BeersLpRoutes> routes_;
+  BeersSimplexAnswerNote note_;
+  // The completed request of the resolve in progress (its work clock),
+  // and whether the last request's caller needs its callback to see every
+  // iteration.
+  const BeersSimplexRequest* request_ = nullptr;
+  bool callback_required_ = false;
+  // Export the routes' vectors of the last answer into the object before
+  // a drop of their states the object announces.
+  void keepRoutedAnswer();
+  // A structural edit hook in progress: the dimensions before the edit
+  // (-1: none) and a basis the routes handed over meanwhile, which waits
+  // for the edit's basis rule (beginEdit / endEdit)
+  HighsInt edit_rows_ = -1, edit_cols_ = -1;
+  bool handed_in_edit_ = false;
+  LpBasis handed_;
+  void beginEdit(HighsInt rows, HighsInt cols);
+  template <class Rule>
+  void endEdit(Rule rule);
+
+ public:
+  void onBoundsRepaired(const HighsLp& lp, const HighsBasis& basis,
+                        const std::vector<HighsInt>& cols,
+                        const std::vector<HighsInt>& rows) override;
+
+ private:
+  // The engine's charge for the routes' work (part of the tick clock).
+  double route_ticks_ = 0;
+  double seen_primal_tolerance_ = -1, seen_dual_tolerance_ = -1;
+  // The routes hold the object's basis (it is pending); the host's store
+  // is store_ then.
+  bool routes_hold_basis_ = false;
+  HighsBasis store_;
+  // The neutral form of a basis offered to the routes (capacity kept
+  // between offers)
+  LpBasis offered_;
+  // The routes' basis on its way to the object's (exportParts; capacity
+  // kept between exports)
+  LpBasis exported_;
+  // Parts pending because the routes answer them (the others pending are
+  // the direct path's held parts).
+  uint8_t routes_pending_ = 0;
+  // A setBasis in progress: the tag that came with it, whether the routes
+  // were offered the basis already (an alien basis's install), and the
+  // store as it was before the object replaced its basis.
+  BeersSimplexStartTag offered_tag_;
+  bool basis_offered_ = false;
+  bool basis_taken_ = false;
+  // Basis writes into the host's store are void (they are superseded by
+  // the object's own: a basis set from outside, a cleared solver).
+  bool store_writes_void_ = false;
+  // Retained states are kept through a clear this implementation makes
+  // itself (a cold start of the host's own solve).
+  bool keep_retained_ = false;
+  // The cold route's LP presolve (BeersLpRouteHost::reduceModel).
+  struct Reduction;
+  std::unique_ptr<Reduction> reduction_;
+  // The Farkas multipliers of the routes' answer, read once per ray
+  // query (dualRayRecord / dualRaySparse).
+  LpSparseVector route_ray_;
+  bool route_ray_held_ = false;
 
   std::unique_ptr<beers::lp::DualSimplex> ds_;
   // The LP the engine holds and what its load depended on.

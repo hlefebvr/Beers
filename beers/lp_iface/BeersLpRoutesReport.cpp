@@ -5,8 +5,8 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file lp_iface/BeersLpBackendReport.cpp
- * @brief BeersLpBackend::reportRoutes: the engine lanes' report lines
+/**@file lp_iface/BeersLpRoutesReport.cpp
+ * @brief BeersLpRoutes::reportRoutes: the engine lanes' report lines
  * (BEERS_LP_NODE_LP_REPORT), one field list per line.
  *
  * Every line is "NAME key=value ...".  The keys are the ones the evaluation
@@ -102,7 +102,7 @@ class Line {
 
 }  // namespace lp_iface_beers_lp_report
 
-void BeersLpBackend::reportRoutes() {
+void BeersLpRoutes::reportRoutes() {
   using lp_iface_beers_lp_report::Line;
   if (reported_) return;
   reported_ = true;

@@ -9,8 +9,8 @@
  * @brief The BEERS_LP_DUMP hook and the dump file format (LpRequestDump.h).
  *
  * The hook reads two backend-specific facts through the concrete classes
- * (the standard backend's option deviations and solve entry, the
- * composite's route counters), both through side-effect-free const
+ * (the backend's option deviations and solve entry, the engine routes'
+ * counters), both through side-effect-free const
  * accessors; everything else goes through the neutral interface.
  */
 #include "beers/lp_iface/LpRequestDump.h"
@@ -24,7 +24,7 @@
 #include <cstring>
 #include <mutex>
 
-#include "beers/lp_iface/BeersLpBackend.h"
+#include "beers/lp_iface/BeersLpRoutes.h"
 #include "beers/lp_iface/BeersLpCleanupLane.h"
 #include "beers/lp_iface/BeersLpRoute.h"
 #include "beers/lp_iface/HighsLpBackend.h"
@@ -669,7 +669,8 @@ void lpRequestDumpBefore(const LpSolverInterface& lp,
                path.c_str(), d.class_name.c_str(), (long long)occurrence,
                (long long)serial, int(d.model.num_col), int(d.model.num_row),
                (long long)d.model.a_index.size(), d.basis.valid ? 1 : 0);
-  if (const BeersLpBackend* c = BeersLpBackend::from(&lp)) {
+  const HighsLpBackend* backend = HighsLpBackend::from(&lp);
+  if (const BeersLpRoutes* c = backend ? backend->routes() : nullptr) {
     ticket.composite = true;
     const BeersLpNodeStats& ns = c->nodeStats();
     ticket.node_accepted = ns.accepted;
@@ -707,7 +708,8 @@ void lpRequestDumpAfter(const LpSolverInterface& lp,
   o.work = result.work;
   o.seconds = result.seconds;
   o.route = result.route;
-  if (const BeersLpBackend* c = BeersLpBackend::from(&lp)) {
+  const HighsLpBackend* backend = HighsLpBackend::from(&lp);
+  if (const BeersLpRoutes* c = backend ? backend->routes() : nullptr) {
     o.engine_flags |= kLpDumpComposite;
     const BeersLpNodeStats& ns = c->nodeStats();
     const BeersLpCleanupStats& cs = c->cleanupStats();

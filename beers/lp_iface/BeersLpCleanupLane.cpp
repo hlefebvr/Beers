@@ -1,4 +1,4 @@
-// Private to BeersLpBackend: the cleanup lane (see BeersLpCleanupLane.h).
+// Private to BeersLpRoutes: the cleanup lane (see BeersLpCleanupLane.h).
 // MIT License.
 #include "beers/lp_iface/BeersLpCleanupLane.h"
 
@@ -427,7 +427,7 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
     it_ewma_ = it_ewma_ > 0 ? 0.875 * it_ewma_ + 0.125 * double(res.iterations)
                             : double(res.iterations);
   if (!answered) {
-    // Unanswered (the composite returns the request without a solution);
+    // Unanswered (the routes return the request without a solution);
     // the lane restarts cold at its next solve, from the basis it reached
     // when it holds one.
     ++stats_.unreliable[int(res.reason)];

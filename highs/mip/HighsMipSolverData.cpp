@@ -29,7 +29,6 @@
 #include "beers/data/env_flag.hpp"
 #include "beers/data/log_layout.hpp"
 #include "lp_data/HighsModelUtils.h"
-#include "beers/lp_iface/BeersLpBackend.h"
 #include "beers/lp_iface/HighsLpBackend.h"
 #include "beers/lp_iface/LpSolverInterface.h"
 #include "beers/mip/HighsComplementarityBranching.h"
@@ -4589,11 +4588,12 @@ static std::unique_ptr<LpSolverInterface> newRepairLp(
           : createLpSolver(LpNodeEngine::kNone);
   if (!lp) return lp;
   selectHostSimplexSolver(*lp, options);
-  if (BeersLpBackend* composite = BeersLpBackend::from(lp.get())) {
-    // The node route alone: the repair LP carries no cleanup hint.
-    composite->enableCleanup(false);
-    composite->setAuxiliaryClass(LpRouteClass::kRepair);
-  }
+  if (HighsLpBackend* routed = HighsLpBackend::from(lp.get()))
+    if (routed->routeClass().lanes != kBeersSimplexLaneNone) {
+      // The node route alone: the repair LP carries no cleanup hint.
+      routed->enableCleanupLane(false);
+      routed->setAuxiliaryClass(LpRouteClass::kRepair);
+    }
   // HiGHS-only set-up: the MIP's minimal solve entry (optimizeLp) and the
   // profiling target it dereferences.
   if (HighsLpBackend* backend = HighsLpBackend::from(lp.get())) {

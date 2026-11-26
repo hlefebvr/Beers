@@ -1,4 +1,4 @@
-// Tests of the node-LP engine composite (BeersLpBackend over the HiGHS LP
+// Tests of the node-LP engine composite (BeersLpKernel over the HiGHS LP
 // backend): the composite's routes and fallbacks, the neutral route surface (hints, kept
 // starts, retained bytes), the checkpoint cache and the cleanup lane, each
 // compared with the native solver on the same LPs.
@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "beers/lp_iface/HighsLpBackend.h"
-#include "beers/lp_iface/BeersLpBackend.h"
+#include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersLpRoute.h"
 #include "beers/lp_iface/BeersLpCleanupLane.h"
 #include "beers/lp_iface/BeersLpStartStore.h"
@@ -28,24 +28,6 @@
 #include "parallel/HighsParallel.h"
 
 namespace {
-// The default composite: Beers LP over the HiGHS adapter, with the
-// adapter's set-up reachable by name.
-class BeersLpKernel : public BeersLpBackend {
- public:
-  BeersLpKernel()
-      : BeersLpBackend(std::unique_ptr<LpSolverInterface>(new HighsLpBackend())) {}
-  HighsLpBackend& native() { return *HighsLpBackend::from(this); }
-  const HighsLpBackend& native() const { return *HighsLpBackend::from(this); }
-  HighsStatus setHighsOptionValue(const std::string& name, double value) {
-    return native().setHighsOptionValue(name, value);
-  }
-  Highs& highs() { return native().highs(); }
-  const Highs& highs() const { return native().highs(); }
-  void setEntry(HighsLpEntry entry) { native().setEntry(entry); }
-  void initializeSingleThreadedProfiling(HighsProfiling* profiling) {
-    native().initializeSingleThreadedProfiling(profiling);
-  }
-};
 void check(bool condition,const std::string& message) {
   if (!condition) throw std::runtime_error(message);
 }
@@ -62,14 +44,14 @@ LpModel smallModel(LpSense sense=LpSense::kMinimize) {
   m.a_value={1,1,2,1,-1,1,1,1};
   return m;
 }
-void setup(BeersLpBackend& b, const LpModel& model, bool enabled) {
+void setup(BeersLpKernel& b, const LpModel& model, bool enabled) {
   b.enableNodeLp(enabled);
   LpSettings settings; settings.method=LpMethod::kDualSimplex;
   settings.presolve=LpToggle::kOff; settings.threads=LpThreads::kSerial;
   check(b.configure(settings)!=LpReturn::kError,"configure");
   check(b.loadModel(model)!=LpReturn::kError,"load");
 }
-LpSolveResult solve(BeersLpBackend& b, bool hint=true) {
+LpSolveResult solve(BeersLpKernel& b, bool hint=true) {
   LpSolveRequest r; r.method=LpMethod::kDualSimplex;
   r.presolve=LpToggle::kOff;
   if (hint) r.hints=kLpHintBilevelPairTree;
@@ -78,7 +60,7 @@ LpSolveResult solve(BeersLpBackend& b, bool hint=true) {
   check(b.solve(r,result)!=LpReturn::kError || result.route==LpSolveRoute::kDeclined,"solve call");
   return result;
 }
-void compare(BeersLpBackend& kernel, BeersLpBackend& reference, const char* label) {
+void compare(BeersLpKernel& kernel, BeersLpKernel& reference, const char* label) {
   const auto accepted_before=kernel.nodeStats().accepted;
   auto a=solve(kernel), b=solve(reference);
   check(a.status==b.status,std::string(label)+": status");
@@ -206,7 +188,7 @@ bool pruned(const LpSolveResult& r,double cutoff) {
   return r.status==LpStatus::kObjectiveCutoff || r.status==LpStatus::kInfeasible ||
       (r.status==LpStatus::kOptimal && r.objective>cutoff);
 }
-LpSolveResult solveWith(BeersLpBackend& b,double cutoff,LpCount iterations=kLpCountInf,
+LpSolveResult solveWith(BeersLpKernel& b,double cutoff,LpCount iterations=kLpCountInf,
                         uint32_t hints=kLpHintBilevelPairTree) {
   LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff;
   r.hints=hints;
@@ -219,7 +201,7 @@ LpSolveResult solveWith(BeersLpBackend& b,double cutoff,LpCount iterations=kLpCo
 // The tree's Farkas consumer (HighsLpRelaxation::storeDualInfProof): w > 0
 // pairs with row upper, w < 0 with row lower; the proof w^T A x <= rhs must
 // be violated by every x in the column box.
-void checkFarkas(BeersLpBackend& b,const char* label,bool strict=true) {
+void checkFarkas(BeersLpKernel& b,const char* label,bool strict=true) {
   bool has_ray=false; LpSparseVector w;
   check(b.getFarkasRay(has_ray,w)==LpReturn::kOk && has_ray,std::string(label)+": ray exported");
   check(b.lastResult().basis_valid,std::string(label)+": basis valid with ray");
@@ -253,7 +235,7 @@ void checkFarkas(BeersLpBackend& b,const char* label,bool strict=true) {
   }
   check(minimum>rhs+1e-9,std::string(label)+": proof min_x w^T A x > rhs");
 }
-void compareSparse(BeersLpBackend& kernel,BeersLpBackend& reference,const char* label,
+void compareSparse(BeersLpKernel& kernel,BeersLpKernel& reference,const char* label,
                    double cutoff=kLpInf,uint32_t hints=kLpHintBilevelPairTree) {
   auto a=solveWith(kernel,cutoff,kLpCountInf,hints), b=solveWith(reference,cutoff,kLpCountInf,hints);
   const std::string l(label);
@@ -308,7 +290,7 @@ void compareSparse(BeersLpBackend& kernel,BeersLpBackend& reference,const char* 
   LpBasis basis; kernel.getBasis(basis); check(basis.valid && basis.exact,l+": valid basis");
 }
 // Basis-matrix exports of the sparse engine equal native's on the same basis.
-void compareExports(BeersLpBackend& kernel,BeersLpBackend& reference,const char* label) {
+void compareExports(BeersLpKernel& kernel,BeersLpKernel& reference,const char* label) {
   LpBasis basis; kernel.getBasis(basis);
   LpBasis plain=basis; plain.payload_backend=LpBackendKind::kNone;
   plain.payload_tags[0]=plain.payload_tags[1]=-1;
@@ -668,18 +650,14 @@ void sparseWorkCharge() {
   const double charged=kernel.effort()-kernel0, native=reference.effort()-reference0;
   check(native>0 && charged>0.05*native && charged<20*native,
         "engine work charge within 20x of native ticks on the same sequence");
-  // Last: the raw accessor synchronizes the native solver.
-  const double nativeTicks=static_cast<const BeersLpKernel&>(kernel).highs().cumulativeSyntheticTick();
-  check(std::fabs(kernel.nodeStats().ticks-(kernel.effort()-nativeTicks))<=
-            1e-6*std::max(1.0,kernel.nodeStats().ticks),
-        "sparse_ticks reports the charged engine work");
-  // The composite keeps the charge in its own clock: the standard
-  // backend's counts only its own solver's work.
-  check(std::fabs(kernel.native().effort()-nativeTicks)<=1e-9*std::max(1.0,nativeTicks),
-        "the standard backend's clock holds no engine work");
-  check(std::fabs(kernel.effort()-(kernel.native().effort()+kernel.nodeStats().ticks))<=
-            1e-6*std::max(1.0,kernel.effort()),
-        "the composite's clock is the standard backend's plus the engine's charge");
+  // The engine books its charge on the solver object's tick clock, which
+  // is the LP's clock: the routes' charge is part of it.
+  const double objectTicks=kernel.highs().cumulativeSyntheticTick();
+  check(std::fabs(kernel.effort()-objectTicks)<=1e-9*std::max(1.0,objectTicks),
+        "the LP's clock is the solver object's tick clock");
+  check(kernel.nodeStats().ticks>0 &&
+            kernel.nodeStats().ticks<=kernel.effort()*(1+1e-9),
+        "sparse_ticks reports the charged engine work, part of the clock");
 }
 
 // Checkpoint cache policy (M4d): the root checkpoint (first of its
@@ -764,7 +742,7 @@ void sparseCachePlunge() {
   check(s.hit_tag==tag+1,"plunge start protected");
 }
 
-// Parent start (BeersLpBackend::BeersLpRoute::parentStart), forced: the node is
+// Parent start (BeersLpRoutes::BeersLpRoute::parentStart), forced: the node is
 // solved from a restored checkpoint (child A, x0 fixed at 0 with reduced
 // cost -1) at bounds where x0 is free above 0, so A's start leaves a
 // wrong-signed unfix of 1e7 tolD; the search named the root state
@@ -1144,7 +1122,7 @@ void cleanupMaximize() {
   lane.enableCleanup(true);
   setup(lane,smallModel(LpSense::kMaximize),true);
   setup(native,smallModel(LpSense::kMaximize),false);
-  auto run=[](BeersLpBackend& b) {
+  auto run=[](BeersLpKernel& b) {
     LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff;
     r.hints=kLpHintBilevelCleanup;
     LpSolveResult result;
@@ -1237,7 +1215,7 @@ void cleanupThenOtherSolve() {
   }
 }
 // The neutral route surface (LpSolverInterface: LpSolveResult::route,
-// saveIterateForHints / hintedIterateSaved / leaveHintedRoute), exercised
+// saveIterateForHints / hintedIterateSaved), exercised
 // through the base class only, as the MIP relaxation uses it; plus clone()
 // carrying the engine switches and a native backend answering nothing.
 // The root route: a root cut loop on random bounded LPs.  The first solve
@@ -1592,7 +1570,7 @@ void neutralRoutes() {
   const uint32_t probe = kLpHintComplProbe | kLpHintBilevelPairTree;
   std::unique_ptr<LpSolverInterface> lp = createLpSolver();
   check(lp != nullptr, "routes: create");
-  BeersLpBackend* hb = BeersLpBackend::from(lp.get());  // set-up only
+  BeersLpKernel* hb = static_cast<BeersLpKernel*>(HighsLpBackend::from(lp.get()));  // set-up only
   setup(*hb, smallModel(), true);
   BeersLpKernel reference;
   setup(reference, smallModel(), false);
@@ -1629,7 +1607,6 @@ void neutralRoutes() {
   check(lp->solve(request, res) != LpReturn::kError &&
         res.route == LpSolveRoute::kSpecialised &&
         std::abs(res.objective - ref.objective) < 1e-7, "routes: re-solve from the checkpoint");
-  lp->leaveHintedRoute();
   request.hints = kLpHintNone;
   check(lp->solve(request, res) != LpReturn::kError && res.route == LpSolveRoute::kStandard &&
         res.status == LpStatus::kOptimal && std::abs(res.objective - ref.objective) < 1e-7,
@@ -1652,7 +1629,6 @@ void neutralRoutes() {
         "routes: native backend is standard");
   check(native.saveIterateForHints(probe) == LpReturn::kWarning && !native.hintedIterateSaved(),
         "routes: native backend saves no hinted checkpoint");
-  native.leaveHintedRoute();  // no-op
   {
     // the backend without the engine composite routes nothing
     std::unique_ptr<LpSolverInterface> plain =
@@ -1676,7 +1652,7 @@ void neutralRoutes() {
 // restores and cutoffs.  Every answer is compared with the built-in solver
 // through the neutral interface (compareSparse) and, when the engine
 // answered, with a cold engine solve of the edited model.
-void freshCompare(BeersLpBackend& kernel,const std::string& label) {
+void freshCompare(BeersLpKernel& kernel,const std::string& label) {
   const LpSolveResult& a=kernel.lastResult();
   if (a.route!=LpSolveRoute::kSpecialised) return;
   if (a.status!=LpStatus::kOptimal && a.status!=LpStatus::kInfeasible) return;
@@ -2134,11 +2110,11 @@ void recoveryChain() {
 // the engines are dropped by the next solve, edit or basis change, and the
 // next solve reloads them at the new tolerance.
 void tightenedSolve() {
-  const auto setPrimal=[](BeersLpBackend& b,double tol) {
+  const auto setPrimal=[](BeersLpKernel& b,double tol) {
     LpSettings s; s.primal_feasibility_tolerance=tol;
     check(b.configure(s)!=LpReturn::kError,"tightened: configure");
   };
-  const auto primalResidual=[](const BeersLpBackend& b,const LpModel& m) {
+  const auto primalResidual=[](const BeersLpKernel& b,const LpModel& m) {
     const std::vector<double>& x=b.colValues();
     double worst=0;
     for (int j=0;j<m.num_col;++j)
@@ -2150,7 +2126,7 @@ void tightenedSolve() {
       worst=std::max(worst,std::max(m.row_lower[i]-act[i],act[i]-m.row_upper[i]));
     return worst;
   };
-  const auto setDual=[](BeersLpBackend& b,double tol) {
+  const auto setDual=[](BeersLpKernel& b,double tol) {
     LpSettings s; s.dual_feasibility_tolerance=tol;
     check(b.configure(s)!=LpReturn::kError,"tightened: dual configure");
   };
@@ -2166,7 +2142,7 @@ void tightenedSolve() {
              primal==o.primal && dual==o.dual;
     }
   };
-  const auto read=[](const BeersLpBackend& b,bool duals) {
+  const auto read=[](const BeersLpKernel& b,bool duals) {
     Answer a;
     a.x=b.colValues(); a.objective=b.objectiveValue();
     if (duals) { a.dj=b.colDuals(); a.act=b.rowValues(); a.y=b.rowDuals(); a.dual=b.dualValuesValid(); }
@@ -2349,10 +2325,11 @@ void tightenedSolve() {
 
 // ---- The dive route (kLpHintDive): node LPs of heuristic searches on LP copies ----
 
-BeersLpBackend& asKernel(std::unique_ptr<LpSolverInterface>& copy) {
-  BeersLpBackend* k=BeersLpBackend::from(copy.get());
-  check(k!=nullptr,"dive: a clone of the composite is a composite");
-  return *k;
+BeersLpKernel& asKernel(std::unique_ptr<LpSolverInterface>& copy) {
+  // A clone is an adapter of the same class; the kernel adds no state, so
+  // its accessors view the clone's routes.
+  check(routesOf(copy.get())!=nullptr,"dive: a clone of a routed LP has routes");
+  return static_cast<BeersLpKernel&>(*HighsLpBackend::from(copy.get()));
 }
 LpSolveResult diveSolve(LpSolverInterface& b,uint32_t base,double work_limit=kLpInf,double work_deadline=kLpInf) {
   LpSolveRequest r; r.method=LpMethod::kDualSimplex; r.presolve=LpToggle::kOff;
@@ -2404,7 +2381,7 @@ void diveRoute() {
     // No workspace on the source yet: the first copy loads the model and
     // fills the slot, the second copy takes the table.
     std::unique_ptr<LpSolverInterface> c1=kernel.clone(), c2=kernel.clone(), r1=reference.clone();
-    BeersLpBackend& k1=asKernel(c1); BeersLpBackend& k2=asKernel(c2);
+    BeersLpKernel& k1=asKernel(c1); BeersLpKernel& k2=asKernel(c2);
     for (int node=0;node<12;++node) {
       const int j=int(rng()%cols);
       const double v=(rng()%2) ? m.col_upper[j] : 0.0;
@@ -2435,7 +2412,7 @@ void diveRoute() {
     // not the copy's, so it loads its own model.
     {
       std::unique_ptr<LpSolverInterface> c3=kernel.clone(), r3=reference.clone();
-      BeersLpBackend& k3=asKernel(c3);
+      BeersLpKernel& k3=asKernel(c3);
       const int j=0; const double cost=m.col_cost[0]+3.0;
       k3.changeColCosts(1,&j,&cost); r3->changeColCosts(1,&j,&cost);
       const LpSolveResult a=diveSolve(k3,base), n=diveSolve(*r3,base);
@@ -2453,7 +2430,7 @@ void diveRoute() {
       compareSparse(kernel,reference,(tag+" source after the cut").c_str(),kLpInf,base);
       check(kernel.nodeStats().drops_row_add==0,tag+": the source took the row in place");
       std::unique_ptr<LpSolverInterface> c4=kernel.clone(), c5=kernel.clone(), r4=reference.clone();
-      BeersLpBackend& k4=asKernel(c4); BeersLpBackend& k5=asKernel(c5);
+      BeersLpKernel& k4=asKernel(c4); BeersLpKernel& k5=asKernel(c5);
       const LpSolveResult a=diveSolve(k4,base), b=diveSolve(k5,base), n=diveSolve(*r4,base);
       check(k4.numRows()==rows+1 && k4.nodeStats().shared_loads==0,tag+": a copy after the row event loads its model");
       check(k5.nodeStats().shared_loads==1,tag+": ... and offers its table to the next copy");

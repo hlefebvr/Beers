@@ -1,6 +1,6 @@
-// Private to BeersLpBackend: one node-engine (Beers LP) state.
+// Private to BeersLpRoutes: one node-engine (Beers LP) state.
 // It names the engine and the interface conventions it is mapped to.
-// Included by the composite's own translation units and by tests of the
+// Included by the routes' own translation units and by tests of the
 // route only.  MIT License.
 #ifndef LP_IFACE_BEERS_LP_NODE_STATE_H_
 #define LP_IFACE_BEERS_LP_NODE_STATE_H_
@@ -27,7 +27,7 @@ inline uint64_t lpBasisStatusHash(const LpBasis& basis) {
   return h.value;
 }
 
-// One engine state as the composite holds it (live, saved, cached, kept).
+// One engine state as the routes hold it (live, saved, cached, kept).
 // The backend drives the engine through engine() (solve, derive, tags);
 // the generic accessors below forward to it.  Its status mapping matches
 // the standard solver's (a fixed nonbasic reports kLower/kUpper by the sign
@@ -44,7 +44,7 @@ class BeersLpNodeState {
   BeersLpNodeState& operator=(const BeersLpNodeState&) = delete;
   beers::lp::Engine* engine() const { return engine_.get(); }
   // The basis, with this state's checkpoint tag in the payload under
-  // `payload_kind` (the composite's payload kind).
+  // `payload_kind` (the routes' payload kind).
   void getBasis(LpBasis& basis, LpBackendKind payload_kind) const {
     fillBasis(basis, payload_kind);
   }
@@ -203,7 +203,7 @@ class BeersLpNodeState {
                       ? engine_->pendingBasis().exact
                       : engine_->hasState();
     // Checkpoint tag: {serial, generation}, in the payload tags under the
-    // composite's payload kind.  tags[0] <= -2 never matches a standard
+    // routes' payload kind.  tags[0] <= -2 never matches a standard
     // backend's own payload tag, so a standard backend that is handed the
     // basis ignores it (and keeps it in its basis, through which the tree's
     // stored bases bring it back).

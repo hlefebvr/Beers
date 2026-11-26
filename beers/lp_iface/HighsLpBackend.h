@@ -32,12 +32,16 @@
 #define LP_IFACE_HIGHS_LP_BACKEND_H_
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "Highs.h"
+#include "beers/lp_iface/LpRouteTally.h"
 #include "beers/lp_iface/LpSolverInterface.h"
+
+class BeersLpRoutes;
 #include "util/HVector.h"
 
 
@@ -93,16 +97,14 @@ class HighsLpBackend : public LpSolverInterface {
       const HighsLpBackendConfig& config = HighsLpBackendConfig());
   ~HighsLpBackend() override;
 
-  // The concrete adapter behind `solver` (its standard solver, for a
-  // composite), or nullptr if that is another backend (checks kind()).
+  // The concrete adapter behind `solver`, or nullptr if that is another
+  // backend (checks kind()).
   static HighsLpBackend* from(LpSolverInterface* solver) {
-    if (solver != nullptr) solver = solver->standardSolver();
     return solver != nullptr && solver->kind() == LpBackendKind::kDefault
                ? static_cast<HighsLpBackend*>(solver)
                : nullptr;
   }
   static const HighsLpBackend* from(const LpSolverInterface* solver) {
-    if (solver != nullptr) solver = solver->standardSolver();
     return solver != nullptr && solver->kind() == LpBackendKind::kDefault
                ? static_cast<const HighsLpBackend*>(solver)
                : nullptr;
@@ -123,28 +125,6 @@ class HighsLpBackend : public LpSolverInterface {
   // run_centring overriding any method.
   LpMethod resolvedMethod(LpMethod method) const override {
     return effectiveMethod(method);
-  }
-  // The HighsModelStatus of an Optimal, Infeasible, Unbounded, cutoff
-  // (kObjectiveBound), iteration- or time-limit outcome; -1 otherwise.
-  int nativeStatusCode(LpStatus status) const override;
-  // The LP presolve of HiGHS run on the incumbent LP by a presolve
-  // component of this backend (no Highs::run, no simplex), and its
-  // postsolve stack undone on the reduced LP's solution and basis, with
-  // the basis refined as before the clean-up solve of Highs::run.  The
-  // Highs object's solver state is not touched.  On an auxiliary LP
-  // (HighsLpWork::kAuxiliary) the reduction reports its presolve work in
-  // ticks, on a block LP (HighsLpWork::kBlock) in policy ticks.
-  LpReturn reduceModel(double time_limit, LpReduction& reduction) override;
-  LpReturn expandReduced(const LpBasis& reduced_basis,
-                         const std::vector<double>& col_value_reduced,
-                         const std::vector<double>& col_dual_reduced,
-                         const std::vector<double>& row_dual_reduced,
-                         LpBasis& basis,
-                         std::vector<double>& col_value) override;
-  void releaseReduction() override;
-  // A callback chain armed, or a crossed bound.
-  bool nativeSolveRequired() const override {
-    return chain_ != nullptr || num_crossed_ != 0;
   }
   // Simplex (dual or primal) honours both; it is also what kDefault means
   // when `solver` is "simplex" or "choose" (HiGHS's LP path takes simplex
@@ -271,6 +251,7 @@ class HighsLpBackend : public LpSolverInterface {
   // basis from them (basisForSolution) when the basis is not valid.
   std::vector<double>& mutableColValues() override;
   std::vector<double>& mutableColDuals() override;
+  void deferDualExport() override;
 
   LpReturn getFarkasRay(bool& has_ray, LpSparseVector& multipliers) override;
   bool hasFactorization() const override;
@@ -294,6 +275,32 @@ class HighsLpBackend : public LpSolverInterface {
   LpReturn saveIterate() override;
   LpReturn restoreIterate() override;
   void notifyExternalChange(uint32_t changes) override;
+  // The retained states of the object's simplex solver (the engine's
+  // routes under bilevel_simplex_solver = beers-lp, none under highs):
+  // the probe's saved iterate, kept starts, their bytes, whether the
+  // routes take a hinted request.
+  LpReturn saveIterateForHints(uint32_t hints) override;
+  bool hintedIterateSaved() const override;
+  void keepStart(LpStartTag& tag) override;
+  void releaseStart(const LpStartTag& tag) override;
+  void preferStart(const LpStartTag& tag) override;
+  size_t retainedBytes() const override;
+  bool routesHints(uint32_t hints) const override;
+
+  // ---- The LP's class for the object's simplex solver ---------------------
+  // Which routes of the engine implementation the LP takes
+  // (Highs::setSimplexClass): the node route's states and the cleanup lane
+  // (createRoutedLpSolver sets them), the tally class of its auxiliary
+  // requests, the label of its report lines.
+  void setRouteClass(const BeersSimplexClass& cls);
+  const BeersSimplexClass& routeClass() const;
+  void enableCleanupLane(bool on);
+  void setAuxiliaryClass(LpRouteClass cls);
+  void setReportLevel(int level);
+  // The engine's routes of the object (null under highs, or while the LP's
+  // class takes no route): counters for the request dump and tests.
+  const BeersLpRoutes* routes() const;
+  BeersLpRoutes* routes();
 
   // ---- HiGHS-only set-up (reached through from()) ------------------------
   // kLpInfiniteBound holds as long as the HiGHS option infinite_bound keeps
@@ -361,10 +368,6 @@ class HighsLpBackend : public LpSolverInterface {
   // ---- Raw solver (migration and out-of-scope features only) -------------
   // Every use is tagged LPIFACE-HATCH(<site id>) and reports mutations with
   // notifyExternalChange().  Nobody may call setCallback on it.
-  // An owning composite (setDelegateOwner) first hands its specialised
-  // solver's state to this backend (a native warm re-solve when that solver
-  // answered last); mutable access also makes it drop its independent
-  // state, const access keeps it.
   Highs& highs();
   const Highs& highs() const;
 
@@ -497,10 +500,30 @@ class HighsLpBackend : public LpSolverInterface {
          ipm_basis_cleanup_set = false;
   };
   LpReturn applyRequest(const LpSolveRequest& request, SavedOptions& saved);
+  // The thread policy of the settings (written only when it changes, not
+  // restored): every solve applies it first.
+  LpReturn applyThreadPolicy();
+  // The set-up of one solve: the request's options and the callback
+  // (applyRequest, armCallback), made by solveNative or, for a routed
+  // request, by the object when a solve reads them (BeersSimplexRequest::
+  // set_up); undone by the same call with begin false or when solveNative
+  // returns.
+  struct SetUp {
+    const LpSolveRequest* request = nullptr;
+    double work_stop = kLpInf;
+    SavedOptions* saved = nullptr;
+    bool applied = false;
+    // When native_request's time limit was taken
+    std::chrono::steady_clock::time_point since;
+  };
+  SetUp set_up_;
+  static bool setUpOf(void* data, bool begin);
   void restoreRequest(const SavedOptions& saved);
   void armCallback(const LpSolveRequest& request, double native_work_stop);
   void disarmCallback();
   void fillResult(HighsStatus call_status, LpSolveResult& result) const;
+  // This backend's clock (nativeEffort), as the request's work clock.
+  static double workClockOf(const void* data);
   // The method a request runs: request.method, or the one `solver` selects.
   LpMethod effectiveMethod(LpMethod method) const;
   // Crossed-bound tracker (num_crossed_): crossed entries among a set or a
@@ -515,8 +538,6 @@ class HighsLpBackend : public LpSolverInterface {
   const HighsInt* highsIndex(const LpIndex* data, LpIndex num,
                              std::vector<HighsInt>& buffer) const;
 
-  // The native warm re-solve of a raw hand-out (highs()).
-  void nativeResolve();
   // Auxiliary-LP model-load work, in ticks (noteLoad), part of
   // nativeEffort().
   double load_work_ = 0;
@@ -540,14 +561,9 @@ class HighsLpBackend : public LpSolverInterface {
   // after the tolerance changed.  < 0: no solve yet.
   double solved_primal_tolerance_ = -1.0;
 
-  // Columns and rows with lower > upper (contract: crossed bounds; a
-  // composite owner reads it through nativeSolveRequired()).
+  // Columns and rows with lower > upper (contract: crossed bounds).
   HighsInt num_crossed_ = 0;
 
-
-  // The presolve component of the last reduceModel (its postsolve stack).
-  struct Reduction;
-  std::unique_ptr<Reduction> reduction_;
 
   // setBasis's HighsBasis (every field toHighsBasis writes is overwritten).
   HighsBasis basis_scratch_;
@@ -571,15 +587,14 @@ class HighsLpBackend : public LpSolverInterface {
 // per solver instance, not process-wide.
 LpNodeEngine lpNodeEngineFromOptions(const HighsOptions& options);
 // A fresh solver for an LP that carries routed hints:
-// createLpSolver(lpNodeEngineFromOptions(options)), with the composite's
+// createLpSolver(lpNodeEngineFromOptions(options)), with the routes'
 // cleanup lane as bilevel_node_lp_cleanup_lane says, and the solver
 // object selecting the host's simplex solver (selectHostSimplexSolver).
 std::unique_ptr<LpSolverInterface> createRoutedLpSolver(
     const HighsOptions& options);
-// The solver object behind `lp` (the adapter, or the composite's standard
-// backend) selects the simplex solver of its host (bilevel_simplex_solver
-// of `controls`): an LP built for a host solves with the host's simplex
-// solver whatever routes sit above it, so that under "highs" no object of
+// The solver object behind `lp` (the adapter) selects the simplex solver of
+// its host (bilevel_simplex_solver of `controls`): an LP built for a host
+// solves with the host's simplex solver, so that under "highs" no object of
 // the run builds the engine and under "beers-lp" none the built-in.
 void selectHostSimplexSolver(LpSolverInterface& lp,
                              const beers::core::FeatureControlFields& controls);

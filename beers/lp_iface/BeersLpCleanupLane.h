@@ -1,4 +1,4 @@
-// Private to BeersLpBackend: the cleanup lane (bilevel_node_lp_cleanup_lane).
+// Private to BeersLpRoutes: the cleanup lane (bilevel_node_lp_cleanup_lane).
 // MIT License.
 //
 // Solves carrying kLpHintBilevelCleanup (the lambda-cleanup auxiliary LP)
@@ -16,7 +16,7 @@
 // and time limits and Interrupted; a solve that would end Unreliable runs
 // the engine's recovery chain first (Config::recoverDeclines), and what is
 // left, Unreliable / NotSolved and the engine's internal cap, is a decline:
-// the composite returns the request unanswered (BeersLpBackend::
+// the routes return the request unanswered (BeersLpRoutes::
 // answerDeclined).
 // A cold or long solve stays on the lane: cold solves, and warm ones from
 // the long-solve count on (see solve), run the engine's exact weights.  No entry perturbation below 1000 rows
@@ -33,7 +33,7 @@
 #include <vector>
 
 #include "beers/lp_iface/LpRouteTally.h"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/BeersLpRoutes.h"
 #include "beers/lp_iface/BeersLpEditLog.h"
 #include "beers/lp/DualSimplex.h"
 
@@ -87,9 +87,9 @@ struct BeersLpCleanupStats {
 class BeersLpCleanupLane {
  public:
   // `standard`: the model, its settings and its basis; `clock`: the
-  // effort the lane's work limits are measured against (the composite's,
+  // effort the lane's work limits are measured against (the routes' host's,
   // which books the lane's charge).
-  BeersLpCleanupLane(LpSolverInterface& standard, const LpSolverInterface& clock)
+  BeersLpCleanupLane(BeersLpRouteHost& standard, const BeersLpRouteHost& clock)
       : lp_(standard), clock_(clock) {}
   BeersLpCleanupLane(const BeersLpCleanupLane&) = delete;
   BeersLpCleanupLane& operator=(const BeersLpCleanupLane&) = delete;
@@ -134,8 +134,8 @@ class BeersLpCleanupLane {
  private:
   void accumulateKernel();
 
-  LpSolverInterface& lp_;
-  const LpSolverInterface& clock_;
+  BeersLpRouteHost& lp_;
+  const BeersLpRouteHost& clock_;
   std::unique_ptr<beers::lp::DualSimplex> ds_;
   double it_ewma_ = 0;  // iterations of the short Optimal lane solves
   bool enabled_ = false, current_ = false, refused_ = false;

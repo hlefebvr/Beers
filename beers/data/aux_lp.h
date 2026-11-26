@@ -79,16 +79,15 @@ namespace beers
     };
     // make_aux_lp for an LP of `owner` in a solve whose feature controls
     // are `controls`: with the node-LP engine and the owner's control on,
-    // the instance is the engine composite over the same backend (same
-    // preset, same work accounting), and every solve of it carries
-    // aux_lp_hints.  Otherwise make_aux_lp(settings).
+    // the instance takes the engine's routes (same preset, same work
+    // accounting), and every solve of it carries aux_lp_hints.  Otherwise make_aux_lp(settings).
     std::unique_ptr<LpSolverInterface> make_aux_lp(
         const LpSettings& settings,
         const ::beers::core::FeatureControlFields& controls,
         AuxLpOwner owner);
     // An unconfigured factory instance for an LP of `owner` that is not
-    // built with the auxiliary preset (the site configures it): the engine
-    // composite (no cleanup lane, the owner's tally class) when the
+    // built with the auxiliary preset (the site configures it): with the
+    // engine's routes (no cleanup lane, the owner's tally class) when the
     // node-LP engine and the owner's control are on in `controls`, the
     // standard backend alone otherwise.  Solves carry aux_lp_hints.
     std::unique_ptr<LpSolverInterface> make_owned_lp(
@@ -108,8 +107,8 @@ namespace beers
     // limits count `work` (HighsLpBackend::setWorkAccounting).  nullptr when
     // the factory is not the HiGHS backend or the options or the load fail.
     // A PADM block (work kBlock) with the node-LP engine and
-    // bilevel_node_lp_padm_blocks on in the source's options is the engine
-    // composite over that backend (tally class `padm block`), and every
+    // bilevel_node_lp_padm_blocks on in the source's options takes the
+    // engine's routes (tally class `padm block`), and every
     // solve of it carries aux_lp_hints.
     std::unique_ptr<LpSolverInterface> make_lp_from(const Highs& source,
                                                     HighsLpWork work);

@@ -1,23 +1,29 @@
 # Beers LP: adapter design and contract
 
-The default LP solver is a composite, `BeersLpBackend`: a sparse
-bounded dual simplex of our own, Beers LP, over one standard backend, the
-HiGHS adapter `HighsLpBackend`. The engine answers the warm LPs of
-the bilevel KKT workload: the pair tree's node LPs and their separation
-re-solves, the root LP's re-solves after its first solve, the root
-complementarity probe, and the λ-cleanup and face auxiliary LPs. Everything else, and every solve the engine declines, is
-answered by the standard backend inside the same call. The engine is the
+Beers LP is a sparse bounded dual simplex of our own. Its routes
+(`BeersLpRoutes`) answer the warm LPs of the bilevel KKT workload: the pair
+tree's node LPs and their separation re-solves, the root LP's re-solves
+after its first solve, the root complementarity probe, the λ-cleanup and
+face auxiliary LPs, and the hinted classes of the controls below. They
+live behind the solver object of the HiGHS adapter `HighsLpBackend`, inside
+the engine implementation of its simplex solver (`BeersSimplex`,
+[simplex_interface.md, Routes at the
+seam](simplex_interface.md#routes-at-the-seam)): an LP that carries routed
+hints is an adapter whose solver object has the routes' class, and every
+request of it goes through `Highs::resolve`, where the routes see it
+first. What they do not take, and every solve of every other solver object
+of the run (the simplex clean-up after an interior point solve, the solves
+inside the object's presolve flow, sub-MIPs, auxiliary objects), is
+answered by the engine as the object's own simplex solver, or left
+unanswered; no solve enters the built-in simplex. The engine is the
 default simplex solver (`bilevel_simplex_solver=beers-lp`;
-`bilevel_simplex_solver=highs` builds the standard backend alone).
-With `beers-lp` the standard backend's own solver object solves by the
-engine as well: its simplex solver is `BeersSimplex`
-([simplex_interface.md](simplex_interface.md#the-engine-implementation-beerssimplex)),
-so what the composite passes down (unhinted and unshaped requests, the
-simplex clean-up after an interior point solve, the solves inside the
-object's presolve flow) and every other solver object of the run (sub-MIPs,
-auxiliary objects) is answered by the engine too, or left unanswered; no
-solve enters the built-in simplex. The routes block's row
-`engine simplex in solver objects` counts those solves.
+`bilevel_simplex_solver=highs` builds the adapter without a class and the
+built-in simplex in every object). Until 2026-11-25 the routes sat in a
+composite LP backend (`BeersLpBackend`) over the adapter; this document's
+"standard backend" or "standard solver" is the object's own solve, and
+"the composite" in the history below names those routes. The routes
+block's row `engine simplex in solver objects` counts the object's own
+engine solves.
 
 Whole-solver effect, last accepted campaign `f90c65149` (300 s, `-j 1`;
 record in [beers_lp_completion.md, section 6](beers_lp_completion.md#6-campaign-record)):
@@ -40,7 +46,7 @@ Where the rest lives:
 | topic | document |
 |---|---|
 | engine contract: result statuses, LP form, minor LU, epochs, the dual iteration, shifts, phase 1, certificates, edits, checkpoints, engine files | [beers_lp_design.md](beers_lp_design.md) (cited from the code by section number) |
-| neutral interface surface the routes use (hints, route tag, hinted checkpoints, start tags, retained bytes) | [lp_solver_interface.md](lp_solver_interface.md#node-engine-composite) |
+| neutral interface surface the routes use (hints, route tag, hinted checkpoints, start tags, retained bytes) | [lp_solver_interface.md](lp_solver_interface.md#node-engine-routes) |
 | every knob with its default, its contract and its evidence | [solver_options.md](solver_options.md#node-lp-engine-beers_lp_) |
 | every rejected idea with its numbers | [measured_negatives.md](measured_negatives.md) |
 | the audit plan's status and the campaign record | [beers_lp_completion.md](beers_lp_completion.md) |
@@ -62,15 +68,18 @@ MIP / bilevel layer      HighsLpRelaxation, HighsLambdaCleanup, face lane, probe
         |  keepStart / releaseStart / preferStart, retainedBytes, deferDualExport
 LpSolverInterface        neutral surface, no-op defaults for other backends
         |
-BeersLpBackend             the composite: routing, edit forwarding, solveNative
-   |-- BeersLpRoute          node route (pair tree, separation, probe)
-   |     |-- BeersLpStartStore   checkpoint cache, kept starts, memory tally
-   |     `-- BeersLpNodeState    one engine state as the composite holds it
-   |-- BeersLpCleanupLane    cleanup lane (λ-cleanup and face LPs)
-   `-- standard backend  any LpSolverInterface (today HighsLpBackend, the
-                         HiGHS adapter): model store, LP presolve, interior
-                         point, requests no route takes; reached only
-                         through the interface
+HighsLpBackend           the HiGHS adapter: the request in a BeersSimplexRequest
+        |                (start, method, limits, work stop, set-up call)
+Highs (solver object)    Highs::resolve, edits, basis, services
+        |
+BeersSimplex             the engine implementation of the object's simplex solver
+   |-- Host                BeersLpRouteHost over the object: views, defaults,
+   |                       the basis store, the LP presolve service, the clock
+   `-- BeersLpRoutes       routing, edit forwarding, the answer
+         |-- BeersLpRoute          node route (pair tree, separation, probe)
+         |     |-- BeersLpStartStore   checkpoint cache, kept starts, memory tally
+         |     `-- BeersLpNodeState    one engine state as the routes hold it
+         `-- BeersLpCleanupLane    cleanup lane (λ-cleanup and face LPs)
         |
 Beers LP (beers/lp)      Engine / Workspace, DualSimplex, BasisFactor, ...
 ```
@@ -80,19 +89,17 @@ Rules of the layering:
 - The engine (`beers/lp/`, namespace `beers::lp`) reads and writes
   only the neutral types of `LpSolverTypes.h`. It carries no native-solver
   name in code, comments or its design document.
-- The composite (`lp_iface/BeersLpBackend.{h,cpp}` and its private units)
-  names no HiGHS type, function or option: it reads the standard
-  backend's model through the zero-copy views, its tolerances, limits and
-  add-time drop threshold through `solveDefaults()`, books the engine's
-  charge in a clock of its own (its `effort()` is the standard backend's
-  plus that charge; the standard backend's clock counts only its own
-  solver's work), and hears of the standard backend's
-  own set-up changes and raw hand-outs through the delegate-owner hook
-  (lp_solver_interface.md, composition surface). The factory builds it
-  over the HiGHS adapter where the option `bilevel_simplex_solver` is
-  `beers-lp` (the default; `--simplex highs` selects the built-in HiGHS
-  simplex instead).
-- The composite does not have the standard backend repair a basis its
+- The routes (`lp_iface/BeersLpRoutes.{h,cpp}` and their private units)
+  name no HiGHS type, function or option: they read the object's model
+  through the zero-copy views of their host, its tolerances, limits and
+  add-time drop threshold through `solveDefaults()`, and book the engine's
+  charge on the caller's clock through the host (`chargeEngine`: the
+  adapter's `effort()` is the object's work counters, the engine's answers
+  included). The host (`BeersSimplex::Host`) is the only place that
+  translates. The factory sets their class where the option
+  `bilevel_simplex_solver` is `beers-lp` (the default; `--simplex highs`
+  selects the built-in HiGHS simplex instead).
+- The routes do not have the object repair a basis their
   engine state produced. Such a basis (`engineBasisForStandard`: the
   carried basis after a column or coefficient event, the postsolved basis
   of the cold route, a pending engine's statuses) goes over as statuses
@@ -107,9 +114,9 @@ Rules of the layering:
   that replaces dependent ones by logicals) is not run on it. A caller's
   basis with `exact = false` (a restart's root basis, the dual vertex
   search's pivot basis) is still repaired by the standard backend, as on
-  its own: at `setBasis` the composite cannot tell whether the next solve
-  is the engine's, and a composite whose routes take nothing must behave
-  as the standard backend (`beers_plain_mip_identity`). Unit case
+  its own: at `setBasis` the routes cannot tell whether the next solve
+  is theirs, and routes that take nothing must behave as the object alone
+  (`beers_plain_mip_identity`). Unit case
   `singularBasisToEngine` in `beers-test-lp-node-lp`.
 - The standard backend needs the engine for nothing; the engine needs the
   standard backend for the queries it does not serve and the
@@ -121,21 +128,24 @@ Rules of the layering:
   checkpoint policy and the per-context hint selection live in
   `HighsLpRelaxation`, expressed on that surface, so on a backend without a
   route they reduce to the native warm chain.
-- `BeersLpBackend.h` holds the route and the lane behind
+- `BeersLpRoutes.h` holds the route and the lane behind
   `std::unique_ptr<BeersLpRoute>` / `std::unique_ptr<BeersLpCleanupLane>` and
-  includes no engine header. `HighsLpBackend` knows nothing of the engine.
+  includes no engine header. `HighsLpBackend` knows nothing of the engine;
+  it reaches the routes through the object's methods only
+  (`routes()` serves tests and diagnostics).
 
 ### 1.2 Files and classes
 
 Engine units: [beers_lp_design.md, section 13](beers_lp_design.md#13-files).
-Composite units (`beers/lp_iface/`; all but `BeersLpBackend.h` private to
-`BeersLpBackend`):
+Route units (`beers/lp_iface/`; all but `BeersLpRoutes.h` private to
+`BeersLpRoutes`):
 
 | file | contents |
 |---|---|
-| `BeersLpBackend.{h,cpp}` | the composite: forwarding to the standard backend, the engine-state side of every query and edit, the three-lane `solveNative` skeleton (cleanup lane, node route, standard solver), the delegate-owner events |
-| `BeersLpRoute.{h,cpp}` | `BeersLpBackend::BeersLpRoute`: live and saved states, the workspace, edit log and edit history, `trySolve` / `afterNative` / `restore`, the engine's own starts, the parent start, the effort charge, row events; `BeersLpNodeStats` (report counters); `BeersLpAdapterConfig` (the composite's knobs, parsed once per process) |
-| `BeersLpBackendReport.cpp` | `BeersLpBackend::reportRoutes()`: the `BEERS_LP_NODE_*` lines (section 6), table-driven, once per backend |
+| `BeersSimplex.{h,cpp}` | the engine implementation of the simplex solver: the routes' host over the solver object, the hooks that feed the routes' edits, the basis store, the answer views and the object methods ([simplex_interface.md](simplex_interface.md#routes-at-the-seam)) |
+| `BeersLpRoutes.{h,cpp}` | `BeersLpRoutes` and `BeersLpRouteHost`: the engine-state side of every query and edit, the three-lane `solve` (cleanup lane, node route, not taken), the answer and its views |
+| `BeersLpRoute.{h,cpp}` | `BeersLpRoutes::BeersLpRoute`: live and saved states, the workspace, edit log and edit history, `trySolve` / `afterNative` / `restore`, the engine's own starts, the parent start, the effort charge, row events; `BeersLpNodeStats` (report counters); `BeersLpAdapterConfig` (the routes' knobs, parsed once per process) |
+| `BeersLpRoutesReport.cpp` | `BeersLpRoutes::reportRoutes()`: the `BEERS_LP_NODE_*` lines (section 6), table-driven, once per solver object |
 | `LpRouteTally.{h,cpp}` | the process-wide route tally of the solving report (section 6) |
 | `BeersLpNodeState.h` | `BeersLpNodeState`: one engine state (status mapping, basis tags, exports, the cached status hash and the edit-log epoch; accessor `engine()`); `LpStatusHash`, `lpBasisStatusHash` (the one status hash) |
 | `BeersLpStartStore.{h,cpp}` | `BeersLpStartStore`: the checkpoint cache, the kept starts, the honest tally and the memory check, its `Stats` |
@@ -179,7 +189,7 @@ engine answers.
 | λ-cleanup LP | `kLpHintBilevelCleanup` | `bilevel_node_lp_cleanup_lane` | on |
 | face LP of the `face` / `auto` branching-point strategy | `kLpHintBilevelCleanup` + `kLpHintFaceLp` | `bilevel_node_lp_face_lane` | on |
 
-- The composite exists only where the engine is selected
+- The routes exist only where the engine is selected
   (`bilevel_simplex_solver=beers-lp`, solver_options.md): on the LPs that
   carry routed hints (relaxation and its copies, face LP, λ-cleanup LPs).
   Every control below is inert with `bilevel_simplex_solver=highs`. The
@@ -187,7 +197,7 @@ engine answers.
   `-o`, an options file
   or the C++ API, read from the options of the model the LP serves.
 - The probe-route rules ask the LP's backend first (`routesHints`):
-  without the composite the route and its mechanics are off without any
+  without the routes the route and its mechanics are off without any
   environment setting.
 - Integer-branching trees, sub-MIP trees and their strong branching have
   a route again, behind `bilevel_node_lp_mip_trees` (section 4.2, integer-tree
@@ -779,7 +789,7 @@ Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-repres
   only records the drop: the status, objective, values and basis of the
   last solve stay the engine's until the next solve, edit, basis or start
   change or checkpoint call, which applies the drop first
-  (`BeersLpBackend::applyPendingDrop`). The next solve reloads the
+  (`BeersLpRoutes::applyPendingDrop`). The next solve reloads the
   workspace at the new tolerance. Pinned by `tightenedSolve`.
 
 ### 4.2 Separation and root routes
@@ -894,12 +904,13 @@ stages:
 
 1. **Reduction.** When the solve runs with LP presolve (the request's
    toggle, else the configured one, `LpSolveDefaults::presolve`) and the
-   standard backend has `kLpCapabilityReduction`, the backend reduces its
-   model (`reduceModel`): the HiGHS backend runs the LP presolve of HiGHS in
-   a presolve component of its own, with the options and the time left of
-   the solve, and keeps the postsolve stack. No simplex of the standard
-   backend runs, and its solver state is not touched. The reduced LP is a
-   minimisation without scaling.
+   host reduces models, the host reduces the object's LP
+   (`BeersLpRouteHost::reduceModel`): the engine implementation runs the LP
+   presolve of HiGHS in a presolve component of its own, with the object's
+   options and the time left of the solve, keeps the postsolve stack and
+   books the presolve work into the object's presolve work counter. No
+   simplex runs, and the object's solver state is not touched. The reduced
+   LP is a minimisation without scaling.
 2. **Reduced LP.** An engine of its own (not the workspace) solves the
    reduced LP from the slack basis in the standalone configuration: the
    certified infeasibility rule, the standalone recoveries and the
@@ -1217,7 +1228,7 @@ solves carry the hint with the control on and none with it off.
   (33,016 rows, 1.5 M nonzeros) ends on the same work deadline after 2.2 s
   on the standard solver and after 5.9 s on the engine (2026-11-22).
 - **Tally.** Rows `dvs`, `completion` and `polish` of `LP routes`, one per
-  owner (`BeersLpBackend::setAuxiliaryClass`). A row's `standard` columns
+  owner (`HighsLpBackend::setAuxiliaryClass`). A row's `standard` columns
   hold every standard solve of the class: a request the route did not take
   (`unshaped`, with its rule in `not taken by rule`); a declined request is
   returned unanswered (section 4.6). `heuristic declines` lists the
@@ -1549,7 +1560,7 @@ is an `LpSolverInterface` of the selected backend; with
 - An Unreliable answer declines the episode. With
   `bilevel_simplex_solver=beers-lp` no other simplex stands behind the
   engine: the composite returns the request unanswered
-  (`BeersLpBackend::answerDeclined`): status `kUnknown`, call status
+  (`BeersLpRoutes::answerDeclined`): status `kUnknown`, call status
   `kError` (native status: the standard backend's solve-error code), no
   primal or dual solution (`primalValuesValid()` / `dualValuesValid()`
   false, the value and dual vectors read as zeros of the model's current
@@ -1837,10 +1848,16 @@ rules on the same LPs, plus an enigma-shaped badly scaled LP), adapter test
   fallback the cap could no longer arm and was removed (in the 434
   campaigns of 2026-11-25 only neos-3754480-nidda_0_100 and sing44_0_100
   under `-r mip-lp` had that many).
-- The composite books the charge (the node and cold routes', the cleanup
-  lane's, the cold route's presolve work) in a clock of its own:
-  `effort()` is the standard backend's clock, which counts only its own
-  solver's work, plus the charge.
+- The routes book the charge (the node and cold routes', the cleanup
+  lane's) through their host into the object's synthetic tick counter
+  (`cumulativeSyntheticTick`), and the cold route's presolve work into its
+  presolve work counter: the adapter's `effort()` reads those counters, so
+  it is the object's own solves' work plus the charge, as the composite's
+  clock was. The charge is all-in (iterations, refactors and pricing of an
+  answer at one scale); the build and scan counters
+  (`cumulativeBuildSyntheticTick`, `cumulativeScanWork`) take no part of
+  it, so the auxiliary and block clocks, which weigh those counters, see
+  the charge once.
 - No floor (dropped 2026-11-15). The former floor at 0.7 x the same unit (M8b: the work
   counter under-charged native's ticks per iteration 2-3x) aimed at native's
   ticks per iteration, which is no wall measure once the engine runs those
@@ -2288,8 +2305,9 @@ of the timing recovery round (the `-Bsymbolic-functions` link,
 
 ## 8. Threading
 
-- Each `BeersLpBackend` owns its route, lane, workspace and engines; engine
-  state is never shared between backends, so concurrent backends (tree
+- Each solver object's routes own their route, lane, workspace and
+  engines; engine state is never shared between objects, so concurrent
+  backends (tree
   workers, probe copies, parallel probe side workers, heuristic copies)
   share no mutable state. `clone()` copies the engine switches, never engine
   state.

@@ -403,7 +403,9 @@ HighsStatus Highs::addColsInterface(
     const double* ext_col_lower, const double* ext_col_upper,
     HighsInt ext_num_new_nz, const HighsInt* ext_a_start,
     const HighsInt* ext_a_index, const double* ext_a_value) {
-  materialiseSimplexAnswer(kBeersSimplexPartAll);
+  // (parts the simplex solver answers from a state that follows the
+  // edit itself stay pending)
+  materialiseSimplexAnswer(kBeersSimplexPartAll & ~simplex_->partsKeptAcrossEdits());
   HighsStatus return_status = HighsStatus::kOk;
   HighsOptions& options = options_;
   if (ext_num_new_col < 0) return HighsStatus::kError;
@@ -522,6 +524,7 @@ HighsStatus Highs::addColsInterface(
   invalidateModelStatusSolutionAndInfo();
 
   // Determine any implications for simplex data
+  simplexScansStale();
   simplex_->onAddCols(lp, basis_, local_a_matrix);
 
   // Extend any Hessian with zeros on the diagonal
@@ -537,7 +540,9 @@ HighsStatus Highs::addRowsInterface(HighsInt ext_num_new_row,
                                     const HighsInt* ext_ar_start,
                                     const HighsInt* ext_ar_index,
                                     const double* ext_ar_value) {
-  materialiseSimplexAnswer(kBeersSimplexPartAll);
+  // (parts the simplex solver answers from a state that follows the
+  // edit itself stay pending)
+  materialiseSimplexAnswer(kBeersSimplexPartAll & ~simplex_->partsKeptAcrossEdits());
   // addRows is fundamentally different from addCols, since the new
   // matrix data are held row-wise, so we have to insert data into the
   // column-wise matrix of the LP.
@@ -643,6 +648,7 @@ HighsStatus Highs::addRowsInterface(HighsInt ext_num_new_row,
   // Deduce the consequences of adding new rows
   invalidateModelStatusSolutionAndInfo();
   // Determine any implications for simplex data
+  simplexScansStale();
   simplex_->onAddRows(lp, basis_, local_ar_matrix);
 
   return return_status;
@@ -855,7 +861,9 @@ static void deleteBilevelAnnotations(HighsLp& lp,
 }
 
 void Highs::deleteColsInterface(HighsIndexCollection& index_collection) {
-  materialiseSimplexAnswer(kBeersSimplexPartAll);
+  // (parts the simplex solver answers from a state that follows the
+  // edit itself stay pending)
+  materialiseSimplexAnswer(kBeersSimplexPartAll & ~simplex_->partsKeptAcrossEdits());
   HighsLp& lp = model_.lp_;
   HighsBasis& basis = basis_;
   lp.ensureColwise();
@@ -902,6 +910,7 @@ void Highs::deleteColsInterface(HighsIndexCollection& index_collection) {
   invalidateModelStatusSolutionAndInfo();
 
   // Determine any implications for simplex data
+  simplexScansStale();
   simplex_->onDeleteCols(lp, index_collection);
 
   if (index_collection.is_mask_) {
@@ -923,7 +932,9 @@ void Highs::deleteColsInterface(HighsIndexCollection& index_collection) {
 }
 
 void Highs::deleteRowsInterface(HighsIndexCollection& index_collection) {
-  materialiseSimplexAnswer(kBeersSimplexPartAll);
+  // (parts the simplex solver answers from a state that follows the
+  // edit itself stay pending)
+  materialiseSimplexAnswer(kBeersSimplexPartAll & ~simplex_->partsKeptAcrossEdits());
   HighsLp& lp = model_.lp_;
   HighsBasis& basis = basis_;
   lp.ensureColwise();
@@ -967,6 +978,7 @@ void Highs::deleteRowsInterface(HighsIndexCollection& index_collection) {
   invalidateModelStatusSolutionAndInfo();
 
   // Determine any implications for simplex data
+  simplexScansStale();
   simplex_->onDeleteRows(lp, index_collection);
   if (index_collection.is_mask_) {
     HighsInt new_row = 0;
@@ -1071,7 +1083,8 @@ HighsStatus Highs::changeIntegralityInterface(
 }
 
 HighsStatus Highs::changeCostsInterface(HighsIndexCollection& index_collection,
-                                        const double* cost) {
+                                        const double* cost,
+                                        const HighsInt* order) {
   HighsInt num_cost = dataSize(index_collection);
   // If a non-positive number of costs (may) need changing nothing needs to be
   // done
@@ -1098,7 +1111,7 @@ HighsStatus Highs::changeCostsInterface(HighsIndexCollection& index_collection,
   // Deduce the consequences of new costs
   invalidateModelStatusSolutionAndInfo();
   // Determine any implications for simplex data
-  simplex_->onChangeCosts(lp, index_collection);
+  simplex_->onChangeCosts(lp, index_collection, order);
   return HighsStatus::kOk;
 }
 
@@ -1123,7 +1136,7 @@ bool Highs::feasibleWrtBounds(const bool columns) const {
 
 HighsStatus Highs::changeColBoundsInterface(
     HighsIndexCollection& index_collection, const double* col_lower,
-    const double* col_upper) {
+    const double* col_upper, const HighsInt* order) {
   HighsInt num_col_bounds = dataSize(index_collection);
   // If a non-positive number of costs (may) need changing nothing needs to be
   // done
@@ -1154,12 +1167,18 @@ HighsStatus Highs::changeColBoundsInterface(
   if (return_status == HighsStatus::kError) return return_status;
   HighsLp& lp = model_.lp_;
 
+  const HighsInt crossed_before =
+      simplex_crossed_ >= 0 ? simplexCrossedAmong(index_collection, true) : 0;
   changeLpColBounds(lp, index_collection, local_colLower, local_colUpper);
+  if (simplex_crossed_ >= 0)
+    simplex_crossed_ +=
+        simplexCrossedAmong(index_collection, true) - crossed_before;
   // Update HiGHS basis status and (any) simplex move status of
   // nonbasic variables whose bounds have changed; the bound hook
-  // receives the basis
-  materialiseSimplexAnswer(kBeersSimplexPartBasis);
-  setNonbasicStatusInterface(index_collection, true);
+  // receives the basis. A basis the simplex solver holds back stays
+  // with it: it answers that basis for the new bounds itself.
+  if (!(simplex_pending_ & kBeersSimplexPartBasis))
+    setNonbasicStatusInterface(index_collection, true);
   // Deduce the consequences of new col bounds
   if (!this->basis_.useful && feasibleWrtBounds()) {
     // Retain the solution if there's no basis, and the solution is
@@ -1170,13 +1189,13 @@ HighsStatus Highs::changeColBoundsInterface(
     invalidateModelStatusSolutionAndInfo();
   }
   // Determine any implications for simplex data
-  simplex_->onChangeColBounds(lp, basis_, index_collection);
+  simplex_->onChangeColBounds(lp, basis_, index_collection, order);
   return HighsStatus::kOk;
 }
 
 HighsStatus Highs::changeRowBoundsInterface(
     HighsIndexCollection& index_collection, const double* lower,
-    const double* upper) {
+    const double* upper, const HighsInt* order) {
   HighsInt num_row_bounds = dataSize(index_collection);
   // If a non-positive number of costs (may) need changing nothing needs to be
   // done
@@ -1207,12 +1226,19 @@ HighsStatus Highs::changeRowBoundsInterface(
   if (return_status == HighsStatus::kError) return return_status;
   HighsLp& lp = model_.lp_;
 
+  const HighsInt crossed_before =
+      simplex_crossed_ >= 0 ? simplexCrossedAmong(index_collection, false)
+                            : 0;
   changeLpRowBounds(lp, index_collection, local_rowLower, local_rowUpper);
+  if (simplex_crossed_ >= 0)
+    simplex_crossed_ +=
+        simplexCrossedAmong(index_collection, false) - crossed_before;
   // Update HiGHS basis status and (any) simplex move status of
   // nonbasic variables whose bounds have changed; the bound hook
-  // receives the basis
-  materialiseSimplexAnswer(kBeersSimplexPartBasis);
-  setNonbasicStatusInterface(index_collection, false);
+  // receives the basis. A basis the simplex solver holds back stays
+  // with it: it answers that basis for the new bounds itself.
+  if (!(simplex_pending_ & kBeersSimplexPartBasis))
+    setNonbasicStatusInterface(index_collection, false);
   // Deduce the consequences of new row bounds
   if (!this->basis_.useful && feasibleWrtBounds(false)) {
     // Retain the solution if there's no basis, and the solution is
@@ -1223,7 +1249,7 @@ HighsStatus Highs::changeRowBoundsInterface(
     invalidateModelStatusSolutionAndInfo();
   }
   // Determine any implications for simplex data
-  simplex_->onChangeRowBounds(lp, basis_, index_collection);
+  simplex_->onChangeRowBounds(lp, basis_, index_collection, order);
   return HighsStatus::kOk;
 }
 
@@ -1231,7 +1257,9 @@ HighsStatus Highs::changeRowBoundsInterface(
 void Highs::changeCoefficientInterface(const HighsInt ext_row,
                                        const HighsInt ext_col,
                                        const double ext_new_value) {
-  materialiseSimplexAnswer(kBeersSimplexPartBasis);
+  // (parts the simplex solver answers from a state that follows the
+  // edit itself stay pending)
+  materialiseSimplexAnswer(kBeersSimplexPartBasis & ~simplex_->partsKeptAcrossEdits());
   HighsLp& lp = model_.lp_;
   // Ensure that the LP is column-wise
   lp.ensureColwise();
@@ -1260,6 +1288,7 @@ void Highs::changeCoefficientInterface(const HighsInt ext_row,
   }
 
   // Determine any implications for simplex data
+  simplexScansStale();
   simplex_->onChangeCoefficient(lp, ext_row, ext_col,
                                 zero_new_value ? 0.0 : ext_new_value);
 }
@@ -1294,6 +1323,7 @@ HighsStatus Highs::scaleColInterface(const HighsInt col,
   invalidateModelStatusSolutionAndInfo();
 
   // Determine any implications for simplex data
+  simplexScansStale();
   simplex_->onScaleCol(lp, col, scale_value);
   return HighsStatus::kOk;
 }
@@ -1329,6 +1359,7 @@ HighsStatus Highs::scaleRowInterface(const HighsInt row,
   invalidateModelStatusSolutionAndInfo();
 
   // Determine any implications for simplex data
+  simplexScansStale();
   simplex_->onScaleRow(lp, row, scale_value);
   return HighsStatus::kOk;
 }
@@ -1739,7 +1770,7 @@ HighsStatus Highs::getDualRayInterface(bool& has_dual_ray,
     // directly and set the info_ entries that are no longer valid
     lp.col_cost_ = col_cost;
     // The costs were restored in place
-    simplex_->onLpRewritten();
+    simplexLpRewritten();
     if (is_qp) model_.hessian_ = hessian;
     this->setOptionValue("presolve", presolve);
     this->setOptionValue("solve_relaxation", solve_relaxation);
@@ -3116,7 +3147,7 @@ HighsStatus Highs::handleInfCost() {
   // is called using copy of model in MIP solver (See #1446)
   lp.has_infinite_cost_ = false;
   // Costs and bounds were rewritten in place
-  simplex_->onLpRewritten();
+  simplexLpRewritten();
 
   return HighsStatus::kOk;
 }
@@ -3159,7 +3190,7 @@ void Highs::restoreInfCost(HighsStatus& return_status) {
   // that was set false in Highs::handleInfCost() (See #1446)
   lp.has_infinite_cost_ = true;
   // Costs and bounds were restored in place
-  simplex_->onLpRewritten();
+  simplexLpRewritten();
 
   if (this->model_status_ == HighsModelStatus::kInfeasible) {
     // Model is infeasible with the infinite cost variables fixed at
@@ -3237,7 +3268,7 @@ HighsStatus Highs::userScaleModel(HighsUserScaleData& data) {
   userScaleHessian(this->model_.hessian_, data);
   // The matrix, costs and bounds were rewritten in place
   if (data.user_objective_scale || data.user_bound_scale)
-    simplex_->onLpRewritten();
+    simplexLpRewritten();
   return return_status;
 }
 
@@ -3895,6 +3926,9 @@ bool Highs::infeasibleBoundsOk() {
   };
 
   const bool perform_inward_integer_rounding = !this->options_.solve_relaxation;
+  // The entries rectified in place, told to the simplex solver as bound
+  // edits (a repair of bounds is a bound edit, not a new LP)
+  std::vector<HighsInt> fixed_cols, fixed_rows;
   for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) {
     performed_inward_integer_rounding = false;
     double lower = lp.col_lower_[iCol];
@@ -3925,6 +3959,7 @@ bool Highs::infeasibleBoundsOk() {
         // change the model data
         lp.col_lower_[iCol] = lower;
         lp.col_upper_[iCol] = upper;
+        if (!(lower > upper)) fixed_cols.push_back(iCol);
       }
     }
     // Note that any inward integer rounding can't be used to change
@@ -3936,15 +3971,19 @@ bool Highs::infeasibleBoundsOk() {
   }
   performed_inward_integer_rounding = false;
   for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++) {
-    if (lp.row_lower_[iRow] > lp.row_upper_[iRow])
-      infeasibleBoundOk("Row", iRow, lp.row_lower_[iRow], lp.row_upper_[iRow]);
+    if (lp.row_lower_[iRow] > lp.row_upper_[iRow] &&
+        infeasibleBoundOk("Row", iRow, lp.row_lower_[iRow],
+                          lp.row_upper_[iRow]))
+      fixed_rows.push_back(iRow);
   }
   if (num_ok_infeasible_bound > 0) {
     highsLogUser(log_options, HighsLogType::kInfo,
                  "Model has %d small inconsistent bound(s): rectified\n",
                  int(num_ok_infeasible_bound));
-    // The bounds were rewritten in place
-    simplex_->onLpRewritten();
+    // The bounds were rewritten in place: bound edits of those entries
+    // (the crossed count is recounted at its next read)
+    simplex_crossed_ = -1;
+    simplex_->onBoundsRepaired(lp, basis_, fixed_cols, fixed_rows);
   }
   if (num_true_infeasible_bound > 0)
     highsLogUser(log_options, HighsLogType::kInfo,
@@ -4022,7 +4061,7 @@ HighsStatus Highs::returnFromLexicographicOptimization(
     info_.invalidateDualKkt();
     this->solution_.value_valid = true;
     this->model_.lp_.col_cost_.assign(this->model_.lp_.num_col_, 0);
-    simplex_->onLpRewritten();
+    simplexLpRewritten();
   }
   return return_status;
 }
@@ -4097,7 +4136,7 @@ HighsStatus Highs::multiobjectiveSolve() {
                               multi_linear_objective.coefficients[iCol];
     }
     lp.sense_ = ObjSense::kMinimize;
-    simplex_->onLpRewritten();
+    simplexLpRewritten();
 
     multi_objective_log =
         std::unique_ptr<std::stringstream>(new std::stringstream());
@@ -4158,7 +4197,7 @@ HighsStatus Highs::multiobjectiveSolve() {
     lp.col_cost_ = linear_objective.coefficients;
     lp.sense_ =
         linear_objective.weight > 0 ? ObjSense::kMinimize : ObjSense::kMaximize;
-    simplex_->onLpRewritten();
+    simplexLpRewritten();
     if (lp.isMip() && solution.value_valid) {
       HighsStatus set_solution_status = this->setSolution(solution);
       if (set_solution_status == HighsStatus::kError) {

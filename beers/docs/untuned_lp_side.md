@@ -82,7 +82,8 @@ The tuned `HighsBasis` carried the engine's checkpoint tags in its DSE
 slots, both in the MIP's `HighsBasis` store and across the standard
 backend's own basis (abandon hands the engine basis to the standard
 backend; a later `getBasis` returns it). Here `HighsBasis` has no payload,
-so `BeersLpBackend` keeps the tag itself (`rememberHanded` /
+so the engine's routes (then the composite `BeersLpBackend`, now
+`BeersLpRoutes`) keep the tag themselves (`rememberHanded` /
 `restampHanded`): it remembers the statuses and tag of the last tagged basis
 it handed to the standard backend and stamps the tag back on what
 `getBasis` returns while the standard basis still has exactly those

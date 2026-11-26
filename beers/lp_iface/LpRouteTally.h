@@ -204,7 +204,7 @@ void lpRouteTallyHeuristicDecline(LpRouteClass cls, int reason);
 // A second attempt of a heuristic class's solve with the primal simplex,
 // and whether it answered.
 void lpRouteTallyHeuristicRetry(LpRouteClass cls, bool answered);
-// The name of a reason code, defined with the composite backend (which
+// The name of a reason code, defined with the engine's routes (which
 // knows its solver's reasons).
 const char* lpRouteColdReasonName(int reason);
 

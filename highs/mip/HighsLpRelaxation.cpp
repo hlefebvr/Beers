@@ -28,7 +28,6 @@
 #include "lp_data/HighsSolve.h"  // For useIpm()
 #include "simplex/SimplexConst.h"
 #include "beers/lp_iface/HighsLpBackend.h"
-#include "beers/lp_iface/BeersLpBackend.h"
 #include "beers/lp_iface/LpRequestDump.h"
 #include "parallel/HighsParallel.h"
 #include "mip/HighsCutPool.h"
@@ -1054,8 +1053,9 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
                                   : kIpxString);
     applyRelaxationTuning(*backend, *mipsolver.options_mip_);
   }
-  if (BeersLpBackend* engine = BeersLpBackend::from(lpsolver.get()))
-    engine->setReportLevel(int(mipsolver.submip_level));
+  if (HighsLpBackend* backend = HighsLpBackend::from(lpsolver.get()))
+    if (backend->routeClass().lanes != kBeersSimplexLaneNone)
+      backend->setReportLevel(int(mipsolver.submip_level));
   // Every backend: log output off, the MIP's seed, and the feasibility
   // tolerances the MIP derives from mip_feasibility_tolerance.
   lp_settings_ = relaxationSettings(*mipsolver.options_mip_);
@@ -1108,8 +1108,9 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsLpRelaxation& other)
 
 void HighsLpRelaxation::setBeersLpHeuristicLp() {
   beers_lp_heuristic_lp_ = true;
-  if (BeersLpBackend* composite = BeersLpBackend::from(lpsolver.get()))
-    composite->setAuxiliaryClass(LpRouteClass::kRounding);
+  if (HighsLpBackend* backend = HighsLpBackend::from(lpsolver.get()))
+    if (backend->routeClass().lanes != kBeersSimplexLaneNone)
+      backend->setAuxiliaryClass(LpRouteClass::kRounding);
 }
 
 void HighsLpRelaxation::loadModel() {

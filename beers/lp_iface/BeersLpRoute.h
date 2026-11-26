@@ -1,11 +1,11 @@
-// Private part of BeersLpBackend: the node-engine (Beers LP) route.
+// Private part of BeersLpRoutes: the node-engine (Beers LP) route.
 // MIT License.
 //
 // It names the engine and the conventions the engine is mapped to (the
-// standard backend's basis statuses and logical columns, as the neutral
-// interface defines them).  Included by the composite's own translation
-// units and by tests of the route only; BeersLpBackend.h holds the route
-// behind one pointer (BeersLpBackend::route_).
+// host's basis statuses and logical columns, as the neutral interface
+// defines them).  Included by the routes' own translation units, the
+// engine implementation of the simplex solver and tests of the route only;
+// BeersLpRoutes.h holds the route behind one pointer (BeersLpRoutes::route_).
 //
 // The route answers the pair-tree node LPs, the root LP's re-solves and the
 // complementarity probe re-solves (hints kLpHintBilevelPairTree,
@@ -28,14 +28,14 @@
 #include <mutex>
 #include <vector>
 
-#include "beers/lp_iface/BeersLpBackend.h"
+#include "beers/lp_iface/BeersLpRoutes.h"
 #include "beers/lp_iface/BeersLpCleanupLane.h"
 #include "beers/lp_iface/BeersLpEditLog.h"
 #include "beers/lp_iface/BeersLpNodeState.h"
 #include "beers/lp_iface/BeersLpStartStore.h"
 #include "beers/lp_iface/LpRouteTally.h"
 
-// Counters of the node route (the BEERS_LP_NODE_* report lines, BeersLpBackend
+// Counters of the node route (the BEERS_LP_NODE_* report lines, BeersLpRoutes
 // ::reportRoutes).
 struct BeersLpNodeStats {
   int64_t attempts = 0, accepted = 0, declined = 0;
@@ -247,7 +247,7 @@ struct BeersLpSharedTable {
   beers::lp::LpData table;
 };
 
-// The composite's environment settings (BEERS_LP_CACHE_MB,
+// The routes' environment settings (BEERS_LP_CACHE_MB,
 // BEERS_LP_NODE_LP_REPORT), parsed once per process (thread-safe static
 // initialisation) and copied into each backend at construction: a later
 // setenv reaches no backend.  The routes' switches are solver options
@@ -259,15 +259,15 @@ struct BeersLpAdapterConfig {
   static const BeersLpAdapterConfig& get();
 };
 
-class BeersLpBackend::BeersLpRoute {
+class BeersLpRoutes::BeersLpRoute {
  public:
-  explicit BeersLpRoute(BeersLpBackend& backend)
-      : b(backend), store(live, saved, ws) {}
+  explicit BeersLpRoute(BeersLpRoutes& routes)
+      : b(routes), store(live, saved, ws) {}
   BeersLpRoute(const BeersLpRoute&) = delete;
   BeersLpRoute& operator=(const BeersLpRoute&) = delete;
 
-  // The composite's standard backend (bootstrap, fallback, model views).
-  LpSolverInterface& standard() const { return *b.standard_; }
+  // The LP's owner (model views, settings, the basis store, LP presolve).
+  BeersLpRouteHost& host() const { return b.host_; }
 
   // ---- States ----
   // The live state's statuses back to the standard backend (when they
@@ -297,11 +297,6 @@ class BeersLpBackend::BeersLpRoute {
   // Copy before mutate: a shared or snapshot live state becomes a live
   // engine of its own.
   void makeUnique();
-  // The standard backend hands its native solver out (onDelegateEvent):
-  // its basis becomes the live state's; true when the engine answered the
-  // last solve (the standard backend then re-solves natively, so its
-  // factors and statuses are truthful).
-  bool synchronizeForRawAccess();
 
   // ---- Solves ----
   // One solveNative request on the route: whether it was engine-shaped and a
@@ -384,7 +379,7 @@ class BeersLpBackend::BeersLpRoute {
   bool solve(const LpSolveRequest& request, LpCount iteration_limit,
              std::chrono::steady_clock::time_point whole_start,
              LpSolveResult& result, LpCount& attempted);
-  // See BeersLpBackend::saveIterateForHints: true when the live engine
+  // See BeersLpRoutes::saveIterateForHints: true when the live engine
   // holds the current state (the probe pass base the engine solved).
   bool probeStateHeld() const;
 
@@ -417,7 +412,9 @@ class BeersLpBackend::BeersLpRoute {
   // at activation; a pending engine (a basis to install) is abandoned
   // first (its statuses go to the standard basis, which that backend extends /
   // shrinks itself).
-  bool rowEventReady() const;
+  // The loaded workspace has the model's dimensions as of before the
+  // event (num_row rows, num_col columns).
+  bool rowEventReady(LpIndex num_row, LpIndex num_col) const;
   void prepareRowEvent();
   bool appendRows(LpIndex num, const double* lower, const double* upper,
                   LpIndex num_nz, const LpIndex* start, const LpIndex* index,
@@ -453,8 +450,8 @@ class BeersLpBackend::BeersLpRoute {
     if (ws) ++(stats.*counter);
   }
 
-  BeersLpBackend& b;
-  // The node route (on in a composite; enableNodeLp overrides);
+  BeersLpRoutes& b;
+  // The node route (on by the LP's class; enableNodeLp overrides);
   // BEERS_LP_NODE_LP_REPORT; the owning MIP's sub-MIP level of the report
   // lines (-1: not set).
   bool enabled = false;
@@ -487,7 +484,7 @@ class BeersLpBackend::BeersLpRoute {
   // simplex: the engine's primal simplex runs it.
   bool primal_request = false;
   // The tally class of this backend's auxiliary requests (the heuristic
-  // that owns the LP; BeersLpBackend::setAuxiliaryClass).
+  // that owns the LP; BeersLpRoutes::setAuxiliaryClass).
   LpRouteClass aux_class = LpRouteClass::kDvs;
   // Test hook (fault injection): the cold-route stages (bit 1 <<
   // LpColdStage) whose solve is discarded as a rejected-pivot decline,
@@ -530,7 +527,7 @@ class BeersLpBackend::BeersLpRoute {
   // the wall of a native tick (2026-11-15).
   WorkMeter work;
   // The standard backend's primal feasibility tolerance changed since the
-  // workspace last took it (BeersLpBackend::configure): the next engine
+  // workspace last took it (BeersLpRoutes::noteTolerances): the next engine
   // solve sets it on the workspace in place.  A workspace load reads the
   // current tolerances itself.
   bool primal_tolerance_moved = false;

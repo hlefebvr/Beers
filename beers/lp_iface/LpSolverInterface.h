@@ -69,33 +69,6 @@ class LpSolverInterface {
   // what an overriding configuration makes of it), kDefault resolved to the
   // configured one.  kDefault back: the backend cannot tell.
   virtual LpMethod resolvedMethod(LpMethod method) const { return method; }
-  // The backend's raw status code (LpSolveResult::native_status) for an
-  // outcome its own solver would report as `status`; -1: none.  Lets a
-  // composite label its specialised solver's results in the standard
-  // solver's codes.  Default: -1.
-  virtual int nativeStatusCode(LpStatus) const { return -1; }
-
-  // ---- Composition --------------------------------------------------------
-  // A backend may answer some solves with a specialised solver of its own
-  // over a standard backend it owns (a composite).  standardSolver() is
-  // that standard backend, or this backend itself (the default).
-  // Backend-specific set-up (kind() and cast) goes through it.
-  virtual LpSolverInterface* standardSolver() { return this; }
-  virtual const LpSolverInterface* standardSolver() const { return this; }
-  // The next solve must be answered by this backend's own solver: an
-  // instrument or callback is armed on it, or its model has crossed
-  // bounds.  Default: false.
-  virtual bool nativeSolveRequired() const { return false; }
-  // The composite that owns this backend as its standard solver (nullptr:
-  // none).  The backend reports changes made through its backend-specific
-  // set-up, and raw hand-outs of its native solver, to the owner
-  // (onDelegateEvent), which never forwards them back.
-  void setDelegateOwner(LpSolverInterface* owner) { delegate_owner_ = owner; }
-  // An owned backend's event.  For kRawRead / kRawWrite: true asks the
-  // backend to re-solve natively before it hands the native solver out (the
-  // owner's specialised solver answered the last solve).  Default: false.
-  virtual bool onDelegateEvent(LpDelegateEvent event);
-
   // ---- Model ------------------------------------------------------------
   // Replace the model.  kError (instance untouched) if !model.consistent().
   virtual LpReturn loadModel(const LpModel& model) = 0;
@@ -285,29 +258,6 @@ class LpSolverInterface {
   // part of a method (honoursWorkLimit) may not be counted (it may add 0).
   double effort() const { return nativeEffort() / nativeEffortPerUnit(); }
 
-  // ---- Optional: model reduction (kLpCapabilityReduction) ----------------
-  // The backend's LP presolve and postsolve without a solve, for a
-  // composite whose own solver answers a cold request behind them.
-  // reduceModel reduces the current model within `time_limit` wall seconds
-  // (kLpInf: none) and keeps what expandReduced needs until the next
-  // reduceModel, releaseReduction or model change; the model, the basis
-  // and the solver state stay as they are.  expandReduced maps an optimal
-  // primal-dual solution and basis of the reduced model (duals and
-  // statuses in the reduced model's minimisation sense) back: `basis` is a
-  // basis of the current model (valid, statuses refined to the bounds the
-  // values sit at; not installed), `col_value` its column values.  The
-  // basis is the one an exact solve would call optimal; rounding may
-  // leave it short of that, so the caller re-solves from it.  Without
-  // the capability both return kError.
-  virtual LpReturn reduceModel(double time_limit, LpReduction& reduction);
-  virtual LpReturn expandReduced(const LpBasis& reduced_basis,
-                                 const std::vector<double>& col_value_reduced,
-                                 const std::vector<double>& col_dual_reduced,
-                                 const std::vector<double>& row_dual_reduced,
-                                 LpBasis& basis,
-                                 std::vector<double>& col_value);
-  virtual void releaseReduction() {}
-
   // ---- Optional: Farkas ray (kLpCapabilityFarkasRay) ---------------------
   // After kInfeasible: multipliers w over rows such that the aggregated row
   // (w^T A) x <= sum_i w_i * (w_i > 0 ? row_upper_i : row_lower_i) has no
@@ -387,12 +337,6 @@ class LpSolverInterface {
   // A checkpoint taken by saveIterateForHints() is still held (edits that
   // invalidate it, raw access or a reload drop it).
   virtual bool hintedIterateSaved() const;
-  // The caller stops sending requests the specialised solver answers (a
-  // route decision of its own, e.g. a measured comparison).  The next solve
-  // continues from the standard solver's own last iterate instead of the
-  // specialised solver's current one; a saveIterateForHints() checkpoint
-  // stays.  Call only between solves whose results have been read.
-  virtual void leaveHintedRoute();
   // Whether solves carrying all of these hints may be answered by a
   // specialised solver of this backend (the route is configured on).  A
   // caller may skip the bookkeeping of a route nobody takes.  The default
@@ -447,13 +391,6 @@ class LpSolverInterface {
   // Forget the emulated snapshot (called by implementations on structural
   // edits and loadModel, where a stored basis no longer fits).
   void dropEmulatedIterate();
-  // Report `event` to the owning composite, if any (setDelegateOwner);
-  // its answer, false without an owner.
-  bool notifyDelegateOwner(LpDelegateEvent event) const {
-    return delegate_owner_ != nullptr &&
-           delegate_owner_->onDelegateEvent(event);
-  }
-
   // The `num` sparse vectors of an addRows/addCols call (start has num
   // entries, the last vector ends at num_nz): starts tiling [0, num_nz],
   // every index in [0, dim), no index twice in one vector, every value
@@ -473,7 +410,6 @@ class LpSolverInterface {
   LpSolveResult last_result_;
   LpBasis emulated_iterate_;
   bool has_emulated_iterate_ = false;
-  LpSolverInterface* delegate_owner_ = nullptr;
   // validAddVectors' marks (-1 = unmarked), kept between calls.
   std::vector<LpIndex> add_vector_marks_;
 };
@@ -482,7 +418,8 @@ class LpSolverInterface {
 // Defined with the backend (LpSolverFactory.cpp), not in the neutral layer.
 //
 // A fresh, empty instance of the standard backend: with engine kBeersLp
-// wrapped in the Beers LP composite (BeersLpBackend), with kNone alone.
+// its solver object's class takes the engine's routes (BeersLpRoutes), with
+// kNone it takes none.
 // Backend-specific configuration is applied by the creator afterwards on
 // the concrete class, never through this API.
 std::unique_ptr<LpSolverInterface> createLpSolver(LpNodeEngine engine);

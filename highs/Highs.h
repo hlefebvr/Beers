@@ -264,6 +264,109 @@ class Highs {
   const BeersSimplexSolver& simplexSolver() const { return *simplex_; }
 
   /**
+   * @brief What this LP object is for (BeersSimplexClass): which of its
+   * simplex solver's own paths it may take for hinted requests. Kept
+   * across a change of the simplex solver
+   */
+  void setSimplexClass(const BeersSimplexClass& cls);
+  const BeersSimplexClass& simplexClass() const { return simplex_class_; }
+  /**
+   * @brief Whether the simplex solver takes requests with these hints by
+   * its own path (false under the built-in)
+   */
+  bool simplexTakesHints(const uint32_t hints) const {
+    return simplex_->takesHints(hints);
+  }
+  /**
+   * @brief How the last solve was answered beyond model status and info
+   */
+  const BeersSimplexAnswerNote& simplexAnswerNote() const {
+    return simplex_->answerNote();
+  }
+  /**
+   * @brief One vector of the current solution (BeersSimplexVector), read
+   * without exporting the solution as a whole: a zero-copy read of the
+   * simplex solver's own answer while that part is pending. The content is
+   * current only as of the call (see getSolution)
+   */
+  const std::vector<double>& getSolutionVector(BeersSimplexVector which) const;
+  /**
+   * @brief The validity flags of the current solution and basis, read
+   * without exporting a pending part
+   */
+  bool primalValuesValid() const { return solution_.value_valid; }
+  bool dualValuesValid() const { return solution_.dual_valid; }
+  bool basisValid() const { return basis_.valid; }
+  /**
+   * @brief Mutable access to one vector of the current solution (its part
+   * exported first)
+   */
+  std::vector<double>& mutableSolutionVector(BeersSimplexVector which);
+  /**
+   * @brief The objective of the current answer as the simplex solver
+   * reports it, when it reports one of its own (false: info's)
+   */
+  bool simplexAnswerObjective(double& value) const {
+    return simplex_->answerObjective(value);
+  }
+  /**
+   * @brief The tag of the basis getBasis() returns, when the simplex
+   * solver knows that basis as one of its retained states (held: it is
+   * that solver's current state). The caller is about to keep the basis.
+   */
+  bool getBasisTag(BeersSimplexStartTag& tag, bool& held);
+  /**
+   * @brief setBasis with the tag getBasisTag gave for that basis
+   */
+  HighsStatus setBasis(const HighsBasis& basis, const BeersSimplexStartTag& tag);
+  /**
+   * @brief Keep, let go of, or prefer a retained state of the simplex
+   * solver for a later start (no-ops under the built-in)
+   */
+  void keepSimplexStart(BeersSimplexStartTag& tag);
+  void releaseSimplexStart(const BeersSimplexStartTag& tag);
+  void preferSimplexStart(const BeersSimplexStartTag& tag);
+  /**
+   * @brief Bytes the simplex solver's retained states hold; safe to call
+   * from another thread
+   */
+  size_t simplexRetainedBytes() const { return simplex_->retainedBytes(); }
+  /**
+   * @brief Put the retained state that answered the last request with
+   * these hints into the saved-iterate slot (kWarning: none, nothing
+   * saved); whether a retained state is saved there
+   */
+  HighsStatus putRetainedIterate(const uint32_t hints);
+  bool retainedIterateSaved() const { return simplex_->retainedIterateSaved(); }
+  /**
+   * @brief The duals of the current answer are computed when first read
+   */
+  void deferSimplexDualExport() { simplex_->deferDualExport(); }
+  /**
+   * @brief This object (a copy of source's model, class and options)
+   * takes the simplex solver's immutable LP data source still holds for
+   * that model, and source's class
+   */
+  void shareSimplexDataFrom(Highs& source);
+  /**
+   * @brief Every retained state of the simplex solver goes; the current
+   * answer stays readable
+   */
+  void dropSimplexRetainedStates() { simplex_->dropRetainedStates(); }
+  /**
+   * @brief Whether the incumbent LP has a crossed bound (lower > upper);
+   * the count is kept across bound edits
+   */
+  bool simplexCrossedBounds() const;
+  /**
+   * @brief Whether a re-solve (Highs::resolve) for entry may be answered
+   * without the skeleton: the skeleton would only solve the incumbent LP by
+   * simplex from its useful basis and check the answer (the conditions are
+   * listed at the definition)
+   */
+  bool directSimplexPathAdmissible(const BeersSimplexEntry entry);
+
+  /**
    * @brief Postsolve the incumbent model using a solution
    */
   HighsStatus postsolve(const HighsSolution& solution);
@@ -1512,18 +1615,20 @@ class Highs {
 
   // Cumulative deterministic simplex work (see HEkk::cumulative_synthetic_tick_).
   // A machine-independent stand-in for elapsed solve time.
+  // The three counters stay monotone across a rebuild of the simplex
+  // solver (selectSimplexSolver keeps them continuous at the switch).
   double cumulativeSyntheticTick() const {
-    return simplex_->cumulativeSyntheticTick();
+    return simplex_tick_base_[0] + simplex_->cumulativeSyntheticTick();
   }
   // Cumulative INVERT work in HFactor build ticks (see
   // HEkk::cumulative_build_synthetic_tick_); not part of the value above.
   double cumulativeBuildSyntheticTick() const {
-    return simplex_->cumulativeBuildSyntheticTick();
+    return simplex_tick_base_[1] + simplex_->cumulativeBuildSyntheticTick();
   }
   // Cumulative PRICE/CHUZC/CHUZR work in entries visited (see
   // HEkk::cumulative_scan_work_); not part of either value above.
   double cumulativeScanWork() const {
-    return simplex_->cumulativeScanWork();
+    return simplex_tick_base_[2] + simplex_->cumulativeScanWork();
   }
   // Cumulative LP presolve and postsolve work of this instance (see
   // cumulative_presolve_work_); not part of any value above.
@@ -1839,6 +1944,32 @@ class Highs {
   // BeersSimplexPart bits of the answer parts the simplex solver holds
   // back after a direct answer (never set under the built-in)
   mutable uint8_t simplex_pending_ = kBeersSimplexPartNone;
+  // The LP object's class, handed to every simplex solver it builds
+  BeersSimplexClass simplex_class_;
+  // The direct path's scans of the incumbent LP, kept between calls: the
+  // number of crossed bounds (lower > upper; -1 not known, kept exact
+  // across bound edits) and whether a matrix value exceeds
+  // simplex_large_value_ (-1 not known). Every other edit of the LP and
+  // every in-place rewrite forgets them (simplexScansStale).
+  mutable HighsInt simplex_crossed_ = -1;
+  mutable int8_t simplex_large_ = -1;
+  mutable double simplex_large_value_ = -1;
+  // The offsets that keep the simplex work counters continuous across a
+  // rebuild of the simplex solver
+  double simplex_tick_base_[3] = {0, 0, 0};
+  void simplexScansStale() {
+    simplex_crossed_ = -1;
+    simplex_large_ = -1;
+  }
+  // The crossed bounds among the entries of index_collection (cols, or
+  // rows) of the incumbent LP
+  HighsInt simplexCrossedAmong(const HighsIndexCollection& index_collection,
+                               bool cols) const;
+  // onLpRewritten, with the scans forgotten
+  void simplexLpRewritten() {
+    simplexScansStale();
+    simplex_->onLpRewritten();
+  }
   // Have the simplex solver write the pending ones of parts into
   // solution_ / basis_ before the object reads or rewrites them in place
   void materialiseSimplexAnswer(const uint8_t parts) const {
@@ -1849,8 +1980,9 @@ class Highs {
   BeersSimplexRequest effectiveSimplexRequest(
       const BeersSimplexRequest& request) const;
   // Whether the skeleton of entry would only solve the incumbent LP
-  // from its useful basis by simplex and check the answer
-  bool directSimplexPathAdmissible(const BeersSimplexEntry entry);
+  // by simplex and check the answer (ownPathAdmissible), and in addition
+  // from its useful basis without presolve (directSimplexPathAdmissible)
+  bool ownSimplexPathAdmissible(const BeersSimplexEntry entry) const;
   // Forget pending parts that the object's code replaces as a whole
   void dropSimplexAnswer(const uint8_t parts) {
     simplex_pending_ &= static_cast<uint8_t>(~parts);
@@ -2023,16 +2155,21 @@ class Highs {
   HighsStatus changeObjectiveOffsetInterface(const double ext_offset);
   HighsStatus changeIntegralityInterface(HighsIndexCollection& index_collection,
                                          const HighsVarType* usr_integrality);
+  // order: the caller's set in its own order when the edit came as a set
+  // (handed to the simplex solver's hook)
   HighsStatus changeCostsInterface(HighsIndexCollection& index_collection,
-                                   const double* usr_col_cost);
+                                   const double* usr_col_cost,
+                                   const HighsInt* order = nullptr);
 
   bool feasibleWrtBounds(const bool columns = true) const;
   HighsStatus changeColBoundsInterface(HighsIndexCollection& index_collection,
                                        const double* usr_col_lower,
-                                       const double* usr_col_upper);
+                                       const double* usr_col_upper,
+                                       const HighsInt* order = nullptr);
   HighsStatus changeRowBoundsInterface(HighsIndexCollection& index_collection,
                                        const double* usr_row_lower,
-                                       const double* usr_row_upper);
+                                       const double* usr_row_upper,
+                                       const HighsInt* order = nullptr);
   void changeCoefficientInterface(const HighsInt ext_row,
                                   const HighsInt ext_col,
                                   const double ext_new_value);

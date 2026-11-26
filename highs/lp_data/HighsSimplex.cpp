@@ -136,21 +136,24 @@ void HighsSimplex::onDeleteRows(const HighsLp& /*lp*/,
   ekk_instance_.deleteRows(deleted);
 }
 
-void HighsSimplex::onChangeCosts(
-    const HighsLp& /*lp*/, const HighsIndexCollection& /*changed*/) {
+void HighsSimplex::onChangeCosts(const HighsLp& /*lp*/,
+                                 const HighsIndexCollection& /*changed*/,
+                                 const HighsInt* /*order*/) {
   ekk_instance_.updateStatus(LpAction::kNewCosts);
 }
 
-void HighsSimplex::onChangeColBounds(
-    const HighsLp& lp, const HighsBasis& basis,
-    const HighsIndexCollection& changed) {
+void HighsSimplex::onChangeColBounds(const HighsLp& lp,
+                                     const HighsBasis& basis,
+                                     const HighsIndexCollection& changed,
+                                     const HighsInt* /*order*/) {
   setNonbasicMoves(lp, basis, changed, true);
   ekk_instance_.updateStatus(LpAction::kNewBounds);
 }
 
-void HighsSimplex::onChangeRowBounds(
-    const HighsLp& lp, const HighsBasis& basis,
-    const HighsIndexCollection& changed) {
+void HighsSimplex::onChangeRowBounds(const HighsLp& lp,
+                                     const HighsBasis& basis,
+                                     const HighsIndexCollection& changed,
+                                     const HighsInt* /*order*/) {
   setNonbasicMoves(lp, basis, changed, false);
   ekk_instance_.updateStatus(LpAction::kNewBounds);
 }
