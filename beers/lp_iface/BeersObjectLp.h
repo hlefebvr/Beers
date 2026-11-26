@@ -61,6 +61,22 @@ struct FeatureControlFields;
 // presolve too.
 enum class BeersLpWorkClock { kTicks = 0, kAuxiliary, kBlock };
 
+// A solver object's raw work counters (diagnostics: the block trace).
+struct BeersLpWorkCounters {
+  double update = 0.0, build = 0.0, scan = 0.0;
+  double presolve = 0.0, postsolve = 0.0;
+  double run_time = 0.0;
+  static BeersLpWorkCounters of(const Highs& solver) {
+    BeersLpWorkCounters work;
+    work.update = solver.cumulativeSyntheticTick();
+    work.build = solver.cumulativeBuildSyntheticTick();
+    work.scan = solver.cumulativeScanWork();
+    work.presolve = solver.cumulativePresolveWork();
+    work.postsolve = solver.cumulativePostsolveWork();
+    work.run_time = solver.getRunTime();
+    return work;
+  }
+};
 
 class BeersObjectLp {
  public:

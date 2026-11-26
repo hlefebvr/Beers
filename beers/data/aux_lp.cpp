@@ -15,8 +15,8 @@
 #include <string>
 #include <utility>
 
+#include "beers/core/feature_controls.h"
 #include "beers/lp_iface/BeersObjectLp.h"
-#include "beers/lp_iface/HighsLpBackend.h"
 
 #include <beers/data/default_exception.hpp>
 
@@ -170,42 +170,33 @@ aux_lp_hints(const BeersObjectLp& lp)
                                               : uint32_t(kLpHintNone);
     }
 
-std::unique_ptr<LpSolverInterface>
-make_lp_from(const Highs& source, HighsLpWork work)
+std::unique_ptr<BeersObjectLp>
+make_lp_from(const Highs& source, BeersLpWorkClock work)
     {
       return make_lp_from(source, source.getLp(), work);
     }
 
-std::unique_ptr<LpSolverInterface>
-make_lp_from(const Highs& source, const HighsLp& model, HighsLpWork work)
+std::unique_ptr<BeersObjectLp>
+make_lp_from(const Highs& source, const HighsLp& model, BeersLpWorkClock work)
     {
       // A PADM block (the block clock) with bilevel_simplex_solver=beers-lp
       // and the PADM-block control on in the block's options (the host
       // hands its simplex solver controls to the block's solver object):
-      // the instance takes the
-      // engine's routes, and every solve of it carries aux_lp_hints.
+      // the LP takes the engine's routes, and every solve of it carries
+      // aux_lp_hints.
       const HighsOptions& options = source.getOptions();
-      const bool routed = work == HighsLpWork::kBlock &&
+      const bool routed = work == BeersLpWorkClock::kBlock &&
                           ::beers::core::beers_lp_selected(options) &&
                           options.bilevel_node_lp_padm_blocks;
-      std::unique_ptr<LpSolverInterface> lp = createLpSolver(
-          routed ? LpNodeEngine::kBeersLp : LpNodeEngine::kNone);
-      HighsLpBackend* backend = HighsLpBackend::from(lp.get());
-      if (!backend) return nullptr;
-      if (HighsLpBackend* routed = HighsLpBackend::from(lp.get()))
-        if (routed->routeClass().lanes != kBeersSimplexLaneNone)
-          {
-            // The node route alone: these LPs carry no cleanup hint.
-            routed->enableCleanupLane(false);
-            routed->setAuxiliaryClass(LpRouteClass::kPadmBlock);
-          }
+      std::unique_ptr<BeersObjectLp> lp(new BeersObjectLp());
+      if (routed) lp->takeEngineRoutes();
+      lp->setAuxiliaryRoutes(LpRouteClass::kPadmBlock);
       // Everything the solver object was configured with (output, threads,
       // method, tolerances), so the LP solves as that object would have.
-      if (backend->passHighsOptions(source.getOptions()) == HighsStatus::kError)
+      if (lp->passOptions(source.getOptions()) == HighsStatus::kError)
         return nullptr;
-      backend->setWorkAccounting(work);
-      if (backend->loadHighsLp(model) == LpReturn::kError)
-        return nullptr;
+      lp->setWorkClock(work);
+      if (lp->loadLp(model) == LpReturn::kError) return nullptr;
       return lp;
     }
 
@@ -383,117 +374,6 @@ aux_lp_exit_code(const BeersObjectLp& lp, const LpSolveResult& result,
           if (first)
             std::cerr << "[aux-lp] " << site << ": LP solve failed (backend "
                       << lpBackendName(LpBackendKind::kDefault) << ", native status "
-                      << result.native_status << "); treated as not optimal\n";
-        }
-      switch (result.status)
-        {
-        case LpStatus::kNotSolved:              return MIPSolverExitCode::LOADED;
-        case LpStatus::kOptimal:                return MIPSolverExitCode::OPTIMAL;
-        case LpStatus::kInfeasible:             return MIPSolverExitCode::INFEASIBLE;
-        case LpStatus::kUnboundedOrInfeasible:  return MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED;
-        case LpStatus::kUnbounded:              return MIPSolverExitCode::UNBOUNDED;
-        case LpStatus::kObjectiveCutoff:        return MIPSolverExitCode::USER_OBJ_LIMIT;
-        case LpStatus::kIterationLimit:         return MIPSolverExitCode::ITERATION_LIMIT;
-        case LpStatus::kTimeLimit:              return MIPSolverExitCode::TIME_LIMIT;
-        // the old tick clamp's kInterrupt mapped to TIME_LIMIT too: a budget
-        // stop in work units instead of wall seconds
-        case LpStatus::kWorkLimit:              return MIPSolverExitCode::TIME_LIMIT;
-        case LpStatus::kInterrupted:            return MIPSolverExitCode::TIME_LIMIT;
-        case LpStatus::kUnknown:                return MIPSolverExitCode::SUBOPTIMAL;
-        case LpStatus::kError:                  return MIPSolverExitCode::NUMERIC;
-        }
-      return MIPSolverExitCode::NUMERIC;
-    }
-
-// The same on an LpSolverInterface (the PADM block LPs).
-uint32_t
-aux_lp_hints(const LpSolverInterface& lp)
-    {
-      return lp.routesHints(kLpHintAuxiliary) ? uint32_t(kLpHintAuxiliary)
-                                              : uint32_t(kLpHintNone);
-    }
-
-void
-aux_lp_add_constr(LpSolverInterface& lp, int numnz, const int* idx,
-                  const double* val, char sense, double rhs)
-    {
-      double lb, ub;
-      aux_lp_sense_to_bounds(sense, rhs, lb, ub);
-      const LpIndex start = 0;
-      aux_lp_check(lp.addRows(1, &lb, &ub, numnz, &start, idx, val),
-                   "addConstr");
-    }
-
-void
-aux_lp_set_lb(LpSolverInterface& lp, int col, double value)
-    {
-      const double upper = lp.colUpperData()[col];
-      aux_lp_check(lp.changeColBounds(1, &col, &value, &upper), "LB set");
-    }
-
-void
-aux_lp_set_ub(LpSolverInterface& lp, int col, double value)
-    {
-      const double lower = lp.colLowerData()[col];
-      aux_lp_check(lp.changeColBounds(1, &col, &lower, &value), "UB set");
-    }
-
-char
-aux_lp_constr_sense(const LpSolverInterface& lp, int row)
-    {
-      const double lo = lp.rowLowerData()[row];
-      const double hi = lp.rowUpperData()[row];
-      const bool lo_inf = lo <= -kLpInf / 2;
-      const bool hi_inf = hi >=  kLpInf / 2;
-      // A free row has no (sense, rhs) representation (hgs_constr_sense).
-      if (lo_inf && hi_inf)
-        throw DefaultException("AUX_LP::constr_sense",
-                               "free row " + std::to_string(row) +
-                                 " has no sense/rhs representation");
-      if (lo_inf)   return '<';
-      if (hi_inf)   return '>';
-      if (lo == hi) return '=';
-      return '<';
-    }
-
-void
-aux_lp_set_rhs(LpSolverInterface& lp, int row, double rhs)
-    {
-      const char sense = aux_lp_constr_sense(lp, row);
-      double lb, ub;
-      aux_lp_sense_to_bounds(sense, rhs, lb, ub);
-      aux_lp_check(lp.changeRowBounds(1, &row, &lb, &ub), "RHS set");
-    }
-
-void
-aux_lp_set_costs(LpSolverInterface& lp, const std::vector<double>& cost)
-    {
-      LpIndex num_col = lp.numCols();
-      if (LpIndex(cost.size()) < num_col) num_col = LpIndex(cost.size());
-      if (num_col == 0) return;
-      aux_lp_check(lp.changeColCostsRange(0, num_col - 1, cost.data()),
-                   "ObjCoeffs set");
-    }
-
-MIPSolverExitCode
-aux_lp_exit_code(const LpSolverInterface& lp, const LpSolveResult& result,
-                 const char* site)
-    {
-      if (result.status == LpStatus::kError)
-        {
-          // Once per instance (by address; the reports are diagnostics, and
-          // an instance freed and replaced at the same address would only
-          // lose a repeat).
-          static std::mutex mutex;
-          static std::unordered_set<const LpSolverInterface*> reported;
-          bool first;
-          {
-            std::lock_guard<std::mutex> lock(mutex);
-            first = reported.insert(&lp).second;
-          }
-          if (first)
-            std::cerr << "[aux-lp] " << site << ": LP solve failed (backend "
-                      << lpBackendName(lp.kind()) << ", native status "
                       << result.native_status << "); treated as not optimal\n";
         }
       switch (result.status)

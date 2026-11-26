@@ -21,13 +21,11 @@
 #include <vector>
 
 #include "beers/lp_iface/BeersObjectLp.h"
-#include "beers/lp_iface/LpSolverInterface.h"
 
 #include <beers/data/mip_solver_exit_codes.hpp>
 
 class Highs;
 class HighsLp;
-enum class HighsLpWork;  // beers/lp_iface/HighsLpBackend.h
 namespace beers { namespace core { struct FeatureControlFields; } }
 
 namespace beers
@@ -104,21 +102,19 @@ namespace beers
     // routes it, none on any other.
     uint32_t aux_lp_hints(const BeersObjectLp& lp);
 
-    // A model built in a solver object, as an LP-interface instance: a
-    // factory instance with the options and the LP of `source` (continuous;
-    // its solver state is not carried) whose effort() and request work
-    // limits count `work` (HighsLpBackend::setWorkAccounting).  nullptr when
-    // the factory is not the HiGHS backend or the options or the load fail.
-    // A PADM block (work kBlock) with the node-LP engine and
-    // bilevel_node_lp_padm_blocks on in the source's options takes the
-    // engine's routes (tally class `padm block`), and every
-    // solve of it carries aux_lp_hints.
-    std::unique_ptr<LpSolverInterface> make_lp_from(const Highs& source,
-                                                    HighsLpWork work);
+    // A model built in a solver object, as an LP on its own solver
+    // object: the options and the LP of `source` (continuous; its solver
+    // state is not carried), whose effort() and request work limits count
+    // on `work`.  nullptr when the options or the load fail.  A PADM block
+    // (work kBlock) with the node-LP engine and bilevel_node_lp_padm_blocks
+    // on in the source's options takes the engine's routes (tally class
+    // `padm block`), and every solve of it carries aux_lp_hints.
+    std::unique_ptr<BeersObjectLp> make_lp_from(const Highs& source,
+                                                BeersLpWorkClock work);
     // The same with `model` (continuous) in place of the source's LP.
-    std::unique_ptr<LpSolverInterface> make_lp_from(const Highs& source,
-                                                    const HighsLp& model,
-                                                    HighsLpWork work);
+    std::unique_ptr<BeersObjectLp> make_lp_from(const Highs& source,
+                                                const HighsLp& model,
+                                                BeersLpWorkClock work);
 
     // Load a HighsLp (BeersObjectLp::loadLp).  kError (LP untouched) for a
     // non-continuous integrality_ or invalid bounds.
@@ -168,20 +164,6 @@ namespace beers
     // hgs_status) -- but not silently: the first failed solve of each
     // instance prints the backend's native status on stderr, tagged `site`.
     MIPSolverExitCode aux_lp_exit_code(const BeersObjectLp& lp,
-                                       const LpSolveResult& result,
-                                       const char* site);
-
-    // The same on an LpSolverInterface (the PADM block LPs).
-    uint32_t aux_lp_hints(const LpSolverInterface& lp);
-    void aux_lp_add_constr(LpSolverInterface& lp, int numnz, const int* idx,
-                           const double* val, char sense, double rhs);
-    void aux_lp_set_lb(LpSolverInterface& lp, int col, double value);
-    void aux_lp_set_ub(LpSolverInterface& lp, int col, double value);
-    char aux_lp_constr_sense(const LpSolverInterface& lp, int row);
-    void aux_lp_set_rhs(LpSolverInterface& lp, int row, double rhs);
-    void aux_lp_set_costs(LpSolverInterface& lp,
-                          const std::vector<double>& cost);
-    MIPSolverExitCode aux_lp_exit_code(const LpSolverInterface& lp,
                                        const LpSolveResult& result,
                                        const char* site);
 

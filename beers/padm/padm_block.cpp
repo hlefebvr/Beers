@@ -13,7 +13,7 @@
 #include <cstdlib>
 #include <limits>
 
-#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "lp_data/HighsLpUtils.h"
 
@@ -54,8 +54,8 @@ thread_policy(LpSettings& settings, int threads)
 // ones fixed (Highs::completeSolutionFromDiscreteAssignment).  With
 // bilevel_simplex_solver=beers-lp and bilevel_node_lp_padm_blocks on in the
 // block's options
-// that LP is solved here, as an LP-interface instance of the block (the
-// engine composite, tally class `padm block`), and the solver object gets
+// that LP is solved here, as a block LP (the engine's routes, tally class
+// `padm block`), and the solver object gets
 // the completed point, which it accepts without an LP of its own; an LP
 // without an optimum gives no start, as the solver object's completion
 // does.  Any other start is returned unchanged: a feasible one, one with
@@ -102,8 +102,8 @@ complete_mip_start(const Highs& m, const std::vector<double>& start,
     }
   if (num_continuous == 0) return start;
   fixed.integrality_.clear();
-  std::unique_ptr<LpSolverInterface> completion =
-    ::beers::util::make_lp_from(m, fixed, HighsLpWork::kBlock);
+  std::unique_ptr<BeersObjectLp> completion =
+    ::beers::util::make_lp_from(m, fixed, BeersLpWorkClock::kBlock);
   if (!completion) return start;
   LpSettings settings;
   settings.output = LpToggle::kOff;
@@ -154,13 +154,13 @@ PadmBlock::lp_eligible() const
 }
 
 void
-PadmBlock::to_lp_interface()
+PadmBlock::to_block_lp()
 {
   // The solver object's options and its LP, the block work accounting.
-  lp_ = ::beers::util::make_lp_from(model_, HighsLpWork::kBlock);
+  lp_ = ::beers::util::make_lp_from(model_, BeersLpWorkClock::kBlock);
   if (!lp_)
     throw ::beers::util::DefaultException(
-      "PadmBlock::to_lp_interface", "the LP backend refused the block");
+      "PadmBlock::to_block_lp", "the block LP refused the block");
   HighsInt threads = 0;
   model_.getOptionValue("threads", threads);
   lp_settings_ = LpSettings();
@@ -168,7 +168,7 @@ PadmBlock::to_lp_interface()
   if (primal_simplex_) lp_settings_.method = LpMethod::kPrimalSimplex;
   if (lp_->configure(lp_settings_) == LpReturn::kError)
     throw ::beers::util::DefaultException(
-      "PadmBlock::to_lp_interface", "the LP backend refused the settings");
+      "PadmBlock::to_block_lp", "the block LP refused the settings");
   // The options stay with the solver object (set-up calls write them
   // there too); the model lives in the LP instance from here on.
   model_.clearModel();
@@ -178,8 +178,8 @@ void
 PadmBlock::impose_integrality(const std::vector<Index>& cols)
 {
   // Before the block's first solve only: the host imposes integrality on a
-  // freshly built problem, and a continuous block, once on the LP
-  // interface, never moves back to its solver object.
+  // freshly built problem, and a continuous block, once on its LP, never
+  // moves back to its solver object.
   require(cols.empty() || !lp_);
   // batched: the per-column setter is O(num_col) inside the solver
   if (!lp_)
@@ -190,25 +190,29 @@ PadmBlock::impose_integrality(const std::vector<Index>& cols)
 PadmBlock::Index
 PadmBlock::num_vars() const
 {
-  return lp_ ? Index(lp_->numCols()) : ::beers::util::hgs_num_vars(model_);
+  return lp_ ? Index(lp_->highs().getNumCol())
+             : ::beers::util::hgs_num_vars(model_);
 }
 
 PadmBlock::Index
 PadmBlock::num_constrs() const
 {
-  return lp_ ? Index(lp_->numRows()) : ::beers::util::hgs_num_constrs(model_);
+  return lp_ ? Index(lp_->highs().getNumRow())
+             : ::beers::util::hgs_num_constrs(model_);
 }
 
 PadmBlock::Real
 PadmBlock::lb(Index col) const
 {
-  return lp_ ? lp_->colLowerData()[col] : ::beers::util::hgs_lb(model_, col);
+  return lp_ ? lp_->highs().getLp().col_lower_[col]
+             : ::beers::util::hgs_lb(model_, col);
 }
 
 PadmBlock::Real
 PadmBlock::ub(Index col) const
 {
-  return lp_ ? lp_->colUpperData()[col] : ::beers::util::hgs_ub(model_, col);
+  return lp_ ? lp_->highs().getLp().col_upper_[col]
+             : ::beers::util::hgs_ub(model_, col);
 }
 
 void
@@ -230,7 +234,8 @@ PadmBlock::set_bounds(Index col, Real lower, Real upper)
 {
   if (lp_)
     {
-      if (lp_->changeColBounds(1, &col, &lower, &upper) == LpReturn::kError)
+      if (lp_->highs().changeColsBounds(1, &col, &lower, &upper) ==
+          HighsStatus::kError)
         throw ::beers::util::DefaultException(
           "PadmBlock::set_bounds", "the LP backend returned an error status");
     }
@@ -286,8 +291,7 @@ PadmBlock::set_threads(int threads)
   ::beers::util::hgs_param(model_, util::SolverIntParam::NUM_THREADS, threads,
                            false);
   if (!lp_) return;
-  if (HighsLpBackend* backend = HighsLpBackend::from(lp_.get()))
-    backend->setHighsOptionValue("threads", HighsInt(threads));
+  lp_->setOption("threads", HighsInt(threads));
   padm_block_detail::thread_policy(lp_settings_, threads);
   lp_->configure(lp_settings_);
 }
@@ -300,17 +304,14 @@ PadmBlock::set_output(bool output)
   if (!lp_) return;
   lp_settings_.output = output ? LpToggle::kOn : LpToggle::kOff;
   lp_->configure(lp_settings_);
-  if (HighsLpBackend* backend = HighsLpBackend::from(lp_.get()))
-    backend->setHighsOptionValue("log_to_console", output);
+  lp_->setOption("log_to_console", output);
 }
 
 bool
 PadmBlock::set_control(const std::string& name, const std::string& value)
 {
   const bool ok = model_.setOptionValue(name, value) == HighsStatus::kOk;
-  if (ok && lp_)
-    if (HighsLpBackend* backend = HighsLpBackend::from(lp_.get()))
-      backend->setHighsOptionValue(name, value);
+  if (ok && lp_) lp_->setOption(name, value);
   return ok;
 }
 
@@ -328,7 +329,7 @@ MIPSolverExitCode
 PadmBlock::solve(Real time_limit, double tick_clamp,
                  const std::atomic<bool>* stop, const TraceTag& tag)
 {
-  if (!lp_ && lp_eligible()) to_lp_interface();
+  if (!lp_ && lp_eligible()) to_block_lp();
   return lp_ ? solve_lp(time_limit, tick_clamp, stop, tag)
              : solve_model(time_limit, tick_clamp, stop, tag);
 }
@@ -354,7 +355,7 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
     {
       // tick_clamp <= 0: no tick cap, only the stop flag.  THIS solve's
       // work is its work since the arm, as trace() reports it.
-      const double ticks0 = HighsLpBackend::blockWorkOf(m);
+      const double ticks0 = BeersObjectLp::blockWorkOf(m);
       const double stop_tick = tick_clamp > 0.0
         ? ticks0 + tick_clamp
         : std::numeric_limits<double>::infinity();
@@ -365,13 +366,13 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
       // before the first callback): the whole clamp, in presolve units.
       if (tick_clamp > 0.0)
         m.setPresolveWorkLimit(tick_clamp
-                               / HighsLpBackend::kPolicyTicksPerPresolveWork);
+                               / BeersObjectLp::kPolicyTicksPerPresolveWork);
       m.setCallback(
         [mp, stop_tick, ticks0, stop, seen](int, const std::string&,
                                             const HighsCallbackOutput* data_out,
                                             HighsCallbackInput* data_in, void*)
         {
-          const double work = HighsLpBackend::blockWorkOf(*mp);
+          const double work = BeersObjectLp::blockWorkOf(*mp);
           if (seen)
             seen->observe(
               data_out
@@ -394,7 +395,7 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
   };
   Counters start;
   if (tracing) start = counters();
-  const double work0 = HighsLpBackend::blockWorkOf(m);
+  const double work0 = BeersObjectLp::blockWorkOf(m);
   const auto wall0 = std::chrono::steady_clock::now();
   try
     {
@@ -467,16 +468,15 @@ PadmBlock::solve_lp(Real time_limit, double tick_clamp,
   // The stop callback's readings, for the trace line only.
   struct ChainScope
   {
-    HighsLpBackend* backend = nullptr;
-    ~ChainScope() { if (backend) backend->setCallbackChain(nullptr, nullptr); }
+    BeersObjectLp* lp = nullptr;
+    ~ChainScope() { if (lp) lp->setCallbackChain(nullptr, nullptr); }
   } chain;
   // (Not on a routed block: a callback chain keeps every solve on the
   // standard solver.  The trace then prints no readings.)
   if (tracing && clamp && request.hints == kLpHintNone)
-    if (HighsLpBackend* backend = HighsLpBackend::from(lp_.get()))
       {
         PadmBlock* self = this;
-        backend->setCallbackChain(
+        lp_->setCallbackChain(
           [self, work0](int type, const std::string&,
                         const HighsCallbackOutput* data_out,
                         HighsCallbackInput*, void*)
@@ -489,7 +489,7 @@ PadmBlock::solve_lp(Real time_limit, double tick_clamp,
               self->lp_->effort() - work0);
           },
           nullptr);
-        chain.backend = backend;
+        chain.lp = lp_.get();
       }
   const auto wall0 = std::chrono::steady_clock::now();
   LpSolveResult result;
@@ -517,7 +517,7 @@ PadmBlock::solve_lp(Real time_limit, double tick_clamp,
       // A failed call reports no iteration count; the solver still holds
       // the solve's own.
       LpSolveResult state;
-      if (solve_error) lp_->currentSolveState(state);
+      if (solve_error) lp_->solveState(state);
       const LpSolveResult& counted = solve_error ? state : result;
       trace(tag, start, work0, time_limit, result.native_status,
             double(std::max<LpCount>(0, counted.simplex_iterations)),
@@ -525,7 +525,7 @@ PadmBlock::solve_lp(Real time_limit, double tick_clamp,
     }
   if (solve_error) return MIPSolverExitCode::NUMERIC;
   // The statuses the solver-object mapping (hgs_status_or) takes apart from
-  // the interface's: a memory stop, a solution limit, an objective target,
+  // the LP outcome mapping (aux_lp_exit_code): a memory stop, a solution limit, an objective target,
   // the solver's own interrupt and an LP without columns.
   switch (HighsModelStatus(result.native_status))
     {
@@ -561,21 +561,21 @@ PadmBlock::max_primal_infeasibility() const
 {
   if (!lp_) return Real(model_.getInfo().max_primal_infeasibility);
   LpSolveResult state;
-  lp_->currentSolveState(state);
+  lp_->solveState(state);
   return state.max_primal_infeasibility;
 }
 
 double
 PadmBlock::work() const
 {
-  return lp_ ? lp_->effort() : HighsLpBackend::blockWorkOf(model_);
+  return lp_ ? lp_->effort() : BeersObjectLp::blockWorkOf(model_);
 }
 
 void
 PadmBlock::get_basis(LpBasis& basis) const
 {
   if (lp_) lp_->getBasis(basis);
-  else HighsLpBackend::fromHighsBasis(model_.getBasis(), basis);
+  else BeersObjectLp::fromHighsBasis(model_.getBasis(), basis);
 }
 
 bool
@@ -588,7 +588,7 @@ PadmBlock::set_basis(LpBasis basis)
   basis.row_status.resize(nrow, LpBasisStatus::kBasic);
   if (lp_) return lp_->setBasis(basis) == LpReturn::kOk;
   HighsBasis native;
-  HighsLpBackend::toHighsBasis(basis, native);
+  BeersObjectLp::toHighsBasis(basis, native);
   return model_.setBasis(native) == HighsStatus::kOk;
 }
 
@@ -601,9 +601,7 @@ PadmBlock::solver_name() const
 PadmBlock::Counters
 PadmBlock::counters() const
 {
-  if (!lp_) return HighsLpBackend::nativeWorkOf(model_);
-  const HighsLpBackend* backend = HighsLpBackend::from(lp_.get());
-  return backend ? backend->nativeWork() : Counters();
+  return Counters::of(lp_ ? lp_->highs() : model_);
 }
 
 void
@@ -637,13 +635,13 @@ PadmBlock::trace(const TraceTag& tag, const Counters& start, double work0,
   const double solve_work = work() - work0;
   const double standard_work =
     (now.update - start.update)
-    + (now.build - start.build) / HighsLpBackend::kBuildTicksPerPolicyTick
-    + (now.scan - start.scan) * HighsLpBackend::kPolicyTicksPerScanEntry
+    + (now.build - start.build) / BeersObjectLp::kBuildTicksPerPolicyTick
+    + (now.scan - start.scan) * BeersObjectLp::kPolicyTicksPerScanEntry
     + (now.presolve - start.presolve)
-        * HighsLpBackend::kPolicyTicksPerPresolveWork
+        * BeersObjectLp::kPolicyTicksPerPresolveWork
     + (now.postsolve - start.postsolve)
-        * HighsLpBackend::kPolicyTicksPerPostsolveWork;
-  const long long nz = lp_ ? (long long)lp_->numNonzeros()
+        * BeersObjectLp::kPolicyTicksPerPostsolveWork;
+  const long long nz = lp_ ? (long long)lp_->highs().getNumNz()
                            : (long long)model_.getLp().a_matrix_.numNz();
   std::fprintf(stderr,
       "[padm-sub] %s m=%d n=%d nz=%lld status=%d it=%.17g "
@@ -655,7 +653,7 @@ PadmBlock::trace(const TraceTag& tag, const Counters& start, double work0,
       "wall=%.17g inst=%p total=%.17g\n", tag.block,
       int(num_constrs()), int(num_vars()), nz, native_status, iterations,
       now.update - start.update,
-      (now.build - start.build) / HighsLpBackend::kBuildTicksPerPolicyTick,
+      (now.build - start.build) / BeersObjectLp::kBuildTicksPerPolicyTick,
       now.scan - start.scan,
       now.presolve - start.presolve,
       now.postsolve - start.postsolve,
