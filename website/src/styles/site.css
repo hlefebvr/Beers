@@ -270,3 +270,26 @@ html { scroll-behavior: smooth; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .tap[hidden] { display: none; }
 .problem-block { display: grid; gap: 18px; }
+
+/* ---------- how it's brewed ---------- */
+.brew-intro { max-width: 76ch; }
+.pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 6px; }
+.pair { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: grid; gap: 6px; align-content: start; }
+.pair h3 { font-size: 1rem; }
+.pair p { color: var(--muted); font-size: 0.93rem; }
+.pair .branch { display: flex; flex-wrap: wrap; gap: 8px; }
+.pair .branch span { font-family: var(--f-mono); font-size: 0.78rem; background: var(--sunk); color: var(--ink); border-radius: 6px; padding: 3px 8px; }
+.phase-head { display: grid; gap: 2px; align-content: start; }
+.phase-intro { color: var(--muted); max-width: 72ch; margin-bottom: 4px; }
+details.step summary, .step-static { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 16px; }
+details.step summary::after { grid-column: 2; grid-row: 1; align-self: start; }
+.step-static { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.step-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; grid-column: 1; }
+.step-title h3 { font-size: 1.05rem; }
+.when { font-family: var(--f-mono); font-size: 0.74rem; color: var(--amber-ink); }
+.gist { grid-column: 1 / -1; color: var(--muted); font-size: 0.94rem; max-width: 76ch; }
+details.step .body { display: grid; gap: 10px; padding-top: 4px; border-top: 1px dashed var(--line); margin: 0 16px; padding-inline: 0; padding-bottom: 14px; }
+details.step .body p { color: var(--ink); opacity: 0.88; }
+.substeps { margin: 0; padding-left: 22px; display: grid; gap: 8px; color: var(--muted); }
+.substeps b { color: var(--ink); }
+@media (max-width: 760px) { .pairs { grid-template-columns: 1fr; } }

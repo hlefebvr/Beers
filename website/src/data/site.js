@@ -1,60 +1,9 @@
 // Hand-written site content that is not generated from the repository.
 
-export const phases = [
-  {
-    stage: "Milling",
-    real: "Front end",
-    steps: [
-      ["Instance load", "custom", "Reads the .mps.gz model and the .aux file, refuses malformed .aux files instead of reinterpreting them, and normalises follower rows to ≤."],
-      ["Bilevel-model presolve", "custom", "Upper- and lower-level rules that use follower optimality: duality fixing, dead rows, elastic chains, dominated bounds, and the follower-unboundedness test. Reductions pin bounds; nothing is deleted."],
-      ["KKT reformulation", "custom", "Follower optimality becomes stationarity, primal and dual feasibility, and one complementarity pair per follower row, registered on the model. λ bounds are derived in closed form where possible."],
-      ["Cut and heuristic setup", "custom", "Strong-duality root rows, strategy-value cuts and the root heuristic stack are prepared against the KKT model."],
-    ],
-  },
-  {
-    stage: "Mashing",
-    real: "MIP presolve",
-    steps: [
-      ["Generic presolve rounds, pair-safe", "ext", "HiGHS presolve with the dual reductions that are unsafe under complementarity switched off, plus exemptions where they are provably safe."],
-      ["Strong-duality root aggregation", "custom", "An extended formulation produces an aggregated strong-duality row and regime corner rows for the root."],
-      ["Complementarity probing", "ext", "Each pair side is fixed to zero and propagated; bounds valid in both branches are kept, and an infeasible branch fixes the other side."],
-    ],
-  },
-  {
-    stage: "Boiling",
-    real: "Root node",
-    steps: [
-      ["Pre-root heuristics", "custom", "Greedy follower completion and rounding produce bilevel-feasible starting points."],
-      ["Root LP", "ext", "Dual simplex races IPX and HiPO on the first root LP; the first to finish wins."],
-      ["Root heuristics", "custom", "PADM, dual-vertex search and complementarity RINS run from the root LP point."],
-      ["Separation rounds", "ext", "Complementarity intersection cuts and the HiGHS separators run until the bound stalls."],
-      ["Restart check", "ext", "Pure-pair models restart once the tree has closed a quarter of the gap; the stock restart triggers stay off."],
-    ],
-  },
-  {
-    stage: "Fermenting",
-    real: "Tree search",
-    steps: [
-      ["Propagation", "ext", "Pair rules: a positive primal side forces the dual to zero and vice versa; a positive dual pins its row active."],
-      ["λ-probing with pins", "custom", "At each node the dual-side child of every violated pair is probed by propagation alone; refuted sides become pins."],
-      ["Node LP", "ext", "The joint LP relaxation, warm-started. The node relaxation is pluggable."],
-      ["Branching", "ext", "Max-product pair branching on |s|·|λ|, with λ-cleanup choosing a canonical dual first."],
-      ["Parallel search and determinism", "ext", "An asynchronous parallel tree at -j ≥ 2. Budgets count simplex ticks, so serial runs stay reproducible."],
-    ],
-  },
-  {
-    stage: "Bottling",
-    real: "Finish",
-    steps: [
-      ["Solution extraction", "vanilla", "The incumbent is mapped back through presolve, certified as bilevel feasible, and reported with its exit code."],
-    ],
-  },
-];
-
 export const decisions = [
   ["Branch on pairs, never on big-M binaries", "A big-M indicator per follower row gives a weak relaxation and numerics that depend on M. Branching on the pair keeps the LP relaxation exact and the model free of guessed constants."],
-  ["Presolve never shrinks the instance", "Bilevel reductions pin bounds and skip pair registration. Indices stay valid downstream, so there is no bilevel postsolve to get wrong."],
-  ["Budgets in simplex ticks, not seconds", "Deterministic effort accounting makes heuristic and probe budgets reproducible across machines and loads, which matters when every release gets benchmarked."],
+  ["Bilevel presolve never shrinks the instance", "Bilevel reductions pin bounds, change row senses and skip pair registration. Indices stay valid downstream, so there is no bilevel postsolve to get wrong."],
+  ["Budgets in simplex ticks, not seconds", "Heuristic, probe and phase budgets count simplex work instead of wall-clock time, so a serial run reproduces from its seed on any machine and load. The overall time limit stays wall clock, and the parallel tree is not deterministic."],
   ["A solver-neutral LP layer", "Auxiliary LPs go through an interface with no HiGHS names in it, so another LP solver (CPLEX today) can be plugged in for comparison."],
   ["Follower rows are internally ≤", "The loader negates ≥ rows. Every sign test taken from the literature has to be flipped."],
   ["Leader rows never enter a follower certificate", "Leader variable boxes are admissible in a follower certificate; leader rows are not. This is the regime rule."],

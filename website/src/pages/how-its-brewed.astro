@@ -1,32 +1,64 @@
 ---
 import Base from "../layouts/Base.astro";
-import { phases, decisions } from "../data/site.js";
-const chipName = { custom: "BEERS", ext: "HiGHS, extended", vanilla: "HiGHS, as shipped" };
+import { intro, phases } from "../data/brewed.js";
+import { decisions } from "../data/site.js";
+const stepCount = phases.reduce((a, p) => a + p.steps.length, 0);
 ---
-<Base title="How it's brewed" description="What runs when inside Beers, from instance file to certified answer, and the design decisions behind it.">
+<Base title="How it's brewed" description="What runs when inside Beers, in order, from instance file to certified answer, and the design decisions behind it.">
   <section class="page">
     <div class="wrap stack">
       <div class="sec-head">
         <div class="eyebrow">From file to answer</div>
         <h1 class="page-title">How it's brewed</h1>
-        <p class="lede">Five stages from instance file to certified answer. Each step says whose code runs it: Beers' own, HiGHS extended for complementarity, or HiGHS as shipped. Click a step for the reasoning.</p>
+        <p class="lede">{phases.length} stages and {stepCount} steps, in the order the solver runs them. Each step has a one-line summary; open it for the details and the reasoning.</p>
       </div>
+
+      <div class="prose brew-intro">
+        {intro.map((p) => <p set:html={p} />)}
+        <div class="pairs">
+          <div class="pair"><h3>Row pair (row<sub>i</sub>, λ<sub>i</sub>)</h3><p>One per follower inequality row. Enforces λ<sub>i</sub> · (b<sub>i</sub> − C<sub>i</sub>x − D<sub>i</sub>y) = 0. The primal side is the row's own residual: no slack column, no defining row.</p><p class="branch"><span>child A: pin the row active</span><span>child B: λ<sub>i</sub> := 0</span></p></div>
+          <div class="pair"><h3>Column pair (y<sub>j</sub>, µ<sub>j</sub>)</h3><p>One per finite follower variable bound. Enforces µ<sub>j</sub> · (y<sub>j</sub> − l<sub>j</sub>) = 0, mirrored for the upper bound, measured against y<sub>j</sub>'s own bound.</p><p class="branch"><span>child A: pin y<sub>j</sub> at its bound</span><span>child B: µ<sub>j</sub> := 0</span></p></div>
+        </div>
+      </div>
+
       <div class="phases">
         {phases.map((p, i) => (
-          <div class="phase">
-            <div><div class="note">{i + 1}.</div><div class="stage">{p.stage}</div><div class="real">{p.real}</div></div>
+          <div class="phase" id={p.id}>
+            <div class="phase-head">
+              <div class="note">{i + 1}.</div>
+              <div class="stage">{p.stage}</div>
+              <div class="real">{p.real}</div>
+            </div>
             <div class="steps">
-              {p.steps.map(([name, kind, body]) => (
-                <details class="step">
-                  <summary><h3>{name}</h3><span class={`chip ${kind}`}>{chipName[kind]}</span></summary>
-                  <div class="body">{body}</div>
-                </details>
-              ))}
+              {p.intro && <p class="phase-intro" set:html={p.intro} />}
+              {p.steps.map((s) => {
+                const hasMore = (s.body && s.body.length) || (s.items && s.items.length);
+                const head = (
+                  <>
+                    <span class="step-title"><h3 set:html={s.name} />{s.when && <span class="when" set:html={s.when} />}</span>
+                    <span class="gist" set:html={s.gist} />
+                  </>
+                );
+                return hasMore ? (
+                  <details class="step">
+                    <summary>{head}</summary>
+                    <div class="body">
+                      {s.body?.map((b) => <p set:html={b} />)}
+                      {s.items && (
+                        <ol class="substeps">
+                          {s.items.map(([label, text]) => <li><b set:html={label} /> <span set:html={text} /></li>)}
+                        </ol>
+                      )}
+                    </div>
+                  </details>
+                ) : (
+                  <div class="step step-static">{head}</div>
+                );
+              })}
             </div>
           </div>
         ))}
       </div>
-      <p class="note">The full step-by-step flow, with every detail, is in the <a href="/architecture-flow.html">architecture flow</a>.</p>
 
       <div>
         <div class="sec-head"><h2>House rules</h2><p class="lede">The choices that shape everything else, and the conventions that bite anyone reading the code.</p></div>

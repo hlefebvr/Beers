@@ -3,12 +3,11 @@
 //   1. Parses the feature-control table of beers/docs/solver_options.md into
 //      src/generated/options.json and checks that every curated note in
 //      src/data/taps.js still names an existing option.
-//   2. Copies beers/docs/architecture_flow.html to public/.
-//   3. If data/runs/ holds no benchmark results yet, writes clearly flagged
+//   2. If data/runs/ holds no benchmark results yet, writes clearly flagged
 //      synthetic runs to src/generated/runs/ so the charts have something to draw.
 //
 // Run automatically by `npm run build` and `npm run dev`.
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync, readdirSync, existsSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { taps } from "../src/data/taps.js";
@@ -84,10 +83,7 @@ if (stale.length) {
 }
 writeFileSync(join(gen, "options.json"), JSON.stringify(options, null, 1));
 
-/* ---------- 2. architecture flow ---------- */
-copyFileSync(join(repo, "beers", "docs", "architecture_flow.html"), join(site, "public", "architecture-flow.html"));
-
-/* ---------- 3. benchmark runs ---------- */
+/* ---------- 2. benchmark runs ---------- */
 const runsDir = join(site, "data", "runs");
 const realRuns = existsSync(runsDir)
   ? readdirSync(runsDir, { withFileTypes: true })
