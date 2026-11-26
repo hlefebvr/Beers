@@ -478,9 +478,11 @@ Test notes:
 **Superseded for M1 and its copies (2026-11-26).** The node LP and the LPs
 built from it (M2-M7) hold their `Highs` object again and call it directly
 ([simplex_interface.md, Callers](simplex_interface.md#callers)): the
-per-solve request goes to `Highs::resolve`, the relaxation's per-solve
-set-up and status mapping are the adapter's, moved into
-`HighsLpRelaxation`, and its bases travel in the engine's form. What follows
+per-solve request goes to `Highs::resolve` through `BeersObjectLp`
+(`beers/lp_iface/BeersObjectLp.{h,cpp}`), which carries the adapter's
+per-solve recipe in full (set-up and restore of every request field,
+refusals, status mapping, copy recipe, dump and slow-log hooks), and its
+bases travel in the engine's form. What follows
 describes the stage as it was; the face LP, the root race lanes, the
 interior point recovery LP, the λ-cleanup, repair, SD root and auxiliary LPs
 and the PADM blocks are still on the interface. The request dump and the

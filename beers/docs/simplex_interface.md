@@ -300,7 +300,7 @@ edit, the large-value result dropped by a matrix edit or a change of
 | run clock (`getRunTime`) | the wrapper: advanced by its wall time |
 | limits | the wrapper: those of the completed request |
 | callbacks and work | the wrapper polls the object's callback at `kCallbackSimplexInterrupt` once per simplex iteration (as the built-in's `bailout`, with `data_out.simplex_iteration_count`), with `cumulativeSyntheticTick`, `cumulativeBuildSyntheticTick` and `cumulativeScanWork` current at each poll; the caller's work stop and interrupt flag act there |
-| run data (invalidated; valid after `kRun`), `called_return_from_optimize_model`, `returnFromHighs` (sizes, consistency and retained-data checks, run clock stopped) | the object, after the call; after an answer by the implementation's retained states (answer note `kOwn` or `kUnanswered`) only the size check and the run clock stop of `returnFromHighs` (such an answer touches neither the incumbent LP nor the object's factor) |
+| run data (invalidated; valid after `kRun`), `called_return_from_optimize_model`, `returnFromHighs` (sizes, consistency and retained-data checks, run clock stopped) | the object, after the call; after an answer by the implementation's retained states (answer note `kOwn` or `kUnanswered`) `returnFromHighs` without its debug basis check and its retained-data check (such an answer leaves the basis statuses pending and the incumbent LP untouched): the sizes, the run clock, the LP's dimensions and the factor's row count (a clear when it differs) |
 | options, model, edits and their invalidations, ranging, IIS, presolve data, the materialisation rules | the object, for every implementation |
 
 ### Held-back parts and when they are exported
@@ -402,14 +402,20 @@ that touch only `info_` need none.
 ### Callers
 
 The MIP's LP relaxation (`HighsLpRelaxation`) holds its `Highs` object
-itself, as upstream does, and builds the request directly: entry
+itself, as upstream does, and solves it through `BeersObjectLp`
+(`beers/lp_iface/BeersObjectLp.{h,cpp}`), the recipe of an LP that is a
+solver object: the adapter's per-solve set-up and restore, refusals,
+status mapping, copy recipe, dump and slow-log hooks, and the basis in the
+tree's form, in a unit the other callers can share. It builds the request
+directly: entry
 `kOptimizeLp`, the hints of the solve's class, the start, method, time left,
 cutoff, interrupt flag and, on an LP with routes, its work stop and its
 clock (the object's synthetic ticks). Its per-solve set-up (the option
 overrides of the request and their restore, the callback for the work
 deadline and the interrupt flag) is the request's `set_up` call on an LP
 with routes and is made before the call otherwise, exactly as the adapter
-makes it; its status mapping is the adapter's. Every other LP still goes
+makes it; its status mapping, its refusals and every request field it
+honours are the adapter's. Every other LP still goes
 through the adapter:
 
 `HighsLpBackend` builds the request from its `LpSolveRequest` (entry from
@@ -471,10 +477,14 @@ the debug-level assessment and run()'s thread-count check. An LP with an
 infinite cost is refused by the engine's load and solved by the skeleton
 (`handleInfCost`).
 
-The routes keep their own clock: an answer of theirs does not run the
-object's run clock (`getRunTime`); the object's time limits are relative
-to that clock (the set-up writes `time_limit` as the run time plus the time
-left), and only a solve the routes leave reads them.
+The object's run clock (`getRunTime`) runs while the routes work only on
+a request whose options were set up before the call (no `set_up` in the
+request: an interior point or first-order method, a crossover choice, an
+interior point iteration limit): its `time_limit` option is the run time
+at that set-up plus the time left, so a solve the routes leave sees their
+wall on that clock. A request with a deferred set-up takes the routes'
+wall off the time left in the set-up call itself, and an answer of the
+routes then reads no clock.
 
 A drop of the routes' states the object announces (an in-place rewrite,
 an option or external change, scaling) first exports the routes' vectors
@@ -508,8 +518,19 @@ The tree keeps its node bases in the neutral `LpBasis`, the form the
 engine's retained states use. Through the object's `HighsBasis` a read cost
 an export and two conversions and a set two conversions, a consistency scan
 and a copy. The interface therefore lets an implementation name an own
-basis form (`ownBasisForm`, an opaque id; the built-in has none), which the
+basis form (`ownBasisForm`, an id; the built-in has none), which the
 object hands through as an opaque pointer and never reads:
+
+| id | form |
+|---|---|
+| `kBeersSimplexOwnBasisNone` (0) | none: every own-form call declines (the built-in) |
+| `kBeersSimplexOwnBasisNeutralLp` (1) | the neutral `LpBasis` of `beers/lp_iface/LpSolverTypes.h`, its tag in the payload fields (the engine implementation) |
+
+A caller names the id of the form its pointer points to
+(`getSimplexOwnBasis(form, basis, handed_out)`, `setSimplexOwnBasis(form,
+basis, done)`); the object hands the pointer on only when the simplex
+solver's form has that id, and otherwise the call declines and the caller
+takes the plain path. The calls of the implementation:
 
 | call | answer |
 |---|---|
