@@ -16,7 +16,7 @@
 
 #include "HCheckConfig.h"
 #include "Highs.h"
-#include "beers/lp_iface/BeersLpRoutesTestHook.h"
+#include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersObjectLp.h"
 #include "catch.hpp"
 
@@ -444,12 +444,6 @@ constexpr double kRequestTimeLimit = 0.2;
 void routesSpendWall() {
   std::this_thread::sleep_for(std::chrono::duration<double>(kRoutesWall));
 }
-struct RoutesHookScope {
-  BeersLpRoutesTestHook previous;
-  explicit RoutesHookScope(BeersLpRoutesTestHook hook)
-      : previous(setBeersLpRoutesTestHook(hook)) {}
-  ~RoutesHookScope() { setBeersLpRoutesTestHook(previous); }
-};
 // How the request's options are set up: by the caller before the call
 // (a crossover choice, which only the options carry), by the object before
 // the call (a request whose hints the routes do not take), or deferred to
@@ -488,8 +482,11 @@ TEST_CASE("BeersObjectLp-routes-wall-on-time-limit", "[beers_object_lp]") {
     REQUIRE(control.status == LpStatus::kOptimal);
     REQUIRE(control.simplex_iterations > 16);
     // The routes spend more than the time limit before they leave the
-    // request: the object's solve has no time left
-    RoutesHookScope hook(&routesSpendWall);
+    // request: the object's solve has no time left (the hook is the
+    // fixture's routes' own and ends with them)
+    BeersLpRoutes* routes = routesOf(&f.lp);
+    REQUIRE(routes != nullptr);
+    routes->beforeRoutesForTesting(&routesSpendWall);
     const double run_time_before = f.highs.getRunTime();
     LpSolveResult result = leftColdSolve(f, set_up);
     REQUIRE(result.route != LpSolveRoute::kSpecialised);
