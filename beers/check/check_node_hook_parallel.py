@@ -4,23 +4,28 @@ CTest helper: the heuristic hook's node call point keeps firing once the
 parallel tree has more than one worker (issue #102).
 
 With more than one worker every dive runs under the parallel lock, where the
-hook cannot run; the workers defer their cadence points and the main thread
-replays them at the next sync (parallel_tree_search.md, "The node-heuristic
-hook").  Before the fix the hook saw only the node points of the serial
-pre-phase.  BEERS_PADM_DEBUG prints one `[padm-node-debug] node query` line
+hook cannot run; the workers defer their cadence points (the newest 16 are
+kept) and the main thread replays them at the next sync
+(parallel_tree_search.md, "The node-heuristic hook").  Before the fix the
+hook saw only the node points of the serial phase before the workers
+existed.  BEERS_PADM_DEBUG prints one `[padm-node-debug] node query` line
 per node call of the hook, -V the `[node-hook]` counts of the deferral.
 BEERS_TEST_PADM_NODE_FREQ=1 publishes every evaluated open node and
-BEERS_NODE_HEUR_START=0 drops the warm-up, so the short runs below make
-calls at all.
+BEERS_NODE_HEUR_START=0 drops the warm-up.  Both modes use mod010-0.500000
+under -r lp-lp (a pure-pair model).
 
-  async    OR10x100-0.50_10.dat-50 under -r lp-lp (pure pairs): the
-           asynchronous tree at -j 2, a second worker processes nodes, the
-           pauses replay deferred points, the -j 1 optimum;
-  barrier  mod010-0.500000 under -r lp-lp at -j 2 with
-           mip_search_simulate_concurrency (the barrier loop on a pair model,
-           its rounds run one after the other, so the run is repeatable)
-           under a node limit: more than one worker, the round tops replay
-           deferred points.
+  async    -j 2: the asynchronous tree.  Its pauses come with a buffered
+           worker solution or the 5 s WALL heartbeat; the 20 s time limit
+           leaves the tree well over 5 s, so at least one pause replays a
+           full queue whatever the machine load.
+  barrier  -j 2 with mip_search_simulate_concurrency: the barrier loop on a
+           pair model, its rounds run one after the other, under a node
+           limit.  The loop defers the worker ramp until the master's node
+           LPs have done 2 policy seconds of work; BEERS_TICKS_PER_SEC=1e6
+           makes that a small fraction of the tree, so the ramp arms early
+           and many round tops follow.  At that rate the run repeats
+           exactly (nodes, LP iterations, calls), although the banner says
+           `Deterministic no`.
 
 Each mode has a -j 1 control: node calls, and nothing deferred.
 
@@ -36,21 +41,25 @@ mode, solver, root = sys.argv[1], sys.argv[2], Path(sys.argv[3])
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("BEERS_")}
 ENV.update(BEERS_PADM_DEBUG="1", BEERS_NODE_HEUR_START="0",
            BEERS_TEST_PADM_NODE_FREQ="1")
+INSTANCE = "benchmark-pure-integer/mod010-0.500000"
+CAP = 16  # HighsMipSolverData::kMaxDeferredNodeQueries
 CALL_RE = re.compile(r"^\[padm-node-debug\] node query", re.M)
 HOOK_RE = re.compile(r"^\[node-hook\] deferred node points: buffered=(\d+) "
-                     r"replayed=(\d+) dropped=(\d+) unreplayed=(\d+)$", re.M)
+                     r"evicted=(\d+) replayed=(\d+) discarded=(\d+) "
+                     r"unreplayed=(\d+) syncs=(\d+) max-per-sync=(\d+)$", re.M)
+FIELDS = ("buffered", "evicted", "replayed", "discarded", "unreplayed",
+          "syncs", "max_per_sync")
 
 
-def run(instance, threads, *args, codes=(0,)):
-    p = subprocess.run([solver, "-i", str(root / instance), "-r", "lp-lp",
-                        "-j", str(threads), "-t", "120", "-V", *args],
-                       env=ENV, text=True, stdout=subprocess.PIPE,
-                       stderr=subprocess.STDOUT, timeout=300)
+def run(threads, *args, env=None, codes=(0, 3, 4)):
+    # 3: the time limit, 4: the node limit
+    p = subprocess.run([solver, "-i", str(root / INSTANCE), "-r", "lp-lp",
+                        "-j", str(threads), "-V", *args],
+                       env=dict(ENV, **(env or {})), text=True,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       timeout=300)
     assert p.returncode in codes, p.stdout
-    report = p.stdout.rsplit("Solving report", 1)[-1]
-    m = re.search(r"^  Primal bound +(\S+)$", report, re.M)
-    assert m, p.stdout
-    return p.stdout, float(m.group(1))
+    return p.stdout
 
 
 def calls(out):
@@ -72,41 +81,45 @@ def deferred(out, tree):
     assert w1 and float(w1.group(1)) > 0, out
     h = HOOK_RE.search(out)
     assert h, ("no deferred node points", out)
-    buffered, replayed, dropped, left = map(int, h.groups())
-    assert replayed > 0, out
-    assert buffered >= replayed, out
-    # every replayed point is one node call of the hook; the calls of the
-    # serial phase before the workers existed come on top
-    assert calls(out) >= replayed, (calls(out), replayed)
-    return replayed
+    d = dict(zip(FIELDS, map(int, h.groups())))
+    # one sync replays at most the queue, newest points only
+    assert 0 < d["max_per_sync"] <= CAP, d
+    assert d["replayed"] <= CAP * d["syncs"], d
+    assert d["buffered"] == (d["evicted"] + d["replayed"] + d["discarded"]
+                             + d["unreplayed"]), d
+    # every replayed point is one node call of the hook; the serial phase's
+    # calls come on top
+    assert calls(out) >= d["replayed"], (calls(out), d)
+    return d
 
 
 if mode == "async":
-    inst = "benchmark-interdiction/OR10x100-0.50_10.dat-50"
-    out1, ref = run(inst, 1)
+    out1 = run(1, "-t", "120", "--highs-option", "mip_max_nodes=200")
     control(out1)
-    out2, obj = run(inst, 2)
-    replayed = deferred(out2, "asynchronous")
-    # Before the fix: 59 of ~1000 (the serial phase).  The pauses come with
-    # the incumbents the workers find, so the points deferred after the last
-    # one are never replayed (~330 here).
-    assert calls(out2) >= 0.25 * calls(out1), (calls(out1), calls(out2))
-    # within the default relative gap tolerance (1e-4)
-    assert abs(obj - ref) <= 1e-4 * max(1.0, abs(ref)), (ref, obj)
+    out2 = run(2, "-t", "20")
+    d = deferred(out2, "asynchronous")
+    pauses = re.search(r"^\[async-tree\] .* pauses=(\d+)", out2, re.M)
+    assert pauses and int(pauses.group(1)) >= 1, out2
+    # A heartbeat pause replays a full queue (observed: 48 replayed over 3
+    # pauses, 19 serial calls; before the fix the -j 2 run made only the
+    # serial phase's 19).
+    assert d["replayed"] >= CAP, d
     print(f"async: -j 1 {calls(out1)} node calls; -j 2 {calls(out2)} node "
-          f"calls, {replayed} replayed at pauses; objective {obj} = {ref}")
+          f"calls, {pauses.group(1)} pauses, {d}")
 elif mode == "barrier":
-    inst = "benchmark-pure-integer/mod010-0.500000"
-    args = ("--highs-option", "mip_search_simulate_concurrency=true",
+    args = ("-t", "120",
+            "--highs-option", "mip_search_simulate_concurrency=true",
             "--highs-option", "mip_max_nodes=600")
-    # 4: the node limit
-    out1, _ = run(inst, 1, *args, codes=(0, 4))
+    env = {"BEERS_TICKS_PER_SEC": "1e6"}
+    out1 = run(1, *args, env=env)
     control(out1)
-    out2, _ = run(inst, 2, *args, codes=(0, 4))
-    replayed = deferred(out2, "barrier loop")
-    # Before the fix: 185 of 474 (the calls before the ramp armed).
-    assert calls(out2) >= 0.6 * calls(out1), (calls(out1), calls(out2))
+    out2 = run(2, *args, env=env)
+    d = deferred(out2, "barrier loop")
+    # observed: 6 syncs, 82 replayed of 83 calls; before the fix the -j 2
+    # run made the one call before the ramp armed
+    assert d["syncs"] >= 3, d
+    assert d["replayed"] >= 2 * CAP, d
     print(f"barrier: -j 1 {calls(out1)} node calls; -j 2 {calls(out2)} node "
-          f"calls, {replayed} replayed at round tops")
+          f"calls, {d}")
 else:
     sys.exit(f"unknown mode {mode}")
