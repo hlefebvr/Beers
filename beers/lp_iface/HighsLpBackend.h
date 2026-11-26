@@ -449,6 +449,12 @@ class HighsLpBackend : public LpSolverInterface {
   // Status table of the design note; kInterrupt maps to kInterrupted (the
   // backend itself tells kWorkLimit apart).
   static LpStatus statusFromHighs(HighsModelStatus status);
+  // solveDefaults(), resolvedMethod() and capabilities() of an adapter over
+  // a solver object with these options.
+  static LpSolveDefaults solveDefaultsOf(const HighsOptions& options);
+  static LpMethod effectiveMethodOf(const HighsOptions& options,
+                                    LpMethod method);
+  static const uint32_t kCapabilities;
   static LpReturn returnFromHighs(HighsStatus status);
 
  protected:
@@ -579,6 +585,16 @@ class HighsLpBackend : public LpSolverInterface {
   mutable std::vector<LpIndex> matrix_index_scratch_;
   mutable std::vector<double> matrix_value_scratch_;
 };
+
+// ---- Request dump of a solver object --------------------------------------
+// The BEERS_LP_DUMP hook (LpRequestDump.h) for an LP that is a solver object
+// itself (the MIP's LP relaxation): what the adapter would dump for the same
+// object, with the optimizeLp entry.
+struct LpRequestDumpTicket;
+void lpRequestDumpBefore(const Highs& lp, const LpSolveRequest& request,
+                         LpRequestDumpTicket& ticket);
+void lpRequestDumpAfter(const Highs& lp, const LpSolveResult& result,
+                        const LpRequestDumpTicket& ticket);
 
 // ---- Selection from HiGHS options ------------------------------------------
 // The node engine the solver option bilevel_simplex_solver selects: kBeersLp

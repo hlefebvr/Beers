@@ -274,6 +274,19 @@ struct BeersSimplexResolveState {
   bool answered_directly;
 };
 
+// Ids of an implementation's own basis form (ownBasisForm). A caller
+// passes the id of the form its pointer points to; the object hands the
+// pointer on only when the implementation's form has that id.
+//  kBeersSimplexOwnBasisNone       no own form (the built-in)
+//  kBeersSimplexOwnBasisNeutralLp  the neutral LpBasis of beers/lp_iface
+//                                  (beers/lp_iface/LpSolverTypes.h), with
+//                                  the tag in its payload fields (the
+//                                  engine implementation)
+enum : int {
+  kBeersSimplexOwnBasisNone = 0,
+  kBeersSimplexOwnBasisNeutralLp = 1,
+};
+
 class BeersSimplexSolver {
  public:
   BeersSimplexSolver() = default;
@@ -645,6 +658,39 @@ class BeersSimplexSolver {
   virtual void beginBasisOffer(const BeersSimplexStartTag& /*tag*/,
                                const HighsBasis& /*basis*/) {}
   virtual void endBasisOffer() {}
+  // The implementation's own basis form, for callers that keep their bases
+  // in it (Highs::getSimplexOwnBasis, setSimplexOwnBasis): the id of the
+  // form (kBeersSimplexOwnBasisNone: none, every call below declines). The
+  // object never reads a basis in that form, and passes one only to an
+  // implementation whose form id is the one the caller names.
+  virtual int ownBasisForm() const { return kBeersSimplexOwnBasisNone; }
+  // Write the current basis with its tag into `basis`, when a retained
+  // state holds it and the object's basis is pending (as the object's
+  // getBasis and getBasisTag would read it: valid, exact); false: nothing
+  // written. handed_out: the caller keeps the basis, as after getBasisTag
+  // (a retained state may remember it as handed out); otherwise it only
+  // reads the statuses, as from getBasis alone.
+  virtual bool readOwnBasis(void* /*basis*/, bool /*handed_out*/) {
+    return false;
+  }
+  // The status of variable var (column, or num_col + row for a logical)
+  // as the export of the pending basis would write it, read from the
+  // retained state without the export; false: the object exports.
+  virtual bool ownBasisStatus(HighsInt /*var*/,
+                              HighsBasisStatus& /*status*/) const {
+    return false;
+  }
+  // beginBasisOffer for a basis in the own form, which carries its tag:
+  // true when a retained state took it and it is exact, with consistent
+  // what the object's consistency check (isBasisConsistent) says of it, so
+  // the object installs it without copying its statuses; false: converted
+  // holds it as a HighsBasis (as the caller would have passed it), which the
+  // object installs. endBasisOffer follows either way.
+  virtual bool beginOwnBasisOffer(const void* /*basis*/,
+                                  HighsBasis& /*converted*/,
+                                  bool& /*consistent*/) {
+    return false;
+  }
   // A retained state kept for a later start (the tag's holder set), let
   // go, and preferred as the next start when the current one is worse
   virtual void keepStart(BeersSimplexStartTag& /*tag*/) {}

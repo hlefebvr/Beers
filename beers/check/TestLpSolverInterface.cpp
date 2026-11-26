@@ -1817,7 +1817,9 @@ TEST_CASE("LpIfaceClone", "[lp_iface]") {
     const double upper = 0.5 * be->colValues()[0] + 1.0;
     REQUIRE(be->changeColBounds(1, &col, &lower, &upper) == LpReturn::kOk);
 
-    // The raw copy recipe (HighsLpRelaxation copy constructor).
+    // The raw copy recipe the adapter's clone() follows (the LP
+    // relaxation's own copy recipe is BeersObjectLp::copyFrom, tested in
+    // TestBeersObjectLp.cpp).
     const Highs& source = be->highs();
     RawHighs raw(entry);
     raw.setOptionValue("output_flag", false);

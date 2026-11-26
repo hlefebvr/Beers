@@ -147,6 +147,13 @@ class BeersSimplex : public BeersSimplexSolver {
   void beginBasisOffer(const BeersSimplexStartTag& tag,
                        const HighsBasis& basis) override;
   void endBasisOffer() override;
+  // The own basis form is the neutral LpBasis of beers/lp_iface, which
+  // the routes keep their states in.
+  int ownBasisForm() const override { return kBeersSimplexOwnBasisNeutralLp; }
+  bool readOwnBasis(void* basis, bool handed_out) override;
+  bool ownBasisStatus(HighsInt var, HighsBasisStatus& status) const override;
+  bool beginOwnBasisOffer(const void* basis, HighsBasis& converted,
+                          bool& consistent) override;
   void keepStart(BeersSimplexStartTag& tag) override;
   void releaseStart(const BeersSimplexStartTag& tag) override;
   void preferStart(const BeersSimplexStartTag& tag) override;
@@ -241,6 +248,8 @@ class BeersSimplex : public BeersSimplexSolver {
   // A basis set from outside offered to the routes (the object installs
   // it when they do not take it).
   bool offerBasisToRoutes(const HighsBasis& basis);
+  // The offer itself, of a neutral basis that carries its tag.
+  bool offerToRoutes(const LpBasis& offered);
   void noteEdits(int kind, const HighsLp& lp,
                  const HighsIndexCollection& changed);
   void structuralEdit();
@@ -326,6 +335,8 @@ class BeersSimplex : public BeersSimplexSolver {
   // The neutral form of a basis offered to the routes (capacity kept
   // between offers)
   LpBasis offered_;
+  // basisInverseRow's row of the live state.
+  LpSparseVector inverse_row_scratch_;
   // The routes' basis on its way to the object's (exportParts; capacity
   // kept between exports)
   LpBasis exported_;

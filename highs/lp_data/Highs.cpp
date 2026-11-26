@@ -169,6 +169,40 @@ HighsStatus Highs::setBasis(const HighsBasis& basis,
   return status;
 }
 
+HighsStatus Highs::setSimplexOwnBasis(const int form, const void* basis,
+                                      bool& done) {
+  selectSimplexSolver();
+  done = form != kBeersSimplexOwnBasisNone && simplex_->ownBasisForm() == form;
+  if (!done) return HighsStatus::kOk;
+  bool consistent = false;
+  const bool taken =
+      simplex_->beginOwnBasisOffer(basis, own_basis_scratch_, consistent);
+  HighsStatus status = HighsStatus::kOk;
+  if (!taken) {
+    // The object's install of the converted basis, as setBasis(basis, tag)
+    status = setBasis(own_basis_scratch_);
+  } else if (!consistent) {
+    // (isBasisConsistent failed for the offered statuses)
+    highsLogUser(options_.log_options, HighsLogType::kError,
+                 "setBasis: invalid basis\n");
+    status = HighsStatus::kError;
+  } else {
+    // An exact basis a retained state took: installed as setBasis installs
+    // it, with the statuses left to that state (pending)
+    dropSimplexAnswer(kBeersSimplexPartBasis);
+    basis_.valid = true;
+    basis_.alien = false;
+    basis_.was_alien = false;
+    basis_.useful = true;
+    // (the debug fields are the state's, written by the simplex solver
+    // while it holds the basis)
+    newHighsBasis();
+  }
+  // An unconsumed tag (a refused basis) is not carried to a later one
+  simplex_->endBasisOffer();
+  return status;
+}
+
 void Highs::keepSimplexStart(BeersSimplexStartTag& tag) {
   simplex_->keepStart(tag);
 }
@@ -1383,7 +1417,23 @@ HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
     invalidateRunData();
     if (effective.entry == BeersSimplexEntry::kRun) run_data_.valid = true;
     called_return_from_optimize_model = true;
-    status = returnFromHighs(status);
+    if (simplex_->answerNote().path == BeersSimplexAnswerNote::kGeneric) {
+      status = returnFromHighs(status);
+    } else {
+      // An answer from the implementation's retained states touches
+      // neither the incumbent LP nor the object's basis statuses (they stay
+      // pending with that state), so returnFromHighs' debug basis check and
+      // retained-data check do not apply; the sizes, the run clock, the
+      // LP's dimensions and the factor's row count are checked as there.
+      forceHighsSolutionBasisSize();
+      if (timer_.running()) timer_.stop();
+      if (!lpDimensionsOk("returnFromHighs", model_.lp_, options_.log_options))
+        status = HighsStatus::kError;
+      if (!simplex_->factorRowCompatible(model_.lp_.num_row_)) {
+        materialiseSimplexAnswer(kBeersSimplexPartAll);
+        simplex_->clear();
+      }
+    }
   }
   return status;
 }

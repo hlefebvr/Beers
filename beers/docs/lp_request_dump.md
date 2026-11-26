@@ -64,7 +64,17 @@ solve passes through. The hook runs there for every backend: an LP with the
 engine's routes is the HiGHS adapter too (the routes sit behind its solver
 object and see every request, routed or not, inside the adapter's solve),
 so a request is dumped once. (Until 2026-11-25 a composite LP backend held
-the routes and only the outermost backend dumped.) Before the solve the
+the routes and only the outermost backend dumped.) The MIP's LP relaxation
+holds its solver object without the interface; its solve calls the same
+hook through the entries for a solver object (`lpRequestDumpBefore` /
+`lpRequestDumpAfter` taking a `const Highs&`, declared in
+`HighsLpBackend.h`), which write what the adapter would write for that
+object, so its root and tree requests are dumped as before. They read the
+basis without changing what the object or its simplex solver keep (a
+basis the simplex solver holds back in its own form, status by status
+otherwise, nothing exported and no state remembered as handed out), so a
+dumping run solves as a plain one; the object's own basis is dumped
+without its tag. Before the solve the
 hook writes the request part; after it, it appends the outcome.
 
 Unset, the hook costs one load and branch per solve (a function-local

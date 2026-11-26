@@ -29,6 +29,7 @@
 #include <utility>
 
 #include "beers/lp_iface/BeersSimplex.h"
+#include "beers/lp_iface/LpRequestDump.h"
 #include "beers/mip/HighsAuxiliarySolve.h"
 #include "lp_data/HighsSolution.h"
 #include "presolve/PresolveComponent.h"
@@ -138,24 +139,6 @@ void takeIndices(std::vector<LpIndex>&& from, std::vector<HighsInt>& to,
   convertVector(from, to);
 }
 
-// BEERS_LP_SLOW_LOG=S[,bt]: S (-1: off), and whether ",bt" was given; parsed
-// once per process.
-struct SlowLogConfig {
-  double seconds = -1.0;
-  bool backtrace = false;
-  SlowLogConfig() {
-    if (const char* e = std::getenv("BEERS_LP_SLOW_LOG")) {
-      seconds = std::atof(e);
-      backtrace = std::strstr(e, ",bt") != nullptr;
-    }
-  }
-};
-const SlowLogConfig& slowLog() {
-  static const SlowLogConfig config;
-  return config;
-}
-double slowLogSeconds() { return slowLog().seconds; }
-bool slowLogBacktrace() { return slowLog().backtrace; }
 
 // Whether a solve with this method and these options runs the simplex,
 // which goes through the object's warm re-solve entry; interior point,
@@ -405,13 +388,14 @@ HighsLpBackend::~HighsLpBackend() {}
 Highs& HighsLpBackend::highs() { return highs_; }
 const Highs& HighsLpBackend::highs() const { return highs_; }
 
-uint32_t HighsLpBackend::capabilities() const {
-  return kLpCapabilityFarkasRay | kLpCapabilityTableau |
+uint32_t HighsLpBackend::capabilities() const { return kCapabilities; }
+
+const uint32_t HighsLpBackend::kCapabilities =
+    kLpCapabilityFarkasRay | kLpCapabilityTableau |
          kLpCapabilityIterateSnapshot | kLpCapabilityDualEdgeWeights |
          kLpCapabilityPrimalSimplex |
          kLpCapabilityBarrier | kLpCapabilityCrossover |
          kLpCapabilityFirstOrder | kLpCapabilityPrimalStart;
-}
 
 std::unique_ptr<LpSolverInterface> HighsLpBackend::clone() const {
   HighsLpBackendConfig config = config_;
@@ -505,7 +489,10 @@ LpReturn HighsLpBackend::configure(const LpSettings& settings) {
 }
 
 LpSolveDefaults HighsLpBackend::solveDefaults() const {
-  const HighsOptions& options = highs_.getOptions();
+  return solveDefaultsOf(highs_.getOptions());
+}
+
+LpSolveDefaults HighsLpBackend::solveDefaultsOf(const HighsOptions& options) {
   LpSolveDefaults defaults;
   defaults.primal_feasibility_tolerance = options.primal_feasibility_tolerance;
   defaults.dual_feasibility_tolerance = options.dual_feasibility_tolerance;
@@ -522,7 +509,11 @@ LpSolveDefaults HighsLpBackend::solveDefaults() const {
 }
 
 LpMethod HighsLpBackend::effectiveMethod(LpMethod method) const {
-  const HighsOptions& options = highs_.getOptions();
+  return effectiveMethodOf(highs_.getOptions(), method);
+}
+
+LpMethod HighsLpBackend::effectiveMethodOf(const HighsOptions& options,
+                                           LpMethod method) {
   // Options that override any method choice, explicit ones included (a
   // request's method only sets `solver`):
   //  icrash        calledOptimizeModel runs ICrash first, which polls no
@@ -1452,29 +1443,16 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
   // / crossover iterations); ",bt" adds the caller's backtrace where the C
   // library provides one.  Solves the engine's routes answer are logged
   // too (the whole call).
-  static const double slow_log = lp_iface_highs::slowLogSeconds();
-  static const bool slow_bt = lp_iface_highs::slowLogBacktrace();
   struct SlowScope {
-    const LpSolveRequest& q; const LpSolveResult& r;
+    const LpSolveRequest& q;
+    const LpSolveResult& r;
     std::chrono::steady_clock::time_point t0;
     ~SlowScope() {
-      if (slow_log < 0) return;
-      const double w = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-      if (w <= slow_log) return;
-      std::fprintf(stderr, "LPSLOW s=%.3f hints=0x%x tlim=%.3f ilim=%lld status=%d it=%lld\n",
-                   w, unsigned(q.hints), q.time_limit, (long long)q.iteration_limit, int(r.status),
-                   (long long)r.simplex_iterations);
-      std::fprintf(stderr, "LPSLOW+ method=%d ipm=%lld xo=%lld start=%d presolve=%d\n", int(q.method),
-                   (long long)r.ipm_iterations, (long long)r.crossover_iterations, int(q.start), int(q.presolve));
-#if defined(BEERS_HAVE_BACKTRACE)
-      if (slow_bt) {
-        void* bt[24];
-        const int nb = backtrace(bt, 24);
-        backtrace_symbols_fd(bt, nb, 2);
-      }
-#else
-      (void)slow_bt;
-#endif
+      if (!lpSlowLogActive()) return;
+      lpSlowLogNote(q, r,
+                    std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - t0)
+                        .count());
     }
   } slow_scope{request, result, whole_start};
 

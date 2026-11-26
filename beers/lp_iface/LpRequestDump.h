@@ -99,6 +99,14 @@ void lpRequestDumpBefore(const LpSolverInterface& lp,
 void lpRequestDumpAfter(const LpSolverInterface& lp,
                         const LpSolveResult& result,
                         const LpRequestDumpTicket& ticket);
+// The same for an LP that is a solver object itself, without the interface
+// (declared with the HiGHS adapter, HighsLpBackend.h).
+
+// BEERS_LP_SLOW_LOG (diagnostic): whether it is set, and one stderr line for
+// a solve of the request that took longer than its threshold.
+bool lpSlowLogActive();
+void lpSlowLogNote(const LpSolveRequest& request, const LpSolveResult& result,
+                   double seconds);
 
 // ---- File format (version 1) ------------------------------------------------
 

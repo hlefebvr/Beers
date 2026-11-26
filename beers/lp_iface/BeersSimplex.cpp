@@ -1331,8 +1331,9 @@ void BeersSimplex::basisInverseRow(const HighsLp& lp, const HighsInt row,
   const HighsInt m = lp.num_row_;
   row_ep.clear();
   if (routes_ && routes_->hasLive()) {
-    // The live state's row of B^-1, in the object's convention
-    LpSparseVector out;
+    // The live state's row of B^-1, in the object's convention (a member
+    // scratch: its dense array is set up once per dimension)
+    LpSparseVector& out = inverse_row_scratch_;
     LpReturn status = LpReturn::kOk;
     routes_->basisInverseRow(LpIndex(row), out, status);
     if (status != LpReturn::kOk) return;
@@ -1895,7 +1896,10 @@ void BeersSimplex::syncObject() {
     basis_->alien = false;
     basis_->useful = true;
     basis_->was_alien = false;
-    basis_->debug_origin_name = "Beers LP routes";
+    // (compared first: syncObject follows every hook and answer)
+    static const std::string kRoutesOrigin = "Beers LP routes";
+    if (basis_->debug_origin_name != kRoutesOrigin)
+      basis_->debug_origin_name = kRoutesOrigin;
     routes_pending_ |= kBeersSimplexPartBasis;
   } else if (routes_hold_basis_) {
     // The routes let go: the host's store is the object's basis again
@@ -2121,7 +2125,14 @@ HighsStatus BeersSimplex::ownResolve(BeersSimplexResolveState& state,
   callback_required_ = caller.callback_required;
   BeersLpRoutes::HostSolve host_solve;
   LpSolveResult result;
-  const bool timer_started = !state.timer.running();
+  // The object's run clock runs while the routes work when the caller set
+  // the request's options up before the call (no deferred set-up): its
+  // time_limit option is the run time at that set-up plus the time left,
+  // so a solve the routes leave must see the routes' wall on that clock.
+  // A deferred set-up takes the routes' wall off the time left itself
+  // (the caller's set-up call), so the hot path reads no clock here.
+  const bool timer_started =
+      caller.set_up == nullptr && !state.timer.running();
   if (timer_started) state.timer.start();
   const BeersLpRoutes::Outcome outcome =
       routes_->solve(routed, caller.work_stop, result, host_solve);
@@ -2172,9 +2183,9 @@ HighsStatus BeersSimplex::hostSolve(BeersSimplexResolveState& state,
   if (state.own_path_admissible &&
       state.highs.directSimplexPathAdmissible(request.entry)) {
     // The wall the routes spent comes off the request's time limit (the
-    // skeleton's limit is the option the caller's set-up wrote, on the
-    // run clock that ran during the routes, or written now from the time
-    // left)
+    // skeleton's limit is the option the caller's set-up wrote: before the
+    // call, on the run clock that ran during the routes (ownResolve), or
+    // now, from the time left after the routes)
     BeersSimplexRequest left = request;
     if (left.time_limit < kHighsInf) {
       LpSolveRequest routed;
@@ -2271,6 +2282,77 @@ void BeersSimplex::endBasisOffer() {
   if (routes_) syncObject();
 }
 
+bool BeersSimplex::readOwnBasis(void* out, const bool handed_out) {
+  // Only where the object would export the routes' basis: its basis is
+  // pending with the routes, which still hold one
+  if (!routes_ || !routes_hold_basis_ ||
+      !(routes_pending_ & kBeersSimplexPartBasis) || !routes_->holdsBasis())
+    return false;
+  LpBasis& basis = *static_cast<LpBasis*>(out);
+  // The statuses the export writes, the tag basisTag gives (the live state
+  // remembered as handed out), and the object's flags of a held basis
+  if (handed_out)
+    routes_->getBasis(basis);
+  else
+    routes_->exportBasis(basis);
+  basis.valid = true;
+  basis.exact = true;
+  if (basis.payload_backend == LpBackendKind::kNone) {
+    basis.payload_values.clear();
+    basis.payload_tags[0] = basis.payload_tags[1] = -1;
+  }
+  return true;
+}
+
+bool BeersSimplex::ownBasisStatus(const HighsInt var,
+                                  HighsBasisStatus& status) const {
+  // Where the export would write the live node state's statuses
+  if (!routes_ || !routes_hold_basis_ ||
+      !(routes_pending_ & kBeersSimplexPartBasis) || !routes_->liveHoldsBasis())
+    return false;
+  const HighsInt num_col = lp_->num_col_;
+  status = static_cast<HighsBasisStatus>(
+      var < num_col ? routes_->colBasisStatus(var)
+                    : routes_->rowBasisStatus(var - num_col));
+  return true;
+}
+
+bool BeersSimplex::beginOwnBasisOffer(const void* in, HighsBasis& converted,
+                                      bool& consistent) {
+  const LpBasis& basis = *static_cast<const LpBasis*>(in);
+  // beginBasisOffer with the basis's own tag
+  BeersSimplexStartTag tag;
+  if (basis.payload_backend != LpBackendKind::kNone) {
+    tag.kind = int32_t(basis.payload_backend);
+    tag.tags[0] = basis.payload_tags[0];
+    tag.tags[1] = basis.payload_tags[1];
+  }
+  offered_tag_ = tag;
+  basis_offered_ = false;
+  basis_taken_ = false;
+  if (routes_ && !keep_retained_) {
+    syncTolerances();
+    basis_taken_ = offerToRoutes(basis);
+  }
+  if (basis_taken_ && basis.exact) {
+    // isBasisConsistent of the statuses the object would install
+    const HighsLp& lp = *lp_;
+    consistent = basis.col_status.size() == size_t(lp.num_col_) &&
+                 basis.row_status.size() == size_t(lp.num_row_);
+    if (consistent) {
+      HighsInt num_basic = 0;
+      for (const LpBasisStatus st : basis.col_status)
+        num_basic += st == LpBasisStatus::kBasic;
+      for (const LpBasisStatus st : basis.row_status)
+        num_basic += st == LpBasisStatus::kBasic;
+      consistent = num_basic == lp.num_row_;
+    }
+    return true;
+  }
+  beers_simplex_detail::toHighsBasis(basis, converted);
+  return false;
+}
+
 bool BeersSimplex::offerBasisToRoutes(const HighsBasis& basis) {
   LpBasis& offered = offered_;
   beers_simplex_detail::fromHighsBasis(basis, offered);
@@ -2279,6 +2361,10 @@ bool BeersSimplex::offerBasisToRoutes(const HighsBasis& basis) {
     offered.payload_tags[0] = offered_tag_.tags[0];
     offered.payload_tags[1] = offered_tag_.tags[1];
   }
+  return offerToRoutes(offered);
+}
+
+bool BeersSimplex::offerToRoutes(const LpBasis& offered) {
   // The store as it is before this basis: taken, the routes hold the
   // basis and the store stays the object's present basis
   if (!routes_hold_basis_) {
