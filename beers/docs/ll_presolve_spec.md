@@ -300,6 +300,17 @@ pass fires on 8 instances (159 bounds).  (internal/presolve_ownership_brief.md)
 - Structural `InstanceData` shrinking + bilevel postsolve: only worth it if
   bound-pinning is ever shown to leave measurable performance on the table.
 
+## 8. Backlog
+
+Carried over from the extension list of the former `architecture_flow.html`
+(issue #106); not built or measured.
+
+- **Outer presolve loop.** Re-run duality fixing (C1.a) after the FBBT's
+  dead rows (C1.b) unblock columns. It needs the equality guard (C1.a skips
+  a `y_j` that touches an LL equality row) to exempt the rows presolve itself
+  flipped to equality. Today each rule runs once, in the order C1.a, C1.b,
+  C1.c, C1.d (`LLPresolve::run`).
+
 ---
 
 # Migrated from source comments (2026-08-14)

@@ -124,3 +124,10 @@ appended alongside it.
   construction (the EF is re-solved under the node's boxes); deliver as
   pool cuts, with the channel held fixed in any evaluation so the
   channel × instance effect above cannot masquerade as content effect.
+  A node-level aggregate *row* carried in every node LP was measured dead
+  on a ~1:1 density exchange
+  ([internal/sd_row_sparsification.md](internal/sd_row_sparsification.md));
+  delivery as pool cuts is what this front would change.
+
+Both fronts are also on the extension list carried over from the former
+`architecture_flow.html` (issue #106).
