@@ -10,6 +10,8 @@ export function GET() {
     "> A Bilevel Exact and Extensible Research Solver. Solves linear bilevel problems through the KKT",
     "> reformulation with a complementarity branch-and-bound: each condition lambda_i * slack_i = 0 is a",
     "> pair on the model and is enforced by branching, with no binary indicators and no big-M. Built on HiGHS.",
+    "> Both levels are treated as continuous: integer variables in an instance are relaxed, so the result",
+    "> is the optimum of the continuous problem, not of the integer one.",
     "",
     "## Run",
     "",

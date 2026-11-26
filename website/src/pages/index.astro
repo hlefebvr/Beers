@@ -24,7 +24,7 @@ import { quickStart } from "../data/site.js";
       <h2>What it solves</h2>
       <div class="split problem">
         <div style="display:grid;gap:14px">
-          <p>The leader chooses <i>x</i> and the follower answers with an optimal <i>y</i> for its own linear program. Beers replaces the follower by its KKT conditions. What remains is linear, except for one complementarity condition per follower row.</p>
+          <p>The leader chooses <i>x</i> and the follower answers with an optimal <i>y</i> for its own linear program. Both levels are continuous: integer variables in an instance are relaxed, so the result is not the integer optimum. Beers replaces the follower by its KKT conditions. What remains is linear, except for one complementarity condition per follower row.</p>
           <p>The textbook route linearizes each condition with a binary and a big-M constant, which weakens the relaxation and makes the numerics depend on M. Beers registers each condition as a pair and branches on it: one child sets the slack to zero, the other the dual.</p>
           <p>With <i>k</i> pairs the tree has up to 2<sup><i>k</i></sup> nodes, so presolve, cuts and propagation are all judged by how many pairs they remove.</p>
         </div>
