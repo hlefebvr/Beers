@@ -479,6 +479,11 @@ is the run time at that set-up plus the time left, so a solve the routes
 leave sees their wall on that clock. A request with a deferred set-up takes the routes'
 wall off the time left in the set-up call itself, and an answer of the
 routes then reads no clock.
+All three set-ups are tested (`BeersObjectLp-routes-wall-on-time-limit`):
+a test-only hook (`setBeersLpRoutesTestHook`,
+`beers/lp_iface/BeersLpRoutesTestHook.h`; no option sets it) makes the
+routes spend more than the request's time limit before they leave a cold
+request, which then ends at the time limit instead of optimal.
 
 For a request whose hints the implementation takes, `Highs::resolve`
 makes no path decision (`direct_path_admissible` and

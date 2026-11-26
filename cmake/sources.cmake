@@ -601,6 +601,7 @@ set(highs_headers
     ../beers/lp/Tolerances.h
     ../beers/lp_iface/BeersLpRoute.h
     ../beers/lp_iface/BeersLpRoutes.h
+    ../beers/lp_iface/BeersLpRoutesTestHook.h
     ../beers/lp_iface/LpRequestDump.h
     ../beers/lp_iface/LpSolverTypes.h
     ../beers/lp_iface/LpRouteTally.h
