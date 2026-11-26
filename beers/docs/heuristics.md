@@ -11,7 +11,7 @@ A caller can add its own primal heuristic to the bilevel solver without touching
 `solve()`, and the solver runs it at the call points its schedule names, next to the built-in
 portfolio. C++ library only. A complete program is
 [`examples/bilevel_user_heuristic.cpp`](../examples/bilevel_user_heuristic.cpp); the design
-record (with every decision and why) is [`user_heuristics_plan.md`](user_heuristics_plan.md).
+record (with every decision and why) is [`user_heuristics_plan.md`](internal/user_heuristics_plan.md).
 
 ```cpp
 class MyHeuristic : public beers::BilevelHeuristic {
@@ -632,7 +632,7 @@ polish build from that EFFECTIVE box.
   retired pair's mu, emptied of its row and fixed at 0 by cost sign) is NOT a
   bound of the original feasible set and keeps the original bound.  Getting
   this wrong produced 12795 false dual pins on sing44_0_100, violated by up to
-  3.1e5 by gate-accepted points (presolve_ownership_brief.md).
+  3.1e5 by gate-accepted points (internal/presolve_ownership_brief.md).
 * Greedy ships its own follower LP's reduced costs as KKT duals.  With the
   effective follower bounds in that LP those reduced costs can leave the
   effective dual box, so `BilevelGreedy::finish_duals` checks them (beyond the

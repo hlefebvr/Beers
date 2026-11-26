@@ -20,7 +20,7 @@
 ///         rows, integrality AND complementarity on the full KKT vector,
 ///         with dual re-derivation at fixed primal), so a heuristic can
 ///         never make the solver accept a point that is not bilevel
-///         feasible.  Design record: docs/user_heuristics_plan.md.
+///         feasible.  Design record: docs/internal/user_heuristics_plan.md.
 ///
 ///         CONVENTIONS (the ones that bite; see beers/README.md):
 ///           * Variables: the instance's primal vector is [x | y], leader

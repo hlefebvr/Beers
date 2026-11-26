@@ -16,7 +16,7 @@ shared owner:
 | tightening | where | interface | rounds? | flag |
 |---|---|---|---|---|
 | `ll_presolve` dual zeroing (C1/C2) | bilevel build (`derive_dual_facts`, facts table) | `DualColumnFacts` | one-off | `bilevel_presolve_lower_level` |
-| C3 stationarity FBBT | **`HPresolve::complementarityBoundTighten`** (member-ub commit from the scratch pass) and **`HPresolve::complFreeDualUbPass`** (free duals of '=' rows, before the initial sweep); moved from the front end, presolve_ownership_brief.md | hard bounds on dual members and free duals | **yes** (every tighten call; the free-dual pass once per presolve round) | `BEERS_COMPL_FBBT_ROUNDS` |
+| C3 stationarity FBBT | **`HPresolve::complementarityBoundTighten`** (member-ub commit from the scratch pass) and **`HPresolve::complFreeDualUbPass`** (free duals of '=' rows, before the initial sweep); moved from the front end, internal/presolve_ownership_brief.md | hard bounds on dual members and free duals | **yes** (every tighten call; the free-dual pass once per presolve round) | `BEERS_COMPL_FBBT_ROUNDS` |
 | closed form (`lambda_bound_derivation.h`) | bilevel build (`derive_dual_facts`, facts table) | `Result{bound[]}` | **one-off** | `bilevel_derived_dual_bounds` |
 | structural providers (`dual_bound_provider.h`) | inside `enable_sd_exact_mode()` | `DualBoundProvider::M()` | one-off | `bilevel_sd_exact_row` |
 | `complementarityBoundTighten`, probing, pair release | **inside `HPresolve::fastPresolveLoop`** | in-engine | **yes** | — |

@@ -167,7 +167,8 @@ InstanceData::report_structure(bool ul_relaxed, bool ll_relaxed,
         // The integral-vertex claim additionally needs the leader's OWN
         // budget polytope (box + unit-coefficient cardinality row) to be
         // integral; weighted-knapsack budgets satisfy zero-sum yet have a
-        // genuinely fractional leader optimum.  (details: docs/misc.md)
+        // genuinely fractional leader optimum.
+        // (details: docs/internal/misc.md)
         if (cert.ok && budget_polytope_integral)
           std::cout << "[structure] -> leader optimum is at an integral vertex; "
                        "solvable as binary interdiction, not general LPCC\n";

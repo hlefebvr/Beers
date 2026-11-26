@@ -571,7 +571,7 @@ time from 8.7 ms to 17.0 ms. The added dependent CSC-to-canonical lookup is
 worth avoiding on short rows. Use canonical identities only for long-row
 matrices; retain direct CSC identities otherwise. These loaded-Mac kernel
 measurements do not establish an aggregate solver speedup. See the
-[position-map contract](node_lp_ar_position_update.md#row-local-map-identities).
+[position-map contract](internal/node_lp_ar_position_update.md#row-local-map-identities).
 
 **Rounding-changing warm re-solve persistence: removed as inert.** Two
 default-off gates from the persistent-HEkk branch were measured seed-paired

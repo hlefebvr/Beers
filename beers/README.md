@@ -174,40 +174,40 @@ Reference material — read these before changing the corresponding subsystem.
 |---|---|
 | [`intersection_cuts.md`](docs/intersection_cuts.md) | Balas intersection cuts for complementarity pairs |
 | [`sd_architecture.md`](docs/sd_architecture.md) · [`sd_aggregation.md`](docs/sd_aggregation.md) | The SD root design and why it has this shape; the aggregation's measurement history |
-| [`sd_capacity_bound.md`](docs/sd_capacity_bound.md) · [`sd_row_sparsification.md`](docs/sd_row_sparsification.md) | The network capacity bound; sparsifying the delivered rows |
-| [`sd_lazy_modes.md`](docs/sd_lazy_modes.md) | Historical: the deleted in-tree SD separator's modes |
-| [`expression_pairs_design.md`](docs/expression_pairs_design.md) | Expression-pair representation |
+| [`sd_capacity_bound.md`](docs/sd_capacity_bound.md) · [`sd_row_sparsification.md`](docs/internal/sd_row_sparsification.md) | The network capacity bound; sparsifying the delivered rows |
+| [`sd_lazy_modes.md`](docs/internal/sd_lazy_modes.md) | Historical: the deleted in-tree SD separator's modes |
+| [`expression_pairs_design.md`](docs/internal/expression_pairs_design.md) | Expression-pair representation |
 | [`lambda_bound_tightening.md`](docs/lambda_bound_tightening.md) · [`lambda_cleanup.md`](docs/lambda_cleanup.md) | Finite λ bounds; canonical duals for branching |
 | [`heuristics.md`](docs/heuristics.md) | The heuristic portfolio and its scheduling; how to add your own (user-defined heuristics) |
-| [`user_heuristics_plan.md`](docs/user_heuristics_plan.md) | Design record of the user-defined heuristics interface (issue #3): slots, budget, candidate routes, and the built-in root switch |
-| [`compl_probe.md`](docs/compl_probe.md) · [`block_structure_probing.md`](docs/block_structure_probing.md) | Complementarity probing |
+| [`user_heuristics_plan.md`](docs/internal/user_heuristics_plan.md) | Design record of the user-defined heuristics interface (issue #3): slots, budget, candidate routes, and the built-in root switch |
+| [`compl_probe.md`](docs/compl_probe.md) · [`block_structure_probing.md`](docs/internal/block_structure_probing.md) | Complementarity probing |
 | [`propagation_hardening.md`](docs/propagation_hardening.md) | Propagation soundness work (the longest doc here) |
 | [`lp_groundwork.md`](docs/lp_groundwork.md) | Fork changes below the MIP layer other than the LP solver's: tick counter, debug gate, cut lifetime, build flag, MPS reader |
 | [`lp_solver_interface.md`](docs/lp_solver_interface.md) | Solver-neutral LP interface: contract, capabilities, effort units, stage plan |
 | [`untuned_lp_side.md`](docs/untuned_lp_side.md) | The in-tree HiGHS LP solver: pristine 1.15.1 plus work counters, correctness fixes and bilevel code; the pristine agreement check |
-| [`node_lp_performance_plan.md`](docs/node_lp_performance_plan.md) | Record of removed code: capture/replay measurements, incremental node-LP specialization inside the former tuned simplex, and the decision about a separate backend |
-| [`node_lp_trace.md`](docs/node_lp_trace.md) | Record of the former tuned-simplex capture/replay instrument (removed with the tuning) |
-| [`node_lp_reconstruction.md`](docs/node_lp_reconstruction.md) | Record of removed code: native reconstruction attribution and guarded cutoff/proof shortcuts |
-| [`node_lp_dual_row_price.md`](docs/node_lp_dual_row_price.md) | Record of removed code: bitwise-identical ordered row PRICE in `computeDual` and its density switch |
-| [`node_lp_ar_position_update.md`](docs/node_lp_ar_position_update.md) | Record of removed code: bitwise-identical per-pivot row-matrix partition update through entry-to-slot maps |
+| [`node_lp_performance_plan.md`](docs/internal/node_lp_performance_plan.md) | Record of removed code: capture/replay measurements, incremental node-LP specialization inside the former tuned simplex, and the decision about a separate backend |
+| [`node_lp_trace.md`](docs/internal/node_lp_trace.md) | Record of the former tuned-simplex capture/replay instrument (removed with the tuning) |
+| [`node_lp_reconstruction.md`](docs/internal/node_lp_reconstruction.md) | Record of removed code: native reconstruction attribution and guarded cutoff/proof shortcuts |
+| [`node_lp_dual_row_price.md`](docs/internal/node_lp_dual_row_price.md) | Record of removed code: bitwise-identical ordered row PRICE in `computeDual` and its density switch |
+| [`node_lp_ar_position_update.md`](docs/internal/node_lp_ar_position_update.md) | Record of removed code: bitwise-identical per-pivot row-matrix partition update through entry-to-slot maps |
 | [`lambda_probe_propagation.md`](docs/lambda_probe_propagation.md) | Where the lambda-side probe spends its propagation time; trajectory-identical row pre-test, fused capacity threshold and dual-first candidate scan |
-| [`node_lp_persistence.md`](docs/node_lp_persistence.md) | Record of removed code: persistent factor/basic-value/row storage, guarded experiments and integration validation |
-| [`node_lp_dse_ftran.md`](docs/node_lp_dse_ftran.md) | Record of removed code: DSE-only FTRAN output-index reuse, its exactness contract and local measurements |
-| [`node_lp_fast_lanes.md`](docs/node_lp_fast_lanes.md) | Record of removed code: the warm node-LP re-solve lane |
+| [`node_lp_persistence.md`](docs/internal/node_lp_persistence.md) | Record of removed code: persistent factor/basic-value/row storage, guarded experiments and integration validation |
+| [`node_lp_dse_ftran.md`](docs/internal/node_lp_dse_ftran.md) | Record of removed code: DSE-only FTRAN output-index reuse, its exactness contract and local measurements |
+| [`node_lp_fast_lanes.md`](docs/internal/node_lp_fast_lanes.md) | Record of removed code: the warm node-LP re-solve lane |
 | [`determinism.md`](docs/determinism.md) · [`parallel_tree_search.md`](docs/parallel_tree_search.md) | Reproducibility; parallel search |
 | [`root_lp_racing.md`](docs/root_lp_racing.md) | The root LP's solver choice |
-| [`restart_policy.md`](docs/restart_policy.md) · [`separation_model_presolve.md`](docs/separation_model_presolve.md) | Restarts; separation-model presolve |
+| [`restart_policy.md`](docs/restart_policy.md) · [`separation_model_presolve.md`](docs/internal/separation_model_presolve.md) | Restarts; separation-model presolve |
 
 **Research record** — analysis and history, not normative.
 
 | Doc | Covers |
 |---|---|
 | [`presolve_paper_analysis.md`](docs/presolve_paper_analysis.md) | Mapping of Kleinert–Manns–Schmidt–Weninger (EJCO 2021) onto this solver |
-| [`presolve_vs_cplex.md`](docs/presolve_vs_cplex.md) | Measured presolve standing |
+| [`presolve_vs_cplex.md`](docs/internal/presolve_vs_cplex.md) | Measured presolve standing |
 | [`measured_negatives.md`](docs/measured_negatives.md) | **What has already been tried and measured worse, inert, or unsound** — plus the measurement methodology that keeps a sweep from producing a false conclusion |
-| [`misc.md`](docs/misc.md) · [`dense_kernel.md`](docs/dense_kernel.md) · [`bilevel_internalization_plan.md`](docs/bilevel_internalization_plan.md) | Assorted notes; a removed experiment; the internalization history |
-| [`presolve_ownership_brief.md`](docs/presolve_ownership_brief.md) · [`heuristics_rework_brief.md`](docs/heuristics_rework_brief.md) · [`local_cut_rework_brief.md`](docs/local_cut_rework_brief.md) | Records of the three largest reworks: what moved where, and why |
-| [`root_heuristic_pass_brief.md`](docs/root_heuristic_pass_brief.md) | Done: giving the root heuristic pass a shape -- the brief, and `RootHeuristicPass` is what came out |
+| [`misc.md`](docs/internal/misc.md) · [`dense_kernel.md`](docs/internal/dense_kernel.md) · [`bilevel_internalization_plan.md`](docs/internal/bilevel_internalization_plan.md) | Assorted notes; a removed experiment; the internalization history |
+| [`presolve_ownership_brief.md`](docs/internal/presolve_ownership_brief.md) · [`heuristics_rework_brief.md`](docs/internal/heuristics_rework_brief.md) · [`local_cut_rework_brief.md`](docs/internal/local_cut_rework_brief.md) | Records of the three largest reworks: what moved where, and why |
+| [`root_heuristic_pass_brief.md`](docs/internal/root_heuristic_pass_brief.md) | Done: giving the root heuristic pass a shape -- the brief, and `RootHeuristicPass` is what came out |
 
 > **A note on how these are written.** Most docs are development records: they carry measured
 > results, and they record *negative* results deliberately. Before proposing a change, read

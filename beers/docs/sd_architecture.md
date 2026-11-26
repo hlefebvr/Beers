@@ -10,7 +10,7 @@ solve is no longer charged to the presolve figure printed above it; the
 restart rebuild and the presolve-only API path call it themselves), and the
 `HighsSdTemplate` carrier in `highs/lp_data/HighsLp.h`.  Measurement
 history and per-arm numbers live in `sd_aggregation.md`; the mechanism of
-the retired model-resident z-block is in `sd_lazy_modes.md` and the
+the retired model-resident z-block is in `internal/sd_lazy_modes.md` and the
 `why the -R block hurts` record referenced there; the capacity-bound
 sibling is `sd_capacity_bound.md`.  This file states WHY the architecture
 has its current shape, not the sweep tables.
@@ -83,7 +83,7 @@ optimum) decides whether even that one LP is worth solving (vacuous on
 ## Where coverage is decided: at the root, after a constant fold
 
 There is no build-time coverage gate any more (the presolve-ownership
-rework, presolve_ownership_brief.md).  The template is always installed
+rework, internal/presolve_ownership_brief.md).  The template is always installed
 (unless sd_exact fired; there is no -R option), and coverage is decided in
 `deriveSdBlockAndCorners` on the live presolved boxes intersected with the
 stored ones -- the build-time gate saw only the looser stored boxes and could

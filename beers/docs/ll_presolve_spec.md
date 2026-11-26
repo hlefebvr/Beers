@@ -261,7 +261,7 @@ initial sweep (square47_50_50 25.0 -> 16.0 s, square41_50_50 11.5 -> 7.8 s;
 SD root finite λ corners 20 -> 43 / 17 -> 37 on the _0_100 variants).  The
 fixed-side μ stays unbounded by construction: it is a bound dual, never
 listed.  Espresso: identical status, objective and nodes on 155/155; the
-pass fires on 8 instances (159 bounds).  (presolve_ownership_brief.md)
+pass fires on 8 instances (159 bounds).  (internal/presolve_ownership_brief.md)
 
 ## 5. Component C4 — reporting & docs
 

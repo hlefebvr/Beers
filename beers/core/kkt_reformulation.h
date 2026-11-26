@@ -246,7 +246,7 @@ namespace beers
       // strictly worse and the discretionary flag must not suppress it).
       // Deliberately stops one gate short: it does not run
       // build_sd_row_spec() -- erring towards "mandatory" only applies a
-      // valid bound.  (call-site rationale: docs/misc.md)
+      // valid bound.  (call-site rationale: docs/internal/misc.md)
       bool
       sd_exact_gates_pass();
 
@@ -481,8 +481,9 @@ namespace beers
       // hard-killed on 140/434 vs 9) and on SOUNDNESS, proving an invalid
       // optimum on general30-30-30-20-20-9.  The sweep and its separation
       // models are deleted (2026-09), so the box reading is unconditional.
-      // (measurements: docs/sd_lazy_modes.md; the box bounds are only ever
-      // LOOSER than OBBT's, so every facet built from them stays valid)
+      // (measurements: docs/internal/sd_lazy_modes.md; the box bounds are
+      // only ever LOOSER than OBBT's, so every facet built from them stays
+      // valid)
       void
       first_oes_cix_plus_pass(Index n_ll);
 

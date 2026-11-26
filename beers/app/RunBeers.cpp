@@ -6,7 +6,7 @@
 ///         Internalized into the fork from the wrapper repo. The reformulation
 ///         targets the fork-internal Highs directly (no model-interface template,
 ///         no wrapper facade) via the hgs_* helpers in beers/data/highs_model_ops.h.
-///         See docs/bilevel_internalization_plan.md.
+///         See docs/internal/bilevel_internalization_plan.md.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -643,7 +643,7 @@ main(int argc, char** argv)
       // Correctness verification happens inside the native MIP solver
       // (HighsMipSolver::cleanupSolve, "compl. viol." lines); the wrapper's
       // former, weaker duplicate check was removed.
-      // (history: docs/misc.md)
+      // (history: docs/internal/misc.md)
       return exit_code_of(solver.status());
     }
   catch (const beers::util::DefaultException& e)
