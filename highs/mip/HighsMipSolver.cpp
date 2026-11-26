@@ -670,15 +670,18 @@ if (!submip && options_mip_->output_flag &&
 // (HighsMipSolverData::runDeferredNodeQueries); -V only.
 if (!submip && options_mip_->output_flag && beers::util::beers_verbose()) {
   std::lock_guard<std::mutex> lk(mipdata_->deferred_node_mx_);
-  if (mipdata_->deferred_node_buffered_ + mipdata_->deferred_node_dropped_ >
-      0)
+  if (mipdata_->deferred_node_buffered_ > 0)
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "[node-hook] deferred node points: buffered=%lld "
-                 "replayed=%lld dropped=%lld unreplayed=%lld\n",
+                 "evicted=%lld replayed=%lld discarded=%lld "
+                 "unreplayed=%lld syncs=%lld max-per-sync=%lld\n",
                  (long long)mipdata_->deferred_node_buffered_,
+                 (long long)mipdata_->deferred_node_evicted_,
                  (long long)mipdata_->deferred_node_replayed_,
-                 (long long)mipdata_->deferred_node_dropped_,
-                 (long long)mipdata_->deferred_node_queries_.size());
+                 (long long)mipdata_->deferred_node_discarded_,
+                 (long long)mipdata_->deferred_node_queries_.size(),
+                 (long long)mipdata_->deferred_node_syncs_,
+                 (long long)mipdata_->deferred_node_max_per_sync_);
 }
 // Final cut summary: how many cuts each separator family added (root
 // separation + all workers).  Live worker separation objects are flushed
