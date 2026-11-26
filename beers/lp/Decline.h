@@ -67,7 +67,7 @@ enum class Recovery : int {
 //    through entries below the candidate tolerance in sum, proves no point
 //    exists within a radius of those sides (DualSimplex::recover).  Not a
 //    proof for the LP as given.
-enum class InfeasibleProof : int { kNone = 0, kCertified, kExact, kTolerance };
+enum class ProofKind : int { kNone = 0, kCertified, kExact, kTolerance };
 
 // Array widths of counters indexed by status / decline reason / recovery
 // step.
@@ -78,7 +78,7 @@ constexpr int kRecoveryCount = int(Recovery::kCount);
 const char* statusName(Status status);
 const char* declineName(Decline reason);
 const char* recoveryName(Recovery step);
-const char* proofName(InfeasibleProof proof);
+const char* proofName(ProofKind proof);
 
 }}  // namespace beers::lp
 

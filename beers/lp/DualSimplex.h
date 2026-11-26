@@ -236,10 +236,10 @@ struct Result {
   // the first attempt.  iterations counts every attempt.
   Recovery recovery = Recovery::kNone;
   Decline recoveredFrom = Decline::kNone;
-  // Infeasible with a ray (hasRay): what the ray proves (InfeasibleProof);
+  // Infeasible with a ray (hasRay): what the ray proves (ProofKind);
   // kNone otherwise.  A tolerance claim (kTolerance) answers a solve the
   // recovery chain left without an answer; recovery is then kStandalone.
-  InfeasibleProof proof = InfeasibleProof::kNone;
+  ProofKind proof = ProofKind::kNone;
 };
 
 // kCarry: the DSE weights of variables that stay basic are carried
@@ -1341,7 +1341,7 @@ class DualSimplex {
   } tolClaim_;
   void toleranceCandidate(int p, double sign);
   // What the next Infeasible answer with a ray stands on (Result::proof).
-  InfeasibleProof proofKind_ = InfeasibleProof::kNone;
+  ProofKind proofKind_ = ProofKind::kNone;
   // The largest share of the gap the rounding bound may take for a claim
   // by the absolute rule (chooseColumn).
   static constexpr double kAbsoluteRoundingShare = 1e-6;

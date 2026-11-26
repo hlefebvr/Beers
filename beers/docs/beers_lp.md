@@ -1758,7 +1758,7 @@ b_j the bound each z_j pairs with,
     1e-9 (`small_matrix_value`), gap > tolP, no rounding charged, no (4).
     The claim here is stricter in (3) and (4) and is tried only after the
     exact rules and the whole chain.
-  - *Kinds* (`beers::lp::InfeasibleProof`, `Result::proof`): `certified`,
+  - *Kinds* (`beers::lp::ProofKind`, `Result::proof`): `certified`,
     `exact` (absolute rule; or this claim with mu = 0), `tolerance`.
     No consumer treats them differently (next items); the lane counts its
     claims (`tolerance_claims=` on `BEERS_LP_CLEANUP`, the node routes on

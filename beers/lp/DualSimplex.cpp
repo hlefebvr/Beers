@@ -2598,7 +2598,7 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
     hasRay_ = true;
     // Without an entry on an unbounded side the ray is the absolute rule's
     // exact proof (a workspace with the certified rule refused it).
-    proofKind_ = tolClaim_.radius < kLpInf ? InfeasibleProof::kTolerance : InfeasibleProof::kExact;
+    proofKind_ = tolClaim_.radius < kLpInf ? ProofKind::kTolerance : ProofKind::kExact;
     ++counters_.toleranceClaims;
     finish(res, Status::kInfeasible, Decline::kNone);
     res.iterations = used;
@@ -4316,7 +4316,7 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
     return Farkas::kMargin;
   }
   hasRay_ = lhs < 0;
-  if (hasRay_) proofKind_ = InfeasibleProof::kCertified;
+  if (hasRay_) proofKind_ = ProofKind::kCertified;
   return hasRay_ ? Farkas::kProven : Farkas::kMargin;
 }
 
@@ -4413,7 +4413,7 @@ void DualSimplex::finish(Result& res, Status status, Decline reason) {
   exitDualClean_ = exitScanned_ && status == Status::kOptimal && !exitScanPlain_;
   exitScanned_ = false;
   res.hasRay = status == Status::kInfeasible && hasRay_;
-  res.proof = res.hasRay ? proofKind_ : InfeasibleProof::kNone;
+  res.proof = res.hasRay ? proofKind_ : ProofKind::kNone;
   res.objective = state_.valid ? scaledObjectiveToOriginal() : kLpInf;
   res.objectiveIsBound = false;
   res.dualBound = -kLpInf;
@@ -5586,7 +5586,7 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
       if (violated && claim) {
         ++counters_.absoluteClaims;
         hasRay_ = true;
-        proofKind_ = InfeasibleProof::kExact;
+        proofKind_ = ProofKind::kExact;
         finish(res, Status::kInfeasible, Decline::kNone);
         return LoopStep::kReturn;
       }
