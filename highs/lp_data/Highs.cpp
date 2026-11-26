@@ -1404,6 +1404,7 @@ HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
       own_path && directSimplexPathAdmissible(effective.entry),
       own_path,
       request,
+      request.set_up == nullptr || set_up.begun,
       false};
   HighsStatus status;
   {

@@ -469,11 +469,14 @@ infinite cost is refused by the engine's load and solved by the skeleton
 (`handleInfCost`).
 
 The object's run clock (`getRunTime`) runs while the routes work only on
-a request whose options were set up before the call (no `set_up` in the
-request: an interior point or first-order method, a crossover choice, an
-interior point iteration limit): its `time_limit` option is the run time
-at that set-up plus the time left, so a solve the routes leave sees their
-wall on that clock. A request with a deferred set-up takes the routes'
+a request whose options were set up before the call
+(`BeersSimplexResolveState::set_up_before_call`): by the caller (no
+`set_up` in the request: an interior point or first-order method, a
+crossover choice, an interior point iteration limit), or by the object,
+which makes the request's set-up itself before the call when the
+implementation does not take the request's hints. Its `time_limit` option
+is the run time at that set-up plus the time left, so a solve the routes
+leave sees their wall on that clock. A request with a deferred set-up takes the routes'
 wall off the time left in the set-up call itself, and an answer of the
 routes then reads no clock.
 

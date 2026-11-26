@@ -273,6 +273,13 @@ struct BeersSimplexResolveState {
   // limits: an own path follows the caller's limits, as the skeleton
   // follows the options
   const BeersSimplexRequest& caller_request;
+  // The request's options were set up before the implementation was
+  // called: by the caller (no set_up in the request) or by the object (an
+  // implementation that does not take the request's hints). A solve that
+  // reads them has its time limit on the object's run clock from that
+  // set-up on, so time the implementation spends before it must run on
+  // that clock.
+  const bool set_up_before_call;
   // Set by the implementation when it answered without the skeleton
   bool answered_directly;
 };

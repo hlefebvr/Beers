@@ -2141,14 +2141,15 @@ HighsStatus BeersSimplex::ownResolve(BeersSimplexResolveState& state,
   callback_required_ = caller.callback_required;
   BeersLpRoutes::HostSolve host_solve;
   LpSolveResult result;
-  // The object's run clock runs while the routes work when the caller set
-  // the request's options up before the call (no deferred set-up): its
-  // time_limit option is the run time at that set-up plus the time left,
-  // so a solve the routes leave must see the routes' wall on that clock.
-  // A deferred set-up takes the routes' wall off the time left itself
-  // (the caller's set-up call), so the hot path reads no clock here.
+  // The object's run clock runs while the routes work when the request's
+  // options were set up before the call (by the caller, or by the object
+  // for a request whose hints the routes do not take): its time_limit
+  // option is the run time at that set-up plus the time left, so a solve
+  // the routes leave must see the routes' wall on that clock. A deferred
+  // set-up takes the routes' wall off the time left itself (the caller's
+  // set-up call), so the hot path reads no clock here.
   const bool timer_started =
-      caller.set_up == nullptr && !state.timer.running();
+      state.set_up_before_call && !state.timer.running();
   if (timer_started) state.timer.start();
   const BeersLpRoutes::Outcome outcome =
       routes_->solve(routed, caller.work_stop, result, host_solve);
