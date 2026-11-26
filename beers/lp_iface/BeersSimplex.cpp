@@ -1216,18 +1216,25 @@ void BeersSimplex::onNewBasis() {
 HighsStatus BeersSimplex::formBasisAndFactor(HighsLpSolverObject& solver_object,
                                              const bool only_from_known_basis) {
   // An alien basis set from outside: the routes are offered it first; a
-  // pending engine of theirs repairs it at its next solve
+  // pending engine of theirs repairs it at its next solve. Taken, the
+  // object's copy is no longer alien: the routes hold the basis, and the
+  // copy is the stand-in that syncObject resets (as an install's repair
+  // clears the flag)
   if (routes_ && !only_from_known_basis && !keep_retained_ &&
       !store_writes_void_) {
+    bool taken = false;
     if (basis_offered_) {
-      if (basis_taken_) return HighsStatus::kOk;
+      taken = basis_taken_;
     } else {
       syncTolerances();
       store_writes_void_ = true;
-      const bool taken = offerBasisToRoutes(solver_object.basis_);
+      taken = offerBasisToRoutes(solver_object.basis_);
       store_writes_void_ = false;
       basis_taken_ = taken;
-      if (taken) return HighsStatus::kOk;
+    }
+    if (taken) {
+      solver_object.basis_.alien = false;
+      return HighsStatus::kOk;
     }
   }
   return installBasis(solver_object.lp_, solver_object.options_,
@@ -1711,8 +1718,12 @@ LpReturn BeersSimplex::Host::reduceModel(double time_limit,
   bool integral = false;
   for (const HighsVarType t : lp.integrality_)
     if (t != HighsVarType::kContinuous) integral = true;
+  // An LP whose rows have no nonzeros is not reduced: presolve expects a
+  // matrix with entries when the LP has rows (the solver object's own run
+  // never presolves such an LP), and the engine solves it directly.
   if (lp.num_col_ <= 0 || lp.num_row_ <= 0 || !lp.a_matrix_.isColwise() ||
-      integral || s_.highs_->simplexCrossedBounds() ||
+      lp.a_matrix_.numNz() == 0 || integral ||
+      s_.highs_->simplexCrossedBounds() ||
       s_.highs_->getModel().isQp() ||
       s_.highs_->getModel().needsMods(s_.options_->infinite_cost))
     return LpReturn::kError;

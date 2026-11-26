@@ -26,6 +26,21 @@ inline BeersLpRoutes* routesOf(BeersObjectLp* lp) {
       routesOf(static_cast<const BeersObjectLp*>(lp)));
 }
 
+// The node statistics of a routed test LP (a BeersLpKernel or any other
+// BeersTestLp, such as a clone, whose class takes the routes).
+inline const BeersLpNodeStats& nodeStatsOf(const BeersTestLp& lp) {
+  const BeersLpRoutes* r = routesOf(&lp);
+  if (!r) throw std::runtime_error("no routes (simplex solver not beers-lp)");
+  return r->nodeStats();
+}
+// The node route (with the cleanup lane) on or off: the LP's class.
+inline void enableNodeLp(BeersTestLp& lp, bool on) {
+  BeersSimplexClass cls = lp.highs().simplexClass();
+  cls.lanes = on ? (kBeersSimplexLaneStates | kBeersSimplexLaneCleanup)
+                 : kBeersSimplexLaneNone;
+  lp.highs().setSimplexClass(cls);
+}
+
 class BeersLpKernel : public BeersTestLp {
  public:
   // Both lanes on, as BeersObjectLp::takeEngineRoutes gives them.  The
@@ -47,7 +62,7 @@ class BeersLpKernel : public BeersTestLp {
   }
   BeersTestLp& native() { return *this; }
   const BeersTestLp& native() const { return *this; }
-  const BeersLpNodeStats& nodeStats() const { return routes().nodeStats(); }
+  const BeersLpNodeStats& nodeStats() const { return nodeStatsOf(*this); }
   beers::lp::DualSimplex* nodeEngine() { return routes().nodeEngine(); }
   int64_t sharedSnapshots() const { return routes().sharedSnapshots(); }
   const BeersLpCleanupStats& cleanupStats() const {
@@ -61,13 +76,7 @@ class BeersLpKernel : public BeersTestLp {
     routes().failColdStagesForTesting(stages);
   }
   void reportRoutes() { routes().reportRoutes(); }
-  // The node route (with the cleanup lane) on or off: the LP's class.
-  void enableNodeLp(bool on) {
-    BeersSimplexClass cls = highs().simplexClass();
-    cls.lanes = on ? (kBeersSimplexLaneStates | kBeersSimplexLaneCleanup)
-                   : kBeersSimplexLaneNone;
-    highs().setSimplexClass(cls);
-  }
+  void enableNodeLp(bool on) { ::enableNodeLp(*this, on); }
   void enableCleanup(bool on) { enableCleanupLane(on); }
 };
 

@@ -98,7 +98,8 @@ void IndexedVector::setup(int dim, double indexedFill) {
   if (size_t(dim) > val_.size()) {
     val_ = DoubleArray(size_t(dim));
     idx_.assign(size_t(dim), 0);
-  } else {
+  } else if (val_.size()) {
+    // (an LP without rows has no storage: memset takes no null pointer)
     std::memset(val_.data(), 0, val_.size() * sizeof(double));
   }
   dim_ = dim;
