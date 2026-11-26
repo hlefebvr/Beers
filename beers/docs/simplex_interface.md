@@ -103,12 +103,17 @@ LP reloads it; the built-in, which reads the LP at every solve, ignores it):
 |---|---|
 | `userScaleModel` (user objective / bound scaling and unscaling around `run`) | matrix values, costs, bounds |
 | `handleInfCost`, `restoreInfCost` | costs and bounds of infinite-cost columns |
-| `infeasibleBoundsOk` | bounds crossed within the tolerance |
 | `assessSemiVariables` (its three call sites), `unapplyMods` | semi-variable bounds and types |
 | `completeSolutionFromDiscreteAssignment` (fix and restore) | bounds and types of the fixed columns |
 | `multiobjectiveSolve` (blend; each lexicographic objective), `returnFromLexicographicOptimization` | costs, offset, sense |
 | `getDualRayInterface` (costs restored after the zero-cost re-solve) | costs |
 | `changeObjectiveSense`, `changeObjectiveOffset` | sense, offset |
+
+The repair of bounds crossed within the tolerance (`infeasibleBoundsOk`)
+is a bound edit, not a rewrite: it calls `onBoundsRepaired(lp, basis,
+cols, rows)` with the repaired entries, whose default is `onLpRewritten()`
+(the built-in does nothing); the engine implementation treats it as bound
+edits of those entries, so the routes keep their states.
 
 Not writers of the incumbent LP: `passModel` / `clearModel` (they reach the
 solver through `clear()`), presolve and postsolve (the presolved LP is a
@@ -232,10 +237,17 @@ object's simplex interrupt callback (the adapter's `armCallback`), which
 an implementation polls (below); the routes read them from the request.
 
 `set_up` lets a caller leave the options alone for a solve that does not
-read them. The adapter passes it for a routed simplex request instead of
-writing the request's limits, method and presolve choice into the options
-and arming its callback (two option-name scans per field and solve,
-restored after): `Highs::resolve` calls it (begin, then end on every exit)
+read them. The adapter passes it for every routed simplex request
+instead of writing the request's limits, method and presolve choice into
+the options and arming its callback (two option-name scans per field and
+solve, restored after); a routed request with an interior point or
+first-order method or a crossover choice, which the object's request
+cannot carry, is set up before the call, so the routes read its method
+from the options and leave it. Every routed request carries its work
+stop and its clock; the set-up takes the wall spent since the call began
+off the time limit, so a solve the routes leave runs with the time they
+left (the direct path's limit likewise). `Highs::resolve` calls the
+set-up (begin, then end on every exit)
 before an implementation that does not take the request's hints, and the
 engine implementation calls it only around a solve by the skeleton or the
 direct path, never for an answer of its routes. A failed set-up is a
@@ -418,7 +430,7 @@ for them:
 
 | type | meaning |
 |---|---|
-| `BeersSimplexClass` | the object's class: `lanes` (`kBeersSimplexLaneStates` = the node route's states, `kBeersSimplexLaneCleanup` = the cleanup lane), `owner` (the tally class of an auxiliary LP), `report_level`. `Highs::setSimplexClass` hands it to the implementation (`setClass`); the built-in ignores it, so under `highs` no class builds anything |
+| `BeersSimplexClass` | the object's class: `lanes` (`kBeersSimplexLaneStates` = the node route's states, `kBeersSimplexLaneCleanup` = the cleanup lane), `class_id` (an opaque id; the adapter puts the tally class of an auxiliary LP there), `nesting_level` (the sub-MIP level of the owner, for reports). `Highs::setSimplexClass` hands it to the implementation (`setClass`); the built-in ignores it, so under `highs` no class builds anything |
 | `BeersSimplexObject` | what `bind` gives the implementation once: the object, its LP, options, model status, solution, basis, the held-back parts and the presolve work counter, so the routes' host reads and writes the object between solves (edits, basis reads, services) |
 | `BeersSimplexAnswerNote` | how the last solve was answered: `kGeneric` (skeleton or direct path), `kOwn` (the routes answered; `work_stop` when a work stop ended it, `max_step_work`) or `kUnanswered` (no status, no solution until the next solve) |
 | `BeersSimplexStartTag` | the tag a kept engine state is known by (`kind`, `tags[2]`) and a pointer to the caller's holder, moved in and out around the call (never copied: the start store reads the holder's count as the state's liveness) |
@@ -434,7 +446,26 @@ implementation hands every request to the routes first; what they do not
 take (`kNotTaken`) goes to the direct path or the skeleton (with the
 caller's set-up, above), and the routes follow its answer. Edits reach
 the routes from the hooks as before and after pairs with the dimensions
-passed explicitly.
+passed explicitly; a basis the routes hand over during a structural edit
+hook, still of the old dimensions, takes the edit's basis rule first.
+
+The routes leave a request to the object exactly where the composite LP
+backend left it to its standard solver (`Host::nativeSolveRequired`): the
+caller's callback must see every iteration, or the LP has a crossed bound.
+Whether the object may skip its skeleton for a request the routes leave is
+the separate, strict predicate above. A routed answer does without these
+skeleton duties, none of them part of its contract: log lines (output on),
+the clear of a solve without warm start (the routes choose their starts),
+the debug-level assessment and run()'s thread-count check. An LP with an
+infinite cost is refused by the engine's load and solved by the skeleton
+(`handleInfCost`).
+
+A drop of the routes' states the object announces (an in-place rewrite,
+an option or external change, scaling) first exports the routes' vectors
+of the last answer into the object, so a reader sees the answer and its
+validity as under the built-in; a drop it did not announce lowers the
+validity flags and the model status. The object's simplex work counters
+stay continuous across a rebuild of the simplex solver.
 
 ### Object methods
 
