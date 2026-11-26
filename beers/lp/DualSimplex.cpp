@@ -4187,12 +4187,13 @@ bool DualSimplex::farkasRepairColumn(int j, double zj) {
   return true;
 }
 
-bool DualSimplex::farkasExactZero(int j) const {
+bool DualSimplex::farkasExactZero(int j) {
   const int32_t* const cs = lp_.colStart();
   const int32_t* const ri = lp_.rowIndex();
   const double* const cv = lp_.colValue();
   const std::vector<double>& yb = rayDense_;
-  ExactSum sum;
+  ExactSum& sum = farkasExactSum_;
+  sum.clear();
   for (int32_t e = cs[j]; e < cs[j + 1]; ++e) {
     const double yv = yb[size_t(ri[e])];
     if (yv != 0) sum.addProduct(yv, cv[e]);
@@ -4260,6 +4261,9 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   // certificate: it is one only up to that rounding, and every proof
   // built on it is reported as a tolerance proof (farkasRoundingSkip_).
   // The test that ignores the entry, and so every claim, is unchanged.
+  // The pass only lists the ignored entries (farkasIgnored_); their exact
+  // values are decided after it, and only for a vector a proof can be
+  // built on.
   constexpr double kU = 1.1102230246251565e-16;  // 2^-53
   CompSum M, absSum;
   double errM = 0;
@@ -4272,6 +4276,7 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
     errM = 0;
     farkasInfMass_ = 0;
     farkasRoundingSkip_ = false;
+    farkasIgnored_.clear();
     claim = true;
     int voidCol = -1;
     double voidZ = 0;
@@ -4298,14 +4303,13 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
       const double tau = 2.0 * double(cs[j + 1] - cs[j] + 1) * kU * zabs;
       if (zd == 0) {
         // Either sign of an exact z_j != 0 may pair with an infinite side.
-        if (!farkasRoundingSkip_ && (std::isinf(trueLower(j)) || std::isinf(trueUpper(j))) && !farkasExactZero(j))
-          farkasRoundingSkip_ = true;
+        if (std::isinf(trueLower(j)) || std::isinf(trueUpper(j))) farkasIgnored_.push_back(j);
         continue;
       }
       const double b = zd > 0 ? trueUpper(j) : trueLower(j);
       if (std::isinf(b)) {
         if (std::fabs(zd) <= tau) {
-          if (!farkasRoundingSkip_ && !farkasExactZero(j)) farkasRoundingSkip_ = true;
+          farkasIgnored_.push_back(j);
           continue;
         }
         if (farkasTolerant_) {
@@ -4354,6 +4358,17 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
                  M.value(), errM, absSum.value(),
                  s.x[size_t(p)] - (sign < 0 ? s.lower[size_t(p)] : s.upper[size_t(p)]), tolP_[size_t(p)],
                  ratio_.candidates(), ratio_.flips().size());
+  // The label of a proof on this vector: read by the certified test
+  // (lhs < 0), the absolute rule (chooseColumn, without the certified
+  // rule) and the tolerance claim with no unbounded mass (tolClaim_).
+  // ybar is still in yb here.
+  const bool labelRead = farkasTolerant_ ? farkasInfMass_ == 0 : lhs < 0 || !cfg_.certifiedInfeasible;
+  if (finite && labelRead)
+    for (int j : farkasIgnored_)
+      if (!farkasExactZero(j)) {
+        farkasRoundingSkip_ = true;
+        break;
+      }
   if (finite) {
     rayValue_.reserve(rayIndex_.size());
     for (int32_t i : rayIndex_) rayValue_.push_back(-yb[size_t(i)] / scale_[size_t(n_ + i)]);

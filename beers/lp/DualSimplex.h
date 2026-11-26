@@ -72,6 +72,7 @@
 #include "beers/lp_iface/LpSolverTypes.h"
 #include "beers/lp/BasisFactor.h"
 #include "beers/lp/DualState.h"
+#include "beers/lp/ExactSign.h"
 #include "beers/lp/IndexedVector.h"
 #include "beers/lp/LpData.h"
 #include "beers/lp/Config.h"
@@ -1364,12 +1365,16 @@ class DualSimplex {
   double farkasInfMass_ = 0;
   // The last farkasCheck ignored an entry on an infinite side by its
   // rounding bound tau_j whose exact value is not zero (see there): a
-  // proof on that vector is a tolerance proof (Result::proof).
+  // proof on that vector is a tolerance proof (Result::proof).  Decided
+  // only for a finite vector whose label a rule reads; false otherwise.
   bool farkasRoundingSkip_ = false;
   // proofKind_ is kTolerance by farkasRoundingSkip_ alone.
   bool proofSkipLabel_ = false;
+  // The structurals the last farkasCheck pass ignored on an infinite side.
+  std::vector<int32_t> farkasIgnored_;
+  ExactSum farkasExactSum_;  // farkasExactZero's expansion
   // z_j = ybar^T a_j (rayDense_) is exactly zero (ExactSum).
-  bool farkasExactZero(int j) const;
+  bool farkasExactZero(int j);
   std::vector<double> tolRayY_;
   struct ToleranceClaim {
     bool valid = false;
