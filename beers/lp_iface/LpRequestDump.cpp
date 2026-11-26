@@ -23,8 +23,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#if defined(__GLIBC__) || defined(__APPLE__)
+#include <execinfo.h>
+#define BEERS_HAVE_BACKTRACE 1
+#endif
 
 #include "beers/lp_iface/BeersLpRoutes.h"
+#include "beers/lp_iface/BeersSimplex.h"
 #include "beers/lp_iface/BeersLpCleanupLane.h"
 #include "beers/lp_iface/BeersLpRoute.h"
 #include "beers/lp_iface/HighsLpBackend.h"
@@ -520,12 +525,11 @@ static void captureModel(const LpSolverInterface& lp, LpModel& m) {
   m.a_value.assign(value + start[0], value + start[0] + nnz);
 }
 
-static void captureNativeOptions(const LpSolverInterface& lp, LpRequestDumpFile& d) {
-  const HighsLpBackend* h = HighsLpBackend::from(&lp);
-  if (h == nullptr) return;
+static void captureOptions(const HighsOptions& options, const bool optimize_lp,
+                           LpRequestDumpFile& d) {
   d.has_native_options = true;
-  d.native_entry = h->entry() == HighsLpEntry::kOptimizeLp ? 1 : 0;
-  for (const OptionRecord* rec : h->nativeOptions().records) {
+  d.native_entry = optimize_lp ? 1 : 0;
+  for (const OptionRecord* rec : options.records) {
     LpRequestDumpOption x;
     x.name = rec->name;
     switch (rec->type) {
@@ -619,9 +623,25 @@ std::string lpRequestDumpConfigError() {
   return c.set && !c.valid ? c.error : std::string();
 }
 
-void lpRequestDumpBefore(const LpSolverInterface& lp,
-                         const LpSolveRequest& request,
-                         LpRequestDumpTicket& ticket) {
+// What the hook reads of the LP: an LP behind the interface, or a solver
+// object that is the LP itself (the MIP's LP relaxation).
+struct DumpSource {
+  const LpSolverInterface* lp = nullptr;
+  const Highs* highs = nullptr;
+  bool optimize_lp = false;
+  const BeersLpRoutes* routes() const {
+    if (highs) {
+      const BeersSimplex* engine =
+          dynamic_cast<const BeersSimplex*>(&highs->simplexSolver());
+      return engine ? engine->routes() : nullptr;
+    }
+    const HighsLpBackend* backend = HighsLpBackend::from(lp);
+    return backend ? backend->routes() : nullptr;
+  }
+};
+
+static void dumpBefore(const DumpSource& src, const LpSolveRequest& request,
+                       LpRequestDumpTicket& ticket) {
   const LpRequestClass cls = classOf(request);
   const int64_t occurrence =
       g_count[int(cls)].fetch_add(1, std::memory_order_relaxed) + 1;
@@ -643,19 +663,45 @@ void lpRequestDumpBefore(const LpSolverInterface& lp,
   d.class_name = lpRequestClassName(cls);
   d.occurrence = occurrence;
   d.serial = serial;
-  d.backend = lp.kind();
   d.request = request;
   d.request.interrupt = nullptr;
   d.interrupt_set = request.interrupt != nullptr;
-  d.resolved_method = lp.resolvedMethod(request.method);
-  d.effort_at_start = lp.effort();
-  d.defaults = lp.solveDefaults();
-  d.capabilities = lp.capabilities();
+  if (src.highs) {
+    // The solver object as the HiGHS adapter would describe it
+    const Highs& h = *src.highs;
+    d.backend = LpBackendKind::kDefault;
+    d.resolved_method =
+        HighsLpBackend::effectiveMethodOf(h.getOptions(), request.method);
+    d.effort_at_start = h.cumulativeSyntheticTick();
+    d.defaults = HighsLpBackend::solveDefaultsOf(h.getOptions());
+    d.capabilities = HighsLpBackend::kCapabilities;
+    HighsLpBackend::fromHighsLp(h.getLp(), d.model);
+    if (h.basisValid()) {
+      HighsLpBackend::fromHighsBasis(h.getBasis(), d.basis);
+      BeersSimplexStartTag tag;
+      bool held = false;
+      if (const_cast<Highs&>(h).getBasisTag(tag, held) && tag.kind != 0) {
+        d.basis.payload_backend = LpBackendKind(tag.kind);
+        d.basis.payload_tags[0] = tag.tags[0];
+        d.basis.payload_tags[1] = tag.tags[1];
+      }
+    }
+    captureOptions(h.getOptions(), src.optimize_lp, d);
+  } else {
+    const LpSolverInterface& lp = *src.lp;
+    d.backend = lp.kind();
+    d.resolved_method = lp.resolvedMethod(request.method);
+    d.effort_at_start = lp.effort();
+    d.defaults = lp.solveDefaults();
+    d.capabilities = lp.capabilities();
+    captureModel(lp, d.model);
+    if (lp.basisValid()) lp.getBasis(d.basis);
+    if (const HighsLpBackend* h = HighsLpBackend::from(&lp))
+      captureOptions(h->nativeOptions(), h->entry() == HighsLpEntry::kOptimizeLp,
+                     d);
+  }
   d.provenance = std::string("BEERS_LP_DUMP=") + config().value +
-                 " backend=" + lpBackendName(lp.kind());
-  captureModel(lp, d.model);
-  if (lp.basisValid()) lp.getBasis(d.basis);
-  captureNativeOptions(lp, d);
+                 " backend=" + lpBackendName(d.backend);
   const std::string path = pathFor(ticket);
   std::string error;
   if (!lpRequestDumpWrite(path, d, &error)) {
@@ -669,8 +715,7 @@ void lpRequestDumpBefore(const LpSolverInterface& lp,
                path.c_str(), d.class_name.c_str(), (long long)occurrence,
                (long long)serial, int(d.model.num_col), int(d.model.num_row),
                (long long)d.model.a_index.size(), d.basis.valid ? 1 : 0);
-  const HighsLpBackend* backend = HighsLpBackend::from(&lp);
-  if (const BeersLpRoutes* c = backend ? backend->routes() : nullptr) {
+  if (const BeersLpRoutes* c = src.routes()) {
     ticket.composite = true;
     const BeersLpNodeStats& ns = c->nodeStats();
     ticket.node_accepted = ns.accepted;
@@ -688,9 +733,8 @@ void lpRequestDumpBefore(const LpSolverInterface& lp,
   }
 }
 
-void lpRequestDumpAfter(const LpSolverInterface& lp,
-                        const LpSolveResult& result,
-                        const LpRequestDumpTicket& ticket) {
+static void dumpAfter(const DumpSource& src, const LpSolveResult& result,
+                      const LpRequestDumpTicket& ticket) {
   if (!ticket.selected) return;
   LpRequestDumpOutcome o;
   o.status = result.status;
@@ -708,8 +752,7 @@ void lpRequestDumpAfter(const LpSolverInterface& lp,
   o.work = result.work;
   o.seconds = result.seconds;
   o.route = result.route;
-  const HighsLpBackend* backend = HighsLpBackend::from(&lp);
-  if (const BeersLpRoutes* c = backend ? backend->routes() : nullptr) {
+  if (const BeersLpRoutes* c = src.routes()) {
     o.engine_flags |= kLpDumpComposite;
     const BeersLpNodeStats& ns = c->nodeStats();
     const BeersLpCleanupStats& cs = c->cleanupStats();
@@ -741,6 +784,84 @@ void lpRequestDumpAfter(const LpSolverInterface& lp,
     std::lock_guard<std::mutex> lock(g_stop_mutex);
     if (selectionDone()) stopProcess("after");
   }
+}
+
+void lpRequestDumpBefore(const LpSolverInterface& lp,
+                         const LpSolveRequest& request,
+                         LpRequestDumpTicket& ticket) {
+  DumpSource src;
+  src.lp = &lp;
+  dumpBefore(src, request, ticket);
+}
+
+void lpRequestDumpAfter(const LpSolverInterface& lp,
+                        const LpSolveResult& result,
+                        const LpRequestDumpTicket& ticket) {
+  DumpSource src;
+  src.lp = &lp;
+  dumpAfter(src, result, ticket);
+}
+
+void lpRequestDumpBefore(const Highs& lp, const LpSolveRequest& request,
+                         LpRequestDumpTicket& ticket) {
+  DumpSource src;
+  src.highs = &lp;
+  src.optimize_lp = true;
+  dumpBefore(src, request, ticket);
+}
+
+void lpRequestDumpAfter(const Highs& lp, const LpSolveResult& result,
+                        const LpRequestDumpTicket& ticket) {
+  DumpSource src;
+  src.highs = &lp;
+  src.optimize_lp = true;
+  dumpAfter(src, result, ticket);
+}
+
+// ---- BEERS_LP_SLOW_LOG ----------------------------------------------------------
+
+namespace {
+// BEERS_LP_SLOW_LOG=S[,bt]: S (-1: off), and whether ",bt" was given; parsed
+// once per process.
+struct SlowLogConfig {
+  double seconds = -1.0;
+  bool backtrace = false;
+  SlowLogConfig() {
+    if (const char* e = std::getenv("BEERS_LP_SLOW_LOG")) {
+      seconds = std::atof(e);
+      backtrace = std::strstr(e, ",bt") != nullptr;
+    }
+  }
+};
+const SlowLogConfig& slowLog() {
+  static const SlowLogConfig config;
+  return config;
+}
+}  // namespace
+
+bool lpSlowLogActive() {
+  static const bool active = slowLog().seconds >= 0;
+  return active;
+}
+
+void lpSlowLogNote(const LpSolveRequest& q, const LpSolveResult& r,
+                   const double seconds) {
+  if (slowLog().seconds < 0 || seconds <= slowLog().seconds) return;
+  std::fprintf(stderr,
+               "LPSLOW s=%.3f hints=0x%x tlim=%.3f ilim=%lld status=%d it=%lld\n",
+               seconds, unsigned(q.hints), q.time_limit,
+               (long long)q.iteration_limit, int(r.status),
+               (long long)r.simplex_iterations);
+  std::fprintf(stderr, "LPSLOW+ method=%d ipm=%lld xo=%lld start=%d presolve=%d\n",
+               int(q.method), (long long)r.ipm_iterations,
+               (long long)r.crossover_iterations, int(q.start), int(q.presolve));
+#if defined(BEERS_HAVE_BACKTRACE)
+  if (slowLog().backtrace) {
+    void* bt[24];
+    const int nb = backtrace(bt, 24);
+    backtrace_symbols_fd(bt, nb, 2);
+  }
+#endif
 }
 
 bool lpRequestDumpWrite(const std::string& path, const LpRequestDumpFile& d,
