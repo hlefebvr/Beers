@@ -236,10 +236,11 @@ struct Result {
   // the first attempt.  iterations counts every attempt.
   Recovery recovery = Recovery::kNone;
   Decline recoveredFrom = Decline::kNone;
-  // Infeasible with a ray (hasRay): what the ray proves (InfeasibleProof);
-  // kNone otherwise.  A tolerance claim (kTolerance) answers a solve the
-  // recovery chain left without an answer; recovery is then kStandalone.
-  InfeasibleProof proof = InfeasibleProof::kNone;
+  // Infeasible with a ray (hasRay), or Unbounded: what the ray proves
+  // (ProofKind); kNone otherwise.  A tolerance claim (kTolerance) answers
+  // a solve the recovery chain left without an answer; recovery is then
+  // kStandalone.
+  ProofKind proof = ProofKind::kNone;
 };
 
 // kCarry: the DSE weights of variables that stay basic are carried
@@ -420,6 +421,13 @@ struct Counters {
   int64_t primalRebuilds = 0;
   int64_t boundPerturbations = 0;
   int64_t unboundedClaims = 0;
+  // Unbounded certificates (certifyRay): refinement steps of B^{-1} a_q,
+  // rays that passed only the tolerance test, and solves the recovery
+  // chain left Unreliable that were answered Unbounded by such a ray
+  // (Result::proof kTolerance).
+  int64_t rayRefines = 0;
+  int64_t toleranceRays = 0;
+  int64_t unboundedToleranceClaims = 0;
   // Zero-cost recession rays: unblocked primal directions whose
   // cleaned ray costs nothing (the entering wrong sign is rounding noise of
   // y ~ 1e6-1e7): duals recomputed with iterative refinement (dualRefines),
@@ -713,9 +721,10 @@ class DualSimplex {
     return true;
   }
   // Primal ray of the last Unbounded result (dense, structurals, original
-  // units), certified exactly: unblocked, A r towards infinite row bounds,
-  // improving (c^T r < 0 when minimising, > 0 when maximising;
-  // exactRayCertificate).
+  // units): unblocked, improving (c^T r < 0 when minimising, > 0 when
+  // maximising), A r towards infinite row bounds exactly (Result::proof
+  // kExact) or up to residues within the rounding bound of their rows
+  // (kTolerance; certifyRay).
   bool primalRay(std::vector<double>& ray) const;
   // Diagnostic: the gap c^T x - L(y0) of the current state with its largest
   // charges (wrong-sign duals times range, primal violations), in the
@@ -1052,9 +1061,18 @@ class DualSimplex {
   void removeBoundPerturbation();
   // Unblocked improving ray of entering q (direction dir, alphaCol_ holds
   // B^{-1} a_q): verified in original units together with a fresh primal
-  // feasibility check of the current point.
+  // feasibility check of the current point (unboundedPointFeasible).
   bool verifyUnbounded(int q, double dir);
-  bool exactRayCertificate(int q, double dir);
+  bool unboundedPointFeasible();
+  // The ray's certificate (exact, or kept for the tolerance claim) and its
+  // parts: the ray from a column B^{-1} a_q, its exact check (0 not a ray,
+  // 1 exact, 2 residues within the rounding of their rows, 3 residues
+  // beyond it), one refinement step of the column.
+  bool certifyRay(int q, double dir);
+  void rayFromColumn(int q, double dir, const IndexedVector& alpha, std::vector<int32_t>& support);
+  int checkRay(int q, const std::vector<int32_t>& support);
+  bool refineRayColumn(int q, IndexedVector& alpha);
+  static constexpr int kMaxRayRefines = 2;  // refinement steps of B^{-1} a_q per certificate
   // Primal simplex phase 2 from a primal feasible basis until dual feasible
   // (after shift removal).  0 done, 1 numerical trouble, 2 primal
   // infeasibility appeared (back to the dual loop), 3 iteration limit.
@@ -1340,8 +1358,9 @@ class DualSimplex {
     std::vector<double> value;
   } tolClaim_;
   void toleranceCandidate(int p, double sign);
-  // What the next Infeasible answer with a ray stands on (Result::proof).
-  InfeasibleProof proofKind_ = InfeasibleProof::kNone;
+  // What the next Infeasible answer with a ray or Unbounded answer stands
+  // on (Result::proof).
+  ProofKind proofKind_ = ProofKind::kNone;
   // The largest share of the gap the rounding bound may take for a claim
   // by the absolute rule (chooseColumn).
   static constexpr double kAbsoluteRoundingShare = 1e-6;
@@ -1723,8 +1742,22 @@ class DualSimplex {
   std::vector<int32_t> rayIndex_;
   std::vector<double> rayValue_;
   bool hasRay_ = false;
-  std::vector<double> primalRay_;  // n (exactRayCertificate)
+  std::vector<double> primalRay_;  // n (certifyRay)
   bool hasPrimalRay_ = false;
+  // An attempt of the running solve ended Unreliable(kUnprovenUnbounded)
+  // at a ray that passed only the tolerance test (certifyRay): the ray
+  // (original units) and the basis it was found at, for recover()'s claim
+  // after the chain.  Cleared at every solve entry.
+  bool toleranceRay_ = false;
+  std::vector<double> toleranceRayValue_;
+  LpBasis toleranceRayBasis_;
+  struct RayTerm {
+    int32_t row;
+    double a, r;
+  };
+  std::vector<RayTerm> rayTerms_;   // certifyRay scratch: terms by row
+  std::vector<int32_t> raySupport_;  // certifyRay scratch: the ray's structurals
+  IndexedVector rayAlpha_, rayRhs_, rayDelta_;  // certifyRay scratch (m)
   Counters counters_;
   uint64_t rng_ = 0x2545F4914F6CDD1Dull;
   // Random factor u in [0, 1) of the repair margin (shiftTarget), the tie

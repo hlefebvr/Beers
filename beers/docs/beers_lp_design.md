@@ -28,7 +28,9 @@ A solve returns one of:
   (section 9.2); a claim of primal phase 1 always by the tolP-relaxed
   test (section 7.1).
 - **Unbounded** (primal phase 2 only): with a ray whose cost and row
-  activities are certified by exact signs (section 9.3).
+  activities are certified by exact signs, or, after the recovery chain,
+  whose row residues are within the rounding bound of their rows
+  (section 9.3).
 - **Cutoff**: the Lagrangian bound L(y) of the current duals exceeds the
   cutoff (section 9.4).
 - **IterationLimit / TimeLimit / Interrupted**: the current basis, as a
@@ -616,7 +618,13 @@ claim; see [beers_lp.md 4.7](beers_lp.md#47-the-infeasibility-rule).
 Primal phase 2 claims Unbounded only for an unblocked direction whose cost
 and every row activity have exact signs (`ExactSign.h`: error-free
 products in a floating-point expansion). Any sign that cannot be decided,
-including under fast-math or a non-default rounding mode, declines.
+including under fast-math or a non-default rounding mode, declines. A ray
+with nonzero residues on rows bounded in their direction is refined (B^-1
+a_q, residual in exact arithmetic, at most two steps); a ray whose residues
+are then each within the a-priori rounding bound of their rows is kept,
+and the recovery chain claims it only after every attempt declined
+(`Result::proof = tolerance`; the rule and what it proves:
+[beers_lp.md 2.7](beers_lp.md#27-certificates)).
 Zero-cost rays whose wrong sign is rounding noise of y are re-checked with
 refined duals and exempted within tolD. An entering column of the primal
 cleanup or primal phase 2 whose wrong sign is within tolD and whose only

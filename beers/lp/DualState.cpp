@@ -115,15 +115,15 @@ const char* recoveryName(Recovery step) {
   return "?";
 }
 
-const char* proofName(InfeasibleProof proof) {
+const char* proofName(ProofKind proof) {
   switch (proof) {
-    case InfeasibleProof::kNone:
+    case ProofKind::kNone:
       return "none";
-    case InfeasibleProof::kCertified:
+    case ProofKind::kCertified:
       return "certified";
-    case InfeasibleProof::kExact:
+    case ProofKind::kExact:
       return "exact";
-    case InfeasibleProof::kTolerance:
+    case ProofKind::kTolerance:
       return "tolerance";
   }
   return "?";

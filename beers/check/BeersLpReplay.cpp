@@ -657,7 +657,7 @@ void engineSolve(const LpModel& model, const LpBasis& basis, const LpRequestDump
   if (res.recovery != beers::lp::Recovery::kNone)
     out.recovery = std::string(beers::lp::recoveryName(res.recovery)) + ":" +
                    beers::lp::declineName(res.recoveredFrom);
-  if (res.proof != beers::lp::InfeasibleProof::kNone) out.proof = beers::lp::proofName(res.proof);
+  if (res.proof != beers::lp::ProofKind::kNone) out.proof = beers::lp::proofName(res.proof);
   out.definitive = res.status == beers::lp::Status::kOptimal ||
                    res.status == beers::lp::Status::kInfeasible ||
                    res.status == beers::lp::Status::kUnbounded;

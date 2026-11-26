@@ -444,10 +444,56 @@ this section gives the choice behind each and the number that decided it.
   0.897, 0 wrong statuses; claims identical, their last bits differ. The
   c^T x screen runs every iteration; failed full checks back off
   geometrically up to 32 iterations (`cutoffBackoffCap`).
-- **Unbounded** (primal phase 2 only): exact signs (`ExactSign.h`); any sign
-  that cannot be decided, including under fast-math, declines. Zero-cost
-  rays whose wrong sign is rounding noise of y are exempted within tolD
-  after at most 2 refined recomputes (`rayExemptOn`, `maxNoiseRefines`).
+- **Unbounded** (primal phase 2 only): a primal feasible point (within
+  tolP, fresh, original units) and an unblocked improving ray r (r_q = dir,
+  r_B = -dir B^-1 a_q, entries at or below 1e-9 max |B^-1 a_q| dropped),
+  checked with exact signs (`ExactSign.h`; `DualSimplex::certifyRay`): every
+  structural r_j towards an infinite bound, c^T r < 0, and every row
+  activity (A r)_i towards an infinite side of its row (0 on a row bounded
+  on both sides). Any sign that cannot be decided, including under
+  fast-math, declines. Zero-cost rays whose wrong sign is rounding noise of
+  y are exempted within tolD after at most 2 refined recomputes
+  (`rayExemptOn`, `maxNoiseRefines`).
+  - *Exact* (`Result::proof = exact`): no row residue. A float ray rarely
+    meets an equality row exactly, so a ray with residues is refined first:
+    the residual a_q - B alpha in exact arithmetic, rounded once and solved
+    scaled by a power of two (it is below the solves' drop tolerance), at
+    most 2 steps (`refineRayColumn`, `kMaxRayRefines`); a refined ray
+    without residue is exact as well.
+  - *Tolerance claim, the last resort after the recovery chain*
+    (`Result::proof = tolerance`, `recovery = kStandalone`; owner decision
+    2026-11-24 on tolerance claims where no exact proof exists, applied to
+    Unbounded as to Infeasible). A ray, refined or not, whose every row
+    residue s_i (exact sign towards a finite side) satisfies
+    |s_i| <= gamma_k sum_j |a_ij r_j|, with k the row's terms on the ray's
+    support and gamma_k = k u / (1 - k u) (u = 2^-53; the sum's own
+    rounding charged), and whose cost is below -max(1e-9 sum |c_j r_j|,
+    tolD_q), is kept with the basis it was found at. Only when every
+    attempt of the chain (section 4.6) left the solve Unreliable is that
+    basis installed afresh (no dual repair), its point checked feasible
+    again, and the solve answered Unbounded with the ray. With
+    `Config::toleranceClaim` off, or without `recoverDeclines`, it
+    declines as before (`unproven_unbounded`).
+  - *What it proves.* Structural signs and the cost sign are exact, so
+    the only defect is the rows' residues. Moving each residue onto its
+    row's coefficients on the support, a_ij' = a_ij - s_i |a_ij r_j| /
+    (r_j sum_k |a_ik r_k|), makes r an exact ray: r is an exact ray of the
+    LP whose coefficients in those rows are changed by at most gamma_k
+    relative, the a-priori rounding bound of evaluating the row activity
+    in double precision (no double-precision evaluation of the row can
+    tell r from an exact ray). The point is feasible within tolP for the
+    LP as given, as at an exact claim. It is not a proof for the LP as
+    given: a bounded LP whose recession cone opens only under a change of
+    its coefficients of that size would be claimed.
+  - *Measured* (2026-11-26): gas11 (`check/instances`, costs up to 2e10).
+    The dual path declines (`dual_infeasible_after_shift`); the primal
+    retry's phase 2 meets an unblocked ray whose residues on 33 equality
+    rows are 1e-18 to 1.4e-15 of their rows' magnitudes (a row
+    0.01953125 r_a - 1.25 r_q = 0 with r_a = 64 computed as
+    63.999999999999815, 13 ulps); one refinement step leaves every residue
+    within gamma_k; the chain's standalone step declines again and the
+    claim answers Unbounded (presolve on and off, simplex and IPM with
+    crossover). The standard solver answers Unbounded on all four.
 - **Small-pivot exemption** (primal cleanup and primal phase 2): an
   entering column whose wrong sign is within tolD (flagged only by the
   unboxed rule's tighter threshold, `unboxedCleanupTol`) and whose
@@ -1758,8 +1804,9 @@ b_j the bound each z_j pairs with,
     1e-9 (`small_matrix_value`), gap > tolP, no rounding charged, no (4).
     The claim here is stricter in (3) and (4) and is tried only after the
     exact rules and the whole chain.
-  - *Kinds* (`beers::lp::InfeasibleProof`, `Result::proof`): `certified`,
-    `exact` (absolute rule; or this claim with mu = 0), `tolerance`.
+  - *Kinds* (`beers::lp::ProofKind`, `Result::proof`, for Unbounded as
+    well, section 2.7): `certified`, `exact` (absolute rule; or this claim
+    with mu = 0), `tolerance`.
     No consumer treats them differently (next items); the lane counts its
     claims (`tolerance_claims=` on `BEERS_LP_CLEANUP`, the node routes on
     `BEERS_LP_NODE_SPARSE_DECLINE`).
@@ -2372,7 +2419,7 @@ contracts are in the documents named.
 | repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`), maximize models on the node route and the cleanup lane against native (`cleanupMaximize`), the reads after a solve without the cleanup hint that follows a lane answer with no edit in between, answered by the node route and by the standard backend (`cleanupThenOtherSolve`), cost, column and coefficient edits on node-route LPs in mixed sequences against native and a cold engine solve of the edited model, no drop, a restored state from before a cost edit at the current costs (`columnAndCostEdits`), the engine's own starts: first solves from the slack basis on the 27 check LPs of the agreement test against native (`firstSolveWithoutBasis`), a model reload (`restartReload`), the start after a decline (`reseedAfterDecline`), a primal tolerance tightened for one solve and restored without a drop, with the answer readable after the restore, and the answer of the node route and of the cleanup lane readable after a dual tolerance change until the next solve drops and reloads the engines (`tightenedSolve`) | `beers_unit_lp_node_lp` (`beers-test-lp-node-lp`) |
 | minor LU, epochs, marks, restores, the epoch pool, hyper-sparse vs dense paths (backward difference <= 2e-14, forward <= 1e-13 max(1, kappa_est)) | `beers_unit_lp_factor`, `beers_unit_lp_factor_traces_{traces,compact,ft}` |
 | dual simplex contract: certificates (`testFarkasWithinTolerance`, `testToleranceEdges`, `testInfeasibleAtTolerance`: absolute and certified rule), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz, limits and sense (`testMaximizeTwin`: maximize against its negated twin bit for bit and against native's duals; `testInterruptStatus`; `testIterationCap`: the engine's cap through the `testIterationCap` hook, dual loop and primal phase 2; `testTimeLimitOverrun`: a 0.1 s limit on a 150 x 20000 dense LP), column and coefficient edits (`testColumnEdits`: a solved basis carried onto the edited model and solved from with kPrimalIfFeasible, against a cold solve and native; a deleted basic column repaired by `replacementLogicals` installs without a singular column), the primal tolerance changed in place on a state and across checkpoints (`testPrimalToleranceInPlace`), the dual phase 1 of a warm re-solve after new costs for every column (`testWarmCostEditPhase1`: the dumped PADM block LP of mushroom-best_0_100, `lp_dumps/padm-block-mushroom-best_0_100.blpd`, Optimal at the standard solver's objective within 1.5 times its iterations), the singleton crash of a zero-cost LP (`testSingletonCrash`: the swaps, the iterations left, no crash with a cost) | `beers_unit_lp_dual_simplex`, `beers_unit_lp_dual_simplex_workload` |
-| primal simplex from any basis (`Method::kPrimal`, primal phase 1): 240 generated LPs (feasible, infeasible, unbounded; every bound type, degenerate, scaled, both senses) from the slack basis, a random basis and warm after bound edits against the native dual and primal simplex, with independent KKT, Farkas and primal-ray checks; targeted cases (infeasible slack basis, given infeasible basis, degenerate end, free columns, equality rows, infeasible, unbounded after phase 1, `kPrimalIfFeasible`, limits inside phase 1 and their continuation); a 3000 x 4000 LP by kPrimal and kDual | `beers_unit_lp_primal` |
+| primal simplex from any basis (`Method::kPrimal`, primal phase 1): 240 generated LPs (feasible, infeasible, unbounded; every bound type, degenerate, scaled, both senses) from the slack basis, a random basis and warm after bound edits against the native dual and primal simplex, with independent KKT, Farkas and primal-ray checks; targeted cases (infeasible slack basis, given infeasible basis, degenerate end, free columns, equality rows, infeasible, unbounded after phase 1, `kPrimalIfFeasible`, limits inside phase 1 and their continuation); gas11 by kPrimal in the solver object's configuration answered Unbounded by the tolerance claim with an independently checked ray, and its controls (tolerance claim off, recovery off: `unproven_unbounded`, no ray); a 3000 x 4000 LP by kPrimal and kDual | `beers_unit_lp_primal` |
 | no incremental verification accepts what the full pass rejects (cross-check on synthetic sequences and the fixture trace) | `beers_unit_lp_verify_cache`, `_fixture` |
 | no engine state shared across threads | `beers_unit_lp_threads` |
 | cold route: the reduction service of the standard backend alone (a smaller minimisation with the LP's optimal value; its optimal basis postsolves to a basis the original LP needs next to no pivot from; no solver state touched); cold solves with presolve on the check LPs against the standard solver (status, objective to 1e-9, a basis with m basic variables, activities within the row bounds, factor rows, a warm re-solve after a bound edit); a maximisation against its minimisation twin, duals in the model's sense; infeasible LPs with a Farkas ray that proves, with and without presolve; an unbounded LP answered with a feasible point, with and without presolve; an iteration limit inside the reduced LP answered without a basis and readable through `currentSolveState`; a primal request answered by the dual simplex's solve; a request on an LP that holds a basis refused by the start rule; the root route continuing on the cold solve's state without a second load; declines by fault injection (a failed reduced solve answered from the slack basis; a failed clean-up answered by the standard solver from the postsolved basis; a failed solve from slack handed over whole; the tally by stage and reason) | `beers_unit_lp_cold_route` (`beers-test-lp-cold-route`) |

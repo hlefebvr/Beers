@@ -1449,7 +1449,7 @@ void testFarkasWithinTolerance() {
           check(referenceSolve(md).status == HighsModelStatus::kInfeasible, tag + ": native does not prune");
         }
         check(ds.counters().absoluteClaims == (c.certified ? 0 : 1), tag + ": absolute claims counted");
-        check(r.proof == (c.certified ? InfeasibleProof::kCertified : InfeasibleProof::kExact),
+        check(r.proof == (c.certified ? ProofKind::kCertified : ProofKind::kExact),
               tag + ": proof kind " + proofName(r.proof));
         if (!c.certified) ++absolute;
         ++claimed;
@@ -1486,7 +1486,7 @@ void testFarkasWithinTolerance() {
         continue;
       }
       if (c.certified) {
-        check(r.status == Status::kInfeasible && r.proof == InfeasibleProof::kCertified, tag + ": not certified");
+        check(r.status == Status::kInfeasible && r.proof == ProofKind::kCertified, tag + ": not certified");
         continue;
       }
       if (!tolerance) {
@@ -1496,7 +1496,7 @@ void testFarkasWithinTolerance() {
         continue;
       }
       std::string why;
-      check(r.status == Status::kInfeasible && r.hasRay && r.proof == InfeasibleProof::kExact &&
+      check(r.status == Status::kInfeasible && r.hasRay && r.proof == ProofKind::kExact &&
                 r.recovery == Recovery::kStandalone && ds.counters().toleranceClaims == 1,
             tag + ": not claimed after the chain");
       if (r.status == Status::kInfeasible)
