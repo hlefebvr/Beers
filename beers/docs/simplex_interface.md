@@ -706,9 +706,9 @@ the same through a helper (`check/TestCAPIPin.cpp`), and the instance tests
 pass `bilevel_simplex_solver=highs` in their options file. The same unit
 tests run against the engine with `unit_tests --simplex-solver beers-lp`
 (ctest `beers_lp_conformance_highs_suite`, label `beers_lp_conformance`):
-401 of the 417 cases conform (the 16 ray cases: 12); the 16 left out check
-what only the built-in does: unavailable services (`simplex-stats`,
-`LpIfaceTableau`, `LpIfaceConformanceTableau`), the built-in's iteration
+403 of the 417 cases conform (the 16 ray cases: 12); the 14 left out check
+what only the built-in does: the densities of the simplex statistics, which
+the engine does not measure (`simplex-stats`), the built-in's iteration
 counts (`filereader-edge-cases`, `get-fixed-lp`, `check-set-lp-solution`),
 its vertex among optimal ones with costs below the dual tolerance
 (`user-small-cost-scale`), its ray construction (a ray that is a row of
@@ -745,6 +745,7 @@ the built-in's work clocks) pin their process the same way.
 | `putIterate` / `getIterate` | an engine checkpoint of the live state; restored as the live state when the LP is unchanged in structure, else its basis is the start of the next solve |
 | clocks | `cumulativeSyntheticTick` = the engine's iteration solve work at the node route's calibration (`kBeersLpTickScale`), its own solves' and the routes' answers' together (the routes charge each answer all-in: its iterations, refactors and pricing at that scale, the same charge the caller's effort clock books); `cumulativeBuildSyntheticTick` = the basis-matrix entries of each basis installed for the object (`formBasisAndFactor`); refactors inside a solve and pricing scans are not booked apart (`cumulativeScanWork` stays 0) |
 | `hasInvert` and the services on it | never for the presolved LP: a factor of the presolved LP (after a presolved solve whose postsolve fails, say) is not served for the incumbent LP |
+| `dualEdgeWeights` | the dual steepest-edge weights of the factor the other services serve (the routes' live state while they hold one, else the engine's own state), one per basis position in the order of `basicIndex()`, as the engine's last solve or install left them: in the engine's own scaled units and exact or updated as its weight rule keeps them, as the built-in's are its own scaled weights; `nullptr` without a factor or while the live state is pending. On an LP the engine does not scale, the weights of a freshly installed basis equal the squared norms of the rows of `B^-1` (`beers-simplex-dual-edge-weights`). A solver path reads them: the tableau separator ranks its candidate rows by them when it has more candidates than tries, so trees of `beers-lp` runs can change where that happens |
 | statistics (`stats`, `reportStats`) | the record of the last solve of this implementation (`HighsSimplexStats`, as the built-in keeps one per simplex solve): `valid`, the solve's iterations (its attempts together), its factor builds (a basis install's build counts to the next solve), the fill of the last build (entries of L and U and the pivots), the entries of the basis matrix it ended with; the four densities are 0 (the engine does not measure the densities of its FTRAN, BTRAN, PRICE and DSE results). The routes' answers are solves of their own engines and are not in the record. Updated at each work charge, so a reference to the record taken before a solve reads the solve after it. The report prints the record (`HighsSimplexStats::report`) |
 | `retainedDataOk`, `factorRowCompatible` | true unless a live factor has another row count |
 
@@ -752,7 +753,6 @@ Unavailable, answered as such:
 
 | service | caller's observable behaviour |
 |---|---|
-| dual edge weights (`getDualEdgeWeights`) | `nullptr`, as the routes answer when the engine holds the state |
 | primal phase 1 duals (`getPrimalPhase1Dual`) | an empty vector (its only reader, in `HighsIis`, sits behind a constant-false assertion) |
 | hot start (`getHotStart`) | a record with `valid = false` |
 | the factor pivot threshold handed to the post-postsolve clean-up | none (`pivotThresholdAfterSolve` false) |

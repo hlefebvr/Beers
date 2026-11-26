@@ -732,8 +732,9 @@ Mechanisms: [beers_lp_design.md, sections 3-5](beers_lp_design.md#3-basis-repres
   a bound reports +inf). Status mapping equals native's (a fixed nonbasic reports
   lower / upper by its dual sign), so bases from either side hash alike.
   `basicHeader`, `basisInverseRow`, `tableauRow`, `tableauColumn` are served
-  from the engine's factor with native's logical sign; no edge weights are
-  exported.
+  from the engine's factor with native's logical sign; the dual
+  steepest-edge weights of the live state are exported by basis position,
+  in the engine's own scaled units.
 - **Exports.** `resolveLp` reads the primal vectors and owes the dual export
   (`deferDualExport`); an owed export is filled by its first reader, by
   `getBasis`, and in any case before the engine stops being live, so every
@@ -1085,8 +1086,9 @@ probes and side workers get no hint, heuristic searches the dive route's.
   children's starts, kept starts) and the factor exports (`basicHeader`,
   `basisInverseRow`, tableau rows) that the tableau separator and the
   degenerate-dual computation read are all served from the engine state. The
-  engine exports no dual edge weights: the tableau separator then ranks its
-  candidates without them.
+  engine exports the dual steepest-edge weights of the live state (by basis
+  position, in its own scaled units), which the tableau separator ranks
+  its candidates by when it has more than it tries.
 - **Start rule.** A node taken from the queue starts from the parent state
   the search named for it (section 5.2) when that state differs from the
   node's bounds in fewer variables (`Engine::boundDifferences`) than the

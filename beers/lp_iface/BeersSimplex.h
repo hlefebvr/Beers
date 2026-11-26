@@ -35,8 +35,9 @@
 //  - the statistics record of the last solve (its iterations, factor
 //    builds, last fill and basis matrix entries; densities are not
 //    measured).
-// Unavailable (answered as such, see the doc): primal phase 1 duals, dual
-// edge weights, the hot start record.
+//  - the dual steepest-edge weights of the live factor.
+// Unavailable (answered as such, see the doc): primal phase 1 duals, the
+// hot start record.
 #ifndef LP_IFACE_BEERS_SIMPLEX_H_
 #define LP_IFACE_BEERS_SIMPLEX_H_
 
@@ -119,8 +120,10 @@ class BeersSimplex : public BeersSimplexSolver {
   bool hasIterateToGet() const override;
   void putIterate() override;
   HighsStatus getIterate(HighsLp& lp, HighsBasis& basis) override;
-  const double* dualEdgeWeights() const override { return nullptr; }
-  // (no steepest-edge claim of the engine: the routes' states hold none)
+  // The dual steepest-edge weights of the live factor (the routes', else
+  // the engine's own), by basis position, in the engine's scaled units
+  // (BeersSimplexServices.cpp)
+  const double* dualEdgeWeights() const override;
   const std::vector<double>& primalPhase1Dual() const override {
     return no_phase1_dual_;
   }

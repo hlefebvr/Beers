@@ -268,3 +268,20 @@ void BeersSimplex::noteSolveStats() {
   }
   stats_.last_factored_basis_num_el = HighsInt(entries);
 }
+
+// The dual steepest-edge weights of the factor the other services serve
+// (as hasInvert and basicIndex: the routes' live state while they hold
+// one, else the engine's own state), by basis position. They are the
+// engine's weights as its last solve left them: in the engine's scaled
+// units (power-of-two equilibration of its own), exact or updated as its
+// weight rule keeps them, as the built-in's weights are its own scaled
+// ones.
+const double* BeersSimplex::dualEdgeWeights() const {
+  const double* weights = nullptr;
+  if (routes_ && routes_->dualEdgeWeights(weights)) return weights;
+  if (!ownInvert()) return nullptr;
+  const beers::lp::DualState& state = ds_->state();
+  return state.valid && state.w.size() == ds_->basicHeader().size()
+             ? state.w.data()
+             : nullptr;
+}

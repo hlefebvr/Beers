@@ -922,7 +922,15 @@ bool BeersLpRoutes::tableauColumnDense(LpIndex col, double* column,
   return true;
 }
 
-bool BeersLpRoutes::noDualEdgeWeights() const { return route_->live != nullptr; }
+bool BeersLpRoutes::dualEdgeWeights(const double*& weights) const {
+  if (!route_->live) return false;
+  const beers::lp::DualState* state = route_->live->engine()->state();
+  weights = state && state->valid &&
+                    state->w.size() == size_t(route_->live->numRows())
+                ? state->w.data()
+                : nullptr;
+  return true;
+}
 
 // ---- Iterates and starts --------------------------------------------------------
 

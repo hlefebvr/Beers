@@ -381,3 +381,107 @@ TEST_CASE("beers-simplex-stats-primal", "[beers_simplex_services]") {
   REQUIRE(h.getSimplexStats().iteration_count ==
           h.getInfo().simplex_iteration_count);
 }
+
+namespace {
+// Rows of B^-1 by position, squared norms: the exact dual steepest-edge
+// weights of the object's basis matrix
+std::vector<double> exactWeights(Highs& h) {
+  const HighsInt m = h.getNumRow();
+  std::vector<double> weights(static_cast<size_t>(m), 0.0);
+  std::vector<double> row(static_cast<size_t>(m), 0.0);
+  for (HighsInt r = 0; r < m; ++r) {
+    REQUIRE(h.getBasisInverseRow(r, row.data()) == HighsStatus::kOk);
+    for (const double v : row) weights[size_t(r)] += v * v;
+  }
+  return weights;
+}
+}  // namespace
+
+// The dual edge weights: one per basis position, positive, from the
+// engine's own state after a solve and from the routes' live state after
+// a hinted solve. On an LP the engine does not scale (all entries +-1)
+// the weights of a freshly installed basis are the exact squared norms of
+// the rows of B^-1, position by position.
+TEST_CASE("beers-simplex-dual-edge-weights", "[beers_simplex_services]") {
+  {
+    Highs h;
+    select(h, "beers-lp");
+    load(h, "adlittle", false);
+    REQUIRE(h.setOptionValue("presolve", "off") == HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    const double* weights = h.getDualEdgeWeights();
+    REQUIRE(weights != nullptr);
+    for (HighsInt r = 0; r < h.getNumRow(); ++r) REQUIRE(weights[r] > 0);
+    // No factor, no weights
+    REQUIRE(h.clearSolver() == HighsStatus::kOk);
+    REQUIRE(h.getDualEdgeWeights() == nullptr);
+  }
+  {
+    // A transportation LP: every coefficient 1
+    HighsLp lp;
+    const HighsInt supply = 3, demand = 4;
+    lp.num_col_ = supply * demand;
+    lp.num_row_ = supply + demand;
+    lp.col_cost_.resize(size_t(lp.num_col_));
+    lp.col_lower_.assign(size_t(lp.num_col_), 0);
+    lp.col_upper_.assign(size_t(lp.num_col_), kHighsInf);
+    lp.row_lower_ = {-kHighsInf, -kHighsInf, -kHighsInf, 3, 2, 4, 1};
+    lp.row_upper_ = {4, 3, 5, kHighsInf, kHighsInf, kHighsInf, kHighsInf};
+    lp.a_matrix_.format_ = MatrixFormat::kColwise;
+    lp.a_matrix_.start_.assign(1, 0);
+    for (HighsInt s = 0; s < supply; ++s)
+      for (HighsInt d = 0; d < demand; ++d) {
+        lp.col_cost_[size_t(s * demand + d)] = 1 + (3 * s + 5 * d) % 7;
+        lp.a_matrix_.index_.push_back(s);
+        lp.a_matrix_.index_.push_back(supply + d);
+        lp.a_matrix_.value_.push_back(1);
+        lp.a_matrix_.value_.push_back(1);
+        lp.a_matrix_.start_.push_back(HighsInt(lp.a_matrix_.index_.size()));
+      }
+    Highs builtin;
+    select(builtin, "highs");
+    REQUIRE(builtin.passModel(lp) == HighsStatus::kOk);
+    REQUIRE(builtin.run() == HighsStatus::kOk);
+    REQUIRE(builtin.getModelStatus() == HighsModelStatus::kOptimal);
+    Highs h;
+    select(h, "beers-lp");
+    REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+    // The installed basis (the built-in's optimal one): exact weights
+    REQUIRE(h.setBasis(builtin.getBasis()) == HighsStatus::kOk);
+    std::vector<HighsInt> basic(size_t(lp.num_row_));
+    REQUIRE(h.getBasicVariables(basic.data()) == HighsStatus::kOk);
+    const double* weights = h.getDualEdgeWeights();
+    REQUIRE(weights != nullptr);
+    const std::vector<double> exact = exactWeights(h);
+    for (HighsInt r = 0; r < lp.num_row_; ++r) {
+      INFO("position " << r);
+      REQUIRE(std::fabs(weights[r] - exact[size_t(r)]) <=
+              1e-9 * (1 + exact[size_t(r)]));
+    }
+  }
+  {
+    // The routes' live state
+    Highs host;
+    select(host, "beers-lp");
+    std::unique_ptr<BeersTestLp> lp = makeRoutedTestLp(host.getOptions());
+    Highs reader;
+    select(reader, "beers-lp");
+    load(reader, "adlittle", false);
+    REQUIRE(lp->loadHighsLp(reader.getLp()) == LpReturn::kOk);
+    LpSolveRequest request;
+    request.hints = kLpHintBilevelPairTree;
+    request.method = LpMethod::kDualSimplex;
+    LpSolveResult result;
+    REQUIRE(lp->solve(request, result) == LpReturn::kOk);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    const BeersSimplex* routed =
+        dynamic_cast<const BeersSimplex*>(&lp->highs().simplexSolver());
+    REQUIRE(routed != nullptr);
+    REQUIRE(routed->routes() != nullptr);
+    REQUIRE(routed->routes()->hasLive());
+    const double* weights = lp->highs().getDualEdgeWeights();
+    REQUIRE(weights != nullptr);
+    for (HighsInt r = 0; r < lp->highs().getNumRow(); ++r)
+      REQUIRE(weights[r] > 0);
+  }
+}
