@@ -1,11 +1,14 @@
 // The services of BeersSimplex beyond its solves (see BeersSimplex.h):
 // what the object reads of an optimal basis after a solve.
 // Available under the MIT License; see LICENSE.
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
 #include "Highs.h"
 #include "beers/lp/DualSimplex.h"
+#include "beers/lp_iface/BeersLpRoutes.h"
 #include "beers/lp_iface/BeersSimplex.h"
 #include "lp_data/HighsLpSolverObject.h"
 #include "lp_data/HighsRanging.h"
@@ -184,4 +187,35 @@ HighsStatus BeersSimplex::ranging(HighsLpSolverObject& solver_object,
                      solver_object.highs_info_.objective_function_value,
                      basis, solution, ranging, kSolutionStylePretty);
   return HighsStatus::kOk;
+}
+
+double BeersSimplex::routesBasisCondition(const HighsLp& lp) const {
+  const HighsInt num_col = lp.num_col_, num_row = lp.num_row_;
+  if (num_row == 0) return 1;
+  const LpIndex* head = routes_->basicHeader();
+  if (!head) return kHighsInf;
+  // ||B||_1 of the object's basis matrix (logical columns +e_i)
+  double norm_b = 0;
+  for (HighsInt r = 0; r < num_row; ++r) {
+    const HighsInt v = HighsInt(head[r]);
+    double c_norm = 1;
+    if (v < num_col) {
+      c_norm = 0;
+      for (HighsInt e = lp.a_matrix_.start_[v]; e < lp.a_matrix_.start_[v + 1];
+           ++e)
+        c_norm += std::fabs(lp.a_matrix_.value_[size_t(e)]);
+    }
+    norm_b = std::max(norm_b, c_norm);
+  }
+  // ||B^-1||_1: the largest column sum, accumulated over the rows
+  const size_t m = size_t(num_row);
+  std::vector<double> row(m), column_sum(m, 0.0);
+  for (HighsInt r = 0; r < num_row; ++r) {
+    LpReturn status = LpReturn::kOk;
+    if (!routes_->basisInverseRowDense(LpIndex(r), row.data(), status) ||
+        status != LpReturn::kOk)
+      return kHighsInf;
+    for (size_t i = 0; i < m; ++i) column_sum[i] += std::fabs(row[i]);
+  }
+  return norm_b * *std::max_element(column_sum.begin(), column_sum.end());
 }

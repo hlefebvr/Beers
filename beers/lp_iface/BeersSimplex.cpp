@@ -1397,6 +1397,10 @@ void BeersSimplex::dualRaySparse(const HighsLp& lp, HVector& row_ep) {
 
 double BeersSimplex::basisCondition(const HighsLp& lp, const bool exact,
                                     const bool /*report*/) const {
+  // The routes' live factor, while they hold one (as hasInvert)
+  bool routes_factor = false;
+  if (routes_ && routes_->hasFactorization(routes_factor))
+    return routes_factor ? routesBasisCondition(lp) : kHighsInf;
   if (!ownInvert()) return kHighsInf;
   beers::lp::DualSimplex& ds = *ds_;
   const int m = int(lp.num_row_), n = int(lp.num_col_);

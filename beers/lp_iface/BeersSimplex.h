@@ -246,6 +246,10 @@ class BeersSimplex : public BeersSimplexSolver {
                            HighsBasis& basis);
   // The engine's own factor of the object's incumbent LP (not the routes').
   bool ownInvert() const;
+  // basisCondition of the routes' live factor: ||B^-1||_1 exactly, from
+  // every row of B^-1 (the routes serve rows, not solves with B), times
+  // ||B||_1 (BeersSimplexServices.cpp)
+  double routesBasisCondition(const HighsLp& lp) const;
   // A basis set from outside offered to the routes (the object installs
   // it when they do not take it).
   bool offerBasisToRoutes(const HighsBasis& basis);

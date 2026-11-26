@@ -14,6 +14,7 @@
 
 #include "HCheckConfig.h"
 #include "Highs.h"
+#include "beers/check/BeersTestLp.h"
 #include "beers/lp_iface/BeersSimplex.h"
 #include "catch.hpp"
 
@@ -231,4 +232,83 @@ TEST_CASE("beers-simplex-ranging-file-and-install",
   HighsRanging none;
   REQUIRE(infeasible.getRanging(none) == HighsStatus::kError);
   REQUIRE(!none.valid);
+}
+
+// The basis condition (getKappa) on the same basis: the exact value
+// ||B^-1||_1 ||B||_1 equals the built-in's within rounding, and Hager's
+// estimate is at most the exact value. The routes' live factor (a routed
+// LP after a hinted solve) gives the exact value of its basis.
+TEST_CASE("beers-simplex-basis-condition", "[beers_simplex_services]") {
+  for (const std::string& model :
+       {"afiro", "adlittle", "avgas", "israel", "shell", "etamacro"}) {
+    INFO("model " << model);
+    Highs builtin, engine;
+    select(builtin, "highs");
+    select(engine, "beers-lp");
+    load(builtin, model, false);
+    load(engine, model, false);
+    REQUIRE(builtin.setOptionValue("presolve", "off") == HighsStatus::kOk);
+    REQUIRE(engine.setOptionValue("presolve", "off") == HighsStatus::kOk);
+    builtin.run();
+    REQUIRE(builtin.getModelStatus() == HighsModelStatus::kOptimal);
+    // The engine factors the built-in's optimal basis
+    REQUIRE(engine.setBasis(builtin.getBasis()) == HighsStatus::kOk);
+    engine.run();
+    REQUIRE(engine.getModelStatus() == HighsModelStatus::kOptimal);
+    if (engine.getBasis().col_status != builtin.getBasis().col_status ||
+        engine.getBasis().row_status != builtin.getBasis().row_status)
+      continue;
+    double builtin_exact = 0, builtin_estimate = 0, engine_exact = 0,
+           engine_estimate = 0;
+    REQUIRE(builtin.getKappa(builtin_exact, true) == HighsStatus::kOk);
+    REQUIRE(builtin.getKappa(builtin_estimate, false) == HighsStatus::kOk);
+    REQUIRE(engine.getKappa(engine_exact, true) == HighsStatus::kOk);
+    REQUIRE(engine.getKappa(engine_estimate, false) == HighsStatus::kOk);
+    if (dev_run)
+      printf("%-10s exact %.10g / %.10g estimate %.10g / %.10g\n",
+             model.c_str(), engine_exact, builtin_exact, engine_estimate,
+             builtin_estimate);
+    REQUIRE(std::fabs(engine_exact - builtin_exact) <=
+            1e-6 * builtin_exact);
+    REQUIRE(engine_estimate <= engine_exact * (1 + 1e-9));
+    REQUIRE(engine_estimate > 0);
+  }
+
+  // The routes' live factor
+  Highs host;
+  select(host, "beers-lp");
+  std::unique_ptr<BeersTestLp> lp = makeRoutedTestLp(host.getOptions());
+  Highs reader;
+  select(reader, "beers-lp");
+  load(reader, "adlittle", false);
+  REQUIRE(lp->loadHighsLp(reader.getLp()) == LpReturn::kOk);
+  LpSolveRequest request;
+  request.hints = kLpHintBilevelPairTree;
+  request.method = LpMethod::kDualSimplex;
+  LpSolveResult result;
+  REQUIRE(lp->solve(request, result) == LpReturn::kOk);
+  REQUIRE(result.status == LpStatus::kOptimal);
+  const BeersSimplex* routed =
+      dynamic_cast<const BeersSimplex*>(&lp->highs().simplexSolver());
+  REQUIRE(routed != nullptr);
+  REQUIRE(routed->routes() != nullptr);
+  REQUIRE(routed->routes()->hasLive());
+  double live_exact = 0, live_estimate = 0;
+  REQUIRE(lp->highs().getKappa(live_exact, true) == HighsStatus::kOk);
+  REQUIRE(lp->highs().getKappa(live_estimate, false) == HighsStatus::kOk);
+  REQUIRE(live_estimate == live_exact);
+  // The same basis factored by an engine of its own
+  Highs own;
+  select(own, "beers-lp");
+  load(own, "adlittle", false);
+  REQUIRE(own.setOptionValue("presolve", "off") == HighsStatus::kOk);
+  REQUIRE(own.setBasis(lp->highs().getBasis()) == HighsStatus::kOk);
+  own.run();
+  REQUIRE(own.getBasis().col_status == lp->highs().getBasis().col_status);
+  double own_exact = 0;
+  REQUIRE(own.getKappa(own_exact, true) == HighsStatus::kOk);
+  if (dev_run)
+    printf("routes exact %.10g own exact %.10g\n", live_exact, own_exact);
+  REQUIRE(std::isfinite(live_exact));
+  REQUIRE(std::fabs(live_exact - own_exact) <= 1e-6 * own_exact);
 }
