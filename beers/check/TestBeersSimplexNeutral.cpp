@@ -320,6 +320,44 @@ TEST_CASE("beers-neutral-rays", "[beers_simplex_neutral]") {
       }
       highs.resetGlobalScheduler(true);
     }
+    // Rays-2415: an unbounded MIP, whose ray getPrimalRay finds by a
+    // re-solve of the relaxation with presolve off; the options it
+    // changed for that solve and the MIP's dual solution status are
+    // restored whichever way the solver records the ray
+    {
+      Highs highs;
+      select(highs, selector);
+      HighsLp lp;
+      lp.num_col_ = 1;
+      lp.num_row_ = 1;
+      lp.col_cost_ = {-1};
+      lp.col_lower_ = {0};
+      lp.col_upper_ = {kHighsInf};
+      lp.row_lower_ = {0};
+      lp.row_upper_ = {kHighsInf};
+      lp.a_matrix_.start_ = {0, 1};
+      lp.a_matrix_.index_ = {0};
+      lp.a_matrix_.value_ = {1};
+      lp.integrality_ = {HighsVarType::kInteger};
+      REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+      REQUIRE(highs.run() == HighsStatus::kOk);
+      bool has_primal_ray = false;
+      std::vector<double> ray(1);
+      REQUIRE(highs.getPrimalRay(has_primal_ray, ray.data()) ==
+              HighsStatus::kOk);
+      REQUIRE(has_primal_ray);
+      REQUIRE(ray[0] > 0);
+      std::string presolve_now;
+      REQUIRE(highs.getOptionValue("presolve", presolve_now) ==
+              HighsStatus::kOk);
+      REQUIRE(presolve_now == kHighsChooseString);
+      bool relaxation = true;
+      REQUIRE(highs.getOptionValue("solve_relaxation", relaxation) ==
+              HighsStatus::kOk);
+      REQUIRE(!relaxation);
+      REQUIRE(highs.getInfo().dual_solution_status == kSolutionStatusNone);
+      highs.resetGlobalScheduler(true);
+    }
   }
 }
 
