@@ -218,7 +218,6 @@ main(int argc, char** argv)
       "                            the solve stops when the memory still available\n"
       "                            to the process runs low (--highs-option\n"
       "                            mip_min_free_memory=<MB>; 0 turns it off)\n"
-      "  -r, --relaxation <mode>   lp-lp (default) | mip-lp\n"
       "  -b, --branching-rule <r>  max-product (default) | pseudocost\n"
       "  -j, --threads <n>         thread count (default 1). At -j >= 2 the\n"
       "                            run is not deterministic; tick budgets remain the default.\n"
@@ -433,11 +432,23 @@ main(int argc, char** argv)
           break;
         case 'r':
           {
+            // Not in the help: lp-lp is the only relaxation users choose.
+            // An explicit `-r lp-lp` (the evaluation harness passes it)
+            // stays accepted; mip-lp needs the internal switch
+            // (KktReformulation::mip_lp_allowed, BEERS_ALLOW_MIP_LP).
             std::string r(optarg);
             if (r == "lp-lp")
               relaxation = RelaxationMode::LP_LP;
             else if (r == "mip-lp")
-              relaxation = RelaxationMode::MIP_LP;
+              {
+                if (!Problem::mip_lp_allowed())
+                  {
+                    std::cerr << "Error: -r mip-lp: "
+                              << Problem::mip_lp_refusal();
+                    return kExitError;
+                  }
+                relaxation = RelaxationMode::MIP_LP;
+              }
             // default: LP_LP
           }
           break;

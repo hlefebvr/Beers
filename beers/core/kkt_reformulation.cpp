@@ -14,6 +14,8 @@
 
 #include <beers/core/kkt_reformulation.h>
 
+#include <beers/data/default_exception.hpp>
+#include <beers/data/env_flag.hpp>
 #include <beers/data/log_layout.hpp>
 
 #include "beers/mip/HighsSdRootAggregate.h"
@@ -29,6 +31,9 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
         , first_dual_var_idx_(0)
         , relaxation_mode_(relaxation_mode)
       {
+        if (relaxation_mode == RelaxationMode::MIP_LP && !mip_lp_allowed())
+          throw ::beers::util::DefaultException("KktReformulation",
+                                                mip_lp_refusal());
         // Construction (dominated by parsing the MPS/aux pair) happens before
         // the solver's own clock starts; record it so solve() can charge it
         // to the "instance load" preparation phase.
@@ -38,6 +43,20 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
         data_ = loader.get_instance_data();
         construction_time_ = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - t0).count();
+      }
+
+bool
+KktReformulation::mip_lp_allowed()
+      {
+        return ::beers::util::beers_env_on("BEERS_ALLOW_MIP_LP", false);
+      }
+
+std::string
+KktReformulation::mip_lp_refusal()
+      {
+        return "the mip-lp relaxation is internal and experimental (no "
+               "primal heuristics, issue #104; serial tree, issue #82); "
+               "set BEERS_ALLOW_MIP_LP=1 to run it\n";
       }
 
 BilevelPresolveOutcome

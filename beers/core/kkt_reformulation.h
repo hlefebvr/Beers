@@ -157,8 +157,21 @@ namespace beers
       // Kind of a complementarity pair, in lockstep with compl_pairs_.
       enum class ComplKind { CONSTRAINT, VAR_LB, VAR_UB };
 
+      // RelaxationMode::LP_LP is the solver's relaxation.  MIP_LP (the
+      // leader keeps its integrality) is internal and experimental: never
+      // benchmarked, no primal heuristics (issue #104), a serial-tree rule
+      // in the parallel tree (issue #82).  The constructor refuses it with a
+      // DefaultException unless mip_lp_allowed(), so no entry point reaches
+      // it by accident; the CLI checks first for a plain usage error.
       KktReformulation(std::string mps_filename, std::string aux_filename,
                       RelaxationMode relaxation_mode = RelaxationMode::LP_LP);
+
+      // The internal switch for MIP_LP: BEERS_ALLOW_MIP_LP set to an on
+      // value (1, on, ...; beers_env_on), for development and tests.
+      static bool mip_lp_allowed();
+      // The refusal message (one line, newline-terminated) the CLI prints
+      // and the constructor throws.
+      static std::string mip_lp_refusal();
 
       ~KktReformulation() = default;
 
