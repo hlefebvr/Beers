@@ -422,6 +422,17 @@ TEST_CASE("beers-simplex-stats", "[beers_simplex_services]") {
   REQUIRE(h.run() == HighsStatus::kOk);
   REQUIRE(stats.valid);
   REQUIRE(stats.iteration_count == h.getInfo().simplex_iteration_count);
+  // Cleared with the solver data, as the built-in's record
+  for (const char* selector : {"highs", "beers-lp"}) {
+    INFO("selector " << selector);
+    Highs c;
+    select(c, selector);
+    load(c, "adlittle", false);
+    REQUIRE(c.run() == HighsStatus::kOk);
+    REQUIRE(c.getSimplexStats().valid);
+    REQUIRE(c.clearSolver() == HighsStatus::kOk);
+    REQUIRE(!c.getSimplexStats().valid);
+  }
   // The presolved run: the record is of the clean-up solve of the
   // original LP, the last solve
   Highs p;

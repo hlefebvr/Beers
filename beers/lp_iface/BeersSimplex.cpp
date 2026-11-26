@@ -791,12 +791,15 @@ void BeersSimplex::clear() {
   has_saved_ = false;
   basic_index_.clear();
   clearRayRecords();
+  // The statistics record goes with the solver data, as the built-in's
+  stats_.initialise();
 }
 
 void BeersSimplex::invalidate() {
   state_ok_ = false;
   log_complete_ = false;
   dirty_.clear();
+  stats_.initialise();
 }
 
 void BeersSimplex::setLpName(const std::string& /*name*/) {}
