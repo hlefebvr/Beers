@@ -30,7 +30,6 @@ export const exitCodes = [
 export const flags = [
   ["-i <path>", "required", "Instance path without extension (.mps.gz + .aux)"],
   ["-t <secs>", "3600", "Time limit"],
-  ["-r <mode>", "lp-lp", "Relaxation: lp-lp, or mip-lp (the leader keeps its integrality)"],
   ["-b <rule>", "max-product", "Pair branching rule; score |s|·|λ|"],
   ["-C <mode>", "root", "Complementarity cuts: none, root, node, both"],
   ["-j <N>", "1", "Threads; at 2 or more the tree search runs in parallel"],

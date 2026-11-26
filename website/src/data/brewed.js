@@ -65,7 +65,7 @@ export const phases = [
           "The follower results are facts about the follower LP, so they are collected per dual column first and the dual block is created with them, instead of being built and then overwritten.",
         ],
         items: [
-          ["High-point relaxation.", "Leader and follower primal rows. Under the default <code>-r lp-lp</code> all integrality is relaxed; <code>-r mip-lp</code> keeps the leader's."],
+          ["High-point relaxation.", "Leader and follower primal rows, with the integer variables of both levels relaxed to continuous."],
           ["Dual facts.", "Sign constraints, then the zero pins from the follower presolve, then closed-form λ bounds (<code>bilevel_derived_dual_bounds</code>), then dominated bounds, which must come after the sources that can pin its witness to zero."],
           ["Dual block.", "Dual columns at those bounds, plus the stationarity rows."],
           ["Free duals published.", "The duals of follower equality rows belong to no pair; they are handed to the MIP presolve, which can bound them."],
@@ -89,9 +89,8 @@ export const phases = [
       },
       {
         name: "Heuristic setup",
-        when: "not under -r mip-lp",
         gist: "Configures the root engines (PADM, greedy, rounding) and installs the heuristic hook, through which the MIP solver calls them at its own timings.",
-        body: ["With every heuristic switched off, or under <code>-r mip-lp</code>, no hook is installed."],
+        body: ["With every heuristic switched off, no hook is installed."],
       },
       {
         name: "Handover",
@@ -251,8 +250,8 @@ export const phases = [
       },
       {
         name: "Root restart check",
-        when: "-r mip-lp only",
-        gist: "The stock restart fires when at least 10 % of the integer columns have become inactive. Pure-pair models never restart from the root.",
+        when: "models with integer columns",
+        gist: "The stock restart fires when at least 10 % of the integer columns have become inactive. Only the exact strong-duality formulation has integer columns (its binarized linking variables); pure-pair models never restart from the root.",
       },
       {
         name: "Separation rounds",
@@ -275,7 +274,7 @@ export const phases = [
       {
         name: "Root done",
         gist: "If there is still no incumbent: the λ overlay again, a second heuristic pass from the cut-strengthened point, then DVS in feasibility mode once (at most 30 s).",
-        body: ["Under <code>-r mip-lp</code> a last restart check follows. Then the root is queued and branching starts."],
+        body: ["On a model with integer columns a last restart check follows. Then the root is queued and branching starts."],
       },
     ],
   },
@@ -352,7 +351,7 @@ export const phases = [
         gist: "The search runs exactly as at <code>-j 1</code> until the queue holds 8 open nodes per thread, then hands over to one asynchronous worker per thread.",
         body: [
           "Each worker has its own queue; every tenth refill takes the best-bound node across all queues, and an idle worker steals from the fullest. The incumbent value is shared without locks. Workers pause on a new solution or every 5 s to synchronise solutions, cut pools and domains.",
-          "The parallel tree does not restart and is not deterministic. A model with pairs and integer columns keeps the serial tree unless the parallel tree is requested by name, because the serial tree solves such models through restarts.",
+          "The parallel tree does not restart and is not deterministic. A model without pairs (the exact strong-duality formulation) runs the stock parallel loop instead, which keeps its restarts.",
         ],
       },
     ],
