@@ -1,6 +1,8 @@
 #include "HCheckConfig.h"
 #include "Highs.h"
 #include "SpecialLps.h"
+#include <cstdio>
+
 #include "catch.hpp"
 #include "lp_data/HConst.h"
 
@@ -34,6 +36,24 @@ TEST_CASE("Ranging-min", "[highs_test_ranging]") {
     highs.passModel(lp);
   }
   testRanging(highs);
+}
+
+TEST_CASE("Ranging-write-solution", "[highs_test_ranging]") {
+  // Writing a solution with ranging computes the ranging outside a run
+  Highs highs;
+  if (!dev_run) highs.setOptionValue("output_flag", false);
+  std::string model_file =
+      std::string(HIGHS_DIR) + "/check/instances/adlittle.mps";
+  REQUIRE(highs.readModel(model_file) == HighsStatus::kOk);
+  REQUIRE(highs.run() == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("ranging", "on") == HighsStatus::kOk);
+  const std::string solution_file = "Ranging-write-solution.sol";
+  REQUIRE(highs.writeSolution(solution_file, kSolutionStylePretty) ==
+          HighsStatus::kOk);
+  HighsRanging ranging;
+  REQUIRE(highs.getRanging(ranging) == HighsStatus::kOk);
+  REQUIRE(ranging.valid);
+  std::remove(solution_file.c_str());
 }
 
 TEST_CASE("Ranging-max", "[highs_test_ranging]") {
