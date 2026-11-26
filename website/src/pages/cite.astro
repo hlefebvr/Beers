@@ -1,0 +1,37 @@
+---
+import Base from "../layouts/Base.astro";
+---
+<Base title="Cite" description="How to cite Beers and the HiGHS solver it is built on.">
+  <section class="page">
+    <div class="wrap stack">
+      <div class="sec-head">
+        <h1 class="page-title">Raise a glass, cite the paper</h1>
+        <p class="lede">Beers is by Thomas Kleinert, Henri Lefebvre and Martin Schmidt, and is MIT licensed, as HiGHS is.</p>
+      </div>
+      <div class="split">
+        <div style="display:grid;gap:12px">
+          <h2 style="font-size:1.2rem">Beers</h2>
+          <div class="bib"><pre>@article&#123;beers,
+  author  = &#123;Kleinert, Thomas and Lefebvre, Henri
+             and Schmidt, Martin&#125;,
+  title   = &#123;(title once submitted)&#125;,
+  year    = &#123;2027&#125;,
+  note    = &#123;Preprint link goes here&#125;
+&#125;</pre></div>
+        </div>
+        <div style="display:grid;gap:12px">
+          <h2 style="font-size:1.2rem">Brewed on HiGHS</h2>
+          <p class="lede" style="font-size:1rem">If you use the underlying solver, cite upstream HiGHS too:</p>
+          <div class="bib"><pre>Q. Huangfu and J. A. J. Hall,
+Parallelizing the dual revised simplex method,
+Mathematical Programming Computation 10(1),
+119–142, 2018. doi:10.1007/s12532-017-0130-5</pre></div>
+        </div>
+      </div>
+      <div class="decision" style="max-width:62ch">
+        <h2 style="font-size:1.2rem">For agents</h2>
+        <p><a href="/llms.txt">/llms.txt</a> is a plain-text summary of this site: how to run Beers, every option with its default, and the exit codes. It is generated from the same sources as these pages.</p>
+      </div>
+    </div>
+  </section>
+</Base>

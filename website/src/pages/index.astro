@@ -1,0 +1,60 @@
+---
+import Base from "../layouts/Base.astro";
+import Pint from "../components/Pint.astro";
+import { quickStart } from "../data/site.js";
+---
+<Base title="Home" description="Beers, a Bilevel Exact and Extensible Research Solver: complementarity branch-and-bound for linear bilevel problems, built on HiGHS. No big-M.">
+  <section class="page">
+    <div class="wrap stack">
+      <div class="hero">
+        <div>
+          <h1 class="wordmark" aria-label="BEERS"><span>B</span><span>E</span><span>E</span><span>R</span><span>S</span></h1>
+          <div class="acronym">A <b>B</b>ilevel <b>E</b>xact and <b>E</b>xtensible <b>R</b>esearch <b>S</b>olver</div>
+          <p class="tagline">The leader pours. The follower reacts.</p>
+          <p class="lede">Beers is a solver for linear bilevel problems, built on HiGHS. It branches on complementarity directly, so there are no binary indicators and no big-M constants to guess.</p>
+          <div class="ctas">
+            <a class="btn primary" href="#pour">Pour one</a>
+            <a class="btn ghost" href="/how-its-brewed/">See how it's brewed</a>
+          </div>
+        </div>
+        <Pint />
+      </div>
+
+      <div class="split problem">
+        <div style="display:grid;gap:14px">
+          <h2>What it solves</h2>
+          <p>The leader chooses <i>x</i> and the follower answers with an optimal <i>y</i> for its own linear program. Beers replaces the follower by its KKT conditions. What remains is linear, except for one complementarity condition per follower row.</p>
+          <p>The textbook route linearizes each condition with a binary and a big-M constant, which weakens the relaxation and makes the numerics depend on M. Beers registers each condition as a pair and branches on it: one child sets the slack to zero, the other the dual.</p>
+          <p>With <i>k</i> pairs the tree has up to 2<sup><i>k</i></sup> nodes, so presolve, cuts and propagation are all judged by how many pairs they remove.</p>
+        </div>
+        <div class="math" aria-label="Problem statement">
+<pre>min<sub>x,y</sub>  c'x + d'y
+ s.t.  Ax + By ≥ a
+       y ∈ argmin &#123; f'y : Cx + Dy ≤ b,
+                           l ≤ y ≤ u &#125;
+
+<span class="c">KKT, per follower row i:</span>
+       λ<sub>i</sub> · (b<sub>i</sub> − C<sub>i</sub>x − D<sub>i</sub>y) = 0
+
+<span class="c">branch:</span>  slack<sub>i</sub> = 0   or   λ<sub>i</sub> = 0</pre>
+        </div>
+      </div>
+
+      <div class="split" id="pour">
+        <div class="sec-head" style="margin:0">
+          <h2>Pour one</h2>
+          <p class="lede">Instances use the MibS / BOBILib format: an <code>.mps.gz</code> model plus an <code>.aux</code> file naming the follower's rows, columns and objective. Pass the path without the extension.</p>
+        </div>
+        <div class="code">
+          <button class="copy" type="button" data-copy={quickStart}>Copy</button>
+<pre><span class="c"># builds `highs` and `beers`</span>
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+
+<span class="c"># solve, 300 s on the clock</span>
+./build/bin/beers -i path/to/instance -t 300</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+</Base>

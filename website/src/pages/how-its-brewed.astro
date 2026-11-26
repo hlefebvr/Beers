@@ -1,0 +1,39 @@
+---
+import Base from "../layouts/Base.astro";
+import { phases, decisions } from "../data/site.js";
+const chipName = { custom: "BEERS", ext: "HiGHS, extended", vanilla: "HiGHS, as shipped" };
+---
+<Base title="How it's brewed" description="What runs when inside Beers, from instance file to certified answer, and the design decisions behind it.">
+  <section class="page">
+    <div class="wrap stack">
+      <div class="sec-head">
+        <div class="eyebrow">From file to answer</div>
+        <h1 class="page-title">How it's brewed</h1>
+        <p class="lede">Five stages from instance file to certified answer. Each step says whose code runs it: Beers' own, HiGHS extended for complementarity, or HiGHS as shipped. Click a step for the reasoning.</p>
+      </div>
+      <div class="phases">
+        {phases.map((p, i) => (
+          <div class="phase">
+            <div><div class="note">{i + 1}.</div><div class="stage">{p.stage}</div><div class="real">{p.real}</div></div>
+            <div class="steps">
+              {p.steps.map(([name, kind, body]) => (
+                <details class="step">
+                  <summary><h3>{name}</h3><span class={`chip ${kind}`}>{chipName[kind]}</span></summary>
+                  <div class="body">{body}</div>
+                </details>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <p class="note">The full step-by-step flow, with every detail, is in the <a href="/architecture-flow.html">architecture flow</a>.</p>
+
+      <div>
+        <div class="sec-head"><h2>House rules</h2><p class="lede">The choices that shape everything else, and the conventions that bite anyone reading the code.</p></div>
+        <div class="decisions">
+          {decisions.map(([h, p]) => <div class="decision"><h3>{h}</h3><p>{p}</p></div>)}
+        </div>
+      </div>
+    </div>
+  </section>
+</Base>

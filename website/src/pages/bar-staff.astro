@@ -1,0 +1,41 @@
+---
+import Base from "../layouts/Base.astro";
+// Placeholders (affiliations, links, the benchmark colleague, machine specs) are marked .ph.
+const brewers = [
+  ["Thomas Kleinert", "Author"],
+  ["Henri Lefebvre", "Author"],
+  ["Martin Schmidt", "Author; co-author of the PADM heuristic"],
+];
+---
+<Base title="Bar staff" description="The people who build Beers, who run its benchmarks, and the HiGHS project it is built on. How to contribute.">
+  <section class="page">
+    <div class="wrap stack">
+      <div class="sec-head">
+        <div class="eyebrow">Contributors</div>
+        <h1 class="page-title">Bar staff</h1>
+        <p class="lede">The people who brew Beers, the people who taste every batch, and the brewery it is built on.</p>
+      </div>
+      <div>
+        <h2 style="font-size:1.5rem;margin-bottom:18px">Brewers</h2>
+        <div class="people">
+          {brewers.map(([n, r]) => <div class="person"><h3>{n}</h3><div class="role">{r}</div><div class="ph">Affiliation and link go here</div></div>)}
+        </div>
+      </div>
+      <div>
+        <h2 style="font-size:1.5rem;margin-bottom:18px">Tasters</h2>
+        <div class="people">
+          <div class="person"><h3>Benchmark runs</h3><div class="role">Runs every tagged release on the reference machine</div><div class="ph">Name goes here</div></div>
+          <div class="person"><h3>Reference machine</h3><div class="role">The fixed hardware behind every number in Brewing history</div><div class="ph">CPU, memory and OS go here</div></div>
+        </div>
+      </div>
+      <div class="prose">
+        <h2 style="font-size:1.5rem">The brewery</h2>
+        <p>Beers is a fork of <a href="https://github.com/ERGO-Code/HiGHS">HiGHS</a> by Julian Hall, Ivet Galabova, Qi Huangfu, Leona Gottwald, Michael Feldmeier and contributors. The LP, presolve and MIP machinery underneath is theirs; the fork's changes to it are listed in <code>UPSTREAM_DIFF.md</code>.</p>
+      </div>
+      <div class="decisions">
+        <div class="decision"><h3>Pull up a stool</h3><p>Contributions are welcome. Branch off <code>main</code>, keep one logical change per commit, and run <code>ctest --test-dir build -R beers</code> before opening a pull request.</p></div>
+        <div class="decision"><h3>Bring numbers</h3><p>A performance change needs an A/B run with only that change switched, on a benchmark subset, with wrong answers checked. Use several seeds where trees are noisy.</p></div>
+      </div>
+    </div>
+  </section>
+</Base>
