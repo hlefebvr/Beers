@@ -666,6 +666,20 @@ if (!submip && options_mip_->output_flag &&
                  line.str().c_str());
   }
 }
+// Node points the parallel tree deferred to the heuristic hook
+// (HighsMipSolverData::runDeferredNodeQueries); -V only.
+if (!submip && options_mip_->output_flag && beers::util::beers_verbose()) {
+  std::lock_guard<std::mutex> lk(mipdata_->deferred_node_mx_);
+  if (mipdata_->deferred_node_buffered_ + mipdata_->deferred_node_dropped_ >
+      0)
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "[node-hook] deferred node points: buffered=%lld "
+                 "replayed=%lld dropped=%lld unreplayed=%lld\n",
+                 (long long)mipdata_->deferred_node_buffered_,
+                 (long long)mipdata_->deferred_node_replayed_,
+                 (long long)mipdata_->deferred_node_dropped_,
+                 (long long)mipdata_->deferred_node_queries_.size());
+}
 // Final cut summary: how many cuts each separator family added (root
 // separation + all workers).  Live worker separation objects are flushed
 // here; the root-separation object flushed on destruction at the end of

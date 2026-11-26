@@ -10,6 +10,7 @@
 #define HIGHS_MIP_SOLVER_DATA_H_
 
 #include <atomic>
+#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -330,6 +331,27 @@ struct HighsMipSolverData {
   // user bilevel heuristic's own HeuristicSchedule::source_letter).
   char user_source_letter_ = 'E';
   std::atomic<int64_t> usersol_node_count_{0};
+  // Node points the cadence picked while the parallel lock was on.  The
+  // heuristic hook is main-thread-only (it reads and writes the shared
+  // solver data; its incumbents enter through the serial addIncumbent), so
+  // possiblyQueryExternalSolutionAtNode copies the worker's node point here
+  // and the main thread replays it through the Dive origin at the tree's
+  // next sync (runDeferredNodeQueries: the top of each barrier-loop round,
+  // each pause of the asynchronous loop).  Only with a hook installed; a
+  // plain user callback keeps the serial-only query.  Bounded by
+  // kMaxDeferredNodeQueries and kMaxDeferredNodeDoubles: when full, the
+  // oldest point is dropped.  All fields under deferred_node_mx_.
+  struct DeferredNodeQuery {
+    int64_t depth;
+    std::vector<double> point;
+  };
+  static constexpr size_t kMaxDeferredNodeQueries = 1024;
+  static constexpr size_t kMaxDeferredNodeDoubles = size_t{1} << 22;
+  std::mutex deferred_node_mx_;
+  std::deque<DeferredNodeQuery> deferred_node_queries_;
+  int64_t deferred_node_buffered_ = 0;  // cadence points copied
+  int64_t deferred_node_dropped_ = 0;   // dropped (full, or no point)
+  int64_t deferred_node_replayed_ = 0;  // replayed to the hook
   double firstlpsolobj;
   HighsBasis firstrootbasis;
   double rootlpsolobj;
@@ -1255,6 +1277,10 @@ struct HighsMipSolverData {
   // the LP point of getLp())
   void possiblyQueryExternalSolutionAtNode(
       const HighsInt depth, const std::vector<double>* node_point);
+  // Main thread, parallel lock off: run the heuristic hook on the node
+  // points deferred while the lock was on (deferred_node_queries_), oldest
+  // first; stops early at a limit.
+  void runDeferredNodeQueries();
 
   HighsInt terminatorConcurrency() const;
   bool terminatorActive() const { return terminatorConcurrency() > 0; }

@@ -905,9 +905,14 @@ bool HighsTreeSearchDriver::run() {
   HighsInt nodeLim = kHighsIInf;
   while (!mipdata_->nodequeue.empty()) {
     // Possibly query existence of an external solution
-    if (!submip)
+    if (!submip) {
       mipdata_->queryExternalSolution(
           solution_objective_, kExternalMipSolutionQueryOriginBeforeDive);
+      // The heuristic hook's node points from the last round: with more
+      // than one worker every dive ran under the parallel lock, which
+      // defers them to here (possiblyQueryExternalSolutionAtNode).
+      mipdata_->runDeferredNodeQueries();
+    }
 
     // Update global pseudo-cost with worker information
     syncGlobalPseudoCost();
@@ -1408,6 +1413,12 @@ bool HighsTreeSearchDriver::run() {
       // Solutions first: addIncumbent broadcasts the bounds to every worker
       // and runs the root reduced-cost tightenings into the master domain.
       syncSolutions();
+      // The heuristic hook (node PADM & co.) on the node points the workers
+      // deferred since the last pause (possiblyQueryExternalSolutionAtNode):
+      // after the buffered solutions, so its objective cut is the synced
+      // incumbent, and before the limits are re-based and the queues
+      // bounded, so an incumbent it finds takes effect in this pause.
+      if (!submip) mipdata_->runDeferredNodeQueries();
       rebaseWorkerLimits();
       std::vector<HighsInt> all(k);
       std::iota(all.begin(), all.end(), 0);
@@ -1431,8 +1442,8 @@ bool HighsTreeSearchDriver::run() {
         // Every worker copy of the global domain back to the master's
         // (serial; workers hold no node here).
         resetGlobalDomain(/*force=*/true, /*resetWorkers=*/true);
-        // The bilevel node-heuristic hook (node PADM & co.) runs on the main
-        // thread with the lock off, so only here.
+        // A user solution callback (no heuristic hook installed) runs on the
+        // main thread with the lock off, so only here.
         if (!submip)
           mipdata_->queryExternalSolution(
               solution_objective_, kExternalMipSolutionQueryOriginBeforeDive);
