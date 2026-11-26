@@ -295,10 +295,10 @@ class BeersSimplex : public BeersSimplexSolver {
   std::unique_ptr<BeersLpRoutes> routes_;
   BeersSimplexAnswerNote note_;
   // The completed request of the resolve in progress (its work clock),
-  // and whether the object admits an own path for it (outside a resolve:
-  // true).
+  // and whether the last request's caller needs its callback to see every
+  // iteration.
   const BeersSimplexRequest* request_ = nullptr;
-  bool own_path_ = true;
+  bool callback_required_ = false;
   // The engine's charge for the routes' work (part of the tick clock).
   double route_ticks_ = 0;
   double seen_primal_tolerance_ = -1, seen_dual_tolerance_ = -1;

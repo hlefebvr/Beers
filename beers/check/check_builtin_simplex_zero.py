@@ -20,6 +20,7 @@ Usage:
   check_builtin_simplex_zero.py --solver <beers> --instance <path>
       [--relaxation lp-lp|mip-lp] [--threads N] [--option name=value]...
       [--seam] [--time-limit <s>] [--simplex-solver beers-lp|highs]
+      [--answered-class <routes class>]...
 """
 import argparse
 import os
@@ -37,13 +38,16 @@ def main():
     ap.add_argument("--option", action="append", default=[])
     ap.add_argument("--seam", action="store_true")
     ap.add_argument("--time-limit", type=float, default=20)
+    ap.add_argument("--answered-class", action="append", default=[],
+                    help="a routes class whose every offer the engine "
+                         "must answer (at least one offer)")
     ap.add_argument("--simplex-solver", default="beers-lp",
                     choices=["beers-lp", "highs"])
     args = ap.parse_args()
     env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1",
                BEERS_LP_NODE_LP_REPORT="1")
     cmd = [args.solver, "-i", args.instance, "-r", args.relaxation,
-           "-t", str(args.time_limit), "-j", str(args.threads),
+           "-t", "%g" % args.time_limit, "-j", str(args.threads),
            "-o", "bilevel_simplex_solver=" + args.simplex_solver]
     for o in args.option:
         cmd += ["-o", o]
@@ -76,6 +80,15 @@ def main():
     if int(builtin.group(1)) != 0:
         print("FAIL: built-in simplex solves under beers-lp")
         return 1
+    for cls in args.answered_class:
+        m = re.search(r"^\s+" + re.escape(cls) +
+                      r": (\d+) offered, (\d+) answered", out, re.M)
+        if m is None or int(m.group(1)) == 0 or m.group(1) != m.group(2):
+            print(out[-3000:])
+            print("FAIL: class '%s' not answered by the route: %s" %
+                  (cls, m.group(0) if m else "no row"))
+            return 1
+        print("class:", m.group(0))
     if args.seam and (seam is None or int(seam.group(1)) == 0):
         print("FAIL: the case was to reach the object's simplex solver")
         return 1

@@ -1368,8 +1368,10 @@ HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
     status = simplex_->resolve(state, effective);
   }
   if (state.answered_directly) {
-    // The skeleton's duties after the solve that stay the object's
-    assert(state.own_path_admissible);
+    // The skeleton's duties after the solve that stay the object's (an
+    // implementation with paths of its own for the request's class may
+    // answer also where the object would not skip its skeleton, so
+    // own_path_admissible need not hold here)
     invalidateRunData();
     if (effective.entry == BeersSimplexEntry::kRun) run_data_.valid = true;
     called_return_from_optimize_model = true;

@@ -1508,8 +1508,18 @@ class BeersSimplex::Host final : public BeersLpRouteHost {
     if (solver == kPdlpString) return LpMethod::kFirstOrder;
     return LpMethod::kDefault;
   }
+  // What the routes leave to the object, exactly the composite's rule:
+  // the caller's callback must see the iterations, or the LP has a
+  // crossed bound.  Whether the object may skip its skeleton is another
+  // question (directSimplexPathAdmissible, asked by hostSolve).  The
+  // skeleton duties a routed answer does without are none of the
+  // answer's contract: log lines (output on), the clear of a solve
+  // without warm start (the routes choose their own starts), the
+  // debug-level assessment, and the thread-count check of run(); an LP
+  // with an infinite cost is refused by the engine's load, so the route
+  // does not take it and the skeleton (handleInfCost) solves it.
   bool nativeSolveRequired() const override {
-    return s_.highs_->simplexCrossedBounds() || !s_.own_path_;
+    return s_.highs_->simplexCrossedBounds() || s_.callback_required_;
   }
   int nativeStatusCode(LpStatus status) const override {
     switch (status) {
@@ -2008,13 +2018,12 @@ HighsStatus BeersSimplex::ownResolve(BeersSimplexResolveState& state,
   if (caller.work_stop < kHighsInf) routed.work_deadline = caller.work_stop;
   struct Scope {
     BeersSimplex& s;
-    ~Scope() {
-      s.request_ = nullptr;
-      s.own_path_ = true;
-    }
+    ~Scope() { s.request_ = nullptr; }
   } scope{*this};
   request_ = &caller;
-  own_path_ = state.own_path_admissible && !caller.callback_required;
+  // (kept after the call: the routes' queries between solves read it, as
+  // the composite read its callback chain)
+  callback_required_ = caller.callback_required;
   BeersLpRoutes::HostSolve host_solve;
   LpSolveResult result;
   const bool timer_started = !state.timer.running();

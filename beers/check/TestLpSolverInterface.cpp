@@ -762,6 +762,64 @@ TEST_CASE("LpIfaceRoutedSolveCounts", "[lp_iface]") {
   }
 }
 
+// The routes refuse only what the composite LP backend refused (a callback
+// chain, a crossed bound): an object that would not skip its skeleton for
+// another reason (log output on, no warm start, a run() whose thread count
+// is not the calling thread's scheduler size, as a fixed-thread auxiliary
+// LP at more than one thread) still has its hinted re-solves answered by
+// the engine's routes.
+TEST_CASE("LpIfaceRoutesAnswerWithoutTheDirectPath", "[lp_iface]") {
+  ensureScheduler();
+  const int attached = highs::parallel::attached_num_threads();
+  for (int variant = 0; variant < 3; ++variant) {
+    if (variant == 2 && attached <= 1) continue;
+    INFO("variant " << variant);
+    Highs host;
+    host.setOptionValue("output_flag", false);
+    REQUIRE(host.setOptionValue("bilevel_simplex_solver", "beers-lp") ==
+            HighsStatus::kOk);
+    std::unique_ptr<LpSolverInterface> lp =
+        createRoutedLpSolver(host.getOptions());
+    HighsLpBackend* hb = HighsLpBackend::from(lp.get());
+    REQUIRE(hb != nullptr);
+    if (variant == 0) {
+      LpSettings settings;
+      settings.output = LpToggle::kOn;
+      REQUIRE(lp->configure(settings) == LpReturn::kOk);
+      hb->setHighsOptionValue("log_to_console", false);
+    } else if (variant == 1) {
+      REQUIRE(hb->setHighsOptionValue("use_warm_start", false) ==
+              HighsStatus::kOk);
+    } else {
+      LpSettings settings;
+      settings.threads = LpThreads::kFixed;
+      settings.num_threads = attached == 2 ? 3 : 2;
+      REQUIRE(lp->configure(settings) == LpReturn::kOk);
+      hb->setEntry(HighsLpEntry::kRun);
+    }
+    REQUIRE(lp->loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
+    LpSolveRequest request;
+    request.hints = kLpHintBilevelPairTree;
+    request.method = LpMethod::kDualSimplex;
+    LpSolveResult result;
+    LpRouteCounts c0, c1;
+    lpRouteTallyRead(c0);
+    // the first solve and three node re-solves after a bound change
+    REQUIRE(lp->solve(request, result) != LpReturn::kError);
+    for (LpIndex j = 0; j < 3; ++j) {
+      LpModel model;
+      REQUIRE(lp->getModel(model) == LpReturn::kOk);
+      const double lower = model.col_lower[j];
+      const double upper = lower + 2.0;
+      REQUIRE(lp->changeColBounds(1, &j, &lower, &upper) == LpReturn::kOk);
+      REQUIRE(lp->solve(request, result) != LpReturn::kError);
+      REQUIRE(result.route == LpSolveRoute::kSpecialised);
+    }
+    lpRouteTallyRead(c1);
+    REQUIRE(c1.builtin_simplex_solves == c0.builtin_simplex_solves);
+  }
+}
+
 TEST_CASE("LpIfaceForwardingBitwise", "[lp_iface]") {
   std::vector<HighsLp> fixtures;
   fixtures.push_back(ifaceTinyLp());
