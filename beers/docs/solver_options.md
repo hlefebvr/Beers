@@ -165,16 +165,22 @@ Usage: `beers -i <instance> [options]`
 explicit `-r lp-lp` is still accepted and changes nothing (the evaluation
 harness passes it); any other value but `mip-lp` is a usage error (exit 1,
 `Invalid relaxation mode (-r): '<value>' (lp-lp is the only relaxation)`;
-until 2026-11-26 an unknown value meant `lp-lp` silently).  `-r mip-lp` (the leader keeps its integrality) is
-**internal and experimental**: never benchmarked (below), no primal
-heuristics (issue #104), a serial-tree rule in the parallel tree (issue #82),
-and known base-solver bugs.  It runs only with the internal switch
-`BEERS_ALLOW_MIP_LP=1` ([Diagnostics and internal
-transport](#diagnostics-and-internal-transport)); without it the command
-line exits 1 with `Error: -r mip-lp: the mip-lp relaxation is internal and
-experimental ...` before the instance load, and the C++ entry point, the
-`KktReformulation` constructor, throws a `DefaultException` with the same
-message for `RelaxationMode::MIP_LP`.
+until 2026-11-26 an unknown value meant `lp-lp` silently).  The last `-r`
+wins, and it is checked after the whole command line, so `--help` and
+`--version` still print.  `-r mip-lp` (the leader keeps its integrality) is
+**internal and experimental**: no run in `runs.db` (the evidence base above)
+uses it, it has no primal heuristics (issue #104), it needs a serial-tree
+rule in the parallel tree (issue #82), and it has known base-solver bugs.
+It runs only with the internal switch `BEERS_ALLOW_MIP_LP=1`
+([Diagnostics and internal transport](#diagnostics-and-internal-transport));
+without it the command line exits 1 with `Error: -r mip-lp: the mip-lp
+relaxation is internal and experimental ...` before the instance load.  The
+C++ entry point, the `KktReformulation` constructor, throws a
+`DefaultException` with the same message for `RelaxationMode::MIP_LP`, and
+refuses `RelaxationMode::NONE` (or any value other than `LP_LP` and
+`MIP_LP`) whatever the switch says: the KKT reformulation needs a continuous
+follower, and every later test of the mode is `== LP_LP`, so NONE would
+otherwise run as `mip-lp`.
 
 ### Which CLI configurations have ever been benchmarked
 
@@ -185,7 +191,7 @@ lean on these four facts.
 | configuration | recorded runs | consequence for the knob rows |
 |---|---|---|
 | `-r lp-lp` | 157 (156 explicit + 1 with no `-r`) | -- |
-| `-r mip-lp` | **0** | internal since 2026-11-26 (`BEERS_ALLOW_MIP_LP=1`, above). The structural `mip-lp` path (leader keeps its integrality, `relax_all_vars` starts at `ul_num_primal_vars`) has never been benchmarked. It also *reduces* heuristic reachability: `KktReformulation::setup_root_heuristics` disables greedy, rounding and root PADM under `mip-lp` |
+| `-r mip-lp` | **0** | internal since 2026-11-26 (`BEERS_ALLOW_MIP_LP=1`, above). The structural `mip-lp` path (leader keeps its integrality, `relax_all_vars` starts at `ul_num_primal_vars`) has no run in `runs.db`; later campaigns outside it did run it (the 2026-11-22 branching-point campaign, `BEERS_FACE_CANON_*` row). It also *reduces* heuristic reachability: `KktReformulation::setup_root_heuristics` disables greedy, rounding and root PADM under `mip-lp` |
 | `-j 1` | 157 (132 explicit + 25 defaulting) | **no recorded run has ever used `-j >= 2`**, so the `-j >= 2` code paths have never run under measurement |
 | `-C` absent | 144 — of which **140 pre-2026-09-09 ran node separation** (the then-default) and 4 post-flip ran root | the ~25 node-only cut knobs WERE live, for most of the DB's history |
 | `-C root` | 6 explicit (+ the 4 post-flip defaults) | the five root-touching cut knobs are covered |
@@ -536,8 +542,9 @@ grouped by subsystem below and follow the same column convention.
 
 Everything in this section is additionally gated on `-r lp-lp`:
 `KktReformulation::setup_root_heuristics` disables greedy, rounding and root
-PADM outright under the internal `-r mip-lp` (`BEERS_ALLOW_MIP_LP=1`).  **No recorded run has ever used `-r mip-lp`**, so
-that gate has never removed anything in practice.
+PADM outright under the internal `-r mip-lp` (`BEERS_ALLOW_MIP_LP=1`).  **No run in
+`runs.db` uses `-r mip-lp`**, so that gate has never removed anything in the runs this
+file's columns measure.
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
 |---|---|---|---|---|---|
@@ -707,7 +714,7 @@ so the first four rows below tune the LIVE DEFAULT path.
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
 |---|---|---|---|---|---|
-| `BEERS_ALLOW_MIP_LP` | `-r mip-lp` (CLI) and `RelaxationMode::MIP_LP` (`KktReformulation` constructor) | added 2026-11-26 (issue #105); tests: ctest `beers_relaxation_gate`, `beers_unit_relaxation_gate` and every ctest that runs `mip-lp` | **internal switch**, no feature control: `mip-lp` is experimental (issues #104, #82) and not offered to users | `0`/`1` (`beers_env_on`), default 0; `=0` does NOT enable | Admits the internal `mip-lp` relaxation for development and tests (`KktReformulation::mip_lp_allowed`). Unset, the CLI refuses `-r mip-lp` with exit 1 before the instance load and the constructor throws |
+| `BEERS_ALLOW_MIP_LP` | `-r mip-lp` (CLI) and `RelaxationMode::MIP_LP` (`KktReformulation` constructor) | never set in any recorded run (added 2026-11-26, issue #105); tests: ctest `beers_relaxation_gate`, `beers_unit_relaxation_gate` and every ctest that runs `mip-lp` | **internal switch**, no feature control: `mip-lp` is experimental (issues #104, #82) and not offered to users | **fails closed** (`beers_env_switch`): on = `1`, `on`, `true`, `yes` (any case) or any nonzero integer; off = unset, `0`, `off`, `false`, `no`; anything else, the empty string included, is not understood and refuses too, with `BEERS_ALLOW_MIP_LP='<value>' is not understood` in front of the refusal | Admits the internal `mip-lp` relaxation for development and tests (`KktReformulation::mip_lp_allowed`). Without an on-value the CLI refuses `-r mip-lp` with exit 1 before the instance load and the constructor throws. No `[env]` warning is printed |
 | `BEERS_TEST_PADM_LANES_SEQUENTIAL` | `bilevel_padm_lanes` on, root PADM on | test hook: ctest `beers_deterministic_backend_highs` | no feature control | `1` = on, unset = off | Runs the two PADM twin lanes one after the other on the root pass's timeline, at any `-j`, with the budgets they have in parallel (until 2026-11-19 the sequential value of the lanes switch) |
 | `BEERS_TEST_PADM_NODE_FREQ` | `bilevel_padm_node` on | test hook: ctest `beers_padm_work_*` (`check_node_padm_budget.py`) | no feature control | positive integer, unset = 50; anything else is a usage error | Node PADM every K-th evaluated open node instead of every 50th (until 2026-11-19 the frequency value of the node-PADM switch) |
 | `BEERS_VERBOSE` | **`-V` transport** — `main` in `beers/app/RunBeers.cpp` does `setenv("BEERS_VERBOSE","1")` under `-V` and `unsetenv` otherwise | reached in **39 runs** (every run that passed `-V`); never set directly | print-only | `0`/`1`, default 0 (set by `-V`) | Gates the raw run banner, root-timing block, `Src:` legend and instance-structure diagnostics. Every read goes through `beers_env_on("BEERS_VERBOSE", false)` (fixed 2026-09-20; before, the MIP-side presence tests read `=0` as on) |

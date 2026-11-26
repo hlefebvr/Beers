@@ -197,6 +197,7 @@ main(int argc, char** argv)
   double      padm_penalty = 0.0;  // 0 = scale-aware default
   int         padm_node_freq = 50;     // node-level PADM every K-th open node
   RelaxationMode relaxation = RelaxationMode::LP_LP;
+  std::string relaxation_arg;  // the last -r value; "" = not given
   // HiGHS presolve for the main KKT model; "off" restores the
   // original-column-space debugging route (BEERS_COMPL_CUT_CHECK_SOL,
   // presolve A/B), which used to need a separate environment switch.
@@ -431,32 +432,8 @@ main(int argc, char** argv)
           }
           break;
         case 'r':
-          {
-            // Not in the help: lp-lp is the only relaxation users choose.
-            // An explicit `-r lp-lp` (the evaluation harness passes it)
-            // stays accepted; mip-lp needs the internal switch
-            // (KktReformulation::mip_lp_allowed, BEERS_ALLOW_MIP_LP).
-            std::string r(optarg);
-            if (r == "lp-lp")
-              relaxation = RelaxationMode::LP_LP;
-            else if (r == "mip-lp")
-              {
-                if (!Problem::mip_lp_allowed())
-                  {
-                    std::cerr << "Error: -r mip-lp: "
-                              << Problem::mip_lp_refusal();
-                    return kExitError;
-                  }
-                relaxation = RelaxationMode::MIP_LP;
-              }
-            else
-              {
-                // Used to mean lp-lp silently: a typo ran the default.
-                std::cerr << "Invalid relaxation mode (-r): '" << r
-                          << "' (lp-lp is the only relaxation)\n";
-                return kExitError;
-              }
-          }
+          // Checked after the loop, so that --help still wins.
+          relaxation_arg = optarg;
           break;
         case 'V': verbose = true; break;
         case 'C':
@@ -505,6 +482,28 @@ main(int argc, char** argv)
           std::cout << usage_string << std::endl;
           return kExitError;
         }
+    }
+
+  // -r is not in the help: lp-lp is the only relaxation users choose.  An
+  // explicit `-r lp-lp` (the evaluation harness passes it) stays accepted;
+  // mip-lp needs the internal switch (KktReformulation::mip_lp_allowed,
+  // BEERS_ALLOW_MIP_LP); any other value used to mean lp-lp silently.
+  if (relaxation_arg == "mip-lp")
+    {
+      const std::string refusal =
+          Problem::relaxation_refusal(RelaxationMode::MIP_LP);
+      if (!refusal.empty())
+        {
+          std::cerr << "Error: -r mip-lp: " << refusal << "\n";
+          return kExitError;
+        }
+      relaxation = RelaxationMode::MIP_LP;
+    }
+  else if (!relaxation_arg.empty() && relaxation_arg != "lp-lp")
+    {
+      std::cerr << "Invalid relaxation mode (-r): '" << relaxation_arg
+                << "' (lp-lp is the only relaxation)\n";
+      return kExitError;
     }
 
   // The log starts with a blank line (after the options, so that --version

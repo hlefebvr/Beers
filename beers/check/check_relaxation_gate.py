@@ -4,12 +4,14 @@ CTest helper: the relaxation gate of the beers command line (issue #105).
 
   * `-r mip-lp` without BEERS_ALLOW_MIP_LP (unset, and set to 0) is a usage
     error: exit 1, the refusal message, and no instance load;
+  * the switch fails closed: the empty string and an unrecognised value
+    refuse the same way, and the message says the value was not understood;
   * the matched control: the same command with BEERS_ALLOW_MIP_LP=1 runs
     the mip-lp relaxation to Optimal;
   * an explicit `-r lp-lp` (the evaluation harness passes it) still runs;
   * an unknown `-r` value is a usage error, with and without the switch
     (it used to mean lp-lp silently);
-  * the help text does not list -r.
+  * the help text does not list -r, and --help wins over a refused -r.
 
 usage: check_relaxation_gate.py <beers> <instance>
 """
@@ -34,11 +36,15 @@ def run(relaxation, allow=None):
     return p.returncode, p.stdout
 
 
-for allow in (None, "0"):
+for allow in (None, "0", "", "garbage"):
     code, out = run("mip-lp", allow)
     assert code == 1, (allow, code, out)
     assert REFUSAL in out and "BEERS_ALLOW_MIP_LP=1" in out, (allow, out)
     assert "Instance" not in out and "Status" not in out, (allow, out)
+    understood = allow in (None, "0")
+    assert (("BEERS_ALLOW_MIP_LP='%s' is not understood" % allow) in out
+            ) != understood, (allow, out)
+    assert "[env] warning" not in out, (allow, out)
 
 for allow in (None, "1"):
     code, out = run("lp-lpp", allow)
@@ -58,5 +64,12 @@ help_text = subprocess.run([solver, "--help"], env=ENV, text=True,
                            stderr=subprocess.STDOUT, timeout=30).stdout
 assert "-i, --instance" in help_text, help_text
 assert "--relaxation" not in help_text and "mip-lp" not in help_text, help_text
-print("relaxation gate: refused without the switch (unset, =0), unknown "
-      "value refused, mip-lp runs with it, -r lp-lp runs, help silent")
+for relaxation in ("mip-lp", "lp-lpp"):
+    p = subprocess.run([solver, "-r", relaxation, "--help"], env=ENV,
+                       text=True, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, timeout=30)
+    assert p.returncode == 0 and "-i, --instance" in p.stdout, (relaxation,
+                                                                 p.stdout)
+print("relaxation gate: refused without the switch (unset, =0, ='', "
+      "=garbage), unknown value refused, mip-lp runs with it, -r lp-lp runs, "
+      "help silent and wins over -r")

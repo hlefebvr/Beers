@@ -1,10 +1,13 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  The C++ side of the relaxation gate (issue #105): the
-///         KktReformulation constructor refuses RelaxationMode::MIP_LP
-///         unless BEERS_ALLOW_MIP_LP is on, so no entry point reaches the
-///         internal relaxation by accident.  Matched controls: the same
-///         construction with the switch on, and LP_LP without it.
+///         KktReformulation constructor admits RelaxationMode::LP_LP, admits
+///         MIP_LP only when BEERS_ALLOW_MIP_LP holds an explicit on-value
+///         (the gate fails closed: unset, an off-value, the empty string and
+///         an unrecognised value all refuse, the last two saying the value
+///         was not understood), and refuses every other mode (NONE, an
+///         out-of-range value) whatever the switch says, so no entry point
+///         reaches a non-lp-lp relaxation by accident.
 ///
 ///         usage: beers-test-relaxation-gate <instance without extension>
 // -----------------------------------------------------------------------------
@@ -43,6 +46,20 @@ std::string construct(const std::string& path, RelaxationMode mode) {
   }
 }
 
+bool contains(const std::string& s, const std::string& part) {
+  return s.find(part) != std::string::npos;
+}
+
+// The modes that are never a KKT relaxation, whatever the switch says.
+void checkNonKkt(const std::string& path, const std::string& label) {
+  const std::string none = construct(path, RelaxationMode::NONE);
+  check(contains(none, "relaxation mode NONE is not a KKT relaxation"),
+        label + ": NONE refused, got '" + none + "'");
+  const std::string cast = construct(path, static_cast<RelaxationMode>(7));
+  check(contains(cast, "relaxation mode 7 is not a KKT relaxation"),
+        label + ": out-of-range mode refused, got '" + cast + "'");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -51,26 +68,51 @@ int main(int argc, char** argv) {
     return 2;
   }
   const std::string path = argv[1];
-  for (const char* off : {static_cast<const char*>(nullptr), "0", "off"}) {
-    if (off)
-      setenv("BEERS_ALLOW_MIP_LP", off, 1);
+  const std::string internal = "the mip-lp relaxation is internal and "
+                               "experimental";
+  // Values that refuse; `understood` = the refusal does not complain about
+  // the value itself.
+  struct Off {
+    const char* value;  // nullptr = unset
+    bool understood;
+  };
+  for (const Off off : {Off{nullptr, true}, Off{"0", true}, Off{"off", true},
+                        Off{"", false}, Off{"garbage", false}}) {
+    if (off.value)
+      setenv("BEERS_ALLOW_MIP_LP", off.value, 1);
     else
       unsetenv("BEERS_ALLOW_MIP_LP");
-    const std::string label =
-        std::string("BEERS_ALLOW_MIP_LP=") + (off ? off : "<unset>");
+    const std::string label = std::string("BEERS_ALLOW_MIP_LP=") +
+                              (off.value ? "'" + std::string(off.value) + "'"
+                                         : std::string("<unset>"));
     check(!Problem::mip_lp_allowed(), label + ": not allowed");
     const std::string msg = construct(path, RelaxationMode::MIP_LP);
-    check(msg == Problem::mip_lp_refusal(), label + ": MIP_LP refused, got '" +
-                                                msg + "'");
+    check(msg == Problem::relaxation_refusal(RelaxationMode::MIP_LP),
+          label + ": the constructor throws the refusal");
+    check(contains(msg, internal) &&
+              contains(msg, "set BEERS_ALLOW_MIP_LP=1 to run it"),
+          label + ": MIP_LP refused, got '" + msg + "'");
+    check(contains(msg, "is not understood") != off.understood,
+          label + ": the value is " +
+              (off.understood ? "understood" : "reported as not understood") +
+              ", got '" + msg + "'");
+    check(msg.empty() || msg.back() != '\n', label + ": no trailing newline");
     check(construct(path, RelaxationMode::LP_LP).empty(),
           label + ": LP_LP constructs");
+    checkNonKkt(path, label);
   }
-  setenv("BEERS_ALLOW_MIP_LP", "1", 1);
-  check(Problem::mip_lp_allowed(), "BEERS_ALLOW_MIP_LP=1: allowed");
-  check(construct(path, RelaxationMode::MIP_LP).empty(),
-        "BEERS_ALLOW_MIP_LP=1: MIP_LP constructs");
+  for (const char* on : {"1", "on", "TRUE"}) {
+    setenv("BEERS_ALLOW_MIP_LP", on, 1);
+    const std::string label = std::string("BEERS_ALLOW_MIP_LP=") + on;
+    check(Problem::mip_lp_allowed(), label + ": allowed");
+    check(construct(path, RelaxationMode::MIP_LP).empty(),
+          label + ": MIP_LP constructs");
+    checkNonKkt(path, label);
+  }
   if (failures) return 1;
-  std::cout << "relaxation gate: MIP_LP refused unset, =0, =off; "
-               "constructs with =1; LP_LP always\n";
+  std::cout << "relaxation gate: MIP_LP refused unset, =0, =off, ='' and "
+               "=garbage (the last two not understood); constructs with =1, "
+               "=on, =TRUE; NONE and an out-of-range mode always refused; "
+               "LP_LP always\n";
   return 0;
 }

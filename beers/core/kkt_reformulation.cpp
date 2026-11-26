@@ -31,9 +31,9 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
         , first_dual_var_idx_(0)
         , relaxation_mode_(relaxation_mode)
       {
-        if (relaxation_mode == RelaxationMode::MIP_LP && !mip_lp_allowed())
-          throw ::beers::util::DefaultException("KktReformulation",
-                                                mip_lp_refusal());
+        const std::string refusal = relaxation_refusal(relaxation_mode);
+        if (!refusal.empty())
+          throw ::beers::util::DefaultException("KktReformulation", refusal);
         // Construction (dominated by parsing the MPS/aux pair) happens before
         // the solver's own clock starts; record it so solve() can charge it
         // to the "instance load" preparation phase.
@@ -48,15 +48,33 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
 bool
 KktReformulation::mip_lp_allowed()
       {
-        return ::beers::util::beers_env_on("BEERS_ALLOW_MIP_LP", false);
+        return ::beers::util::beers_env_switch("BEERS_ALLOW_MIP_LP") ==
+               ::beers::util::EnvSwitch::kOn;
       }
 
 std::string
-KktReformulation::mip_lp_refusal()
+KktReformulation::relaxation_refusal(RelaxationMode mode)
       {
-        return "the mip-lp relaxation is internal and experimental (no "
+        namespace u = ::beers::util;
+        if (mode == RelaxationMode::LP_LP) return "";
+        if (mode != RelaxationMode::MIP_LP)
+          return "relaxation mode " +
+                 std::string(mode == RelaxationMode::NONE
+                                 ? "NONE"
+                                 : std::to_string(static_cast<int>(mode))) +
+                 " is not a KKT relaxation (the follower must be "
+                 "continuous); use LP_LP";
+        const u::EnvSwitch sw = u::beers_env_switch("BEERS_ALLOW_MIP_LP");
+        if (sw == u::EnvSwitch::kOn) return "";
+        std::string why;
+        if (sw == u::EnvSwitch::kInvalid)
+          why = "BEERS_ALLOW_MIP_LP='" +
+                std::string(std::getenv("BEERS_ALLOW_MIP_LP")) +
+                "' is not understood; ";
+        return why +
+               "the mip-lp relaxation is internal and experimental (no "
                "primal heuristics, issue #104; serial tree, issue #82); "
-               "set BEERS_ALLOW_MIP_LP=1 to run it\n";
+               "set BEERS_ALLOW_MIP_LP=1 to run it";
       }
 
 BilevelPresolveOutcome

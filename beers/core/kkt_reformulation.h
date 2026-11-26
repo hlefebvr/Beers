@@ -158,20 +158,27 @@ namespace beers
       enum class ComplKind { CONSTRAINT, VAR_LB, VAR_UB };
 
       // RelaxationMode::LP_LP is the solver's relaxation.  MIP_LP (the
-      // leader keeps its integrality) is internal and experimental: never
-      // benchmarked, no primal heuristics (issue #104), a serial-tree rule
-      // in the parallel tree (issue #82).  The constructor refuses it with a
-      // DefaultException unless mip_lp_allowed(), so no entry point reaches
-      // it by accident; the CLI checks first for a plain usage error.
+      // leader keeps its integrality) is internal and experimental: no
+      // primal heuristics (issue #104), a serial-tree rule in the parallel
+      // tree (issue #82).  Every later test of the mode is `== LP_LP` or
+      // `!= LP_LP`, so the constructor admits LP_LP, MIP_LP only under
+      // mip_lp_allowed(), and nothing else: it throws a DefaultException
+      // with relaxation_refusal() before the instance load.  The CLI checks
+      // first for a plain usage error.
       KktReformulation(std::string mps_filename, std::string aux_filename,
                       RelaxationMode relaxation_mode = RelaxationMode::LP_LP);
 
-      // The internal switch for MIP_LP: BEERS_ALLOW_MIP_LP set to an on
-      // value (1, on, ...; beers_env_on), for development and tests.
+      // The internal switch for MIP_LP, for development and tests:
+      // BEERS_ALLOW_MIP_LP holding an explicit on-value (1, on, true, yes,
+      // any nonzero integer; beers_env_switch).  It fails closed: unset, an
+      // off-value, the empty string and anything unrecognised refuse.
       static bool mip_lp_allowed();
-      // The refusal message (one line, newline-terminated) the CLI prints
-      // and the constructor throws.
-      static std::string mip_lp_refusal();
+      // Why the constructor refuses `mode` (one line, no line ending), or ""
+      // when it admits it: MIP_LP without the switch (saying so when the
+      // switch's value was not understood); NONE or an out-of-range value
+      // always, since the KKT reformulation needs a continuous follower and
+      // NONE would otherwise run as MIP_LP.
+      static std::string relaxation_refusal(RelaxationMode mode);
 
       ~KktReformulation() = default;
 
