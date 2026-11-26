@@ -1112,13 +1112,13 @@ void HighsLpBackend::enableCleanupLane(bool on) {
 
 void HighsLpBackend::setAuxiliaryClass(LpRouteClass cls) {
   BeersSimplexClass c = highs_.simplexClass();
-  c.owner = int32_t(cls);
+  c.class_id = int32_t(cls);
   highs_.setSimplexClass(c);
 }
 
 void HighsLpBackend::setReportLevel(int level) {
   BeersSimplexClass c = highs_.simplexClass();
-  c.report_level = level;
+  c.nesting_level = level;
   highs_.setSimplexClass(c);
 }
 

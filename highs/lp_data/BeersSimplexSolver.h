@@ -91,8 +91,8 @@ struct BeersSimplexRequest {
   BeersSimplexEntry entry = BeersSimplexEntry::kRun;
   // The caller's class and context bits, opaque to the object: an
   // implementation may choose its start and method by the kind of LP
-  // (the engine implementation answers hinted requests by its own
-  // retained states); the built-in ignores them.
+  // (answer hinted requests from retained states of its own); the
+  // built-in ignores them.
   uint32_t hints = 0;
   // The start, the explicit presolve choice and the method the caller
   // asks for. Under the built-in they act through the options the caller
@@ -182,28 +182,29 @@ struct BeersSimplexStartTag {
 
 // What an LP object is for, set once per object by its owner
 // (Highs::setSimplexClass): which of the implementation's own paths it
-// may take for hinted requests, under which owner label it books them,
-// and the label of its reports. The default (no lanes) takes none. The
-// object keeps it across a change of the simplex solver and copies it to
-// a clone (Highs::shareSimplexDataFrom).
+// may take for hinted requests, an opaque class id its tallies book them
+// under, and the nesting level its reports carry. The default (no lanes)
+// takes none. The object keeps it across a change of the simplex solver
+// and copies it to a clone (Highs::shareSimplexDataFrom).
 enum BeersSimplexLane : uint32_t {
   kBeersSimplexLaneNone = 0,
-  // retained states for hinted re-solves (tree nodes, root re-solves,
-  // probes, dives, first solves, heuristic LPs)
+  // retained solver states for hinted re-solves, chosen by the request's
+  // hints
   kBeersSimplexLaneStates = 1u << 0,
-  // a lane of its own for the hinted clean-up LPs
+  // a separate retained state for requests of a second hinted kind
   kBeersSimplexLaneCleanup = 1u << 1,
 };
 struct BeersSimplexClass {
   uint32_t lanes = kBeersSimplexLaneNone;
-  // An opaque label of the LP's owner for the implementation's tallies
-  // (-1: none)
-  int32_t owner = -1;
-  // A label of the implementation's reports (-1: none)
-  int32_t report_level = -1;
+  // An opaque class id the implementation's tallies book this object's
+  // requests under (-1: none); its meaning is the owner's
+  int32_t class_id = -1;
+  // The nesting level of the object's owner, carried into the
+  // implementation's reports (-1: none)
+  int32_t nesting_level = -1;
   bool operator==(const BeersSimplexClass& other) const {
-    return lanes == other.lanes && owner == other.owner &&
-           report_level == other.report_level;
+    return lanes == other.lanes && class_id == other.class_id &&
+           nesting_level == other.nesting_level;
   }
 };
 

@@ -1850,8 +1850,8 @@ void BeersSimplex::setClass(const BeersSimplexClass& cls) {
   }
   const bool cleanup = (cls.lanes & kBeersSimplexLaneCleanup) != 0;
   if (cleanup != routes_->cleanupEnabled()) routes_->enableCleanup(cleanup);
-  if (cls.owner >= 0) routes_->setAuxiliaryClass(LpRouteClass(cls.owner));
-  routes_->setReportLevel(cls.report_level);
+  if (cls.class_id >= 0) routes_->setAuxiliaryClass(LpRouteClass(cls.class_id));
+  routes_->setReportLevel(cls.nesting_level);
 }
 
 bool BeersSimplex::takesHints(const uint32_t hints) const {
