@@ -642,7 +642,7 @@ bool HighsTreeSearchDriver::separateAndStoreBasis(HighsInt i) {
       // the pools alone are separated, at the relaxation's point.
       beers::NodeRelaxation& relaxation = worker.search_ptr_->relaxation();
       if (solvesWorkerLp(worker)) {
-        // The node's separation re-solves on the node engine.
+        // The node's separation re-solves on the engine.
         struct SepaScope {
           HighsLpRelaxation& lp;
           explicit SepaScope(HighsLpRelaxation& l) : lp(l) { lp.setBeersLpSepaContext(true); }

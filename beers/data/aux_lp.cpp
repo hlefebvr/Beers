@@ -220,7 +220,7 @@ aux_lp_check(LpReturn status, const char* where)
     {
       if (status == LpReturn::kError)
         throw DefaultException(std::string("AUX_LP::") + where,
-                               "the LP backend returned an error status");
+                               "the LP's solver object returned an error status");
     }
 
 inline void
@@ -372,8 +372,7 @@ aux_lp_exit_code(const BeersObjectLp& lp, const LpSolveResult& result,
             first = reported.insert(&lp).second;
           }
           if (first)
-            std::cerr << "[aux-lp] " << site << ": LP solve failed (backend "
-                      << lpBackendName(LpBackendKind::kDefault) << ", native status "
+            std::cerr << "[aux-lp] " << site << ": LP solve failed (model status "
                       << result.native_status << "); treated as not optimal\n";
         }
       switch (result.status)

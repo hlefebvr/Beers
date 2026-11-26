@@ -1425,7 +1425,7 @@ void HighsMipSolverData::complementarityProbeSeedLp(
   // recovery: that recovery costs orders of magnitude more than the probe LP
   // and replaces the warm basis wholesale.
   complprobelp->setNoRecoveryResolve();
-  // Its solves may run on the node engine (the probe route), the first
+  // Its solves may run on the engine (the probe route), the first
   // one from the basis the copy inherited.
   complprobelp->setBeersLpProbeContext(true);
   // Cost perturbation stays ON for probe LPs -- it is LOAD-BEARING, not just
@@ -3358,7 +3358,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       workers[w].dom->detachFromPools();
       workers[w].lp.reset(new HighsLpRelaxation(*complprobelp));
       workers[w].lp->setSideThreadMode();
-      // Each side worker's copy on its own engine (own backend), as
+      // Each side worker's copy on its own engine (own LP), as
       // worker 0's complprobelp; its warm solve in probePass stays native.
       if (complprobelp->beersLpProbeEnabled())
         workers[w].lp->setBeersLpProbeContext(true);
@@ -3519,7 +3519,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   {
     const double _probe_dt = mipsolver.timer_.read() - probe_t0;
     if (det_budget) {
-      // One propagation work unit is one backend policy work unit here.
+      // One propagation work unit is one LP policy work unit here.
       // This is a deterministic admission proxy, not a wall calibration.
       const double work = (use_lp ? complprobelp->effort() - probe_work0 : 0.0) +
                           double(probedom.getPropWork() - probe_prop0);
@@ -4556,7 +4556,7 @@ static LpSettings repairLpSettings(const HighsMipSolver& mipsolver) {
     mip_primal_feasibility_tolerance =
         std::min(mip_primal_feasibility_tolerance, 1e-7);
   settings.primal_feasibility_tolerance = mip_primal_feasibility_tolerance;
-  // Presolve is the backend's choice (HiGHS: "choose") unless only root
+  // Presolve is the LP's choice (HiGHS: "choose") unless only root
   // presolve is allowed.
   if (mipsolver.options_mip_->mip_root_presolve_only)
     settings.presolve = LpToggle::kOff;
@@ -7089,7 +7089,7 @@ bool HighsMipSolverData::memoryStop() const {
 
   // (1) Explicit cap on the open-node storage estimate.  Depends only on the
   // queue contents, so it is deterministic.  Plus the solver
-  // state the workers' LP backends retain for the tree (the node-LP
+  // state the workers' LP LPs retain for the tree (the node-LP
   // engine's checkpoint cache and kept parent states, each shared factor
   // epoch / LP table once; Highs::simplexRetainedBytes, 0 for plain
   // MIP and with bilevel_simplex_solver=highs), recounted at deterministic points.

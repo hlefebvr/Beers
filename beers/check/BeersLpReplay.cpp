@@ -10,7 +10,7 @@
 //
 // Arms (one solve each, one thread):
 //   native             the native solver (the LP interface's standard
-//                      backend), dual simplex, LP presolve off, from the
+//                      LP), dual simplex, LP presolve off, from the
 //                      dumped basis or from slack
 //   native-presolve    the same with its LP presolve on (cold)
 //   beers-lp           Beers LP (beers::lp::DualSimplex) loaded with the
@@ -286,7 +286,7 @@ bool roundtrip(const std::string& path, const LpRequestDumpFile& d) {
     LpModel back;
     std::string nwhy;
     native = lp->loadModel(d.model) != LpReturn::kError &&
-             lp->getModel(back) != LpReturn::kError &&
+             BeersObjectLp::fromHighsLp(lp->highs().getLp(), back) != LpReturn::kError &&
              sameModel(d.model, back, nwhy);
     if (!native && why.empty()) why = "native reload: " + nwhy;
   }
@@ -400,7 +400,7 @@ Outcome runNative(const LpRequestDumpFile& d, const Options& o, bool presolve) {
                    r.status == LpStatus::kUnbounded;
   LpBasis b;
   if (r.status == LpStatus::kOptimal && lp->primalValuesValid() &&
-      lp->getBasis(b) == LpReturn::kOk && b.valid) {
+      (lp->getBasis(b), true) && b.valid) {
     out.vertex = true;
     out.col_status = b.col_status;
     out.row_status = b.row_status;
@@ -1047,12 +1047,12 @@ int main(int argc, char** argv) {
       return 1;
     }
     std::printf(
-        "LPREPLAY_DUMP dump=%s version=%u class=%s occurrence=%lld serial=%lld backend=%s "
+        "LPREPLAY_DUMP dump=%s version=%u class=%s occurrence=%lld serial=%lld source=%s "
         "rows=%d cols=%d nnz=%lld basis=%d start=%s method=%d hints=%u cutoff=%.17g "
         "iteration_limit=%lld outcome=%s captured_status=%s captured_iterations=%lld "
         "captured_route=%d engine_flags=%u complete=%d presolve=%d captured_seconds=%.6f\n",
         baseName(path).c_str(), d.version, d.class_name.c_str(), (long long)d.occurrence,
-        (long long)d.serial, lpBackendName(d.backend), int(d.model.num_row), int(d.model.num_col),
+        (long long)d.serial, beersLpSourceName(d.source), int(d.model.num_row), int(d.model.num_col),
         (long long)d.model.a_index.size(), d.basis.valid ? 1 : 0,
         d.request.start == LpStart::kCold ? "cold" : "warm", int(d.request.method),
         d.request.hints, d.request.objective_cutoff, (long long)d.request.iteration_limit,
@@ -1061,7 +1061,7 @@ int main(int argc, char** argv) {
         d.has_outcome ? int(d.outcome.route) : -1, d.has_outcome ? d.outcome.engine_flags : 0u,
         d.complete ? 1 : 0,
         // The LP presolve the request runs with: the request's toggle, else
-        // the backend's default (0 off, 1 on, -1 unknown).
+        // the LP's default (0 off, 1 on, -1 unknown).
         d.request.presolve == LpToggle::kOn    ? 1
         : d.request.presolve == LpToggle::kOff ? 0
         : d.defaults.presolve == LpToggle::kOn ? 1

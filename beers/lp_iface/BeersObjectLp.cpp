@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <type_traits>
 
 #include "beers/core/feature_controls.h"
 #include "beers/lp_iface/BeersSimplex.h"
@@ -67,7 +68,7 @@ void copySparse(const HVector& from, const HighsInt dim, const double sign,
 // simplex solver, never copied).
 BeersSimplexStartTag startTag(const LpStartTag& tag) {
   BeersSimplexStartTag out;
-  out.kind = int32_t(tag.backend);
+  out.kind = int32_t(tag.source);
   out.tags[0] = tag.tags[0];
   out.tags[1] = tag.tags[1];
   out.holder = const_cast<std::shared_ptr<void>*>(&tag.holder);
@@ -75,23 +76,16 @@ BeersSimplexStartTag startTag(const LpStartTag& tag) {
 }
 BeersSimplexStartTag payloadTag(const LpBasis& basis) {
   BeersSimplexStartTag tag;
-  if (basis.payload_backend != LpBackendKind::kNone) {
-    tag.kind = int32_t(basis.payload_backend);
+  if (basis.payload_source != BeersLpSource::kNone) {
+    tag.kind = int32_t(basis.payload_source);
     tag.tags[0] = basis.payload_tags[0];
     tag.tags[1] = basis.payload_tags[1];
   }
   return tag;
 }
-// Index vectors moved when LpIndex is HighsInt, converted otherwise.
-#ifdef HIGHSINT64
-void takeIndices(std::vector<LpIndex>& from, std::vector<HighsInt>& to) {
-  to.assign(from.begin(), from.end());
-}
-#else
-void takeIndices(std::vector<LpIndex>& from, std::vector<HighsInt>& to) {
-  to.swap(from);
-}
-#endif
+// The model conversions move index vectors between LpModel and HighsLp.
+static_assert(std::is_same<LpIndex, HighsInt>::value,
+              "LpIndex must be HighsInt");
 // A HighsLp the loads take: continuous, bounds consistent in size and
 // valid (passModel refuses a lower bound of +inf or an upper bound of -inf
 // with kError but keeps the model).
@@ -231,28 +225,29 @@ void BeersObjectLp::fromHighsBasis(const HighsBasis& from, LpBasis& to) {
   to.row_status.resize(from.row_status.size());
   for (size_t i = 0; i < from.row_status.size(); i++)
     to.row_status[i] = static_cast<LpBasisStatus>(from.row_status[i]);
-  to.payload_backend = LpBackendKind::kNone;
+  to.payload_source = BeersLpSource::kNone;
   to.payload_values.clear();
   to.payload_tags[0] = to.payload_tags[1] = -1;
 }
 
 
+const HighsSparseMatrix& BeersObjectLp::colwiseMatrix(
+    const HighsLp& lp, HighsSparseMatrix& scratch) {
+  if (lp.a_matrix_.isColwise()) return lp.a_matrix_;
+  scratch = lp.a_matrix_;
+  // The LP's dimensions, as Highs::passModel takes them (the follower
+  // recession check's row-wise LP leaves the matrix's own unset).
+  scratch.num_col_ = lp.num_col_;
+  scratch.num_row_ = lp.num_row_;
+  scratch.ensureColwise();
+  return scratch;
+}
+
 LpReturn BeersObjectLp::fromHighsLp(const HighsLp& from, LpModel& to) {
   for (size_t j = 0; j < from.integrality_.size(); j++)
     if (from.integrality_[j] != HighsVarType::kContinuous) return LpReturn::kError;
-  const HighsSparseMatrix* matrix = &from.a_matrix_;
   HighsSparseMatrix colwise;
-  if (!from.a_matrix_.isColwise()) {
-    colwise = from.a_matrix_;
-    // The LP's dimensions, as Highs::passModel takes them: a HighsLp built
-    // by hand may leave the matrix's own num_col_ / num_row_ unset (the
-    // follower recession check's row-wise LP does), and the transpose would
-    // then drop every entry.
-    colwise.num_col_ = from.num_col_;
-    colwise.num_row_ = from.num_row_;
-    colwise.ensureColwise();
-    matrix = &colwise;
-  }
+  const HighsSparseMatrix* matrix = &colwiseMatrix(from, colwise);
   to.num_col = from.num_col_;
   to.num_row = from.num_row_;
   to.sense = from.sense_ == ObjSense::kMaximize ? LpSense::kMaximize
@@ -311,8 +306,8 @@ void BeersObjectLp::toHighsLp(LpModel&& from, HighsLp& to) {
   to.a_matrix_.format_ = MatrixFormat::kColwise;
   to.a_matrix_.num_col_ = from.num_col;
   to.a_matrix_.num_row_ = from.num_row;
-  takeIndices(from.a_start, to.a_matrix_.start_);
-  takeIndices(from.a_index, to.a_matrix_.index_);
+  to.a_matrix_.start_.swap(from.a_start);
+  to.a_matrix_.index_.swap(from.a_index);
   to.a_matrix_.value_.swap(from.a_value);
   from.clear();
 }
@@ -379,6 +374,12 @@ void BeersObjectLp::copyFrom(BeersObjectLp& source) {
   settings_ = source.settings_;
   barrier_solver_ = source.barrier_solver_;
   run_entry_ = source.run_entry_;
+  // The source's clock and timing; the copy's clock starts with the load
+  // of the copied model (the auxiliary clock books it).
+  work_clock_ = source.work_clock_;
+  timed_solves_ = source.timed_solves_;
+  load_work_ = 0;
+  noteLoad();
 }
 
 HighsStatus BeersObjectLp::setOption(const std::string& name, const bool value) {
@@ -403,6 +404,12 @@ HighsStatus BeersObjectLp::setOption(const std::string& name,
   if (name == "infinite_bound") return HighsStatus::kError;
   lp_.dropSimplexRetainedStates();
   return lp_.setOptionValue(name, value);
+}
+
+bool BeersObjectLp::barrierSolverAvailable(const std::string& solver) {
+  Highs probe;
+  probe.setOptionValue("output_flag", false);
+  return probe.setOptionValue("solver", solver) == HighsStatus::kOk;
 }
 
 HighsStatus BeersObjectLp::passOptions(const HighsOptions& options) {
@@ -798,7 +805,7 @@ void BeersObjectLp::mapResult(const ResultInputs& in, LpSolveResult& result) {
     result.dual_status = LpSolutionStatus::kNone;
     result.max_primal_infeasibility = kLpInf;
     result.max_dual_infeasibility = kLpInf;
-    result.route = LpSolveRoute::kDeclined;
+    result.route = LpSolveRoute::kUnanswered;
     return;
   }
   const HighsModelStatus model_status = in.model_status;
@@ -937,7 +944,8 @@ double BeersObjectLp::objectiveValue() const {
 void BeersObjectLp::finish(const LpSolveRequest& request, LpSolveResult& result,
                            const LpRequestDumpTicket& dump,
                            const std::chrono::steady_clock::time_point start) {
-  // The wall time only for the diagnostics that read it, on every exit
+  // The wall time only for the owner and the diagnostics that read it, on
+  // every exit after the refusals
   static const bool slow_log = lpSlowLogActive();
   if (timed_solves_ || dump.selected || slow_log)
     result.seconds = std::chrono::duration<double>(
@@ -950,7 +958,6 @@ void BeersObjectLp::finish(const LpSolveRequest& request, LpSolveResult& result,
 
 LpReturn BeersObjectLp::solve(const LpSolveRequest& request,
                               LpSolveResult& result) {
-  const auto whole_start = std::chrono::steady_clock::now();
   // The work stop on the synthetic tick clock: a work limit counts from
   // this solve's start, a deadline is absolute.
   const double effort_now = effort();
@@ -970,12 +977,18 @@ LpReturn BeersObjectLp::solve(const LpSolveRequest& request,
       (request.interrupt != nullptr && !honoursInterrupt(request.method)) ||
       (request.objective_cutoff < kLpInf &&
        lp_.getLp().sense_ == ObjSense::kMaximize)) {
+    // (not timed, not a slow solve)
     result.status = LpStatus::kError;
     result.call_status = LpReturn::kError;
     result.native_status = -1;
-    finish(request, result, dump, whole_start);
+    last_result_ = result;
+    if (dump.selected) lpRequestDumpAfter(*this, result, dump);
     return LpReturn::kError;
   }
+  // The solve's wall from here: its time, the slow-solve log, and the time
+  // the set-up and the routes spend before the solver starts (off the
+  // request's time limit).
+  const auto whole_start = std::chrono::steady_clock::now();
   // Restores the request's option overrides and stops the callback on
   // every exit.
   struct Scope {
@@ -1057,7 +1070,15 @@ LpReturn BeersObjectLp::solve(const LpSolveRequest& request,
         request.method == LpMethod::kDualSimplex     ? BeersSimplexMethod::kDual
         : request.method == LpMethod::kPrimalSimplex ? BeersSimplexMethod::kPrimal
                                                      : BeersSimplexMethod::kDefault;
-    simplex_request.time_limit = request.time_limit;
+    // The time spent before the call comes off the request's time limit.
+    simplex_request.time_limit =
+        request.time_limit < kLpInf
+            ? std::max(0.0, request.time_limit -
+                                std::chrono::duration<double>(
+                                    std::chrono::steady_clock::now() -
+                                    whole_start)
+                                    .count())
+            : request.time_limit;
     if (request.iteration_limit < kLpCountInf)
       simplex_request.iteration_limit = request.iteration_limit;
     simplex_request.objective_cutoff = request.objective_cutoff;
@@ -1099,7 +1120,7 @@ void BeersObjectLp::getBasis(LpBasis& basis) const {
   BeersSimplexStartTag tag;
   bool held = false;
   if (lp_.getBasisTag(tag, held) && tag.kind != 0) {
-    basis.payload_backend = LpBackendKind(tag.kind);
+    basis.payload_source = BeersLpSource(tag.kind);
     basis.payload_tags[0] = tag.tags[0];
     basis.payload_tags[1] = tag.tags[1];
   }

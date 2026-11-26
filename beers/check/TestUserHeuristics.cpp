@@ -1621,7 +1621,7 @@ namespace
         check(std::fabs(c3 - 2.0 * c6) <= 1.0,
               "nodepub: node_freq 6 fires half as often as node_freq 3");
         check(out.find("PADM (nodes)") == std::string::npos,
-              "nodepub: no built-in node engine ran");
+              "nodepub: no built-in engine ran");
       }
     else if (which == "nodeindep")
       {

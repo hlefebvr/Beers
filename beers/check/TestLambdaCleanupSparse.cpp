@@ -84,7 +84,7 @@ int main() {
     LpSolveResult state;
     worker.lp->solveState(state);
     check(state.status == LpStatus::kOptimal,
-          "the backend's full solve validates the final LP status");
+          "the LP's full solve validates the final LP status");
     check(worker.lp->runEntry(),
           "the cleanup LP is solved through Highs::run");
     check(std::fabs(floating[d0] - expected_d0) <= 4 * data.feastol &&

@@ -121,7 +121,7 @@ enum LpRequestDumpEngineFlag : uint32_t {
   kLpDumpLaneFresh = 1u << 6,  // the lane's engine had not solved before
 };
 
-// One option of the standard backend that differs from its default.
+// One option of the solver object that differs from its default.
 struct LpRequestDumpOption {
   std::string name;
   uint8_t type = 0;  // 0 bool, 1 int, 2 double, 3 string
@@ -145,7 +145,7 @@ struct LpRequestDumpOutcome {
   LpCount crossover_iterations = -1;
   double work = 0.0;
   double seconds = 0.0;
-  LpSolveRoute route = LpSolveRoute::kStandard;
+  LpSolveRoute route = LpSolveRoute::kObject;
   uint32_t engine_flags = 0;
 };
 
@@ -157,7 +157,7 @@ struct LpRequestDumpFile {
   std::string class_name;
   int64_t occurrence = 0;
   int64_t serial = 0;
-  LpBackendKind backend = LpBackendKind::kNone;
+  BeersLpSource source = BeersLpSource::kNone;
   LpSolveRequest request;
   bool interrupt_set = false;
   LpMethod resolved_method = LpMethod::kDefault;
@@ -167,10 +167,10 @@ struct LpRequestDumpFile {
   std::string provenance;
   // Model block.
   LpModel model;
-  // Basis block (statuses only; a backend payload is not dumped).
+  // Basis block (statuses only; an LP payload is not dumped).
   LpBasis basis;
-  // Native options block: present when the standard backend reports its
-  // option deviations.  entry: the standard backend's solve entry point
+  // Native options block: present when the solver object reports its
+  // option deviations.  entry: the solver object's solve entry point
   // (0 the full run, 1 the minimal LP solve).
   bool has_native_options = false;
   uint8_t native_entry = 0;

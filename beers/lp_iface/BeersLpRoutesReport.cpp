@@ -143,7 +143,7 @@ void BeersLpRoutes::reportRoutes() {
           .i("passes", c.cutoffPasses)
           .emit();
     } else {
-      // The probe backend's workspace serves only probe solves: its cutoff
+      // The probe LP's workspace serves only probe solves: its cutoff
       // trigger counters (checks, claims, screens, screens that skipped).
       Line("BEERS_LP_NODE_PROBE_CUTOFF")
           .i("level", route_->report_level)
@@ -203,7 +203,7 @@ void BeersLpRoutes::reportRoutes() {
   }
   if (s.mip_solves > 0) {
     // The integer-tree route: declines by engine reason, unshaped solves by
-    // the shape rule they fail; this backend's workspace loads and their
+    // the shape rule they fail; this LP's workspace loads and their
     // wall against the engine's solve wall (warm and cold).
     const char* reasons[beers::lp::kDeclineCount];
     long long declines[beers::lp::kDeclineCount];

@@ -872,13 +872,13 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // settings), not with a solver's defaults: on opm2-z10-s4 the default
     // probe took 62 s for an LP the root then solved in 19 s.  The neutral
     // part (log off, the MIP's seed and feasibility tolerances) goes to
-    // every backend; the simplex tuning is HiGHS set-up.  Serial on the
+    // every LP; the simplex tuning is HiGHS set-up.  Serial on the
     // calling thread: a pinned threads=1 made this probe fail on every
     // -j >= 2 run -- no EF row, a weaker root bound (interKP-500-100-4-3:
     // 2415 vs 4212) and a 5x larger tree.
     // With the cold route on (bilevel_node_lp_cold_solves), both LPs of
     // this block are routed LPs and their one solve carries the cold hint:
-    // the node engine answers it behind the LP presolve.
+    // the engine answers it behind the LP presolve.
     const bool cold_route = mipsolver.options_mip_->bilevel_node_lp_cold_solves;
     std::unique_ptr<BeersObjectLp> probe(new BeersObjectLp());
     if (cold_route)
@@ -935,7 +935,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       // Vacuous gate: keep the probe's basis to seed the first root LP
       // (HighsMipSolverData::seedRootLpFromVacuousProbe).  The MIP keeps it
       // as a HighsBasis (the restart code edits it in HiGHS's index space);
-      // the conversion works for any backend.
+      // the conversion works for any LP.
       mipdata.sd_gate_vacuous = !gate_violated && probe->highs().basisValid();
       if (mipdata.sd_gate_vacuous) {
         LpBasis basis;
@@ -979,7 +979,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     if (gate_violated) {
       const double ta = mipsolver.timer_.read();
       // The extended formulation: solved cold with its own presolve, serial
-      // on the calling thread; every other setting is the backend's default.
+      // on the calling thread; every other setting is the LP's default.
       std::unique_ptr<BeersObjectLp> ef(new BeersObjectLp());
       if (cold_route)
         ef->setUpRouted(*mipsolver.options_mip_);

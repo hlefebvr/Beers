@@ -254,7 +254,7 @@ namespace beers { namespace core {
       std::chrono::steady_clock::time_point heur_wall_anchor_{};
       bool heur_wall_valid_ = false;
 
-      // Soft chain budget: backend work seconds in deterministic mode,
+      // Soft chain budget: LP work seconds in deterministic mode,
       // wall seconds otherwise. Every producer charges the same denomination.
       Real heur_pool_ = Real(0);
       // Drawn down by each heuristic in turn, by the main thread only.  The

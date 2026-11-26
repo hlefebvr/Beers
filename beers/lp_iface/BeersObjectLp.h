@@ -131,13 +131,18 @@ class BeersObjectLp {
   // The copy recipe of a clone: silent, the source's options and model,
   // its class and the simplex solver's immutable LP data, its current
   // basis (with its tag while it is the source's retained state), its
-  // entry, barrier solver and settings.  No callback, no profiling.
+  // entry, barrier solver, settings, work clock and timing; the copied
+  // model's load is booked on the copy's clock.  No callback, no
+  // profiling.
   void copyFrom(BeersObjectLp& source);
   // The sticky settings as options.  A
   // thread policy other than kInherit is applied at each solve
   // (applyThreadPolicy).
   LpReturn configure(const LpSettings& settings);
   const LpSettings& settings() const { return settings_; }
+  // Whether this build offers `solver` as a barrier solver (HiPO is
+  // optional).
+  static bool barrierSolverAvailable(const std::string& solver);
   // `solver` value for LpMethod::kBarrier.
   void setBarrierSolver(const std::string& solver) { barrier_solver_ = solver; }
   const std::string& barrierSolver() const { return barrier_solver_; }
@@ -313,6 +318,12 @@ class BeersObjectLp {
   // The neutral model of a continuous HighsLp (kError for any other) and
   // back; the rvalue form moves the vectors.
   static LpReturn fromHighsLp(const HighsLp& from, LpModel& to);
+  // The LP's matrix column-wise: the LP's own when it is, else a transpose
+  // into `scratch` with the LP's dimensions (a HighsLp built by hand may
+  // leave the matrix's own num_col_ / num_row_ unset, and the transpose
+  // would then drop every entry).
+  static const HighsSparseMatrix& colwiseMatrix(const HighsLp& lp,
+                                                HighsSparseMatrix& scratch);
   static void toHighsLp(const LpModel& from, HighsLp& to);
   static void toHighsLp(LpModel&& from, HighsLp& to);
   // The neutral status of a model status (kModelEmpty is decided by the

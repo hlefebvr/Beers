@@ -37,7 +37,7 @@ struct LambdaProbeStats {
       deep_work{0}, scan_work{0}, gated{0}, gated_capped{0},
       gated_found_max{0}, gated_probed_max{0};
   // [lambda-probe-lp] line: the node LPs the gates are fed, per route the
-  // backend answered with (0 native, 1 node-LP engine, 2 native after an
+  // LP answered with (0 native, 1 node-LP engine, 2 native after an
   // engine decline): first solves, re-solves after a pin round, charged
   // ticks and wall; with deep_work / scan_work it gives the gates'
   // work-per-tick calibration of a run

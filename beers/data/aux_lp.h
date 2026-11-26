@@ -38,13 +38,13 @@ namespace beers
     //                (the former hgs_optimize swap: on a thread whose
     //                scheduler has more threads it ran serially there).
     //  otherwise     LpThreads::kFixed with num_threads = threads (0 = the
-    //                backend's automatic count): the setup-time LPs on the
+    //                LP's automatic count): the setup-time LPs on the
     //                main thread, whose first solve may create that thread's
     //                scheduler and must create it at the run's size.
     void aux_lp_threads(LpSettings& settings, int threads);
 
     // The hgs_aux_lp preset: log output (off unless `output`), presolve off
-    // (or left at the backend's default), the thread policy above.  Solves
+    // (or left at the LP's default), the thread policy above.  Solves
     // start warm from whatever basis the instance holds.
     LpSettings aux_lp_settings(int threads, bool presolve_off,
                                bool output = false);
@@ -162,7 +162,7 @@ namespace beers
     // NUMERIC, which the sites handle as "not optimal" (the old kSolveError;
     // the other error statuses used to throw out of hgs_optimize /
     // hgs_status) -- but not silently: the first failed solve of each
-    // instance prints the backend's native status on stderr, tagged `site`.
+    // instance prints the LP's native status on stderr, tagged `site`.
     MIPSolverExitCode aux_lp_exit_code(const BeersObjectLp& lp,
                                        const LpSolveResult& result,
                                        const char* site);

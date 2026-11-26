@@ -29,7 +29,7 @@ namespace {
 // The entry a test LP solves through (BeersObjectLp::setRunEntry).
 enum class BeersTestEntry { kRun = 0, kOptimizeLp };
 
-// The raw recipe LpThreads::kSerial stands for on the HiGHS backend (the
+// The raw recipe LpThreads::kSerial stands for on the solver object (the
 // former runAuxiliary): `threads` fitted to the calling thread's scheduler,
 // no intra-solve parallelism, then Highs::run().
 HighsStatus rawSerialRun(Highs& h) {
@@ -166,7 +166,7 @@ struct ProfilingHolder {
   HighsProfiling profiling_target;
 };
 
-// A raw Highs set up as the backend sets up its own (silent), with a
+// A raw Highs set up as the LP sets up its own (silent), with a
 // profiling target when it will be solved through optimizeLp.
 class RawHighs : private ProfilingHolder, public Highs {
  public:
@@ -181,9 +181,9 @@ class RawHighs : private ProfilingHolder, public Highs {
 
 // The test LP with a profiling target for the kOptimizeLp entry, the way
 // the MIP owner gives one to its LPs.
-class ProfiledBackend : private ProfilingHolder, public BeersTestLp {
+class BeersProfiledTestLp : private ProfilingHolder, public BeersTestLp {
  public:
-  explicit ProfiledBackend(BeersTestEntry entry = BeersTestEntry::kRun) {
+  explicit BeersProfiledTestLp(BeersTestEntry entry = BeersTestEntry::kRun) {
     setRunEntry(entry == BeersTestEntry::kRun);
     if (entry == BeersTestEntry::kOptimizeLp) {
       ensureScheduler();
@@ -194,7 +194,7 @@ class ProfiledBackend : private ProfilingHolder, public BeersTestLp {
 
 LpReturn R(HighsStatus status) { return BeersObjectLp::lpReturn(status); }
 
-// HighsLp -> LpModel through the backend's conversion.
+// HighsLp -> LpModel through the LP's conversion.
 LpModel toModel(const HighsLp& lp) {
   LpModel model;
   REQUIRE(BeersObjectLp::fromHighsLp(lp, model) == LpReturn::kOk);
@@ -202,56 +202,35 @@ LpModel toModel(const HighsLp& lp) {
   return model;
 }
 
-// The backend's model queries agree exactly with a raw Highs's model.
-void requireSameModel(const HighsLp& lp, const BeersTestLp& be) {
-  REQUIRE(be.numCols() == lp.num_col_);
-  REQUIRE(be.numRows() == lp.num_row_);
-  REQUIRE((be.objectiveSense() == LpSense::kMaximize) ==
-          (lp.sense_ == ObjSense::kMaximize));
-  REQUIRE(be.objectiveOffset() == lp.offset_);
-  const LpIndex n = be.numCols();
-  const LpIndex m = be.numRows();
-  std::vector<double> a(n), b(n), c(n);
-  if (n > 0) {
-    REQUIRE(be.getColCosts(0, n - 1, a.data()) == LpReturn::kOk);
-    REQUIRE(be.getColBounds(0, n - 1, b.data(), c.data()) == LpReturn::kOk);
-    REQUIRE(a == lp.col_cost_);
-    REQUIRE(b == lp.col_lower_);
-    REQUIRE(c == lp.col_upper_);
-  }
-  if (m > 0) {
-    std::vector<double> rl(m), ru(m);
-    REQUIRE(be.getRowBounds(0, m - 1, rl.data(), ru.data()) == LpReturn::kOk);
-    REQUIRE(rl == lp.row_lower_);
-    REQUIRE(ru == lp.row_upper_);
-  }
-  // (Fixtures built by hand leave the matrix dimensions unset.)
+// The LP the object holds agrees exactly with a raw Highs's model (both
+// compared column-wise; fixtures built by hand leave the matrix dimensions
+// unset).
+HighsSparseMatrix colwiseOf(const HighsLp& lp) {
   HighsSparseMatrix colwise = lp.a_matrix_;
   colwise.num_col_ = lp.num_col_;
   colwise.num_row_ = lp.num_row_;
   colwise.ensureColwise();
-  std::vector<LpIndex> index;
-  std::vector<double> value;
-  for (LpIndex j = 0; j < n; j++) {
-    REQUIRE(be.getColumn(j, index, value) == LpReturn::kOk);
-    const HighsInt from = colwise.start_[j];
-    REQUIRE(index.size() == size_t(colwise.start_[j + 1] - from));
-    for (size_t k = 0; k < index.size(); k++) {
-      REQUIRE(index[k] == colwise.index_[from + k]);
-      REQUIRE(value[k] == colwise.value_[from + k]);
-    }
-  }
-  HighsSparseMatrix rowwise = colwise;
-  rowwise.ensureRowwise();
-  for (LpIndex i = 0; i < m; i++) {
-    REQUIRE(be.getRow(i, index, value) == LpReturn::kOk);
-    const HighsInt from = rowwise.start_[i];
-    REQUIRE(index.size() == size_t(rowwise.start_[i + 1] - from));
-    for (size_t k = 0; k < index.size(); k++) {
-      REQUIRE(index[k] == rowwise.index_[from + k]);
-      REQUIRE(value[k] == rowwise.value_[from + k]);
-    }
-  }
+  return colwise;
+}
+void requireSameModel(const HighsLp& lp, const BeersTestLp& be) {
+  const HighsLp& held = be.highs().getLp();
+  REQUIRE(held.num_col_ == lp.num_col_);
+  REQUIRE(held.num_row_ == lp.num_row_);
+  REQUIRE(held.sense_ == lp.sense_);
+  REQUIRE(held.offset_ == lp.offset_);
+  REQUIRE(held.col_cost_ == lp.col_cost_);
+  REQUIRE(held.col_lower_ == lp.col_lower_);
+  REQUIRE(held.col_upper_ == lp.col_upper_);
+  REQUIRE(held.row_lower_ == lp.row_lower_);
+  REQUIRE(held.row_upper_ == lp.row_upper_);
+  const HighsSparseMatrix a = colwiseOf(held), b = colwiseOf(lp);
+  const HighsInt nnz = b.numNz();
+  REQUIRE(a.numNz() == nnz);
+  REQUIRE(a.start_ == b.start_);
+  REQUIRE(std::vector<HighsInt>(a.index_.begin(), a.index_.begin() + nnz) ==
+          std::vector<HighsInt>(b.index_.begin(), b.index_.begin() + nnz));
+  REQUIRE(std::vector<double>(a.value_.begin(), a.value_.begin() + nnz) ==
+          std::vector<double>(b.value_.begin(), b.value_.begin() + nnz));
 }
 
 // A basic structural column strictly above its lower bound, or -1.  Halving
@@ -261,8 +240,7 @@ LpIndex basicColumnAboveLower(const BeersTestLp& be) {
   LpBasis basis;
   be.getBasis(basis);
   const LpIndex n = be.numCols();
-  std::vector<double> lower(n);
-  be.getColBounds(0, n - 1, lower.data(), nullptr);
+  const std::vector<double>& lower = be.highs().getLp().col_lower_;
   for (LpIndex j = 0; j < n; j++)
     if (basis.col_status[j] == LpBasisStatus::kBasic &&
         be.colValues()[j] > lower[j] + 1e-6)
@@ -275,16 +253,12 @@ HighsStatus solveRaw(Highs& h, BeersTestEntry entry) {
   return h.optimizeLp();
 }
 
-// (convert_indices: a HIGHSINT64 index-conversion path the adapter had;
-// an object LP takes HighsInt indices, so both values build the same LP.)
-std::unique_ptr<BeersTestLp> makeBackend(BeersTestEntry entry,
-                                         bool convert_indices = false) {
-  (void)convert_indices;
-  return std::unique_ptr<BeersTestLp>(new ProfiledBackend(entry));
+std::unique_ptr<BeersTestLp> makeEntryLp(BeersTestEntry entry) {
+  return std::unique_ptr<BeersTestLp>(new BeersProfiledTestLp(entry));
 }
 
-// Bitwise comparison of one solve on a raw Highs and on the backend.
-// work_stop: the raw run was stopped by a tick clamp, which the backend
+// Bitwise comparison of one solve on a raw Highs and on the LP.
+// work_stop: the raw run was stopped by a tick clamp, which the LP
 // reports as kWorkLimit rather than kInterrupted.
 void requireSameSolve(Highs& raw, HighsStatus raw_call, BeersTestLp& be,
                       LpReturn be_call, const LpSolveResult& result,
@@ -294,7 +268,7 @@ void requireSameSolve(Highs& raw, HighsStatus raw_call, BeersTestLp& be,
   const HighsModelStatus raw_status = raw.getModelStatus();
   REQUIRE(result.native_status == static_cast<int>(raw_status));
   if (raw_call == HighsStatus::kError) {
-    // The backend reports nothing from a failed call.
+    // The LP reports nothing from a failed call.
     REQUIRE(result.status == LpStatus::kError);
     REQUIRE(result.simplex_iterations == -1);
     REQUIRE(be.effort() == raw.cumulativeSyntheticTick());
@@ -324,7 +298,7 @@ void requireSameSolve(Highs& raw, HighsStatus raw_call, BeersTestLp& be,
   REQUIRE(be.rowValues() == sol.row_value);
   REQUIRE(be.rowDuals() == sol.row_dual);
   LpBasis basis;
-  REQUIRE(be.getBasis(basis) == LpReturn::kOk);
+  be.getBasis(basis);
   const HighsBasis& raw_basis = raw.getBasis();
   REQUIRE(basis.valid == raw_basis.valid);
   REQUIRE(basis.exact == !raw_basis.alien);
@@ -337,20 +311,20 @@ void requireSameSolve(Highs& raw, HighsStatus raw_call, BeersTestLp& be,
     REQUIRE(static_cast<int>(basis.row_status[i]) ==
             static_cast<int>(raw_basis.row_status[i]));
   // The untuned HighsBasis carries no payload.
-  REQUIRE(basis.payload_backend == LpBackendKind::kNone);
+  REQUIRE(basis.payload_source == BeersLpSource::kNone);
   REQUIRE(basis.payload_values.empty());
   REQUIRE(be.effort() == raw.cumulativeSyntheticTick());
 }
 
 // The scripted sequence of LpIfaceForwardingBitwise.  The raw side calls
-// Highs with HighsInt indices; the backend gets LpIndex indices (the same
+// Highs with HighsInt indices; the LP gets LpIndex indices (the same
 // type unless HIGHSINT64).
 // load_mode: 0 = LpModel rvalue (vectors moved), 1 = LpModel lvalue
 // (copied), 2 = HighsLp directly.
 void runForwardingScript(const HighsLp& lp, BeersTestEntry entry,
-                         int load_mode, bool convert_indices) {
+                         int load_mode) {
   RawHighs raw(entry);
-  std::unique_ptr<BeersTestLp> be = makeBackend(entry, convert_indices);
+  std::unique_ptr<BeersTestLp> be = makeEntryLp(entry);
   LpSolveResult result;
   HighsStatus raw_call;
   LpReturn be_call;
@@ -454,7 +428,7 @@ void runForwardingScript(const HighsLp& lp, BeersTestEntry entry,
     HighsBasis raw_basis = raw.getBasis();
     REQUIRE(raw.setBasis(raw_basis) == HighsStatus::kOk);
     LpBasis basis;
-    REQUIRE(be->getBasis(basis) == LpReturn::kOk);
+    be->getBasis(basis);
     REQUIRE(be->setBasis(basis) == LpReturn::kOk);
     raw_call = solveRaw(raw, entry);
     be_call = be->solve(LpSolveRequest(), result);
@@ -577,14 +551,14 @@ TEST_CASE("LpIfaceStatusMap", "[lp_iface]") {
 TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   // A default basis carries no payload.
   LpBasis empty;
-  REQUIRE(empty.payload_backend == LpBackendKind::kNone);
-  REQUIRE(std::string(lpBackendName(LpBackendKind::kDefault)) == "default");
-  REQUIRE(std::string(lpBackendName(LpBackendKind::kBeersLp)) == "beers-lp");
+  REQUIRE(empty.payload_source == BeersLpSource::kNone);
+  REQUIRE(std::string(beersLpSourceName(BeersLpSource::kDefault)) == "default");
+  REQUIRE(std::string(beersLpSourceName(BeersLpSource::kBeersLp)) == "beers-lp");
 
   // The engine-less instance is the HiGHS adapter itself.
   std::unique_ptr<BeersTestLp> plain = makeTestLp(false);
   REQUIRE(plain != nullptr);
-  // With the node engine it is the adapter too, its solver object's class
+  // With the engine it is the adapter too, its solver object's class
   // taking the engine's routes.
   std::unique_ptr<BeersTestLp> routed =
       makeTestLp(true);
@@ -603,7 +577,7 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
 // The solver options bilevel_simplex_solver and bilevel_node_lp_cleanup_lane
 // select the simplex solver of the LPs that carry routed hints and the
 // engine's cleanup lane; they are read per Highs instance.  There is no
-// LP-backend option, and the simplex solver takes no value but its two.
+// LP-LP option, and the simplex solver takes no value but its two.
 TEST_CASE("LpIfaceSimplexSolverOption", "[lp_iface]") {
   Highs highs;
   highs.setOptionValue("output_flag", false);
@@ -677,7 +651,7 @@ TEST_CASE("LpIfaceRoutedSolveCounts", "[lp_iface]") {
     for (LpIndex j = 0; j < 8; ++j) {
       // a node's bound change and its re-solve, then the parent's bounds
       LpModel model;
-      REQUIRE(lp->getModel(model) == LpReturn::kOk);
+      REQUIRE(BeersObjectLp::fromHighsLp(lp->highs().getLp(), model) == LpReturn::kOk);
       const double lower = model.col_lower[j], upper = model.col_upper[j];
       const double mid = std::isfinite(upper) ? 0.5 * (lower + upper)
                                               : lower + 1.0;
@@ -758,7 +732,7 @@ TEST_CASE("LpIfaceRoutedAnswerSurvivesDrop", "[lp_iface]") {
     REQUIRE(lp->solve(request, result) == LpReturn::kOk);
     // a node: one bound moved, re-solved warm (the routes answer it)
     LpModel model;
-    REQUIRE(lp->getModel(model) == LpReturn::kOk);
+    REQUIRE(BeersObjectLp::fromHighsLp(lp->highs().getLp(), model) == LpReturn::kOk);
     const LpIndex j = 0;
     const double lower = model.col_lower[j];
     const double upper = lower + 1.0;
@@ -806,7 +780,7 @@ TEST_CASE("LpIfaceRoutedAnswerSurvivesDrop", "[lp_iface]") {
   }
 }
 
-// The routes refuse only what the composite LP backend refused (a callback
+// The routes refuse only what the composite solver object refused (a callback
 // chain, a crossed bound): an object that would not skip its skeleton for
 // another reason (log output on, no warm start, a run() whose thread count
 // is not the calling thread's scheduler size, as a fixed-thread auxiliary
@@ -852,7 +826,7 @@ TEST_CASE("LpIfaceRoutesAnswerWithoutTheDirectPath", "[lp_iface]") {
     REQUIRE(lp->solve(request, result) != LpReturn::kError);
     for (LpIndex j = 0; j < 3; ++j) {
       LpModel model;
-      REQUIRE(lp->getModel(model) == LpReturn::kOk);
+      REQUIRE(BeersObjectLp::fromHighsLp(lp->highs().getLp(), model) == LpReturn::kOk);
       const double lower = model.col_lower[j];
       const double upper = lower + 2.0;
       REQUIRE(lp->changeColBounds(1, &j, &lower, &upper) == LpReturn::kOk);
@@ -881,7 +855,7 @@ TEST_CASE("LpIfaceBoundRepairKeepsRouteState", "[lp_iface]") {
   LpSolveResult result;
   REQUIRE(lp->solve(request, result) == LpReturn::kOk);
   LpModel model;
-  REQUIRE(lp->getModel(model) == LpReturn::kOk);
+  REQUIRE(BeersObjectLp::fromHighsLp(lp->highs().getLp(), model) == LpReturn::kOk);
   LpIndex j = 0;
   while (j < model.num_col && !(std::isfinite(model.col_lower[j]))) ++j;
   REQUIRE(j < model.num_col);
@@ -946,8 +920,7 @@ TEST_CASE("LpIfaceForwardingBitwise", "[lp_iface]") {
     for (BeersTestEntry entry : entries) {
       INFO("fixture " << f << " entry " << static_cast<int>(entry));
       for (int load_mode = 0; load_mode < 3; load_mode++)
-        for (int convert = 0; convert < 2; convert++)
-          runForwardingScript(fixtures[f], entry, load_mode, convert != 0);
+        runForwardingScript(fixtures[f], entry, load_mode);
     }
   }
 }
@@ -1025,7 +998,7 @@ TEST_CASE("LpIfaceConfigureKeepsAnswer", "[lp_iface]") {
   const std::vector<double> r = be->rowValues(), y = be->rowDuals();
   const double objective = be->objectiveValue();
   LpBasis basis;
-  REQUIRE(be->getBasis(basis) == LpReturn::kOk);
+  be->getBasis(basis);
   LpSolveResult state;
   REQUIRE(be->currentSolveState(state) == LpReturn::kOk);
 
@@ -1038,7 +1011,7 @@ TEST_CASE("LpIfaceConfigureKeepsAnswer", "[lp_iface]") {
     REQUIRE(be->rowDuals() == y);
     REQUIRE(be->objectiveValue() == objective);
     LpBasis now;
-    REQUIRE(be->getBasis(now) == LpReturn::kOk);
+    be->getBasis(now);
     REQUIRE(now.col_status == basis.col_status);
     REQUIRE(now.row_status == basis.row_status);
     LpSolveResult current;
@@ -1240,7 +1213,7 @@ TEST_CASE("LpIfaceWorkClamp", "[lp_iface]") {
       const HighsStatus raw_call = solveRaw(raw, entry);
       REQUIRE(raw.getModelStatus() == HighsModelStatus::kInterrupt);
 
-      std::unique_ptr<BeersTestLp> be = makeBackend(entry);
+      std::unique_ptr<BeersTestLp> be = makeEntryLp(entry);
       REQUIRE(be->loadModel(toModel(lp)) == LpReturn::kOk);
       LpSolveRequest request;
       if (use_deadline)
@@ -1507,10 +1480,9 @@ TEST_CASE("LpIfaceFarkas", "[lp_iface]") {
 }
 
 TEST_CASE("LpIfaceTableau", "[lp_iface]") {
-  for (int convert = 0; convert < 2; convert++) {
-  INFO("convert_indices " << convert);
+  {
   std::unique_ptr<BeersTestLp> be =
-      makeBackend(BeersTestEntry::kOptimizeLp, convert != 0);
+      makeEntryLp(BeersTestEntry::kOptimizeLp);
   REQUIRE(be->loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
   LpSolveResult result;
   be->solve(LpSolveRequest(), result);
@@ -1599,7 +1571,7 @@ TEST_CASE("LpIfaceTableau", "[lp_iface]") {
   // (row, binv and column still hold the last position's nonzeros).
   REQUIRE(row.count > 0);
   std::unique_ptr<BeersTestLp> unsolved =
-      makeBackend(BeersTestEntry::kOptimizeLp, convert != 0);
+      makeEntryLp(BeersTestEntry::kOptimizeLp);
   REQUIRE(unsolved->loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
   REQUIRE(!unsolved->hasFactorization());
   REQUIRE(unsolved->basicHeader() == nullptr);
@@ -1615,7 +1587,7 @@ TEST_CASE("LpIfaceTableau", "[lp_iface]") {
 }
 
 TEST_CASE("LpIfaceBasisRoundTrip", "[lp_iface]") {
-  std::unique_ptr<BeersTestLp> be = makeBackend(BeersTestEntry::kOptimizeLp);
+  std::unique_ptr<BeersTestLp> be = makeEntryLp(BeersTestEntry::kOptimizeLp);
   REQUIRE(be->loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
   LpSolveResult result;
   be->solve(LpSolveRequest(), result);
@@ -1623,13 +1595,13 @@ TEST_CASE("LpIfaceBasisRoundTrip", "[lp_iface]") {
   const double optimum = result.objective;
 
   LpBasis first, second;
-  REQUIRE(be->getBasis(first) == LpReturn::kOk);
+  be->getBasis(first);
   REQUIRE(first.valid);
   REQUIRE(first.exact);
   // The untuned HighsBasis carries no payload.
-  REQUIRE(first.payload_backend == LpBackendKind::kNone);
+  REQUIRE(first.payload_source == BeersLpSource::kNone);
   REQUIRE(be->setBasis(first) == LpReturn::kOk);
-  REQUIRE(be->getBasis(second) == LpReturn::kOk);
+  be->getBasis(second);
   REQUIRE(second.valid == first.valid);
   REQUIRE(second.exact == first.exact);
   REQUIRE(second.col_status == first.col_status);
@@ -1637,10 +1609,10 @@ TEST_CASE("LpIfaceBasisRoundTrip", "[lp_iface]") {
   REQUIRE(second.payload_values == first.payload_values);
   REQUIRE(second.payload_tags[0] == first.payload_tags[0]);
   REQUIRE(second.payload_tags[1] == first.payload_tags[1]);
-  // Another backend's payload is ignored.
+  // Another LP's payload is ignored.
   {
     LpBasis foreign = first;
-    foreign.payload_backend = LpBackendKind::kBeersLp;
+    foreign.payload_source = BeersLpSource::kBeersLp;
     HighsBasis hb;
     BeersObjectLp::toHighsBasis(foreign, hb);
     REQUIRE(hb.col_status.size() == foreign.col_status.size());
@@ -1667,13 +1639,13 @@ TEST_CASE("LpIfaceBasisRoundTrip", "[lp_iface]") {
   RawHighs raw(BeersTestEntry::kOptimizeLp);
   REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
   std::unique_ptr<BeersTestLp> fresh =
-      makeBackend(BeersTestEntry::kOptimizeLp);
+      makeEntryLp(BeersTestEntry::kOptimizeLp);
   REQUIRE(fresh->loadModel(toModel(lp)) == LpReturn::kOk);
   const HighsStatus raw_set = raw.setBasis(alien);
   REQUIRE(fresh->setBasis(partial) == R(raw_set));
   REQUIRE(raw_set == HighsStatus::kOk);
   LpBasis repaired;
-  REQUIRE(fresh->getBasis(repaired) == LpReturn::kOk);
+  fresh->getBasis(repaired);
   REQUIRE(repaired.exact);
   for (HighsInt j = 0; j < lp.num_col_; j++)
     REQUIRE(static_cast<int>(repaired.col_status[j]) ==
@@ -1694,7 +1666,7 @@ TEST_CASE("LpIfaceIterate", "[lp_iface]") {
     RawHighs raw(BeersTestEntry::kOptimizeLp);
     REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
     std::unique_ptr<BeersTestLp> be =
-        makeBackend(BeersTestEntry::kOptimizeLp);
+        makeEntryLp(BeersTestEntry::kOptimizeLp);
     REQUIRE(be->loadModel(toModel(lp)) == LpReturn::kOk);
     LpSolveResult result;
     HighsStatus raw_call = raw.optimizeLp();
@@ -1725,7 +1697,7 @@ TEST_CASE("LpIfaceClone", "[lp_iface]") {
   const BeersTestEntry entries[] = {BeersTestEntry::kRun,
                                   BeersTestEntry::kOptimizeLp};
   for (BeersTestEntry entry : entries) {
-    std::unique_ptr<BeersTestLp> be = makeBackend(entry);
+    std::unique_ptr<BeersTestLp> be = makeEntryLp(entry);
     LpSettings settings;
     settings.random_seed = 7;
     REQUIRE(be->configure(settings) == LpReturn::kOk);
@@ -2116,25 +2088,21 @@ TEST_CASE("LpIfaceInfiniteBound", "[lp_iface]") {
   model.col_lower = {-kLpInfiniteBound, 0.0};
   model.row_upper = {2e30};
   REQUIRE(be.loadModel(model) == LpReturn::kOk);
-  double lower[2], upper[2], row_upper = 0;
-  REQUIRE(be.getColBounds(0, 1, lower, upper) == LpReturn::kOk);
-  REQUIRE(lower[0] == -kLpInf);
-  REQUIRE(lower[1] == 0.0);
-  REQUIRE(upper[0] == kLpInf);
-  REQUIRE(upper[1] == kLpInf);
-  REQUIRE(be.getRowBounds(0, 0, nullptr, &row_upper) == LpReturn::kOk);
-  REQUIRE(row_upper == kLpInf);
+  const HighsLp& held = be.highs().getLp();
+  REQUIRE(held.col_lower_[0] == -kLpInf);
+  REQUIRE(held.col_lower_[1] == 0.0);
+  REQUIRE(held.col_upper_[0] == kLpInf);
+  REQUIRE(held.col_upper_[1] == kLpInf);
+  REQUIRE(held.row_upper_[0] == kLpInf);
   // Just below the threshold is finite.
   const LpIndex col = 1;
   const double lo = 0.0, up = 0.99e20;
   REQUIRE(be.changeColBounds(1, &col, &lo, &up) == LpReturn::kOk);
-  REQUIRE(be.getColBounds(1, 1, nullptr, upper) == LpReturn::kOk);
-  REQUIRE(upper[0] == up);
+  REQUIRE(be.highs().getLp().col_upper_[1] == up);
   // Edits apply the same threshold.
   const double huge = 1e21;
   REQUIRE(be.changeColBounds(1, &col, &lo, &huge) == LpReturn::kOk);
-  REQUIRE(be.getColBounds(1, 1, nullptr, upper) == LpReturn::kOk);
-  REQUIRE(upper[0] == kLpInf);
+  REQUIRE(be.highs().getLp().col_upper_[1] == kLpInf);
 }
 
 TEST_CASE("LpIfaceInfiniteBoundOption", "[lp_iface]") {
@@ -2155,74 +2123,12 @@ TEST_CASE("LpIfaceInfiniteBoundOption", "[lp_iface]") {
 
 // ---- Stage 2 additions: the queries the node LP (HighsLpRelaxation) uses --
 
-TEST_CASE("LpIfaceModelViews", "[lp_iface]") {
-  const HighsLp fixtures[] = {ifaceAdlittle(), ifaceAvgasLp(),
-                              ifaceRowKindsLp()};
-  for (const HighsLp& fixture : fixtures) {
-    for (int convert = 0; convert < 2; convert++) {
-      std::unique_ptr<BeersTestLp> be =
-          makeBackend(BeersTestEntry::kRun, convert != 0);
-      REQUIRE(be->loadModel(toModel(fixture)) == LpReturn::kOk);
-      LpSolveResult result;
-      be->solve(LpSolveRequest(), result);
-      // A cut-like edit, so the views see an appended row too.
-      const double lower = -kHighsInf, upper = 100.0;
-      const LpIndex start = 0, index[2] = {0, 1};
-      const double value[2] = {1.0, 1.0};
-      REQUIRE(be->addRows(1, &lower, &upper, 2, &start, index, value) ==
-              LpReturn::kOk);
-      const HighsLp& raw = be->highs().getLp();
-      REQUIRE(be->numNonzeros() == raw.a_matrix_.numNz());
-      const LpIndex n = be->numCols(), m = be->numRows();
-      REQUIRE(std::vector<double>(be->colCostData(), be->colCostData() + n) ==
-              raw.col_cost_);
-      REQUIRE(std::vector<double>(be->colLowerData(),
-                                  be->colLowerData() + n) == raw.col_lower_);
-      REQUIRE(std::vector<double>(be->colUpperData(),
-                                  be->colUpperData() + n) == raw.col_upper_);
-      REQUIRE(std::vector<double>(be->rowLowerData(),
-                                  be->rowLowerData() + m) == raw.row_lower_);
-      REQUIRE(std::vector<double>(be->rowUpperData(),
-                                  be->rowUpperData() + m) == raw.row_upper_);
-      const LpIndex* a_start = nullptr;
-      const LpIndex* a_index = nullptr;
-      const double* a_value = nullptr;
-      REQUIRE(raw.a_matrix_.isColwise());
-      REQUIRE(be->colwiseMatrixData(a_start, a_index, a_value));
-      for (LpIndex j = 0; j <= n; j++)
-        REQUIRE(a_start[j] == raw.a_matrix_.start_[j]);
-      for (HighsInt k = 0; k < raw.a_matrix_.numNz(); k++) {
-        REQUIRE(a_index[k] == raw.a_matrix_.index_[k]);
-        REQUIRE(a_value[k] == raw.a_matrix_.value_[k]);
-      }
-      // getModel and the conversion of the held LP agree exactly.
-      LpModel direct, assembled, expected;
-      REQUIRE(be->getModel(direct) == LpReturn::kOk);
-      REQUIRE(BeersObjectLp::fromHighsLp(be->highs().getLp(), assembled) ==
-              LpReturn::kOk);
-      REQUIRE(BeersObjectLp::fromHighsLp(raw, expected) == LpReturn::kOk);
-      for (const LpModel* model : {&direct, &assembled}) {
-        REQUIRE(model->consistent());
-        REQUIRE(model->num_col == expected.num_col);
-        REQUIRE(model->num_row == expected.num_row);
-        REQUIRE(model->col_cost == expected.col_cost);
-        REQUIRE(model->col_lower == expected.col_lower);
-        REQUIRE(model->col_upper == expected.col_upper);
-        REQUIRE(model->row_lower == expected.row_lower);
-        REQUIRE(model->row_upper == expected.row_upper);
-        REQUIRE(model->a_start == expected.a_start);
-        REQUIRE(model->a_index == expected.a_index);
-        REQUIRE(model->a_value == expected.a_value);
-      }
-    }
-  }
-}
 
 TEST_CASE("LpIfaceLiveSolveState", "[lp_iface]") {
-  std::unique_ptr<BeersTestLp> be = makeBackend(BeersTestEntry::kOptimizeLp);
+  std::unique_ptr<BeersTestLp> be = makeEntryLp(BeersTestEntry::kOptimizeLp);
   LpSolveResult state;
   // Nothing loaded (HiGHS's HighsInfo::valid is uninitialised until the
-  // first load; the backend must not read it), then loaded and unsolved:
+  // first load; the LP must not read it), then loaded and unsolved:
   // no current information either way.
   REQUIRE(be->currentSolveState(state) == LpReturn::kWarning);
   REQUIRE(state.status == LpStatus::kNotSolved);
@@ -2245,7 +2151,7 @@ TEST_CASE("LpIfaceLiveSolveState", "[lp_iface]") {
   REQUIRE(state.work == 0.0);
   // Basis statuses one by one equal the copied basis.
   LpBasis basis;
-  REQUIRE(be->getBasis(basis) == LpReturn::kOk);
+  be->getBasis(basis);
   for (LpIndex j = 0; j < be->numCols(); j++)
     REQUIRE(be->colBasisStatus(j) == basis.col_status[j]);
   for (LpIndex i = 0; i < be->numRows(); i++)
@@ -2264,7 +2170,7 @@ TEST_CASE("LpIfaceLiveSolveState", "[lp_iface]") {
 }
 
 TEST_CASE("LpIfaceMutableSolution", "[lp_iface]") {
-  std::unique_ptr<BeersTestLp> be = makeBackend(BeersTestEntry::kRun);
+  std::unique_ptr<BeersTestLp> be = makeEntryLp(BeersTestEntry::kRun);
   REQUIRE(be->loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
   LpSolveResult result;
   be->solve(LpSolveRequest(), result);
@@ -2282,9 +2188,9 @@ TEST_CASE("LpIfaceMutableSolution", "[lp_iface]") {
 }
 
 TEST_CASE("LpIfaceDenseTableau", "[lp_iface]") {
-  for (int convert = 0; convert < 2; convert++) {
+  {
     std::unique_ptr<BeersTestLp> be =
-        makeBackend(BeersTestEntry::kOptimizeLp, convert != 0);
+        makeEntryLp(BeersTestEntry::kOptimizeLp);
     REQUIRE(be->loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
     LpSolveResult result;
     be->solve(LpSolveRequest(), result);
@@ -2425,99 +2331,9 @@ TEST_CASE("LpIfaceEmptyModelStatus", "[lp_iface]") {
 }
 
 // ---- Backend-neutral conformance: views against queries -------------------
-// Uses only the neutral API, so stage 5 can run it over every backend.
+// Uses only the neutral API, so stage 5 can run it over every LP.
 
-void requireViewsMatchQueries(const BeersTestLp& be) {
-  const LpIndex n = be.numCols(), m = be.numRows();
-  std::vector<double> cost(n), lower(n), upper(n), rlower(m), rupper(m);
-  if (n > 0) {
-    REQUIRE(be.getColCosts(0, n - 1, cost.data()) == LpReturn::kOk);
-    REQUIRE(be.getColBounds(0, n - 1, lower.data(), upper.data()) ==
-            LpReturn::kOk);
-  }
-  if (m > 0)
-    REQUIRE(be.getRowBounds(0, m - 1, rlower.data(), rupper.data()) ==
-            LpReturn::kOk);
-  for (LpIndex j = 0; j < n; j++) {
-    REQUIRE(be.colCostData()[j] == cost[j]);
-    REQUIRE(be.colLowerData()[j] == lower[j]);
-    REQUIRE(be.colUpperData()[j] == upper[j]);
-  }
-  for (LpIndex i = 0; i < m; i++) {
-    REQUIRE(be.rowLowerData()[i] == rlower[i]);
-    REQUIRE(be.rowUpperData()[i] == rupper[i]);
-  }
-  // Infinite bounds are reported as +-kLpInf, never as a large number.
-  for (const std::vector<double>* v : {&lower, &upper, &rlower, &rupper})
-    for (double x : *v)
-      REQUIRE((std::fabs(x) < kLpInfiniteBound || std::fabs(x) == kLpInf));
-  const LpIndex* start = nullptr;
-  const LpIndex* index = nullptr;
-  const double* value = nullptr;
-  REQUIRE(be.colwiseMatrixData(start, index, value));
-  REQUIRE(start[0] == 0);
-  REQUIRE(LpCount(start[n]) == be.numNonzeros());
-  std::vector<LpIndex> col_index;
-  std::vector<double> col_value;
-  for (LpIndex j = 0; j < n; j++) {
-    REQUIRE(be.getColumn(j, col_index, col_value) == LpReturn::kOk);
-    REQUIRE(LpIndex(col_index.size()) == start[j + 1] - start[j]);
-    // Same entries in the same order (the order itself is unspecified).
-    for (LpIndex k = start[j]; k < start[j + 1]; k++) {
-      REQUIRE(index[k] == col_index[k - start[j]]);
-      REQUIRE(value[k] == col_value[k - start[j]]);
-      REQUIRE(index[k] >= 0);
-      REQUIRE(index[k] < m);
-    }
-  }
-}
 
-TEST_CASE("LpIfaceConformanceViews", "[lp_iface]") {
-  const LpBackendKind kinds[] = {LpBackendKind::kDefault};
-  for (LpBackendKind kind : kinds) {
-    INFO("backend " << lpBackendName(kind));
-    std::unique_ptr<BeersTestLp> be = makeTestLp(true);
-    REQUIRE(be != nullptr);
-    LpModel model = toModel(ifaceAvgasLp());
-    // Bounds at or beyond the infinite threshold load as infinite.
-    model.col_upper[0] = 1e25;
-    model.row_lower[0] = -1e30;
-    REQUIRE(be->loadModel(model) == LpReturn::kOk);
-    requireViewsMatchQueries(*be);
-    REQUIRE(be->colUpperData()[0] == kLpInf);
-    REQUIRE(be->rowLowerData()[0] == -kLpInf);
-    // Bound and cost edits, one of them to "infinity".
-    const LpIndex cols[2] = {1, 3};
-    const double lo[2] = {0.25, 0.0}, up[2] = {0.75, 2e20};
-    REQUIRE(be->changeColBounds(2, cols, lo, up) == LpReturn::kOk);
-    const double cost[2] = {-3.0, 1.5};
-    REQUIRE(be->changeColCosts(2, cols, cost) == LpReturn::kOk);
-    const LpIndex rows[1] = {1};
-    const double rlo[1] = {-2.0}, rup[1] = {1e21};
-    REQUIRE(be->changeRowBounds(1, rows, rlo, rup) == LpReturn::kOk);
-    requireViewsMatchQueries(*be);
-    REQUIRE(be->colUpperData()[3] == kLpInf);
-    REQUIRE(be->rowUpperData()[1] == kLpInf);
-    // Structural edits: two rows added, one deleted.
-    const double alower[2] = {-kLpInf, 0.0}, aupper[2] = {3.0, 4.0};
-    const LpIndex astart[2] = {0, 2};
-    const LpIndex aindex[4] = {0, 2, 1, 4};
-    const double avalue[4] = {1.0, 1.0, 2.0, -1.0};
-    const LpIndex m0 = be->numRows();
-    REQUIRE(be->addRows(2, alower, aupper, 4, astart, aindex, avalue) ==
-            LpReturn::kOk);
-    requireViewsMatchQueries(*be);
-    std::vector<LpIndex> mask(be->numRows(), 0);
-    mask[m0] = 1;
-    REQUIRE(be->deleteRowsMask(mask.data()) == LpReturn::kOk);
-    REQUIRE(be->numRows() == m0 + 1);
-    requireViewsMatchQueries(*be);
-    // A solve is a mutating call: views read afresh still match.
-    LpSolveResult result;
-    be->solve(LpSolveRequest(), result);
-    requireViewsMatchQueries(*be);
-  }
-}
 
 // The lambda-cleanup LP's pattern (stage 3): one persistent LP configured
 // once (log off, presolve off, a sticky iteration limit), edited and re-solved warm, with a cumulative work
@@ -2671,13 +2487,13 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
 
     const HighsSparseMatrix& held = raw_rw.getLp().a_matrix_;
     REQUIRE(held.isColwise());
-    const LpIndex* start = nullptr;
-    const LpIndex* index = nullptr;
-    const double* value = nullptr;
-    REQUIRE(be_rw->colwiseMatrixData(start, index, value));
-    REQUIRE(std::vector<LpIndex>(start, start + num_col + 1) == held.start_);
-    REQUIRE(std::vector<LpIndex>(index, index + num_nz) == held.index_);
-    REQUIRE(std::vector<double>(value, value + num_nz) == held.value_);
+    const HighsSparseMatrix& mine = be_rw->highs().getLp().a_matrix_;
+    REQUIRE(mine.isColwise());
+    REQUIRE(mine.start_ == held.start_);
+    REQUIRE(std::vector<HighsInt>(mine.index_.begin(),
+                                  mine.index_.begin() + num_nz) == held.index_);
+    REQUIRE(std::vector<double>(mine.value_.begin(),
+                                mine.value_.begin() + num_nz) == held.value_);
 
     const HighsStatus raw_rw_call = rawSerialRun(raw_rw);
     LpSolveRequest plain;
@@ -2700,8 +2516,8 @@ TEST_CASE("LpIfaceLoadHighsLpInto", "[lp_iface]") {
   REQUIRE(native->loadLp(lp) == LpReturn::kOk);
   REQUIRE(foreign.loadModel(toModel(lp)) == LpReturn::kOk);
   LpModel a, b;
-  REQUIRE(native->getModel(a) == LpReturn::kOk);
-  REQUIRE(foreign.getModel(b) == LpReturn::kOk);
+  REQUIRE(BeersObjectLp::fromHighsLp(native->highs().getLp(), a) == LpReturn::kOk);
+  REQUIRE(BeersObjectLp::fromHighsLp(foreign.highs().getLp(), b) == LpReturn::kOk);
   REQUIRE(a.num_col == b.num_col);
   REQUIRE(a.num_row == b.num_row);
   REQUIRE(a.col_cost == b.col_cost);
@@ -2755,7 +2571,7 @@ TEST_CASE("LpIfaceLoadHighsLpInto", "[lp_iface]") {
 
 // The certification repair LP's pattern (stage 4a, M10): a fresh instance
 // on the optimizeLp entry with the MIP's profiling target; the primal
-// feasibility tolerance, dual simplex, presolve left to the backend and the
+// feasibility tolerance, dual simplex, presolve left to the LP and the
 // serial thread policy as settings; every solve with the remaining wall time
 // and, when capped, a work limit relative to its own start.  Before: a raw
 // Highs with the same options but no thread policy, and a tick-clamp
@@ -2793,7 +2609,7 @@ TEST_CASE("LpIfaceRepairPattern", "[lp_iface]") {
     return call;
   };
 
-  ProfiledBackend backend(BeersTestEntry::kOptimizeLp);
+  BeersProfiledTestLp backend(BeersTestEntry::kOptimizeLp);
   BeersTestLp& be = backend;
   LpSettings settings;
   settings.output = LpToggle::kOff;
@@ -3136,15 +2952,15 @@ TEST_CASE("LpIfacePrimalStart", "[lp_iface]") {
   }
 }
 
-// Conformance (any available backend): a primal start never changes the
+// Conformance (any available LP): a primal start never changes the
 // result, only the path -- from the optimum or a perturbed point the solve
 // reaches the same optimal objective; without the capability the call is a
 // kWarning no-op.
 TEST_CASE("LpIfaceConformancePrimalStart", "[lp_iface]") {
   ensureScheduler();
-  const LpBackendKind kinds[] = {LpBackendKind::kDefault};
-  for (LpBackendKind kind : kinds) {
-    INFO("backend " << lpBackendName(kind));
+  const BeersLpSource kinds[] = {BeersLpSource::kDefault};
+  for (BeersLpSource kind : kinds) {
+    INFO("backend " << beersLpSourceName(kind));
     const LpModel model = toModel(ifaceAdlittle());
     std::unique_ptr<BeersTestLp> ref = makeTestLp(true);
     REQUIRE(ref->loadModel(model) == LpReturn::kOk);
@@ -3159,11 +2975,7 @@ TEST_CASE("LpIfaceConformancePrimalStart", "[lp_iface]") {
       std::unique_ptr<BeersTestLp> be = makeTestLp(true);
       REQUIRE(be->loadModel(model) == LpReturn::kOk);
       const LpReturn set = be->setPrimalStart(be->numCols(), point.data());
-      if (!be->hasCapability(kLpCapabilityPrimalStart)) {
-        REQUIRE(set == LpReturn::kWarning);
-      } else {
-        REQUIRE(set != LpReturn::kError);
-      }
+      REQUIRE(set != LpReturn::kError);
       LpSolveResult result;
       REQUIRE(be->solve(LpSolveRequest(), result) == LpReturn::kOk);
       REQUIRE(result.status == LpStatus::kOptimal);
@@ -3173,18 +2985,18 @@ TEST_CASE("LpIfaceConformancePrimalStart", "[lp_iface]") {
   }
 }
 
-// ---- Stage 5a: backend-neutral conformance suite --------------------------
-// Every case below uses the neutral API only and runs over every backend
+// ---- Stage 5a: LP-neutral conformance suite --------------------------
+// Every case below uses the neutral API only and runs over every LP
 // compiled into the build.
-// It asserts backend-independent truths -- optima, statuses, sign
+// It asserts LP-independent truths -- optima, statuses, sign
 // conventions, basis and tableau identities, limits -- not bitwise equality
 // (the bitwise cases above stay HiGHS-only).
 
-std::vector<LpBackendKind> conformanceBackends() {
-  return {LpBackendKind::kDefault};
+std::vector<BeersLpSource> conformanceBackends() {
+  return {BeersLpSource::kDefault};
 }
 
-std::unique_ptr<BeersTestLp> conformanceSolver(LpBackendKind) {
+std::unique_ptr<BeersTestLp> conformanceSolver(BeersLpSource) {
   std::unique_ptr<BeersTestLp> be = makeTestLp(true);
   REQUIRE(be != nullptr);
   return be;
@@ -3266,7 +3078,7 @@ bool closeRel(double a, double b, double tol) {
 // match the basis statuses in the model's sense.
 void requireOptimalSolution(const BeersTestLp& be, double tol) {
   LpModel model;
-  REQUIRE(be.getModel(model) == LpReturn::kOk);
+  REQUIRE(BeersObjectLp::fromHighsLp(be.highs().getLp(), model) == LpReturn::kOk);
   const LpIndex n = model.num_col, m = model.num_row;
   REQUIRE(be.primalValuesValid());
   REQUIRE(be.dualValuesValid());
@@ -3346,8 +3158,8 @@ void requireOptimalSolution(const BeersTestLp& be, double tol) {
 
 TEST_CASE("LpIfaceConformanceSolve", "[lp_iface]") {
   const std::vector<ConformanceFixture> fixtures = conformanceFixtures();
-  for (LpBackendKind kind : conformanceBackends()) {
-    INFO("backend " << lpBackendName(kind));
+  for (BeersLpSource kind : conformanceBackends()) {
+    INFO("backend " << beersLpSourceName(kind));
     for (const ConformanceFixture& f : fixtures) {
       INFO("fixture " << f.name);
       const double reference =
@@ -3385,7 +3197,7 @@ TEST_CASE("LpIfaceConformanceSolve", "[lp_iface]") {
   }
 }
 
-// The ranged fixture has unique primal and dual solutions: every backend
+// The ranged fixture has unique primal and dual solutions: every LP
 // reports the same values, in both senses.
 TEST_CASE("LpIfaceConformanceDualSigns", "[lp_iface]") {
   const HighsLp fixtures[] = {ifaceRangedLp(), ifaceRangedMaxLp()};
@@ -3395,8 +3207,8 @@ TEST_CASE("LpIfaceConformanceDualSigns", "[lp_iface]") {
     REQUIRE(h.passModel(lp) == HighsStatus::kOk);
     REQUIRE(h.run() == HighsStatus::kOk);
     const HighsSolution& ref = h.getSolution();
-    for (LpBackendKind kind : conformanceBackends()) {
-      INFO("backend " << lpBackendName(kind) << " sense " << int(lp.sense_));
+    for (BeersLpSource kind : conformanceBackends()) {
+      INFO("backend " << beersLpSourceName(kind) << " sense " << int(lp.sense_));
       std::unique_ptr<BeersTestLp> be = conformanceSolver(kind);
       REQUIRE(be->loadModel(toModel(lp)) == LpReturn::kOk);
       LpSolveResult result;
@@ -3448,17 +3260,17 @@ void requireSameStatuses(const LpModel& model, const LpBasis& a,
 
 // get -> set -> get keeps the statuses; a warm re-solve from the installed
 // basis takes 0 iterations, on the same instance, on a fresh one, and on
-// every other backend (the basis-status mapping round-trips through each
-// backend's native form).
+// every other LP (the basis-status mapping round-trips through each
+// LP's native form).
 TEST_CASE("LpIfaceConformanceBasisRoundTrip", "[lp_iface]") {
   const HighsLp fixtures[] = {ifaceRangedLp(), ifaceRowKindsLp(),
                               ifaceAvgasLp(), ifaceAdlittle(),
                               ifaceMpsLp("25fv47")};
-  const std::vector<LpBackendKind> kinds = conformanceBackends();
+  const std::vector<BeersLpSource> kinds = conformanceBackends();
   for (const HighsLp& lp : fixtures) {
     const LpModel model = toModel(lp);
-    for (LpBackendKind kind : kinds) {
-      INFO("backend " << lpBackendName(kind) << " rows " << lp.num_row_);
+    for (BeersLpSource kind : kinds) {
+      INFO("backend " << beersLpSourceName(kind) << " rows " << lp.num_row_);
       std::unique_ptr<BeersTestLp> be = conformanceSolver(kind);
       REQUIRE(be->loadModel(model) == LpReturn::kOk);
       REQUIRE(!be->basisValid());
@@ -3468,7 +3280,7 @@ TEST_CASE("LpIfaceConformanceBasisRoundTrip", "[lp_iface]") {
       requireOptimalSolution(*be, 1e-6);
       const double objective = result.objective;
       LpBasis basis, again;
-      REQUIRE(be->getBasis(basis) == LpReturn::kOk);
+      be->getBasis(basis);
       REQUIRE(basis.valid);
       REQUIRE(basis.exact);
       REQUIRE(LpIndex(basis.col_status.size()) == be->numCols());
@@ -3479,16 +3291,16 @@ TEST_CASE("LpIfaceConformanceBasisRoundTrip", "[lp_iface]") {
         REQUIRE(basis.row_status[i] == be->rowBasisStatus(i));
       REQUIRE(be->setBasis(basis) == LpReturn::kOk);
       REQUIRE(be->basisValid());
-      REQUIRE(be->getBasis(again) == LpReturn::kOk);
+      be->getBasis(again);
       REQUIRE(again.col_status == basis.col_status);
       REQUIRE(again.row_status == basis.row_status);
       REQUIRE(be->solve(LpSolveRequest(), result) == LpReturn::kOk);
       REQUIRE(result.status == LpStatus::kOptimal);
       REQUIRE(result.simplex_iterations == 0);
       REQUIRE(closeRel(result.objective, objective, 1e-9));
-      // Into a fresh instance of every backend.
-      for (LpBackendKind target : kinds) {
-        INFO("target " << lpBackendName(target));
+      // Into a fresh instance of every LP.
+      for (BeersLpSource target : kinds) {
+        INFO("target " << beersLpSourceName(target));
         std::unique_ptr<BeersTestLp> other = conformanceSolver(target);
         REQUIRE(other->loadModel(model) == LpReturn::kOk);
         REQUIRE(other->setBasis(basis) == LpReturn::kOk);
@@ -3500,11 +3312,11 @@ TEST_CASE("LpIfaceConformanceBasisRoundTrip", "[lp_iface]") {
         REQUIRE(result.simplex_iterations == 0);
         REQUIRE(closeRel(result.objective, objective, 1e-7));
         LpBasis installed;
-        REQUIRE(other->getBasis(installed) == LpReturn::kOk);
+        other->getBasis(installed);
         requireSameStatuses(model, installed, basis);
       }
       // kLower and kUpper swapped on every nonbasic equality row and fixed
-      // column: the same basis, accepted by every backend.
+      // column: the same basis, accepted by every LP.
       {
         LpBasis swapped = basis;
         swapped.exact = true;
@@ -3524,8 +3336,8 @@ TEST_CASE("LpIfaceConformanceBasisRoundTrip", "[lp_iface]") {
         for (LpIndex i = 0; i < model.num_row; i++)
           if (model.row_lower[i] == model.row_upper[i])
             swap(swapped.row_status[i]);
-        for (LpBackendKind target : kinds) {
-          INFO("swapped into " << lpBackendName(target) << ", "
+        for (BeersLpSource target : kinds) {
+          INFO("swapped into " << beersLpSourceName(target) << ", "
                                << num_swapped << " swapped");
           std::unique_ptr<BeersTestLp> other =
               conformanceSolver(target);
@@ -3597,7 +3409,7 @@ struct EditScript {
 // sense, offset; A as a set of entries per column).
 void requireHoldsModel(const BeersTestLp& be, const LpModel& model) {
   LpModel held;
-  REQUIRE(be.getModel(held) == LpReturn::kOk);
+  REQUIRE(BeersObjectLp::fromHighsLp(be.highs().getLp(), held) == LpReturn::kOk);
   REQUIRE(held.num_col == model.num_col);
   REQUIRE(held.num_row == model.num_row);
   REQUIRE(held.sense == model.sense);
@@ -3621,8 +3433,8 @@ void requireHoldsModel(const BeersTestLp& be, const LpModel& model) {
 }
 
 // A warm re-solve after edits reaches what a fresh instance of the same
-// backend reaches on the edited model, solved from scratch.
-void requireMatchesScratch(BeersTestLp& be, LpBackendKind kind,
+// LP reaches on the edited model, solved from scratch.
+void requireMatchesScratch(BeersTestLp& be, BeersLpSource kind,
                            const LpModel& model) {
   requireHoldsModel(be, model);
   LpSolveResult warm, cold;
@@ -3638,8 +3450,8 @@ void requireMatchesScratch(BeersTestLp& be, LpBackendKind kind,
 }
 
 TEST_CASE("LpIfaceConformanceEdits", "[lp_iface]") {
-  for (LpBackendKind kind : conformanceBackends()) {
-    INFO("backend " << lpBackendName(kind));
+  for (BeersLpSource kind : conformanceBackends()) {
+    INFO("backend " << beersLpSourceName(kind));
     {
       INFO("ranged");
       LpModel model = toModel(ifaceRangedLp());
@@ -3706,8 +3518,8 @@ TEST_CASE("LpIfaceConformanceEdits", "[lp_iface]") {
 }
 
 TEST_CASE("LpIfaceConformanceAddDelete", "[lp_iface]") {
-  for (LpBackendKind kind : conformanceBackends()) {
-    INFO("backend " << lpBackendName(kind));
+  for (BeersLpSource kind : conformanceBackends()) {
+    INFO("backend " << beersLpSourceName(kind));
     const LpModel base = toModel(ifaceAvgasLp());
     std::unique_ptr<BeersTestLp> be = conformanceSolver(kind);
     REQUIRE(be->loadModel(base) == LpReturn::kOk);
@@ -3932,8 +3744,8 @@ TEST_CASE("LpIfaceConformanceFarkas", "[lp_iface]") {
     // Ranged rows over the ranged fixture: r1 (z + w) forced above the box.
     cases.push_back({"ranged", ifaceRangedLp(), 1, 7.0, 9.0});
   }
-  for (LpBackendKind kind : conformanceBackends()) {
-    INFO("backend " << lpBackendName(kind));
+  for (BeersLpSource kind : conformanceBackends()) {
+    INFO("backend " << beersLpSourceName(kind));
     for (const Case& c : cases) {
       INFO("case " << c.name);
       std::unique_ptr<BeersTestLp> be = conformanceSolver(kind);
@@ -3953,7 +3765,7 @@ TEST_CASE("LpIfaceConformanceFarkas", "[lp_iface]") {
       REQUIRE(be->getFarkasRay(has_ray, w) == LpReturn::kOk);
       REQUIRE(has_ray);
       LpModel model;
-      REQUIRE(be->getModel(model) == LpReturn::kOk);
+      REQUIRE(BeersObjectLp::fromHighsLp(be->highs().getLp(), model) == LpReturn::kOk);
       requireFarkasProof(model, w);
     }
     // Cold with presolve: a ray may be absent, never a wrong one.
@@ -3970,7 +3782,7 @@ TEST_CASE("LpIfaceConformanceFarkas", "[lp_iface]") {
     REQUIRE(w.dim == be->numRows());
     if (has_ray) {
       LpModel model;
-      REQUIRE(be->getModel(model) == LpReturn::kOk);
+      REQUIRE(BeersObjectLp::fromHighsLp(be->highs().getLp(), model) == LpReturn::kOk);
       requireFarkasProof(model, w);
     } else {
       REQUIRE(w.count == 0);
@@ -3993,7 +3805,7 @@ void requireSparseConsistent(const LpSparseVector& v, LpIndex dim) {
     if (!listed[i]) REQUIRE(v.array[i] == 0.0);
 }
 
-// When the backend holds a factorization it describes the current basis and
+// When the LP holds a factorization it describes the current basis and
 // matrix: the header lists the basic variables and B^{-1} B = I with B's
 // columns from the current [A I].  Returns whether it held one.
 bool requireFactorizationCurrent(BeersTestLp& be) {
@@ -4010,7 +3822,7 @@ bool requireFactorizationCurrent(BeersTestLp& be) {
       REQUIRE(be.rowBasisStatus(head[p] - n) == LpBasisStatus::kBasic);
   }
   LpModel model;
-  REQUIRE(be.getModel(model) == LpReturn::kOk);
+  REQUIRE(BeersObjectLp::fromHighsLp(be.highs().getLp(), model) == LpReturn::kOk);
   LpSparseVector binv;
   for (LpIndex p = 0; p < m; p++) {
     REQUIRE(be.basisInverseRow(p, binv) == LpReturn::kOk);
@@ -4040,8 +3852,8 @@ TEST_CASE("LpIfaceConformanceTableau", "[lp_iface]") {
                               {"rowkinds", ifaceRowKindsLp()},
                               {"avgas", ifaceAvgasLp()},
                               {"adlittle", ifaceAdlittle()}};
-  for (LpBackendKind kind : conformanceBackends()) {
-    INFO("backend " << lpBackendName(kind));
+  for (BeersLpSource kind : conformanceBackends()) {
+    INFO("backend " << beersLpSourceName(kind));
     for (const Fixture& f : fixtures) {
       INFO("fixture " << f.name);
       std::unique_ptr<BeersTestLp> be = conformanceSolver(kind);
@@ -4060,7 +3872,7 @@ TEST_CASE("LpIfaceConformanceTableau", "[lp_iface]") {
       REQUIRE(header != nullptr);
       const std::vector<LpIndex> head(header, header + m);
       LpModel model;
-      REQUIRE(be->getModel(model) == LpReturn::kOk);
+      REQUIRE(BeersObjectLp::fromHighsLp(be->highs().getLp(), model) == LpReturn::kOk);
       // The header lists the basic variables, each once.
       std::vector<LpIndex> position(n + m, -1);
       for (LpIndex p = 0; p < m; p++) {
@@ -4140,7 +3952,7 @@ TEST_CASE("LpIfaceConformanceTableau", "[lp_iface]") {
                   1e-9 * (1 + std::fabs(tableau[p][j])));
         }
       }
-      if (be->hasCapability(kLpCapabilityDualEdgeWeights)) {
+      {
         const double* weights = be->dualEdgeWeights();
         REQUIRE(weights != nullptr);
         for (LpIndex p = 0; p < m; p++) REQUIRE(weights[p] > 0.0);
@@ -4190,8 +4002,8 @@ TEST_CASE("LpIfaceConformanceTableau", "[lp_iface]") {
 TEST_CASE("LpIfaceConformanceLimits", "[lp_iface]") {
   const LpModel big = toModel(ifaceMpsLp("25fv47"));
   const LpModel small = toModel(ifaceAdlittle());
-  for (LpBackendKind kind : conformanceBackends()) {
-    INFO("backend " << lpBackendName(kind));
+  for (BeersLpSource kind : conformanceBackends()) {
+    INFO("backend " << beersLpSourceName(kind));
     LpSolveRequest cold;
     cold.start = LpStart::kCold;
     cold.presolve = LpToggle::kOff;
@@ -4227,22 +4039,6 @@ TEST_CASE("LpIfaceConformanceLimits", "[lp_iface]") {
         LpSolveResult result;
         REQUIRE(be->solve(LpSolveRequest(), result) == LpReturn::kOk);
         REQUIRE(result.status == LpStatus::kOptimal);
-        // Where barrier counts all its work, a work limit bounds it too.
-        if (be->hasCapability(kLpCapabilityBarrier) &&
-            be->countsAllWork(LpMethod::kBarrier)) {
-          REQUIRE(be->honoursWorkLimit(LpMethod::kBarrier));
-          LpSolveRequest bar;
-          bar.start = LpStart::kCold;
-          bar.method = LpMethod::kBarrier;
-          LpSolveResult bar_full;
-          REQUIRE(be->solve(bar, bar_full) == LpReturn::kOk);
-          REQUIRE(bar_full.status == LpStatus::kOptimal);
-          REQUIRE(bar_full.ipm_iterations > 0);
-          bar.work_limit = bar_full.work / 3;
-          REQUIRE(be->solve(bar, result) != LpReturn::kError);
-          REQUIRE(result.status == LpStatus::kWorkLimit);
-          REQUIRE(result.work >= bar.work_limit * 0.99);
-        }
       } else {
         REQUIRE(be->loadModel(big) == LpReturn::kOk);
         LpSolveRequest finite = cold;
@@ -4349,29 +4145,26 @@ TEST_CASE("LpIfaceConformanceLimits", "[lp_iface]") {
 TEST_CASE("LpIfaceConformanceMethods", "[lp_iface]") {
   const HighsLp lp = ifaceAdlittle();
   const double reference = referenceObjective(lp);
-  for (LpBackendKind kind : conformanceBackends()) {
-    INFO("backend " << lpBackendName(kind));
+  for (BeersLpSource kind : conformanceBackends()) {
+    INFO("backend " << beersLpSourceName(kind));
     std::unique_ptr<BeersTestLp> be = conformanceSolver(kind);
     REQUIRE(be->loadModel(toModel(lp)) == LpReturn::kOk);
     LpSolveRequest request;
     request.start = LpStart::kCold;
     LpSolveResult result;
-    if (be->hasCapability(kLpCapabilityPrimalSimplex)) {
+    {
       request.method = LpMethod::kPrimalSimplex;
       REQUIRE(be->solve(request, result) == LpReturn::kOk);
       REQUIRE(result.status == LpStatus::kOptimal);
       REQUIRE(closeRel(result.objective, reference, 1e-7));
       requireOptimalSolution(*be, 1e-6);
     }
-    if (be->hasCapability(kLpCapabilityBarrier)) {
+    {
       request.method = LpMethod::kBarrier;
       const LpToggle crossovers[] = {LpToggle::kDefault, LpToggle::kOn,
                                      LpToggle::kOff};
       for (LpToggle crossover : crossovers) {
         INFO("crossover " << int(crossover));
-        if (crossover != LpToggle::kDefault &&
-            !be->hasCapability(kLpCapabilityCrossover))
-          continue;
         request.crossover = crossover;
         REQUIRE(be->solve(request, result) == LpReturn::kOk);
         REQUIRE(result.ipm_iterations > 0);
@@ -4384,21 +4177,12 @@ TEST_CASE("LpIfaceConformanceMethods", "[lp_iface]") {
         }
       }
     }
-    // A method the backend lacks is refused before any work.
-    if (!be->hasCapability(kLpCapabilityFirstOrder)) {
-      request = LpSolveRequest();
-      request.method = LpMethod::kFirstOrder;
-      const double effort = be->effort();
-      REQUIRE(be->solve(request, result) == LpReturn::kError);
-      REQUIRE(result.native_status == -1);
-      REQUIRE(be->effort() == effort);
-    }
   }
 }
 
 TEST_CASE("LpIfaceConformanceClone", "[lp_iface]") {
-  for (LpBackendKind kind : conformanceBackends()) {
-    INFO("backend " << lpBackendName(kind));
+  for (BeersLpSource kind : conformanceBackends()) {
+    INFO("backend " << beersLpSourceName(kind));
     std::unique_ptr<BeersTestLp> be = conformanceSolver(kind);
     LpSettings settings;
     settings.presolve = LpToggle::kOff;
@@ -4414,14 +4198,12 @@ TEST_CASE("LpIfaceConformanceClone", "[lp_iface]") {
       REQUIRE(be->effort() == 0.0);
     std::unique_ptr<BeersTestLp> copy = be->clone();
     REQUIRE(copy != nullptr);
-    REQUIRE(copy->kind() == be->kind());
     REQUIRE(copy->effort() == 0.0);
     REQUIRE(copy->dualFeasibilityTolerance() == 1e-8);
     LpModel a, b;
-    REQUIRE(be->getModel(a) == LpReturn::kOk);
-    REQUIRE(copy->getModel(b) == LpReturn::kOk);
+    REQUIRE(BeersObjectLp::fromHighsLp(be->highs().getLp(), a) == LpReturn::kOk);
+    REQUIRE(BeersObjectLp::fromHighsLp(copy->highs().getLp(), b) == LpReturn::kOk);
     requireHoldsModel(*copy, a);
-    requireViewsMatchQueries(*copy);
     // Same basis: the clone's warm solve takes no iteration.
     REQUIRE(copy->basisValid());
     LpSolveResult copy_result;
@@ -4449,8 +4231,8 @@ TEST_CASE("LpIfaceConformanceClone", "[lp_iface]") {
 TEST_CASE("LpIfaceConformanceThreads", "[lp_iface]") {
   const LpModel model = toModel(ifaceAdlittle());
   const double reference = referenceObjective(ifaceAdlittle());
-  for (LpBackendKind kind : conformanceBackends()) {
-    INFO("backend " << lpBackendName(kind));
+  for (BeersLpSource kind : conformanceBackends()) {
+    INFO("backend " << beersLpSourceName(kind));
     for (int fixed = 0; fixed < 2; fixed++) {
       std::unique_ptr<BeersTestLp> be = conformanceSolver(kind);
       LpSettings settings;
@@ -4471,8 +4253,8 @@ TEST_CASE("LpIfaceConformanceThreads", "[lp_iface]") {
 
 // An LP without columns: optimal iff every row admits 0.
 TEST_CASE("LpIfaceConformanceEmptyModel", "[lp_iface]") {
-  for (LpBackendKind kind : conformanceBackends()) {
-    INFO("backend " << lpBackendName(kind));
+  for (BeersLpSource kind : conformanceBackends()) {
+    INFO("backend " << beersLpSourceName(kind));
     for (int infeasible = 0; infeasible < 2; infeasible++) {
       std::unique_ptr<BeersTestLp> be = conformanceSolver(kind);
       LpModel model;
@@ -4499,7 +4281,6 @@ TEST_CASE("LpIfaceConformanceEmptyModel", "[lp_iface]") {
     REQUIRE(be->loadModel(nothing) == LpReturn::kOk);
     REQUIRE(be->numCols() == 0);
     REQUIRE(be->numRows() == 0);
-    requireViewsMatchQueries(*be);
   }
 }
 
@@ -4509,8 +4290,8 @@ TEST_CASE("LpIfaceConformanceEmptyModel", "[lp_iface]") {
 // restores the LP.  A crossing far below the tolerance still solves.
 TEST_CASE("LpIfaceConformanceCrossedBounds", "[lp_iface]") {
   const LpModel base = toModel(ifaceRangedLp());
-  for (LpBackendKind kind : conformanceBackends()) {
-    INFO("backend " << lpBackendName(kind));
+  for (BeersLpSource kind : conformanceBackends()) {
+    INFO("backend " << beersLpSourceName(kind));
     auto requireCrossedVerdict = [](BeersTestLp& be) {
       const double effort = be.effort();
       LpSolveResult result;
@@ -4538,7 +4319,6 @@ TEST_CASE("LpIfaceConformanceCrossedBounds", "[lp_iface]") {
     REQUIRE(be->rowLowerData()[1] == 5.0);
     REQUIRE(be->rowUpperData()[1] == 4.0);
     REQUIRE(be->rowLowerData()[4] == -9.0);
-    requireViewsMatchQueries(*be);
     requireCrossedVerdict(*be);
     // The verdict holds while the row stays crossed (another edit).
     const LpIndex c0 = 0;
@@ -4587,7 +4367,7 @@ TEST_CASE("LpIfaceConformanceCrossedBounds", "[lp_iface]") {
     REQUIRE(tiny->solve(LpSolveRequest(), result) == LpReturn::kOk);
     REQUIRE(result.status == LpStatus::kOptimal);
     REQUIRE(closeRel(result.objective, optimum, 1e-8));
-    // Both backends snap it (to the integer end, 4) and show that, so a
+    // Both LPs snap it (to the integer end, 4) and show that, so a
     // later, tighter tolerance finds nothing crossed.
     REQUIRE(tiny->rowLowerData()[0] == 4.0);
     REQUIRE(tiny->rowUpperData()[0] == 4.0);
@@ -4607,8 +4387,8 @@ TEST_CASE("LpIfaceConformanceInvalidBounds", "[lp_iface]") {
       {kLpInf, kLpInf}, {kLpInf, -kLpInf}, {1e25, 5.0}, {5.0, -1e20}};
   REQUIRE(lpBoundsValid(-kLpInf, kLpInf));
   REQUIRE(lpBoundsValid(5.0, 4.0));  // crossed but finite: valid input
-  for (LpBackendKind kind : conformanceBackends()) {
-    INFO("backend " << lpBackendName(kind));
+  for (BeersLpSource kind : conformanceBackends()) {
+    INFO("backend " << beersLpSourceName(kind));
     for (const auto& p : pairs) {
       INFO("bounds [" << p[0] << ", " << p[1] << "]");
       REQUIRE(!lpBoundsValid(p[0], p[1]));
@@ -4652,8 +4432,8 @@ TEST_CASE("LpIfaceConformanceInvalidBounds", "[lp_iface]") {
 TEST_CASE("LpIfaceConformanceIndexRange", "[lp_iface]") {
   const LpModel model = toModel(ifaceRangedLp());
   const LpIndex n = model.num_col, m = model.num_row;
-  for (LpBackendKind kind : conformanceBackends()) {
-    INFO("backend " << lpBackendName(kind));
+  for (BeersLpSource kind : conformanceBackends()) {
+    INFO("backend " << beersLpSourceName(kind));
     std::unique_ptr<BeersTestLp> be = conformanceSolver(kind);
     REQUIRE(be->loadModel(model) == LpReturn::kOk);
     LpSolveResult result;
@@ -4684,12 +4464,6 @@ TEST_CASE("LpIfaceConformanceIndexRange", "[lp_iface]") {
       REQUIRE((be->numCols() == n && be->numRows() == m));
       REQUIRE(be->addCols(1, &one, &zero, &one, 1, &start, &bad_rows[k],
                           &one) == LpReturn::kError);
-      REQUIRE((be->numCols() == n && be->numRows() == m));
-      std::vector<LpIndex> index;
-      std::vector<double> value;
-      REQUIRE(be->getColumn(bad_cols[k], index, value) == LpReturn::kError);
-      REQUIRE((be->numCols() == n && be->numRows() == m));
-      REQUIRE(be->getRow(bad_rows[k], index, value) == LpReturn::kError);
       REQUIRE((be->numCols() == n && be->numRows() == m));
       LpSparseVector v;
       REQUIRE(be->basisInverseRow(bad_rows[k], v) == LpReturn::kError);
@@ -4760,7 +4534,7 @@ TEST_CASE("LpIfaceConformanceIndexRange", "[lp_iface]") {
 }
 
 // A warm re-solve after crossing a column or a row is kInfeasible with no
-// iterations, on factory instances of every backend and on the HiGHS
+// iterations, on factory instances of every LP and on the HiGHS
 // optimizeLp entry.
 void requireWarmCrossedVerdict(BeersTestLp& be, int what) {
   LpSolveRequest request;
@@ -4799,9 +4573,9 @@ void requireWarmCrossedVerdict(BeersTestLp& be, int what) {
 
 TEST_CASE("LpIfaceConformanceCrossedBoundsWarm", "[lp_iface]") {
   const LpModel model = toModel(ifaceRangedLp());
-  for (LpBackendKind kind : conformanceBackends()) {
+  for (BeersLpSource kind : conformanceBackends()) {
     for (int what = 0; what < 2; what++) {
-      INFO("backend " << lpBackendName(kind) << (what ? " row" : " column"));
+      INFO("backend " << beersLpSourceName(kind) << (what ? " row" : " column"));
       std::unique_ptr<BeersTestLp> be = conformanceSolver(kind);
       REQUIRE(be->loadModel(model) == LpReturn::kOk);
       requireWarmCrossedVerdict(*be, what);
@@ -4811,12 +4585,12 @@ TEST_CASE("LpIfaceConformanceCrossedBoundsWarm", "[lp_iface]") {
   // addition carry.
   for (int what = 0; what < 2; what++) {
     INFO("HiGHS optimizeLp entry" << (what ? " row" : " column"));
-    std::unique_ptr<BeersTestLp> be = makeBackend(BeersTestEntry::kOptimizeLp);
+    std::unique_ptr<BeersTestLp> be = makeEntryLp(BeersTestEntry::kOptimizeLp);
     REQUIRE(be->loadModel(model) == LpReturn::kOk);
     requireWarmCrossedVerdict(*be, what);
   }
   {
-    std::unique_ptr<BeersTestLp> be = makeBackend(BeersTestEntry::kOptimizeLp);
+    std::unique_ptr<BeersTestLp> be = makeEntryLp(BeersTestEntry::kOptimizeLp);
     REQUIRE(be->loadModel(model) == LpReturn::kOk);
     LpSolveRequest request;
     request.presolve = LpToggle::kOff;
@@ -4844,7 +4618,7 @@ TEST_CASE("LpIfaceConformanceCrossedBoundsWarm", "[lp_iface]") {
 
 // A row-wise HighsLp built by hand, with the matrix's own num_col_ /
 // num_row_ left unset (as the follower recession check builds its direction
-// LP): Highs::passModel takes the dimensions from the LP, so every backend's
+// LP): Highs::passModel takes the dimensions from the LP, so every LP's
 // load must too.  Before stage 5b fromHighsLp transposed with the matrix's
 // zero dimensions, dropped every entry, and CPLEX refused the load.
 TEST_CASE("LpIfaceConformanceRowwiseHighsLp", "[lp_iface]") {
@@ -4870,8 +4644,8 @@ TEST_CASE("LpIfaceConformanceRowwiseHighsLp", "[lp_iface]") {
   REQUIRE(BeersObjectLp::fromHighsLp(lp, model) == LpReturn::kOk);
   REQUIRE(model.consistent());
   REQUIRE(model.a_value.size() == 4);
-  for (LpBackendKind kind : conformanceBackends()) {
-    INFO("backend " << lpBackendName(kind));
+  for (BeersLpSource kind : conformanceBackends()) {
+    INFO("backend " << beersLpSourceName(kind));
     std::unique_ptr<BeersTestLp> be = conformanceSolver(kind);
     REQUIRE(be->loadLp(lp) != LpReturn::kError);
     REQUIRE(be->numNonzeros() == 4);
@@ -4890,7 +4664,7 @@ TEST_CASE("LpIfaceConformanceRowwiseHighsLp", "[lp_iface]") {
 
 // An infeasible LP whose barrier iterates diverge: 20 random rows
 // a_i x <= b_i on a box and their sum >= sum b_i + 1.  With no cutoff in
-// the request, no backend may report kObjectiveCutoff.  CPLEX's barrier
+// the request, no LP may report kObjectiveCutoff.  CPLEX's barrier
 // stops with CPX_STAT_ABORT_DUAL_OBJ_LIM when its objective leaves
 // CPX_PARAM_BAROBJRNG (the stage 5b review saw it on 14 of 56 forced M7
 // recoveries on eil33-2_0_100); that is no certificate and maps to kUnknown.
@@ -4938,8 +4712,8 @@ static LpModel divergingInfeasibleLp() {
 TEST_CASE("LpIfaceConformanceBarrierNoSpuriousCutoff", "[lp_iface]") {
   const LpToggle crossovers[] = {LpToggle::kOff, LpToggle::kOn};
   const LpToggle presolves[] = {LpToggle::kOff, LpToggle::kOn};
-  for (LpBackendKind kind : conformanceBackends()) {
-    INFO("backend " << lpBackendName(kind));
+  for (BeersLpSource kind : conformanceBackends()) {
+    INFO("backend " << beersLpSourceName(kind));
     for (LpToggle crossover : crossovers)
       for (LpToggle presolve : presolves) {
         INFO("crossover " << int(crossover) << " presolve " << int(presolve));

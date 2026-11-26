@@ -52,7 +52,7 @@ static int64_t lastRunIters(const LpSolveResult& result) {
 }
 
 // One cleanup solve: the remaining wall time and, under the worker's clamp,
-// its work deadline.  Both are per solve; the backend converts them for its
+// its work deadline.  Both are per solve; the LP converts them for its
 // own clocks and restores its configuration afterwards.
 //
 // Wall time: worker.lp is a separate persistent LP with no deadline of its
@@ -733,7 +733,7 @@ double HighsLambdaCleanupWorker::ticks() const {
   return ticks_retired + lpEffort();
 }
 
-// (Re)build the worker's LP: a fresh instance from the default backend,
+// (Re)build the worker's LP: a fresh instance from a solver object,
 // configured for warm re-solves under cost/bound changes, holding the
 // closure system.  `iteration_limit` is the simplex iteration limit of every
 // solve (kLpCountInf: none).  False when no LP could be set up (the worker
@@ -776,7 +776,7 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
   // Presolve off keeps the warm basis meaningful across cost/bound changes.
   settings.presolve = LpToggle::kOff;
   // Serial, on whichever thread solves: an instance may be built on one
-  // thread and solved on another, so the backend fits it at solve time.
+  // thread and solved on another, so the LP fits it at solve time.
   settings.threads = LpThreads::kSerial;
   settings.iteration_limit = iteration_limit;
   if (lp.configure(settings) == LpReturn::kError) {
@@ -982,11 +982,11 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   worker.trace_depth = -1;
   auto traceEdits = [&](const char* tag, bool two) { trace.edits(tag, sc.idx, sc.v1, sc.v2, two); };
   // Send only the entries that changed since the last call, through the
-  // interface's set-form edits (every backend).
+  // interface's set-form edits (every LP).
   const bool profile = stats_on;
   if (profile) ++sparse_calls_;
-  // Every solve is the backend's full solve with its final status checks
-  // (Highs::run() on the HiGHS backend); only the edits before it differ.
+  // Every solve is the LP's full solve with its final status checks
+  // (Highs::run() on the solver object); only the edits before it differ.
   auto solve = [&](LpStart start, LpSolveResult& out,
                    char kind) -> LpReturn {
     const double start_time = profile ? mipdata.mipsolver.timer_.read() : 0.0;

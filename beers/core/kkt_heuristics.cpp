@@ -2371,7 +2371,7 @@ namespace beers
         //
         // The fraction was 0.25 while PADM work counted only factor ticks.
         // Since 2026-11 the measure also charges PRICE/CHUZC/CHUZR scan work
-        // (the block work of the LP backend), so a policy second is a wall second on
+        // (the block clock of the block LPs), so a policy second is a wall second on
         // scan-heavy blocks too, and 0.25 no longer bought the wall the
         // probe was sized for: nursesched-sprint02_0_100's first
         // alternation (a 3523 x 10250 1st block, 15450 iterations) was cut
@@ -4182,7 +4182,7 @@ namespace beers
         catch (const std::exception&) { ok = false; }
         if (tick_mode && effort_used)
           // A policy admission charge also bounds repeated zero-pivot services.
-          // It is not a calibration of wall time or a cross-backend unit.
+          // It is not a calibration of wall time or a cross-solver unit.
           *effort_used = Real((g->ticks_used() + kUserCertFixedTicks)
                              / det_ticks_per_sec());
         m.user_greedy_->set_tick_budget(0.0);

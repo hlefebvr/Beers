@@ -28,9 +28,9 @@ inline uint64_t lpBasisStatusHash(const LpBasis& basis) {
 }
 
 // One engine state as the routes hold it (live, saved, cached, kept).
-// The backend drives the engine through engine() (solve, derive, tags);
+// The LP drives the engine through engine() (solve, derive, tags);
 // the generic accessors below forward to it.  Its status mapping matches
-// the standard solver's (a fixed nonbasic reports kLower/kUpper by the sign
+// the solver object's (a fixed nonbasic reports kLower/kUpper by the sign
 // of its dual, rows with the flipped row-dual sign, as a dual simplex that
 // reports row duals with the interface's sign does), so bases from either
 // side hash alike.  Basis-matrix exports use the native logical
@@ -45,7 +45,7 @@ class BeersLpNodeState {
   beers::lp::Engine* engine() const { return engine_.get(); }
   // The basis, with this state's checkpoint tag in the payload under
   // `payload_kind` (the routes' payload kind).
-  void getBasis(LpBasis& basis, LpBackendKind payload_kind) const {
+  void getBasis(LpBasis& basis, BeersLpSource payload_kind) const {
     fillBasis(basis, payload_kind);
   }
   bool sameBasis(const LpBasis& basis) const {
@@ -150,7 +150,7 @@ class BeersLpNodeState {
         return LpBasisStatus::kLower;
     }
   }
-  void fillBasis(LpBasis& basis, LpBackendKind payload_kind) const {
+  void fillBasis(LpBasis& basis, BeersLpSource payload_kind) const {
     basis.clear();
     const int n = numCols(), m = numRows();
     basis.col_status.resize(size_t(n));
@@ -204,10 +204,10 @@ class BeersLpNodeState {
                       : engine_->hasState();
     // Checkpoint tag: {serial, generation}, in the payload tags under the
     // routes' payload kind.  tags[0] <= -2 never matches a standard
-    // backend's own payload tag, so a standard backend that is handed the
+    // LP's own payload tag, so a solver object that is handed the
     // basis ignores it (and keeps it in its basis, through which the tree's
     // stored bases bring it back).
-    basis.payload_backend = payload_kind;
+    basis.payload_source = payload_kind;
     basis.payload_tags[0] = -2 - static_cast<int64_t>(engine_->serial());
     basis.payload_tags[1] = static_cast<int64_t>(engine_->generation());
   }

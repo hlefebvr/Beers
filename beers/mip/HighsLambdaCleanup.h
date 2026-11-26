@@ -264,7 +264,7 @@ struct HighsLambdaCleanup {
   HighsRelaxedStat<double> time_ = 0.0;
   // Collected only when BEERS_LAMBDA_CLEANUP_STATS is set.  Disjoint from
   // main-node LP timing: update_time_ is description/options
-  // work after worker construction; solve_time_ includes the backend's
+  // work after worker construction; solve_time_ includes the LP's
   // full solve and final validation for warm/cold/probe solves.
   // Their sum excludes construction, scoring, and result extraction.
   HighsRelaxedStat<double> update_time_ = 0.0;

@@ -516,7 +516,7 @@ int childKkt(const std::string& mask, const std::string& path,
   options.time_limit(300);
   options.threads(threads);
   // The leaf-recovery scenario is pinned on the tree that follows the
-  // standard solver's root vertex.
+  // solver object's root vertex.
   if (standardRoot) options.add_highs_option("bilevel_node_lp_cold_solves", "off");
   // The parallel case's mip-lp model has pairs and integer columns, which
   // keep the serial tree unless the run asks for the parallel one by name.

@@ -5,7 +5,7 @@
 // auxiliary LP therefore ran at -j 1 and failed silently on every call at
 // -j >= 2 (the lambda-cleanup LP and the SD root aggregation probe).
 // Every auxiliary LP now runs on the solver-neutral LP interface with
-// LpSettings::threads = LpThreads::kSerial, which the HiGHS backend applies
+// LpSettings::threads = LpThreads::kSerial, which the solver object applies
 // at each solve as threads = auxiliarySolveThreads(), parallel = off.  It
 // must succeed on every kind of thread an auxiliary solve can run on: the
 // thread of the outer solve, a worker of its scheduler, and a fresh
@@ -52,7 +52,7 @@ struct AuxOutcome {
   bool set_up = false;    // created, configured and loaded
   LpReturn call = LpReturn::kError;
   bool optimal = false;
-  HighsInt threads = -1;  // the backend's `threads` option after the solve
+  HighsInt threads = -1;  // the LP's `threads` option after the solve
   std::string parallel;   // and its `parallel` option
 };
 

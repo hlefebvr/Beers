@@ -53,7 +53,7 @@ void entry(Data& d, int row, int col, double value) {
 
 // Every check runs twice: with the run's default controls (the node-LP
 // engine answers the direction LP) and with bilevel_node_lp_follower_check
-// off (the standard solver); both must reach the same verdict.
+// off (the object's own solve); both must reach the same verdict.
 Result run(const Data& d) {
   beers::core::FeatureControlFields standard;
   standard.bilevel_node_lp_follower_check = false;
@@ -62,7 +62,7 @@ Result run(const Data& d) {
   const Result routed = beers::core::check_follower_unboundedness(
       d, 1, Clock::now() + std::chrono::seconds(5));
   check(routed.outcome == plain.outcome && routed.lp_solved == plain.lp_solved,
-        "engine and standard solver reach the same verdict (" +
+        "engine and object's own solve reach the same verdict (" +
             routed.reason + " / " + plain.reason + ")");
   return routed;
 }

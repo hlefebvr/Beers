@@ -132,7 +132,7 @@ namespace beers
       Real max_primal_infeasibility() const;
       /// Cumulative deterministic work of this block's solves: update
       /// ticks, build ticks, scan entries, LP presolve and postsolve
-      /// units, as priced for block solves by the LP backend.
+      /// units, as priced for block solves by the block LP.
       double work() const;
       /// The point a MIP solve is seeded with (the previous optimal one).
       const RealVector& mip_start() const { return mip_start_; }

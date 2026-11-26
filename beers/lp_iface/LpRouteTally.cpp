@@ -191,8 +191,8 @@ const char* lpRouteRefusalName(LpRouteRefusal rule) {
       return "method";
     case LpRouteRefusal::kStart:
       return "start";
-    case LpRouteRefusal::kBackend:
-      return "backend";
+    case LpRouteRefusal::kObjectSolve:
+      return "object solve";
     case LpRouteRefusal::kIterationLimit:
       return "iteration limit";
     case LpRouteRefusal::kTimeLimit:

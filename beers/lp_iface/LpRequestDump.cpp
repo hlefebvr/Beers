@@ -285,7 +285,7 @@ static void encodeRequest(const LpRequestDumpFile& d, Out& o) {
   o.str(d.class_name);
   o.i64(d.occurrence);
   o.i64(d.serial);
-  o.u8(uint8_t(d.backend));
+  o.u8(uint8_t(d.source));
   o.u8(uint8_t(q.start));
   o.u8(uint8_t(q.method));
   o.u8(uint8_t(d.resolved_method));
@@ -314,7 +314,7 @@ static void decodeRequest(In& in, LpRequestDumpFile& d) {
   d.class_name = in.str();
   d.occurrence = in.i64();
   d.serial = in.i64();
-  d.backend = LpBackendKind(in.u8());
+  d.source = BeersLpSource(in.u8());
   q.start = LpStart(in.u8());
   q.method = LpMethod(in.u8());
   d.resolved_method = LpMethod(in.u8());
@@ -625,7 +625,7 @@ static void dumpBefore(const BeersDumpSource& src, const LpSolveRequest& request
   d.interrupt_set = request.interrupt != nullptr;
   {
     const Highs& h = src.lp->highs();
-    d.backend = LpBackendKind::kDefault;
+    d.source = BeersLpSource::kDefault;
     d.resolved_method =
         BeersObjectLp::effectiveMethodOf(h.getOptions(), request.method);
     d.effort_at_start = src.lp->effort();
@@ -656,7 +656,7 @@ static void dumpBefore(const BeersDumpSource& src, const LpSolveRequest& request
     captureOptions(h.getOptions(), !src.lp->runEntry(), d);
   }
   d.provenance = std::string("BEERS_LP_DUMP=") + config().value +
-                 " backend=" + lpBackendName(d.backend);
+                 " source=" + beersLpSourceName(d.source);
   const std::string path = pathFor(ticket);
   std::string error;
   if (!lpRequestDumpWrite(path, d, &error)) {

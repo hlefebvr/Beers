@@ -604,7 +604,7 @@ BilevelGreedy::ensure_hpr_model()
           const Index n_ll   = data_.ll_num_primal_constraints;
           const Index n_prim = data_.num_primal_vars;
           {
-              // silent, one thread, presolve at the backend's default
+              // silent, one thread, presolve at the solver object's default
               fc_hpr_ = ::beers::util::make_aux_lp(
                 ::beers::util::aux_lp_settings(1, /*presolve_off=*/false),
                 *host_, ::beers::util::AuxLpOwner::kCompletion);
@@ -704,7 +704,7 @@ BilevelGreedy::optimize(BeersObjectLp& m, double time_limit,
           t.ticks += m.effort() - t0;
           t.secs += result.seconds;
           if (result.status == LpStatus::kWorkLimit) ++t.work_stops;
-          if (result.route != LpSolveRoute::kStandard) ++t.specialised;
+          if (result.route != LpSolveRoute::kObject) ++t.specialised;
           return ::beers::util::aux_lp_exit_code(m, result, "greedy");
         }
 
@@ -1058,7 +1058,7 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
                   lp.a_matrix_.start_.push_back(
                     HighsInt(lp.a_matrix_.index_.size()));
                 }
-              // silent, one thread, presolve at the backend's default
+              // silent, one thread, presolve at the solver object's default
               dual_lp_ = ::beers::util::make_aux_lp(
                 ::beers::util::aux_lp_settings(1, /*presolve_off=*/false),
                 *host_, ::beers::util::AuxLpOwner::kCompletion);

@@ -43,9 +43,9 @@
 // is evicted.
 //
 // The store reads the route's live and saved states and its workspace
-// (constructor references) for the memory check.  Const backend queries
+// (constructor references) for the memory check.  Const LP queries
 // may record into the store (getBasis remembers the live state): it is the
-// backend's cache, not part of its logical state.
+// LP's cache, not part of its logical state.
 #ifndef LP_IFACE_BEERS_LP_START_STORE_H_
 #define LP_IFACE_BEERS_LP_START_STORE_H_
 

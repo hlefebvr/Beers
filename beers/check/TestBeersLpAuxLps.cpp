@@ -5,7 +5,7 @@
 // dual completion LP of the user-heuristic services
 // (bilevel_node_lp_user_duals).  Each
 // case runs the request sequence of its site on the engine and on the
-// standard solver and compares the answers, and checks the factory's
+// object's own solve and compares the answers, and checks the factory's
 // control and the tally row of the owner.
 // Available under the MIT License; see LICENSE.
 #include <algorithm>
@@ -57,7 +57,7 @@ LpSolveResult solve(BeersObjectLp& lp, LpSolveRequest r) {
   LpSolveResult result;
   // A declined request comes back unanswered with call status kError.
   check(lp.solve(r, result) != LpReturn::kError ||
-            result.route == LpSolveRoute::kDeclined,
+            result.route == LpSolveRoute::kUnanswered,
         "solve call");
   return result;
 }
@@ -65,7 +65,7 @@ LpSolveResult solve(BeersObjectLp& lp, LpSolveRequest r) {
 // The Kelley closure: the HPR loaded once (presolve off), a first solve
 // from no basis, then rounds that append rows cutting off the current
 // point and re-solve under the closure's work deadline.  The engine and
-// the standard solver get the same rows (cut at the standard solver's
+// the object's own solve get the same rows (cut at the solver object's
 // point) and must agree on every status and objective.
 void strategyCuts() {
   using namespace beers::util;
@@ -103,7 +103,7 @@ void strategyCuts() {
       plain.work_deadline = reference->effort() + 1e12;
       const LpSolveResult b = solve(*reference, plain);
       check(d.offered == 1 && d.unshaped == 0, label + ": offered");
-      // The rows of the sequence may make an LP that the standard solver
+      // The rows of the sequence may make an LP that the object's own solve
       // cannot settle (kUnknown): the sequence ends there.
       if (b.status == LpStatus::kUnknown) break;
       check(a.status == b.status, label + ": status");
@@ -144,7 +144,7 @@ void strategyCuts() {
 // bound replaced by -1 or 1) maximised over the box, presolve on, dual
 // simplex, `threads` fixed; and LPs over bounds alone (no rows), bounded
 // and unbounded.  The engine (make_owned_lp with the control on) and the
-// standard solver (control off) must agree on status, objective and the
+// object's own solve (control off) must agree on status, objective and the
 // optimal values' objective.
 void followerCheck() {
   using namespace beers::util;
@@ -238,7 +238,7 @@ void followerCheck() {
 // every completion sets the bounds of every column (a block of columns
 // fixed at a point, the rest at their box, some pinned at 0) and solves
 // once on a thread of its own, under a work limit.  The engine and the
-// standard solver must agree on every status; an Optimal answer's values
+// object's own solve must agree on every status; an Optimal answer's values
 // keep the fixed columns and the rows.
 void userDuals() {
   using namespace beers::util;
@@ -322,7 +322,7 @@ void userDuals() {
       ++optimal;
       const std::vector<double>& x = engine->colValues();
       // A fixed column the solve made basic carries the residual of its
-      // row solve (as on the standard solver).
+      // row solve (as on the object's own solve).
       for (LpIndex j = 0; j < fixed; ++j)
         check(near(x[size_t(j)], lb[size_t(j)], 1e-9),
               label + ": fixed column kept");
@@ -369,7 +369,7 @@ void factory() {
     auto lp = make_aux_lp(settings, controls, AuxLpOwner::kStrategyCuts);
     check(lp && routesOf(lp.get()) == nullptr &&
               aux_lp_hints(*lp) == uint32_t(kLpHintNone),
-          "factory: control off is the standard backend alone");
+          "factory: control off is the solver object alone");
     auto dvs = make_aux_lp(settings, controls, AuxLpOwner::kDvs);
     check(dvs && routesOf(dvs.get()) != nullptr,
           "factory: the heuristic LPs keep their own control");
@@ -379,7 +379,7 @@ void factory() {
   {
     auto lp = make_aux_lp(settings, controls, AuxLpOwner::kStrategyCuts);
     check(lp && routesOf(lp.get()) == nullptr,
-          "factory: the HiGHS simplex is the standard backend alone");
+          "factory: the HiGHS simplex is the solver object alone");
   }
   Highs host;
   host.setOptionValue("output_flag", false);

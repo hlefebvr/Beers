@@ -12,13 +12,13 @@
 // kLpHintBilevelRoot / kLpHintComplProbe) with the engine when a request is
 // engine-shaped (warm, dual simplex, no presolve,
 // no work limit except on heuristic-search node LPs (kLpHintDive), nothing
-// that needs the standard solver): the live engine state (live), the
+// that needs the object's own solve): the live engine state (live), the
 // state saved for restoreIterate (saved), the workspace the states share
 // (ws), the bound edit log since the last engine solve (dirty, with the
 // workspace's edit history for restored states), the checkpoint cache and
 // kept starts (store, BeersLpStartStore.h) and the deterministic effort the
-// engine's solves charge.  Declines fall back to the standard solver warm
-// from the engine's basis (abandon).
+// engine's solves charge.  A decline hands the engine's basis to the
+// solver object (abandon) and returns the request unanswered.
 #ifndef LP_IFACE_BEERS_LP_ROUTE_H_
 #define LP_IFACE_BEERS_LP_ROUTE_H_
 
@@ -48,9 +48,9 @@ struct BeersLpNodeStats {
   // Declines with no engine state loaded (the route's no-state slot).
   int64_t declined_no_state = 0;
   int64_t finite_iteration_attempts = 0;
-  // The Beers LP node engine.
+  // The Beers LP engine.
   int64_t loads = 0;          // workspace builds (model load)
-  // ... on the table another backend of the model built (BeersLpSharedTable)
+  // ... on the table another LP of the model built (BeersLpSharedTable)
   int64_t shared_loads = 0;
   int64_t native_starts = 0;  // cold start from the native basis (no engine state)
   int64_t slack_starts = 0;   // cold start from the slack basis (no basis at all)
@@ -81,7 +81,7 @@ struct BeersLpNodeStats {
   double shared_mb = 0;
   double ticks = 0;  // synthetic ticks charged for engine solves
   // Decline path (engine Unreliable, the request returned unanswered): the
-  // hand-over of the reached basis to the standard backend's store, and the
+  // hand-over of the reached basis to the solver object's store, and the
   // next engine solve after it (derive/activation included).
   double decline_sync_seconds = 0;
   int64_t post_decline = 0, post_decline_cold = 0, post_decline_refactors = 0;
@@ -232,8 +232,8 @@ struct BeersLpNodeStats {
   int64_t cold_unreliable[kLpColdStageCount][beers::lp::kDeclineCount] = {};
 };
 
-// The engine's LP table of one model, offered to every backend that holds
-// that model: a backend and the copies cloned from it while its matrix and
+// The engine's LP table of one model, offered to every LP that holds
+// that model: an LP and the copies cloned from it while its matrix and
 // costs stayed as they were.  A workspace load builds the table from the
 // model (scaling, the row-wise copy: most of a load's time) unless the
 // slot holds one already; the first load of the group fills it.  The table
@@ -249,8 +249,8 @@ struct BeersLpSharedTable {
 
 // The routes' environment settings (BEERS_LP_CACHE_MB,
 // BEERS_LP_NODE_LP_REPORT), parsed once per process (thread-safe static
-// initialisation) and copied into each backend at construction: a later
-// setenv reaches no backend.  The routes' switches are solver options
+// initialisation) and copied into each LP at construction: a later
+// setenv reaches no LP.  The routes' switches are solver options
 // (the simplex solver selection, bilevel_node_lp_cleanup_lane), applied by
 // the creator.
 struct BeersLpAdapterConfig {
@@ -270,7 +270,7 @@ class BeersLpRoutes::BeersLpRoute {
   BeersLpRouteHost& host() const { return b.host_; }
 
   // ---- States ----
-  // The live state's statuses back to the standard backend (when they
+  // The live state's statuses back to the solver object (when they
   // differ from its own basis), live state dropped.
   void abandon();
   // abandon, saved and cached states dropped, workspace dropped (its
@@ -286,12 +286,12 @@ class BeersLpRoutes::BeersLpRoute {
   // The workspace (built from the incumbent LP on first use); false if the
   // model is refused.
   bool workspace();
-  // A clone of the backend holds the same model: it joins this route's
+  // A clone of the LP holds the same model: it joins this route's
   // table slot, which first takes the loaded workspace's table when that
   // is still the table of a load (clone).
   void shareTableWith(BeersLpRoute& copy);
   // The model's matrix, costs, sense or offset change: the slot is left to
-  // the backends that still hold the old model.
+  // the LPs that still hold the old model.
   void leaveSharedTable() { shared = std::make_shared<BeersLpSharedTable>(); }
   void invalidateResult() { current = false; }
   // Copy before mutate: a shared or snapshot live state becomes a live
@@ -324,25 +324,25 @@ class BeersLpRoutes::BeersLpRoute {
   }
   // Before the native path of solveNative: true if the engine answered
   // `result` (route kSpecialised).  Otherwise the live engine is abandoned
-  // (its basis goes to the standard backend) and `attempt` says what the standard solve
+  // (its basis goes to the solver object) and `attempt` says what the standard solve
   // follows.  `work_stop` is the request's work limit and deadline as a
-  // stop on the backend's effort (kLpInf: none).
+  // stop on the LP's effort (kLpInf: none).
   bool trySolve(const LpSolveRequest& request, LpCount iteration_limit,
                 double work_stop,
                 std::chrono::steady_clock::time_point whole_start,
                 LpSolveResult& result, Attempt& attempt);
   // The cold route: a first solve of the LP without a basis
-  // (kLpHintColdStart).  With LP presolve on and a standard backend that
+  // (kLpHintColdStart).  With LP presolve on and a solver object that
   // reduces models: the reduction, an engine of its own on the reduced LP
   // from the slack basis (the standalone configuration), the postsolved
-  // basis installed in the standard backend, and the clean-up solve of the
+  // basis installed in the solver object, and the clean-up solve of the
   // original LP from that basis on the workspace.  Without a reduction (or
   // when the reduced LP gives no optimal basis): the original LP from the
   // slack basis on the workspace, and once more with the primal simplex
   // when the dual one declines.  true: the engine answered `result` (the
   // live state holds the answer; a limit that ended the reduced solve is
   // answered without a basis, see cold_current).  false: not the route's
-  // shape, or declined (`attempt`); the standard solver then answers the
+  // shape, or declined (`attempt`); the object's own solve then answers the
   // request from the postsolved basis, when the clean-up declined, or as
   // it stands.
   // The first solve of a heuristic's auxiliary LP (kLpHintAuxiliary on an
@@ -360,14 +360,14 @@ class BeersLpRoutes::BeersLpRoute {
   // feasibility tolerance the LP is infeasible by the interface's bound
   // contract, and the route answers kInfeasible without a solve (no ray, no iterations, no work;
   // the engine state stays as it is, no longer current).  false: no such
-  // crossing (a narrower one is the standard solver's to make consistent).
+  // crossing (a narrower one is the solver object's to make consistent).
   // `cls`: the tally class of the request.
   bool crossedBoundAnswer(std::chrono::steady_clock::time_point whole_start,
                           LpRouteClass cls, LpSolveResult& result);
   // After a standard solve of a request the route did not take (`seconds`
   // of it): the class tally and the edit log restart.  No engine state
   // follows a standard solve: the next shaped request starts the engine
-  // from the standard backend's basis.
+  // from the solver object's basis.
   void afterNative(const Attempt& attempt, const LpSolveResult& result,
                    double seconds);
   // After a declined attempt, returned unanswered: the edit log restarts
@@ -410,7 +410,7 @@ class BeersLpRoutes::BeersLpRoute {
   // The workspace's model, the live owner's state (in place) and the edit
   // log follow the event; snapshots keep their row set and are reconciled
   // at activation; a pending engine (a basis to install) is abandoned
-  // first (its statuses go to the standard basis, which that backend extends /
+  // first (its statuses go to the standard basis, which that LP extends /
   // shrinks itself).
   // The loaded workspace has the model's dimensions as of before the
   // event (num_row rows, num_col columns).
@@ -427,11 +427,11 @@ class BeersLpRoutes::BeersLpRoute {
   // starts belong to the old matrix.  The live basis is carried across
   // instead: before the event carryBasis / carryBasisWithout read it,
   // releaseForColumnEvent releases the workspace and its states (not
-  // counted as a drop); after the standard backend applied the event,
-  // installCarried hands the carried basis to the standard backend, and
+  // counted as a drop); after the solver object applied the event,
+  // installCarried hands the carried basis to the solver object, and
   // the next engine solve reloads the workspace from the edited model and
   // cold starts from that basis (the route's start without a live state).
-  // carryBasis reads the live state's basis, or the standard backend's
+  // carryBasis reads the live state's basis, or the solver object's
   // while it still holds a carried one (events in a row); false: neither
   // (the event drops).
   bool carryBasis(LpBasis& basis);
@@ -442,8 +442,8 @@ class BeersLpRoutes::BeersLpRoute {
   bool carryBasisWithout(const std::vector<uint8_t>& del, LpBasis& basis);
   void releaseForColumnEvent();
   // `basis` (the carried statuses, appended columns included) to the
-  // standard backend; the next engine solve enters it in primal phase 2
-  // when it is primal feasible.  false: the standard backend refused it.
+  // solver object; the next engine solve enters it in primal phase 2
+  // when it is primal feasible.  false: the solver object refused it.
   bool installCarried(const LpBasis& basis);
   // Counts a structural drop of a loaded engine workspace.
   void noteStructuralDrop(int64_t BeersLpNodeStats::*counter) {
@@ -456,7 +456,7 @@ class BeersLpRoutes::BeersLpRoute {
   // lines (-1: not set).
   bool enabled = false;
   // The largest iteration work of the engine solves of the current request
-  // (BasisFactor::iterationWork units; reset by the backend per request).
+  // (BasisFactor::iterationWork units; reset by the LP per request).
   double step_max = 0;
   bool report = false;
   int report_level = -1;
@@ -483,7 +483,7 @@ class BeersLpRoutes::BeersLpRoute {
   // The solve in progress is an auxiliary LP's warm request for the primal
   // simplex: the engine's primal simplex runs it.
   bool primal_request = false;
-  // The tally class of this backend's auxiliary requests (the heuristic
+  // The tally class of this LP's auxiliary requests (the heuristic
   // that owns the LP; BeersLpRoutes::setAuxiliaryClass).
   LpRouteClass aux_class = LpRouteClass::kDvs;
   // Test hook (fault injection): the cold-route stages (bit 1 <<
@@ -494,7 +494,7 @@ class BeersLpRoutes::BeersLpRoute {
   // or the engine's load).
   std::shared_ptr<beers::lp::Workspace> ws;
   bool ws_refused = false;
-  // The table slot of this backend's model (never null), and whether the
+  // The table slot of this LP's model (never null), and whether the
   // loaded workspace's table is the one its load built or took (no row
   // event since).
   std::shared_ptr<BeersLpSharedTable> shared =
@@ -502,12 +502,12 @@ class BeersLpRoutes::BeersLpRoute {
   bool ws_table_loaded = false;
   // Fills the empty slot with the loaded workspace's table.
   void offerTable();
-  // This backend's engine solves are root or probe re-solves without
+  // This LP's engine solves are root or probe re-solves without
   // the pair-tree hint (a model with integer columns or without pairs);
   // their workspace runs without the entry cost perturbation (see
   // workspace()).
   bool mip_lp = false;
-  // This backend has served integer-tree requests (kLpHintMipTree): its
+  // This LP has served integer-tree requests (kLpHintMipTree): its
   // workspace has the settings of mip_lp, and the search's kept starts
   // apply to it.
   bool mip_tree = false;
@@ -526,7 +526,7 @@ class BeersLpRoutes::BeersLpRoute {
   // kBeersLpTickScale (BeersLpEditLog.h) so that a charged tick costs about
   // the wall of a native tick (2026-11-15).
   WorkMeter work;
-  // The standard backend's primal feasibility tolerance changed since the
+  // The solver object's primal feasibility tolerance changed since the
   // workspace last took it (BeersLpRoutes::noteTolerances): the next engine
   // solve sets it on the workspace in place.  A workspace load reads the
   // current tolerances itself.
@@ -534,7 +534,7 @@ class BeersLpRoutes::BeersLpRoute {
   // Cost edits since the workspace was loaded (0: none): a state whose
   // costEpoch differs is solved with the current costs (Edits::colCost).
   uint64_t cost_epoch = 0;
-  // The standard backend holds a basis carried across a column or
+  // The solver object holds a basis carried across a column or
   // coefficient event and no solve ran since: a further event carries it
   // on (carryBasis), and the next engine solve starts from it with
   // Method::kPrimalIfFeasible.

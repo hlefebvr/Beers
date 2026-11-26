@@ -173,7 +173,7 @@ double HighsNodeQueue::link(int64_t node) {
 }
 
 // A node dropped without being taken up: its start tag goes with it, so a
-// state the LP backend kept for it (LpStartTag::holder) can be released.
+// state the block LP kept for it (LpStartTag::holder) can be released.
 void HighsNodeQueue::unlinkPruned(int64_t node) {
   unlink(node);
   nodes[node].start = LpStartTag();

@@ -129,7 +129,7 @@ static void same(const PadmBlock& block, const Highs& ref,
 
 // Every edit PADM makes between alternations, on a block and on the
 // reference, compared after each solve.
-// The standard backend alone for `block` (no request offered to the
+// The solver object alone for `block` (no request offered to the
 // engine): the cases that compare against a solver object bitwise.
 static void standardBackend(PadmBlock& block) {
   check(block.set_control("bilevel_node_lp_padm_blocks", "off"),
@@ -146,7 +146,7 @@ static void continuousBlock(unsigned seed) {
   block.set_threads(1);
   util::hgs_param(ref, util::SolverIntParam::NUM_THREADS, 1, false);
   check(!block.on_block_lp(), "on its LP before its first solve");
-  // the standard backend alone: no request is offered to the engine
+  // the solver object alone: no request is offered to the engine
   check(block.set_control("bilevel_node_lp_padm_blocks", "off"),
         "no control bilevel_node_lp_padm_blocks");
   lpRouteTallyReset();

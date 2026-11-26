@@ -5,7 +5,7 @@
 //   beers-lp-cleanup-replay FILE.trace [--cpu C] [--arms native,beers-lp] [--reps R]
 //                      [--tsv FILE] [--max-calls N]
 //
-// Each arm is one LP backend (the default composite) per traced worker LP, configured as
+// Each arm is one solver object (the default composite) per traced worker LP, configured as
 // buildWorkerLp configures it (output off, presolve off, serial, the traced
 // iteration limit, carried densities / DSE weights); the Beers LP arm enables
 // the cleanup lane (enableCleanup), the native arm does not.  Every call
@@ -274,7 +274,7 @@ struct CallOut {
 
 uint64_t basisHash(BeersTestLp& lp) {
   LpBasis basis;
-  if (lp.getBasis(basis) == LpReturn::kError || !basis.valid) return 0;
+  if ((lp.getBasis(basis), false) || !basis.valid) return 0;
   uint64_t hash = 1469598103934665603ULL;
   for (LpBasisStatus st : basis.col_status) {
     hash ^= (uint64_t)st + 1;
@@ -296,7 +296,7 @@ bool buildArm(ArmLp& arm, const Model& model, bool beersLp) {
   settings.threads = LpThreads::kSerial;
   settings.iteration_limit = model.iterlimit < 0 ? kLpCountInf : LpCount(model.iterlimit);
   if (arm.lp->configure(settings) == LpReturn::kError) return false;
-  // Before the load (the backend's configuration) and after it (the lane
+  // Before the load (the LP's configuration) and after it (the lane
   // is dropped and re-armed by a model load).
   const bool engine = routesOf(arm.lp.get()) != nullptr;
   if (engine) arm.lp->enableCleanupLane(beersLp);

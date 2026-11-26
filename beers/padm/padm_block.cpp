@@ -237,7 +237,7 @@ PadmBlock::set_bounds(Index col, Real lower, Real upper)
       if (lp_->highs().changeColsBounds(1, &col, &lower, &upper) ==
           HighsStatus::kError)
         throw ::beers::util::DefaultException(
-          "PadmBlock::set_bounds", "the LP backend returned an error status");
+          "PadmBlock::set_bounds", "the LP's solver object returned an error status");
     }
   else
     ::beers::util::hgs_check(
@@ -448,9 +448,9 @@ PadmBlock::solve_lp(Real time_limit, double tick_clamp,
                     const std::atomic<bool>* stop, const TraceTag& tag)
 {
   LpSolveRequest request;
-  // Per solve: the backend offsets it by its own run clock.
+  // Per solve: the LP offsets it by its own run clock.
   request.time_limit = time_limit;
-  // The tick clamp is this solve's work limit (the backend prices a block
+  // The tick clamp is this solve's work limit (the LP prices a block
   // solve's work as work() reports it, and bounds the LP presolve by the
   // same limit); the stop flag is the request's interrupt.
   const bool clamp = tick_clamp > 0.0 || stop;
@@ -471,8 +471,8 @@ PadmBlock::solve_lp(Real time_limit, double tick_clamp,
     BeersObjectLp* lp = nullptr;
     ~ChainScope() { if (lp) lp->setCallbackChain(nullptr, nullptr); }
   } chain;
-  // (Not on a routed block: a callback chain keeps every solve on the
-  // standard solver.  The trace then prints no readings.)
+  // (Not on a routed block: a callback chain keeps every solve with the
+  // solver object.  The trace then prints no readings.)
   if (tracing && clamp && request.hints == kLpHintNone)
       {
         PadmBlock* self = this;
@@ -503,7 +503,7 @@ PadmBlock::solve_lp(Real time_limit, double tick_clamp,
     && result.native_status == int(HighsModelStatus::kSolveError);
   if (result.call_status == LpReturn::kError && !solve_error)
     throw ::beers::util::DefaultException(
-      "PadmBlock::solve", "the LP backend returned an error status");
+      "PadmBlock::solve", "the LP's solver object returned an error status");
   if (!solve_error)
     lpRouteTallyBlockSolve(
       false, std::max<LpCount>(0, result.simplex_iterations), wall_secs);
@@ -623,14 +623,14 @@ PadmBlock::trace(const TraceTag& tag, const Counters& start, double work0,
   // BEERS_PADM_SUBSOLVE_TRACE: one line per LP or QP block solve.  A
   // solve's work is update ticks + build ticks / 64 + scan entries x 0.25
   // + presolve units x 26 + postsolve units x 0.73 (the block work of the
-  // LP backend) plus, on a routed block, the engine's charge; it is the
+  // solver object) plus, on a routed block, the engine's charge; it is the
   // measure work() and the clamp both use.  update, build (already / 64),
   // scan, presolve and postsolve (raw units) and the engine's charge are
   // printed apart; engine_max_step is the largest charge of one engine
   // iteration (0 when no engine answered).  (A per-iteration pricing floor in place of the scan term was
   // measured and dropped: docs/measured_negatives.md.)
   const Counters now = counters();
-  // What the standard solver's counters account for, and the rest: the
+  // What the solver object's counters account for, and the rest: the
   // charge of the engine on a routed block (0 on any other).
   const double solve_work = work() - work0;
   const double standard_work =

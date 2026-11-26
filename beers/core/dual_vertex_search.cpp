@@ -394,13 +394,8 @@ namespace beers
       // The column-wise matrix (a converted copy, should the object hold
       // it row-wise).
       HighsSparseMatrix colwise;
-      const HighsSparseMatrix* a = &plp_->highs().getLp().a_matrix_;
-      if (!a->isColwise())
-        {
-          colwise = *a;
-          colwise.ensureColwise();
-          a = &colwise;
-        }
+      const HighsSparseMatrix* a =
+        &BeersObjectLp::colwiseMatrix(plp_->highs().getLp(), colwise);
       const HighsInt* st = a->start_.data();
       const HighsInt* ix = a->index_.data();
       const double* vl = a->value_.data();
@@ -738,7 +733,7 @@ namespace beers
               const double dir =
                 cstat_[j] == LpBasisStatus::kUpper ? -1.0 : 1.0;
               const auto tf0 = std::chrono::steady_clock::now();
-              // the tableau column B^{-1} a_j, nonzeros in the backend's
+              // the tableau column B^{-1} a_j, nonzeros in the LP's
               // order (the ties below break in that order)
               const LpReturn fst = dlp_->tableauColumn(j, w);
               stats_.t_ftran += std::chrono::duration<double>(
@@ -899,7 +894,7 @@ namespace beers
             }
           ++stall;
           // take the move on D
-          // the pivoted basis, inexact: the backend repairs it if needed
+          // the pivoted basis, inexact: the LP repairs it if needed
           // (an alien HighsBasis on HiGHS, as the fresh one built here was)
           LpBasis b;
           b.valid = true;

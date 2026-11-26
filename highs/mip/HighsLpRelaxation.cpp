@@ -170,12 +170,12 @@ void HighsLpRelaxation::setSerialNodeLps() {
 // and re-taken before the next probe once sides were decided (rebase).  The measured-worse alternatives are in
 // solver_options.md, Removed options.
 bool HighsLpRelaxation::beersLpProbeEnabled() const {
-  // Only a backend that routes probe solves carries the route: on any
+  // Only an LP that routes probe solves carries the route: on any
   // other one (bilevel_simplex_solver=highs) the route's
   // mechanics -- the pre-sniff copy's extra warm solve, the probe hints --
   // must not change the native probe pass.  The probe's other LP copies
   // -- the pre-sniff copy (after its native warm solve) and the parallel
-  // pass's side workers (each on its own thread, own backend, own engine)
+  // pass's side workers (each on its own thread, own LP, own engine)
   // -- route their probe solves like complprobelp; the Beers LP engines share
   // no mutable state.
   return lpsolver.simplexTakesHints(kLpHintComplProbe);
@@ -297,7 +297,7 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(
   LpSolveRequest request = makeRequest(method);
   request.hints = hints;
   if (interrupt) request.interrupt = interrupt;
-  // Only solves of the actual pure-pair tree carry the node engine's tree
+  // Only solves of the actual pure-pair tree carry the engine's tree
   // hint; roots, probes and auxiliary solves do not.
   const bool pair_model = mipsolver.mipdata_->integral_cols.empty() &&
                           mipsolver.mipdata_->numComplementarityPairs() > 0;
@@ -330,7 +330,7 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(
   // The node LPs of a heuristic search on its LP copy
   // (bilevel_node_lp_dives): the hint of the model's tree nodes with the
   // dive marker.  The request keeps the search's work deadline; the
-  // backend answers it within that budget.
+  // LP answers it within that budget.
   if (heuristic_lp) {
     request.hints |= kLpHintAuxiliary;
   } else if (cold_solve) {
@@ -380,7 +380,7 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(
   // bound edits since the previous solve (the release of the last side,
   // decided sides, the new force) under the probe's cutoff and iteration
   // cap.  Also the pre-sniff copy and the parallel pass's side workers
-  // (setSideThreadMode copies, own backend and engine per thread), which
+  // (setSideThreadMode copies, own LP and engine per thread), which
   // get the probe context too.
   else if (beers_lp_probe_context_ && beersLpProbeEnabled() &&
            lpsolver.basisValid()) {
@@ -397,7 +397,7 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(
   if (probe_hinted) {
     switch (lp_object_.lastResult().route) {
       case LpSolveRoute::kSpecialised: last_probe_engine_ = 1; break;
-      case LpSolveRoute::kDeclined: last_probe_engine_ = -1; break;
+      case LpSolveRoute::kUnanswered: last_probe_engine_ = -1; break;
       default: last_probe_engine_ = 2;  // routed, not engine-shaped (native)
     }
   }
@@ -491,7 +491,7 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
                           .count();
   }
 
-  // Persistent face LP on its own solver object (the node engine the
+  // Persistent face LP on its own solver object (the engine the
   // options select, BeersObjectLp::setUpRouted): rebuilt from the node LP (with the node
   // basis as its start) only when the LP's rows change or its previous solve was not Optimal; otherwise only the
   // bounds that moved are sent and the previous face optimum's basis --
@@ -713,7 +713,7 @@ bool HighsLpRelaxation::faceCanonicalLane(
     // optimal basis with primal simplex instead -- that vertex lies on the
     // face, so it is primal feasible for the face LP, and after a jump it
     // is far closer to the face optimum than the previous face optimum.
-    // Dives keep the warm dual start.  On the HiGHS backend's cleanup lane
+    // Dives keep the warm dual start.  On the solver object's cleanup lane
     // this is the engine's cold primal start; elsewhere a native primal
     // solve.
     const bool jump = faceJump(depth);
@@ -742,7 +742,7 @@ bool HighsLpRelaxation::faceCanonicalLane(
       nb.clear();
       nb.valid = true;
       // The node LP's optimal statuses: m basics, consistent (no alien
-      // repair, which would refactor in the backend's setBasis).
+      // repair, which would refactor in the LP's setBasis).
       nb.exact = true;
       nb.col_status.resize(ncol);
       nb.row_status.resize(nrow);
@@ -992,7 +992,7 @@ double HighsLpRelaxation::slackUpper(HighsInt row,
 // The MIP's simplex options every relaxation instance gets (and the SD root
 // aggregate's plain probe); see the header.  The settings that have a
 // neutral meaning (log output, seed, feasibility tolerances) are not written
-// here: they reach every backend through LpSettings (relaxationSettings).
+// here: they reach every LP through LpSettings (relaxationSettings).
 void HighsLpRelaxation::applyRelaxationTuning(Highs& lp,
                                               const HighsOptions& mo) {
   // Each option set from outside drops the simplex solver's retained
@@ -2169,7 +2169,7 @@ void HighsLpRelaxation::setObjectiveLimit(double objlim) {
                       std::abs(objlim) * kHighsTiny);
 
   // Sticky: every solve carries it as its cutoff (makeRequest; the HiGHS
-  // backend writes it to objective_bound for that solve).
+  // LP writes it to objective_bound for that solve).
   objective_cutoff_ = objlim + offset;
 }
 
@@ -2621,7 +2621,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     case LpStatus::kIterationLimit: {
       if (!mipsolver.submip && resolve_on_error && allow_recovery_resolve_) {
         // M7: recover from the iteration limit with an interior point solve
-        // of the same LP on a second instance of the same backend, then
+        // of the same LP on a second instance of the same kind, then
         // re-solve from its basis.
         std::unique_ptr<BeersObjectLp> ipm(new BeersObjectLp());
         ipm->selectSimplexSolver(*mipsolver.options_mip_);
@@ -2649,10 +2649,10 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         ipm->setRunEntry(false);
         ipm->setBarrierSolver(use_hipo ? kHipoString : kIpxString);
         LpSettings ipm_settings;
-        // Silent on every backend, not only by the HiGHS backend's default.
+        // Silent, explicitly.
         ipm_settings.output = LpToggle::kOff;
-        // Without root-only presolve the backend's own choice (HiGHS:
-        // "choose", its default).
+        // Without root-only presolve the solver object's own choice
+        // ("choose", its default).
         if (!use_presolve) ipm_settings.presolve = LpToggle::kOff;
         ipm_settings.method = LpMethod::kBarrier;
         // todo @ Julian : If you remove this you can see the looping on
@@ -2756,7 +2756,7 @@ struct RootRaceShared {
 // number to the IPM interrupt callback only from IPM iterations; crossover
 // (IPX's, which HiPO also runs) and IPX's inner linear solves call it with
 // -1.  So the last callback with a count >= 0 marks the end of IPM.  Another
-// backend has no such hook: its lane reports its whole wall as IPM.
+// LP has no such hook: its lane reports its whole wall as IPM.
 struct RootRaceLaneClock {
   std::atomic<double> ipm_end{-1.0};
 };
@@ -2807,7 +2807,7 @@ std::string rootLpMethodLabel(const std::string& name) {
 }
 // Lane set beside the dual simplex, which is implicit and always runs on
 // lpsolver: IPX and HiPO (a primal-simplex lane was measured out, and more
-// lanes are not better, docs/root_lp_racing.md).  A name the backend does
+// lanes are not better, docs/root_lp_racing.md).  A name the LP does
 // not offer is skipped.
 const std::vector<std::string>& rootRaceLaneNames() {
   static const std::vector<std::string> names{"ipx", "hipo"};
@@ -2818,11 +2818,7 @@ const std::vector<std::string>& rootRaceLaneNames() {
 bool rootRaceLaneAvailable(const std::string& name) {
   if (name == "ipx") return true;
   if (name == "hipo") {
-    static const bool ok = [] {
-      Highs probe;
-      probe.setOptionValue("output_flag", false);
-      return probe.setOptionValue("solver", kHipoString) == HighsStatus::kOk;
-    }();
+    static const bool ok = BeersObjectLp::barrierSolverAvailable(kHipoString);
     return ok;
   }
   return false;
@@ -2907,12 +2903,12 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
   // iterations/s against ~5,400/s uninterrupted and never finished (time
   // limit against 73 s) -- with no lanes at all, so the restart alone.
   // The LP is copied here, before the dual starts: during a simplex solve
-  // the backend may hold the model inside its solver (HiGHS moves it), so
+  // the LP may hold the model inside its solver (HiGHS moves it), so
   // it cannot be read from another thread later.  Each lane loads the copy
   // on its own thread once the grace has passed.
   auto shared = std::make_shared<RootRaceShared>();
   // With the node-LP engine a barrier lane runs no simplex clean-up of its
-  // own: its crossover basis, when the backend cannot confirm it optimal,
+  // own: its crossover basis, when the LP cannot confirm it optimal,
   // is finished on the lane's thread by an engine instance under the
   // hints of the root LP's re-solves (those of the winner's re-solve
   // below), so a lane still wins only with an optimal basis.
@@ -3306,7 +3302,7 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
     (lane.finish ? lane.finish : lane.lp)->getBasis(basis);
     // Statuses only: a payload of the lane's own engine instance means
     // nothing to the relaxation's.
-    basis.payload_backend = LpBackendKind::kNone;
+    basis.payload_source = BeersLpSource::kNone;
     basis.payload_values.clear();
     basis.payload_tags[0] = basis.payload_tags[1] = -1;
     setBasis(basis);
@@ -3489,7 +3485,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
             // Resets the age of tight cut rows only: nothing to do on an
             // LP without cuts.  The three skip tests below have no side
             // effect, so the cheap ones go first (the basis status
-            // is a call into the backend per integral column per node).
+            // is a call into the LP per integral column per node).
             if (!lp_has_cuts) continue;
 
             const double glb = globaldom.col_lower_[i];
@@ -3512,7 +3508,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
             if (colEnd - colStart == numModelEntries) continue;
 
             // Only the cut rows' entries; where in the column they sit is
-            // the backend's business.
+            // the LP's business.
             for (HighsInt j = colStart; j < colEnd; ++j) {
               HighsInt row = matrix.index[j];
               if (row < mipsolver.numRow()) continue;
