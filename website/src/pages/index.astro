@@ -1,7 +1,7 @@
 ---
 import Base from "../layouts/Base.astro";
 import Pint from "../components/Pint.astro";
-import { quickStart } from "../data/site.js";
+import { quickStart, readingList } from "../data/site.js";
 ---
 <Base title="Home" description="Beers, a Bilevel Exact and Extensible Research Solver: complementarity branch-and-bound for linear bilevel problems, built on HiGHS. No big-M.">
   <section class="page">
@@ -56,6 +56,16 @@ cmake --build build -j
 <span class="c"># solve, 300 s on the clock</span>
 ./build/bin/beers -i path/to/instance -t 300</pre>
         </div>
+      </div>
+
+      <div class="split" id="agents">
+        <div class="sec-head" style="margin:0">
+          <h2>Ask your agent</h2>
+          <p class="lede">This site keeps it short. The repository holds the detail, written to be read by people and coding agents alike. Start an agent on <a href="/llms.txt">llms.txt</a>, or on the clone itself.</p>
+        </div>
+        <ul class="reading">
+          {readingList.map(([name, url, what]) => <li><a href={url}><code>{name}</code></a><span>{what}</span></li>)}
+        </ul>
       </div>
     </div>
   </section>

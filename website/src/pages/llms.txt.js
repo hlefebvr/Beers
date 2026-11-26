@@ -1,7 +1,7 @@
 // /llms.txt: a plain-text digest of the site for agents, from the same sources as the pages.
 import options from "../generated/options.json";
 import { taps } from "../data/taps.js";
-import { flags, exitCodes, quickStart } from "../data/site.js";
+import { flags, exitCodes, quickStart, readingList, repoUrl } from "../data/site.js";
 
 export function GET() {
   const lines = [
@@ -40,7 +40,11 @@ export function GET() {
       return `- \`${o.name}\` (${o.type}, default ${o.default}${lit}): ${taps[o.name]?.what ?? o.summary}`;
     }),
     "",
-    "Full option reference: beers/docs/solver_options.md in the source repository.",
+    "## Read next",
+    "",
+    `Source: ${repoUrl}. This digest is deliberately short; for anything beyond running the solver, read these:`,
+    "",
+    ...readingList.map(([name, url, what]) => `- [${name}](${url}): ${what}`),
     "",
     "## Pages",
     "",

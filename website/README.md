@@ -22,7 +22,7 @@ npm run preview    # serves dist/
 |---|---|
 | Tap list, `llms.txt` options | `beers/docs/solver_options.md` (feature-control table), parsed at build time by `scripts/prepare.mjs`; reader-facing notes in `src/data/taps.js` |
 | Brewing history | `data/runs/<set>/<tag>.json`, one file per instance set and release ([format](data/README.md)) |
-| How it's brewed | `src/data/brewed.js` |
+| How it's brewed | `src/data/brewed.js`, a condensed version of `beers/docs/solver_flow.md`; change both together |
 | Spilled batches, flags, exit codes | `src/data/site.js` |
 | Bar staff, Cite | the page files in `src/pages/` |
 

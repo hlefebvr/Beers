@@ -39,3 +39,16 @@ export const flags = [
 export const quickStart = `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ./build/bin/beers -i path/to/instance -t 300`;
+
+// The documents worth pointing a reader or an agent at, in the order to read them.
+const docs = "https://github.com/thkleinert/Beers/blob/main/";
+export const repoUrl = "https://github.com/thkleinert/Beers";
+export const readingList = [
+  ["AGENTS.md", `${docs}AGENTS.md`, "how to build, test and change the code"],
+  ["solver_flow.md", `${docs}beers/docs/solver_flow.md`, "what runs, in order, with every rule and threshold"],
+  ["solver_options.md", `${docs}beers/docs/solver_options.md`, "every option, its default and the evidence behind it"],
+  ["heuristics.md", `${docs}beers/docs/heuristics.md`, "the primal heuristics, and writing your own"],
+  ["node_relaxation.md", `${docs}beers/docs/node_relaxation.md`, "plugging in your own node relaxation"],
+  ["determinism.md", `${docs}beers/docs/determinism.md`, "work budgets and what repeats exactly"],
+  ["measured_negatives.md", `${docs}beers/docs/measured_negatives.md`, "ideas that were measured and dropped"],
+];

@@ -1,6 +1,6 @@
 ---
 import Base from "../layouts/Base.astro";
-import { intro, phases } from "../data/brewed.js";
+import { intro, phases, flowDoc } from "../data/brewed.js";
 import { decisions } from "../data/site.js";
 const stepCount = phases.reduce((a, p) => a + p.steps.length, 0);
 ---
@@ -10,7 +10,7 @@ const stepCount = phases.reduce((a, p) => a + p.steps.length, 0);
       <div class="sec-head">
         <div class="eyebrow">From file to answer</div>
         <h1 class="page-title">How it's brewed</h1>
-        <p class="lede">{phases.length} stages and {stepCount} steps, in the order the solver runs them. Each step has a one-line summary; open it for the details and the reasoning.</p>
+        <p class="lede">{phases.length} stages and {stepCount} steps, in the order the solver runs them. The full step-by-step version, with every rule and threshold, is <a href={flowDoc}>in the repository</a>.</p>
       </div>
 
       <div class="prose brew-intro">
@@ -30,31 +30,15 @@ const stepCount = phases.reduce((a, p) => a + p.steps.length, 0);
               <div class="real">{p.real}</div>
             </div>
             <div class="steps">
-              {p.intro && <p class="phase-intro" set:html={p.intro} />}
-              {p.steps.map((s) => {
-                const hasMore = (s.body && s.body.length) || (s.items && s.items.length);
-                const head = (
-                  <>
-                    <span class="step-title"><h3 set:html={s.name} />{s.when && <span class="when" set:html={s.when} />}</span>
-                    <span class="gist" set:html={s.gist} />
-                  </>
-                );
-                return hasMore ? (
-                  <details class="step">
-                    <summary>{head}</summary>
-                    <div class="body">
-                      {s.body?.map((b) => <p set:html={b} />)}
-                      {s.items && (
-                        <ol class="substeps">
-                          {s.items.map(([label, text]) => <li><b set:html={label} /> <span set:html={text} /></li>)}
-                        </ol>
-                      )}
-                    </div>
-                  </details>
-                ) : (
-                  <div class="step step-static">{head}</div>
-                );
-              })}
+              {p.steps.map((s) => (
+                <div class="step step-static">
+                  <span class="step-title"><h3 set:html={s.name} /></span>
+                  <span class="gist" set:html={s.gist} />
+                </div>
+              ))}
+              {p.docs && (
+                <p class="phase-docs">Details: {p.docs.map(([label, href], k) => <>{k > 0 && " · "}<a href={href}>{label}</a></>)}</p>
+              )}
             </div>
           </div>
         ))}
