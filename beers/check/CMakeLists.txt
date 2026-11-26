@@ -75,6 +75,8 @@ if(BUILD_BEERS)
   add_executable(beers-test-lp-primal TestBeersLpPrimal.cpp)
   target_link_libraries(beers-test-lp-primal PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-lp-primal PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-lp-primal PRIVATE
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
   add_test(NAME beers_unit_lp_primal COMMAND beers-test-lp-primal)
   set_tests_properties(beers_unit_lp_primal PROPERTIES TIMEOUT 600)
   # Real-trace fixtures (audit item 8d).  The node-LP trace that captured

@@ -824,6 +824,69 @@ void testTargeted() {
   }
 }
 
+// gas11 (check/instances, unbounded, costs up to 2e10) solved by kPrimal
+// from the slack basis in the configuration of an engine that answers alone
+// (the solver object's, whose dual path gives up on gas11 and hands it to
+// this primal solve).  Primal phase 2 meets an unblocked improving ray whose
+// float residues on equality rows are not zero (a row 0.01953125 r_a -
+// 1.25 r_q = 0 with r_a = 64 computed as 63.999999999999815); one
+// refinement step of B^{-1} a_q leaves residues within the rounding bound
+// of their rows, and the recovery chain's tolerance claim answers
+// Unbounded (proof "tolerance").  Controls: without the tolerance claim,
+// or without the recovery chain, the solve stays Unreliable.
+void testGas11() {
+  Highs h;
+  h.setOptionValue("output_flag", false);
+  if (h.readModel(std::string(BEERS_CHECK_LP_DIR) + "/gas11.mps") == HighsStatus::kError) {
+    check(false, "gas11: read");
+    return;
+  }
+  const HighsLp& lp = h.getLp();
+  LpModel md;
+  md.num_col = LpIndex(lp.num_col_);
+  md.num_row = LpIndex(lp.num_row_);
+  md.sense = lp.sense_ == ObjSense::kMaximize ? LpSense::kMaximize : LpSense::kMinimize;
+  md.offset = lp.offset_;
+  md.col_cost = lp.col_cost_;
+  md.col_lower = lp.col_lower_;
+  md.col_upper = lp.col_upper_;
+  md.row_lower = lp.row_lower_;
+  md.row_upper = lp.row_upper_;
+  md.a_start.assign(lp.a_matrix_.start_.begin(), lp.a_matrix_.start_.end());
+  md.a_index.assign(lp.a_matrix_.index_.begin(), lp.a_matrix_.index_.begin() + md.a_start.back());
+  md.a_value.assign(lp.a_matrix_.value_.begin(), lp.a_matrix_.value_.begin() + md.a_start.back());
+  for (int arm = 0; arm < 3; ++arm) {
+    const std::string tag = arm == 0 ? "gas11" : arm == 1 ? "gas11 without the tolerance claim" : "gas11 without recovery";
+    DualSimplex ds;
+    ds.config().certifiedInfeasible = true;
+    ds.config().standalone = true;
+    ds.config().entryPerturb = true;
+    ds.config().perturbColdSolves = true;
+    ds.config().recoverDeclines = arm != 2;
+    ds.config().toleranceClaim = arm != 1;
+    check(ds.load(md), tag + ": load");
+    Request req;
+    req.method = Method::kPrimal;
+    const Result r = ds.solveFromBasis(LpBasis(), req);
+    std::cout << tag << ": " << statusName(r.status) << " (" << declineName(r.reason) << ", " << proofName(r.proof)
+              << ") it=" << r.iterations << '\n';
+    if (arm == 0) {
+      check(r.status == Status::kUnbounded, tag + ": status " + statusName(r.status) + ", unbounded");
+      check(std::string(proofName(r.proof)) == "tolerance", tag + ": proof " + proofName(r.proof));
+      check(r.recovery == Recovery::kStandalone, tag + ": not the chain's claim");
+      // The ray on the original data: unblocked, improving, residues below
+      // 1e-13 of their rows' magnitude.
+      const std::string why = unboundedCheck(md, ds);
+      check(why.empty(), tag + ": primal ray " + why);
+    } else {
+      check(r.status == Status::kUnreliable && r.reason == Decline::kUnprovenUnbounded,
+            tag + ": " + statusName(r.status) + " (" + declineName(r.reason) + "), unproven unbounded");
+      std::vector<double> ray;
+      check(!ds.primalRay(ray), tag + ": ray exported");
+    }
+  }
+}
+
 // An LP whose phase 1 needs many iterations from the slack basis: m rows
 // with lower bounds above the slack basis' activity.
 LpModel longPhase1(int m, int n, uint32_t seed) {
@@ -1031,6 +1094,7 @@ int main() {
   std::cout.setf(std::ios::unitbuf);
   Tally t;
   testTargeted();
+  testGas11();
   testLimits();
   testRandom(t);
   testLarge();

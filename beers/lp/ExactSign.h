@@ -63,6 +63,13 @@ class ExactSum {
   // whenever the arithmetic cannot be trusted to be exact (fast-math
   // builds, a rounding mode other than to-nearest, non-IEEE doubles), as
   // the follower recession certificate refuses.
+  // The sum rounded once more (the components summed from the smallest):
+  // within a few ulps of the exact sum when finite.
+  double value() const {
+    double v = 0;
+    for (double c : e_) v += c;
+    return v;
+  }
   int sign() const {
     if (unknown_ || !exactArithmetic()) return 2;
     if (e_.empty()) return 0;

@@ -55,18 +55,23 @@ enum class Recovery : int {
   kCount
 };
 
-// What an Infeasible answer with a ray stands on (Result::proof;
-// beers_lp.md, section 4.7).
-//  - kCertified: the ray proves the LP infeasible with every bound, row and
-//    column, relaxed by tolP (the certified Farkas test).
-//  - kExact: the ray proves the LP as given infeasible in exact arithmetic,
-//    the whole rounding of its evaluation charged (the absolute rule).
-//  - kTolerance: the dual simplex's tolerance test, taken only after the
-//    recovery chain ended without an answer: a leaving row with no ratio-test
-//    candidate from a fresh factor, whose ray leans on infinite sides only
-//    through entries below the candidate tolerance in sum, proves no point
-//    exists within a radius of those sides (DualSimplex::recover).  Not a
-//    proof for the LP as given.
+// What an Infeasible answer with a ray, or an Unbounded answer, stands on
+// (Result::proof; beers_lp.md, sections 2.7 and 4.7).
+//  - kCertified (Infeasible): the ray proves the LP infeasible with every
+//    bound, row and column, relaxed by tolP (the certified Farkas test).
+//  - kExact: Infeasible: the ray proves the LP as given infeasible in exact
+//    arithmetic, the whole rounding of its evaluation charged (the absolute
+//    rule).  Unbounded: the primal ray is a ray of the LP as given in exact
+//    arithmetic (the point is feasible within tolP).
+//  - kTolerance: a test taken only after the recovery chain ended without
+//    an answer (DualSimplex::recover).  Not a proof for the LP as given.
+//    Infeasible: a leaving row with no ratio-test candidate from a fresh
+//    factor, whose ray leans on infinite sides only through entries below
+//    the candidate tolerance in sum, proves no point exists within a
+//    radius of those sides.  Unbounded: the primal ray's row residues are
+//    each within the rounding bound of evaluating that row in double
+//    precision, so it is an exact ray of the LP with those rows'
+//    coefficients changed by at most that bound, relative.
 enum class ProofKind : int { kNone = 0, kCertified, kExact, kTolerance };
 
 // Array widths of counters indexed by status / decline reason / recovery

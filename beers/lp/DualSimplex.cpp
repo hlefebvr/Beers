@@ -2461,6 +2461,7 @@ Result DualSimplex::callerResult(Result res) const {
 
 Result DualSimplex::solveFromBasis(const LpBasis& basis, const Request& request, WeightMode weights,
                                    const Edits* bounds) {
+  toleranceRay_ = false;
   if (!cfg_.recoverDeclines) {
     if (!maximize_) return workMarked(solveFromBasisMin(basis, request, weights, bounds), request);
     return callerResult(workMarked(
@@ -2476,6 +2477,7 @@ Result DualSimplex::solveFromBasis(const LpBasis& basis, const Request& request,
 }
 
 Result DualSimplex::solve(const Edits& edits, const Request& request) {
+  toleranceRay_ = false;
   if (!cfg_.recoverDeclines) {
     if (!maximize_) return workMarked(solveMin(edits, request), request);
     return callerResult(workMarked(solveMin(minEdits(edits), minRequest(request)), request));
@@ -2604,8 +2606,29 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
     res.iterations = used;
     res.recovery = Recovery::kStandalone;
     res.recoveredFrom = first;
+  } else if (toleranceRay_ && cfg_.toleranceClaim) {
+    // Last resort for an unbounded LP: an attempt of this solve ended at an
+    // unblocked improving ray whose row residues are each within the
+    // rounding bound of their rows but not zero (certifyRay), and no
+    // attempt answered.  The ray (original units) does not depend on the
+    // point; the basis it was found at is installed afresh and its point
+    // verified feasible again, as at any Unbounded answer.
+    if (installBasis(toleranceRayBasis_, WeightMode::kExactIfSmall, false) && unboundedPointFeasible()) {
+      primalRay_.swap(toleranceRayValue_);
+      hasPrimalRay_ = true;
+      proofKind_ = ProofKind::kTolerance;
+      ++counters_.unboundedToleranceClaims;
+      finish(res, Status::kUnbounded, Decline::kNone);
+      res.iterations = used;
+      res.recovery = Recovery::kStandalone;
+      res.recoveredFrom = first;
+    } else {
+      state_.valid = false;
+      invalidateVerifyBase();
+    }
   }
   tolClaim_.valid = false;
+  toleranceRay_ = false;
   res.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 }
 
@@ -4413,7 +4436,7 @@ void DualSimplex::finish(Result& res, Status status, Decline reason) {
   exitDualClean_ = exitScanned_ && status == Status::kOptimal && !exitScanPlain_;
   exitScanned_ = false;
   res.hasRay = status == Status::kInfeasible && hasRay_;
-  res.proof = res.hasRay ? proofKind_ : ProofKind::kNone;
+  res.proof = res.hasRay || (status == Status::kUnbounded && hasPrimalRay_) ? proofKind_ : ProofKind::kNone;
   res.objective = state_.valid ? scaledObjectiveToOriginal() : kLpInf;
   res.objectiveIsBound = false;
   res.dualBound = -kLpInf;
@@ -6510,6 +6533,7 @@ bool DualSimplex::endPrimal(int code, Result& res) {
       finish(res, Status::kIterationLimit, Decline::kNone);
       return true;
     case 4:
+      proofKind_ = ProofKind::kExact;
       finish(res, Status::kUnbounded, Decline::kNone);
       return true;
     case 5:
@@ -6706,9 +6730,9 @@ bool DualSimplex::exemptRay(int q, double dir) {
   return true;
 }
 
-bool DualSimplex::verifyUnbounded(int q, double dir) {
-  // (1) The current point is primal feasible, fresh, in original units
-  // (the checks of verifyFullPass's primal part).
+bool DualSimplex::unboundedPointFeasible() {
+  // The current point is primal feasible, fresh, in original units (the
+  // checks of verifyFullPass's primal part).
   const DualState& s = state_;
   const int32_t* const cs = lp_.colStart();
   const int32_t* const ri = lp_.rowIndex();
@@ -6732,40 +6756,32 @@ bool DualSimplex::verifyUnbounded(int q, double dir) {
     const double tol = tolP_[size_t(v)] + double(rowNnz_[size_t(i)] + 64) * kU * actAbs[i];
     ok = !outside(act[i], s.lower[size_t(v)], s.upper[size_t(v)], tol);
   }
-  if (!ok) return false;
+  return ok;
+}
+
+bool DualSimplex::verifyUnbounded(int q, double dir) {
+  // (1) The current point is primal feasible (unboundedPointFeasible).
+  if (!unboundedPointFeasible()) return false;
   // (2) + (3): the ray is unblocked, a recession direction and strictly
   // improving (rayCertificate).
   if (rayCertificate(q, dir) != 1) return false;
-  // (4) the same ray certified exactly.
-  return exactRayCertificate(q, dir);
+  // (4) the same ray certified exactly, or within the rounding of its rows
+  // (kept for the recovery chain's tolerance claim).
+  return certifyRay(q, dir);
 }
 
-bool DualSimplex::exactRayCertificate(int q, double dir) {
-  // rayCertificate accepts residuals of 1e-9 relative, so a ray of an
-  // ill-conditioned basis can pass on an LP that is bounded (native's
-  // optimum is then right).  Here the ray's structural part r (the
-  // components rayCertificate keeps, scaled units) is certified in exact
-  // arithmetic: every structural r_j moves towards an infinite bound, every
-  // row activity (A r)_i (exact sign) moves towards an infinite row bound
-  // (0 on a row bounded on both sides), and c^T r < 0 exactly.  The
-  // logicals' components are (A r)_i by definition, so no residual remains.
-  // Scaling is by powers of two: the signs are those of the original data.
-  // Exported in original units (primalRay).  Declined (Unreliable) when the
-  // float ray does not satisfy it exactly, e.g. a nonzero rounding residue
-  // on an equality row.
+void DualSimplex::rayFromColumn(int q, double dir, const IndexedVector& alpha, std::vector<int32_t>& support) {
+  // r_q = dir, r_head(i) = -dir alpha_i (structurals only; a logical's
+  // component is its row's activity (A r)_i by definition), components at
+  // or below 1e-9 max |alpha| dropped as in rayCertificate.
   const DualState& s = state_;
-  const int32_t* const cs = lp_.colStart();
-  const int32_t* const ri = lp_.rowIndex();
-  const double* const cv = lp_.colValue();
-  const double* const av = alphaCol_.values();
-  const int32_t* const ai = alphaCol_.index();
-  const int ac = alphaCol_.count();
-  hasPrimalRay_ = false;
-  primalRay_.assign(size_t(n_), 0.0);
+  const double* const av = alpha.values();
+  const int32_t* const ai = alpha.index();
+  const int ac = alpha.count();
+  for (int32_t j : support) primalRay_[size_t(j)] = 0;
+  support.clear();
   double rmax = 1;
   for (int a = 0; a < ac; ++a) rmax = std::max(rmax, std::fabs(av[ai[a]]));
-  std::vector<int32_t> support;
-  auto blocked = [&](int v, double rv) { return rv > 0 ? s.upper[size_t(v)] < kLpInf : s.lower[size_t(v)] > -kLpInf; };
   if (q < n_) {
     primalRay_[size_t(q)] = dir;
     support.push_back(q);
@@ -6775,34 +6791,197 @@ bool DualSimplex::exactRayCertificate(int q, double dir) {
     const double rate = dir * av[i];
     if (std::fabs(rate) <= 1e-9 * rmax) continue;
     const int v = s.head[size_t(i)];
-    if (v < n_) {
+    if (v < n_ && v != q) {
       primalRay_[size_t(v)] = -rate;
       support.push_back(v);
     }
   }
+}
+
+int DualSimplex::checkRay(int q, const std::vector<int32_t>& support) {
+  // The structural part r of the ray (primalRay_ on support, scaled units)
+  // in exact arithmetic (ExactSum): every r_j moves towards an infinite
+  // bound and c^T r < 0, else 0.  Then every row activity (A r)_i whose
+  // exact sign moves the row's logical towards a finite bound (0 on a row
+  // bounded on both sides) is a residue: none, 1 (exact); each within
+  // gamma_k sum_j |a_ij r_j| (k the row's terms on the support, gamma_k =
+  // k u / (1 - k u), the a-priori rounding bound of evaluating the row's
+  // activity in double precision), with c^T r below -max(1e-9 sum |c_j
+  // r_j|, tolD_q), 2 (tolerance); otherwise 3 when no sign was
+  // undecidable (a refined ray may pass), else 0.  Scaling is by powers
+  // of two: every ratio here is that of the original data.
+  const DualState& s = state_;
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  constexpr double kU = 1.1102230246251565e-16;
+  auto blocked = [&](int v, double rv) { return rv > 0 ? s.upper[size_t(v)] < kLpInf : s.lower[size_t(v)] > -kLpInf; };
   ExactSum sum;
+  double costAbs = 0;
   for (int32_t j : support) {
-    if (blocked(j, primalRay_[size_t(j)])) return false;
-    sum.addProduct(baseCost_[size_t(j)], primalRay_[size_t(j)]);
+    const double rj = primalRay_[size_t(j)];
+    if (blocked(j, rj)) return 0;
+    sum.addProduct(baseCost_[size_t(j)], rj);
+    costAbs += std::fabs(baseCost_[size_t(j)] * rj);
   }
-  if (sum.sign() != -1) return false;
+  if (sum.sign() != -1) return 0;
+  const double cost = sum.value();
   // Row activities: terms grouped by row.
-  struct Term {
-    int32_t row;
-    double a, r;
-  };
-  std::vector<Term> terms;
+  std::vector<RayTerm>& terms = rayTerms_;
+  terms.clear();
   for (int32_t j : support)
     for (int32_t e = cs[j]; e < cs[j + 1]; ++e) terms.push_back({ri[e], cv[e], primalRay_[size_t(j)]});
-  std::sort(terms.begin(), terms.end(), [](const Term& x, const Term& y) { return x.row < y.row; });
+  std::sort(terms.begin(), terms.end(), [](const RayTerm& x, const RayTerm& y) { return x.row < y.row; });
+  bool exact = true, within = true;
+  for (size_t k = 0; k < terms.size();) {
+    const int32_t i = terms[k].row;
+    sum.clear();
+    double absSum = 0;
+    int count = 0;
+    for (; k < terms.size() && terms[k].row == i; ++k) {
+      sum.addProduct(terms[k].a, terms[k].r);
+      absSum += std::fabs(terms[k].a * terms[k].r);
+      ++count;
+    }
+    const int sg = sum.sign();
+    if (sg == 2) return 0;
+    if (sg == 0 || !blocked(n_ + i, double(sg))) continue;
+    exact = false;
+    // The computed absSum may exceed the exact one by count u of itself:
+    // the bound is taken at its low end.
+    const double gamma = double(count) * kU / (1 - double(count) * kU);
+    if (!(std::fabs(sum.value()) <= gamma * (1 - double(count) * kU) * absSum)) within = false;
+  }
+  if (exact) return 1;
+  if (within && -cost > std::max(1e-9 * costAbs, tolD_[size_t(q)])) return 2;
+  return 3;
+}
+
+bool DualSimplex::refineRayColumn(int q, IndexedVector& alpha) {
+  // One step of iterative refinement of alpha = B^{-1} a_q (by position):
+  // the residual a_q - B alpha by row in exact arithmetic, rounded once,
+  // then alpha += B^{-1} residual.  B's columns are a_j for structurals,
+  // -e_i for the logical of row i.  false: a residual not finite.
+  const DualState& s = state_;
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  std::vector<RayTerm>& terms = rayTerms_;
+  terms.clear();
+  auto addColumn = [&](int v, double coef) {
+    if (v < n_) {
+      for (int32_t e = cs[v]; e < cs[v + 1]; ++e) terms.push_back({ri[e], cv[e], coef});
+    } else {
+      terms.push_back({int32_t(v - n_), -1.0, coef});
+    }
+  };
+  addColumn(q, 1.0);
+  const double* const av = alpha.values();
+  const int32_t* const ai = alpha.index();
+  for (int a = 0, c = alpha.count(); a < c; ++a)
+    if (std::fabs(av[ai[a]]) > kCancelled) addColumn(s.head[size_t(ai[a])], -av[ai[a]]);
+  std::sort(terms.begin(), terms.end(), [](const RayTerm& x, const RayTerm& y) { return x.row < y.row; });
+  IndexedVector& rhs = rayRhs_;
+  IndexedVector& delta = rayDelta_;
+  rhs.setup(m_, 1.0);
+  delta.setup(m_, 1.0);
+  ExactSum sum;
+  double resMax = 0;
   for (size_t k = 0; k < terms.size();) {
     const int32_t i = terms[k].row;
     sum.clear();
     for (; k < terms.size() && terms[k].row == i; ++k) sum.addProduct(terms[k].a, terms[k].r);
-    const int sg = sum.sign();
-    if (sg == 2 || (sg != 0 && blocked(n_ + i, double(sg)))) return false;
+    if (sum.sign() == 2) return false;
+    const double res = sum.value();
+    if (!std::isfinite(res)) return false;
+    if (res != 0) rhs.set(i, res);
+    resMax = std::max(resMax, std::fabs(res));
+  }
+  // The residual is of the order of the rounding of alpha, below the
+  // solves' drop tolerance: it is solved scaled to a largest entry in
+  // [1, 2) by a power of two (exact both ways).
+  int ex = 0;
+  if (resMax > 0) std::frexp(resMax, &ex);
+  const double up = std::ldexp(1.0, 1 - ex), down = std::ldexp(1.0, ex - 1);
+  if (!(up > 0 && down > 0 && std::isfinite(up) && std::isfinite(down))) return false;
+  {
+    double* const rv = rhs.values();
+    const int32_t* const rix = rhs.index();
+    for (int a = 0, c = rhs.count(); a < c; ++a) rv[rix[a]] *= up;
+  }
+  if (rhs.count() == 0) return true;
+  factor_.solveColumn(rhs, delta, SolveClass::kOther);
+  const double* const dv = delta.values();
+  if (delta.indexed()) {
+    const int32_t* const di = delta.index();
+    for (int a = 0, c = delta.count(); a < c; ++a) alpha.add(di[a], dv[di[a]] * down);
+  } else {
+    for (int i = 0; i < m_; ++i) alpha.add(i, dv[i] * down);
+  }
+  rhs.clear();
+  delta.clear();
+  return true;
+}
+
+bool DualSimplex::certifyRay(int q, double dir) {
+  // rayCertificate accepts residuals of 1e-9 relative, so a ray of an
+  // ill-conditioned basis can pass on an LP that is bounded.  Here the
+  // ray's structural part (scaled units) is checked by checkRay in exact
+  // arithmetic.  Exact (1): Unbounded with this ray (Result::proof kExact).
+  // A float ray rarely satisfies an equality row exactly: its residue there
+  // is at least the rounding of its own components.  Otherwise B^{-1} a_q
+  // is refined (refineRayColumn, at most kMaxRayRefines steps) and the ray
+  // rebuilt and checked again; exact after a refinement is kExact as well.
+  // A ray whose residues are all within the rounding bound of their rows
+  // (2) is kept for the recovery chain's tolerance claim
+  // (toleranceRay_; DualSimplex::recover): false, as for a ray that fails.
+  // Exported in original units (primalRay).
+  hasPrimalRay_ = false;
+  primalRay_.assign(size_t(n_), 0.0);
+  std::vector<int32_t>& support = raySupport_;
+  support.clear();
+  // B^{-1} a_q, copied into an always indexed vector (alphaCol_ leaves
+  // indexed mode when dense).
+  IndexedVector& alpha = rayAlpha_;
+  alpha.setup(m_, 1.0);
+  {
+    const double* const av = alphaCol_.values();
+    if (alphaCol_.indexed()) {
+      const int32_t* const ai = alphaCol_.index();
+      for (int a = 0, c = alphaCol_.count(); a < c; ++a) alpha.set(ai[a], av[ai[a]]);
+    } else {
+      for (int i = 0; i < m_; ++i) alpha.set(i, av[i]);
+    }
+  }
+  rayFromColumn(q, dir, alpha, support);
+  int verdict = checkRay(q, support);
+  if (verdict == 3) {
+    for (int step = 0; step < kMaxRayRefines && verdict == 3; ++step) {
+      if (!refineRayColumn(q, alpha)) {
+        verdict = 0;
+        break;
+      }
+      ++counters_.rayRefines;
+      rayFromColumn(q, dir, alpha, support);
+      verdict = checkRay(q, support);
+    }
+  }
+  alpha.clear();
+  if (verdict != 1 && verdict != 2) {
+    for (int32_t j : support) primalRay_[size_t(j)] = 0;
+    return false;
   }
   for (int32_t j : support) primalRay_[size_t(j)] *= scale_[size_t(j)];
+  if (verdict == 2) {
+    // Kept with the basis it was found at until the solve ends (a later
+    // attempt of the chain may replace it): recover() claims it only if no
+    // attempt answers.
+    toleranceRay_ = true;
+    toleranceRayValue_ = primalRay_;
+    basisFromStatus(state_.status.data(), toleranceRayBasis_);
+    ++counters_.toleranceRays;
+    return false;
+  }
   hasPrimalRay_ = true;
   return true;
 }

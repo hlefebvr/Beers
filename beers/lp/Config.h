@@ -342,9 +342,11 @@ struct Config {
   // With recoverDeclines: a solve the chain leaves Unreliable is answered
   // Infeasible by the tolerance claim when its standalone step met a
   // leaving row that passes the tolerance test (DualSimplex::recover;
-  // beers_lp.md, section 4.7).  The lambda-cleanup lane clears it for its
-  // solves at the lane's own primal tolerance and sets it for the re-solve
-  // at the standard one.
+  // beers_lp.md, section 4.7), or Unbounded when one of its attempts ended
+  // at a ray whose row residues are within the rounding bound of their
+  // rows (beers_lp.md, section 2.7).  The lambda-cleanup lane clears it for
+  // its solves at the lane's own primal tolerance and sets it for the
+  // re-solve at the standard one.
   bool toleranceClaim = true;
   // Farkas ray conditioning (the check itself is exact for the chosen
   // vector, so these only affect how often a ray is certified):
