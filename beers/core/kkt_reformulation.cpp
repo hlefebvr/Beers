@@ -14,6 +14,8 @@
 
 #include <beers/core/kkt_reformulation.h>
 
+#include <beers/data/default_exception.hpp>
+#include <beers/data/env_flag.hpp>
 #include <beers/data/log_layout.hpp>
 
 #include "beers/mip/HighsSdRootAggregate.h"
@@ -29,6 +31,9 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
         , first_dual_var_idx_(0)
         , relaxation_mode_(relaxation_mode)
       {
+        const std::string refusal = relaxation_refusal(relaxation_mode);
+        if (!refusal.empty())
+          throw ::beers::util::DefaultException("KktReformulation", refusal);
         // Construction (dominated by parsing the MPS/aux pair) happens before
         // the solver's own clock starts; record it so solve() can charge it
         // to the "instance load" preparation phase.
@@ -38,6 +43,50 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
         data_ = loader.get_instance_data();
         construction_time_ = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - t0).count();
+      }
+
+bool
+KktReformulation::mip_lp_allowed()
+      {
+        return ::beers::util::beers_env_switch("BEERS_ALLOW_MIP_LP") ==
+               ::beers::util::EnvSwitch::kOn;
+      }
+
+std::string
+KktReformulation::relaxation_refusal(RelaxationMode mode)
+      {
+        namespace u = ::beers::util;
+        if (mode == RelaxationMode::LP_LP) return "";
+        if (mode != RelaxationMode::MIP_LP)
+          return "relaxation mode " +
+                 std::string(mode == RelaxationMode::NONE
+                                 ? "NONE"
+                                 : std::to_string(static_cast<int>(mode))) +
+                 " is not a KKT relaxation (the follower must be "
+                 "continuous); use LP_LP";
+        const u::EnvSwitch sw = u::beers_env_switch("BEERS_ALLOW_MIP_LP");
+        if (sw == u::EnvSwitch::kOn) return "";
+        std::string why;
+        if (sw == u::EnvSwitch::kInvalid)
+          {
+            // The message stays one short line: control characters become
+            // '?', and a value longer than 32 characters is cut, marked
+            // by "...".
+            const std::string raw(std::getenv("BEERS_ALLOW_MIP_LP"));
+            const std::size_t kShown = 32;
+            std::string shown;
+            for (std::size_t i = 0; i < raw.size() && i < kShown; ++i)
+              {
+                const unsigned char c = (unsigned char)raw[i];
+                shown += (c < 0x20 || c == 0x7f) ? '?' : raw[i];
+              }
+            if (raw.size() > kShown) shown += "...";
+            why = "BEERS_ALLOW_MIP_LP='" + shown + "' is not understood; ";
+          }
+        return why +
+               "the mip-lp relaxation is internal and experimental (no "
+               "primal heuristics, issue #104; serial tree, issue #82); "
+               "set BEERS_ALLOW_MIP_LP=1 to run it";
       }
 
 BilevelPresolveOutcome

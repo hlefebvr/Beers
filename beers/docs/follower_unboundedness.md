@@ -12,7 +12,7 @@ are given, the last one wins. The C++ solver API also enables it by default;
 `Options::check_follower_unboundedness(false)` disables it.
 
 The rule is part of lower-level presolve, enabled by default, and supports
-both `lp-lp` and `mip-lp`: the follower
+both `lp-lp` and the internal `mip-lp` (`BEERS_ALLOW_MIP_LP=1`): the follower
 is continuous in either mode. `--follower-unboundedness-time-limit SECONDS`
 sets its budget, default 1 second; with 0 the check runs without a
 budget and reports "inconclusive" (the switch that skips it is

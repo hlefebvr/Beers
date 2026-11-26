@@ -190,8 +190,9 @@ The banner shows a `Root heuristics  built-in off` row.
 `Highs::setMipHeuristicHook` on the KKT model replaces the bilevel adapter: built-in and user
 heuristics then all go silent -- the registry is the supported path. The
 `kCallbackMipUserSolution` callback is unchanged (bypassed at the hook's call points while the
-adapter is installed). Like the built-ins, user heuristics require `-r lp-lp`; under `mip-lp`
-they are dropped with a warning.
+adapter is installed). Like the built-ins, user heuristics require the `lp-lp` relaxation; under the internal
+`mip-lp` (`BEERS_ALLOW_MIP_LP=1`, [solver_options.md](solver_options.md)) they are dropped
+with a warning.
 
 ## Zero registrations change nothing
 

@@ -327,6 +327,11 @@ its own fresh LP. Only then does the search run the rules of section 3 for you.
 
 ## 8. Tests
 
+> **Internal relaxation.** `mip-lp` (`-r mip-lp`) here is internal and experimental: since
+> 2026-11-26 (issue #105) it runs only with `BEERS_ALLOW_MIP_LP=1`
+> ([solver_options.md](solver_options.md#diagnostics-and-internal-transport)). The
+> seam's mip-lp children set it themselves.
+
 ctest `beers_node_relaxation_seam_{transparency,correctness,parallel,restart}` runs the
 test-only `test-handicapped` relaxation (the default with handicaps taken away by a bit
 mask: a weaker bound, a much weaker bound, no joint LP, scrambled lambda, primal cut rows

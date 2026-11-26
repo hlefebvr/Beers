@@ -225,6 +225,29 @@ if(BUILD_BEERS)
             --require "^  SD root block .*aggregated row derived.*[1-9] corner rows? appended"
             --require "^.pair-restart. #1 "
             --require "^  Solution status +feasible")
+  # -r mip-lp is internal (BEERS_ALLOW_MIP_LP, solver_options.md).
+  set_tests_properties(
+    beers_miblp_20_15_50_0110_10_10_miplp_restarts_highs_bnb
+    beers_general20-20-10-20-20-4_miplp_sd_parallel_restart_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
+  # The relaxation gate (KktReformulation::mip_lp_allowed): -r mip-lp
+  # without BEERS_ALLOW_MIP_LP is a usage error before the instance load;
+  # with it the run solves (the matched control); an unknown -r value is
+  # an error; an explicit -r lp-lp (the evaluation harness passes it)
+  # still runs.
+  add_test(NAME beers_relaxation_gate
+    COMMAND ${Python3_EXECUTABLE}
+      "${CMAKE_CURRENT_SOURCE_DIR}/check_relaxation_gate.py"
+      "$<TARGET_FILE:beers>"
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100")
+  # The same gate at the C++ entry point: the KktReformulation constructor.
+  add_executable(beers-test-relaxation-gate TestRelaxationGate.cpp)
+  target_link_libraries(beers-test-relaxation-gate PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-relaxation-gate PRIVATE cxx_std_17)
+  add_test(NAME beers_unit_relaxation_gate
+    COMMAND beers-test-relaxation-gate
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100")
 
   # --memory-limit: a (near-)zero cap on the open-node storage estimate stops
   # the solve at the first node with the dedicated status, reporting bounds
@@ -258,6 +281,7 @@ if(BUILD_BEERS)
             -r mip-lp -t 120 -j 1 -V --highs-option mip_max_nodes=5
   )
   set_tests_properties(beers_branching_point_auto_no_incumbent PROPERTIES
+    ENVIRONMENT "BEERS_ALLOW_MIP_LP=1"
     PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): off \\([^\n]*incumbent no, violated pairs at first branching [0-9]+, at its canonical point -1\\)"
     FAIL_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): on")
   add_test(
