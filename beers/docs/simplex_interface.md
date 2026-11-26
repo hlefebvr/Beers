@@ -753,8 +753,8 @@ Unavailable, answered as such:
 
 | service | caller's observable behaviour |
 |---|---|
-| primal phase 1 duals (`getPrimalPhase1Dual`) | an empty vector (its only reader, in `HighsIis`, sits behind a constant-false assertion) |
-| hot start (`getHotStart`) | a record with `valid = false` |
+| primal phase 1 duals (`getPrimalPhase1Dual`) | an empty vector. The built-in keeps them only when its primal simplex ends Infeasible (its scaled phase-1 reduced costs of every column and logical); the one reader, the IIS sensitivity filter (`HighsIis.cpp`), is switched off by a constant (`use_sensitivity_filter = false`) and stops at `assert(101 == 202)` before it reads them. The engine proves infeasibility with a Farkas ray (the dual ray, by value), which carries the same information; the IIS of an infeasible LP is found without the duals under `beers-lp` (`beers-simplex-unavailable-services`, and the IIS cases of the conformance suite) |
+| hot start (`getHotStart`) | a record with `valid = false`. The record is the built-in factor's refactor sequence and nonbasic moves (`HotStart`: "unused, but retained", `HStruct.h`); its only consumer, `setHotStart`, is deprecated and answers `kError` under either simplex solver, and no solver path reads it |
 | the factor pivot threshold handed to the post-postsolve clean-up | none (`pivotThresholdAfterSolve` false) |
 
 ## What goes through the interface so far
