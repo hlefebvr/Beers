@@ -29,14 +29,18 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <deque>
+#include <exception>
+#include <functional>
 #include <iomanip>
 #include <iostream>
 #include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <unordered_set>
 #include <vector>
 
@@ -54,6 +58,39 @@
 #include <beers/padm/padm_reformulation.h>
 
 namespace beers { namespace core {
+  // One long-lived thread that runs jobs handed to it, one at a time, while
+  // the caller waits.  For the user services (follower_response,
+  // submit_primal's dual completion), which must not solve on the engine
+  // thread (its thread-local scheduler has -j threads) and are called up to
+  // hundreds of times per heuristic call.  A new thread per call (the former
+  // std::async) waited a full scheduler period before it first ran on a
+  // loaded machine: ~20 ms, up to 0.2 s, against ~0.2 ms of work.  A woken
+  // waiting thread runs at once.  The thread starts on the first job.
+  // Its first solve gives the thread a one-thread scheduler, which stays for
+  // the thread's life: jobs must be serial solves (thread setting 1).
+  class ServiceThread
+  {
+  public:
+    ServiceThread() = default;
+    ServiceThread(const ServiceThread&) = delete;
+    ServiceThread& operator=(const ServiceThread&) = delete;
+    ~ServiceThread();
+    // Runs `job` on the service thread and returns when it has finished;
+    // an exception out of `job` is rethrown here.
+    void run(const std::function<void()>& job);
+
+  private:
+    void loop();
+    std::mutex call_mx_;   // one caller at a time
+    std::mutex mx_;
+    std::condition_variable cv_;
+    const std::function<void()>* job_ = nullptr;
+    bool done_ = false;
+    bool stop_ = false;
+    std::exception_ptr error_;
+    std::thread thread_;
+  };
+
   struct HeuristicManager
   {
     using Real        = double;
@@ -507,6 +544,9 @@ namespace beers { namespace core {
       // An auxiliary LP on the LP interface (aux_lp).
       std::unique_ptr<BeersObjectLp> user_dual_lp_;
       std::vector<double> user_dual_lb0_, user_dual_ub0_;
+      // The thread both services solve on (declared after them: it stops
+      // before they are destroyed).
+      ServiceThread user_service_thread_;
 
       // bilevel_root_heuristics: false switches the built-in ROOT
       // engines off (RootHeuristicPass engines, the sepa-round lane, the

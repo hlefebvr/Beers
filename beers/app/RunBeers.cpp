@@ -48,7 +48,7 @@
 // test `$? == 0` therefore keep working, except that a TIME LIMIT run -- which
 // used to report success -- now reports 3.  That is the point of the change.
 //
-// 0-4 are live.  5 and 6 exist only to keep the switch below exhaustive:
+// 0-4, 7 and 8 are live.  5 and 6 exist only to keep the switch below exhaustive:
 // run_native_bnb never assigns SUBOPTIMAL, and INPROGRESS is the constructor
 // value, always overwritten before solve() returns.  Seeing either in a
 // harness means that changed.
@@ -60,7 +60,9 @@ enum BeersExitCode : int {
   kExitNumeric    = 4,  // numerical trouble / any other MIP exit code
   kExitSuboptimal = 5,  // (not currently produced) unproven incumbent
   kExitInProgress = 6,  // (not currently produced) solve() set no status
-  kExitMemoryLimit = 7  // stopped by the memory limit; incumbent may or may not exist
+  kExitMemoryLimit = 7, // stopped by the memory limit; incumbent may or may not exist
+  kExitSolutionLimit = 8 // stopped by a node, leaf or improving-solution limit;
+                         // incumbent may or may not exist
 };
 
 // getopt_long values for the long-only options (no short letter): any
@@ -92,6 +94,7 @@ exit_code_of(beers::core::StatusCode status)
     case SC::INFEASIBLE:  return kExitInfeasible;
     case SC::TIME_LIMIT:  return kExitTimeLimit;
     case SC::MEMORY_LIMIT: return kExitMemoryLimit;
+    case SC::SOLUTION_LIMIT: return kExitSolutionLimit;
     case SC::NUMERIC:     return kExitNumeric;
     case SC::SUBOPTIMAL:  return kExitSuboptimal;
     case SC::INPROGRESS:  return kExitInProgress;
@@ -235,14 +238,11 @@ main(int argc, char** argv)
       "  -b, --branching-rule <r>  max-product (default) | pseudocost\n"
       "  -j, --threads <n>         thread count (default 1). At -j >= 2 the\n"
       "                            run is not deterministic; tick budgets remain the default.\n"
-      "                            Root probe and tree are parallel BY DEFAULT,\n"
-      "                            except the tree of a model with pairs AND\n"
-      "                            integer columns (no restarts in the parallel\n"
-      "                            tree yet).\n"
+      "                            Root probe and tree are parallel BY DEFAULT.\n"
       "      --serial-tree         force the tree SERIAL even at -j >= 2\n"
       "                            (-o bilevel_parallel_tree=off)\n"
-      "      --parallel-tree       request the parallel tree on every model at\n"
-      "                            -j >= 2 (-o bilevel_parallel_tree=on)\n"
+      "      --parallel-tree       the parallel tree at -j >= 2, the default\n"
+      "                            (-o bilevel_parallel_tree=on)\n"
       "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
       "      --simplex <s>         beers-lp (default) | highs: the simplex solver;\n"
       "                            beers-lp is the Beers LP engine beside the\n"
@@ -283,7 +283,7 @@ main(int argc, char** argv)
       "\n  The root-aggregated SD block is ON unconditionally.\n"
       "\nExit status: 0 optimal, 1 error (usage/instance/exception),\n"
       "  2 infeasible, 3 time limit, 4 numerical trouble or another solve\n"
-      "  error, 7 memory limit.\n";
+      "  error, 7 memory limit, 8 node or solution limit.\n";
 
   // strict numeric parse: atoi/atof silently return 0 on garbage, which
   // turns "-t abc" into an instant timeout instead of a diagnostic
@@ -604,10 +604,8 @@ main(int argc, char** argv)
   else
     unsetenv("BEERS_VERBOSE");
   // The parallel tree (option bilevel_parallel_tree, on by default) runs
-  // at -j >= 2; --serial-tree switches it off.  A model with pairs and
-  // integer columns keeps the serial tree unless the run names the option
-  // (--parallel-tree), because the parallel tree has no restarts yet.  It
-  // parallelises the TREE.  The parallel root probe and the
+  // at -j >= 2; --serial-tree switches it off.  It parallelises the TREE.
+  // The parallel root probe and the
   // root LP race are on at -j >= 2.  The root heuristic chain is the same
   // at every thread count.
 

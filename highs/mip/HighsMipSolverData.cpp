@@ -36,7 +36,6 @@
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsRedcostFixing.h"
 #include "beers/mip/HighsSdRootAggregate.h"
-#include "beers/mip/HighsTreeSearchDriver.h"
 #include "mip/MipTimer.h"
 #include "parallel/HighsParallel.h"
 #include "presolve/HPresolve.h"
@@ -1058,7 +1057,22 @@ void HighsMipSolverData::startSymmetryDetection(
   symData->symDetection.loadModelAsGraph(
       mipsolver.mipdata_->presolvedModel,
       mipsolver.options_mip_->small_matrix_value);
+  // The refinement, here and in the task below, stops at the time limit
+  // (issue #127), the same wall-clock check as checkLimits; the clock is read
+  // only when a limit is set.  A stopped detection counts as no symmetry.
+  if (mipsolver.options_mip_->time_limit < kHighsInf) {
+    const HighsMipSolver* mip = &mipsolver;
+    symData->symDetection.setStopCheck([mip]() {
+      return mip->timer_.read() >= mip->options_mip_->time_limit;
+    });
+  }
   detectSymmetries = symData->symDetection.initializeDetection();
+  if (symData->symDetection.wasStopped())
+    // the same separators as the lines of finishSymmetryDetection
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "\nSymmetry detection stopped at the time limit%s",
+                 mipsolver.model_->bilevel_.from_bilevel_driver() ? "\n"
+                                                                  : "\n\n");
 
   if (detectSymmetries) {
     taskGroup.spawn([&]() {
@@ -1076,6 +1090,16 @@ void HighsMipSolverData::finishSymmetryDetection(
   taskGroup.sync();
 
   symmetries = std::move(symData->symmetries);
+  if (symData->symDetection.wasStopped()) {
+    // run() stopped at the time limit and returned no symmetries
+    detectSymmetries = false;
+    symData.reset();
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "\nSymmetry detection stopped at the time limit%s",
+                 mipsolver.model_->bilevel_.from_bilevel_driver() ? "\n"
+                                                                  : "\n\n");
+    return;
+  }
   std::string symmetry_time =
       mipsolver.options_mip_->timeless_log
           ? ""
@@ -4420,11 +4444,6 @@ void HighsMipSolverData::runSetup() {
   HighsInt num_continuous = continuous_cols.size();
   assert(num_col == num_continuous + num_binary + num_general_integer +
                         num_implied_integer + num_domain_fixed);
-  // The tree rule is decided here, once, on the model the first root
-  // evaluates, so that every report of the worker count agrees with it.
-  if (numRestarts == 0 && !mipsolver.serial_tree_reason_)
-    mipsolver.serial_tree_reason_ =
-        HighsTreeSearchDriver::serialTreeReason(mipsolver);
   if (numRestarts == 0 && mipsolver.model_->bilevel_.from_bilevel_driver() &&
       !beers::util::beers_verbose()) {
     // Suppressed for a bilevel model: the Presolve row of the KKT model block

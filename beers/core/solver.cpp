@@ -423,6 +423,7 @@ Solver::exit_msg(StatusCode code)
           case StatusCode::TIME_LIMIT:  return "Time limit reached";
           case StatusCode::NUMERIC:     return "Numerical trouble";
           case StatusCode::MEMORY_LIMIT: return "Memory limit reached";
+          case StatusCode::SOLUTION_LIMIT: return "Solution limit reached";
           default:                       return "Unknown";
           }
       }
@@ -590,10 +591,8 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
         // Tree parallelism is its own switch (bilevel_parallel_tree);
         // say so whenever there is more than one thread, so a -j run
         // without it cannot be misread as a parallel tree search.  The row
-        // names the setting that decided it.  By default the parallel tree
-        // is not used on a model with pairs and integer columns, which the
-        // model decides after this banner: the Branch-and-bound block then
-        // names the tree that runs (HighsTreeSearchDriver::serialTreeReason).
+        // names the setting that decided it; the Branch-and-bound block
+        // names the tree that runs.
         if (effective_threads > 1)
           {
             if (resolved.parallel != kHighsOnString)
@@ -603,18 +602,10 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
             else if (scheduling.raw_parallel && !resolved.bilevel_parallel_tree)
               std::cout << lg::log_row("Tree search",
                   "parallel (parallel=on overrides bilevel_parallel_tree=off)");
-            else if (scheduling.requested)
-              std::cout << lg::log_row("Tree search", "parallel (requested)");
             else if (resolved.mip_search_simulate_concurrency)
-              // The barrier loop keeps its restart vote: the rule exempts it.
               std::cout << lg::log_row("Tree search", "parallel (barrier loop)");
             else
-              {
-                std::cout << lg::log_row("Tree search",
-                    "parallel; serial with pairs and integer columns");
-                std::cout << lg::log_row_cont(
-                    "(the parallel tree has no restarts yet)");
-              }
+              std::cout << lg::log_row("Tree search", "parallel");
           }
         // The root LP methods that race at this thread count (one entry:
         // no race); the Relaxation row in the Root block names the winner.
@@ -896,6 +887,19 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
             best_bound_ = problem_.mip_dual_bound();
             nodes_explored_ = Count(problem_.mip_node_count());
             break;
+          // HiGHS stops on mip_max_nodes, mip_max_leaves,
+          // mip_max_improving_sols and mip_max_stall_nodes with one status,
+          // kSolutionLimit (the report says "Solution limit reached" for
+          // all of them); NODE_LIMIT
+          // has no HiGHS status of its own and is mapped for completeness.
+          // A search limit, like the clock: incumbent and bound stay valid.
+          case MIPSolverExitCode::NODE_LIMIT:
+          case MIPSolverExitCode::SOLUTION_LIMIT:
+            status_     = StatusCode::SOLUTION_LIMIT;
+            incumbent_  = problem_.mip_obj_val();
+            best_bound_ = problem_.mip_dual_bound();
+            nodes_explored_ = Count(problem_.mip_node_count());
+            break;
           default:
             status_ = StatusCode::NUMERIC;
             incumbent_  = inf;
@@ -922,7 +926,8 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
               }
             const bool have_obj = status_ == StatusCode::OPTIMAL ||
                                   ((status_ == StatusCode::TIME_LIMIT ||
-                                    status_ == StatusCode::MEMORY_LIMIT) &&
+                                    status_ == StatusCode::MEMORY_LIMIT ||
+                                    status_ == StatusCode::SOLUTION_LIMIT) &&
                                    incumbent_ < inf);
             char pbuf[64], dbuf[64], tbuf[64], qbuf[64];
             std::snprintf(pbuf, sizeof(pbuf), "%.12g",

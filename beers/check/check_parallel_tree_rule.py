@@ -3,14 +3,12 @@
 CTest helper: which tree a -j 2 run gets.
 
   * a model with complementarity pairs and integer columns (hp1.dat-100
-    under -r mip-lp) keeps the serial tree by default and finds the -j 1
-    optimum.  Node counts are not compared: the parallel root phases still
-    run at -j 2 and can change the trajectory (determinism.md);
-  * the same model with --parallel-tree gets the asynchronous tree, and a
-    second worker processes nodes;
-  * a pure-pair model (OR10x100-0.50_10.dat-50 under -r lp-lp) gets the
-    asynchronous tree by default, a second worker processes nodes, and the
-    optimum is the -j 1 optimum.
+    under -r mip-lp) gets the asynchronous tree, a second worker processes
+    nodes, and the optimum is the -j 1 optimum.  Until 2026-11-27 such a
+    model kept the serial tree by default, because the asynchronous tree
+    had no tree restarts (issue #82, parallel_tree_search.md);
+  * so does a pure-pair model (OR10x100-0.50_10.dat-50 under -r lp-lp);
+  * --serial-tree keeps the serial tree.
 
 usage: check_parallel_tree_rule.py <beers> <instance-root>
 """
@@ -53,36 +51,38 @@ def second_worker_busy(out):
 def asynchronous(out):
     assert re.search(r"^\[parallel\] threads=2 +tree-search=on \(async\)$",
                      out, re.M), out
+    assert re.search(r"^  Tree search +parallel$", out, re.M), out
     assert re.search(r"^  Tree search +parallel, asynchronous, [0-9]+ workers$",
                      out, re.M), out
     assert second_worker_busy(out) > 0, out
 
 
-# Pairs and integer columns: the serial tree and the -j 1 optimum.
+def same_optimum(reference, actual):
+    assert abs(float(actual[1]) - float(reference[1])) <= 1e-6 * max(
+        1.0, abs(float(reference[1]))), (reference, actual)
+
+
+# Pairs and integer columns: the asynchronous tree and the -j 1 optimum.
 mixed = "benchmark-interdiction/hp1.dat-100"
 _, reference = run(mixed, "mip-lp", 1)
 out, actual = run(mixed, "mip-lp", 2)
-assert re.search(r"^\[parallel\] threads=2 +tree-search=off \(serial: pairs "
-                 r"and integer columns; the parallel tree has no restarts yet\)$",
-                 out, re.M), out
-assert re.search(r"^  Tree search +serial: pairs and integer columns$",
-                 out, re.M), out
-assert "[worker-profile]" not in out, out
-assert actual[1] == reference[1], (reference, actual)
-print("pairs and integer columns, -j 2: serial tree, the -j 1 optimum", actual)
-
-# An explicit request keeps the parallel tree on the same model.
-out, actual = run(mixed, "mip-lp", 2, "--parallel-tree")
-assert re.search(r"^  Tree search +parallel \(requested\)$", out, re.M), out
 asynchronous(out)
-assert actual[1] == reference[1], (reference, actual)
-print("pairs and integer columns, -j 2 --parallel-tree: asynchronous tree")
+same_optimum(reference, actual)
+print("pairs and integer columns, -j 2: asynchronous tree, the -j 1 optimum",
+      actual)
 
-# A pure-pair model keeps the asynchronous tree by default.
+# --serial-tree keeps one worker on the same model.
+out, actual = run(mixed, "mip-lp", 2, "--serial-tree")
+assert re.search(r"^\[parallel\] threads=2 +tree-search=off$", out, re.M), out
+assert re.search(r"^  Tree search +serial$", out, re.M), out
+assert "[worker-profile]" not in out, out
+same_optimum(reference, actual)
+print("pairs and integer columns, -j 2 --serial-tree: serial tree")
+
+# A pure-pair model gets the asynchronous tree too.
 pure = "benchmark-interdiction/OR10x100-0.50_10.dat-50"
 _, reference = run(pure, "lp-lp", 1)
 out, actual = run(pure, "lp-lp", 2)
 asynchronous(out)
-assert abs(float(actual[1]) - float(reference[1])) <= 1e-6 * max(
-    1.0, abs(float(reference[1]))), (reference, actual)
+same_optimum(reference, actual)
 print("pure-pair model, -j 2: asynchronous tree, same optimum as -j 1")

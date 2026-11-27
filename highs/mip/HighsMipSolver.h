@@ -80,10 +80,6 @@ class HighsMipSolver {
 
   std::unique_ptr<HighsMipSolverData> mipdata_;
 
-  // Why the tree runs serially although the options ask for the parallel
-  // one, or nullptr.  Decided once, at the first setup, by
-  // HighsTreeSearchDriver::serialTreeReason, and kept across restarts.
-  const char* serial_tree_reason_ = nullptr;
   // The Branch-and-bound block names the tree once per solve.
   bool tree_search_reported_ = false;
 
@@ -188,8 +184,7 @@ class HighsMipSolver {
   void setProfiling(HighsProfiling* profiling);
   HighsInt getMaxNumWorkers() const {
     if (highs::parallel::num_threads() == 1 ||
-        options_mip_->parallel != kHighsOnString || submip ||
-        serial_tree_reason_) {
+        options_mip_->parallel != kHighsOnString || submip) {
       return 1;
     }
     const HighsInt nthreads =

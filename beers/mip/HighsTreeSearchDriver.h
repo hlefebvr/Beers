@@ -35,13 +35,6 @@
 class HighsTreeSearchDriver {
  public:
   HighsTreeSearchDriver(HighsMipSolver& mipsolver, HighsMipWorker& master_worker);
-  // Why the tree of this solve must stay serial although its options ask
-  // for the parallel tree (the model property; every reason comes from the
-  // missing restarts of the parallel tree), or nullptr.  Called once, at
-  // the first setup;
-  // the answer is kept in HighsMipSolver::serial_tree_reason_ for the whole
-  // solve, restarts included.
-  static const char* serialTreeReason(const HighsMipSolver& mipsolver);
   // Runs the tree search to completion or to a restart (returns true).
   // The caller runs cleanupSolve() on false.
   bool run();
@@ -105,9 +98,13 @@ class HighsTreeSearchDriver {
   void resetWorkerPseudoCosts(std::vector<HighsInt>& indices);
   bool nodesInstalled();
   RestartVote checkRestart(const HighsMipWorker& worker,
-                          HighsInt numWorkerVotes);
+                          HighsInt numWorkerVotes,
+                          double cachedFixingRate = -1.0);
   void performRestart();
   bool checkWorkerRestartVotes(const std::vector<RestartVote>& votes);
+  // The vote state after a verdict other than kWouldRestart (huge-tree
+  // count, next check, last-check references); numVotes weighs a kHugeTree.
+  void recordRestartVote(RestartVote vote, HighsInt numVotes);
   void getSearchIndicesWithNoNodes(std::vector<HighsInt>& indices,
                                          std::vector<RestartVote>& restarts);
   void installNodes(std::vector<HighsInt>& indices,
