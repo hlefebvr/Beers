@@ -1169,14 +1169,15 @@ if(BUILD_BEERS)
            COMMAND beers-test-symmetry-time-limit)
   set_tests_properties(beers_unit_symmetry_time_limit PROPERTIES TIMEOUT 60)
   # Two presolve loops stop at the time limit (issue #131), one test each:
-  # the column loops that call colPresolve (singletonCol) on 100000 binaries
-  # in pair cliques plus one dense knapsack row, 3 s limit, and
-  # enumerateSolutions on 240000 binaries in groups of 8 plus a tight dense
-  # knapsack row, 2 s limit.  Each asserts the dev-level stop line of its
-  # loop and none of the other stops, kTimeLimit with "Presolve: Time limit
-  # reached", a wall time within limit + 5 s (columns) or + 3 s
-  # (enumeration), and no simplex iteration.  Unchecked, presolve takes 75 s
-  # and 10.8 s on an i7-11700K.
+  # the column loops that call colPresolve (singletonCol) on binaries in
+  # pair cliques plus one dense knapsack row, 3 s limit, and
+  # enumerateSolutions on groups of 8 binaries plus a tight dense knapsack
+  # row, 2 s limit.  Each asserts the dev-level stop line of its loop and
+  # none of the other stops, kTimeLimit with "Presolve: Time limit
+  # reached", a wall time within 8 s (columns) or 3 s (enumeration), and no
+  # simplex iteration.  The models are smaller in a Debug build, where a
+  # step costs a row's length more; unchecked, presolve takes 70-75 s and
+  # 27-34 s on an i7-11700K in either build.
   add_executable(beers-test-presolve-time-limit TestPresolveTimeLimit.cpp)
   target_link_libraries(beers-test-presolve-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-presolve-time-limit PRIVATE cxx_std_17)
