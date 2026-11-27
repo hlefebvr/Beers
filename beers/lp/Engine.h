@@ -37,6 +37,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <unordered_set>
 #include <vector>
 
 #include "beers/lp/DualSimplex.h"
@@ -51,10 +52,13 @@ struct Workspace;
 // (engines of one cache, kept states, the live state).  A checkpoint keeps
 // its factor epoch (L/U, eta file, maps, A21 copies) and its LP version
 // alive through shared pointers; per-engine bytes() charged neither.
-// Each counted object carries the id of the last tally that counted it
-// (tallyMark), so a tally is O(objects) without a hash set.  A tally runs
-// on the thread that owns the engines (of the counted objects only an LP
-// table can be shared across workspaces, LpTable::tallyMark_).
+// Each counted object of the workspace carries the id of the last tally
+// that counted it (tallyMark), so a tally is O(objects) without a hash
+// set.  A tally runs on the thread that owns the engines.  Of the counted
+// objects only an LP table can be shared across workspaces, which may
+// tally on other threads: a mark on the table would be overwritten by
+// their tallies in between and the table counted again, so a tally keeps
+// the few tables it met itself (tableIds).
 // Epochs are counted at FactorEpoch::bytes(), the figure before epoch
 // sleep existed (a sleeping epoch at its awake bytes), which the cache and
 // kept bounds read; epochResidentBytes holds what the epochs hold
@@ -79,6 +83,8 @@ struct MemoryTally {
   size_t resident() const { return bytes - epochBytes + epochResidentBytes; }
   int64_t engines = 0, checkpoints = 0, epochs = 0, tables = 0;
   uint64_t id = 0;
+  // The LP tables counted (LpData::tableId).
+  std::unordered_set<const void*> tableIds;
   // Zero the counts and start a new tally id.
   void clear();
   // True the first time this tally meets the object with this mark.
