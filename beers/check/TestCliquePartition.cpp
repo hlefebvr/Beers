@@ -1,29 +1,46 @@
 // The objective clique partition (HighsCliqueTable::cliquePartition with an
-// objective) finds each pivot's neighbours through an index of the pivot's
-// cliques when that is cheaper than querying every remaining variable
-// (issue #86).  The index must give exactly the partition of the query-only
-// code it replaced, so that every tree stays the same.  This test keeps
-// that code as a reference (referencePartition below, a copy of the
-// pre-#86 routine without the time-limit check) and compares the two on
-// random clique tables built twice with the same operations: the order of
-// the variables, the partition starts and the neighbourhood query counter
-// (it feeds the separation and probing budgets) must all be equal.
+// objective) is a greedy partition in the order of the objective weight.  It
+// finds each pivot's neighbours through an index of the pivot's cliques when
+// that is cheaper than querying every remaining variable (issue #86), and it
+// keeps the variables not yet in a partition in the sorted order instead of
+// re-sorting them after each partition, which was quadratic on chains of
+// small cliques.  Without the re-sort, ties in the weight keep the order of
+// the first sort; the routine it replaced re-sorted them with an unstable
+// sort, so its partition differs where weights tie.
+//
+// This test checks the routine on random clique tables built twice or three
+// times with the same operations, against two references:
+// - greedyPartition below, the same greedy rule written with queries only
+//   (no index): order, partition starts and the neighbourhood query counter
+//   (it feeds the separation and probing budgets) must all be equal on every
+//   table;
+// - referencePartition below, a copy of the routine before #86 (queries and
+//   re-sorts): on tables whose weights are distinct the two must be equal
+//   (the re-sort then restores the same order); on tables with ties the
+//   partition count must stay within kMaxCountShift of it.
+// Every partition is also checked directly: the variables are a permutation
+// of the input, the members of a partition share a clique pairwise, weights
+// do not increase inside a partition, and each partition starts with the
+// heaviest variable not in an earlier partition.
 //
 // The tables mix clique sizes from two to large, duplicate size-two edges,
 // complemented literals, cliques that hold a literal together with its
 // complement, removed cliques (their slots and ids get reused), variables
 // outside every clique and columns outside the objective.  Objective values
-// come from a small set so that ties exercise the order of the unstable
-// sorts.  Sparse tables make the index answer most pivots, dense ones the
-// queries.
+// come from a small set so that ties exercise the order of the sorts, or
+// are distinct.  Sparse tables make the index answer most pivots, dense ones
+// the queries.
 //
 // The second part guards the time-limit check of #85: with a mipsolver whose
 // time limit has run out, the partition is the trivial one (every variable
 // on its own), while the same table without a mipsolver or with no limit
-// gives a nontrivial one (the control).  The end-to-end guard
-// (TestCliquePartitionTimeLimit.cpp) needs a model whose partition is slow;
-// this one tests the check whatever the partition costs.
+// gives a nontrivial one (the control); a limit that runs out after the
+// routine started on a long chain stops it too; and so does one that runs
+// out inside a partition, which must still give back the input's variables.
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -37,8 +54,8 @@
 namespace {
 using CliqueVar = HighsCliqueTable::CliqueVar;
 
-// The pre-#86 objective partition: every pivot queries every variable left
-// in its range.
+// The objective partition before #86: every pivot queries every variable
+// left in its range, and the variables left after a partition are re-sorted.
 void referencePartition(HighsCliqueTable& table,
                         const std::vector<double>& objective,
                         std::vector<CliqueVar>& clqVars,
@@ -92,6 +109,57 @@ void referencePartition(HighsCliqueTable& table,
   partitionStart.push_back(numClqVars);
 }
 
+// The greedy rule of the routine with queries only: a partition starts with
+// the first variable in the sorted order not yet in a partition, the
+// variables left that share a clique with it are its candidates, the first
+// candidate joins and the candidates shrink to its neighbours, until none is
+// left.  Quadratic, for small tables only.
+void greedyPartition(HighsCliqueTable& table,
+                     const std::vector<double>& objective,
+                     std::vector<CliqueVar>& clqVars,
+                     std::vector<HighsInt>& partitionStart) {
+  table.getRandgen().shuffle(clqVars.data(), clqVars.size());
+
+  pdqsort_branchless(clqVars.begin(), clqVars.end(),
+                     [&](CliqueVar v1, CliqueVar v2) {
+                       return (2 * v1.val - 1) * objective[v1.col] >
+                              (2 * v2.val - 1) * objective[v2.col];
+                     });
+
+  int64_t& numQueries = table.numNeighbourhoodQueries;
+  // the candidates among `set` for pivot v, in the order of `set`
+  auto neighbours = [&](CliqueVar v, const std::vector<CliqueVar>& set,
+                        size_t from) {
+    std::vector<CliqueVar> result;
+    if (table.numCliques(v) == 0) return result;
+    for (size_t j = from; j < set.size(); ++j)
+      if (table.haveCommonClique(numQueries, v, set[j]))
+        result.push_back(set[j]);
+    return result;
+  };
+  std::vector<CliqueVar> rest = clqVars;
+  std::vector<CliqueVar> out;
+  partitionStart.assign(1, 0);
+  while (!rest.empty()) {
+    CliqueVar pivot = rest.front();
+    rest.erase(rest.begin());
+    out.push_back(pivot);
+    std::vector<CliqueVar> candidates = neighbours(pivot, rest, 0);
+    while (!candidates.empty()) {
+      CliqueVar v = candidates.front();
+      for (size_t j = 0; j < rest.size(); ++j)
+        if (rest[j] == v) {
+          rest.erase(rest.begin() + j);
+          break;
+        }
+      out.push_back(v);
+      candidates = neighbours(v, candidates, 1);
+    }
+    partitionStart.push_back(out.size());
+  }
+  clqVars = out;
+}
+
 struct Case {
   HighsInt ncols;
   HighsInt numCliques;
@@ -101,6 +169,7 @@ struct Case {
   double objShare;      // of the columns, in the objective
   HighsInt numSeeds = 12;
   HighsInt window = 0;  // columns a clique spans; 0: local, 4 * size + 8
+  bool distinct = false;  // distinct objective weights, else from a small set
 };
 
 // Builds the same table from the same seed every time.  The clique ids are
@@ -200,44 +269,135 @@ void objectiveVars(const Case& c, HighsUInt seed, std::vector<double>& objective
   objective.assign(c.ncols, 0.0);
   clqVars.clear();
   const double values[] = {-3.0, -2.0, -1.0, -0.5, 1.0, 2.0, 2.5, 4.0};
+  // distinct weights: a random permutation of 1..ncols, with random signs
+  std::vector<HighsInt> magnitude(c.ncols);
+  for (HighsInt col = 0; col < c.ncols; ++col) magnitude[col] = col + 1;
+  rng.shuffle(magnitude.data(), c.ncols);
   for (HighsInt col = 0; col < c.ncols; ++col) {
     if (rng.fraction() >= c.objShare) continue;
-    objective[col] = values[rng.integer(8)];
+    if (c.distinct)
+      objective[col] = (rng.fraction() < 0.5 ? -1.0 : 1.0) * magnitude[col];
+    else
+      objective[col] = values[rng.integer(8)];
     clqVars.emplace_back(col, objective[col] < 0.0);
   }
 }
 
-bool compareCase(const Case& c, HighsUInt seed, std::string& what) {
+double weight(const std::vector<double>& objective, CliqueVar v) {
+  return (2 * v.val - 1) * objective[v.col];
+}
+
+// The properties every objective partition must have; returns what fails.
+std::string checkValid(const HighsCliqueTable& table,
+                       const std::vector<double>& objective,
+                       const std::vector<CliqueVar>& input,
+                       const std::vector<CliqueVar>& clqVars,
+                       const std::vector<HighsInt>& partitionStart) {
+  const HighsInt n = input.size();
+  if (HighsInt(clqVars.size()) != n) return "variable count changed";
+  if (partitionStart.empty() || partitionStart.front() != 0 ||
+      partitionStart.back() != n)
+    return "partition starts do not span the variables";
+  for (size_t p = 0; p + 1 < partitionStart.size(); ++p)
+    if (partitionStart[p] >= partitionStart[p + 1])
+      return "an empty partition";
+  std::vector<CliqueVar> a = input, b = clqVars;
+  auto byIndex = [](CliqueVar u, CliqueVar v) { return u.index() < v.index(); };
+  std::sort(a.begin(), a.end(), byIndex);
+  std::sort(b.begin(), b.end(), byIndex);
+  for (HighsInt j = 0; j < n; ++j)
+    if (!(a[j] == b[j])) return "not a permutation of the input";
+  // the heaviest weight from each position on
+  std::vector<double> maxFrom(n + 1, -kHighsInf);
+  for (HighsInt j = n - 1; j >= 0; --j)
+    maxFrom[j] = std::max(maxFrom[j + 1], weight(objective, clqVars[j]));
+  int64_t queries = 0;
+  for (size_t p = 0; p + 1 < partitionStart.size(); ++p) {
+    const HighsInt start = partitionStart[p], end = partitionStart[p + 1];
+    if (weight(objective, clqVars[start]) < maxFrom[start])
+      return "partition " + std::to_string(p) +
+             " does not start with the heaviest variable left";
+    for (HighsInt j = start; j < end; ++j) {
+      if (j > start &&
+          weight(objective, clqVars[j]) > weight(objective, clqVars[j - 1]))
+        return "weights increase inside partition " + std::to_string(p);
+      for (HighsInt i = start; i < j; ++i)
+        if (!table.haveCommonClique(queries, clqVars[i], clqVars[j]))
+          return "partition " + std::to_string(p) + " is not a clique";
+    }
+  }
+  return "";
+}
+
+// On tables with ties the partition count may differ from the routine before
+// #86 by at most kMaxCountShift of it plus one on each table, and by at most
+// kMaxTotalShift of the total over all of them.  Ties are broken in another
+// order, which moves the count either way: on the tables below by up to
+// 20.4% on one small dense table (56 partitions before, 60 now) and by 7 of
+// 69783 partitions in total.
+const double kMaxCountShift = 0.25;
+const double kMaxTotalShift = 0.01;
+
+struct CaseResult {
+  bool sameAsGreedy = false;
+  bool valid = false;
+  bool sameAsOld = false;     // order, starts and queries
+  HighsInt numPartitions = 0;
+  HighsInt numOldPartitions = 0;
+  std::string what;
+};
+
+CaseResult compareCase(const Case& c, HighsUInt seed) {
+  CaseResult r;
+  HighsCliqueTable old(c.ncols);
   HighsCliqueTable ref(c.ncols);
   HighsCliqueTable fast(c.ncols);
+  buildTable(old, c, seed);
   buildTable(ref, c, seed);
   buildTable(fast, c, seed);
   std::vector<double> objective;
-  std::vector<CliqueVar> refVars;
-  objectiveVars(c, seed, objective, refVars);
-  std::vector<CliqueVar> fastVars = refVars;
+  std::vector<CliqueVar> input;
+  objectiveVars(c, seed, objective, input);
+  std::vector<CliqueVar> oldVars = input, refVars = input, fastVars = input;
   // the counter starts from what the table's construction left in it
+  const int64_t oldQueries0 = old.numNeighbourhoodQueries;
   const int64_t refQueries0 = ref.numNeighbourhoodQueries;
   const int64_t fastQueries0 = fast.numNeighbourhoodQueries;
-  std::vector<HighsInt> refStart, fastStart;
-  referencePartition(ref, objective, refVars, refStart);
+  std::vector<HighsInt> oldStart, refStart, fastStart;
+  referencePartition(old, objective, oldVars, oldStart);
+  greedyPartition(ref, objective, refVars, refStart);
   fast.cliquePartition(objective, fastVars, fastStart);
-  bool sameVars = refVars.size() == fastVars.size();
-  for (size_t j = 0; sameVars && j < refVars.size(); ++j)
-    sameVars = refVars[j] == fastVars[j];
-  const bool sameStart = refStart == fastStart;
-  const bool sameQueries = ref.numNeighbourhoodQueries - refQueries0 ==
-                           fast.numNeighbourhoodQueries - fastQueries0;
-  what = std::to_string(refVars.size()) + " vars, " +
-         std::to_string(refStart.size() - 1) + " partitions, " +
-         std::to_string(ref.numNeighbourhoodQueries - refQueries0) +
-         " queries";
-  if (!sameVars) what += ", variable order differs";
-  if (!sameStart) what += ", partition starts differ";
-  if (!sameQueries)
-    what += ", query count differs (" +
-            std::to_string(fast.numNeighbourhoodQueries - fastQueries0) + ")";
-  return sameVars && sameStart && sameQueries;
+  const int64_t oldQueries = old.numNeighbourhoodQueries - oldQueries0;
+  const int64_t refQueries = ref.numNeighbourhoodQueries - refQueries0;
+  const int64_t fastQueries = fast.numNeighbourhoodQueries - fastQueries0;
+  auto sameVars = [](const std::vector<CliqueVar>& u,
+                     const std::vector<CliqueVar>& v) {
+    if (u.size() != v.size()) return false;
+    for (size_t j = 0; j < u.size(); ++j)
+      if (!(u[j] == v[j])) return false;
+    return true;
+  };
+  const std::string invalid =
+      checkValid(fast, objective, input, fastVars, fastStart);
+  r.valid = invalid.empty();
+  r.sameAsGreedy = sameVars(refVars, fastVars) && refStart == fastStart &&
+                   refQueries == fastQueries;
+  r.sameAsOld = sameVars(oldVars, fastVars) && oldStart == fastStart &&
+                oldQueries == fastQueries;
+  r.numPartitions = fastStart.size() - 1;
+  r.numOldPartitions = oldStart.size() - 1;
+  r.what = std::to_string(fastVars.size()) + " vars, " +
+           std::to_string(r.numPartitions) + " partitions (before #86: " +
+           std::to_string(r.numOldPartitions) + "), " +
+           std::to_string(fastQueries) + " queries";
+  if (!r.valid) r.what += ", invalid: " + invalid;
+  if (!r.sameAsGreedy) {
+    if (!sameVars(refVars, fastVars)) r.what += ", order differs from greedy";
+    if (refStart != fastStart) r.what += ", starts differ from greedy";
+    if (refQueries != fastQueries)
+      r.what += ", greedy books " + std::to_string(refQueries) + " queries";
+  }
+  return r;
 }
 // Two literals that share exactly one clique whose id has the same top 16
 // hash bits as the id of another clique of one of them, so that
@@ -312,8 +472,12 @@ void checkHashChunkCollision() {
 
 // A chain of overlapping triples x_j + x_{j+1} + x_{j+2} <= 1 with distinct
 // costs, partitioned with the given mipsolver; returns the partition count.
-HighsInt chainPartitions(HighsInt n, const HighsMipSolver* mipsolver,
-                         std::vector<HighsInt>& partitionStart) {
+// With a limit, the limit is set to `limit` seconds after the solver's clock
+// reads when the partition starts.
+HighsInt chainPartitions(HighsInt n, HighsMipSolver* mipsolver,
+                         std::vector<HighsInt>& partitionStart,
+                         HighsOptions* options = nullptr, double limit = 0.0,
+                         double* seconds = nullptr) {
   HighsCliqueTable table(n);
   for (HighsInt j = 0; j + 2 < n; ++j) {
     CliqueVar triple[] = {CliqueVar(j, 1), CliqueVar(j + 1, 1),
@@ -326,8 +490,20 @@ HighsInt chainPartitions(HighsInt n, const HighsMipSolver* mipsolver,
     objective[j] = -double(j + 1);
     clqVars.emplace_back(j, 1);
   }
+  if (options) options->time_limit = mipsolver->timer_.read() + limit;
+  const auto t0 = std::chrono::steady_clock::now();
   table.cliquePartition(objective, clqVars, partitionStart, mipsolver);
+  if (seconds)
+    *seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                             t0)
+                   .count();
   return partitionStart.size() - 1;
+}
+
+bool isTrivial(const std::vector<HighsInt>& start, HighsInt n) {
+  bool trivial = HighsInt(start.size()) == n + 1;
+  for (HighsInt i = 0; trivial && i <= n; ++i) trivial = start[i] == i;
+  return trivial;
 }
 
 void checkTimeLimit() {
@@ -359,9 +535,77 @@ void checkTimeLimit() {
   HighsMipSolver expiredSolver(callback, expired, lp, solution);
   const HighsInt atLimit = chainPartitions(n, &expiredSolver, start);
   std::printf("time limit 0: %d partitions\n", int(atLimit));
-  bool trivial = atLimit == n;
-  for (HighsInt i = 0; trivial && i <= n; ++i) trivial = start[i] == i;
-  check(trivial, "at the time limit the partition is the trivial one");
+  check(isTrivial(start, n),
+        "at the time limit the partition is the trivial one");
+
+  // A limit that runs out after the routine has started: a long chain (0.45
+  // s on metalgearray, most of it building the index), a limit kLimitSeconds
+  // after the start, and a control with a limit far away that finishes it
+  // and must take several times kLimitSeconds.
+  const HighsInt longN = 2000000;
+  const double kLimitSeconds = 0.01;
+  HighsOptions running;
+  HighsMipSolver runningSolver(callback, running, lp, solution);
+  runningSolver.timer_.start();
+  double seconds = 0.0;
+  const HighsInt longFree = chainPartitions(longN, &runningSolver, start,
+                                            &running, 1e6, &seconds);
+  std::printf("chain of %d: %d partitions in %.3f s\n", int(longN),
+              int(longFree), seconds);
+  check(longFree < longN && seconds > 5 * kLimitSeconds,
+        "control: the long chain is partitioned, slower than the limit");
+  chainPartitions(longN, &runningSolver, start, &running, kLimitSeconds,
+                  &seconds);
+  std::printf("limit %.3f s after the start: stopped after %.3f s\n",
+              kLimitSeconds, seconds);
+  check(isTrivial(start, longN),
+        "a limit that runs out after the start stops the partition");
+
+  // A limit that runs out inside a partition, after some variables have
+  // joined it: one clique of the odd columns, where each pivot walks the
+  // whole clique, so the index is built long before the limit.  The even
+  // columns lie between the members in the sorted order, so the variables
+  // must be rearranged to give back those of the input.
+  const HighsInt cliqueN = 16000;
+  auto oneClique = [&](HighsMipSolver* solver, HighsOptions* options,
+                       double limit, double& seconds) {
+    HighsCliqueTable table(cliqueN);
+    std::vector<CliqueVar> clique, clqVars;
+    std::vector<double> objective(cliqueN);
+    for (HighsInt j = 0; j < cliqueN; ++j) {
+      if (j % 2 == 1) clique.emplace_back(j, 1);
+      clqVars.emplace_back(j, 1);
+      objective[j] = -double(j + 1);
+    }
+    table.doAddClique(clique.data(), clique.size());
+    if (options) options->time_limit = solver->timer_.read() + limit;
+    const auto t0 = std::chrono::steady_clock::now();
+    table.cliquePartition(objective, clqVars, start, solver);
+    seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+            .count();
+    std::vector<char> seen(cliqueN, 0);
+    bool same = HighsInt(clqVars.size()) == cliqueN;
+    for (CliqueVar v : clqVars) {
+      if (!same) break;
+      same = v.val == 1 && !seen[v.col];
+      seen[v.col] = 1;
+    }
+    return same;
+  };
+  const bool cliqueSame = oneClique(&runningSolver, &running, 1e6, seconds);
+  std::printf("one clique of %d: %d partitions in %.3f s\n",
+              int(cliqueN / 2), int(start.size()) - 1, seconds);
+  check(cliqueSame && HighsInt(start.size()) == cliqueN / 2 + 2 &&
+            seconds > 5 * kLimitSeconds,
+        "control: the odd columns are one partition, slower than the limit");
+  const bool cliqueStopped =
+      oneClique(&runningSolver, &running, kLimitSeconds, seconds);
+  std::printf("limit %.3f s after the start: stopped after %.3f s\n",
+              kLimitSeconds, seconds);
+  check(isTrivial(start, cliqueN) && cliqueStopped,
+        "a limit that runs out inside a partition gives the trivial one on "
+        "the variables of the input");
 }
 }  // namespace
 
@@ -385,30 +629,76 @@ int main() {
       {4000, 40000, 6, 0.3, 0.1, 1.0, 3, 300},
       {6000, 70000, 5, 0.3, 0.0, 1.0, 2, 500},
       {3000, 90000, 4, 0.2, 0.0, 1.0, 2, 200},
+      // distinct weights: equal to the routine before #86
+      {2000, 1500, 3, 0.6, 0.2, 0.7, 6, 0, true},
+      {800, 600, 12, 0.4, 0.3, 0.5, 6, 0, true},
+      {300, 200, 60, 0.1, 0.2, 0.9, 6, 0, true},
+      {1000, 1500, 2, 1.0, 0.4, 0.8, 6, 0, true},
+      {4000, 40000, 6, 0.3, 0.1, 1.0, 2, 300, true},
   };
-  HighsInt numCases = 0;
-  HighsInt numEqual = 0;
+  HighsInt numCases = 0, numGreedy = 0, numValid = 0;
+  HighsInt numDistinct = 0, numOld = 0, numTies = 0, numCountOk = 0;
+  HighsInt numTiesSameAsOld = 0;
+  double maxShift = 0.0;
+  int64_t totalTies = 0, totalOldTies = 0;
   std::string firstMismatch;
   for (const Case& c : cases) {
     for (HighsUInt seed = 1; seed <= HighsUInt(c.numSeeds); ++seed) {
-      std::string what;
       ++numCases;
-      if (compareCase(c, seed, what))
-        ++numEqual;
-      else if (firstMismatch.empty())
+      const CaseResult r = compareCase(c, seed);
+      numGreedy += r.sameAsGreedy;
+      numValid += r.valid;
+      const HighsInt shift = std::abs(r.numPartitions - r.numOldPartitions);
+      if (c.distinct) {
+        ++numDistinct;
+        numOld += r.sameAsOld;
+      } else {
+        ++numTies;
+        numTiesSameAsOld += r.sameAsOld;
+        numCountOk += shift <= kMaxCountShift * r.numOldPartitions + 1;
+        maxShift = std::max(maxShift, double(shift) / r.numOldPartitions);
+        totalTies += r.numPartitions;
+        totalOldTies += r.numOldPartitions;
+      }
+      const bool ok = r.sameAsGreedy && r.valid &&
+                      (c.distinct ? r.sameAsOld
+                                  : shift <= kMaxCountShift *
+                                                     r.numOldPartitions +
+                                                 1);
+      if (!ok && firstMismatch.empty())
         firstMismatch = "ncols " + std::to_string(c.ncols) + " seed " +
-                        std::to_string(seed) + ": " + what;
+                        std::to_string(seed) + ": " + r.what;
       if (seed == 1)
-        std::printf("ncols %d, %d cliques: %s\n", int(c.ncols),
-                    int(c.numCliques), what.c_str());
+        std::printf("ncols %d, %d cliques%s: %s\n", int(c.ncols),
+                    int(c.numCliques), c.distinct ? ", distinct" : "",
+                    r.what.c_str());
     }
   }
-  std::printf("%d of %d random tables give the reference partition\n",
-              int(numEqual), int(numCases));
+  std::printf("%d of %d random tables give the greedy reference\n",
+              int(numGreedy), int(numCases));
+  std::printf("%d of %d random tables give a valid partition\n",
+              int(numValid), int(numCases));
+  std::printf("%d of %d tables with distinct weights give the partition "
+              "before #86\n",
+              int(numOld), int(numDistinct));
+  std::printf("%d of %d tables with ties keep the partition count within "
+              "%.0f%% + 1 of the one before #86 (largest shift %.1f%%; %d "
+              "give the same partition)\n",
+              int(numCountOk), int(numTies), 100 * kMaxCountShift,
+              100 * maxShift, int(numTiesSameAsOld));
+  std::printf("tables with ties: %lld partitions in total, %lld before #86\n",
+              (long long)totalTies, (long long)totalOldTies);
   if (!firstMismatch.empty())
     std::printf("first mismatch: %s\n", firstMismatch.c_str());
-  check(numEqual == numCases,
-        "the partition equals the query-only reference on every table");
+  check(numGreedy == numCases,
+        "the partition equals the greedy reference on every table");
+  check(numValid == numCases, "every partition is a valid clique partition");
+  check(numOld == numDistinct,
+        "with distinct weights the partition equals the one before #86");
+  check(numCountOk == numTies &&
+            std::abs(double(totalTies - totalOldTies)) <=
+                kMaxTotalShift * totalOldTies,
+        "with ties the partition count stays close to the one before #86");
   checkHashChunkCollision();
   checkTimeLimit();
   return beers_test::failures ? 1 : 0;

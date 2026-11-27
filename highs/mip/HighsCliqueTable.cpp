@@ -993,8 +993,6 @@ void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
     return k != -1 && varLiteral[k] == v ? k : -1;
   };
 
-  // the position of each variable in clqVars
-  std::vector<HighsInt> varPos;
   // the cliques in invertedHashList (size three or more) that hold at least
   // two of the variables, and their members among the variables
   std::vector<HighsInt> cliqueMemberStart;
@@ -1008,9 +1006,6 @@ void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
   std::vector<int64_t> varIndexWork;
   std::vector<HighsInt> varMark;
   if (useIndex) {
-    varPos.resize(numClqVars);
-    std::iota(varPos.begin(), varPos.end(), 0);
-
     std::vector<std::pair<HighsInt, HighsInt>> memberships;
     for (HighsInt k = 0; k < numClqVars; ++k)
       invertedHashList[varLiteral[k].index()].for_each(
@@ -1078,29 +1073,67 @@ void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
     varMark.assign(numClqVars, -1);
   }
 
-  // The neighbours of clqVars[i] among clqVars[extensionStart, extensionEnd)
-  // as offsets into that range in increasing order, with the same count of
-  // queries as queryNeighbourhood.  The index answers when walking it is
-  // cheaper than querying the range; both give the same list.  The walk
-  // also confirms each candidate in the range with one query, a cost that
-  // the queries it replaces bound.  A query intersects two hash trees, a
-  // step of the walk reads a few arrays, hence
+  // The greedy partition.  A variable's rank is its position in the sorted
+  // order above.  A partition starts with the variable of lowest rank not
+  // yet in a partition; its candidates are the variables adjacent to every
+  // member so far, and the candidate of lowest rank joins next.  The
+  // variables not yet in a partition stay in rank order, so the next
+  // partition starts at the first of them without re-sorting the rest.
+  // Ties in the objective keep the order of the sort above.
+  //
+  // findNeighbours(k, amongRest, N) lists the neighbours of variable k among
+  // the variables not yet in a partition (amongRest) or among the current
+  // candidates after the first, a set of N variables, in increasing rank,
+  // with the same count of queries as queryNeighbourhood on that set.  The
+  // index answers when walking it is cheaper than querying the set; both
+  // give the same list.  The walk also confirms each candidate in the set
+  // with one query, a cost that the queries it replaces bound.  A query
+  // intersects two hash trees, a step of the walk reads a few arrays, hence
   // the factor: without it the pivots inside a partition of a large clique
-  // (a short range, a long walk) query, which costs seconds on a model with
+  // (a small set, a long walk) query, which costs seconds on a model with
   // cliques of a few thousand objective binaries.
   const int64_t kStepsPerQuery = 8;
-  auto findNeighbours = [&](HighsInt i, HighsInt extensionStart,
-                            HighsInt extensionEnd) {
-    CliqueVar v = clqVars[i];
-    HighsInt N = extensionEnd - extensionStart;
-    HighsInt k = useIndex ? colToVar[v.col] : -1;
-    if (k == -1 || varIndexWork[k] > kStepsPerQuery * N) {
+  std::vector<uint8_t> inPartition(numClqVars, 0);
+  HighsInt numRest = numClqVars;
+  // the variables not yet in a partition are those of rest from restHead
+  // on that are not in a partition; the queries compact it
+  std::vector<HighsInt> rest(numClqVars);
+  std::iota(rest.begin(), rest.end(), 0);
+  size_t restHead = 0;
+  // the candidates of the partition being built, in increasing rank; the
+  // first is the next member
+  std::vector<HighsInt> candidates;
+  std::vector<HighsInt> found;
+  // the index tells the candidates by this stamp
+  std::vector<HighsInt> candMark;
+  HighsInt candStamp = 0;
+  if (useIndex) candMark.assign(numClqVars, -1);
+  std::vector<CliqueVar> queryVars;
+  auto findNeighbours = [&](HighsInt k, bool amongRest, HighsInt N) {
+    found.clear();
+    CliqueVar v = varLiteral[k];
+    // no query for a variable outside every clique, as queryNeighbourhood
+    if (numCliques(v) == 0) return;
+    if (!useIndex || varIndexWork[k] > kStepsPerQuery * N) {
+      const HighsInt* set;
+      if (amongRest) {
+        rest.erase(std::remove_if(rest.begin() + restHead, rest.end(),
+                                  [&](HighsInt u) { return inPartition[u]; }),
+                   rest.end());
+        rest.erase(rest.begin(), rest.begin() + restHead);
+        restHead = 0;
+        set = rest.data();
+      } else
+        set = candidates.data() + 1;
+      assert(amongRest ? HighsInt(rest.size()) == N
+                       : HighsInt(candidates.size()) == N + 1);
+      queryVars.resize(N);
+      for (HighsInt j = 0; j < N; ++j) queryVars[j] = varLiteral[set[j]];
       queryNeighbourhood(neighbourhoodInds, numNeighbourhoodQueries, v,
-                         clqVars.data() + extensionStart, N);
+                         queryVars.data(), N);
+      for (HighsInt j : neighbourhoodInds) found.push_back(set[j]);
       return;
     }
-    neighbourhoodInds.clear();
-    if (numCliques(v) == 0) return;
     numNeighbourhoodQueries += N;
     // The index is an exact intersection, while the query can miss a
     // shared clique id: HighsHashTree::find_common skips a common key when a
@@ -1113,12 +1146,11 @@ void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
     // to a scratch counter; the count above is the one the old code booked.
     int64_t confirmQueries = 0;
     auto visit = [&](HighsInt u) {
-      if (u == k || varMark[u] == i) return;
-      varMark[u] = i;
-      HighsInt p = varPos[u];
-      if (p >= extensionStart && p < extensionEnd &&
-          haveCommonClique(confirmQueries, v, clqVars[p]))
-        neighbourhoodInds.push_back(p - extensionStart);
+      if (u == k || varMark[u] == k) return;
+      varMark[u] = k;
+      bool inSet = amongRest ? !inPartition[u] : candMark[u] == candStamp;
+      if (inSet && haveCommonClique(confirmQueries, v, varLiteral[u]))
+        found.push_back(u);
     };
     for (HighsInt j = varCliqueStart[k]; j < varCliqueStart[k + 1]; ++j) {
       HighsInt cliqueid = varCliques[j];
@@ -1128,59 +1160,53 @@ void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
     }
     for (HighsInt j = sizeTwoStart[k]; j < sizeTwoStart[k + 1]; ++j)
       visit(sizeTwoNeighbours[j]);
-    pdqsort(neighbourhoodInds.begin(), neighbourhoodInds.end());
+    pdqsort(found.begin(), found.end());
   };
 
   partitionStart.clear();
-  partitionStart.reserve(clqVars.size());
-  HighsInt extensionEnd = numClqVars;
   partitionStart.push_back(0);
-  HighsInt lastSwappedIndex = 0;
-  for (HighsInt i = 0; i < numClqVars; ++i) {
-    if (i == extensionEnd) {
-      partitionStart.push_back(i);
-      extensionEnd = numClqVars;
-      if (lastSwappedIndex >= i) {
-        pdqsort_branchless(clqVars.begin() + i,
-                           clqVars.begin() + lastSwappedIndex + 1,
-                           [&](CliqueVar v1, CliqueVar v2) {
-                             return (2 * v1.val - 1) * objective[v1.col] >
-                                    (2 * v2.val - 1) * objective[v2.col];
-                           });
-        if (useIndex)
-          for (HighsInt p = i; p <= lastSwappedIndex; ++p)
-            varPos[colToVar[clqVars[p].col]] = p;
-      }
-      lastSwappedIndex = 0;
-    }
-    if (mipsolver && mipsolver->options_mip_->time_limit < kHighsInf &&
-        mipsolver->timer_.read() >= mipsolver->options_mip_->time_limit) {
-      // Out of time: the solve stops at its next limit check, so give up the
-      // partition and return the trivial one instead of finishing the scan.
-      partitionStart.resize(numClqVars + 1);
-      std::iota(partitionStart.begin(), partitionStart.end(), 0);
-      return;
-    }
-    HighsInt extensionStart = i + 1;
-    findNeighbours(i, extensionStart, extensionEnd);
-    // move the neighbours to the front of the range, as
-    // partitionNeighbourhood does
-    CliqueVar* q = clqVars.data() + extensionStart;
-    for (size_t j = 0; j < neighbourhoodInds.size(); ++j) {
-      std::swap(q[j], q[neighbourhoodInds[j]]);
-      if (useIndex) {
-        varPos[colToVar[q[j].col]] = extensionStart + j;
-        varPos[colToVar[q[neighbourhoodInds[j]].col]] =
-            extensionStart + neighbourhoodInds[j];
-      }
-    }
-    extensionEnd = extensionStart + neighbourhoodInds.size();
-    if (!neighbourhoodInds.empty())
-      lastSwappedIndex =
-          std::max(neighbourhoodInds.back() + extensionStart, lastSwappedIndex);
+  if (numClqVars == 0) {
+    partitionStart.push_back(0);
+    return;
   }
-
-  partitionStart.push_back(numClqVars);
+  // the members of the partitions go to the front of clqVars in order
+  HighsInt numPlaced = 0;
+  auto join = [&](HighsInt k) {
+    inPartition[k] = 1;
+    --numRest;
+    clqVars[numPlaced++] = varLiteral[k];
+  };
+  auto outOfTime = [&]() {
+    if (!mipsolver || mipsolver->options_mip_->time_limit == kHighsInf ||
+        mipsolver->timer_.read() < mipsolver->options_mip_->time_limit)
+      return false;
+    // Out of time: the solve stops at its next limit check, so give up the
+    // partition and return the trivial one instead of finishing the scan.
+    for (HighsInt k = 0; k < numClqVars; ++k)
+      if (!inPartition[k]) clqVars[numPlaced++] = varLiteral[k];
+    partitionStart.resize(numClqVars + 1);
+    std::iota(partitionStart.begin(), partitionStart.end(), 0);
+    return true;
+  };
+  while (numRest > 0) {
+    while (inPartition[rest[restHead]]) ++restHead;
+    if (outOfTime()) return;
+    HighsInt k = rest[restHead];
+    join(k);
+    findNeighbours(k, true, numRest);
+    while (!found.empty()) {
+      candidates.swap(found);
+      if (useIndex) {
+        ++candStamp;
+        for (HighsInt u : candidates) candMark[u] = candStamp;
+      }
+      if (outOfTime()) return;
+      k = candidates[0];
+      join(k);
+      findNeighbours(k, false, HighsInt(candidates.size()) - 1);
+    }
+    partitionStart.push_back(numPlaced);
+  }
 }
 
 bool HighsCliqueTable::foundCover(HighsDomain& globaldom, CliqueVar v1,
