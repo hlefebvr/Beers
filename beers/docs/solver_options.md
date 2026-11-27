@@ -543,10 +543,11 @@ grouped by subsystem below and follow the same column convention.
 ### Heuristics: greedy, rounding, node budgets (`beers/core/*`, `kkt_heuristics.h`)
 
 Everything in this section is additionally gated on the `lp-lp` model:
-`KktReformulation::setup_root_heuristics` disables greedy, rounding and root
-PADM outright under the internal `-r mip-lp` (`BEERS_ALLOW_MIP_LP=1`) when the
-leader has integer columns; without them the `mip-lp` model is the `lp-lp`
-model and nothing is disabled (issue #104).
+`KktReformulation::setup_root_heuristics` disables greedy/completion, rounding,
+root and node PADM, DVS and user heuristics outright under the internal
+`-r mip-lp` (`BEERS_ALLOW_MIP_LP=1`) when the leader has integer columns;
+without them the `mip-lp` model is the `lp-lp` model and nothing is disabled
+(issue #104).
 **No run in `runs.db` uses `-r mip-lp`**, so that gate has never removed
 anything in the runs this file's columns measure.
 

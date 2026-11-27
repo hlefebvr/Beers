@@ -160,10 +160,11 @@ namespace beers
       // RelaxationMode::LP_LP is the solver's relaxation.  MIP_LP (the
       // leader keeps its integrality) is internal and experimental: no
       // primal heuristics when the leader has integer columns (issue
-      // #104), a serial-tree rule in the parallel tree (issue #82).  Every later test of the mode is `== LP_LP` or
-      // `!= LP_LP`, so the constructor admits LP_LP, MIP_LP only under
-      // mip_lp_allowed(), and nothing else: it throws a DefaultException
-      // with relaxation_refusal() before the instance load.  The CLI checks
+      // #104), a serial-tree rule in the parallel tree (issue #82).  Every
+      // later test of the mode is `== LP_LP` or `!= LP_LP`, so the
+      // constructor admits LP_LP, MIP_LP only under mip_lp_allowed(), and
+      // nothing else: it throws a DefaultException with
+      // relaxation_refusal() before the instance load.  The CLI checks
       // first for a plain usage error.
       KktReformulation(std::string mps_filename, std::string aux_filename,
                       RelaxationMode relaxation_mode = RelaxationMode::LP_LP);
