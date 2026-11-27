@@ -332,7 +332,7 @@ its own fresh LP. Only then does the search run the rules of section 3 for you.
 > ([solver_options.md](solver_options.md#diagnostics-and-internal-transport)). The
 > seam's mip-lp children set it themselves.
 
-ctest `beers_node_relaxation_seam_{transparency,correctness,parallel,restart}` runs the
+ctest `beers_node_relaxation_seam_{transparency,correctness,parallel,restart,restart_parallel}` runs the
 test-only `test-handicapped` relaxation (the default with handicaps taken away by a bit
 mask: a weaker bound, a much weaker bound, no joint LP, scrambled lambda, primal cut rows
 only, no branching lambda, no starts, trials whose point does not attain their bound,
@@ -350,7 +350,19 @@ changed lists left set after a solve):
   four threads give the default's optimum, and the workers' instances are clones;
 - **restart**: the same two handicap sets through tree restarts give the default's optimum,
   the factory runs only from a solved root, instances come from at least two root
-  generations, and none is called after its generation ended.
+  generations, and none is called after its generation ended;
+- **restart_parallel** (issue #82): all handicaps at two threads on K5050W12.KNP under
+  `-r mip-lp`, where the asynchronous tree restarts: a fanned-out asynchronous tree ends in
+  a restart (`[async-tree] ... restart`), clones made after a restart (any restart, a root
+  restart included: a tree after it fanned out through the seam again), the restart case's
+  factory, generation and stale-call checks, and the default's `-j 1` optimum -- or, when
+  the run reaches its node cap of 30000 (a run whose rebuilds stop changing the model and
+  whose final tree then grows to about 0.9M nodes), dual bound <= optimum <= incumbent.
+  The seam checks hold in both outcomes and fail if the cap fires before the restart.
+  Control: with `mip_allow_restart=false` the same run fans out, never restarts and builds
+  one root generation.  The serial case's bmilplib_110_10 restarts in the asynchronous tree
+  on some seeds only, and the trial handicap set takes 92-212 s on K5050W12 at `-j 2`, so
+  this case runs all handicaps only.
 
 ## 9. What does not go through the interface
 

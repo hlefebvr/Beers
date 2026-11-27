@@ -553,14 +553,22 @@ if(BUILD_BEERS)
     beers_general20-20-20-20-20-2_j2_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_LAMBDA_CLEANUP_STATS=1;BEERS_DETERMINISTIC=0")
 
-  # The tree a -j 2 run gets (parallel_tree_search.md, interim rule): a
-  # model with pairs and integer columns keeps the serial tree and finds the
-  # -j 1 optimum, --parallel-tree gives it the asynchronous tree, and
-  # a pure-pair model gets the asynchronous tree by default.  Worker 1's busy
-  # time in the [worker-profile] line proves that the tree really fanned out.
+  # The tree a -j 2 run gets: the asynchronous tree on a model with pairs
+  # and integer columns (until 2026-11-27 the serial tree, while the
+  # asynchronous tree had no restarts) and on a pure-pair model, the serial
+  # tree with --serial-tree.  Worker 1's busy time in the [worker-profile]
+  # line proves that the tree really fanned out.
   add_test(NAME beers_parallel_tree_rule
            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_parallel_tree_rule.py"
                    "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+
+  # Tree restarts in the asynchronous tree (issue #82;
+  # parallel_tree_search.md, "Tree restarts in the asynchronous tree"):
+  # the stock huge-tree vote restarts a fanned-out tree, with a
+  # restarts-off control.
+  add_test(NAME beers_async_tree_restart_stock
+           COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_async_tree_restart.py"
+                   stock "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
 
   # The heuristic hook's node call point under the parallel tree (issue
   # #102; parallel_tree_search.md, "The node-heuristic hook"): with more
@@ -1221,6 +1229,17 @@ if(BUILD_BEERS)
     set_tests_properties(beers_node_relaxation_seam_${_case} PROPERTIES
       TIMEOUT 900)
   endforeach()
+  # The restart case at two threads (issue #82): the asynchronous tree
+  # restarts through the seam on K5050W12.KNP (-r mip-lp), with a
+  # restarts-off control.
+  add_test(NAME beers_node_relaxation_seam_restart_parallel
+    COMMAND beers-test-node-relaxation-seam restart_parallel
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
+      "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/K5050W12.KNP")
+  set_tests_properties(beers_node_relaxation_seam_restart_parallel PROPERTIES
+    TIMEOUT 150 PROCESSORS 2)
 
   # Original-space check consistency (issue #38): solutionFeasible and
   # verifyComplementarityInOriginalSpace judge a trento1-type row (b = 1e10,
