@@ -1484,6 +1484,61 @@ void testFarkasUndroppedTolerance() {
 #endif
 }
 
+// A small LP where moving the unbounded mass is the step that decides.
+// Columns y in [0, 1/2], x free, z in [-1, zu], k free, w free; rows
+//   y + x - w = 1,   z - x + k = 0,   k = 0,   w - (1 - eps) x = 0,
+// so y = 1 - eps x and x = z: infeasible exactly when zu < 1 / (2 eps).
+// From the basis {y, z, k, w} the row of y carries eps on the free nonbasic
+// x, a cancellation no scaling removes, so the default vector and the same
+// vector with its small multipliers kept both leave unbounded mass on x and
+// the radius condition refuses them.  Adding the row of z moves that mass
+// onto z, which has a finite bound, and the unchanged test accepts.  The
+// exported ray is checked independently, and the feasible twins (zu at or
+// above 1 / (2 eps), or infinite) are never claimed.
+void testFarkasMassMove() {
+  const double eps = 8e-10;
+  for (double zu : {1.0, 6.3e8, 1e9, inf}) {
+    LpModel md;
+    md.num_col = 5;
+    md.num_row = 4;
+    md.col_cost = {0, 0, 0, 0, 0};
+    md.col_lower = {0, -inf, -1, -inf, -inf};
+    md.col_upper = {0.5, inf, zu, inf, inf};
+    md.row_lower = {1, 0, 0, 0};
+    md.row_upper = {1, 0, 0, 0};
+    md.a_start = {0, 1, 4, 5, 7, 9};
+    md.a_index = {0, 0, 1, 3, 1, 1, 2, 0, 3};
+    md.a_value = {1, 1, -1, -(1 - eps), 1, 1, 1, -1, 1};
+    const double stored = 1.0 - (1.0 - eps);  // the eps the coefficient carries
+    const bool feasible = zu >= 0.5 / stored;
+    const std::string tag = "mass-move zu=" + fmt(zu);
+    DualSimplex ds;
+    ds.config().entryPerturb = false;
+    ds.config().recoverDeclines = true;
+    check(ds.load(md), tag + " load");
+    LpBasis b;
+    b.valid = true;
+    b.exact = true;
+    b.col_status = {LpBasisStatus::kBasic, LpBasisStatus::kZero, LpBasisStatus::kBasic, LpBasisStatus::kBasic,
+                    LpBasisStatus::kBasic};
+    b.row_status = {LpBasisStatus::kLower, LpBasisStatus::kLower, LpBasisStatus::kLower, LpBasisStatus::kLower};
+    Request req;
+    const Result r = ds.solveFromBasis(b, req);
+    if (feasible) {
+      check(r.status != Status::kInfeasible, tag + ": feasible, claimed Infeasible");
+      continue;
+    }
+    check(r.status == Status::kInfeasible, tag + ": " + statusName(r.status) + " (" + declineName(r.reason) + ")");
+    check(ds.counters().toleranceMixed > 0, tag + ": not answered by a moved vector");
+    check(ds.counters().toleranceUndropped == 0, tag + ": answered without moving mass");
+    std::string why;
+    check(r.status != Status::kInfeasible ||
+              farkasCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds, &why, 0.0),
+          tag + ": exported ray refused: " + why);
+  }
+}
+
+
 // A dumped warm re-solve of a PADM block LP (mushroom-best_0_100, -r lp-lp:
 // 8581 rows, new costs for every column, 5635 primal infeasibilities at
 // entry, thousands of large wrong signs on infinite sides).  The shift
@@ -6037,6 +6092,7 @@ int main(int argc, char** argv) {
     testFarkasSignUncertainEntry();
     testFarkasRayRepair();
     testFarkasUndroppedTolerance();
+    testFarkasMassMove();
     testWarmCostEditPhase1();
     testTightCutoff();
     testPrimalToleranceInPlace();
