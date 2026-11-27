@@ -1438,6 +1438,41 @@ void testFarkasRoundingSkip() {
   }
 }
 
+// A Farkas entry whose long double value is 0 on a column with both sides
+// finite.  The LP of testFarkasRoundingSkip's long-double-zero case with f
+// in [-B, B]: z_f is 2^-104 in exact arithmetic and 0 in long double, so
+// its contribution z_f x_f is at most 2^-104 B, uncharged if the entry were
+// skipped.  The check charges its rounding bound tau_f (about 1.3e-15)
+// times B to the gap's error bound.  With B = 1 the margin (gap 1.5) is
+// ample and the proof is certified; with B = 1e16 the charge exceeds the
+// gap and the ray is no certified proof.
+void testFarkasZeroEntryCharge() {
+  const double a1 = 1 + 0x1p-52, a2 = 1 + 0x1p-51, b2 = 1 + 0x1p-52;
+  for (double bound : {1.0, 1e16}) {
+    const bool ample = bound == 1.0;
+    Dense A{2, 3, {a1, 1.0, 0.0, -a2, 0.0, b2}};
+    const LpModel md = toModel(A, {0, 0, 0}, {-bound, 0, 0}, {bound, 0.25, 0.25}, {1, b2}, {inf, inf});
+    DualSimplex ds;
+    ds.config().certifiedInfeasible = true;
+    check(ds.load(md), "farkas-zero-entry-charge load");
+    Request req;
+    LpBasis none;
+    const Result r = ds.solveFromBasis(none, req);
+    const std::string tag = std::string("farkas-zero-entry-charge B=") + (ample ? "1" : "1e16") + ": " +
+                            statusName(r.status) + " (" + declineName(r.reason) + ", " + proofName(r.proof) + ")";
+    std::cout << tag << '\n';
+    if (ample) {
+      check(referenceSolve(md).status == HighsModelStatus::kInfeasible, tag + ": native does not prune");
+      check(r.status == Status::kInfeasible && r.hasRay && r.proof == ProofKind::kCertified,
+            tag + ": expected a certified proof");
+    } else {
+      // The native solver does not decide this badly scaled LP either.
+      check(!(r.status == Status::kInfeasible && r.proof == ProofKind::kCertified),
+            tag + ": the charge of the zero entry is missing");
+    }
+  }
+}
+
 void testFarkasWithinTolerance() {
   struct Case {
     const char* name;
@@ -5813,6 +5848,7 @@ int main(int argc, char** argv) {
     testInfeasibleAtTolerance();
     testFarkasWithinTolerance();
     testFarkasRoundingSkip();
+    testFarkasZeroEntryCharge();
     testFarkasRayRepair();
     testWarmCostEditPhase1();
     testTightCutoff();

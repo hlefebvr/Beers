@@ -4256,6 +4256,9 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   // a non-candidate (|ahat| <= 1e-9), but it would also have failed the
   // pivot acceptance (|ahat_q| >= 1e-7), so the correct outcome is "not
   // certified" (refactor and retry, then Unreliable), never Infeasible.
+  // An entry whose long double value is 0 on a column with both sides
+  // finite is not ignored: its rounding bound is charged with the larger
+  // bound in magnitude, since either sign of a nonzero z_j is possible.
   // An entry so ignored whose exact value z_j (ExactSum over the products
   // ybar_i a_ij as stored) is not zero makes the vector no exact
   // certificate: it is one only up to that rounding, and every proof
@@ -4303,7 +4306,16 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
       const double tau = 2.0 * double(cs[j + 1] - cs[j] + 1) * kU * zabs;
       if (zd == 0) {
         // Either sign of an exact z_j != 0 may pair with an infinite side.
-        if (std::isinf(trueLower(j)) || std::isinf(trueUpper(j))) farkasIgnored_.push_back(j);
+        // With both sides finite, |z_j| <= tau_j pairs with either bound:
+        // its contribution is at most tau_j max(|l_j|, |u_j|), charged like
+        // the rounding of a nonzero entry (and tau_j to the relaxation).
+        const double lo = trueLower(j), up = trueUpper(j);
+        if (std::isinf(lo) || std::isinf(up)) {
+          farkasIgnored_.push_back(j);
+        } else {
+          errM += tau * std::max(std::fabs(lo), std::fabs(up));
+          absSum.add(tau / scale_[size_t(j)]);
+        }
         continue;
       }
       const double b = zd > 0 ? trueUpper(j) : trueLower(j);
