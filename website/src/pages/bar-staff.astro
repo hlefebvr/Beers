@@ -3,9 +3,9 @@ import Base from "../layouts/Base.astro";
 // Placeholders (the benchmark colleague, machine specs) are marked .ph.
 // Each brewer has a house beer: a pun on their own work.
 const brewers = [
-  { name: "Thomas Kleinert", role: "Author", aff: null, url: "https://thomaskleinert.com", photo: "/staff/thomas-kleinert.webp", initials: "TK", beer: "Branch & Bock" },
-  { name: "Henri Lefebvre", role: "Author", aff: "CNRS, LIRMM, University of Montpellier", url: "https://henrilefebvre.com", photo: "/staff/henri-lefebvre.webp", initials: "HL", beer: "idol IPA" },
-  { name: "Martin Schmidt", role: "Author; co-author of the PADM heuristic", aff: "Trier University", url: "https://martin-schmidt.science", photo: "/staff/martin-schmidt.webp", initials: "MS", beer: "PADM Pils" },
+  { name: "Thomas Kleinert", url: "https://thomaskleinert.com", photo: "/staff/thomas-kleinert.webp", initials: "TK", beer: "Branch & Bock" },
+  { name: "Henri Lefebvre", url: "https://henrilefebvre.com", photo: "/staff/henri-lefebvre.webp", initials: "HL", beer: "idol IPA" },
+  { name: "Martin Schmidt", url: "https://martin-schmidt.science", photo: "/staff/martin-schmidt.webp", initials: "MS", beer: "PADM Pils" },
 ];
 ---
 <Base title="Bar staff" description="The people who build Beers, who run its benchmarks, and the HiGHS project it is built on. How to contribute.">
@@ -27,8 +27,6 @@ const brewers = [
                 <span class="house">{b.beer}</span>
               </div>
               <h3>{b.name}</h3>
-              <div class="role">{b.role}</div>
-              {b.aff && <div class="aff">{b.aff}</div>}
               <a class="home" href={b.url}>{b.url.replace(/^https?:\/\//, "")}</a>
             </div>
           ))}
