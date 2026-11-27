@@ -81,6 +81,14 @@ if (stale.length) {
     `src/data/taps.js has notes for options that solver_options.md no longer lists: ${stale.join(", ")}`,
   );
 }
+// The doc's literature column must match the preset itself, or the tap list misstates it.
+const presets = readFileSync(join(repo, "beers", "app", "presets.cpp"), "utf8");
+const preset = Object.fromEntries([...presets.matchAll(/\{"(bilevel_\w+)",\s*"([^"]*)"\}/g)].map((m) => [m[1], m[2]]));
+const column = Object.fromEntries(options.filter((o) => o.literature).map((o) => [o.name, o.literature]));
+const drift = [...new Set([...Object.keys(preset), ...Object.keys(column)])]
+  .filter((n) => preset[n] !== column[n])
+  .map((n) => `${n} (presets.cpp ${preset[n] ?? "unset"}, solver_options.md ${column[n] ?? "unset"})`);
+if (drift.length) throw new Error(`literature preset and solver_options.md disagree: ${drift.join("; ")}`);
 writeFileSync(join(gen, "options.json"), JSON.stringify(options, null, 1));
 
 /* ---------- 2. benchmark runs ---------- */
