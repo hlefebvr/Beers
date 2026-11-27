@@ -21,6 +21,39 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### The pure-pair incumbent restart in the asynchronous tree (2026-11-27)
+
+**Decision: not enabled.**  Issue #82 gave the asynchronous parallel tree
+the stock huge-tree restart; the pure-pair incumbent trigger
+(`bilevel_pair_restarts`) stays serial-tree only, so a pure-pair model (every
+`-r lp-lp` model with pairs) at `-j >= 2` still never restarts.
+
+The prototype checked the trigger, with its serial constants, after every
+round of the asynchronous tree's single-worker pre-phase and at every pause
+of the fanned-out tree (a buffered solution always brings a pause, and the
+trigger's only input is the accepted incumbent).  Panel on motherbase, one
+solver process at a time, `-r lp-lp -t 300`, `-j 2` and `-j 4`, seeds 1-3,
+`origin/main` 9e4f19843b against the prototype, on the six instances whose
+`-j 1` run restarts through the trigger at 60 s:
+
+| instance | where it fired | effect against `main` |
+|---|---|---|
+| l152lav-0.500000 | 2 of 6 runs | solved 1/3 vs 0/3 (`-j 2`), 2/3 vs 1/3 (`-j 4`; one of the two solved without a restart) |
+| eilB101_0_100 | 2 of 6 | all solved; median 17.8 vs 14.4 s (`-j 2`), 11.1 vs 13.1 s (`-j 4`) |
+| cmflsp50-24-8-8_0_100 | 6 of 6, twice each, all in the pre-phase | time limit everywhere; `-j 2` dual bound median 54650907 vs 54657454 (minimization: worse), `-j 4` equal; primal equal |
+| drayage-25-23_0_100 | 6 of 6, at pauses | time limit everywhere; primal 174783 vs 161495 in 2 of 6 runs, otherwise equal; dual equal (the root bound) |
+| nw04-0.100000 | 2 of 6 | time limit everywhere; one `-j 4` run ended at primal 17725.6 vs 16595.3 |
+| mod010-0.500000 | 1 of 6 | time limit everywhere (one `-j 4` prototype run solved, without a restart) |
+
+On eight `-r lp-lp` controls without restarts at `-j 1` (2AP05-6, enigma-0.5,
+OR10x250-0.50_2, OR5x500-0.50_7, interKP-500-100-4-3, general20-20-20-20-20-8,
+xuLarge500-4, OR10x100-0.50_10) it never fired and the runs matched `main`
+within seed noise.  Two more solves on l152lav against three runs that ended
+with a worse incumbent is no consistent benefit; the serial certification
+(five time-limit instances at `-j 1`, restart_policy.md) does not carry over
+to the asynchronous tree on this evidence.  Logs: motherbase
+`~/run/issue82-scratch/panel`.
+
 ### Re-deriving SD rows at MIP restarts (2026-11-23)
 
 **Decision: keep the existing one-shot policy.** Re-derivation produced real

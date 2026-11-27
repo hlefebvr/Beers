@@ -105,9 +105,13 @@ class HighsTreeSearchDriver {
   void resetWorkerPseudoCosts(std::vector<HighsInt>& indices);
   bool nodesInstalled();
   RestartVote checkRestart(const HighsMipWorker& worker,
-                          HighsInt numWorkerVotes);
+                          HighsInt numWorkerVotes,
+                          double cachedFixingRate = -1.0);
   void performRestart();
   bool checkWorkerRestartVotes(const std::vector<RestartVote>& votes);
+  // The vote state after a verdict other than kWouldRestart (huge-tree
+  // count, next check, last-check references); numVotes weighs a kHugeTree.
+  void recordRestartVote(RestartVote vote, HighsInt numVotes);
   void getSearchIndicesWithNoNodes(std::vector<HighsInt>& indices,
                                          std::vector<RestartVote>& restarts);
   void installNodes(std::vector<HighsInt>& indices,

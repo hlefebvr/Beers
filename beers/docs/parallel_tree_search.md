@@ -6,7 +6,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 ## The asynchronous loop (2026-09-22, pair models)
 
 Engaged at `-j N >= 2` (option `bilevel_parallel_tree`, on by default) on a model with complementarity pairs,
-except, by default, a model that also has integer columns (see "Not in this mode" below);
+except, by default, a model that also has integer columns (see "Interim rule" below);
 plain MIPs keep upstream's barrier loop, and
 `--highs-option mip_search_simulate_concurrency=true` selects it for pair
 models too.  Code: `HighsTreeSearchDriver::run` (`beers/mip/HighsTreeSearchDriver.cpp`;
@@ -70,13 +70,16 @@ queue is empty the tree is exhausted (nothing can be pushed by an idle
 worker).  A stop request (time limit, infeasible domain) makes workers leave
 at their next plunge end; the pause waits for `parked >= running`.
 
-**Not in this mode:** tree restarts (pure-pair models restart only via the
-serial-tree incumbent trigger `bilevel_pair_restarts`, which the async tree skips,
-its single-worker pre-phase included; the stock huge-tree vote is not
-evaluated in the async loop, see issue #82 for the design),
-determinism (who steals what depends on timing -- measure with several
-seeds).  The heuristic hook's node call point does not run inside a dive
-either: the points are deferred to the next pause (next section).
+**Not in this mode:** determinism (who steals what depends on timing --
+measure with several seeds; so does where a tree restart fires, next
+paragraph and "Tree restarts in the asynchronous tree" below).  The heuristic
+hook's node call point does not run inside a dive either: the points are
+deferred to the next pause (next section).  Nor does the pure-pair
+incumbent restart (`bilevel_pair_restarts`, serial tree only, its
+single-worker pre-phase included; measured mixed here, measured_negatives.md),
+so a pure-pair model never restarts in this mode.  The stock huge-tree
+restart does, since 2026-11-27 ("Tree restarts in the asynchronous tree"
+below).
 
 **The node-heuristic hook (issue #102, 2026-11-26).**  The hook (node PADM,
 user `kNode` heuristics) is main-thread-only: it reads and writes the shared
@@ -164,6 +167,124 @@ the hook whether it would act before paying the postsolve.  Its backoff
 counts every published point, so a query would have to replicate (and
 advance) the gate state of node PADM and of every user `kNode` heuristic;
 the 16-point cap bounds the same work without a second copy of the gates.
+
+**Tree restarts in the asynchronous tree (issue #82, 2026-11-27).**  The
+serial tree restarts through two triggers: the stock huge-tree vote
+(`checkRestart`, after every round; only on models with integer columns,
+since `restartAllowed()` is false on a pure-pair model) and the pure-pair
+incumbent trigger (`pairIncumbentRestartDue`, `bilevel_pair_restarts`).
+Until this date the asynchronous tree had neither, outside the stock vote
+of its single-worker pre-phase.
+
+*What the asynchronous tree lacked, per relaxation.*  Under `-r lp-lp` every
+model with pairs is pure-pair (a model the exact SD row binarizes has no
+pairs left and runs the barrier loop, restarts included): the stock vote and
+the root restarts never fire there, and the incumbent trigger is the only
+restart the asynchronous tree lacked.  In the 434-instance `-j 1` run of
+2026-11-19 (`pr61-434-300`) it fired on 7 instances, 6 of them at the time
+limit (cmflsp50-24-8-8_0_100, drayage-25-23_0_100, mod010-0.500000,
+nw04-0.100000, opm2-z10-s4_0_100, opm2-z7-s2_0_100), l152lav-0.500000 solved
+in 228 s; a 40-instance sample at 60 s found it on 6 (eilB101_0_100 solved,
+the others at the limit) and no other tree or root restart.  Enabling it in
+the asynchronous tree measured mixed (measured_negatives.md), so it stays
+off there.  Under the internal `-r mip-lp` (pairs and integer columns) the
+stock vote is what the serial tree solves with: reproduced with
+`--parallel-tree` at 60 s, K5050W12.KNP 0.69 s at `-j 1` and unsolved at
+`-j 2` / `-j 4`; OR30x100-0.75_4.dat-0 3.6 s and unsolved;
+weish10.dat-100 1.4 s against 14.9 / 9.2 s; plusBCPIns_8_7_1 3.5 s against
+21.1 / 11.3 s.
+
+Design (`HighsTreeSearchDriver::run`, the asynchronous loop; only on a model
+where `restartAllowed()` holds when the loop starts -- it never turns true
+later -- so on a pure-pair model the loop is unchanged):
+
+1. *Vote.*  Worker 0 (the main thread) casts the stock vote after each of
+   its plunges, with the master worker as voter: its own statistics are
+   flushed by then, and `mipdata`'s node, leaf and tree-weight totals
+   (which every worker flushes at its plunge end under `stats_mx`) are read
+   under the same lock.  The fixing rate is the one cached at the last
+   pause: `percentageInactiveIntegers()` reads the master domain and the
+   integer column set, which only a pause changes.  A vote weighs one per
+   100 nodes of all workers since the previous vote: the serial tree votes
+   about once per 100 nodes, and the huge-tree threshold grows with the leaf
+   count (`10 + leaves / 1000` votes, times `1.5^restarts`), so at one vote
+   per worker-0 plunge it fell behind by the worker count.  Measured with
+   weight 1: plusBCPIns_8_7_1 `-j 4 --parallel-tree` restarted once and
+   then ran 250k nodes without a second restart (the serial tree restarts 3
+   times and solves in 3.5 s).
+2. *Pause.*  A restart verdict asks for a pause.  The pause syncs as always
+   (solutions, the hook's deferred points, pools, domains, bounding of the
+   public queues, limits) and then casts the vote again with the same
+   weight on the synced state: an incumbent the pause accepted can retract
+   it.  Nothing restarts when a limit fired, the tree is exhausted or a
+   worker abandoned nodes.
+3. *Stop.*  A confirmed restart sets the stop flag before the parked
+   workers are released, so they leave their loops without another plunge;
+   worker 0 leaves after the pause.  `tg.taskWait()` joins them; from then
+   on nothing touches worker state.  The buffered solutions are collected
+   (`syncSolutions`, still in the old presolved space; the incumbent itself
+   is kept in the original space), the public queues are cleared (the
+   serial restart discards the global queue the same way), the open-node
+   display override is reset, and `performRestart()` runs.
+4. *Restart.*  `run()` returns true and `HighsMipSolver::run` takes the
+   existing path: root evaluation (root restarts included), a new driver,
+   whose constructor destroys the old workers (`destroyOldWorkers`, as after
+   a barrier-loop restart) and re-bases the lock-free incumbent limits, the
+   serial pre-phase, the frontier gate, a new fan-out.
+   `HighsTreeSearchDriver::performRestart` switches the lock-free limits off
+   (and to +inf) before the re-presolve, on every restart path: they are in
+   the old presolved space, and nothing after the restart may prune against
+   them before the next driver re-bases them.  The heuristic hook's deferred
+   node points are discarded in `runSetup` (`discarded=` in the
+   `[node-hook]` line); the heartbeat timer and every other piece of async
+   state live in the loop's own scope.
+
+`-V` marks a tree that ended in a restart: `[async-tree] workers=... restart`.
+The serial tree and the barrier loop are unchanged: on 16 instances at
+`-j 1` (11 `-r lp-lp`, 5 `-r mip-lp`; restarts on 7 of them) status, bounds,
+nodes and LP iterations equal those of `main`, and so do three barrier-loop
+runs (`mip_search_simulate_concurrency`, one with 3 restarts).
+
+Measured (motherbase, one solver process at a time, 300 s limit, seeds 1-3,
+`main` against this change; median time in seconds over the 3 seeds, all
+solved unless marked; serial = this change with the default serial tree of
+the interim rule below):
+
+| instance (`-r mip-lp`) | `-j 2` main | `-j 2` new | `-j 2` serial | `-j 4` main | `-j 4` new | `-j 4` serial |
+|---|---|---|---|---|---|---|
+| K5050W12.KNP | 0/3 | 3.21 | 2.58 | 241 | 1.63 | 2.58 |
+| OR30x100-0.75_4.dat-0 | 0/3 | 1.62 | 3.24 | 0/3 | 1.20 | 3.23 |
+| weish10.dat-100 | 14.0 | 1.31 | 1.46 | 8.02 | 1.02 | 1.46 |
+| plusBCPIns_8_7_1 | 18.3 | 2.20 | 32.0 | 9.01 | 8.88 | 32.1 |
+| 2AP05-6 | 8.07 | 8.48 | 20.2 | 4.15 | 4.45 | 20.2 |
+| general20-20-20-20-20-2 | 14.0 | 9.49 | 15.5 | 8.24 | 7.14 | 15.5 |
+| hp1.dat-100 (no restart) | 0.89 | 0.63 | 0.86 | 0.48 | 0.49 | 0.86 |
+
+The spread over seeds is wide (K5050W12 new 1.0-10.4 s at `-j 2`, serial
+1.5-37.5 s; plusBCPIns new 1.8-17.9 s at `-j 2`, 1.6-11.4 s at `-j 4`).
+Under `-r lp-lp` the change is inert by construction (no stock vote on a
+pure-pair model); the panel's 14 `-r lp-lp` instances measured the
+incumbent-trigger prototype instead (measured_negatives.md).
+
+Rejected:
+* *Votes from every worker* (the barrier loop's per-worker votes with its
+  25% forcing rule): the vote state would be written from k threads, and the
+  rule assumes voters that finished a round together.  One voter on the
+  joint statistics needs no new shared state.
+* *Voting at pauses only:* pauses come with solutions or the 5 s heartbeat,
+  so a stalled tree (no incumbents, the case the vote exists for) would vote
+  every 5 s instead of every 100 nodes.
+* *Keeping the frontier across the restart:* a queued node is a domain
+  change stack over the old presolved columns; the serial restart discards
+  its tree for the same reason.
+* *The pure-pair incumbent trigger in this loop* (its pre-phase and its
+  pauses): measured mixed, measured_negatives.md.
+
+ctest `beers_async_tree_restart_stock` (K5050W12.KNP, `-r mip-lp -j 2
+--parallel-tree`: at least one asynchronous tree must end in a restart and
+the run must find the `-j 1` optimum; control: `mip_allow_restart=false`
+fans out and never restarts).  30 runs on motherbase, 15 of them three at a
+time: 30 passed, every run restarted the asynchronous tree at least twice.
 
 > **Internal relaxation.** `mip-lp` (`-r mip-lp`) here is internal and experimental: since
 > 2026-11-26 (issue #105) it runs only with `BEERS_ALLOW_MIP_LP=1`

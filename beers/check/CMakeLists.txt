@@ -540,6 +540,14 @@ if(BUILD_BEERS)
            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_parallel_tree_rule.py"
                    "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
 
+  # Tree restarts in the asynchronous tree (issue #82;
+  # parallel_tree_search.md, "Tree restarts in the asynchronous tree"):
+  # the stock huge-tree vote restarts a fanned-out tree, with a
+  # restarts-off control.
+  add_test(NAME beers_async_tree_restart_stock
+           COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_async_tree_restart.py"
+                   stock "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+
   # The heuristic hook's node call point under the parallel tree (issue
   # #102; parallel_tree_search.md, "The node-heuristic hook"): with more
   # than one worker the workers defer their cadence points and the main

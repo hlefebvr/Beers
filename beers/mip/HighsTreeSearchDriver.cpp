@@ -414,7 +414,7 @@ bool HighsTreeSearchDriver::nodesInstalled() {
     return false;
 }
 HighsTreeSearchDriver::RestartVote HighsTreeSearchDriver::checkRestart(const HighsMipWorker& worker,
-                          HighsInt numWorkerVotes) {
+                          HighsInt numWorkerVotes, double cachedFixingRate) {
     int64_t nNodes = worker.search_ptr_->nnodes + mipdata_->num_nodes;
     if (!submip && nNodes >= nextCheck && mipdata_->restartAllowed()) {
       const HighsInt nTreeRestarts =
@@ -441,7 +441,11 @@ HighsTreeSearchDriver::RestartVote HighsTreeSearchDriver::checkRestart(const Hig
 
       bool doRestart = false;
 
-      const double fixingRate = mipdata_->percentageInactiveIntegers();
+      // The asynchronous loop passes the rate it cached at the last pause
+      // (the global domain only changes there); < 0 computes it.
+      const double fixingRate = cachedFixingRate >= 0.0
+                                    ? cachedFixingRate
+                                    : mipdata_->percentageInactiveIntegers();
 
       double activeIntegerRatio = 1.0 - fixingRate / 100.0;
       activeIntegerRatio *= activeIntegerRatio;
@@ -483,6 +487,12 @@ HighsTreeSearchDriver::RestartVote HighsTreeSearchDriver::checkRestart(const Hig
 void HighsTreeSearchDriver::performRestart() {
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "\nRestarting search from the root node\n");
+    // The lock-free incumbent limits are in the old presolved space: a
+    // search of the restarted root must not read them before the next
+    // driver re-bases them (its constructor sets both again).
+    mipdata_->async_limits_live_ = false;
+    mipdata_->async_upper_limit_.store(kHighsInf);
+    mipdata_->async_optimality_limit_.store(kHighsInf);
     mipdata_->performRestart();
     profiling_->stop(kMipClockSearch);
 }
@@ -518,10 +528,15 @@ bool HighsTreeSearchDriver::checkWorkerRestartVotes(const std::vector<RestartVot
       return true;
     }
 
-    // Update the appropriate values in case of no restart
+    recordRestartVote(vote, (numRestartVotes + numHugeTreeVotes + 2) / 2);
+    return false;
+}
+// Update the appropriate values in case of no restart
+void HighsTreeSearchDriver::recordRestartVote(RestartVote vote,
+                                              HighsInt numVotes) {
     if (vote == RestartVote::kHugeTree) {
       nextCheck = mipdata_->num_nodes + 100;
-      numHugeTreeEstim += (numRestartVotes + numHugeTreeVotes + 2) / 2;
+      numHugeTreeEstim += numVotes;
     } else if (vote == RestartVote::kNoHugeTree) {
       numHugeTreeEstim = 0;
       treeweightLastCheck = static_cast<double>(mipdata_->pruned_treeweight);
@@ -529,7 +544,6 @@ bool HighsTreeSearchDriver::checkWorkerRestartVotes(const std::vector<RestartVot
       upperLimLastCheck = mipdata_->upper_limit;
       lowerBoundLastCheck = mipdata_->lower_bound;
     }
-    return false;
 }
 void HighsTreeSearchDriver::getSearchIndicesWithNoNodes(std::vector<HighsInt>& indices,
                                          std::vector<RestartVote>& restarts) {
@@ -1154,9 +1168,12 @@ bool HighsTreeSearchDriver::run() {
   //    between workers decodes to a subproblem that differs from the
   //    original by a region holding no improving solution -- wasted work at
   //    worst, never a lost optimum.  Each pause re-equalises the copies.
-  //  * No tree restarts in this mode (pure-pair models restart only via the
-  //    serial-loop incumbent trigger, which the async tree skips; the stock
-  //    estimator would need aggregated per-worker statistics).
+  //  * Tree restarts (issue #82): worker 0 casts the stock huge-tree vote at
+  //    its dive ends on the statistics all workers flushed, a verdict asks
+  //    for a pause, and the pause re-casts it on the synced state; a
+  //    confirmed restart stops the parked workers, and run() restarts once
+  //    they have all left.  The pure-pair incumbent trigger stays off here
+  //    (measured mixed), so pure-pair models still restart only serially.
   //  * Not deterministic: who steals what depends on timing.  Measure with
   //    several seeds, or with mip_search_simulate_concurrency under the
   //    barrier loop for the tree-growth half.
@@ -1186,6 +1203,22 @@ bool HighsTreeSearchDriver::run() {
       // their bound and count, under gmx.
       double abandoned_lb = kHighsInf;
       int64_t abandoned_open = 0;
+      // Tree restart (main thread only: worker 0 votes, the pause decides).
+      // restart_due: worker 0's stock vote said restart, the next pause
+      // confirms; restart: confirmed, the loop stops and run() restarts.
+      bool restart_due = false;
+      bool restart = false;
+      // Vote weight: one per 100 nodes of all workers since the last vote
+      // (the serial tree votes about once per 100 nodes, and the huge-tree
+      // threshold grows with the leaf count, so one vote per worker-0 dive
+      // would fall behind the threshold k times faster).  vote_nodes is the
+      // node count of the last vote, due_weight the weight of the verdict
+      // the pause re-casts.
+      int64_t vote_nodes = 0;
+      HighsInt due_weight = 1;
+      // percentageInactiveIntegers() as of the last pause: it reads the
+      // master domain and the integer column set, which change only there.
+      double fixing_rate = -1.0;
     } st;
     st.pub.reserve(k);
     for (HighsInt i = 0; i < k; ++i) {
@@ -1207,6 +1240,12 @@ bool HighsTreeSearchDriver::run() {
     // performBounding, and nothing pops them.
     std::swap(*st.pub[0], mipdata_->nodequeue);
     st.pubcount[0] = st.pub[0]->numActiveNodes();
+    // The stock vote runs only where the serial tree's does: restartAllowed()
+    // is false on a pure-pair model (and only a restart can make it false
+    // later), so on those the loop below is the one without restarts.
+    const bool stock_votes = !submip && mipdata_->restartAllowed();
+    if (stock_votes) st.fixing_rate = mipdata_->percentageInactiveIntegers();
+    st.vote_nodes = mipdata_->num_nodes;
 
     const HighsInt async_bb_interval =
         options_mip_->mip_best_bound_node_interval > 0
@@ -1451,10 +1490,12 @@ bool HighsTreeSearchDriver::run() {
       }
       double lb = mipdata_->nodequeue.getBestLowerBound();
       int64_t open = 0;
+      bool abandoned = false;
       {
         std::lock_guard<std::mutex> lk(st.gmx);
         lb = std::min(lb, st.abandoned_lb);
         open += st.abandoned_open;
+        abandoned = st.abandoned_open > 0;
         for (HighsInt i = 0; i < k; ++i) {
           lb = std::min(lb, st.pub[i]->getBestLowerBound());
           open += st.pubcount[i];
@@ -1473,6 +1514,26 @@ bool HighsTreeSearchDriver::run() {
       mipdata_->display_open_nodes_override_ = open;
       mipdata_->printDisplayLine();
       if (mipdata_->checkLimits()) st.stop.store(true);
+      // Tree restart, decided on the synced state (incumbents, bounding,
+      // domain): the stock vote that worker 0 found due is cast again here,
+      // since an incumbent this pause accepted can retract it.  Only with
+      // open nodes left and nothing abandoned (an abandoned stack means a
+      // limit fired).  The workers are parked, so after a stop here none
+      // plunges again before run() restarts.  The pure-pair incumbent
+      // trigger stays off in this loop (measured mixed, measured_negatives.md).
+      if (stock_votes)
+        st.fixing_rate = mipdata_->percentageInactiveIntegers();
+      if (st.restart_due && !st.stop.load() && open > 0 && !abandoned) {
+        const RestartVote vote =
+            checkRestart(W[0], st.due_weight, st.fixing_rate);
+        if (vote == RestartVote::kWouldRestart) {
+          st.restart = true;
+          st.stop.store(true);
+        } else {
+          recordRestartVote(vote, st.due_weight);
+        }
+      }
+      st.restart_due = false;
       setHeuristicWorkers();
       mip_.setParallelLock(true);
       st.pause_req.store(0);
@@ -1519,6 +1580,27 @@ bool HighsTreeSearchDriver::run() {
           W[i].search_ptr_->installNode(std::move(node));
           plunge(i);
           if (W[i].search_ptr_->checkLocalLimits()) st.stop.store(true);
+          if (i == 0 && stock_votes && !st.restart_due) {
+            // The stock restart vote at worker 0's dive ends, on the
+            // statistics every worker flushed into mipdata so far (read
+            // under the same lock the flushes take) and the fixing rate of
+            // the last pause.  A restart verdict asks for a pause, which
+            // confirms it.
+            std::lock_guard<std::mutex> lk(st.stats_mx);
+            const HighsInt weight = static_cast<HighsInt>(std::max<int64_t>(
+                1, (mipdata_->num_nodes - st.vote_nodes) / 100));
+            const RestartVote vote =
+                checkRestart(W[0], weight, st.fixing_rate);
+            if (vote != RestartVote::kNoCheck)
+              st.vote_nodes = mipdata_->num_nodes;
+            if (vote == RestartVote::kWouldRestart) {
+              st.restart_due = true;
+              st.due_weight = weight;
+              st.pause_req.fetch_add(1);
+            } else {
+              recordRestartVote(vote, weight);
+            }
+          }
           continue;
         }
         if (st.stop.load()) break;
@@ -1544,9 +1626,31 @@ bool HighsTreeSearchDriver::run() {
     tg.taskWait();
     mip_.setParallelLock(false);
 
+    // -V: one line per asynchronous tree; a tree that ends in a restart
+    // says so.
+    auto reportAsyncTree = [&](const char* tail) {
+      if (!submip && beers::util::beers_env_on("BEERS_VERBOSE", false))
+        std::cout << "[async-tree] workers=" << k
+                  << " steals=" << st.steals.load()
+                  << " pauses=" << st.pauses.load()
+                  << " armed-at-node=" << async_armed_at_node
+                  << " (min-open " << async_min_open << ")" << tail << "\n";
+    };
     // Final bookkeeping: buffered solutions, leftover nodes back into the
     // global queue (a time limit leaves some), bound and display.
     syncSolutions();
+    if (st.restart) {
+      // Every worker has left its loop (taskWait above), so nothing touches
+      // worker state any more.  The buffered solutions are in (they belong
+      // to the old presolved space), the frontier is discarded as the serial
+      // restart discards the global queue, and the worker objects go in the
+      // next driver's constructor (destroyOldWorkers).
+      for (HighsInt i = 0; i < k; ++i) st.pub[i]->clear();
+      mipdata_->display_open_nodes_override_ = -1;
+      reportAsyncTree(" restart");
+      performRestart();
+      return true;
+    }
     // Active nodes only: the suboptimal ones (inside the gap tolerance) are
     // unlinked from both pop trees -- popping them would spin on node -1 --
     // and nothing would process them anyway.  Their LOWER BOUNDS still count:
@@ -1608,11 +1712,7 @@ bool HighsTreeSearchDriver::run() {
         {mipdata_->upper_bound, mipdata_->nodequeue.getBestLowerBound(), lb_pub}));
     mipdata_->checkLimits();
     mipdata_->printDisplayLine();
-    if (!submip && beers::util::beers_env_on("BEERS_VERBOSE", false))
-      std::cout << "[async-tree] workers=" << k << " steals=" << st.steals.load()
-                << " pauses=" << st.pauses.load()
-                << " armed-at-node=" << async_armed_at_node
-                << " (min-open " << async_min_open << ")\n";
+    reportAsyncTree("");
   }
 
   syncSolutions();
