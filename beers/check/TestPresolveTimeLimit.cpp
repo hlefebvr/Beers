@@ -59,7 +59,7 @@
 
 namespace {
 const char* const kStopLine = "Presolve stopped at the time limit in ";
-const char* const kEnumerationLoop = "enumeration presolve";
+const char* const kEnumerationLoop = "the enumeration loop";
 const std::vector<std::string> kColumnLoops = {
     "the initial column sweep", "the singleton column loop",
     "the changed column loop"};

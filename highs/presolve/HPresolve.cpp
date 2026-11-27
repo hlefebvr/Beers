@@ -6594,10 +6594,11 @@ HPresolve::Result HPresolve::enumerateSolutions(
       // far: the domain is then as before the row, and finaliseProbing below
       // applies only what the finished rows found
       if (checkLoopTimeLimit(numIterations++, kEnumerationTimeCheckInterval,
-                             "enumeration presolve") == Result::kStopped) {
+                             "the enumeration loop") == Result::kStopped) {
         while (numBranches >= 0) {
           domain.backtrack();
-          domain.clearChangedCols(branches[numBranches].numChangedCols);
+          domain.clearChangedCols(
+              static_cast<HighsInt>(branches[numBranches].numChangedCols));
           branches[numBranches--] = {0, 0};
         }
         timeLimitReached = true;
