@@ -93,7 +93,8 @@ hook call point: the hook saw node points only in the serial pre-phase.
 Now the cadence (`BEERS_USERSOL_NODE_FREQ`, every K-th evaluated open node)
 counts the open nodes of ALL workers, as one tree.  A worker that hits it
 under the lock copies its own node LP point and depth (a heuristic dive: its
-own LP's column values, which is what the serial search publishes there)
+own LP's column values; the serial search publishes the master LP's point
+there, which differs only for a RENS/RINS dive on a copy of the LP)
 into a queue in `HighsMipSolverData` (one mutex, taken once per K nodes,
 after the copy), and the main thread replays the queue, newest first,
 through the ordinary `Dive` origin (`runDeferredNodeQueries`): at every

@@ -7690,10 +7690,12 @@ void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
   const bool locked = parallelLockActive();
   if (locked && !mipsolver.callback_->mip_heuristic_hook) return;
   // Under the lock a heuristic dive (node_point == nullptr) publishes its
-  // own LP's column values: the serial search publishes getLp()'s, which
-  // there IS the diving search's LP, while under the lock getLp() belongs
-  // to another thread.  The calling worker owns own_lp_point.  A search
-  // without one publishes nothing and does not take a cadence slot.
+  // own LP's column values.  The serial search publishes getLp()'s there:
+  // the master LP, which for a RENS/RINS dive on its copy (heurlp) is the
+  // point of the node the heuristic started from, not the dive's.  Under
+  // the lock getLp() belongs to another thread, so the dive's own point
+  // stands in.  The calling worker owns own_lp_point.  A search without
+  // one publishes nothing and does not take a cadence slot.
   const std::vector<double>* defer_src =
       locked ? (node_point ? node_point : own_lp_point) : nullptr;
   if (locked && (!defer_src || defer_src->empty())) return;
