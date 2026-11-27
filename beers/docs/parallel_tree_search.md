@@ -375,10 +375,20 @@ A clean run writes no `/tmp/tsan.<pid>` file; the exit code is 66 when
 TSan reported anything.  `history_size=7` keeps the stack of the earlier
 access (the default often prints "failed to restore the stack"), and
 `suppress_equal_addresses=0` reports every reader of a raced variable, not
-only the first.  `beers/check/tsan.supp` holds only toolchain false
-positives, each with its evidence (gcc 11's libtsan does not intercept
-`pthread_cond_clockwait`; UBSan's vptr check calls `pipe()`).  As of issue
-#130 the four runs above report nothing else with it.
+only the first.  `beers/check/tsan.supp` holds one toolchain false
+positive with its evidence: UBSan's vptr check calls `pipe()` inside the
+sanitizer runtime.  As of issue #130 the four runs above report nothing
+with it.  In a `DEBUG_MEMORY=Thread` build `ctest -R beers_tsan_smoke`
+runs the K5050W12.KNP command with the suppression file and fails on any
+report.
+
+Timed condition-variable waits go through `highs::condVarWaitFor`
+(`highs/util/HighsCondVarWait.h`), never `wait_for` directly: libstdc++
+waits on `steady_clock` with `pthread_cond_clockwait`, which gcc 11's
+libtsan does not intercept, so every such wait shows up as a "double lock"
+of its mutex and a race on its predicate.  The helper waits on
+`system_clock` (`pthread_cond_timedwait`, intercepted) in ThreadSanitizer
+builds only; release builds call `wait_for` unchanged.
 
 ## Status 2026-09-21: reachable again, and two corrections
 
