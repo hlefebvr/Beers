@@ -379,8 +379,9 @@ only the first.  `beers/check/tsan.supp` holds one toolchain false
 positive with its evidence: UBSan's vptr check calls `pipe()` inside the
 sanitizer runtime.  As of issue #130 the four runs above report nothing
 with it.  In a `DEBUG_MEMORY=Thread` build `ctest -R beers_tsan_smoke`
-runs the K5050W12.KNP command with the suppression file and fails on any
-report.
+runs the K5050W12.KNP command with the suppression file and a node limit
+(`mip_max_nodes=8000`: the tree at `-j 4` has a long tail under the
+sanitizer) and fails on any report.
 
 Timed condition-variable waits go through `highs::condVarWaitFor`
 (`highs/util/HighsCondVarWait.h`), never `wait_for` directly: libstdc++
