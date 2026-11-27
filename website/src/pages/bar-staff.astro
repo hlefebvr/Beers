@@ -34,25 +34,33 @@ const brewers = [
       </div>
       <div id="cite">
         <h2 style="font-size:1.5rem">Raise a glass</h2>
-        <p class="lede" style="margin-bottom:18px">If Beers helped your work, cite the paper. Beers is MIT licensed, as HiGHS is.</p>
+        <p class="lede" style="margin-bottom:18px">If Beers helped your work, cite the report. Beers is MIT licensed, as HiGHS is.</p>
         <div class="split">
         <div style="display:grid;gap:12px">
           <h3 style="font-size:1.1rem">Beers</h3>
-          <div class="bib"><pre>@article&#123;beers,
-  author  = &#123;Kleinert, Thomas and Lefebvre, Henri
-             and Schmidt, Martin&#125;,
-  title   = &#123;(title once submitted)&#125;,
-  year    = &#123;2027&#125;,
-  note    = &#123;Preprint link goes here&#125;
+          <div class="bib"><pre>@techreport&#123;beers,
+  author      = &#123;Kleinert, Thomas and Lefebvre, Henri
+                 and Schmidt, Martin&#125;,
+  title       = &#123;(title once submitted)&#125;,
+  institution = &#123;(institution)&#125;,
+  year        = &#123;2027&#125;,
+  url         = &#123;(preprint link)&#125;
 &#125;</pre></div>
         </div>
         <div style="display:grid;gap:12px">
           <h3 style="font-size:1.1rem">Brewed on HiGHS</h3>
           <p class="lede" style="font-size:1rem">If you use the underlying solver, cite upstream HiGHS too:</p>
-          <div class="bib"><pre>Q. Huangfu and J. A. J. Hall,
-Parallelizing the dual revised simplex method,
-Mathematical Programming Computation 10(1),
-119–142, 2018. doi:10.1007/s12532-017-0130-5</pre></div>
+          <div class="bib"><pre>@article&#123;huangfu2018,
+  author  = &#123;Huangfu, Q. and Hall, J. A. J.&#125;,
+  title   = &#123;Parallelizing the dual revised
+             simplex method&#125;,
+  journal = &#123;Mathematical Programming Computation&#125;,
+  volume  = &#123;10&#125;,
+  number  = &#123;1&#125;,
+  pages   = &#123;119--142&#125;,
+  year    = &#123;2018&#125;,
+  doi     = &#123;10.1007/s12532-017-0130-5&#125;
+&#125;</pre></div>
         </div>
       </div>
       </div>

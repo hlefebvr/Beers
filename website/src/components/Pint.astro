@@ -11,7 +11,7 @@ const bubbles = Array.from({ length: 26 }, () => ({
   delay: (-rnd() * 9).toFixed(2),
 }));
 ---
-<svg class="pint" viewBox="-70 0 460 380" role="img" aria-label="A pint glass: the foam head is the leader's problem, the beer below is the follower's, and each bubble is a complementarity pair.">
+<svg class="pint" viewBox="-70 0 460 380" role="img" aria-label="A pint glass: the foam head is the leader's problem, the beer below is the follower's, and each bubble is one complementarity condition, one per follower row.">
   <defs>
     <clipPath id="glassclip"><path d="M60 90 L82 350 Q84 362 96 362 H224 Q236 362 238 350 L260 90 Z"/></clipPath>
     <linearGradient id="beer" x1="0" y1="0" x2="0" y2="1">
@@ -30,11 +30,12 @@ const bubbles = Array.from({ length: 26 }, () => ({
   <path d="M60 90 L82 350 Q84 362 96 362 H224 Q236 362 238 350 L260 90" fill="none" stroke="var(--glass)" stroke-width="3" stroke-linejoin="round"/>
   <line x1="262" y1="80" x2="284" y2="56" stroke="var(--muted)" stroke-width="1"/>
   <text class="lbl" x="276" y="34">Leader</text>
-  <text x="276" y="50">upper level</text>
+  <text x="276" y="50">upper-level LP</text>
   <line x1="232" y1="262" x2="264" y2="282" stroke="var(--muted)" stroke-width="1"/>
   <text class="lbl" x="266" y="298">Follower</text>
   <text x="266" y="314">lower-level LP</text>
-  <line x1="112" y1="236" x2="4" y2="222" stroke="var(--muted)" stroke-width="1"/>
+  <line x1="112" y1="246" x2="4" y2="240" stroke="var(--muted)" stroke-width="1"/>
   <text class="lbl" x="-66" y="196">Bubbles</text>
-  <text x="-66" y="212">one pair each</text>
+  <text x="-66" y="212">complementarity:</text>
+  <text x="-66" y="228">one per follower row</text>
 </svg>
