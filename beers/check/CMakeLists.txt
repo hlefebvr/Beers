@@ -1204,6 +1204,28 @@ if(BUILD_BEERS)
   add_test(NAME beers_unit_symmetry_time_limit
            COMMAND beers-test-symmetry-time-limit)
   set_tests_properties(beers_unit_symmetry_time_limit PROPERTIES TIMEOUT 60)
+  # Two presolve loops stop at the time limit (issue #131), one test each:
+  # the column loops that call colPresolve (singletonCol) on binaries in
+  # pair cliques plus one dense knapsack row, 3 s limit, and
+  # enumerateSolutions on groups of 8 binaries plus a tight dense knapsack
+  # row, 2 s limit.  Each asserts the dev-level stop line of its loop and
+  # none of the other stops, kTimeLimit with "Presolve: Time limit
+  # reached", a wall time within 8 s (columns) or 3 s (enumeration), and no
+  # simplex iteration.  The models are smaller in a Debug build, where a
+  # step costs a row's length more.  Unchecked (check disabled, or main's
+  # library), the tests run 46 s or more and 19-24 s on an i7-11700K in
+  # either build, over 5x their bounds.
+  add_executable(beers-test-presolve-time-limit TestPresolveTimeLimit.cpp)
+  target_link_libraries(beers-test-presolve-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-presolve-time-limit PRIVATE cxx_std_17)
+  set_target_properties(beers-test-presolve-time-limit PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_presolve_time_limit_columns
+           COMMAND beers-test-presolve-time-limit columns)
+  add_test(NAME beers_unit_presolve_time_limit_enumeration
+           COMMAND beers-test-presolve-time-limit enumeration)
+  set_tests_properties(beers_unit_presolve_time_limit_columns
+                       beers_unit_presolve_time_limit_enumeration
+                       PROPERTIES TIMEOUT 60)
   add_executable(beers-test-candidate-logging TestCandidateLogging.cpp)
   target_link_libraries(beers-test-candidate-logging PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-candidate-logging PRIVATE cxx_std_17)
