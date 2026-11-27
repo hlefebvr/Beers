@@ -885,9 +885,10 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
             best_bound_ = problem_.mip_dual_bound();
             nodes_explored_ = Count(problem_.mip_node_count());
             break;
-          // HiGHS stops on mip_max_nodes, mip_max_leaves and
-          // mip_max_improving_sols with one status, kSolutionLimit (the
-          // report says "Solution limit reached" for all three); NODE_LIMIT
+          // HiGHS stops on mip_max_nodes, mip_max_leaves,
+          // mip_max_improving_sols and mip_max_stall_nodes with one status,
+          // kSolutionLimit (the report says "Solution limit reached" for
+          // all of them); NODE_LIMIT
           // has no HiGHS status of its own and is mapped for completeness.
           // A search limit, like the clock: incumbent and bound stay valid.
           case MIPSolverExitCode::NODE_LIMIT:
