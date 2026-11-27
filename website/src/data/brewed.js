@@ -7,7 +7,7 @@ export const flowDoc = `${repo}solver_flow.md`;
 const doc = (label, file, anchor = "") => [label, `${repo}${file}${anchor}`];
 
 export const intro = [
-  "Beers replaces the follower's optimality by its KKT conditions. Everything in them is linear except complementarity, and that is not linearized: each condition becomes a pair on the model, and branch-and-bound enforces it. With k pairs the tree has up to 2<sup>k</sup> nodes, so every stage below is judged by how many pairs it settles.",
+  "Beers replaces the follower's optimality by its KKT conditions. Everything in them is linear except complementarity, and that is not linearized: each condition becomes a pair on the model, and branch-and-bound enforces it. With k pairs the tree has up to 2<sup>k</sup> leaves, so every stage below is judged by how many pairs it settles.",
 ];
 
 export const phases = [
@@ -18,11 +18,11 @@ export const phases = [
     steps: [
       {
         name: "Read and check",
-        gist: "Options and preset are resolved and validated, the instance is loaded (BOBILib format), and a recession LP rules out a follower that some leader choice leaves unbounded.",
+        gist: "Options and preset are resolved and validated, and the instance is loaded (BOBILib format).",
       },
       {
         name: "Presolve both levels",
-        gist: "Bound propagation tightens the leader's boxes. A follower presolve then uses follower optimality, which no generic presolve can see, to pin bounds and zero duals. It never deletes anything, so no bilevel postsolve is needed.",
+        gist: "Bound propagation tightens the leader's boxes, and a recession LP rules out a follower that some leader choice leaves unbounded. A follower presolve then uses follower optimality, which no generic presolve can see, to pin bounds and zero duals. It never deletes anything, so no bilevel postsolve is needed.",
       },
       {
         name: "Build the KKT model",
@@ -82,7 +82,7 @@ export const phases = [
       },
       {
         name: "Restart or go parallel",
-        gist: "A pure-pair model restarts once the tree has closed a quarter of its gap. From two threads up, the search hands over to asynchronous workers once enough nodes are open.",
+        gist: "A pure-pair model restarts once the incumbent has improved by a quarter of the gap the tree started with (at most twice, serial tree only). From two threads up, the search hands over to asynchronous workers once enough nodes are open.",
       },
     ],
     docs: [doc("Solver flow, section 4", "solver_flow.md", "#4-tree-search"), doc("Pair branching", "branching_policies.md"), doc("Parallel tree", "parallel_tree_search.md")],

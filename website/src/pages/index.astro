@@ -24,9 +24,9 @@ import { quickStart, readingList } from "../data/site.js";
       <h2>What it solves</h2>
       <div class="split problem">
         <div style="display:grid;gap:14px">
-          <p>The leader chooses <i>x</i> and the follower answers with an optimal <i>y</i> for its own linear program. Beers replaces the follower by its KKT conditions. What remains is linear, except for one complementarity condition per follower row.</p>
+          <p>The leader chooses <i>x</i> and the follower answers with an optimal <i>y</i> for its own linear program. Beers replaces the follower by its KKT conditions. What remains is linear, except for complementarity: one condition per follower inequality row and one per finite bound on a follower variable.</p>
           <p>The textbook route linearizes each condition with a binary and a big-M constant, which weakens the relaxation and makes the numerics depend on M. Beers registers each condition as a pair and branches on it: one child sets the slack to zero, the other the dual.</p>
-          <p>With <i>k</i> pairs the tree has up to 2<sup><i>k</i></sup> nodes, so presolve, cuts and propagation are all judged by how many pairs they remove.</p>
+          <p>With <i>k</i> pairs the tree has up to 2<sup><i>k</i></sup> leaves, so presolve, cuts and propagation are all judged by how many pairs they remove.</p>
         </div>
         <div class="math" aria-label="Problem statement">
 <pre>min<sub>x,y</sub>  c'x + d'y
@@ -34,7 +34,8 @@ import { quickStart, readingList } from "../data/site.js";
        y ∈ argmin &#123; f'y : Cx + Dy ≤ b,
                            l ≤ y ≤ u &#125;
 
-<span class="c">KKT complementarity, per follower row i:</span>
+<span class="c">KKT complementarity, per follower inequality row i</span>
+<span class="c">(likewise per finite bound of y):</span>
        λ<sub>i</sub> · (b<sub>i</sub> − C<sub>i</sub>x − D<sub>i</sub>y) = 0
 
 <span class="c">branch:</span>  slack<sub>i</sub> = 0   or   λ<sub>i</sub> = 0</pre>
@@ -45,7 +46,7 @@ import { quickStart, readingList } from "../data/site.js";
       <div class="split" id="pour">
         <div class="sec-head" style="margin:0">
           <h2>Pour one</h2>
-          <p class="lede">Instances use the <a href="https://bobilib.org">BOBILib</a> format: an <code>.mps.gz</code> model plus an <code>.aux</code> file naming the follower's rows, columns and objective. Pass the path without the extension.</p>
+          <p class="lede">Instances use the <a href="https://bobilib.org">BOBILib</a> format: an <code>.mps</code> or <code>.mps.gz</code> model plus an <code>.aux</code> file naming the follower's rows, columns and objective. Pass the path without the extension.</p>
         </div>
         <div class="code">
           <button class="copy" type="button" data-copy={quickStart}>Copy</button>

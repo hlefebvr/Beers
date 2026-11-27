@@ -51,7 +51,7 @@ export const taps = {
   bilevel_lambda_probing: {
     group: "Propagation",
     what: "At each node, probes the dual-side child of every violated pair by propagation alone and pins what it refutes.",
-    evidence: "434 set: 0.913× time against the same build with it off.",
+    evidence: "Seed-paired against the same build with it off: wall time 0.69× on lift, 0.90× on OR and interKP, neutral elsewhere.",
   },
   bilevel_root_probing: {
     group: "Propagation",
@@ -66,7 +66,7 @@ export const taps = {
     group: "Heuristics",
     what: "Penalty alternating direction method at the root; -P picks its stopping mode.",
   },
-  bilevel_padm_node: { group: "Heuristics", what: "PADM re-run from tree-node LP points every 50th node." },
+  bilevel_padm_node: { group: "Heuristics", what: "PADM re-run from tree-node LP points every 50th node. At -j ≥ 2 it currently stops once the tree has more than one worker (issue #102)." },
   bilevel_dvs_seeded: { group: "Heuristics", what: "Dual-vertex search seeded from the best integral root candidate." },
   bilevel_clns: {
     group: "Heuristics",
@@ -82,7 +82,7 @@ export const taps = {
   },
   bilevel_pair_restarts: {
     group: "Tree",
-    what: "Restarts a pure-pair model once the tree has closed a quarter of the gap.",
+    what: "Restarts a pure-pair model once the incumbent has improved by a quarter of the gap at tree start; at most twice, serial tree only.",
   },
   bilevel_parallel_tree: { group: "Tree", what: "Asynchronous parallel tree search at -j ≥ 2." },
   bilevel_root_lp_race: {

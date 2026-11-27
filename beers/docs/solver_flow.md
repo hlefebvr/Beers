@@ -6,7 +6,7 @@ What Beers runs, in order, from the command line to the exit code. Verified agai
 
 The leader minimizes c'x + d'y subject to Ax + By ≥ a, where y must be optimal for the follower's LP min { f'y : Cx + Dy ≤ b, l ≤ y ≤ u }. Beers replaces follower optimality by its KKT conditions: follower feasibility, stationarity in the duals λ and µ, and complementarity. Everything is linear except complementarity, and that is not linearized: no binaries, no big-M, no slack variables. Each condition is registered on the model as a pair, in one of two shapes, and branch-and-bound enforces the disjunction.
 
-Equality rows carry no pair, because their duals are free. With k pairs the tree has up to 2<sup>k</sup> nodes, so every reduction below is judged by the pairs it eliminates, not the rows and columns it removes.
+Equality rows carry no pair, because their duals are free. With k pairs the tree has up to 2<sup>k</sup> leaves, so every reduction below is judged by the pairs it eliminates, not the rows and columns it removes.
 
 - **Row pair (row<sub>i</sub>, λ<sub>i</sub>):** one per follower inequality row; enforces λ<sub>i</sub> · (b<sub>i</sub> − C<sub>i</sub>x − D<sub>i</sub>y) = 0. The primal side is the row residual itself: no slack column, no defining row. Branch: pin the row active, or λ<sub>i</sub> := 0.
 - **Column pair (y<sub>j</sub>, µ<sub>j</sub>):** one per finite follower variable bound; enforces µ<sub>j</sub> · (y<sub>j</sub> − l<sub>j</sub>) = 0, mirrored for the upper bound. Branch: pin y<sub>j</sub> at its bound, or µ<sub>j</sub> := 0.
@@ -308,7 +308,7 @@ A cut-usefulness detector watches these rounds and stops them once they no longe
 
 ### 4.9 Pair restart (pure-pair models, serial tree)
 
-Once the tree has closed a quarter of the gap it started with, the solve restarts: presolve and the whole root run again with the new incumbent.
+Once the incumbent has improved by a quarter of the gap the tree started with, the solve restarts: presolve and the whole root run again with the new incumbent.
 
 At most twice per solve, and not once half of the tree has been pruned (`bilevel_pair_restarts`). The stock restart triggers stay off on pure-pair models.
 

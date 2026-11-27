@@ -18,19 +18,19 @@ export const spills = [
 
 export const exitCodes = [
   [0, "Cheers", "Proven optimal"],
-  [2, "Empty glass", "Proven infeasible. A valid answer, not a failure"],
+  [2, "Empty glass", "Proven infeasible, including a follower that some leader choice leaves unbounded. A valid answer, not a failure"],
   [3, "Last call", "Time limit reached; there may be an incumbent"],
-  [4, "Gone flat", "Numerical trouble"],
+  [4, "Gone flat", "Numerical trouble or another solve error; no result is reported"],
   [7, "Overflowing", "Memory limit; bounds and incumbent stay valid"],
   [1, "Wrong bar", "No result: usage error, missing instance, exception"],
 ];
 
 export const flags = [
-  ["-i <path>", "required", "Instance path without extension (.mps.gz + .aux)"],
+  ["-i <path>", "required", "Instance path without extension (.mps or .mps.gz, plus .aux)"],
   ["-t <secs>", "3600", "Time limit"],
   ["-b <rule>", "max-product", "Pair branching rule; score |s|·|λ|"],
   ["-C <mode>", "root", "Complementarity cuts: none, root, node, both"],
-  ["-j <N>", "1", "Threads; at 2 or more the tree search runs in parallel"],
+  ["-j <N>", "1", "Threads; at 2 or more the root probe, the root LP race and, once enough nodes are open, the tree run in parallel"],
   ["-P <mode>", "improve", "PADM stopping mode, or off"],
   ["-o name=value", "", "Any bilevel_* option from the tap list, or a HiGHS option"],
   ["--preset <name>", "none", "A house blend, applied before your own settings"],

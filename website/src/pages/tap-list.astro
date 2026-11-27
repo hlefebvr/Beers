@@ -28,12 +28,12 @@ rows.sort((a, b) => used.indexOf(a.group) - used.indexOf(b.group));
         <div class="blends">
           <div class="blend">
             <div class="name">House pour</div>
-            <p>Everything we measured as a win: pair propagation, λ-probing, root probing, complementarity root cuts, the full root heuristic stack and λ-cleanup.</p>
+            <p>The shipped defaults: pair propagation, λ-probing, root probing, complementarity root cuts, the full root heuristic stack and λ-cleanup. Each one's evidence is on its tap below.</p>
             <code>beers -i inst</code>
           </div>
           <div class="blend">
             <div class="name">The Classic</div>
-            <p>The setup the literature describes, for fair comparisons: PADM as the only heuristic, no probing or propagation, no complementarity cuts, and an untuned HiGHS LP solver.</p>
+            <p>The setup the literature describes, for fair comparisons: PADM as the only heuristic, no probing or propagation, no complementarity cuts, no restarts, and branching on the node LP point.</p>
             <code>beers -i inst --preset literature</code>
           </div>
         </div>
@@ -70,7 +70,7 @@ rows.sort((a, b) => used.indexOf(a.group) - used.indexOf(b.group));
       </div>
 
       <div id="exit-codes">
-        <div class="sec-head"><h2>Last call codes</h2><p class="note">What <code>beers</code> returns to your shell. Treat 0, 2, 3, 4 and 7 as "the solver ran and reported".</p></div>
+        <div class="sec-head"><h2>Last call codes</h2><p class="note">What <code>beers</code> returns to your shell. Treat 0, 2, 3 and 7 as "the solver ran and reported"; 4 means it ran but has no trustworthy answer.</p></div>
         <div class="tablewrap"><table>
           <thead><tr><th>Code</th><th>At the bar</th><th>Meaning</th></tr></thead>
           <tbody>{exitCodes.map(([c, n, m]) => <tr><td class="exit-code">{c}</td><td class="exit-name">{n}</td><td>{m}</td></tr>)}</tbody>
