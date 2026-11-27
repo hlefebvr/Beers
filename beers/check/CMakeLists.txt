@@ -1162,7 +1162,7 @@ if(BUILD_BEERS)
   # directly on a 60 x 60 grid: a stop that fires ends the search with no
   # symmetries, one that never fires gives the same generators as none.
   add_executable(beers-test-symmetry-time-limit TestSymmetryTimeLimit.cpp)
-  target_link_libraries(beers-test-symmetry-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-symmetry-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs Threads::Threads)
   target_compile_features(beers-test-symmetry-time-limit PRIVATE cxx_std_17)
   set_target_properties(beers-test-symmetry-time-limit PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_symmetry_time_limit
