@@ -108,8 +108,8 @@ def solve(extra_env, extra_args, nodes, time_limit=120, inst=None, need_runs=Tru
                           '--highs-option', f'mip_max_nodes={nodes}', '-V']
                          + extra_args, env=env, text=True, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, timeout=600)
-    # 0 optimal, 3 time limit, 4 other limit (the node limit).
-    assert run.returncode in (0, 3, 4), run.stdout
+    # 0 optimal, 3 time limit, 8 the node limit.
+    assert run.returncode in (0, 3, 8), run.stdout
     if env['BEERS_DETERMINISTIC'] == '1':
         assert 'LP work budgets, serial scheduling' in run.stdout, run.stdout
     runs = [dict(run=int(n), inc=inc == '1', factor=float(c), hits=int(h),

@@ -724,14 +724,22 @@ if(BUILD_BEERS)
             --instances "${PROJECT_SOURCE_DIR}/check/instances")
   set_tests_properties(beers_plain_mip_identity PROPERTIES TIMEOUT 600)
 
-  # The tree a -j 2 run gets (parallel_tree_search.md, interim rule): a
-  # model with pairs and integer columns keeps the serial tree and finds the
-  # -j 1 optimum, --parallel-tree gives it the asynchronous tree, and
-  # a pure-pair model gets the asynchronous tree by default.  Worker 1's busy
-  # time in the [worker-profile] line proves that the tree really fanned out.
+  # The tree a -j 2 run gets: the asynchronous tree on a model with pairs
+  # and integer columns (until 2026-11-27 the serial tree, while the
+  # asynchronous tree had no restarts) and on a pure-pair model, the serial
+  # tree with --serial-tree.  Worker 1's busy time in the [worker-profile]
+  # line proves that the tree really fanned out.
   add_test(NAME beers_parallel_tree_rule
            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_parallel_tree_rule.py"
                    "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+
+  # Tree restarts in the asynchronous tree (issue #82;
+  # parallel_tree_search.md, "Tree restarts in the asynchronous tree"):
+  # the stock huge-tree vote restarts a fanned-out tree, with a
+  # restarts-off control.
+  add_test(NAME beers_async_tree_restart_stock
+           COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_async_tree_restart.py"
+                   stock "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
 
   # The heuristic hook's node call point under the parallel tree (issue
   # #102; parallel_tree_search.md, "The node-heuristic hook"): with more
@@ -1637,6 +1645,45 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-clique-partition PRIVATE cxx_std_17)
   set_target_properties(beers-test-clique-partition PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_clique_partition COMMAND beers-test-clique-partition)
+  # Symmetry detection's initial refinement stops at the time limit (issue
+  # #127, HighsSymmetryDetection::partitionRefinement).  Asserts the stop's
+  # log line, kTimeLimit, a wall time within 5 s + 5 s, no presolve stop and
+  # no simplex iteration.  The 160000-binary chain with a cost period of 10
+  # makes the unchecked refinement 222-337 s on an i7-11700K, over 20x the
+  # bound, while the phases before it take 1.0-1.5 s; without the check the log line
+  # is missing and the overrun assertion or the 60 s timeout fails.  Also
+  # checks the same stop in the search task (HighsSymmetryDetection::run)
+  # directly on a 60 x 60 grid: a stop that fires ends the search with no
+  # symmetries, one that never fires gives the same generators as none.
+  add_executable(beers-test-symmetry-time-limit TestSymmetryTimeLimit.cpp)
+  target_link_libraries(beers-test-symmetry-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-symmetry-time-limit PRIVATE cxx_std_17)
+  set_target_properties(beers-test-symmetry-time-limit PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_symmetry_time_limit
+           COMMAND beers-test-symmetry-time-limit)
+  set_tests_properties(beers_unit_symmetry_time_limit PROPERTIES TIMEOUT 60)
+  # Two presolve loops stop at the time limit (issue #131), one test each:
+  # the column loops that call colPresolve (singletonCol) on binaries in
+  # pair cliques plus one dense knapsack row, 3 s limit, and
+  # enumerateSolutions on groups of 8 binaries plus a tight dense knapsack
+  # row, 2 s limit.  Each asserts the dev-level stop line of its loop and
+  # none of the other stops, kTimeLimit with "Presolve: Time limit
+  # reached", a wall time within 8 s (columns) or 3 s (enumeration), and no
+  # simplex iteration.  The models are smaller in a Debug build, where a
+  # step costs a row's length more.  Unchecked (check disabled, or main's
+  # library), the tests run 46 s or more and 19-24 s on an i7-11700K in
+  # either build, over 5x their bounds.
+  add_executable(beers-test-presolve-time-limit TestPresolveTimeLimit.cpp)
+  target_link_libraries(beers-test-presolve-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-presolve-time-limit PRIVATE cxx_std_17)
+  set_target_properties(beers-test-presolve-time-limit PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_presolve_time_limit_columns
+           COMMAND beers-test-presolve-time-limit columns)
+  add_test(NAME beers_unit_presolve_time_limit_enumeration
+           COMMAND beers-test-presolve-time-limit enumeration)
+  set_tests_properties(beers_unit_presolve_time_limit_columns
+                       beers_unit_presolve_time_limit_enumeration
+                       PROPERTIES TIMEOUT 60)
   add_executable(beers-test-candidate-logging TestCandidateLogging.cpp)
   target_link_libraries(beers-test-candidate-logging PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-candidate-logging PRIVATE cxx_std_17)
@@ -1827,6 +1874,33 @@ if(BUILD_BEERS)
     set_tests_properties(beers_node_relaxation_seam_${_case} PROPERTIES
       TIMEOUT 900)
   endforeach()
+  # The restart case at two threads (issue #82): the asynchronous tree
+  # restarts through the seam on K5050W12.KNP (-r mip-lp), with a
+  # restarts-off control.
+  add_test(NAME beers_node_relaxation_seam_restart_parallel
+    COMMAND beers-test-node-relaxation-seam restart_parallel
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
+      "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/K5050W12.KNP")
+  set_tests_properties(beers_node_relaxation_seam_restart_parallel PROPERTIES
+    TIMEOUT 150 PROCESSORS 2)
+
+  # A search limit is a limit (issue #136): mip_max_nodes and
+  # mip_max_improving_sols end the solve with "Solution limit reached",
+  # exit code 8 and both bounds around the optimum, through the Solver API
+  # and the command line (they used to report "Numerical trouble", exit 4,
+  # and no bounds).
+  add_executable(beers-test-search-limits TestSearchLimits.cpp)
+  target_link_libraries(beers-test-search-limits PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-search-limits PRIVATE cxx_std_17)
+  set_target_properties(beers-test-search-limits PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_search_limits
+    COMMAND beers-test-search-limits $<TARGET_FILE:beers>
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
+      -201.513514)
+  set_tests_properties(beers_search_limits PROPERTIES TIMEOUT 300)
 
   # Original-space check consistency (issue #38): solutionFeasible and
   # verifyComplementarityInOriginalSpace judge a trento1-type row (b = 1e10,

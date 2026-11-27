@@ -28,7 +28,7 @@ def execute(instance, mode, threads, active_budget=False, sequential_lanes=False
     run = subprocess.run(args, env=env, text=True, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, timeout=90)
     # Node-limited solves use the driver's limit exit code.
-    assert run.returncode in (0, 4), run.stdout
+    assert run.returncode in (0, 8), run.stdout
     assert re.search(r'^  Threads +' + str(threads) + r'$', run.stdout, re.M), run.stdout
     assert 'LP work budgets' in run.stdout, run.stdout
     expected = 'yes' if threads == 1 else 'no'
@@ -99,9 +99,9 @@ execute('benchmark-interdiction/general20-20-10-20-20-4',
 print('Parallel requests retain work budgets without claiming determinism')
 
 # Under tick budgets -j 2 finds the -j 1 answer: the same status and optimum,
-# not the same tree. The pure-pair model runs the asynchronous tree, the model
-# with pairs and integer columns the serial tree (no restarts in the parallel
-# tree yet). The binding budget arm runs the sequential lanes at -j 2.
+# not the same tree. Both the pure-pair model and the model with pairs and
+# integer columns run the asynchronous tree. The binding budget arm runs the
+# sequential lanes at -j 2.
 def answer(instance, mode, threads, active_budget=False, sequential_lanes=False):
     env = dict(os.environ, BEERS_DETERMINISTIC='1')
     if mode == 'mip-lp':
@@ -124,7 +124,7 @@ def answer(instance, mode, threads, active_budget=False, sequential_lanes=False)
 for instance, mode, tree, binding in (
     ('benchmark-interdiction/general20-20-10-20-20-4', 'lp-lp', r'on \(async\)', False),
     ('benchmark-interdiction/general20-20-10-20-20-4', 'lp-lp', r'on \(async\)', True),
-    ('benchmark-interdiction/hp1.dat-100', 'mip-lp', r'off \(serial: pairs and integer columns', False),
+    ('benchmark-interdiction/hp1.dat-100', 'mip-lp', r'on \(async\)', False),
 ):
     reference, _ = answer(instance, mode, 1, binding, binding)
     actual, out = answer(instance, mode, 2, binding, binding)

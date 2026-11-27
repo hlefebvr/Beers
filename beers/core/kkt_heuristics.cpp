@@ -4069,11 +4069,9 @@ namespace beers
         LpSolveResult result;
         result.status = LpStatus::kError;
         BeersObjectLp* lpp = &lp;
-        // own thread: never an aux solve on the engine thread
-        auto fut = std::async(std::launch::async, [lpp, &request, &result] {
-          lpp->solve(request, result);
-        });
-        try { fut.get(); }
+        // the service thread: never an aux solve on the engine thread
+        try { m.user_service_thread_.run([lpp, &request, &result] {
+                lpp->solve(request, result); }); }
         catch (const std::exception&) { result.status = LpStatus::kError; }
         if (tick_mode && effort_used)
           *effort_used = Real((lp.effort() - t0 + kUserCertFixedTicks)
@@ -4170,15 +4168,13 @@ namespace beers
           }
         m.user_greedy_->set_wall_deadline(cap);
         m.user_greedy_->set_tick_budget(tick_budget);
-        // own thread: an aux solve on the engine thread hits the
+        // the service thread: an aux solve on the engine thread hits the
         // thread-local scheduler mismatch (see polish_candidate)
         GreedyHeuristic* g = m.user_greedy_.get();
         const Real nominal_cap = tick_mode ? wall_cap : cap;
-        auto fut = std::async(std::launch::async, [g, &x, nominal_cap] {
-          return g->run(x, Real(1e300), nominal_cap);
-        });
         bool ok = false;
-        try { ok = fut.get(); }
+        try { m.user_service_thread_.run([g, &x, nominal_cap, &ok] {
+                ok = g->run(x, Real(1e300), nominal_cap); }); }
         catch (const std::exception&) { ok = false; }
         if (tick_mode && effort_used)
           // A policy admission charge also bounds repeated zero-pivot services.

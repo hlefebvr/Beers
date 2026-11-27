@@ -11,6 +11,16 @@ restart path is `pairIncumbentRestartDue` (`bilevel_pair_restarts`, default on;
 gap share 0.25, at most 2 restarts, tree weight 0.5, all constants; see
 `solver_options.md`).
 
+Since 2026-11-27 (issue #82) the stock vote also acts in the asynchronous
+parallel tree (`-j >= 2`, pair models, so in practice models with pairs and
+integer columns): worker 0 casts it at its dive ends, weighted by the nodes
+all workers processed, and the next pause confirms it
+([parallel_tree_search.md](parallel_tree_search.md), "Tree restarts in the
+asynchronous tree").  The incumbent trigger stays serial-tree only: in the
+asynchronous tree, its pre-phase and its pauses it measured mixed on six
+`-r lp-lp` instances (see measured_negatives.md), so a pure-pair model at
+`-j >= 2` still never restarts.
+
 Why, measured on the current code (branch `pair-restart-eval`, `-j 1`,
 `-t 300`; wall times were taken on a loaded box, node counts are
 deterministic and are the metric):
