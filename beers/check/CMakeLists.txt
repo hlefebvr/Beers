@@ -540,6 +540,18 @@ if(BUILD_BEERS)
            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_parallel_tree_rule.py"
                    "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
 
+  # The heuristic hook's node call point under the parallel tree (issue
+  # #102; parallel_tree_search.md, "The node-heuristic hook"): with more
+  # than one worker the workers defer their cadence points and the main
+  # thread replays them at the asynchronous loop's pauses and at the barrier
+  # loop's round tops.  Before, the hook saw only the serial pre-phase's
+  # points.  Each mode has a -j 1 control (node calls, nothing deferred).
+  foreach(_mode IN ITEMS async barrier)
+    add_test(NAME "beers_node_hook_parallel_${_mode}"
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_hook_parallel.py"
+                     ${_mode} "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+  endforeach()
+
   # The three feature controls that have no former variable, each switched
   # off, must keep the reference optimum: the complementarity tightening in
   # presolve (the pair release still runs), the parallel root probe and the
