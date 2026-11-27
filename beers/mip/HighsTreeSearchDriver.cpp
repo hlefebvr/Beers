@@ -804,8 +804,10 @@ void HighsTreeSearchDriver::processNodes(const std::vector<HighsInt>& indices,
     };
     runTask(processNode, tg, true, false, indices);
 }
-void HighsTreeSearchDriver::syncSepaStats(HighsMipWorker& worker) {
-    mipdata_->cliquetable.getNumNeighbourhoodQueries() +=
+void HighsTreeSearchDriver::syncSepaStats(HighsMipWorker& worker,
+                                          int64_t* pending_queries) {
+    (pending_queries ? *pending_queries
+                     : mipdata_->cliquetable.getNumNeighbourhoodQueries()) +=
         worker.getNumNeighbourhoodQueries();
     mipdata_->sepa_lp_iterations += worker.getSepaLpIterations();
     mipdata_->total_lp_iterations += worker.getSepaLpIterations();
@@ -1160,6 +1162,9 @@ bool HighsTreeSearchDriver::run() {
       std::vector<int64_t> pubcount;           // active nodes per public queue
       std::vector<int64_t> sinceLb;            // best-bound cadence per worker
       std::mutex stats_mx;                     // flushStatistics into mipdata
+      // Clique neighbourhood queries flushed since the last pause (under
+      // stats_mx), added to the clique table at the pause.
+      int64_t pending_nbh_queries = 0;
       std::mutex park_mx;
       std::condition_variable park_cv;
       std::atomic<int> pause_req{0};
@@ -1394,7 +1399,7 @@ bool HighsTreeSearchDriver::run() {
       {
         std::lock_guard<std::mutex> lk(st.stats_mx);
         worker.search_ptr_->flushStatistics(mip_);
-        syncSepaStats(worker);
+        syncSepaStats(worker, &st.pending_nbh_queries);
         mipdata_->heuristics.flushStatistics(mip_, worker);
       }
       if (!worker.solutions_.empty()) st.pause_req.fetch_add(1);
@@ -1420,6 +1425,14 @@ bool HighsTreeSearchDriver::run() {
       st.park_cv.wait(lk, [&] { return st.epoch.load() != e || st.stop.load(); });
       st.parked.fetch_sub(1);
     };
+    // The deferred clique queries: only with every other worker parked or
+    // gone, because their separation reads the clique table's count.
+    auto flushPendingQueries = [&]() {
+      std::lock_guard<std::mutex> lk(st.stats_mx);
+      mipdata_->cliquetable.getNumNeighbourhoodQueries() +=
+          st.pending_nbh_queries;
+      st.pending_nbh_queries = 0;
+    };
     auto pauseAndSync = [&]() {
       st.pauses.fetch_add(1, std::memory_order_relaxed);
       st.pausing.store(true);
@@ -1429,6 +1442,7 @@ bool HighsTreeSearchDriver::run() {
       while (st.parked.load() < st.running.load())
         std::this_thread::sleep_for(std::chrono::microseconds(50));
       mip_.setParallelLock(false);
+      flushPendingQueries();
       // Solutions first: addIncumbent broadcasts the bounds to every worker
       // and runs the root reduced-cost tightenings into the master domain.
       syncSolutions();
@@ -1605,6 +1619,7 @@ bool HighsTreeSearchDriver::run() {
     st.park_cv.notify_all();
     tg.taskWait();
     mip_.setParallelLock(false);
+    flushPendingQueries();
 
     // -V: one line per asynchronous tree; a tree that ends in a restart
     // says so.

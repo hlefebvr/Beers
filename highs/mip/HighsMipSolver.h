@@ -9,6 +9,7 @@
 #define MIP_HIGHS_MIP_SOLVER_H_
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 
@@ -83,7 +84,10 @@ class HighsMipSolver {
   // The Branch-and-bound block names the tree once per solve.
   bool tree_search_reported_ = false;
 
-  HighsModelStatus termination_status_;
+  // Atomic: in the asynchronous tree a worker's statistics flush
+  // (HighsPrimalHeuristics::flushStatistics) records a sub-MIP's
+  // termination here while the other workers test it in checkLimits.
+  std::atomic<HighsModelStatus> termination_status_;
   HighsTerminator terminator_;
 
   void run();
