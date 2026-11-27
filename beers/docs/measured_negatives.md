@@ -1045,6 +1045,17 @@ interval arithmetic is starved. Probing fires (55 commits on one interdiction in
 first technique to fire there at all) without resolving pairs or improving solves. The unlock
 is finite λ upper bounds, not a better probing rule.
 
+**Choosing duals on the optimal face for reduced-cost fixing: zero opportunity (2026-09-17).**
+The idea: pick the dual on the optimal face that maximises the open pair columns' reduced costs,
+so the probe's reduced-cost fixing fires more. A census on xuLarge800-2,
+bmilplib_410_8, interKP-400-100-8-3 and eil33 found no open pair side that is nonbasic with a
+zero dual: every open side is either already satisfied by the LP point (no reduced-cost argument
+exists for any dual) or basic. Dual columns carry zero cost, so the λ := 0 side is never
+nonbasic at its far bound. Opportunity appeared only on nursesched-sprint02, weish10 and
+K5020W20. The census instrument, `HBS_PROBE_RCDIAG`, lives on the unmerged branch
+`probe-degenerate-redcost` (commit 5e2755840), not on main. Measure the opportunity before
+building the mechanism.
+
 **Node-LP block decomposition: rejected.** Warm dual simplex already reclaims the benefit, and
 the block coupling anti-correlates with tree hardness.
 

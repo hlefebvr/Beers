@@ -6,8 +6,8 @@ cannot change a plain LP or MIP *solve*), and the driver is `beers/app/RunBeers.
 complementarity machinery it depends on lives in the fork's own MIP layer — see
 [Where the rest of the solver lives](#where-the-rest-of-the-solver-lives).
 
-New here? Open [`docs/architecture_flow.html`](docs/architecture_flow.html) first — the flow
-through the solver, every step tagged custom / vanilla HiGHS / extended, details a click away.
+New here? Read [`docs/solver_flow.md`](docs/solver_flow.md) first — the flow through the
+solver, in the order it runs.
 [`../README.md`](../README.md) is the repository's README: what the solver does, how to
 build and run it. [`../UPSTREAM_DIFF.md`](../UPSTREAM_DIFF.md) states this fork's
 relationship to upstream. This file is the map of *this* directory: one line per module, so you

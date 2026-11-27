@@ -1,0 +1,20 @@
+---
+import Base from "../layouts/Base.astro";
+import { spills } from "../data/site.js";
+---
+<Base title="Spilled batches" description="Ideas built into Beers, measured, and not shipped, with the numbers that sank them.">
+  <section class="page">
+    <div class="wrap stack">
+      <div class="sec-head">
+        <div class="eyebrow">What did not work</div>
+        <h1 class="page-title">Spilled batches</h1>
+        <p class="lede">Ideas we built, measured and did not make the default, with the numbers that sank them. Brew at your own risk. The full record is <code>beers/docs/measured_negatives.md</code>.</p>
+      </div>
+      <div class="spills">
+        {spills.map((s) => (
+          <div class="spill"><h2 style="font-size:1.2rem">{s.t}</h2><div class="verdict">{s.v}</div><p>{s.p}</p><div class="lesson">{s.l}</div></div>
+        ))}
+      </div>
+    </div>
+  </section>
+</Base>

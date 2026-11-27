@@ -1622,34 +1622,21 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-scan-work PRIVATE cxx_std_17)
   set_target_properties(beers-test-scan-work PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_scan_work COMMAND beers-test-scan-work)
-  # The objective clique partition walks an index of each pivot's cliques
-  # when that is cheaper than querying the remaining variables (issue #86).
-  # Compares it with a kept copy of the query-only routine on random clique
-  # tables: same variable order, partition starts and query count.  Also
+  # The objective clique partition: a greedy partition by objective weight
+  # that walks an index of each pivot's cliques when that is cheaper than
+  # querying the remaining variables (issue #86) and keeps the remaining
+  # variables in sorted order instead of re-sorting them.  On random clique
+  # tables: equal to the same greedy rule written with queries only, a valid
+  # partition, equal to a kept copy of the routine before #86 where weights
+  # are distinct and close to its partition count where they tie.  Also
   # checks the time-limit stop of #85 directly: a limit that has run out
-  # gives the trivial partition, no limit the full one.
+  # before or during the partition gives the trivial partition, no limit
+  # the full one.
   add_executable(beers-test-clique-partition TestCliquePartition.cpp)
   target_link_libraries(beers-test-clique-partition PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-clique-partition PRIVATE cxx_std_17)
   set_target_properties(beers-test-clique-partition PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_clique_partition COMMAND beers-test-clique-partition)
-  # The objective clique partition stops at the time limit
-  # (HighsCliqueTable::cliquePartition).  Asserts kTimeLimit, a wall time
-  # within 8 s + 5 s, and that the stop came inside runSetup (no presolve
-  # time-limit stop in the log, no simplex iteration).  The 360000-binary
-  # chain is sized so the unchecked partition, whose cost is now its
-  # re-sorts (issue #86 removed the quadratic queries), runs 15x the 13 s
-  # bound on a loaded Xeon box (204 s) while presolve takes 1.4 s there;
-  # without the check the overrun assertion or the 60 s timeout fails.
-  add_executable(beers-test-clique-partition-time-limit
-    TestCliquePartitionTimeLimit.cpp)
-  target_link_libraries(beers-test-clique-partition-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(beers-test-clique-partition-time-limit PRIVATE cxx_std_17)
-  set_target_properties(beers-test-clique-partition-time-limit PROPERTIES UNITY_BUILD OFF)
-  add_test(NAME beers_unit_clique_partition_time_limit
-           COMMAND beers-test-clique-partition-time-limit)
-  set_tests_properties(beers_unit_clique_partition_time_limit PROPERTIES
-    TIMEOUT 60)
   add_executable(beers-test-candidate-logging TestCandidateLogging.cpp)
   target_link_libraries(beers-test-candidate-logging PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-candidate-logging PRIVATE cxx_std_17)

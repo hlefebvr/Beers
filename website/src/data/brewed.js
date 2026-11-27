@@ -1,0 +1,102 @@
+// "How it's brewed": the solver's flow, condensed. The full, step-by-step version
+// lives in beers/docs/solver_flow.md; keep the two in agreement.
+// Strings may contain inline HTML.
+
+const repo = "https://github.com/thkleinert/Beers/blob/main/beers/docs/";
+export const flowDoc = `${repo}solver_flow.md`;
+const doc = (label, file, anchor = "") => [label, `${repo}${file}${anchor}`];
+
+export const intro = [
+  "Beers replaces the follower's optimality by its KKT conditions. Everything in them is linear except complementarity, and that is not linearized: each condition becomes a pair on the model, and branch-and-bound enforces it. With k pairs the tree has up to 2<sup>k</sup> leaves, so every stage below is judged by how many pairs it settles.",
+];
+
+export const phases = [
+  {
+    id: "milling",
+    stage: "Milling",
+    real: "Front end",
+    steps: [
+      {
+        name: "Read and check",
+        gist: "Options and preset are resolved and validated, and the instance is loaded (BOBILib format).",
+      },
+      {
+        name: "Presolve both levels",
+        gist: "Bound propagation tightens the leader's boxes, and a recession LP rules out a follower that some leader choice leaves unbounded. A follower presolve then uses follower optimality, which no generic presolve can see, to pin bounds and zero duals. It never deletes anything, so no bilevel postsolve is needed.",
+      },
+      {
+        name: "Build the KKT model",
+        gist: "Primal rows with integrality relaxed, the dual block created at its derived bounds, then the pairs; a pair that is already satisfied is never created. The strong-duality recipe and the heuristic hook are installed, and the model goes to the MIP solver.",
+      },
+    ],
+    docs: [doc("Solver flow, section 1", "solver_flow.md", "#1-front-end-before-the-mip-solver"), doc("Follower presolve rules", "ll_presolve_spec.md")],
+  },
+  {
+    id: "mashing",
+    stage: "Mashing",
+    real: "MIP presolve",
+    steps: [
+      {
+        name: "Pair-aware presolve",
+        gist: "The stock presolve runs with complementarity tightening interleaved, and keeps looping while pairs are being settled. Stock rules that would be unsound with pairs are switched off or made pair-aware.",
+      },
+      {
+        name: "Strong-duality rows",
+        gist: "One LP picks the strongest valid linearization of the strong-duality condition, appended as permanent rows. A cheap gate skips it when the rows would not lift the bound.",
+      },
+    ],
+    docs: [doc("Solver flow, section 2", "solver_flow.md", "#2-mip-presolve-and-the-root-model"), doc("Strong-duality rows", "sd_architecture.md")],
+  },
+  {
+    id: "boiling",
+    stage: "Boiling",
+    real: "Root node",
+    steps: [
+      {
+        name: "Root LP",
+        gist: "Dual simplex; from two threads up, a race against the interior-point solvers when the dual takes longer than a second.",
+      },
+      {
+        name: "Find a first solution",
+        gist: "The stock MIP heuristics cannot satisfy complementarity, so bilevel ones take over: greedy follower response, PADM and dual-vertex search, then complementarity RINS once an incumbent exists. Every candidate is re-certified.",
+      },
+      {
+        name: "Tighten the root",
+        gist: "Once a cutoff exists, a probe fixes pair sides the cutoff refutes. Rounds of complementarity intersection cuts follow until the bound stops moving.",
+      },
+    ],
+    docs: [doc("Solver flow, section 3", "solver_flow.md", "#3-root-node"), doc("Heuristics", "heuristics.md"), doc("Intersection cuts", "intersection_cuts.md")],
+  },
+  {
+    id: "fermenting",
+    stage: "Fermenting",
+    real: "Tree search",
+    steps: [
+      {
+        name: "Evaluate a node",
+        gist: "Propagate the pair rules, solve the node LP warm from the parent, then probe violated pairs: a refuted λ<sub>i</sub> ≤ 0 pins the primal side. A point that satisfies every pair becomes the incumbent.",
+      },
+      {
+        name: "Branch",
+        gist: "A small cleanup LP fixes the λ values first, so pairs are not scored on pivot noise. The pair with the largest |s|·|λ| is split: pin the primal side, or set λ := 0.",
+      },
+      {
+        name: "Restart or go parallel",
+        gist: "A pure-pair model restarts once the incumbent has improved by a quarter of the gap the tree started with (at most twice, serial tree only). From two threads up, the search hands over to asynchronous workers once enough nodes are open.",
+      },
+    ],
+    docs: [doc("Solver flow, section 4", "solver_flow.md", "#4-tree-search"), doc("Pair branching", "branching_policies.md"), doc("Parallel tree", "parallel_tree_search.md")],
+  },
+  {
+    id: "bottling",
+    stage: "Bottling",
+    real: "Finish",
+    steps: [
+      {
+        name: "Check and report",
+        gist: "The answer is mapped back and checked against the original model; a point that fails is never reported. The exit code says what happened.",
+      },
+    ],
+    docs: [doc("Solver flow, section 5", "solver_flow.md", "#5-finish")],
+  },
+];
