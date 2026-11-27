@@ -911,6 +911,34 @@ void keptTallyIncremental() {
            <<", dead "<<st.kept_dead<<", evicted "<<st.kept_evicted<<", shared snapshots "<<ws->sharedSnapshots<<"\n";
 }
 
+// A tally counts an LP table once, also when a workspace on another thread
+// shares the table and tallies in between (DualSimplex::load on another
+// engine's data: each worker's store recounts on its own thread).  Here
+// the other tally runs between two visits of the first one on the same
+// thread, the order a race between two stores can take.
+void tallySharedTable() {
+  using beers::lp::MemoryTally;
+  const LpModel md=smallModel();
+  auto ws=std::make_shared<beers::lp::Workspace>();
+  auto other=std::make_shared<beers::lp::Workspace>();
+  check(ws->ds.load(md),"shared table: load");
+  check(other->ds.load(ws->ds.data(),md.col_lower.data(),md.col_upper.data()),"shared table: load on the table");
+  check(other->ds.data().tableId()==ws->ds.data().tableId(),"shared table: one table");
+  const size_t bytes=ws->ds.data().tableBytes();
+  MemoryTally mine, theirs;
+  mine.clear();
+  mine.addTable(ws->ds.data());
+  theirs.clear();
+  theirs.addTable(other->ds.data());
+  mine.addTable(ws->ds.data());
+  check(mine.tables==1 && mine.tableBytes==bytes && mine.bytes==bytes,
+        "shared table: counted once by a tally ("+std::to_string(mine.tables)+" tables)");
+  check(theirs.tables==1 && theirs.bytes==bytes,"shared table: counted once by the other tally");
+  mine.clear();
+  mine.addTable(ws->ds.data());
+  check(mine.tables==1 && mine.bytes==bytes,"shared table: counted again by a new tally");
+}
+
 LpModel denseModel(int rows) {
   std::mt19937 rng(41827);
   std::uniform_real_distribution<double> random(0.2,1.0);
@@ -2684,6 +2712,7 @@ int main(int argc,char** argv) {
     scenarios(); fixedRelease(); finiteIterations(); iterationOverride();
     sparseScenarios(); sparseScaledInfeasible(); sparseRandomSequences(); sparseSharedSnapshots(); sparseWorkCharge();
     sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth(); keptTallyIncremental();
+    tallySharedTable();
     rawObjectiveEscape(); routingHints(); rootCutLoop(kLpHintBilevelPairTree); rootCutLoop(kLpHintMipTree);
     rootHandOver(); integerRootHandOver(); neutralRoutes(); cleanupStartVertex();
     cleanupMaximize(); cleanupThenOtherSolve(); columnAndCostEdits();
