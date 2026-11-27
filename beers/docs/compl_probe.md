@@ -338,6 +338,31 @@ noise.  k=2 is a loss on bmilp410 (the two slices finish out of step).
 k=3 (same day): kp500 0.58/0.58, or10x250 0.60/0.58, bmilp410 0.57/0.56,
 xu800 2.50/2.64, xu1000 4.63/4.74, air04 2.63/2.67.
 
+### Side workers never touch shared MIP state (issue #125)
+
+Worker 0 runs on the main thread; workers 1..k-1 run on `std::thread`s on
+a private domain and an LP copy in side-thread mode
+(`HighsLpRelaxation::setSideThreadMode`).  Such a copy builds its cutoff and
+Farkas proofs against the worker's pristine baseline, and they reach the
+global domain only through the main thread's harvest after the join.  It
+must not run the clique extraction a proof normally ends in
+(`HighsCliqueTable::extractCliquesFromCut`): that tightens bounds in the
+live global domain and adds and removes cliques in the shared table.
+Until 2026-11-27 it did, guarded only by `parallelLockActive()`, which
+concerns the tree workers and is false during the root probe.  Under
+`-r mip-lp` (binary columns) several threads then rewrote the table at
+once: eilB101_0_100 at `-j 4` died with heap corruption in
+`HighsCliqueTable::removeClique` / `addClique` called from a side worker.
+The probe needs a finite cutoff, and eil has no incumbent at the first
+root, so its first parallel pass is the one after a restart: the crash
+looked restart-specific but is not.  lp-lp is not exposed: without integer
+columns the extraction writes nothing, and the lp-lp models with integer
+columns (exact-SD binarized leader) have no pairs, so they are never
+probed.  `BEERS_PROBE_TRACE` prints the number of side-worker proofs in
+the `[probe-par] ... decisions merged` line; ctest
+`beers_bmilplib_410_8_miplp_j4_parallel_probe_highs_bnb` requires it
+nonzero.
+
 ### Why it scales weakly (`[probe-iters]` trace, seed 1)
 
 Not bandwidth on the small LPs: pass wall tracks LP iterations, and the
