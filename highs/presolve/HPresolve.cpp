@@ -6581,6 +6581,7 @@ HPresolve::Result HPresolve::enumerateSolutions(
   // loop over candidate rows
   HighsInt numCliquesFound = 0;
   HighsInt numFails = 0;
+  bool timeLimitReached = false;
   for (const auto& r : rows) {
     // get row index
     HighsInt row = std::get<3>(r);
@@ -6596,7 +6597,24 @@ HPresolve::Result HPresolve::enumerateSolutions(
     size_t numSolutions = 0;
     size_t minNumActiveCols = numVars;
     size_t maxNumActiveCols = 0;
+    size_t numIterations = 0;
     while (true) {
+      // One row's enumeration propagates the domain at up to 2^maxRowSize
+      // leaves, and each propagation can walk a long row (issue #131).  At
+      // the limit, undo every branch of this row and drop what it found so
+      // far: the domain is then as before the row, and finaliseProbing below
+      // applies only what the finished rows found
+      if (checkLoopTimeLimit(numIterations++, kEnumerationTimeCheckInterval,
+                             "the enumeration loop") == Result::kStopped) {
+        while (numBranches >= 0) {
+          domain.backtrack();
+          domain.clearChangedCols(
+              static_cast<HighsInt>(branches[numBranches].numChangedCols));
+          branches[numBranches--] = {0, 0};
+        }
+        timeLimitReached = true;
+        break;
+      }
       bool backtrack = domain.infeasible();
       if (!backtrack) {
         backtrack = findBranchVar(numVars) < 0;
@@ -6610,6 +6628,8 @@ HPresolve::Result HPresolve::enumerateSolutions(
       else if (!doBacktrack(numBranches))
         break;
     }
+
+    if (timeLimitReached) break;
 
     // no solutions -> infeasible
     HPRESOLVE_CHECKED_CALL(handleInfeasibility(numSolutions == 0));
@@ -6723,6 +6743,7 @@ HPresolve::Result HPresolve::enumerateSolutions(
 
   mipsolver->profiling_->stop(kMipClockEnumerationPresolve);
 
+  if (timeLimitReached) return Result::kStopped;
   return checkLimits(postsolve_stack);
 }
 
@@ -6780,6 +6801,9 @@ HPresolve::Result HPresolve::initialRowAndColPresolve(
   // same for the columns
   BEERS_PHASE_SCOPE(kPhInitCol);
   for (HighsInt col = 0; col != model->num_col_; ++col) {
+    // Between two columns no reduction is half applied
+    HPRESOLVE_CHECKED_CALL(checkLoopTimeLimit(
+        col, kColLoopTimeCheckInterval, "the initial column sweep"));
     if (colDeleted[col]) continue;
     // round and update bounds
     if (model->integrality_[col] != HighsVarType::kContinuous)
@@ -9627,9 +9651,22 @@ HPresolve::Result HPresolve::removeSlacks(
 
 HPresolve::Result HPresolve::checkTimeLimit() {
   assert(timer);
-  if (options->time_limit < kHighsInf && timer->read() >= options->time_limit)
+  if (options->time_limit < kHighsInf && timer->read() >= options->time_limit) {
+    time_limit_stopped_ = true;
     return Result::kStopped;
+  }
   return Result::kOk;
+}
+
+HPresolve::Result HPresolve::checkLoopTimeLimit(size_t iteration,
+                                                size_t interval,
+                                                const char* loop) {
+  assert(interval > 0 && (interval & (interval - 1)) == 0);
+  if ((iteration & (interval - 1)) != 0) return Result::kOk;
+  if (checkTimeLimit() == Result::kOk) return Result::kOk;
+  highsLogDev(options->log_options, HighsLogType::kInfo,
+              "Presolve stopped at the time limit in %s\n", loop);
+  return Result::kStopped;
 }
 
 HPresolve::Result HPresolve::checkLimits(HighsPostsolveStack& postsolve_stack) {
@@ -9974,12 +10011,14 @@ HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
     } else {
       // An LP with no columns must have no rows, unless the reduction
       // limit has been reached. As exposed when studying 2326. The matrix
-      // edit limit (setPresolveWorkLimit) is a second early stop that can
-      // leave rows without columns: it takes the same fallback, so the
-      // original LP is solved
+      // edit limit (setPresolveWorkLimit) and the time limit are further
+      // early stops that can leave rows without columns (a stop after the
+      // last column is removed and before its empty rows are): they take
+      // the same fallback, so the original LP is solved
       const bool num_row_ok = model->num_row_ == 0 ||
                               postsolve_stack.numReductions() >= reductionLimit;
-      assert(num_row_ok || matrix_edits_ > matrix_edit_limit_);
+      assert(num_row_ok || matrix_edits_ > matrix_edit_limit_ ||
+             time_limit_stopped_);
       if (!num_row_ok) {
         presolve_status_ = HighsPresolveStatus::kNotPresolved;
         return HighsModelStatus::kNotset;
@@ -10540,6 +10579,9 @@ HPresolve::Result HPresolve::removeRowSingletons(
 HPresolve::Result HPresolve::presolveColSingletons(
     HighsPostsolveStack& postsolve_stack) {
   for (size_t i = 0; i != singletonColumns.size(); ++i) {
+    // Between two columns no reduction is half applied
+    HPRESOLVE_CHECKED_CALL(checkLoopTimeLimit(
+        i, kColLoopTimeCheckInterval, "the singleton column loop"));
     HighsInt col = singletonColumns[i];
     if (colDeleted[col]) continue;
     HPRESOLVE_CHECKED_CALL(colPresolve(postsolve_stack, col));
@@ -10572,7 +10614,11 @@ HPresolve::Result HPresolve::presolveChangedCols(
   std::vector<HighsInt> changedCols;
   changedCols.reserve(model->num_col_ - numDeletedCols);
   changedCols.swap(changedColIndices);
-  for (HighsInt col : changedCols) {
+  for (size_t i = 0; i != changedCols.size(); ++i) {
+    // Between two columns no reduction is half applied
+    HPRESOLVE_CHECKED_CALL(checkLoopTimeLimit(
+        i, kColLoopTimeCheckInterval, "the changed column loop"));
+    const HighsInt col = changedCols[i];
     if (colDeleted[col]) continue;
     HPRESOLVE_CHECKED_CALL(colPresolve(postsolve_stack, col));
     changedColFlag[col] = colDeleted[col];

@@ -14,6 +14,51 @@
 
 namespace beers::core
 {
+ServiceThread::~ServiceThread()
+      {
+        {
+          std::lock_guard<std::mutex> lk(mx_);
+          stop_ = true;
+        }
+        cv_.notify_all();
+        if (thread_.joinable()) thread_.join();
+      }
+
+void
+ServiceThread::run(const std::function<void()>& job)
+      {
+        std::lock_guard<std::mutex> call(call_mx_);
+        std::unique_lock<std::mutex> lk(mx_);
+        if (!thread_.joinable()) thread_ = std::thread([this] { loop(); });
+        job_ = &job;
+        done_ = false;
+        error_ = nullptr;
+        cv_.notify_all();
+        cv_.wait(lk, [this] { return done_; });
+        if (error_) std::rethrow_exception(error_);
+      }
+
+void
+ServiceThread::loop()
+      {
+        std::unique_lock<std::mutex> lk(mx_);
+        for (;;)
+          {
+            cv_.wait(lk, [this] { return stop_ || job_ != nullptr; });
+            if (job_ == nullptr) return;   // stop_ and nothing pending
+            const std::function<void()>* job = job_;
+            job_ = nullptr;
+            lk.unlock();
+            std::exception_ptr error;
+            try { (*job)(); }
+            catch (...) { error = std::current_exception(); }
+            lk.lock();
+            error_ = error;
+            done_ = true;
+            cv_.notify_all();
+          }
+      }
+
 HeuristicManager::Real
 HeuristicManager::heur_pool_left() const
       {
