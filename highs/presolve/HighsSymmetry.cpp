@@ -838,6 +838,8 @@ bool HighsSymmetryDetection::updateCellMembership(HighsInt i, HighsInt cell,
 
     // update hashes of affected rows
     if (markForRefinement) {
+      // the edges walked below, counted for checkStop
+      stopWork += Gend[vertex] - Gstart[vertex];
       for (HighsInt j = Gstart[vertex]; j != Gend[vertex]; ++j) {
         HighsInt edgeDestinationCell = vertexToCell[Gedge[j].first];
         if (cellSize(edgeDestinationCell) == 1) continue;
@@ -908,8 +910,27 @@ HighsSymmetryDetection::u32 HighsSymmetryDetection::getVertexHash(HighsInt v) {
   return 0;
 }
 
+bool HighsSymmetryDetection::checkStop(int64_t work) {
+  if (stopped) return true;
+  if (!stopCheck) return false;
+  stopWork += work;
+  if (stopWork < kStopCheckWork) return false;
+  stopWork = 0;
+  stopped = stopCheck();
+  return stopped;
+}
+
 bool HighsSymmetryDetection::partitionRefinement() {
   while (!refinementQueue.empty()) {
+    // Stopped: leave the cells as they are, which is consistent, empty the
+    // queue as a pruned node does and report failure.  The caller drops the
+    // detection (wasStopped()).
+    if (checkStop(1)) {
+      for (HighsInt c : refinementQueue) cellInRefinementQueue[c] = false;
+      refinementQueue.clear();
+      vertexHash.clear();
+      return false;
+    }
     std::pop_heap(refinementQueue.begin(), refinementQueue.end(),
                   std::greater<HighsInt>());
 
@@ -921,6 +942,8 @@ bool HighsSymmetryDetection::partitionRefinement() {
     if (cellSize(cellStart) == 1) continue;
     HighsInt cellEnd = currentPartitionLinks[cellStart];
     assert(cellEnd >= cellStart);
+    // the scan below visits the whole cell; counted for checkStop
+    stopWork += cellEnd - cellStart;
 
     // first check which vertices do have updated hash values and put them to
     // the end of the partition
@@ -1376,6 +1399,7 @@ void HighsSymmetryDetection::switchToNextNode(HighsInt backtrackDepth) {
     }
 
     if (!partitionRefinement()) {
+      if (stopped) return;
       stackEnd = cellCreationStack.size();
       continue;
     }
@@ -1701,6 +1725,8 @@ bool HighsSymmetryDetection::isFullOrbitope(const ComponentData& componentData,
 bool HighsSymmetryDetection::initializeDetection() {
   initializeHashValues();
   partitionRefinement();
+  // a stopped refinement leaves a partition that is not equitable: no use
+  if (stopped) return false;
   removeFixPoints();
   if (numActiveCols == 0) return false;
   return true;
@@ -1714,9 +1740,13 @@ void HighsSymmetryDetection::run(HighsSymmetries& symmetries) {
   createNode();
   HighsInt maxPerms = 64000000 / numActiveCols;
   HighsSplitDeque* workerDeque = HighsTaskExecutor::getThisWorkerDeque();
-  while (!nodeStack.empty()) {
+  while (!nodeStack.empty() && !stopped) {
     HighsInt targetCell = selectTargetCell();
     if (targetCell == -1) {
+      // a leaf compares or copies the graph: every column and its edges,
+      // one hash table access per edge, plus the partition; counted for
+      // checkStop
+      if (checkStop(numCol + Gstart[numCol] + numVertices)) break;
       if (firstLeavePartition.empty()) {
         firstLeavePartition = currentPartition;
         firstLeaveCertificate = currNodeCertificate;
@@ -1856,12 +1886,20 @@ void HighsSymmetryDetection::run(HighsSymmetries& symmetries) {
         continue;
       }
       if (!partitionRefinement()) {
+        if (stopped) break;
         switchToNextNode(nodeStack.size());
         continue;
       }
 
       createNode();
     }
+  }
+
+  // Stopped: the generators found so far are dropped with the rest, so a
+  // stopped detection reads as "no symmetry" and no partial group is used.
+  if (stopped) {
+    symmetries.clear();
+    return;
   }
 
   symmetries.numGenerators = symmetries.numPerms;

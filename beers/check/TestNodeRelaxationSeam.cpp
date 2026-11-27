@@ -586,6 +586,7 @@ int childKkt(const std::string& mask, const std::string& path,
   std::cout.precision(12);
   std::cout << "RESULT status=" << Solver::exit_msg(solver.status()) << "\n"
             << "RESULT objective=" << solver.incumbent() << "\n"
+            << "RESULT bound=" << solver.best_bound() << "\n"
             << "RESULT nodes=" << solver.nodes_explored() << "\n";
   printCounters();
   return 0;
@@ -612,16 +613,6 @@ struct Run {
     std::smatch m;
     if (!std::regex_search(out, m, re)) return 0;
     return std::stoll(m[1]);
-  }
-  // The whole value of a row of the last solving report ("" without it).
-  std::string reportRow(const std::string& label) const {
-    const size_t at = out.rfind("Solving report");
-    if (at == std::string::npos) return "";
-    const std::string rep = out.substr(at);
-    const std::regex re("\\n  " + label + " +([^\\n]*\\S)");
-    std::smatch m;
-    if (!std::regex_search(rep, m, re)) return "";
-    return m[1];
   }
   // The value of a report row.
   std::string row(const std::string& label) const {
@@ -986,15 +977,13 @@ void caseRestartParallel() {
                             d.result["objective"] + ", got " +
                             h.result["objective"]);
     } else {
-      // The node cap (not the wall limit) ended it: the solving report's
-      // status, and the optimum between its dual bound and incumbent
-      // (either order, so the check does not depend on the objective
-      // sense).  Read from the report: the Solver API maps a node limit to
-      // "Numerical trouble" and keeps neither bound.
-      const std::string status = h.reportRow("Status");
-      const double primal = std::strtod(h.reportRow("Primal bound").c_str(), nullptr);
-      const double dual = std::strtod(h.reportRow("Dual bound").c_str(), nullptr);
-      const long long nodes = std::atoll(h.reportRow("Nodes").c_str());
+      // The node cap (not the wall limit) ended it: the solver's status,
+      // and the optimum between its dual bound and incumbent (either
+      // order, so the check does not depend on the objective sense).
+      const std::string status = h.result["status"];
+      const double primal = h.value("objective");
+      const double dual = h.value("bound");
+      const long long nodes = h.count("nodes");
       const double lo = std::min(primal, dual), hi = std::max(primal, dual);
       beers_test::check(status == "Solution limit reached" &&
                             nodes >= kRestartNodeCap && std::isfinite(lo) &&
@@ -1003,12 +992,12 @@ void caseRestartParallel() {
                         what + ": at the node cap (" + status + ", " +
                             std::to_string(nodes) + " nodes) the optimum " +
                             d.result["objective"] + " lies between " +
-                            h.reportRow("Primal bound") + " and " +
-                            h.reportRow("Dual bound"));
+                            h.result["objective"] + " and " +
+                            h.result["bound"]);
     }
     std::printf("restart_parallel: %s, %s nodes, %s late clones, %s "
                 "generations\n",
-                h.reportRow("Status").c_str(), h.reportRow("Nodes").c_str(),
+                h.result["status"].c_str(), h.result["nodes"].c_str(),
                 h.result["late_clones"].c_str(),
                 h.result["generations"].c_str());
     beers_test::check(std::regex_search(h.out, async_restart),

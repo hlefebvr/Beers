@@ -14,7 +14,10 @@
 #define PRESOLVE_HIGHS_SYMMETRY_H_
 
 #include <algorithm>
+#include <cstdint>
+#include <functional>
 #include <map>
+#include <utility>
 #include <vector>
 
 #include "lp_data/HighsLp.h"
@@ -218,6 +221,18 @@ class HighsSymmetryDetection {
 
   std::vector<Node> nodeStack;
 
+  // Optional stop (the MIP solver's time limit, issue #127): asked once per
+  // kStopCheckWork units of work (vertices and edges the refinement visits,
+  // columns and edges a leaf of the search compares), so the clock is read
+  // rarely.  The count serves this stop only.  Once it answers true the detection is stopped for good:
+  // partitionRefinement() returns at once and the search ends with no
+  // symmetries.
+  static constexpr int64_t kStopCheckWork = int64_t{1} << 20;
+  std::function<bool()> stopCheck;
+  int64_t stopWork = 0;
+  bool stopped = false;
+  bool checkStop(int64_t work);
+
   HighsInt getCellStart(HighsInt pos);
 
   void backtrack(HighsInt backtrackStackNewEnd, HighsInt backtrackStackEnd);
@@ -295,6 +310,16 @@ class HighsSymmetryDetection {
 
  public:
   void loadModelAsGraph(const HighsLp& model, double epsilon);
+
+  // Install the stop that initializeDetection() and run() ask
+  // (see kStopCheckWork); without one they never stop early.
+  void setStopCheck(std::function<bool()> check) {
+    stopCheck = std::move(check);
+  }
+  // True once the stop has answered true.  A stopped detection holds no
+  // usable result: initializeDetection() returned false, or run() returned
+  // an empty HighsSymmetries.
+  bool wasStopped() const { return stopped; }
 
   bool initializeDetection();
 

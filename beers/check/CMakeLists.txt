@@ -1151,6 +1151,23 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-clique-partition PRIVATE cxx_std_17)
   set_target_properties(beers-test-clique-partition PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_clique_partition COMMAND beers-test-clique-partition)
+  # Symmetry detection's initial refinement stops at the time limit (issue
+  # #127, HighsSymmetryDetection::partitionRefinement).  Asserts the stop's
+  # log line, kTimeLimit, a wall time within 5 s + 5 s, no presolve stop and
+  # no simplex iteration.  The 160000-binary chain with a cost period of 10
+  # makes the unchecked refinement 222-337 s on an i7-11700K, over 20x the
+  # bound, while the phases before it take 1.0-1.5 s; without the check the log line
+  # is missing and the overrun assertion or the 60 s timeout fails.  Also
+  # checks the same stop in the search task (HighsSymmetryDetection::run)
+  # directly on a 60 x 60 grid: a stop that fires ends the search with no
+  # symmetries, one that never fires gives the same generators as none.
+  add_executable(beers-test-symmetry-time-limit TestSymmetryTimeLimit.cpp)
+  target_link_libraries(beers-test-symmetry-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-symmetry-time-limit PRIVATE cxx_std_17)
+  set_target_properties(beers-test-symmetry-time-limit PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_symmetry_time_limit
+           COMMAND beers-test-symmetry-time-limit)
+  set_tests_properties(beers_unit_symmetry_time_limit PROPERTIES TIMEOUT 60)
   add_executable(beers-test-candidate-logging TestCandidateLogging.cpp)
   target_link_libraries(beers-test-candidate-logging PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-candidate-logging PRIVATE cxx_std_17)
@@ -1240,6 +1257,21 @@ if(BUILD_BEERS)
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/K5050W12.KNP")
   set_tests_properties(beers_node_relaxation_seam_restart_parallel PROPERTIES
     TIMEOUT 150 PROCESSORS 2)
+
+  # A search limit is a limit (issue #136): mip_max_nodes and
+  # mip_max_improving_sols end the solve with "Solution limit reached",
+  # exit code 8 and both bounds around the optimum, through the Solver API
+  # and the command line (they used to report "Numerical trouble", exit 4,
+  # and no bounds).
+  add_executable(beers-test-search-limits TestSearchLimits.cpp)
+  target_link_libraries(beers-test-search-limits PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-search-limits PRIVATE cxx_std_17)
+  set_target_properties(beers-test-search-limits PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_search_limits
+    COMMAND beers-test-search-limits $<TARGET_FILE:beers>
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
+      -201.513514)
+  set_tests_properties(beers_search_limits PROPERTIES TIMEOUT 300)
 
   # Original-space check consistency (issue #38): solutionFeasible and
   # verifyComplementarityInOriginalSpace judge a trento1-type row (b = 1e10,

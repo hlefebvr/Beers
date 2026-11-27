@@ -22,6 +22,7 @@ export const exitCodes = [
   [3, "Last call", "Time limit reached; there may be an incumbent"],
   [4, "Gone flat", "Numerical trouble or another solve error; no result is reported"],
   [7, "Overflowing", "Memory limit; bounds and incumbent stay valid"],
+  [8, "Tab closed", "Node or solution limit; bounds and incumbent stay valid"],
   [1, "Wrong bar", "No result: usage error, missing instance, exception"],
 ];
 

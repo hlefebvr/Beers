@@ -41,8 +41,8 @@ def solve(instance, env=None, args=(), time_limit=60):
                            "-t", str(time_limit), "-V", *args],
                           env=full_env, text=True, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, timeout=600)
-    # 0 optimal, 3 time limit, 4 other limit (the node limit)
-    assert proc.returncode in (0, 4), (proc.returncode, proc.stdout)
+    # 0 optimal, 8 the node limit
+    assert proc.returncode in (0, 8), (proc.returncode, proc.stdout)
     return proc.stdout
 
 
