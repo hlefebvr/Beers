@@ -1147,8 +1147,8 @@ if(BUILD_BEERS)
   # #127, HighsSymmetryDetection::partitionRefinement).  Asserts the stop's
   # log line, kTimeLimit, a wall time within 5 s + 5 s, no presolve stop and
   # no simplex iteration.  The 160000-binary chain with a cost period of 10
-  # makes the unchecked refinement 222 s on an i7-11700K, 22x the bound,
-  # while the phases before it take 1.0 s; without the check the log line
+  # makes the unchecked refinement 222-337 s on an i7-11700K, over 20x the
+  # bound, while the phases before it take 1.0-1.5 s; without the check the log line
   # is missing and the overrun assertion or the 60 s timeout fails.  Also
   # checks the same stop in the search task (HighsSymmetryDetection::run)
   # directly on a 60 x 60 grid: a stop that fires ends the search with no

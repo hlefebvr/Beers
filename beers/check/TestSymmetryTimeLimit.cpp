@@ -24,26 +24,32 @@
 //
 // The search that follows the refinement (HighsSymmetryDetection::run, a
 // task) asks the same stop.  It is tested directly, on a 60 x 60 grid of
-// binaries with a row per grid row and per grid column: the search finds 113
-// generators, and its refinement and leaves visit more than the 2^20
-// vertices between two questions, so a stop that turns true after the
-// initial refinement is asked and ends the search with no symmetries.  The
-// work count is deterministic, so this part does not depend on the machine.
-// Controls: no stop, and a stop that never turns true, which must give the
-// same generators.
+// binaries with a row per grid row and per grid column: the search finds 60
+// generators, and its refinement and leaves do more than the 2^20 units of
+// work between two questions (a stop that never fires is asked 5 times), so
+// a stop that turns true after the initial refinement is asked and ends the
+// search with no symmetries.  The work count is deterministic, so this part
+// does not depend on the machine.  Controls: no stop, and a stop that never
+// turns true, which must give the same generators.
 //
 // Sizes, measured on an i7-11700K (motherbase, 2026-11-27, with other jobs
 // on the machine, so coarse): with 160000 binaries the unchecked refinement
-// takes 222 s, and everything before it 1.0 s (presolve 0.5 s); the solve
-// peaks at 0.46 GB.  With 120000 binaries it took 105 s to 198 s on the same
-// machine, so single runs vary with the load.  With a 5 s limit the bound is
-// 10 s: the unchecked refinement is 22x the bound, so the test fails on a
-// machine four times as fast too, and the phases before it take a fifth of
-// the limit, so a machine four times as slow still reaches the refinement.
-// A cost period of 1000 instead of 10 makes the refinement more than 100x
-// cheaper (1.4 s at 120000 binaries), which is why the period is short.  Two
-// options pin the time before the root down as in the clique partition
-// tests: enumeration presolve is off and the clique queries stay serial.
+// takes 337 s (222 s in a lighter-loaded run of a build of this test whose
+// chain lacked one triple), and everything before it 1.0 to 1.5 s (presolve
+// 0.5 to 0.7 s); the solve peaks at 0.43 GB.  With a 5 s limit the bound is
+// 10 s: the unchecked refinement is more than 20x the bound, so the test
+// fails on a machine four times as fast too, and the phases before it take
+// under a third of the limit, so a machine three times as slow still
+// reaches the refinement.  A cost period of 1000 instead of 10 makes the
+// refinement more than 100x cheaper (1.4 s at 120000 binaries), which is why
+// the period is short.  Two options pin the time before the root down as in
+// the clique partition tests: enumeration presolve is off and the clique
+// queries stay serial.
+//
+// An argument "search" or "solve" runs only that part.  "solve" uses the
+// public Highs API only, so it can run against another build's library (a
+// control without the check); "search" builds HighsSymmetryDetection from
+// this build's header and cannot.
 #include <chrono>
 #include <cstdio>
 #include <string>
@@ -68,11 +74,10 @@ HighsLp chainModel(HighsInt n, HighsInt costPeriod) {
   lp.row_lower_.assign(n - 2, -kHighsInf);
   lp.row_upper_.assign(n - 2, 1.0);
   lp.integrality_.assign(n, HighsVarType::kInteger);
-  auto& a = lp.a_matrix_;
+  auto& a = lp.a_matrix_;  // its start_ is {0} already
   a.format_ = MatrixFormat::kRowwise;
   a.num_col_ = n;
   a.num_row_ = n - 2;
-  a.start_.push_back(0);
   for (HighsInt i = 0; i < n - 2; ++i) {
     for (HighsInt k = 0; k < 3; ++k) {
       a.index_.push_back(i + k);
@@ -94,11 +99,10 @@ HighsLp gridModel(HighsInt m, HighsInt k) {
   lp.row_lower_.assign(m + k, -kHighsInf);
   lp.row_upper_.assign(m + k, 1.0);
   lp.integrality_.assign(m * k, HighsVarType::kInteger);
-  auto& a = lp.a_matrix_;
+  auto& a = lp.a_matrix_;  // its start_ is {0} already
   a.format_ = MatrixFormat::kColwise;
   a.num_col_ = m * k;
   a.num_row_ = m + k;
-  a.start_.push_back(0);
   for (HighsInt i = 0; i < m; ++i)
     for (HighsInt j = 0; j < k; ++j) {
       a.index_.push_back(i);
@@ -165,13 +169,18 @@ void checkSearchStop() {
 }
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   using beers_test::check;
   // Unbuffered, so a run killed at the ctest timeout still shows its lines.
   std::setvbuf(stdout, nullptr, _IONBF, 0);
-  // run() expects to be on a worker of the task scheduler, as in the solver.
-  highs::parallel::initialize_scheduler(1);
-  checkSearchStop();
+  const std::string part = argc > 1 ? argv[1] : "";
+  if (part != "solve") {
+    // run() expects to be on a worker of the task scheduler, as in the
+    // solver.
+    highs::parallel::initialize_scheduler(1);
+    checkSearchStop();
+    if (part == "search") return beers_test::failures ? 1 : 0;
+  }
   const HighsInt n = 160000;
   const double time_limit = 5.0;
   // Generous for a loaded machine, yet far below the unchecked refinement.
