@@ -1356,9 +1356,16 @@ bool HighsTreeSearchDriver::run() {
                               HighsInt((3 * mipdata_->firstrootlpiters) / 2)});
         worker.search_ptr_->relaxation().setIterationLimit(iterlimit);
         bool considerHeuristics = true;
+        // moreHeuristicsAllowed reads pruned_treeweight, which the other
+        // workers' flushes write under stats_mx: read it under the same
+        // lock (once per plunge, never inside the dive).
+        auto heuristicsAllowed = [&] {
+          std::lock_guard<std::mutex> lk(st.stats_mx);
+          return mipdata_->moreHeuristicsAllowed();
+        };
         while (true) {
           if (considerHeuristics && worker.getAllowHeuristics() &&
-              mipdata_->moreHeuristicsAllowed()) {
+              heuristicsAllowed()) {
             if (runHeuristics(i)) break;
           }
           considerHeuristics = false;
