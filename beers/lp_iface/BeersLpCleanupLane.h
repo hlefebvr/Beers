@@ -75,6 +75,10 @@ struct BeersLpCleanupStats {
   // Infeasible answers by the recovery chain's tolerance claim (in those
   // re-solves only; beers_lp.md, section 4.7).
   int64_t tolerance_claims = 0;
+  // Answers with a proof by kind (beers::lp::Result::proof): [0]
+  // Infeasible with a ray, [1] Unbounded; indexed by beers::lp::ProofKind.
+  int64_t proofs[2][beers::lp::kProofKindCount] = {};
+  int64_t rounding_skip_proofs = 0;  // of the tolerance ones: by an ignored entry alone
   // The lane engines' rdtsc kernel counters (BEERS_LP_TIMERS=1),
   // accumulated over every lane engine of this LP: dual kernels
   // (DualSimplex::Counters::cycles), primal phase 2 (primalCycles) and the

@@ -427,6 +427,13 @@ void BeersLpRoutes::reportRoutes() {
       .i("tally_sealed_peak", st.tally_sealed_peak)
       .emit();
   {
+    // Proof kinds certified, exact, tolerance (beers::lp::ProofKind 1-3).
+    static const char* const kProofNames[3] = {"certified", "exact", "tolerance"};
+    long long infeasibleProofs[3], unboundedProofs[3];
+    for (int k = 0; k < 3; ++k) {
+      infeasibleProofs[k] = (long long)s.proofs[0][k + 1];
+      unboundedProofs[k] = (long long)s.proofs[1][k + 1];
+    }
     Line("BEERS_LP_NODE_SPARSE_DECLINE")
         .seconds("engine", s.decline_seconds)
         .seconds("sync", s.decline_sync_seconds)
@@ -437,6 +444,9 @@ void BeersLpRoutes::reportRoutes() {
         .i("strict_failed", s.strict_failed)
         .i("absolute_refused", s.absolute_refused)
         .i("tolerance_claims", s.tolerance_claims)
+        .named("infeasible_proofs", kProofNames, infeasibleProofs, 3)
+        .named("unbounded_proofs", kProofNames, unboundedProofs, 3)
+        .i("rounding_skip_proofs", s.rounding_skip_proofs)
         .emit();
     Line("BEERS_LP_NODE_SPARSE_TICKS").f("charged", s.ticks, 0).emit();
     // Declines by reason (beers::lp::Decline).

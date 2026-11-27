@@ -2604,7 +2604,8 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
     hasRay_ = true;
     // Without an entry on an unbounded side the ray is the absolute rule's
     // exact proof (a workspace with the certified rule refused it).
-    proofKind_ = tolClaim_.radius < kLpInf ? ProofKind::kTolerance : ProofKind::kExact;
+    proofKind_ = tolClaim_.radius < kLpInf || tolClaim_.roundingSkip ? ProofKind::kTolerance : ProofKind::kExact;
+    proofSkipLabel_ = tolClaim_.radius == kLpInf && tolClaim_.roundingSkip;
     ++counters_.toleranceClaims;
     finish(res, Status::kInfeasible, Decline::kNone);
     res.iterations = used;
@@ -2621,6 +2622,7 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
       primalRay_.swap(toleranceRayValue_);
       hasPrimalRay_ = true;
       proofKind_ = ProofKind::kTolerance;
+      proofSkipLabel_ = false;
       ++counters_.unboundedToleranceClaims;
       finish(res, Status::kUnbounded, Decline::kNone);
       res.iterations = used;
@@ -4185,6 +4187,20 @@ bool DualSimplex::farkasRepairColumn(int j, double zj) {
   return true;
 }
 
+bool DualSimplex::farkasExactZero(int j) {
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  const std::vector<double>& yb = rayDense_;
+  ExactSum& sum = farkasExactSum_;
+  sum.clear();
+  for (int32_t e = cs[j]; e < cs[j + 1]; ++e) {
+    const double yv = yb[size_t(ri[e])];
+    if (yv != 0) sum.addProduct(yv, cv[e]);
+  }
+  return sum.sign() == 0;
+}
+
 DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* keepPos) {
   const DualState& s = state_;
   const int32_t* const cs = lp_.colStart();
@@ -4240,6 +4256,14 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   // a non-candidate (|ahat| <= 1e-9), but it would also have failed the
   // pivot acceptance (|ahat_q| >= 1e-7), so the correct outcome is "not
   // certified" (refactor and retry, then Unreliable), never Infeasible.
+  // An entry so ignored whose exact value z_j (ExactSum over the products
+  // ybar_i a_ij as stored) is not zero makes the vector no exact
+  // certificate: it is one only up to that rounding, and every proof
+  // built on it is reported as a tolerance proof (farkasRoundingSkip_).
+  // The test that ignores the entry, and so every claim, is unchanged.
+  // The pass only lists the ignored entries (farkasIgnored_); their exact
+  // values are decided after it, and only for a vector a proof can be
+  // built on.
   constexpr double kU = 1.1102230246251565e-16;  // 2^-53
   CompSum M, absSum;
   double errM = 0;
@@ -4251,6 +4275,8 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
     absSum = CompSum();
     errM = 0;
     farkasInfMass_ = 0;
+    farkasRoundingSkip_ = false;
+    farkasIgnored_.clear();
     claim = true;
     int voidCol = -1;
     double voidZ = 0;
@@ -4275,10 +4301,17 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
       if (zabs == 0) continue;
       const double zd = double(z);
       const double tau = 2.0 * double(cs[j + 1] - cs[j] + 1) * kU * zabs;
-      if (zd == 0) continue;
+      if (zd == 0) {
+        // Either sign of an exact z_j != 0 may pair with an infinite side.
+        if (std::isinf(trueLower(j)) || std::isinf(trueUpper(j))) farkasIgnored_.push_back(j);
+        continue;
+      }
       const double b = zd > 0 ? trueUpper(j) : trueLower(j);
       if (std::isinf(b)) {
-        if (std::fabs(zd) <= tau) continue;
+        if (std::fabs(zd) <= tau) {
+          farkasIgnored_.push_back(j);
+          continue;
+        }
         if (farkasTolerant_) {
           // The tolerance test: the entry is not charged, its mass is
           // summed (toleranceCandidate bounds it).
@@ -4325,6 +4358,17 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
                  M.value(), errM, absSum.value(),
                  s.x[size_t(p)] - (sign < 0 ? s.lower[size_t(p)] : s.upper[size_t(p)]), tolP_[size_t(p)],
                  ratio_.candidates(), ratio_.flips().size());
+  // The label of a proof on this vector: read by the certified test
+  // (lhs < 0), the absolute rule (chooseColumn, without the certified
+  // rule) and the tolerance claim with no unbounded mass (tolClaim_).
+  // ybar is still in yb here.
+  const bool labelRead = farkasTolerant_ ? farkasInfMass_ == 0 : lhs < 0 || !cfg_.certifiedInfeasible;
+  if (finite && labelRead)
+    for (int j : farkasIgnored_)
+      if (!farkasExactZero(j)) {
+        farkasRoundingSkip_ = true;
+        break;
+      }
   if (finite) {
     rayValue_.reserve(rayIndex_.size());
     for (int32_t i : rayIndex_) rayValue_.push_back(-yb[size_t(i)] / scale_[size_t(n_ + i)]);
@@ -4343,7 +4387,10 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
     return Farkas::kMargin;
   }
   hasRay_ = lhs < 0;
-  if (hasRay_) proofKind_ = ProofKind::kCertified;
+  if (hasRay_) {
+    proofKind_ = farkasRoundingSkip_ ? ProofKind::kTolerance : ProofKind::kCertified;
+    proofSkipLabel_ = farkasRoundingSkip_;
+  }
   return hasRay_ ? Farkas::kProven : Farkas::kMargin;
 }
 
@@ -4399,6 +4446,7 @@ void DualSimplex::toleranceCandidate(int p, double sign) {
   if (tolClaim_.valid && !(radius > tolClaim_.radius)) return;
   tolClaim_.valid = true;
   tolClaim_.radius = radius;
+  tolClaim_.roundingSkip = farkasRoundingSkip_;
   tolClaim_.index = rayIndex_;
   tolClaim_.value = rayValue_;
 }
@@ -4441,6 +4489,10 @@ void DualSimplex::finish(Result& res, Status status, Decline reason) {
   exitScanned_ = false;
   res.hasRay = status == Status::kInfeasible && hasRay_;
   res.proof = res.hasRay || (status == Status::kUnbounded && hasPrimalRay_) ? proofKind_ : ProofKind::kNone;
+  if (res.proof != ProofKind::kNone) {
+    ++counters_.proofs[int(status == Status::kUnbounded)][int(res.proof)];
+    if (proofSkipLabel_) ++counters_.roundingSkipProofs;
+  }
   res.objective = state_.valid ? scaledObjectiveToOriginal() : kLpInf;
   res.objectiveIsBound = false;
   res.dualBound = -kLpInf;
@@ -5624,7 +5676,8 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
       if (violated && claim) {
         ++counters_.absoluteClaims;
         hasRay_ = true;
-        proofKind_ = ProofKind::kExact;
+        proofKind_ = farkasRoundingSkip_ ? ProofKind::kTolerance : ProofKind::kExact;
+        proofSkipLabel_ = farkasRoundingSkip_;
         finish(res, Status::kInfeasible, Decline::kNone);
         return LoopStep::kReturn;
       }
@@ -6549,6 +6602,7 @@ bool DualSimplex::endPrimal(int code, Result& res) {
       return true;
     case 4:
       proofKind_ = ProofKind::kExact;
+      proofSkipLabel_ = false;
       finish(res, Status::kUnbounded, Decline::kNone);
       return true;
     case 5:

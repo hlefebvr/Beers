@@ -1813,7 +1813,25 @@ b_j the bound each z_j pairs with,
     with mu = 0), `tolerance`.
     No consumer treats them differently (next items); the lane counts its
     claims (`tolerance_claims=` on `BEERS_LP_CLEANUP`, the node routes on
-    `BEERS_LP_NODE_SPARSE_DECLINE`).
+    `BEERS_LP_NODE_SPARSE_DECLINE`), and both lines count the answers by
+    kind (`infeasible_proofs=certified:,exact:,tolerance:` and
+    `unbounded_proofs=`; the lane prints them when nonzero).
+  - *Entries ignored by their rounding bound make a tolerance proof.*
+    Every rule above (certified, absolute, the claim after the chain)
+    ignores an entry z_j on an infinite side when its long double value
+    satisfies |z_j| <= tau_j = 2 (nnz_j + 1) u sum_i |ybar_i a_ij|: it
+    cannot be told from zero at working precision. The vector is then a
+    certificate only up to that rounding. Such a proof is reported
+    `tolerance` whenever one ignored entry (value 0 in long double
+    included, for a column with an infinite bound) is not exactly zero:
+    the exact sum of the products ybar_i a_ij of the stored doubles
+    (`ExactSum`) has a nonzero sign (`DualSimplex::farkasExactZero`). It
+    is `certified` or `exact` only when every ignored entry is exactly
+    zero. This is a label: the tests that decide a claim, and so every
+    answer, tree and ray, are unchanged (owner decision 2026-11-26). The
+    primal ray of an Unbounded answer has no such skip: its signs and row
+    residues are decided exactly (section 2.7); only the claim of section
+    2.7 within the rows' rounding is `tolerance`.
   - *Measured* (2026-11-24, replay of the dumped declines of
     neos-3754480-nidda_0_100, node configuration): lp-lp 201 dumps, 132
     answered by the claim (34 pair-tree node LPs: the solver object's own solve

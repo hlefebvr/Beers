@@ -483,7 +483,9 @@ multiplier vector passes the tolerance test (unbounded entries summed into
 a mass mu <= 1e-9 instead of voiding the vector, gap - errM >= (1 - 1e-6)
 t, radius (gap - errM) / mu >= t / 2^-53; [beers_lp.md 4.7](beers_lp.md#47-the-infeasibility-rule))
 is answered Infeasible with that ray (`Result::proof` `tolerance`, or
-`exact` when mu = 0), from the step's reached basis installed afresh. The
+`exact` when mu = 0 and no infinite-side entry was ignored by its rounding
+bound without being exactly zero; beers_lp.md 4.7), from the step's
+reached basis installed afresh. The
 ray does not depend on the basis, so the row met first and the row
 claimed may be pivots apart; the claim waits for the whole chain, so a row
 the step pivots or resolves later never reaches it.

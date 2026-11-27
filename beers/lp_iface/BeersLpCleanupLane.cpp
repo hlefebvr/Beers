@@ -157,6 +157,7 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
     clearEditLog();
   }
   beers::lp::DualSimplex& ds = *ds_;
+  const int64_t skip0 = ds.counters().roundingSkipProofs;
   beers::lp::Request req;
   req.cutoff = request.objective_cutoff;
   req.iterationLimit = iteration_limit;
@@ -440,6 +441,9 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
     return false;
   }
   ++stats_.answered;
+  if (res.proof != beers::lp::ProofKind::kNone)
+    ++stats_.proofs[int(res.status == beers::lp::Status::kUnbounded)][int(res.proof)];
+  stats_.rounding_skip_proofs += ds.counters().roundingSkipProofs - skip0;
   if (ds.hasState()) ds.getColValues(x_);
   result_ = result;
   current_ = true;
@@ -492,6 +496,14 @@ void BeersLpCleanupLane::report() const {
                  (long long)s.tolerance_retries,
                  (long long)s.tolerance_answered,
                  (long long)s.tolerance_claims);
+  for (int u = 0; u < 2; ++u)
+    if (s.proofs[u][1] || s.proofs[u][2] || s.proofs[u][3])
+      std::fprintf(stderr, " %s=certified:%lld,exact:%lld,tolerance:%lld",
+                   u ? "unbounded_proofs" : "infeasible_proofs",
+                   (long long)s.proofs[u][1], (long long)s.proofs[u][2],
+                   (long long)s.proofs[u][3]);
+  if (s.rounding_skip_proofs)
+    std::fprintf(stderr, " rounding_skip_proofs=%lld", (long long)s.rounding_skip_proofs);
   if (s.primal_starts)
     std::fprintf(stderr,
                  " primal_starts=%lld primal_start_iters=%lld "

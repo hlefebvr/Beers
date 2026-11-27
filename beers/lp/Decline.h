@@ -59,6 +59,10 @@ enum class Recovery : int {
 // (Result::proof; beers_lp.md, sections 2.7 and 4.7).
 //  - kCertified (Infeasible): the ray proves the LP infeasible with every
 //    bound, row and column, relaxed by tolP (the certified Farkas test).
+//    kCertified and kExact (Infeasible) need every entry of the ray on an
+//    infinite side that the check ignored by its rounding bound to be
+//    exactly zero; otherwise the same claim is kTolerance
+//    (DualSimplex::farkasCheck).
 //  - kExact: Infeasible: the ray proves the LP as given infeasible in exact
 //    arithmetic, the whole rounding of its evaluation charged (the absolute
 //    rule).  Unbounded: the primal ray is a ray of the LP as given in exact
@@ -73,6 +77,7 @@ enum class Recovery : int {
 //    precision, so it is an exact ray of the LP with those rows'
 //    coefficients changed by at most that bound, relative.
 enum class ProofKind : int { kNone = 0, kCertified, kExact, kTolerance };
+constexpr int kProofKindCount = int(ProofKind::kTolerance) + 1;
 
 // Array widths of counters indexed by status / decline reason / recovery
 // step.
