@@ -306,7 +306,8 @@ class NodeRelaxation {
   }
   // Tighten the node's domain from the duals of the last solve.  May add
   // only bound changes valid for every point of the node better than the
-  // upper limit.
+  // upper limit, and may mark the domain infeasible when it proves that no
+  // such point exists (the search then closes the node as infeasible).
   virtual void reduceDomainWithDuals(const DualReductionContext& context) {}
   // A conflict from the proof that the last solve's bound exceeds the upper
   // limit, and one from the proof of its infeasibility.  Only globally

@@ -245,9 +245,20 @@ void DefaultNodeRelaxation::reduceDomainWithDuals(
   //    may publish a better incumbent in between.  With this relaxation's
   //    own bound (= LP objective) that window is the only way in; it is
   //    closed at -j 1 and in the barrier loop, where the limit is fixed.
-  // Skip the reductions there: adding none is always valid, and the node's
-  // children are cut off by their own LP solves.
-  if (lp_->getObjective() > context.upper_limit) return;
+  // A dual feasible LP's objective bounds every point of the node, so an
+  // objective past the limit proves that no point better than the limit is
+  // left: mark the domain infeasible, and the search closes the node at once
+  // (kDomainInfeasible: tree weight credited, a cutoff observation on the
+  // parent's branching, no conflict, since the infeasibility has no reason).
+  // Skipping the fixing instead keeps such nodes open, and their children
+  // inherit the weak bound: mask 245 of the seam test then asked for 23 times
+  // as many reductions past the limit.  Without dual feasibility the
+  // objective proves nothing, and no reduction is the valid answer.
+  if (lp_->getObjective() > context.upper_limit) {
+    if (HighsLpRelaxation::unscaledDualFeasible(lp_->getStatus()))
+      context.localdom.markInfeasible();
+    return;
+  }
   if (!context.in_heuristic) {
     double gap = context.upper_limit - lp_->getObjective();
     lp_->computeBasicDegenerateDuals(

@@ -123,6 +123,13 @@ implementation the search stays correct through these rules:
   bound-exceeding, never as infeasible and never with a conflict. Return it only when your
   lambda system is the exact dual-completion system of the subtree under the local bounds
   (the local bounds include cutoff-conditional tightenings).
+- **Dual reductions.** `reduceDomainWithDuals` may add only bound changes valid for every
+  point of the node better than the upper limit. It may also mark the domain infeasible
+  (`HighsDomain::markInfeasible`) when it proves that no such point exists: the search then
+  closes the node as domain-infeasible (tree weight credited, a cutoff observation on the
+  parent's branching, no conflict from a reasonless infeasibility). The default does so
+  when its dual feasible LP objective already passes the upper limit, which a reported bound
+  weaker than the LP objective lets through the prune.
 - **Proof scope.** `boundConflict` and `infeasibilityConflict` may add only globally valid
   cuts and conflicts. A proof over rows that depend on node-local bounds must not enter a
   pool; leave the two methods empty or derive the proof over global rows only.

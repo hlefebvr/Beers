@@ -139,9 +139,11 @@ struct Counters {
   std::atomic<long long> leaf_integer_branches{0};
   // Dual reductions asked for at a node whose joint LP objective already
   // passes the upper limit (a bound weaker than the LP objective lets it
-  // through the prune), and the bound changes they made (issue #128).
+  // through the prune), the bound changes they made, and how many left the
+  // domain infeasible (the node cut off; issue #128).
   std::atomic<long long> reductions_past_limit{0};
   std::atomic<long long> reductions_past_limit_changes{0};
+  std::atomic<long long> reductions_past_limit_cutoffs{0};
   std::mutex mutex;
   std::set<long long> generations;
 };
@@ -300,6 +302,8 @@ class HandicappedNodeRelaxation : public NodeRelaxation {
       ++g_counters.reductions_past_limit;
       g_counters.reductions_past_limit_changes +=
           (long long)(context.localdom.getDomainChangeStack().size() - before);
+      if (context.localdom.infeasible())
+        ++g_counters.reductions_past_limit_cutoffs;
     }
   }
   void boundConflict(const beers::ConflictContext& context) override {
@@ -431,7 +435,9 @@ void printCounters() {
             << "RESULT reductions_past_limit="
             << g_counters.reductions_past_limit << "\n"
             << "RESULT reductions_past_limit_changes="
-            << g_counters.reductions_past_limit_changes << "\n";
+            << g_counters.reductions_past_limit_changes << "\n"
+            << "RESULT reductions_past_limit_cutoffs="
+            << g_counters.reductions_past_limit_cutoffs << "\n";
 }
 
 // ---- the children ---------------------------------------------------------
@@ -645,6 +651,27 @@ bool sameObjective(double a, double b) {
   return std::fabs(a - b) <= 1e-6 * (1.0 + std::fabs(b));
 }
 
+// A bound weaker than the joint LP objective lets nodes whose LP objective
+// passes the upper limit reach the dual reductions (issue #128).  The default
+// relaxation must cut each one off (its dual feasible LP proves it) and make
+// no bound change from the negative redcost gap.
+void checkPastLimit(const Run& r, const std::string& what,
+                    bool expect_arrivals) {
+  if (expect_arrivals)
+    beers_test::check(r.count("reductions_past_limit") > 0,
+                      what + ": dual reductions past the upper limit were "
+                             "asked for (" +
+                          r.result["reductions_past_limit"] + ")");
+  beers_test::check(r.count("reductions_past_limit_cutoffs") ==
+                        r.count("reductions_past_limit"),
+                    what + ": every node past the upper limit was cut off (" +
+                        r.result["reductions_past_limit_cutoffs"] + " of " +
+                        r.result["reductions_past_limit"] + ")");
+  beers_test::check(r.count("reductions_past_limit_changes") == 0,
+                    what + ": no bound change past the upper limit (" +
+                        r.result["reductions_past_limit_changes"] + ")");
+}
+
 void dumpOnFailure(const Run& r) {
   if (beers_test::failures)
     std::fprintf(stderr, "---- child output ----\n%s\n", r.out.c_str());
@@ -773,6 +800,7 @@ void caseCorrectness() {
                             std::to_string(refused) + " refused, " +
                             k.result["rows_kept"] + " kept)");
     }
+    checkPastLimit(k, what, false);
     dumpOnFailure(k);
   }
 
@@ -858,17 +886,7 @@ void caseParallel() {
                             h.result["clones"] + ")");
       beers_test::check(h.count("stale_calls") == 0,
                         what + ": no call after a generation ended");
-      // The very weak bound lets nodes whose joint LP objective passes the
-      // upper limit reach the dual reductions; the default relaxation must
-      // add no bound change there (issue #128: a negative redcost gap).
-      if (mask & kVeryWeakBound)
-        beers_test::check(h.count("reductions_past_limit") > 0,
-                          what + ": dual reductions past the upper limit "
-                                 "were asked for (" +
-                              h.result["reductions_past_limit"] + ")");
-      beers_test::check(h.count("reductions_past_limit_changes") == 0,
-                        what + ": no bound change past the upper limit (" +
-                            h.result["reductions_past_limit_changes"] + ")");
+      checkPastLimit(h, what, (mask & kVeryWeakBound) != 0);
       dumpOnFailure(h);
     }
   }
