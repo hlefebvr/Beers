@@ -340,28 +340,87 @@ xu800 2.50/2.64, xu1000 4.63/4.74, air04 2.63/2.67.
 
 ### Side workers never touch shared MIP state (issue #125)
 
-Worker 0 runs on the main thread; workers 1..k-1 run on `std::thread`s on
-a private domain and an LP copy in side-thread mode
-(`HighsLpRelaxation::setSideThreadMode`).  Such a copy builds its cutoff and
-Farkas proofs against the worker's pristine baseline, and they reach the
-global domain only through the main thread's harvest after the join.  It
-must not run the clique extraction a proof normally ends in
-(`HighsCliqueTable::extractCliquesFromCut`): that tightens bounds in the
-live global domain and adds and removes cliques in the shared table.
-Until 2026-11-27 it did, guarded only by `parallelLockActive()`, which
-concerns the tree workers and is false during the root probe.  Under
-`-r mip-lp` (binary columns) several threads then rewrote the table at
-once: eilB101_0_100 at `-j 4` died with heap corruption in
-`HighsCliqueTable::removeClique` / `addClique` called from a side worker.
-The probe needs a finite cutoff, and eil has no incumbent at the first
-root, so its first parallel pass is the one after a restart: the crash
-looked restart-specific but is not.  lp-lp is not exposed: without integer
-columns the extraction writes nothing, and the lp-lp models with integer
-columns (exact-SD binarized leader) have no pairs, so they are never
-probed.  `BEERS_PROBE_TRACE` prints the number of side-worker proofs in
-the `[probe-par] ... decisions merged` line; ctest
-`beers_bmilplib_410_8_miplp_j4_parallel_probe_highs_bnb` requires it
-nonzero.
+Worker 0 runs on the main thread; workers 1..k-1 run on `std::thread`s,
+each on a private domain (detached from the pools) and an LP copy in
+side-thread mode (`HighsLpRelaxation::setSideThreadMode`).
+
+**The LPs a side worker solves on.**  Its own copy of the main probe LP,
+and the pre-sniff copy probePass makes of it (`sniff_lp`).  Nothing else in
+probePass or its callees constructs a `HighsLpRelaxation`.  The copy
+constructor carries side-thread mode and the proof context (baseline domain
+and cutoff): a copy of a side-thread LP is made and solved on that thread.
+The pre-sniff copy of a side LP gets its own private profiler.  Binding a
+profiler to a Highs object re-initializes it against that object's timer,
+so neither the worker's nor the MIP's shared profiler can serve it.
+
+**Rules for a side-thread LP.**
+- Dual proofs fold against the pristine baseline.  They skip the clique
+  extraction: `extractCliquesFromCut` tightens the live global domain and
+  edits the clique table.
+- No shared profiler: the `isSubMip`/`setSubMip` block and every
+  `solveCall` are skipped.  The profiler's per-thread slots are indexed by
+  the scheduler's thread number, which is 0 on every side thread and on the
+  main thread.
+- No incumbent writes.  The worker's own probe LP never runs the
+  fractionality scan.  The pre-sniff copy scans against the baseline and
+  buffers its roundable points.
+
+**Deferred shared writes, all workers.**  While the workers run, no LP of
+the pass writes shared state, worker 0's included
+(`setDeferredSharedWrites`).  The side workers read the clique table
+(implications in propagation, substitutions in the pre-sniff's rounding
+scan) and `upper_limit` (objective propagation).  An incumbent added
+mid-pass would propagate the global domain and re-enter
+`complementarityRootProbe`.  So every pass LP:
+- buffers its incumbent candidates per worker.  After the decisions are
+  applied, the main thread hands them to `addIncumbent` (rounded points) or
+  `trySolution` (unbounded-LP points).  If the pass proves that no improving
+  solution exists, they are dropped: none can improve the incumbent.
+- skips the clique extraction of its proofs.  After the join, the main
+  thread runs it on the harvested proofs (the refutation proofs, at most
+  256).  The serial pass extracts from every proof as it is built.
+  Extraction from the other proofs of a parallel pass is lost.
+
+**What the side workers still read that the main thread could write.**
+Nothing, during the pass:
+- The clique table, the implications, `upper_limit`, the incumbent and the
+  live global domain have no writer while the pass runs: worker 0 defers,
+  and the main thread is worker 0.
+- The model, options, `integral_cols`, locks, the objective function and
+  the symmetries are set up before the pass and constant during it.
+- `mipsolver.timer_.read()` reads the run clock, which is only started and
+  stopped outside the pass.
+- The decision bus is the one deliberate channel (mutex and atomics).
+
+**Guard.**  `ProbeSideThreadScope` marks a side worker's thread for its
+lifetime.  `probeSideThreadNote` at the shared-state entry points
+(`extractCliquesFromCut`, a bound change on the global domain,
+`addIncumbent`, `trySolution`, `complementarityRootProbe`, the shared
+profiler) counts every access made on such a thread, and asserts in a
+Debug build.  `BEERS_PROBE_TRACE` prints the per-pass count in the
+`[probe-par] ... decisions merged` line, together with the side-worker
+proofs and the deferred solutions.  It also prints the first accesses by
+name.  ctest `beers_bmilplib_410_8_{lplp,miplp}_j4_probe_side_threads_highs_bnb`
+require the count to be 0 while the formerly racing paths run.
+
+**History.**  Until 2026-11-27 the side workers' proofs ran the clique
+extraction, guarded only by `parallelLockActive()`, which concerns the tree
+workers and is false during the root probe.  The pre-sniff copy also lost
+side-thread mode, because the copy constructor did not carry it.  It then
+behaved as a main-thread LP on the side thread: it extracted cliques,
+called `addIncumbent` (with its domain propagation and the nested probe
+pass), and wrote the shared profiler.
+
+Under `-r mip-lp` (binary columns) the table was rewritten from several
+threads at once.  eilB101_0_100 at `-j 4` died with heap corruption in
+`HighsCliqueTable::removeClique`/`addClique`, called from a side worker.
+eil has no incumbent at the first root, so its first parallel pass is the
+one after a restart: the crash looked restart-specific, but it is not.
+
+Under `-r lp-lp` there is no clique write and no rounding candidate (no
+integer columns), but the pre-sniff copies on the side threads did write
+the shared profiler.  With the copy constructor's propagation removed, the
+guard counts 51 such accesses on bmilplib_410_8 at `-j 4`.
 
 ### Why it scales weakly (`[probe-iters]` trace, seed 1)
 
