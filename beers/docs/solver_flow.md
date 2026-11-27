@@ -21,7 +21,7 @@ The preset's settings go first, so anything set explicitly overrides them. A ret
 
 ### 1.2 Instance load
 
-Reads the `.mps.gz` model and the `.aux` file (BOBILib format). Leader rows are normalised to ≥, follower rows to ≤.
+Reads the `.mps` or `.mps.gz` model and the `.aux` file (BOBILib format). Leader rows are normalised to ≥, follower rows to ≤.
 
 A ranged follower row is refused. A ranged leader row keeps only its ≥ side, with a warning. Every sign test borrowed from the literature has to be read with the ≤ convention in mind.
 
