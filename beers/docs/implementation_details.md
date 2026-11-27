@@ -4,17 +4,18 @@
 
 Lower-level KKT complementarity comes in two forms, handled differently:
 
-- **Column pairs** `(col, λ)` — `HighsLp::complementarity_pairs_`. Used for
+- **Column pairs** `(col, λ)` — `HighsLp::bilevel_.pairs`. Used for
   **variable-bound** complementarities `y_j ⊥ λ_lb_j` (and upper bounds). The
-  primal side is a *column*: either the lower-level variable itself when its
-  bound is 0 (Tier 1 drop-in, no slack), or an explicit slack column when the
-  bound is nonzero. Branching fixes a **column** to a bound: child A sets the
-  primal column to its bound (`UB→0` for the `lb==0` case), child B sets `λ→0`.
+  primal side is a *column*: the lower-level variable itself, whose residual is
+  its distance from the bound captured at registration
+  (`HighsComplementarityPair::at_upper` / `bound_val`); no slack column is
+  built. Branching fixes a **column** to a bound: child A pins the primal
+  column at that bound, child B sets `λ→0`.
   A variable bound is a *bound*, not a matrix row, so this is the natural and
   cheapest handling — column-pair branching remains essential (on bmilplib, 460
   of 644 pairs are column pairs).
 
-- **Row pairs** `(row, λ)` — `HighsLp::complementarity_row_pairs_`. Used for
+- **Row pairs** `(row, λ)` — `HighsLp::bilevel_.row_pairs`. Used for
   **constraint** complementarities `λ_i ⊥ (b_i − C_i x − D_i y)`, with no slack
   column (Tier 2+3). The primal side is a *row*; branching fixes a **row** bound
   (see below).
@@ -72,7 +73,7 @@ is a cut-trigger heuristic, not an acceptance test.
 Constraint complementarities `λ_i ⊥ (b_i − C_i x − D_i y)` are modelled *without* a
 slack column: the lower-level inequality row is kept as `C_i x + D_i y ≤ b_i` and
 the pair is registered as a **row pair** `(row_i, λ_i)`
-(`HighsLp::complementarity_row_pairs_`). Branching is:
+(`HighsLp::bilevel_.row_pairs`). Branching is:
 
 - **primal-tight child** — force the row active by tightening its node-local
   bound to equality (`row_lower_[i] = row_upper_[i] = b_i`), a *row* bound change

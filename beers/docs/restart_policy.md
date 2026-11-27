@@ -106,6 +106,11 @@ fixings make rebuilds genuinely productive there.
 
 ## Retired bound-pair restart quarantine (from HighsMipSolverData.cpp, restartAllowed)
 
+> **Internal relaxation.** `mip-lp` (`-r mip-lp`) here is internal and experimental: since
+> 2026-11-26 (issue #105) it runs only with `BEERS_ALLOW_MIP_LP=1`
+> ([solver_options.md](solver_options.md#diagnostics-and-internal-transport)). The
+> runs of it recorded in this file predate the switch; to repeat one, set it.
+
 The former bound-pair soundness quarantine (no restarts while bound-aware
 column pairs are present) is retired. Its trigger -- an unsound stored VLB
 caught by HighsDebugSol on cclw/interdiction40-7 -r mip-lp with restarts on

@@ -273,7 +273,7 @@ InstanceLoader::get_constraint_index_conversion_map(const ::beers::util::HgsAllC
 	// deleting rows desyncs both this function's later num_nz lookups and
 	// every ORIGINAL-index consumer downstream.  Skipping empty rows is
 	// sufficient: constraints() independently re-checks num_nz==0.
-	// (bug history: docs/misc.md)
+	// (bug history: docs/internal/misc.md)
 	const Index original_num_constrs = num_constrs_;
 	IndexVector orig_constraint_idxs_to_ordered_constraint_idxs(original_num_constrs);
 
@@ -307,7 +307,7 @@ InstanceLoader::get_constraint_index_conversion_map(const ::beers::util::HgsAllC
 	// start after ALL valid UL rows, and UL rows can appear both before
 	// and after a given LL row in original order, so the final UL count
 	// is unknown until the whole range is scanned once.
-	// (bug history: docs/misc.md)
+	// (bug history: docs/internal/misc.md)
 	for_each_original_index([&](Index orig_idx, bool is_ll)
 	  {
 	    if (all_constrs_lhs.num_nz(orig_idx) == 0)

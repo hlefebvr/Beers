@@ -11,7 +11,7 @@ A caller can add its own primal heuristic to the bilevel solver without touching
 `solve()`, and the solver runs it at the call points its schedule names, next to the built-in
 portfolio. C++ library only. A complete program is
 [`examples/bilevel_user_heuristic.cpp`](../examples/bilevel_user_heuristic.cpp); the design
-record (with every decision and why) is [`user_heuristics_plan.md`](user_heuristics_plan.md).
+record (with every decision and why) is [`user_heuristics_plan.md`](internal/user_heuristics_plan.md).
 
 ```cpp
 class MyHeuristic : public beers::BilevelHeuristic {
@@ -51,8 +51,12 @@ counts those publications -- the heuristic fires on every `node_freq`-th one. *U
 otherwise the kNode user heuristics own it: K = the smallest `node_freq` among them, and
 `node_freq` counts evaluated open nodes -- each heuristic fires once at least `node_freq`
 nodes have passed since its last fire (so `node_freq` 3 and 6 fire every 3rd and 6th node).
-Either way, under the parallel tree only the main thread's dives publish, so there `node_freq`
-effectively counts publications. The user-owned cadence's `BEERS_USERSOL_NODE_FREQ` is
+Under the parallel tree with more than one worker the cadence counts the open nodes of all
+workers; the workers defer their points and the main thread replays them at the next sync
+(the asynchronous loop's pauses, the barrier loop's round tops), newest first. The queue keeps
+the newest 16 points (fewer when 16 would exceed 2^22 doubles); an evicted or never-replayed
+point does not count toward `node_freq`
+([parallel_tree_search.md](parallel_tree_search.md), "The node-heuristic hook"). The user-owned cadence's `BEERS_USERSOL_NODE_FREQ` is
 restored to its previous value (or unset) when the solve returns.
 
 **Node budget.** A user heuristic's node runs have their own cumulative pool (5 % of the B&B
@@ -65,7 +69,7 @@ uses the built-in warm-up `BEERS_NODE_HEUR_START` (5 s). The built-in node path 
 without registrations.
 
 `run()` is always called **serially on the MIP main thread** (also under the parallel tree,
-where node hooks fire at the serial pause). A heuristic may start threads but must join them
+where node hooks fire at the serial sync on the points the workers deferred). A heuristic may start threads but must join them
 before it returns. `on_solve_start(ctx)` is called once per solve, at the first heuristic
 call point, before any `run()` -- the place to reset per-solve state. `std::cout` is silenced
 during root calls (the same silencer the built-in engines run under): log to `std::cerr`.
@@ -190,8 +194,33 @@ The banner shows a `Root heuristics  built-in off` row.
 `Highs::setMipHeuristicHook` on the KKT model replaces the bilevel adapter: built-in and user
 heuristics then all go silent -- the registry is the supported path. The
 `kCallbackMipUserSolution` callback is unchanged (bypassed at the hook's call points while the
-adapter is installed). Like the built-ins, user heuristics require `-r lp-lp`; under `mip-lp`
-they are dropped with a warning.
+adapter is installed). Like the built-ins, user heuristics require the `lp-lp` model; under the internal
+`mip-lp` (`BEERS_ALLOW_MIP_LP=1`, [solver_options.md](solver_options.md)) they are dropped
+with a warning when the leader has integer columns. A leader without integer columns makes
+the `mip-lp` model the `lp-lp` model, and then every heuristic runs as under `lp-lp`
+([`mip-lp` heuristics](#mip-lp-heuristics-issue-104)).
+
+## `mip-lp` heuristics (issue #104)
+
+The built-in and user heuristics are written for the `lp-lp` model. Under the internal `-r mip-lp`
+(`BEERS_ALLOW_MIP_LP=1`) the follower is continuous too, so the two models differ only in the
+leader columns `mip-lp` keeps integer. `KktReformulation::relax_all_vars` counts them on the
+built model, before the SD-exact path's binarization (the same in both modes);
+`setup_root_heuristics` gates on that count, not on the mode:
+
+- **zero:** the `mip-lp` model is the `lp-lp` model, and every heuristic runs unchanged. The
+  solve is the `lp-lp` solve: same heuristic rows, nodes, LP iterations and objective at `-j 1`;
+  only the banner's `Relaxation` row differs. `-V` prints `[heuristics] enabled under mip-lp:
+  the leader has no integer columns`.
+- **nonzero:** greedy/completion, rounding, root and node PADM, DVS and the heuristic hook stay
+  off, and registered user heuristics are dropped with a `[user-heur] ... disabled` warning.
+  Incumbents then come from the tree: node evaluation, the λ-overlay, sub-MIP,
+  complementarity RINS and CLNS at restart roots.
+
+Integer-aware heuristics for the nonzero case were measured not worth building now
+([measured_negatives.md](measured_negatives.md#heuristics), issue #104). A leader whose integer
+columns are all fixed by bounds still counts as integer: its `mip-lp` model keeps the integer
+type, so it is not the `lp-lp` model.
 
 ## Zero registrations change nothing
 
@@ -631,7 +660,7 @@ polish build from that EFFECTIVE box.
   retired pair's mu, emptied of its row and fixed at 0 by cost sign) is NOT a
   bound of the original feasible set and keeps the original bound.  Getting
   this wrong produced 12795 false dual pins on sing44_0_100, violated by up to
-  3.1e5 by gate-accepted points (presolve_ownership_brief.md).
+  3.1e5 by gate-accepted points (internal/presolve_ownership_brief.md).
 * Greedy ships its own follower LP's reduced costs as KKT duals.  With the
   effective follower bounds in that LP those reduced costs can leave the
   effective dual box, so `BilevelGreedy::finish_duals` checks them (beyond the

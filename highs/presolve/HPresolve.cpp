@@ -681,7 +681,8 @@ bool HPresolve::isImpliedFree(HighsInt col) const {
 // KEEP THIS GUARD EXPLICIT even though it is currently equivalent to the
 // plain predicates (changeImplColLower/Upper refuse to record for members):
 // the exclusion is the soundness statement; the recording block is merely
-// why it costs nothing today.  (rationale + measurements: docs/misc.md)
+// why it costs nothing today.
+// (rationale + measurements: docs/internal/misc.md)
 bool HPresolve::isLowerImpliedForDual(HighsInt col) const {
   if (hasComplementarity() && isComplMember(col))
     return model->col_lower_[col] == -kHighsInf;
@@ -1176,7 +1177,7 @@ bool HPresolve::checkUpdateColImpliedBounds(HighsInt row, double* rowLower,
   // is tight, which need not hold at the true optimum.  Gating it here leaves
   // the honest row bounds in place; callers then derive implied column bounds
   // only from sides the primal actually guarantees.
-  // (exposure path + measurements: docs/misc.md)
+  // (exposure path + measurements: docs/internal/misc.md)
   const bool dual_implied_ok = !hasComplementarity();
   double myRowLower = (dual_implied_ok && isImpliedEquationAtUpper(row))
                           ? model->row_upper_[row]
@@ -3479,9 +3480,13 @@ bool HPresolve::checkFillin(HighsHashTable<HighsInt, HighsInt>& fillinCache,
 
 void HPresolve::reinsertEquation(HighsInt row) {
   if (complTiming.enabled) ++complTiming.nReinsertEq;
-  // check if this is an equation row and it now has a different size
+  // check if this is an equation row and it now has a different size: the
+  // key to compare is the one the eager path would hold, which is a queued
+  // re-key while one is pending
   if (isEquation(row) && eqiters[row] != equations.end() &&
-      eqiters[row]->first != rowsize[row]) {
+      (eqDeferActive && eqReinsertPending[row] ? pendingEqKey[row]
+                                               : eqiters[row]->first) !=
+          rowsize[row]) {
     // Outside a reader, only remember that this row's key is stale: the same
     // dense row is re-keyed thousands of times while a column batch is being
     // removed, and only the last state is ever observed.  See the comment on
@@ -4416,7 +4421,7 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
   // unsound ("dual-implied bound tightening").  Gated on hasComplementarity()
   // rather than isComplRow(row): the argument rests on the LP optimum, so it
   // is invalid for ANY row of such a model, not only rows carrying a pair.
-  // (sibling-site catalog + measurements: docs/misc.md)
+  // (sibling-site catalog + measurements: docs/internal/misc.md)
   if (!isEquation(row) && !hasComplementarity()) {
     if (isImpliedEquationAtLower(row)) {
       // Convert to equality constraint (note that currently postsolve will not
@@ -8397,7 +8402,7 @@ void HPresolve::dropResolvedComplementarityPairs() {
     // that can tell them apart: removeRow leaves row_lower_/row_upper_ intact,
     // so isEquation still reads the bounds the row had when it was removed;
     // once presolve has finished that information is unrecoverable.
-    // (post-hoc-check false-alarm history: docs/misc.md)
+    // (post-hoc-check false-alarm history: docs/internal/misc.md)
     const bool dual_pinned = complSideFixedAtZero(lam);
     // Residual zero means the row is pinned active AT THIS PAIR'S reference
     // side: its far bound has reached the pair's side bound.  For a
@@ -9032,7 +9037,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   // last commit) and stop once it exceeds a generous cap.  Truncating probing
   // is always sound -- it only forgoes optional tightenings -- and productive
   // instances reset the streak on every commit, so they are never truncated.
-  // (rationale + measurements: docs/misc.md)
+  // (rationale + measurements: docs/internal/misc.md)
   constexpr int64_t kMaxFruitlessPairs = 2000;
 
   // Shared two-sided probe skeleton of the column-pair and row-pair loops
@@ -10442,7 +10447,7 @@ void HPresolve::removeRow(HighsInt row) {
   // Record WHY a complementarity row is being deleted, while the answer is
   // still knowable.  dropResolvedComplementarityPairs cannot re-derive it: it
   // runs after a batch of reductions, by which point the row's bounds no
-  // longer describe its state here.  (measurement: docs/misc.md)
+  // longer describe its state here.  (measurement: docs/internal/misc.md)
   if (hasComplementarity() && isComplRow(row)) {
     if (complRowDeletedResolved.size() < static_cast<size_t>(model->num_row_))
       complRowDeletedResolved.resize(model->num_row_, 0);
