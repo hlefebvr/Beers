@@ -43,8 +43,20 @@ standard solver gives and, for Optimal, its objective.
       left without a candidate; it takes the small pivot instead; the standard
       solver: Optimal, the same objective.
 
+  integer-tree-enigma-0.500000-seed4.blpd     unproven infeasibility (random
+  integer-tree-enigma-0.500000-seed7.blpd     seeds 4 and 7): the leaving
+      row's ray is no exact proof, its tableau has entries of about 1e-13
+      on nonbasic columns with an infinite side; the tolerance test refused
+      the ray as formed by default, whose relative drop of small equality
+      row multipliers left residues on free basic columns up to 220 times
+      their rounding bound; the same vector with those multipliers kept
+      passes it, and the tolerance claim after the chain answers
+      (proof=tolerance); the built-in simplex: Infeasible
+      (testFarkasUndroppedTolerance, beers_unit_lp_dual_simplex).
+
 The exact rules answer the Infeasible cases (proof=exact or certified)
-except tree-neos-3754480-nidda_0_100, which the tolerance claim answers.
+except tree-neos-3754480-nidda_0_100 and the two enigma-0.500000 cases of
+seeds 4 and 7, which the tolerance claim answers.
 
 One case is a lambda-cleanup LP, replayed in the cleanup lane's
 configuration and answered by the first attempt (no recovery step):
@@ -76,6 +88,8 @@ CASES = [
     ("integer-tree-general20-30-10-20-20-1.blpd", "Infeasible", "unproven_infeasible"),
     ("tree-neos-3754480-nidda_0_100.blpd", "Infeasible", "unproven_infeasible", "tolerance"),
     ("integer-tree-enigma-0.500000-seed1.blpd", "Optimal", "pivot_rejected"),
+    ("integer-tree-enigma-0.500000-seed4.blpd", "Infeasible", "unproven_infeasible", "tolerance"),
+    ("integer-tree-enigma-0.500000-seed7.blpd", "Infeasible", "unproven_infeasible", "tolerance"),
     ("cleanup-neos-3754480-nidda_0_100.blpd", "Optimal", "-", "-", "lane"),
 ]
 

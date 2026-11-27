@@ -426,8 +426,11 @@ struct Reference {
   HighsModelStatus status;
   double objective;
 };
-Reference referenceSolve(const LpModel& md) {
+// builtin: the built-in simplex (bilevel_simplex_solver = highs), not the
+// engine behind the solver object.
+Reference referenceSolve(const LpModel& md, bool builtin = false) {
   Highs h;
+  if (builtin) h.setOptionValue("bilevel_simplex_solver", "highs");
   h.setOptionValue("output_flag", false);
   h.setOptionValue("presolve", "off");
   h.setOptionValue("solver", "simplex");
@@ -1348,6 +1351,135 @@ void testFarkasRayRepair() {
           std::string("ray-repair ") + name + ": exported ray does not prove the LP infeasible: " + why);
     std::cout << "ray-repair " << name << ": Infeasible in " << r.iterations << " iterations, "
               << ds.counters().farkasRepairs << " repairs, ray exact\n";
+  }
+#endif
+}
+
+// Infeasible integer-tree node LPs (enigma-0.500000, -r mip-lp, random
+// seeds 4 and 7) whose leaving row in the recovery chain's standalone step
+// has no ratio-test candidate and a ray that no exact rule accepts: a few
+// nonbasic columns with an infinite side carry tableau entries of about
+// 1e-13 (genuine, not rounding).  farkasCheck's relative drop zeroes the
+// small multipliers of rows with a finite side (equality rows, about 1e-13
+// against max |ybar| near 90), which moves z_j off zero on the free basic
+// columns of those rows by up to 220 times their rounding bound: the
+// tolerance test's unbounded mass mu rises from 1e-13 to 8e-13 (seed 7) and
+// from 6e-13 to 6e-12 (seed 4), and the radius condition refuses the
+// vector.  The same refined vector with those multipliers kept passes the
+// unchanged test, and the claim after the chain answers Infeasible with a
+// tolerance proof (on seed 4 with a vector whose remaining mass rows of
+// B^{-1} moved off the nonbasic columns, toleranceMix).  The exported ray is checked independently here: every
+// point satisfying the rows and the finite bounds has a column on an
+// infinite side at magnitude (gap - err) / mu or more, far beyond 1e6.
+void testFarkasUndroppedTolerance() {
+#ifdef BEERS_CHECK_LP_DUMP_DIR
+  auto solve = [](const LpRequestDumpFile& d, const LpModel& md, DualSimplex& ds) {
+    const double tolP = d.defaults.primal_feasibility_tolerance, tolD = d.defaults.dual_feasibility_tolerance;
+    ds.tolerances().primal = tolP > 0 ? tolP : 1e-7;
+    ds.tolerances().dual = tolD > 0 ? tolD : 1e-7;
+    ds.config().entryPerturb = false;
+    ds.config().recoverDeclines = true;
+    std::string why;
+    check(ds.load(md, &why), "undropped-tolerance load " + why);
+    Edits bounds;
+    bounds.full = true;
+    bounds.colLower = md.col_lower.data();
+    bounds.colUpper = md.col_upper.data();
+    bounds.rowLower = md.row_lower.data();
+    bounds.rowUpper = md.row_upper.data();
+    Request req;
+    return ds.solveFromBasis(d.basis, req, WeightMode::kExactIfSmall, &bounds);
+  };
+  for (const char* name : {"integer-tree-enigma-0.500000-seed4.blpd", "integer-tree-enigma-0.500000-seed7.blpd"}) {
+    LpRequestDumpFile d;
+    std::string why;
+    const std::string path = std::string(BEERS_CHECK_LP_DUMP_DIR) + "/" + name;
+    check(lpRequestDumpRead(path, d, &why), "undropped-tolerance: read " + path + ": " + why);
+    const LpModel& md = d.model;
+    DualSimplex ds;
+    const Result r = solve(d, md, ds);
+    const std::string tag = std::string("undropped-tolerance ") + name + ": " + statusName(r.status) + " (" +
+                            declineName(r.reason) + ", " + recoveryName(r.recovery) + ", " + proofName(r.proof) + ")";
+    std::cout << tag << '\n';
+    check(r.status == Status::kInfeasible && r.hasRay && r.proof == ProofKind::kTolerance &&
+              r.recovery == Recovery::kStandalone,
+          tag + ": not claimed by the tolerance claim after the chain");
+    check(ds.counters().toleranceUndropped > 0 && ds.counters().toleranceClaims == 1,
+          tag + ": the claim does not stand on the undropped vector");
+    // Seed 4 meets a second row (gap 0.153) whose undropped vector still
+    // carries 2.1e-11 on two nonbasic columns; rows of B^{-1} move it off
+    // them (mass 6e-21) and that candidate, with the larger radius, is the
+    // one claimed.
+    if (std::string(name).find("seed4") != std::string::npos)
+      check(ds.counters().toleranceMixed > 0, tag + ": no candidate after moving the mass");
+    check(referenceSolve(md, true).status == HighsModelStatus::kInfeasible,
+          tag + ": the built-in simplex does not prune");
+    if (r.status != Status::kInfeasible) continue;
+    // Independent check of the exported ray w (original units): z = w^T A,
+    // long double; infinite-side entries above their rounding bound summed
+    // into mu, the rest paired with their bounds.
+    LpSparseVector ray;
+    check(ds.farkasRay(ray), tag + ": no ray");
+    std::vector<double> w(size_t(md.num_row), 0.0);
+    for (LpIndex k = 0; k < ray.count; ++k) w[size_t(ray.index[size_t(k)])] = ray.array[size_t(ray.index[size_t(k)])];
+    long double minAx = 0, maxS = 0;
+    double err = 0, mu = 0;
+    bool rowInf = false;
+    for (int j = 0; j < md.num_col; ++j) {
+      long double z = 0;
+      double zabs = 0;
+      const LpIndex b0 = md.a_start[size_t(j)], b1 = md.a_start[size_t(j) + 1];
+      for (LpIndex e = b0; e < b1; ++e) {
+        const double wi = w[size_t(md.a_index[size_t(e)])];
+        z += static_cast<long double>(wi) * md.a_value[size_t(e)];
+        zabs += std::fabs(wi * md.a_value[size_t(e)]);
+      }
+      const double zd = double(z);
+      if (zd == 0) continue;
+      const double tau = 2.0 * double(b1 - b0 + 1) * kU * zabs;
+      const double b = zd > 0 ? md.col_lower[size_t(j)] : md.col_upper[size_t(j)];
+      if (std::isinf(b)) {
+        mu += std::fabs(zd);
+        continue;
+      }
+      minAx += static_cast<long double>(zd) * b;
+      err += (tau + 2 * kU * std::fabs(zd)) * std::fabs(b);
+    }
+    for (int i = 0; i < md.num_row; ++i) {
+      const double wi = w[size_t(i)];
+      if (wi == 0) continue;
+      const double b = wi > 0 ? md.row_upper[size_t(i)] : md.row_lower[size_t(i)];
+      if (std::isinf(b)) rowInf = true;
+      maxS += static_cast<long double>(wi) * b;
+      err += 2 * kU * std::fabs(wi * b);
+    }
+    const double gap = double(minAx - maxS) - err;
+    const double radius = mu > 0 ? gap / mu : inf;
+    std::cout << "  ray: gap " << fmt(gap) << ", unbounded mass " << fmt(mu) << ", radius " << fmt(radius) << '\n';
+    check(!rowInf && gap > 0 && radius >= 1e6, tag + ": the exported ray does not bound the LP");
+  }
+  // Controls: the seed-7 LP with the lower bound 0 of the leaving column
+  // (x_108, at -1.39154... on the dumped basis, which is the LP's maximum
+  // of x_108) moved down to that maximum and below it.  Both LPs are
+  // feasible and must not be claimed infeasible from the same basis.
+  for (double lower : {-1.3915424822063549, -1.4}) {
+    const std::string path = std::string(BEERS_CHECK_LP_DUMP_DIR) + "/integer-tree-enigma-0.500000-seed7.blpd";
+    LpRequestDumpFile d;
+    std::string why;
+    check(lpRequestDumpRead(path, d, &why), "undropped-tolerance: read " + path + ": " + why);
+    LpModel md = d.model;
+    md.col_lower[108] = lower;
+    DualSimplex ds;
+    const Result r = solve(d, md, ds);
+    const Reference ref = referenceSolve(md, true);
+    const std::string tag = "undropped-tolerance feasible control x_108 >= " + fmt(lower) + ": " +
+                            statusName(r.status) + " (" + declineName(r.reason) + ", " + proofName(r.proof) + ")";
+    std::cout << tag << '\n';
+    check(ref.status == HighsModelStatus::kOptimal, tag + ": the built-in simplex does not find the control feasible");
+    check(r.status != Status::kInfeasible, tag + ": claimed Infeasible");
+    if (r.status == Status::kOptimal)
+      check(std::fabs(r.objective - ref.objective) <= 1e-6 * std::max(1.0, std::fabs(ref.objective)),
+            tag + ": objective " + fmt(r.objective) + " vs the built-in simplex " + fmt(ref.objective));
   }
 #endif
 }
@@ -5904,6 +6036,7 @@ int main(int argc, char** argv) {
     testFarkasZeroEntryCharge();
     testFarkasSignUncertainEntry();
     testFarkasRayRepair();
+    testFarkasUndroppedTolerance();
     testWarmCostEditPhase1();
     testTightCutoff();
     testPrimalToleranceInPlace();
