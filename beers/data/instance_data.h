@@ -104,7 +104,7 @@ namespace beers
       // NB: every scalar below carries an in-class initialiser -- this
       // class has no constructor and the loader fills a stack-allocated
       // instance partly by ACCUMULATION (`+= 1`), so an uninitialised
-      // counter would be indeterminate.  (full story: docs/misc.md)
+      // counter would be indeterminate.  (full story: docs/internal/misc.md)
       Dimension num_primal_vars = 0;
       Dimension ul_num_primal_vars = 0;
       Dimension ll_num_primal_vars = 0;
@@ -171,7 +171,7 @@ namespace beers
        *  plus an integral leader polytope, the leader optimum sits at an
        *  integral vertex -- a continuous (-r lp-lp) leader is binary at
        *  optimum and the instance is a binary interdiction.
-       *  (concavity derivation: docs/misc.md)
+       *  (concavity derivation: docs/internal/misc.md)
        */
       /**
        *  @brief  Zero-sum ("implied-binary") interdiction certificate: leader

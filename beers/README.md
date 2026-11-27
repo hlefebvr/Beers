@@ -128,7 +128,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 > `padm_heuristic.cpp` returns `"(c) Martin Schmidt, Thomas Kleinert"` as its citation
 > string. He is credited in 22 files in this tree in total — `padm/` and much of `data/`,
 > including `instance_loader`, `model_builder`, `solution_handler` and the container types.
-> `AUTHORS` lists only upstream's five authors; see `../../UPSTREAM_DIFF.md`.
+> `AUTHORS` lists only upstream's five authors; see `../UPSTREAM_DIFF.md`.
 
 ---
 
@@ -155,59 +155,69 @@ looking for it, it is here:
 
 ## Documentation index
 
-Reference material — read these before changing the corresponding subsystem.
+Reference material — read these before changing the corresponding subsystem. Maintainers'
+briefs, plans and records of removed code are in [`docs/internal/`](docs/internal/README.md).
+
+**Reference**
+
+| Doc | Covers |
+|---|---|
+| [`solver_options.md`](docs/solver_options.md) | Every CLI flag, solver option and environment variable, with defaults and measured evidence |
+| [`measured_negatives.md`](docs/measured_negatives.md) | **What has already been tried and measured worse, inert, or unsound** — plus the measurement methodology that keeps a sweep from producing a false conclusion |
 
 **Specifications and contracts** — normative; changing the code means changing these.
 
 | Doc | Covers |
 |---|---|
-| [`ll_presolve_spec.md`](docs/ll_presolve_spec.md) | Lower-level presolve rules C1–C4, sign conventions, the regime rule |
+| [`ll_presolve_spec.md`](docs/ll_presolve_spec.md) | Lower-level presolve rules C1–C6, sign conventions, the regime rule |
 | [`presolve_raw_index_contract.md`](docs/presolve_raw_index_contract.md) | **Read before touching `HPresolve.cpp`.** How each annotation channel survives presolve |
-| [`solver_options.md`](docs/solver_options.md) | Every CLI flag and environment variable, with defaults and measured evidence |
 | [`implementation_details.md`](docs/implementation_details.md) | The two pair kinds, row-active branching, and its correctness guards |
+| [`follower_unboundedness.md`](docs/follower_unboundedness.md) | The follower-unboundedness check of lower-level presolve: the auxiliary LP, its scope and budget |
+
+**Extending the solver**
+
+| Doc | Covers |
+|---|---|
 | [`branching_policies.md`](docs/branching_policies.md) | How to add a complementarity branching rule, worked through on "smallest index first" |
 | [`node_relaxation.md`](docs/node_relaxation.md) | How to write, register and select your own relaxation of a tree node, and the search rules that keep a weaker one correct |
-
-**Subsystem design**
-
-| Doc | Covers |
-|---|---|
-| [`intersection_cuts.md`](docs/intersection_cuts.md) | Balas intersection cuts for complementarity pairs |
-| [`sd_architecture.md`](docs/sd_architecture.md) · [`sd_aggregation.md`](docs/sd_aggregation.md) | The SD root design and why it has this shape; the aggregation's measurement history |
-| [`sd_capacity_bound.md`](docs/sd_capacity_bound.md) · [`sd_row_sparsification.md`](docs/sd_row_sparsification.md) | The network capacity bound; sparsifying the delivered rows |
-| [`sd_lazy_modes.md`](docs/sd_lazy_modes.md) | Historical: the deleted in-tree SD separator's modes |
-| [`expression_pairs_design.md`](docs/expression_pairs_design.md) | Expression-pair representation |
-| [`lambda_bound_tightening.md`](docs/lambda_bound_tightening.md) · [`lambda_cleanup.md`](docs/lambda_cleanup.md) | Finite λ bounds; canonical duals for branching |
 | [`heuristics.md`](docs/heuristics.md) | The heuristic portfolio and its scheduling; how to add your own (user-defined heuristics) |
-| [`user_heuristics_plan.md`](docs/user_heuristics_plan.md) | Design record of the user-defined heuristics interface (issue #3): slots, budget, candidate routes, and the built-in root switch |
-| [`compl_probe.md`](docs/compl_probe.md) · [`block_structure_probing.md`](docs/block_structure_probing.md) | Complementarity probing |
-| [`propagation_hardening.md`](docs/propagation_hardening.md) | Propagation soundness work (the longest doc here) |
-| [`lp_groundwork.md`](docs/lp_groundwork.md) | Fork changes below the MIP layer other than the LP solver's: tick counter, debug gate, cut lifetime, build flag, MPS reader |
-| [`lp_solver_interface.md`](docs/lp_solver_interface.md) | Solver-neutral LP interface: contract, capabilities, effort units, stage plan |
-| [`untuned_lp_side.md`](docs/untuned_lp_side.md) | The in-tree HiGHS LP solver: pristine 1.15.1 plus work counters, correctness fixes and bilevel code; the pristine agreement check |
-| [`node_lp_performance_plan.md`](docs/node_lp_performance_plan.md) | Record of removed code: capture/replay measurements, incremental node-LP specialization inside the former tuned simplex, and the decision about a separate backend |
-| [`node_lp_trace.md`](docs/node_lp_trace.md) | Record of the former tuned-simplex capture/replay instrument (removed with the tuning) |
-| [`node_lp_reconstruction.md`](docs/node_lp_reconstruction.md) | Record of removed code: native reconstruction attribution and guarded cutoff/proof shortcuts |
-| [`node_lp_dual_row_price.md`](docs/node_lp_dual_row_price.md) | Record of removed code: bitwise-identical ordered row PRICE in `computeDual` and its density switch |
-| [`node_lp_ar_position_update.md`](docs/node_lp_ar_position_update.md) | Record of removed code: bitwise-identical per-pivot row-matrix partition update through entry-to-slot maps |
-| [`lambda_probe_propagation.md`](docs/lambda_probe_propagation.md) | Where the lambda-side probe spends its propagation time; trajectory-identical row pre-test, fused capacity threshold and dual-first candidate scan |
-| [`node_lp_persistence.md`](docs/node_lp_persistence.md) | Record of removed code: persistent factor/basic-value/row storage, guarded experiments and integration validation |
-| [`node_lp_dse_ftran.md`](docs/node_lp_dse_ftran.md) | Record of removed code: DSE-only FTRAN output-index reuse, its exactness contract and local measurements |
-| [`node_lp_fast_lanes.md`](docs/node_lp_fast_lanes.md) | Record of removed code: the warm node-LP re-solve lane |
-| [`determinism.md`](docs/determinism.md) · [`parallel_tree_search.md`](docs/parallel_tree_search.md) | Reproducibility; parallel search |
-| [`root_lp_racing.md`](docs/root_lp_racing.md) | The root LP's solver choice |
-| [`restart_policy.md`](docs/restart_policy.md) · [`separation_model_presolve.md`](docs/separation_model_presolve.md) | Restarts; separation-model presolve |
 
-**Research record** — analysis and history, not normative.
+**Presolve and dual bounds**
 
 | Doc | Covers |
 |---|---|
-| [`presolve_paper_analysis.md`](docs/presolve_paper_analysis.md) | Mapping of Kleinert–Manns–Schmidt–Weninger (EJCO 2021) onto this solver |
-| [`presolve_vs_cplex.md`](docs/presolve_vs_cplex.md) | Measured presolve standing |
-| [`measured_negatives.md`](docs/measured_negatives.md) | **What has already been tried and measured worse, inert, or unsound** — plus the measurement methodology that keeps a sweep from producing a false conclusion |
-| [`misc.md`](docs/misc.md) · [`dense_kernel.md`](docs/dense_kernel.md) · [`bilevel_internalization_plan.md`](docs/bilevel_internalization_plan.md) | Assorted notes; a removed experiment; the internalization history |
-| [`presolve_ownership_brief.md`](docs/presolve_ownership_brief.md) · [`heuristics_rework_brief.md`](docs/heuristics_rework_brief.md) · [`local_cut_rework_brief.md`](docs/local_cut_rework_brief.md) | Records of the three largest reworks: what moved where, and why |
-| [`root_heuristic_pass_brief.md`](docs/root_heuristic_pass_brief.md) | Done: giving the root heuristic pass a shape -- the brief, and `RootHeuristicPass` is what came out |
+| [`presolve_paper_analysis.md`](docs/presolve_paper_analysis.md) | Kleinert–Manns–Schmidt–Weninger (EJCO 2021) mapped onto this solver: which bilevel presolve techniques carry over |
+| [`lambda_bound_tightening.md`](docs/lambda_bound_tightening.md) | Finite λ bounds: the closed form, the oracle and the presolve tightenings |
+| [`propagation_hardening.md`](docs/propagation_hardening.md) | Soundness of complementarity propagation and presolve: audit findings, fixed bugs, rules for working on the code |
+
+**Strong duality and cuts**
+
+| Doc | Covers |
+|---|---|
+| [`sd_architecture.md`](docs/sd_architecture.md) | The SD root design and why it has this shape |
+| [`sd_aggregation.md`](docs/sd_aggregation.md) | The root-aggregated SD rows and corners, and their measurement history |
+| [`sd_capacity_bound.md`](docs/sd_capacity_bound.md) | Gated networks: the capacity bound, the exact SD row and its binarization certificate |
+| [`intersection_cuts.md`](docs/intersection_cuts.md) | Balas intersection cuts for complementarity pairs |
+
+**Tree search**
+
+| Doc | Covers |
+|---|---|
+| [`compl_probe.md`](docs/compl_probe.md) | The root complementarity probe: budgets, scan order, and the decisions behind its defaults |
+| [`lambda_probe_propagation.md`](docs/lambda_probe_propagation.md) | Where the lambda-side probe spends its propagation time, and the trajectory-identical shortcuts it takes |
+| [`lambda_cleanup.md`](docs/lambda_cleanup.md) | Canonical duals for branching: the clean-up LP of the default node relaxation |
+| [`restart_policy.md`](docs/restart_policy.md) | When the search restarts: pure-pair models only after a large tree improvement, and why |
+| [`parallel_tree_search.md`](docs/parallel_tree_search.md) | The parallel tree at `-j >= 2`: workers, queues, and which models keep the serial tree |
+| [`determinism.md`](docs/determinism.md) | Reproducibility: work budgets in simplex ticks, and what can still change a trajectory |
+
+**LP layer**
+
+| Doc | Covers |
+|---|---|
+| [`lp_groundwork.md`](docs/lp_groundwork.md) | Fork changes below the MIP layer other than the LP solver's: tick counter, debug gate, cut lifetime, build flag, MPS reader |
+| [`untuned_lp_side.md`](docs/untuned_lp_side.md) | The in-tree HiGHS LP solver: pristine 1.15.1 plus work counters, correctness fixes and bilevel code; the pristine agreement check |
+| [`lp_solver_interface.md`](docs/lp_solver_interface.md) | Solver-neutral LP interface: contract, capabilities, effort units, stage plan |
+| [`root_lp_racing.md`](docs/root_lp_racing.md) | The root LP's solver choice: racing the LP algorithms at `-j >= 2` |
 
 > **A note on how these are written.** Most docs are development records: they carry measured
 > results, and they record *negative* results deliberately. Before proposing a change, read
@@ -237,9 +247,10 @@ ctest --test-dir build -R beers        # the bilevel test cases
 
 Tests live in [`check`](check), every case named `beers_*`:
 
-- **Eight unit-test binaries** — `TestUserHeuristics` (user-defined heuristics: registration
-  order and slots, node dispatch, the per-call cap, exception isolation, accepted / rejected /
-  invalid candidates, an unchanged built-in log with no-op registrations; `beers_user_heur_*`),
+- **Unit-test binaries** (`add_executable` in `check/CMakeLists.txt`), among them `TestUserHeuristics`
+  (user-defined heuristics: registration order and slots, node dispatch, the per-call cap,
+  exception isolation, accepted / rejected / invalid candidates, an unchanged built-in log
+  with no-op registrations; `beers_user_heur_*`),
   `TestLLPresolve` (the presolve sign conventions and rules C1.b
   through C1.e, plus `ULPresolve`), `TestSdBound` (strong duality and M-validity on two real
   gated-network instances), `TestSdCertRefusal` (five near-miss variants that must make the
@@ -247,10 +258,12 @@ Tests live in [`check`](check), every case named `beers_*`:
   against verified bilevel-feasible points, with a vacuity guard),
   `TestSdRootAggDelivery`, and `TestComplementarityBranching` (the branching-policy
   registry, the built-in rules, and the engine's candidate contract).
-- **End-to-end solves** against `reference_optima.txt` — 21 instances: 10 from four benchmark
-  families (interdiction, network interdiction, pure-integer, mixed-integer) and 11 hand-built
-  synthetic ones whose optima are *derived* in the test's own comments. Plus malformed `.aux`
-  files that must be refused rather than silently reinterpreted.
+- **End-to-end solves** on instances from four benchmark families (interdiction, network
+  interdiction, pure-integer, mixed-integer) and on hand-built synthetic ones. Every solve's
+  bounds are checked for consistency; where `reference_optima.txt` holds the instance's
+  optimum, the objective must match it (the synthetic optima are *derived* in that file's and
+  the tests' comments). Plus malformed `.aux` files that must be refused rather than silently
+  reinterpreted.
 - **Off-arms.** Most reductions run a second time with their gate off (`_llpoff`, `_sdoff`,
   `_classicgate`, `rootprimal_off`), so a reduction is proven to change no optimum rather than
   merely to not crash. Several arms also `--require` a log pattern, so they cannot pass
@@ -268,6 +281,9 @@ Tests live in [`check`](check), every case named `beers_*`:
   exists.
 - **Leader rows never enter a follower certificate** (the regime rule). Leader variable
   *boxes* are admissible; leader *rows* are not.
-- **Configuration is mostly environment variables.** Around two hundred, documented in
-  `solver_options.md`. They are read through `env_flag.hpp`; a misspelled name is silently
-  ignored, so check the spelling against the doc when a flag appears to do nothing.
+- **Configuration is solver options, plus environment variables for diagnostics.** Every
+  feature switch is a solver option (`-o bilevel_*=...`, about fifty); about eighty `BEERS_*`
+  environment variables remain, for diagnostics, test hooks and the determinism controls.
+  Both are documented in `solver_options.md`. An unknown option name stops the run with an
+  error, but a misspelled environment variable is silently ignored, so check its spelling
+  against the doc when it appears to do nothing.

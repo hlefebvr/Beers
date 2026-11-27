@@ -51,7 +51,7 @@ An instance is an `.mps.gz` model plus an `.aux` file (the MibS/BOBILib conventi
 the follower's rows, columns and objective); pass the path **without** the extension. Sample
 instances are vendored in [`beers/check/instances`](beers/check/instances).
 
-`beers --help` lists the flags — instance, time limit, thread count, relaxation,
+`beers --help` lists the flags — instance, time limit, thread count,
 branching rule, cut mode, PADM mode, presolve mode. Exit status is meaningful: `0` optimal,
 `1` usage/instance/exception error, `2` infeasible, `3` time limit, `4` numerical trouble,
 `7` memory limit (`5` and `6` are reserved and not produced). `beers --version` prints the

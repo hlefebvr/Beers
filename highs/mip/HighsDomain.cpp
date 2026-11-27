@@ -3456,7 +3456,7 @@ bool HighsDomain::propagate() {
   // Per-object, NOT static: the parallel root probe's workers propagate on
   // their own private HighsDomain copies concurrently, and
   // propagate() is not re-entrant on a single domain, so one buffer per
-  // domain is safe. (perf measurements: docs/misc.md)
+  // domain is safe. (perf measurements: docs/internal/misc.md)
   if (changedboundbuf_.size() < changedboundsize)
     changedboundbuf_.resize(changedboundsize);
   HighsDomainChange* changedbounds = changedboundbuf_.data();

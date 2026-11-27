@@ -3549,7 +3549,7 @@ void HighsMipSolverData::remapComplementarityPairs() {
         // on sound reductions.  The check now lives in
         // HPresolve::dropResolvedComplementarityPairs, which sees all three
         // release reasons at the moment of release.  What is left here is
-        // bookkeeping. (retired-warning history: docs/misc.md)
+        // bookkeeping. (retired-warning history: docs/internal/misc.md)
         if (pl >= 0) {
           // Dual column survives and is pinned at zero: verified.
           ++row_dual_fixed;
