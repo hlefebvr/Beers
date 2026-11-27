@@ -1,14 +1,37 @@
 // The objective clique partition in HighsMipSolverData::runSetup stops at the
 // time limit.  The greedy partition queries every remaining binary once per
 // partition it opens, so a model whose binaries all sit in small cliques costs
-// time quadratic in their number.  On this chain of overlapping set-packing
-// triples (40000 binaries, x_j + x_{j+1} + x_{j+2} <= 1, all with a nonzero
-// cost) the scan runs for minutes after a 5 s limit unless it checks the
-// clock; with the check the solve ends near the limit.  The limit leaves
-// presolve (well under 1 s on this model) room to finish: a solve that is out
-// of time before runSetup returns without reaching the partition.
+// time quadratic in their number.  This chain of overlapping set-packing
+// triples (x_j + x_{j+1} + x_{j+2} <= 1, all with a nonzero cost) keeps its
+// cliques through presolve.
+//
+// What each assertion guards:
+// - the wall time stays within limit + 5 s: the partition checks the clock.
+//   Without the check the solve runs the whole partition and ends far past
+//   the bound (or at the ctest timeout).
+// - the status is kTimeLimit: the solve did reach its limit, rather than
+//   finishing before it.
+// - the log has no "Presolve: Time limit reached": the limit did not run out
+//   in presolve, before runSetup and the partition (a slow or Debug build).
+// - the simplex iteration count is 0: the limit ran out before the first
+//   LP, i.e. inside runSetup, whose only long phase on this model is the
+//   partition.  A partition that became fast (issue #86) would let the solve
+//   reach the root LP and stop there, testing nothing.
+// The last two make the first meaningful: together they place the stop in
+// the partition.
+//
+// Sizes, measured on an i7-11700K (2026-11): with 130000 binaries the
+// unchecked partition takes 62-116 s on a mostly idle machine (15x the 4 s
+// limit or more; the scan grows faster than quadratic: about 4 s at 40000
+// binaries), while everything before it (presolve, clique table, setup)
+// takes 0.41 s, 10x inside the limit, so a machine half as fast still
+// reaches the partition with a 5x margin.  Two options pin these sizes down:
+// enumeration presolve is off (it is half of the time before the partition
+// and finds nothing here), and the clique queries stay serial, so the
+// partition's cost does not depend on the machine's thread count.
 #include <chrono>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 #include "Highs.h"
@@ -46,23 +69,57 @@ HighsLp chainModel(HighsInt n) {
 
 int main() {
   using beers_test::check;
-  const double time_limit = 5.0;
-  // Generous: the unchecked partition overran this limit by minutes.
-  const double max_overrun = 10.0;
+  // Unbuffered, so a run killed at the ctest timeout still shows its lines.
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+  const HighsInt n = 130000;
+  const double time_limit = 4.0;
+  // Generous for a loaded machine, yet far below the unchecked partition.
+  const double max_overrun = 5.0;
   Highs highs;
-  highs.setOptionValue("output_flag", false);
+  // The log goes to the callback only, to look for the presolve stop.
+  highs.setOptionValue("output_flag", true);
+  highs.setOptionValue("log_to_console", false);
+  std::string log;
+  highs.setCallback(
+      [](int callback_type, const std::string& message,
+         const HighsCallbackOutput*, HighsCallbackInput*, void* data) {
+        if (callback_type == kCallbackLogging)
+          *static_cast<std::string*>(data) += message;
+      },
+      &log);
+  check(highs.startCallback(kCallbackLogging) == HighsStatus::kOk,
+        "the log callback starts");
   highs.setOptionValue("time_limit", time_limit);
-  check(highs.passModel(chainModel(40000)) == HighsStatus::kOk,
+  check(highs.setOptionValue("presolve_rule_off",
+                             HighsInt{1} << kPresolveRuleEnumeration) ==
+            HighsStatus::kOk,
+        "enumeration presolve is off");
+  check(highs.setOptionValue("mip_min_cliquetable_entries_for_parallelism",
+                             kHighsIInf) == HighsStatus::kOk,
+        "the clique queries are serial");
+  check(highs.passModel(chainModel(n)) == HighsStatus::kOk,
         "the chain model loads");
+  std::printf("solving the %d-binary chain with a %.0f s limit\n", int(n),
+              time_limit);
   const auto t0 = std::chrono::steady_clock::now();
   highs.run();
   const double wall =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
           .count();
-  std::printf("wall %.2f s for a %.0f s limit\n", wall, time_limit);
-  check(highs.getModelStatus() == HighsModelStatus::kTimeLimit,
-        "the solve stops at the time limit");
+  const HighsInt iterations = highs.getInfo().simplex_iteration_count;
+  std::printf("wall %.2f s for a %.0f s limit, status %s, %d simplex "
+              "iterations\n",
+              wall, time_limit,
+              highs.modelStatusToString(highs.getModelStatus()).c_str(),
+              int(iterations));
   check(wall <= time_limit + max_overrun,
         "the solve ends within the overrun bound");
+  check(highs.getModelStatus() == HighsModelStatus::kTimeLimit,
+        "the solve stops at the time limit");
+  check(log.find("Presolve: Time limit reached") == std::string::npos,
+        "the limit is not used up in presolve");
+  check(iterations == 0,
+        "the limit is reached before the first LP, in runSetup");
+  if (beers_test::failures) std::printf("solver log:\n%s", log.c_str());
   return beers_test::failures ? 1 : 0;
 }
