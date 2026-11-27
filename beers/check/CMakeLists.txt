@@ -1176,8 +1176,9 @@ if(BUILD_BEERS)
   # none of the other stops, kTimeLimit with "Presolve: Time limit
   # reached", a wall time within 8 s (columns) or 3 s (enumeration), and no
   # simplex iteration.  The models are smaller in a Debug build, where a
-  # step costs a row's length more; unchecked, presolve takes 70-75 s and
-  # 27-34 s on an i7-11700K in either build.
+  # step costs a row's length more.  Unchecked (check disabled, or main's
+  # library), the tests run 46 s or more and 19-24 s on an i7-11700K in
+  # either build, over 5x their bounds.
   add_executable(beers-test-presolve-time-limit TestPresolveTimeLimit.cpp)
   target_link_libraries(beers-test-presolve-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-presolve-time-limit PRIVATE cxx_std_17)

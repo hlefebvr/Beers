@@ -41,19 +41,21 @@
 // Release-sized model takes more than a minute.  The models are therefore
 // smaller in a Debug build (NDEBUG not defined), with the same limits and
 // bounds.  Measured on an i7-11700K (motherbase, 2026-11-27, with other jobs
-// on the machine, so coarse); "unchecked" is the presolve time when the
-// limit is not reached, which the check does not change:
+// on the machine, so coarse); "unchecked" is this test's wall time against
+// a library whose check of the loop is disabled, or main's library (without
+// the check the next step after the loop stops the solve: for the
+// enumeration that is after one call, which works through its 400 rows):
 //
 // | part, build | binaries | loop reached | with the check | unchecked |
 // |---|---|---|---|---|
-// | columns, Release | 100000 | 0.15 s | 3.1 s for 3 s | 75 s |
-// | columns, Debug | 25000 | 0.45 s | 3.1-3.3 s for 3 s | 70 s |
-// | enumeration, Release | 13000 | 0.05 s | 2.0 s for 2 s | 34 s |
-// | enumeration, Debug | 2000 | 0.05 s | 2.0 s for 2 s | 27 s |
+// | columns, Release | 100000 | 0.15 s | 3.1 s for 3 s | over 60 s |
+// | columns, Debug | 25000 | 0.45 s | 3.1-3.3 s for 3 s | 46 s |
+// | enumeration, Release | 32000 | 0.1 s | 2.0 s for 2 s | 19 s |
+// | enumeration, Debug | 2000 | 0.05 s | 2.0 s for 2 s | 24 s |
 //
-// So the loop is reached within a sixth of the limit, and the unchecked
-// presolve is more than eight times the bound (columns 8 s, enumeration
-// 3 s) in both builds.  The models take a few MB.
+// So the loop is reached within a fifth of the limit, and the unchecked
+// run is more than five times the bound (columns 8 s, enumeration 3 s) in
+// both builds.  The models take a few MB.
 //
 // An argument "columns" or "enumeration" runs only that part (one ctest
 // each).  The test uses the public Highs API only, so it can run against
@@ -229,7 +231,7 @@ int main(int argc, char** argv) {
   const std::string part = argc > 1 ? argv[1] : "";
 #ifdef NDEBUG
   const HighsInt columnsSize = 100000;
-  const HighsInt enumerationSize = 13000;
+  const HighsInt enumerationSize = 32000;
 #else
   // A Debug build pays a row's length per bound change (see the header)
   const HighsInt columnsSize = 25000;
