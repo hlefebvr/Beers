@@ -1171,14 +1171,17 @@ if(BUILD_BEERS)
   # Two presolve loops stop at the time limit (issue #131), one test each:
   # the column loops that call colPresolve (singletonCol) on binaries in
   # pair cliques plus one dense knapsack row, 3 s limit, and
-  # enumerateSolutions on groups of 8 binaries plus a tight dense knapsack
-  # row, 2 s limit.  Each asserts the dev-level stop line of its loop and
-  # none of the other stops, kTimeLimit with "Presolve: Time limit
-  # reached", a wall time within 8 s (columns) or 3 s (enumeration), and no
-  # simplex iteration.  The models are smaller in a Debug build, where a
-  # step costs a row's length more.  Unchecked (check disabled, or main's
-  # library), the tests run 46 s or more and 19-24 s on an i7-11700K in
-  # either build, over 5x their bounds.
+  # enumerateSolutions on a feasible model of groups of 8 binaries plus a
+  # tight dense knapsack row, 2 s limit.  Each asserts the dev-level stop
+  # line of its loop and none of the other stops, kTimeLimit with "Presolve:
+  # Time limit reached", a wall time within 8 s (columns) or 3 s
+  # (enumeration), and no simplex iteration.  The enumeration test also runs
+  # presolve() alone and asserts that the presolved model keeps every
+  # column the interrupted row would have fixed (its results are dropped)
+  # and lost some that finished rows fixed.  The models are smaller in a
+  # Debug build, where a step costs a row's length more.  Unchecked (check
+  # disabled, or main's library), the tests run 46 s or more and 27-66 s on
+  # an i7-11700K in either build, over 5x their bounds.
   add_executable(beers-test-presolve-time-limit TestPresolveTimeLimit.cpp)
   target_link_libraries(beers-test-presolve-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-presolve-time-limit PRIVATE cxx_std_17)

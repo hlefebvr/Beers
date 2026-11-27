@@ -14,14 +14,33 @@
 //
 // Part "enumeration": enumerateSolutions.  Binaries x in groups of 8 with
 // 1 <= sum <= 4, one binary w_k per group with 5 w_k + sum_group x <= 5, and
-// one knapsack row over all x with weights 1000 to 1096 and a capacity of
-// 5000.  The enumeration of a group visits up to 163 leaves; at the 70
-// leaves with four x at 1 the knapsack is tight, so the propagation fixes
-// every other x to 0 and the backtrack frees them again, a walk over all of
-// them.  Every leaf has an x at 1, so w_k is 0 in all of them and the row
-// tightens it: each row succeeds, so the enumeration does not give up after
-// a few rows and works through its 400 candidate rows.  The parallel rows
-// and columns rule is off, so the enumeration starts at once.
+// one knapsack row over every x but the first of each group, with weights
+// 1000 to 1096 and a capacity of 5000.  The model is feasible: the first x
+// of each group at 1, every other column at 0 (the test checks that point).
+// The enumeration of a group visits 162 leaves; at the 35 leaves with four
+// knapsack x at 1 the knapsack is tight, so the propagation fixes every
+// other knapsack x to 0 and the backtrack frees them again, a walk over 7/8
+// of the x.  Every leaf has an x at 1, so w_k is 0 in all of them and the
+// row tightens it: each row succeeds, so the enumeration does not give up
+// after a few rows and works through its 400 candidate rows.  The parallel
+// rows and columns rule is off, so the enumeration starts at once.
+//
+// The interrupted row's results are dropped.  A finished row fixes only its
+// w_k: every x of the group is 0 in some leaf and 1 in another, and every x
+// outside the group is free in the leaves with one x at 1.  The depth-first
+// search visits the leaves with the group's first x at 0 first, and those
+// hold all 35 tight leaves, so the stop almost always falls among them; a
+// row stopped there has that x at 0 in every leaf it has seen, so its
+// partial results would fix it to 0.  A second solve runs presolve() alone
+// with the same limit and asserts the stop line, that some w_k are gone and
+// that the presolved model keeps every x column with bounds 0 and 1.  "Some
+// w_k are gone" shows that the finished rows' fixings reach the presolved
+// model.  That needs the model's one empty column: after a stop,
+// finaliseProbing still calls checkLimits after each column, which reads
+// the clock whenever the reduction count is a multiple of 1024, so with no
+// reduction before the enumeration it ends at the first column and applies
+// nothing.  Presolve removes the empty column before the enumeration, so
+// the count is 1 and stays below 1024 while the fixings are applied.
 //
 // What each assertion guards:
 // - the log has the stop line of the loop under test: the stop came from
@@ -40,18 +59,21 @@
 // length more there: a single enumeration leaf over the knapsack of a
 // Release-sized model takes more than a minute.  The models are therefore
 // smaller in a Debug build (NDEBUG not defined), with the same limits and
-// bounds.  Measured on an i7-11700K (motherbase, 2026-11-27, with other jobs
-// on the machine, so coarse); "unchecked" is this test's wall time against
-// a library whose check of the loop is disabled, or main's library (without
+// bounds; the Debug enumeration model is small enough that a few rows
+// finish within the limit, which the dropped-row check needs.  Measured on
+// an i7-11700K (motherbase, 2026-11-27, with other jobs on the machine, so
+// coarse); "unchecked" is the wall time of the run() solve against a
+// library whose check of the loop is disabled, or main's library (without
 // the check the next step after the loop stops the solve: for the
-// enumeration that is after one call, which works through its 400 rows):
+// enumeration that is after one call, which works through all its rows);
+// "(n rows)" is the number of enumeration rows finished at the stop:
 //
 // | part, build | binaries | loop reached | with the check | unchecked |
 // |---|---|---|---|---|
 // | columns, Release | 100000 | 0.15 s | 3.1 s for 3 s | over 60 s |
 // | columns, Debug | 25000 | 0.45 s | 3.1-3.3 s for 3 s | 46 s |
-// | enumeration, Release | 32000 | 0.1 s | 2.0 s for 2 s | 19 s |
-// | enumeration, Debug | 2000 | 0.05 s | 2.0 s for 2 s | 24 s |
+// | enumeration, Release | 32000 | 0.05 s | 2.0 s for 2 s (8-11 rows) | 66 s |
+// | enumeration, Debug | 640 | 0.03 s | 2.0 s for 2 s (4 rows) | 27 s |
 //
 // So the loop is reached within a fifth of the limit, and the unchecked
 // run is more than five times the bound (columns 8 s, enumeration 3 s) in
@@ -137,25 +159,62 @@ HighsLp pairKnapsackModel(HighsInt n) {
                             false);
 }
 
-// The model of part "enumeration".
+// The model of part "enumeration": the first x of each group is not in the
+// knapsack (its last row), and one empty column follows the w_k (see the
+// header).
+const HighsInt kEnumerationGroup = 8;
 HighsLp enumerationModel(HighsInt n) {
-  return groupKnapsackModel(n, 8, 1.0, 4.0, 1000.0, 5000.0, true);
+  HighsLp lp =
+      groupKnapsackModel(n, kEnumerationGroup, 1.0, 4.0, 1000.0, 5000.0, true);
+  auto& a = lp.a_matrix_;
+  const HighsInt knapsack = a.start_[lp.num_row_ - 1];
+  HighsInt end = knapsack;
+  for (HighsInt p = knapsack; p < a.start_[lp.num_row_]; ++p) {
+    if (a.index_[p] % kEnumerationGroup == 0) continue;
+    a.index_[end] = a.index_[p];
+    a.value_[end++] = a.value_[p];
+  }
+  a.index_.resize(end);
+  a.value_.resize(end);
+  a.start_[lp.num_row_] = end;
+  lp.num_col_++;
+  a.num_col_++;
+  lp.col_cost_.push_back(0.0);
+  lp.col_lower_.push_back(0.0);
+  lp.col_upper_.push_back(1.0);
+  lp.integrality_.push_back(HighsVarType::kInteger);
+  return lp;
+}
+
+// Is the point within the column bounds and the row bounds of the row-wise
+// lp?
+bool isFeasiblePoint(const HighsLp& lp, const std::vector<double>& point) {
+  for (HighsInt j = 0; j < lp.num_col_; ++j)
+    if (point[j] < lp.col_lower_[j] || point[j] > lp.col_upper_[j])
+      return false;
+  const auto& a = lp.a_matrix_;
+  for (HighsInt i = 0; i < lp.num_row_; ++i) {
+    double activity = 0.0;
+    for (HighsInt p = a.start_[i]; p < a.start_[i + 1]; ++p)
+      activity += a.value_[p] * point[a.index_[p]];
+    if (activity < lp.row_lower_[i] || activity > lp.row_upper_[i])
+      return false;
+  }
+  return true;
 }
 
 bool hasStopLine(const std::string& log, const std::string& loop) {
   return log.find(kStopLine + loop) != std::string::npos;
 }
 
-void solvePart(const char* part, const HighsLp& lp, double time_limit,
-               double max_overrun, bool columns) {
+// Log to `log` only (the stop lines are dev-level), one thread, the time
+// limit, and for the enumeration the parallel rows and columns rule off.
+void configure(Highs& highs, std::string& log, double time_limit,
+               bool columns) {
   using beers_test::check;
-  Highs highs;
-  // The log goes to the callback only, to look for the stop lines; the stop
-  // lines are dev-level.
   highs.setOptionValue("output_flag", true);
   highs.setOptionValue("log_to_console", false);
   highs.setOptionValue("log_dev_level", HighsInt{1});
-  std::string log;
   highs.setCallback(
       [](int callback_type, const std::string& message,
          const HighsCallbackOutput*, HighsCallbackInput*, void* data) {
@@ -174,6 +233,30 @@ void solvePart(const char* part, const HighsLp& lp, double time_limit,
               HighsStatus::kOk,
           "the parallel rows and columns rule is off");
   }
+}
+
+// The stop lines and the presolve summary, not the whole dev log.
+void printLinesOfInterest(const std::string& log) {
+  std::printf("log lines of interest:\n");
+  size_t pos = 0;
+  while (pos < log.size()) {
+    size_t end = log.find('\n', pos);
+    if (end == std::string::npos) end = log.size();
+    const std::string line = log.substr(pos, end - pos);
+    if (line.find("Presolve") != std::string::npos ||
+        line.find("Time limit") != std::string::npos ||
+        line.find("Enumeration") != std::string::npos)
+      std::printf("  %s\n", line.c_str());
+    pos = end + 1;
+  }
+}
+
+void solvePart(const char* part, const HighsLp& lp, double time_limit,
+               double max_overrun, bool columns) {
+  using beers_test::check;
+  Highs highs;
+  std::string log;
+  configure(highs, log, time_limit, columns);
   check(highs.passModel(lp) == HighsStatus::kOk, "the model loads");
   std::printf("%s: solving %d columns with a %.0f s limit\n", part,
               int(lp.num_col_), time_limit);
@@ -208,20 +291,54 @@ void solvePart(const char* part, const HighsLp& lp, double time_limit,
   check(log.find("Presolve: Time limit reached") != std::string::npos,
         "the time limit is reached in presolve");
   check(iterations == 0, "no simplex iteration");
-  if (beers_test::failures) {
-    // The stop lines and the presolve summary, not the whole dev log.
-    std::printf("log lines of interest:\n");
-    size_t pos = 0;
-    while (pos < log.size()) {
-      size_t end = log.find('\n', pos);
-      if (end == std::string::npos) end = log.size();
-      const std::string line = log.substr(pos, end - pos);
-      if (line.find("Presolve") != std::string::npos ||
-          line.find("Time limit") != std::string::npos)
-        std::printf("  %s\n", line.c_str());
-      pos = end + 1;
+  if (beers_test::failures) printLinesOfInterest(log);
+}
+
+// The interrupted row's results are dropped (see the header): presolve()
+// alone with the same limit, then the presolved model keeps every x column
+// with its bounds, and some w_k are fixed and gone.
+void presolvePart(const HighsLp& lp, HighsInt n, double time_limit) {
+  using beers_test::check;
+  const int failuresBefore = beers_test::failures;
+  std::vector<double> point(lp.num_col_, 0.0);
+  for (HighsInt j = 0; j < n; j += kEnumerationGroup) point[j] = 1.0;
+  check(isFeasiblePoint(lp, point),
+        "the first x of each group at 1, all else at 0, is feasible");
+  Highs highs;
+  std::string log;
+  configure(highs, log, time_limit, false);
+  check(highs.passModel(lp) == HighsStatus::kOk, "the model loads");
+  std::printf("dropped row: presolving %d columns with a %.0f s limit\n",
+              int(lp.num_col_), time_limit);
+  highs.presolve();
+  check(hasStopLine(log, kEnumerationLoop),
+        "presolve() stops at the time limit in the enumeration");
+  const HighsPresolveStatus status = highs.getModelPresolveStatus();
+  check(status == HighsPresolveStatus::kReduced ||
+            status == HighsPresolveStatus::kTimeout,
+        "presolve() hands out a presolved model");
+  const HighsLp& reduced = highs.getPresolvedLp();
+  const HighsInt* origCol = highs.getPresolveOrigColsIndex();
+  const HighsInt numGroups = n / kEnumerationGroup;
+  HighsInt numX = 0;
+  HighsInt numXBounds = 0;
+  HighsInt numW = 0;
+  for (HighsInt j = 0; j < reduced.num_col_; ++j) {
+    if (origCol[j] >= n) {
+      if (origCol[j] < n + numGroups) ++numW;
+      continue;
     }
+    ++numX;
+    if (reduced.col_lower_[j] == 0.0 && reduced.col_upper_[j] == 1.0)
+      ++numXBounds;
   }
+  std::printf("dropped row: %d of %d x columns kept, %d of them with bounds "
+              "[0, 1]; %d of %d w columns kept\n",
+              int(numX), int(n), int(numXBounds), int(numW), int(numGroups));
+  check(numW < numGroups, "finished rows fixed some w columns");
+  check(numX == n && numXBounds == n,
+        "the presolved model keeps every x column with bounds [0, 1]");
+  if (beers_test::failures > failuresBefore) printLinesOfInterest(log);
 }
 }  // namespace
 
@@ -235,12 +352,14 @@ int main(int argc, char** argv) {
 #else
   // A Debug build pays a row's length per bound change (see the header)
   const HighsInt columnsSize = 25000;
-  const HighsInt enumerationSize = 2000;
+  const HighsInt enumerationSize = 640;
 #endif
   if (part != "enumeration")
     solvePart("columns", pairKnapsackModel(columnsSize), 3.0, 5.0, true);
-  if (part != "columns")
-    solvePart("enumeration", enumerationModel(enumerationSize), 2.0, 1.0,
-              false);
+  if (part != "columns") {
+    const HighsLp lp = enumerationModel(enumerationSize);
+    solvePart("enumeration", lp, 2.0, 1.0, false);
+    presolvePart(lp, enumerationSize, 2.0);
+  }
   return beers_test::failures ? 1 : 0;
 }
