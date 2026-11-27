@@ -1710,7 +1710,9 @@ is an LP on its own solver object (`BeersObjectLp::setUpRouted`); with
 
 When the dual ratio test finds no candidate for leaving row r (basic
 variable p), the engine fixes the multipliers ybar first (one refinement
-step, tiny entries dropped), computes z = ybar^T A in long double and, with
+step, tiny entries dropped: below 1e-12 max |ybar| on a nonbasic logical,
+and those on an infinite row side that the ratio test rejected), computes
+z = ybar^T A in long double and, with
 b_j the bound each z_j pairs with,
 
     M = sum_j z_j b_j,  errM = the rigorous rounding bound of M,
@@ -1798,6 +1800,49 @@ b_j the bound each z_j pairs with,
   The candidate with the largest R answers the solve Infeasible after the
   chain, from the basis the standalone step reached, installed afresh (a
   live state, as after any answer); its ray is exported.
+  - *The vector without the relative drop.* Forming the ray sets the
+    multipliers of nonbasic logicals below 1e-12 max |ybar| to zero
+    (`Config::farkasDropRel`), on rows with a finite side too. Unlike the
+    other drops, nothing in the check needs it, and it is not free: each
+    dropped multiplier moves z_j off zero on the basic columns of its row
+    by ybar_i a_ij, and ybar^T B = e_r^T holds there only up to that move.
+    On a free basic column the residue is far above tau_j and goes into
+    mu. When a row fails the test and the check dropped such a multiplier,
+    the same refined vector is tested once more with those entries kept
+    (`Counters::toleranceUndropped` counts the candidates that passed only
+    then). It is one more multiplier vector, evaluated and tested exactly
+    as the first: the conditions do not change, so no feasible LP with a
+    point inside the radius can pass. enigma-0.500000 under `-r mip-lp`
+    (the node LPs of random seeds 4 and 7 that the chain left unanswered;
+    2026-11-27): with the drop, the ray had entries on free basic columns
+    1.5 to 220 times tau_j (mu 5.9e-12 and 8.3e-13 against the 2.1e-12
+    and 8.2e-13 that (4) allows). Without it, the same columns are at
+    4e-19 to 4e-16, below tau_j. What is left in mu is the tableau
+    entries of order 1e-13 on nonbasic unbounded columns, which are
+    genuine (6.5e-13 and 1.0e-13), and both pass (4) with a margin of 3
+    and 8.
+  - *Moving the mass off nonbasic columns.* When neither vector passes and
+    the mass sits on nonbasic variables (structurals on an infinite side,
+    logicals dropped for an infinite row side; at most 8), rows of B^-1
+    are added to the vector (`DualSimplex::toleranceMix`): t_q times row q
+    moves z_j by t_q alpha_qj and puts t_q on the basic variable of q,
+    whose finite bound t_q must pair with (either sign with two finite
+    bounds, t_q < 0 with only a lower one, t_q > 0 with only an upper one;
+    structurals only, not the leaving row); z stays zero on the other basic
+    variables. One
+    variable: the eligible q by decreasing |alpha_qj| (at least 1e-9), up
+    to 8 trials; several: one Gauss-Jordan solve with complete pivoting.
+    Each t goes into the right-hand side of ybar^T B = e_r^T + t^T, ybar
+    is refined towards it, and the result is tested as above; the one with
+    the least mass seeds the next round (at most 4). Every vector is only
+    proposed (`Counters::toleranceMixed`, `toleranceMixes`). A candidate
+    of the default vector is preferred to those of the further vectors
+    whatever the radii, so a step that had one claims the same ray. enigma-0.500000
+    `-r mip-lp` seed 10 (in the solver; the dump does not replay it): the
+    mass is 1.29e-12 on a slack column of an equality row, 2.2e-13 is
+    allowed (gap 0.25, t = 1.28e-4 scaled). The structural with the
+    largest |alpha| (16) left 2.4e-13, the next one (|alpha| 2) 2.3e-26:
+    claimed with radius 1e25.
   - *What it proves.* On the LP sum_j z_j x_j = 0 and the finite part is
     at most -(gap - errM) inside the true bounds, so every point that
     satisfies the rows and the finite bounds exactly has a column on an
