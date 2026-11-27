@@ -486,7 +486,13 @@ answered whose standalone step met a leaving row with no ratio-test
 candidate from a fresh factor, refused by every exact rule, whose
 multiplier vector passes the tolerance test (unbounded entries summed into
 a mass mu <= 1e-9 instead of voiding the vector, gap - errM >= (1 - 1e-6)
-t, radius (gap - errM) / mu >= t / 2^-53; [beers_lp.md 4.7](beers_lp.md#47-the-infeasibility-rule))
+t, radius (gap - errM) / mu >= t / 2^-53; [beers_lp.md 4.7](beers_lp.md#47-the-infeasibility-rule);
+a vector the test refuses after the relative drop of small multipliers on
+rows with a finite side is tested once more with them kept, since the drop
+moves z off zero on the free basic columns of those rows; when that fails
+too, rows of B^-1 whose basic variables pair with a finite bound are added
+to move the mass off the nonbasic columns, and each result is tested the
+same way)
 is answered Infeasible with that ray (`Result::proof` `tolerance`, or
 `exact` when mu = 0 and no infinite-side entry was ignored by its rounding
 bound without being exactly zero; beers_lp.md 4.7), from the step's
