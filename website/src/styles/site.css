@@ -133,8 +133,7 @@ section.page { padding-block: 48px 80px; }
 .person .role { color: var(--muted); font-size: 0.92rem; }
 .person .ph { color: var(--muted); font-style: italic; font-size: 0.88rem; }
 .person .aff { font-size: 0.92rem; }
-.person h3 a { color: inherit; text-decoration: none; }
-.person h3 a:hover { text-decoration: underline; text-decoration-color: var(--amber); }
+.person .home { font-family: var(--f-mono); font-size: 0.82rem; width: fit-content; }
 .brewer { border-top: none; padding-top: 0; }
 .mat { position: relative; width: 148px; height: 148px; margin: 22px 0 10px; border-radius: 50%; background: var(--amber); display: grid; place-items: center; box-shadow: inset 0 0 0 5px var(--amber), inset 0 0 0 7px var(--foam); }
 .mat img, .mat .initials { width: 124px; height: 124px; border-radius: 50%; object-fit: cover; display: grid; place-items: center; }
