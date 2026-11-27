@@ -1,6 +1,6 @@
 ---
-// The bilevel picture: the foam head is the leader (upper level) and the beer
-// below is the follower. The bubbles are decoration.
+// A pint, as decoration. It carries no labels until a picture is found that
+// also shows the follower's answer feeding back to the leader.
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const bubbles = Array.from({ length: 26 }, () => ({
@@ -11,7 +11,7 @@ const bubbles = Array.from({ length: 26 }, () => ({
   delay: (-rnd() * 9).toFixed(2),
 }));
 ---
-<svg class="pint" viewBox="30 0 360 380" role="img" aria-label="A pint glass: the foam head on top is the leader's problem, the beer below is the follower's.">
+<svg class="pint" viewBox="30 30 260 345" role="img" aria-label="A pint of beer with a foam head.">
   <defs>
     <clipPath id="glassclip"><path d="M60 90 L82 350 Q84 362 96 362 H224 Q236 362 238 350 L260 90 Z"/></clipPath>
     <linearGradient id="beer" x1="0" y1="0" x2="0" y2="1">
@@ -28,10 +28,4 @@ const bubbles = Array.from({ length: 26 }, () => ({
   </g>
   <path d="M54 96 C44 66 80 52 100 66 C110 44 150 40 166 60 C186 38 226 46 230 68 C252 56 280 74 266 96 Z" fill="var(--foam)" stroke="var(--foam-edge)" stroke-width="1.2"/>
   <path d="M60 90 L82 350 Q84 362 96 362 H224 Q236 362 238 350 L260 90" fill="none" stroke="var(--glass)" stroke-width="3" stroke-linejoin="round"/>
-  <line x1="262" y1="80" x2="284" y2="56" stroke="var(--muted)" stroke-width="1"/>
-  <text class="lbl" x="276" y="34">Leader</text>
-  <text x="276" y="50">upper-level LP</text>
-  <line x1="232" y1="262" x2="264" y2="282" stroke="var(--muted)" stroke-width="1"/>
-  <text class="lbl" x="266" y="298">Follower</text>
-  <text x="266" y="314">lower-level LP</text>
 </svg>
