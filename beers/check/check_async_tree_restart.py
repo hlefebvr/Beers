@@ -3,8 +3,8 @@
 CTest helper: tree restarts in the asynchronous parallel tree (issue #82;
 parallel_tree_search.md, "Tree restarts in the asynchronous tree").
 
-  stock  K5050W12.KNP under -r mip-lp, -j 2 --parallel-tree: the stock
-         huge-tree vote, cast at worker 0's dive ends,
+  stock  K5050W12.KNP under -r mip-lp at -j 2 (the asynchronous tree, the
+         default): the stock huge-tree vote, cast at worker 0's dive ends,
          stops the fanned-out tree at a pause and restarts it
          (`[async-tree] ... restart`).  The -j 1 run restarts at node 1222
          and solves in under a second; without restarts the asynchronous
@@ -61,7 +61,7 @@ if mode == "stock":
     assert "Restarting search from the root node" in ref, ref
     optimum = float(report(ref, "Primal bound"))
 
-    out = run(inst, "mip-lp", 2, 120, "--parallel-tree")
+    out = run(inst, "mip-lp", 2, 120)
     t = trees(out)
     assert any(w > 1 and r for w, r in t), (t, out)
     assert report(out, "Status") == "Optimal", out
@@ -71,7 +71,7 @@ if mode == "stock":
 
     # Control: restarts off.  The tree fans out and never restarts; the
     # time limit ends it (exit 3) or it solves.
-    ctl = run(inst, "mip-lp", 2, 10, "--parallel-tree",
+    ctl = run(inst, "mip-lp", 2, 10,
               "--highs-option", "mip_allow_restart=false", codes=(0, 3))
     t = trees(ctl)
     assert t and all(w > 1 and not r for w, r in t), (t, ctl)

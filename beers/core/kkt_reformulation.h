@@ -96,13 +96,6 @@ namespace beers
       /// The run asked for threads = 0, HiGHS's automatic count; the
       /// `threads` option now holds the count the scheduler will have.
       bool threads_automatic = false;
-      /// The parallel tree was asked for by name, not taken by default: the
-      /// list's `parallel` is "on", or without a raw `parallel` its last
-      /// bilevel_parallel_tree is on (--parallel-tree, -o, an options file,
-      /// a preset, an API caller's add_highs_option).  Only such a request
-      /// keeps the parallel tree on a model with pairs and integer columns
-      /// (HighsTreeSearchDriver::serialTreeReason).
-      bool requested = false;
     };
 
     /// Applies the run's option list to `highs` after the caller's own
@@ -159,9 +152,8 @@ namespace beers
 
       // RelaxationMode::LP_LP is the solver's relaxation.  MIP_LP (the
       // leader keeps its integrality) is internal and experimental: no
-      // primal heuristics (issue #104), a serial-tree rule in the parallel
-      // tree (issue #82).  Every later test of the mode is `== LP_LP` or
-      // `!= LP_LP`, so the constructor admits LP_LP, MIP_LP only under
+      // primal heuristics (issue #104).  Every later test of the mode is
+      // `== LP_LP` or `!= LP_LP`, so the constructor admits LP_LP, MIP_LP only under
       // mip_lp_allowed(), and nothing else: it throws a DefaultException
       // with relaxation_refusal() before the instance load.  The CLI checks
       // first for a plain usage error.

@@ -35,13 +35,6 @@
 class HighsTreeSearchDriver {
  public:
   HighsTreeSearchDriver(HighsMipSolver& mipsolver, HighsMipWorker& master_worker);
-  // Why the tree of this solve must stay serial although its options ask
-  // for the parallel tree (the model property; every reason comes from the
-  // missing restarts of the parallel tree), or nullptr.  Called once, at
-  // the first setup;
-  // the answer is kept in HighsMipSolver::serial_tree_reason_ for the whole
-  // solve, restarts included.
-  static const char* serialTreeReason(const HighsMipSolver& mipsolver);
   // Runs the tree search to completion or to a restart (returns true).
   // The caller runs cleanupSolve() on false.
   bool run();
