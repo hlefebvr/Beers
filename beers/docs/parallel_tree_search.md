@@ -286,6 +286,9 @@ the parallel tree by default: at least one asynchronous tree must end in a resta
 the run must find the `-j 1` optimum; control: `mip_allow_restart=false`
 fans out and never restarts).  30 runs on motherbase, 15 of them three at a
 time: 30 passed, every run restarted the asynchronous tree at least twice.
+ctest `beers_node_relaxation_seam_restart_parallel` runs the same instance
+at two threads through the node-relaxation seam with every handicap of the
+test-only relaxation (node_relaxation.md, section 8).
 
 > **Internal relaxation.** `mip-lp` (`-r mip-lp`) here is internal and experimental: since
 > 2026-11-26 (issue #105) it runs only with `BEERS_ALLOW_MIP_LP=1`

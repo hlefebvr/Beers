@@ -1242,6 +1242,17 @@ if(BUILD_BEERS)
     set_tests_properties(beers_node_relaxation_seam_${_case} PROPERTIES
       TIMEOUT 900)
   endforeach()
+  # The restart case at two threads (issue #82): the asynchronous tree
+  # restarts through the seam on K5050W12.KNP (-r mip-lp), with a
+  # restarts-off control.
+  add_test(NAME beers_node_relaxation_seam_restart_parallel
+    COMMAND beers-test-node-relaxation-seam restart_parallel
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
+      "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/K5050W12.KNP")
+  set_tests_properties(beers_node_relaxation_seam_restart_parallel PROPERTIES
+    TIMEOUT 1200 PROCESSORS 2)
 
   # Original-space check consistency (issue #38): solutionFeasible and
   # verifyComplementarityInOriginalSpace judge a trento1-type row (b = 1e10,

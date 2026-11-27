@@ -38,6 +38,14 @@
 ///                         called only from a solved root, instances built
 ///                         from every root generation, none called after
 ///                         its generation ended
+///           restart_parallel  all handicaps at two threads on a model whose
+///                         asynchronous tree restarts (issue #82): an
+///                         asynchronous tree that fanned out ends in a
+///                         restart, the default's optimum, clones made for
+///                         a restarted root, the restart case's factory and
+///                         generation checks; control: the same run with
+///                         mip_allow_restart=false fans out and never
+///                         restarts (one root generation)
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -113,6 +121,9 @@ struct Counters {
   // Factory calls before the root LP was solved.
   std::atomic<long long> creates_before_root{0};
   std::atomic<long long> clones{0};
+  // Clones made for a root after a restart (generation >= 1): the
+  // restarted tree fanned out through the seam again.
+  std::atomic<long long> late_clones{0};
   std::atomic<long long> stale_calls{0};
   std::atomic<long long> rows_kept{0};
   // Trials whose point was made worse than their bound.
@@ -311,6 +322,7 @@ class HandicappedNodeRelaxation : public NodeRelaxation {
   std::unique_ptr<NodeRelaxation> clone(
       const beers::NodeRelaxationSetup& setup) const override {
     ++g_counters.clones;
+    if (setup.root_generation > 0) ++g_counters.late_clones;
     return std::unique_ptr<NodeRelaxation>(
         new HandicappedNodeRelaxation(setup, inner_->clone(setup)));
   }
@@ -387,6 +399,7 @@ void printCounters() {
   std::cout << "RESULT evaluations=" << g_counters.evaluations << "\n"
             << "RESULT creates=" << g_counters.creates << "\n"
             << "RESULT clones=" << g_counters.clones << "\n"
+            << "RESULT late_clones=" << g_counters.late_clones << "\n"
             << "RESULT creates_before_root="
             << g_counters.creates_before_root << "\n"
             << "RESULT stale_calls=" << g_counters.stale_calls << "\n"
@@ -506,15 +519,23 @@ int childLeaf(const std::string& mask, int items) {
   return 0;
 }
 
-// `child kkt <mask|default> <instance> <lp-lp|mip-lp> <threads>`: a bilevel
-// instance through the Beers solver.
+// `child kkt <mask|default> <instance> <lp-lp|mip-lp> <threads>
+// [norestart|long]`: a bilevel instance through the Beers solver.
 int childKkt(const std::string& mask, const std::string& path,
-             const std::string& mode, int threads) {
+             const std::string& mode, int threads,
+             const std::string& variant = "") {
+  const bool restarts = variant != "norestart";
   using Problem = beers::core::KktReformulation;
   using Solver = beers::core::Solver;
   Solver::Options options;
-  options.time_limit(300);
+  options.time_limit(variant == "long" ? 900 : 300);
   options.threads(threads);
+  // The restarts-off control of restart_parallel: without restarts that
+  // tree does not finish in 300 s, and 10 s show it never restarts.
+  if (!restarts) {
+    options.add_highs_option("mip_allow_restart", "false");
+    options.time_limit(10);
+  }
   if (mask != "default") {
     g_handicaps = (unsigned)std::stoul(mask);
     options.add_highs_option("bilevel_node_relaxation", "test-handicapped");
@@ -593,7 +614,7 @@ void dumpOnFailure(const Run& r) {
 // The instances: a KKT instance with a reference optimum
 // (reference_optima.txt) for the serial cases, one whose asynchronous tree
 // arms at four threads, and one whose tree restarts (both mip-lp).
-std::string kktSerial, kktParallel, kktRestart;
+std::string kktSerial, kktParallel, kktRestart, kktRestartParallel;
 const double kKktSerialOptimum = -201.513514;  // general20-20-10-20-20-4
 
 void caseTransparency() {
@@ -836,6 +857,74 @@ void caseRestart() {
   }
 }
 
+// The asynchronous tree's restart (issue #82) through the seam, at two
+// threads.  bmilplib_110_10 (the serial restart case) restarts in the
+// asynchronous tree on some seeds only (2 of 3 at -j 2); K5050W12.KNP under
+// -r mip-lp restarted it at least twice in each of 60 runs of
+// beers_async_tree_restart_stock.  All handicaps only: the trial set
+// (kAllWithTrials) weakens the bounds, and on this instance at -j 2 its
+// trees took 92-212 s (0.4-0.8M nodes) against the 300 s limit.  With all
+// handicaps about one run in 20 takes 110-150 s: four restarts, the last
+// rebuild unchanged (no more restarts), then a tree of ~0.9M nodes; the
+// restarted runs therefore get 900 s ("long").
+void caseRestartParallel() {
+  const std::string inst = "\"" + kktRestartParallel + "\" mip-lp ";
+  const Run d = runChild("kkt default " + inst + "1");
+  // A fanned-out asynchronous tree (more than one worker) that ended in a
+  // restart; -V prints one [async-tree] line per tree.
+  const std::regex async_restart(
+      "\\n\\[async-tree\\] workers=([2-9]|[1-9][0-9]+) [^\\n]*\\) restart\\n");
+  const std::regex async_tree("\\n\\[async-tree\\] workers=([2-9]|[1-9][0-9]+) ");
+  for (unsigned mask : {(unsigned)kAllHandicaps}) {
+    const std::string what =
+        "asynchronous restart, handicaps " + std::to_string(mask);
+    const Run h = runChild("kkt " + std::to_string(mask) + " " + inst +
+                               "2 long",
+                           "BEERS_VERBOSE=1");
+    beers_test::check(d.result["status"] == "Optimal" &&
+                          h.result["status"] == "Optimal" &&
+                          sameObjective(h.value("objective"),
+                                        d.value("objective")),
+                      what + ": the default's -j 1 optimum " +
+                          d.result["objective"] + ", got " +
+                          h.result["status"] + " " + h.result["objective"]);
+    beers_test::check(std::regex_search(h.out, async_restart),
+                      what + ": a fanned-out asynchronous tree restarted");
+    beers_test::check(h.count("late_clones") > 0,
+                      what + ": a restarted root's tree fanned out through "
+                             "the seam (" +
+                          h.result["late_clones"] + " of " +
+                          h.result["clones"] + " clones)");
+    beers_test::check(h.count("creates_before_root") == 0 &&
+                          h.count("creates") >= 2,
+                      what + ": the factory ran only from a solved root (" +
+                          h.result["creates"] + " calls, " +
+                          h.result["creates_before_root"] + " before it)");
+    beers_test::check(h.count("generations") >= 2,
+                      what + ": instances built from " +
+                          h.result["generations"] + " root generations");
+    beers_test::check(h.count("stale_calls") == 0,
+                      what + ": no instance called after its generation "
+                             "ended (" +
+                          h.result["stale_calls"] + ")");
+    dumpOnFailure(h);
+  }
+  // Control: restarts off.  The same run fans out and never restarts, so
+  // every check above that needs a restart would fail.
+  const Run c = runChild("kkt " + std::to_string((unsigned)kAllHandicaps) +
+                             " " + inst + "2 norestart",
+                         "BEERS_VERBOSE=1");
+  beers_test::check(std::regex_search(c.out, async_tree) &&
+                        !std::regex_search(c.out, async_restart) &&
+                        c.out.find("Restarting search") == std::string::npos,
+                    "control, restarts off: the tree fans out and never "
+                    "restarts");
+  beers_test::check(c.count("generations") == 1 && c.count("late_clones") == 0,
+                    "control, restarts off: one root generation (" +
+                        c.result["generations"] + "), no late clones");
+  dumpOnFailure(c);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -849,18 +938,21 @@ int main(int argc, char** argv) {
     if (std::string(argv[2]) == "leaf")
       return childLeaf(argv[3], argc > 4 ? std::atoi(argv[4]) : 12);
     if (std::string(argv[2]) == "kkt" && argc >= 7)
-      return childKkt(argv[3], argv[4], argv[5], std::atoi(argv[6]));
+      return childKkt(argv[3], argv[4], argv[5], std::atoi(argv[6]),
+                      argc >= 8 ? argv[7] : "");
     return 2;
   }
   if (argc < 5) {
     std::cerr << "usage: " << argv[0]
-              << " transparency|correctness|parallel|restart <serial> "
-                 "<parallel> <restart>\n";
+              << " transparency|correctness|parallel|restart|"
+                 "restart_parallel <serial> <parallel> <restart> "
+                 "[<restart-parallel>]\n";
     return 2;
   }
   kktSerial = argv[2];
   kktParallel = argv[3];
   kktRestart = argv[4];
+  if (argc > 5) kktRestartParallel = argv[5];
   const std::string which = argv[1];
   if (which == "transparency")
     caseTransparency();
@@ -870,6 +962,8 @@ int main(int argc, char** argv) {
     caseParallel();
   else if (which == "restart")
     caseRestart();
+  else if (which == "restart_parallel" && !kktRestartParallel.empty())
+    caseRestartParallel();
   else
     return 2;
   return beers_test::failures ? 1 : 0;
