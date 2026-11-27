@@ -281,8 +281,8 @@ Rejected:
 * *The pure-pair incumbent trigger in this loop* (its pre-phase and its
   pauses): measured mixed, measured_negatives.md.
 
-ctest `beers_async_tree_restart_stock` (K5050W12.KNP, `-r mip-lp -j 2
---parallel-tree`: at least one asynchronous tree must end in a restart and
+ctest `beers_async_tree_restart_stock` (K5050W12.KNP, `-r mip-lp -j 2`,
+the parallel tree by default: at least one asynchronous tree must end in a restart and
 the run must find the `-j 1` optimum; control: `mip_allow_restart=false`
 fans out and never restarts).  30 runs on motherbase, 15 of them three at a
 time: 30 passed, every run restarted the asynchronous tree at least twice.
