@@ -1025,8 +1025,11 @@ void HighsMipSolverData::startSymmetryDetection(
   }
   detectSymmetries = symData->symDetection.initializeDetection();
   if (symData->symDetection.wasStopped())
+    // the same separators as the lines of finishSymmetryDetection
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "Symmetry detection stopped at the time limit\n");
+                 "\nSymmetry detection stopped at the time limit%s",
+                 mipsolver.model_->bilevel_.from_bilevel_driver() ? "\n"
+                                                                  : "\n\n");
 
   if (detectSymmetries) {
     taskGroup.spawn([&]() {
@@ -1049,7 +1052,9 @@ void HighsMipSolverData::finishSymmetryDetection(
     detectSymmetries = false;
     symData.reset();
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "\nSymmetry detection stopped at the time limit\n");
+                 "\nSymmetry detection stopped at the time limit%s",
+                 mipsolver.model_->bilevel_.from_bilevel_driver() ? "\n"
+                                                                  : "\n\n");
     return;
   }
   std::string symmetry_time =
