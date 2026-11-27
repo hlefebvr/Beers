@@ -152,8 +152,9 @@ namespace beers
 
       // RelaxationMode::LP_LP is the solver's relaxation.  MIP_LP (the
       // leader keeps its integrality) is internal and experimental: no
-      // primal heuristics (issue #104).  Every later test of the mode is
-      // `== LP_LP` or `!= LP_LP`, so the constructor admits LP_LP, MIP_LP only under
+      // primal heuristics when the leader has integer columns (issue
+      // #104).  Every later test of the mode is `== LP_LP` or `!= LP_LP`,
+      // so the constructor admits LP_LP, MIP_LP only under
       // mip_lp_allowed(), and nothing else: it throws a DefaultException
       // with relaxation_refusal() before the instance load.  The CLI checks
       // first for a plain usage error.
@@ -627,6 +628,9 @@ namespace beers
 
       bool hpr_model_is_sane();
 
+      // Relaxes the integrality the mode drops (lp-lp: both levels, mip-lp:
+      // the follower) and records in leader_integer_cols_ how many leader
+      // columns stay integer.
       void relax_all_vars();
 
       // ---------------------------------------------------------------------
@@ -804,6 +808,12 @@ namespace beers
       print_heuristics_summary() const;
 
       RelaxationMode relaxation_mode_;
+      // Leader columns relax_all_vars left integer: 0 under lp-lp, the
+      // leader's integer and binary columns under mip-lp.  Counted before
+      // enable_sd_exact_mode, whose binarization is the same in both modes.
+      // Zero makes the mip-lp model the lp-lp model, so
+      // setup_root_heuristics gates on it rather than on the mode.
+      Index leader_integer_cols_ = 0;
 
 
     }; // class KktReformulation

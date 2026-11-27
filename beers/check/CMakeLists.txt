@@ -225,10 +225,32 @@ if(BUILD_BEERS)
             --require "^  SD root block .*aggregated row derived.*[1-9] corner rows? appended"
             --require "^.pair-restart. #1 "
             --require "^  Solution status +feasible")
+  # The mip-lp heuristic gate (KktReformulation::setup_root_heuristics,
+  # issue #104; heuristics.md): a leader without integer columns makes the
+  # mip-lp model the lp-lp model, so the root heuristics run (h80x6320d has
+  # a continuous leader); with integer leader columns they stay off
+  # (bmilplib_110_10, the matched control: its lp-lp run has the table).
+  _beers_test(beers_h80x6320d_0_100 "benchmark-mixed-integer/h80x6320d_0_100" 20
+            "_miplp_heuristics_on"
+            --relaxation mip-lp --threads 1 --solver-arg=-V
+            --require "^  Relaxation +mip-lp$"
+            --require "^[[]heuristics[]] enabled under mip-lp: the leader has no integer columns$"
+            --require "^  Heuristics +objective"
+            --require "^ +[*]? +Completion +[0-9]"
+            --forbid  "disabled [(]mip-lp with")
+  _beers_test(beers_bmilplib_110_10 "benchmark-mixed-integer/bmilplib_110_10" 15
+            "_miplp_heuristics_off"
+            --relaxation mip-lp --threads 1 --solver-arg=-V
+            --require "^  Relaxation +mip-lp$"
+            --require "^[[]padm-root[]] disabled [(]mip-lp with 110 integer leader columns[)]$"
+            --forbid  "^  Heuristics +objective"
+            --forbid  "enabled under mip-lp")
   # -r mip-lp is internal (BEERS_ALLOW_MIP_LP, solver_options.md).
   set_tests_properties(
     beers_miblp_20_15_50_0110_10_10_miplp_restarts_highs_bnb
     beers_general20-20-10-20-20-4_miplp_sd_parallel_restart_highs_bnb
+    beers_h80x6320d_0_100_miplp_heuristics_on_highs_bnb
+    beers_bmilplib_110_10_miplp_heuristics_off_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
 
   # The relaxation gate (KktReformulation::mip_lp_allowed): -r mip-lp
@@ -554,11 +576,20 @@ if(BUILD_BEERS)
   # thread replays them at the asynchronous loop's pauses and at the barrier
   # loop's round tops.  Before, the hook saw only the serial pre-phase's
   # points.  Each mode has a -j 1 control (node calls, nothing deferred).
+  # Neither mode depends on wall time: both end on a node limit, and
+  # BEERS_TICKS_PER_SEC=1e6 makes the async run's pauses come from the
+  # incumbents its workers find (issue #116; the 5 s wall heartbeat only
+  # adds pauses on a slow machine).  So the async case needs no
+  # RESOURCE_LOCK beers_user_heur_cpu: a loaded machine slows it down but
+  # cannot fail it.  PROCESSORS 2 tells ctest -j that its -j 2 run keeps two
+  # threads busy; it schedules, it does not reserve CPUs against other
+  # processes.
   foreach(_mode IN ITEMS async barrier)
     add_test(NAME "beers_node_hook_parallel_${_mode}"
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_hook_parallel.py"
                      ${_mode} "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
   endforeach()
+  set_tests_properties(beers_node_hook_parallel_async PROPERTIES PROCESSORS 2)
 
   # The three feature controls that have no former variable, each switched
   # off, must keep the reference optimum: the complementarity tightening in
@@ -1105,9 +1136,25 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-scan-work PRIVATE cxx_std_17)
   set_target_properties(beers-test-scan-work PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_scan_work COMMAND beers-test-scan-work)
+  # The objective clique partition walks an index of each pivot's cliques
+  # when that is cheaper than querying the remaining variables (issue #86).
+  # Compares it with a kept copy of the query-only routine on random clique
+  # tables: same variable order, partition starts and query count.  Also
+  # checks the time-limit stop of #85 directly: a limit that has run out
+  # gives the trivial partition, no limit the full one.
+  add_executable(beers-test-clique-partition TestCliquePartition.cpp)
+  target_link_libraries(beers-test-clique-partition PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-clique-partition PRIVATE cxx_std_17)
+  set_target_properties(beers-test-clique-partition PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_clique_partition COMMAND beers-test-clique-partition)
   # The objective clique partition stops at the time limit
-  # (HighsCliqueTable::cliquePartition); without the check this solve overran
-  # its 2 s limit by minutes, so the timeout catches a regression.
+  # (HighsCliqueTable::cliquePartition).  Asserts kTimeLimit, a wall time
+  # within 8 s + 5 s, and that the stop came inside runSetup (no presolve
+  # time-limit stop in the log, no simplex iteration).  The 360000-binary
+  # chain is sized so the unchecked partition, whose cost is now its
+  # re-sorts (issue #86 removed the quadratic queries), runs 15x the 13 s
+  # bound on a loaded Xeon box (204 s) while presolve takes 1.4 s there;
+  # without the check the overrun assertion or the 60 s timeout fails.
   add_executable(beers-test-clique-partition-time-limit
     TestCliquePartitionTimeLimit.cpp)
   target_link_libraries(beers-test-clique-partition-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)

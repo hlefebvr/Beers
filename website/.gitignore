@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.astro/
+# written by scripts/prepare.mjs from beers/docs at build time
+src/generated/

@@ -1,0 +1,107 @@
+---
+import Base from "../layouts/Base.astro";
+import options from "../generated/options.json";
+import { taps, groups } from "../data/taps.js";
+import { flags, exitCodes } from "../data/site.js";
+
+// Options come from beers/docs/solver_options.md (scripts/prepare.mjs); the notes from taps.js.
+const rows = options.map((o) => ({
+  ...o,
+  group: taps[o.name]?.group ?? "More taps",
+  what: taps[o.name]?.what ?? o.summary,
+  evidence: taps[o.name]?.evidence,
+}));
+const used = groups.filter((g) => rows.some((r) => r.group === g));
+rows.sort((a, b) => used.indexOf(a.group) - used.indexOf(b.group));
+---
+<Base title="Tap list" description="Every Beers feature switch with its default, its value in the literature preset, and the evidence for it. Presets, command-line flags and exit codes.">
+  <section class="page">
+    <div class="wrap stack">
+      <div class="sec-head">
+        <div class="eyebrow">Options</div>
+        <h1 class="page-title">Tap list</h1>
+        <p class="lede">Every feature has a switch named <code>bilevel_&lt;feature&gt;</code>. Set it with <code>-o name=value</code>, an options file or a preset. Defaults are what we pour. This list is generated from <code>beers/docs/solver_options.md</code>, which has the full detail.</p>
+      </div>
+
+      <div>
+        <div class="sec-head"><h2>House blends</h2></div>
+        <div class="blends">
+          <div class="blend">
+            <div class="name">House pour</div>
+            <p>The shipped defaults: pair propagation, λ-probing, root probing, complementarity root cuts, the full root heuristic stack and λ-cleanup. Each one's evidence is on its tap below.</p>
+            <code>beers -i inst</code>
+          </div>
+          <div class="blend">
+            <div class="name">The Classic</div>
+            <p>The setup the literature describes, for fair comparisons: PADM as the only heuristic, no probing or propagation, no complementarity cuts, no restarts, and branching on the node LP point.</p>
+            <code>beers -i inst --preset literature</code>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="tools">
+          <label for="tapSearch" class="sr-only">Search options</label>
+          <input id="tapSearch" type="search" placeholder="Search taps, e.g. probing, PADM, cuts" autocomplete="off">
+          <div class="groups" id="tapGroups" role="group" aria-label="Filter by group">
+            <button type="button" data-g="All" aria-pressed="true">All</button>
+            {used.map((g) => <button type="button" data-g={g} aria-pressed="false">{g}</button>)}
+          </div>
+        </div>
+        <div class="taps" id="taps">
+          {rows.map((t) => (
+            <div class="tap" data-group={t.group} data-text={`${t.name} ${t.what} ${t.group}`.toLowerCase()}>
+              <div class="nm">{t.name}</div>
+              <div class="meta">{t.type}, default <b>{t.default}</b>{t.literature && `, classic ${t.literature}`}</div>
+              <div class="what">{t.what}</div>
+              {t.evidence && <div class="ev">Evidence: {t.evidence}</div>}
+            </div>
+          ))}
+        </div>
+        <p class="empty" id="tapsEmpty" hidden>Nothing on tap matches that.</p>
+      </div>
+
+      <div>
+        <div class="sec-head"><h2>Behind the bar</h2><p class="note">The command-line flags you will reach for most. <code>beers --help</code> lists all of them.</p></div>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Flag</th><th>Default</th><th>Does</th></tr></thead>
+          <tbody>{flags.map(([f, d, w]) => <tr><td><code>{f}</code></td><td>{d && <code>{d}</code>}</td><td>{w}</td></tr>)}</tbody>
+        </table></div>
+      </div>
+
+      <div id="exit-codes">
+        <div class="sec-head"><h2>Last call codes</h2><p class="note">What <code>beers</code> returns to your shell. Treat 0, 2, 3 and 7 as "the solver ran and reported"; 4 means it ran but has no trustworthy answer.</p></div>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Code</th><th>At the bar</th><th>Meaning</th></tr></thead>
+          <tbody>{exitCodes.map(([c, n, m]) => <tr><td class="exit-code">{c}</td><td class="exit-name">{n}</td><td>{m}</td></tr>)}</tbody>
+        </table></div>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<script>
+  const search = document.getElementById("tapSearch");
+  const groupsEl = document.getElementById("tapGroups");
+  const rows = [...document.querySelectorAll("#taps .tap")];
+  const empty = document.getElementById("tapsEmpty");
+  let group = "All";
+  function apply() {
+    const q = search.value.trim().toLowerCase();
+    let shown = 0;
+    for (const r of rows) {
+      const ok = (group === "All" || r.dataset.group === group) && (!q || r.dataset.text.includes(q));
+      r.hidden = !ok;
+      if (ok) shown++;
+    }
+    empty.hidden = shown > 0;
+  }
+  search.addEventListener("input", apply);
+  groupsEl.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    group = b.dataset.g;
+    for (const x of groupsEl.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x === b));
+    apply();
+  });
+</script>

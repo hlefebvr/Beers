@@ -1,0 +1,55 @@
+---
+import Base from "../layouts/Base.astro";
+import { intro, phases, flowDoc } from "../data/brewed.js";
+import { decisions } from "../data/site.js";
+const stepCount = phases.reduce((a, p) => a + p.steps.length, 0);
+---
+<Base title="How it's brewed" description="What runs when inside Beers, in order, from instance file to certified answer, and the design decisions behind it.">
+  <section class="page">
+    <div class="wrap stack">
+      <div class="sec-head">
+        <div class="eyebrow">From file to answer</div>
+        <h1 class="page-title">How it's brewed</h1>
+        <p class="lede">{phases.length} stages and {stepCount} steps, in the order the solver runs them. The full step-by-step version, with every rule and threshold, is <a href={flowDoc}>in the repository</a>.</p>
+      </div>
+
+      <div class="prose brew-intro">
+        {intro.map((p) => <p set:html={p} />)}
+        <div class="pairs">
+          <div class="pair"><h3>Row pair (row<sub>i</sub>, λ<sub>i</sub>)</h3><p>One per follower inequality row. Enforces λ<sub>i</sub> · (b<sub>i</sub> − C<sub>i</sub>x − D<sub>i</sub>y) = 0. The primal side is the row's own residual: no slack column, no defining row.</p><p class="branch"><span>child A: pin the row active</span><span>child B: λ<sub>i</sub> := 0</span></p></div>
+          <div class="pair"><h3>Column pair (y<sub>j</sub>, µ<sub>j</sub>)</h3><p>One per finite follower variable bound. Enforces µ<sub>j</sub> · (y<sub>j</sub> − l<sub>j</sub>) = 0, mirrored for the upper bound, measured against y<sub>j</sub>'s own bound.</p><p class="branch"><span>child A: pin y<sub>j</sub> at its bound</span><span>child B: µ<sub>j</sub> := 0</span></p></div>
+        </div>
+      </div>
+
+      <div class="phases">
+        {phases.map((p, i) => (
+          <div class="phase" id={p.id}>
+            <div class="phase-head">
+              <div class="note">{i + 1}.</div>
+              <div class="stage">{p.stage}</div>
+              <div class="real">{p.real}</div>
+            </div>
+            <div class="steps">
+              {p.steps.map((s) => (
+                <div class="step step-static">
+                  <span class="step-title"><h3 set:html={s.name} /></span>
+                  <span class="gist" set:html={s.gist} />
+                </div>
+              ))}
+              {p.docs && (
+                <p class="phase-docs">Details: {p.docs.map(([label, href], k) => <>{k > 0 && " · "}<a href={href}>{label}</a></>)}</p>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div>
+        <div class="sec-head"><h2>House rules</h2><p class="lede">What Beers promises, and where it draws the line.</p></div>
+        <div class="decisions">
+          {decisions.map(([h, p]) => <div class="decision"><h3>{h}</h3><p set:html={p} /></div>)}
+        </div>
+      </div>
+    </div>
+  </section>
+</Base>

@@ -107,7 +107,7 @@ flip on timing alone, and you need to be able to tell that apart from a wiring e
   reason there are several.
 * `beers/docs/heuristics.md` — the engines, the gates, and the measured verdicts behind
   each default. Read the budget-redesign section before touching a budget.
-* `beers/docs/architecture_flow.html` — the flow as documented, including the engine
+* `beers/docs/solver_flow.md` — the flow as documented, including the engine
   order this refactor must preserve. Update it if a name changes.
 
 Establish the current behaviour yourself rather than trusting this list.

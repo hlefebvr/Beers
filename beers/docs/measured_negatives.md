@@ -484,6 +484,17 @@ interval arithmetic is starved. Probing fires (55 commits on one interdiction in
 first technique to fire there at all) without resolving pairs or improving solves. The unlock
 is finite λ upper bounds, not a better probing rule.
 
+**Choosing duals on the optimal face for reduced-cost fixing: zero opportunity (2026-09-17).**
+The idea: pick the dual on the optimal face that maximises the open pair columns' reduced costs,
+so the probe's reduced-cost fixing fires more. A census on xuLarge800-2,
+bmilplib_410_8, interKP-400-100-8-3 and eil33 found no open pair side that is nonbasic with a
+zero dual: every open side is either already satisfied by the LP point (no reduced-cost argument
+exists for any dual) or basic. Dual columns carry zero cost, so the λ := 0 side is never
+nonbasic at its far bound. Opportunity appeared only on nursesched-sprint02, weish10 and
+K5020W20. The census instrument, `HBS_PROBE_RCDIAG`, lives on the unmerged branch
+`probe-degenerate-redcost` (commit 5e2755840), not on main. Measure the opportunity before
+building the mechanism.
+
 **Node-LP block decomposition: rejected.** Warm dual simplex already reclaims the benefit, and
 the block coupling anti-correlates with tree hardness.
 
@@ -532,6 +543,26 @@ measurement of current code — but it is the reason the mechanism is opt-in. (T
 since been deleted, `93a32d42ea`, 2026-11-08; `solver_options.md` lists it under Removed options.)
 
 ### Heuristics
+
+**`mip-lp`-aware primal heuristics: not built (2026-11-27,
+[issue #104](https://github.com/thkleinert/Beers/issues/104)).** The heuristics are written
+for the `lp-lp` model; under the internal `-r mip-lp` they stay off when the leader has
+integer columns. Measured from existing campaign logs (434 instances, `-r mip-lp -t 300 -j 1`,
+build 30022cd76c, matched `lp-lp` reference): 213 unsolved, of which 63 ran the tree without an
+incumbent and 8 found the first one after 150 s. An incumbent would not close them. The 38
+instances without integer leader columns are a natural experiment (the `mip-lp` model is the
+`lp-lp` model there): `lp-lp` with heuristics solves the same 19 as `mip-lp` without them.
+60 of the 63 incumbent-less runs are MIPLIB-derived leaders with thousands of binaries, and for
+9 of them the `lp-lp` optimum already lies above the run's dual bound. The 129 runs with an early
+incumbent and a large gap sit in families `lp-lp` solves outright: the blocker there is the
+tree that leader integrality adds. What did ship: the gate now keys on integer leader columns
+instead of the mode, so a leader without them gets the `lp-lp` heuristics
+([heuristics.md](heuristics.md#mip-lp-heuristics-issue-104)). Reopen if `mip-lp` becomes
+user-facing; if seeding the 71 instances with the best known `mip-lp` primal as an objective
+cutoff solves about 5 more; or if a later campaign shows well above 70 runs without an early
+incumbent. If reopened, start with PADM in `MIP_LP` mode (its leader block becomes a MIP), then
+integer-aware completion and rounding: on the incumbent-less runs, `lp-lp`'s first incumbent
+came from completion in 22, PADM in 15 and dual vertex search in 9.
 
 **The PADM improvement round is inert on interdiction, and raising the penalty cannot fix
 it.** Across 277 root-PADM attempts on an assignment-interdiction family, every one did

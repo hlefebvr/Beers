@@ -1,0 +1,85 @@
+---
+import Base from "../layouts/Base.astro";
+// Placeholders (the benchmark colleague, machine specs) are marked .ph.
+// Each brewer has a house beer: a pun on their own work.
+const brewers = [
+  { name: "Thomas Kleinert", url: "https://thomaskleinert.com", photo: "/staff/thomas-kleinert.webp", initials: "TK", beer: "Branch & Bock" },
+  { name: "Henri Lefebvre", url: "https://henrilefebvre.com", photo: "/staff/henri-lefebvre.webp", initials: "HL", beer: "idol IPA" },
+  { name: "Martin Schmidt", url: "https://martin-schmidt.science", photo: "/staff/martin-schmidt.webp", initials: "MS", beer: "PADM Pils" },
+];
+---
+<Base title="Bar staff" description="The people who build Beers, who run its benchmarks, and the HiGHS project it is built on. How to contribute.">
+  <section class="page">
+    <div class="wrap stack">
+      <div class="sec-head">
+        <div class="eyebrow">Contributors</div>
+        <h1 class="page-title">Bar staff</h1>
+        <p class="lede">The people who brew Beers, the people who taste every batch, the brewery it is built on, and how to give them credit.</p>
+      </div>
+      <div>
+        <h2 style="font-size:1.5rem;margin-bottom:18px">Brewers</h2>
+        <div class="people">
+          {brewers.map((b) => (
+            <div class="person brewer">
+              <div class="mat">
+                <svg class="cap" viewBox="0 0 22 9" aria-hidden="true"><path d="M1.5 8 C1 3.5 6 2.5 8 4.5 C10 2 15 2.5 15.5 5 C19 3.5 22 6.5 20.5 8 Z" fill="var(--foam)" stroke="var(--foam-edge)" stroke-width="0.5"/></svg>
+                {b.photo ? <img src={b.photo} alt={b.name} width="128" height="128" loading="lazy" /> : <span class="initials" aria-hidden="true">{b.initials}</span>}
+                <span class="house">{b.beer}</span>
+              </div>
+              <h3>{b.name}</h3>
+              <a class="home" href={b.url}>{b.url.replace(/^https?:\/\//, "")}</a>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div>
+        <h2 style="font-size:1.5rem;margin-bottom:18px">Tasters</h2>
+        <div class="people">
+          <div class="person"><h3>Benchmark runs</h3><div class="role">Runs every tagged release on the reference machine</div><div class="ph">Name goes here</div></div>
+          <div class="person"><h3>Reference machine</h3><div class="role">The fixed hardware behind every number in Brewing history</div><div class="ph">CPU, memory and OS go here</div></div>
+        </div>
+      </div>
+      <div class="prose">
+        <h2 style="font-size:1.5rem">The brewery</h2>
+        <p>Beers is a fork of <a href="https://github.com/ERGO-Code/HiGHS">HiGHS</a> by Julian Hall, Ivet Galabova, Qi Huangfu, Leona Gottwald, Michael Feldmeier and contributors. The LP, presolve and MIP machinery underneath is theirs; the fork's changes to it are listed in <code>UPSTREAM_DIFF.md</code>.</p>
+      </div>
+      <div id="cite">
+        <h2 style="font-size:1.5rem">Raise a glass</h2>
+        <p class="lede" style="margin-bottom:18px">If Beers helped your work, cite the report. Beers is MIT licensed, as HiGHS is.</p>
+        <div class="split">
+        <div style="display:grid;gap:12px">
+          <h3 style="font-size:1.1rem">Beers</h3>
+          <div class="bib"><pre>@techreport&#123;beers,
+  author      = &#123;Kleinert, Thomas and Lefebvre, Henri
+                 and Schmidt, Martin&#125;,
+  title       = &#123;(title once submitted)&#125;,
+  institution = &#123;(institution)&#125;,
+  year        = &#123;2027&#125;,
+  url         = &#123;(preprint link)&#125;
+&#125;</pre></div>
+        </div>
+        <div style="display:grid;gap:12px">
+          <h3 style="font-size:1.1rem">Brewed on HiGHS</h3>
+          <p class="lede" style="font-size:1rem">If you use the underlying solver, cite upstream HiGHS too:</p>
+          <div class="bib"><pre>@article&#123;huangfu2018,
+  author  = &#123;Huangfu, Q. and Hall, J. A. J.&#125;,
+  title   = &#123;Parallelizing the dual revised
+             simplex method&#125;,
+  journal = &#123;Mathematical Programming Computation&#125;,
+  volume  = &#123;10&#125;,
+  number  = &#123;1&#125;,
+  pages   = &#123;119--142&#125;,
+  year    = &#123;2018&#125;,
+  doi     = &#123;10.1007/s12532-017-0130-5&#125;
+&#125;</pre></div>
+        </div>
+      </div>
+      </div>
+      <div class="decisions">
+        <div class="decision"><h3>Pull up a stool</h3><p>Contributions are welcome. Branch off <code>main</code>, keep one logical change per commit, and run <code>ctest --test-dir build -R beers</code> before opening a pull request.</p></div>
+        <div class="decision"><h3>Bring numbers</h3><p>A performance change needs an A/B run with only that change switched, on a benchmark subset, with wrong answers checked. Use several seeds where trees are noisy.</p></div>
+        <div class="decision"><h3>Mind the conventions</h3><p>Follower rows are stored as ≤ (the loader negates ≥ rows) and the follower objective is stored as maximize, so read every sign test taken from the literature with both in mind. Leader rows never enter a follower certificate; leader variable boxes may.</p></div>
+      </div>
+    </div>
+  </section>
+</Base>
