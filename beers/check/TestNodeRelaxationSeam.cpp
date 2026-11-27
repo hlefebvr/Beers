@@ -122,6 +122,11 @@ struct Counters {
   // integer column instead of recovering it.
   std::atomic<long long> open_leaves{0};
   std::atomic<long long> leaf_integer_branches{0};
+  // Dual reductions asked for at a node whose joint LP objective already
+  // passes the upper limit (a bound weaker than the LP objective lets it
+  // through the prune), and the bound changes they made (issue #128).
+  std::atomic<long long> reductions_past_limit{0};
+  std::atomic<long long> reductions_past_limit_changes{0};
   std::mutex mutex;
   std::set<long long> generations;
 };
@@ -270,7 +275,17 @@ class HandicappedNodeRelaxation : public NodeRelaxation {
   }
   void reduceDomainWithDuals(
       const beers::DualReductionContext& context) override {
-    if (!hidden()) inner_->reduceDomainWithDuals(context);
+    if (hidden()) return;
+    HighsLpRelaxation* lp = inner_->jointLp();
+    const bool past_limit =
+        lp && lp->getObjective() > context.upper_limit;
+    const size_t before = context.localdom.getDomainChangeStack().size();
+    inner_->reduceDomainWithDuals(context);
+    if (past_limit) {
+      ++g_counters.reductions_past_limit;
+      g_counters.reductions_past_limit_changes +=
+          (long long)(context.localdom.getDomainChangeStack().size() - before);
+    }
   }
   void boundConflict(const beers::ConflictContext& context) override {
     if (!hidden()) inner_->boundConflict(context);
@@ -395,7 +410,11 @@ void printCounters() {
             << "RESULT worse_trials=" << g_counters.worse_trials << "\n"
             << "RESULT open_leaves=" << g_counters.open_leaves << "\n"
             << "RESULT leaf_integer_branches="
-            << g_counters.leaf_integer_branches << "\n";
+            << g_counters.leaf_integer_branches << "\n"
+            << "RESULT reductions_past_limit="
+            << g_counters.reductions_past_limit << "\n"
+            << "RESULT reductions_past_limit_changes="
+            << g_counters.reductions_past_limit_changes << "\n";
 }
 
 // ---- the children ---------------------------------------------------------
@@ -801,6 +820,17 @@ void caseParallel() {
                             h.result["clones"] + ")");
       beers_test::check(h.count("stale_calls") == 0,
                         what + ": no call after a generation ended");
+      // The very weak bound lets nodes whose joint LP objective passes the
+      // upper limit reach the dual reductions; the default relaxation must
+      // add no bound change there (issue #128: a negative redcost gap).
+      if (mask & kVeryWeakBound)
+        beers_test::check(h.count("reductions_past_limit") > 0,
+                          what + ": dual reductions past the upper limit "
+                                 "were asked for (" +
+                              h.result["reductions_past_limit"] + ")");
+      beers_test::check(h.count("reductions_past_limit_changes") == 0,
+                        what + ": no bound change past the upper limit (" +
+                            h.result["reductions_past_limit_changes"] + ")");
       dumpOnFailure(h);
     }
   }
