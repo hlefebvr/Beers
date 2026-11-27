@@ -48,6 +48,8 @@ def main():
     args = ap.parse_args()
     env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1",
                BEERS_LP_NODE_LP_REPORT="1")
+    if args.relaxation == "mip-lp":
+        env["BEERS_ALLOW_MIP_LP"] = "1"  # internal relaxation (solver_options.md)
     cmd = [args.solver, "-i", args.instance, "-r", args.relaxation,
            "-t", "%g" % args.time_limit, "-j", str(args.threads),
            "-o", "bilevel_simplex_solver=" + args.simplex_solver]

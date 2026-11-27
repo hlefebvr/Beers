@@ -972,6 +972,8 @@ if(BUILD_BEERS)
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum -165.947368 --solver-arg=-V
             --require "^ +cold: [0-9]+ offered, [1-9][0-9]* answered, 0 unanswered")
+  set_tests_properties(beers_lp_cold_solves_miblp_20_15_50_0110_10_10_mip-lp_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
 
   # The split between the built-in simplex and the node-LP engine.  With
   # bilevel_simplex_solver=beers-lp and every per-class control at its
@@ -1003,6 +1005,12 @@ if(BUILD_BEERS)
                 --solver-arg=-V
                 --solver-arg=--simplex --solver-arg=highs
                 --forbid "^  LP routes ")
+      if(_split_relax STREQUAL "mip-lp")  # internal relaxation
+        set_tests_properties(
+          beers_lp_builtin_simplex_${_split_name}_mip-lp_highs_bnb
+          beers_lp_builtin_simplex_${_split_name}_mip-lp_simplex_highs_highs_bnb
+          PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+      endif()
     endforeach()
   endforeach()
   # Two threads: the root LP race runs the root's first solve (on these
@@ -1020,6 +1028,10 @@ if(BUILD_BEERS)
                 --relaxation ${_split_relax} --threads 2 --require-optimal
                 --solver-arg=-V
                 --require "^ +built-in simplex: 0 solves, 0 it$")
+      if(_split_relax STREQUAL "mip-lp")  # internal relaxation
+        set_tests_properties(beers_lp_builtin_simplex_${_split_name}_mip-lp_j2_highs_bnb
+          PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+      endif()
     endforeach()
   endforeach()
 
