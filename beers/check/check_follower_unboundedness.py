@@ -25,6 +25,8 @@ def main():
     # These controls assert phase-wall caps and raw scheduler overrides.
     # Deterministic admission/certificates have separate focused controls.
     env['BEERS_DETERMINISTIC'] = '0'
+    # The mip-lp runs use the internal relaxation (solver_options.md).
+    env['BEERS_ALLOW_MIP_LP'] = '1'
     with tempfile.TemporaryDirectory(prefix='beers-recession-') as tmp:
         root = Path(tmp)
 

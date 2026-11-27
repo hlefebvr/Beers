@@ -303,3 +303,13 @@ tallied per node and summed per solve (`HighsMipSolverData::compl_branch_point_s
 wraps the built-ins to check activation, the point the policy sees, and the fallbacks: a
 wrong-size point, a non-finite point, a false "resolves every pair" claim and a failing
 (unbounded) face LP.
+
+## 8. Backlog
+
+Carried over from the extension list of the former `architecture_flow.html`
+(issue #106); not built or measured.
+
+- **Pseudocosts for row pairs.** Row-active branches carry no pseudocost
+  history: the `pseudocost` and `probe` rules score a row pair by max-product
+  (`complBranchScorePseudocost` in `HighsComplementarityBranching.cpp`), and
+  the pseudocost store is indexed by columns.

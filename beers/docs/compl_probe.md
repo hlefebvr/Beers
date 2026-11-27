@@ -1376,3 +1376,17 @@ every subsequent node LP) and not only its violation and age.
 interKP-500-100-4-2 is a clean reproducer and nursesched-sprint02 is the
 control where the same mechanism is strongly positive.  A dedicated branch
 is the right place (owner decision 2026-09-17).
+
+# Backlog
+
+Carried over from the extension list of the former `architecture_flow.html`
+(issue #106); not built or measured.
+
+- **Refuted sides' dual proofs as global cuts.** A refuted side's dual proof
+  is valid for every improving solution. Today the probe harvests these
+  proofs and applies each once as FBBT against the global domain
+  (`HighsMipSolverData::applyProbeProofFBBT`); the rows themselves never
+  reach the cut pool. The other half of the original item, a root lower
+  bound from the probe's side LPs, is built: the improving-solution bound
+  (`compl_probe_improving_lb_`) is folded into every
+  `HighsMipSolverData::updateLowerBound`.

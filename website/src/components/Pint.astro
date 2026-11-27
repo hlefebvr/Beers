@@ -1,0 +1,31 @@
+---
+// A pint, as decoration. It carries no labels until a picture is found that
+// also shows the follower's answer feeding back to the leader.
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const bubbles = Array.from({ length: 26 }, () => ({
+  x: (92 + rnd() * 136).toFixed(1),
+  y: (345 + rnd() * 20).toFixed(1),
+  r: (1.6 + rnd() * 3.2).toFixed(1),
+  d: (4 + rnd() * 5).toFixed(2),
+  delay: (-rnd() * 9).toFixed(2),
+}));
+---
+<svg class="pint" viewBox="30 30 260 345" role="img" aria-label="A pint of beer with a foam head.">
+  <defs>
+    <clipPath id="glassclip"><path d="M60 90 L82 350 Q84 362 96 362 H224 Q236 362 238 350 L260 90 Z"/></clipPath>
+    <linearGradient id="beer" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="var(--amber)" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="var(--amber-ink)"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#glassclip)">
+    <rect x="40" y="132" width="240" height="240" fill="url(#beer)"/>
+    <g>
+      {bubbles.map((b) => <circle class="bubble" cx={b.x} cy={b.y} r={b.r} style={`--d:${b.d}s;--delay:${b.delay}s`} />)}
+    </g>
+    <path d="M40 90 H280 V138 C250 146 230 132 200 140 C170 148 150 132 120 140 C90 147 70 134 40 140 Z" fill="var(--foam)"/>
+  </g>
+  <path d="M54 96 C44 66 80 52 100 66 C110 44 150 40 166 60 C186 38 226 46 230 68 C252 56 280 74 266 96 Z" fill="var(--foam)" stroke="var(--foam-edge)" stroke-width="1.2"/>
+  <path d="M60 90 L82 350 Q84 362 96 362 H224 Q236 362 238 350 L260 90" fill="none" stroke="var(--glass)" stroke-width="3" stroke-linejoin="round"/>
+</svg>

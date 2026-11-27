@@ -1,5 +1,8 @@
 <h1 align="center">
-  🍻 BEERS 🍻<br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="website/public/logo-dark.svg">
+    <img src="website/public/logo-light.svg" alt="BEERS" width="300">
+  </picture><br>
   <sub>A Bilevel Exact and Extensible Research Solver</sub>
 </h1>
 
@@ -51,7 +54,7 @@ An instance is an `.mps.gz` model plus an `.aux` file (the MibS/BOBILib conventi
 the follower's rows, columns and objective); pass the path **without** the extension. Sample
 instances are vendored in [`beers/check/instances`](beers/check/instances).
 
-`beers --help` lists the flags — instance, time limit, thread count, relaxation,
+`beers --help` lists the flags — instance, time limit, thread count,
 branching rule, cut mode, PADM mode, presolve mode. Exit status is meaningful: `0` optimal,
 `1` usage/instance/exception error, `2` infeasible, `3` time limit, `4` numerical trouble,
 `7` memory limit (`5` and `6` are reserved and not produced). `beers --version` prints the
@@ -91,7 +94,7 @@ no optimum rather than merely not to crash.
 
 |  |  |
 |---|---|
-| **How the solver works** | [`beers/docs/architecture_flow.html`](beers/docs/architecture_flow.html) — the flow through the solver, every step tagged custom / vanilla HiGHS / extended. Start here |
+| **How the solver works** | [`beers/docs/solver_flow.md`](beers/docs/solver_flow.md) — the flow through the solver, in the order it runs. Start here |
 | **Module map and documentation index** | [`beers/README.md`](beers/README.md) — one line per module, plus the index of the ~35 design and specification documents |
 | **What the fork changes** | [`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md) — the fork's relationship to upstream, what is bilevel-gated and what is not |
 | **Changes below the MIP layer** | [`beers/docs/lp_groundwork.md`](beers/docs/lp_groundwork.md) — LP/simplex work that affects *every* model, bilevel or not |

@@ -2442,7 +2442,8 @@ HighsSearch::NodeResult HighsSearch::dive(int64_t nodeLim) {
     if (!mipsolver.submip) {
       mipsolver.mipdata_->possiblyQueryExternalSolutionAtNode(
           getCurrentDepth(),
-          inheuristic ? nullptr : relaxation_->lastOutcome().point);
+          inheuristic ? nullptr : relaxation_->lastOutcome().point,
+          lp ? &lp->colValues() : nullptr);
     }
 
     result = branch();

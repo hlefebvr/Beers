@@ -60,6 +60,8 @@ def run(args, options):
                BEERS_LP_NODE_LP_REPORT="1")
     if args.threads > 1:
         env["BEERS_DETERMINISTIC"] = "0"
+    if args.reformulation == "mip-lp":
+        env["BEERS_ALLOW_MIP_LP"] = "1"  # internal relaxation (solver_options.md)
     cmd = [args.solver, "-i", args.instance, "-r", args.reformulation,
            "-t", str(args.time_limit), "-j", str(args.threads)]
     for o in options:

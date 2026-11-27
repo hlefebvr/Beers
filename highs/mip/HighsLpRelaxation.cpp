@@ -1724,7 +1724,7 @@ bool HighsLpRelaxation::rowBoundsLocallyModified() const {
   // DOMAIN's row bounds, not the model's: pair probing pins rows globally
   // (cutoff-conditional, like reduced-cost fixing), and proofs derived under
   // those pins are valid for the remaining search.
-  // (rationale + observed regressions: docs/misc.md)
+  // (rationale + observed regressions: docs/internal/misc.md)
   return rowBoundsLocallyModified(mipsolver.mipdata_->getDomain());
 }
 

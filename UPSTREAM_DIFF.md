@@ -31,7 +31,7 @@ does not restate it — a prose copy of a diff goes stale at every merge, and th
 | | |
 |---|---|
 | What the fork is, and how to build and run it | [`README.md`](README.md) — the repository's own README; upstream's is preserved at [`README_HiGHS.md`](README_HiGHS.md) |
-| The flow through the solver, each step tagged custom / vanilla / extended | [`beers/docs/architecture_flow.html`](beers/docs/architecture_flow.html) |
+| The flow through the solver, step by step | [`beers/docs/solver_flow.md`](beers/docs/solver_flow.md) |
 | Module map, conventions, and the documentation index | [`beers/README.md`](beers/README.md) |
 | The in-tree LP solver against pristine 1.15.1 | [`beers/docs/untuned_lp_side.md`](beers/docs/untuned_lp_side.md) |
 | Other changes below the MIP layer, which affect *every* model | [`beers/docs/lp_groundwork.md`](beers/docs/lp_groundwork.md) |
@@ -125,7 +125,7 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
 
    What is left in the docs needs decisions, not a rename. Three cite the pre-internalization
    wrapper repo's layout — `incl/highs_bilevel/`, `incl/util/model_builder.hpp`,
-   `mps_aux_problem.hpp`, `tests/reference_optima.txt` (`bilevel_internalization_plan.md`,
+   `mps_aux_problem.hpp`, `tests/reference_optima.txt` (`internal/bilevel_internalization_plan.md`,
    `intersection_cuts.md`, `presolve_paper_analysis.md`); three cite a `scripts/` directory
    that is not in this repository (`ll_presolve_spec.md`, `presolve_paper_analysis.md`,
    `solver_options.md`). Both groups are historically accurate where they describe past work,

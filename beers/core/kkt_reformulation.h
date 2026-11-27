@@ -157,8 +157,29 @@ namespace beers
       // Kind of a complementarity pair, in lockstep with compl_pairs_.
       enum class ComplKind { CONSTRAINT, VAR_LB, VAR_UB };
 
+      // RelaxationMode::LP_LP is the solver's relaxation.  MIP_LP (the
+      // leader keeps its integrality) is internal and experimental: no
+      // primal heuristics when the leader has integer columns (issue
+      // #104), a serial-tree rule in the parallel tree (issue #82).  Every
+      // later test of the mode is `== LP_LP` or `!= LP_LP`, so the
+      // constructor admits LP_LP, MIP_LP only under mip_lp_allowed(), and
+      // nothing else: it throws a DefaultException with
+      // relaxation_refusal() before the instance load.  The CLI checks
+      // first for a plain usage error.
       KktReformulation(std::string mps_filename, std::string aux_filename,
                       RelaxationMode relaxation_mode = RelaxationMode::LP_LP);
+
+      // The internal switch for MIP_LP, for development and tests:
+      // BEERS_ALLOW_MIP_LP holding an explicit on-value (1, on, true, yes,
+      // any nonzero integer; beers_env_switch).  It fails closed: unset, an
+      // off-value, the empty string and anything unrecognised refuse.
+      static bool mip_lp_allowed();
+      // Why the constructor refuses `mode` (one line, no line ending), or ""
+      // when it admits it: MIP_LP without the switch (saying so when the
+      // switch's value was not understood); NONE or an out-of-range value
+      // always, since the KKT reformulation needs a continuous follower and
+      // NONE would otherwise run as MIP_LP.
+      static std::string relaxation_refusal(RelaxationMode mode);
 
       ~KktReformulation() = default;
 
@@ -226,7 +247,7 @@ namespace beers
       // strictly worse and the discretionary flag must not suppress it).
       // Deliberately stops one gate short: it does not run
       // build_sd_row_spec() -- erring towards "mandatory" only applies a
-      // valid bound.  (call-site rationale: docs/misc.md)
+      // valid bound.  (call-site rationale: docs/internal/misc.md)
       bool
       sd_exact_gates_pass();
 
@@ -461,8 +482,9 @@ namespace beers
       // hard-killed on 140/434 vs 9) and on SOUNDNESS, proving an invalid
       // optimum on general30-30-30-20-20-9.  The sweep and its separation
       // models are deleted (2026-09), so the box reading is unconditional.
-      // (measurements: docs/sd_lazy_modes.md; the box bounds are only ever
-      // LOOSER than OBBT's, so every facet built from them stays valid)
+      // (measurements: docs/internal/sd_lazy_modes.md; the box bounds are
+      // only ever LOOSER than OBBT's, so every facet built from them stays
+      // valid)
       void
       first_oes_cix_plus_pass(Index n_ll);
 
@@ -576,8 +598,11 @@ namespace beers
       //
       // The consumers are still pre-run -- the SD corners and template
       // facets, and the heuristics' dual spaces, all read these bounds off
-      // the built model before Highs::run().  (open item: the extension
-      // overlay in docs/architecture_flow.html)
+      // the built model before Highs::run().  (open items: the backlog in
+      // docs/ll_presolve_spec.md, section 8; the rest of the extension list
+      // of the old architecture_flow.html went to the backlogs of
+      // sd_architecture.md, compl_probe.md and branching_policies.md,
+      // issue #106)
       // ---------------------------------------------------------------------
       void
       derive_dual_facts();
@@ -611,6 +636,9 @@ namespace beers
 
       bool hpr_model_is_sane();
 
+      // Relaxes the integrality the mode drops (lp-lp: both levels, mip-lp:
+      // the follower) and records in leader_integer_cols_ how many leader
+      // columns stay integer.
       void relax_all_vars();
 
       // ---------------------------------------------------------------------
@@ -788,6 +816,12 @@ namespace beers
       print_heuristics_summary() const;
 
       RelaxationMode relaxation_mode_;
+      // Leader columns relax_all_vars left integer: 0 under lp-lp, the
+      // leader's integer and binary columns under mip-lp.  Counted before
+      // enable_sd_exact_mode, whose binarization is the same in both modes.
+      // Zero makes the mip-lp model the lp-lp model, so
+      // setup_root_heuristics gates on it rather than on the mode.
+      Index leader_integer_cols_ = 0;
 
 
     }; // class KktReformulation

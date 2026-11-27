@@ -22,6 +22,8 @@ from pathlib import Path
 
 solver, root = sys.argv[1], Path(sys.argv[2])
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("BEERS_")}
+# The mixed model runs the internal mip-lp relaxation (solver_options.md).
+ENV["BEERS_ALLOW_MIP_LP"] = "1"
 REPORT = ("Status", "Primal bound", "Dual bound", "Nodes", "LP iterations")
 
 

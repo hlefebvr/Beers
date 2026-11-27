@@ -471,7 +471,7 @@ namespace beers { namespace core {
       // heur_spent_ or to the shared node pool, user runs never count toward
       // the node dry streak, and neither the root pool latch nor
       // node_heur_off_ suppresses one (design record:
-      // docs/user_heuristics_plan.md).
+      // docs/internal/user_heuristics_plan.md).
       struct UserHeuristic
       {
         std::shared_ptr<BilevelHeuristic> h;

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -43,6 +44,34 @@ namespace beers { namespace util {
     const char* v = std::getenv(name);
     if (!v) return default_on;
     return !beers_env_value_off(name, v);
+  }
+
+  /// A fail-closed switch: how a gate that must not open by accident reads
+  /// its variable.  Same vocabulary as beers_env_value_off (case-insensitive
+  /// on/true/yes or a nonzero integer; off/false/no or 0), but an
+  /// unrecognised value is kInvalid instead of ON, and nothing is printed:
+  /// the caller refuses and says why.  Strict: the empty string, any
+  /// leading or trailing whitespace, trailing characters after a number and
+  /// an integer outside the range of long are all kInvalid.
+  enum class EnvSwitch { kUnset, kOff, kOn, kInvalid };
+  inline EnvSwitch beers_env_switch(const char* name)
+  {
+    const char* v = std::getenv(name);
+    if (!v) return EnvSwitch::kUnset;
+    std::string s(v);
+    if (s.empty() || std::isspace((unsigned char)s.front()) ||
+        std::isspace((unsigned char)s.back()))
+      return EnvSwitch::kInvalid;
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return (char)std::tolower(c); });
+    if (s == "off" || s == "false" || s == "no") return EnvSwitch::kOff;
+    if (s == "on" || s == "true" || s == "yes") return EnvSwitch::kOn;
+    char* end = nullptr;
+    errno = 0;
+    const long n = std::strtol(s.c_str(), &end, 10);
+    if (end == s.c_str() + s.size() && errno != ERANGE)
+      return n == 0 ? EnvSwitch::kOff : EnvSwitch::kOn;
+    return EnvSwitch::kInvalid;
   }
 
   /// The -V gate (the app sets/unsets BEERS_VERBOSE from the flag).  ONE
