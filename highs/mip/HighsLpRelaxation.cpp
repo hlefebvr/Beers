@@ -1499,7 +1499,12 @@ bool HighsLpRelaxation::computeDualProof(const HighsDomain& globaldomain,
 
   mipsolver.mipdata_->debugSolution.checkCut(inds.data(), vals.data(),
                                              inds.size(), rhs);
-  if (extractCliques && !mipsolver.mipdata_->parallelLockActive())
+  // Clique extraction writes the shared cliquetable and the live global
+  // domain: never from a side-thread copy (a parallel root-probe worker runs
+  // beside the main thread, and its proofs are folded against a private
+  // baseline, not the live domain).
+  if (extractCliques && !side_thread_mode_ &&
+      !mipsolver.mipdata_->parallelLockActive())
     mipsolver.mipdata_->cliquetable.extractCliquesFromCut(
         mipsolver, inds.data(), vals.data(), inds.size(), rhs);
 
@@ -1628,7 +1633,8 @@ void HighsLpRelaxation::storeDualInfProof() {
       dualproofinds.data(), dualproofvals.data(), dualproofinds.size(),
       dualproofrhs);
 
-  if (!mipsolver.mipdata_->parallelLockActive()) {
+  // Shared state, main thread only (see computeDualProof).
+  if (!side_thread_mode_ && !mipsolver.mipdata_->parallelLockActive()) {
     mipsolver.mipdata_->cliquetable.extractCliquesFromCut(
         mipsolver, dualproofinds.data(), dualproofvals.data(),
         dualproofinds.size(), dualproofrhs);
