@@ -40,6 +40,11 @@ export function initChrome() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !panel.hidden) { close(); btn.focus(); }
   });
+  // Tabbing out of the open panel closes it, as an outside click does. Only the panel:
+  // it sits after the theme buttons in tab order, so focus leaving the button is normal.
+  panel.addEventListener("focusout", (e) => {
+    if (!panel.hidden && !panel.contains(e.relatedTarget) && !btn.contains(e.relatedTarget)) close();
+  });
   document.addEventListener("click", (e) => {
     if (!panel.hidden && !panel.contains(e.target) && !btn.contains(e.target)) close();
   });
