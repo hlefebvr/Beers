@@ -4187,7 +4187,7 @@ bool DualSimplex::farkasRepairColumn(int j, double zj) {
   return true;
 }
 
-bool DualSimplex::farkasExactZero(int j) {
+int DualSimplex::farkasExactSign(int j) {
   const int32_t* const cs = lp_.colStart();
   const int32_t* const ri = lp_.rowIndex();
   const double* const cv = lp_.colValue();
@@ -4198,7 +4198,7 @@ bool DualSimplex::farkasExactZero(int j) {
     const double yv = yb[size_t(ri[e])];
     if (yv != 0) sum.addProduct(yv, cv[e]);
   }
-  return sum.sign() == 0;
+  return sum.sign();
 }
 
 DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* keepPos) {
@@ -4256,6 +4256,19 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   // a non-candidate (|ahat| <= 1e-9), but it would also have failed the
   // pivot acceptance (|ahat_q| >= 1e-7), so the correct outcome is "not
   // certified" (refactor and retry, then Unreliable), never Infeasible.
+  // An entry with |z_j| <= tau_j on a column with both sides finite is
+  // not ignored: its sign is uncertain.  The exact value lies within
+  // tau_j + 2^-53 |z_j| of the double z_j (the long double sum, then its
+  // conversion), and over that interval the maximum of z x on [l_j, u_j]
+  // (slope l_j or u_j in z) exceeds z_j b_j by at most that distance
+  // times max(|l_j|, |u_j|); with the rounding of the product z_j b_j,
+  // (tau_j + 2^-53 2 |z_j|) max(|l_j|, |u_j|) is charged in place of the
+  // same factor times |b_j|, the charge of an entry whose sign is
+  // certain (for z_j = 0, tau_j max(|l_j|, |u_j|)).  Such an entry
+  // that points at its finite side while the other is infinite is
+  // charged against the finite side only: its exact sign is tested like
+  // an ignored entry's value (farkasSignUnsure_), and a proof is a
+  // tolerance proof unless that sign is the evaluated one or zero.
   // An entry so ignored whose exact value z_j (ExactSum over the products
   // ybar_i a_ij as stored) is not zero makes the vector no exact
   // certificate: it is one only up to that rounding, and every proof
@@ -4277,6 +4290,7 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
     farkasInfMass_ = 0;
     farkasRoundingSkip_ = false;
     farkasIgnored_.clear();
+    farkasSignUnsure_.clear();
     claim = true;
     int voidCol = -1;
     double voidZ = 0;
@@ -4303,7 +4317,16 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
       const double tau = 2.0 * double(cs[j + 1] - cs[j] + 1) * kU * zabs;
       if (zd == 0) {
         // Either sign of an exact z_j != 0 may pair with an infinite side.
-        if (std::isinf(trueLower(j)) || std::isinf(trueUpper(j))) farkasIgnored_.push_back(j);
+        // With both sides finite, |z_j| <= tau_j pairs with either bound:
+        // its contribution is at most tau_j max(|l_j|, |u_j|), charged like
+        // the rounding of a nonzero entry (and tau_j to the relaxation).
+        const double lo = trueLower(j), up = trueUpper(j);
+        if (std::isinf(lo) || std::isinf(up)) {
+          farkasIgnored_.push_back(j);
+        } else {
+          errM += tau * std::max(std::fabs(lo), std::fabs(up));
+          absSum.add(tau / scale_[size_t(j)]);
+        }
         continue;
       }
       const double b = zd > 0 ? trueUpper(j) : trueLower(j);
@@ -4323,8 +4346,16 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
         voidZ = zd;
         break;
       }
+      double reach = std::fabs(b);
+      if (std::fabs(zd) <= tau) {
+        const double other = zd > 0 ? trueLower(j) : trueUpper(j);
+        if (std::isinf(other))
+          farkasSignUnsure_.push_back(zd > 0 ? j : ~j);
+        else
+          reach = std::max(reach, std::fabs(other));
+      }
       M.add(zd * b);
-      errM += (tau + 2 * kU * std::fabs(zd)) * std::fabs(b);
+      errM += (tau + 2 * kU * std::fabs(zd)) * reach;
       absSum.add(std::fabs(zd) / scale_[size_t(j)]);
     }
     // Logical columns: z_{n+i} = -ybar_i exactly.
@@ -4363,12 +4394,18 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   // rule) and the tolerance claim with no unbounded mass (tolClaim_).
   // ybar is still in yb here.
   const bool labelRead = farkasTolerant_ ? farkasInfMass_ == 0 : lhs < 0 || !cfg_.certifiedInfeasible;
-  if (finite && labelRead)
+  if (finite && labelRead) {
     for (int j : farkasIgnored_)
-      if (!farkasExactZero(j)) {
+      if (farkasExactSign(j) != 0) {
         farkasRoundingSkip_ = true;
         break;
       }
+    for (size_t a = 0; a < farkasSignUnsure_.size() && !farkasRoundingSkip_; ++a) {
+      const int32_t k = farkasSignUnsure_[a];
+      const int exact = farkasExactSign(k >= 0 ? k : ~k);
+      if (exact != 0 && exact != (k >= 0 ? 1 : -1)) farkasRoundingSkip_ = true;
+    }
+  }
   if (finite) {
     rayValue_.reserve(rayIndex_.size());
     for (int32_t i : rayIndex_) rayValue_.push_back(-yb[size_t(i)] / scale_[size_t(n_ + i)]);
