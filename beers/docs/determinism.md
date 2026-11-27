@@ -138,7 +138,7 @@ Native ticks count factor solves only; PRICE and CHUZC are free, so a wide PADM 
 
 **Measure.** HEkk keeps a third monotone counter, `cumulative_scan_work_` (`Highs::cumulativeScanWork()`), of the matrix and vector entries the simplex kernels visit, charged once per kernel call from counts the call already holds (no timer, no per-entry increment):
 
-- PRICE (`tableauRowPrice`, `fullPrice`, `computeDualPrice`, the phase-1 feasibility-change PRICE, the dual exact-bound checks and the sliced PRICE, summed after the join): column-wise every matrix entry plus two passes over the columns; row-wise the support rows' entries (partition prefix) plus support and result counts (`HEkk::priceScanWork`).
+- PRICE (`tableauRowPrice`, `fullPrice`, the PRICE in `computeDual`, the phase-1 feasibility-change PRICE, the dual exact-bound checks and the sliced PRICE, summed after the join): column-wise every matrix entry plus two passes over the columns; row-wise the support rows' entries (partition prefix) plus support and result counts (`HEkk::priceScanWork`).
 - Dual simplex: CHUZR (the infeasibility list, or every row), CHUZC pack/possible/final (pack and work counts), the dual update (pack count), the primal and edge-weight update (2 x column count).
 - Primal simplex: the full CHUZC scan (nonbasic free set plus every variable; it also runs as the check of hyper-sparse CHUZC), CHUZR (2 x column count), the update (column count + 3 x (row_ap + row_ep counts)), computePrimal (one pass over the variables).
 
@@ -231,7 +231,7 @@ the relative parts apply in wall mode only, see above):
 | PADM (`padm_run_root`) | max(1, `-t` left): the `-t` deadline only, floored at 1 s, no factor x cap; every LP block solve is tick-clamped at 1x the remaining budget since 2026-11-15 (see "Root-PADM work budget") |
 | node PADM (`padm_run_node`) | per run: min(`-t` left, max(1, kHeurWallFactor x F x budget) + 0.05 s), F = the block-solve clamp factor (1 with an incumbent, 5 without); see "Node-PADM work budget" |
 | PADM lane (`padm_run_lane`; default on at `-j` >= 2, `bilevel_padm_lanes=on`) | min(max(1, `-t` left), max(1, kLaneWallFactor x time_cap) - time spent since the lane's t0); kLaneWallFactor = 2 (`kkt_heuristics.h`) |
-| greedy follower LP (`BilevelGreedy::give_budget`) | the `-t` deadline only (no factor x cap) |
+| greedy follower LP (`BilevelGreedy::solve_time_limit`) | the `-t` deadline only (no factor x cap) |
 | rounding polish (`BilevelRounding::run`, #27) | per FIRE: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s), shared by its solves |
 | LP presolve of an auxiliary LP (HiGHS backend, since 2026-11-16) | none needed: the presolve's work is counted and stops on the request's work stop (`Highs::setPresolveWorkLimit`); the site's net above still applies |
 
@@ -478,6 +478,11 @@ budget). Before the fix it ran to the deadline.
   solve in those 100 nodes, so there it is a plain reproducibility check.
 
 ## Remaining gaps
+
+> **Internal relaxation.** `mip-lp` (`-r mip-lp`) here is internal and experimental: since
+> 2026-11-26 (issue #105) it runs only with `BEERS_ALLOW_MIP_LP=1`
+> ([solver_options.md](solver_options.md#diagnostics-and-internal-transport)). The
+> runs of it recorded in this file predate the switch; to repeat one, set it.
 
 - Only PADM counts INVERT work. The other tick-stopped auxiliary LPs (DVS,
   rounding polish, greedy follower LPs, user dual completion,

@@ -10,6 +10,7 @@
 #define HIGHS_MIP_SOLVER_DATA_H_
 
 #include <atomic>
+#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -330,6 +331,32 @@ struct HighsMipSolverData {
   // user bilevel heuristic's own HeuristicSchedule::source_letter).
   char user_source_letter_ = 'E';
   std::atomic<int64_t> usersol_node_count_{0};
+  // Node points the cadence picked while the parallel lock was on.  The
+  // heuristic hook is main-thread-only (it reads and writes the shared
+  // solver data; its incumbents enter through the serial addIncumbent), so
+  // possiblyQueryExternalSolutionAtNode copies the worker's node point here
+  // and the main thread replays it through the Dive origin at the tree's
+  // next sync (runDeferredNodeQueries: the top of each barrier-loop round,
+  // each pause of the asynchronous loop).  Only with a hook installed; a
+  // plain user callback keeps the serial-only query.  The queue keeps the
+  // newest kMaxDeferredNodeQueries points (fewer when that many would
+  // exceed kMaxDeferredNodeDoubles), so it also bounds the replay work of
+  // one sync, during which every worker waits.  All fields under
+  // deferred_node_mx_.
+  struct DeferredNodeQuery {
+    int64_t depth;
+    std::vector<double> point;
+  };
+  static constexpr size_t kMaxDeferredNodeQueries = 16;
+  static constexpr size_t kMaxDeferredNodeDoubles = size_t{1} << 22;
+  std::mutex deferred_node_mx_;
+  std::deque<DeferredNodeQuery> deferred_node_queries_;
+  int64_t deferred_node_buffered_ = 0;   // cadence points copied
+  int64_t deferred_node_evicted_ = 0;    // displaced by a newer point
+  int64_t deferred_node_replayed_ = 0;   // replayed to the hook
+  int64_t deferred_node_discarded_ = 0;  // left at a limit or a restart
+  int64_t deferred_node_syncs_ = 0;      // syncs that replayed any
+  int64_t deferred_node_max_per_sync_ = 0;
   double firstlpsolobj;
   HighsBasis firstrootbasis;
   double rootlpsolobj;
@@ -1264,8 +1291,15 @@ struct HighsMipSolverData {
   // per-node cadence wrapper around queryExternalSolution, called from the
   // dive loop on every evaluated open node with the node's point (nullptr:
   // the LP point of getLp())
+  // (own_lp_point: the calling search's own LP column values, published
+  // for a heuristic dive under the parallel lock)
   void possiblyQueryExternalSolutionAtNode(
-      const HighsInt depth, const std::vector<double>* node_point);
+      const HighsInt depth, const std::vector<double>* node_point,
+      const std::vector<double>* own_lp_point = nullptr);
+  // Main thread, parallel lock off: run the heuristic hook on the node
+  // points deferred while the lock was on (deferred_node_queries_), newest
+  // first; stops early at a limit.
+  void runDeferredNodeQueries();
 
   HighsInt terminatorConcurrency() const;
   bool terminatorActive() const { return terminatorConcurrency() > 0; }

@@ -32,14 +32,15 @@ Run focused checks during iteration, then the bilevel suite before calling a
 solver change ready. Changes to shared MIP, presolve, LP or annotation paths
 also need relevant ordinary HiGHS tests. The registered end-to-end cases
 currently use `lp-lp`; they do not exercise the leader-integrality-preserving
-`mip-lp` path. For changes to model construction, relaxation or integrality,
-validate both modes against the pre-change build or independent known optima,
-and check column types/model state explicitly where objective-only tests
-would miss a defect. For PADM changes, include relevant enabled/disabled
-controls in the affected modes. Check current test coverage rather than
-relying on old notes' case counts or claims that no heuristic is asserted.
-A feature behind a gate needs a case that proves the gate fired, and a
-matched control where appropriate.
+`mip-lp` path, which is internal: set `BEERS_ALLOW_MIP_LP=1` to run
+`-r mip-lp` (refused otherwise). For changes to model construction,
+relaxation or integrality, validate both modes against the pre-change build
+or independent known optima, and check column types/model state explicitly
+where objective-only tests would miss a defect. For PADM changes, include
+relevant enabled/disabled controls in the affected modes. Check current test
+coverage rather than relying on old notes' case counts or claims that no
+heuristic is asserted. A feature behind a gate needs a case that proves the
+gate fired, and a matched control where appropriate.
 For correctness instruments, demonstrate a failing control or other evidence
 that the instrument was live; a silent assertion build is not sufficient.
 Use current code and docs for instrument names, not old memory recipes.

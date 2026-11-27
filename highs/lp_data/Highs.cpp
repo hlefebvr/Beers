@@ -4296,9 +4296,15 @@ HighsStatus Highs::writeSolution(const std::string& filename,
       return_status = HighsStatus::kError;
       return returnFromWriteSolution(file, return_status);
     }
-    return_status =
-        interpretCallStatus(options_.log_options, this->getRangingInterface(),
-                            return_status, "getRangingInterface");
+    // The ranging's solver object takes the profiling record, which exists
+    // only within a run: set one up for this call, as getRanging does
+    HighsProfiling profiling;
+    const bool already_profiling = this->profiling_;
+    if (!already_profiling) this->initializeSingleThreadedProfiling(&profiling);
+    const HighsStatus ranging_status = this->getRangingInterface();
+    if (!already_profiling) this->clearProfiling();
+    return_status = interpretCallStatus(options_.log_options, ranging_status,
+                                        return_status, "getRangingInterface");
     if (return_status == HighsStatus::kError)
       return returnFromWriteSolution(file, return_status);
     fprintf(file, "\n# Ranging\n");

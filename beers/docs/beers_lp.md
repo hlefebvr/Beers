@@ -27,7 +27,7 @@ block's row `engine simplex in solver objects` counts the object's own
 engine solves.
 
 Whole-solver effect, last accepted campaign `f90c65149` (300 s, `-j 1`;
-record in [beers_lp_completion.md, section 6](beers_lp_completion.md#6-campaign-record)):
+record in [beers_lp_completion.md, section 6](internal/beers_lp_completion.md#6-campaign-record)):
 HiGHS simplex / Beers LP total 1.214 espresso (155 instances), 1.277 lungo (264);
 B&B 1.202 / 1.252; solved 140 / 155 and 244 / 264; 0 wrong results. The
 later rounds kept every tree of their identity panels, except that the
@@ -50,7 +50,7 @@ Where the rest lives:
 | neutral surface the routes use (hints, route tag, hinted checkpoints, start tags, retained bytes) | [simplex_interface.md](simplex_interface.md#object-methods) |
 | every knob with its default, its contract and its evidence | [solver_options.md](solver_options.md#node-lp-engine-beers_lp_) |
 | every rejected idea with its numbers | [measured_negatives.md](measured_negatives.md) |
-| the audit plan's status and the campaign record | [beers_lp_completion.md](beers_lp_completion.md) |
+| the audit plan's status and the campaign record | [beers_lp_completion.md](internal/beers_lp_completion.md) |
 
 This document is the adapter's design and contract, the reasons for the
 engine's design choices, and the invariants with the tests that pin them.
@@ -58,6 +58,11 @@ A measured fact that justifies a choice is stated once, with its number and
 the round (R*n*), milestone (M*n*), audit step (A*n*) or campaign that
 produced it. The round reports and run logs are kept with the evaluation
 repository and are not part of this repository.
+
+> **Internal relaxation.** `mip-lp` (`-r mip-lp`) here is internal and experimental: since
+> 2026-11-26 (issue #105) it runs only with `BEERS_ALLOW_MIP_LP=1`
+> ([solver_options.md](solver_options.md#diagnostics-and-internal-transport)). The
+> runs of it recorded in this file predate the switch; to repeat one, set it.
 
 ## 1. Architecture
 
@@ -2094,7 +2099,7 @@ rules on the same LPs, plus an enigma-shaped badly scaled LP), adapter test
     1.102 (live evictions 40603 -> 0), _7 1.029, OR30x100 cells 0.97-1.00,
     sento1-50 and pb6-50 neutral; honest retained peak up to 1974 MB
     (neos-1337307), the cells without parent triggers 300-1000 MB lower
-    than before the growth rule (`beers_lp_completion.md` section 6).
+    than before the growth rule (`internal/beers_lp_completion.md` section 6).
 - **Eviction gate** (2026-11-15; arms 512 MiB cap / 1024 MiB cap / gate, run
   together in one L3 group, seeds 0-4, 300 s, node caps on the
   time-limited cells): the cap opens at the first live eviction

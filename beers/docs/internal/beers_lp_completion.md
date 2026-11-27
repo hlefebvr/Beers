@@ -4,8 +4,8 @@ This report answers the owner's audit of `feat/pin-node-lp` (received
 2026-10-22, audited snapshot `5c32dbef01`): what each audit item became,
 what is still open, and the record of every whole-solver campaign the
 branch ran. The design and contract of the engine and its adapter, with the
-measured reason for each choice, are in [beers_lp.md](beers_lp.md)
-and [beers_lp_design.md](beers_lp_design.md); this file states status
+measured reason for each choice, are in [beers_lp.md](../beers_lp.md)
+and [beers_lp_design.md](../beers_lp_design.md); this file states status
 only and does not repeat mechanisms.
 
 Labels: R*n* are the measurement rounds, M*n* the pre-audit milestones,
@@ -88,7 +88,7 @@ numbers quoted here are the record.
   Infeasible answers being subtree prunes. The ray is exported for every
   claim; its consumer re-checks it (`storeDualInfProof` builds a valid
   row for any multipliers). Cutoff claims are unchanged (L(y), every bound
-  relaxed by tolP). [beers_lp.md 4.7](beers_lp.md#47-the-infeasibility-rule).
+  relaxed by tolP). [beers_lp.md 4.7](../beers_lp.md#47-the-infeasibility-rule).
 - **Bounds.** Kept-state budget of honest bytes, grown from 32 MiB with
   the parent triggers (2026-11-14) up to a cap of 512 MiB, opened to 1024 MiB
   (2026-11-14, confirmed by campaign `34249b18b`) by the first live eviction
@@ -98,7 +98,7 @@ numbers quoted here are the record.
   `mip_max_tree_memory` through `retainedBytes()`.
 - **Knobs.** 78 environment names (squashed PR #49 review fixes: 68 deleted,
   78 kept with a reason; structure refactor: none dead), listed in
-  [beers_lp.md, section 7](beers_lp.md#7-knobs).
+  [beers_lp.md, section 7](../beers_lp.md#7-knobs).
 - **Tests.** `ctest -R beers`: 178 tests (the structure refactor's 176, less the two EKK
   off-arm tests, plus the five policy-gate tests of the landing cleanup,
   less the `legacy-search` preset test deleted with the landing knob
@@ -125,13 +125,13 @@ numbers quoted here are the record.
 | item | status | commit(s) | where the result lives |
 |---|---|---|---|
 | 1 reconcile with the integration branch | done | `e7708faf7` (merge of `237ecd43d`: PR #25's tail and #32-#47; 3 intentional deviations) | this section |
-| 2 face canonicalization as a branching strategy | done | `e360dcef2` | [branching_policies.md](branching_policies.md#7-branching-point-strategies) |
-| 3 LP-interface boundary | done | `65bd26339` | [simplex_interface.md](simplex_interface.md#routes-at-the-seam) |
-| 4 provenance | done | `e27aef395` | [beers_lp.md, section 2.9](beers_lp.md#29-sources) |
-| 5 PADM accounting | superseded | `632b2bdf4` (pricing floor), replaced on the landing branch by the scan-work measure (2026-11-10, root probe fraction 0.4) | [determinism.md](determinism.md) |
+| 2 face canonicalization as a branching strategy | done | `e360dcef2` | [branching_policies.md](../branching_policies.md#7-branching-point-strategies) |
+| 3 LP-interface boundary | done | `65bd26339` | [simplex_interface.md](../simplex_interface.md#routes-at-the-seam) |
+| 4 provenance | done | `e27aef395` | [beers_lp.md, section 2.9](../beers_lp.md#29-sources) |
+| 5 PADM accounting | superseded | `632b2bdf4` (pricing floor), replaced on the landing branch by the scan-work measure (2026-11-10, root probe fraction 0.4) | [determinism.md](../determinism.md) |
 | 6 native certificate gates | done | `744f0fefa` | section 3 |
-| 7 engine versus search policy | done, one part open | `27bb8cd58`, `6ea01765d` (`--preset legacy-search`, removed 2026-11-14) | [solver_options.md](solver_options.md#engine-choice-vs-search-policy-audit-item-7-2026-10-23); open: section 4 |
-| 8 portability and tests | done on Linux x86-64 | `87f5c7b1e`, `409a6b1fb`, `6c5b4aac2`, `78969b7ae` | [beers_lp.md, section 10](beers_lp.md#10-invariants-and-the-tests-that-pin-them); open: section 4 |
+| 7 engine versus search policy | done, one part open | `27bb8cd58`, `6ea01765d` (`--preset legacy-search`, removed 2026-11-14) | [solver_options.md](../solver_options.md#engine-choice-vs-search-policy-audit-item-7-2026-10-23); open: section 4 |
+| 8 portability and tests | done on Linux x86-64 | `87f5c7b1e`, `409a6b1fb`, `6c5b4aac2`, `78969b7ae` | [beers_lp.md, section 10](../beers_lp.md#10-invariants-and-the-tests-that-pin-them); open: section 4 |
 | 9 documentation | done | the docs commits, condensed in the engine docs rewrite (2026-11-13) | this file and the documents it links |
 
 Item 1, the three deviations kept from the reconciliation: rejected-leaf
@@ -171,7 +171,7 @@ rule must refuse invalid rays. The rule:
 What it certifies: any point within the bounds needs a noise column with
 |x_j| >= G / D >= 1e9. The strict variant (the refined ray must pass the
 unmodified criterion) refused 924 of 1030 noise-only proofs on enigma
-([measured negatives](measured_negatives.md#native-proof-noise-verification-the-strict-variant-a4-2026-10-23)).
+([measured negatives](../measured_negatives.md#native-proof-noise-verification-the-strict-variant-a4-2026-10-23)).
 Tests: `beers_unit_ekk_gates` builds a bare HEkk on hand-made LPs; a wrong ray on a feasible LP, an extra
 non-noise entry and noise on a finite bound must be refused, noise on a free
 basic column, rows scaled 1e6 / 1e-3 and two free basic columns must be
@@ -276,8 +276,8 @@ knob decision: their deductions are bitwise the old ones.
 The rounds that removed opt-in paths without a default change (the three
 pruning passes of 2026-10-25, the PR #49 review fixes and the 2026-11-12
 knob deletions) are recorded with their numbers in
-[measured_negatives.md](measured_negatives.md) and solver_options'
-[Removed options](solver_options.md#removed-options).
+[measured_negatives.md](../measured_negatives.md) and solver_options'
+[Removed options](../solver_options.md#removed-options).
 
 ## 6. Campaign record
 

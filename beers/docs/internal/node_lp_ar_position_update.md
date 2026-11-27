@@ -3,7 +3,7 @@
 > **Record of removed code.** The mechanism this note describes lived in the fork's
 > former simplex tuning and is gone: the in-tree LP solver is pristine HiGHS 1.15.1 plus
 > work counters, three correctness fixes and the bilevel/MIP functionality
-> ([untuned_lp_side.md](untuned_lp_side.md)). The tuning-specific symbols, options and
+> ([untuned_lp_side.md](../untuned_lp_side.md)). The tuning-specific symbols, options and
 > environment knobs it names no longer exist.
 
 Every simplex pivot calls `HEkk::updateMatrix`, which keeps the resident
@@ -152,7 +152,7 @@ The two candidates named before the profile had little removable time:
   rest is repartition (already incremental), factor setup and random-vector
   regeneration, which advances the RNG and is trajectory-relevant.
 - The λ-cleanup DSE hypothesis was refuted (see
-  [measured negatives](measured_negatives.md)): every warm aux solve is dual
+  [measured negatives](../measured_negatives.md)): every warm aux solve is dual
   simplex with weights present at entry. Aux cost is ordinary dual pivoting
   (5-53 µs per iteration) plus, on drayage, an unscaled cleanup re-solve.
 

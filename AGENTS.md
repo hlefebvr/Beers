@@ -14,7 +14,7 @@ operating procedure. Later explicit user instructions take precedence.
 - The evaluation repository owns benchmark operations and current baselines.
   Its local name is `highs-bilevel-evaluation`; on `ssh motherbase` it is
   `/home/tkleinert/repositories/bilevel-benchmarks`.
-- [Reconciled notes](beers/docs/agent_guidance_reconciliation.md)
+- [Reconciled notes](beers/docs/internal/agent_guidance_reconciliation.md)
   explains which older instructions were superseded.
 
 ## Branches and shared work
@@ -64,6 +64,8 @@ CMake is the supported build route. Validate the actual changed worktree,
 run the relevant `beers_*` cases (require a nonzero selection), and broaden checks to ordinary HiGHS when
 shared layers change. Model construction, relaxation and integrality work
 also needs `mip-lp` validation: the registered end-to-end suite uses `lp-lp`.
+`mip-lp` is internal and runs only with `BEERS_ALLOW_MIP_LP=1`
+(`beers/docs/solver_options.md`).
 Documentation-only edits need link/content checks, not a solver rebuild or
 a new benchmark.
 

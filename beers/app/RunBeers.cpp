@@ -6,7 +6,7 @@
 ///         Internalized into the fork from the wrapper repo. The reformulation
 ///         targets the fork-internal Highs directly (no model-interface template,
 ///         no wrapper facade) via the hgs_* helpers in beers/data/highs_model_ops.h.
-///         See docs/bilevel_internalization_plan.md.
+///         See docs/internal/bilevel_internalization_plan.md.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -209,6 +209,8 @@ main(int argc, char** argv)
   double      padm_penalty = 0.0;  // 0 = scale-aware default
   int         padm_node_freq = 50;     // node-level PADM every K-th open node
   RelaxationMode relaxation = RelaxationMode::LP_LP;
+  std::string relaxation_arg;     // the last -r value
+  bool        relaxation_given = false;  // -r appeared (`-r ""` is an error)
   // HiGHS presolve for the main KKT model; "off" restores the
   // original-column-space debugging route (BEERS_COMPL_CUT_CHECK_SOL,
   // presolve A/B), which used to need a separate environment switch.
@@ -230,7 +232,6 @@ main(int argc, char** argv)
       "                            the solve stops when the memory still available\n"
       "                            to the process runs low (--highs-option\n"
       "                            mip_min_free_memory=<MB>; 0 turns it off)\n"
-      "  -r, --relaxation <mode>   lp-lp (default) | mip-lp\n"
       "  -b, --branching-rule <r>  max-product (default) | pseudocost\n"
       "  -j, --threads <n>         thread count (default 1). At -j >= 2 the\n"
       "                            run is not deterministic; tick budgets remain the default.\n"
@@ -465,14 +466,9 @@ main(int argc, char** argv)
           }
           break;
         case 'r':
-          {
-            std::string r(optarg);
-            if (r == "lp-lp")
-              relaxation = RelaxationMode::LP_LP;
-            else if (r == "mip-lp")
-              relaxation = RelaxationMode::MIP_LP;
-            // default: LP_LP
-          }
+          // Checked after the loop, so that --help still wins.
+          relaxation_arg = optarg;
+          relaxation_given = true;
           break;
         case 'V': verbose = true; break;
         case 'C':
@@ -521,6 +517,28 @@ main(int argc, char** argv)
           std::cout << usage_string << std::endl;
           return kExitError;
         }
+    }
+
+  // -r is not in the help: lp-lp is the only relaxation users choose.  An
+  // explicit `-r lp-lp` (the evaluation harness passes it) stays accepted;
+  // mip-lp needs the internal switch (KktReformulation::mip_lp_allowed,
+  // BEERS_ALLOW_MIP_LP); any other value used to mean lp-lp silently.
+  if (relaxation_arg == "mip-lp")
+    {
+      const std::string refusal =
+          Problem::relaxation_refusal(RelaxationMode::MIP_LP);
+      if (!refusal.empty())
+        {
+          std::cerr << "Error: -r mip-lp: " << refusal << "\n";
+          return kExitError;
+        }
+      relaxation = RelaxationMode::MIP_LP;
+    }
+  else if (relaxation_given && relaxation_arg != "lp-lp")
+    {
+      std::cerr << "Invalid relaxation mode (-r): '" << relaxation_arg
+                << "' (lp-lp is the only relaxation)\n";
+      return kExitError;
     }
 
   // The log starts with a blank line (after the options, so that --version
@@ -658,7 +676,7 @@ main(int argc, char** argv)
       // Correctness verification happens inside the native MIP solver
       // (HighsMipSolver::cleanupSolve, "compl. viol." lines); the wrapper's
       // former, weaker duplicate check was removed.
-      // (history: docs/misc.md)
+      // (history: docs/internal/misc.md)
       return exit_code_of(solver.status());
     }
   catch (const beers::util::DefaultException& e)

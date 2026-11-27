@@ -3981,7 +3981,7 @@ void HighsMipSolverData::remapComplementarityPairs() {
         // on sound reductions.  The check now lives in
         // HPresolve::dropResolvedComplementarityPairs, which sees all three
         // release reasons at the moment of release.  What is left here is
-        // bookkeeping. (retired-warning history: docs/misc.md)
+        // bookkeeping. (retired-warning history: docs/internal/misc.md)
         if (pl >= 0) {
           // Dual column survives and is pinned at zero: verified.
           ++row_dual_fixed;
@@ -4038,6 +4038,12 @@ void HighsMipSolverData::runSetup() {
   // node cadence for publishing LP points to the user-solution callback
   if (const char* p = std::getenv("BEERS_USERSOL_NODE_FREQ"))
     usersol_node_freq_ = std::atoll(p);
+  // A restart re-presolves: points deferred in the old column space are void.
+  {
+    std::lock_guard<std::mutex> lk(deferred_node_mx_);
+    deferred_node_discarded_ += deferred_node_queries_.size();
+    deferred_node_queries_.clear();
+  }
 
   // Indicate that the first LP has not been solved
   this->getLp().setSolvedFirstLp(false);
@@ -8140,23 +8146,92 @@ bool HighsMipSolverData::interruptFromCallbackWithData(
 }
 
 void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
-    const HighsInt depth, const std::vector<double>* node_point) {
+    const HighsInt depth, const std::vector<double>* node_point,
+    const std::vector<double>* own_lp_point) {
   if (usersol_node_freq_ <= 0) return;
   if (clns_active_) return;  // CLNS search nodes are not tree nodes
   // The callback machinery is main-thread-only (addIncumbent asserts
-  // !parallelLockActive()); dive() also runs on parallel workers, so skip
-  // the query there rather than mutating callback data_out concurrently.
-  if (parallelLockActive()) return;
+  // !parallelLockActive()); dive() also runs on parallel workers, so the
+  // query never runs there.  A plain user callback is skipped under the
+  // lock, as upstream does.  The heuristic hook keeps its node cadence: the
+  // cadence counts the evaluated open nodes of all workers, and a worker
+  // that hits it defers the point to the main thread's next sync
+  // (runDeferredNodeQueries).  With more than one worker every dive runs
+  // under the lock, so without this the hook never saw a node point.
+  const bool locked = parallelLockActive();
+  if (locked && !mipsolver.callback_->mip_heuristic_hook) return;
+  // Under the lock a heuristic dive (node_point == nullptr) publishes its
+  // own LP's column values.  The serial search publishes getLp()'s there:
+  // the master LP, which for a RENS/RINS dive on its copy (heurlp) is the
+  // point of the node the heuristic started from, not the dive's.  Under
+  // the lock getLp() belongs to another thread, so the dive's own point
+  // stands in.  The calling worker owns own_lp_point.  A search without
+  // one publishes nothing and does not take a cadence slot.
+  const std::vector<double>* defer_src =
+      locked ? (node_point ? node_point : own_lp_point) : nullptr;
+  if (locked && (!defer_src || defer_src->empty())) return;
   if ((usersol_node_count_.fetch_add(1, std::memory_order_relaxed) + 1) %
           usersol_node_freq_ !=
       0)
     return;
+  if (locked) {
+    // Copied before taking the lock: the source is this worker's.
+    DeferredNodeQuery q{depth, *defer_src};
+    // (copies: std::min binds references, which would odr-use the members)
+    const size_t max_points = kMaxDeferredNodeQueries;
+    const size_t max_doubles = kMaxDeferredNodeDoubles;
+    const size_t cap = std::max<size_t>(
+        1, std::min(max_points, max_doubles / q.point.size()));
+    std::lock_guard<std::mutex> lk(deferred_node_mx_);
+    // Newest kept: an older point is staler (its node has moved on).
+    while (deferred_node_queries_.size() >= cap) {
+      deferred_node_queries_.pop_front();
+      ++deferred_node_evicted_;
+    }
+    deferred_node_queries_.push_back(std::move(q));
+    ++deferred_node_buffered_;
+    return;
+  }
   usersol_query_depth_ = depth;
   usersol_node_point_ = node_point;
   queryExternalSolution(mipsolver.solution_objective_,
                         kExternalMipSolutionQueryOriginDive);
   usersol_query_depth_ = -1;
   usersol_node_point_ = nullptr;
+}
+
+void HighsMipSolverData::runDeferredNodeQueries() {
+  assert(!parallelLockActive());
+  std::deque<DeferredNodeQuery> pending;
+  {
+    std::lock_guard<std::mutex> lk(deferred_node_mx_);
+    pending.swap(deferred_node_queries_);
+  }
+  if (pending.empty()) return;
+  // Newest first: the queue holds at most kMaxDeferredNodeQueries points
+  // (the newest; older ones were evicted on arrival), so one sync replays
+  // -- postsolve plus hook entry, with every worker waiting -- at most that
+  // many, whatever the worker count and the pause interval.  The points may
+  // be stale (their nodes branched or pruned since): they are warm starts
+  // only, and every candidate is certified at the serial acceptance.  The
+  // hook's own gates (warm-up, cadence over published points, pool,
+  // backoff) decide what runs, as at -j 1.
+  size_t done = 0;
+  for (auto it = pending.rbegin(); it != pending.rend(); ++it, ++done) {
+    if (checkLimits()) break;
+    usersol_query_depth_ = it->depth;
+    usersol_node_point_ = &it->point;
+    queryExternalSolution(mipsolver.solution_objective_,
+                          kExternalMipSolutionQueryOriginDive);
+    usersol_query_depth_ = -1;
+    usersol_node_point_ = nullptr;
+  }
+  std::lock_guard<std::mutex> lk(deferred_node_mx_);
+  deferred_node_replayed_ += done;
+  ++deferred_node_syncs_;
+  deferred_node_max_per_sync_ =
+      std::max<int64_t>(deferred_node_max_per_sync_, done);
+  deferred_node_discarded_ += pending.size() - done;
 }
 
 // The presolved model's column boxes, mapped back to ORIGINAL space, for the
