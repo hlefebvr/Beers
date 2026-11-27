@@ -25,16 +25,23 @@
 // The last two make the first meaningful: together they place the stop in
 // the partition.
 //
-// Sizes, measured on an i7-11700K (2026-11): with 130000 binaries the
-// unchecked partition took 62-116 s on a mostly idle machine before #86,
-// while everything before it (presolve, clique table, setup) takes 0.41 s,
-// 10x inside the limit.  After #86 the unchecked partition, now almost all
-// re-sort, took about 25 s on a loaded 48-core Xeon box (metalgearray,
-// 2026-11-27; the pre-#86 partition took about 260 s there), still 6x the
-// limit.  Two options pin these sizes down:
-// enumeration presolve is off (it is half of the time before the partition
-// and finds nothing here), and the clique queries stay serial, so the
-// partition's cost does not depend on the machine's thread count.
+// Sizes.  Before #86, with 130000 binaries, the unchecked partition took
+// 62-116 s on an i7-11700K and the phases before it 0.41 s.  The re-sort
+// alone grows about quadratically (measured on a loaded 48-core Xeon box,
+// metalgearray, 2026-11-27, without a limit: 6 s at 65000 binaries, 35 s at
+// 130000, 77 s at 200000, 137 s at 260000, 139 s at 300000, 204 s at
+// 360000; the load makes single runs vary), so 130000 binaries with a 4 s
+// limit (a 9 s bound) no longer left a wide margin on a fast machine.  With
+// 360000 binaries and an 8 s limit (a 13 s bound) the unchecked partition
+// takes 204 s there, 15x the bound, so it fails on a machine four times as
+// fast too, while presolve, the only long phase before it, takes 1.4 s
+// there, under a fifth of the limit; the solve peaks at 0.6 GB.  The cost
+// uses 64-bit arithmetic: j * 7919 overflows a 32-bit HighsInt above 271000
+// (undefined behaviour, which made a build loop and eat memory).  Two
+// options pin these sizes down: enumeration presolve is off (it is half of
+// the time before the partition and finds nothing here), and the clique
+// queries stay serial, so the partition's cost does not depend on the
+// machine's thread count.
 #include <chrono>
 #include <cstdio>
 #include <string>
@@ -51,7 +58,7 @@ HighsLp chainModel(HighsInt n) {
   lp.sense_ = ObjSense::kMaximize;
   lp.col_cost_.resize(n);
   for (HighsInt j = 0; j < n; ++j)
-    lp.col_cost_[j] = double((j * 7919) % 1000 + 1);
+    lp.col_cost_[j] = double((int64_t{j} * 7919) % 1000 + 1);
   lp.col_lower_.assign(n, 0.0);
   lp.col_upper_.assign(n, 1.0);
   lp.row_lower_.assign(n - 2, -kHighsInf);
@@ -77,8 +84,8 @@ int main() {
   using beers_test::check;
   // Unbuffered, so a run killed at the ctest timeout still shows its lines.
   std::setvbuf(stdout, nullptr, _IONBF, 0);
-  const HighsInt n = 130000;
-  const double time_limit = 4.0;
+  const HighsInt n = 360000;
+  const double time_limit = 8.0;
   // Generous for a loaded machine, yet far below the unchecked partition.
   const double max_overrun = 5.0;
   Highs highs;
