@@ -53,8 +53,10 @@
 // Cumulative wall time spent in complementarityBoundTighten across a presolve
 // run (the "complementarity presolve" work, interleaved with the generic
 // rounds). Global scope (like the other cross-TU profiling globals) so the MIP
-// driver can read + reset it to report the presolve timing split.
-double hpresolve_compl_time_global = 0.0;
+// driver can read + reset it to report the presolve timing split.  One per
+// thread, like complTiming below: presolves on other threads (PADM lanes,
+// sub-MIPs) must not add to the MIP driver's measurement or race with it.
+thread_local double hpresolve_compl_time_global = 0.0;
 
 namespace presolve {
 
@@ -119,8 +121,12 @@ struct PhaseAcc {
   int64_t rows = 0, cols = 0, nnz = 0, calls = 0;
 };
 
+// Read once at load time, never written after: safe to read from any thread,
+// and the hot paths (findNonzero, link/unlink) test it without touching the
+// thread-local counters below.
+const bool complTimingEnabled = std::getenv("BEERS_PRESOLVE_TIMING") != nullptr;
+
 struct ComplPresolveTiming {
-  bool enabled = std::getenv("BEERS_PRESOLVE_TIMING") != nullptr;
   PhaseAcc phase[kPhCount];
   // Primitive work counters: how many times the matrix data structure is
   // touched, so a phase's seconds can be divided by the work it did.
@@ -169,8 +175,8 @@ struct ComplPresolveTiming {
   // Deltas since the previous report, so each HPresolve::presolve call
   // (upper-level, lower-level, KKT model, each restart) reads independently.
   void report() {
-    if (!enabled) return;
-    static ComplPresolveTiming prev;
+    if (!complTimingEnabled) return;
+    thread_local ComplPresolveTiming prev;
     ComplPresolveTiming cur = *this;
 #define D(f) (cur.f - prev.f)
     fprintf(stderr,
@@ -247,7 +253,12 @@ struct ComplPresolveTiming {
     prev = cur;
   }
 };
-ComplPresolveTiming complTiming;
+// One set of counters per thread: presolve runs concurrently on several
+// threads (the PADM lanes' LP solves, sub-MIPs of the parallel tree), and a
+// shared set was a data race.  Every reader -- the BEERS_PRESOLVE_TIMING
+// report and complScratchFbbtCounts / complFreeDualCounts for the MIP log --
+// reads the counters of the presolve that ran on its own thread.
+thread_local ComplPresolveTiming complTiming;
 
 // Certificate strength of complementarityBoundTighten (component C2 of the
 // lower-level presolve spec, beers/docs/ll_presolve_spec.md): number
@@ -298,11 +309,11 @@ struct ComplTimeScope {
   double start;
   bool live = true;
   ComplTimeScope(double& acc)
-      : acc(acc), start(complTiming.enabled ? complTiming.now() : 0.0) {}
+      : acc(acc), start(complTimingEnabled ? complTiming.now() : 0.0) {}
   // Close the scope early (for a region that ends before its enclosing
   // block does).
   void stop() {
-    if (live && complTiming.enabled) acc += complTiming.now() - start;
+    if (live && complTimingEnabled) acc += complTiming.now() - start;
     live = false;
   }
   ~ComplTimeScope() { stop(); }
@@ -320,14 +331,14 @@ struct PhaseScopeT {
   int64_t r0 = 0, c0 = 0, n0 = 0;
   bool live = true;
   PhaseScopeT(PhaseAcc& acc, Snap snap) : acc(acc), snap(snap) {
-    if (!complTiming.enabled) return;
+    if (!complTimingEnabled) return;
     snap(r0, c0, n0);
     t0 = complTiming.now();
   }
   void stop() {
     if (!live) return;
     live = false;
-    if (!complTiming.enabled) return;
+    if (!complTimingEnabled) return;
     double t1 = complTiming.now();
     int64_t r1, c1, n1;
     snap(r1, c1, n1);
@@ -960,7 +971,7 @@ HPresolve::StatusResult HPresolve::convertImpliedInteger(HighsInt col,
 
 void HPresolve::link(HighsInt pos) {
   ++matrix_edits_;
-  if (complTiming.enabled) ++complTiming.nLink;
+  if (complTimingEnabled) ++complTiming.nLink;
   complC5TouchRow(Arow[pos]);
   complC5TouchCol(Acol[pos]);
   Anext[pos] = colhead[Acol[pos]];
@@ -989,7 +1000,7 @@ void HPresolve::link(HighsInt pos) {
 
 void HPresolve::unlink(HighsInt pos) {
   ++matrix_edits_;
-  if (complTiming.enabled) ++complTiming.nUnlink;
+  if (complTimingEnabled) ++complTiming.nUnlink;
   complC5TouchRow(Arow[pos]);
   complC5TouchCol(Acol[pos]);
   HighsInt next = Anext[pos];
@@ -1281,7 +1292,7 @@ HPresolve::Result HPresolve::updateColImpliedBounds(HighsInt row) {
   // update implied bounds of all columns in given row
   assert(row >= 0 && row < model->num_row_);
   if (!checkUpdateColImpliedBounds(row)) return Result::kOk;
-  if (complTiming.enabled) {
+  if (complTimingEnabled) {
     ++complTiming.nUpdColImplRows;
     complTiming.nUpdColImplNz += (int64_t)rowsize[row];
   }
@@ -1351,7 +1362,7 @@ void HPresolve::resetRowDualImpliedBoundsDerivedFromCol(HighsInt col) {
 }
 
 HighsInt HPresolve::findNonzero(HighsInt row, HighsInt col) {
-  if (complTiming.enabled) ++complTiming.nFindNonzero;
+  if (complTimingEnabled) ++complTiming.nFindNonzero;
   if (rowroot[row] == -1) return -1;
 
   auto get_row_left = [&](HighsInt pos) -> HighsInt& { return ARleft[pos]; };
@@ -3264,7 +3275,7 @@ void HPresolve::getRowPositions(HighsInt row,
   auto rowvector = getSortedRowVector(row);
   for (auto rowiter = rowvector.begin(); rowiter != rowvector.end(); ++rowiter)
     myrowpositions.push_back(rowiter.position());
-  if (complTiming.enabled) {
+  if (complTimingEnabled) {
     ++complTiming.nStoreRowCalls;
     complTiming.nStoreRowNz += (int64_t)myrowpositions.size();
   }
@@ -3479,7 +3490,7 @@ bool HPresolve::checkFillin(HighsHashTable<HighsInt, HighsInt>& fillinCache,
 }
 
 void HPresolve::reinsertEquation(HighsInt row) {
-  if (complTiming.enabled) ++complTiming.nReinsertEq;
+  if (complTimingEnabled) ++complTiming.nReinsertEq;
   // check if this is an equation row and it now has a different size: the
   // key to compare is the one the eager path would hold, which is a queued
   // re-key while one is pending
@@ -3501,7 +3512,7 @@ void HPresolve::reinsertEquation(HighsInt row) {
       }
       return;
     }
-    if (complTiming.enabled) ++complTiming.nReinsertEqDone;
+    if (complTimingEnabled) ++complTiming.nReinsertEqDone;
     // if that is the case reinsert it into the equation set that is ordered
     // by sparsity
     equations.erase(eqiters[row]);
@@ -3523,7 +3534,7 @@ void HPresolve::flushEquationReinserts() {
     // exactly as they would be for the eager version.
     if (eqiters[row] == equations.end()) continue;
     if (eqiters[row]->first == pendingEqKey[row]) continue;
-    if (complTiming.enabled) ++complTiming.nReinsertEqDone;
+    if (complTimingEnabled) ++complTiming.nReinsertEqDone;
     equations.erase(eqiters[row]);
     eqiters[row] = equations.emplace(pendingEqKey[row], row).first;
   }
@@ -6851,11 +6862,11 @@ void HPresolve::complScratchFbbt(ComplScratchBounds& scratch) {
     if (estWork > kComplFbbtBudget) {
       ++complTiming.fbbtSkipped;
     } else {
-      const double fbbtStart = complTiming.enabled ? complTiming.now() : 0.0;
+      const double fbbtStart = complTimingEnabled ? complTiming.now() : 0.0;
       scratch.valid = true;
       complScratchFbbtRounds(scratch, fbbtRounds, nullptr);
       complTiming.fbbtRounds += fbbtRounds;
-      if (complTiming.enabled)
+      if (complTimingEnabled)
         complTiming.fbbt += complTiming.now() - fbbtStart;
     }
   }
@@ -7546,7 +7557,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   };
 
   BEERS_PHASE_SCOPE(kPhComplTighten);
-  const double timeStart = complTiming.enabled ? complTiming.now() : 0.0;
+  const double timeStart = complTimingEnabled ? complTiming.now() : 0.0;
   ++complTiming.tightenCalls;
 
   size_t numFixed;
@@ -7760,7 +7771,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   if (scratch.valid && !scratchPaid && memberUbCommitted == 0)
     complFbbtDried = true;
 
-  if (complTiming.enabled) complTiming.tighten += complTiming.now() - timeStart;
+  if (complTimingEnabled) complTiming.tighten += complTiming.now() - timeStart;
 
   return complementarityReleaseTail(postsolve_stack);
 }
@@ -7784,14 +7795,14 @@ HPresolve::Result HPresolve::complementarityReleaseTail(
 
   // Release the pairs that the passes above (or any generic reduction) have
   // resolved, so that the surviving sides become ordinary columns/rows again.
-  const double timeRelease = complTiming.enabled ? complTiming.now() : 0.0;
+  const double timeRelease = complTimingEnabled ? complTiming.now() : 0.0;
   const size_t pairsBefore = model->bilevel_.pairs.size() +
                              model->bilevel_.row_pairs.size();
   HPRESOLVE_CHECKED_CALL(releaseResolvedComplementarityPairs());
   complTightenProgress +=
       (HighsInt)(pairsBefore - model->bilevel_.pairs.size() -
                  model->bilevel_.row_pairs.size());
-  if (complTiming.enabled)
+  if (complTimingEnabled)
     complTiming.release += complTiming.now() - timeRelease;
 
   return Result::kOk;
@@ -8535,11 +8546,11 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   for (const auto& rp : model->bilevel_.row_pairs)
     ubPinLevel.emplace(rp.second, 0.0);
   setupScope.stop();
-  const double timeStart = complTiming.enabled ? complTiming.now() : 0.0;
+  const double timeStart = complTimingEnabled ? complTiming.now() : 0.0;
   struct TimeGuard {
     double start;
     ~TimeGuard() {
-      if (complTiming.enabled)
+      if (complTimingEnabled)
         complTiming.probing += complTiming.now() - start;
     }
   } timeGuard{timeStart};
@@ -9150,9 +9161,9 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
 HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
   struct PresolveTimeGuard {
     double start;
-    PresolveTimeGuard() : start(complTiming.enabled ? complTiming.now() : 0.0) {}
+    PresolveTimeGuard() : start(complTimingEnabled ? complTiming.now() : 0.0) {}
     ~PresolveTimeGuard() {
-      if (!complTiming.enabled) return;
+      if (!complTimingEnabled) return;
       complTiming.presolve += complTiming.now() - start;
       complTiming.report();
     }
