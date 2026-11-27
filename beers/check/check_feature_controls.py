@@ -189,7 +189,7 @@ for args, threads, parallel, row in (
     (["-o", "threads=2", "-o", "mip_search_simulate_concurrency=true"], 2, True,
      "parallel (barrier loop)"),
 ):
-    out = run([*args, "-o", "mip_max_nodes=1"], code=4)
+    out = run([*args, "-o", "mip_max_nodes=1"], code=8)
     assert re.search(r"^  Threads +" + str(threads) + r"$", out, re.M), out
     expected = "on" if parallel else "off"
     assert re.search(r"\[parallel\] threads=" + str(threads) +

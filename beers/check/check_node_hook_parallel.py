@@ -64,8 +64,8 @@ FIELDS = ("buffered", "evicted", "replayed", "discarded", "unreplayed",
           "syncs", "max_per_sync")
 
 
-def run(threads, *args, env=None, codes=(0, 3, 4)):
-    # 3: the time limit, 4: the node limit
+def run(threads, *args, env=None, codes=(0, 3, 8)):
+    # 3: the time limit, 8: the node limit
     p = subprocess.run([solver, "-i", str(root / INSTANCE), "-r", "lp-lp",
                         "-j", str(threads), "-V", *args],
                        env=dict(ENV, **(env or {})), text=True,

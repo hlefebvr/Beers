@@ -220,13 +220,14 @@ report at all looked the same as one that solved. `main` now maps the solver's
 | 1 | run produced no result: usage error, unreadable/missing instance, exception |
 | 2 | proven infeasible — a valid result, not a failure |
 | 3 | time limit reached; an incumbent may or may not exist |
-| 4 | numerical trouble, or any `MIPSolverExitCode` outside the four handled arms |
+| 4 | numerical trouble, or any `MIPSolverExitCode` outside the handled arms (today: an objective target or bound, `USER_OBJ_LIMIT`; an iteration limit; `UNBOUNDED`; HiGHS `kNotset` or `kUnknown`) |
 | 7 | memory limit reached (live available-memory check or `--memory-limit`); the incumbent and bounds are valid, an incumbent may or may not exist |
+| 8 | **Added 2026-11-27.** node or solution limit reached: one of the raw HiGHS options `mip_max_nodes`, `mip_max_leaves`, `mip_max_improving_sols` or `mip_max_stall_nodes` stopped the search (status `Solution limit reached`, `StatusCode::SOLUTION_LIMIT`: HiGHS reports all of them as `kSolutionLimit`); the incumbent and bounds are valid, an incumbent may or may not exist. Until 2026-11-27 such a run fell into code 4 and the Solver API reported `Numerical trouble` with incumbent `inf` and bound `-inf` (issue #136) |
 | 5, 6 | not currently produced; they exist to keep `exit_code_of` exhaustive (`SUBOPTIMAL` is never assigned, `INPROGRESS` is always overwritten) |
 
 Scripts that only test `$? == 0` keep working, with one deliberate change: a
 time-limit run used to report success and now reports 3. Anything reading the
-status must therefore treat `{0,2,3,4,5}` as "the solver ran and reported" and
+status must therefore treat `{0,2,3,4,7,8}` as "the solver ran and reported" and
 only 1 / 128+n as "no result" — `beers/check/ab_compare.py` does exactly
 that, and a bare `!= 0` there would relabel every time-limit run `EXIT-3`.
 
