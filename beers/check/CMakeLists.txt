@@ -568,11 +568,20 @@ if(BUILD_BEERS)
   # thread replays them at the asynchronous loop's pauses and at the barrier
   # loop's round tops.  Before, the hook saw only the serial pre-phase's
   # points.  Each mode has a -j 1 control (node calls, nothing deferred).
+  # Neither mode depends on wall time: both end on a node limit, and
+  # BEERS_TICKS_PER_SEC=1e6 makes the async run's pauses come from the
+  # incumbents its workers find (issue #116; the 5 s wall heartbeat only
+  # adds pauses on a slow machine).  So the async case needs no
+  # RESOURCE_LOCK beers_user_heur_cpu: a loaded machine slows it down but
+  # cannot fail it.  PROCESSORS 2 tells ctest -j that its -j 2 run keeps two
+  # threads busy; it schedules, it does not reserve CPUs against other
+  # processes.
   foreach(_mode IN ITEMS async barrier)
     add_test(NAME "beers_node_hook_parallel_${_mode}"
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_hook_parallel.py"
                      ${_mode} "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
   endforeach()
+  set_tests_properties(beers_node_hook_parallel_async PROPERTIES PROCESSORS 2)
 
   # The three feature controls that have no former variable, each switched
   # off, must keep the reference optimum: the complementarity tightening in

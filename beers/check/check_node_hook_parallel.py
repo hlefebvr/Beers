@@ -14,10 +14,23 @@ BEERS_TEST_PADM_NODE_FREQ=1 publishes every evaluated open node and
 BEERS_NODE_HEUR_START=0 drops the warm-up.  Both modes use mod010-0.500000
 under -r lp-lp (a pure-pair model).
 
-  async    -j 2: the asynchronous tree.  Its pauses come with a buffered
-           worker solution or the 5 s WALL heartbeat; the 20 s time limit
-           leaves the tree well over 5 s, so at least one pause replays a
-           full queue whatever the machine load.
+  async    -j 2: the asynchronous tree, under a node limit.  Its pauses
+           come with a buffered worker solution or the 5 s WALL heartbeat
+           (a constant, no knob).  BEERS_TICKS_PER_SEC=1e6 starves the
+           root's tick budgets: the root takes about a second and leaves a
+           weak incumbent (6628.8 against 6616.9 at the default rate), so
+           the workers improve it in the tree: first between nodes 229
+           and 355 (102 runs), well after the ramp at node 25 and far below
+           the 2000-node limit, then again at nodes 508-1948 (idle: 229 and
+           1863 or 1944).  Each such solution pauses the loop with a full
+           queue, and one such pause is what the test needs.  Those pauses
+           depend on nodes, not on wall time: 1000-node runs with a 4.5 s
+           tree paused without a heartbeat.  A slow or busy machine only
+           stretches the tree's wall time and adds heartbeat pauses (more
+           replays, still at most 16 per sync; observed 48 replayed idle,
+           32-64 busy).  The -t limit is a hang guard only.  Before, a 20 s
+           wall limit ended the run: on a busy machine the root used it up
+           and the tree got less than one heartbeat (issue #116).
   barrier  -j 2 with mip_search_simulate_concurrency: the barrier loop on a
            pair model, its rounds run one after the other, under a node
            limit.  The loop defers the worker ramp until the master's node
@@ -94,15 +107,16 @@ def deferred(out, tree):
 
 
 if mode == "async":
-    out1 = run(1, "-t", "120", "--highs-option", "mip_max_nodes=200")
+    env = {"BEERS_TICKS_PER_SEC": "1e6"}
+    out1 = run(1, "-t", "120", "--highs-option", "mip_max_nodes=200", env=env)
     control(out1)
-    out2 = run(2, "-t", "20")
+    out2 = run(2, "-t", "240", "--highs-option", "mip_max_nodes=2000", env=env)
     d = deferred(out2, "asynchronous")
     pauses = re.search(r"^\[async-tree\] .* pauses=(\d+)", out2, re.M)
     assert pauses and int(pauses.group(1)) >= 1, out2
-    # A heartbeat pause replays a full queue (observed: 48 replayed over 3
-    # pauses, 19 serial calls; before the fix the -j 2 run made only the
-    # serial phase's 19).
+    # A pause after the ramp replays a full queue (observed: 32-64 replayed
+    # over 3-5 syncs, 24 serial calls; before the fix the -j 2 run made only
+    # the serial phase's calls and printed no [node-hook] line).
     assert d["replayed"] >= CAP, d
     print(f"async: -j 1 {calls(out1)} node calls; -j 2 {calls(out2)} node "
           f"calls, {pauses.group(1)} pauses, {d}")
