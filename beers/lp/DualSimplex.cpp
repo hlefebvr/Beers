@@ -4187,7 +4187,7 @@ bool DualSimplex::farkasRepairColumn(int j, double zj) {
   return true;
 }
 
-bool DualSimplex::farkasExactZero(int j) {
+int DualSimplex::farkasExactSign(int j) {
   const int32_t* const cs = lp_.colStart();
   const int32_t* const ri = lp_.rowIndex();
   const double* const cv = lp_.colValue();
@@ -4198,7 +4198,7 @@ bool DualSimplex::farkasExactZero(int j) {
     const double yv = yb[size_t(ri[e])];
     if (yv != 0) sum.addProduct(yv, cv[e]);
   }
-  return sum.sign() == 0;
+  return sum.sign();
 }
 
 DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* keepPos) {
@@ -4264,7 +4264,11 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   // times max(|l_j|, |u_j|); with the rounding of the product z_j b_j,
   // (tau_j + 2^-53 2 |z_j|) max(|l_j|, |u_j|) is charged in place of the
   // same factor times |b_j|, the charge of an entry whose sign is
-  // certain (for z_j = 0, tau_j max(|l_j|, |u_j|)).
+  // certain (for z_j = 0, tau_j max(|l_j|, |u_j|)).  Such an entry
+  // that points at its finite side while the other is infinite is
+  // charged against the finite side only: its exact sign is tested like
+  // an ignored entry's value (farkasSignUnsure_), and a proof is a
+  // tolerance proof unless that sign is the evaluated one or zero.
   // An entry so ignored whose exact value z_j (ExactSum over the products
   // ybar_i a_ij as stored) is not zero makes the vector no exact
   // certificate: it is one only up to that rounding, and every proof
@@ -4286,6 +4290,7 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
     farkasInfMass_ = 0;
     farkasRoundingSkip_ = false;
     farkasIgnored_.clear();
+    farkasSignUnsure_.clear();
     claim = true;
     int voidCol = -1;
     double voidZ = 0;
@@ -4344,7 +4349,10 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
       double reach = std::fabs(b);
       if (std::fabs(zd) <= tau) {
         const double other = zd > 0 ? trueLower(j) : trueUpper(j);
-        if (!std::isinf(other)) reach = std::max(reach, std::fabs(other));
+        if (std::isinf(other))
+          farkasSignUnsure_.push_back(zd > 0 ? j : ~j);
+        else
+          reach = std::max(reach, std::fabs(other));
       }
       M.add(zd * b);
       errM += (tau + 2 * kU * std::fabs(zd)) * reach;
@@ -4386,12 +4394,18 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   // rule) and the tolerance claim with no unbounded mass (tolClaim_).
   // ybar is still in yb here.
   const bool labelRead = farkasTolerant_ ? farkasInfMass_ == 0 : lhs < 0 || !cfg_.certifiedInfeasible;
-  if (finite && labelRead)
+  if (finite && labelRead) {
     for (int j : farkasIgnored_)
-      if (!farkasExactZero(j)) {
+      if (farkasExactSign(j) != 0) {
         farkasRoundingSkip_ = true;
         break;
       }
+    for (size_t a = 0; a < farkasSignUnsure_.size() && !farkasRoundingSkip_; ++a) {
+      const int32_t k = farkasSignUnsure_[a];
+      const int exact = farkasExactSign(k >= 0 ? k : ~k);
+      if (exact != 0 && exact != (k >= 0 ? 1 : -1)) farkasRoundingSkip_ = true;
+    }
+  }
   if (finite) {
     rayValue_.reserve(rayIndex_.size());
     for (int32_t i : rayIndex_) rayValue_.push_back(-yb[size_t(i)] / scale_[size_t(n_ + i)]);

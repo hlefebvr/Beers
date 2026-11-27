@@ -1364,17 +1364,23 @@ class DualSimplex {
   bool farkasTolerant_ = false;
   double farkasInfMass_ = 0;
   // The last farkasCheck ignored an entry on an infinite side by its
-  // rounding bound tau_j whose exact value is not zero (see there): a
-  // proof on that vector is a tolerance proof (Result::proof).  Decided
-  // only for a finite vector whose label a rule reads; false otherwise.
+  // rounding bound tau_j whose exact value is not zero, or charged an
+  // entry within tau_j against its finite side whose exact sign points at
+  // the infinite one (see there): a proof on that vector is a tolerance
+  // proof (Result::proof).  Decided only for a finite vector whose label
+  // a rule reads; false otherwise.
   bool farkasRoundingSkip_ = false;
   // proofKind_ is kTolerance by farkasRoundingSkip_ alone.
   bool proofSkipLabel_ = false;
   // The structurals the last farkasCheck pass ignored on an infinite side.
   std::vector<int32_t> farkasIgnored_;
-  ExactSum farkasExactSum_;  // farkasExactZero's expansion
-  // z_j = ybar^T a_j (rayDense_) is exactly zero (ExactSum).
-  bool farkasExactZero(int j);
+  // The structurals it charged within tau_j against a finite side whose
+  // other side is infinite: j for z_j > 0, ~j for z_j < 0.
+  std::vector<int32_t> farkasSignUnsure_;
+  ExactSum farkasExactSum_;  // farkasExactSign's expansion
+  // The exact sign of z_j = ybar^T a_j (rayDense_): -1, 0, 1, or 2 when
+  // it could not be determined (ExactSum::sign).
+  int farkasExactSign(int j);
   std::vector<double> tolRayY_;
   struct ToleranceClaim {
     bool valid = false;

@@ -1825,10 +1825,14 @@ b_j the bound each z_j pairs with,
     `tolerance` whenever one ignored entry (value 0 in long double
     included, for a column with an infinite bound) is not exactly zero:
     the exact sum of the products ybar_i a_ij of the stored doubles
-    (`ExactSum`) has a nonzero sign (`DualSimplex::farkasExactZero`). It
+    (`ExactSum`) has a nonzero sign (`DualSimplex::farkasExactSign`). It
     is `certified` or `exact` only when every ignored entry is exactly
     zero. This is a label: the tests that decide a claim, and so every
-    answer, tree and ray, are unchanged (owner decision 2026-11-26).
+    answer, tree and ray, are unchanged (owner decision 2026-11-26). The
+    same holds for an entry with |z_j| <= tau_j charged against its finite
+    side while the other side is infinite: its exact sign may pair it
+    with the infinite side, so the proof is `tolerance` unless the exact
+    sign is the evaluated one or zero.
     An entry with |z_j| <= tau_j (value 0 included) on a column with both
     sides finite is not ignored: either sign is possible, so its rounding
     bound (tau_j + 2u |z_j|) is charged to the gap's error bound with

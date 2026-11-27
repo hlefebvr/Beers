@@ -1474,25 +1474,31 @@ void testFarkasZeroEntryCharge() {
   }
 }
 
-// A Farkas entry within its rounding bound whose evaluated sign may be
-// wrong, on a column with both sides finite.  Rows a_i1 f + a_i2 g + x_i
-// >= 1 (i = 1..3, x in [0, 1/4]) whose (a_i1, a_i2) span the plane
-// positively: every ray eliminates f and g.  With g in [-10, 10] the ray
-// the solver finds has z_f = -2^-65 in long double and an exact value > 0
-// (two inexact long double products cancel).  f in [-10, 1e16]: z_f's
-// uncertain sign pairs it with either bound, the rounding bound times
-// 1e16 exceeds the gap, and no certified proof is claimed (charged
-// against the lower bound only, it was); with f in [-10, 10] it is.
+// Farkas entries within their rounding bound whose evaluated sign may be
+// wrong.  Rows a_i1 f + a_i2 g + x_i >= 1 (i = 1..3, x in [0, 1/4]) whose
+// (a_i1, a_i2) span the plane positively: every ray eliminates f and g.
+// The ray the solver finds has z_f = -2^-65 in long double and an exact
+// value > 0 (two inexact long double products cancel), z_g within its
+// rounding bound as well.  f in [-10, inf), g in [-10, 10]: z_f is
+// charged against the finite lower bound, but its exact sign pairs it
+// with the infinite upper one: the proof is claimed (the test that
+// decides is unchanged) and labelled a tolerance proof.  f in [-10, 10],
+// g in (-inf, 10]: z_g > 0 is charged against its finite upper bound and
+// its exact sign agrees: the proof stays certified.  f in [-10, 1e16]:
+// z_f's uncertain sign pairs it with either bound, the rounding bound
+// times 1e16 exceeds the gap, and no certified proof is claimed (with
+// f in [-10, 10] it is).
 void testFarkasSignUncertainEntry() {
   const double a11 = 0x1.0a929780db4a3p+0, a12 = 0x1.14a4ae75f901p-6, a21 = -0x1.af8d458e2bfa2p-2,
                a22 = 0x1.f07df6aa7662cp-1, a31 = -0x1.a5faaa4f4f672p-2, a32 = -0x1.c2b6e5426512bp-1;
   struct Case {
     const char* name;
     double fl, fu, gl, gu;
-    int expect;  // 0 certified, 2 no certified proof
+    int expect;  // 0 certified, 1 tolerance, 2 no certified proof
   };
-  for (const Case& c :
-       {Case{"both-finite-small", -10, 10, -10, 10, 0}, Case{"both-finite-large", -10, 1e16, -10, 10, 2}}) {
+  for (const Case& c : {Case{"flip-to-infinite-side", -10, inf, -10, 10, 1},
+                        Case{"sign-agrees", -10, 10, -inf, 10, 0}, Case{"both-finite-small", -10, 10, -10, 10, 0},
+                        Case{"both-finite-large", -10, 1e16, -10, 10, 2}}) {
     Dense A{3, 5, {a11, a12, 1.0, 0.0, 0.0, a21, a22, 0.0, 1.0, 0.0, a31, a32, 0.0, 0.0, 1.0}};
     const LpModel md = toModel(A, {0, 0, 0, 0, 0}, {c.fl, c.gl, 0, 0, 0}, {c.fu, c.gu, 0.25, 0.25, 0.25},
                                {1, 1, 1}, {inf, inf, inf});
@@ -1511,6 +1517,9 @@ void testFarkasSignUncertainEntry() {
     if (c.expect == 0)
       check(r.status == Status::kInfeasible && r.hasRay && r.proof == ProofKind::kCertified,
             tag + ": expected a certified proof");
+    else if (c.expect == 1)
+      check(r.status == Status::kInfeasible && r.hasRay && r.proof == ProofKind::kTolerance,
+            tag + ": expected a tolerance proof");
     else
       check(r.status == Status::kUnreliable || (r.status == Status::kInfeasible && r.proof != ProofKind::kCertified),
             tag + ": the charge of the uncertain sign is missing");
