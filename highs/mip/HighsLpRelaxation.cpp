@@ -1503,6 +1503,7 @@ bool HighsLpRelaxation::computeDualProof(const HighsDomain& globaldomain,
   // domain: never from a side-thread copy (a parallel root-probe worker runs
   // beside the main thread, and its proofs are folded against a private
   // baseline, not the live domain).
+  if (extractCliques && side_thread_mode_) ++side_thread_proofs_;
   if (extractCliques && !side_thread_mode_ &&
       !mipsolver.mipdata_->parallelLockActive())
     mipsolver.mipdata_->cliquetable.extractCliquesFromCut(
@@ -1634,6 +1635,7 @@ void HighsLpRelaxation::storeDualInfProof() {
       dualproofrhs);
 
   // Shared state, main thread only (see computeDualProof).
+  if (side_thread_mode_) ++side_thread_proofs_;
   if (!side_thread_mode_ && !mipsolver.mipdata_->parallelLockActive()) {
     mipsolver.mipdata_->cliquetable.extractCliquesFromCut(
         mipsolver, dualproofinds.data(), dualproofvals.data(),

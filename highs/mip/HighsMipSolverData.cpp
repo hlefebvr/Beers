@@ -3024,9 +3024,18 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
         if (proofs.size() < 256) proofs.push_back(p);
     }
     proved_no_improvement |= share.proved.load(std::memory_order_relaxed);
-    if (probeEnv().trace)
-      fprintf(stderr, "[probe-par] %d workers, %zu decisions merged\n",
-              num_workers, decisions.size());
+    if (probeEnv().trace) {
+      // Dual proofs the side workers' LP copies built: each skipped the
+      // clique extraction, which writes shared state (issue #125); the
+      // ctest reads this count to show that path ran.
+      long long side_proofs = 0;
+      for (int w = 1; w < num_workers; ++w)
+        side_proofs += workers[w].lp->sideThreadProofs();
+      fprintf(stderr,
+              "[probe-par] %d workers, %zu decisions merged, %lld side-worker "
+              "proofs\n",
+              num_workers, decisions.size(), side_proofs);
+    }
   } else {
     // THE shared probe pass, serially.  On this path run() builds
     // refutation proofs against the LIVE global domain (main thread), so

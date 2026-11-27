@@ -144,6 +144,10 @@ class HighsLpRelaxation {
   // default storeDual*Proof baseline is the LIVE global domain -- a race).
   const HighsDomain* side_thread_proof_domain_ = nullptr;
   double side_thread_proof_cutoff_ = -kHighsInf;
+  // Dual proofs this side-thread copy built whose clique extraction was
+  // skipped (the extraction writes shared state; issue #125).  Mutable:
+  // computeDualProof is const.  Read by the parallel probe's trace.
+  mutable int64_t side_thread_proofs_ = 0;
   // When false, iteration-limit/error exits in run() return kError instead
   // of the IPM / from-scratch-presolve recovery re-solves. Probe LPs set
   // this: a recovery solve costs orders of magnitude more than the probe LP
@@ -477,6 +481,7 @@ class HighsLpRelaxation {
   // Mark this relaxation as a detached side-thread copy (parallel root-probe
   // worker).
   void setSideThreadMode() { side_thread_mode_ = true; }
+  int64_t sideThreadProofs() const { return side_thread_proofs_; }
 
   // Enable dual-proof harvest on a side-thread copy: `baseline` must be a
   // thread-private pristine domain (see side_thread_proof_domain_) that

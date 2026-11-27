@@ -616,6 +616,25 @@ if(BUILD_BEERS)
     beers_bmilplib_410_8_j2_parallel_probe_highs_bnb
     beers_bmilplib_410_8_j2_parallel_probe_off_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_PROBE_TRACE=1")
+  # The same pass under -r mip-lp (issue #125): with integer columns a dual
+  # proof's clique extraction writes the clique table and the global domain,
+  # so the side workers' proofs must skip it (they corrupted the heap on
+  # eilB101_0_100).  The lp-lp arms above cannot show this: without integer
+  # columns the extraction writes nothing.  As on eil, the first root's pass
+  # builds no side-worker proof; the pass after the restart (node 723 on the
+  # serial tree) does, so require the restart and a nonzero count: the path
+  # that used to race provably ran.  The race itself needs a sanitizer.
+  _beers_test(beers_bmilplib_410_8 "benchmark-mixed-integer/bmilplib_410_8" 60
+            "_miplp_j4_parallel_probe"
+            --relaxation mip-lp --threads 4
+            --require "^.pair-restart. #1 "
+            --require "^[[]probe-par[]] 4 workers, [0-9]+ decisions merged, [1-9][0-9]* side-worker proofs$"
+            --solver-arg=--serial-tree
+            --solver-arg=--highs-option --solver-arg=mip_max_nodes=1000)
+  set_tests_properties(beers_bmilplib_410_8_miplp_j4_parallel_probe_highs_bnb
+    PROPERTIES ENVIRONMENT
+      "BEERS_ALLOW_MIP_LP=1;BEERS_DETERMINISTIC=0;BEERS_PROBE_TRACE=1"
+      PROCESSORS 4)
   _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
             "_cut_use_detector_off"
             --solver-arg=-C --solver-arg=both
