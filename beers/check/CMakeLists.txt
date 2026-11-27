@@ -1284,4 +1284,19 @@ if(BUILD_BEERS)
   add_test(NAME beers_unit_compl_check_consistency
            COMMAND beers-test-compl-check-consistency)
 
+  # ThreadSanitizer smoke run (issue #130), only in a DEBUG_MEMORY=Thread
+  # build: the root LP race, the PADM lanes and the asynchronous tree with
+  # its restarts on K5050W12.KNP (mip-lp, -j 4).  Any report fails the test
+  # (exit code 66); beers/check/tsan.supp holds the toolchain false
+  # positives.  See docs/parallel_tree_search.md, "Checking for data races".
+  if(DEBUG_MEMORY STREQUAL "Thread")
+    add_test(NAME beers_tsan_smoke
+      COMMAND "$<TARGET_FILE:beers>"
+        -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/K5050W12.KNP"
+        -r mip-lp -j 4 --parallel-tree)
+    set_tests_properties(beers_tsan_smoke PROPERTIES
+      ENVIRONMENT "BEERS_ALLOW_MIP_LP=1;TSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tsan.supp:halt_on_error=1:exitcode=66:history_size=7"
+      TIMEOUT 600 PROCESSORS 4)
+  endif()
+
 endif()
