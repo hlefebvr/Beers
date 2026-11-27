@@ -1100,7 +1100,9 @@ if(BUILD_BEERS)
   # The objective clique partition walks an index of each pivot's cliques
   # when that is cheaper than querying the remaining variables (issue #86).
   # Compares it with a kept copy of the query-only routine on random clique
-  # tables: same variable order, partition starts and query count.
+  # tables: same variable order, partition starts and query count.  Also
+  # checks the time-limit stop of #85 directly: a limit that has run out
+  # gives the trivial partition, no limit the full one.
   add_executable(beers-test-clique-partition TestCliquePartition.cpp)
   target_link_libraries(beers-test-clique-partition PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-clique-partition PRIVATE cxx_std_17)
@@ -1110,10 +1112,11 @@ if(BUILD_BEERS)
   # (HighsCliqueTable::cliquePartition).  Asserts kTimeLimit, a wall time
   # within 4 s + 5 s, and that the stop came inside runSetup (no presolve
   # time-limit stop in the log, no simplex iteration).  The 130000-binary
-  # chain is sized so the unchecked partition runs 15x the 4 s limit or more
-  # on a fast machine (62-116 s on an i7-11700K) while the phases before it
-  # take 0.41 s there; without the check the overrun assertion or the 60 s
-  # timeout fails.
+  # chain is sized so the unchecked partition, whose cost is now its
+  # re-sorts (issue #86 removed the quadratic queries), runs several times
+  # the 4 s limit (about 25 s on a loaded Xeon box) while the phases before
+  # it take 0.41 s on an i7-11700K; without the check the overrun assertion
+  # or the 60 s timeout fails.
   add_executable(beers-test-clique-partition-time-limit
     TestCliquePartitionTimeLimit.cpp)
   target_link_libraries(beers-test-clique-partition-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)

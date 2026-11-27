@@ -16,13 +16,22 @@
 // come from a small set so that ties exercise the order of the unstable
 // sorts.  Sparse tables make the index answer most pivots, dense ones the
 // queries.
+//
+// The second part guards the time-limit check of #85: with a mipsolver whose
+// time limit has run out, the partition is the trivial one (every variable
+// on its own), while the same table without a mipsolver or with no limit
+// gives a nontrivial one (the control).  The end-to-end guard
+// (TestCliquePartitionTimeLimit.cpp) needs a model whose partition is slow;
+// this one tests the check whatever the partition costs.
 #include <cstdio>
 #include <string>
 #include <vector>
 
 #include "../extern/pdqsort/pdqsort.h"
+#include "Highs.h"
 #include "TestUtil.hpp"
 #include "mip/HighsCliqueTable.h"
+#include "mip/HighsMipSolver.h"
 #include "util/HighsRandom.h"
 
 namespace {
@@ -228,6 +237,59 @@ bool compareCase(const Case& c, HighsUInt seed, std::string& what) {
             std::to_string(fast.numNeighbourhoodQueries - fastQueries0) + ")";
   return sameVars && sameStart && sameQueries;
 }
+// A chain of overlapping triples x_j + x_{j+1} + x_{j+2} <= 1 with distinct
+// costs, partitioned with the given mipsolver; returns the partition count.
+HighsInt chainPartitions(HighsInt n, const HighsMipSolver* mipsolver,
+                         std::vector<HighsInt>& partitionStart) {
+  HighsCliqueTable table(n);
+  for (HighsInt j = 0; j + 2 < n; ++j) {
+    CliqueVar triple[] = {CliqueVar(j, 1), CliqueVar(j + 1, 1),
+                          CliqueVar(j + 2, 1)};
+    table.doAddClique(triple, 3);
+  }
+  std::vector<double> objective(n);
+  std::vector<CliqueVar> clqVars;
+  for (HighsInt j = 0; j < n; ++j) {
+    objective[j] = -double(j + 1);
+    clqVars.emplace_back(j, 1);
+  }
+  table.cliquePartition(objective, clqVars, partitionStart, mipsolver);
+  return partitionStart.size() - 1;
+}
+
+void checkTimeLimit() {
+  using beers_test::check;
+  const HighsInt n = 3000;
+  HighsLp lp;
+  lp.num_col_ = n;
+  lp.col_cost_.assign(n, -1.0);
+  lp.col_lower_.assign(n, 0.0);
+  lp.col_upper_.assign(n, 1.0);
+  lp.integrality_.assign(n, HighsVarType::kInteger);
+  lp.a_matrix_.start_.assign(n + 1, 0);
+  HighsSolution solution;
+  HighsCallback callback(nullptr);
+  std::vector<HighsInt> start;
+
+  const HighsInt free = chainPartitions(n, nullptr, start);
+  std::printf("without a mipsolver: %d partitions of %d variables\n",
+              int(free), int(n));
+  check(free < n, "control: the chain has a nontrivial partition");
+
+  HighsOptions noLimit;
+  HighsMipSolver noLimitSolver(callback, noLimit, lp, solution);
+  check(chainPartitions(n, &noLimitSolver, start) == free,
+        "control: without a time limit the mipsolver changes nothing");
+
+  HighsOptions expired;
+  expired.time_limit = 0.0;
+  HighsMipSolver expiredSolver(callback, expired, lp, solution);
+  const HighsInt atLimit = chainPartitions(n, &expiredSolver, start);
+  std::printf("time limit 0: %d partitions\n", int(atLimit));
+  bool trivial = atLimit == n;
+  for (HighsInt i = 0; trivial && i <= n; ++i) trivial = start[i] == i;
+  check(trivial, "at the time limit the partition is the trivial one");
+}
 }  // namespace
 
 int main() {
@@ -267,5 +329,6 @@ int main() {
     std::printf("first mismatch: %s\n", firstMismatch.c_str());
   check(numEqual == numCases,
         "the partition equals the query-only reference on every table");
+  checkTimeLimit();
   return beers_test::failures ? 1 : 0;
 }

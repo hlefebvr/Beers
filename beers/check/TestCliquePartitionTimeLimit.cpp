@@ -1,9 +1,12 @@
 // The objective clique partition in HighsMipSolverData::runSetup stops at the
-// time limit.  The greedy partition queries every remaining binary once per
-// partition it opens, so a model whose binaries all sit in small cliques costs
-// time quadratic in their number.  This chain of overlapping set-packing
-// triples (x_j + x_{j+1} + x_{j+2} <= 1, all with a nonzero cost) keeps its
-// cliques through presolve.
+// time limit.  The greedy partition re-sorts the remaining binaries after
+// every partition in which a pivot found a neighbour, so a model with many
+// small partitions whose members lie far apart in the sorted order costs
+// time quadratic in the number of binaries.  (Up to issue #86 every pivot
+// also queried every remaining binary; that part is now linear.)  This chain
+// of overlapping set-packing triples (x_j + x_{j+1} + x_{j+2} <= 1, all with
+// a nonzero cost) keeps its cliques through presolve and ends in about one
+// such partition per three binaries.
 //
 // What each assertion guards:
 // - the wall time stays within limit + 5 s: the partition checks the clock.
@@ -15,17 +18,20 @@
 //   in presolve, before runSetup and the partition (a slow or Debug build).
 // - the simplex iteration count is 0: the limit ran out before the first
 //   LP, i.e. inside runSetup, whose only long phase on this model is the
-//   partition.  A partition that became fast (issue #86) would let the solve
-//   reach the root LP and stop there, testing nothing.
+//   partition.  A partition that became fast (a re-sort that is no longer
+//   quadratic) would let the solve reach the root LP and stop there, testing
+//   nothing.  TestCliquePartition.cpp tests the check directly as well, with
+//   a limit that has run out before the partition starts.
 // The last two make the first meaningful: together they place the stop in
 // the partition.
 //
 // Sizes, measured on an i7-11700K (2026-11): with 130000 binaries the
-// unchecked partition takes 62-116 s on a mostly idle machine (15x the 4 s
-// limit or more; the scan grows faster than quadratic: about 4 s at 40000
-// binaries), while everything before it (presolve, clique table, setup)
-// takes 0.41 s, 10x inside the limit, so a machine half as fast still
-// reaches the partition with a 5x margin.  Two options pin these sizes down:
+// unchecked partition took 62-116 s on a mostly idle machine before #86,
+// while everything before it (presolve, clique table, setup) takes 0.41 s,
+// 10x inside the limit.  After #86 the unchecked partition, now almost all
+// re-sort, took about 25 s on a loaded 48-core Xeon box (metalgearray,
+// 2026-11-27; the pre-#86 partition took about 260 s there), still 6x the
+// limit.  Two options pin these sizes down:
 // enumeration presolve is off (it is half of the time before the partition
 // and finds nothing here), and the clique queries stay serial, so the
 // partition's cost does not depend on the machine's thread count.
