@@ -9639,8 +9639,10 @@ HPresolve::Result HPresolve::removeSlacks(
 
 HPresolve::Result HPresolve::checkTimeLimit() {
   assert(timer);
-  if (options->time_limit < kHighsInf && timer->read() >= options->time_limit)
+  if (options->time_limit < kHighsInf && timer->read() >= options->time_limit) {
+    time_limit_stopped_ = true;
     return Result::kStopped;
+  }
   return Result::kOk;
 }
 
@@ -9997,12 +9999,14 @@ HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
     } else {
       // An LP with no columns must have no rows, unless the reduction
       // limit has been reached. As exposed when studying 2326. The matrix
-      // edit limit (setPresolveWorkLimit) is a second early stop that can
-      // leave rows without columns: it takes the same fallback, so the
-      // original LP is solved
+      // edit limit (setPresolveWorkLimit) and the time limit are further
+      // early stops that can leave rows without columns (a stop after the
+      // last column is removed and before its empty rows are): they take
+      // the same fallback, so the original LP is solved
       const bool num_row_ok = model->num_row_ == 0 ||
                               postsolve_stack.numReductions() >= reductionLimit;
-      assert(num_row_ok || matrix_edits_ > matrix_edit_limit_);
+      assert(num_row_ok || matrix_edits_ > matrix_edit_limit_ ||
+             time_limit_stopped_);
       if (!num_row_ok) {
         presolve_status_ = HighsPresolveStatus::kNotPresolved;
         return HighsModelStatus::kNotset;

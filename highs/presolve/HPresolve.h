@@ -784,6 +784,8 @@ class HPresolve {
   // limit does) at the next limit check past it.
   double matrix_edits_ = 0.0;
   double matrix_edit_limit_ = kHighsInf;
+  // Set when checkTimeLimit stopped the run.
+  bool time_limit_stopped_ = false;
 
  public:
   double matrixEdits() const { return matrix_edits_; }
