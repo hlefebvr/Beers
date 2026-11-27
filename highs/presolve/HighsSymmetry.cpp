@@ -838,6 +838,8 @@ bool HighsSymmetryDetection::updateCellMembership(HighsInt i, HighsInt cell,
 
     // update hashes of affected rows
     if (markForRefinement) {
+      // the edges walked below, counted for checkStop
+      stopWork += Gend[vertex] - Gstart[vertex];
       for (HighsInt j = Gstart[vertex]; j != Gend[vertex]; ++j) {
         HighsInt edgeDestinationCell = vertexToCell[Gedge[j].first];
         if (cellSize(edgeDestinationCell) == 1) continue;
@@ -1741,8 +1743,10 @@ void HighsSymmetryDetection::run(HighsSymmetries& symmetries) {
   while (!nodeStack.empty() && !stopped) {
     HighsInt targetCell = selectTargetCell();
     if (targetCell == -1) {
-      // a leaf compares or copies the whole graph; counted for checkStop
-      if (checkStop(numVertices)) break;
+      // a leaf compares or copies the graph: every column and its edges,
+      // one hash table access per edge, plus the partition; counted for
+      // checkStop
+      if (checkStop(numCol + Gstart[numCol] + numVertices)) break;
       if (firstLeavePartition.empty()) {
         firstLeavePartition = currentPartition;
         firstLeaveCertificate = currNodeCertificate;

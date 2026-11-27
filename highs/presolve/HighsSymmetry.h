@@ -222,8 +222,9 @@ class HighsSymmetryDetection {
   std::vector<Node> nodeStack;
 
   // Optional stop (the MIP solver's time limit, issue #127): asked once per
-  // kStopCheckWork vertices the refinement visits, so the clock is read
-  // rarely.  Once it answers true the detection is stopped for good:
+  // kStopCheckWork units of work (vertices and edges the refinement visits,
+  // columns and edges a leaf of the search compares), so the clock is read
+  // rarely.  The count serves this stop only.  Once it answers true the detection is stopped for good:
   // partitionRefinement() returns at once and the search ends with no
   // symmetries.
   static constexpr int64_t kStopCheckWork = int64_t{1} << 20;
