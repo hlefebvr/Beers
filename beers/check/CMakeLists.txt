@@ -616,22 +616,39 @@ if(BUILD_BEERS)
     beers_bmilplib_410_8_j2_parallel_probe_highs_bnb
     beers_bmilplib_410_8_j2_parallel_probe_off_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_PROBE_TRACE=1")
-  # The same pass under -r mip-lp (issue #125): with integer columns a dual
-  # proof's clique extraction writes the clique table and the global domain,
-  # so the side workers' proofs must skip it (they corrupted the heap on
-  # eilB101_0_100).  The lp-lp arms above cannot show this: without integer
-  # columns the extraction writes nothing.  As on eil, the first root's pass
-  # builds no side-worker proof; the pass after the restart (node 723 on the
-  # serial tree) does, so require the restart and a nonzero count: the path
-  # that used to race provably ran.  The race itself needs a sanitizer.
+  # The parallel pass's side workers must not touch shared MIP state (issue
+  # #125; compl_probe.md, "Side workers never touch shared MIP state"): every
+  # access on a side thread (clique extraction, global-domain bound change,
+  # addIncumbent, trySolution, the shared profiler) is counted, and the
+  # pass's BEERS_PROBE_TRACE line prints the count, which must be 0 on every
+  # pass.  Each arm also requires the path that used to touch it:
+  # -r lp-lp: the side workers' proofs (12-20 per pass at -j 4; the pre-sniff
+  #   copies on the side threads ran the shared profiler);
+  # -r mip-lp: the incumbent candidates of the side workers' pre-sniff
+  #   copies, now buffered for the main thread (180 at the first root on
+  #   every run), and the pass after the restart at node 723 (serial tree,
+  #   node limit), where the side workers' proofs used to extract cliques
+  #   into the shared table and corrupted the heap on eilB101_0_100.
+  # The race itself needs a sanitizer; the count is the Release-visible guard.
+  _beers_test(beers_bmilplib_410_8 "benchmark-mixed-integer/bmilplib_410_8" 30
+            "_lplp_j4_probe_side_threads"
+            --threads 4
+            --require "^[[]probe-par[]] 4 workers, [0-9]+ decisions merged, ([3-9]|[1-9][0-9]+) side-worker proofs, 0 side-thread shared accesses"
+            --forbid  ", [1-9][0-9]* side-thread shared accesses"
+            --forbid  "shared state touched on a side thread")
   _beers_test(beers_bmilplib_410_8 "benchmark-mixed-integer/bmilplib_410_8" 60
-            "_miplp_j4_parallel_probe"
+            "_miplp_j4_probe_side_threads"
             --relaxation mip-lp --threads 4
             --require "^.pair-restart. #1 "
-            --require "^[[]probe-par[]] 4 workers, [0-9]+ decisions merged, [1-9][0-9]* side-worker proofs$"
+            --require "^[[]probe-par[]] 4 workers, [0-9]+ decisions merged, [0-9]+ side-worker proofs, 0 side-thread shared accesses, ([2-9][0-9]|[1-9][0-9][0-9]+) deferred solutions$"
+            --forbid  ", [1-9][0-9]* side-thread shared accesses"
+            --forbid  "shared state touched on a side thread"
             --solver-arg=--serial-tree
             --solver-arg=--highs-option --solver-arg=mip_max_nodes=1000)
-  set_tests_properties(beers_bmilplib_410_8_miplp_j4_parallel_probe_highs_bnb
+  set_tests_properties(beers_bmilplib_410_8_lplp_j4_probe_side_threads_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_PROBE_TRACE=1"
+      PROCESSORS 4)
+  set_tests_properties(beers_bmilplib_410_8_miplp_j4_probe_side_threads_highs_bnb
     PROPERTIES ENVIRONMENT
       "BEERS_ALLOW_MIP_LP=1;BEERS_DETERMINISTIC=0;BEERS_PROBE_TRACE=1"
       PROCESSORS 4)
