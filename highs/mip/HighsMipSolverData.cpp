@@ -1014,7 +1014,19 @@ void HighsMipSolverData::startSymmetryDetection(
   symData->symDetection.loadModelAsGraph(
       mipsolver.mipdata_->presolvedModel,
       mipsolver.options_mip_->small_matrix_value);
+  // The refinement, here and in the task below, stops at the time limit
+  // (issue #127), the same wall-clock check as checkLimits; the clock is read
+  // only when a limit is set.  A stopped detection counts as no symmetry.
+  if (mipsolver.options_mip_->time_limit < kHighsInf) {
+    const HighsMipSolver* mip = &mipsolver;
+    symData->symDetection.setStopCheck([mip]() {
+      return mip->timer_.read() >= mip->options_mip_->time_limit;
+    });
+  }
   detectSymmetries = symData->symDetection.initializeDetection();
+  if (symData->symDetection.wasStopped())
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "Symmetry detection stopped at the time limit\n");
 
   if (detectSymmetries) {
     taskGroup.spawn([&]() {
@@ -1032,6 +1044,14 @@ void HighsMipSolverData::finishSymmetryDetection(
   taskGroup.sync();
 
   symmetries = std::move(symData->symmetries);
+  if (symData->symDetection.wasStopped()) {
+    // run() stopped at the time limit and returned no symmetries
+    detectSymmetries = false;
+    symData.reset();
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "\nSymmetry detection stopped at the time limit\n");
+    return;
+  }
   std::string symmetry_time =
       mipsolver.options_mip_->timeless_log
           ? ""
