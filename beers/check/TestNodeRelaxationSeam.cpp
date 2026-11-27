@@ -137,6 +137,13 @@ struct Counters {
   // integer column instead of recovering it.
   std::atomic<long long> open_leaves{0};
   std::atomic<long long> leaf_integer_branches{0};
+  // Dual reductions asked for at a node whose joint LP objective already
+  // passes the upper limit (a bound weaker than the LP objective lets it
+  // through the prune), the bound changes they made, and how many left the
+  // domain infeasible (the node cut off; issue #128).
+  std::atomic<long long> reductions_past_limit{0};
+  std::atomic<long long> reductions_past_limit_changes{0};
+  std::atomic<long long> reductions_past_limit_cutoffs{0};
   std::mutex mutex;
   std::set<long long> generations;
 };
@@ -285,7 +292,19 @@ class HandicappedNodeRelaxation : public NodeRelaxation {
   }
   void reduceDomainWithDuals(
       const beers::DualReductionContext& context) override {
-    if (!hidden()) inner_->reduceDomainWithDuals(context);
+    if (hidden()) return;
+    HighsLpRelaxation* lp = inner_->jointLp();
+    const bool past_limit =
+        lp && lp->getObjective() > context.upper_limit;
+    const size_t before = context.localdom.getDomainChangeStack().size();
+    inner_->reduceDomainWithDuals(context);
+    if (past_limit) {
+      ++g_counters.reductions_past_limit;
+      g_counters.reductions_past_limit_changes +=
+          (long long)(context.localdom.getDomainChangeStack().size() - before);
+      if (context.localdom.infeasible())
+        ++g_counters.reductions_past_limit_cutoffs;
+    }
   }
   void boundConflict(const beers::ConflictContext& context) override {
     if (!hidden()) inner_->boundConflict(context);
@@ -412,7 +431,13 @@ void printCounters() {
             << "RESULT worse_trials=" << g_counters.worse_trials << "\n"
             << "RESULT open_leaves=" << g_counters.open_leaves << "\n"
             << "RESULT leaf_integer_branches="
-            << g_counters.leaf_integer_branches << "\n";
+            << g_counters.leaf_integer_branches << "\n"
+            << "RESULT reductions_past_limit="
+            << g_counters.reductions_past_limit << "\n"
+            << "RESULT reductions_past_limit_changes="
+            << g_counters.reductions_past_limit_changes << "\n"
+            << "RESULT reductions_past_limit_cutoffs="
+            << g_counters.reductions_past_limit_cutoffs << "\n";
 }
 
 // ---- the children ---------------------------------------------------------
@@ -561,6 +586,7 @@ int childKkt(const std::string& mask, const std::string& path,
   std::cout.precision(12);
   std::cout << "RESULT status=" << Solver::exit_msg(solver.status()) << "\n"
             << "RESULT objective=" << solver.incumbent() << "\n"
+            << "RESULT bound=" << solver.best_bound() << "\n"
             << "RESULT nodes=" << solver.nodes_explored() << "\n";
   printCounters();
   return 0;
@@ -588,16 +614,6 @@ struct Run {
     if (!std::regex_search(out, m, re)) return 0;
     return std::stoll(m[1]);
   }
-  // The whole value of a row of the last solving report ("" without it).
-  std::string reportRow(const std::string& label) const {
-    const size_t at = out.rfind("Solving report");
-    if (at == std::string::npos) return "";
-    const std::string rep = out.substr(at);
-    const std::regex re("\\n  " + label + " +([^\\n]*\\S)");
-    std::smatch m;
-    if (!std::regex_search(rep, m, re)) return "";
-    return m[1];
-  }
   // The value of a report row.
   std::string row(const std::string& label) const {
     const std::regex re("\\n +" + label + " +(\\S+)");
@@ -624,6 +640,27 @@ Run runChild(const std::string& args, const std::string& env = "") {
 
 bool sameObjective(double a, double b) {
   return std::fabs(a - b) <= 1e-6 * (1.0 + std::fabs(b));
+}
+
+// A bound weaker than the joint LP objective lets nodes whose LP objective
+// passes the upper limit reach the dual reductions (issue #128).  The default
+// relaxation must cut each one off (its dual feasible LP proves it) and make
+// no bound change from the negative redcost gap.
+void checkPastLimit(const Run& r, const std::string& what,
+                    bool expect_arrivals) {
+  if (expect_arrivals)
+    beers_test::check(r.count("reductions_past_limit") > 0,
+                      what + ": dual reductions past the upper limit were "
+                             "asked for (" +
+                          r.result["reductions_past_limit"] + ")");
+  beers_test::check(r.count("reductions_past_limit_cutoffs") ==
+                        r.count("reductions_past_limit"),
+                    what + ": every node past the upper limit was cut off (" +
+                        r.result["reductions_past_limit_cutoffs"] + " of " +
+                        r.result["reductions_past_limit"] + ")");
+  beers_test::check(r.count("reductions_past_limit_changes") == 0,
+                    what + ": no bound change past the upper limit (" +
+                        r.result["reductions_past_limit_changes"] + ")");
 }
 
 void dumpOnFailure(const Run& r) {
@@ -726,8 +763,13 @@ void caseCorrectness() {
                           sameObjective(k.value("objective"), kKktSerialOptimum),
                       what + ": the reference optimum, got " +
                           k.result["status"] + " " + k.result["objective"]);
-    // The rule each handicap stands for must have run.
-    if (c.mask & (kWeakBound | kVeryWeakBound))
+    // The rule each handicap stands for must have run.  A weak bound alone
+    // leaves the joint LP to the default's dual reductions, which cut off
+    // every node, leaf or not, whose LP objective passes the upper limit
+    // (issue #128): those runs must show the cut-offs instead of recoveries.
+    const bool weak = (c.mask & (kWeakBound | kVeryWeakBound)) != 0;
+    const bool weak_only = weak && !(c.mask & ~(kWeakBound | kVeryWeakBound));
+    if (weak && !weak_only)
       beers_test::check(k.nodeRelaxation("recoveries") > 0,
                         what + ": recoveries with the joint LP ran (" +
                             std::to_string(k.nodeRelaxation("recoveries")) +
@@ -754,25 +796,40 @@ void caseCorrectness() {
                             std::to_string(refused) + " refused, " +
                             k.result["rows_kept"] + " kept)");
     }
+    checkPastLimit(k, what, weak_only);
     dumpOnFailure(k);
   }
 
   // An accepted leaf whose valid bound its point does not attain is
   // recovered at once, never branched on an unfixed integer column: the
   // knapsack model, whose integral node points are leaves with z unfixed.
+  // With the joint LP visible, its dual reductions cut such a leaf off
+  // first (issue #128), so the recovery runs without it.
   {
     const Run d = runChild("leaf default 12");
-    const Run h = runChild("leaf " + std::to_string(kVeryWeakBound) + " 12");
-    const std::string what = "very weak bound, leaf model";
-    beers_test::check(d.result["status"] == "Optimal" &&
-                          h.result["status"] == "Optimal" &&
-                          sameObjective(h.value("objective"),
-                                        d.value("objective")),
-                      what + ": the default's optimum " +
-                          d.result["objective"] + ", got " +
-                          h.result["status"] + " " + h.result["objective"]);
-    checkLeafRecovery(h, what);
-    dumpOnFailure(h);
+    for (unsigned mask : {(unsigned)kVeryWeakBound | kHideJoint,
+                          (unsigned)kVeryWeakBound}) {
+      const Run h = runChild("leaf " + std::to_string(mask) + " 12");
+      const std::string what =
+          mask & kHideJoint ? "very weak bound without a joint LP, leaf model"
+                            : "very weak bound, leaf model";
+      beers_test::check(d.result["status"] == "Optimal" &&
+                            h.result["status"] == "Optimal" &&
+                            sameObjective(h.value("objective"),
+                                          d.value("objective")),
+                        what + ": the default's optimum " +
+                            d.result["objective"] + ", got " +
+                            h.result["status"] + " " + h.result["objective"]);
+      if (mask & kHideJoint)
+        checkLeafRecovery(h, what);
+      else
+        checkPastLimit(h, what, true);
+      beers_test::check(h.count("leaf_integer_branches") == 0,
+                        what + ": no leaf was branched on an integer "
+                               "column (" +
+                            h.result["leaf_integer_branches"] + ")");
+      dumpOnFailure(h);
+    }
   }
 
   // -r mip-lp, integer leader columns: the default's optimum in this run.
@@ -839,6 +896,7 @@ void caseParallel() {
                             h.result["clones"] + ")");
       beers_test::check(h.count("stale_calls") == 0,
                         what + ": no call after a generation ended");
+      checkPastLimit(h, what, (mask & kVeryWeakBound) != 0);
       dumpOnFailure(h);
     }
   }
@@ -919,15 +977,13 @@ void caseRestartParallel() {
                             d.result["objective"] + ", got " +
                             h.result["objective"]);
     } else {
-      // The node cap (not the wall limit) ended it: the solving report's
-      // status, and the optimum between its dual bound and incumbent
-      // (either order, so the check does not depend on the objective
-      // sense).  Read from the report: the Solver API maps a node limit to
-      // "Numerical trouble" and keeps neither bound.
-      const std::string status = h.reportRow("Status");
-      const double primal = std::strtod(h.reportRow("Primal bound").c_str(), nullptr);
-      const double dual = std::strtod(h.reportRow("Dual bound").c_str(), nullptr);
-      const long long nodes = std::atoll(h.reportRow("Nodes").c_str());
+      // The node cap (not the wall limit) ended it: the solver's status,
+      // and the optimum between its dual bound and incumbent (either
+      // order, so the check does not depend on the objective sense).
+      const std::string status = h.result["status"];
+      const double primal = h.value("objective");
+      const double dual = h.value("bound");
+      const long long nodes = h.count("nodes");
       const double lo = std::min(primal, dual), hi = std::max(primal, dual);
       beers_test::check(status == "Solution limit reached" &&
                             nodes >= kRestartNodeCap && std::isfinite(lo) &&
@@ -936,12 +992,12 @@ void caseRestartParallel() {
                         what + ": at the node cap (" + status + ", " +
                             std::to_string(nodes) + " nodes) the optimum " +
                             d.result["objective"] + " lies between " +
-                            h.reportRow("Primal bound") + " and " +
-                            h.reportRow("Dual bound"));
+                            h.result["objective"] + " and " +
+                            h.result["bound"]);
     }
     std::printf("restart_parallel: %s, %s nodes, %s late clones, %s "
                 "generations\n",
-                h.reportRow("Status").c_str(), h.reportRow("Nodes").c_str(),
+                h.result["status"].c_str(), h.result["nodes"].c_str(),
                 h.result["late_clones"].c_str(),
                 h.result["generations"].c_str());
     beers_test::check(std::regex_search(h.out, async_restart),
