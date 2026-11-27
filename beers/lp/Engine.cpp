@@ -467,11 +467,12 @@ void MemoryTally::clear() {
   static std::atomic<uint64_t> nextId{0};
   bytes = epochBytes = tableBytes = checkpointBytes = epochResidentBytes = 0;
   engines = checkpoints = epochs = tables = 0;
+  tableIds.clear();
   id = ++nextId;
 }
 
 void MemoryTally::addTable(const LpData& lp) {
-  if (!lp.tableId() || lp.tallyMark().exchange(id, std::memory_order_relaxed) == id) return;
+  if (!lp.tableId() || !tableIds.insert(lp.tableId()).second) return;
   ++tables;
   const size_t b = lp.tableBytes();
   tableBytes += b;

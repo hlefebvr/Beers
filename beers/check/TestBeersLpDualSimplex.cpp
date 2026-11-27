@@ -1438,6 +1438,94 @@ void testFarkasRoundingSkip() {
   }
 }
 
+// A Farkas entry whose long double value is 0 on a column with both sides
+// finite.  The LP of testFarkasRoundingSkip's long-double-zero case with f
+// in [-B, B]: z_f is 2^-104 in exact arithmetic and 0 in long double, so
+// its contribution z_f x_f is at most 2^-104 B, uncharged if the entry were
+// skipped.  The check charges its rounding bound tau_f (about 1.3e-15)
+// times B to the gap's error bound.  With B = 1 the margin (gap 1.5) is
+// ample and the proof is certified; with B = 1e16 the charge exceeds the
+// gap and the ray is no certified proof.
+void testFarkasZeroEntryCharge() {
+  const double a1 = 1 + 0x1p-52, a2 = 1 + 0x1p-51, b2 = 1 + 0x1p-52;
+  for (double bound : {1.0, 1e16}) {
+    const bool ample = bound == 1.0;
+    Dense A{2, 3, {a1, 1.0, 0.0, -a2, 0.0, b2}};
+    const LpModel md = toModel(A, {0, 0, 0}, {-bound, 0, 0}, {bound, 0.25, 0.25}, {1, b2}, {inf, inf});
+    DualSimplex ds;
+    ds.config().certifiedInfeasible = true;
+    check(ds.load(md), "farkas-zero-entry-charge load");
+    Request req;
+    LpBasis none;
+    const Result r = ds.solveFromBasis(none, req);
+    const std::string tag = std::string("farkas-zero-entry-charge B=") + (ample ? "1" : "1e16") + ": " +
+                            statusName(r.status) + " (" + declineName(r.reason) + ", " + proofName(r.proof) + ")";
+    std::cout << tag << '\n';
+    if (ample) {
+      check(referenceSolve(md).status == HighsModelStatus::kInfeasible, tag + ": native does not prune");
+      check(r.status == Status::kInfeasible && r.hasRay && r.proof == ProofKind::kCertified,
+            tag + ": expected a certified proof");
+    } else {
+      // The native solver does not decide this badly scaled LP either.
+      // Unanswered or a proof of a weaker kind, never a certified one.
+      check(r.status == Status::kUnreliable || (r.status == Status::kInfeasible && r.proof != ProofKind::kCertified),
+            tag + ": the charge of the zero entry is missing");
+    }
+  }
+}
+
+// Farkas entries within their rounding bound whose evaluated sign may be
+// wrong.  Rows a_i1 f + a_i2 g + x_i >= 1 (i = 1..3, x in [0, 1/4]) whose
+// (a_i1, a_i2) span the plane positively: every ray eliminates f and g.
+// The ray the solver finds has z_f = -2^-65 in long double and an exact
+// value > 0 (two inexact long double products cancel), z_g within its
+// rounding bound as well.  f in [-10, inf), g in [-10, 10]: z_f is
+// charged against the finite lower bound, but its exact sign pairs it
+// with the infinite upper one: the proof is claimed (the test that
+// decides is unchanged) and labelled a tolerance proof.  f in [-10, 10],
+// g in (-inf, 10]: z_g > 0 is charged against its finite upper bound and
+// its exact sign agrees: the proof stays certified.  f in [-10, 1e16]:
+// z_f's uncertain sign pairs it with either bound, the rounding bound
+// times 1e16 exceeds the gap, and no certified proof is claimed (with
+// f in [-10, 10] it is).
+void testFarkasSignUncertainEntry() {
+  const double a11 = 0x1.0a929780db4a3p+0, a12 = 0x1.14a4ae75f901p-6, a21 = -0x1.af8d458e2bfa2p-2,
+               a22 = 0x1.f07df6aa7662cp-1, a31 = -0x1.a5faaa4f4f672p-2, a32 = -0x1.c2b6e5426512bp-1;
+  struct Case {
+    const char* name;
+    double fl, fu, gl, gu;
+    int expect;  // 0 certified, 1 tolerance, 2 no certified proof
+  };
+  for (const Case& c : {Case{"flip-to-infinite-side", -10, inf, -10, 10, 1},
+                        Case{"sign-agrees", -10, 10, -inf, 10, 0}, Case{"both-finite-small", -10, 10, -10, 10, 0},
+                        Case{"both-finite-large", -10, 1e16, -10, 10, 2}}) {
+    Dense A{3, 5, {a11, a12, 1.0, 0.0, 0.0, a21, a22, 0.0, 1.0, 0.0, a31, a32, 0.0, 0.0, 1.0}};
+    const LpModel md = toModel(A, {0, 0, 0, 0, 0}, {c.fl, c.gl, 0, 0, 0}, {c.fu, c.gu, 0.25, 0.25, 0.25},
+                               {1, 1, 1}, {inf, inf, inf});
+    DualSimplex ds;
+    ds.config().certifiedInfeasible = true;
+    check(ds.load(md), "farkas-sign-uncertain load");
+    Request req;
+    LpBasis none;
+    const Result r = ds.solveFromBasis(none, req);
+    const std::string tag = std::string("farkas-sign-uncertain ") + c.name + ": " + statusName(r.status) + " (" +
+                            declineName(r.reason) + ", " + proofName(r.proof) + ")";
+    std::cout << tag << '\n';
+    // The native solver does not decide the badly scaled case either.
+    if (c.expect != 2)
+      check(referenceSolve(md).status == HighsModelStatus::kInfeasible, tag + ": native does not prune");
+    if (c.expect == 0)
+      check(r.status == Status::kInfeasible && r.hasRay && r.proof == ProofKind::kCertified,
+            tag + ": expected a certified proof");
+    else if (c.expect == 1)
+      check(r.status == Status::kInfeasible && r.hasRay && r.proof == ProofKind::kTolerance,
+            tag + ": expected a tolerance proof");
+    else
+      check(r.status == Status::kUnreliable || (r.status == Status::kInfeasible && r.proof != ProofKind::kCertified),
+            tag + ": the charge of the uncertain sign is missing");
+  }
+}
+
 void testFarkasWithinTolerance() {
   struct Case {
     const char* name;
@@ -5813,6 +5901,8 @@ int main(int argc, char** argv) {
     testInfeasibleAtTolerance();
     testFarkasWithinTolerance();
     testFarkasRoundingSkip();
+    testFarkasZeroEntryCharge();
+    testFarkasSignUncertainEntry();
     testFarkasRayRepair();
     testWarmCostEditPhase1();
     testTightCutoff();
