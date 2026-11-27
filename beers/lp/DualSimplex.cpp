@@ -4201,7 +4201,7 @@ int DualSimplex::farkasExactSign(int j) {
   return sum.sign();
 }
 
-DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* keepPos) {
+DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* keepPos, bool relativeDrop) {
   const DualState& s = state_;
   const int32_t* const cs = lp_.colStart();
   const int32_t* const ri = lp_.rowIndex();
@@ -4216,13 +4216,23 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   //    vanish): set to 0;
   //  - nonbasic logical entries the ratio test rejected as candidates
   //    (|ahat| <= candidate tolerance) that point at an infinite side are
-  //    set to 0 (they cannot be certified either way).
+  //    set to 0 (they cannot be certified either way);
+  //  - with relativeDrop, the other nonbasic logical entries below
+  //    farkasDropRel * max|ybar| are set to 0 as well.  This drop only
+  //    conditions the vector; the check does not need it.  It moves z_j =
+  //    ybar^T a_j off zero on the basic columns of the dropped rows, by
+  //    the dropped multiplier times a_ij; on a basic column with an
+  //    infinite side that residue can exceed tau_j (below) many times and
+  //    void the vector or, in the tolerance test, enter the unbounded mass
+  //    (toleranceCandidate then tests the vector without the drop).
   rayIndex_.clear();
   rayValue_.clear();
   std::vector<double>& yb = rayDense_;
   double ymax = 0;
   for (int i = 0; i < m_; ++i) ymax = std::max(ymax, std::fabs(yb[size_t(i)]));
-  const double yDrop = cfg_.farkasDropRel * ymax;
+  const double yDrop = relativeDrop ? cfg_.farkasDropRel * ymax : 0.0;
+  farkasRelativeDrops_ = false;
+  farkasMassVars_.clear();
   for (int i = 0; i < m_; ++i) {
     const int v = n_ + i;
     const double yv = yb[size_t(i)];
@@ -4232,12 +4242,16 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
       const uint8_t st = s.status[size_t(v)];
       if (st == kVarBasic) {
         keep = keepPos && keepPos[size_t(s.pos[size_t(v)])] != 0;
-      } else if (std::fabs(yv) <= yDrop) {
-        keep = false;
       } else {
         const double z = -yv;
         const double b = z > 0 ? trueUpper(v) : trueLower(v);
-        if (std::isinf(b) && (farkasTolerant_ || std::fabs(yv) <= tol_.candidate)) keep = false;
+        if (std::isinf(b) && (farkasTolerant_ || std::fabs(yv) <= tol_.candidate)) {
+          keep = false;
+          if (farkasTolerant_) farkasMassVars_.push_back(v);
+        } else if (std::fabs(yv) <= yDrop) {
+          keep = false;
+          if (!std::isinf(b)) farkasRelativeDrops_ = true;
+        }
       }
     }
     if (keep)
@@ -4339,6 +4353,7 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
           // The tolerance test: the entry is not charged, its mass is
           // summed (toleranceCandidate bounds it).
           farkasInfMass_ += std::fabs(zd);
+          if (s.status[size_t(j)] != kVarBasic) farkasMassVars_.push_back(j);
           continue;
         }
         claim = false;
@@ -4431,6 +4446,196 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   return hasRay_ ? Farkas::kProven : Farkas::kMargin;
 }
 
+// The tolerance test (toleranceCandidate, conditions (2) to (4)) of the
+// vector in rayDense_ for the leaving variable p; relativeDrop as in
+// farkasCheck.  gap, err, mu: those of the check (mu infinite for a void
+// vector).
+bool DualSimplex::toleranceTest(int p, double sign, bool relativeDrop, double& gap, double& err, double& mu) {
+  // (4) R >= t / u (u = 2^-53): a point that the claim excludes has a
+  // column at a magnitude where the rounding of one product a_ij x_j alone
+  // exceeds the tolerance t, i.e. beyond what a feasibility check at t
+  // resolves in double precision.
+  constexpr double kU = 1.1102230246251565e-16;  // 2^-53
+  const double tol = tolP_[size_t(p)];
+  farkasTolerant_ = true;
+  const Farkas f = farkasCheck(p, sign, nullptr, relativeDrop);
+  farkasTolerant_ = false;
+  gap = farkasGap_;
+  err = farkasGapError_;
+  mu = f == Farkas::kVoid ? kLpInf : farkasInfMass_;
+  return f != Farkas::kVoid && mu <= tol_.candidate && gap - err >= (1 - kAbsoluteRoundingShare) * tol &&
+         gap - err >= mu * (tol / kU);
+}
+
+// One round of the mass move of toleranceCandidate.  The nonbasic
+// variables j that carried the last tolerance test's unbounded mass
+// (farkasMassVars_: structurals on an infinite side above their rounding
+// bound, logicals dropped for an infinite row side) have z_j = y^T a_j
+// != 0 (y: the vector that test checked, as given).  Adding t_q times row q
+// of B^{-1} to y moves z_j by t_q alpha_qj (alpha_j = B^{-1} a_j), sets z
+// on the basic variable of position q to t_q and leaves z zero on every
+// other basic variable.  Eligible positions hold a variable with a finite
+// bound that t_q pairs with (t_q < 0 with a lower bound, t_q > 0 with an
+// upper one; either sign when both are finite); the leaving row and basic
+// logicals are not.
+// One variable: t_q = -z_j / alpha_qj for each eligible q, by decreasing
+// |alpha_qj| down to kToleranceMixPivot, at most kToleranceMixTrials of
+// them.  Several (at most kToleranceMixVars): one t from Gauss-Jordan with
+// complete pivoting on alpha_{Q,j}^T t = -z_j over the eligible positions
+// (rows without a pivot are left to the next round).  Each t is added to
+// target, the right-hand side of y^T B = target, y is refined towards it
+// (refineRowSolution, residual in long double) and the result tested
+// (toleranceTest without the relative drop).  Every vector is only
+// proposed; the test decides on each as on any other.
+// 1: a vector passed (the last check is its check; y, target hold it).
+// 0: none passed; y, target hold the one with the least mass, and the
+// last check is its check (farkasMassVars_ for the next round).
+// -1: nothing to propose; y, target unchanged.
+int DualSimplex::toleranceMix(int p, double sign, std::vector<double>& y, std::vector<double>& target, double& gap,
+                              double& err, double& mu) {
+  const int k = int(farkasMassVars_.size());
+  if (k == 0 || k > kToleranceMixVars || alphaCol_.count() != 0) return -1;
+  const DualState& s = state_;
+  const int r = s.pos[size_t(p)];
+  const int32_t* const cs = lp_.colStart();
+  const int32_t* const ri = lp_.rowIndex();
+  const double* const cv = lp_.colValue();
+  // Rows of the system: alpha_j by position, then -z_j.
+  const size_t w = size_t(m_) + 1;
+  std::vector<double>& M = tolMixMatrix_;
+  M.assign(size_t(k) * w, 0.0);
+  for (int a = 0; a < k; ++a) {
+    const int j = farkasMassVars_[size_t(a)];
+    double* const row = M.data() + size_t(a) * w;
+    factor_.solveVariable(j, alphaCol_, SolveClass::kOther);
+    const double* const av = alphaCol_.values();
+    for (int q = 0; q < m_; ++q) row[q] = av[q];
+    alphaCol_.clear();
+    long double z = 0;
+    if (j < n_) {
+      for (int32_t e = cs[j]; e < cs[j + 1]; ++e) z += static_cast<long double>(y[size_t(ri[e])]) * cv[e];
+    } else {
+      z = -y[size_t(j - n_)];
+    }
+    row[m_] = -double(z);
+  }
+  constexpr uint8_t kMixBoth = 1, kMixLower = 2, kMixUpper = 3;
+  std::vector<uint8_t>& eligible = tolMixEligible_;
+  eligible.assign(size_t(m_), 0);
+  for (int q = 0; q < m_; ++q) {
+    // Structurals only: farkasCheck sets the multiplier of a row with a
+    // basic logical to zero.
+    const int v = s.head[size_t(q)];
+    const bool lo = std::isfinite(trueLower(v)), up = std::isfinite(trueUpper(v));
+    if (q != r && v < n_) eligible[size_t(q)] = lo && up ? kMixBoth : lo ? kMixLower : up ? kMixUpper : 0;
+  }
+  auto fits = [&](int q, double t) {
+    const uint8_t e = eligible[size_t(q)];
+    return e != 0 && !(e == kMixLower && t > 0) && !(e == kMixUpper && t < 0);
+  };
+  // Proposals: (position, t) lists, one list per proposal.
+  std::vector<std::pair<int, double>>& props = tolMixProposals_;
+  std::vector<int>& propEnd = tolMixProposalEnd_;
+  props.clear();
+  propEnd.clear();
+  if (k == 1) {
+    std::vector<std::pair<double, int>>& order = tolMixOrder_;
+    order.clear();
+    for (int q = 0; q < m_; ++q)
+      if (std::fabs(M[size_t(q)]) >= kToleranceMixPivot && fits(q, M[size_t(m_)] / M[size_t(q)]))
+        order.push_back({-std::fabs(M[size_t(q)]), q});
+    std::sort(order.begin(), order.end());
+    for (size_t c = 0; c < order.size() && int(c) < kToleranceMixTrials; ++c) {
+      const int q = order[c].second;
+      props.push_back({q, M[size_t(m_)] / M[size_t(q)]});
+      propEnd.push_back(int(props.size()));
+    }
+  } else {
+    std::vector<uint8_t>& rowDone = tolMixRowDone_;
+    rowDone.assign(size_t(k), 0);
+    std::vector<std::pair<int, int>>& piv = tolMixPivots_;  // (row, position)
+    piv.clear();
+    for (int step = 0; step < k; ++step) {
+      int ba = -1, bq = -1;
+      double best = 0;
+      for (int a = 0; a < k; ++a) {
+        if (rowDone[size_t(a)]) continue;
+        const double* const row = M.data() + size_t(a) * w;
+        for (int q = 0; q < m_; ++q)
+          if (std::fabs(row[q]) > best && fits(q, row[m_] / row[q])) {
+            best = std::fabs(row[q]);
+            ba = a;
+            bq = q;
+          }
+      }
+      if (ba < 0 || !(best >= kToleranceMixPivot)) break;
+      rowDone[size_t(ba)] = 1;
+      eligible[size_t(bq)] = 0;
+      piv.push_back({ba, bq});
+      const double* const prow = M.data() + size_t(ba) * w;
+      for (int a = 0; a < k; ++a) {
+        if (a == ba) continue;
+        double* const row = M.data() + size_t(a) * w;
+        const double f = row[bq] / prow[bq];
+        if (f == 0) continue;
+        for (size_t q = 0; q < w; ++q) row[q] -= f * prow[q];
+        row[bq] = 0;
+      }
+    }
+    for (const auto& pq : piv) {
+      const double* const row = M.data() + size_t(pq.first) * w;
+      const double t = row[m_] / row[pq.second];
+      if (std::isfinite(t)) props.push_back({pq.second, t});
+    }
+    if (!props.empty()) propEnd.push_back(int(props.size()));
+  }
+  if (propEnd.empty()) return -1;
+  std::vector<double>& ty = tolMixTryY_;
+  std::vector<double>& tt = tolMixTryTarget_;
+  std::vector<double>& by = tolMixBestY_;
+  std::vector<double>& bt = tolMixBestTarget_;
+  double bestMu = kLpInf;
+  bool bestLast = false;
+  for (size_t c = 0; c < propEnd.size(); ++c) {
+    ty.assign(y.begin(), y.end());
+    tt.assign(target.begin(), target.end());
+    for (int e = c == 0 ? 0 : propEnd[c - 1]; e < propEnd[c]; ++e)
+      tt[size_t(props[size_t(e)].first)] += props[size_t(e)].second;
+    refineRowSolution(ty.data(), tt.data(), 2);
+    ++counters_.toleranceMixes;
+    std::copy(ty.begin(), ty.end(), rayDense_.begin());
+    double g = 0, er = 0, mm = 0;
+    const bool ok = toleranceTest(p, sign, false, g, er, mm);
+    bestLast = false;
+    if (ok) {
+      y.swap(ty);
+      target.swap(tt);
+      gap = g;
+      err = er;
+      mu = mm;
+      return 1;
+    }
+    if (mm < bestMu && !farkasMassVars_.empty()) {
+      bestMu = mm;
+      by.swap(ty);
+      bt.swap(tt);
+      bestLast = true;
+    }
+  }
+  if (!(bestMu < kLpInf)) return -1;
+  y.swap(by);
+  target.swap(bt);
+  if (!bestLast) {
+    std::copy(y.begin(), y.end(), rayDense_.begin());
+    toleranceTest(p, sign, false, gap, err, mu);
+  } else {
+    gap = farkasGap_;
+    err = farkasGapError_;
+    mu = farkasInfMass_;
+  }
+  return 0;
+}
+
 // The tolerance test of a leaving row r (basic variable p) that has no
 // ratio-test candidate from a fresh factor and no exact proof (the
 // standalone step of the recovery chain only).  The multiplier vector the
@@ -4460,28 +4665,62 @@ void DualSimplex::toleranceCandidate(int p, double sign) {
   const bool violated = sign < 0 ? DualState::violation(s.x[size_t(p)], trueLower(p), kLpInf, tol) > 0
                                  : DualState::violation(s.x[size_t(p)], -kLpInf, trueUpper(p), tol) > 0;
   if (!violated) return;
-  std::copy(tolRayY_.begin(), tolRayY_.end(), rayDense_.begin());
-  tolRayY_.clear();
   // farkasCheck replaces the exact test's ray and gap: keep them.
   const double gap0 = farkasGap_, err0 = farkasGapError_;
-  farkasTolerant_ = true;
-  const Farkas f = farkasCheck(p, sign, nullptr);
-  farkasTolerant_ = false;
-  const double gap = farkasGap_, err = farkasGapError_, mu = farkasInfMass_;
+  // The vector is tested (toleranceTest) as farkasCheck forms it by
+  // default first.  When the test refuses it and the check dropped small
+  // multipliers of rows with a finite side (the relative drop), the same
+  // refined vector is tested once more with those entries kept.  The drop
+  // moved z off zero on the basic columns of those rows by the dropped
+  // multipliers: on a basic column with an infinite side (a free one) that
+  // residue is summed into mu, far above the rounding bound of the column,
+  // although ybar^T B = e_r^T holds there to rounding.  Either vector is a
+  // multiplier vector: the test evaluates every quantity from the vector
+  // it checks, and its conditions are the same on both passes, so the
+  // second pass proposes another vector and decides nothing by itself.
+  // When neither passes and the mass sits on nonbasic variables, rows of
+  // B^{-1} whose basic variables pair with a finite bound are added to
+  // move it off them (toleranceMix, at most kToleranceMixRounds rounds),
+  // and each result is tested in the same way.  These are more multiplier
+  // vectors, nothing else: the first one to pass is the candidate.
+  double gap = 0, err = 0, mu = 0;
+  std::copy(tolRayY_.begin(), tolRayY_.end(), rayDense_.begin());
+  bool pass = toleranceTest(p, sign, true, gap, err, mu);
+  const bool extra = !pass;
+  if (!pass && farkasRelativeDrops_) {
+    std::copy(tolRayY_.begin(), tolRayY_.end(), rayDense_.begin());
+    pass = toleranceTest(p, sign, false, gap, err, mu);
+    if (pass) ++counters_.toleranceUndropped;
+  }
+  if (!pass && !farkasMassVars_.empty()) {
+    // The last test ran without a relative drop (none was made, or the
+    // second pass): its mass is that of tolRayY_ as given.
+    std::vector<double>& y = tolMixY_;
+    std::vector<double>& target = tolMixTarget_;
+    y.assign(tolRayY_.begin(), tolRayY_.end());
+    target.assign(size_t(m_), 0.0);
+    target[size_t(s.pos[size_t(p)])] = sign;
+    for (int round = 0; round < kToleranceMixRounds && !pass && !farkasMassVars_.empty(); ++round) {
+      const int moved = toleranceMix(p, sign, y, target, gap, err, mu);
+      if (moved < 0) break;
+      pass = moved > 0;
+    }
+    if (pass) ++counters_.toleranceMixed;
+  }
+  tolRayY_.clear();
   farkasGap_ = gap0;
   farkasGapError_ = err0;
-  // (4) R >= t / u (u = 2^-53): a point that the claim excludes has a
-  // column at a magnitude where the rounding of one product a_ij x_j alone
-  // exceeds the tolerance t, i.e. beyond what a feasibility check at t
-  // resolves in double precision.
-  constexpr double kU = 1.1102230246251565e-16;  // 2^-53
-  if (f == Farkas::kVoid || !(mu <= tol_.candidate) || !(gap - err >= (1 - kAbsoluteRoundingShare) * tol) ||
-      !(gap - err >= mu * (tol / kU)))
-    return;
+  if (!pass) return;
   const double radius = mu > 0 ? (gap - err) / mu : kLpInf;
   ++counters_.toleranceCandidates;
-  if (tolClaim_.valid && !(radius > tolClaim_.radius)) return;
+  // A candidate of the default vector is preferred to one of the further
+  // vectors, whatever their radii: a step with a candidate of the default
+  // vector claims the same ray as without the further vectors.
+  if (tolClaim_.valid && (extra ? !tolClaim_.extra || !(radius > tolClaim_.radius)
+                                : !tolClaim_.extra && !(radius > tolClaim_.radius)))
+    return;
   tolClaim_.valid = true;
+  tolClaim_.extra = extra;
   tolClaim_.radius = radius;
   tolClaim_.roundingSkip = farkasRoundingSkip_;
   tolClaim_.index = rayIndex_;
