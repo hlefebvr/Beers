@@ -30,7 +30,6 @@
 #ifndef BEERS_LP_LP_DATA_H_
 #define BEERS_LP_LP_DATA_H_
 
-#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -90,9 +89,6 @@ class LpTable {
   // the end, deletions keep the order) and the process-unique version.
   std::vector<uint64_t> rowId_;
   uint64_t version_ = 0;
-  // MemoryTally's mark.  Atomic: workspaces on different threads may share
-  // the table, and each tallies on its own thread.
-  mutable std::atomic<uint64_t> tallyMark_{0};
 
  private:
   void computeScaling(bool scale);
@@ -172,11 +168,6 @@ class LpData {
   // Memory accounting: identity and bytes of the shared table.
   const void* tableId() const { return t_.get(); }
   size_t tableBytes() const { return t_ ? t_->bytes() : 0; }
-  // The tally mark of the shared table, mutable through a const table.  A
-  // table shared across workspaces is counted by each workspace's tally
-  // (once per tally, unless another thread's tally marked it in between,
-  // which counts it again: the figure errs on the high side).
-  std::atomic<uint64_t>& tallyMark() const { return t_->tallyMark_; }
 
  private:
   std::shared_ptr<const LpTable> t_;
