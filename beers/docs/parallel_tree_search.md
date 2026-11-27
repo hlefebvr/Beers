@@ -341,6 +341,45 @@ ceiling from four concurrent serial solves: 3.4x / 3.8x / 4.0x.  A
 per-queue best-bound cadence was tried first: same node rate, or30x250 dual
 62427 instead of 64687 -- the global minimum sat unprocessed in one queue.
 
+## Checking for data races (ThreadSanitizer)
+
+A separate build directory, configured with the repository's sanitizer
+switch (`RelWithDebInfo` adds `-fsanitize=thread,undefined`):
+
+```bash
+cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O1 -g" \
+  -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O1 -g" \
+  -DDEBUG_MEMORY=Thread -DBUILD_BEERS=ON -DBUILD_TESTING=ON
+cmake --build build-tsan -j 4
+export TSAN_OPTIONS="suppressions=$PWD/beers/check/tsan.supp \
+  log_path=/tmp/tsan halt_on_error=0 history_size=7 suppress_equal_addresses=0"
+```
+
+The runs of issue #130, each at `-j 4`, cover the root LP race, the PADM
+lanes, the asynchronous tree and its restarts:
+
+```bash
+C=<bobilib>/collection/interdiction
+build-tsan/bin/beers-test-node-relaxation-seam child kkt default \
+  $C/multidimensional-knapsack-interdiction/imkp/hp1.dat-100 mip-lp 4
+BEERS_ALLOW_MIP_LP=1 build-tsan/bin/beers -r mip-lp -j 4 --parallel-tree \
+  -i $C/generalized-interdiction/generalized/general20-20-20-20-20-8
+build-tsan/bin/beers -r lp-lp -j 4 --parallel-tree \
+  -i $C/knapsack-interdiction/cclw/interdiction40-2
+BEERS_ALLOW_MIP_LP=1 build-tsan/bin/beers -r mip-lp -j 4 --parallel-tree \
+  -i $C/knapsack-interdiction/inter-kp/K5050W12.KNP     # restarts the async tree
+```
+
+A clean run writes no `/tmp/tsan.<pid>` file; the exit code is 66 when
+TSan reported anything.  `history_size=7` keeps the stack of the earlier
+access (the default often prints "failed to restore the stack"), and
+`suppress_equal_addresses=0` reports every reader of a raced variable, not
+only the first.  `beers/check/tsan.supp` holds only toolchain false
+positives, each with its evidence (gcc 11's libtsan does not intercept
+`pthread_cond_clockwait`; UBSan's vptr check calls `pipe()`).  As of issue
+#130 the four runs above report nothing else with it.
+
 ## Status 2026-09-21: reachable again, and two corrections
 
 * **Reachability.** Every mode below needs the HiGHS option `parallel=on`
