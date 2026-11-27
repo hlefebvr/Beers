@@ -742,6 +742,22 @@ class HPresolve {
 
   Result checkTimeLimit();
 
+  // The time-limit check of a loop whose iterations can be long without a
+  // reduction, for which checkLimits (once per 1024 reductions) reads the
+  // clock too rarely (issue #131).  Reads it when iteration & (interval - 1)
+  // is 0 (interval a power of two); at the limit, logs the loop at dev level
+  // and returns kStopped.  Call it only where a stop leaves no reduction
+  // half applied.
+  Result checkLoopTimeLimit(size_t iteration, size_t interval,
+                            const char* loop);
+
+  // The column loops that call colPresolve check once per this many columns:
+  // a singleton column in a long row can cost a scan of that row.
+  static constexpr size_t kColLoopTimeCheckInterval = 64;
+  // enumerateSolutions checks once per this many branch or backtrack steps
+  // of a row's enumeration: a leaf propagates the domain.
+  static constexpr size_t kEnumerationTimeCheckInterval = 16;
+
   Result checkLimits(HighsPostsolveStack& postsolve_stack);
 
   void storeCurrentProblemSize();
