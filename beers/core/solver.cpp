@@ -588,10 +588,8 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
         // Tree parallelism is its own switch (bilevel_parallel_tree);
         // say so whenever there is more than one thread, so a -j run
         // without it cannot be misread as a parallel tree search.  The row
-        // names the setting that decided it.  By default the parallel tree
-        // is not used on a model with pairs and integer columns, which the
-        // model decides after this banner: the Branch-and-bound block then
-        // names the tree that runs (HighsTreeSearchDriver::serialTreeReason).
+        // names the setting that decided it; the Branch-and-bound block
+        // names the tree that runs.
         if (effective_threads > 1)
           {
             if (resolved.parallel != kHighsOnString)
@@ -601,18 +599,10 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
             else if (scheduling.raw_parallel && !resolved.bilevel_parallel_tree)
               std::cout << lg::log_row("Tree search",
                   "parallel (parallel=on overrides bilevel_parallel_tree=off)");
-            else if (scheduling.requested)
-              std::cout << lg::log_row("Tree search", "parallel (requested)");
             else if (resolved.mip_search_simulate_concurrency)
-              // The barrier loop keeps its restart vote: the rule exempts it.
               std::cout << lg::log_row("Tree search", "parallel (barrier loop)");
             else
-              {
-                std::cout << lg::log_row("Tree search",
-                    "parallel; serial with pairs and integer columns");
-                std::cout << lg::log_row_cont(
-                    "(the parallel tree has no restarts yet)");
-              }
+              std::cout << lg::log_row("Tree search", "parallel");
           }
         // The root LP methods that race at this thread count (one entry:
         // no race); the Relaxation row in the Root block names the winner.

@@ -118,9 +118,6 @@ void HighsMipSolver::reportRunBanner() {
   std::cout << "[parallel] threads=" << nthreads
             << "  tree-search=" << (tree_on ? "on" : "off");
   if (tree_on) std::cout << (tree_async ? " (async)" : " (barrier)");
-  if (serial_tree_reason_)
-    std::cout << " (serial: " << serial_tree_reason_
-              << "; the parallel tree has no restarts yet)";
   std::cout << '\n';
 
   // Full effective configuration: the feature controls (options), then the
@@ -332,16 +329,10 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
                       ? "asynchronous"
                       : "barrier loop") +
                  ", " + std::to_string((long long)workers) + " workers";
-        else if (serial_tree_reason_)
-          tree = std::string("serial: ") + serial_tree_reason_;
         else
           tree = "serial";
         highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
                      beers::util::log_row("Tree search", tree).c_str());
-        if (serial_tree_reason_)
-          highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
-                       beers::util::log_row_cont(
-                           "(the parallel tree has no restarts yet)").c_str());
       }
       beers::util::log_phase_begin();
       beers::util::log_plot_begin();

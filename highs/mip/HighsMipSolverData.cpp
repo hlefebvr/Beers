@@ -34,7 +34,6 @@
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsRedcostFixing.h"
 #include "beers/mip/HighsSdRootAggregate.h"
-#include "beers/mip/HighsTreeSearchDriver.h"
 #include "mip/MipTimer.h"
 #include "parallel/HighsParallel.h"
 #include "presolve/HPresolve.h"
@@ -3988,11 +3987,6 @@ void HighsMipSolverData::runSetup() {
   HighsInt num_continuous = continuous_cols.size();
   assert(num_col == num_continuous + num_binary + num_general_integer +
                         num_implied_integer + num_domain_fixed);
-  // The tree rule is decided here, once, on the model the first root
-  // evaluates, so that every report of the worker count agrees with it.
-  if (numRestarts == 0 && !mipsolver.serial_tree_reason_)
-    mipsolver.serial_tree_reason_ =
-        HighsTreeSearchDriver::serialTreeReason(mipsolver);
   if (numRestarts == 0 && mipsolver.model_->bilevel_.from_bilevel_driver() &&
       !beers::util::beers_verbose()) {
     // Suppressed for a bilevel model: the Presolve row of the KKT model block

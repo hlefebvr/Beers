@@ -176,16 +176,16 @@ assert re.search(r"^  Deterministic +no$", out, re.M), out
 # only the latter previously missed a serial tree behind a parallel header.
 # The Tree search row names the setting that decided the tree.
 for args, threads, parallel, row in (
-    (["-j", "2"], 2, True, "parallel; serial with pairs and integer columns"),
-    (["-o", "threads=2"], 2, True, "parallel; serial with pairs and integer columns"),
+    (["-j", "2"], 2, True, "parallel"),
+    (["-o", "threads=2"], 2, True, "parallel"),
     (["-j", "2", "-o", "threads=1"], 1, False, None),
     (["-o", "threads=2", "-o", "parallel=off"], 2, False, "serial (parallel=off)"),
     (["-o", "threads=2", "-o", "parallel=choose"], 2, False, "serial (parallel=choose)"),
     (["--serial-tree", "-o", "threads=2"], 2, False, "serial"),
     (["--serial-tree", "-o", "threads=2", "-o", "parallel=on"], 2, True,
      "parallel (parallel=on overrides bilevel_parallel_tree=off)"),
-    (["--parallel-tree", "-o", "threads=2"], 2, True, "parallel (requested)"),
-    (["-o", "threads=2", "-o", "parallel=on"], 2, True, "parallel (requested)"),
+    (["--parallel-tree", "-o", "threads=2"], 2, True, "parallel"),
+    (["-o", "threads=2", "-o", "parallel=on"], 2, True, "parallel"),
     (["-o", "threads=2", "-o", "mip_search_simulate_concurrency=true"], 2, True,
      "parallel (barrier loop)"),
 ):
