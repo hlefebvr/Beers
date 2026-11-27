@@ -1,9 +1,12 @@
 // The objective clique partition in HighsMipSolverData::runSetup stops at the
-// time limit.  The greedy partition queries every remaining binary once per
-// partition it opens, so a model whose binaries all sit in small cliques costs
-// time quadratic in their number.  This chain of overlapping set-packing
-// triples (x_j + x_{j+1} + x_{j+2} <= 1, all with a nonzero cost) keeps its
-// cliques through presolve.
+// time limit.  The greedy partition re-sorts the remaining binaries after
+// every partition in which a pivot found a neighbour, so a model with many
+// small partitions whose members lie far apart in the sorted order costs
+// time quadratic in the number of binaries.  (Up to issue #86 every pivot
+// also queried every remaining binary; that part is now linear.)  This chain
+// of overlapping set-packing triples (x_j + x_{j+1} + x_{j+2} <= 1, all with
+// a nonzero cost) keeps its cliques through presolve and ends in about one
+// such partition per three binaries.
 //
 // What each assertion guards:
 // - the wall time stays within limit + 5 s: the partition checks the clock.
@@ -15,20 +18,30 @@
 //   in presolve, before runSetup and the partition (a slow or Debug build).
 // - the simplex iteration count is 0: the limit ran out before the first
 //   LP, i.e. inside runSetup, whose only long phase on this model is the
-//   partition.  A partition that became fast (issue #86) would let the solve
-//   reach the root LP and stop there, testing nothing.
+//   partition.  A partition that became fast (a re-sort that is no longer
+//   quadratic) would let the solve reach the root LP and stop there, testing
+//   nothing.  TestCliquePartition.cpp tests the check directly as well, with
+//   a limit that has run out before the partition starts.
 // The last two make the first meaningful: together they place the stop in
 // the partition.
 //
-// Sizes, measured on an i7-11700K (2026-11): with 130000 binaries the
-// unchecked partition takes 62-116 s on a mostly idle machine (15x the 4 s
-// limit or more; the scan grows faster than quadratic: about 4 s at 40000
-// binaries), while everything before it (presolve, clique table, setup)
-// takes 0.41 s, 10x inside the limit, so a machine half as fast still
-// reaches the partition with a 5x margin.  Two options pin these sizes down:
-// enumeration presolve is off (it is half of the time before the partition
-// and finds nothing here), and the clique queries stay serial, so the
-// partition's cost does not depend on the machine's thread count.
+// Sizes.  Before #86, with 130000 binaries, the unchecked partition took
+// 62-116 s on an i7-11700K and the phases before it 0.41 s.  The re-sort
+// alone grows about quadratically (measured on a loaded 48-core Xeon box,
+// metalgearray, 2026-11-27, without a limit: 6 s at 65000 binaries, 35 s at
+// 130000, 77 s at 200000, 137 s at 260000, 139 s at 300000, 204 s at
+// 360000; the load makes single runs vary), so 130000 binaries with a 4 s
+// limit (a 9 s bound) no longer left a wide margin on a fast machine.  With
+// 360000 binaries and an 8 s limit (a 13 s bound) the unchecked partition
+// takes 204 s there, 15x the bound, so it fails on a machine four times as
+// fast too, while presolve, the only long phase before it, takes 1.4 s
+// there, under a fifth of the limit; the solve peaks at 0.6 GB.  The cost
+// uses 64-bit arithmetic: j * 7919 overflows a 32-bit HighsInt above 271000
+// (undefined behaviour, which made a build loop and eat memory).  Two
+// options pin these sizes down: enumeration presolve is off (it is half of
+// the time before the partition and finds nothing here), and the clique
+// queries stay serial, so the partition's cost does not depend on the
+// machine's thread count.
 #include <chrono>
 #include <cstdio>
 #include <string>
@@ -45,7 +58,7 @@ HighsLp chainModel(HighsInt n) {
   lp.sense_ = ObjSense::kMaximize;
   lp.col_cost_.resize(n);
   for (HighsInt j = 0; j < n; ++j)
-    lp.col_cost_[j] = double((j * 7919) % 1000 + 1);
+    lp.col_cost_[j] = double((int64_t{j} * 7919) % 1000 + 1);
   lp.col_lower_.assign(n, 0.0);
   lp.col_upper_.assign(n, 1.0);
   lp.row_lower_.assign(n - 2, -kHighsInf);
@@ -71,8 +84,8 @@ int main() {
   using beers_test::check;
   // Unbuffered, so a run killed at the ctest timeout still shows its lines.
   std::setvbuf(stdout, nullptr, _IONBF, 0);
-  const HighsInt n = 130000;
-  const double time_limit = 4.0;
+  const HighsInt n = 360000;
+  const double time_limit = 8.0;
   // Generous for a loaded machine, yet far below the unchecked partition.
   const double max_overrun = 5.0;
   Highs highs;
