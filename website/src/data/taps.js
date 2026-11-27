@@ -66,7 +66,7 @@ export const taps = {
     group: "Heuristics",
     what: "Penalty alternating direction method at the root; -P picks its stopping mode.",
   },
-  bilevel_padm_node: { group: "Heuristics", what: "PADM re-run from tree-node LP points every 50th node. At -j ≥ 2 it currently stops once the tree has more than one worker (issue #102)." },
+  bilevel_padm_node: { group: "Heuristics", what: "PADM re-run from tree-node LP points every 50th node. In the parallel tree the workers defer their points and the main thread runs it at the next sync." },
   bilevel_dvs_seeded: { group: "Heuristics", what: "Dual-vertex search seeded from the best integral root candidate." },
   bilevel_clns: {
     group: "Heuristics",

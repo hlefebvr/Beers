@@ -284,7 +284,7 @@ The heuristic hook fires node PADM, plus any user node heuristics, on the node L
 
 It starts after a 5 s warm-up, draws on a pool of 5 % of the time limit, and backs off by doubling the interval (up to 64×) while it finds nothing. Greedy and rounding run at the root only.
 
-At `-j 2` and above the hook currently stops firing once the tree has more than one worker (issue #102).
+In the parallel tree the cadence counts the open nodes of all workers. The workers defer their node points, and the main thread replays the newest ones at the next sync ([heuristics.md](heuristics.md), [parallel_tree_search.md](parallel_tree_search.md)).
 
 ### 4.7 Branching
 
