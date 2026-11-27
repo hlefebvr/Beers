@@ -225,10 +225,32 @@ if(BUILD_BEERS)
             --require "^  SD root block .*aggregated row derived.*[1-9] corner rows? appended"
             --require "^.pair-restart. #1 "
             --require "^  Solution status +feasible")
+  # The mip-lp heuristic gate (KktReformulation::setup_root_heuristics,
+  # issue #104; heuristics.md): a leader without integer columns makes the
+  # mip-lp model the lp-lp model, so the root heuristics run (h80x6320d has
+  # a continuous leader); with integer leader columns they stay off
+  # (bmilplib_110_10, the matched control: its lp-lp run has the table).
+  _beers_test(beers_h80x6320d_0_100 "benchmark-mixed-integer/h80x6320d_0_100" 20
+            "_miplp_heuristics_on"
+            --relaxation mip-lp --threads 1 --solver-arg=-V
+            --require "^  Relaxation +mip-lp$"
+            --require "^[[]heuristics[]] enabled under mip-lp: the leader has no integer columns$"
+            --require "^  Heuristics +objective"
+            --require "^ +[*]? +Completion +[0-9]"
+            --forbid  "disabled [(]mip-lp with")
+  _beers_test(beers_bmilplib_110_10 "benchmark-mixed-integer/bmilplib_110_10" 15
+            "_miplp_heuristics_off"
+            --relaxation mip-lp --threads 1 --solver-arg=-V
+            --require "^  Relaxation +mip-lp$"
+            --require "^[[]padm-root[]] disabled [(]mip-lp with 110 integer leader columns[)]$"
+            --forbid  "^  Heuristics +objective"
+            --forbid  "enabled under mip-lp")
   # -r mip-lp is internal (BEERS_ALLOW_MIP_LP, solver_options.md).
   set_tests_properties(
     beers_miblp_20_15_50_0110_10_10_miplp_restarts_highs_bnb
     beers_general20-20-10-20-20-4_miplp_sd_parallel_restart_highs_bnb
+    beers_h80x6320d_0_100_miplp_heuristics_on_highs_bnb
+    beers_bmilplib_110_10_miplp_heuristics_off_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
 
   # The relaxation gate (KktReformulation::mip_lp_allowed): -r mip-lp

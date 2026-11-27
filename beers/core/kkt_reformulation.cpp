@@ -85,7 +85,8 @@ KktReformulation::relaxation_refusal(RelaxationMode mode)
           }
         return why +
                "the mip-lp relaxation is internal and experimental (no "
-               "primal heuristics, issue #104; serial tree, issue #82); "
+               "primal heuristics when the leader has integer columns, "
+               "issue #104; serial tree, issue #82); "
                "set BEERS_ALLOW_MIP_LP=1 to run it";
       }
 
@@ -1014,14 +1015,22 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
             !heur_.rounding_enabled_
             && !user_heurs)
           return;
-        if (relaxation_mode_ != RelaxationMode::LP_LP)
+        // The heuristics are written for the lp-lp model.  A mip-lp model
+        // whose leader has no integer columns IS that model (the follower
+        // is continuous in both modes), so they run there unchanged; with
+        // integer leader columns they stay off (issue #104).
+        if (relaxation_mode_ != RelaxationMode::LP_LP &&
+            leader_integer_cols_ > 0)
           {
             const bool verbose = ::beers::util::beers_verbose();
             if (opts.root && verbose)
-              std::cout << "[padm-root] disabled (requires lp-lp relaxation)\n";
+              std::cout << "[padm-root] disabled (mip-lp with "
+                        << leader_integer_cols_
+                        << " integer leader columns)\n";
             if (heur_.greedy_enabled_ && verbose)
-              std::cout << "[greedy-root] disabled (requires lp-lp "
-                           "relaxation)\n";
+              std::cout << "[greedy-root] disabled (mip-lp with "
+                        << leader_integer_cols_
+                        << " integer leader columns)\n";
             heur_.greedy_enabled_ = false;
             heur_.rounding_enabled_ = false;
             if (user_heurs)
@@ -1029,12 +1038,16 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
                 // Same rule as the built-ins: the KKT candidate layout the
                 // heuristics hand over is the LP-LP one.
                 std::cerr << "[user-heur] " << heur_.user_heuristics_.size()
-                          << " registered heuristic(s) disabled (requires "
-                             "lp-lp relaxation)\n";
+                          << " registered heuristic(s) disabled (mip-lp "
+                             "with integer leader columns)\n";
                 heur_.user_heuristics_.clear();
               }
             return;
           }
+        if (relaxation_mode_ != RelaxationMode::LP_LP &&
+            ::beers::util::beers_verbose())
+          std::cout << "[heuristics] enabled under mip-lp: the leader has "
+                       "no integer columns\n";
         heur_.padm_opts_ = opts;
 
         install_greedy(opts);
@@ -1476,6 +1489,15 @@ KktReformulation::relax_all_vars()
           ? Index(0)
           : data_.ul_num_primal_vars;
         const Index end = data_.num_primal_vars;
+        // The leader columns left integer (below start): read off the
+        // model, not the loader's int/bin counts, so any non-continuous
+        // type counts.
+        leader_integer_cols_ = 0;
+        const std::vector<HighsVarType>& integrality =
+          model_.getLp().integrality_;
+        for (Index j = 0; j < start && j < Index(integrality.size()); ++j)
+          if (integrality[j] != HighsVarType::kContinuous)
+            ++leader_integer_cols_;
         // One batched range call (setting an already-continuous column to
         // continuous is a no-op): the per-column setter is O(num_col)
         // inside HiGHS, and this loop was one of the O(num_col^2) walls on
