@@ -7,7 +7,7 @@ data/runs/<set>/<tag>.json      e.g. data/runs/espresso-155/v0.1.0.json
 ```
 
 All runs of one set must use the same instances, time limit, thread count and
-machine; that is what makes the plot over releases meaningful. If the machine
+machine (the build refuses a set whose time limits differ); that is what makes the plot over releases meaningful. If the machine
 changes, re-run the older tags on the new one.
 
 ## Format (schema 1)
@@ -46,6 +46,6 @@ changes, re-run the older tags on the new one.
 
 An instance counts as **solved** when its status is `optimal` or `infeasible` and
 it is not wrong. It is **wrong** when a known optimum exists and the run reports
-`infeasible`, or reports `optimal` with an objective off by more than
+`infeasible`, or reports `optimal` with no objective or one off by more than
 `1e-6 · max(1, |known_optimum|)`. The shifted geometric mean uses a 10 s shift
 over the instances every release of the set solves.

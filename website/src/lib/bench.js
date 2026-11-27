@@ -8,10 +8,13 @@ const synthetic = import.meta.glob("../generated/runs/*/*.json", { eager: true, 
 const SHIFT = 10;
 const cmpTag = (a, b) => a.localeCompare(b, undefined, { numeric: true });
 
+// A claimed optimum is wrong unless its objective matches the known one; one with no
+// objective cannot be checked, so it counts as wrong rather than as solved.
 function isWrong(r) {
   if (r.known_optimum == null) return false;
   if (r.status === "infeasible") return true;
-  if (r.status !== "optimal" || r.objective == null) return false;
+  if (r.status !== "optimal") return false;
+  if (r.objective == null) return true;
   return Math.abs(r.objective - r.known_optimum) > 1e-6 * Math.max(1, Math.abs(r.known_optimum));
 }
 const isSolved = (r) => (r.status === "optimal" || r.status === "infeasible") && !isWrong(r);
@@ -27,7 +30,10 @@ export function loadBench() {
     const instances = [...new Set(runs.flatMap((r) => r.results.map((x) => x.instance)))].sort();
     const index = new Map(instances.map((n, i) => [n, i]));
     const family = Array(instances.length).fill("other");
+    // data/README.md: all runs of a set share one time limit, which the charts' axes use.
     const limit = runs[0].time_limit;
+    const odd = runs.filter((r) => r.time_limit !== limit).map((r) => r.tag);
+    if (odd.length) throw new Error(`benchmark set ${name}: ${odd.join(", ")} not run at the ${limit} s limit of ${runs[0].tag}`);
     const times = [], solved = [];
     for (const run of runs) {
       const t = Array(instances.length).fill(null), s = Array(instances.length).fill(false);
