@@ -169,7 +169,9 @@ until 2026-11-26 an unknown value meant `lp-lp` silently).  The last `-r`
 wins, and it is checked after the whole command line, so `--help` and
 `--version` still print.  `-r mip-lp` (the leader keeps its integrality) is
 **internal and experimental**: no run in `runs.db` (the evidence base above)
-uses it, it has no primal heuristics (issue #104), it needs a serial-tree
+uses it, it has no primal heuristics when the leader has integer columns
+(issue #104; a leader without them makes it the `lp-lp` model, and the
+heuristics run), it needs a serial-tree
 rule in the parallel tree (issue #82), and it has known base-solver bugs.
 It runs only with the internal switch `BEERS_ALLOW_MIP_LP=1`
 ([Diagnostics and internal transport](#diagnostics-and-internal-transport));
@@ -191,7 +193,7 @@ lean on these four facts.
 | configuration | recorded runs | consequence for the knob rows |
 |---|---|---|
 | `-r lp-lp` | 157 (156 explicit + 1 with no `-r`) | -- |
-| `-r mip-lp` | **0** | internal since 2026-11-26 (`BEERS_ALLOW_MIP_LP=1`, above). The structural `mip-lp` path (leader keeps its integrality, `relax_all_vars` starts at `ul_num_primal_vars`) has no run in `runs.db`; later campaigns outside it did run it (the 2026-11-22 branching-point campaign, `BEERS_FACE_CANON_*` row). It also *reduces* heuristic reachability: `KktReformulation::setup_root_heuristics` disables greedy, rounding and root PADM under `mip-lp` |
+| `-r mip-lp` | **0** | internal since 2026-11-26 (`BEERS_ALLOW_MIP_LP=1`, above). The structural `mip-lp` path (leader keeps its integrality, `relax_all_vars` starts at `ul_num_primal_vars`) has no run in `runs.db`; later campaigns outside it did run it (the 2026-11-22 branching-point campaign, `BEERS_FACE_CANON_*` row). It also *reduces* heuristic reachability: `KktReformulation::setup_root_heuristics` disables greedy, rounding, root and node PADM, DVS and user heuristics under `mip-lp` when the leader has integer columns (since 2026-11-27, issue #104: a leader without them gives the `lp-lp` model, and the heuristics run) |
 | `-j 1` | 157 (132 explicit + 25 defaulting) | **no recorded run has ever used `-j >= 2`**, so the `-j >= 2` code paths have never run under measurement |
 | `-C` absent | 144 — of which **140 pre-2026-09-09 ran node separation** (the then-default) and 4 post-flip ran root | the ~25 node-only cut knobs WERE live, for most of the DB's history |
 | `-C root` | 6 explicit (+ the 4 post-flip defaults) | the five root-touching cut knobs are covered |
@@ -540,9 +542,11 @@ grouped by subsystem below and follow the same column convention.
 
 ### Heuristics: greedy, rounding, node budgets (`beers/core/*`, `kkt_heuristics.h`)
 
-Everything in this section is additionally gated on `-r lp-lp`:
+Everything in this section is additionally gated on the `lp-lp` model:
 `KktReformulation::setup_root_heuristics` disables greedy, rounding and root
-PADM outright under the internal `-r mip-lp` (`BEERS_ALLOW_MIP_LP=1`).
+PADM outright under the internal `-r mip-lp` (`BEERS_ALLOW_MIP_LP=1`) when the
+leader has integer columns; without them the `mip-lp` model is the `lp-lp`
+model and nothing is disabled (issue #104).
 **No run in `runs.db` uses `-r mip-lp`**, so that gate has never removed
 anything in the runs this file's columns measure.
 

@@ -194,9 +194,33 @@ The banner shows a `Root heuristics  built-in off` row.
 `Highs::setMipHeuristicHook` on the KKT model replaces the bilevel adapter: built-in and user
 heuristics then all go silent -- the registry is the supported path. The
 `kCallbackMipUserSolution` callback is unchanged (bypassed at the hook's call points while the
-adapter is installed). Like the built-ins, user heuristics require the `lp-lp` relaxation; under the internal
+adapter is installed). Like the built-ins, user heuristics require the `lp-lp` model; under the internal
 `mip-lp` (`BEERS_ALLOW_MIP_LP=1`, [solver_options.md](solver_options.md)) they are dropped
-with a warning.
+with a warning when the leader has integer columns. A leader without integer columns makes
+the `mip-lp` model the `lp-lp` model, and then every heuristic runs as under `lp-lp`
+([`mip-lp` heuristics](#mip-lp-heuristics-issue-104)).
+
+## `mip-lp` heuristics (issue #104)
+
+The built-in and user heuristics are written for the `lp-lp` model. Under the internal `-r mip-lp`
+(`BEERS_ALLOW_MIP_LP=1`) the follower is continuous too, so the two models differ only in the
+leader columns `mip-lp` keeps integer. `KktReformulation::relax_all_vars` counts them on the
+built model, before the SD-exact path's binarization (the same in both modes);
+`setup_root_heuristics` gates on that count, not on the mode:
+
+- **zero:** the `mip-lp` model is the `lp-lp` model, and every heuristic runs unchanged. The
+  solve is the `lp-lp` solve: same heuristic rows, nodes, LP iterations and objective at `-j 1`;
+  only the banner's `Relaxation` row differs. `-V` prints `[heuristics] enabled under mip-lp:
+  the leader has no integer columns`.
+- **nonzero:** greedy/completion, rounding, root and node PADM, DVS and the heuristic hook stay
+  off, and registered user heuristics are dropped with a `[user-heur] ... disabled` warning.
+  Incumbents then come from the tree: node evaluation, the λ-overlay, sub-MIP,
+  complementarity RINS and CLNS at restart roots.
+
+Integer-aware heuristics for the nonzero case were measured not worth building now
+([measured_negatives.md](measured_negatives.md#heuristics), issue #104). A leader whose integer
+columns are all fixed by bounds still counts as integer: its `mip-lp` model keeps the integer
+type, so it is not the `lp-lp` model.
 
 ## Zero registrations change nothing
 
