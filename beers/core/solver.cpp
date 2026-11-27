@@ -421,6 +421,7 @@ Solver::exit_msg(StatusCode code)
           case StatusCode::TIME_LIMIT:  return "Time limit reached";
           case StatusCode::NUMERIC:     return "Numerical trouble";
           case StatusCode::MEMORY_LIMIT: return "Memory limit reached";
+          case StatusCode::SOLUTION_LIMIT: return "Solution limit reached";
           default:                       return "Unknown";
           }
       }
@@ -884,6 +885,18 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
             best_bound_ = problem_.mip_dual_bound();
             nodes_explored_ = Count(problem_.mip_node_count());
             break;
+          // HiGHS stops on mip_max_nodes, mip_max_leaves and
+          // mip_max_improving_sols with one status, kSolutionLimit (the
+          // report says "Solution limit reached" for all three); NODE_LIMIT
+          // has no HiGHS status of its own and is mapped for completeness.
+          // A search limit, like the clock: incumbent and bound stay valid.
+          case MIPSolverExitCode::NODE_LIMIT:
+          case MIPSolverExitCode::SOLUTION_LIMIT:
+            status_     = StatusCode::SOLUTION_LIMIT;
+            incumbent_  = problem_.mip_obj_val();
+            best_bound_ = problem_.mip_dual_bound();
+            nodes_explored_ = Count(problem_.mip_node_count());
+            break;
           default:
             status_ = StatusCode::NUMERIC;
             incumbent_  = inf;
@@ -910,7 +923,8 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
               }
             const bool have_obj = status_ == StatusCode::OPTIMAL ||
                                   ((status_ == StatusCode::TIME_LIMIT ||
-                                    status_ == StatusCode::MEMORY_LIMIT) &&
+                                    status_ == StatusCode::MEMORY_LIMIT ||
+                                    status_ == StatusCode::SOLUTION_LIMIT) &&
                                    incumbent_ < inf);
             char pbuf[64], dbuf[64], tbuf[64], qbuf[64];
             std::snprintf(pbuf, sizeof(pbuf), "%.12g",

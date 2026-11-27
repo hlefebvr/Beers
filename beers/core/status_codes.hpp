@@ -20,7 +20,13 @@ namespace beers
       INFEASIBLE           = 3,
       TIME_LIMIT           = 6,
       NUMERIC              = 7,
-      MEMORY_LIMIT         = 8
+      MEMORY_LIMIT         = 8,
+      // A HiGHS search limit stopped the solve: mip_max_nodes,
+      // mip_max_leaves or mip_max_improving_sols (HiGHS reports all three
+      // as kSolutionLimit).  Incumbent and bound are valid, as for
+      // TIME_LIMIT.  4 and 5 are left free: they were the retired
+      // INFEASIBLE_OR_UNBOUNDED and UNBOUNDED.
+      SOLUTION_LIMIT       = 9
     };
   } // namespace core
 } // namespace beers

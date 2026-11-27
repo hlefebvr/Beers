@@ -48,7 +48,7 @@
 // test `$? == 0` therefore keep working, except that a TIME LIMIT run -- which
 // used to report success -- now reports 3.  That is the point of the change.
 //
-// 0-4 are live.  5 and 6 exist only to keep the switch below exhaustive:
+// 0-4, 7 and 8 are live.  5 and 6 exist only to keep the switch below exhaustive:
 // run_native_bnb never assigns SUBOPTIMAL, and INPROGRESS is the constructor
 // value, always overwritten before solve() returns.  Seeing either in a
 // harness means that changed.
@@ -60,7 +60,9 @@ enum BeersExitCode : int {
   kExitNumeric    = 4,  // numerical trouble / any other MIP exit code
   kExitSuboptimal = 5,  // (not currently produced) unproven incumbent
   kExitInProgress = 6,  // (not currently produced) solve() set no status
-  kExitMemoryLimit = 7  // stopped by the memory limit; incumbent may or may not exist
+  kExitMemoryLimit = 7, // stopped by the memory limit; incumbent may or may not exist
+  kExitSolutionLimit = 8 // stopped by a node, leaf or improving-solution limit;
+                         // incumbent may or may not exist
 };
 
 // getopt_long values for the long-only options (no short letter): any
@@ -91,6 +93,7 @@ exit_code_of(beers::core::StatusCode status)
     case SC::INFEASIBLE:  return kExitInfeasible;
     case SC::TIME_LIMIT:  return kExitTimeLimit;
     case SC::MEMORY_LIMIT: return kExitMemoryLimit;
+    case SC::SOLUTION_LIMIT: return kExitSolutionLimit;
     case SC::NUMERIC:     return kExitNumeric;
     case SC::SUBOPTIMAL:  return kExitSuboptimal;
     case SC::INPROGRESS:  return kExitInProgress;
@@ -263,7 +266,7 @@ main(int argc, char** argv)
       "\n  The root-aggregated SD block is ON unconditionally.\n"
       "\nExit status: 0 optimal, 1 error (usage/instance/exception),\n"
       "  2 infeasible, 3 time limit, 4 numerical trouble or another solve\n"
-      "  error, 7 memory limit.\n";
+      "  error, 7 memory limit, 8 node or solution limit.\n";
 
   // strict numeric parse: atoi/atof silently return 0 on garbage, which
   // turns "-t abc" into an instant timeout instead of a diagnostic

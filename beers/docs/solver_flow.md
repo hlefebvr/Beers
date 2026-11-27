@@ -330,7 +330,7 @@ The check fails closed: a violating incumbent turns the result into a solve erro
 
 ### 5.2 Report and exit code
 
-Prints the solving report and exits with a code that says what happened: 0 optimal, 2 infeasible, 3 time limit, 4 numerical trouble or solve error, 7 memory limit, 1 no result.
+Prints the solving report and exits with a code that says what happened: 0 optimal, 2 infeasible, 3 time limit, 4 numerical trouble or solve error, 7 memory limit, 8 node or solution limit (`mip_max_nodes`, `mip_max_leaves`, `mip_max_improving_sols`), 1 no result.
 
 The time limit is wall clock for the whole run; the MIP solver gets it minus the preparation time. The memory stop triggers on `--memory-limit` or when free memory runs low.
 

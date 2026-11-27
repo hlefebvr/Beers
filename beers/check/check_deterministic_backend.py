@@ -28,7 +28,7 @@ def execute(instance, mode, threads, active_budget=False, sequential_lanes=False
     run = subprocess.run(args, env=env, text=True, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, timeout=90)
     # Node-limited solves use the driver's limit exit code.
-    assert run.returncode in (0, 4), run.stdout
+    assert run.returncode in (0, 8), run.stdout
     assert re.search(r'^  Threads +' + str(threads) + r'$', run.stdout, re.M), run.stdout
     assert 'backend work budgets' in run.stdout, run.stdout
     expected = 'yes' if threads == 1 else 'no'
