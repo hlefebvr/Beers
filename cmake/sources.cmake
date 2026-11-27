@@ -696,6 +696,7 @@ set(highs_headers
     util/HFactorDebug.h
     util/HighsCDouble.h
     util/HighsComponent.h
+    util/HighsCondVarWait.h
     util/HighsDataStack.h
     util/HighsDisjointSets.h
     util/HighsDynamicLibrary.h

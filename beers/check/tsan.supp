@@ -5,18 +5,6 @@
 # sanitizer toolchain, not a race in the solver; a new report is never
 # silenced here without the same kind of evidence.
 
-# gcc <= 11: libtsan does not intercept pthread_cond_clockwait, which
-# libstdc++ calls for condition_variable::wait_for / wait_until on
-# steady_clock (glibc >= 2.30).  TSan misses the unlock inside the wait and
-# the relock after it, so the next lock of that mutex by another thread is
-# a "double lock" and the predicate's read under the mutex is a "race".
-# runRootRace's launcher waits on launch.cv that way; a ten-line program
-# with the same wait_for pattern gets both reports, the same program with
-# wait() gets none.  gcc 12's libtsan (libtsan.so.2) exports the
-# interceptor; with it these two lines should be unnecessary (not tested).
-mutex:HighsLpRelaxation::runRootRace
-race:wait_until<std::chrono::_V2::steady_clock
-
 # -fsanitize=undefined (added to RelWithDebInfo by DEBUG_MEMORY=Thread):
 # the vptr check probes memory with pipe() inside the UBSan runtime, and
 # TSan reports two such pipe() calls on different threads as racing: both
