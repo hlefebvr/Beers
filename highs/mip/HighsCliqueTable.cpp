@@ -965,6 +965,158 @@ void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
   neighbourhoodInds.reserve(clqVars.size());
 
   HighsInt numClqVars = clqVars.size();
+
+  // An index of the neighbourhoods among clqVars, so that a pivot finds its
+  // neighbours by walking its own cliques instead of querying every
+  // remaining variable.  It lists the same neighbours as
+  // queryNeighbourhood: a variable u is a neighbour of v exactly when
+  // findCommonCliqueId finds a common clique, i.e. when the two literals
+  // share a clique id in their invertedHashList, or when their edge is in
+  // sizeTwoCliques and both have a nonempty invertedHashListSizeTwo.  The
+  // index is built from exactly these stores, so it needs no assumption on
+  // how they relate to cliqueentries.  Each column must occur once in
+  // clqVars; otherwise every pivot uses the queries.
+  std::vector<HighsInt> colToVar(colsubstituted.size(), -1);
+  std::vector<CliqueVar> varLiteral(clqVars);
+  bool useIndex = true;
+  for (HighsInt k = 0; k < numClqVars; ++k) {
+    HighsInt col = clqVars[k].col;
+    if (colToVar[col] != -1) {
+      useIndex = false;
+      break;
+    }
+    colToVar[col] = k;
+  }
+  auto varOf = [&](CliqueVar v) -> HighsInt {
+    HighsInt k = colToVar[v.col];
+    return k != -1 && varLiteral[k] == v ? k : -1;
+  };
+
+  // the position of each variable in clqVars
+  std::vector<HighsInt> varPos;
+  // the cliques in invertedHashList (size three or more) that hold at least
+  // two of the variables, and their members among the variables
+  std::vector<HighsInt> cliqueMemberStart;
+  std::vector<HighsInt> cliqueMembers;
+  std::vector<HighsInt> varCliqueStart;
+  std::vector<HighsInt> varCliques;
+  // the size-two neighbours of each variable
+  std::vector<HighsInt> sizeTwoStart;
+  std::vector<HighsInt> sizeTwoNeighbours;
+  // the entries a pivot walks in the index
+  std::vector<int64_t> varIndexWork;
+  std::vector<HighsInt> varMark;
+  if (useIndex) {
+    varPos.resize(numClqVars);
+    std::iota(varPos.begin(), varPos.end(), 0);
+
+    std::vector<std::pair<HighsInt, HighsInt>> memberships;
+    for (HighsInt k = 0; k < numClqVars; ++k)
+      invertedHashList[varLiteral[k].index()].for_each(
+          [&](HighsInt cliqueid, HighsInt) {
+            assert(cliqueid >= 0 &&
+                   cliqueid < static_cast<HighsInt>(cliques.size()));
+            memberships.emplace_back(cliqueid, k);
+          });
+    std::vector<HighsInt> cliqueCount(cliques.size() + 1, 0);
+    for (const auto& m : memberships) ++cliqueCount[m.first + 1];
+    cliqueMemberStart.resize(cliques.size() + 1);
+    std::partial_sum(cliqueCount.begin(), cliqueCount.end(),
+                     cliqueMemberStart.begin());
+    cliqueMembers.resize(memberships.size());
+    std::vector<HighsInt> fill(cliqueMemberStart.begin(),
+                               cliqueMemberStart.end() - 1);
+    std::vector<HighsInt> varCount(numClqVars + 1, 0);
+    // memberships are grouped by variable in increasing order, so the
+    // members of each clique come out in increasing variable order
+    for (const auto& m : memberships) {
+      cliqueMembers[fill[m.first]++] = m.second;
+      if (cliqueCount[m.first + 1] >= 2) ++varCount[m.second + 1];
+    }
+    varCliqueStart.resize(numClqVars + 1);
+    std::partial_sum(varCount.begin(), varCount.end(), varCliqueStart.begin());
+    varCliques.reserve(varCliqueStart[numClqVars]);
+    for (const auto& m : memberships)
+      if (cliqueCount[m.first + 1] >= 2) varCliques.push_back(m.first);
+    memberships.clear();
+    memberships.shrink_to_fit();
+
+    std::vector<std::pair<HighsInt, HighsInt>> sizeTwoEdges;
+    for (const auto& entry : sizeTwoCliques) {
+      CliqueVar a = entry.key().first;
+      CliqueVar b = entry.key().second;
+      if (a.col == b.col) continue;
+      HighsInt ka = varOf(a);
+      if (ka == -1) continue;
+      HighsInt kb = varOf(b);
+      if (kb == -1) continue;
+      if (invertedHashListSizeTwo[a.index()].empty() ||
+          invertedHashListSizeTwo[b.index()].empty())
+        continue;
+      sizeTwoEdges.emplace_back(ka, kb);
+      sizeTwoEdges.emplace_back(kb, ka);
+    }
+    std::vector<HighsInt> sizeTwoCount(numClqVars + 1, 0);
+    for (const auto& e : sizeTwoEdges) ++sizeTwoCount[e.first + 1];
+    sizeTwoStart.resize(numClqVars + 1);
+    std::partial_sum(sizeTwoCount.begin(), sizeTwoCount.end(),
+                     sizeTwoStart.begin());
+    sizeTwoNeighbours.resize(sizeTwoEdges.size());
+    fill.assign(sizeTwoStart.begin(), sizeTwoStart.end() - 1);
+    for (const auto& e : sizeTwoEdges)
+      sizeTwoNeighbours[fill[e.first]++] = e.second;
+
+    varIndexWork.resize(numClqVars);
+    for (HighsInt k = 0; k < numClqVars; ++k) {
+      int64_t work = sizeTwoStart[k + 1] - sizeTwoStart[k];
+      for (HighsInt j = varCliqueStart[k]; j < varCliqueStart[k + 1]; ++j)
+        work += cliqueMemberStart[varCliques[j] + 1] -
+                cliqueMemberStart[varCliques[j]];
+      varIndexWork[k] = work;
+    }
+    varMark.assign(numClqVars, -1);
+  }
+
+  // The neighbours of clqVars[i] among clqVars[extensionStart, extensionEnd)
+  // as offsets into that range in increasing order, with the same count of
+  // queries as queryNeighbourhood.  The index answers when walking it is
+  // cheaper than querying the range; both give the same list.  A query
+  // intersects two hash trees, a step of the walk reads a few arrays, hence
+  // the factor: without it the pivots inside a partition of a large clique
+  // (a short range, a long walk) query, which costs seconds on a model with
+  // cliques of a few thousand objective binaries.
+  const int64_t kStepsPerQuery = 8;
+  auto findNeighbours = [&](HighsInt i, HighsInt extensionStart,
+                            HighsInt extensionEnd) {
+    CliqueVar v = clqVars[i];
+    HighsInt N = extensionEnd - extensionStart;
+    HighsInt k = useIndex ? colToVar[v.col] : -1;
+    if (k == -1 || varIndexWork[k] > kStepsPerQuery * N) {
+      queryNeighbourhood(neighbourhoodInds, numNeighbourhoodQueries, v,
+                         clqVars.data() + extensionStart, N);
+      return;
+    }
+    neighbourhoodInds.clear();
+    if (numCliques(v) == 0) return;
+    numNeighbourhoodQueries += N;
+    auto visit = [&](HighsInt u) {
+      if (u == k || varMark[u] == i) return;
+      varMark[u] = i;
+      HighsInt p = varPos[u];
+      if (p >= extensionStart && p < extensionEnd)
+        neighbourhoodInds.push_back(p - extensionStart);
+    };
+    for (HighsInt j = varCliqueStart[k]; j < varCliqueStart[k + 1]; ++j) {
+      HighsInt cliqueid = varCliques[j];
+      for (HighsInt m = cliqueMemberStart[cliqueid];
+           m < cliqueMemberStart[cliqueid + 1]; ++m)
+        visit(cliqueMembers[m]);
+    }
+    for (HighsInt j = sizeTwoStart[k]; j < sizeTwoStart[k + 1]; ++j)
+      visit(sizeTwoNeighbours[j]);
+    pdqsort(neighbourhoodInds.begin(), neighbourhoodInds.end());
+  };
+
   partitionStart.clear();
   partitionStart.reserve(clqVars.size());
   HighsInt extensionEnd = numClqVars;
@@ -974,13 +1126,17 @@ void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
     if (i == extensionEnd) {
       partitionStart.push_back(i);
       extensionEnd = numClqVars;
-      if (lastSwappedIndex >= i)
+      if (lastSwappedIndex >= i) {
         pdqsort_branchless(clqVars.begin() + i,
                            clqVars.begin() + lastSwappedIndex + 1,
                            [&](CliqueVar v1, CliqueVar v2) {
                              return (2 * v1.val - 1) * objective[v1.col] >
                                     (2 * v2.val - 1) * objective[v2.col];
                            });
+        if (useIndex)
+          for (HighsInt p = i; p <= lastSwappedIndex; ++p)
+            varPos[colToVar[clqVars[p].col]] = p;
+      }
       lastSwappedIndex = 0;
     }
     if (mipsolver && mipsolver->options_mip_->time_limit < kHighsInf &&
@@ -991,13 +1147,20 @@ void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
       std::iota(partitionStart.begin(), partitionStart.end(), 0);
       return;
     }
-    CliqueVar v = clqVars[i];
     HighsInt extensionStart = i + 1;
-    extensionEnd =
-        partitionNeighbourhood(neighbourhoodInds, numNeighbourhoodQueries, v,
-                               clqVars.data() + extensionStart,
-                               extensionEnd - extensionStart) +
-        extensionStart;
+    findNeighbours(i, extensionStart, extensionEnd);
+    // move the neighbours to the front of the range, as
+    // partitionNeighbourhood does
+    CliqueVar* q = clqVars.data() + extensionStart;
+    for (size_t j = 0; j < neighbourhoodInds.size(); ++j) {
+      std::swap(q[j], q[neighbourhoodInds[j]]);
+      if (useIndex) {
+        varPos[colToVar[q[j].col]] = extensionStart + j;
+        varPos[colToVar[q[neighbourhoodInds[j]].col]] =
+            extensionStart + neighbourhoodInds[j];
+      }
+    }
+    extensionEnd = extensionStart + neighbourhoodInds.size();
     if (!neighbourhoodInds.empty())
       lastSwappedIndex =
           std::max(neighbourhoodInds.back() + extensionStart, lastSwappedIndex);

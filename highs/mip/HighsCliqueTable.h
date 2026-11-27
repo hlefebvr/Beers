@@ -253,11 +253,16 @@ class HighsCliqueTable {
   void cliquePartition(std::vector<CliqueVar>& clqVars,
                        std::vector<HighsInt>& partitionStart);
 
-  // The greedy partition queries every remaining variable once per partition
-  // it opens, which is quadratic in the number of variables when their
-  // cliques are small.  With a mipsolver it stops at the solve's time limit
-  // and returns the trivial partition (every variable on its own), which is
-  // always valid.
+  // The greedy partition finds each pivot's neighbours among the remaining
+  // variables either by querying every one of them or, when that is
+  // cheaper, by walking an index of the pivot's own cliques built once per
+  // call; both give the same partition.  The remaining variables are still
+  // re-sorted after every partition in which a pivot found a neighbour (an
+  // unstable sort, so the order of ties is part of the output), which is
+  // quadratic on many such partitions with far-apart members.  With a
+  // mipsolver it stops
+  // at the solve's time limit and returns the trivial partition (every
+  // variable on its own), which is always valid.
   void cliquePartition(const std::vector<double>& objective,
                        std::vector<CliqueVar>& clqVars,
                        std::vector<HighsInt>& partitionStart,

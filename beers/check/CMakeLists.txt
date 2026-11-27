@@ -1097,6 +1097,15 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-scan-work PRIVATE cxx_std_17)
   set_target_properties(beers-test-scan-work PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_scan_work COMMAND beers-test-scan-work)
+  # The objective clique partition walks an index of each pivot's cliques
+  # when that is cheaper than querying the remaining variables (issue #86).
+  # Compares it with a kept copy of the query-only routine on random clique
+  # tables: same variable order, partition starts and query count.
+  add_executable(beers-test-clique-partition TestCliquePartition.cpp)
+  target_link_libraries(beers-test-clique-partition PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-clique-partition PRIVATE cxx_std_17)
+  set_target_properties(beers-test-clique-partition PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_clique_partition COMMAND beers-test-clique-partition)
   # The objective clique partition stops at the time limit
   # (HighsCliqueTable::cliquePartition).  Asserts kTimeLimit, a wall time
   # within 4 s + 5 s, and that the stop came inside runSetup (no presolve
