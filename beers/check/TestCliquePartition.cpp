@@ -34,8 +34,9 @@
 // The second part guards the time-limit check of #85: with a mipsolver whose
 // time limit has run out, the partition is the trivial one (every variable
 // on its own), while the same table without a mipsolver or with no limit
-// gives a nontrivial one (the control); and a limit that runs out after the
-// routine started on a long chain stops it too.
+// gives a nontrivial one (the control); a limit that runs out after the
+// routine started on a long chain stops it too; and so does one that runs
+// out inside a partition, which must still give back the input's variables.
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -559,6 +560,52 @@ void checkTimeLimit() {
               kLimitSeconds, seconds);
   check(isTrivial(start, longN),
         "a limit that runs out after the start stops the partition");
+
+  // A limit that runs out inside a partition, after some variables have
+  // joined it: one clique of the odd columns, where each pivot walks the
+  // whole clique, so the index is built long before the limit.  The even
+  // columns lie between the members in the sorted order, so the variables
+  // must be rearranged to give back those of the input.
+  const HighsInt cliqueN = 16000;
+  auto oneClique = [&](HighsMipSolver* solver, HighsOptions* options,
+                       double limit, double& seconds) {
+    HighsCliqueTable table(cliqueN);
+    std::vector<CliqueVar> clique, clqVars;
+    std::vector<double> objective(cliqueN);
+    for (HighsInt j = 0; j < cliqueN; ++j) {
+      if (j % 2 == 1) clique.emplace_back(j, 1);
+      clqVars.emplace_back(j, 1);
+      objective[j] = -double(j + 1);
+    }
+    table.doAddClique(clique.data(), clique.size());
+    if (options) options->time_limit = solver->timer_.read() + limit;
+    const auto t0 = std::chrono::steady_clock::now();
+    table.cliquePartition(objective, clqVars, start, solver);
+    seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+            .count();
+    std::vector<char> seen(cliqueN, 0);
+    bool same = HighsInt(clqVars.size()) == cliqueN;
+    for (CliqueVar v : clqVars) {
+      if (!same) break;
+      same = v.val == 1 && !seen[v.col];
+      seen[v.col] = 1;
+    }
+    return same;
+  };
+  const bool cliqueSame = oneClique(&runningSolver, &running, 1e6, seconds);
+  std::printf("one clique of %d: %d partitions in %.3f s\n",
+              int(cliqueN / 2), int(start.size()) - 1, seconds);
+  check(cliqueSame && HighsInt(start.size()) == cliqueN / 2 + 2 &&
+            seconds > 5 * kLimitSeconds,
+        "control: the odd columns are one partition, slower than the limit");
+  const bool cliqueStopped =
+      oneClique(&runningSolver, &running, kLimitSeconds, seconds);
+  std::printf("limit %.3f s after the start: stopped after %.3f s\n",
+              kLimitSeconds, seconds);
+  check(isTrivial(start, cliqueN) && cliqueStopped,
+        "a limit that runs out inside a partition gives the trivial one on "
+        "the variables of the input");
 }
 }  // namespace
 
