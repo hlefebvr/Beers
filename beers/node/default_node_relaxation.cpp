@@ -234,6 +234,16 @@ void DefaultNodeRelaxation::reduceDomainWithDuals(
                                      context.pseudocost, true);
     return;
   }
+  // Reduced-cost fixing needs gap = upper limit - LP objective >= 0.  The
+  // search prunes on the reported bound; with bound = LP objective (this
+  // relaxation's own outcome) every node it passes here has a gap >= 0, as
+  // in stock HiGHS, which runs propagateRedCost only after the prune
+  // lower_bound > cutoff bound.  A wrapper may report a weaker bound, and
+  // then a node whose LP objective already passes the upper limit arrives
+  // with a negative gap, which the fixing formulas are not written for.
+  // Skip the reductions there: adding none is always valid, and the node's
+  // children are cut off by their own LP solves.
+  if (lp_->getObjective() > context.upper_limit) return;
   if (!context.in_heuristic) {
     double gap = context.upper_limit - lp_->getObjective();
     lp_->computeBasicDegenerateDuals(
