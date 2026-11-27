@@ -23,6 +23,7 @@
 #endif
 
 #include "beers/data/env_flag.hpp"
+#include "util/HighsCondVarWait.h"
 
 namespace beers::util
 {
@@ -693,8 +694,8 @@ namespace beers::util
           w += "\033[" + std::to_string(f.rows) + ";1H\033[2K" +
                compose_locked(f, frame) + "\0338";
           write_all(w);
-          f.cv.wait_for(lk, std::chrono::milliseconds(100),
-                        [&f] { return f.stop; });
+          highs::condVarWaitFor(f.cv, lk, std::chrono::milliseconds(100),
+                                [&f] { return f.stop; });
         }
     }
 

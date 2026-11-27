@@ -263,16 +263,27 @@ double HighsPrimalHeuristics::determineTargetFixingRate(
   HighsRandom& randgen =
       mipsolver.mipdata_->parallelLockActive() ? worker.randgen : this->randgen;
 
-  if (getNumInfeasObservations(worker) != 0) {
-    double infeasRate =
-        getInfeasObservations(worker) / getNumInfeasObservations(worker);
+  // One consistent snapshot of the merged observations (sum and count of
+  // the same flush), plus this worker's own since its last flush.
+  double infeasSum, successSum;
+  HighsInt numInfeas, numSuccess;
+  {
+    std::lock_guard<std::mutex> lock(observationsMutex);
+    infeasSum = infeasObservations + worker.getHeurInfeasObservations();
+    numInfeas = numInfeasObservations + worker.getHeurNumInfeasObservations();
+    successSum = successObservations + worker.getHeurSuccessObservations();
+    numSuccess =
+        numSuccessObservations + worker.getHeurNumSuccessObservations();
+  }
+
+  if (numInfeas != 0) {
+    double infeasRate = infeasSum / numInfeas;
     highFixingRate = 0.9 * infeasRate;
     lowFixingRate = std::min(lowFixingRate, highFixingRate);
   }
 
-  if (getNumSuccessObservations(worker) != 0) {
-    double successFixingRate =
-        getSuccessObservations(worker) / getNumSuccessObservations(worker);
+  if (numSuccess != 0) {
+    double successFixingRate = successSum / numSuccess;
     lowFixingRate = std::min(lowFixingRate, 0.9 * successFixingRate);
     highFixingRate = std::max(successFixingRate * 1.1, highFixingRate);
   }
@@ -1835,21 +1846,25 @@ bool HighsPrimalHeuristics::trySolution(const std::vector<double>& solution,
 
 HighsInt HighsPrimalHeuristics::getNumSuccessObservations(
     HighsMipWorker& worker) const {
+  std::lock_guard<std::mutex> lock(observationsMutex);
   return numSuccessObservations + worker.getHeurNumSuccessObservations();
 }
 
 HighsInt HighsPrimalHeuristics::getNumInfeasObservations(
     HighsMipWorker& worker) const {
+  std::lock_guard<std::mutex> lock(observationsMutex);
   return numInfeasObservations + worker.getHeurNumInfeasObservations();
 }
 
 double HighsPrimalHeuristics::getSuccessObservations(
     HighsMipWorker& worker) const {
+  std::lock_guard<std::mutex> lock(observationsMutex);
   return successObservations + worker.getHeurSuccessObservations();
 }
 
 double HighsPrimalHeuristics::getInfeasObservations(
     HighsMipWorker& worker) const {
+  std::lock_guard<std::mutex> lock(observationsMutex);
   return infeasObservations + worker.getHeurInfeasObservations();
 }
 
@@ -1882,9 +1897,12 @@ void HighsPrimalHeuristics::flushStatistics(HighsMipSolver& mipsolver,
       mipsolver.termination_status_ == HighsModelStatus::kNotset) {
     mipsolver.termination_status_ = termination_status;
   }
-  this->successObservations += successObservations;
-  this->numSuccessObservations += numSuccessObservations;
-  this->infeasObservations += infeasObservations;
-  this->numInfeasObservations += numInfeasObservations;
+  {
+    std::lock_guard<std::mutex> lock(observationsMutex);
+    this->successObservations += successObservations;
+    this->numSuccessObservations += numSuccessObservations;
+    this->infeasObservations += infeasObservations;
+    this->numInfeasObservations += numInfeasObservations;
+  }
   worker.resetHeurStats();
 }

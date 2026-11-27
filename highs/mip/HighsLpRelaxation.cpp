@@ -36,6 +36,7 @@
 #include "mip/HighsPseudocost.h"
 #include "mip/MipTimer.h"
 #include "util/HighsCDouble.h"
+#include "util/HighsCondVarWait.h"
 #include "util/HighsHash.h"
 
 // The MIP layer indexes the LP with HighsInt and hands its index arrays to
@@ -2544,8 +2545,9 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
     try {
       {
         std::unique_lock<std::mutex> lk(launch.m);
-        if (launch.cv.wait_for(lk, std::chrono::duration<double>(grace),
-                               [&] { return launch.dual_done; }))
+        if (highs::condVarWaitFor(launch.cv, lk,
+                                  std::chrono::duration<double>(grace),
+                                  [&] { return launch.dual_done; }))
           return;
         launch.lanes_started = true;
       }
@@ -2628,7 +2630,7 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
             mipsolver.timer_.read() >= race_deadline)
           shared->lane_stop.store(true, std::memory_order_release);
         std::unique_lock<std::mutex> lk(launch.m);
-        launch.cv.wait_for(lk, std::chrono::milliseconds(20));
+        highs::condVarWaitFor(launch.cv, lk, std::chrono::milliseconds(20));
       }
     } catch (...) {
       // The launcher failed (its lanes, if any, are joined by the caller):

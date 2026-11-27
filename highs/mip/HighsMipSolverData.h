@@ -790,8 +790,14 @@ struct HighsMipSolverData {
   double disptime;
   double last_disptime;
   int64_t firstrootlpiters;
-  int64_t num_nodes;
-  int64_t num_leaves;
+  // num_nodes, num_leaves and the total/heuristic/strong-branching LP
+  // iteration counters are atomic: in the asynchronous tree a worker
+  // flushes its statistics into them (HighsSearch::flushStatistics, under
+  // the driver's stats lock) while the other workers read them unlocked for
+  // their work budgets (strong branching, heuristic effort, node limits, the
+  // cut-usefulness detector).  A plain int64_t there was a data race.
+  std::atomic<int64_t> num_nodes;
+  std::atomic<int64_t> num_leaves;
   int64_t num_leaves_before_run;
   int64_t num_nodes_before_run;
   int64_t total_repair_lp;
@@ -820,10 +826,10 @@ struct HighsMipSolverData {
   std::atomic<int64_t> node_recoveries_{0};
   std::atomic<int64_t> node_pool_separations_{0};
   std::atomic<int64_t> node_refused_cut_rows_{0};
-  int64_t total_lp_iterations;
-  int64_t heuristic_lp_iterations;
+  std::atomic<int64_t> total_lp_iterations;
+  std::atomic<int64_t> heuristic_lp_iterations;
   int64_t sepa_lp_iterations;
-  int64_t sb_lp_iterations;
+  std::atomic<int64_t> sb_lp_iterations;
   int64_t total_lp_iterations_before_run;
   int64_t heuristic_lp_iterations_before_run;
   int64_t sepa_lp_iterations_before_run;
