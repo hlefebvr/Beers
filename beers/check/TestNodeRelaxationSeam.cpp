@@ -772,8 +772,13 @@ void caseCorrectness() {
                           sameObjective(k.value("objective"), kKktSerialOptimum),
                       what + ": the reference optimum, got " +
                           k.result["status"] + " " + k.result["objective"]);
-    // The rule each handicap stands for must have run.
-    if (c.mask & (kWeakBound | kVeryWeakBound))
+    // The rule each handicap stands for must have run.  A weak bound alone
+    // leaves the joint LP to the default's dual reductions, which cut off
+    // every node, leaf or not, whose LP objective passes the upper limit
+    // (issue #128): those runs must show the cut-offs instead of recoveries.
+    const bool weak = (c.mask & (kWeakBound | kVeryWeakBound)) != 0;
+    const bool weak_only = weak && !(c.mask & ~(kWeakBound | kVeryWeakBound));
+    if (weak && !weak_only)
       beers_test::check(k.nodeRelaxation("recoveries") > 0,
                         what + ": recoveries with the joint LP ran (" +
                             std::to_string(k.nodeRelaxation("recoveries")) +
@@ -800,26 +805,40 @@ void caseCorrectness() {
                             std::to_string(refused) + " refused, " +
                             k.result["rows_kept"] + " kept)");
     }
-    checkPastLimit(k, what, false);
+    checkPastLimit(k, what, weak_only);
     dumpOnFailure(k);
   }
 
   // An accepted leaf whose valid bound its point does not attain is
   // recovered at once, never branched on an unfixed integer column: the
   // knapsack model, whose integral node points are leaves with z unfixed.
+  // With the joint LP visible, its dual reductions cut such a leaf off
+  // first (issue #128), so the recovery runs without it.
   {
     const Run d = runChild("leaf default 12");
-    const Run h = runChild("leaf " + std::to_string(kVeryWeakBound) + " 12");
-    const std::string what = "very weak bound, leaf model";
-    beers_test::check(d.result["status"] == "Optimal" &&
-                          h.result["status"] == "Optimal" &&
-                          sameObjective(h.value("objective"),
-                                        d.value("objective")),
-                      what + ": the default's optimum " +
-                          d.result["objective"] + ", got " +
-                          h.result["status"] + " " + h.result["objective"]);
-    checkLeafRecovery(h, what);
-    dumpOnFailure(h);
+    for (unsigned mask : {(unsigned)kVeryWeakBound | kHideJoint,
+                          (unsigned)kVeryWeakBound}) {
+      const Run h = runChild("leaf " + std::to_string(mask) + " 12");
+      const std::string what =
+          mask & kHideJoint ? "very weak bound without a joint LP, leaf model"
+                            : "very weak bound, leaf model";
+      beers_test::check(d.result["status"] == "Optimal" &&
+                            h.result["status"] == "Optimal" &&
+                            sameObjective(h.value("objective"),
+                                          d.value("objective")),
+                        what + ": the default's optimum " +
+                            d.result["objective"] + ", got " +
+                            h.result["status"] + " " + h.result["objective"]);
+      if (mask & kHideJoint)
+        checkLeafRecovery(h, what);
+      else
+        checkPastLimit(h, what, true);
+      beers_test::check(h.count("leaf_integer_branches") == 0,
+                        what + ": no leaf was branched on an integer "
+                               "column (" +
+                            h.result["leaf_integer_branches"] + ")");
+      dumpOnFailure(h);
+    }
   }
 
   // -r mip-lp, integer leader columns: the default's optimum in this run.
