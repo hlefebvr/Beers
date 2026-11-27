@@ -99,6 +99,8 @@ struct Case {
   double sizeTwoShare;  // of the cliques
   double removeShare;   // of the cliques, removed after all are added
   double objShare;      // of the columns, in the objective
+  HighsInt numSeeds = 12;
+  HighsInt window = 0;  // columns a clique spans; 0: local, 4 * size + 8
 };
 
 // Builds the same table from the same seed every time.  The clique ids are
@@ -170,7 +172,7 @@ void buildTable(HighsCliqueTable& table, const Case& c, HighsUInt seed) {
                           : 3 + rng.integer(c.maxCliqueSize - 2);
       // cliques are local in the column order, like the rows of a model
       HighsInt base = rng.integer(c.ncols);
-      HighsInt window = std::min(c.ncols, 4 * size + 8);
+      HighsInt window = std::min(c.ncols, c.window ? c.window : 4 * size + 8);
       for (HighsInt j = 0; j < size; ++j) {
         HighsInt col = (base + rng.integer(window)) % c.ncols;
         bool dup = false;
@@ -237,6 +239,77 @@ bool compareCase(const Case& c, HighsUInt seed, std::string& what) {
             std::to_string(fast.numNeighbourhoodQueries - fastQueries0) + ")";
   return sameVars && sameStart && sameQueries;
 }
+// Two literals that share exactly one clique whose id has the same top 16
+// hash bits as the id of another clique of one of them, so that
+// HighsHashTree::find_common may miss the shared id (issue #118).  Every
+// other id is a triple on fresh columns.  Compares the partition of the two
+// literals with the reference routine; whether the query misses is printed
+// but not asserted, so the test holds once #118 is fixed on both sides.
+void checkHashChunkCollision() {
+  using beers_test::check;
+  HighsInt idA = -1, idB = -1;
+  {
+    std::vector<HighsInt> firstWithChunk(1 << 16, -1);
+    for (HighsInt id = 0; idB == -1; ++id) {
+      HighsInt chunk = HighsInt(HighsHashHelpers::hash(id) >> 48);
+      if (firstWithChunk[chunk] != -1) {
+        idA = firstWithChunk[chunk];
+        idB = id;
+      } else
+        firstWithChunk[chunk] = id;
+    }
+  }
+  const HighsInt ncols = 5 + 3 * (idB + 1);
+  for (int variant = 0; variant < 2; ++variant) {
+    // x = column 0 is in cliques idA and idB; y = column 1 shares idB
+    // (variant 0) or idA (variant 1) with it
+    auto build = [&](HighsCliqueTable& table) {
+      HighsInt fresh = 5;
+      for (HighsInt id = 0; id <= idB; ++id) {
+        std::vector<CliqueVar> c;
+        bool shared = id == (variant == 0 ? idB : idA);
+        if (id == idA || id == idB)
+          c = shared ? std::vector<CliqueVar>{CliqueVar(0, 1), CliqueVar(1, 1),
+                                              CliqueVar(2, 1)}
+                     : std::vector<CliqueVar>{CliqueVar(0, 1), CliqueVar(3, 1),
+                                              CliqueVar(4, 1)};
+        else {
+          c = {CliqueVar(fresh, 1), CliqueVar(fresh + 1, 1),
+               CliqueVar(fresh + 2, 1)};
+          fresh += 3;
+        }
+        table.doAddClique(c.data(), c.size());
+      }
+    };
+    HighsCliqueTable ref(ncols);
+    HighsCliqueTable fast(ncols);
+    build(ref);
+    build(fast);
+    std::vector<double> objective(ncols, 0.0);
+    objective[0] = -2.0;
+    objective[1] = -1.0;
+    std::vector<CliqueVar> refVars = {CliqueVar(0, 1), CliqueVar(1, 1)};
+    std::vector<CliqueVar> fastVars = refVars;
+    std::vector<HighsInt> refStart, fastStart;
+    int64_t probeQueries = 0;
+    const bool found =
+        ref.haveCommonClique(probeQueries, CliqueVar(0, 1), CliqueVar(1, 1));
+    referencePartition(ref, objective, refVars, refStart);
+    fast.cliquePartition(objective, fastVars, fastStart);
+    std::printf(
+        "ids %d and %d share their top hash chunk; x and y share id %d; the "
+        "query %s it; reference %d partition(s), routine %d\n",
+        int(idA), int(idB), int(variant == 0 ? idB : idA),
+        found ? "finds" : "misses", int(refStart.size() - 1),
+        int(fastStart.size() - 1));
+    check(refStart == fastStart && refVars[0] == fastVars[0] &&
+              refVars[1] == fastVars[1] &&
+              ref.numNeighbourhoodQueries == fast.numNeighbourhoodQueries,
+          "a hash-chunk collision gives the reference partition (variant " +
+              std::to_string(variant) + ")");
+  }
+}
+
 // A chain of overlapping triples x_j + x_{j+1} + x_{j+2} <= 1 with distinct
 // costs, partitioned with the given mipsolver; returns the partition count.
 HighsInt chainPartitions(HighsInt n, const HighsMipSolver* mipsolver,
@@ -307,12 +380,17 @@ int main() {
       {1000, 1500, 2, 1.0, 0.4, 0.8},
       // almost no cliques
       {500, 20, 5, 0.5, 0.0, 1.0},
+      // more than 34k clique ids: HighsHashTree::find_common misses some
+      // common ids there (issue #118), and the partition must miss the same
+      {4000, 40000, 6, 0.3, 0.1, 1.0, 3, 300},
+      {6000, 70000, 5, 0.3, 0.0, 1.0, 2, 500},
+      {3000, 90000, 4, 0.2, 0.0, 1.0, 2, 200},
   };
   HighsInt numCases = 0;
   HighsInt numEqual = 0;
   std::string firstMismatch;
   for (const Case& c : cases) {
-    for (HighsUInt seed = 1; seed <= 12; ++seed) {
+    for (HighsUInt seed = 1; seed <= HighsUInt(c.numSeeds); ++seed) {
       std::string what;
       ++numCases;
       if (compareCase(c, seed, what))
@@ -320,7 +398,9 @@ int main() {
       else if (firstMismatch.empty())
         firstMismatch = "ncols " + std::to_string(c.ncols) + " seed " +
                         std::to_string(seed) + ": " + what;
-      if (seed == 1) std::printf("ncols %d: %s\n", int(c.ncols), what.c_str());
+      if (seed == 1)
+        std::printf("ncols %d, %d cliques: %s\n", int(c.ncols),
+                    int(c.numCliques), what.c_str());
     }
   }
   std::printf("%d of %d random tables give the reference partition\n",
@@ -329,6 +409,7 @@ int main() {
     std::printf("first mismatch: %s\n", firstMismatch.c_str());
   check(numEqual == numCases,
         "the partition equals the query-only reference on every table");
+  checkHashChunkCollision();
   checkTimeLimit();
   return beers_test::failures ? 1 : 0;
 }
