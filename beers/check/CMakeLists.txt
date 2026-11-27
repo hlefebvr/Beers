@@ -1252,7 +1252,7 @@ if(BUILD_BEERS)
       "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/K5050W12.KNP")
   set_tests_properties(beers_node_relaxation_seam_restart_parallel PROPERTIES
-    TIMEOUT 1200 PROCESSORS 2)
+    TIMEOUT 150 PROCESSORS 2)
 
   # Original-space check consistency (issue #38): solutionFeasible and
   # verifyComplementarityInOriginalSpace judge a trento1-type row (b = 1e10,

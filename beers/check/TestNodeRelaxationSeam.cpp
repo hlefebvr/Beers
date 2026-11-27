@@ -115,14 +115,18 @@ enum Handicap : unsigned {
 
 unsigned g_handicaps = 0;
 
+// Node cap of the restarted runs of restart_parallel (total nodes over all
+// root generations; see caseRestartParallel).
+constexpr long long kRestartNodeCap = 30000;
+
 struct Counters {
   std::atomic<long long> evaluations{0};
   std::atomic<long long> creates{0};
   // Factory calls before the root LP was solved.
   std::atomic<long long> creates_before_root{0};
   std::atomic<long long> clones{0};
-  // Clones made for a root after a restart (generation >= 1): the
-  // restarted tree fanned out through the seam again.
+  // Clones made after any restart, a root restart included (root
+  // generation >= 1): a tree after a restart fanned out through the seam.
   std::atomic<long long> late_clones{0};
   std::atomic<long long> stale_calls{0};
   std::atomic<long long> rows_kept{0};
@@ -520,7 +524,7 @@ int childLeaf(const std::string& mask, int items) {
 }
 
 // `child kkt <mask|default> <instance> <lp-lp|mip-lp> <threads>
-// [norestart|long]`: a bilevel instance through the Beers solver.
+// [norestart|capped]`: a bilevel instance through the Beers solver.
 int childKkt(const std::string& mask, const std::string& path,
              const std::string& mode, int threads,
              const std::string& variant = "") {
@@ -528,8 +532,14 @@ int childKkt(const std::string& mask, const std::string& path,
   using Problem = beers::core::KktReformulation;
   using Solver = beers::core::Solver;
   Solver::Options options;
-  options.time_limit(variant == "long" ? 900 : 300);
+  options.time_limit(300);
   options.threads(threads);
+  // The restarted runs of restart_parallel: a node cap ends the rare long
+  // final tree (see caseRestartParallel), a wall limit backs it up.
+  if (variant == "capped") {
+    options.add_highs_option("mip_max_nodes", std::to_string(kRestartNodeCap));
+    options.time_limit(60);
+  }
   // The restarts-off control of restart_parallel: without restarts that
   // tree does not finish in 300 s, and 10 s show it never restarts.
   if (!restarts) {
@@ -577,6 +587,16 @@ struct Run {
     std::smatch m;
     if (!std::regex_search(out, m, re)) return 0;
     return std::stoll(m[1]);
+  }
+  // The whole value of a row of the last solving report ("" without it).
+  std::string reportRow(const std::string& label) const {
+    const size_t at = out.rfind("Solving report");
+    if (at == std::string::npos) return "";
+    const std::string rep = out.substr(at);
+    const std::regex re("\\n  " + label + " +([^\\n]*\\S)");
+    std::smatch m;
+    if (!std::regex_search(rep, m, re)) return "";
+    return m[1];
   }
   // The value of a report row.
   std::string row(const std::string& label) const {
@@ -864,9 +884,16 @@ void caseRestart() {
 // beers_async_tree_restart_stock.  All handicaps only: the trial set
 // (kAllWithTrials) weakens the bounds, and on this instance at -j 2 its
 // trees took 92-212 s (0.4-0.8M nodes) against the 300 s limit.  With all
-// handicaps about one run in 20 takes 110-150 s: four restarts, the last
-// rebuild unchanged (no more restarts), then a tree of ~0.9M nodes; the
-// restarted runs therefore get 900 s ("long").
+// handicaps a run finishes in 6-13k nodes when the restarts find the
+// optimum early; otherwise (2 in 10 in one review, up to 196 s, and more
+// often on a loaded machine) the restarts stop once a rebuild comes back
+// unchanged and a final tree of ~0.9M nodes follows.  Every seam check is
+// settled once a restarted tree has fanned out, which happens in the first
+// few thousand nodes, so those runs are cut at kRestartNodeCap nodes
+// ("capped"): the run then ends at the node limit with a bracket
+// dual bound <= optimum <= incumbent instead of the optimum.  The seam
+// checks stay mandatory either way; a cap that fired before the restart or
+// before the restarted tree fanned out fails them.
 void caseRestartParallel() {
   const std::string inst = "\"" + kktRestartParallel + "\" mip-lp ";
   const Run d = runChild("kkt default " + inst + "1");
@@ -879,15 +906,44 @@ void caseRestartParallel() {
     const std::string what =
         "asynchronous restart, handicaps " + std::to_string(mask);
     const Run h = runChild("kkt " + std::to_string(mask) + " " + inst +
-                               "2 long",
+                               "2 capped",
                            "BEERS_VERBOSE=1");
-    beers_test::check(d.result["status"] == "Optimal" &&
-                          h.result["status"] == "Optimal" &&
-                          sameObjective(h.value("objective"),
-                                        d.value("objective")),
-                      what + ": the default's -j 1 optimum " +
-                          d.result["objective"] + ", got " +
-                          h.result["status"] + " " + h.result["objective"]);
+    beers_test::check(d.result["status"] == "Optimal",
+                      what + ": the -j 1 reference is Optimal (" +
+                          d.result["status"] + ")");
+    const double opt = d.value("objective");
+    const double tol = 1e-6 * (1.0 + std::fabs(opt));
+    if (h.result["status"] == "Optimal") {
+      beers_test::check(sameObjective(h.value("objective"), opt),
+                        what + ": the default's -j 1 optimum " +
+                            d.result["objective"] + ", got " +
+                            h.result["objective"]);
+    } else {
+      // The node cap (not the wall limit) ended it: the solving report's
+      // status, and the optimum between its dual bound and incumbent
+      // (either order, so the check does not depend on the objective
+      // sense).  Read from the report: the Solver API maps a node limit to
+      // "Numerical trouble" and keeps neither bound.
+      const std::string status = h.reportRow("Status");
+      const double primal = std::strtod(h.reportRow("Primal bound").c_str(), nullptr);
+      const double dual = std::strtod(h.reportRow("Dual bound").c_str(), nullptr);
+      const long long nodes = std::atoll(h.reportRow("Nodes").c_str());
+      const double lo = std::min(primal, dual), hi = std::max(primal, dual);
+      beers_test::check(status == "Solution limit reached" &&
+                            nodes >= kRestartNodeCap && std::isfinite(lo) &&
+                            std::isfinite(hi) && lo <= opt + tol &&
+                            opt - tol <= hi,
+                        what + ": at the node cap (" + status + ", " +
+                            std::to_string(nodes) + " nodes) the optimum " +
+                            d.result["objective"] + " lies between " +
+                            h.reportRow("Primal bound") + " and " +
+                            h.reportRow("Dual bound"));
+    }
+    std::printf("restart_parallel: %s, %s nodes, %s late clones, %s "
+                "generations\n",
+                h.reportRow("Status").c_str(), h.reportRow("Nodes").c_str(),
+                h.result["late_clones"].c_str(),
+                h.result["generations"].c_str());
     beers_test::check(std::regex_search(h.out, async_restart),
                       what + ": a fanned-out asynchronous tree restarted");
     beers_test::check(h.count("late_clones") > 0,

@@ -353,12 +353,16 @@ changed lists left set after a solve):
   generations, and none is called after its generation ended;
 - **restart_parallel** (issue #82): all handicaps at two threads on K5050W12.KNP under
   `-r mip-lp`, where the asynchronous tree restarts: a fanned-out asynchronous tree ends in
-  a restart (`[async-tree] ... restart`), the default's `-j 1` optimum, clones made for a
-  restarted root (the new tree fanned out through the seam again), and the restart case's
-  factory, generation and stale-call checks; control: with `mip_allow_restart=false` the
-  same run fans out, never restarts and builds one root generation.  The serial case's
-  bmilplib_110_10 restarts in the asynchronous tree on some seeds only, and the trial
-  handicap set takes 92-212 s on K5050W12 at `-j 2`, so this case runs all handicaps only.
+  a restart (`[async-tree] ... restart`), clones made after a restart (any restart, a root
+  restart included: a tree after it fanned out through the seam again), the restart case's
+  factory, generation and stale-call checks, and the default's `-j 1` optimum -- or, when
+  the run reaches its node cap of 30000 (a run whose rebuilds stop changing the model and
+  whose final tree then grows to about 0.9M nodes), dual bound <= optimum <= incumbent.
+  The seam checks hold in both outcomes and fail if the cap fires before the restart.
+  Control: with `mip_allow_restart=false` the same run fans out, never restarts and builds
+  one root generation.  The serial case's bmilplib_110_10 restarts in the asynchronous tree
+  on some seeds only, and the trial handicap set takes 92-212 s on K5050W12 at `-j 2`, so
+  this case runs all handicaps only.
 
 ## 9. What does not go through the interface
 
