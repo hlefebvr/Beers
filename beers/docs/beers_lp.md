@@ -1828,10 +1828,14 @@ b_j the bound each z_j pairs with,
     (`ExactSum`) has a nonzero sign (`DualSimplex::farkasExactZero`). It
     is `certified` or `exact` only when every ignored entry is exactly
     zero. This is a label: the tests that decide a claim, and so every
-    answer, tree and ray, are unchanged (owner decision 2026-11-26). The
-    primal ray of an Unbounded answer has no such skip: its signs and row
-    residues are decided exactly (section 2.7); only the claim of section
-    2.7 within the rows' rounding is `tolerance`.
+    answer, tree and ray, are unchanged (owner decision 2026-11-26).
+    An entry with |z_j| <= tau_j (value 0 included) on a column with both
+    sides finite is not ignored: either sign is possible, so its rounding
+    bound (tau_j + 2u |z_j|) is charged to the gap's error bound with
+    max(|l_j|, |u_j|) in place of the bound its evaluated sign selects.
+    The primal ray of an Unbounded answer has no such skip: its signs and
+    row residues are decided exactly (section 2.7); only the claim of
+    section 2.7 within the rows' rounding is `tolerance`.
   - *Measured* (2026-11-24, replay of the dumped declines of
     neos-3754480-nidda_0_100, node configuration): lp-lp 201 dumps, 132
     answered by the claim (34 pair-tree node LPs: the solver object's own solve

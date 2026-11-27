@@ -4256,9 +4256,15 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   // a non-candidate (|ahat| <= 1e-9), but it would also have failed the
   // pivot acceptance (|ahat_q| >= 1e-7), so the correct outcome is "not
   // certified" (refactor and retry, then Unreliable), never Infeasible.
-  // An entry whose long double value is 0 on a column with both sides
-  // finite is not ignored: its rounding bound is charged with the larger
-  // bound in magnitude, since either sign of a nonzero z_j is possible.
+  // An entry with |z_j| <= tau_j on a column with both sides finite is
+  // not ignored: its sign is uncertain.  The exact value lies within
+  // tau_j + 2^-53 |z_j| of the double z_j (the long double sum, then its
+  // conversion), and over that interval the maximum of z x on [l_j, u_j]
+  // (slope l_j or u_j in z) exceeds z_j b_j by at most that distance
+  // times max(|l_j|, |u_j|); with the rounding of the product z_j b_j,
+  // (tau_j + 2^-53 2 |z_j|) max(|l_j|, |u_j|) is charged in place of the
+  // same factor times |b_j|, the charge of an entry whose sign is
+  // certain (for z_j = 0, tau_j max(|l_j|, |u_j|)).
   // An entry so ignored whose exact value z_j (ExactSum over the products
   // ybar_i a_ij as stored) is not zero makes the vector no exact
   // certificate: it is one only up to that rounding, and every proof
@@ -4335,8 +4341,13 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
         voidZ = zd;
         break;
       }
+      double reach = std::fabs(b);
+      if (std::fabs(zd) <= tau) {
+        const double other = zd > 0 ? trueLower(j) : trueUpper(j);
+        if (!std::isinf(other)) reach = std::max(reach, std::fabs(other));
+      }
       M.add(zd * b);
-      errM += (tau + 2 * kU * std::fabs(zd)) * std::fabs(b);
+      errM += (tau + 2 * kU * std::fabs(zd)) * reach;
       absSum.add(std::fabs(zd) / scale_[size_t(j)]);
     }
     // Logical columns: z_{n+i} = -ybar_i exactly.
