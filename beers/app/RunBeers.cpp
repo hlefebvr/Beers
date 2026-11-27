@@ -265,8 +265,8 @@ main(int argc, char** argv)
       "      --version             print the version and exit\n"
       "\n  The root-aggregated SD block is ON unconditionally.\n"
       "\nExit status: 0 optimal, 1 error (usage/instance/exception),\n"
-      "  2 infeasible, 3 time limit, 4 numerical trouble, 5 suboptimal,\n"
-      "  7 memory limit.\n";
+      "  2 infeasible, 3 time limit, 4 numerical trouble or another solve\n"
+      "  error, 7 memory limit.\n";
 
   // strict numeric parse: atoi/atof silently return 0 on garbage, which
   // turns "-t abc" into an instant timeout instead of a diagnostic
