@@ -2,16 +2,21 @@
 #
 #   -DSOURCE_DIR=<repository root>  -DOUTPUT=<header to write>
 #
-# The version comes from the git tags named beers-vX.Y.Z:
-#   HEAD tagged beers-v0.2.0          -> 0.2.0
-#   three commits after that tag      -> 0.2.0-3-g<sha>
-#   no beers-vX.Y.Z tag reachable     -> <beers/VERSION>-dev+g<sha>
+# The version comes from the git tags named beers-vX.Y.Z and beers-vX.Y.Z-rcN:
+#   HEAD tagged beers-v0.2.0              -> 0.2.0
+#   HEAD tagged beers-v0.2.0-rc2          -> 0.2.0-rc2
+#   three commits after beers-v0.2.0      -> 0.2.0-3-g<sha>
+#   three commits after beers-v0.2.0-rc2  -> 0.2.0-rc2-3-g<sha>
+#   no release tag reachable              -> <beers/VERSION>-dev+g<sha>
 #   no git, or SOURCE_DIR is not the top level of its git work tree (a copy
 #   vendored inside another repository)  -> <beers/VERSION>
 # with -dirty appended when tracked files differ from HEAD.  Only tags of
-# the form beers-v<digits>.<digits>.<digits> count.  The header is rewritten
-# only when its content changes, so an unchanged version does not recompile
-# anything.
+# the form beers-v<digits>.<digits>.<digits>, optionally followed by -rc<N>
+# with N a positive integer without leading zeros, count.  When one commit
+# carries several of them, the highest version names it: a final tag wins
+# over the -rc tags of its version, and among -rc tags the highest N wins.
+# The header is rewritten only when its content changes, so an unchanged
+# version does not recompile anything.
 if(NOT SOURCE_DIR OR NOT OUTPUT)
   message(FATAL_ERROR "beers-version.cmake needs SOURCE_DIR and OUTPUT")
 endif()
@@ -40,33 +45,82 @@ if(_git)
     endif()
   endif()
 endif()
-if(_own_repo)
-  # The glob preselects the tags; the regex below rejects any that are not
-  # exactly X.Y.Z, and then the commit alone names the build.
+
+# Sets <out> to the release tag that names <commit>, or to "" when no tag on
+# it has the release form: the highest X.Y.Z, then a final tag over an -rc
+# tag, then the highest -rc number.
+function(_beers_release_tag commit out)
   execute_process(
-    COMMAND "${_git}" -C "${SOURCE_DIR}" describe --tags
+    COMMAND "${_git}" -C "${SOURCE_DIR}" tag --points-at "${commit}"
+            --list "beers-v*"
+    OUTPUT_VARIABLE _tags
+    ERROR_QUIET
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+  string(REPLACE "\n" ";" _tags "${_tags}")
+  set(_best "")
+  set(_best_version "")
+  set(_best_rc "")
+  foreach(_tag IN LISTS _tags)
+    if(NOT _tag MATCHES "^beers-v([0-9]+\\.[0-9]+\\.[0-9]+)(-rc([1-9][0-9]*))?$")
+      continue()
+    endif()
+    set(_tag_version "${CMAKE_MATCH_1}")
+    set(_tag_rc "${CMAKE_MATCH_3}")
+    set(_better FALSE)
+    if(_best STREQUAL "" OR _tag_version VERSION_GREATER _best_version)
+      set(_better TRUE)
+    elseif(_tag_version VERSION_EQUAL _best_version AND
+           NOT _best_rc STREQUAL "")
+      if(_tag_rc STREQUAL "" OR _tag_rc GREATER _best_rc)
+        set(_better TRUE)
+      endif()
+    endif()
+    if(_better)
+      set(_best "${_tag}")
+      set(_best_version "${_tag_version}")
+      set(_best_rc "${_tag_rc}")
+    endif()
+  endforeach()
+  set(${out} "${_best}" PARENT_SCOPE)
+endfunction()
+
+if(_own_repo)
+  # The glob preselects the tags (it also lets through -rc and malformed
+  # suffixes); --long always prints the distance, so the tag is everything
+  # before the last -<n>-g<sha>.  The commit of that tag is then named by its
+  # best release tag; when it has none, the commit alone names the build.
+  execute_process(
+    COMMAND "${_git}" -C "${SOURCE_DIR}" describe --tags --long
             --match "beers-v[0-9]*.[0-9]*.[0-9]*" --always --dirty --abbrev=10
     OUTPUT_VARIABLE _describe
     ERROR_QUIET
     RESULT_VARIABLE _result
     OUTPUT_STRIP_TRAILING_WHITESPACE)
-  set(_tag_re "^beers-v([0-9]+\\.[0-9]+\\.[0-9]+)(-[0-9]+-g[0-9a-f]+)?(-dirty)?$")
-  if(_result EQUAL 0 AND _describe MATCHES "^beers-v" AND
-     NOT _describe MATCHES "${_tag_re}")
-    execute_process(
-      COMMAND "${_git}" -C "${SOURCE_DIR}" describe --tags --exclude "*"
-              --always --dirty --abbrev=10
-      OUTPUT_VARIABLE _describe
-      ERROR_QUIET
-      RESULT_VARIABLE _result
-      OUTPUT_STRIP_TRAILING_WHITESPACE)
-  endif()
-  if(_result EQUAL 0 AND _describe)
-    if(_describe MATCHES "${_tag_re}")
-      string(REGEX REPLACE "^beers-v" "" _version "${_describe}")
+  set(_release "")
+  if(_result EQUAL 0 AND
+     _describe MATCHES "^(beers-v.+)-([0-9]+)-g([0-9a-f]+)(-dirty)?$")
+    set(_distance "${CMAKE_MATCH_2}")
+    set(_sha "${CMAKE_MATCH_3}")
+    set(_dirty "${CMAKE_MATCH_4}")
+    _beers_release_tag("${CMAKE_MATCH_1}^{commit}" _release)
+    if(NOT _release STREQUAL "")
+      string(REGEX REPLACE "^beers-v" "" _version "${_release}")
+      if(NOT _distance EQUAL 0)
+        string(APPEND _version "-${_distance}-g${_sha}")
+      endif()
+      string(APPEND _version "${_dirty}")
     else()
-      set(_version "${_fallback}-dev+g${_describe}")
+      execute_process(
+        COMMAND "${_git}" -C "${SOURCE_DIR}" describe --tags --exclude "*"
+                --always --dirty --abbrev=10
+        OUTPUT_VARIABLE _describe
+        ERROR_QUIET
+        RESULT_VARIABLE _result
+        OUTPUT_STRIP_TRAILING_WHITESPACE)
     endif()
+  endif()
+  if(_release STREQUAL "" AND _result EQUAL 0 AND _describe)
+    set(_version "${_fallback}-dev+g${_describe}")
   endif()
 endif()
 

@@ -539,6 +539,20 @@ if(BUILD_BEERS)
             --options-doc "${PROJECT_SOURCE_DIR}/beers/docs/solver_options.md"
   )
 
+  # Version tooling against final, -rc and malformed beers-v* tags, in
+  # throwaway git repositories under a temporary directory (no remote, so
+  # neither the repository's own tags nor the network are touched).
+  find_package(Git QUIET)
+  if(GIT_FOUND)
+    add_test(
+      NAME beers_version_tags
+      COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/check_version_tags.sh"
+              "${CMAKE_COMMAND}"
+              "${PROJECT_SOURCE_DIR}/beers/cmake/beers-version.cmake"
+              "${PROJECT_SOURCE_DIR}/beers/tools/check-version-tag.sh"
+    )
+  endif()
+
   # ---------------------------------------------------------------------------
   # .aux parser: malformed input must be REFUSED, not silently reinterpreted.
   #

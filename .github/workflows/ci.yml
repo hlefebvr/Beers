@@ -59,9 +59,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # A beers-vX.Y.Z tag on HEAD must agree with beers/VERSION, the
-      # version a build outside git reports.  Reads the remote's tags, so
-      # the shallow checkout above is enough.
+      # A beers-vX.Y.Z or beers-vX.Y.Z-rcN tag on HEAD must agree in X.Y.Z
+      # with beers/VERSION, the version a build outside git reports.  Reads
+      # the remote's tags, so the shallow checkout above is enough.
       - name: Version tag
         run: sh beers/tools/check-version-tag.sh
 
