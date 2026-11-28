@@ -66,10 +66,22 @@ Anything that reasons over "all open nodes" must aggregate over the public
 queues or not run at all in this mode.
 
 **Termination** is exact: a worker that finds nothing to pop or steal marks
-itself idle under the same mutex; when all `k` are idle and every public
-queue is empty the tree is exhausted (nothing can be pushed by an idle
-worker).  A stop request (time limit, infeasible domain) makes workers leave
-at their next plunge end; the pause waits for `parked >= running`.
+itself idle under the same mutex; when every worker inside the loop is idle
+and every public queue is empty the tree is exhausted (nothing can be pushed
+by an idle worker).  The count is of the workers that have entered the loop,
+not of `k`: workers 1..k-1 are scheduler tasks, and the main thread runs
+worker 0 instead of joining them, so a task the scheduler never hands to a
+thread stays queued until the final `taskWait`.  HiGHS hands a pushed task to
+an idle thread only if the push finds that thread on the sleeper stack; a
+thread that is not on it yet (just started, or between its last failed steal
+and going to sleep) misses the push and then sleeps with the task still
+queued, and nothing but a later push or the spawner's own sync delivers
+it.  Waiting for all `k` let such a run, under CPU oversubscription, poll
+with the tree finished until its time limit (issue #151).  A worker that has
+not entered holds no node; one that enters after the stop leaves at once.  A
+stop request (time limit, infeasible domain) makes workers leave at their
+next plunge end; the pause waits for `parked >= running`, which also counts
+only entered workers.
 
 **Not in this mode:** determinism (who steals what depends on timing --
 measure with several seeds; so does where a tree restart fires, next

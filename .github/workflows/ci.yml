@@ -15,8 +15,8 @@ name: ci
 # to every branch, including 33 docs-only commits in one 30-day window.  Three
 # changes address that, in decreasing order of saving:
 #
-#   1. push builds only on `main`.  Feature branches are covered when they
-#      open a PR or land on main.  TRADE-OFF, accepted deliberately: a
+#   1. push builds only on `develop` and `main`.  Feature branches are
+#      covered when they open a PR or land on develop.  TRADE-OFF, accepted deliberately: a
 #      broken feature branch is no longer caught at push time.
 #   2. paths-ignore for documentation.  A text edit no longer triggers a C++
 #      build.  GitHub skips the run only when EVERY changed path matches, so a
@@ -29,7 +29,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [develop, main]
     # A release tag runs the version check below (paths filters do not
     # apply to tag pushes).
     tags: ['beers-v*']

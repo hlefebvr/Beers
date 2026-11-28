@@ -3,7 +3,9 @@
 //   1. Parses the feature-control table of beers/docs/solver_options.md into
 //      src/generated/options.json and checks that every curated note in
 //      src/data/taps.js still names an existing option.
-//   2. If data/runs/ holds no benchmark results yet, writes clearly flagged
+//   2. Parses the released sections of CHANGELOG.md into src/generated/releases.json,
+//      the release notes of Brewing history. The Unreleased section is skipped.
+//   3. If data/runs/ holds no benchmark results yet, writes clearly flagged
 //      synthetic runs to src/generated/runs/ so the charts have something to draw.
 //
 // Run automatically by `npm run build` and `npm run dev`.
@@ -91,7 +93,52 @@ const drift = [...new Set([...Object.keys(preset), ...Object.keys(column)])]
 if (drift.length) throw new Error(`literature preset and solver_options.md disagree: ${drift.join("; ")}`);
 writeFileSync(join(gen, "options.json"), JSON.stringify(options, null, 1));
 
-/* ---------- 2. benchmark runs ---------- */
+/* ---------- 2. release notes ---------- */
+// A released section is "## beers-vX.Y.Z - YYYY-MM-DD" (Keep a Changelog brackets
+// allowed), optionally split into "### Group" lists of "- " items; an item's
+// indented continuation lines belong to it.
+const changelog = readFileSync(join(repo, "CHANGELOG.md"), "utf8");
+const releases = [];
+let release = null, group = null, item = null;
+for (const line of changelog.split("\n")) {
+  if (line.startsWith("## ")) {
+    item = null;
+    group = null;
+    const head = line.slice(3).trim();
+    if (/^\[?unreleased\]?$/i.test(head)) { release = null; continue; }
+    const m = head.match(/^\[?(beers-v\d+\.\d+\.\d+(?:-[\w.]+)?)\]?\s+[-–]\s+(\d{4}-\d{2}-\d{2})$/);
+    if (!m) throw new Error(`CHANGELOG.md: section heading is neither Unreleased nor 'beers-vX.Y.Z - YYYY-MM-DD': ${line}`);
+    release = { tag: m[1], date: m[2], groups: [] };
+    releases.push(release);
+    continue;
+  }
+  if (!release) continue;
+  if (line.startsWith("### ")) {
+    group = { name: line.slice(4).trim(), items: [] };
+    release.groups.push(group);
+    item = null;
+  } else if (/^[-*] /.test(line)) {
+    if (!group) release.groups.push((group = { name: null, items: [] }));
+    group.items.push(line.slice(2));
+    item = group.items.length - 1;
+  } else if (/^\s+\S/.test(line) && item !== null) {
+    group.items[item] += " " + line.trim();
+  } else if (line.trim()) {
+    item = null;
+  }
+}
+for (const r of releases) {
+  r.groups = r.groups.map((g) => ({ name: g.name, items: g.items.map(plain) })).filter((g) => g.items.length);
+  if (!r.groups.length) throw new Error(`CHANGELOG.md: ${r.tag} has no entries`);
+}
+const seen = new Set();
+for (const r of releases) {
+  if (seen.has(r.tag)) throw new Error(`CHANGELOG.md: ${r.tag} appears twice`);
+  seen.add(r.tag);
+}
+writeFileSync(join(gen, "releases.json"), JSON.stringify(releases, null, 1));
+
+/* ---------- 3. benchmark runs ---------- */
 const runsDir = join(site, "data", "runs");
 const realRuns = existsSync(runsDir)
   ? readdirSync(runsDir, { withFileTypes: true })
@@ -103,7 +150,7 @@ rmSync(synthDir, { recursive: true, force: true });
 if (realRuns.length === 0) writeSynthetic(synthDir);
 
 console.log(
-  `prepare: ${options.length} options, ${Object.keys(taps).length} curated; ` +
+  `prepare: ${options.length} options, ${Object.keys(taps).length} curated; ${releases.length} releases in CHANGELOG.md; ` +
     (realRuns.length ? `${realRuns.length} benchmark run files` : "no benchmark runs yet, synthetic data written"),
 );
 
@@ -151,7 +198,6 @@ function writeSynthetic(dir) {
         machine: "synthetic",
         time_limit: 300,
         threads: 1,
-        notes: ["Example release note"],
         results,
       };
       writeFileSync(join(dir, set, `${tag}.json`), JSON.stringify(run));

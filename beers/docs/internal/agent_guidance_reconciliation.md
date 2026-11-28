@@ -9,7 +9,7 @@ skill now own the operating instructions.
 
 | Older instruction or conflicting claim | Current resolution | Evidence / destination |
 |---|---|---|
-| Commit directly to `bilevel` (now `main`), or reuse a shared checkout | Feature branch from fresh `origin/main` in a task-owned worktree; integration requires owner sign-off | `contribution-workflow.md`, `workflow-branches-only.md`, `shared-checkout-wipes-uncommitted.md`; `AGENTS.md` |
+| Commit directly to `bilevel` (now `main`), or reuse a shared checkout | Feature branch from fresh `origin/develop` in a task-owned worktree; agents merge into `develop` after review and green checks, only the owner merges into `main` (`RELEASING.md`) | `contribution-workflow.md`, `workflow-branches-only.md`, `shared-checkout-wipes-uncommitted.md`; `AGENTS.md` |
 | Generic template wrappers in the bilevel layer | Concrete types, existing `int` aliases, `.h` / `.cpp` split; no new bilevel templates | `feedback-no-templates-bilevel.md`; development skill |
 | Options tombstones must all be deleted (September 11), or all retained (September 17) | Follow the current options preamble: no generic tombstones, deliberate measured-negative `Removed options` exception | `solver-options-doc-policy.md`; `solver_options.md` |
 | Exact heuristic determinism implies exact benchmarks under any load | Effort mode defaults on, but wall limits, wall safety caps, residual heuristic budgets and parallel races can alter outcomes | `solver-nondeterminism-root-cause.md`, `xu-coinflip-binary-layout.md`, `determinism.md`; evaluation measurement reference |

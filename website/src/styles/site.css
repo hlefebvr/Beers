@@ -228,6 +228,8 @@ td.num { font-variant-numeric: tabular-nums; font-family: var(--f-mono); }
 .batch .tag { font-family: var(--f-mono); font-weight: 600; }
 .batch .date { font-size: 0.8rem; color: var(--muted); }
 .batch ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
+.batch .group { font-size: 0.8rem; font-weight: 600; margin-top: 8px; }
+.batch .group:first-child { margin-top: 0; }
 .tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--bg); font: 0.78rem var(--f-mono); padding: 6px 9px; border-radius: 6px; z-index: 20; }
 
 /* ---------- spilled ---------- */

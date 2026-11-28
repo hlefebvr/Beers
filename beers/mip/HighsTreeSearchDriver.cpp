@@ -1179,6 +1179,13 @@ bool HighsTreeSearchDriver::run() {
       std::atomic<int> parked{0};
       std::atomic<uint64_t> epoch{0};
       int idle = 0;                            // under gmx
+      // Workers inside their loop (under gmx).  A spawned worker task need
+      // not start: the scheduler hands a pushed task to an idle thread only
+      // if the push finds that thread on its sleeper stack, and the main
+      // thread runs worker 0 instead of joining, so a missed wake-up leaves
+      // the task queued until the final taskWait.  Termination therefore
+      // counts the workers that entered, not k.
+      int active = 0;
       std::atomic<int> running{0};             // workers 1..k-1 inside the loop
       std::atomic<bool> stop{false};
       std::atomic<bool> infeasible{false};
@@ -1330,9 +1337,11 @@ bool HighsTreeSearchDriver::run() {
       }
       ++st.idle;
       counted_idle = true;
-      if (st.idle == k) {
-        // Every worker is idle and no public queue holds an active node, so
-        // nothing can appear any more: the tree is exhausted.
+      if (st.idle == st.active) {
+        // Every worker inside the loop is idle and no public queue holds an
+        // active node, so nothing can appear any more: the tree is
+        // exhausted.  A worker that has not entered holds no node; when it
+        // does enter, it sees the stop and leaves.
         bool all_empty = true;
         for (HighsInt j = 0; j < k; ++j) all_empty = all_empty && st.pubcount[j] == 0;
         if (all_empty) st.stop.store(true);
@@ -1565,6 +1574,10 @@ bool HighsTreeSearchDriver::run() {
       in_worker_loop = true;
       HighsNodeQueue::OpenNode node;
       bool counted_idle = false;
+      {
+        std::lock_guard<std::mutex> lk(st.gmx);
+        ++st.active;
+      }
       if (i > 0) st.running.fetch_add(1);
       while (!st.stop.load()) {
         if (i == 0) {
@@ -1607,15 +1620,19 @@ bool HighsTreeSearchDriver::run() {
         if (st.stop.load()) break;
         std::this_thread::sleep_for(std::chrono::microseconds(200));
       }
-      if (counted_idle) {
+      {
         std::lock_guard<std::mutex> lk(st.gmx);
-        --st.idle;
+        if (counted_idle) --st.idle;
+        --st.active;
       }
       if (i > 0) st.running.fetch_sub(1);
       in_worker_loop = false;
     };
 
     mip_.setParallelLock(true);
+    // A spawned worker may start late or only at the taskWait below (then
+    // after the stop, and it leaves at once): the termination test counts
+    // the workers that entered (st.active), never k.
     for (HighsInt i = 1; i < k; ++i) tg.spawn([&workerLoop, i] { workerLoop(i); });
     workerLoop(0);
     st.stop.store(true);
