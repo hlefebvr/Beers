@@ -1300,7 +1300,7 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-node-relaxation-seam PRIVATE cxx_std_17)
   set_target_properties(beers-test-node-relaxation-seam PROPERTIES
     UNITY_BUILD OFF)
-  foreach(_case transparency correctness parallel restart)
+  foreach(_case transparency correctness parallel restart limit_snapshot)
     add_test(NAME beers_node_relaxation_seam_${_case}
       COMMAND beers-test-node-relaxation-seam ${_case}
         "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"

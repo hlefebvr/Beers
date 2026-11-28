@@ -82,7 +82,12 @@ struct NodeSolveRequest {
   // changed-row lists name the bounds changed since the last syncDomain or
   // evaluate; the search clears them once the solve returns.
   HighsDomain& localdom;
-  // Objective limit: the solve may stop once its bound passes it.
+  // Objective limit: the solve may stop once its bound passes it.  The
+  // upper limit of the node's evaluation: the search prunes the node, and
+  // hands DualReductionContext and ConflictContext, with this same value,
+  // unless the evaluation installs an incumbent of its own after the solve,
+  // which only lowers it.  An incumbent another worker of the parallel tree
+  // publishes meanwhile is not seen before the next evaluation.
   double cutoff;
   // > 0: solve at this primal feasibility tolerance (the tolerance retry of
   // a leaf the original-space check rejected); 0: the implementation's own.
@@ -167,7 +172,8 @@ struct DualReductionContext {
   HighsDomain& globaldom;
   HighsConflictPool& conflictpool;
   HighsPseudocost& pseudocost;
-  // kHighsInf: no incumbent yet.
+  // The evaluation's upper limit (NodeSolveRequest::cutoff, or lower after
+  // an incumbent the evaluation installed); kHighsInf: no incumbent yet.
   double upper_limit;
   bool in_heuristic;
 };
@@ -179,6 +185,9 @@ struct ConflictContext {
   HighsConflictPool& conflictpool;
   HighsPseudocost& pseudocost;
   HighsCutPool& cutpool;
+  // Inside the node's evaluation, its upper limit (as in
+  // DualReductionContext); from the branching (trial solves, pair-branching
+  // prunes), the limit at that moment.
   double upper_limit;
 };
 

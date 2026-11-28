@@ -144,6 +144,13 @@ struct Counters {
   std::atomic<long long> reductions_past_limit{0};
   std::atomic<long long> reductions_past_limit_changes{0};
   std::atomic<long long> reductions_past_limit_cutoffs{0};
+  // One upper limit per node evaluation (issue #155).  Dual reductions
+  // asked for with no incumbent of this worker's own since the node's
+  // solve: those after another worker published a better limit (the
+  // asynchronous tree's shared limit moved during the evaluation), and
+  // those whose context limit differs from the limit the solve was given.
+  std::atomic<long long> reductions_after_publication{0};
+  std::atomic<long long> reductions_limit_changed{0};
   std::mutex mutex;
   std::set<long long> generations;
 };
@@ -217,6 +224,7 @@ class HandicappedNodeRelaxation : public NodeRelaxation {
     noteCall();
     ++g_counters.evaluations;
     noteLeafBranching(request.localdom);
+    noteSolveLimits(request.cutoff);
     outcome_ = inner_->evaluate(request);
     const HighsMipSolver& mipsolver = worker_->getMipSolver();
     if ((g_handicaps & kScrambleDuals) && outcome_.point) {
@@ -293,6 +301,7 @@ class HandicappedNodeRelaxation : public NodeRelaxation {
   void reduceDomainWithDuals(
       const beers::DualReductionContext& context) override {
     if (hidden()) return;
+    noteReductionLimit(context.upper_limit);
     HighsLpRelaxation* lp = inner_->jointLp();
     const bool past_limit =
         lp && lp->getObjective() > context.upper_limit;
@@ -393,6 +402,32 @@ class HandicappedNodeRelaxation : public NodeRelaxation {
     if (!last.isRow && worker_->getMipSolver().isColIntegral(last.column))
       ++g_counters.leaf_integer_branches;
   }
+  // The limits at the node's solve: the one the solve was given, this
+  // worker's own copies (an incumbent of its own moves them) and the
+  // asynchronous tree's shared limit (another worker's publication moves
+  // it).
+  void noteSolveLimits(double cutoff) {
+    const HighsMipSolverData& mipdata = *worker_->getMipSolver().mipdata_;
+    solve_cutoff_ = cutoff;
+    solve_own_limit_ = worker_->upper_limit;
+    solve_global_limit_ = mipdata.upper_limit;
+    solve_shared_limit_ =
+        mipdata.async_upper_limit_.load(std::memory_order_relaxed);
+  }
+  // A dual reduction of the node evaluated last.  After an incumbent of
+  // this worker's own the limit tightens by design (the search must use
+  // it); otherwise the context limit is the solve's.
+  void noteReductionLimit(double limit) {
+    const HighsMipSolverData& mipdata = *worker_->getMipSolver().mipdata_;
+    if (worker_->upper_limit != solve_own_limit_ ||
+        mipdata.upper_limit != solve_global_limit_)
+      return;
+    if (mipdata.async_limits_live_ &&
+        mipdata.async_upper_limit_.load(std::memory_order_relaxed) <
+            solve_shared_limit_)
+      ++g_counters.reductions_after_publication;
+    if (limit != solve_cutoff_) ++g_counters.reductions_limit_changed;
+  }
   // An instance is never called once its root generation has ended.
   void noteCall() {
     if (worker_->getMipSolver().mipdata_->numRestarts != generation_)
@@ -406,6 +441,10 @@ class HandicappedNodeRelaxation : public NodeRelaxation {
   std::vector<double> scrambled_;
   bool open_leaf_ = false;
   std::vector<HighsDomainChange> open_leaf_branchings_;
+  double solve_cutoff_ = kHighsInf;
+  double solve_own_limit_ = kHighsInf;
+  double solve_global_limit_ = kHighsInf;
+  double solve_shared_limit_ = kHighsInf;
 };
 
 std::unique_ptr<NodeRelaxation> createHandicapped(
@@ -437,7 +476,11 @@ void printCounters() {
             << "RESULT reductions_past_limit_changes="
             << g_counters.reductions_past_limit_changes << "\n"
             << "RESULT reductions_past_limit_cutoffs="
-            << g_counters.reductions_past_limit_cutoffs << "\n";
+            << g_counters.reductions_past_limit_cutoffs << "\n"
+            << "RESULT reductions_after_publication="
+            << g_counters.reductions_after_publication << "\n"
+            << "RESULT reductions_limit_changed="
+            << g_counters.reductions_limit_changed << "\n";
 }
 
 // ---- the children ---------------------------------------------------------
@@ -571,6 +614,9 @@ int childKkt(const std::string& mask, const std::string& path,
     options.add_highs_option("mip_allow_restart", "false");
     options.time_limit(10);
   }
+  // The repeated runs of limit_snapshot: one random seed per run.
+  if (variant.rfind("seed", 0) == 0)
+    options.random_seed(std::stoi(variant.substr(4)));
   if (mask != "default") {
     g_handicaps = (unsigned)std::stoul(mask);
     options.add_highs_option("bilevel_node_relaxation", "test-handicapped");
@@ -642,6 +688,17 @@ bool sameObjective(double a, double b) {
   return std::fabs(a - b) <= 1e-6 * (1.0 + std::fabs(b));
 }
 
+// One upper limit per node evaluation (issue #155): without an incumbent of
+// the worker's own in between, the dual reductions get the limit the node's
+// solve was given, even when another worker published a better one.
+void checkOneLimit(const Run& r, const std::string& what) {
+  beers_test::check(r.count("reductions_limit_changed") == 0,
+                    what + ": the dual reductions got the solve's limit (" +
+                        r.result["reductions_limit_changed"] +
+                        " changed, " + r.result["reductions_after_publication"] +
+                        " after another worker's publication)");
+}
+
 // A bound weaker than the joint LP objective lets nodes whose LP objective
 // passes the upper limit reach the dual reductions (issue #128).  The default
 // relaxation must cut each one off (its dual feasible LP proves it) and make
@@ -661,6 +718,7 @@ void checkPastLimit(const Run& r, const std::string& what,
   beers_test::check(r.count("reductions_past_limit_changes") == 0,
                     what + ": no bound change past the upper limit (" +
                         r.result["reductions_past_limit_changes"] + ")");
+  checkOneLimit(r, what);
 }
 
 void dumpOnFailure(const Run& r) {
@@ -902,6 +960,51 @@ void caseParallel() {
   }
 }
 
+// One upper limit per node evaluation (issue #155), with the default's bound
+// (mask 0: the bound is the joint LP objective) in the asynchronous tree at
+// four threads.  Another worker's incumbent published while a node is being
+// evaluated must not reach that node's reductions; with the bound equal to
+// the LP objective a node then never arrives at them past the limit.  The
+// window is timing dependent, so seeds are tried until one run shows a
+// publication inside an evaluation; every run is checked.
+void caseLimitSnapshot() {
+  const Run d = runChild("kkt default \"" + kktParallel + "\" mip-lp 1");
+  long long published = 0;
+  int runs = 0;
+  for (int seed = 0; seed < 8 && published == 0; ++seed, ++runs) {
+    const std::string what =
+        "one limit per evaluation, seed " + std::to_string(seed);
+    const Run h = runChild("kkt 0 \"" + kktParallel + "\" mip-lp 4 seed" +
+                           std::to_string(seed));
+    beers_test::check(d.result["status"] == "Optimal" &&
+                          h.result["status"] == "Optimal" &&
+                          sameObjective(h.value("objective"),
+                                        d.value("objective")),
+                      what + ": the default's optimum " +
+                          d.result["objective"] + ", got " +
+                          h.result["status"] + " " + h.result["objective"]);
+    beers_test::check(h.count("clones") > 0,
+                      what + ": the tree went parallel (" +
+                          h.result["clones"] + " clones)");
+    checkOneLimit(h, what);
+    beers_test::check(h.count("reductions_past_limit") == 0,
+                      what + ": no node reached the dual reductions past "
+                             "the upper limit (" +
+                          h.result["reductions_past_limit"] + ")");
+    std::printf("limit_snapshot: seed %d, %s publications inside an "
+                "evaluation, %s limits changed, %s past the limit\n",
+                seed, h.result["reductions_after_publication"].c_str(),
+                h.result["reductions_limit_changed"].c_str(),
+                h.result["reductions_past_limit"].c_str());
+    published += std::max(0LL, h.count("reductions_after_publication"));
+    dumpOnFailure(h);
+  }
+  beers_test::check(published > 0,
+                    "another worker published a limit during a node "
+                    "evaluation in one of " +
+                        std::to_string(runs) + " runs");
+}
+
 void caseRestart() {
   const Run d = runChild("kkt default \"" + kktRestart + "\" mip-lp 1");
   for (unsigned mask : {(unsigned)kAllHandicaps, (unsigned)kAllWithTrials}) {
@@ -1057,7 +1160,7 @@ int main(int argc, char** argv) {
   if (argc < 5) {
     std::cerr << "usage: " << argv[0]
               << " transparency|correctness|parallel|restart|"
-                 "restart_parallel <serial> <parallel> <restart> "
+                 "limit_snapshot|restart_parallel <serial> <parallel> <restart> "
                  "[<restart-parallel>]\n";
     return 2;
   }
@@ -1074,6 +1177,8 @@ int main(int argc, char** argv) {
     caseParallel();
   else if (which == "restart")
     caseRestart();
+  else if (which == "limit_snapshot")
+    caseLimitSnapshot();
   else if (which == "restart_parallel" && !kktRestartParallel.empty())
     caseRestartParallel();
   else
