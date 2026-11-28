@@ -30,6 +30,9 @@ git.
   release notes read from it (#167).
 - Unit test of the complementarity probe's cap-out miss run on a hand-built
   model, independent of any instance's presolve or tree (#168).
+- The version tooling accepts release-candidate tags `beers-vX.Y.Z-rcN`:
+  `beers --version` reports `X.Y.Z-rcN`, and CI's version check compares
+  `X.Y.Z` with `beers/VERSION` (#174).
 
 ### Changed
 

@@ -24,9 +24,10 @@ exception to the acceptance rule below is also the owner's decision.
   tags live on it. The website deploys production from `main`.
 - `release/0.Y` is a short-lived branch cut from `develop` for one release.
   It takes fixes only; the acceptance campaign runs on it.
-- Tags are named `beers-vX.Y.Z`. `beers --version` derives the version from
-  them and falls back to [`beers/VERSION`](beers/VERSION) outside git; CI
-  fails when a tag on `HEAD` disagrees with `beers/VERSION`
+- Tags are named `beers-vX.Y.Z`, and release candidates `beers-vX.Y.Z-rcN`.
+  `beers --version` derives the version from them and falls back to
+  [`beers/VERSION`](beers/VERSION) outside git; CI fails when a tag on
+  `HEAD` disagrees with `beers/VERSION`
   ([`beers/tools/check-version-tag.sh`](beers/tools/check-version-tag.sh)).
 - Versions stay at `0.x.x` until the first paper submission. A regular
   release raises `Y`; a hotfix raises `Z`. The owner confirms the number.
@@ -154,11 +155,12 @@ place of cutting the release branch before the campaign.
       continue with step 4. If it is not, fix on `develop` and ask the owner
       for `-rc2`.
 
-The tooling does not know `-rc` tags yet: CI's version check fails on a
-commit tagged `beers-v0.Y.0-rc1` because the suffix does not match
-`beers/VERSION`, and `beers --version` reports such a build as
-`0.Y.0-dev+g<sha>`. Neither changes the solver, but expect the failing
-check and identify the build by its commit.
+`beers --version` reports a build of the commit tagged `beers-v0.Y.0-rcN`
+as `0.Y.0-rcN`, and commits after it report `0.Y.0-rcN-<n>-g<sha>`, as commits
+after a final tag do. CI's version check compares the tag without its
+`-rcN` suffix with `beers/VERSION`; any other suffix fails it. When the
+release tag `beers-v0.Y.0` later lands on the same commit, it names the
+build, and of several `-rc` tags on one commit the highest `N` does.
 
 ## Hotfix
 
