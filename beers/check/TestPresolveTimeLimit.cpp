@@ -35,12 +35,12 @@
 // with the same limit and asserts the stop line, that some w_k are gone and
 // that the presolved model keeps every x column with bounds 0 and 1.  "Some
 // w_k are gone" shows that the finished rows' fixings reach the presolved
-// model.  That needs the model's one empty column: after a stop,
-// finaliseProbing still calls checkLimits after each column, which reads
-// the clock whenever the reduction count is a multiple of 1024, so with no
-// reduction before the enumeration it ends at the first column and applies
-// nothing.  Presolve removes the empty column before the enumeration, so
-// the count is 1 and stays below 1024 while the fixings are applied.
+// model.  Presolve makes no reduction before the enumeration, so the
+// reduction count is 0 when finaliseProbing applies them, a multiple of
+// 1024: checkLimits reads the clock there, and before issue #153 it stopped
+// the fixing loop after its first column (an x), so no w_k was fixed.
+// After a time-limit stop finaliseProbing now applies everything without
+// reading the clock again.
 //
 // What each assertion guards:
 // - the log has the stop line of the loop under test: the stop came from
@@ -160,8 +160,7 @@ HighsLp pairKnapsackModel(HighsInt n) {
 }
 
 // The model of part "enumeration": the first x of each group is not in the
-// knapsack (its last row), and one empty column follows the w_k (see the
-// header).
+// knapsack (its last row).
 const HighsInt kEnumerationGroup = 8;
 HighsLp enumerationModel(HighsInt n) {
   HighsLp lp =
@@ -177,12 +176,6 @@ HighsLp enumerationModel(HighsInt n) {
   a.index_.resize(end);
   a.value_.resize(end);
   a.start_[lp.num_row_] = end;
-  lp.num_col_++;
-  a.num_col_++;
-  lp.col_cost_.push_back(0.0);
-  lp.col_lower_.push_back(0.0);
-  lp.col_upper_.push_back(1.0);
-  lp.integrality_.push_back(HighsVarType::kInteger);
   return lp;
 }
 

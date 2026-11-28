@@ -6724,14 +6724,21 @@ HPresolve::Result HPresolve::enumerateSolutions(
     }
   }
 
-  // finalise probing
+  // finalise probing.  After a time-limit stop the clock is past the limit,
+  // and checkLimits would end finaliseProbing at its first clock read, at
+  // once when the reduction count is a multiple of 1024 (issue #153): it
+  // does not read the clock until finaliseProbing returns, which then
+  // applies all that the finished rows found
   HighsInt numVarsFixed = 0;
   HighsInt numBndsTightened = 0;
   HighsInt numVarsSubstituted = 0;
   HighsInt liftedNonzeros = 0;
-  HPRESOLVE_CHECKED_CALL(finaliseProbing(postsolve_stack, firstCall,
-                                         numVarsFixed, numBndsTightened,
-                                         numVarsSubstituted, liftedNonzeros));
+  finishing_after_time_stop_ = timeLimitReached;
+  const Result finalised =
+      finaliseProbing(postsolve_stack, firstCall, numVarsFixed,
+                      numBndsTightened, numVarsSubstituted, liftedNonzeros);
+  finishing_after_time_stop_ = false;
+  HPRESOLVE_CHECKED_CALL(finalised);
 
   if (numVarsFixed > 0 || numBndsTightened > 0 || numVarsSubstituted > 0)
     highsLogDev(options->log_options, HighsLogType::kInfo,
@@ -9713,7 +9720,8 @@ HPresolve::Result HPresolve::checkLimits(HighsPostsolveStack& postsolve_stack) {
     postsolve_stack.debug_prev_numreductions = numreductions;
   }
 
-  if ((numreductions & 1023u) == 0) HPRESOLVE_CHECKED_CALL(checkTimeLimit());
+  if ((numreductions & 1023u) == 0 && !finishing_after_time_stop_)
+    HPRESOLVE_CHECKED_CALL(checkTimeLimit());
 
   if (matrix_edits_ > matrix_edit_limit_) return Result::kStopped;
   return numreductions >= reductionLimit ? Result::kStopped : Result::kOk;

@@ -786,6 +786,12 @@ class HPresolve {
   double matrix_edit_limit_ = kHighsInf;
   // Set when checkTimeLimit stopped the run.
   bool time_limit_stopped_ = false;
+  // Set while finaliseProbing applies what the enumeration found before a
+  // time-limit stop (issue #153).  checkLimits then does not read the clock,
+  // which is past the limit, so every fixing and substitution of the
+  // finished rows reaches the model; the reduction and work limits still
+  // apply.
+  bool finishing_after_time_stop_ = false;
 
  public:
   double matrixEdits() const { return matrix_edits_; }

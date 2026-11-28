@@ -1214,7 +1214,9 @@ if(BUILD_BEERS)
   # (enumeration), and no simplex iteration.  The enumeration test also runs
   # presolve() alone and asserts that the presolved model keeps every
   # column the interrupted row would have fixed (its results are dropped)
-  # and lost some that finished rows fixed.  The models are smaller in a
+  # and lost some that finished rows fixed.  No reduction comes before the
+  # enumeration, and with a count of 0 finaliseProbing stopped after its
+  # first column before issue #153, so none arrived.  The models are smaller in a
   # Debug build, where a step costs a row's length more.  Unchecked (check
   # disabled, or main's library), the tests run 46 s or more and 27-66 s on
   # an i7-11700K in either build, over 5x their bounds.
