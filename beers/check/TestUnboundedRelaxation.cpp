@@ -277,12 +277,14 @@ int main(int argc, char** argv) {
   // The same model with an integer leader column.  lp-lp relaxes
   // integrality, so it is the plain LP above, exit 11.  Under mip-lp it
   // solves as a MIP: the ray of its LP relaxation does not prove the MIP
-  // unbounded, so it stays "Unbounded relaxation", exit 10.
+  // unbounded, so it stays "Unbounded relaxation", exit 10.  Presolve on:
+  // presolve's "infeasible or unbounded", decided by the relaxation solve.
+  // Off: the primal heuristics find incumbents before the root LP's ray, so
+  // the last one, -1, stays.
   cliCase("synth_unbrel_plainmip", "", kPlain, none);
   cliCase("synth_unbrel_plainmip", "", kUnb, "unbounded", NAN,
           /*mip_lp=*/true);
-  cliCase("synth_unbrel_plainmip", off, kUnb, "unbounded", NAN,
-          /*mip_lp=*/true);
+  cliCase("synth_unbrel_plainmip", off, kUnb, none, -1.0, /*mip_lp=*/true);
   setenv("BEERS_ALLOW_MIP_LP", "1", 1);
   apiCase("synth_unbrel_plainmip", "on", kUnb, NAN, /*mip_lp=*/true);
   unsetenv("BEERS_ALLOW_MIP_LP");
