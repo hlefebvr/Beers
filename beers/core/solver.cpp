@@ -897,10 +897,14 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
             break;
           // objective_target reached (kObjectiveTarget): a requested stop
           // with an incumbent at least as good as the target; incumbent and
-          // bound stay valid.
+          // bound stay valid.  The MIP solver stops a bilevel model on the
+          // target only with an accepted incumbent; should a stop without
+          // one ever arrive (a withheld candidate, a plain-LP stop), the
+          // target is not reached and it is a search limit like any other.
           case MIPSolverExitCode::USER_OBJ_LIMIT:
-            status_     = StatusCode::OBJECTIVE_TARGET;
             incumbent_  = problem_.mip_obj_val();
+            status_     = incumbent_ < inf ? StatusCode::OBJECTIVE_TARGET
+                                           : StatusCode::SOLUTION_LIMIT;
             best_bound_ = problem_.mip_dual_bound();
             nodes_explored_ = Count(problem_.mip_node_count());
             break;

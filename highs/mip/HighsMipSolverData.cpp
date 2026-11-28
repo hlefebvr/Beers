@@ -7280,7 +7280,16 @@ bool HighsMipSolverData::checkLimits(int64_t nodeOffset) const {
   }
   // Possible termination due to objective being at least as good as
   // the target value
+  //
+  // Bilevel models stop only on an ACCEPTED incumbent (finite upper_bound):
+  // solution_objective_ can hold a rejected candidate or an infeasible
+  // start, which cleanupSolve withholds from a pair model, and the run would
+  // then report "Objective target reached" without a solution (issue #156).
+  // Plain MIP keeps the stock test.
+  const bool target_needs_incumbent =
+      mipsolver.orig_model_->bilevel_.from_bilevel_driver();
   if (!mipsolver.submip && mipsolver.solution_objective_ < kHighsInf &&
+      (!target_needs_incumbent || upper_bound < kHighsInf) &&
       options.objective_target > -kHighsInf) {
     // Note:
     //
